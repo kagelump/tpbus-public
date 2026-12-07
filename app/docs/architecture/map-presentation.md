@@ -15,7 +15,7 @@ renderers/gl-js-renderer.ts: protocol-complete, but only a test mock implements 
 
 - **`main.ts` has no declared map interface.** It programs against about 87 members of the `MapAdapter` class (53 top-level, 34 nested such as `adapter.buses.*`, `adapter.signals.*` and `adapter.map.*`). `NativeMapHost` imitates that class with stub `stops`/`labels` objects, a 19-member fake `map`, and about 10 no-ops. The cast hides whatever is missing.
 - **Presentation decisions sit inside the backends and are duplicated** ([README](README.md#why-now)). Examples:
-  - **Bus look:** muted, focused, grey after 60 s, and the `passedS + 25` cut. It lives in `native-map-host.ts` and in `bus-layer.ts`.
+  - **Bus look:** muted, focused, grey after 60 s, and the `passedS + 25` cut. It lived in `native-map-host.ts` and in `bus-layer.ts`; since step 3.4e both take it from `presentation/fleet-channel.ts` (`fleetShows`, `busLook`, `busBodyHex`), with one margin (`TOKENS.stop.atStopM`, 30 m).
   - **Lanes and bays:** the same algorithm in both, with `LANE_FADE_M = 180` hard-coded in TypeScript and again in `LaneStyle.swift`.
   - **Island colours, stop roles and marks:** palette index in one, hex and state codes in the other.
   - **Signal gates:** native shows signals at zoom ≥ 15.5, at most 60, within visible bounds. GL JS shows them at zoom ≥ 16, within a 25 % padded box, and only with an approach.
