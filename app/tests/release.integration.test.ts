@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 // @ts-expect-error plain .mjs, no types
-import { nativeFingerprint, nativeLockEntries } from '../scripts/version-lib.mjs';
+import { applyRelease, nativeFingerprint, nativeLockEntries, verifyRelease } from '../scripts/version-lib.mjs';
 
 const RELEASE = resolve(__dirname, '../scripts/release.mjs');
 let dir = '';
@@ -110,9 +110,64 @@ describe('release script workflows', { timeout: 20_000 }, () => {
   it('refreshes upstream tags before evaluating a release from a clone without tags', () => {
     sh('git', ['tag', '-a', 'v1.0.2', '-m', 'type: store\nbuild: 1000200']);
     sh('git', ['clone', '-q', '--no-tags', dir, 'clone']);
-    const r = spawnSync('node', [RELEASE, 'patch', '--store', '--skip-checks', '--dry-run'], { cwd: join(dir, 'clone'), encoding: 'utf8' });
+    const clone = join(dir, 'clone');
+    const run = (...a: string[]) =>
+      spawnSync('node', [RELEASE, 'patch', '--store', '--skip-checks', ...a], { cwd: clone, encoding: 'utf8' });
+    // a dry run fetches nothing: it names the tags this clone lacks
+    const dry = run('--dry-run');
+    expect(dry.status).not.toBe(0);
+    expect(dry.stderr).toContain('lacks (v1.0.2)');
+    expect(execFileSync('git', ['tag', '-l'], { cwd: clone, encoding: 'utf8' })).toBe('');
+    const r = run();
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain('must be newer');
+  });
+  it('a dry run asks the remote, so it sees a stale clone without fetching, and ignores v* tags that are not releases', () => {
+    sh('git', ['clone', '-q', dir, 'clone']);
+    const clone = join(dir, 'clone');
+    const cl = (a: string[]) => execFileSync('git', a, { cwd: clone, encoding: 'utf8' }).trim();
+    cl(['config', 'user.email', 't@t']);
+    cl(['config', 'user.name', 't']);
+    const run = () => spawnSync('node', [RELEASE, 'patch', '--store', '--skip-checks', '--dry-run'], { cwd: clone, encoding: 'utf8' });
+    sh('git', ['tag', 'vnext-experiment']);
+    const ok = run();
+    expect(ok.status, ok.stderr).toBe(0);
+    write('notes.txt', 'upstream moved');
+    commit('upstream moves');
+    const before = cl(['for-each-ref']);
+    const behind = run();
+    expect(behind.status).not.toBe(0);
+    expect(behind.stderr).toContain('behind origin main');
+    expect(cl(['for-each-ref'])).toBe(before);
+  });
+  it('wants a value after --plan, --tag-repo and --rebuild, and never falls through to a release', () => {
+    for (const a of [['--plan'], ['--plan', '--dry-run'], ['--tag-repo'], ['--rebuild'], ['--rebuild', '--dry-run']]) {
+      const r = release('patch', '--store', ...a);
+      expect(r.status, a.join(' ')).not.toBe(0);
+      expect(r.stderr).toContain(`${a[0]} needs a value`);
+    }
+    for (const n of ['-1', '1.5', 'x', '100']) expect(release('1.0.0', '--store', '--rebuild', n).stderr).toContain('--rebuild must be');
+    expect(sh('git', ['tag', '-l'])).toBe('');
+    expect(sh('git', ['log', '--format=%s'])).toBe('init');
+  });
+  it('a dry run writes nothing', () => {
+    expect(release('1.0.0', '--store').status).toBe(0);
+    const state = () => [
+      sh('git', ['for-each-ref']),
+      sh('git', ['status', '--porcelain', '--ignored']),
+      readFileSync(join(dir, PBX), 'utf8'),
+    ];
+    const before = state();
+    for (const a of [
+      ['patch', '--store'],
+      ['patch', '--ota'],
+      ['2.0.0', '--store'],
+    ]) {
+      const r = release(...a, '--dry-run');
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toContain('dry run, nothing written');
+    }
+    expect(state()).toEqual(before);
   });
   it('checks both root lockfile versions against package.json', () => {
     const first = release('1.0.2', '--store');
@@ -141,6 +196,98 @@ describe('release script workflows', { timeout: 20_000 }, () => {
     r = release('patch', '--ota');
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain('needs a store release');
+  });
+});
+
+// A checkout whose release tags live in another repository (its maintainers build it with files of their own laid over it): the script
+// reads the tags there, plans, and leaves bumping, committing and tagging to the caller.
+describe('release plans for another tag repository', { timeout: 20_000 }, () => {
+  let tagDir = '';
+  const tg = (a: string[]) => execFileSync('git', a, { cwd: tagDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  beforeEach(() => {
+    tagDir = mkdtempSync(join(tmpdir(), 'tpbus-tags-'));
+    tg(['init', '-q', '-b', 'main']);
+    tg(['config', 'user.email', 't@t']);
+    tg(['config', 'user.name', 't']);
+    tg(['commit', '-q', '--allow-empty', '-m', 'init']);
+  });
+  afterEach(() => rmSync(tagDir, { recursive: true, force: true }));
+  const plan = (...a: string[]) => {
+    const file = join(tagDir, 'plan.json');
+    const r = release(...a, '--tag-repo', tagDir, '--plan', file);
+    return { r, plan: r.status === 0 ? JSON.parse(readFileSync(file, 'utf8')) : null };
+  };
+  const untouched = () => {
+    expect(sh('git', ['status', '--porcelain'])).toBe('');
+    expect(sh('git', ['tag', '-l'])).toBe('');
+    expect(sh('git', ['log', '--format=%s'])).toBe('init');
+  };
+
+  it('plans from the tag repository and writes nothing in this checkout', () => {
+    write('scratch.txt', 'untracked'); // this checkout's own state is the caller's business
+    sh('git', ['switch', '-q', '-c', 'elsewhere']);
+    const { r, plan: p } = plan('1.0.1', '--store');
+    expect(r.status, r.stderr).toBe(0);
+    expect(p).toMatchObject({ tag: 'v1.0.1', type: 'store', from: '1.0.0', version: '1.0.1', rebuild: 0 });
+    expect(p.native).toEqual({ version: '1.0.1', build: 1000100 });
+    expect(p.fingerprint).toBe(nativeFingerprint(dir));
+    expect(p.message).toBe(`Release v1.0.1\n\ntype: store\nbuild: 1000100\nnative: 1.0.1\nfingerprint: ${p.fingerprint}`);
+    sh('git', ['switch', '-q', 'main']);
+    rmSync(join(dir, 'scratch.txt'));
+    untouched();
+  });
+  it('reads the version floor and the last store fingerprint from the tag repository', () => {
+    tg([
+      'tag',
+      '-a',
+      'v1.0.4',
+      '-m',
+      `Release v1.0.4\n\ntype: store\nbuild: 1000400\nnative: 1.0.4\nfingerprint: ${nativeFingerprint(dir)}`,
+    ]);
+    expect(plan('1.0.3', '--store').r.stderr).toContain('must be newer');
+    expect(plan('1.0.4', '--store').r.stderr).toContain('tag v1.0.4 already exists');
+    const ota = plan('1.0.5', '--ota');
+    expect(ota.r.status, ota.r.stderr).toBe(0);
+    expect(ota.plan.native).toEqual({ version: '1.0.0', build: 1000000 }); // an OTA keeps the configured native version
+    write('ios/App/App/Assets.xcassets/Splash.png', Buffer.from([4]));
+    commit('new splash');
+    expect(plan('1.0.5', '--ota').r.stderr).toContain('needs a store release');
+  });
+  it('still wants this checkout clean (tracked files)', () => {
+    write('native-version.json', JSON.stringify({ version: '1.0.0', build: 1000000, x: 1 }));
+    expect(plan('1.0.1', '--store').r.stderr).toContain('uncommitted changes');
+    sh('git', ['add', '-A']);
+    expect(plan('1.0.1', '--store').r.stderr).toContain('uncommitted changes'); // staged counts too
+  });
+  it('refuses to commit or tag for another repository, and a dry run there writes no plan', () => {
+    const r = release('patch', '--store', '--tag-repo', tagDir);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain('needs --plan or --dry-run');
+    const file = join(tagDir, 'plan.json');
+    const dry = release('patch', '--store', '--tag-repo', tagDir, '--plan', file, '--dry-run');
+    expect(dry.status, dry.stderr).toBe(0);
+    expect(() => readFileSync(file)).toThrow();
+    untouched();
+  });
+  it('applies a plan with applyRelease to any app folder', () => {
+    const { plan: p } = plan('1.0.1', '--store');
+    expect(applyRelease(p, dir).sort()).toEqual([PBX, 'native-version.json', 'package-lock.json', 'package.json'].sort());
+    expect(release('--check').status).toBe(0);
+    expect(nativeFingerprint(dir)).toBe(p.fingerprint);
+    expect(applyRelease(p, dir)).toEqual([]); // already applied
+    expect(verifyRelease(p, dir)).toEqual([]);
+    write('ios/App/App/Assets.xcassets/Splash.png', Buffer.from([5]));
+    expect(verifyRelease(p, dir)).toEqual([expect.stringContaining('native fingerprint')]);
+  });
+  it('applyRelease refuses a folder at another version, and counts a missing native-version.json as changed', () => {
+    const { plan: p } = plan('1.0.1', '--store');
+    const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ ...pkg, version: '0.9.0' }));
+    expect(() => applyRelease(p, dir)).toThrow(/at 0\.9\.0, but the release plan goes from 1\.0\.0 to 1\.0\.1/);
+    sh('git', ['checkout', '--', 'package.json']);
+    rmSync(join(dir, 'native-version.json'));
+    expect(applyRelease(p, dir)).toContain('native-version.json');
+    expect(verifyRelease(p, dir, { fingerprint: false })).toEqual([]);
   });
 });
 
