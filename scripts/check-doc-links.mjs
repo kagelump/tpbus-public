@@ -7,7 +7,8 @@ import { dirname, join, resolve } from 'node:path';
 import { ROOT } from './lib.mjs';
 
 // scripts/public-overlay/: files of the public export (scripts/export-public.mjs), linked from its root and checked there.
-const SKIP = [/^docs\/archive\//, /^app\/data\//, /node_modules\//, /^scripts\/public-overlay\//];
+// scripts/superproject/: the private root's files after the cutover (scripts/split-cutover.mjs), linked from that layout.
+const SKIP = [/^docs\/archive\//, /^app\/data\//, /node_modules\//, /^scripts\/public-overlay\//, /^scripts\/superproject\//];
 const files = execFileSync('git', ['ls-files', '*.md'], { cwd: ROOT, encoding: 'utf8' })
   .split('\n')
   .filter(f => f && !SKIP.some(r => r.test(f)));
