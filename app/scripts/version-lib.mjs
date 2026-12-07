@@ -1,5 +1,6 @@
-// Version arithmetic and file sync shared by release.mjs and the tests. No git, no side effects except syncNative().
-import { readFileSync, writeFileSync } from 'node:fs';
+// Version arithmetic and file sync shared by release.mjs and the tests. No git except nativeFingerprint()'s file list; the only writes
+// are writeNativeVersion() and applyRelease().
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
@@ -47,6 +48,36 @@ export function writeNativeVersion(version, rebuild = 0, root = '.') {
   writeFileSync(`${root}/native-version.json`, JSON.stringify(nv, null, 2) + '\n');
   writeFileSync(`${root}/${PBX}`, applyIosVersion(readFileSync(`${root}/${PBX}`, 'utf8'), nv));
   return nv;
+}
+/** The files a release bump writes, relative to the app folder. */
+export const RELEASE_FILES = ['package.json', 'package-lock.json', 'native-version.json', PBX];
+/**
+ * Writes a release's version bump into the app folder at `root`: package.json and its lockfile move to `version`, and a store release
+ * also moves native-version.json and the iOS project (with the rebuild counter). Returns the files it changed, relative to `root`.
+ */
+export function applyRelease({ version, type, rebuild = 0 }, root = '.') {
+  const changed = [];
+  const pkg = readJson(`${root}/package.json`);
+  if (pkg.version !== version) {
+    pkg.version = version;
+    writeFileSync(`${root}/package.json`, JSON.stringify(pkg, null, 2) + '\n');
+    changed.push('package.json');
+    if (existsSync(`${root}/package-lock.json`)) {
+      const l = readJson(`${root}/package-lock.json`);
+      l.version = version;
+      if (l.packages?.['']) l.packages[''].version = version;
+      writeFileSync(`${root}/package-lock.json`, JSON.stringify(l, null, 2) + '\n');
+      changed.push('package-lock.json');
+    }
+  }
+  if (type === 'store') {
+    const before = [`${root}/native-version.json`, `${root}/${PBX}`].map(f => readFileSync(f, 'utf8'));
+    writeNativeVersion(version, rebuild, root);
+    const after = [`${root}/native-version.json`, `${root}/${PBX}`].map(f => readFileSync(f, 'utf8'));
+    if (before[0] !== after[0]) changed.push('native-version.json');
+    if (before[1] !== after[1]) changed.push(PBX);
+  }
+  return changed;
 }
 /** Generated or synced output that is not native source: dependency checkouts, build products, and the copy of the web bundle `cap sync` drops into each platform. */
 const GENERATED =
