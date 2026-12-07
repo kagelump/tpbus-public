@@ -450,8 +450,9 @@ export class BusLayer {
     this.wake();
   }
   /**
-   * Route view: draw only the buses going this way, plus the focused one (which may still be on its way to the turnaround).
-   * With the selected stop's distance along the route, buses already past it are drawn small and faint.
+   * Route view: draw only the buses going this way (the fleet channel's `fleetShows`); the focused bus (which may still be on its way to
+   * the turnaround) and the ridden bus are exempt. With the selected stop's distance along the route, buses already past it are drawn
+   * small and faint (`busLook`'s `passed`).
    */
   showDirection(pattern: PatternKey, stopS?: number) {
     if (this.direction === pattern && this.passedS === stopS) return;
@@ -461,11 +462,16 @@ export class BusLayer {
     this.rideSig = null;
     this.wake();
   }
-  /** Where a bus is drawn right now. Null once the picture is old (the layer paused behind the sheet or in the background). */
+  /**
+   * Where a bus is drawn right now. Null once the picture is old (the layer paused behind the sheet or in the background). Outside the
+   * route view, null for a bus the fleet channel does not show; the route view answers for every bus in the frame, since the next-bus pick
+   * asks about a bus still on the earlier leg, which is not shown until it is focused.
+   */
   displayPosition(vehicle: VehicleKey) {
     if (performance.now() - this.lastBusesAt > DRAWN_FRESH_MS) return null;
     const bus = this.lastBuses?.find(bus => bus.vehicle === vehicle && bus.fade > 0);
-    return bus ? { lat: bus.displayLat, lon: bus.displayLon, s: bus.displayS } : null;
+    if (!bus || (!this.direction && !fleetShows(bus, this.screen()))) return null;
+    return { lat: bus.displayLat, lon: bus.displayLon, s: bus.displayS };
   }
   /** What the stop labels must keep clear of: an area around the next bus and its chip, and the approach path. */
   labelObstacles(): { rects: Rect[]; segs: Seg[] } {
@@ -1377,10 +1383,11 @@ export class BusLayer {
     const drawn = this.shownOf(all);
     this.probe.buses = drawn.length;
     this.counts = { drawn: drawn.length, inView: this.fakeN ? drawn.length : this.fleet ? view.inBox : drawn.length };
-    if (!all.length && m.overlay && this.rideVehicle) {
+    if (!drawn.length && m.overlay && this.rideVehicle) {
       // Keep the banner and countdowns current and poll for a bus reappearing, even when the canvas is empty.
       this.shown = true;
       this.lastBuses = all;
+      this.lastBusesAt = performance.now();
       this.counts = { drawn: 0, inView: 0 };
       if (!this.camMoved) this.drawOverlay(all, this.map.getZoom(), near, true);
       return true;

@@ -44,8 +44,9 @@ export interface FleetScreen {
 
 /** A bus off the open stop's side, or off the route view's pattern, is not sent (unless it is the focused or ridden one). */
 export function fleetShows(b: DrawnBus, f: FleetScreen): boolean {
-  if (f.selectedLoc && b.locationId !== '' && b.locationId !== f.selectedLoc && b.vehicle !== f.focusedVehicle) return false;
-  if (f.direction && b.pattern !== f.direction && b.vehicle !== f.focusedVehicle && b.vehicle !== f.rideVehicle) return false;
+  const kept = b.vehicle === f.focusedVehicle || b.vehicle === f.rideVehicle;
+  if (f.selectedLoc && b.locationId !== '' && b.locationId !== f.selectedLoc && !kept) return false;
+  if (f.direction && b.pattern !== f.direction && !kept) return false;
   return true;
 }
 

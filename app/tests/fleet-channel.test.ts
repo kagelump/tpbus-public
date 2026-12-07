@@ -61,6 +61,7 @@ describe('fleetShows', () => {
     ['stop view: the selected side', { selectedLoc: 'S1' }, { locationId: 'S1' }, true],
     ['stop view: a bus with no side', { selectedLoc: 'S1' }, { locationId: '' }, true],
     ['stop view: another side, focused', { selectedLoc: 'S1', focusedVehicle: 'tpe:A' }, { locationId: 'S2' }, true],
+    ['stop view: another side, ridden', { selectedLoc: 'S1', rideVehicle: 'tpe:A' }, { locationId: 'S2' }, true],
     ['route view: another pattern', { direction: '307:1' }, {}, false],
     ['route view: another pattern, ridden', { direction: '307:1', rideVehicle: 'tpe:A' }, {}, true],
     ['route view: its pattern', { direction: '307:0' }, {}, true],

@@ -281,6 +281,66 @@ it('keeps a route view bus that does not show (the earlier leg) for displayPosit
   expect(buses.displayPosition('turning' as never)).toMatchObject({ lon: 121.2, lat: 25 });
 });
 
+it('keeps the ride loop going while every bus is hidden, and draws the ridden bus on another side', () => {
+  const { buses, draw, arc, tick } = setup();
+  Object.assign((buses as unknown as { map: object }).map, { getPitch: () => 0, getBearing: () => 0 });
+  (buses as unknown as { view: { inBox: number } }).view.inBox = 0; // no retry timer: only the ride keeps the loop going
+  const at = (vehicle: string, locationId: string, displayLon: number) => ({
+    vehicle,
+    locationId,
+    displayLon,
+    displayLat: 25,
+    fade: 1,
+    liveAgeS: 3,
+  });
+  buses.setSelected('S1', 0);
+  draw.mockReturnValue([at('other', 'S2', 121.2)] as never);
+  buses.setRide('ridden' as never);
+  tick(2000);
+  tick(3000);
+  tick(4000);
+  expect(draw).toHaveBeenCalledTimes(3);
+  expect(arc).not.toHaveBeenCalled();
+  draw.mockReturnValue([at('other', 'S2', 121.2), at('ridden', 'S2', 121.3)] as never);
+  tick(5000);
+  expect(arc.mock.calls.map(c => Math.round(c[0] as number))).toEqual([30]);
+});
+
+it('a direction hides the other buses and their trails on the dot map too', () => {
+  const { buses, arc, tick } = setup();
+  const dots = vi.fn(() => []);
+  const view = {
+    frame: () => [
+      { vehicle: 'ours', pattern: 'r:0', locationId: '', displayLon: 121.1, displayLat: 25, fade: 1, liveAgeS: 3 },
+      { vehicle: 'away', pattern: 'r:1', locationId: '', displayLon: 121.2, displayLat: 25, fade: 1, liveAgeS: 3 },
+    ],
+    dots,
+    revision: 1,
+    inBox: 2,
+    setDelay() {},
+    dispose() {},
+    scopeMs: 0,
+  };
+  buses.attach(view as unknown as FleetView, () => 'route', true);
+  buses.showDirection('r:0' as never);
+  arc.mockClear();
+  tick(2000);
+  expect(arc.mock.calls.map(c => Math.round(c[0] as number))).toEqual([10]);
+  expect(dots.mock.calls).toEqual([['ours']]);
+});
+
+it("answers displayPosition for the stop view's shown buses only", () => {
+  const { buses, draw, tick } = setup();
+  draw.mockReturnValue([
+    { vehicle: 'here', locationId: 'S1', displayLon: 121.1, displayLat: 25, fade: 1, liveAgeS: 3 },
+    { vehicle: 'there', locationId: 'S2', displayLon: 121.2, displayLat: 25, fade: 1, liveAgeS: 3 },
+  ] as never);
+  buses.setSelected('S1', 0);
+  tick(2000);
+  expect(buses.displayPosition('here' as never)).toMatchObject({ lon: 121.1 });
+  expect(buses.displayPosition('there' as never)).toBeNull();
+});
+
 it('draws buses past the selected stop first, smaller and fainter, and the next bus on top at full size', () => {
   const { buses, document, tick } = setup();
   const drawn: { x: number; scale: number; alpha: number }[] = [];
