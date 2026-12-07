@@ -364,7 +364,7 @@ export class NativeMapHost {
         },
         onEmptyMapTap: coordinate => {
           const hidden = this.hiddenFocus().map(s => s.coordinate);
-          if (absorbedByHiddenFocus(hidden, [coordinate[0], coordinate[1]], this.camera().zoom)) return;
+          if (hidden.length && coordinate && absorbedByHiddenFocus(hidden, [coordinate[0], coordinate[1]], this.camera().zoom)) return;
           if (!this.onEmptyTap()) this.onEmptyMapTap();
         },
         onGestureStarted: axes => {
