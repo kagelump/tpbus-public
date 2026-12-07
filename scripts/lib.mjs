@@ -119,6 +119,12 @@ export function runSteps(title, steps) {
     .filter(a => a.startsWith('--skip='))
     .flatMap(a => a.slice('--skip='.length).split(','))
     .filter(Boolean);
+  if (process.argv.includes('--skip')) {
+    // `--skip words` would read the words as the steps to run: the opposite
+    console.error(`${title}: write --skip=words (with =), not --skip words`);
+    process.exitCode = 1;
+    return;
+  }
   const unknown = skip.filter(w => !steps.some(s => s.name.includes(w)));
   if (unknown.length) {
     console.error(
@@ -132,7 +138,11 @@ export function runSteps(title, steps) {
   );
   if (!chosen.length) {
     // A mistyped filter must not read as a pass ("All 0 steps passed").
-    console.error(`${title}: no step matches ${only.map(o => `"${o}"`).join(', ')}. Steps:\n${steps.map(s => `  ${s.name}`).join('\n')}`);
+    const why = only.length ? `no step matches ${only.map(o => `"${o}"`).join(', ')}` : '';
+    const skipped = skip.length ? `--skip=${skip.join(',')} leaves no step` : '';
+    console.error(
+      `${title}: ${[why, skipped].filter(Boolean).join(' after the filter; ')}. Steps:\n${steps.map(s => `  ${s.name}`).join('\n')}`,
+    );
     process.exitCode = 1;
     return;
   }
