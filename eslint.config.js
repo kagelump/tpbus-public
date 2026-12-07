@@ -3,6 +3,9 @@ import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 import globals from 'globals';
 import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import { exportGlobRe } from './scripts/lib.mjs';
 
 /** What git ignores (every .gitignore, plus .git/info/exclude), as ESLint ignore globs. Flat config does not read .gitignore, unlike
  *  Prettier and Ruff, so without this `eslint .` lints scratch scripts such as app/perf-results/ and generated types such as proxy/.cloudflare/. */
@@ -104,6 +107,141 @@ const CORE_PATTERNS = [
   NO_SIM,
   NO_APP,
 ];
+/**
+ * The predictor boundary (#543, split step P.10): the production predictor is private, so nothing the public app repo ships may import
+ * it. Public code types against core/prediction/contract and gets the build's predictor through the `@tpbus/predictor` alias
+ * (src/app/predictor.ts). Only the predictor itself, its loaders, the tests scripts/public-export.json excludes and the exceptions
+ * below may import it.
+ */
+/** The private predictor: what public code may not import. */
+const PREDICTOR_PRIVATE = [
+  'app/src/core/predictor/**',
+  'app/src/prediction-production/**',
+  'app/src/data/dwell.ts',
+  'app/src/data/progress.ts',
+  'app/src/data/signals.ts',
+  'app/src/data/sim-priors.ts',
+];
+/**
+ * Files outside that set that may still import the predictor, each with why. Every one must be private too (excluded from the
+ * export, checked below). Keep this short: the fix is nearly always to move the code behind the boundary (prediction-production/, an
+ * excluded test) or to type it against core/prediction/contract. One public line is exempt in place, with an eslint-disable comment:
+ * app/vite.config.ts names prediction-production/index.ts to define the `@tpbus/predictor` alias (it falls back to the reference
+ * predictor where that file is absent, as in the public repo).
+ */
+const PREDICTOR_BOUNDARY_EXCEPTIONS = [
+  // The offline bus-simulator research builds on the predictor's lane model and motion/dwell/progress models; not shipped, not exported.
+  'app/research/**',
+  // Offline pipelines that train or evaluate the production models (stop dwell, progress model, predictor accuracy); they need the
+  // models themselves, and their outputs (the model JSON in app/public/geo/) are private too.
+  'app/scripts/build-stop-dwell.mjs',
+  'app/scripts/eval-predictor.ts',
+  'app/scripts/eval-view.ts',
+  'app/scripts/train-progress-model.ts',
+];
+/**
+ * scripts/public-export.json is itself private: in the public app repo it is absent, and so are the private files and excluded tests,
+ * so there the rule simply holds for every file. Here, the private set and the exceptions must all be excluded from the export, which
+ * keeps the rule and the export in step.
+ */
+const exportConfigPath = join(import.meta.dirname, 'scripts/public-export.json');
+const exportConfig = existsSync(exportConfigPath) ? JSON.parse(readFileSync(exportConfigPath, 'utf8')) : {};
+const exportExcludeRe = (exportConfig.exclude ?? []).map(exportGlobRe);
+/** `keep` wins over `exclude` in the export, so a kept file is public whatever excludes it. */
+const exportKeepRe = (exportConfig.keep ?? []).map(exportGlobRe);
+const exported = rel => exportKeepRe.some(re => re.test(rel)) || !exportExcludeRe.some(re => re.test(rel));
+if (existsSync(exportConfigPath))
+  for (const g of [...PREDICTOR_PRIVATE, ...PREDICTOR_BOUNDARY_EXCEPTIONS]) {
+    // A path the glob matches (`**` and `*` filled in), read the way the export reads its exclude list.
+    const sample = g.replace(/\*\*/g, 'x/y').replace(/\*/g, 'x');
+    if (exported(sample)) throw new Error(`eslint.config.js: ${g} may import the predictor, so scripts/public-export.json must exclude it`);
+  }
+const predictorPrivateRe = PREDICTOR_PRIVATE.map(exportGlobRe);
+/** The files that may import the predictor: the private set, the tests the export leaves out, and the exceptions. */
+const predictorImporterRe = [
+  ...PREDICTOR_PRIVATE,
+  ...(exportConfig.exclude ?? []).filter(g => g.startsWith('app/tests/')),
+  ...PREDICTOR_BOUNDARY_EXCEPTIONS,
+].map(exportGlobRe);
+const mayImportPredictor = rel => !exportKeepRe.some(re => re.test(rel)) && predictorImporterRe.some(re => re.test(rel));
+/** The build's predictor (vite.config.ts `predictorModule`): production here, the reference in the public repo. One public importer. */
+const PREDICTOR_ALIAS = /^@tpbus\/predictor(?:\/|$)/;
+const PREDICTOR_ALIAS_IMPORTER = 'app/src/app/predictor.ts';
+/** Whether a resolved import lands in the private predictor; an extensionless path also counts as its .ts file (resolveSpecifier). */
+const isPredictorTarget = rel => [rel, `${rel.replace(/\.(?:[cm]?[jt]s)$/, '')}.ts`].some(r => predictorPrivateRe.some(re => re.test(r)));
+/** The repo-relative module a specifier names, or null for a package. Tries the file as written, then with .ts/.js, then as a folder. */
+function resolveSpecifier(fromFile, spec) {
+  if (!spec.startsWith('.') && !spec.startsWith('/')) return null;
+  // Vite's `?raw`, `?url`, `?worker` and a `#hash` name the same file.
+  const abs = resolve(dirname(fromFile), spec.replace(/[?#].*$/, ''));
+  const base = abs.replace(/\.(?:[cm]?js|[cm]?ts)$/, '');
+  const candidates = [abs, `${base}.ts`, `${base}.mts`, `${base}.js`, `${base}.mjs`, join(abs, 'index.ts'), join(abs, 'index.js')];
+  const hit = candidates.find(c => existsSync(c) && statSync(c).isFile()) ?? abs;
+  return relative(import.meta.dirname, hit)
+    .split(sep)
+    .join('/');
+}
+const predictorBoundary = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Public code never imports the private production predictor (#543).' },
+    schema: [],
+    messages: {
+      alias:
+        "`@tpbus/predictor` is the build's predictor, production here and the reference in the public repo (#543): only src/app/predictor.ts imports it; take the factory as a dependency, typed against core/prediction/contract.",
+      private:
+        '{{target}} is the private production predictor (#543): public code types against core/prediction/contract and gets the predictor through `@tpbus/predictor`. Move this code behind the boundary (prediction-production/, or a test scripts/public-export.json excludes).',
+    },
+  },
+  create(context) {
+    const file = context.filename;
+    const rel = relative(import.meta.dirname, file)
+      .split(sep)
+      .join('/');
+    if (mayImportPredictor(rel)) return {};
+    const check = (node, source) => {
+      if (source?.type === 'ArrayExpression') return source.elements.forEach(e => check(node, e));
+      if (!source || source.type !== 'Literal' || typeof source.value !== 'string') return;
+      if (PREDICTOR_ALIAS.test(source.value)) {
+        if (rel !== PREDICTOR_ALIAS_IMPORTER) context.report({ node: source, messageId: 'alias' });
+        return;
+      }
+      const target = resolveSpecifier(file, source.value);
+      if (target && isPredictorTarget(target)) context.report({ node: source, messageId: 'private', data: { target } });
+    };
+    // vi.mock / vi.doMock / vi.importActual / vi.importMock / require: a test that mocks or loads the predictor depends on it too.
+    const CALLS = /^(?:require|mock|doMock|unmock|importActual|importMock)$/;
+    const isImportMeta = o => o?.type === 'MetaProperty' && o.meta.name === 'import' && o.property.name === 'meta';
+    return {
+      ImportDeclaration: n => check(n, n.source),
+      ExportNamedDeclaration: n => check(n, n.source),
+      ExportAllDeclaration: n => check(n, n.source),
+      ImportExpression: n => check(n, n.source),
+      TSImportType: n => check(n, n.argument?.literal ?? n.argument),
+      TSExternalModuleReference: n => check(n, n.expression),
+      CallExpression: n => {
+        const callee = n.callee.type === 'MemberExpression' ? n.callee.property : n.callee;
+        if (callee.type === 'Identifier' && CALLS.test(callee.name)) check(n, n.arguments[0]);
+        // require.resolve('…') and import.meta.glob('…' or ['…']).
+        else if (n.callee.type === 'MemberExpression' && callee.type === 'Identifier') {
+          const obj = n.callee.object;
+          if (
+            (callee.name === 'resolve' && obj.type === 'Identifier' && obj.name === 'require') ||
+            (callee.name === 'glob' && isImportMeta(obj))
+          )
+            check(n, n.arguments[0]);
+        }
+      },
+      // new URL('…', import.meta.url): Vite bundles the file it names.
+      NewExpression: n => {
+        const [spec, base] = n.arguments;
+        if (n.callee.type === 'Identifier' && n.callee.name === 'URL' && base?.type === 'MemberExpression' && isImportMeta(base.object))
+          check(n, spec);
+      },
+    };
+  },
+};
+
 /** The prediction contract and the geometry it shares stand alone (#543): the production predictor goes private at the split. */
 const NO_PREDICTOR = {
   regex: '(?:^|/)predictor(?:/|$)',
@@ -347,6 +485,12 @@ export default tseslint.config(
         },
       ],
     },
+  },
+  {
+    // The predictor boundary (predictorBoundary above) holds for every linted file, alongside each directory's own import rules.
+    files: ['**/*.{js,mjs,cjs,ts,mts,cts}'],
+    plugins: { tpbus: { rules: { 'predictor-boundary': predictorBoundary } } },
+    rules: { 'tpbus/predictor-boundary': 'error' },
   },
   {
     // Tests, offline pipelines, research and browser flows parse loosely-typed feed JSON; `any` is fine there.

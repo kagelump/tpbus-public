@@ -14,6 +14,11 @@ const browser = await chromium.launch({
   headless: true,
   args: ['--no-sandbox', '--use-angle=swiftshader'],
 });
+// The layer the grid goes under: the base style's first layer after its background (natural_earth in OpenFreeMap's, park in the public
+// repo's stand-in), read from the bundled copy the app starts with here (the live style is aborted below).
+const bundledStyle = JSON.parse(fs.readFileSync(new URL('../public/style-liberty.json', import.meta.url), 'utf8'));
+assert.equal(bundledStyle.layers[0].id, 'background', 'the base style starts with its background');
+const firstBaseLayer = bundledStyle.layers[1].id;
 const tileTemplate = 'https://tiles.openfreemap.org/planet/launch-fixture/{z}/{x}/{y}.pbf';
 // A vector tile with one water polygon covering its left half. The other half exposes the style background.
 const tile = Buffer.from('GiJ4AQoFd2F0ZXIogCASFBIAGAMiDgkAABqAIAAAgED/HwAP', 'base64');
@@ -133,7 +138,7 @@ try {
       settled: false,
       layerType: 'background',
       below: 'background',
-      above: 'natural_earth',
+      above: firstBaseLayer,
       pattern: 'launch-grid',
     });
 

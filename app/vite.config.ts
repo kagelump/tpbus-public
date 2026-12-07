@@ -71,6 +71,7 @@ const holdReload = () => ({
 });
 const APP_DIR = fileURLToPath(new URL('.', import.meta.url));
 const PREDICTORS = {
+  // eslint-disable-next-line tpbus/predictor-boundary -- defines the @tpbus/predictor alias; predictorModule falls back to the reference where this is absent
   production: fileURLToPath(new URL('./src/prediction-production/index.ts', import.meta.url)),
   reference: fileURLToPath(new URL('./src/core/prediction/reference/index.ts', import.meta.url)),
 };

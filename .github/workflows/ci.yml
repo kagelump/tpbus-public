@@ -51,9 +51,15 @@ jobs:
       - run: npm run presubmit -- swift
 
   flows:
-    name: build and browser flows
+    name: build and browser flows (${{ matrix.shard }}/6)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 25
+    env:
+      E2E_FLOW_TIMEOUT_S: '360' # a hung flow fails in 6 minutes (the slowest takes ~3.5), leaving the job time to report it
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6] # e2e/shard.mjs balances the flows across them; change the 6 below too
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -69,12 +75,12 @@ jobs:
           npx --no-install playwright-core install --with-deps chromium
           echo "CHROME=$(node -e "console.log(require('playwright-core').chromium.executablePath())")" >> "$GITHUB_ENV"
         working-directory: app
-      - run: node e2e/run.mjs
+      - run: node e2e/run.mjs --shard=${{ matrix.shard }}/6
         working-directory: app
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-out
+          name: e2e-out-${{ matrix.shard }}
           path: app/e2e/out/
           if-no-files-found: ignore
 
@@ -98,4 +104,6 @@ jobs:
     steps:
       - run: |
           echo '${{ toJSON(needs) }}'
-          test '${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}' = false
+          # every job must have succeeded: failure, cancelled, skipped and a runner that never came ("abandoned") all fail this
+          bad=$(jq -r '.[] | select(. != "success")' <<< '${{ toJSON(needs.*.result) }}') # jq failing fails the step (bash -e)
+          test -z "$bad"

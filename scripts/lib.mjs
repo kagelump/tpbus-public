@@ -78,6 +78,27 @@ export function hasAndroidSdk() {
  *  { name, optional: 'reason' } (skipped without failing: a platform toolchain this machine does not have, such as Xcode on Linux).
  *  Pass step names on the command line to run a subset. */
 /** The public app repo (#543): this repo exported without its private packages (scripts/export-public.mjs), so no production predictor. */
+/**
+ * A public-export glob (scripts/public-export.json) as a RegExp: `*` within a folder, `**` across folders, anchored at the repo root.
+ * Shared by scripts/export-public.mjs and eslint.config.js (the predictor boundary), so both read the exclude list the same way.
+ */
+export const exportGlobRe = g =>
+  new RegExp(
+    '^' +
+      g
+        .replace(/\*\*\//g, '\0')
+        .split('**')
+        .map(p =>
+          p
+            .split('*')
+            .map(s => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
+            .join('[^/]*'),
+        )
+        .join('.*')
+        .replace(/\0/g, '(?:.*/)?') +
+      '$',
+  );
+
 export const PUBLIC_CHECKOUT = !existsSync(join(ROOT, 'app/src/prediction-production'));
 /** The import that proves a Python has requirements-dev.txt installed: the public app repo's has only ruff (no Python pipelines). */
 export const PY_PROBE = PUBLIC_CHECKOUT ? 'import ruff' : 'import numpy, duckdb, cv2, ruff';
