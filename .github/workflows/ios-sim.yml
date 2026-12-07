@@ -51,7 +51,7 @@ jobs:
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
       - run: npm run native-e2e -- --platform ios --flows launch,stop-journey,map-tap,location-denied,menus
         working-directory: app
-      - if: always() && steps.spm.outputs.cache-hit != 'true' && hashFiles('app/native-e2e/out/build/derived-ios/SourcePackages/**') != ''
+      - if: always() && steps.spm.outputs.cache-hit != 'true' # a missing folder (the build never got that far) is only a warning
         uses: actions/cache/save@v4
         with:
           path: app/native-e2e/out/build/derived-ios/SourcePackages
