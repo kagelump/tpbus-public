@@ -210,6 +210,15 @@ describe('the catalog and the marks', () => {
   });
 });
 
+describe('the shared empty inputs', () => {
+  it('cannot be changed in place', () => {
+    expect(Object.isFrozen(NO_SIDES) && Object.isFrozen(NO_SIDES.locs) && Object.isFrozen(NO_SIDES.labels)).toBe(true);
+    expect(Object.isFrozen(NO_MARKS)).toBe(true);
+    expect(() => (NO_MARKS.byLoc as Map<string, number>).set('a', 1)).toThrow(TypeError);
+    expect(NO_MARKS.byLoc.size).toBe(0);
+  });
+});
+
 describe('replaceHighlights', () => {
   const h = (id: string, kind: SemanticHighlight['kind']): SemanticHighlight => ({ id, kind, points: [] });
   it("replaces one part's highlights and moves the part to the end, keeping the others' order", () => {

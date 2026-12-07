@@ -27,7 +27,11 @@ import {
   type RouteMapRenderInput,
 } from './context-channels';
 
-/** The place list, its index by location id and the weight that orders the labels: one object per write of the places. */
+/**
+ * The place list, its index by location id and the weight that orders the labels: one object per write of the places. The place stops
+ * are memoised on this object, so a weight that reads changing data (main.ts `placeWeight` reads the static index) is only read again
+ * on the next places write: whoever changes that data writes the places again in the same task (main.ts `setIndex` does).
+ */
 export interface SceneCatalog {
   places: readonly Place[];
   placeIndexByLoc: ReadonlyMap<string, readonly number[]>;
@@ -98,8 +102,19 @@ export interface SceneChannels {
   nextBus: readonly SemanticHighlight[];
 }
 
-export const NO_SIDES: SceneSides = { locs: [], selectedId: null, labels: [] };
-export const NO_MARKS: SceneMarks = { byLoc: new Map(), active: null };
+/** No place open. Frozen: shared by every host and test. */
+export const NO_SIDES: SceneSides = Object.freeze({ locs: Object.freeze([]), selectedId: null, labels: Object.freeze([]) });
+/** No marks. Frozen, and a map that refuses writes: shared by every host and test. */
+export const NO_MARKS: SceneMarks = Object.freeze({ byLoc: frozenMap<string, number>(), active: null });
+
+/** An empty map whose setters throw (a frozen Map still accepts `set`). */
+function frozenMap<K, V>(): ReadonlyMap<K, V> {
+  const m = new Map<K, V>();
+  const refuse = () => {
+    throw new TypeError('a frozen map');
+  };
+  return Object.freeze(Object.assign(m, { set: refuse, delete: refuse, clear: refuse }));
+}
 
 /** The catalog for a place list: indexes it (one counted walk of the city), so a tap never walks it (#272). */
 export function sceneCatalog(places: readonly Place[], weightOf: (p: Place) => number, counters: PlaceScanCounters): SceneCatalog {

@@ -1051,7 +1051,11 @@ language.subscribe(lang => {
   keypad.refresh();
 });
 const toggleLanguage = () => setLanguage(uiLang() === 'en' ? 'zh-Hant' : 'en');
-/** Collision priority of a place's pill: the number of route visits across its sides (a busy intersection outranks a single-side stop). */
+/**
+ * Collision priority of a place's pill: the number of route visits across its sides (a busy intersection outranks a single-side stop).
+ * It reads the current index, so the map's place list is written again with every index change (setIndex): the map's channel builders
+ * rebuild the place stops only on a new places write (presentation/scene-channels.ts).
+ */
 const placeWeight = (p: Place): number => placeVisitWeight(catIndex(), p);
 /**
  * The place a map tap names. The iOS map draws stops from the catalog built into the app (renderer contract §17), whose place ids can
@@ -1070,6 +1074,10 @@ function setIndex(i: StaticIndex) {
     }),
   );
   tlog('  setIndex: places', undefined, { places: catPlaces().length });
+  // The map's places with the new index's weights, in the same task: the only catalog writer, so no index change goes without one.
+  const tMap = nowMs();
+  mapIntent.writeBase({ places: { list: catPlaces(), weight: placeWeight } });
+  tlog('  setIndex: map places', tMap);
 }
 
 // ---- favourites: any number of saved boarding sides (the ☆ in the stop sheet); the zero-state sheet shows them (its carousel and 收藏 tab, #328).
@@ -1468,7 +1476,6 @@ async function boot() {
   const tSet = nowMs();
   setIndex(idx);
   tlog('setIndex', tSet);
-  mapIntent.writeBase({ places: { list: catPlaces(), weight: placeWeight } });
   // Only now has this bundle shown it works: the map is up and the stop data loaded, parsed and reached the map. Confirming at map load
   // would keep an OTA bundle whose data path is broken, since the updater only reverts an unconfirmed one.
   // Everything up to here is local (bundled seed or the cache, and a 300 ms cap on waiting for tiles), well inside the 30 s it allows.
@@ -1490,11 +1497,8 @@ async function boot() {
   console.info(`[tpbus] boot: data ready from ${source}, ${catPlaces().length} places`);
   const applyIndex = (i: StaticIndex) => {
     const ta = nowMs();
-    setIndex(i);
+    setIndex(i); // writes the map's places too
     queueMicrotask(() => tlog('main: applyIndex (setIndex+places)', ta));
-    const tsd = nowMs();
-    mapIntent.writeBase({ places: { list: catPlaces(), weight: placeWeight } });
-    tlog('  applyIndex: places setData', tsd);
     keepQuick(); // the next launch draws the refreshed stops
     const trr = nowMs();
     routeScreen.refresh();

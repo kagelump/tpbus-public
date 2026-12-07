@@ -95,10 +95,10 @@ export interface NativeSceneWrite {
   sides: SceneSides;
   islands: readonly PlatformFeature[];
   crossings: readonly [number, number][][];
-  lanes: ReadonlyMap<string, readonly LaneBranchInput[]>;
   marks: SceneMarks;
   /** The card in view's side (null: none) and its palette colour. */
   laneFocus: { loc: StopLocation | null; ci: number };
+  lanes: ReadonlyMap<string, readonly LaneBranchInput[]>;
   rideAhead: SceneInputs['rideAhead'];
   route: RouteMapRenderInput | null;
   routeFocusVisible: boolean;
@@ -627,15 +627,14 @@ export class NativeMapHost {
       this.scene = { ...this.scene, crossings: w.crossings };
       this.syncHighlights('crossings');
     }
-    if (w.lanes !== undefined) {
-      this.scene = { ...this.scene, lanes: w.lanes };
-      this.syncLanes();
-    }
     if (w.marks !== undefined && !sameMarks(w.marks, this.scene.marks)) {
       this.scene = { ...this.scene, marks: w.marks };
       this.syncStops();
     }
-    if (w.laneFocus !== undefined) this.writeLaneFocus(w.laneFocus);
+    // The lane focus before the lanes (MapIntentStore's home order), and the lanes sent once for both.
+    const focusChanged = w.laneFocus !== undefined && this.writeLaneFocus(w.laneFocus);
+    if (w.lanes !== undefined) this.scene = { ...this.scene, lanes: w.lanes };
+    if (focusChanged || w.lanes !== undefined) this.syncLanes();
     if (w.rideAhead !== undefined) {
       this.scene = { ...this.scene, rideAhead: w.rideAhead };
       this.syncHighlights('rideAhead');
@@ -771,11 +770,12 @@ export class NativeMapHost {
     this.updateScene({ laneFocus: { loc, ci } });
   }
 
-  private writeLaneFocus({ loc, ci }: NativeSceneWrite['laneFocus']): void {
+  /** Sets the lane focus; false when it is the one already set (nothing to send). */
+  private writeLaneFocus({ loc, ci }: NativeSceneWrite['laneFocus']): boolean {
     const was = this.scene.laneFocus;
-    if (loc?.id === was?.loc.id && ci === (was?.ci ?? 0)) return;
+    if (loc?.id === was?.loc.id && ci === (was?.ci ?? 0)) return false;
     this.scene = { ...this.scene, laneFocus: loc ? { loc, ci } : null };
-    this.syncLanes();
+    return true;
   }
 
   /** Each boarding side's lanes and the selected side's bay (the `lanes` channel). */
