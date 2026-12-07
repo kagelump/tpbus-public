@@ -2,7 +2,6 @@ import { projectTapPosition, type AppMap } from './map-api';
 import type * as maplibregl from 'maplibre-gl';
 import type { Place } from '../core/types';
 import { DEFAULT_LANG, type Lang } from '../core/i18n';
-import { palOf } from '../core/theme';
 import { withLocalCjk } from '../data/base-style';
 import { stopFeatureCollection, importance, labelText } from '../core/stopfeatures';
 import {
@@ -21,6 +20,7 @@ import type { TapDot } from '../core/maptap';
 import { styleWritable } from './map-rebuild';
 import { roundedSquareSdf } from '../core/sdf-icon';
 import type { AppCamera } from '../presentation/app-camera';
+import { NO_PLACE_STOP_STATES, samePlaceStopStates, type PlaceStopStates } from './context-draw';
 
 const EMPTY = { type: 'FeatureCollection', features: [] } as GeoJSON.FeatureCollection;
 /**
@@ -33,17 +33,15 @@ export interface StopContext {
   routeTerminals: Set<string>;
   search: string[] | null;
   nearby: string[] | null;
-  selected: { pid: string; lid: string; sides: string[] } | null;
+  /**
+   * The place stops channel's highlighted sides (ui/context-draw.ts `placeStopStates`): the open place's sides, or the zero-state sheet's
+   * starred sides and the carousel card in view's.
+   */
+  sides: PlaceStopStates;
   /** stops the route view already names with a pill */ pillLids?: ReadonlySet<string> | null;
-  /** The zero-state sheet's highlights (location ids): the carousel card in view, and every starred side. */
-  marks?: { active: string | null; starred: readonly string[] } | null;
 }
-/** Highlight colours: the palette entries iOS draws the same sides in (core/zero-state MARK_*_COLOR; NativeRendererController.paletteHex). */
-export const MARK_ACTIVE_HEX = '#4c5f9b',
-  MARK_STARRED_HEX = '#8a5a12';
-const sameMarks = (a: StopContext['marks'], b: StopContext['marks']) =>
-  a === b ||
-  (!!a && !!b && a.active === b.active && a.starred.length === b.starred.length && a.starred.every((id, i) => id === b.starred[i]));
+/** The card in view's highlight colour: the palette entry the place stops channel gives it (core/zero-state MARK_ACTIVE_COLOR). */
+export const MARK_ACTIVE_HEX = '#4c5f9b';
 function sameIds(a?: ReadonlySet<string> | null, b?: ReadonlySet<string> | null): boolean {
   if (a === b) return true;
   if (!a || !b || a.size !== b.size) return false;
@@ -53,10 +51,6 @@ function sameIds(a?: ReadonlySet<string> | null, b?: ReadonlySet<string> | null)
 
 function sameList(a: readonly string[] | null, b: readonly string[] | null): boolean {
   return a === b || ((a?.length ?? 0) === (b?.length ?? 0) && (!a || a.every((id, i) => id === b?.[i])));
-}
-
-function sameSelection(a: StopContext['selected'], b: StopContext['selected']): boolean {
-  return a === b || (!!a && !!b && a.pid === b.pid && a.lid === b.lid && sameList(a.sides, b.sides));
 }
 
 const OFF: Record<Anchor, [number, number]> = {
@@ -78,7 +72,7 @@ export class StopLayer {
   private lidToPid = new Map<string, string>();
   private placesDirty = false;
   private lang: Lang = DEFAULT_LANG;
-  private ctx: StopContext = { route: null, routeTerminals: new Set(), search: null, nearby: null, selected: null };
+  private ctx: StopContext = { route: null, routeTerminals: new Set(), search: null, nearby: null, sides: NO_PLACE_STOP_STATES };
   private applied = new Map<string, { ctx: number; col?: string }>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private band = 0;
@@ -293,8 +287,7 @@ export class StopLayer {
       !sameIds(last.route, next.route) ||
       !sameList(last.search, next.search) ||
       !sameList(last.nearby, next.nearby) ||
-      !sameSelection(last.selected, next.selected) ||
-      !sameMarks(last.marks, next.marks);
+      !samePlaceStopStates(last.sides, next.sides);
     if (!dotsChanged && sameIds(last.routeTerminals, next.routeTerminals) && sameIds(last.pillLids, next.pillLids)) return;
     this.ctx = next;
     this.routePaintsStops = routePaintsStops;
@@ -319,12 +312,9 @@ export class StopLayer {
     for (const pid of c.nearby ?? []) for (const l of this.byPid.get(pid)?.locations ?? []) put(l.id, 2);
     for (const lid of c.route ?? []) put(lid, this.routePaintsStops ? 6 : 3); // hidden when the route overlay draws them itself
     for (const pid of c.search ?? []) for (const l of this.byPid.get(pid)?.locations ?? []) put(l.id, 4);
-    if (c.selected) c.selected.sides.forEach((lid, i) => put(lid, lid === c.selected!.lid ? 6 : 5, palOf(i).c));
-    // The zero-state sheet's highlights belong to the free map: never over an open stop or route.
-    if (c.marks && !c.selected && !c.route) {
-      for (const lid of c.marks.starred) put(lid, 7, MARK_STARRED_HEX);
-      if (c.marks.active) put(c.marks.active, 8, MARK_ACTIVE_HEX);
-    }
+    // The zero-state sheet's highlights (7, 8) belong to the free map: the channel leaves them out while a stop is open, and they are
+    // never drawn over a route.
+    for (const [lid, s] of c.sides.states) if (s.ctx < 7 || !c.route) put(lid, s.ctx, s.col);
     for (const [lid, s] of want) {
       const a = this.applied.get(lid);
       if (!a || a.ctx !== s.ctx || a.col !== s.col) m.setFeatureState({ source: 'stops', id: lid }, { ctx: s.ctx, col: s.col });
@@ -461,12 +451,11 @@ export class StopLayer {
       cands: Cand[] = [];
     const ctxOn = !!(c.route || c.search?.length || c.nearby?.length);
     // The zero-state sheet's highlights are always named: the card in view first, then the starred places.
-    const marked = c.marks && !c.selected && !c.route ? c.marks : null,
-      activePid = marked?.active ? this.lidToPid.get(marked.active) : undefined,
-      starredPids = new Set((marked?.starred ?? []).map(l => this.lidToPid.get(l)).filter((p): p is string => !!p));
+    const activePid = c.route ? undefined : (c.sides.activePid ?? undefined),
+      starredPids = c.route ? new Set<string>() : c.sides.starredPids;
     for (const p of this.places) {
       if (p.lon < b.getWest() - pad || p.lon > b.getEast() + pad || p.lat < b.getSouth() - pad || p.lat > b.getNorth() + pad) continue;
-      if (c.selected?.pid === p.id) continue; // the open stop has its own callout
+      if (c.sides.openPid === p.id) continue; // the open stop has its own callout
       const kind =
         p.id === activePid || searchRank.has(p.id)
           ? 'search'

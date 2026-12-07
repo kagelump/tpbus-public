@@ -162,7 +162,7 @@ describe('mapIntentSink (the web map)', () => {
       (...args: unknown[]) => {
         calls.push([name, args.length, ...args]);
       };
-    const adapter = new Proxy({ stops: { setContext: rec('stops.setContext') } } as Record<string, unknown>, {
+    const adapter = new Proxy({} as Record<string, unknown>, {
       get: (t, k: string) => t[k] ?? rec(k),
     }) as unknown as MapAdapter;
     return { calls, adapter };
@@ -191,7 +191,7 @@ describe('mapIntentSink (the web map)', () => {
     expect(calls).toEqual([
       ['setLocations', 2, [], null],
       ['setLocations', 3, [loc], 'L1', ['A']],
-      ['stops.setContext', 1, { marks: { active: 'L1', starred: [] } }],
+      ['setMarks', 1, { active: 'L1', starred: [] }],
       ['setLaneFocus', 2, null, 3],
       ['setYou', 1, null],
       ['setYou', 2, [121, 25], { accuracyM: 10, stale: false }],

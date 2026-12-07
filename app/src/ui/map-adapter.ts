@@ -6,7 +6,7 @@ import { StopLayer } from './stop-layer';
 import { AppCamera } from '../presentation/app-camera';
 import { pickStop, type TapDot } from '../core/maptap';
 import type { Place, StopLocation, Direction } from '../core/types';
-import { bearingDeg, lineHead, cumLen, pointAlong } from '../core/geo';
+import { bearingDeg, pointAlong } from '../core/geo';
 import { tune, onTune, fadeStops } from './tune';
 import type { LaneBranch } from '../data/lanes';
 import {
@@ -52,6 +52,28 @@ import {
 } from '../data/tile-cache';
 import { routeMapFeatures, routeDirectionColour, routeStopHitTestable, type RouteMapInput } from '../core/route-map';
 import { SourceWriter } from './source-writer';
+import {
+  NO_MARKS,
+  NO_SIDES,
+  SceneChannelBuilder,
+  sceneCatalog,
+  sceneMarks,
+  type SceneChannels,
+  type SceneInputs,
+} from '../presentation/scene-channels';
+import { MARK_ACTIVE_COLOR, MARK_STARRED_COLOR } from '../core/zero-state';
+import { LANE_FADE_M } from '../presentation/context-channels';
+import {
+  bayFeatures,
+  crossingFeatures,
+  islandFeatures,
+  laneDraws,
+  laneFeatures,
+  laneHeadings,
+  placeStopStates,
+  sidePills,
+  type LaneDraw,
+} from './context-draw';
 
 export interface RouteMapRenderInput extends Omit<RouteMapInput, 'direction'> {
   direction: Direction;
@@ -96,14 +118,40 @@ export class MapAdapter {
     f => requestAnimationFrame(f),
     () => performance.now(),
   );
-  private laneData = new Map<string, LaneBranch[]>();
   /** The selected direction's marching chevrons, on a canvas above the map; null with `?nochevoverlay` (the symbol layer draws them). */
   private chevOverlay: ChevronOverlay | null = null;
-  private lastLocs: StopLocation[] = [];
   /** Every write to our overlay sources goes through this: it drops writes that change nothing and hides an empty source's layers. */
   private sources: SourceWriter | null = null;
-  private lastSel: string | null = null;
-  private islandFeats: PlatformFeature[] = [];
+  /**
+   * What the scene's context channels are built from (presentation/scene-channels.ts), as NativeMapHost keeps it: each write replaces the
+   * fields it sets, so the memoised builders rebuild only what reads them. This map draws the city's stops from its own `stops` source,
+   * so the place stops channel carries only the open place's sides and the zero-state sheet's highlights (`rendererStopCatalog`).
+   * The route stays out until the route is drawn from the channels too (step 3.4h).
+   */
+  private scene: SceneInputs = {
+    catalog: { places: [], placeIndexByLoc: new Map(), weightOf: p => p.locations.length },
+    lang: DEFAULT_LANG,
+    rendererStopCatalog: true,
+    sides: NO_SIDES,
+    routeMode: false,
+    marks: NO_MARKS,
+    laneFocus: null,
+    lanes: new Map(),
+    islands: [],
+    crossings: [],
+    route: null,
+    routeFocusVisible: true,
+    rideAhead: null,
+    nextBus: null,
+  };
+  private readonly sceneCounters = { placeStopBuilds: 0, placeIndexBuilds: 0, placesScanned: 0 };
+  private readonly channels = new SceneChannelBuilder(this.sceneCounters);
+  /** The context channels last drawn (null: none yet): `drawContext` redraws only the channels that changed. */
+  private drawn: SceneChannels | null = null;
+  /** The open place's selected side (the browser flows read it). */
+  private get lastSel(): string | null {
+    return this.scene.sides.selectedId;
+  }
   private last = { stylized: 0, markers: 1, buildings: -1, labels: -1 };
   /** Basemap colour themes for the map and stop views. Set before init, or later through setThemes. */
   private themes: ViewThemes = { ...DEFAULT_THEMES };
@@ -189,6 +237,12 @@ export class MapAdapter {
     this.places = places;
     if (weightOf) this.weightOf = weightOf;
     this.stops?.setPlaces(places, this.weightOf);
+    this.writeCatalog();
+    this.redrawContext();
+  }
+  /** A new catalog (and place index) for every write of the places, even of the same list: its weight may read data that changed. */
+  private writeCatalog() {
+    this.scene = { ...this.scene, catalog: sceneCatalog(this.places, this.weightOf, this.sceneCounters) };
   }
 
   /** Recolour the basemap for new map and stop view themes. Until the style has loaded it only records them: init builds the style in
@@ -237,6 +291,7 @@ export class MapAdapter {
   async init(container: string, places: readonly Place[], start: Camera, weightOf?: (p: Place) => number) {
     this.places = places;
     if (weightOf) this.weightOf = weightOf;
+    this.writeCatalog();
     const t0 = performance.now(),
       // Perf scenario builds draw the bundled style, never a copy kept from an earlier launch, so every run (and the native bound app,
       // which bundles the same file) draws the same layers.
@@ -356,7 +411,7 @@ export class MapAdapter {
     m.addSource('lanes', { type: 'geojson', data: EMPTY, lineMetrics: true });
     const wPx = (mtr: number) =>
       ['interpolate', ['linear'], ['zoom'], ...[14, 16, 17, 18, 19, 20, 22].flatMap(z => [z, metresToPx(mtr, z)])] as any;
-    // Lanes are cut to a fixed length from the stop (tune.fadeLen) so the fade along travel reads the same everywhere. line-gradient can't read feature data, so one layer per direction colour.
+    // Lanes are cut to a fixed length from the stop (the lanes channel's LANE_FADE_M) so the fade along travel reads the same everywhere. line-gradient can't read feature data, so one layer per direction colour.
     // Selected direction: pale wash + crisp edges in its deep colour + a solid boarding bay. Other directions: a thin greyed centre line only, so they never pile up in the junction.
     m.addSource('bays', { type: 'geojson', data: EMPTY });
     m.addSource('chevs', { type: 'geojson', data: EMPTY });
@@ -715,6 +770,7 @@ export class MapAdapter {
     this.labels = new LabelLayer(m, this.Marker);
     this.labels.onTap = (id, e) => this.actOnTap(e, () => this.onLocationTap(id));
     if (!perfFlag('nochevoverlay')) this.chevOverlay = new ChevronOverlay(m);
+    this.redrawContext(); // what was written before the layers existed
     m.setGlobalStateProperty(STATE_KEY, 0); // plain map view until a stop is opened
     onStyleRebuilt(m, () => this.restoreAfterRebuild());
     const stHit = (pt: maplibregl.Point) => {
@@ -949,9 +1005,9 @@ export class MapAdapter {
     });
     this.paintLanes();
     onTune(k => {
-      if (k === 'unselDim' || k === 'fadeLen' || k === 'bayLen' || k === 'chevSpacingM' || k === '*') this.refreshLanes();
+      if (k === 'unselDim' || k === 'chevSpacingM' || k === '*') this.drawLanes(this.drawn?.lanes ?? []);
       if (k === 'chevMarch' || k === '*') this.startMarch();
-      if (k === 'islDim' || k === '*') this.refreshIslands();
+      if (k === 'islDim' || k === '*') this.drawIslands(this.drawn?.islands ?? []);
       this.paintLanes();
       if (k.startsWith('label') || k.startsWith('fade') || k === 'washWidth' || k === '*') this.labels.schedule(0, 'tuning');
     });
@@ -962,6 +1018,8 @@ export class MapAdapter {
     this.lang = lang;
     if (this.signals) this.signals.lang = lang;
     this.stops?.setLanguage(lang);
+    this.scene = { ...this.scene, lang };
+    this.redrawContext();
   }
   /** Constant top padding (search bar) for ALL p so free-camera capture and re-entry share one padding. */
   setTopPadding(top: number) {
@@ -973,84 +1031,73 @@ export class MapAdapter {
     return { center: [c.lng, c.lat], zoom: m.getZoom(), pitch: m.getPitch(), bearing: m.getBearing() };
   }
 
-  /** Selected place's boarding locations: arrows (by bearing; none if unknown), letters, pins. */
   /** Carriageway each boarding point's buses run on, tinted with its direction colour (stylised kerb-side position, not a surveyed lane). */
   setLanes(m: Map<string, LaneBranch[]>) {
-    this.laneData = m;
-    this.refreshLanes();
+    this.scene = { ...this.scene, lanes: m };
+    this.redrawContext();
   }
   /** The free map's carousel card in view (no place open): its side's lanes and marching chevrons, drawn as a selected side in palette colour `ci`. */
-  private laneFocus: { loc: StopLocation; ci: number } | null = null;
   setLaneFocus(loc: StopLocation | null, ci = 0) {
-    if (loc?.id === this.laneFocus?.loc.id && ci === (this.laneFocus?.ci ?? 0)) return;
-    this.laneFocus = loc ? { loc, ci } : null;
-    this.refreshLanes();
+    const was = this.scene.laneFocus;
+    if (loc?.id === was?.loc.id && ci === (was?.ci ?? 0)) return;
+    this.scene = { ...this.scene, laneFocus: loc ? { loc, ci } : null };
+    this.redrawContext();
     if (styleWritable(this.map)) this.paintLaneOpacity();
   }
-  /** Whose lanes are drawn: the open place's sides, else the card in view's. */
-  private laneSides(): { locs: StopLocation[]; sel: string | null; ci: (i: number) => number } {
-    const f = this.laneFocus;
-    if (this.lastLocs.length || !f) return { locs: this.lastLocs, sel: this.lastSel, ci: i => i % 5 };
-    return { locs: [f.loc], sel: f.loc.id, ci: () => f.ci };
+  /** The zero-state sheet's highlights: the carousel card in view's side, and every starred side (the place stops channel's marks). */
+  setMarks(marks: { active: string | null; starred: readonly string[] }) {
+    this.scene = { ...this.scene, marks: sceneMarks(marks, { active: MARK_ACTIVE_COLOR, starred: MARK_STARRED_COLOR }) };
+    this.redrawContext();
+  }
+  /** Whose lanes are drawn: the open place's sides, else the card in view's (the lanes channel's rule). */
+  private laneSides(): readonly StopLocation[] {
+    const f = this.scene.laneFocus;
+    return this.scene.sides.locs.length || !f ? this.scene.sides.locs : [f.loc];
   }
   /** How strongly the lanes show: with the stop view's extras, or fully for the card in view on the plain map. */
   private laneStrength(): number {
-    return !this.lastLocs.length && this.laneFocus ? 1 : this.last.stylized;
+    return !this.scene.sides.locs.length && this.scene.laneFocus ? 1 : this.last.stylized;
   }
   /** Prepared lane pieces for drawing: cut to the fade length, with cumulative metres for chevron placement. */
-  private laneDraw: { ci: number; sel: boolean; w?: number; k: 'in' | 'out'; coords: [number, number][]; cum: number[] }[] = [];
-  private refreshLanes() {
-    const L = tune.fadeLen!,
-      bays: GeoJSON.Feature[] = [],
-      sides = this.laneSides();
-    this.laneDraw = sides.locs
-      .flatMap((l, i) =>
-        (this.laneData.get(l.id) ?? []).map(b => {
-          const coords = lineHead(b.coords, L);
-          return { ci: sides.ci(i), sel: l.id === sides.sel, ...(b.w ? { w: b.w } : {}), k: b.k, coords, cum: cumLen(coords) };
-        }),
-      )
-      .filter(d => d.coords.length > 1);
-    this.sources?.write('lanes', {
-      type: 'FeatureCollection',
-      features: this.laneDraw.map(d => ({
-        type: 'Feature' as const,
-        properties: { ci: d.ci, k: d.k, sel: d.sel, ...(d.w ? { w: d.w } : {}) },
-        geometry: { type: 'LineString' as const, coordinates: d.coords },
-      })),
-    });
-    // Boarding bay: buses stop with the pole at their front door, so the bay runs back along the approach ('in') and a few metres past the pole.
-    const sel = sides.locs.findIndex(l => l.id === sides.sel),
-      bs = sel >= 0 ? (this.laneData.get(sides.locs[sel]!.id) ?? []) : [];
-    const inB = bs.find(b => b.k === 'in' && b.coords.length > 1),
-      outB = bs.find(b => b.k === 'out' && b.coords.length > 1);
-    if (sel >= 0 && tune.bayLen! > 0 && (inB || outB)) {
-      const back = inB ? lineHead(inB.coords, tune.bayLen!).reverse() : [],
-        fwd = outB ? lineHead(outB.coords, inB ? 3 : tune.bayLen!) : [];
-      const coords = back.length && fwd.length ? [...back, ...fwd.slice(1)] : back.length ? back : fwd;
-      if (coords.length > 1)
-        bays.push({
-          type: 'Feature',
-          properties: { ci: sides.ci(sel), ...((inB?.w ?? outB?.w) ? { w: (inB?.w ?? outB?.w)! } : {}) },
-          geometry: { type: 'LineString', coordinates: coords },
-        });
+  private laneDraw: LaneDraw[] = [];
+
+  /** Build the context channels from the scene's inputs and draw what changed. */
+  private redrawContext() {
+    this.drawContext(this.channels.build(this.scene));
+  }
+  /**
+   * Draw the scene's context channels (presentation/scene-channels.ts), as the native host draws them: the place stops channel's sides
+   * as the stop layer's dot contexts, the lanes and bay, the islands, the crossings and the boarding-side pills. Each channel is redrawn
+   * only when it is a new object (the builders keep an unchanged channel's identity). The route's own channels (its lines, stops,
+   * pills and the next-bus line) are still drawn by `setRoute`, and the ride's road ahead by main.ts.
+   */
+  drawContext(ch: SceneChannels) {
+    if (!this.stops) return; // before init: init draws the context once its layers exist
+    const was = this.drawn;
+    this.drawn = ch;
+    if (ch.placeStops !== was?.placeStops)
+      this.stops.setContext({ sides: placeStopStates(ch.placeStops, this.scene.sides.locs.length > 0) });
+    if (ch.lanes !== was?.lanes) this.drawLanes(ch.lanes);
+    if (ch.islands !== was?.islands) this.drawIslands(ch.islands);
+    if (ch.crossings !== was?.crossings) this.sources?.write('zebra', crossingFeatures(ch.crossings));
+    if (ch.callouts !== was?.callouts) {
+      const pills = sidePills(ch.callouts);
+      if (pills.length) this.labels.set(pills, this.lastSel);
+      else this.labels.clear();
     }
-    this.sources?.write('bays', { type: 'FeatureCollection', features: bays });
+  }
+  /** The lanes channel: the lanes, the bay, their chevrons, and the lanes and headings the pills keep clear of. */
+  private drawLanes(lanes: SceneChannels['lanes']) {
+    this.laneDraw = laneDraws(lanes);
+    this.sources?.write('lanes', laneFeatures(this.laneDraw));
+    // Boarding bay: buses stop with the pole at their front door, so the bay runs back along the approach ('in') and a few metres past the pole.
+    this.sources?.write('bays', bayFeatures(lanes));
     this.setChevronPoints(0, !this.chevOverlay);
     this.chevOverlay?.setLanes(this.laneDraw.filter(d => d.sel));
     this.startMarch();
-    // labels go on the building side of each stop: the right of its direction of travel (first 'out' branch; an 'in' branch runs backwards, so it is reversed)
-    const hd = new Map<string, [[number, number], [number, number]]>();
-    for (const l of sides.locs) {
-      const bs = this.laneData.get(l.id) ?? [],
-        o = bs.find(b => b.k === 'out' && b.coords.length > 1),
-        i = bs.find(b => b.k === 'in' && b.coords.length > 1);
-      const k = Math.min(3, (o ?? i)?.coords.length ?? 0) - 1;
-      if (o) hd.set(l.id, [o.coords[0]!, o.coords[k]!]);
-      else if (i) hd.set(l.id, [i.coords[k]!, i.coords[0]!]);
-    }
+    // labels go on the building side of each stop: the right of its direction of travel
     this.labels?.setLanes(this.laneDraw.map(lane => ({ coords: lane.coords, dim: lane.sel ? 1 : tune.unselDim!, width: lane.w })));
-    this.labels.setHeadings(hd);
+    this.labels?.setHeadings(laneHeadings(this.laneSides(), this.scene.lanes));
   }
   /** "You are here" dot (decorative: nearby is announced through the hint). In memory only; null removes it. With a compass heading it grows a view cone (a map-space wedge). */
   private youMarker: AppMarker | null = null;
@@ -1128,20 +1175,12 @@ export class MapAdapter {
         locs.findIndex(l => l.id === selectedId),
       ) % 5,
     );
-    this.stops?.setContext({
-      selected:
-        selectedId && locs.some(l => l.id === selectedId)
-          ? { pid: this.stops.pidOf(selectedId) ?? '', lid: selectedId, sides: locs.map(l => l.id) }
-          : null,
-    });
     const strength = this.laneStrength();
-    this.lastLocs = locs;
-    this.lastSel = selectedId;
-    if (!locs.length) this.laneData = new Map();
-    this.refreshLanes();
+    // No place open: the lanes go too (the card in view's come with it).
+    this.scene = { ...this.scene, sides: { locs, selectedId, labels }, ...(locs.length ? {} : { lanes: new Map() }) };
+    this.redrawContext();
     // Opening a stop from the card in view (full-strength lanes) hands the lanes back to the stop view's fade-in.
     if (this.laneStrength() !== strength && styleWritable(this.map)) this.paintLaneOpacity();
-    this.refreshIslands();
     const arrows: GeoJSON.Feature[] = [],
       pts: GeoJSON.Feature[] = [];
     this.locPts = new Map(locs.map(l => [l.id, [l.lon, l.lat] as [number, number]]));
@@ -1158,8 +1197,6 @@ export class MapAdapter {
     });
     this.sources?.write('arrows', { type: 'FeatureCollection', features: arrows });
     this.sources?.write('locs', { type: 'FeatureCollection', features: pts });
-    if (locs.length) this.labels.set(locs, labels, selectedId);
-    else this.labels.clear();
     const selectedIndex = locs.findIndex(l => l.id === selectedId),
       selected = locs[selectedIndex];
     if (!selected) {
@@ -1193,38 +1230,17 @@ export class MapAdapter {
   }
   /** Mapped OSM bus platforms near the selected place (4.5 m drawing width is exaggerated for legibility, like the roads; geometry is unmodified OSM). */
   setIslands(fs: PlatformFeature[]) {
-    this.islandFeats = fs;
-    this.refreshIslands();
+    this.scene = { ...this.scene, islands: fs };
+    this.redrawContext();
   }
-  /** Each platform/island takes the colour of the direction it serves (the selected one when an island serves several); the selected direction's is full strength. */
-  private refreshIslands() {
-    const idxOf = new Map(this.lastLocs.map((l, i) => [l.id, i] as const));
-    this.sources?.write('islands', {
-      type: 'FeatureCollection',
-      features: this.islandFeats.map(f => {
-        const mine = f.locs.filter(id => idxOf.has(id)),
-          pick = mine.find(id => id === this.lastSel) ?? mine[0],
-          ci = pick !== undefined ? idxOf.get(pick)! % 5 : 0;
-        return {
-          type: 'Feature' as const,
-          properties: { id: f.id, ci, dim: pick !== undefined && pick === this.lastSel ? 1 : tune.islDim! },
-          geometry: f.closed
-            ? { type: 'Polygon' as const, coordinates: [f.coords] }
-            : { type: 'LineString' as const, coordinates: f.coords },
-        };
-      }),
-    });
+  /** The islands channel: each platform in the colour of the side it serves; the selected side's full strength, the others `islDim`. */
+  private drawIslands(islands: SceneChannels['islands']) {
+    this.sources?.write('islands', islandFeatures(islands, tune.islDim!));
   }
   /** Marked (zebra) crossings: stripes are a thick dashed line along the OSM crossing path (3.6 m wide, 0.9 m stripes: drawing assumptions, exaggerated for legibility). */
   setCrossings(fs: { id: string; coords: [number, number][] }[]) {
-    this.sources?.write('zebra', {
-      type: 'FeatureCollection',
-      features: fs.map(f => ({
-        type: 'Feature' as const,
-        properties: { id: f.id },
-        geometry: { type: 'LineString' as const, coordinates: f.coords },
-      })),
-    });
+    this.scene = { ...this.scene, crossings: fs.map(f => f.coords) };
+    this.redrawContext();
   }
   hasDrawableRoute() {
     return this.routeDrawable;
@@ -1537,7 +1553,7 @@ export class MapAdapter {
       16.5,
       ['*', ['get', 'f'], o * tune.unselDim! * 0.4],
     ]);
-    this.chevOverlay?.setStyle({ spacing: tune.chevSpacingM!, fadeLen: tune.fadeLen!, size: tune.chevSize!, opacity: o, low });
+    this.chevOverlay?.setStyle({ spacing: tune.chevSpacingM!, fadeLen: LANE_FADE_M, size: tune.chevSize!, opacity: o, low });
   }
   /** Move the selected direction's chevrons `phase` metres along travel: a canvas redraw, or (with `?nochevoverlay`) a new set of points. */
   private placeChevrons(phase = 0) {
@@ -1555,7 +1571,7 @@ export class MapAdapter {
       fs: GeoJSON.Feature[] = [];
     for (const d of this.laneDraw) {
       if (d.sel && !withSelected) continue;
-      const n = chevronSlots(d.cum[d.cum.length - 1]!, D, phase, d.k, d.sel, tune.fadeLen!, slots);
+      const n = chevronSlots(d.cum[d.cum.length - 1]!, D, phase, d.k, d.sel, LANE_FADE_M, slots);
       for (let i = 0; i < n; i++) {
         const a = pointAlong(d.coords, d.cum, slots[2 * i]!);
         if (!a) continue;
@@ -1664,6 +1680,8 @@ export class MapAdapter {
   setRouteMode(on: boolean) {
     if (on === this.routeMode) return;
     this.routeMode = on;
+    this.scene = { ...this.scene, routeMode: on };
+    this.redrawContext(); // no boarding-side pills and no home highlights in the route view
     this.signals?.setRouteContext(on);
     this.asideTap.cancel();
     if (on) {

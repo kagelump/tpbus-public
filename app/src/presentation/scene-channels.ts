@@ -6,7 +6,8 @@
 // weight function over a mutable index) must still make a new input object: `sceneCatalog` and the host's writes make one per write, so
 // a write always rebuilds what reads it, as before the memo.
 //
-// NativeMapHost owns a builder and applies its channels (step 3.4d); MapAdapter draws from the same channels from step 3.4g on.
+// NativeMapHost owns a builder and applies its channels (step 3.4d); MapAdapter owns one too and draws its stop context from the same
+// channels (step 3.4g: `MapAdapter.drawContext`), its route from step 3.4h.
 import type { Lang } from '../core/i18n';
 import type { PlatformFeature } from '../core/islands';
 import { simplifyLine } from '../core/line-simplify';

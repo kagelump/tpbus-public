@@ -7,7 +7,6 @@ import { BUS_BOX_FALLBACK_HEX } from '../src/core/bus-box';
 import { execFileSync } from 'node:child_process';
 import { TOKENS } from '../src/presentation/tokens';
 import { RIDE_STALE_S } from '../src/core/ride-banner';
-import { PARAMS } from '../src/ui/tune';
 import { PALS } from '../src/core/theme';
 import { NEXT_BUS } from '../src/core/prediction/policy';
 import { DEFAULT_APPEARANCE_TOKENS } from '../src/renderer-api/config';
@@ -35,11 +34,8 @@ describe('presentation tokens', () => {
     expect(TOKENS.bus.approachHex).toBe(DEFAULT_APPEARANCE_TOKENS.approachColorHex);
   });
 
-  it('the copies outside presentation/ agree: the ride banner, the tuned lane defaults, the bus box fallback', () => {
+  it('the copies outside presentation/ agree: the ride banner, the bus box fallback', () => {
     expect(RIDE_STALE_S).toBe(TOKENS.bus.staleAfterS);
-    const def = (key: string) => PARAMS.find(p => p.key === key)?.def;
-    expect(def('fadeLen')).toBe(TOKENS.lane.fadeLenM);
-    expect(def('bayLen')).toBe(TOKENS.lane.bayM);
     expect(BUS_BOX_FALLBACK_HEX).toBe(TOKENS.bus.staleGreyHex);
   });
 

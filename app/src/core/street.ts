@@ -488,7 +488,7 @@ interface Graph {
   inE: Map<string, Edge[]>;
 }
 
-/** Length of a lane branch the client draws (tune.fadeLen) and the fixed wash width (tune.washWidth) it falls back to; second-pass lanes use their road's width instead. */
+/** Length of a lane branch the client draws (TOKENS.lane.fadeLenM) and the fixed wash width (tune.washWidth) it falls back to; second-pass lanes use their road's width instead. */
 const DRAWN_M = 180,
   WASH_M = 12.5;
 export function buildRouteLanes(
