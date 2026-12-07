@@ -34,9 +34,8 @@ function installOnce(label, dir, key, install, usable = true) {
   writeFileSync(stamp, want + '\n');
 }
 
-for (const dir of ['.', 'app', 'proxy', 'ota', 'watch', 'support', 'web']) {
+for (const dir of ['.', 'app']) {
   const cwd = join(ROOT, dir);
-  if (!existsSync(join(cwd, 'package-lock.json'))) continue; // a package this checkout does not have (the public app repo, #543)
   // The stamp lives in node_modules, which `npm ci` deletes first, so an interrupted install never looks current.
   installOnce(
     `${dir} node_modules`,
