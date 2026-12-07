@@ -12,7 +12,6 @@ import { PUBLIC_CHECKOUT, ROOT, findJdk21, findPython, hasAndroidSdk, runSteps, 
 export function presubmitSteps() {
   const app = join(ROOT, 'app'),
     npx = (cwd, ...args) => ({ cwd, cmd: ['npx', '--no-install', ...args] });
-  const tsc = join(ROOT, 'node_modules/typescript/bin/tsc');
   const py = findPython();
   const noPy = 'no Python with requirements-dev.txt installed; run `npm run setup` (or set TPBUS_PYTHON)';
   // Without Python a Python step fails, except in the public app repo, which has no Python of its own (ruff then has nothing to check).
@@ -40,18 +39,9 @@ export function presubmitSteps() {
     { name: 'typecheck (app)', ...npx(app, 'tsc', '--noEmit') },
     // the app on the public reference predictor (#543): what the public repo builds
     { name: 'typecheck (app, reference predictor)', ...npx(app, 'tsc', '--noEmit', '-p', 'tsconfig.reference.json') },
-    // The Workers have no TypeScript of their own (vitest strips types without checking them): the repo's compiler checks each against its tsconfig.
-    ...['proxy', 'ota', 'watch', 'support'].map(w => ({ name: `typecheck (${w})`, cwd: join(ROOT, w), cmd: ['node', tsc, '-p', '.'] })),
     { name: 'vitest (app)', ...npx(app, 'vitest', 'run') },
     { name: 'perf scripts (app)', cwd: app, cmd: ['npm', 'run', '--silent', 'test:perf'] },
     { name: 'versions (app)', cwd: app, cmd: ['node', 'scripts/release.mjs', '--check'] },
-    { name: 'vitest (proxy)', ...npx(join(ROOT, 'proxy'), 'vitest', 'run') },
-    { name: 'vitest (ota)', ...npx(join(ROOT, 'ota'), 'vitest', 'run') },
-    { name: 'vitest (watch)', ...npx(join(ROOT, 'watch'), 'vitest', 'run') },
-    { name: 'vitest (support)', ...npx(join(ROOT, 'support'), 'vitest', 'run') },
-    { name: 'offline text replay (support)', cwd: join(ROOT, 'support'), cmd: ['npm', 'run', '--silent', 'csr:eval'] },
-    { name: 'offline prompt cache replay (support)', cwd: join(ROOT, 'support'), cmd: ['npm', 'run', '--silent', 'csr:cache-benchmark'] },
-    { name: 'offline screenshot replay (support)', cwd: join(ROOT, 'support'), cmd: ['npm', 'run', '--silent', 'csr:vision-eval'] },
     swift
       ? { name: 'swift (BusOverlay)', cwd: join(app, 'native/BusOverlay'), cmd: ['swift', 'test', '--quiet'] }
       : { name: 'swift (BusOverlay)', optional: noSwift },
@@ -74,7 +64,6 @@ export function presubmitSteps() {
     ...(readdirSync(join(app, 'scripts')).some(f => /^test_.*\.py$/.test(f))
       ? [pyStep('python (app/scripts)', join(app, 'scripts'), '-m', 'unittest', 'discover', '-q', '-p', 'test_*.py')]
       : []),
-    pyStep('pytest (observatory)', join(ROOT, 'observatory'), '-m', 'pytest', '-q', 'tests'),
   ];
 }
 

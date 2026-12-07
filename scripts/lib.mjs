@@ -20,14 +20,9 @@ export function spawn(cmd, args, options) {
   return spawnSync(cmd, args, { ...options, shell: WINDOWS && (cmd === 'npm' || cmd === 'npx') });
 }
 
-/** The Python with the dev requirements installed: $TPBUS_PYTHON, the repo .venv, the observatory .venv, then the system Python. */
+/** The Python with the dev requirements installed: $TPBUS_PYTHON, the repo .venv, then the system Python. */
 export function findPython() {
-  const candidates = [
-    process.env.TPBUS_PYTHON,
-    venvPython(join(ROOT, '.venv')),
-    venvPython(join(ROOT, 'observatory/.venv')),
-    SYSTEM_PYTHON,
-  ];
+  const candidates = [process.env.TPBUS_PYTHON, venvPython(join(ROOT, '.venv')), SYSTEM_PYTHON];
   return candidates.find(
     c => c && (c === SYSTEM_PYTHON || existsSync(c)) && spawnSync(c, ['-c', PY_PROBE], { stdio: 'ignore' }).status === 0,
   );
@@ -102,13 +97,9 @@ export const exportGlobRe = g =>
 export const PUBLIC_CHECKOUT = !existsSync(join(ROOT, 'app/src/prediction-production'));
 /** The import that proves a Python has requirements-dev.txt installed: the public app repo's has only ruff (no Python pipelines). */
 export const PY_PROBE = PUBLIC_CHECKOUT ? 'import ruff' : 'import numpy, duckdb, cv2, ruff';
-const PRIVATE_PACKAGES = ['proxy', 'ota', 'watch', 'support', 'observatory', 'site'];
 
 export function runSteps(title, steps) {
   const only = process.argv.slice(2).filter(a => !a.startsWith('-'));
-  // In the public app repo (#543) the private packages' steps do not exist; anywhere else a missing package fails.
-  const absent = s => PUBLIC_CHECKOUT && PRIVATE_PACKAGES.some(p => s.cwd?.startsWith(join(ROOT, p))) && !existsSync(s.cwd);
-  steps = steps.filter(s => !absent(s));
   if (process.argv.includes('--list')) {
     for (const s of steps) console.log(s.name);
     return;
