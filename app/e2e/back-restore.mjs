@@ -4,7 +4,7 @@
 // Route left at peek: Back lands at peek and the list scroll comes back when the sheet is raised (restore at expand), with focus
 // inside the sheet. Asserts through window.__tpbus state and the DOM only.
 //   npm run dev -- --host 127.0.0.1 --port 5199
-//   node e2e/issue43-back-restore.mjs http://127.0.0.1:5199
+//   node e2e/back-restore.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
 import {
   ROUTE,

@@ -1,4 +1,4 @@
-// CHROME=/usr/bin/google-chrome node e2e/issue48-route-arrivals.mjs http://127.0.0.1:5358/
+// CHROME=/usr/bin/google-chrome node e2e/route-arrivals.mjs http://127.0.0.1:5358/
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 

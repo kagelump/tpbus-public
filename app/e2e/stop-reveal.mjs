@@ -2,7 +2,7 @@
 // not wherever the camera was left. Covers the search path (real UI), a #/stop launch link, and the control case:
 // a stop already on screen keeps the user's own map view. Back from a searched stop still returns to the search camera.
 //   npm run dev -- --host 127.0.0.1 --port 5197 --strictPort
-//   node e2e/issue139-stop-reveal.mjs http://127.0.0.1:5197
+//   node e2e/stop-reveal.mjs http://127.0.0.1:5197
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

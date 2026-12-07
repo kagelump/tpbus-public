@@ -2,7 +2,7 @@
 // the ⋯ menu; the choice shows at once in the chrome, search and the stop and route sheets, is saved and wins over the browser language
 // after a reload, and switches back from About's language button. Bilingual names come from the feeds (Chinese name, English where the
 // feed supplies it); nothing is invented.
-//   node e2e/issue9-flow.mjs http://127.0.0.1:5199
+//   node e2e/language-switch.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

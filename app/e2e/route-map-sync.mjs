@@ -5,9 +5,9 @@
 // list without moving the map or adding history; at full it lowers the sheet to half; at peek it changes only the pinned card and the row
 // is revealed when the sheet is raised, unless the list is touched first. A tap on a stop that is not on the route offers to open it, and
 // opening it keeps the route for Back. Taps are real mouse clicks at the point `view.project` gives for a marker, never a layer id.
-// A location visited twice (the next visit is chosen) is issue49-route-branches' and route-sync.test's: the fixture has no such route.
+// A location visited twice (the next visit is chosen) is route-branches' and route-sync.test's: the fixture has no such route.
 //   npm run dev -- --host 127.0.0.1 --port 5199
-//   node e2e/issue46-route-map-sync.mjs http://127.0.0.1:5199
+//   node e2e/route-map-sync.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
 import { launch, open as openPage } from './stop-journey-lib.mjs';
 import { LIST, openRoute, routeFrame, row, settleRoute, waitRouteSettled, nextPaint, scrollList } from './route-sheet-lib.mjs';

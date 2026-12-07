@@ -140,7 +140,7 @@ describe('DataClient', () => {
     expect(w.posted).toEqual([{ op: 'connection-restored' }]);
   });
 
-  // issue9-upgrade flake (#408): the worker's refresh can finish before boot sets onIndex (boot also waits for the map).
+  // cache-upgrade flake (#408): the worker's refresh can finish before boot sets onIndex (boot also waits for the map).
   it('hands a refreshed index that arrived before onIndex was set to the handler, after the setter returns', async () => {
     const c = new DataClient(),
       w = FakeWorker.last,

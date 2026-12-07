@@ -3,7 +3,7 @@
 // Traditional Chinese and English. Also checks that keyboard search still works and route detail does not fabricate stops.
 // The wording itself is unit-tested in tests/scope.test.ts; this flow checks that each surface really shows it.
 //   npm run dev -- --host 127.0.0.1 --port 5199 --strictPort
-//   node e2e/issue11-source-scope.mjs http://127.0.0.1:5199
+//   node e2e/source-scope.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

@@ -6,7 +6,7 @@
 // - double-tap zoom and double-tap-and-drag zoom still zoom; a touch elsewhere (the search field) is never prevented.
 // The magnifier itself only exists on iOS, so this checks the page's side of it; confirm the loupe is gone on an iPhone.
 //   npm run dev -- --host 127.0.0.1 --port 5197 --strictPort
-//   node e2e/issue135-double-tap-hold.mjs http://127.0.0.1:5197
+//   node e2e/double-tap-hold.mjs http://127.0.0.1:5197
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

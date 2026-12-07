@@ -22,7 +22,7 @@ Honesty rule ([AGENTS.md](../../AGENTS.md), [north star](../../docs/product-nort
 
 ## Scenario matrix
 
-Test column: **V** vitest (file), **E** browser flow `e2e/issue35-data-failures.mjs` (step), **D** physical device (see the device QA record; not run yet). The fixture (`?fixture`) has one feed with always-now clocks, so city-level and source-clock rows are vitest-only.
+Test column: **V** vitest (file), **E** browser flow `e2e/data-failures.mjs` (step), **D** physical device (see the device QA record; not run yet). The fixture (`?fixture`) has one feed with always-now clocks, so city-level and source-clock rows are vitest-only.
 
 ### Transport and payload (ETA feed)
 
@@ -55,8 +55,8 @@ Route sheets request one route, so one city: a partial failure cannot happen the
 
 | Route sheet scenario | Behaviour | Test |
 | --- | --- | --- |
-| Route poll fails with prior rows | rows kept and aging from their source clocks; note "更新失敗，顯示 N 秒前取得的資料 · 約 N 秒後自動重試 · 重試" (fetch age, not source age), counting down on the 10 s display tick; without rows "無法更新到站時間 · 約 N 秒後自動重試" | V `route-detail`, `source-refresh`; E step 6, `issue50-route-fallbacks` (first fetch fails, no rows) |
-| 重試 tapped during the backoff | no request; the note keeps the countdown and drops the button | V `route-detail`; E step 6, `issue50-route-fallbacks` |
+| Route poll fails with prior rows | rows kept and aging from their source clocks; note "更新失敗，顯示 N 秒前取得的資料 · 約 N 秒後自動重試 · 重試" (fetch age, not source age), counting down on the 10 s display tick; without rows "無法更新到站時間 · 約 N 秒後自動重試" | V `route-detail`, `source-refresh`; E step 6, `route-fallbacks` (first fetch fails, no rows) |
+| 重試 tapped during the backoff | no request; the note keeps the countdown and drops the button | V `route-detail`; E step 6, `route-fallbacks` |
 | Only the loop request fails (loop after the last stop) | the previous loop rows are kept with their own clocks and fetch time (so they go 資料過舊 on their own) and the sheet says "繞行段到站時間更新失敗，顯示 N 秒前取得的資料"; with none, "繞行段到站時間暫時無法取得". Never silently dropped | V `route-loop` |
 
 ### Lifecycle, navigation and concurrency
@@ -66,7 +66,7 @@ Route sheets request one route, so one city: a partial failure cannot happen the
 | Manual refresh while idle / in flight / in backoff / hidden | started / busy (loading) / "更新暫停，約 N 秒後自動重試" / inactive. Never bypasses a backoff (only `online` does) | V `poller`; E step 3 |
 | Rapid stop A → B → C with a slow response | one shared download; stopped pollers' results dropped (generation and place id); only C's rows shown | V `eta-gate`; E step 5 |
 | A → B → A | a new lifecycle for A; the old one is dropped | V `eta-gate` (A → B → A) |
-| Route direction switch or index refresh | a new poller per (index, route, direction); an old-direction reply never repaints | E `issue47-direction-switch`, `issue48-route-arrivals` |
+| Route direction switch or index refresh | a new poller per (index, route, direction); an old-direction reply never repaints | E `direction-switch`, `route-arrivals` |
 | Background → resume inside the reuse window | no requests while hidden; one (or reuse) on return | V `poller` |
 | Background 10 min → resume | old rows render with the current time → 資料過舊 until the new reply; one request | V `present` (resume), `poller`; D steps 2–3 |
 | A request frozen by iOS suspension | the 20 s transport timeout ends it after resume; the poller must not stay "loading" more than ~25 s | D step 4 only |
@@ -84,9 +84,9 @@ Route sheets request one route, so one city: a partial failure cannot happen the
 | Static refresh on iOS 16.4–17.3 | works: `anySignal` fallback when `AbortSignal.any` is missing (it used to throw on every refresh) | V `gunzip`; D step 1 |
 | Refresh too small / count shift > 20 % / too many dropped visits | rejected; retried in 6 h (persisted across launches); index kept | V `cache`, `ntpc`, `worker` |
 | Refresh missing New Taipei because the proxy failed | a failed attempt (1 min doubling), not a 6 h rejection; index kept | V `cache`, `worker` |
-| Old cache (before the bilingual parser or New Taipei) | served at once (`cache-migrated` for an old generation; a marked cache with no English or no New Taipei is `cache`), Chinese names kept and no English invented; refreshed at once, a failed refresh retried on the backoff; the refreshed bilingual two-city index is persisted and serves an offline relaunch | V `worker`, `i18n`; E `issue9-upgrade` |
+| Old cache (before the bilingual parser or New Taipei) | served at once (`cache-migrated` for an old generation; a marked cache with no English or no New Taipei is `cache`), Chinese names kept and no English invented; refreshed at once, a failed refresh retried on the backoff; the refreshed bilingual two-city index is persisted and serves an offline relaunch | V `worker`, `i18n`; E `cache-upgrade` |
 | Refreshed index arrives with a stop open | held until the stop closes | existing code |
-| Cold start with no seed and no network | verified (#262): the worker's `init()` rejects (no cache, seed fetch fails, live feeds fail). A full-screen panel says 無法載入站牌資料，請連線後重試 / Couldn't load stop data; connect and try again, above the splash, with 重試 / Retry that runs `init()` again (cache → seed → live); going `online` retries too. A failed retry shows it again; a good one removes it and the launch carries on | V `startup-error`, `worker` (init again after a failure); E `issue262-cold-start-no-data` |
+| Cold start with no seed and no network | verified (#262): the worker's `init()` rejects (no cache, seed fetch fails, live feeds fail). A full-screen panel says 無法載入站牌資料，請連線後重試 / Couldn't load stop data; connect and try again, above the splash, with 重試 / Retry that runs `init()` again (cache → seed → live); going `online` retries too. A failed retry shows it again; a good one removes it and the launch carries on | V `startup-error`, `worker` (init again after a failure); E `cold-start-no-data` |
 | Live bus GPS feeds (map) | out of scope here (#240 / north star 90 s rule) | none |
 
 ### Bus stop events (A2, route view)

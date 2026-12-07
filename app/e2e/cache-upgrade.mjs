@@ -1,6 +1,6 @@
 // Issue #9 / #140 / #388: the old-cache upgrade end to end, with the real data worker (no ?fixture). An English UI starts from an old
 // Chinese-only, Taipei-only IndexedDB cache while the feed host is offline. Then the feeds come back, the index is refreshed to the
-// bilingual two-city generation, and that index persists for a later offline launch. Restored from mvp/evidence/issue9-upgrade.mjs
+// bilingual two-city generation, and that index persists for a later offline launch. Restored from mvp/evidence/cache-upgrade.mjs
 // (removed in 5aaa13a2) onto today's entry points, and made deterministic: no request leaves the machine.
 //   - The feeds are served by context.route (Chromium routes the dedicated worker's fetches too). Taipei's static feeds
 //     (blobbus/GetStopLocation, GetStop, GetRoute) are rebuilt in memory from the Taipei part of the committed seed, so the refresh
@@ -13,7 +13,7 @@
 //      names and New Taipei arrive; the place id, boarding sides and exact route id are unchanged;
 //   3. feeds down again, reload: the bilingual two-city index comes from the cache, with no migration and no refresh.
 //   npm run dev -- --host 127.0.0.1 --port 5216 --strictPort
-//   node e2e/issue9-upgrade.mjs http://127.0.0.1:5216/
+//   node e2e/cache-upgrade.mjs http://127.0.0.1:5216/
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { gunzipSync, gzipSync } from 'node:zlib';
@@ -272,7 +272,7 @@ try {
   console.log('3. offline relaunch: bilingual two-city index from the cache');
 
   assert.deepEqual(errors, [], 'no uncaught page errors');
-  console.log(`PASS issue9-upgrade (outside hosts aborted: ${[...outside].sort().join(', ') || 'none'})`);
+  console.log(`PASS cache-upgrade (outside hosts aborted: ${[...outside].sort().join(', ') || 'none'})`);
 } catch (e) {
   // The runner shows only the last lines of a failure: keep the app's console (which path the worker and boot took) for diagnosis.
   const out = new URL('out/issue9-upgrade-console.txt', import.meta.url);

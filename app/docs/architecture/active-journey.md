@@ -343,5 +343,5 @@ The same scenario runs in the browser with `?replay=…` for visual review ([tes
 
 - Leave the native runtime, the C matcher and wire v1 alone (#235). The simulated runtime must not become a second source of truth in production; it is in dev builds only.
 - Keep #315's "send location only on a change of kind".
-- The `smart-follow`, `low-power-ride` and `issue186-ride-off-route` flows read `__tpbus.ride()` internals. Port them to `diagnostics.follow()` (and `diagnostics.journey()` where they read reminder state) in the same PR that moves the state.
+- The `smart-follow`, `low-power-ride` and `ride-off-route` flows read `__tpbus.ride()` internals. Port them to `diagnostics.follow()` (and `diagnostics.journey()` where they read reminder state) in the same PR that moves the state.
 - Update `smart-follow-design.md`, `ride-reminder-design.md`, `low-power-ride-design.md`, `app/README.md` and `DESIGN.md` in the commits that change described behaviour (the first steps change none).

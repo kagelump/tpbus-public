@@ -8,7 +8,7 @@
 // Renderer-neutral (#391): the route overlay is read as the app asked for it, through window.__tpbus.view (ui/view-hook.ts), not AppMap.
 // How GL JS draws it (casing filter, dash array, chevron layer, the loop square's hit layers) is checked on `view.gl` only, by layer id.
 //   npm run dev -- --host 127.0.0.1 --port 5351 --strictPort
-//   node e2e/issue49-route-branches.mjs http://127.0.0.1:5351
+//   node e2e/route-branches.mjs http://127.0.0.1:5351
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
