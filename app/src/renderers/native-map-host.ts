@@ -61,6 +61,7 @@ import type { TapDot } from '../core/maptap';
 import { AppCamera } from '../presentation/app-camera';
 
 import { locationNeedsSend } from '../presentation/location-channel';
+import { absorbedByHiddenFocus, routeStopTap } from '../presentation/tap-policy';
 
 export { nativeSignalHeads, parseRealHead } from '../presentation/signal-channel';
 import {
@@ -71,6 +72,8 @@ import {
   laneHighlights,
   placeStops,
   routeChannels,
+  visibleRouteStops,
+  hiddenFocusStops,
   type RouteMapRenderInput,
 } from '../presentation/context-channels';
 
@@ -150,7 +153,11 @@ export class NativeMapHost {
   private routeMode = false;
   private routeDrawable = false;
   private routeApprox = false;
+  /** The route's stops as built, and as drawn: without the focus stops while `setRouteFocusVisible(false)` holds. */
+  private routeStopsAll: StopPresentation[] = [];
   private routeStops: StopPresentation[] = [];
+  private routeFocusVisible = true;
+  private routeLoops: ReadonlySet<string> = new Set();
   /** The route overlay's lines as last set, and whether the ride hides them (`hideLayers`). */
   private routeLines: RouteGeometry[] = [];
   private routeLinesHidden = false;
@@ -344,10 +351,20 @@ export class NativeMapHost {
           }
           if (st.phase === 'failed') void this.recoverRenderer();
         },
-        onStopTap: (placeId, locationId) => this.onPlaceTap(placeId, locationId),
+        onStopTap: (placeId, locationId) => {
+          // a hidden focus marker sits over its own place's marker and absorbs the tap, as on the web map
+          if (this.hiddenFocus().some(s => s.locationId === locationId)) return;
+          this.onPlaceTap(placeId, locationId);
+        },
         onStopChoose: options => this.onStopChoose(options.map(o => ({ lid: o.locationId, pid: o.placeId, x: 0, y: 0, r: 8 }))),
-        onRouteStopTap: (_routeId, _dir, occurrence, locationId) => this.onRouteStopTap(occurrence, locationId),
-        onEmptyMapTap: () => {
+        onRouteStopTap: (_routeId, direction, occurrence, locationId) => {
+          const tap = routeStopTap(this.routeLoops, { direction, occurrence, locationId });
+          if (tap.kind === 'loop') this.onRouteLoopStopTap(tap.direction, tap.occurrence);
+          else this.onRouteStopTap(tap.occurrence, tap.locationId);
+        },
+        onEmptyMapTap: coordinate => {
+          const hidden = this.hiddenFocus().map(s => s.coordinate);
+          if (hidden.length && coordinate && absorbedByHiddenFocus(hidden, [coordinate[0], coordinate[1]], this.camera().zoom)) return;
           if (!this.onEmptyTap()) this.onEmptyMapTap();
         },
         onGestureStarted: axes => {
@@ -477,7 +494,18 @@ export class NativeMapHost {
   }
   setMarchPaused(_paused: boolean): void {}
   renderNow(_holdMs?: number): void {}
-  setRouteFocusVisible(_v: boolean): void {}
+  setRouteFocusVisible(visible: boolean): void {
+    if (this.routeFocusVisible === visible) return;
+    this.routeFocusVisible = visible;
+    if (!this.routeStopsAll.some(s => s.routeOccurrence?.isContext || s.routeOccurrence?.isSelected)) return; // nothing to hide or show
+    this.routeStops = visibleRouteStops(this.routeStopsAll, visible);
+    this.syncStops();
+    this.syncCallouts();
+  }
+
+  private hiddenFocus(): StopPresentation[] {
+    return hiddenFocusStops(this.routeStopsAll, this.routeFocusVisible);
+  }
   setRouteChrome(_chrome: unknown): void {}
   stopRouteMotion(): void {
     this.stopCamera();
@@ -752,7 +780,10 @@ export class NativeMapHost {
 
   setRoute(input: RouteMapRenderInput | null): void {
     if (!input) {
+      this.routeStopsAll = [];
+      this.routeLoops = new Set();
       this.routeStops = [];
+      this.routeFocusVisible = true; // as MapAdapter's clearRouteOverlay
       this.routeLines = [];
       this.routeDrawable = false;
       this.routeApprox = false;
@@ -761,12 +792,17 @@ export class NativeMapHost {
       this.onRouteOverlayChange();
       return;
     }
-    const { routes, stops: rStops, approximate } = routeChannels(input);
-    this.routeStops = rStops;
+    const { routes, stops: rStops, approximate, loops } = routeChannels(input);
+    this.routeLoops = loops;
+    this.routeStopsAll = rStops;
+    this.routeStops = visibleRouteStops(rStops, this.routeFocusVisible);
     this.routeLines = routes;
     this.routeDrawable = routes.length > 0;
     this.routeApprox = approximate;
-    this.presenter?.updateContextPart({ routes: this.routeLinesHidden ? [] : routes, stops: [...this.buildPlaceStops(), ...rStops] }, true);
+    this.presenter?.updateContextPart(
+      { routes: this.routeLinesHidden ? [] : routes, stops: [...this.buildPlaceStops(), ...this.routeStops] },
+      true,
+    );
     this.syncCallouts();
     this.onRouteOverlayChange();
   }

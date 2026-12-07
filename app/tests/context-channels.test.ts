@@ -4,6 +4,9 @@ import {
   LANE_FADE_M,
   callouts,
   crossingHighlights,
+  hiddenFocusStops,
+  routeChannels,
+  visibleRouteStops,
   indexPlaces,
   islandHighlights,
   laneHighlights,
@@ -12,6 +15,7 @@ import {
   type PlaceStopsInput,
 } from '../src/presentation/context-channels';
 import type { Place, StopLocation } from '../src/core/types';
+import { routeLoopInput } from './fixtures/route-loop-input';
 
 const loc = (id: string, lon = 121.5, lat = 25.03): StopLocation => ({ id, name: id, address: '', lat, lon, bearing: '' });
 const place = (id: string, locIds: string[], nameEn?: string): Place => ({
@@ -231,5 +235,32 @@ describe('islands, crossings and shape references', () => {
     });
     expect(routeShapeOf({ shapeKey: 'k', shapeToken: 't', shapeFrom: 2 })).toEqual({});
     expect(routeShapeOf(null)).toEqual({});
+  });
+});
+
+describe('route loops and focus visibility', () => {
+  it('lists the loop markers by direction, occurrence and location', () => {
+    const { loops } = routeChannels(routeLoopInput());
+    expect([...loops].sort()).toEqual(['1:0:L1', '1:1:L2']);
+  });
+  it('drops the context and selected stops while the focus is hidden, and keeps every stop otherwise', () => {
+    const { stops } = routeChannels(routeLoopInput({ selected: 2 }));
+    expect(visibleRouteStops(stops, true)).toEqual(stops);
+    const shown = visibleRouteStops(stops, false).map(s => s.locationId);
+    expect(shown).not.toContain('A'); // the context stop
+    expect(shown).not.toContain('C'); // the selected stop
+    expect(shown).toEqual(expect.arrayContaining(['B', 'L1', 'L2']));
+    expect(
+      hiddenFocusStops(stops, false)
+        .map(s => s.locationId)
+        .sort(),
+    ).toEqual(['A', 'C']);
+    expect(hiddenFocusStops(stops, true)).toEqual([]);
+  });
+  it("keeps a hidden focus stop that is the ride's destination, as a destination only", () => {
+    const { stops } = routeChannels({ ...routeLoopInput({ selected: 2 }), rideDestinationOccurrence: 2 });
+    const c = visibleRouteStops(stops, false).find(s => s.locationId === 'C')!;
+    expect(c.routeOccurrence).toMatchObject({ isSelected: false, isContext: false, isRideDestination: true });
+    expect(hiddenFocusStops(stops, false).map(s => s.locationId)).toEqual(['A']);
   });
 });

@@ -6,6 +6,7 @@ import type { PlatformFeature } from '../core/islands';
 import type { Lang } from '../core/i18n';
 import { routeMapFeatures, type RouteMapInput } from '../core/route-map';
 import type { Direction, Place, StopLocation } from '../core/types';
+import { routeStopKey } from './tap-policy';
 import type { MapCallout, RouteGeometry, RouteShapeRef, SemanticHighlight, StopPresentation } from '../renderer-api';
 import { TOKENS } from './tokens';
 
@@ -258,7 +259,13 @@ export interface RouteMapRenderInput extends Omit<RouteMapInput, 'direction'> {
 }
 
 /** The route's lines (road and approximate) and its stops, from core/route-map's features. */
-export function routeChannels(input: RouteMapRenderInput): { routes: RouteGeometry[]; stops: StopPresentation[]; approximate: boolean } {
+export function routeChannels(input: RouteMapRenderInput): {
+  routes: RouteGeometry[];
+  stops: StopPresentation[];
+  approximate: boolean;
+  /** The loop markers (`ldir`), keyed by `routeStopKey`: a tap on one opens its own direction (presentation/tap-policy.ts). */
+  loops: ReadonlySet<string>;
+} {
   const built = routeMapFeatures(input);
   const routes: RouteGeometry[] = [];
   let segIdx = 0;
@@ -290,6 +297,7 @@ export function routeChannels(input: RouteMapRenderInput): { routes: RouteGeomet
       ...routeShapeOf(f.properties),
     });
   }
+  const loops = new Set<string>();
   const stops: StopPresentation[] = built.stops.features.map(f => {
     const pr = f.properties ?? {};
     const dir = (Number(pr.dir ?? input.direction) === 1 ? 1 : 0) as Direction;
@@ -298,6 +306,7 @@ export function routeChannels(input: RouteMapRenderInput): { routes: RouteGeomet
     const isSelected = Number(pr.sel ?? 0) === 1;
     const isContext = Number(pr.ctx ?? 0) === 1;
     const isRideDest = Number(pr.rideDestination ?? 0) === 1;
+    if (pr.ldir === 0 || pr.ldir === 1) loops.add(routeStopKey(dir, occ, locId));
     return {
       placeId: locId,
       locationId: locId,
@@ -314,5 +323,26 @@ export function routeChannels(input: RouteMapRenderInput): { routes: RouteGeomet
       },
     };
   });
-  return { routes, stops, approximate: built.hasApproximateGeometry };
+  return { routes, stops, approximate: built.hasApproximateGeometry, loops };
+}
+
+const isFocus = (s: StopPresentation) => !!(s.routeOccurrence?.isContext || s.routeOccurrence?.isSelected);
+
+/** The route stops to draw: all of them, or, when no truthful map band exists for the focus (`setRouteFocusVisible(false)`), all but
+ *  the context and selected stops, which GL hides with their pills. A focus stop that is also the ride's destination stays, as a
+ *  destination only: GL keeps its destination ring. */
+export function visibleRouteStops(stops: readonly StopPresentation[], focusVisible: boolean): StopPresentation[] {
+  if (focusVisible) return [...stops];
+  return stops.flatMap(s =>
+    !isFocus(s)
+      ? [s]
+      : s.routeOccurrence?.isRideDestination
+        ? [{ ...s, routeOccurrence: { ...s.routeOccurrence, isContext: false, isSelected: false } }]
+        : [],
+  );
+}
+
+/** The focus stops `visibleRouteStops` hides: GL keeps their hit areas as inert absorbers (presentation/tap-policy.ts). */
+export function hiddenFocusStops(stops: readonly StopPresentation[], focusVisible: boolean): StopPresentation[] {
+  return focusVisible ? [] : stops.filter(s => isFocus(s) && !s.routeOccurrence?.isRideDestination);
 }
