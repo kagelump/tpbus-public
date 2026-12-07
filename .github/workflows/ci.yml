@@ -93,9 +93,16 @@ jobs:
       - run: |
           echo "CHROME=$(command -v google-chrome)" >> "$GITHUB_ENV"
           google-chrome --version
-      - run: node e2e/run.mjs --shard=${{ matrix.shard }}/6
+      # --retries=1: a flow that fails and then passes is reported FLAKY (a warning and the table below), never a plain pass, and does
+      # not fail the job; one that fails both attempts does
+      - run: node e2e/run.mjs --shard=${{ matrix.shard }}/6 --retries=1
         working-directory: app
-      - if: failure()
+      - name: flow summary
+        if: always() # also when the flows failed or never ran: the table says which and why
+        run: node e2e/flow-report.mjs --markdown e2e/out/summary.json "Browser flows, shard ${{ matrix.shard }}/6" >> "$GITHUB_STEP_SUMMARY"
+        working-directory: app
+      # also for a flaky flow, whose failed attempt left its output in e2e/out/attempts/
+      - if: failure() || hashFiles('app/e2e/out/attempts/**') != ''
         uses: actions/upload-artifact@v4
         with:
           name: e2e-out-${{ matrix.shard }}

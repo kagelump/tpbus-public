@@ -5485,6 +5485,8 @@ if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1')
       switchRouteDirection: (...a: Parameters<RouteScreenController['switchDirection']>) => routeScreen.switchDirection(...a),
       frameWholeRoute: () => routeCamera.frameWholeRoute(),
       ride: () => ride,
+      /** The bus the follow FAB would follow now: the route view's highlighted next bus (updateRideFab). */
+      rideFabVehicle: () => rideFabVehicle,
       startRide,
       stopRide,
       clearRoute,
