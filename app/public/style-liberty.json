@@ -38,27 +38,6 @@
       }
     },
     {
-      "id": "building",
-      "type": "fill",
-      "source": "openmaptiles",
-      "source-layer": "building",
-      "minzoom": 14,
-      "paint": {
-        "fill-color": "#e4e0d8"
-      },
-      "maxzoom": 15
-    },
-    {
-      "id": "building-3d",
-      "type": "fill-extrusion",
-      "source": "openmaptiles",
-      "source-layer": "building",
-      "minzoom": 15,
-      "paint": {
-        "fill-extrusion-color": "#e4e0d8"
-      }
-    },
-    {
       "id": "road_minor",
       "type": "line",
       "source": "openmaptiles",
@@ -101,6 +80,28 @@
         "line-color": "#f6c98d",
         "line-width": ["interpolate", ["exponential", 1.5], ["zoom"], 6, 1, 18, 22]
       }
+    },
+    {
+      "id": "building",
+      "type": "fill",
+      "source": "openmaptiles",
+      "source-layer": "building",
+      "minzoom": 14,
+      "paint": {
+        "fill-color": "#e4e0d8"
+      },
+      "maxzoom": 15
+    },
+    {
+      "id": "building-3d",
+      "type": "fill-extrusion",
+      "source": "openmaptiles",
+      "source-layer": "building",
+      "minzoom": 15,
+      "paint": {
+        "fill-extrusion-color": "#e4e0d8"
+      },
+      "filter": ["!", ["has", "hide_3d"]]
     }
   ]
 }
