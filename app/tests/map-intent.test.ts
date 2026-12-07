@@ -165,6 +165,20 @@ describe('mapIntentSink', () => {
     return { calls, adapter, nativeHost };
   }
 
+  it('sends crossings to the native host as coordinate lists, and to MapAdapter as features', () => {
+    const strip: [number, number][] = [
+      [121.5, 25.04],
+      [121.5001, 25.0401],
+    ];
+    const feature = { id: 'c1', coords: strip, src: 'way' as const };
+    const native = fakes();
+    mapIntentSink(native.adapter, native.nativeHost, { markActive: 1, markStarred: 2 }).crossings([feature]);
+    expect(native.calls).toEqual([['native.setCrossings', 1, [strip]]]);
+    const web = fakes();
+    mapIntentSink(web.adapter, null, { markActive: 1, markStarred: 2 }).crossings([feature]);
+    expect(web.calls).toEqual([['setCrossings', 1, [feature]]]);
+  });
+
   it('sends each field as the adapter call main.ts made, with the same argument count', () => {
     const { calls, adapter, nativeHost } = fakes();
     const sink = mapIntentSink(adapter, nativeHost, { markActive: 1, markStarred: 2 });
