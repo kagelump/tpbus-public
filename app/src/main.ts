@@ -199,7 +199,7 @@ import { loadWithRetry } from './ui/startup-error';
 import { RecentsStore } from './core/recents';
 import { HOME_COARSE_M, MARK_ACTIVE_COLOR, MARK_STARRED_COLOR, panToShow, visibleCentre } from './core/zero-state';
 import { MapIntentStore, type StopLayersIntent } from './presentation/map-intent';
-import { mapIntentSink } from './app/map-intent-sink';
+import { mapIntentSink, nativeMapIntentSink } from './app/map-intent-sink';
 import {
   focusControl,
   focusQuietly,
@@ -361,7 +361,7 @@ if (PERF_SCENARIO && !perfFlag('nobuses')) settings.set('showBuses', true); // `
 const viewThemes = (s: Settings): ViewThemes => ({ map: s.mapTheme, stop: s.stopTheme });
 /** What the map shows (steps 3.3a, 3.3b): sections write its slots instead of calling the adapter; camera commands stay direct until 3.5. */
 const mapIntent = new MapIntentStore(
-  mapIntentSink(adapter, nativeHost, { markActive: MARK_ACTIVE_COLOR, markStarred: MARK_STARRED_COLOR }),
+  nativeHost ? nativeMapIntentSink(nativeHost, { markActive: MARK_ACTIVE_COLOR, markStarred: MARK_STARRED_COLOR }) : mapIntentSink(adapter),
 );
 mapIntent.writeBase({ themes: viewThemes(settings.get()) }); // before the map's style is built, so it starts in the chosen colours
 /** The UI language (prefs). setLanguage is its only writer; what re-renders on a change subscribes below setLanguage, in order. */
@@ -1051,7 +1051,11 @@ language.subscribe(lang => {
   keypad.refresh();
 });
 const toggleLanguage = () => setLanguage(uiLang() === 'en' ? 'zh-Hant' : 'en');
-/** Collision priority of a place's pill: the number of route visits across its sides (a busy intersection outranks a single-side stop). */
+/**
+ * Collision priority of a place's pill: the number of route visits across its sides (a busy intersection outranks a single-side stop).
+ * It reads the current index, so the map's place list is written again with every index change (setIndex): the map's channel builders
+ * rebuild the place stops only on a new places write (presentation/scene-channels.ts).
+ */
 const placeWeight = (p: Place): number => placeVisitWeight(catIndex(), p);
 /**
  * The place a map tap names. The iOS map draws stops from the catalog built into the app (renderer contract §17), whose place ids can
@@ -1070,6 +1074,10 @@ function setIndex(i: StaticIndex) {
     }),
   );
   tlog('  setIndex: places', undefined, { places: catPlaces().length });
+  // The map's places with the new index's weights, in the same task: the only catalog writer, so no index change goes without one.
+  const tMap = nowMs();
+  mapIntent.writeBase({ places: { list: catPlaces(), weight: placeWeight } });
+  tlog('  setIndex: map places', tMap);
 }
 
 // ---- favourites: any number of saved boarding sides (the ☆ in the stop sheet); the zero-state sheet shows them (its carousel and 收藏 tab, #328).
@@ -1468,7 +1476,6 @@ async function boot() {
   const tSet = nowMs();
   setIndex(idx);
   tlog('setIndex', tSet);
-  mapIntent.writeBase({ places: { list: catPlaces(), weight: placeWeight } });
   // Only now has this bundle shown it works: the map is up and the stop data loaded, parsed and reached the map. Confirming at map load
   // would keep an OTA bundle whose data path is broken, since the updater only reverts an unconfirmed one.
   // Everything up to here is local (bundled seed or the cache, and a 300 ms cap on waiting for tiles), well inside the 30 s it allows.
@@ -1490,11 +1497,8 @@ async function boot() {
   console.info(`[tpbus] boot: data ready from ${source}, ${catPlaces().length} places`);
   const applyIndex = (i: StaticIndex) => {
     const ta = nowMs();
-    setIndex(i);
+    setIndex(i); // writes the map's places too
     queueMicrotask(() => tlog('main: applyIndex (setIndex+places)', ta));
-    const tsd = nowMs();
-    mapIntent.writeBase({ places: { list: catPlaces(), weight: placeWeight } });
-    tlog('  applyIndex: places setData', tsd);
     keepQuick(); // the next launch draws the refreshed stops
     const trr = nowMs();
     routeScreen.refresh();

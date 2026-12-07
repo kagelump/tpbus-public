@@ -9,7 +9,6 @@ import {
   type PathGeometrySource,
   type RendererCapabilities,
   type RendererDiagnosticsSnapshot,
-  type RouteGeometry,
   type SceneSnapshot,
   type SemanticHighlight,
   type SignalHead,
@@ -38,8 +37,6 @@ import type { NativeRendererClient } from './native-renderer-client';
 
 import { computeLocationPresentation, type DeviceGpsFix, type RiderJourneyMode } from '../core/journey-position';
 
-import { simplifyLine } from '../core/line-simplify';
-
 import { DEFAULT_THEMES, type ViewThemes } from '../core/theme';
 
 import { DEFAULT_LANG, type Lang } from '../core/i18n';
@@ -64,24 +61,48 @@ import { locationNeedsSend } from '../presentation/location-channel';
 import { absorbedByHiddenFocus, routeStopTap } from '../presentation/tap-policy';
 
 export { nativeSignalHeads, parseRealHead } from '../presentation/signal-channel';
+import type { LaneBranchInput, RouteMapRenderInput } from '../presentation/context-channels';
 import {
-  callouts,
-  crossingHighlights,
-  indexPlaces,
-  islandHighlights,
-  laneHighlights,
-  placeStops,
-  routeChannels,
-  visibleRouteStops,
-  hiddenFocusStops,
-  type RouteMapRenderInput,
-} from '../presentation/context-channels';
+  HIGHLIGHT_PART,
+  NO_MARKS,
+  NO_SIDES,
+  SceneChannelBuilder,
+  placeChanged,
+  replaceHighlights,
+  sameMarks,
+  sceneCatalog,
+  sceneMarks,
+  type SceneInputs,
+  type SceneMarks,
+  type SceneSides,
+} from '../presentation/scene-channels';
 
 import { realNow } from '../perf-clock';
 
 import { effectiveLabelsAvoidBusPaths, onNativeExperimentsChange } from './native-experiments';
 
 export type { RouteMapRenderInput } from '../presentation/context-channels';
+
+/**
+ * A write of the scene's context inputs (presentation/scene-channels.ts): the map intent's context fields as the native sink sends them
+ * (src/app/map-intent-sink.ts), one field a call. `NativeMapHost.updateScene` applies the fields given, in this order, each with what
+ * its legacy setter did.
+ */
+export interface NativeSceneWrite {
+  /** The place list, and the weight that orders its labels (kept when not given). */
+  places: { list: readonly Place[]; weight?: (p: Place) => number };
+  lang: Lang;
+  sides: SceneSides;
+  islands: readonly PlatformFeature[];
+  crossings: readonly [number, number][][];
+  marks: SceneMarks;
+  /** The card in view's side (null: none) and its palette colour. */
+  laneFocus: { loc: StopLocation | null; ci: number };
+  lanes: ReadonlyMap<string, readonly LaneBranchInput[]>;
+  rideAhead: SceneInputs['rideAhead'];
+  route: RouteMapRenderInput | null;
+  routeFocusVisible: boolean;
+}
 
 /**
  * Application-facing native host backed directly by ScenePresenter and the platform renderer (TPBusRenderer).
@@ -132,35 +153,34 @@ export class NativeMapHost {
   private viewportObserver: ViewportObserver | null = null;
   private baseUsableResolve: (() => void) | null = null;
   private baseUsablePromise: Promise<void>;
-  private places: readonly Place[] = [];
-  /** Location id → the positions in `places` of the places that hold it, ascending (#272): built when the places change. */
-  private placeIndexByLoc = new Map<string, number[]>();
-  private weightOf: (p: Place) => number = p => p.locations.length;
-  /** The renderer draws the city's stops from its own catalog (RendererCapabilities.stopCatalog, contract §17): send only the open place's sides. */
-  private rendererStopCatalog = false;
-  private lang: Lang = DEFAULT_LANG;
+  /**
+   * What the context channels are built from (presentation/scene-channels.ts). Each write replaces the fields it sets with new objects,
+   * so the memoised builders rebuild what reads them. The place index is built when the places change (`setPlaces`), never on a tap
+   * (#272); with `rendererStopCatalog` the renderer draws the city's stops from its own catalog (contract §17) and only the open place's
+   * sides are sent. The home marks (#328) are drawn only while no stop or route is open.
+   */
+  private scene: SceneInputs = {
+    catalog: { places: [], placeIndexByLoc: new Map(), weightOf: p => p.locations.length },
+    lang: DEFAULT_LANG,
+    rendererStopCatalog: false,
+    sides: NO_SIDES,
+    routeMode: false,
+    marks: NO_MARKS,
+    laneFocus: null,
+    lanes: new Map(),
+    islands: [],
+    crossings: [],
+    route: null,
+    routeFocusVisible: true,
+    rideAhead: null,
+    nextBus: null,
+  };
+  private readonly channels: SceneChannelBuilder;
   private themes: ViewThemes = { ...DEFAULT_THEMES };
   private framingInsets: Insets = { top: 70, right: 0, bottom: 140, left: 0 };
-  private selectedLocs: StopLocation[] = [];
-  private selectedLocId: string | null = null;
-  /** The zero-state sheet's stop highlights (#328): location id → palette index. Drawn only while no stop or route is open. */
-  private marks = new Map<string, number>();
-  /** The carousel card in view's side (glows on the map). */
-  private activeMark: string | null = null;
-  private locLabels: readonly string[] = [];
-  private laneData = new Map<string, LaneBranch[]>();
-  private islandFeats: PlatformFeature[] = [];
-  private routeMode = false;
-  private routeDrawable = false;
-  private routeApprox = false;
-  /** The route's stops as built, and as drawn: without the focus stops while `setRouteFocusVisible(false)` holds. */
-  private routeStopsAll: StopPresentation[] = [];
-  private routeStops: StopPresentation[] = [];
-  private routeFocusVisible = true;
-  private routeLoops: ReadonlySet<string> = new Set();
-  /** The route overlay's lines as last set, and whether the ride hides them (`hideLayers`). */
-  private routeLines: RouteGeometry[] = [];
+  /** Whether the ride hides the route overlay's lines (`hideLayers`). */
   private routeLinesHidden = false;
+  /** The context's highlights as last sent: each part in the order it was last set (scene-channels' `replaceHighlights`). */
   private highlights: SemanticHighlight[] = [];
   private deviceFix: DeviceGpsFix | null = null;
   private sentLocation: LocationPresentation | null = null;
@@ -238,6 +258,7 @@ export class NativeMapHost {
       isNativeAndroidRendererAvailable() ? new NativeAndroidRenderer() : new NativeIOSRenderer(),
   ) {
     this.renderer = renderer ?? makeRenderer();
+    this.channels = new SceneChannelBuilder(this.perfCounters);
     this.buses = new NativeFleetCoordinator(this, { deviceNow: realNow, dev: import.meta.env.DEV });
     this.offExperiments = onNativeExperimentsChange(() => this.syncProfile()); // a Debug tab switch applies at once
     this.signals = new NativeSignalCoordinator(this, { deviceNow: realNow });
@@ -314,9 +335,7 @@ export class NativeMapHost {
   }
 
   async init(_container: string, places: readonly Place[], start: Camera, weightOf?: (p: Place) => number): Promise<this | null> {
-    this.places = places;
-    this.indexPlaces();
-    if (weightOf) this.weightOf = weightOf;
+    this.writePlaces({ list: places, weight: weightOf });
     document.documentElement.classList.add('native-map');
 
     const viewport = measureViewport(this.framingInsets);
@@ -327,10 +346,10 @@ export class NativeMapHost {
         theme: this.themes.map,
         stopTheme: this.themes.stop,
         stylized: 0,
-        language: this.lang,
+        language: this.scene.lang,
         landmarkPriority: 'normal',
       },
-      context: { routes: [], stops: this.buildPlaceStops(), highlights: [] },
+      context: { routes: [], stops: [...this.channels.placeStops(this.scene)], highlights: [] },
       fleet: { tracks: [] },
       signals: { heads: [] },
       location: { source: 'device', visibility: 'hidden' },
@@ -358,7 +377,7 @@ export class NativeMapHost {
         },
         onStopChoose: options => this.onStopChoose(options.map(o => ({ lid: o.locationId, pid: o.placeId, x: 0, y: 0, r: 8 }))),
         onRouteStopTap: (_routeId, direction, occurrence, locationId) => {
-          const tap = routeStopTap(this.routeLoops, { direction, occurrence, locationId });
+          const tap = routeStopTap(this.channels.route(this.scene)?.loops ?? new Set(), { direction, occurrence, locationId });
           if (tap.kind === 'loop') this.onRouteLoopStopTap(tap.direction, tap.occurrence);
           else this.onRouteStopTap(tap.occurrence, tap.locationId);
         },
@@ -369,7 +388,7 @@ export class NativeMapHost {
         },
         onGestureStarted: axes => {
           this.cam.gestureStarted();
-          if (this.routeMode) this.onRouteContact();
+          if (this.scene.routeMode) this.onRouteContact();
           if (axes.includes('center')) this.fire('dragstart', { originalEvent: { type: 'native-gesture' } });
           if (axes.includes('zoom')) this.fire('zoomstart', { originalEvent: { type: 'native-gesture' } }); // a pinch is a move of the person's own too
           if (axes.includes('bearing')) this.fire('rotatestart', { originalEvent: { type: 'native-gesture' } });
@@ -381,7 +400,7 @@ export class NativeMapHost {
           this.fire('rotate', {});
           this.fire('pitch', {});
           this.fire('moveend', {});
-          if (this.routeMode) {
+          if (this.scene.routeMode) {
             this.onRouteGestureMove(c);
             this.onRouteRelease();
           } else {
@@ -402,7 +421,7 @@ export class NativeMapHost {
           if (!userInitiated) return;
           this.buses.cameraSettled(); // a gesture, not the app's own camera steps (a ride's Smart Follow ends one every step)
           const c = toCamera(cam);
-          if (this.routeMode) this.onRouteGestureMove(c);
+          if (this.scene.routeMode) this.onRouteGestureMove(c);
           else this.onFreeMove(c, true);
         },
       },
@@ -444,8 +463,8 @@ export class NativeMapHost {
   }
 
   private noteCapabilities(caps: RendererCapabilities): void {
-    if (caps.stopCatalog === this.rendererStopCatalog) return;
-    this.rendererStopCatalog = caps.stopCatalog;
+    if (caps.stopCatalog === this.scene.rendererStopCatalog) return;
+    this.scene = { ...this.scene, rendererStopCatalog: caps.stopCatalog };
     this.syncStops();
   }
 
@@ -472,39 +491,19 @@ export class NativeMapHost {
   hideLayers(layers: unknown, hide = true): void {
     if (!Array.isArray(layers) || !layers.includes('rt-line') || this.routeLinesHidden === hide) return;
     this.routeLinesHidden = hide;
-    this.presenter?.updateContextPart({ routes: hide ? [] : this.routeLines });
+    this.presenter?.updateContextPart({ routes: hide ? [] : this.channels.routes(this.scene) });
   }
   setRideAhead(points: readonly (readonly [number, number])[] | null, muted = false): void {
-    const rest = this.highlights.filter(h => h.id !== 'ride-ahead');
-    if (points && points.length >= 2) {
-      this.highlights = [
-        ...rest,
-        {
-          id: 'ride-ahead',
-          kind: 'approach',
-          // A smoothed path with a point every 5 m, resent as the ride advances: kept to its bends, at 0.1 m precision (was 60–90 KB).
-          points: simplifyLine(points),
-          selected: !muted,
-        },
-      ];
-    } else {
-      this.highlights = rest;
-    }
-    this.presenter?.updateContextPart({ highlights: this.highlights });
+    this.updateScene({ rideAhead: points ? { points, muted } : null });
   }
   setMarchPaused(_paused: boolean): void {}
   renderNow(_holdMs?: number): void {}
   setRouteFocusVisible(visible: boolean): void {
-    if (this.routeFocusVisible === visible) return;
-    this.routeFocusVisible = visible;
-    if (!this.routeStopsAll.some(s => s.routeOccurrence?.isContext || s.routeOccurrence?.isSelected)) return; // nothing to hide or show
-    this.routeStops = visibleRouteStops(this.routeStopsAll, visible);
-    this.syncStops();
-    this.syncCallouts();
+    this.updateScene({ routeFocusVisible: visible });
   }
 
-  private hiddenFocus(): StopPresentation[] {
-    return hiddenFocusStops(this.routeStopsAll, this.routeFocusVisible);
+  private hiddenFocus(): readonly StopPresentation[] {
+    return this.channels.hiddenFocus(this.scene);
   }
   setRouteChrome(_chrome: unknown): void {}
   stopRouteMotion(): void {
@@ -608,11 +607,49 @@ export class NativeMapHost {
     this.buses.hold(moving);
   }
 
+  /**
+   * The map intent's context fields (src/app/map-intent-sink.ts sends one a call), applied in `NativeSceneWrite`'s order. Each field
+   * replaces its scene inputs and sends the channels its legacy setter sent, rebuilt by the memoised builders
+   * (presentation/scene-channels.ts) only where an input they read changed.
+   */
+  updateScene(w: Partial<NativeSceneWrite>): void {
+    if (w.places !== undefined) {
+      this.writePlaces(w.places);
+      this.syncStops();
+    }
+    if (w.lang !== undefined) this.writeLang(w.lang);
+    if (w.sides !== undefined) this.writeSides(w.sides);
+    if (w.islands !== undefined) {
+      this.scene = { ...this.scene, islands: w.islands };
+      this.syncIslands();
+    }
+    if (w.crossings !== undefined) {
+      this.scene = { ...this.scene, crossings: w.crossings };
+      this.syncHighlights('crossings');
+    }
+    if (w.marks !== undefined && !sameMarks(w.marks, this.scene.marks)) {
+      this.scene = { ...this.scene, marks: w.marks };
+      this.syncStops();
+    }
+    // The lane focus before the lanes (MapIntentStore's home order), and the lanes sent once for both.
+    const focusChanged = w.laneFocus !== undefined && this.writeLaneFocus(w.laneFocus);
+    if (w.lanes !== undefined) this.scene = { ...this.scene, lanes: w.lanes };
+    if (focusChanged || w.lanes !== undefined) this.syncLanes();
+    if (w.rideAhead !== undefined) {
+      this.scene = { ...this.scene, rideAhead: w.rideAhead };
+      this.syncHighlights('rideAhead');
+    }
+    if (w.route !== undefined) this.writeRoute(w.route);
+    if (w.routeFocusVisible !== undefined) this.writeRouteFocusVisible(w.routeFocusVisible);
+  }
+
   setPlaces(places: readonly Place[], weightOf?: (p: Place) => number): void {
-    this.places = places;
-    this.indexPlaces();
-    if (weightOf) this.weightOf = weightOf;
-    this.syncStops();
+    this.updateScene({ places: { list: places, weight: weightOf } });
+  }
+
+  /** A new catalog (and place index) for every write, even of the same list: its weight may read data that changed (#272). */
+  private writePlaces(places: NativeSceneWrite['places']): void {
+    this.scene = { ...this.scene, catalog: sceneCatalog(places.list, places.weight ?? this.scene.catalog.weightOf, this.perfCounters) };
   }
 
   setThemes(themes: ViewThemes): void {
@@ -620,19 +657,23 @@ export class NativeMapHost {
     this.presenter?.updateBasemap({
       theme: themes.map,
       stopTheme: themes.stop,
-      language: this.lang,
-      landmarkPriority: this.routeMode ? 'subdued' : 'normal',
+      language: this.scene.lang,
+      landmarkPriority: this.scene.routeMode ? 'subdued' : 'normal',
     });
   }
 
   setLanguage(lang: Lang): void {
-    this.lang = lang;
+    this.updateScene({ lang });
+  }
+
+  private writeLang(lang: Lang): void {
+    this.scene = { ...this.scene, lang };
     this.signals.lang = lang;
     this.presenter?.updateBasemap({
       theme: this.themes.map,
       stopTheme: this.themes.stop,
       language: lang,
-      landmarkPriority: this.routeMode ? 'subdued' : 'normal',
+      landmarkPriority: this.scene.routeMode ? 'subdued' : 'normal',
     });
     this.syncStops();
   }
@@ -659,7 +700,7 @@ export class NativeMapHost {
       zoom: on,
       rotate: on && this.rideRotateEnabled,
       // A two-finger tilt while browsing, as the GL JS map allows (MapAdapter: touchPitch outside route mode); it settles flat or tilted.
-      pitch: on && !this.routeMode,
+      pitch: on && !this.scene.routeMode,
       doubleTapZoom: on,
       ...(this.journeyMode === 'remoteFollow' || this.journeyMode === 'ridingConfident' ? { anchorGesturesToCenter: true } : {}),
     });
@@ -672,8 +713,8 @@ export class NativeMapHost {
   }
 
   setRouteMode(on: boolean): void {
-    if (this.routeMode === on) return;
-    this.routeMode = on;
+    if (this.scene.routeMode === on) return;
+    this.scene = { ...this.scene, routeMode: on };
     // The epoch advance first: the interaction, signals, callouts and basemap below, and the route set or cleared with them, then go in
     // the one transaction of this action (#272).
     this.presenter?.advanceContextEpoch();
@@ -683,7 +724,7 @@ export class NativeMapHost {
     this.presenter?.updateBasemap({
       theme: this.themes.map,
       stopTheme: this.themes.stop,
-      language: this.lang,
+      language: this.scene.lang,
       landmarkPriority: on ? 'subdued' : 'normal',
     });
   }
@@ -693,24 +734,25 @@ export class NativeMapHost {
   }
 
   hasDrawableRoute(): boolean {
-    return this.routeDrawable;
+    return this.channels.routes(this.scene).length > 0;
   }
 
   hasApproximateRouteGeometry(): boolean {
-    return this.routeApprox;
+    return this.channels.route(this.scene)?.approximate ?? false;
   }
 
   setLocations(locs: StopLocation[], selectedId: string | null, labels: readonly string[] = []): void {
+    this.updateScene({ sides: { locs, selectedId, labels } });
+  }
+
+  private writeSides(sides: SceneSides): void {
     // Another place (or none): the previous place's islands and crossings go in this same transaction (contract §19 C5), not when the
     // new place's own arrive. A side switch or a language change keeps the place's sides, and its islands and crossings.
-    const prevIds = new Set(this.selectedLocs.map(l => l.id));
-    if (locs.length !== this.selectedLocs.length || locs.some(l => !prevIds.has(l.id))) {
-      this.islandFeats = [];
-      this.highlights = this.highlights.filter(h => h.kind !== 'crossing');
+    if (placeChanged(this.scene.sides, sides)) {
+      this.scene = { ...this.scene, islands: [], crossings: [] };
+      this.highlights = replaceHighlights(this.highlights, HIGHLIGHT_PART.crossings, []);
     }
-    this.selectedLocs = locs;
-    this.selectedLocId = selectedId;
-    this.locLabels = labels;
+    this.scene = { ...this.scene, sides };
     this.syncStops();
     // Lanes and boarding-side pills belong to the selected place's locations (GL draws lanes from its last locations too): clearing the
     // locations clears them (re-shoot: stale lanes on the home map).
@@ -720,91 +762,77 @@ export class NativeMapHost {
   }
 
   setLanes(branches: Map<string, LaneBranch[]>): void {
-    this.laneData = branches;
-    this.syncLanes();
+    this.updateScene({ lanes: branches });
   }
 
   /** The free map's carousel card in view (no place open): its side's lanes and marching chevrons, as a selected side in palette colour `ci`. */
-  private laneFocus: { loc: StopLocation; ci: number } | null = null;
   setLaneFocus(loc: StopLocation | null, ci = 0): void {
-    if (loc?.id === this.laneFocus?.loc.id && ci === (this.laneFocus?.ci ?? 0)) return;
-    this.laneFocus = loc ? { loc, ci } : null;
-    this.syncLanes();
+    this.updateScene({ laneFocus: { loc, ci } });
   }
 
-  /** Each boarding side's lanes and the selected side's bay (presentation/context-channels' `laneHighlights`). */
+  /** Sets the lane focus; false when it is the one already set (nothing to send). */
+  private writeLaneFocus({ loc, ci }: NativeSceneWrite['laneFocus']): boolean {
+    const was = this.scene.laneFocus;
+    if (loc?.id === was?.loc.id && ci === (was?.ci ?? 0)) return false;
+    this.scene = { ...this.scene, laneFocus: loc ? { loc, ci } : null };
+    return true;
+  }
+
+  /** Each boarding side's lanes and the selected side's bay (the `lanes` channel). */
   private syncLanes(): void {
-    const lanes = laneHighlights({
-      selectedLocs: this.selectedLocs,
-      selectedLocId: this.selectedLocId,
-      laneFocus: this.laneFocus,
-      laneData: this.laneData,
-    });
-    this.highlights = [...this.highlights.filter(h => h.kind !== 'lane' && h.kind !== 'bay'), ...lanes];
-    this.presenter?.updateContextPart({ highlights: this.highlights });
+    this.syncHighlights('lanes');
   }
 
-  /** Boarding-side destination pills for the selected place, and the selected route stop's pill. */
+  /** Boarding-side destination pills for the selected place, and the selected route stop's pill (the `callouts` channel). */
   private syncCallouts(): void {
-    const first = this.selectedLocs[0];
-    const placeId = first ? this.places[this.placeIndexByLoc.get(first.id)?.[0] ?? -1]?.id : undefined;
-    this.presenter?.updateContextPart({
-      callouts: callouts({
-        routeMode: this.routeMode,
-        placeId,
-        selectedLocs: this.selectedLocs,
-        selectedLocId: this.selectedLocId,
-        locLabels: this.locLabels,
-        routeStops: this.routeStops,
-      }),
-    });
+    this.presenter?.updateContextPart({ callouts: [...this.channels.callouts(this.scene)] });
   }
 
   setIslands(features: PlatformFeature[]): void {
-    this.islandFeats = features;
-    this.syncIslands();
+    this.updateScene({ islands: features });
   }
 
-  /** The open place's islands, coloured by the side each serves (presentation/context-channels' `islandHighlights`). */
+  /** The open place's islands, coloured by the side each serves (the `islands` channel). */
   private syncIslands(): void {
-    const isl = islandHighlights(this.islandFeats, this.selectedLocs, this.selectedLocId);
-    this.highlights = [...this.highlights.filter(h => h.kind !== 'island'), ...isl];
-    this.presenter?.updateContextPart({ highlights: this.highlights });
+    this.syncHighlights('islands');
   }
 
   setCrossings(lines: [number, number][][]): void {
-    const cross = crossingHighlights(lines);
-    this.highlights = [...this.highlights.filter(h => h.kind !== 'crossing'), ...cross];
+    this.updateScene({ crossings: lines });
+  }
+
+  /** One highlight channel, moved to the end of the context's highlights (as each part was set before the channels). */
+  private syncHighlights(part: keyof typeof HIGHLIGHT_PART): void {
+    this.highlights = replaceHighlights(this.highlights, HIGHLIGHT_PART[part], this.channels[part](this.scene));
     this.presenter?.updateContextPart({ highlights: this.highlights });
   }
 
   setRoute(input: RouteMapRenderInput | null): void {
-    if (!input) {
-      this.routeStopsAll = [];
-      this.routeLoops = new Set();
-      this.routeStops = [];
-      this.routeFocusVisible = true; // as MapAdapter's clearRouteOverlay
-      this.routeLines = [];
-      this.routeDrawable = false;
-      this.routeApprox = false;
-      this.presenter?.updateContextPart({ routes: [], stops: this.buildPlaceStops() }, true);
-      this.syncCallouts();
-      this.onRouteOverlayChange();
-      return;
-    }
-    const { routes, stops: rStops, approximate, loops } = routeChannels(input);
-    this.routeLoops = loops;
-    this.routeStopsAll = rStops;
-    this.routeStops = visibleRouteStops(rStops, this.routeFocusVisible);
-    this.routeLines = routes;
-    this.routeDrawable = routes.length > 0;
-    this.routeApprox = approximate;
+    this.updateScene({ route: input ?? null });
+  }
+
+  private writeRoute(input: RouteMapRenderInput | null): void {
+    // No route: the focus shows again, as MapAdapter's clearRouteOverlay.
+    this.scene = { ...this.scene, route: input, ...(input ? {} : { routeFocusVisible: true }) };
+    const routes = this.channels.routes(this.scene);
     this.presenter?.updateContextPart(
-      { routes: this.routeLinesHidden ? [] : routes, stops: [...this.buildPlaceStops(), ...this.routeStops] },
+      {
+        routes: this.routeLinesHidden ? [] : routes,
+        stops: [...this.channels.placeStops(this.scene), ...this.channels.routeStops(this.scene)],
+      },
       true,
     );
     this.syncCallouts();
     this.onRouteOverlayChange();
+  }
+
+  private writeRouteFocusVisible(visible: boolean): void {
+    if (this.scene.routeFocusVisible === visible) return;
+    this.scene = { ...this.scene, routeFocusVisible: visible };
+    const stops = this.channels.route(this.scene)?.stops ?? [];
+    if (!stops.some(s => s.routeOccurrence?.isContext || s.routeOccurrence?.isSelected)) return; // nothing to hide or show
+    this.syncStops();
+    this.syncCallouts();
   }
 
   /**
@@ -867,10 +895,9 @@ export class NativeMapHost {
 
   /** The route view's next-bus line (from the first stop ahead of the bus to the selected stop), or null for none. */
   setNextBusLine(points: readonly (readonly [number, number])[] | null): void {
-    const rest = this.highlights.filter(h => h.id !== 'next-bus');
-    if (!points && rest.length === this.highlights.length) return;
-    this.highlights = points ? [...rest, { id: 'next-bus', kind: 'nextBus', points: points.map(p => [p[0], p[1]] as const) }] : rest;
-    this.presenter?.updateContextPart({ highlights: this.highlights });
+    this.scene = { ...this.scene, nextBus: points };
+    if (!points && !this.highlights.some(HIGHLIGHT_PART.nextBus)) return;
+    this.syncHighlights('nextBus');
   }
 
   pathRefFor(shapeKey: string, geom: PathGeometrySource | (() => PathGeometrySource)) {
@@ -928,40 +955,12 @@ export class NativeMapHost {
    * (iOS: StopSplit's active layer, every zoom from 11, named first). Ignored while a stop or route is open.
    */
   setStopMarks(marks: { active: string | null; starred: readonly string[] }, colors: { active: number; starred: number }): void {
-    const next = new Map<string, number>(marks.starred.map(id => [id, colors.starred] as const));
-    if (marks.active) next.set(marks.active, colors.active);
-    if (next.size === this.marks.size && [...next].every(([id, c]) => this.marks.get(id) === c) && marks.active === this.activeMark) return;
-    this.marks = next;
-    this.activeMark = marks.active;
-    this.syncStops();
+    this.updateScene({ marks: sceneMarks(marks, colors) });
   }
 
-  /** Index the place list by location id: once per place list (`setPlaces`), so a tap never walks the city (#272). */
-  private indexPlaces(): void {
-    this.placeIndexByLoc = indexPlaces(this.places, this.perfCounters);
-  }
-
-  /** The place stops channel (presentation/context-channels). */
-  private buildPlaceStops(): StopPresentation[] {
-    return placeStops(
-      {
-        places: this.places,
-        placeIndexByLoc: this.placeIndexByLoc,
-        weightOf: this.weightOf,
-        lang: this.lang,
-        rendererStopCatalog: this.rendererStopCatalog,
-        selectedLocs: this.selectedLocs,
-        selectedLocId: this.selectedLocId,
-        routeMode: this.routeMode,
-        marks: this.marks,
-        activeMark: this.activeMark,
-      },
-      this.perfCounters,
-    );
-  }
-
+  /** The place stops and the route's visible stops (the `placeStops` and `routeStops` channels). */
   private syncStops(): void {
-    this.presenter?.updateContextPart({ stops: [...this.buildPlaceStops(), ...this.routeStops] });
+    this.presenter?.updateContextPart({ stops: [...this.channels.placeStops(this.scene), ...this.channels.routeStops(this.scene)] });
   }
 
   private syncLocation(): void {
