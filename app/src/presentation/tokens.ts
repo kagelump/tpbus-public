@@ -3,8 +3,8 @@
 // and Kotlin renderers' own copies (BusTrack.staleGrey/approach, LaneStyle.fadeLenM, NativeRendererController.paletteHex) the file
 // tests/fixtures/renderer/tokens.json is generated from this one (`npm run build:tokens`); their tests adopt it with the next native
 // change, since a test under native/, ios/ or android/ changes the native fingerprint and so needs a store release.
-// core/ cannot import presentation/, so its copies (ride-banner, bus-box) and the tuned lane defaults (ui/tune.ts)
-// are pinned to these by tests/tokens.test.ts instead.
+// core/ cannot import presentation/, so its copies (ride-banner, bus-box) are pinned to these by tests/tokens.test.ts instead.
+// The web map's lane length and bay come from the lanes channel (step 3.4g), so ui/tune.ts no longer has knobs for them.
 import { NEXT_BUS } from '../core/prediction/policy';
 import { PALS } from '../core/theme';
 import { DEFAULT_APPEARANCE_TOKENS } from '../renderer-api/config';
@@ -20,9 +20,9 @@ export const TOKENS = {
     approachHex: DEFAULT_APPEARANCE_TOKENS.approachColorHex,
   },
   lane: {
-    /** Lanes are drawn this far from the stop, fading out along it (the web map's `fadeLen` default; iOS LaneStyle.fadeLenM). */
+    /** Lanes are drawn this far from the stop, fading out along it (iOS LaneStyle.fadeLenM). */
     fadeLenM: 180,
-    /** The boarding bay's length back along the approach (the web map's `bayLen` default). */
+    /** The boarding bay's length back along the approach. */
     bayM: 16,
   },
   stop: {

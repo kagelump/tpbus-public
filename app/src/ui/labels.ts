@@ -2,7 +2,7 @@ import type { AppMap } from './map-api';
 import type { AppMarker, MarkerCtor } from './map-kit';
 import type * as maplibregl from 'maplibre-gl';
 import { palOf } from '../core/theme';
-import type { StopLocation } from '../core/types';
+import type { SidePill } from './context-draw';
 import {
   placeLabels,
   buildOcc,
@@ -17,7 +17,7 @@ import {
 } from '../core/labelplace';
 
 interface Item {
-  loc: StopLocation;
+  pill: SidePill;
   wrap: HTMLDivElement;
   el: HTMLButtonElement;
   marker: AppMarker;
@@ -204,9 +204,10 @@ export class LabelLayer {
     }
     ctx.putImageData(img, 0, 0);
   }
-  /** Same sides as before → only the highlight changes (no rebuild, no jump). */
-  set(locs: StopLocation[], texts: string[], selectedId: string | null) {
-    const key = JSON.stringify(locs.map((loc, i) => [loc.id, loc.lon, loc.lat, texts[i]]));
+  /** The boarding sides' pills (the callouts channel's, ui/context-draw.ts `sidePills`). Same pills as before → only the highlight
+   *  changes (no rebuild, no jump). */
+  set(pills: readonly SidePill[], selectedId: string | null) {
+    const key = JSON.stringify(pills.map(p => [p.lid, p.lon, p.lat, p.text, p.ci]));
     if (key === this.key) {
       this.setSelected(selectedId);
       return;
@@ -215,31 +216,31 @@ export class LabelLayer {
     this.key = key;
     this.selected = selectedId;
     this.ready = false; // new pills start hidden: until placement has run they all sit on their pins, stacked
-    this.items = locs.map((loc, idx) => {
+    this.items = pills.map(pill => {
       const wrap = document.createElement('div'),
         el = document.createElement('button'),
-        pal = palOf(idx);
+        pal = palOf(pill.ci);
       wrap.className = 'tagwrap pending';
       el.type = 'button';
       const lead = document.createElement('div');
       lead.className = 'lead';
       wrap.appendChild(lead);
-      el.className = 'tag' + (loc.id === selectedId ? ' sel' : '');
-      el.setAttribute('aria-pressed', String(loc.id === selectedId));
-      el.textContent = texts[idx] ?? String(idx + 1);
+      el.className = 'tag' + (pill.lid === selectedId ? ' sel' : '');
+      el.setAttribute('aria-pressed', String(pill.lid === selectedId));
+      el.textContent = pill.text;
       wrap.style.setProperty('--p', pal.c);
       wrap.appendChild(el);
       el.addEventListener('click', e => {
         e.stopPropagation();
-        this.onTap(loc.id, e);
+        this.onTap(pill.lid, e);
       });
       // Subpixel: MapLibre rounds a marker to whole pixels on every update but `move`, and the scene's per-frame jumpTo ends each frame
       // with `moveend`: rounded, a pill in a slow sheet drag steps a whole pixel at a time against a map gliding a fraction of one.
       const marker = new this.Marker({ element: wrap, anchor: 'center', subpixelPositioning: true })
-        .setLngLat([loc.lon, loc.lat])
+        .setLngLat([pill.lon, pill.lat])
         .addTo(this.map);
       this.sizes.observe(el, { box: 'border-box' });
-      return { loc, wrap, el, marker, lead };
+      return { pill, wrap, el, marker, lead };
     });
     this.apply();
     this.schedule(60, 'set');
@@ -248,7 +249,7 @@ export class LabelLayer {
     if (id === this.selected) return;
     this.selected = id;
     for (const it of this.items) {
-      const on = it.loc.id === id;
+      const on = it.pill.lid === id;
       it.el.classList.toggle('sel', on);
       it.el.setAttribute('aria-pressed', String(on));
     }
@@ -379,13 +380,13 @@ export class LabelLayer {
       const q = this.map.project(this.avoid);
       hardDots.push({ x: q.x, y: q.y, r: GPS_RADIUS });
     }
-    const pins = this.items.map(it => this.map.project([it.loc.lon, it.loc.lat])),
+    const pins = this.items.map(it => this.map.project([it.pill.lon, it.pill.lat])),
       n = pins.length,
       cx = pins.reduce((t, q) => t + q.x, 0) / n,
       cy = pins.reduce((t, q) => t + q.y, 0) / n;
     const labels: LabelIn[] = this.items.map((it, i) => {
       const q = pins[i]!,
-        hd = this.heads.get(it.loc.id),
+        hd = this.heads.get(it.pill.lid),
         a = hd && this.map.project(hd[0]),
         b = hd && this.map.project(hd[1]),
         hl = a && b ? Math.hypot(b.x - a.x, b.y - a.y) : 0;
@@ -398,7 +399,7 @@ export class LabelLayer {
           len = Math.hypot(dx, dy);
         prefer = len < 6 ? { x: 0, y: -1 } : { x: dx / len, y: dy / len };
       }
-      return { id: it.loc.id, w: (it.el.offsetWidth || 90) + 6, h: (it.el.offsetHeight || 26) + 4, pin: { x: q.x, y: q.y }, prefer }; // +slack: the selected pill is a little larger
+      return { id: it.pill.lid, w: (it.el.offsetWidth || 90) + 6, h: (it.el.offsetHeight || 26) + 4, pin: { x: q.x, y: q.y }, prefer }; // +slack: the selected pill is a little larger
     });
     const reach = Math.max(160, tune.labelSide! * 2);
     const band = { x0: (pad.left ?? 0) + 6, y0: top, x1: camera.width - (pad.right ?? 0) - 6, y1: bottom };
@@ -418,11 +419,11 @@ export class LabelLayer {
         q = pins[i]!,
         dx = p.x - q.x,
         dy = p.y - q.y;
-      const old = this.prev.get(it.loc.id),
+      const old = this.prev.get(it.pill.lid),
         displacement = old ? Math.hypot(dx - old.x, dy - old.y) : null;
       displacements.push(displacement);
       if (displacement !== null && displacement < 1e-8) return;
-      this.prev.set(it.loc.id, { x: dx, y: dy });
+      this.prev.set(it.pill.lid, { x: dx, y: dy });
       it.marker.setOffset([dx, dy]);
       it.lead.style.width = `${Math.hypot(dx, dy)}px`;
       it.lead.style.transform = `rotate(${Math.atan2(-dy, -dx)}rad)`;

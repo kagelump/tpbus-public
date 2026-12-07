@@ -133,6 +133,17 @@ describe('SceneChannelBuilder', () => {
     expect([ch.rideAhead, ch.nextBus]).toEqual([[], []]);
   });
 
+  it("finds the open place from any of its sides: a first side the place list lacks keeps the others' pills", () => {
+    const sides = { locs: [loc('new'), loc('b')], selectedId: 'b', labels: ['to N', 'to Y'] };
+    const ch = new SceneChannelBuilder(counters()).callouts(inputs(counters(), { sides }));
+    expect(ch.map(co => [co.id, co.target])).toEqual([
+      ['board:new', { kind: 'stop', placeId: 'p0', locationId: 'new' }],
+      ['board:b', { kind: 'stop', placeId: 'p0', locationId: 'b' }],
+    ]);
+    // No side in the place list: no pills (a pill's tap opens its place).
+    expect(new SceneChannelBuilder(counters()).callouts(inputs(counters(), { sides: { ...sides, locs: [loc('new')] } }))).toEqual([]);
+  });
+
   it('keeps every channel the same object while its inputs are, and rebuilds only the channels that read a new input', () => {
     const c = counters();
     const b = new SceneChannelBuilder(c);

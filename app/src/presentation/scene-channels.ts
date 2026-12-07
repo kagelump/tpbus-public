@@ -6,7 +6,8 @@
 // weight function over a mutable index) must still make a new input object: `sceneCatalog` and the host's writes make one per write, so
 // a write always rebuilds what reads it, as before the memo.
 //
-// NativeMapHost owns a builder and applies its channels (step 3.4d); MapAdapter draws from the same channels from step 3.4g on.
+// NativeMapHost owns a builder and applies its channels (step 3.4d); MapAdapter owns one too and draws its stop context from the same
+// channels (step 3.4g: `MapAdapter.drawContext`), its route from step 3.4h.
 import type { Lang } from '../core/i18n';
 import type { PlatformFeature } from '../core/islands';
 import { simplifyLine } from '../core/line-simplify';
@@ -215,8 +216,9 @@ export class SceneChannelBuilder {
   private readonly crossingsOf = memoLast((lines: readonly [number, number][][]) => crossingHighlights(lines));
   private readonly calloutsOf = memoLast(
     (catalog: SceneCatalog, sides: SceneSides, routeMode: boolean, routeStops: readonly StopPresentation[]) => {
-      const first = sides.locs[0];
-      const placeId = first ? catalog.places[catalog.placeIndexByLoc.get(first.id)?.[0] ?? -1]?.id : undefined;
+      // The open place: the first of its sides the place list has (a side newer than the list must not take every pill with it).
+      const at = sides.locs.map(l => catalog.placeIndexByLoc.get(l.id)?.[0]).find(n => n !== undefined);
+      const placeId = at === undefined ? undefined : catalog.places[at]?.id;
       return callouts({
         routeMode,
         placeId,

@@ -79,16 +79,6 @@ export const PARAMS: Param[] = [
     def: 0.45,
     hint: 'thin grey centre line + chevrons of the directions not selected',
   },
-  {
-    key: 'fadeLen',
-    group: 'Fade (along travel)',
-    label: 'Fade length (m)',
-    min: 30,
-    max: 400,
-    step: 5,
-    def: 180,
-    hint: 'the lane is drawn this far from the stop, so the fade is the same at every stop',
-  },
   { key: 'fadeStartA', group: 'Fade (along travel)', label: 'Alpha at the stop', min: 0, max: 1, step: 0.05, def: 0.95 },
   {
     key: 'fadeMidPos',
@@ -147,16 +137,6 @@ export const PARAMS: Param[] = [
     hint: 'below it the dots refresh on a zoom-dependent interval (slower the further out) and carry no labels; above it they follow the buses at 12 fps with route labels and GPS report dots',
   },
   { key: 'busMinZoom', group: 'Buses', label: 'Hide buses below zoom', min: 8, max: 16, step: 0.25, def: 12 },
-  {
-    key: 'bayLen',
-    group: 'Boarding bay',
-    label: 'Length behind the stop (m)',
-    min: 0,
-    max: 40,
-    step: 1,
-    def: 16,
-    hint: 'buses pull up with the stop pole at their front door',
-  },
   { key: 'bayOpacity', group: 'Boarding bay', label: 'Opacity', min: 0, max: 1, step: 0.05, def: 0.7 },
   { key: 'islDim', group: 'Islands', label: 'Unselected island strength', min: 0, max: 1, step: 0.05, def: 0.5 },
 ];

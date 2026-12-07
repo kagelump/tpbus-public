@@ -24,8 +24,8 @@ export function mapIntentSink(adapter: MapAdapter): MapIntentSink {
     islands: features => adapter.setIslands(features as PlatformFeature[]),
     crossings: features => adapter.setCrossings(features.map(f => ({ ...f }))),
     lanes: lanes => adapter.setLanes(lanes as Map<string, LaneBranch[]>),
-    // The card in view and the starred sides: the web stop layer's own states.
-    marks: marks => adapter.stops?.setContext({ marks }),
+    // The card in view and the starred sides: the place stops channel's marks.
+    marks: marks => adapter.setMarks(marks),
     laneFocus: (location, colorIndex) => adapter.setLaneFocus(location, colorIndex),
     you: you => (you ? adapter.setYou(you.lonLat, { accuracyM: you.accuracyM, stale: you.stale }) : adapter.setYou(null)),
     heading: deg => adapter.setHeading(deg),

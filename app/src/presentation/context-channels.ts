@@ -11,9 +11,9 @@ import { routeStopKey } from './tap-policy';
 import type { MapCallout, RouteGeometry, RouteShapeRef, SemanticHighlight, StopPresentation } from '../renderer-api';
 import { TOKENS } from './tokens';
 
-/** Lanes are drawn this far from the stop, fading out along it (the web map's `tune.fadeLen` default; iOS LaneStyle.fadeLenM). */
+/** Lanes are drawn this far from the stop, fading out along it (iOS LaneStyle.fadeLenM). */
 export const LANE_FADE_M = TOKENS.lane.fadeLenM;
-/** The boarding bay's length back along the approach (the web map's `tune.bayLen` default). */
+/** The boarding bay's length back along the approach. */
 export const BAY_M = TOKENS.lane.bayM;
 
 /** One branch of a boarding side's lanes (data/lanes' `LaneBranch`): an approach (`in`) or a departure (`out`), with its road width. */
@@ -105,8 +105,8 @@ export function placeStops(i: PlaceStopsInput, counters: PlaceScanCounters): Sto
 }
 
 /**
- * Each boarding side's lanes, from the stop outwards and cut to the fade length (as the web map draws them, ui/map-adapter.ts
- * refreshLanes): the renderer fades each from the stop, so the cut keeps the fade the same length everywhere. `towardStart` marks an
+ * Each boarding side's lanes, from the stop outwards and cut to the fade length (both maps draw them from this, the web map through
+ * ui/context-draw.ts): the renderer fades each from the stop, so the cut keeps the fade the same length everywhere. `towardStart` marks an
  * approach ('in': buses drive towards the stop, against the points' order) so chevrons point the way buses travel. The selected side
  * also gets its boarding bay: buses stop with the pole at their front door, so it runs back along the approach and a few metres past.
  * The open place's sides, else the free map's carousel card in view (`laneFocus`, in palette colour `ci`).
@@ -212,8 +212,8 @@ export function callouts(i: {
 }
 
 /**
- * Mapped bus platforms near the open place, each in the colour of the side it serves (the selected side when it serves several), as the
- * web map draws them (ui/map-adapter.ts refreshIslands): the selected side's full strength, the others fainter.
+ * Mapped bus platforms near the open place, each in the colour of the side it serves (the selected side when it serves several): the
+ * selected side's full strength, the others fainter. Both maps draw them from this (the web map through ui/context-draw.ts).
  */
 export function islandHighlights(
   features: readonly PlatformFeature[],
