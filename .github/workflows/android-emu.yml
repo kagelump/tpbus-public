@@ -1,0 +1,142 @@
+# The installed app on an Android emulator: Debug builds of both Android map renderers and their native flows (app/native-e2e,
+# Maestro), on the fixture build and on the replay build (dataset and OTA flows against the runner's own server).
+# Four jobs of 15-21 minutes, and under SwiftShader a map is sometimes not drawn in time for a flow's screenshot (even on its retry),
+# so it runs on pushes to main and by hand, not on pull requests. It is its own workflow, with its own concurrency group, so it never
+# holds up ci-ok and is not part of it.
+name: android-emu
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-emu-${{ github.ref }}
+  cancel-in-progress: true # only the newest main commit matters here
+
+jobs:
+  android-emu:
+    name: Android emulator (${{ matrix.target }}, ${{ matrix.build }} flows)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash # -o pipefail: a failed download fails its step
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [android, android-native] # app/native-e2e/flows.mjs TARGETS: GL JS as shipped, and the native renderer
+        build: [fixture, replay] # flows.mjs variantOf: the two test builds, one job each to stay inside the timeout
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: '**/package-lock.json'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - run: npm ci --no-audit --no-fund && cd app && npm ci --no-audit --no-fund
+      # a fresh checkout lacks Capacitor's git-ignored generated Gradle files, which `cap sync` writes (the runner only `cap copy`s)
+      - run: npx --no-install vite build --logLevel warn && npx --no-install cap sync android
+        working-directory: app
+      - name: Maestro
+        run: |
+          curl -fsSL https://get.maestro.mobile.dev | MAESTRO_VERSION=2.5.1 bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      # This build's flows, less those that need files the public tree does not have (as e2e/run.mjs NEEDS), each named with why
+      - name: flows
+        id: flows
+        working-directory: app
+        env:
+          BUILD: ${{ matrix.build }}
+        run: |
+          node --input-type=module >> "$GITHUB_OUTPUT" <<'JS'
+          import { existsSync, appendFileSync } from 'node:fs';
+          import { FLOWS, variantOf } from './native-e2e/flows.mjs';
+          // offline, the map draws its labels from the bundled glyphs; the public tree fetches them, and a tile whose glyphs fail is not drawn
+          const NEEDS = { 'offline-restart': 'public/map' };
+          const flows = FLOWS.filter(f => variantOf(f) === process.env.BUILD);
+          for (const f of flows.filter(f => NEEDS[f.name] && !existsSync(NEEDS[f.name]))) {
+            const line = `skip ${f.name}: needs app/${NEEDS[f.name]}, which this checkout does not have`;
+            console.error(line);
+            appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${line}\n\n`);
+          }
+          const run = flows.filter(f => !NEEDS[f.name] || existsSync(NEEDS[f.name]));
+          if (!run.length) throw Error('no flow to run');
+          console.log(`names=${run.map(f => f.name).join(',')}`);
+          JS
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      # the AVD and its boot snapshot, saved right after they are made (never after a test run has written to the AVD's disk), made
+      # afresh each month: the action installs the current emulator, and a snapshot from an older one would not load (a cold boot)
+      - id: month
+        run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        id: avd
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-37.0-google_apis-x86_64-pixel_6-${{ steps.month.outputs.month }}-v1 # bump the suffix for a fresh AVD
+      - if: steps.avd.outputs.cache-hit != 'true'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: '37.0' # 36 refuses the replay build's cleartext http to 127.0.0.1 (ERR_CLEARTEXT_NOT_PERMITTED); 37 allows it
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6 # 1080×2400 at 420 dpi: the screen map-tap's points are calibrated on
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: echo the AVD and its boot snapshot are cached
+      - if: steps.avd.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: ${{ steps.avd.outputs.cache-primary-key }}
+      # one recording of the live feeds per bundled seed (README, "The replay build"): the live blob host is asked, and its outage can
+      # fail the run, only when the seed changed. Saved even when a flow fails.
+      - if: matrix.build == 'replay'
+        id: feeds
+        uses: actions/cache/restore@v4
+        with:
+          path: app/native-e2e/out/replay-feeds
+          key: native-e2e-replay-feeds-${{ hashFiles('app/public/seed-static.json.gz') }}
+      - name: native-e2e
+        timeout-minutes: 22 # inside the job's 30, so the summary and the upload still run
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: '37.0'
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          force-avd-creation: false
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          working-directory: app
+          script: adb shell wm size && adb shell wm density && node native-e2e/run.mjs --platform ${{ matrix.target }} --flows ${{ steps.flows.outputs.names }}
+      - if: always() && matrix.build == 'replay' && steps.feeds.outputs.cache-hit != 'true' && hashFiles('app/native-e2e/out/replay-feeds/**') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: app/native-e2e/out/replay-feeds
+          key: ${{ steps.feeds.outputs.cache-primary-key }}
+      - if: always()
+        run: cat app/native-e2e/out/*/summary.md >> "$GITHUB_STEP_SUMMARY" || true
+      - if: failure() || cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-e2e-${{ matrix.target }}-${{ matrix.build }}-${{ github.run_attempt }}
+          path: |
+            app/native-e2e/out/
+            !app/native-e2e/out/build/
+            !app/native-e2e/out/replay-feeds/
+          if-no-files-found: ignore
