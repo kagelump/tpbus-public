@@ -18,7 +18,7 @@ import { TOKENS } from './tokens';
  */
 export const VALID_TRACK_WINDOW_MS = 150_000;
 export const TRACK_VALID_MIN_MS = 30_000;
-/** A bus not heard from for this long is drawn grey, as the web map draws it (bus-layer.ts STALE_S): kept, but not vouched for. */
+/** A bus not heard from for this long is drawn grey, on both maps: kept, but not vouched for. */
 const STALE_GREY_S = TOKENS.bus.staleAfterS;
 const STALE_GREY = TOKENS.bus.staleGreyHex;
 /** A bus's track is sampled once a second for the next 30 s. */
@@ -71,11 +71,25 @@ export function busLook(b: DrawnBus, f: FleetScreen): BusLook {
   const forStop = headsForStop(f.sides, f.selectedLoc, b.vehicle) === true;
   const role = isFocused ? 'focused' : (f.direction && b.pattern === f.direction) || forStop ? 'relevant' : 'context';
   const muted = !!f.sides && !isFocused && !forStop;
-  const quiet = b.liveAgeS > STALE_GREY_S || b.quality === 'stale';
-  const colorHex = isFocused ? TOKENS.bus.approachHex : quiet ? STALE_GREY : (f.liveryOf(routeId)?.[0] ?? palOf(0).c);
-  const passed = f.passedS !== undefined && b.displayS !== null && b.displayS > f.passedS + TOKENS.stop.atStopM; // as the web map (bus-layer hasPassed)
+  const colorHex = isFocused ? TOKENS.bus.approachHex : busBodyHex(b, routeId, f.liveryOf);
+  const passed = f.passedS !== undefined && b.displayS !== null && b.displayS > f.passedS + TOKENS.stop.atStopM;
   const feedId = b.vehicle.startsWith('ntpc:') ? 'ntpc' : 'tpe';
   return { label, role, colorHex, isFocused, muted, passed, feedId };
+}
+
+/**
+ * A bus's body colour, before any focus highlight: grey once its reports are stale, else its route's livery, else `fallback`. The web map
+ * paints a ridden bus's body in it (the native map draws that bus in the focus colour), and passes the bus's own route id, which an
+ * unresolved bus has without a pattern.
+ */
+export function busBodyHex(
+  b: Pick<DrawnBus, 'liveAgeS' | 'quality'>,
+  routeId: string,
+  liveryOf: (routeId: string) => Livery | null,
+  fallback: string = palOf(0).c,
+): string {
+  if (b.liveAgeS > STALE_GREY_S || b.quality === 'stale') return STALE_GREY;
+  return (routeId ? liveryOf(routeId)?.[0] : undefined) ?? fallback;
 }
 
 /**

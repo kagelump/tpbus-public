@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  busBodyHex,
   busLook,
   fleetShows,
   motionKnots,
@@ -114,6 +115,26 @@ describe('busLook', () => {
     expect(busLook(bus({ displayS: 100 + m }), screen({ passedS: 100 })).passed).toBe(false);
     expect(busLook(bus({ displayS: 101 + m }), screen({ passedS: 100 })).passed).toBe(true);
     expect(busLook(bus({ displayS: null }), screen({ passedS: 100 })).passed).toBe(false);
+  });
+});
+
+describe('busBodyHex', () => {
+  const liveryOf = (r: string) => (r === '307' ? ['#123456', '#ffffff'] : null) as never;
+  it('the livery, else the fallback (the first palette colour unless given)', () => {
+    expect(busBodyHex(bus(), '307', liveryOf)).toBe('#123456');
+    expect(busBodyHex(bus(), '9', liveryOf)).toBe(palOf(0).c);
+    expect(busBodyHex(bus(), '', liveryOf, '#abcdef')).toBe('#abcdef');
+  });
+  it('grey once quiet or stale, livery or not', () => {
+    expect(busBodyHex(bus({ liveAgeS: TOKENS.bus.staleAfterS + 1 }), '307', liveryOf)).toBe(TOKENS.bus.staleGreyHex);
+    expect(busBodyHex(bus({ quality: 'stale' }), '', liveryOf, '#abcdef')).toBe(TOKENS.bus.staleGreyHex);
+    expect(busBodyHex(bus({ liveAgeS: TOKENS.bus.staleAfterS }), '307', liveryOf)).toBe('#123456');
+  });
+  it("is busLook's colour for a bus that is not focused", () => {
+    for (const b of [bus(), bus({ liveAgeS: 500 }), bus({ pattern: 'ntpc:9:1' })]) {
+      const routeId = b.pattern!.slice(0, b.pattern!.lastIndexOf(':'));
+      expect(busLook(b, screen()).colorHex).toBe(busBodyHex(b, routeId, screen().liveryOf));
+    }
   });
 });
 

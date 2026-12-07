@@ -242,6 +242,45 @@ it('draws only the buses going the shown direction, plus the focused one from th
   expect(drawn(4000)).toEqual([20, 30]);
 });
 
+it("draws the open stop's side and buses with no side, plus a focused bus from another side (the fleet channel's rule)", () => {
+  const { buses, draw, arc, tick } = setup();
+  const at = (vehicle: string, locationId: string, displayLon: number) => ({
+    vehicle,
+    locationId,
+    displayLon,
+    displayLat: 25,
+    fade: 1,
+    liveAgeS: 3,
+  });
+  draw.mockReturnValue([at('here', 'S1', 121.1), at('there', 'S2', 121.2), at('free', '', 121.3)] as never);
+  const drawn = (time: number) => {
+    arc.mockClear();
+    buses.wake();
+    tick(time);
+    return arc.mock.calls.map(c => Math.round(c[0] as number));
+  };
+  buses.setSelected('S1', 0);
+  expect(drawn(2000)).toEqual([10, 30]);
+  // Before the web map took the fleet channel's rule it dropped this one too, as it dropped every bus on another side.
+  buses.focusVehicle('there' as never);
+  expect(drawn(3000)).toEqual([10, 20, 30]);
+  buses.setSelected(null, 0);
+  buses.focusVehicle();
+  expect(drawn(4000)).toEqual([10, 20, 30]);
+});
+
+it('keeps a route view bus that does not show (the earlier leg) for displayPosition, and draws nothing for it', () => {
+  const { buses, draw, arc, tick } = setup();
+  draw.mockReturnValue([
+    { vehicle: 'turning', pattern: 'r:1', locationId: '', displayLon: 121.2, displayLat: 25, fade: 1, liveAgeS: 3 },
+  ] as never);
+  buses.showDirection('r:0' as never);
+  arc.mockClear();
+  tick(2000);
+  expect(arc).not.toHaveBeenCalled();
+  expect(buses.displayPosition('turning' as never)).toMatchObject({ lon: 121.2, lat: 25 });
+});
+
 it('draws buses past the selected stop first, smaller and fainter, and the next bus on top at full size', () => {
   const { buses, document, tick } = setup();
   const drawn: { x: number; scale: number; alpha: number }[] = [];

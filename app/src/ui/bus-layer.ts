@@ -4,7 +4,6 @@ import { overlayPixelRatio, type AppMap } from './map-api';
 import type * as maplibregl from 'maplibre-gl';
 import type { DrawnBus, FleetView } from '../core/prediction/contract';
 import type { PatternKey, VehicleKey } from '../core/prediction/types';
-import { NEXT_BUS } from '../core/prediction/policy';
 import { TOKENS } from '../presentation/tokens';
 import type { RouteShape } from '../core/geometry/route-shape';
 import { BUS_HALF, squareAt, type Size } from '../core/focusplace';
@@ -27,7 +26,8 @@ import {
   type RideProfile,
 } from '../core/ride-power';
 import type { ProjectAlt } from '../core/prism';
-import { headsForStop, MUTED_BUS_ALPHA, mutedHex } from '../core/stop-buses';
+import { MUTED_BUS_ALPHA, mutedHex } from '../core/stop-buses';
+import { busBodyHex, busLook, fleetShows, type BusLook, type FleetScreen } from '../presentation/fleet-channel';
 import { altProjector } from './alt-projector';
 import { nowMs, perfOn, perfFlag, tlog } from '../perf';
 import { startLoadHud, type LoadHud } from './load-hud';
@@ -44,7 +44,6 @@ const FRAME_MS = 1000 / 15,
   DRAWN_FRESH_MS = 2000,
   FIX_MAX = 120,
   STALE_GREY = TOKENS.bus.staleGreyHex,
-  STALE_S = TOKENS.bus.staleAfterS,
   TAU = Math.PI * 2;
 const APPROACH_COLOUR = TOKENS.bus.approachHex;
 /** Stops on the approach path are redrawn over it from this zoom: a step before the map's own dots (13), as a phone often frames an approach just below it. */
@@ -90,7 +89,10 @@ const rgbaOf = (hex: string, a: number) => {
   const n = parseInt((/^#[0-9a-f]{6}$/i.test(hex) ? hex : STALE_GREY).slice(1), 16);
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a.toFixed(3)})`;
 };
-type Pt = { b: DrawnBus; x: number; y: number; top?: number };
+/** A bus on screen, with how the fleet channel says it looks (role, muted, passed). */
+type Pt = { b: DrawnBus; look: BusLook; x: number; y: number; top?: number };
+/** The fleet channel's label is the native map's; this layer draws its own (`labelOf`), so it asks for none. */
+const NO_LABEL = () => '';
 const SKIRT = '#2d333b',
   GLASS = '#232b34',
   ROOF = '#e9ecef';
@@ -334,11 +336,32 @@ export class BusLayer {
     const n = this.nameOf(b.routeId ?? '');
     return AGE_LABELS ? `${n} · ${Math.max(0, Math.round(b.liveAgeS))}s` : n;
   }
-  /** The dot colour: the operator's livery when known, else the selected stop's palette colour; grey once the reports are stale. */
+  /**
+   * A bus's body colour (the fleet channel's `busBodyHex`): grey once the reports are stale, else the operator's livery, else the selected
+   * stop's palette colour. From the bus's own route id, which an unresolved bus has without a pattern. The focused bus's highlight is
+   * `busLook`'s.
+   */
   private colour(b: DrawnBus): string {
-    return b.liveAgeS > STALE_S || b.quality === 'stale'
-      ? STALE_GREY
-      : ((b.routeId ? this.liveryOf(b.routeId)?.[0] : undefined) ?? palOf(this.ci).c);
+    return busBodyHex(b, b.routeId ?? '', this.liveryOf, palOf(this.ci).c);
+  }
+  /** What the fleet channel needs to know about this screen: the open stop's side, the route view's pattern, the focused and ridden bus. */
+  private screen(): FleetScreen {
+    return {
+      selectedLoc: this.selected,
+      direction: this.direction,
+      focusedVehicle: this.focusedVehicle,
+      focusedLabel: this.focusedLabel,
+      rideVehicle: this.rideVehicle,
+      sides: this.view?.approachingSides ?? null,
+      passedS: this.passedS,
+      labelOf: NO_LABEL,
+      liveryOf: this.liveryOf,
+    };
+  }
+  /** The buses the fleet channel shows on this screen (`fleetShows`). */
+  private shownOf(drawn: readonly DrawnBus[]): DrawnBus[] {
+    const f = this.screen();
+    return drawn.filter(b => fleetShows(b, f));
   }
   /** Ride behind one bus (or stop with null): it is drawn as a 3D bus, unhidden by buildings, and `onRideFrame` runs every step. */
   setRide(vehicle: VehicleKey | null) {
@@ -780,20 +803,11 @@ export class BusLayer {
     return true;
   }
   /**
-   * The stop view draws every bus on screen: one that does not head for the open stop (its selected side, any side while none is) is
-   * drawn faint and without its label, as the native map does (core/stop-buses.ts). False with no stop open, and for the focused bus.
+   * Draw the fleet: a faint dot per GPS report, one bright dot per bus, and (close in) a collision-checked route label above it. `drawn` is
+   * the view's frame; which of its buses show, and how each looks, is the fleet channel's (`fleetShows`, `busLook`): in the stop view a
+   * bus that does not head for the open stop is drawn faint and without its label; in the route view a bus past the selected stop is
+   * drawn small and faint.
    */
-  private muted(b: DrawnBus): boolean {
-    return (
-      b.vehicle !== this.focusedVehicle &&
-      b.vehicle !== this.rideVehicle &&
-      headsForStop(this.view?.approachingSides ?? null, this.selected, b.vehicle) === false
-    );
-  }
-  private mutedAlpha(b: DrawnBus): number {
-    return this.muted(b) ? MUTED_BUS_ALPHA : 1;
-  }
-  /** Draw the fleet: a faint dot per GPS report, one bright dot per bus, and (close in) a collision-checked route label above it. */
   private drawOverlay(drawn: DrawnBus[], z: number, labels: boolean, sampleMotion = false) {
     const map = this.map,
       cv = map.getCanvas(),
@@ -814,10 +828,12 @@ export class BusLayer {
       resized = true;
     }
     const r = dotRadius(z),
+      f = this.screen(),
       all: Pt[] = [];
     for (const b of drawn) {
+      if (!fleetShows(b, f)) continue;
       const p = map.project([b.displayLon, b.displayLat]);
-      all.push({ b, x: p.x, y: p.y });
+      all.push({ b, look: busLook(b, f), x: p.x, y: p.y });
     }
     const flatRide = this.rectangles && !!this.rideVehicle && this.profile.buses === 'flat';
     const smartRide = !!this.rideVehicle;
@@ -828,23 +844,15 @@ export class BusLayer {
         sig = rideOverlaySig(
           cam,
           all
-            .filter(
-              ({ b, x, y }) =>
-                b.fade > 0 &&
-                x >= -40 &&
-                x <= W + 40 &&
-                y >= -40 &&
-                y <= H + 40 &&
-                (b.vehicle === this.rideVehicle || !this.direction || b.pattern === this.direction),
-            )
-            .map(({ b, x, y }) => ({
+            .filter(({ b, x, y }) => b.fade > 0 && x >= -40 && x <= W + 40 && y >= -40 && y <= H + 40)
+            .map(({ b, look, x, y }) => ({
               key: b.vehicle,
               x,
               y,
               heading: b.displayHeading,
               alpha: fadeAlpha(b.fade),
               grey: this.colour(b) === STALE_GREY,
-              passed: this.hasPassed(b),
+              passed: look.passed,
             })),
           [],
         ),
@@ -876,7 +884,7 @@ export class BusLayer {
       const focus = all.find(p => p.b.vehicle === this.focusedVehicle);
       this.pathSegs = [];
       if (focus && !this.rideVehicle) this.drawApproach(g, focus, z); // riding: the route ahead is a map layer under the buildings
-      const others = all.filter(p => p !== focus && (!this.direction || p.b.pattern === this.direction));
+      const others = all.filter(p => p !== focus);
       if (flatRide) {
         const project = altProjector(map);
         this.drawBadges(g, W, H);
@@ -888,12 +896,12 @@ export class BusLayer {
       // Passed buses first, so one that can still be boarded is never drawn underneath them.
       for (const passed of [true, false])
         for (const point of others) {
-          if (this.hasPassed(point.b) === passed)
+          if (point.look.passed === passed)
             this.drawRectangle(g, point, W, H, rectScale(z) * (passed ? PASSED_SCALE : 1), passed ? PASSED_ALPHA : AHEAD_ALPHA);
         }
       if (this.rideVehicle) {
         // Pitched: flat rectangles would lie on the screen, not the road. This direction's buses as 3D buses; the canvas chip is replaced by the ride banner.
-        const solid = others.filter(p => !this.hasPassed(p.b));
+        const solid = others.filter(p => !p.look.passed);
         if (focus) solid.push(focus);
         const project = altProjector(map);
         if (smartRide) this.drawBadges(g, W, H);
@@ -968,11 +976,12 @@ export class BusLayer {
       g.strokeStyle = 'rgba(255,255,255,.92)';
       g.lineWidth = 1.25;
       // The stop view's buses that do not head for the open stop first, so the ones that do are drawn over them.
-      for (const { b, x, y } of [...all.filter(p => this.muted(p.b)), ...all.filter(p => !this.muted(p.b))]) {
+      for (const p of [...all.filter(p => p.look.muted), ...all.filter(p => !p.look.muted)]) {
+        const { b, look, x, y } = p;
         if (x < -12 || y < -12 || x > W + 12 || y > H + 12) continue; // off screen: its label would be clipped, so skip the arc
-        items.push({ b, x, y });
+        items.push(p);
         // a bus eases in when it enters the view (and after a re-place), instead of popping in at full size
-        g.globalAlpha = fadeAlpha(b.fade) * this.mutedAlpha(b);
+        g.globalAlpha = fadeAlpha(b.fade) * (look.muted ? MUTED_BUS_ALPHA : 1);
         g.beginPath();
         g.arc(x, y, r, 0, TAU);
         g.fillStyle = this.colour(b);
@@ -987,9 +996,9 @@ export class BusLayer {
     g.textBaseline = 'bottom';
     g.lineJoin = 'round';
     const boxes: Box[] = [];
-    for (const { b, x, y, top } of items.sort((a, b) => a.b.liveAgeS - b.b.liveAgeS)) {
+    for (const { b, look, x, y, top } of items.sort((a, b) => a.b.liveAgeS - b.b.liveAgeS)) {
       // oldest first: the newest bus yields its label when two overlap; a muted bus has none
-      if (x < 0 || y < 0 || x > W || y > H || b.fade <= 0 || this.muted(b)) continue;
+      if (x < 0 || y < 0 || x > W || y > H || b.fade <= 0 || look.muted) continue;
       const text = this.labelOf(b);
       let w = this.labelW.get(text);
       if (w === undefined) {
@@ -1045,7 +1054,7 @@ export class BusLayer {
       if (!ok) continue;
       let top = Infinity;
       // A muted bus is blended toward the map rather than drawn at a lower opacity, which would show its far faces through the near ones.
-      const muted = this.muted(b);
+      const muted = p.look.muted;
       g.globalAlpha = fadeAlpha(b.fade);
       for (const f of faces) {
         const xy = f.xy;
@@ -1057,7 +1066,7 @@ export class BusLayer {
         g.fillStyle = shadeHex(muted ? mutedHex(paintOf[f.paint]) : paintOf[f.paint], f.shade);
         g.fill();
       }
-      if (p.x >= -12 && p.y >= -12 && p.x <= W + 12 && p.y <= H + 12) items.push({ b, x: p.x, y: p.y, top });
+      if (p.x >= -12 && p.y >= -12 && p.x <= W + 12 && p.y <= H + 12) items.push({ ...p, top });
     }
     g.globalAlpha = 1;
     const ms = performance.now() - t0,
@@ -1193,12 +1202,9 @@ export class BusLayer {
     g.fillText(this.focusedLabel, (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2 + 0.5);
     g.restore();
   }
-  private hasPassed(b: DrawnBus) {
-    return this.passedS !== undefined && b.displayS !== null && b.displayS > this.passedS + NEXT_BUS.atStopM;
-  }
   private drawRectangle(
     g: CanvasRenderingContext2D,
-    { b, x, y }: Pt,
+    { b, look, x, y }: Pt,
     width: number,
     height: number,
     scale: number,
@@ -1218,7 +1224,7 @@ export class BusLayer {
       g.lineWidth = 3;
       g.strokeRect(-halfW - 2, -halfH - 2, (halfW + 2) * 2, (halfH + 2) * 2);
     }
-    g.fillStyle = focused ? APPROACH_COLOUR : this.colour(b);
+    g.fillStyle = focused ? look.colorHex : this.colour(b);
     g.fillRect(-halfW, -halfH, halfW * 2, halfH * 2);
     g.strokeStyle = '#fff';
     g.lineWidth = 1.5;
@@ -1254,7 +1260,7 @@ export class BusLayer {
   private drawFlat(g: CanvasRenderingContext2D, pts: Pt[], W: number, H: number, project: ProjectAlt, z: number) {
     const p = this.profile,
       ride = pts.find(q => q.b.vehicle === this.rideVehicle)?.b,
-      rank = (q: Pt) => (q.b.vehicle === this.rideVehicle ? 2 : this.hasPassed(q.b) ? 0 : 1),
+      rank = (q: Pt) => (q.b.vehicle === this.rideVehicle ? 2 : q.look.passed ? 0 : 1),
       order = [...pts].sort((a, b) => rank(a) - rank(b)),
       out: [number, number, number] = [0, 0, 0],
       r = dotRadius(z),
@@ -1278,7 +1284,7 @@ export class BusLayer {
       const b = q.b;
       if (q.x < -40 || q.y < -40 || q.x > W + 40 || q.y > H + 40 || b.fade <= 0) continue;
       const followed = b.vehicle === this.rideVehicle,
-        passed = !followed && this.hasPassed(b),
+        passed = !followed && q.look.passed,
         col = this.colour(b);
       g.globalAlpha = fadeAlpha(b.fade) * (followed ? 1 : passed ? PASSED_ALPHA : AHEAD_ALPHA);
       const farM =
@@ -1363,23 +1369,25 @@ export class BusLayer {
     this.camDirty = false;
     this.last = ts;
     this.smartCameraMoved = false;
+    // The whole frame is kept (`lastBuses`): `displayPosition` answers for any bus in it, and a redraw between predictions (a new direction,
+    // the ride) asks the fleet channel again which of them show. The cap (busMax) is applied in the scope, before prediction.
     const now = Date.now(),
-      all = (this.fakeN && !this.rectangles ? this.fakeFleet(now) : view.frame(now)).filter(
-        b => !this.selected || b.locationId === '' || b.locationId === this.selected,
-      );
-    const drawn = all; // the cap (busMax) is applied in the scope, before prediction
+      all = this.fakeN && !this.rectangles ? this.fakeFleet(now) : view.frame(now);
     if (this.rideVehicle) this.stepRide(all); // its camera is painted at once (renderNow); this frame then draws the bus with it
+    const drawn = this.shownOf(all);
     this.probe.buses = drawn.length;
-    this.counts = { drawn: all.length, inView: this.fakeN ? all.length : this.fleet ? view.inBox : all.length };
-    if (!drawn.length && m.overlay && this.rideVehicle) {
+    this.counts = { drawn: drawn.length, inView: this.fakeN ? drawn.length : this.fleet ? view.inBox : drawn.length };
+    if (!all.length && m.overlay && this.rideVehicle) {
       // Keep the banner and countdowns current and poll for a bus reappearing, even when the canvas is empty.
       this.shown = true;
-      this.lastBuses = drawn;
+      this.lastBuses = all;
       this.counts = { drawn: 0, inView: 0 };
-      if (!this.camMoved) this.drawOverlay(drawn, this.map.getZoom(), near, true);
+      if (!this.camMoved) this.drawOverlay(all, this.map.getZoom(), near, true);
       return true;
     }
-    if (!drawn.length) {
+    // The route view goes on while the frame has any bus, shown or not, as it did before the fleet channel: main.ts asks for the drawn
+    // position of a bus still on the earlier leg (`displayPosition`) when it picks the next bus.
+    if (!drawn.length && !(this.direction && all.length)) {
       this.clear();
       // Nothing to draw, but the box has buses: the first frame after attach can land before the predictor has a clock, and the next
       // ingest that would wake us is a poll away. Look again shortly instead of stopping dead (a rider sees no buses until they pan).
@@ -1391,11 +1399,11 @@ export class BusLayer {
       return false;
     }
     this.shown = true;
-    this.lastBuses = drawn;
+    this.lastBuses = all;
     this.lastBusesAt = performance.now();
     // A camera the map has yet to paint: these buses are drawn from that paint (`onMapPaint`), so the canvas does not run a frame ahead.
     if (m.overlay) {
-      if (!this.camMoved) this.drawOverlay(drawn, this.map.getZoom(), near, true);
+      if (!this.camMoved) this.drawOverlay(all, this.map.getZoom(), near, true);
     } else {
       this.showMapLayers(true);
       this.set(
