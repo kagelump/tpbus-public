@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MapIntentStore, type MapIntentSink } from '../src/presentation/map-intent';
 import type { StopLocation } from '../src/core/types';
-import { mapIntentSink } from '../src/app/map-intent-sink';
+import { mapIntentSink, nativeMapIntentSink } from '../src/app/map-intent-sink';
 import type { MapAdapter } from '../src/ui/map-adapter';
 import type { NativeMapHost } from '../src/renderers/native-map-host';
 
@@ -38,6 +38,10 @@ function recorder(): { sink: MapIntentSink; calls: unknown[][] } {
 
 const loc = { id: 'L1' } as StopLocation;
 const weight = () => 0;
+const strip: [number, number][] = [
+  [121.5, 25.04],
+  [121.5001, 25.0401],
+];
 const rect = { x: 0, y: 0, w: 10, h: 10 } as never;
 
 describe('MapIntentStore', () => {
@@ -150,7 +154,7 @@ describe('MapIntentStore', () => {
   });
 });
 
-describe('mapIntentSink', () => {
+describe('mapIntentSink (the web map)', () => {
   function fakes() {
     const calls: unknown[][] = [];
     const rec =
@@ -161,36 +165,25 @@ describe('mapIntentSink', () => {
     const adapter = new Proxy({ stops: { setContext: rec('stops.setContext') } } as Record<string, unknown>, {
       get: (t, k: string) => t[k] ?? rec(k),
     }) as unknown as MapAdapter;
-    const nativeHost = new Proxy({} as Record<string, unknown>, { get: (_t, k: string) => rec('native.' + k) }) as unknown as NativeMapHost;
-    return { calls, adapter, nativeHost };
+    return { calls, adapter };
   }
 
-  it('sends crossings to the native host as coordinate lists, and to MapAdapter as features', () => {
-    const strip: [number, number][] = [
-      [121.5, 25.04],
-      [121.5001, 25.0401],
-    ];
+  it('sends crossings to MapAdapter as features', () => {
     const feature = { id: 'c1', coords: strip, src: 'way' as const };
-    const native = fakes();
-    mapIntentSink(native.adapter, native.nativeHost, { markActive: 1, markStarred: 2 }).crossings([feature]);
-    expect(native.calls).toEqual([['native.setCrossings', 1, [strip]]]);
-    const web = fakes();
-    mapIntentSink(web.adapter, null, { markActive: 1, markStarred: 2 }).crossings([feature]);
-    expect(web.calls).toEqual([['setCrossings', 1, [feature]]]);
+    const { calls, adapter } = fakes();
+    mapIntentSink(adapter).crossings([feature]);
+    expect(calls).toEqual([['setCrossings', 1, [feature]]]);
   });
 
   it('sends each field as the adapter call main.ts made, with the same argument count', () => {
-    const { calls, adapter, nativeHost } = fakes();
-    const sink = mapIntentSink(adapter, nativeHost, { markActive: 1, markStarred: 2 });
+    const { calls, adapter } = fakes();
+    const sink = mapIntentSink(adapter);
     sink.sides([], null);
     sink.sides([loc], 'L1', ['A']);
-    sink.marks({ active: ['L1'], starred: [] } as never);
+    sink.marks({ active: 'L1', starred: [] });
+    sink.laneFocus(null, 3);
     sink.you(null);
     sink.you({ lonLat: [121, 25], accuracyM: 10, stale: false });
-    sink.rideAhead(null);
-    sink.rideAhead([[121, 25]] as never, true);
-    sink.rideWatches(null);
-    sink.rideWatches('v' as never, { top: 1 } as never);
     sink.places([], weight);
     sink.route(null);
     sink.routeFocusVisible(true);
@@ -198,14 +191,10 @@ describe('mapIntentSink', () => {
     expect(calls).toEqual([
       ['setLocations', 2, [], null],
       ['setLocations', 3, [loc], 'L1', ['A']],
-      ['stops.setContext', 1, { marks: { active: ['L1'], starred: [] } }],
-      ['native.setStopMarks', 2, { active: ['L1'], starred: [] }, { active: 1, starred: 2 }],
+      ['stops.setContext', 1, { marks: { active: 'L1', starred: [] } }],
+      ['setLaneFocus', 2, null, 3],
       ['setYou', 1, null],
       ['setYou', 2, [121, 25], { accuracyM: 10, stale: false }],
-      ['native.setRideAhead', 1, null],
-      ['native.setRideAhead', 2, [[121, 25]], true],
-      ['native.setRideWatches', 1, null],
-      ['native.setRideWatches', 2, 'v', { top: 1 }],
       ['setPlaces', 2, [], weight],
       ['setRoute', 1, null],
       ['setRouteFocusVisible', 1, true],
@@ -213,12 +202,89 @@ describe('mapIntentSink', () => {
     ]);
   });
 
-  it('skips the native calls on the web map', () => {
+  it('drops the native-only fields (the road ahead, the framing watches)', () => {
     const { calls, adapter } = fakes();
-    const sink = mapIntentSink(adapter, null, { markActive: 1, markStarred: 2 });
+    const sink = mapIntentSink(adapter);
     sink.rideAhead(null);
+    sink.rideAhead([[121, 25]], true);
     sink.rideWatches(null);
-    sink.marks({ active: [], starred: [] } as never);
-    expect(calls).toEqual([['stops.setContext', 1, { marks: { active: [], starred: [] } }]]);
+    expect(calls).toEqual([]);
+  });
+});
+
+describe('nativeMapIntentSink', () => {
+  function fakeHost() {
+    const calls: unknown[][] = [];
+    const host = new Proxy({} as Record<string, unknown>, {
+      get:
+        (_t, k: string) =>
+        (...args: unknown[]) => {
+          calls.push([k, args.length, ...args]);
+        },
+    }) as unknown as NativeMapHost;
+    return { calls, host };
+  }
+
+  it("sends the context fields to updateScene as scene inputs, one field a call, and the rest as the host's calls", () => {
+    const { calls, host } = fakeHost();
+    const sink = nativeMapIntentSink(host, { markActive: 1, markStarred: 2 });
+    const lanes = new Map();
+    sink.sides([], null);
+    sink.sides([loc], 'L1', ['A']);
+    sink.islands([]);
+    sink.crossings([{ id: 'c1', coords: strip, src: 'way' }]);
+    sink.lanes(lanes);
+    sink.marks({ active: 'L1', starred: ['L2'] });
+    sink.laneFocus(null, 3);
+    sink.laneFocus(loc, 1);
+    sink.lang('en');
+    sink.places([], weight);
+    sink.route(null);
+    sink.routeFocusVisible(false);
+    sink.rideAhead(null);
+    sink.rideAhead([[121, 25]]);
+    sink.rideAhead([[121, 25]], true);
+    sink.you(null);
+    sink.you({ lonLat: [121, 25], accuracyM: 10, stale: false });
+    sink.heading(90);
+    sink.rideWatches(null);
+    sink.rideWatches('v' as never, [16]);
+    sink.topPadding(80);
+    expect(calls).toEqual([
+      ['updateScene', 1, { sides: { locs: [], selectedId: null, labels: [] } }],
+      ['updateScene', 1, { sides: { locs: [loc], selectedId: 'L1', labels: ['A'] } }],
+      ['updateScene', 1, { islands: [] }],
+      // The renderer takes the crossings' coordinate lists.
+      ['updateScene', 1, { crossings: [strip] }],
+      ['updateScene', 1, { lanes }],
+      [
+        'updateScene',
+        1,
+        {
+          marks: {
+            byLoc: new Map([
+              ['L2', 2],
+              ['L1', 1],
+            ]),
+            active: 'L1',
+          },
+        },
+      ],
+      ['updateScene', 1, { laneFocus: { loc: null, ci: 3 } }],
+      ['updateScene', 1, { laneFocus: { loc, ci: 1 } }],
+      ['updateScene', 1, { lang: 'en' }],
+      ['updateScene', 1, { places: { list: [], weight } }],
+      ['updateScene', 1, { route: null }],
+      ['updateScene', 1, { routeFocusVisible: false }],
+      ['updateScene', 1, { rideAhead: null }],
+      ['updateScene', 1, { rideAhead: { points: [[121, 25]], muted: false } }],
+      ['updateScene', 1, { rideAhead: { points: [[121, 25]], muted: true } }],
+      ['setYou', 1, null],
+      ['setYou', 2, [121, 25], { accuracyM: 10, stale: false }],
+      ['setHeading', 1, 90],
+      ['setRideWatches', 1, null],
+      ['setRideWatches', 2, 'v', [16]],
+      ['setTopPadding', 1, 80],
+    ]);
   });
 });
