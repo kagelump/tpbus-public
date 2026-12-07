@@ -87,13 +87,14 @@ jobs:
           path: |
             ~/.android/avd/*
             ~/.android/adb*
-          key: avd-37.0-google_apis-x86_64-pixel_6-${{ steps.month.outputs.month }}-v1 # bump the suffix for a fresh AVD
+          key: avd-37.0-google_apis-x86_64-pixel_6-${{ steps.month.outputs.month }}-v2 # bump the suffix for a fresh AVD
       - if: steps.avd.outputs.cache-hit != 'true'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: '37.0' # 36 refuses the replay build's cleartext http to 127.0.0.1 (ERR_CLEARTEXT_NOT_PERMITTED); 37 allows it
           target: google_apis
           arch: x86_64
+          cores: 4 # the runner's 4 vCPUs, for SwiftShader; with the default 2 a launcher ANR dialog once covered the app
           profile: pixel_6 # 1080×2400 at 420 dpi: the screen map-tap's points are calibrated on
           force-avd-creation: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
@@ -121,12 +122,13 @@ jobs:
           api-level: '37.0'
           target: google_apis
           arch: x86_64
+          cores: 4
           profile: pixel_6
           force-avd-creation: false
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           working-directory: app
-          script: adb shell wm size && adb shell wm density && node native-e2e/run.mjs --platform ${{ matrix.target }} --flows ${{ steps.flows.outputs.names }}
+          script: adb shell wm size && adb shell wm density && adb shell settings put global hide_error_dialogs 1 && node native-e2e/run.mjs --platform ${{ matrix.target }} --flows ${{ steps.flows.outputs.names }}
       # only a whole recording: a partial one, once cached, could not be replaced and would send every run to the live host again
       - if: always() && matrix.build == 'replay' && steps.feeds.outputs.cache-hit != 'true'
         id: recorded
