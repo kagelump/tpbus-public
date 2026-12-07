@@ -21,7 +21,7 @@ The app's code is here under the [MPL-2.0](LICENSE). A few parts of the released
 - **The production bus predictor** (live bus positions between GPS reports, learned from recorded feeds) and the bus simulator. This repository builds with the public **reference predictor** in `app/src/core/prediction/reference/`, which implements the same contract (`app/src/core/prediction/contract.ts`) and passes the same conformance suite (`app/tests/contracts/`). It is simpler and less accurate: buses move at constant speed along their route.
 - **Model and calibration data** (signal timings, dwell times, learned route shapes) and recorded feeds used by private tests.
 - **New Taipei data.** The bundled stop index (`app/public/seed-static.json.gz`) is Taipei-only until the terms for redistributing New Taipei open data are confirmed; the app still reads New Taipei's live feeds.
-- **The base map style and fonts.** `app/public/style-liberty.json` here is a minimal stand-in (no labels, no sprite); release builds use their own.
+- **The base map style and fonts.** `app/public/style-liberty.json` here is a minimal stand-in (no labels, no sprite, flat and 3D buildings); release builds use their own.
 - **Servers** (the New Taipei feed bridge, OTA manifests, support intake) and the website.
 
 ## Repository map

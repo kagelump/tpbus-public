@@ -3,6 +3,7 @@
 //   npm run e2e                 # all flows
 //   npm run e2e -- smoke        # flows whose name contains "smoke"
 //   npm run e2e -- smoke,bus    # flows whose name contains any of them (postsubmit --flows passes this)
+//   npm run e2e -- --shard=2/6  # the second of six balanced parts (e2e/shard.mjs; the public repo's CI runs one per job)
 //   npm run e2e:coverage        # also record which app lines each flow runs (e2e/coverage-hook.mjs, e2e/coverage-report.mjs);
 //                               # `npm run coverage` first adds unit-test coverage to the report. Flows run slower this way.
 // Chromium: $CHROME, else Playwright's cached build. Screenshots go to e2e/out/ (gitignored).
@@ -34,6 +35,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defaultBrowser } from './default-browser.mjs';
 import { forceStopFlow, stopFlow } from './flow-stop.mjs';
+import { shardOf } from './shard.mjs';
 
 const FLOWS = [
   ['smoke', 'e2e/smoke.mjs', '/?fixture'], // search -> stop -> sheet detents -> tabs -> route sheet
@@ -96,11 +98,7 @@ const NEEDS = {
   'issue9-upgrade': 'tests/fixtures/two-city', // New Taipei rows
   'tsdm-signal-heads': 'public/geo/signal-state.json',
   'camera-settle': 'public/geo/signal-state.json',
-  'launch-grid': 'public/map',
-  'cjk-label-fonts': 'public/map',
-  'low-power-ride': 'public/map',
-  'scene-paint-clock': 'public/map',
-  'style-rebuild': 'public/map',
+  'cjk-label-fonts': 'public/map', // only base-map styling: the full style's label font stacks and its bundled glyph files
 };
 const PORT = Number(process.env.E2E_PORT || 5299);
 const args = process.argv.slice(2);
@@ -125,12 +123,28 @@ const wanted = (filter ?? '')
 const matched = FLOWS.filter(([name]) => !wanted.length || wanted.some(w => name.includes(w)));
 const missing = ([name]) => NEEDS[name] && !fs.existsSync(fileURLToPath(new URL(`../${NEEDS[name]}`, import.meta.url)));
 const skipped = matched.filter(missing);
-const flows = matched.filter(f => !missing(f));
+const runnable = matched.filter(f => !missing(f));
 for (const [name] of skipped) console.log(`skip ${name}: needs app/${NEEDS[name]}, which this checkout does not have`);
-if (matched.length && !flows.length) {
+if (matched.length && !runnable.length) {
   // Nothing ran, which is not a pass.
   console.error(`no flow ran: all ${skipped.length} need data this checkout does not have`);
   process.exit(1);
+}
+const shardSpec = args.find(a => a.startsWith('--shard='))?.slice('--shard='.length);
+let flows = runnable;
+if (shardSpec !== undefined) {
+  try {
+    flows = shardOf(runnable, shardSpec);
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(1);
+  }
+  if (!flows.length) {
+    // An empty shard is not a pass either: fewer runnable flows than shards.
+    console.error(`shard ${shardSpec} has no flows: only ${runnable.length} to share`);
+    process.exit(1);
+  }
+  console.log(`shard ${shardSpec}: ${flows.map(([name]) => name).join(', ')}`);
 }
 if (!matched.length) {
   // A mistyped filter must not read as a pass ("all 0 flows passed").

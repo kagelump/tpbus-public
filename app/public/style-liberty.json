@@ -2,7 +2,7 @@
   "version": 8,
   "name": "Dabala stand-in",
   "metadata": {
-    "tpbus:note": "A minimal stand-in base style for the public repo (#543): OpenMapTiles-schema vector tiles from OpenFreeMap, no labels, no sprite. Release builds use their own style."
+    "tpbus:note": "A minimal stand-in base style for the public repo (#543): OpenMapTiles-schema vector tiles from OpenFreeMap, flat buildings handing over to 3D ones, no labels, no sprite. Release builds use their own style."
   },
   "sources": {
     "openmaptiles": {
@@ -45,6 +45,17 @@
       "minzoom": 14,
       "paint": {
         "fill-color": "#e4e0d8"
+      },
+      "maxzoom": 15
+    },
+    {
+      "id": "building-3d",
+      "type": "fill-extrusion",
+      "source": "openmaptiles",
+      "source-layer": "building",
+      "minzoom": 15,
+      "paint": {
+        "fill-extrusion-color": "#e4e0d8"
       }
     },
     {

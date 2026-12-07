@@ -88,15 +88,22 @@ try {
 
   // ?nooverlay: the map layers draw the buses
   const map = await open(true);
-  const drawn = await map.evaluate(IDS => {
+  const { drawn, labelData, labelVisible } = await map.evaluate(IDS => {
     const m = window.__tpbus.adapter.map;
-    return Object.fromEntries(IDS.map(id => [id, m.queryRenderedFeatures({ layers: [id] }).length]));
+    return {
+      drawn: Object.fromEntries(IDS.map(id => [id, m.queryRenderedFeatures({ layers: [id] }).length])),
+      labelData: m.querySourceFeatures('bus-label').length,
+      labelVisible: !!m.getLayer('bus-label') && (m.getLayoutProperty('bus-label', 'visibility') ?? 'visible') === 'visible',
+    };
   }, IDS);
-  console.log('?nooverlay drawn:', JSON.stringify(drawn));
+  console.log('?nooverlay drawn:', JSON.stringify(drawn), 'bus-label data:', labelData);
   // Labels need glyphs, which `?fixture` takes from the bundled fonts only (no outside request): the public app repo has none (#543).
+  // There the labels cannot draw, so the flow checks that their layer is shown and their source holds the buses' labels.
   const fonts = fs.existsSync(new URL('../public/map/fonts', import.meta.url));
-  if (!fonts) console.log('no bundled fonts in this checkout: bus-label not checked');
+  if (!fonts) console.log('no bundled fonts in this checkout: bus-label checked by its data, not drawn');
   for (const id of IDS) if (fonts || id !== 'bus-label') assert.ok(drawn[id] > 0, `?nooverlay draws ${id}`);
+  assert.ok(labelVisible, '?nooverlay shows the bus-label layer');
+  assert.ok(labelData > 0, '?nooverlay sends the bus labels to their source');
   await map.close();
   assert.deepEqual(errors, []);
   console.log('ok: the bus map sources load nothing while the canvas draws the buses');

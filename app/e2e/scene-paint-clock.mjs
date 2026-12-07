@@ -13,6 +13,9 @@ const browser = await chromium.launch({
   args: ['--no-sandbox', '--use-angle=swiftshader'],
 });
 const errors = [];
+// The base map's labels are in the full base style, which comes with its sprite and fonts (public/map); the public repo's stand-in style
+// has none (no symbol layers), and there the label fade is not checked.
+const BASE_LABELS = fs.existsSync(new URL('../public/map', import.meta.url));
 /** Drawn minus channel allowed on a frame: float noise only (a 0.1 step of the channel is 100 times this). */
 const EPS = 0.001;
 /** The base labels' fade (core/theme.ts LABEL_FADE), plus slack for a loaded machine between the frame's start and this sample. */
@@ -56,7 +59,7 @@ try {
               zebra: drawn('zebra', 'line-opacity') / 0.92,
               building: (drawn(a.buildingLayer, 'fill-extrusion-opacity') - bStops[4]) / (bStops[6] - bStops[4]),
               labels: a.last.labels,
-              label: drawn(label, 'text-opacity'),
+              label: label ? drawn(label, 'text-opacity') : null,
               markers: a.stops.markersV,
               stopLabel: drawn('stop-label', 'text-opacity'),
             });
@@ -99,9 +102,14 @@ try {
         if (!(Math.abs(f[k] - f[ch]) <= EPS)) bad.push(`${f.ms} ms: ${k} drawn ${(+f[k]).toFixed(3)}, ${ch} channel ${f[ch]}`);
       }
     // Base labels: a fade that starts on the switch, moves only toward the channel and ends within LABEL_FADE_MS.
+    assert.equal(
+      frames.every(f => f.label !== null),
+      BASE_LABELS,
+      `${what}: a visible base label layer ${BASE_LABELS ? 'missing' : 'in a style without labels'}`,
+    );
     let prev = null,
       switchMs = -Infinity;
-    for (const f of frames) {
+    for (const f of BASE_LABELS ? frames : []) {
       if (!(f.labels >= 0)) continue;
       if (prev && f.labels !== prev.labels) switchMs = f.ms;
       const lo = Math.min(prev ? prev.label : f.labels, f.labels) - EPS,

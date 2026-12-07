@@ -25,6 +25,11 @@ const browser = await chromium.launch({
   headless: true,
   args: ['--no-sandbox', '--use-angle=swiftshader'],
 });
+// The base map's points of interest (core/ride-power.ts RIDE_HIDDEN_SYMBOLS) are in the full base style, which comes with its sprite and
+// fonts (public/map); the public repo's stand-in style has none, and there the flow checks that the ride did not add one.
+const POI = fs.existsSync(new URL('../public/map', import.meta.url));
+const poiHidden = POI ? 'none' : 'absent',
+  poiShown = POI ? 'visible' : 'absent';
 fs.mkdirSync('e2e/out', { recursive: true });
 const context = await browser.newContext({
   viewport: { width: 390, height: 780 },
@@ -81,7 +86,7 @@ const state = () =>
       zoom: camera.zoom,
       solid: m.getLayoutProperty('building-3d', 'visibility') ?? 'visible',
       flatMax: m.getLayer('building')?.maxzoom,
-      poi: m.getLayoutProperty('poi_r20', 'visibility') ?? 'visible',
+      poi: m.getLayer('poi_r20') ? (m.getLayoutProperty('poi_r20', 'visibility') ?? 'visible') : 'absent',
       pixelRatio: m.getPixelRatio(),
       sigCd: m.getLayoutProperty('sig-cd', 'visibility') ?? 'visible',
       badges: v.signalBadges().length,
@@ -200,7 +205,7 @@ try {
   assert.equal(Math.round(s.pitch), 0, 'top down');
   assert.equal(s.solid, 'none', 'no 3D buildings');
   assert.equal(s.flatMax, 24, 'flat buildings at every zoom');
-  assert.equal(s.poi, 'none', 'points of interest hidden');
+  assert.equal(s.poi, poiHidden, 'points of interest hidden');
   assert.equal(s.pixelRatio, Math.min(dpr, 2));
   assert.equal(s.sigCd, 'none', 'countdowns are drawn on the canvas, not the map');
   assert.ok(s.inked > 0, 'the bus is drawn');
@@ -283,7 +288,7 @@ try {
   assert.ok(s.riding && s.writable);
   assert.equal(s.solid, 'none');
   assert.equal(s.flatMax, 24);
-  assert.equal(s.poi, 'none');
+  assert.equal(s.poi, poiHidden);
   assert.equal(s.sigCd, 'none');
 
   // ---- the ride ends while the context is lost: the rebuilt style is the normal map
@@ -294,7 +299,7 @@ try {
   console.log('after a ride ended during a context loss:', JSON.stringify(s));
   assert.equal(s.solid, 'visible', '3D buildings back');
   assert.equal(s.flatMax, before.flatMax, 'the flat layer back to its stylesheet zoom range, not the snapshot');
-  assert.equal(s.poi, 'visible');
+  assert.equal(s.poi, poiShown);
   assert.equal(s.pixelRatio, dpr);
   await shot('2-after');
 
