@@ -86,7 +86,7 @@ If CI fails on `main`, fixing it comes before new feature work.
 | --- | --- | --- |
 | App unit tests (vitest) | `app/tests/*.test.ts` | `cd app && npx vitest run tests/nearby.test.ts` |
 | Browser flows | `app/e2e/*.mjs`, runner `app/e2e/run.mjs` | `cd app && npm run e2e -- smoke` |
-| Native app flows (iOS Simulator, Android emulator; Maestro, not in presubmit or CI yet) | `app/native-e2e/flows/*.yaml`, runner `app/native-e2e/run.mjs`, see [its README](app/native-e2e/README.md) | `cd app && npm run native-e2e -- --platform ios --flows launch` |
+| Native app flows (iOS Simulator, Android emulator; Maestro, not in presubmit; the public `ios-sim` workflow runs the fixture iOS flows on pushes to main, outside ci-ok) | `app/native-e2e/flows/*.yaml`, runner `app/native-e2e/run.mjs`, see [its README](app/native-e2e/README.md) | `cd app && npm run native-e2e -- --platform ios --flows launch` |
 | BusOverlay (Swift) | `app/native/BusOverlay/Tests/` | `cd app/native/BusOverlay && swift test --filter StopLODTests` |
 | iOS app Swift programs | `app/tests/native/*.swift` (each names its sources on its `// Run with swiftc` line) | `cd app && node scripts/native-swift-tests.mjs` |
 | Android JVM tests | `app/android/app/src/test/` | `cd app/android && ./gradlew testDebugUnitTest --tests '*FleetStoreTest'` (with `JAVA_HOME` at a JDK 21) |

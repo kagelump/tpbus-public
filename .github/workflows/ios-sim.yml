@@ -1,0 +1,66 @@
+# The installed app on an iOS Simulator: a Debug simulator build (unsigned) and the fixture-data native flows (app/native-e2e, Maestro).
+# About 16 minutes on a macOS runner, so it runs on pushes to main and by hand, not on pull requests. It is its own workflow, with its
+# own concurrency group, so it never holds up ci-ok and is not part of it.
+# Left out: the replay flows (dataset, OTA), which record live feeds from the bus-data host first.
+name: ios-sim
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-sim-${{ github.ref }}
+  cancel-in-progress: true # only the newest main commit matters here
+
+jobs:
+  ios-sim:
+    name: iOS simulator (build, native flows)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      LANG: en_US.UTF-8 # CocoaPods and xcodebuild need a UTF-8 locale
+      LC_ALL: en_US.UTF-8
+    defaults:
+      run:
+        shell: bash # -o pipefail: a failed download fails its step
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: '**/package-lock.json'
+      - uses: actions/setup-java@v5 # Maestro
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci --no-audit --no-fund && cd app && npm ci --no-audit --no-fund
+      # Swift packages (MapLibre Native, Sentry), resolved into the derived data folder native-e2e builds in.
+      # Restored and saved separately, so a run whose flows fail still saves them.
+      - id: spm
+        uses: actions/cache/restore@v4
+        with:
+          path: app/native-e2e/out/build/derived-ios/SourcePackages
+          key: spm-${{ runner.os }}-${{ hashFiles('app/ios/App/App.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+      # cap sync installs the pods (local paths into node_modules) and copies a web build in
+      - run: npx --no-install vite build --logLevel warn && npx --no-install cap sync ios
+        working-directory: app
+      - run: |
+          curl -fsSL https://get.maestro.mobile.dev | MAESTRO_VERSION=2.5.1 bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - run: npm run native-e2e -- --platform ios --flows launch,stop-journey,map-tap,location-denied,menus
+        working-directory: app
+      - if: always() && steps.spm.outputs.cache-hit != 'true' && hashFiles('app/native-e2e/out/build/derived-ios/SourcePackages/**') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: app/native-e2e/out/build/derived-ios/SourcePackages
+          key: ${{ steps.spm.outputs.cache-primary-key }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-e2e-out-${{ github.run_attempt }}
+          path: |
+            app/native-e2e/out/
+            !app/native-e2e/out/build/
+          if-no-files-found: ignore
