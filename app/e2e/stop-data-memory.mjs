@@ -3,7 +3,7 @@
 // 2. A background stop-data refresh releases the replaced index, including after a route view created the bus predictor
 //    (which used to keep it until buses next started), and search still works on the new index.
 //   npm run dev -- --host 127.0.0.1 --port 5197 --strictPort
-//   node e2e/issue167-memory.mjs http://127.0.0.1:5197
+//   node e2e/stop-data-memory.mjs http://127.0.0.1:5197
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

@@ -4,7 +4,7 @@
 // English. Also checks the focused row surviving the 10-second rerender, the handle's keyboard detents and
 // 44 px targets. Asserts through window.__tpbus state and the DOM only (no map renderer internals).
 //   npm run dev -- --host 127.0.0.1 --port 5199
-//   node e2e/issue10-flow.mjs http://127.0.0.1:5199
+//   node e2e/keyboard-journey.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import { offHostRequests, stubLiveFeeds } from './stop-journey-lib.mjs';

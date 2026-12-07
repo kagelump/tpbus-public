@@ -3,9 +3,9 @@
 // leaves the address bar, and Back walks out through a stop opened from a row to the map, where system Back is the browser's again.
 // Every way out of a route (‹ at half, ‹ at peek, ✕ on a stop opened from a route row) leaves no route behind on the map: no route
 // overlay, the free map's padding, no recenter button or route caption, and the zero-state sheet at peek.
-// issue43-back-vs-close covers what ✕ and Back do to the history; issue44-route-rows covers that a reopened route starts fresh.
+// back-vs-close covers what ✕ and Back do to the history; route-rows covers that a reopened route starts fresh.
 //   npm run dev -- --host 127.0.0.1 --port 5199
-//   node e2e/issue43-route-entry-exit.mjs http://127.0.0.1:5199
+//   node e2e/route-entry-exit.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
 import { baseUrl, launch, open as openPage, stubLiveFeeds, ROUTE } from './stop-journey-lib.mjs';
 import { openRoute, row, routeFrame, settleRoute, waitRouteSettled, nextPaint } from './route-sheet-lib.mjs';

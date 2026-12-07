@@ -1,7 +1,7 @@
 // #186: a followed bus that goes off its modelled route keeps the route on the map (muted) and the rider's stop in the banner, and the
 // ride's own line comes back as soon as the bus is on the route again.
 //   npm run dev -- --host 127.0.0.1 --port 5330 --strictPort
-//   CHROME=/opt/pw-browsers/chromium node e2e/issue186-ride-off-route.mjs http://127.0.0.1:5330/?fixture
+//   CHROME=/opt/pw-browsers/chromium node e2e/ride-off-route.mjs http://127.0.0.1:5330/?fixture
 // The live bus feeds are replaced by an empty feed; one synthetic bus is fed straight to the predictor, on the route, then off it (and
 // quiet there), then back on it.
 // Renderer-neutral (#391): the ride's line is read as the app asked for it, through window.__tpbus.view (ui/view-hook.ts), not AppMap.

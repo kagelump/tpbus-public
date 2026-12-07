@@ -1,4 +1,4 @@
-// Restored for #137 / #384. Run through e2e/run.mjs, or: CHROME=... node e2e/issue50-route-fallbacks.mjs http://127.0.0.1:5358/
+// Restored for #137 / #384. Run through e2e/run.mjs, or: CHROME=... node e2e/route-fallbacks.mjs http://127.0.0.1:5358/
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 

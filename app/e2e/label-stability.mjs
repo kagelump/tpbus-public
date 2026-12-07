@@ -9,7 +9,7 @@
 // Renderer-neutral (#391): the map is read through window.__tpbus.view (ui/view-hook.ts), not AppMap; the labels through the page's own
 // label overlay (`view.stopLabels()`, ui/labels.ts), which places them over a GL JS map.
 //   npm run dev -- --host 127.0.0.1 --port 5180 --strictPort
-//   node e2e/issue107-label-stability.mjs http://127.0.0.1:5180
+//   node e2e/label-stability.mjs http://127.0.0.1:5180
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

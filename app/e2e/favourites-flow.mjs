@@ -8,7 +8,7 @@
 // and clearing the favourites leaves launch on the map.
 // Run against a fixture dev server:
 //   npm run dev -- --host 127.0.0.1 --port 5199
-//   node e2e/issue4-flow.mjs http://127.0.0.1:5199
+//   node e2e/favourites-flow.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 

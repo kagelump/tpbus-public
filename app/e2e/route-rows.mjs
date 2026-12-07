@@ -8,7 +8,7 @@
 // closing clears what was pending; closing and reopening the same route starts fresh. Asserts through window.__tpbus (diagnostics, the
 // frame, the route-list bookkeeping counters) and the DOM; the map only through __tpbus.diagnostics.view().
 //   npm run dev -- --host 127.0.0.1 --port 5199
-//   node e2e/issue44-route-rows.mjs http://127.0.0.1:5199
+//   node e2e/route-rows.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
 import { launch, open, openStop, waitCards } from './stop-journey-lib.mjs';
 import {

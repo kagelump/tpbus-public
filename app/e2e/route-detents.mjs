@@ -8,7 +8,7 @@
 // areas for the rows and the header's controls, and at 160×320 nothing overflows sideways. Asserts through window.__tpbus (diagnostics,
 // the frame, ctl.p) and the DOM; the map only through __tpbus.diagnostics.view(). Settled states only.
 //   npm run dev -- --host 127.0.0.1 --port 5199
-//   node e2e/issue44-route-detents.mjs http://127.0.0.1:5199
+//   node e2e/route-detents.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
 import { launch, open } from './stop-journey-lib.mjs';
 import { LIST, openRoute, routeFrame, settleRoute, waitRouteSettled, hitAtCentre, scrollList, P } from './route-sheet-lib.mjs';

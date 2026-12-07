@@ -9,7 +9,7 @@
 //   minimum zoom (partial, and announced); 回到下一班公車 with no stop chosen frames the whole route; a pan drops the
 //   partial note; a frame that cannot be computed keeps the way to retry and says so. A route that fits says it was framed whole.
 //   npm run dev -- --host 127.0.0.1 --port 5199
-//   node e2e/issue45-route-camera.mjs http://127.0.0.1:5199
+//   node e2e/route-camera.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
 import { baseUrl, launch, open as openPage, sameCamera } from './stop-journey-lib.mjs';
 import { openRoute, routeFrame, settleRoute, scrollList, waitRouteSettled, nextPaint } from './route-sheet-lib.mjs';

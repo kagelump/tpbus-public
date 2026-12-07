@@ -61,14 +61,14 @@ Experiments switch alike. Only `ride`-section code writes `busViewKey` from outs
 
 ## Tests that pin this section (the #385 gate)
 
-- Keyboard: `e2e/issue10-flow.mjs` (search → side → arrivals → route → stop → ☆ → ✕ → ⋯ 收藏站牌 → ⋯ menu / About / language → ◎ hint,
-  44 px targets, 320 px and 200% reflow, both languages), `e2e/issue10-focus-loss.mjs`.
-- Back / Close (#52): `e2e/issue43-stop-route-back.mjs`, `e2e/issue43-back-vs-close.mjs`, `e2e/issue43-back-restore.mjs`.
-- Live feeds: `e2e/stop-bus-feed-recovery.mjs` (bus positions fail and recover on an open stop), `e2e/issue35-data-failures.mjs` (ETA
+- Keyboard: `e2e/keyboard-journey.mjs` (search → side → arrivals → route → stop → ☆ → ✕ → ⋯ 收藏站牌 → ⋯ menu / About / language → ◎ hint,
+  44 px targets, 320 px and 200% reflow, both languages), `e2e/focus-loss.mjs`.
+- Back / Close (#52): `e2e/stop-route-back.mjs`, `e2e/back-vs-close.mjs`, `e2e/back-restore.mjs`.
+- Live feeds: `e2e/stop-bus-feed-recovery.mjs` (bus positions fail and recover on an open stop), `e2e/data-failures.mjs` (ETA
   failures), `tests/bus-view.test.ts` (`BusFeedPoller` backoff).
-- The rest of the gate: `issue4-flow`, `issue47-direction-switch`, `issue139-stop-reveal`, `issue107-label-stability`,
+- The rest of the gate: `favourites-flow`, `direction-switch`, `stop-reveal`, `label-stability`,
   `stop-source-retained`, `zero-state-sheet`.
 
 `reopenSearchOverlay` is reachable: a route at peek leaves the search bar on screen, and a route chosen from that search comes Back to
-the first route with the overlay and its query restored (DESIGN.md, Back from a route chosen from Search). `issue43-back-vs-close` runs
+the first route with the overlay and its query restored (DESIGN.md, Back from a route chosen from Search). `back-vs-close` runs
 it. Not yet run by any flow: the stale-stop camera reassert (`reassertRouteCameraAfterStaleStop`).

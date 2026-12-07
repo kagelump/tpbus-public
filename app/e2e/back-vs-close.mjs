@@ -4,7 +4,7 @@
 // reached from a route row: ✕ clears the route too; ⋯ → 收藏站牌 over an open stop; and system Back walking the history and then
 // releasing at the map root. Asserts through window.__tpbus state and the DOM only.
 //   npm run dev -- --host 127.0.0.1 --port 5199
-//   node e2e/issue43-back-vs-close.mjs http://127.0.0.1:5199
+//   node e2e/back-vs-close.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
 import {
   ROUTE,

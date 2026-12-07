@@ -1,5 +1,5 @@
 // npm run dev -- --host 127.0.0.1 --port 5347 --strictPort
-// CHROME=/usr/bin/google-chrome node e2e/issue47-direction-switch.mjs http://127.0.0.1:5347
+// CHROME=/usr/bin/google-chrome node e2e/direction-switch.mjs http://127.0.0.1:5347
 // Renderer-neutral (#391): the route overlay is read as the app asked for it, through window.__tpbus.view (ui/view-hook.ts), not AppMap.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

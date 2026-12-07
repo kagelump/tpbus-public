@@ -14,7 +14,7 @@
 // fetches; setOffline() is used for navigator.onLine and the online/offline events, and the wrapper's failAll stands in for the dead
 // network.
 //   npm run dev -- --host 127.0.0.1 --port 5297
-//   node e2e/issue35-data-failures.mjs http://127.0.0.1:5297
+//   node e2e/data-failures.mjs http://127.0.0.1:5297
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import { installWorkerFixture } from './worker-fixture.mjs';

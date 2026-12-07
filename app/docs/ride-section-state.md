@@ -64,8 +64,8 @@ stream) from the location owner, and never starts, stops or fuses location itsel
 
 ## How the gate is covered (#384)
 
-- Browser flows: `smart-follow`, `low-power-ride`, `ride-reminder`, `issue186-ride-off-route`, `heading-follow-ease`,
-  `issue48-route-arrivals`, `issue49-route-branches`, `issue50-route-fallbacks` (restored in #384: first-fetch failure then retry, the open
+- Browser flows: `smart-follow`, `low-power-ride`, `ride-reminder`, `ride-off-route`, `heading-follow-ease`,
+  `route-arrivals`, `route-branches`, `route-fallbacks` (restored in #384: first-fetch failure then retry, the open
   direction or the whole route removed by a refreshed index, offline reopen).
 - Unit: `tests/ride-reminder-ui.test.ts` drives `RideReminderUi` through `JourneyHost` and a fake bridge (problem reasons, interrupted
   tracking, End/Undo, preflight with live/cache/bundle evidence, service selection).

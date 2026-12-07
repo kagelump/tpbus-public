@@ -5,7 +5,7 @@
 //   2. a retry that fails again shows the panel again, ready for another try;
 //   3. with the seed readable again, a retry loads the stop data, removes the panel and the app is usable.
 //   npm run dev -- --host 127.0.0.1 --port 5297
-//   node e2e/issue262-cold-start-no-data.mjs http://127.0.0.1:5297
+//   node e2e/cold-start-no-data.mjs http://127.0.0.1:5297
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { chromium } from 'playwright-core';
@@ -80,7 +80,7 @@ try {
   console.log(`3. retry loaded ${places} places from the seed; the error is gone`);
 
   assert.deepEqual(pageErrors, [], 'no uncaught page errors');
-  console.log('PASS issue262-cold-start-no-data');
+  console.log('PASS cold-start-no-data');
 } finally {
   await browser.close();
 }

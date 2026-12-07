@@ -14,7 +14,7 @@
 // arriving while a row is focused. (Stop view has no peek layout any more, docs/stop-sheet-peek-design.md, so the old peek-layout
 // scenario is gone: below mid the stop closes into the zero-state sheet.)
 //   npm run dev -- --host 127.0.0.1 --port 5297
-//   node e2e/issue10-focus-loss.mjs http://127.0.0.1:5297
+//   node e2e/focus-loss.mjs http://127.0.0.1:5297
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import { installWorkerFixture } from './worker-fixture.mjs';

@@ -4,7 +4,7 @@
 // Back is taken three ways: system/browser Back (history.back), the visible ‹ chips and Escape. Asserts through window.__tpbus
 // state and the DOM only.
 //   npm run dev -- --host 127.0.0.1 --port 5199
-//   node e2e/issue43-stop-route-back.mjs http://127.0.0.1:5199
+//   node e2e/stop-route-back.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
 import {
   STOP_BUSY,
