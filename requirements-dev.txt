@@ -1,22 +1,4 @@
-# Python dependencies for the offline pipelines (app/scripts), the observatory and repo tooling.
-# The app itself needs no Python. Install: `npm run setup` (creates .venv), or
+# Python tooling for this repo: only ruff, which formats and lints the few Python files here. The app itself needs no Python.
+# Install: `npm run setup` (creates .venv), or
 #   uv venv .venv && uv pip install --python .venv/bin/python -r requirements-dev.txt
-# Lower bounds are the versions the test suites were last run with.
-
-# tooling
 ruff>=0.17
-pytest>=9
-
-# app/scripts (signal pipelines, dwell stats, phase-diagram reading)
-numpy>=2.5
-scipy>=1.18
-duckdb>=2.0
-opencv-python-headless>=5.1
-pillow>=12
-
-# observatory (collector, analysis, dashboard)
-pandas>=3.1
-pyarrow>=26
-httpx>=0.28
-plotly>=6
-streamlit>=1.50

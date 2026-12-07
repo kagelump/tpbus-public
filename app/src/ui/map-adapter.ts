@@ -278,11 +278,10 @@ export class MapAdapter {
       if (!src) throw new Error(`not a glyph address: ${params.url}`);
       if (this.opts.offline && !sameOrigin(src)) return { data: new ArrayBuffer(0) };
       let r = await fetch(src, { signal: abort.signal });
-      // a build without the bundled fonts (the public repo): the same range from OpenFreeMap, or nothing offline
+      // a bundled file that is missing: the same range from OpenFreeMap, or nothing offline
       if (!r.ok && sameOrigin(src)) {
-        const remote = glyphSource(params.url, { remote: true })!;
         if (this.opts.offline) return { data: new ArrayBuffer(0) };
-        r = await fetch(remote, { signal: abort.signal });
+        r = await fetch(glyphSource(params.url, { remote: true })!, { signal: abort.signal });
       }
       if (!r.ok) throw new Error(`glyphs ${src}: HTTP ${r.status}`);
       return { data: await r.arrayBuffer() };

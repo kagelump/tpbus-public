@@ -93,7 +93,10 @@ try {
     return Object.fromEntries(IDS.map(id => [id, m.queryRenderedFeatures({ layers: [id] }).length]));
   }, IDS);
   console.log('?nooverlay drawn:', JSON.stringify(drawn));
-  for (const id of IDS) assert.ok(drawn[id] > 0, `?nooverlay draws ${id}`);
+  // Labels need glyphs, which `?fixture` takes from the bundled fonts only (no outside request): the public app repo has none (#543).
+  const fonts = fs.existsSync(new URL('../public/map/fonts', import.meta.url));
+  if (!fonts) console.log('no bundled fonts in this checkout: bus-label not checked');
+  for (const id of IDS) if (fonts || id !== 'bus-label') assert.ok(drawn[id] > 0, `?nooverlay draws ${id}`);
   await map.close();
   assert.deepEqual(errors, []);
   console.log('ok: the bus map sources load nothing while the canvas draws the buses');

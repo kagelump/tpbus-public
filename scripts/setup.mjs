@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ROOT, SYSTEM_PYTHON, spawn, venvPython } from './lib.mjs';
+import { PY_PROBE, ROOT, SYSTEM_PYTHON, spawn, venvPython } from './lib.mjs';
 
 const reuse = process.argv.includes('--reuse');
 const run = (cwd, cmd, ...args) => {
@@ -50,7 +50,7 @@ const venv = join(ROOT, '.venv'),
   py = venvPython(venv);
 const pyKey = readFileSync(join(ROOT, 'requirements-dev.txt'), 'utf8') + version(SYSTEM_PYTHON) + (has('uv') ? 'uv' : 'pip');
 // A venv whose interpreter no longer runs (the system Python changed) is never reused.
-const venvWorks = existsSync(py) && spawn(py, ['-c', 'import numpy, duckdb, cv2, ruff'], { stdio: 'ignore' }).status === 0;
+const venvWorks = existsSync(py) && spawn(py, ['-c', PY_PROBE], { stdio: 'ignore' }).status === 0;
 installOnce(
   '.venv',
   venv,

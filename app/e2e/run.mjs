@@ -88,6 +88,20 @@ const FLOWS = [
   ['tsdm-signal-heads', 'e2e/tsdm-signal-heads.mjs', '/?fixture'], // #376: TSDM heads drawn per approach at z18/z19, approach and junction cards, no page errors
   ['marker-subpixel', 'e2e/marker-subpixel.mjs', '/'], // drawer movement preserves map framing until release
 ];
+/**
+ * Flows that need data the public app repo leaves out (#543): there they are skipped and named, never counted as passing.
+ * Paths are from app/. `public/map` is the full base style's sprite and fonts, which the public repo's stand-in style has none of.
+ */
+const NEEDS = {
+  'issue9-upgrade': 'tests/fixtures/two-city', // New Taipei rows
+  'tsdm-signal-heads': 'public/geo/signal-state.json',
+  'camera-settle': 'public/geo/signal-state.json',
+  'launch-grid': 'public/map',
+  'cjk-label-fonts': 'public/map',
+  'low-power-ride': 'public/map',
+  'scene-paint-clock': 'public/map',
+  'style-rebuild': 'public/map',
+};
 const PORT = Number(process.env.E2E_PORT || 5299);
 const args = process.argv.slice(2);
 const coverage = args.includes('--coverage');
@@ -108,8 +122,17 @@ const wanted = (filter ?? '')
   .split(',')
   .map(s => s.trim())
   .filter(Boolean);
-const flows = FLOWS.filter(([name]) => !wanted.length || wanted.some(w => name.includes(w)));
-if (!flows.length) {
+const matched = FLOWS.filter(([name]) => !wanted.length || wanted.some(w => name.includes(w)));
+const missing = ([name]) => NEEDS[name] && !fs.existsSync(fileURLToPath(new URL(`../${NEEDS[name]}`, import.meta.url)));
+const skipped = matched.filter(missing);
+const flows = matched.filter(f => !missing(f));
+for (const [name] of skipped) console.log(`skip ${name}: needs app/${NEEDS[name]}, which this checkout does not have`);
+if (matched.length && !flows.length) {
+  // Nothing ran, which is not a pass.
+  console.error(`no flow ran: all ${skipped.length} need data this checkout does not have`);
+  process.exit(1);
+}
+if (!matched.length) {
   // A mistyped filter must not read as a pass ("all 0 flows passed").
   console.error(`no flow matches "${filter}". Flows:\n${FLOWS.map(([name]) => `  ${name}`).join('\n')}`);
   process.exit(1);
@@ -210,6 +233,11 @@ if (coverage) {
   const [code] = await once(spawn(process.execPath, ['e2e/coverage-report.mjs', covDir + 'raw', covDir], { stdio: 'inherit' }), 'exit');
   if (code !== 0) reportFailed = true;
 }
-console.log(failed.length ? `\n${failed.length}/${flows.length} flows failed: ${failed.join(', ')}` : `\nall ${flows.length} flows passed`);
+const skipNote = skipped.length ? ` (${skipped.length} skipped: ${skipped.map(([n]) => n).join(', ')})` : '';
+console.log(
+  failed.length
+    ? `\n${failed.length}/${flows.length} flows failed: ${failed.join(', ')}${skipNote}`
+    : `\nall ${flows.length} flows passed${skipNote}`,
+);
 if (reportFailed) console.log('the coverage report failed');
 process.exit(failed.length || reportFailed ? 1 : 0);

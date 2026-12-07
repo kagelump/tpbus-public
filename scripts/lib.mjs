@@ -29,10 +29,7 @@ export function findPython() {
     SYSTEM_PYTHON,
   ];
   return candidates.find(
-    c =>
-      c &&
-      (c === SYSTEM_PYTHON || existsSync(c)) &&
-      spawnSync(c, ['-c', 'import numpy, duckdb, cv2, ruff'], { stdio: 'ignore' }).status === 0,
+    c => c && (c === SYSTEM_PYTHON || existsSync(c)) && spawnSync(c, ['-c', PY_PROBE], { stdio: 'ignore' }).status === 0,
   );
 }
 
@@ -82,19 +79,20 @@ export function hasAndroidSdk() {
  *  Pass step names on the command line to run a subset. */
 /** The public app repo (#543): this repo exported without its private packages (scripts/export-public.mjs), so no production predictor. */
 export const PUBLIC_CHECKOUT = !existsSync(join(ROOT, 'app/src/prediction-production'));
+/** The import that proves a Python has requirements-dev.txt installed: the public app repo's has only ruff (no Python pipelines). */
+export const PY_PROBE = PUBLIC_CHECKOUT ? 'import ruff' : 'import numpy, duckdb, cv2, ruff';
 const PRIVATE_PACKAGES = ['proxy', 'ota', 'watch', 'support', 'observatory', 'site'];
 
 export function runSteps(title, steps) {
   const only = process.argv.slice(2).filter(a => !a.startsWith('-'));
+  // In the public app repo (#543) the private packages' steps do not exist; anywhere else a missing package fails.
+  const absent = s => PUBLIC_CHECKOUT && PRIVATE_PACKAGES.some(p => s.cwd?.startsWith(join(ROOT, p))) && !existsSync(s.cwd);
+  steps = steps.filter(s => !absent(s));
   if (process.argv.includes('--list')) {
     for (const s of steps) console.log(s.name);
     return;
   }
-  // In the public app repo (#543) the private packages' steps are not run, and the summary says so; anywhere else a missing package fails.
-  const absent = s => PUBLIC_CHECKOUT && PRIVATE_PACKAGES.some(p => s.cwd?.startsWith(join(ROOT, p))) && !existsSync(s.cwd);
-  const chosen = (only.length ? steps.filter(s => only.some(o => s.name.includes(o))) : steps).map(s =>
-    absent(s) ? { name: s.name, optional: 'not in the public app repo' } : s,
-  );
+  const chosen = only.length ? steps.filter(s => only.some(o => s.name.includes(o))) : steps;
   if (!chosen.length) {
     // A mistyped filter must not read as a pass ("All 0 steps passed").
     console.error(`${title}: no step matches ${only.map(o => `"${o}"`).join(', ')}. Steps:\n${steps.map(s => `  ${s.name}`).join('\n')}`);
@@ -133,8 +131,8 @@ export function runSteps(title, steps) {
   console.log(failed ? `\n${failed} step(s) failed.` : `\nAll ${results.length - skipped} steps that ran passed.`);
   // A skipped step did not run and proves nothing: name it, so a log reader (or CI) cannot take it for a pass.
   if (skipped) {
-    const names = results.filter(r => r[1] === 'skipped').map(r => r[0]);
-    console.log(`NOT RUN (${skipped}, no toolchain on this machine; not passes): ${names.join(', ')}.`);
+    const whys = results.filter(r => r[1] === 'skipped').map(r => `${r[0]} (${r[3]})`);
+    console.log(`NOT RUN (${skipped}; not passes): ${whys.join(', ')}.`);
   }
   process.exitCode = failed ? 1 : 0;
 }

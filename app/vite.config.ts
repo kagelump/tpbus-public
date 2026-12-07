@@ -83,10 +83,24 @@ function predictorModule(name = process.env.TPBUS_PREDICTOR): string {
   }
   return existsSync(PREDICTORS.production) ? PREDICTORS.production : PREDICTORS.reference;
 }
+/**
+ * Whether the build takes over-the-air bundles (src/config.ts OTA_ENABLED): `VITE_OTA=1` or `0` says so; unset, only a checkout that
+ * publishes them (scripts/ota-publish.mjs, not in the public app repo, #543), so a fork's build is never replaced by the official bundle.
+ */
+const otaIn = (env: Record<string, string | undefined>) =>
+  env.VITE_OTA ? env.VITE_OTA === '1' : existsSync(new URL('./scripts/ota-publish.mjs', import.meta.url));
+
 export default defineConfig(({ command, mode }) => {
-  const fixtures = fixturesIn(command, { ...loadEnv(mode, process.cwd(), 'VITE_'), ...process.env });
+  const env = { ...loadEnv(mode, process.cwd(), 'VITE_'), ...process.env };
+  const fixtures = fixturesIn(command, env);
   return {
-    define: { __APP_VERSION__: JSON.stringify(version), __FIXTURES__: JSON.stringify(fixtures) },
+    define: {
+      __APP_VERSION__: JSON.stringify(version),
+      __FIXTURES__: JSON.stringify(fixtures),
+      // The public app repo has no bundled label fonts (#543): there every glyph range comes from OpenFreeMap.
+      __BUNDLED_GLYPHS__: JSON.stringify(existsSync(new URL('./public/map/fonts', import.meta.url))),
+      __OTA__: JSON.stringify(otaIn(env)),
+    },
     plugins: [deviceLog(), holdReload(), dropFixtures(fixtures)],
     // The predictor this build has (#543, predictorModule): production where present, else the public reference; any module with the same
     // `createPredictor` (src/app/predictor.ts is its one importer). tsconfig.json's `paths` must name the same default.

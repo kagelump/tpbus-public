@@ -1,5 +1,5 @@
 // Fetch the live Taipei feeds and the New Taipei blob (ntpcbus: GetRoute, GetStop) once and write a precomputed compact StaticIndex as a first-launch seed (public/seed-static.json.gz).
-//   npx vite-node scripts/build-seed.mjs [-- --force]
+//   npx vite-node scripts/build-seed.mjs [-- --force] [--with-ntpc]
 // The new index must pass the app's own refresh check against the committed seed (seed-guard.mjs: counts within ±20% per generation, no
 // source lost); otherwise nothing is written. --force writes anyway (only after checking the feeds really changed that much).
 import { gzipSync, gunzipSync } from 'node:zlib';
@@ -14,11 +14,13 @@ const get = async n => {
   return JSON.parse((b[0] === 0x1f ? gunzipSync(b) : b).toString('utf8').replace(/^﻿/, ''));
 };
 const [loc, stop, route] = await Promise.all(['GetStopLocation', 'GetStop', 'GetRoute'].map(get));
-// A seed without New Taipei would be rejected as 'missing source' by the app and trigger a refresh on every first launch, so fail loudly instead.
-const ntpcStatic = await fetchNtpcStatic(); // blob-based; carries routeIdByPath and servicePaths already
-const idx = mergeIndexes(parseStatic(loc, stop, route), ntpcStatic);
 const SEED = new URL('../public/seed-static.json.gz', import.meta.url);
 const prev = existsSync(SEED) ? JSON.parse(gunzipSync(readFileSync(SEED)).toString('utf8')) : undefined;
+// The public app repo ships a Taipei-only seed (New Taipei's terms are not confirmed for redistribution, #543): a seed that has only
+// Taipei stays so, unless --with-ntpc. A two-city seed needs New Taipei, so a failed fetch fails loudly rather than drop a source.
+const taipeiOnly = prev?.sources?.join() === 'tpe' && !process.argv.includes('--with-ntpc');
+const taipei = parseStatic(loc, stop, route);
+const idx = taipeiOnly ? taipei : mergeIndexes(taipei, await fetchNtpcStatic()); // blob-based; carries routeIdByPath and servicePaths
 const guard = seedGuard(idx, prev, { force: process.argv.includes('--force') });
 console.log(describeCounts(guard));
 if (!guard.ok) {

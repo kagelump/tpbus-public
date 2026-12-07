@@ -206,8 +206,9 @@ export function withoutRemoteSources<S extends { sources?: Record<string, unknow
   return style;
 }
 
-/** Where a glyph request is answered from: the bundled file, or OpenFreeMap (always, with `remote`: a build without the bundled fonts,
- *  such as the public repo's). The CJK names withLocalCjk adds are not asked for. */
+/** Where a glyph request is answered from: the bundled file, or OpenFreeMap (always in a build without the bundled fonts, such as the
+ *  public repo's, `__BUNDLED_GLYPHS__`; and with `remote`, the retry for a bundled file that failed). The CJK names withLocalCjk adds
+ *  are not asked for. */
 export function glyphSource(url: string, o: { remote?: boolean } = {}): string | null {
   const m = new RegExp(`^${GLYPH_PROTOCOL}://([^/]+)/(\\d+-\\d+)$`).exec(url);
   if (!m) return null;
@@ -222,7 +223,7 @@ export function glyphSource(url: string, o: { remote?: boolean } = {}): string |
     .filter(n => !isCjkName(n))
     .join(',');
   const range = m[2]!;
-  return !o.remote && BUNDLED_FONTS.includes(font) && BUNDLED_RANGES.includes(range)
+  return !(o.remote ?? !__BUNDLED_GLYPHS__) && BUNDLED_FONTS.includes(font) && BUNDLED_RANGES.includes(range)
     ? asset(`/map/fonts/${encodeURIComponent(font)}/${range}.pbf`)
     : REMOTE_GLYPHS.replace('{fontstack}', encodeURIComponent(font)).replace('{range}', range);
 }
