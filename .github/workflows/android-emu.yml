@@ -43,10 +43,13 @@ jobs:
       # a fresh checkout lacks Capacitor's git-ignored generated Gradle files, which `cap sync` writes (the runner only `cap copy`s)
       - run: npx --no-install vite build --logLevel warn && npx --no-install cap sync android
         working-directory: app
+      # the pinned release, checked against its published sha256 (not the install script, which is fetched unpinned)
       - name: Maestro
         run: |
-          curl -fsSL https://get.maestro.mobile.dev | MAESTRO_VERSION=2.5.1 bash
-          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+          curl -fsSL -o "$RUNNER_TEMP/maestro.zip" https://github.com/mobile-dev-inc/Maestro/releases/download/cli-2.5.1/maestro.zip
+          echo "2d924bfd37cccabca438a727213648cbfe4f8bb711559ec8e9d199dc09a5ce52  $RUNNER_TEMP/maestro.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
       # This build's flows, less those that need files the public tree does not have (as e2e/run.mjs NEEDS), each named with why
       - name: flows
         id: flows
@@ -124,7 +127,17 @@ jobs:
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           working-directory: app
           script: adb shell wm size && adb shell wm density && node native-e2e/run.mjs --platform ${{ matrix.target }} --flows ${{ steps.flows.outputs.names }}
-      - if: always() && matrix.build == 'replay' && steps.feeds.outputs.cache-hit != 'true' && hashFiles('app/native-e2e/out/replay-feeds/**') != ''
+      # only a whole recording: a partial one, once cached, could not be replaced and would send every run to the live host again
+      - if: always() && matrix.build == 'replay' && steps.feeds.outputs.cache-hit != 'true'
+        id: recorded
+        working-directory: app
+        run: |
+          node --input-type=module >> "$GITHUB_OUTPUT" <<'JS'
+          import { existsSync } from 'node:fs';
+          import { STATIC_FEEDS } from './native-e2e/lib/replay.mjs';
+          console.log(`complete=${STATIC_FEEDS.every(f => existsSync(`native-e2e/out/replay-feeds/${f}.gz`))}`);
+          JS
+      - if: always() && steps.recorded.outputs.complete == 'true'
         uses: actions/cache/save@v4
         with:
           path: app/native-e2e/out/replay-feeds
