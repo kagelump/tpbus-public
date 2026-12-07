@@ -1,13 +1,16 @@
 // Splits the browser flows across CI jobs (`run.mjs --shard=i/n`). Every job gets the same split for the same flow list, so the
 // shards together run each flow exactly once.
 
-// Typical seconds per flow on a GitHub-hosted runner, for flows well over the ~10 s most take. It only balances the shards: a
-// stale or missing entry makes them uneven, never wrong.
+// Typical seconds per flow on a GitHub-hosted runner, for flows well over the ~10 s most take, on their first attempt (a retry,
+// `run.mjs --retries`, is not counted). It only balances the shards: a stale or missing entry makes them uneven, never wrong.
+// Room for retries: each of the six shards is ~210 s of first attempts, so every flow in a shard failing once and passing on its
+// retry is ~7 min, with ~3 min of setup well inside the job's 25 min (public CI). A hang is cut at E2E_FLOW_TIMEOUT_S (360 s there)
+// and never retried; several hangs in one shard could still outlast the job, as they could without retries.
 export const FLOW_COST_S = {
   'style-rebuild': 210,
   'empty-overlay-sources': 100,
   'issue35-data-failures': 85,
-  'smart-follow': 60,
+  'smart-follow': 70,
   'stop-bus-feed-recovery': 48,
   'zero-state-sheet': 47,
   'failed-tile-retry': 45,

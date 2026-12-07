@@ -45,11 +45,36 @@ const expectLoadedWater = page =>
     );
   });
 
+// Downloaded tiles are written to the app's IndexedDB store without being waited for, so a relaunch straight after the map settles can
+// come before the last write and download that tile again. Wait until these tiles (z/x/y) are kept. The app has opened the store by now.
+const expectKept = (page, keys) =>
+  page.waitForFunction(
+    keys =>
+      new Promise(resolve => {
+        const open = indexedDB.open('tpbus-tiles');
+        open.onerror = () => resolve(false);
+        open.onsuccess = () => {
+          const db = open.result;
+          try {
+            const all = db.transaction('tiles').objectStore('tiles').getAllKeys();
+            all.onsuccess = () => resolve(keys.every(k => all.result.includes(k)));
+            all.onerror = () => resolve(false);
+          } catch {
+            resolve(false);
+          } finally {
+            db.close();
+          }
+        };
+      }),
+    keys,
+  );
+
 async function withHeldTiles(test, { moveDuringFade = false } = {}) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   let unblock, failed, firstTile;
   const held = new Promise(resolve => (unblock = resolve));
   let requests = 0;
+  const tiles = new Set();
   await context.route('https://tiles.openfreemap.org/styles/liberty', route => route.abort());
   await context.route('https://tiles.openfreemap.org/planet', route => route.fulfill({ json: { tiles: [tileTemplate] } }));
   await context.route('https://tiles.openfreemap.org/planet/launch-fixture/**', async route => {
@@ -61,7 +86,12 @@ async function withHeldTiles(test, { moveDuringFade = false } = {}) {
       await route.fulfill({ status: 503 }).catch(() => {});
       return;
     }
-    await route.fulfill({ contentType: 'application/x-protobuf', body: tile }).catch(() => {}); // a pan can abort a request
+    // A pan can abort a request; only a tile actually served reaches the app's store, so only those are waited for (expectKept).
+    const served = await route.fulfill({ contentType: 'application/x-protobuf', body: tile }).then(
+      () => true,
+      () => false,
+    );
+    if (served) tiles.add(address.split('/launch-fixture/')[1].replace(/\.pbf$/, ''));
   });
   await context.addInitScript(moveDuringFade => {
     let app;
@@ -115,6 +145,7 @@ async function withHeldTiles(test, { moveDuringFade = false } = {}) {
         await page.evaluate(() => window.dispatchEvent(new Event('online')));
       },
       requests: () => requests,
+      servedTiles: () => [...tiles],
     });
   } finally {
     unblock();
@@ -123,7 +154,7 @@ async function withHeldTiles(test, { moveDuringFade = false } = {}) {
 }
 
 try {
-  await withHeldTiles(async (page, { release, requests }) => {
+  await withHeldTiles(async (page, { release, requests, servedTiles }) => {
     const state = await page.evaluate(() => {
       const map = window.__tpbus.adapter.map;
       const layers = map.getStyle().layers;
@@ -149,6 +180,7 @@ try {
     await expectLoadedWater(page);
     console.log('ok: a slow launch shows the native pattern below the basemap, then removes it once tiles load');
 
+    await expectKept(page, servedTiles());
     const coldRequests = requests();
     const warmUrl = new URL(url.href);
     warmUrl.searchParams.set('ready-warm-launch', '');
@@ -186,6 +218,16 @@ try {
 
     // Hold MapLibre 6.19's worker acknowledgements after the cached bytes have arrived and been parsed.
     // This creates a warm launch where data is cached but the map is unable to settle.
+    // Count from here only once the pitched view's own tiles are in: a tile it asked for late (the far edge of the pitched view) must not
+    // count as the next launch's.
+    await page.evaluate(
+      () =>
+        new Promise(resolve => {
+          const map = window.__tpbus.adapter.map;
+          if (map.loaded() && !map.isMoving()) resolve();
+          else map.once('idle', resolve);
+        }),
+    );
     const beforeSlowWarm = requests();
     await page.addInitScript(() => {
       const NativeWorker = Worker;

@@ -4,9 +4,11 @@
 //   npm run e2e -- smoke        # flows whose name contains "smoke"
 //   npm run e2e -- smoke,bus    # flows whose name contains any of them (postsubmit --flows passes this)
 //   npm run e2e -- --shard=2/6  # the second of six balanced parts (e2e/shard.mjs; the public repo's CI runs one per job)
+//   npm run e2e -- --retries=1  # a failing flow gets one more attempt; one that then passes is FLAKY, not ok (e2e/flow-report.mjs)
 //   npm run e2e:coverage        # also record which app lines each flow runs (e2e/coverage-hook.mjs, e2e/coverage-report.mjs);
 //                               # `npm run coverage` first adds unit-test coverage to the report. Flows run slower this way.
-// Chromium: $CHROME, else Playwright's cached build. Screenshots go to e2e/out/ (gitignored).
+// Chromium: $CHROME, else Playwright's cached build. Screenshots go to e2e/out/ (gitignored), and so does summary.json: each flow's
+// status (pass, flaky, fail, skipped with its reason) and attempt times. Each failed attempt's output is kept in e2e/out/attempts/.
 // `?fixture` draws no base map (empty tiles); flows that check it add `&tiles` and read tiles.openfreemap.org, and without network
 // that map is blank but the flows still run.
 // Coverage removed in the 2026-11-25 cleanup (flows that no longer matched the UI) is tracked in #136-#140.
@@ -34,6 +36,7 @@ import { once } from 'node:events';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defaultBrowser } from './default-browser.mjs';
+import { failureLine, flowStatus, parseRetries, summarize, summaryText } from './flow-report.mjs';
 import { forceStopFlow, stopFlow } from './flow-stop.mjs';
 import { shardOf } from './shard.mjs';
 
@@ -105,6 +108,34 @@ const args = process.argv.slice(2);
 const coverage = args.includes('--coverage');
 const filter = args.find(a => !a.startsWith('--'));
 const covDir = fileURLToPath(new URL('out/coverage/', import.meta.url));
+const outDir = fileURLToPath(new URL('out/', import.meta.url));
+const summaryFile = outDir + 'summary.json';
+const attemptsDir = outDir + 'attempts/';
+// An earlier run's summary or failed-attempt logs must never read as this run's, whichever way this one ends.
+fs.rmSync(summaryFile, { force: true });
+fs.rmSync(attemptsDir, { recursive: true, force: true });
+const shardSpec = args.find(a => a.startsWith('--shard='))?.slice('--shard='.length);
+let retries = 0;
+/** Writes e2e/out/summary.json (flow-report.mjs), also when this run ends early. */
+const writeSummary = (ran, skippedFlows, error) => {
+  fs.mkdirSync(outDir, { recursive: true });
+  const summary = summarize(ran, skippedFlows, { ...(shardSpec ? { shard: shardSpec } : {}), retries, ...(error ? { error } : {}) });
+  fs.writeFileSync(summaryFile, JSON.stringify(summary, null, 2) + '\n');
+  return summary;
+};
+/** Exits after saying why, with a summary that says the run ended early. */
+const endEarly = (message, skippedFlows = []) => {
+  console.error(message);
+  writeSummary([], skippedFlows, message);
+  process.exit(1);
+};
+try {
+  retries = parseRetries(args);
+} catch (err) {
+  endEarly(err instanceof Error ? err.message : String(err));
+}
+// A failed attempt's coverage would count as covered lines.
+if (coverage && retries) endEarly('--retries and --coverage do not go together: a failed attempt would add its lines to the report');
 const flowEnv = { ...process.env };
 const browser = defaultBrowser(); // no $CHROME and no Playwright download: the installed Chrome (macOS)
 if (browser) {
@@ -121,35 +152,32 @@ const wanted = (filter ?? '')
   .map(s => s.trim())
   .filter(Boolean);
 const matched = FLOWS.filter(([name]) => !wanted.length || wanted.some(w => name.includes(w)));
-const missing = ([name]) => NEEDS[name] && !fs.existsSync(fileURLToPath(new URL(`../${NEEDS[name]}`, import.meta.url)));
-const skipped = matched.filter(missing);
-const runnable = matched.filter(f => !missing(f));
-for (const [name] of skipped) console.log(`skip ${name}: needs app/${NEEDS[name]}, which this checkout does not have`);
-if (matched.length && !runnable.length) {
-  // Nothing ran, which is not a pass.
-  console.error(`no flow ran: all ${skipped.length} need data this checkout does not have`);
-  process.exit(1);
+if (!matched.length) {
+  // A mistyped filter must not read as a pass ("all 0 flows passed").
+  endEarly(`no flow matches "${filter}". Flows:\n${FLOWS.map(([name]) => `  ${name}`).join('\n')}`);
 }
-const shardSpec = args.find(a => a.startsWith('--shard='))?.slice('--shard='.length);
+const missing = ([name]) => NEEDS[name] && !fs.existsSync(fileURLToPath(new URL(`../${NEEDS[name]}`, import.meta.url)));
+const skipReason = ([name]) => `needs app/${NEEDS[name]}, which this checkout does not have`;
+let skipped = matched.filter(missing);
+const runnable = matched.filter(f => !missing(f));
 let flows = runnable;
 if (shardSpec !== undefined) {
   try {
     flows = shardOf(runnable, shardSpec);
+    // Each skipped flow is reported by one shard, as each flow is run by one.
+    skipped = shardOf(skipped, shardSpec);
   } catch (err) {
-    console.error(err instanceof Error ? err.message : String(err));
-    process.exit(1);
+    endEarly(err instanceof Error ? err.message : String(err));
   }
-  if (!flows.length) {
-    // An empty shard is not a pass either: fewer runnable flows than shards.
-    console.error(`shard ${shardSpec} has no flows: only ${runnable.length} to share`);
-    process.exit(1);
-  }
-  console.log(`shard ${shardSpec}: ${flows.map(([name]) => name).join(', ')}`);
 }
-if (!matched.length) {
-  // A mistyped filter must not read as a pass ("all 0 flows passed").
-  console.error(`no flow matches "${filter}". Flows:\n${FLOWS.map(([name]) => `  ${name}`).join('\n')}`);
-  process.exit(1);
+const skippedFlows = skipped.map(f => ({ name: f[0], reason: skipReason(f) }));
+for (const { name, reason } of skippedFlows) console.log(`skip ${name}: ${reason}`);
+// Nothing ran, which is not a pass.
+if (matched.length && !runnable.length) endEarly(`no flow ran: all ${matched.length} need data this checkout does not have`, skippedFlows);
+if (shardSpec !== undefined) {
+  // An empty shard is not a pass either: fewer runnable flows than shards.
+  if (!flows.length) endEarly(`shard ${shardSpec} has no flows: only ${runnable.length} to share`, skippedFlows);
+  console.log(`shard ${shardSpec}: ${flows.map(([name]) => name).join(', ')}`);
 }
 
 const vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort'], {
@@ -166,8 +194,7 @@ for (let i = 0; i < 60 && !up; i++) {
 }
 if (!up) {
   vite.kill();
-  console.error(`dev server did not start on ${base}`);
-  process.exit(1);
+  endEarly(`dev server did not start on ${base}`, skippedFlows);
 }
 
 // A flow that hangs (a frozen headless page never answers page.evaluate, which has no timeout of its own) fails after this long
@@ -176,6 +203,9 @@ const timeoutS = Number(process.env.E2E_FLOW_TIMEOUT_S);
 const FLOW_TIMEOUT_MS = (Number.isFinite(timeoutS) && timeoutS > 0 ? timeoutS : 600) * 1000;
 let current = null;
 let aborting = false;
+const ran = [];
+/** The flow being run and its attempts so far, for a summary written on an interrupt. */
+let inProgress = null;
 // Ctrl-C, or CI cancelling the job: stop the running flow and its browser (flows run detached, so the signal does not reach them by
 // itself), then the dev server, then exit as the signal would.
 for (const [sig, code] of [
@@ -192,10 +222,12 @@ for (const [sig, code] of [
     aborting = true; // the loop below starts no further flow
     if (current) await current.stop();
     vite.kill();
+    const cut = inProgress ? [{ ...inProgress, interrupted: true }] : [];
+    writeSummary([...ran, ...cut], skippedFlows, `interrupted (${sig}) after ${ran.length} of ${flows.length} flows`);
     process.exit(code);
   });
-const failed = [];
-for (const [name, file, path] of flows) {
+/** One attempt at a flow: whether it passed, its time, why it failed and the end of its output. */
+async function attempt(file, path) {
   const t0 = Date.now();
   // Its own process group, so a timeout reaches the flow and anything it spawned.
   const child = spawn(process.execPath, [file, base + path], {
@@ -232,13 +264,45 @@ for (const [name, file, path] of flows) {
     child.unref();
   }
   current = null;
-  const s = ((Date.now() - t0) / 1000).toFixed(1);
-  if (code === 0 && !timedOut) console.log(`ok   ${name} (${s}s)`);
-  else {
-    failed.push(name);
-    const why = timedOut ? `timed out after ${FLOW_TIMEOUT_MS / 1000}s (E2E_FLOW_TIMEOUT_S)\n` : '';
-    const warning = cleanup ? '' : 'process tree cleanup could not be confirmed\n';
-    console.log(`FAIL ${name} (${s}s)\n${why}${warning}${out.split('\n').slice(-25).join('\n')}`);
+  const seconds = (Date.now() - t0) / 1000;
+  const ok = code === 0 && !timedOut;
+  const why = ok ? undefined : timedOut ? `timed out after ${FLOW_TIMEOUT_MS / 1000}s` : (failureLine(out) ?? `exit ${code}`);
+  const detail = [
+    timedOut ? `timed out after ${FLOW_TIMEOUT_MS / 1000}s (E2E_FLOW_TIMEOUT_S)` : '',
+    cleanup ? '' : 'process tree cleanup could not be confirmed',
+    out.split('\n').slice(-25).join('\n'),
+  ]
+    .filter(Boolean)
+    .join('\n');
+  return { ok, seconds, why, timedOut, detail, out };
+}
+
+const annotate = process.env.GITHUB_ACTIONS === 'true'; // flaky flows also get a warning on the CI run's page
+for (const [name, file, path] of flows) {
+  const attempts = [];
+  inProgress = { name, attempts };
+  for (let i = 0; i <= retries; i++) {
+    const a = await attempt(file, path);
+    attempts.push({ ok: a.ok, seconds: a.seconds, ...(a.why ? { why: a.why } : {}) });
+    if (a.ok) break;
+    // A failed attempt is always shown, and its whole output kept (a retry overwrites the flow's screenshots), also when a retry
+    // then passes. A hang is not retried: a second one would take the job's time to report it (E2E_FLOW_TIMEOUT_S).
+    fs.mkdirSync(attemptsDir, { recursive: true });
+    fs.writeFileSync(`${attemptsDir}${name}-attempt${i + 1}.log`, a.out);
+    const retry = i < retries && !a.timedOut;
+    const label = retry ? `RETRY ${name}: attempt ${i + 1}/${retries + 1} failed` : `FAIL ${name}`;
+    console.log(`${label} (${a.seconds.toFixed(1)}s)\n${a.detail}`);
+    if (!retry) break;
+  }
+  ran.push({ name, attempts });
+  inProgress = null;
+  const status = flowStatus(attempts),
+    s = attempts.reduce((t, a) => t + a.seconds, 0).toFixed(1);
+  if (status === 'pass') console.log(`ok   ${name} (${s}s)`);
+  else if (status === 'flaky') {
+    const message = `${name} failed ${attempts.length - 1} time(s), then passed on attempt ${attempts.length}/${retries + 1}`;
+    console.log(`FLAKY ${message} (${s}s)`);
+    if (annotate) console.log(`::warning title=Flaky browser flow::${message}`);
   }
 }
 vite.kill();
@@ -247,11 +311,7 @@ if (coverage) {
   const [code] = await once(spawn(process.execPath, ['e2e/coverage-report.mjs', covDir + 'raw', covDir], { stdio: 'inherit' }), 'exit');
   if (code !== 0) reportFailed = true;
 }
-const skipNote = skipped.length ? ` (${skipped.length} skipped: ${skipped.map(([n]) => n).join(', ')})` : '';
-console.log(
-  failed.length
-    ? `\n${failed.length}/${flows.length} flows failed: ${failed.join(', ')}${skipNote}`
-    : `\nall ${flows.length} flows passed${skipNote}`,
-);
+const summary = writeSummary(ran, skippedFlows);
+console.log(`\n${summaryText(summary)}`);
 if (reportFailed) console.log('the coverage report failed');
-process.exit(failed.length || reportFailed ? 1 : 0);
+process.exit(summary.counts.fail || reportFailed ? 1 : 0);

@@ -383,11 +383,18 @@ try {
   // and only while its bus is still the next one to the selected stop. A second bus, ingested through the predictor and drawn by the live
   // fleet (the replay above stands down), is followed from a fresh route entry each time.
   await page.evaluate(() => (window.__rideReplay.off = true));
-  const ingest = s0 =>
-    page.evaluate(s0 => {
+  // Each batch reports the last 4 s. The predictor drops a report older than the bus's newest as late, and a jump faster than it allows
+  // unless the next report confirms it, so a batch sent within a few seconds of the last one could keep the bus where it was (moving it
+  // three stops on had no report left to confirm it). Each batch starts 2 s after the previous one ends, so every report is new and
+  // the move is confirmed.
+  const ingest = async s0 => {
+    const report = await page.evaluate(async s0 => {
       const t = window.__tpbus,
-        shape = t.predictor.shapeFor('tpe:R810:0'),
-        now = Date.now();
+        shape = t.predictor.shapeFor('tpe:R810:0');
+      const after = (window.__resumeNewest ?? -Infinity) + 6000;
+      if (Date.now() < after) await new Promise(r => setTimeout(r, after - Date.now()));
+      const now = Date.now();
+      window.__resumeNewest = now;
       const fix = (s, time) => {
         const p = shape.pointAt(s);
         return {
@@ -404,7 +411,7 @@ try {
           status: 'normal',
         };
       };
-      t.predictor.ingest({
+      return t.predictor.ingest({
         source: 'tpe',
         publishedAt: now,
         receivedAt: now,
@@ -412,7 +419,33 @@ try {
         fixes: [fix(s0 - 32, now - 4000), fix(s0 - 16, now - 2000), fix(s0, now)],
       });
     }, s0);
+    assert.ok(report.accepted >= 2 && !report.rejected.late, `the predictor took the batch: ${JSON.stringify(report)}`);
+  };
   const stopS = i => page.evaluate(i => window.__tpbus.predictor.shapeFor('tpe:R810:0').stopS[i], i);
+  /** `wait`, and on a timeout say which bus the ride and the follow button are on, and where the app is. */
+  const waitSaying = async (fn, arg) => {
+    try {
+      return await wait(fn, arg);
+    } catch (err) {
+      // the state is extra: if reading it fails too, the timeout is still the error reported
+      const state = await page
+        .evaluate(() => {
+          const t = window.__tpbus,
+            d = t.diagnostics;
+          return {
+            ride: t.ride()?.vehicle ?? null,
+            button: t.rideFabVehicle() ?? null,
+            buttonHidden: document.getElementById('ride-fab').hidden,
+            mounted: d.mounted(),
+            route: d.route(),
+            suspended: d.followSuspended(),
+          };
+        })
+        .catch(e => ({ stateUnreadable: String(e) }));
+      err.message += ` ${JSON.stringify(state)}`;
+      throw err;
+    }
+  };
   const followAgain = async () => {
     await page.evaluate(() => {
       const t = window.__tpbus;
@@ -420,9 +453,10 @@ try {
     });
     await wait(() => window.__tpbus.diagnostics.mounted() === 'route' && window.__tpbus.diagnostics.route()?.direction === 0);
     await ingest((await stopS(7)) + 30); // nearer the stop than the first bus, which the predictor still holds near stop 6
-    await wait(() => !document.getElementById('ride-fab').hidden);
+    // The button follows the bus it is offered for when tapped: wait until that is this one, not only for the button.
+    await waitSaying(() => !document.getElementById('ride-fab').hidden && window.__tpbus.rideFabVehicle() === 'tpe:E2E-RESUME');
     await page.locator('#ride-fab').click();
-    await wait(() => window.__tpbus.ride()?.vehicle === 'tpe:E2E-RESUME');
+    await waitSaying(() => window.__tpbus.ride()?.vehicle === 'tpe:E2E-RESUME');
     await page.evaluate(() => window.__tpbus.selectPlace(window.__tpbus.places[0].id));
     await wait(() => window.__tpbus.diagnostics.mounted() === 'stop' && window.__tpbus.diagnostics.followSuspended()?.state === 'held');
     assert.equal(await page.evaluate(() => window.__tpbus.ride()), null, 'leaving the route suspends the ride');
