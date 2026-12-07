@@ -1069,14 +1069,14 @@ export class MapAdapter {
    * Draw the scene's context channels (presentation/scene-channels.ts), as the native host draws them: the place stops channel's sides
    * as the stop layer's dot contexts, the lanes and bay, the islands, the crossings and the boarding-side pills. Each channel is redrawn
    * only when it is a new object (the builders keep an unchanged channel's identity). The route's own channels (its lines, stops,
-   * pills and the next-bus line) are still drawn by `setRoute`, and the ride's road ahead by main.ts.
+   * pills and the next-bus line) are still drawn by `setRoute`, and the ride's road ahead by main.ts. `ch` is built from `this.scene`,
+   * whose open sides the stop layer's contexts also read.
    */
-  drawContext(ch: SceneChannels) {
+  private drawContext(ch: SceneChannels) {
     if (!this.stops) return; // before init: init draws the context once its layers exist
     const was = this.drawn;
     this.drawn = ch;
-    if (ch.placeStops !== was?.placeStops)
-      this.stops.setContext({ sides: placeStopStates(ch.placeStops, this.scene.sides.locs.length > 0) });
+    if (ch.placeStops !== was?.placeStops) this.stops.setContext({ sides: placeStopStates(ch.placeStops, this.scene.sides) });
     if (ch.lanes !== was?.lanes) this.drawLanes(ch.lanes);
     if (ch.islands !== was?.islands) this.drawIslands(ch.islands);
     if (ch.crossings !== was?.crossings) this.sources?.write('zebra', crossingFeatures(ch.crossings));

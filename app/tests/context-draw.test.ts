@@ -152,6 +152,11 @@ describe('sidePills', () => {
   it('none for a side without a destination, none for a place the catalog lacks, and none in the route view', () => {
     expect(pillsOf({ sides: sides('a', ['往東']) }).map(p => p.lid)).toEqual(['a']);
     expect(pillsOf({ sides: { locs: [loc('new')], selectedId: 'new', labels: ['往北'] } })).toEqual([]);
+    // A first side the place list lacks does not take the others' pills with it.
+    expect(pillsOf({ sides: { locs: [loc('new'), loc('a')], selectedId: 'a', labels: ['往北', '往東'] } }).map(p => p.lid)).toEqual([
+      'new',
+      'a',
+    ]);
     expect(pillsOf({ sides: sides('a'), routeMode: true })).toEqual([]);
   });
 
@@ -181,7 +186,7 @@ describe('sidePills', () => {
 describe('placeStopStates', () => {
   const statesOf = (o: Partial<SceneInputs>) => {
     const i = inputs(o);
-    return placeStopStates(new SceneChannelBuilder(counters()).placeStops(i), i.sides.locs.length > 0);
+    return placeStopStates(new SceneChannelBuilder(counters()).placeStops(i), i.sides);
   };
   const marks = (active: string | null, starred: string[]) =>
     sceneMarks({ active, starred }, { active: MARK_ACTIVE_COLOR, starred: MARK_STARRED_COLOR });
@@ -200,6 +205,21 @@ describe('placeStopStates', () => {
 
   it('nothing while no side of the open place is selected', () => {
     expect(statesOf({ sides: sides(null) })).toBe(NO_PLACE_STOP_STATES);
+  });
+
+  it('the sides as written, whatever the place list holds: a side the list lacks, and not a side the list adds', () => {
+    // The open place has 'new' (not in the place list) and 'a', not the list's 'b' and 'c'.
+    const s = statesOf({ sides: { locs: [loc('new'), loc('a')], selectedId: 'new', labels: [] } });
+    expect([...s.states]).toEqual([
+      ['new', { ctx: 6, col: palOf(0).c }],
+      ['a', { ctx: 5, col: palOf(1).c }],
+    ]);
+    expect(s.openPid).toBeNull(); // no place-list place to skip the label of
+    expect(statesOf({ sides: { locs: [loc('b'), loc('a')], selectedId: 'a', labels: [] } }).openPid).toBe('p0');
+  });
+
+  it('no home marks while a place is open, even with no side selected (the channel leaves them out)', () => {
+    expect(statesOf({ sides: sides(null), marks: marks('d', ['e']) })).toBe(NO_PLACE_STOP_STATES);
   });
 
   it("with no place open: the starred sides 7 and the card in view's 8, in the highlight colours", () => {

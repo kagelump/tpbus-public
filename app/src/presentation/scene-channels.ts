@@ -216,8 +216,9 @@ export class SceneChannelBuilder {
   private readonly crossingsOf = memoLast((lines: readonly [number, number][][]) => crossingHighlights(lines));
   private readonly calloutsOf = memoLast(
     (catalog: SceneCatalog, sides: SceneSides, routeMode: boolean, routeStops: readonly StopPresentation[]) => {
-      const first = sides.locs[0];
-      const placeId = first ? catalog.places[catalog.placeIndexByLoc.get(first.id)?.[0] ?? -1]?.id : undefined;
+      // The open place: the first of its sides the place list has (a side newer than the list must not take every pill with it).
+      const at = sides.locs.map(l => catalog.placeIndexByLoc.get(l.id)?.[0]).find(n => n !== undefined);
+      const placeId = at === undefined ? undefined : catalog.places[at]?.id;
       return callouts({
         routeMode,
         placeId,

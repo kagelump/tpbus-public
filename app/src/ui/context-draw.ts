@@ -6,6 +6,7 @@ import { cumLen } from '../core/geo';
 import { palOf } from '../core/theme';
 import type { StopLocation } from '../core/types';
 import type { LaneBranchInput } from '../presentation/context-channels';
+import type { SceneSides } from '../presentation/scene-channels';
 import type { MapCallout, SemanticHighlight, StopPresentation } from '../renderer-api';
 
 type Point = [number, number];
@@ -120,9 +121,10 @@ export function sidePills(callouts: readonly MapCallout[]): SidePill[] {
 }
 
 /**
- * The place stops channel as the stop layer's dot contexts (ui/stop-layer.ts `StopContext`): the open place's selected side 6 (its
- * callout draws it) and its other sides 5, each in its side's colour; with no place open, the zero-state sheet's starred sides 7 and
- * the card in view's side 8 (it glows), in their palette colours. `sidesOpen`: a place is open (the channel then has no marks).
+ * The stop layer's dot contexts (ui/stop-layer.ts `StopContext`). The open place's sides, exactly as written (`sides`), whatever the
+ * place list holds: the selected side 6 (its callout draws it) and the others 5, each in its side's colour, only while one of them is
+ * selected. With no place open, the place stops channel's home marks: the starred sides 7 and the card in view's side 8 (it glows), in
+ * their palette colours (the channel leaves the marks out while a place is open).
  */
 export interface PlaceStopStates {
   /** Location id → dot context and colour. */
@@ -141,26 +143,24 @@ export const NO_PLACE_STOP_STATES: PlaceStopStates = Object.freeze({
   starredPids: new Set<string>(),
 });
 
-export function placeStopStates(stops: readonly StopPresentation[], sidesOpen: boolean): PlaceStopStates {
+export function placeStopStates(stops: readonly StopPresentation[], sides: SceneSides): PlaceStopStates {
   const states = new Map<string, { ctx: number; col: string }>();
-  let openPid: string | null = null,
-    activePid: string | null = null;
-  const starredPids = new Set<string>();
-  if (sidesOpen) {
+  if (sides.locs.length) {
     // An open place's sides are highlighted only while one of them is selected.
-    const focused = stops.find(s => s.role === 'focused');
-    if (!focused) return NO_PLACE_STOP_STATES;
-    openPid = focused.placeId;
-    for (const s of stops)
-      if (s.placeId === openPid) states.set(s.locationId, { ctx: s.role === 'focused' ? 6 : 5, col: palOf(s.colorIndex ?? 0).c });
-  } else
-    for (const s of stops) {
-      if (s.colorIndex === undefined) continue;
-      states.set(s.locationId, { ctx: s.glow ? 8 : 7, col: palOf(s.colorIndex).c });
-      if (s.glow) activePid = s.placeId;
-      else starredPids.add(s.placeId);
-    }
-  return { states, openPid, activePid, starredPids };
+    if (!sides.locs.some(l => l.id === sides.selectedId)) return NO_PLACE_STOP_STATES;
+    sides.locs.forEach((l, i) => states.set(l.id, { ctx: l.id === sides.selectedId ? 6 : 5, col: palOf(i).c }));
+    const openPid = stops.find(s => s.locationId === sides.selectedId)?.placeId ?? null;
+    return { states, openPid, activePid: null, starredPids: new Set() };
+  }
+  let activePid: string | null = null;
+  const starredPids = new Set<string>();
+  for (const s of stops) {
+    if (s.colorIndex === undefined) continue;
+    states.set(s.locationId, { ctx: s.glow ? 8 : 7, col: palOf(s.colorIndex).c });
+    if (s.glow) activePid = s.placeId;
+    else starredPids.add(s.placeId);
+  }
+  return { states, openPid: null, activePid, starredPids };
 }
 
 /** Whether two `placeStopStates` draw the same. */

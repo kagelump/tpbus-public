@@ -8,7 +8,7 @@ import { palOf } from '../core/theme';
 import { TOKENS } from '../presentation/tokens';
 
 const STEP_M = 2; // lane resampling: at 2 m the straight screen-space lerp between samples is indistinguishable from projecting each point
-const MAX_SLOTS = 160; // the longest lane (fadeLen 400 m) at the tightest spacing (3 m) has 134
+const MAX_SLOTS = 160; // a lane is cut at LANE_FADE_M (180 m): at the tightest spacing (3 m) it has 61; room for a longer cut
 
 interface Lane extends LaneSamples {
   ci: number;
