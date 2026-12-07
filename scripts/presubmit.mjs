@@ -2,6 +2,7 @@
 //   npm run presubmit                # everything below
 //   npm run presubmit -- vitest lint # only steps whose name contains one of the words
 //   npm run presubmit -- --list      # list the steps
+//   npm run presubmit -- --skip=swift,android   # all but the steps whose name contains one of the words
 // Fix formatting with `npm run format` (Prettier) and `.venv/bin/ruff format .` (Python).
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';

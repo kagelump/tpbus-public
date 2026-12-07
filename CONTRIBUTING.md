@@ -53,6 +53,7 @@ npm run dev                # http://localhost:5180
 npm run presubmit                  # everything
 npm run presubmit -- vitest        # only steps whose name contains "vitest"
 npm run presubmit -- --list
+npm run presubmit -- --skip=swift,android   # all but the steps whose name contains one of the words
 ```
 
 | Step | What it runs |

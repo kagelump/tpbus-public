@@ -113,10 +113,36 @@ export function runSteps(title, steps) {
     for (const s of steps) console.log(s.name);
     return;
   }
-  const chosen = only.length ? steps.filter(s => only.some(o => s.name.includes(o))) : steps;
+  // --skip=a,b leaves out the steps whose name contains a or b (CI runs the slow native steps as jobs of their own); a word that
+  // matches no step fails, so a renamed step is not silently dropped from a job that skips it.
+  const skip = process.argv
+    .filter(a => a.startsWith('--skip='))
+    .flatMap(a => a.slice('--skip='.length).split(','))
+    .filter(Boolean);
+  if (process.argv.includes('--skip')) {
+    // `--skip words` would read the words as the steps to run: the opposite
+    console.error(`${title}: write --skip=words (with =), not --skip words`);
+    process.exitCode = 1;
+    return;
+  }
+  const unknown = skip.filter(w => !steps.some(s => s.name.includes(w)));
+  if (unknown.length) {
+    console.error(
+      `${title}: --skip matches no step: ${unknown.map(w => `"${w}"`).join(', ')}. Steps:\n${steps.map(s => `  ${s.name}`).join('\n')}`,
+    );
+    process.exitCode = 1;
+    return;
+  }
+  const chosen = (only.length ? steps.filter(s => only.some(o => s.name.includes(o))) : steps).filter(
+    s => !skip.some(w => s.name.includes(w)),
+  );
   if (!chosen.length) {
     // A mistyped filter must not read as a pass ("All 0 steps passed").
-    console.error(`${title}: no step matches ${only.map(o => `"${o}"`).join(', ')}. Steps:\n${steps.map(s => `  ${s.name}`).join('\n')}`);
+    const why = only.length ? `no step matches ${only.map(o => `"${o}"`).join(', ')}` : '';
+    const skipped = skip.length ? `--skip=${skip.join(',')} leaves no step` : '';
+    console.error(
+      `${title}: ${[why, skipped].filter(Boolean).join(' after the filter; ')}. Steps:\n${steps.map(s => `  ${s.name}`).join('\n')}`,
+    );
     process.exitCode = 1;
     return;
   }
