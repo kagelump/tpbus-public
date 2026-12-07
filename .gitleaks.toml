@@ -1,0 +1,8 @@
+# Secret scan (CI `secret scan`): gitleaks' default rules, minus app storage key names such as `PLATE_KEY = 'tpbus.journeyPlate.v1'`.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "app storage key names (localStorage / Preferences), not secrets"
+regexTarget = "line"
+regexes = ['''_KEY = 'tpbus\.[\w.]+';$''']
