@@ -73,7 +73,7 @@ export function busLook(b: DrawnBus, f: FleetScreen): BusLook {
   const muted = !!f.sides && !isFocused && !forStop;
   const quiet = b.liveAgeS > STALE_GREY_S || b.quality === 'stale';
   const colorHex = isFocused ? TOKENS.bus.approachHex : quiet ? STALE_GREY : (f.liveryOf(routeId)?.[0] ?? palOf(0).c);
-  const passed = f.passedS !== undefined && b.displayS !== null && b.displayS > f.passedS + 25;
+  const passed = f.passedS !== undefined && b.displayS !== null && b.displayS > f.passedS + TOKENS.stop.atStopM; // as the web map (bus-layer hasPassed)
   const feedId = b.vehicle.startsWith('ntpc:') ? 'ntpc' : 'tpe';
   return { label, role, colorHex, isFocused, muted, passed, feedId };
 }

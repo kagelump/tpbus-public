@@ -109,9 +109,10 @@ describe('busLook', () => {
     expect(busLook(bus({ vehicle: 'tpe:Z' }), screen({ sides }))).toMatchObject({ role: 'context', muted: true });
     expect(busLook(bus(), screen({ sides }))).toMatchObject({ role: 'relevant', muted: false });
   });
-  it('passed: more than 25 m beyond the stop', () => {
-    expect(busLook(bus({ displayS: 125 }), screen({ passedS: 100 })).passed).toBe(false);
-    expect(busLook(bus({ displayS: 126 }), screen({ passedS: 100 })).passed).toBe(true);
+  it('passed: more than the at-stop distance (TOKENS.stop.atStopM, as the web map) beyond the stop', () => {
+    const m = TOKENS.stop.atStopM;
+    expect(busLook(bus({ displayS: 100 + m }), screen({ passedS: 100 })).passed).toBe(false);
+    expect(busLook(bus({ displayS: 101 + m }), screen({ passedS: 100 })).passed).toBe(true);
     expect(busLook(bus({ displayS: null }), screen({ passedS: 100 })).passed).toBe(false);
   });
 });
