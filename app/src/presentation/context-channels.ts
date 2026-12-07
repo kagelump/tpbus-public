@@ -326,8 +326,23 @@ export function routeChannels(input: RouteMapRenderInput): {
   return { routes, stops, approximate: built.hasApproximateGeometry, loops };
 }
 
+const isFocus = (s: StopPresentation) => !!(s.routeOccurrence?.isContext || s.routeOccurrence?.isSelected);
+
 /** The route stops to draw: all of them, or, when no truthful map band exists for the focus (`setRouteFocusVisible(false)`), all but
- *  the context and selected stops, which GL hides with their pills and makes untappable. */
+ *  the context and selected stops, which GL hides with their pills. A focus stop that is also the ride's destination stays, as a
+ *  destination only: GL keeps its destination ring. */
 export function visibleRouteStops(stops: readonly StopPresentation[], focusVisible: boolean): StopPresentation[] {
-  return focusVisible ? [...stops] : stops.filter(s => !s.routeOccurrence?.isContext && !s.routeOccurrence?.isSelected);
+  if (focusVisible) return [...stops];
+  return stops.flatMap(s =>
+    !isFocus(s)
+      ? [s]
+      : s.routeOccurrence?.isRideDestination
+        ? [{ ...s, routeOccurrence: { ...s.routeOccurrence, isContext: false, isSelected: false } }]
+        : [],
+  );
+}
+
+/** The focus stops `visibleRouteStops` hides: GL keeps their hit areas as inert absorbers (presentation/tap-policy.ts). */
+export function hiddenFocusStops(stops: readonly StopPresentation[], focusVisible: boolean): StopPresentation[] {
+  return focusVisible ? [] : stops.filter(s => isFocus(s) && !s.routeOccurrence?.isRideDestination);
 }

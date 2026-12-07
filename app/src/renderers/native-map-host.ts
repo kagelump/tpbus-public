@@ -61,7 +61,7 @@ import type { TapDot } from '../core/maptap';
 import { AppCamera } from '../presentation/app-camera';
 
 import { locationNeedsSend } from '../presentation/location-channel';
-import { routeStopTap } from '../presentation/tap-policy';
+import { absorbedByHiddenFocus, routeStopTap } from '../presentation/tap-policy';
 
 export { nativeSignalHeads, parseRealHead } from '../presentation/signal-channel';
 import {
@@ -73,6 +73,7 @@ import {
   placeStops,
   routeChannels,
   visibleRouteStops,
+  hiddenFocusStops,
   type RouteMapRenderInput,
 } from '../presentation/context-channels';
 
@@ -350,14 +351,20 @@ export class NativeMapHost {
           }
           if (st.phase === 'failed') void this.recoverRenderer();
         },
-        onStopTap: (placeId, locationId) => this.onPlaceTap(placeId, locationId),
+        onStopTap: (placeId, locationId) => {
+          // a hidden focus marker sits over its own place's marker and absorbs the tap, as on the web map
+          if (this.hiddenFocus().some(s => s.locationId === locationId)) return;
+          this.onPlaceTap(placeId, locationId);
+        },
         onStopChoose: options => this.onStopChoose(options.map(o => ({ lid: o.locationId, pid: o.placeId, x: 0, y: 0, r: 8 }))),
         onRouteStopTap: (_routeId, direction, occurrence, locationId) => {
           const tap = routeStopTap(this.routeLoops, { direction, occurrence, locationId });
           if (tap.kind === 'loop') this.onRouteLoopStopTap(tap.direction, tap.occurrence);
           else this.onRouteStopTap(tap.occurrence, tap.locationId);
         },
-        onEmptyMapTap: () => {
+        onEmptyMapTap: coordinate => {
+          const hidden = this.hiddenFocus().map(s => s.coordinate);
+          if (absorbedByHiddenFocus(hidden, [coordinate[0], coordinate[1]], this.camera().zoom)) return;
           if (!this.onEmptyTap()) this.onEmptyMapTap();
         },
         onGestureStarted: axes => {
@@ -490,9 +497,14 @@ export class NativeMapHost {
   setRouteFocusVisible(visible: boolean): void {
     if (this.routeFocusVisible === visible) return;
     this.routeFocusVisible = visible;
+    if (!this.routeStopsAll.some(s => s.routeOccurrence?.isContext || s.routeOccurrence?.isSelected)) return; // nothing to hide or show
     this.routeStops = visibleRouteStops(this.routeStopsAll, visible);
-    this.presenter?.updateContextPart({ stops: [...this.buildPlaceStops(), ...this.routeStops] });
+    this.syncStops();
     this.syncCallouts();
+  }
+
+  private hiddenFocus(): StopPresentation[] {
+    return hiddenFocusStops(this.routeStopsAll, this.routeFocusVisible);
   }
   setRouteChrome(_chrome: unknown): void {}
   stopRouteMotion(): void {

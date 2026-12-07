@@ -1,36 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { StopLocation } from '../src/core/types';
-import { routeChannels, visibleRouteStops } from '../src/presentation/context-channels';
-import { routeStopKey, routeStopTap } from '../src/presentation/tap-policy';
+import { routeChannels } from '../src/presentation/context-channels';
+import { absorbedByHiddenFocus, routeStopKey, routeStopTap } from '../src/presentation/tap-policy';
+import { routeLoopInput } from './fixtures/route-loop-input';
 
-const at = (id: string, northM: number): StopLocation => ({
-  id,
-  name: id,
-  address: '',
-  bearing: '',
-  synthetic: false,
-  lat: 25.0335 + northM / 111195,
-  lon: 121.5487,
-});
-const visit = (locationId: string, seq: number, direction: 0 | 1) => ({ stopId: `S${direction}${seq}`, name: locationId, locationId });
-
-/** A route A → B → C in direction 0 whose loop after C (direction 1's first two stops, L1 → L2) rejoins at C2. */
-function input(o: { selected?: number } = {}) {
-  const locs = [at('A', 0), at('B', 300), at('C', 600), at('L1', 800), at('L2', 900), at('C2', 610)];
-  return {
-    sequence: ['A', 'B', 'C'].map((id, i) => visit(id, i, 0)),
-    locations: Object.fromEntries(locs.map(l => [l.id, l])),
-    direction: 0 as const,
-    contextOccurrence: 0,
-    selectedOccurrence: o.selected ?? null,
-    loop: { direction: 1 as const, sequence: ['L1', 'L2', 'C2', 'X'].map((id, i) => visit(id, i, 1)), count: 2 },
-  };
-}
-
-describe('route stop taps (native)', () => {
+describe('routeStopTap', () => {
   it('opens a loop marker in its own direction, and any other stop on the shown route', () => {
-    const { loops, stops } = routeChannels(input());
-    expect([...loops].sort()).toEqual([routeStopKey(1, 0, 'L1'), routeStopKey(1, 1, 'L2')]);
+    const { loops, stops } = routeChannels(routeLoopInput());
     const l2 = stops.find(s => s.locationId === 'L2')!.routeOccurrence!;
     expect(routeStopTap(loops, { direction: l2.direction, occurrence: l2.occurrence, locationId: 'L2' })).toEqual({
       kind: 'loop',
@@ -38,16 +13,20 @@ describe('route stop taps (native)', () => {
       occurrence: 1,
     });
     expect(routeStopTap(loops, { direction: 0, occurrence: 1, locationId: 'B' })).toEqual({ kind: 'stop', occurrence: 1, locationId: 'B' });
+    expect(routeStopTap(new Set([routeStopKey(0, 1, 'B')]), { direction: 0, occurrence: 1, locationId: 'B' }).kind).toBe('loop');
   });
 });
 
-describe('route focus visibility', () => {
-  it('drops the context and selected stops while the focus is hidden, and keeps every stop otherwise', () => {
-    const { stops } = routeChannels(input({ selected: 2 }));
-    expect(visibleRouteStops(stops, true)).toEqual(stops);
-    const hidden = visibleRouteStops(stops, false).map(s => s.locationId);
-    expect(hidden).not.toContain('A'); // the context stop
-    expect(hidden).not.toContain('C'); // the selected stop
-    expect(hidden).toEqual(expect.arrayContaining(['B', 'L1', 'L2']));
+describe('absorbedByHiddenFocus', () => {
+  const stop: [number, number] = [121.5, 25.03];
+  // at z16 and this latitude a point is about 1.08 m, so the 22 pt hit area is about 24 m
+  const north = (m: number): [number, number] => [stop[0], stop[1] + m / 111_195];
+  it("absorbs a tap within the hidden marker's hit area, at the camera zoom", () => {
+    expect(absorbedByHiddenFocus([stop], north(20), 16)).toBe(true);
+    expect(absorbedByHiddenFocus([stop], north(30), 16)).toBe(false);
+    expect(absorbedByHiddenFocus([stop], north(30), 15)).toBe(true); // zoomed out, the same 22 pt cover more ground
+  });
+  it('absorbs nothing when no focus marker is hidden', () => {
+    expect(absorbedByHiddenFocus([], stop, 16)).toBe(false);
   });
 });
