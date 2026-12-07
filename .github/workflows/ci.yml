@@ -4,7 +4,7 @@ name: ci
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, ci-ios-sim] # TEMP: ci-ios-sim trial branch
   workflow_dispatch:
 permissions:
   contents: read
@@ -50,6 +50,56 @@ jobs:
       - run: npm ci --no-audit --no-fund && cd app && npm ci --no-audit --no-fund
       - run: npm run presubmit -- swift
 
+  # The installed app on an iOS Simulator: a Debug simulator build (no signing team) and fixture-data native flows (app/native-e2e,
+  # Maestro). There is no XCTest target; the plain Swift tests run in the swift job. The replay flows (dataset, OTA) are left out: they
+  # record live feeds from the bus-data host first.
+  ios-sim:
+    name: iOS simulator (build, native flows)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      LANG: en_US.UTF-8 # CocoaPods and xcodebuild need a UTF-8 locale
+      LC_ALL: en_US.UTF-8
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: '**/package-lock.json'
+      - uses: actions/setup-java@v5 # Maestro
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci --no-audit --no-fund && cd app && npm ci --no-audit --no-fund
+      # Swift packages (MapLibre Native, Sentry), resolved into the derived data folder native-e2e builds in
+      - uses: actions/cache@v4
+        with:
+          path: app/native-e2e/out/build/derived-ios/SourcePackages
+          key: spm-${{ runner.os }}-${{ hashFiles('app/ios/App/App.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+      # cap sync installs the pods (all local paths into node_modules: nothing to cache) and copies a web build in
+      - run: npx --no-install vite build --logLevel warn && npx --no-install cap sync ios
+        working-directory: app
+      - run: |
+          xcodebuild -version
+          xcrun simctl list runtimes available
+          xcrun simctl list devicetypes | grep -i iphone
+      - run: |
+          curl -fsSL https://get.maestro.mobile.dev | MAESTRO_VERSION=2.5.1 bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      # The hosted runner's Simulator draws the map several times slower than a Mac: stop-journey's zoomed-out route view is still
+      # missing tiles when its screen settles (blank-map check), and each flow costs minutes, so this runs the flows that hold up there.
+      - run: npm run native-e2e -- --platform ios --flows launch,map-tap,location-denied,menus
+        working-directory: app
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-e2e-out
+          path: |
+            app/native-e2e/out/
+            !app/native-e2e/out/build/
+          if-no-files-found: ignore
+
   flows:
     name: build and browser flows
     runs-on: ubuntu-latest
@@ -93,9 +143,12 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [presubmit, swift, flows, secrets]
+    needs: [presubmit, swift, ios-sim, flows, secrets]
     runs-on: ubuntu-latest
     steps:
+      # every job must have succeeded: a job no runner picked up ends "abandoned", which is none of failure, cancelled or skipped
       - run: |
-          echo '${{ toJSON(needs) }}'
-          test '${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}' = false
+          echo "$NEEDS"
+          test "$(jq '[.[].result] | all(. == "success")' <<< "$NEEDS")" = true
+        env:
+          NEEDS: ${{ toJSON(needs) }}
