@@ -23,7 +23,10 @@ final class StopLODTests: XCTestCase {
   }
 
   func testATierKeepsEveryPlaceAnEarlierTierShowedAndTiesGoByIdSoTheAnswerIsStable() {
-    let ps = (0 ..< 400).map { i in place("p\(i)", east: Double(i % 20) * 80, north: Double(i / 20) * 80, weight: Double(i % 7)) }
+    let ps = (0 ..< 400).map { (i: Int) -> StopLOD.Place in
+      let east = Double(i % 20) * 80, north = Double(i / 20) * 80
+      return place("p\(i)", east: east, north: north, weight: Double(i % 7))
+    }
     let a = StopLOD.minZooms(ps), b = StopLOD.minZooms(ps.reversed())
     XCTAssertEqual(a, b)
     XCTAssertEqual(a.count, 400)

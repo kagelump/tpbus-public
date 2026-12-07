@@ -64,7 +64,10 @@ jobs:
       - run: npm ci --no-audit --no-fund && cd app && npm ci --no-audit --no-fund
       - run: npx --no-install vite build --logLevel warn
         working-directory: app
-      - run: npx --no-install playwright-core install --with-deps chromium
+      # the flows launch $CHROME: the Chromium this playwright-core version installs
+      - run: |
+          npx --no-install playwright-core install --with-deps chromium
+          echo "CHROME=$(node -e "console.log(require('playwright-core').chromium.executablePath())")" >> "$GITHUB_ENV"
         working-directory: app
       - run: node e2e/run.mjs
         working-directory: app
