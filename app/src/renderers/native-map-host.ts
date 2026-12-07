@@ -808,7 +808,7 @@ export class NativeMapHost {
   }
 
   setRoute(input: RouteMapRenderInput | null): void {
-    this.updateScene({ route: input });
+    this.updateScene({ route: input ?? null });
   }
 
   private writeRoute(input: RouteMapRenderInput | null): void {
