@@ -1,0 +1,29 @@
+# The replay's newer dataset renames the stop nearest the simulated position to "Dabala Replay Stop" (native-e2e/lib/replay.mjs).
+# Search finds it once the app runs on that dataset (search, not the nearby cards: on iOS a card scrolled off screen is not in the
+# accessibility tree). A search typed just before the refreshed data is in shows the old results, so it is typed again until the
+# stop is found or about 30 s have passed; then it is opened and closed.
+appId: org.hinoka.tpbus
+---
+- runFlow:
+    file: search.yaml
+    env:
+      QUERY: 'Dabala Replay'
+- repeat:
+    times: 6
+    while:
+      notVisible: 'Stop, Dabala Replay Stop.*'
+    commands:
+      - extendedWaitUntil:
+          visible: 'Stop, Dabala Replay Stop.*'
+          timeout: 5000
+          optional: true
+      - runFlow:
+          when:
+            notVisible: 'Stop, Dabala Replay Stop.*'
+          commands:
+            - eraseText: 20
+            - inputText: 'Dabala Replay'
+- runFlow:
+    file: open-result.yaml
+    env:
+      RESULT: 'Stop, Dabala Replay Stop.*'

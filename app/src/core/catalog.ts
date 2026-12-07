@@ -1,0 +1,35 @@
+// The stop catalog: the static index and the places grouped from it, as one frozen value (refactor Phase 1 step 1.1,
+// docs/architecture/migration-plan.md). main.ts holds it in a store whose only writer is setIndex; readers take catalog.get().
+import { groupPlaces } from './group';
+import type { Id, Place, StaticIndex } from './types';
+
+export interface CatalogState {
+  readonly index: StaticIndex;
+  readonly places: readonly Place[];
+  readonly placeById: ReadonlyMap<string, Place>;
+  /** Boarding location id -> the place it belongs to. */
+  readonly locToPlace: ReadonlyMap<string, Place>;
+}
+
+/** The catalog of `index`. The state is frozen; the index itself is not (deep-freezing it would cost boot time). */
+export function buildCatalog(index: StaticIndex, time: (label: string, fn: () => void) => void = (_l, fn) => fn()): CatalogState {
+  let places: Place[] = [];
+  let placeById = new Map<string, Place>();
+  let locToPlace = new Map<string, Place>();
+  time('groupPlaces', () => (places = groupPlaces(Object.values(index.locations))));
+  time('maps', () => {
+    placeById = new Map(places.map(p => [p.id, p]));
+    locToPlace = new Map(places.flatMap(p => p.locations.map(l => [l.id, p] as const)));
+  });
+  return Object.freeze({ index, places: Object.freeze(places), placeById, locToPlace });
+}
+
+/**
+ * Adopt the branch-id map (`routeIdByPath`) of a refreshed index under an open stop, where the rest of the refresh must wait (ids and
+ * places must not change under the sheet). It is purely additive, and it is written into the same index object on purpose: the
+ * predictor, the stop event log, the route arrival poll and the lazy search caches all key on the index's identity, and a new object
+ * would make the predictor rebuild its shapes and drop every bus match.
+ */
+export function adoptRouteIdByPath(state: CatalogState, extra: Readonly<Record<string, Id>>): void {
+  state.index.routeIdByPath = { ...state.index.routeIdByPath, ...extra };
+}

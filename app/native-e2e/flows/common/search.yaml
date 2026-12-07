@@ -1,0 +1,15 @@
+# Focus the search field and type QUERY. iOS names the field by its label; Android's WebView exposes only the DOM id as its resource id.
+appId: org.hinoka.tpbus
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: 'Search stops or routes.*'
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          id: 'q'
+- inputText: '${QUERY}'

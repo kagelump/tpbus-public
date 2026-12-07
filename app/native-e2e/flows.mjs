@@ -1,0 +1,318 @@
+// The native gate's flows: what each covers, where it can run, and the device state the runner sets before Maestro starts it.
+// A flow file is plain Maestro YAML in flows/; per-platform steps branch on `${PLATFORM}` (ios or android).
+
+/** The fixture data covers Xinyi & Dunhua (src/main.ts FIXTURE_VIEW): the rider starts beside its stops. */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { decodePng, meanColour } from './lib/png.mjs';
+import { served } from './lib/replay.mjs';
+
+export const XINYI_DUNHUA = [25.0335, 121.5487];
+/**
+ * A ride on route 22 westbound along Xinyi Rd: its own shape (public/geo/route-shapes.json, tpe:R10832:0, vertices 47-53), since the
+ * native matcher only takes fixes within about 12 m of the shape and starting near the boarding stop. From 30 m before Xinyi & Dunhua,
+ * through XinYi & DaAn and MRT Daan Sta., to 50 m short of HSNU.
+ */
+export const ROUTE_22_TO_HSNU = [
+  [25.033255, 121.54975],
+  [25.03326, 121.54945],
+  [25.03332, 121.54623],
+  [25.03335, 121.5453],
+  [25.03334, 121.54462],
+  [25.03336, 121.54395],
+  [25.0334, 121.54336],
+  [25.0334, 121.543],
+];
+/**
+ * What the gate runs on: an OS and the map renderer the build uses. `all` runs the shipped pair (iOS native, Android GL JS);
+ * `android-native` is Android with the native renderer (#242), switched on at build time only until it ships.
+ * Flows declare OSes (`platforms`); `known` and `unsupported` may name a target, which wins over its OS.
+ */
+export const TARGETS = {
+  ios: { os: 'ios', renderer: 'native', build: {} },
+  android: { os: 'android', renderer: 'gl', build: {} },
+  'android-native': { os: 'android', renderer: 'native', build: { VITE_ANDROID_NATIVE_RENDERER: '1' } },
+};
+export const DEFAULT_TARGETS = ['ios', 'android'];
+
+/** What the native alert notification says (RideReminderPolicy.alertText), confident or qualified. */
+const ALERT_TITLE = /Get off at the next stop!|Your stop may be approaching/;
+
+/**
+ * A failure with an open issue: reported as a known issue only while the flow fails the way the issue says (`match` against the
+ * failure reason); any other failure of that flow is a FAIL.
+ * @typedef {{ issue: string, match: RegExp }} Known
+ */
+/**
+ * @typedef {{
+ *   name: string, file: string, covers: string, platforms: ('ios'|'android')[],
+ *   unsupported?: Partial<Record<'ios'|'android', string>>,
+ *   permissions?: { location?: 'granted'|'denied', notifications?: 'granted'|'denied' },
+ *   at?: [number, number], known?: Partial<Record<'ios'|'android', Known>>,
+ *   replay?: { dataset?: string, ota?: string },
+ *   phases?: (string | { drive: [number, number][], speed: number } | { resetWebView: true } | { launch: true } | { replay: object }
+ *     | { waitFor: { path: RegExp, scenario?: string, complete?: boolean }, timeout?: number } | { check: (log: object[]) => string | undefined })[],
+ *   after?: (driver: object, dev: object, dir: string, replay: object) => Promise<{ status: number, reason: string } | undefined>,
+ * }} Flow
+ */
+/** The Taipei stop table, which carries the replay's marked stop: the request that says which dataset the app was given. */
+const MARKED_FEED = /^\/blobbus\/GetStop\.gz$/;
+const OTA_MANIFEST = /^\/ota\/production\/manifest\.json$/;
+const OTA_BUNDLE = /^\/ota\/bundles\//;
+/** A runner check that the app never downloaded the OTA bundle (log: the replay server's requests). */
+export const noBundleDownload = log =>
+  served(log, { path: OTA_BUNDLE }).length ? 'the app downloaded an OTA bundle its native version cannot run' : undefined;
+/** The build a flow runs on: `replay` when it uses the replay server (its data and OTA hosts), else the fixture build. */
+export const variantOf = flow => (flow.replay ? 'replay' : 'fixture');
+
+/** @type {Flow[]} */
+export const FLOWS = [
+  {
+    name: 'launch',
+    file: 'launch.yaml',
+    covers: 'cold launch on fixture data, map drawn, nearby panel from the simulated position',
+    platforms: ['ios', 'android'],
+    permissions: { location: 'granted' },
+    at: XINYI_DUNHUA,
+  },
+  {
+    name: 'stop-journey',
+    file: 'stop-journey.yaml',
+    covers: 'search, open a stop, switch boarding side, arrivals, route detail, Back, Close',
+    platforms: ['ios', 'android'],
+    permissions: { location: 'granted' },
+    at: XINYI_DUNHUA,
+  },
+  {
+    name: 'map-tap',
+    file: 'map-tap.yaml',
+    covers: "a real tap on a stop symbol on the map opens that stop (the renderer's own hit testing), then Close",
+    platforms: ['ios', 'android'],
+    permissions: { location: 'granted' },
+    at: XINYI_DUNHUA,
+  },
+  {
+    name: 'location-denied',
+    file: 'location-denied.yaml',
+    covers: 'location permission denied: a drawn map, "Location is off", and the way to turn it on each OS allows',
+    platforms: ['ios', 'android'],
+    permissions: { location: 'denied' },
+  },
+  {
+    name: 'reminder',
+    file: 'reminder.yaml',
+    phases: ['reminder.yaml', { drive: ROUTE_22_TO_HSNU, speed: 8 }, 'reminder-alert.yaml'],
+    // Android lists the app's posted notifications; iOS has no command-line view of delivered notifications.
+    async after(driver, dev) {
+      if (!driver.notifications) return;
+      const posted = driver.notifications(dev);
+      if (!ALERT_TITLE.test(posted)) return { status: 1, reason: 'no alert notification posted (dumpsys notification)' };
+    },
+    covers: 'native get-off reminder: start from the route list, simulated ride along route 22, "Get off next" alert, Dismiss',
+    platforms: ['ios', 'android'],
+    permissions: { location: 'granted', notifications: 'granted' },
+    at: XINYI_DUNHUA,
+  },
+  {
+    name: 'background-resume',
+    file: 'background-resume.yaml',
+    covers: 'background and resume with a stop open, then a route open: screen kept, map still drawn',
+    platforms: ['ios', 'android'],
+    permissions: { location: 'granted' },
+    at: XINYI_DUNHUA,
+  },
+  {
+    name: 'menus',
+    file: 'menus.yaml',
+    covers: 'the ⋯ menu: map colours (style rebuild, map redrawn in the new colours), language to Chinese and back, About with the version',
+    platforms: ['ios', 'android'],
+    permissions: { location: 'granted' },
+    at: XINYI_DUNHUA,
+    // The map must look different after choosing Grey: a theme that never reaches the renderer leaves it as it was.
+    async after(_driver, _dev, dir) {
+      const mean = name => meanColour(decodePng(readFileSync(join(dir, 'screenshots', `${name}.png`))));
+      const [a, b] = [mean('map-theme-before'), mean('map-theme-after')];
+      const shift = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+      if (shift < 6) return { status: 1, reason: `map colours unchanged after choosing Grey (mean colour moved ${shift.toFixed(1)})` };
+    },
+  },
+  {
+    name: 'reminder-restart',
+    file: 'reminder-restart.yaml',
+    covers: 'reminder on, app process killed and restarted: the journey is restored from the native session, End still works',
+    platforms: ['ios', 'android'],
+    permissions: { location: 'granted', notifications: 'granted' },
+    at: XINYI_DUNHUA,
+  },
+  {
+    name: 'webview-reset',
+    file: 'webview-reset.yaml',
+    phases: ['reminder.yaml', { resetWebView: true }, 'webview-reset.yaml', { drive: ROUTE_22_TO_HSNU, speed: 8 }, 'reminder-alert.yaml'],
+    covers: 'reminder on, the WebView process killed (memory pressure): page back, map drawn, journey reattached, the alert still comes',
+    platforms: ['ios', 'android'],
+    permissions: { location: 'granted', notifications: 'granted' },
+    at: XINYI_DUNHUA,
+  },
+  {
+    name: 'offline-restart',
+    file: 'offline-restart.yaml',
+    covers: 'warm restart in airplane mode: map drawn from cache, nearby panel on fixture data',
+    platforms: ['android'],
+    unsupported: { ios: 'the Simulator shares the Mac network and cannot go offline on its own' },
+    permissions: { location: 'granted' },
+    at: XINYI_DUNHUA,
+  },
+  // ---- on the replay build (#270, #426): the live data path and the OTA check, against the runner's replay server (lib/replay.mjs) ----
+  {
+    name: 'dataset-refresh',
+    file: 'dataset-refresh.yaml',
+    replay: { dataset: 'newer' },
+    phases: [
+      { launch: true },
+      { waitFor: { path: MARKED_FEED, scenario: 'newer', complete: true } },
+      'replay-ready.yaml',
+      'dataset-marked.yaml',
+      // The next launch must come from the stored dataset, not a download: the host is down now.
+      { replay: { dataset: 'down' } },
+      'dataset-refresh.yaml',
+    ],
+    covers:
+      'cold launch on the bundled (stale) dataset, refreshed from the host: the newer dataset is shown, then kept across a restart with the host down',
+    platforms: ['ios', 'android'],
+    permissions: { location: 'granted' },
+    at: XINYI_DUNHUA,
+  },
+  {
+    name: 'dataset-recover',
+    file: 'dataset-kept.yaml',
+    replay: { dataset: 'corrupt' },
+    phases: [
+      { launch: true },
+      { waitFor: { path: MARKED_FEED, scenario: 'corrupt', complete: true } },
+      'replay-ready.yaml',
+      'dataset-kept.yaml',
+      // The host is fixed: the app's next attempt (one, two or four minutes after a failure, src/data/cache.ts) must take the newer
+      // dataset. Attempts made during the Maestro phases above got the corrupt files too (the runner answers them before switching).
+      { replay: { dataset: 'newer' } },
+      { waitFor: { path: MARKED_FEED, scenario: 'newer', complete: true }, timeout: 330_000 },
+      'dataset-marked.yaml',
+    ],
+    covers: 'a corrupt dataset download: the last good dataset stays in use, and the next attempt takes the newer one',
+    platforms: ['ios', 'android'],
+    permissions: { location: 'granted' },
+    at: XINYI_DUNHUA,
+  },
+  {
+    name: 'dataset-interrupted',
+    file: 'dataset-interrupted.yaml',
+    replay: { dataset: 'interrupted' },
+    phases: [
+      { launch: true },
+      { waitFor: { path: MARKED_FEED, scenario: 'interrupted' } },
+      'replay-ready.yaml',
+      'dataset-kept.yaml',
+      'dataset-interrupted.yaml',
+    ],
+    covers:
+      'a download cut off mid-file: the last good dataset stays in use, and the home sheet says the stop data could not be updated (#453)',
+    platforms: ['ios', 'android'],
+    permissions: { location: 'granted' },
+    at: XINYI_DUNHUA,
+  },
+  {
+    name: 'ota-rejected',
+    file: 'ota-rejected.yaml',
+    replay: { ota: 'incompatible' },
+    phases: [
+      { launch: true },
+      { waitFor: { path: OTA_MANIFEST, scenario: 'incompatible', complete: true } },
+      'replay-ready.yaml',
+      'ota-kept.yaml',
+      { check: noBundleDownload },
+      'ota-rejected.yaml',
+    ],
+    covers:
+      "a newer OTA bundle that needs a newer native binary: never downloaded, the running version kept across a restart, the home sheet's app-update note, which Later puts away (#426; ota-applied is its positive control: same key, host and manifest)",
+    platforms: ['ios', 'android'],
+    permissions: { location: 'granted' },
+    at: XINYI_DUNHUA,
+  },
+  {
+    name: 'ota-applied',
+    file: 'ota-applied.yaml',
+    replay: { ota: 'newer' },
+    phases: [
+      { launch: true },
+      { waitFor: { path: OTA_BUNDLE, scenario: 'newer', complete: true } },
+      'replay-ready.yaml',
+      'ota-applied.yaml',
+    ],
+    covers:
+      "a newer OTA bundle for this binary: downloaded, running after a restart, and still after one that stayed up past the updater's appReadyTimeout (confirmed, not rolled back)",
+    platforms: ['ios', 'android'],
+    permissions: { location: 'granted' },
+    at: XINYI_DUNHUA,
+  },
+];
+
+/**
+ * One flow's verdict on one platform from its attempts (in order; the last decides) and its known-issue mark, if any.
+ * @param {{ ok: boolean, reason?: string }[]} attempts
+ * @param {Known} [known]
+ * @returns {{ status: 'passed'|'flaky'|'failed'|'known', reason?: string }}
+ */
+export function verdict(attempts, known) {
+  const last = attempts.at(-1);
+  if (!last) return { status: 'failed', reason: 'no attempt ran' };
+  if (last.ok) {
+    const flaky = attempts.length > 1;
+    const notes = [flaky && `failed first: ${attempts[0].reason}`, known && `passes now: remove the known-issue mark (${known.issue})`];
+    return { status: flaky ? 'flaky' : 'passed', reason: notes.filter(Boolean).join('; ') || undefined };
+  }
+  if (known && known.match.test(last.reason ?? '')) return { status: 'known', reason: `${known.issue}: ${last.reason}` };
+  return { status: 'failed', reason: last.reason };
+}
+
+/**
+ * The run's exit status: 1 when a flow failed, 3 when a requested platform did not run at all (missing toolchain) or nothing ran, else 0.
+ * A run that tested nothing is never a pass for a script.
+ */
+export function exitCode(results) {
+  if (results.some(r => r.status === 'failed')) return 1;
+  const ran = results.filter(r => r.status !== 'not-run' && r.status !== 'unsupported');
+  if (!ran.length || results.some(r => r.status === 'not-run')) return 3;
+  return 0;
+}
+
+const ICON = { passed: 'pass', flaky: 'FLAKY', failed: 'FAIL', known: 'known issue', unsupported: 'unsupported', 'not-run': 'not run' };
+
+/** The run's summary as Markdown: one row per flow, one column per platform, then every reason. */
+export function summarize({ commit, dirty, versions, results }) {
+  const platforms = [...new Set(results.map(r => r.platform))];
+  const flows = [...new Set(results.map(r => r.flow))];
+  const cell = (flow, platform) => {
+    const r = results.find(x => x.flow === flow && x.platform === platform);
+    return r ? `${ICON[r.status]}${r.seconds !== undefined ? ` (${r.seconds} s)` : ''}` : '';
+  };
+  const devices = platforms.map(p => {
+    const r = results.find(x => x.platform === p && x.device);
+    return `${p}: ${r ? `${r.device}, ${r.os}` : 'none'}`;
+  });
+  const counts = Object.keys(ICON)
+    .map(s => [s, results.filter(r => r.status === s).length])
+    .filter(([, n]) => n)
+    .map(([s, n]) => `${n} ${ICON[s]}`)
+    .join(', ');
+  return [
+    `# Native regression gate: ${commit}${dirty ? ' (uncommitted changes)' : ''}`,
+    '',
+    `${counts}. ${devices.join('; ')}. Maestro ${versions.maestro ?? 'absent'}${versions.xcode ? `, ${versions.xcode}` : ''}.`,
+    '',
+    `| Flow | ${platforms.join(' | ')} |`,
+    `| --- | ${platforms.map(() => '---').join(' | ')} |`,
+    ...flows.map(f => `| ${f} | ${platforms.map(p => cell(f, p)).join(' | ')} |`),
+    '',
+    ...results.filter(r => r.reason).map(r => `- ${r.platform} ${r.flow} (${ICON[r.status]}): ${r.reason}`),
+    '',
+  ].join('\n');
+}

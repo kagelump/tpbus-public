@@ -1,0 +1,6 @@
+# Open the ⋯ menu and choose an item by accessible name: MENU is the menu button's ("Menu"), LABEL the item's. (Before #449 Android's
+# WebView dropped the menu button's name; it is now text in the button. ID, the item's DOM id, is kept for callers but unused.)
+appId: org.hinoka.tpbus
+---
+- tapOn: '${MENU}'
+- tapOn: '${LABEL}'

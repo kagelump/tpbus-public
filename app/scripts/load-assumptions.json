@@ -1,0 +1,59 @@
+{
+  "_doc": "Launch-load model inputs for scripts/load-model.mjs (#18). Explained in docs/launch-load-reliability.md. 'client' mirrors the app's constants and tests/load-model.test.ts fails if they drift; everything else is an assumption to revisit with real usage data.",
+  "client": {
+    "_doc": "data/poller.ts MIN_DELAY_MS, SOURCE_PERIOD_MS, UNCHANGED_RETRY_MS; data/eta-gate.ts REUSE_MS; data/busfeeds/poller.ts DEFAULT_PERIOD_MS (main.ts passes 15 s); core/stop-events.ts A2_POLL_MS; data/cache.ts TTL_MS; ota.ts CHECK_EVERY_MS.",
+    "MIN_DELAY_MS": 20000,
+    "SOURCE_PERIOD_MS": 65000,
+    "UNCHANGED_RETRY_MS": 15000,
+    "REUSE_MS": 12000,
+    "BUS_POLL_MS": 15000,
+    "A2_POLL_MS": 15000,
+    "TTL_MS": 86400000,
+    "CHECK_EVERY_MS": 21600000
+  },
+  "feeds": {
+    "_doc": "Measured: probe-feeds.mjs 2026-11-30 (blob rewritten every 4-6 s, EssentialInfo.UpdateTime steps 5 s, server lag ~2-3 s; overridden by --probe).",
+    "etaSourcePeriodS": 5,
+    "gpsSourcePeriodS": 5,
+    "serverLagS": 3
+  },
+  "sizes": {
+    "_doc": "Fallback bytes per fetch (compressed, as on the wire) when load-model.mjs gets no --health/--probe/--session. Measured 2026-11-30; see the doc. tpeA2/ntpcA2: GetBusEvent gz p50, observatory ledger 2026-11-25 08-22 Taipei (#248).",
+    "tpeEta": 162000,
+    "ntpcEta": 191000,
+    "tpeGps": 53500,
+    "ntpcGps": 45700,
+    "tpeA2": 26700,
+    "ntpcA2": 21500,
+    "tpeStatic": 1685000,
+    "ntpcBlobStatic": 98000,
+    "proxyStatic": 250000,
+    "tilesColdBytes": 5000000,
+    "tilesWarmBytes": 500000,
+    "tileRequestsCold": 40,
+    "tileRequestsWarm": 5
+  },
+  "http": {
+    "_doc": "Bytes per request beyond the body (response headers + TLS framing; request headers are uplink and ignored), and a 304 revalidation.",
+    "overheadBytes": 600,
+    "notModifiedBytes": 400
+  },
+  "usage": {
+    "_doc": "Per daily active user. Commuter app: two short checks a day. twoCityShare: share of foreground time the New Taipei ETA feed is also polled (stops/routes New Taipei serves). busesOnShare: share with live buses on (Experiments today, on by default per the north star: assume it is). warmTileShare: sessions whose tiles are mostly in the IndexedDB tile cache. staticRefreshesPerDay: capped by TTL_MS. otaShare: share of sessions on a native build that checks OTA (web app does not). peakHourShare: share of a day's requests in the busiest hour. a2Share: share of bus-on foreground time the route view polls stop events (a bus within 3 stops or 1.5 km of the selected stop: ~0.35 of route-view time, route view assumed ~0.4 of bus-on time).",
+    "sessionsPerDay": 2,
+    "foregroundMinutesPerSession": 3,
+    "twoCityShare": 0.5,
+    "busesOnShare": 0.5,
+    "warmTileShare": 0.8,
+    "staticRefreshesPerDay": 1,
+    "otaShare": 1,
+    "otherWorkerRequestsPerDau": 0,
+    "peakHourShare": 0.15,
+    "a2Share": 0.15
+  },
+  "cloudflare": {
+    "_doc": "Workers Free plan: 100,000 requests/day per account, shared by the proxy, ota and watch Workers (developers.cloudflare.com/workers/platform/limits/).",
+    "freeRequestsPerDay": 100000
+  },
+  "dauScenarios": [1000, 10000, 50000]
+}

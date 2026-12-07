@@ -1,0 +1,119 @@
+// Native iOS transport for TPBusRenderer v1.
+import { loadBaseStyle } from '../data/base-style';
+import { isThemeId, type ThemeId } from '../core/theme';
+import { RENDERER_PROTOCOL_VERSION, type BasemapState, type RendererEvent } from '../renderer-api';
+import { NativeRendererClient, nativeRendererPlugin as Plugin, type NativeRendererBridge } from './native-renderer-client';
+import { nativeThemePaints } from './native-theme-paints';
+
+export type { NativeRendererBridge } from './native-renderer-client';
+
+type DirectWindow = Window & {
+  webkit?: { messageHandlers?: { tpbusRenderer?: { postMessage(body: string): void } } };
+  __tpbusRendererEvent?: (event: RendererEvent) => void;
+};
+
+/**
+ * The Swift renderer compiles its style once, at initialize, in the map theme of the moment. A later theme change (the scene's
+ * `basemap.theme`) reaches it as a `basemapPaints` message: the themed colours of its layers (native-theme-paints.ts), set in place.
+ * A binary without the message ignores it (an unknown kind), so this needs no protocol version.
+ */
+export function themedPosting(
+  post: (json: string) => void,
+  loadStyle: () => Promise<{ layers?: unknown[] }> = () => loadBaseStyle(fetch) as Promise<{ layers?: unknown[] }>,
+) {
+  let style: Promise<{ layers?: unknown[] }> | undefined;
+  /** The theme the native style is in, or is about to be. */
+  let shown: ThemeId | undefined;
+  /** The newest basemap the page sent: a renderer that finished initializing follows it, not its (possibly older) initial scene. */
+  let latest: BasemapState | undefined;
+  const themeOf = (basemap: BasemapState | undefined): ThemeId | undefined =>
+    basemap ? (isThemeId(basemap.theme) ? basemap.theme : 'sage') : undefined;
+  return {
+    /** A new renderer: its style is compiled in the scene's theme, or is the bundled unthemed one if that failed. Send it the colours. */
+    restart() {
+      shown = undefined;
+    },
+    /** The basemap to follow once a renderer has started: the newest the page sent, else the one it started with. */
+    current(initial: BasemapState | undefined): BasemapState | undefined {
+      return latest ?? initial;
+    },
+    /** Recolour the native style if this scene's theme is not the one it is in. */
+    follow(basemap: BasemapState | undefined) {
+      if (basemap) latest = basemap;
+      const theme = themeOf(basemap);
+      if (!theme || theme === shown) return;
+      shown = theme;
+      style ??= loadStyle().catch(err => {
+        style = undefined;
+        throw err;
+      });
+      style.then(
+        s => {
+          if (shown !== theme) return; // a newer theme was chosen meanwhile: its own message follows
+          try {
+            post(
+              JSON.stringify({ protocolVersion: RENDERER_PROTOCOL_VERSION, kind: 'basemapPaints', paints: nativeThemePaints(s, theme) }),
+            );
+          } catch {
+            shown = undefined; // a style it cannot read: load it again next time
+            style = undefined;
+          }
+        },
+        () => {
+          // No base style. The basemap is deduplicated upstream, so the next try is the next basemap change or a resume.
+          if (shown === theme) shown = undefined;
+        },
+      );
+    },
+  };
+}
+
+function defaultNativeBridge(): NativeRendererBridge {
+  const listeners = new Set<(e: RendererEvent) => void>();
+  const win = window as DirectWindow;
+  if (!win.__tpbusRendererEvent) {
+    win.__tpbusRendererEvent = (e: RendererEvent) => {
+      for (const fn of listeners) fn(e);
+    };
+  }
+  const post = (json: string) => win.webkit?.messageHandlers?.tpbusRenderer?.postMessage(json);
+  const theme = themedPosting(post);
+  return {
+    initialize: async opts => {
+      const caps = await Plugin.initialize(opts);
+      // The new renderer exists only now: colours posted while it started went to the old one (or none), so send them again.
+      theme.restart();
+      theme.follow(theme.current(JSON.parse(opts.payload).initialScene?.basemap));
+      return caps;
+    },
+    suspend: () => Plugin.suspend(),
+    resume: opts => {
+      const done = Plugin.resume(opts);
+      theme.follow(JSON.parse(opts.payload).snapshot?.basemap);
+      return done;
+    },
+    dispose: () => Plugin.dispose(),
+    applyStyleConfig: opts => Plugin.applyStyleConfig(opts),
+    getDiagnostics: () => Plugin.getDiagnostics(),
+    resetDiagnostics: () => Plugin.resetDiagnostics(),
+    postDirect: json => {
+      post(json);
+      // Fleet and camera envelopes are frequent and never carry a basemap: skip re-parsing them.
+      if (json.includes('"basemap"')) theme.follow(JSON.parse(json).transaction?.replace?.basemap);
+    },
+    subscribeDirect: fn => {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+  };
+}
+
+export { isNativeIOSRendererAvailable } from './native-availability';
+
+export class NativeIOSRenderer extends NativeRendererClient {
+  constructor(
+    opts: { bridge?: NativeRendererBridge; loadBaseStyleJson?: (theme: string, stopTheme?: string) => Promise<string | undefined> } = {},
+  ) {
+    super(opts.bridge ?? defaultNativeBridge(), opts);
+  }
+}

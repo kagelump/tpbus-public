@@ -1,0 +1,68 @@
+# The ⋯ menu's screens (#333 step 4 moves them): change the map colours (a style rebuild on the native map; the map must be drawn
+# again in the new colours), switch the language to Chinese and back, and open About.
+appId: org.hinoka.tpbus
+name: menus
+---
+- runFlow:
+    file: common/launch.yaml
+    env:
+      LOCATION: granted
+- extendedWaitUntil:
+    visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
+    timeout: 90000
+- waitForAnimationToEnd:
+    timeout: 15000
+- takeScreenshot: map-theme-before
+# Map colours: Grey for the map; the runner checks the map was redrawn in other colours (flows.mjs, menus) (the first of the two Grey choices; the second is for stop details).
+- runFlow:
+    file: common/menu.yaml
+    env:
+      MENU: Menu
+      LABEL: Map colours
+      ID: themebtn
+- extendedWaitUntil:
+    visible: 'Map and routes'
+    timeout: 10000
+- tapOn:
+    text: 'Grey'
+    index: 0
+- tapOn: 'Close'
+- extendedWaitUntil:
+    notVisible: 'Map and routes'
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 15000
+- takeScreenshot: map-theme-after
+# Language: Chinese from the menu, then back to English from the Chinese menu.
+- runFlow:
+    file: common/menu.yaml
+    env:
+      MENU: Menu
+      LABEL: '切換至繁體中文'
+      ID: menulang
+# The nearby panel's stop is named in Chinese now.
+- extendedWaitUntil:
+    visible: '信義敦化路口.*'
+    timeout: 10000
+- runFlow:
+    file: common/menu.yaml
+    env:
+      MENU: '選單'
+      LABEL: 'Switch to English'
+      ID: menulang
+- extendedWaitUntil:
+    visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
+    timeout: 10000
+# About
+- runFlow:
+    file: common/menu.yaml
+    env:
+      MENU: Menu
+      LABEL: 'About'
+      ID: aboutbtn
+# The version this build carries (the runner passes app/package.json's). A native app's About reads "iOS X / OTA X" or
+# "Android X / OTA X" (src/ui/about.ts); the web bundle running is the OTA one.
+- extendedWaitUntil:
+    visible: '.*OTA ${APP_VERSION}\b.*'
+    timeout: 10000
+- takeScreenshot: about

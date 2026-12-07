@@ -1,0 +1,26 @@
+/** Deployment configuration. Kept in one place so origins are not scattered through the data layer. */
+/**
+ * Native regression builds with a replay server (native-e2e/run.mjs, #444): the server's origin, from `VITE_NATIVE_E2E_REPLAY` in a
+ * `VITE_NATIVE_E2E=1` build only. It stands in for the bus-data blob host and the OTA host, so the gate can replay recorded datasets
+ * and OTA manifests. Empty in every other build, where Vite folds the branches below to the production values.
+ */
+export const NATIVE_E2E_REPLAY: string =
+  import.meta.env.VITE_NATIVE_E2E === '1' ? String(import.meta.env.VITE_NATIVE_E2E_REPLAY ?? '').replace(/\/$/, '') : '';
+/** Taipei's container on the Taipei bus-data blob host: static data, ETAs and bus GPS. Gzip bytes without Content-Encoding. */
+export const TAIPEI_BLOB = NATIVE_E2E_REPLAY ? `${NATIVE_E2E_REPLAY}/blobbus` : 'https://tcgbusfs.blob.core.windows.net/blobbus';
+/** New Taipei's own container on the Taipei bus-data blob host: same file names and format as Taipei's, CORS-open. Static data, ETAs and bus GPS all come from here. */
+export const NTPC_BLOB = NATIVE_E2E_REPLAY ? `${NATIVE_E2E_REPLAY}/ntpcbus` : 'https://tcgbusfs.blob.core.windows.net/ntpcbus';
+
+/** Static site (../site) hosting the privacy policy, support page and ODbL data downloads. The About page and the store listings link here. */
+export const SITE_ORIGIN = 'https://tpbus.hinoka.org';
+
+/** Over-the-air web-bundle updates (see docs/release.md). */
+export const OTA_ENABLED = true;
+export const OTA_BASE = NATIVE_E2E_REPLAY ? `${NATIVE_E2E_REPLAY}/ota` : `${SITE_ORIGIN}/ota`;
+/**
+ * Ed25519 public key (hex) that every OTA manifest must be signed with. The private half lives in ~/.tpbus-signing, outside the repo;
+ * changing this needs a store release. A replay build takes the runner's own key for that run (`VITE_NATIVE_E2E_OTA_KEY`).
+ */
+export const OTA_PUBLIC_KEY: string = NATIVE_E2E_REPLAY
+  ? String(import.meta.env.VITE_NATIVE_E2E_OTA_KEY ?? '')
+  : '91a5be1256076719fdccb5e8e11a1cc330ae86aae28e261f25c31a3aed11d29e';

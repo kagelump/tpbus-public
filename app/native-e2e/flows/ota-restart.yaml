@@ -1,0 +1,18 @@
+# The app checked the OTA manifest (runner phase). Restart it: an applied bundle would run now. Then About names the version running.
+appId: org.hinoka.tpbus
+name: ota-restart
+---
+- launchApp
+- extendedWaitUntil:
+    visible: '.*min walk.*'
+    timeout: 90000
+- runFlow:
+    file: common/menu.yaml
+    env:
+      MENU: Menu
+      LABEL: 'About'
+      ID: aboutbtn
+- extendedWaitUntil:
+    visible: '.*OTA ${VERSION}\b.*'
+    timeout: 10000
+- takeScreenshot: about

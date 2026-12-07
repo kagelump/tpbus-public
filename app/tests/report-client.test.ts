@@ -1,0 +1,92 @@
+import { expect, it, vi } from 'vitest';
+import { createInstallationRevokeClient, createReportClient, createReportHandoffClient } from '../src/data/report-client';
+import type { ReportInput } from '../../shared/report';
+
+const report: ReportInput = { version: 1, entry: 'settings', category: 'suggestion', description: 'A faster way to find a stop' };
+const endpoint = 'https://support.qa.example/support/v1/reports';
+const retry = crypto.randomUUID(),
+  reportId = crypto.randomUUID();
+
+it('sends the bounded report and proof only to the support endpoint, and returns a validated receipt', async () => {
+  const send = vi.fn<typeof fetch>(async () => Response.json({ reportId }, { status: 201 }));
+  const client = createReportClient({ endpoint, token: async () => 'limited-use', fetcher: send });
+  expect(await client(report, retry)).toEqual({ reportId });
+  expect(send).toHaveBeenCalledWith(
+    endpoint,
+    expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify(report),
+      credentials: 'omit',
+      redirect: 'error',
+      referrerPolicy: 'no-referrer',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': retry, 'X-Firebase-AppCheck': 'limited-use' },
+    }),
+  );
+});
+
+it('lets the Worker decide on fallback when the provider is unavailable and never treats an error as a receipt', async () => {
+  const send = vi.fn<typeof fetch>(async () => Response.json({ error: 'try_later', reportId }, { status: 429 }));
+  const client = createReportClient({
+    endpoint,
+    token: async () => {
+      throw new Error('attestation offline');
+    },
+    fetcher: send,
+  });
+  await expect(client(report, retry)).rejects.toMatchObject({ status: 429, code: 'try_later' });
+  expect(send.mock.calls[0]?.[1]?.headers).not.toHaveProperty('X-Firebase-AppCheck');
+});
+
+it('does not request proof or send report text when the build rejects the channel', async () => {
+  const token = vi.fn(async () => 'debug-proof');
+  const fetcher = vi.fn<typeof fetch>();
+  const client = createReportClient({
+    endpoint,
+    token,
+    fetcher,
+    beforeSend: async () => {
+      throw new Error('QA support build');
+    },
+  });
+  await expect(client(report, retry)).rejects.toThrow('QA support build');
+  expect(token).not.toHaveBeenCalled();
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+it('asks for a mint capability, then posts it only in the authorization header on the separate handoff request', async () => {
+  const proof = 'p'.repeat(43);
+  const lineCode = 'handoff:receipt:' + 'c'.repeat(43);
+  const send = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ reportId, lineHandoffProof: proof }))
+    .mockResolvedValueOnce(Response.json({ lineCode }));
+  const save = createReportClient({ endpoint, token: async () => undefined, receiptHandoff: true, fetcher: send });
+  expect(await save(report, retry)).toEqual({ reportId, lineHandoffProof: proof });
+  expect(JSON.parse(String(send.mock.calls[0]?.[1]?.body))).toEqual({ ...report, lineHandoff: 'receipt-v1' });
+
+  const mint = createReportHandoffClient({ endpoint, fetcher: send });
+  expect(await mint(reportId, proof)).toEqual({ lineCode });
+  expect(send).toHaveBeenLastCalledWith(
+    endpoint + '/line-handoff',
+    expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ reportId }),
+      credentials: 'omit',
+      redirect: 'error',
+      referrerPolicy: 'no-referrer',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + proof },
+    }),
+  );
+});
+
+it('withdraws an installation link at the revoke path and resolves only on a confirmed 204', async () => {
+  const id = '0b9e2f4c-3c1a-4f7e-9d2b-6a1c5e8f7a90';
+  const send = vi.fn<typeof fetch>(async () => new Response(null, { status: 204 }));
+  await createInstallationRevokeClient({ endpoint, fetcher: send })(id);
+  expect(send).toHaveBeenCalledWith(
+    endpoint + '/installation-revoke',
+    expect.objectContaining({ method: 'POST', body: JSON.stringify({ installationId: id }), credentials: 'omit', redirect: 'error' }),
+  );
+  const refused = vi.fn<typeof fetch>(async () => Response.json({ error: 'try_later' }, { status: 429 }));
+  await expect(createInstallationRevokeClient({ endpoint, fetcher: refused })(id)).rejects.toMatchObject({ status: 429 });
+});

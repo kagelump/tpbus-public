@@ -1,0 +1,192 @@
+// OTA web-bundle updates via a self-hosted @capgo/capacitor-updater (manual mode: no Capgo cloud, no stats, no device id sent anywhere).
+// Keep this file small: a bundle that breaks the updater cannot be rolled back by the updater. The decision logic is pure and unit-tested.
+import * as ed from '@noble/ed25519';
+import { OTA_ENABLED, OTA_BASE, OTA_PUBLIC_KEY } from './config';
+import { manifestPayload } from './ota-payload.mjs';
+
+export interface OtaManifest {
+  version: string;
+  url: string;
+  sha256: string;
+  signature: string;
+  minNativeVersion?: string;
+  rolloutPercent?: number;
+}
+export type OtaChannel = 'production' | 'beta';
+
+/** Compares plain x.y.z versions; anything else compares as 0 (never newer). */
+export function cmpVersion(a: string, b: string): number {
+  const p = (s: string) => /^(\d+)\.(\d+)\.(\d+)$/.exec(s)?.slice(1).map(Number);
+  const x = p(a),
+    y = p(b);
+  if (!x || !y) return 0;
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i]! < y[i]! ? -1 : 1;
+  return 0;
+}
+export function isManifest(m: unknown): m is OtaManifest {
+  const o = m as Record<string, unknown> | null;
+  return (
+    !!o &&
+    typeof o.version === 'string' &&
+    /^\d+\.\d+\.\d+$/.test(o.version) &&
+    typeof o.url === 'string' &&
+    o.url.startsWith(`${OTA_BASE}/`) &&
+    typeof o.sha256 === 'string' &&
+    /^[0-9a-f]{64}$/i.test(o.sha256) &&
+    typeof o.signature === 'string' &&
+    /^[0-9a-f]{128}$/i.test(o.signature)
+  );
+}
+const hex = (h: string) => Uint8Array.from(h.match(/../g) ?? [], b => parseInt(b, 16));
+ed.hashes.sha512Async = async m => new Uint8Array(await crypto.subtle.digest('SHA-512', m as BufferSource));
+/** The manifest must carry a valid Ed25519 signature from the key whose public half is compiled in; a compromised host cannot push code without it. */
+export async function verifyManifest(m: OtaManifest, publicKeyHex: string = OTA_PUBLIC_KEY): Promise<boolean> {
+  try {
+    return await ed.verifyAsync(hex(m.signature), new TextEncoder().encode(manifestPayload(m)), hex(publicKeyHex));
+  } catch {
+    return false;
+  }
+}
+/**
+ * What this install does with a verified manifest: `take` the bundle (newer than the running web version, built for native code at
+ * least as old as this binary, inside the rollout slice: `roll` is a stable 0–99 number stored on the device, never reported); or not,
+ * because it is `not-newer`, the install is `outside-rollout`, or it `needs-native`: a newer bundle this install would get, but only
+ * with a newer binary from the store (#426). The rollout comes first, so only installs the bundle is meant for are told to update.
+ */
+export type OtaVerdict = 'take' | 'not-newer' | 'outside-rollout' | 'needs-native';
+export function otaVerdict(m: OtaManifest, ctx: { webVersion: string; nativeVersion: string; roll: number }): OtaVerdict {
+  if (cmpVersion(m.version, ctx.webVersion) <= 0) return 'not-newer';
+  if (m.rolloutPercent !== undefined && ctx.roll >= m.rolloutPercent) return 'outside-rollout';
+  if (m.minNativeVersion && cmpVersion(ctx.nativeVersion, m.minNativeVersion) < 0) return 'needs-native';
+  return 'take';
+}
+/** Whether this install should take the bundle (otaVerdict). */
+export const shouldUpdate = (m: OtaManifest, ctx: { webVersion: string; nativeVersion: string; roll: number }): boolean =>
+  otaVerdict(m, ctx) === 'take';
+
+/** A newer bundle this install was offered but cannot run: the binary it needs. Kept across launches until the binary is updated. */
+export interface NativeUpdate {
+  /** The bundle's version. */
+  bundle: string;
+  /** The native version it needs. */
+  minNative: string;
+}
+/** The stored record, if this binary still needs the update: a record the binary now satisfies (updated from the store) is spent. */
+export function pendingNativeUpdate(raw: string | null, nativeVersion: string | null): NativeUpdate | null {
+  if (!raw || !nativeVersion) return null;
+  try {
+    const r = JSON.parse(raw) as Partial<NativeUpdate>;
+    if (typeof r.bundle !== 'string' || typeof r.minNative !== 'string') return null;
+    return cmpVersion(nativeVersion, r.minNative) < 0 ? { bundle: r.bundle, minNative: r.minNative } : null;
+  } catch {
+    return null;
+  }
+}
+
+const store = {
+  get: (k: string) => {
+    try {
+      return localStorage.getItem(k);
+    } catch {
+      return null;
+    }
+  },
+  set: (k: string, v: string) => {
+    try {
+      localStorage.setItem(k, v);
+    } catch {
+      /* private mode */
+    }
+  },
+};
+const NATIVE_UPDATE_KEY = 'ota.nativeUpdate';
+const NATIVE_UPDATE_DISMISSED_KEY = 'ota.nativeUpdate.dismissed';
+/**
+ * The update the person has not dismissed, if this binary needs one. Dismissing hides it until a bundle needs a newer binary than the
+ * dismissed one did: the note names the store update, not the bundle, so a newer bundle needing the same binary is no news. A record stays
+ * when a later check finds the install outside the rollout (a rollout pulled back): the binary is still behind what was published.
+ */
+export function nativeUpdateToShow(nativeVersion: string | null): NativeUpdate | null {
+  const u = pendingNativeUpdate(store.get(NATIVE_UPDATE_KEY), nativeVersion);
+  return u && store.get(NATIVE_UPDATE_DISMISSED_KEY) !== u.minNative ? u : null;
+}
+export const dismissNativeUpdate = (u: NativeUpdate) => store.set(NATIVE_UPDATE_DISMISSED_KEY, u.minNative);
+
+/**
+ * The app's store page, for the update note (#426). No country in the App Store link: Apple sends it to the person's own storefront, and
+ * on a device the system hands an apps.apple.com link to the App Store app. Google Play's page follows from the application id.
+ */
+export const APP_STORE_URL = 'https://apps.apple.com/app/id6838646580';
+export const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=org.hinoka.tpbus';
+export const storeUpdateLink = (platform: 'ios' | 'android') =>
+  platform === 'ios' ? { store: 'ios' as const, href: APP_STORE_URL } : { store: 'android' as const, href: PLAY_STORE_URL };
+
+export const getChannel = (): OtaChannel => (store.get('ota.channel') === 'beta' ? 'beta' : 'production');
+export const setChannel = (c: OtaChannel) => {
+  if (c !== getChannel()) store.set(NATIVE_UPDATE_KEY, ''); // another channel's bundle: its next check says what this one needs
+  store.set('ota.channel', c);
+};
+/** Stable 0–99 rollout bucket for this install. Missing, empty or invalid storage gets a fresh random bucket that is then saved (Number(null) is 0, which would put every fresh install inside any rollout). */
+export function rollBucket(read: () => string | null, write: (v: string) => void, rand: () => number = Math.random): number {
+  const raw = read(),
+    n = raw === null || raw.trim() === '' ? NaN : Number(raw);
+  if (Number.isInteger(n) && n >= 0 && n <= 99) return n;
+  const r = Math.min(99, Math.floor(rand() * 100));
+  write(String(r));
+  return r;
+}
+const roll = () =>
+  rollBucket(
+    () => store.get('ota.roll'),
+    v => store.set('ota.roll', v),
+  );
+
+/** At most one manifest request per install every few hours: keeps the host's request volume (and the user's data use) tiny however often the app is opened. */
+export const CHECK_EVERY_MS = 6 * 3600_000;
+export const isCheckDue = (last: number, now: number) => !(last > 0 && now >= last && now - last < CHECK_EVERY_MS);
+function checkDue(channel: OtaChannel, now: number): boolean {
+  const key = `ota.lastCheck.${channel}`;
+  if (!isCheckDue(Number(store.get(key)), now)) return false;
+  store.set(key, String(now));
+  return true;
+}
+
+/** The installed native binary's version (what the store shipped, not the OTA web bundle), or null off-device or if the updater is unavailable. */
+export async function nativeVersion(isNative: boolean): Promise<string | null> {
+  if (!isNative) return null;
+  try {
+    const { CapacitorUpdater } = await import('@capgo/capacitor-updater');
+    return (await CapacitorUpdater.getBuiltinVersion()).version || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Confirm startup, then check for a newer bundle. Call it only once the map is up and the stop index is loaded and on it: an OTA bundle that
+ *  never gets this far within `appReadyTimeout` (capacitor.config.json) is reverted by the updater, and one that does is kept for good. */
+export async function otaAppReady(webVersion: string, isNative: boolean, onNativeUpdate: () => void = () => {}): Promise<void> {
+  if (!isNative) return;
+  try {
+    const { CapacitorUpdater } = await import('@capgo/capacitor-updater');
+    await CapacitorUpdater.notifyAppReady();
+    const channel = getChannel();
+    if (!OTA_ENABLED || !checkDue(channel, Date.now())) return;
+    const res = await fetch(`${OTA_BASE}/${channel}/manifest.json`, { cache: 'no-store', signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) return;
+    const m: unknown = await res.json();
+    if (!isManifest(m) || !(await verifyManifest(m))) return;
+    const { version: nativeVersion } = await CapacitorUpdater.getBuiltinVersion();
+    const verdict = otaVerdict(m, { webVersion, nativeVersion, roll: roll() });
+    // The last compatible bundle stays (it is the one running); the person is told a store update brings the newer one (#426).
+    if (verdict === 'needs-native' && m.minNativeVersion)
+      store.set(NATIVE_UPDATE_KEY, JSON.stringify({ bundle: m.version, minNative: m.minNativeVersion }));
+    else if (verdict !== 'outside-rollout') store.set(NATIVE_UPDATE_KEY, ''); // no longer needed: the channel moved on, or the bundle is takeable
+    onNativeUpdate();
+    if (verdict !== 'take') return;
+    if (channel !== getChannel()) return;
+    const bundle = await CapacitorUpdater.download({ url: m.url, version: m.version, checksum: m.sha256 });
+    if (channel === getChannel()) await CapacitorUpdater.next({ id: bundle.id });
+  } catch (e) {
+    console.warn('[tpbus] ota:', String(e));
+  }
+}

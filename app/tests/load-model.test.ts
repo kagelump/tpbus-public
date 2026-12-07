@@ -1,0 +1,159 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+// @ts-expect-error plain .mjs script, no types
+import { etaPollInterval, feedsFrom, loadModel, perClientHour, sizesFrom } from '../scripts/load-lib.mjs';
+import assumptions from '../scripts/load-assumptions.json';
+import { MIN_DELAY_MS, SOURCE_PERIOD_MS, UNCHANGED_RETRY_MS } from '../src/data/poller';
+import { REUSE_MS } from '../src/data/eta-gate';
+import { TTL_MS } from '../src/data/cache';
+import { CHECK_EVERY_MS } from '../src/ota';
+import { DEFAULT_PERIOD_MS } from '../src/data/busfeeds/poller';
+import { A2_POLL_MS } from '../src/core/stop-events';
+import { FLEET_POLL_MS } from '../src/services/fleet';
+
+const c = assumptions.client;
+
+describe('client constants parity', () => {
+  it('mirrors the app’s polling constants, so the model cannot drift from the code', () => {
+    expect(c.MIN_DELAY_MS).toBe(MIN_DELAY_MS);
+    expect(c.SOURCE_PERIOD_MS).toBe(SOURCE_PERIOD_MS);
+    expect(c.UNCHANGED_RETRY_MS).toBe(UNCHANGED_RETRY_MS);
+    expect(c.REUSE_MS).toBe(REUSE_MS);
+    expect(c.TTL_MS).toBe(TTL_MS);
+    expect(c.CHECK_EVERY_MS).toBe(CHECK_EVERY_MS);
+    expect(c.BUS_POLL_MS).toBe(DEFAULT_PERIOD_MS);
+    // services/fleet polls the map's and the journey bar's GPS every FLEET_POLL_MS: it must be the same 15 s.
+    expect(FLEET_POLL_MS).toBe(c.BUS_POLL_MS);
+    const fleet = readFileSync(new URL('../src/services/fleet.ts', import.meta.url), 'utf8');
+    const periods = [...fleet.matchAll(/{ periodMs: (\w+),/g)].map(m => m[1]);
+    expect(periods.filter(p => p === 'FLEET_POLL_MS')).toHaveLength(2);
+    // The stop-event poller passes A2_POLL_MS; no other period is used.
+    expect(c.A2_POLL_MS).toBe(A2_POLL_MS);
+    expect(periods.filter(p => p !== 'FLEET_POLL_MS')).toEqual(['A2_POLL_MS']);
+  });
+});
+
+describe('etaPollInterval', () => {
+  it('follows the source clock: ~65 s after it, plus mean jitter, minus lag and half a source step', () => {
+    const r = etaPollInterval({ sourcePeriodS: 5, lagS: 3, c });
+    expect(r.intervalS).toBeCloseTo(65 + 2.5 - 3 - 2.5, 0);
+    expect(r.unchangedShare).toBe(0);
+  });
+  it('locks onto a 60 s source clock', () => {
+    const r = etaPollInterval({ sourcePeriodS: 60, lagS: 0, c });
+    expect(r.intervalS).toBeCloseTo(60, 0);
+    expect(r.pollsPerHour).toBeCloseTo(60, 0);
+  });
+  it('retries on the unchanged cadence when the source is slower than 65 s', () => {
+    const r = etaPollInterval({ sourcePeriodS: 120, lagS: 0, c });
+    expect(r.unchangedShare).toBeGreaterThan(0.5);
+    expect(r.intervalS).toBeLessThan(65);
+  });
+});
+
+const tiny = {
+  ...assumptions,
+  feeds: { etaSourcePeriodS: 60, gpsSourcePeriodS: 5, serverLagS: 0 },
+  http: { overheadBytes: 0, notModifiedBytes: 0 },
+  usage: {
+    sessionsPerDay: 1,
+    foregroundMinutesPerSession: 6,
+    twoCityShare: 0,
+    busesOnShare: 0,
+    warmTileShare: 1,
+    staticRefreshesPerDay: 1,
+    otaShare: 1,
+    otherWorkerRequestsPerDau: 0,
+    peakHourShare: 0.1,
+    a2Share: 0.5,
+  },
+  cloudflare: { freeRequestsPerDay: 100_000 },
+  dauScenarios: [1000, 50_000],
+};
+const sizes = {
+  tpeEta: 1000,
+  ntpcEta: 2000,
+  tpeGps: 100,
+  ntpcGps: 200,
+  tpeA2: 50,
+  ntpcA2: 40,
+  tpeStatic: 3000,
+  ntpcBlobStatic: 500,
+  proxyStatic: 700,
+  tilesColdBytes: 9000,
+  tilesWarmBytes: 0,
+  tileRequestsCold: 9,
+  tileRequestsWarm: 0,
+};
+
+describe('loadModel', () => {
+  it('hand-computed case: one 6-minute Taipei-only session a day', () => {
+    const m = loadModel(sizes, tiny, c);
+    // 60 s source clock -> one poll a minute: the opening poll + 6 more.
+    expect(m.perDau.etaPolls).toBeCloseTo(7, 1);
+    expect(m.perDau.tpeBlob.requests).toBeCloseTo(7 + 3, 1); // + GetStop, GetStopLocation, GetRoute
+    expect(m.perDau.tpeBlob.bytes).toBeCloseTo(7 * 1000 + 3000, -1);
+    expect(m.perDau.ntpcBlob.requests).toBe(1); // ntpcbus/GetRoute with the static refresh
+    expect(m.perDau.worker.requests).toBe(3); // /ntpc/routes, /ntpc/stops, one OTA manifest
+    expect(m.perDau.tiles.bytes).toBe(0);
+    expect(m.quotaDau).toBe(33_333);
+    expect(m.scenarios[0]!.workerRequestsPerDay).toBe(3000);
+    expect(m.scenarios[1]!.workerQuotaShare).toBeCloseTo(1.5, 6);
+  });
+  it('OTA checks are capped at one per CHECK_EVERY_MS and static refreshes at one per TTL', () => {
+    const m = loadModel(sizes, { ...tiny, usage: { ...tiny.usage, sessionsPerDay: 10, staticRefreshesPerDay: 5 } }, c);
+    expect(m.perDau.worker.requests).toBe(2 * 1 + 4);
+  });
+  it('per-client hour: a two-city stop doubles requests but not radio wakes; buses at 15 s are 240 polls/h per city', () => {
+    const h = perClientHour(sizes, tiny, c);
+    expect(h.views.stopBoth.requests).toBeCloseTo(2 * h.views.stopTpe.requests, 6);
+    expect(h.views.stopBoth.wakes).toBe(h.views.stopTpe.wakes);
+    expect(h.views.busesTpe.requests).toBe(240);
+    expect(h.views.busesBoth.requests).toBe(480);
+    expect(h.views.routeA2).toMatchObject({ requests: 240, bytes: 240 * 50, wakes: 0 });
+  });
+  it('stop events: polled for a2Share of the bus-on time, from the route’s city (New Taipei for twoCityShare of it)', () => {
+    const off = loadModel(sizes, { ...tiny, usage: { ...tiny.usage, busesOnShare: 1, a2Share: 0 } }, c);
+    const on = loadModel(sizes, { ...tiny, usage: { ...tiny.usage, busesOnShare: 1, twoCityShare: 0.25 } }, c);
+    const base = loadModel(sizes, { ...tiny, usage: { ...tiny.usage, busesOnShare: 1, twoCityShare: 0.25, a2Share: 0 } }, c);
+    expect(off.perDau.a2Polls).toBe(0);
+    // A 6-minute session at 15 s is 24 polls; half of them with stop events.
+    expect(on.perDau.a2Polls).toBeCloseTo(12, 6);
+    expect(on.perDau.tpeBlob.requests - base.perDau.tpeBlob.requests).toBeCloseTo(0.75 * 12, 6);
+    expect(on.perDau.tpeBlob.bytes - base.perDau.tpeBlob.bytes).toBeCloseTo(0.75 * 12 * 50, 6);
+    expect(on.perDau.ntpcBlob.requests - base.perDau.ntpcBlob.requests).toBeCloseTo(0.25 * 12, 6);
+    expect(on.perDau.ntpcBlob.bytes - base.perDau.ntpcBlob.bytes).toBeCloseTo(0.25 * 12 * 40, 6);
+  });
+});
+
+describe('inputs from script outputs', () => {
+  it('takes sizes from feed_health, probe and session JSON, else the fallback', () => {
+    const health = {
+      feeds: [
+        { provider: 'tp', feed: 'eta', gz_bytes: { p50: 111 } },
+        { provider: 'tp', feed: 'stop', gz_bytes: { p50: 10 } },
+        { provider: 'tp', feed: 'stoploc', gz_bytes: { p50: 20 } },
+        { provider: 'tp', feed: 'route', gz_bytes: { p50: 30 } },
+        { provider: 'ntpc', feed: 'a2', gz_bytes: { p50: 44 } },
+      ],
+    };
+    const probe = { dynamic: [{ key: 'tpe/gps', gzBytes: { p50: 222 }, clockStepS: { p50: 5 }, serverLagS: { p50: 2 } }] };
+    const session = {
+      runs: [
+        { label: 'cold', byPhase: { total: { 'ofm-tiles': { requests: 50, bytes: 5000 }, proxy: { requests: 2, bytes: 90 } } } },
+        { label: 'warm', byPhase: { total: {} } },
+      ],
+    };
+    const s = sizesFrom({ health, probe, session }, sizes);
+    expect(s.tpeEta).toBe(111);
+    expect(s.tpeStatic).toBe(60);
+    expect(s.tpeGps).toBe(222);
+    expect(s.ntpcA2).toBe(44);
+    expect(s.tpeA2).toBe(50);
+    expect(s.ntpcEta).toBe(2000);
+    expect(s.tilesColdBytes).toBe(5000);
+    expect(s.tileRequestsWarm).toBe(0);
+    expect(s.proxyStatic).toBe(90);
+    expect(feedsFrom(probe, tiny.feeds)).toEqual({ etaSourcePeriodS: 60, gpsSourcePeriodS: 5, serverLagS: 0 });
+  });
+});

@@ -1,0 +1,36 @@
+// Presentation tokens (docs/architecture/map-presentation.md#tokens): the constants both map backends must agree on, in one place.
+// Refactor Phase 0 step 0.6. The GL JS layers (ui/) and the native host (renderers/) import these instead of keeping copies. For the Swift
+// and Kotlin renderers' own copies (BusTrack.staleGrey/approach, LaneStyle.fadeLenM, NativeRendererController.paletteHex) the file
+// tests/fixtures/renderer/tokens.json is generated from this one (`npm run build:tokens`); their tests adopt it with the next native
+// change, since a test under native/, ios/ or android/ changes the native fingerprint and so needs a store release.
+// core/ cannot import presentation/, so its copies (ride-banner, bus-box) and the tuned lane defaults (ui/tune.ts)
+// are pinned to these by tests/tokens.test.ts instead.
+import { NEXT_BUS } from '../core/prediction/policy';
+import { PALS } from '../core/theme';
+import { DEFAULT_APPEARANCE_TOKENS } from '../renderer-api/config';
+
+export const TOKENS = {
+  /** Bumped when a token is renamed or its meaning changes (the fixture's readers check it). */
+  version: 1,
+  bus: {
+    /** A bus not heard from for longer than this is drawn grey: kept, but not vouched for. */
+    staleAfterS: 60,
+    staleGreyHex: '#8d939b',
+    /** The followed bus and the road ahead of it (the renderer contract's appearance token). */
+    approachHex: DEFAULT_APPEARANCE_TOKENS.approachColorHex,
+  },
+  lane: {
+    /** Lanes are drawn this far from the stop, fading out along it (the web map's `fadeLen` default; iOS LaneStyle.fadeLenM). */
+    fadeLenM: 180,
+    /** The boarding bay's length back along the approach (the web map's `bayLen` default). */
+    bayM: 16,
+  },
+  stop: {
+    /** A bus within this many metres of a stop is at it (the predictor's next-bus rule). */
+    atStopM: NEXT_BUS.atStopM,
+  },
+  /** The boarding sides' colours, by side index (core/theme.ts PALS, the `c` of each). */
+  palette: PALS.map(p => p.c),
+} as const;
+
+export type PresentationTokens = typeof TOKENS;

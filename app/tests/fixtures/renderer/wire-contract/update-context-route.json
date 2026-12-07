@@ -1,0 +1,131 @@
+{
+  "protocolVersion": 1,
+  "kind": "update",
+  "generation": 3,
+  "transaction": {
+    "generation": 3,
+    "revision": 2,
+    "contextEpoch": 6,
+    "replace": {
+      "context": {
+        "routes": [
+          {
+            "id": "tpe:R10443:0~0",
+            "routeId": "tpe:R10443",
+            "direction": 0,
+            "points": [],
+            "approximate": false,
+            "shape": {
+              "key": "tpe:R10443:0",
+              "token": "f75bcb7d",
+              "fromVertex": 0,
+              "toVertex": 1
+            }
+          }
+        ],
+        "stops": [
+          {
+            "placeId": "tpe:place-1001",
+            "locationId": "tpe:loc-2001",
+            "coordinate": [
+              121.5172,
+              25.0477
+            ],
+            "label": "臺北車站",
+            "role": "focused",
+            "selected": true,
+            "routeOccurrence": {
+              "routeId": "tpe:R10443",
+              "direction": 0,
+              "occurrence": 0,
+              "isSelected": true,
+              "isTerminal": true
+            }
+          },
+          {
+            "placeId": "tpe:place-1002",
+            "locationId": "tpe:loc-2003",
+            "coordinate": [
+              121.518,
+              25.0479
+            ],
+            "label": "中山堂",
+            "role": "relevant",
+            "routeOccurrence": {
+              "routeId": "tpe:R10443",
+              "direction": 0,
+              "occurrence": 1,
+              "isLoop": true,
+              "isRideDestination": true
+            }
+          },
+          {
+            "placeId": "tpe:place-1003",
+            "locationId": "tpe:loc-2004",
+            "coordinate": [
+              121.5185,
+              25.0481
+            ],
+            "label": "西門",
+            "role": "context",
+            "routeOccurrence": {
+              "routeId": "tpe:R10443",
+              "direction": 0,
+              "occurrence": 2,
+              "isContext": true
+            }
+          }
+        ],
+        "highlights": [
+          {
+            "id": "next-bus",
+            "kind": "nextBus",
+            "points": [
+              [
+                121.5176,
+                25.0478
+              ],
+              [
+                121.5172,
+                25.0477
+              ]
+            ]
+          }
+        ],
+        "callouts": [
+          {
+            "id": "route-stop:0",
+            "kind": "routeStop",
+            "anchor": [
+              121.5172,
+              25.0477
+            ],
+            "text": "臺北車站",
+            "emphasis": "selected",
+            "priority": 8,
+            "leader": false,
+            "target": {
+              "kind": "routeStop",
+              "routeId": "tpe:R10443",
+              "direction": 0,
+              "occurrence": 0,
+              "locationId": "tpe:loc-2001"
+            }
+          },
+          {
+            "id": "terminus:0",
+            "kind": "terminus",
+            "anchor": [
+              121.518,
+              25.0479
+            ],
+            "text": "終點 中山堂",
+            "emphasis": "normal",
+            "priority": 6,
+            "leader": false
+          }
+        ]
+      }
+    }
+  }
+}

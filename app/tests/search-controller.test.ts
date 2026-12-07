@@ -1,0 +1,196 @@
+// @vitest-environment happy-dom
+// The first controller test on a DOM (happy-dom): ui/ controllers extracted from main.ts take their elements and callbacks through
+// a Deps interface, so they can be driven here without the app or a map (#333).
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseStatic, type Feed, type RawLoc, type RawRoute, type RawStop } from '../src/data/taipei-parse';
+import { groupPlaces } from '../src/core/group';
+import type { AnalyticsEvent } from '../src/analytics';
+import { buildSearchIndex, type SearchHit } from '../src/core/search';
+import { SearchController, SEARCH_INPUT_DEBOUNCE_MS, type SearchControllerDeps } from '../src/ui/search-controller';
+
+// A path, not new URL(…, import.meta.url): under happy-dom the global URL is the DOM's.
+const fixtures = join(dirname(fileURLToPath(import.meta.url)), '../fixtures');
+const f = <T>(n: string) => JSON.parse(readFileSync(join(fixtures, `${n}.json`), 'utf8')) as Feed<T>;
+const idx = parseStatic(f<RawLoc>('GetStopLocation'), f<RawStop>('GetStop'), f<RawRoute>('GetRoute'), 0);
+const si = buildSearchIndex(idx, groupPlaces(Object.values(idx.locations)));
+
+function setup(over: Partial<SearchControllerDeps> = {}) {
+  document.body.innerHTML = '<input id="q"><ul id="results" hidden></ul><div id="status"></div>';
+  const calls = { open: 0, enter: 0, escape: [] as boolean[], chosen: [] as SearchHit[], marks: [] as (string[] | null)[] };
+  const d: SearchControllerDeps = {
+    input: document.getElementById('q') as HTMLInputElement,
+    results: document.getElementById('results')!,
+    status: document.getElementById('status')!,
+    index: () => si,
+    lang: () => 'zh-Hant',
+    dataLoaded: () => true,
+    dataReady: Promise.resolve(),
+    setMapContext: ids => calls.marks.push(ids),
+    onOpen: () => calls.open++,
+    enterNavigation: () => calls.enter++,
+    choose: h => calls.chosen.push(h),
+    escape: focusInput => calls.escape.push(focusInput),
+    onScroll: () => {},
+    ...over,
+  };
+  return { ctl: new SearchController(d), d, calls };
+}
+const type = (input: HTMLInputElement, text: string) => {
+  input.value = text;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+};
+const key = (el: HTMLElement, k: string) => el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+
+describe('SearchController', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('debounces typing, then opens the list, marks the hits on the map and enters Search as a destination', () => {
+    const { ctl, d, calls } = setup();
+    type(d.input, '信義敦化');
+    expect(d.results.hidden).toBe(true);
+    vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+    expect(ctl.isOpen).toBe(true);
+    expect(d.input.getAttribute('aria-expanded')).toBe('true');
+    expect(d.results.querySelectorAll('.search-hit').length).toBe(ctl.hits.length);
+    expect(ctl.hits[0]!.label).toContain('信義敦化');
+    expect(calls.marks.at(-1)!.length).toBeGreaterThan(0);
+    expect(calls.enter).toBe(1);
+    expect(d.status.textContent).not.toBe('');
+  });
+
+  it('Enter chooses the first hit; a click chooses the hit clicked', () => {
+    const { ctl, d, calls } = setup();
+    type(d.input, '信義');
+    key(d.input, 'Enter');
+    expect(calls.chosen[0]).toBe(ctl.hits[0]);
+    const second = d.results.querySelectorAll<HTMLButtonElement>('.search-hit')[1]!;
+    second.click();
+    expect(calls.chosen[1]).toBe(ctl.hits[1]);
+  });
+
+  it('Escape inside the debounce closes nothing and lets no pending search reopen the list', () => {
+    const { ctl, d, calls } = setup();
+    type(d.input, '信義');
+    key(d.input, 'Escape');
+    expect(calls.escape).toEqual([false]);
+    expect(ctl.dismiss()).toBe(false); // the list was never opened
+    vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS * 2);
+    expect(ctl.isOpen).toBe(false);
+    expect(calls.enter).toBe(0);
+  });
+
+  it('Home, Locate or the menu inside the debounce (closeTransient, main.ts closeSearchForAction) lets no pending search reopen', () => {
+    const { ctl, d, calls } = setup();
+    type(d.input, '信義');
+    vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS / 2);
+    ctl.closeTransient();
+    vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS * 2);
+    expect(ctl.isOpen).toBe(false);
+    expect(d.results.hidden).toBe(true);
+    expect(calls.enter).toBe(0);
+    expect(calls.marks.at(-1) ?? null).toBeNull();
+  });
+
+  it('dismiss closes an open list, clears the map marks and the live region', () => {
+    const { ctl, d, calls } = setup();
+    type(d.input, '信義');
+    vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+    expect(ctl.dismiss()).toBe(true);
+    expect(ctl.isOpen).toBe(false);
+    expect(calls.marks.at(-1)).toBeNull();
+    expect(d.status.textContent).toBe('');
+  });
+
+  it('a query typed before the stop data arrives says it is loading, then searches when the data is in', async () => {
+    let loaded = false,
+      ready!: () => void;
+    const { ctl, d, calls } = setup({ dataLoaded: () => loaded, dataReady: new Promise<void>(r => (ready = r)) });
+    type(d.input, '信義');
+    vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+    expect(d.results.querySelector('.search-loading')).not.toBeNull();
+    expect(calls.enter).toBe(0);
+    loaded = true;
+    ready();
+    await vi.runAllTimersAsync();
+    expect(d.results.querySelector('.search-loading')).toBeNull();
+    expect(ctl.hits.length).toBeGreaterThan(0);
+    expect(calls.enter).toBe(1);
+  });
+
+  it('an emptied query closes the list and clears the map marks (main.ts enterSearchNavigation ignores the empty query)', () => {
+    const { ctl, d, calls } = setup();
+    type(d.input, '信義');
+    vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+    type(d.input, '   ');
+    vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+    expect(ctl.isOpen).toBe(false);
+    expect(ctl.hits).toEqual([]);
+    expect(calls.marks.at(-1)).toBeNull();
+    expect(d.status.textContent).toBe('');
+  });
+  it('reports one start, one of each settled outcome, and one abandonment, with no query text', () => {
+    const events: AnalyticsEvent[] = [];
+    const { ctl, d } = setup({ analytics: { track: event => events.push(event) } });
+    d.input.value = '恢復的搜尋';
+    ctl.render();
+    ctl.show();
+    expect(events).toEqual([]);
+
+    type(d.input, '不存在的搜尋嘗試 𠮷');
+    vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+    ctl.show();
+    d.input.value = '信義敦化';
+    ctl.showFromKeypad(); // the same attempt keeps its original input mode
+    ctl.render();
+    ctl.show();
+    ctl.closeTransient();
+    ctl.closeTransient();
+    expect(events).toEqual([
+      { name: 'search_started', properties: { mode: 'text' } },
+      { name: 'search_no_results', properties: { mode: 'text' } },
+      { name: 'search_results_shown', properties: { mode: 'text' } },
+      { name: 'search_abandoned', properties: { mode: 'text' } },
+    ]);
+  });
+
+  it('counts a keypad attempt and never calls a chosen hit abandoned', () => {
+    const events: AnalyticsEvent[] = [];
+    const { ctl, d, calls } = setup({ analytics: { track: event => events.push(event) } });
+    d.input.value = '信義敦化';
+    ctl.showFromKeypad();
+    key(d.input, 'Enter');
+    expect(calls.chosen.length).toBe(1);
+    ctl.closeTransient();
+    expect(events).toEqual([
+      { name: 'search_started', properties: { mode: 'route_keypad' } },
+      { name: 'search_results_shown', properties: { mode: 'route_keypad' } },
+    ]);
+  });
+
+  it('does not report an outcome for a dismissed attempt that was waiting for stop data', async () => {
+    const events: AnalyticsEvent[] = [];
+    let loaded = false,
+      ready!: () => void;
+    const { ctl, d } = setup({
+      analytics: { track: event => events.push(event) },
+      dataLoaded: () => loaded,
+      dataReady: new Promise<void>(resolve => {
+        ready = resolve;
+      }),
+    });
+    type(d.input, '信義敦化');
+    vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+    expect(ctl.dismiss()).toBe(true);
+    loaded = true;
+    ready();
+    await vi.runAllTimersAsync();
+    expect(events).toEqual([
+      { name: 'search_started', properties: { mode: 'text' } },
+      { name: 'search_abandoned', properties: { mode: 'text' } },
+    ]);
+  });
+});

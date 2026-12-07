@@ -1,0 +1,3 @@
+"NSLocationWhenInUseUsageDescription" = "用于显示附近公交站，并在您开启到站通知后，即使屏幕锁定也能在到站前通知您。位置数据仅保存在设备上。";
+"NSLocationAlwaysAndWhenInUseUsageDescription" = "用于显示您附近的公交站牌（位置不会上传或储存）";
+"CFBundleDisplayName" = "搭巴啦！";

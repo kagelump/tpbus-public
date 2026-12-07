@@ -1,0 +1,213 @@
+import { describe, it, expect } from 'vitest';
+import { NEARBY_MAX_RADIUS_M, NEARBY_RADIUS_M, type NearbyResult } from '../src/core/nearby';
+import { FIX_STALE_MS, failureRepeat, nearbyWithin, youDot } from '../src/features/location/model';
+import { NEARBY_WATCHDOG_MS, NearbyController, type NearbyDeps } from '../src/features/location/nearby';
+import type { HintView } from '../src/ui/nearby';
+import type { DeviceFix } from '../src/ports/location';
+
+const res = (o: Partial<NearbyResult>): NearbyResult => ({
+  status: 'ok',
+  radiusM: NEARBY_RADIUS_M,
+  limit: 8,
+  items: [],
+  nearestM: null,
+  nearestIndexedM: null,
+  ...o,
+});
+const item = {} as NearbyResult['items'][number];
+const fix = (o: Partial<DeviceFix> = {}): DeviceFix =>
+  ({ lat: 25.04, lon: 121.51, accuracyM: 30, takenAt: 0, source: 'request', ...o }) as DeviceFix;
+
+describe('features/location model', () => {
+  it('counts a repeated failure', () => {
+    expect(failureRepeat(null, 0, 'denied')).toBe(0);
+    expect(failureRepeat('denied', 0, 'denied')).toBe(1);
+    expect(failureRepeat('denied', 3, 'timeout')).toBe(0);
+  });
+
+  it('widens once when nothing is near but a stop is within reach', () => {
+    const asked: number[] = [];
+    const find = (r: number) => (
+      asked.push(r),
+      r === NEARBY_MAX_RADIUS_M ? res({ items: [item] }) : res({ status: 'none', nearestIndexedM: 1200 })
+    );
+    expect(nearbyWithin(find, NEARBY_RADIUS_M)).toMatchObject({ radiusM: NEARBY_MAX_RADIUS_M, result: { items: [item] } });
+    expect(asked).toEqual([NEARBY_RADIUS_M, NEARBY_MAX_RADIUS_M]);
+    const far = res({ status: 'outside', nearestIndexedM: NEARBY_MAX_RADIUS_M + 1 });
+    expect(nearbyWithin(() => far, NEARBY_RADIUS_M)).toEqual({ result: far, radiusM: NEARBY_RADIUS_M });
+    const invalid = res({ status: 'invalid-origin', nearestIndexedM: 1200 });
+    expect(nearbyWithin(() => invalid, NEARBY_RADIUS_M)).toEqual({ result: invalid, radiusM: NEARBY_RADIUS_M });
+  });
+
+  it('shows the live fix over the search origin, provisional when saved or old', () => {
+    const origin = { lat: 1, lon: 2 };
+    expect(youDot({ live: null, fix: null, origin: null, originAccuracyM: null, now: 0 })).toBeNull();
+    expect(youDot({ live: null, fix: null, origin, originAccuracyM: 50, now: 0 })).toEqual({ lonLat: [2, 1], accuracyM: 50, stale: false });
+    const f = { lat: 3, lon: 4, accuracy: 10, at: 0 };
+    expect(youDot({ live: { source: 'watch', takenAt: 0 }, fix: f, origin, originAccuracyM: 50, now: FIX_STALE_MS })).toEqual({
+      lonLat: [4, 3],
+      accuracyM: 10,
+      stale: false,
+    });
+    expect(youDot({ live: { source: 'watch', takenAt: 0 }, fix: f, origin, originAccuracyM: 50, now: FIX_STALE_MS + 1 })?.stale).toBe(true);
+    expect(youDot({ live: { source: 'saved', takenAt: 0 }, fix: f, origin, originAccuracyM: 50, now: 0 })?.stale).toBe(true);
+  });
+});
+
+function setup(over: Partial<NearbyDeps> = {}) {
+  const calls: string[] = [];
+  let answer: { ok: (f: DeviceFix) => void; fail: (e: unknown) => void } | null = null;
+  const timers: (() => void)[] = [];
+  let hintFocus = false;
+  const deps: NearbyDeps = {
+    view: {
+      show: (v: HintView | null, a: boolean) =>
+        calls.push(`hint ${v ? `${v.kind}${v.kind === 'error' ? ` ${v.reason} ${v.repeat}` : ''}` : 'none'}${a ? '' : ' quiet'}`),
+      busy: on => calls.push(`busy ${on}`),
+      hasFocus: () => hintFocus,
+      focusAction: () => calls.push('focus action'),
+    },
+    lang: () => 'en',
+    native: () => false,
+    supported: () => true,
+    request: purpose => (calls.push(`request ${purpose}`), new Promise((ok, fail) => (answer = { ok, fail }))),
+    find: () => res({ items: [item] }),
+    afterData: () => false,
+    inRoute: () => false,
+    leave: () => calls.push('leave'),
+    afterClear: () => calls.push('after clear'),
+    centre: o => calls.push(`centre ${o.lat},${o.lon}`),
+    routeLocated: f => calls.push(`route located ${f.lat}`),
+    paintYou: () => calls.push('you'),
+    clearStopsContext: () => calls.push('stops'),
+    syncHome: () => calls.push('home'),
+    forceHomeOrigin: o => calls.push(`origin ${o.accuracy}`),
+    announce: t => calls.push(`say ${t}`),
+    toast: t => calls.push(`toast ${t}`),
+    timer: (ms, f) => {
+      expect(ms).toBe(NEARBY_WATCHDOG_MS);
+      timers.push(f);
+      return () => calls.push('cancel');
+    },
+    ...over,
+  };
+  return {
+    ctl: new NearbyController(deps),
+    calls,
+    answer: () => answer!,
+    timers,
+    focusHint: (f: boolean) => (hintFocus = f),
+  };
+}
+const flush = () => new Promise(r => setTimeout(r));
+
+describe('NearbyController', () => {
+  it('◎ leaves, clears, asks, then ranks and recentres', async () => {
+    const { ctl, calls, answer } = setup();
+    ctl.locate();
+    expect(calls).toEqual([
+      'leave',
+      'you',
+      'busy false',
+      'stops',
+      'hint none',
+      'after clear',
+      'busy true',
+      'home',
+      'say Getting your location…',
+      'request nearby',
+    ]);
+    expect(ctl.pending).toBe(true);
+    ctl.locate(); // a second press while pending does nothing
+    expect(calls.filter(c => c === 'request nearby')).toHaveLength(1);
+    calls.length = 0;
+    answer().ok(fix());
+    await flush();
+    expect(calls.slice(0, -1)).toEqual(['cancel', 'busy false', 'origin 30', 'home', 'you', 'centre 25.04,121.51', 'hint none']);
+    expect(calls.at(-1)).toMatch(/^say 1 nearby/);
+    expect([ctl.pending, ctl.origin, ctl.accuracy]).toEqual([false, { lat: 25.04, lon: 121.51 }, 30]);
+  });
+
+  it('a miss gets a toast and no recentre; a stale answer is dropped', async () => {
+    const { ctl, calls, answer } = setup({ find: () => res({ status: 'none' }) });
+    ctl.locate();
+    const first = answer();
+    ctl.clear(); // ✕ before the fix came
+    calls.length = 0;
+    first.ok(fix());
+    await flush();
+    expect(calls).toEqual(['cancel']);
+    ctl.locate();
+    calls.length = 0;
+    answer().ok(fix());
+    await flush();
+    expect(calls.some(c => c.startsWith('centre'))).toBe(false);
+    expect(calls.filter(c => c.startsWith('toast'))).toHaveLength(1);
+  });
+
+  it('failures: the hint, its repeat count, focus on a retry from the hint, the watchdog', async () => {
+    const { ctl, calls, answer, timers, focusHint } = setup();
+    ctl.locate();
+    answer().fail({ code: 1 });
+    await flush();
+    expect(calls).toContain('hint error denied 0');
+    expect(ctl.lastFailure).toBe('denied');
+    focusHint(true);
+    ctl.locate(); // clears the failure first
+    answer().fail({ code: 1 });
+    await flush();
+    expect(calls.slice(-2)).toEqual(['hint error denied 0', 'focus action']);
+    ctl.locate();
+    timers.at(-1)!();
+    expect(calls.slice(-2)).toEqual(['hint error timeout 0', 'focus action']);
+    expect(ctl.pending).toBe(false);
+  });
+
+  it('unsupported, invalid and unloaded data', async () => {
+    let retry: (() => void) | null = null;
+    const a = setup({ afterData: r => ((retry = r), true) });
+    a.ctl.locate();
+    expect(a.calls).toEqual([]);
+    expect(retry).not.toBeNull();
+    const b = setup({ supported: () => false });
+    b.ctl.locate();
+    expect(b.calls.slice(-1)).toEqual(['hint error unsupported 0']);
+    const c = setup();
+    c.ctl.locate();
+    c.answer().ok(fix({ lat: NaN }));
+    await flush();
+    expect(c.calls.slice(-1)).toEqual(['hint error invalid 0']);
+  });
+
+  it('on a route ◎ only moves the map, and an error is a toast', async () => {
+    const { ctl, calls, answer } = setup({ inRoute: () => true });
+    ctl.locate();
+    expect(calls).toEqual(['busy true', 'say Getting your location…', 'request locate']);
+    answer().ok(fix());
+    await flush();
+    expect(calls.slice(-2)).toEqual(['busy false', 'route located 25.04']);
+    ctl.locateInRoute();
+    answer().fail({ code: 3 });
+    await flush();
+    expect(calls.at(-1)).toMatch(/^toast /);
+    expect(ctl.hint).toBeNull();
+  });
+
+  it('the hint ✕ and a language change', async () => {
+    const { ctl, calls, answer } = setup();
+    ctl.locate();
+    answer().fail({ code: 1 });
+    await flush();
+    calls.length = 0;
+    ctl.relocalize();
+    expect(calls).toEqual(['hint error denied 0 quiet']);
+    ctl.closeHint();
+    expect(calls.slice(1)).toEqual(['hint none', 'you', 'stops']);
+    ctl.locate();
+    calls.length = 0;
+    ctl.relocalize();
+    expect(calls).toEqual(['say Getting your location…']);
+    ctl.closeHint(); // a request in flight: cleared
+    expect(ctl.pending).toBe(false);
+  });
+});

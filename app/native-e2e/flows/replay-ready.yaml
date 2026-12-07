@@ -1,0 +1,13 @@
+# The replay build (the live data path, from the runner's replay server), started by the runner (flows.mjs phases: on Android new
+# connections to the replay server wait while a Maestro session runs, so the app's requests are made before this phase). Wait until
+# the stop data is in: the nearby panel lists stops around the simulated position.
+appId: org.hinoka.tpbus
+name: replay-ready
+---
+- extendedWaitUntil:
+    visible: '.*min walk.*'
+    timeout: 90000
+- assertVisible: 'Show nearby stops'
+- waitForAnimationToEnd:
+    timeout: 15000
+- takeScreenshot: map-replay-ready

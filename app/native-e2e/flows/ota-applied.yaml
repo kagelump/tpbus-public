@@ -1,0 +1,27 @@
+# The newer OTA bundle was downloaded and set as next (runner phase). The updater switches to it when the app goes to the background,
+# as a rider leaving the app does before the system ends it; then a restart runs it (About names its version). After the next restart
+# it still runs, and once more after staying up past the updater's appReadyTimeout (30 s, when it rolls back a bundle that never called
+# notifyAppReady): so it confirmed itself and was not rolled back.
+appId: org.hinoka.tpbus
+name: ota-applied
+---
+- pressKey: Home
+- waitForAnimationToEnd:
+    timeout: 5000
+- runFlow:
+    file: ota-restart.yaml
+    env:
+      VERSION: ${OTA_VERSION}
+- runFlow:
+    file: ota-restart.yaml
+    env:
+      VERSION: ${OTA_VERSION}
+# Stay up past appReadyTimeout (nothing waited for is ever shown), then restart and check the version again.
+- extendedWaitUntil:
+    visible: 'replay: never shown'
+    timeout: 35000
+    optional: true
+- runFlow:
+    file: ota-restart.yaml
+    env:
+      VERSION: ${OTA_VERSION}

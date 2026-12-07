@@ -1,0 +1,175 @@
+{
+  "protocolVersion": 1,
+  "kind": "update",
+  "generation": 3,
+  "transaction": {
+    "generation": 3,
+    "revision": 1,
+    "contextEpoch": 5,
+    "replace": {
+      "context": {
+        "routes": [
+          {
+            "id": "tpe:R10443:0~0",
+            "routeId": "tpe:R10443",
+            "direction": 0,
+            "points": [],
+            "approximate": false,
+            "opacity": 0.85,
+            "shape": {
+              "key": "tpe:R10443:0",
+              "token": "f75bcb7d",
+              "fromVertex": 0,
+              "toVertex": 2
+            }
+          },
+          {
+            "id": "tpe:R10443:0~branch",
+            "routeId": "tpe:R10443",
+            "direction": 0,
+            "points": [
+              [
+                121.5189,
+                25.0482
+              ],
+              [
+                121.5195,
+                25.049
+              ]
+            ],
+            "approximate": false,
+            "branch": true
+          }
+        ],
+        "stops": [
+          {
+            "placeId": "tpe:place-1001",
+            "locationId": "tpe:loc-2001",
+            "coordinate": [
+              121.5172,
+              25.0477
+            ],
+            "label": "臺北車站",
+            "secondaryLabel": "Taipei Main Station",
+            "role": "focused",
+            "weight": 1,
+            "bearingDeg": 92,
+            "colorIndex": 0,
+            "selected": true,
+            "glow": true
+          },
+          {
+            "placeId": "tpe:place-1001",
+            "locationId": "tpe:loc-2002",
+            "coordinate": [
+              121.5174,
+              25.0481
+            ],
+            "label": "臺北車站",
+            "role": "relevant",
+            "weight": 0.6,
+            "bearingDeg": 272,
+            "colorIndex": 1
+          },
+          {
+            "placeId": "ntpc:place-77",
+            "locationId": "ntpc:loc-88",
+            "coordinate": [
+              121.5162,
+              25.0466
+            ],
+            "label": "北門",
+            "role": "context"
+          }
+        ],
+        "highlights": [
+          {
+            "id": "board:tpe:loc-2001",
+            "kind": "boardingArea",
+            "points": [
+              [
+                121.5171,
+                25.0477
+              ],
+              [
+                121.5173,
+                25.0477
+              ]
+            ],
+            "polygon": [
+              [
+                121.5171,
+                25.0476
+              ],
+              [
+                121.5173,
+                25.0476
+              ],
+              [
+                121.5173,
+                25.0478
+              ],
+              [
+                121.5171,
+                25.0478
+              ]
+            ],
+            "colorIndex": 0,
+            "selected": true
+          },
+          {
+            "id": "lane:tpe:loc-2001",
+            "kind": "lane",
+            "points": [
+              [
+                121.5165,
+                25.0477
+              ],
+              [
+                121.5171,
+                25.0477
+              ]
+            ],
+            "colorIndex": 0,
+            "towardStart": true,
+            "widthMetres": 4.5
+          }
+        ],
+        "callouts": [
+          {
+            "id": "side:tpe:loc-2001",
+            "kind": "boardingSide",
+            "anchor": [
+              121.5172,
+              25.0477
+            ],
+            "text": "往 松山",
+            "secondaryText": "To Songshan",
+            "colorIndex": 0,
+            "emphasis": "selected",
+            "priority": 10,
+            "leader": false,
+            "target": {
+              "kind": "stop",
+              "placeId": "tpe:place-1001",
+              "locationId": "tpe:loc-2001"
+            }
+          },
+          {
+            "id": "side:tpe:loc-2002",
+            "kind": "boardingSide",
+            "anchor": [
+              121.5174,
+              25.0481
+            ],
+            "text": "往 板橋",
+            "colorIndex": 1,
+            "emphasis": "muted",
+            "priority": 4,
+            "leader": true
+          }
+        ]
+      }
+    }
+  }
+}

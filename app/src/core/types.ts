@@ -1,0 +1,174 @@
+// Renderer-agnostic domain contracts. Everything here is JSON-serialisable (IndexedDB / Worker safe).
+/** The one spelling of a city (ports/); every other city type is an alias of it. */
+export type { City } from '../ports';
+import type { City } from '../ports';
+/** Namespaced ids, e.g. `tpe:1234`; never numbers, never joined by name. */
+export type Id = string;
+export type Direction = 0 | 1; // 0 = toward route destination (去程), 1 = toward route departure (返程)
+
+/** A physical boarding place (one side of a street). The identity the product saves. Never joined by name. */
+export interface StopLocation {
+  id: Id;
+  synthetic?: boolean;
+  name: string;
+  address: string;
+  lat: number;
+  lon: number;
+  bearing: string;
+  /** English name joined from GetStop by the exact stopLocationId (GetStopLocation has none). Optional for old caches. */
+  nameEn?: string;
+}
+
+/** Service window published for ONE direction. Absent fields mean the source did not provide them. */
+export interface RouteService {
+  /** First/last departure clock for this direction, normalised to HH:mm when parseable. */
+  first: string | null;
+  last: string | null;
+  /** Raw peak/off-peak headways, e.g. "0508" = 5–8 minutes. */
+  peakHeadway: string | null;
+  offPeakHeadway: string | null;
+  /** Source frequency note (headwayDesc); usually not direction-specific. */
+  note: string | null;
+  /** Fields where path-branch rows of this route id disagreed. Those fields are null: never one branch's value shown as the route's. */
+  varies?: ('first' | 'last' | 'peakHeadway' | 'offPeakHeadway' | 'note')[];
+}
+export interface Route {
+  id: Id;
+  name: string;
+  departure: string;
+  destination: string;
+  operator: string;
+  /** English source names from GetRoute. Absent when the source/cache did not supply them. */
+  nameEn?: string;
+  departureEn?: string;
+  destinationEn?: string;
+  /** Legacy route-level fields, kept for older cached indexes. Never use as a direction-specific service window. */
+  headway?: string;
+  firstLast?: string;
+  /** Direction-specific service windows from GetRoute (goFirst/goLast vs backFirst/backLast). Optional for old caches. */
+  service?: Partial<Record<Direction, RouteService>>;
+  /** GetRoute lists path variants (e.g. 經/不經 X) as extra rows under one route Id; stops/ETAs only reference the Id. */
+  variants?: string[];
+  /** English labels for `variants`, parallel by index; individual entries may be empty. */
+  variantsEn?: string[];
+  /** Exact eBus page IDs for the parent and all live-feed service paths. Missing on old indexes. */
+  servicePaths?: RouteServicePaths;
+}
+export interface RouteServicePaths {
+  parentPageId: string;
+  paths: Record<Id, string>;
+  /** Official service names by path id (`GetRoute` `pathAttributeName` / `pathAttributeEname`, trimmed). Presentation only. */
+  labels?: Record<Id, RideServiceLabel>;
+}
+/** One service's official name. `en` is often the same for every service of a route, so callers fall back to `zh` for ties. */
+export interface RideServiceLabel {
+  zh: string;
+  en: string;
+}
+/** One stop occurrence on a route pattern. `stopId` is the ETA join key; `locationId` is the physical place. */
+export interface RouteVisit {
+  routeId: Id;
+  stopId: Id;
+  direction: Direction;
+  seq: number;
+  locationId: Id;
+  name: string;
+  /** This occurrence's own GetStop.nameEn. Kept separately from the location name, even when they differ. */
+  nameEn?: string;
+}
+
+/** Marks an index built by the bilingual parser. Missing on indexes cached before issue #9. */
+export const STATIC_I18N_VERSION = 1;
+export interface StaticIndex {
+  version: 1;
+  /** 1 = built/upgraded by the bilingual parser. Absent on older cached or seed indexes. */
+  i18nVersion?: number;
+  /** Data sources merged into this index ('tpe' = Taipei City, 'ntpc' = New Taipei City). Absent on indexes built before New Taipei support, which are Taipei-only. */
+  sources?: string[];
+  builtAt: number; // ms epoch when this index was built
+  sourceUpdatedAt: string; // feed clock, as published
+  locations: Record<Id, StopLocation>;
+  routes: Record<Id, Route>;
+  /** Branch id (`tpe:P<pathAttributeId>`) -> Route id. The live bus feed identifies a bus's route by branch id, and only a minority of branch ids equal the route id. Absent on older cached indexes. */
+  routeIdByPath?: Record<string, Id>;
+  visitsByLocation: Record<Id, RouteVisit[]>;
+  stats: { visits: number; droppedVisits: number; syntheticLocations: number };
+  sequences: Record<string, RouteVisit[]>; // key `${routeId}:${direction}`, ordered by seq
+}
+
+/** An intersection: boarding places sharing a name within a small radius. Grouping stays keyed by the source Chinese name. */
+export interface Place {
+  id: Id;
+  name: string;
+  nameEn?: string;
+  lat: number;
+  lon: number;
+  locations: StopLocation[];
+}
+
+export type ArrivalStatus = 'eta' | 'not_departed' | 'skipped' | 'last_bus_gone' | 'not_in_service' | 'no_data' | 'unconfirmed';
+/** Optional exact route direction for a batched arrivals request. Stop views leave it off. */
+export interface ArrivalScope {
+  routeId: Id;
+  direction: Direction;
+}
+export interface Arrival {
+  key: string;
+  routeId: Id;
+  stopId: Id;
+  routeName: string;
+  destination: string;
+  nextStop: string | null;
+  /** Source English names, when supplied. The Chinese fields remain the canonical fallback. */
+  routeNameEn?: string;
+  destinationEn?: string;
+  nextStopEn?: string | null;
+  locationId: Id;
+  direction: Direction;
+  status: ArrivalStatus;
+  etaSeconds: number | null; // seconds as of sourceUpdatedAt
+  /** Per-arrival source clock; overrides the result-level one (needed when providers are merged). */
+  sourceUpdatedAt?: number | null;
+  /** The deadline for a near-term prediction even if later snapshots keep repeating it. */
+  predictionExpiresAt?: number;
+}
+/** 'unknown': source clock missing/implausible or device clock skewed; treated like stale, never fresh. */
+export type Freshness = 'fresh' | 'aging' | 'stale' | 'unknown';
+export interface ArrivalsResult {
+  provider: string;
+  simulated: boolean;
+  arrivals: Arrival[];
+  sourceUpdatedAt: number | null;
+  /**
+   * The New Taipei snapshot's own clock, when New Taipei arrivals were requested. `sourceUpdatedAt` is the Taipei feed's clock whenever a
+   * Taipei arrival is present, so a side served by both cities needs both to label its freshness (#81). Unlike an arrival's clock, it is
+   * never held back by a repeated forecast.
+   */
+  ntpcSourceUpdatedAt?: number | null;
+  fetchedAt: number; // ms epoch; null = source gave no usable timestamp
+  /** True when the shared ETA gate reused a recent download. */
+  fromReuse?: boolean;
+  /**
+   * A feed this result depends on was still downloading when the result was built (New Taipei, past its short grace): its rows show the
+   * last snapshot or read "unconfirmed". The poller asks again in a couple of seconds instead of waiting out the normal schedule.
+   */
+  sourcePending?: boolean;
+  /**
+   * Cities whose ETA download failed while the other city served this result (#35 D2). Their rows come from that city's last good
+   * download (with its own, older source clock) or, with none, read as unavailable. Absent when every applicable city updated.
+   */
+  failedSources?: City[];
+  unmatchedEtaRows?: number;
+}
+
+export interface TransitProvider {
+  readonly id: string;
+  readonly simulated: boolean;
+  readonly coverage: string;
+  readonly attribution: string;
+  loadStatic(signal?: AbortSignal): Promise<StaticIndex>;
+  fetchArrivals(index: StaticIndex, locationIds: Id[], signal?: AbortSignal): Promise<ArrivalsResult>;
+  /** Split form of fetchArrivals so one downloaded ETA feed can serve several location sets (see data/eta-gate.ts). */
+  fetchFeed(signal?: AbortSignal): Promise<unknown>;
+  arrivalsFrom(index: StaticIndex, locationIds: Id[], feed: unknown, scope?: ArrivalScope): ArrivalsResult;
+}

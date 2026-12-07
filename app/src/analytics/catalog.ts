@@ -1,0 +1,67 @@
+import { reminderCauses, type OpenList } from '../measurement/causes';
+
+const sources = ['map', 'search', 'stop_sheet', 'route_sheet', 'favorites', 'reminder'] as const;
+const searchModes = ['text', 'route_keypad'] as const;
+// End and failure values are exhaustive on purpose: every way an owner's session can end, or a request can fail, has a value, so a
+// failure class is never invisible. `other` closes each list: a value this bundle does not know (a newer native binary, a JS caller)
+// is counted as `other`, never dropped. Owners map their own state unions onto these lists in measurement/outcomes.ts.
+const watchEnds = ['user', 'unavailable', 'replaced', 'failed', 'other'] as const satisfies OpenList;
+const journeyEnds = ['arrived', 'cancelled', 'expired', 'unavailable', 'missed', 'failed', 'other'] as const satisfies OpenList;
+const reminderEnds = ['triggered', 'expired', 'missed', 'failed', 'other'] as const satisfies OpenList;
+
+export const ANALYTICS_SCHEMA_VERSION = 1;
+
+export const CATALOG_FIELDS = {
+  app_opened: {},
+  search_started: { mode: searchModes },
+  search_results_shown: { mode: searchModes },
+  search_no_results: { mode: searchModes },
+  search_abandoned: { mode: searchModes },
+  search_unavailable: { mode: searchModes },
+  stop_selected: { source: sources },
+  route_selected: { source: sources },
+  bus_selected: { source: sources },
+  favorite_added: { kind: ['stop', 'route'] },
+  favorite_removed: { kind: ['stop', 'route'] },
+  bus_watch_started: { source: sources },
+  bus_watch_ended: { reason: watchEnds },
+  arrival_tracking_started: { source: sources },
+  arrival_tracking_ended: { reason: watchEnds },
+  journey_started: {},
+  journey_ended: { reason: journeyEnds },
+  reminder_armed: {},
+  reminder_start_failed: { cause: reminderCauses },
+  reminder_cancelled: {},
+  reminder_ended: { outcome: reminderEnds },
+  low_power_changed: { setting: ['enabled', 'disabled'] },
+} as const satisfies Record<string, Record<string, readonly string[]>>;
+
+/**
+ * Fields whose list ends in `other`. An unknown value, a missing value or a non-string one is counted there instead of dropping the
+ * whole event (tests/outcomes.test.ts checks every such list ends in `other`). Other fields stay strict: an unknown value drops it.
+ */
+export const OPEN_ENDED_FIELDS: ReadonlySet<string> = new Set(['reason', 'outcome', 'cause']);
+
+type Fields = typeof CATALOG_FIELDS;
+type Properties<F> = { readonly [P in keyof F]: F[P] extends readonly (infer V)[] ? V : never };
+export type AnalyticsEvent = {
+  [K in keyof Fields]: keyof Fields[K] extends never
+    ? { readonly name: K; readonly properties?: never }
+    : { readonly name: K; readonly properties: Properties<Fields[K]> };
+}[keyof Fields];
+
+/** Runtime projection protects adapters from extra data in structurally typed objects or JS callers. */
+export function cleanEvent(event: AnalyticsEvent): AnalyticsEvent | null {
+  const name = event?.name;
+  if (typeof name !== 'string' || !Object.hasOwn(CATALOG_FIELDS, name)) return null;
+  const definition = Object.entries<readonly string[]>(CATALOG_FIELDS[name]);
+  if (!definition.length) return { name } as AnalyticsEvent;
+  const properties: Record<string, string> = {};
+  for (const [key, choices] of definition) {
+    const value = (event.properties as Record<string, unknown> | undefined)?.[key];
+    if (typeof value === 'string' && choices.includes(value)) properties[key] = value;
+    else if (OPEN_ENDED_FIELDS.has(key) && choices.includes('other')) properties[key] = 'other';
+    else return null;
+  }
+  return { name, properties } as AnalyticsEvent;
+}

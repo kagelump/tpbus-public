@@ -1,0 +1,132 @@
+{
+  "protocolVersion": 1,
+  "kind": "update",
+  "generation": 3,
+  "transaction": {
+    "generation": 3,
+    "revision": 4,
+    "replace": {
+      "fleet": {
+        "paths": [
+          {
+            "ref": {
+              "generation": 3,
+              "id": "tpe:R307:1~0"
+            },
+            "points": [
+              [
+                121.5171,
+                25.0478
+              ],
+              [
+                121.518,
+                25.0478
+              ]
+            ],
+            "cumulativeMetres": [
+              0,
+              90
+            ]
+          },
+          {
+            "ref": {
+              "generation": 3,
+              "id": "tpe:R10443:0~shape"
+            },
+            "shape": {
+              "key": "tpe:R10443:0",
+              "token": "f75bcb7d"
+            },
+            "points": [],
+            "cumulativeMetres": []
+          }
+        ],
+        "tracks": [
+          {
+            "id": "tpe:bus-688",
+            "label": "688",
+            "role": "focused",
+            "colorHex": "#ad480f",
+            "chipText": "2 分 · 2 min",
+            "approachToMetres": 60,
+            "lastReportEpochMs": 1799999996000,
+            "feedId": "tpe",
+            "validUntilEpochMs": 1800000090000,
+            "correction": "continuous",
+            "pathRef": {
+              "generation": 3,
+              "id": "tpe:R10443:0~shape"
+            },
+            "offsetMetres": [
+              1.5,
+              -0.5
+            ],
+            "motion": {
+              "at": 1800000000000,
+              "t": [
+                0,
+                5000,
+                9000
+              ],
+              "s": [
+                10,
+                40,
+                52
+              ],
+              "v": [
+                6,
+                5.5,
+                0
+              ],
+              "brk": [
+                2
+              ]
+            }
+          },
+          {
+            "id": "tpe:bus-307",
+            "label": "307",
+            "role": "context",
+            "passed": true,
+            "muted": true,
+            "feedId": "tpe",
+            "validUntilEpochMs": 1800000090000,
+            "correction": "snap",
+            "pathRef": {
+              "generation": 3,
+              "id": "tpe:R307:1~0"
+            },
+            "motion": {
+              "at": 1800000000000,
+              "t": [
+                0
+              ],
+              "s": [
+                30
+              ],
+              "v": [
+                4
+              ]
+            }
+          },
+          {
+            "id": "ntpc:bus-912",
+            "label": "912",
+            "role": "relevant",
+            "colorHex": "#26598f",
+            "feedId": "ntpc",
+            "validUntilEpochMs": 1800000060000,
+            "correction": "snap",
+            "pointPosition": {
+              "coordinate": [
+                121.5175,
+                25.0481
+              ],
+              "headingDeg": 85
+            }
+          }
+        ]
+      }
+    }
+  }
+}

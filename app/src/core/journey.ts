@@ -1,0 +1,190 @@
+// Journey mode (#343): what the journey bar shows for a ride reminder, from the native status and its route snapshot. Pure, so the bar
+// and its tests share one reading of the status; the iOS Live Activity mirrors the same rules in RideLiveActivityContent.swift.
+//
+// The visuals carry as few words as possible: the bus carries the route number and the dots show the stops. Every number obeys the
+// same freshness rule as the Live Activity (a fix at most 15 s old with high confidence): a stale or missing ETA is never shown, and
+// the bar says what it knows instead. The accessible label always spells out what the drawing shows.
+//
+// The big number is always the stops left, on every surface (design review v2): it is what the tracker counts. The minutes are only
+// the distance left at the bus's current speed (no lights, no dwell), so they stay small and approximate ("~6 min").
+import { distM } from './geo';
+import { tr, type Lang } from './i18n';
+import type { RideRouteSnapshot, RideStatus } from './ride-reminder';
+
+/** How near the opened-from stop the rider must stand, and how fresh the fix must be, for it to count as the boarding stop. */
+export const BOARDING_NEAR_M = 80;
+export const BOARDING_FIX_MAX_AGE_MS = 60_000;
+
+/**
+ * The boarding stop the rider's own clues give (#343): the stop the route was opened from, when the rider is standing near it and it
+ * comes before the get-off stop. On a route that passes a stop twice, this tells the tracker which pass the ride starts from; without
+ * it the tracker places the rider from GPS alone. Returns the displayed occurrence, or undefined when the clues don't agree.
+ */
+export function inferredBoarding(
+  context: { occurrence: number; lat: number; lon: number } | null | undefined,
+  destination: number,
+  fix: { lat: number; lon: number; at: number; accuracy?: number | null } | null | undefined,
+  now: number,
+): number | undefined {
+  if (!context || !fix || context.occurrence >= destination) return undefined;
+  if (now - fix.at > BOARDING_FIX_MAX_AGE_MS || fix.at > now + 1000) return undefined;
+  if (fix.accuracy != null && fix.accuracy > BOARDING_NEAR_M) return undefined;
+  return distM(fix.lat, fix.lon, context.lat, context.lon) <= BOARDING_NEAR_M ? context.occurrence : undefined;
+}
+
+export type JourneyPhase = 'finding' | 'off-route' | 'uncertain' | 'progress' | 'location' | 'alerted' | 'missed' | 'expired' | 'failed';
+
+export interface JourneyLine {
+  /** A dot for the last stop passed, left of the bus. */
+  passed: boolean;
+  /** Dots right of the bus, the get-off stop last. 0: no line at all. */
+  ahead: number;
+  /** Stops left out before the get-off stop on a long ride (drawn as a gap). */
+  hidden: number;
+  /** Where the bus sits between the last stop passed and the next one, 0–1. Absent: no bus is drawn. */
+  bus?: number;
+  /** The get-off stop pulses: the alert has fired. */
+  alert?: boolean;
+}
+
+export interface JourneyView {
+  sessionId: string;
+  route: string;
+  destination: string;
+  phase: JourneyPhase;
+  /** The words or number at the right of the bar. */
+  headline: string;
+  /** The headline is a number (the stops left), drawn large. */
+  big: boolean;
+  /** Fresh progress only: the rough minutes left, small ("~6 min"). */
+  eta?: string;
+  /** Fresh progress only: the plate of the bus the rider is on, once the live feed has shown which one it is (core/journey-vehicle). */
+  vehicle?: string;
+  /** The next stop's name, when fresh and not the get-off stop (spoken; the route list marks it on screen). */
+  nextStop?: string;
+  line: JourneyLine;
+  /** Everything the drawing shows, in words, for VoiceOver and TalkBack. */
+  label: string;
+  /** Still tracking (End applies); otherwise the bar shows a final state with a dismiss button. */
+  active: boolean;
+}
+
+/** Longest run of stops drawn one by one; a longer ride shows the next two, a gap and the get-off stop. */
+export const JOURNEY_MAX_DOTS = 4;
+
+const ACTIVE = new Set(['acquiring', 'tracking', 'approaching', 'uncertain']);
+
+/** Progress the rider can trust right now: the same 15-second rule as the Live Activity and the route list. */
+export function freshJourneyProgress(status: RideStatus, now: number): boolean {
+  return (
+    (status.state === 'tracking' || status.state === 'approaching') &&
+    status.confidence === 'high' &&
+    status.lastFixAtMs !== undefined &&
+    status.lastFixAtMs <= now + 1000 &&
+    now - status.lastFixAtMs <= 15_000
+  );
+}
+
+/** Where the bus is between the last stop passed and the next, from road distances; 0 (at the last stop) when they are unknown. */
+export function journeyBusFraction(status: RideStatus, snapshot: RideRouteSnapshot | undefined): number {
+  const stops = snapshot?.stops;
+  const last = status.lastPassedOccurrence,
+    next = status.nextOccurrence;
+  if (!stops || last === undefined || next === undefined || status.remainingDistanceM === undefined) return 0;
+  const from = stops[last]?.distanceM,
+    to = stops[next]?.distanceM,
+    end = stops[status.destinationOccurrence]?.distanceM;
+  if (from === undefined || to === undefined || end === undefined || !(to > from)) return 0;
+  const at = end - status.remainingDistanceM;
+  return Math.max(0, Math.min(1, (at - from) / (to - from)));
+}
+
+function minutes(status: RideStatus): number | undefined {
+  const s = status.estimatedSeconds;
+  return s !== undefined && Number.isFinite(s) && s >= 0 && s <= 10_800 ? Math.max(1, Math.round(s / 60)) : undefined;
+}
+
+const noLine: JourneyLine = { passed: false, ahead: 0, hidden: 0 };
+const destinationOnly: JourneyLine = { passed: false, ahead: 1, hidden: 0 };
+
+/** The bar for a status, or null when there is nothing to show (no session, or the rider stopped it). `vehicle`: the matched plate. */
+export function journeyView(
+  status: RideStatus | null,
+  snapshot: RideRouteSnapshot | undefined,
+  now: number,
+  lang: Lang,
+  vehicle?: string,
+): JourneyView | null {
+  if (!status?.sessionId || status.state === 'cancelled') return null;
+  const base = {
+    sessionId: status.sessionId,
+    route: status.routeName,
+    destination: status.destinationName,
+    active: ACTIVE.has(status.state),
+  };
+  const view = (phase: JourneyPhase, headline: string, line: JourneyLine, extra: Partial<JourneyView> = {}): JourneyView => ({
+    ...base,
+    phase,
+    headline,
+    big: false,
+    line,
+    label: `${status.destinationName}. ${headline}.`,
+    ...extra,
+  });
+  switch (status.state) {
+    case 'alerted': {
+      const headline =
+        status.mode === 'proximity'
+          ? tr(lang, '已接近提醒地點', 'Near the saved location')
+          : status.alert === 'qualified'
+            ? tr(lang, '可能快到了，請留意站名', 'Nearly there? Check the stop name')
+            : tr(lang, '下一站下車', 'Get off next');
+      return view('alerted', headline, status.mode === 'proximity' ? noLine : { passed: true, ahead: 1, hidden: 0, bus: 0, alert: true });
+    }
+    case 'missed':
+      return view('missed', tr(lang, '已經過目的地', 'Destination passed'), noLine);
+    case 'expired':
+      return view('expired', tr(lang, '已到期', 'Expired'), noLine);
+    case 'failed':
+      return view('failed', tr(lang, '已停止追蹤', 'Tracking stopped'), noLine);
+  }
+  if (status.mode === 'proximity') return view('location', tr(lang, 'GPS 地點提醒', 'GPS location alert'), noLine);
+  if (status.state === 'acquiring') return view('finding', tr(lang, '正在確認位置', 'Finding your position'), destinationOnly);
+  if (status.state === 'uncertain' && status.reason === 'off-route')
+    return view('off-route', tr(lang, '目前不在這條路線上', 'Not on this route right now'), destinationOnly);
+  if (!freshJourneyProgress(status, now)) return view('uncertain', tr(lang, '位置尚不確定', 'Position uncertain'), destinationOnly);
+
+  const left = Math.max(1, status.remainingStops ?? 1);
+  const min = minutes(status);
+  const headline = tr(lang, `${left} 站`, `${left} ${left === 1 ? 'stop' : 'stops'}`);
+  const eta = min !== undefined ? tr(lang, `約 ${min} 分`, `~${min} min`) : undefined;
+  const next = status.nextOccurrence;
+  const nextStop = next !== undefined && next !== status.destinationOccurrence ? snapshot?.stops[next]?.name : undefined;
+  const ahead = left <= JOURNEY_MAX_DOTS ? left : 3;
+  const line: JourneyLine = {
+    passed: status.lastPassedOccurrence !== undefined,
+    ahead,
+    hidden: left - ahead,
+    bus: journeyBusFraction(status, snapshot),
+  };
+  const label = [
+    status.destinationName,
+    tr(lang, `剩 ${left} 站`, `${left} ${left === 1 ? 'stop' : 'stops'} left`),
+    min !== undefined ? tr(lang, `約 ${min} 分鐘`, `About ${min} min`) : undefined,
+    nextStop ? tr(lang, `下一站 ${nextStop}`, `Next stop: ${nextStop}`) : undefined,
+    vehicle ? tr(lang, `車號 ${vehicle}`, `Bus ${vehicle}`) : undefined,
+  ]
+    .filter(Boolean)
+    .join(tr(lang, '。', '. '));
+  return {
+    ...base,
+    phase: 'progress',
+    headline,
+    big: true,
+    ...(eta ? { eta } : {}),
+    ...(vehicle ? { vehicle } : {}),
+    nextStop,
+    line,
+    label: `${label}${tr(lang, '。', '.')}`,
+  };
+}

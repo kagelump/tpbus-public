@@ -1,0 +1,48 @@
+#include "matcher.h"
+#include <jni.h>
+#include <stdint.h>
+
+JNIEXPORT jlong JNICALL Java_org_hinoka_tpbus_RideMatcher_create(JNIEnv *env, jobject self,
+    jdoubleArray coords, jintArray vertices, jdoubleArray metres, jint destination, jint boarding, jboolean stop_sequence) {
+    (void)self;
+    jsize coordinates = (*env)->GetArrayLength(env, coords);
+    jsize stops = (*env)->GetArrayLength(env, vertices);
+    if (coordinates < 4 || coordinates > 100000 || coordinates % 2 ||
+        stops < 2 || stops > 1000 || stops != (*env)->GetArrayLength(env, metres)) return 0;
+    jdouble *c = (*env)->GetDoubleArrayElements(env, coords, NULL);
+    if (!c) return 0;
+    jint *v = (*env)->GetIntArrayElements(env, vertices, NULL);
+    jdouble *d = v ? (*env)->GetDoubleArrayElements(env, metres, NULL) : NULL;
+    RideMatcher *matcher = d ? ride_matcher_create(c, coordinates / 2, v, d, stops, destination, boarding) : NULL;
+    if (matcher && stop_sequence) ride_matcher_use_stop_sequence(matcher);
+    if (d) (*env)->ReleaseDoubleArrayElements(env, metres, d, JNI_ABORT);
+    if (v) (*env)->ReleaseIntArrayElements(env, vertices, v, JNI_ABORT);
+    (*env)->ReleaseDoubleArrayElements(env, coords, c, JNI_ABORT);
+    return (jlong)(intptr_t)matcher;
+}
+
+JNIEXPORT void JNICALL Java_org_hinoka_tpbus_RideMatcher_destroy(JNIEnv *env, jobject self, jlong handle) {
+    (void)env; (void)self;
+    ride_matcher_destroy((RideMatcher *)(intptr_t)handle);
+}
+
+JNIEXPORT jlong JNICALL Java_org_hinoka_tpbus_RideMatcher_createProximity(JNIEnv *env, jobject self,
+    jdouble lon, jdouble lat, jdouble from_lon, jdouble from_lat) {
+    (void)env; (void)self;
+    return (jlong)(intptr_t)ride_matcher_create_proximity(lon, lat, from_lon, from_lat);
+}
+
+JNIEXPORT jboolean JNICALL Java_org_hinoka_tpbus_RideMatcher_change(JNIEnv *env, jobject self, jlong handle, jint destination, jdouble now) {
+    (void)env; (void)self;
+    return ride_matcher_change((RideMatcher *)(intptr_t)handle, destination, now);
+}
+
+JNIEXPORT jdoubleArray JNICALL Java_org_hinoka_tpbus_RideMatcher_fix(JNIEnv *env, jobject self, jlong handle,
+    jdouble lon, jdouble lat, jdouble accuracy, jdouble timestamp, jdouble now, jdouble speed, jdouble bearing) {
+    (void)self;
+    RideMatchResult r = ride_matcher_fix((RideMatcher *)(intptr_t)handle, lon, lat, accuracy, timestamp, now, speed, bearing);
+    double values[] = {r.state, r.reason, r.alert, r.last_passed, r.next, r.remaining, r.high_confidence, r.distance, r.estimated_seconds};
+    jdoubleArray output = (*env)->NewDoubleArray(env, 9);
+    if (output) (*env)->SetDoubleArrayRegion(env, output, 0, 9, values);
+    return output;
+}

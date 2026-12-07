@@ -1,0 +1,3 @@
+"NSLocationWhenInUseUsageDescription" = "Used to show nearby stops and, when you turn on a stop alert, to alert you before your stop even when the screen is locked. Your location stays on this device.";
+"NSLocationAlwaysAndWhenInUseUsageDescription" = "Used to show bus stops near you. Your location stays on this device and is never uploaded.";
+"CFBundleDisplayName" = "Dabala!";

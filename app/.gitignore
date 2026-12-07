@@ -1,0 +1,24 @@
+node_modules/
+dist/
+# npm run coverage
+/coverage/
+ios/App/Pods/
+ios/App/build/
+data/geofabrik/*.pbf
+data/platforms-raw.json
+data/street-raw.json
+
+# Generated performance captures, reports and investigation scratch files.
+perf-results/
+*.cpuprofile
+*.trace.json
+data-cache/
+__pycache__/
+
+# local symlinks to a shared checkout's caches, and the image-processing venv for the phase-diagram scripts
+/data-cache
+/node_modules
+.venv-phase/
+
+# native-e2e/run.mjs: test builds and run artifacts (screenshots, logs, results.json)
+/native-e2e/out/

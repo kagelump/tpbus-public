@@ -1,0 +1,59 @@
+{
+  "protocolVersion": 1,
+  "kind": "requestCamera",
+  "generation": 3,
+  "command": {
+    "id": "cam-fit-1",
+    "generation": 3,
+    "contextEpoch": 5,
+    "source": "selection",
+    "target": {
+      "kind": "fit",
+      "targets": [
+        {
+          "points": [
+            [
+              121.5172,
+              25.0477
+            ]
+          ],
+          "priority": "required"
+        },
+        {
+          "points": [
+            [
+              121.518,
+              25.0479
+            ],
+            [
+              121.5185,
+              25.0481
+            ]
+          ],
+          "priority": "preferred"
+        }
+      ],
+      "constraints": {
+        "mutableAxes": [
+          "center",
+          "zoom"
+        ],
+        "preferredZoom": 17,
+        "maxAutoZoomOut": 1.5,
+        "bearingDeg": 0,
+        "tilt": "flat",
+        "marginPt": 16
+      }
+    },
+    "framingInsets": {
+      "top": 90,
+      "right": 8,
+      "bottom": 320,
+      "left": 8
+    },
+    "transition": {
+      "kind": "animate",
+      "durationMs": 450
+    }
+  }
+}

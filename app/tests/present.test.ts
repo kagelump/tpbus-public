@@ -1,0 +1,382 @@
+import { describe, it, expect } from 'vitest';
+import { presentLocation } from '../src/core/present';
+import { renderCardsHtml } from '../src/ui/cards';
+import type { DepartedEntry, DepartureLog } from '../src/core/departures';
+import type { Arrival, ArrivalsResult } from '../src/core/types';
+
+const t0 = 1_000_000_000;
+const a = (s: Partial<Arrival>): Arrival => ({
+  key: 'k',
+  routeId: 'r',
+  stopId: 's',
+  routeName: '1',
+  destination: '東園',
+  nextStop: null,
+  locationId: 'L1',
+  direction: 0,
+  status: 'eta',
+  etaSeconds: 300,
+  ...s,
+});
+const res = (arrivals: Arrival[], sourceUpdatedAt: number | null = t0, over: Partial<ArrivalsResult> = {}): ArrivalsResult => ({
+  provider: 'tpe',
+  simulated: false,
+  arrivals,
+  sourceUpdatedAt,
+  fetchedAt: t0 - 5000,
+  ...over,
+});
+const run = (r: ArrivalsResult | null, now = t0 + 60_000, lastError: string | null = null) =>
+  presentLocation({ result: r, locationId: 'L1', now, lastError });
+
+describe('presentation model (issue #8)', () => {
+  it('no rows: neutral no-data wording, never an unsupported "no buses in 30 min" claim', () => {
+    for (const r of [res([]), res([a({ locationId: 'L2' })])]) {
+      const p = run(r);
+      expect(p.timed).toEqual([]);
+      expect(p.statuses).toEqual([]);
+      expect(p.emptyText).toBe('目前沒有這個站位的到站資料');
+      expect(p.notices).toEqual([]);
+      const html = renderCardsHtml(p);
+      expect(html).toContain('目前沒有這個站位的到站資料');
+      expect(html).not.toContain('無班次');
+      expect(html).not.toContain('30 分鐘');
+      expect(html).not.toContain('30分以上');
+    }
+  });
+  it('mixed statuses: timed cards plus every per-route source status, grouped by status text', () => {
+    const rows = [
+      a({ key: '1', routeName: '299', etaSeconds: 600 }),
+      a({ key: '2', routeName: '12', status: 'not_departed', etaSeconds: null }),
+      a({ key: '3', routeName: '270', status: 'skipped', etaSeconds: null }),
+      a({ key: '4', routeName: '652', status: 'last_bus_gone', etaSeconds: null }),
+      a({ key: '5', routeName: '630', status: 'not_in_service', etaSeconds: null }),
+      a({ key: '6', routeName: '20', status: 'no_data', etaSeconds: null }),
+    ];
+    const p = run(res(rows));
+    expect(p.timed.map(x => x.arrival.routeName)).toEqual(['299']);
+    expect(p.statuses.map(x => x.label.text)).toEqual(['未發車', '交管不停靠', '末班已過', '今日未營運', '無資料']);
+    expect(p.statusGroups.map(g => [g.text, g.rows.length])).toEqual([
+      ['未發車', 1],
+      ['交管不停靠', 1],
+      ['末班已過', 1],
+      ['今日未營運', 1],
+      ['無資料', 1],
+    ]);
+    expect(p.emptyText).toBeNull();
+    const html = renderCardsHtml(p);
+    expect(html).toContain('9<small>分</small>'); // 600 s at the source, 60 s elapsed
+    for (const t of ['未發車', '交管不停靠', '末班已過', '今日未營運', '無資料']) expect(html).toContain(t);
+    expect(html).toContain('無預估'); // compact summary when ETAs are also on show
+    expect(html).not.toContain('無班次');
+  });
+  it('same status text from several routes keeps one group with all route names', () => {
+    const p = run(
+      res([
+        a({ routeName: '12', status: 'not_departed', etaSeconds: null }),
+        a({ routeName: '270', status: 'not_departed', etaSeconds: null }),
+      ]),
+    );
+    expect(p.statusGroups).toEqual([{ text: '未發車', rows: expect.any(Array) }]);
+    expect(p.statusGroups[0]!.rows.map(x => x.arrival.routeName)).toEqual(['12', '270']);
+  });
+  it('stale feed: no ETAs shown, per-route 資料過舊 cards and a stale banner', () => {
+    const p = run(
+      res([a({ routeName: '299', etaSeconds: 600 }), a({ routeName: '12', status: 'not_in_service', etaSeconds: null })]),
+      t0 + 400_000,
+    );
+    expect(p.timed).toEqual([]);
+    expect(p.statuses.map(x => x.label.text)).toEqual(['資料過舊', '資料過舊']);
+    expect(p.notices).toEqual([{ kind: 'stale', text: '資料已過舊，暫不顯示到站時間' }]);
+    const html = renderCardsHtml(p);
+    expect(html).toContain('資料過舊');
+    expect(html).not.toContain('<small>分</small>');
+    expect(html).not.toContain('無班次');
+  });
+  it('unknown clock (no source timestamp): 時間未知 per route, never a time, and no device-clock advice (#35 D3)', () => {
+    const p = run(res([a({ etaSeconds: 60 })], null));
+    expect(p.timed).toEqual([]);
+    expect(p.statuses.map(x => x.label.text)).toEqual(['時間未知']);
+    expect(p.notices).toEqual([{ kind: 'unknown', text: '來源未提供更新時間，暫不顯示到站時間' }]);
+    expect(renderCardsHtml(p)).toContain('時間未知');
+  });
+  it('device clock behind the source is treated as unknown, never fresh', () => {
+    const p = run(res([a({ etaSeconds: 60 })]), t0 - 120_000);
+    expect(p.timed).toEqual([]);
+    expect(p.statuses.map(x => x.label.text)).toEqual(['時間未知']);
+    expect(p.notices).toEqual([{ kind: 'unknown', text: '無法確認資料時間，暫不顯示到站時間（請檢查裝置時間）' }]);
+  });
+  it('per-arrival source clocks: one stale route does not hide a fresh one', () => {
+    const p = run(
+      res([
+        a({ key: 'old', routeName: '12', etaSeconds: 600, sourceUpdatedAt: t0 - 400_000 }),
+        a({ key: 'new', routeName: '299', etaSeconds: 600 }),
+      ]),
+    );
+    expect(p.timed.map(x => x.arrival.routeName)).toEqual(['299']);
+    expect(p.statuses.map(x => x.arrival.routeName)).toEqual(['12']);
+    expect(p.statuses[0]!.label.text).toBe('資料過舊');
+  });
+  it('uses selected row clocks for freshness notices', () => {
+    for (const source of [null, t0 - 400_000]) {
+      const p = run(res([a({ sourceUpdatedAt: t0 })], source));
+      expect(p.timed).toHaveLength(1);
+      expect(p.notices).toEqual([]);
+    }
+    for (const source of [null, t0 - 400_000]) {
+      const p = run(res([a({ sourceUpdatedAt: t0 }), a({ routeName: '2', sourceUpdatedAt: source })]));
+      expect(p.timed).toHaveLength(1);
+      expect(p.notices[0]!.text).toContain('部分資料');
+    }
+  });
+  it('waits of 1799/1800/2400 s are all ordinary cards; no 30-minute cut-off group', () => {
+    const p = run(
+      res([a({ routeName: '299', etaSeconds: 1799 }), a({ routeName: '12', etaSeconds: 1800 }), a({ routeName: '652', etaSeconds: 2400 })]),
+      t0,
+    );
+    expect(p.timed.map(x => x.arrival.routeName)).toEqual(['299', '12', '652']);
+    expect(p.statuses).toEqual([]);
+    expect(p.statusGroups).toEqual([]);
+    const html = renderCardsHtml(p);
+    expect(html).toContain('29<small>分</small>');
+    expect(html).toContain('30<small>分</small>');
+    expect(html).toContain('40<small>分</small>');
+    expect(html.match(/class="bus /g)!.length).toBe(3);
+    expect(html).not.toContain('30分以上');
+    expect(html).not.toContain('無預估');
+    expect(html).not.toContain('無班次');
+  });
+  it('countdown: the same data renders minutes that fall as time passes, then 進站中', () => {
+    const r = res([a({ routeName: '299', etaSeconds: 2400 })]);
+    expect(renderCardsHtml(run(r, t0 + 30_000))).toContain('39<small>分</small>');
+    expect(renderCardsHtml(run(r, t0 + 90_000))).toContain('38<small>分</small>');
+    const due = run(res([a({ routeName: '299', etaSeconds: 240 })]), t0 + 200_000); // 40 s left, feed still aging
+    expect(due.timed[0]!.label).toMatchObject({ kind: 'now', text: '進站中' });
+    expect(renderCardsHtml(due)).toContain('dueNow');
+  });
+  it('overdue bus flips to 更新中 instead of claiming an arrival forever', () => {
+    const p = run(res([a({ etaSeconds: 30 })]), t0 + 119_000);
+    expect(p.timed).toEqual([]);
+    expect(p.statuses[0]!.label.text).toBe('更新中');
+  });
+  it('banner notices: simulated, fetch error with/without a previous result', () => {
+    expect(run(res([a({})], t0, { simulated: true })).notices[0]).toMatchObject({ kind: 'sim', text: '模擬資料，非即時到站時間' });
+    expect(run(res([a({})]), t0 + 60_000, 'boom').notices[0]).toMatchObject({ kind: 'err', text: '更新失敗，顯示 65 秒前取得的資料' });
+    const noResult = run(null, t0 + 60_000, 'boom');
+    expect(noResult.notices).toEqual([{ kind: 'err', text: '無法取得到站資料，將自動重試' }]);
+    expect(noResult.emptyText).toBeNull(); // loading state is the app's job, not the model's
+    expect(run(null).notices).toEqual([]); // plain loading: no banners
+  });
+  it('reports an unchanged successful fetch without changing source freshness', () => {
+    const normal = run(res([a({})]));
+    const repeated = presentLocation({ result: res([a({})]), locationId: 'L1', now: t0 + 60_000, unchanged: true });
+    expect(normal.notices).toEqual([]);
+    expect(repeated.notices).toEqual([{ kind: 'unchanged', text: '來源時間未更新，顯示仍為同一筆資料' }]);
+    expect(repeated.timed[0]!.label.text).toBe('4 分'); // still from the old source clock, not fetch time
+  });
+  it('peek mode has useful content even with no ETAs: status cards replace the empty line', () => {
+    const html = renderCardsHtml(
+      run(
+        res([
+          a({ routeName: '630', status: 'not_in_service', etaSeconds: null }),
+          a({ routeName: '270', status: 'skipped', etaSeconds: null }),
+        ]),
+      ),
+    );
+    expect(html).toContain('class="bus status"'); // real cards, visible while the sheet is peeked
+    expect(html).toContain('今日未營運');
+    expect(html).toContain('交管不停靠');
+    expect(html).not.toContain('class="empty"');
+    expect(html).not.toContain('無班次');
+  });
+});
+
+describe("the boarding side's own source clock (#81)", () => {
+  const mixed = (ntpcSourceUpdatedAt: number | null) =>
+    res([a({ routeId: 'tpe:R1' }), a({ routeId: 'ntpc:R2', sourceUpdatedAt: t0 - 7_200_000 })], t0, { ntpcSourceUpdatedAt });
+  it('is the older feed clock of the cities serving the side, so a fresh Taipei feed never vouches for New Taipei', () => {
+    expect(run(mixed(t0 - 90_000)).sourceUpdatedAt).toBe(t0 - 90_000);
+    expect(run(mixed(t0 + 5_000)).sourceUpdatedAt).toBe(t0);
+  });
+  it('uses feed clocks, not a held forecast: a frozen prediction does not make a fresh feed look hours old', () => {
+    expect(run(mixed(t0)).sourceUpdatedAt).toBe(t0); // the New Taipei row's own clock is two hours old
+  });
+  it("counts only the cities on this side: another side's or city's clock does not count", () => {
+    const r = res([a({ routeId: 'tpe:R1' }), a({ routeId: 'ntpc:R2', locationId: 'L2' })], t0, { ntpcSourceUpdatedAt: 1 });
+    expect(run(r).sourceUpdatedAt).toBe(t0);
+    const onlyNtpc = res([a({ routeId: 'ntpc:R2' })], 1, { ntpcSourceUpdatedAt: t0 - 30_000 });
+    expect(run(onlyNtpc).sourceUpdatedAt).toBe(t0 - 30_000);
+  });
+  it('leaves out a city with no usable clock, and is unknown only when none has one', () => {
+    expect(run(mixed(null)).sourceUpdatedAt).toBe(t0); // New Taipei never loaded: the Taipei label still shows
+    expect(run(res([a({})], null)).sourceUpdatedAt).toBeNull();
+    expect(run(null).sourceUpdatedAt).toBeNull();
+  });
+  it('is the result clock when the side has no rows, or the result predates the New Taipei clock', () => {
+    expect(run(res([a({ locationId: 'L2' })])).sourceUpdatedAt).toBe(t0);
+    expect(run(res([a({ routeId: 'ntpc:R2' })], t0 - 10_000)).sourceUpdatedAt).toBe(t0 - 10_000);
+  });
+});
+
+describe('recently departed rows (issue #39)', () => {
+  const entry = (o: Partial<DepartedEntry> = {}): DepartedEntry => ({
+    key: 'k',
+    routeId: 'r',
+    stopId: 's',
+    locationId: 'L1',
+    direction: 0,
+    departedAt: t0,
+    expiresAt: t0 + 100_000,
+    evidence: 'rollover',
+    nextImminent: false,
+    ...o,
+  });
+  const log = (...es: DepartedEntry[]): DepartureLog => ({ last: new Map(), departed: new Map(es.map(x => [x.key, x])) });
+  const go = (r: ArrivalsResult | null, departures: DepartureLog | null | undefined, now = t0 + 60_000, lastError: string | null = null) =>
+    presentLocation({ result: r, locationId: 'L1', now, lastError, departures });
+
+  it('moves the row to recent, out of timed, statuses and statusGroups', () => {
+    const p = go(
+      res([
+        a({ etaSeconds: 900 }),
+        a({ key: 'k2', routeName: '2', etaSeconds: 600 }),
+        a({ key: 'k3', routeName: '3', status: 'not_departed', etaSeconds: null }),
+      ]),
+      log(entry()),
+    );
+    expect(p.recent.map(x => x.arrival.key)).toEqual(['k']);
+    expect(p.recent[0]!.departed?.evidence).toBe('rollover');
+    expect(p.timed.map(x => x.arrival.key)).toEqual(['k2']);
+    expect(p.statuses.map(x => x.arrival.key)).toEqual(['k3']);
+    expect(p.recent[0]!.label.kind).toBe('minutes'); // the label stays the truthful next-bus label
+  });
+  it('a departed not_departed row leaves statusGroups', () => {
+    const p = go(res([a({ status: 'not_departed', etaSeconds: null })]), log(entry()));
+    expect(p.recent).toHaveLength(1);
+    expect(p.statuses).toEqual([]);
+    expect(p.statusGroups).toEqual([]);
+    expect(p.emptyText).toBeNull();
+  });
+  it('an imminent next bus stays in timed with the departed note attached', () => {
+    const p = go(res([a({ etaSeconds: 200 })]), log(entry({ nextImminent: true })));
+    expect(p.recent).toEqual([]);
+    expect(p.timed[0]!.departed?.nextImminent).toBe(true);
+  });
+  it('a stale row hides its entry; an error banner does not', () => {
+    const stale = res([a({ etaSeconds: 900 })], t0 - 400_000);
+    expect(go(stale, log(entry()), t0).recent).toEqual([]);
+    const ok = go(res([a({ etaSeconds: 900 })]), log(entry()), t0 + 60_000, 'boom');
+    expect(ok.recent).toHaveLength(1);
+    expect(ok.notices.some(n => n.kind === 'err')).toBe(true);
+  });
+  it('an expired entry is not shown; recent is newest first', () => {
+    expect(go(res([a({ etaSeconds: 900 })]), log(entry({ expiresAt: t0 + 60_000 }))).recent).toEqual([]);
+    const p = go(
+      res([a({ etaSeconds: 900 }), a({ key: 'k2', routeName: '2', etaSeconds: 900 })]),
+      log(entry(), entry({ key: 'k2', departedAt: t0 + 10_000 })),
+    );
+    expect(p.recent.map(x => x.arrival.key)).toEqual(['k2', 'k']);
+  });
+  it('without departures the output is unchanged', () => {
+    const r = res([a({ etaSeconds: 900 }), a({ key: 'k3', status: 'not_departed', etaSeconds: null })]);
+    const base = run(r);
+    expect(base.recent).toEqual([]);
+    expect(go(r, null)).toEqual(base);
+    expect(go(r, undefined)).toEqual(base);
+  });
+});
+
+describe('data failures at one boarding side (#35)', () => {
+  const tpe = (s: Partial<Arrival> = {}) => a({ key: 'tpe', routeId: 'tpe:R1', routeName: '1', ...s });
+  const ntpc = (s: Partial<Arrival> = {}) => a({ key: 'ntpc', routeId: 'ntpc:R2', routeName: '2', ...s });
+  const at = (r: ArrivalsResult, now: number, lang: 'zh-Hant' | 'en' = 'zh-Hant') =>
+    presentLocation({ result: r, locationId: 'L1', now, lang });
+
+  it('Taipei failed with an earlier feed kept: names the failure, keeps its rows on their own old clock, no device-clock advice', () => {
+    const r = res([tpe({ etaSeconds: 600 }), ntpc({ etaSeconds: 300, sourceUpdatedAt: t0 + 50_000 })], t0, {
+      ntpcSourceUpdatedAt: t0 + 50_000,
+      failedSources: ['tpe'],
+    });
+    const p = at(r, t0 + 60_000);
+    expect(p.notices).toEqual([{ kind: 'err', text: '臺北市到站資料更新失敗，顯示較早的資料' }]);
+    expect(p.timed.map(x => [x.arrival.routeName, x.label.text])).toEqual([
+      ['2', '4 分'],
+      ['1', '9 分'], // 600 s minus 60 s since its OWN clock, not refreshed
+    ]);
+    expect(at(r, t0 + 60_000, 'en').notices[0]!.text).toBe('Taipei arrival update failed; showing earlier data');
+    expect(p.sourceUpdatedAt).toBe(t0); // the older clock labels the side
+    // the kept Taipei rows age into 資料過舊 honestly while New Taipei stays live
+    const later = at(
+      { ...r, ntpcSourceUpdatedAt: t0 + 350_000, arrivals: [r.arrivals[0]!, { ...r.arrivals[1]!, sourceUpdatedAt: t0 + 350_000 }] },
+      t0 + 360_000,
+    );
+    expect(later.statuses.map(x => [x.arrival.routeName, x.label.text])).toEqual([['1', '資料過舊']]);
+    expect(later.notices.map(n => n.kind)).toEqual(['err', 'stale']);
+  });
+
+  it('Taipei failed with nothing kept: says unavailable, never "check the device clock"', () => {
+    const r = res([tpe({ status: 'no_data', etaSeconds: null }), ntpc({ etaSeconds: 300, sourceUpdatedAt: t0 })], null, {
+      ntpcSourceUpdatedAt: t0,
+      failedSources: ['tpe'],
+    });
+    const zh = at(r, t0 + 60_000),
+      en = at(r, t0 + 60_000, 'en');
+    expect(zh.notices).toEqual([{ kind: 'err', text: '臺北市到站資料暫時無法取得' }]);
+    expect(en.notices).toEqual([{ kind: 'err', text: 'Taipei arrival times are unavailable right now' }]);
+    expect(zh.timed.map(x => x.arrival.routeName)).toEqual(['2']);
+    expect(zh.statuses.map(x => x.label.text)).toEqual(['時間未知']);
+  });
+
+  it('New Taipei failed with nothing kept: its rows read unconfirmed and the notice names New Taipei', () => {
+    const r = res([tpe({ etaSeconds: 300 }), ntpc({ status: 'unconfirmed', etaSeconds: null, sourceUpdatedAt: null })], t0, {
+      ntpcSourceUpdatedAt: null,
+      failedSources: ['ntpc'],
+    });
+    const p = at(r, t0 + 60_000);
+    expect(p.notices).toEqual([{ kind: 'err', text: '新北市到站資料暫時無法取得' }]);
+    expect(at(r, t0 + 60_000, 'en').notices).toEqual([{ kind: 'err', text: 'New Taipei arrival times are unavailable right now' }]);
+    expect(p.statuses.map(x => x.label.text)).toEqual(['到站時間未確認']);
+    const kept = res([tpe({ etaSeconds: 300 }), ntpc({ etaSeconds: 300, sourceUpdatedAt: t0 - 30_000 })], t0, {
+      ntpcSourceUpdatedAt: t0 - 30_000,
+      failedSources: ['ntpc'],
+    });
+    expect(at(kept, t0 + 60_000).notices).toEqual([{ kind: 'err', text: '新北市到站資料更新失敗，顯示較早的資料' }]);
+    expect(at(kept, t0 + 60_000, 'en').notices[0]!.text).toBe('New Taipei arrival update failed; showing earlier data');
+  });
+
+  it('a failed city with no rows at this side adds no notice', () => {
+    const r = res([tpe({ etaSeconds: 300 })], t0, { failedSources: ['ntpc'], ntpcSourceUpdatedAt: null });
+    expect(at(r, t0 + 60_000).notices).toEqual([]);
+  });
+
+  it('missing vs future clock at a mixed side: each gets its own advice', () => {
+    const r = res([tpe({ etaSeconds: 300 }), ntpc({ etaSeconds: 300, sourceUpdatedAt: t0 + 200_000 })], null, {
+      ntpcSourceUpdatedAt: t0 + 200_000,
+    });
+    const p = at(r, t0 + 60_000);
+    expect(p.notices).toEqual([
+      { kind: 'unknown', text: '部分資料來源未提供更新時間，無法顯示其到站時間' },
+      { kind: 'unknown', text: '部分資料時間無法確認，無法顯示其到站時間（請檢查裝置時間）' },
+    ]);
+    expect(at(r, t0 + 60_000, 'en').notices.map(n => n.text)).toEqual([
+      'Some sources gave no update time; those arrival times are hidden',
+      "Can't verify some data times; those arrival times are hidden (check the device clock)",
+    ]);
+  });
+
+  it('a fetch error keeps the previous rows and says how old the fetch is, in both languages', () => {
+    const r = res([a({})]);
+    expect(presentLocation({ result: r, locationId: 'L1', now: t0 + 60_000, lastError: 'x', lang: 'en' }).notices[0]!.text).toBe(
+      'Update failed; showing data fetched 65 seconds ago',
+    );
+  });
+
+  it('resume after ten minutes in the background: old rows read 資料過舊 at once, never the old minutes', () => {
+    const r = res([a({ etaSeconds: 900 })]);
+    expect(run(r, t0 + 30_000).timed[0]!.label.text).toBe('14 分');
+    const resumed = run(r, t0 + 600_000);
+    expect(resumed.timed).toEqual([]);
+    expect(resumed.statuses[0]!.label.text).toBe('資料過舊');
+    expect(resumed.notices).toEqual([{ kind: 'stale', text: '資料已過舊，暫不顯示到站時間' }]);
+  });
+});

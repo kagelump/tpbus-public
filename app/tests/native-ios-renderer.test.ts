@@ -1,0 +1,98 @@
+import { describe, expect, it } from 'vitest';
+import { RENDERER_PROTOCOL_VERSION, type RendererEvent } from '../src/renderer-api';
+import { NativeIOSRenderer } from '../src/renderers/native-ios-renderer';
+import { createWireMockBridge } from './fixtures/renderer/native-wire';
+import { runRendererConformanceSuite } from './fixtures/renderer/conformance';
+import { emptyScene, taipeiCamera, taipeiFleet } from './fixtures/renderer/scenes';
+
+runRendererConformanceSuite('NativeIOSRenderer (typed wire bridge)', async (opts = {}) => {
+  const { bridge, core } = createWireMockBridge({ maxCachedPaths: opts.maxCachedPaths });
+  const renderer = new NativeIOSRenderer({ bridge, loadBaseStyleJson: async () => undefined });
+  const events: RendererEvent[] = [];
+  renderer.subscribe(e => events.push(e));
+  await renderer.initialize({
+    generation: opts.generation ?? 1,
+    initialCamera: taipeiCamera,
+    initialScene: opts.initialScene ?? emptyScene,
+  });
+  return {
+    renderer,
+    events,
+    simulateGesture: (id, axes, next) => core.simulateGesture(id, axes, next),
+    advanceClockMs: ms => core.advanceClockMs(ms),
+    reanchorWallClock: epoch => core.reanchorWallClock(epoch),
+    activeVehicleIds: () => core.activeVehicles().map(v => v.id),
+    cachedPathIds: () => core.cachedPathIds(),
+    actualCamera: () => core.actualCamera(),
+    maxCachedPaths: opts.maxCachedPaths,
+  };
+});
+
+describe('NativeIOSRenderer bridge guards', () => {
+  it('fails explicitly on native protocol version mismatch (hard cutover)', async () => {
+    const { bridge } = createWireMockBridge({ protocolVersion: 999 });
+    const renderer = new NativeIOSRenderer({ bridge, loadBaseStyleJson: async () => undefined });
+    await expect(renderer.initialize({ generation: 1, initialCamera: taipeiCamera, initialScene: emptyScene })).rejects.toThrow(
+      /protocol mismatch/i,
+    );
+  });
+
+  it('automatically resyncs missing paths from its local generation path cache', async () => {
+    const { bridge } = createWireMockBridge();
+    const renderer = new NativeIOSRenderer({ bridge, loadBaseStyleJson: async () => undefined });
+    const events: RendererEvent[] = [];
+    renderer.subscribe(e => events.push(e));
+    await renderer.initialize({ generation: 1, initialCamera: taipeiCamera, initialScene: emptyScene });
+
+    const fleet = taipeiFleet(1);
+    renderer.update({ generation: 1, revision: 1, replace: { fleet } });
+    expect(events.at(-1)).toEqual({ kind: 'sceneApplied', generation: 1, revision: 1 });
+
+    // Trigger resync of remembered path
+    const ok = renderer.resyncMissingPaths([fleet.paths[0]!.ref]);
+    expect(ok).toBe(true);
+    expect(events.at(-1)).toEqual({ kind: 'sceneApplied', generation: 1, revision: 2 });
+    await renderer.dispose();
+  });
+});
+
+describe('NativeIOSRenderer local path memory', () => {
+  it('stays bounded while keeping every path the current fleet uses', async () => {
+    const posted: string[] = [];
+    const renderer = new NativeIOSRenderer({
+      bridge: {
+        initialize: async () => ({
+          protocolVersion: RENDERER_PROTOCOL_VERSION,
+          closeUpVehicleQuads: true,
+          tiltLevels: ['flat'],
+          persistentOfflineBasemap: true,
+        }),
+        suspend: async () => {},
+        resume: async () => {},
+        dispose: async () => {},
+        applyStyleConfig: async o => ({ accepted: true, clamped: false, effectiveJson: o.payload }),
+        getDiagnostics: async () => ({}) as never,
+        resetDiagnostics: async () => {},
+        postDirect: json => posted.push(json),
+        subscribeDirect: () => () => {},
+      },
+      loadBaseStyleJson: async () => undefined,
+    });
+    await renderer.initialize({ generation: 1, initialCamera: taipeiCamera, initialScene: emptyScene });
+    const keep = taipeiFleet(1, { pathId: 'keep' });
+    for (let i = 0; i < 600; i++) {
+      const other = taipeiFleet(1, { pathId: `p${i}`, vehicleId: `tpe:b${i}` });
+      renderer.update({
+        generation: 1,
+        revision: i + 1,
+        replace: { fleet: { paths: [...keep.paths, ...other.paths], tracks: [...keep.tracks, ...other.tracks] } },
+      });
+    }
+    const cache = (renderer as unknown as { pathCache: Map<string, unknown> }).pathCache;
+    expect(cache.size).toBeLessThanOrEqual(NativeIOSRenderer.MAX_REMEMBERED_PATHS);
+    expect(cache.has('keep')).toBe(true);
+    expect(cache.has('p599')).toBe(true);
+    expect(cache.has('p0')).toBe(false);
+    await renderer.dispose();
+  });
+});

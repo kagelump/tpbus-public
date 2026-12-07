@@ -1,0 +1,282 @@
+// One owner of the device location (#118): a single foreground watch, the latest believable fix, and the last-known fix kept between
+// launches. Launch, the blue dot, ◎ nearby and the stop view's silent refresh all read from it instead of starting their own requests.
+//
+// Launch: when permission is already granted, the saved last-known fix (if recent) shows at once, the watch starts at once, and a quick
+// coarse/cached one-shot runs alongside it; whichever fix arrives is offered to the fix policy (core/fix-policy). When permission is
+// not decided yet, launch does not ask (#343): the first ◎ press asks (the OS prompt is the consent gate), then the watch starts.
+// The watch stops while the app is in the background; on return, permission is checked again, so a revoked permission clears the
+// saved fix and the dot. Coordinates are never logged or sent anywhere; only states, ages, accuracies and durations are logged.
+import { acceptFix, fixMeets, LAST_FIX_KEY, readLastFix, serializeLastFix, type FixSource, type TrackedFix } from '../core/fix-policy';
+import { LocateError, locateOnce, locationPermission, locationSupported, watchLocation, type LocationFix } from './location';
+
+export type PermissionState = 'granted' | 'denied' | 'prompt' | 'unknown';
+export interface LocationProvider {
+  supported(): boolean;
+  /** Never prompts. */
+  permission(): Promise<PermissionState>;
+  /** May prompt. `quick`: a cached or coarse answer is fine. */
+  once(opts: { timeoutMs: number; quick: boolean }): Promise<LocationFix>;
+  /** Only after permission is granted; returns a stop function. */
+  watch(onFix: (f: LocationFix) => void, onError: (e: LocateError) => void): () => void;
+}
+interface KV {
+  getItem(k: string): string | null;
+  setItem(k: string, v: string): void;
+  removeItem(k: string): void;
+}
+export interface LocationRequest {
+  /** A fix at most this old and this accurate is answered at once, else the next one that is. */
+  maxAgeMs: number;
+  maxAccuracyM: number;
+  /** How long to wait for such a fix. Then the latest fix up to `fallbackMaxAgeMs` old is answered (if any), else a timeout. */
+  timeoutMs: number;
+  fallbackMaxAgeMs?: number;
+  /** May this request show the OS permission prompt? (◎ may; a silent refresh may not.) */
+  prompt: boolean;
+}
+
+const QUICK_TIMEOUT_MS = 3000;
+/** The saved fix is rewritten at most this often (and on every better fix): no write per watch tick. */
+const SAVE_EVERY_MS = 15_000;
+
+export class LocationTracker {
+  latest: TrackedFix | null = null;
+  denied = false;
+  private listeners = new Set<(f: TrackedFix | null) => void>();
+  private observers = new Set<() => void>();
+  private stopWatch: (() => void) | null = null;
+  private started = false;
+  private savedAt = 0;
+  private waiters = new Set<{ req: LocationRequest; resolve: (f: TrackedFix) => void }>();
+  private t0 = 0;
+  private firstLogged = new Set<string>();
+
+  constructor(
+    private provider: LocationProvider,
+    private store: KV | null,
+    private now: () => number = () => Date.now(),
+    private log: (event: string, extra?: Record<string, unknown>) => void = () => {},
+    private doc: Pick<Document, 'hidden' | 'addEventListener'> | null = typeof document !== 'undefined' ? document : null,
+  ) {}
+
+  /** Called with every accepted fix, and with null when the fix is forgotten (permission revoked). A late subscriber gets the latest at once. */
+  /** The foreground watch is running: its latest fix is current even when no new one comes (a phone standing still sends none). */
+  get watching(): boolean {
+    return this.stopWatch !== null;
+  }
+  subscribe(fn: (f: TrackedFix | null) => void): () => void {
+    this.listeners.add(fn);
+    if (this.latest) fn(this.latest);
+    return () => this.listeners.delete(fn);
+  }
+  /** Called when `watching` or `denied` may have changed (services/location publishes them). A revoke calls it once, after the fix is
+   *  forgotten and before the fix listeners hear null, so no observer sees a fix beside `denied`. */
+  observe(fn: () => void): () => void {
+    this.observers.add(fn);
+    return () => this.observers.delete(fn);
+  }
+  private changed() {
+    for (const fn of this.observers) fn();
+  }
+
+  /** Launch: show the saved fix and start following, or ask for permission. Safe to call once; resumes are handled internally. */
+  async start(): Promise<void> {
+    if (this.started || !this.provider.supported()) return;
+    this.started = true;
+    this.t0 = this.now();
+    this.doc?.addEventListener('visibilitychange', () => void this.onVisibility());
+    const perm = await this.provider.permission();
+    this.log('location: permission', { state: perm, ms: this.now() - this.t0 });
+    if (perm === 'denied') return this.revoked();
+    if (perm === 'granted') {
+      const saved = readLastFix(this.store?.getItem(LAST_FIX_KEY) ?? null, this.now());
+      if (saved) {
+        this.offer({ ...saved }, 'saved');
+        this.log('location: saved fix shown', {
+          ageS: Math.round((this.now() - saved.takenAt) / 1000),
+          accM: saved.accuracy === null ? 'n/a' : Math.round(saved.accuracy),
+        });
+      } else this.log('location: no saved fix');
+      this.follow();
+      this.quick();
+      return;
+    }
+    // Not decided yet: launch never asks (#343). The first ◎ (a prompting request) or the get-off bell asks, in context; until
+    // then the map and the zero-state sheet work from the map centre.
+    this.log('location: not decided, waiting for ◎');
+  }
+
+  /** A fix good enough for `req`: the latest at once if it qualifies, else the next one, else (after the timeout) a looser one or an error. */
+  request(req: LocationRequest): Promise<TrackedFix> {
+    if (fixMeets(this.latest, this.now(), req.maxAgeMs, req.maxAccuracyM)) return Promise.resolve(this.latest!);
+    return new Promise<TrackedFix>((resolve, reject) => {
+      const w = { req, resolve };
+      const timer = setTimeout(() => {
+        this.waiters.delete(w);
+        const fb = req.fallbackMaxAgeMs;
+        if (fb !== undefined && fixMeets(this.latest, this.now(), fb, Infinity)) resolve(this.latest!);
+        else reject(new LocateError(3, 'no location fix in time'));
+      }, req.timeoutMs);
+      w.resolve = f => {
+        clearTimeout(timer);
+        this.waiters.delete(w);
+        resolve(f);
+      };
+      this.waiters.add(w);
+      if (this.stopWatch) {
+        // The watch is running but has nothing fresh enough (a still phone may report rarely): ask for one fresh fix alongside it;
+        // permission is granted, so this never prompts. Whichever qualifying fix comes first answers.
+        this.provider.once({ timeoutMs: req.timeoutMs, quick: false }).then(
+          f => this.offer(f, 'once'),
+          () => {}, // the watch, or the timeout's fallback, still answers
+        );
+        return;
+      }
+      if (!req.prompt) {
+        // Never prompt: follow only if permission is already granted.
+        void this.provider.permission().then(p => {
+          if (p === 'granted') {
+            this.denied = false;
+            this.follow();
+          } else {
+            clearTimeout(timer);
+            this.waiters.delete(w);
+            reject(new LocateError(1, 'location permission not granted'));
+          }
+        });
+        return;
+      }
+      // ◎ with no watch running (never granted, denied before, or returning from Settings): ask, then follow.
+      void this.provider.permission().then(perm => {
+        // While the OS prompt is open the rider is deciding, not waiting for a fix: the request's clock stops, and the one-shot (whose
+        // own timeout starts once permission is granted) settles it. Launch no longer asks (#343), so ◎ is where this prompt shows.
+        if (perm === 'prompt') clearTimeout(timer);
+        this.provider.once({ timeoutMs: req.timeoutMs, quick: false }).then(
+          f => {
+            this.denied = false;
+            this.offer(f, 'once');
+            this.follow();
+            if (this.waiters.has(w)) {
+              // The fix did not meet the request's bar, but it is the best the device has right now.
+              const l = this.latest;
+              if (l) w.resolve(l);
+            }
+          },
+          (e: LocateError) => {
+            clearTimeout(timer);
+            this.waiters.delete(w);
+            if (e?.code === 1) this.revoked();
+            reject(e);
+          },
+        );
+      });
+    });
+  }
+
+  private quick() {
+    this.provider.once({ timeoutMs: QUICK_TIMEOUT_MS, quick: true }).then(
+      f => this.offer(f, 'quick'),
+      () => {}, // the watch keeps trying
+    );
+  }
+
+  private follow() {
+    if (!this.stopWatch && !this.denied && !this.doc?.hidden)
+      this.stopWatch = this.provider.watch(
+        f => this.offer(f, 'watch'),
+        e => {
+          if (e.code === 1) this.revoked();
+        },
+      );
+    this.changed(); // also publishes a `denied = false` set just before
+  }
+
+  private unfollow(notify = true) {
+    this.stopWatch?.();
+    this.stopWatch = null;
+    if (notify) this.changed();
+  }
+
+  private async onVisibility() {
+    if (this.doc?.hidden) return this.unfollow(); // no GPS use in the background
+    if (!this.started) return;
+    const perm = await this.provider.permission();
+    if (perm === 'denied') return this.revoked();
+    if (perm !== 'granted') return; // not decided: ◎ asks
+    this.denied = false;
+    this.follow();
+    this.quick();
+  }
+
+  /** Permission denied or revoked: stop, and forget every fix (memory and the saved one). */
+  private revoked() {
+    this.denied = true;
+    this.unfollow(false);
+    try {
+      this.store?.removeItem(LAST_FIX_KEY);
+    } catch {
+      /* unavailable */
+    }
+    const had = !!this.latest;
+    this.latest = null;
+    this.log('location: denied or revoked');
+    this.changed();
+    if (had) for (const fn of this.listeners) fn(null);
+  }
+
+  private offer(f: LocationFix, source: FixSource) {
+    const now = this.now();
+    const fix: TrackedFix = {
+      lat: f.lat,
+      lon: f.lon,
+      accuracy: f.accuracy,
+      takenAt: f.takenAt ?? now,
+      source,
+      ...(f.course !== undefined ? { course: f.course } : {}),
+      ...(f.speed !== undefined ? { speed: f.speed } : {}),
+    };
+    if (!acceptFix(this.latest, fix, now)) return;
+    const better = !this.latest || (fix.accuracy ?? Infinity) < (this.latest.accuracy ?? Infinity);
+    this.latest = fix;
+    if (source !== 'saved') {
+      this.logFirst(source, fix);
+      if (better || now - this.savedAt >= SAVE_EVERY_MS) {
+        const s = serializeLastFix(fix);
+        if (s) {
+          try {
+            this.store?.setItem(LAST_FIX_KEY, s);
+            this.savedAt = now;
+          } catch {
+            /* not kept: the next launch waits for a fresh fix */
+          }
+        }
+      }
+    }
+    for (const fn of this.listeners) fn(fix);
+    for (const w of [...this.waiters]) if (fixMeets(fix, now, w.req.maxAgeMs, w.req.maxAccuracyM)) w.resolve(fix);
+  }
+
+  private logFirst(source: FixSource, f: TrackedFix) {
+    const accM = f.accuracy === null ? Infinity : f.accuracy;
+    const mark = (key: string, event: string) => {
+      if (this.firstLogged.has(key)) return;
+      this.firstLogged.add(key);
+      this.log(event, {
+        source,
+        ms: this.now() - this.t0,
+        accM: Number.isFinite(accM) ? Math.round(accM) : 'n/a',
+        ageS: Math.round((this.now() - f.takenAt) / 1000),
+      });
+    };
+    mark('first', 'location: first fix');
+    if (accM <= 20) mark('precise', 'location: first precise fix (≤20 m)');
+  }
+}
+
+/** The device: the native plugin in the iOS app, the browser's geolocation elsewhere (data/location). */
+export const deviceLocation: LocationProvider = {
+  supported: locationSupported,
+  permission: locationPermission,
+  once: o => locateOnce(o),
+  watch: watchLocation,
+};

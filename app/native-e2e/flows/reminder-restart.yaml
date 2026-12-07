@@ -1,0 +1,48 @@
+# The reminder across a restart of the app process, with the alert on. iOS: the process is killed and started again, and the journey
+# comes back from the native session (RideResume), not the page's memory; End still stops it. Android: Maestro's stop is a force-stop,
+# which also ends the foreground service that tracks the ride, so the honest outcome is "Tracking stopped" with Dismiss, never a journey
+# that silently looks alive or vanishes.
+appId: org.hinoka.tpbus
+name: reminder-restart
+---
+- runFlow:
+    file: common/launch.yaml
+    env:
+      LOCATION: granted
+- extendedWaitUntil:
+    visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
+    timeout: 90000
+- runFlow: common/start-reminder.yaml
+# One command stops the app and starts it again (two separate steps make Maestro report the stop as a crash on iOS).
+- launchApp
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: 'End'
+          timeout: 60000
+      # the map has finished drawing (tiles in) when the screen stops changing
+      - waitForAnimationToEnd:
+          timeout: 15000
+      - takeScreenshot: map-reminder-restored
+      - tapOn: 'End'
+      - extendedWaitUntil:
+          notVisible: 'End'
+          timeout: 15000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible: '.*Tracking stopped.*'
+          timeout: 60000
+      - assertNotVisible: 'End'
+      # the map has finished drawing (tiles in) when the screen stops changing
+      - waitForAnimationToEnd:
+          timeout: 15000
+      - takeScreenshot: map-reminder-stopped
+      - tapOn: 'Dismiss'
+      - extendedWaitUntil:
+          notVisible: '.*Tracking stopped.*'
+          timeout: 15000

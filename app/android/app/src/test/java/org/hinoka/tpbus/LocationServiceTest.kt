@@ -1,0 +1,63 @@
+package org.hinoka.tpbus
+
+import org.hinoka.tpbus.LocationService.Companion.due
+import org.hinoka.tpbus.LocationService.Companion.headingDue
+import org.hinoka.tpbus.LocationService.Companion.needsProvider
+import org.hinoka.tpbus.LocationService.Companion.supersededByGps
+import org.hinoka.tpbus.LocationService.Companion.trueHeading
+import org.hinoka.tpbus.LocationService.Companion.unavailableWhenDisabled
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LocationServiceTest {
+    private val never = Long.MIN_VALUE / 2
+
+    @Test fun coarseNetworkFixYieldsToRecentGps() {
+        assertTrue(supersededByGps(at = 11_000, accuracy = 80f, gpsAt = 10_000, gpsAccuracy = 5f, interval = 1000))
+        assertTrue(supersededByGps(at = 11_000, accuracy = null, gpsAt = 10_000, gpsAccuracy = 5f, interval = 1000))
+    }
+
+    @Test fun networkFixIsUsedWhenAsGoodOrWhenGpsWentQuiet() {
+        assertFalse(supersededByGps(at = 11_000, accuracy = 5f, gpsAt = 10_000, gpsAccuracy = 5f, interval = 1000))
+        assertFalse(supersededByGps(at = 20_001, accuracy = 80f, gpsAt = 10_000, gpsAccuracy = 5f, interval = 1000))
+        assertFalse(supersededByGps(at = 11_000, accuracy = 80f, gpsAt = never, gpsAccuracy = Float.MAX_VALUE, interval = 1000))
+    }
+
+    @Test fun windowScalesWithSlowIntervals() {
+        assertTrue(supersededByGps(at = 25_000, accuracy = 80f, gpsAt = 0, gpsAccuracy = 5f, interval = 10_000))
+    }
+
+    // The lease rules each consumer (the JS watch, one-shots, the ride reminder) gets from the shared service (#389).
+    @Test fun gpsNeedsPrecisePermissionAndNetworkAnyUnlessGpsOnly() {
+        assertTrue(needsProvider("gps", gpsOnly = false, precise = true, granted = true))
+        assertFalse(needsProvider("gps", gpsOnly = false, precise = false, granted = true)) // approximate location only: no GPS
+        assertTrue(needsProvider("gps", gpsOnly = true, precise = true, granted = true))
+        assertTrue(needsProvider("network", gpsOnly = false, precise = false, granted = true))
+        assertFalse(needsProvider("network", gpsOnly = true, precise = true, granted = true))
+        assertFalse(needsProvider("network", gpsOnly = false, precise = false, granted = false))
+    }
+
+    @Test fun fixesAreThinnedToTheLeaseInterval() {
+        assertTrue(due(at = 5_000, last = null, interval = 1000)) // the first fix from a provider always goes out
+        assertFalse(due(at = 5_799, last = 5_000, interval = 1000))
+        assertTrue(due(at = 5_800, last = 5_000, interval = 1000)) // 80% of the interval: a provider running a little early still counts
+        assertFalse(due(at = 4_000, last = 5_000, interval = 500)) // an older fix than the last one delivered
+    }
+
+    @Test fun aSwitchedOffProviderLeavesAClientWithoutFixesOnlyWhenNothingElseServesIt() {
+        assertTrue(unavailableWhenDisabled(gpsOnly = true, otherProviderEnabled = true))
+        assertTrue(unavailableWhenDisabled(gpsOnly = false, otherProviderEnabled = false))
+        assertFalse(unavailableWhenDisabled(gpsOnly = false, otherProviderEnabled = true))
+    }
+
+    @Test fun compassReadingsAreThrottledAndTurnedToTrueNorth() {
+        assertFalse(headingDue(now = 1_124, lastAt = 1_000))
+        assertTrue(headingDue(now = 1_125, lastAt = 1_000))
+        assertEquals(90.0, trueHeading(Math.PI / 2, 0f), 1e-9)
+        assertEquals(350.0, trueHeading(0.0, -10f), 1e-9) // west declination wraps below north
+        assertEquals(4.5, trueHeading(-Math.PI, 184.5f), 1e-4)
+        assertEquals(180.0, trueHeading(Math.PI, 0f), 1e-9)
+    }
+}

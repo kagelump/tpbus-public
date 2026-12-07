@@ -1,0 +1,275 @@
+// The search box and its results list (#q, #results): typing, the input debounce, rendering hits, keyboard navigation and the
+// loading state. Navigation stays with the caller: entering Search as a destination, choosing a hit and Escape past the closed
+// list are callbacks, so this module never reads or writes the navigation stack (#43, #52).
+import type { Analytics } from '../analytics';
+import { search, type SearchHit, type SearchIndex, type SearchOptions } from '../core/search';
+import { type Lang, tr } from '../core/i18n';
+import { renderSearchResultsHtml, searchResultsStatus, type WalkMinutesFor } from './search';
+import { focusControl, snapshotFocus, restoreFocus, isImeKey } from './focus';
+
+/** Typing settles for this long before the results are rebuilt. */
+export const SEARCH_INPUT_DEBOUNCE_MS = 90;
+
+type AttemptMode = 'text' | 'route_keypad';
+type ResultEvent = 'search_results_shown' | 'search_no_results';
+
+export interface SearchControllerDeps {
+  /** Optional until the app composition root has an approved analytics policy. */
+  analytics?: Analytics;
+  input: HTMLInputElement;
+  results: HTMLElement;
+  /** Polite live region announcing the result count. */
+  status: HTMLElement;
+  index(): SearchIndex;
+  lang(): Lang;
+  dataLoaded(): boolean;
+  /** Resolves once the stop data is in; a query typed before then is searched when it does. */
+  dataReady: Promise<unknown>;
+  /** Stops to mark on the map for the shown hits; null clears the marks. */
+  setMapContext(placeIds: string[] | null): void;
+  /** The results list opened: it is a consumable Back target. */
+  onOpen(): void;
+  /** Hits for a non-empty query were shown: record Search as a destination (or update the current one). */
+  enterNavigation(): void;
+  choose(hit: SearchHit): void;
+  /** Escape in the input (focusInput false) or the list (true). The caller decides between ride search, dismissing and Back. */
+  escape(focusInput: boolean): void;
+  /** The results list scrolled. */
+  onScroll(): void;
+  /** Ranking options for the current input (the bus route keypad puts routes first and boosts nearby ones). */
+  options?(): SearchOptions;
+  /** The overlay closed for a destination elsewhere (closeTransient). */
+  onClose?(): void;
+  /** Minutes on foot to each hit (from the search session's fix), or null for none. */
+  walkMinutes?: WalkMinutesFor;
+  /** Elements beside the input whose focus keeps search engaged (the search box's buttons, the bus route keypad). */
+  focusScope?: readonly HTMLElement[];
+  /** ✕ in the search box: empties the query and keeps typing. */
+  clearButton?: HTMLButtonElement;
+  /** ‹ in the search box: leaves search for where it was opened from. */
+  backButton?: HTMLButtonElement;
+  /** ‹ was pressed. */
+  exit?(): void;
+  /** ✕ emptied the query. */
+  onCleared?(): void;
+  /** Search became engaged or idle, or the box gained or lost its text: the caller lays out the full-screen panel, ⋯/✕ and the keypad. */
+  onEngagedChange?(engaged: boolean, hasText: boolean): void;
+}
+
+export class SearchController {
+  hits: SearchHit[] = [];
+  private tm: ReturnType<typeof setTimeout> | undefined;
+  private attempt: { mode: AttemptMode; reported: Set<ResultEvent> } | undefined;
+  private composing = false;
+  private seen = { engaged: false, hasText: false };
+  constructor(private d: SearchControllerDeps) {
+    const { input, results } = d;
+    input.addEventListener('input', event => {
+      this.composing = event instanceof InputEvent && event.isComposing;
+      if (!this.composing) this.queryEdited('text');
+      clearTimeout(this.tm);
+      this.tm = setTimeout(() => this.show(), SEARCH_INPUT_DEBOUNCE_MS);
+      this.syncEngaged();
+    });
+    // Engagement follows focus: wait for it to land (a key that re-renders under focus moves it within the keypad).
+    document.addEventListener('focusin', () => this.syncEngaged());
+    document.addEventListener('focusout', () => queueMicrotask(() => this.syncEngaged()));
+    const { clearButton, backButton } = d;
+    // ✕ and ‹ never take focus from the box on the press: ✕ goes on typing, and ‹ must still be there (search still engaged) when the
+    // release lands, since losing focus with an empty query would end search under the finger.
+    for (const btn of [clearButton, backButton])
+      for (const t of ['pointerdown', 'mousedown'] as const) btn?.addEventListener(t, e => e.preventDefault());
+    clearButton?.addEventListener('click', () => this.clear());
+    backButton?.addEventListener('click', () => d.exit?.());
+    input.addEventListener('focus', () => this.show());
+    input.addEventListener('keydown', e => {
+      if (isImeKey(e)) return; // the key is the input method's (choosing a candidate): it must not open a result or leave Search
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        clearTimeout(this.tm);
+        this.show();
+        results.querySelector<HTMLElement>('.search-hit')?.focus();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        clearTimeout(this.tm);
+        this.show();
+        if (this.hits[0]) this.choose(this.hits[0]);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        d.escape(false);
+      }
+    });
+    results.addEventListener('keydown', e => {
+      const buttons = [...results.querySelectorAll<HTMLButtonElement>('.search-hit')];
+      const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+        e.preventDefault();
+        if (!buttons.length) return;
+        const next =
+          e.key === 'Home'
+            ? 0
+            : e.key === 'End'
+              ? buttons.length - 1
+              : e.key === 'ArrowDown'
+                ? (i + 1) % buttons.length
+                : i <= 0
+                  ? buttons.length - 1
+                  : i - 1;
+        buttons[next]!.focus();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        d.escape(true);
+      }
+    });
+    // Scrolling the results is incidental state, not a new destination: the caller keeps the current search frame current.
+    results.addEventListener('scroll', () => d.onScroll(), { passive: true });
+    results.addEventListener('click', e => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('.search-hit');
+      if (!btn) return;
+      const h = btn.dataset.i !== undefined ? this.hits[+btn.dataset.i] : undefined;
+      if (h) this.choose(h);
+    });
+  }
+  /** The on-screen route keypad changes the value without an input event. */
+  showFromKeypad() {
+    this.cancelPending();
+    this.composing = false;
+    this.queryEdited('route_keypad');
+    this.show();
+  }
+  private queryEdited(mode: AttemptMode) {
+    if (!this.d.analytics) return;
+    if (!this.d.input.value.trim()) {
+      this.abandonAttempt();
+    } else if (!this.attempt) {
+      this.attempt = { mode, reported: new Set() };
+      this.d.analytics.track({ name: 'search_started', properties: { mode } });
+    }
+  }
+  private abandonAttempt() {
+    const attempt = this.attempt;
+    this.attempt = undefined;
+    if (attempt) this.d.analytics?.track({ name: 'search_abandoned', properties: { mode: attempt.mode } });
+  }
+  private choose(hit: SearchHit) {
+    // Choosing a visible hit completes the search attempt before navigation closes the overlay.
+    this.attempt = undefined;
+    this.d.choose(hit);
+  }
+  get isOpen() {
+    return !this.d.results.hidden;
+  }
+  /** Search is in use: the results are up, or focus is in the box or one of its controls (the keypad's keys included). */
+  get engaged(): boolean {
+    if (!this.d.results.hidden) return true;
+    const a = document.activeElement;
+    if (!a || a === document.body) return false;
+    return a === this.d.input || !!this.d.focusScope?.some(el => el.contains(a));
+  }
+  /** Tell the caller when engagement or the box's emptiness changed. */
+  syncEngaged() {
+    const now = { engaged: this.engaged, hasText: this.d.input.value !== '' };
+    if (now.engaged === this.seen.engaged && now.hasText === this.seen.hasText) return;
+    this.seen = now;
+    this.d.onEngagedChange?.(now.engaged, now.hasText);
+  }
+  /** ✕: empty the query and keep focus in the box, as the system clear button does. */
+  clear() {
+    clearTimeout(this.tm);
+    const input = this.d.input;
+    input.value = '';
+    if (document.activeElement !== input) input.focus({ preventScroll: true });
+    // Listeners that follow the text (the keypad's keys, the caret) hear about it as they would a typed change.
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    clearTimeout(this.tm);
+    this.render();
+    this.d.onCleared?.();
+    this.syncEngaged();
+  }
+  /** Drop a pending debounced search (a destination change or Escape must not let it reopen the list). */
+  cancelPending() {
+    clearTimeout(this.tm);
+  }
+  setOpen(open: boolean) {
+    this.d.results.hidden = !open;
+    if (!open) {
+      this.abandonAttempt();
+      this.d.setMapContext(null);
+    }
+    this.d.input.setAttribute('aria-expanded', String(open));
+    if (open) this.d.onOpen();
+    this.syncEngaged();
+  }
+  /** Escape dismisses the results overlay first; once it is closed, Escape follows the normal Back transition. */
+  dismiss(focusInput = false): boolean {
+    clearTimeout(this.tm); // Escape inside the input debounce must not let the pending search reopen the list
+    if (this.d.results.hidden) {
+      this.abandonAttempt();
+      return false;
+    }
+    // Focus first: the input's focus listener rebuilds/reopens the list, so close afterwards.
+    if (focusInput) focusControl(this.d.input, false);
+    this.setOpen(false);
+    setText(this.d.status, '');
+    return true;
+  }
+  /** A non-search destination must close the transient overlay and cancel its pending input debounce. */
+  closeTransient() {
+    clearTimeout(this.tm);
+    this.setOpen(false);
+    setText(this.d.status, '');
+    this.d.onClose?.();
+  }
+  /** Render the current query without changing the navigation destination (used by history restore too). */
+  render() {
+    const { input, results, status } = this.d,
+      lang = this.d.lang();
+    const q = input.value.trim();
+    if (!q) {
+      this.hits = [];
+      this.setOpen(false);
+      setText(status, '');
+      return;
+    }
+    const snap = snapshotFocus(results);
+    this.hits = search(this.d.index(), q, 20, lang, this.d.options?.());
+    this.setOpen(true);
+    results.innerHTML = renderSearchResultsHtml(this.hits, lang, this.d.walkMinutes);
+    this.d.setMapContext(this.hits.flatMap(h => (h.kind === 'place' ? [h.placeId] : [])));
+    setText(status, searchResultsStatus(this.hits, lang));
+    if (snap) restoreFocus(results, snap, () => results.querySelector<HTMLElement>('.search-hit'), true);
+  }
+  /** Render the query and, when it has hits to show, enter Search as a destination. */
+  show() {
+    const { input, results, status } = this.d,
+      lang = this.d.lang();
+    if (!this.d.dataLoaded() && input.value.trim()) {
+      // Typed before the stop data arrived: say so, and search as soon as it is in.
+      this.setOpen(true);
+      results.innerHTML = `<li class="search-loading" role="status">${tr(lang, '載入站牌資料中…', 'Loading stops…')}</li>`;
+      setText(status, tr(lang, '載入站牌資料中', 'Loading stops'));
+      void this.d.dataReady.then(() => {
+        if (input.value.trim()) this.show();
+      });
+      return;
+    }
+    if (!this.d.dataLoaded()) return;
+    this.render();
+    const attempt = this.attempt;
+    if (attempt && !this.composing) {
+      const name = this.hits.length ? 'search_results_shown' : 'search_no_results';
+      if (!attempt.reported.has(name)) {
+        attempt.reported.add(name);
+        this.d.analytics?.track({ name, properties: { mode: attempt.mode } });
+      }
+    }
+    this.d.enterNavigation();
+  }
+}
+
+/** Only touch a live region when its text really changes, so rerenders do not repeat it. */
+function setText(el: HTMLElement, text: string) {
+  if (el.textContent !== text) el.textContent = text;
+}

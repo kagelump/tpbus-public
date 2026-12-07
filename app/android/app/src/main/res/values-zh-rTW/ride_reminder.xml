@@ -1,0 +1,4 @@
+<resources>
+    <string name="ride_tracking_channel">乘車追蹤</string>
+    <string name="ride_alert_channel">到站通知</string>
+</resources>

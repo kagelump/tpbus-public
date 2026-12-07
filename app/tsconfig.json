@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable", "WebWorker"],
+    "types": ["vite/client", "node", "geojson"],
+    "noEmit": true,
+    "paths": { "@tpbus/predictor": ["./src/prediction-production/index.ts", "./src/core/prediction/reference/index.ts"] }
+  },
+  "include": ["src", "tests", "research"]
+}

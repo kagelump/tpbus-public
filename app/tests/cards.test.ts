@@ -1,0 +1,87 @@
+import { describe, it, expect } from 'vitest';
+import { presentLocation } from '../src/core/present';
+import { renderCardsHtml } from '../src/ui/cards';
+import type { DepartedEntry, DepartureLog } from '../src/core/departures';
+import type { Arrival, ArrivalsResult } from '../src/core/types';
+import type { Lang } from '../src/core/i18n';
+
+const t0 = 1_000_000_000;
+const a = (s: Partial<Arrival>): Arrival => ({
+  key: 'k',
+  routeId: 'r',
+  stopId: 's',
+  routeName: '1',
+  destination: '東園',
+  nextStop: null,
+  locationId: 'L1',
+  direction: 0,
+  status: 'eta',
+  etaSeconds: 900,
+  ...s,
+});
+const entry = (key: string, o: Partial<DepartedEntry> = {}): DepartedEntry => ({
+  key,
+  routeId: 'r',
+  stopId: 's',
+  locationId: 'L1',
+  direction: 0,
+  departedAt: t0,
+  expiresAt: t0 + 100_000,
+  evidence: 'rollover',
+  nextImminent: false,
+  ...o,
+});
+const render = (arrivals: Arrival[], entries: DepartedEntry[], lang: Lang = 'zh-Hant') => {
+  const departures: DepartureLog = { last: new Map(), departed: new Map(entries.map(e => [e.key, e])) };
+  const r: ArrivalsResult = { provider: 'tpe', simulated: false, arrivals, sourceUpdatedAt: t0, fetchedAt: t0 };
+  return renderCardsHtml(presentLocation({ result: r, locationId: 'L1', now: t0 + 1000, lang, departures }), lang);
+};
+
+describe('departed card markup (issue #39)', () => {
+  it('renders a neutral departed card with the next-bus line, in both languages', () => {
+    const zh = render([a({})], [entry('k')]);
+    expect(zh).toContain('class="bus departed"');
+    expect(zh).toContain('剛離站');
+    expect(zh).toContain('下一班 14 分');
+    expect(zh).toContain('推斷');
+    expect(zh).not.toMatch(/soon|dueNow|秒/);
+    const en = render([a({})], [entry('k')], 'en');
+    expect(en).toContain('Just left');
+    expect(en).toContain('Next in 14 min');
+    expect(en).toContain('inferred');
+    expect(en).not.toMatch(/soon|dueNow|second/);
+  });
+  it('next line for 進站中, 未發車 and 末班已過', () => {
+    expect(render([a({ etaSeconds: 20 })], [entry('k')])).toContain('下一班進站中');
+    expect(render([a({ status: 'not_departed', etaSeconds: null })], [entry('k')])).toContain('下一班未發車');
+    expect(render([a({ status: 'last_bus_gone', etaSeconds: null })], [entry('k')], 'en')).toContain('Last bus gone');
+    expect(render([a({ status: 'not_departed', etaSeconds: null })], [entry('k')], 'en')).toContain('Next not departed yet');
+  });
+  it('strip order: due cards, then departed, then minute cards', () => {
+    const html = render(
+      [a({ key: 'm', routeName: '5', etaSeconds: 600 }), a({ key: 'k', routeName: '1' }), a({ key: 'd', routeName: '9', etaSeconds: 20 })],
+      [entry('k')],
+    );
+    const due = html.indexOf('dueNow'),
+      dep = html.indexOf('departed'),
+      min = html.indexOf('9<small>');
+    expect(due).toBeLessThan(dep);
+    expect(dep).toBeLessThan(min);
+  });
+  it('an imminent next bus keeps its ETA card with a previous-bus note', () => {
+    const html = render([a({ etaSeconds: 200 })], [entry('k', { nextImminent: true })]);
+    expect(html).not.toContain('class="bus departed"');
+    expect(html).toContain('前一班剛離站');
+    expect(html).toContain('3<small>');
+  });
+  it('departed then status cards when there are no timed cards', () => {
+    const html = render([a({ key: 's2', routeName: '2', status: 'not_departed', etaSeconds: null }), a({ key: 'k' })], [entry('k')]);
+    expect(html.indexOf('departed')).toBeLessThan(html.indexOf('bus status'));
+    expect(html).not.toContain('class="group none"');
+  });
+  it('the imminent-next accessible label reads naturally in English', () => {
+    const html = render([a({ etaSeconds: 200 })], [entry('k', { nextImminent: true })], 'en');
+    expect(html).toContain('3 min, previous bus just left');
+    expect(html).not.toContain('，');
+  });
+});

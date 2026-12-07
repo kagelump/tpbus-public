@@ -1,0 +1,13 @@
+# The middle of the webview-reset flow: reminder.yaml started a reminder, then the runner killed the WebView's process (as the OS does
+# under memory pressure). The native side lives on, so the reloaded page must reattach to the running journey (End, not a fresh home
+# screen without it) over a drawn map. The runner then rides on and reminder-alert.yaml checks the alert still comes.
+appId: org.hinoka.tpbus
+name: webview-reset
+---
+- extendedWaitUntil:
+    visible: 'End'
+    timeout: 60000
+# the map has finished drawing (tiles in) when the screen stops changing
+- waitForAnimationToEnd:
+    timeout: 15000
+- takeScreenshot: map-after-reset

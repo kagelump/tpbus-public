@@ -1,0 +1,199 @@
+{
+  "note": "The get-off reminder's alert path end to end (#390): start, the stop sequence, End, Undo, the alert, and nothing after it. Run headless by tests/ride-reminder-sim.test.ts and under the real UI by e2e/ride-reminder-sequence.mjs; the headless journey controller of #367 must pass it too. `fix` places a sample by metres along the route at `t` seconds; `expect` lists the status fields that must match after the step (`end` on an ended session expects the refusal's reason). Expected values come from the reference matcher (src/core/ride-reminder-matcher.ts): change them only with a matcher change.",
+  "route": {
+    "id": "tpe:ride-sim-fixture",
+    "name": "Test route",
+    "stops": [
+      "Boarding",
+      "Middle",
+      "Original stop",
+      "New destination"
+    ],
+    "positions": [
+      [
+        121.532,
+        25.037
+      ],
+      [
+        121.534,
+        25.037
+      ],
+      [
+        121.536,
+        25.037
+      ],
+      [
+        121.538,
+        25.037
+      ]
+    ]
+  },
+  "destinationOccurrence": 2,
+  "steps": [
+    {
+      "do": "start",
+      "expect": {
+        "state": "acquiring",
+        "confidence": "low"
+      }
+    },
+    {
+      "fix": {
+        "t": 0,
+        "alongM": 20,
+        "speedMps": 8
+      },
+      "expect": {
+        "state": "acquiring"
+      }
+    },
+    {
+      "fix": {
+        "t": 3,
+        "alongM": 44,
+        "speedMps": 8
+      },
+      "expect": {
+        "state": "tracking",
+        "confidence": "high",
+        "remainingStops": 2,
+        "nextOccurrence": 1
+      }
+    },
+    {
+      "note": "A fix older than the last one is set aside: nothing changes.",
+      "fix": {
+        "t": 2,
+        "alongM": 40,
+        "speedMps": 8
+      },
+      "expect": {
+        "state": "tracking",
+        "remainingStops": 2
+      }
+    },
+    {
+      "do": "end",
+      "expect": {
+        "state": "cancelled"
+      }
+    },
+    {
+      "note": "Undo starts a new session for the same stop; the matcher starts over.",
+      "do": "undo",
+      "expect": {
+        "state": "acquiring"
+      }
+    },
+    {
+      "fix": {
+        "t": 6,
+        "alongM": 68,
+        "speedMps": 8
+      },
+      "expect": {
+        "state": "acquiring"
+      }
+    },
+    {
+      "fix": {
+        "t": 9,
+        "alongM": 92,
+        "speedMps": 8
+      },
+      "expect": {
+        "state": "tracking",
+        "remainingStops": 2,
+        "nextOccurrence": 1
+      }
+    },
+    {
+      "fix": {
+        "t": 12,
+        "alongM": 116,
+        "speedMps": 8
+      },
+      "expect": {
+        "state": "tracking",
+        "remainingStops": 2
+      }
+    },
+    {
+      "fix": {
+        "t": 15,
+        "alongM": 140,
+        "speedMps": 8
+      },
+      "expect": {
+        "state": "tracking",
+        "remainingStops": 2
+      }
+    },
+    {
+      "fix": {
+        "t": 18,
+        "alongM": 164,
+        "speedMps": 8
+      },
+      "expect": {
+        "state": "tracking",
+        "remainingStops": 2
+      }
+    },
+    {
+      "fix": {
+        "t": 21,
+        "alongM": 188,
+        "speedMps": 8
+      },
+      "expect": {
+        "state": "tracking",
+        "remainingStops": 2
+      }
+    },
+    {
+      "note": "Within 210 m of the stop.",
+      "fix": {
+        "t": 24,
+        "alongM": 212,
+        "speedMps": 8
+      },
+      "expect": {
+        "state": "approaching",
+        "remainingStops": 2
+      }
+    },
+    {
+      "note": "Past Middle (the stop before the destination): get off next.",
+      "fix": {
+        "t": 27,
+        "alongM": 236,
+        "speedMps": 8
+      },
+      "expect": {
+        "state": "alerted",
+        "alert": "next",
+        "notificationSubmission": "submitted"
+      }
+    },
+    {
+      "note": "One alert per session: later fixes change nothing.",
+      "fix": {
+        "t": 30,
+        "alongM": 260,
+        "speedMps": 8
+      },
+      "expect": {
+        "state": "alerted",
+        "alert": "next"
+      }
+    },
+    {
+      "note": "An ended session cannot be ended again.",
+      "do": "end",
+      "expect": {
+        "reason": "session-conflict"
+      }
+    }
+  ]
+}

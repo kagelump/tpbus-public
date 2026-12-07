@@ -1,0 +1,22 @@
+# Search for the fixture's Xinyi & Dunhua stop and open it. iOS names the search field by its label; Android's WebView exposes no label
+# for it, only the DOM id as its resource id.
+appId: org.hinoka.tpbus
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: 'Search stops or routes.*'
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          id: 'q'
+- inputText: 'Xinyi Dunhua'
+- tapOn: 'Stop, Xinyi & Dunhua Intersection, 4 boarding sides.*'
+- extendedWaitUntil:
+    visible: 'Close stop and return to the map'
+    timeout: 20000
+# The fixture build says its arrivals are simulated: a build on live data fails every flow that opens a stop.
+- assertVisible: 'Simulated data, not live arrival times'

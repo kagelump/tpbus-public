@@ -1,0 +1,115 @@
+// Issue #15 F1: a Taipei near-term estimate repeated by later snapshots keeps its first clock and expires like a New Taipei one.
+import { describe, expect, it } from 'vitest';
+import { etaLabel } from '../src/core/status';
+import { presentLocation } from '../src/core/present';
+import { nearTermClock, nearTermExpiry, TaipeiEtaSnapshots } from '../src/data/eta-history';
+import { TaipeiProvider } from '../src/data/providers';
+import { parseArrivals, parseStatic, parseTaipeiTime, type Feed, type RawEta } from '../src/data/taipei-parse';
+
+const info = (UpdateTime = '2026/11/25 07:00:00') => ({ UpdateTime });
+const index = parseStatic(
+  {
+    EssentialInfo: info(),
+    BusInfo: [
+      { id: 1, name: 'A', address: '', lon: '121.50', lat: '25.0', bearing: 'E' },
+      { id: 2, name: 'B', address: '', lon: '121.51', lat: '25.0', bearing: 'E' },
+    ],
+  },
+  {
+    EssentialInfo: info(),
+    BusInfo: [
+      { Id: 11, routeId: 1, nameZh: 'A', seqNo: 1, goBack: '0', stopLocationId: 1 },
+      { Id: 12, routeId: 1, nameZh: 'B', seqNo: 2, goBack: '0', stopLocationId: 2 },
+      { Id: 21, routeId: 2, nameZh: 'A', seqNo: 1, goBack: '0', stopLocationId: 1 },
+      { Id: 31, routeId: 3, nameZh: 'A', seqNo: 1, goBack: '0', stopLocationId: 1 },
+      { Id: 41, routeId: 4, nameZh: 'A', seqNo: 1, goBack: '0', stopLocationId: 1 },
+    ],
+  },
+  {
+    EssentialInfo: info(),
+    BusInfo: [1, 2, 3, 4].map(Id => ({ Id, providerName: 'p', nameZh: String(Id), departureZh: 'x', destinationZh: 'y' })),
+  },
+);
+const row = (RouteID: number, StopID: number, EstimateTime: string): RawEta => ({ RouteID, StopID, EstimateTime, GoBack: '0' });
+const feed = (time: string, ...rows: RawEta[]): Feed<RawEta> => ({ EssentialInfo: { UpdateTime: `2026/11/25 ${time}` }, BusInfo: rows });
+const at = (time: string) => parseTaipeiTime(`2026/11/25 ${time}`);
+// Route 1 repeats 30 s, route 2 repeats a far value, route 3 changes, route 4 drops out.
+const f0 = feed('08:00:00', row(1, 11, '30'), row(2, 21, '600'), row(3, 31, '40'), row(4, 41, '20'));
+const f1 = feed('08:00:30', row(1, 11, '30'), row(2, 21, '600'), row(3, 31, '50'));
+const f2 = feed('08:01:20', row(1, 11, '30'), row(2, 21, '600'), row(3, 31, '50'), row(4, 41, '20'));
+const byRoute = (r: ReturnType<typeof parseArrivals>) => Object.fromEntries(r.arrivals.map(a => [a.routeId, a]));
+
+describe('Taipei near-term history', () => {
+  it('holds a repeated near-term value at its first clock and leaves everything else as the feed says', () => {
+    const h = new TaipeiEtaSnapshots();
+    const first = h.ingest(f0)!;
+    expect(first.repeated.size).toBe(0);
+    const second = h.ingest(f1)!;
+    expect([...second.repeated.keys()]).toEqual(['tpe:R1|tpe:S11']);
+    expect(second.repeated.get('tpe:R1|tpe:S11')).toEqual({ seconds: 30, sourceUpdatedAt: at('08:00:00'), expiresAt: at('08:01:15') });
+    expect(h.ingest(f1)).toBe(second); // idempotent per clock: the same reused download
+    const r = byRoute(parseArrivals(index, ['tpe:L1'], f1, 'p', false, at('08:00:30'), undefined, undefined, second));
+    expect(r['tpe:R1']).toMatchObject({
+      status: 'eta',
+      etaSeconds: 30,
+      sourceUpdatedAt: at('08:00:00'),
+      predictionExpiresAt: at('08:01:15'),
+    });
+    expect(r['tpe:R2']).toMatchObject({ status: 'eta', etaSeconds: 600 });
+    expect(r['tpe:R2']).not.toHaveProperty('predictionExpiresAt');
+    expect(r['tpe:R2']).not.toHaveProperty('sourceUpdatedAt'); // the feed clock still dates Taipei rows
+    expect(r['tpe:R3']).not.toHaveProperty('predictionExpiresAt');
+    expect(r['tpe:R4']).toMatchObject({ status: 'no_data', etaSeconds: null }); // missing row stays "no data", never "unconfirmed"
+  });
+
+  it('turns the stuck estimate into "unconfirmed" once it is overdue, and restarts the clock after a gap', () => {
+    const h = new TaipeiEtaSnapshots();
+    h.ingest(f0);
+    h.ingest(f1);
+    const third = h.ingest(f2)!;
+    const res = parseArrivals(index, ['tpe:L1'], f2, 'p', false, at('08:01:20'), undefined, undefined, third);
+    const r = byRoute(res);
+    expect(r['tpe:R1']).toMatchObject({ status: 'unconfirmed', etaSeconds: null });
+    expect(r['tpe:R4']).toMatchObject({ status: 'eta', etaSeconds: 20 }); // absent from f1: a fresh sighting, not a repeat
+    expect(r['tpe:R4']).not.toHaveProperty('predictionExpiresAt');
+    expect(etaLabel(r['tpe:R1']!, res.sourceUpdatedAt, at('08:01:20'), 'zh-Hant').text).toBe('到站時間未確認');
+    expect(etaLabel(r['tpe:R1']!, res.sourceUpdatedAt, at('08:01:20'), 'en').text).toBe('Arrival time unconfirmed');
+    // The feed clock still moves, so freshness is unaffected.
+    expect(presentLocation({ result: res, locationId: 'tpe:L1', now: at('08:01:25') }).sourceUpdatedAt).toBe(at('08:01:20'));
+  });
+
+  it('reads 進站中 before the deadline and "unconfirmed" after it, between polls', () => {
+    const h = new TaipeiEtaSnapshots();
+    h.ingest(f0);
+    const res = parseArrivals(index, ['tpe:L1'], f1, 'p', false, at('08:00:30'), undefined, undefined, h.ingest(f1));
+    const a = byRoute(res)['tpe:R1']!;
+    expect(etaLabel(a, res.sourceUpdatedAt, at('08:01:10')).kind).toBe('now');
+    expect(etaLabel(a, res.sourceUpdatedAt, at('08:01:15')).text).toBe('到站時間未確認');
+  });
+
+  it('ignores a feed whose clock is older or unreadable and keeps its history', () => {
+    const h = new TaipeiEtaSnapshots();
+    h.ingest(f0);
+    expect(h.ingest(feed('07:59:30', row(1, 11, '30')))).toBeNull();
+    expect(h.ingest({ EssentialInfo: { UpdateTime: 'garbage' }, BusInfo: [] })).toBeNull();
+    expect(h.ingest(null)).toBeNull();
+    expect(h.ingest(f1)!.repeated.has('tpe:R1|tpe:S11')).toBe(true);
+  });
+
+  it('uses the same rule as New Taipei', () => {
+    expect(nearTermClock(30, 2000, { seconds: 30, sourceUpdatedAt: 1000 })).toBe(1000);
+    expect(nearTermClock(61, 2000, { seconds: 61, sourceUpdatedAt: 1000 })).toBe(2000);
+    expect(nearTermClock(30, 2000, { seconds: 31, sourceUpdatedAt: 1000 })).toBe(2000);
+    expect(nearTermExpiry(30, 0)).toBe(75_000);
+  });
+
+  it('is applied by the provider across polls that reuse one download', () => {
+    const p = new TaipeiProvider();
+    const combined = (tpe: Feed<RawEta>) => ({ tpe, ntpc: null });
+    p.arrivalsFrom(index, ['tpe:L1'], combined(f0));
+    const r1 = byRoute(p.arrivalsFrom(index, ['tpe:L1'], combined(f1)));
+    const r1again = byRoute(p.arrivalsFrom(index, ['tpe:L2', 'tpe:L1'], combined(f1)));
+    expect(r1['tpe:R1']?.predictionExpiresAt).toBe(at('08:01:15'));
+    expect(r1again['tpe:R1']?.predictionExpiresAt).toBe(at('08:01:15'));
+  });
+});

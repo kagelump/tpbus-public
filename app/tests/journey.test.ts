@@ -1,0 +1,156 @@
+import { describe, expect, it } from 'vitest';
+import { freshJourneyProgress, inferredBoarding, journeyBusFraction, journeyView } from '../src/core/journey';
+import type { RideRouteSnapshot, RideStatus } from '../src/core/ride-reminder';
+
+const NOW = 1_800_000_000_000;
+const snapshot: RideRouteSnapshot = {
+  version: 1,
+  routeId: 'tpe:299',
+  direction: 0,
+  routeName: '299',
+  directionName: 'To Yongchun High School',
+  coordinates: [],
+  stops: [
+    { occurrence: 0, stopId: 's0', name: 'Taipei Main Sta. (Zhongxiao)', distanceM: 0 },
+    { occurrence: 1, stopId: 's1', name: 'MRT Shandao Temple Sta.', distanceM: 600 },
+    { occurrence: 2, stopId: 's2', name: 'Huashan Cultural and Creative Industries Park', distanceM: 1000 },
+    { occurrence: 3, stopId: 's3', name: 'Zhongxiao Elementary School', distanceM: 1500 },
+  ],
+};
+const tracking = (extra: Partial<RideStatus> = {}): RideStatus => ({
+  sessionId: 'ride-1',
+  destinationRevision: 0,
+  routeId: 'tpe:299',
+  direction: 0,
+  routeName: '299',
+  destinationOccurrence: 3,
+  destinationName: 'Zhongxiao Elementary School',
+  expiresAtMs: NOW + 3_600_000,
+  state: 'tracking',
+  confidence: 'high',
+  lastFixAtMs: NOW - 2000,
+  lastPassedOccurrence: 1,
+  nextOccurrence: 2,
+  remainingStops: 2,
+  remainingDistanceM: 700,
+  estimatedSeconds: 110,
+  notificationSubmission: 'none',
+  ...extra,
+});
+
+describe('journeyView', () => {
+  it('shows fresh progress as the stops left, large, with the rough minutes small and a line with the bus between stops', () => {
+    const view = journeyView(tracking(), snapshot, NOW, 'en')!;
+    expect(view.phase).toBe('progress');
+    expect(view.headline).toBe('2 stops');
+    expect(view.big).toBe(true);
+    expect(view.eta).toBe('~2 min');
+    expect(view.vehicle).toBeUndefined();
+    expect(view.nextStop).toBe('Huashan Cultural and Creative Industries Park');
+    expect(view.line).toEqual({ passed: true, ahead: 2, hidden: 0, bus: 0.5 });
+    expect(view.label).toBe(
+      'Zhongxiao Elementary School. 2 stops left. About 2 min. Next stop: Huashan Cultural and Creative Industries Park.',
+    );
+    const zh = journeyView(tracking(), snapshot, NOW, 'zh-Hant')!;
+    expect(zh.headline).toBe('2 站');
+    expect(zh.eta).toBe('約 2 分');
+    expect(journeyView(tracking({ remainingStops: 1 }), snapshot, NOW, 'en')!.headline).toBe('1 stop');
+  });
+
+  it('shows the matched bus plate with fresh progress only', () => {
+    const view = journeyView(tracking(), snapshot, NOW, 'en', 'EAL-2092')!;
+    expect(view.vehicle).toBe('EAL-2092');
+    expect(view.label).toBe(
+      'Zhongxiao Elementary School. 2 stops left. About 2 min. Next stop: Huashan Cultural and Creative Industries Park. Bus EAL-2092.',
+    );
+    expect(journeyView(tracking({ lastFixAtMs: NOW - 16_000 }), snapshot, NOW, 'en', 'EAL-2092')!.vehicle).toBeUndefined();
+    expect(journeyView(tracking({ state: 'alerted' }), snapshot, NOW, 'en', 'EAL-2092')!.vehicle).toBeUndefined();
+  });
+
+  it('never shows a stale count or ETA: an old fix reads as uncertain, with no bus', () => {
+    const view = journeyView(tracking({ lastFixAtMs: NOW - 16_000 }), snapshot, NOW, 'en')!;
+    expect(view.phase).toBe('uncertain');
+    expect(view.headline).toBe('Position uncertain');
+    expect(view.big).toBe(false);
+    expect(view.line.bus).toBeUndefined();
+    expect(view.nextStop).toBeUndefined();
+    expect(view.eta).toBeUndefined();
+    expect(journeyView(tracking({ confidence: 'medium' }), snapshot, NOW, 'en')!.phase).toBe('uncertain');
+  });
+
+  it('falls back to the stop count when there is no ETA (stop-sequence tracking)', () => {
+    const view = journeyView(tracking({ estimatedSeconds: undefined, remainingDistanceM: undefined }), snapshot, NOW, 'en')!;
+    expect(view.headline).toBe('2 stops');
+    expect(view.eta).toBeUndefined();
+    expect(view.line.bus).toBe(0);
+    expect(view.label).toBe('Zhongxiao Elementary School. 2 stops left. Next stop: Huashan Cultural and Creative Industries Park.');
+  });
+
+  it('compresses a long ride to the next two stops, a gap and the get-off stop', () => {
+    const view = journeyView(tracking({ remainingStops: 9 }), snapshot, NOW, 'en')!;
+    expect(view.line).toMatchObject({ ahead: 3, hidden: 6 });
+    expect(journeyView(tracking({ remainingStops: 4 }), snapshot, NOW, 'en')!.line).toMatchObject({ ahead: 4, hidden: 0 });
+  });
+
+  it('names the waiting states in words', () => {
+    expect(journeyView(tracking({ state: 'acquiring' }), snapshot, NOW, 'en')!.headline).toBe('Finding your position');
+    const off = journeyView(tracking({ state: 'uncertain', reason: 'off-route' }), snapshot, NOW, 'en')!;
+    expect(off.phase).toBe('off-route');
+    expect(off.headline).toBe('Not on this route right now');
+    expect(off.line).toEqual({ passed: false, ahead: 1, hidden: 0 });
+    const location = journeyView(tracking({ mode: 'proximity' }), snapshot, NOW, 'en')!;
+    expect(location.phase).toBe('location');
+    expect(location.line.ahead).toBe(0);
+  });
+
+  it('keeps the alert honest about a qualified match', () => {
+    const next = journeyView(tracking({ state: 'alerted', alert: 'next' }), snapshot, NOW, 'en')!;
+    expect(next.headline).toBe('Get off next');
+    expect(next.active).toBe(false);
+    expect(next.line.alert).toBe(true);
+    expect(journeyView(tracking({ state: 'alerted', alert: 'qualified' }), snapshot, NOW, 'en')!.headline).toBe(
+      'Nearly there? Check the stop name',
+    );
+    expect(journeyView(tracking({ state: 'alerted', mode: 'proximity' }), snapshot, NOW, 'en')!.headline).toBe('Near the saved location');
+  });
+
+  it('shows final states with no line, and nothing once the rider stops it', () => {
+    expect(journeyView(tracking({ state: 'missed' }), snapshot, NOW, 'en')!.line.ahead).toBe(0);
+    expect(journeyView(tracking({ state: 'failed' }), snapshot, NOW, 'zh-Hant')!.headline).toBe('已停止追蹤');
+    expect(journeyView(tracking({ state: 'cancelled' }), snapshot, NOW, 'en')).toBeNull();
+    expect(journeyView(null, snapshot, NOW, 'en')).toBeNull();
+  });
+});
+
+describe('journeyBusFraction', () => {
+  it('places the bus by road distance and clamps it', () => {
+    expect(journeyBusFraction(tracking({ remainingDistanceM: 900 }), snapshot)).toBe(0);
+    expect(journeyBusFraction(tracking({ remainingDistanceM: 300 }), snapshot)).toBe(1);
+    expect(journeyBusFraction(tracking({ lastPassedOccurrence: undefined }), snapshot)).toBe(0);
+    expect(journeyBusFraction(tracking(), undefined)).toBe(0);
+  });
+});
+
+describe('freshJourneyProgress', () => {
+  it('needs a recent, high-confidence fix while tracking', () => {
+    expect(freshJourneyProgress(tracking(), NOW)).toBe(true);
+    expect(freshJourneyProgress(tracking({ lastFixAtMs: NOW + 5000 }), NOW)).toBe(false);
+    expect(freshJourneyProgress(tracking({ state: 'acquiring' }), NOW)).toBe(false);
+  });
+});
+
+describe('inferredBoarding', () => {
+  const context = { occurrence: 2, lat: 25.0461, lon: 121.517 };
+  const near = { lat: 25.0463, lon: 121.517, at: NOW - 5000, accuracy: 15 };
+  it('uses the opened-from stop when the rider stands near it with a fresh fix', () => {
+    expect(inferredBoarding(context, 5, near, NOW)).toBe(2);
+  });
+  it('ignores it when the clues disagree', () => {
+    expect(inferredBoarding(context, 5, { ...near, lat: 25.05 }, NOW)).toBeUndefined(); // ~430 m away
+    expect(inferredBoarding(context, 5, { ...near, at: NOW - 61_000 }, NOW)).toBeUndefined();
+    expect(inferredBoarding(context, 5, { ...near, accuracy: 200 }, NOW)).toBeUndefined();
+    expect(inferredBoarding(context, 2, near, NOW)).toBeUndefined(); // not before the get-off stop
+    expect(inferredBoarding(null, 5, near, NOW)).toBeUndefined();
+    expect(inferredBoarding(context, 5, null, NOW)).toBeUndefined();
+  });
+});

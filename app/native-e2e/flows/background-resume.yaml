@@ -1,0 +1,43 @@
+# The real app lifecycle: send the app to the background with a stop open, bring it back, and again with a route open. The screen and the
+# map must survive each round trip (no blank map from a lost renderer or GL context, no reload back to the home screen).
+appId: org.hinoka.tpbus
+name: background-resume
+---
+- runFlow:
+    file: common/launch.yaml
+    env:
+      LOCATION: granted
+- extendedWaitUntil:
+    visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
+    timeout: 90000
+- runFlow: common/open-stop.yaml
+- extendedWaitUntil:
+    visible: 'Close stop and return to the map'
+    timeout: 20000
+- pressKey: Home
+- waitForAnimationToEnd
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible: 'Close stop and return to the map'
+    timeout: 20000
+- assertVisible: 'Simulated data, not live arrival times'
+# the map has finished drawing (tiles in) when the screen stops changing
+- waitForAnimationToEnd:
+    timeout: 15000
+- takeScreenshot: map-resumed-stop
+- tapOn: 'Open route details for .*'
+- extendedWaitUntil:
+    visible: 'Back to Xinyi & Dunhua Intersection'
+    timeout: 15000
+- pressKey: Home
+- waitForAnimationToEnd
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible: 'Back to Xinyi & Dunhua Intersection'
+    timeout: 20000
+# the map has finished drawing (tiles in) when the screen stops changing
+- waitForAnimationToEnd:
+    timeout: 15000
+- takeScreenshot: map-resumed-route

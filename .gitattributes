@@ -1,0 +1,15 @@
+# Every text file is LF in the index and in every checkout (Windows included), so Prettier's default endOfLine "lf" holds
+# without core.autocrlf rewriting files. Files that keep CRLF as committed are marked -text below.
+* text=auto eol=lf
+*.bat -text
+*.cmd -text
+app/data/bus-route-operator-colors-source.csv -text
+
+# Files run by Linux tools (bash, systemd, Docker) keep LF line endings even in a Windows checkout with core.autocrlf, because
+# ci/runner/install.sh runs from that checkout inside WSL.
+*.sh text eol=lf
+*.service text eol=lf
+*.timer text eol=lf
+Dockerfile text eol=lf
+*.env.example text eol=lf
+.githooks/* text eol=lf

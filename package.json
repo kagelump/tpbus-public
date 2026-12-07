@@ -1,0 +1,23 @@
+{
+  "name": "tpbus-repo",
+  "private": true,
+  "description": "Repo-wide tooling: lint, format, presubmit. Each app/service keeps its own package.json.",
+  "type": "module",
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "presubmit": "node scripts/presubmit.mjs",
+    "postsubmit": "node scripts/postsubmit.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.15.0",
+    "globals": "^17.14.0",
+    "prettier": "^3.10.1",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.74.0"
+  }
+}

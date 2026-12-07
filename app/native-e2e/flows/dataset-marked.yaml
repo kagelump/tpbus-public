@@ -1,0 +1,5 @@
+# The app took the newer dataset: search finds its marked stop, which opens.
+appId: org.hinoka.tpbus
+name: dataset-marked
+---
+- runFlow: common/marked-stop.yaml

@@ -1,0 +1,66 @@
+// The locate FAB (◎) cycle: free → centered (blue ◎) → 3D (compass; the map turns with your heading) → centered 2D. A tap while free asks
+// for nearby stops (features/location's NearbyController), whose success centres the map. The 3D choice is remembered (settings.map3d).
+// A pan, rotate or tilt of the person's own, a carousel reveal or closing a stop puts the cycle back to free. Pure.
+import { tr, type Lang } from '../i18n';
+import type { Camera } from '../scene';
+
+export type MapMode = 'free' | 'centered' | '3d';
+
+export const MAP3D_PITCH = 60;
+export const MAP3D_ZOOM = 17;
+/** With live buses on (which the experimental signal lights draw with), the 3D view starts where each approach's light has room (see
+ *  signalMode). */
+export const MAP3D_SIGNAL_ZOOM = 18.3;
+
+/** What a tap on ◎ does in each mode: free asks for nearby stops; centered and 3D switch to each other, remembered and announced. */
+export type LocateTap =
+  { kind: 'nearby' } | { kind: 'mode'; mode: Exclude<MapMode, 'free'>; map3d: boolean; announce: [zh: string, en: string] };
+export function locateTap(mode: MapMode): LocateTap {
+  if (mode === 'free') return { kind: 'nearby' };
+  if (mode === 'centered')
+    return { kind: 'mode', mode: '3d', map3d: true, announce: ['3D 視角：地圖跟隨指南針', '3D view: the map follows your compass'] };
+  return { kind: 'mode', mode: 'centered', map3d: false, announce: ['已回到 2D 視角', 'Back to the 2D view'] };
+}
+
+/** The mode after a camera move that is the person's own (a pan, rotate or tilt with an input event): off you, so free. */
+export function afterGesture(mode: MapMode, own: boolean): MapMode {
+  return own ? 'free' : mode;
+}
+
+/** In 3D the camera follows you: each fix re-centres it and each heading turns it. */
+export const followsYou = (mode: MapMode) => mode === '3d';
+
+/** How ◎ looks in a mode: the blue ring off free, the compass in 3D, and its label (what the next tap does). */
+export interface FabLook {
+  centered: boolean;
+  mode3d: boolean;
+  icon: 'locate' | 'compass';
+  label: string;
+}
+export function fabLook(mode: MapMode, lang: Lang): FabLook {
+  const label =
+    mode === 'free'
+      ? tr(lang, '顯示附近站牌', 'Show nearby stops')
+      : mode === 'centered'
+        ? tr(lang, '切換為 3D 視角', 'Switch to the 3D view')
+        : tr(lang, '回到 2D 視角', 'Back to the 2D view');
+  return { centered: mode !== 'free', mode3d: mode === '3d', icon: mode === '3d' ? 'compass' : 'locate', label };
+}
+
+/** The camera on you: 2D keeps the zoom, north up and flat; 3D tilts, zooms in at least to its zoom and faces your heading (else keeps
+ *  the bearing). */
+export function userCamera(a: {
+  fix: { lat: number; lon: number };
+  mode: MapMode;
+  current: Camera;
+  heading: number | null;
+  showBuses: boolean;
+}): Camera {
+  const d3 = a.mode === '3d';
+  return {
+    center: [a.fix.lon, a.fix.lat],
+    zoom: d3 ? Math.max(a.current.zoom, a.showBuses ? MAP3D_SIGNAL_ZOOM : MAP3D_ZOOM) : a.current.zoom,
+    pitch: d3 ? MAP3D_PITCH : 0,
+    bearing: d3 ? (a.heading ?? a.current.bearing) : 0,
+  };
+}

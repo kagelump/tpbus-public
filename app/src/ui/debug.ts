@@ -1,0 +1,225 @@
+import { debugField, setDebugField } from './debugfield';
+import { PARAMS, tune, setTune, resetTune, onTune } from './tune';
+import { PERF_FLAGS, perfFlagSource, setPerfFlag } from '../perf';
+import { journeyAlert, journeyBar, journeyBell, setJourneyAlert, setJourneyBar, setJourneyBell } from './journey-variants';
+/**
+ * Debug tools, in the Debug tab of ⋯ → Experiments (dev and VITE_DEBUG builds only), grouped: tuning (a floating panel of sliders for
+ * the presentation parameters in ui/tune.ts, kept beside the map so changes are visible; values persist in localStorage and "Copy"
+ * puts them on the clipboard as JSON), map overlays, and the perf A/B flags (perf.ts; saved here, applied on reload).
+ */
+export const debugEnabled = () => import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1'; // not reachable from a release build (no ?debug)
+/** The native map experiments the Debug tab switches; main.ts passes renderers/native-experiments.ts (ui/ does not import renderers/). */
+export interface NativeExperimentSwitches {
+  labelsAvoidBusPaths(): 'off' | 'near' | 'all';
+  setLabelsAvoidBusPaths(mode: 'off' | 'near' | 'all'): void;
+}
+export function mountDebug(host: HTMLElement, closeDialog: () => void, native: NativeExperimentSwitches) {
+  const root = document.createElement('div');
+  root.id = 'dbg';
+  const panel = document.createElement('div');
+  panel.id = 'dbg-panel';
+  panel.hidden = true;
+  const head = document.createElement('div');
+  head.className = 'dbg-head';
+  head.innerHTML = '<b>Debug · tuning</b>';
+  const reset = document.createElement('button');
+  reset.type = 'button';
+  reset.textContent = 'Reset';
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.textContent = 'Copy';
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.textContent = '✕';
+  close.setAttribute('aria-label', 'Close tuning');
+  head.append(copy, reset, close);
+  panel.appendChild(head);
+  const inputs = new Map<string, { range: HTMLInputElement; out: HTMLElement }>();
+  let group = '';
+  for (const p of PARAMS) {
+    if (p.group !== group) {
+      group = p.group;
+      const h = document.createElement('h4');
+      h.textContent = group;
+      panel.appendChild(h);
+    }
+    const row = document.createElement('label');
+    row.className = 'dbg-row';
+    if (p.hint) row.title = p.hint;
+    const name = document.createElement('span');
+    name.textContent = p.label;
+    const out = document.createElement('output');
+    const range = document.createElement('input');
+    range.type = 'range';
+    range.min = String(p.min);
+    range.max = String(p.max);
+    range.step = String(p.step);
+    range.value = String(tune[p.key]);
+    const show = () => {
+      out.textContent = String(+tune[p.key]!.toFixed(2)) + (tune[p.key] === p.def ? '' : ' •');
+    };
+    show();
+    range.addEventListener('input', () => {
+      setTune(p.key, Number(range.value));
+      show();
+    });
+    range.addEventListener('pointerdown', () => panel.classList.add('peek'));
+    for (const ev of ['pointerup', 'pointercancel', 'change']) range.addEventListener(ev, () => panel.classList.remove('peek')); // see-through while dragging, to watch the map
+    row.append(name, out, range);
+    panel.appendChild(row);
+    inputs.set(p.key, { range, out });
+  }
+  onTune(k => {
+    document.documentElement.style.setProperty('--lead', String(tune.leaderOpacity));
+    if (k === '*')
+      for (const p of PARAMS) {
+        const i = inputs.get(p.key)!;
+        i.range.value = String(tune[p.key]);
+        i.out.textContent = String(tune[p.key]);
+      }
+  });
+  reset.addEventListener('click', () => resetTune());
+  copy.addEventListener('click', async () => {
+    const t = JSON.stringify(tune, null, 1);
+    try {
+      await navigator.clipboard.writeText(t);
+      copy.textContent = 'Copied';
+    } catch {
+      console.log(t);
+      copy.textContent = 'See console';
+    }
+    setTimeout(() => (copy.textContent = 'Copy'), 1500);
+  });
+  close.addEventListener('click', () => (panel.hidden = true));
+
+  // The Debug tab: one section per kind of tool.
+  const section = (title: string) => {
+    const h = document.createElement('h3');
+    h.className = 'dbg-section';
+    h.textContent = title;
+    host.appendChild(h);
+  };
+  /** A switch styled like the feature switches (.lab): name, description, aria-checked. */
+  const toggle = (id: string, name: string, desc: string, on: boolean, onClick: (b: HTMLButtonElement) => void) => {
+    const b = document.createElement('button');
+    b.id = id;
+    b.type = 'button';
+    b.className = 'lab';
+    b.setAttribute('role', 'switch');
+    b.setAttribute('aria-checked', String(on));
+    const n = document.createElement('span'),
+      d = document.createElement('small');
+    n.className = 'lab-name';
+    n.textContent = name;
+    d.className = 'lab-desc';
+    d.textContent = desc;
+    b.append(n, d);
+    b.addEventListener('click', () => onClick(b));
+    host.appendChild(b);
+    return b;
+  };
+
+  section('Tuning');
+  const open = document.createElement('button');
+  open.id = 'dbg-btn';
+  open.type = 'button';
+  open.className = 'dbg-action';
+  open.textContent = 'Open tuning sliders';
+  open.addEventListener('click', () => {
+    panel.hidden = false;
+    closeDialog(); // the sliders float over the map, which a modal dialog would cover
+  });
+  host.appendChild(open);
+
+  section('Map overlays');
+  toggle(
+    'dbg-field-btn',
+    'Obstacle distance field',
+    'Overlay the stop view with each point’s distance to the nearest obstacle (what the label placer avoids).',
+    debugField.on,
+    b => {
+      setDebugField(!debugField.on);
+      b.setAttribute('aria-checked', String(debugField.on));
+    },
+  );
+
+  // Native map experiments: applied at once through the render profile (renderers/native-experiments.ts).
+  const avoid = toggle(
+    'dbg-labels-avoid-btn',
+    'Labels avoid bus paths (iOS native map)',
+    'Stop names, route-stop names, pills and basemap labels keep off the road each bus is about to drive (every bus, 250 m ahead), except right beside a pill’s own stop.',
+    native.labelsAvoidBusPaths() !== 'off',
+    b => {
+      const on = b.getAttribute('aria-checked') !== 'true';
+      native.setLabelsAvoidBusPaths(on ? 'all' : 'off');
+      b.setAttribute('aria-checked', String(on));
+    },
+  );
+  avoid.dataset.experiment = 'native';
+
+  // Journey mode review variants (#343): the decided design is the default; each switch shows the alternative.
+  section('Journey mode variants');
+  const variant = (id: string, name: string, desc: string, on: () => boolean, set: (on: boolean) => void) =>
+    toggle(id, name, desc, on(), b => {
+      const next = b.getAttribute('aria-checked') !== 'true';
+      set(next);
+      b.setAttribute('aria-checked', String(next));
+    });
+  variant(
+    'dbg-journey-bell',
+    'Bell on every row',
+    'Every stop in the route list gets a bell, so one tap turns the alert on. Off: the bell sits in the expanded row only.',
+    () => journeyBell() === 'list',
+    on => setJourneyBell(on ? 'list' : 'row'),
+  );
+  variant(
+    'dbg-journey-bar',
+    'Journey bar at the bottom',
+    'The bar showing the current journey sits above the bottom edge. Off: at the top of the screen.',
+    () => journeyBar() === 'bottom',
+    on => setJourneyBar(on ? 'bottom' : 'top'),
+  );
+  variant(
+    'dbg-journey-alert',
+    'Alert by notification (iOS)',
+    'Always alert with a notification, as before. Off: the Live Activity alerts while it runs, and the notification is the fallback. Applies to the next reminder.',
+    () => journeyAlert() === 'notification',
+    on => setJourneyAlert(on ? 'notification' : 'auto'),
+  );
+
+  section('Perf A/B flags');
+  const note = document.createElement('p');
+  note.className = 'dbg-note';
+  note.textContent = 'Read at startup: a change applies after reloading. A flag set in the URL or the build cannot be switched off here.';
+  host.appendChild(note);
+  const initial = new Map(PERF_FLAGS.map(f => [f.name, perfFlagSource(f.name) !== null]));
+  const reload = document.createElement('button');
+  reload.type = 'button';
+  reload.className = 'dbg-action';
+  reload.textContent = 'Reload to apply';
+  reload.hidden = true;
+  reload.addEventListener('click', () => location.reload());
+  for (const f of PERF_FLAGS) {
+    const src = perfFlagSource(f.name),
+      fixed = src === 'url' || src === 'env';
+    const b = toggle(
+      `dbg-flag-${f.name}`,
+      f.name + (fixed ? ` (from ${src === 'url' ? 'URL' : 'build'})` : ''),
+      f.desc,
+      src !== null,
+      b => {
+        if (fixed) return; // set in the URL or the build
+        const on = b.getAttribute('aria-checked') !== 'true';
+        setPerfFlag(f.name, on);
+        b.setAttribute('aria-checked', String(on));
+        reload.hidden = PERF_FLAGS.every(g => (perfFlagSource(g.name) !== null) === initial.get(g.name));
+      },
+    );
+    b.setAttribute('aria-disabled', String(fixed));
+  }
+  host.appendChild(reload);
+
+  root.append(panel);
+  document.body.appendChild(root);
+  document.documentElement.style.setProperty('--lead', String(tune.leaderOpacity));
+}

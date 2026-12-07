@@ -1,0 +1,51 @@
+standalone.html
+.DS_Store
+
+# Env file
+.env
+.env.*
+!.env.example
+
+
+# observatory
+observatory/.venv/
+observatory/data
+observatory/**/__pycache__/
+observatory/.pytest_cache/
+
+# editor undo/swap files
+*.un~
+*.swp
+
+# proxy (Cloudflare Worker)
+proxy/node_modules/
+proxy/.wrangler/
+proxy/.cloudflare/
+
+# watch (Cloudflare Worker spike)
+watch/node_modules/
+watch/.wrangler/
+watch/src/generated/
+
+# web (the app as a web app)
+web/node_modules/
+web/.wrangler/
+web/dist/
+
+# Generated leftovers from the old Capacitor scaffold; the app now lives in app/.
+/mobile/
+
+# repo-wide tooling
+/node_modules/
+/.venv/
+**/__pycache__/
+.ruff_cache/
+
+# Owner-provisioned app integrity configuration
+app/android/app/google-services.json
+app/ios/App/App/GoogleService-Info.plist
+support/.dev.vars*
+
+/support/node_modules
+/support/.wrangler/
+/support/test/local/.wrangler/
