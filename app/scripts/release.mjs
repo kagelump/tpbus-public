@@ -4,14 +4,18 @@
 //   node scripts/release.mjs --sync         rewrite the iOS project from native-version.json
 //   node scripts/release.mjs --check        verify package.json / native-version.json / iOS project agree
 // --store: new binaries for both stores (native version moves). --ota: web-bundle only; refused if anything native changed since the last store tag.
-// --dry-run writes nothing: no files, no commit, no tag, and no fetch (it asks the remote for its tags and stops if this clone lacks some).
+// --dry-run writes nothing: no files, no commit, no tag, and no fetch. It asks the remote for its release tags and branch tip instead,
+// and stops if this clone lacks some tags or is behind the remote branch.
 // For a checkout that keeps its release tags in another repository (one that builds this app with files of its own laid over it):
-//   --tag-repo DIR   read release tags from the git repository at DIR. The caller checks that repository (clean, branch, up to date) and
-//                    commits; this script skips its own git preflight, commit and tag.
+//   --tag-repo DIR   read release tags from the git repository at DIR. The caller checks that repository (branch, fetch, up to date) and
+//                    commits; this script still requires a clean tree here (tracked files), and skips its branch, fetch and upstream
+//                    checks, commit and tag.
 //   --plan FILE      after the checks, write the release plan (tag, versions, fingerprint, tag message) to FILE as JSON instead of
-//                    bumping, building, committing and tagging. The caller applies it with version-lib's applyRelease().
+//                    bumping, building, committing and tagging. The caller must apply it with version-lib's applyRelease(), call
+//                    verifyRelease() in this tree (the native fingerprint), and build (npm run build, dist/index.html) before it
+//                    commits.
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { writeFileSync, existsSync } from 'node:fs';
 import {
   applyRelease,
   bump,
@@ -20,45 +24,37 @@ import {
   SEMVER,
   writeNativeVersion,
   readJson,
-  readIosVersions,
+  verifyRelease,
+  versionProblems,
 } from './version-lib.mjs';
 
+const die = m => {
+  console.error(`release: ${m}`);
+  process.exit(1);
+};
 const args = process.argv.slice(2),
   flag = f => args.includes(f),
   val = f => {
     const i = args.indexOf(f);
-    return i < 0 ? undefined : args[i + 1];
+    if (i < 0) return undefined;
+    const v = args[i + 1];
+    if (v === undefined || v.startsWith('--')) die(`${f} needs a value`);
+    return v;
   };
 const sh = (cmd, a, o = {}) => execFileSync(cmd, a, { encoding: 'utf8', stdio: o.inherit ? 'inherit' : ['ignore', 'pipe', 'pipe'], ...o });
 const git = (...a) => sh('git', a).trim();
 const tagRepo = val('--tag-repo');
 /** git in the repository that holds the release tags: this checkout, or --tag-repo's. */
 const tagGit = (...a) => (tagRepo ? git('-C', tagRepo, ...a) : git(...a));
-const die = m => {
-  console.error(`release: ${m}`);
-  process.exit(1);
-};
-const PBX = 'ios/App/App.xcodeproj/project.pbxproj';
-
-function check() {
-  const pkg = readJson('package.json'),
-    nv = readJson('native-version.json'),
-    ios = readIosVersions(readFileSync(PBX, 'utf8')),
-    problems = [];
-  if (existsSync('package-lock.json')) {
-    const lock = readJson('package-lock.json');
-    if (lock.version !== pkg.version || lock.packages?.['']?.version !== pkg.version)
-      problems.push(`package-lock.json version does not match package.json ${pkg.version}`);
+const gitOk = (...a) => {
+  try {
+    git(...a);
+    return true;
+  } catch {
+    return false;
   }
-  if (nv.build !== buildNumber(nv.version, nv.build % 100))
-    problems.push(`native-version.json build ${nv.build} does not match its version ${nv.version}`);
-  if (ios.marketing.length !== 1 || ios.marketing[0] !== nv.version)
-    problems.push(`iOS MARKETING_VERSION ${ios.marketing} != ${nv.version}`);
-  if (ios.build.length !== 1 || ios.build[0] !== String(nv.build)) problems.push(`iOS CURRENT_PROJECT_VERSION ${ios.build} != ${nv.build}`);
-  if (buildNumber(pkg.version) < nv.build - (nv.build % 100))
-    problems.push(`package.json ${pkg.version} is older than the native version ${nv.version}`);
-  return problems;
-}
+};
+const check = () => versionProblems('.');
 if (flag('--sync')) {
   const nv = readJson('native-version.json');
   writeNativeVersion(nv.version, nv.build % 100);
@@ -77,22 +73,23 @@ const type = flag('--ota') ? 'ota' : flag('--store') ? 'store' : die('pass --sto
 if (!kind) die('pass patch, minor, major or an explicit x.y.z');
 const dry = flag('--dry-run'),
   planFile = val('--plan'),
-  rebuild = Number(val('--rebuild') ?? 0);
+  rebuildArg = val('--rebuild') ?? '0',
+  rebuild = Number(rebuildArg);
+if (!/^\d+$/.test(rebuildArg) || rebuild > 99) die('--rebuild must be an integer from 0 to 99');
 const pkg = readJson('package.json'),
   next = bump(pkg.version, kind);
-if (!Number.isInteger(rebuild) || rebuild < 0 || rebuild > 99) die('--rebuild must be an integer from 0 to 99');
 if (tagRepo && !dry && !planFile) die('--tag-repo needs --plan or --dry-run: this script does not commit or tag in another repository');
 
 // ── preflight ────────────────────────────────────────────────────────────────
-// With --tag-repo the caller has checked its repository; this one only reads tags from it.
+/** A release tag name (vX.Y.Z or vX.Y.Z-rN): other v* tags are not releases. */
+const isRelease = t => SEMVER.test(t.slice(1).replace(/-r\d+$/, ''));
+// Tracked files must be committed: with --tag-repo too, since this tree is what gets planned and built. A checkout with no commit yet
+// (a generated tree with every file staged) is clean when the files match the index.
+if (!gitOk('diff', '--quiet') || (gitOk('rev-parse', '--verify', '-q', 'HEAD') && !gitOk('diff', '--cached', '--quiet', 'HEAD')))
+  die('working tree has uncommitted changes');
+// With --tag-repo the caller checks its repository (branch, fetch, up to date); this one only reads tags from it.
 const branch = tagRepo ? null : preflight();
 function preflight() {
-  if (
-    git('status', '--porcelain')
-      .split('\n')
-      .some(l => l && !l.includes('?? '))
-  )
-    die('working tree has uncommitted changes');
   const branch = git('rev-parse', '--abbrev-ref', 'HEAD');
   if (branch !== 'main' && !flag('--allow-branch')) die(`on ${branch}, not main (use --allow-branch to override)`);
   let remote;
@@ -103,7 +100,7 @@ function preflight() {
   }
   if (remote && remote !== '.') {
     if (dry) {
-      // a dry run fetches nothing: it only asks which release tags the remote has
+      // a dry run fetches nothing: it asks the remote for its release tags and the branch tip
       let theirs;
       try {
         theirs = git('ls-remote', '--tags', '--refs', remote, 'refs/tags/v*');
@@ -115,15 +112,21 @@ function preflight() {
         .split('\n')
         .filter(Boolean)
         .map(l => l.split('refs/tags/')[1])
-        .filter(t => !ours.has(t));
+        .filter(t => isRelease(t) && !ours.has(t));
       if (missing.length)
         die(`${remote} has release tags this clone lacks (${missing.join(', ')}): git fetch --tags ${remote}, then run again`);
-    } else
-      try {
-        git('fetch', '--tags', '--', remote);
-      } catch (error) {
-        die(`could not refresh release tags from ${remote}: ${String(error.stderr ?? error.message).trim()}`);
-      }
+      const merge = gitOk('config', '--get', `branch.${branch}.merge`) ? git('config', '--get', `branch.${branch}.merge`) : null;
+      const tip = merge ? git('ls-remote', remote, merge).split(/\s/)[0] : '';
+      if (!tip) console.warn(`release: ${remote} has no ${merge ?? 'upstream branch'} to compare with`);
+      else if (!gitOk('cat-file', '-e', `${tip}^{commit}`) || !gitOk('merge-base', '--is-ancestor', tip, 'HEAD'))
+        die(`behind ${remote} ${merge.replace('refs/heads/', '')} (its tip ${tip.slice(0, 9)} is not in HEAD): pull, then run again`);
+      return branch;
+    }
+    try {
+      git('fetch', '--tags', '--', remote);
+    } catch (error) {
+      die(`could not refresh release tags from ${remote}: ${String(error.stderr ?? error.message).trim()}`);
+    }
   }
   let upstream;
   try {
@@ -143,9 +146,7 @@ if (rebuild > 0 && (type !== 'store' || next !== pkg.version || next !== current
   die('--rebuild requires the current web and native store version');
 const tagName = rebuild > 0 ? `v${next}-r${rebuild}` : `v${next}`; // same-version rebuilds get their own tag; the marketing version is unchanged, the build number rises
 if (tagGit('tag', '-l', tagName)) die(`tag ${tagName} already exists`);
-const tags = tagGit('tag', '--list', 'v*')
-  .split('\n')
-  .filter(t => SEMVER.test(t.slice(1).replace(/-r\d+$/, '')));
+const tags = tagGit('tag', '--list', 'v*').split('\n').filter(isRelease);
 const latestTagged = Math.max(0, ...tags.map(t => buildNumber(t.slice(1).replace(/-r\d+$/, ''))));
 const versionFloor = Math.max(buildNumber(pkg.version), buildNumber(currentNative.version), latestTagged);
 const nextVersion = buildNumber(next);
@@ -184,18 +185,20 @@ if (dry) {
   console.log('release: dry run, nothing written');
   process.exit(0);
 }
+const plan = { tag: tagName, type, from: pkg.version, version: next, rebuild, native: nv, fingerprint: fp, message };
 if (planFile) {
-  const plan = { tag: tagName, type, from: pkg.version, version: next, rebuild, native: nv, fingerprint: fp, message };
   writeFileSync(planFile, JSON.stringify(plan, null, 2) + '\n');
   console.log(`release: plan written to ${planFile}`);
   process.exit(0);
 }
 
 // ── bump, verify, commit, tag ────────────────────────────────────────────────
-applyRelease({ version: next, type, rebuild });
-const fpAfter = nativeFingerprint();
-if (fpAfter !== fp) die('internal: fingerprint changed by the version bump itself');
-const problems = check().filter(p => type === 'store' || !p.startsWith('package.json'));
+try {
+  applyRelease(plan);
+} catch (e) {
+  die(e.message);
+}
+const problems = verifyRelease(plan); // the versions again, and the native fingerprint unchanged by the bump
 if (problems.length) die(problems.join('\n'));
 sh('npm', ['run', 'build'], { inherit: true });
 if (!existsSync('dist/index.html')) die('build produced no dist/index.html');
