@@ -22,8 +22,9 @@ export function mapIntentSink(
         ? adapter.setLocations(locations as StopLocation[], selectedId)
         : adapter.setLocations(locations as StopLocation[], selectedId, labels as string[]),
     islands: features => adapter.setIslands(features as PlatformFeature[]),
-    // MapAdapter takes the features; NativeMapHost's signature says coordinate lists, but it is handed the same features (as before).
-    crossings: features => adapter.setCrossings(features as unknown as { id: string; coords: [number, number][] }[]),
+    // MapAdapter takes the features; NativeMapHost takes their coordinate lists (handed the features, it drew no crossing at all).
+    crossings: features =>
+      nativeHost ? nativeHost.setCrossings(features.map(f => [...f.coords])) : adapter.setCrossings(features.map(f => ({ ...f }))),
     lanes: lanes => adapter.setLanes(lanes as Map<string, LaneBranch[]>),
     // The card in view and the starred sides: the web stop layer's own states, and coloured relevant sides on a native map.
     marks: marks => {
