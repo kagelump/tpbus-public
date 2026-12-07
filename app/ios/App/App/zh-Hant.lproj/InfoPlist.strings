@@ -1,0 +1,3 @@
+"NSLocationWhenInUseUsageDescription" = "用於顯示附近公車站，並在您開啟到站通知後，即使螢幕鎖定也能在到站前通知您。位置資料僅留在裝置上。";
+"NSLocationAlwaysAndWhenInUseUsageDescription" = "用於顯示您附近的公車站牌（位置只留在本裝置，不會上傳）";
+"CFBundleDisplayName" = "搭巴啦！";

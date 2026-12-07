@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#edf7ef" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <title>搭巴啦！</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="map"></div>
+    <div id="loading">
+      <img id="loadpin" src="/loading-pin.png" width="241" height="360" alt="" aria-hidden="true" />
+      <div id="loadtext"><b id="loadtitle">搭巴啦！</b><br /><span id="loadmsg">載入地圖與站牌資料…</span></div>
+    </div>
+    <div id="top">
+      <div id="searchbox">
+        <button id="q-back" type="button" aria-label="離開搜尋" title="離開搜尋">
+          <svg
+            viewBox="0 0 24 24"
+            width="24"
+            height="24"
+            aria-hidden="true"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.4"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M15 5 8 12l7 7" />
+          </svg>
+        </button>
+        <input
+          id="q"
+          type="search"
+          placeholder="搜尋站牌或路線（例：信義敦化、307）"
+          autocomplete="off"
+          enterkeyhint="search"
+          aria-label="搜尋站牌或路線"
+          aria-controls="results"
+          aria-expanded="false"
+        />
+        <span id="q-caret" aria-hidden="true" hidden></span>
+        <button id="q-keys" type="button" aria-pressed="false" aria-label="改用公車鍵盤" title="改用公車鍵盤">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="currentColor">
+            <rect x="3" y="4" width="5" height="4" rx="1" />
+            <rect x="9.5" y="4" width="5" height="4" rx="1" />
+            <rect x="16" y="4" width="5" height="4" rx="1" />
+            <rect x="3" y="10" width="5" height="4" rx="1" />
+            <rect x="9.5" y="10" width="5" height="4" rx="1" />
+            <rect x="16" y="10" width="5" height="4" rx="1" />
+            <rect x="3" y="16" width="5" height="4" rx="1" />
+            <rect x="9.5" y="16" width="5" height="4" rx="1" />
+            <rect x="16" y="16" width="5" height="4" rx="1" />
+          </svg>
+        </button>
+        <button id="q-clear" type="button" aria-label="清除搜尋" title="清除搜尋">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" fill="currentColor" />
+            <path d="m8.5 8.5 7 7m0-7-7 7" stroke="#fff" stroke-width="2.2" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
+      <button id="ride-search-cancel" type="button" aria-label="取消搜尋，回到跟車">取消</button>
+      <ul id="results" aria-label="搜尋結果" hidden></ul>
+      <div id="searchstatus" class="sr-only" role="status" aria-live="polite"></div>
+      <div id="maphint" role="region" aria-label="附近站牌提示" hidden>
+        <div class="hint-body">
+          <p id="maphinttext"></p>
+          <button id="maphintaction" type="button" data-focus-key="hint:action" hidden></button>
+        </div>
+        <button id="maphintclose" type="button" data-focus-key="hint:close" aria-label="關閉提示">
+          <svg class="icon" viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" focusable="false">
+            <path d="M6 6 18 18M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
+    </div>
+    <div id="routekeys" role="group" aria-label="公車路線鍵盤" hidden></div>
+    <button id="menubtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="menu" title="選單">
+      <span class="sr-only">選單</span>
+      <svg class="icon" viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" focusable="false">
+        <circle cx="5" cy="12" r="2" fill="currentColor" />
+        <circle cx="12" cy="12" r="2" fill="currentColor" />
+        <circle cx="19" cy="12" r="2" fill="currentColor" />
+      </svg>
+    </button>
+    <div id="menu" role="menu" aria-label="選單" hidden>
+      <button id="favbtn" type="button" role="menuitem">收藏站牌</button
+      ><button id="tabsbtn" type="button" role="menuitemcheckbox" aria-checked="true">顯示底部站位按鈕</button
+      ><button id="themebtn" type="button" role="menuitem">地圖配色</button
+      ><button id="keysidebtn" type="button" role="menuitem">數字鍵盤位置：右</button
+      ><button id="labsbtn" type="button" role="menuitem">實驗功能</button
+      ><button id="menulang" type="button" role="menuitem">English</button><button id="aboutbtn" type="button" role="menuitem">關於</button>
+      <button class="report-entry" data-report-entry="settings" type="button" role="menuitem"></button>
+    </div>
+    <div id="mapcard" role="dialog" aria-modal="false" aria-labelledby="mc-title" hidden></div>
+    <button id="compass" class="fab" type="button" aria-label="指北：點一下回到正北朝上" title="回到正北朝上" hidden>
+      <svg class="needle" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
+        <path d="M12 2 17 13H7z" fill="#d1344f" />
+        <path d="M12 22 7 13h10z" fill="#9aa8a0" />
+      </svg>
+    </button>
+    <div id="fabs">
+      <button id="locate" class="fab" type="button" aria-label="顯示附近站牌" title="顯示附近站牌">
+        <svg class="icon" viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" focusable="false">
+          <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2" />
+          <circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2" />
+        </svg>
+      </button>
+    </div>
+    <button id="route-recenter" class="fab" type="button" hidden>
+      <svg
+        viewBox="0 0 24 24"
+        width="24"
+        height="24"
+        aria-hidden="true"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2.2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        <path d="M4 9V6a2 2 0 0 1 2-2h3M15 4h3a2 2 0 0 1 2 2v3M20 15v3a2 2 0 0 1-2 2h-3M9 20H6a2 2 0 0 1-2-2v-3" />
+        <circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" />
+      </svg>
+    </button>
+    <div id="routecaption" role="note" hidden></div>
+    <button id="ride-fab" class="fab" type="button" aria-pressed="false" hidden>
+      <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
+        <path d="M12 2.5 18 9h-3.6v1.6H9.6V9H6z" fill="currentColor" />
+        <rect x="6" y="11.5" width="12" height="10" rx="2.4" fill="currentColor" />
+        <rect x="7.8" y="13" width="8.4" height="3.4" rx="0.8" fill="#fff" />
+        <circle cx="8.8" cy="19.2" r="1" fill="#fff" />
+        <circle cx="15.2" cy="19.2" r="1" fill="#fff" />
+      </svg>
+    </button>
+    <button id="ride-search" class="fab" type="button" aria-label="搜尋站牌或路線" title="搜尋站牌或路線" hidden>
+      <svg
+        viewBox="0 0 24 24"
+        width="22"
+        height="22"
+        aria-hidden="true"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2.4"
+        stroke-linecap="round"
+      >
+        <circle cx="10.5" cy="10.5" r="6.5" />
+        <path d="M15.5 15.5 21 21" />
+      </svg>
+    </button>
+    <div id="ride-banner" role="status" hidden>
+      <div id="ride-title"></div>
+      <div id="ride-sub" hidden></div>
+      <button class="report-entry report-context report-bus" data-report-entry="bus" type="button"></button>
+    </div>
+    <div id="home" role="region" aria-label="附近與收藏站牌" hidden>
+      <button id="home-handle" type="button" aria-label="展開附近站牌面板"><i></i></button>
+      <div id="home-glance"></div>
+      <div id="home-tabs" inert>
+        <div id="home-tabbar" role="tablist" aria-label="附近、收藏、最近"></div>
+        <div id="home-panel" role="tabpanel" tabindex="-1"></div>
+      </div>
+    </div>
+    <div id="sheet" role="region" aria-label="站位到站資訊" hidden>
+      <div
+        id="handle"
+        role="slider"
+        aria-label="調整站牌面板高度"
+        aria-orientation="vertical"
+        aria-valuemin="-1"
+        aria-valuemax="1"
+        aria-valuenow="0"
+        aria-valuetext="站牌詳情"
+        tabindex="0"
+      >
+        <i></i>
+      </div>
+      <div id="route-sheet" hidden></div>
+      <div id="title">
+        <div class="titletext"><b id="pname"></b><span id="direction"></span></div>
+        <button id="stopback" type="button" aria-label="返回" hidden>‹</button
+        ><button id="stoprefresh" type="button" aria-label="重新整理到站時間" aria-busy="false" title="重新整理到站時間">
+          <span class="refresh-icon" aria-hidden="true">↻</span><small id="refreshage" aria-hidden="true"></small></button
+        ><button id="savestop" type="button" aria-label="加入收藏" aria-pressed="false" title="加入收藏">☆</button
+        ><button id="peek-switch" type="button" hidden>
+          <span id="peek-switch-label"></span><span id="peek-switch-count"></span
+          ><span class="peek-switch-icon" aria-hidden="true">⇄</span></button
+        ><button class="report-entry report-context" data-report-entry="stop" type="button"></button
+        ><button id="closeplace" type="button" aria-label="關閉站牌">
+          <svg class="icon" viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" focusable="false">
+            <path d="M6 6 18 18M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
+      <div id="refreshstatus" role="status" aria-live="polite" hidden></div>
+      <div id="banner" role="status" aria-live="polite" hidden></div>
+      <div id="card-area">
+        <div id="cards"><div id="card-content"></div></div>
+        <span id="peek-scroll-hint" aria-hidden="true" hidden>›</span>
+      </div>
+      <div id="tabs" role="group" aria-label="選擇站位"></div>
+    </div>
+    <dialog class="app-dialog" id="about" aria-labelledby="abouttitle">
+      <h2 id="abouttitle" tabindex="-1">關於搭巴啦！</h2>
+      <div id="aboutbody"></div>
+    </dialog>
+    <dialog class="app-dialog" id="labs" aria-labelledby="labstitle">
+      <h2 id="labstitle" tabindex="-1">實驗功能</h2>
+      <div id="labstabs" role="tablist" hidden>
+        <button id="labstab-features" type="button" role="tab" aria-selected="true" aria-controls="labs-features">功能</button
+        ><button id="labstab-debug" type="button" role="tab" aria-selected="false" aria-controls="labs-debug" tabindex="-1">Debug</button>
+      </div>
+      <div id="labs-features" role="tabpanel" aria-labelledby="labstab-features">
+        <p id="labsnote"></p>
+        <button id="busesbtn" class="lab" type="button" role="switch" aria-checked="false" aria-describedby="busesdesc">
+          <span class="lab-name"></span><small id="busesdesc" class="lab-desc"></small></button
+        ><button id="bus3dbtn" class="lab" type="button" role="switch" aria-checked="false" aria-describedby="bus3ddesc">
+          <span class="lab-name"></span><small id="bus3ddesc" class="lab-desc"></small></button
+        ><button id="lowpowerbtn" class="lab" type="button" role="switch" aria-checked="false" aria-describedby="lowpowerdesc">
+          <span class="lab-name"></span><small id="lowpowerdesc" class="lab-desc"></small>
+        </button>
+      </div>
+      <div id="labs-debug" role="tabpanel" aria-labelledby="labstab-debug" hidden></div>
+      <form method="dialog"><button id="labsclose" class="app-dialog-button">關閉</button></form>
+    </dialog>
+    <dialog class="app-dialog" id="themes" aria-labelledby="themestitle">
+      <h2 id="themestitle" tabindex="-1">地圖配色</h2>
+      <p id="themesnote"></p>
+      <fieldset id="maptheme" class="theme-set"><legend></legend></fieldset>
+      <fieldset id="stoptheme" class="theme-set"><legend></legend></fieldset>
+      <form method="dialog"><button id="themesclose" class="app-dialog-button">關閉</button></form>
+    </dialog>
+    <div id="a11ystatus" class="sr-only" role="status" aria-live="polite"></div>
+    <div id="route-place-toast" hidden>
+      <span id="route-place-text" role="status" aria-live="polite"></span><button id="route-place-open" type="button"></button>
+    </div>
+    <section id="journey-bar" aria-label="目前行程" hidden></section>
+    <div id="toast" role="status" aria-live="polite" hidden></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

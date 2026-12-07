@@ -1,0 +1,417 @@
+// Shared generation-scoped client; platform transport and style compilation details are injected.
+import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+import {
+  FleetPathSync,
+  RENDERER_PROTOCOL_VERSION,
+  type BasemapState,
+  type CameraCommand,
+  type FleetState,
+  type PathRef,
+  type RendererCapabilities,
+  type RendererConfig,
+  type RendererDiagnostics,
+  type RendererDiagnosticsSnapshot,
+  type RendererEvent,
+  type RendererStyleConfig,
+  type SceneReplay,
+  type SceneSnapshot,
+  type SceneTransaction,
+  type TPBusRenderer,
+  type VehicleTrack,
+} from '../renderer-api';
+import { defaultBridgeTrace, type BridgeRecord, type BridgeTrace } from './bridge-trace';
+import { loadBaseStyle, REMOTE_GLYPHS, withoutLocalCjk } from '../data/base-style';
+import { themeStyle } from '../core/theme';
+
+export interface NativeRendererBridge {
+  initialize(opts: { payload: string }): Promise<{
+    protocolVersion: number;
+    closeUpVehicleQuads: boolean;
+    tiltLevels: readonly ('flat' | 'tilted')[];
+    persistentOfflineBasemap: boolean;
+    /** Absent from older native binaries without a bundled stop catalog. */
+    stopCatalog?: boolean;
+    /** Absent from natives without the app's road shapes (Android today). */
+    routeShapes?: boolean;
+    /** The native reads a track's knots as columns (`motion`). Absent: knot objects only (Android today). A wire detail, not a capability. */
+    compactMotion?: boolean;
+  }>;
+  suspend(): Promise<void>;
+  resume(opts: { payload: string }): Promise<void>;
+  dispose(): Promise<void>;
+  applyStyleConfig(opts: { payload: string }): Promise<{ accepted: boolean; clamped: boolean; effectiveJson: string }>;
+  getDiagnostics(): Promise<RendererDiagnosticsSnapshot>;
+  resetDiagnostics(): Promise<void>;
+  postDirect(json: string): void;
+  subscribeDirect(handler: (event: RendererEvent) => void): () => void;
+}
+
+interface NativeRendererPlugin extends Omit<NativeRendererBridge, 'postDirect' | 'subscribeDirect'> {
+  submit(opts: { payload: string }): Promise<void>;
+  addListener(name: 'rendererEvent', fn: (event: RendererEvent) => void): Promise<PluginListenerHandle>;
+}
+
+export const nativeRendererPlugin = registerPlugin<NativeRendererPlugin>('TPBusRenderer');
+
+/** Inline global-state defaults and strip local CJK font stacks so MapLibre Native compiles the style cleanly. */
+export function compileNativeBaseStyle(
+  rawStyle: Record<string, unknown>,
+  theme: string,
+  stopTheme?: string,
+  language?: BasemapState['language'],
+): string {
+  const themed = themeStyle(rawStyle as never, { map: theme as never, stop: (stopTheme ?? theme) as never }) as unknown as Record<
+    string,
+    unknown
+  >;
+  const stateObj = (themed.state ?? {}) as Record<string, { default?: unknown }>;
+  const defaults = Object.fromEntries(Object.entries(stateObj).map(([k, v]) => [k, v?.default ?? null]));
+  const walk = (v: unknown): unknown => {
+    if (Array.isArray(v)) {
+      if (v[0] === 'global-state' && typeof v[1] === 'string' && v.length === 2) {
+        return defaults[v[1]] ?? null;
+      }
+      return v.map(walk);
+    }
+    if (v && typeof v === 'object') {
+      const out: Record<string, unknown> = {};
+      for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+        out[k] = k === 'text-font' ? withoutLocalCjk(val as never) : walk(val);
+      }
+      return out;
+    }
+    return v;
+  };
+  const { state: _drop, ...rest } = themed;
+  const compiled = walk(rest) as Record<string, unknown>;
+  if (compiled.sprite !== undefined) compiled.sprite = 'asset://public/map/sprite/ofm'; // the public stand-in style has no icon sheet
+  compiled.glyphs = REMOTE_GLYPHS;
+  if (language) {
+    for (const layer of (compiled.layers ?? []) as { layout?: Record<string, unknown> }[]) {
+      const layout = layer.layout;
+      if (!layout || !Array.isArray(layout['text-field'])) continue;
+      const sourceName =
+        language === 'en'
+          ? ['coalesce', ['get', 'name_en'], ['get', 'name:en'], ['get', 'name']]
+          : ['coalesce', ['get', 'name:zh-Hant'], ['get', 'name:nonlatin'], ['get', 'name']];
+      const localize = (v: unknown): unknown => {
+        if (!Array.isArray(v)) return v;
+        if (v[0] === 'get' && v[1] === 'name') return sourceName;
+        if (v[0] === 'case' && Array.isArray(v[1]) && v[1][0] === 'has' && v[1][1] === 'name:nonlatin') return sourceName;
+        return v.map(localize);
+      };
+      layout['text-field'] = localize(layout['text-field']);
+    }
+  }
+  return JSON.stringify(compiled);
+}
+
+export class NativeRendererClient implements TPBusRenderer, RendererDiagnostics {
+  private bridge: NativeRendererBridge;
+  private listeners = new Set<(event: RendererEvent) => void>();
+  private unsubBridge: (() => void) | null = null;
+  private generation = 0;
+  private lastRevision = 0;
+  private disposed = false;
+  /** The renderer reported `routeShapes` at initialize (contract §17). */
+  private routeShapes = false;
+  /** The native reads knots as columns (`compactMotion` at initialize). */
+  private compactMotion = false;
+  /** Shape keys this generation's renderer could not resolve (`missingRouteShape`): their lines go with their points. */
+  private unresolvedShapes = new Set<string>();
+  private latestSnapshot: SceneSnapshot | null = null;
+  private pathCache = new Map<string, NonNullable<FleetState['paths']>[number]>();
+  private resyncBudget = 0;
+  private styleLoader: ((theme: string, stopTheme?: string) => Promise<string | undefined>) | null;
+  /** Dev and perf builds: what crosses the bridge (bridge-trace.ts). */
+  private trace: BridgeTrace | null;
+
+  constructor(
+    bridge: NativeRendererBridge,
+    opts: {
+      loadBaseStyleJson?: (theme: string, stopTheme?: string) => Promise<string | undefined>;
+      trace?: BridgeTrace | null;
+    } = {},
+  ) {
+    this.bridge = bridge;
+    this.trace = opts.trace === undefined ? defaultBridgeTrace() : opts.trace;
+    this.styleLoader =
+      opts.loadBaseStyleJson ??
+      (async (theme, stopTheme) => {
+        try {
+          const base = await loadBaseStyle(fetch);
+          return compileNativeBaseStyle(base as unknown as Record<string, unknown>, theme, stopTheme);
+        } catch {
+          return undefined; // Native plugin falls back to bundled public/style-liberty.json
+        }
+      });
+  }
+
+  async initialize(config: RendererConfig): Promise<RendererCapabilities> {
+    this.generation = config.generation;
+    this.lastRevision = 0;
+    this.disposed = false;
+    this.latestSnapshot = config.initialScene;
+    this.pathCache.clear();
+    this.rememberPaths(config.initialScene.fleet.paths, config.initialScene.fleet.tracks);
+
+    this.unsubBridge?.();
+    this.unsubBridge = this.bridge.subscribeDirect(event => this.onNativeEvent(event));
+
+    const baseStyleJSON = this.styleLoader
+      ? await this.styleLoader(config.initialScene.basemap.theme, config.initialScene.basemap.stopTheme)
+      : undefined;
+
+    const payload = JSON.stringify({
+      protocolVersion: RENDERER_PROTOCOL_VERSION,
+      generation: config.generation,
+      initialCamera: config.initialCamera,
+      initialScene: config.initialScene,
+      ...(config.styleConfig ? { styleConfig: config.styleConfig } : {}),
+      ...(baseStyleJSON ? { baseStyleJSON } : {}),
+    });
+
+    this.routeShapes = false;
+    this.compactMotion = false;
+    this.unresolvedShapes.clear();
+    const caps = await this.bridge.initialize({ payload });
+    if (caps.protocolVersion !== RENDERER_PROTOCOL_VERSION) {
+      throw new Error(`TPBusRenderer protocol mismatch: expected ${RENDERER_PROTOCOL_VERSION}, got ${caps.protocolVersion}`);
+    }
+    this.routeShapes = caps.routeShapes === true;
+    this.compactMotion = caps.compactMotion === true;
+    return {
+      closeUpVehicleQuads: caps.closeUpVehicleQuads,
+      tiltLevels: caps.tiltLevels,
+      persistentOfflineBasemap: caps.persistentOfflineBasemap,
+      stopCatalog: caps.stopCatalog === true,
+      routeShapes: this.routeShapes,
+    };
+  }
+
+  update(transaction: SceneTransaction): void {
+    if (this.disposed) return;
+    if (transaction.generation === this.generation && transaction.revision > this.lastRevision) {
+      this.lastRevision = transaction.revision;
+      if (transaction.replace.fleet?.paths) this.rememberPaths(transaction.replace.fleet.paths, transaction.replace.fleet.tracks);
+      if (this.latestSnapshot) {
+        this.latestSnapshot = {
+          ...this.latestSnapshot,
+          ...transaction.replace,
+          contextEpoch: transaction.contextEpoch ?? this.latestSnapshot.contextEpoch,
+        };
+      }
+      this.resyncBudget = 2;
+    }
+    const t0 = performance.now();
+    const wire = this.onWire(transaction);
+    const json = JSON.stringify({
+      protocolVersion: RENDERER_PROTOCOL_VERSION,
+      kind: 'update',
+      generation: transaction.generation,
+      transaction: wire,
+    });
+    this.trace?.out('update', json, performance.now() - t0, wire);
+    this.bridge.postDirect(json);
+  }
+
+  /** The last messages each way (dev and perf builds), for `window.__tpbus.bridgeTrace()`. */
+  bridgeRecords(): readonly BridgeRecord[] {
+    return this.trace?.records() ?? [];
+  }
+
+  /**
+   * The transaction as it crosses the bridge: a route line with a shape reference goes without its points when the renderer has the
+   * road shapes and has not reported that reference missing (contract §17). The desired scene keeps the points.
+   */
+  private onWire(transaction: SceneTransaction): SceneTransaction {
+    let replace = transaction.replace;
+    const context = replace.context;
+    if (this.routeShapes && context?.routes?.some(r => r.shape)) {
+      const routes = context.routes.map(r => (r.shape && !this.unresolvedShapes.has(r.shape.key) ? { ...r, points: [] } : r));
+      replace = { ...replace, context: { ...context, routes } };
+    }
+    const paths = replace.fleet?.paths;
+    if (this.routeShapes && paths?.some(p => p.shape && !this.unresolvedShapes.has(p.shape.key))) {
+      // A path on a road shape the renderer holds goes as the reference alone: it builds the points and metres (contract §18).
+      const wirePaths = paths.map(p =>
+        p.shape && !this.unresolvedShapes.has(p.shape.key) ? { ref: p.ref, shape: p.shape, points: [], cumulativeMetres: [] } : p,
+      );
+      replace = { ...replace, fleet: { ...replace.fleet!, paths: wirePaths } };
+    }
+    if (this.compactMotion && replace.fleet?.tracks.length) {
+      // Wire-only shape from here on: the transaction is serialised, never read back as a scene.
+      const tracks = replace.fleet.tracks.map(compactTrack) as unknown as VehicleTrack[];
+      replace = { ...replace, fleet: { ...replace.fleet, tracks } };
+    }
+    return replace === transaction.replace ? transaction : { ...transaction, replace };
+  }
+
+  requestCamera(command: CameraCommand): void {
+    if (this.disposed) return;
+    const t0 = performance.now();
+    const json = JSON.stringify({
+      protocolVersion: RENDERER_PROTOCOL_VERSION,
+      kind: 'requestCamera',
+      generation: command.generation,
+      command,
+    });
+    this.trace?.out('requestCamera', json, performance.now() - t0, undefined, cameraDetail(command));
+    this.bridge.postDirect(json);
+  }
+
+  cancelCamera(commandId: string): void {
+    if (this.disposed) return;
+    const json = JSON.stringify({
+      protocolVersion: RENDERER_PROTOCOL_VERSION,
+      kind: 'cancelCamera',
+      generation: this.generation,
+      cancelCommandId: commandId,
+    });
+    this.trace?.out('cancelCamera', json, 0);
+    this.bridge.postDirect(json);
+  }
+
+  subscribe(listener: (event: RendererEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  async suspend(): Promise<void> {
+    if (this.disposed) return;
+    await this.bridge.suspend();
+  }
+
+  async resume(scene: SceneReplay): Promise<void> {
+    if (this.disposed) return;
+    this.rememberPaths(scene.snapshot.fleet.paths, scene.snapshot.fleet.tracks);
+    this.latestSnapshot = scene.snapshot;
+    if (scene.revision > this.lastRevision) this.lastRevision = scene.revision;
+    const context = this.onWire({ generation: this.generation, revision: scene.revision, replace: { context: scene.snapshot.context } })
+      .replace.context!;
+    await this.bridge.resume({ payload: JSON.stringify({ ...scene, snapshot: { ...scene.snapshot, context } }) });
+  }
+
+  async dispose(): Promise<void> {
+    if (this.disposed) return;
+    this.disposed = true;
+    await this.bridge.dispose();
+    this.unsubBridge?.();
+    this.unsubBridge = null;
+    this.listeners.clear();
+  }
+
+  async applyStyleConfig(config: RendererStyleConfig): Promise<{ accepted: boolean; clamped: boolean; effective: RendererStyleConfig }> {
+    const res = await this.bridge.applyStyleConfig({ payload: JSON.stringify(config) });
+    return {
+      accepted: res.accepted,
+      clamped: res.clamped,
+      effective: JSON.parse(res.effectiveJson) as RendererStyleConfig,
+    };
+  }
+
+  getDiagnostics(): Promise<RendererDiagnosticsSnapshot> {
+    return this.bridge.getDiagnostics();
+  }
+
+  resetDiagnostics(): Promise<void> {
+    return this.bridge.resetDiagnostics();
+  }
+
+  /** Automatic missing-path resync helper when native reports evicted/missing paths we still hold locally. */
+  resyncMissingPaths(missing: readonly PathRef[], sync?: FleetPathSync): boolean {
+    if (!this.latestSnapshot || this.resyncBudget <= 0) return false;
+    const remaining = this.resyncBudget - 1;
+    this.resyncBudget = remaining;
+    if (sync) sync.markMissing(missing);
+    const replayPaths = missing
+      .filter(ref => ref.generation === this.generation)
+      .map(ref => this.pathCache.get(ref.id))
+      .filter((p): p is NonNullable<typeof p> => !!p);
+    if (!replayPaths.length) return false;
+    const nextRev = this.lastRevision + 1;
+    this.update({
+      generation: this.generation,
+      revision: nextRev,
+      replace: {
+        fleet: {
+          paths: replayPaths,
+          tracks: this.latestSnapshot.fleet.tracks,
+        },
+      },
+    });
+    this.resyncBudget = remaining;
+    return true;
+  }
+
+  private rememberPaths(paths: FleetState['paths'], tracks: FleetState['tracks'] = []): void {
+    for (const p of paths ?? []) {
+      if (p.ref.generation === this.generation) {
+        this.pathCache.delete(p.ref.id); // re-insert: the map's order is recency
+        this.pathCache.set(p.ref.id, p);
+      }
+    }
+    // Bounded (review P1): keep every path the current fleet references, and drop the oldest others beyond the bound.
+    if (this.pathCache.size <= NativeRendererClient.MAX_REMEMBERED_PATHS) return;
+    const live = new Set(tracks.flatMap(t => ('pathRef' in t ? [t.pathRef.id] : [])));
+    for (const id of this.pathCache.keys()) {
+      if (this.pathCache.size <= NativeRendererClient.MAX_REMEMBERED_PATHS) break;
+      if (!live.has(id)) this.pathCache.delete(id);
+    }
+  }
+
+  /** Paths kept for local missing-path resync (the native cache holds 160 by default). */
+  static readonly MAX_REMEMBERED_PATHS = 256;
+
+  private onNativeEvent(event: RendererEvent): void {
+    // Drop stale-generation callbacks at the boundary (except explicit staleGeneration rejections).
+    const eventGen = event.kind === 'status' ? event.status.generation : event.generation;
+    this.trace?.in(event);
+    if (event.kind !== 'sceneRejected' && eventGen !== this.generation) return;
+    // Before the presenter resends the context: those lines then go with their points.
+    if (event.kind === 'sceneRejected' && event.reason === 'missingRouteShape' && eventGen === this.generation)
+      for (const key of event.missingRouteShapes ?? []) this.unresolvedShapes.add(key);
+    for (const fn of [...this.listeners]) fn(event);
+  }
+}
+
+/** A camera command in a few words, for the bridge trace: `selection axes animate 650ms z16.8 p45 b12`. */
+function cameraDetail(c: CameraCommand): string {
+  const tr = c.transition.kind === 'animate' ? `animate ${c.transition.durationMs}ms` : c.transition.kind;
+  const t = c.target;
+  const what =
+    t.kind === 'axes'
+      ? Object.entries(t.axes)
+          .map(
+            ([k, v]) => `${k[0]}${Array.isArray(v) ? v.map(n => (n as number).toFixed(5)).join(',') : Math.round((v as number) * 10) / 10}`,
+          )
+          .join(' ')
+      : `${t.kind} ${'targets' in t ? t.targets.length : ''}`;
+  return `${c.id} ${c.source} ${t.kind} ${tr} ${what}`;
+}
+
+/**
+ * A track as it crosses to a native that reads `compactMotion`: its knots as columns (whole ms after the first knot, metres, m/s, and the
+ * indices of the breaks), the Swift `WireCompactMotion`. The same motion; about a third of the bytes of a knot object per knot.
+ */
+export function compactTrack(track: VehicleTrack): VehicleTrack | WireCompactTrack {
+  if (!('knots' in track) || !track.knots.length) return track;
+  const { knots, ...rest } = track;
+  const at = Math.round(knots[0]!.atEpochMs);
+  const brk = knots.flatMap((k, i) => (k.breakBefore && i > 0 ? [i] : []));
+  return {
+    ...rest,
+    motion: {
+      at,
+      t: knots.map(k => Math.round(k.atEpochMs - at)),
+      s: knots.map(k => k.distanceMetres),
+      v: knots.map(k => k.speedMetresPerSecond),
+      ...(brk.length ? { brk } : {}),
+    },
+  };
+}
+
+/** `compactTrack`'s output: a route-matched track with `motion` columns in place of `knots`. */
+export type WireCompactTrack = Omit<Extract<VehicleTrack, { knots: unknown }>, 'knots'> & {
+  motion: { at: number; t: number[]; s: number[]; v: number[]; brk?: number[] };
+};

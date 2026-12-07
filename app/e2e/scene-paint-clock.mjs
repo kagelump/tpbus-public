@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { chromium } from 'playwright-core';
+
+const url = new URL(process.argv[2] || 'http://127.0.0.1:5197/');
+url.searchParams.set('fixture', '');
+const cached = path.join(os.homedir(), '.cache/ms-playwright/chromium-1228/chrome-linux64/chrome');
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME || (fs.existsSync(cached) ? cached : undefined),
+  headless: true,
+  args: ['--no-sandbox', '--use-angle=swiftshader'],
+});
+const errors = [];
+/** Drawn minus channel allowed on a frame: float noise only (a 0.1 step of the channel is 100 times this). */
+const EPS = 0.001;
+/** The base labels' fade (core/theme.ts LABEL_FADE), plus slack for a loaded machine between the frame's start and this sample. */
+const LABEL_FADE_MS = 150,
+  LABEL_SLACK_MS = 120;
+
+try {
+  const page = await browser.newPage({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true });
+  page.on('pageerror', e => errors.push(String(e)));
+  await page.goto(url.href);
+  await page.waitForFunction(() => window.__tpbus && !document.getElementById('loading'), null, { timeout: 90000 });
+  const settle = () =>
+    page.evaluate(async () => {
+      const a = window.__tpbus.adapter;
+      await a.whenBaseShown(15000);
+      await a.whenIdle(8000);
+    });
+  await settle();
+
+  /** Runs `action` and records, on every drawn frame, each scene-driven value as drawn next to the channel value the app set. */
+  const watch = action =>
+    page.evaluate(
+      action =>
+        new Promise(resolve => {
+          const t = window.__tpbus,
+            a = t.adapter,
+            m = a.map,
+            out = [],
+            t0 = performance.now();
+          const drawn = (id, prop) => {
+            const v = m.style._layers[id]?.paint.get(prop);
+            return typeof v === 'number' ? v : v?.value?.kind === 'constant' ? v.value.value : NaN;
+          };
+          const bStops = m.getPaintProperty(a.buildingLayer, 'fill-extrusion-opacity'); // ['interpolate', ['linear'], G, 0, o0, 1, o1]
+          const label = a.labelLayers.find(id => m.getLayer(id) && m.getLayoutProperty(id, 'visibility') !== 'none');
+          const on = () => {
+            const st = a.last.stylized;
+            out.push({
+              ms: Math.round(performance.now() - t0),
+              st,
+              zebra: drawn('zebra', 'line-opacity') / 0.92,
+              building: (drawn(a.buildingLayer, 'fill-extrusion-opacity') - bStops[4]) / (bStops[6] - bStops[4]),
+              labels: a.last.labels,
+              label: drawn(label, 'text-opacity'),
+              markers: a.stops.markersV,
+              stopLabel: drawn('stop-label', 'text-opacity'),
+            });
+          };
+          on(); // the stationary map may render nothing until the detent commits
+          m.on('render', on);
+          if (action === 'open') {
+            const c = m.getCenter();
+            let best = null,
+              bd = Infinity;
+            for (const p of t.places) {
+              const d = Math.hypot(p.lon - c.lng, p.lat - c.lat);
+              if (d < bd && t.index.visitsByLocation[p.locations[0].id]) [bd, best] = [d, p];
+            }
+            t.selectPlace(best.id);
+          } else t.closePlace();
+          setTimeout(() => {
+            m.off('render', on);
+            resolve(out);
+          }, 3000);
+        }),
+      action,
+    );
+
+  const check = (what, frames, end) => {
+    assert.ok(frames.length > 1, `${what}: no render after the initial sample`);
+    assert.notEqual(frames[0].st, end, `${what}: the paint test started at the destination detent`);
+    assert.ok(
+      frames.some(f => f.st === end),
+      `${what}: the stylized channel never reached ${end}`,
+    );
+    const bad = [];
+    for (const f of frames)
+      for (const [k, ch] of [
+        ['zebra', 'st'],
+        ['building', 'st'],
+        ['stopLabel', 'markers'],
+      ]) {
+        if (!(f[ch] >= 0)) continue; // the adapter's "not set yet" sentinel before the first scene frame
+        if (!(Math.abs(f[k] - f[ch]) <= EPS)) bad.push(`${f.ms} ms: ${k} drawn ${(+f[k]).toFixed(3)}, ${ch} channel ${f[ch]}`);
+      }
+    // Base labels: a fade that starts on the switch, moves only toward the channel and ends within LABEL_FADE_MS.
+    let prev = null,
+      switchMs = -Infinity;
+    for (const f of frames) {
+      if (!(f.labels >= 0)) continue;
+      if (prev && f.labels !== prev.labels) switchMs = f.ms;
+      const lo = Math.min(prev ? prev.label : f.labels, f.labels) - EPS,
+        hi = Math.max(prev ? prev.label : f.labels, f.labels) + EPS;
+      if (!(f.label >= lo && f.label <= hi))
+        bad.push(`${f.ms} ms: label drawn ${(+f.label).toFixed(3)} moved away from channel ${f.labels}`);
+      if (f.ms - switchMs > LABEL_FADE_MS + LABEL_SLACK_MS && !(Math.abs(f.label - f.labels) <= EPS))
+        bad.push(`${f.ms} ms: label drawn ${(+f.label).toFixed(3)}, channel ${f.labels} since ${switchMs} ms`);
+      prev = f;
+    }
+    console.log(`${what}: ${frames.length} frames, ${bad.length} values drawn off the channel`);
+    assert.deepEqual(bad.slice(0, 12), [], `${what}: the map drew values the scene had already left`);
+  };
+
+  check('open', await watch('open'), 1);
+  await settle();
+  check('close', await watch('close'), 0);
+  assert.deepEqual(errors, []);
+  console.log('ok: scene-driven paint is drawn on the frame the app sets it');
+} catch (e) {
+  console.error(e);
+  process.exitCode = 1;
+} finally {
+  await browser.close();
+}

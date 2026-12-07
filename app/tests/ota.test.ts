@@ -1,0 +1,138 @@
+import { describe, it, expect } from 'vitest';
+import { generateKeyPairSync, sign } from 'node:crypto';
+import {
+  rollBucket,
+  isCheckDue,
+  cmpVersion,
+  isManifest,
+  shouldUpdate,
+  verifyManifest,
+  otaVerdict,
+  pendingNativeUpdate,
+  storeUpdateLink,
+} from '../src/ota';
+import { manifestPayload } from '../src/ota-payload.mjs';
+import { OTA_BASE } from '../src/config';
+
+const good = { version: '1.0.1', url: `${OTA_BASE}/production/1.0.1.zip`, sha256: 'a'.repeat(64), signature: 'b'.repeat(128) };
+describe('ota decisions', () => {
+  it('compares versions', () => {
+    expect(cmpVersion('1.0.1', '1.0.0')).toBe(1);
+    expect(cmpVersion('1.10.0', '1.9.9')).toBe(1);
+    expect(cmpVersion('1.0.0', '1.0.0')).toBe(0);
+    expect(cmpVersion('1.0.0-x', '2.0.0')).toBe(0);
+  });
+  it('only accepts well-formed manifests from our own origin', () => {
+    expect(isManifest(good)).toBe(true);
+    expect(isManifest({ ...good, url: 'https://evil.example/x.zip' })).toBe(false);
+    expect(isManifest({ ...good, sha256: 'xyz' })).toBe(false);
+    expect(isManifest({ ...good, version: 'latest' })).toBe(false);
+    expect(isManifest(null)).toBe(false);
+  });
+  it('updates only to a newer version the native build can run', () => {
+    const ctx = { webVersion: '1.0.0', nativeVersion: '1.0.0', roll: 5 };
+    expect(shouldUpdate(good, ctx)).toBe(true);
+    expect(shouldUpdate(good, { ...ctx, webVersion: '1.0.1' })).toBe(false);
+    expect(shouldUpdate({ ...good, minNativeVersion: '1.1.0' }, ctx)).toBe(false);
+    expect(shouldUpdate({ ...good, minNativeVersion: '1.0.0' }, ctx)).toBe(true);
+  });
+  it('says why a bundle is not taken (#426)', () => {
+    const ctx = { webVersion: '1.0.0', nativeVersion: '1.0.0', roll: 5 };
+    expect(otaVerdict(good, ctx)).toBe('take');
+    expect(otaVerdict(good, { ...ctx, webVersion: '9.0.0' })).toBe('not-newer');
+    expect(otaVerdict({ ...good, minNativeVersion: '1.1.0' }, ctx)).toBe('needs-native');
+    expect(otaVerdict({ ...good, minNativeVersion: '1.1.0', rolloutPercent: 5 }, ctx)).toBe('outside-rollout');
+  });
+  it('keeps a native-update record only while the binary is older than it needs', () => {
+    const raw = JSON.stringify({ bundle: '1.2.0', minNative: '1.2.0' });
+    expect(pendingNativeUpdate(raw, '1.1.9')).toEqual({ bundle: '1.2.0', minNative: '1.2.0' });
+    expect(pendingNativeUpdate(raw, '1.2.0')).toBeNull();
+    expect(pendingNativeUpdate(raw, null)).toBeNull();
+    expect(pendingNativeUpdate('', '1.0.0')).toBeNull();
+    expect(pendingNativeUpdate('{not json', '1.0.0')).toBeNull();
+    expect(pendingNativeUpdate('{"bundle":1}', '1.0.0')).toBeNull();
+  });
+  it('honours the rollout slice', () => {
+    const ctx = { webVersion: '1.0.0', nativeVersion: '1.0.0' };
+    expect(shouldUpdate({ ...good, rolloutPercent: 10 }, { ...ctx, roll: 9 })).toBe(true);
+    expect(shouldUpdate({ ...good, rolloutPercent: 10 }, { ...ctx, roll: 10 })).toBe(false);
+  });
+  it('verifies manifest signatures', async () => {
+    const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+    const pub = publicKey.export({ type: 'spki', format: 'der' }).subarray(-32).toString('hex');
+    const unsigned = { ...good, minNativeVersion: '1.0.0' };
+    const signed = { ...unsigned, signature: sign(null, Buffer.from(manifestPayload(unsigned)), privateKey).toString('hex') };
+    expect(await verifyManifest(signed, pub)).toBe(true);
+    expect(await verifyManifest({ ...signed, url: `${OTA_BASE}/bundles/9.9.9.zip` }, pub)).toBe(false); // any signed field changed
+    expect(await verifyManifest({ ...signed, rolloutPercent: 100 }, pub)).toBe(false);
+    expect(await verifyManifest({ ...signed, signature: 'zz' }, pub)).toBe(false);
+    expect(await verifyManifest(signed, 'a'.repeat(64))).toBe(false); // another key
+  });
+  it('checks for updates at most every 6 hours', () => {
+    const t = 1_000_000_000_000;
+    expect(isCheckDue(0, t)).toBe(true);
+    expect(isCheckDue(NaN, t)).toBe(true);
+    expect(isCheckDue(t, t + 3600_000)).toBe(false);
+    expect(isCheckDue(t, t + 6 * 3600_000)).toBe(true);
+    expect(isCheckDue(t + 1000, t)).toBe(true); // clock went backwards: check rather than stall forever
+  });
+  it('gives a fresh install a random persisted rollout bucket, not zero', () => {
+    let saved: string | null = null;
+    expect(
+      rollBucket(
+        () => saved,
+        v => {
+          saved = v;
+        },
+        () => 0.575,
+      ),
+    ).toBe(57);
+    expect(saved).toBe('57');
+    expect(
+      rollBucket(
+        () => saved,
+        () => {
+          throw new Error('must not rewrite');
+        },
+        () => 0.01,
+      ),
+    ).toBe(57); // stable once stored
+    for (const bad of ['', '  ', 'abc', '-1', '100', '3.5']) {
+      saved = bad;
+      expect(
+        rollBucket(
+          () => saved,
+          v => {
+            saved = v;
+          },
+          () => 0.425,
+        ),
+      ).toBe(42);
+      expect(saved).toBe('42');
+    }
+    expect(
+      rollBucket(
+        () => null,
+        () => {},
+        () => 0.999999,
+      ),
+    ).toBe(99);
+    // the rollout gate: a 10% slice must not take a fresh install by default
+    const fresh = rollBucket(
+      () => null,
+      () => {},
+      () => 0.5,
+    );
+    expect(shouldUpdate({ ...good, rolloutPercent: 10 }, { webVersion: '1.0.0', nativeVersion: '1.0.0', roll: fresh })).toBe(false);
+  });
+});
+
+describe('storeUpdateLink (#426)', () => {
+  it("links each platform's store page, the App Store without a country (Apple picks the person's storefront)", () => {
+    expect(storeUpdateLink('ios')).toEqual({ store: 'ios', href: 'https://apps.apple.com/app/id6838646580' });
+    expect(storeUpdateLink('android')).toEqual({
+      store: 'android',
+      href: 'https://play.google.com/store/apps/details?id=org.hinoka.tpbus',
+    });
+  });
+});

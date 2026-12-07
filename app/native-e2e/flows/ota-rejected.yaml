@@ -1,0 +1,24 @@
+# The OTA bundle needs a newer native binary: it was never downloaded (runner check) and the version is unchanged (ota-kept; About,
+# if still open, is closed first). The home sheet says a store update brings the new version (#426, src/ui/home-sheet.ts nativeUpdateNote), and
+# "Later" puts the note away.
+appId: org.hinoka.tpbus
+name: ota-rejected
+---
+- runFlow:
+    when:
+      visible: 'About Dabala!'
+    commands:
+      - scrollUntilVisible: # Close ends the dialog, below its fold
+          element:
+            text: 'Close'
+          direction: DOWN
+          timeout: 15000
+      - tapOn: 'Close'
+- extendedWaitUntil:
+    visible: '(?i).*(update required|update the app|app update|需要更新|請更新).*'
+    timeout: 10000
+- takeScreenshot: update-note
+- tapOn: 'Later'
+- extendedWaitUntil:
+    notVisible: '(?i).*app update.*'
+    timeout: 10000

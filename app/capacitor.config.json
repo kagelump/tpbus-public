@@ -1,0 +1,21 @@
+{
+  "appId": "org.hinoka.tpbus",
+  "appName": "Dabala!",
+  "webDir": "dist",
+  "ios": {
+    "contentInset": "never"
+  },
+  "plugins": {
+    "CapacitorUpdater": {
+      "autoUpdate": false,
+      "resetWhenUpdate": true,
+      "appReadyTimeout": 30000,
+      "statsUrl": "",
+      "channelUrl": "",
+      "updateUrl": "",
+      "allowModifyUrl": false,
+      "allowSetDefaultChannel": false,
+      "persistCustomId": false
+    }
+  }
+}

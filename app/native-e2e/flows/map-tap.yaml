@@ -1,0 +1,50 @@
+# A real tap on the map: the Daan Junior High School stop symbol (its northbound side, just south of the rider), where the launch camera at the
+# simulated position puts it. The renderer's own hit testing must open that stop: MapLibre Native on iOS and on android-native, GL JS
+# on Android. The point differs per renderer and screen shape (calibrated on the gate's devices; README, "Map tap").
+appId: org.hinoka.tpbus
+name: map-tap
+---
+- runFlow:
+    file: common/launch.yaml
+    env:
+      LOCATION: granted
+- extendedWaitUntil:
+    visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
+    timeout: 90000
+# the camera has settled and the symbols are placed when the screen stops changing
+- waitForAnimationToEnd:
+    timeout: 15000
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          point: '54%,69%'
+- runFlow:
+    when:
+      platform: Android
+      true: ${RENDERER == 'gl'}
+    commands:
+      - tapOn:
+          point: '54%,75%'
+- runFlow:
+    when:
+      platform: Android
+      true: ${RENDERER == 'native'}
+    commands:
+      - tapOn:
+          point: '54%,69%'
+- extendedWaitUntil:
+    visible: 'Close stop and return to the map'
+    timeout: 15000
+- assertVisible: 'Daan Junior High School'
+# that side, not the stop's other one: a tap landing on the neighbouring symbol opens a different direction
+- assertVisible: '.*Northbound to Xinyi & Dunhua Intersection.*'
+- assertVisible: 'Simulated data, not live arrival times'
+- waitForAnimationToEnd:
+    timeout: 15000
+- takeScreenshot: map-tapped-stop
+- tapOn: 'Close stop and return to the map'
+- extendedWaitUntil:
+    visible: 'Show nearby stops'
+    timeout: 10000

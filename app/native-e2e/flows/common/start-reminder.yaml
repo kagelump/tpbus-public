@@ -1,0 +1,32 @@
+# From the fixture's Xinyi & Dunhua stop, open route 22 westbound and turn on the get-off alert for HSNU (three stops on), through the
+# native RideReminder plugin. Ends with the journey bar showing.
+appId: org.hinoka.tpbus
+---
+- runFlow: open-stop.yaml
+- runFlow:
+    file: choose-side.yaml
+    env:
+      SIDE: Westbound to XinYi & DaAn Intersection
+- extendedWaitUntil:
+    visible: 'Open route details for 22 to .*'
+    timeout: 10000
+- tapOn: 'Open route details for 22 to .*'
+- extendedWaitUntil:
+    visible: 'Back to Xinyi & Dunhua Intersection'
+    timeout: 15000
+# The list opens scrolled to the boarding stop, so HSNU (three stops on) is in view; tapping it shows its actions, then the sheet is
+# raised to bring the bell above the fold.
+- tapOn: 'Stop \d+, HSNU.*'
+- swipe:
+    start: 50%, 51%
+    end: 50%, 12%
+    duration: 600
+- waitForAnimationToEnd
+- tapOn: 'Notify me before this stop · HSNU' # its name is text in the button since #449, so Android finds it too
+- tapOn:
+    text: 'Allow'
+    optional: true
+# The journey bar, with End while the reminder tracks (Android does not expose the bar's region name, so End is the anchor).
+- extendedWaitUntil:
+    visible: 'End'
+    timeout: 20000

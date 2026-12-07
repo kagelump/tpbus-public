@@ -1,0 +1,168 @@
+// @vitest-environment happy-dom
+import { describe, expect, it, vi } from 'vitest';
+import * as sentryAdapter from '../src/adapters/sentry';
+import { createTelemetryQa, type TelemetryQaInputs } from '../src/app/telemetry-qa';
+import { renderTelemetryQa } from '../src/ui/telemetry-preview';
+
+const settle = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+const result = { name: 'search_results_shown', properties: { mode: 'text', query: 'do not transmit' } } as const;
+const dsn = 'https://0123456789abcdef0123456789abcdef@o123.ingest.us.sentry.io/456';
+
+function setup(overrides: Partial<TelemetryQaInputs> = {}) {
+  const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+  const loadSentry = vi.fn(async () => sentryAdapter);
+  const qa = createTelemetryQa({
+    qaBuild: true,
+    platform: 'ios',
+    bundleVersion: '1.2.3',
+    appVersion: () => '1.1.4',
+    posthog: { projectToken: 'phc_ExampleQaFixture99', region: 'us' },
+    sentryDsn: dsn,
+    loadSentry,
+    now: () => 1500,
+    send,
+    ...overrides,
+  });
+  const posthogCalls = () => send.mock.calls.filter(([url]) => String(url).includes('posthog.com'));
+  const sentryCalls = () => send.mock.calls.filter(([url]) => String(url).includes('sentry.io'));
+  return { qa, send, loadSentry, posthogCalls, sentryCalls };
+}
+
+describe('native telemetry QA', () => {
+  it.each([{ qaBuild: false }, { platform: 'web' }, { platform: 'headless' }])('is absent outside a native QA build (%o)', overrides => {
+    expect(setup(overrides).qa).toBeUndefined();
+  });
+
+  it('starts with both signals off and sends nothing, nor loads Sentry, until switched on', async () => {
+    const { qa, send, loadSentry } = setup();
+    expect(qa!.state).toEqual({ analytics: { configured: true, on: false }, diagnostics: { configured: true, on: false } });
+    qa!.analytics.track(result);
+    expect(qa!.testError()).toBe(false);
+    await settle();
+    expect(send).not.toHaveBeenCalled();
+    expect(loadSentry).not.toHaveBeenCalled();
+  });
+
+  it('sends only sanitized search events with the native platform, and stops on withdrawal', async () => {
+    const { qa, posthogCalls } = setup();
+    expect(await qa!.set('analytics', true)).toBe(true);
+    qa!.analytics.track({ name: 'app_opened' });
+    qa!.analytics.track(result);
+    await settle();
+    expect(posthogCalls()).toHaveLength(1);
+    const body = JSON.parse(String(posthogCalls()[0]![1]!.body));
+    expect(body).toMatchObject({
+      event: 'search_results_shown',
+      properties: { environment: 'beta', platform: 'ios', bundle_version: '1.2.3', app_version: '1.1.4', mode: 'text' },
+    });
+    expect(JSON.stringify(body)).not.toContain('do not transmit');
+
+    qa!.analytics.track(result); // queued before the withdrawal
+    expect(await qa!.set('analytics', false)).toBe(false);
+    qa!.analytics.track(result);
+    await settle();
+    expect(posthogCalls()).toHaveLength(1);
+    expect(qa!.state.analytics.on).toBe(false);
+  });
+
+  it('aborts an in-flight PostHog request on withdrawal', async () => {
+    let signal: AbortSignal | undefined;
+    const send = vi.fn<typeof fetch>((_url, init) => {
+      signal = init?.signal ?? undefined;
+      return new Promise<Response>(() => {});
+    });
+    const { qa } = setup({ send });
+    await qa!.set('analytics', true);
+    qa!.analytics.track(result);
+    await settle();
+    expect(signal?.aborted).toBe(false);
+    qa!.stop();
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it('sends a synthetic Sentry error and timing only while diagnostics are on', async () => {
+    const { qa, sentryCalls, posthogCalls } = setup();
+    expect(await qa!.set('diagnostics', true)).toBe(true);
+    expect(qa!.testError()).toBe(true);
+    expect(qa!.testTiming()).toBe(true);
+    await settle();
+    expect(sentryCalls()).toHaveLength(2);
+    expect(posthogCalls()).toHaveLength(0);
+    const envelope = String(sentryCalls()[0]![1]!.body);
+    expect(envelope).toContain('unclassified:other');
+    expect(envelope).toContain('"platform":"ios"');
+    expect(envelope).toContain('app_ready');
+
+    await qa!.set('diagnostics', false);
+    expect(qa!.testError()).toBe(false);
+    await settle();
+    expect(sentryCalls()).toHaveLength(2);
+  });
+
+  it('discards a Sentry load that finishes after diagnostics were switched off', async () => {
+    let release!: () => void;
+    const loadSentry = vi.fn(() => new Promise<typeof sentryAdapter>(resolve => (release = () => resolve(sentryAdapter))));
+    const { qa, sentryCalls } = setup({ loadSentry });
+    const pending = qa!.set('diagnostics', true);
+    await qa!.set('diagnostics', false);
+    release();
+    expect(await pending).toBe(false);
+    expect(qa!.state.diagnostics.on).toBe(false);
+    expect(qa!.testError()).toBe(false);
+    await settle();
+    expect(sentryCalls()).toHaveLength(0);
+  });
+
+  it('reports an unconfigured vendor and refuses to switch it on', async () => {
+    const { qa, send } = setup({ posthog: { projectToken: undefined, region: 'us' }, sentryDsn: undefined });
+    expect(qa!.state).toEqual({ analytics: { configured: false, on: false }, diagnostics: { configured: false, on: false } });
+    expect(await qa!.set('analytics', true)).toBe(false);
+    expect(await qa!.set('diagnostics', true)).toBe(false);
+    expect(qa!.state.diagnostics.on).toBe(false);
+    qa!.analytics.track(result);
+    await settle();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('sends the installation ID to both vendors and restarts both under the new ID after a reset', async () => {
+    let id: string | undefined = '0b9e2f4c-3c1a-4f7e-9d2b-6a1c5e8f7a90';
+    const listeners: (() => void)[] = [];
+    const identity = { current: () => id as never, onReset: (l: () => void) => (listeners.push(l), () => {}) };
+    const { qa, posthogCalls, sentryCalls } = setup({ identity });
+    await qa!.set('analytics', true);
+    await qa!.set('diagnostics', true);
+    qa!.analytics.track(result);
+    qa!.testError();
+    await settle();
+    expect(JSON.parse(String(posthogCalls()[0]![1]!.body)).distinct_id).toBe(id);
+    expect(String(sentryCalls()[0]![1]!.body)).toContain(`"id":"${id}"`);
+
+    id = undefined;
+    for (const l of [...listeners]) l();
+    await settle();
+    expect(qa!.state.analytics.on).toBe(true);
+    qa!.analytics.track(result);
+    await settle();
+    expect(posthogCalls()).toHaveLength(1); // nothing is sent while the new ID is pending
+    id = '7d4c1b2a-9e8f-4a6b-8c5d-3e2f1a0b9c8d';
+    qa!.analytics.track(result);
+    await settle();
+    expect(JSON.parse(String(posthogCalls()[1]![1]!.body)).distinct_id).toBe(id);
+  });
+
+  it('renders bilingual status and test actions that reflect the state', () => {
+    const off = { analytics: { configured: true, on: false }, diagnostics: { configured: false, on: false } };
+    const host = document.createElement('div');
+    host.innerHTML = renderTelemetryQa('en', off, '');
+    expect(host.querySelector('[data-telemetry-qa="analytics"]')!.textContent).toContain('off');
+    expect(host.querySelector('[data-telemetry-qa="diagnostics"]')!.textContent).toContain('not configured');
+    expect(host.querySelector('input')).toBeNull();
+    expect(host.querySelector<HTMLButtonElement>('[data-telemetry-qa-action="error"]')!.disabled).toBe(true);
+
+    host.innerHTML = renderTelemetryQa('zh-Hant', { ...off, diagnostics: { configured: true, on: true } }, '已傳送測試錯誤');
+    expect(host.querySelector('[data-telemetry-qa="diagnostics"]')!.textContent).toContain('傳送中');
+    expect(host.querySelector<HTMLButtonElement>('[data-telemetry-qa-action="error"]')!.disabled).toBe(false);
+    expect(host.textContent).toContain('遙測測試版');
+    expect(host.querySelector('[role="status"]')!.textContent).toBe('已傳送測試錯誤');
+  });
+});

@@ -1,0 +1,26 @@
+{
+  "protocolVersion": 1,
+  "kind": "requestCamera",
+  "generation": 3,
+  "command": {
+    "id": "cam-axes-2",
+    "generation": 3,
+    "contextEpoch": 5,
+    "source": "recenter",
+    "target": {
+      "kind": "axes",
+      "axes": {
+        "center": [
+          121.5171,
+          25.0478
+        ],
+        "zoom": 16.5,
+        "bearingDeg": 30,
+        "tilt": "tilted"
+      }
+    },
+    "transition": {
+      "kind": "instant"
+    }
+  }
+}

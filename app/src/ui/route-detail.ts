@@ -1,0 +1,475 @@
+// Pure HTML renderer for route content hosted by the existing bottom sheet. All source strings pass through esc().
+import type { RouteContextMatch } from '../core/route-direction';
+import type { RouteArrival, RouteArrivals } from '../core/route-arrivals';
+import type { ArrivalStatus, Direction } from '../core/types';
+import { etaUnconfirmed, freshness, remainingSeconds, unconfirmedEtaText } from '../core/status';
+import {
+  ROUTE_SOURCE_NOTE_LABEL,
+  ROUTE_SOURCE_NOTE_LABEL_EN,
+  type RouteDetail,
+  type RouteDirectionDetail,
+  type RouteStopVisit,
+} from '../core/route-detail';
+import { esc } from './cards';
+import { type Lang, tr, nameFor, DEFAULT_LANG, reportButtonLabel } from '../core/i18n';
+import { failedFetchAgeText, retryCountdownText } from '../core/refresh';
+import { routeSequenceScopeNote } from '../core/scope';
+
+/** Direction colours shared with the CSS. Both carry white text at >= 4.5:1. */
+export const ROUTE_DIRECTION_COLOURS = ['#146d50', '#2f5f9e'] as const;
+export const ROUTE_SELECTION_COLOUR = '#c7703a';
+export const ROUTE_TEXT_COLOURS = {
+  ink: '#183d33',
+  sub: '#4e6a5d',
+  bg: '#edf7ef',
+  surface: '#ffffff',
+  warmBg: '#fbf1e4',
+  warmInk: '#6b3d12',
+} as const;
+
+const directionName = (d: Direction, lang: Lang) => tr(lang, d === 0 ? '去程' : '返程', d === 0 ? 'Outbound' : 'Inbound');
+const codeOf = (routeId: string) => routeId.replace(/^(?:tpe|ntpc):R/, '');
+const windowText = (d: RouteDirectionDetail, lang: Lang) => {
+  const { first, last } = d.service;
+  if (d.service.windowVaries) return tr(lang, '各分支不同，未顯示', 'Varies by branch; not shown');
+  if (first && last) return `${first}–${last}`;
+  if (first) return tr(lang, `首班 ${first}`, `First ${first}`);
+  if (last) return tr(lang, `末班 ${last}`, `Last ${last}`);
+  return tr(lang, '未提供', 'Not provided');
+};
+export const formatDestination = (destination: string, lang: Lang) =>
+  tr(lang, `往 ${destination}`, /^to\b/i.test(destination) ? destination : `to ${destination}`);
+const destinationText = (d: RouteDirectionDetail, lang: Lang) =>
+  d.destination ? formatDestination(d.destination, lang) : tr(lang, '目的地未提供', 'Destination not provided');
+const repeatVisitLabel = (n: number, lang: Lang) =>
+  tr(lang, `第 ${n} 次停靠`, n === 2 ? '2nd visit' : n === 3 ? '3rd visit' : `Visit ${n}`);
+const geometryCompactNote = (lang: Lang) =>
+  tr(lang, '路線依道路繪製，部分路段為近似示意。', 'Route geometry follows roads where available.');
+
+/** Direction toggle: one 44 px control, labelled with the direction it will switch to. */
+const directionButton = (d: RouteDirectionDetail, lang: Lang) => {
+  const target = d.direction;
+  const disabled = !d.available;
+  const targetName = d.destination ? formatDestination(d.destination, lang) : directionName(d.direction, lang);
+  const label = disabled
+    ? tr(lang, `另一個方向（${targetName}）沒有站序資料`, `The other direction (${targetName}) has no stop sequence`)
+    : tr(lang, `切換方向，改為${targetName}`, `Switch direction: ${targetName}`);
+  const disabledTitle = tr(lang, '另一個方向沒有站序資料', 'No stop sequence for the other direction');
+  return (
+    `<button type="button" class="rd-dir" data-dir="${target}" data-focus-key="rd:dir" aria-label="${esc(label)}"${disabled ? ` disabled aria-disabled="true" title="${esc(disabledTitle)}"` : ''}>` +
+    `<span aria-hidden="true">⇅</span></button>`
+  );
+};
+export interface RouteSheetSelection {
+  contextLocationId?: string | null;
+  /** The one occurrence matched to the context location, if the caller could resolve it. */
+  contextOccurrence?: number | null;
+  selectedOccurrence?: number | null;
+}
+export type RouteArrivalPhase = 'loading' | 'error' | 'retry-scheduled' | 'offline';
+
+export interface RouteSheetState extends RouteSheetSelection {
+  reportEnabled?: boolean;
+  arrivalPhase?: RouteArrivalPhase;
+  /** The route poller's failure backoff deadline (ms epoch), counted down next to an 'error' / 'retry-scheduled' note. */
+  retryAt?: number | null;
+  direction: Direction;
+  /** Same-Place and nearby stop matches provide a notice and an optional peek card. */
+  directionMatch?: RouteContextMatch;
+  /** The single selected occurrence expands inline only when this is explicitly true. */
+  selectedExpanded?: boolean;
+  /** How far off the next bus to the selected stop is, already worded; empty when none is picked. */
+  nextBus?: string;
+  /** Legacy single-home shape retained for older callers/tests; the app passes favoriteLocationIds. */
+  homeLocationId?: string | null;
+  /** Current saved boarding sides in the app's multi-favorite store. When present, the row toggles a favorite. */
+  favoriteLocationIds?: readonly string[];
+}
+/** Each estimate belongs to one stop occurrence. A missing occurrence has no ETA text. */
+export interface RouteSheetArrivals extends Partial<RouteArrivals> {
+  now?: number;
+}
+type ResolvedState = Required<Pick<RouteSheetState, 'direction'>> &
+  RouteSheetSelection &
+  Pick<
+    RouteSheetState,
+    | 'selectedExpanded'
+    | 'homeLocationId'
+    | 'favoriteLocationIds'
+    | 'directionMatch'
+    | 'arrivalPhase'
+    | 'retryAt'
+    | 'nextBus'
+    | 'reportEnabled'
+  >;
+
+/** Says when the other direction boards somewhere else: spoken on an explicit switch, and `short` labels the peek card. No banner. */
+export function routeDirectionNotice(dir: RouteDirectionDetail, match: RouteContextMatch | undefined, lang: Lang) {
+  if (!match || match.kind === 'same' || match.kind === 'none') return null;
+  const stop = dir.stops.find(s => s.occurrence === match.occurrence);
+  if (!stop) return null;
+  const distance = Math.round(match.distanceM);
+  if (match.kind === 'samePlace') {
+    const dest = dir.destination ? formatDestination(dir.destination, lang) : null;
+    return {
+      stop,
+      title: tr(lang, '這個方向在對側上車。', 'This direction boards across the street.'),
+      description: tr(
+        lang,
+        `${stop.name}${dest ? `（${dest} 側）` : ''}，距你的站牌約 ${distance} m。`,
+        `${stop.name}${dest ? ` (${dest})` : ''}, about ${distance} m from your stop.`,
+      ),
+      short: tr(lang, `對側上車 · ${distance} m`, `Across the street · ${distance} m`),
+    };
+  }
+  return {
+    stop,
+    title: tr(lang, '附近候選站：', 'Nearby candidate stop:'),
+    description: tr(lang, `${stop.name}（約 ${distance} m）`, `${stop.name} (about ${distance} m)`),
+    short: tr(lang, `附近候選站 · ${distance} m`, `Nearby candidate · ${distance} m`),
+  };
+}
+
+const noSequence = (other: RouteDirectionDetail, lang: Lang) => {
+  const target = other.destination ? formatDestination(other.destination, lang) : directionName(other.direction, lang);
+  const action = other.available
+    ? `<button type="button" class="rd-dir-alternative" data-dir="${other.direction}" data-focus-key="rd:dir-alternative">${esc(tr(lang, `看${target}`, `View ${target}`))}</button>`
+    : '';
+  return `<div class="rd-no-sequence"><p class="rd-empty" role="status">${tr(lang, '此方向沒有站序資料', 'No stop sequence is available for this direction.')}</p>${action}</div>`;
+};
+
+const minutesText = (seconds: number, lang: Lang) => {
+  const minutes = Math.floor(seconds / 60);
+  return tr(lang, `${minutes} 分`, `${minutes} min`);
+};
+const statusText = (status: ArrivalStatus, lang: Lang): string => {
+  switch (status) {
+    case 'not_departed':
+      return tr(lang, '未發車', 'Not departed');
+    case 'skipped':
+      return tr(lang, '不停靠', 'Skipped');
+    case 'last_bus_gone':
+      return tr(lang, '末班已過', 'Last bus gone');
+    case 'not_in_service':
+      return tr(lang, '今日未營運', 'Not operating today');
+    default:
+      return '';
+  }
+};
+interface ArrivalView {
+  text: string;
+  kind: 'arriving' | 'minutes' | 'skipped' | 'status';
+  aging: boolean;
+}
+const arrivalClock = (arrival: RouteArrival | undefined, arrivals: RouteSheetArrivals) =>
+  arrival?.sourceUpdatedAt !== undefined ? arrival.sourceUpdatedAt : (arrivals.sourceUpdatedAt ?? null);
+const arrivalView = (arrival: RouteArrival | undefined, arrivals: RouteSheetArrivals, now: number, lang: Lang): ArrivalView | null => {
+  if (!arrival) return null;
+  if (etaUnconfirmed(arrival, now)) return { text: unconfirmedEtaText(lang), kind: 'status', aging: false };
+  const source = arrivalClock(arrival, arrivals),
+    f = freshness(source, now),
+    aging = f === 'aging';
+  if (f === 'stale' || f === 'unknown') return null;
+  if (arrival.status === 'eta') {
+    const remaining = remainingSeconds(arrival, source, now);
+    if (remaining === null || !Number.isFinite(remaining)) return null;
+    return remaining <= 60
+      ? { text: tr(lang, '即將進站', 'Arriving'), kind: 'arriving', aging }
+      : { text: minutesText(remaining, lang), kind: 'minutes', aging };
+  }
+  const text = statusText(arrival.status, lang);
+  return text ? { text, kind: arrival.status === 'skipped' ? 'skipped' : 'status', aging: false } : null;
+};
+const arrivalNotice = (arrivals: RouteSheetArrivals, now: number, lang: Lang): string | null => {
+  const rows = Object.values(arrivals.byOccurrence ?? {});
+  const clocks = rows.length ? rows.map(a => arrivalClock(a, arrivals)) : [arrivalClock(undefined, arrivals)];
+  let minutes = 0;
+  for (const source of new Set(clocks)) {
+    const f = freshness(source, now);
+    if (f === 'unknown') return tr(lang, '到站時間暫無法確認（更新時間未知）', 'Arrival times unavailable (source update time unknown)');
+    if (f === 'stale' && source !== null) minutes = Math.max(minutes, Math.floor((now - source) / 60_000));
+  }
+  return minutes ? tr(lang, `到站時間已 ${minutes} 分鐘未更新`, `Arrival times haven’t updated in ${minutes} min`) : null;
+};
+
+const stopRow = (
+  s: RouteStopVisit,
+  dir: RouteDirectionDetail,
+  state: ResolvedState,
+  arrivals: RouteSheetArrivals | null,
+  now: number,
+  lang: Lang,
+) => {
+  const context =
+    state.contextOccurrence !== null && state.contextOccurrence !== undefined ? state.contextOccurrence === s.occurrence : false;
+  const selected = state.selectedOccurrence === s.occurrence;
+  const expanded = selected && state.selectedExpanded === true;
+  const before = state.contextOccurrence !== null && state.contextOccurrence !== undefined && s.occurrence < state.contextOccurrence;
+  const first = s.occurrence === 0;
+  const last = s.occurrence === dir.stops.length - 1 && !dir.loop; // with a loop, the bus carries on past the source's last stop
+  const arrival = arrivals ? arrivalView(arrivals.byOccurrence?.[s.occurrence], arrivals, now, lang) : null;
+  const eta = arrival?.kind === 'arriving' || arrival?.kind === 'minutes' ? arrival : null;
+  const repeat = s.repeated ? repeatVisitLabel(s.visitNumber, lang) : null;
+  const nextBus = selected && state.nextBus ? tr(lang, `下一班公車：${state.nextBus}`, `Next bus: ${state.nextBus}`) : null;
+  const hasLocation = !!(s.location && s.locationId);
+
+  const tags: string[] = [];
+  if (context) tags.push(`<span class="rd-tag ctx-tag">${tr(lang, '你的站牌', 'Your stop')}</span>`);
+  if (selected) tags.push(`<span class="rd-tag sel-tag">${tr(lang, '已選取', 'Selected')}</span>`);
+  if (repeat) tags.push(`<span class="rd-tag repeat-tag">${repeat}</span>`);
+  if (s.duplicateSequence) tags.push(`<span class="rd-tag branch-tag">${tr(lang, '分支', 'Branch')}</span>`);
+  if (first) tags.push(`<span class="rd-tag terminal-tag">${tr(lang, '首站', 'First stop')}</span>`);
+  if (last) tags.push(`<span class="rd-tag terminal-tag">${tr(lang, '末站', 'Last stop')}</span>`);
+  if (!hasLocation) tags.push(`<span class="rd-tag missing">${tr(lang, '位置未提供', 'No location')}</span>`);
+
+  const trail = arrival
+    ? `<span class="rd-eta ${arrival.kind}${eta && (context || selected) ? ' major' : ''}${arrival.aging ? ' aging' : ''}">${esc(arrival.text)}</span>`
+    : state.arrivalPhase === 'loading'
+      ? '<span class="rd-eta-skeleton rd-skeleton" aria-hidden="true"></span>'
+      : '';
+  const extras = [
+    context ? tr(lang, '你的站牌', 'your stop') : null,
+    selected ? tr(lang, '已選取', 'selected') : null,
+    before ? tr(lang, '在你的站牌之前', 'before your stop') : null,
+    repeat,
+    s.duplicateSequence ? tr(lang, '分支站序不確定', 'branch order uncertain') : null,
+    !hasLocation ? tr(lang, '位置未提供', 'no location') : null,
+    first ? tr(lang, '首站', 'first stop') : null,
+    last ? tr(lang, '末站', 'last stop') : null,
+    arrival ? arrival.text : null,
+    nextBus,
+  ]
+    .filter(Boolean)
+    .join(tr(lang, '，', ', '));
+  const aria = tr(
+    lang,
+    `第 ${s.occurrence + 1} 站，${s.name}${extras ? `，${extras}` : ''}`,
+    `Stop ${s.occurrence + 1}, ${s.name}${extras ? `, ${extras}` : ''}`,
+  );
+  const stateAttrs = [
+    selected ? ' aria-current="true"' : '',
+    selected ? ` aria-expanded="${expanded ? 'true' : 'false'}"` : '',
+    hasLocation ? ` data-location-id="${esc(s.locationId!)}"` : ' data-no-location="true"',
+  ].join('');
+  const favoriteMode = state.favoriteLocationIds !== undefined;
+  const home = hasLocation && (favoriteMode ? state.favoriteLocationIds!.includes(s.locationId!) : state.homeLocationId === s.locationId);
+  const locAttrs = hasLocation ? ` data-location-id="${esc(s.locationId!)}"` : ' disabled aria-disabled="true"';
+  const expand = expanded
+    ? `<div class="rd-expand">
+      ${eta ? `<p class="rd-expand-meta"><span class="rd-expand-eta${eta.aging ? ' aging' : ''}">${esc(tr(lang, `下一班 ${eta.text}`, `Next ${eta.text}`))}</span></p>` : ''}
+      <div class="rd-expand-actions">
+        <button type="button" class="rd-open" data-occurrence="${s.occurrence}" data-focus-key="rd:open:${esc(s.stopId)}:${s.occurrence}"${locAttrs}${hasLocation ? '' : ` title="${esc(tr(lang, '來源沒有這個站位的 boarding location', 'Source did not provide a boarding location for this stop'))}"`}>${tr(lang, '開啟這個站牌', 'Open this stop')}</button>
+        <button type="button" class="rd-home" data-occurrence="${s.occurrence}" data-focus-key="rd:home:${esc(s.stopId)}:${s.occurrence}"${hasLocation ? ` data-home-location-id="${esc(s.locationId!)}"` : ' disabled aria-disabled="true"'} aria-pressed="${home ? 'true' : 'false'}"${home && !favoriteMode ? ' disabled aria-disabled="true"' : ''}>${favoriteMode ? (home ? tr(lang, '★ 移除收藏', '★ Remove from favorites') : tr(lang, '☆ 加入收藏', '☆ Add to favorites')) : home ? tr(lang, '★ 常用', '★ Already home') : tr(lang, '☆ 設為常用', '☆ Set as home')}</button>
+      </div>
+    </div>`
+    : '';
+
+  return `<li class="rd-li${context ? ' ctx' : ''}${selected ? ' sel' : ''}${before ? ' before' : ''}${hasLocation ? '' : ' no-location'}${arrival?.kind === 'skipped' ? ' skipped' : ''}" data-occurrence="${s.occurrence}">
+    <button type="button" class="rd-stop" data-stop-id="${esc(s.stopId)}" data-occurrence="${s.occurrence}" data-focus-key="rd:stop:${esc(s.stopId)}:${s.occurrence}"${stateAttrs} aria-label="${esc(aria)}">
+      <span class="rd-rail${first || last ? ' terminal' : ''}${hasLocation ? '' : ' missing'}" aria-hidden="true"></span>
+      <span class="rd-main"><span class="rd-name">${esc(s.name)}</span>${nextBus ? `<span class="rd-next-bus">${esc(nextBus)}</span>` : ''}${tags.length ? `<span class="rd-tags">${tags.join('')}</span>` : ''}</span>
+      <span class="rd-trail">${trail}</span>
+    </button>${expand}</li>`;
+};
+
+/** A stop of the loop after the last stop (RouteDirectionDetail.loop). It belongs to the other direction's sequence, so it carries
+ *  that direction and occurrence (data-loop-*), never this direction's data-occurrence; a tap opens the other direction there. */
+const loopRow = (s: RouteStopVisit, loopDir: Direction, position: number, arrivals: RouteSheetArrivals | null, now: number, lang: Lang) => {
+  const arrival = arrivals ? arrivalView(arrivals.loopByOccurrence?.[s.occurrence], arrivals, now, lang) : null;
+  const hasLocation = !!(s.location && s.locationId);
+  const extras = [tr(lang, '繞行後回程', 'loop before the return trip'), arrival?.text].filter(Boolean).join(tr(lang, '，', ', '));
+  const aria = tr(lang, `第 ${position} 站，${s.name}，${extras}`, `Stop ${position}, ${s.name}, ${extras}`);
+  const trail = arrival ? `<span class="rd-eta ${arrival.kind}${arrival.aging ? ' aging' : ''}">${esc(arrival.text)}</span>` : '';
+  return `<li class="rd-li loop${arrival?.kind === 'skipped' ? ' skipped' : ''}" data-loop-dir="${loopDir}" data-loop-occ="${s.occurrence}">
+    <button type="button" class="rd-stop rd-loop-stop" data-loop-dir="${loopDir}" data-loop-occ="${s.occurrence}" data-focus-key="rd:loop:${esc(s.stopId)}:${s.occurrence}"${hasLocation ? ` data-location-id="${esc(s.locationId!)}"` : ' data-no-location="true"'} aria-label="${esc(aria)}">
+      <span class="rd-rail dir-${loopDir}${hasLocation ? '' : ' missing'}" aria-hidden="true"></span>
+      <span class="rd-main"><span class="rd-name">${esc(s.name)}</span></span>
+      <span class="rd-trail">${trail}</span>
+    </button></li>`;
+};
+
+/** At peek, an unselected candidate stop shows its confidence and distance. */
+const pinnedCard = (dir: RouteDirectionDetail, state: ResolvedState, arrivals: RouteSheetArrivals | null, now: number, lang: Lang) => {
+  const match = routeDirectionNotice(dir, state.directionMatch, lang);
+  const occurrence = state.selectedOccurrence ?? state.contextOccurrence ?? match?.stop.occurrence;
+  const s = occurrence !== null && occurrence !== undefined ? dir.stops.find(x => x.occurrence === occurrence) : undefined;
+  if (!s) return `<div class="rd-pin rd-pin-empty" role="note">${esc(tr(lang, '選站查看詳情。', 'Select a stop.'))}</div>`;
+  const isPinnedContext = state.contextOccurrence === s.occurrence;
+  const isPinnedSelected = state.selectedOccurrence === s.occurrence;
+  const sub =
+    isPinnedContext && isPinnedSelected
+      ? tr(lang, '你的站牌 · 已選取', 'Your stop · Selected')
+      : isPinnedSelected
+        ? tr(lang, '已選取', 'Selected')
+        : isPinnedContext
+          ? tr(lang, '你的站牌', 'Your stop')
+          : (match?.short ?? '');
+  const arrival = arrivals ? arrivalView(arrivals.byOccurrence?.[s.occurrence], arrivals, now, lang) : null;
+  const nextBus = isPinnedSelected ? state.nextBus : '';
+  const loading = state.arrivalPhase === 'loading';
+  const eta = arrival
+    ? `<span class="rd-eta ${arrival.kind} ${arrival.kind === 'arriving' || arrival.kind === 'minutes' ? 'major' : ''}${arrival.aging ? ' aging' : ''}">${esc(arrival.text)}</span>`
+    : `<span class="rd-pin-status">${esc(loading ? tr(lang, '載入中…', 'Loading…') : state.arrivalPhase === 'offline' ? tr(lang, '離線中', 'Offline') : tr(lang, '暫無到站時間', 'No ETA'))}</span>`;
+  return `<div class="rd-pin" data-occurrence="${s.occurrence}">
+    <div class="rd-pin-main"><b>${esc(s.name)}</b><span>${esc([nextBus || sub, s.repeated && repeatVisitLabel(s.visitNumber, lang)].filter(Boolean).join(' · '))}</span></div>
+    ${eta}
+  </div>`;
+};
+
+const routeInfo = (detail: RouteDetail, dir: RouteDirectionDetail, lang: Lang) => {
+  const variants =
+    detail.variants.length > 0
+      ? `<p class="rd-variants"><b>${detail.mergedBranches ? tr(lang, '來源分支', 'Source branches') : tr(lang, '來源序列', 'Source sequence')}</b> ${detail.variants.map((v, i) => esc(nameFor(lang, v, detail.variantsEn[i]))).join(tr(lang, '、', ', '))}</p>`
+      : '';
+  return `<div class="rd-info-wrap"><details class="rd-info" data-route-info>
+    <summary data-focus-key="rd:info">${tr(lang, '路線資訊', 'Route info')}</summary>
+    <div class="rd-info-body">
+      <dl class="rd-service">
+        <div><dt>${tr(lang, '營運業者', 'Operator')}</dt><dd>${esc(detail.operator ?? tr(lang, '未提供', 'Not provided'))}</dd></div>
+        <div><dt>${tr(lang, '服務時間', 'Service hours')}</dt><dd>${esc(windowText(dir, lang))}</dd></div>
+        <div><dt>${tr(lang, '班距', 'Headway')}</dt><dd>${esc(dir.service.frequency ?? (dir.service.frequencyVaries ? tr(lang, '各分支不同，未顯示', 'Varies by branch; not shown') : tr(lang, '未提供', 'Not provided')))}</dd></div>
+        <div><dt>${tr(lang, '來源代碼', 'Source code')}</dt><dd>${esc(codeOf(detail.routeId))}</dd></div>
+      </dl>
+      ${dir.service.note ? `<p class="rd-note source-note"><b class="rd-note-label">${esc(tr(lang, ROUTE_SOURCE_NOTE_LABEL, ROUTE_SOURCE_NOTE_LABEL_EN))}</b> ${esc(dir.service.note)}</p>` : ''}
+      ${variants}
+      ${detail.branchNote ? `<p class="rd-note branch detail-branch">${esc(detail.branchNote)}</p>` : ''}
+      <p class="rd-note info-approx">${esc(detail.geometryNote)}</p>
+      <p class="rd-note info-scope">${esc(routeSequenceScopeNote(lang))}</p>
+    </div>
+  </details></div>`;
+};
+
+const detentActions = (
+  lang: Lang,
+) => `<div class="rd-detents sr-only" role="group" aria-label="${esc(tr(lang, '調整路線面板高度', 'Adjust route panel height'))}">
+  <button type="button" class="rd-detent" data-detent-target="full" data-focus-key="rd:detent:full">${tr(lang, '展開路線面板至全螢幕', 'Expand the route panel to full screen')}</button>
+  <button type="button" class="rd-detent" data-detent-target="half" data-focus-key="rd:detent:half">${tr(lang, '將路線面板設為半高', 'Set the route panel to half height')}</button>
+  <button type="button" class="rd-detent" data-detent-target="peek" data-focus-key="rd:detent:peek">${tr(lang, '收合路線面板至預覽', 'Collapse the route panel to peek')}</button>
+</div>`;
+
+export const renderRouteBackButton = (lang: Lang) => {
+  const label = esc(tr(lang, '返回', 'Back'));
+  return `<button type="button" id="routeback" class="rd-back" data-focus-key="rd:back" aria-label="${label}" title="${label}">‹</button>`;
+};
+
+export function renderRouteLoadingHtml(badge: string | undefined, lang: Lang): string {
+  return `<div class="rd-panel rd-loading">
+  <header class="rd-head">
+    ${renderRouteBackButton(lang)}
+    ${badge ? `<span class="rd-badge"><span class="rd-badge-code">${esc(badge)}</span></span>` : '<span class="rd-badge rd-skeleton" aria-hidden="true"></span>'}
+    <div class="rd-titles"><div role="status"><h2 id="rd-title" tabindex="-1">${tr(lang, '載入路線…', 'Loading route…')}</h2></div><span class="rd-sub-skeleton rd-skeleton" aria-hidden="true"></span></div>
+  </header>
+  <div class="rd-loading-stops" aria-hidden="true">${'<span class="rd-row-skeleton rd-skeleton"></span>'.repeat(6)}</div>
+</div>`;
+}
+
+const hasFetchedAt = (arrivals: RouteSheetArrivals | null): arrivals is RouteSheetArrivals & { fetchedAt: number } =>
+  !!arrivals && arrivals.fetchedAt !== undefined && Number.isFinite(arrivals.fetchedAt);
+/**
+ * The failure note (#265), worded like the stop sheet: with kept rows it says how long ago they were fetched; otherwise that arrival
+ * times could not be updated. Either way it counts down to the automatic retry. Only the first part is a live region, so the
+ * 10 s display tick does not re-announce the countdown.
+ */
+const arrivalFallback = (
+  phase: RouteArrivalPhase | undefined,
+  arrivals: RouteSheetArrivals | null,
+  retryAt: number | null | undefined,
+  now: number,
+  lang: Lang,
+): string => {
+  if (phase === 'offline') return `<p class="rd-note rd-fallback" role="status">${tr(lang, '離線中', 'Offline')}</p>`;
+  if (phase !== 'error' && phase !== 'retry-scheduled') return '';
+  const head = hasFetchedAt(arrivals)
+    ? failedFetchAgeText(arrivals.fetchedAt, now, lang)
+    : tr(lang, '無法更新到站時間', 'Could not update arrival times');
+  const retry =
+    phase === 'error'
+      ? ` · <button type="button" class="rd-arrival-retry" data-focus-key="rd:retry">${tr(lang, '重試', 'Retry')}</button>`
+      : '';
+  return `<p class="rd-note rd-fallback"><span role="status">${esc(head)}</span> · <span class="rd-retry-countdown">${esc(retryCountdownText(retryAt, now, lang))}</span>${retry}</p>`;
+};
+/** Only the loop request failed (#265): its rows are kept with their own clocks, or there are none; never silently dropped. */
+const loopFailureNotice = (dir: RouteDirectionDetail, arrivals: RouteSheetArrivals | null, now: number, lang: Lang): string => {
+  if (!dir.loop || !arrivals?.loopFailed) return '';
+  const fetchedAt = arrivals.loopFetchedAt;
+  const kept = Object.keys(arrivals.loopByOccurrence ?? {}).length > 0 && fetchedAt !== undefined && Number.isFinite(fetchedAt);
+  const s = kept ? Math.max(0, Math.round((now - fetchedAt) / 1000)) : 0;
+  const text = kept
+    ? tr(lang, `繞行段到站時間更新失敗，顯示 ${s} 秒前取得的資料`, `Loop arrival update failed; showing data fetched ${s} seconds ago`)
+    : tr(lang, '繞行段到站時間暫時無法取得', 'Loop arrival times are unavailable right now');
+  return `<p class="rd-note rd-fallback rd-loop-failed">${esc(text)}</p>`;
+};
+
+function render(detail: RouteDetail, state: ResolvedState, arrivals: RouteSheetArrivals | null, lang: Lang): string {
+  const dir = detail.directions[state.direction] ?? detail.directions[0];
+  const other = detail.directions[dir.direction === 0 ? 1 : 0];
+  const title = destinationText(dir, lang);
+  const subtitle =
+    dir.available && state.arrivalPhase === 'loading'
+      ? tr(lang, '到站時間載入中…', 'Loading arrival times…')
+      : `${tr(lang, `${dir.stops.length} 站`, `${dir.stops.length} stop${dir.stops.length === 1 ? '' : 's'}`)} · ${windowText(dir, lang)}`;
+  const now = Number.isFinite(arrivals?.now) ? arrivals!.now! : Date.now();
+  const stale = dir.available && arrivals && !state.arrivalPhase ? arrivalNotice(arrivals, now, lang) : null;
+  const etaNotice = dir.available ? arrivalFallback(state.arrivalPhase, arrivals, state.retryAt, now, lang) : '';
+  const loopNotice = dir.available && !state.arrivalPhase ? loopFailureNotice(dir, arrivals, now, lang) : '';
+  const hasGeometry = dir.stops.filter(s => s.location && Number.isFinite(s.location.lat) && Number.isFinite(s.location.lon)).length >= 2;
+  const geometryNotice =
+    dir.available && !hasGeometry
+      ? `<p class="rd-note rd-fallback" role="status">${tr(lang, '來源缺少站位座標，無法畫出路線', 'The source provides too few stop coordinates to draw the route')}</p>`
+      : '';
+  const freshnessNotice = stale ? `<p class="rd-note rd-arrivals-stale">${esc(stale)}</p>` : '';
+  const notices = freshnessNotice + geometryNotice + etaNotice + loopNotice;
+  const notice = notices ? `<div class="rd-notices">${notices}</div>` : '';
+  const arrivalsCaption =
+    arrivals && dir.available && !stale && !state.arrivalPhase
+      ? `<span class="rd-arrival-caption">${arrivals.simulated ? tr(lang, '模擬到站時間', 'Simulated arrivals') : tr(lang, '各站下一班', 'Next arrivals by stop')}</span>`
+      : '';
+  const stopList = dir.available
+    ? `<ol class="rd-stop-list" aria-label="${esc(tr(lang, `${detail.name} ${directionName(dir.direction, lang)}站序，共 ${dir.stops.length} 站`, `${detail.name} ${directionName(dir.direction, lang)} stop sequence, ${dir.stops.length} stops`))}">${dir.stops.map(s => stopRow(s, dir, state, arrivals, now, lang)).join('')}${(dir.loop?.stops ?? []).map((s, i) => loopRow(s, dir.loop!.direction, dir.stops.length + i + 1, arrivals, now, lang)).join('')}</ol>`
+    : '';
+  // The scroll region contains the semantic stop list and the Route info disclosure, but the
+  // disclosure is deliberately outside the <ol> so the list count and list semantics stay true.
+  const stops = `<div class="rd-stops">${stopList}${routeInfo(detail, dir, lang)}</div>`;
+
+  const reportButton = state.reportEnabled
+    ? `<button type="button" class="report-entry report-context" data-report-entry="route" data-focus-key="rd:report" aria-label="${esc(reportButtonLabel(lang))}" title="${esc(reportButtonLabel(lang))}">⚑</button>`
+    : '';
+  return `<div class="rd-panel dir-${dir.direction}" data-route-id="${esc(detail.routeId)}" data-direction="${dir.direction}">
+  <header class="rd-head">
+    ${renderRouteBackButton(lang)}
+    <span class="rd-badge"><span class="rd-badge-code">${esc(detail.name)}</span></span>
+    <div class="rd-titles"><h2 id="rd-title" tabindex="-1">${esc(title)}</h2><p class="rd-sub"${state.arrivalPhase === 'loading' ? ' role="status"' : ''}>${esc(subtitle)}</p></div>
+    <div class="rd-actions">${reportButton}<div class="rd-dirs" role="group" aria-label="${esc(tr(lang, '選擇行駛方向', 'Choose travel direction'))}">${directionButton(other, lang)}</div></div>
+  </header>
+  ${notice}
+  ${dir.available ? pinnedCard(dir, state, arrivals, now, lang) : noSequence(other, lang)}
+  <h3 class="rd-stops-head">${esc(dir.available ? tr(lang, `站序（${dir.stops.length} 站）`, `Stop sequence (${dir.stops.length} stop${dir.stops.length === 1 ? '' : 's'})`) : tr(lang, '站序', 'Stop sequence'))}${arrivalsCaption}</h3>
+  ${stops}
+  <p class="rd-truth"><span class="rd-note approx scope compact-scope rd-truth-combined">${esc(tr(lang, '部分路段為示意；站序／跨市可能不完整。', 'Some segments are approximate; stop sequences may be incomplete.'))}</span><span class="rd-note approx rd-truth-approx">${esc(geometryCompactNote(lang))}</span><span class="rd-note scope rd-truth-scope">${esc(routeSequenceScopeNote(lang))}</span></p>
+  ${detentActions(lang)}
+</div>`;
+}
+
+/**
+ * Route content rendered inside the existing bottom sheet (never a dialog).
+ * New call shape: renderRouteSheetHtml(detail, state, arrivals, lang). The old
+ * (detail, direction, lang, selection) shape remains accepted for existing callers/tests.
+ */
+export function renderRouteSheetHtml(
+  detail: RouteDetail,
+  stateOrDirection: RouteSheetState | Direction,
+  arrivalsOrLang: RouteSheetArrivals | Lang | null = null,
+  langOrSelection: Lang | RouteSheetSelection = DEFAULT_LANG,
+): string {
+  if (typeof stateOrDirection === 'number') {
+    const lang = typeof arrivalsOrLang === 'string' ? arrivalsOrLang : DEFAULT_LANG;
+    const selection = (typeof langOrSelection === 'object' ? langOrSelection : {}) as RouteSheetSelection;
+    return render(detail, { ...selection, direction: stateOrDirection }, null, lang);
+  }
+  const lang = typeof langOrSelection === 'string' ? langOrSelection : DEFAULT_LANG;
+  const arrivals = arrivalsOrLang && typeof arrivalsOrLang === 'object' ? arrivalsOrLang : null;
+  return render(detail, stateOrDirection, arrivals, lang);
+}
+
+/** Backwards-compatible name for tests and callers from the old modal era; it now renders sheet content. */
+export const renderRouteDetailHtml = renderRouteSheetHtml;

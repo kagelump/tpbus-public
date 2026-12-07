@@ -1,0 +1,40 @@
+# Generated, vendored or data files
+**/node_modules/
+**/dist/
+**/.wrangler/
+**/.venv/
+package-lock.json
+app/android/
+app/ios/
+app/public/
+app/data/
+app/data-cache/
+app/fixtures/
+app/tests/fixtures/
+app/tests/__snapshots__/
+app/e2e/out/
+app/coverage/
+app/native-e2e/out/
+app/perf-results/
+app/research/simulation/experiments/
+app/research/simulation/viz/
+app/research/simulation/*.json
+app/research/native-map-bound/Generated/
+app/research/native-map-bound/*.xcodeproj/
+app/native/*/.build/
+app/native/*/.swiftpm/
+app/docs/*.json
+app/docs/*.html
+app/native-version.json
+app/capacitor.config.json
+observatory/
+research/
+store/
+site/public/
+prototype/
+docs/
+# Prose: kept as written (wide tables, CJK)
+*.md
+
+# Local agent worktrees (full repo copies; git-ignored globally, not by .gitignore)
+.claude/

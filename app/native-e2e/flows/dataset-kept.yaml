@@ -1,0 +1,21 @@
+# The dataset download failed (corrupt or cut off; runner phases, flows.mjs): the app stays on its last good dataset, the bundled one.
+# Search does not find the newer dataset's marked stop, and the stops it had still open.
+appId: org.hinoka.tpbus
+name: dataset-kept
+---
+- runFlow:
+    file: common/search.yaml
+    env:
+      QUERY: 'Dabala Replay'
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertNotVisible: 'Stop, Dabala Replay Stop.*'
+- eraseText: 20
+- inputText: 'Xinyi Dunhua'
+- runFlow:
+    file: common/open-result.yaml
+    env:
+      RESULT: 'Stop, Xinyi & Dunhua Intersection.*'
+- waitForAnimationToEnd:
+    timeout: 15000
+- takeScreenshot: map-dataset-kept

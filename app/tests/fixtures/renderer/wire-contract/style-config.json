@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "configRevision": "wire-fixture-v1",
+  "appearance": {
+    "schemaVersion": 1,
+    "approachColorHex": "#ad480f",
+    "selectedColorHex": "#c7703a",
+    "defaultVehicleColorHex": "#26598f",
+    "dotRadiusPt": {
+      "minZoom": 2.5,
+      "midZoom": 5,
+      "closeZoom": 7.5
+    },
+    "vehicle3dMetres": {
+      "length": 11.2,
+      "width": 2.5,
+      "height": 3.3
+    },
+    "closeUpZoomThreshold": 15.8,
+    "minFleetZoom": 12,
+    "badgeFontSizePt": 11
+  },
+  "preferences": {
+    "schemaVersion": 1,
+    "focusedFleetHz": 20,
+    "contextFleetHz": 12,
+    "lowPowerFleetHz": 8,
+    "normalMaxFps": 60,
+    "lowPowerMaxFps": 30,
+    "maxCachedPaths": 160
+  }
+}

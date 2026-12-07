@@ -1,0 +1,187 @@
+// Drag and settle for the zero-state sheet (#328). It never moves the camera: the sheet only slides over the map, so it is a plain
+// element translated down from its full height (no per-frame height or layout). Progress uses core/drawer's convention: -1 full,
+// 0 mid, 1 peek. Horizontal swipes on the carousel and scrolls of a list that can still scroll stay native.
+import { drawerHeight, drawerProgress, drawerTarget, type DrawerSizes, type DrawerStop } from '../core/drawer';
+
+export interface HomeDrawerHooks {
+  sizes(): DrawerSizes;
+  /** The element that scrolls vertically at this detent (the glance at peek/mid, the tab panel at full). */
+  scroller(): HTMLElement | null;
+  /** Every frame the visible height changes (drag or settle). `settled` on the frame it comes to rest. */
+  onMove(heightPx: number, p: number, settled: boolean): void;
+  /** A finger (or mouse) is on the sheet, or has just left it. Re-ranking waits for false. */
+  onHold(holding: boolean): void;
+}
+
+const SETTLE_MS = 280;
+const ease = (t: number) => 1 - Math.pow(1 - t, 3);
+
+export class HomeDrawer {
+  p = 1;
+  private anim = 0;
+  private settleTo: DrawerStop = 1;
+  readonly reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  constructor(
+    private el: HTMLElement,
+    private hooks: HomeDrawerHooks,
+  ) {}
+
+  /** The detent it rests at (or is settling to). */
+  get detent(): DrawerStop {
+    return this.settleTo;
+  }
+  height(): number {
+    return drawerHeight(this.p, this.hooks.sizes());
+  }
+  /** Lay out for the current sizes (call after a resize or a content change that alters the peek height). */
+  layout() {
+    const s = this.hooks.sizes();
+    this.el.style.height = `${s.full}px`;
+    this.apply(!this.anim);
+  }
+  private apply(settled: boolean) {
+    const s = this.hooks.sizes(),
+      h = drawerHeight(this.p, s);
+    this.el.style.transform = `translate3d(0, ${Math.round(s.full - h)}px, 0)`;
+    this.hooks.onMove(h, this.p, settled);
+  }
+  cancel() {
+    if (this.anim) cancelAnimationFrame(this.anim);
+    this.anim = 0;
+  }
+  settle(stop: DrawerStop, animate = true) {
+    this.cancel();
+    this.settleTo = stop;
+    const from = this.p,
+      to = stop as number;
+    if (!animate || this.reduced || from === to) {
+      this.p = to;
+      this.apply(true);
+      return;
+    }
+    const t0 = performance.now();
+    const step = (t: number) => {
+      const k = Math.min(1, (t - t0) / SETTLE_MS);
+      this.p = from + (to - from) * ease(k);
+      if (k >= 1) {
+        this.anim = 0;
+        this.p = to;
+        this.apply(true);
+        return;
+      }
+      this.apply(false);
+      this.anim = requestAnimationFrame(step);
+    };
+    this.anim = requestAnimationFrame(step);
+  }
+
+  /** Touch and mouse drags on the sheet. Returns whether a drag is in progress, and a way to drop one. */
+  bind(handle: HTMLElement, track: () => HTMLElement | null) {
+    type Drag = {
+      x: number;
+      y: number;
+      h: number;
+      lastY: number;
+      lastT: number;
+      v: number;
+      on: boolean;
+      pass: boolean;
+      target: Node | null;
+    };
+    let drag: Drag | null = null;
+    let suppressClick = false;
+    this.el.addEventListener(
+      'click',
+      e => {
+        if (!suppressClick || e.detail === 0) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      },
+      true,
+    );
+    const begin = (x: number, y: number, t: number, target: EventTarget | null) => {
+      suppressClick = false;
+      drag = { x, y, h: this.height(), lastY: y, lastT: t, v: 0, on: false, pass: false, target: target as Node | null };
+      this.hooks.onHold(true);
+    };
+    const move = (x: number, y: number, t: number): boolean => {
+      if (!drag) return false;
+      const dx = x - drag.x,
+        dy = y - drag.y;
+      if (!drag.on && !drag.pass && Math.hypot(dx, dy) >= 6) {
+        const onHandle = handle.contains(drag.target),
+          onTrack = !!track()?.contains(drag.target),
+          sc = this.hooks.scroller(),
+          inScroller = !!sc?.contains(drag.target);
+        if (!onHandle && onTrack && Math.abs(dx) > Math.abs(dy))
+          drag.pass = true; // a carousel swipe
+        else if (!onHandle && inScroller && this.p <= -0.995 && (sc!.scrollTop > 0 || dy < 0))
+          drag.pass = true; // scrolling the full list
+        else if (!onHandle && inScroller && this.p > -0.995 && sc!.scrollTop > 0 && dy > 0)
+          drag.pass = true; // scroll back to the top first
+        else {
+          this.cancel();
+          drag.on = true;
+          suppressClick = true;
+        }
+      }
+      if (!drag.on) return false;
+      const s = this.hooks.sizes();
+      this.p = drawerProgress(Math.max(s.peek * 0.6, Math.min(s.full, drag.h - dy)), s);
+      this.apply(false);
+      const dt = Math.max(1, t - drag.lastT);
+      drag.v = 0.7 * drag.v + 0.3 * (((y - drag.lastY) / dt) * 1000);
+      drag.lastY = y;
+      drag.lastT = t;
+      return true;
+    };
+    const finish = (v: number) => {
+      const was = drag;
+      drag = null;
+      this.hooks.onHold(false);
+      if (was?.on) this.settle(drawerTarget(Math.max(-1, Math.min(1, this.p)), v));
+      if (suppressClick) setTimeout(() => (suppressClick = false), 0);
+    };
+    this.el.addEventListener(
+      'touchstart',
+      e => {
+        if (e.touches.length === 1) begin(e.touches[0]!.clientX, e.touches[0]!.clientY, e.timeStamp, e.target);
+      },
+      { passive: true },
+    );
+    this.el.addEventListener(
+      'touchmove',
+      e => {
+        if (e.touches.length !== 1 || !drag) return;
+        if (move(e.touches[0]!.clientX, e.touches[0]!.clientY, e.timeStamp) && e.cancelable) e.preventDefault();
+      },
+      { passive: false },
+    );
+    this.el.addEventListener('touchend', () => finish(drag?.v ?? 0));
+    this.el.addEventListener('touchcancel', () => finish(0));
+    this.el.addEventListener('pointerdown', e => {
+      if (e.pointerType !== 'touch' && e.button === 0) begin(e.clientX, e.clientY, e.timeStamp, e.target);
+    });
+    this.el.addEventListener('pointermove', e => {
+      if (e.pointerType !== 'touch' && move(e.clientX, e.clientY, e.timeStamp)) {
+        if (!this.el.hasPointerCapture(e.pointerId)) this.el.setPointerCapture(e.pointerId);
+        e.preventDefault();
+      }
+    });
+    this.el.addEventListener('pointerup', e => {
+      if (e.pointerType !== 'touch') finish(drag?.v ?? 0);
+    });
+    this.el.addEventListener('pointercancel', e => {
+      if (e.pointerType !== 'touch') finish(0);
+    });
+    window.addEventListener('pointerup', e => {
+      if (e.pointerType !== 'touch' && drag) finish(drag.v);
+    });
+    return {
+      isDragging: () => drag?.on === true,
+      cancel: () => {
+        if (drag) finish(0);
+      },
+    };
+  }
+}

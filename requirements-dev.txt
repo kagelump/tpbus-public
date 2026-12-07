@@ -1,0 +1,4 @@
+# Python tooling for this repo: only ruff, which formats and lints the few Python files here. The app itself needs no Python.
+# Install: `npm run setup` (creates .venv), or
+#   uv venv .venv && uv pip install --python .venv/bin/python -r requirements-dev.txt
+ruff>=0.17

@@ -1,0 +1,56 @@
+{
+  "protocolVersion": 1,
+  "kind": "update",
+  "generation": 3,
+  "transaction": {
+    "generation": 3,
+    "revision": 6,
+    "replace": {
+      "signals": {
+        "heads": [
+          {
+            "id": "sig:tpe:1234:N",
+            "coordinate": [
+              121.5176,
+              25.0479
+            ],
+            "bearingDeg": 180,
+            "phases": [
+              {
+                "state": "red",
+                "flashing": true,
+                "validUntilEpochMs": 1800000060000
+              },
+              {
+                "state": "amber",
+                "validUntilEpochMs": 1800000023000
+              },
+              {
+                "state": "green",
+                "validUntilEpochMs": 1800000020000
+              }
+            ],
+            "showCountdown": true,
+            "arrowLamps": [
+              {
+                "move": "L",
+                "windows": [
+                  {
+                    "on": false,
+                    "validUntilEpochMs": 1800000030000
+                  },
+                  {
+                    "on": true,
+                    "validUntilEpochMs": 1800000040000
+                  }
+                ]
+              }
+            ],
+            "emphasisMove": "L",
+            "placement": "kerbPost"
+          }
+        ]
+      }
+    }
+  }
+}

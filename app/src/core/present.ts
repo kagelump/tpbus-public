@@ -1,0 +1,203 @@
+// Pure presentation model for one selected boarding location (issue #8).
+// Everything here is a function of (result, locationId, now, lastError) — no DOM, no clocks of its own.
+// Rules:
+// - Every arrival with a usable ETA (進站中 / N 分) is a normal card, however far out it is; there is no
+//   30-minute cut and no collapsed "30分以上" summary.
+// - Arrivals without a usable ETA keep their per-route source status verbatim (未發車 / 交管不停靠 /
+//   末班已過 / 今日未營運 / 無資料, or 資料過舊 / 時間未知 when the feed clock is stale/unreadable).
+// - Empty states say only what the evidence supports: no rows → "no data for this location"; never a
+//   claim like "no buses within 30 minutes".
+import type { Arrival, ArrivalsResult, City, Id } from './types';
+import { etaLabel, freshness, type EtaLabel } from './status';
+import { type Lang, tr, DEFAULT_LANG } from './i18n';
+import { activeDeparture, type DepartedEntry, type DepartureLog } from './departures';
+import { failedFetchAgeText } from './refresh';
+
+export interface PresentRow {
+  arrival: Arrival;
+  label: EtaLabel;
+  /** An active inferred departure of the previous bus on this row (#39). */
+  departed?: DepartedEntry;
+}
+export interface PresentNotice {
+  kind: 'sim' | 'err' | 'stale' | 'unknown' | 'unchanged' | '';
+  text: string;
+}
+export interface StatusGroup {
+  text: string;
+  rows: PresentRow[];
+}
+export interface Presentation {
+  /** Every arrival with a usable ETA, sorted by sortKey then route name. Includes waits ≥30 min. */
+  timed: PresentRow[];
+  /** Arrivals without a usable ETA, in the same order; the label text is the route's source status. */
+  statuses: PresentRow[];
+  /**
+   * Rows whose previous bus recently left (inferred, ~60 s, #39) and whose next bus is not imminent: shown as 剛離站 cards, newest first.
+   * Their label is still the truthful next-bus label. Not in `timed` or `statuses`.
+   */
+  recent: PresentRow[];
+  /** `statuses` grouped by status text, first-seen order. */
+  statusGroups: StatusGroup[];
+  /** Neutral wording for the strip when there is nothing at all to show (no rows). Null otherwise. */
+  emptyText: string | null;
+  /** Banner messages, in the order they should be joined. */
+  notices: PresentNotice[];
+  /**
+   * Source clock for this boarding side's freshness label: the older feed clock of the cities its arrivals come from, so a fresh Taipei feed
+   * never vouches for New Taipei (#81). Feed clocks, not arrival clocks: a repeated New Taipei forecast is held to its first sighting, which
+   * dates the prediction, not the feed. A city with no usable clock is left out; null when none has one. The result's clock with no rows.
+   */
+  sourceUpdatedAt: number | null;
+}
+
+/**
+ * The feed clock of each city serving `arrivals` (Taipei first, then New Taipei), null where that city's feed gave no usable clock; just the
+ * result's clock when there are no arrivals. `sourceUpdatedAt` is Taipei's clock whenever a Taipei arrival is present, so a side served by
+ * both cities needs both (#81).
+ */
+export function cityClocks(r: ArrivalsResult, arrivals: readonly Arrival[] = r.arrivals): (number | null)[] {
+  if (!arrivals.length) return [r.sourceUpdatedAt];
+  const ntpc = arrivals.some(a => a.routeId.startsWith('ntpc:')),
+    tpe = arrivals.some(a => !a.routeId.startsWith('ntpc:'));
+  return [
+    ...(tpe ? [r.sourceUpdatedAt] : []),
+    ...(ntpc ? [r.ntpcSourceUpdatedAt !== undefined ? r.ntpcSourceUpdatedAt : r.sourceUpdatedAt] : []),
+  ].map(c => (c !== null && Number.isFinite(c) ? c : null));
+}
+
+/** The older feed clock among the cities serving `rows`; cities without a usable clock are left out. */
+function locationClock(rows: PresentRow[], r: ArrivalsResult): number | null {
+  if (!rows.length) return r.sourceUpdatedAt;
+  const clocks = cityClocks(
+    r,
+    rows.map(x => x.arrival),
+  ).filter((c): c is number => c !== null);
+  return clocks.length ? Math.min(...clocks) : null;
+}
+
+const sortRows = (x: PresentRow, y: PresentRow) =>
+  x.label.sortKey - y.label.sortKey || x.arrival.routeName.localeCompare(y.arrival.routeName, 'en', { numeric: true });
+
+export function presentLocation(input: {
+  result: ArrivalsResult | null;
+  locationId: Id;
+  now: number;
+  lastError?: string | null;
+  /** A successful fetch returned the same source clock as the previous one. */
+  unchanged?: boolean;
+  lang?: Lang;
+  /** Departure evidence from the stop poller (#39). Omitted: no departed state. */
+  departures?: DepartureLog | null;
+}): Presentation {
+  const lang = input.lang ?? DEFAULT_LANG;
+  const r = input.result;
+  const rows = (r?.arrivals ?? [])
+    .filter(a => a.locationId === input.locationId)
+    .map(a => ({ arrival: a, label: etaLabel(a, r?.sourceUpdatedAt ?? null, input.now, lang) }))
+    .sort(sortRows);
+  // An active departure is never shown on a row whose own label is stale/unknown: no note decorates data we refuse to show.
+  const recent: PresentRow[] = [];
+  const rest: PresentRow[] = [];
+  for (const x of rows) {
+    const e = x.label.kind === 'stale' ? null : activeDeparture(input.departures, x.arrival, input.now);
+    if (!e) rest.push(x);
+    else if (e.nextImminent) rest.push({ ...x, departed: e });
+    else recent.push({ ...x, departed: e });
+  }
+  recent.sort(
+    (x, y) =>
+      y.departed!.departedAt - x.departed!.departedAt || x.arrival.routeName.localeCompare(y.arrival.routeName, 'en', { numeric: true }),
+  );
+  const timed = rest.filter(x => x.label.kind === 'now' || x.label.kind === 'minutes');
+  const statuses = rest.filter(x => x.label.kind !== 'now' && x.label.kind !== 'minutes');
+  const statusGroups: StatusGroup[] = [];
+  for (const x of statuses) {
+    const g = statusGroups.find(g => g.text === x.label.text);
+    if (g) g.rows.push(x);
+    else statusGroups.push({ text: x.label.text, rows: [x] });
+  }
+  const notices: PresentNotice[] = [];
+  if (r?.simulated) notices.push({ kind: 'sim', text: tr(lang, '模擬資料，非即時到站時間', 'Simulated data, not live arrival times') });
+  if (input.lastError)
+    notices.push({
+      kind: 'err',
+      text: r
+        ? failedFetchAgeText(r.fetchedAt, input.now, lang)
+        : tr(lang, '無法取得到站資料，將自動重試', 'Could not get arrival data; retrying automatically'),
+    });
+  else if (r) {
+    // One city's download failed while the other served (#35 D2). Its rows keep the last good feed's own clock (so they age into
+    // 資料過舊 honestly) or, with none, read 時間未知. Either way the failure is named; it is never blamed on the device clock.
+    const failed = new Set(r.failedSources ?? []);
+    const cityOf = (a: Arrival): City => (a.routeId.startsWith('ntpc:') ? 'ntpc' : 'tpe');
+    for (const city of ['tpe', 'ntpc'] as const) {
+      if (!failed.has(city) || !rows.some(x => cityOf(x.arrival) === city)) continue;
+      const kept = city === 'tpe' ? r.sourceUpdatedAt !== null : r.ntpcSourceUpdatedAt !== undefined && r.ntpcSourceUpdatedAt !== null;
+      const [zh, en] = city === 'tpe' ? ['臺北市', 'Taipei'] : ['新北市', 'New Taipei'];
+      notices.push({
+        kind: 'err',
+        text: kept
+          ? tr(lang, `${zh}到站資料更新失敗，顯示較早的資料`, `${en} arrival update failed; showing earlier data`)
+          : tr(lang, `${zh}到站資料暫時無法取得`, `${en} arrival times are unavailable right now`),
+      });
+    }
+    const clockOf = (a: Arrival) => (a.sourceUpdatedAt !== undefined ? a.sourceUpdatedAt : r.sourceUpdatedAt);
+    const missing = (c: number | null) => c === null || !Number.isFinite(c);
+    // A failed city's clock-less rows are explained by the notice above, not by a clock notice.
+    const judged = rows.filter(({ arrival }) => !(failed.has(cityOf(arrival)) && missing(clockOf(arrival))));
+    const clocks = rows.length ? judged.map(({ arrival }) => clockOf(arrival)) : [r.sourceUpdatedAt];
+    const total = rows.length ? rows.length : 1;
+    const fresh = clocks.map(c => freshness(c, input.now));
+    const stale = fresh.filter(f => f === 'stale').length;
+    // 'unknown' has two causes that need different advice (#35 D3): the source gave no clock at all, or its clock is ahead of the device.
+    const noClock = clocks.filter(missing).length;
+    const ahead = fresh.filter((f, i) => f === 'unknown' && !missing(clocks[i]!)).length;
+    if (stale)
+      notices.push({
+        kind: 'stale',
+        text:
+          stale < total
+            ? tr(lang, '部分資料已過舊，無法顯示其到站時間', 'Some data is too old; its arrival times are hidden')
+            : tr(lang, '資料已過舊，暫不顯示到站時間', 'Data is too old; arrival times are hidden'),
+      });
+    if (noClock)
+      notices.push({
+        kind: 'unknown',
+        text:
+          noClock < total
+            ? tr(lang, '部分資料來源未提供更新時間，無法顯示其到站時間', 'Some sources gave no update time; those arrival times are hidden')
+            : tr(lang, '來源未提供更新時間，暫不顯示到站時間', 'The source gave no update time; arrival times are hidden'),
+      });
+    if (ahead)
+      notices.push({
+        kind: 'unknown',
+        text:
+          ahead < total
+            ? tr(
+                lang,
+                '部分資料時間無法確認，無法顯示其到站時間（請檢查裝置時間）',
+                "Can't verify some data times; those arrival times are hidden (check the device clock)",
+              )
+            : tr(
+                lang,
+                '無法確認資料時間，暫不顯示到站時間（請檢查裝置時間）',
+                "Can't verify the data time; arrival times are hidden (check the device clock)",
+              ),
+      });
+    if (input.unchanged)
+      notices.push({
+        kind: 'unchanged',
+        text: tr(lang, '來源時間未更新，顯示仍為同一筆資料', 'Source time has not changed; still showing the same data'),
+      });
+  }
+  return {
+    timed,
+    statuses,
+    recent,
+    statusGroups,
+    emptyText: r && rows.length === 0 ? tr(lang, '目前沒有這個站位的到站資料', 'No arrival data for this boarding side right now') : null,
+    notices,
+    sourceUpdatedAt: r ? locationClock(rows, r) : null,
+  };
+}

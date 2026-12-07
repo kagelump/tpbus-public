@@ -1,0 +1,40 @@
+# Launch the freshly installed app with location granted (LOCATION=granted, the default) or denied (LOCATION=denied), and
+# notifications allowed. Maestro spells permission values per OS: iOS location is always/inuse/never, Android allow/deny.
+appId: org.hinoka.tpbus
+---
+- runFlow:
+    when:
+      platform: iOS
+      true: ${LOCATION != 'denied'}
+    commands:
+      - launchApp:
+          permissions:
+            location: always
+            notifications: allow
+- runFlow:
+    when:
+      platform: iOS
+      true: ${LOCATION == 'denied'}
+    commands:
+      - launchApp:
+          permissions:
+            location: never
+            notifications: allow
+- runFlow:
+    when:
+      platform: Android
+      true: ${LOCATION != 'denied'}
+    commands:
+      - launchApp:
+          permissions:
+            location: allow
+            notifications: allow
+- runFlow:
+    when:
+      platform: Android
+      true: ${LOCATION == 'denied'}
+    commands:
+      - launchApp:
+          permissions:
+            location: deny
+            notifications: allow

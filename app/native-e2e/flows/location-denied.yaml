@@ -1,0 +1,26 @@
+# Location denied: the app still opens on a drawn map, says location is off, and asking for nearby stops answers instead of hanging.
+appId: org.hinoka.tpbus
+name: location-denied
+---
+- runFlow:
+    file: common/launch.yaml
+    env:
+      LOCATION: denied
+- extendedWaitUntil:
+    visible: 'Location is off'
+    timeout: 90000
+# iOS will not ask again once denied, so the app sends the rider to Settings; Android can still ask, so it offers to.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertVisible: 'Open Settings'
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertVisible: 'Turn on'
+# the map has finished drawing (tiles in) when the screen stops changing
+- waitForAnimationToEnd:
+    timeout: 15000
+- takeScreenshot: map-denied

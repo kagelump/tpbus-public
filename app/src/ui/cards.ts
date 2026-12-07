@@ -1,0 +1,119 @@
+// Pure renderer: Presentation → HTML for the card strip (and the non-ETA summary).
+// Same markup vocabulary as before (.buses/.bus/.empty), so the existing CSS keeps working:
+// - all timed arrivals are ordinary cards, including waits ≥30 minutes (no "30分以上" summary);
+// - when there are no timed cards, the non-ETA routes become cards of their own carrying their
+//   source status, so peek mode (which hides the summary) still shows useful content;
+// - when a location has no rows at all, a neutral "no data" line — never an unsupported
+//   "no buses within 30 minutes" claim.
+import type { PresentRow, Presentation } from '../core/present';
+import type { Arrival } from '../core/types';
+import { type Lang, tr, nameFor, DEFAULT_LANG } from '../core/i18n';
+import { type ShortName, shortRouteName, fitsThreeColumns, plainLabel } from '../core/short-name';
+
+export const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+/** Short route text for places that show a bare name (tabs, summaries); postfix qualifiers are kept so look-alikes stay distinct. */
+export const disp = (n: string) => plainLabel(n);
+const nameSize = (len: number): ShortName['size'] => (len <= 4 ? 4 : len === 5 ? 5 : len === 6 ? 6 : 7);
+export const short = (s: string | null | undefined) => (s ?? '').replace(/\(.*?\)/g, '').trim();
+export const mins = (s: number) => Math.floor(s / 60);
+export const routeNameFor = (a: Pick<Arrival, 'routeName' | 'routeNameEn'>, lang: Lang) => nameFor(lang, a.routeName, a.routeNameEn);
+export const destinationFor = (a: Pick<Arrival, 'destination' | 'destinationEn'>, lang: Lang) =>
+  nameFor(lang, a.destination, a.destinationEn);
+
+/** The route name block of a card: plain text sized by length, a split "304 承德", or two wrapped lines. English uses the source name as is. */
+function nameHtml(a: Arrival, lang: Lang): { html: string; threeCol: boolean } {
+  if (lang === 'en') {
+    const n = routeNameFor(a, lang);
+    return { html: `<span class="route s${nameSize([...n].length)}">${esc(n)}</span>`, threeCol: [...n].length <= 4 };
+  }
+  const s = shortRouteName(a.routeName),
+    threeCol = fitsThreeColumns(s);
+  if (s.layout === 'split')
+    return { html: `<span class="route sp"><b>${esc(s.id!)}</b><span class="q">${esc(s.qualifier!)}</span></span>`, threeCol };
+  if (s.layout === 'postfix')
+    return { html: `<span class="route pf s${s.size}">${esc(s.text)}<span class="q">${esc(s.qualifier!)}</span></span>`, threeCol };
+  if (s.layout === 'wrap') return { html: `<span class="route wrap">${esc(s.lines![0])}<br>${esc(s.lines![1])}</span>`, threeCol };
+  return { html: `<span class="route s${s.size}">${esc(s.text)}</span>`, threeCol };
+}
+const destLine = (a: Arrival, lang: Lang): string =>
+  `<span class="dest">${esc(tr(lang, '往 ', 'to '))}${esc(short(destinationFor(a, lang)))}</span>`;
+
+// Each card is a real button: tapping/Enter/Space opens the exact route + direction it came from.
+// The accessible name includes the same ETA/source status the card shows, not just route + destination.
+const rowTimeText = (e: PresentRow['label'], lang: Lang): string =>
+  e.kind === 'now'
+    ? tr(lang, '進站中', 'Arriving')
+    : e.kind === 'minutes'
+      ? tr(lang, `${mins(e.sortKey)} 分`, `${mins(e.sortKey)} min`)
+      : e.text;
+
+const cardAttrs = (a: Arrival, lang: Lang, timeText: string) => {
+  const route = esc(routeNameFor(a, lang)),
+    destination = esc(short(destinationFor(a, lang)));
+  const direction = destination ? tr(lang, `往 ${destination}`, `to ${destination}`) : '';
+  const aria = tr(
+    lang,
+    `開啟 ${route}${direction ? ` ${direction}` : ''} 的路線詳情，${timeText}`,
+    `Open route details for ${route}${direction ? ` ${direction}` : ''}, ${timeText}`,
+  );
+  // The source stopId distinguishes repeated visits/opposite sides that share one physical location.
+  const focusKey = `card:${a.locationId}:${a.routeId}:${a.direction}:${a.stopId}`;
+  return ` data-route-id="${esc(a.routeId)}" data-direction="${a.direction}" data-location-id="${esc(a.locationId)}" data-stop-id="${esc(a.stopId)}" data-focus-key="${esc(focusKey)}" aria-label="${esc(aria)}"`;
+};
+const timedCard = ({ arrival: a, label: e, departed }: PresentRow, lang: Lang) => {
+  const n = nameHtml(a, lang);
+  // The previous bus on this row just left (#39) while the next one is imminent: the card stays the live ETA, with a small note.
+  const prevNote = departed ? tr(lang, '前一班剛離站', 'Previous bus just left') : '';
+  const timeText = departed
+    ? `${rowTimeText(e, lang)}${tr(lang, '，', ', ')}${tr(lang, '前一班剛離站', 'previous bus just left')}`
+    : rowTimeText(e, lang);
+  return `<button type="button" class="bus ${e.sortKey <= 180 ? 'soon' : ''}" data-bus-arrival${n.threeCol ? ' data-compact' : ''}${cardAttrs(a, lang, timeText)}><span class="who">${n.html}${destLine(a, lang)}${departed ? `<span class="prev">${esc(prevNote)}</span>` : ''}</span><span class="time ${e.kind === 'now' ? 'dueNow' : ''}">${e.kind === 'now' ? esc(tr(lang, '進站', 'Due')) : `${mins(e.sortKey)}<small>${esc(tr(lang, '分', 'min'))}</small>`}</span></button>`;
+};
+
+/** The next-bus line of a departed card: always the truthful label of the row, never a fabricated time. */
+function nextLine({ arrival: a, label: e }: PresentRow, lang: Lang): string {
+  if (e.kind === 'minutes') return tr(lang, `下一班 ${mins(e.sortKey)} 分`, `Next in ${mins(e.sortKey)} min`);
+  if (e.kind === 'now') return tr(lang, '下一班進站中', 'Next arriving');
+  if (a.status === 'not_departed' && e.kind === 'status') return tr(lang, '下一班未發車', 'Next not departed yet');
+  if (a.status === 'last_bus_gone' && e.kind === 'status') return tr(lang, '末班已過', 'Last bus gone');
+  return tr(lang, `下一班：${e.text}`, `Next: ${e.text}`);
+}
+
+/** Inferred departure (#39): neutral styling, no seconds, no countdown. The accessible name says it is inferred. */
+const departedCard = (row: PresentRow, lang: Lang) => {
+  const a = row.arrival,
+    n = nameHtml(a, lang),
+    next = nextLine(row, lang),
+    left = tr(lang, '剛離站', 'Just left');
+  const timeText = tr(
+    lang,
+    `剛離站（依到站預估推斷），${next}`,
+    `Just left (inferred from arrival estimates), ${next.charAt(0).toLowerCase()}${next.slice(1)}`,
+  );
+  return `<button type="button" class="bus departed" data-departed${cardAttrs(a, lang, timeText)}><span class="who">${n.html}${destLine(a, lang)}</span><span class="time"><b>${esc(left)}</b><span class="next">${esc(next)}</span></span></button>`;
+};
+
+/** A route without a usable ETA, shown with its own source status as the "time". */
+const statusCard = ({ arrival: a, label: e }: PresentRow, lang: Lang) => {
+  const n = nameHtml(a, lang); // status text is wide, so status cards never request the three-column grid
+  return `<button type="button" class="bus status"${cardAttrs(a, lang, e.text)}><span class="who">${n.html}${destLine(a, lang)}</span><span class="time">${esc(e.text)}</span></button>`;
+};
+
+const groupHtml = (g: Presentation['statusGroups'], lang: Lang) =>
+  `<div class="group none"><strong>${esc(tr(lang, '無預估', 'No estimate'))}</strong><span>${g.map(({ text, rows }) => `<em>${esc(text)}</em> ${rows.map(x => esc(disp(routeNameFor(x.arrival, lang)))).join(tr(lang, '、', ', '))}`).join(' · ')}</span></div>`;
+
+export function renderCardsHtml(p: Presentation, lang: Lang = DEFAULT_LANG): string {
+  // Order: due-now cards, then recently departed, then the remaining timed cards; with no timed cards, departed then the status cards.
+  const due = p.timed.filter(r => r.label.kind === 'now'),
+    later = p.timed.filter(r => r.label.kind !== 'now');
+  const recent = p.recent.map(row => departedCard(row, lang));
+  const strip = p.timed.length
+    ? [...due.map(row => timedCard(row, lang)), ...recent, ...later.map(row => timedCard(row, lang))].join('')
+    : recent.length || p.statuses.length
+      ? [...recent, ...p.statuses.map(row => statusCard(row, lang))].join('')
+      : `<span class="empty">${esc(p.emptyText ?? '')}</span>`;
+  // The 無預估 summary only adds information when the strip is showing ETAs; once the statuses are
+  // cards themselves it would say the same thing twice.
+  const group = p.timed.length && p.statuses.length ? groupHtml(p.statusGroups, lang) : '';
+  return `<div class="buses">${strip}</div>${group}`;
+}

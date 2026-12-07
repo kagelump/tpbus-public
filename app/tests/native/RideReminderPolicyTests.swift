@@ -1,0 +1,169 @@
+import CoreLocation
+import Foundation
+
+// Run with swiftc ios/App/App/RideReminderPolicy.swift tests/native/RideReminderPolicyTests.swift -o /tmp/ride-reminder-policy-tests && /tmp/ride-reminder-policy-tests
+@main
+struct RideReminderPolicyTests {
+  typealias P = RideReminderPolicy
+
+  static func main() {
+    requests()
+    fixes()
+    alerts()
+    ending()
+    print("RideReminderPolicyTests passed")
+  }
+
+  static func requests() {
+    let riding = P.Current(id: "a", active: true, submission: "none")
+    let alerting = P.Current(id: "a", active: true, submission: "pending")
+    let ended = P.Current(id: "a", active: false, submission: "submitted")
+
+    // Start: with nothing active it must replace nothing; with a ride active it must name it; never the same session twice.
+    precondition(!P.startConflicts(nil, replaceSessionId: nil, sessionId: "b"))
+    precondition(!P.startConflicts(ended, replaceSessionId: nil, sessionId: "b"))
+    precondition(P.startConflicts(ended, replaceSessionId: nil, sessionId: "a"))
+    precondition(P.startConflicts(riding, replaceSessionId: nil, sessionId: "b"))
+    precondition(!P.startConflicts(riding, replaceSessionId: "a", sessionId: "b"))
+    precondition(P.startConflicts(riding, replaceSessionId: "a", sessionId: "a"))
+    precondition(P.startConflicts(nil, replaceSessionId: "a", sessionId: "b"))
+    // An alert on its way to the system is never replaced.
+    precondition(P.startConflicts(alerting, replaceSessionId: "a", sessionId: "b"))
+
+    // Stop (cancel): only the active session it names.
+    precondition(!P.stopConflicts(riding, sessionId: "a"))
+    precondition(P.stopConflicts(riding, sessionId: "b"))
+    precondition(P.stopConflicts(ended, sessionId: "a"))
+    precondition(P.stopConflicts(nil, sessionId: "a"))
+
+    // Destination change: same session and revision, before any alert, to a stop after the first.
+    func change(_ current: P.Current?, id: String? = "a", revision: Int? = 2, occurrence: Int? = 3) -> String? {
+      P.destinationChangeRejection(current, sessionId: id, revision: 2, requestedRevision: revision, occurrence: occurrence, stopCount: 10)
+    }
+    precondition(change(riding) == nil)
+    precondition(change(riding, id: "b") == "session-conflict")
+    precondition(change(riding, revision: 1) == "session-conflict")
+    precondition(change(riding, revision: nil) == "session-conflict")
+    precondition(change(alerting) == "session-conflict")
+    precondition(change(ended) == "session-conflict")
+    precondition(change(nil) == "session-conflict")
+    precondition(change(riding, occurrence: 0) == "invalid-destination")
+    precondition(change(riding, occurrence: 10) == "invalid-destination")
+    precondition(change(riding, occurrence: 9) == nil)
+    precondition(change(riding, occurrence: nil) == "invalid-destination")
+    precondition(P.destinationChangeRejection(riding, sessionId: "a", revision: 0, requestedRevision: 0, occurrence: 1, stopCount: 0)
+      == "invalid-destination")
+  }
+
+  static func match(state: Int = 2, reason: Int = 0, alert: Int = 0, high: Bool = true, remaining: Int = 6, distance: Double = 3000,
+                    seconds: Double = 400) -> P.Match {
+    P.Match(state: state, reason: reason, alert: alert, highConfidence: high, lastPassed: 3, next: 4, remaining: remaining,
+            distance: distance, estimatedSeconds: seconds)
+  }
+
+  static func fixes() {
+    // Tracking with every progress value known.
+    precondition(P.outcome(match()) == .progress(state: "tracking", reason: nil, confidence: "high", values: [
+      "lastPassedOccurrence": 3, "nextOccurrence": 4, "remainingStops": 6, "remainingDistanceM": 3000, "estimatedSeconds": 400,
+    ]))
+    // Unknown values (negative) are left out, and confidence falls to medium, or low when the stops left are unknown.
+    precondition(P.outcome(match(state: 1, reason: 3, high: false, distance: -1, seconds: -1))
+      == .progress(state: "uncertain", reason: "off-route", confidence: "medium", values: [
+        "lastPassedOccurrence": 3, "nextOccurrence": 4, "remainingStops": 6,
+      ]))
+    guard case let .progress(state, _, confidence, values) = P.outcome(match(state: 0, high: false, remaining: -1)) else { fatalError() }
+    precondition(state == "acquiring" && confidence == "low" && values["remainingStops"] == nil)
+    guard case let .progress(approaching, reason, _, _) = P.outcome(match(state: 3, reason: 5)) else { fatalError() }
+    precondition(approaching == "approaching" && reason == "implausible-motion")
+    // Past the destination before an alert; a result outside the matcher's range is ignored, not a crash.
+    precondition(P.outcome(match(state: 4)) == .missed)
+    precondition(P.outcome(match(state: 5)) == .ignored)
+    precondition(P.outcome(match(reason: 6)) == .ignored)
+    precondition(P.outcome(match(state: -1)) == .ignored)
+    // A stale fix is set aside.
+    precondition(match(reason: 1).setAside && !match(reason: 2).setAside)
+
+    // Sampling: every fix unless confidently tracking far out; every 15 m within 4 stops, 1.2 km or 90 s; else every 40 m.
+    func sampling(_ state: String = "tracking", high: Bool = true, remaining: Int = 6, distance: Double = 3000, seconds: Double = 400)
+      -> P.Sampling
+    {
+      P.sampling(state: state, highConfidence: high, remaining: remaining, distance: distance, estimatedSeconds: seconds)
+    }
+    precondition(sampling() == .far)
+    precondition(sampling("approaching") == .finest)
+    precondition(sampling(high: false) == .finest)
+    precondition(sampling(distance: 399) == .finest)
+    precondition(sampling(seconds: 45) == .finest)
+    precondition(sampling(seconds: 0) == .finest)
+    precondition(sampling(seconds: -1) == .far) // unknown time
+    precondition(sampling(remaining: 4) == .near)
+    precondition(sampling(distance: 1199) == .near)
+    precondition(sampling(seconds: 90) == .near)
+    precondition(sampling(remaining: 5, distance: 1200, seconds: 91) == .far)
+    precondition(P.Sampling.far.accuracy == kCLLocationAccuracyNearestTenMeters && P.Sampling.far.distanceFilter == 40)
+
+    // Saving: on a state change, else at most every 10 s.
+    precondition(P.persistAfterFix(stateChanged: true, now: 1000, lastWrite: 999))
+    precondition(!P.persistAfterFix(stateChanged: false, now: 10_999, lastWrite: 999))
+    precondition(P.persistAfterFix(stateChanged: false, now: 11_000, lastWrite: 999))
+  }
+
+  static func alerts() {
+    // When: an alert from a fix at most 15 s old; 1 is "next stop", any other positive value "may be approaching".
+    precondition(P.alertKind(alert: 1, fixAtMs: 0, now: 15_000) == .next)
+    precondition(P.alertKind(alert: 2, fixAtMs: 0, now: 1_000) == .qualified)
+    precondition(P.alertKind(alert: 1, fixAtMs: 0, now: 15_001) == nil)
+    precondition(P.alertKind(alert: 0, fixAtMs: 0, now: 0) == nil)
+
+    // Deduplication: one check at a time, and none once an alert was handed over (pending, submitted, failed, unknown).
+    precondition(P.mayCheckAlert(checking: false, submission: "none"))
+    precondition(!P.mayCheckAlert(checking: true, submission: "none"))
+    for handed in ["pending", "submitted", "failed", "unknown"] { precondition(!P.mayCheckAlert(checking: false, submission: handed)) }
+    precondition(!P.mayCheckAlert(checking: false, submission: nil))
+
+    // How: the Live Activity in the background unless the session asks for a notification; a notification in the foreground.
+    precondition(P.alertViaLiveActivity(alertVia: nil, appActive: false))
+    precondition(!P.alertViaLiveActivity(alertVia: nil, appActive: true))
+    precondition(!P.alertViaLiveActivity(alertVia: "notification", appActive: false))
+
+    // Text, in both languages; a proximity ride says it is near the saved location.
+    precondition(P.alertText(.next, proximity: false, chinese: false, destination: "Taipei 101")
+      == .init(title: "Get off at the next stop!", body: "Taipei 101 — Get ready to alight and press the stop button."))
+    precondition(P.alertText(.next, proximity: false, chinese: true, destination: "台北101")
+      == .init(title: "下一站下車！", body: "台北101 — 請準備下車，並按下下車鈴。"))
+    precondition(P.alertText(.qualified, proximity: false, chinese: false, destination: "Taipei 101")
+      == .init(title: "Your stop may be approaching. Check the stop name.", body: "Taipei 101"))
+    precondition(P.alertText(.qualified, proximity: true, chinese: true, destination: "家").title == "接近提醒地點")
+    precondition(P.alertText(.next, proximity: true, chinese: false, destination: "Home").title == "You’re near the saved location")
+  }
+
+  static func ending() {
+    // What an ending records: the given submission, else an alert in flight becomes unknown (never sent twice after a relaunch).
+    precondition(P.submissionAtEnd(given: "submitted", current: "pending") == "submitted")
+    precondition(P.submissionAtEnd(given: nil, current: "pending") == "unknown")
+    precondition(P.submissionAtEnd(given: nil, current: "none") == "none")
+    precondition(P.submissionAtEnd(given: nil, current: nil) == nil)
+
+    // A failed or missed ride also says so in a notification, in the background, unless notifications are what failed.
+    precondition(P.announcesEnd(state: "failed", reason: "off-route", announce: true, appActive: false))
+    precondition(P.announcesEnd(state: "missed", reason: "destination-passed", announce: true, appActive: false))
+    precondition(!P.announcesEnd(state: "missed", reason: "destination-passed", announce: true, appActive: true))
+    precondition(!P.announcesEnd(state: "failed", reason: "session-interrupted", announce: false, appActive: false))
+    for state in ["cancelled", "alerted", "expired"] {
+      precondition(!P.announcesEnd(state: state, reason: nil, announce: true, appActive: false))
+    }
+    for reason in ["permission-notification", "notification-failed", "submission-unknown"] {
+      precondition(!P.announcesEnd(state: "failed", reason: reason, announce: true, appActive: false))
+    }
+    precondition(P.endText(missed: true, chinese: false, destination: "Taipei 101") == .init(title: "Destination passed", body: "Taipei 101"))
+    precondition(P.endText(missed: false, chinese: true, destination: "台北101")
+      == .init(title: "已停止追蹤", body: "不會再提醒「台北101」，請自行留意站名。"))
+
+    // Expiry: an active ride at or past its time limit; an ended one stays as it ended.
+    precondition(P.expired(state: "tracking", expiresAtMs: 1000, now: 1000))
+    precondition(!P.expired(state: "tracking", expiresAtMs: 1001, now: 1000))
+    precondition(P.expired(state: "acquiring", expiresAtMs: 0, now: 1000))
+    precondition(!P.expired(state: "alerted", expiresAtMs: 0, now: 1000))
+    precondition(!P.expired(state: nil, expiresAtMs: 0, now: 1000))
+  }
+}

@@ -1,0 +1,137 @@
+// The camera half of the native map host (renderer-host/camera-driver.ts) through its deps: a fake presenter that records commands.
+import { describe, expect, it } from 'vitest';
+import { CameraDriver, type CameraPresenter } from '../src/renderer-host/camera-driver';
+import type { CameraAxes, Insets } from '../src/renderer-api';
+import type { Camera, SceneFrame } from '../src/core/scene';
+
+function setup() {
+  const sent: string[] = [];
+  let seq = 0;
+  let current: CameraAxes = { center: [121.5, 25], zoom: 15, bearingDeg: 0, tilt: 'flat' };
+  const presenter = {
+    moveCamera: (axes: Partial<CameraAxes>, o: { source: string; durationMs?: number; framingInsets?: Insets }) => {
+      const id = `m${++seq}`;
+      sent.push(`${id} move z=${axes.zoom} ${o.source} ${o.durationMs ?? '-'}ms top=${o.framingInsets?.top}`);
+      return id;
+    },
+    fitCamera: () => {
+      const id = `f${++seq}`;
+      sent.push(`${id} fit`);
+      return id;
+    },
+    cancelActiveCamera: () => void sent.push('cancel'),
+    get currentCamera() {
+      return current;
+    },
+  } as unknown as CameraPresenter;
+  let insets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
+  const insetLog: number[] = [];
+  let now = 0;
+  const cam = new CameraDriver({
+    presenter: () => presenter,
+    insets: () => insets,
+    setInsets: i => {
+      if (i.top !== insets.top) insetLog.push(i.top);
+      insets = i;
+    },
+    now: () => now,
+  });
+  return {
+    cam,
+    sent,
+    insetLog,
+    setCurrent: (c: CameraAxes) => (current = c),
+    tick: (ms: number) => (now += ms),
+  };
+}
+
+const frame = (zoom: number, top = 100): SceneFrame => ({
+  camera: { center: [121.5, 25], zoom, pitch: 0, bearing: 0 } as Camera,
+  paddingTop: top,
+  paddingBottom: 0,
+  paddingLeft: 0,
+  paddingRight: 0,
+  sheetTranslateY: 0,
+  channels: { stylized: 0, markers: 1, buildings: 0, labels: 1 },
+});
+
+describe('CameraDriver', () => {
+  it('sends a frame only when its camera or band changed', () => {
+    const { cam, sent } = setup();
+    cam.apply(frame(16));
+    cam.apply(frame(16));
+    expect(sent).toEqual(['m1 move z=16 selection 0ms top=100']);
+    cam.apply(frame(16, 200)); // a new band re-frames the same camera
+    cam.apply(frame(17, 200));
+    expect(sent.slice(1)).toEqual(['m2 move z=16 selection 0ms top=200', 'm3 move z=17 selection 0ms top=200']);
+  });
+
+  it('while a gesture owns the camera, a frame moves only the band; after a stop, an equal frame is sent again', () => {
+    const { cam, sent, insetLog } = setup();
+    cam.apply(frame(16));
+    cam.gestureStarted();
+    cam.apply(frame(18, 150));
+    expect(sent).toHaveLength(1);
+    expect(insetLog).toEqual([100, 150]);
+    cam.gestureEnded();
+    cam.apply(frame(18, 150));
+    cam.stopCamera();
+    cam.apply(frame(18, 150));
+    expect(sent.slice(1)).toEqual(['m2 move z=18 selection 0ms top=150', 'cancel', 'm3 move z=18 selection 0ms top=150']);
+  });
+
+  it('defers frames behind an animated transition and applies the latest when it ends', () => {
+    const { cam, sent } = setup();
+    let ended = 0;
+    cam.animateCamera(frame(16), 400, () => ended++);
+    cam.apply(frame(17));
+    cam.apply(frame(18));
+    expect(sent).toEqual(['m1 move z=16 selection 400ms top=100']);
+    cam.commandEnded('m1');
+    expect(ended).toBe(1);
+    expect(sent.slice(1)).toEqual(['m2 move z=18 selection 0ms top=100']);
+  });
+
+  it('after a Smart Follow fit, keeps the fitted camera and takes only the deferred frame band', () => {
+    const { cam, sent, setCurrent } = setup();
+    const fitted: Camera[] = [];
+    const id = cam.fitRide(
+      [[121.5, 25]],
+      { bearingDeg: 0, tilted: false, zoomRange: { min: 14, max: 18 }, marginPt: 20, durationMs: 600 },
+      c => void fitted.push(c),
+    );
+    expect(id).toBe('f1');
+    cam.apply(frame(12, 300)); // carries the camera from before the fit
+    setCurrent({ center: [121.6, 25.1], zoom: 17.5, bearingDeg: 30, tilt: 'flat' });
+    cam.commandEnded('f1');
+    expect(fitted.map(c => c.zoom)).toEqual([17.5]);
+    expect(sent.slice(1)).toEqual(['m2 move z=17.5 smartFollow 0ms top=300']);
+    // The fitted camera is now the commanded one: the same frame afterwards sends nothing.
+    cam.apply({ ...frame(17.5, 300), camera: { center: [121.6, 25.1], zoom: 17.5, pitch: 0, bearing: 30 } });
+    expect(sent).toHaveLength(2);
+  });
+
+  it('chains eases sharing an id: one at a time, the latest target next; a chain whose end never comes is given up', () => {
+    const { cam, sent, tick } = setup();
+    cam.easeChained('compass', { bearing: 10 }, 300);
+    cam.easeChained('compass', { bearing: 20 }, 300);
+    cam.easeChained('compass', { zoom: 16 }, 250);
+    expect(sent).toEqual(['m1 move z=15 selection 300ms top=0']);
+    cam.commandEnded('m1');
+    expect(sent.slice(1)).toEqual(['m2 move z=16 selection 250ms top=0']); // bearing 20 and zoom 16 merged
+    tick(250 + 501);
+    cam.easeChained('compass', { bearing: 40 }, 300);
+    expect(sent).toHaveLength(3);
+  });
+
+  it('ends every pending command when the renderer is replaced', () => {
+    const { cam, sent } = setup();
+    let ended = 0;
+    cam.animateCamera(frame(16), 400, () => ended++);
+    cam.easeChained('compass', { bearing: 10 }, 300);
+    cam.rendererReplaced();
+    expect(ended).toBe(1);
+    cam.apply(frame(16)); // not deferred any more, and sent again (the new renderer's camera is unknown)
+    expect(sent.at(-1)).toBe('m3 move z=16 selection 0ms top=100');
+  });
+});

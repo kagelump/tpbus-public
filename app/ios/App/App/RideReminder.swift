@@ -1,0 +1,668 @@
+import Capacitor
+import CoreLocation
+import UIKit
+import UserNotifications
+
+private let rideAlertPrefix = "tpbus.ride."
+private func rideNow() -> Double { Date().timeIntervalSince1970 * 1000 }
+
+private final class RideSession {
+    var config: JSObject
+    var status: JSObject
+    var matcher: OpaquePointer?
+    var checkingAlert = false
+    var startedAt = 0.0
+    var latestFix: (time: Double, result: RideMatchResult)?
+
+    init(config: JSObject, status: JSObject, matcher: OpaquePointer? = nil) {
+        self.config = config
+        self.status = status
+        self.matcher = matcher
+    }
+
+    deinit { releaseMatcher() }
+    func releaseMatcher() {
+        if let matcher { ride_matcher_destroy(matcher) }
+        matcher = nil
+    }
+
+    var id: String { config["sessionId"] as? String ?? "" }
+    var route: JSObject { config["route"] as? JSObject ?? [:] }
+    var expiry: Double { config["expiresAtMs"] as? Double ?? 0 }
+    var active: Bool { RideReminderPolicy.activeStates.contains(status["state"] as? String ?? "") }
+    var submission: String? { status["notificationSubmission"] as? String }
+    var request: RideReminderPolicy.Current { .init(id: id, active: active, submission: submission) }
+    var zh: Bool { config["language"] as? String == "zh-Hant" }
+    var revision: Int { status["destinationRevision"] as? Int ?? 0 }
+    var notificationId: String { rideAlertPrefix + id }
+    var stops: [JSObject] { route["stops"] as? [JSObject] ?? [] }
+
+    static func parse(_ config: JSObject) -> RideSession? {
+        let now = rideNow()
+        guard let id = config["sessionId"] as? String, UUID(uuidString: id) != nil,
+              let language = config["language"] as? String, ["en", "zh-Hant"].contains(language),
+              let expiry = config["expiresAtMs"] as? Double, expiry > now, expiry <= now + 10_810_000,
+              let route = config["route"] as? JSObject, route["version"] as? Int == 1,
+              let routeId = route["routeId"] as? String, !routeId.isEmpty,
+              let routeName = route["routeName"] as? String, !routeName.isEmpty,
+              let directionName = route["directionName"] as? String, !directionName.isEmpty,
+              let direction = route["direction"] as? Int, (0...1).contains(direction),
+              let coords = route["coordinates"] as? [[Double]], (1...50_000).contains(coords.count),
+              coords.allSatisfy({ $0.count == 2 }),
+              let stops = route["stops"] as? [JSObject], (2...1000).contains(stops.count),
+              let destination = config["destinationOccurrence"] as? Int, (1..<stops.count).contains(destination) else { return nil }
+        let boarding = config["boardingOccurrence"] as? Int ?? -1
+        guard boarding >= -1, boarding < destination else { return nil }
+        let stopSequence = route["mode"] as? String == "stop-sequence"
+        let proximity = route["mode"] as? String == "proximity"
+        guard route["mode"] == nil || stopSequence || proximity else { return nil }
+        guard let name = stops[destination]["name"] as? String, !name.isEmpty,
+              let stopId = stops[destination]["stopId"] as? String, !stopId.isEmpty else { return nil }
+        if proximity {
+            guard coords.count <= 2, route["proximityOccurrence"] as? Int == destination, config["boardingOccurrence"] == nil,
+                  stops[destination]["occurrence"] as? Int == destination else { return nil }
+        }
+        guard let matcher = makeMatcher(config) else { return nil }
+        var status: JSObject = [
+            "sessionId": id, "routeId": routeId, "routeName": routeName, "direction": direction,
+            "destinationRevision": 0, "destinationOccurrence": destination, "expiresAtMs": expiry,
+            "destinationName": name,
+            "state": "acquiring", "confidence": "low", "notificationSubmission": "none"
+        ]
+        if stopSequence || proximity { status["mode"] = route["mode"] }
+        return RideSession(config: config, status: status, matcher: matcher)
+    }
+
+    /// The matcher for a config `parse` accepted, at its current destination. `boarding` replaces the config's boarding stop (-1: none).
+    static func makeMatcher(_ config: JSObject, boarding: Int? = nil) -> OpaquePointer? {
+        guard let route = config["route"] as? JSObject, let coords = route["coordinates"] as? [[Double]], let first = coords.first,
+              let stops = route["stops"] as? [JSObject], let destination = config["destinationOccurrence"] as? Int else { return nil }
+        let matcher: OpaquePointer?
+        if route["mode"] as? String == "proximity" {
+            let from = coords.count == 2 ? coords[1] : [.nan, .nan]
+            matcher = ride_matcher_create_proximity(first[0], first[1], from[0], from[1])
+        } else {
+            matcher = makeRouteMatcher(coords, stops, destination, boarding ?? config["boardingOccurrence"] as? Int ?? -1)
+        }
+        if let matcher, route["mode"] as? String == "stop-sequence" { ride_matcher_use_stop_sequence(matcher) }
+        return matcher
+    }
+
+    private static func makeRouteMatcher(_ coords: [[Double]], _ stops: [JSObject], _ destination: Int, _ boarding: Int) -> OpaquePointer? {
+        var vertices: [Int32] = []
+        var distances: [Double] = []
+        for (i, stop) in stops.enumerated() {
+            guard stop["occurrence"] as? Int == i,
+                  let id = stop["stopId"] as? String, !id.isEmpty,
+                  let name = stop["name"] as? String, !name.isEmpty,
+                  let vertex = stop["vertex"] as? Int, let intVertex = Int32(exactly: vertex),
+                  let distance = stop["distanceM"] as? Double else { return nil }
+            vertices.append(intVertex)
+            distances.append(distance)
+        }
+        return ride_matcher_create(coords.flatMap { $0 }, Int32(coords.count), vertices, distances, Int32(stops.count),
+                                   Int32(destination), Int32(boarding))
+    }
+}
+
+/// Process owner for one session. Access is serialized on the main queue and independent of the renderer and bridge.
+/// Consumes physical fixes from the authoritative process-scoped LocationService.shared.
+final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
+    static let shared = RideReminderRuntime()
+    private static let locationClientId = "ride-reminder"
+    private let notifications = UNUserNotificationCenter.current()
+    private let liveActivity = RideLiveActivity()
+    private var ride: RideSession?
+    private var file: URL?
+    private var expiryTimer: Timer?
+    private var lastWrite: Double = 0
+    private var startPending = false
+    /// A ride from a process that ended, waiting for the app to come to the front to track again (`resumeIfNeeded`).
+    private var resumePending = false
+    private var opened: String?
+    weak var plugin: RideReminderPlugin?
+
+    override private init() {
+        super.init()
+        do {
+            let fm = FileManager.default
+            var dir = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+                .appendingPathComponent("RideReminder", isDirectory: true)
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            var resources = URLResourceValues()
+            resources.isExcludedFromBackup = true
+            try dir.setResourceValues(resources)
+            let url = dir.appendingPathComponent("session-v1.json")
+            file = url
+            if let data = try? Data(contentsOf: url),
+               let saved = try? JSONSerialization.jsonObject(with: data) as? NSDictionary,
+               let values = JSTypes.coerceDictionaryToJSObject(saved),
+               let config = values["config"] as? JSObject, let status = values["status"] as? JSObject {
+                let previous = RideSession(config: config, status: status)
+                ride = previous
+                // A session from a process that ended (this runs at every launch). A recent ride comes back once the app is in front,
+                // where location can start again; the others end with a card that says so, but no notification.
+                if previous.active {
+                    switch RideResume.decide(submission: status["notificationSubmission"] as? String, expiresAtMs: previous.expiry,
+                                             savedAtMs: values["savedAtMs"] as? Double, now: rideNow()) {
+                    case .resume:
+                        // Nothing is written until it resumes: the saved time still says when it was last tracked.
+                        previous.status["state"] = "acquiring"
+                        previous.status["confidence"] = "low"
+                        previous.status.removeValue(forKey: "reason")
+                        clearProgress(previous)
+                        resumePending = true
+                    case .submissionUnknown: terminal(previous, "failed", "submission-unknown", "unknown", announce: false)
+                    case .expired: terminal(previous, "expired")
+                    case .interrupted: terminal(previous, "failed", "session-interrupted", announce: false)
+                    }
+                }
+            }
+        } catch {
+            file = nil
+        }
+    }
+
+    private func persist(_ session: RideSession) -> Bool {
+        guard let file else { return false }
+        do {
+            // `savedAtMs`: when the ride was last tracked, for deciding whether it can resume after the process ends (RideResume).
+            let data = try JSONSerialization.data(withJSONObject: ["config": session.config, "status": session.status, "savedAtMs": rideNow()])
+            try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            lastWrite = rideNow()
+            return true
+        } catch { return false }
+    }
+
+    private func clearProgress(_ session: RideSession) {
+        for key in ["lastPassedOccurrence", "nextOccurrence", "remainingStops", "remainingDistanceM", "estimatedSeconds"] {
+            session.status.removeValue(forKey: key)
+        }
+    }
+
+    /// Ends the session. A ride that fails or passes its stop never ends silently (design review v2): its Live Activity stays as a final
+    /// card that says so, and, with `announce`, a notification says it too unless the app is open (the journey bar shows it) or
+    /// notifications are what failed.
+    private func terminal(_ session: RideSession, _ state: String, _ reason: String? = nil, _ submission: String? = nil,
+                          final: RideLiveActivityContent? = nil, announce: Bool = true) {
+        guard ride === session else { return }
+        resumePending = false
+        let ended = state == "failed" || state == "missed"
+        let destination = session.status["destinationName"] as? String ?? ""
+        let final = final ?? (ended ? RideLiveActivityContent.ended(destination: destination, missed: state == "missed") : nil)
+        session.status["state"] = state
+        session.status["reason"] = reason
+        session.status["confidence"] = "low"
+        session.status["notificationSubmission"] = RideReminderPolicy.submissionAtEnd(given: submission, current: session.submission)
+        clearProgress(session)
+        session.releaseMatcher()
+        LocationService.shared.unregisterClient(id: Self.locationClientId)
+        expiryTimer?.invalidate()
+        expiryTimer = nil
+        _ = persist(session)
+        // After the alert (or a ride that ended without it) the card stays for ten minutes, or until swiped away.
+        liveActivity.end(final: final.flatMap { state in
+            UUID(uuidString: session.id).map { ($0, state, Date().addingTimeInterval(10 * 60)) }
+        })
+        plugin?.publish(session.status)
+        if RideReminderPolicy.announcesEnd(state: state, reason: reason, announce: announce,
+                                           appActive: UIApplication.shared.applicationState == .active) {
+            announceEnd(session, missed: state == "missed", destination: destination)
+        }
+    }
+
+    /// The notification for a ride that ended without its alert, under the alert's identifier (a tap opens the journey as the alert does).
+    private func announceEnd(_ session: RideSession, missed: Bool, destination: String) {
+        notificationSettings { settings in
+            guard self.notificationsAllowed(settings) else { return }
+            let text = RideReminderPolicy.endText(missed: missed, chinese: session.zh, destination: destination)
+            let content = UNMutableNotificationContent()
+            content.title = text.title
+            content.body = text.body
+            content.subtitle = session.status["routeName"] as? String ?? ""
+            content.sound = .default
+            if settings.timeSensitiveSetting == .enabled { content.interruptionLevel = .timeSensitive }
+            self.notifications.add(UNNotificationRequest(identifier: session.notificationId, content: content, trigger: nil))
+        }
+    }
+
+    private func showLiveActivity(_ session: RideSession, starting: Bool = false) {
+        guard let id = UUID(uuidString: session.id),
+              let route = session.status["routeName"] as? String,
+              let destination = session.status["destinationName"] as? String,
+              let raw = session.status["state"] as? String,
+              let phase = RideLiveActivityPhase(rawValue: raw) else { return }
+        let attributes = RideLiveActivityAttributes(session: id, route: route, chinese: session.zh)
+        let occurrence = RideLiveActivityContent.stopNumber(session.status["nextOccurrence"])
+        let nextStop = occurrence.flatMap { next in
+            session.stops.indices.contains(next) && next != session.status["destinationOccurrence"] as? Int
+                ? session.stops[next]["name"] as? String : nil
+        }
+        let lastPassed = RideLiveActivityContent.stopNumber(session.status["lastPassedOccurrence"])
+        // The bus between stops, in tenths: a finer position would update the activity on every fix for no visible change.
+        let fraction = RideLiveActivityContent.busFraction(
+            lastPassed: lastPassed, next: occurrence,
+            destination: RideLiveActivityContent.stopNumber(session.status["destinationOccurrence"]),
+            remainingDistance: session.status["remainingDistanceM"] as? Double,
+            distances: session.stops.map { $0["distanceM"] as? Double })
+        let progress = RideLiveActivityContent.make(
+            destination: destination, phase: phase, nextStop: nextStop,
+            remainingStops: RideLiveActivityContent.stopNumber(session.status["remainingStops"]),
+            estimatedSeconds: session.status["estimatedSeconds"] as? Double,
+            highConfidence: session.status["confidence"] as? String == "high",
+            fix: (session.status["lastFixAtMs"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) },
+            expires: Date(timeIntervalSince1970: session.expiry / 1000), now: Date(),
+            locationOnly: session.status["mode"] as? String == "proximity" ? true : nil,
+            passed: lastPassed != nil, busFraction: (fraction * 10).rounded() / 10
+        )
+        if starting { liveActivity.start(attributes: attributes, state: progress.state, staleDate: progress.staleDate) }
+        else { liveActivity.update(attributes: attributes, state: progress.state, staleDate: progress.staleDate) }
+    }
+
+    func checkExpiry() {
+        if let ride, RideReminderPolicy.expired(state: ride.status["state"] as? String, expiresAtMs: ride.expiry, now: rideNow()) {
+            terminal(ride, "expired")
+        }
+    }
+
+    func didBecomeActive() {
+        checkExpiry()
+        // Before the reconcile below: a resuming ride claims its activity first, or the reconcile ends it as left over.
+        resumeIfNeeded()
+        liveActivity.reconcile()
+        // Status changes in the background are not published, and the web view sees no visibility change when the phone is unlocked:
+        // hand it the current status, so a ride that ended while the phone was locked never still reads as running in the journey bar.
+        if let ride { plugin?.publish(ride.status) }
+        guard let session = ride, session.active else { return }
+        notificationSettings { status in
+            guard self.ride === session, session.active else { return }
+            if !self.notificationsAllowed(status) { self.terminal(session, "failed", "permission-notification") }
+        }
+    }
+
+    func didEnterBackground() {
+        liveActivity.reconcile()
+    }
+
+    func status() -> JSObject? {
+        checkExpiry()
+        resumeIfNeeded()
+        return ride?.status
+    }
+
+    /**
+     * Tracks a ride from a process that ended again, once the app is in front (When In Use location can only start there). It starts over
+     * from "Finding your position" without the boarding stop, which only narrows the first match to around that stop: the bus may be well
+     * past it by now. The rest of the session (destination, revision, expiry, Live Activity) carries on.
+     */
+    private func resumeIfNeeded() {
+        guard resumePending, let session = ride, session.active, UIApplication.shared.applicationState == .active else { return }
+        resumePending = false
+        let why = LocationService.shared.isLocationServicesEnabled ? locationReason() : "location-disabled"
+        if let why { terminal(session, "failed", why); return }
+        guard let matcher = RideSession.makeMatcher(session.config, boarding: -1) else {
+            terminal(session, "failed", "session-interrupted", announce: false); return
+        }
+        session.matcher = matcher
+        session.startedAt = rideNow()
+        guard persist(session) else { terminal(session, "failed", "start-failed"); return }
+        track(session)
+        showLiveActivity(session, starting: true)
+        plugin?.publish(session.status)
+    }
+
+    func route(for id: String?) -> JSObject? { ride?.id == id ? ride?.route : nil }
+
+    func consumeOpened() -> JSObject? {
+        defer { opened = nil }
+        return opened.map { ["sessionId": $0] }
+    }
+
+    private func conflicts(_ call: CAPPluginCall) -> Bool {
+        RideReminderPolicy.startConflicts(ride?.request, replaceSessionId: call.getString("replaceSessionId"),
+                                          sessionId: call.getString("sessionId"))
+    }
+
+    func start(_ call: CAPPluginCall) {
+        checkExpiry()
+        guard !startPending, !conflicts(call) else { call.resolve(["reason": "session-conflict"]); return }
+        guard UIApplication.shared.applicationState == .active else { call.resolve(["reason": "start-failed"]); return }
+        guard let config = JSTypes.coerceDictionaryToJSObject(call.options as NSDictionary), let candidate = RideSession.parse(config) else {
+            call.resolve(["reason": "unsupported-snapshot"]); return
+        }
+        startPending = true
+        guard LocationService.shared.isLocationServicesEnabled else { finishStart(call, "location-disabled"); return }
+        if LocationService.shared.authorizationStatus == .notDetermined {
+            LocationService.shared.requestWhenInUseAuthorization { [weak self] _ in
+                self?.preflightNotifications(call, candidate)
+            }
+        } else {
+            preflightNotifications(call, candidate)
+        }
+    }
+
+    private func locationReason() -> String? {
+        guard [.authorizedWhenInUse, .authorizedAlways].contains(LocationService.shared.authorizationStatus) else { return "permission-location" }
+        guard LocationService.shared.accuracyAuthorization == .fullAccuracy else { return "permission-precise" }
+        return nil
+    }
+
+    private func notificationSettings(_ completion: @escaping (UNNotificationSettings) -> Void) {
+        notifications.getNotificationSettings { settings in DispatchQueue.main.async { completion(settings) } }
+    }
+
+    private func notificationsAllowed(_ settings: UNNotificationSettings) -> Bool {
+        settings.authorizationStatus == .authorized && settings.alertSetting == .enabled
+    }
+
+    private func preflightNotifications(_ call: CAPPluginCall, _ candidate: RideSession) {
+        if let why = locationReason() { finishStart(call, why); return }
+        notificationSettings { settings in
+            if settings.authorizationStatus == .notDetermined {
+                self.notifications.requestAuthorization(options: [.alert, .sound]) { _, _ in
+                    self.notificationSettings { self.beginIfReady(call, candidate, settings: $0) }
+                }
+            } else {
+                self.beginIfReady(call, candidate, settings: settings)
+            }
+        }
+    }
+
+    private func beginIfReady(_ call: CAPPluginCall, _ candidate: RideSession, settings: UNNotificationSettings, retries: Int = 12) {
+        checkExpiry()
+        if conflicts(call) { finishStart(call, "session-conflict"); return }
+        if let why = locationReason() { finishStart(call, why); return }
+        guard notificationsAllowed(settings) else { finishStart(call, "permission-notification"); return }
+        if UIApplication.shared.applicationState == .inactive && retries > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                self.beginIfReady(call, candidate, settings: settings, retries: retries - 1)
+            }
+            return
+        }
+        guard UIApplication.shared.applicationState == .active, candidate.expiry > rideNow(), persist(candidate) else {
+            finishStart(call, "start-failed"); return
+        }
+        ride?.releaseMatcher()
+        // A new ride makes the last one's notification (its alert, or that it ended without one) out of date.
+        if let previous = ride { notifications.removeDeliveredNotifications(withIdentifiers: [previous.notificationId]) }
+        ride = candidate
+        resumePending = false
+        candidate.startedAt = rideNow()
+        track(candidate)
+        showLiveActivity(candidate, starting: true)
+        startPending = false
+        call.resolve(["status": candidate.status])
+        plugin?.publish(candidate.status)
+    }
+
+    /// Location and the expiry timer for the current ride (a new one, or one resumed after its process ended).
+    private func track(_ session: RideSession) {
+        expiryTimer?.invalidate()
+        expiryTimer = Timer.scheduledTimer(withTimeInterval: max(0, session.expiry - rideNow()) / 1000, repeats: false) { [weak self] _ in
+            self?.checkExpiry()
+        }
+        LocationService.shared.registerClient(
+            id: Self.locationClientId,
+            requirement: LocationClientRequirement(
+                desiredAccuracy: kCLLocationAccuracyBest,
+                distanceFilter: kCLDistanceFilterNone,
+                allowsBackground: true,
+                wantsHeading: false
+            ),
+            onFix: { [weak self] fixes in self?.handleLocations(fixes) },
+            onAuthorization: { [weak self] _, _ in
+                guard let self, let ride = self.ride, ride.active, let why = self.locationReason() else { return }
+                self.terminal(ride, "failed", why)
+            },
+            onError: { [weak self] error in
+                guard let self, let ride = self.ride, ride.active, (error as? CLError)?.code == .denied else { return }
+                self.terminal(ride, "failed", self.locationReason() ?? "location-disabled")
+            }
+        )
+    }
+
+    private func finishStart(_ call: CAPPluginCall, _ reason: String) {
+        startPending = false
+        call.resolve(["reason": reason])
+    }
+
+    func stop(_ call: CAPPluginCall) {
+        checkExpiry()
+        guard let ride, !RideReminderPolicy.stopConflicts(ride.request, sessionId: call.getString("sessionId")) else {
+            call.resolve(["reason": "session-conflict"]); return
+        }
+        notifications.removePendingNotificationRequests(withIdentifiers: [ride.notificationId])
+        notifications.removeDeliveredNotifications(withIdentifiers: [ride.notificationId])
+        terminal(ride, "cancelled")
+        call.resolve(["status": ride.status])
+    }
+
+    func change(_ call: CAPPluginCall) {
+        checkExpiry()
+        guard let ride, let matcher = ride.matcher else { call.resolve(["reason": "session-conflict"]); return }
+        let destination = call.getInt("occurrence")
+        if let why = RideReminderPolicy.destinationChangeRejection(
+            ride.request, sessionId: call.getString("sessionId"), revision: ride.revision,
+            requestedRevision: call.getInt("destinationRevision"), occurrence: destination, stopCount: ride.stops.count
+        ) {
+            call.resolve(["reason": why]); return
+        }
+        guard let destination else { call.resolve(["reason": "invalid-destination"]); return }
+        guard ride_matcher_change(matcher, Int32(destination), rideNow()) else { call.resolve(["reason": "destination-passed"]); return }
+        ride.config["destinationOccurrence"] = destination
+        ride.status["destinationOccurrence"] = destination
+        ride.status["destinationName"] = ride.stops[destination]["name"] as? String
+        ride.status["destinationRevision"] = ride.revision + 1
+        ride.status["state"] = "acquiring"
+        ride.status["confidence"] = "low"
+        ride.status.removeValue(forKey: "reason")
+        ride.checkingAlert = false
+        ride.latestFix = nil
+        clearProgress(ride)
+        if persist(ride) {
+            showLiveActivity(ride)
+            plugin?.publish(ride.status)
+        } else { terminal(ride, "failed", "start-failed") }
+        call.resolve(["status": ride.status])
+    }
+
+    private func handleLocations(_ fixes: [CLLocation]) {
+        checkExpiry()
+        // After the alert is submitted, nothing more is tracked (the activity is showing the alert until the session ends).
+        guard let ride, ride.active, let matcher = ride.matcher, ride.submission == "none" else { return }
+        var latest: (time: Double, result: RideMatchResult)?
+        for fix in fixes {
+            let time = fix.timestamp.timeIntervalSince1970 * 1000
+            if time < ride.startedAt { continue }
+            let speed = fix.speedAccuracy >= 0 && fix.speedAccuracy <= 3 ? fix.speed : .nan
+            let course = fix.courseAccuracy >= 0 && fix.courseAccuracy <= 45 ? fix.course : .nan
+            let result = ride_matcher_fix(matcher, fix.coordinate.longitude, fix.coordinate.latitude, fix.horizontalAccuracy,
+                                          time, rideNow(), speed, course)
+            if RideReminderPolicy.Match(result).setAside { continue }
+            latest = (time, result)
+        }
+        guard let latest else { return }
+        let result = RideReminderPolicy.Match(latest.result)
+        let state: String
+        switch RideReminderPolicy.outcome(result) {
+        case .missed: terminal(ride, "missed", "destination-passed"); return
+        case .ignored: return
+        case let .progress(next, reason, confidence, values):
+            // Only a fix the policy accepts can raise the alert (`alert` reads it after the notification settings come back).
+            ride.latestFix = latest
+            state = next
+            ride.status["reason"] = reason
+            ride.status["confidence"] = confidence
+            clearProgress(ride)
+            for (key, value) in values { ride.status[key] = value }
+        }
+        let changed = ride.status["state"] as? String != state
+        ride.status["state"] = state
+        ride.status["lastFixAtMs"] = latest.time
+        let sampling = RideReminderPolicy.sampling(state: state, highConfidence: result.highConfidence, remaining: result.remaining,
+                                                   distance: result.distance, estimatedSeconds: result.estimatedSeconds)
+        setSampling(sampling.accuracy, sampling.distanceFilter)
+        if RideReminderPolicy.persistAfterFix(stateChanged: changed, now: rideNow(), lastWrite: lastWrite) { _ = persist(ride) }
+        showLiveActivity(ride)
+        plugin?.publish(ride.status)
+        if result.alert > 0 { alert(ride) }
+    }
+
+    private func setSampling(_ accuracy: CLLocationAccuracy, _ distance: CLLocationDistance) {
+        LocationService.shared.updateClient(
+            id: Self.locationClientId,
+            requirement: LocationClientRequirement(
+                desiredAccuracy: accuracy,
+                distanceFilter: distance,
+                allowsBackground: true,
+                wantsHeading: false
+            )
+        )
+    }
+
+    private func alert(_ session: RideSession) {
+        guard RideReminderPolicy.mayCheckAlert(checking: session.checkingAlert, submission: session.submission) else { return }
+        session.checkingAlert = true
+        let revision = session.revision
+        notificationSettings { settings in
+            self.checkExpiry()
+            guard self.ride === session, session.active, session.revision == revision else { return }
+            session.checkingAlert = false
+            guard let latest = session.latestFix,
+                  let kind = RideReminderPolicy.alertKind(alert: Int(latest.result.alert), fixAtMs: latest.time, now: rideNow()) else { return }
+            let next = kind == .next
+            guard self.notificationsAllowed(settings) else { self.terminal(session, "failed", "permission-notification"); return }
+            session.status["notificationSubmission"] = "pending"
+            guard self.persist(session) else { self.terminal(session, "failed", "notification-failed", "failed"); return }
+            let destination = session.status["destinationName"] as? String ?? ""
+            let proximity = session.status["mode"] as? String == "proximity"
+            let text = RideReminderPolicy.alertText(kind, proximity: proximity, chinese: session.zh, destination: destination)
+            let (title, body) = (text.title, text.body)
+            let final = RideLiveActivityContent.alerted(destination: destination, qualified: !next, locationOnly: proximity)
+            session.status["alert"] = next ? "next" : "qualified"
+            // One alert (#343): the Live Activity alerts when it can (the app is in the background and the rider kept the activity);
+            // otherwise, or when the debug variant asks for it, a Time Sensitive notification does.
+            let viaActivity = RideReminderPolicy.alertViaLiveActivity(alertVia: session.config["alertVia"] as? String,
+                                                                      appActive: UIApplication.shared.applicationState == .active)
+            guard viaActivity, let id = UUID(uuidString: session.id) else {
+                self.notify(session, revision: revision, title: title, body: body, settings: settings, final: final)
+                return
+            }
+            self.liveActivity.alert(session: id, state: final, title: title, body: body) { delivered in
+                guard self.ride === session, session.active, session.revision == revision else { return }
+                guard delivered else {
+                    self.notify(session, revision: revision, title: title, body: body, settings: settings, final: final)
+                    return
+                }
+                // The system presents the alert; tracking keeps the app running a few seconds longer so it isn't ended under the alert.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
+                    guard self.ride === session, session.active, session.revision == revision else { return }
+                    self.terminal(session, "alerted", nil, "submitted", final: final)
+                }
+            }
+        }
+    }
+
+    /// The alert as a notification: the fallback when the Live Activity can't alert, and the only alert in the foreground.
+    private func notify(_ session: RideSession, revision: Int, title: String, body: String, settings: UNNotificationSettings,
+                        final: RideLiveActivityContent) {
+        LocationService.shared.unregisterClient(id: Self.locationClientId)
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.subtitle = session.status["routeName"] as? String ?? ""
+        content.sound = .default
+        if settings.timeSensitiveSetting == .enabled { content.interruptionLevel = .timeSensitive }
+        let request = UNNotificationRequest(identifier: session.notificationId, content: content, trigger: nil)
+        notifications.add(request) { error in
+            DispatchQueue.main.async {
+                guard self.ride === session, session.active, session.revision == revision else {
+                    self.notifications.removePendingNotificationRequests(withIdentifiers: [session.notificationId])
+                    self.notifications.removeDeliveredNotifications(withIdentifiers: [session.notificationId])
+                    return
+                }
+                if error == nil { self.terminal(session, "alerted", nil, "submitted", final: final) }
+                else { self.terminal(session, "failed", "notification-failed", "failed") }
+            }
+        }
+    }
+
+    func willPresent(notification: UNNotification) -> UNNotificationPresentationOptions {
+        notification.request.identifier.hasPrefix(rideAlertPrefix) ? [.banner, .list, .sound] : []
+    }
+
+    func didReceive(response: UNNotificationResponse) {
+        let identifier = response.notification.request.identifier
+        guard identifier.hasPrefix(rideAlertPrefix) else { return }
+        let id = String(identifier.dropFirst(rideAlertPrefix.count))
+        DispatchQueue.main.async { self.openReminder(id) }
+    }
+
+    func openLiveActivityURL(_ url: URL) -> Bool {
+        guard url.scheme == RideLiveActivityLink.scheme else { return false }
+        if let session = RideLiveActivityLink.session(from: url) { openReminder(session.uuidString) }
+        return true
+    }
+
+    private func openReminder(_ id: String) {
+        guard let current = ride?.id, let requested = UUID(uuidString: id),
+              UUID(uuidString: current) == requested else { return }
+        opened = current
+        plugin?.notifyListeners("sessionOpened", data: ["sessionId": current])
+    }
+}
+
+extension RideReminderPolicy.Match {
+    init(_ r: RideMatchResult) {
+        self.init(state: Int(r.state), reason: Int(r.reason), alert: Int(r.alert), highConfidence: r.high_confidence,
+                  lastPassed: Int(r.last_passed), next: Int(r.next), remaining: Int(r.remaining), distance: r.distance,
+                  estimatedSeconds: r.estimated_seconds)
+    }
+}
+
+// Registered by the app's bridge view controller (NativeMap/MainViewController.swift).
+@objc(RideReminderPlugin)
+public final class RideReminderPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "RideReminderPlugin"
+    public let jsName = "RideReminder"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "getCapabilities", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getStatus", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getRouteSnapshot", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getOpenedSession", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "openSettings", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "start", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "updateDestination", returnType: CAPPluginReturnPromise)
+    ]
+
+    public override func load() { RideReminderRuntime.shared.plugin = self }
+    func publish(_ status: JSObject) {
+        if UIApplication.shared.applicationState == .active { notifyListeners("statusChanged", data: status) }
+    }
+
+    @objc func getCapabilities(_ call: CAPPluginCall) {
+        call.resolve(["version": 1, "backgroundTracking": true, "stopSequence": true, "proximity": true])
+    }
+    @objc func getStatus(_ call: CAPPluginCall) { run { call.resolve(RideReminderRuntime.shared.status() ?? [:]) } }
+    @objc func getRouteSnapshot(_ call: CAPPluginCall) { run { call.resolve(RideReminderRuntime.shared.route(for: call.getString("sessionId")) ?? [:]) } }
+    @objc func getOpenedSession(_ call: CAPPluginCall) { run { call.resolve(RideReminderRuntime.shared.consumeOpened() ?? [:]) } }
+    @objc func start(_ call: CAPPluginCall) { run { RideReminderRuntime.shared.start(call) } }
+    @objc func stop(_ call: CAPPluginCall) { run { RideReminderRuntime.shared.stop(call) } }
+    @objc func updateDestination(_ call: CAPPluginCall) { run { RideReminderRuntime.shared.change(call) } }
+
+    @objc func openSettings(_ call: CAPPluginCall) {
+        run {
+            let uri: String
+            if #available(iOS 16.0, *), call.getString("reason") == "permission-notification" {
+                uri = UIApplication.openNotificationSettingsURLString
+            } else { uri = UIApplication.openSettingsURLString }
+            guard let url = URL(string: uri) else { call.reject("settings-unavailable"); return }
+            UIApplication.shared.open(url) { opened in
+                if opened { call.resolve() } else { call.reject("settings-unavailable") }
+            }
+        }
+    }
+
+    private func run(_ action: @escaping () -> Void) { DispatchQueue.main.async(execute: action) }
+}

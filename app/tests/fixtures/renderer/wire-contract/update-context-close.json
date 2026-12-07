@@ -1,0 +1,17 @@
+{
+  "protocolVersion": 1,
+  "kind": "update",
+  "generation": 3,
+  "transaction": {
+    "generation": 3,
+    "revision": 3,
+    "contextEpoch": 7,
+    "replace": {
+      "context": {
+        "routes": [],
+        "stops": [],
+        "highlights": []
+      }
+    }
+  }
+}

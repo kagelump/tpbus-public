@@ -1,0 +1,341 @@
+{
+  "protocolVersion": 1,
+  "fixtures": [
+    {
+      "file": "initialize.json",
+      "entry": "initialize",
+      "about": "initialize: every scene part populated, style config and a compiled base style; route points still inline",
+      "bytes": 5186,
+      "expect": "accept"
+    },
+    {
+      "file": "update-context-stop.json",
+      "entry": "submit",
+      "about": "stop open: a boarding side selected (routes by shape reference, stops, highlights, callouts)",
+      "bytes": 1845,
+      "parts": [
+        "context"
+      ],
+      "expect": "accept"
+    },
+    {
+      "file": "update-context-route.json",
+      "entry": "submit",
+      "about": "route view: route stop occurrences, next-bus road, route stop and terminus callouts",
+      "bytes": 1533,
+      "parts": [
+        "context"
+      ],
+      "expect": "accept"
+    },
+    {
+      "file": "update-context-close.json",
+      "entry": "submit",
+      "about": "close: an empty context, callouts omitted",
+      "bytes": 176,
+      "parts": [
+        "context"
+      ],
+      "expect": "accept"
+    },
+    {
+      "file": "update-fleet.json",
+      "entry": "submit",
+      "about": "fleet: a path by road shape reference, a path with points, compact route-matched and off-route tracks",
+      "bytes": 1252,
+      "parts": [
+        "fleet"
+      ],
+      "expect": "accept"
+    },
+    {
+      "file": "update-fleet-empty.json",
+      "entry": "submit",
+      "about": "fleet: no buses, no paths",
+      "bytes": 130,
+      "parts": [
+        "fleet"
+      ],
+      "expect": "accept"
+    },
+    {
+      "file": "update-signals.json",
+      "entry": "submit",
+      "about": "signal heads: ball phases, an arrow lamp, emphasis and kerb placement",
+      "bytes": 580,
+      "parts": [
+        "signals"
+      ],
+      "expect": "accept"
+    },
+    {
+      "file": "update-chrome.json",
+      "entry": "submit",
+      "about": "viewport, basemap, device location, interaction, profile and cleared watches together",
+      "bytes": 632,
+      "parts": [
+        "viewport",
+        "basemap",
+        "location",
+        "interaction",
+        "profile",
+        "watches"
+      ],
+      "expect": "accept"
+    },
+    {
+      "file": "camera-fit.json",
+      "entry": "submit",
+      "about": "camera: fit required and preferred targets with constraints and insets, animated",
+      "bytes": 575,
+      "expect": "accept"
+    },
+    {
+      "file": "camera-axes.json",
+      "entry": "submit",
+      "about": "camera: set every axis, instant",
+      "bytes": 279,
+      "expect": "accept"
+    },
+    {
+      "file": "camera-cancel.json",
+      "entry": "submit",
+      "about": "camera: cancel a command",
+      "bytes": 88,
+      "expect": "accept"
+    },
+    {
+      "file": "resume.json",
+      "entry": "resume",
+      "about": "resume: a whole scene replay (route lines by shape reference)",
+      "bytes": 4113,
+      "expect": "accept"
+    },
+    {
+      "file": "style-config.json",
+      "entry": "applyStyleConfig",
+      "about": "applyStyleConfig: the style config alone",
+      "bytes": 517,
+      "expect": "accept"
+    },
+    {
+      "file": "reject-stop-role.json",
+      "entry": "submit",
+      "about": "a stop with an unknown role",
+      "bytes": 1847,
+      "parts": [
+        "context"
+      ],
+      "expect": "reject"
+    },
+    {
+      "file": "reject-stop-coordinate.json",
+      "entry": "submit",
+      "about": "a stop coordinate with one number",
+      "bytes": 1834,
+      "parts": [
+        "context"
+      ],
+      "expect": "reject",
+      "rejectedBy": [
+        "android"
+      ]
+    },
+    {
+      "file": "reject-highlight-kind.json",
+      "entry": "submit",
+      "about": "a highlight of an unknown kind",
+      "bytes": 1840,
+      "parts": [
+        "context"
+      ],
+      "expect": "reject",
+      "rejectedBy": [
+        "android"
+      ]
+    },
+    {
+      "file": "reject-occurrence-missing.json",
+      "entry": "submit",
+      "about": "a route stop occurrence without its index",
+      "bytes": 1518,
+      "parts": [
+        "context"
+      ],
+      "expect": "reject"
+    },
+    {
+      "file": "reject-stops-missing.json",
+      "entry": "submit",
+      "about": "a context without its stops",
+      "bytes": 1301,
+      "parts": [
+        "context"
+      ],
+      "expect": "reject"
+    },
+    {
+      "file": "reject-track-role.json",
+      "entry": "submit",
+      "about": "a track with an unknown role",
+      "bytes": 1250,
+      "parts": [
+        "fleet"
+      ],
+      "expect": "reject"
+    },
+    {
+      "file": "reject-tracks-missing.json",
+      "entry": "submit",
+      "about": "a fleet without tracks",
+      "bytes": 382,
+      "parts": [
+        "fleet"
+      ],
+      "expect": "reject"
+    },
+    {
+      "file": "reject-signal-bearing.json",
+      "entry": "submit",
+      "about": "a signal head without a bearing",
+      "bytes": 563,
+      "parts": [
+        "signals"
+      ],
+      "expect": "reject"
+    },
+    {
+      "file": "reject-camera-zoom-range.json",
+      "entry": "submit",
+      "about": "a fit without a zoom range",
+      "bytes": 543,
+      "expect": "reject"
+    },
+    {
+      "file": "reject-callout-duplicate-id.json",
+      "entry": "submit",
+      "about": "two callouts with one id",
+      "bytes": 1845,
+      "parts": [
+        "context"
+      ],
+      "expect": "reject"
+    },
+    {
+      "file": "reject-callout-empty-text.json",
+      "entry": "submit",
+      "about": "a callout with empty text",
+      "bytes": 1835,
+      "parts": [
+        "context"
+      ],
+      "expect": "reject"
+    },
+    {
+      "file": "reject-callout-color.json",
+      "entry": "submit",
+      "about": "a callout colour index past the palette",
+      "bytes": 1845,
+      "parts": [
+        "context"
+      ],
+      "expect": "reject"
+    },
+    {
+      "file": "reject-signal-phase-order.json",
+      "entry": "submit",
+      "about": "signal phases out of time order",
+      "bytes": 580,
+      "parts": [
+        "signals"
+      ],
+      "expect": "reject"
+    },
+    {
+      "file": "reject-signal-lamp-duplicate.json",
+      "entry": "submit",
+      "about": "two arrow lamps for one move",
+      "bytes": 698,
+      "parts": [
+        "signals"
+      ],
+      "expect": "reject"
+    },
+    {
+      "file": "reject-watch-duplicate-id.json",
+      "entry": "submit",
+      "about": "two framing watches with one id",
+      "bytes": 791,
+      "parts": [
+        "viewport",
+        "basemap",
+        "location",
+        "interaction",
+        "profile",
+        "watches"
+      ],
+      "expect": "reject"
+    },
+    {
+      "file": "reject-watch-margin.json",
+      "entry": "submit",
+      "about": "a framing watch with a negative margin",
+      "bytes": 712,
+      "parts": [
+        "viewport",
+        "basemap",
+        "location",
+        "interaction",
+        "profile",
+        "watches"
+      ],
+      "expect": "reject"
+    },
+    {
+      "file": "reject-stop-color.json",
+      "entry": "submit",
+      "about": "a stop colour index past the palette",
+      "bytes": 1845,
+      "parts": [
+        "context"
+      ],
+      "expect": "reject",
+      "rejectedBy": [
+        "android"
+      ]
+    },
+    {
+      "file": "reject-track-duplicate-id.json",
+      "entry": "submit",
+      "about": "two tracks with one id",
+      "bytes": 1252,
+      "parts": [
+        "fleet"
+      ],
+      "expect": "reject",
+      "rejectedBy": [
+        "android"
+      ]
+    },
+    {
+      "file": "reject-compact-motion-columns.json",
+      "entry": "submit",
+      "about": "compact motion columns of different lengths",
+      "bytes": 1249,
+      "parts": [
+        "fleet"
+      ],
+      "expect": "reject"
+    },
+    {
+      "file": "reject-path-metres-descending.json",
+      "entry": "submit",
+      "about": "path metres that go backwards",
+      "bytes": 1252,
+      "parts": [
+        "fleet"
+      ],
+      "expect": "reject"
+    }
+  ]
+}

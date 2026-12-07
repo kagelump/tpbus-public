@@ -1,0 +1,54 @@
+{
+  "protocolVersion": 1,
+  "kind": "update",
+  "generation": 3,
+  "transaction": {
+    "generation": 3,
+    "revision": 7,
+    "replace": {
+      "viewport": {
+        "widthPt": 375,
+        "heightPt": 812,
+        "framingInsets": {
+          "top": 90,
+          "right": 0,
+          "bottom": 160,
+          "left": 0
+        },
+        "inputExclusionRects": [
+          {
+            "x": 0,
+            "y": 690,
+            "width": 375,
+            "height": 122
+          }
+        ]
+      },
+      "basemap": {
+        "theme": "night",
+        "language": "en",
+        "landmarkPriority": "normal"
+      },
+      "location": {
+        "source": "device",
+        "visibility": "visible",
+        "showHeading": true,
+        "headingConeDeg": 40
+      },
+      "interaction": {
+        "pan": true,
+        "zoom": true,
+        "rotate": true,
+        "pitch": false,
+        "doubleTapZoom": true
+      },
+      "profile": {
+        "power": "normal",
+        "visibility": "visible",
+        "detail": "adaptive",
+        "motion": "standard"
+      },
+      "watches": []
+    }
+  }
+}

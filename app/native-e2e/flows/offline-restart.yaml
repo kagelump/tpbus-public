@@ -1,0 +1,30 @@
+# A warm restart with no network: the app was used once (map tiles and fixture data loaded), then the device goes offline and the app is
+# started again. It must open on a drawn map with the nearby panel, not a blank page or a stuck loading screen. Android only: the iOS
+# Simulator shares the Mac's network and has no way to cut it.
+appId: org.hinoka.tpbus
+name: offline-restart
+onFlowComplete:
+  - setAirplaneMode: disabled
+---
+- runFlow:
+    file: common/launch.yaml
+    env:
+      LOCATION: granted
+- extendedWaitUntil:
+    visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
+    timeout: 90000
+# the map has finished drawing (tiles in) when the screen stops changing
+- waitForAnimationToEnd:
+    timeout: 15000
+- takeScreenshot: map-online
+- stopApp
+- setAirplaneMode: enabled
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
+    timeout: 90000
+# the map has finished drawing (tiles in) when the screen stops changing
+- waitForAnimationToEnd:
+    timeout: 15000
+- takeScreenshot: map-offline

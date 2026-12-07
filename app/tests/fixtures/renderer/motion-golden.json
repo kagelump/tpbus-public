@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "description": "Shared TS/Swift/Kotlin golden fixtures for Hermite track evaluation and display smoothing (Contract §7 & §11).",
+  "hermiteCases": [
+    {
+      "name": "steady-cruise-midpoint",
+      "at": 1000,
+      "t": [0, 2000],
+      "s": [100, 120],
+      "v": [10, 10],
+      "brk": [],
+      "queries": [
+        { "tMs": 1000, "expectedS": 100, "expectedV": 0, "expectedEpoch": 0 },
+        { "tMs": 2000, "expectedS": 110, "expectedV": 10, "expectedEpoch": 0 },
+        { "tMs": 3000, "expectedS": 120, "expectedV": 0, "expectedEpoch": 0 }
+      ]
+    },
+    {
+      "name": "break-holds-then-snaps-and-advances-epoch",
+      "at": 5000,
+      "t": [0, 1000, 2000, 3000],
+      "s": [0, 10, 500, 512],
+      "v": [10, 10, 12, 12],
+      "brk": [2],
+      "queries": [
+        { "tMs": 5500, "expectedS": 5, "expectedV": 10, "expectedEpoch": 0 },
+        { "tMs": 6500, "expectedS": 10, "expectedV": 0, "expectedEpoch": 0 },
+        { "tMs": 7500, "expectedS": 506, "expectedV": 12, "expectedEpoch": 1 }
+      ]
+    }
+  ],
+  "smootherCases": [
+    {
+      "name": "small-ahead-error-never-reverses",
+      "steps": [
+        { "s": 100, "v": 8, "epoch": 0, "dtMs": 100, "expectedMinS": 100, "expectedMaxS": 100 },
+        { "s": 92, "v": 8, "epoch": 0, "dtMs": 200, "expectedMinS": 100, "expectedMaxS": 100.001 }
+      ]
+    },
+    {
+      "name": "large-discrepancy-snaps-and-resets-fade",
+      "steps": [
+        { "s": 100, "v": 10, "epoch": 0, "dtMs": 600, "expectedMinS": 100, "expectedMaxS": 100 },
+        { "s": 320, "v": 10, "epoch": 0, "dtMs": 100, "expectedMinS": 320, "expectedMaxS": 320, "expectedFade": 0 }
+      ]
+    }
+  ]
+}

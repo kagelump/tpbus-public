@@ -1,0 +1,131 @@
+// The typed diagnostics surface for browser flows and the Debug tab (docs/architecture/app-shell.md#diagnostics-surface-replaces-windowtpbus).
+// Refactor Phase 0 step 0.5. Dev builds and VITE_DEBUG=1 only, never observability. It is built from getters that exist today; the
+// spec's epoch() and scene() come with the renderer host, journey() with JourneyController. `window.__tpbus` keeps every old key for the flows not yet ported, and gains
+// `diagnostics` (this surface) and `legacy` (the old keys again, the name they keep once the typed surface takes over __tpbus). New flows
+// use `__tpbus.diagnostics`.
+import type { Direction } from '../core/types';
+import type { Lang } from '../core/i18n';
+import type { NavigationState } from '../core/navigation';
+import type { RefreshState } from '../core/refresh';
+import type { ViewHook } from '../ui/view-hook';
+
+export type MountedScreen = 'map' | 'search' | 'stop' | 'route';
+
+/** The open stop: the place, the side selected (null: all sides), and the arrivals refresh as the sheet shows it. */
+export interface StopDiag {
+  placeId: string;
+  locId: string | null;
+  refresh: RefreshState | null;
+  /** The last refresh changed nothing on screen. */
+  unchanged: boolean;
+  /** Arrivals are on screen. */
+  hasResult: boolean;
+}
+
+/** The open route and its camera's frame flags (features/route/camera): `truncated`, the whole-route frame left distant stops out and
+ *  offers frame-all; `partial`, the chosen frame cannot show every stop even at the minimum zoom. */
+export interface RouteDiag {
+  routeId: string;
+  direction: Direction;
+  truncated: boolean;
+  partial: boolean;
+}
+
+/** The follow-a-bus ride in progress (ride mode), as far as a flow needs it: the route and direction, and whether it is paused. Not
+ *  the journey (D1: the follow view is not the journey); `journey()` comes with JourneyController and its get-off state. */
+export interface FollowDiag {
+  routeId: string;
+  direction: Direction;
+  paused: boolean;
+}
+
+/** A follow view suspended by leaving its route (features/follow, step 2.4a): `held` while away, `armed` once Back returns to its route
+ *  and before its first next bus decides. No vehicle id. */
+export interface FollowSuspendDiag {
+  state: 'held' | 'armed';
+  routeId: string;
+  direction: Direction;
+}
+
+/** Everything the surface reads and does, from main.ts (later the features that own each piece). */
+export interface DiagnosticsDeps {
+  nav(): NavigationState;
+  mounted(): MountedScreen;
+  stop(): StopDiag | null;
+  route(): RouteDiag | null;
+  home(): Readonly<Record<string, unknown>>;
+  follow(): FollowDiag | null;
+  followSuspended(): FollowSuspendDiag | null;
+  view(): ViewHook | null;
+  bridge(): unknown[];
+  lang(): Lang;
+  openStop(placeId: string, locId?: string): void;
+  openRoute(routeId: string, direction?: Direction): void;
+  back(): void;
+  closeToMap(): void;
+  setLanguage(lang: Lang): void;
+}
+
+export interface Diagnostics {
+  readonly version: 2;
+  nav(): NavigationState;
+  mounted(): MountedScreen;
+  stop(): StopDiag | null;
+  route(): RouteDiag | null;
+  /** The home sheet's state (shown, detent, tab, origin, location). */
+  home(): Readonly<Record<string, unknown>>;
+  follow(): FollowDiag | null;
+  /** A suspended follow view that Back to its route may resume; null when there is none. */
+  followSuspended(): FollowSuspendDiag | null;
+  /** The renderer-neutral view of the map (ui/view-hook.ts); null until the map is up. */
+  view(): ViewHook | null;
+  /** Native-map builds: the last messages across the renderer bridge; [] elsewhere. */
+  bridge(): unknown[];
+  lang(): Lang;
+  readonly actions: {
+    /** Open a place's stop sheet; `locId` selects one side. (The spec's openStop(locId) needs a location-to-place lookup first.) */
+    openStop(placeId: string, locId?: string): void;
+    openRoute(routeId: string, direction?: Direction): void;
+    back(): void;
+    /** End a ride, close a route and close a stop: back to the bare map. */
+    closeToMap(): void;
+    setLanguage(lang: Lang): void;
+  };
+}
+
+export function createDiagnostics(d: DiagnosticsDeps): Diagnostics {
+  return Object.freeze({
+    version: 2 as const,
+    nav: () => d.nav(),
+    mounted: () => d.mounted(),
+    stop: () => d.stop(),
+    route: () => d.route(),
+    home: () => d.home(),
+    follow: () => d.follow(),
+    followSuspended: () => d.followSuspended(),
+    view: () => d.view(),
+    bridge: () => d.bridge(),
+    lang: () => d.lang(),
+    actions: Object.freeze({
+      openStop: (placeId: string, locId?: string) => d.openStop(placeId, locId),
+      openRoute: (routeId: string, direction?: Direction) => d.openRoute(routeId, direction),
+      back: () => d.back(),
+      closeToMap: () => d.closeToMap(),
+      setLanguage: (lang: Lang) => d.setLanguage(lang),
+    }),
+  });
+}
+
+/** Put the surface on `target.__tpbus`: the old keys stay, `diagnostics` and `legacy` are added. */
+export function installDiagnostics<L extends object>(
+  target: { __tpbus?: unknown },
+  legacy: L,
+  diagnostics: Diagnostics,
+): L & { diagnostics: Diagnostics; legacy: L } {
+  const hook = Object.defineProperties(legacy, {
+    diagnostics: { value: diagnostics, enumerable: true },
+    legacy: { value: legacy, enumerable: false },
+  }) as L & { diagnostics: Diagnostics; legacy: L };
+  target.__tpbus = hook;
+  return hook;
+}

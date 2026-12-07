@@ -1,0 +1,130 @@
+// The follow-a-bus view's banner words (app/docs/bus-follow-view-design.md): pure, so every state of the banner is tested without a map.
+// The first line names the next stop with a coarse distance; the second the rider's selected stop, or a state cue (GPS quiet, stopped
+// reporting, paused). Nothing here is derived from position that the route model cannot back: off the modelled route the banner names
+// no next stop, no count and no time.
+import { tr, type Lang } from './i18n';
+import { nextBusText } from './next-bus';
+import { rideDistanceText } from './ride';
+import type { Quality } from './prediction/types';
+
+/** Past this many seconds without a fix the banner says the GPS is quiet (the bus layer draws the bus grey from the same age). */
+export const RIDE_STALE_S = 60;
+/** Under this many metres to the next stop the banner says "approaching" instead of a distance. */
+export const RIDE_APPROACH_M = 200;
+
+/** What the banner reads of the followed bus. */
+export interface RideBannerBus {
+  quality: Quality;
+  displayS: number | null;
+  liveAgeS: number;
+}
+/** What the banner reads of the direction's route shape: where its stops are along it. */
+export interface RideBannerShape {
+  readonly stopS: ArrayLike<number>;
+  stopIndexAt(s: number): number;
+}
+
+/** Off its modelled route: the predictor places it by raw GPS and it has no progress along the shape. */
+export const rideOffRoute = (bus: { quality: Quality }) => bus.quality === 'offRoute';
+/**
+ * The bus's progress along the route (metres), or null when it is unknown: off route, matched to the route but not yet to one leg of it
+ * (`unresolved`: its GPS fits more than one place on the route), or not matched to the shape at all.
+ */
+export const rideProgressS = (bus: { quality: Quality; displayS: number | null }): number | null =>
+  rideOffRoute(bus) || bus.quality === 'unresolved' ? null : bus.displayS;
+/**
+ * The ride's off-route verdict, kept until the bus is back on the route: an off-route bus that goes quiet turns `stale` (and an unmatched
+ * one `held` or `interpolated`) with still no progress, and that says nothing new about where it is relative to the route.
+ */
+export function rideOffRouteVerdict(prev: boolean, bus: { quality: Quality; displayS: number | null } | null): boolean {
+  if (!bus) return prev;
+  if (rideOffRoute(bus)) return true;
+  return rideProgressS(bus) === null ? prev : false;
+}
+
+export interface RideBannerInput {
+  lang: Lang;
+  /** The followed bus as drawn this step; null once it has stopped reporting. */
+  bus: RideBannerBus | null;
+  /** The ride's last copy of the bus, which the first line keeps describing once it has gone. */
+  last: RideBannerBus | null;
+  shape: RideBannerShape | null;
+  /** Stop names of this direction, in the shape's stop order. */
+  names: readonly string[];
+  /** The rider's selected stop (an index into `names`), or null. */
+  selected: number | null;
+  /**
+   * The off-route verdict kept by the ride (`rideOffRouteVerdict`): the bus was last seen off its route and not on it since. The bus's
+   * own quality being `offRoute` counts too; `unresolved` does not (its GPS is on the route, at a place that is not yet clear).
+   */
+  offRoute: boolean;
+  /**
+   * The first stop known to be still ahead of the bus: the next stop from its progress when it was last known, or, before that, the
+   * stop the ride started for (the follow button is offered only for the bus the next-bus logic places before the selected stop). While
+   * the progress is unknown, the selected stop is named only from here on.
+   */
+  aheadFrom: number;
+  paused: boolean;
+  /** The next bus to the selected stop, only when it is this bus; read only when the line needs it (it costs a next-bus lookup). */
+  nextBus: () => { stopsAway: number; distanceM: number } | null;
+}
+export interface RideBanner {
+  title: string;
+  sub: string;
+  /** The second line is a warning (GPS quiet, stopped reporting). */
+  warn: boolean;
+  /** The next stop's index from the bus's progress (`names.length` past the last stop), or null while the progress is unknown. */
+  next: number | null;
+  /** The bus is off its modelled route (`offRoute`), now or when last seen with no progress since; `unresolved` alone is not. */
+  offRoute: boolean;
+}
+
+/**
+ * The banner's two lines. On the route: the next stop and a coarse distance, and below it the selected stop's next-bus text or the stops
+ * left to it. Off the route: "Off its usual route", and the selected stop by name alone (unless the bus had already passed it). With the
+ * progress unknown for another reason (never matched to the route, matched to more than one place on it, or no shape): "Position on the
+ * route unknown", and the stop the same way. The second line instead says when the bus stopped reporting, its GPS has gone quiet, or the
+ * ride is paused, in that order.
+ */
+export function rideBanner(i: RideBannerInput): RideBanner {
+  const { lang, bus, names, selected: sel, shape } = i,
+    b = bus ?? i.last;
+  let title = '',
+    sub = '',
+    next: number | null = null;
+  const s = b ? rideProgressS(b) : null,
+    offRoute = !!b && (rideOffRoute(b) || (i.offRoute && s === null));
+  if (b && shape && s !== null) {
+    const n = shape.stopIndexAt(s) + 1;
+    next = n;
+    if (n >= names.length || n >= shape.stopS.length) title = tr(lang, '已到終點', 'Reached the last stop');
+    else {
+      const d = shape.stopS[n]! - s,
+        far =
+          d < RIDE_APPROACH_M ? tr(lang, '即將到站', 'Approaching') : tr(lang, `約 ${rideDistanceText(d)}`, `About ${rideDistanceText(d)}`);
+      title = tr(lang, `下一站 ${names[n]} · ${far}`, `Next: ${names[n]} · ${far}`);
+    }
+    if (sel !== null && sel >= n && sel < names.length) {
+      const nb = i.nextBus();
+      sub = nb
+        ? tr(lang, `你的站 ${names[sel]}：${nextBusText(nb, lang)}`, `Your stop ${names[sel]}: ${nextBusText(nb, lang)}`)
+        : tr(lang, `你的站 ${names[sel]}：還有 ${sel - n + 1} 站`, `Your stop ${names[sel]}: ${sel - n + 1} more`);
+    }
+  } else if (b) {
+    title = offRoute ? tr(lang, '未依路線行駛', 'Off its usual route') : tr(lang, '路線上的位置不明', 'Position on the route unknown');
+    // Where the bus is along the route is unknown: the stop by name alone, no count and no time, and only a stop known to be still
+    // ahead of it.
+    if (sel !== null && sel < names.length && sel >= i.aheadFrom) sub = tr(lang, `你的站 ${names[sel]}`, `Your stop ${names[sel]}`);
+  }
+  const age = b ? Math.max(0, Math.round(b.liveAgeS)) : 0,
+    quiet = !bus || age > RIDE_STALE_S || bus.quality === 'stale';
+  let warn = false;
+  if (!bus) {
+    sub = tr(lang, '這班車已停止回報', 'This bus stopped reporting');
+    warn = true;
+  } else if (quiet) {
+    sub = tr(lang, `GPS ${age} 秒未更新`, `No GPS for ${age} s`);
+    warn = true;
+  } else if (i.paused) sub = tr(lang, '已暫停跟車 · 點右下按鈕繼續', 'Paused · tap the button below to resume');
+  return { title, sub, warn, next, offRoute };
+}

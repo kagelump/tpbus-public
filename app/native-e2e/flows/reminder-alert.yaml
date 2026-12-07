@@ -1,0 +1,18 @@
+# Part 2 of the reminder flow, after the runner's simulated ride to 50 m short of HSNU: the native runtime has raised the alert. The bar
+# says "Get off next", or "Nearly there? Check the stop name" when the alert is qualified (both are the alerted state; which one depends
+# on how sure the matcher is of the last stops). The alert ends the journey, so the bar offers Dismiss (not End), which closes it.
+appId: org.hinoka.tpbus
+name: reminder-alert
+---
+- extendedWaitUntil:
+    visible: '.*(Get off next|Nearly there\? Check the stop name).*'
+    timeout: 30000
+# the map has finished drawing (tiles in) when the screen stops changing
+- waitForAnimationToEnd:
+    timeout: 15000
+- takeScreenshot: map-reminder-alert
+- assertNotVisible: 'End'
+- tapOn: 'Dismiss'
+- extendedWaitUntil:
+    notVisible: 'Dismiss'
+    timeout: 15000

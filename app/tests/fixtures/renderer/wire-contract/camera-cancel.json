@@ -1,0 +1,6 @@
+{
+  "protocolVersion": 1,
+  "kind": "cancelCamera",
+  "generation": 3,
+  "cancelCommandId": "cam-fit-1"
+}

@@ -1,0 +1,14 @@
+# Cold launch on the bundled dataset, refreshed from the replay host (runner phases, flows.mjs): the newer dataset was shown. Now the
+# host is down and the app restarts: the newer dataset must come back from storage, not fall back to the bundled one.
+appId: org.hinoka.tpbus
+name: dataset-refresh
+---
+# One command stops the app and starts it again.
+- launchApp
+- extendedWaitUntil:
+    visible: '.*min walk.*'
+    timeout: 90000
+- runFlow: common/marked-stop.yaml
+- waitForAnimationToEnd:
+    timeout: 15000
+- takeScreenshot: map-dataset-restored

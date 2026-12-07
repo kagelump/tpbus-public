@@ -1,0 +1,30 @@
+# Cold launch of a clean install on fixture data: the map is drawn and the nearby panel lists the fixture stops around the simulated
+# position. The runner also checks every map-* screenshot for a drawn map (README, "Blank map").
+appId: org.hinoka.tpbus
+name: launch
+---
+- runFlow:
+    file: common/launch.yaml
+    env:
+      LOCATION: granted
+- extendedWaitUntil:
+    visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
+    timeout: 90000
+- assertVisible: 'Show nearby stops'
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      # MapLibre Native's view: the native renderer (TPBusRenderer) is the map, not a WebView canvas.
+      - assertVisible: 'Map'
+- runFlow:
+    when:
+      platform: Android
+      true: ${RENDERER == 'gl'}
+    commands:
+      # GL JS draws in the WebView; its attribution appears once the style has loaded.
+      - assertVisible: 'OpenStreetMap'
+# the map has finished drawing (tiles in) when the screen stops changing
+- waitForAnimationToEnd:
+    timeout: 15000
+- takeScreenshot: map-launch

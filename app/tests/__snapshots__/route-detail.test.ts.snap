@@ -1,0 +1,61 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`route sheet UI state (issue #44) > keeps a stable snapshot for one deterministic route-sheet state 1`] = `
+"<div class="rd-panel dir-0" data-route-id="tpe:R1" data-direction="0">
+  <header class="rd-head">
+    <button type="button" id="routeback" class="rd-back" data-focus-key="rd:back" aria-label="返回" title="返回">‹</button>
+    <span class="rd-badge"><span class="rd-badge-code">1</span></span>
+    <div class="rd-titles"><h2 id="rd-title" tabindex="-1">往 終點</h2><p class="rd-sub">3 站 · 06:00–22:30</p></div>
+    <div class="rd-actions"><div class="rd-dirs" role="group" aria-label="選擇行駛方向"><button type="button" class="rd-dir" data-dir="1" data-focus-key="rd:dir" aria-label="另一個方向（往 起點）沒有站序資料" disabled aria-disabled="true" title="另一個方向沒有站序資料"><span aria-hidden="true">⇅</span></button></div></div>
+  </header>
+  
+  <div class="rd-pin" data-occurrence="2">
+    <div class="rd-pin-main"><b>丙</b><span>已選取</span></div>
+    <span class="rd-eta arriving major">即將進站</span>
+  </div>
+  <h3 class="rd-stops-head">站序（3 站）<span class="rd-arrival-caption">各站下一班</span></h3>
+  <div class="rd-stops"><ol class="rd-stop-list" aria-label="1 去程站序，共 3 站"><li class="rd-li before" data-occurrence="0">
+    <button type="button" class="rd-stop" data-stop-id="tpe:S0" data-occurrence="0" data-focus-key="rd:stop:tpe:S0:0" data-location-id="tpe:L1" aria-label="第 1 站，甲，在你的站牌之前，首站">
+      <span class="rd-rail terminal" aria-hidden="true"></span>
+      <span class="rd-main"><span class="rd-name">甲</span><span class="rd-tags"><span class="rd-tag terminal-tag">首站</span></span></span>
+      <span class="rd-trail"></span>
+    </button></li><li class="rd-li ctx" data-occurrence="1">
+    <button type="button" class="rd-stop" data-stop-id="tpe:S1" data-occurrence="1" data-focus-key="rd:stop:tpe:S1:1" data-location-id="tpe:L2" aria-label="第 2 站，乙，你的站牌，4 分">
+      <span class="rd-rail" aria-hidden="true"></span>
+      <span class="rd-main"><span class="rd-name">乙</span><span class="rd-tags"><span class="rd-tag ctx-tag">你的站牌</span></span></span>
+      <span class="rd-trail"><span class="rd-eta minutes major">4 分</span></span>
+    </button></li><li class="rd-li sel" data-occurrence="2">
+    <button type="button" class="rd-stop" data-stop-id="tpe:S2" data-occurrence="2" data-focus-key="rd:stop:tpe:S2:2" aria-current="true" aria-expanded="true" data-location-id="tpe:L3" aria-label="第 3 站，丙，已選取，末站，即將進站">
+      <span class="rd-rail terminal" aria-hidden="true"></span>
+      <span class="rd-main"><span class="rd-name">丙</span><span class="rd-tags"><span class="rd-tag sel-tag">已選取</span><span class="rd-tag terminal-tag">末站</span></span></span>
+      <span class="rd-trail"><span class="rd-eta arriving major">即將進站</span></span>
+    </button><div class="rd-expand">
+      <p class="rd-expand-meta"><span class="rd-expand-eta">下一班 即將進站</span></p>
+      <div class="rd-expand-actions">
+        <button type="button" class="rd-open" data-occurrence="2" data-focus-key="rd:open:tpe:S2:2" data-location-id="tpe:L3">開啟這個站牌</button>
+        <button type="button" class="rd-home" data-occurrence="2" data-focus-key="rd:home:tpe:S2:2" data-home-location-id="tpe:L3" aria-pressed="true" disabled aria-disabled="true">★ 常用</button>
+      </div>
+    </div></li></ol><div class="rd-info-wrap"><details class="rd-info" data-route-info>
+    <summary data-focus-key="rd:info">路線資訊</summary>
+    <div class="rd-info-body">
+      <dl class="rd-service">
+        <div><dt>營運業者</dt><dd>測試客運</dd></div>
+        <div><dt>服務時間</dt><dd>06:00–22:30</dd></div>
+        <div><dt>班距</dt><dd>尖峰 5–8 分・離峰 10–15 分</dd></div>
+        <div><dt>來源代碼</dt><dd>1</dd></div>
+      </dl>
+      <p class="rd-note source-note"><b class="rd-note-label">來源服務備註（原文）：</b> 尖峰加班車</p>
+      
+      
+      <p class="rd-note info-approx">有道路資料時，路線沿道路繪製；缺少資料的路段以站點連線表示。</p>
+      <p class="rd-note info-scope">站序依目前臺北市、新北市公車資料來源呈現；來源站序可能不完整，部分跨縣市服務也可能未收錄。</p>
+    </div>
+  </details></div></div>
+  <p class="rd-truth"><span class="rd-note approx scope compact-scope rd-truth-combined">部分路段為示意；站序／跨市可能不完整。</span><span class="rd-note approx rd-truth-approx">路線依道路繪製，部分路段為近似示意。</span><span class="rd-note scope rd-truth-scope">站序依目前臺北市、新北市公車資料來源呈現；來源站序可能不完整，部分跨縣市服務也可能未收錄。</span></p>
+  <div class="rd-detents sr-only" role="group" aria-label="調整路線面板高度">
+  <button type="button" class="rd-detent" data-detent-target="full" data-focus-key="rd:detent:full">展開路線面板至全螢幕</button>
+  <button type="button" class="rd-detent" data-detent-target="half" data-focus-key="rd:detent:half">將路線面板設為半高</button>
+  <button type="button" class="rd-detent" data-detent-target="peek" data-focus-key="rd:detent:peek">收合路線面板至預覽</button>
+</div>
+</div>"
+`;

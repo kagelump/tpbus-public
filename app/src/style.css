@@ -1,0 +1,5116 @@
+:root {
+  /* Journey bar (#343): its height when it sits at the top (--jt) or the bottom (--jb); the top inset everything else keeps clear of. */
+  --jt: 0px;
+  --jb: 0px;
+  --safe-top: calc(env(safe-area-inset-top, 0px) + var(--jt));
+  --sh: 58vh;
+  --ink: #183d33;
+  --sub: #6e877a;
+  --c: #146d50;
+  --tint: #d5ebdb;
+  --line: #e0eee1;
+  --bg: #edf7ef;
+  --accent: #146d50;
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+input,
+textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  font-family: -apple-system, 'PingFang TC', 'Noto Sans TC', sans-serif;
+  color: var(--ink);
+  background: #e3eee7;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+:where(button, input, summary, [tabindex]):focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+/* The search box shows focus with its caret, not a ring: a thick drawn one in keypad mode (#q-caret), the system one tinted otherwise. */
+#q:focus-visible {
+  outline: none;
+}
+html.native-map,
+html.native-map body,
+html.native-map #map {
+  background: transparent !important;
+}
+#map {
+  position: fixed;
+  inset: 0;
+}
+#loading {
+  position: fixed;
+  inset: 0;
+  background: var(--bg);
+  z-index: 90;
+  transition: opacity 0.3s;
+  line-height: 1.6;
+  text-align: center;
+  color: var(--ink);
+}
+#loadpin {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  height: 17.5vh;
+  width: auto;
+  aspect-ratio: 241/360;
+  transform: translate(-50%, -50%);
+  animation: loadpulse 1.6s ease-in-out infinite;
+}
+#loadtext {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(50% + 11vh);
+  padding: 0 24px;
+}
+#loadtitle {
+  font-size: 20px;
+}
+#loadmsg {
+  color: var(--sub);
+  font-size: 14px;
+}
+@keyframes loadpulse {
+  50% {
+    opacity: 0.72;
+    transform: translate(-50%, -50%) scale(0.97);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #loadpin {
+    animation: none;
+  }
+}
+/* No stop data at cold start (#262, ui/startup-error.ts): above the splash, which may still be up. */
+#startup-error {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: var(--bg);
+  color: var(--ink);
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  text-align: center;
+}
+.startup-error-card p {
+  margin: 0 0 16px;
+  font-size: 16px;
+  line-height: 1.5;
+}
+.startup-error-card button {
+  min-height: 44px;
+  min-width: 120px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 22px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.startup-error-card button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+#top {
+  position: fixed;
+  top: calc(8px + var(--safe-top));
+  /* Clear of the notch in landscape (the side insets are 0 in portrait). */
+  left: max(10px, env(safe-area-inset-left));
+  right: max(10px, env(safe-area-inset-right));
+  z-index: 65;
+}
+#top {
+  will-change: transform, opacity;
+}
+#searchbox {
+  position: relative; /* for the drawn caret and ✕ */
+  display: flex;
+  gap: 8px;
+  background: #fff;
+  border-radius: 14px;
+  box-shadow: 0 2px 12px #0003;
+  padding: 4px 62px 4px 12px;
+  align-items: center;
+} /* right padding reserves the room of #menubtn, which floats above the bar */
+#top.bar-away {
+  visibility: hidden;
+  pointer-events: none;
+}
+/* The debug load readout (ui/load-hud) sits under the search box, and moves up into its place when that goes away. */
+#load-hud {
+  top: calc(var(--safe-top) + 64px);
+  transition: top 0.15s;
+}
+#top.bar-away ~ #load-hud {
+  top: calc(var(--safe-top) + 8px);
+}
+#q {
+  flex: 1;
+  border: 0;
+  outline: 0;
+  font-size: 16px;
+  padding: 10px 0;
+  background: transparent;
+  min-width: 0;
+  caret-color: var(--accent);
+}
+#q.drawn-caret {
+  caret-color: transparent;
+}
+#q::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none; /* ✕ (#q-clear) clears the box */
+}
+/* The drawn caret: a thick, tall bar at the end of the query that blinks once typing pauses. ui/route-keypad-controller.ts places it. */
+#q-caret {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 3px;
+  height: 26px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+#q-caret[hidden] {
+  display: none;
+}
+#q-caret.is-blinking {
+  animation: q-caret-blink 1.06s steps(1, end) 0.5s infinite;
+}
+@keyframes q-caret-blink {
+  50% {
+    opacity: 0;
+  }
+}
+/* ‹ (leave search) at the start of the box and ✕ (clear) where ⋯ is: both only while search is in use. */
+#q-back,
+#q-clear {
+  display: none;
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--accent);
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+body.search-full #q-back {
+  display: flex;
+  margin: 0 -4px 0 -8px;
+}
+#q-clear {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  width: 44px;
+  height: 44px;
+  margin-top: -22px;
+  color: #a7b6ad;
+}
+body.search-text #q-clear {
+  display: flex;
+}
+body.search-text #menubtn {
+  visibility: hidden;
+  pointer-events: none;
+}
+body.riding.ride-search #q-back {
+  display: none; /* 取消 is the way out of ride search */
+}
+/* Search in use on a phone-sized screen: an opaque full-screen panel over the map (as ride search is), the results reaching down to the
+   keypad or the keyboard. ‹, Escape and Back leave it; a stray tap on its background does not. A phone on its side counts too (any
+   short landscape screen: there is no room for the map, the results and the keys at once). Keep in step with main.ts SEARCH_COVERS_MAP. */
+@media (max-width: 699px), (orientation: landscape) and (max-height: 500px) {
+  body.search-full:not(.ride-search) #top {
+    inset: 0;
+    padding: calc(8px + var(--safe-top)) max(10px, env(safe-area-inset-right)) 0 max(10px, env(safe-area-inset-left));
+    background: var(--bg);
+    transform: none !important;
+    opacity: 1 !important;
+    visibility: visible;
+    pointer-events: auto;
+    animation: search-panel-in 0.18s ease-out;
+  }
+  body.search-full:not(.ride-search) #results {
+    margin-top: 8px;
+    box-shadow: 0 1px 3px #0001;
+    overscroll-behavior: contain;
+  }
+  body.search-full #maphint {
+    display: none;
+  }
+}
+@keyframes search-panel-in {
+  from {
+    background-color: transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #q-caret.is-blinking {
+    animation: none;
+  }
+  body.search-full:not(.ride-search) #top {
+    animation: none;
+  }
+}
+#results {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 4px 0;
+  background: #fff;
+  border-radius: 14px;
+  box-shadow: 0 4px 18px #0003;
+  max-height: 52vh;
+  overflow: auto;
+}
+#results li {
+  padding: 0;
+  border-bottom: 1px solid var(--line);
+}
+#results li:last-child {
+  border: 0;
+}
+.search-hit {
+  width: 100%;
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.search-hit:active {
+  background: #edf7ef;
+}
+.search-hit:focus-visible {
+  outline-offset: -3px;
+}
+.search-hit-text {
+  display: block;
+  min-width: 0;
+  flex: 1;
+}
+/* Walking time on a result: an estimate (core/walk); the list's footer says how it is worked out. */
+.search-walk {
+  flex: none;
+  align-self: center;
+  margin-left: 4px;
+  text-align: right;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--accent);
+  white-space: nowrap;
+}
+/* How far on foot (ui/walk-label): two footprints and the minutes, the same in search, the carousel and the lists. */
+.walk {
+  white-space: nowrap;
+}
+.walk-feet {
+  width: 1.05em;
+  height: 1.05em;
+  vertical-align: -0.17em;
+  margin-right: 1px;
+}
+#results em {
+  font-style: normal;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: #d5ebdb;
+  color: #146d50;
+  flex: none;
+}
+#results li.r em {
+  background: #f3d9e2;
+  color: #9b3d5e;
+}
+#results small {
+  color: var(--sub);
+  display: block;
+  font-size: 12px;
+}
+#results .none {
+  color: var(--sub);
+  cursor: default;
+  padding: 10px 14px;
+  min-height: 44px;
+}
+#results .scope-note {
+  padding: 8px 14px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #526b5e;
+  background: #f5faf6;
+}
+#results .scope-label {
+  padding: 7px 14px;
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--sub);
+  border-top: 1px solid var(--line);
+}
+#sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--sh);
+  background: var(--bg);
+  border-radius: 20px 20px 0 0;
+  box-shadow: 0 -6px 24px #183d3333;
+  transition: background-color 0.2s;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  /* Landscape: the content stays clear of the notch while the sheet reaches the edges (0 in portrait). */
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+} /* no overflow:hidden: a rounded-rect clip on a layer whose height changes every frame costs ~290 Core Animation passes per frame on iOS (see perf notes); #card-area/#cards already clip the list, and anything taller than the sheet spills off the bottom of the screen */
+/* Closing a stop: the sheet sinks (SceneController.closeTo) and fades in front of the zero-state sheet rising behind it (#home.is-entering). */
+#sheet.is-leaving {
+  z-index: 41;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    background-color 0.2s,
+    opacity var(--leave-ms, 300ms) cubic-bezier(0.5, 0, 0.75, 0.4);
+}
+#handle {
+  height: calc(34px + var(--handle-extra, 0px));
+  padding-top: var(--handle-extra, 0px);
+  touch-action: none;
+  display: grid;
+  place-items: center;
+  cursor: grab;
+  flex: none;
+}
+#handle i {
+  width: 40px;
+  height: 5px;
+  border-radius: 3px;
+  background: #bbb;
+}
+#title {
+  touch-action: none;
+  display: flex;
+  align-items: center;
+  padding: 0 6px 5px 14px;
+  font-size: 21px;
+  color: #24483c;
+  flex: none;
+}
+.titletext {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+}
+#title b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 0 1 auto;
+  max-width: 100%;
+  /* 1.2 clipped descenders: the Apple system font's glyphs at 21px are 27px tall (WebKit on iOS, Chrome on a Mac). */
+  line-height: 1.3;
+}
+#direction {
+  font-size: 13px;
+  line-height: 1.25;
+  font-weight: 600;
+  color: #75877d;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  max-width: 100%;
+}
+#title button {
+  border: 0;
+  background: none;
+  font-size: 18px;
+  color: var(--sub);
+  padding: 4px 8px;
+}
+#title #closeplace {
+  position: relative;
+  isolation: isolate;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  margin-left: 4px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  transform: translateY(-5px);
+  color: var(--c);
+}
+#closeplace::before {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  border-radius: 50%;
+  background: var(--tint);
+  z-index: -1;
+  pointer-events: none;
+}
+#closeplace:focus-visible {
+  outline: 3px solid var(--c);
+  outline-offset: -3px;
+}
+#title #peek-switch {
+  display: none;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  max-width: 44%;
+  margin-left: auto;
+  border-radius: 9px;
+  background: var(--tint);
+  color: var(--c);
+  padding: 6px 8px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+#sheet.is-peek #title {
+  font-size: 18px;
+}
+#sheet.is-peek .titletext {
+  flex: 0 1 auto;
+  white-space: nowrap;
+}
+#peek-switch-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#peek-switch-count {
+  flex: none;
+  font-size: 10px;
+  opacity: 0.8;
+}
+#peek-switch .peek-switch-icon {
+  font-size: 16px;
+  line-height: 1;
+  flex: none;
+}
+#sheet.is-peek #peek-switch:not([hidden]) {
+  display: flex;
+}
+#banner {
+  margin: 0 12px 4px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  flex: none;
+  background: #f6ecd0;
+  color: #7a5b00;
+}
+#banner.err {
+  background: #f3d9e2;
+  color: #7a2440;
+}
+#banner.sim {
+  background: #dce3f4;
+  color: #34457a;
+}
+#banner.unchanged {
+  background: #f6ecd0;
+  color: #7a5b00;
+}
+#refreshstatus.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+#refreshstatus {
+  margin: 0 12px 4px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  flex: none;
+  background: #ffffffb8;
+  color: #526b5e;
+}
+#refreshstatus.loading {
+  background: #dce3f4;
+  color: #34457a;
+}
+#refreshstatus.ok {
+  background: #dcefe2;
+  color: #146d50;
+}
+#refreshstatus.unchanged {
+  background: #f6ecd0;
+  color: #7a5b00;
+}
+#refreshstatus.error,
+#refreshstatus.backoff {
+  background: #f3d9e2;
+  color: #7a2440;
+}
+#refreshstatus.inactive {
+  background: #efe9e7;
+  color: #6c5b55;
+}
+#title #stoprefresh {
+  width: 44px;
+  height: 48px;
+  padding: 0;
+  margin-left: auto;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 19px;
+  line-height: 1;
+  color: var(--sub);
+  transform: translateY(-5px);
+  cursor: pointer;
+}
+#stoprefresh .refresh-icon {
+  font-size: 19px;
+  line-height: 1;
+}
+#refreshage {
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  min-height: 10px;
+  max-width: 44px;
+  white-space: nowrap;
+  color: var(--sub);
+}
+#refreshage[data-stale] {
+  color: #a15c00;
+}
+#stoprefresh[aria-busy='true'] {
+  animation: pulse 1s ease-in-out infinite;
+}
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+#stoprefresh:focus-visible {
+  outline: 3px solid var(--c);
+  outline-offset: -3px;
+}
+#card-area {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+#cards {
+  height: 100%;
+  overflow: hidden;
+  padding: 0 12px 6px;
+  touch-action: none;
+}
+#card-content {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+#sheet.is-full #cards {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+} /* --handle-extra (set per frame in main.ts) grows the handle by however much the sheet's top edge has risen into the top safe area, so the content below never jumps */
+#sheet.is-peek #direction,
+#sheet.is-peek #banner,
+#sheet.is-peek #tabs,
+#sheet.is-peek .group {
+  display: none;
+}
+#sheet.is-peek #cards {
+  overflow-x: auto;
+  overflow-y: hidden;
+  touch-action: pan-x;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding-bottom: calc(8px + env(safe-area-inset-bottom));
+}
+#sheet.is-peek #cards::-webkit-scrollbar {
+  display: none;
+}
+#sheet.is-peek #card-content {
+  width: max-content;
+  min-width: 100%;
+}
+#sheet.is-peek .buses {
+  display: flex;
+  gap: 5px;
+}
+#sheet.is-peek .bus {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: clamp(106px, 30vw, 144px);
+  height: 42px;
+  padding: 0 8px;
+}
+#sheet.is-peek .bus .route {
+  overflow: visible;
+  text-overflow: clip;
+}
+#peek-scroll-hint {
+  display: none;
+  position: absolute;
+  right: 0;
+  top: 0;
+  height: 42px;
+  width: 32px;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 6px;
+  background: linear-gradient(to right, transparent, var(--bg) 75%);
+  color: var(--c);
+  font-size: 23px;
+  font-weight: 700;
+  pointer-events: none;
+}
+#sheet.is-peek #peek-scroll-hint:not([hidden]) {
+  display: flex;
+}
+#sheet.is-peek .dest {
+  display: none;
+}
+#sheet.is-peek .bus .route {
+  font-size: 15px;
+}
+#sheet.is-peek .bus .route.s5 {
+  font-size: 14px;
+}
+#sheet.is-peek .bus .route.s6 {
+  font-size: 13px;
+}
+#sheet.is-peek .bus .route.s7,
+#sheet.is-peek .bus .route.wrap {
+  font-size: 12px;
+}
+#sheet.is-peek .bus .route.sp {
+  font-size: 13px;
+}
+#sheet.is-peek .bus .route.sp b {
+  font-size: 17px;
+}
+#sheet.is-peek .bus .time {
+  font-size: 20px;
+}
+.buses {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.buses.dense {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+.bus {
+  height: 47px;
+  padding: 0 11px;
+  background: #ffffffd9;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.bus .who {
+  min-width: 0;
+}
+.bus .route,
+.bus .dest {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bus .route {
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.15;
+}
+.bus .route.s4 {
+  font-size: 17px;
+}
+.bus .route.s5 {
+  font-size: 15px;
+}
+.bus .route.s6 {
+  font-size: 14px;
+}
+.bus .route.s7 {
+  font-size: 12.5px;
+  letter-spacing: -0.2px;
+}
+.bus .route.sp {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 15px;
+}
+.bus .route.sp b {
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1;
+}
+.bus .route.sp .q {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--sub);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bus.soon .route.sp .q {
+  color: #fff;
+}
+.bus .route.pf {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 3px;
+}
+.bus.status .route.pf {
+  font-size: 15px;
+}
+.bus .route.pf .q {
+  flex: none;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--sub);
+}
+.bus.soon .route.pf .q {
+  color: #fff;
+}
+.bus .route.wrap {
+  white-space: normal;
+  font-size: 12.5px;
+  line-height: 1.12;
+}
+.bus .dest {
+  font-size: 11px;
+  color: var(--sub);
+  margin-top: 1px;
+}
+.bus .time {
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--c);
+  flex-shrink: 0;
+  line-height: 1;
+}
+.bus .time small {
+  font-size: 11px;
+  font-weight: 700;
+  margin-left: 2px;
+}
+.bus .time.dueNow {
+  font-size: 19px;
+}
+.bus.status .time {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--sub);
+  line-height: 1.25;
+  white-space: normal;
+  text-align: right;
+}
+#sheet.is-peek .bus.status .time {
+  font-size: 13px;
+}
+.bus.soon {
+  background: var(--c);
+  border-color: var(--c);
+  color: #fff;
+}
+.bus.soon .time,
+.bus.soon .dest {
+  color: #fff;
+}
+/* Inferred recently departed bus (#39): neutral, outlined, no accent colour, no animation. Same card size so the strip does not reflow. */
+.bus.departed {
+  background: transparent;
+  border-style: dashed;
+  color: inherit;
+}
+.bus.departed .time {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--sub);
+  line-height: 1.1;
+}
+.bus.departed .time b {
+  font-weight: 800;
+}
+.bus.departed .time .next {
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.bus .prev {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  line-height: 1.1;
+  color: var(--sub);
+}
+.bus.soon .prev {
+  color: #fff;
+}
+.dense .bus {
+  height: 42px;
+  padding: 0 8px;
+}
+.dense .dest {
+  display: none;
+}
+.dense .bus .route {
+  font-size: 15px;
+}
+.dense .bus .time {
+  font-size: 20px;
+}
+.group {
+  display: flex;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: #ffffffba;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #526b5e;
+}
+.group strong {
+  white-space: nowrap;
+  color: var(--c);
+}
+.group.none {
+  background: #ffffff75;
+  color: #6c7d73;
+}
+.group.none strong {
+  color: #64766a;
+}
+.group span {
+  overflow-wrap: anywhere;
+}
+.group em {
+  font-style: normal;
+  font-weight: 700;
+}
+.empty {
+  font-size: 13px;
+  color: #667c6d;
+  padding: 10px 2px;
+}
+#tabs {
+  touch-action: none;
+  flex: none;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 6px;
+  margin: 4px 10px 0;
+  padding-bottom: calc(8px + env(safe-area-inset-bottom));
+}
+.tab {
+  border: 0;
+  border-radius: 10px;
+  padding: 4px 0;
+  background: var(--t-tint);
+  color: var(--t);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  min-width: 0;
+  min-height: 44px;
+}
+.tab i {
+  display: block;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 12px;
+  height: 24px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  opacity: 0.9;
+  padding: 0 3px;
+}
+.tab .t {
+  display: block;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+.tab .t small {
+  font-size: 10px;
+  font-weight: 700;
+  margin-left: 1px;
+}
+.tab .t.dueNow {
+  font-size: 16px;
+}
+.tab .r {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.9;
+  padding: 0 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tab[aria-pressed='true'] {
+  background: var(--t);
+  color: #fff;
+}
+.tab:focus-visible {
+  outline: 3px solid var(--t);
+  outline-offset: 2px;
+}
+#toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(max(var(--sheet-h, 0px), 78px) + 12px); /* above the zero-state sheet's carousel, never on it */
+  transform: translateX(-50%);
+  z-index: 80;
+  background: #183d33ee;
+  color: #fff;
+  border-radius: 10px;
+  padding: 8px 14px;
+  font-size: 13px;
+  max-width: 86vw;
+}
+.maplibregl-ctrl-bottom-left,
+.maplibregl-ctrl-bottom-right {
+  margin-bottom: var(--home-h, 0px); /* the attribution stays above the zero-state sheet (#328) */
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}
+[hidden] {
+  display: none !important;
+}
+
+/* Prototype label pills (prototype/app/): white pill, 2px palette border, bold palette text; selected = filled */
+.tagwrap {
+  --p: #146d50;
+  z-index: 1;
+}
+.tagwrap:has(.tag.sel) {
+  z-index: 3;
+}
+.tag {
+  font: inherit;
+  position: relative;
+  opacity: var(--st, 1);
+  transition: opacity 0.12s;
+  font-weight: 800;
+  font-size: 13px;
+  line-height: 1.15;
+  white-space: normal;
+  max-width: 150px;
+  text-wrap: balance;
+  text-align: center;
+  padding: 3px 9px;
+  border-radius: 11px;
+  background: #fff;
+  color: var(--p);
+  border: 2px solid var(--p);
+  box-shadow: 0 1px 4px #0003;
+  cursor: pointer;
+  min-height: 26px;
+}
+.tag::before {
+  content: '';
+  position: absolute;
+  inset: -9px -4px;
+}
+.tag.sel {
+  background: var(--p);
+  color: #fff;
+  border-color: #fff;
+  box-shadow:
+    0 0 0 2px var(--p),
+    0 2px 6px #0004;
+  font-size: 15px;
+  z-index: 3;
+}
+.st-off .tagwrap {
+  pointer-events: none;
+}
+.tagwrap .lead {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  height: 2px;
+  margin-top: -1px;
+  background: var(--p);
+  transform-origin: 0 50%;
+  opacity: calc(var(--st, 1) * var(--lead, 0.55));
+  pointer-events: none;
+  z-index: -1;
+  border-radius: 1px;
+}
+.tagwrap .lead::after {
+  content: '';
+  position: absolute;
+  right: -3px;
+  top: -2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--p);
+}
+
+.app-dialog {
+  border: 0;
+  border-radius: 16px;
+  padding: 18px 20px;
+  max-width: min(92vw, 420px);
+  color: var(--ink);
+  background: #fff;
+  box-shadow: 0 8px 40px #0006;
+  font-size: 13px;
+  line-height: 1.5;
+  max-height: 86vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.app-dialog::backdrop {
+  background: #0006;
+}
+.app-dialog h2 {
+  margin: 0 0 6px;
+  font-size: 17px;
+}
+#about {
+  line-height: 1.55;
+}
+#about h2 {
+  margin-bottom: 8px;
+}
+#labs,
+#themes {
+  width: min(92vw, 420px);
+}
+#labsnote {
+  margin: 0 0 10px;
+  color: var(--sub);
+}
+#labs .lab {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 12px;
+  align-items: center;
+  width: 100%;
+  min-height: 56px;
+  border: 0;
+  border-top: 1px solid #0000001a;
+  background: none;
+  padding: 10px 2px;
+  font: inherit;
+  color: var(--ink);
+  text-align: left;
+}
+#labs .lab-name {
+  font-size: 15px;
+  font-weight: 600;
+}
+#labs .lab-desc {
+  grid-column: 1;
+  color: var(--sub);
+  font-size: 12px;
+}
+/* The switch: a track and knob drawn on the right, spanning both text rows. */
+#labs .lab::after {
+  content: '';
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  width: 44px;
+  height: 26px;
+  border-radius: 13px;
+  background: radial-gradient(circle 11px at 13px 50%, #fff 10px, #0000 11px) #c9cfcb;
+  transition: background-position 0.15s;
+}
+#labs .lab[aria-checked='true']::after {
+  background: radial-gradient(circle 11px at 31px 50%, #fff 10px, #0000 11px) var(--accent);
+}
+#labstabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 0 10px;
+  padding: 3px;
+  border-radius: 10px;
+  background: #eef1ef;
+}
+#labstabs[hidden] {
+  display: none;
+}
+#labstabs [role='tab'] {
+  flex: 1;
+  min-height: 44px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--sub);
+}
+#labstabs [role='tab'][aria-selected='true'] {
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 1px 3px #0002;
+}
+#labs .dbg-section {
+  margin: 14px 0 2px;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+#labs .dbg-note {
+  margin: 2px 0 4px;
+  color: var(--sub);
+  font-size: 12px;
+}
+#labs .dbg-action {
+  min-height: 40px;
+  margin: 6px 0;
+  padding: 6px 14px;
+  border: 1px solid #0003;
+  border-radius: 10px;
+  background: #fff;
+  font: inherit;
+  font-weight: 600;
+  color: var(--ink);
+}
+#labs .dbg-action[hidden] {
+  display: none;
+}
+#labs .lab[aria-disabled='true'] {
+  opacity: 0.45;
+}
+#labs .lab:focus-visible,
+.app-dialog-button:focus-visible,
+#themes .theme-opt:has(input:focus-visible) {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+.app-dialog-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 8px 18px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: none;
+}
+.app-dialog-button--quiet {
+  background: #fff;
+  border-color: var(--line);
+  color: var(--accent);
+}
+.app-dialog-button:disabled {
+  opacity: 0.55;
+}
+:is(#labs, #themes) .app-dialog-button {
+  margin-top: 12px;
+}
+#themesnote {
+  margin: 0 0 10px;
+  color: var(--sub);
+}
+#themes .theme-set {
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+}
+#themes legend {
+  padding: 0;
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 600;
+}
+#themes .theme-opts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+/* One preset: a swatch of its background, main road and park colours over its name. */
+#themes .theme-opt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 8px 4px;
+  border: 2px solid #0000001a;
+  border-radius: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+#themes .theme-opt:has(input:checked) {
+  border-color: var(--accent);
+  background: #edf7ef;
+}
+#themes .theme-opt input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+#themes .swatch {
+  width: 100%;
+  height: 36px;
+  border-radius: 8px;
+  background:
+    linear-gradient(var(--road), var(--road)) 0 55% / 100% 7px no-repeat,
+    linear-gradient(var(--road), var(--road)) 62% 0 / 6px 100% no-repeat,
+    linear-gradient(var(--park), var(--park)) 92% 18% / 24% 28% no-repeat,
+    var(--bg);
+  box-shadow: inset 0 0 0 1px #0000001a;
+}
+#about h3 {
+  margin: 14px 0 4px;
+  font-size: 14px;
+  color: var(--accent);
+}
+#about .about-name {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+#about .about-ver {
+  color: var(--sub);
+  font-size: 12px;
+  margin-left: 6px;
+}
+#about .about-links {
+  margin: 4px 0;
+  padding-left: 20px;
+}
+#about .about-links li {
+  margin: 4px 0;
+}
+#about a {
+  color: var(--accent);
+}
+#about .app-dialog-button {
+  margin-top: 10px;
+}
+#about .about-scope {
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: #eef6f0;
+}
+#aboutbtn {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: none;
+  font-size: 15px;
+  padding: 8px 14px;
+  color: var(--ink);
+  text-align: left;
+  border-radius: 10px;
+}
+
+/* Nearby boarding sides (issue #6): map-first hint only; no modal or list. */
+
+/* debug menu (dev / ?debug) */
+#dbg-panel {
+  position: fixed;
+  left: 8px;
+  top: 76px;
+  z-index: 60;
+  width: min(330px, calc(100vw - 72px));
+  max-height: min(52vh, calc(100vh - 150px));
+  overflow: auto;
+  background: #fffffff2;
+  border: 1px solid #0003;
+  border-radius: 12px;
+  padding: 8px 12px 12px;
+  box-shadow: 0 4px 18px #0004;
+  font-size: 12px;
+  color: #183d33;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+#dbg-panel .dbg-head {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 2px;
+}
+#dbg-panel .dbg-head b {
+  flex: 1;
+  font-size: 13px;
+}
+#dbg-panel .dbg-head button {
+  font: inherit;
+  padding: 3px 9px;
+  border-radius: 8px;
+  border: 1px solid #0003;
+  background: #fff;
+}
+#dbg-panel h4 {
+  margin: 10px 0 2px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #146d50;
+}
+#dbg-panel .dbg-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 8px;
+  margin: 5px 0;
+}
+#dbg-panel .dbg-row output {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+#dbg-panel .dbg-row input {
+  grid-column: 1/3;
+  width: 100%;
+  margin: 2px 0 0;
+}
+#dbg-panel {
+  transition: opacity 0.12s;
+}
+#dbg-panel.peek {
+  opacity: 0.18;
+}
+
+/* Arrival cards are buttons: keep the card look, but give keyboard users a visible focus ring. */
+button.bus {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  width: 100%;
+  appearance: none;
+}
+.bus[aria-busy='true'] {
+  position: relative;
+  overflow: hidden;
+  border-color: var(--c, #146d50);
+}
+.bus[aria-busy='true']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(110deg, transparent 18%, #146d5038 50%, transparent 82%);
+  animation: route-card-wave 0.8s ease-in-out infinite;
+}
+@keyframes route-card-wave {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bus[aria-busy='true']::after {
+    animation: none;
+    background: #146d501c;
+  }
+}
+button.bus:focus-visible {
+  outline: 3px solid var(--c);
+  outline-offset: -3px;
+}
+button.bus.soon:focus-visible {
+  outline-color: #fff;
+}
+
+/* Route map overlay (issue #45): approximation caption follows the sheet edge; only context/selected name pills. */
+/* Rides just above the route sheet (main.ts sets bottom, and right in the side-sheet layout). */
+#route-recenter {
+  position: fixed;
+  right: calc(12px + env(safe-area-inset-right));
+  z-index: 45;
+}
+#route-place-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(18px + env(safe-area-inset-bottom) + var(--jb));
+  transform: translateX(-50%);
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  padding: 4px 6px 4px 12px;
+  border-radius: 10px;
+  background: #183d33;
+  color: #fff;
+  font-size: 13px;
+  box-shadow: 0 2px 10px #0004;
+}
+#route-place-open {
+  flex: none;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: #fff;
+  color: #183d33;
+  font: inherit;
+  font-weight: 800;
+}
+
+#routecaption {
+  position: fixed;
+  left: calc(12px + env(safe-area-inset-left));
+  z-index: 22;
+  max-width: min(calc(100vw - 88px), 280px);
+  background: #fffffff0;
+  color: #183d33;
+  border: 1px solid #d7e7db;
+  border-radius: 9px;
+  padding: 5px 9px;
+  font-size: 10px;
+  line-height: 1.3;
+  font-weight: 700;
+  box-shadow: 0 1px 6px #0003;
+  pointer-events: none;
+}
+.rt-pill-anchor {
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+/* The same dots as the rt-context / rt-selected map layers: outer size = 2 * (radius + stroke). */
+.rt-stop-top {
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: var(--p);
+  box-shadow: 0 0 3px #0005;
+  pointer-events: none;
+  z-index: 3;
+}
+.rt-stop-top.sel {
+  width: 24px;
+  height: 24px;
+}
+.rt-stop-top.loop {
+  border-radius: 0;
+}
+.rt-pill {
+  display: block;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  pointer-events: none;
+  box-shadow: 0 1px 5px #0004;
+}
+.rt-pill.ctx {
+  background: #fff;
+  color: var(--p, #146d50);
+  border: 2px solid var(--p, #146d50);
+}
+.rt-pill.sel {
+  background: var(--p, #c7703a);
+  color: #fff;
+  border-color: #fff;
+  box-shadow:
+    0 0 0 2px var(--p, #c7703a),
+    0 2px 6px #0004;
+  font-size: 13px;
+}
+/* Route pills must remain opaque through half→peek; LabelLayer's --st only fades stop-view place pills. */
+.tag.rt-pill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: max-content;
+  opacity: 1;
+}
+/* Route mode: route content is hosted by the existing bottom sheet, never a dialog. */
+#route-sheet {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+#route-sheet[hidden] {
+  display: none;
+}
+#route-sheet .rd-panel {
+  position: relative;
+  padding: 2px 14px calc(6px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+#route-sheet .rd-panel.dir-0 {
+  --rd-dir: #146d50;
+  --rd-dir-tint: #dcefe5;
+}
+#route-sheet .rd-panel.dir-1 {
+  --rd-dir: #2f5f9e;
+  --rd-dir-tint: #dfe8f6;
+}
+#sheet.is-route > #title,
+#sheet.is-route > #sourcestatus,
+#sheet.is-route > #refreshstatus,
+#sheet.is-route > #banner,
+#sheet.is-route > #card-area,
+#sheet.is-route > #lanenote,
+#sheet.is-route > #tabs {
+  display: none;
+}
+#sheet.is-route #handle {
+  height: 22px;
+}
+#sheet.is-route #handle i {
+  height: 4px;
+}
+/* Header: compact, sticky and identical at every detent. */
+.rd-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  flex: none;
+  background: var(--bg, #edf7ef);
+  padding: 2px 0 4px;
+  min-width: 0;
+}
+.rd-badge {
+  flex: none;
+  min-width: 54px;
+  max-width: 112px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--rd-dir, #146d50);
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0 9px;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.rd-badge-code {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rd-titles {
+  flex: 1;
+  min-width: 0;
+}
+.rd-head h2 {
+  margin: 0;
+  color: var(--rd-dir, #146d50);
+  font-size: 18px;
+  line-height: 1.2;
+  font-weight: 800;
+  /* Riders need the full destination to tell the two directions apart. */
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.rd-sub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #4e6a5d;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rd-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.rd-dirs {
+  display: flex;
+  align-items: center;
+}
+.rd-dir,
+.rd-back {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid var(--line, #d7e7db);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--rd-dir, #146d50);
+  font: inherit;
+  font-size: 18px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+}
+.rd-back {
+  font-size: 26px;
+  color: #183d33;
+  flex: none;
+  touch-action: manipulation;
+}
+.rd-dir:disabled {
+  opacity: 0.46;
+  cursor: not-allowed;
+  color: #4e6a5d;
+}
+.rd-back:focus-visible,
+.rd-dir:focus-visible,
+.rd-dir-alternative:focus-visible,
+.rd-stop:focus-visible,
+.rd-open:focus-visible,
+.rd-home:focus-visible,
+.rd-info summary:focus-visible,
+.rd-detent:focus-visible {
+  outline: 3px solid var(--rd-dir, #146d50);
+  outline-offset: 2px;
+}
+/* Notices are ordered with the direction match first; peek uses the pinned card. */
+.rd-notices {
+  flex: none;
+  display: grid;
+  gap: 3px;
+}
+.rd-note {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #4e6a5d;
+}
+.rd-note.branch {
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: #fbf1e4;
+  color: #6b3d12;
+}
+/* Peek card: selection, context, direction match, or a prompt. */
+.rd-pin {
+  display: none;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 5px 7px 5px 10px;
+  border: 1px solid var(--line, #d7e7db);
+  border-left: 4px solid var(--rd-dir, #146d50);
+  border-radius: 10px;
+  background: #fff;
+}
+.rd-pin-empty {
+  display: none;
+  border-left-color: #9bb3a6;
+  padding: 5px 9px;
+  font-size: 11px;
+  line-height: 1.3;
+  color: #4e6a5d;
+}
+.rd-pin-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.rd-pin-main b {
+  font-size: 15px;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rd-pin > .rd-eta,
+.rd-pin-status {
+  flex: none;
+  max-width: 45%;
+  overflow-wrap: anywhere;
+}
+.rd-pin-status {
+  color: #4e6a5d;
+  font-size: 12px;
+  text-align: right;
+}
+.rd-pin-main span {
+  font-size: 10px;
+  line-height: 1.2;
+  color: #4e6a5d;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Wheel/keyboard can scroll either list. Only a full sheet accepts a native finger scroll. */
+.rd-head,
+.rd-pin {
+  touch-action: none;
+}
+#sheet.is-route:not(.is-full) .rd-stops {
+  touch-action: none;
+}
+/* At the top, native scroll may start toward later rows. Pulling downward belongs to the sheet. */
+#sheet.is-route.is-full .rd-stops[data-at-top] {
+  touch-action: pan-down;
+}
+.rd-stops-head {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.2;
+  color: #4e6a5d;
+}
+.rd-arrival-caption {
+  font-size: 0.92em;
+  font-weight: 400;
+  text-align: right;
+}
+.rd-arrivals-stale {
+  padding: 3px 0;
+}
+.rd-fallback {
+  padding: 3px 0;
+}
+.rd-arrival-retry {
+  min-height: 32px;
+  border: 0;
+  border-radius: 7px;
+  padding: 0 8px;
+  color: inherit;
+  background: #fff;
+  font: inherit;
+  font-weight: 800;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.rd-arrival-retry:focus-visible {
+  outline: 3px solid var(--rd-dir, #146d50);
+  outline-offset: 2px;
+}
+#sheet.is-route-loading {
+  height: 50dvh !important;
+  z-index: 91;
+}
+#sheet.is-route-loading #handle {
+  visibility: hidden;
+}
+.rd-loading-stops {
+  display: grid;
+  gap: 4px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.rd-skeleton {
+  display: block;
+  border-radius: 6px;
+  background-color: #cdd8d2;
+  background-image: linear-gradient(100deg, transparent 30%, #ffffff80 50%, transparent 70%);
+  background-size: 220% 100%;
+  animation: rd-shimmer 1.4s linear infinite;
+}
+.rd-badge.rd-skeleton {
+  background-color: #cdd8d2;
+}
+.rd-row-skeleton {
+  min-height: 12px;
+}
+.rd-sub-skeleton {
+  width: 35%;
+  height: 10px;
+  margin-top: 4px;
+}
+.rd-eta-skeleton {
+  width: 3ch;
+  height: 0.8em;
+}
+@keyframes rd-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rd-skeleton {
+    animation: none;
+    background-image: none;
+  }
+}
+
+.rd-stops {
+  display: block;
+  margin: 0;
+  padding: 0 2px 2px 0;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+}
+.rd-stop-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.rd-li {
+  list-style: none;
+  min-width: 0;
+}
+.rd-stop {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid #e0eee1;
+  border-radius: 9px;
+  background: #ffffffd9;
+  color: #183d33;
+  min-height: 44px;
+  padding: 4px 8px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.rd-stop:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.rd-rail {
+  flex: none;
+  width: 22px;
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+}
+.rd-rail::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--rd-dir, #146d50);
+  border-radius: 50%;
+  background: var(--bg, #edf7ef);
+  box-sizing: border-box;
+}
+.rd-rail.terminal::before {
+  border-radius: 2px;
+}
+.rd-rail.missing::before {
+  border-style: dashed;
+  border-color: #5f766c;
+}
+/* The loop after the last stop is listed with the other direction: its dots take that direction's colour. */
+.rd-rail.dir-0::before {
+  border-color: #146d50;
+}
+.rd-rail.dir-1::before {
+  border-color: #2f5f9e;
+}
+.rd-li.before .rd-rail::before {
+  border-color: color-mix(in srgb, var(--rd-dir, #146d50) 55%, #fff);
+}
+.rd-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.rd-name {
+  font-size: 15px;
+  line-height: 1.25;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.rd-next-bus {
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: #8f3b0a;
+}
+.rd-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-top: 1px;
+}
+.rd-tag {
+  flex: none;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1.2;
+  padding: 2px 5px;
+  border-radius: 6px;
+  background: #f1e5bd;
+  color: #6b521a;
+}
+.rd-tag.missing {
+  background: #efe9e7;
+  color: #6b5b54;
+}
+.rd-tag.ctx-tag {
+  background: var(--rd-dir-tint, #dcefe5);
+  color: #183d33;
+}
+.rd-tag.sel-tag {
+  background: #f8e3d2;
+  color: #71380f;
+}
+.rd-trail {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+}
+.rd-eta {
+  font-size: 12px;
+  font-weight: 600;
+  color: #4e6a5d;
+  text-align: right;
+}
+.rd-eta.major {
+  font-size: 20px;
+  color: #183d33;
+}
+.rd-eta.arriving,
+.rd-eta.skipped {
+  font-size: 11px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: #e7ece9;
+  color: #4e6a5d;
+}
+.rd-eta.arriving.major {
+  font-size: 14px;
+  font-weight: 800;
+  background: var(--rd-dir-tint, #dcefe5);
+  color: #183d33;
+}
+.rd-eta.aging,
+.rd-expand-eta.aging {
+  opacity: 0.6;
+}
+.rd-li.skipped:not(.ctx) .rd-name {
+  color: #4e6a5d;
+}
+.rd-li.ctx .rd-stop {
+  background: var(--rd-dir, #146d50);
+  border-color: var(--rd-dir, #146d50);
+  color: #fff;
+}
+.rd-li.ctx .rd-name {
+  font-size: 16px;
+  font-weight: 800;
+}
+.rd-li.ctx .rd-eta,
+.rd-li.ctx .rd-eta.major {
+  color: #fff;
+}
+.rd-li.ctx .rd-tag {
+  background: #fff;
+  color: #183d33;
+}
+.rd-li.ctx .rd-rail::before {
+  border-color: #fff;
+  background: var(--rd-dir, #146d50);
+  box-shadow: 0 0 0 2px #fff;
+}
+.rd-li.sel .rd-stop {
+  background: #fff6ec;
+  border-color: #c7703a;
+  box-shadow: inset 4px 0 0 #c7703a;
+}
+.rd-li.sel .rd-name {
+  font-size: 17px;
+  font-weight: 800;
+}
+.rd-li.sel .rd-rail::before {
+  width: 14px;
+  height: 14px;
+  background: #c7703a;
+  border-color: #fff;
+  box-shadow: 0 0 0 2px #c7703a;
+}
+.rd-li.ctx.sel .rd-stop {
+  background: #fff6ec;
+  border-color: #c7703a;
+  color: #183d33;
+  box-shadow: inset 4px 0 0 #c7703a;
+}
+.rd-li.ctx.sel .rd-name,
+.rd-li.ctx.sel .rd-eta,
+.rd-li.ctx.sel .rd-eta.major {
+  color: #183d33;
+}
+.rd-li.ctx .rd-eta.arriving,
+.rd-li.ctx.sel .rd-eta.arriving {
+  color: #183d33;
+}
+.rd-li.ctx .rd-eta.skipped,
+.rd-li.ctx.sel .rd-eta.skipped {
+  color: #4e6a5d;
+}
+.rd-li.ctx.sel .rd-tag {
+  background: #fff;
+  color: #183d33;
+}
+.rd-li.ctx.sel .rd-tag.ctx-tag {
+  background: var(--rd-dir-tint, #dcefe5);
+  color: #183d33;
+}
+.rd-li.ctx.sel .rd-tag.sel-tag {
+  background: #f8e3d2;
+  color: #71380f;
+}
+.rd-li.ctx.sel .rd-tag.terminal-tag {
+  background: #f1e5bd;
+  color: #6b521a;
+}
+.rd-li.before:not(.sel) .rd-name {
+  color: #4e6a5d;
+}
+.rd-li.before:not(.sel) .rd-stop {
+  background: #edf3ef;
+}
+.rd-li.no-location .rd-stop {
+  border-style: dashed;
+}
+.rd-no-sequence {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex: none;
+}
+.rd-empty {
+  margin: 0;
+  color: #4e6a5d;
+  font-size: 11px;
+  line-height: 1.25;
+  min-width: 0;
+}
+.rd-dir-alternative {
+  min-height: 44px;
+  min-width: 44px;
+  border: 0;
+  border-radius: 8px;
+  padding: 4px 8px;
+  background: var(--rd-dir, #146d50);
+  color: #fff;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+/* Expanded selected occurrence: one row at a time, actions are 44 px. */
+.rd-expand {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 8px 7px 38px;
+  border: 1px solid #e0c6b4;
+  border-top: 0;
+  border-radius: 0 0 9px 9px;
+  background: #fffaf4;
+}
+.rd-expand-meta {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.3;
+  color: #5a4638;
+}
+.rd-expand-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.rd-open,
+.rd-home,
+.rr-problem button {
+  min-height: 44px;
+  border-radius: 9px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 0 11px;
+  cursor: pointer;
+}
+.rd-open {
+  border: 0;
+  background: var(--rd-dir, #146d50);
+  color: #fff;
+}
+.rd-home {
+  border: 1px solid #c7703a;
+  background: #fff;
+  color: #71380f;
+}
+/* Journey mode (#343): a plain bell turns the get-off alert on and off; outline when off, filled when on. */
+.rr-bell {
+  width: 44px;
+  min-height: 44px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid #c7703a;
+  border-radius: 9px;
+  background: #fff;
+  color: #9d5426;
+  cursor: pointer;
+}
+.rr-bell[aria-pressed='true'] {
+  background: #fff1da;
+  border-color: #9d5426;
+  border-width: 2px;
+}
+.rr-bell:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.rr-bell-slot {
+  display: contents;
+}
+/* Bell on every row (review variant): at the row's right edge, the arrival time moved clear of it. */
+.rd-li.rr-has-bell {
+  position: relative;
+}
+.rd-li.rr-has-bell > .rd-stop {
+  padding-right: 52px;
+}
+.rd-li.rr-has-bell > .rr-bell-slot > .rr-bell {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  border: 0;
+  background: transparent;
+}
+.rd-li.rr-has-bell > .rr-bell-slot > .rr-bell[aria-pressed='true'] {
+  background: transparent;
+}
+/* What the bell does, and anything the rider must decide, on its own line under the row's actions. */
+.rr-inline {
+  flex-basis: 100%;
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+}
+.rd-li > .rr-inline {
+  padding: 4px 8px 6px 26px;
+}
+.rr-caption {
+  font-size: 11px;
+  line-height: 1.3;
+  color: #5a4638;
+}
+.rr-problem {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  font-size: 13px;
+  color: #3c2a1d;
+}
+.rr-problem p {
+  margin: 0;
+}
+.rr-problem .rr-note {
+  font-size: 11px;
+  color: #5a4638;
+}
+.rr-problem label {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+}
+.rr-problem select {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+}
+.rr-problem button {
+  border: 1px solid #9d5426;
+  background: #9d5426;
+  color: #fff;
+}
+.rr-problem button:disabled {
+  opacity: 0.5;
+}
+.rd-open:disabled,
+.rd-home:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+/* Route info disclosure at the list end; closed by default. */
+.rd-info-wrap {
+  margin-top: 4px;
+}
+.rd-info {
+  border: 1px solid #d7e7db;
+  border-radius: 9px;
+  background: #ffffffb8;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #4e6a5d;
+}
+.rd-info summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #183d33;
+  cursor: pointer;
+  list-style: none;
+}
+.rd-info summary::-webkit-details-marker {
+  display: none;
+}
+.rd-info summary::after {
+  content: '▸';
+  margin-left: auto;
+  font-size: 13px;
+  line-height: 1;
+  color: #4e6a5d;
+}
+.rd-info[open] summary::after {
+  content: '▾';
+}
+.rd-info-body {
+  padding: 0 10px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rd-service {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 2px;
+  margin: 0;
+  padding: 7px 8px;
+  border-radius: 8px;
+  background: #f5faf6;
+}
+.rd-service > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.rd-service dt {
+  color: #4e6a5d;
+}
+.rd-service dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  color: #183d33;
+}
+.rd-note.source-note {
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #f5faf6;
+  color: #4e6a5d;
+}
+.rd-note-label {
+  color: #183d33;
+}
+.rd-variants {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #4e6a5d;
+}
+.rd-variants b {
+  color: #183d33;
+}
+.rd-note.detail-branch {
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #fbf1e4;
+  color: #6b3d12;
+}
+/* Always-visible truth strip: approximate geometry + source scope (full at full height, compact below). */
+.rd-truth {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding-top: 2px;
+  border-top: 1px solid #d7e7db;
+  min-width: 0;
+}
+.rd-truth .rd-note {
+  font-size: 10px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.rd-truth .rd-truth-approx,
+.rd-truth .rd-truth-scope {
+  display: block;
+}
+.rd-truth .rd-truth-combined {
+  display: none;
+}
+#sheet.is-route.is-full .rd-truth .rd-truth-approx {
+  display: block;
+}
+#sheet.is-route.is-full .rd-truth .rd-truth-scope {
+  display: block;
+}
+#sheet.is-route.is-full .rd-truth .rd-truth-combined {
+  display: none;
+}
+#sheet.is-route:not(.is-full) .rd-truth .rd-truth-approx,
+#sheet.is-route:not(.is-full) .rd-truth .rd-truth-scope {
+  display: none;
+}
+#sheet.is-route:not(.is-full) .rd-truth .rd-truth-combined {
+  display: block;
+}
+/* Peek: header + pinned card + truth only. The list and notices stay in the DOM for Back/focus. */
+#sheet.is-route.is-peek .rd-panel {
+  padding-bottom: calc(2px + env(safe-area-inset-bottom));
+}
+#sheet.is-route.is-peek #handle {
+  height: 18px;
+}
+#sheet.is-route.is-peek .rd-head {
+  padding: 0;
+}
+#sheet.is-route.is-peek .rd-badge {
+  min-width: 54px;
+  height: 40px;
+  font-size: 15px;
+  padding: 0 6px;
+}
+#sheet.is-route.is-peek .rd-head h2 {
+  font-size: 14px;
+}
+#sheet.is-route.is-peek .rd-sub {
+  font-size: 10px;
+}
+#sheet.is-route.is-peek .rd-dir,
+#sheet.is-route.is-peek .rd-back {
+  height: 44px;
+  min-height: 44px;
+  width: 44px;
+  min-width: 44px;
+}
+#sheet.is-route.is-peek .rd-notices,
+#sheet.is-route.is-peek .rd-stops-head,
+#sheet.is-route.is-peek .rd-stops {
+  display: none;
+}
+#sheet.is-route.is-peek .rd-pin,
+#sheet.is-route.is-peek .rd-pin-empty {
+  display: flex;
+}
+#sheet.is-route.is-peek .rd-panel:not(:has(.rd-pin[data-occurrence])) .rd-notices:has(.rd-fallback) {
+  display: grid;
+}
+#sheet.is-route.is-peek .rd-notices:has(.rd-fallback) > :not(.rd-fallback) {
+  display: none;
+}
+#sheet.is-route.is-peek .rd-truth {
+  padding-top: 1px;
+}
+#sheet.is-route.is-peek .rd-truth .rd-note {
+  font-size: 9px;
+  line-height: 1.2;
+}
+#sheet.is-route.is-peek .rd-truth .rd-truth-approx,
+#sheet.is-route.is-peek .rd-truth .rd-truth-scope {
+  display: none;
+}
+#sheet.is-route.is-peek .rd-truth .rd-truth-combined {
+  display: block;
+}
+#sheet.is-route.is-peek .rd-pin {
+  min-height: 40px;
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+#sheet.is-route.is-peek .rd-pin-main b {
+  font-size: 13px;
+}
+/* The detent buttons are visually hidden until focused so keyboard users can see and use them. */
+.rd-detents:focus-within {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: calc(8px + env(safe-area-inset-bottom));
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 4px;
+  clip: auto;
+  overflow: visible;
+  white-space: normal;
+  display: flex;
+  gap: 4px;
+  background: #fff;
+  border: 1px solid #c9ddd5;
+  border-radius: 10px;
+  box-shadow: 0 2px 12px #0003;
+  z-index: 8;
+}
+.rd-detents:focus-within .rd-detent {
+  flex: 1;
+  min-height: 44px;
+  border: 1px solid #c9ddd5;
+  border-radius: 8px;
+  background: #f5faf6;
+  color: #183d33;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 6px;
+  cursor: pointer;
+}
+#title #stopback {
+  box-sizing: border-box;
+  flex: none;
+  display: block;
+  width: 44px;
+  max-width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 22px;
+  background: var(--tint);
+  color: var(--c);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 44px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transform: translateY(-5px);
+}
+#title #stopback[hidden] {
+  display: none;
+}
+#title #stopback:focus-visible {
+  outline: 3px solid var(--c, #146d50);
+  outline-offset: 2px;
+}
+/* Selected boarding side remains visible when the map is in peek mode. A marker sits inside `.maplibregl-canvas-container`, before the
+   lane chevron and bus canvases, so without a z-index they paint over it; 3 is the selected direction pill's (`.tagwrap`). */
+.peek-stop-anchor {
+  pointer-events: none;
+  z-index: 3;
+}
+.peek-stop {
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  color: var(--p);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.peek-stop-label {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--p);
+  border: 2px solid #fff;
+  border-radius: 11px;
+  padding: 4px 9px;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.15;
+  box-shadow: 0 1px 6px #0006;
+}
+.peek-stop-dot {
+  width: 13px;
+  height: 13px;
+  margin-top: -1px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: var(--p);
+  box-shadow: 0 1px 5px #0008;
+}
+
+/* Home stop: one saved physical boarding side; the star sets or clears it. */
+#savestop {
+  width: 44px; /* a 44 px target like the rest of the title row (#10, #385) */
+  height: 44px;
+  padding: 0;
+  font-size: 23px;
+  line-height: 1;
+  color: var(--c);
+  background: none;
+  border: 0;
+  flex: none;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transform: translateY(-5px);
+}
+#savestop[aria-pressed='true'] {
+  color: #b47600;
+}
+#savestop:focus-visible {
+  outline: 3px solid var(--c);
+  outline-offset: -3px;
+}
+
+/* Language selector (issue #9): visible in the map/stop header, and in the route-detail and about dialogs. */
+/* The language switch lives in the ⋯ menu; the route-detail and about dialogs keep their own. */
+.rd-lang:focus-visible,
+.about-lang:focus-visible {
+  outline: 3px solid var(--c, #146d50);
+  outline-offset: 2px;
+}
+.rd-lang {
+  border: 1px solid var(--line, #e0eee1);
+  background: #fff;
+  color: var(--c, #146d50);
+  border-radius: 9px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  flex: none;
+}
+#about form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+}
+/* Inline SVG icons (ui/icons.ts) sit on the text's centre line, as the glyphs they replace did. */
+svg.icon {
+  vertical-align: -0.125em;
+  flex-shrink: 0;
+}
+
+/* Map-first nearby + home hint: one dismissible card under the search box; never a modal. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+#maphint {
+  margin-top: 6px;
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  background: #fff;
+  border-radius: 14px;
+  box-shadow: 0 4px 18px #0003;
+  padding: 10px 6px 10px 14px;
+}
+#maphint[hidden] {
+  display: none;
+}
+#maphint .hint-body {
+  flex: 1;
+  min-width: 0;
+}
+#maphint p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  font-weight: 600;
+}
+#maphintaction {
+  margin-top: 8px;
+  min-height: 44px;
+  width: 100%;
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 8px 12px;
+  text-align: left;
+}
+#maphintaction[hidden] {
+  display: none;
+}
+#maphintclose {
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  background: none;
+  font-size: 16px;
+  color: var(--sub);
+}
+#locate.centered {
+  color: #fff;
+  background: #2a7fff;
+  border-color: #2a7fff;
+}
+#locate.mode3d {
+  background: #fff;
+  border-color: #2a7fff;
+}
+#locate.busy {
+  animation: youpulse 1s ease-in-out infinite;
+}
+@keyframes youpulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+.you-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #2a7fff;
+  border: 3px solid #fff;
+  box-shadow:
+    0 0 0 2px #2a7fff66,
+    0 1px 5px #0006;
+}
+
+/* Menu (⋯): one button at the top right. It sits inside the search bar and is chromeless there; as the bar slides away on the way to the stop detail view it fades into a round floating button (--bar-hide: 0 = bar showing, 1 = bar gone, set from main.ts). */
+#menubtn {
+  position: fixed;
+  z-index: 66;
+  top: calc(9px + var(--safe-top));
+  right: calc(max(10px, env(safe-area-inset-right)) + 4px); /* 4px inside the search bar's end (#top) */
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  font-size: 24px;
+  line-height: 1;
+  color: var(--sub);
+  border-radius: 22px;
+  border: 1px solid rgb(0 0 0 / calc(0.1 * var(--bar-hide, 0)));
+  background: rgb(255 255 255 / var(--bar-hide, 0));
+  box-shadow: 0 2px 10px rgb(0 0 0 / calc(0.2 * var(--bar-hide, 0)));
+  cursor: pointer;
+}
+#menubtn[hidden] {
+  display: none;
+}
+#menubtn.covered {
+  visibility: hidden;
+  pointer-events: none;
+}
+#menu {
+  position: fixed;
+  z-index: 70;
+  top: calc(60px + var(--safe-top));
+  right: 10px;
+  width: max-content;
+  max-width: calc(100vw - 20px);
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border-radius: 14px;
+  box-shadow: 0 4px 18px #0003;
+  padding: 4px;
+  overflow: hidden;
+}
+#menu[hidden] {
+  display: none;
+}
+#menu button {
+  min-height: 44px;
+  border: 0;
+  background: none;
+  text-align: left;
+  font: inherit;
+  font-size: 15px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+#menu button:active,
+#menu button:hover {
+  background: #edf7ef;
+}
+#menubtn.live::after {
+  content: '';
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid #fff;
+}
+#menu [role='menuitemcheckbox']::before {
+  content: '☐ ';
+  color: var(--sub);
+}
+#menu [role='menuitemcheckbox'][aria-checked='true']::before {
+  content: '☑ ';
+  color: var(--accent);
+}
+/* Floating action buttons, bottom right; they ride on top of the stop sheet and hide when it is full screen.
+   The web map's attribution (34px tall with its margin) sits on the zero-state sheet (--home-h), so the FABs keep clear of it there. The
+   native map's attribution is in the screen's corner under the sheet: there ◎ sits just above the sheet. */
+#fabs {
+  position: fixed;
+  right: 12px;
+  bottom: calc(max(var(--sheet-h, 0px), var(--home-h, 0px) + 34px) + 14px + env(safe-area-inset-bottom) + var(--jb));
+  z-index: 22;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+}
+html.native-map #fabs {
+  bottom: calc(max(var(--sheet-h, 0px), var(--home-h, 0px), env(safe-area-inset-bottom)) + 14px + var(--jb));
+}
+#fabs.covered {
+  visibility: hidden;
+  pointer-events: none;
+} /* opacity is driven by the sheet height (main.ts); hidden once fully faded */
+.fab {
+  width: 48px;
+  height: 48px;
+  border-radius: 24px;
+  border: 1px solid #0000001a;
+  background: #fff;
+  color: var(--accent);
+  font-size: 24px;
+  line-height: 1;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 2px 10px #0003;
+}
+.fab:active {
+  background: #edf7ef;
+}
+.fab[hidden] {
+  display: none;
+}
+#compass svg {
+  transition: transform 0.08s linear;
+}
+/* A focus move after a touch (focus.ts focusQuietly): no ring until a key is pressed. */
+.quiet-focus:focus-visible {
+  outline: none !important;
+}
+#menubtn:focus-visible,
+.fab:focus-visible,
+#menu button:focus-visible,
+#maphint button:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+/* Compass: top right under the search bar (--compass-top is set from the layout), shown on a rotated free map and as the orientation toggle in the stop view. */
+#compass {
+  position: fixed;
+  right: 12px;
+  top: var(--compass-top, 76px);
+  z-index: 24;
+}
+/* Stop view: the button is a 3D dial lying on the map's ground plane (ui/compass-dial). The shadows sit on the untransformed button, so they give the tipped disc an edge. */
+#compass .dial {
+  display: none;
+}
+#compass.c3d {
+  width: 68px;
+  height: 68px;
+  right: 6px;
+  background: transparent;
+  border: 0;
+  border-radius: 34px;
+  box-shadow: none;
+  filter: drop-shadow(0 3px 0 #7f9a8d) drop-shadow(0 3px 4px #0004);
+}
+#compass.c3d .needle {
+  display: none;
+}
+#compass.c3d .dial {
+  display: block;
+  width: 66px;
+  height: 66px;
+}
+#compass .dial svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transition: none;
+}
+#compass .dial .face {
+  fill: #fff;
+  stroke: #0003;
+  stroke-width: 1;
+}
+#compass .dial .ring {
+  fill: none;
+  stroke: #0000001f;
+}
+#compass .dial .north {
+  fill: #d1344f;
+}
+#compass .dial .south {
+  fill: #9aa8a0;
+}
+#compass .dial text {
+  fill: var(--ink);
+  font:
+    800 13px/1 system-ui,
+    sans-serif;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+#compass .dial text.n {
+  fill: #d1344f;
+  font-size: 15px;
+}
+
+/* Narrow screens and browser zoom: wrap controls instead of overlapping them. */
+@media (max-width: 420px) {
+  #top {
+    left: 6px;
+    right: 6px;
+  }
+  #searchbox {
+    gap: 2px;
+    padding-left: 10px;
+  }
+  #direction {
+    font-size: 12px;
+  }
+}
+@media (min-width: 261px) and (max-width: 360px) {
+  /* Give the stop name its own row when the boarding-side controls have little room. */
+  #sheet:not(.is-peek, .is-route) #title {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) repeat(5, auto);
+  }
+  #sheet:not(.is-peek) #title .titletext {
+    display: contents;
+  }
+  #sheet:not(.is-peek) #pname {
+    grid-column: 1 / -1;
+  }
+  #sheet:not(.is-peek) #title button {
+    transform: none;
+  }
+}
+@media (max-width: 380px), (max-height: 660px) {
+  #sheet.is-route #route-sheet .rd-panel {
+    padding: 1px 9px calc(4px + env(safe-area-inset-bottom));
+    gap: 3px;
+  }
+  #sheet.is-route #route-sheet .rd-head {
+    padding-bottom: 1px;
+    gap: 6px;
+  }
+  #sheet.is-route #route-sheet .rd-badge {
+    min-width: 54px;
+    height: 40px;
+    font-size: 15px;
+    padding: 0 7px;
+  }
+  #sheet.is-route #route-sheet .rd-truth .rd-note {
+    font-size: 9px;
+    line-height: 1.2;
+  }
+  #sheet.is-route #route-sheet .rd-truth .rd-truth-approx,
+  #sheet.is-route #route-sheet .rd-truth .rd-truth-scope {
+    display: none;
+  }
+  #sheet.is-route #route-sheet .rd-truth .rd-truth-combined {
+    display: block;
+  }
+  #sheet.is-route.is-full #route-sheet .rd-truth .rd-truth-approx,
+  #sheet.is-route.is-full #route-sheet .rd-truth .rd-truth-scope {
+    display: none;
+  }
+  #sheet.is-route.is-full #route-sheet .rd-truth .rd-truth-combined {
+    display: block;
+  }
+  #sheet.is-route #route-sheet .rd-head h2 {
+    font-size: 15px;
+  }
+  #sheet.is-route #route-sheet .rd-sub {
+    font-size: 10px;
+    margin-top: 1px;
+  }
+  #sheet.is-route #route-sheet .rd-note {
+    font-size: 10px;
+    line-height: 1.3;
+  }
+  #sheet.is-route #route-sheet .rd-stops-head {
+    margin: 0;
+    font-size: 10px;
+  }
+  #sheet.is-route #route-sheet .rd-stop-list {
+    gap: 3px;
+  }
+}
+@media (max-height: 420px) and (min-width: 480px) {
+  /* Short landscape: a side sheet leaves a visible map column. */
+  #sheet.is-route {
+    left: 38%;
+    border-radius: 20px 0 0 0;
+    padding-left: 0;
+  }
+  #sheet.is-route #handle {
+    height: 18px;
+  }
+}
+@media (max-height: 420px) {
+  #sheet.is-route #route-sheet .rd-panel {
+    padding: 1px 7px calc(3px + env(safe-area-inset-bottom));
+    gap: 2px;
+  }
+  #sheet.is-route #route-sheet .rd-head {
+    padding: 0;
+    gap: 3px;
+  }
+  #sheet.is-route #route-sheet .rd-badge {
+    min-width: 54px;
+    height: 40px;
+    font-size: 13px;
+    padding: 0 5px;
+    border-radius: 8px;
+  }
+  #sheet.is-route #route-sheet .rd-badge-code {
+    font-size: 12px;
+    line-height: 1.05;
+  }
+  #sheet.is-route #route-sheet .rd-head h2 {
+    font-size: 13px;
+    line-height: 1.1;
+  }
+  #sheet.is-route #route-sheet .rd-sub {
+    font-size: 9px;
+    line-height: 1.1;
+    margin-top: 0;
+  }
+  #sheet.is-route #route-sheet .rd-dir,
+  #sheet.is-route #route-sheet .rd-back {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    font-size: 16px;
+  }
+  #sheet.is-route #route-sheet .rd-note {
+    font-size: 9px;
+    line-height: 1.25;
+    padding: 1px 4px;
+  }
+  #sheet.is-route #route-sheet .rd-info .rd-note {
+    font-size: 9px;
+    line-height: 1.3;
+  }
+  #sheet.is-route #route-sheet .rd-stops-head {
+    font-size: 9px;
+    margin: 0;
+  }
+  #sheet.is-route #route-sheet .rd-stop-list {
+    gap: 2px;
+  }
+  #sheet.is-route #route-sheet .rd-stop {
+    min-height: 32px;
+    padding: 1px 5px;
+    gap: 4px;
+  }
+  /* Primary route actions keep a ≥44px hit area under compact visuals: an invisible ::before
+     expander (the .tag::before idiom). Each row is its own stacking context so its expander never
+     wins over its own row at the centre; the modest overlap between adjacent rows resolves to the
+     later row, and .rd-expand/.rd-info-wrap stay above the expander they belong to. */
+  #sheet.is-route #route-sheet .rd-li {
+    position: relative;
+    isolation: isolate;
+  }
+  #sheet.is-route #route-sheet .rd-stop {
+    position: relative;
+  }
+  #sheet.is-route #route-sheet .rd-stop::before {
+    content: '';
+    position: absolute;
+    inset: -6px -4px;
+  }
+  #sheet.is-route #route-sheet .rd-expand {
+    position: relative;
+  }
+  #sheet.is-route #route-sheet .rd-info-wrap {
+    position: relative;
+    z-index: 1;
+  }
+  #sheet.is-route #route-sheet .rd-name {
+    font-size: 12px;
+    line-height: 1.15;
+    -webkit-line-clamp: 1;
+  }
+  #sheet.is-route #route-sheet .rd-rail {
+    width: 16px;
+  }
+  #sheet.is-route #route-sheet .rd-rail::before {
+    width: 8px;
+    height: 8px;
+  }
+  #sheet.is-route #route-sheet .rd-tag {
+    font-size: 7px;
+    padding: 1px 3px;
+  }
+  #sheet.is-route #route-sheet .rd-truth .rd-note {
+    font-size: 9px;
+    line-height: 1.2;
+  }
+  #sheet.is-route #route-sheet .rd-truth .rd-truth-approx,
+  #sheet.is-route #route-sheet .rd-truth .rd-truth-scope {
+    display: none;
+  }
+  #sheet.is-route #route-sheet .rd-truth .rd-truth-combined {
+    display: block;
+  }
+  #sheet.is-route.is-full #route-sheet .rd-truth .rd-truth-approx,
+  #sheet.is-route.is-full #route-sheet .rd-truth .rd-truth-scope {
+    display: none;
+  }
+  #sheet.is-route.is-full #route-sheet .rd-truth .rd-truth-combined {
+    display: block;
+  }
+  #sheet.is-route.is-peek .rd-badge {
+    min-width: 54px;
+    height: 40px;
+    font-size: 12px;
+  }
+  #sheet.is-route.is-peek .rd-dir,
+  #sheet.is-route.is-peek .rd-back {
+    height: 44px;
+    min-height: 44px;
+    width: 44px;
+    min-width: 44px;
+  }
+  #sheet.is-route.is-peek .rd-head h2 {
+    font-size: 12px;
+  }
+  #sheet.is-route.is-peek .rd-sub:not([role='status']) {
+    display: none;
+  }
+  #sheet.is-route.is-peek #route-sheet .rd-pin-main b {
+    white-space: normal;
+    line-height: 1.1;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+}
+@media (max-width: 300px) {
+  #sheet.is-route #route-sheet .rd-note {
+    font-size: 8px;
+    line-height: 1.15;
+    padding: 1px 3px;
+  }
+  #sheet.is-route #route-sheet .rd-stops-head {
+    font-size: 9px;
+    margin: 0;
+  }
+}
+@media (max-width: 479px) and (max-height: 420px) {
+  #sheet.is-route #handle {
+    height: 14px;
+  }
+  #sheet.is-route #route-sheet .rd-panel {
+    padding: 1px 4px 2px;
+    gap: 1px;
+  }
+  #sheet.is-route #route-sheet .rd-head {
+    display: grid;
+    grid-template-columns: auto auto 1fr auto;
+    align-items: center;
+    gap: 1px 3px;
+    padding: 0;
+  }
+  #sheet.is-route #route-sheet .rd-badge {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 54px;
+    max-width: 70px;
+    height: 40px;
+    font-size: 11px;
+    padding: 0 4px;
+  }
+  #sheet.is-route #route-sheet .rd-actions {
+    grid-column: 4;
+    grid-row: 1;
+    justify-self: end;
+    gap: 0;
+  }
+  #sheet.is-route #route-sheet .rd-dir,
+  #sheet.is-route #route-sheet .rd-back {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    font-size: 15px;
+  }
+  #sheet.is-route #route-sheet .rd-titles {
+    grid-column: 1/-1;
+    grid-row: 2;
+    min-width: 0;
+  }
+  #sheet.is-route #route-sheet .rd-head h2 {
+    font-size: 12px;
+    line-height: 1.1;
+  }
+  #sheet.is-route #route-sheet .rd-sub:not([role='status']) {
+    display: none;
+  }
+  #sheet.is-route #route-sheet .rd-note {
+    font-size: 9px;
+    line-height: 1.2;
+    padding: 0 2px;
+  }
+  #sheet.is-route #route-sheet .rd-info .rd-note {
+    font-size: 9px;
+    line-height: 1.3;
+  }
+  #sheet.is-route #route-sheet .rd-stops-head {
+    display: none;
+  }
+  #sheet.is-route #route-sheet .rd-stop {
+    min-height: 32px;
+    padding: 0 4px;
+  }
+  #sheet.is-route #route-sheet .rd-name {
+    font-size: 11px;
+  }
+  #sheet.is-route #route-sheet .rd-tags > :not(.branch-tag, .repeat-tag) {
+    display: none;
+  }
+  #sheet.is-route #route-sheet .rd-tags:not(:has(.branch-tag, .repeat-tag)) {
+    display: none;
+  }
+  #sheet.is-route #route-sheet .rd-truth {
+    padding-top: 0;
+    border-top: 0;
+    gap: 0;
+  }
+  #sheet.is-route #route-sheet .rd-truth .rd-note {
+    font-size: 9px;
+    line-height: 1.2;
+  }
+  #sheet.is-route #route-sheet .rd-truth .rd-truth-approx,
+  #sheet.is-route #route-sheet .rd-truth .rd-truth-scope {
+    display: none;
+  }
+  #sheet.is-route #route-sheet .rd-truth .rd-truth-combined {
+    display: block;
+  }
+  #sheet.is-route.is-full #route-sheet .rd-truth .rd-truth-approx,
+  #sheet.is-route.is-full #route-sheet .rd-truth .rd-truth-scope {
+    display: none;
+  }
+  #sheet.is-route.is-full #route-sheet .rd-truth .rd-truth-combined {
+    display: block;
+  }
+  #sheet.is-route.is-peek .rd-badge {
+    min-width: 54px;
+    height: 40px;
+    font-size: 10px;
+  }
+  #sheet.is-route.is-peek .rd-dir,
+  #sheet.is-route.is-peek .rd-back {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+  #sheet.is-route.is-peek .rd-pin {
+    min-height: 34px;
+    padding-top: 1px;
+    padding-bottom: 1px;
+  }
+  #sheet.is-route.is-peek #route-sheet .rd-truth .rd-note {
+    font-size: 9px;
+    line-height: 1.05;
+  }
+}
+@media (max-width: 200px) and (max-height: 420px) {
+  #sheet.is-route #route-sheet .rd-head h2 {
+    font-size: 10px;
+    line-height: 1.1;
+  }
+  /* On very narrow screens, let the stop name use the full row above the status and ETA. */
+  #sheet.is-route.is-peek #route-sheet .rd-pin {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 4px;
+    padding: 2px 4px;
+    min-height: 0;
+  }
+  #sheet.is-route.is-peek #route-sheet .rd-pin-main {
+    display: contents;
+  }
+  #sheet.is-route.is-peek #route-sheet .rd-pin-main b {
+    grid-column: 1/3;
+    grid-row: 1;
+    white-space: normal;
+    font-size: 10px;
+    line-height: 1.05;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  #sheet.is-route.is-peek #route-sheet .rd-pin-main span {
+    grid-column: 1;
+    grid-row: 2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 9px;
+    line-height: 20px;
+  }
+  #sheet.is-route.is-peek #route-sheet .rd-pin > :is(.rd-eta, .rd-pin-status) {
+    grid-column: 2;
+    grid-row: 2;
+    font-size: 10px;
+    max-width: none;
+  }
+}
+@media (max-width: 260px) {
+  #searchbox {
+    flex-wrap: wrap;
+    padding: 6px;
+  }
+  #q {
+    flex: 1 1 100%;
+    padding: 8px 4px;
+  }
+  #title {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  #title .titletext {
+    flex: 1 1 100%;
+  }
+  #title #stoprefresh {
+    margin-left: 0;
+  }
+}
+
+/* Setting: hide the bottom side buttons in the stop detail view. The ⇄ switch in the title row takes over (it is also shown whenever the sheet is peeked). */
+#sheet.no-tabs #tabs {
+  display: none;
+}
+#sheet.no-tabs #cards {
+  padding-bottom: calc(8px + env(safe-area-inset-bottom));
+}
+#sheet.no-tabs #peek-switch:not([hidden]) {
+  display: flex;
+}
+#sheet:not(.is-peek) #peek-switch-label {
+  display: none;
+}
+#sheet:not(.is-peek) #peek-switch {
+  max-width: none;
+  margin-left: 0;
+  padding: 6px 8px;
+}
+
+/* Stop pills stay invisible until placement has run, then fade in where they belong (no stacked pills while the camera is still moving). */
+.tagwrap.pending {
+  pointer-events: none;
+}
+.tagwrap.pending .tag,
+.tagwrap.pending .lead {
+  opacity: 0;
+}
+.tag {
+  transition: opacity 0.22s;
+}
+.tagwrap .lead {
+  transition: opacity 0.22s;
+}
+
+/* "You" dot. The compass view cone is a map-space layer (`you-cone`), not DOM. */
+.you {
+  width: 16px;
+  height: 16px;
+  position: relative;
+}
+.you .you-dot {
+  position: relative;
+}
+/* An old or saved fix (until a fresh one arrives): grey, so it does not claim to be live. */
+.you.stale .you-dot {
+  background: #8a9aa8;
+  box-shadow:
+    0 0 0 2px #8a9aa866,
+    0 1px 5px #0004;
+}
+
+/* Map card (bottom): tapped traffic light detail, stop chooser */
+#mapcard {
+  position: fixed;
+  z-index: 30;
+  left: 10px;
+  right: 72px;
+  max-width: 420px;
+  bottom: calc(var(--sheet-h, 0px) + 12px + env(safe-area-inset-bottom) + var(--jb));
+  background: #fff;
+  border-radius: 16px;
+  box-shadow: 0 4px 18px #0004;
+  padding: 14px 16px 12px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--ink);
+}
+#mapcard[hidden] {
+  display: none;
+}
+#mapcard .mc-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+#mapcard .mc-title {
+  font-weight: 700;
+  font-size: 15px;
+}
+#mapcard .mc-sub {
+  color: var(--sub);
+  font-size: 12px;
+  margin-top: 1px;
+}
+#mapcard .mc-close {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: -10px -12px 0 0;
+  border: 0;
+  background: none;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: var(--sub);
+}
+#mapcard .mc-close span {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #edf7ef;
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  line-height: 1;
+}
+#mapcard .mc-close:focus-visible,
+#mapcard .mc-opt:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+#mapcard .mc-now,
+#mapcard .mc-axis {
+  margin: 6px 0 4px;
+}
+#mapcard .mc-axis {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 4px 0;
+}
+#mapcard .mc-chip {
+  display: inline-block;
+  font-weight: 800;
+  font-size: 15px;
+  padding: 2px 12px;
+  border-radius: 999px;
+  color: #fff;
+  background: #89939b;
+}
+#mapcard .mc-green {
+  background: #1d9a63;
+}
+#mapcard .mc-red {
+  background: #d0443f;
+}
+#mapcard .mc-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 3px 0;
+  border-top: 1px solid #0000000f;
+}
+#mapcard .mc-row span {
+  color: var(--sub);
+}
+#mapcard .mc-row b {
+  font-weight: 600;
+  text-align: right;
+}
+#mapcard .mc-expl {
+  margin: 4px 0;
+  color: var(--sub);
+}
+#mapcard .mc-note {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--sub);
+}
+#mapcard .mc-opt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  border: 0;
+  border-top: 1px solid #0000000f;
+  background: none;
+  text-align: left;
+  font: inherit;
+  padding: 6px 0;
+  color: var(--ink);
+}
+#mapcard .mc-opt i {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px #0003;
+}
+#mapcard .mc-opt small {
+  display: block;
+  color: var(--sub);
+  font-size: 12px;
+}
+#mapcard .mc-amber,
+#mapcard .mc-flashing-amber {
+  background: #e0a100;
+}
+#mapcard .mc-flashing-red {
+  background: #d0443f;
+}
+#mapcard .mc-edge {
+  animation: mc-pulse 1s steps(2) infinite;
+}
+@keyframes mc-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+#mapcard .mc-mv {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 2px;
+}
+#mapcard .mc-mv small {
+  color: var(--sub);
+  font-size: 12px;
+  flex: 1;
+}
+#mapcard .mc-mv.mc-mine .mc-glyph {
+  outline: 2px solid var(--ink);
+  border-radius: 6px;
+}
+#mapcard .mc-glyph {
+  width: 24px;
+  text-align: center;
+  font-weight: 800;
+  font-size: 17px;
+}
+#mapcard .mc-mv .mc-chip {
+  font-size: 13px;
+  padding: 1px 10px;
+}
+#mapcard .mc-cd {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+#mapcard .mc-bar {
+  position: relative;
+  display: flex;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+  margin: 0 0 6px 32px;
+}
+#mapcard .mc-bar i {
+  display: block;
+  height: 100%;
+}
+#mapcard .mc-mark {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--ink);
+  box-shadow: 0 0 0 1px #fff;
+}
+#mapcard .mc-route {
+  margin: 4px 0;
+  font-weight: 600;
+  color: #146d50;
+}
+#mapcard .mc-strip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 6px 0 2px;
+}
+#mapcard .mc-stage {
+  margin: 0;
+  flex: none;
+  text-align: center;
+  border-radius: 8px;
+  padding: 2px;
+  border: 2px solid transparent;
+}
+#mapcard .mc-stage.mc-cur {
+  border-color: var(--ink);
+}
+#mapcard .mc-stage figcaption {
+  font-size: 11px;
+  color: var(--sub);
+}
+#mapcard .mc-progress {
+  height: 4px;
+  border-radius: 2px;
+  background: #0000001a;
+  margin: 2px 0 6px;
+}
+#mapcard .mc-progress i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 2px;
+  background: var(--ink);
+}
+#mapcard .mc-appr {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 3px 0;
+  border-top: 1px solid #0000000f;
+}
+#mapcard .mc-appr small {
+  color: var(--sub);
+}
+#mapcard .mc-dot {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-left: 3px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 13px;
+  background: #89939b;
+}
+#mapcard .mc-dot.mc-green {
+  background: #1d9a63;
+}
+#mapcard .mc-dot.mc-red {
+  background: #d0443f;
+}
+#mapcard .mc-dot.mc-amber,
+#mapcard .mc-dot.mc-flashing-amber {
+  background: #e0a100;
+}
+#mapcard .mc-dot.mc-flashing-red {
+  background: #d0443f;
+}
+.search-loading {
+  padding: 12px 16px;
+  color: var(--sub);
+}
+
+/* Follow-a-bus view (docs/bus-follow-view-design.md): the FAB stacks above #route-recenter (main.ts sets bottom/right). */
+#ride-fab {
+  position: fixed;
+  right: calc(12px + env(safe-area-inset-right));
+  z-index: 45;
+}
+#ride-fab.on {
+  background: var(--accent);
+  color: #fff;
+}
+#ride-fab.paused {
+  outline: 2px dashed var(--accent);
+  outline-offset: -5px;
+}
+/* Zoomed while riding: a tap returns to the bus at the ride's zoom (not the end of the ride); a steady ring says so. */
+#ride-fab.back {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+/* Looking around: the view comes back to the bus on its own; the ring drains over the hold (RIDE.look.holdMs). */
+@property --ride-look {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 100%;
+}
+#ride-fab.looking::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  background: conic-gradient(var(--accent) var(--ride-look), transparent 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+  animation: ride-look var(--ride-look-ms, 2.5s) linear forwards;
+  pointer-events: none;
+}
+@keyframes ride-look {
+  to {
+    --ride-look: 0%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #ride-fab.looking::after {
+    animation: none;
+  }
+}
+/* Riding: the search bar, ⋯ and the compass give the top row to the banner and one search button. */
+body.riding:not(.ride-search) #top,
+body.riding #menubtn,
+body.riding #compass,
+body.riding.ride-search #ride-banner,
+body.riding.ride-search #ride-search,
+body.riding.ride-search #ride-fab {
+  display: none;
+}
+/* 🔍 while riding opens search as an opaque full-screen panel over the moving map: the search box, Cancel where 🔍 was, and the results
+   (bounded to the visual viewport by main.ts, since iOS does not resize the layout for the keyboard). The ride goes on underneath. */
+#ride-search-cancel {
+  display: none;
+}
+body.riding.ride-search #top {
+  inset: 0;
+  padding: calc(8px + var(--safe-top)) calc(12px + env(safe-area-inset-right)) 0 calc(12px + env(safe-area-inset-left));
+  background: var(--bg);
+  transform: none !important;
+  opacity: 1 !important;
+  visibility: visible;
+  pointer-events: auto;
+}
+body.riding.ride-search #searchbox {
+  margin-right: 76px;
+  padding-right: 12px;
+}
+body.riding.ride-search #ride-search-cancel {
+  display: block;
+  position: absolute;
+  top: calc(8px + var(--safe-top));
+  right: calc(8px + env(safe-area-inset-right));
+  min-width: 64px;
+  min-height: 48px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+}
+body.riding.ride-search #results {
+  margin-top: 8px;
+  box-shadow: none;
+  overscroll-behavior: contain;
+}
+#ride-search {
+  position: fixed;
+  top: calc(10px + var(--safe-top));
+  right: calc(12px + env(safe-area-inset-right));
+  z-index: 47;
+  width: 48px;
+  height: 48px;
+}
+#ride-banner {
+  position: fixed;
+  top: calc(10px + var(--safe-top));
+  left: calc(12px + env(safe-area-inset-left));
+  right: calc(68px + env(safe-area-inset-right));
+  z-index: 46;
+  padding: 9px 13px;
+  border-radius: 12px;
+  background: #183d33f2;
+  color: #fff;
+  box-shadow: 0 2px 10px #0004;
+  pointer-events: none;
+}
+#ride-title {
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+#ride-sub {
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0.9;
+}
+#ride-sub.warn {
+  color: #ffd27a;
+}
+/* The ride view carries no standing notes (decision 2026-11-26): the route sheet's approximation and scope notes hide while riding. */
+body.riding #route-sheet .rd-truth {
+  display: none;
+}
+#ride-banner[hidden] {
+  display: none;
+}
+
+/* Journey bar (#343): the current ride on every screen, at the top (decided) or above the bottom edge (review variant). Its height is
+   published as --jt / --jb so the search bar, sheets and map padding keep clear of it. */
+#journey-bar {
+  position: fixed;
+  left: calc(env(safe-area-inset-left) + 8px);
+  right: calc(env(safe-area-inset-right) + 8px);
+  z-index: 70;
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 16px;
+  background: #fffdf8;
+  border: 2px solid #9d5426;
+  box-shadow: 0 6px 20px #4a2a1226;
+  color: #2b2118;
+}
+#journey-bar[hidden] {
+  display: none;
+}
+body.jb-top #journey-bar {
+  top: calc(env(safe-area-inset-top) + 6px);
+}
+body.jb-bottom #journey-bar {
+  bottom: calc(env(safe-area-inset-bottom) + 6px);
+}
+body.jb-bottom #sheet,
+body.jb-bottom #home {
+  bottom: var(--jb);
+}
+#journey-bar.is-final {
+  border-color: #c7703a;
+}
+#journey-bar .jb-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  padding: 2px 4px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+#journey-bar .jb-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+/* The filled bell: what the bar is, in every state (design review v2). */
+#journey-bar .jb-bell {
+  flex: none;
+  display: inline-flex;
+  color: #9d5426;
+}
+#journey-bar .jb-bell svg {
+  width: 18px;
+  height: 18px;
+}
+/* The full stop name: up to two lines (the next stop is no longer under it). */
+#journey-bar .jb-dest {
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+#journey-bar .jb-head {
+  flex: none;
+  font-size: 13px;
+  font-weight: 700;
+  color: #602f12;
+}
+#journey-bar .jb-state {
+  font-size: 14px;
+}
+#journey-bar .jb-state.jb-alert {
+  font-size: 18px;
+  font-weight: 800;
+  color: #9d5426;
+}
+#journey-bar .jb-head.big {
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1;
+  color: #2b2118;
+}
+#journey-bar .jb-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+/* The small row under the line keeps its height while empty (no plate yet, no minutes on this fix). */
+#journey-bar .jb-meta {
+  min-height: 16px;
+}
+/* The route number where no line carries it (the waiting and final states), as the bus on the line draws it. */
+#journey-bar .jb-route {
+  flex: none;
+  padding: 0 6px;
+  border: 2px solid #9d5426;
+  border-radius: 6px;
+  background: #fff1da;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 16px;
+}
+/* The bus's plate, drawn as a plate, and the rough minutes: small, under the line. */
+#journey-bar .jb-plate {
+  padding: 0 5px;
+  border: 1.5px solid #6b5a4b;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  letter-spacing: 0.03em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: #2b2118;
+}
+#journey-bar .jb-eta {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 700;
+  color: #6b5a4b;
+  white-space: nowrap;
+}
+#journey-bar .jl {
+  width: 100%;
+  height: 28px;
+  overflow: visible;
+}
+.jl line {
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+.jl .jl-done {
+  stroke: #9d5426;
+}
+.jl .jl-todo {
+  stroke: #e4d8cb;
+}
+.jl .jl-dot {
+  fill: #e4d8cb;
+  stroke: #b8a593;
+  stroke-width: 1.5;
+}
+.jl .jl-dot.done {
+  fill: #9d5426;
+  stroke: #9d5426;
+}
+.jl .jl-dest {
+  fill: #fff1da;
+  stroke: #9d5426;
+  stroke-width: 3;
+}
+.jl .jl-pulse {
+  fill: none;
+  stroke: #9d5426;
+  stroke-opacity: 0.4;
+  stroke-width: 2;
+}
+.jl .jl-bus rect {
+  fill: #fff1da;
+  stroke: #9d5426;
+  stroke-width: 2;
+}
+.jl .jl-bus text {
+  font:
+    800 12px -apple-system,
+    'PingFang TC',
+    sans-serif;
+  fill: #2b2118;
+}
+/* The big red End (white on #c62f2f is 5.5:1). */
+#journey-bar .jb-end {
+  flex: none;
+  min-width: 76px;
+  min-height: 52px;
+  align-self: stretch;
+  border: 0;
+  border-radius: 12px;
+  background: #c62f2f;
+  color: #fff;
+  font: inherit;
+  font-size: 17px;
+  font-weight: 800;
+  cursor: pointer;
+}
+#journey-bar .jb-end:active {
+  background: #a32424;
+}
+#journey-bar .jb-close {
+  flex: none;
+  width: 44px;
+  min-height: 44px;
+  align-self: center;
+  border: 0;
+  border-radius: 12px;
+  background: #f3ece4;
+  color: #4a3a2c;
+  font: inherit;
+  font-size: 16px;
+  cursor: pointer;
+}
+#journey-bar.is-undo {
+  align-items: center;
+}
+#journey-bar .jb-undo-text {
+  flex: 1;
+  margin: 0 4px;
+  font-weight: 700;
+}
+#journey-bar .jb-undo {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid #9d5426;
+  border-radius: 12px;
+  background: #fff;
+  color: #602f12;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+.rr-mark {
+  width: fit-content;
+}
+.rr-bell-mark {
+  display: inline-flex;
+  color: #9d5426;
+}
+.rr-bell-mark svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Zero-state sheet on the free map (#328): a carousel of boarding sides at peek, the nearby list at mid, 附近 | 收藏 | 最近 at full.
+   The element is full height and translated down (main.ts/HomeDrawer), so a drag never re-lays out its content. */
+#home {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 60vh;
+  z-index: 40;
+  background: var(--bg);
+  border-radius: 20px 20px 0 0;
+  box-shadow: 0 -6px 24px #183d3326;
+  display: flex;
+  flex-direction: column;
+  color: var(--ink);
+  padding-bottom: env(safe-area-inset-bottom);
+  will-change: transform;
+  touch-action: none;
+}
+@media (min-width: 700px) {
+  #home {
+    right: auto;
+    left: max(12px, env(safe-area-inset-left));
+    width: 400px;
+  }
+}
+#home.is-entering {
+  animation: home-enter 0.32s cubic-bezier(0.2, 0.9, 0.25, 1) both;
+}
+@keyframes home-enter {
+  from {
+    translate: 0 40px;
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #home.is-entering {
+    animation: none;
+  }
+}
+#home-handle {
+  flex: none;
+  height: 22px;
+  border: 0;
+  background: none;
+  display: grid;
+  place-items: center;
+  cursor: grab;
+  padding: 0;
+}
+#home-handle i {
+  width: 40px;
+  height: 5px;
+  border-radius: 3px;
+  background: #bbb;
+}
+#home-glance,
+#home-panel {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 0 12px 12px;
+}
+#home-glance {
+  max-height: calc(var(--home-visible, 60vh) - 22px - env(safe-area-inset-bottom));
+}
+#home.is-peek #home-glance {
+  overflow-y: hidden;
+}
+#home-tabs {
+  display: none;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+#home.is-full #home-glance {
+  display: none;
+}
+#home.is-full #home-tabs {
+  display: flex;
+}
+#home-panel {
+  flex: 1;
+  min-height: 0;
+}
+#home-tabbar {
+  display: flex;
+  gap: 4px;
+  margin: 0 12px 8px;
+  padding: 3px;
+  background: #dfeee2;
+  border-radius: 10px;
+  flex: none;
+}
+.home-tab {
+  flex: 1;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  padding: 7px 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--sub);
+}
+.home-tab[aria-selected='true'] {
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 1px 3px #183d3322;
+}
+/* Carousel: one card per boarding side, snapping. */
+.hc-track {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  margin: 0 -12px;
+  padding: 2px 12px 4px;
+  scroll-padding: 0 12px;
+  touch-action: pan-x;
+}
+.hc-track::-webkit-scrollbar {
+  display: none;
+}
+.hc-slot {
+  flex: none;
+  width: calc(100% - 44px);
+  max-width: 340px;
+  scroll-snap-align: start;
+}
+.hc-slot:only-child {
+  width: 100%;
+}
+.hc {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--line);
+  background: #fff;
+  border-radius: 14px;
+  padding: 9px 12px 10px;
+  color: var(--ink);
+  font: inherit;
+}
+.hc.starred {
+  border-color: #e6c77a;
+}
+.hc-name {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.hc-title {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.star {
+  color: #c58a12;
+  margin-right: 4px;
+}
+.hc-sub {
+  font-size: 12px;
+  color: var(--sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hc-etas {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+  overflow: hidden;
+  min-height: 30px;
+  align-items: center;
+}
+.he {
+  flex: none;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  background: var(--bg);
+  border-radius: 9px;
+  padding: 3px 8px;
+  max-width: 100%;
+}
+.he .r {
+  font-size: 12px;
+  font-weight: 600;
+  max-width: 7em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.he b {
+  font-size: 19px;
+  font-weight: 650;
+  color: var(--accent);
+  line-height: 1.1;
+}
+.he i {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--accent);
+}
+.he.st i {
+  color: var(--sub);
+}
+.he-wait {
+  font-size: 12px;
+  color: var(--sub);
+}
+.hc-dots {
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+  margin: 6px 0 0;
+}
+.hc-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background: #c4d4c8;
+}
+.hc-dots i.on {
+  background: var(--accent);
+}
+.home-peek-end {
+  height: 0;
+}
+.home-note {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 8px 10px;
+  margin: 0 0 8px;
+}
+.home-note.coarse {
+  background: #fff8e6;
+  border-color: #f0dca8;
+}
+.hn-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.hn-text b {
+  font-size: 14px;
+}
+.hn-text small {
+  font-size: 12px;
+  color: var(--sub);
+}
+.hn-btn {
+  flex: none;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  background: #fff;
+  border-radius: 9px;
+  padding: 6px 11px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.home-h {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sub);
+  margin: 12px 2px 6px;
+}
+.hr-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.hr-item {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+.hr {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  border: 1px solid var(--line);
+  background: #fff;
+  border-radius: 12px;
+  padding: 8px 10px;
+  color: var(--ink);
+  font: inherit;
+  min-height: 48px;
+}
+.hr.missing {
+  color: var(--sub);
+}
+.hr-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.hr-text b {
+  font-weight: 600;
+  font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hr-text small {
+  font-size: 12px;
+  color: var(--sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hr-eta {
+  flex: none;
+  max-width: 45%;
+  display: flex;
+}
+.hr-eta .he {
+  overflow: hidden;
+}
+.he i {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hr-eta.wait {
+  color: var(--sub);
+  padding: 0 6px;
+}
+.hr-badge {
+  flex: none;
+  min-width: 40px;
+  text-align: center;
+  font-weight: 650;
+  background: var(--tint);
+  border-radius: 8px;
+  padding: 4px 6px;
+}
+.hr-unstar {
+  flex: none;
+  width: 48px;
+  border: 1px solid var(--line);
+  background: #fff;
+  border-radius: 12px;
+  color: #c58a12;
+  font-size: 20px;
+}
+.home-empty,
+.home-hint,
+.home-foot {
+  font-size: 13px;
+  color: var(--sub);
+  margin: 8px 2px;
+  line-height: 1.45;
+}
+.home-foot {
+  font-size: 11px;
+  text-align: center;
+}
+/* The stop data could not be updated (#453): a quiet line above the note, in the sheet's own words. */
+.home-stale {
+  font-size: 12px;
+  color: var(--sub);
+  margin: 4px 2px 6px;
+  line-height: 1.4;
+}
+.home-clear {
+  display: flex;
+  justify-content: center;
+  margin: 12px 0 4px;
+}
+#home button:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+#home.away {
+  visibility: hidden;
+}
+/* The card in view: the map's stop marker in small, in the colour its stop is highlighted (and glows) in on the map (MARK_ACTIVE_HEX), so
+   card and stop read as one. The glow itself is on the map, not here. */
+.hc-pin {
+  display: none;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  background: #4c5f9b;
+  color: #4c5f9b;
+  margin: 0 8px 0 1px;
+}
+.hc-pin svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.hc-slot.is-active .hc-pin {
+  display: block;
+}
+
+/* ---- Bus route keypad (#329; ui/route-keypad.ts draws it, ui/route-keypad-controller.ts shows it while the search box has focus).
+   A fixed-height panel at the bottom: the 幹線 picker and 更多 open in the same footprint, so nothing under it moves. Keys are at least
+   44px; colour on the prefix keys is a hint only (every key has its text). */
+#q-keys {
+  display: none;
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  margin-right: -4px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--sub);
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+#searchbox:focus-within #q-keys,
+body.keys-up #q-keys {
+  display: flex;
+}
+#q-keys[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--tint);
+}
+#routekeys {
+  --rk-key: 50px;
+  --rk-gap: 6px;
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 68; /* over #top (65) and its full-screen ride search panel; under the ⋯ menu (70) and toasts (80) */
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -4px 18px #0002;
+  /* No band of its own under the keys for the home indicator: the corner keys (.rk-foot) sit either side of it, as the system keyboard's
+     globe and microphone do. A screen without one keeps a small margin. */
+  padding: 6px calc(6px + env(safe-area-inset-right)) max(2px, calc(env(safe-area-inset-bottom) - 40px))
+    calc(6px + env(safe-area-inset-left));
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  /* Slides like the system keyboard: off below the screen, up, or down to its bar (.rk-dock). The controller toggles the classes and
+     hides it once it has slid off. */
+  --rk-dock-h: calc(50px + env(safe-area-inset-bottom));
+  transform: translateY(100%);
+  transition: transform 0.28s cubic-bezier(0.2, 0.9, 0.25, 1);
+  will-change: transform;
+}
+#routekeys.is-up {
+  transform: none;
+}
+#routekeys.is-docked {
+  transform: translateY(calc(100% - var(--rk-dock-h)));
+}
+#routekeys[hidden] {
+  display: none;
+}
+/* The bar a put-away keypad leaves at the bottom (only while search is in use): one wide target that brings it back. It lies over the
+   top of the keys, which is all of the keypad that is on the screen then. */
+.rk-dock {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--rk-dock-h);
+  padding: 4px calc(12px + env(safe-area-inset-right)) env(safe-area-inset-bottom) calc(12px + env(safe-area-inset-left));
+  background: var(--bg);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+#routekeys.is-docked .rk-dock {
+  opacity: 1;
+  pointer-events: auto;
+}
+#routekeys .rk-dock-key {
+  width: 100%;
+  height: 46px;
+  max-width: 560px;
+  margin: 0 auto;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--accent);
+  background: #fff;
+}
+.rk-dock-chev {
+  font-size: 18px;
+  line-height: 1;
+  margin-top: 6px;
+}
+/* A phone on its side (short landscape): there is no room for the keys under the search box, so they stand in a full-height column on
+   the side their digits are on, and the search box and results take the rest of the width. Neither covers the other (the controller's
+   coverPx reads the column from its width). They still slide up and down; put away, the bar stays at the foot of the column. The corner
+   keys sit above the home indicator here, since it no longer falls between them. */
+@media (orientation: landscape) and (max-height: 500px) {
+  :root {
+    --rk-col: min(50vw, 400px);
+  }
+  #routekeys {
+    top: 0;
+    left: auto;
+    width: calc(var(--rk-col) + env(safe-area-inset-right));
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    padding: calc(6px + var(--safe-top)) calc(6px + env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) 6px;
+    border-top: 0;
+    border-left: 1px solid var(--line);
+    box-shadow: -4px 0 18px #0002;
+  }
+  #routekeys.rk-left {
+    left: 0;
+    right: auto;
+    width: calc(var(--rk-col) + env(safe-area-inset-left));
+    padding-left: calc(6px + env(safe-area-inset-left));
+    padding-right: 6px;
+    border-left: 0;
+    border-right: 1px solid var(--line);
+    box-shadow: 4px 0 18px #0002;
+  }
+  .rk-dock {
+    padding-left: 12px;
+  }
+  #routekeys.rk-left .rk-dock {
+    padding-left: calc(12px + env(safe-area-inset-left));
+    padding-right: 12px;
+  }
+  /* The panel (search, or ride search) gives the column its side while the keys are up. */
+  html body.keys-up:not(.keys-left) #top {
+    right: calc(var(--rk-col) + env(safe-area-inset-right));
+    padding-right: 10px;
+  }
+  html body.keys-up.keys-left #top {
+    left: calc(var(--rk-col) + env(safe-area-inset-left));
+    padding-left: 10px;
+  }
+  html body.keys-up:not(.keys-left) #menubtn {
+    right: calc(var(--rk-col) + env(safe-area-inset-right) + 14px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #routekeys,
+  .rk-dock {
+    transition: none;
+  }
+}
+.rk-body {
+  height: calc(44px + 4 * var(--rk-key) + 4 * var(--rk-gap));
+  display: flex;
+  flex-direction: column;
+  gap: var(--rk-gap);
+  max-width: 560px;
+  margin: 0 auto;
+}
+.rk-prefix {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--rk-gap);
+}
+.rk-main {
+  flex: 1;
+  display: flex;
+  gap: var(--rk-gap);
+  min-height: 0;
+}
+.rk-col {
+  flex: 1 1 0;
+  display: grid;
+  grid-template-rows: repeat(4, minmax(0, 1fr));
+  gap: var(--rk-gap);
+  min-width: 0;
+}
+.rk-pad {
+  flex: 3 1 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(4, minmax(0, 1fr));
+  gap: var(--rk-gap);
+}
+.rk-key {
+  position: relative;
+  min-height: 44px;
+  min-width: 0;
+  border: 0;
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 22px;
+  line-height: 1.15;
+  padding: 2px 4px;
+  box-shadow: 0 1px 0 #0002;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.rk-key:active {
+  background: var(--tint);
+}
+.rk-key:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 1px;
+}
+.rk-digit.is-dim {
+  color: #aebdb4;
+}
+.rk-pre {
+  font-size: 17px;
+  font-weight: 700;
+  color: #fff;
+}
+.rk-pre.is-dim {
+  opacity: 0.4;
+}
+.tone-red {
+  background: #c8342f;
+}
+.tone-blue {
+  background: #2662c9;
+}
+.tone-green {
+  background: #1d7f47;
+}
+.tone-brown {
+  background: #7d5234;
+}
+.tone-orange {
+  background: #b85a06;
+}
+.tone-small,
+.tone-f {
+  background: #5d6670;
+}
+.rk-pre:active {
+  filter: brightness(0.85);
+}
+.rk-fn {
+  font-size: 16px;
+  background: #e3eee6;
+}
+.rk-trunk {
+  font-weight: 700;
+}
+.rk-slot {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--c);
+  background: var(--tint);
+}
+.rk-slot.is-long,
+.rk-trunk-key.is-long,
+.rk-word.is-long {
+  font-size: 14px;
+}
+.rk-word.is-xlong {
+  font-size: 12.5px;
+  padding: 2px;
+}
+.rk-slot.is-empty {
+  background: transparent;
+  box-shadow: none;
+  border: 1px dashed var(--line);
+  cursor: default;
+}
+.rk-near {
+  position: absolute;
+  top: 6px;
+  right: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.rk-foot {
+  display: flex;
+  justify-content: space-between; /* the corners: the middle stays clear for the home indicator */
+  max-width: 560px;
+  height: 44px;
+  margin: 2px auto 0;
+}
+.rk-foot-key {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 12px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--sub);
+  font-size: 15px;
+  gap: 6px;
+}
+.rk-hide {
+  font-size: 22px;
+}
+.rk-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.rk-panel-head h2 {
+  margin: 0 2px;
+  font-size: 17px;
+  color: var(--ink);
+}
+.rk-back {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 12px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--accent);
+  font-size: 16px;
+}
+.rk-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.rk-scroll h3 {
+  margin: 6px 2px 4px;
+  font-size: 13px;
+  color: var(--accent);
+}
+.rk-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--rk-gap);
+}
+.rk-trunk-key,
+.rk-word {
+  font-size: 17px;
+  font-weight: 600;
+}
+.tone-ew {
+  background: #e3edfb;
+}
+.tone-ns {
+  background: #e0f1e5;
+}
+.tone-other,
+.tone-more {
+  background: #eef1ef;
+}
+.rk-legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 2px 2px;
+  font-size: 13px;
+  color: var(--sub);
+}
+.rk-legend .rk-near {
+  position: static;
+}
+
+/* Voluntary support is only mounted in owner-configured native builds. */
+html:not([data-reporting='on']) .report-entry {
+  display: none;
+}
+.report-context {
+  min-width: 34px;
+  min-height: 34px;
+  padding: 3px 6px;
+}
+.report-bus {
+  pointer-events: auto;
+  margin-top: 4px;
+}
+html[data-reporting='on'] .rd-actions:has(.report-context) {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+#report-sheet {
+  position: fixed;
+  inset: var(--report-center, 50dvh) 0 auto;
+  margin: 0 auto;
+  transform: translateY(-50%);
+  width: min(92vw, 420px);
+  max-height: calc(var(--report-available-height, 100dvh) * 0.86);
+  overflow: hidden;
+}
+#report-sheet[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 8px;
+}
+.report-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.report-header h2 {
+  margin: 0;
+}
+.report-close {
+  flex: none;
+  width: 44px;
+  padding: 0;
+  font-size: 20px;
+}
+.report-details {
+  display: grid;
+  gap: 8px;
+  padding-block-end: 10px;
+}
+.report-details .app-dialog-button {
+  justify-self: start;
+}
+.report-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  margin: -4px;
+}
+#report-sheet form,
+.report-receipt {
+  display: grid;
+  gap: 12px;
+}
+#report-sheet p {
+  margin: 0;
+}
+.report-source {
+  justify-self: start;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: var(--bg);
+}
+.report-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-weight: 600;
+}
+#report-sheet :is(textarea, input:not([type='checkbox'])) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+  /* iOS zooms focused controls smaller than 16px. */
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 1.35;
+}
+#report-sheet input:not([type='checkbox']) {
+  min-height: 44px;
+}
+#report-sheet :is(textarea, a):focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+#report-sheet textarea {
+  min-height: 9em;
+  resize: vertical;
+}
+#report-sheet :is(a:not(.app-dialog-button)) {
+  color: var(--accent);
+}
+#report-sheet ::file-selector-button {
+  margin-inline-end: 8px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+}
+#report-sheet img {
+  display: block;
+  max-width: 100%;
+  max-height: 10rem;
+  border-radius: 8px;
+}
+.report-diagnostics {
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+}
+.report-options-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 10px;
+}
+.report-details-toggle {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  border: 0;
+  padding-inline: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-align: start;
+}
+.report-details-toggle::before {
+  content: '';
+  display: inline-block;
+  border: 4px solid transparent;
+  border-inline-start-color: currentColor;
+  flex: none;
+}
+.report-details-toggle[aria-expanded='true']::before {
+  transform: rotate(90deg) translateX(2px);
+}
+.report-details-toggle,
+.report-choice {
+  min-height: 44px;
+  padding-block: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.report-diagnostics pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.report-choice {
+  display: flex;
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+}
+.report-diagnostic-choice {
+  flex-direction: row;
+  margin-inline-start: auto;
+}
+.report-choice input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+  flex: none;
+}
+.report-privacy {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: 8px;
+}
+.report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#report-sheet .report-status:not(:empty) {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg);
+  overflow-wrap: anywhere;
+}

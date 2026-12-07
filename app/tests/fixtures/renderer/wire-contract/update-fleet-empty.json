@@ -1,0 +1,14 @@
+{
+  "protocolVersion": 1,
+  "kind": "update",
+  "generation": 3,
+  "transaction": {
+    "generation": 3,
+    "revision": 5,
+    "replace": {
+      "fleet": {
+        "tracks": []
+      }
+    }
+  }
+}

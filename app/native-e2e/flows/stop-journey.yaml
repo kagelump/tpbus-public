@@ -1,0 +1,49 @@
+# Search, open a stop, switch boarding side, read its arrivals, open a route, Back to the stop, Close to the map.
+appId: org.hinoka.tpbus
+name: stop-journey
+---
+- runFlow:
+    file: common/launch.yaml
+    env:
+      LOCATION: granted
+- extendedWaitUntil:
+    visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
+    timeout: 90000
+- runFlow: common/open-stop.yaml
+# The fixture build must say its arrivals are simulated: a live-data build would fail here.
+- extendedWaitUntil:
+    visible: 'Simulated data, not live arrival times'
+    timeout: 20000
+- assertVisible: 'Close stop and return to the map'
+- runFlow:
+    file: common/choose-side.yaml
+    env:
+      SIDE: Southbound to Daan Junior High School
+- extendedWaitUntil:
+    visible: 'Open route details for 688 to .*'
+    timeout: 10000
+- tapOn: 'Open route details for 688 to .*'
+- extendedWaitUntil:
+    visible: 'Back to Xinyi & Dunhua Intersection'
+    timeout: 15000
+- assertVisible: '.*Simulated arrivals.*'
+- assertVisible: 'Stop \d+, Xinyi & Dunhua Intersection, your stop.*'
+# the map has finished drawing (tiles in) when the screen stops changing
+- waitForAnimationToEnd:
+    timeout: 15000
+- takeScreenshot: map-route
+- tapOn: 'Back to Xinyi & Dunhua Intersection'
+- extendedWaitUntil:
+    visible: 'Close stop and return to the map'
+    timeout: 10000
+# Back restores the side the route was opened from.
+- assertVisible: 'Open route details for 688 to .*'
+- tapOn: 'Close stop and return to the map'
+- extendedWaitUntil:
+    notVisible: 'Close stop and return to the map'
+    timeout: 10000
+- assertVisible: 'Show nearby stops'
+# the map has finished drawing (tiles in) when the screen stops changing
+- waitForAnimationToEnd:
+    timeout: 15000
+- takeScreenshot: map-closed

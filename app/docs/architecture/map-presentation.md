@@ -1,0 +1,218 @@
+# Map presentation, camera, renderer host and backends
+
+> **Status: approved by the owner 2026-12-04 (#342); proposed 2026-12-02 and revised the same day for owner decisions D3 (semantic parity) and D6 (hard cutover) ([README](README.md#decisions)).** Part of the [architecture plan](README.md). It implements the ownership table of [renderer contract §2](../renderer-contract.md#2-ownership-and-dependency-boundaries) and the North Star of §18. It proposes no protocol change, except where marked as a decision for the owner.
+
+## Today
+
+```
+main.ts ── adapter = (nativeHost ?? new MapAdapter()) as unknown as MapAdapter
+   │          ├─ GL:     ui/map-adapter.ts (1,891) → maplibregl.Map, bus-layer (1,489), stop-layer, signal-layer, labels, chevrons …
+   │          └─ native: renderers/native-map-host.ts (1,893) → renderer-host/scene-presenter.ts → native-renderer-client → iOS/Android
+   ├─ ctl = ui/controller.ts SceneController(adapter): sheet p → core/scene.sceneAt → adapter.apply(frame)
+   └─ nativeHost: 24 native-only calls (setRideAhead, setRideWatches, rideBusInBand, fitRide, setStopMarks, visibleBounds …)
+renderers/gl-js-renderer.ts: protocol-complete, but only a test mock implements its GlMapDriver
+```
+
+- **`main.ts` has no declared map interface.** It programs against about 87 members of the `MapAdapter` class (53 top-level, 34 nested such as `adapter.buses.*`, `adapter.signals.*` and `adapter.map.*`). `NativeMapHost` imitates that class with stub `stops`/`labels` objects, a 19-member fake `map`, and about 10 no-ops. The cast hides whatever is missing.
+- **Presentation decisions sit inside the backends and are duplicated** ([README](README.md#why-now)). Examples:
+  - **Bus look:** muted, focused, grey after 60 s, and the `passedS + 25` cut. It lives in `native-map-host.ts` and in `bus-layer.ts`.
+  - **Lanes and bays:** the same algorithm in both, with `LANE_FADE_M = 180` hard-coded in TypeScript and again in `LaneStyle.swift`.
+  - **Island colours, stop roles and marks:** palette index in one, hex and state codes in the other.
+  - **Signal gates:** native shows signals at zoom ≥ 15.5, at most 60, within visible bounds. GL JS shows them at zoom ≥ 16, within a 25 % padded box, and only with an approach.
+  - **Tap ambiguity:** 14 pt in one, 6 px in the other.
+  - **The route overlay:** built as GL-shaped GeoJSON by `core/route-map.ts`, then parsed back into typed fields by native.
+- **The desired scene is assembled in `NativeMapHost`.** It rebuilds whole parts (`buildPlaceStops` still loops over every place) and hands them to `ScenePresenter`. `ScenePresenter` merges them into one `TransitContext` and suppresses a send by deep `sameData`. GL JS has no desired scene at all: it writes MapLibre directly and recovers from MapLibre's own style snapshot.
+- **Camera policy is spread over several places:**
+  - `core/scene.ts`, the sheet interpolation.
+  - `core/fit.ts`, a TypeScript projection fit (`FOV_DEG = 25`) used for native too, although contract §4 gives projection-dependent fitting to the renderer.
+  - Two Smart Follow loops in `main.ts`: `smartRideCamera` (GL JS, per frame) and `nativeRideStep` (native, per leg).
+  - Sticky axes kept in `ride.zoomOffset`/`lookUntil`. `CameraStateTracker.sticky` in `renderer-api` also tracks them, but nothing reads it.
+
+## Target
+
+```
+features ──MapIntent slots──► presentation/ (pure)  ──SceneChannels──► renderer-host/ ──SceneTransaction / CameraCommand──► backend
+        ──CameraIntent─────► presentation/CameraDirector ───────────────┘          ▲ events (taps, gestures, settled, watches)
+                                                                                     └──────────────► shell event stream
+```
+
+### `MapIntent`: what the app wants shown
+
+The intent is semantic. It holds ids, selections, flags and handles; no geometry for data the renderer owns, and no colours. Each slot has exactly one writer.
+
+```ts
+export interface MapIntent {
+  base: { theme: { map: ThemeId; stop: ThemeId }; lang: Lang; power: 'normal' | 'low'; profile: 'map' | 'stop' | 'route' | 'ride' };
+  screen: StopMapIntent | RouteMapIntent | SearchMapIntent | null;   // writer: the mounted screen
+  home: HomeMapIntent | null;                                         // writer: features/home (card in view, starred sides)
+  journey: JourneyMapIntent | null;                                   // writer: services/journey (ride-ahead, destination, watches)
+  location: LocationMapIntent;                                        // writer: features/location (fix, heading, journey mode)
+  fleet: FleetMapIntent | null;                                       // writer: services/fleet (view handle, scope, focus vehicle)
+  signals: SignalMapIntent | null;                                    // writer: services/signals (evaluated heads in scope)
+}
+
+export interface StopMapIntent {
+  kind: 'stop';
+  placeId: Id;
+  selectedLocationId: Id | null;
+  sides: readonly { locationId: Id; label: string; secondary?: string }[];    // localized side destinations (live-derived)
+  lanes: { ids: readonly Id[]; loaded: boolean };                              // the renderer/presenter resolve geometry
+  nextBus?: { vehicle: VehicleKey; locationId: Id } | null;
+}
+export interface RouteMapIntent {
+  kind: 'route';
+  routeId: Id; direction: Direction;
+  overlay: RouteOverlay;              // typed output of core/route-map (no GeoJSON property bags)
+  selectedOccurrence: number | null;
+  context?: { stopId: string; locationId: Id } | null;
+  rideDestination?: number | null;
+}
+// HomeMapIntent: { activeLocationId: Id | null; starred: readonly Id[]; glow: boolean; zoomedOut: boolean }
+// SearchMapIntent: { matchingPlaceIds: readonly Id[] }   (wide screens only)
+```
+
+`core/route-map.ts` returns a typed `RouteOverlay` with segments, occurrences, loop, branches, approximate stretches and labels with roles. GeoJSON becomes a GL JS backend detail. This closes the parse-it-back path in `NativeMapHost` and the context-pill difference ([README](README.md#still-open): cosmetic under D3).
+
+### `presentation/`: pure channel builders
+
+```ts
+export interface PresentationInputs {
+  intent: MapIntent;
+  catalog: CatalogSnapshot;                 // places, sides (for backends without stopCatalog)
+  geo: { lanes: LaneLookup; islands: IslandLookup; crossings: CrossingLookup };
+  fleet: FleetSample;                       // sampled predictor View at a Clock time
+  caps: RendererCapabilities;
+  tokens: PresentationTokens;
+}
+
+/** Each builder is pure and memoised on the identity of the inputs it reads, so dirtiness is semantic, not a deep compare. */
+export const channels = {
+  stops:      (i) => StopPresentation[],       // only the open place's sides with stopCatalog; every side inline without
+  highlights: (i) => SemanticHighlight[],      // lanes, bays, islands, crossings, nextBus, rideAhead (one rule, all backends)
+  callouts:   (i) => MapCallout[],
+  routes:     (i) => RouteGeometry[],          // shape refs with routeShapes; points inline without
+  fleet:      (i) => FleetState,               // VehicleTrack + FleetPathSync (pushNow without its timers)
+  signals:    (i) => SignalState,              // display gate: one rule (decision: native's or GL's thresholds)
+  location:   (i) => LocationPresentation,     // computeLocationPresentation moves here from core/journey-position
+  profile:    (i) => RenderProfile, interaction: (i) => InteractionPolicy, basemap: (i) => BasemapState,
+};
+```
+
+**Tokens.** `presentation/tokens.ts` holds the shared constants: the stale age and grey, `atStopM`, lane fade and bay length, the palette and the approach colour (taken from the renderer contract's `DEFAULT_APPEARANCE_TOKENS`, so a colour crosses the bridge once as a token, not once per track as `colorHex`). Route colours are not tokens yet.
+
+**Parity fixture.** `tests/fixtures/renderer/tokens.json` is generated from `tokens.ts` (`npm run build:tokens`, Phase 0) and is to be read by the Swift and Kotlin tests, which adopt it with the next native change. It replaces `paletteHex`, `TransitStyle.boardingColors` and the unchecked copy in `LaneStyle`.
+
+**Tap policy.** `presentation/tap-policy.ts` maps `HitTarget` to an app action: what is actionable, the ambiguity cluster size (one number), and stops winning over buses. The host applies it, and features receive resolved taps ([app-shell.md](app-shell.md#inbound-map-and-sheet-events)).
+
+**What moves where:**
+
+| From | To |
+| --- | --- |
+| `NativeMapHost`: `buildPlaceStops`, `sync*` lane, bay, island, callout and route code, `NativeFleetCoordinator.pushNow` sampling, `NativeSignalCoordinator` gating | the builders above, with their existing tests |
+| `MapAdapter`: the duplicated policy | deleted once GL JS draws from channels |
+
+### `CameraDirector`: one writer of camera commands
+
+```ts
+export interface CameraIntent {
+  id: string;
+  source: 'selection' | 'restore' | 'reveal' | 'recenter' | 'smartFollow' | 'arrival';
+  target: FitTarget | { axes: Partial<CameraAxes> };     // fits are expressed as targets; the renderer fits (contract §4)
+  owns: readonly CameraAxis[];                            // axis ownership: a stop open owns center+zoom, not bearing
+  animation: 'instant' | 'ease' | 'flight';               // reduced motion handled here
+}
+export class CameraDirector {
+  constructor(host: RendererHost, layout: ReadStore<LayoutState>, clock: Clock);
+  request(intent: CameraIntent): Promise<'completed' | 'interrupted' | 'superseded' | 'rejected'>;
+  onGesture(e: { phase: 'start' | 'end'; axes: CameraAxis[] }): void;    // manual axes become sticky (contract §4 precedence)
+  readonly sticky: ReadStore<StickyAxes>;                                  // the single copy (CameraStateTracker.sticky is it)
+  readonly camera: ReadStore<CameraAxes>;                                  // last settled camera, for frames and restore
+}
+```
+
+- **Framing insets come from the layout model, applied once** ("pad once", contract §15).
+- **Smart Follow has one loop:** `planSmartLeg` plus framing watches, in the journey's follow view ([active-journey.md](active-journey.md)). The GL JS per-frame `smartRideCamera` and its JavaScript projection are deleted with #241.
+- **Stop and route framing become `FitTarget`s.** Native fits with its own projection. GL JS fits with MapLibre's `cameraForBounds` inside its backend. `core/fit.ts`'s fixed-FOV fit remains only as a GL JS helper, and only if it is still needed.
+- **The sheet no longer drives the camera frame by frame** (`ctl.onFrame` → `adapter.apply`). The map switches framing at the settled detent, as the north star asks: discrete coordinated transitions, no `p ∈ [0, 1]` scrubbing.
+
+### `renderer-host/`
+
+`ScenePresenter` moves here, together with the transaction half of `NativeMapHost`:
+- the ease chains and deferred frames;
+- capability-driven inline fallback and resend on `missingPath`/`missingRouteShape`;
+- the fleet push cadence and the sheet-motion hold;
+- viewport and exclusion measurement, which reads the DOM and is marked as such.
+
+```ts
+export interface RendererHost {
+  /** Called by the app root when presentation output changes; only changed channels are sent, in one transaction per task. */
+  present(channels: Partial<SceneChannels>): void;
+  camera(command: CameraCommand): void; cancel(id: string): void;
+  readonly events: Subscribable<RendererEvent>;
+  readonly capabilities: ReadStore<RendererCapabilities>;
+  snapshot(): SceneSnapshot;            // the desired scene: diagnostics, replay, e2e assertions
+  replaceBackend(next: TPBusRenderer): Promise<void>;   // disposable renderer: new generation + replay (invariant 1)
+}
+```
+
+**Dirtiness becomes cheap:**
+- A channel is resent only when its builder returned a new object. That is the per-channel dirty tracking #272 asks for, done by construction instead of by a deep compare. It lands with 3.3's intent slots, which make memoising each builder by its inputs safe: today a caller can change a builder's input in place (the place list, `weightOf`), so a builder skipped by its inputs could show stale stops.
+- Measured in step 3.2 (the ≥ 12k-side fixture, `sameData` nodes walked per action): the presenter's compare already stops at a part the host did not set again, so it walks only the parts rebuilt. With `stopCatalog`, every action walks at most 15 nodes, and 320 (the open place's sides) when the same stop opens again. The inline fallback (older natives) walks the city on that reopen (120,300 nodes) and up to about 10,000 on a switch or close. The byte saving needs the wire split anyway (3.8).
+- `buildPlaceStops` no longer scans the city on a tap: with `stopCatalog`, the `stops` builder reads only the open place.
+- A ≥ 12k-side fixture (#271) in the host tests asserts the #270 acceptance: zero catalog bytes, zero unchanged channels, one synchronous commit and at most 5 KiB per selection.
+
+**Decision for the owner (#270):**
+- Splitting `TransitContext` on the wire into independently replaceable channels (stop selection, routes, highlights by kind, callouts) is a protocol change to a shipped v1. It needs ratification and a `minNativeVersion` cutover.
+- With builders memoised per channel, the host can already avoid rebuilding unchanged parts on the TypeScript side. Only the wire still carries one `context`.
+- Recommendation: measure after Phase 3 (#275), then decide.
+
+### Backends
+
+- **`backends/native/`:** `NativeRendererClient` (the wire encoding, the compact motion columns, the inline fallbacks), the iOS and Android transports, and style compilation. They move unchanged. `data/base-style.ts` moves here too.
+- **`backends/gl-js/`:** `GlJsRenderer` (already protocol-complete) plus a real `GlMapDriver` assembled from `MapAdapter`'s internals:
+  - style loading, tile protocols, the offline tile cache and the launch grid (`data/tile-cache.ts` moves here);
+  - `bus-layer`, `stop-layer`, `signal-layer`, labels and callouts, and the chevron march;
+  - real hit testing, returning `HitTarget`;
+  - style-rebuild recovery and the ride map profile.
+
+  GL JS keeps receiving data inline (it reports `stopCatalog: false`, `routeShapes: false`, as #274 decided). It draws what the channels say and decides nothing.
+- **Only `src/app/` constructs a backend.** The detection logic in `renderers/map-kind.ts` (moved from `ui/map-kit.ts` in step 0.8) and `renderers/native-availability.ts` moves to `src/app/platform.ts`. `NativeMapHost` stops constructing `NativeIOSRenderer`/`NativeAndroidRenderer` itself.
+
+### Semantic parity (D3)
+
+Every backend must agree on **meaning**, not pixels:
+
+| Must agree (semantic) | May differ (presentation) |
+| --- | --- |
+| What is selected, and what a tap on any target selects or opens | Line weights, colours within the palette's roles, label typography |
+| Navigation outcomes: Back, close, route and stop open | Animation curves and durations, within the camera contract |
+| Hit semantics: which targets exist, their priority, their ids | Exact label placement and collision choices |
+| Essential information: which stops, routes, buses, signals and callouts are shown, with what role, and when they are hidden | Cosmetic extras, such as a pill that repeats information already on screen |
+| Behaviour: follow, framing watches, ride-ahead, freshness-driven hiding | Rendering technique (canvas, symbol layer, native view) |
+
+Consequences:
+- The pure channel builders are the single definition of the semantic column. A difference there is a bug on one backend.
+- Native improvements to drawing or interaction may ship without waiting for GL JS to match them cosmetically.
+- The conformance tests and the browser flows assert the semantic column (the view hook's scene, hits and selection), not screenshots. Flows that check how GL JS draws are marked as GL-specific ([e2e/run.mjs](../../e2e/run.mjs)).
+- An incompatible change to the renderer contract is a hard cutover (D6), never a second wire path kept for an older backend.
+
+### Native parity
+
+| What | Today | Target |
+| --- | --- | --- |
+| Wire schema | hand-written TypeScript, Swift and Kotlin; inline JSON in tests (at `e4b6ccf`; since #392 the Swift and Kotlin decoder tests read the shared `tests/fixtures/renderer/wire/` and `wire-contract/` fixtures) | a JSON fixture corpus `tests/fixtures/renderer/wire/*.json` (valid and invalid transactions, expected validation results) that the TypeScript, Swift (`swift test` in `native/BusOverlay`) and Kotlin tests all read. Schema-generated types are a possible later step, not a prerequisite |
+| Motion | shared `motion-golden.json` ✔ | unchanged |
+| Shape token | literal values copied into three test suites | read from one fixture |
+| Palette, lane tuning | one TypeScript source (`presentation/tokens.ts`, Phase 0) and a generated `tokens.json`; the Swift and Kotlin copies are not yet checked against it | `tokens.json` read by the native tests |
+| Conformance | TS fake + GL mock + TypeScript wire clients over a fake bridge | the same, plus a native-side runner of the conformance scenarios over the wire corpus (only where the toolchain exists; optional presubmit step that is skipped, not failed, without Xcode or Gradle) |
+
+## How `AppMap`/`MapAdapter` retire (#241)
+
+Each step leaves Android production (GL JS) working.
+
+1. **Extract the builders** from `NativeMapHost` into `presentation/` with their tests. No behaviour change on native. This is the TypeScript half of #272.
+2. **Make `MapAdapter` draw from the same channels.** It consumes `SceneChannels` through a temporary internal method instead of its own policy. This removes the duplication early, while Android still ships GL JS, and both backends now show one policy.
+3. **Make features write intents, not adapter calls.** `main.ts` sections (then features) set `MapIntent` slots and request `CameraIntent`s. Every `adapter.*` call site disappears this way, including the 47 raw `adapter.map.*` uses and the ride-ahead layer `main.ts` builds itself.
+4. **Build `GlMapDriver` from `MapAdapter`'s internals** and point the app root at `GlJsRenderer`, behind a dev flag that runs the app on either backend; every product-behaviour flow passes on both before the switch. No temporary driver is built ahead of this step (moved from #391). GL JS is now just another `TPBusRenderer` behind the host.
+5. **Port the e2e flows** from `__tpbus.adapter` to `diagnostics.scene()` ([app-shell.md](app-shell.md#diagnostics-surface-replaces-windowtpbus)), and apply the #241 test dispositions.
+6. **Delete** `AppMap`, `MapAdapter`, `ui/map-api.ts`, the `as unknown as MapAdapter` cast, the `NativeMapHost` stubs and shim map, `SceneController`'s per-frame stepping, and `smartRideCamera`.

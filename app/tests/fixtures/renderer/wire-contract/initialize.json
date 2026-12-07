@@ -1,0 +1,465 @@
+{
+  "protocolVersion": 1,
+  "generation": 3,
+  "initialCamera": {
+    "center": [
+      121.5171,
+      25.0478
+    ],
+    "zoom": 17,
+    "bearingDeg": 0,
+    "tilt": "flat"
+  },
+  "initialScene": {
+    "contextEpoch": 4,
+    "viewport": {
+      "widthPt": 375,
+      "heightPt": 812,
+      "framingInsets": {
+        "top": 90,
+        "right": 0,
+        "bottom": 160,
+        "left": 0
+      },
+      "inputExclusionRects": [
+        {
+          "x": 0,
+          "y": 690,
+          "width": 375,
+          "height": 122
+        }
+      ]
+    },
+    "basemap": {
+      "theme": "sage",
+      "stopTheme": "paper",
+      "stylized": 0.4,
+      "language": "zh-Hant",
+      "landmarkPriority": "subdued"
+    },
+    "context": {
+      "routes": [
+        {
+          "id": "tpe:R10443:0~0",
+          "routeId": "tpe:R10443",
+          "direction": 0,
+          "points": [
+            [
+              121.5171,
+              25.0478
+            ],
+            [
+              121.518,
+              25.0479
+            ],
+            [
+              121.5189,
+              25.0482
+            ]
+          ],
+          "approximate": false,
+          "opacity": 0.85,
+          "shape": {
+            "key": "tpe:R10443:0",
+            "token": "f75bcb7d",
+            "fromVertex": 0,
+            "toVertex": 2
+          }
+        },
+        {
+          "id": "tpe:R10443:0~branch",
+          "routeId": "tpe:R10443",
+          "direction": 0,
+          "points": [
+            [
+              121.5189,
+              25.0482
+            ],
+            [
+              121.5195,
+              25.049
+            ]
+          ],
+          "approximate": false,
+          "branch": true
+        }
+      ],
+      "stops": [
+        {
+          "placeId": "tpe:place-1001",
+          "locationId": "tpe:loc-2001",
+          "coordinate": [
+            121.5172,
+            25.0477
+          ],
+          "label": "臺北車站",
+          "secondaryLabel": "Taipei Main Station",
+          "role": "focused",
+          "weight": 1,
+          "bearingDeg": 92,
+          "colorIndex": 0,
+          "selected": true,
+          "glow": true
+        },
+        {
+          "placeId": "tpe:place-1001",
+          "locationId": "tpe:loc-2002",
+          "coordinate": [
+            121.5174,
+            25.0481
+          ],
+          "label": "臺北車站",
+          "role": "relevant",
+          "weight": 0.6,
+          "bearingDeg": 272,
+          "colorIndex": 1
+        },
+        {
+          "placeId": "ntpc:place-77",
+          "locationId": "ntpc:loc-88",
+          "coordinate": [
+            121.5162,
+            25.0466
+          ],
+          "label": "北門",
+          "role": "context"
+        }
+      ],
+      "highlights": [
+        {
+          "id": "board:tpe:loc-2001",
+          "kind": "boardingArea",
+          "points": [
+            [
+              121.5171,
+              25.0477
+            ],
+            [
+              121.5173,
+              25.0477
+            ]
+          ],
+          "polygon": [
+            [
+              121.5171,
+              25.0476
+            ],
+            [
+              121.5173,
+              25.0476
+            ],
+            [
+              121.5173,
+              25.0478
+            ],
+            [
+              121.5171,
+              25.0478
+            ]
+          ],
+          "colorIndex": 0,
+          "selected": true
+        },
+        {
+          "id": "lane:tpe:loc-2001",
+          "kind": "lane",
+          "points": [
+            [
+              121.5165,
+              25.0477
+            ],
+            [
+              121.5171,
+              25.0477
+            ]
+          ],
+          "colorIndex": 0,
+          "towardStart": true,
+          "widthMetres": 4.5
+        }
+      ],
+      "callouts": [
+        {
+          "id": "side:tpe:loc-2001",
+          "kind": "boardingSide",
+          "anchor": [
+            121.5172,
+            25.0477
+          ],
+          "text": "往 松山",
+          "secondaryText": "To Songshan",
+          "colorIndex": 0,
+          "emphasis": "selected",
+          "priority": 10,
+          "leader": false,
+          "target": {
+            "kind": "stop",
+            "placeId": "tpe:place-1001",
+            "locationId": "tpe:loc-2001"
+          }
+        },
+        {
+          "id": "side:tpe:loc-2002",
+          "kind": "boardingSide",
+          "anchor": [
+            121.5174,
+            25.0481
+          ],
+          "text": "往 板橋",
+          "colorIndex": 1,
+          "emphasis": "muted",
+          "priority": 4,
+          "leader": true
+        }
+      ]
+    },
+    "fleet": {
+      "paths": [
+        {
+          "ref": {
+            "generation": 3,
+            "id": "tpe:R307:1~0"
+          },
+          "points": [
+            [
+              121.5171,
+              25.0478
+            ],
+            [
+              121.518,
+              25.0478
+            ]
+          ],
+          "cumulativeMetres": [
+            0,
+            90
+          ]
+        },
+        {
+          "ref": {
+            "generation": 3,
+            "id": "tpe:R10443:0~shape"
+          },
+          "points": [
+            [
+              121.5171,
+              25.0478
+            ],
+            [
+              121.518,
+              25.0479
+            ]
+          ],
+          "cumulativeMetres": [
+            0,
+            91
+          ],
+          "shape": {
+            "key": "tpe:R10443:0",
+            "token": "f75bcb7d"
+          }
+        }
+      ],
+      "tracks": [
+        {
+          "id": "tpe:bus-688",
+          "label": "688",
+          "role": "focused",
+          "colorHex": "#ad480f",
+          "chipText": "2 分 · 2 min",
+          "approachToMetres": 60,
+          "lastReportEpochMs": 1799999996000,
+          "feedId": "tpe",
+          "validUntilEpochMs": 1800000090000,
+          "correction": "continuous",
+          "pathRef": {
+            "generation": 3,
+            "id": "tpe:R10443:0~shape"
+          },
+          "knots": [
+            {
+              "atEpochMs": 1800000000000,
+              "distanceMetres": 10,
+              "speedMetresPerSecond": 6
+            },
+            {
+              "atEpochMs": 1800000005000,
+              "distanceMetres": 40,
+              "speedMetresPerSecond": 5.5
+            },
+            {
+              "atEpochMs": 1800000009000,
+              "distanceMetres": 52,
+              "speedMetresPerSecond": 0,
+              "breakBefore": true
+            }
+          ],
+          "offsetMetres": [
+            1.5,
+            -0.5
+          ]
+        },
+        {
+          "id": "tpe:bus-307",
+          "label": "307",
+          "role": "context",
+          "passed": true,
+          "muted": true,
+          "feedId": "tpe",
+          "validUntilEpochMs": 1800000090000,
+          "correction": "snap",
+          "pathRef": {
+            "generation": 3,
+            "id": "tpe:R307:1~0"
+          },
+          "knots": [
+            {
+              "atEpochMs": 1800000000000,
+              "distanceMetres": 30,
+              "speedMetresPerSecond": 4
+            }
+          ]
+        },
+        {
+          "id": "ntpc:bus-912",
+          "label": "912",
+          "role": "relevant",
+          "colorHex": "#26598f",
+          "feedId": "ntpc",
+          "validUntilEpochMs": 1800000060000,
+          "correction": "snap",
+          "pointPosition": {
+            "coordinate": [
+              121.5175,
+              25.0481
+            ],
+            "headingDeg": 85
+          }
+        }
+      ]
+    },
+    "signals": {
+      "heads": [
+        {
+          "id": "sig:tpe:1234:N",
+          "coordinate": [
+            121.5176,
+            25.0479
+          ],
+          "bearingDeg": 180,
+          "phases": [
+            {
+              "state": "green",
+              "validUntilEpochMs": 1800000020000
+            },
+            {
+              "state": "amber",
+              "validUntilEpochMs": 1800000023000
+            },
+            {
+              "state": "red",
+              "flashing": true,
+              "validUntilEpochMs": 1800000060000
+            }
+          ],
+          "showCountdown": true,
+          "arrowLamps": [
+            {
+              "move": "L",
+              "windows": [
+                {
+                  "on": false,
+                  "validUntilEpochMs": 1800000030000
+                },
+                {
+                  "on": true,
+                  "validUntilEpochMs": 1800000040000
+                }
+              ]
+            }
+          ],
+          "emphasisMove": "L",
+          "placement": "kerbPost"
+        }
+      ]
+    },
+    "location": {
+      "source": "estimatedJourney",
+      "visibility": "visible",
+      "coordinate": [
+        121.5172,
+        25.0478
+      ],
+      "accuracyMetres": 12
+    },
+    "interaction": {
+      "pan": true,
+      "zoom": true,
+      "rotate": true,
+      "pitch": true,
+      "doubleTapZoom": false,
+      "anchorGesturesToCenter": true
+    },
+    "profile": {
+      "power": "low",
+      "visibility": "visible",
+      "detail": "simplified",
+      "motion": "reduced",
+      "labelsAvoidBusPaths": "near"
+    },
+    "watches": [
+      {
+        "id": "watch:bus",
+        "target": {
+          "kind": "vehicle",
+          "id": "tpe:bus-688"
+        },
+        "marginPt": 24
+      },
+      {
+        "id": "watch:stop",
+        "target": {
+          "kind": "point",
+          "coordinate": [
+            121.5172,
+            25.0477
+          ]
+        },
+        "marginPt": 0
+      }
+    ]
+  },
+  "styleConfig": {
+    "schemaVersion": 1,
+    "configRevision": "wire-fixture-v1",
+    "appearance": {
+      "schemaVersion": 1,
+      "approachColorHex": "#ad480f",
+      "selectedColorHex": "#c7703a",
+      "defaultVehicleColorHex": "#26598f",
+      "dotRadiusPt": {
+        "minZoom": 2.5,
+        "midZoom": 5,
+        "closeZoom": 7.5
+      },
+      "vehicle3dMetres": {
+        "length": 11.2,
+        "width": 2.5,
+        "height": 3.3
+      },
+      "closeUpZoomThreshold": 15.8,
+      "minFleetZoom": 12,
+      "badgeFontSizePt": 11
+    },
+    "preferences": {
+      "schemaVersion": 1,
+      "focusedFleetHz": 20,
+      "contextFleetHz": 12,
+      "lowPowerFleetHz": 8,
+      "normalMaxFps": 60,
+      "lowPowerMaxFps": 30,
+      "maxCachedPaths": 160
+    }
+  },
+  "baseStyleJSON": "{\"version\":8,\"sources\":{},\"layers\":[]}"
+}

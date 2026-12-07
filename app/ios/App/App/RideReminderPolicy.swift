@@ -1,0 +1,195 @@
+// The get-off reminder's decisions on iOS, as pure functions (#390): which requests conflict with the session on hand, what a matcher
+// result does to the status, how finely location is sampled, when and how the alert goes out, and how a session ends. RideReminderRuntime
+// (RideReminder.swift) applies them; tests/native/RideReminderPolicyTests.swift tests them without a device. What a relaunch does with a
+// saved ride is RideResume.swift.
+import CoreLocation
+import Foundation
+
+enum RideReminderPolicy {
+    /// States in which the session is still tracking toward the alert.
+    static let activeStates: Set<String> = ["acquiring", "tracking", "approaching", "uncertain"]
+    /// The fix that raised an alert must be at most this old when the notification settings come back, or no alert goes out.
+    static let alertFixMaxAgeMs: Double = 15_000
+    /// While tracking, the session is saved on a state change and otherwise at most this often.
+    static let persistEveryMs: Double = 10_000
+
+    // MARK: - Requests
+
+    /// The session the runtime holds, as the request checks see it.
+    struct Current: Equatable {
+        var id: String
+        var active: Bool
+        var submission: String?
+    }
+
+    /**
+     A start conflicts unless it names the active session it replaces (or none when nothing is active), is not the session on hand again,
+     and no alert of the active session is on its way to the system.
+     */
+    static func startConflicts(_ current: Current?, replaceSessionId: String?, sessionId: String?) -> Bool {
+        let active = current?.active == true ? current?.id : nil
+        return active != replaceSessionId || current?.id == sessionId || (current?.active == true && current?.submission == "pending")
+    }
+
+    /// A stop applies only to the active session it names.
+    static func stopConflicts(_ current: Current?, sessionId: String?) -> Bool {
+        guard let current, current.active else { return true }
+        return current.id != sessionId
+    }
+
+    /**
+     Why a destination change is refused, or nil when it may go to the matcher. It must name the active session at its current revision,
+     before any alert, and an occurrence after the first stop.
+     */
+    static func destinationChangeRejection(_ current: Current?, sessionId: String?, revision: Int, requestedRevision: Int?,
+                                           occurrence: Int?, stopCount: Int) -> String? {
+        guard let current, current.active, current.id == sessionId, revision == requestedRevision, current.submission == "none" else {
+            return "session-conflict"
+        }
+        guard let occurrence, (1..<max(1, stopCount)).contains(occurrence) else { return "invalid-destination" }
+        return nil
+    }
+
+    // MARK: - Fixes
+
+    /// The matcher's answer for one fix (`RideMatchResult` in native/ride-reminder/matcher.h), as plain values.
+    struct Match: Equatable {
+        var state: Int
+        var reason: Int
+        var alert: Int
+        var highConfidence: Bool
+        var lastPassed: Int
+        var next: Int
+        var remaining: Int
+        var distance: Double
+        var estimatedSeconds: Double
+
+        /// A fix the matcher set aside as stale: it does not count as the latest one.
+        var setAside: Bool { reason == 1 }
+    }
+
+    /// What one fix does to the session.
+    enum Outcome: Equatable {
+        /// The bus passed the destination before an alert.
+        case missed
+        /// The status to publish: state, reason, confidence and the progress values the matcher knows (an unknown one is left out).
+        case progress(state: String, reason: String?, confidence: String, values: [String: Double])
+        /// A result outside the matcher's range: the fix is ignored.
+        case ignored
+    }
+
+    private static let states = ["acquiring", "uncertain", "tracking", "approaching"]
+    private static let reasons: [String?] = [nil, "location-stale", "location-inaccurate", "off-route", "ambiguous", "implausible-motion"]
+
+    static func outcome(_ m: Match) -> Outcome {
+        if m.state == 4 { return .missed }
+        guard states.indices.contains(m.state), reasons.indices.contains(m.reason) else { return .ignored }
+        var values: [String: Double] = [:]
+        for (key, value) in [
+            ("lastPassedOccurrence", Double(m.lastPassed)), ("nextOccurrence", Double(m.next)), ("remainingStops", Double(m.remaining)),
+            ("remainingDistanceM", m.distance), ("estimatedSeconds", m.estimatedSeconds),
+        ] where value >= 0 {
+            values[key] = value
+        }
+        let confidence = m.highConfidence ? "high" : m.remaining >= 0 ? "medium" : "low"
+        return .progress(state: states[m.state], reason: reasons[m.reason], confidence: confidence, values: values)
+    }
+
+    struct Sampling: Equatable {
+        var accuracy: CLLocationAccuracy
+        var distanceFilter: CLLocationDistance
+
+        static let finest = Sampling(accuracy: kCLLocationAccuracyBest, distanceFilter: kCLDistanceFilterNone)
+        static let near = Sampling(accuracy: kCLLocationAccuracyNearestTenMeters, distanceFilter: 15)
+        static let far = Sampling(accuracy: kCLLocationAccuracyNearestTenMeters, distanceFilter: 40)
+    }
+
+    /**
+     How finely to sample next. Anything short of confident tracking, or within 400 m or 45 s of the stop, samples every fix; within four
+     stops, 1.2 km or 90 s, every 15 m; farther out, every 40 m. A negative distance or time means unknown.
+     */
+    static func sampling(state: String, highConfidence: Bool, remaining: Int, distance: Double, estimatedSeconds: Double) -> Sampling {
+        if state != "tracking" || !highConfidence || distance < 400 || (0...45).contains(estimatedSeconds) { return .finest }
+        if remaining <= 4 || distance < 1200 || (0...90).contains(estimatedSeconds) { return .near }
+        return .far
+    }
+
+    /// Whether to save the session after a fix: on a state change, else when the last save is older than `persistEveryMs`.
+    static func persistAfterFix(stateChanged: Bool, now: Double, lastWrite: Double) -> Bool {
+        stateChanged || now - lastWrite > persistEveryMs
+    }
+
+    // MARK: - Alert
+
+    enum AlertKind: Equatable {
+        /// Get off at the next stop.
+        case next
+        /// The stop may be approaching (the matcher is not sure enough for "next").
+        case qualified
+    }
+
+    /// Whether a fix's alert may still go out at `now`: one alert per session, from a fix that is fresh enough.
+    static func alertKind(alert: Int, fixAtMs: Double, now: Double) -> AlertKind? {
+        guard alert > 0, now - fixAtMs <= alertFixMaxAgeMs else { return nil }
+        return alert == 1 ? .next : .qualified
+    }
+
+    /// Whether an alert check may start: none is running and none was handed to the system for this session.
+    static func mayCheckAlert(checking: Bool, submission: String?) -> Bool {
+        !checking && submission == "none"
+    }
+
+    /// The Live Activity alerts in the background unless the session asks for a notification; in the foreground, a notification does.
+    static func alertViaLiveActivity(alertVia: String?, appActive: Bool) -> Bool {
+        alertVia != "notification" && !appActive
+    }
+
+    struct Text: Equatable {
+        var title: String
+        var body: String
+    }
+
+    static func alertText(_ kind: AlertKind, proximity: Bool, chinese zh: Bool, destination: String) -> Text {
+        let next = kind == .next
+        let title = proximity
+            ? (zh ? "接近提醒地點" : "You’re near the saved location")
+            : next
+                ? (zh ? "下一站下車！" : "Get off at the next stop!")
+                : (zh ? "目的地可能快到了，請留意站名" : "Your stop may be approaching. Check the stop name.")
+        let body = next
+            ? destination + (zh ? " — 請準備下車，並按下下車鈴。" : " — Get ready to alight and press the stop button.")
+            : destination
+        return Text(title: title, body: body)
+    }
+
+    // MARK: - Ending
+
+    /// The submission an ending session records: the one given, else an alert still on its way is unknown, else it is unchanged.
+    static func submissionAtEnd(given: String?, current: String?) -> String? {
+        if let given { return given }
+        return current == "pending" ? "unknown" : current
+    }
+
+    /**
+     Whether an ended ride (failed or missed, never cancelled or alerted) also posts a notification. Not when the app is open, where the
+     journey bar says it, nor when notifications are what failed.
+     */
+    static func announcesEnd(state: String, reason: String?, announce: Bool, appActive: Bool) -> Bool {
+        let unreachable: Set<String> = ["permission-notification", "notification-failed", "submission-unknown"]
+        return (state == "failed" || state == "missed") && announce && !appActive && !unreachable.contains(reason ?? "")
+    }
+
+    static func endText(missed: Bool, chinese zh: Bool, destination: String) -> Text {
+        Text(
+            title: missed ? (zh ? "已經過目的地" : "Destination passed") : (zh ? "已停止追蹤" : "Tracking stopped"),
+            body: missed
+                ? destination
+                : zh ? "不會再提醒「\(destination)」，請自行留意站名。" : "No alert will come for \(destination). Check the stop names."
+        )
+    }
+
+    /// An active session whose expiry has come ends as expired.
+    static func expired(state: String?, expiresAtMs: Double, now: Double) -> Bool {
+        activeStates.contains(state ?? "") && expiresAtMs <= now
+    }
+}

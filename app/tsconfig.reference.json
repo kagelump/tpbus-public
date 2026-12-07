@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "paths": { "@tpbus/predictor": ["./src/core/prediction/reference/index.ts"] } },
+  "include": ["src"],
+  "exclude": [
+    "src/core/predictor",
+    "src/prediction-production",
+    "src/data/dwell.ts",
+    "src/data/progress.ts",
+    "src/data/signals.ts",
+    "src/data/sim-priors.ts"
+  ]
+}

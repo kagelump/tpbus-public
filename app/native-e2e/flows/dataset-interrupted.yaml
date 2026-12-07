@@ -1,0 +1,18 @@
+# After a cut-off download the app is on older stop data than it tried to get, and says so (#270, #453): the home sheet's line
+# "Couldn't update stop data; using data from <date>" (src/ui/home-sheet.ts staleDataNote) until a refresh lands. If a stop is still
+# open (dataset-kept opened one), close it to the map and its home sheet.
+appId: org.hinoka.tpbus
+name: dataset-interrupted
+---
+- runFlow:
+    when:
+      visible: 'Close stop and return to the map'
+    commands:
+      - tapOn: 'Close stop and return to the map'
+      - extendedWaitUntil:
+          notVisible: 'Close stop and return to the map'
+          timeout: 10000
+- extendedWaitUntil:
+    visible: "Couldn't update stop data; using data from .*"
+    timeout: 10000
+- takeScreenshot: stale-data

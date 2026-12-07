@@ -1,0 +1,8 @@
+# The incompatible OTA bundle was not applied: after a restart the app still runs the version it was installed with.
+appId: org.hinoka.tpbus
+name: ota-kept
+---
+- runFlow:
+    file: ota-restart.yaml
+    env:
+      VERSION: ${APP_VERSION}

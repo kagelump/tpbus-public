@@ -1,0 +1,89 @@
+// Version arithmetic and file sync shared by release.mjs and the tests. No git, no side effects except syncNative().
+import { readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+
+export const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/;
+/** "M.m.p" (+ rebuild counter r, default 0) → M*1_000_000 + m*10_000 + p*100 + r. Monotonic, deterministic, far below Play's 2.1e9 cap and Apple's integer build-number limits. */
+export function buildNumber(version, rebuild = 0) {
+  const m = SEMVER.exec(version);
+  if (!m) throw new Error(`not a plain x.y.z version: ${version}`);
+  const [M, mi, p] = m.slice(1).map(Number);
+  if (M > 2000 || mi > 99 || p > 99 || rebuild < 0 || rebuild > 99)
+    throw new Error(`version out of range for the build-number scheme: ${version} r${rebuild}`);
+  return M * 1_000_000 + mi * 10_000 + p * 100 + rebuild;
+}
+export function bump(version, kind) {
+  if (SEMVER.test(kind)) return kind;
+  const m = SEMVER.exec(version);
+  if (!m) throw new Error(`not a plain x.y.z version: ${version}`);
+  let [M, mi, p] = m.slice(1).map(Number);
+  if (kind === 'major') {
+    M++;
+    mi = 0;
+    p = 0;
+  } else if (kind === 'minor') {
+    mi++;
+    p = 0;
+  } else if (kind === 'patch') p++;
+  else throw new Error(`unknown bump "${kind}" (use patch, minor, major or x.y.z)`);
+  return `${M}.${mi}.${p}`;
+}
+
+const PBX = 'ios/App/App.xcodeproj/project.pbxproj';
+/** Rewrites iOS MARKETING_VERSION / CURRENT_PROJECT_VERSION to match native-version.json. Returns the new text (caller writes). */
+export function applyIosVersion(pbx, { version, build }) {
+  return pbx
+    .replace(/MARKETING_VERSION = [^;]+;/g, `MARKETING_VERSION = ${version};`)
+    .replace(/CURRENT_PROJECT_VERSION = [^;]+;/g, `CURRENT_PROJECT_VERSION = ${build};`);
+}
+export function readIosVersions(pbx) {
+  const all = re => [...new Set([...pbx.matchAll(re)].map(m => m[1].trim()))];
+  return { marketing: all(/MARKETING_VERSION = ([^;]+);/g), build: all(/CURRENT_PROJECT_VERSION = ([^;]+);/g) };
+}
+export const readJson = p => JSON.parse(readFileSync(p, 'utf8'));
+export function writeNativeVersion(version, rebuild = 0, root = '.') {
+  const nv = { version, build: buildNumber(version, rebuild) };
+  writeFileSync(`${root}/native-version.json`, JSON.stringify(nv, null, 2) + '\n');
+  writeFileSync(`${root}/${PBX}`, applyIosVersion(readFileSync(`${root}/${PBX}`, 'utf8'), nv));
+  return nv;
+}
+/** Generated or synced output that is not native source: dependency checkouts, build products, and the copy of the web bundle `cap sync` drops into each platform. */
+const GENERATED =
+  /^(ios\/App\/Pods\/|ios\/App\/build\/|ios\/App\/App\/public\/|android\/(\.gradle\/|build\/|app\/build\/|app\/src\/main\/assets\/public\/))|(^|\/)\.DS_Store$/;
+/** Resolved versions of the native-facing packages from the lockfile, so a transitive or re-resolved plugin change is seen even when package.json ranges are unchanged. */
+export function nativeLockEntries(lock) {
+  const out = {};
+  for (const [k, v] of Object.entries(lock?.packages ?? {}))
+    if (/(^|\/)node_modules\/@(capacitor|capgo|capawesome[^/]*)\//.test(k)) out[k] = [v.version, v.resolved, v.integrity];
+  return Object.fromEntries(Object.entries(out).sort(([a], [b]) => (a < b ? -1 : 1)));
+}
+/** Everything that makes two native binaries differ: Capacitor/plugin package versions (manifest ranges and the resolved lockfile entries), capacitor.config, and every tracked file of the android/, ios/ and shared native/ projects including icons and splash images (minus generated output and the version lines this script owns). */
+export function nativeFingerprint(root = '.') {
+  const pkg = readJson(`${root}/package.json`);
+  const deps = Object.fromEntries(
+    Object.entries({ ...pkg.dependencies, ...pkg.devDependencies })
+      .filter(([k]) => /^@(capacitor|capgo|capawesome)/.test(k))
+      .sort(),
+  );
+  let lock = null;
+  try {
+    lock = readJson(`${root}/package-lock.json`);
+  } catch {
+    /* no lockfile */
+  }
+  const files = execFileSync('git', ['ls-files', '-z', '--', 'android', 'ios', 'native', 'capacitor.config.json'], { cwd: root })
+    .toString()
+    .split('\0')
+    .filter(f => f && !GENERATED.test(f));
+  const h = createHash('sha256');
+  h.update(JSON.stringify(deps));
+  h.update(JSON.stringify(nativeLockEntries(lock)));
+  for (const f of files) {
+    let s = readFileSync(`${root}/${f}`);
+    if (f === PBX) s = Buffer.from(s.toString().replace(/MARKETING_VERSION = [^;]+;|CURRENT_PROJECT_VERSION = [^;]+;/g, ''));
+    h.update(f);
+    h.update(s);
+  }
+  return h.digest('hex').slice(0, 16);
+}

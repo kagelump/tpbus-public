@@ -1,0 +1,142 @@
+package org.hinoka.tpbus
+
+/**
+ * The get-off reminder's decisions on Android, as pure functions (#390): which requests conflict with the session on hand, what a matcher
+ * result does to the status, how often location is sampled, when the alert goes out and what it says, how a session ends, and what a
+ * relaunch does with a saved one. RideReminder.kt applies them; RideReminderPolicyTest.kt tests them on the JVM. The iOS counterpart is
+ * RideReminderPolicy.swift, whose cases the tests mirror where the platforms agree.
+ */
+internal object RideReminderPolicy {
+    /** States in which the session is still tracking toward the alert. */
+    val activeStates = setOf("acquiring", "tracking", "approaching", "uncertain")
+
+    /** While tracking, the session is saved on a state change and otherwise at most this often. */
+    const val PERSIST_EVERY_MS = 10_000L
+
+    fun active(state: String?) = state in activeStates
+
+    // Requests
+
+    /**
+     * A start conflicts unless it names the active session it replaces (or none when nothing is active) and is not the session on hand
+     * again. Unlike iOS, an alert on its way to the system is not checked: Android posts it synchronously, so none is ever pending here.
+     */
+    fun startConflicts(currentId: String?, currentActive: Boolean, replaceSessionId: String?, sessionId: String?): Boolean {
+        val active = if (currentActive) currentId else null
+        return active != replaceSessionId || currentId == sessionId
+    }
+
+    /** A stop (cancel) applies only to the active session it names. */
+    fun stopConflicts(currentId: String?, currentActive: Boolean, sessionId: String?) = currentId == null || currentId != sessionId || !currentActive
+
+    /**
+     * Why a destination change is refused, or null when it may go to the matcher. It must name the active session at its current revision,
+     * and an occurrence after the first stop.
+     */
+    fun destinationChangeRejection(
+        currentId: String?, currentActive: Boolean, revision: Int, sessionId: String?, requestedRevision: Int?, occurrence: Int?, stopCount: Int,
+    ): String? {
+        if (currentId == null || !currentActive || currentId != sessionId || revision != requestedRevision) return "session-conflict"
+        if ((occurrence ?: -1) !in 1 until stopCount) return "invalid-destination"
+        return null
+    }
+
+    // Fixes
+
+    /** A matcher result (`RideMatchResult`, native/ride-reminder/matcher.h, as android.c packs it) the matcher set aside as stale. */
+    fun setAside(result: DoubleArray) = result[1].toInt() == 1
+
+    sealed class Outcome {
+        /** The bus passed the destination before an alert. */
+        object Missed : Outcome()
+        /** Raise the alert: get off at the next stop, or (not `next`) the stop may be approaching. */
+        data class Alert(val next: Boolean) : Outcome()
+        /** The status to publish: the progress values the matcher knows (an unknown one is left out). */
+        data class Progress(val state: String, val reason: String?, val confidence: String, val values: Map<String, Double>) : Outcome()
+    }
+
+    private val states = listOf("acquiring", "uncertain", "tracking", "approaching")
+    private val reasons = listOf(null, "location-stale", "location-inaccurate", "off-route", "ambiguous", "implausible-motion")
+    private val progressKeys = listOf(3 to "lastPassedOccurrence", 4 to "nextOccurrence", 5 to "remainingStops", 7 to "remainingDistanceM", 8 to "estimatedSeconds")
+
+    /** What the latest fix's result does to the session. */
+    fun outcome(r: DoubleArray): Outcome {
+        if (r[0].toInt() == 4) return Outcome.Missed
+        if (r[2].toInt() > 0) return Outcome.Alert(r[2].toInt() == 1)
+        val values = LinkedHashMap<String, Double>()
+        for ((index, key) in progressKeys) if (r[index] >= 0) values[key] = r[index]
+        val confidence = if (r[6] == 1.0) "high" else if (r[5] >= 0) "medium" else "low"
+        return Outcome.Progress(states[r[0].toInt()], reasons[r[1].toInt()], confidence, values)
+    }
+
+    /**
+     * How often to ask for location next, in ms. Anything short of confident tracking, or within 400 m or 45 s of the stop: 1.5 s; within
+     * two stops: 2.5 s; within four stops, 1.2 km or 90 s: 6 s; farther out, 12 s. A negative distance or time means unknown.
+     */
+    fun samplingIntervalMs(state: String, r: DoubleArray): Long = when {
+        state != "tracking" || r[6] != 1.0 || r[7] < 400 || r[8] in 0.0..45.0 -> 1500L
+        r[5] <= 2 -> 2500L
+        r[5] <= 4 || r[7] < 1200 || r[8] in 0.0..90.0 -> 6000L
+        else -> 12000L
+    }
+
+    /** Whether to save the session after a fix: on a state change, else when the last save is older than [PERSIST_EVERY_MS]. */
+    fun persistAfterFix(stateChanged: Boolean, now: Long, lastWrite: Long) = stateChanged || now - lastWrite > PERSIST_EVERY_MS
+
+    // Alert
+
+    /** One alert per session: only while none was handed to the system. */
+    fun mayAlert(submission: String?) = submission == "none"
+
+    data class Text(val title: String, val body: String)
+
+    fun alertText(next: Boolean, proximity: Boolean, zh: Boolean, destination: String): Text {
+        val title = if (proximity) {
+            if (zh) "接近提醒地點" else "You’re near the saved location"
+        } else if (next) {
+            if (zh) "下一站下車！" else "Get off at the next stop!"
+        } else {
+            if (zh) "目的地可能快到了，請留意站名" else "Your stop may be approaching. Check the stop name."
+        }
+        val body = destination + if (next) {
+            if (zh) " — 請準備下車，並按下下車鈴。" else " — Get ready to alight and press the stop button."
+        } else ""
+        return Text(title, body)
+    }
+
+    /** The status's `alert` value for an alert. */
+    fun alertKind(next: Boolean) = if (next) "next" else "qualified"
+
+    // Ending
+
+    /**
+     * Whether an ended ride (failed or missed, never cancelled, expired or alerted) also posts a notification. Not when the app is in front,
+     * where the journey bar says it, nor when notifications are what failed.
+     */
+    fun announcesEnd(state: String, reason: String?, announce: Boolean, foreground: Boolean): Boolean {
+        val unreachable = setOf("permission-notification", "notification-failed", "submission-unknown")
+        return (state == "failed" || state == "missed") && announce && reason !in unreachable && !foreground
+    }
+
+    fun endText(missed: Boolean, zh: Boolean, destination: String) = Text(
+        title = if (missed) { if (zh) "已經過目的地" else "Destination passed" } else { if (zh) "已停止追蹤" else "Tracking stopped" },
+        body = if (missed) destination else if (zh) "不會再提醒「$destination」，請自行留意站名。" else "No alert will come for $destination. Check the stop names.",
+    )
+
+    /** An active session whose expiry has come ends as expired. */
+    fun expired(state: String?, expiresAtMs: Long, now: Long) = active(state) && expiresAtMs <= now
+
+    /** How a session ends: its state, reason, the notification submission to record (null: unchanged), and whether it may announce. */
+    data class Ending(val state: String, val reason: String? = null, val submission: String? = null, val announce: Boolean = true)
+
+    /**
+     * What a launch does with the session saved by a process that ended: an inactive one stays as it was (null); an active one ends, without
+     * a notification unless it expired. An alert that was on its way to the system is recorded as unknown.
+     */
+    fun endingAtLaunch(state: String?, submission: String?, expiresAtMs: Long, now: Long): Ending? = when {
+        !active(state) -> null
+        submission == "pending" -> Ending("failed", "submission-unknown", "unknown", announce = false)
+        expiresAtMs <= now -> Ending("expired")
+        else -> Ending("failed", "session-interrupted", announce = false)
+    }
+}

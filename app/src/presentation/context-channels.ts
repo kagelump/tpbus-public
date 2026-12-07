@@ -1,0 +1,318 @@
+// The transit context's channel builders (step 3.1a), moved out of renderers/native-map-host.ts as they were: the place stops, the lanes
+// and boarding bays, the boarding-side and route-stop pills, the islands, the crossings and the route lines and stops. Pure: each takes
+// the host's state and returns the channel. The host keeps the state, the presenter transaction and when each channel is rebuilt.
+import { lineHead } from '../core/geo';
+import type { PlatformFeature } from '../core/islands';
+import type { Lang } from '../core/i18n';
+import { routeMapFeatures, type RouteMapInput } from '../core/route-map';
+import type { Direction, Place, StopLocation } from '../core/types';
+import type { MapCallout, RouteGeometry, RouteShapeRef, SemanticHighlight, StopPresentation } from '../renderer-api';
+import { TOKENS } from './tokens';
+
+/** Lanes are drawn this far from the stop, fading out along it (the web map's `tune.fadeLen` default; iOS LaneStyle.fadeLenM). */
+export const LANE_FADE_M = TOKENS.lane.fadeLenM;
+/** The boarding bay's length back along the approach (the web map's `tune.bayLen` default). */
+export const BAY_M = TOKENS.lane.bayM;
+
+/** One branch of a boarding side's lanes (data/lanes' `LaneBranch`): an approach (`in`) or a departure (`out`), with its road width. */
+export interface LaneBranchInput {
+  k: 'in' | 'out';
+  coords: [number, number][];
+  w?: number;
+}
+
+/** How often the stops builder walked the whole city (the host's `perfCounters`, read by the perf scenarios and tests). */
+export interface PlaceScanCounters {
+  placeStopBuilds: number;
+  placeIndexBuilds: number;
+  placesScanned: number;
+}
+
+/** Index the place list by location id: once per place list, so a tap never walks the city (#272). */
+export function indexPlaces(places: readonly Place[], counters: PlaceScanCounters): Map<string, number[]> {
+  const index = new Map<string, number[]>();
+  places.forEach((p, i) => {
+    for (const l of p.locations) {
+      const at = index.get(l.id);
+      if (!at) index.set(l.id, [i]);
+      else if (at[at.length - 1] !== i) at.push(i);
+    }
+  });
+  counters.placeIndexBuilds++;
+  counters.placesScanned += places.length;
+  return index;
+}
+
+export interface PlaceStopsInput {
+  places: readonly Place[];
+  placeIndexByLoc: ReadonlyMap<string, readonly number[]>;
+  weightOf: (p: Place) => number;
+  lang: Lang;
+  /** The renderer draws the city's sides from its own stop catalog (contract §17). */
+  rendererStopCatalog: boolean;
+  selectedLocs: readonly StopLocation[];
+  selectedLocId: string | null;
+  routeMode: boolean;
+  /** The zero-state sheet's highlighted sides, by palette colour. */
+  marks: ReadonlyMap<string, number>;
+  activeMark: string | null;
+}
+
+export function placeStops(i: PlaceStopsInput, counters: PlaceScanCounters): StopPresentation[] {
+  const out: StopPresentation[] = [];
+  const marks = i.selectedLocs.length || i.routeMode ? null : i.marks;
+  // A renderer with its own stop catalog draws the city's sides (contract §17): send only the open place's sides, whose look depends on
+  // what is open, and the highlighted ones. A place newer than the catalog is drawn only while open. Those places come from the index,
+  // in the place list's order, so a tap's work scales with the open place, not the city (#272).
+  const onlyOpen = i.rendererStopCatalog ? new Set(i.selectedLocs.map(l => l.id)) : null;
+  let places: Iterable<Place> = i.places;
+  if (onlyOpen) {
+    const at = new Set<number>();
+    for (const id of [...onlyOpen, ...(marks?.keys() ?? [])]) for (const n of i.placeIndexByLoc.get(id) ?? []) at.add(n);
+    places = [...at].sort((a, b) => a - b).map(n => i.places[n]!);
+  } else {
+    counters.placeStopBuilds++;
+    counters.placesScanned += i.places.length;
+  }
+  for (const p of places) {
+    const open = !onlyOpen || p.locations.some(l => onlyOpen.has(l.id));
+    if (!open && !p.locations.some(l => marks?.has(l.id))) continue;
+    const w = i.weightOf(p);
+    const label = i.lang === 'en' && p.nameEn ? p.nameEn : p.name;
+    for (const l of p.locations) {
+      const isSel = l.id === i.selectedLocId;
+      const side = i.selectedLocs.findIndex(sl => sl.id === l.id);
+      const inSelPlace = side >= 0;
+      const mark = marks?.get(l.id);
+      if (!open && mark === undefined) continue; // a highlighted side's siblings are the catalog's to draw
+      out.push({
+        placeId: p.id,
+        locationId: l.id,
+        coordinate: [l.lon, l.lat],
+        label,
+        role: isSel ? 'focused' : inSelPlace || mark !== undefined ? 'relevant' : 'context',
+        weight: w,
+        selected: isSel,
+        // a boarding side's marker takes its pill's palette colour (the callouts), so marker and destination read as one
+        ...(inSelPlace ? { colorIndex: side % 5 } : mark !== undefined ? { colorIndex: mark } : {}),
+        ...(marks && l.id === i.activeMark ? { glow: true } : {}),
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * Each boarding side's lanes, from the stop outwards and cut to the fade length (as the web map draws them, ui/map-adapter.ts
+ * refreshLanes): the renderer fades each from the stop, so the cut keeps the fade the same length everywhere. `towardStart` marks an
+ * approach ('in': buses drive towards the stop, against the points' order) so chevrons point the way buses travel. The selected side
+ * also gets its boarding bay: buses stop with the pole at their front door, so it runs back along the approach and a few metres past.
+ * The open place's sides, else the free map's carousel card in view (`laneFocus`, in palette colour `ci`).
+ */
+export function laneHighlights(i: {
+  selectedLocs: readonly StopLocation[];
+  selectedLocId: string | null;
+  laneFocus: { loc: StopLocation; ci: number } | null;
+  laneData: ReadonlyMap<string, readonly LaneBranchInput[]>;
+}): SemanticHighlight[] {
+  const out: SemanticHighlight[] = [];
+  const f = i.selectedLocs.length ? null : i.laneFocus,
+    locs = f ? [f.loc] : i.selectedLocs,
+    selId = f ? f.loc.id : i.selectedLocId,
+    ciOf = (n: number) => (f ? f.ci : n % 5);
+  locs.forEach((l, n) => {
+    const branches = i.laneData.get(l.id) ?? [],
+      sel = l.id === selId;
+    branches.forEach((b, j) => {
+      if (b.coords.length < 2) return;
+      const coords = lineHead(b.coords, LANE_FADE_M);
+      if (coords.length < 2) return;
+      out.push({
+        id: `lane:${l.id}:${j}`,
+        kind: 'lane',
+        points: coords.map(p => [p[0], p[1]] as const),
+        colorIndex: ciOf(n),
+        selected: sel,
+        ...(b.k === 'in' ? { towardStart: true } : {}),
+        ...(b.w ? { widthMetres: b.w } : {}),
+      });
+    });
+    if (!sel) return;
+    const inB = branches.find(b => b.k === 'in' && b.coords.length > 1),
+      outB = branches.find(b => b.k === 'out' && b.coords.length > 1);
+    const back = inB ? lineHead(inB.coords, BAY_M).reverse() : [],
+      fwd = outB ? lineHead(outB.coords, inB ? 3 : BAY_M) : [];
+    const bay = back.length && fwd.length ? [...back, ...fwd.slice(1)] : back.length ? back : fwd;
+    const w = inB?.w ?? outB?.w;
+    if (bay.length > 1)
+      out.push({
+        id: `bay:${l.id}`,
+        kind: 'bay',
+        points: bay.map(p => [p[0], p[1]] as const),
+        colorIndex: ciOf(n),
+        selected: true,
+        ...(w ? { widthMetres: w } : {}),
+      });
+  });
+  return out;
+}
+
+/** Boarding-side destination pills for the selected place (`placeId`: its id, if the place list has it), and the selected route stop's pill. */
+export function callouts(i: {
+  routeMode: boolean;
+  placeId: string | undefined;
+  selectedLocs: readonly StopLocation[];
+  selectedLocId: string | null;
+  locLabels: readonly string[];
+  routeStops: readonly StopPresentation[];
+}): MapCallout[] {
+  const out: MapCallout[] = [];
+  const placeId = i.placeId;
+  if (!i.routeMode && placeId) {
+    i.selectedLocs.forEach((l, n) => {
+      const text = i.locLabels[n];
+      if (!text) return;
+      const selected = l.id === i.selectedLocId;
+      out.push({
+        id: `board:${l.id}`,
+        kind: 'boardingSide',
+        anchor: [l.lon, l.lat],
+        text,
+        colorIndex: n % 5,
+        emphasis: selected ? 'selected' : 'normal',
+        priority: selected ? 100 : 60,
+        leader: true,
+        target: { kind: 'stop', placeId, locationId: l.id },
+      });
+    });
+  }
+  for (const st of i.routeStops) {
+    const occ = st.routeOccurrence;
+    if (!occ || !(occ.isSelected || occ.isRideDestination) || !st.label) continue;
+    out.push({
+      id: `route-stop:${occ.direction}:${occ.occurrence}`,
+      kind: 'selectedStop',
+      anchor: st.coordinate,
+      text: st.label,
+      emphasis: 'selected',
+      priority: 120,
+      leader: false,
+      target: {
+        kind: 'routeStop',
+        routeId: occ.routeId,
+        direction: occ.direction,
+        occurrence: occ.occurrence,
+        locationId: st.locationId,
+      },
+    });
+  }
+  return out;
+}
+
+/**
+ * Mapped bus platforms near the open place, each in the colour of the side it serves (the selected side when it serves several), as the
+ * web map draws them (ui/map-adapter.ts refreshIslands): the selected side's full strength, the others fainter.
+ */
+export function islandHighlights(
+  features: readonly PlatformFeature[],
+  selectedLocs: readonly StopLocation[],
+  selectedLocId: string | null,
+): SemanticHighlight[] {
+  const sideOf = new Map(selectedLocs.map((l, n) => [l.id, n] as const));
+  return features.map((f, n) => {
+    const mine = f.locs.filter(id => sideOf.has(id)),
+      pick = mine.find(id => id === selectedLocId) ?? mine[0];
+    const look = {
+      colorIndex: pick === undefined ? 0 : sideOf.get(pick)! % 5,
+      selected: pick !== undefined && pick === selectedLocId,
+    };
+    return f.closed
+      ? { id: `island:${n}`, kind: 'island', points: [], polygon: f.coords.map(p => [p[0], p[1]] as const), ...look }
+      : { id: `island:${n}`, kind: 'island', points: f.coords.map(p => [p[0], p[1]] as const), ...look };
+  });
+}
+
+export function crossingHighlights(lines: readonly [number, number][][]): SemanticHighlight[] {
+  return lines
+    .filter(l => l.length >= 2)
+    .map((l, n) => ({
+      id: `cross:${n}`,
+      kind: 'crossing',
+      points: l.map(p => [p[0], p[1]] as const),
+    }));
+}
+
+/** A route line's shape reference from its feature properties (`core/route-map.ts` shapeProps), if it is a road stretch. */
+export function routeShapeOf(pr: GeoJSON.GeoJsonProperties): { shape: RouteShapeRef } | Record<string, never> {
+  const key = pr?.shapeKey,
+    token = pr?.shapeToken,
+    from = pr?.shapeFrom,
+    to = pr?.shapeTo;
+  return typeof key === 'string' && typeof token === 'string' && Number.isInteger(from) && Number.isInteger(to)
+    ? { shape: { key, token, fromVertex: from as number, toVertex: to as number } }
+    : {};
+}
+
+export interface RouteMapRenderInput extends Omit<RouteMapInput, 'direction'> {
+  direction: Direction;
+}
+
+/** The route's lines (road and approximate) and its stops, from core/route-map's features. */
+export function routeChannels(input: RouteMapRenderInput): { routes: RouteGeometry[]; stops: StopPresentation[]; approximate: boolean } {
+  const built = routeMapFeatures(input);
+  const routes: RouteGeometry[] = [];
+  let segIdx = 0;
+  for (const f of built.line.features) {
+    const coords = f.geometry.coordinates;
+    if (coords.length < 2) continue;
+    const dir = (Number(f.properties?.dir ?? input.direction) === 1 ? 1 : 0) as Direction;
+    routes.push({
+      id: `route:${dir}:${segIdx++}`,
+      routeId: `dir:${dir}`,
+      direction: dir,
+      points: coords.map(p => [p[0]!, p[1]!] as const),
+      approximate: false,
+      opacity: Number(f.properties?.op ?? 1), // route-map.ts names it `op` (passed stretches before your stop)
+      ...routeShapeOf(f.properties),
+    });
+  }
+  for (const f of built.approx.features) {
+    const coords = f.geometry.coordinates;
+    if (coords.length < 2) continue;
+    const dir = (Number(f.properties?.dir ?? input.direction) === 1 ? 1 : 0) as Direction;
+    routes.push({
+      id: `route:approx:${dir}:${segIdx++}`,
+      routeId: `dir:${dir}`,
+      direction: dir,
+      points: coords.map(p => [p[0]!, p[1]!] as const),
+      approximate: true,
+      opacity: Number(f.properties?.op ?? 1), // route-map.ts names it `op` (passed stretches before your stop)
+      ...routeShapeOf(f.properties),
+    });
+  }
+  const stops: StopPresentation[] = built.stops.features.map(f => {
+    const pr = f.properties ?? {};
+    const dir = (Number(pr.dir ?? input.direction) === 1 ? 1 : 0) as Direction;
+    const locId = String(pr.loc ?? '');
+    const occ = Number(pr.occ ?? 0);
+    const isSelected = Number(pr.sel ?? 0) === 1;
+    const isContext = Number(pr.ctx ?? 0) === 1;
+    const isRideDest = Number(pr.rideDestination ?? 0) === 1;
+    return {
+      placeId: locId,
+      locationId: locId,
+      coordinate: [f.geometry.coordinates[0]!, f.geometry.coordinates[1]!],
+      label: String(pr.name ?? ''),
+      role: isSelected || isContext || isRideDest ? 'focused' : 'relevant',
+      routeOccurrence: {
+        routeId: `dir:${dir}`,
+        direction: dir,
+        occurrence: occ,
+        isContext,
+        isSelected,
+        isRideDestination: isRideDest,
+      },
+    };
+  });
+  return { routes, stops, approximate: built.hasApproximateGeometry };
+}

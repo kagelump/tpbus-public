@@ -1,0 +1,385 @@
+// Device control for the native regression gate: build, find or boot a device, install clean, set permissions, capture logs. Maestro
+// drives the UI; everything that needs the OS (install, permissions, logs, screenshots) goes through simctl or adb here.
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { copyFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+export const APP_ID = 'org.hinoka.tpbus';
+/** CocoaPods (run by Xcode build phases) fails without a UTF-8 locale. */
+const ENV = { ...process.env, LANG: process.env.LANG || 'en_US.UTF-8', LC_ALL: process.env.LC_ALL || 'en_US.UTF-8' };
+export const sh = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: 'utf8', maxBuffer: 256 << 20, env: ENV, ...opts });
+const quiet = (cmd, args, opts = {}) => spawnSync(cmd, args, { encoding: 'utf8', env: ENV, ...opts });
+const waitFor = async (what, check, timeoutMs, everyMs = 2000) => {
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    if (check()) return;
+    await new Promise(r => setTimeout(r, everyMs));
+  }
+  throw Error(`timed out after ${timeoutMs / 1000} s waiting for ${what}`);
+};
+
+/** Metres along a path of [lat, lon] points (equirectangular: fine for a few km). */
+export function pathLength(points) {
+  let m = 0;
+  for (let i = 1; i < points.length; i++) m += metres(points[i - 1], points[i]);
+  return m;
+}
+const metres = ([lat1, lon1], [lat2, lon2]) =>
+  Math.hypot((lon2 - lon1) * 111320 * Math.cos(((lat1 + lat2) / 2) * (Math.PI / 180)), (lat2 - lat1) * 111320);
+/** The position every `stepS` seconds moving along `points` at `speed` m/s, ending on the last point. */
+export function samplePath(points, speed, stepS = 1) {
+  const out = [points[0]];
+  let leg = 1,
+    into = 0;
+  const step = speed * stepS;
+  while (leg < points.length) {
+    const len = metres(points[leg - 1], points[leg]);
+    if (into + step <= len) {
+      into += step;
+      const f = into / len,
+        [a, b] = [points[leg - 1], points[leg]];
+      out.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
+    } else {
+      into -= len;
+      leg++;
+    }
+  }
+  if (out.at(-1) !== points.at(-1)) out.push(points.at(-1));
+  return out;
+}
+const pause = ms => new Promise(r => setTimeout(r, ms));
+
+// ---------- iOS Simulator ----------
+
+/** The gate's own simulator, so a run never disturbs one in use: found by name, else created on the newest iOS runtime. */
+export const IOS_SIM_NAME = 'tpbus-e2e iPhone 16';
+const IOS_DEVICE_TYPE = 'com.apple.CoreSimulator.SimDeviceType.iPhone-16';
+
+export function iosAvailable() {
+  if (process.platform !== 'darwin') return 'needs macOS';
+  if (quiet('xcrun', ['simctl', 'help']).status !== 0) return 'no Xcode command-line tools (xcrun simctl)';
+  return null;
+}
+
+export const ios = {
+  platform: 'ios',
+  async device(name = IOS_SIM_NAME) {
+    const { devices } = JSON.parse(sh('xcrun', ['simctl', 'list', 'devices', 'available', '--json']));
+    const all = Object.entries(devices).flatMap(([runtime, list]) => list.map(d => ({ ...d, runtime })));
+    let sim = all.find(d => d.name === name || d.udid === name);
+    if (!sim && name !== IOS_SIM_NAME) throw Error(`no available simulator named or with udid ${name} (xcrun simctl list devices)`);
+    if (!sim) {
+      const { runtimes } = JSON.parse(sh('xcrun', ['simctl', 'list', 'runtimes', 'available', '--json']));
+      const runtime = runtimes
+        .filter(r => r.platform === 'iOS')
+        .sort((a, b) => a.version.localeCompare(b.version, 'en', { numeric: true }))
+        .pop();
+      if (!runtime) throw Error('no iOS simulator runtime installed (Xcode > Settings > Components)');
+      const udid = sh('xcrun', ['simctl', 'create', name, IOS_DEVICE_TYPE, runtime.identifier]).trim();
+      sim = { udid, name, state: 'Shutdown', runtime: runtime.identifier };
+    }
+    if (sim.state !== 'Booted') quiet('xcrun', ['simctl', 'boot', sim.udid]);
+    sh('xcrun', ['simctl', 'bootstatus', sim.udid, '-b'], { stdio: 'ignore' });
+    const os = sim.runtime
+      .replace(/^.*SimRuntime\./, '')
+      .replace(/-/g, '.')
+      .replace(/^iOS\./, 'iOS ');
+    return { id: sim.udid, name: sim.name, os };
+  },
+  build({ derived }) {
+    sh(
+      'xcodebuild',
+      [
+        '-workspace',
+        'ios/App/App.xcworkspace',
+        '-scheme',
+        'App',
+        '-configuration',
+        'Debug',
+        '-sdk',
+        'iphonesimulator',
+        '-derivedDataPath',
+        derived,
+        '-quiet',
+        'build',
+      ],
+      { stdio: ['ignore', 'inherit', 'inherit'] },
+    );
+    return join(derived, 'Build/Products/Debug-iphonesimulator/App.app');
+  },
+  /** Uninstalled first, so each flow starts from a clean store, no saved journey and permissions not yet asked. */
+  install(dev, app) {
+    quiet('xcrun', ['simctl', 'terminate', dev.id, APP_ID]);
+    quiet('xcrun', ['simctl', 'uninstall', dev.id, APP_ID]);
+    sh('xcrun', ['simctl', 'install', dev.id, app]);
+  },
+  /** `location`: granted (always, as the reminder asks) or denied. Left unset, the app's first request shows the OS prompt. */
+  permissions(dev, { location }) {
+    if (location === 'granted') sh('xcrun', ['simctl', 'privacy', dev.id, 'grant', 'location-always', APP_ID]);
+    else if (location === 'denied') sh('xcrun', ['simctl', 'privacy', dev.id, 'revoke', 'location', APP_ID]);
+  },
+  location(dev, [lat, lon]) {
+    quiet('xcrun', ['simctl', 'location', dev.id, 'clear']); // stops a route playback a failed flow may have left running
+    sh('xcrun', ['simctl', 'location', dev.id, 'set', `${lat},${lon}`]);
+  },
+  /** The Simulator's own route playback: one fix a second with speed, course and accuracy, as Core Location reports a real ride. */
+  async drive(dev, points, speed) {
+    sh('xcrun', ['simctl', 'location', dev.id, 'start', `--speed=${speed}`, '--interval=1', ...points.map(([a, b]) => `${a},${b}`)]);
+    await pause((pathLength(points) / speed + 3) * 1000);
+  },
+  /**
+   * Kill the app's WebContent process, as iOS does under memory pressure: the native side (renderer, reminder, location) lives on and
+   * the page must come back. The Simulator runs it as a host process under this device's launchd_sim.
+   */
+  async resetWebView(dev) {
+    const ps = () =>
+      sh('ps', ['-axo', 'pid=,ppid=,command='])
+        .split('\n')
+        .map(l => l.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/))
+        .filter(Boolean);
+    const launchd = ps().find(([, , , cmd]) => cmd.startsWith('launchd_sim') && cmd.includes(dev.id))?.[1];
+    if (!launchd) throw Error(`no launchd_sim for ${dev.id}`);
+    const webContent = () =>
+      ps()
+        .filter(([, , ppid, cmd]) => ppid === launchd && /WebContent/.test(cmd))
+        .map(([, pid]) => pid);
+    const before = webContent();
+    if (before.length !== 1) throw Error(`expected the app's one WebContent process, found ${before.length}`);
+    process.kill(Number(before[0]), 'SIGKILL');
+    await waitFor('a new WebContent process', () => webContent().some(p => p !== before[0]), 30_000, 500);
+  },
+  /** The app's unified log while the flow runs: its native lines (the WebView console goes to the app's stdout, not here). */
+  logs(dev, file) {
+    const child = spawn(
+      'xcrun',
+      ['simctl', 'spawn', dev.id, 'log', 'stream', '--style', 'compact', '--level', 'debug', '--predicate', 'process == "App"'],
+      { stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    return logSink(child, file);
+  },
+  screenshot(dev, file) {
+    sh('xcrun', ['simctl', 'io', dev.id, 'screenshot', file], { stdio: 'ignore' });
+  },
+  cleanup() {}, // the gate's own simulator stays booted for the next run
+  reverse() {}, // the Simulator shares the Mac's loopback: 127.0.0.1 is the replay server
+  /** Start the installed app, as a tap on its icon would (permissions were set by `permissions`). */
+  launch(dev) {
+    sh('xcrun', ['simctl', 'launch', dev.id, APP_ID]);
+  },
+};
+
+// ---------- Android emulator ----------
+
+export function androidSdk() {
+  const candidates = [
+    process.env.ANDROID_HOME,
+    process.env.ANDROID_SDK_ROOT,
+    join(homedir(), 'Library/Android/sdk'),
+    join(homedir(), 'Android/Sdk'),
+  ];
+  return candidates.find(p => p && existsSync(join(p, 'platform-tools'))) ?? null;
+}
+const adbPath = () => {
+  const sdk = androidSdk();
+  return sdk && existsSync(join(sdk, 'platform-tools/adb')) ? join(sdk, 'platform-tools/adb') : 'adb';
+};
+const adb = (serial, args, opts) => sh(adbPath(), serial ? ['-s', serial, ...args] : args, opts);
+
+export function androidAvailable(jdk) {
+  const sdk = androidSdk();
+  if (!sdk) return 'no Android SDK (set $ANDROID_HOME)';
+  if (!jdk) return 'no JDK 21 (install Android Studio, or set $TPBUS_JAVA_HOME)';
+  if (!existsSync(join(sdk, 'emulator/emulator')) && !runningEmulator()) return 'no Android emulator installed and none running';
+  return null;
+}
+
+/** Running emulators (never physical devices) with their AVD names. */
+function runningEmulators() {
+  const r = quiet(adbPath(), ['devices']);
+  if (r.status !== 0) return [];
+  return [...r.stdout.matchAll(/^(emulator-\d+)\s+device$/gm)].map(([, serial]) => ({
+    serial,
+    avd: quiet(adbPath(), ['-s', serial, 'emu', 'avd', 'name']).stdout?.split('\n')[0].trim() ?? '',
+  }));
+}
+const runningEmulator = () => runningEmulators()[0]?.serial ?? null;
+/** The emulator this run booted itself, shut down by `cleanup()`; one the user started is left running. */
+let booted = null;
+
+export const android = {
+  platform: 'android',
+  /**
+   * The running emulator of AVD `avd` (any running emulator when `avd` is not given), else that AVD (or the first one) booted headless
+   * and shut down again by `cleanup()`. Physical devices are never picked: this gate uninstalls the app and toggles airplane mode.
+   */
+  async device(avd) {
+    let serial = runningEmulators().find(e => !avd || e.avd === avd)?.serial;
+    if (!serial) {
+      const emulator = join(androidSdk(), 'emulator/emulator');
+      const avds = sh(emulator, ['-list-avds']).split('\n').filter(Boolean);
+      const name = avd ?? avds[0];
+      if (!name || !avds.includes(name)) throw Error(`no AVD ${avd ? `named ${avd}` : 'found'} (Android Studio > Device Manager)`);
+      const before = new Set(runningEmulators().map(e => e.serial));
+      spawn(emulator, ['-avd', name, '-no-window', '-no-audio', '-no-boot-anim', '-no-snapshot-save'], {
+        stdio: 'ignore',
+        detached: true,
+      }).unref();
+      await waitFor('the emulator to appear', () => !!(serial = runningEmulators().find(e => !before.has(e.serial))?.serial), 120_000);
+      booted = serial;
+    }
+    await waitFor(
+      'Android to finish booting',
+      () => quiet(adbPath(), ['-s', serial, 'shell', 'getprop', 'sys.boot_completed']).stdout?.trim() === '1',
+      240_000,
+    );
+    const release = adb(serial, ['shell', 'getprop', 'ro.build.version.release']).trim(),
+      model = adb(serial, ['shell', 'getprop', 'ro.product.model']).trim(),
+      name = adb(serial, ['emu', 'avd', 'name']).split('\n')[0].trim();
+    return { id: serial, name: `${name} (${model})`, os: `Android ${release}` };
+  },
+  /** Builds the Debug APK and copies it to `apk`, so a later Gradle or Android Studio build (on live data) cannot replace the test build. */
+  build({ jdk, apk }) {
+    sh('./gradlew', ['assembleDebug', '--console=plain', '--quiet'], {
+      cwd: 'android',
+      env: { ...ENV, JAVA_HOME: jdk },
+      stdio: ['ignore', 'inherit', 'inherit'],
+    });
+    mkdirSync(dirname(apk), { recursive: true });
+    copyFileSync('android/app/build/outputs/apk/debug/app-debug.apk', apk);
+    return apk;
+  },
+  cleanup() {
+    if (booted) quiet(adbPath(), ['-s', booted, 'emu', 'kill']);
+    booted = null;
+  },
+  /**
+   * The emulator's 127.0.0.1:`port` reaches the Mac's (the replay server), as the Simulator's does. The tunnel goes through adb and
+   * holds new connections at times (while a Maestro session is connected, or when set before the app was reinstalled), so it is set
+   * again for each flow and flows make their network requests between Maestro phases (README, "The replay build").
+   */
+  reverse(dev, port) {
+    quiet(adbPath(), ['-s', dev.id, 'reverse', '--remove', `tcp:${port}`]); // drops what the old tunnel still holds
+    adb(dev.id, ['reverse', `tcp:${port}`, `tcp:${port}`]);
+  },
+  /** Start the installed app, as a tap on its icon would (permissions were set by `permissions`). */
+  launch(dev) {
+    adb(dev.id, ['shell', 'am', 'start', '-n', `${APP_ID}/.MainActivity`]);
+  },
+  install(dev, apk) {
+    quiet(adbPath(), ['-s', dev.id, 'uninstall', APP_ID]);
+    adb(dev.id, ['install', apk]);
+  },
+  /** Runtime permissions as the app would hold them after the user answered: location (fine and coarse) and notifications. */
+  permissions(dev, { location, notifications = 'granted' }) {
+    const set = (perm, state) => quiet(adbPath(), ['-s', dev.id, 'shell', 'pm', state === 'granted' ? 'grant' : 'revoke', APP_ID, perm]);
+    if (location) for (const p of ['ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION']) set(`android.permission.${p}`, location);
+    if (notifications) set('android.permission.POST_NOTIFICATIONS', notifications);
+  },
+  location(dev, [lat, lon]) {
+    adb(dev.id, ['emu', 'geo', 'fix', String(lon), String(lat)]); // longitude first
+  },
+  /** One emulator GPS fix a second along the path (the emulator has no route playback of its own). */
+  async drive(dev, points, speed) {
+    for (const p of samplePath(points, speed)) {
+      const t = Date.now();
+      this.location(dev, p);
+      await pause(Math.max(0, 1000 - (Date.now() - t)));
+    }
+  },
+  /**
+   * Crash the app's WebView renderer, as Android does under memory pressure, through the Debug build's DevTools socket (the Play
+   * emulator image has no root to kill it). The app must survive it (onRenderProcessGone) and its page come back.
+   */
+  async resetWebView(dev) {
+    const pid = () => quiet(adbPath(), ['-s', dev.id, 'shell', 'pidof', APP_ID]).stdout?.trim();
+    const app = pid();
+    if (!app) throw Error('the app is not running');
+    // The app's own DevTools socket names its page: a new page id after the crash proves this app's renderer was replaced (a renderer
+    // pid could belong to another WebView app on the device).
+    const port = adb(dev.id, ['forward', 'tcp:0', `localabstract:webview_devtools_remote_${app}`]).trim();
+    const pageId = async () => {
+      try {
+        return (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(p => p.type === 'page')?.id;
+      } catch {
+        return undefined; // the socket is gone with the app, or not back yet
+      }
+    };
+    try {
+      const pages = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
+      const page = pages.find(p => p.type === 'page');
+      if (!page) throw Error('no WebView page to crash');
+      await new Promise((resolve, reject) => {
+        let sent = false;
+        // A socket still open after the send proves nothing either way (a handled crash may keep it); the page check below decides.
+        const timer = setTimeout(() => (sent ? resolve() : reject(Error('could not reach the WebView over DevTools'))), 10_000);
+        const ws = new WebSocket(page.webSocketDebuggerUrl);
+        ws.onopen = () => (ws.send(JSON.stringify({ id: 1, method: 'Page.crash' })), (sent = true));
+        // Once Page.crash is sent the socket dies with the renderer (an error, a close, or both); the checks below prove it.
+        const settle = () => (clearTimeout(timer), sent ? resolve() : reject(Error('could not reach the WebView over DevTools')));
+        ws.onclose = settle;
+        ws.onerror = settle;
+      });
+      // The crash must be real: the app died with it (#450), or the app lives on with a new page in a new renderer.
+      const end = Date.now() + 20_000;
+      for (;;) {
+        await pause(1000);
+        if (pid() !== app) break;
+        const id = await pageId();
+        if (id && id !== page.id) break;
+        if (Date.now() > end) throw Error('the WebView page was not replaced after Page.crash');
+      }
+    } finally {
+      quiet(adbPath(), ['-s', dev.id, 'forward', '--remove', `tcp:${port}`]);
+    }
+    await pause(3000); // the app dies just after its renderer when nothing handles the crash
+    if (pid() !== app) throw Error('the app process died when its WebView renderer crashed');
+  },
+  /** The app's posted notifications (title and text), for flows that check what the OS was asked to show. */
+  notifications(dev) {
+    return adb(dev.id, ['shell', 'dumpsys', 'notification', '--noredact'])
+      .split('\n')
+      .filter(l => l.includes(APP_ID) || /android\.(title|text)=/.test(l))
+      .join('\n');
+  },
+  logs(dev, file) {
+    adb(dev.id, ['logcat', '-c']);
+    const child = spawn(adbPath(), ['-s', dev.id, 'logcat', '-v', 'time'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    return logSink(child, file);
+  },
+  screenshot(dev, file) {
+    const r = spawnSync(adbPath(), ['-s', dev.id, 'exec-out', 'screencap', '-p'], { maxBuffer: 64 << 20 });
+    if (r.status === 0) writeFileSync(file, r.stdout);
+  },
+};
+
+/**
+ * Streams a child's output to a file; `stop()` ends the child and resolves once the file is closed (or after 5 s, whatever the child
+ * does). A log that fails is noted in the file, never a reason for the run to crash.
+ */
+function logSink(child, file) {
+  const out = createWriteStream(file);
+  out.on('error', () => {});
+  child.stdout.pipe(out, { end: false });
+  child.stderr.pipe(out, { end: false });
+  child.on('error', e => out.write(`[native-e2e] log capture failed: ${e.message}\n`));
+  const exited = new Promise(r => child.on('close', r));
+  return {
+    async stop() {
+      child.kill('SIGTERM');
+      await Promise.race([exited, pause(5000)]);
+      if (child.exitCode === null) child.kill('SIGKILL');
+      await new Promise(r => out.end(r));
+    },
+  };
+}
+
+export function maestroBin() {
+  const home = join(homedir(), '.maestro/bin/maestro');
+  if (existsSync(home)) return home;
+  return quiet('maestro', ['--version']).status === 0 ? 'maestro' : null;
+}
+
+export function listFiles(dir) {
+  return existsSync(dir) ? readdirSync(dir, { recursive: true }).map(f => join(dir, String(f))) : [];
+}

@@ -1,0 +1,288 @@
+import { describe, expect, it } from 'vitest';
+import type { Arrival, ArrivalsResult } from '../src/core/types';
+import type { HomeModel, HomeSide } from '../src/core/zero-state';
+import {
+  homeCard,
+  homeEtas,
+  homeLocationIds,
+  homeNote,
+  homeRow,
+  renderHomeGlance,
+  renderHomePanel,
+  renderHomeTabBar,
+  staleDataNote,
+  nativeUpdateNote,
+  type HomeView,
+} from '../src/ui/home-sheet';
+
+const t0 = 1_000_000_000_000;
+const a = (o: Partial<Arrival>): Arrival => ({
+  key: `${o.routeId ?? 'r'}:${o.locationId ?? 'L1'}`,
+  routeId: 'r',
+  stopId: 's',
+  routeName: '1',
+  destination: '東園',
+  nextStop: null,
+  locationId: 'L1',
+  direction: 0,
+  status: 'eta',
+  etaSeconds: 600,
+  ...o,
+});
+const result = (arrivals: Arrival[]): ArrivalsResult => ({
+  provider: 'tpe',
+  simulated: false,
+  arrivals,
+  sourceUpdatedAt: t0,
+  fetchedAt: t0,
+});
+const side = (o: Partial<HomeSide> = {}): HomeSide => ({
+  locationId: 'L1',
+  placeId: 'place:L1',
+  name: '信義敦化路口',
+  direction: '往 麟光',
+  distanceM: 123,
+  starred: false,
+  ...o,
+});
+const model = (o: Partial<HomeModel> = {}): HomeModel => ({
+  origin: { lat: 25, lon: 121.5, accuracyM: 20, source: 'you' },
+  carousel: [],
+  more: [],
+  nearby: [],
+  starred: [],
+  missingStarred: [],
+  nearbyStatus: 'ok',
+  radiusM: 800,
+  nearestIndexedM: 10,
+  ...o,
+});
+const view = (o: Partial<HomeView> = {}): HomeView => ({
+  model: model(),
+  result: null,
+  now: t0 + 1000,
+  lang: 'zh-Hant',
+  location: 'ok',
+  tab: 'nearby',
+  recents: [],
+  ...o,
+});
+
+describe('zero-state sheet times (#328)', () => {
+  it('waits for a load, then shows the soonest timed buses at that side only', () => {
+    expect(homeEtas('L1', null, t0, 'zh-Hant')).toBeNull();
+    const r = result([
+      a({ routeId: 'a', routeName: '52', etaSeconds: 900 }),
+      a({ routeId: 'b', routeName: '902', etaSeconds: 240 }),
+      a({ routeId: 'c', routeName: '294', etaSeconds: 30 }),
+      a({ routeId: 'd', routeName: '688', etaSeconds: 1500 }),
+      a({ routeId: 'e', routeName: '藍5', etaSeconds: 60, locationId: 'L2' }),
+    ]);
+    const e = homeEtas('L1', r, t0 + 1000, 'zh-Hant')!;
+    expect(e.map(x => x.route)).toEqual(['294', '902', '52']);
+    expect(e[0]).toEqual({ route: '294', minutes: null, text: '進站中' });
+    expect(e[1]!.minutes).toBe(3);
+  });
+
+  it('shows the source status when nothing is timed, and nothing invented when the side has no rows', () => {
+    const r = result([a({ status: 'not_departed', etaSeconds: null, routeName: '52' })]);
+    expect(homeEtas('L1', r, t0, 'en')).toEqual([{ route: '52', minutes: null, text: 'Not departed' }]);
+    expect(homeEtas('L9', r, t0, 'en')).toEqual([]);
+  });
+
+  it('says stale data is stale instead of showing its minutes', () => {
+    const r = { ...result([a({ etaSeconds: 600 })]), sourceUpdatedAt: t0 - 30 * 60_000 };
+    const e = homeEtas('L1', r, t0, 'zh-Hant')!;
+    expect(e[0]!.minutes).toBeNull();
+    expect(e[0]!.text).toBe('資料過舊');
+  });
+});
+
+describe('zero-state sheet markup', () => {
+  it('renders a card that opens its side and reads out the walk and times', () => {
+    const html = homeCard(side({ starred: true, name: 'A&B <x>' }), {
+      result: result([a({ routeName: '52', etaSeconds: 300 })]),
+      now: t0,
+      lang: 'zh-Hant',
+    });
+    expect(html).toContain('data-loc="L1"');
+    expect(html).toContain('class="hc starred"');
+    expect(html).toContain('A&amp;B &lt;x&gt;');
+    expect(html).toMatch(/aria-label="已收藏，A&amp;B &lt;x&gt;，往 麟光，步行約 2 分鐘，52 5 分"/);
+    expect(html).toContain('<b>5</b>');
+  });
+
+  it('wears the map marker (hidden from screen readers) and truncates the name in its own span, so the pin is never clipped', () => {
+    const html = homeCard(side({ starred: true, name: 'A' }), { result: null, now: t0, lang: 'en' });
+    expect(html).toMatch(/<span class="hc-name"><span class="hc-pin" aria-hidden="true"><svg [^>]*focusable="false"/);
+    expect(html).toContain('<span class="hc-title"><span class="star" aria-hidden="true">★</span>A</span>');
+  });
+
+  it('says times are loading rather than showing an empty card, and says so when they could not be loaded', () => {
+    expect(homeCard(side(), { result: null, now: t0, lang: 'en' })).toContain('Loading arrivals');
+    const failed = homeCard(side(), { result: null, now: t0, lang: 'zh-Hant', failed: true });
+    expect(failed).toContain('暫時無法取得到站時間');
+    expect(failed).not.toContain('載入到站時間');
+    expect(homeRow(side(), { result: null, now: t0, lang: 'en', failed: true })).toContain('Arrivals unavailable for now');
+  });
+
+  it('never says "no estimate" for a side the last result was not fetched for', () => {
+    const r = result([a({ locationId: 'L1', routeName: '52', etaSeconds: 300 })]);
+    // L2 joined the sheet (a re-rank, a new star) after this result: it is still loading, or unavailable if the poll fails.
+    expect(homeEtas('L2', r, t0, 'en', 3, new Set(['L1']))).toBeNull();
+    expect(homeEtas('L2', r, t0, 'en', 3)).toEqual([]);
+    const row = homeRow(side({ locationId: 'L2' }), { result: r, now: t0, lang: 'en', covered: new Set(['L1']) });
+    expect(row).not.toContain('No estimate');
+    expect(row).toContain('Loading arrivals');
+    const down = homeRow(side({ locationId: 'L2' }), { result: r, now: t0, lang: 'en', covered: new Set(['L1']), failed: true });
+    expect(down).toContain('Arrivals unavailable for now');
+  });
+
+  it('gives starred rows a remove button in the 收藏 tab', () => {
+    const html = homeRow(side({ starred: true }), { result: null, now: t0, lang: 'zh-Hant' }, true);
+    expect(html).toContain('data-unstar="L1"');
+    expect(html).toContain('移除收藏：信義敦化路口 往 麟光');
+  });
+
+  it('asks to turn location on, or explains a denial, when there is no origin', () => {
+    const m = model({ origin: null });
+    expect(homeNote(m, 'off', 'zh-Hant')).toContain('data-home-action="locate"');
+    expect(homeNote(m, 'off', 'zh-Hant')).toContain('定位未開啟');
+    expect(homeNote(m, 'denied', 'en', true)).toContain('data-home-action="settings"');
+    expect(homeNote(m, 'locating', 'en')).toContain('Getting your location');
+    expect(homeNote(m, 'unsupported', 'en')).not.toContain('<button');
+  });
+
+  it('shows no note when it ranks from the map centre: the map is the context', () => {
+    expect(homeNote(model({ origin: { lat: 25, lon: 121.5, accuracyM: null, source: 'area' } }), 'ok', 'zh-Hant')).toBe('');
+  });
+
+  it('keeps the way to turn location on when ◎ cannot help (location off or denied)', () => {
+    const m = model({ origin: { lat: 25, lon: 121.5, accuracyM: null, source: 'area' } });
+    expect(homeNote(m, 'denied', 'en', true)).toContain('data-home-action="settings"');
+    expect(homeNote(m, 'off', 'zh-Hant')).toContain('data-home-action="locate"');
+    expect(homeNote(m, 'off', 'zh-Hant')).toContain('定位未開啟');
+    expect(homeNote(m, 'off', 'zh-Hant')).not.toContain('地圖中心');
+  });
+
+  it('names the stop it ranks around after one was left, and points to ◎ for you', () => {
+    const pinned = side({ locationId: 'L9', name: '民權敦化路口' });
+    const html = homeNote(
+      model({ origin: { lat: 25, lon: 121.5, accuracyM: null, source: 'stop', pin: 'L9' }, nearby: [pinned], carousel: [pinned] }),
+      'ok',
+      'zh-Hant',
+    );
+    expect(html).toContain('民權敦化路口附近');
+    expect(html).toContain('aria-label="定位按鈕"');
+    expect(html).not.toContain('<button');
+  });
+
+  it('measures walk times from the person, not from where the sheet ranks', () => {
+    const s = side({ distanceM: 0 }); // the stop the sheet ranks around: 0 m from its origin
+    const strip = (h: string) => h.replace(/<[^>]+>/g, '');
+    // 300 m from the person: a 5-minute walk, in the card and in its spoken label.
+    const card = homeCard(s, { result: null, now: t0, lang: 'en', fromYou: () => 300 });
+    expect(strip(card)).toContain('5 min');
+    expect(card).toContain('about 5 min walk');
+    // No fix: no walk at all, rather than one from the stop.
+    const none = homeCard(s, { result: null, now: t0, lang: 'en', fromYou: () => null });
+    expect(none).not.toContain('walk-feet');
+    expect(none).not.toContain('min walk');
+  });
+
+  it('warns that a coarse fix may pick the wrong side of the street', () => {
+    const html = homeNote(model({ origin: { lat: 25, lon: 121.5, accuracyM: 300, source: 'you' } }), 'ok', 'zh-Hant');
+    expect(html).toContain('分不清街道哪一側');
+  });
+
+  it('lays out the glance: carousel with dots, then the nearby rows, then the straight-line note', () => {
+    const html = renderHomeGlance(
+      view({ model: model({ carousel: [side(), side({ locationId: 'L2' })], more: [side({ locationId: 'L3' })], starred: [] }) }),
+    );
+    expect(html.indexOf('hc-track')).toBeLessThan(html.indexOf('home-peek-end'));
+    expect(html.indexOf('home-peek-end')).toBeLessThan(html.indexOf('附近'));
+    expect(html.match(/class="hc-slot"/g)).toHaveLength(2);
+    expect(html).toContain('class="hc-dots"');
+    expect(html).toContain('點 ☆ 收藏');
+    expect(html).toContain('步行時間與距離依直線距離估算');
+  });
+
+  it('says a newer version needs an app update, with the store link (#426)', () => {
+    const android = nativeUpdateNote({ store: 'android', href: 'https://play.google.com/store/apps/details?id=org.hinoka.tpbus' }, 'en');
+    expect(android).toContain('A new version needs an app update');
+    expect(android).toContain('Google Play');
+    expect(android).toContain('href="https://play.google.com/store/apps/details?id=org.hinoka.tpbus"');
+    expect(android).toContain('data-home-action="dismiss-update"');
+    const ios = nativeUpdateNote({ store: 'ios', href: 'https://apps.apple.com/app/id6838646580' }, 'zh-Hant');
+    expect(ios).toContain('新版本需要更新 App');
+    expect(ios).toContain('App Store');
+    expect(ios).toContain('href="https://apps.apple.com/app/id6838646580"');
+    expect(nativeUpdateNote(null, 'en')).toBe('');
+    expect(
+      renderHomeGlance(
+        view({ model: model({ carousel: [side()] }), nativeUpdate: { store: 'ios', href: 'https://apps.apple.com/app/id6838646580' } }),
+      ).startsWith('<div class="home-note home-update"'),
+    ).toBe(true);
+  });
+
+  it('says when the stop data could not be updated, first in the glance (#453)', () => {
+    const builtAt = Date.UTC(2026, 10, 20, 4);
+    const html = renderHomeGlance(view({ model: model({ carousel: [side()] }), staleData: { builtAt } }));
+    expect(html.startsWith('<p class="home-stale" role="note">')).toBe(true);
+    expect(html).toContain('無法更新站牌資料，目前使用 11月20日 的資料');
+    expect(staleDataNote({ builtAt }, 'en')).toContain("Couldn't update stop data; using data from Nov 20");
+    expect(renderHomeGlance(view({ model: model({ carousel: [side()] }) }))).not.toContain('home-stale');
+    expect(staleDataNote(null, 'en')).toBe('');
+  });
+
+  it('explains an empty nearby list with the source caveat ◎ uses', () => {
+    const html = renderHomeGlance(view({ model: model({ nearbyStatus: 'none', nearestIndexedM: 4000 }) }));
+    expect(html).toContain('內沒有目前資料來源收錄的站位');
+  });
+});
+
+describe('zero-state sheet tabs', () => {
+  it('marks only the selected tab selected and focusable', () => {
+    const html = renderHomeTabBar('starred', 'en');
+    expect(html).toContain(
+      'data-tab="starred" data-focus-key="home:tab:starred" aria-selected="true" aria-controls="home-panel" tabindex="0"',
+    );
+    expect(html.match(/tabindex="-1"/g)).toHaveLength(2);
+    expect(html).toContain('>Recent<');
+  });
+
+  it('shows every starred side and keeps a missing one removable', () => {
+    const html = renderHomePanel(
+      view({ tab: 'starred', model: model({ starred: [side({ starred: true })], missingStarred: ['tpe:GONE'] }) }),
+    );
+    expect(html).toContain('data-unstar="L1"');
+    expect(html).toContain('站牌已不在目前資料中');
+    expect(html).toContain('data-unstar="tpe:GONE"');
+  });
+
+  it('explains how to star when there are no stars', () => {
+    expect(renderHomePanel(view({ tab: 'starred' }))).toContain('還沒有收藏的站牌');
+  });
+
+  it('lists recent stops and routes with a clear button, or says what will appear', () => {
+    expect(renderHomePanel(view({ tab: 'recent' }))).toContain('你開啟過的站牌和路線會出現在這裡');
+    const html = renderHomePanel(
+      view({
+        tab: 'recent',
+        recents: [
+          { kind: 'route', routeId: 'tpe:R1', direction: 1, name: '藍5', toward: '起站' },
+          { kind: 'stop', side: side() },
+        ],
+      }),
+    );
+    expect(html).toContain('data-route="tpe:R1" data-dir="1"');
+    expect(html).toContain('往 起站');
+    expect(html).toContain('data-loc="L1"');
+    expect(html).toContain('data-home-action="clear-recents"');
+  });
+
+  it('polls every side it shows, once', () => {
+    const m = model({ carousel: [side()], nearby: [side(), side({ locationId: 'L2' })], starred: [side({ locationId: 'L3' })] });
+    expect(homeLocationIds(m, [{ kind: 'stop', side: side({ locationId: 'L4' }) }]).sort()).toEqual(['L1', 'L2', 'L3', 'L4']);
+  });
+});
