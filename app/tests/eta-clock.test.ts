@@ -1,4 +1,4 @@
-// core/eta-clock: the one future-clock rule and the per-city ingest policy (step 4.5). The policy table pins today's asymmetry
+// core/eta-clock: the one future-clock rule and the per-city ingest policy (step 4.5). The policy table is pinned
 // (docs/data-failure-scenarios.md U4): changing it is a product decision, not a refactor.
 import { describe, expect, it } from 'vitest';
 import {
@@ -52,13 +52,14 @@ describe('judgeFeedClock', () => {
 });
 
 describe('FEED_CLOCK_POLICY', () => {
-  it('keeps the cities as they were: Taipei shows an unverifiable clock as unknown, New Taipei rejects it', () => {
+  it('shows an unverifiable clock as unknown in both cities, and rejects it in neither', () => {
     expect(FEED_CLOCK_POLICY).toEqual({
       tpe: { ok: 'accept', missing: 'display-only', ahead: 'display-only' },
-      ntpc: { ok: 'accept', missing: 'reject', ahead: 'reject' },
+      ntpc: { ok: 'accept', missing: 'display-only', ahead: 'display-only' },
     });
     expect(feedClockAction('tpe', NOW + 60_000, NOW)).toBe('display-only');
-    expect(feedClockAction('ntpc', NOW + 60_000, NOW)).toBe('reject');
+    expect(feedClockAction('ntpc', NOW + 60_000, NOW)).toBe('display-only');
+    expect(feedClockAction('ntpc', null, NOW)).toBe('display-only');
     expect(feedClockAction('ntpc', NOW, NOW)).toBe('accept');
   });
 });
