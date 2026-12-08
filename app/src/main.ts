@@ -137,7 +137,6 @@ import { RouteListController } from './features/route/list';
 import { RouteCameraController, sameCameraValue } from './features/route/camera';
 import { RouteScreenController, type RouteEntry } from './features/route/screen';
 import { liveClock, liveScheduler } from './platform/clock';
-import { liveLog } from './platform/log';
 import { occurrenceAfterContext, routeSync, type RouteSyncResult } from './core/route-sync';
 import type { StaticIndex, Place, ArrivalsResult, Direction, StopLocation, City } from './core/types';
 import { GeoBundles } from './services/geo-bundles';
