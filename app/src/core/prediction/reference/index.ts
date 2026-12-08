@@ -26,7 +26,7 @@ import type {
 } from '../contract';
 import { pickNextBus, type NextBusEvidence } from '../next-bus';
 import { LIVE_VIEW, NEXT_BUS } from '../policy';
-import { SCOPE } from '../scope';
+import { silentPastLimit } from '../scope';
 import type {
   Approach,
   ApproachOpts,
@@ -335,7 +335,7 @@ export class ReferencePredictor implements Predictor, ViewHost {
   routeBuses(pattern: PatternKey, t?: number, o: PredictOpts = {}): Prediction[] {
     const out: Prediction[] = [];
     for (const v of this.onPattern(pattern)) {
-      if (this.sourceNow(v.source) - v.fixes.at(-1)!.t > SCOPE.staleExitS * 1000) continue;
+      if (silentPastLimit(v.fixes, v.fixes.at(-1)!.t, this.sourceNow(v.source))) continue; // hidden: never shown, never picked
       const p = this.predict(v.key, t, { ...o, clampPast: true });
       if (p?.pattern === pattern) out.push(p);
     }
@@ -389,8 +389,7 @@ export class ReferencePredictor implements Predictor, ViewHost {
     const lim = o.limit,
       now = t ?? this.sourceNow();
     // only buses that could be drawn compete for the cap
-    if (lim && !o.includeUnmatched)
-      inBox = inBox.filter(v => v.status === 'resolved' && now - v.fixes.at(-1)!.t <= SCOPE.staleExitS * 1000);
+    if (lim && !o.includeUnmatched) inBox = inBox.filter(v => v.status === 'resolved' && !silentPastLimit(v.fixes, v.fixes.at(-1)!.t, now));
     if (lim && inBox.length > lim.max) {
       const k = Math.cos((lim.lat * Math.PI) / 180),
         d2 = (v: Vehicle) => (v.fixes.at(-1)!.lat - lim.lat) ** 2 + ((v.fixes.at(-1)!.lon - lim.lon) * k) ** 2;

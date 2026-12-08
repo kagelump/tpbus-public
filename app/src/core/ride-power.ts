@@ -142,12 +142,11 @@ export interface OverlayBus {
   y: number;
   heading: number;
   alpha: number;
-  grey: boolean;
   passed: boolean;
 }
 /**
  * What the low-power ride's canvas would draw, scaled for `screenMoved` (0.5 = a visible change): each bus's place, its angle on screen
- * (heading less the map's bearing; 2 degrees), its opacity (0.05), its grey and passed looks; each countdown badge's place; and the
+ * (heading less the map's bearing; 2 degrees), its opacity (0.05), its passed look; each countdown badge's place; and the
  * camera's zoom (0.025 of a level, about a pixel on a bus footprint) and pitch, since a footprint changes size and shape with them even
  * when its centre stays put (a pinch around a standing bus).
  */
@@ -157,7 +156,7 @@ export function rideOverlaySig(
   badges: readonly { x: number; y: number }[],
 ): Map<string, number[]> {
   const sig = new Map<string, number[]>([['cam', [cam.zoom * 20, cam.pitch * 2]]]);
-  for (const b of buses) sig.set(b.key, [b.x, b.y, (b.heading - cam.bearing) / 4, b.alpha * 10, b.grey ? 9 : 0, b.passed ? 9 : 0]);
+  for (const b of buses) sig.set(b.key, [b.x, b.y, (b.heading - cam.bearing) / 4, b.alpha * 10, b.passed ? 9 : 0]);
   badges.forEach((d, i) => sig.set(`cd${i}`, [d.x, d.y]));
   return sig;
 }

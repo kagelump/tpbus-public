@@ -112,7 +112,7 @@ export function partFaces(
 }
 
 /** `hex` (#rrggbb) scaled by `f`, clamped; cached, since a frame asks for the same few colours many times. */
-/** The grey a bus box falls back to for a malformed colour; tests/tokens.test.ts pins it to TOKENS.bus.staleGreyHex. */
+/** The grey a bus box falls back to for a malformed colour; tests/tokens.test.ts pins it to TOKENS.bus.fallbackHex. */
 export const BUS_BOX_FALLBACK_HEX = '#8d939b';
 const shadeCache = new Map<string, string>();
 export function shadeHex(hex: string, f: number): string {

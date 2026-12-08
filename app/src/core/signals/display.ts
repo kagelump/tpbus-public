@@ -1,5 +1,5 @@
-// What the map draws for signals, as pure data (no map, no DOM): which intersections get coloured approach heads, which get a single junction pin, and when heads fit on screen.
-import { evaluate, type IntersectionState, type LightState, type SignalIntersection, type SignalStateBundle, type SiteRow } from './state';
+// What the map draws for signals, as pure data (no map, no DOM): the unlit pins, the older two-axis model's approach heads and junction pin, and how long an arm is on screen.
+import { type IntersectionState, type LightState, type SignalIntersection, type SignalStateBundle, type SiteRow } from './state';
 import { axisTier, type Tier } from './tier';
 
 /** Approach heads sit this far out along each arm and this far to the right of the incoming traffic (Taiwan drives on the right), roughly where the stop line and signal head are. */
@@ -68,34 +68,10 @@ export function liveFeatures(it: SignalIntersection, s: Pick<IntersectionState, 
   }
   return out;
 }
-/** Evaluate every verified intersection once; the signature changes only when a drawn icon does. */
 /** Controllers drawn by the per-approach TSDM model instead (src/core/signals/heads.ts): the older two-axis model skips them. */
 export type Covered = ReadonlySet<string>;
 const coveredBy = (covered: Covered | undefined, dev: string | string[] | undefined) =>
   !!covered && !!dev && (Array.isArray(dev) ? dev.length > 0 && dev.every(d => covered.has(d)) : covered.has(dev));
-export function liveSet(
-  b: SignalStateBundle,
-  tMs: number,
-  clockU: number,
-  nonStandard: ReadonlySet<string> | undefined,
-  covered?: Covered,
-  timedOnly = false,
-): { features: PinFeature[]; sig: string; next: number | null } {
-  const features: PinFeature[] = [];
-  let sig = '',
-    next: number | null = null;
-  for (const it of b.intersections) {
-    if (!isVerified(it) || coveredBy(covered, it.controller?.deviceId)) continue;
-    const s = evaluate(it, tMs, clockU, nonStandard);
-    for (const f of liveFeatures(it, s)) {
-      if (timedOnly && (f.k !== 'a' || f.icon.startsWith('sig-u-'))) continue;
-      features.push(f);
-      sig += f.icon + ',';
-    }
-    if (s.nextChangeAtMs != null && (next == null || s.nextChangeAtMs < next)) next = s.nextChangeAtMs;
-  }
-  return { features, sig, next };
-}
 /** Unlit pins: every intersection that is not verified (a published plan exists, or there is no data at all) and every unverified published-controller site. Never a colour. */
 export function staticFeatures(b: SignalStateBundle, covered?: Covered): PinFeature[] {
   const out: PinFeature[] = [];
@@ -121,15 +97,8 @@ export function staticFeatures(b: SignalStateBundle, covered?: Covered): PinFeat
 export const siteName = (b: SignalStateBundle, id: string): string | undefined =>
   id.startsWith('site:') ? b.sites?.[Number(id.slice(5))]?.[3] || undefined : b.names?.[id];
 
-/** Approach heads are shown only where their 20 m arms are far enough apart on screen (about 44 px; kept until 36 px so the mode does not flap). Foreshortening makes pitch matter: at pitch 60 the arms are half as long. */
+/** Metres to screen pixels at a zoom (web Mercator, at Taipei's latitude by default). */
 export const metresToPx = (m: number, zoom: number, latDeg = 25.04) => (m * 2 ** zoom) / (78271.517 * Math.cos((latDeg * Math.PI) / 180));
-export const APPROACH_ENTER_PX = 44,
-  APPROACH_EXIT_PX = 36;
-export function signalMode(zoom: number, pitchDeg: number, prev: boolean): boolean {
-  const armPx = metresToPx(ARM_M, zoom) * Math.cos((pitchDeg * Math.PI) / 180);
-  return prev ? armPx >= APPROACH_EXIT_PX : armPx >= APPROACH_ENTER_PX;
-}
-
 /** Icon pair key for an evaluated intersection (`sig-gr` = A green, B red; `sig-none` = nothing fitted). Used for change detection and tests. */
 export const signalIcon = (s: Pick<IntersectionState, 'modelled' | 'axisA' | 'axisB'>) =>
   s.modelled ? `sig-${CODE[s.axisA]}${CODE[s.axisB]}` : 'sig-none';

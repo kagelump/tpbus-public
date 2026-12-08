@@ -75,7 +75,7 @@ describe('screenMoved', () => {
 
 describe('rideOverlaySig', () => {
   const cam = { zoom: 17.5, pitch: 0, bearing: 30 },
-    bus = { key: 'tpe:1', x: 200, y: 600, heading: 30, alpha: 1, grey: false, passed: false };
+    bus = { key: 'tpe:1', x: 200, y: 600, heading: 30, alpha: 1, passed: false };
   const sig = (c = cam, b = bus, badges: { x: number; y: number }[] = []) => rideOverlaySig(c, [b], badges);
   it('a still frame of a standing bus is not redrawn', () => {
     expect(screenMoved(sig(), sig())).toBe(false);
@@ -85,10 +85,9 @@ describe('rideOverlaySig', () => {
     expect(screenMoved(sig(), sig({ ...cam, zoom: 17.51 }))).toBe(false); // under a pixel on the footprint
     expect(screenMoved(sig(), sig({ ...cam, pitch: 2 }))).toBe(true);
   });
-  it('redraws when the bus turns on screen, fades, goes grey or passes the stop, or a badge moves', () => {
+  it('redraws when the bus turns on screen, fades or passes the stop, or a badge moves', () => {
     expect(screenMoved(sig(), sig({ ...cam, bearing: 33 }))).toBe(true);
     expect(screenMoved(sig(), sig(cam, { ...bus, alpha: 0.9 }))).toBe(true);
-    expect(screenMoved(sig(), sig(cam, { ...bus, grey: true }))).toBe(true);
     expect(screenMoved(sig(), sig(cam, { ...bus, passed: true }))).toBe(true);
     expect(screenMoved(sig(cam, bus, [{ x: 10, y: 10 }]), sig(cam, bus, [{ x: 10, y: 11 }]))).toBe(true);
     expect(screenMoved(sig(cam, bus, [{ x: 10, y: 10 }]), sig(cam, bus))).toBe(true);
