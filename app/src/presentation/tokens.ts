@@ -29,6 +29,14 @@ export const TOKENS = {
     /** A bus within this many metres of a stop is at it (the predictor's next-bus rule). */
     atStopM: NEXT_BUS.atStopM,
   },
+  signal: {
+    /** Off a ride, signal heads show from this zoom (below it none are drawn or sent)... */
+    minZoom: 15.5,
+    /** ...for at most this many controllers... */
+    maxInView: 60,
+    /** ...within the view's bounds grown by this fraction of their width and height on each side (0: the exact view). */
+    boundsPad: 0,
+  },
   /** The boarding sides' colours, by side index (core/theme.ts PALS, the `c` of each). */
   palette: PALS.map(p => p.c),
 } as const;

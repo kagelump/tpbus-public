@@ -525,9 +525,6 @@ export function dirHeadFeatures(
   return { features };
 }
 /** Controllers whose point lies inside [w, s, e, n] (degrees). */
-export const dirInBox = (cs: DirController[], box: [number, number, number, number]) =>
-  cs.filter(c => c.lo >= box[0] && c.lo <= box[2] && c.la >= box[1] && c.la <= box[3]);
-
 /** Follow view: a head the route uses stands on the road the bus leaves by, this far past the pass and this far right of the route there. */
 export const RIDE_HEAD_PAST_M = 25,
   RIDE_HEAD_LATERAL_M = 9,

@@ -1,19 +1,44 @@
-// The signals channel (step 3.1b), moved out of renderers/native-map-host.ts as it was: which head features the native map is sent
-// (a ride's heads ahead, else the ones in view from zoom 15.5), the wire heads from them (binary: an unknown head is left out) and when
-// to reconcile next. Pure; the host's NativeSignalCoordinator keeps the state, the timer and the push.
+// The signals channel (step 3.1b, moved out of renderers/native-map-host.ts): which head features a map draws (a ride's heads ahead, else
+// the ones in view from zoom 15.5, at most 60: `signalGate`, the TOKENS.signal gate both maps use since step 3.4f), the wire heads from
+// them (binary: an unknown head is left out) and when to reconcile next. Pure; the native host's NativeSignalCoordinator and the GL JS
+// map's ui/signal-layer.ts keep the state, the timer and the drawing.
 import type { GeoBounds, SignalHead } from '../renderer-api';
 import type { DirBundle, DirController } from '../core/signals/direction';
-import { dirHeadFeatures, dirInBox, exitPlace, usesById, type DirFeature, type RouteUse } from '../core/signals/heads';
+import { dirHeadFeatures, exitPlace, usesById, type DirFeature, type RouteUse } from '../core/signals/heads';
 import type { LocalFrame, RouteAnchor } from '../core/route-anchor';
+import { TOKENS } from './tokens';
 
-/** Below this zoom the free map sends no heads. */
-export const SIGNAL_MIN_ZOOM = 15.5;
-/** At most this many controllers in view are sent. */
-export const SIGNAL_MAX_IN_VIEW = 60;
+/** Below this zoom the free map draws no heads. */
+export const SIGNAL_MIN_ZOOM = TOKENS.signal.minZoom;
+/** At most this many controllers in view are drawn. */
+export const SIGNAL_MAX_IN_VIEW = TOKENS.signal.maxInView;
 
 /**
- * The head features to send: riding, those of the route's controllers ahead (`rideAhead`); otherwise, from zoom 15.5, those of up to 60
- * controllers in view. The camera's zoom and bounds are read only off a ride, and the bounds only from that zoom.
+ * The free map's signal gate (TOKENS.signal): below the min zoom no controller, else those inside the view's bounds (grown by
+ * `boundsPad`, 0: exact), at most `maxInView` of them, in the order given. The bounds are read only from the min zoom.
+ */
+export function signalGate<C extends { lo: number; la: number }>(
+  cs: readonly C[],
+  zoom: () => number,
+  bounds: () => GeoBounds | null,
+  gate: { minZoom: number; maxInView: number; boundsPad: number } = TOKENS.signal,
+): C[] {
+  if (zoom() < gate.minZoom) return [];
+  const bb = bounds();
+  if (!bb) return [];
+  const px = (bb.east - bb.west) * gate.boundsPad,
+    py = (bb.north - bb.south) * gate.boundsPad;
+  const out: C[] = [];
+  for (const c of cs) {
+    if (out.length >= gate.maxInView) break;
+    if (c.lo >= bb.west - px && c.lo <= bb.east + px && c.la >= bb.south - py && c.la <= bb.north + py) out.push(c);
+  }
+  return out;
+}
+
+/**
+ * The head features to draw: riding, those of the route's controllers ahead (`rideAhead`); otherwise those of the controllers
+ * `signalGate` lets through (from zoom 15.5, up to 60 in view). The camera's zoom and bounds are read only off a ride, and the bounds only from that zoom.
  */
 export function signalFeatures(i: {
   dir: DirBundle;
@@ -41,10 +66,7 @@ export function signalFeatures(i: {
       true,
     ).features;
   }
-  if (i.zoom() < SIGNAL_MIN_ZOOM) return [];
-  const bb = i.bounds();
-  if (!bb) return [];
-  const cs = dirInBox(i.dirCs as DirController[], [bb.west, bb.south, bb.east, bb.north]).slice(0, SIGNAL_MAX_IN_VIEW);
+  const cs = signalGate(i.dirCs as DirController[], i.zoom, i.bounds);
   if (!cs.length) return [];
   return dirHeadFeatures(i.dir, cs, i.nowMs, i.clockUncertaintyS, i.uses, undefined, true).features;
 }
