@@ -5,6 +5,12 @@ Living. The precondition the modularization plan sets for its step 3 (Stop view)
 interface for what it reads; what it owns moves with it. The ride section's equivalent is
 [ride-section-state.md](ride-section-state.md).
 
+**Status (step 6.1): moved.** The stop view is `features/stop/`: `controller.ts` (`StopController`, the session: `place`, `selLoc` and
+the arrivals session, shared with the L3 kernel), `view.ts` (`StopSheetView`, the sheet's DOM: tabs, cards, peek hint, the open's slide
+and Back's pending focus and scroll), `screen.ts` (`StopScreenController`: the destination, opening a stop, a side, ↻, the two closes and
+the unmount) and `model.ts` (pure). main.ts holds no stop session binding; it constructs the three and wires their `Deps`. The tables
+below are the measurement the move followed, with each owned row marked where it went.
+
 Measured on `main` at `b400082b` (2026-12-03). The section is `main.ts` lines 1282–3141, from `// ---- stop view` to just before
 `// ---- search`. Line numbers drift; the names are what matter. Counts come from a scan of the top-level `let`s (reads and writes inside
 the range against the rest of the file), then a read of each write site (several apparent writes outside are local `const`/`let`s that
@@ -25,14 +31,14 @@ Written only inside the section, or written outside it only through calls the mo
 
 | State | What it is | Writes outside the section today | To do before the move |
 | --- | --- | --- | --- |
-| `place`, `selLoc` | The open stop and its selected boarding side | none (`closePlaceNow` and `closePlace` clear them; `applyStopFrame`, `selectLocation` set them). Read in ~15 other places (language, favourites, zero-state sheet, boot's index refresh, ◎, the floating buttons, the route sheet's context stop, the debug hook) | Export `currentStop(): { place, selLoc } \| null` and keep every write behind `selectPlace` / `selectLocation` / `closePlace` |
-| `result`, `lastError` | The open stop's last arrivals and its last poll error | none | **Moved (step 4.8)** to `features/stop/arrivals.ts`'s `StopArrivalsController` (`stopArrivals.result`, `.lastError`); readers outside (the debug hook, the ◎ cycle's `stopState`) read its getters |
+| `place`, `selLoc` | The open stop and its selected boarding side | none (`closePlaceNow` and `closePlace` clear them; `applyStopFrame`, `selectLocation` set them). Read in ~15 other places (language, favourites, zero-state sheet, boot's index refresh, ◎, the floating buttons, the route sheet's context stop, the debug hook) | **Moved (step 6.1)** to `features/stop/controller.ts`'s `StopController` (`stopSession.place`, `.selLoc`, read-only getters); every write is `enter`, `selectSide`, `leave` or `release`, called by `StopScreenController` (and the kernel's headless stop screen) |
+| `result`, `lastError` | The open stop's last arrivals and its last poll error | none | **Moved (step 4.8)** to `features/stop/arrivals.ts`'s `StopArrivalsController` (`stopSession.arrivals.result`, `.lastError` since step 6.1); readers outside (the debug hook, the ◎ cycle's `stopState`) read its getters |
 | `poller`, `pollerPlaceId` | The stop's ETA poller (`startStopPoller`) and the place it polls for | `connectionChanged` (now `src/app/connectivity.ts`) calls `stopArrivals.retryNow()` on reconnect | **Moved (step 4.8)**: `stopArrivals.start(place)`, `stop()`, `clear()`, `release()`, `setPaused`, `manualRefresh` (↻), `retryNow` |
 | `stopRefresh`, `stopUnchanged` | The ↻ button's phase / backoff and "nothing changed" state | none | **Moved (step 4.8)**: `stopArrivals.refresh`, `.unchanged` |
-| `pendingStopFocus`, `pendingStopScroll` | Back's saved card focus and card scroll, applied once arrivals render (#52) | none | Moves as is |
-| `pendingClose` | The 300 ms close-to-map in flight (`closePlace` → `finish`) | none; read by `sheetLeaving()` (favourites/zero-state) and `flushPendingClose()` callers in search, menus and ride | Export `closing()` and `flushPendingClose()` |
+| `pendingStopFocus`, `pendingStopScroll` | Back's saved card focus and card scroll, applied once arrivals render (#52) | none | **Moved (step 6.1)** as is to `features/stop/view.ts`'s `StopSheetView` (`apply` sets them, `release` drops them) |
+| `pendingClose` | The 300 ms close-to-map in flight (`closePlace` → `finish`) | none; read by `sheetLeaving()` (favourites/zero-state) and `flushPendingClose()` callers in search, menus and ride | The router's (`router.deferClose`, `closing`, `flushClose`, step 1.5); `StopScreenController.closePlace` defers its `finish` there |
 | `departures` | Inferred recently departed buses at the open stop (#39), reset per place | none | **Moved (step 4.8)**: `stopArrivals.departures` |
-| `sheetSlide`, `lastHandleExtra` | The stop sheet's slide between sides and the handle's last extra height | none (`lastHandleExtra` is declared beside the resize handler; the safe top it reads is `layoutModel.safeTopPx`, shell/layout since step 1.7a) | Moves as is |
+| `sheetSlide`, `lastHandleExtra` | The stop sheet's slide between sides and the handle's last extra height | none (`lastHandleExtra` is declared beside the resize handler; the safe top it reads is `layoutModel.safeTopPx`, shell/layout since step 1.7a) | `sheetSlide` **moved (step 6.1)** as is to `StopSheetView` (`prepareSheetSlide`, `startSheetSlide`, `endSheetSlide`, `slideHeight`); `lastHandleExtra` is shell/layout's (`handleExtraChange`) |
 | `router.settle()` (was `applyPending`, `pendingIndex`) | A refreshed index waiting until no stop is open (ids must not change under the sheet) | Held by `StaticCatalog.latest` and adopted by the gate in `src/app/catalog-adoption.ts` (step 4.4); `closePlace*` and the destinations call `router.settle()` | Owned by the catalog and the router, not the stop view: the stop view only says it closed |
 
 ## Read only: becomes the module's dependency interface

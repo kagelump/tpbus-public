@@ -603,6 +603,18 @@ export default tseslint.config(
     ],
     syntax: NO_DIRECT_SCENE_CAMERA,
   }),
+  // features/stop (step 6.1): the stop session, sheet and screen. Besides the features/ rule: it imports no other feature (the card →
+  // route entry, the ride's suspend and the map card come in StopScreenDeps and StopSheetViewDeps).
+  appSrcBlock(['app/src/features/stop/**/*.ts'], {
+    patterns: [
+      FEATURES_PATTERN,
+      {
+        regex: '^\\.\\.(?:$|/(?!\\.\\.(?:/|$))(?!stop(?:/|$)))|(?:^|/)features(?:$|/(?!stop(?:/|$)))',
+        message: 'features/stop imports no other feature; take what it needs in its Deps.',
+      },
+    ],
+    syntax: NO_DIRECT_SCENE_CAMERA,
+  }),
   {
     // platform/: the live port implementations, over browser and Capacitor APIs. They serve features, never import them.
     files: ['app/src/platform/**/*.ts'],
