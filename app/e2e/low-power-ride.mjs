@@ -248,7 +248,10 @@ try {
   assert.ok(s.inked > 0, 'the canvas is drawn again after being cleared, though nothing moved');
 
   // ---- all GPS lost: countdowns stay on the canvas
-  if (SIGNALS) await wait(() => window.__tpbus.view.signalBadges().length > 0, null, 20000);
+  if (SIGNALS)
+    await wait(() => window.__tpbus.view.signalBadges().length > 0, null, 20000).catch(e => {
+      throw new Error(`no countdown badge within 20 s at the pinned clock: is it inside the signal bundle's calendar? (${e.message})`);
+    });
   if (SIGNALS) {
     // zoomed out (a pinch leaves the ride there), so the heads ahead, and their countdowns, are on screen
     await zoomRide(14);

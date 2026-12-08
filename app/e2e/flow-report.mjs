@@ -90,7 +90,13 @@ export function summaryText(summary) {
   const ran = counts.pass + partial + counts.flaky + counts.fail + counts.interrupted;
   const lines = [];
   if (counts.fail) lines.push(`${counts.fail}/${ran} flows failed: ${names('fail')}`);
-  if (counts.flaky) lines.push(`${counts.flaky}/${ran} flows FLAKY (failed, then passed on a retry): ${names('flaky')}`);
+  if (counts.flaky) {
+    const why = flows
+      .filter(f => f.status === 'flaky')
+      .map(f => (f.notRun ? `${f.name} (not run: ${f.notRun.join('; ')})` : f.name))
+      .join(', ');
+    lines.push(`${counts.flaky}/${ran} flows FLAKY (failed, then passed on a retry): ${why}`);
+  }
   if (counts.interrupted) lines.push(`${counts.interrupted} interrupted: ${names('interrupted')}`);
   if (partial) {
     const why = flows
@@ -134,7 +140,10 @@ export function markdown(summary, title = 'browser flows') {
           ? f.reason
           : f.status === 'partial'
             ? `not run: ${f.notRun.join('; ')}`
-            : f.attempts.map((a, i) => `attempt ${i + 1}: ${a.ok ? 'passed' : 'failed'}${a.why ? ` (${a.why})` : ''}`).join('; ');
+            : [
+                ...f.attempts.map((a, i) => `attempt ${i + 1}: ${a.ok ? 'passed' : 'failed'}${a.why ? ` (${a.why})` : ''}`),
+                ...(f.notRun ? [`not run: ${f.notRun.join('; ')}`] : []),
+              ].join('; ');
       const status = {
         fail: '❌ fail',
         flaky: '⚠️ flaky',

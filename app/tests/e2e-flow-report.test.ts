@@ -148,6 +148,9 @@ describe('e2e flow report', () => {
     ]);
     const only = summaryText(summarize([{ name: 'b', attempts: [pass()], notRun: ['x'] }], []));
     expect(only).not.toMatch(/all \d+ flows passed/);
+    const flaky = summarize([{ name: 'e', attempts: [fail(2, 'Error: x'), pass(3)], notRun: ['y'] }], []);
+    expect(summaryText(flaky)).toBe('1/1 flows FLAKY (failed, then passed on a retry): e (not run: y)');
+    expect(markdown(flaky)).toContain('| e | ⚠️ flaky | 5s | attempt 1: failed (Error: x); attempt 2: passed; not run: y |');
     const md = markdown(summary);
     expect(md).toContain('1 passed on the first attempt, 1 partial, 0 flaky, 1 failed, 1 skipped (of 4).');
     expect(md).toContain('| b | ◐ partial | 4s | not run: the countdown check needs signal data |');

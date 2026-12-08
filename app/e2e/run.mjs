@@ -206,6 +206,8 @@ const FLOW_TIMEOUT_MS = (Number.isFinite(timeoutS) && timeoutS > 0 ? timeoutS : 
 let current = null;
 let aborting = false;
 const ran = [];
+/** Flows finished, run or skipped at run time. */
+let done = 0;
 /** The flow being run and its attempts so far, for a summary written on an interrupt. */
 let inProgress = null;
 // Ctrl-C, or CI cancelling the job: stop the running flow and its browser (flows run detached, so the signal does not reach them by
@@ -225,7 +227,7 @@ for (const [sig, code] of [
     if (current) await current.stop();
     vite.kill();
     const cut = inProgress ? [{ ...inProgress, interrupted: true }] : [];
-    writeSummary([...ran, ...cut], skippedFlows, `interrupted (${sig}) after ${ran.length} of ${flows.length} flows`);
+    writeSummary([...ran, ...cut], skippedFlows, `interrupted (${sig}) after ${done} of ${flows.length} flows`);
     process.exit(code);
   });
 /** One attempt at a flow: whether it passed, its time, why it failed and the end of its output. */
@@ -301,8 +303,9 @@ for (const [name, file, path] of flows) {
   inProgress = null;
   const s = attempts.reduce((t, a) => t + a.seconds, 0).toFixed(1);
   const reasons = last.ok ? notRunReasons(last.out) : [];
-  if (last.notRun) {
-    // none of its checks could run here: skipped, never a pass
+  done++;
+  if (last.notRun && attempts.length === 1) {
+    // none of its checks could run here: skipped, never a pass (after a failed attempt it is flaky, with the reason, below)
     const reason = reasons.join('; ') || `exit ${NOT_RUN_EXIT} (none of its checks could run here)`;
     skippedFlows.push({ name, reason });
     console.log(`skip ${name}: ${reason} (${s}s)`);
