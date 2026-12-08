@@ -218,11 +218,11 @@ export class MapLibreDriver implements GlMapDriver {
     this.installDoubleTaps();
   }
 
-  /** Listen on the map, undone by `dispose`. */
-  private listen(type: string, fn: (e: never) => void) {
+  /** Listen on the map, undone with the rest of `offs` (by default the driver's own, which `dispose` removes). */
+  private listen(type: string, fn: (e: never) => void, offs = this.offs) {
     const m = this.map as unknown as { on(t: string, f: unknown): void; off(t: string, f: unknown): void };
     m.on(type, fn);
-    this.offs.push(() => m.off(type, fn));
+    offs.push(() => m.off(type, fn));
   }
   private listenDom(target: EventTarget, type: string, fn: (e: never) => void, options?: AddEventListenerOptions) {
     target.addEventListener(type, fn as EventListener, options);
@@ -289,11 +289,14 @@ export class MapLibreDriver implements GlMapDriver {
     return toAxes({ center: [c.lng, c.lat], zoom: this.map.getZoom(), pitch: this.map.getPitch(), bearing: this.map.getBearing() });
   }
 
-  /** GlJsRenderer's camera: the axes in the framing band `insets` (MapLibre's padding), a jump at 0 ms; `onEnd` once it completes. */
+  /**
+   * GlJsRenderer's camera: the axes in the framing band `insets` (MapLibre's padding), a jump at 0 ms. `onEnd` once the move has ended,
+   * whatever its outcome: the renderer settles the ends it causes itself (a gesture, its own stop or a newer command) before this runs, so
+   * what reaches it is a move that completed, or one that ended short of its target otherwise (a target MapLibre clamped), which must not
+   * leave the command pending.
+   */
   setCamera(axes: CameraAxes, insets: Insets, durationMs: number, onEnd?: () => void): void {
-    void this.run(toCamera(axes), { durationMs: durationMs > 0 ? durationMs : null, padding: insets }).then(o => {
-      if (o === 'completed') onEnd?.();
-    });
+    void this.run(toCamera(axes), { durationMs: durationMs > 0 ? durationMs : null, padding: insets }).then(() => onEnd?.());
   }
 
   /** End a camera animation (or inertia) where it is. */
@@ -353,19 +356,11 @@ export class MapLibreDriver implements GlMapDriver {
 
   /**
    * The contract's interaction policy (renderer-api `InteractionPolicy`), as MapLibre's handlers: pan (drag and keyboard), zoom (wheel,
-   * pinch), rotate (mouse drag and the pinch's twist), pitch (the two-finger tilt), double-tap zoom. A policy equal to the last is skipped.
+   * pinch), rotate (mouse drag and the pinch's twist), pitch (the two-finger tilt), double-tap zoom, every handler set each time (the
+   * renderer sends a policy only when it changed). One caller each until step 3.7: MapAdapter switches the handlers with `setInteractive`
+   * and `setRideGestures`, GlJsRenderer with this.
    */
   setInteraction(policy: InteractionPolicy): void {
-    const p = this.policy;
-    if (
-      p &&
-      p.pan === policy.pan &&
-      p.zoom === policy.zoom &&
-      p.rotate === policy.rotate &&
-      p.pitch === policy.pitch &&
-      p.doubleTapZoom === policy.doubleTapZoom
-    )
-      return;
     this.policy = { ...policy };
     const m = this.map;
     const set = (h: Handler, on: boolean) => (on ? h.enable() : h.disable());
@@ -387,7 +382,8 @@ export class MapLibreDriver implements GlMapDriver {
    * A gesture's start and end, in contract axes. A gesture is a move whose events carry the person's input (`isGestureEvent`): it starts
    * at its first `move` (or its `moveend`, if it has none), with the axes its start events took (`dragstart` the centre, `zoomstart` the
    * zoom, `rotatestart` the bearing, `pitchstart` the tilt; MapLibre fires them right after `movestart`), and ends at its own `moveend`,
-   * after inertia. An app move's events (tagged, no `originalEvent`) never start or end one.
+   * after inertia (or at the first `moveend` once the map has stopped moving, should a gesture's own end come without its input). An app
+   * move's events (tagged, no `originalEvent`) never start one, and end none while the gesture still moves the map.
    */
   onGesture(callbacks: { onStart: (axes: CameraAxis[], cam: CameraAxes) => void; onEnd: (axes: CameraAxis[], cam: CameraAxes) => void }) {
     let active: { axes: Set<CameraAxis>; started: boolean } | null = null;
@@ -398,11 +394,7 @@ export class MapLibreDriver implements GlMapDriver {
       callbacks.onStart(axesOf(active.axes), this.getCamera());
     };
     const offs: (() => void)[] = [];
-    const on = (type: string, fn: (e: unknown) => void) => {
-      const m = this.map as unknown as { on(t: string, f: unknown): void; off(t: string, f: unknown): void };
-      m.on(type, fn);
-      offs.push(() => m.off(type, fn));
-    };
+    const on = (type: string, fn: (e: unknown) => void) => this.listen(type, fn, offs);
     on('movestart', e => {
       if (isGestureEvent(e) && !active) active = { axes: new Set(), started: false };
     });
@@ -414,7 +406,7 @@ export class MapLibreDriver implements GlMapDriver {
       if (isGestureEvent(e)) start();
     });
     on('moveend', e => {
-      if (!active || !isGestureEvent(e)) return;
+      if (!active || (!isGestureEvent(e) && this.map.isMoving())) return;
       start();
       const axes = axesOf(active.axes);
       active = null;

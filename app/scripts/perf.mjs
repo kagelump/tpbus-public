@@ -62,6 +62,7 @@ async function provenance() {
     'src/core/theme.ts',
     'src/ui/controller.ts',
     'src/backends/gl-js/map-adapter.ts',
+    'src/backends/gl-js/gl-map-driver.ts',
   ]) {
     sourceHashes[path] = createHash('sha256')
       .update(await readFile(resolve(project, path)))

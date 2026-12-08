@@ -120,7 +120,7 @@ describe('MapLibreDriver: the camera (moved from the GL camera port)', () => {
     expect(listenerCount('moveend')).toBe(base);
   });
 
-  it('setCamera: contract axes as MapLibre’s camera in the framing band (padding), a jump at 0 ms; onEnd once completed only', async () => {
+  it('setCamera: contract axes as MapLibre’s camera in the framing band (padding), a jump at 0 ms; onEnd once it ends, whatever the outcome', async () => {
     const { driver, calls, finish, padding } = make();
     const insets = { top: 90, right: 0, bottom: 160, left: 0 };
     const ends: string[] = [];
@@ -134,7 +134,7 @@ describe('MapLibreDriver: the camera (moved from the GL camera port)', () => {
     finish();
     await Promise.resolve();
     await Promise.resolve();
-    expect(ends).toEqual(['jump', 'ease']);
+    expect(ends).toEqual(['jump', 'stopped', 'ease']);
   });
 });
 
@@ -176,7 +176,7 @@ describe('MapLibreDriver: interaction', () => {
     expect(handlers.dragRotate.enabled).toBe(true);
   });
 
-  it('the contract’s interaction policy as handlers; the same policy again changes nothing', () => {
+  it('the contract’s interaction policy as handlers, every handler set each time', () => {
     const { driver, handlers } = make();
     const browse: InteractionPolicy = { pan: true, zoom: true, rotate: true, pitch: true, doubleTapZoom: true };
     driver.setInteraction({ ...browse, rotate: false, pitch: false });
@@ -189,7 +189,7 @@ describe('MapLibreDriver: interaction', () => {
     expect(driver.interactive).toBe(false);
     handlers.dragPan.enable();
     driver.setInteraction({ pan: false, zoom: false, rotate: false, pitch: false, doubleTapZoom: false });
-    expect(handlers.dragPan.enabled).toBe(true);
+    expect(handlers.dragPan.enabled).toBe(false);
     driver.setInteraction(browse);
     expect(Object.values(handlers).every(h => h.enabled)).toBe(true);
     expect(handlers.touchZoomRotate.rotation).toBe(true);
@@ -230,6 +230,22 @@ describe('MapLibreDriver: gestures and their provenance', () => {
     expect(seen).toEqual([
       ['start', ['bearing'], 17],
       ['end', ['bearing'], 17],
+    ]);
+  });
+
+  it('a gesture whose end comes without its input still ends once the map has stopped, so the next one starts', () => {
+    const { driver, fire, gesture } = make();
+    const seen = watch(driver);
+    fire('movestart', { originalEvent: {} });
+    fire('dragstart', { originalEvent: {} });
+    fire('move', { originalEvent: {} });
+    fire('moveend', {});
+    gesture(['zoom'], { zoom: 14 });
+    expect(seen.map(([k, axes]) => [k, axes])).toEqual([
+      ['start', ['center']],
+      ['end', ['center']],
+      ['start', ['zoom']],
+      ['end', ['zoom']],
     ]);
   });
 

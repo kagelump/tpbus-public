@@ -1641,9 +1641,9 @@ export class MapAdapter implements MapHost {
     this.scene = { ...this.scene, routeMode: on };
     this.redrawContext(); // no boarding-side pills and no home highlights in the route view
     this.signals?.setRouteContext(on);
-    this.driver!.cancelWaitingTap();
+    this.driver?.cancelWaitingTap();
     // Gestures are switched on by SceneController through the camera director as it enters route mode, right after this.
-    this.driver!.allowTouchPitch(!on);
+    this.driver?.allowTouchPitch(!on);
     if (!on) {
       this.routePointers.clear();
       this.routeGestureMoving = false;
@@ -1654,11 +1654,11 @@ export class MapAdapter implements MapHost {
    * The driver switches MapLibre's handlers, only when crossing the threshold (`MapLibreDriver.setInteractive`).
    */
   setInteractive(on: boolean) {
-    this.driver!.setInteractive(on);
+    this.driver?.setInteractive(on);
   }
   /** The GL camera port's ride gesture policy (step 3.5e): the driver's (`MapLibreDriver.setRideGestures`). */
   setRideGestures(on: boolean) {
-    this.driver!.setRideGestures(on);
+    this.driver?.setRideGestures(on);
   }
   /** Missing-image resolver for icons OpenFreeMap's style names but its icon sheet lacks: a transparent pixel. */
   private blankImage = (id: string) => {
