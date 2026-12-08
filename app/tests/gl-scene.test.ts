@@ -65,7 +65,11 @@ describe('wire-context: the transit context as GlScene channels', () => {
   });
 
   it('dot contexts: the open place with a side selected, else the sheet’s highlights (the card in view glows)', () => {
-    const open = wireStopStates([side('p1', 'l1', { colorIndex: 0, selected: true }), side('p1', 'l2', { colorIndex: 1 })]);
+    const open = wireStopStates([
+      side('p1', 'l1', { colorIndex: 0, selected: true }),
+      side('p1', 'l2', { colorIndex: 1 }),
+      side('p2', 'l3', { colorIndex: 2 }), // another place's side: not the open place's
+    ]);
     expect(open.openPid).toBe('p1');
     expect([...open.states].map(([l, s]) => [l, s.ctx])).toEqual([
       ['l1', 6],
@@ -93,8 +97,10 @@ describe('wire-context: the transit context as GlScene channels', () => {
   it('keeps a part’s object while it is unchanged, so GlScene redraws only what changed', () => {
     const wire = new WireContext();
     const lanes = [lane('lane:a:0')];
-    const a = wire.channels(context({ routes: [line('a')], stops: [routeStop('l1', 0, 1)], highlights: lanes }));
-    const b = wire.channels(context({ routes: a.channels.route!.routes, stops: [routeStop('l1', 0, 1)], highlights: [...lanes] }));
+    const routes = [line('a')];
+    const a = wire.channels(context({ routes, stops: [routeStop('l1', 0, 1)], highlights: lanes }));
+    const b = wire.channels(context({ routes, stops: [routeStop('l1', 0, 1)], highlights: [...lanes] }));
+    expect(b.channels.route).toBe(a.channels.route);
     expect(b.channels.lanes).toBe(a.channels.lanes);
     expect(b.channels.routeStops).toBe(a.channels.routeStops);
     const c = wire.channels(context({ highlights: [{ id: 'ride-ahead', kind: 'approach', points: lanes[0]!.points }] }));

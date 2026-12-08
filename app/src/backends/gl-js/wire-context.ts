@@ -29,7 +29,7 @@ export function wireRoute(routes: readonly RouteGeometry[], stops: readonly Stop
     own = stops.filter(s => s.routeOccurrence?.direction === main),
     ends = [own[0], own.at(-1)].flatMap(s => (s ? [keyOf(s)] : []));
   return {
-    routes: [...routes],
+    routes: routes as RouteGeometry[], // the wire's own array: WireContext keeps the channel while it is the same
     stops: [...stops],
     approximate: routes.some(r => r.approximate),
     loops: new Set(stops.filter(s => s.routeOccurrence?.direction !== main).map(keyOf)),
@@ -51,7 +51,8 @@ export function wireStopStates(stops: readonly StopPresentation[]): PlaceStopSta
   const selected = stops.find(s => s.selected);
   if (selected) {
     for (const s of stops)
-      if (s.colorIndex !== undefined) states.set(s.locationId, { ctx: s === selected ? 6 : 5, col: palOf(s.colorIndex).c });
+      if (s.colorIndex !== undefined && s.placeId === selected.placeId)
+        states.set(s.locationId, { ctx: s === selected ? 6 : 5, col: palOf(s.colorIndex).c });
     return { states, openPid: selected.placeId, activePid: null, starredPids: new Set() };
   }
   let activePid: string | null = null;

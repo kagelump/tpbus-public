@@ -67,6 +67,7 @@ import {
 } from '../presentation/scene-channels';
 import type { MapHost } from '../presentation/map-intent';
 import type { CameraHostPort, CameraMove, CameraOutcome } from '../presentation/camera-director';
+import { sameData } from '../core/same-data';
 
 /** What the host drives: a TPBusRenderer with its diagnostics; a native one also keeps its last bridge messages (dev and perf builds). */
 export type HostRenderer = TPBusRenderer & RendererDiagnostics & { bridgeRecords?(): readonly unknown[] };
@@ -156,14 +157,14 @@ export class RendererMapHost implements MapHost, CameraHostPort {
    * What main.ts draws the live buses with: the fleet coordinator, or on `gl` the GL backend's bus layer (`overlays`; typed as the
    * coordinator, whose calls it answers, as main.ts drives both through MapAdapter's shape until the fleet moves to contract tracks).
    */
-  get buses(): NativeFleetCoordinator {
+  get buses(): NativeFleetCoordinator | null {
     const o = this.opts.overlays;
-    return (o ? (o()?.buses ?? null) : this.fleet) as NativeFleetCoordinator;
+    return (o ? (o()?.buses ?? null) : this.fleet) as NativeFleetCoordinator | null;
   }
   /** What main.ts draws the signals with: the signal coordinator, or on `gl` the GL backend's signal layer (`overlays`). */
-  get signals(): NativeSignalCoordinator {
+  get signals(): NativeSignalCoordinator | null {
     const o = this.opts.overlays;
-    return (o ? (o()?.signals ?? null) : this.signalFeed) as NativeSignalCoordinator;
+    return (o ? (o()?.signals ?? null) : this.signalFeed) as NativeSignalCoordinator | null;
   }
   readonly stops = {
     getObstacles: null as null | (() => unknown),
@@ -180,9 +181,9 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     set() {},
   };
   /** The stop view's side labels: native renderers draw their own (a stub here); on `gl` the GL backend's label layer (`overlays`). */
-  get labels(): typeof this.labelStub {
+  get labels(): typeof this.labelStub | null {
     const o = this.opts.overlays;
-    return (o ? (o()?.labels ?? null) : this.labelStub) as typeof this.labelStub;
+    return (o ? (o()?.labels ?? null) : this.labelStub) as typeof this.labelStub | null;
   }
   buildingLayerId(): string {
     return 'building-3d';
@@ -525,9 +526,22 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   async whenIdle(capMs = 10_000): Promise<void> {
     await this.whenBaseShown(capMs);
     const m = this.opts.glMap?.() as
-      { loaded(): boolean; isMoving(): boolean; areTilesLoaded(): boolean; once(type: 'idle', f: () => void): unknown } | undefined;
+      | {
+          loaded(): boolean;
+          isMoving(): boolean;
+          areTilesLoaded(): boolean;
+          once(type: 'idle', f: () => void): unknown;
+          off(type: 'idle', f: () => void): unknown;
+        }
+      | undefined;
     if (!m || (m.loaded() && !m.isMoving() && m.areTilesLoaded())) return;
-    await Promise.race([new Promise<void>(r => m.once('idle', () => r())), new Promise<void>(r => setTimeout(r, capMs))]);
+    let timer: ReturnType<typeof setTimeout> | undefined, onIdle: (() => void) | undefined;
+    await Promise.race([
+      new Promise<void>(r => m.once('idle', (onIdle = () => r()))),
+      new Promise<void>(r => (timer = setTimeout(r, capMs))),
+    ]);
+    clearTimeout(timer);
+    m.off('idle', onIdle!);
   }
 
   showLaunchGrid(_splashGone: Promise<void>): void {}
@@ -1037,7 +1051,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     });
     // Sent when a device location's kind changes, or on every change of a journey estimate (location-channel.ts); on `gl` every fix and
     // heading, as GL JS has no location subscription of its own.
-    if ((this.kind === 'native' && !locationNeedsSend(this.sentLocation, loc)) || !this.presenter) return; // before init, the initial scene's location is hidden and init sends the current one
+    if (!this.presenter || (this.kind === 'native' ? !locationNeedsSend(this.sentLocation, loc) : sameData(this.sentLocation, loc))) return; // before init, the initial scene's location is hidden and init sends the current one
     this.sentLocation = loc;
     this.presenter.updateLocation(loc);
   }

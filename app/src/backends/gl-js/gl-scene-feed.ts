@@ -66,13 +66,15 @@ export class GlSceneFeed implements SceneSink {
   }
 
   drawContext(context: TransitContext): void {
-    const sides = context.stops.filter(s => !s.routeOccurrence);
-    if (sides.length !== this.sides.length || sides.some((s, i) => !sameBaseStop(s, this.sides[i]))) {
+    const { channels, extras } = this.wire.channels(context);
+    const sides = channels.placeStops; // the same object while the wire's stops are
+    if (sides !== this.sides && (sides.length !== this.sides.length || sides.some((s, i) => !sameBaseStop(s, this.sides[i])))) {
       const { places, weight } = placesOf(sides);
       this.scene.stops.setPlaces(places, p => weight.get(p.id) ?? 1);
     }
     this.sides = sides;
-    const { channels, extras } = this.wire.channels(context);
+    const selected = sides.find(s => s.selected);
+    this.scene.buses.setSelected(selected?.locationId ?? null, selected?.colorIndex ?? 0); // the selected side's buses stand out
     this.scene.drawContext(channels, extras);
   }
 
