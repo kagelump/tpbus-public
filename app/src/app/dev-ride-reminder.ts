@@ -4,14 +4,22 @@ import type { RideReminderBridge } from '../core/ride-reminder';
 import { SimulatedRideReminder } from '../sim/ride-reminder';
 
 /**
- * Browser integration tests can supply a simulated bridge in Vite's development server: their own (`__tpbusRideReminderFixture`), or with
- * `?ridesim` the simulated runtime on the reference matcher, exposed as `__tpbusRideSim` so a flow can feed it fixes.
+ * With `?fixture&ridesim` in Vite's development server, the simulated runtime on the reference matcher (sim/ride-reminder), exposed as
+ * `__tpbusRideSim` so a flow can feed it fixes and use its test controls. It keeps its session in sessionStorage, so a reload finds the
+ * ride again as a relaunch finds the native one.
  */
 export function fixtureRideReminder(): RideReminderBridge | undefined {
   if (!import.meta.env.DEV) return;
   const params = new URLSearchParams(location.search);
-  if (!params.has('fixture')) return;
-  const page = window as Window & { __tpbusRideReminderFixture?: RideReminderBridge; __tpbusRideSim?: SimulatedRideReminder };
-  if (params.has('ridesim')) return (page.__tpbusRideSim ??= new SimulatedRideReminder());
-  return page.__tpbusRideReminderFixture;
+  if (!params.has('fixture') || !params.has('ridesim')) return;
+  const page = window as Window & { __tpbusRideSim?: SimulatedRideReminder };
+  return (page.__tpbusRideSim ??= new SimulatedRideReminder(Date.now, pageSession()));
+}
+
+function pageSession(): Storage | undefined {
+  try {
+    return sessionStorage;
+  } catch {
+    return undefined; // a sandboxed frame can throw on the property itself
+  }
 }

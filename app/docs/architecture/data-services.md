@@ -52,7 +52,7 @@ The pollers own their mechanics: backoff, single-flight, abort, source-clock cad
 - **The data worker is a module, not a component.** Its state lives in module variables. `DataClient` creates the `Worker` in a field initialiser, so a dead worker cannot be restarted. `main` awaits `dataInit` without a failure state. (Steps 4.3 and 4.4: `DataCore`, `WorkerHost` and `StaticCatalog`.)
 - **Geo loaders are memoised module promises** that are never reset (crossings, islands, dwell, signals, sim priors, bus colours, progress, route shapes, lanes).
 - **Misplaced code:**
-  - `ui/ride-service-orders.ts` runs a full fetch/cache/parse pipeline.
+  - ~~`ui/ride-service-orders.ts` runs a full fetch/cache/parse pipeline~~ (step 5.1: `services/ride-service-orders.ts`, its downloads through `Deps`).
   - `data/base-style.ts` and `data/tile-cache.ts` are map-backend concerns.
   - `BUS_FEEDS` lives in `main.ts`.
   - The busfeeds imported URL constants from `providers.ts` (step 4.2: they read `FEED_HOSTS` from the feeds registry now).
