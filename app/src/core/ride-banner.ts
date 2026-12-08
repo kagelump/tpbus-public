@@ -2,13 +2,14 @@
 // The first line names the next stop with a coarse distance; the second the rider's selected stop, or a state cue (GPS quiet, stopped
 // reporting, paused). Nothing here is derived from position that the route model cannot back: off the modelled route the banner names
 // no next stop, no count and no time.
+import { FRESHNESS } from './freshness';
 import { tr, type Lang } from './i18n';
 import { nextBusText } from './next-bus';
 import { rideDistanceText } from './ride';
 import type { Quality } from './prediction/types';
 
 /** Past this many seconds without a fix the banner says the GPS is quiet (and the web map's Smart Follow camera holds). */
-export const RIDE_STALE_S = 60;
+export const RIDE_STALE_S = FRESHNESS.rideBannerQuietMs / 1000;
 /** Under this many metres to the next stop the banner says "approaching" instead of a distance. */
 export const RIDE_APPROACH_M = 200;
 

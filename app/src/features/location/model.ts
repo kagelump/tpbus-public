@@ -1,5 +1,6 @@
 // features/location/model: pure rules of map-first nearby and the "you" dot (Phase 2 step 2.6a). No DOM, no map.
 
+import { FRESHNESS } from '../../core/freshness';
 import { NEARBY_MAX_RADIUS_M, type LatLon, type NearbyResult } from '../../core/nearby';
 import type { UserFix } from '../../core/user-fix';
 
@@ -26,7 +27,7 @@ export function nearbyWithin(find: (radiusM: number) => NearbyResult, radiusM: n
 }
 
 /** A fix older than this (by when it was measured) shows as provisional: a grey dot. */
-export const FIX_STALE_MS = 60_000;
+export const FIX_STALE_MS = FRESHNESS.youDotStaleMs;
 export interface YouDot {
   lonLat: [number, number];
   accuracyM: number | null;

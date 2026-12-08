@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import { FRESHNESS } from '../core/freshness';
 import { formatTaipeiDate, tr, type Lang } from '../core/i18n';
 import { freshJourneyProgress, journeyView, reminderActive as active } from '../core/journey';
 import type { Batch, SourceId } from '../core/prediction/types';
@@ -264,7 +265,9 @@ export class RideReminderUi {
     if (document.hidden) return;
     const now = Date.now();
     const deadlines = [
-      this.status && active(this.status) && freshRideProgress(this.status, now) ? this.status.lastFixAtMs! + 15_001 : undefined,
+      this.status && active(this.status) && freshRideProgress(this.status, now)
+        ? this.status.lastFixAtMs! + FRESHNESS.estimate.display.reminderMs + 1
+        : undefined,
       this.session.undo?.until,
     ].filter((t): t is number => t !== undefined);
     if (deadlines.length) this.timer = setTimeout(() => this.paint(), Math.max(1, Math.min(...deadlines) - now));
