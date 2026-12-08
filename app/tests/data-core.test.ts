@@ -198,6 +198,20 @@ describe('DataCore through DataClient, in process', () => {
     expect(s.live.n.static).toBe(2);
   });
 
+  it('a refresh accepted but not stored (storage full) is no failed refresh: no problem shown, no retry a minute later', async () => {
+    const s = setup({ seed: { ...sourceIndex('tpe', tables()), builtAt: Date.UTC(2026, 10, 1) } });
+    s.kv.put = async () => {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    };
+    await s.client.init(false);
+    await s.clock.advanceAsync(0);
+    await settle();
+    expect(s.indexes.map(i => i.source)).toEqual(['refresh']); // the page has the new index
+    expect(s.client.refreshProblem).toBeNull();
+    await s.clock.advanceAsync(60_000); // REFRESH_RETRY_MS: no failure ladder
+    expect(s.live.n.static).toBe(1);
+  });
+
   it('a refresh download that never finishes is abandoned on the clock, and retried', async () => {
     const s = setup({ seed: { ...sourceIndex('tpe', tables()), builtAt: Date.UTC(2026, 10, 1) } });
     const tpe = s.live.feeds.get('tpe')!;

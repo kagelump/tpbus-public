@@ -299,11 +299,13 @@ export class DataCore {
       if (outcome.kind === 'reject') {
         this.emit({ event: 'refresh-rejected', reason: outcome.reason });
         // Persist only a rejected dataset; a lost source or transport failure ('retry') stays in memory so a launch after the network is back refreshes at once.
-        void kv.put(REFRESH_REJECTION_KEY, {
-          at: clock.now(),
-          indexBuiltAt: this.index?.builtAt ?? 0,
-          reason: outcome.reason,
-        } satisfies RefreshRejection);
+        void kv
+          .put(REFRESH_REJECTION_KEY, {
+            at: clock.now(),
+            indexBuiltAt: this.index?.builtAt ?? 0,
+            reason: outcome.reason,
+          } satisfies RefreshRejection)
+          .catch(e => log.line('idb write refresh rejection failed', undefined, { err: String(e).slice(0, 80) }));
         return;
       }
       this.refreshFails = 0;
@@ -315,8 +317,11 @@ export class DataCore {
       this.emit({ event: 'index', index: next, source: 'refresh', packs: refs });
       log.line('refresh done (index posted)', t);
       const tw = log.mark();
-      await this.packs.activate(DEFAULT_REGION, next, replaced);
-      log.line('idb write refresh (after post)', tw);
+      // The refresh is done: a write that fails (storage full) loses it only for the next launch, so it is no failed refresh.
+      await this.packs.activate(DEFAULT_REGION, next, replaced).then(
+        () => log.line('idb write refresh (after post)', tw),
+        e => log.line('idb write refresh failed (index kept in memory)', tw, { err: String(e).slice(0, 80) }),
+      );
     } catch (e) {
       this.refreshFails++;
       this.refreshRejected = false;
