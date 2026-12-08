@@ -146,9 +146,10 @@ try {
   console.log(`sheet drag (${frames.n} frames, ${Math.round(frames.ms)} ms) + settle:`, JSON.stringify(drag));
   assert.ok(drag.z < 15.5, `the drag should end on the map below z15.5 (z${drag.z.toFixed(1)})`);
   assert.equal(drag.liveBelowMin, 0, 'nothing is written to sig-live below its minzoom');
-  // once at the settle: the drag zooms out, so it never crosses z15.5 upwards; the clock's ticks while the drag is slow are not the
-  // animation's, but they keep to the clock: at most one a second over the window counted (the drag, the settle and the wait after it)
-  assert.equal(drag.refresh, 1, `signals refresh once when the animation settles, not per frame (${drag.refresh})`);
+  // once at the settle, and at most once more from a path that isn't the animation (a bus poll's clock change, a moveend landing after
+  // the settle); the clock's ticks while the drag is slow are not the animation's, but they keep to the clock: at most one a second over
+  // the window counted (the drag, the settle and the wait after it)
+  assert.ok(drag.refresh <= 2, `signals refresh once when the animation settles, not per frame (${drag.refresh})`);
   const ticks = Math.ceil(drag.ms / 1000) + 1;
   assert.ok(drag.clock <= ticks, `the signal clock ticks at most once a second (${drag.clock} in ${drag.ms} ms)`);
   // once at the settle (and on the markers' switch back on); a long animation still places at most once a second (StopLayer.schedule),
