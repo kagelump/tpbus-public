@@ -41,8 +41,7 @@ name: map-tap
 # that side, not the stop's other one: a tap landing on the neighbouring symbol opens a different direction
 - assertVisible: '.*Northbound to Xinyi & Dunhua Intersection.*'
 - assertVisible: 'Simulated data, not live arrival times'
-- waitForAnimationToEnd:
-    timeout: 15000
+- runFlow: common/map-drawn.yaml
 - takeScreenshot: map-tapped-stop
 - tapOn: 'Close stop and return to the map'
 - extendedWaitUntil:

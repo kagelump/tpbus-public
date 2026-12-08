@@ -8,6 +8,5 @@ name: replay-ready
     visible: '.*min walk.*'
     timeout: 90000
 - assertVisible: 'Show nearby stops'
-- waitForAnimationToEnd:
-    timeout: 15000
+- runFlow: common/map-drawn.yaml
 - takeScreenshot: map-replay-ready

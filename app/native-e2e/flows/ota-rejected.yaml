@@ -16,7 +16,7 @@ name: ota-rejected
       - tapOn: 'Close'
 - extendedWaitUntil:
     visible: '(?i).*(update required|update the app|app update|需要更新|請更新).*'
-    timeout: 10000
+    timeout: 30000 # the restarted app's manifest answer comes through the slow emulator's tunnel (README)
 - takeScreenshot: update-note
 - tapOn: 'Later'
 - extendedWaitUntil:

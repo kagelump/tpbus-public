@@ -1,0 +1,7 @@
+# Before a map-* screenshot: wait until the map is drawn (basemap tiles in), then until the screen stops changing. The runner judges
+# the drawing from screenshots (run.mjs, "map wait"); without the runner (Maestro run by hand) only the second wait applies.
+appId: org.hinoka.tpbus
+---
+- runScript: map-drawn.js
+- waitForAnimationToEnd:
+    timeout: 15000

@@ -111,6 +111,12 @@ not at all), so every screenshot a flow names `map-*` must show detail in the ma
 (`lib/png.mjs`, threshold `MAP_DRAWN_MIN_DETAIL` = 0.35). Calibrated on this machine: drawn maps score 0.6–1.0 (a route sheet over half
 the map 0.6), the loading screen 0.12, a white page 0.
 
+Before each `map-*` screenshot a flow runs `common/map-drawn.yaml`: it asks the runner (over local http, `MAP_WAIT`) until the map area
+passes that same test, for at most about 48 s, then waits for the screen to stop changing. Basemap tiles come from the network and
+`waitForAnimationToEnd` alone returns while they are still downloading (a loading map does not change on screen); on a CI emulator
+they took longer than a flow's own steps. A map that never draws still fails the screenshot check. `maestro.out` notes each wait
+(`map wait: detail … after … s`). Run by hand without the runner, the flow skips the ask.
+
 ## What runs where
 
 | Flow                  | Covers                                                                                                                                        | iOS (native renderer)                               | Android (GL JS)                                  | Android native renderer (`android-native`) |
@@ -176,10 +182,9 @@ Not covered here, and where it is covered instead:
   version shows (`otaVerdict` `needs-native`), so it tells that from "manifest not accepted"; `ota-applied` stays its positive control. A manifest naming the version already running (no download) is unit-tested (`tests/ota.test.ts`), not replayed.
 - **OTA from the real host, a real signed release, rollback of a bundle that fails to start, and channels:** the replay offers a bundle
   signed with the run's own key; `scripts/ota-publish.mjs` and `src/ota.ts` decisions are unit-tested.
-- **The basemap settling on a slow network:** `waitForAnimationToEnd` returns while tiles are still downloading (a loading map does
-  not change on screen), so a `map-*` screenshot taken right after launch can catch stops drawn over no basemap yet. The check then
-  fails and the retry usually passes (reported as FLAKY, never as a pass). Seen on `android-native` `location-denied` and
-  `dataset-refresh`. The replay flows' other first-attempt failures while building them: the newer dataset not yet in Android's search
+- **The basemap settling on a slow network:** a basemap that takes longer than the map wait (about 48 s, "Blank map") fails the
+  `map-*` check, and the retry usually passes (reported as FLAKY, never as a pass).
+- First-attempt failures seen while building the replay flows: the newer dataset not yet in Android's search
   when the flow looked (`dataset-refresh`, `dataset-recover`, once each), and on iOS a Simulator SpringBoard crash and an app that was
   not running right after a restart (once each; both passed on the retry and in two more runs without retries).
 
@@ -191,5 +196,5 @@ Write `flows/<name>.yaml` (plain Maestro; branch on `platform:` with `runFlow: w
 or the OTA check declares `replay` (its starting scenarios) and runs on the replay build; see "The replay build" for why its phases
 launch the app from the runner. Select elements by their
 accessible name (the `aria-label` the app already sets for screen readers), not by position. iOS does not carry DOM ids; Android's
-WebView does (as the resource id), so an Android-only branch may use `id:` where Android drops the name. Take a `map-*` screenshot wherever the map should be drawn, after `waitForAnimationToEnd` so the tiles are in.
+WebView does (as the resource id), so an Android-only branch may use `id:` where Android drops the name. Take a `map-*` screenshot wherever the map should be drawn, after `runFlow: common/map-drawn.yaml` so the tiles are in.
 Never run two Maestro sessions against the same device at once.

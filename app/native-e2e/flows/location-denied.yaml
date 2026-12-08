@@ -20,7 +20,5 @@ name: location-denied
       platform: Android
     commands:
       - assertVisible: 'Turn on'
-# the map has finished drawing (tiles in) when the screen stops changing
-- waitForAnimationToEnd:
-    timeout: 15000
+- runFlow: common/map-drawn.yaml
 - takeScreenshot: map-denied

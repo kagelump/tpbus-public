@@ -28,9 +28,7 @@ name: stop-journey
     timeout: 15000
 - assertVisible: '.*Simulated arrivals.*'
 - assertVisible: 'Stop \d+, Xinyi & Dunhua Intersection, your stop.*'
-# the map has finished drawing (tiles in) when the screen stops changing
-- waitForAnimationToEnd:
-    timeout: 15000
+- runFlow: common/map-drawn.yaml
 - takeScreenshot: map-route
 - tapOn: 'Back to Xinyi & Dunhua Intersection'
 - extendedWaitUntil:
@@ -43,7 +41,5 @@ name: stop-journey
     notVisible: 'Close stop and return to the map'
     timeout: 10000
 - assertVisible: 'Show nearby stops'
-# the map has finished drawing (tiles in) when the screen stops changing
-- waitForAnimationToEnd:
-    timeout: 15000
+- runFlow: common/map-drawn.yaml
 - takeScreenshot: map-closed

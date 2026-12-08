@@ -6,7 +6,8 @@
 //   npm run native-e2e -- --build-only                # only build the test apps (CI: before the emulator boots, see README)
 //   npm run native-e2e -- --list                      # flows, what each covers, and where it can run
 //   npm run native-e2e -- --rerecord                  # download the replay flows' recorded feeds again
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { createServer } from 'node:http';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -205,6 +206,37 @@ for (const signal of ['SIGINT', 'SIGTERM'])
   });
 const results = [];
 const env = { ...process.env, MAESTRO_CLI_NO_ANALYTICS: '1', MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: 'true' };
+
+// The map's drawing is not in the accessibility tree, and `waitForAnimationToEnd` returns while basemap tiles are still downloading (a
+// loading map does not change on screen). So before a `map-*` screenshot, flows/common/map-drawn.yaml asks here: each request looks at the
+// screen for up to MAP_WAIT_HOLD_MS and answers whether the map region is drawn (the same test as the screenshot check below). The flow
+// asks again until it is, for at most about MAP_WAIT_MAX_S; a map that never draws still fails that check.
+const MAP_WAIT_HOLD_MS = 4000;
+/** The flow attempt now running, for the map wait: its device and folder, and the waits it made (written to its maestro.out). */
+let current = null;
+const mapWait = createServer(async (_req, res) => {
+  const t0 = Date.now();
+  let detail = 0;
+  if (current) {
+    const file = join(current.dir, 'map-wait.png');
+    for (;;) {
+      try {
+        current.driver.screenshot(current.dev, file);
+        detail = detailShare(decodePng(readFileSync(file)));
+      } catch {
+        detail = 0; // no screenshot this time: look again
+      }
+      if (detail >= MAP_DRAWN_MIN_DETAIL || Date.now() - t0 > MAP_WAIT_HOLD_MS) break;
+      await new Promise(r => setTimeout(r, 1000));
+    }
+    rmSync(file, { force: true });
+    current.notes.push(`[runner ${clock()}] map wait: detail ${detail.toFixed(2)} after ${((Date.now() - t0) / 1000).toFixed(1)} s\n`);
+  }
+  res.setHeader('content-type', 'application/json');
+  res.end(JSON.stringify({ drawn: detail >= MAP_DRAWN_MIN_DETAIL, detail }));
+});
+await new Promise(r => mapWait.listen(0, '127.0.0.1', r));
+const MAP_WAIT = `http://127.0.0.1:${mapWait.address().port}/map-drawn`;
 for (const platform of wanted) {
   const flows = selected;
   if (unavailable[platform]) {
@@ -257,6 +289,7 @@ for (const platform of wanted) {
   driver.cleanup();
 }
 await replay?.close();
+mapWait.close();
 
 const versions = {
   maestro: maestro ? sh(maestro, ['--version'], { env }).trim().split('\n').pop() : null,
@@ -302,6 +335,7 @@ async function attemptFlow(platform, driver, dev, flow, dir, onLog) {
   driver.permissions(dev, flow.permissions ?? {});
   if (flow.at) driver.location(dev, flow.at);
   onLog(driver.logs(dev, join(dir, 'app.log')));
+  current = { driver, dev, dir, notes: [] };
   // A flow is one Maestro file, or phases: Maestro files with runner steps between them that need the OS rather than the UI (a
   // simulated ride along a route, which only the OS's own location playback does realistically enough for the native matcher; killing
   // the WebView's process; see README).
@@ -350,7 +384,7 @@ async function attemptFlow(platform, driver, dev, flow, dir, onLog) {
       continue;
     }
     const tag = flow.phases ? `-${i}` : '';
-    r = spawnSync(
+    r = await run(
       maestro,
       [
         '--device',
@@ -374,11 +408,13 @@ async function attemptFlow(platform, driver, dev, flow, dir, onLog) {
         `APP_VERSION=${APP_VERSION}`,
         '-e',
         `OTA_VERSION=${OTA_VERSION}`,
+        '-e',
+        `MAP_WAIT=${MAP_WAIT}`,
         join(project, 'native-e2e/flows', phase),
       ],
-      { cwd: dir, env, encoding: 'utf8', maxBuffer: 64 << 20 },
+      { cwd: dir, env },
     );
-    out += `${r.stdout ?? ''}${r.stderr ?? ''}`;
+    out += `${r.stdout ?? ''}${r.stderr ?? ''}${current.notes.splice(0).join('')}`;
     if (r.status !== 0) break;
   }
   writeFileSync(join(dir, 'maestro.out'), out);
@@ -398,6 +434,22 @@ async function attemptFlow(platform, driver, dev, flow, dir, onLog) {
   }
   if (!ok) driver.screenshot(dev, join(dir, 'failure.png'));
   return { ok, reason };
+}
+
+/**
+ * A child process run to the end without blocking the event loop (the map wait above answers while Maestro runs, and logs keep
+ * draining): its exit status and output, as spawnSync gives them.
+ */
+function run(cmd, args, opts) {
+  return new Promise(resolve => {
+    const child = spawn(cmd, args, { ...opts, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '',
+      stderr = '';
+    child.stdout.setEncoding('utf8').on('data', d => (stdout += d));
+    child.stderr.setEncoding('utf8').on('data', d => (stderr += d));
+    child.on('error', e => resolve({ status: null, stdout, stderr: `${stderr}${e.message}\n` }));
+    child.on('close', status => resolve({ status, stdout, stderr }));
+  });
 }
 
 /**

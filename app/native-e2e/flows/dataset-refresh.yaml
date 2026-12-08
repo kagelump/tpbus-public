@@ -9,6 +9,5 @@ name: dataset-refresh
     visible: '.*min walk.*'
     timeout: 90000
 - runFlow: common/marked-stop.yaml
-- waitForAnimationToEnd:
-    timeout: 15000
+- runFlow: common/map-drawn.yaml
 - takeScreenshot: map-dataset-restored

@@ -1,7 +1,6 @@
 # The installed app on an Android emulator: Debug builds of both Android map renderers and their native flows (app/native-e2e,
 # Maestro), on the fixture build and on the replay build (dataset and OTA flows against the runner's own server).
-# Four jobs of 15-21 minutes, and under SwiftShader a map is sometimes not drawn in time for a flow's screenshot (even on its retry),
-# so it runs on pushes to main and by hand, not on pull requests. It is its own workflow, with its own concurrency group, so it never
+# Four jobs of 15-25 minutes on a SwiftShader emulator, so it runs on pushes to main and by hand, not on pull requests. It is its own workflow, with its own concurrency group, so it never
 # holds up ci-ok and is not part of it.
 name: android-emu
 on:
@@ -160,7 +159,8 @@ jobs:
           key: ${{ steps.feeds.outputs.cache-primary-key }}
       - if: always()
         run: cat app/native-e2e/out/*/summary.md >> "$GITHUB_STEP_SUMMARY" || true
-      - if: failure() || cancelled()
+      # always: a green job's flaky first attempts are worth reading too
+      - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: native-e2e-${{ matrix.target }}-${{ matrix.build }}-${{ github.run_attempt }}
