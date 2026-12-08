@@ -2,8 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { FleetView } from '../src/core/prediction/contract';
 import { BusLayer } from '../src/ui/bus-layer';
-import { SceneController } from '../src/ui/controller';
-import type { MapAdapter } from '../src/ui/map-adapter';
+import { SceneController, type SceneMapHost } from '../src/ui/controller';
 
 // The debug load readout builds real DOM and timers; these tests use a minimal fake page.
 vi.mock('../src/ui/load-hud', () => ({ startLoadHud: () => ({ work() {}, stop() {} }) }));
@@ -72,7 +71,7 @@ function setup() {
     setInteractive() {},
     setRouteMode() {},
     setMarchPaused() {},
-  } as unknown as MapAdapter);
+  } as unknown as SceneMapHost);
   controller.hasPlace = true;
   controller.setRoutePadding({ top: 50, left: 24, right: 24 });
   /** The camera moves `dx` px to the right on screen, as a gesture applied in the map's frame does (no paint yet). */

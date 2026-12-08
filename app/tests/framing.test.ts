@@ -3,8 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { drawerHeight, type SheetGeometry } from '../src/core/drawer';
 import { framing, mapFraming, type RouteBand } from '../src/core/framing';
 import { HANDLE_PX, sceneAt, type SceneFrame } from '../src/core/scene';
-import { SceneController } from '../src/ui/controller';
-import type { MapAdapter } from '../src/ui/map-adapter';
+import { SceneController, type SceneMapHost } from '../src/ui/controller';
 import { routeBand, routeControlsTopPx, routeMapPadding, sheetGeometry, topBarPx, type Viewport } from '../src/shell/layout';
 
 // core/framing (step 3.5a): one function for the framing insets of every mode, equal to the code paths that computed them before.
@@ -124,7 +123,7 @@ describe('SceneController frames with framing', () => {
       setInteractive() {},
       setRouteMode() {},
       setMarchPaused() {},
-    } as unknown as MapAdapter;
+    } as unknown as SceneMapHost;
     const ctl = new SceneController(adapter);
     ctl.hasPlace = true;
     const last = () => {
@@ -182,7 +181,7 @@ describe('SceneController frames with framing', () => {
       setMarchPaused() {},
       animateCamera: (f: SceneFrame) => void animated.push(f),
       stopCamera() {},
-    } as unknown as MapAdapter;
+    } as unknown as SceneMapHost;
     const ctl = new SceneController(adapter);
     ctl.hasPlace = true;
     Object.assign(ctl, ROUTE);

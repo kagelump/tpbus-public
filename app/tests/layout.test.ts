@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HANDLE_PX } from '../src/core/scene';
-import { geometryCell, SceneController, type SheetGeometryCell } from '../src/ui/controller';
-import type { MapAdapter } from '../src/ui/map-adapter';
+import { geometryCell, SceneController, type SceneMapHost, type SheetGeometryCell } from '../src/ui/controller';
 import {
   homeBand,
   INITIAL_SHEET,
@@ -171,7 +170,7 @@ describe('Layout', () => {
     const { layout } = make();
     layout.measure();
     const cell: SheetGeometryCell = layout.sheetCell; // ui/controller's shape
-    const adapter = { apply() {}, setInteractive() {}, setMarchPaused() {} } as unknown as MapAdapter;
+    const adapter = { apply() {}, setInteractive() {}, setMarchPaused() {} } as unknown as SceneMapHost;
     vi.stubGlobal('matchMedia', () => ({ matches: false }));
     vi.stubGlobal('requestAnimationFrame', () => 0);
     vi.stubGlobal('cancelAnimationFrame', () => {});

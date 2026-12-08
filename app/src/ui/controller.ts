@@ -12,7 +12,6 @@ export type { SheetGeometry } from '../core/drawer';
 import { framing, type FramingMode, type RouteBand } from '../core/framing';
 import type { Detent } from '../core/navigation';
 import { routeGestureOwner } from '../core/route-sync';
-import type { MapAdapter } from './map-adapter';
 import { nowMs, tlog, perfOn, renderStatsTake } from '../perf';
 
 /** Drag profiling: per-gesture frame stats, plus one line for every frame slower than SLOW_MS. Logs only when perf is on. */
@@ -91,6 +90,23 @@ const profSummary = (why: string) => {
 export interface CameraAnimator {
   animateCamera(frame: SceneFrame, ms: number, onEnd: () => void): void;
   stopCamera(): void;
+}
+
+/**
+ * What the controller uses of the map host (its Deps): `MapAdapter` on GL JS, `NativeMapHost` on native. The optional members are the
+ * native host's: it measures the page while the sheet moves (`sheetMotion`), and animates a whole transition itself (`CameraAnimator`).
+ */
+export interface SceneMapHost extends Partial<CameraAnimator> {
+  /** Show one scene frame now: the camera in the frame's band, and its channels. */
+  apply(frame: SceneFrame): void;
+  /** The live camera. */
+  camera(): Camera;
+  setInteractive(on: boolean): void;
+  setRouteMode(on: boolean): void;
+  /** Hold the chevron march while the sheet moves. */
+  setMarchPaused(paused: boolean): void;
+  readonly buses?: { setObscured(on: boolean): void } | null;
+  sheetMotion?(moving: boolean, maxSheetPx?: number): void;
 }
 
 /** Whether two scene frames put the same camera in the same band (main and full drawers frame the map alike). */
@@ -176,7 +192,7 @@ export class SceneController {
   }
   /** Tell an adapter that measures the page (native: touch areas) that the sheet moves or rests (NativeMapHost.sheetMotion). */
   private sheetMotion(moving: boolean, maxSheetPx = 0) {
-    (this.a as { sheetMotion?: (moving: boolean, maxSheetPx?: number) => void }).sheetMotion?.(moving, maxSheetPx);
+    this.a.sheetMotion?.(moving, maxSheetPx);
   }
   private routePad: RouteBand | null = null;
   private pending = false;
@@ -191,12 +207,12 @@ export class SceneController {
   onFrame: (f: SceneFrame, p: number) => void = () => {};
   readonly reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   constructor(
-    private a: MapAdapter,
+    private a: SceneMapHost,
     private readonly geometry: SheetGeometryCell = geometryCell(),
   ) {}
   /** The adapter's own camera animation, when it has one (native): transitions become one command, not per-frame jumps. */
   private get animator(): CameraAnimator | null {
-    const a = this.a as Partial<CameraAnimator>;
+    const a = this.a;
     return typeof a.animateCamera === 'function' && typeof a.stopCamera === 'function' ? (a as CameraAnimator) : null;
   }
   /** Hand a whole transition to a native animator: final state now, one command, `cameraMoving` until it ends. */
