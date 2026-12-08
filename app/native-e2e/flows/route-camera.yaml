@@ -1,7 +1,9 @@
 # The route camera on the real renderer: a route opened from search frames the whole route; a detent change reframes it (the route
-# keeps to the map above the sheet); ◎ on the route moves the map to you and offers the recenter button, which frames the route again.
+# keeps to the map above the sheet); ◎ on the route moves the map to you and offers the recenter button, which moves it again.
 # The map is not in the accessibility tree, so the runner compares the map-* screenshots (flows.mjs, route-camera): each step that
-# moves the camera must change the map, and each that returns to a frame must show the same map as before.
+# moves the camera must change the map, and each that returns to a frame must show the same map as before. A step retried here (the
+# CI simulator now and then drops a drag or a tap) acts again only while the screen still shows it did not take: a second drag at peek
+# would pan the map, and a second ◎ once located would tilt it.
 appId: org.hinoka.tpbus
 name: route-camera
 ---
@@ -40,26 +42,37 @@ name: route-camera
 - retry:
     maxRetries: 2
     commands:
-      - swipe:
-          start: 50%, 56%
-          end: 50%, 90%
-          duration: 600
+      - runFlow:
+          when:
+            notVisible: 'Select a stop.'
+          commands:
+            - swipe:
+                start: 50%, 56%
+                end: 50%, 90%
+                duration: 600
       - extendedWaitUntil:
           visible: 'Select a stop.'
           timeout: 8000
 - waitForAnimationToEnd
 - runFlow: common/map-drawn.yaml
 - takeScreenshot: map-route-peek
-# ◎ at peek: the map moves to you and stays in the route, and the recenter button brings the route back.
-# ◎ waits for a fresh fix, and the Simulator sends none while its position stays put: move it a few metres first. A second ◎ (when
-# the first took but slowly) locates again: the same camera.
+# ◎ at peek: the map moves to you and stays in the route, and the recenter button moves it again (the route, or a live bus).
+# ◎ waits for a fresh fix, and the Simulator sends none while its position stays put: move it a few metres, twice (so a retry is a new
+# fix again), then tap ◎, all only while the recenter button has not come.
 - retry:
     maxRetries: 2
     commands:
-      - setLocation:
-          latitude: 25.03352
-          longitude: 121.54873
-      - tapOn: 'Show nearby stops'
+      - runFlow:
+          when:
+            notVisible: 'Recenter on the next bus'
+          commands:
+            - setLocation:
+                latitude: 25.03352
+                longitude: 121.54873
+            - setLocation:
+                latitude: 25.03356
+                longitude: 121.54869
+            - tapOn: 'Show nearby stops'
       - extendedWaitUntil:
           visible: 'Recenter on the next bus'
           timeout: 10000
@@ -74,10 +87,14 @@ name: route-camera
 - retry:
     maxRetries: 2
     commands:
-      - swipe:
-          start: 50%, 87%
-          end: 50%, 56%
-          duration: 600
+      - runFlow:
+          when:
+            notVisible: 'Stop 1, Songde Stop.*'
+          commands:
+            - swipe:
+                start: 50%, 87%
+                end: 50%, 56%
+                duration: 600
       - extendedWaitUntil:
           visible: 'Stop 1, Songde Stop.*'
           timeout: 8000

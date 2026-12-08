@@ -84,6 +84,7 @@ const selected = o.flows
       .filter(Boolean)
       .map(n => FLOWS.find(f => f.name === n) ?? die(`no flow ${n} (see --list)`))
   : FLOWS;
+if (o.flows && !selected.length) die(`--flows names no flow (see --list)`);
 function die(msg) {
   console.error(`[native-e2e] ${msg}`);
   process.exit(2);

@@ -149,6 +149,15 @@ describe('native gate screenshot check', () => {
     );
     const bad = await cameraChecks([['map-a', 'map-c', 'moved']])(null, null, dir);
     expect(bad).toEqual({ status: 1, reason: expect.stringMatching(/^map-a → map-c: the camera did not move/) });
+    // A missing screenshot fails its check and keeps the shares found before it.
+    const missing = await cameraChecks([
+      ['map-a', 'map-b', 'moved'],
+      ['map-a', 'map-gone', 'same'],
+    ])(null, null, dir);
+    expect(missing).toEqual({ status: 1, reason: expect.stringMatching(/^map-a → map-gone: .*ENOENT/) });
+    expect(readFileSync(join(dir, 'camera-checks.txt'), 'utf8')).toMatch(
+      /^map-a → map-b: moved, 1\.000 changed\nmap-a → map-gone: same, not compared/,
+    );
   });
 
   it('rejects images it cannot read rather than passing them', () => {

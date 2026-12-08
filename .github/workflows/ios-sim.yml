@@ -16,7 +16,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ios-sim-${{ github.ref }}
+  # Pushes share a group; each run by hand is its own, so a run of a few flows never replaces main's waiting full run.
+  group: ios-sim-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && format('-{0}', github.run_id) || '' }}
   # A run in progress always finishes: cancelling it on each push would starve this workflow while main moves faster than one run.
   # GitHub keeps at most one run waiting per group (a newer push replaces it), so the newest commit still gets the next run.
   cancel-in-progress: false

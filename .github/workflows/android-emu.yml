@@ -30,7 +30,7 @@ jobs:
   android-emu:
     name: Android emulator (${{ matrix.target }}, ${{ matrix.build }} flows)
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash # -o pipefail: a failed download fails its step
@@ -69,6 +69,7 @@ jobs:
         working-directory: app
         env:
           BUILD: ${{ matrix.build }}
+          BUILDS: ${{ inputs.builds }}
           PICKED: ${{ inputs.flows }}
         run: |
           node --input-type=module >> "$GITHUB_OUTPUT" <<'JS'
@@ -84,7 +85,16 @@ jobs:
           }
           // a run by hand may name its flows: those of this build
           const picked = process.env.PICKED ? process.env.PICKED.split(',').map(n => n.trim()).filter(Boolean) : null;
-          for (const n of picked ?? []) if (!FLOWS.some(f => f.name === n)) throw Error(`no flow ${n}`);
+          // every picked flow must run in some job of this run, or a dispatch could go green having run nothing
+          for (const n of picked ?? []) {
+            const f = FLOWS.find(f => f.name === n);
+            if (!f) throw Error(`no flow ${n}`);
+            if (!f.platforms.includes('android')) throw Error(`${n} does not run on Android`);
+            if (NEEDS[n] && !existsSync(NEEDS[n])) throw Error(`${n} needs app/${NEEDS[n]}, which this checkout does not have`);
+            if (process.env.BUILDS && process.env.BUILDS !== 'both' && variantOf(f) !== process.env.BUILDS)
+              throw Error(`${n} runs in the ${variantOf(f)} build, which builds=${process.env.BUILDS} leaves out`);
+          }
+          if (picked && !picked.length) throw Error('flows names no flow');
           const run = flows.filter(f => (!NEEDS[f.name] || existsSync(NEEDS[f.name])) && (!picked || picked.includes(f.name)));
           // a run by hand that picked no flow of this build skips its job's remaining steps (names= is empty)
           if (!run.length && !picked) throw Error('no flow to run');
@@ -152,7 +162,7 @@ jobs:
           key: native-e2e-replay-feeds-${{ hashFiles('app/public/seed-static.json.gz') }}
       - name: native-e2e
         if: steps.flows.outputs.names != ''
-        timeout-minutes: 25 # inside the job's 40, so the summary and the upload still run
+        timeout-minutes: 30 # inside the job's 45, so the summary and the upload still run
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: '37.0'
