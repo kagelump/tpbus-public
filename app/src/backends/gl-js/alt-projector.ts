@@ -1,5 +1,5 @@
-import type { AppMap } from './map-api';
-import type { ProjectAlt } from '../core/prism';
+import type { AppMap } from '../../ui/map-api';
+import type { ProjectAlt } from '../../core/prism';
 
 /**
  * Screen projection with altitude for the current camera. MapLibre has no public one: pixelMatrix3D maps (world px, world px, metres)

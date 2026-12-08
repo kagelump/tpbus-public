@@ -16,7 +16,8 @@ import { gpsBatch } from './data/busfeeds/parse';
 import { eventBatch, fetchEventBatch } from './data/busfeeds/events';
 import { asset } from './data/asset';
 import { tune } from './ui/tune';
-import { styleWritable } from './ui/map-rebuild';
+// eslint-disable-next-line no-restricted-syntax -- the ride ahead's GL layers (rideAheadSource), until step 3.6d deletes them
+import { styleWritable } from './backends/gl-js/map-rebuild';
 import { LIVE_VIEW } from './core/prediction/policy';
 import type { PatternKey } from './core/prediction/types';
 import type { ExpressionSpecification, GeoJSONSource } from 'maplibre-gl';
@@ -91,7 +92,8 @@ import { parseDeepLink } from './core/deeplink';
 import { armHeadingOnGesture } from './data/heading';
 import { nextBusText } from './core/next-bus';
 import { TOKENS } from './presentation/tokens';
-import { COARSE_POINTER } from './ui/bus-layer';
+// eslint-disable-next-line no-restricted-syntax -- the ride's pointer kind (FollowDeps.coarsePointer), as the bus layer reads it, until step 3.6d
+import { COARSE_POINTER } from './backends/gl-js/bus-layer';
 import type { VehicleKey } from './core/prediction/types';
 import { directionName } from './core/compass';
 import { mountCompassDial } from './ui/compass-dial';
@@ -152,8 +154,9 @@ import { liveGeoFetch } from './platform/assets';
 import { nowMs, tlog, startStallWatch, startSlowCallbackWatch, reportWindow, enablePerf, perfRequested, perfOn, perfFlag } from './perf';
 import { debugEnabled, mountDebug } from './ui/debug';
 import { labelsAvoidBusPaths, setLabelsAvoidBusPaths } from './renderers/native-experiments';
-import { MapAdapter } from './ui/map-adapter';
-import { GlCameraPort } from './ui/gl-camera-port';
+import { MapAdapter } from './backends/gl-js/map-adapter';
+// eslint-disable-next-line no-restricted-syntax -- the GL JS camera port, until GlJsRenderer serves the director (steps 3.6c, 3.7)
+import { GlCameraPort } from './backends/gl-js/gl-camera-port';
 import { SceneCameraPort } from './ui/scene-camera-port';
 import { installViewHook, type ViewHook } from './ui/view-hook';
 import { chooseMapKind } from './renderers/map-kind';

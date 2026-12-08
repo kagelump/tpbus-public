@@ -1,4 +1,4 @@
-// The camera port the director talks to (step 3.5c): the map host's own port (ui/gl-camera-port.ts on GL JS, NativeMapHost on native)
+// The camera port the director talks to (step 3.5c): the map host's own port (backends/gl-js/gl-camera-port.ts on GL JS, NativeMapHost on native)
 // for a move of the map's camera, and SceneController for a scene move (presentation/camera-director's `SceneMove`: the open place's
 // camera). SceneController is the animator of the place's camera on both hosts, as it was: its per-frame tween on GL JS, one
 // `animateCamera` command on native, either way keeping `ctl.stop`/`ctl.free` (what the sheet frames at every detent) true. The move goes

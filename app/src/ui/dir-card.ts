@@ -13,7 +13,7 @@ import {
   type JunctionView,
   type MoveView,
 } from '../core/signals/heads';
-import type { DirPick } from './signal-layer';
+import type { DirPick } from '../backends/gl-js/signal-layer';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const DIRS = [

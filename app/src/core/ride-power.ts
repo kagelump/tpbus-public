@@ -1,5 +1,5 @@
 // The low-power follow mode (docs/low-power-ride-design.md): every knob the ride turns down, in one pure profile, so the rules are tested
-// without a map and the normal ride keeps its own values (core/ride.ts, ui/bus-layer.ts).
+// without a map and the normal ride keeps its own values (core/ride.ts, backends/gl-js/bus-layer.ts).
 import { RIDE_MIN_STEP, turn } from './ride';
 
 export interface RideProfile {

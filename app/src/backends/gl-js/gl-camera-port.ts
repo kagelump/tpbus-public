@@ -9,9 +9,9 @@
 // person's own (`byUser`, the compass on a route), which carries `{ type: <source> }` as the compass always did. The port does not set
 // MapAdapter's `applying` and does not call `appCamera.moved()`: neither did the direct calls, so a jump's `moveend` still reaches
 // `onFreeMove`/`onStopMove` as the app's own move, as before.
-import { angleDelta } from '../core/heading';
-import type { Camera } from '../core/scene';
-import type { CameraHostPort, CameraMove, CameraOutcome } from '../presentation/camera-director';
+import { angleDelta } from '../../core/heading';
+import type { Camera } from '../../core/scene';
+import type { CameraHostPort, CameraMove, CameraOutcome } from '../../presentation/camera-director';
 
 /** The tag on a move's event data (and so on each of its events). */
 export const CAMERA_MOVE_TAG = 'tpbusCameraMove';

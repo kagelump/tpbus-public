@@ -1,9 +1,9 @@
-// The GL JS camera port (ui/gl-camera-port.ts, step 3.5b) over a fake MapLibre map: the same calls main.ts made directly, every move tagged
+// The GL JS camera port (backends/gl-js/gl-camera-port.ts, step 3.5b) over a fake MapLibre map: the same calls main.ts made directly, every move tagged
 // as the app's own (no `originalEvent`, so GL's user-move checks never fire on it), the compass on a route as the person's, and outcomes.
 // Interactivity (step 3.5d) and the ride's gesture policy (step 3.5e): the port passes them to MapAdapter's `setInteractive` and
 // `setRideGestures`, unchanged.
 import { describe, expect, it } from 'vitest';
-import { CAMERA_MOVE_TAG, GlCameraPort, type GlCameraMap } from '../src/ui/gl-camera-port';
+import { CAMERA_MOVE_TAG, GlCameraPort, type GlCameraMap } from '../src/backends/gl-js/gl-camera-port';
 import type { Camera } from '../src/core/scene';
 
 type Ev = Record<string, unknown>;

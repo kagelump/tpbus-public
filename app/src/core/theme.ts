@@ -262,7 +262,7 @@ export function themeTarget(layer: { id: string; type?: string; paint?: Record<s
   if (id === 'building' && layer.paint?.[prop] === undefined) return null; // a flat building layer without a colour keeps the style's
   return { id, prop, pick: t => t.base[id as BaseLayer] };
 }
-/** Our zebra crossings (ui/map-adapter.ts adds the layer): themed like the base layers. */
+/** Our zebra crossings (backends/gl-js/map-adapter.ts adds the layer): themed like the base layers. */
 export const ZEBRA_TARGET: ThemeTarget = { id: 'zebra', prop: 'line-color', pick: t => t.marks.zebra };
 /** The paint value for a target: a plain colour when both views share a theme; otherwise a fade between them on the stylized state
  *  (0 = map, 1 = stop), which MapLibre re-evaluates as a stop opens and closes. */
@@ -284,8 +284,8 @@ export const DOTTED_FOOTPATH_LAYERS: ReadonlySet<string> = new Set([
 export function themeStyle(style: any, themes: ViewThemes = DEFAULT_THEMES): any {
   const s = structuredClone(style);
   // The plain map's values: the style starts in them, and MapLibre falls back to these defaults (not to the values set at runtime) when
-  // it rebuilds the style (a lost WebGL context, restarted workers), until the app writes its state again (ui/map-rebuild.ts). `markers` and `ctxOn`
-  // are the stop dots' (ui/stop-layer.ts): dots shown, no context dimming the rest.
+  // it rebuilds the style (a lost WebGL context, restarted workers), until the app writes its state again (backends/gl-js/map-rebuild.ts). `markers` and `ctxOn`
+  // are the stop dots' (backends/gl-js/stop-layer.ts): dots shown, no context dimming the rest.
   s.state = { ...(s.state ?? {}), [STATE_KEY]: { default: 0 }, markers: { default: 1 }, ctxOn: { default: false } };
   s.layers = s.layers.filter((l: any) => !DOTTED_FOOTPATH_LAYERS.has(l.id));
   // OSM's own bus-stop markers compete with ours (a second bus icon beside every TPbus stop): keep airports and rail, drop buses. The

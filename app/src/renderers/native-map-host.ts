@@ -318,7 +318,7 @@ export class NativeMapHost implements MapHost, CameraHostPort {
         onRouteStopTap: (_routeId, direction, occurrence, locationId, viaCallout) => {
           const route = this.channels.route(this.scene);
           // A pill opens the visit it is drawn for, which for a stop visited twice need not be its marker's (the callout's target, which
-          // the renderer's labels key on): the web map's rule (ui/route-draw.ts `routePills`).
+          // the renderer's labels key on): the web map's rule (backends/gl-js/route-draw.ts `routePills`).
           if (viaCallout && route) {
             const selected = this.channels
               .routeStops(this.scene)
@@ -849,7 +849,7 @@ export class NativeMapHost implements MapHost, CameraHostPort {
     return {
       power: this.lowPower ? 'low' : 'normal',
       visibility: this.obscured ? 'obscured' : 'visible',
-      // A ride draws solid buses whatever the 3D-bus setting (as GL JS's ride does, ui/bus-layer.ts); Low Power Mode draws them flat.
+      // A ride draws solid buses whatever the 3D-bus setting (as GL JS's ride does, backends/gl-js/bus-layer.ts); Low Power Mode draws them flat.
       detail: this.lowPower || (!this.buses.solidEnabled && !this.rideSolid) ? 'simplified' : 'adaptive',
       motion: this.reducedMotion ? 'reduced' : 'standard',
       ...(avoid !== 'off' ? { labelsAvoidBusPaths: avoid } : {}),

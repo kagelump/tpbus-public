@@ -15,7 +15,7 @@
 // that map is blank but the flows still run.
 // Coverage removed in the 2026-11-25 cleanup (flows that no longer matched the UI) is tracked in #136-#140.
 //
-// How the flows reach the map (#391, now closed; the remaining work is in #241, which retires AppMap = ui/map-adapter.ts):
+// How the flows reach the map (#391, now closed; the remaining work is in #241, which retires AppMap = backends/gl-js/map-adapter.ts):
 // - Product flows, renderer-neutral: they read the map only through `window.__tpbus.view` (ui/view-hook.ts), plus `view.gl` (the raw
 //   GL JS map) for marked checks of how GL JS draws, by layer id: smart-follow, low-power-ride, ride-off-route,
 //   direction-switch, route-branches, label-stability, heading-follow-ease, stop-source-retained.

@@ -1,6 +1,6 @@
 // The map's own overlay sources (a stop's lanes, islands, crossings and tap targets; the route; the "you" cone and ring) are empty on the
 // plain map. MapLibre loads a tile per view tile for every GeoJSON source with a visible layer on each view change, even an empty one
-// (13 sources x 4 tiles on a two-level zoom), so their layers are hidden while they are empty (ui/source-writer.ts). This flow checks
+// (13 sources x 4 tiles on a two-level zoom), so their layers are hidden while they are empty (backends/gl-js/source-writer.ts). This flow checks
 // that a pan and a zoom on the plain map load none of their tiles, and that what a stop and a route show still arrives and is tappable.
 // Needs no base map tiles: the overlay sources are local GeoJSON.
 //   npm run dev -- --host 127.0.0.1 --port 5197 --strictPort

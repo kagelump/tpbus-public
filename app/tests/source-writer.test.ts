@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { SourceWriter, type WriterMap } from '../src/ui/source-writer';
+import { SourceWriter, type WriterMap } from '../src/backends/gl-js/source-writer';
 
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 const fc = (...xs: number[]): GeoJSON.FeatureCollection => ({

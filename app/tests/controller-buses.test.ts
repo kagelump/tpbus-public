@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { FleetView } from '../src/core/prediction/contract';
-import { BusLayer } from '../src/ui/bus-layer';
+import { BusLayer } from '../src/backends/gl-js/bus-layer';
 import { SceneController, type SceneMapHost } from '../src/ui/controller';
 import { NO_INTERACTIVITY } from './support/interactivity';
 

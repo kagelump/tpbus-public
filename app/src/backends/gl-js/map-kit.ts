@@ -1,5 +1,5 @@
 // The marker types the GL JS adapter and the labels share. Choosing the map backend moved to renderers/map-kind.ts (refactor step 0.8).
-import type { AppMap } from './map-api';
+import type { AppMap } from '../../ui/map-api';
 
 type LngLatLike = [number, number] | { lng: number; lat: number };
 export interface MarkerOptions {

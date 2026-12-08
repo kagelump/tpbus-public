@@ -56,7 +56,13 @@ async function startPreview() {
 
 async function provenance() {
   const sourceHashes = {};
-  for (const path of ['src/main.ts', 'src/core/scene.ts', 'src/core/theme.ts', 'src/ui/controller.ts', 'src/ui/map-adapter.ts']) {
+  for (const path of [
+    'src/main.ts',
+    'src/core/scene.ts',
+    'src/core/theme.ts',
+    'src/ui/controller.ts',
+    'src/backends/gl-js/map-adapter.ts',
+  ]) {
     sourceHashes[path] = createHash('sha256')
       .update(await readFile(resolve(project, path)))
       .digest('hex');

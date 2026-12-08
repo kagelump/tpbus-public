@@ -9,7 +9,8 @@
 import type { FleetView } from '../core/prediction/contract';
 import { routeMapFeatures, type RouteMapInput } from '../core/route-map';
 import { callouts, routeChannels } from '../presentation/context-channels';
-import { routeLineFeatures, routePills, routeStopFeatures, type RoutePill } from './route-draw';
+// eslint-disable-next-line no-restricted-syntax -- the routes scene as GL draws it, until step 3.7 moves the flows off legacy.adapter
+import { routeLineFeatures, routePills, routeStopFeatures, type RoutePill } from '../backends/gl-js/route-draw';
 import type { Camera } from '../core/scene';
 import type { CameraMove as DirectorMove } from '../presentation/camera-director';
 
@@ -41,7 +42,7 @@ export interface RideAheadRecord {
   muted: boolean;
 }
 
-/** The feature properties of the route overlay the app asked for, as the web map draws it (ui/route-draw.ts), per part of the overlay. */
+/** The feature properties of the route overlay the app asked for, as the web map draws it (backends/gl-js/route-draw.ts), per part of the overlay. */
 export interface RouteSceneRecord {
   stops: Record<string, unknown>[];
   /** Solid links. */
@@ -50,7 +51,7 @@ export interface RouteSceneRecord {
   approx: Record<string, unknown>[];
   /** Every link's casing. */
   casing: Record<string, unknown>[];
-  /** The stops' name pills, as both maps draw them (ui/route-draw.ts `routePills`: the selected stop's and the ride destination's). */
+  /** The stops' name pills, as both maps draw them (backends/gl-js/route-draw.ts `routePills`: the selected stop's and the ride destination's). */
   labels: Pick<RoutePill, 'occurrence' | 'locationId' | 'name' | 'role'>[];
   /** Where each stop marker is, by location id. */
   stopAt: Record<string, LonLat>;
@@ -152,7 +153,7 @@ export interface ViewHook {
   signalBadges(): { lon: number; lat: number }[];
   /** Relabel the live buses, as a language change does. */
   refreshFleetLabels(): void;
-  /** The stop view's direction label overlay (ui/labels.ts LabelLayer), where the page places the labels itself (GL JS), else null. */
+  /** The stop view's direction label overlay (backends/gl-js/labels.ts LabelLayer), where the page places the labels itself (GL JS), else null. */
   stopLabels(): unknown;
   /** Place the rider's position dot, as a GPS fix would (null removes it). */
   setYou(lonLat: LonLat | null, opts?: { accuracyM?: number | null; stale?: boolean }): void;
@@ -175,8 +176,8 @@ const lonLatOf = (c: unknown): LonLat | undefined => {
 };
 
 function summarise(input: RouteMapInput): RouteSceneRecord {
-  // The lines and stops as the web map draws them from the route channel (ui/route-draw.ts), so a flow comparing them with the GL JS
-  // sources checks that the drawing is current; ui/route-draw's tests hold them to core/route-map's features.
+  // The lines and stops as the web map draws them from the route channel (backends/gl-js/route-draw.ts), so a flow comparing them with the GL JS
+  // sources checks that the drawing is current; backends/gl-js/route-draw's tests hold them to core/route-map's features.
   const f = routeMapFeatures(input),
     route = routeChannels(input),
     lines = routeLineFeatures(route),

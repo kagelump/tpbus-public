@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderDirCardHtml, tickDirCard } from '../src/ui/dir-card';
 import type { ApproachView, MoveView } from '../src/core/signals/heads';
-import type { DirPick } from '../src/ui/signal-layer';
+import type { DirPick } from '../src/backends/gl-js/signal-layer';
 
 const T = 1_000_000;
 const pick = (mv: Partial<MoveView>): DirPick => {

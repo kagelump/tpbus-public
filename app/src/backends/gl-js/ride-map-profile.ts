@@ -3,9 +3,9 @@
 //
 // The desired profile is kept separately from what was applied, and the stylesheet's own values (the baseline) are read once from the
 // stylesheet, never from the live map: after a WebGL context loss MapLibre rebuilds its style from a snapshot that keeps runtime layout,
-// paint and zoom-range changes (ui/map-rebuild.ts), so the live map may still hold the low-power values. `reconcile` writes every value
+// paint and zoom-range changes (backends/gl-js/map-rebuild.ts), so the live map may still hold the low-power values. `reconcile` writes every value
 // for the desired profile, so it is right after a rebuild whatever the snapshot held, also when the ride ended while the style was gone.
-import { MAPLIBRE_TILE_LOD, RIDE_HIDDEN_SYMBOLS, type RideProfile } from '../core/ride-power';
+import { MAPLIBRE_TILE_LOD, RIDE_HIDDEN_SYMBOLS, type RideProfile } from '../../core/ride-power';
 
 /** What this needs of a MapLibre map (a fake in tests). */
 export interface RideMapTarget {

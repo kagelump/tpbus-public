@@ -1,6 +1,6 @@
 // Which renderer owns the buses, and how often it refreshes them, in one place: the canvas draws a dot per bus at every zoom, and the map's
 // own layers draw the same dots where the canvas is switched off. Kept pure and separate from BusLayer so both can be tested without a map.
-import { tune } from './tune';
+import { tune } from '../../ui/tune';
 
 /** The zoom thresholds: below `min` nothing is drawn; below `mid` the dots are refreshed on a zoom-dependent interval (see `dotInterval`). */
 export interface BusBands {

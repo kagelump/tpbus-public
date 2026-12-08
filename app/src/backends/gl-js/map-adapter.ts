@@ -1,13 +1,13 @@
-import { projectTapPosition, type AppMap, type MapKind } from './map-api';
+import { projectTapPosition, type AppMap, type MapKind } from '../../ui/map-api';
 import { type AppMarker, type MarkerCtor } from './map-kit';
 import { SignalLayer } from './signal-layer';
 import type * as maplibregl from 'maplibre-gl';
 import { StopLayer } from './stop-layer';
-import { AppCamera } from '../presentation/app-camera';
-import { pickStop, type TapDot } from '../core/maptap';
-import type { Direction, Place, StopLocation } from '../core/types';
-import { bearingDeg, pointAlong } from '../core/geo';
-import { tune, onTune, fadeStops } from './tune';
+import { AppCamera } from '../../presentation/app-camera';
+import { pickStop, type TapDot } from '../../core/maptap';
+import type { Direction, Place, StopLocation } from '../../core/types';
+import { bearingDeg, pointAlong } from '../../core/geo';
+import { tune, onTune, fadeStops } from '../../ui/tune';
 import {
   palOf,
   themeStyle,
@@ -21,24 +21,24 @@ import {
   THEME_COLOUR_STEP,
   type ThemeTarget,
   type ViewThemes,
-} from '../core/theme';
+} from '../../core/theme';
 import { LabelLayer } from './labels';
 import { ChevronOverlay } from './chevron-overlay';
 import { onStyleRebuilt, styleWritable } from './map-rebuild';
-import { RENDER_HOLD_MS, type RideProfile } from '../core/ride-power';
+import { RENDER_HOLD_MS, type RideProfile } from '../../core/ride-power';
 import { RideMapProfile, rideMapBaseline, type RideMapTarget } from './ride-map-profile';
-import { chevronSlots, marchMetresPerSecond } from '../core/chevrons';
+import { chevronSlots, marchMetresPerSecond } from '../../core/chevrons';
 import { BusLayer } from './bus-layer';
 import { RouteFocus, type FocusPill } from './route-focus';
-import { secondTapGuard, singleTap } from '../core/single-tap';
-import type { Rect, Seg } from '../core/stoplabels';
-import { FOV_DEG } from '../core/fit';
-import { coneBands, coneLengthM } from '../core/cone';
-import { type SceneFrame, type Camera } from '../core/scene';
-import { mapFraming } from '../core/framing';
-import { type Lang, DEFAULT_LANG } from '../core/i18n';
-import { perfOn, perfFlag, installRenderProbe, tlog } from '../perf';
-import { GLYPH_PROTOCOL, glyphSource, loadBaseStyle, useBundledIcons, useKeptTiles, withoutRemoteSources } from '../data/base-style';
+import { secondTapGuard, singleTap } from '../../core/single-tap';
+import type { Rect, Seg } from '../../core/stoplabels';
+import { FOV_DEG } from '../../core/fit';
+import { coneBands, coneLengthM } from '../../core/cone';
+import { type SceneFrame, type Camera } from '../../core/scene';
+import { mapFraming } from '../../core/framing';
+import { type Lang, DEFAULT_LANG } from '../../core/i18n';
+import { perfOn, perfFlag, installRenderProbe, tlog } from '../../perf';
+import { GLYPH_PROTOCOL, glyphSource, loadBaseStyle, useBundledIcons, useKeptTiles, withoutRemoteSources } from '../../data/base-style';
 import {
   TILE_PROTOCOL,
   TileIndex,
@@ -48,8 +48,8 @@ import {
   openTileStore,
   planTileRetry,
   type RetryEvent,
-} from '../data/tile-cache';
-import { routeDirectionColour, routeStopHitTestable } from '../core/route-map';
+} from '../../data/tile-cache';
+import { routeDirectionColour, routeStopHitTestable } from '../../core/route-map';
 import { SourceWriter } from './source-writer';
 import {
   NO_MARKS,
@@ -59,11 +59,11 @@ import {
   type SceneChannels,
   type SceneInputs,
   type SceneWrite,
-} from '../presentation/scene-channels';
-import type { MapHost } from '../presentation/map-intent';
-import { LANE_FADE_M, type RouteMapRenderInput } from '../presentation/context-channels';
+} from '../../presentation/scene-channels';
+import type { MapHost } from '../../presentation/map-intent';
+import { LANE_FADE_M, type RouteMapRenderInput } from '../../presentation/context-channels';
 import { hiddenFocusKeys, routeDraw, routeNamedLids, routePills, routeStopHitTap } from './route-draw';
-import { routeStopKey } from '../presentation/tap-policy';
+import { routeStopKey } from '../../presentation/tap-policy';
 import {
   bayFeatures,
   crossingFeatures,
@@ -106,7 +106,7 @@ export class MapAdapter implements MapHost {
   constructor(private readonly opts: { offline?: boolean } = {}) {}
   map!: AppMap;
   /** Perf builds with the map switched off (PERF_NO_MAP): its WebGL call count. */
-  declare noMap?: import('./perf-nomap').NoMap;
+  declare noMap?: import('../../ui/perf-nomap').NoMap;
   readonly kind: MapKind = 'gl';
   /** The marker class of the map in use. */
   Marker!: MarkerCtor;
@@ -345,7 +345,7 @@ export class MapAdapter implements MapHost {
     const themed = themeStyle(await styleReady, builtThemes);
     const kept = useKeptTiles(themed, TILE_PROTOCOL);
     const style: any = useBundledIcons(this.opts.offline ? withoutRemoteSources(kept, location.origin) : kept, location.origin);
-    const noMap = PERF_NO_MAP ? await import('./perf-nomap') : null;
+    const noMap = PERF_NO_MAP ? await import('../../ui/perf-nomap') : null;
     if (noMap) noMap.hideAllLayers(style);
     this.themeTargets = [...style.layers.map(themeTarget).filter((t: ThemeTarget | null): t is ThemeTarget => !!t), ZEBRA_TARGET];
     tlog('map: style ready', t0);
@@ -473,7 +473,7 @@ export class MapAdapter implements MapHost {
         paint: { 'line-opacity': 0 },
       });
     // Chevrons: our own points every few metres along each lane (flat on the road, pointing the way the bus travels), fading with distance like the wash.
-    // The selected direction's march on a canvas overlay (ui/chevron-overlay.ts); these symbol layers draw the other directions, and all of them with `?nochevoverlay`.
+    // The selected direction's march on a canvas overlay (backends/gl-js/chevron-overlay.ts); these symbol layers draw the other directions, and all of them with `?nochevoverlay`.
     for (let k = 0; k < 5; k++) {
       const cv = document.createElement('canvas');
       cv.width = cv.height = 64;
@@ -1354,7 +1354,7 @@ export class MapAdapter implements MapHost {
     }
   }
   /**
-   * The route channel (presentation/scene-channels.ts) as the web map draws it (ui/route-draw.ts): its lines, its stops, the stop
+   * The route channel (presentation/scene-channels.ts) as the web map draws it (backends/gl-js/route-draw.ts): its lines, its stops, the stop
    * layer's route context, and the context and selected stops' dots over the bus canvas. Its pills: `drawRoutePills`.
    */
   private drawRoute(ch: SceneChannels) {
@@ -1391,7 +1391,7 @@ export class MapAdapter implements MapHost {
     }
   }
   /**
-   * The route's pills, from the callouts channel (ui/route-draw.ts `routePills`): the selected stop's and the ride destination's, as on
+   * The route's pills, from the callouts channel (backends/gl-js/route-draw.ts `routePills`): the selected stop's and the ride destination's, as on
    * the native map. The stop layer leaves their names, and the hidden focus stops', to the route.
    */
   private drawRoutePills(ch: SceneChannels) {
@@ -1716,7 +1716,7 @@ export class MapAdapter implements MapHost {
   buildingLayerId(): string | undefined {
     return this.map.getLayer(this.buildingLayer) ? this.buildingLayer : undefined;
   }
-  /** The ride profile's map side (ui/ride-map-profile.ts); null until the map is built. */
+  /** The ride profile's map side (backends/gl-js/ride-map-profile.ts); null until the map is built. */
   private rideMap: RideMapProfile | null = null;
   /**
    * The follow-a-bus ride's profile (core/ride-power.ts), or null when the ride ends: the map side (flat buildings, tile level of detail,
@@ -1743,7 +1743,7 @@ export class MapAdapter implements MapHost {
     }
   }
   /**
-   * Toggle map gestures only when crossing the threshold, not per frame. The GL camera port's interactivity (ui/gl-camera-port, step
+   * Toggle map gestures only when crossing the threshold, not per frame. The GL camera port's interactivity (backends/gl-js/gl-camera-port, step
    * 3.5d): only the camera director calls it, through the port.
    */
   setInteractive(on: boolean) {
@@ -1756,7 +1756,7 @@ export class MapAdapter implements MapHost {
     else m.touchPitch.disable();
   }
   /**
-   * The GL camera port's ride gesture policy (ui/gl-camera-port, step 3.5e; moved from features/follow): only the camera director calls
+   * The GL camera port's ride gesture policy (backends/gl-js/gl-camera-port, step 3.5e; moved from features/follow): only the camera director calls
    * it, through the port. While riding, pinch and wheel zoom around the camera's centre (the bus), so a zoom alone never moves the bus off
    * its place, and the map does not rotate. A handler `setInteractive` has switched off (a non-interactive mode) stays off: the zoom
    * handlers are skipped, touch rotation's flag is cleared without enabling it (MapLibre's `enableRotation` waits for its zoom handler),
@@ -1906,7 +1906,7 @@ export class MapAdapter implements MapHost {
     });
   }
 
-  // ---- After MapLibre rebuilds its style (a lost WebGL context, restarted workers: ui/map-rebuild.ts) ----
+  // ---- After MapLibre rebuilds its style (a lost WebGL context, restarted workers: backends/gl-js/map-rebuild.ts) ----
 
   /** The last scene frame applied; a rebuild paints its channels again. */
   private lastFrame: SceneFrame | null = null;

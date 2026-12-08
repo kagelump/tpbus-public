@@ -1,7 +1,7 @@
-import type { AppMap } from './map-api';
+import type { AppMap } from '../../ui/map-api';
 import type { AppMarker, MarkerCtor } from './map-kit';
 import type * as maplibregl from 'maplibre-gl';
-import { palOf } from '../core/theme';
+import { palOf } from '../../core/theme';
 import type { SidePill } from './context-draw';
 import {
   placeLabels,
@@ -14,7 +14,7 @@ import {
   type Scene,
   type Stroke,
   type Vec,
-} from '../core/labelplace';
+} from '../../core/labelplace';
 
 interface Item {
   pill: SidePill;
@@ -23,8 +23,8 @@ interface Item {
   marker: AppMarker;
   lead: HTMLDivElement;
 }
-import { tune, fadeStops } from './tune';
-import { debugField, onDebugField } from './debugfield';
+import { tune, fadeStops } from '../../ui/tune';
+import { debugField, onDebugField } from '../../ui/debugfield';
 const M_PER_DEG = 111195,
   GPS_RADIUS = 14,
   GPS_JITTER = 5,
@@ -204,7 +204,7 @@ export class LabelLayer {
     }
     ctx.putImageData(img, 0, 0);
   }
-  /** The boarding sides' pills (the callouts channel's, ui/context-draw.ts `sidePills`). Same pills as before → only the highlight
+  /** The boarding sides' pills (the callouts channel's, backends/gl-js/context-draw.ts `sidePills`). Same pills as before → only the highlight
    *  changes (no rebuild, no jump). */
   set(pills: readonly SidePill[], selectedId: string | null) {
     const key = JSON.stringify(pills.map(p => [p.lid, p.lon, p.lat, p.text, p.ci]));

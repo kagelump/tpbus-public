@@ -108,6 +108,27 @@ const FEATURES_PATTERN = {
     'features/ take services, ports and callbacks in their Deps, never a backend, platform code, an adapter, OTA, data/, an SDK or main.ts.',
 };
 /**
+ * Step 3.6a: the GL JS backend (backends/gl-js/: MapAdapter and the drawing code it holds, the GlMapDriver over MapLibre) is reached
+ * from outside only by main.ts and ui/, and by value only through MapAdapter (`map-adapter`), until step 3.7 deletes MapAdapter; they
+ * may still name its types (`import type`). Everything else refuses the directory outright (`NO_GL_BACKEND`, and the `backends` in
+ * CORE_PATTERNS, FEATURES_PATTERN and the shell/, platform/ and sim/ rules), but for the listed exceptions: features/follow's Smart
+ * Follow (`FOLLOW_FEATURES_PATTERN`, until step 3.6d deletes the GL loop), and the value imports main.ts and ui/view-hook.ts make, each
+ * with an eslint-disable comment saying so. src/app/, the composition root, is not restricted.
+ */
+const GL_BACKEND_MESSAGE =
+  'Only main.ts and ui/ reach the GL JS backend (backends/gl-js/), through MapAdapter (map-adapter) or its types, until step 3.7 deletes MapAdapter.';
+const NO_GL_BACKEND = { regex: '(?:^|/)backends/gl-js(?:/|$)', message: GL_BACKEND_MESSAGE };
+const GL_BACKEND_VALUES = {
+  selector:
+    ":matches(ImportDeclaration[importKind!='type'], ExportNamedDeclaration[exportKind!='type'], ExportAllDeclaration, ImportExpression)[source.value=/(?:^|\\/)backends\\/gl-js(?:\\/(?!map-adapter$)|$)/]",
+  message: GL_BACKEND_MESSAGE,
+};
+/** features/follow: FEATURES_PATTERN, but for the GL modules its Smart Follow loop still names, until step 3.6d deletes that loop. */
+const FOLLOW_FEATURES_PATTERN = {
+  ...FEATURES_PATTERN,
+  regex: FEATURES_PATTERN.regex.replace('(?:backends|', '(?:backends(?!/gl-js/(?:bus-layer|signal-layer|map-rebuild)$)|'),
+};
+/**
  * main.ts and features/ move the camera through the camera director (presentation/camera-director, step 3.5b): `cameraDirector.request`
  * with an intent, `cameraDirector.stop`, never the map's own camera calls. The move methods (`jumpTo`, `easeTo`, `flyTo`, `panTo`, …) are
  * refused on any object, so an alias of `adapter.map`, a cast or a computed key does not get past it; `stop`, a common name (`launch.stop()`,
@@ -178,7 +199,7 @@ const CORE_PATTERNS = [
   },
   {
     regex:
-      '(?:^|/)(?:ui|data|renderers|renderer-backends|renderer-host)/|(?:^|/)(?:main|ota)(?:[.][cm]?ts)?$|^\\./(?:map-|bus-layer|stop-layer|signal-layer|native-map/)',
+      '(?:^|/)(?:ui|data|renderers|renderer-backends|renderer-host|backends)/|(?:^|/)(?:main|ota)(?:[.][cm]?ts)?$|^\\./(?:map-|bus-layer|stop-layer|signal-layer|native-map/)',
     message: 'Use renderer-api instead of importing renderer implementations.',
   },
   NO_SIM,
@@ -431,10 +452,24 @@ export default tseslint.config(
     },
   },
   // Everything else in app/src: no sim/ in production code. ui/ and renderers/ also stay apart (step 0.8): the map backends serve the
-  // UI through main.ts (later src/app/), so neither imports the other.
-  appSrcBlock(['app/src/**/*.ts'], { ignores: [...RESTRICTED_DIRS, 'app/src/ui/**', 'app/src/renderers/**'] }),
+  // UI through main.ts (later src/app/), so neither imports the other. No GL JS backend either (step 3.6a).
+  appSrcBlock(['app/src/**/*.ts'], {
+    ignores: [...RESTRICTED_DIRS, 'app/src/ui/**', 'app/src/renderers/**', 'app/src/backends/gl-js/**'],
+    patterns: [NO_GL_BACKEND],
+  }),
   // The other files at the top of app/src (perf.ts, ota.ts, …) reach src/app/ as `./app`: only main.ts may.
-  appSrcBlock(['app/src/*.ts'], { ignores: ['app/src/main.ts'], patterns: [NO_APP_FROM_ROOT] }),
+  appSrcBlock(['app/src/*.ts'], { ignores: ['app/src/main.ts'], patterns: [NO_APP_FROM_ROOT, NO_GL_BACKEND] }),
+  // The GL JS backend (step 3.6a): the drawing code moved from ui/ keeps ui/'s rules, and reaches renderers/ only for GlJsRenderer's
+  // driver interface (renderers/gl-js-renderer.ts).
+  appSrcBlock(['app/src/backends/gl-js/**/*.ts'], {
+    patterns: [
+      {
+        regex: '(?:^|/)renderers/(?!gl-js-renderer$)',
+        message: 'backends/gl-js/ imports from renderers/ only the driver interface GlJsRenderer drives (renderers/gl-js-renderer).',
+      },
+      NO_SCENE_INPUT_RULES,
+    ],
+  }),
   // main.ts subscribes to shell/events' channels: the map host's and the sheet controller's hook slots are bound once (step 1.8), and an
   // assignment would silently take a slot from its channel.
   appSrcBlock(['app/src/main.ts'], {
@@ -459,6 +494,7 @@ export default tseslint.config(
         message: 'Write the map intent (mapIntent.write*, presentation/map-intent) instead of calling the map backend.',
       },
       ...NO_DIRECT_SCENE_CAMERA,
+      GL_BACKEND_VALUES,
     ],
   }),
   appSrcBlock(['app/src/ui/**/*.ts'], {
@@ -467,11 +503,13 @@ export default tseslint.config(
       { regex: '(?:^|/)renderers(?:/|$)', message: 'ui/ does not import renderers/; take what it needs as a dependency from main.ts.' },
       NO_SCENE_INPUT_RULES,
     ],
+    syntax: [GL_BACKEND_VALUES],
   }),
   appSrcBlock(['app/src/renderers/**/*.ts'], {
     patterns: [
       { regex: '(?:^|/)ui(?:/|$)', message: 'renderers/ does not import ui/; shared code belongs in presentation/ or core/.' },
       NO_SCENE_INPUT_RULES,
+      NO_GL_BACKEND,
     ],
   }),
   {
@@ -535,7 +573,7 @@ export default tseslint.config(
   appSrcBlock(['app/src/features/follow/**/*.ts'], {
     syntax: [...NO_DIRECT_CAMERA, NO_GESTURE_SWITCHES],
     patterns: [
-      FEATURES_PATTERN,
+      FOLLOW_FEATURES_PATTERN,
       {
         // `..` or `../<feature>` from a file directly in features/follow/ (the directory is flat: a subfolder would need its own rule
         // here), or a path through features/ to anything but follow
