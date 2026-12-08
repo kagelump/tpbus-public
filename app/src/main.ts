@@ -1663,6 +1663,7 @@ async function boot() {
   });
   dataLoaded = true;
   resolveDataReady();
+  syncJourneyFeed(); // a ride set before the data loaded polls its city now, not at the next location fix (also with live buses off)
   keypad.refresh(); // the keypad can come up from now on
   home.refresh();
   if (ALL_BUSES && settings.get().showBuses) startBuses(place);
@@ -2030,7 +2031,8 @@ const fleet = new FleetService({
     routeCamera.updateArrival();
     if (route && routeNextBusText(route) !== shownNextBusText) repaintRouteArrivals();
   },
-  journey: () => journeyGps({ journeyCity: rideReminder?.vehicleFeed() ?? null, feeds: Object.keys(BUS_FEEDS), index: catIndex() }),
+  journey: () =>
+    journeyGps({ journeyCity: rideReminder?.vehicleFeed() ?? null, feeds: Object.keys(BUS_FEEDS), index: catalog.get()?.index }),
   initialShapes: () => (routeRoadBundle && roadShapeSet ? { bundle: routeRoadBundle, cities: roadShapeSet.loaded } : null),
   log: (msg, fields) => tlog(msg, undefined, fields),
   layer: () => {

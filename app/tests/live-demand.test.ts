@@ -128,6 +128,11 @@ describe("the journey bar's GPS", () => {
     expect(journeyGps({ ...s, feeds: ['tpe'] })).toBeNull();
     expect(journeyGps({ ...s, index: index(true) })).toBeNull();
   });
+  it('wants nothing before the stop data has loaded (no index yet), instead of throwing', () => {
+    const s = { journeyCity: 'ntpc', feeds: ['tpe', 'ntpc'] };
+    expect(journeyGps({ ...s, index: undefined })).toBeNull();
+    expect(journeyGps({ ...s, index: null })).toBeNull();
+  });
 });
 
 describe('the A2 stop-event feed', () => {
