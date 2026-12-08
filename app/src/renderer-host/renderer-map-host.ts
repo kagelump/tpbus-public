@@ -694,6 +694,13 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     else this.viewportObserver?.release();
     this.busDrawer?.hold?.(moving);
   }
+  /**
+   * Hold the bus pushes until the sheet's motion ends (a stop opening from the map: features/stop). The native fleet coordinator holds;
+   * GL's bus layer draws every frame from the FleetView, so there is nothing to hold there.
+   */
+  holdBuses(): void {
+    this.busDrawer?.hold?.(true);
+  }
 
   /**
    * The map intent's context fields (MapIntentStore hands one a call), applied in `SceneWrite`'s order. Each field's inputs come from the

@@ -279,6 +279,8 @@ describe('RendererMapHost options (step 3.6c)', () => {
     expect(overlays).toHaveBeenCalledOnce();
     host.sheetMotion(true);
     expect(buses.hold).toHaveBeenCalledWith(true);
+    host.holdBuses(); // a stop opening from the map (features/stop)
+    expect(buses.hold).toHaveBeenCalledTimes(2);
     host.stops.setContext({ search: ['a'] }); // the search and nearby marks reach GL's stop layer
     host.stops.schedule(150);
     expect(stops.setContext).toHaveBeenCalledWith({ search: ['a'] });

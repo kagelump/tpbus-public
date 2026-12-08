@@ -1736,7 +1736,7 @@ const stopScreen = new StopScreenController({
   startBuses: p => startBuses(p),
   stopBuses: () => stopBuses(),
   allBuses: () => ALL_BUSES,
-  holdBuses: () => (adapter.buses as { hold?: (on: boolean) => void } | null)?.hold?.(true),
+  holdBuses: () => adapter.holdBuses(),
   riding: () => follow.riding,
   suspendRide: () => follow.suspend(),
   closeMapCard: () => mapCard?.close(),
