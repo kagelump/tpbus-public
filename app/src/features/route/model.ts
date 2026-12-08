@@ -5,6 +5,7 @@ import { drawerHeight } from '../../core/drawer';
 import type * as RouteMapCore from '../../core/route-map';
 import type { RouteFocusBand, RouteMapStop, RouteViewport } from '../../core/route-map';
 import type { CameraSnapshot, Detent } from '../../core/navigation';
+import type { RouteBand } from '../../core/framing';
 
 export type RouteMapFns = Pick<
   typeof RouteMapCore,
@@ -23,13 +24,13 @@ export type RouteMapFns = Pick<
 export interface RouteLayout {
   width: number;
   height: number;
-  /** The map padding around the route band (`layoutModel.routeMapPadding()`). */
-  padding: { top: number; left: number; right: number; bottomExtra: number };
-  /** Landscape side sheet, and its left edge. */
-  side: boolean;
+  /**
+   * The route band as the map is framed with it (shell/layout's `routeBand`, `layoutModel.routeBand()`), in the page's coordinates. The
+   * fits read their band from it (step 3.5c), so the fit and the rendered padding have one source.
+   */
+  band: Readonly<RouteBand>;
+  /** The side sheet's left edge: the width of the map column beside it (read only in short landscape, the band's fixed bottom). */
   sideLeft: number;
-  /** The sheet's handle, the side sheet's bottom padding. */
-  handlePx: number;
   sizes: { peek: number; main: number; full: number };
   /** The journey bar's height when it sits at the bottom. */
   journeyBottom: number;
@@ -39,16 +40,27 @@ export function progressOf(d: Detent): -1 | 0 | 1 {
   return d === 'peek' ? 1 : d === 'full' ? -1 : 0;
 }
 
-/** Fit viewport for one detent. It mirrors the rendered padding, including the real full-sheet band. */
+/** The band is the side sheet's: a fixed bottom over its handle, the map in the column left of it (short landscape). */
+export const routeBandSide = (band: Readonly<RouteBand>): boolean => band.bottomBase !== undefined && band.bottomBase !== null;
+
+/**
+ * Fit viewport for one detent: the route band (`l.band`) in the fits' coordinates, including the real full-sheet band. In short
+ * landscape the fits work in the map column left of the side sheet (its width, and a symmetric margin in `fitStopCamera`), where the band
+ * is the page's: the column's right inset is the band's less the side sheet's width.
+ */
 export function routeFitViewport(detent: Detent, l: RouteLayout): RouteViewport {
-  const base = l.padding;
-  if (l.side)
-    return { width: l.sideLeft, height: l.height, padding: { top: base.top, bottom: l.handlePx, left: base.left, right: base.right } };
+  const b = l.band;
+  if (routeBandSide(b))
+    return {
+      width: l.sideLeft,
+      height: l.height,
+      padding: { top: b.top, bottom: b.bottomBase!, left: b.left, right: b.right - (l.width - l.sideLeft) },
+    };
   const sheet = drawerHeight(progressOf(detent), l.sizes);
   return {
     width: l.width,
     height: l.height,
-    padding: { top: base.top, bottom: sheet + base.bottomExtra, left: base.left, right: base.right },
+    padding: { top: b.top, bottom: sheet + (b.bottomExtra ?? 0), left: b.left, right: b.right },
   };
 }
 
@@ -60,7 +72,7 @@ export function routeFitViewport(detent: Detent, l: RouteLayout): RouteViewport 
 export function routeFocusBand(detent: Detent, l: RouteLayout, m: RouteMapFns, pillHalfWidth: number | undefined): RouteFocusBand {
   const viewport = routeFitViewport(detent, l),
     pad = viewport.padding;
-  const bottom = l.side
+  const bottom = routeBandSide(l.band)
     ? l.height - l.journeyBottom - 4
     : Math.min(l.height - l.journeyBottom - drawerHeight(progressOf(detent), l.sizes), l.height) - 4;
   return {

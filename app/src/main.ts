@@ -3350,15 +3350,13 @@ function routeLayout(): RouteLayout {
   return {
     width: innerWidth,
     height: innerHeight,
-    padding: routeMapPadding(),
-    side: routeSideLandscape(),
+    band: layoutModel.routeBand(),
     sideLeft: routeSideSheetLeft(),
-    handlePx: HANDLE_PX,
     sizes: routeRouteSizes(),
     journeyBottom: journeyBottomPx(),
   };
 }
-/** Fit viewport for one detent (features/route). It mirrors the rendered padding above, including the real full-sheet band. */
+/** Fit viewport for one detent (features/route): the rendered route band above (`routeBand`), including the real full-sheet band. */
 function routeFitViewport(detent: Detent): RouteViewport {
   return routeLayoutFitViewport(detent, routeLayout());
 }
