@@ -1,7 +1,7 @@
 // features/stop/controller: the open stop's session, headless (step 6.1, so the page and the L3 kernel hold it the same way): the
 // mounted place, its selected boarding side and its arrivals session (features/stop/arrivals, a `stop` watch of services/arrivals).
-// No DOM, no navigation: the stop screen (main.ts's apply, open, side and close paths, and the kernel's headless screen) decides when a
-// stop enters, changes side, is left and is released; this owns what those writes do to the session.
+// No DOM, no navigation: the stop screen (features/stop/screen's apply, open, side and close paths, and the kernel's headless stop
+// screen) decides when a stop enters, changes side, is left and is released; this owns what those writes do to the session.
 //
 // Moved from main.ts (the `place` and `selLoc` bindings, the session lines of `applyStopFrame`, `selectLocation`, `closePlace`,
 // `closePlaceNow` and `releaseStopState`, and the `stopArrivals` construction) with the bodies unchanged; the kernel's copy of the same

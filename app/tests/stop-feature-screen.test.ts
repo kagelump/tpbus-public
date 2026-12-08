@@ -334,30 +334,42 @@ describe('StopScreenController', () => {
     h.router.show(h.router.nav.current, 'back');
     expect(h.view.pendingStopFocus).toMatchObject({ placeId: 'A', key: 'card:x' });
     expect(h.view.pendingStopScroll).toMatchObject({ placeId: 'A', top: 40 });
-    // The cards render with the arrivals: the saved scroll and the card take their places once.
-    const card = '<button class="bus" data-focus-key="card:x">1</button>';
-    const w = h.watches.at(-1)!;
+    // The arrivals render: the saved scroll lands once; with no card yet, focus waits on the selected side (never the body).
     const cards = $('cards');
-    answer(w);
-    $('card-content').innerHTML = card;
-    h.view.restorePendingStopScroll();
+    answer(h.watches.at(-1)!);
     expect(h.view.pendingStopScroll).toBeNull();
     expect(cards.scrollTop).toBe(40);
+    expect(document.activeElement?.getAttribute('data-id')).toBe('a2');
+    expect(h.view.pendingStopFocus).toMatchObject({ key: 'card:x', fallbackKey: expect.any(String) });
+    // A later render brings the card: focus still on the fallback moves to it, and the pending focus is done.
+    $('card-content').innerHTML = '<button class="bus" data-focus-key="card:x">1</button>';
     h.view.focusPendingStop();
     expect(document.activeElement?.getAttribute('data-focus-key')).toBe('card:x');
     expect(h.view.pendingStopFocus).toBeNull();
   });
 
-  it('drops Back’s pending work for another stop or a later navigation', () => {
+  it('drops Back’s pending work for another stop, a later navigation or another side', () => {
     const h = harness();
     h.screen.selectPlace('A');
-    h.view.pendingStopFocus = { placeId: 'A', key: 'card:x', epoch: h.router.epoch };
-    h.view.pendingStopScroll = { placeId: 'A', locationId: 'a2', epoch: h.router.epoch, top: 40, left: 0 };
-    h.screen.selectPlace('B');
+    const epoch = h.router.epoch;
+    h.view.pendingStopFocus = { placeId: 'B', key: 'card:x', epoch };
+    h.view.focusPendingStop();
     expect(h.view.pendingStopFocus).toBeNull();
-    expect(h.view.pendingStopScroll).toBeNull();
-    h.view.pendingStopScroll = { placeId: 'B', locationId: 'b1', epoch: h.router.epoch - 1, top: 40, left: 0 };
+    h.view.pendingStopFocus = { placeId: 'A', key: 'card:x', epoch: epoch - 1 };
+    h.view.focusPendingStop();
+    expect(h.view.pendingStopFocus).toBeNull();
+    answer(h.watches[0]!);
+    h.view.pendingStopScroll = { placeId: 'A', locationId: 'a1', epoch, top: 40, left: 0 };
     h.view.restorePendingStopScroll();
     expect(h.view.pendingStopScroll).toBeNull();
+    expect($('cards').scrollTop).toBe(0);
+    h.view.pendingStopScroll = { placeId: 'A', locationId: 'a2', epoch: epoch - 1, top: 40, left: 0 };
+    h.view.restorePendingStopScroll();
+    expect(h.view.pendingStopScroll).toBeNull();
+    expect($('cards').scrollTop).toBe(0);
+    // A navigating mount starts with none.
+    h.view.pendingStopFocus = { placeId: 'A', key: 'card:x', epoch };
+    h.screen.selectPlace('B');
+    expect(h.view.pendingStopFocus).toBeNull();
   });
 });
