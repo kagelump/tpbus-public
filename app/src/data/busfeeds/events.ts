@@ -4,7 +4,7 @@
 import { A2, stopOccurrences, type StopEvent, type StopEventBatch } from '../../core/stop-events';
 import type { SourceId } from '../../core/prediction/types';
 import type { Id, StaticIndex } from '../../core/types';
-import { BASE, NTPC_BLOB } from '../providers';
+import { FEED_HOSTS } from '../transit-feeds';
 import { fetchJsonGzTimed } from '../gunzip';
 import { parseTaipeiTime } from '../taipei-parse';
 import { DRAWABLE, resolveRoute } from './parse';
@@ -101,7 +101,7 @@ export function toEventBatch(source: SourceId, feed: BusEventFeed, receivedAt: n
 }
 
 /** Each city's container on the blob host. `?fixture` passes the bundled fixture feeds instead. */
-export const EVENT_HOSTS: Record<SourceId, string> = { tpe: BASE, ntpc: NTPC_BLOB };
+export const EVENT_HOSTS: Record<SourceId, string> = { ...FEED_HOSTS };
 export async function fetchEventBatch(source: SourceId, index: Idx, signal?: AbortSignal, hosts = EVENT_HOSTS): Promise<StopEventBatch> {
   const { json, receivedAt } = await fetchJsonGzTimed<BusEventFeed>(`${hosts[source]}/GetBusEvent.gz`, signal);
   return toEventBatch(source, json, receivedAt, index);

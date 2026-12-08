@@ -57,7 +57,9 @@ src/
                    geo-bundles.ts (one GeoBundles instance holds the public/geo bundles; a failure means "draw nothing")
   data/            feeds and caching
     worker.ts        Web Worker: static index build, ETA parsing
-    providers.ts     Taipei + New Taipei providers; EtaGate per city
+    transit-feeds.ts the feeds registry: each city's static and ETA downloads (live, ?fixture) and FEED_HOSTS, the blob URLs
+    static-index.ts  pure index building from a source's tables (shared with scripts/build-seed.mjs)
+    providers.ts     Taipei + New Taipei providers over the feeds; EtaGate per city
     taipei-parse.ts  shared parser (New Taipei is adapted to the Taipei raw types, ids namespaced 'ntpc:')
     busfeeds/        live GetBusData pollers; events.ts: GetBusEvent stop events (route view, near the selected stop)
     routeshapes.ts   RoadShapeSet: the cities' road shapes as they arrive, with the GPS-refined overlay laid over each
@@ -72,9 +74,9 @@ The static index (routes, stops, boarding locations) is built in the worker from
 
 | Data | Source | Path in the app |
 | --- | --- | --- |
-| Taipei routes, stops, boarding locations, ETAs, bus GPS, bus stop events | `tcgbusfs.blob.core.windows.net/blobbus/*.gz` (keyless, CORS-open; rewritten every ~5 s; sizes, cadence and load in [launch-load-reliability.md](../docs/launch-load-reliability.md)) | `data/providers.ts`, `data/busfeeds/tpe.ts`, `data/busfeeds/events.ts` |
-| New Taipei route list and stop info | `tcgbusfs.blob.core.windows.net/ntpcbus/GetRoute.gz`, `GetStop.gz` (CORS-open; since #282 the proxy is for older builds only. `data.ntpc.gov.tw`'s stops dataset was truncated on 2026-11-30, see [launch-load-reliability.md](../docs/launch-load-reliability.md#m4-new-taipei-proxy)). Locations come from the stop rows, not the blob's `GetStopLocation` | `data/ntpc.ts` |
-| New Taipei route paths and ETAs, bus GPS, bus stop events | `tcgbusfs.blob.core.windows.net/ntpcbus/*.gz` (CORS-open) | `data/providers.ts`, `data/ntpc-eta.ts`, `data/busfeeds/ntpc.ts`, `data/busfeeds/events.ts` |
+| Taipei routes, stops, boarding locations, ETAs, bus GPS, bus stop events | `tcgbusfs.blob.core.windows.net/blobbus/*.gz` (keyless, CORS-open; rewritten every ~5 s; sizes, cadence and load in [launch-load-reliability.md](../docs/launch-load-reliability.md)) | `data/transit-feeds.ts`, `data/providers.ts`, `data/busfeeds/tpe.ts`, `data/busfeeds/events.ts` |
+| New Taipei route list and stop info | `tcgbusfs.blob.core.windows.net/ntpcbus/GetRoute.gz`, `GetStop.gz` (CORS-open; since #282 the proxy is for older builds only. `data.ntpc.gov.tw`'s stops dataset was truncated on 2026-11-30, see [launch-load-reliability.md](../docs/launch-load-reliability.md#m4-new-taipei-proxy)). Locations come from the stop rows, not the blob's `GetStopLocation` | `data/transit-feeds.ts`, `data/ntpc.ts` |
+| New Taipei route paths and ETAs, bus GPS, bus stop events | `tcgbusfs.blob.core.windows.net/ntpcbus/*.gz` (CORS-open) | `data/transit-feeds.ts`, `data/providers.ts`, `data/ntpc-eta.ts`, `data/busfeeds/ntpc.ts`, `data/busfeeds/events.ts` |
 | Map tiles and style | OpenFreeMap (no SLA; terms, load and fallback in [launch-load-reliability.md](../docs/launch-load-reliability.md)); a bundled style (`public/style-liberty.json`) for offline boot, recoloured with a preset theme (Sage, Classic, Grey) picked separately for the map and the stop view in ⋯ → Map colours. On GL JS, base tiles are kept in IndexedDB, a grid appears only if the startup tiles are still pending after the splash fades, and failed downloads use in-app retry. MapLibre Native keeps and retries its tiles through the SDK | `ui/map-adapter.ts`, `core/theme.ts`, `data/tile-cache.ts` |
 | Stop-view geometry, route shapes, signals, dwell, liveries | shipped bundles in `public/geo/` (below) | `data/*.ts` |
 

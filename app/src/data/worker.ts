@@ -3,6 +3,7 @@
 import '../perf-clock'; // first: perf scenario builds pin the clock here too, so ETAs and the main thread agree
 import type { ArrivalScope, StaticIndex, TransitProvider } from '../core/types';
 import { TaipeiProvider, FixtureProvider } from './providers';
+import { fixtureFeeds } from './transit-feeds';
 import { fetchJsonGz } from './gunzip';
 import { nowMs, tlog, enablePerf } from '../perf';
 import { EtaGate } from './eta-gate';
@@ -41,14 +42,7 @@ async function init(m: Extract<Req, { op: 'init' }>) {
     return { index, source: 'fixture:long' };
   }
   if (m.fixture) {
-    const g = async (n: string) => (await fetch(new URL(`fixtures/${n}.json`, m.seedUrl))).json();
-    provider = new FixtureProvider(
-      async () => {
-        const [loc, stop, route] = await Promise.all([g('GetStopLocation'), g('GetStop'), g('GetRoute')]);
-        return { loc, stop, route };
-      },
-      () => g('GetEstimateTime'),
-    );
+    provider = new FixtureProvider(fixtureFeeds(m.seedUrl)); // the sample feeds shipped next to the seed
     gate = new EtaGate<unknown>(() => provider.fetchFeed());
     index = await provider.loadStatic();
     return { index, source: 'fixture' };

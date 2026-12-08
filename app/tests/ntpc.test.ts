@@ -9,8 +9,9 @@ import {
   DUPLICATE_RADIUS_M,
   parseNtpcStatic,
   mergeIndexes,
-  fetchNtpcStatic,
 } from '../src/data/ntpc';
+import { sourceIndex } from '../src/data/static-index';
+import { liveFeeds } from '../src/data/transit-feeds';
 import { parseStatic, type Feed, type RawLoc, type RawRoute, type RawStop } from '../src/data/taipei-parse';
 import { validateRefresh, missingSources } from '../src/data/cache';
 import { groupPlaces } from '../src/core/group';
@@ -209,6 +210,8 @@ describe('refresh validation across sources', () => {
 
 describe('fetching static data from the ntpcbus blob', () => {
   afterEach(() => vi.unstubAllGlobals());
+  /** The live New Taipei static feed (data/transit-feeds.ts) built into its index (data/static-index.ts), as the provider does. */
+  const fetchNtpcStatic = async () => sourceIndex('ntpc', (await liveFeeds().get('ntpc')!.static.fetch()).body);
   const feedOf = (rows: unknown) => ({ EssentialInfo: { UpdateTime: '2026/11/30 10:00:00' }, BusInfo: rows });
   const body = (name: string, rows: unknown) =>
     new Response(name.endsWith('GetStop.gz') ? gzipSync(JSON.stringify(feedOf(rows))) : JSON.stringify(feedOf(rows)));
