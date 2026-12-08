@@ -82,5 +82,6 @@ describe('feedClocksOf', () => {
     expect(cityClocks(r)).toEqual([NOW - 10_000, null]);
     expect(cityClocks(r, [r.arrivals[1]!])).toEqual([null]);
     expect(cityClocks(result([]))).toEqual([NOW - 10_000]);
+    expect(cityClocks(result([], { sourceUpdatedAt: NaN }))).toEqual([null]); // never a NaN clock, which no schedule could use
   });
 });

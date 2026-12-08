@@ -80,6 +80,30 @@ describe('ArrivalsService', () => {
     expect(s.presence.listeners()).toBe(0);
   });
 
+  it("still calls the screen's onState when a view subscriber throws, and gives onResult this result's clocks", async () => {
+    const t = new VirtualClock().now();
+    const r: ArrivalsResult = { provider: 'p', simulated: false, arrivals: [], sourceUpdatedAt: t, fetchedAt: t };
+    const s = setup(async () => r);
+    const states: string[] = [];
+    const clocks: unknown[] = [];
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const w = s.service.watch(
+      { purpose: 'stop', locationIds: ['L'] },
+      { onState: st => states.push(st.phase), onResult: (_r, meta) => clocks.push(meta.clocks) },
+    );
+    const unsubscribe = w.state.subscribe(() => {
+      throw new Error('subscriber');
+    });
+    w.start();
+    await flushMicrotasks();
+    expect(states).toEqual(['loading', 'result']);
+    expect(clocks).toEqual([[{ city: 'tpe', sourceUpdatedAt: t, receivedAt: t, verdict: 'ok' }]]);
+    expect(clocks[0]).toBe(w.state.get().clocks);
+    errors.mockRestore();
+    unsubscribe();
+    w.stop();
+  });
+
   it('keeps the last result through a failure and exposes the backoff deadline', async () => {
     let fail = false;
     const t0 = new VirtualClock().now();

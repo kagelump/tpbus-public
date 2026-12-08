@@ -56,7 +56,10 @@ export interface ArrivalsDeps {
   log: Log;
 }
 
-/** A watch over a set of locations, or over a composite request (the route's own rows and its loop rows, asked together). */
+/**
+ * A watch over a set of locations, or over a composite request (the route's own rows and its loop rows, asked together). A composite
+ * request has no single scope, so a result of it with no rows dates its one clock as Taipei's, like an unscoped request.
+ */
 export type ArrivalsWatchRequest =
   | { purpose: ArrivalsPurpose; locationIds: readonly Id[]; scope?: ArrivalScope }
   | { purpose: ArrivalsPurpose; fetch: () => Promise<ArrivalsResult> };
@@ -104,11 +107,12 @@ class Watch implements ArrivalsWatch {
   readonly state: ReadStore<ArrivalsView>;
   private readonly view: Store<ArrivalsView> = store(IDLE);
   private readonly loop: ArrivalsLoop;
+  private clocks: { result: ArrivalsResult; clocks: readonly FeedClock[] } | null = null;
 
   constructor(
     readonly purpose: ArrivalsPurpose,
     fetch: () => Promise<ArrivalsResult>,
-    scope: ArrivalScope | undefined,
+    private readonly scope: ArrivalScope | undefined,
     h: ArrivalsHandlers,
     minimumDelayMs: number,
     d: ArrivalsDeps,
@@ -116,19 +120,28 @@ class Watch implements ArrivalsWatch {
     this.state = { get: this.view.get, subscribe: this.view.subscribe };
     this.loop = d.loop(
       fetch,
-      (r, meta) => h.onResult?.(r, { unchanged: meta.unchanged, clocks: this.view.get().clocks }),
+      (r, meta) => h.onResult?.(r, { unchanged: meta.unchanged, clocks: this.clocksOf(r) }),
       (e, meta) => h.onError?.(e, meta),
       s => {
-        this.view.update(v => {
-          if (s.phase === 'loading') return { ...v, phase: 'loading', manual: s.manual };
-          if (s.phase === 'error') return { ...v, phase: 'error', error: s.error, retryAt: s.retryAt, manual: s.manual };
-          const clocks = feedClocksOf(s.result, s.result.arrivals, scope);
-          return { phase: 'result', result: s.result, clocks, unchanged: s.unchanged, error: null, retryAt: null, manual: s.manual };
-        });
-        h.onState?.(s);
+        // The screen's callback runs even if a subscriber of the view throws (the loop logs that error).
+        try {
+          this.view.update(v => {
+            if (s.phase === 'loading') return { ...v, phase: 'loading', manual: s.manual };
+            if (s.phase === 'error') return { ...v, phase: 'error', error: s.error, retryAt: s.retryAt, manual: s.manual };
+            const clocks = this.clocksOf(s.result);
+            return { phase: 'result', result: s.result, clocks, unchanged: s.unchanged, error: null, retryAt: null, manual: s.manual };
+          });
+        } finally {
+          h.onState?.(s);
+        }
       },
       minimumDelayMs,
     );
+  }
+  /** One list per result, so the view and `onResult` share it. */
+  private clocksOf(r: ArrivalsResult): readonly FeedClock[] {
+    if (this.clocks?.result !== r) this.clocks = { result: r, clocks: feedClocksOf(r, r.arrivals, this.scope) };
+    return this.clocks.clocks;
   }
   get retryAt() {
     return this.loop.retryAt;
