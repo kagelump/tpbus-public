@@ -1,10 +1,12 @@
-// Run through e2e/run.mjs under ?fixture with a simulated native bridge. Journey mode: the bell in the route list, inline
-// problems, the journey bar (End, Undo, a notification tap) and the Debug variants (bell on every row, bar at the bottom).
+// Run through e2e/run.mjs under ?fixture&ridesim, on the simulated runtime (src/sim/ride-reminder.ts: the reference matcher plus the
+// native shells' decisions, and its test controls). Journey mode: the bell in the route list, inline problems, the journey bar (End,
+// Undo, a notification tap) and the Debug variants (bell on every row, bar at the bottom).
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 
 const url = new URL(process.argv[2]);
 url.searchParams.set('fixture', '');
+url.searchParams.set('ridesim', '');
 const browser = await chromium.launch({
   executablePath: process.env.CHROME,
   headless: true,
@@ -24,96 +26,6 @@ let hash = 0x811c9dc5;
 for (const char of stopIds.map(stop => `${stop},`).join('')) hash = Math.imul(hash ^ char.charCodeAt(0), 0x01000193);
 const patterns = { [`${id}:0`]: { h: hash >>> 0, p: [12153200, 2503700, 200, 0, 200, 0, 200, 0], s: [0, 1, 1, 1], q: [3, 3] } };
 await context.route('**/geo/route-shapes.json', route => route.fulfill({ json: { v: 1, patterns } }));
-await context.addInitScript(() => {
-  const saved = () => JSON.parse(sessionStorage.getItem('reminder-test-session') || 'null');
-  const listeners = new Map();
-  const save = (status, route) => {
-    sessionStorage.setItem('reminder-test-session', JSON.stringify({ status, route }));
-    listeners.get('statusChanged')?.(status);
-    return { status };
-  };
-  // The native runtime pushing a new status (progress, the alert), as the plugin's statusChanged event does.
-  window.__rideFixtureEmit = extra => {
-    const { status, route } = saved();
-    save({ ...status, ...extra }, route);
-  };
-  // A notification tap waits until the test has put its route back into the reloaded index (the real route data is always there).
-  let openGate;
-  const gate = new Promise(resolve => (openGate = resolve));
-  window.__rideFixtureOpen = () => openGate();
-  window.__tpbusRideReminderFixture = {
-    getCapabilities: async () => ({ version: 1, backgroundTracking: true }),
-    addListener: async (type, fn) => {
-      listeners.set(type, fn);
-      return { remove: async () => listeners.delete(type) };
-    },
-    getOpenedSession: async () => {
-      if (sessionStorage.getItem('reminder-test-open')) await gate;
-      const sessionId = sessionStorage.getItem('reminder-test-open');
-      sessionStorage.removeItem('reminder-test-open');
-      if (sessionId && sessionStorage.getItem('reminder-test-race')) {
-        setTimeout(
-          () => listeners.get('statusChanged')?.({ ...saved().status, sessionId: 'replaced-session', destinationName: 'Replaced stop' }),
-          0,
-        );
-      }
-      return sessionId ? { sessionId } : null;
-    },
-    getStatus: async () => {
-      if (sessionStorage.getItem('reminder-test-race')) {
-        sessionStorage.removeItem('reminder-test-race');
-        await new Promise(resolve => setTimeout(resolve, 50));
-      }
-      return saved()?.status ?? null;
-    },
-    getRouteSnapshot: async ({ sessionId }) => (saved()?.status.sessionId === sessionId ? saved().route : null),
-    openSettings: async () => sessionStorage.setItem('reminder-test-denial-handled', '1'),
-    start: async config => {
-      if (!sessionStorage.getItem('reminder-test-denial-handled')) return { reason: 'permission-notification' };
-      sessionStorage.setItem('reminder-test-config', JSON.stringify({ ...config, route: undefined }));
-      return save(
-        {
-          state: 'tracking',
-          confidence: 'high',
-          lastFixAtMs: Date.now(),
-          nextOccurrence: 1,
-          remainingStops: 2,
-          remainingDistanceM: 410,
-          routeId: config.route.routeId,
-          routeName: config.route.routeName,
-          direction: config.route.direction,
-          sessionId: config.sessionId,
-          expiresAtMs: config.expiresAtMs,
-          destinationOccurrence: config.destinationOccurrence,
-          destinationRevision: 0,
-          destinationName: config.route.stops[config.destinationOccurrence].name,
-          notificationSubmission: 'none',
-        },
-        config.route,
-      );
-    },
-    updateDestination: async request => {
-      const { status, route } = saved();
-      if (status.sessionId !== request.sessionId || status.destinationRevision !== request.destinationRevision)
-        return { reason: 'session-conflict' };
-      return save(
-        {
-          ...status,
-          destinationRevision: 1,
-          destinationOccurrence: request.occurrence,
-          destinationName: route.stops[request.occurrence].name,
-          remainingStops: 1,
-        },
-        route,
-      );
-    },
-    stop: async ({ sessionId }) => {
-      const { status, route } = saved();
-      if (status.sessionId !== sessionId) return { reason: 'session-conflict' };
-      return save({ ...status, state: 'cancelled' }, route);
-    },
-  };
-});
 const page = await context.newPage();
 const errors = [];
 page.on('pageerror', error => errors.push(String(error)));
@@ -121,6 +33,16 @@ const bar = page.locator('#journey-bar');
 const focusKey = () => page.evaluate(() => document.activeElement?.dataset.focusKey);
 const sheet = page.locator('#route-sheet');
 const bell = occurrence => sheet.locator(`.rr-bell[data-occurrence="${occurrence}"]`);
+const sim = (fn, arg) => page.evaluate(fn, arg);
+/** Location fixes along the route, 24 m every 3 s at 8 m/s (as tests/fixtures/ride-reminder-sequence.json), from where the last ended. */
+let along = 20,
+  t = 0;
+const ride = async (fixes = 1, extra = {}) => {
+  let status;
+  for (let i = 0; i < fixes; i++, along += 24, t += 3)
+    status = await sim(fix => window.__tpbusRideSim.fix(fix), { t, alongM: along, speedMps: 8, ...extra });
+  return status;
+};
 const addTestRoute = (open = false) =>
   page.evaluate(
     ({ id, names, positions, stopIds, open }) => {
@@ -137,12 +59,11 @@ const addTestRoute = (open = false) =>
     },
     { id, names, positions, stopIds, open },
   );
-/** After a reload: the test route again, then the pending notification tap (if any). */
+/** After a reload (the simulated session is kept, as a relaunch finds the native one): the test route again. */
 const reload = async () => {
   await page.reload();
   await ready();
   await addTestRoute();
-  await page.evaluate(() => window.__rideFixtureOpen());
 };
 const ready = () => page.waitForFunction(() => window.__tpbus?.index?.routes && !document.getElementById('loading'));
 try {
@@ -177,6 +98,7 @@ try {
   assert.equal(await bell(2).getAttribute('aria-pressed'), 'false');
   await sheet.locator('.rr-inline').getByText('Simulation:', { exact: false }).waitFor();
   // A permission failure shows under the stop with Settings; there is no dialog and no journey bar.
+  await sim(() => window.__tpbusRideSim.refuseStart('permission-notification'));
   await page.mouse.click(bellCenter.x, bellCenter.y);
   const inline = sheet.locator('.rr-inline');
   await inline.getByText('Allow notifications for this app in Settings, so it can alert you', { exact: false }).waitFor();
@@ -190,7 +112,9 @@ try {
   assert.equal(await inline.getByText('Allow notifications', { exact: false }).count(), 0, 'the problem clears');
   await bar.waitFor();
   await bar.locator('.jb-dest').getByText('Original stop', { exact: true }).waitFor();
-  assert.equal(await bar.locator('.jb-head.big').textContent(), '2 stops', 'the stops left, large');
+  // Two fixes along the route and the matcher is tracking: two stops to go, Middle next.
+  assert.deepEqual(await ride(2).then(s => [s.state, s.remainingStops, s.nextOccurrence]), ['tracking', 2, 1]);
+  await bar.locator('.jb-head.big').getByText('2 stops', { exact: true }).waitFor();
   // No ETA from the fixture and no plate: the small row stays, empty, so the bar keeps its height.
   assert.equal(await bar.locator('.jb-meta').count(), 1, 'the small row stays while the ride is in progress');
   assert.equal((await bar.locator('.jb-meta').textContent()).trim(), '', 'no ETA from the fixture and no plate: the small row is empty');
@@ -202,7 +126,7 @@ try {
   const topInset = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--jt')));
   assert.ok(topInset > 40, `the top inset makes room for the bar (--jt ${topInset})`);
   await sheet.locator('.rd-stop[data-occurrence="1"]').getByText('Next stop').waitFor();
-  const config = await page.evaluate(() => JSON.parse(sessionStorage.getItem('reminder-test-config')));
+  const config = await sim(() => window.__tpbusRideSim.starts.at(-1));
   assert.equal(config.alertVia, undefined, 'the decided alert path sends no override');
   // GL-specific: the route stops as GL JS draws them (`view.gl` is the raw GL JS map).
   await page.waitForFunction(() =>
@@ -227,21 +151,27 @@ try {
   await bell(2).click();
   await bar.locator('[data-journey="end"]').waitFor();
 
-  // Another stop on the same ride moves the alert there.
+  // Another stop on the same ride moves the alert there (the runtime takes a change once the new session is tracking).
+  assert.equal((await ride(2)).state, 'tracking');
   await sheet.locator('.rd-stop[data-occurrence="3"]').click();
   await bell(3).click();
   await bar.locator('.jb-dest').getByText('New destination', { exact: true }).waitFor();
-  assert.equal(await bar.locator('.jb-head').textContent(), '1 stop');
   await sheet.locator('.rr-bell[data-occurrence="3"][aria-pressed="true"]').waitFor();
+  const moved = await ride();
+  assert.deepEqual([moved.destinationOccurrence, moved.state], [3, 'tracking']);
+  const stopsLeft = `${moved.remainingStops} stop${moved.remainingStops === 1 ? '' : 's'}`;
+  await bar.locator('.jb-head').getByText(stopsLeft, { exact: true }).waitFor();
 
   // A stale fix never shows a count: the bar says the position is uncertain, with no bus.
-  await page.evaluate(() => window.__rideFixtureEmit({ lastFixAtMs: Date.now() - 20_000 }));
+  await ride(1, { ageMs: 20_000 });
   await bar.locator('.jb-head').getByText('Position uncertain').waitFor();
   assert.equal(await bar.locator('.jl-bus').count(), 0);
   assert.equal(await bar.locator('.jb-route').textContent(), 'Test route', 'without a line, the route number sits before the words');
   assert.equal(await sheet.getByText('Next stop').count(), 0, 'no Next stop tag from stale progress');
-  // The alert: "Get off next" with a dismiss button instead of End.
-  await page.evaluate(() => window.__rideFixtureEmit({ state: 'alerted', alert: 'next', lastFixAtMs: Date.now() }));
+  // The alert, once past the stop before the get-off stop: "Get off next" with a dismiss button instead of End.
+  let alerted;
+  for (let i = 0; i < 20 && alerted?.state !== 'alerted'; i++) alerted = await ride();
+  assert.deepEqual([alerted.state, alerted.alert], ['alerted', 'next']);
   await bar.locator('.jb-head').getByText('Get off next').waitFor();
   await bar.locator('.jl-pulse').waitFor();
   assert.equal(await bar.locator('[data-journey="end"]').count(), 0);
@@ -249,23 +179,23 @@ try {
   await bar.waitFor({ state: 'hidden' });
   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--jt').trim()), '0px');
 
-  // A notification tap (the opened session) shows the route at the get-off stop, even when a stale event races the read.
-  await page.evaluate(() => window.__rideFixtureEmit({ state: 'tracking', alert: undefined, lastFixAtMs: Date.now() }));
-  await page.evaluate(() => {
-    const { status } = JSON.parse(sessionStorage.getItem('reminder-test-session'));
-    sessionStorage.setItem('reminder-test-open', status.sessionId);
-    sessionStorage.setItem('reminder-test-race', '1');
-  });
+  // A new ride to the same stop, kept across reloads. A notification tap that launches the app (the opened session, read at start) shows
+  // the route at the get-off stop, even when a stale event races the read; the slot's read waits until the test route is back.
+  await bell(3).click();
+  await bar.locator('.jb-dest').getByText('New destination', { exact: true }).waitFor();
+  await sim(() => window.__tpbusRideSim.getStatus().then(s => window.__tpbusRideSim.tap(s.sessionId, { race: true, atLaunch: true })));
   await reload();
+  await sim(() => window.__tpbusRideSim.releaseLaunch());
   await bar.locator('.jb-dest').getByText('New destination', { exact: true }).waitFor();
   await sheet.locator('.rd-li.sel[data-occurrence="3"]').waitFor();
-  // A tap for a replaced session opens nothing; the bar still opens the current ride.
-  await page.evaluate(() => {
-    sessionStorage.setItem('reminder-test-open', 'replaced-session');
-    sessionStorage.setItem('reminder-test-race', '1');
-  });
+  // A tap while the app runs (`sessionOpened`) for a replaced session opens nothing; the bar still opens the current ride.
   await reload();
   await bar.locator('.jb-dest').getByText('New destination', { exact: true }).waitFor();
+  assert.equal(await sheet.locator('.rd-li.sel').count(), 0, 'nothing opens without a tap');
+  const reads = await sim(() => window.__tpbusRideSim.reads.status);
+  await sim(() => window.__tpbusRideSim.tap('replaced-session', { race: true }));
+  await page.waitForFunction(before => window.__tpbusRideSim.reads.status > before, reads); // the late status read answered
+  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 50))); // and the page took it
   assert.equal(await sheet.locator('.rd-li.sel').count(), 0, 'a replaced session opens nothing');
   await bar.locator('[data-journey="open"]').click();
   await sheet.locator('.rd-li.sel[data-occurrence="3"]').waitFor();

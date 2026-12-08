@@ -20,3 +20,4 @@ export {
   type SessionFailure,
 } from './session';
 export { ReplayFeeds, ReplayGapError, REPLAY_FETCH_LOG, type ReplayFetch } from './replay-feeds';
+export { SimulatedRideReminder, pointAlong, type SimulatedRideFix } from './ride-reminder';

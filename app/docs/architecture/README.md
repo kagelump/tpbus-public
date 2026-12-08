@@ -127,7 +127,7 @@ ESLint (`eslint.config.js`) restricts `core/`, `presentation/`, `renderer-api/`,
 | --- | --- | --- |
 | ~~`renderers/native-map-host.ts`~~ | ~~`ui/map-kit`, `ui/app-camera`~~ | gone in Phase 0 step 0.8: `renderers/map-kind.ts`, `presentation/app-camera.ts`; ESLint now keeps `ui/` and `renderers/` apart |
 | ~~`ui/map-kit`~~, ~~`ui/debug`~~ | ~~`renderers/native-availability`~~, ~~`renderers/native-experiments`~~ | gone in step 0.8 (the Debug tab takes the native experiments from `main.ts`) |
-| `ui/ride-service-orders.ts` | a whole fetch/cache/parse pipeline | |
+| ~~`ui/ride-service-orders.ts`~~ | ~~a whole fetch/cache/parse pipeline~~ | gone in step 5.1: `services/ride-service-orders.ts`, its downloads through `Deps` (`platform/ride-service-orders.ts` live) |
 | 15 `data/` files | `perf` (its singleton) | |
 | `main.ts` | `maplibre-gl` types | the ride-ahead source and layers |
 

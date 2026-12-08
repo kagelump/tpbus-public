@@ -215,11 +215,11 @@ The runtime:
 
 | Piece | Where | From |
 | --- | --- | --- |
-| `ReminderSession` (non-DOM): connect, reconcile on start/visibility/pageshow/`sessionOpened`, receive with the revision and generation guards, start/stop/update | `services/journey/reminder-session.ts` | `RideReminderUi.connect`, `reconcile`, `receive` |
-| `planReminder(detail, direction, occurrence, evidence, caps)`: draft, service choice or reason; the eligibility logic of `openStart` without the DOM or the network | `core/journey/plan-reminder.ts` | `RideReminderUi.openStart`; also serves the device validation and `scripts/audit-ride-reminders.mjs` |
-| Service-order evidence fetch and cache | `services/ride-service-orders.ts` over `Http` and `KvStore` | `ui/ride-service-orders.ts` |
-| Start dialog, indicator, route-row affordance | `features/journey/reminder-ui.ts` (DOM only) | the rest of `RideReminderUi` |
-| Simulated runtime: `ReminderRuntime` on the TypeScript reference matcher with the native shells' decisions | `core/ride-reminder-sim.ts` today, moving to `sim/` with Phase 0 | `fixtureRideReminder()` with `?ridesim`; its scenario `tests/fixtures/ride-reminder-sequence.json` is the acceptance test the headless controller must pass |
+| `ReminderSession` (non-DOM): connect, reconcile on start/visibility/pageshow/`sessionOpened`, receive with the revision and generation guards, start/stop/update, Undo, the bus plate | `services/reminder-session.ts` (step 5.1; the page's visibility events stay in the UI, which calls `reconcile` and `pageHidden`) | `RideReminderUi.connect`, `reconcile`, `receive` |
+| `planReminder(detail, direction, occurrence, evidence, caps, language)`: draft, service choice or reason; `reminderNeeds` (which evidence to fetch), `reminderOutcome` (start at once or the problem) and `reminderSessionConfig`, without the DOM or the network | `core/plan-reminder.ts` (step 5.1) | `RideReminderUi`'s preflight, bell and start; can also serve the device validation and `scripts/audit-ride-reminders.mjs` |
+| Service-order evidence fetch and cache | `services/ride-service-orders.ts` (step 5.1): `RideServiceOrders` over `KvStore`, `Clock`, `Scheduler` and its downloads (`platform/ride-service-orders.ts` live) | `ui/ride-service-orders.ts` |
+| Start dialog, indicator, route-row affordance | `ui/ride-reminder.ts` (`RideReminderUi`: the DOM and the bell's preflight state) until 5.3 moves it to `features/journey/reminder-ui.ts` | the rest of `RideReminderUi` |
+| Simulated runtime: `ReminderRuntime` on the TypeScript reference matcher with the native shells' decisions, plus test controls (a refused permission, a notification tap, an old fix, a session kept across a reload) | `sim/ride-reminder.ts` (step 5.1) | `fixtureRideReminder()` (`src/app/dev-ride-reminder.ts`) with `?fixture&ridesim`; both reminder flows run on it, and its scenario `tests/fixtures/ride-reminder-sequence.json` is the acceptance test the headless controller must pass (`tests/reminder-session.test.ts` runs it through `ReminderSession`) |
 
 ### Measurement: the three lifecycles and the reminder
 
