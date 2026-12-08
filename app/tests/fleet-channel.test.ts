@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   busBodyHex,
   busLook,
+  busRouteId,
   fleetShows,
   motionKnots,
   nextBusStart,
@@ -287,5 +288,19 @@ describe('pathGeometry', () => {
     expect('shape' in g).toBe(false);
     shape.roadShape = { key: 'r1', token: 't1' };
     expect(pathGeometry(shape).shape).toEqual({ key: 'r1', token: 't1' });
+  });
+});
+
+describe('busRouteId (both maps label and colour a bus by it)', () => {
+  it("is the pattern's route, with any colon in the route id kept", () => {
+    expect(busRouteId(bus())).toBe('307');
+    expect(busRouteId(bus({ pattern: 'ntpc:1234:1' as never }))).toBe('ntpc:1234');
+  });
+  it('an unresolved bus (no pattern) has none, whatever route id the feed gave: no label, the fallback colour', () => {
+    const b = bus({ pattern: null, routeId: '307' });
+    expect(busRouteId(b)).toBe('');
+    const look = busLook(b, screen());
+    expect([look.label, look.colorHex]).toEqual(['', palOf(0).c]);
+    expect(busBodyHex(busRouteId(b), screen().liveryOf)).toBe(palOf(0).c);
   });
 });
