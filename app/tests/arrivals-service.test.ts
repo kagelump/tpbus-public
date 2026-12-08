@@ -155,6 +155,17 @@ describe('ArrivalsService', () => {
     random.mockRestore();
   });
 
+  it("dates an empty result of a composite watch by its scope's city", async () => {
+    const t = new VirtualClock().now();
+    const s = setup(async () => ({ provider: 'p', simulated: false, arrivals: [], sourceUpdatedAt: t, fetchedAt: t }));
+    const scope: ArrivalScope = { routeId: 'ntpc:1', direction: 0 };
+    const w = s.service.watch({ purpose: 'route', fetch: () => s.service.fetch(['R'], scope), scope });
+    w.start();
+    await flushMicrotasks();
+    expect(w.state.get().clocks).toEqual([{ city: 'ntpc', sourceUpdatedAt: t, receivedAt: t, verdict: 'ok' }]);
+    w.stop();
+  });
+
   it('passes one-off requests, prefetch and the connection restore through to the client', async () => {
     const s = setup(async () => ({ provider: 'p', simulated: false, arrivals: [], sourceUpdatedAt: null, fetchedAt: 0 }));
     await s.service.fetch(['A', 'B'], { routeId: 'tpe:1', direction: 1 });

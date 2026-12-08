@@ -384,7 +384,8 @@ const routeArrivals = new RouteArrivalsController({
   geometryOnly: __FIXTURES__ && Q.get('fixture') === 'long', // geometry-only fixture
   online: () => navigator.onLine,
   fetch: (locationIds, scope) => arrivalsService.fetch(locationIds, scope),
-  poller: (fetch, onResult, onError, onState) => arrivalsService.watch({ purpose: 'route', fetch }, { onResult, onError, onState }),
+  poller: (fetch, scope, onResult, onError, onState) =>
+    arrivalsService.watch({ purpose: 'route', fetch, scope }, { onResult, onError, onState }),
   refreshHighlight: () => refreshRouteBusHighlight(),
   updateArrivalCamera: () => routeCamera.updateArrival(),
   canRepaint: () => router.mounted === 'route' && !!route && !document.hidden && routeScreen.cardMotionEpoch === null,

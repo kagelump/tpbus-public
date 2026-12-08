@@ -103,6 +103,7 @@ function setup(o: { online?: boolean; geometryOnly?: boolean; canRepaint?: boole
   let input = false;
   const calls: string[] = [];
   const pollers: FakePoller[] = [];
+  const pollerScopes: ArrivalScope[] = [];
   const fetches: { ids: string[]; scope: ArrivalScope }[] = [];
   let loopFails = false;
   const deps: RouteArrivalsDeps = {
@@ -118,8 +119,9 @@ function setup(o: { online?: boolean; geometryOnly?: boolean; canRepaint?: boole
       }
       return reply(0, 'tpe:S0-1', 'B', 120);
     },
-    poller: (fetch, onResult, onError, onState) => {
+    poller: (fetch, scope, onResult, onError, onState) => {
       const p = new FakePoller(fetch, onResult, onError, onState);
+      pollerScopes.push(scope);
       pollers.push(p);
       return p;
     },
@@ -138,6 +140,7 @@ function setup(o: { online?: boolean; geometryOnly?: boolean; canRepaint?: boole
     clock,
     calls,
     pollers,
+    pollerScopes,
     fetches,
     detail,
     setFrame: (f: RouteFrame | null) => (current = f),
@@ -163,6 +166,11 @@ describe('RouteArrivalsController: the poll', () => {
     expect(t.pollers[0]!.log.at(-1)).toBe('stop');
     expect(t.ctl.current(frame(0))).toBeNull();
     expect(t.ctl.current(frame(1))?.poller).toBe(t.pollers[1]);
+    // Each watch carries its route's own scope, which dates a result with no rows by the route's city.
+    expect(t.pollerScopes).toEqual([
+      { routeId: 'tpe:R1', direction: 0 },
+      { routeId: 'tpe:R1', direction: 1 },
+    ]);
   });
 
   it('the geometry-only fixture and a route with no located stop stop the old poll and start none', () => {
