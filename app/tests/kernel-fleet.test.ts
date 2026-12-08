@@ -6,7 +6,7 @@
 // predictor is the build's (`@tpbus/predictor`) with no models: nothing here reads a predicted position, only what is polled, attached
 // and handed on.
 import { describe, expect, it } from 'vitest';
-import { createKernel, kernelBusUrl, type Kernel } from '../src/app/kernel';
+import { createKernel, EMPTY_BUS_FEED, kernelBusUrl, type Kernel } from '../src/app/kernel';
 import { GPS_POLL_MS } from '../src/core/live-demand';
 import type { Place } from '../src/core/types';
 import type { City } from '../src/ports';
@@ -159,7 +159,7 @@ describe('L3: the fleet per screen', () => {
     k.actions.setShowBuses(true);
     await k.settle();
     expect(k.buses.errors.at(-1)).toMatchObject({ city: 'tpe', feed: 'buses', error: 'Error: upstream 503' });
-    k.http.respond(kernelBusUrl('tpe', 'gps'), { EssentialInfo: { UpdateTime: '' }, BusInfo: [] });
+    k.http.respond(kernelBusUrl('tpe', 'gps'), EMPTY_BUS_FEED);
     const errors = k.buses.errors.length,
       batches = k.buses.batches.length;
     await k.advance(2 * 60_000); // the backoff is bounded
@@ -196,6 +196,17 @@ describe('L3: the journey’s GPS, shared or its own', () => {
     k.actions.setJourneyCity(null);
     expect(k.demand().journey).toBeNull();
     expect(await pollsDuring(k, 4 * GPS_POLL_MS.map)).toBe(4);
+    k.dispose();
+  });
+
+  it('a ride’s city set before the stop data is in starts the journey’s own GPS when it loads, with live buses off', async () => {
+    const k = unloadedFixtureKernel();
+    k.actions.setJourneyCity('tpe');
+    await k.catalog.load();
+    await k.settle();
+    expect(k.fleet.polls('tpe')).toBe(false); // live buses are off: no map poller, the journey's own
+    expect(gpsCalls(k)).toBe(1);
+    expect(await pollsDuring(k, 4 * GPS_POLL_MS.journey)).toBe(4);
     k.dispose();
   });
 
