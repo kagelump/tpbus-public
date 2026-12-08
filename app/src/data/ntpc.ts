@@ -1,6 +1,6 @@
 // New Taipei City bus static data: building its index and joining it to Taipei's. Pure; the rows are downloaded by the feeds registry
 // (data/transit-feeds.ts: the city's own container, ntpcbus, on the Taipei bus-data blob host, GetRoute.gz and GetStop.gz, same format as
-// Taipei's, CORS-open; data.ntpc.gov.tw's stops dataset was truncated on 2026-11-30, issue #282) and built by data/static-index.ts.
+// Taipei's, CORS-open; data.ntpc.gov.tw's stops dataset was truncated on 2026-11-30) and built by data/static-index.ts.
 // The rows are the Taipei raw shapes, run through the same parser under their own id namespace ('ntpc:'). Ids from the two sources never join by number.
 import type { StaticIndex } from '../core/types';
 import { parseBearingFromAddress, distM } from '../core/geo';
@@ -21,7 +21,7 @@ const feed = <T>(rows: T[], updated = ''): Feed<T> => ({ EssentialInfo: { Update
  * Clean the blob's New Taipei rows and derive the location table. Rows with an unusable numeric id are skipped, never guessed.
  * Locations come from the first stop row with coordinates per `stopLocationId`, with the bearing parsed from the address. Do NOT use the
  * blob's GetStopLocation table or the stop rows' own `bearing`/`showLat`/`showLon`: they differ from the published addresses and
- * coordinates in thousands of places, which would change boarding sides and drop saved favourites' `ntpc:L<n>` ids (issue #282).
+ * coordinates in thousands of places, which would change boarding sides and drop saved favourites' `ntpc:L<n>` ids.
  */
 export function adaptNtpc(routes: RawRoute[], stops: RawStop[]): { loc: Feed<RawLoc>; stop: Feed<RawStop>; route: Feed<RawRoute> } {
   const rr: RawRoute[] = [];

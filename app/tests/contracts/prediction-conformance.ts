@@ -1,5 +1,5 @@
 /**
- * The prediction contract's conformance suite (#543 P.6): what every predictor behind `@tpbus/predictor` must do, on synthetic data only.
+ * The prediction contract's conformance suite: what every predictor behind `@tpbus/predictor` must do, on synthetic data only.
  * Public; the private repo runs it on the production predictor too. Accuracy is not checked here, only the contract: lifecycle, clock,
  * ingest gates, honest freshness, well-formed view output, scopes and the next-bus answer's shape.
  */
@@ -113,7 +113,7 @@ export function describePredictorConformance(name: string, factory: PredictorFac
         expect(seen).toHaveLength(1);
       });
 
-      it('a refreshed index replaces the old one: shapes and answers come from the new one (#167)', () => {
+      it('a refreshed index replaces the old one: shapes and answers come from the new one', () => {
         const { pr } = driving(factory);
         const next = syntheticIndex('R2');
         pr.setIndex(next);

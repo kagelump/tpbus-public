@@ -1,5 +1,5 @@
 // Slim GlJsRenderer implementing TPBusRenderer + RendererDiagnostics (Contract §§1, 3, 11).
-// Used by conformance tests and ready for #241 GL JS consumer cutover without letting GL JS dictate native contracts.
+// Used by conformance tests and ready for the GL JS consumer cutover without letting GL JS dictate native contracts.
 import {
   DEFAULT_STYLE_CONFIG,
   RENDERER_PROTOCOL_VERSION,

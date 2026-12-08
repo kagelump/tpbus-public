@@ -1,4 +1,4 @@
-// The transit context's builders (presentation/context-channels.ts) on the production-scale city (#271, step 3.1c): every place of a city
+// The transit context's builders (presentation/context-channels.ts) on the production-scale city (step 3.1c): every place of a city
 // of at least 12,000 boarding sides, where tests/renderer-scale.test.ts drives a few opens through the whole bridge. Cardinalities and the
 // host's scan counters only, never timings (Node timing is not device performance).
 //
@@ -24,7 +24,7 @@ import type { Place } from '../src/core/types';
 const city = productionScaleCity();
 const counters = (): PlaceScanCounters => ({ placeStopBuilds: 0, placeIndexBuilds: 0, placesScanned: 0 });
 
-describe('context builders at production scale (#271)', () => {
+describe('context builders at production scale', () => {
   const built = counters();
   const index = indexPlaces(city.places, built);
   const input = (p: Place | null, o: Partial<PlaceStopsInput> = {}): PlaceStopsInput => ({

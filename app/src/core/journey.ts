@@ -1,4 +1,4 @@
-// Journey mode (#343): what the journey bar shows for a ride reminder, from the native status and its route snapshot. Pure, so the bar
+// Journey mode: what the journey bar shows for a ride reminder, from the native status and its route snapshot. Pure, so the bar
 // and its tests share one reading of the status; the iOS Live Activity mirrors the same rules in RideLiveActivityContent.swift.
 //
 // The visuals carry as few words as possible: the bus carries the route number and the dots show the stops. Every number obeys the
@@ -16,7 +16,7 @@ export const BOARDING_NEAR_M = 80;
 export const BOARDING_FIX_MAX_AGE_MS = 60_000;
 
 /**
- * The boarding stop the rider's own clues give (#343): the stop the route was opened from, when the rider is standing near it and it
+ * The boarding stop the rider's own clues give: the stop the route was opened from, when the rider is standing near it and it
  * comes before the get-off stop. On a route that passes a stop twice, this tells the tracker which pass the ride starts from; without
  * it the tracker places the rider from GPS alone. Returns the displayed occurrence, or undefined when the clues don't agree.
  */

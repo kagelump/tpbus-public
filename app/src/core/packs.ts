@@ -19,7 +19,7 @@ export interface RegionDef {
 export const REGIONS: readonly RegionDef[] = [{ id: 'taipei', sources: ['tpe', 'ntpc'] }];
 export const DEFAULT_REGION: RegionId = 'taipei';
 
-/** A loaded pack's identity: what the catalog was built from, and what a renderer's local dataset must match (#270). */
+/** A loaded pack's identity: what the catalog was built from, and what a renderer's local dataset must match. */
 export interface PackRef {
   region: RegionId;
   /** A published pack's content hash; a pack built on the device (the live-feed refresh) or the bundled seed: `local-<builtAt>`. */

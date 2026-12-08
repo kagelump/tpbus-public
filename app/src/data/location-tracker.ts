@@ -1,9 +1,9 @@
-// One owner of the device location (#118): a single foreground watch, the latest believable fix, and the last-known fix kept between
+// One owner of the device location: a single foreground watch, the latest believable fix, and the last-known fix kept between
 // launches. Launch, the blue dot, ◎ nearby and the stop view's silent refresh all read from it instead of starting their own requests.
 //
 // Launch: when permission is already granted, the saved last-known fix (if recent) shows at once, the watch starts at once, and a quick
 // coarse/cached one-shot runs alongside it; whichever fix arrives is offered to the fix policy (core/fix-policy). When permission is
-// not decided yet, launch does not ask (#343): the first ◎ press asks (the OS prompt is the consent gate), then the watch starts.
+// not decided yet, launch does not ask: the first ◎ press asks (the OS prompt is the consent gate), then the watch starts.
 // The watch stops while the app is in the background; on return, permission is checked again, so a revoked permission clears the
 // saved fix and the dot. Coordinates are never logged or sent anywhere; only states, ages, accuracies and durations are logged.
 import { acceptFix, fixMeets, LAST_FIX_KEY, readLastFix, serializeLastFix, type FixSource, type TrackedFix } from '../core/fix-policy';
@@ -101,7 +101,7 @@ export class LocationTracker {
       this.quick();
       return;
     }
-    // Not decided yet: launch never asks (#343). The first ◎ (a prompting request) or the get-off bell asks, in context; until
+    // Not decided yet: launch never asks. The first ◎ (a prompting request) or the get-off bell asks, in context; until
     // then the map and the zero-state sheet work from the map centre.
     this.log('location: not decided, waiting for ◎');
   }
@@ -149,7 +149,7 @@ export class LocationTracker {
       // ◎ with no watch running (never granted, denied before, or returning from Settings): ask, then follow.
       void this.provider.permission().then(perm => {
         // While the OS prompt is open the rider is deciding, not waiting for a fix: the request's clock stops, and the one-shot (whose
-        // own timeout starts once permission is granted) settles it. Launch no longer asks (#343), so ◎ is where this prompt shows.
+        // own timeout starts once permission is granted) settles it. Launch no longer asks, so ◎ is where this prompt shows.
         if (perm === 'prompt') clearTimeout(timer);
         this.provider.once({ timeoutMs: req.timeoutMs, quick: false }).then(
           f => {

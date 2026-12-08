@@ -1,6 +1,6 @@
 // The device adapters under the location tracker (data/location.ts): watchLocation on the web (navigator.geolocation), on the older
 // Android shell (@capacitor/geolocation) and through the native TPBusLocation service, watchNativeHeading, and the permission reads.
-// Each platform is a fake the test drives: start, fixes, error codes, stop, stopping twice, and a fix or error after stop (#389, #387).
+// Each platform is a fake the test drives: start, fixes, error codes, stop, stopping twice, and a fix or error after stop.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** The platform the module sees: web, the Capacitor Geolocation shell, or the native TPBusLocation service. */

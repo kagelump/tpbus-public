@@ -1,4 +1,4 @@
-// Transport failure modes of the ETA/static fetch (#35 scenario matrix 3a): every one must reject (so the gate backs off and the
+// Transport failure modes of the ETA/static fetch: every one must reject (so the gate backs off and the
 // UI keeps its last rows with an error), never resolve with something that looks like a successful update, and never hang.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { gzipSync } from 'node:zlib';

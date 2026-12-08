@@ -97,7 +97,7 @@ export class TaipeiProvider implements TransitProvider {
     return out;
   }
 
-  /** The device is back online: let both cities download on the next poll instead of waiting out an offline backoff (#35 D5). */
+  /** The device is back online: let both cities download on the next poll instead of waiting out an offline backoff. */
   connectionRestored(): void {
     this.tpeGate.clearBackoff();
     this.ntpcGate.clearBackoff();

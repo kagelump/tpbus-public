@@ -62,7 +62,7 @@ export function cityOfLocations(index: Pick<StaticIndex, 'visitsByLocation'>, lo
 /**
  * The feed clock of each city serving `arrivals` (Taipei first, then New Taipei); with no arrivals, one clock for `city` (the scoped
  * route's, or the one city serving the stop asked for; Taipei's when there is none). `sourceUpdatedAt` is Taipei's clock whenever a
- * Taipei arrival is present, so a side served by both cities needs both (#81); New Taipei's own is `ntpcSourceUpdatedAt`, which a result
+ * Taipei arrival is present, so a side served by both cities needs both; New Taipei's own is `ntpcSourceUpdatedAt`, which a result
  * with no rows must have for its New Taipei clock to be known. A clock that is not a finite number is `null` with the verdict `missing`.
  */
 export function feedClocksOf(r: ArrivalsResult, arrivals: readonly Arrival[] = r.arrivals, city?: City): FeedClock[] {

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { busMode, dotInterval, DOT_MAX_MS, DOT_MIN_MS, DOT_STEP_PX, metersPerPixel, type BusBands } from '../src/ui/bus-bands';
 
-// The hand-over between the canvas overlay and the map layers (PR #99 review, P1): the renderer must change in the same frame the
+// The hand-over between the canvas overlay and the map layers: the renderer must change in the same frame the
 // camera crosses a band (or `?nooverlay` is set), so a screen-space dot can never be left on screen by a band that no longer owns it.
 const B: BusBands = { min: 12, mid: 15.5 };
 const mode = (z: number, fleet = true, overlayOff = false) => busMode(z, fleet, overlayOff, B);
@@ -36,7 +36,7 @@ describe('bus renderer hand-over', () => {
   });
 });
 
-// Far-zoom cadence (PR #101 review, P2): stepping straight from 12 fps to 1 fps at `busMidZoom` made a bus at z15.25 jump ~3 px per update.
+// Far-zoom cadence: stepping straight from 12 fps to 1 fps at `busMidZoom` made a bus at z15.25 jump ~3 px per update.
 // The interval is now sized from how far a fast bus actually travels on screen, so the hand-over at the band edge is a small step.
 describe('far-zoom refresh interval', () => {
   const TAIPEI = 25.03;

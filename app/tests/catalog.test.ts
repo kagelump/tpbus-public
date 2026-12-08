@@ -40,7 +40,7 @@ describe('buildCatalog', () => {
     expect(next.places).not.toBe(c.places);
   });
 
-  it('holds nothing of the previous state (#167: a refreshed index must not pin the old one)', () => {
+  it('holds nothing of the previous state (a refreshed index must not pin the old one)', () => {
     const first = buildCatalog(index());
     const next = buildCatalog(index());
     for (const p of next.places) expect(first.places).not.toContain(p);

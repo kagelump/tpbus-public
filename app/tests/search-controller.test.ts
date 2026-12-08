@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The first controller test on a DOM (happy-dom): ui/ controllers extracted from main.ts take their elements and callbacks through
-// a Deps interface, so they can be driven here without the app or a map (#333).
+// a Deps interface, so they can be driven here without the app or a map.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

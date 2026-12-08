@@ -26,7 +26,7 @@ const EMPTY = { type: 'FeatureCollection', features: [] } as GeoJSON.FeatureColl
 /**
  * Context a dot can be in (feature-state `ctx`): 0 default, 2 nearby, 3 on the open route, 4 search match, 5 sibling side of the open place,
  * 6 not drawn here (the open stop's DOM callout, or a route stop the rt-* overlay paints), 7 a starred side and 8 the side of the
- * zero-state carousel card in view (#328: on the free map only, in their own colour, without dimming the other stops).
+ * zero-state carousel card in view (on the free map only, in their own colour, without dimming the other stops).
  */
 export interface StopContext {
   route: Set<string> | null;

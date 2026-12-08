@@ -96,7 +96,7 @@ describe('combineEta', () => {
     expect(again.fromReuse).toBe(true);
   });
 
-  describe('one city failing at a stop served by both (#35 D2)', () => {
+  describe('one city failing at a stop served by both', () => {
     /** A gate whose next download fails when `down` is set. */
     const flaky = <T>(value: () => T, now: () => number) => {
       const state = { down: false };

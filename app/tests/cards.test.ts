@@ -37,7 +37,7 @@ const render = (arrivals: Arrival[], entries: DepartedEntry[], lang: Lang = 'zh-
   return renderCardsHtml(presentLocation({ result: r, locationId: 'L1', now: t0 + 1000, lang, departures }), lang);
 };
 
-describe('departed card markup (issue #39)', () => {
+describe('departed card markup', () => {
   it('renders a neutral departed card with the next-bus line, in both languages', () => {
     const zh = render([a({})], [entry('k')]);
     expect(zh).toContain('class="bus departed"');

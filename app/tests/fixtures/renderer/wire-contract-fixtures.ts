@@ -1,4 +1,4 @@
-// Native wire contract fixtures (#392), beside the value snapshots in renderer-wire-fixtures.test.ts: the exact payloads NativeRendererClient sends to a native renderer, one file per message in
+// Native wire contract fixtures, beside the value snapshots in renderer-wire-fixtures.test.ts: the exact payloads NativeRendererClient sends to a native renderer, one file per message in
 // tests/fixtures/renderer/wire-contract/. The TypeScript test (tests/renderer-wire-contract.test.ts) keeps the files equal to what the encoder
 // writes; the Swift (BusOverlay WireContractTests) and Kotlin (RendererWireContractTest) tests decode the same files through their own
 // readers and fail on a key they neither read nor list as ignored. A payload change one side does not understand fails presubmit.
@@ -74,7 +74,7 @@ export const styleConfig: RendererStyleConfig = {
   },
 };
 
-/** The stop view with a boarding side selected: what a stop open sends (#272/#273 split this into channels). */
+/** The stop view with a boarding side selected: what a stop open sends (now split into channels). */
 export const stopContext: TransitContext = {
   routes: [
     {

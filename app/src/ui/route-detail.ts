@@ -366,7 +366,7 @@ export function renderRouteLoadingHtml(badge: string | undefined, lang: Lang): s
 const hasFetchedAt = (arrivals: RouteSheetArrivals | null): arrivals is RouteSheetArrivals & { fetchedAt: number } =>
   !!arrivals && arrivals.fetchedAt !== undefined && Number.isFinite(arrivals.fetchedAt);
 /**
- * The failure note (#265), worded like the stop sheet: with kept rows it says how long ago they were fetched; otherwise that arrival
+ * The failure note, worded like the stop sheet: with kept rows it says how long ago they were fetched; otherwise that arrival
  * times could not be updated. Either way it counts down to the automatic retry. Only the first part is a live region, so the
  * 10 s display tick does not re-announce the countdown.
  */
@@ -388,7 +388,7 @@ const arrivalFallback = (
       : '';
   return `<p class="rd-note rd-fallback"><span role="status">${esc(head)}</span> · <span class="rd-retry-countdown">${esc(retryCountdownText(retryAt, now, lang))}</span>${retry}</p>`;
 };
-/** Only the loop request failed (#265): its rows are kept with their own clocks, or there are none; never silently dropped. */
+/** Only the loop request failed: its rows are kept with their own clocks, or there are none; never silently dropped. */
 const loopFailureNotice = (dir: RouteDirectionDetail, arrivals: RouteSheetArrivals | null, now: number, lang: Lang): string => {
   if (!dir.loop || !arrivals?.loopFailed) return '';
   const fetchedAt = arrivals.loopFetchedAt;

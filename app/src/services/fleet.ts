@@ -1,7 +1,7 @@
 // services/fleet: the page's one owner of live buses' mechanics (Phase 2 step 2.2a, docs/architecture/migration-plan.md): the bus
 // predictor (made on first need by the build's PredictorFactory, then handed each new index and the road shapes; it loads its own models
 // in `prepare`), the cities' GPS pollers, and the FleetView the map draws with its subscription. It sees the predictor only through the
-// prediction contract (core/prediction/contract, #543).
+// prediction contract (core/prediction/contract).
 //
 // What to poll is core/live-demand's to say (step 4.6): `setDemand` applies its fleet demand (the cities, the scope and the GPS poll
 // period of its purpose), `syncJourney` its journey GPS (`FleetDeps.journey`), and `wantStopEvents` its A2 need. main.ts attaches the
@@ -263,7 +263,7 @@ export class FleetService {
     } else if (this.pr.index !== deps.index()) this.pr.setIndex(deps.index());
     return this.pr;
   }
-  /** A new index: an existing predictor takes it even with buses off, so it stops pinning the old one (#167). */
+  /** A new index: an existing predictor takes it even with buses off, so it stops pinning the old one. */
   syncIndex(): void {
     if (this.pr && this.pr.index !== this.deps.index()) this.pr.setIndex(this.deps.index());
   }

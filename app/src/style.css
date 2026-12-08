@@ -1,5 +1,5 @@
 :root {
-  /* Journey bar (#343): its height when it sits at the top (--jt) or the bottom (--jb); the top inset everything else keeps clear of. */
+  /* Journey bar: its height when it sits at the top (--jt) or the bottom (--jb); the top inset everything else keeps clear of. */
   --jt: 0px;
   --jb: 0px;
   --safe-top: calc(env(safe-area-inset-top, 0px) + var(--jt));
@@ -100,7 +100,7 @@ html.native-map #map {
     animation: none;
   }
 }
-/* No stop data at cold start (#262, ui/startup-error.ts): above the splash, which may still be up. */
+/* No stop data at cold start (ui/startup-error.ts): above the splash, which may still be up. */
 #startup-error {
   position: fixed;
   inset: 0;
@@ -879,7 +879,7 @@ body.riding.ride-search #q-back {
 .bus.soon .dest {
   color: #fff;
 }
-/* Inferred recently departed bus (#39): neutral, outlined, no accent colour, no animation. Same card size so the strip does not reflow. */
+/* Inferred recently departed bus: neutral, outlined, no accent colour, no animation. Same card size so the strip does not reflow. */
 .bus.departed {
   background: transparent;
   border-style: dashed;
@@ -1042,7 +1042,7 @@ body.riding.ride-search #q-back {
 }
 .maplibregl-ctrl-bottom-left,
 .maplibregl-ctrl-bottom-right {
-  margin-bottom: var(--home-h, 0px); /* the attribution stays above the zero-state sheet (#328) */
+  margin-bottom: var(--home-h, 0px); /* the attribution stays above the zero-state sheet */
 }
 @media (prefers-reduced-motion: reduce) {
   * {
@@ -1491,7 +1491,7 @@ button.bus.soon:focus-visible {
   outline-color: #fff;
 }
 
-/* Route map overlay (issue #45): approximation caption follows the sheet edge; only context/selected name pills. */
+/* Route map overlay: approximation caption follows the sheet edge; only context/selected name pills. */
 /* Rides just above the route sheet (main.ts sets bottom, and right in the side-sheet layout). */
 #route-recenter {
   position: fixed;
@@ -2249,7 +2249,7 @@ button.bus.soon:focus-visible {
   background: #fff;
   color: #71380f;
 }
-/* Journey mode (#343): a plain bell turns the get-off alert on and off; outline when off, filled when on. */
+/* Journey mode: a plain bell turns the get-off alert on and off; outline when off, filled when on. */
 .rr-bell {
   width: 44px;
   min-height: 44px;
@@ -2644,7 +2644,7 @@ button.bus.soon:focus-visible {
 
 /* Home stop: one saved physical boarding side; the star sets or clears it. */
 #savestop {
-  width: 44px; /* a 44 px target like the rest of the title row (#10, #385) */
+  width: 44px; /* a 44 px target like the rest of the title row */
   height: 44px;
   padding: 0;
   font-size: 23px;
@@ -3882,7 +3882,7 @@ body.riding #route-sheet .rd-truth {
   display: none;
 }
 
-/* Journey bar (#343): the current ride on every screen, at the top (decided) or above the bottom edge (review variant). Its height is
+/* Journey bar: the current ride on every screen, at the top (decided) or above the bottom edge (review variant). Its height is
    published as --jt / --jb so the search bar, sheets and map padding keep clear of it. */
 #journey-bar {
   position: fixed;
@@ -4127,7 +4127,7 @@ body.jb-bottom #home {
   height: 16px;
 }
 
-/* Zero-state sheet on the free map (#328): a carousel of boarding sides at peek, the nearby list at mid, 附近 | 收藏 | 最近 at full.
+/* Zero-state sheet on the free map: a carousel of boarding sides at peek, the nearby list at mid, 附近 | 收藏 | 最近 at full.
    The element is full height and translated down (main.ts/HomeDrawer), so a drag never re-lays out its content. */
 #home {
   position: fixed;
@@ -4504,7 +4504,7 @@ body.jb-bottom #home {
   font-size: 11px;
   text-align: center;
 }
-/* The stop data could not be updated (#453): a quiet line above the note, in the sheet's own words. */
+/* The stop data could not be updated: a quiet line above the note, in the sheet's own words. */
 .home-stale {
   font-size: 12px;
   color: var(--sub);
@@ -4544,7 +4544,7 @@ body.jb-bottom #home {
   display: block;
 }
 
-/* ---- Bus route keypad (#329; ui/route-keypad.ts draws it, ui/route-keypad-controller.ts shows it while the search box has focus).
+/* ---- Bus route keypad (ui/route-keypad.ts draws it, ui/route-keypad-controller.ts shows it while the search box has focus).
    A fixed-height panel at the bottom: the 幹線 picker and 更多 open in the same footprint, so nothing under it moves. Keys are at least
    44px; colour on the prefix keys is a hint only (every key has its text). */
 #q-keys {

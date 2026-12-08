@@ -2,7 +2,7 @@ import { tr, type Lang } from '../core/i18n';
 import type { CollectionSignal } from '../measurement/choices';
 
 /**
- * The real "Share usage and diagnostics" switch in About (#432, #502). Rendered only where turning it on has an effect, and it
+ * The real "Share usage and diagnostics" switch in About. Rendered only where turning it on has an effect, and it
  * describes only the signals this build would send (`offered`).
  */
 export function renderSharingChoice(lang: Lang, on: boolean, offered: readonly CollectionSignal[]): string {

@@ -1,4 +1,4 @@
-// Recently opened boarding sides and routes for the zero-state sheet's 最近 tab (#328). Newest first, capped, kept on the device only:
+// Recently opened boarding sides and routes for the zero-state sheet's 最近 tab. Newest first, capped, kept on the device only:
 // never synced or sent. Ids are source ids (a boarding side's StopLocation.id, a route's id), never names.
 import type { Direction, Id } from './types';
 

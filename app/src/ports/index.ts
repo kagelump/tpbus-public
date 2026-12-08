@@ -95,7 +95,7 @@ export interface DataWorkerPort {
   /** Stop it for good (`Worker.terminate`); a restart replaces it with a fresh one. */
   terminate?(): void;
 }
-/** Starts a data worker, so a dead one can be replaced (#261) or one run in-process. */
+/** Starts a data worker, so a dead one can be replaced or one run in-process. */
 export interface WorkerHost {
   start(): DataWorkerPort;
 }

@@ -17,7 +17,7 @@ export function clocksUnchanged(prev: (number | null)[] | null, cur: (number | n
   return !!prev && !!cur && prev.length === cur.length && cur.every((c, i) => c !== null && c === prev[i]);
 }
 /**
- * When to fetch next: ~65 s after the source clock (the feeds publish a new clock every 30 s or faster, issue #15, so polling ~65 s after it keeps one request about a minute; 65 s is a data and quota choice), never sooner than 20 s; retry sooner if no clock
+ * When to fetch next: ~65 s after the source clock (the feeds publish a new clock every 30 s or faster, so polling ~65 s after it keeps one request about a minute; 65 s is a data and quota choice), never sooner than 20 s; retry sooner if no clock
  * moved, and almost at once if the result was built before one of its feeds had arrived (`sourcePending`). At a stop served by both cities either feed moving is a change, and the schedule follows Taipei's clock when it moved (the cadence
  * these stops always had), New Taipei's when only it moved, so a clock that stands still (a New Taipei snapshot whose estimates did not
  * change, a stalled feed) never pulls polling onto the 20 s floor.
@@ -160,7 +160,7 @@ export class Poller {
     return 'started';
   }
   /**
-   * Connectivity came back (#35 D5): poll now instead of waiting out a backoff earned while offline. Like refresh() it never
+   * Connectivity came back: poll now instead of waiting out a backoff earned while offline. Like refresh() it never
    * overlaps an in-flight request and does nothing while stopped, paused or hidden; unlike it, it clears this poller's own backoff
    * deadline. The failure count stays, so if the feed is still down the next backoff is longer, not reset. The worker gate's
    * backoff must be cleared first (DataClient.connectionRestored), or this poll just gets the gate's BackoffError back.

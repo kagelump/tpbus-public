@@ -1,4 +1,4 @@
-// A production-scale city for renderer bridge measurements (#271): at least 12,000 boarding sides, deterministic from a seed.
+// A production-scale city for renderer bridge measurements: at least 12,000 boarding sides, deterministic from a seed.
 //
 // Synthetic, not derived from the bundled catalog, so the gates do not move when the seed is rebuilt. Its shape is calibrated against
 // the bundled stop catalog (ios/App/App/stop-catalog.json, 2026-12: 11,609 sides in 6,604 places):

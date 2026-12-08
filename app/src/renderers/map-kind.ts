@@ -1,5 +1,5 @@
 // Renderer selection at startup: an installed native TPBusRenderer backend runs directly (zero maplibre-gl loaded); web, shipping
-// Android and browser E2E run MapLibre GL JS until the #241 cutover. Moved here from ui/map-kit.ts (refactor step 0.8) so renderers/
+// Android and browser E2E run MapLibre GL JS until the GL JS cutover. Moved here from ui/map-kit.ts (refactor step 0.8) so renderers/
 // and ui/ no longer import each other; the composition root (src/app/) takes it over when it exists.
 import { isNativeAndroidRendererAvailable, isNativeIOSRendererAvailable } from './native-availability';
 
