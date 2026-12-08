@@ -161,7 +161,7 @@ import { loadWithRetry } from './ui/startup-error';
 import { RecentsStore } from './core/recents';
 import { HOME_COARSE_M, MARK_ACTIVE_COLOR, panToShow, visibleCentre } from './core/zero-state';
 import { MapIntentStore, type StopLayersIntent } from './presentation/map-intent';
-import { CameraDirector, EVERY_AXIS, sceneAnchor, sceneFit } from './presentation/camera-director';
+import { CameraDirector, EVERY_AXIS, sceneAnchor, sceneFit, sceneOpen } from './presentation/camera-director';
 import {
   focusControl,
   focusQuietly,
@@ -261,6 +261,7 @@ const data = new DataClient(),
    */
   cameraDirector = new CameraDirector({
     port: () => cameraPort,
+    log: (message, data) => console.warn(message, data),
   }),
   /** The sheets' geometry (shell/layout, steps 1.7a–1.7c): one copy, which screens configure and the controller frames with, and the
    *  free map's visible band. The DOM is measured here. */
@@ -287,7 +288,6 @@ const data = new DataClient(),
   cameraPort = new SceneCameraPort({
     host: hostCameraPort,
     scene: ctl,
-    liveCamera: () => adapter.camera(),
     gestures: adapter,
   });
 /**
@@ -2272,14 +2272,7 @@ function applyStopFrame(frame: StopFrame, reason: 'navigate' | 'back' | 'close' 
     if (!onMapScreen(p.lon, p.lat)) jumpToStop([p.lon, p.lat]);
     if (stopDetent(frame.detent) === 'half') prepareSheetSlide(homeTop || drawerHeight(1, layoutModel.sizes()));
     else endSheetSlide();
-    void cameraDirector.request({
-      source: 'selection',
-      owns: EVERY_AXIS,
-      target,
-      scene: { kind: 'open' },
-      animation: 'ease',
-      durationMs: 520,
-    });
+    void cameraDirector.request(sceneOpen('selection', target));
     ctl.free = { ...frame.freeCamera };
     if (stopDetent(frame.detent) !== 'half') ctl.settle(progressOf(stopDetent(frame.detent)), 240);
     startSheetSlide();
@@ -2608,7 +2601,7 @@ function selectLocation(id: string) {
   syncSaveButton();
   noteRecent();
   mapIntent.writeStop({ sides: { locations: place.locations, selectedId: id, labels: locLabels() } });
-  void cameraDirector.request(sceneAnchor('selection', stopTarget(place, id), 320));
+  void cameraDirector.request(sceneAnchor('selection', stopTarget(place, id)));
 }
 /** After a list/dialog choice opens a stop, put keyboard focus on the selected boarding side. The sheet
  *  starts in peek mode while its opening animation runs, so retry briefly until the tabs are laid out. */
@@ -3351,7 +3344,6 @@ function routeLayout(): RouteLayout {
     width: innerWidth,
     height: innerHeight,
     band: layoutModel.routeBand(),
-    sideLeft: routeSideSheetLeft(),
     sizes: routeRouteSizes(),
     journeyBottom: journeyBottomPx(),
   };
@@ -4558,7 +4550,7 @@ compass.addEventListener('click', () => {
 });
 /** Re-aim the stop camera (resize). */
 function retarget() {
-  if (place) void cameraDirector.request(sceneAnchor('layout', stopTarget(place, selLoc), 320));
+  if (place) void cameraDirector.request(sceneAnchor('layout', stopTarget(place, selLoc)));
   updateCompass();
 }
 // ---- location: asked for at launch and followed while the app is in front, so the dot is always on the map when we have access.

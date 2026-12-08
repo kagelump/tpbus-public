@@ -40,7 +40,6 @@ function fakes() {
   const port = new SceneCameraPort({
     host,
     scene,
-    liveCamera: () => LIVE,
     gestures: { stopRouteMotion: () => void log.push('endGesture') },
   });
   return { port, director: new CameraDirector({ port: () => port }), log, hostMoves, calls };
@@ -62,10 +61,10 @@ describe('SceneCameraPort: where each move goes', () => {
     expect(calls).toEqual([]);
   });
 
-  it('a scene fit eases the controller from its start, else from the live camera; instant is 0 ms', () => {
+  it('a scene fit eases the controller from its start; instant is 0 ms', () => {
     const { director, hostMoves, calls } = fakes();
     void director.request(sceneFit('route', A, B, 450));
-    void director.request(sceneFit('arrival', undefined, B, 450));
+    void director.request(sceneFit('arrival', LIVE, B, 450));
     void director.request(sceneFit('restore', A, B, 0));
     expect(calls).toEqual([
       ['ease', A, B, 450],
@@ -137,7 +136,7 @@ afterEach(() => {
 function scene(native = false) {
   let live: Camera = { ...LIVE };
   const applied: Camera[] = [];
-  const commands: { frame: SceneFrame; ms: number; onEnd: (o?: CameraOutcome) => void }[] = [];
+  const commands: { frame: SceneFrame; ms: number; onEnd: (o: CameraOutcome) => void }[] = [];
   let nativeStops = 0;
   const host: SceneMapHost = {
     apply: f => {
@@ -150,7 +149,7 @@ function scene(native = false) {
     setMarchPaused() {},
     ...(native
       ? {
-          animateCamera: (frame: SceneFrame, ms: number, onEnd: (o?: CameraOutcome) => void) => void commands.push({ frame, ms, onEnd }),
+          animateCamera: (frame: SceneFrame, ms: number, onEnd: (o: CameraOutcome) => void) => void commands.push({ frame, ms, onEnd }),
           stopCamera: () => void nativeStops++,
         }
       : {}),
@@ -162,7 +161,7 @@ function scene(native = false) {
   ctl.hasPlace = true;
   ctl.setRoutePadding({ top: 112, left: 24, right: 24, bottomExtra: 24 });
   const hostPort: CameraHostPort = { moveCamera: () => Promise.resolve('completed'), stopCamera() {} };
-  const port = new SceneCameraPort({ host: hostPort, scene: ctl, liveCamera: () => live, gestures: { stopRouteMotion() {} } });
+  const port = new SceneCameraPort({ host: hostPort, scene: ctl, gestures: { stopRouteMotion() {} } });
   return { ctl, director: new CameraDirector({ port: () => port }), applied, commands, nativeStops: () => nativeStops };
 }
 
@@ -194,7 +193,7 @@ describe('SceneController as the scene animator', () => {
 
   it('GL JS: an instant fit lands at once; an anchor moves the stop camera only', async () => {
     const { ctl, director, applied } = scene();
-    expect(await director.request(sceneFit('restore', undefined, B, 0))).toBe('completed');
+    expect(await director.request(sceneFit('restore', A, B, 0))).toBe('completed');
     expect(applied.at(-1)).toEqual(B);
     ctl.free = { ...A, center: [A.center[0], A.center[1]] };
     const anchored = director.request(sceneAnchor('selection', A, 320));
@@ -224,7 +223,7 @@ describe('SceneController as the scene animator', () => {
     expect(ctl.isCameraMoving()).toBe(false);
     expect(await done).toBe('interrupted');
     const next = director.request(sceneFit('route', B, A, 450));
-    commands[1]!.onEnd();
+    commands[1]!.onEnd('completed');
     expect(await next).toBe('completed');
   });
 
@@ -233,7 +232,7 @@ describe('SceneController as the scene animator', () => {
     const first = director.request(sceneAnchor('selection', A, 320));
     const second = director.request(sceneFit('route', A, B, 450));
     expect(commands).toHaveLength(2);
-    commands[0]!.onEnd(); // stale: the second replaced it
+    commands[0]!.onEnd('completed'); // stale: the second replaced it
     director.stop('scene');
     expect(nativeStops()).toBe(1);
     expect(await first).toBe('superseded');

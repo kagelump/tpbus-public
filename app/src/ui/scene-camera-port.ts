@@ -4,6 +4,7 @@
 // `animateCamera` command on native, either way keeping `ctl.stop`/`ctl.free` (what the sheet frames at every detent) true. The move goes
 // where it went before: the port routes on the move's kind, never on whether a place is open (the compass on a route is a map move).
 import type { Camera } from '../core/scene';
+import { copyCamera } from '../core/navigation';
 import type { CameraHostPort, CameraMove, CameraOutcome, CameraStopScope } from '../presentation/camera-director';
 
 /** What the port uses of SceneController. */
@@ -22,13 +23,9 @@ export interface SceneCameraPortDeps {
   /** The host's own port: GL's over the adapter's map, or the native host. */
   host: CameraHostPort;
   scene: SceneAnimator;
-  /** The live camera: where a fit's tween starts unless the move says otherwise. */
-  liveCamera(): Camera;
   /** The map host: `stopRouteMotion` ends the map's motion and a route gesture with it, as the app's own (MapAdapter, NativeMapHost). */
   gestures: { stopRouteMotion(): void };
 }
-
-const copy = (c: Camera): Camera => ({ center: [c.center[0], c.center[1]], zoom: c.zoom, pitch: c.pitch, bearing: c.bearing });
 
 export class SceneCameraPort implements CameraHostPort {
   constructor(private readonly d: SceneCameraPortDeps) {}
@@ -36,12 +33,12 @@ export class SceneCameraPort implements CameraHostPort {
   moveCamera(m: CameraMove): Promise<CameraOutcome> {
     const scene = m.scene;
     if (!scene) return this.d.host.moveCamera(m);
-    // The director passes a scene move only with every axis owned.
-    const to = copy(m.target as Camera);
+    // The director passes a scene move only with every axis owned, its target already a copy (ownedTarget).
+    const to = m.target as Camera;
     const ms = m.durationMs ?? 0;
-    if (scene.kind === 'fit') return this.d.scene.easeCameraFrom(scene.from ? copy(scene.from) : this.d.liveCamera(), to, ms);
+    if (scene.kind === 'fit') return this.d.scene.easeCameraFrom(copyCamera(scene.from), to, ms);
     if (scene.kind === 'anchor') return this.d.scene.moveTarget(to, ms);
-    this.d.scene.enterStop(to, scene.free ? copy(scene.free) : undefined, ms);
+    this.d.scene.enterStop(to, scene.free ? copyCamera(scene.free) : undefined, ms);
     return Promise.resolve('completed');
   }
 

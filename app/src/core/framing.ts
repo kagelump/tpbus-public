@@ -24,6 +24,12 @@ export interface RouteBand {
   right: number;
   bottomExtra?: number;
   bottomBase?: number | null;
+  /**
+   * Short landscape: the map column left of the side sheet, in its own coordinates, as the route fits work in it (features/route's
+   * `routeFitViewport`): its width (the side sheet's left edge) and its right inset. Absent with the sheet below. Framing reads the page's
+   * `right` instead.
+   */
+  column?: { width: number; right: number };
 }
 
 /**

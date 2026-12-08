@@ -31,18 +31,27 @@ export type CameraIntentSource =
  * keeps `ctl.stop`/`ctl.free` true and frames them in the sheet's band, on both hosts (GL JS: its per-frame tween; native: one
  * `animateCamera` command). A scene move owns every axis.
  * - `fit`: a route fit (entry, refit, arrival, ◎ on a route, the selected stop, a reassert): the stop and the free (peek) camera both, so
- *   every detent shows it. `from`: where GL's tween starts (by default the live camera; native animates from where the camera is). A ride
- *   owning the camera ignores it (`rejected`).
+ *   every detent shows it. `from`: where GL's tween starts (native animates from where the camera is). A ride owning the camera ignores it
+ *   (`rejected`).
  * - `anchor`: the stop view's camera alone (a side or tab, a resize). It tweens even while the sheet moves.
  * - `open`: a place opened: the sheet rises into the stop view at the target in one settle of the ease's duration (an ease only). `free`
  *   seeds the peek camera; by default the camera the map shows, when that is the plain map's.
+ *
+ * A scene move's target is passed on as given, as the controller's calls took it before (an owned axis must be there, but a non-finite
+ * value is not refused), so an opening always opens. An exception from the controller reaches the caller, as before.
  */
-export type SceneMove = { kind: 'fit'; from?: Camera } | { kind: 'anchor' } | { kind: 'open'; free?: Camera };
+export type SceneMove = { kind: 'fit'; from: Camera } | { kind: 'anchor' } | { kind: 'open'; free?: Camera };
+
+/** How long a place takes to open (the sheet's settle into the stop view) and a stop anchor's tween, by default. */
+export const SCENE_OPEN_MS = 520;
+export const SCENE_ANCHOR_MS = 320;
 
 /**
  * What `stop` ends. `map`: the map's own animation (an ease the port started, a gesture's inertia). `gesture`: the same, and a route
  * gesture with it, as the app's own: its `moveend` never reads as the person's pan (a direction switch, ◎ or the recenter button ending
- * the inertia of a fling). `scene`: a scene fit's tween (SceneController's), not the map.
+ * the inertia of a fling). `scene`: the scene's camera transition, not the map's own motion. On GL JS that is a scene fit's tween only
+ * (an anchor's tween runs on); on native it is whichever scene transition is running (a fit, an anchor, an opening's or a settle's
+ * camera), the one native command they share. Both as `cancelCameraAnimation` always did.
  */
 export type CameraStopScope = 'map' | 'gesture' | 'scene';
 
@@ -94,18 +103,18 @@ export interface CameraHostPort {
   stopCamera(scope?: CameraStopScope): void;
 }
 
-/** A scene fit (`SceneMove` `fit`): the open place's stop and peek cameras from `from` (the live camera when undefined) to `to` over `ms` (0: at once). */
-export function sceneFit(source: CameraIntentSource, from: Camera | undefined, to: Camera, ms: number): CameraIntent {
+/** A scene fit (`SceneMove` `fit`): the open place's stop and peek cameras from `from` to `to` over `ms` (0: at once). */
+export function sceneFit(source: CameraIntentSource, from: Camera, to: Camera, ms: number): CameraIntent {
   return {
     source,
     owns: EVERY_AXIS,
     target: to,
-    scene: from ? { kind: 'fit', from } : { kind: 'fit' },
+    scene: { kind: 'fit', from },
     ...(ms > 0 ? { animation: 'ease' as const, durationMs: ms } : { animation: 'instant' as const }),
   };
 }
 /** A scene anchor (`SceneMove` `anchor`): the stop view's camera to `to` over `ms` (0: at once). */
-export function sceneAnchor(source: CameraIntentSource, to: Camera, ms: number): CameraIntent {
+export function sceneAnchor(source: CameraIntentSource, to: Camera, ms = SCENE_ANCHOR_MS): CameraIntent {
   return {
     source,
     owns: EVERY_AXIS,
@@ -115,18 +124,33 @@ export function sceneAnchor(source: CameraIntentSource, to: Camera, ms: number):
   };
 }
 
+/** A scene opening (`SceneMove` `open`): the place opens at `target` in a settle of `ms`; `free` seeds the peek camera. */
+export function sceneOpen(source: CameraIntentSource, target: Camera, free?: Camera, ms = SCENE_OPEN_MS): CameraIntent {
+  return {
+    source,
+    owns: EVERY_AXIS,
+    target,
+    scene: free ? { kind: 'open', free } : { kind: 'open' },
+    animation: 'ease',
+    durationMs: ms,
+  };
+}
+
 const AXIS_KEYS: Record<CameraAxis, keyof Camera> = { center: 'center', zoom: 'zoom', bearing: 'bearing', tilt: 'pitch' };
 
-/** The owned axes of `target`, or null when an owned axis has no value. */
-export function ownedTarget(owns: readonly CameraAxis[], target: Partial<Camera>): Partial<Camera> | null {
+/**
+ * The owned axes of `target` (the centre copied), or null when an owned axis has no value. `finite` (map moves): a non-finite value counts
+ * as none too.
+ */
+export function ownedTarget(owns: readonly CameraAxis[], target: Partial<Camera>, finite = true): Partial<Camera> | null {
   const out: Partial<Camera> = {};
   for (const axis of owns) {
     const key = AXIS_KEYS[axis];
     const v = target[key];
-    if (v === undefined || (typeof v === 'number' && !Number.isFinite(v))) return null;
+    if (v === undefined || (finite && typeof v === 'number' && !Number.isFinite(v))) return null;
     if (key === 'center') {
       const c = v as Camera['center'];
-      if (!Number.isFinite(c[0]) || !Number.isFinite(c[1])) return null;
+      if (finite && (!Number.isFinite(c[0]) || !Number.isFinite(c[1]))) return null;
       out.center = [c[0], c[1]];
     } else out[key as 'zoom' | 'pitch' | 'bearing'] = v as number;
   }
@@ -136,13 +160,17 @@ export function ownedTarget(owns: readonly CameraAxis[], target: Partial<Camera>
 export interface CameraDirectorDeps {
   /** The map host's port, or null before there is one (the request is rejected). */
   port(): CameraHostPort | null;
+  /** A request that went wrong: a rejected scene move, or a map move the port threw on (the app's console). */
+  log?(message: string, data?: unknown): void;
 }
 
 export class CameraDirector {
   /**
    * The latest request still waiting for its outcome: a newer request supersedes it (bookkeeping only: the move it replaced is not
-   * stopped), and a `stop` of its scope interrupts it (`stoppedBy`: a map move by `map` or `gesture`, a scene fit by `scene`; a scene
-   * anchor or open by none, since the sheet's own motion ends them).
+   * stopped, as before the director: a map ease such as the compass on a route runs over a scene fit's GL tween, whose next frame jumps
+   * the map back onto the fit), and a `stop` of its scope interrupts it (`stoppedBy`: a map move by `map` or `gesture`, a scene fit by
+   * `scene`; an anchor or an opening by none, though on native `stop('scene')` ends an anchor's command, and the port then resolves it
+   * `interrupted` itself).
    */
   private pending: { settle: (o: CameraOutcome) => void; stoppedBy: readonly CameraStopScope[] } | null = null;
 
@@ -150,16 +178,22 @@ export class CameraDirector {
 
   /**
    * Move the camera. Resolves once: with the port's outcome, or `superseded` when a newer request came first (a chained ease carries on
-   * from it), `interrupted` when `stop` came first, `rejected` with no port, an owned axis without a value, a scene move that does not own
-   * every axis, or an instant `open`. Never rejects.
+   * from it), `interrupted` when `stop` came first, `rejected` with no port, an owned axis without a value (a map move: or not finite), a
+   * scene move that does not own every axis, or an instant `open` (logged). Never rejects. A map move the port throws on resolves
+   * `rejected` (logged); a scene move's exception is thrown to the caller, as the controller's calls threw before.
    */
   request(intent: CameraIntent): Promise<CameraOutcome> {
     const port = this.d.port();
-    const target = ownedTarget(intent.owns, intent.target);
-    if (!port || !target || !intent.owns.length) return Promise.resolve('rejected');
     const scene = intent.scene;
-    if (scene && (EVERY_AXIS.some(a => !intent.owns.includes(a)) || (scene.kind === 'open' && intent.animation === 'instant')))
-      return Promise.resolve('rejected');
+    const target = ownedTarget(intent.owns, intent.target, !scene);
+    const rejected = (why: string) => {
+      if (scene) this.d.log?.(`[tpbus] camera: scene ${scene.kind} rejected: ${why}`, intent);
+      return Promise.resolve<CameraOutcome>('rejected');
+    };
+    if (!port) return rejected('no camera port');
+    if (!target || !intent.owns.length) return rejected('an owned axis has no value');
+    if (scene && EVERY_AXIS.some(a => !intent.owns.includes(a))) return rejected('a scene move owns every axis');
+    if (scene?.kind === 'open' && intent.animation === 'instant') return rejected('an opening is an ease');
     const durationMs = intent.animation === 'instant' ? null : Math.max(0, intent.durationMs);
     const move: CameraMove = {
       source: intent.source,
@@ -172,27 +206,31 @@ export class CameraDirector {
     };
     const stoppedBy: readonly CameraStopScope[] = !scene ? ['map', 'gesture'] : scene.kind === 'fit' ? ['scene'] : [];
     this.settlePending('superseded');
-    return new Promise<CameraOutcome>(resolve => {
-      let done = false;
-      const entry = {
-        stoppedBy,
-        settle: (o: CameraOutcome) => {
-          if (done) return;
-          done = true;
-          if (this.pending === entry) this.pending = null;
-          resolve(o);
-        },
-      };
-      this.pending = entry;
-      let ended: Promise<CameraOutcome>;
-      try {
-        ended = port.moveCamera(move);
-      } catch {
-        entry.settle('rejected');
-        return;
-      }
-      ended.then(entry.settle, () => entry.settle('rejected'));
-    });
+    let resolve!: (o: CameraOutcome) => void;
+    const outcome = new Promise<CameraOutcome>(r => (resolve = r));
+    let done = false;
+    const entry = {
+      stoppedBy,
+      settle: (o: CameraOutcome) => {
+        if (done) return;
+        done = true;
+        if (this.pending === entry) this.pending = null;
+        resolve(o);
+      },
+    };
+    this.pending = entry;
+    // Outside the promise, so a scene move's exception reaches the caller.
+    let ended: Promise<CameraOutcome>;
+    try {
+      ended = port.moveCamera(move);
+    } catch (e) {
+      entry.settle('rejected');
+      if (scene) throw e;
+      this.d.log?.(`[tpbus] camera: ${move.source} move failed`, e);
+      return outcome;
+    }
+    ended.then(entry.settle, () => entry.settle('rejected'));
+    return outcome;
   }
 
   /**

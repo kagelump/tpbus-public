@@ -224,6 +224,16 @@ describe('CameraDriver', () => {
     expect(ends).toEqual(['interrupted', 'completed', 'rejected']);
   });
 
+  it('a transition whose end comes inside the send ends at once: its outcome given, frames no longer deferred (step 3.5c review)', () => {
+    const { cam, sent, endInside } = setup();
+    endInside('completed');
+    const ends: CameraOutcome[] = [];
+    cam.animateCamera(frame(16), 400, o => ends.push(o));
+    expect(ends).toEqual(['completed']);
+    cam.apply(frame(17));
+    expect(sent.at(-1)).toMatch(/z=17/); // sent, not deferred behind a finished animation
+  });
+
   it('dispose ends every command still waiting', async () => {
     const { cam } = setup();
     const lost = cam.whenEnded(cam.easeTo({ zoom: 15 }, 300));

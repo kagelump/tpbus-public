@@ -258,7 +258,8 @@ export class CameraDriver {
    */
   private beginAnimation(id: string, onEnd: (outcome: CameraOutcome) => void, keepCamera = false): void {
     this.animating = id;
-    this.commandEnds.set(id, outcome => {
+    // onCommandEnd, not commandEnds.set: an end the renderer reported inside the send ends the animation now, not never.
+    this.onCommandEnd(id, outcome => {
       if (this.animating === id) this.animating = null;
       onEnd(outcome);
       const deferred = this.deferredFrame;

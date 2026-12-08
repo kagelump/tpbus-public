@@ -103,7 +103,8 @@ export interface NavigationState {
 /** Bounded history. Enough for a long exploration, small enough that stale snapshots cannot accumulate. */
 export const MAX_NAVIGATION_HISTORY = 20;
 
-const copyCamera = (c: CameraSnapshot): CameraSnapshot => ({
+/** A copy of a camera, its centre included. */
+export const copyCamera = (c: CameraSnapshot): CameraSnapshot => ({
   center: [c.center[0], c.center[1]],
   zoom: c.zoom,
   pitch: c.pitch,

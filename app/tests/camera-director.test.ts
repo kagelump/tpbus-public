@@ -4,8 +4,11 @@ import {
   CameraDirector,
   EVERY_AXIS,
   ownedTarget,
+  SCENE_ANCHOR_MS,
+  SCENE_OPEN_MS,
   sceneAnchor,
   sceneFit,
+  sceneOpen,
   type CameraHostPort,
   type CameraStopScope,
   type CameraIntent,
@@ -180,21 +183,18 @@ describe('CameraDirector: scene moves and stop scopes (step 3.5c)', () => {
   it('passes a scene move on with every axis, its kind and its start', () => {
     const { director, moves } = setup();
     void director.request(sceneFit('route', A, B, 450));
-    void director.request(sceneFit('restore', undefined, B, 0));
+    void director.request(sceneFit('restore', A, B, 0));
     void director.request(sceneAnchor('layout', B, 200));
-    void director.request({
-      source: 'selection',
-      owns: EVERY_AXIS,
-      target: B,
-      scene: { kind: 'open', free: A },
-      animation: 'ease',
-      durationMs: 520,
-    });
+    void director.request(sceneAnchor('selection', B));
+    void director.request(sceneOpen('selection', B, A));
+    void director.request(sceneOpen('route', B));
     expect(moves.map(m => [m.source, m.scene, m.durationMs])).toEqual([
       ['route', { kind: 'fit', from: A }, 450],
-      ['restore', { kind: 'fit' }, null],
+      ['restore', { kind: 'fit', from: A }, null],
       ['layout', { kind: 'anchor' }, 200],
-      ['selection', { kind: 'open', free: A }, 520],
+      ['selection', { kind: 'anchor' }, SCENE_ANCHOR_MS],
+      ['selection', { kind: 'open', free: A }, SCENE_OPEN_MS],
+      ['route', { kind: 'open' }, SCENE_OPEN_MS],
     ]);
     expect(
       moves.every(m => m.target.center && m.target.zoom !== undefined && m.target.pitch !== undefined && m.target.bearing !== undefined),
@@ -208,7 +208,7 @@ describe('CameraDirector: scene moves and stop scopes (step 3.5c)', () => {
         source: 'route',
         owns: ['center', 'zoom'],
         target: B,
-        scene: { kind: 'fit' },
+        scene: { kind: 'fit', from: A },
         animation: 'ease',
         durationMs: 450,
       }),
@@ -250,5 +250,35 @@ describe('CameraDirector: scene moves and stop scopes (step 3.5c)', () => {
     anchor.director.stop();
     anchor.ends[0]!('completed');
     expect(await a).toBe('completed');
+  });
+});
+
+describe('CameraDirector: what goes wrong (step 3.5c review)', () => {
+  const B = { center: [121.6, 25.1] as [number, number], zoom: 16, pitch: 10, bearing: 20 };
+  const throwing = (): CameraHostPort => ({
+    moveCamera: () => {
+      throw new Error('boom');
+    },
+    stopCamera() {},
+  });
+
+  it('a scene move passes a non-finite target on, as the controller took it before; a map move refuses it', async () => {
+    const { director, moves } = setup();
+    const nan = { ...B, zoom: NaN };
+    void director.request(sceneOpen('selection', nan));
+    expect(moves).toHaveLength(1);
+    expect(Number.isNaN(moves[0]!.target.zoom)).toBe(true);
+    expect(await director.request({ source: 'recenter', owns: EVERY_AXIS, target: nan, animation: 'instant' })).toBe('rejected');
+  });
+
+  it('logs a rejected scene move; throws a scene move’s exception to the caller; logs a map move the port threw on', async () => {
+    const logs: string[] = [];
+    const director = new CameraDirector({ port: throwing, log: m => void logs.push(m) });
+    expect(() => director.request(sceneFit('route', B, B, 450))).toThrow('boom');
+    expect(
+      await director.request({ source: 'compass', owns: ['bearing'], target: { bearing: 0 }, animation: 'ease', durationMs: 300 }),
+    ).toBe('rejected');
+    expect(await director.request({ ...sceneOpen('selection', B), animation: 'instant' } as CameraIntent)).toBe('rejected');
+    expect(logs).toEqual(['[tpbus] camera: compass move failed', '[tpbus] camera: scene open rejected: an opening is an ease']);
   });
 });

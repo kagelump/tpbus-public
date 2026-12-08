@@ -96,7 +96,13 @@ export const routeMapPadding = (controlsTop: number) => ({ top: controlsTop + 48
 export function routeBand(vp: Viewport, controlsTop: number): RouteBand {
   const used = routeMapPadding(controlsTop);
   if (routeSideLandscape(vp))
-    return { top: used.top, left: used.left, right: vp.w - routeSideSheetLeft(vp) + used.right, bottomBase: HANDLE_PX };
+    return {
+      top: used.top,
+      left: used.left,
+      right: vp.w - routeSideSheetLeft(vp) + used.right,
+      bottomBase: HANDLE_PX,
+      column: { width: routeSideSheetLeft(vp), right: used.right },
+    };
   return { top: used.top, left: used.left, right: used.right, bottomExtra: used.bottomExtra };
 }
 export function routeFullPx(vp: Viewport, journeyBottom: number, topBar: number, controlsTop: number): number {

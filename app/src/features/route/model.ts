@@ -29,8 +29,6 @@ export interface RouteLayout {
    * fits read their band from it (step 3.5c), so the fit and the rendered padding have one source.
    */
   band: Readonly<RouteBand>;
-  /** The side sheet's left edge: the width of the map column beside it (read only in short landscape, the band's fixed bottom). */
-  sideLeft: number;
   sizes: { peek: number; main: number; full: number };
   /** The journey bar's height when it sits at the bottom. */
   journeyBottom: number;
@@ -40,21 +38,18 @@ export function progressOf(d: Detent): -1 | 0 | 1 {
   return d === 'peek' ? 1 : d === 'full' ? -1 : 0;
 }
 
-/** The band is the side sheet's: a fixed bottom over its handle, the map in the column left of it (short landscape). */
-export const routeBandSide = (band: Readonly<RouteBand>): boolean => band.bottomBase !== undefined && band.bottomBase !== null;
-
 /**
  * Fit viewport for one detent: the route band (`l.band`) in the fits' coordinates, including the real full-sheet band. In short
- * landscape the fits work in the map column left of the side sheet (its width, and a symmetric margin in `fitStopCamera`), where the band
- * is the page's: the column's right inset is the band's less the side sheet's width.
+ * landscape the fits work in the band's map column left of the side sheet (its width, and a symmetric margin in `fitStopCamera`), over
+ * the band's fixed bottom.
  */
 export function routeFitViewport(detent: Detent, l: RouteLayout): RouteViewport {
   const b = l.band;
-  if (routeBandSide(b))
+  if (b.column)
     return {
-      width: l.sideLeft,
+      width: b.column.width,
       height: l.height,
-      padding: { top: b.top, bottom: b.bottomBase!, left: b.left, right: b.right - (l.width - l.sideLeft) },
+      padding: { top: b.top, bottom: b.bottomBase ?? 0, left: b.left, right: b.column.right },
     };
   const sheet = drawerHeight(progressOf(detent), l.sizes);
   return {
@@ -72,7 +67,7 @@ export function routeFitViewport(detent: Detent, l: RouteLayout): RouteViewport 
 export function routeFocusBand(detent: Detent, l: RouteLayout, m: RouteMapFns, pillHalfWidth: number | undefined): RouteFocusBand {
   const viewport = routeFitViewport(detent, l),
     pad = viewport.padding;
-  const bottom = routeBandSide(l.band)
+  const bottom = l.band.column
     ? l.height - l.journeyBottom - 4
     : Math.min(l.height - l.journeyBottom - drawerHeight(progressOf(detent), l.sizes), l.height) - 4;
   return {

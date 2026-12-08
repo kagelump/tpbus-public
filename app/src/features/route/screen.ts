@@ -30,7 +30,7 @@ import type { RouteArrivalsController } from './arrivals';
 import type { RouteCameraController } from './camera';
 import type { RouteListController } from './list';
 import type { MapIntentStore } from '../../presentation/map-intent';
-import { EVERY_AXIS, sceneFit, type CameraDirector } from '../../presentation/camera-director';
+import { sceneFit, sceneOpen, type CameraDirector } from '../../presentation/camera-director';
 
 /** How a route was asked for: the arrival card or row that opened it, its boarding stop, and the badge the loading sheet shows. */
 export type RouteEntry = {
@@ -197,6 +197,7 @@ export class RouteScreenController {
     if (this.route.follow === 'auto' && !d.routeInputActive() && !d.ctl.isCameraMoving()) {
       void d.camera.request(sceneFit('route', d.snapshotCamera(), this.route.camera, d.routeMap.ROUTE_FIT_DURATION_MS));
     }
+    // Polled, not the fit's outcome: it also waits out a fit or native transition already running when none was asked for above.
     while (active() && d.ctl.isCameraMoving()) await d.nextFrame();
     await d.afterPaintAndIdle();
     if (!active() || !this.route) return;
@@ -350,14 +351,7 @@ export class RouteScreenController {
     }
     if (!d.ctl.hasPlace) {
       // Seed peek/map from the route camera; opening the place must not replace it with the pre-route map.
-      void d.camera.request({
-        source: 'route',
-        owns: EVERY_AXIS,
-        target: frame.camera,
-        scene: { kind: 'open', free: frame.camera },
-        animation: 'ease',
-        durationMs: 520,
-      });
+      void d.camera.request(sceneOpen('route', frame.camera, frame.camera));
       if (frame.detent !== 'half') d.ctl.settle(progressOf(frame.detent), 240);
     } else {
       // Peek shows ctl.free. From a mounted stop that still held the pre-stop map, so use the route

@@ -27,17 +27,15 @@ const layout: RouteLayout = {
   width: 390,
   height: 844,
   band: { top: 100, left: 12, right: 14, bottomExtra: 8 },
-  sideLeft: 0,
   sizes: { peek: 120, main: 400, full: 760 },
   journeyBottom: 0,
 };
-// The side sheet from x = 470: the band's right inset is the sheet's width (844 - 470) plus the column's own 14.
+// The side sheet from x = 470: the page's right inset is the sheet's width (844 - 470) plus the column's own 14.
 const side: RouteLayout = {
   ...layout,
   width: 844,
   height: 390,
-  band: { top: 100, left: 12, right: 844 - 470 + 14, bottomBase: 34 },
-  sideLeft: 470,
+  band: { top: 100, left: 12, right: 844 - 470 + 14, bottomBase: 34, column: { width: 470, right: 14 } },
   journeyBottom: 30,
 };
 
@@ -94,7 +92,6 @@ describe('route layout', () => {
           width: vp.w,
           height: vp.h,
           band: routeBand(vp, controls),
-          sideLeft: routeSideSheetLeft(vp),
           sizes,
           journeyBottom: 0,
         };

@@ -58,7 +58,9 @@ describe('framing', () => {
           routeSheet = sheetGeometry('route', meas),
           controls = routeControlsTopPx(m.safeTop, m.bar);
         const band = routeBand(vp, controls);
-        expect(band, `${vp.w}x${vp.h}`).toEqual(legacy.routePad(vp, controls));
+        const { column, ...pageBand } = band;
+        expect(pageBand, `${vp.w}x${vp.h}`).toEqual(legacy.routePad(vp, controls));
+        expect(column, `${vp.w}x${vp.h}`).toEqual(vp.h <= 420 && vp.w >= 480 ? { width: Math.round(vp.w * 0.38), right: 24 } : undefined);
         const top = topBarPx(m.bar);
         expect(framing({ kind: 'map' }, { sheet: { ...stop, topPx: top }, route: null })).toEqual(legacy.map(top));
         expect(mapFraming(top)).toEqual(legacy.map(top));
@@ -93,7 +95,7 @@ describe('framing', () => {
       left: 0,
     });
     const side = routeBand({ w: 844, h: 390 }, 111);
-    expect(side).toEqual({ top: 159, left: 24, right: 844 - 321 + 24, bottomBase: HANDLE_PX });
+    expect(side).toEqual({ top: 159, left: 24, right: 844 - 321 + 24, bottomBase: HANDLE_PX, column: { width: 321, right: 24 } });
     expect(framing({ kind: 'route', detent: 0 }, { sheet, route: side }).bottom).toBe(HANDLE_PX); // any detent
     const portrait = routeBand({ w: 390, h: 780 }, 111);
     expect(framing({ kind: 'route', detent: 0 }, { sheet, route: portrait }).bottom).toBe(390 + 24);

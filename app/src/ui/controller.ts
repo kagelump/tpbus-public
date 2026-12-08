@@ -13,7 +13,7 @@ import { framing, type FramingMode, type RouteBand } from '../core/framing';
 import type { Detent } from '../core/navigation';
 import { routeGestureOwner } from '../core/route-sync';
 import { nowMs, tlog, perfOn, renderStatsTake } from '../perf';
-import type { CameraOutcome } from '../presentation/camera-director';
+import { SCENE_ANCHOR_MS, SCENE_OPEN_MS, type CameraOutcome } from '../presentation/camera-director';
 import type { SceneAnimator } from './scene-camera-port';
 
 /** Drag profiling: per-gesture frame stats, plus one line for every frame slower than SLOW_MS. Logs only when perf is on. */
@@ -90,8 +90,8 @@ const profSummary = (why: string) => {
  * one interruptible camera command and calls `onEnd` when it ends, instead of the controller stepping the camera every animation frame.
  */
 export interface CameraAnimator {
-  /** `onEnd` gets the command's outcome when the host reports one (best-effort: `completed` when it does not). */
-  animateCamera(frame: SceneFrame, ms: number, onEnd: (outcome?: CameraOutcome) => void): void;
+  /** `onEnd` gets the command's outcome (`rejected` with no renderer). */
+  animateCamera(frame: SceneFrame, ms: number, onEnd: (outcome: CameraOutcome) => void): void;
   stopCamera(): void;
 }
 
@@ -256,7 +256,7 @@ export class SceneController implements SceneAnimator {
     animator.animateCamera(this.sceneFrame(), ms, outcome => {
       if (token !== this.nativeAnim) return;
       this.cameraMoving = false;
-      this.endCamera(outcome ?? 'completed');
+      this.endCamera(outcome);
     });
     return true;
   }
@@ -483,7 +483,7 @@ export class SceneController implements SceneAnimator {
    * Tween the stop-view target (place change, tab fallback, resize; the director's scene `anchor`). The target is immutable while dragging:
    * callers tween, never jump. `ms` 0: at once.
    */
-  moveTarget(to: Camera, ms = 320): Promise<CameraOutcome> {
+  moveTarget(to: Camera, ms = SCENE_ANCHOR_MS): Promise<CameraOutcome> {
     this.cancelAnchor();
     if (this.animator && !this.reduced && ms > 0 && !this.dragging && !this.settling) {
       this.stop = { ...to, center: [to.center[0], to.center[1]] };
@@ -571,7 +571,7 @@ export class SceneController implements SceneAnimator {
    * Enter a sheet mode from wherever the user is looking (the director's scene `open`): the sheet settles into the stop view in `ms`.
    * `free` explicitly seeds the peek/map camera.
    */
-  enterStop(target: Camera, free?: Camera, ms = 520) {
+  enterStop(target: Camera, free?: Camera, ms = SCENE_OPEN_MS) {
     if (free) this.free = { ...free, center: [free.center[0], free.center[1]] };
     else if (!this.hasPlace || this.p > 0.98 || !this.free) this.free = this.a.camera(); // never capture the pitched stop camera as the 'free' map camera
     this.stop = target;
