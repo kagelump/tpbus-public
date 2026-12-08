@@ -11,6 +11,7 @@ import { routeMapFeatures, type RouteMapInput } from '../core/route-map';
 import { callouts, routeChannels } from '../presentation/context-channels';
 import { routeLineFeatures, routePills, routeStopFeatures, type RoutePill } from './route-draw';
 import type { Camera } from '../core/scene';
+import type { CameraMove as DirectorMove } from '../presentation/camera-director';
 
 export type LonLat = [number, number];
 
@@ -73,6 +74,11 @@ export interface ViewHookHost {
   buses?: unknown;
   signals?: unknown;
   labels?: unknown;
+  /**
+   * The native host's camera port (presentation/camera-director), which moves its camera without `map.jumpTo`/`easeTo`: recorded as those
+   * were (step 3.5b). GL's port calls the map's own, which the hook wraps.
+   */
+  moveCamera?(m: DirectorMove): Promise<unknown>;
   map: {
     jumpTo(o: CameraOptions, e?: unknown): unknown;
     easeTo(o: CameraOptions, e?: unknown): unknown;
@@ -230,6 +236,13 @@ export function installViewHook(host: ViewHookHost): ViewHook {
     record('ease', o, e);
     return easeTo.call(this, o, e);
   };
+  const moveCamera = host.moveCamera;
+  if (moveCamera)
+    host.moveCamera = function (m) {
+      const o = { ...m.target, ...(m.durationMs === null ? {} : { duration: m.durationMs }) };
+      record(m.durationMs === null ? 'jump' : 'ease', o, m.byUser ? { originalEvent: { type: m.source } } : undefined);
+      return moveCamera.call(this, m);
+    };
   const updateScene = host.updateScene;
   host.updateScene = function (w) {
     // A snapshot now: the app may change the index the input points into afterwards.

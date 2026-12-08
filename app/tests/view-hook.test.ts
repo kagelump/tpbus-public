@@ -82,6 +82,28 @@ describe('view hook', () => {
     expect(view.camera().zoom).toBe(17);
   });
 
+  it('records the native host’s camera port moves as the map calls they replaced (step 3.5b)', async () => {
+    const sent: unknown[] = [];
+    const host = Object.assign(fakeHost(), {
+      moveCamera(this: unknown, m: unknown) {
+        sent.push(m);
+        return Promise.resolve('completed');
+      },
+    });
+    const view = installViewHook(host);
+    await expect(host.moveCamera({ source: 'heading', target: { bearing: 40 }, durationMs: 150, byUser: false })).resolves.toBe(
+      'completed',
+    );
+    void host.moveCamera({ source: 'selection', target: { center: [121.5, 25], zoom: 16 }, durationMs: null, byUser: false });
+    void host.moveCamera({ source: 'compass', target: { bearing: 0 }, durationMs: 300, byUser: true });
+    expect(sent).toHaveLength(3);
+    expect(view.cameraCommands()).toEqual([
+      { kind: 'ease', seq: 1, bearing: 40, durationMs: 150, user: false },
+      { kind: 'jump', seq: 2, center: [121.5, 25], zoom: 16, user: false },
+      { kind: 'ease', seq: 3, bearing: 0, durationMs: 300, user: true },
+    ]);
+  });
+
   it('reports camera movements with whether a gesture made them, until unsubscribed', () => {
     const host = fakeHost(),
       view = installViewHook(host),

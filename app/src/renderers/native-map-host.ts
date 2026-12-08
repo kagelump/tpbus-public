@@ -73,6 +73,7 @@ import {
   type SceneWrite,
 } from '../presentation/scene-channels';
 import type { MapHost } from '../presentation/map-intent';
+import type { CameraHostPort, CameraMove, CameraOutcome } from '../presentation/camera-director';
 
 import { realNow } from '../perf-clock';
 
@@ -90,7 +91,7 @@ export type { RouteMapRenderInput } from '../presentation/context-channels';
  * presenter wiring, fleet/signal/context builders and native camera intents (`fitRide`, `animateCamera`, framing watches) remain.
  * The cast means TypeScript does not catch a call to a MapAdapter member this host lacks: add no new callers.
  */
-export class NativeMapHost implements MapHost {
+export class NativeMapHost implements MapHost, CameraHostPort {
   readonly kind = 'native' as const;
   readonly appCamera = new AppCamera(
     f => requestAnimationFrame(f),
@@ -398,7 +399,7 @@ export class NativeMapHost implements MapHost {
             this.onFreeMove(c, true);
           }
         },
-        onCommandEnded: id => this.cam.commandEnded(id),
+        onCommandEnded: (id, outcome) => this.cam.commandEnded(id, outcome),
         onFramingWatchChanged: w => {
           const m = /^ride-bus-(\d+)$/.exec(w.id);
           if (m) this.onRideWatchChange(Number(m[1]), w.inside);
@@ -532,6 +533,21 @@ export class NativeMapHost implements MapHost {
 
   stopCamera(): void {
     this.cam.stopCamera();
+  }
+
+  /**
+   * The camera director's port (step 3.5b): the same driver calls the `map` facade made for main.ts's direct calls. A jump is one instant
+   * command, an ease one animated command (a chain carries on the one running, `easeChained`), every one sent as the selection's. Native
+   * has no `originalEvent`: a `byUser` move (the compass on a route) is the app's here, as it was, and the easing is the renderer's own.
+   */
+  moveCamera(m: CameraMove): Promise<CameraOutcome> {
+    if (m.durationMs === null) return this.cam.whenEnded(this.cam.jumpTo(m.target));
+    if (m.chain) {
+      const chain = m.chain,
+        ms = m.durationMs;
+      return new Promise(resolve => this.cam.easeChained(chain, m.target, ms, resolve));
+    }
+    return this.cam.whenEnded(this.cam.easeTo(m.target, m.durationMs));
   }
 
   /** A scene frame from SceneController (CameraDriver.apply). */

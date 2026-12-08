@@ -27,6 +27,7 @@ renderers/gl-js-renderer.ts: protocol-complete, but only a test mock implements 
   - `core/fit.ts`, a TypeScript projection fit (`FOV_DEG = 25`) used for native too, although contract §4 gives projection-dependent fitting to the renderer.
   - Two Smart Follow loops in `features/follow/controller.ts`: `smartRideCamera` (GL JS, per frame) and `nativeRideStep` (native, per leg).
   - Sticky axes kept in `ride.zoomOffset`/`lookUntil`. `CameraStateTracker.sticky` in `renderer-api` also tracks them, but nothing reads it.
+  - Since step 3.5b, `main.ts`'s own moves (◎, the heading, the compass, launch, nearby, reveal) go through `presentation/camera-director.ts`; the paths above do not yet.
 
 ## Target
 
@@ -132,6 +133,7 @@ export class CameraDirector {
 }
 ```
 
+- **Today (step 3.5b).** `presentation/camera-director.ts` holds the director with axes-only intents: `request(intent)` and `stop()` over a `CameraHostPort` (`moveCamera`, `stopCamera`) that `ui/gl-camera-port.ts` (MapLibre's `jumpTo`/`easeTo`/`easeId`/`stop`) and `NativeMapHost` (its `CameraDriver`) implement. An intent owns axes and the others are left as the camera has them; targets are the app's numeric `Camera`, not `CameraAxes`, until the fits move to the renderer; reduced motion is decided there (an ease at 0 ms). The GL port tags every move as the app's own (event data with no `originalEvent`), so GL's user-move checks never read an app move as a gesture; only an intent marked `byUser` (the compass on a route) carries one. `main.ts`'s own moves go through it (◎, the 3D heading, the compass, the launch view, nearby, a stop or card opened off screen, the card in view, Back's stop), and ESLint keeps `main.ts` and `features/` off `adapter.map.jumpTo/easeTo/stop`. Not yet intents: the sheet's frames and `ctl.easeCameraFrom` (route and stop, 3.5c), `setInteractive` (3.5d), the sticky axes (3.5e) and Smart Follow (3.5f); `onGesture`, `sticky` and `camera` come with them.
 - **Framing insets come from the layout model, applied once** ("pad once", contract §15).
 - **Smart Follow has one loop:** `planSmartLeg` plus framing watches, in the journey's follow view ([active-journey.md](active-journey.md)). The GL JS per-frame `smartRideCamera` and its JavaScript projection are deleted with #241.
 - **Stop and route framing become `FitTarget`s.** Native fits with its own projection. GL JS fits with MapLibre's `cameraForBounds` inside its backend. `core/fit.ts`'s fixed-FOV fit remains only as a GL JS helper, and only if it is still needed.

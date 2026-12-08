@@ -134,4 +134,35 @@ describe('CameraDriver', () => {
     cam.apply(frame(16)); // not deferred any more, and sent again (the new renderer's camera is unknown)
     expect(sent.at(-1)).toBe('m3 move z=16 selection 0ms top=100');
   });
+
+  it('the camera director’s outcomes: a jump’s and an ease’s terminal event, rejected with no renderer, interrupted by a new renderer', async () => {
+    const { cam } = setup();
+    const jump = cam.whenEnded(cam.jumpTo({ zoom: 17 }));
+    const ease = cam.whenEnded(cam.easeTo({ zoom: 16 }, 300));
+    cam.commandEnded('m1');
+    cam.commandEnded('m2', 'interrupted');
+    expect(await Promise.all([jump, ease])).toEqual(['completed', 'interrupted']);
+    expect(await cam.whenEnded(undefined)).toBe('rejected');
+    const lost = cam.whenEnded(cam.easeTo({ zoom: 15 }, 300));
+    cam.rendererReplaced();
+    expect(await lost).toBe('interrupted');
+  });
+
+  it('a chained ease reports its own end; a waiting target replaced before it was sent is superseded', () => {
+    const { cam, sent } = setup();
+    const outcomes: string[] = [];
+    const turn = (b: number) => cam.easeChained('h', { bearing: b }, 150, o => outcomes.push(`${b}:${o}`));
+    turn(10);
+    turn(20);
+    turn(30);
+    expect(outcomes).toEqual(['20:superseded']);
+    cam.commandEnded('m1');
+    expect(sent).toHaveLength(2); // 30 sent once 10 ended
+    cam.commandEnded('m2');
+    expect(outcomes).toEqual(['20:superseded', '10:completed', '30:completed']);
+    turn(40);
+    turn(50);
+    cam.rendererReplaced();
+    expect(outcomes.slice(3)).toEqual(['50:interrupted', '40:interrupted']);
+  });
 });
