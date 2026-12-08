@@ -5,7 +5,8 @@
 //
 // Bodies moved unchanged but for the seams: the clock and the plate's storage are ports, and what the page does on a change (paint, the
 // route overlay) or on a notification tap comes in through `Deps`. The DOM (the bar, the route list's bells and problems, and the page's
-// visibility events, which call `reconcile` and `pageHidden`) stays in ui/ride-reminder.ts.
+// visibility events, which call `reconcile` and `pageHidden`) is features/journey/reminder-ui.ts since step 5.3; services/journey.ts
+// builds this and runs the operations the journey's reducer asks for.
 
 import type { Batch, SourceId } from '../core/prediction/types';
 import { reminderActive } from '../core/journey';

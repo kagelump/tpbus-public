@@ -1,12 +1,12 @@
 import { formatTaipeiDate, tr, type Lang } from '../../core/i18n';
 import { freshJourneyProgress, journeyView } from '../../core/journey';
-import type { JourneyProblem } from '../../core/journey-controller';
+import type { JourneyProblem, JourneyState } from '../../core/journey-controller';
 import { stopKey } from '../../core/journey-controller';
 import { rideDisplayedOccurrence, type RideReason, type RideServiceResult } from '../../core/ride-reminder';
 import type { EncodedPattern } from '../../core/geometry/roadshapes';
 import type { RouteDetail } from '../../core/route-detail';
 import type { Direction } from '../../core/types';
-import type { JourneyRuntime } from '../../services/journey';
+import type { JourneyRuntime, RouteTarget } from '../../services/journey';
 import { esc } from '../../ui/cards';
 import { bellIcon, journeyBarMarkup } from '../../ui/journey-bar';
 import { journeyBar, journeyBell, onJourneyVariantChange } from '../../ui/journey-variants';
@@ -110,6 +110,9 @@ function scrollAnchor(scroller: HTMLElement, list: Element): HTMLElement | undef
   return rows.find(row => row.classList.contains('sel') && visible(row)) ?? rows.find(visible);
 }
 
+/** The route view without its DOM and selection: what the journey's start flow knows of it. */
+const routeTarget = ({ detail, direction, context, patterns }: RouteView): RouteTarget => ({ detail, direction, context, patterns });
+
 export interface JourneyHost {
   bar: HTMLElement;
   language: () => Lang;
@@ -127,7 +130,7 @@ export class RideReminderUi {
     private readonly journey: JourneyRuntime,
     private readonly host: JourneyHost,
   ) {
-    journey.state.subscribe(() => this.paint());
+    journey.state.subscribe((value, prev) => this.changed(value, prev));
     host.bar.addEventListener('click', event => {
       const action = (event.target as HTMLElement).closest<HTMLElement>('[data-journey]')?.dataset.journey;
       if (action) void this.barAction(action);
@@ -164,8 +167,7 @@ export class RideReminderUi {
 
   route(view: RouteView) {
     this.currentView = view;
-    const { scope: _scope, selected: _selected, expanded: _expanded, ...target } = view;
-    this.journey.view(target); // repaints
+    this.journey.view(routeTarget(view)); // repaints the route list
   }
 
   refreshLanguage() {
@@ -175,6 +177,16 @@ export class RideReminderUi {
   /** The displayed occurrence of the active destination on this route view. */
   destination(detail: RouteDetail, direction: Direction): number | undefined {
     return this.journey.destination(detail, direction);
+  }
+
+  /** Draw what a change of the journey's state touches. */
+  private changed(value: JourneyState, prev: JourneyState) {
+    const keys = (Object.keys(value) as (keyof JourneyState)[]).filter(k => value[k] !== prev[k]);
+    // Only the estimate aged (a tick) while the page is hidden: showing it again re-reads the session, which repaints.
+    if (document.hidden && keys.every(k => k === 'position')) return;
+    // The route view and the start flow change only the route list.
+    if (keys.every(k => k === 'view' || k === 'problem' || k === 'starting')) this.paintRoute();
+    else this.paint();
   }
 
   private paint() {
@@ -256,8 +268,7 @@ export class RideReminderUi {
     // The row variant prepares the selected stop when its row opens, so its bell starts in one tap.
     const { reminder, starting, problem: shownProblem, busy: operating } = this.state;
     if (placement === 'row' && selected !== null && expanded !== false && bellable(selected) && selected !== related && !operating) {
-      const { scope: _scope, selected: _selected, expanded: _expanded, ...target } = view;
-      void this.journey.prepare(target, selected).catch(() => {});
+      void this.journey.prepare(routeTarget(view), selected).catch(() => {});
     }
 
     const status = reminder?.status,

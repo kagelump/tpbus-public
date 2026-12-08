@@ -137,12 +137,13 @@ describe('the reminder as the journey', () => {
 
   it('drops the estimate once the matcher’s fix is older than the display limit (the tick)', () => {
     const s = run(idleJourney(T), [reminder({ state: 'tracking', confidence: 'high', lastFixAtMs: T })]).state;
-    const deadline = journeyDeadline(s, 15_000)!;
+    const f = { reminderMs: 15_000, busMs: 60_000, busCorroboratedMs: 60_000, deviceMs: 15_000 };
+    const deadline = journeyDeadline(s, T, f)!;
     expect(deadline).toBe(T + 15_001);
     expect(reduceJourney(s, { type: 'tick' }, deadline - 2).state.position.confidence).toBe('high');
     const stale = reduceJourney(s, { type: 'tick' }, deadline).state;
     expect(stale.position.confidence).toBe('none');
-    expect(journeyDeadline(stale, 15_000)).toBeNull();
+    expect(journeyDeadline(stale, deadline, f)).toBeNull();
   });
 
   it('closes a final state the rider dismissed, and a re-read of it does not bring the journey back', () => {
@@ -235,7 +236,38 @@ describe('the bell', () => {
     expect(run(active, [{ type: 'bell', occurrence: 3, related: 2 }]).effects).toEqual([{ type: 'reminder.update', index: 3 }]);
     expect(run(active, [{ type: 'end' }]).effects).toEqual([{ type: 'reminder.stop', sessionId: 's1' }]);
     // Nothing to end once it is over.
-    expect(run(active, [reminder({ state: 'cancelled' }), { type: 'end' }]).effects).toEqual([]);
+    const over = run(active, [reminder({ state: 'cancelled' })]).state;
+    expect(run(over, [{ type: 'end' }]).effects).toEqual([]);
+  });
+
+  it('drops a plan that would start while another operation runs, and Confirm while a stop is starting', () => {
+    const key = stopKey(view, 2);
+    const active = run(viewed, [reminder({ state: 'tracking', confidence: 'high' })]).state;
+    const ending = run(active, [{ type: 'bell', occurrence: 3 }, { type: 'end' }]);
+    // occurrence 3 with no `related`: a new start, planned while End runs.
+    const s = run(ending.state, [{ type: 'planned', key: stopKey(view, 3), occurrence: 3, plan: stopPlan(3) }]);
+    expect(s.effects).toEqual([]);
+    expect(s.state).toMatchObject({ starting: undefined, busy: true });
+    const plan = stopPlan(2, {}, { stopSequence: false, proximity: true });
+    const drafted = run(viewed, [
+      { type: 'bell', occurrence: 2 },
+      { type: 'planned', key, occurrence: 2, plan },
+      { type: 'bell', occurrence: 3 },
+    ]).state;
+    expect(run(drafted, [{ type: 'confirm' }]).effects).toEqual([]);
+  });
+
+  it('brings back a closed final state on the next start, as one journey state', () => {
+    const key = stopKey(view, 2);
+    const plan = stopPlan(2);
+    const closed = run(viewed, [reminder({ state: 'missed' }), { type: 'dismiss' }]).state;
+    expect(closed.stage).toBe('idle');
+    const s = run(closed, [
+      { type: 'bell', occurrence: 2 },
+      { type: 'planned', key, occurrence: 2, plan },
+      { type: 'started', key, occurrence: 2, plan, reason: 'permission-notification' },
+    ]).state;
+    expect(s).toMatchObject({ dismissed: undefined, stage: 'ended', ended: 'reminderTerminal' });
   });
 
   it('clears the problem when the rider opens another route or changes the language', () => {
@@ -278,5 +310,39 @@ describe('candidates (D9)', () => {
       'confirmed',
     );
     expect(run(listed.state, [{ type: 'commit', candidate: watch('tpe:C', 1).key, evidence: 'user' }]).state).toBe(listed.state);
+  });
+
+  it('moves the commitment to another candidate, and keeps retired ones whether or not the next list names them', () => {
+    let s = run(idleJourney(T), [
+      { type: 'candidates', list: [watch('tpe:A', 0), watch('tpe:B', 1)] },
+      { type: 'commit', candidate: watch('tpe:A', 0).key, evidence: 'user' },
+      { type: 'commit', candidate: watch('tpe:B', 1).key, evidence: 'user' },
+    ]).state;
+    expect(s.candidates.map(c => [c.key.routeId, c.retired])).toEqual([
+      ['tpe:A', 'outranked'],
+      ['tpe:B', 'committed'],
+    ]);
+    const next = run(s, [{ type: 'candidates', list: [watch('tpe:C', 2), { ...watch('tpe:A', 0) }] }]);
+    s = next.state;
+    expect(s.candidates.map(c => [c.key.routeId, c.retired])).toEqual([
+      ['tpe:A', 'outranked'],
+      ['tpe:B', 'committed'],
+      ['tpe:C', undefined],
+    ]);
+    expect(next.effects).toEqual([{ type: 'demand', candidates: [watch('tpe:B', 1).key, watch('tpe:C', 2).key] }]);
+  });
+
+  it('demands nothing once the journey has ended', () => {
+    const ended = run(idleJourney(T), [reminder(), reminder({ state: 'missed' })]);
+    expect(ended.effects.at(-1)).toEqual({ type: 'demand', candidates: [] });
+  });
+
+  it('recomputes when a bus prediction ages out, not only the matcher', () => {
+    const bus = { id: 'bus', kind: 'busPrediction' as const, progressM: 100, observedAt: T };
+    const s = run(idleJourney(T), [reminder(), { type: 'evidence', evidence: bus }]).state;
+    expect(s.position.confidence).toBe('medium');
+    const f = { reminderMs: 15_000, busMs: 60_000, busCorroboratedMs: 60_000, deviceMs: 15_000 };
+    expect(journeyDeadline(s, T, f)).toBe(T + 60_001);
+    expect(reduceJourney(s, { type: 'tick' }, T + 60_001).state.position.confidence).toBe('none');
   });
 });

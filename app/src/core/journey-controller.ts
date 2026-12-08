@@ -23,6 +23,7 @@ import {
 } from './ride-reminder';
 import type { RouteDetail } from './route-detail';
 import { estimateRider, reminderEvidence, type Boarding, type Evidence, type RiderEstimate } from './rider-estimate';
+import type { EstimateFreshness } from './freshness';
 import type { Direction } from './types';
 
 /** No `watching`: following a bus is not a journey (D1). Named apart from core/journey's `JourneyPhase`, the bar's phases. */
@@ -183,8 +184,9 @@ const sameKey = (a: CandidateKey, b: CandidateKey) =>
 
 /** The live candidates the shared subscriptions must cover: the trip's and every one not retired. */
 function demanded(s: JourneyState): CandidateKey[] {
-  const keys = s.candidates.filter(c => !c.retired || c.retired === 'committed').map(c => c.key);
-  return keys;
+  // A journey that ended (or arrived) watches nothing, though its final state may still show.
+  if (s.stage === 'ended' || s.stage === 'arrived') return [];
+  return s.candidates.filter(c => !c.retired || c.retired === 'committed').map(c => c.key);
 }
 
 /** The reminder's state as the journey's stage, and the end it means. */
@@ -311,8 +313,11 @@ export function reduceJourney(s: JourneyState, e: JourneyEvent, now: number): { 
       // The rider moved on while the stop data loaded: a later tap starts again.
       if (!s.view || stopKey(s.view, occurrence) !== key) return done({ ...s, starting });
       const outcome = reminderOutcome(plan, occurrence);
-      if ('start' in outcome)
+      if ('start' in outcome) {
+        // Another operation (Confirm under another stop, End) got there first: this tap is dropped, as a tap while busy is.
+        if (s.busy) return done({ ...s, starting });
         return done({ ...s, problem: null, busy: true }, [{ type: 'reminder.start', key, plan, route: outcome.start }]);
+      }
       return done({ ...s, starting, problem: { key, occurrence, plan, ...outcome.problem } });
     }
     case 'planFailed':
@@ -323,7 +328,7 @@ export function reduceJourney(s: JourneyState, e: JourneyEvent, now: number): { 
       });
     case 'confirm': {
       const problem = s.problem;
-      if (!problem?.plan || !problem.draft || s.busy) return done(s);
+      if (!problem?.plan || !problem.draft || s.busy || s.starting) return done(s);
       const index = problem.selection ? problem.draft.stops.length - 1 : undefined;
       return done({ ...s, problem: null, starting: problem.plan.key, busy: true }, [
         {
@@ -344,14 +349,20 @@ export function reduceJourney(s: JourneyState, e: JourneyEvent, now: number): { 
         problem: { ...problem, selection: { ...problem.selection, chosen: choice?.option.pathId }, draft: choice?.snapshot },
       });
     }
-    case 'started':
-      return done({
+    case 'started': {
+      // A start (refused or not) brings back a final state the rider had closed, as the bar has always done.
+      const next: JourneyState = {
         ...s,
         busy: false,
         starting: s.starting === e.key ? undefined : s.starting,
         dismissed: undefined,
         problem: e.reason ? { key: e.key, occurrence: e.occurrence, plan: e.plan, reason: e.reason } : s.problem,
-      });
+      };
+      const r = next.reminder;
+      if (!s.dismissed || !r) return done(next);
+      const state = withReminder(next, r.status, r.snapshot, r.plate);
+      return done({ ...state, position: positionOf(state, now) }, demandChange(s, state));
+    }
     case 'end': {
       const reminder = s.reminder;
       if (!reminder || !reminderActive(reminder.status) || s.busy) return done(s);
@@ -375,17 +386,25 @@ export function reduceJourney(s: JourneyState, e: JourneyEvent, now: number): { 
       return done(state, demandChange(s, state));
     }
     case 'candidates': {
-      // The committed one stays (it is the trip); the list replaces the rest, keeping what was retired.
-      const committed = s.candidates.filter(c => c.retired === 'committed');
-      const fresh = e.list.filter(c => !committed.some(k => sameKey(k.key, c.key)));
-      const state = { ...s, candidates: [...committed, ...fresh].sort((a, b) => a.rank - b.rank) };
+      // The list replaces the live candidates. Retired ones stay retired, listed or not (the committed one is the trip), so a missed
+      // bus can fall back to the next.
+      const retired = s.candidates.filter(c => c.retired);
+      const candidates = e.list
+        .filter(c => !retired.some(r => sameKey(r.key, c.key)))
+        .concat(retired)
+        .sort((a, b) => a.rank - b.rank);
+      const state = { ...s, candidates };
       return done(state, demandChange(s, state));
     }
     case 'commit': {
       const chosen = s.candidates.find(c => sameKey(c.key, e.candidate));
       if (!chosen) return done(s);
       const candidates = s.candidates.map(c =>
-        c === chosen ? { ...c, retired: 'committed' as const } : c.retired ? c : { ...c, retired: 'outranked' as const },
+        c === chosen
+          ? { ...c, retired: 'committed' as const }
+          : c.retired && c.retired !== 'committed'
+            ? c
+            : { ...c, retired: 'outranked' as const },
       );
       const k = e.candidate;
       const trip: Trip = { routeId: k.routeId, direction: k.direction, boarding: k.boarding, destination: k.alighting };
@@ -403,7 +422,24 @@ export function reduceJourney(s: JourneyState, e: JourneyEvent, now: number): { 
 }
 
 /** When the estimate next changes without an event (its deciding evidence ages out), or null. */
-export function journeyDeadline(s: JourneyState, reminderMs: number): number | null {
-  const p = s.position;
-  return p.confidence === 'high' && p.provenance[0] === 'reminderMatch' ? p.at + reminderMs + 1 : null;
+export function journeyDeadline(s: JourneyState, now: number, f: EstimateFreshness): number | null {
+  const match = s.reminder ? reminderEvidence(s.reminder.status) : null;
+  const evidence = match ? [match, ...s.evidence] : s.evidence;
+  let next: number | null = null;
+  // Any piece of evidence crossing one of its limits may change the estimate: recompute then.
+  for (const e of evidence) {
+    const limits =
+      e.kind === 'reminderMatch'
+        ? [f.reminderMs]
+        : e.kind === 'busPrediction'
+          ? [f.busMs, f.busCorroboratedMs]
+          : e.kind === 'deviceFix'
+            ? [f.deviceMs]
+            : [];
+    for (const limit of limits) {
+      const t = e.observedAt + limit + 1;
+      if (t > now && (next === null || t < next)) next = t;
+    }
+  }
+  return next;
 }

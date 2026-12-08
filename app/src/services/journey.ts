@@ -134,7 +134,7 @@ export class JourneyRuntime {
     this.cancelTick?.();
     this.cancelTick = undefined;
     const now = this.d.clock.now();
-    const deadlines = [journeyDeadline(this.store.get(), FRESHNESS.estimate.display.reminderMs), this.session.undo?.until].filter(
+    const deadlines = [journeyDeadline(this.store.get(), now, FRESHNESS.estimate.display), this.session.undo?.until].filter(
       (t): t is number => t !== undefined && t !== null,
     );
     if (!deadlines.length) return;
