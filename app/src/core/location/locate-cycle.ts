@@ -12,11 +12,12 @@ export const MAP3D_ZOOM = 17;
  *  arm about 44 px long on screen at 60° pitch. */
 export const MAP3D_SIGNAL_ZOOM = 18.3;
 
-/** What a tap on ◎ does in each mode: free asks for nearby stops; centered and 3D switch to each other, remembered and announced. */
+/** What a tap on ◎ does in each mode: free (or any mode on a route) asks for nearby stops; centered and 3D switch to each other, remembered and announced. */
 export type LocateTap =
   { kind: 'nearby' } | { kind: 'mode'; mode: Exclude<MapMode, 'free'>; map3d: boolean; announce: [zh: string, en: string] };
-export function locateTap(mode: MapMode): LocateTap {
-  if (mode === 'free') return { kind: 'nearby' };
+export function locateTap(mode: MapMode, onRoute = false): LocateTap {
+  // An open route owns ◎ whatever camera the launch left: the tap is the route's own action (the nearby controller moves the map to you).
+  if (mode === 'free' || onRoute) return { kind: 'nearby' };
   if (mode === 'centered')
     return { kind: 'mode', mode: '3d', map3d: true, announce: ['3D 視角：地圖跟隨指南針', '3D view: the map follows your compass'] };
   return { kind: 'mode', mode: 'centered', map3d: false, announce: ['已回到 2D 視角', 'Back to the 2D view'] };
