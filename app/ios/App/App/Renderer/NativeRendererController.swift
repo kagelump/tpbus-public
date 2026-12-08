@@ -2245,15 +2245,16 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
         }
       }
 
-      #if DEBUG
-        let sigHits = mapView.visibleFeatures(in: box, styleLayerIdentifiers: [Layer.signalDot])
-        for f in sigHits {
-          if let sid = f.attribute(forKey: "id") as? String {
-            let anchor = mapView.convert(f.coordinate, toPointTo: mapView)
-            candidates.append(.signal(id: sid, distance: Double(hypot(pt.x - anchor.x, pt.y - anchor.y))))
-          }
+      // Signal heads: the drawn head image (Taipei-style heads), or the plain dot of a head without one. In every build, as on Android:
+      // the app acts on a signal only where it shows signal cards (debug builds, contract §7) and otherwise drops the candidate.
+      let sigHits = mapView.visibleFeatures(in: box, styleLayerIdentifiers: [Layer.signalHead, Layer.signalDot])
+      var seenSignals = Set<String>()
+      for f in sigHits {
+        if let sid = f.attribute(forKey: "id") as? String, seenSignals.insert(sid).inserted {
+          let anchor = mapView.convert(f.coordinate, toPointTo: mapView)
+          candidates.append(.signal(id: sid, distance: Double(hypot(pt.x - anchor.x, pt.y - anchor.y))))
         }
-      #endif
+      }
     }
 
     candidates.append(.map(lon: coord.longitude, lat: coord.latitude))

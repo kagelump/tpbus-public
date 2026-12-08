@@ -1,0 +1,135 @@
+// A tapped signal head on the native map opens its card: NativeSignalCoordinator's `open`, `repick` and `select`
+// (renderer-host/signal-coordinator.ts) on a made-up two-stage controller, and the app's binding of the host's `onSignalTap` (app/platform.ts).
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { NativeSignalCoordinator, type NativeSignalPick, type SignalHost } from '../src/renderer-host/signal-coordinator';
+import type { DirBundle } from '../src/core/signals/direction';
+import type { SignalHead } from '../src/renderer-api';
+import type { PickedLight } from '../src/backends/gl-js/signal-layer';
+import { withSignalCards } from '../src/app/platform';
+import type { RendererMapHost } from '../src/renderer-host/renderer-map-host';
+
+// The card reads a native pick as the GL map's picked light.
+const _sameShape = (p: NativeSignalPick): PickedLight => p;
+void _sameShape;
+
+const junction = [121.56, 25.03] as const;
+// One controller, two stages every 100 s: northbound straight on, then eastbound; each with an OSM road arm.
+const bundle: DirBundle = {
+  v: 1,
+  timezone: 'Asia/Taipei',
+  eps: 0,
+  transitionCycles: 0,
+  controllers: [
+    {
+      id: 'X1',
+      n: 'Test  Rd /  Example St',
+      lo: junction[0],
+      la: junction[1],
+      s: [[[1, 2, 3, 4, 5, 6, 7], [[0, '1']]]],
+      p: { '1': ['A', 100, 0, [40, 5, 5, 40, 5, 5]] },
+      o: {
+        A: [
+          [
+            [0, 2, 1],
+            [180, 2, 1],
+          ],
+          [
+            [90, 2, 1],
+            [270, 2, 1],
+          ],
+        ],
+      },
+      a: { '0': 'v', '90': 'v', '180': 'v', '270': 'v' },
+      b: { '0': 0, '90': 90, '180': 180, '270': 270 },
+    },
+  ],
+};
+
+function setup() {
+  vi.useFakeTimers({
+    now: Date.parse('2026-12-02T10:00:07+08:00'),
+    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+  });
+  const pushes: (readonly SignalHead[])[] = [];
+  const host: SignalHost = {
+    pushSignals: h => void pushes.push(h),
+    camera: () => ({ zoom: 17 }),
+    visibleBounds: () => ({ west: junction[0] - 0.003, south: junction[1] - 0.003, east: junction[0] + 0.003, north: junction[1] + 0.003 }),
+  };
+  const signals = new NativeSignalCoordinator(host, { deviceNow: () => Date.now() });
+  signals.setDirBundle(bundle);
+  signals.setRouteContext(true);
+  signals.setEnabled(true);
+  const picks: NativeSignalPick[] = [];
+  signals.onPick = p => picks.push(p);
+  return { signals, pushes, picks };
+}
+
+describe('NativeSignalCoordinator signal cards', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('opens the card of a head it sent, focused on the approach the head stands for', () => {
+    const { signals, pushes, picks } = setup();
+    const heads = pushes.at(-1)!;
+    expect(heads.length).toBeGreaterThan(1);
+    const head = heads[1]!;
+    signals.open(head.id);
+    expect(picks).toHaveLength(1);
+    const p = picks[0]!;
+    expect(p).toMatchObject({ id: 'd:X1', kind: 'h', name: 'Test Rd / Example St', devices: ['X1'], lon: head.coordinate[0] });
+    expect(p.dir.id).toBe('X1');
+    expect(p.dir.views.length).toBe(heads.length); // every approach of the controller
+    expect(p.dir.focus).not.toBeNull();
+    expect(p.heading).toBe(head.bearingDeg); // the head's own approach
+    signals.dispose();
+  });
+
+  it('opens nothing for a head it no longer sends', () => {
+    const { signals, picks } = setup();
+    signals.open('d:nope:0');
+    signals.setEnabled(false);
+    signals.open(`d:X1:0`);
+    expect(picks).toEqual([]);
+    signals.dispose();
+  });
+
+  it('re-describes the open card at each reconcile, until it closes', () => {
+    const { signals, pushes, picks } = setup();
+    const refreshed: (NativeSignalPick | null)[] = [];
+    signals.setOnRefresh(() => refreshed.push(signals.repick()));
+    expect(signals.repick()).toBeNull(); // no card open
+    signals.open(pushes.at(-1)![0]!.id);
+    const sent = pushes.length;
+    vi.advanceTimersByTime(1000);
+    expect(refreshed).toHaveLength(1); // every second while it is open, as the GL map's card
+    expect(refreshed[0]!.dir.atMs).toBe(picks[0]!.dir.atMs + 1000);
+    expect(pushes).toHaveLength(sent); // without resending the heads
+    signals.select(null); // the card closed
+    expect(signals.repick()).toBeNull();
+    const n = refreshed.length;
+    vi.advanceTimersByTime(2000);
+    expect(refreshed).toHaveLength(n);
+    signals.dispose();
+  });
+
+  it('closes an open card when the heads go', () => {
+    const { signals, pushes } = setup();
+    const refreshed: (NativeSignalPick | null)[] = [];
+    signals.setOnRefresh(() => refreshed.push(signals.repick()));
+    signals.open(pushes.at(-1)![0]!.id);
+    signals.setRouteContext(false); // leaving the route view
+    expect(refreshed.at(-1)).toBeNull(); // main.ts closes a card whose repick is null
+    signals.dispose();
+  });
+});
+
+describe('withSignalCards', () => {
+  it("binds the host's signal taps to its signals' cards only where cards are shown", () => {
+    const opened: string[] = [];
+    const host = () => ({ onSignalTap: null, signals: { open: (id: string) => opened.push(id) } }) as unknown as RendererMapHost;
+    expect(withSignalCards(host(), false).onSignalTap).toBeNull();
+    const shown = withSignalCards(host(), true);
+    shown.onSignalTap!('d:X1:0');
+    expect(opened).toEqual(['d:X1:0']);
+  });
+});

@@ -287,7 +287,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   private signalTap: ((signalId: string) => void) | null = null;
   /**
    * A tap on a signal head the renderer drew. Null (the default) leaves signal hits to the targets below them (the presenter acts on a
-   * hit only with a handler): the signal card is GL's only, and native renderers draw none.
+   * hit only with a handler). The app binds it where signal cards are shown (debug builds: app/platform.ts `withSignalCards`).
    */
   get onSignalTap(): ((signalId: string) => void) | null {
     return this.signalTap;
