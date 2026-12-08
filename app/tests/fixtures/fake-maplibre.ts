@@ -1,7 +1,7 @@
 // A fake MapLibre GL JS map for the GL JS driver's tests (backends/gl-js/gl-map-driver.ts): the camera calls fire their events with the
 // call's event data, as MapLibre does (`movestart`, the axes' start events, `move`, `moveend`; a jump's inside the call, an ease's at its
-// end, or where `stop` or another ease interrupts it); gestures carry an `originalEvent`; the handlers keep their switches; a flat,
-// north-up projection with the padding's centre at the band's centre (512-pt tiles, as the GlJsRenderer mock driver's). Needs a DOM
+// end, or where `stop` or another ease interrupts it); gestures carry an `originalEvent`; the handlers keep their switches; a flat
+// projection turned by the bearing, with the padding's centre at the band's centre (512-pt tiles, as the GlJsRenderer mock driver's). Needs a DOM
 // (happy-dom) for the canvas container.
 import type { AppMap } from '../../src/ui/map-api';
 import type { Camera } from '../../src/core/scene';
@@ -93,10 +93,12 @@ export function fakeMapLibre(
     y: padding.top + (size.h - padding.top - padding.bottom) / 2,
   });
   const cosLat = () => Math.cos((cam.center[1] * Math.PI) / 180);
-  const project = (ll: [number, number]) => ({
-    x: centre().x + ((ll[0] - cam.center[0]) * 111_320 * cosLat()) / mPerPt(),
-    y: centre().y - ((ll[1] - cam.center[1]) * 111_320) / mPerPt(),
-  });
+  const project = (ll: [number, number]) => {
+    const east = ((ll[0] - cam.center[0]) * 111_320 * cosLat()) / mPerPt(),
+      north = ((ll[1] - cam.center[1]) * 111_320) / mPerPt();
+    const b = ((cam.bearing ?? 0) * Math.PI) / 180;
+    return { x: centre().x + east * Math.cos(b) - north * Math.sin(b), y: centre().y - (east * Math.sin(b) + north * Math.cos(b)) };
+  };
   const handlers = {
     dragPan: handler(),
     scrollZoom: handler(),
@@ -172,10 +174,14 @@ export function fakeMapLibre(
     getMaxPitch: () => 60,
     isMoving: () => !!running,
     project: (ll: [number, number]) => project(ll),
-    unproject: (p: [number, number]) => ({
-      lng: cam.center[0] + ((p[0] - centre().x) * mPerPt()) / (111_320 * cosLat()),
-      lat: cam.center[1] - ((p[1] - centre().y) * mPerPt()) / 111_320,
-    }),
+    unproject: (p: [number, number]) => {
+      const x = p[0] - centre().x,
+        y = centre().y - p[1];
+      const b = ((cam.bearing ?? 0) * Math.PI) / 180;
+      const east = x * Math.cos(b) + y * Math.sin(b),
+        north = -x * Math.sin(b) + y * Math.cos(b);
+      return { lng: cam.center[0] + (east * mPerPt()) / (111_320 * cosLat()), lat: cam.center[1] + (north * mPerPt()) / 111_320 };
+    },
     getContainer: () => container,
     getCanvasContainer: () => canvasContainer,
     getSource: (id: string) => sources.get(id),

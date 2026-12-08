@@ -24,6 +24,8 @@ export interface FitOptions {
 export const STOP_BEARING = -21,
   STOP_PITCH = 60,
   FOV_DEG = 25; // MapLibre's default fov is 36.87°; a narrower fov flattens perspective toward the prototype's isometric feel
+/** The map's pitch for the `'tilted'` camera level (degrees): the same as the iOS renderer's (`tiltedPitchDeg`). */
+export const TILTED_PITCH_DEG = 52;
 export const FIT_DEFAULTS: FitOptions = {
   bearing: STOP_BEARING,
   pitch: STOP_PITCH,

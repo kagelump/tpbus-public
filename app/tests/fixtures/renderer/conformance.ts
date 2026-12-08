@@ -531,18 +531,27 @@ export function runRendererConformanceSuite(backendName: string, createHarness: 
       expect(shed.axes.center[1]).toBeCloseTo(west[1], 6);
       expect(shed.inside).toMatchObject({ west: true, far: false });
 
-      // An axis the command does not claim keeps its current value: with the centre held on the west point, the zoom is the one that
-      // fits the east point about it.
+      // An axis the command does not claim keeps its current value. From an explicit camera (the pair's midpoint, zoomed out), a
+      // zoom-only fit takes the zoom that fits the pair centred on them and keeps the centre, as iOS does.
+      h.renderer.requestCamera({
+        id: 'cmd-fit-start',
+        generation: 1,
+        contextEpoch: 1,
+        source: 'selection',
+        target: { kind: 'axes', axes: { center: both.axes.center, zoom: 12, bearingDeg: 0, tilt: 'flat' } },
+        transition: { kind: 'instant' },
+      });
+      expect(h.events.at(-1)).toMatchObject({ kind: 'cameraCommandEnded', commandId: 'cmd-fit-start', outcome: 'completed' });
       const zoomOnly = fit({
         kind: 'fit',
         targets: [{ points: [west, east], priority: 'required' }],
         constraints: { ...constraints, mutableAxes: ['zoom'] },
       });
-      expect(zoomOnly.axes.center[0]).toBeCloseTo(shed.axes.center[0], 9);
-      expect(zoomOnly.axes.center[1]).toBeCloseTo(shed.axes.center[1], 9);
+      expect(zoomOnly.axes.center[0]).toBeCloseTo(both.axes.center[0], 9);
+      expect(zoomOnly.axes.center[1]).toBeCloseTo(both.axes.center[1], 9);
       expect(zoomOnly.axes.bearingDeg).toBe(0);
+      expect(zoomOnly.axes.zoom).toBeCloseTo(both.axes.zoom, 6);
       expect(zoomOnly.inside).toMatchObject({ west: true, east: true });
-      expect(zoomOnly.axes.zoom).toBeLessThan(both.axes.zoom);
       await h.renderer.dispose();
     });
   });

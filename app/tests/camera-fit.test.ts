@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { FOV_DEG, projectOffset, rotate } from '../src/core/fit';
+import { FOV_DEG, TILTED_PITCH_DEG, projectOffset, rotate } from '../src/core/fit';
 import type { CameraAxes, FitConstraints, LonLat } from '../src/renderer-api';
-import { TILTED_PITCH_DEG, fitCamera, fitPoints, type FitViewport } from '../src/renderers/camera-fit';
+import { fitCamera, fitPoints, type FitViewport } from '../src/renderers/camera-fit';
 
 const VIEW: FitViewport = { widthPt: 375, heightPt: 812, insets: { top: 90, right: 0, bottom: 160, left: 0 } };
 const BAND = { w: 375, h: 812 - 90 - 160 };
@@ -10,6 +10,9 @@ const ALL: FitConstraints = { mutableAxes: ['center', 'zoom', 'bearing', 'tilt']
 const WEST: LonLat = [121.5171, 25.0478];
 const EAST: LonLat = [121.532, 25.0478]; // about 1.5 km east
 const NORTH: LonLat = [121.5171, 25.0628]; // about 1.7 km north
+/** The median time a 2,000-point tilted fit may take (ms): about 1.5 ms on a workstation, where it took about 200 ms before the fit
+ * worked on the convex hull. */
+const BUDGET_MS = 10;
 
 /** Screen offset (pt, y down) of a point from the band's centre under a camera: Web Mercator, 512-pt tiles, pinhole at the pitch. */
 function screen(p: LonLat, cam: CameraAxes, H = VIEW.heightPt, fov = FOV_DEG): [number, number] {
@@ -153,13 +156,27 @@ describe('fitCamera', () => {
     expect(fitCamera([{ points: [WEST, EAST], priority: 'required' }], { ...ALL, mutableAxes: ['center'] }, CUR, VIEW).zoom).toBe(CUR.zoom);
   });
 
-  it('fits the zoom about the current centre when the command does not claim the centre', () => {
+  it('fits a zoom-only command centred on the targets, then keeps the current centre (as iOS resolveTargetAxes)', () => {
     const atWest: CameraAxes = { ...CUR, center: WEST };
-    const cam = fitCamera([{ points: [WEST, EAST], priority: 'required' }], { ...ALL, mutableAxes: ['zoom'] }, atWest, VIEW);
+    const targets = [{ points: [WEST, EAST], priority: 'required' as const }];
+    const cam = fitCamera(targets, { ...ALL, mutableAxes: ['zoom'] }, atWest, VIEW);
     expect(cam.center).toEqual(WEST);
-    // EAST sits on the band's right edge, half a band from the centre.
-    const [x] = screen(EAST, cam);
-    expect(x).toBeCloseTo(BAND.w / 2, 2);
+    expect(cam.zoom).toBe(fitCamera(targets, ALL, atWest, VIEW).zoom);
+  });
+
+  it('decides shedding at the zoom the camera ends at: the current zoom when the command does not claim it', () => {
+    const far: LonLat = [121.6171, 25.0478]; // about 10 km east: fits from about zoom 11.4
+    const targets = [
+      { points: [WEST], priority: 'required' as const },
+      { points: [far], priority: 'preferred' as const },
+    ];
+    const centreOnly = { ...ALL, mutableAxes: ['center' as const] };
+    // Within maxAutoZoomOut of preferredZoom, but not at the current zoom 15: shed.
+    expect(fitCamera(targets, { ...centreOnly, maxAutoZoomOut: 6 }, CUR, VIEW)).toMatchObject({ center: WEST, zoom: 15 });
+    // Beyond maxAutoZoomOut, but inside the band at the current zoom 11: kept, centred on both.
+    const kept = fitCamera(targets, { ...centreOnly, maxAutoZoomOut: 3 }, { ...CUR, zoom: 11 }, VIEW);
+    expect(kept.zoom).toBe(11);
+    expect(kept.center[0]).toBeCloseTo((WEST[0] + far[0]) / 2, 6);
   });
 
   it('centres a tilted fit at the zoom it ends at, when the floor or the cap moves the zoom', () => {
@@ -186,14 +203,44 @@ describe('fitCamera', () => {
     expect(cam.center[0]).toBeCloseTo((WEST[0] + EAST[0]) / 2, 9);
   });
 
-  it('without maxAutoZoomOut, lets the zoom fall the whole range below preferredZoom (as the iOS renderer)', () => {
+  it('clamps preferredZoom to the range before working out the floor', () => {
+    // Without maxAutoZoomOut the floor is zoomRange.min (as the iOS renderer), from a preferredZoom of 20 clamped to 18, not 20 - 10.
     const far: LonLat = [130, 25.0478];
-    const c = { ...ALL, preferredZoom: 20 }; // floor: max(8, 20 - 10) = 10
+    expect(fitCamera([{ points: [WEST, far], priority: 'required' }], { ...ALL, preferredZoom: 20 }, CUR, VIEW).zoom).toBe(8);
+    // With maxAutoZoomOut the floor is 18 - 0.5, not 19.5: a preferred target that fits at about 17.6 is kept.
+    const near: LonLat = [121.5184, 25.0478]; // about 130 m east
     const targets = [
       { points: [WEST], priority: 'required' as const },
-      { points: [far], priority: 'preferred' as const },
+      { points: [near], priority: 'preferred' as const },
     ];
-    expect(fitCamera(targets, c, CUR, VIEW)).toMatchObject({ center: WEST, zoom: 18 });
+    const cam = fitCamera(targets, { ...ALL, preferredZoom: 20, maxAutoZoomOut: 0.5 }, CUR, VIEW);
+    expect(cam.zoom).toBeGreaterThan(17.5);
+    expect(cam.zoom).toBeLessThan(18);
+    expect(box([WEST, near], cam).x1 - box([WEST, near], cam).x0).toBeCloseTo(BAND.w, 2);
+  });
+
+  it('fits a 2,000-point route leg under tilt quickly, with every point in the band', () => {
+    // A winding leg about 12 km long, turned and tilted: the fit works on the points' convex hull, so its cost barely grows with
+    // the point count.
+    const leg: LonLat[] = Array.from({ length: 2000 }, (_, i) => [
+      121.45 + i * 0.00005 + 0.004 * Math.sin(i / 40),
+      25.0 + i * 0.00003 + 0.003 * Math.cos(i / 25),
+    ]);
+    const c = { ...ALL, preferredZoom: 17, bearingDeg: 30, tilt: 'tilted' as const, marginPt: 20 };
+    const run = () => fitCamera([{ points: leg, priority: 'required' }], c, CUR, VIEW);
+    const cam = run();
+    const times: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      const t = performance.now();
+      run();
+      times.push(performance.now() - t);
+    }
+    times.sort((a, b) => a - b);
+    expect(times[2]).toBeLessThan(BUDGET_MS);
+    const b = box(leg, cam);
+    expect(b.x1 - b.x0).toBeLessThanOrEqual(BAND.w - 40 + 1e-3);
+    expect(b.y1 - b.y0).toBeLessThanOrEqual(BAND.h - 40 + 1e-3);
+    expect(Math.max((b.x1 - b.x0) / (BAND.w - 40), (b.y1 - b.y0) / (BAND.h - 40))).toBeCloseTo(1, 3);
   });
 
   it('keeps the current centre and zoom when there is nothing to fit', () => {
