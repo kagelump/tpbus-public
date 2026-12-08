@@ -204,6 +204,11 @@ describe('RendererMapHost options (step 3.6c)', () => {
     expect(stopCatalog).toHaveBeenLastCalledWith([], weight);
     host.setPlaces([a, b], weight);
     expect(stopCatalog).toHaveBeenLastCalledWith([a, b], weight);
+    host.setPlaces([a, b], weight); // a new list with the same places is a new catalog; the same list again is not
+    const places = [a, b];
+    host.setPlaces(places, weight);
+    host.setPlaces(places, weight);
+    expect(stopCatalog).toHaveBeenCalledTimes(4);
     host.setLocations(a.locations, 'a1');
     await new Promise(r => setTimeout(r, 0));
     const sent = () =>

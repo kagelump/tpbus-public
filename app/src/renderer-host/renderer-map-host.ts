@@ -747,9 +747,14 @@ export class RendererMapHost implements MapHost, CameraHostPort {
 
   /** New place list (index refresh): the scene's catalog, and on `gl` the renderer's own (`stopCatalog`). */
   private writePlaces(places: SceneWrite['places']): void {
-    this.applyWrite({ places });
-    this.opts.stopCatalog?.(this.scene.catalog.places, this.scene.catalog.weightOf);
+    const was = this.applyWrite({ places }).catalog,
+      now = this.scene.catalog;
+    // The same list written again (a base write) is not a new catalog: the stop layer would rebuild the city's stops for nothing.
+    if (!this.handedCatalog || was.places !== now.places || was.weightOf !== now.weightOf)
+      this.opts.stopCatalog?.(now.places, now.weightOf);
+    this.handedCatalog = true;
   }
+  private handedCatalog = false;
 
   setPlaces(places: readonly Place[], weightOf?: (p: Place) => number): void {
     this.updateScene({ places: { list: places, weight: weightOf } });

@@ -205,7 +205,7 @@ export function glMapHost(opts: { offline: boolean }): RendererMapHost {
     scene: GlScene | null = null,
     feed: GlSceneFeed | null = null,
     // The app's place list as the host last handed it over (at `init`, before the scene exists): the renderer's stop catalog.
-    catalog: { places: readonly Place[]; weightOf: (p: Place) => number } = { places: [], weightOf: () => 1 };
+    catalog: { places: readonly Place[]; weightOf: (p: Place) => number } | null = null;
   const makeRenderer = async ({ container, start, themes }: { container: string; start: Camera; themes: ViewThemes }) => {
     const { gl, style } = await prepareBaseMap({ offline: opts.offline, container, start, themes });
     const map = await createGlMap(gl, {
@@ -221,8 +221,8 @@ export function glMapHost(opts: { offline: boolean }): RendererMapHost {
       style,
       themes,
       appCamera: host.appCamera,
-      places: catalog.places,
-      weightOf: catalog.weightOf,
+      places: catalog?.places ?? [],
+      weightOf: catalog?.weightOf ?? (p => p.locations.length),
       lang: DEFAULT_LANG,
       laneStrength: () => 1,
       isRouteGestureActive: () => false,

@@ -328,7 +328,7 @@ describe('renderer bridge at production scale', () => {
     restore = stubBrowser();
     native = await drive(city, { stopCatalog: true, routeShapes: true });
     inline = await drive(city, { stopCatalog: false, routeShapes: false });
-    gl = await drive(city, { stopCatalog: true, routeShapes: true }, 'gl'); // caps unused: GlJsRenderer reports its own
+    gl = await drive(city, { stopCatalog: true, routeShapes: false }, 'gl'); // GlJsRenderer's own caps (it reports them; these go unused)
     if (process.env.RENDERER_SCALE_REPORT) report([native, inline, gl]);
   }, 90_000);
   afterAll(() => restore());
