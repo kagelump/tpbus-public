@@ -1,4 +1,4 @@
-import { overlayPixelRatio, type AppMap } from '../../ui/map-api';
+import type { Map as MapLibreMap } from 'maplibre-gl';
 // Live buses on the map: one flat dot per bus, drawn on a canvas overlay above the map, plus a route label and its fading GPS report dots.
 // Everything it draws comes from a FleetView (core/prediction/contract); this file only turns drawn buses into points.
 import type * as maplibregl from 'maplibre-gl';
@@ -211,7 +211,7 @@ export class BusLayer {
   }
   private probe = { n: 0, sum: 0, max: 0, buses: 0, at: 0 };
   constructor(
-    private map: AppMap,
+    private map: MapLibreMap,
     before?: string,
   ) {
     const m = map;
@@ -831,7 +831,7 @@ export class BusLayer {
       g = this.octx;
     if (!g) return;
     // 1.5x is sharp enough for dots and labels and much cheaper to composite every frame than the map's 3x (a low-power ride: 1x)
-    const dpr = Math.min(this.rideVehicle ? this.profile.overlayDpr : 1.5, overlayPixelRatio(map, cv)),
+    const dpr = Math.min(this.rideVehicle ? this.profile.overlayDpr : 1.5, cv.width / cv.clientWidth),
       pw = Math.round(W * dpr),
       ph = Math.round(H * dpr);
     let resized = false;

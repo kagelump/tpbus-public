@@ -23,8 +23,8 @@ function deps(): DiagnosticsDeps {
     bridge: () => [],
     lang: () => 'en',
     cameraAnimating: () => false,
-    scenePaint: () => null,
     signalFeatures: () => null,
+    gl: () => null,
     otaChecked: () => false,
     openStop: vi.fn(),
     openRoute: vi.fn(),
@@ -51,13 +51,14 @@ describe('diagnostics surface', () => {
 
   it('reads the map backend’s fields through on every call', () => {
     let animating = false;
-    const paint = { stylized: 1, labels: 0, markers: -1, buildingLayer: 'building-3d', labelLayers: ['place-label'] },
+    const gl = { map: {}, stops: {}, labels: {}, buses: {}, signals: {}, scene: {}, tileSummary: () => null },
       heads = [{ k: 'h' as const, id: 'd:SHJRJ10' }];
-    const diag = createDiagnostics({ ...deps(), cameraAnimating: () => animating, scenePaint: () => paint, signalFeatures: () => heads });
+    const diag = createDiagnostics({ ...deps(), cameraAnimating: () => animating, gl: () => gl, signalFeatures: () => heads });
     expect(diag.cameraAnimating()).toBe(false);
     animating = true;
     expect(diag.cameraAnimating()).toBe(true);
-    expect(diag.scenePaint()).toBe(paint);
+    expect(diag.gl()).toBe(gl);
+    expect(createDiagnostics(deps()).gl()).toBeNull();
     expect(diag.signalFeatures()).toBe(heads);
     expect(createDiagnostics(deps()).signalFeatures()).toBeNull();
     let checked = false;

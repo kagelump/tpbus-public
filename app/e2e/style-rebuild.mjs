@@ -41,19 +41,17 @@ try {
 
   const settle = () =>
     page.evaluate(async () => {
-      const a = window.__tpbus.adapter;
-      await a.whenBaseShown(15000);
-      await a.whenIdle(8000);
+      const v = window.__tpbus.view;
+      await v.whenBaseShown(15000);
+      await v.whenIdle(8000);
       await new Promise(r => setTimeout(r, 400)); // the stop labels are placed just after idle
-      await a.whenIdle(4000);
+      await v.whenIdle(4000);
     });
 
   /** What the map holds that the app put there, normalised so that "not set" and a default compare equal. */
   const dump = () =>
     page.evaluate(() => {
-      const t = window.__tpbus,
-        a = t.adapter,
-        m = a.map,
+      const m = window.__tpbus.view.gl,
         style = m.style;
       if (!style) return { style: 'none' };
       const sorted = o => JSON.stringify(Object.fromEntries(Object.entries(o ?? {}).sort(([x], [y]) => (x < y ? -1 : 1))));
@@ -86,15 +84,7 @@ try {
         .join(' ');
       out.markers = document.querySelectorAll('.maplibregl-marker').length;
       out.stopDots = m.queryRenderedFeatures({ layers: ['stop-dot'] }).length;
-      // the adapter's and the stop layer's shadow copies must say what the map holds, or the next change is skipped (MapAdapter's own;
-      // on a renderer host the next change after the rebuild is the check)
-      const g = m.getGlobalState();
-      if (a.last && a.stops)
-        out.shadows = JSON.stringify({
-          stylized: a.last.stylized === g.stylized,
-          markers: a.stops.markersV === g.markers,
-          applied: [...a.stops.applied.entries()].every(([lid, s]) => (m.getFeatureState({ source: 'stops', id: lid }).ctx ?? 0) === s.ctx),
-        });
+      // (shadow copies of what the map holds would skip the next change: the next change after the rebuild is the check, below)
       return out;
     });
 
@@ -119,7 +109,7 @@ try {
   /** Lose the map's style and get it back: `gl` loses the WebGL context; `workers` has MapLibre's foreground check find its workers dead. */
   const rebuild = async (mode, whileGone) => {
     await page.evaluate(mode => {
-      const m = window.__tpbus.adapter.map;
+      const m = window.__tpbus.view.gl;
       const rebuild = (window.__rebuild = { lost: false, ready: false });
       m.once('webglcontextlost', () => (rebuild.lost = true));
       m.once('webglcontextrestored', () => {
@@ -172,23 +162,23 @@ try {
   await page.waitForFunction(() => window.__tpbus.index?.visitsByLocation && window.__tpbus.places?.length, null, { timeout: 60000 });
   const placeId = await page.evaluate(() => {
     const t = window.__tpbus,
-      c = t.adapter.map.getCenter();
+      [lng, lat] = t.view.camera().center;
     let best = null,
       bd = Infinity;
     for (const p of t.places) {
-      const d = Math.hypot(p.lon - c.lng, p.lat - c.lat);
+      const d = Math.hypot(p.lon - lng, p.lat - lat);
       if (d < bd && p.locations.length >= 2 && t.index.visitsByLocation[p.locations[0].id]) [bd, best] = [d, p];
     }
     return best.id;
   });
   const openStop = async () => {
     await page.evaluate(id => window.__tpbus.selectPlace(id), placeId);
-    await page.waitForFunction(() => window.__tpbus.place && window.__tpbus.adapter.map.getPitch() > 30, null, { timeout: 15000 });
+    await page.waitForFunction(() => window.__tpbus.place && window.__tpbus.view.camera().pitch > 30, null, { timeout: 15000 });
     await settle();
   };
   const closeStop = async () => {
     await page.evaluate(() => window.__tpbus.closePlace());
-    await page.waitForFunction(() => window.__tpbus.adapter.map.getPitch() < 0.5, null, { timeout: 15000 });
+    await page.waitForFunction(() => window.__tpbus.view.camera().pitch < 0.5, null, { timeout: 15000 });
     await settle();
   };
 
@@ -226,7 +216,7 @@ try {
     }
 
     await page.evaluate(() => window.__tpbus.openRouteDetail('tpe:R11411'));
-    await page.waitForFunction(() => window.__tpbus.route && window.__tpbus.adapter.hasDrawableRoute());
+    await page.waitForFunction(() => window.__tpbus.route && window.__tpbus.view.routeScene()?.stops.length > 0);
     await settle();
     await check('route view', mode, await dump());
     await page.evaluate(() => window.__tpbus.closeRouteToMap());

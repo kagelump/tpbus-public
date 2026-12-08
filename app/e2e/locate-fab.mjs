@@ -122,9 +122,8 @@ try {
   await page.waitForFunction(() => Math.abs(window.__tpbus.location.heading - 40) < 0.5);
   assert.ok(bearingOff((await settled(page)).bearing, 0) < 0.5, 'the free map does not turn with the compass');
 
-  // The 3D view asks for a 60° pitch; a renderer draws its tilted pitch (52°, as on iOS: core/fit's TILTED_PITCH_DEG), MapAdapter (the
-  // gl-legacy dev flag) the 60° asked for.
-  const tilted = (await page.evaluate(() => window.__tpbus.view.backend)) === 'gl-legacy' ? 60 : 52;
+  // The 3D view asks for a 60° pitch; the renderer draws its tilted pitch (52°, as on iOS: core/fit's TILTED_PITCH_DEG).
+  const tilted = 52;
   // free → centred: north-up 2D on you, from the fix already in hand.
   await page.locator('#locate').click();
   await page.waitForFunction(() => window.__tpbus.location.mode === 'centered', null, { timeout: 15000 });

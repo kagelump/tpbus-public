@@ -554,7 +554,7 @@ These rules were freeze candidates and are ratified with v1 (§15); every backen
   - Deleted legacy iOS stack: `ios/App/App/NativeMap/*` (`NativeMapController`, `NativeMapPlugin`, `NativeBuses`, `StyleProps`, `ObjCTry`), `src/ui/native-map/*`, `src/core/{camera-model,native-ops,native-style,bus-track-feed}.ts`, and their legacy tests.
 - **Cutover and GL JS retirement coordination:**
   - Because the iOS bridge moved from `NativeMap` to typed `TPBusRenderer` (`protocolVersion = 1`) and `TPBusLocation`, shipping iOS requires a **coordinated store binary release** with `app/native-version.json` / `minNativeVersion` bumped via `npm run release` (never OTA-only, never hand-edited).
-  - Web, Android and `app/e2e` remain on GL JS `MapAdapter` until the GL JS retirement cuts them over to `GlJsRenderer` and deletes `MapAdapter`/`AppMap` completely.
+  - Web, Android and `app/e2e` run on `GlJsRenderer` behind the renderer host since step 3.6d; step 3.7 deleted `MapAdapter`/`AppMap`.
   - Remaining pre-store release gates: unlocked physical iPhone 11 Pro matched `perf:ios` Activity Monitor / energy / 30-min Smart Follow thermal soak and PM visual quality sign-off (close-up 2.5D vehicles, dense Taipei stop labels, warm-offline usability).
 
 ---

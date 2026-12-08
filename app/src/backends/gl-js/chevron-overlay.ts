@@ -1,4 +1,4 @@
-import { overlayPixelRatio, type AppMap } from '../../ui/map-api';
+import type { Map as MapLibreMap } from 'maplibre-gl';
 // The selected direction's lane chevrons, drawn on a 2D canvas above the map instead of a GeoJSON symbol layer. Marching them through a
 // map source meant a `setData` every 50 ms: MapLibre re-tiled the source in its worker and re-rendered the whole map each step, which
 // made most of the stop view's garbage (iOS: ~100 GCs in 40 s on the page and a map worker; none without the march). Here a march step
@@ -51,7 +51,7 @@ export class ChevronOverlay {
   private dim = chevronMetres(18, 1);
   private dimZoom = 18;
   private dimSize = 1;
-  constructor(private map: AppMap) {
+  constructor(private map: MapLibreMap) {
     map.on('move', () => (this.stale = true));
     map.on('resize', () => (this.stale = true));
     // Draw in the same frame the map renders, so the chevrons stay glued to the road while the camera moves.
@@ -152,7 +152,7 @@ export class ChevronOverlay {
       W = cv.clientWidth,
       H = cv.clientHeight;
     if (!W || !H) return;
-    const dpr = Math.min(1.5, overlayPixelRatio(this.map, cv)), // 1.5x keeps thin strokes sharp without compositing at 3x
+    const dpr = Math.min(1.5, cv.width / cv.clientWidth), // 1.5x keeps thin strokes sharp without compositing at 3x
       pw = Math.round(W * dpr),
       ph = Math.round(H * dpr);
     if (c.width !== pw || c.height !== ph) {

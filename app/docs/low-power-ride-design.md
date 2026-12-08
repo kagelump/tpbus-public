@@ -5,7 +5,7 @@
 Low-power follow now uses the [Smart Follow camera and animation policy](smart-follow-design.md), with a flat map and an 8 Hz overlay animation cap between scene transitions. The original prototype and measurements below describe the earlier 15 Hz chase camera.
 
 Status: implemented 2026-11-28. Extends [bus-follow-view-design.md](bus-follow-view-design.md). Code: `core/ride-power.ts` (the profile,
-pure and tested), `backends/gl-js/bus-layer.ts` (flat buses, idle sleep), `backends/gl-js/map-adapter.ts` `setRideProfile` (map side), `backends/gl-js/signal-layer.ts`
+pure and tested), `backends/gl-js/bus-layer.ts` (flat buses, idle sleep), `backends/gl-js/gl-scene.ts` `setRideProfile` (map side), `backends/gl-js/signal-layer.ts`
 (countdowns on the overlay), `features/follow/controller.ts` `applyRideProfile`.
 
 ## Current controls and rendering

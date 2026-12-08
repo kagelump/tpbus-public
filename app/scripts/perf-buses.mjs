@@ -80,7 +80,7 @@ const startFrames = () => {
   const f = (window.__frames = { t: [], lng: [], on: true });
   const tick = () => {
     if (!f.on) return;
-    const map = window.__tpbus.adapter.map;
+    const map = window.__tpbus.diagnostics.gl().map;
     f.t.push(performance.now());
     f.lng.push(map.getCenter().lng);
     requestAnimationFrame(tick);
@@ -100,7 +100,7 @@ const drivePan = ({ from, to, ms, f0, f1 }) =>
     const t0 = performance.now();
     const step = () => {
       const k = f0 + (f1 - f0) * Math.min(1, (performance.now() - t0) / ms);
-      window.__tpbus.adapter.map.jumpTo({ center: [from[0] + (to[0] - from[0]) * k, from[1] + (to[1] - from[1]) * k] });
+      window.__tpbus.diagnostics.gl().map.jumpTo({ center: [from[0] + (to[0] - from[0]) * k, from[1] + (to[1] - from[1]) * k] });
       if (k < f1 - 1e-9) requestAnimationFrame(step);
       else resolve();
     };
@@ -112,8 +112,8 @@ const startSteps = () => {
   const tick = () => {
     if (!st.on) return;
     st.frames++;
-    const bl = window.__tpbus.adapter.buses,
-      map = window.__tpbus.adapter.map,
+    const bl = window.__tpbus.diagnostics.gl().buses,
+      map = window.__tpbus.diagnostics.gl().map,
       next = new Map();
     for (const b of bl.lastBuses || []) {
       const p = map.project([b.displayLon, b.displayLat]);
@@ -138,8 +138,8 @@ const stopSteps = () => {
  * with `DrawnBus.fade` — that is the P2 check that the canvas honours the predictor's anti-pop fade, like the 3D renderer did.
  */
 const sampleDots = () => {
-  const bl = window.__tpbus.adapter.buses,
-    map = window.__tpbus.adapter.map,
+  const bl = window.__tpbus.diagnostics.gl().buses,
+    map = window.__tpbus.diagnostics.gl().map,
     c = document.querySelector('canvas.bus-overlay');
   if (!c || getComputedStyle(c).display === 'none')
     return { canvas: false, buses: 0, checked: 0, missing: 0, fading: 0, fadeChecked: 0, fadeMatch: 0, fadeErrP50: null };
@@ -186,8 +186,8 @@ const sampleDots = () => {
   };
 };
 const busState = () => {
-  const bl = window.__tpbus.adapter.buses,
-    map = window.__tpbus.adapter.map;
+  const bl = window.__tpbus.diagnostics.gl().buses,
+    map = window.__tpbus.diagnostics.gl().map;
   return {
     zoom: +map.getZoom().toFixed(2),
     lat: +map.getCenter().lat.toFixed(3),
@@ -198,7 +198,7 @@ const busState = () => {
 };
 /** The overlay's own draw cost, per call, including the redraws a camera move triggers (`schedule` timing sees whole frames only). */
 const probeDraws = () => {
-  const bl = window.__tpbus.adapter.buses,
+  const bl = window.__tpbus.diagnostics.gl().buses,
     d = (window.__draws = { ms: [], on: true });
   const orig = bl.drawOverlay;
   bl.drawOverlay = function (...a) {
@@ -266,10 +266,10 @@ async function open() {
 async function panRun(n, zoom) {
   const { page, context, metrics, busFrames } = await open();
   try {
-    await page.evaluate(c => window.__tpbus.adapter.map.jumpTo({ center: c, zoom: 16.5, pitch: 0, bearing: -21 }), CENTER);
+    await page.evaluate(c => window.__tpbus.diagnostics.gl().map.jumpTo({ center: c, zoom: 16.5, pitch: 0, bearing: -21 }), CENTER);
     await sleep(8000);
-    await page.evaluate(n => window.__tpbus.adapter.buses.setFakeFleet(n), n); // 0 = leave the real fleet alone
-    await page.evaluate(zoom => window.__tpbus.adapter.map.jumpTo({ zoom, pitch: 0, bearing: -21 }), zoom);
+    await page.evaluate(n => window.__tpbus.diagnostics.gl().buses.setFakeFleet(n), n); // 0 = leave the real fleet alone
+    await page.evaluate(zoom => window.__tpbus.diagnostics.gl().map.jumpTo({ zoom, pitch: 0, bearing: -21 }), zoom);
     await sleep(2500);
     await page.screenshot({ path: resolve(outDir, `buses-pan-${n || 'real'}.png`) });
     const drawn = (await page.evaluate(busState)).drawn;
@@ -333,11 +333,11 @@ async function cadenceRun() {
   const { page, context, metrics, busFrames } = await open();
   const rows = [];
   try {
-    await page.evaluate(c => window.__tpbus.adapter.map.jumpTo({ center: c, zoom: 15.5, pitch: 0, bearing: -21 }), CENTER);
+    await page.evaluate(c => window.__tpbus.diagnostics.gl().map.jumpTo({ center: c, zoom: 15.5, pitch: 0, bearing: -21 }), CENTER);
     await sleep(8000);
     // Around the hand-over at busMidZoom 15.5: the far band's interval, and how far a dot actually moves per repaint there.
     for (const zoom of [13, 14.5, 15, 15.25, 15.49]) {
-      await page.evaluate(z => window.__tpbus.adapter.map.jumpTo({ zoom: z, pitch: 0, bearing: -21 }), zoom);
+      await page.evaluate(z => window.__tpbus.diagnostics.gl().map.jumpTo({ zoom: z, pitch: 0, bearing: -21 }), zoom);
       await sleep(2000);
       await page.evaluate(startSteps);
       await page.evaluate(probeDraws);
@@ -379,21 +379,21 @@ async function cadenceRun() {
 async function alignRun() {
   const { page, context } = await open();
   try {
-    await page.evaluate(c => window.__tpbus.adapter.map.jumpTo({ center: c, zoom: 15.5, pitch: 0, bearing: -21 }), CENTER);
+    await page.evaluate(c => window.__tpbus.diagnostics.gl().map.jumpTo({ center: c, zoom: 15.5, pitch: 0, bearing: -21 }), CENTER);
     await sleep(8000);
     const results = [],
       misses = [],
       failures = [];
     for (const zoom of [13, 15.2, 16.5, 18]) {
       // 13 and 15.2 are in the far band, where a 1 s-style timer is pending
-      await page.evaluate(z => window.__tpbus.adapter.map.jumpTo({ zoom: z, pitch: 0, bearing: -21 }), zoom);
+      await page.evaluate(z => window.__tpbus.diagnostics.gl().map.jumpTo({ zoom: z, pitch: 0, bearing: -21 }), zoom);
       await sleep(1500);
       for (let i = 0; i < 8; i++) {
         const dir = i % 2 ? -1 : 1;
         await page.evaluate(
           ({ dx, dy }) => {
             // one synchronous camera jump, exactly like a sheet transition
-            const map = window.__tpbus.adapter.map,
+            const map = window.__tpbus.diagnostics.gl().map,
               c = map.getCenter();
             map.jumpTo({ center: [c.lng + dx, c.lat + dy] });
           },

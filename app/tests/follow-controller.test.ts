@@ -1,17 +1,11 @@
 // @vitest-environment happy-dom
 // features/follow (step 2.4b): the follow-a-bus view's controller and the ride search panel, driven through their Deps on a real DOM: the
 // FAB's bus from the route view's highlight, start and its chrome, the FAB's tap cycle, a gesture pausing the ride, the ride step's one fit
-// per leg (every backend since step 3.6d; gl-legacy's held camera fits none), suspend on leaving the route and resume on the same bus, the
+// per leg (every backend since step 3.6d), suspend on leaving the route and resume on the same bus, the
 // band under the banner, and search while riding. The camera director is a real one (step 3.5e): it holds the rider's sticky zoom, and
 // its port records the ride's gesture policy, the ride end's restore fit and the route motion a start ends.
 import { beforeEach, describe, expect, it } from 'vitest';
-import {
-  FollowController,
-  HELD_RIDE_CAMERA,
-  RIDE_HIDDEN_LAYERS,
-  RIDE_WATCH_MARGINS,
-  type FollowDeps,
-} from '../src/features/follow/controller';
+import { FollowController, RIDE_HIDDEN_LAYERS, RIDE_WATCH_MARGINS, type FollowDeps } from '../src/features/follow/controller';
 import { RideSearchPanel } from '../src/features/follow/search-panel';
 import { NO_SUSPEND, suspendOnRouteMount } from '../src/features/follow/model';
 import { RIDE, rideZoomOffset } from '../src/core/ride';
@@ -73,7 +67,7 @@ function page() {
 }
 
 /** The route screen around the controller: the frame, the map, the ride camera, the scene controller and a log of what was asked. */
-function harness(o: { held?: boolean; next?: VehicleKey | null } = {}) {
+function harness(o: { next?: VehicleKey | null } = {}) {
   const w = {
     mounted: 'route' as string,
     frame: routeFrame() as RouteFrame | null,
@@ -128,16 +122,14 @@ function harness(o: { held?: boolean; next?: VehicleKey | null } = {}) {
     stopRouteGesture: () => w.calls.push('stopRouteGesture'),
     routePillLids: () => [],
   };
-  const rideCamera = o.held
-    ? HELD_RIDE_CAMERA
-    : {
-        rideBusInBand: () => w.inBand,
-        gestureFrom: () => w.gestureFrom,
-        fitRide: (points: readonly (readonly [number, number])[], opts: Record<string, unknown>, end?: (c: Camera) => void) => {
-          w.fits.push({ points, opts, end });
-          return `fit-${w.fits.length}`;
-        },
-      };
+  const rideCamera = {
+    rideBusInBand: () => w.inBand,
+    gestureFrom: () => w.gestureFrom,
+    fitRide: (points: readonly (readonly [number, number])[], opts: Record<string, unknown>, end?: (c: Camera) => void) => {
+      w.fits.push({ points, opts, end });
+      return `fit-${w.fits.length}`;
+    },
+  };
   const ctl = {
     p: 0,
     reduced: false,
@@ -432,17 +424,6 @@ describe('FollowController: the ride step', () => {
     follow.resume();
     expect(follow.step(null)).toBeNull();
     expect(w.fits).toHaveLength(0);
-  });
-
-  it('gl-legacy: the held ride camera fits nothing, and the ride still steps its banner and line', () => {
-    const { w, follow } = harness({ held: true });
-    follow.highlight();
-    follow.start();
-    const b = bus();
-    expect(follow.step(b)).toEqual(b);
-    expect(w.fits).toHaveLength(0);
-    expect(w.signals).toContain('at 120');
-    expect(follow.ride!.smart.lastCut).toBe(-Infinity);
   });
 
   it('a ridden bus silent past its hide limit is gone: the camera holds while it stays drawn', () => {

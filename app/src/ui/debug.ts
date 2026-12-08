@@ -187,7 +187,7 @@ export function mountDebug(
   const pick = document.createElement('select');
   pick.id = 'dbg-map-kind';
   pick.className = 'dbg-action';
-  for (const k of ['', ...backend.kinds]) pick.add(new Option(k || 'default (native where installed, else gl-legacy)', k));
+  for (const k of ['', ...backend.kinds]) pick.add(new Option(k || 'default (native where installed, else gl)', k));
   pick.value = backend.kinds.includes(backend.stored() ?? '') ? backend.stored()! : '';
   const reloadMap = document.createElement('button');
   reloadMap.type = 'button';

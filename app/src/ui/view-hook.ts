@@ -1,15 +1,14 @@
 // Renderer-neutral test hook: `window.__tpbus.view` in dev and VITE_DEBUG builds (the test gate for the GL JS cutover).
-// The browser flows that check product behaviour read the map through this hook, not through AppMap's own objects (`adapter.buses`,
-// `adapter.labels`, `adapter.camera()`, `adapter.whenIdle()`, ...), so they keep working when the GL JS cutover replaces AppMap with GlJsRenderer.
+// The browser flows that check product behaviour read the map through this hook, not through the map host's or the GL backend's own
+// objects, so they hold on every backend.
 // It answers what the app asked the map to show (the last route scene, the ride's line, the last camera command) and what the map
 // shows now (its camera, whether it moves, when it is idle), whatever draws it. `gl` is the raw MapLibre GL JS map on a GL JS backend
 // (null on a native one), for the parts of a flow that inspect how GL JS drew something (its layer ids): those parts are GL-specific
 // and must keep the layer ids, or be ported, when the backend changes.
-// After the GL JS cutover the host behind it is the ScenePresenter-backed one; it must answer the same `ViewHookHost` members.
 import type { FleetView } from '../core/prediction/contract';
 import { routeMapFeatures, type RouteMapInput } from '../core/route-map';
 import { callouts, routeChannels } from '../presentation/context-channels';
-// eslint-disable-next-line no-restricted-syntax -- the routes scene as GL draws it, until step 3.7 moves the flows off legacy.adapter
+// eslint-disable-next-line no-restricted-syntax -- the routes scene as GL draws it (route-draw), for the flows' routeScene
 import { routeLineFeatures, routePills, routeStopFeatures, type RoutePill } from '../backends/gl-js/route-draw';
 import type { Camera } from '../core/scene';
 import type { CameraMove as DirectorMove } from '../presentation/camera-director';
@@ -61,10 +60,9 @@ type CameraOptions = { center?: unknown; zoom?: number; pitch?: number; bearing?
 type MapEvent = { originalEvent?: unknown };
 type Listener = (e: MapEvent) => void;
 
-/** What the hook needs of the map host: AppMap's MapAdapter on gl-legacy, RendererMapHost on native and gl. */
+/** What the hook needs of the map host: RendererMapHost, on native and gl. */
 export interface ViewHookHost {
-  /** `gl-legacy`: MapAdapter (the dev flag until step 3.7); `gl` and `native`: RendererMapHost. */
-  readonly kind: 'gl' | 'gl-legacy' | 'native';
+  readonly kind: 'gl' | 'native';
   camera(): Camera;
   whenIdle(capMs?: number): Promise<unknown>;
   whenBaseShown(capMs?: number): Promise<unknown>;
@@ -105,8 +103,8 @@ export interface ViewHookHost {
 }
 
 export interface ViewHook {
-  /** Which map backend draws the map (src/app/platform.ts): GlJsRenderer (`gl`), MapAdapter (`gl-legacy`) or a native renderer. */
-  readonly backend: 'gl' | 'gl-legacy' | 'native';
+  /** Which map backend draws the map (src/app/platform.ts): GlJsRenderer (`gl`) or a native renderer. */
+  readonly backend: 'gl' | 'native';
   /** The raw MapLibre GL JS map on a GL JS backend, null otherwise: for GL-specific drawing checks only. */
   readonly gl: unknown;
   /** The camera the map shows now. */
@@ -351,7 +349,7 @@ export function installViewHook(host: ViewHookHost): ViewHook {
     refreshFleetLabels: () => fleet()?.refreshLabels?.(),
     stopLabels: () => (host.kind !== 'native' ? (host.labels ?? null) : null),
     signalsLoaded: () => {
-      // AppMap's SignalLayer keeps both bundles; NativeSignalCoordinator keeps only the directional one and passes live state through.
+      // GL's SignalLayer keeps both bundles; NativeSignalCoordinator keeps only the directional one and passes live state through.
       const s = host.signals as { dir?: unknown; bundle?: unknown } | null | undefined;
       return !!s?.dir && (!('bundle' in s) || !!s.bundle);
     },

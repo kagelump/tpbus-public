@@ -2,35 +2,35 @@
 //  - `native`: the installed TPBusRenderer (iOS; Android only in builds with VITE_ANDROID_NATIVE_RENDERER=1) behind RendererMapHost,
 //    with no maplibre-gl loaded;
 //  - `gl`: GlJsRenderer over MapLibre (backends/gl-js/gl-map-driver.ts) behind the same host: web and Android since step 3.6d. It draws
-//    the scene with the GL drawing MapAdapter uses (backends/gl-js/gl-scene.ts, step 3.6b), and keeps that drawing's bus and signal
-//    layers as its own (owner decision 2026-12-08);
-//  - `gl-legacy`: MapAdapter, the GL JS map before step 3.6d, kept behind the flag for browsing until step 3.7 deletes it. Degraded: the
-//    follow view's camera holds still on it (GL Smart Follow was deleted in 3.6d; the ride fits its legs through the renderer host).
+//    the scene with the GL drawing (backends/gl-js/gl-scene.ts, step 3.6b), and keeps that drawing's bus and signal layers as its own
+//    (owner decision 2026-12-08). MapAdapter, the GL JS map before it, was deleted in step 3.7.
 // The default: native where a native renderer is installed, else gl (also on a page reloaded after the native renderer failed). `?map=`,
-// then the Debug tab's choice (local storage), then VITE_MAP_BACKEND pick another; a perf build forcing GL JS (VITE_PERF_MAP: perf-ios,
-// and ui/perf-nomap, which need MapAdapter) runs gl-legacy. `native` asked for where none is installed runs the default.
+// then the Debug tab's choice (local storage), then VITE_MAP_BACKEND pick another; a perf build forcing GL JS (VITE_PERF_MAP `gl` or
+// `none`: perf-ios, and ui/perf-nomap, which `glMapHost` applies) runs gl. `native` asked for where none is installed runs the default.
 import { Capacitor } from '@capacitor/core';
 import type { Camera } from '../core/scene';
 import type { Place } from '../core/types';
 import type { VehicleKey } from '../core/prediction/types';
 import type { ViewThemes } from '../core/theme';
 import { realNow } from '../perf-clock';
-import { perfFlag } from '../perf';
+import { installRenderProbe, perfFlag, perfOn, tlog } from '../perf';
+import { TileLoadStats, type TileSummary } from '../data/tile-cache';
 import { RendererMapHost, type HostRenderer, type RecoveryPolicy } from '../renderer-host/renderer-map-host';
 import { NativeAndroidRenderer } from '../renderers/native-android-renderer';
 import { NativeIOSRenderer } from '../renderers/native-ios-renderer';
 import { GlJsRenderer } from '../renderers/gl-js-renderer';
 import { effectiveLabelsAvoidBusPaths, onNativeExperimentsChange } from '../renderers/native-experiments';
-import { MapAdapter } from '../backends/gl-js/map-adapter';
 import { LAUNCH_TILE_CAP_MS, installTileRetry, prepareBaseMap } from '../backends/gl-js/base-map';
 import { MapLibreDriver, createGlMap } from '../backends/gl-js/gl-map-driver';
 import { GlScene, blankImageResolver } from '../backends/gl-js/gl-scene';
+import type { Map as MapLibreMap, MapSourceDataEvent } from 'maplibre-gl';
+import type { NoMap } from '../ui/perf-nomap';
 import { GlSceneFeed } from '../backends/gl-js/gl-scene-feed';
 import { DEFAULT_LANG } from '../core/i18n';
 import { styleWritable } from '../backends/gl-js/map-rebuild';
 
-export type MapKind = 'native' | 'gl' | 'gl-legacy';
-export const MAP_KINDS: readonly MapKind[] = ['native', 'gl', 'gl-legacy'];
+export type MapKind = 'native' | 'gl';
+export const MAP_KINDS: readonly MapKind[] = ['native', 'gl'];
 /** Where the choice came from (the Debug tab shows it). */
 export type MapKindSource = 'url' | 'storage' | 'env' | 'perf' | 'recovery' | 'default';
 
@@ -46,7 +46,7 @@ export interface MapKindInputs {
   stored: string | null;
   /** VITE_MAP_BACKEND */
   env: string | undefined;
-  /** VITE_PERF_MAP: `gl` or `none` force GL JS (gl-legacy: perf-nomap needs MapAdapter). */
+  /** VITE_PERF_MAP: `gl` or `none` force GL JS (`none`: with ui/perf-nomap). */
   perfMap: string | undefined;
   /** A native TPBusRenderer is installed and enabled for this platform. */
   nativeAvailable: boolean;
@@ -57,7 +57,7 @@ export interface MapKindInputs {
 const asKind = (v: string | null | undefined): MapKind | null => (MAP_KINDS as readonly string[]).find(k => k === v) as MapKind | null;
 
 export function chooseMapKind(i: MapKindInputs): { kind: MapKind; source: MapKindSource } {
-  if (i.perfMap === 'gl' || i.perfMap === 'none') return { kind: 'gl-legacy', source: 'perf' };
+  if (i.perfMap === 'gl' || i.perfMap === 'none') return { kind: 'gl', source: 'perf' };
   const fallback: MapKind = i.nativeAvailable && !i.recovering ? 'native' : 'gl';
   for (const [v, source] of [
     [i.url, 'url'],
@@ -197,30 +197,57 @@ export function nativeMapHost(
 /** A GL failure has no replacement: a new renderer needs a new map (the host logs it). */
 const GL_RECOVERY: RecoveryPolicy = { maxReplacements: 0, fallBack: () => false };
 
+/** Perf scenario builds with `VITE_PERF_MAP=none` (ui/perf-nomap): the map draws nothing. A build-time constant: false in every other build. */
+const PERF_NO_MAP = !!import.meta.env.VITE_PERF_SCENARIO && import.meta.env.VITE_PERF_MAP === 'none';
+
+/**
+ * The GL JS backend's own objects, for the dev diagnostics (`__tpbus.diagnostics.gl()`, app/gl-diagnostics.ts) and the perf build only:
+ * the MapLibre map, the drawing (GlScene: its stop, label, bus and signal layers), the launch's tile timings (perf builds) and, with the
+ * map switched off (`VITE_PERF_MAP=none`), its WebGL call count. Each is undefined or null until `init` has built the map.
+ */
+export interface GlBackend {
+  map(): MapLibreMap | undefined;
+  scene(): GlScene | null;
+  /** Launch timings of the base map's tiles (perf builds), else null. */
+  tileSummary(): TileSummary | null;
+  /** `VITE_PERF_MAP=none`: the WebGL calls made since the map was switched off. */
+  glCalls(): number | undefined;
+}
+
 /**
  * The GL host: GlJsRenderer over a MapLibreDriver, its map built at `init` from the base map (`offline`: `?fixture`'s), the scene drawn by
- * GlScene through a GlSceneFeed, its stop layer from the app's place list (the renderer's stop catalog, `stopCatalog`). GlScene's bus, signal and side label layers are what main.ts drives as the host's `buses`, `signals` and `labels`; a tap on a
- * signal head opens its card.
+ * GlScene through a GlSceneFeed, its stop layer from the app's place list (the renderer's stop catalog, `stopCatalog`). GlScene's bus,
+ * signal and side label layers are what main.ts drives as the host's `buses`, `signals` and `labels`; a tap on a signal head opens its
+ * card. `backend` reads the GL objects for the diagnostics.
  */
-export function glMapHost(opts: { offline: boolean }): RendererMapHost {
+export function glMapHost(opts: { offline: boolean }): { host: RendererMapHost; backend: GlBackend } {
   let driver: MapLibreDriver | null = null,
     scene: GlScene | null = null,
     feed: GlSceneFeed | null = null,
+    noMap: NoMap | null = null,
     // The app's place list as the host last handed it over (at `init`, before the scene exists): the renderer's stop catalog.
     catalog: { places: readonly Place[]; weightOf: (p: Place) => number } | null = null;
+  const tileLoads = perfOn() ? new TileLoadStats() : undefined;
   const makeRenderer = async ({ container, start, themes }: { container: string; start: Camera; themes: ViewThemes }) => {
-    // Kept-tile upkeep (a newer release's copy, a last-used time) waits until the base source settles, or LAUNCH_TILE_CAP_MS, as MapAdapter's
-    // launch did: it never competes with the launch's own tile loads.
+    const t0 = performance.now();
+    // Kept-tile upkeep (a newer release's copy, a last-used time) waits until the base source settles, or LAUNCH_TILE_CAP_MS: it never
+    // competes with the launch's own tile loads.
     let finishLaunch!: () => void;
     const quiet = new Promise<void>(resolve => (finishLaunch = resolve));
     const launchCap = setTimeout(finishLaunch, LAUNCH_TILE_CAP_MS);
     void quiet.then(() => clearTimeout(launchCap));
-    const { gl, style } = await prepareBaseMap({ offline: opts.offline, container, start, themes, quiet });
+    const { gl, style } = await prepareBaseMap({ offline: opts.offline, container, start, themes, tileLoads, quiet });
+    const off = PERF_NO_MAP ? await import('../ui/perf-nomap') : null;
+    if (off) off.hideAllLayers(style);
     const map = await createGlMap(gl, {
       container,
       style,
       start,
-      onBuilt: m => m.setMissingStyleImageResolver(blankImageResolver(m)),
+      onBuilt: m => {
+        if (off) noMap = off.stopMapDrawing(m);
+        m.setMissingStyleImageResolver(blankImageResolver(m));
+        if (tileLoads) perfProbes(m, style, tileLoads, () => host.whenBaseShown(30_000), t0);
+      },
     });
     installTileRetry(map);
     const own = (driver = new MapLibreDriver(map, styleWritable));
@@ -263,14 +290,41 @@ export function glMapHost(opts: { offline: boolean }): RendererMapHost {
     dev: import.meta.env.DEV,
   });
   host.onSignalTap = id => scene?.openSignal(id);
-  return host;
+  return {
+    host,
+    backend: {
+      map: () => driver?.map as MapLibreMap | undefined,
+      scene: () => scene,
+      tileSummary: () => tileLoads?.summary() ?? null,
+      glCalls: () => noMap?.glCalls(),
+    },
+  };
 }
 
-/**
- * The map backend for `kind`: `host` is the renderer host (null on gl-legacy), and `adapter` what main.ts drives through MapAdapter's
- * shape until step 3.7 (the host itself, cast, or MapAdapter).
- */
-export function buildMap(kind: MapKind, opts: { offline: boolean }): { host: RendererMapHost | null; adapter: MapAdapter } {
-  const host = kind === 'native' ? nativeMapHost() : kind === 'gl' ? glMapHost(opts) : null;
-  return { host, adapter: (host ?? new MapAdapter({ offline: opts.offline })) as unknown as MapAdapter };
+/** Perf builds: the base tiles' launch timings until the base map shows (or 30 s), and MapLibre's frame cost (perf.ts). */
+function perfProbes(
+  map: MapLibreMap,
+  style: { sources: Record<string, { maxzoom?: number }> },
+  tiles: TileLoadStats,
+  shown: () => Promise<boolean>,
+  t0: number,
+) {
+  const maxZoom = style.sources.openmaptiles?.maxzoom ?? 14;
+  const onSourceData = ({ sourceId, coord }: MapSourceDataEvent) => {
+    if (sourceId === 'openmaptiles' && coord) tiles.sourceReady(coord.canonical, maxZoom);
+  };
+  map.on('sourcedata', onSourceData);
+  installRenderProbe(map);
+  void shown().then(settled => {
+    map.off('sourcedata', onSourceData);
+    tiles.stop();
+    tlog(settled ? 'map: base source settled' : 'map: base source still pending after 30 s', t0, { ...tiles.summary() });
+  });
+}
+
+/** The map backend for `kind`: the renderer host, and on `gl` the GL JS backend's own objects (`gl`, for the diagnostics). */
+export function buildMap(kind: MapKind, opts: { offline: boolean }): { host: RendererMapHost; gl: GlBackend | null } {
+  if (kind === 'native') return { host: nativeMapHost(), gl: null };
+  const { host, backend } = glMapHost(opts);
+  return { host, gl: backend };
 }

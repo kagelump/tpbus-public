@@ -1,4 +1,4 @@
-import { projectTapPosition, type AppMap } from '../../ui/map-api';
+import type { Map as MapLibreMap } from 'maplibre-gl';
 import type * as maplibregl from 'maplibre-gl';
 import type { Place } from '../../core/types';
 import { DEFAULT_LANG, type Lang } from '../../core/i18n';
@@ -82,7 +82,7 @@ export class StopLayer {
   getObstacles: () => { rects: Rect[]; band: Rect; segs?: Seg[] } = () => ({ rects: [], band: { x0: 8, y0: 80, x1: 360, y1: 500 } });
   /** `camera`: the adapter's signal for its own camera animation, so labels are placed once it settles rather than on every frame. */
   constructor(
-    private map: AppMap,
+    private map: MapLibreMap,
     beforeId?: string,
     private camera: AppCamera | null = null,
   ) {
@@ -353,7 +353,7 @@ export class StopLayer {
   /** Stop dots under (near) a screen point, for taps. Skips dots that are not drawn. */
   dotsAt(x: number, y: number, pad = 24, routeOnly = false): TapDot[] {
     const m = this.map,
-      z = m.tapProjection?.zoom ?? m.getZoom(),
+      z = m.getZoom(),
       r = z >= 19 ? 8 : z >= 17 ? 7 : z >= 15 ? 5.5 : z >= 13 ? 4.5 : 3.5,
       out: TapDot[] = [];
     for (const f of m.queryRenderedFeatures(
@@ -367,7 +367,7 @@ export class StopLayer {
       const lid = String(f.properties.lid),
         cx = Number(f.state?.ctx ?? 0);
       if (cx === 6 || (z < 12.5 && cx < 2) || (routeOnly && cx !== 3)) continue; // the open stop (drawn by the callout), dots that are not drawn at this zoom, and (stop view) everything but the route's stops
-      const p = projectTapPosition(m, f.geometry.coordinates as [number, number]);
+      const p = m.project(f.geometry.coordinates as [number, number]);
       if (!out.some(o => o.lid === lid)) out.push({ lid, pid: String(f.properties.pid), x: p.x, y: p.y, r });
     }
     return out;

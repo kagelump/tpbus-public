@@ -1,3 +1,6 @@
+// A sheet drag in the stop view holds the map still (its framing changes at the release, to the detent's), and the stop view's DOM side
+// label pills stay on their map positions to the sub-pixel while the drawer moves. GL-specific: the GL backend's side label layer
+// (backends/gl-js/labels.ts) through the diagnostics' `gl().labels`, and its MapLibre map through `view.gl`.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -23,27 +26,27 @@ try {
   await page.waitForFunction(() => window.__tpbus && !document.getElementById('loading'), null, { timeout: 90000 });
   const settle = () =>
     page.evaluate(async () => {
-      const a = window.__tpbus.adapter;
-      await a.whenBaseShown(15000);
-      await a.whenIdle(8000);
+      const v = window.__tpbus.view;
+      await v.whenBaseShown(15000);
+      await v.whenIdle(8000);
     });
   await settle();
   await page.evaluate(id => window.__tpbus.selectPlace(id), PLACE);
   await page.waitForFunction(() => window.__tpbus.place && window.__tpbus.ctl.p < 0.05, null, { timeout: 15000 });
   await settle();
-  await page.waitForFunction(() => window.__tpbus.adapter.labels.items.some(it => !it.wrap.classList.contains('pending')), null, {
+  await page.waitForFunction(() => window.__tpbus.diagnostics.gl().labels.items.some(it => !it.wrap.classList.contains('pending')), null, {
     timeout: 15000,
   });
 
   // Drag across the midpoint without releasing. The sheet moves but its map framing stays at the settled detent.
   const r = await page.evaluate(async () => {
     const t = window.__tpbus,
-      a = t.adapter,
-      m = a.map,
+      v = t.view,
+      m = v.gl,
       ctl = t.ctl;
-    const markers = [...a.labels.items.map(it => it.marker), ...(a.peekMarker ? [a.peekMarker] : [])];
+    const markers = t.diagnostics.gl().labels.items.map(it => it.marker);
     const p0 = ctl.p;
-    const frame = () => JSON.stringify({ camera: a.camera(), padding: m.getPadding(), stylized: a.last.stylized });
+    const frame = () => JSON.stringify({ camera: v.camera(), padding: v.padding() });
     const original = frame();
     let mapChanges = 0;
     let worst = 0,
@@ -69,7 +72,7 @@ try {
       steps,
       worst,
       mapChanges,
-      reachedPeek: ctl.p === 1 && a.last.stylized === 0,
+      reachedPeek: ctl.p === 1,
       settledFrameChanged: frame() !== original,
     };
   });

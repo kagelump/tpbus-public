@@ -61,7 +61,8 @@ async function provenance() {
     'src/core/scene.ts',
     'src/core/theme.ts',
     'src/ui/controller.ts',
-    'src/backends/gl-js/map-adapter.ts',
+    'src/renderer-host/renderer-map-host.ts',
+    'src/backends/gl-js/gl-scene.ts',
     'src/backends/gl-js/gl-map-driver.ts',
   ]) {
     sourceHashes[path] = createHash('sha256')
@@ -131,7 +132,7 @@ try {
   });
   if (options.instrument) capabilities = await page.evaluate(installInstrumentation, options.experiment);
   environment = await page.evaluate(() => {
-    const canvas = window.__tpbus.adapter.map.getCanvas();
+    const canvas = window.__tpbus.view.gl.getCanvas();
     const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
     const extension = gl?.getExtension('WEBGL_debug_renderer_info');
     return {
@@ -213,7 +214,7 @@ try {
         timeout: options.timeout,
       });
     }
-    const restored = await page.evaluate(() => window.__tpbus.adapter.camera());
+    const restored = await page.evaluate(() => window.__tpbus.view.camera());
     if (
       !free ||
       free.center.some((value, j) => Math.abs(value - restored.center[j]) > 0.00001) ||

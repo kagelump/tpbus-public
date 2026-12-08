@@ -184,11 +184,10 @@ try {
       const { x, y } = view.project(at);
       if (!view.routeFocusVisible() || !document.elementFromPoint(x, y)?.closest('#map')) return false;
       if (view.gl) {
-        // GL JS: the square is drawn and its tap target is there. The renderer contract does not say which marker is a circular route's
-        // shared end, so only MapAdapter (gl-legacy) draws it square; GlJsRenderer draws the terminal's own marker.
-        const square = view.backend === 'gl-legacy' ? view.gl.queryRenderedFeatures([x, y], { layers: ['rt-loop'] }) : null;
+        // GL JS: the tap target is there. (The renderer contract does not say which marker is a circular route's shared end, so
+        // GlJsRenderer draws the terminal's own marker, not a square.)
         const hit = view.gl.queryRenderedFeatures([x, y], { layers: ['rt-hit'] });
-        if ((square && !square.some(f => f.properties.loc === location)) || !hit.some(f => f.properties.loc === location)) return false;
+        if (!hit.some(f => f.properties.loc === location)) return false;
       }
       return { x, y };
     },

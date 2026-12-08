@@ -120,7 +120,7 @@ export interface FollowMap {
   hideLayers(layerIds: string[], on: boolean): void;
   isRouteGestureActive(): boolean;
   stopRouteGesture(): void;
-  routePillLids(): string[];
+  routePillLids(): Iterable<string>;
 }
 
 /** The ride's camera, by the shape the ride step uses: framing watches on the followed bus and one renderer fit per leg (RendererMapHost). */
@@ -142,12 +142,6 @@ export interface FollowRideCamera {
   ): string | null;
 }
 
-/**
- * The ride camera of a map with no renderer host (MapAdapter, the gl-legacy dev flag until step 3.7): no framing watches, no fits, so the
- * follow view's camera holds where it is (degraded; GL JS's own Smart Follow was deleted in step 3.6d).
- */
-export const HELD_RIDE_CAMERA: FollowRideCamera = { rideBusInBand: () => undefined, gestureFrom: () => null, fitRide: () => null };
-
 /** main.ts's objects and free functions, under the names the moved bodies use. */
 export interface FollowDeps {
   router: Pick<Router, 'mounted'>;
@@ -160,7 +154,7 @@ export interface FollowDeps {
    */
   camera: Pick<CameraDirector, 'sticky' | 'onGesture' | 'restoreSticky' | 'rideGestures' | 'request' | 'stop'>;
   adapter: FollowMap;
-  /** The ride's camera: the renderer host (native and gl), or HELD_RIDE_CAMERA on gl-legacy. */
+  /** The ride's camera: the renderer host (native and gl). */
   rideCamera: FollowRideCamera;
   /** What the map shows (presentation/map-intent): the ride writes the journey slot's road ahead, watches and profile. */
   mapIntent: Pick<MapIntentStore, 'writeJourney'>;
@@ -616,7 +610,6 @@ export class FollowController {
    * animated command, and whether the bus is still in the band comes from its framing watch. No JS projection, no per-step camera.
    */
   private rideStep(host: FollowRideCamera, r: RideState, bus: DrawnBus, now: number) {
-    if (host === HELD_RIDE_CAMERA) return; // nothing can fit a leg: plan none
     const ctl = this.d.ctl;
     const smart = r.smart,
       route = smart.route,

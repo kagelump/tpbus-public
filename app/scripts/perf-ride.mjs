@@ -73,7 +73,7 @@ const HELP = `npm run perf:ride -- [options]
   --ab dirA,dirB             Serve two builds and alternate their runs (A B B A ...), so a busy machine slows both alike;
                              prints the change from A to B. Build each with --outDir, e.g. npx vite build --outDir perf-results/build-main
   --browser PATH             Chrome/Chromium (default: $CHROME, else ${MAC_CHROME} if present)
-  --setup 'JS'               Run JS in the page as the ride starts (an experiment without a rebuild), e.g. 'window.__tpbus.adapter.map._fadeDuration = 0'
+  --setup 'JS'               Run JS in the page as the ride starts (an experiment without a rebuild), e.g. 'window.__tpbus.diagnostics.gl().map._fadeDuration = 0'
   --why-repaint              Count who asks the map to repaint during the cruise (call stacks; use an unminified build)
   --screenshot               Save the screen after the first phase (to check the scene)
   --label NAME --out DIR     Results go to DIR/<time>-<label>/results.json
@@ -203,7 +203,7 @@ const installProbe = () => {
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
-  window.__tpbus.adapter.map.on('render', () => p.renders++);
+  (window.__tpbus.diagnostics?.gl?.() ?? window.__tpbus.adapter).map.on('render', () => p.renders++);
   try {
     new PerformanceObserver(l => (p.longTasks += l.getEntries().length)).observe({ type: 'longtask', buffered: false });
   } catch {}
@@ -226,16 +226,16 @@ const setRideZoomOffset = offset => {
 const rideState = () => {
   const t = window.__tpbus,
     r = t.ride(),
-    sig = t.adapter.signals;
+    sig = (t.diagnostics?.gl?.() ?? t.adapter).signals;
   return {
     riding: !!r,
     hasBus: !!r?.lastBus,
     paused: !!r?.paused,
-    zoom: t.adapter.map.getZoom(),
+    zoom: (t.diagnostics?.gl?.() ?? t.adapter).map.getZoom(),
     passes: sig?.rideRoute?.passes?.length ?? 0,
     headsAhead: sig?.rideAhead?.length ?? 0,
     countdowns: sig?.cdSig ? sig.cdSig.split('|').length : 0,
-    buses: t.adapter.buses?.lastBuses?.length ?? null,
+    buses: (t.diagnostics?.gl?.() ?? t.adapter).buses?.lastBuses?.length ?? null,
   };
 };
 
@@ -306,7 +306,10 @@ async function oneRun(run, outDir, url, tag) {
   await cdp.send('Performance.enable', { timeDomain: 'threadTicks' }).catch(() => cdp.send('Performance.enable'));
   await page.goto(url.href, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(
-    () => window.__tpbus?.adapter?.map?.loaded?.() && window.__tpbus.index && !document.querySelector('#loading'),
+    () =>
+      (window.__tpbus?.diagnostics?.gl?.() ?? window.__tpbus?.adapter)?.map?.loaded?.() &&
+      window.__tpbus.index &&
+      !document.querySelector('#loading'),
     null,
     {
       timeout: 90_000,
@@ -383,7 +386,7 @@ async function oneRun(run, outDir, url, tag) {
   await page.waitForFunction(() => !document.getElementById('ride-fab')?.hidden, null, { timeout: 60_000, polling: 250 });
   await page.evaluate(installProbe);
   const renderer = await page.evaluate(() => {
-    const gl = window.__tpbus.adapter.map.painter?.context?.gl,
+    const gl = (window.__tpbus.diagnostics?.gl?.() ?? window.__tpbus.adapter).map.painter?.context?.gl,
       ext = gl?.getExtension('WEBGL_debug_renderer_info');
     return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : null;
   });
@@ -401,7 +404,7 @@ async function oneRun(run, outDir, url, tag) {
   result.scene.start = scene;
   if (o.screenshot) await page.screenshot({ path: join(outDir, `${tag}run${run}-ride.png`) });
   result.scene.heads = await page.evaluate(() => {
-    const sig = window.__tpbus.adapter.signals,
+    const sig = (window.__tpbus.diagnostics?.gl?.() ?? window.__tpbus.adapter).signals,
       d = sig?.dirLive?.(Date.now());
     return (d?.features ?? []).filter(f => f.k === 'h').map(f => ({ id: f.id, tier: f.tier, cd: f.cd ?? null, ru: f.ru }));
   });
@@ -420,7 +423,7 @@ async function oneRun(run, outDir, url, tag) {
     }
     if (o['why-repaint'])
       await page.evaluate(() => {
-        const map = window.__tpbus.adapter.map,
+        const map = (window.__tpbus.diagnostics?.gl?.() ?? window.__tpbus.adapter).map,
           w = (window.__repaints = new Map());
         const orig = map.triggerRepaint.bind(map);
         map.triggerRepaint = () => {

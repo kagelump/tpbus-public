@@ -1,4 +1,4 @@
-import type { AppMap } from '../../ui/map-api';
+import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { ProjectAlt } from '../../core/prism';
 
 /**
@@ -6,8 +6,7 @@ import type { ProjectAlt } from '../../core/prism';
  * to screen px and matches map.project() exactly at ground level. Its w is the distance along the view axis, used as depth. Null if
  * this MapLibre version lacks the matrix.
  */
-export function altProjector(map: AppMap): ProjectAlt | null {
-  if (map.projectAltitude) return map.projectAltitude;
+export function altProjector(map: MapLibreMap): ProjectAlt | null {
   const pc = (map as unknown as { _camera?: { projectedCamera?: { pixelMatrix3D?: ArrayLike<number>; worldSize?: number } } })._camera
     ?.projectedCamera;
   const M = pc?.pixelMatrix3D,

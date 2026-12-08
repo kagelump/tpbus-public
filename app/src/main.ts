@@ -54,7 +54,7 @@ import { reportSnapshot } from './core/report-snapshot';
 import { FleetService } from './services/fleet';
 import { fleetDemand, journeyGps, stopEtaNeed } from './core/live-demand';
 import { LaunchView, NearbyController, NearbyHintView, youDot } from './features/location';
-import { FollowController, HELD_RIDE_CAMERA, NO_SUSPEND, RideSearchPanel, suspendSummary } from './features/follow';
+import { FollowController, NO_SUSPEND, RideSearchPanel, suspendSummary } from './features/follow';
 import { afterGesture, fabLook, followsYou, locateTap, userCamera, type MapMode } from './core/location/locate-cycle';
 import { BOOT_EFFECTS, settingEffects, SettingsController, SettingsMenu, SettingsView, type SettingEffect } from './features/settings';
 import { createTelemetryPreview, renderTelemetryPreview, renderTelemetryQa } from './ui/telemetry-preview';
@@ -97,7 +97,7 @@ import { devOta } from './app/dev-ota';
 import { parseDeepLink } from './core/deeplink';
 import { armHeadingOnGesture } from './data/heading';
 import { nextBusText } from './core/next-bus';
-// eslint-disable-next-line no-restricted-syntax -- the ride's pointer kind (FollowDeps.coarsePointer), as the bus layer reads it, until step 3.6d
+// eslint-disable-next-line no-restricted-syntax -- the ride's pointer kind (FollowDeps.coarsePointer), as the GL bus layer reads it
 import { COARSE_POINTER } from './backends/gl-js/bus-layer';
 import type { VehicleKey } from './core/prediction/types';
 import { directionName } from './core/compass';
@@ -131,7 +131,7 @@ import { haptic } from './ui/haptics';
 import { timedArrivalEvidence } from './core/route-arrivals';
 import { formatDestination, renderRouteBackButton, renderRouteSheetHtml } from './ui/route-detail';
 import { routeDirectionContext } from './core/route-direction';
-import { HANDLE_PX, MAP_VIEW, onScreen, openStopMapCamera, type Camera, type SceneFrame } from './core/scene';
+import { HANDLE_PX, MAP_VIEW, openStopMapCamera, type Camera, type SceneFrame } from './core/scene';
 import type { TapDot } from './core/maptap';
 import { drawerHeight, handleExtraPx } from './core/drawer';
 import { fitStopCamera, projectOffset, rotate } from './core/fit';
@@ -163,8 +163,6 @@ import { RideServiceOrders } from './services/ride-service-orders';
 import { nowMs, tlog, startStallWatch, startSlowCallbackWatch, reportWindow, enablePerf, perfRequested, perfOn, perfFlag } from './perf';
 import { debugEnabled, mountDebug } from './ui/debug';
 import { labelsAvoidBusPaths, setLabelsAvoidBusPaths } from './renderers/native-experiments';
-// eslint-disable-next-line no-restricted-syntax -- the GL JS camera port, until GlJsRenderer serves the director (steps 3.6c, 3.7)
-import { GlCameraPort } from './backends/gl-js/gl-camera-port';
 import { SceneCameraPort } from './ui/scene-camera-port';
 import { installViewHook, type ViewHook } from './ui/view-hook';
 import { buildMap, pageMapKind, storeMapKind, storedMapKind, MAP_KINDS, type MapKind } from './app/platform';
@@ -290,18 +288,15 @@ const data = new DataClient(devData ? deferredWorkerHost(devData.then(d => d.wor
     routeFloorMs: MIN_DELAY_MS,
     log: liveLog,
   }),
-  /** The map backend (src/app/platform.ts): native, gl (GlJsRenderer behind the renderer host) or gl-legacy (MapAdapter), and why. */
+  /** The map backend (src/app/platform.ts): native or gl (GlJsRenderer), both behind the renderer host, and why. */
   mapChoice = pageMapKind(),
   mapKind = mapChoice.kind,
   /**
-   * The renderer host (native and gl), null on gl-legacy, and `adapter`: DEPRECATED (the GL JS cutover), one MapAdapter-shaped handle
-   * for every backend, the renderer host cast or MapAdapter. The cast hides members the renderer host lacks (it has no projection); the
-   * GL JS cutover replaces `adapter` with ScenePresenter intents. Guard renderer-host paths with `rendererHost`, and what only a native
-   * renderer does with `mapKind`.
+   * `adapter`: the renderer host (renderer-host/renderer-map-host.ts) on every backend (the name is the old MapAdapter's; step 3.7
+   * deleted MapAdapter and the cast); what only a native renderer does is guarded with `mapKind`. `glBackend`: the GL JS backend's own
+   * objects on gl (null on native), for the dev diagnostics and the perf build only.
    */
-  { host: rendererHost, adapter } = buildMap(mapKind, { offline: FIXTURE_MAP_OFFLINE }),
-  /** The host's own camera port (presentation/camera-director): the renderer host itself, or GL's over the adapter's map once it is built. */
-  hostCameraPort = rendererHost ?? new GlCameraPort(adapter),
+  { host: adapter, gl: glBackend } = buildMap(mapKind, { offline: FIXTURE_MAP_OFFLINE }),
   /**
    * The app's camera moves (steps 3.5b, 3.5c) and whether the map takes gestures (3.5d): intents and `interactive` through the camera
    * port below, never `adapter.map.jumpTo/easeTo/stop`, the controller's eases, `adapter.stopRouteMotion` or `adapter.setInteractive`
@@ -334,7 +329,7 @@ const data = new DataClient(devData ? deferredWorkerHost(devData.then(d => d.wor
   ctl = new SceneController(adapter, layoutModel.sheetCell, cameraDirector),
   /** The director's port (ui/scene-camera-port, step 3.5c): the host's for a map move, the controller (its animator) for a scene move. */
   cameraPort = new SceneCameraPort({
-    host: hostCameraPort,
+    host: adapter,
     scene: ctl,
     routeMotion: adapter,
   });
@@ -410,7 +405,7 @@ if (PERF_SCENARIO && perfFlag('lowpowerfollow')) settings.set('lowPowerRide', tr
 if (PERF_SCENARIO && !perfFlag('nobuses')) settings.set('showBuses', true); // `nobuses`: the run without predicted buses, to cost them
 const viewThemes = (s: Settings): ViewThemes => ({ map: s.mapTheme, stop: s.stopTheme });
 /** What the map shows (steps 3.3a, 3.3b, 3.4i): sections write its slots, which the map host builds its scene from; camera commands stay direct until 3.5. */
-const mapIntent = new MapIntentStore(rendererHost ?? adapter);
+const mapIntent = new MapIntentStore(adapter);
 mapIntent.writeBase({ themes: viewThemes(settings.get()) }); // before the map's style is built, so it starts in the chosen colours
 /** The UI language (prefs). setLanguage is its only writer; what re-renders on a change subscribes below setLanguage, in order. */
 const language = store<Lang>(resolveLang(readLang(homeStorage), [navigator.language, ...(navigator.languages ?? [])]));
@@ -853,7 +848,7 @@ const follow = new FollowController({
   ctl,
   camera: cameraDirector,
   adapter,
-  rideCamera: rendererHost ?? HELD_RIDE_CAMERA, // gl-legacy: the ride's camera holds still (step 3.6d)
+  rideCamera: adapter,
   mapIntent,
   get fleet() {
     return fleet;
@@ -1281,7 +1276,7 @@ function revealHomeCard(locId: string) {
     h: innerHeight,
     top: topBarPx(),
     bottom: home.visibleHeight() + journeyBottomPx(),
-    padding: rendererHost?.framing() ?? adapter.map.getPadding(), // the host's band: on gl, MapLibre's padding is zero until a camera command
+    padding: adapter.framing(), // the host's band: on gl, MapLibre's padding is zero until a camera command
   };
   const c = panToShow(cam, { lat: l.lat, lon: l.lon }, band);
   if (!c) return;
@@ -1752,13 +1747,8 @@ function fitCards() {
 const topBarPx = () => layoutModel.topBarPx();
 /** Whether a point is in the drawn map below the top bar. Callers run with no stop sheet open, so the whole canvas is map. */
 function onMapScreen(lon: number, lat: number): boolean {
-  if (rendererHost) {
-    const b = rendererHost.visibleBounds(); // the framing band as the native renderer projects it
-    return !!b && lon >= b.west && lon <= b.east && lat >= b.south && lat <= b.north;
-  }
-  const m = adapter.map,
-    c = m.getContainer();
-  return onScreen(m.project([lon, lat]), { w: c.clientWidth, h: c.clientHeight, top: topBarPx() });
+  const b = adapter.visibleBounds(); // the framing band as the renderer projects it
+  return !!b && lon >= b.west && lon <= b.east && lat >= b.south && lat <= b.north;
 }
 /** Camera that shows the whole intersection above the sheet; if the sides are too far apart, fall back to the selected side + nearest neighbour. */
 function stopTarget(p: Place, sel: string | null, top = topBarPx(), bottom = layoutModel.sheet.sheetPx): Camera {
@@ -2078,20 +2068,14 @@ const fleet = new FleetService({
 const ALL_BUSES = !/[?&]stopbuses\b/.test(location.search);
 /** The visible footprint (a tilted map's is the far trapezoid's bounding box) padded 15%. No distance clamp: the bus cap picks the nearest to the centre before any prediction, so a huge box costs a cheap scan, not predictions. */
 function viewportBounds() {
-  if (rendererHost) {
-    // The native renderer's own projection of the framing band (reported at each camera checkpoint). Before the first checkpoint, a
-    // ~1 km box around the camera centre (no projection) scopes the first prediction.
-    const nb = rendererHost.visibleBounds();
-    const c = rendererHost.camera().center;
-    const b = nb ?? { west: c[0] - 0.01, east: c[0] + 0.01, south: c[1] - 0.01, north: c[1] + 0.01 };
-    const dx = (b.east - b.west) * 0.15,
-      dy = (b.north - b.south) * 0.15;
-    return { south: b.south - dy, west: b.west - dx, north: b.north + dy, east: b.east + dx };
-  }
-  const b = adapter.map.getBounds(),
-    dx = (b.getEast() - b.getWest()) * 0.15,
-    dy = (b.getNorth() - b.getSouth()) * 0.15;
-  return { south: b.getSouth() - dy, west: b.getWest() - dx, north: b.getNorth() + dy, east: b.getEast() + dx };
+  // The renderer's own projection of the framing band (reported at each camera checkpoint). Before the first checkpoint, a ~1 km box
+  // around the camera centre (no projection) scopes the first prediction.
+  const nb = adapter.visibleBounds();
+  const c = adapter.camera().center;
+  const b = nb ?? { west: c[0] - 0.01, east: c[0] + 0.01, south: c[1] - 0.01, north: c[1] + 0.01 };
+  const dx = (b.east - b.west) * 0.15,
+    dy = (b.north - b.south) * 0.15;
+  return { south: b.south - dy, west: b.west - dx, north: b.north + dy, east: b.east + dx };
 }
 function startBuses(p: Place | null) {
   const layer = adapter.buses;
@@ -4682,7 +4666,7 @@ void whenMap(() => {
     if (!userMovedMap) return;
     userMovedMap = false;
     const c = m.getCenter(),
-      pad = rendererHost?.framing() ?? m.getPadding();
+      pad = adapter.framing();
     // The middle of the map the person sees, between the search bar and the sheet (the camera's band can sit a little off it).
     home.mapMoved(
       visibleCentre(
@@ -4727,8 +4711,6 @@ async function startPerfScenarios() {
   await adapter.whenIdle(10_000);
   await new Promise(r => setTimeout(r, 3000));
   const { runPerfScenarios } = await import('./ui/perf-runner');
-  let renders = 0;
-  if (!rendererHost) adapter.map.on('render', () => renders++);
   await runPerfScenarios(
     {
       // The dev perf hooks drive the map directly: the one listed exception to the camera director (eslint.config.js).
@@ -4736,17 +4718,13 @@ async function startPerfScenarios() {
       jumpTo: c => adapter.map.jumpTo(c),
       // eslint-disable-next-line no-restricted-syntax -- perf scenarios measure the raw map call
       easeTo: (c, ms) => adapter.map.easeTo({ ...c, duration: ms }),
-      frames: () => (rendererHost ? rendererHost.frames() : renders),
-      ...(rendererHost
-        ? {
-            phaseExtras: async () => ({
-              ...(await rendererHost.phaseExtras()),
-              cdShown: adapter.signals?.takeCountdownsShown() ?? -1,
-              smart: follow.riding ? 1 : 0,
-            }),
-            buses: 'on' as const,
-          }
-        : {}),
+      frames: () => adapter.frames(),
+      phaseExtras: async () => ({
+        ...(await adapter.phaseExtras()),
+        cdShown: adapter.signals?.takeCountdownsShown() ?? -1,
+        smart: follow.riding ? 1 : 0,
+      }),
+      buses: 'on' as const,
       home: { ...FIXTURE_VIEW, center: [FIXTURE_VIEW.center[0], FIXTURE_VIEW.center[1]] },
       index: () => catIndex(),
       places: () => catPlaces(),
@@ -4763,7 +4741,7 @@ async function startPerfScenarios() {
       },
       closeToMap: closeEverythingToMap,
       mapMode: mapKind === 'native' ? 'native' : import.meta.env.VITE_PERF_MAP === 'none' ? 'none' : 'gl',
-      glCalls: adapter.noMap?.glCalls,
+      glCalls: glBackend ? () => glBackend.glCalls() ?? 0 : undefined,
     },
     PERF_SCENARIO,
     String(import.meta.env.VITE_PERF_BUILD_ID ?? 'unset'),
@@ -4809,13 +4787,12 @@ if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1')
         return viewHook;
       },
       /** Native-map builds: the last messages across the renderer bridge (renderers/bridge-trace.ts). */
-      bridgeTrace: () => (adapter as { bridgeRecords?: () => unknown }).bridgeRecords?.() ?? [],
+      bridgeTrace: () => adapter.bridgeRecords(),
       fit: { fitStopCamera, projectOffset, rotate },
       routeMap,
       routeOverlayInput: () =>
         route ? routeOverlayInput(buildRouteDetail(catIndex(), route.routeId, uiLang())!, route.direction, route) : null,
       ctl,
-      adapter,
       selectPlace,
       closePlace,
       locateNearby,
@@ -4900,9 +4877,6 @@ if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1')
       get routeLayoutGuardUntil() {
         return routeCamera.layoutGuardUntil;
       },
-      get routeFocusVisible() {
-        return adapter?.isRouteFocusVisible() ?? true;
-      },
       get lang() {
         return uiLang();
       },
@@ -4966,14 +4940,11 @@ if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1')
       },
       followSuspended: () => suspendSummary(follow.suspended),
       view: () => viewHook,
-      bridge: () => (adapter as { bridgeRecords?: () => unknown[] }).bridgeRecords?.() ?? [],
+      bridge: () => [...adapter.bridgeRecords()],
       lang: () => uiLang(),
-      // The web map's own objects, read in place (AppMap's MapAdapter, its StopLayer and SignalLayer; private fields read at runtime): 3.7
-      // moves these to the GL JS backend's diagnostics. A native host has none of them.
-      ...glDiagnosticReads(
-        () => adapter,
-        () => !!rendererHost,
-      ),
+      cameraAnimating: () => adapter.appCamera.moving,
+      // The GL JS backend's own objects (app/gl-diagnostics.ts): null on a native renderer.
+      ...glDiagnosticReads(glBackend),
       otaChecked: () => otaChecked,
       openStop: (placeId, locId) => selectPlace(placeId, locId),
       openRoute: (routeId, direction) => void routeScreen.open(routeId, direction),

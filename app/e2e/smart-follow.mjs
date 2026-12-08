@@ -1,12 +1,10 @@
 // Deterministic ride replay on a real MapLibre canvas. The first fixes acquire the bus through the normal follow button.
-// Renderer-neutral: the camera, the framing and the buses are read through window.__tpbus.view (ui/view-hook.ts), not AppMap.
+// Renderer-neutral: the camera, the framing and the buses are read through window.__tpbus.view (ui/view-hook.ts).
 // Smart Follow fits one leg at a time through the renderer (step 3.6d: `ride().smart.leg`, a new cut at the leg's end, halfway along a
 // leg no stop ends, or when the bus leaves the band); the bus-canvas draw count in `measure` is a GL JS drawing check (`view.gl`).
-// On gl-legacy (MapAdapter) the ride's camera holds still since step 3.6d, so the flow says so and stops after the button's cycle.
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
 import { chromium } from 'playwright-core';
-import { NOT_RUN_EXIT } from './flow-report.mjs';
 
 const url = new URL(process.argv[2] || 'http://127.0.0.1:5299/');
 url.searchParams.set('fixture', '');
@@ -106,12 +104,6 @@ try {
       return !!r && now - r.flight.at > r.flight.ms + 250 && now - r.smart.lastCut > 1150 && !t.view.moving();
     });
   const toggle = id => page.evaluate(id => document.getElementById(id).click(), id);
-  if ((await page.evaluate(() => window.__tpbus.view.backend)) === 'gl-legacy') {
-    // gl-legacy (MapAdapter, a dev flag until step 3.7): no renderer to fit the legs, so the ride's camera holds still (step 3.6d)
-    console.log('not-run: Smart Follow camera on gl-legacy (MapAdapter has no renderer fits since step 3.6d)');
-    await browser.close();
-    process.exit(NOT_RUN_EXIT);
-  }
   await startRide();
   await page.evaluate(start => {
     const t = window.__tpbus,

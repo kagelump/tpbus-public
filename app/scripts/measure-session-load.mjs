@@ -100,11 +100,11 @@ async function run(label) {
     [121.517, 25.0478, 16],
   ];
   for (const [lon, lat, zoom] of moves) {
-    await page.evaluate(c => window.__tpbus.adapter.map.easeTo({ center: [c[0], c[1]], zoom: c[2], duration: 800 }), [lon, lat, zoom]);
+    await page.evaluate(c => window.__tpbus.view.easeTo({ center: [c[0], c[1]], zoom: c[2] }, 800), [lon, lat, zoom]);
     await page.waitForTimeout(3000);
   }
   await page.waitForTimeout(3000);
-  const tiles = await page.evaluate(() => window.__tpbus.adapter.tileSummary?.() ?? null).catch(() => null);
+  const tiles = await page.evaluate(() => window.__tpbus.diagnostics.gl()?.tileSummary() ?? null).catch(() => null);
   await ctx.close();
   const all = records.filter(r => !r.url.startsWith('data:') && !r.url.startsWith('blob:'));
   return {

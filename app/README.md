@@ -77,8 +77,8 @@ src/
     busfeeds/        live GetBusData pollers; events.ts: GetBusEvent stop events (route view, near the selected stop)
     routeshapes.ts   RoadShapeSet: the cities' road shapes as they arrive, with the GPS-refined overlay laid over each
   ui/              DOM and map rendering; renderers are pure state -> HTML where possible
-    map-adapter.ts   all MapLibre sources and layers
     controller.ts    sheet drag and map detent controller
+  backends/gl-js/  the MapLibre GL JS map (web, Android): GlScene, all MapLibre sources and layers, and MapLibreDriver
 ```
 
 The static index (routes, stops, boarding locations) is built in the worker from the feeds, cached in IndexedDB (24 h TTL, stale-while-revalidate) and replaced by a refresh only if it looks complete (counts within ±20%, joins hold). A failed refresh is retried by the worker (1 min, doubling, at most hourly; a download that never finishes is abandoned after 2 minutes), a rejected one after 6 hours, and an app left open refreshes again when its index turns a day old. A precomputed seed (`public/seed-static.json.gz`) makes the first launch work without waiting for the feeds. The index is the default region's static pack (`services/static-packs.ts`, refactor step 4.4a): the device keeps the active pack and the one it replaced, so an unreadable active pack is repaired from the previous one before the seed, and after an app update a seed built later than the device's pack replaces it. Published packs (`scripts/build-packs.mjs`, checked at most once a day) replace the live-feed refresh once a host serves them; none does yet. While the last refresh failed or was rejected, the home sheet says so in one quiet line with the date of the data in use, until a refresh lands.

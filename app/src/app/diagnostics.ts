@@ -50,19 +50,23 @@ export interface FollowSuspendDiag {
   direction: Direction;
 }
 
-/** The paint the GL JS map last applied from the scene's channels, and the layers it paints them on, so a flow can compare what each frame
- *  draws with the channel the app set (scene-paint-clock). A value not applied yet (a style rebuild) is NaN. GL JS backends only. */
-export interface ScenePaintDiag {
-  /** The stop view's stylized blend (0: the plain map, 1: the stop view). */
-  stylized: number;
-  /** The base map's label opacity. */
-  labels: number;
-  /** The stop markers' (and their labels') opacity. */
-  markers: number;
-  /** The base map's 3D building layer. */
-  buildingLayer: string;
-  /** The base map's label (symbol) layers. */
-  labelLayers: readonly string[];
+/**
+ * The GL JS backend's own objects (app/platform.ts `GlBackend`), for the GL mechanics checks of the browser flows and the perf scripts
+ * (camera-settle, empty-overlay-sources, marker-subpixel, ride-off-route, style-rebuild, perf-buses, perf-ride, measure-session-load):
+ * the MapLibre map and GlScene's stop, side label, bus and signal layers, read as they are (their fields are private in TypeScript and
+ * read at runtime; a flow that reads one is marked GL-specific). Untyped here on purpose: the diagnostics surface does not import the
+ * backend.
+ */
+export interface GlBackendDiag {
+  readonly map: unknown;
+  readonly stops: unknown;
+  readonly labels: unknown;
+  readonly buses: unknown;
+  readonly signals: unknown;
+  /** GlScene itself (its lane draw, last selected side, style rebuild state). */
+  readonly scene: unknown;
+  /** Launch timings of the base map's tiles in perf builds, else null. */
+  tileSummary(): unknown;
 }
 
 /** One directional (TSDM) signal feature: its kind (`h` a head, `j` a junction pin) and its controller id (`d:` + the controller). */
@@ -84,8 +88,8 @@ export interface DiagnosticsDeps {
   bridge(): unknown[];
   lang(): Lang;
   cameraAnimating(): boolean;
-  scenePaint(): ScenePaintDiag | null;
   signalFeatures(): readonly SignalFeatureDiag[] | null;
+  gl(): GlBackendDiag | null;
   otaChecked(): boolean;
   openStop(placeId: string, locId?: string): void;
   openRoute(routeId: string, direction?: Direction): void;
@@ -114,11 +118,11 @@ export interface Diagnostics {
   /** The app's own camera animation is running: one it steps itself, a frame at a time (the web map's AppCamera), which `view().moving()`
    *  does not see. False where there is none. */
   cameraAnimating(): boolean;
-  /** The scene paint the GL JS map last applied (above); null on other backends and until the map is up. */
-  scenePaint(): ScenePaintDiag | null;
   /** The directional (TSDM) signal features the map's signal layer draws now, after the signal channel's gate (presentation/signal-channel
    *  `signalGate`), read when asked: at the camera as it is. Null where the backend does not expose them (native) or the map is not up. */
   signalFeatures(): readonly SignalFeatureDiag[] | null;
+  /** The GL JS backend's own objects (above), for GL-specific checks; null on a native renderer and until the map is up. */
+  gl(): GlBackendDiag | null;
   /** This launch's OTA check has finished and the app-update note it leaves (if any) is painted (src/ota.ts otaAppReady). False
    *  where there is no check (the web, without the dev stand-in) and until then; a flow waits on it before asserting there is no note. */
   otaChecked(): boolean;
@@ -149,8 +153,8 @@ export function createDiagnostics(d: DiagnosticsDeps): Diagnostics {
     bridge: () => d.bridge(),
     lang: () => d.lang(),
     cameraAnimating: () => d.cameraAnimating(),
-    scenePaint: () => d.scenePaint(),
     signalFeatures: () => d.signalFeatures(),
+    gl: () => d.gl(),
     otaChecked: () => d.otaChecked(),
     actions: Object.freeze({
       openStop: (placeId: string, locId?: string) => d.openStop(placeId, locId),
