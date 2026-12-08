@@ -4,7 +4,7 @@
 // free map's insets from it. Pure, here in core/ because ui/ (the controller, the GL host) does not import shell/.
 
 import { drawerHeight, type SheetGeometry } from './drawer';
-import { clamp01, HANDLE_PX, lerp } from './scene';
+import { HANDLE_PX, stopPadding } from './scene';
 
 /** Insets in CSS px. */
 export interface FramingInsets {
@@ -53,8 +53,8 @@ export function framing(mode: FramingMode, g: FramingGeometry): FramingInsets {
   const s = g.sheet;
   if (mode.kind === 'map') return mapFraming(s.topPx);
   if (mode.kind === 'stop' || !g.route) {
-    const q = clamp01(mode.detent);
-    return { top: s.topPx, right: s.padRight, bottom: s.padRight > 0 ? HANDLE_PX : lerp(s.sheetPx, s.peekPx, q), left: 0 };
+    const f = stopPadding(mode.detent, s.sheetPx, s.peekPx, s.topPx, s.padRight);
+    return { top: f.paddingTop, right: f.paddingRight, bottom: f.paddingBottom, left: f.paddingLeft };
   }
   const r = g.route;
   const bottom = r.bottomBase ?? drawerHeight(mode.detent, { peek: s.peekPx, main: s.sheetPx, full: s.fullPx }) + (r.bottomExtra ?? 0);

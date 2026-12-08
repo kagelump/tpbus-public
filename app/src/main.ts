@@ -1458,7 +1458,7 @@ async function boot() {
     }
     updateRouteCaption(ctl.p);
   });
-  mapIntent.writeViewport({ topPadding: layoutModel.framing({ kind: 'map' }).top });
+  mapIntent.writeViewport({ topPadding: topBarPx() });
   layout();
   const tIdle = nowMs();
   // The base source gets a short grace before reveal. The stop data loads in parallel.
@@ -1595,8 +1595,8 @@ function layout() {
   // geometry and camera still have to follow a real rotation/resize.
   if (document.activeElement === $('q') && router.mounted !== 'route') return;
   // Every screen but the route sizes the controller for the stop sheet here, as it always did.
-  layoutModel.configureSheet(router.mounted === 'route' ? 'route' : 'stop');
-  if (adapter.map && router.mounted !== 'route') mapIntent.writeViewport({ topPadding: layoutModel.framing({ kind: 'map' }).top });
+  const sheet = layoutModel.configureSheet(router.mounted === 'route' ? 'route' : 'stop');
+  if (adapter.map && router.mounted !== 'route') mapIntent.writeViewport({ topPadding: sheet.topPx });
   applyRouteMapPadding();
   follow.layoutChanged();
   ctl.schedule();
@@ -2281,8 +2281,7 @@ function applyMapFrame(frame: MapFrame, reason: 'navigate' | 'back' | 'close' | 
   updateCompass();
   mapIntent.writeRoute({ overlay: null });
   ctl.exitStop();
-  layoutModel.configureSheet('free');
-  mapIntent.writeViewport({ topPadding: layoutModel.framing({ kind: 'map' }).top });
+  mapIntent.writeViewport({ topPadding: layoutModel.configureSheet('free').topPx });
   ctl.free = { ...frame.camera };
   router.mount('map');
   startBuses(null);
@@ -2327,8 +2326,7 @@ function applySearchFrame(frame: SearchFrame, reason: 'navigate' | 'back' | 'clo
   updateCompass();
   mapIntent.writeRoute({ overlay: null });
   ctl.exitStop();
-  layoutModel.configureSheet('free');
-  mapIntent.writeViewport({ topPadding: layoutModel.framing({ kind: 'map' }).top });
+  mapIntent.writeViewport({ topPadding: layoutModel.configureSheet('free').topPx });
   ctl.free = { ...frame.camera };
   router.mount('search');
   startBuses(null);

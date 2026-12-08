@@ -9,12 +9,12 @@
 // Since 1.7c it also gives the free map's visible band (`homeBand`: the top bar and the zero-state sheet's visible height), which the
 // pan handler hands to core's `visibleCentre`; the camera stays out of this module. Since 3.5a it gives the framing insets: `framing`
 // (core/framing, pure, re-exported here) for each mode, from the stored sheet geometry and the route band (`routeBand`), which the
-// controller frames each scene with; `Layout.framing` builds the inputs from the measurements, for the free map's top padding and the
-// route screen's band. Not here yet (recorded in the migration plan): the exclusion rects. The DOM is measured by main.ts, through
+// controller frames each scene with; the free map's top padding is the stored sheet's top (`configureSheet('free')`), as core's
+// `framing({ kind: 'map' })` reads it. Not here yet (recorded in the migration plan): the exclusion rects. The DOM is measured by main.ts, through
 // `LayoutEnv`: this module reads nothing itself.
 
 import { INITIAL_SHEET, type SheetGeometry } from '../core/drawer';
-import { framing, mapFraming, type FramingInsets, type FramingMode, type RouteBand } from '../core/framing';
+import type { RouteBand } from '../core/framing';
 import { HANDLE_PX } from '../core/scene';
 import { store, type ReadStore } from '../core/store';
 
@@ -264,15 +264,6 @@ export class Layout {
   /** The route screen's band, measured now (the controller stores it when the route screen lays out). */
   routeBand(): RouteBand {
     return routeBand(this.env.viewport(), this.routeControlsTopPx());
-  }
-  /**
-   * The insets for `mode`, measured now. The free map's top is the top bar as measured (the stored geometry's top is the last sheet's,
-   * or the initial one before any screen configured it); the other modes take the stored geometry and the route band measured now. The
-   * controller frames each scene with `framing` over its own stored band and geometry, which this equals between layouts.
-   */
-  framing(mode: FramingMode): FramingInsets {
-    if (mode.kind === 'map') return mapFraming(this.topBarPx());
-    return framing(mode, { sheet: this.sheet, route: mode.kind === 'stop' ? null : this.routeBand() });
   }
   routeFullPx(): number {
     const bottom = this.env.searchBarBottomPx();

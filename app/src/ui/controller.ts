@@ -258,22 +258,25 @@ export class SceneController {
     if (this.hasPlace) this.free = { ...this.stop, center: [camera.center[0], camera.center[1]] };
     this.renderCameraOnly();
   }
-  /** The frame's mode for the framing insets: the stop sheet, else the route band, else the ride's. */
-  private framingMode(): FramingMode {
+  /**
+   * The frame's mode for the framing insets: the stop sheet, else the route band, else the ride's. `rideTop`: the ride band's top, read
+   * once by a caller that compares two frames (follow's `bandTop` ends the entry flight on the read that finds it over).
+   */
+  private framingMode(rideTop?: number): FramingMode {
     const detent = this.mapDetent;
     if (!this.routePad) return { kind: 'stop', detent };
-    return this.ride ? { kind: 'ride', detent, rideTop: this.ride.top() } : { kind: 'route', detent };
+    return this.ride ? { kind: 'ride', detent, rideTop: rideTop ?? this.ride.top() } : { kind: 'route', detent };
   }
   /** `f` with the framing insets (core/framing) for `mode` over the stored geometry and route band. */
   private framed(f: SceneFrame, mode: FramingMode): SceneFrame {
     const pad = framing(mode, { sheet: this.geometry.get(), route: this.routePad });
     return { ...f, paddingTop: pad.top, paddingBottom: pad.bottom, paddingLeft: pad.left, paddingRight: pad.right };
   }
-  private sceneFrame(): SceneFrame {
-    // sceneAt gives the camera and channels; the insets are framing's (its own padding fields match the stop sheet's).
+  private sceneFrame(rideTop?: number): SceneFrame {
+    // sceneAt gives the camera and channels; the insets are framing's (sceneAt's own are the stop sheet's: the same stopPadding).
     const f = this.framed(
       sceneAt(this.mapDetent, this.sheetPx, this.stop, this.free, this.topPx, this.peekPx, this.padRight),
-      this.framingMode(),
+      this.framingMode(rideTop),
     );
     if (!this.routePad) return f;
     return { ...f, channels: { ...f.channels, stylized: 0, markers: 0.65 } };
@@ -379,9 +382,10 @@ export class SceneController {
     // framing landed as one instant jump when the sheet stopped (tilt, bearing and zoom at once). GL JS keeps its own path.
     const nextDetent = detentFor(target);
     if (this.hasPlace && this.animator && nextDetent !== this.mapDetent) {
-      const before = this.sceneFrame();
+      const rideTop = this.ride?.top(); // one read for both compared frames
+      const before = this.sceneFrame(rideTop);
       this.mapDetent = nextDetent;
-      if (!sameFraming(before, this.sceneFrame())) this.animateNatively(dur);
+      if (!sameFraming(before, this.sceneFrame(rideTop))) this.animateNatively(dur);
     }
     this.settleTo = target;
     this.settleMs = dur;
@@ -517,14 +521,15 @@ export class SceneController {
    */
   closeTo(ms = 300): number {
     const dur = this.reduced ? 0 : ms * Math.max(0.35, Math.abs(1 - this.p));
-    const before = this.sceneFrame();
+    const rideTop = this.ride?.top(); // one read for both compared frames
+    const before = this.sceneFrame(rideTop);
     this.peekPx = HANDLE_PX;
     this.padRight = 0;
     this.mapDetent = 1; // the settle below then starts no animation of its own
     // From any detent, the lowest included (the sheet already at its peek: only the band changes).
     // GL JS has no native animator, and the settle never moves the camera: ease it here, or the map stayed tilted until the stop was left
     // and then snapped flat.
-    if (this.hasPlace && !sameFraming(before, this.sceneFrame()) && !this.animateNatively(dur) && this.free)
+    if (this.hasPlace && !sameFraming(before, this.sceneFrame(rideTop)) && !this.animateNatively(dur) && this.free)
       this.easeCameraFrom(this.a.camera(), this.free, dur);
     this.settle(1, ms);
     return dur;
