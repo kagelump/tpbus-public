@@ -77,6 +77,7 @@ import { isNativeApp, locationSupported } from './data/location';
 import { deviceLocation, LocationTracker } from './data/location-tracker';
 import type { DeviceFix } from './ports/location';
 import { PageLocationService } from './services/location';
+import { ArrivalsService, type ArrivalsWatch } from './services/arrivals';
 import { bindSlots, Channel, ClaimChannel } from './shell/events';
 import { Layout } from './shell/layout';
 import { Router, type ShowReason } from './shell/router';
@@ -180,6 +181,7 @@ import { RouteListController } from './features/route/list';
 import { RouteCameraController, sameCameraValue } from './features/route/camera';
 import { RouteScreenController, type RouteEntry } from './features/route/screen';
 import { liveClock, liveScheduler } from './platform/clock';
+import { liveLog } from './platform/log';
 import { occurrenceAfterContext, routeSync, type RouteSyncResult } from './core/route-sync';
 import type { StaticIndex, Place, ArrivalsResult, Direction, StopLocation, City } from './core/types';
 import { platformsFor, loadPlatforms } from './data/islands';
@@ -263,6 +265,15 @@ const FIXTURE_VIEW: Camera = { center: [121.5487, 25.0335], zoom: 15, pitch: 0, 
 const routeMap = { ...routeMapCore };
 
 const data = new DataClient(),
+  /** ETA watches and requests (services/arrivals, step 4.5). `data.arrivals` is read at each call (browser flows replace it). */
+  arrivalsService = new ArrivalsService({
+    fetch: (locationIds, scope) => data.arrivals(locationIds, scope),
+    prefetch: locationIds => data.prefetch(locationIds),
+    connectionRestored: () => data.connectionRestored(),
+    loop: (fetch, onResult, onError, onState, minimumDelayMs) => new Poller(fetch, onResult, onError, onState, minimumDelayMs),
+    routeFloorMs: MIN_DELAY_MS,
+    log: liveLog,
+  }),
   nativeHost = chooseMapKind() === 'native' ? new NativeMapHost() : null,
   // DEPRECATED (#241, #241): one MapAdapter-shaped handle for both backends. The cast hides members the native
   // host lacks (it has no projection); #241 replaces `adapter` with ScenePresenter intents. Guard native-only paths with `nativeHost`.
@@ -407,7 +418,7 @@ let place: Place | null = null,
   selLoc: string | null = null,
   result: ArrivalsResult | null = null,
   lastError: string | null = null,
-  poller: Poller | null = null;
+  poller: ArrivalsWatch | null = null;
 let stopRefresh: RefreshState | null = null,
   stopUnchanged = false;
 let busesPending = false; // live buses switched on but waiting for the branch-id route map
@@ -421,8 +432,8 @@ const routeArrivals = new RouteArrivalsController({
   frame: () => route,
   geometryOnly: __FIXTURES__ && Q.get('fixture') === 'long', // geometry-only fixture
   online: () => navigator.onLine,
-  fetch: (locationIds, scope) => data.arrivals(locationIds, scope),
-  poller: (fetch, onResult, onError, onState) => new Poller(fetch, onResult, onError, onState, MIN_DELAY_MS),
+  fetch: (locationIds, scope) => arrivalsService.fetch(locationIds, scope),
+  poller: (fetch, onResult, onError, onState) => arrivalsService.watch({ purpose: 'route', fetch }, { onResult, onError, onState }),
   refreshHighlight: () => refreshRouteBusHighlight(),
   updateArrivalCamera: () => routeCamera.updateArrival(),
   canRepaint: () => router.mounted === 'route' && !!route && !document.hidden && routeScreen.cardMotionEpoch === null,
@@ -577,7 +588,7 @@ let cardInView: string | null = null,
 /** The app update a newer version needs (#426), unless dismissed; null otherwise. */
 let nativeUpdate: NativeUpdate | null = null;
 const home = new HomePanel({
-  arrivals: ids => data.arrivals(ids),
+  arrivals: ids => arrivalsService.fetch(ids),
   data: () => (dataLoaded ? { index: catIndex(), places: catPlaces(), locToPlace: catalog.get()!.locToPlace } : null),
   favorites: () => homeStore.favorites(),
   recents,
@@ -1303,7 +1314,7 @@ async function boot() {
   // fill as the sheet comes up. A double tap leaves it unused: the download expires from the ETA gate's short reuse window.
   mapEvents.placeWarm.on((id, lid) => {
     const p = tappedPlace(id, lid);
-    if (p && router.mounted !== 'route' && place?.id !== p.id) data.prefetch(p.locations.map(l => l.id));
+    if (p && router.mounted !== 'route' && place?.id !== p.id) arrivalsService.prefetch(p.locations.map(l => l.id));
   });
   mapEvents.placeTap.on((tappedId, lid) => {
     if (afterData(() => mapEvents.placeTap.emit(tappedId, lid))) return; // a dot drawn from the quick copy: open it once the stop data is in
@@ -1492,7 +1503,7 @@ async function boot() {
   {
     // a #/stop link opens first: start its ETA download now, in parallel with the map init
     const target = stopLink && placeOf(stopLink.placeId);
-    if (target && !fixture) data.prefetch(target.locations.map(l => l.id));
+    if (target && !fixture) arrivalsService.prefetch(target.locations.map(l => l.id));
   }
   console.info(`[tpbus] boot: data ready from ${source}, ${catPlaces().length} places`);
   const applyIndex = (i: StaticIndex) => {
@@ -1765,38 +1776,34 @@ function startStopPoller(p: Place) {
   departures = emptyDepartureLog();
   poller?.stop();
   pollerPlaceId = p.id;
-  poller = new Poller(
-    async () => {
-      const t = nowMs();
-      const r = await data.arrivals(p.locations.map(x => x.id));
-      tlog('arrivals round trip (main)', t);
-      return r;
-    },
-
-    (r, meta) => {
-      // A search overlay may be active over the stop; the mounted place still owns this poller.
-      if (place?.id !== p.id) return;
-      result = r;
-      departures = observeDepartures(departures, r, Date.now());
-      lastError = null;
-      stopUnchanged = meta.unchanged;
-      stopRefresh = { phase: r.failedSources?.length ? 'partial' : r.fromReuse ? 'reused' : meta.unchanged ? 'unchanged' : 'ok' };
-      const tr0 = nowMs();
-      renderCards();
-      tlog('renderCards after arrivals', tr0);
-    },
-    (e, meta) => {
-      if (place?.id !== p.id) return;
-      lastError = String(e);
-      stopRefresh = { phase: 'error', retryAt: meta.retryAt };
-      renderCards();
-    },
-    s => {
-      if (place?.id !== p.id) return;
-      if (s.phase === 'loading') {
-        stopRefresh = { phase: 'loading' };
+  poller = arrivalsService.watch(
+    { purpose: 'stop', locationIds: p.locations.map(x => x.id) },
+    {
+      onResult: (r, meta) => {
+        // A search overlay may be active over the stop; the mounted place still owns this poller.
+        if (place?.id !== p.id) return;
+        result = r;
+        departures = observeDepartures(departures, r, Date.now());
+        lastError = null;
+        stopUnchanged = meta.unchanged;
+        stopRefresh = { phase: r.failedSources?.length ? 'partial' : r.fromReuse ? 'reused' : meta.unchanged ? 'unchanged' : 'ok' };
+        const tr0 = nowMs();
         renderCards();
-      }
+        tlog('renderCards after arrivals', tr0);
+      },
+      onError: (e, meta) => {
+        if (place?.id !== p.id) return;
+        lastError = String(e);
+        stopRefresh = { phase: 'error', retryAt: meta.retryAt };
+        renderCards();
+      },
+      onState: s => {
+        if (place?.id !== p.id) return;
+        if (s.phase === 'loading') {
+          stopRefresh = { phase: 'loading' };
+          renderCards();
+        }
+      },
     },
   );
   poller.start();
@@ -4445,7 +4452,7 @@ function updateNavControls() {
 }
 function connectionChanged() {
   // Back online (#35 D5): clear the worker's ETA backoff first, then poll now instead of waiting out a backoff earned while offline.
-  if (navigator.onLine) data.connectionRestored();
+  if (navigator.onLine) arrivalsService.connectionRestored();
   routeArrivals.connection(navigator.onLine);
   if (navigator.onLine) poller?.retryNow(); // the stop poller's own state callback paints "loading"
   repaintRouteArrivals();

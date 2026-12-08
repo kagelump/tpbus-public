@@ -3,8 +3,8 @@
 // touch, wheel or key on the list defers a repaint wanted meanwhile until the list has been idle for ROUTE_LIST_IDLE_MS, so a flick is
 // never rebuilt under the finger and the sheet still lands on the current ETAs once it stops.
 //
-// Moved from main.ts without changing what runs when (recorded in the plan row). The data layer's Poller and the arrivals fetch come in
-// through `RouteArrivalsDeps` by shape (features/ never import data/); main.ts keeps `connectionChanged` (shared with the stop poller),
+// Moved from main.ts without changing what runs when (recorded in the plan row). The poll loop (a route watch of services/arrivals since
+// step 4.5) and the arrivals fetch come in through `RouteArrivalsDeps` by shape (features/ never import data/); main.ts keeps `connectionChanged` (shared with the stop poller),
 // the sheet's render, the route highlight and the arrival camera, which it passes in.
 
 import type { Clock, Cancel, Scheduler } from '../../ports';
@@ -56,9 +56,9 @@ export interface RouteArrivalsDeps {
   /** `?fixture=long`: geometry only, no arrivals feed. */
   geometryOnly: boolean;
   online(): boolean;
-  /** The arrivals for these locations (data.arrivals). */
+  /** The arrivals for these locations (services/arrivals `fetch`). */
   fetch(locationIds: Id[], scope: ArrivalScope): Promise<ArrivalsResult>;
-  /** A poll loop around `fetch` (main.ts: `new Poller(…, MIN_DELAY_MS)`). Only the state's phase is read. */
+  /** A poll loop around `fetch` (services/arrivals: a `route` watch, which keeps the 20 s cadence floor). Only the state's phase is read. */
   poller(
     fetch: () => Promise<ArrivalsResult>,
     onResult: (r: ArrivalsResult) => void,

@@ -1,0 +1,143 @@
+// services/arrivals (step 4.5): watches over the real data/poller loop on a VirtualClock, with a fake worker client. The loop's own
+// mechanics are poller.test's; this pins what the service adds: the purpose's cadence floor, the per-city FeedClocks, the view store,
+// and that requests reach the client at call time.
+import { describe, expect, it, vi } from 'vitest';
+import { ArrivalsService, type ArrivalsDeps, type ArrivalsView } from '../src/services/arrivals';
+import { MIN_DELAY_MS, Poller } from '../src/data/poller';
+import type { Arrival, ArrivalScope, ArrivalsResult, Id } from '../src/core/types';
+import { FakePresence, MemoryLog, VirtualClock, flushMicrotasks } from '../src/sim';
+
+const arrival = (routeId: string): Arrival => ({
+  key: `p|${routeId}|s`,
+  routeId,
+  stopId: 's',
+  routeName: routeId,
+  destination: '',
+  nextStop: null,
+  locationId: 'L',
+  direction: 0,
+  status: 'eta',
+  etaSeconds: 120,
+});
+
+function setup(answer: (ids: Id[], scope?: ArrivalScope) => Promise<ArrivalsResult>) {
+  const clock = new VirtualClock(),
+    presence = new FakePresence(),
+    log = new MemoryLog();
+  const calls: { ids: Id[]; scope?: ArrivalScope }[] = [];
+  const restored: number[] = [];
+  const prefetched: Id[][] = [];
+  const deps: ArrivalsDeps = {
+    fetch: (ids, scope) => {
+      calls.push({ ids, scope });
+      return answer(ids, scope);
+    },
+    prefetch: ids => prefetched.push(ids),
+    connectionRestored: () => restored.push(clock.now()),
+    loop: (fetch, onResult, onError, onState, minimumDelayMs) =>
+      new Poller(fetch, onResult, onError, onState, minimumDelayMs, { clock, scheduler: clock, presence }),
+    routeFloorMs: MIN_DELAY_MS,
+    log,
+  };
+  return { clock, presence, log, calls, restored, prefetched, service: new ArrivalsService(deps) };
+}
+
+describe('ArrivalsService', () => {
+  it('publishes each result with its per-city feed clocks and hands the same to onResult', async () => {
+    const t = new VirtualClock().now();
+    const r: ArrivalsResult = {
+      provider: 'p',
+      simulated: false,
+      arrivals: [arrival('tpe:1'), arrival('ntpc:2')],
+      sourceUpdatedAt: t - 5_000,
+      ntpcSourceUpdatedAt: t + 60_000,
+      fetchedAt: t,
+    };
+    const s = setup(async () => r);
+    const seen: unknown[] = [];
+    const states: string[] = [];
+    const w = s.service.watch(
+      { purpose: 'stop', locationIds: ['L'] },
+      { onResult: (res, meta) => seen.push([res, meta]), onState: st => states.push(st.phase) },
+    );
+    const views: ArrivalsView[] = [];
+    w.state.subscribe(v => views.push(v));
+    expect(w.state.get().phase).toBe('idle');
+    w.start();
+    await flushMicrotasks();
+    const clocks = [
+      { city: 'tpe', sourceUpdatedAt: t - 5_000, receivedAt: t, verdict: 'ok' },
+      { city: 'ntpc', sourceUpdatedAt: t + 60_000, receivedAt: t, verdict: 'ahead' },
+    ];
+    expect(states).toEqual(['loading', 'result']);
+    expect(views.map(v => v.phase)).toEqual(['loading', 'result']);
+    expect(w.state.get()).toMatchObject({ phase: 'result', result: r, clocks, unchanged: false, error: null, retryAt: null });
+    expect(seen).toEqual([[r, { unchanged: false, clocks }]]);
+    expect(s.calls).toEqual([{ ids: ['L'], scope: undefined }]);
+    expect(s.log.lines.map(l => l.label)).toEqual(['arrivals round trip (stop)']);
+    w.stop();
+    expect(w.state.get().phase).toBe('idle');
+    expect(s.presence.listeners()).toBe(0);
+  });
+
+  it('keeps the last result through a failure and exposes the backoff deadline', async () => {
+    let fail = false;
+    const t0 = new VirtualClock().now();
+    const ok: ArrivalsResult = { provider: 'p', simulated: false, arrivals: [], sourceUpdatedAt: t0, fetchedAt: t0 };
+    const s = setup(async () => {
+      if (fail) throw new Error('offline');
+      return ok;
+    });
+    const errors: number[] = [];
+    const w = s.service.watch({ purpose: 'home', locationIds: ['L'] }, { onError: (_e, meta) => errors.push(meta.retryAt) });
+    w.start();
+    await flushMicrotasks();
+    fail = true;
+    expect(w.refresh()).toBe('started');
+    await flushMicrotasks();
+    expect(errors).toHaveLength(1);
+    expect(w.retryAt).toBe(errors[0]);
+    expect(w.state.get()).toMatchObject({ phase: 'error', result: ok, retryAt: errors[0], manual: true });
+    expect(w.refresh()).toBe('backoff');
+    w.stop();
+  });
+
+  it('keeps the cadence floor for a route watch only', async () => {
+    // An unchanged source clock is asked again after 15 s (no jitter here); a route watch waits at least MIN_DELAY_MS (20 s).
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+    const t0 = new VirtualClock().now();
+    const s = setup(async () => ({
+      provider: 'p',
+      simulated: false,
+      arrivals: [],
+      sourceUpdatedAt: t0 - 60_000,
+      fetchedAt: s.clock.now(),
+    }));
+    const route = s.service.watch({ purpose: 'route', fetch: () => s.service.fetch(['R'], { routeId: 'tpe:1', direction: 0 }) });
+    const stop = s.service.watch({ purpose: 'stop', locationIds: ['S'] });
+    route.start();
+    stop.start();
+    const count = () => s.calls.map(c => c.ids[0]).join('');
+    await flushMicrotasks();
+    expect(count()).toBe('RS');
+    await s.clock.advanceAsync(20_000); // both: 20 s after a first result whose clock is a minute old
+    expect(count()).toBe('RSRS');
+    await s.clock.advanceAsync(15_000); // unchanged: the stop asks again after 15 s, the route not before 20 s
+    expect(count()).toBe('RSRSS');
+    await s.clock.advanceAsync(5_000);
+    expect(count()).toBe('RSRSSR');
+    route.stop();
+    stop.stop();
+    random.mockRestore();
+  });
+
+  it('passes one-off requests, prefetch and the connection restore through to the client', async () => {
+    const s = setup(async () => ({ provider: 'p', simulated: false, arrivals: [], sourceUpdatedAt: null, fetchedAt: 0 }));
+    await s.service.fetch(['A', 'B'], { routeId: 'tpe:1', direction: 1 });
+    s.service.prefetch(['C']);
+    s.service.connectionRestored();
+    expect(s.calls).toEqual([{ ids: ['A', 'B'], scope: { routeId: 'tpe:1', direction: 1 } }]);
+    expect(s.prefetched).toEqual([['C']]);
+    expect(s.restored).toHaveLength(1);
+  });
+});

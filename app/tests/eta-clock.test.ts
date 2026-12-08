@@ -1,0 +1,86 @@
+// core/eta-clock: the one future-clock rule and the per-city ingest policy (step 4.5). The policy table pins today's asymmetry
+// (docs/data-failure-scenarios.md U4): changing it is a product decision, not a refactor.
+import { describe, expect, it } from 'vitest';
+import { FEED_CLOCK_POLICY, SKEW_TOLERANCE_MS, feedClockAction, feedClocksOf, judgeFeedClock } from '../src/core/eta-clock';
+import { freshness } from '../src/core/status';
+import { cityClocks } from '../src/core/present';
+import type { Arrival, ArrivalsResult } from '../src/core/types';
+
+const NOW = Date.UTC(2026, 11, 8, 1, 0, 0);
+const arrival = (routeId: string, sourceUpdatedAt?: number | null): Arrival => ({
+  key: `p|${routeId}|s`,
+  routeId,
+  stopId: 's',
+  routeName: routeId,
+  destination: '',
+  nextStop: null,
+  locationId: 'L',
+  direction: 0,
+  status: 'eta',
+  etaSeconds: 120,
+  ...(sourceUpdatedAt !== undefined ? { sourceUpdatedAt } : {}),
+});
+const result = (arrivals: Arrival[], o: Partial<ArrivalsResult> = {}): ArrivalsResult => ({
+  provider: 'p',
+  simulated: false,
+  arrivals,
+  sourceUpdatedAt: NOW - 10_000,
+  fetchedAt: NOW,
+  ...o,
+});
+
+describe('judgeFeedClock', () => {
+  it('reads a clock up to the skew tolerance ahead as ok, and further ahead as ahead', () => {
+    expect(judgeFeedClock(NOW - 600_000, NOW)).toBe('ok');
+    expect(judgeFeedClock(NOW + SKEW_TOLERANCE_MS, NOW)).toBe('ok');
+    expect(judgeFeedClock(NOW + SKEW_TOLERANCE_MS + 1, NOW)).toBe('ahead');
+  });
+  it('reads no clock, or one that is not a finite number, as missing', () => {
+    for (const c of [null, undefined, NaN, Infinity]) expect(judgeFeedClock(c, NOW)).toBe('missing');
+  });
+  it('is the rule display freshness uses: anything but ok is unknown', () => {
+    for (const c of [null, NaN, NOW + SKEW_TOLERANCE_MS + 1]) expect(freshness(c, NOW)).toBe('unknown');
+    expect(freshness(NOW + SKEW_TOLERANCE_MS, NOW)).toBe('fresh');
+  });
+});
+
+describe('FEED_CLOCK_POLICY', () => {
+  it('keeps the cities as they were: Taipei shows an unverifiable clock as unknown, New Taipei rejects it', () => {
+    expect(FEED_CLOCK_POLICY).toEqual({
+      tpe: { ok: 'accept', missing: 'display-only', ahead: 'display-only' },
+      ntpc: { ok: 'accept', missing: 'reject', ahead: 'reject' },
+    });
+    expect(feedClockAction('tpe', NOW + 60_000, NOW)).toBe('display-only');
+    expect(feedClockAction('ntpc', NOW + 60_000, NOW)).toBe('reject');
+    expect(feedClockAction('ntpc', NOW, NOW)).toBe('accept');
+  });
+});
+
+describe('feedClocksOf', () => {
+  it("gives each serving city its own clock, received at the result's fetch time", () => {
+    const r = result([arrival('tpe:1'), arrival('ntpc:2')], { ntpcSourceUpdatedAt: NOW + 120_000 });
+    expect(feedClocksOf(r)).toEqual([
+      { city: 'tpe', sourceUpdatedAt: NOW - 10_000, receivedAt: NOW, verdict: 'ok' },
+      { city: 'ntpc', sourceUpdatedAt: NOW + 120_000, receivedAt: NOW, verdict: 'ahead' },
+    ]);
+  });
+  it("falls back to the result's clock for New Taipei when no snapshot clock was given, and marks an unusable clock missing", () => {
+    expect(feedClocksOf(result([arrival('ntpc:2')]))).toEqual([
+      { city: 'ntpc', sourceUpdatedAt: NOW - 10_000, receivedAt: NOW, verdict: 'ok' },
+    ]);
+    expect(feedClocksOf(result([arrival('tpe:1')], { sourceUpdatedAt: null }))[0]).toMatchObject({
+      sourceUpdatedAt: null,
+      verdict: 'missing',
+    });
+  });
+  it("with no rows, is the result's clock for the scoped route's city (Taipei unscoped)", () => {
+    expect(feedClocksOf(result([]))).toEqual([{ city: 'tpe', sourceUpdatedAt: NOW - 10_000, receivedAt: NOW, verdict: 'ok' }]);
+    expect(feedClocksOf(result([]), [], { routeId: 'ntpc:9', direction: 0 })[0]!.city).toBe('ntpc');
+  });
+  it('is what cityClocks gives, as numbers', () => {
+    const r = result([arrival('tpe:1'), arrival('ntpc:2')], { ntpcSourceUpdatedAt: null });
+    expect(cityClocks(r)).toEqual([NOW - 10_000, null]);
+    expect(cityClocks(r, [r.arrivals[1]!])).toEqual([null]);
+    expect(cityClocks(result([]))).toEqual([NOW - 10_000]);
+  });
+});

@@ -224,6 +224,11 @@ export interface FeedClock { city: City; sourceUpdatedAt: number | null; receive
 - The near-term/frozen-estimate history (`data/eta-history.ts`, `taipei-eta.ts`, `ntpc-eta.ts`) becomes one pure module in `core/` (#284).
 - `observeDepartures` stays a pure reducer. The stop feature keeps the `DepartureLog` in its model, because it is stop-view state.
 
+Step 4.5 landed the first half of this (`services/arrivals.ts`, `core/eta-clock.ts`, `core/eta-history.ts`; [migration plan](migration-plan.md#phase-4-data-core-and-services)). What differs from the sketch above, for now:
+- `watch` takes the loop's callbacks beside the `state` store, and a composite `fetch` in place of `locationIds` (the route's own and loop rows, asked together). The watch has `start`, `stop`, `setPaused` and `retryNow`, because the screens still decide when it runs; the demand reducer (4.6) takes that over and leaves `close`.
+- `ArrivalsResult` is not split yet: `FeedClock`s are derived from it (`feedClocksOf`), received at the result's `fetchedAt`, the older receipt of the cities it combines.
+- The ingest policy is one table (`FEED_CLOCK_POLICY`) over one rule (`judgeFeedClock`), but its rows still differ by city as before: which behaviour both cities should share is a product decision the table now makes a one-line change.
+
 ### Fleet
 
 ```ts
