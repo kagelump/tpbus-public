@@ -61,7 +61,8 @@ import {
 } from '../presentation/scene-channels';
 import type { MapHost } from '../presentation/map-intent';
 import { LANE_FADE_M, type RouteMapRenderInput } from '../presentation/context-channels';
-import { routeDraw, routeStopHitTap } from './route-draw';
+import { hiddenFocusKeys, routeDraw, routeNamedLids, routePills, routeStopHitTap } from './route-draw';
+import { routeStopKey } from '../presentation/tap-policy';
 import {
   bayFeatures,
   crossingFeatures,
@@ -87,6 +88,8 @@ const EMPTY = { type: 'FeatureCollection', features: [] } as GeoJSON.FeatureColl
 const OVERLAYS = 'arrows locs route route-approx route-casing route-stops islands zebra lanes bays chevs you-cone you-acc'.split(' ');
 
 const MARCH_MS = 50;
+/** The selected route stop's colour (its `rt-selected` marker), which its dot and the route's pills take. */
+const SELECTED_STOP_HEX = '#c7703a';
 const sameOrigin = (url: string) => new URL(url, location.href).origin === location.origin;
 /** A fetch that refuses other hosts at once (offline `?fixture` maps). */
 const sameOriginFetch = (url: string, init?: RequestInit) =>
@@ -119,10 +122,10 @@ export class MapAdapter implements MapHost {
   private sources: SourceWriter | null = null;
   /**
    * What the scene's context channels are built from (presentation/scene-channels.ts), as NativeMapHost keeps it: each write replaces the
-   * fields it sets, so the memoised builders rebuild only what reads them. This map draws the city's stops from its own `stops` source,
-   * so the place stops channel carries only the open place's sides and the zero-state sheet's highlights (`rendererStopCatalog`).
-   * `routeFocusVisible` stays true: this map keeps the hidden focus stops and their pills drawn, faded out, and their hit areas as
-   * inert absorbers (`applyRouteFocusVisibility`), so it draws every route stop and the selected stop's callout.
+   * fields it sets (`applySceneWrite`), so the memoised builders rebuild only what reads them. This map draws the city's stops from its own
+   * `stops` source, so the place stops channel carries only the open place's sides and the zero-state sheet's highlights
+   * (`rendererStopCatalog`). While the route focus is hidden, this map keeps the focus stops drawn, faded out
+   * (`applyRouteFocusVisibility`); their pills follow the callouts channel and their hit areas absorb taps (the hidden focus channel).
    */
   private scene: SceneInputs = {
     catalog: { places: [], placeIndexByLoc: new Map(), weightOf: p => p.locations.length },
@@ -194,7 +197,9 @@ export class MapAdapter implements MapHost {
   onRouteLoopStopTap: (direction: Direction, occurrence: number) => void = () => {};
   onLocationTap: (locationId: string) => void = () => {};
   private lang: Lang = DEFAULT_LANG;
-  private routeLabelMarkers: AppMarker[] = [];
+  /** The context and selected stops' dots over the bus canvas, and the route's pills (`drawRoutePills`). */
+  private routeDotMarkers: AppMarker[] = [];
+  private routePillMarkers: AppMarker[] = [];
   private routeDrawable = false;
   private routeFocusVisible = true;
   private routeFocus = new RouteFocus(
@@ -956,11 +961,16 @@ export class MapAdapter implements MapHost {
         ],
         { layers: ['rt-hit'] },
       );
+      // The hidden focus stops (the scene's channel: the context and selected stops while the focus is hidden, never the ride
+      // destination, presentation/context-channels.ts) keep their hit areas as inert absorbers.
+      const hidden = hiddenFocusKeys(this.drawn?.hiddenFocus ?? []),
+        isHidden = (p: GeoJSON.GeoJsonProperties) =>
+          !!p && hidden.has(routeStopKey(Number(p.dir) === 1 ? 1 : 0, Number(p.occ), String(p.loc)));
       const routeHits = rawHits
         // Filter hidden features before nearest-hit selection, so they cannot swallow a visible marker or label:
         // hidden ordinary stops stay gated below z13, and a suppressed focus band un-taps its context/selected
         // markers along with their paint (visible ordinary stops keep their hit target at z>=13).
-        .filter(f => routeStopHitTestable(f.properties, zoom, this.routeFocusVisible));
+        .filter(f => routeStopHitTestable(f.properties, zoom, true) && !isHidden(f.properties));
       const routeStop = closest(routeHits, e.point)?.properties;
       if (routeStop?.loc) {
         // A loop marker opens its own direction at its occurrence; any other stop that occurrence on the shown route (route-draw.ts).
@@ -975,13 +985,7 @@ export class MapAdapter implements MapHost {
       // A suppressed context/selected marker keeps its 44 px hit area as an inert absorber: its tap must
       // not fall through to whatever lies behind it. Zoom-hidden ordinary
       // markers are not absorbers: their taps fall through to whatever label or map is really there.
-      if (
-        rawHits.some(f => {
-          const p = f.properties;
-          return (p?.ctx === 1 || p?.sel === 1) && !routeStopHitTestable(p, zoom, this.routeFocusVisible);
-        })
-      )
-        return;
+      if (rawHits.some(f => isHidden(f.properties))) return;
       // Native hit candidates stay in tap-time screen coordinates. GL JS still queries the live view after the wait.
       const delayedPoint = () => (m.tapProjection ? e.point : m.project(e.lngLat));
       if (!this.routeMode) {
@@ -1097,8 +1101,10 @@ export class MapAdapter implements MapHost {
       if (pills.length) this.labels.set(pills, this.lastSel);
       else this.labels.clear();
     }
-    // The route's pills come from the callouts too, but its callouts change only with the route (the focus stays shown here).
     if (ch.route !== was?.route) this.drawRoute(ch);
+    // The route's pills come from the callouts too: they change with the route and with the focus (hidden: the ride destination's only).
+    if (ch.route && (ch.route !== was?.route || ch.callouts !== was?.callouts || ch.hiddenFocus !== was?.hiddenFocus))
+      this.drawRoutePills(ch);
   }
   /** The lanes channel: the lanes, the bay, their chevrons, and the lanes and headings the pills keep clear of. */
   private drawLanes(lanes: SceneChannels['lanes']) {
@@ -1258,6 +1264,7 @@ export class MapAdapter implements MapHost {
   }
   /** Hide/re-show only context/selected markers and their name pills when no truthful map band exists. */
   private writeRouteFocusVisible(visible: boolean) {
+    this.writeContext({ routeFocusVisible: visible }); // the pills and the absorbing stops (the callouts and hidden focus channels)
     if (this.routeFocusVisible === visible) return;
     this.routeFocusVisible = visible;
     this.applyRouteFocusVisibility();
@@ -1278,8 +1285,8 @@ export class MapAdapter implements MapHost {
       'icon-opacity',
       v ? 1 : ['case', ['any', ['==', ['get', 'ctx'], 1], ['==', ['get', 'sel'], 1]], 0, 1],
     );
-    for (const marker of this.routeLabelMarkers) marker.getElement().style.display = v ? '' : 'none';
-    this.routeFocus.setVisible(v);
+    // The pills follow the callouts (`drawRoutePills`): hidden with the focus, but for the ride destination's.
+    for (const marker of this.routeDotMarkers) marker.getElement().style.display = v ? '' : 'none';
   }
   /** Clear every route source independently so one malformed source cannot leave stale line/markers behind. */
   private clearRouteOverlay() {
@@ -1293,14 +1300,15 @@ export class MapAdapter implements MapHost {
         console.warn(`[tpbus] route overlay clear skipped for ${id}:`, e);
       }
     }
-    for (const marker of this.routeLabelMarkers) {
+    for (const marker of [...this.routeDotMarkers, ...this.routePillMarkers]) {
       try {
         marker.remove();
       } catch (e) {
         console.warn('[tpbus] route label clear skipped:', e);
       }
     }
-    this.routeLabelMarkers = [];
+    this.routeDotMarkers = [];
+    this.routePillMarkers = [];
     this.routeFocus.clear();
   }
   /**
@@ -1343,7 +1351,7 @@ export class MapAdapter implements MapHost {
   }
   /**
    * The route channel (presentation/scene-channels.ts) as the web map draws it (ui/route-draw.ts): its lines, its stops, the stop
-   * layer's route context, and the context and selected stops' pills with their dots over the bus canvas.
+   * layer's route context, and the context and selected stops' dots over the bus canvas. Its pills: `drawRoutePills`.
    */
   private drawRoute(ch: SceneChannels) {
     if (!ch.route) {
@@ -1352,7 +1360,7 @@ export class MapAdapter implements MapHost {
       return;
     }
     try {
-      const d = routeDraw(ch.route, ch.callouts);
+      const d = routeDraw(ch.route);
       // Route mode paints the route's own stops (rt-*): the unified renderer hides exactly those dots
       // (no double-draw) while the surrounding city stops stay visible and tappable — the route's
       // place-prompt taps need them. The channel keeps owning dot visibility.
@@ -1363,47 +1371,61 @@ export class MapAdapter implements MapHost {
       this.sources?.write('route-casing', d.casing);
       this.sources?.write('route-stops', d.stops);
       this.routeDrawable = d.drawable;
-      for (const marker of this.routeLabelMarkers) marker.remove();
-      this.routeLabelMarkers = [];
-      const pills: FocusPill[] = [];
-      for (const label of d.pills) {
-        const colour = label.role === 'selected' ? '#c7703a' : routeDirectionColour(label.direction);
+      for (const marker of this.routeDotMarkers) marker.remove();
+      // The live buses are a canvas above the map's own layers, so the rider's stops are repeated as DOM dots, which stack above it.
+      this.routeDotMarkers = d.dots.map(dot => {
+        const el = document.createElement('div');
+        el.className = `rt-stop-top ${dot.role === 'selected' ? 'sel' : 'ctx'}${dot.sharedEnd ? ' loop' : ''}`;
+        el.setAttribute('aria-hidden', 'true');
+        el.style.setProperty('--p', dot.role === 'selected' ? SELECTED_STOP_HEX : routeDirectionColour(dot.direction));
+        return new this.Marker({ element: el, anchor: 'center', subpixelPositioning: true }).setLngLat(dot.lngLat).addTo(this.map);
+      });
+    } catch (e) {
+      // A drawing that failed half way must not leave an old line on screen as if it were current.
+      console.warn('[tpbus] route overlay skipped:', e);
+      this.dropRoute();
+    }
+  }
+  /**
+   * The route's pills, from the callouts channel (ui/route-draw.ts `routePills`): the selected stop's and the ride destination's, as on
+   * the native map. The stop layer leaves their names, and the hidden focus stops', to the route.
+   */
+  private drawRoutePills(ch: SceneChannels) {
+    if (!ch.route) return;
+    try {
+      const pills = routePills(ch.route, ch.callouts, ch.routeStops);
+      this.stops?.setContext({ pillLids: routeNamedLids(pills, ch.hiddenFocus) });
+      for (const marker of this.routePillMarkers) marker.remove();
+      this.routePillMarkers = [];
+      const focus: FocusPill[] = [];
+      for (const label of pills) {
         const anchor = document.createElement('div'),
           pill = document.createElement('span');
         anchor.className = 'rt-pill-anchor';
         anchor.setAttribute('aria-hidden', 'true');
-        pill.className = `tag rt-pill ${label.role === 'selected' ? 'sel' : 'ctx'}`;
+        pill.className = 'tag rt-pill sel';
         pill.dataset.occurrence = String(label.occurrence);
         pill.dataset.locationId = label.locationId;
         pill.dataset.role = label.role;
         pill.textContent = label.name;
-        pill.style.setProperty('--p', colour);
+        pill.style.setProperty('--p', SELECTED_STOP_HEX);
         anchor.appendChild(pill);
-        // The live buses are a canvas above the map's own layers, so the rider's stops are repeated as DOM dots, which stack above it.
-        const dot = document.createElement('div');
-        dot.className = `rt-stop-top ${label.role === 'selected' ? 'sel' : 'ctx'}${label.sharedEnd ? ' loop' : ''}`;
-        dot.setAttribute('aria-hidden', 'true');
-        dot.style.setProperty('--p', colour);
-        this.routeLabelMarkers.push(
-          new this.Marker({ element: dot, anchor: 'center', subpixelPositioning: true }).setLngLat(label.lngLat).addTo(this.map),
-        );
-        this.routeLabelMarkers.push(
+        this.routePillMarkers.push(
           new this.Marker({ element: anchor, anchor: 'center', subpixelPositioning: true }).setLngLat(label.lngLat).addTo(this.map),
         );
-        pills.push({
+        focus.push({
           key: `${label.role}:${label.locationId}`,
           lid: label.locationId,
           occurrence: label.occurrence,
           lngLat: label.lngLat,
           el: pill,
-          selected: label.role === 'selected',
+          selected: true,
         });
       }
-      this.routeFocus.setPills(pills); // measured while still displayed
+      this.routeFocus.setPills(focus); // measured while still displayed
       void document.fonts?.ready.then(() => this.routeFocus.measure());
     } catch (e) {
-      // A drawing that failed half way must not leave an old line on screen as if it were current.
-      console.warn('[tpbus] route overlay skipped:', e);
+      console.warn('[tpbus] route pills skipped:', e);
       this.dropRoute();
     }
   }

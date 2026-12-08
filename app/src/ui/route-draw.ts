@@ -1,8 +1,9 @@
 // The web map's drawing of the route channels (step 3.4h): pure conversions from presentation/scene-channels.ts' route channel and
-// callouts to what MapAdapter writes to its GL JS route sources, its stop layer's route context and its DOM pills. The policy (which
-// stretches are drawn and how certain they are, which stops are the context, selected, terminals or loop markers, which stop gets a
-// pill) is the channels' (presentation/context-channels.ts `routeChannels`, `callouts`), as the native host draws it; this file only
-// turns them into the feature properties the `rt-*` layers and the tap handler read (core/route-map.ts names them).
+// callouts to what MapAdapter writes to its GL JS route sources, its stop layer's route context and its DOM pills and dots. The policy
+// (which stretches are drawn and how certain they are, which stops are the context, selected, terminals or loop markers, which stops get
+// a pill and which occurrence it opens, which hidden focus stops absorb a tap) is the channels' (presentation/context-channels.ts
+// `routeChannels`, `callouts`, `hiddenFocusStops`), as the native host draws it (step 3.4i); this file only turns them into the feature
+// properties the `rt-*` layers and the tap handler read (core/route-map.ts names them).
 import type { Direction } from '../core/types';
 import type { RouteChannel } from '../presentation/scene-channels';
 import { routeStopKey, routeStopTap, type RouteStopTap } from '../presentation/tap-policy';
@@ -11,13 +12,25 @@ import type { MapCallout, RouteGeometry, StopPresentation } from '../renderer-ap
 type Point = [number, number];
 type Lines = GeoJSON.FeatureCollection<GeoJSON.LineString>;
 
-/** A route pill: the stop it names (and the occurrence a tap on it opens), its role, where it stands, and whether its stop is square. */
+/**
+ * A route pill: a `selectedStop` callout (the selected stop's or the ride destination's), the occurrence a tap on it opens, where it
+ * stands, and whether its stop is square.
+ */
 export interface RoutePill {
   occurrence: number;
   locationId: string;
   name: string;
+  role: 'selected' | 'destination';
+  lngLat: Point;
+  /** The stop is a circular route's shared end (its dot is square). */
+  sharedEnd: boolean;
+}
+
+/** The context or selected stop's dot, drawn over the bus canvas (the selected look when the stop is both). */
+export interface RouteDot {
+  locationId: string;
   role: 'context' | 'selected';
-  /** The stop's direction (the pill's colour). */
+  /** The stop's direction (the context dot's colour). */
   direction: Direction;
   lngLat: Point;
   /** The stop is a circular route's shared end (its dot is square). */
@@ -32,10 +45,10 @@ export interface RouteDraw {
   casing: Lines;
   /** One marker per stop (`route-stops`). */
   stops: GeoJSON.FeatureCollection<GeoJSON.Point>;
-  /** The context pill (when it is not the selected stop) and the selected stop's pill, in that order. */
-  pills: RoutePill[];
-  /** The stop layer's route context: the route's locations, its terminals' and the pills' (their own dots and names give way). */
-  stopContext: { route: Set<string>; routeTerminals: Set<string>; pillLids: Set<string> };
+  /** The context and selected stops' dots. */
+  dots: RouteDot[];
+  /** The stop layer's route context: the route's locations and its terminals'. */
+  stopContext: { route: Set<string>; routeTerminals: Set<string> };
   /** Whether any stretch is drawn. */
   drawable: boolean;
   /** Whether any stretch is approximate. */
@@ -106,30 +119,63 @@ export function routeStopFeatures(route: RouteChannel): GeoJSON.FeatureCollectio
 }
 
 /**
- * The route's pills: the context stop's (GL only: the native map names it with a label), unless it is also the selected stop, and the
- * selected stop's, from its `selectedStop` callout (the ride destination's callout is the native map's). Each opens the occurrence its
- * pill stands for (`pillOccurrences`).
+ * The route's pills: one per `selectedStop` callout, the selected stop's and the ride destination's, as the native map draws them (step
+ * 3.4i: the context stop has a dot and no pill). Each opens the occurrence its callout names (`callouts`: the occurrence a tap on the
+ * stop's marker opens). With the focus hidden the callouts keep only the ride destination's. `routeStops`: the route stops channel.
  */
-export function routePills(route: RouteChannel, callouts: readonly MapCallout[]): RoutePill[] {
+export function routePills(
+  route: RouteChannel,
+  callouts: readonly MapCallout[],
+  routeStops: readonly StopPresentation[] = route.stops,
+): RoutePill[] {
   const pills: RoutePill[] = [];
-  const pill = (s: StopPresentation, role: RoutePill['role'], name: string, at: number | null): RoutePill => ({
-    occurrence: at ?? s.routeOccurrence!.occurrence,
-    locationId: s.locationId,
-    name,
-    role,
-    direction: s.routeOccurrence!.direction,
-    lngLat: [s.coordinate[0], s.coordinate[1]],
-    sharedEnd: route.sharedEnds.has(keyOf(s)),
-  });
-  const context = route.stops.find(s => s.routeOccurrence?.isContext && !s.routeOccurrence.isSelected);
-  if (context) pills.push(pill(context, 'context', context.label, route.pillOccurrences.context));
   for (const c of callouts) {
     const t = c.target;
     if (c.kind !== 'selectedStop' || t?.kind !== 'routeStop') continue;
-    const s = route.stops.find(st => keyOf(st) === routeStopKey(t.direction, t.occurrence, t.locationId));
-    if (s?.routeOccurrence?.isSelected) pills.push(pill(s, 'selected', c.text, route.pillOccurrences.selected));
+    // The route stops as drawn (`routeStops`): with the focus hidden, a selected destination is a destination only.
+    const key = routeStopKey(t.direction, t.occurrence, t.locationId),
+      s = routeStops.find(st => keyOf(st) === key);
+    if (!s) continue;
+    pills.push({
+      occurrence: t.occurrence,
+      locationId: t.locationId,
+      name: c.text,
+      role: s.routeOccurrence?.isSelected ? 'selected' : 'destination',
+      lngLat: [c.anchor[0], c.anchor[1]],
+      sharedEnd: route.sharedEnds.has(key),
+    });
   }
   return pills;
+}
+
+/** The context and selected stops' dots over the bus canvas: one per marker, in route order. */
+export function routeDots(route: RouteChannel): RouteDot[] {
+  return route.stops.flatMap((s): RouteDot[] => {
+    const occ = s.routeOccurrence;
+    if (!occ || !(occ.isContext || occ.isSelected)) return [];
+    return [
+      {
+        locationId: s.locationId,
+        role: occ.isSelected ? 'selected' : 'context',
+        direction: occ.direction,
+        lngLat: [s.coordinate[0], s.coordinate[1]],
+        sharedEnd: route.sharedEnds.has(keyOf(s)),
+      },
+    ];
+  });
+}
+
+/**
+ * The stops whose names the stop layer leaves to the route: the pills' (they name them), and the hidden focus stops' (shown again with
+ * the focus). The context stop is named by the stop layer, as on the native map.
+ */
+export function routeNamedLids(pills: readonly RoutePill[], hiddenFocus: readonly StopPresentation[]): Set<string> {
+  return new Set([...pills.map(p => p.locationId), ...hiddenFocus.map(s => s.locationId)]);
+}
+
+/** The keys (`routeStopKey`) of the hidden focus stops, whose hit areas absorb a tap (presentation/tap-policy.ts). */
+export function hiddenFocusKeys(hiddenFocus: readonly StopPresentation[]): Set<string> {
+  return new Set(hiddenFocus.map(keyOf));
 }
 
 /**
@@ -147,17 +193,15 @@ export function routeStopHitTap(
   return routeStopTap(loops, { direction: Number(p.dir) === 1 ? 1 : 0, occurrence, locationId });
 }
 
-/** Everything the web map draws for the route, from the route channel and the callouts. */
-export function routeDraw(route: RouteChannel, callouts: readonly MapCallout[]): RouteDraw {
-  const pills = routePills(route, callouts);
+/** Everything the web map draws for the route itself, from the route channel (its pills come from the callouts: `routePills`). */
+export function routeDraw(route: RouteChannel): RouteDraw {
   return {
     ...routeLineFeatures(route),
     stops: routeStopFeatures(route),
-    pills,
+    dots: routeDots(route),
     stopContext: {
       route: new Set(route.stops.map(s => s.locationId)),
       routeTerminals: new Set(route.stops.filter(s => route.terminals.has(keyOf(s))).map(s => s.locationId)),
-      pillLids: new Set(pills.map(p => p.locationId)),
     },
     drawable: route.routes.length > 0,
     approximate: route.approximate,

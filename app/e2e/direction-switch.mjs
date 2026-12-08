@@ -236,8 +236,9 @@ async function fallbackCases() {
       }
       await dir(page).click();
       await proceed(page, () => window.__tpbus.route.direction === 0);
-      const exactReturn = scenario === 'stale' ? [] : [3];
-      // Your stop is selected again, so its one pill carries the selected style.
+      // Your stop is selected again, so its one pill carries the selected style. It opens what a tap on the stop's shared marker opens
+      // (the first visit, 1; the native map's rule since step 3.4i), not the selected visit (3).
+      const exactReturn = scenario === 'stale' ? [] : [1];
       const pills = await page
         .locator('.rt-pill')
         .evaluateAll(pills => pills.map(p => [Number(p.dataset.occurrence), p.classList.contains('sel')]));

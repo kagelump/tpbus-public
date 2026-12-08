@@ -159,7 +159,12 @@ export function laneHighlights(i: {
   return out;
 }
 
-/** Boarding-side destination pills for the selected place (`placeId`: its id, if the place list has it), and the selected route stop's pill. */
+/**
+ * Boarding-side destination pills for the selected place (`placeId`: its id, if the place list has it), and the route stops' pills: the
+ * selected stop's and the ride destination's (both maps; the context stop has none). A route stop's pill names the occurrence of its
+ * marker, the one a tap on the marker opens: a stop visited twice is one marker, so a tap on its pill opens what a tap on the marker
+ * does, which need not be the selected visit (step 3.4i: the native map's rule, on the web map too).
+ */
 export function callouts(i: {
   routeMode: boolean;
   placeId: string | undefined;
@@ -262,7 +267,7 @@ export interface RouteMapRenderInput extends Omit<RouteMapInput, 'direction'> {
 /**
  * The route's lines (road and approximate) and its stops, from core/route-map's features. Beside what the renderer gets, the facts the
  * web map draws from that the wire does not carry (step 3.4h: ui/route-draw.ts): which stops are terminals and a circular route's
- * shared end, which stretches may mix branches, and the occurrences the context and selected pills stand for.
+ * shared end, and which stretches may mix branches.
  */
 export function routeChannels(input: RouteMapRenderInput): {
   routes: RouteGeometry[];
@@ -278,11 +283,6 @@ export function routeChannels(input: RouteMapRenderInput): {
   branches: ReadonlySet<string>;
   /** The lines' ids in route order (`routes` lists the road stretches before the approximate ones): the web map's casing order. */
   routeOrder: readonly string[];
-  /**
-   * The occurrences the context and selected pills stand for (null: no such pill; the context's when it is not the selected stop's
-   * location). A stop visited twice is one marker under the occurrence a tap on it opens, which need not be the selected one.
-   */
-  pillOccurrences: { context: number | null; selected: number | null };
 } {
   const built = routeMapFeatures(input);
   const routes: RouteGeometry[] = [];
@@ -354,7 +354,6 @@ export function routeChannels(input: RouteMapRenderInput): {
       },
     };
   });
-  const pillOf = (role: 'context' | 'selected') => built.labels.find(l => l.role === role)?.occurrence ?? null;
   return {
     routes,
     stops,
@@ -365,15 +364,14 @@ export function routeChannels(input: RouteMapRenderInput): {
     branches,
     // core/route-map puts the same feature objects in the casing, in route order
     routeOrder: built.casing.features.flatMap(f => idOf.get(f) ?? []),
-    pillOccurrences: { context: pillOf('context'), selected: pillOf('selected') },
   };
 }
 
 const isFocus = (s: StopPresentation) => !!(s.routeOccurrence?.isContext || s.routeOccurrence?.isSelected);
 
 /** The route stops to draw: all of them, or, when no truthful map band exists for the focus (`setRouteFocusVisible(false)`), all but
- *  the context and selected stops, which GL hides with their pills. A focus stop that is also the ride's destination stays, as a
- *  destination only: GL keeps its destination ring. */
+ *  the context and selected stops, which both maps hide with their pills. A focus stop that is also the ride's destination stays, as a
+ *  destination only, with its pill and its tap (step 3.4i: on the web map too); its destination ring is drawn on both. */
 export function visibleRouteStops(stops: readonly StopPresentation[], focusVisible: boolean): StopPresentation[] {
   if (focusVisible) return [...stops];
   return stops.flatMap(s =>
@@ -385,7 +383,8 @@ export function visibleRouteStops(stops: readonly StopPresentation[], focusVisib
   );
 }
 
-/** The focus stops `visibleRouteStops` hides: GL keeps their hit areas as inert absorbers (presentation/tap-policy.ts). */
+/** The focus stops `visibleRouteStops` hides: their hit areas absorb a tap on both maps (presentation/tap-policy.ts); the ride
+ *  destination is not among them. */
 export function hiddenFocusStops(stops: readonly StopPresentation[], focusVisible: boolean): StopPresentation[] {
   return focusVisible ? [] : stops.filter(s => isFocus(s) && !s.routeOccurrence?.isRideDestination);
 }
