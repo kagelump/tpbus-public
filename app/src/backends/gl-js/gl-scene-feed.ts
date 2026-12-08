@@ -56,13 +56,15 @@ export class GlSceneFeed implements SceneSink {
     driver: MapLibreDriver,
   ) {
     driver.addHitSource(point => scene.hitsAt(point));
-    const box = () => scene.map.getContainer().getBoundingClientRect();
-    scene.labels.onTap = (locationId, e) =>
-      driver.actOnTap(e, () =>
-        driver.tapAt({ x: e.clientX - box().left, y: e.clientY - box().top }, [
-          { kind: 'callout', id: `board:${locationId}`, screenDistancePt: 0 },
-        ]),
-      );
+    scene.labels.onTap = (locationId, e) => {
+      // Where the pill is (read now: `currentTarget` is gone once the tap waits): the tap's own point, or a keyboard's (`detail` 0,
+      // no point) the pill's centre.
+      const box = scene.map.getContainer().getBoundingClientRect(),
+        pill = e.currentTarget instanceof Element ? e.currentTarget.getBoundingClientRect() : null,
+        [cx, cy] = e.detail === 0 && pill ? [pill.left + pill.width / 2, pill.top + pill.height / 2] : [e.clientX, e.clientY],
+        point = { x: cx - box.left, y: cy - box.top };
+      driver.actOnMapTap(e, () => driver.tapAt(point, [{ kind: 'callout', id: `board:${locationId}`, screenDistancePt: 0 }]));
+    };
     scene.setExtras(1);
     driver.scene = this;
   }
@@ -81,6 +83,11 @@ export class GlSceneFeed implements SceneSink {
       this.scene.buses.setSelected(selected, 0); // the selected side's buses stand out (the colour comes from the bus's own channel)
     }
     this.scene.drawContext(channels, extras);
+  }
+
+  /** A route GlScene could not draw was cleared: forget it, so it draws again only when the host sends its lines again. */
+  routeDropped(): void {
+    this.wire.dropRoute();
   }
 
   setViewport(viewport: Viewport): void {

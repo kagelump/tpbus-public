@@ -95,10 +95,25 @@ const isLane = (h: SemanticHighlight) => h.kind === 'lane' || h.kind === 'bay';
 /** The wire's transit context as GlScene's channels and extras, each part kept while it is unchanged. */
 export class WireContext {
   private last: SceneChannels | null = null;
-  private readonly baseOf = memoLast((stops: readonly StopPresentation[]) => stops.filter(s => !s.routeOccurrence));
+  /** The wire's place stops: the last list while it holds the same sides (a route-stop tap sends new stops, the city's unchanged). */
+  private readonly baseOf = memoLast((stops: readonly StopPresentation[]) => {
+    const next = stops.filter(s => !s.routeOccurrence),
+      prev = this.last?.placeStops;
+    return prev && prev.length === next.length && next.every((s, i) => s === prev[i]) ? prev : next;
+  });
   private readonly routeStopsOf = memoLast((stops: readonly StopPresentation[]) => stops.filter(s => !!s.routeOccurrence));
   private readonly statesOf = memoLast(wireStopStates);
   private readonly headingsOf = memoLast(wireLaneHeadings);
+
+  /** The route lines last read, and the ones GlScene could not draw (`dropRoute`), drawn as no route until the host sends others. */
+  private lastRoutes: readonly RouteGeometry[] | null = null;
+  private dropped: readonly RouteGeometry[] | null = null;
+
+  /** GlScene could not draw the route: forget it (as MapAdapter does), so it is not retried on every update, only on new lines. */
+  dropRoute(): void {
+    this.dropped = this.lastRoutes;
+    if (this.last) this.last = { ...this.last, route: null };
+  }
 
   /** The channels for `ctx` (a part equal to the last one keeps its object) and the extras GlScene reads beside them. */
   channels(ctx: TransitContext): { channels: SceneChannels; extras: ContextExtras } {
@@ -107,7 +122,13 @@ export class WireContext {
       part = (f: (h: SemanticHighlight) => boolean) => ctx.highlights.filter(f);
     const placeStops = this.baseOf(ctx.stops),
       routeStops = keep(was?.routeStops, this.routeStopsOf(ctx.stops));
-    const route = was && was.routeStops === routeStops && was.route?.routes === ctx.routes ? was.route : wireRoute(ctx.routes, routeStops);
+    if (this.dropped !== ctx.routes) this.dropped = null;
+    const route = this.dropped
+      ? null
+      : was && was.routeStops === routeStops && was.route?.routes === ctx.routes
+        ? was.route
+        : wireRoute(ctx.routes, routeStops);
+    this.lastRoutes = ctx.routes;
     const channels: SceneChannels = {
       placeStops,
       route,

@@ -111,6 +111,10 @@ export class MapAdapter implements MapHost {
   get laneDraw(): readonly LaneDraw[] {
     return this.gl?.laneDraw ?? [];
   }
+  /** The base map's symbol layers (GlScene's): scripts/perf/browser.mjs reads them through `window.__tpbus.adapter` until step 3.7. */
+  get labelLayers(): readonly string[] {
+    return this.gl?.labelLayers ?? [];
+  }
   get stops(): StopLayer | null {
     return this.gl?.stops ?? null;
   }
@@ -154,8 +158,10 @@ export class MapAdapter implements MapHost {
   onLocationTap: (locationId: string) => void = () => {};
   /** Controls drawn over the map, and the map area left visible: the route view's pills and chip keep to it. */
   setRouteChrome(chrome: { band: Rect; rects: Rect[] }) {
+    this.routeChrome = chrome; // init hands it on, if set before the map is built
     this.gl?.routeFocus.setChrome(chrome);
   }
+  private routeChrome: { band: Rect; rects: Rect[] } | null = null;
   /** What the route view draws over the map's stop labels: pills, stop dots, the next bus, its chip and the approach path. */
   routeOverlayObstacles(): { rects: Rect[]; segs: Seg[] } {
     return this.gl?.routeOverlayObstacles() ?? { rects: [], segs: [] };
@@ -291,6 +297,8 @@ export class MapAdapter implements MapHost {
       t0,
     }));
     scene.setThemes(this.themes); // catch up with a theme picked while the style loaded
+    if (this.routeChrome) scene.routeFocus.setChrome(this.routeChrome); // and with the route view's chrome and focus asked meanwhile
+    scene.setRouteFocusVisible(this.scene.routeFocusVisible);
     scene.setYou(this.youAsk.lonLat, this.youAsk.opts); // a dot or heading set before the layer existed
     scene.setHeading(this.youAsk.heading);
     scene.labels.onTap = (id, e) => this.actOnTap(e, () => this.onLocationTap(id));
