@@ -154,7 +154,7 @@ import type { StaticIndex, Place, Direction, StopLocation, City } from './core/t
 import { GeoBundles } from './services/geo-bundles';
 import { liveLog } from './platform/log';
 import { liveGeoFetch } from './platform/assets';
-import { liveKv } from './platform/kv';
+import { liveKv, liveSyncKv } from './platform/kv';
 import { liveRideServiceDownloads } from './platform/ride-service-orders';
 import { RideServiceOrders } from './services/ride-service-orders';
 import { nowMs, tlog, startStallWatch, startSlowCallbackWatch, reportWindow, enablePerf, perfRequested, perfOn, perfFlag } from './perf';
@@ -5098,26 +5098,30 @@ if (rideReminderBridge) {
           }
         : undefined,
   });
-  rideReminder = new RideReminderUi(rideReminderBridge, {
-    bar: $('journey-bar'),
-    language: () => uiLang(),
-    changed: () => {
-      syncJourneyFeed();
-      if (router.mounted !== 'route' || !route || !rideReminder) return;
-      const detail = buildRouteDetail(catIndex(), route.routeId, uiLang());
-      if (!detail) return;
-      const occurrence = rideReminder.destination(detail, route.direction);
-      if (occurrence === mapReminderDestination) return;
-      mapReminderDestination = occurrence;
-      mapIntent.writeRoute({ overlay: routeOverlayInput(detail, route.direction) });
+  rideReminder = new RideReminderUi(
+    rideReminderBridge,
+    {
+      bar: $('journey-bar'),
+      language: () => uiLang(),
+      changed: () => {
+        syncJourneyFeed();
+        if (router.mounted !== 'route' || !route || !rideReminder) return;
+        const detail = buildRouteDetail(catIndex(), route.routeId, uiLang());
+        if (!detail) return;
+        const occurrence = rideReminder.destination(detail, route.direction);
+        if (occurrence === mapReminderDestination) return;
+        mapReminderDestination = occurrence;
+        mapIntent.writeRoute({ overlay: routeOverlayInput(detail, route.direction) });
+      },
+      // The journey bar takes room at the top (or bottom): the sheet's full height and the map's padding follow it.
+      layout: () => layout(),
+      openJourney: openJourneyRoute,
+      riderFix: userFix,
+      cityShapes: source => geo.cityShapes(source),
+      serviceOrders: (detail, direction) => serviceOrders.resolve(detail, direction),
+      simulated: !!rideFixture,
     },
-    // The journey bar takes room at the top (or bottom): the sheet's full height and the map's padding follow it.
-    layout: () => layout(),
-    openJourney: openJourneyRoute,
-    riderFix: userFix,
-    cityShapes: source => geo.cityShapes(source),
-    serviceOrders: (detail, direction) => serviceOrders.resolve(detail, direction),
-    simulated: !!rideFixture,
-  });
+    { clock: liveClock, kv: liveSyncKv },
+  );
   void rideReminder.connect().catch(error => console.warn('[tpbus] ride reminder bridge unavailable', error));
 }

@@ -45,6 +45,8 @@ const STORE_KEY = 'tpbus.rideSim.v1';
 interface Stored {
   session?: { config: RideSessionConfig; status: RideStatus };
   refusal?: RideReason;
+  /** A notification tap that launches the app (`tap` with `atLaunch`). */
+  opened?: { sessionId: string; race: boolean };
 }
 
 interface Session {
@@ -77,13 +79,16 @@ export class SimulatedRideReminder implements RideReminderBridge {
       this.lateRead = false;
       await new Promise(resolve => setTimeout(resolve, 50));
     }
+    this.reads.status++;
     return this.session ? { ...this.session.status } : null;
   };
   getRouteSnapshot = async ({ sessionId }: { sessionId: string }) =>
     this.session?.status.sessionId === sessionId ? this.session.config.route : null;
   getOpenedSession = async () => {
+    await this.launchGate;
     const opened = this.opened;
     this.opened = undefined;
+    if (opened) this.save();
     if (opened?.race) {
       // A status for a session that replaced this one arrives while the page reads the slot, and the status read answers late.
       this.lateRead = true;
@@ -270,6 +275,11 @@ export class SimulatedRideReminder implements RideReminderBridge {
   private refusal?: RideReason;
   private opened?: { sessionId: string; race: boolean };
   private lateRead = false;
+  /** Held by a launch tap until `releaseLaunch`. */
+  private launchGate?: Promise<void>;
+  private openLaunch?: () => void;
+  /** Status reads answered (`getStatus`), so a flow can wait for a reconciliation. */
+  readonly reads = { status: 0 };
 
   /** Start refuses with `reason` (a permission the rider has not given) until the rider opens Settings. */
   refuseStart(reason: RideReason): void {
@@ -281,9 +291,18 @@ export class SimulatedRideReminder implements RideReminderBridge {
    * A tap on a session's notification while the app runs: the opened-session slot holds it and `sessionOpened` fires. With `race`, a
    * status for another session arrives while the page reads the slot, and the status read that follows answers late.
    */
-  tap(sessionId: string, { race = false }: { race?: boolean } = {}): void {
+  tap(sessionId: string, { race = false, atLaunch = false }: { race?: boolean; atLaunch?: boolean } = {}): void {
     this.opened = { sessionId, race };
-    this.emit('sessionOpened', { sessionId });
+    if (atLaunch) this.save();
+    else this.emit('sessionOpened', { sessionId });
+  }
+
+  /**
+   * With `atLaunch`, the tap is kept for the next page load (a cold launch from the notification), and that page's first read of the
+   * slot waits for `releaseLaunch`, so a flow can first put its test route back into the index.
+   */
+  releaseLaunch(): void {
+    this.openLaunch?.();
   }
 
   private save(): void {
@@ -291,6 +310,7 @@ export class SimulatedRideReminder implements RideReminderBridge {
     const stored: Stored = {
       ...(this.session ? { session: { config: this.session.config, status: this.session.status } } : {}),
       ...(this.refusal ? { refusal: this.refusal } : {}),
+      ...(this.opened ? { opened: this.opened } : {}),
     };
     try {
       this.store.setItem(STORE_KEY, JSON.stringify(stored));
@@ -308,6 +328,10 @@ export class SimulatedRideReminder implements RideReminderBridge {
       return;
     }
     this.refusal = stored?.refusal;
+    if (stored?.opened) {
+      this.opened = stored.opened;
+      this.launchGate = new Promise(resolve => (this.openLaunch = resolve));
+    }
     const kept = stored?.session;
     if (!kept) return;
     try {

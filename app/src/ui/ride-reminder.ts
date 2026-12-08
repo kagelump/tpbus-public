@@ -1,6 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { formatTaipeiDate, tr, type Lang } from '../core/i18n';
-import { freshJourneyProgress, journeyView } from '../core/journey';
+import { freshJourneyProgress, journeyView, reminderActive as active } from '../core/journey';
 import type { Batch, SourceId } from '../core/prediction/types';
 import {
   planReminder,
@@ -8,7 +8,6 @@ import {
   reminderOutcome,
   reminderPatternKey,
   reminderSessionConfig,
-  REMINDER_SESSION_MS,
   type ReminderProblem,
 } from '../core/plan-reminder';
 import {
@@ -24,9 +23,10 @@ import {
 import type { EncodedPattern, RoadBundle } from '../core/geometry/roadshapes';
 import type { RouteDetail } from '../core/route-detail';
 import type { Direction } from '../core/types';
+import type { Clock, SyncKv } from '../ports';
 import { liveClock } from '../platform/clock';
 import { liveSyncKv } from '../platform/kv';
-import { ReminderSession, reminderActive as active } from '../services/reminder-session';
+import { ReminderSession } from '../services/reminder-session';
 import { esc } from './cards';
 import { bellIcon, journeyBarMarkup } from './journey-bar';
 import { journeyAlert, journeyBar, journeyBell, onJourneyVariantChange } from './journey-variants';
@@ -182,14 +182,16 @@ export class RideReminderUi {
   private barHeight = -1;
   private barSide = '';
 
+  /** `ports`: the session's clock and the plate's storage (the live ones by default). */
   constructor(
     private readonly bridge: RideReminderBridge,
     private readonly host: JourneyHost,
+    ports: { clock: Clock; kv: SyncKv } = { clock: liveClock, kv: liveSyncKv },
   ) {
     this.session = new ReminderSession({
       bridge,
-      clock: liveClock,
-      kv: liveSyncKv,
+      clock: ports.clock,
+      kv: ports.kv,
       simulated: host.simulated,
       changed: () => {
         this.paint();
@@ -273,6 +275,7 @@ export class RideReminderUi {
     const bar = this.host.bar,
       lang = this.language,
       now = Date.now();
+    this.session.expireUndo(now);
     const undo = this.session.undo;
     if (this.session.vehicle && !document.hidden) this.session.holdPlate(now);
     const view = this.status?.sessionId === this.dismissed ? null : journeyView(this.status, this.snapshot, now, lang, this.session.plate);
@@ -623,14 +626,19 @@ export class RideReminderUi {
   }
 
   private async undoEnd() {
-    const ran = await this.session.undoEnd(undo => ({
-      sessionId: crypto.randomUUID(),
-      route: undo.route,
-      destinationOccurrence: undo.destination,
-      expiresAtMs: Date.now() + REMINDER_SESSION_MS,
-      language: this.language,
-      ...(journeyAlert() === 'notification' ? { alertVia: 'notification' as const } : {}),
-    }));
+    // The same route and stop, with no boarding clue and nothing to replace (End stopped it).
+    const ran = await this.session.undoEnd(undo =>
+      reminderSessionConfig({
+        route: undo.route,
+        occurrence: rideDisplayedOccurrence(undo.route, undo.destination),
+        index: undo.destination,
+        riderFix: null,
+        now: Date.now(),
+        sessionId: crypto.randomUUID(),
+        language: this.language,
+        alertVia: journeyAlert() === 'notification' ? 'notification' : undefined,
+      }),
+    );
     if (ran) this.paint();
   }
 

@@ -73,6 +73,8 @@ export interface JourneyView {
 export const JOURNEY_MAX_DOTS = 4;
 
 const ACTIVE = new Set(['acquiring', 'tracking', 'approaching', 'uncertain']);
+/** Whether a reminder status still tracks toward the alert (the native runtime's active states). */
+export const reminderActive = (status: RideStatus | null): status is RideStatus => status !== null && ACTIVE.has(status.state);
 
 /** Progress the rider can trust right now: the same 15-second rule as the Live Activity and the route list. */
 export function freshJourneyProgress(status: RideStatus, now: number): boolean {

@@ -8,6 +8,7 @@
 // visibility events, which call `reconcile` and `pageHidden`) stays in ui/ride-reminder.ts.
 
 import type { Batch, SourceId } from '../core/prediction/types';
+import { reminderActive } from '../core/journey';
 import { journeyPlate, JourneyVehicleMatcher, restoredPlate, type SavedJourneyPlate } from '../core/journey-vehicle';
 import {
   getRideCapabilities,
@@ -21,10 +22,6 @@ import {
 import type { RouteDetail } from '../core/route-detail';
 import type { Direction } from '../core/types';
 import type { Clock, SyncKv } from '../ports';
-
-/** Whether a status still tracks toward the alert. */
-export const reminderActive = (status: RideStatus | null) =>
-  status !== null && ['acquiring', 'tracking', 'approaching', 'uncertain'].includes(status.state);
 
 /** How long End can be undone. */
 export const UNDO_MS = 6000;
@@ -84,10 +81,13 @@ export class ReminderSession {
   get busy() {
     return this._busy;
   }
-  /** After End, until the Undo window closes. */
+  /** After End: what Undo restarts, until when (`expireUndo` closes the window). */
   get undo() {
-    if (this._undo && this._undo.until <= this.d.clock.now()) this._undo = undefined;
     return this._undo;
+  }
+  /** Close the Undo window once `now` reaches its end. */
+  expireUndo(now: number) {
+    if (this._undo && this._undo.until <= now) this._undo = undefined;
   }
   /** The bus the rider is on, when named for the current session. */
   get vehicle() {

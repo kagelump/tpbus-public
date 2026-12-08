@@ -1,6 +1,7 @@
 // The get-off reminder's simulated bridge for browser flows (dev builds only; ui/ may not import sim/, so it is wired here). A store,
 // OTA or web build returns undefined before reaching the simulator, which the bundler then leaves out.
 import type { RideReminderBridge } from '../core/ride-reminder';
+import { liveClock } from '../platform/clock';
 import { SimulatedRideReminder } from '../sim/ride-reminder';
 
 /**
@@ -13,7 +14,7 @@ export function fixtureRideReminder(): RideReminderBridge | undefined {
   const params = new URLSearchParams(location.search);
   if (!params.has('fixture') || !params.has('ridesim')) return;
   const page = window as Window & { __tpbusRideSim?: SimulatedRideReminder };
-  return (page.__tpbusRideSim ??= new SimulatedRideReminder(Date.now, pageSession()));
+  return (page.__tpbusRideSim ??= new SimulatedRideReminder(() => liveClock.now(), pageSession()));
 }
 
 function pageSession(): Storage | undefined {

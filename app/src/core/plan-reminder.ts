@@ -111,6 +111,7 @@ export function reminderOutcome(
 ): { start: RideRouteSnapshot } | { problem: ReminderProblem } {
   const result = plan.result;
   if (rideStartsDirectly(result, occurrence, false, plan.verdict)) return { start: result.snapshot };
+  // Typed afresh: the guard's false branch narrows `result` past what the checks below need.
   const outcome: RideDestinationResult = plan.result;
   const problem: ReminderProblem = {
     reason: 'reason' in outcome ? outcome.reason : undefined,
@@ -133,8 +134,9 @@ export function reminderSessionConfig(o: {
   route: RideRouteSnapshot;
   occurrence: number;
   index?: number;
-  detail: RouteDetail;
-  direction: Direction;
+  /** The route view and the stop it was opened from, for the boarding clue. */
+  detail?: RouteDetail;
+  direction?: Direction;
   context?: number | null;
   riderFix: { lat: number; lon: number; at: number; accuracy?: number | null } | null;
   now: number;
@@ -145,7 +147,10 @@ export function reminderSessionConfig(o: {
 }): RideSessionConfig {
   const { route, context } = o;
   const destination = o.index ?? rideSnapshotIndex(route, o.occurrence);
-  const contextStop = context == null ? undefined : o.detail.directions[o.direction].stops.find(s => s.occurrence === context);
+  const contextStop =
+    context == null || !o.detail || o.direction === undefined
+      ? undefined
+      : o.detail.directions[o.direction].stops.find(s => s.occurrence === context);
   const boardingShown = inferredBoarding(
     contextStop?.location ? { occurrence: context!, lat: contextStop.location.lat, lon: contextStop.location.lon } : null,
     o.occurrence,

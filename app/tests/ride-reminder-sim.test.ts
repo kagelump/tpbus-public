@@ -199,6 +199,22 @@ describe('SimulatedRideReminder: test controls', () => {
     expect((await sim.getStatus())?.sessionId).toBe(session.sessionId); // answered after the stale event
     expect(heard).toEqual(['replaced-session']);
   });
+  it('keeps a launch tap for the next page, whose first read waits for releaseLaunch', async () => {
+    const store = new MemorySyncKv();
+    const sim = new SimulatedRideReminder(() => 1_000, store);
+    const session = config();
+    await sim.start(session);
+    sim.tap(session.sessionId, { atLaunch: true });
+    const launched = new SimulatedRideReminder(() => 2_000, store);
+    let read: { sessionId: string } | null | undefined;
+    void launched.getOpenedSession().then(opened => (read = opened));
+    await Promise.resolve();
+    expect(read).toBeUndefined();
+    launched.releaseLaunch();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(read).toEqual({ sessionId: session.sessionId });
+    expect(await new SimulatedRideReminder(() => 3_000, store).getOpenedSession()).toBeNull(); // read once
+  });
 });
 
 describe('pointAlong', () => {

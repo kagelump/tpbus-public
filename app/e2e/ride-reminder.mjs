@@ -159,7 +159,8 @@ try {
   await sheet.locator('.rr-bell[data-occurrence="3"][aria-pressed="true"]').waitFor();
   const moved = await ride();
   assert.deepEqual([moved.destinationOccurrence, moved.state], [3, 'tracking']);
-  await bar.locator('.jb-head').getByText(`${moved.remainingStops} stops`, { exact: true }).waitFor();
+  const stopsLeft = `${moved.remainingStops} stop${moved.remainingStops === 1 ? '' : 's'}`;
+  await bar.locator('.jb-head').getByText(stopsLeft, { exact: true }).waitFor();
 
   // A stale fix never shows a count: the bar says the position is uncertain, with no bus.
   await ride(1, { ageMs: 20_000 });
@@ -178,20 +179,23 @@ try {
   await bar.waitFor({ state: 'hidden' });
   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--jt').trim()), '0px');
 
-  // A new ride to the same stop, kept across a reload. A notification tap (the opened session, then `sessionOpened`) shows the route at
-  // the get-off stop, even when a stale event races the read.
+  // A new ride to the same stop, kept across reloads. A notification tap that launches the app (the opened session, read at start) shows
+  // the route at the get-off stop, even when a stale event races the read; the slot's read waits until the test route is back.
   await bell(3).click();
   await bar.locator('.jb-dest').getByText('New destination', { exact: true }).waitFor();
+  await sim(() => window.__tpbusRideSim.getStatus().then(s => window.__tpbusRideSim.tap(s.sessionId, { race: true, atLaunch: true })));
   await reload();
+  await sim(() => window.__tpbusRideSim.releaseLaunch());
   await bar.locator('.jb-dest').getByText('New destination', { exact: true }).waitFor();
-  assert.equal(await sheet.locator('.rd-li.sel').count(), 0, 'nothing opens before the tap');
-  await sim(() => window.__tpbusRideSim.getStatus().then(s => window.__tpbusRideSim.tap(s.sessionId, { race: true })));
   await sheet.locator('.rd-li.sel[data-occurrence="3"]').waitFor();
-  // A tap for a replaced session opens nothing; the bar still opens the current ride.
+  // A tap while the app runs (`sessionOpened`) for a replaced session opens nothing; the bar still opens the current ride.
   await reload();
   await bar.locator('.jb-dest').getByText('New destination', { exact: true }).waitFor();
+  assert.equal(await sheet.locator('.rd-li.sel').count(), 0, 'nothing opens without a tap');
+  const reads = await sim(() => window.__tpbusRideSim.reads.status);
   await sim(() => window.__tpbusRideSim.tap('replaced-session', { race: true }));
-  await page.waitForTimeout(300); // the read, its late status answer and the stale event
+  await page.waitForFunction(before => window.__tpbusRideSim.reads.status > before, reads); // the late status read answered
+  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 50))); // and the page took it
   assert.equal(await sheet.locator('.rd-li.sel').count(), 0, 'a replaced session opens nothing');
   await bar.locator('[data-journey="open"]').click();
   await sheet.locator('.rd-li.sel[data-occurrence="3"]').waitFor();

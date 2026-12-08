@@ -82,14 +82,16 @@ describe('ReminderSession', () => {
     }
   });
 
-  it('keeps Undo for six seconds after End', async () => {
+  it('keeps Undo until six seconds after End', async () => {
     const { session, config, clock } = setup();
     await session.connect();
     await session.start(config());
     await session.end();
     clock.advance(UNDO_MS - 1);
+    session.expireUndo(clock.now());
     expect(session.undo).toBeDefined();
     clock.advance(1);
+    session.expireUndo(clock.now());
     expect(session.undo).toBeUndefined();
     expect(await session.undoEnd(() => config())).toBe(false);
   });
