@@ -1,7 +1,7 @@
 // services/geo-bundles (step 4.1): each test makes its own GeoBundles, so nothing is cached between tests (no module reset, no global
 // fetch stub). The lane and road-shape cases moved here from lanes.test.ts and routeshapes-load.test.ts with their loaders.
-import { describe, it, expect, vi, afterEach } from 'vitest';
-import { GeoBundles, MAX_LANE_SHARDS, type GeoBundlesDeps, type GeoResponse } from '../src/services/geo-bundles';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { GeoBundles, MAX_LANE_SHARDS, timeoutSignal, type GeoBundlesDeps, type GeoResponse } from '../src/services/geo-bundles';
 import { laneShard } from '../src/core/lane-shards';
 import type { RoadBundle } from '../src/core/geometry/roadshapes';
 import { FixtureAssets, MemoryLog } from '../src/sim';
@@ -254,8 +254,8 @@ describe('GeoBundles: a failure before the first await', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
-  // An older WebView without AbortSignal.timeout throws before the fetch starts. The bundles that forget a failure must forget this one
-  // too, instead of caching the null for the session.
+  // Anything thrown before the fetch is under way (here AbortSignal.timeout itself) is a failure like a failed fetch. The bundles that
+  // forget a failure must forget this one too, instead of caching the null for the session.
   const noTimeoutOnce = () =>
     vi.spyOn(AbortSignal, 'timeout').mockImplementationOnce(() => {
       throw new TypeError('AbortSignal.timeout is not a function');
@@ -283,5 +283,90 @@ describe('GeoBundles: a failure before the first await', () => {
     noTimeoutOnce();
     expect(await geo.signalDirections()).toBeNull();
     expect(await geo.signalDirections()).toMatchObject({ v: 1 });
+  });
+
+  // The lanes, crossings and platforms start their fetch in a promise chain: a throw before it must not escape their callers.
+  it('stop lanes: no lanes for the shard, no throw, and retried on the next call', async () => {
+    const { geo, assets } = fromAssets({
+      [`/geo/lanes/${laneShard('tpe:L1')}.json`]: { features: [{ lid: 'tpe:L1', k: 'out', coords: [] }] },
+    });
+    noTimeoutOnce();
+    expect(await geo.lanesFor(['tpe:L1'])).toEqual(new Map());
+    expect((await geo.lanesFor(['tpe:L1'])).get('tpe:L1')).toHaveLength(1);
+    expect(assets.requests).toHaveLength(1);
+  });
+  it('crossings and platforms: null, no throw, and remembered for the session', async () => {
+    const { geo, paths } = make(() => ok({ features: [] }));
+    noTimeoutOnce();
+    expect(await geo.crossingsNear([{ lon: 121.5, lat: 25 }])).toEqual([]);
+    noTimeoutOnce();
+    expect(await geo.platformsFor(['tpe:L1'])).toEqual([]);
+    expect(await geo.crossings()).toBeNull();
+    expect(await geo.platforms()).toBeNull();
+    expect(paths).toEqual([]);
+  });
+  it('a fetch that throws synchronously is a failure, not a throw', async () => {
+    const paths: string[] = [];
+    const geo = new GeoBundles({
+      fetch: path => {
+        paths.push(path);
+        throw new TypeError('Failed to fetch');
+      },
+      log: new MemoryLog(),
+    });
+    expect(await geo.lanesFor(['tpe:L1'])).toEqual(new Map());
+    expect(await geo.crossings()).toBeNull();
+    expect(await geo.platforms()).toBeNull();
+    expect(await geo.crossings()).toBeNull();
+    expect(paths.filter(p => !p.startsWith('/geo/lanes/'))).toEqual(['/geo/crossings.json', '/geo/bus-platforms.json']);
+  });
+});
+
+describe('GeoBundles: a WebView without AbortSignal.timeout', () => {
+  const native = Object.getOwnPropertyDescriptor(AbortSignal, 'timeout')!;
+  beforeEach(() => {
+    Object.defineProperty(AbortSignal, 'timeout', { value: undefined, configurable: true, writable: true });
+  });
+  afterEach(() => {
+    Object.defineProperty(AbortSignal, 'timeout', native);
+    vi.useRealTimers();
+  });
+
+  it('every bundle still loads, each fetch with a signal', async () => {
+    const signals: AbortSignal[] = [];
+    const geo = new GeoBundles({
+      fetch: async (path, init) => {
+        signals.push(init.signal);
+        const body = path.startsWith('/geo/lanes/')
+          ? { features: [{ lid: 'tpe:L1', k: 'out', coords: [] }] }
+          : path.includes('signal-state')
+            ? { v: 2, intersections: [] }
+            : path.includes('signal-direction')
+              ? { v: 1, eps: 0, controllers: [] }
+              : path.includes('route-shapes')
+                ? { v: 1, patterns: {} }
+                : { features: [] };
+        return ok(body);
+      },
+      log: new MemoryLog(),
+    });
+    expect((await geo.lanesFor(['tpe:L1'])).get('tpe:L1')).toHaveLength(1);
+    expect(await geo.cityShapes('tpe')).toMatchObject({ v: 1 });
+    expect(await geo.learnedOverlay('tpe')).toMatchObject({ v: 1 });
+    expect(await geo.crossings()).toMatchObject({ features: [] });
+    expect(await geo.platforms()).toMatchObject({ features: [] });
+    expect(await geo.signalState()).toMatchObject({ v: 2 });
+    expect(await geo.signalDirections()).toMatchObject({ v: 1 });
+    expect(signals).toHaveLength(7);
+    for (const s of signals) expect(s).toBeInstanceOf(AbortSignal);
+  });
+  it('the fallback signal aborts with a TimeoutError once its time is up', () => {
+    vi.useFakeTimers();
+    const s = timeoutSignal(20_000);
+    vi.advanceTimersByTime(19_999);
+    expect(s.aborted).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(s.aborted).toBe(true);
+    expect((s.reason as DOMException).name).toBe('TimeoutError');
   });
 });
