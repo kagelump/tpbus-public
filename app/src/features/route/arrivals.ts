@@ -58,9 +58,13 @@ export interface RouteArrivalsDeps {
   online(): boolean;
   /** The arrivals for these locations (services/arrivals `fetch`). */
   fetch(locationIds: Id[], scope: ArrivalScope): Promise<ArrivalsResult>;
-  /** A poll loop around `fetch` (services/arrivals: a `route` watch, which keeps the 20 s cadence floor). Only the state's phase is read. */
+  /**
+   * A poll loop around `fetch` (services/arrivals: a `route` watch, which keeps the 20 s cadence floor). `scope` is the route's own
+   * request's, which dates a result with no rows by the route's city. Only the state's phase is read.
+   */
   poller(
     fetch: () => Promise<ArrivalsResult>,
+    scope: ArrivalScope,
     onResult: (r: ArrivalsResult) => void,
     onError: (e: unknown, meta: { retryAt: number }) => void,
     onState: (s: { phase: string }) => void,
@@ -122,6 +126,7 @@ export class RouteArrivalsController {
         loopResult = loop;
         return main;
       },
+      request.scope,
       r => {
         const poll = active();
         if (!poll) return;

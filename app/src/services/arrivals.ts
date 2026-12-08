@@ -57,12 +57,13 @@ export interface ArrivalsDeps {
 }
 
 /**
- * A watch over a set of locations, or over a composite request (the route's own rows and its loop rows, asked together). A composite
- * request has no single scope, so a result of it with no rows dates its one clock as Taipei's, like an unscoped request.
+ * A watch over a set of locations, or over a composite request (the route's own rows and its loop rows, asked together). `scope` dates
+ * the one clock of a result with no rows: its route's city, or Taipei's when there is none (an unscoped request). A composite request
+ * passes the scope of its main request (the route's), so an empty New Taipei route result is not dated as Taipei's.
  */
-export type ArrivalsWatchRequest =
-  | { purpose: ArrivalsPurpose; locationIds: readonly Id[]; scope?: ArrivalScope }
-  | { purpose: ArrivalsPurpose; fetch: () => Promise<ArrivalsResult> };
+export type ArrivalsWatchRequest = { purpose: ArrivalsPurpose; scope?: ArrivalScope } & (
+  { locationIds: readonly Id[] } | { fetch: () => Promise<ArrivalsResult> }
+);
 
 /** The loop's callbacks, in the order the loop calls them: `onState`, then `onResult` or `onError`. */
 export interface ArrivalsHandlers {
@@ -182,7 +183,7 @@ export class ArrivalsService {
   /** A poll loop for one on-screen need. It does not start until `start()`. */
   watch(req: ArrivalsWatchRequest, handlers: ArrivalsHandlers = {}): ArrivalsWatch {
     const minimumDelayMs = req.purpose === 'route' ? this.d.routeFloorMs : 0;
-    if ('fetch' in req) return new Watch(req.purpose, req.fetch, undefined, handlers, minimumDelayMs, this.d);
+    if ('fetch' in req) return new Watch(req.purpose, req.fetch, req.scope, handlers, minimumDelayMs, this.d);
     const ids = [...req.locationIds],
       log = this.d.log;
     const fetch = async () => {
