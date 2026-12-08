@@ -158,8 +158,9 @@ export const ios = {
     );
     return logSink(child, file);
   },
-  screenshot(dev, file) {
-    sh('xcrun', ['simctl', 'io', dev.id, 'screenshot', file], { stdio: 'ignore' });
+  /** `timeout` (ms): give up (throw) on a screenshot that takes longer. */
+  screenshot(dev, file, { timeout } = {}) {
+    sh('xcrun', ['simctl', 'io', dev.id, 'screenshot', file], { stdio: 'ignore', timeout });
   },
   cleanup() {}, // the gate's own simulator stays booted for the next run
   reverse() {}, // the Simulator shares the Mac's loopback: 127.0.0.1 is the replay server
@@ -350,8 +351,9 @@ export const android = {
     const child = spawn(adbPath(), ['-s', dev.id, 'logcat', '-v', 'time'], { stdio: ['ignore', 'pipe', 'pipe'] });
     return logSink(child, file);
   },
-  screenshot(dev, file) {
-    const r = spawnSync(adbPath(), ['-s', dev.id, 'exec-out', 'screencap', '-p'], { maxBuffer: 64 << 20 });
+  /** `timeout` (ms): give up (write nothing) on a screenshot that takes longer. */
+  screenshot(dev, file, { timeout } = {}) {
+    const r = spawnSync(adbPath(), ['-s', dev.id, 'exec-out', 'screencap', '-p'], { maxBuffer: 64 << 20, timeout });
     if (r.status === 0) writeFileSync(file, r.stdout);
   },
 };

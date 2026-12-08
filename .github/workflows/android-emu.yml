@@ -113,6 +113,8 @@ jobs:
             adb shell settings put global hide_error_dialogs 1
             for i in $(seq 60); do adb shell dumpsys window | grep -q 'mCurrentFocus=.*Launcher' && break; sleep 2; done
             sleep 30
+            # no launcher in focus by now: fail, so an unsettled snapshot is not cached for the month
+            adb shell dumpsys window | grep -q 'mCurrentFocus=.*Launcher'
       - if: steps.avd.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:

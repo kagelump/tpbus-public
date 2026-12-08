@@ -210,18 +210,22 @@ const env = { ...process.env, MAESTRO_CLI_NO_ANALYTICS: '1', MAESTRO_CLI_ANALYSI
 // The map's drawing is not in the accessibility tree, and `waitForAnimationToEnd` returns while basemap tiles are still downloading (a
 // loading map does not change on screen). So before a `map-*` screenshot, flows/common/map-drawn.yaml asks here: each request looks at the
 // screen for up to MAP_WAIT_HOLD_MS and answers whether the map region is drawn (the same test as the screenshot check below). The flow
-// asks again until it is, for at most about MAP_WAIT_MAX_S; a map that never draws still fails that check.
+// asks again until it is, for at most 12 answers (map-drawn.js); a map that never draws still fails that check.
 const MAP_WAIT_HOLD_MS = 4000;
 /** The flow attempt now running, for the map wait: its device and folder, and the waits it made (written to its maestro.out). */
 let current = null;
 const mapWait = createServer(async (_req, res) => {
   const t0 = Date.now();
   let detail = 0;
-  if (current) {
-    const file = join(current.dir, 'map-wait.png');
+  // This request's attempt: a request still answering when Maestro exits must not write into the next attempt.
+  const attempt = current;
+  if (attempt) {
+    // not map-*.png: the screenshot check below must never take this file for one of the flow's
+    const file = join(attempt.dir, 'wait-shot.png');
     for (;;) {
       try {
-        current.driver.screenshot(current.dev, file);
+        rmSync(file, { force: true }); // a failed screenshot must not leave the last one to be read again
+        attempt.driver.screenshot(attempt.dev, file, { timeout: 10_000 }); // a hung adb must not freeze the runner
         detail = detailShare(decodePng(readFileSync(file)));
       } catch {
         detail = 0; // no screenshot this time: look again
@@ -230,7 +234,7 @@ const mapWait = createServer(async (_req, res) => {
       await new Promise(r => setTimeout(r, 1000));
     }
     rmSync(file, { force: true });
-    current.notes.push(`[runner ${clock()}] map wait: detail ${detail.toFixed(2)} after ${((Date.now() - t0) / 1000).toFixed(1)} s\n`);
+    attempt.notes.push(`[runner ${clock()}] map wait: detail ${detail.toFixed(2)} after ${((Date.now() - t0) / 1000).toFixed(1)} s\n`);
   }
   res.setHeader('content-type', 'application/json');
   res.end(JSON.stringify({ drawn: detail >= MAP_DRAWN_MIN_DETAIL, detail }));
