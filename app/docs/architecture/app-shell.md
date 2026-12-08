@@ -280,7 +280,7 @@ This table is from the `e4b6ccf` audit. `main` has since measured the stop view'
 
 | Feature | Owns (moved from `main.ts`) | Main deps |
 | --- | --- | --- |
-| `features/stop` (Screen `stop`) | `place`, `selLoc`, `result`, `lastError`, `poller`, `pollerPlaceId`, `stopRefresh`, `stopUnchanged`, `departures`, `pendingStopFocus`, `pendingStopScroll`, `mapCard` | `catalog.state`, `arrivals.watch`, `fleet.setDemand` slot, `prefs`, `layout`, `mapIntent.screen`, `camera`, `router` |
+| `features/stop` (Screen `stop`) | `place`, `selLoc`, `result`, `lastError`, `poller`, `pollerPlaceId`, `stopRefresh`, `stopUnchanged`, `departures`, `pendingStopFocus`, `pendingStopScroll`, `mapCard`. Since 6.1 all but `mapCard` (the ⋯ menu's, a `closeMapCard` callback): `controller.ts` (the session), `view.ts` (the sheet), `screen.ts` (the destination) | `catalog.state`, `arrivals.watch`, `fleet.setDemand` slot, `prefs`, `layout`, `mapIntent.screen`, `camera`, `router` |
 | `features/route` (Screen `route`) | about 30 route-session bindings (`routeArrivalPoll`, `routeFrameTruncated`, `pendingRouteEntryReveal`, `arrivalFit*`, `routeListIdleTimer`, `cardRouteMotionEpoch`, …), route camera planning, route sheet render, card-to-route entry | `catalog`, `arrivals`, `fleet` (next-bus pick, A2 want), `router.patch('route')`, `camera`, `journey` (to start following) |
 | `features/search` (Screen `search`) | today's `SearchController` and `RouteKeypad`, `enterSearchNavigation`, `chooseHit`, `mapSearchCtx` | `catalog`, `location.state` (keypad nearby, walk minutes), `router` |
 | `features/home` (map screen's sheet) | `HomePanel`, `cardInView`, `cardLanes`, `syncHome`, `homeHeight`, `revealHomeCard`, `noteRecent` | `arrivals`, `prefs`, `location`, `layout`, `mapIntent.home` |
