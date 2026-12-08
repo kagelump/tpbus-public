@@ -90,7 +90,7 @@ export class ScenePresenter {
   private pendingEpoch: number | undefined = undefined;
   /**
    * State parts (basemap, interaction, …) committed while a context transaction is pending: they go in that transaction, so one action
-   * sends one atomic transaction (#272) instead of flushing the context before each of them and again after the next context change.
+   * sends one atomic transaction instead of flushing the context before each of them and again after the next context change.
    */
   private pendingReplace: Omit<SceneTransaction['replace'], 'context' | 'fleet'> = {};
   /** What the current renderer reported at initialize; null until it has. */
@@ -227,7 +227,7 @@ export class ScenePresenter {
    * several of its parts in a row (a stop open set stops, lanes, callouts, route, islands, lanes again and crossings: eight whole contexts,
    * five of them unchanged). So it is not sent at once: the desired state changes now, and the renderer gets one transaction when the task
    * ends (or before a camera command or a fleet update, so order and epochs hold), and none when the context is the one it already has.
-   * State parts and epoch advances made meanwhile go in that same transaction (#272).
+   * State parts and epoch advances made meanwhile go in that same transaction.
    */
   updateTransitContext(context: TransitContext, advanceEpoch = false): void {
     if (advanceEpoch) this.pendingEpoch = this.scene.contextEpoch + 1;
@@ -470,7 +470,7 @@ export class ScenePresenter {
             this.shapeResyncBudget -= 1;
             this.flushContext();
             // The renderer rejected the whole transaction: its epoch advance and any state parts that went with the context (a route open
-            // carries interaction and basemap, #272) were lost too. Resend them all, small next to the context, at the current epoch (a
+            // carries interaction and basemap) were lost too. Resend them all, small next to the context, at the current epoch (a
             // renderer that already has it keeps it), so camera commands stamped with it are not rejected for a stale epoch.
             const state: SceneTransaction['replace'] = {};
             for (const part of DEDUPED_PARTS) if (this.scene[part] !== undefined) Object.assign(state, { [part]: this.scene[part] });

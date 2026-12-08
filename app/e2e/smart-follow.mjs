@@ -1,7 +1,7 @@
 // Deterministic ride replay on a real MapLibre canvas. The first fixes acquire the bus through the normal follow button.
-// Renderer-neutral (#391): the camera, the framing and the buses are read through window.__tpbus.view (ui/view-hook.ts), not AppMap.
+// Renderer-neutral: the camera, the framing and the buses are read through window.__tpbus.view (ui/view-hook.ts), not AppMap.
 // The frame counts in `measure` are drawing mechanics: map renders and bus-canvas draws on GL JS (`view.gl`), and renders forced by
-// AppMap's own `renderNow`, which retires with AppMap (#241).
+// AppMap's own `renderNow`, which retires with AppMap (step 3.6).
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
 import { chromium } from 'playwright-core';
@@ -143,7 +143,7 @@ try {
         const t = window.__tpbus,
           v = t.view,
           m = v.gl,
-          // AppMap only (#241 retires it, and `adapter` with it): renders its ride camera forces through renderNow
+          // AppMap only (step 3.6 retires it, and `adapter` with it): renders its ride camera forces through renderNow
           appMap = t.adapter ?? null,
           box = document.getElementById('map').getBoundingClientRect();
         if (appMap && typeof appMap.renderNow !== 'function') throw new Error('AppMap has no renderNow: update the render count');
@@ -307,7 +307,7 @@ try {
 
   await page.locator('#ride-search').click();
   assert.ok(await page.evaluate(() => window.__tpbus.view.fleetObscured()));
-  // Search while riding uses the bus route keypad on a touch screen (#329): it sits over the panel and the results end above it.
+  // Search while riding uses the bus route keypad on a touch screen: it sits over the panel and the results end above it.
   await wait(() => !document.getElementById('routekeys').hidden);
   await page.locator('#routekeys button[data-k="d"][data-v="3"]').tap();
   await wait(() => !document.getElementById('results').hidden);
