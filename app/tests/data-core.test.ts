@@ -285,6 +285,8 @@ describe('DataCore through DataClient, in process', () => {
       const r = await next.client.init(false);
       expect(r.source).toBe('cache-previous');
       expect(r.index.builtAt).toBe(seed.builtAt);
+      await settle();
+      expect((await next.kv.get<StaticIndex>('static-v1'))?.version).toBe(1); // repaired: a readable active pack again
     });
 
     it('with a publisher, the daily pack check replaces the live refresh and is off the launch path', async () => {
@@ -357,6 +359,30 @@ describe('DataCore through DataClient, in process', () => {
       await again.clock.advanceAsync(PACK_WORK_DELAY_MS);
       await settle();
       expect(again.indexes).toEqual([]);
+    });
+
+    it('with a publisher and an app update, the baseline comparison and the pack check both run', async () => {
+      const cached = freshCache();
+      const pub = publisher(() => withNtpc({ ...freshCache(), builtAt: cached.builtAt + 3600_000 }));
+      const s = setup({ cached, seed: { ...freshCache(), builtAt: cached.builtAt + 60_000 }, publisher: pub.p, appVersion: '2.0.0' });
+      await s.client.init(false);
+      await s.clock.advanceAsync(PACK_WORK_DELAY_MS);
+      await settle();
+      expect(pub.n.manifest).toBe(1);
+      expect(s.indexes.map(i => i.source).sort()).toEqual(['baseline', 'pack']);
+      expect(s.indexes.at(-1)?.index.builtAt).toBeGreaterThan(cached.builtAt);
+    });
+
+    it('with a publisher, a Taipei-only cache is repaired at the first check, whatever the window', async () => {
+      const taipeiOnly = { ...freshCache(), sources: ['tpe'] };
+      const pub = publisher(() => withNtpc({ ...freshCache(), builtAt: taipeiOnly.builtAt + 1 }));
+      const s = setup({ cached: taipeiOnly, publisher: pub.p });
+      s.kv.data.set(PACK_RECORDS_KEY, { taipei: { lastAttemptAt: s.clock.now() - 3600_000, lastOutcome: 'unchanged' } });
+      await s.client.init(false);
+      await s.clock.advanceAsync(PACK_WORK_DELAY_MS);
+      await settle();
+      expect(pub.n.manifest).toBe(1);
+      expect(s.indexes.map(i => i.source)).toEqual(['pack']);
     });
   });
 });

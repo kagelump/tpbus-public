@@ -9,7 +9,7 @@ import type { StaticIndex } from '../src/core/types';
 import { migrateStaticIndex } from '../src/data/cache';
 import { PackHttpError, publishedPacks } from '../src/data/pack-publisher';
 import { PACK_RECORDS_KEY, StaticPacks, type PackPublisher } from '../src/services/static-packs';
-import { MemoryKv, MemoryLog, VirtualClock } from '../src/sim';
+import { MemoryKv, MemoryLog, VirtualClock, flushMicrotasks } from '../src/sim';
 
 const idx = (builtAt: number, extra: Partial<StaticIndex> = {}): StaticIndex =>
   ({
@@ -108,8 +108,7 @@ describe('StaticPacks', () => {
     const a = s.p.check('taipei', idx(1)),
       b = s.p.check('taipei', idx(1));
     expect(a).toBe(b);
-    await Promise.resolve();
-    await Promise.resolve();
+    await flushMicrotasks();
     expect(await s.kv.get(PACK_RECORDS_KEY)).toMatchObject({ taipei: { lastAttemptAt: s.clock.now() } });
     answer({ format: 1, packs: [] });
     expect(await a).toMatchObject({ outcome: 'failed', reason: 'not published' });
@@ -154,5 +153,15 @@ describe('data/pack-publisher', () => {
       .manifest()
       .catch(e => e);
     expect(pub.unreachable(offline)).toBe(true);
+  });
+
+  it('bad bytes from a host that answered are a failure, not an unreachable host', async () => {
+    const pub = publishedPacks(
+      'https://packs.test',
+      served({ 'https://packs.test/taipei/v1.json.gz': new Uint8Array([0x1f, 0x8b, 1, 2, 3]) }),
+    );
+    const e = await pub.download(entry('v1')).catch(err => err);
+    expect(e).toBeInstanceOf(Error);
+    expect(pub.unreachable(e)).toBe(false);
   });
 });

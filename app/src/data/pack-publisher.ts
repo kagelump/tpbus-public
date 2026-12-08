@@ -16,6 +16,14 @@ export class PackHttpError extends Error {
   }
 }
 
+/** The host could not be reached (offline, DNS, CORS, a timeout or an abort before the body was in): the check uses no window. */
+export class PackUnreachableError extends Error {
+  constructor(readonly cause: unknown) {
+    super(`pack host unreachable: ${String(cause)}`);
+    this.name = 'PackUnreachableError';
+  }
+}
+
 /** The manifest's timeout; a pack's download has the check's own (data-core's REFRESH_TIMEOUT_MS). */
 export const PACK_MANIFEST_TIMEOUT_MS = 20_000;
 
@@ -29,10 +37,20 @@ async function inflate(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
 
 export function publishedPacks(base: string, fetchImpl: typeof fetch = (u, i) => fetch(u, i)): PackPublisher {
   const root = base.replace(/\/$/, '');
+  // Only the transfer decides reachability: an HTTP status is an answer, and bad bytes after it are the pack's failure, not the network's.
   const get = async (url: string, signal?: AbortSignal) => {
-    const res = await fetchImpl(url, { signal, cache: 'no-cache' });
+    let res: Response;
+    try {
+      res = await fetchImpl(url, { signal, cache: 'no-cache' });
+    } catch (e) {
+      throw new PackUnreachableError(e);
+    }
     if (!res.ok) throw new PackHttpError(res.status, url);
-    return new Uint8Array(await res.arrayBuffer());
+    try {
+      return new Uint8Array(await res.arrayBuffer());
+    } catch (e) {
+      throw new PackUnreachableError(e); // cut off mid-body
+    }
   };
   return {
     async manifest(signal) {
@@ -53,7 +71,6 @@ export function publishedPacks(base: string, fetchImpl: typeof fetch = (u, i) =>
       const sha256 = hex(await crypto.subtle.digest('SHA-256', bytes));
       return { file: JSON.parse(await inflate(bytes)), sha256 };
     },
-    // A fetch that never got an answer (offline, DNS, CORS, a timeout) rejects with a TypeError or an abort; an HTTP status is an answer.
-    unreachable: e => e instanceof TypeError || (e instanceof DOMException && (e.name === 'TimeoutError' || e.name === 'AbortError')),
+    unreachable: e => e instanceof PackUnreachableError,
   };
 }

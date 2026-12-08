@@ -100,7 +100,14 @@ export class StaticPacks {
     if (!this.records) this.records = (await this.deps.kv.get<Record<RegionId, PackRecord>>(PACK_RECORDS_KEY)) ?? {};
     return this.records;
   }
-  private async writeRecord(region: RegionId, patch: Partial<PackRecord>): Promise<PackRecord> {
+  /** Record writes run one after another, each on the latest records, so two patches never overwrite each other. */
+  private writes: Promise<unknown> = Promise.resolve();
+  private writeRecord(region: RegionId, patch: Partial<PackRecord>): Promise<PackRecord> {
+    const write = this.writes.then(() => this.patchRecord(region, patch));
+    this.writes = write.catch(() => {});
+    return write;
+  }
+  private async patchRecord(region: RegionId, patch: Partial<PackRecord>): Promise<PackRecord> {
     const records = await this.readRecords();
     const prev: PackRecord = records[region] ?? {
       activeVersion: '',
@@ -182,6 +189,20 @@ export class StaticPacks {
     return ref;
   }
   /** Write the active pack again in place (an old cache brought up to the current format), with no other change. */
+  /** The active pack was unreadable and the previous one loaded: it becomes the active one again (the repair, R8). */
+  async promotePrevious(region: RegionId, index: StaticIndex): Promise<void> {
+    const record = await this.record(region);
+    await this.deps.kv.put(activeKey(region), index);
+    await this.writeRecord(region, {
+      activeVersion:
+        record?.previousBuiltAt === index.builtAt && record.previousVersion ? record.previousVersion : packRef(region, index).version,
+      activeBuiltAt: index.builtAt,
+    });
+  }
+  /** Record the app version that loaded the region (a launch from the baseline itself has nothing newer to compare). */
+  async noteAppVersion(region: RegionId, appVersion: string): Promise<void> {
+    if ((await this.record(region))?.appVersion !== appVersion) await this.writeRecord(region, { appVersion });
+  }
   async rewriteActive(region: RegionId, index: StaticIndex): Promise<void> {
     await this.deps.kv.put(activeKey(region), index);
   }
@@ -231,12 +252,10 @@ export class StaticPacks {
     if (!publisher) return { region, outcome: 'failed', reason: 'no publisher' };
     const record = await this.writeRecord(region, { lastAttemptAt: clock.now() });
     const done = async (outcome: PackOutcome, reason?: string, index?: StaticIndex): Promise<PackCheck> => {
-      const reached = outcome !== 'unreachable';
-      await this.writeRecord(region, {
-        lastOutcome: outcome,
-        reason,
-        ...(reached && outcome !== 'failed' && outcome !== 'rejected' ? { lastSuccessAt: clock.now() } : {}),
-      });
+      const succeeded = outcome === 'unchanged' || outcome === 'activated';
+      await this.writeRecord(region, { lastOutcome: outcome, reason, ...(succeeded ? { lastSuccessAt: clock.now() } : {}) }).catch(e =>
+        log.line('pack record write failed', undefined, { err: String(e).slice(0, 80) }),
+      );
       log.line('pack check', undefined, { region, outcome, ...(reason ? { reason: reason.slice(0, 80) } : {}) });
       return { region, outcome, ...(reason ? { reason } : {}), ...(index ? { index } : {}) };
     };

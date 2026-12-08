@@ -7,7 +7,7 @@
 // on one shared gate), and so does the branch between them; the clock, timers, cache and timing log are the ports (live by default).
 import type { ArrivalScope, ArrivalsResult, StaticIndex, TransitProvider } from '../core/types';
 import type { Cancel, Clock, KvStore, Log, Scheduler } from '../ports';
-import { DEFAULT_REGION, packRef, type PackRef } from '../core/packs';
+import { DEFAULT_REGION, PACK_UNREACHABLE_RETRY_MS, packRef, type PackRef } from '../core/packs';
 import { StaticPacks, type LoadedPack, type PackPublisher } from '../services/static-packs';
 import { TaipeiProvider, FixtureProvider } from './providers';
 import { fixtureFeeds, liveFeeds, type TransitFeeds } from './transit-feeds';
@@ -94,6 +94,7 @@ export class DataCore {
   /** The region packs the index is built from (step 4.4a): one region today, the default. */
   readonly packs: StaticPacks;
   private packTimer: Cancel | undefined;
+  private baselineTimer: Cancel | undefined;
 
   constructor(private readonly deps: DataCoreDeps) {
     this.provider = new TaipeiProvider(deps.feeds ?? liveFeeds());
@@ -156,7 +157,9 @@ export class DataCore {
         index = cached.index,
         cache = loaded.origin === 'active' ? 'cache' : 'cache-previous';
       this.index = index;
-      this.afterInit();
+      if (loaded.origin === 'previous') void this.packs.promotePrevious(DEFAULT_REGION, index); // repair: the active pack again
+      // An old or incomplete cache is a repair, not a refresh: with a publisher, its pack check ignores the daily window (R8).
+      this.afterInit(false, cached.upgraded || !cached.hasEnglish || missingSources(index).length > 0);
       if (cached.upgraded || !cached.hasEnglish) {
         // Old cache: keep its Chinese names as the safe fallback, then fetch English from the source.
         void this.packs.rewriteActive(DEFAULT_REGION, index);
@@ -184,66 +187,76 @@ export class DataCore {
     }
     const index = await this.provider.loadStatic();
     this.index = index;
-    void this.packs.activate(DEFAULT_REGION, index, undefined);
+    void this.packs.activate(DEFAULT_REGION, index, undefined).then(
+      () => this.afterInit(),
+      e => log.line('pack write failed', undefined, { err: String(e).slice(0, 80) }),
+    );
     this.scheduleRefresh();
     return { index, source: 'live', packs: [packRef(DEFAULT_REGION, index)] };
   }
 
   /**
-   * After init (live data only): the pack work, off the launch path. With a publisher, the daily pack check is scheduled; after an app
-   * update, a newer baked baseline than the device's pack replaces it (R8). `fromBaseline`: the index is the baseline itself.
+   * After init (live data only): the pack work, off the launch path. With a publisher, the daily pack check is scheduled (`repair`: at
+   * the first chance, ignoring the window); after an app update, a newer baked baseline than the device's pack replaces it (R8).
+   * `fromBaseline`: the index is the baseline itself, so only the app version is recorded.
    */
-  private afterInit(fromBaseline = false) {
+  private afterInit(fromBaseline = false, repair = false) {
     const appVersion = this.deps.appVersion ?? '';
-    if (appVersion && !fromBaseline)
-      this.setPackTimer(PACK_WORK_DELAY_MS, async () => {
-        const active = this.index;
-        if (!active) return;
-        const newer = await this.packs.newerBaseline(DEFAULT_REGION, active, appVersion);
-        if (this.disposed || !newer || !this.index || newer.index.builtAt <= this.index.builtAt) return;
-        const outcome = refreshOutcome(newer.index, this.index);
-        if (outcome.kind !== 'accept') return void this.deps.log.line('newer baseline not taken', undefined, { reason: outcome.reason });
-        await this.adoptPack(newer.index, 'baseline');
-      });
-    else if (appVersion) void this.packs.newerBaseline(DEFAULT_REGION, this.index!, appVersion); // records the version only
-    if (this.deps.publisher) void this.schedulePackCheck(PACK_WORK_DELAY_MS);
+    if (appVersion && fromBaseline) void this.packs.noteAppVersion(DEFAULT_REGION, appVersion).catch(() => {});
+    else if (appVersion && !this.disposed)
+      this.baselineTimer = this.deps.scheduler.after(PACK_WORK_DELAY_MS, () => void this.adoptNewerBaseline(appVersion));
+    if (this.deps.publisher) void this.schedulePackCheck(PACK_WORK_DELAY_MS, repair);
   }
-  /** Make `next` the index and the active pack, and tell the page (it adopts at a safe moment). */
-  private async adoptPack(next: StaticIndex, source: 'pack' | 'baseline', activated = false) {
-    const replaced = this.index;
-    this.index = next;
-    if (!activated) await this.packs.activate(DEFAULT_REGION, next, replaced);
-    if (this.disposed) return;
-    this.emit({ event: 'index', index: next, source, packs: this.packRefs() });
-  }
-  private setPackTimer(ms: number, fn: () => Promise<void>) {
-    this.packTimer?.();
-    this.packTimer = this.disposed ? undefined : this.deps.scheduler.after(ms, () => void fn());
-  }
-  /** The next daily pack check, at least `minMs` from now. */
-  private async schedulePackCheck(minMs = 0) {
-    const due = await this.packs.nextCheckIn(this.deps.clock.now());
-    if (due === null || this.disposed) return;
-    this.setPackTimer(Math.max(minMs, due, 1000), () => this.checkPacks());
-  }
-  private async checkPacks() {
-    const regions = await this.packs.refreshDue(this.deps.clock.now());
-    for (const region of regions) {
-      const timeout = new AbortController(),
-        cancelTimeout = this.deps.scheduler.after(REFRESH_TIMEOUT_MS, () =>
-          timeout.abort(new DOMException('The pack check timed out.', 'TimeoutError')),
-        );
-      const checked = await this.packs.check(region, this.index, timeout.signal);
-      cancelTimeout();
-      if (this.disposed) return;
-      if (checked.outcome === 'activated' && checked.index) {
-        this.index = checked.index;
-        this.emit({ event: 'index', index: checked.index, source: 'pack', packs: this.packRefs() });
-      } else if (checked.outcome === 'rejected') this.emit({ event: 'refresh-rejected', reason: checked.reason ?? 'rejected' });
-      else if (checked.outcome === 'failed' || checked.outcome === 'unreachable')
-        this.emit({ event: 'refresh-failed', reason: checked.reason ?? checked.outcome });
+  private async adoptNewerBaseline(appVersion: string) {
+    try {
+      const active = this.index;
+      if (!active || this.disposed) return;
+      const newer = await this.packs.newerBaseline(DEFAULT_REGION, active, appVersion);
+      if (this.disposed || !newer || !this.index || newer.index.builtAt <= this.index.builtAt) return;
+      const outcome = refreshOutcome(newer.index, this.index);
+      if (outcome.kind !== 'accept') return void this.deps.log.line('newer baseline not taken', undefined, { reason: outcome.reason });
+      const replaced = this.index;
+      this.index = newer.index;
+      this.emit({ event: 'index', index: newer.index, source: 'baseline', packs: [packRef(DEFAULT_REGION, newer.index)] });
+      await this.packs.activate(DEFAULT_REGION, newer.index, replaced);
+    } catch (e) {
+      this.deps.log.line('newer baseline failed', undefined, { err: String(e).slice(0, 80) });
     }
-    void this.schedulePackCheck();
+  }
+  /** The next daily pack check, at least `minMs` from now (`repair`: as soon as that, whatever the window). */
+  private async schedulePackCheck(minMs = 0, repair = false) {
+    let due: number | null;
+    try {
+      due = repair ? 0 : await this.packs.nextCheckIn(this.deps.clock.now());
+    } catch {
+      due = PACK_UNREACHABLE_RETRY_MS; // the records could not be read: try again later
+    }
+    if (due === null || this.disposed) return;
+    this.packTimer?.();
+    this.packTimer = this.deps.scheduler.after(Math.max(minMs, due, 1000), () => void this.checkPacks(repair));
+  }
+  private async checkPacks(repair: boolean) {
+    try {
+      const regions = repair ? this.packs.loaded.get().map(r => r.region) : await this.packs.refreshDue(this.deps.clock.now());
+      for (const region of regions) {
+        const timeout = new AbortController(),
+          cancelTimeout = this.deps.scheduler.after(REFRESH_TIMEOUT_MS, () =>
+            timeout.abort(new DOMException('The pack check timed out.', 'TimeoutError')),
+          );
+        const checked = await this.packs.check(region, this.index, timeout.signal).finally(cancelTimeout);
+        if (this.disposed) return;
+        if (checked.outcome === 'activated' && checked.index) {
+          this.index = checked.index;
+          this.emit({ event: 'index', index: checked.index, source: 'pack', packs: this.packRefs() });
+        } else if (checked.outcome === 'rejected') this.emit({ event: 'refresh-rejected', reason: checked.reason ?? 'rejected' });
+        else if (checked.outcome === 'failed' || checked.outcome === 'unreachable')
+          this.emit({ event: 'refresh-failed', reason: checked.reason ?? checked.outcome });
+      }
+    } catch (e) {
+      this.deps.log.line('pack check failed', undefined, { err: String(e).slice(0, 80) });
+    } finally {
+      if (!this.disposed) void this.schedulePackCheck(); // never the last one, even when this one threw
+    }
   }
 
   /** Refresh now, unless this index generation's last refresh was rejected less than REFRESH_REJECTED_MS ago (persisted): then wait out the rest. */
@@ -362,6 +375,8 @@ export class DataCore {
     this.refreshTimer = undefined;
     this.packTimer?.();
     this.packTimer = undefined;
+    this.baselineTimer?.();
+    this.baselineTimer = undefined;
     this.listeners.clear();
   }
 }
