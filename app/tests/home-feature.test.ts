@@ -277,7 +277,9 @@ describe('HomeChrome', () => {
 });
 
 describe('HomePanel live times', () => {
-  it('watches the sides it shows with a home watch while shown, and stops it when hidden', () => {
+  const visit = [{ routeId: 'ntpc:1' }];
+  const NTPC_INDEX = { ...INDEX, visitsByLocation: { [L1.id]: visit, [L2.id]: visit, [FAR.id]: visit } } as unknown as StaticIndex;
+  it('watches the sides it shows with a home watch on their city while shown, and stops it when hidden', () => {
     document.body.innerHTML =
       '<div id="home" hidden><button id="home-handle"></button><div id="home-glance"></div><div id="home-tabs" inert>' +
       '<div id="home-tabbar"></div><div id="home-panel"></div></div></div>';
@@ -288,7 +290,11 @@ describe('HomePanel live times', () => {
         watches.push(w);
         return { start: () => void w.log.push('start'), stop: () => void w.log.push('stop') };
       },
-      data: () => ({ index: INDEX, places: PLACES, locToPlace: new Map(PLACES.flatMap(p => p.locations.map(l => [l.id, p] as const))) }),
+      data: () => ({
+        index: NTPC_INDEX,
+        places: PLACES,
+        locToPlace: new Map(PLACES.flatMap(p => p.locations.map(l => [l.id, p] as const))),
+      }),
       favorites: () => [L1.id],
       recents: new RecentsStore(memoryKv() as never),
       lang: () => 'zh-Hant',
@@ -308,7 +314,12 @@ describe('HomePanel live times', () => {
     expect(watches).toHaveLength(1);
     expect(watches[0]!.request.purpose).toBe('home');
     expect(watches[0]!.request.locationIds).toContain(L1.id);
+    expect(watches[0]!.request.city).toBe('ntpc'); // every side shown is served by New Taipei routes only
     expect(watches[0]!.log).toEqual(['start']);
+    // A first poll that fails says the times are unavailable instead of loading for ever.
+    expect(document.getElementById('home')!.textContent).not.toContain('暫時無法取得到站時間');
+    watches[0]!.h.onError(new Error('offline'));
+    expect(document.getElementById('home')!.textContent).toContain('暫時無法取得到站時間');
     watches[0]!.h.onResult({
       arrivals: [],
       sourceUpdatedAt: 1,

@@ -631,7 +631,9 @@ let nativeUpdate: NativeUpdate | null = null;
 let otaChecked = false;
 /** The zero-state sheet: starred and nearby boarding sides on the free map, with 附近 | 收藏 | 最近 at full (features/home/view). */
 const home = new HomePanel({
-  watch: (request, handlers) => arrivalsService.watch(request, handlers),
+  // A request per poll as before (no round-trip line in the timing log: the sheet polls more than any screen).
+  watch: ({ locationIds, city }, handlers) =>
+    arrivalsService.watch({ purpose: 'home', fetch: () => arrivalsService.fetch(locationIds), city }, handlers),
   data: () => (dataLoaded ? { index: catIndex(), places: catPlaces(), locToPlace: catalog.get()!.locToPlace } : null),
   favorites: () => homeStore.favorites(),
   recents,
