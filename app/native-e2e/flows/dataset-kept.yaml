@@ -16,6 +16,5 @@ name: dataset-kept
     file: common/open-result.yaml
     env:
       RESULT: 'Stop, Xinyi & Dunhua Intersection.*'
-- waitForAnimationToEnd:
-    timeout: 15000
+- runFlow: common/map-drawn.yaml
 - takeScreenshot: map-dataset-kept

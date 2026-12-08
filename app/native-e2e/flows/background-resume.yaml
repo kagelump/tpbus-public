@@ -22,9 +22,7 @@ name: background-resume
     visible: 'Close stop and return to the map'
     timeout: 20000
 - assertVisible: 'Simulated data, not live arrival times'
-# the map has finished drawing (tiles in) when the screen stops changing
-- waitForAnimationToEnd:
-    timeout: 15000
+- runFlow: common/map-drawn.yaml
 - takeScreenshot: map-resumed-stop
 - tapOn: 'Open route details for .*'
 - extendedWaitUntil:
@@ -37,7 +35,5 @@ name: background-resume
 - extendedWaitUntil:
     visible: 'Back to Xinyi & Dunhua Intersection'
     timeout: 20000
-# the map has finished drawing (tiles in) when the screen stops changing
-- waitForAnimationToEnd:
-    timeout: 15000
+- runFlow: common/map-drawn.yaml
 - takeScreenshot: map-resumed-route

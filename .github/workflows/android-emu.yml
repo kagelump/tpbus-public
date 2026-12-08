@@ -1,7 +1,6 @@
 # The installed app on an Android emulator: Debug builds of both Android map renderers and their native flows (app/native-e2e,
 # Maestro), on the fixture build and on the replay build (dataset and OTA flows against the runner's own server).
-# Four jobs of 15-21 minutes, and under SwiftShader a map is sometimes not drawn in time for a flow's screenshot (even on its retry),
-# so it runs on pushes to main and by hand, not on pull requests. It is its own workflow, with its own concurrency group, so it never
+# Four jobs of 15-25 minutes on a SwiftShader emulator, so it runs on pushes to main and by hand, not on pull requests. It is its own workflow, with its own concurrency group, so it never
 # holds up ci-ok and is not part of it.
 name: android-emu
 on:
@@ -11,7 +10,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: android-emu-${{ github.ref }}
+  # Pushes share a group; each run by hand is its own, so repeated runs of one commit (to measure flakiness) all run.
+  group: android-emu-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && format('-{0}', github.run_id) || '' }}
   # A run in progress always finishes: cancelling it on each push would starve this workflow while main moves faster than one run.
   # GitHub keeps at most one run waiting per group (a newer push replaces it), so the newest commit still gets the next run.
   cancel-in-progress: false
@@ -20,7 +20,7 @@ jobs:
   android-emu:
     name: Android emulator (${{ matrix.target }}, ${{ matrix.build }} flows)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     defaults:
       run:
         shell: bash # -o pipefail: a failed download fails its step
@@ -74,6 +74,13 @@ jobs:
           if (!run.length) throw Error('no flow to run');
           console.log(`names=${run.map(f => f.name).join(',')}`);
           JS
+      # The test apps, built before the emulator boots: a Gradle build beside a booted emulator starves it of the runner's 4 vCPUs, and
+      # the Pixel Launcher then stopped responding, its dialog over every flow of the job.
+      - name: build
+        working-directory: app
+        run: |
+          node native-e2e/run.mjs --build-only --platform ${{ matrix.target }} --flows ${{ steps.flows.outputs.names }}
+          (cd android && ./gradlew --stop --quiet)
       - name: KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -89,7 +96,7 @@ jobs:
           path: |
             ~/.android/avd/*
             ~/.android/adb*
-          key: avd-37.0-google_apis-x86_64-pixel_6-${{ steps.month.outputs.month }}-v2 # bump the suffix for a fresh AVD
+          key: avd-37.0-google_apis-x86_64-pixel_6-${{ steps.month.outputs.month }}-v3 # bump the suffix for a fresh AVD
       - if: steps.avd.outputs.cache-hit != 'true'
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -101,7 +108,13 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: echo the AVD and its boot snapshot are cached
+          # the snapshot is of a settled device: taken straight after boot, every restore resumed the launcher's start-up churn
+          script: |
+            adb shell settings put global hide_error_dialogs 1
+            for i in $(seq 60); do adb shell dumpsys window | grep -q 'mCurrentFocus=.*Launcher' && break; sleep 2; done
+            sleep 30
+            # no launcher in focus by now: fail, so an unsettled snapshot is not cached for the month
+            adb shell dumpsys window | grep -q 'mCurrentFocus=.*Launcher'
       - if: steps.avd.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
@@ -118,7 +131,7 @@ jobs:
           path: app/native-e2e/out/replay-feeds
           key: native-e2e-replay-feeds-${{ hashFiles('app/public/seed-static.json.gz') }}
       - name: native-e2e
-        timeout-minutes: 22 # inside the job's 30, so the summary and the upload still run
+        timeout-minutes: 25 # inside the job's 40, so the summary and the upload still run
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: '37.0'
@@ -130,7 +143,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           working-directory: app
-          script: adb shell wm size && adb shell wm density && adb shell settings put global hide_error_dialogs 1 && node native-e2e/run.mjs --platform ${{ matrix.target }} --flows ${{ steps.flows.outputs.names }}
+          script: adb shell wm size && adb shell wm density && adb shell settings put global hide_error_dialogs 1 && node native-e2e/run.mjs --skip-build --platform ${{ matrix.target }} --flows ${{ steps.flows.outputs.names }}
       # only a whole recording: a partial one, once cached, could not be replaced and would send every run to the live host again
       - if: always() && matrix.build == 'replay' && steps.feeds.outputs.cache-hit != 'true'
         id: recorded
@@ -148,7 +161,8 @@ jobs:
           key: ${{ steps.feeds.outputs.cache-primary-key }}
       - if: always()
         run: cat app/native-e2e/out/*/summary.md >> "$GITHUB_STEP_SUMMARY" || true
-      - if: failure() || cancelled()
+      # always: a green job's flaky first attempts are worth reading too
+      - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: native-e2e-${{ matrix.target }}-${{ matrix.build }}-${{ github.run_attempt }}

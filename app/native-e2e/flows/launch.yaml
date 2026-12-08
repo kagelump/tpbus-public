@@ -24,7 +24,5 @@ name: launch
     commands:
       # GL JS draws in the WebView; its attribution appears once the style has loaded.
       - assertVisible: 'OpenStreetMap'
-# the map has finished drawing (tiles in) when the screen stops changing
-- waitForAnimationToEnd:
-    timeout: 15000
+- runFlow: common/map-drawn.yaml
 - takeScreenshot: map-launch
