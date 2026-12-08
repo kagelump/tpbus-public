@@ -32,7 +32,11 @@ export interface ConformanceHarness {
   maxCachedPaths?: number;
 }
 
-export type HarnessFactory = (opts?: { generation?: number; maxCachedPaths?: number; initialScene?: SceneSnapshot }) => Promise<ConformanceHarness>;
+export type HarnessFactory = (opts?: {
+  generation?: number;
+  maxCachedPaths?: number;
+  initialScene?: SceneSnapshot;
+}) => Promise<ConformanceHarness>;
 
 export function runRendererConformanceSuite(backendName: string, createHarness: HarnessFactory): void {
   describe(`TPBusRenderer conformance (${backendName})`, () => {
@@ -356,7 +360,13 @@ export function runRendererConformanceSuite(backendName: string, createHarness: 
         ],
         showCountdown: true,
         arrowLamps: [
-          { move: 'L', windows: [{ on: false, validUntilEpochMs: BASE_EPOCH_MS + 20_000 }, { on: true, validUntilEpochMs: BASE_EPOCH_MS + 30_000 }] },
+          {
+            move: 'L',
+            windows: [
+              { on: false, validUntilEpochMs: BASE_EPOCH_MS + 20_000 },
+              { on: true, validUntilEpochMs: BASE_EPOCH_MS + 30_000 },
+            ],
+          },
           { move: 'S', windows: [{ on: true, validUntilEpochMs: BASE_EPOCH_MS + 50_000 }] },
         ],
         emphasisMove: 'S',
@@ -369,7 +379,15 @@ export function runRendererConformanceSuite(backendName: string, createHarness: 
       expect(h.events.at(-1)).toMatchObject({ kind: 'sceneRejected', revision: 2, reason: 'invalidPayload' });
       const backwards = {
         ...head,
-        arrowLamps: [{ move: 'R' as const, windows: [{ on: true, validUntilEpochMs: BASE_EPOCH_MS + 9_000 }, { on: false, validUntilEpochMs: BASE_EPOCH_MS + 1_000 }] }],
+        arrowLamps: [
+          {
+            move: 'R' as const,
+            windows: [
+              { on: true, validUntilEpochMs: BASE_EPOCH_MS + 9_000 },
+              { on: false, validUntilEpochMs: BASE_EPOCH_MS + 1_000 },
+            ],
+          },
+        ],
       };
       h.renderer.update({ generation: 1, revision: 3, replace: { signals: { heads: [backwards] } } });
       expect(h.events.at(-1)).toMatchObject({ kind: 'sceneRejected', revision: 3, reason: 'invalidPayload' });
@@ -432,6 +450,108 @@ export function runRendererConformanceSuite(backendName: string, createHarness: 
         h.advanceClockMs(1_000);
         expect(h.events.filter(e => e.kind === 'framingWatchChanged')).toHaveLength(1);
       }
+      await h.renderer.dispose();
+    });
+    it('fits a fit command into the framing band: zooms out within the floor, sheds preferred targets, honours bearing and mutable axes (Contract §4)', async () => {
+      const h = await createHarness({ generation: 1 });
+      const west: [number, number] = [121.5171, 25.0478];
+      const east: [number, number] = [121.532, 25.0478]; // about 1.5 km east
+      const far: [number, number] = [121.6171, 25.0478]; // about 10 km east
+      const watches: FramingWatch[] = [
+        { id: 'west', target: { kind: 'point', coordinate: west }, marginPt: 20 },
+        { id: 'east', target: { kind: 'point', coordinate: east }, marginPt: 20 },
+        { id: 'far', target: { kind: 'point', coordinate: far }, marginPt: 0 },
+      ];
+      h.renderer.update({ generation: 1, revision: 1, replace: { watches } });
+      let n = 0;
+      const fit = (targets: CameraCommand['target'] & { kind: 'fit' }) => {
+        const id = `cmd-fit-${++n}`;
+        h.renderer.requestCamera({
+          id,
+          generation: 1,
+          contextEpoch: 1,
+          source: 'selection',
+          target: targets,
+          transition: { kind: 'instant' },
+        });
+        const ended = h.events.at(-1);
+        expect(ended).toMatchObject({ kind: 'cameraCommandEnded', commandId: id, outcome: 'completed' });
+        const cp = ended && ended.kind === 'cameraCommandEnded' ? ended.checkpoint : undefined;
+        return { axes: cp!.axes, inside: Object.fromEntries((cp?.watches ?? []).map(w => [w.id, w.inside])) };
+      };
+      const constraints = {
+        mutableAxes: ['center', 'zoom', 'bearing'] as const,
+        preferredZoom: 17,
+        zoomRange: { min: 10, max: 18 },
+        maxAutoZoomOut: 6,
+        marginPt: 40,
+      };
+
+      // Two required points too far apart for preferredZoom: zoom out until both clear the margin, no further than the floor.
+      const both = fit({
+        kind: 'fit',
+        targets: [{ points: [west, east], priority: 'required' }],
+        constraints: { ...constraints, bearingDeg: 0 },
+      });
+      expect(both.inside).toMatchObject({ west: true, east: true, far: false });
+      expect(both.axes.zoom).toBeLessThan(17);
+      expect(both.axes.zoom).toBeGreaterThanOrEqual(11);
+      expect(both.axes.center[0]).toBeGreaterThan(west[0]);
+      expect(both.axes.center[0]).toBeLessThan(east[0]);
+
+      // Turned 90°, the east-west pair runs along the band's longer axis: the fit zooms in further, and both still fit.
+      const turned = fit({
+        kind: 'fit',
+        targets: [{ points: [west, east], priority: 'required' }],
+        constraints: { ...constraints, bearingDeg: 90 },
+      });
+      expect(turned.axes.bearingDeg).toBe(90);
+      expect(turned.inside).toMatchObject({ west: true, east: true });
+      expect(turned.axes.zoom).toBeGreaterThan(both.axes.zoom);
+
+      // Points close together: the zoom stays at preferredZoom, never past it.
+      const near = fit({
+        kind: 'fit',
+        targets: [{ points: [west, [121.5173, 25.0479]], priority: 'required' }],
+        constraints: { ...constraints, bearingDeg: 0 },
+      });
+      expect(near.axes.zoom).toBe(17);
+
+      // A preferred target that would need more than maxAutoZoomOut is dropped: the required point is framed at preferredZoom.
+      const shed = fit({
+        kind: 'fit',
+        targets: [
+          { points: [west], priority: 'required' },
+          { points: [far], priority: 'preferred' },
+        ],
+        constraints: { ...constraints, bearingDeg: 0, maxAutoZoomOut: 0.5 },
+      });
+      expect(shed.axes.zoom).toBe(17);
+      expect(shed.axes.center[0]).toBeCloseTo(west[0], 6);
+      expect(shed.axes.center[1]).toBeCloseTo(west[1], 6);
+      expect(shed.inside).toMatchObject({ west: true, far: false });
+
+      // An axis the command does not claim keeps its current value. From an explicit camera (the pair's midpoint, zoomed out), a
+      // zoom-only fit takes the zoom that fits the pair centred on them and keeps the centre, as iOS does.
+      h.renderer.requestCamera({
+        id: 'cmd-fit-start',
+        generation: 1,
+        contextEpoch: 1,
+        source: 'selection',
+        target: { kind: 'axes', axes: { center: both.axes.center, zoom: 12, bearingDeg: 0, tilt: 'flat' } },
+        transition: { kind: 'instant' },
+      });
+      expect(h.events.at(-1)).toMatchObject({ kind: 'cameraCommandEnded', commandId: 'cmd-fit-start', outcome: 'completed' });
+      const zoomOnly = fit({
+        kind: 'fit',
+        targets: [{ points: [west, east], priority: 'required' }],
+        constraints: { ...constraints, mutableAxes: ['zoom'] },
+      });
+      expect(zoomOnly.axes.center[0]).toBeCloseTo(both.axes.center[0], 9);
+      expect(zoomOnly.axes.center[1]).toBeCloseTo(both.axes.center[1], 9);
+      expect(zoomOnly.axes.bearingDeg).toBe(0);
+      expect(zoomOnly.axes.zoom).toBeCloseTo(both.axes.zoom, 6);
+      expect(zoomOnly.inside).toMatchObject({ west: true, east: true });
       await h.renderer.dispose();
     });
   });

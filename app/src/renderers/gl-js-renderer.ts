@@ -36,6 +36,7 @@ import {
   type VehicleTrack,
 } from '../renderer-api';
 import { trackAt } from '../core/bus-track';
+import { fitCamera } from './camera-fit';
 import { sameData } from '../core/same-data';
 
 /** Minimal MapLibre GL JS surface driven by GlJsRenderer (injectable for deterministic tests). */
@@ -144,11 +145,14 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
   private epochAnchorMs: number;
   private monoOffsetMs = 0;
   private lastWatch = new Map<string, boolean>();
+  private fovDeg?: number;
 
   constructor(
     private driver: GlMapDriver,
-    opts: { maxCachedPaths?: number; now?: () => number; initialEpochMs?: number } = {},
+    /** `fovDeg`: the map's vertical field of view, for camera fits (camera-fit.ts; FOV_DEG, the app's GL JS map, by default). */
+    opts: { maxCachedPaths?: number; now?: () => number; initialEpochMs?: number; fovDeg?: number } = {},
   ) {
+    this.fovDeg = opts.fovDeg;
     this.maxCachedPaths = opts.maxCachedPaths ?? DEFAULT_STYLE_CONFIG.preferences.maxCachedPaths;
     this.nowFn = opts.now ?? (() => Date.now());
     this.epochAnchorMs = opts.initialEpochMs ?? this.nowFn();
@@ -667,22 +671,15 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
         tilt: low ? 'flat' : (a.tilt ?? cur.tilt),
       };
     }
-    const { targets, constraints } = command.target;
-    const req = targets.filter(t => t.priority === 'required').flatMap(t => t.points);
-    const pts = req.length ? req : targets.flatMap(t => t.points);
-    const center: [number, number] =
-      pts.length && constraints.mutableAxes.includes('center')
-        ? [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length]
-        : [cur.center[0], cur.center[1]];
-    const pref = constraints.preferredZoom ?? cur.zoom;
-    const floor =
-      constraints.maxAutoZoomOut !== undefined
-        ? Math.max(constraints.zoomRange.min, pref - constraints.maxAutoZoomOut)
-        : constraints.zoomRange.min;
-    const zoom = constraints.mutableAxes.includes('zoom') ? Math.max(floor, Math.min(constraints.zoomRange.max, pref)) : cur.zoom;
-    const bearingDeg = constraints.mutableAxes.includes('bearing') ? (constraints.bearingDeg ?? cur.bearingDeg) : cur.bearingDeg;
-    const tilt = low ? 'flat' : constraints.mutableAxes.includes('tilt') ? (constraints.tilt ?? cur.tilt) : cur.tilt;
-    return { center, zoom, bearingDeg, tilt };
+    // The fit under the map's own projection (camera-fit.ts), in the band the command will be drawn with.
+    const vp = this.scene!.viewport;
+    return fitCamera(
+      command.target.targets,
+      command.target.constraints,
+      cur,
+      { widthPt: vp.widthPt, heightPt: vp.heightPt, insets: command.framingInsets ?? vp.framingInsets },
+      { fovDeg: this.fovDeg, forceFlat: low },
+    );
   }
 
   private finishCamera(outcome: CameraOutcome, camOverride?: CameraAxes): void {
