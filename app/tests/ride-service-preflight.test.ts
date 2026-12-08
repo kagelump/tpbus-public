@@ -9,6 +9,8 @@ import {
   type StoredRidePage,
 } from '../src/core/ride-service-preflight';
 import { buildRouteDetail } from '../src/core/route-detail';
+import { RideServiceOrders, type RideServiceOrdersDeps } from '../src/services/ride-service-orders';
+import { MemoryKv, VirtualClock } from '../src/sim';
 import { parseStatic, routeServicePaths, type Feed, type RawLoc, type RawRoute, type RawStop } from '../src/data/taipei-parse';
 
 const routeId = 'tpe:R11834';
@@ -232,5 +234,82 @@ describe('service page ids and snapshots', () => {
     expect(sameServicePaths(service, { parentPageId: parent, paths: { 'tpe:P11834': regular } })).toBe(false);
     expect(sameServicePaths(service, { parentPageId: '0100068899', paths: service.paths })).toBe(false);
     expect(sameServicePaths(service, undefined)).toBe(false);
+  });
+});
+
+/** An eBus service page as the server sends it (core/ride-service-order `parseRideServiceOrder` reads the embedded JSON). */
+const pageHtml = (id: string, [go, back]: PageOrder) => {
+  const dir = (order: PageOrder[number]) => order?.map(stop => ({ UniStopId: stop.id, Longitude: stop.lon, Latitude: stop.lat })) ?? null;
+  return `<script>var routeJsonString = JSON.stringify(${JSON.stringify({ UniRouteId: id, GoDirStops: dir(go), BackDirStops: dir(back) })});</script>`;
+};
+
+describe('RideServiceOrders (services/ride-service-orders)', () => {
+  function orders(pages: Record<string, PageOrder | number> = { [parent]: page, [regular]: page, [outbound]: outboundPage }) {
+    const clock = new VirtualClock(NOW);
+    const kv = new MemoryKv();
+    const calls = { paths: 0, pages: [] as string[], bundle: 0, records: 0 };
+    const deps: RideServiceOrdersDeps = {
+      clock,
+      scheduler: clock,
+      kv,
+      routePaths: async () => (calls.paths++, { [routeId]: service }),
+      page: async id => {
+        calls.pages.push(id);
+        const answer = pages[id];
+        return typeof answer === 'number' || !answer ? { status: answer ?? 404, data: '' } : { status: 200, data: pageHtml(id, answer) };
+      },
+      bundle: async () => {
+        calls.bundle++;
+        throw new Error('missing');
+      },
+      record: () => void calls.records++,
+    };
+    return { service: new RideServiceOrders(deps), deps, clock, kv, calls };
+  }
+
+  it('reads live pages, stores them, and reuses its downloads for ten minutes', async () => {
+    const { service: s, clock, kv, calls } = orders();
+    const result = await s.resolve(route(), 0);
+    expect(result).toMatchObject({ sharedThrough: 2, evidence: { tier: 'live', fetchedAt: NOW } });
+    expect(calls).toMatchObject({ paths: 1, bundle: 0, records: 1 });
+    expect(calls.pages.sort()).toEqual([parent, regular, outbound].sort());
+    expect([...kv.data.keys()].sort()).toEqual(
+      ['ride-service:paths:tpe', ...[parent, regular, outbound].map(id => `ride-service:page:${id}`)].sort(),
+    );
+    await s.resolve(route(), 0);
+    expect(calls.paths).toBe(1);
+    expect(calls.pages).toHaveLength(3);
+    clock.advance(10 * 60_000);
+    await s.resolve(route(), 0);
+    expect(calls.paths).toBe(2);
+    expect(calls.pages).toHaveLength(6);
+  });
+
+  it('forgets a page the server had no usable answer for, and a bundle that failed to load', async () => {
+    const { service: s, calls } = orders({ [parent]: page, [regular]: page, [outbound]: 500 });
+    const asked = () => calls.pages.filter(id => id === outbound).length;
+    expect(await s.resolve(route(), 0)).toEqual({ reason: 'service-incomplete', detail: 'page-unavailable' });
+    const first = { outbound: asked(), bundle: calls.bundle };
+    expect(first.bundle).toBeGreaterThan(0);
+    expect(await s.resolve(route(), 0)).toEqual({ reason: 'service-incomplete', detail: 'page-unavailable' });
+    expect(asked()).toBe(2 * first.outbound);
+    expect(calls.bundle).toBe(2 * first.bundle);
+    expect(calls.pages.filter(id => id === regular)).toHaveLength(1);
+  });
+
+  it('gives up on GetRoute after ten seconds', async () => {
+    const { service: s, deps, clock } = orders();
+    let signal: AbortSignal | undefined;
+    deps.routePaths = (_source, abort) =>
+      new Promise((_, reject) => {
+        signal = abort;
+        abort.addEventListener('abort', () => reject(new Error('aborted')));
+      });
+    const pending = s.resolve(route(), 0);
+    await clock.advanceAsync(9_999);
+    expect(signal?.aborted).toBe(false);
+    await clock.advanceAsync(1);
+    expect(signal?.aborted).toBe(true);
+    expect(await pending).toEqual({ reason: 'service-unavailable', detail: 'paths' });
   });
 });

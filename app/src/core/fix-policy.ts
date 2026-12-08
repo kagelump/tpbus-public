@@ -2,6 +2,7 @@
 //
 // A fix carries `takenAt`: when the device measured it (a cached or OS-cached fix is older than its delivery). Every age here is
 // measured from takenAt, so reading a cached fix never makes it look fresher.
+import { FRESHNESS } from './freshness';
 import { isValidCoordinate } from './nearby';
 
 export interface Fix {
@@ -23,7 +24,7 @@ export interface TrackedFix extends Fix {
 /** A fix measured more than this far in the future is a broken clock or a bad provider. */
 const FUTURE_SLACK_MS = 5000;
 /** Never believe a fix older than this, from any source. */
-export const FIX_MAX_AGE_MS = 6 * 3600_000;
+export const FIX_MAX_AGE_MS = FRESHNESS.anyFixMs;
 /** A coarse fix may not replace a precise one younger than this (a coarse fix just after a fine one is the OS answering from its cache). */
 const KEEP_PRECISE_MS = 30_000;
 /** "Precise" for that rule, and how much coarser a newer fix must be for it to apply. */
@@ -55,7 +56,7 @@ export const fixMeets = (f: Fix | null, now: number, maxAgeMs: number, maxAccura
 
 export const LAST_FIX_KEY = 'tpbus.lastFix.v1';
 /** A saved fix older than this is not shown at launch: it would put the dot somewhere you have very likely left. */
-export const LAST_FIX_MAX_AGE_MS = 2 * 3600_000;
+export const LAST_FIX_MAX_AGE_MS = FRESHNESS.savedFixMs;
 /** A fix this coarse or worse is not worth saving. */
 const SAVE_MAX_ACCURACY_M = 2000;
 

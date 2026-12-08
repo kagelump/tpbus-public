@@ -51,7 +51,7 @@ Written only inside the section, or written outside it only through calls the mo
 | `place`, `selLoc`, `poller` | The stop a route is opened from (card → route entry, the context stop); `connectionChanged` also retries the stop poller on reconnect | Stop-view state, read only. (The `place`, `result` and `poller` inside the range that look like writes are local `const`s.) Pass `currentStop()` and a `retryStopPoll()` callback |
 | `routeEpoch` | Stale-callback guard shared with the stop view | Written only by the frame-apply functions; read-only here |
 | `predictor`, `busModels`, `busViewKey`, `routeRoadBundle`, `routeRoadShapesPending`, `routeEntryReady` | Predicted buses for the ride and the route map; road shapes | Owned by the bus/boot code; the section resets `busViewKey` once on route entry (make it a call) |
-| `rideReminder` | The get-off reminder (`ui/ride-reminder.ts`) | Created at the bottom of `main.ts`; the section calls `route()` / `destination()` on it |
+| `rideReminder` | The get-off reminder (`ui/ride-reminder.ts`, over `services/reminder-session.ts` since step 5.1) | Created at the bottom of `main.ts`; the section calls `route()` / `destination()` on it |
 | `settings` (`lowPowerRide`, `showBuses`, `map3d`) | Ride profile, buses on the route map | Settings store; read-only here except the locate FAB below |
 | `adapter`, `ctl`, `nativeHost`, `data`, `routeMap` | Map, scene controller, native renderer, data client, the route camera fit | Services; already objects with their own interfaces |
 

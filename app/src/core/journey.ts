@@ -10,6 +10,7 @@
 import { distM } from './geo';
 import { tr, type Lang } from './i18n';
 import type { RideRouteSnapshot, RideStatus } from './ride-reminder';
+import { estimateRider, reminderEvidence } from './rider-estimate';
 
 /** How near the opened-from stop the rider must stand, and how fresh the fix must be, for it to count as the boarding stop. */
 export const BOARDING_NEAR_M = 80;
@@ -73,16 +74,16 @@ export interface JourneyView {
 export const JOURNEY_MAX_DOTS = 4;
 
 const ACTIVE = new Set(['acquiring', 'tracking', 'approaching', 'uncertain']);
+/** Whether a reminder status still tracks toward the alert (the native runtime's active states). */
+export const reminderActive = (status: RideStatus | null): status is RideStatus => status !== null && ACTIVE.has(status.state);
 
-/** Progress the rider can trust right now: the same 15-second rule as the Live Activity and the route list. */
+/**
+ * Progress the rider can trust right now: the matcher's position, tracking with high confidence and a fix within the display estimate's
+ * reminder limit (core/freshness.ts: 15 s, the Live Activity's rule, which the route list shares).
+ */
 export function freshJourneyProgress(status: RideStatus, now: number): boolean {
-  return (
-    (status.state === 'tracking' || status.state === 'approaching') &&
-    status.confidence === 'high' &&
-    status.lastFixAtMs !== undefined &&
-    status.lastFixAtMs <= now + 1000 &&
-    now - status.lastFixAtMs <= 15_000
-  );
+  const match = reminderEvidence(status);
+  return !!match && estimateRider({ evidence: [match], boarding: 'unknown', purpose: 'display', now }).confidence === 'high';
 }
 
 /** Where the bus is between the last stop passed and the next, from road distances; 0 (at the last stop) when they are unknown. */

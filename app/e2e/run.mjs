@@ -83,7 +83,7 @@ const FLOWS = [
   ['ride-off-route', 'e2e/ride-off-route.mjs', '/'], // a followed bus off its route keeps the route (muted) and your stop
   ['smart-follow', 'e2e/smart-follow.mjs', '/'],
   ['low-power-ride', 'e2e/low-power-ride.mjs', '/'], // low-power follow: flat top-down ride, context loss, pinch, lost GPS, normal ride unchanged
-  ['ride-reminder', 'e2e/ride-reminder.mjs', '/?fixture'],
+  ['ride-reminder', 'e2e/ride-reminder.mjs', '/?fixture'], // journey mode on the simulated runtime (?ridesim): bell, inline problems, bar, End/Undo, tap, variants
   ['ride-reminder-sequence', 'e2e/ride-reminder-sequence.mjs', '/?fixture'], // alert path on the simulated runtime: start, stop sequence, End, Undo, one alert (shared scenario)
   ['route-branches', 'e2e/route-branches.mjs', '/'], // merged-branch tags and dashes; a loop square selects the later visit
   ['route-fallbacks', 'e2e/route-fallbacks.mjs', '/'], // route loading, absent route, ETA failure + retry, index refresh removing a direction or the route, offline reopen

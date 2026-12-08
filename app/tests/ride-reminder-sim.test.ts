@@ -6,8 +6,9 @@ import {
   type RideSessionConfig,
   type RideStatus,
 } from '../src/core/ride-reminder';
-import { SimulatedRideReminder, pointAlong, type SimulatedRideFix } from '../src/core/ride-reminder-sim';
+import { SimulatedRideReminder, pointAlong, type SimulatedRideFix } from '../src/sim/ride-reminder';
 import { Frame } from '../src/core/geometry/frame';
+import { MemorySyncKv } from '../src/sim';
 import scenario from './fixtures/ride-reminder-sequence.json';
 
 /** The scenario's route as the app sends it for a road snapshot: one vertex per stop. */
@@ -148,6 +149,71 @@ describe('SimulatedRideReminder: the native shells’ decisions', () => {
     await handle.remove();
     sim.fix({ t: 0, alongM: 20 });
     expect(heard).toEqual(['acquiring']);
+  });
+});
+
+describe('SimulatedRideReminder: test controls', () => {
+  it('refuses a start until Settings is opened, and records every start', async () => {
+    const sim = new SimulatedRideReminder(() => 1_000);
+    sim.refuseStart('permission-notification');
+    expect(await sim.start(config())).toEqual({ reason: 'permission-notification' });
+    await sim.openSettings();
+    expect(statusOf(await sim.start(config()))?.state).toBe('acquiring');
+    expect(sim.starts).toHaveLength(2);
+  });
+
+  it('keeps the session and a refusal in its store, as a relaunch finds the native session', async () => {
+    const store = new MemorySyncKv();
+    const sim = new SimulatedRideReminder(() => 1_000, store);
+    const session = config();
+    await sim.start(session);
+    sim.fix({ t: 0, alongM: 20, speedMps: 8 });
+    sim.fix({ t: 3, alongM: 44, speedMps: 8 });
+    sim.refuseStart('permission-location');
+    const again = new SimulatedRideReminder(() => 2_000, store);
+    expect(await again.getStatus()).toEqual(await sim.getStatus());
+    expect(await again.getRouteSnapshot({ sessionId: session.sessionId })).toEqual(route);
+    expect(await again.start(config({ replaceSessionId: session.sessionId }))).toEqual({ reason: 'permission-location' });
+    expect(statusOf(await again.stop({ sessionId: session.sessionId }))?.state).toBe('cancelled');
+  });
+
+  it('dates an old fix back by its age', async () => {
+    const sim = new SimulatedRideReminder(() => 50_000);
+    await sim.start(config());
+    sim.fix({ t: 0, alongM: 20, speedMps: 8 });
+    expect(sim.fix({ t: 3, alongM: 44, speedMps: 8, ageMs: 20_000 })).toMatchObject({ state: 'tracking', lastFixAtMs: 30_000 });
+  });
+
+  it('serves a notification tap once, and with a race a stale status for another session while the read answers late', async () => {
+    const sim = new SimulatedRideReminder(() => 1_000);
+    const session = config();
+    await sim.start(session);
+    const opened: string[] = [];
+    const heard: string[] = [];
+    await sim.addListener('sessionOpened', ({ sessionId }) => opened.push(sessionId));
+    await sim.addListener('statusChanged', status => heard.push(status.sessionId));
+    sim.tap(session.sessionId, { race: true });
+    expect(opened).toEqual([session.sessionId]);
+    expect(await sim.getOpenedSession()).toEqual({ sessionId: session.sessionId });
+    expect(await sim.getOpenedSession()).toBeNull();
+    expect((await sim.getStatus())?.sessionId).toBe(session.sessionId); // answered after the stale event
+    expect(heard).toEqual(['replaced-session']);
+  });
+  it('keeps a launch tap for the next page, whose first read waits for releaseLaunch', async () => {
+    const store = new MemorySyncKv();
+    const sim = new SimulatedRideReminder(() => 1_000, store);
+    const session = config();
+    await sim.start(session);
+    sim.tap(session.sessionId, { atLaunch: true });
+    const launched = new SimulatedRideReminder(() => 2_000, store);
+    let read: { sessionId: string } | null | undefined;
+    void launched.getOpenedSession().then(opened => (read = opened));
+    await Promise.resolve();
+    expect(read).toBeUndefined();
+    launched.releaseLaunch();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(read).toEqual({ sessionId: session.sessionId });
+    expect(await new SimulatedRideReminder(() => 3_000, store).getOpenedSession()).toBeNull(); // read once
   });
 });
 

@@ -1,0 +1,109 @@
+// core/plan-reminder: what the bell would start, from the evidence, without the DOM or the network (refactor step 5.1).
+import { describe, expect, it } from 'vitest';
+import { Frame } from '../src/core/geometry/frame';
+import { encodePattern } from '../src/core/geometry/roadshapes';
+import { planReminder, reminderNeeds, reminderOutcome, reminderSessionConfig, REMINDER_SESSION_MS } from '../src/core/plan-reminder';
+import { buildRouteDetail } from '../src/core/route-detail';
+import type { RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
+
+// A small route with a validated road: A → B → C → D, 150 m apart, one service.
+const frame = new Frame(25, 121);
+const routeId = 'tpe:R';
+const stops = ['tpe:A', 'tpe:B', 'tpe:C', 'tpe:D'];
+const coordinates: [number, number][] = stops.map((_, i) => [frame.lon(150 * i), 25]);
+function index(): StaticIndex {
+  const sequence: RouteVisit[] = stops.map((locationId, i) => ({
+    routeId,
+    direction: 0,
+    stopId: locationId,
+    locationId,
+    name: 'ABCD'[i]!,
+    seq: 10 * (i + 1),
+  }));
+  const location = (id: string, [lon, lat]: [number, number]): StopLocation => ({ id, name: id, lat, lon, bearing: '', address: '' });
+  return {
+    version: 1,
+    builtAt: 0,
+    sourceUpdatedAt: '',
+    locations: Object.fromEntries(stops.map((id, i) => [id, location(id, coordinates[i]!)])),
+    routes: { [routeId]: { id: routeId, name: 'Red', departure: 'A', destination: 'D', operator: '' } },
+    sequences: { [`${routeId}:0`]: sequence },
+    visitsByLocation: {},
+    stats: { visits: 4, droppedVisits: 0, syntheticLocations: 0 },
+  };
+}
+const patterns = { [`${routeId}:0`]: encodePattern(coordinates, [0, 1, 2, 3], stops, [3, 3]) };
+const detail = buildRouteDetail(index(), routeId, 'en')!;
+const caps = { stopSequence: true, proximity: true };
+
+describe('reminderNeeds', () => {
+  it('asks for the road only when the route view has none, and nothing for a simulated bridge', () => {
+    expect(reminderNeeds(detail, 0, undefined, false)).toEqual({ orders: false, road: 'tpe' });
+    expect(reminderNeeds(detail, 0, patterns, false)).toEqual({ orders: false });
+    expect(reminderNeeds(detail, 0, undefined, true)).toEqual({ orders: false });
+  });
+});
+
+describe('planReminder and reminderOutcome', () => {
+  it('starts at once with a route-tracked snapshot on a validated road', () => {
+    const plan = planReminder(detail, 0, 2, { patterns }, caps, 'en');
+    expect(plan.tracking).toBe('available');
+    const outcome = reminderOutcome(plan, 2);
+    if (!('start' in outcome)) throw new Error(JSON.stringify(outcome));
+    expect(outcome.start.routeId).toBe(routeId);
+    expect(outcome.start.mode).toBeUndefined();
+    expect(outcome.start.stops.map(stop => stop.stopId)).toEqual(stops);
+  });
+
+  it('without a road or stop-sequence tracking, offers the location alert as a draft to confirm', () => {
+    const plan = planReminder(detail, 0, 2, {}, { stopSequence: false, proximity: true }, 'en');
+    expect(plan.tracking).not.toBe('available');
+    const outcome = reminderOutcome(plan, 2);
+    if (!('problem' in outcome)) throw new Error('expected a problem');
+    expect(outcome.problem.draft?.mode).toBe('proximity');
+    expect(outcome.problem.reason).toBeUndefined();
+  });
+
+  it('gives a reason when nothing can start, and never an empty problem', () => {
+    const plan = planReminder(detail, 0, 2, {}, { stopSequence: false, proximity: false }, 'en');
+    const outcome = reminderOutcome(plan, 2);
+    if (!('problem' in outcome)) throw new Error('expected a problem');
+    expect(outcome.problem.reason).toBeTruthy();
+    expect(outcome.problem.draft).toBeUndefined();
+    // A snapshot that cannot alert at the stop asked for, with no reason of its own, reads as an invalid destination.
+    const tracked = planReminder(detail, 0, 2, { patterns }, caps, 'en');
+    expect(reminderOutcome(tracked, 0)).toEqual({
+      problem: { reason: 'invalid-destination', draft: undefined, selection: undefined },
+    });
+  });
+});
+
+describe('reminderSessionConfig', () => {
+  const now = Date.UTC(2026, 0, 5, 1);
+  const route = (() => {
+    const outcome = reminderOutcome(planReminder(detail, 0, 3, { patterns }, caps, 'en'), 3);
+    if (!('start' in outcome)) throw new Error('no snapshot');
+    return outcome.start;
+  })();
+  const base = { route, occurrence: 3, detail, direction: 0 as const, now, sessionId: 's1', language: 'en' as const };
+
+  it('names the stop the route was opened from as the boarding stop when the rider stands there', () => {
+    const at = { lat: 25, lon: frame.lon(150), at: now - 1_000, accuracy: 10 };
+    expect(reminderSessionConfig({ ...base, context: 1, riderFix: at })).toEqual({
+      sessionId: 's1',
+      route,
+      destinationOccurrence: 3,
+      expiresAtMs: now + REMINDER_SESSION_MS,
+      language: 'en',
+      boardingOccurrence: 1,
+    });
+    const far = { ...at, lon: frame.lon(450) };
+    expect(reminderSessionConfig({ ...base, context: 1, riderFix: far }).boardingOccurrence).toBeUndefined();
+    expect(reminderSessionConfig({ ...base, context: 1, riderFix: null }).boardingOccurrence).toBeUndefined();
+  });
+
+  it('names the session it replaces, the alert override, and a chosen service window’s index', () => {
+    const config = reminderSessionConfig({ ...base, riderFix: null, index: 2, replaceSessionId: 's0', alertVia: 'notification' });
+    expect(config).toMatchObject({ destinationOccurrence: 2, replaceSessionId: 's0', alertVia: 'notification' });
+  });
+});
