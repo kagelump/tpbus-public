@@ -588,6 +588,18 @@ export default tseslint.config(
       },
     ],
   }),
+  // features/journey (step 5.3): the get-off reminder's view over services/journey. Besides the features/ rule: it imports no other
+  // feature, and the follow view least of all (D1: a followed bus is not the journey).
+  appSrcBlock(['app/src/features/journey/**/*.ts'], {
+    patterns: [
+      FEATURES_PATTERN,
+      {
+        regex: '^\\.\\.(?:$|/(?!\\.\\.(?:/|$))(?!journey(?:/|$)))|(?:^|/)features(?:$|/(?!journey(?:/|$)))',
+        message: 'features/journey imports no other feature (D1: not features/follow); take what it needs in its host or the runtime.',
+      },
+    ],
+    syntax: NO_DIRECT_SCENE_CAMERA,
+  }),
   {
     // platform/: the live port implementations, over browser and Capacitor APIs. They serve features, never import them.
     files: ['app/src/platform/**/*.ts'],
