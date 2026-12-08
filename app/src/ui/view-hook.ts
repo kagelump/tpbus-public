@@ -8,6 +8,8 @@
 // After #241 the host behind it is the ScenePresenter-backed one; it must answer the same `ViewHookHost` members.
 import type { FleetView } from '../core/prediction/contract';
 import { routeMapFeatures, type RouteMapFeatures, type RouteMapInput } from '../core/route-map';
+import { callouts, routeChannels } from '../presentation/context-channels';
+import { routeLineFeatures, routePills, routeStopFeatures } from './route-draw';
 import type { Camera } from '../core/scene';
 
 export type LonLat = [number, number];
@@ -38,7 +40,7 @@ export interface RideAheadRecord {
   muted: boolean;
 }
 
-/** The feature properties of the route overlay the app asked for (core/route-map.ts), per part of the overlay. */
+/** The feature properties of the route overlay the app asked for, as the web map draws it (ui/route-draw.ts), per part of the overlay. */
 export interface RouteSceneRecord {
   stops: Record<string, unknown>[];
   /** Solid links. */
@@ -47,7 +49,7 @@ export interface RouteSceneRecord {
   approx: Record<string, unknown>[];
   /** Every link's casing. */
   casing: Record<string, unknown>[];
-  /** The stops' name pills. */
+  /** The stops' name pills, as the web map draws them (ui/route-draw.ts `routePills`). */
   labels: RouteMapFeatures['labels'];
   /** Where each stop marker is, by location id. */
   stopAt: Record<string, LonLat>;
@@ -166,14 +168,31 @@ const lonLatOf = (c: unknown): LonLat | undefined => {
 };
 
 function summarise(input: RouteMapInput): RouteSceneRecord {
+  // The lines and stops as the web map draws them from the route channel (ui/route-draw.ts), so a flow comparing them with the GL JS
+  // sources checks that the drawing is current; ui/route-draw's tests hold them to core/route-map's features.
   const f = routeMapFeatures(input),
+    route = routeChannels(input),
+    lines = routeLineFeatures(route),
+    stops = routeStopFeatures(route),
     props = (fc: { features: { properties: unknown }[] }) => fc.features.map(x => ({ ...(x.properties as Record<string, unknown>) })),
     stopAt: Record<string, LonLat> = {};
   for (const s of f.stops.features) {
     const loc = s.properties?.loc;
     if (typeof loc === 'string' && !stopAt[loc]) stopAt[loc] = [s.geometry.coordinates[0]!, s.geometry.coordinates[1]!];
   }
-  return { stops: props(f.stops), line: props(f.line), approx: props(f.approx), casing: props(f.casing), labels: f.labels, stopAt };
+  // The pills as the web map draws them (its route focus stays shown, so the callouts carry the selected stop's).
+  const labels = routePills(
+    route,
+    callouts({ routeMode: true, placeId: undefined, selectedLocs: [], selectedLocId: null, locLabels: [], routeStops: route.stops }),
+  ).map(p => ({ occurrence: p.occurrence, locationId: p.locationId, name: p.name, role: p.role }));
+  return {
+    stops: props(stops),
+    line: props(lines.line),
+    approx: props(lines.approx),
+    casing: props(lines.casing),
+    labels,
+    stopAt,
+  };
 }
 
 /** Wrap the host's map entry points so the hook records what the app asked for. Call once, in dev and VITE_DEBUG builds only. */
