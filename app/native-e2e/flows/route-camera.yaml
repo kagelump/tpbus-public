@@ -12,6 +12,14 @@ name: route-camera
 - extendedWaitUntil:
     visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
     timeout: 90000
+# A pan of your own first: whether launch left ◎ centred on you depends on when the first fix came, and centred, ◎ switches to 3D
+# instead of moving the map to you. After a pan it is free on every renderer (core/location/locate-cycle afterGesture).
+- swipe:
+    start: 30%, 28%
+    end: 55%, 36%
+    duration: 400
+- waitForAnimationToEnd
+- assertVisible: 'Show nearby stops'
 - runFlow: common/map-drawn.yaml
 - takeScreenshot: map-home
 - runFlow:

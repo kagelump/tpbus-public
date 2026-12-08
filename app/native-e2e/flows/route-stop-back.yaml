@@ -1,6 +1,7 @@
-# A route stop selected, opened, and Back: selecting a stop in the route's list moves the camera to it, opening it moves the camera to
-# the stop, and Back to the route restores the route's camera as it was left (the selection kept). The runner compares the map-*
-# screenshots (flows.mjs, route-stop-back), as in route-camera.yaml.
+# A route stop selected, opened, and Back: opening the selected stop moves the camera to the stop, and Back to the route restores the
+# route's camera as it was left (the selection kept). Whether selecting the stop moves the camera depends on whether it is already in
+# view (both seen on android-native), so that step is not checked. The runner compares the map-* screenshots (flows.mjs,
+# route-stop-back), as in route-camera.yaml.
 appId: org.hinoka.tpbus
 name: route-stop-back
 ---

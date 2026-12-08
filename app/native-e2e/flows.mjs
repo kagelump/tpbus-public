@@ -139,12 +139,12 @@ export const FLOWS = [
   {
     name: 'route-stop-back',
     file: 'route-stop-back.yaml',
-    covers: "a route stop selected (the camera goes to it), opened as a stop, and Back: the route's camera as it was left",
+    covers: "a route stop selected, opened as a stop (the camera goes to it), and Back: the route's camera as it was left",
     platforms: ['ios', 'android'],
     permissions: { location: 'granted' },
     at: XINYI_DUNHUA,
+    // map-route → map-route-selected is not checked: a selected stop already in view may keep the camera (both seen on android-native)
     after: cameraChecks([
-      ['map-route', 'map-route-selected', 'moved'],
       ['map-route-selected', 'map-stop', 'moved'],
       ['map-route-selected', 'map-route-back', 'same'],
     ]),
