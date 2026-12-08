@@ -32,7 +32,7 @@ import type { MapHost } from '../../presentation/map-intent';
 import type { RouteMapRenderInput } from '../../presentation/context-channels';
 import { hiddenFocusKeys, routeStopHitTap } from './route-draw';
 import { routeStopKey } from '../../presentation/tap-policy';
-import { laneHeadings, placeStopStates } from './context-draw';
+import { laneHeadings, placeStopStates, type LaneDraw } from './context-draw';
 import { GlScene, blankImageResolver } from './gl-scene';
 
 const LAUNCH_GRID = 'launch-grid';
@@ -106,6 +106,10 @@ export class MapAdapter implements MapHost {
   }
   get labels(): LabelLayer {
     return this.gl?.labels as LabelLayer; // undefined until init, as before
+  }
+  /** The lanes as drawn (GlScene's): e2e/empty-overlay-sources.mjs reads it through `window.__tpbus.adapter` until step 3.7. */
+  get laneDraw(): readonly LaneDraw[] {
+    return this.gl?.laneDraw ?? [];
   }
   get stops(): StopLayer | null {
     return this.gl?.stops ?? null;

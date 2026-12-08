@@ -697,7 +697,8 @@ export class GlScene {
     });
   }
   /** Prepared lane pieces for drawing: cut to the fade length, with cumulative metres for chevron placement. */
-  private laneDraw: LaneDraw[] = [];
+  /** The lanes as drawn (read by MapAdapter's `laneDraw`, which a flow reads until step 3.7). */
+  laneDraw: LaneDraw[] = [];
   /** The lanes channel: the lanes, the bay, their chevrons, and the lanes and headings the pills keep clear of. */
   private drawLanes(lanes: SceneChannels['lanes']) {
     this.laneDraw = laneDraws(lanes);
