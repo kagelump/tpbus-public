@@ -150,9 +150,9 @@ try {
 } catch (err) {
   endEarly(err instanceof Error ? err.message : String(err));
 }
-// A failed attempt's coverage would count as covered lines.
 if (renderer !== undefined && !['gl', 'gl-legacy'].includes(renderer))
   endEarly(`--renderer=${renderer}: gl or gl-legacy (native runs on a device)`);
+// A failed attempt's coverage would count as covered lines.
 if (coverage && retries) endEarly('--retries and --coverage do not go together: a failed attempt would add its lines to the report');
 const flowEnv = { ...process.env };
 const browser = defaultBrowser(); // no $CHROME and no Playwright download: the installed Chrome (macOS)

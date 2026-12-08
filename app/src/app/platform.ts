@@ -59,7 +59,7 @@ export function chooseMapKind(i: MapKindInputs): { kind: MapKind; source: MapKin
     const kind = asKind(v);
     if (!kind) continue;
     // A native renderer that is not installed, or failed this session, cannot run.
-    if (kind === 'native' && fallback !== 'native') return { kind: fallback, source: i.recovering ? 'recovery' : 'default' };
+    if (kind === 'native' && fallback !== 'native') return { kind: fallback, source: i.nativeAvailable ? 'recovery' : 'default' };
     return { kind, source };
   }
   return { kind: fallback, source: i.nativeAvailable && i.recovering ? 'recovery' : 'default' };
@@ -164,6 +164,7 @@ export function nativeMapHost(
     pageClass: 'native-map',
     labelsAvoidBusPaths: LABELS_AVOID,
     deviceNow: realNow,
+    dev: import.meta.env.DEV,
   });
 }
 
@@ -185,6 +186,7 @@ export function glMapHost(opts: { offline: boolean }): RendererMapHost {
     glMap: () => driver?.map,
     labelsAvoidBusPaths: LABELS_AVOID,
     deviceNow: realNow,
+    dev: import.meta.env.DEV,
   });
 }
 

@@ -103,6 +103,8 @@ export interface RendererMapHostOptions {
   readonly labelsAvoidBusPaths?: LabelsAvoidExperiment;
   /** The device's own clock (perf scenario builds pin `Date`): the fleet and signal coordinators' frame of reference. */
   readonly deviceNow?: () => number;
+  /** Dev builds: the fleet coordinator's dev checks. */
+  readonly dev?: boolean;
 }
 
 export type { RouteMapRenderInput } from '../presentation/context-channels';
@@ -257,8 +259,9 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     this.presenter?.setCallbacks({ onSignalTap: fn ?? undefined });
   }
 
-  /** Renderer recreations after a failure in this session (bounded by the recovery policy). */
+  /** Renderer recreations after a failure in this session (bounded by the recovery policy), and whether one is being made. */
   private recoveries = 0;
+  private recovering = false;
   /** Where the map is drawn and the camera it opened at (`init`'s), for a replacement renderer. */
   private at: { container: string; start: Camera } = { container: 'map', start: { center: [0, 0], zoom: 0, pitch: 0, bearing: 0 } };
 
@@ -267,7 +270,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     this.renderer = opts.renderer ?? null;
     const deviceNow = opts.deviceNow ?? Date.now;
     this.channels = new SceneChannelBuilder(this.perfCounters);
-    this.buses = new NativeFleetCoordinator(this, { deviceNow, dev: import.meta.env.DEV });
+    this.buses = new NativeFleetCoordinator(this, { deviceNow, dev: !!opts.dev });
     this.offExperiments = opts.labelsAvoidBusPaths?.onChange(() => this.syncProfile()) ?? (() => {}); // a Debug tab switch applies at once
     this.signals = new NativeSignalCoordinator(this, { deviceNow });
     this.baseUsablePromise = new Promise<void>(resolve => {
@@ -295,7 +298,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
       off: (ev, fn) => {
         this.mapListeners.get(ev)?.delete(fn);
       },
-      getContainer: () => document.getElementById('map') ?? document.body,
+      getContainer: () => document.getElementById(this.at.container) ?? document.body,
       getCanvas: () => ({
         clientWidth: window.innerWidth || 390,
         clientHeight: window.innerHeight || 844,
@@ -455,19 +458,24 @@ export class RendererMapHost implements MapHost, CameraHostPort {
    * replaying old commands (review P1).
    */
   private async recoverRenderer(): Promise<void> {
-    if (!this.presenter) return;
+    if (!this.presenter || this.recovering) return; // a failure reported again while the replacement is made is the same failure
     const policy = this.opts.recovery;
     if (this.recoveries >= policy.maxReplacements) {
       if (!policy.fallBack()) console.error('[tpbus] the map renderer failed, with no replacement left');
       return;
     }
     this.recoveries++;
+    this.recovering = true;
     try {
-      this.renderer = await this.opts.makeRenderer({ ...this.at, themes: this.themes });
+      // A renderer made at once (native) is attached in the same task, as before the host took `makeRenderer`.
+      const made = this.opts.makeRenderer({ ...this.at, themes: this.themes });
+      this.renderer = made instanceof Promise ? await made : made;
       this.cam.rendererReplaced();
       this.noteCapabilities(await this.presenter.attachReplacement(this.renderer));
     } catch (error) {
       if (!policy.fallBack()) console.error('[tpbus] renderer replacement failed', error);
+    } finally {
+      this.recovering = false;
     }
   }
 

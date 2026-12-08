@@ -183,17 +183,21 @@ export function mountDebug(
   const running = document.createElement('p');
   running.className = 'dbg-note';
   running.id = 'dbg-map-kind-now';
-  running.textContent = `Running ${backend.kind} (${backend.source}). A choice here applies after reloading; ?map= in the URL overrides it.`;
+  running.textContent = `Running ${backend.kind} (${backend.source}). A choice here applies on reloading with the button below, which drops ?map= from the URL.`;
   const pick = document.createElement('select');
   pick.id = 'dbg-map-kind';
   pick.className = 'dbg-action';
   for (const k of ['', ...backend.kinds]) pick.add(new Option(k || 'default (native where installed, else gl-legacy)', k));
-  pick.value = backend.stored() ?? '';
+  pick.value = backend.kinds.includes(backend.stored() ?? '') ? backend.stored()! : '';
   const reloadMap = document.createElement('button');
   reloadMap.type = 'button';
   reloadMap.className = 'dbg-action';
   reloadMap.textContent = 'Reload with this map';
-  reloadMap.addEventListener('click', () => location.reload());
+  reloadMap.addEventListener('click', () => {
+    const url = new URL(location.href);
+    url.searchParams.delete('map'); // ?map= would win over the choice
+    location.replace(url);
+  });
   pick.addEventListener('change', () => backend.store(pick.value || null));
   host.append(running, pick, reloadMap);
 

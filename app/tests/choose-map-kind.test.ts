@@ -30,6 +30,9 @@ describe('chooseMapKind', () => {
     expect(choose({ nativeAvailable: true, recovering: true })).toEqual({ kind: 'gl-legacy', source: 'recovery' });
     expect(choose({ nativeAvailable: true, recovering: true, url: 'native' })).toEqual({ kind: 'gl-legacy', source: 'recovery' });
     expect(choose({ nativeAvailable: true, recovering: true, url: 'gl' })).toEqual({ kind: 'gl', source: 'url' });
+    // A stale recovery mark where no native renderer is installed: nothing failed here.
+    expect(choose({ recovering: true, url: 'native' })).toEqual({ kind: 'gl-legacy', source: 'default' });
+    expect(choose({ recovering: true })).toEqual({ kind: 'gl-legacy', source: 'default' });
   });
 
   it('runs gl-legacy in a perf build that forces GL JS (VITE_PERF_MAP gl or none), over any other choice', () => {
