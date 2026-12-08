@@ -1,10 +1,14 @@
 // The GL JS camera port (ui/gl-camera-port.ts, step 3.5b) over a fake MapLibre map: the same calls main.ts made directly, every move tagged
 // as the app's own (no `originalEvent`, so GL's user-move checks never fire on it), the compass on a route as the person's, and outcomes.
+// Interactivity (step 3.5d): the port passes it to MapAdapter's `setInteractive`, unchanged.
 import { describe, expect, it } from 'vitest';
 import { CAMERA_MOVE_TAG, GlCameraPort, type GlCameraMap } from '../src/ui/gl-camera-port';
 import type { Camera } from '../src/core/scene';
 
 type Ev = Record<string, unknown>;
+
+/** The adapter the port takes: its map (or none yet), and interactivity, which these tests do not look at. */
+const host = (map?: GlCameraMap) => ({ map, setInteractive() {} });
 
 /** A map that records its calls and fires `moveend` with the call's event data, as MapLibre does (inside a jump, at an ease's end). */
 function fakeMap() {
@@ -66,7 +70,7 @@ function fakeMap() {
 describe('GlCameraPort', () => {
   it('a jump is jumpTo and an ease easeTo (even at 0 ms), with only the target’s axes, the easing and the chain', () => {
     const { map, calls, finish } = fakeMap();
-    const port = new GlCameraPort(() => map);
+    const port = new GlCameraPort(host(map));
     void port.moveCamera({
       source: 'selection',
       target: { center: [121.5, 25], zoom: 16, pitch: 0, bearing: 0 },
@@ -88,7 +92,7 @@ describe('GlCameraPort', () => {
 
   it('tags every move as the app’s own: its events carry the tag and never an originalEvent', () => {
     const { map, calls } = fakeMap();
-    const port = new GlCameraPort(() => map);
+    const port = new GlCameraPort(host(map));
     const seen: Ev[] = [];
     map.on('moveend', e => void seen.push(e));
     void port.moveCamera({ source: 'selection', target: { zoom: 17 }, durationMs: null, byUser: false });
@@ -102,13 +106,13 @@ describe('GlCameraPort', () => {
 
   it('the person’s own move (the compass on a route) carries an originalEvent, as the compass always did', () => {
     const { map, calls } = fakeMap();
-    void new GlCameraPort(() => map).moveCamera({ source: 'compass', target: { bearing: 0 }, durationMs: 300, byUser: true });
+    void new GlCameraPort(host(map)).moveCamera({ source: 'compass', target: { bearing: 0 }, durationMs: 300, byUser: true });
     expect(calls[0]!.eventData?.originalEvent).toEqual({ type: 'compass' });
   });
 
   it('outcomes: completed on the target, interrupted by a stop or another move; a chain’s links end with it; others’ moveends ignored', async () => {
     const { map, finish, gesture, listeners } = fakeMap();
-    const port = new GlCameraPort(() => map);
+    const port = new GlCameraPort(host(map));
     const jump = port.moveCamera({ source: 'selection', target: { zoom: 17 }, durationMs: null, byUser: false });
     expect(await jump).toBe('completed');
 
@@ -133,7 +137,7 @@ describe('GlCameraPort', () => {
 
   it('a zoom or pitch MapLibre clamps to its limit still completes; a centre within the route camera’s tolerance too', async () => {
     const { map, finish } = fakeMap();
-    const port = new GlCameraPort(() => map);
+    const port = new GlCameraPort(host(map));
     const a = port.moveCamera({ source: 'recenter', target: { zoom: 22, pitch: 75, center: [121.5, 25] }, durationMs: 300, byUser: false });
     finish();
     expect(await a).toBe('completed');
@@ -146,15 +150,26 @@ describe('GlCameraPort', () => {
     map.easeTo = () => {
       throw new Error('style gone');
     };
-    expect(await new GlCameraPort(() => map).moveCamera({ source: 'launch', target: { zoom: 15 }, durationMs: 900, byUser: false })).toBe(
+    expect(await new GlCameraPort(host(map)).moveCamera({ source: 'launch', target: { zoom: 15 }, durationMs: 900, byUser: false })).toBe(
       'rejected',
     );
     expect(listeners.size).toBe(0);
   });
 
   it('no map yet: rejected, and stop does nothing', async () => {
-    const port = new GlCameraPort(() => undefined);
+    const port = new GlCameraPort(host());
     expect(await port.moveCamera({ source: 'launch', target: { zoom: 15 }, durationMs: 900, byUser: false })).toBe('rejected');
     expect(() => port.stopCamera()).not.toThrow();
+  });
+});
+
+describe('GlCameraPort: interactivity (step 3.5d)', () => {
+  it('passes each setting to the adapter, every time (the adapter skips one that changes nothing)', () => {
+    const seen: boolean[] = [];
+    const port = new GlCameraPort({ setInteractive: on => void seen.push(on) });
+    port.setInteractive(false);
+    port.setInteractive(false);
+    port.setInteractive(true);
+    expect(seen).toEqual([false, false, true]);
   });
 });

@@ -273,14 +273,15 @@ const data = new DataClient(devData ? deferredWorkerHost(devData.then(d => d.wor
     log: liveLog,
   }),
   nativeHost = chooseMapKind() === 'native' ? new NativeMapHost() : null,
-  // DEPRECATED (#241, #241): one MapAdapter-shaped handle for both backends. The cast hides members the native
-  // host lacks (it has no projection); #241 replaces `adapter` with ScenePresenter intents. Guard native-only paths with `nativeHost`.
+  // DEPRECATED (the GL JS cutover): one MapAdapter-shaped handle for both backends. The cast hides members the native
+  // host lacks (it has no projection); the GL JS cutover replaces `adapter` with ScenePresenter intents. Guard native-only paths with `nativeHost`.
   adapter = (nativeHost ?? new MapAdapter({ offline: FIXTURE_MAP_OFFLINE })) as unknown as MapAdapter,
   /** The host's own camera port (presentation/camera-director): the native host itself, or GL's over the adapter's map once it is built. */
-  hostCameraPort = nativeHost ?? new GlCameraPort(() => adapter.map),
+  hostCameraPort = nativeHost ?? new GlCameraPort(adapter),
   /**
-   * The app's camera moves (steps 3.5b, 3.5c): intents through the camera port below, never `adapter.map.jumpTo/easeTo/stop`, the
-   * controller's eases or `adapter.stopRouteMotion` (lint).
+   * The app's camera moves (steps 3.5b, 3.5c) and whether the map takes gestures (3.5d): intents and `interactive` through the camera
+   * port below, never `adapter.map.jumpTo/easeTo/stop`, the controller's eases, `adapter.stopRouteMotion` or `adapter.setInteractive`
+   * (lint).
    */
   cameraDirector = new CameraDirector({
     port: () => cameraPort,
@@ -306,12 +307,12 @@ const data = new DataClient(devData ? deferredWorkerHost(devData.then(d => d.wor
     tabsPaddingBottomPx: () => parseFloat(getComputedStyle($('tabs')).paddingBottom),
     homeSheetPx: () => home.visibleHeight(),
   }),
-  ctl = new SceneController(adapter, layoutModel.sheetCell),
+  ctl = new SceneController(adapter, layoutModel.sheetCell, cameraDirector),
   /** The director's port (ui/scene-camera-port, step 3.5c): the host's for a map move, the controller (its animator) for a scene move. */
   cameraPort = new SceneCameraPort({
     host: hostCameraPort,
     scene: ctl,
-    gestures: adapter,
+    routeMotion: adapter,
   });
 /**
  * The map's and the sheet's inbound events (shell/events, step 1.8). Each renderer-host and controller slot is bound here, once, to its
@@ -2374,7 +2375,6 @@ function applySearchFrame(frame: SearchFrame, reason: 'navigate' | 'back' | 'clo
   $('sheet').hidden = true;
   $('sheet').classList.remove('is-route');
   $('route-sheet').hidden = true;
-  adapter.setInteractive(true); // the sheet controller also sets it: it moves with the camera (step 3.5)
   history.replaceState(null, '', location.pathname + location.search);
   ctl.showFreeMap(frame.camera);
   slideSearchBar(ctl.p); // showFreeMap skips the frame loop; the sliding search bar must still land
@@ -2477,7 +2477,7 @@ function selectPlace(id: string, locId?: string) {
   const nextLoc = locId ?? (samePlace ? selLoc : null);
   // Same mounted stop keeps its map; a different mounted stop gets a fresh top-down B anchor.
   // From map/search the live camera is the truth: ctl.free can be stale after Close. A stop off screen (search, #/stop link)
-  // gets a map view at the stop instead, the same view applyStopFrame jumps to, so dragging the sheet down reveals it (#139).
+  // gets a map view at the stop instead, the same view applyStopFrame jumps to, so dragging the sheet down reveals it.
   const bTarget = !samePlace && place ? stopTarget(p, nextLoc ?? nBusLoc(p)) : null;
   const free: CameraSnapshot =
     samePlace && ctl.free
@@ -3308,7 +3308,7 @@ document.addEventListener('pointerdown', e => {
   else searchCtl.setOpen(false);
 });
 
-// ---- route mode (issues #5/#42/#43): exact route id + one direction, hosted by the existing sheet.
+// ---- route mode: exact route id + one direction, hosted by the existing sheet.
 function defaultDirection(detail: RouteDetail, requested?: Direction): Direction {
   if (requested === 0 || requested === 1) return requested;
   return firstAvailableDirection(detail);

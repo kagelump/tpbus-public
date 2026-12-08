@@ -4,6 +4,7 @@ import { drawerHeight, type SheetGeometry } from '../src/core/drawer';
 import { framing, mapFraming, type RouteBand } from '../src/core/framing';
 import { HANDLE_PX, sceneAt, type SceneFrame } from '../src/core/scene';
 import { SceneController, type SceneMapHost } from '../src/ui/controller';
+import { NO_INTERACTIVITY } from './support/interactivity';
 import { routeBand, routeControlsTopPx, routeMapPadding, sheetGeometry, topBarPx, type Viewport } from '../src/shell/layout';
 
 // core/framing (step 3.5a): one function for the framing insets of every mode, equal to the code paths that computed them before.
@@ -122,11 +123,10 @@ describe('SceneController frames with framing', () => {
     // The controller takes the adapter itself (no Deps interface yet; 3.5b's camera host port gives it one): the calls a render makes.
     const adapter = {
       apply: (f: SceneFrame) => void applied.push(f),
-      setInteractive() {},
       setRouteMode() {},
       setMarchPaused() {},
     } as unknown as SceneMapHost;
-    const ctl = new SceneController(adapter);
+    const ctl = new SceneController(adapter, undefined, NO_INTERACTIVITY);
     ctl.hasPlace = true;
     const last = () => {
       const f = applied[applied.length - 1]!;
@@ -178,13 +178,12 @@ describe('SceneController frames with framing', () => {
     const animated: SceneFrame[] = [];
     const adapter = {
       apply() {},
-      setInteractive() {},
       setRouteMode() {},
       setMarchPaused() {},
       animateCamera: (f: SceneFrame) => void animated.push(f),
       stopCamera() {},
     } as unknown as SceneMapHost;
-    const ctl = new SceneController(adapter);
+    const ctl = new SceneController(adapter, undefined, NO_INTERACTIVITY);
     ctl.hasPlace = true;
     Object.assign(ctl, ROUTE);
     ctl.setRoutePadding(routeBand({ w: 390, h: 780 }, 111));

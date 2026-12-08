@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 // The director's port (ui/scene-camera-port.ts, step 3.5c): a map move goes to the host's own port, a scene move to SceneController, the
-// animator of the open place's camera on both hosts. Through fakes, then end to end over a real controller on a fake GL JS host (its
+// animator of the open place's camera on both hosts; interactivity (step 3.5d) to the host's port. Through fakes, then end to end over a real controller on a fake GL JS host (its
 // per-frame tween) and a fake native host (one `animateCamera` command).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SceneCameraPort, type SceneAnimator } from '../src/ui/scene-camera-port';
 import { SceneController, type SceneMapHost } from '../src/ui/controller';
+import { NO_INTERACTIVITY } from './support/interactivity';
 import {
   CameraDirector,
   EVERY_AXIS,
@@ -29,6 +30,7 @@ function fakes() {
       return Promise.resolve('completed');
     },
     stopCamera: () => void log.push('host.stop'),
+    setInteractive: on => void log.push(`host.interactive:${on}`),
   };
   const calls: unknown[][] = [];
   const scene: SceneAnimator = {
@@ -40,7 +42,7 @@ function fakes() {
   const port = new SceneCameraPort({
     host,
     scene,
-    gestures: { stopRouteMotion: () => void log.push('endGesture') },
+    routeMotion: { stopRouteMotion: () => void log.push('endGesture') },
   });
   return { port, director: new CameraDirector({ port: () => port }), log, hostMoves, calls };
 }
@@ -113,6 +115,14 @@ describe('SceneCameraPort: where each move goes', () => {
     director.stop('scene');
     expect(log).toEqual(['host.stop', 'endGesture', 'scene.cancel']);
   });
+
+  it('interactivity (step 3.5d) goes to the host port, never the scene animator', () => {
+    const { director, log, calls } = fakes();
+    director.interactive(false);
+    director.interactive(true);
+    expect(log).toEqual(['host.interactive:false', 'host.interactive:true']);
+    expect(calls).toEqual([]);
+  });
 });
 
 /** rAF on a queue the test runs, as the controller tests do. */
@@ -144,7 +154,6 @@ function scene(native = false) {
       applied.push(f.camera);
     },
     camera: () => live,
-    setInteractive() {},
     setRouteMode() {},
     setMarchPaused() {},
     ...(native
@@ -154,14 +163,14 @@ function scene(native = false) {
         }
       : {}),
   };
-  const ctl = new SceneController(host);
+  const ctl = new SceneController(host, undefined, NO_INTERACTIVITY);
   ctl.sheetPx = 480;
   ctl.peekPx = 150;
   ctl.fullPx = 800;
   ctl.hasPlace = true;
   ctl.setRoutePadding({ top: 112, left: 24, right: 24, bottomExtra: 24 });
-  const hostPort: CameraHostPort = { moveCamera: () => Promise.resolve('completed'), stopCamera() {} };
-  const port = new SceneCameraPort({ host: hostPort, scene: ctl, gestures: { stopRouteMotion() {} } });
+  const hostPort: CameraHostPort = { moveCamera: () => Promise.resolve('completed'), stopCamera() {}, setInteractive() {} };
+  const port = new SceneCameraPort({ host: hostPort, scene: ctl, routeMotion: { stopRouteMotion() {} } });
   return { ctl, director: new CameraDirector({ port: () => port }), applied, commands, nativeStops: () => nativeStops };
 }
 

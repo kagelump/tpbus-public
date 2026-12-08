@@ -3,6 +3,7 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { FleetView } from '../src/core/prediction/contract';
 import { BusLayer } from '../src/ui/bus-layer';
 import { SceneController, type SceneMapHost } from '../src/ui/controller';
+import { NO_INTERACTIVITY } from './support/interactivity';
 
 // The debug load readout builds real DOM and timers; these tests use a minimal fake page.
 vi.mock('../src/ui/load-hud', () => ({ startLoadHud: () => ({ work() {}, stop() {} }) }));
@@ -65,13 +66,16 @@ function setup() {
   const view = { frame: draw, dots: () => [], revision: 1, inBox: 1, setDelay() {}, dispose() {}, pin() {}, scopeMs: 0 };
   buses.attach(view as unknown as FleetView, () => 'route', true);
   const camera = { center: [121.5, 25] as [number, number], zoom: 17, pitch: 0, bearing: 0 };
-  const controller = new SceneController({
-    buses,
-    apply() {},
-    setInteractive() {},
-    setRouteMode() {},
-    setMarchPaused() {},
-  } as unknown as SceneMapHost);
+  const controller = new SceneController(
+    {
+      buses,
+      apply() {},
+      setRouteMode() {},
+      setMarchPaused() {},
+    } as unknown as SceneMapHost,
+    undefined,
+    NO_INTERACTIVITY,
+  );
   controller.hasPlace = true;
   controller.setRoutePadding({ top: 50, left: 24, right: 24 });
   /** The camera moves `dx` px to the right on screen, as a gesture applied in the map's frame does (no paint yet). */

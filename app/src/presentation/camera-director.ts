@@ -1,15 +1,18 @@
-// The camera director (steps 3.5b, 3.5c): the one place the app's own camera moves go through, `main.ts`'s and the route and stop
-// screens'. A move is a `CameraIntent` that names the axes it owns; the director keeps only those (the axes an intent does not own are
-// left as the camera has them, not filled from a snapshot), owns supersession, and hands one `CameraMove` to the map host's port
-// (`CameraHostPort`): `ui/gl-camera-port.ts` over MapLibre, `NativeMapHost` over its camera driver, both behind
-// `ui/scene-camera-port.ts`, which hands a scene move (`SceneMove`: the open place's camera) to SceneController. Pure: no DOM, no map SDK.
+// The camera director (steps 3.5b–3.5d): the one place the app's own camera moves go through, `main.ts`'s and the route and stop
+// screens', and the one switch for whether the map takes gestures (`interactive`, step 3.5d). A move is a `CameraIntent` that names the
+// axes it owns; the director keeps only those (the axes an intent does not own are left as the camera has them, not filled from a
+// snapshot), owns supersession, and hands one `CameraMove` to the map host's port (`CameraHostPort`): `ui/gl-camera-port.ts` over
+// MapLibre, `NativeMapHost` over its camera driver, both behind `ui/scene-camera-port.ts`, which hands a scene move (`SceneMove`: the open
+// place's camera) to SceneController. Pure: no DOM, no map SDK.
 //
 // Reduced motion is left to the backends, which already honour it with the requested duration: MapLibre zeroes a non-essential ease, and
 // both native renderers make a command instant under `RenderProfile.motion = 'reduced'`.
 //
 // Transitional (docs/architecture/map-presentation.md#cameradirector-one-writer-of-camera-commands): targets are axes only, with the
 // app's numeric pitch (`Camera`), not the contract's discrete tilt, so a move frames exactly as the direct call it replaced. The sheet's
-// per-frame scrub (SceneController's `apply`), Smart Follow, the sticky axes and interactivity are not intents yet (3.5d–3.5f).
+// per-frame scrub (SceneController's `apply`) and the sticky axes (3.5e) are not intents yet, nor is GL JS's Smart Follow
+// (`smartRideCamera`, deleted in 3.6); the ride's gesture policy (zoom about the bus, no rotation: features/follow) is still set on the
+// map by the follow view (3.5e).
 import type { Camera } from '../core/scene';
 import type { CameraAxis, CameraOutcome } from '../renderer-api';
 
@@ -101,6 +104,11 @@ export interface CameraHostPort {
   moveCamera(move: CameraMove): Promise<CameraOutcome>;
   /** End a camera animation where it is: the map's (by default), with a route gesture (`gesture`), or a scene fit's (`scene`). */
   stopCamera(scope?: CameraStopScope): void;
+  /**
+   * Whether the map takes gestures (pan, zoom, rotate, double-tap zoom; tilt while browsing): the host's interaction policy. GL JS:
+   * MapAdapter's handlers (`setInteractive`); native: the policy's `pan`/`zoom`/`rotate`/`pitch`/`doubleTapZoom` (`updateInteraction`).
+   */
+  setInteractive(on: boolean): void;
 }
 
 /** A scene fit (`SceneMove` `fit`): the open place's stop and peek cameras from `from` to `to` over `ms` (0: at once). */
@@ -241,6 +249,17 @@ export class CameraDirector {
   stop(scope: CameraStopScope = 'map'): void {
     if (this.pending?.stoppedBy.includes(scope)) this.settlePending('interrupted');
     this.d.port()?.stopCamera(scope);
+  }
+
+  /**
+   * Whether the map takes gestures (step 3.5d): on wherever the person may move the map (the plain map, a stop's settled peek or full
+   * detent, the route screen), off while the stop sheet is between detents. Passed to the port every time, not remembered here: the GL
+   * host skips a call that changes nothing, the native host re-sends its interaction policy on every call, and SceneController's
+   * threshold is what keeps the calls to one per crossing, not one per frame. With no port it does nothing. Not a camera move: no request
+   * is superseded or stopped.
+   */
+  interactive(on: boolean): void {
+    this.d.port()?.setInteractive(on);
   }
 
   private settlePending(o: CameraOutcome) {
