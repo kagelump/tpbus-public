@@ -687,7 +687,7 @@ The Android candidate uses the ratified v1 protocol directly through `RendererMa
 
 ## 19. Dynamic context channels and the shared dataset refresh (#270)
 
-> **Status: ratified by the owner 2026-12-04 (#342), following the owner's decisions D3–D6 and D10 (#395, #270; the list is in the [architecture README](architecture/README.md#decisions)). This section is normative.** Where it changes §10 rule 6, §14 and §17–§18, it wins once its protocol ships; until then those sections describe the shipped protocol. #272, #273 and the dataset refresh may start their contract-dependent changes. When the wire split ships is still decided on #275's measurements (migration step 3.8). This section settles the two items that were open on #270 (hotlist #395):
+> **Status: ratified by the owner 2026-12-04 (#342), following the owner's decisions D3–D6 and D10 (#395, #270; the list is in the [architecture README](architecture/README.md#decisions)). This section is normative.** Where it changes §10 rule 6, §14 and §17–§18, it wins once its protocol ships; until then those sections describe the shipped protocol. #272, #273 and the dataset refresh may start their contract-dependent changes. The wire split is deferred: migration step 3.8 was decided on 2026-12-09 as no protocol change now, with the thresholds that reopen it in the [migration plan](architecture/migration-plan.md). This section settles the two items that were open on #270 (hotlist #395):
 >
 > - independent channels for the dynamic parts of the context (19.2);
 > - the at-most-daily refresh of renderer-local datasets, keyed on version and region (19.3).
