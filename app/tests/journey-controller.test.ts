@@ -240,7 +240,7 @@ describe('the bell', () => {
     expect(run(over, [{ type: 'end' }]).effects).toEqual([]);
   });
 
-  it('drops a plan that would start while another operation runs, and Confirm while a stop is starting', () => {
+  it('drops a plan that would start while another operation runs (End, or Confirm under another stop)', () => {
     const key = stopKey(view, 2);
     const active = run(viewed, [reminder({ state: 'tracking', confidence: 'high' })]).state;
     const ending = run(active, [{ type: 'bell', occurrence: 3 }, { type: 'end' }]);
@@ -254,7 +254,10 @@ describe('the bell', () => {
       { type: 'planned', key, occurrence: 2, plan },
       { type: 'bell', occurrence: 3 },
     ]).state;
-    expect(run(drafted, [{ type: 'confirm' }]).effects).toEqual([]);
+    // Confirm under stop 2 starts it while stop 3's preflight runs; stop 3's plan then starts nothing.
+    const confirmed = run(drafted, [{ type: 'confirm' }]);
+    expect(confirmed.effects.map(e => e.type)).toEqual(['reminder.start']);
+    expect(run(confirmed.state, [{ type: 'planned', key: stopKey(view, 3), occurrence: 3, plan: stopPlan(3) }]).effects).toEqual([]);
   });
 
   it('brings back a closed final state on the next start, as one journey state', () => {

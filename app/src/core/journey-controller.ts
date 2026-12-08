@@ -328,7 +328,7 @@ export function reduceJourney(s: JourneyState, e: JourneyEvent, now: number): { 
       });
     case 'confirm': {
       const problem = s.problem;
-      if (!problem?.plan || !problem.draft || s.busy || s.starting) return done(s);
+      if (!problem?.plan || !problem.draft || s.busy) return done(s);
       const index = problem.selection ? problem.draft.stops.length - 1 : undefined;
       return done({ ...s, problem: null, starting: problem.plan.key, busy: true }, [
         {
