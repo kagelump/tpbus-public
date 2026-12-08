@@ -99,6 +99,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     static let islandKerb = "tpbus-island-kerb"
     static let islandShadow = "tpbus-island-shadow"
     static let islandTop = "tpbus-island-top"
+    static let crossing = "tpbus-crossing"
     static let routeCasing = "tpbus-route-casing"
     static let routeLine = "tpbus-route-line"
     static let routeApprox = "tpbus-route-approx"
@@ -1149,6 +1150,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     hlLine.lineOpacity = NSExpression(format: "TERNARY(selected == 1, 0.92, 0.6)")
     hlLine.lineWidth = NSExpression(format: "TERNARY(selected == 1, 5.0, 4.0)")
     hlLine.lineCap = NSExpression(forConstantValue: "round")
+    hlLine.predicate = NSPredicate(format: "kind != 'crossing'") // crossings are zebras (1c)
     addBelowCallouts(hlLine)
 
     // 1b. The stop view's lanes, as the web map draws them (backends/gl-js/map-adapter.ts, `st-lane`/`st-edge`/`st-ghost`/`st-bay`): the selected
@@ -1216,6 +1218,19 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       edge.lineJoin = NSExpression(forConstantValue: "round")
       addLane(edge)
     }
+
+    // 1c. Marked crossings near the open place, as the web map's `zebra`: a dashed line in the map theme's zebra colour, the stripes its
+    // dashes (CrossingStyle). On the road over the lanes, under the platforms and the 3D buildings. Their colour comes with the base
+    // map's (native-theme-paints.ts, by this layer's id); until then, the sage theme's.
+    let crossing = MLNLineStyleLayer(identifier: Layer.crossing, source: hlLineSrc)
+    crossing.predicate = NSPredicate(format: "kind == 'crossing'")
+    crossing.lineColor = NSExpression(forConstantValue: UIColor(hexString: CrossingStyle.defaultHex))
+    crossing.lineWidth = Self.byZoom(CrossingStyle.widthStops())
+    crossing.lineDashPattern = NSExpression(forConstantValue: CrossingStyle.dash)
+    crossing.lineOpacity = NSExpression(forConstantValue: CrossingStyle.opacity)
+    crossing.lineCap = NSExpression(forConstantValue: "butt")
+    crossing.lineJoin = NSExpression(forConstantValue: "round")
+    addLane(crossing)
 
     // 1c. Mapped bus platforms near the open place, as the web map draws them (backends/gl-js/map-adapter.ts `isl-*`): pale in the colour of the side
     // each serves, with a kerb in its deep colour so it reads against the road and the lane wash; the selected side's at full strength,

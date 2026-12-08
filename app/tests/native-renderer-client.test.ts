@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { compactTrack } from '../src/renderers/native-renderer-client';
+import { compactTrack, compileNativeBaseStyle, NATIVE_ZEBRA_METADATA } from '../src/renderers/native-renderer-client';
+import { THEMES } from '../src/core/theme';
 import type { VehicleTrack } from '../src/renderer-api';
 
 describe('compactTrack', () => {
@@ -39,5 +40,19 @@ describe('compactTrack', () => {
     expect(compactTrack(off)).toBe(off);
     const empty: VehicleTrack = { ...base, knots: [] };
     expect(compactTrack(empty)).toBe(empty);
+  });
+});
+
+describe('compileNativeBaseStyle', () => {
+  const raw = { version: 8, metadata: { kept: 1 }, sources: {}, layers: [] };
+
+  it("names the map theme's zebra colour in the root metadata, for the Android crossings", () => {
+    const compiled = JSON.parse(compileNativeBaseStyle(raw, 'classic', 'sage'));
+    expect(compiled.metadata).toEqual({ kept: 1, [NATIVE_ZEBRA_METADATA]: THEMES.classic.marks.zebra });
+    expect(raw.metadata).toEqual({ kept: 1 }); // the page's copy is left alone
+  });
+
+  it('names none for a theme it does not know', () => {
+    expect(JSON.parse(compileNativeBaseStyle({ version: 8, sources: {}, layers: [] }, 'nope')).metadata).toBeUndefined();
   });
 });

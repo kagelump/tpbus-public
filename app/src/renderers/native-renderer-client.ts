@@ -21,7 +21,7 @@ import {
 } from '../renderer-api';
 import { defaultBridgeTrace, type BridgeRecord, type BridgeTrace } from './bridge-trace';
 import { loadBaseStyle, REMOTE_GLYPHS, withoutLocalCjk } from '../data/base-style';
-import { themeStyle } from '../core/theme';
+import { isThemeId, themeStyle, THEMES } from '../core/theme';
 
 export interface NativeRendererBridge {
   initialize(opts: { payload: string }): Promise<{
@@ -53,7 +53,16 @@ interface NativeRendererPlugin extends Omit<NativeRendererBridge, 'postDirect' |
 
 export const nativeRendererPlugin = registerPlugin<NativeRendererPlugin>('TPBusRenderer');
 
-/** Inline global-state defaults and strip local CJK font stacks so MapLibre Native compiles the style cleanly. */
+/**
+ * The compiled style's root `metadata` key that carries the map theme's zebra-crossing colour (core/theme.ts `marks.zebra`) to the
+ * Android renderer, which draws the crossings in it (TransitStyle.kt). The theme is the page's: this keeps a new or recoloured one OTA.
+ */
+export const NATIVE_ZEBRA_METADATA = 'tpbus:zebra';
+
+/**
+ * Inline global-state defaults and strip local CJK font stacks so MapLibre Native compiles the style cleanly. The root `metadata` also
+ * names the map theme's zebra colour (NATIVE_ZEBRA_METADATA).
+ */
 export function compileNativeBaseStyle(
   rawStyle: Record<string, unknown>,
   theme: string,
@@ -86,6 +95,10 @@ export function compileNativeBaseStyle(
   const compiled = walk(rest) as Record<string, unknown>;
   if (compiled.sprite !== undefined) compiled.sprite = 'asset://public/map/sprite/ofm'; // the public stand-in style has no icon sheet
   compiled.glyphs = REMOTE_GLYPHS;
+  if (isThemeId(theme)) {
+    const metadata = compiled.metadata && typeof compiled.metadata === 'object' ? (compiled.metadata as Record<string, unknown>) : {};
+    compiled.metadata = { ...metadata, [NATIVE_ZEBRA_METADATA]: THEMES[theme].marks.zebra };
+  }
   if (language) {
     for (const layer of (compiled.layers ?? []) as { layout?: Record<string, unknown> }[]) {
       const layout = layer.layout;
