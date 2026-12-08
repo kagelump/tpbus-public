@@ -23,7 +23,7 @@ export type GpsPurpose = 'route' | 'stop' | 'map' | 'journey';
 
 /**
  * How often a city's GPS feed is polled, by purpose. Today every purpose polls at the feeds' own 15 s (data/busfeeds/poller
- * DEFAULT_PERIOD_MS, the load model's BUS_POLL_MS); a purpose that needs less (a low-data mode, #295) changes its row here.
+ * DEFAULT_PERIOD_MS, the load model's BUS_POLL_MS); a purpose that needs less (a low-data mode) changes its row here.
  */
 export const GPS_POLL_MS: Readonly<Record<GpsPurpose, number>> = { route: 15_000, stop: 15_000, map: 15_000, journey: 15_000 };
 

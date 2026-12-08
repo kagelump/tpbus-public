@@ -1,4 +1,4 @@
-// Pure renderer: the Start dialog's service choice for ride reminders (issue #234).
+// Pure renderer: the Start dialog's service choice for ride reminders.
 import { tr, type Lang } from '../core/i18n';
 import { esc } from './cards';
 
@@ -6,7 +6,7 @@ const list = (lang: Lang, zh: string, en: string, names: readonly string[]) =>
   names.length ? ` ${esc(tr(lang, `${zh}：${names.join('、')}`, `${en}: ${names.join(', ')}`))}` : '';
 
 /**
- * The service choice for a destination that only some services reach, or that services reach along different stops (issue #234). There is
+ * The service choice for a destination that only some services reach, or that services reach along different stops. There is
  * no default, even for a single option: the rider confirms which bus they are on.
  */
 export function serviceSelectionMarkup(

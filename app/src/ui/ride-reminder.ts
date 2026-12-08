@@ -35,7 +35,7 @@ import { resolveRideServiceOrders } from './ride-service-orders';
 import { serviceSelectionMarkup } from './ride-service-select';
 import { SimulatedRideReminder } from '../core/ride-reminder-sim';
 
-// Journey mode (#343, design review v2): a bell in the route list turns the get-off alert on and off, problems show inline under the
+// Journey mode (design review v2): a bell in the route list turns the get-off alert on and off, problems show inline under the
 // stop, and a journey bar on every screen shows the ride with an End button. The native runtime owns the session; this module only
 // presents its status and sends explicit operations. There is no dialog.
 
@@ -208,7 +208,7 @@ export class RideReminderUi {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private pendingOpen?: string;
   private reconciliations = Promise.resolve();
-  /** The preflight of a stop, started when its bell shows so a tap starts at once (#343). */
+  /** The preflight of a stop, started when its bell shows so a tap starts at once. */
   private prepared?: { key: string; plan: Promise<Preflight> };
   /** The stop whose bell is starting (preflight or native start). */
   private starting?: string;
@@ -884,7 +884,7 @@ export class RideReminderUi {
   }
 }
 
-/** Every native build with the plugin offers the reminder; `connect` still requires the bridge's capabilities (#343). */
+/** Every native build with the plugin offers the reminder; `connect` still requires the bridge's capabilities. */
 export function nativeRideReminder(): RideReminderBridge | undefined {
   return Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('RideReminder')
     ? registerPlugin<RideReminderBridge>('RideReminder')
@@ -893,7 +893,7 @@ export function nativeRideReminder(): RideReminderBridge | undefined {
 
 /**
  * Browser integration tests can supply a simulated bridge in Vite's development server: their own (`__tpbusRideReminderFixture`), or with
- * `?ridesim` the simulated runtime on the reference matcher, exposed as `__tpbusRideSim` so a flow can feed it fixes (#390).
+ * `?ridesim` the simulated runtime on the reference matcher, exposed as `__tpbusRideSim` so a flow can feed it fixes.
  */
 export function fixtureRideReminder(): RideReminderBridge | undefined {
   if (!import.meta.env.DEV) return;

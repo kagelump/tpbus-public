@@ -68,7 +68,7 @@ const view = (o: Partial<HomeView> = {}): HomeView => ({
   ...o,
 });
 
-describe('zero-state sheet times (#328)', () => {
+describe('zero-state sheet times', () => {
   it('waits for a load, then shows the soonest timed buses at that side only', () => {
     expect(homeEtas('L1', null, t0, 'zh-Hant')).toBeNull();
     const r = result([
@@ -207,7 +207,7 @@ describe('zero-state sheet markup', () => {
     expect(html).toContain('步行時間與距離依直線距離估算');
   });
 
-  it('says a newer version needs an app update, with the store link (#426)', () => {
+  it('says a newer version needs an app update, with the store link', () => {
     const android = nativeUpdateNote({ store: 'android', href: 'https://play.google.com/store/apps/details?id=org.hinoka.tpbus' }, 'en');
     expect(android).toContain('A new version needs an app update');
     expect(android).toContain('Google Play');
@@ -225,7 +225,7 @@ describe('zero-state sheet markup', () => {
     ).toBe(true);
   });
 
-  it('says when the stop data could not be updated, first in the glance (#453)', () => {
+  it('says when the stop data could not be updated, first in the glance', () => {
     const builtAt = Date.UTC(2026, 10, 20, 4);
     const html = renderHomeGlance(view({ model: model({ carousel: [side()] }), staleData: { builtAt } }));
     expect(html.startsWith('<p class="home-stale" role="note">')).toBe(true);

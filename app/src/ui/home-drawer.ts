@@ -1,4 +1,4 @@
-// Drag and settle for the zero-state sheet (#328). It never moves the camera: the sheet only slides over the map, so it is a plain
+// Drag and settle for the zero-state sheet. It never moves the camera: the sheet only slides over the map, so it is a plain
 // element translated down from its full height (no per-frame height or layout). Progress uses core/drawer's convention: -1 full,
 // 0 mid, 1 peek. Horizontal swipes on the carousel and scrolls of a list that can still scroll stay native.
 import { drawerHeight, drawerProgress, drawerTarget, type DrawerSizes, type DrawerStop } from '../core/drawer';

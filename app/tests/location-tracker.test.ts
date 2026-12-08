@@ -142,7 +142,7 @@ describe('location tracker', () => {
     dev.push(fix(400, now + 2000)); // coarse, 2 s after a 10 m fix
     expect(seen).toEqual(['watch:10']);
   });
-  it('does not ask at launch when permission is not decided; ◎ asks, then follows (#343)', async () => {
+  it('does not ask at launch when permission is not decided; ◎ asks, then follows', async () => {
     const { dev, tracker, seen } = make('prompt');
     await tracker.start();
     await flush();
@@ -155,7 +155,7 @@ describe('location tracker', () => {
     expect(seen).toEqual(['once:60']);
     expect(dev.state.watching).toBe(1);
   });
-  it('◎ does not time out while the rider is still answering the permission prompt (#343)', async () => {
+  it('◎ does not time out while the rider is still answering the permission prompt', async () => {
     const { dev, tracker } = make('prompt');
     await tracker.start();
     const located = tracker.request({ maxAgeMs: 15_000, maxAccuracyM: 100, timeoutMs: 10_000, prompt: true });
@@ -299,7 +299,7 @@ describe('location tracker', () => {
 });
 
 // Today's tracker serves several consumers from one watch (main.ts: the dot and launch through subscribe, ◎ and route ◎ through request,
-// the stop view's silent refresh): no consumer owns a lease. This pins that sharing before #375 moves every consumer onto one owner.
+// the stop view's silent refresh): no consumer owns a lease. This pins that sharing before every consumer moves onto one owner.
 describe('location tracker with several consumers', () => {
   it('a watching subscriber and a one-shot Locate share one watch; one leaving keeps the other; background and resume serve both', async () => {
     const { dev, vis, tracker, seen } = make('granted');

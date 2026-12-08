@@ -1,6 +1,6 @@
 // features/stop/arrivals: the open stop's arrivals session (step 4.8, so the L3 kernel runs the same code as the page). One `stop`
 // watch of services/arrivals per mounted place, and what the stop sheet paints from it: the last result, the last error, the ↻ button's
-// phase and backoff (`refresh`), "nothing changed" (`unchanged`) and the buses inferred to have just left (#39).
+// phase and backoff (`refresh`), "nothing changed" (`unchanged`) and the buses inferred to have just left.
 //
 // Moved from main.ts (`startStopPoller`, `refreshStop`'s request and the `poller`, `pollerPlaceId`, `result`, `lastError`, `stopRefresh`,
 // `stopUnchanged` and `departures` bindings) with the bodies unchanged but for the clock (a port; `Date.now` before). main.ts still decides when the session starts, stops and is
@@ -71,7 +71,7 @@ export class StopArrivalsController {
   get unchanged(): boolean {
     return this._unchanged;
   }
-  /** Inferred recently departed buses at the open stop (#39), reset per place. */
+  /** Inferred recently departed buses at the open stop, reset per place. */
   get departures(): DepartureLog {
     return this._departures;
   }

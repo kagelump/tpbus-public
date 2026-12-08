@@ -1,4 +1,4 @@
-// Native telemetry QA (#432): a test build made with `vite build --mode telemetry-qa` sends search outcomes to an isolated PostHog QA
+// Native telemetry QA: a test build made with `vite build --mode telemetry-qa` sends search outcomes to an isolated PostHog QA
 // project and synthetic diagnostics to an isolated Sentry QA project, from the installed iOS/Android app, so the payloads, headers and
 // withdrawal can be inspected on a real device. Never a store or OTA build: those are production-mode builds, where this module is
 // unreachable (main.ts gates it on the build mode). The shared "Share usage and diagnostics" switch (measurement/sharing.ts) turns
@@ -26,7 +26,7 @@ export interface TelemetryQaInputs {
   loadSentry: () => Promise<{ createSentryQaSession: typeof createSentryQaSession }>;
   now: () => number;
   send?: typeof fetch;
-  /** The installation ID both vendors receive (#502). A reset ends both sessions and starts new ones under the new ID. */
+  /** The installation ID both vendors receive. A reset ends both sessions and starts new ones under the new ID. */
   identity?: Pick<InstallationIdentity, 'current' | 'onReset'>;
 }
 

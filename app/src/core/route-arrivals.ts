@@ -84,7 +84,7 @@ export function matchRouteArrivals(request: RouteArrivalRequest, result: Arrival
 }
 
 /**
- * Attach the loop rows of one route poll (#265). A successful loop reply gives each row its own clock (the loop reply's feed clock when
+ * Attach the loop rows of one route poll. A successful loop reply gives each row its own clock (the loop reply's feed clock when
  * a row has none), so it can never borrow the main reply's newer clock. A failed loop request keeps the previous poll's loop rows with
  * their own clocks and fetch time, so they age into stale honestly, and flags `loopFailed` for the sheet to say so.
  */

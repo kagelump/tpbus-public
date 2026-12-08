@@ -52,7 +52,7 @@ export async function verifyManifest(m: OtaManifest, publicKeyHex: string = OTA_
  * What this install does with a verified manifest: `take` the bundle (newer than the running web version, built for native code at
  * least as old as this binary, inside the rollout slice: `roll` is a stable 0–99 number stored on the device, never reported); or not,
  * because it is `not-newer`, the install is `outside-rollout`, or it `needs-native`: a newer bundle this install would get, but only
- * with a newer binary from the store (#426). The rollout comes first, so only installs the bundle is meant for are told to update.
+ * with a newer binary from the store. The rollout comes first, so only installs the bundle is meant for are told to update.
  */
 export type OtaVerdict = 'take' | 'not-newer' | 'outside-rollout' | 'needs-native';
 export function otaVerdict(m: OtaManifest, ctx: { webVersion: string; nativeVersion: string; roll: number }): OtaVerdict {
@@ -114,7 +114,7 @@ export function nativeUpdateToShow(nativeVersion: string | null): NativeUpdate |
 export const dismissNativeUpdate = (u: NativeUpdate) => store.set(NATIVE_UPDATE_DISMISSED_KEY, u.minNative);
 
 /**
- * The app's store page, for the update note (#426). No country in the App Store link: Apple sends it to the person's own storefront, and
+ * The app's store page, for the update note. No country in the App Store link: Apple sends it to the person's own storefront, and
  * on a device the system hands an apps.apple.com link to the App Store app. Google Play's page follows from the application id.
  */
 export const APP_STORE_URL = 'https://apps.apple.com/app/id6838646580';
@@ -178,7 +178,7 @@ export async function otaAppReady(webVersion: string, isNative: boolean, onNativ
     if (!isManifest(m) || !(await verifyManifest(m))) return;
     const { version: nativeVersion } = await CapacitorUpdater.getBuiltinVersion();
     const verdict = otaVerdict(m, { webVersion, nativeVersion, roll: roll() });
-    // The last compatible bundle stays (it is the one running); the person is told a store update brings the newer one (#426).
+    // The last compatible bundle stays (it is the one running); the person is told a store update brings the newer one.
     if (verdict === 'needs-native' && m.minNativeVersion)
       store.set(NATIVE_UPDATE_KEY, JSON.stringify({ bundle: m.version, minNative: m.minNativeVersion }));
     else if (verdict !== 'outside-rollout') store.set(NATIVE_UPDATE_KEY, ''); // no longer needed: the channel moved on, or the bundle is takeable

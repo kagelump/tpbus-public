@@ -139,7 +139,7 @@ describe('loop after the last stop', () => {
   });
 });
 
-describe('loop rows when only the loop request fails (#265)', () => {
+describe('loop rows when only the loop request fails', () => {
   const t0 = Date.UTC(2026, 11, 3, 4);
   const d = buildRouteDetail(r29(), 'tpe:R1')!;
   const req = routeLoopArrivalRequest(d, 0)!;

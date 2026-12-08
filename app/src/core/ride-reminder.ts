@@ -37,7 +37,7 @@ export interface RideRouteSnapshot {
   directionName: string;
   variantName?: string;
   /**
-   * Web-only (issue #234): a journey window renumbers its stops from 0, so `stops[k]` is displayed occurrence `k + firstOccurrence`.
+   * Web-only: a journey window renumbers its stops from 0, so `stops[k]` is displayed occurrence `k + firstOccurrence`.
    * Native ignores the field and returns it unchanged from `getRouteSnapshot`. Absent (offset 0) on full, prefix and proximity snapshots.
    */
   journey?: {
@@ -67,7 +67,7 @@ export interface RideSessionConfig {
   expiresAtMs: number;
   language: Lang;
   replaceSessionId?: string;
-  /** Debug builds only (review variant, #343): alert with a notification even while the Live Activity runs. */
+  /** Debug builds only (review variant): alert with a notification even while the Live Activity runs. */
   alertVia?: 'notification';
 }
 
@@ -426,7 +426,7 @@ export const validRideDisplayedDestination = (route: RideRouteSnapshot, occurren
   validRideDestination(route, rideSnapshotIndex(route, occurrence));
 
 /**
- * Whether Start in the route list can start the reminder for displayed `occurrence` without the dialog (issue #343). It can when the
+ * Whether Start in the route list can start the reminder for displayed `occurrence` without the dialog. It can when the
  * preflight gives a route-tracked snapshot for that stop. Anything that needs the rider's decision or a caveat keeps the dialog: a service
  * choice, a preflight failure, a GPS-only location alert ("check that your bus stops here"), stop orders that did not come live (the
  * dialog dates them) or could not be loaded, and replacing an active reminder.
@@ -529,7 +529,7 @@ export interface RideServiceChoice {
   name: string;
   snapshot: RideRouteSnapshot;
 }
-/** The rider must choose a service before Start (issue #234). */
+/** The rider must choose a service before Start. */
 export interface RideServiceSelection {
   select: RideServiceChoice[];
   /** Display names of applicable services that skip the stop. */
@@ -559,7 +559,7 @@ export function rideSnapshotForDestination(
     displayedRoad?: RideRouteSnapshot;
     stopSequence?: boolean;
     language?: Lang;
-    /** False reproduces the pre-#234 rules (no journey windows or service choice) for the audit baseline. */
+    /** False reproduces the earlier rules (no journey windows or service choice) for the audit baseline. */
     journeys?: boolean;
     /** Diagnostics: receives the journey resolution when one was attempted. */
     onJourney?: (journey: RideJourney) => void;

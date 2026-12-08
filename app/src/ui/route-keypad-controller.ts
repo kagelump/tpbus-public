@@ -1,4 +1,4 @@
-// The bus route keypad's DOM side (#329): shows it while the search box has focus, turns key taps into queries, and switches between
+// The bus route keypad's DOM side: shows it while the search box has focus, turns key taps into queries, and switches between
 // the keypad and the standard keyboard. What keys do and show is core/route-keys.ts; drawing is ui/route-keypad.ts.
 //
 // The keypad behaves like a software keyboard: it is up while focus is in the search box (or on one of its keys) and the input is in

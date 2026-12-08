@@ -4,7 +4,7 @@ import { timeoutSignal } from '../platform/timeout-signal';
 export { FETCH_TIMEOUT_MS };
 /**
  * A signal that aborts when any input aborts. `AbortSignal.any` is Safari 17.4+, and the app supports iOS 16.4: without this
- * fallback every request that passed a signal (the static refresh) threw a TypeError on iOS 16.4–17.3 (#35 D1). Call `dispose`
+ * fallback every request that passed a signal (the static refresh) threw a TypeError on iOS 16.4–17.3. Call `dispose`
  * once the work it guards has settled: the fallback then removes its listeners from the inputs (a long-lived caller signal would
  * otherwise keep one per request).
  */

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// #262: a cold start with no cache, no readable seed and no network shows a bilingual error with a retry that runs init again.
+// A cold start with no cache, no readable seed and no network shows a bilingual error with a retry that runs init again.
 import { describe, it, expect, vi } from 'vitest';
 import { loadWithRetry, renderStartupError, type StartupErrorDeps } from '../src/ui/startup-error';
 

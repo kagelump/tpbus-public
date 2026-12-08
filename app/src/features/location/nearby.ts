@@ -134,7 +134,7 @@ export class NearbyController {
     }
     this.radius = radiusM;
     this.deps.paintYou();
-    // ◎ recentres on you (#328): the zero-state sheet lists the nearby stops, so the map no longer frames or dims them.
+    // ◎ recentres on you: the zero-state sheet lists the nearby stops, so the map no longer frames or dims them.
     if (result.status === 'ok') this.deps.centre(origin);
     const h = nearbyHint({ kind: 'results', result, accuracyM: this.accuracyNow }, this.deps.lang());
     this.showHint(null);

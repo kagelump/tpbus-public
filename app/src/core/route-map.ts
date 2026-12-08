@@ -1,4 +1,4 @@
-// Pure route-map model (issue #45).
+// Pure route-map model.
 // Route lines use a matching road shape when available and otherwise join the located stops.
 // Everything here is renderer-agnostic so the segment split, dashed-approximation choice, marker identity
 // and camera framing can be unit-tested without MapLibre or the DOM.
@@ -491,7 +491,7 @@ export function routeFrameStops(
 
 /**
  * Top-down fit of the chosen stops in the live padded band. Fewer than two located stops never fit (the caller keeps
- * the current camera and #50 owns the unavailable-coordinate fallback UI).
+ * the current camera and the caller owns the unavailable-coordinate fallback UI).
  */
 let fitFailureLogged = false;
 export function fitRouteCamera(

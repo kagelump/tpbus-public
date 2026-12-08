@@ -1,5 +1,5 @@
 /**
- * Live-bus product policy shared by every predictor (#543): how far the map may guess ahead, when a correction re-places a bus, and how
+ * Live-bus product policy shared by every predictor: how far the map may guess ahead, when a correction re-places a bus, and how
  * the next bus to a stop is picked. Public; the tuning of the production predictor stays in `core/predictor`.
  */
 

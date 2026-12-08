@@ -1,5 +1,5 @@
 // Small UI icons as inline SVG, sized by the font (1em) and coloured by `color`, in place of text glyphs (⋯ ◎ ✕) that a platform's
-// fonts may not have: the iOS 26.3 Simulator draws all three as the missing-glyph box (#451). The button around each one carries its
+// fonts may not have: the iOS 26.3 Simulator draws all three as the missing-glyph box. The button around each one carries its
 // accessible name; the icons themselves are hidden from screen readers unless given a label.
 
 const svg = (body: string, label?: string) =>

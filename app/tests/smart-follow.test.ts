@@ -164,7 +164,7 @@ describe('Smart Follow legs for a backend that fits natively (no projection)', (
   });
 });
 
-describe('Smart Follow off the route (#186)', () => {
+describe('Smart Follow off the route', () => {
   // a straight route north along lon 121.55; the bus is east of it by `m` metres, 500 m along
   const route = straight([0, 400, 800, 1200]);
   const east = (m: number): [number, number] => [121.55 + m / (111195 * Math.cos(25.0445 * (Math.PI / 180))), 25.04 + 500 / 111195];

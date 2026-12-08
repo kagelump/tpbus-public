@@ -282,7 +282,7 @@ export function planTileRetry(ev: RetryEvent, s: RetryState): RetryPlan {
 
 /** The protocol's loader: kept copy first, else download (with one index repair), keeping what it downloads.
  *  Upkeep of kept tiles (replacing an older release's copy, rewriting a last-used time) waits for `quiet`, so it never competes with
- *  the tiles launch is waiting for (#147). */
+ *  the tiles launch is waiting for. */
 export function makeTileLoader(
   index: TileIndex,
   store: TileStore | null,
@@ -367,7 +367,7 @@ export function makeTileLoader(
     }
   };
   /** Starts reading these kept tiles now (launch knows its view before the map asks for any): the map's requests then take the reads
-   *  already done instead of queueing them behind startup's busy main thread (#147). Reads are dropped `keepMs` after they finish. */
+   *  already done instead of queueing them behind startup's busy main thread. Reads are dropped `keepMs` after they finish. */
   const prefetch = (tiles: TileKey[], keepMs = 10_000) => {
     if (store) for (const t of tiles) read(tileKey(t), true, keepMs);
   };
@@ -387,7 +387,7 @@ export function openTileStore(): TileStore | null {
       r.onsuccess = () => res(r.result);
       r.onerror = () => rej(r.error);
     }));
-  open().catch(() => {}); // now, alongside the style, not on the first tile request (#147)
+  open().catch(() => {}); // now, alongside the style, not on the first tile request
   const req = <T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>) =>
     open().then(
       d =>

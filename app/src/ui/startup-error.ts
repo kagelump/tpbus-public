@@ -1,4 +1,4 @@
-// Cold start with no stop data (#262): the worker found no cache, could not read the bundled seed and could not reach the live feeds.
+// Cold start with no stop data: the worker found no cache, could not read the bundled seed and could not reach the live feeds.
 // Without stop data the app has nothing to show, so instead of a lasting splash or an empty map it says so, with a retry that runs
 // the data worker's init again (cache → seed → live). The rider can also just reconnect: going online retries on its own.
 import { tr, type Lang } from '../core/i18n';
