@@ -1496,7 +1496,6 @@ async function boot() {
   if (!PERF_SCENARIO) startLocation(); // a fix can centre the map now and rank the zero-state sheet
   // No cache, no readable seed and no network: say so with a retry instead of an empty map (#262). Resolves once an attempt loads.
   // The catalog is built when the first attempt has loaded (staticCatalog: loading → ready, or failed until a retry loads).
-  const tSet = nowMs();
   await loadWithRetry(staticCatalog.load(dataInit), {
     host: document.body,
     lang: () => uiLang(),
@@ -1505,6 +1504,7 @@ async function boot() {
   });
   const source = staticCatalog.state.get().source;
   tlog('boot: data.init returned', tBoot, { source });
+  const tSet = nowMs(); // the catalog's own build is timed by its `build` (the "  setIndex: …" lines)
   catalogChanged();
   tlog('setIndex', tSet);
   // Only now has this bundle shown it works: the map is up and the stop data loaded, parsed and reached the map. Confirming at map load

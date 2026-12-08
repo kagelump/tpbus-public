@@ -63,8 +63,9 @@ export class DataClient {
     });
   }
   /**
-   * The worker failed (an error event) or left an arrivals call unanswered for ARRIVALS_TIMEOUT_MS (#261): the app may restart it
-   * (StaticCatalog.restart). Called once per failure; the calls that were waiting have been rejected or timed out already.
+   * The worker left a call unanswered for ARRIVALS_TIMEOUT_MS (#261): it is stuck or dead, and the app may restart it
+   * (StaticCatalog.restart). Called on a later task, once per timeout, after the call has been rejected. An error event alone is not
+   * taken as death (a worker can throw and live on): it rejects the waiting calls as before, and a dead worker's next call times out.
    */
   onWorkerLost: (reason: string) => void = () => {};
   private w: DataWorkerPort;
@@ -86,7 +87,6 @@ export class DataClient {
       const error = new Error(`Data worker failed: ${e.message || 'unknown error'} (${e.filename}:${e.lineno}:${e.colno})`);
       console.error('[tpbus] ' + error.message);
       this.rejectPending(error);
-      this.onWorkerLost('error');
     };
     w.onmessage = e => {
       if (w !== this.w) return; // a replaced worker's late message
@@ -143,7 +143,7 @@ export class DataClient {
     this.rejectPending(new DataWorkerRestartedError(reason));
     this.reinit = null;
     if (!this.lastInit) return Promise.resolve(null);
-    const reinit = this.post<InitReply>(this.lastInit);
+    const reinit = this.post<InitReply>(this.lastInit, ARRIVALS_TIMEOUT_MS); // a fresh worker that never answers is not waited on forever
     this.reinit = reinit;
     const clear = () => {
       if (this.reinit === reinit) this.reinit = null;
@@ -173,7 +173,9 @@ export class DataClient {
         timer = setTimeout(() => {
           if (!this.pending.delete(id)) return;
           rej(new DataWorkerTimeoutError(msg.op, timeoutMs)); // a late reply finds no pending entry and is dropped
-          this.onWorkerLost(`${msg.op} timed out`); // a live worker answers within its transports' timeouts: this one is stuck or dead
+          // A live worker answers within its transports' timeouts: this one is stuck or dead. On a later task, so a restart whose re-init
+          // this was has finished settling first.
+          setTimeout(() => this.onWorkerLost(`${msg.op} timed out`), 0);
         }, timeoutMs);
       this.w.postMessage({ id, ...msg });
     });

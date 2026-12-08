@@ -64,6 +64,22 @@ describe('StaticCatalog', () => {
     expect(inits).toHaveLength(1);
   });
 
+  it('fails, not loading, when the loaded index cannot be built into a catalog', async () => {
+    const clock = new VirtualClock(0);
+    const catalog = new StaticCatalog({
+      init: async () => ({ index: idx(1), source: 'cache' }),
+      onIndex: () => {},
+      restartWorker: async () => null,
+      build: () => {
+        throw new Error('corrupt');
+      },
+      clock,
+      log: new MemoryLog(clock),
+    });
+    expect(String(await catalog.load().catch(e => e))).toContain('corrupt');
+    expect(catalog.state.get().status).toBe('failed');
+  });
+
   it('uses an init the page started, and fails until a retry loads (#262)', async () => {
     const { catalog, inits } = setup();
     const first = deferred<Init>();
@@ -96,7 +112,8 @@ describe('StaticCatalog', () => {
     const c = catalog.adopt(snap.generation)!;
     expect(c.index.builtAt).toBe(3);
     expect(catalog.latest.get()).toBeNull();
-    expect(catalog.state.get()).toMatchObject({ status: 'ready', generation: snap.generation, source: 'refresh' });
+    expect(catalog.state.get()).toMatchObject({ status: 'ready', source: 'refresh' });
+    expect(catalog.state.get().generation).toBeGreaterThan(snap.generation); // only grows, even for a snapshot offered during boot
   });
 
   describe('restart (#261)', () => {
@@ -108,7 +125,7 @@ describe('StaticCatalog', () => {
       return s;
     };
 
-    it('restarts the worker and offers its index only when it differs from the one in use', async () => {
+    it('restarts the worker and offers its index only when it is newer than the one in use', async () => {
       const { catalog, restarts, clock } = await ready();
       expect(catalog.restart('arrivals timed out')).toBe(true);
       expect(restarts[0]!.reason).toBe('arrivals timed out');
@@ -118,6 +135,11 @@ describe('StaticCatalog', () => {
       clock.advance(RESTART_MIN_INTERVAL_MS);
       expect(catalog.restart('error')).toBe(true);
       restarts[1]!.reply.resolve({ index: idx(5), source: 'cache' });
+      await flushMicrotasks();
+      expect(catalog.latest.get()?.index.builtAt).toBe(5);
+      clock.advance(RESTART_MIN_INTERVAL_MS);
+      expect(catalog.restart('error')).toBe(true);
+      restarts[2]!.reply.resolve({ index: idx(3), source: 'seed' }); // older than the waiting refresh: never goes back
       await flushMicrotasks();
       expect(catalog.latest.get()?.index.builtAt).toBe(5);
     });

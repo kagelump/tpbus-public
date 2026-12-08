@@ -190,16 +190,33 @@ describe('DataClient', () => {
       return { c, w };
     };
 
-    it('says the worker is lost on an error event and on an unanswered call', async () => {
+    it('says the worker is lost when a call goes unanswered (on a later task), not on an error event alone', async () => {
       const c = new DataClient(),
         w = FakeWorker.last;
       const lost: string[] = [];
       c.onWorkerLost = r => lost.push(r);
-      w.onerror?.({ message: 'boom', filename: 'worker.ts', lineno: 1, colno: 1 });
+      w.onerror?.({ message: 'boom', filename: 'worker.ts', lineno: 1, colno: 1 }); // a worker can throw and live on
       const late = c.arrivals(['x']).catch(e => e);
       vi.advanceTimersByTime(ARRIVALS_TIMEOUT_MS);
       expect(await late).toBeInstanceOf(DataWorkerTimeoutError);
-      expect(lost).toEqual(['error', 'arrivals timed out']);
+      expect(lost).toEqual([]);
+      vi.advanceTimersByTime(1);
+      expect(lost).toEqual(['arrivals timed out']);
+    });
+
+    it("a fresh worker that never answers its init is not waited on forever", async () => {
+      const { c } = await booted();
+      const lost: string[] = [];
+      c.onWorkerLost = r => lost.push(r);
+      const reinit = c.restart('arrivals timed out').catch(e => e);
+      const next = c.arrivals(['tpe:L2']).catch(e => e);
+      vi.advanceTimersByTime(ARRIVALS_TIMEOUT_MS);
+      expect(await reinit).toBeInstanceOf(DataWorkerTimeoutError);
+      await flush();
+      vi.advanceTimersByTime(1);
+      expect(lost).toEqual(['init timed out']); // the app may restart again
+      vi.advanceTimersByTime(ARRIVALS_TIMEOUT_MS); // the waiting call was posted after the failed init, and times out on its own
+      expect(await next).toBeInstanceOf(DataWorkerTimeoutError);
     });
 
     it('rejects the waiting calls at once, terminates the old worker and sends the last init to a new one', async () => {

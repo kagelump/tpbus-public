@@ -98,17 +98,17 @@ export class StaticCatalog {
     }
     const loading = attempt.then(
       ({ index, source }) => {
-        this.loading = null;
         const catalog = this.build(index);
+        this.loading = null;
         this.s.set({ status: 'ready', generation: ++this.generations, catalog, source, error: null });
         return catalog;
       },
-      (error: unknown) => {
-        this.loading = null;
-        this.s.set({ ...this.s.get(), status: 'failed', error });
-        throw error;
-      },
-    );
+    ).catch((error: unknown) => {
+      // the init failed, or its index could not be built into a catalog
+      this.loading = null;
+      this.s.set({ ...this.s.get(), status: 'failed', error });
+      throw error;
+    });
     this.loading = loading;
     return loading;
   }
@@ -118,7 +118,10 @@ export class StaticCatalog {
     return this.load();
   }
 
-  /** A refreshed index from the worker: kept as `latest` (a newer one supersedes it) until the app adopts it. */
+  /**
+   * A refreshed index from the worker: kept as `latest` (a newer one supersedes it) until the app adopts it. Its generation names it
+   * while it waits; adopting it gives the catalog a new one, so the catalog's generation only grows (a refresh can arrive during boot).
+   */
   offer(index: StaticIndex, source: string): CatalogSnapshot {
     const snapshot: CatalogSnapshot = { generation: ++this.generations, index, source };
     this.l.set(snapshot);
@@ -134,13 +137,14 @@ export class StaticCatalog {
     if (!snapshot || snapshot.generation !== generation || this.s.get().status !== 'ready') return null;
     const catalog = this.build(snapshot.index);
     this.l.set(null);
-    this.s.set({ status: 'ready', generation: snapshot.generation, catalog, source: snapshot.source, error: null });
+    this.s.set({ status: 'ready', generation: ++this.generations, catalog, source: snapshot.source, error: null });
     return catalog;
   }
 
   /**
-   * The data worker is dead or stuck (#261): replace it and load its index again. The new index is offered like a refresh when it was
-   * built at another time than the one in use (and than `latest`); the same data is not rebuilt. Spaced by RESTART_MIN_INTERVAL_MS and
+   * The data worker is dead or stuck (#261): replace it and load its index again. The new index is offered like a refresh only when it
+   * is newer than the one in use and than `latest` (a fresh worker may load an older seed than a refresh the page already has); the same
+   * data is not rebuilt. Spaced by RESTART_MIN_INTERVAL_MS and
    * capped at MAX_RESTARTS per session. Returns whether a restart started.
    */
   restart(reason: string): boolean {
@@ -160,9 +164,8 @@ export class StaticCatalog {
       .then(
         got => {
           if (!got) return;
-          const inUse = this.s.get().catalog?.index.builtAt,
-            pending = this.l.get()?.index.builtAt;
-          if (got.index.builtAt !== inUse && got.index.builtAt !== pending) this.offer(got.index, got.source);
+          const newest = Math.max(this.s.get().catalog?.index.builtAt ?? -Infinity, this.l.get()?.index.builtAt ?? -Infinity);
+          if (got.index.builtAt > newest) this.offer(got.index, got.source);
         },
         e => this.deps.log.line('data worker restart failed', undefined, { err: String(e).slice(0, 80) }),
       )
