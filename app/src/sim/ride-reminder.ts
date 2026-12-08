@@ -3,8 +3,8 @@
 // alert path can be tested end to end without a device: a headless test drives it directly, the browser flow drives it under the real UI
 // (`?fixture&ridesim` in dev builds), and the headless journey controller must pass the same scenario
 // (tests/fixtures/ride-reminder-sequence.json). It is not a web reminder: nothing here runs in production builds.
-import { Frame } from './geometry/frame';
-import { RideReminderMatcher, type RideMatch } from './ride-reminder-matcher';
+import { Frame } from '../core/geometry/frame';
+import { RideReminderMatcher, type RideMatch } from '../core/ride-reminder-matcher';
 import {
   RIDE_REMINDER_VERSION,
   type RideOperationResult,
@@ -14,7 +14,7 @@ import {
   type RideSessionConfig,
   type RideState,
   type RideStatus,
-} from './ride-reminder';
+} from '../core/ride-reminder';
 
 /** States in which a session still tracks toward the alert (RideReminderPolicy.activeStates). */
 const ACTIVE: ReadonlySet<RideState> = new Set(['acquiring', 'tracking', 'approaching', 'uncertain']);

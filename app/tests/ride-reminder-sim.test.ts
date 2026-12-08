@@ -6,7 +6,7 @@ import {
   type RideSessionConfig,
   type RideStatus,
 } from '../src/core/ride-reminder';
-import { SimulatedRideReminder, pointAlong, type SimulatedRideFix } from '../src/core/ride-reminder-sim';
+import { SimulatedRideReminder, pointAlong, type SimulatedRideFix } from '../src/sim/ride-reminder';
 import { Frame } from '../src/core/geometry/frame';
 import scenario from './fixtures/ride-reminder-sequence.json';
 

@@ -59,7 +59,8 @@ import { afterGesture, fabLook, followsYou, locateTap, userCamera, type MapMode 
 import { BOOT_EFFECTS, settingEffects, SettingsController, SettingsMenu, SettingsView, type SettingEffect } from './features/settings';
 import { createTelemetryPreview, renderTelemetryPreview, renderTelemetryQa } from './ui/telemetry-preview';
 import { createTelemetryQa } from './app/telemetry-qa';
-import { fixtureRideReminder, nativeRideReminder, RideReminderUi } from './ui/ride-reminder';
+import { nativeRideReminder, RideReminderUi } from './ui/ride-reminder';
+import { fixtureRideReminder } from './app/dev-ride-reminder';
 import { INLINE_PHASES, refreshStatusText, startDisplayRefresh } from './core/refresh';
 import { HomeStore, homeAlreadyOpen } from './core/home-store';
 import { SettingsStore, type Settings } from './core/settings';
