@@ -1,4 +1,4 @@
-// #136 route sheet detents (restored from the removed issue44-route-sheet-ui against the current sheet; the UX advisor's decision of
+// Route sheet detents (restored from the removed issue44-route-sheet-ui against the current sheet; the UX advisor's decision of
 // 2026-12-07 is in docs/architecture/migration-plan.md, row 2.5). What each detent shows, on a phone, a small phone and a phone on its
 // side: half has the header (‹, the route, ⇅), a list that scrolls by itself without moving the sheet or the map, and the truth line;
 // peek has the header, the pinned card for your stop (its ETA the same as its row's, or a loading / offline / no-ETA status) and the

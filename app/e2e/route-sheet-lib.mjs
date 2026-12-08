@@ -1,7 +1,7 @@
-// Shared setup for the route-sheet and route-map flows (#136, #137): open a route with or without a context stop, move the sheet between
+// Shared setup for the route-sheet and route-map flows: open a route with or without a context stop, move the sheet between
 // its detents and wait for it to rest, and read the list. Built on stop-journey-lib (the fixture, the stubbed live bus feed). Everything
 // here reads window.__tpbus state (the navigation frame, the sheet's p), `__tpbus.diagnostics` and the DOM; the map is read only through
-// the renderer-neutral `__tpbus.view` (ui/view-hook.ts), so the flows stay valid when AppMap is replaced (#241).
+// the renderer-neutral `__tpbus.view` (ui/view-hook.ts), so the flows stay valid when AppMap is replaced.
 import { ROUTE } from './stop-journey-lib.mjs';
 
 export { ROUTE };

@@ -609,7 +609,7 @@ public struct WireBridgeMessage: Codable, Equatable {
   public let command: WireCameraCommand?
   public let cancelCommandId: String?
   public let generation: Int?
-  /** `basemapPaints`: the map theme's colours for the style's own layers (src/renderers/native-theme-paints.ts, #446). */
+  /** `basemapPaints`: the map theme's colours for the style's own layers (src/renderers/native-theme-paints.ts). */
   public let paints: [WireLayerPaint]?
 }
 

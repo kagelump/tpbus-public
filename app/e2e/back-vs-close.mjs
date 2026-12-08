@@ -1,4 +1,4 @@
-// #52 Back vs Close (restored from issue43-route-mode for #136 / #385). Back reverses one destination and keeps the rest of the
+// #52 Back vs Close (restored from issue43-route-mode). Back reverses one destination and keeps the rest of the
 // exploration history; ✕ (and ⋯ → 收藏站牌) leaves to the map and clears it. Covers: map → stop → route → Back → Back to the same map
 // camera; Search → stop → ‹ back to the query and the hit; Stop → Stop ‹ (names the previous stop, restores its frame) vs ✕; a stop
 // reached from a route row: ✕ clears the route too; ⋯ → 收藏站牌 over an open stop; and system Back walking the history and then

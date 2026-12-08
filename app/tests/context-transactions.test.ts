@@ -10,7 +10,7 @@
 // implements them turns each `it.todo` into a test beside the code it drives and deletes it here.
 import { describe, it } from 'vitest';
 
-describe('#272 context transactions (pending until contract §19 is ratified)', () => {
+describe('context transactions (pending until contract §19 is ratified)', () => {
   describe('ordinary taps send small emphasis state, not the context again', () => {
     it.todo('selected-side switch: sends the emphasis channel only, in one transaction, with the same context epoch');
     it.todo('route open: sends route occurrences and route lines as their own channels; the stop catalog stays resident');

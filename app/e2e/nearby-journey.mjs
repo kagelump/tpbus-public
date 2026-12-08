@@ -1,10 +1,10 @@
-// Nearby journey (#6, restored from the removed issue6-flow for #140; gate for #333 step 5 and #375): the map is the nearby surface.
-// With a fake device location: launch asks nothing until ◎ (#343); ◎ asks once, ranks the nearby stops locally (the zero-state sheet),
+// Nearby journey (#6, restored from the removed issue6-flow): the map is the nearby surface.
+// With a fake device location: launch asks nothing until ◎; ◎ asks once, ranks the nearby stops locally (the zero-state sheet),
 // centres on you with the "you" dot and announces it, then follows the watch. A label tap opens the boarding side nearest you
 // (bestSideForUser); a dot tap opens its own side. Denied, unavailable and timed-out fixes show one dismissible hint card with
-// a search or retry path (failNearby); an invalid fix currently ends as "timed out" (#423). A ◎ superseded by opening a stop paints nothing. With permission already granted, launch takes a
-// fix on its own (#118, #131) and ◎ reuses it without asking again.
-// Assertions read window.__tpbus (location, nearbyOrigin, homeState, selLoc) and the DOM, not the map implementation (#391).
+// a search or retry path (failNearby); an invalid fix currently ends as "timed out". A ◎ superseded by opening a stop paints nothing. With permission already granted, launch takes a
+// fix on its own (#118) and ◎ reuses it without asking again.
+// Assertions read window.__tpbus (location, nearbyOrigin, homeState, selLoc) and the DOM, not the map implementation.
 //   npm run dev -- --host 127.0.0.1 --port 5199 --strictPort
 //   node e2e/nearby-journey.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
@@ -105,7 +105,7 @@ try {
   });
   assert.ok(target, 'the fixture has a multi-side place to test the nearest-side choice with');
 
-  // Launch asks nothing while permission is not decided (#343): no request, no dot, ◎ in its free mode.
+  // Launch asks nothing while permission is not decided: no request, no dot, ◎ in its free mode.
   assert.equal(await page.locator('#nearby').count(), 0, 'no nearby modal exists');
   assert.equal(await calls(page), 0, 'launch does not ask for location');
   assert.equal((await loc(page)).you, null);
@@ -145,7 +145,7 @@ try {
     `only stops within reach are listed (${ranked.map(d => d.toFixed(0))})`,
   );
 
-  // Framing: ◎ centres the map on you, north-up and close enough for stop names (#328); the "you" dot is where the fix is.
+  // Framing: ◎ centres the map on you, north-up and close enough for stop names; the "you" dot is where the fix is.
   const cam = await settled(page);
   assert.ok(metres({ lon: cam.center[0], lat: cam.center[1] }, target.origin) < 3, `the map centres on you (${cam.center})`);
   assert.ok(cam.zoom >= 16, `zoomed in to the nearby stops (${cam.zoom})`);
@@ -183,7 +183,7 @@ try {
   await page.locator('#closeplace').click();
   await page.close();
 
-  // ---- Denied, unavailable and timeout keep a clear manual-search or retry path on one hint card (the repeat wording never shows today: #422).
+  // ---- Denied, unavailable and timeout keep a clear manual-search or retry path on one hint card (the repeat wording never shows today).
   for (const [code, expected, action] of [
     [1, /未允許定位|Location was not allowed/, 'search'],
     [2, /無法取得位置|Could not get your location/, 'locate'],
@@ -216,7 +216,7 @@ try {
       await geo(p, 'reject', code);
       await p.locator('#maphint').waitFor();
       // The card comes back with the same path. (Its "the retry also failed" wording never shows from here: ◎ resets the repeat count
-      // before asking, see clearNearby; reported on #387 rather than pinned.)
+      // before asking, see clearNearby; reported rather than pinned.)
       assert.match(await p.locator('#maphinttext').innerText(), expected);
       assert.equal(await p.evaluate(() => document.activeElement?.id), 'maphintaction', 'a retry from the card keeps focus on it');
       // ✕ dismisses the card and leaves the map as it was.
@@ -228,7 +228,7 @@ try {
   }
 
   // ---- An unusable coordinate from the platform never ranks or paints: the tracker drops it (core/fix-policy), so ◎ keeps waiting
-  // for a usable fix. (It then ends on the 45 s watchdog as "timed out", not on the "invalid" card: reported on #387 rather than pinned.)
+  // for a usable fix. (It then ends on the 45 s watchdog as "timed out", not on the "invalid" card: reported rather than pinned.)
   const invalid = await makePage();
   await invalid.locator('#locate').click();
   await geo(invalid, 'resolve', { latitude: Number.NaN, longitude: 121.5 });

@@ -1,4 +1,4 @@
-// Native app regression gate (#444): the installed Capacitor app on an iOS Simulator and an Android emulator, driven through its
+// Native app regression gate: the installed Capacitor app on an iOS Simulator and an Android emulator, driven through its
 // accessibility tree by Maestro, on the bundled fixture data. See native-e2e/README.md.
 //   npm run native-e2e                                # build both apps, run every flow on every platform this machine has
 //   npm run native-e2e -- --platform ios --flows launch,stop-journey

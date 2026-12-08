@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import BusOverlay
 
-/// The shared wire fixtures (#392): what NativeRendererClient sends, as recorded by app/tests/renderer-wire-fixtures.test.ts, decoded with
+/// The shared wire fixtures: what NativeRendererClient sends, as recorded by app/tests/renderer-wire-fixtures.test.ts, decoded with
 /// the same Codable types and checks the plugin and controller use (TPBusRendererPlugin's JSONDecoder, SceneValidation). A payload change
 /// this decoder does not understand fails here. The Android JVM test (RendererWireFixtureTest.kt) reads the same files.
 final class WireFixtureTests: XCTestCase {

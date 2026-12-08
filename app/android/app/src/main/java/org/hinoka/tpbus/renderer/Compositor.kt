@@ -21,7 +21,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * Single-buffer composition (#242 Phase A). MapLibre renders into a private SurfaceTexture instead of
+ * Single-buffer composition (Phase A). MapLibre renders into a private SurfaceTexture instead of
  * presenting its own TextureView. One EGL thread latches each map buffer, reads the camera stamped on it
  * by [FrameStamp], asks the UI thread to draw [TransitOverlay] with exactly that camera into a second
  * (hardware Canvas) SurfaceTexture, then draws both into one output buffer and swaps once. Android can

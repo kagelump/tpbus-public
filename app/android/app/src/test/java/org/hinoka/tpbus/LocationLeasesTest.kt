@@ -10,7 +10,7 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * The start/stop lifecycle of the shared Android location service (#389): which providers are registered at what interval as
+ * The start/stop lifecycle of the shared Android location service: which providers are registered at what interval as
  * leases come and go, the compass, permission changes, a failed registration, a switched-off provider and `latest()`. The
  * service's pure rules are in [LocationServiceTest]; this drives [LocationLeases] through a fake device.
  */

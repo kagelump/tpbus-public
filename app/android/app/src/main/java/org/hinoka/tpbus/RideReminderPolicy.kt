@@ -1,7 +1,7 @@
 package org.hinoka.tpbus
 
 /**
- * The get-off reminder's decisions on Android, as pure functions (#390): which requests conflict with the session on hand, what a matcher
+ * The get-off reminder's decisions on Android, as pure functions: which requests conflict with the session on hand, what a matcher
  * result does to the status, how often location is sampled, when the alert goes out and what it says, how a session ends, and what a
  * relaunch does with a saved one. RideReminder.kt applies them; RideReminderPolicyTest.kt tests them on the JVM. The iOS counterpart is
  * RideReminderPolicy.swift, whose cases the tests mirror where the platforms agree.

@@ -385,7 +385,7 @@ describe('renderer bridge at production scale', () => {
     // 'ride-ahead step' ceiling below. Reopen the split (§19 C1-C3) on the thresholds in the migration plan's 3.8 row.
     // Baseline: every stop open, switch and close resends the empty `routes`; a route open or close resends the same highlights. Needs the
     // per-part context of contract §19 C1–C3 (pending ratification): the v1 wire replaces the context whole.
-    it.fails('#272: sends no channel the renderer already holds (dirty channels, not the whole context)', () => {
+    it.fails('sends no channel the renderer already holds (dirty channels, not the whole context)', () => {
       const same = measured(ACTIONS).filter(x => x.unchangedEmissions > 0);
       expect(same.map(x => [x.label, x.unchangedEmissions])).toEqual([]);
     });
@@ -402,28 +402,28 @@ describe('renderer bridge at production scale', () => {
 
     // Met (was two walks of every place in the city per stop open, one per side switch or close): the host indexes the places
     // by location id when they change and builds a selection from the index.
-    it("#272: builds a stop selection from the open place, without walking the city's place list", () => {
+    it("builds a stop selection from the open place, without walking the city's place list", () => {
       const walks = measured(SELECTION).filter(x => (x.counters.placesScanned ?? 0) > 0);
       expect(walks.map(x => [x.label, x.counters.placesScanned])).toEqual([]);
     });
 
     // Met (was 2 context transactions, 5 updates, per route open and per route close: setRouteMode's epoch advance and basemap
     // update flushed the context before setRoute changed it again). State parts now join the task's pending context transaction.
-    it('#272: commits the context once per route open or close', () => {
+    it('commits the context once per route open or close', () => {
       const over = measured(ROUTE_ACTIONS).filter(x => x.contextCommits > 1);
       expect(over.map(x => [x.label, x.contextCommits])).toEqual([]);
     });
 
-    it('#272: sends each route open or close, with its interaction policy and basemap, as one transaction', () => {
+    it('sends each route open or close, with its interaction policy and basemap, as one transaction', () => {
       expect(ROUTE_ACTIONS.map(k => [k, native.m[k]!.updates])).toEqual(ROUTE_ACTIONS.map(k => [k, 1]));
     });
 
-    it('#272: keeps every stop open, switch and close under 8 KiB on the bridge, with no catalog side', () => {
+    it('keeps every stop open, switch and close under 8 KiB on the bridge, with no catalog side', () => {
       const over = STOP_ACTIONS.map(k => native.m[k]!).filter(x => x.bytes > 8 * KIB || x.catalogSides > 0);
       expect(over.map(x => [x.label, x.bytes, x.catalogSides])).toEqual([]);
     });
 
-    it('#272: walks the place list only when the places change, never on a stop, route or language action', () => {
+    it('walks the place list only when the places change, never on a stop, route or language action', () => {
       const walks = Object.values(native.m).filter(x => x.label !== 'launch' && (x.counters.placesScanned ?? 0) > 0);
       expect(walks.map(x => [x.label, x.counters.placesScanned])).toEqual([]);
       expect(native.m['launch']!.counters.placeIndexBuilds).toBeGreaterThan(0);

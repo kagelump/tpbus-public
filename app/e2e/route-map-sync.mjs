@@ -1,4 +1,4 @@
-// #137 route map ↔ list (restored from the removed issue45-route-map-layers and issue46-route-sync, renderer-neutral; the UX advisor's
+// Route map ↔ list (restored from the removed issue45-route-map-layers and issue46-route-sync, renderer-neutral; the UX advisor's
 // decision of 2026-12-07 is in docs/architecture/migration-plan.md, row 2.5). The overlay the app asked for
 // (`__tpbus.diagnostics.view().routeScene()`) has one marker per stop of the list, your stop marked once, and the links of the shown
 // direction with the stretch before your stop set apart. A marker tap selects its occurrence and brings its row into the top third of the

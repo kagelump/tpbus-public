@@ -54,7 +54,7 @@ class TPBusRendererPlugin : Plugin() {
         }
         // Not in load() itself: Capacitor's Bridge.Builder loads the plugins inside `new Bridge(...)` and only then sets the bridge's
         // listener list (`setWebViewListeners`), replacing whatever a plugin added from load(). A listener added there is dropped, so a
-        // renderer crash reached no handler and Chromium aborted the whole app (#450). The builder finishes within this main-thread
+        // renderer crash reached no handler and Chromium aborted the whole app. The builder finishes within this main-thread
         // message; the next one adds the listener to the list that stays.
         bridge.executeOnMainThread {
             val listener = pageListener

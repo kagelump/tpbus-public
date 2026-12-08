@@ -1,4 +1,4 @@
-// #386 (gate for #333 step 4): the ⋯ menu, Experiments and About, driven as a person would (keyboard and taps) and checked through the
+// The ⋯ menu, Experiments and About, driven as a person would (keyboard and taps) and checked through the
 // DOM, window.__tpbus.screen/lang and the saved settings, not through the map. Covers: menu keyboard (open, ArrowDown/ArrowUp wrap, Escape
 // back to ⋯); Experiments (opens on Features, tab row and ArrowLeft/ArrowRight in dev builds, a switch changes the dialog, ⋯ and the
 // saved setting, the 3D switch waits for live buses, Escape returns focus to ⋯, saved across reload); About's hidden version taps (the

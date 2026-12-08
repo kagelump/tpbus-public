@@ -1,4 +1,4 @@
-// Issue #167 (web view memory): the wiring the unit tests cannot reach.
+// Web view memory: the wiring the unit tests cannot reach.
 // 1. Opening a stop draws its lanes from the per-stop shard files (geo/lanes/<n>.json), never the whole lanes bundle.
 // 2. A background stop-data refresh releases the replaced index, including after a route view created the bus predictor
 //    (which used to keep it until buses next started), and search still works on the new index.

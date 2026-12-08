@@ -1,4 +1,4 @@
-// What a browser-flow run reports (#543): each flow's status, honestly. A flow that failed and then passed on a retry (`run.mjs
+// What a browser-flow run reports: each flow's status, honestly. A flow that failed and then passed on a retry (`run.mjs
 // --retries=N`) is FLAKY, never a plain pass: it is listed apart, and it does not fail the run. One that failed every attempt fails it.
 // A check that cannot run where the flow runs (no network for live tiles, data this checkout lacks) is never a silent pass either: the
 // flow prints `not-run: <reason>` for it and goes on, and is PARTIAL; a flow none of whose checks can run prints the line and exits

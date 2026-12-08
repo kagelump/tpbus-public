@@ -1,8 +1,8 @@
-// Run through e2e/run.mjs under ?fixture&ridesim (#390). The get-off reminder's alert path end to end in the real UI: the bell starts a
+// Run through e2e/run.mjs under ?fixture&ridesim. The get-off reminder's alert path end to end in the real UI: the bell starts a
 // session on the simulated runtime (src/core/ride-reminder-sim.ts: the reference matcher plus the native shells' decisions), fixes along
 // the route move it through the stop sequence, End and Undo go through the journey bar, the alert shows "Get off next", and nothing comes
 // after it. The steps and the expected statuses are tests/fixtures/ride-reminder-sequence.json, which tests/ride-reminder-sim.test.ts runs
-// headless and the headless journey controller of #367 must pass too; this flow adds what the UI shows at each step.
+// headless and the headless journey controller must pass too; this flow adds what the UI shows at each step.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright-core';

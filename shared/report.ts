@@ -26,13 +26,13 @@ export interface ReportInput {
   diagnostics?: ReportSnapshot;
   attachment?: { type: 'image/png' | 'image/jpeg'; base64: string };
   lineContinuation?: true;
-  /** The app's installation ID (#502), sent with diagnostics so LINE support can see this app's earlier reports. */
+  /** The app's installation ID, sent with diagnostics so LINE support can see this app's earlier reports. */
   installationId?: string;
 }
 export const installationIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 export const lineHandoffVersion = 'receipt-v1';
 export const lineHandoffSuffix = '/line-handoff';
-/** Withdraws an installation's link to its reports (#432): switch off or installation-ID reset. */
+/** Withdraws an installation's link to its reports: switch off or installation-ID reset. */
 export const installationRevokeSuffix = '/installation-revoke';
 export const legacyLineCodePattern = /^handoff:[\w-]{43}$/;
 export const receiptLineCodePattern = /^handoff:receipt:[\w-]{43}$/;

@@ -329,7 +329,7 @@ export const android = {
         ws.onclose = settle;
         ws.onerror = settle;
       });
-      // The crash must be real: the app died with it (#450), or the app lives on with a new page in a new renderer.
+      // The crash must be real: the app died with it, or the app lives on with a new page in a new renderer.
       const end = Date.now() + 20_000;
       for (;;) {
         await pause(1000);

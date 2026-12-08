@@ -1,4 +1,4 @@
-// Restored for #137 / #384. Run through e2e/run.mjs, or: CHROME=... node e2e/route-fallbacks.mjs http://127.0.0.1:5358/
+// Restored from a removed flow. Run through e2e/run.mjs, or: CHROME=... node e2e/route-fallbacks.mjs http://127.0.0.1:5358/
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 
@@ -16,7 +16,7 @@ const errors = [];
 page.on('pageerror', e => errors.push(String(e)));
 const sheet = page.locator('#route-sheet');
 const rows = sheet.locator('.rd-stop');
-// The route overlay the app last asked the map for (renderer-neutral, #391): its links, solid and dashed, and its stop markers.
+// The route overlay the app last asked the map for (renderer-neutral): its links, solid and dashed, and its stop markers.
 const routeOverlay = () =>
   page.evaluate(() => {
     const scene = window.__tpbus.view.routeScene();
@@ -148,7 +148,7 @@ try {
   assert.equal(await rows.count(), 59);
   await rows.first().click();
   assert.equal(await rows.first().getAttribute('aria-expanded'), 'true');
-  // #265 (PR #402): the failure note says arrival times could not be updated (nothing was fetched yet) and counts down to the poller's
+  // The failure note says arrival times could not be updated (nothing was fetched yet) and counts down to the poller's
   // automatic retry; the Retry button inside the backoff does not fetch early, it only leaves the countdown (retry-scheduled).
   const fallback = sheet.locator('.rd-fallback');
   const countdown = fallback.locator('.rd-retry-countdown');

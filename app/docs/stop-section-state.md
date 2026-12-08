@@ -1,8 +1,8 @@
 # Stop view section: the `main.ts` state it owns and the state it only reads
 
-Living. The precondition #333 sets for its step 3 (Stop view), recorded for the #385 test gate: before the stop view moves out of
+Living. The precondition the modularization plan sets for its step 3 (Stop view), recorded for the stop-view test gate: before the stop view moves out of
 `src/main.ts`, write down which top-level state that code owns and which it only reads. The extracted module gets an explicit dependency
-interface for what it reads; what it owns moves with it. The ride section's equivalent (#384) is
+interface for what it reads; what it owns moves with it. The ride section's equivalent is
 [ride-section-state.md](ride-section-state.md).
 
 Measured on `main` at `b400082b` (2026-12-03). The section is `main.ts` lines 1282–3141, from `// ---- stop view` to just before
@@ -10,13 +10,13 @@ Measured on `main` at `b400082b` (2026-12-03). The section is `main.ts` lines 12
 the range against the rest of the file), then a read of each write site (several apparent writes outside are local `const`/`let`s that
 shadow the name: `result` in nearby/route code, `place` in `routeDirectionContext`, `poller` in the route arrival poll).
 
-`hits`, named in #333, is no longer a `main.ts` global: the search results moved to `ui/search-controller.ts` (#333 step 1).
+`hits`, named in the plan, is no longer a `main.ts` global: the search results moved to `ui/search-controller.ts` (step 1).
 
 **The range is not only the stop view.** About a third of it is navigation and route-mode plumbing that sits here for history:
 `syncCurrentFrame`, `applyNavigationFrame`, `applyMapFrame`, `applySearchFrame`, `goBack`, `reopenSearchOverlay`, the sheet height
 helpers for routes (`routePeekPx` … `routeFullPx`), the route list reveal/restore helpers (`revealPendingRouteEntry`,
 `restorePendingRouteAtExpand`, `scrollRouteOccurrenceIntoView`, …), `updateRouteRecenter` / `updateRouteCaption`, and the live bus feeds
-(`startBuses`, `stopBuses`, `startBusPoller`, `syncJourneyFeed`, `BUS_FEEDS`). Navigation stays in `main.ts` (#333); the route helpers
+(`startBuses`, `stopBuses`, `startBusPoller`, `syncJourneyFeed`, `BUS_FEEDS`). Navigation stays in `main.ts`; the route helpers
 belong with the ride/route extraction (see the ride page's table); the bus feeds are a section of their own (below).
 
 ## Owned: moves with the stop view
@@ -39,7 +39,7 @@ Written only inside the section, or written outside it only through calls the mo
 
 | State | Read for | Notes |
 | --- | --- | --- |
-| `nav`, `screen` | Which destination is current; the stop frame's camera, detent, scroll and focus key | **Navigation stays in `main.ts`** (#333). The section writes both today (`nav` 12 times through `pushFrame` / `replaceCurrent` / `closeToMap` / `back`, `screen` in `applyStopFrame` / `applyMapFrame` / `applySearchFrame` / `closePlaceNow`): `selectPlace`, `closePlace`, `goBack` become callbacks into navigation (`navigate(frame)`, `closeToMap(camera)`, `back()`), not shared writes |
+| `nav`, `screen` | Which destination is current; the stop frame's camera, detent, scroll and focus key | **Navigation stays in `main.ts`**. The section writes both today (`nav` 12 times through `pushFrame` / `replaceCurrent` / `closeToMap` / `back`, `screen` in `applyStopFrame` / `applyMapFrame` / `applySearchFrame` / `closePlaceNow`): `selectPlace`, `closePlace`, `goBack` become callbacks into navigation (`navigate(frame)`, `closeToMap(camera)`, `back()`), not shared writes |
 | `route` | Whether a route is over the stop; clearing it when a stop frame applies | A projection of `nav.current` owned by route mode. `applyStopFrame` sets `route = null`: becomes the navigation callback's job |
 | `routeEpoch` | Stale-callback guard shared by stop, route and ride transitions | Written in the section (`applyStopFrame` / `applyMapFrame`) and by route entry (~5169). One epoch per navigation transition: owned by navigation, passed in |
 | `index`, `places`, `placeById`, `locToPlace` | Stop names, sides, routes per side | Owned by `StaticCatalog` (step 4.4); a refreshed index reaches the stop view only when no stop is open (the adoption gate, `router.idle()`) |
@@ -59,7 +59,7 @@ state (`busPollers`, `busViewKey`, `busView`, `busUnsub`, `busesPending`, `predi
 Experiments switch alike. Only `ride`-section code writes `busViewKey` from outside (~5203). Extract them as one bus-feed module with
 `start(scope)` / `stop()` and a predictor getter, before or with the stop view; do not split them between the stop and ride modules.
 
-## Tests that pin this section (the #385 gate)
+## Tests that pin this section (the stop-view gate)
 
 - Keyboard: `e2e/keyboard-journey.mjs` (search → side → arrivals → route → stop → ☆ → ✕ → ⋯ 收藏站牌 → ⋯ menu / About / language → ◎ hint,
   44 px targets, 320 px and 200% reflow, both languages), `e2e/focus-loss.mjs`.

@@ -4,7 +4,7 @@
 //   node scripts/measure-session-load.mjs http://127.0.0.1:5180/ [--out s.json] [--scale 1]
 // Phases: launch -> stop view (5 min) at a stop both cities serve -> a route (2 min) -> live buses on (3 min) -> 10 pan/zoom gestures.
 // --scale 0.2 shortens every timed phase (for a quick check). The warm run reuses the cold run's profile (IndexedDB tiles + index,
-// HTTP cache). Limits: desktop Chromium, not WKWebView or MapLibre Native (iOS, #240); Chromium's HTTP cache is not WKWebView's.
+// HTTP cache). Limits: desktop Chromium, not WKWebView or MapLibre Native (iOS); Chromium's HTTP cache is not WKWebView's.
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 import os from 'node:os';
