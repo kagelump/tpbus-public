@@ -86,13 +86,15 @@ try {
         .join(' ');
       out.markers = document.querySelectorAll('.maplibregl-marker').length;
       out.stopDots = m.queryRenderedFeatures({ layers: ['stop-dot'] }).length;
-      // the adapter's and the stop layer's shadow copies must say what the map holds, or the next change is skipped
+      // the adapter's and the stop layer's shadow copies must say what the map holds, or the next change is skipped (MapAdapter's own;
+      // on a renderer host the next change after the rebuild is the check)
       const g = m.getGlobalState();
-      out.shadows = JSON.stringify({
-        stylized: a.last.stylized === g.stylized,
-        markers: a.stops.markersV === g.markers,
-        applied: [...a.stops.applied.entries()].every(([lid, s]) => (m.getFeatureState({ source: 'stops', id: lid }).ctx ?? 0) === s.ctx),
-      });
+      if (a.last && a.stops)
+        out.shadows = JSON.stringify({
+          stylized: a.last.stylized === g.stylized,
+          markers: a.stops.markersV === g.markers,
+          applied: [...a.stops.applied.entries()].every(([lid, s]) => (m.getFeatureState({ source: 'stops', id: lid }).ctx ?? 0) === s.ctx),
+        });
       return out;
     });
 

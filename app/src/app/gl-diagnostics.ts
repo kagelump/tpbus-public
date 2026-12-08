@@ -3,14 +3,13 @@
 // `cameraAnimating()` silently false (flows would then pass without checking the tween). Step 3.7 moves them to the GL JS backend's diagnostics.
 import type { ScenePaintDiag, SignalFeatureDiag } from './diagnostics';
 
-/** The fields of the web map read in place (private in MapAdapter, StopLayer and SignalLayer). */
+/** The fields of the web map read in place (private in MapAdapter, its GlScene, StopLayer and SignalLayer). */
 interface GlAdapterParts {
   appCamera?: { moving?: boolean };
   map?: unknown;
   last?: { stylized: number; labels: number };
-  stops?: { markersV?: number } | null;
-  buildingLayer?: string;
-  labelLayers?: readonly string[];
+  /** MapAdapter's drawing (backends/gl-js/gl-scene.ts), null until its map is built. */
+  gl?: { stops?: { markersV?: number } | null; buildingLayer?: string; labelLayers?: readonly string[] } | null;
   signals?: { dirLive?: (t: number) => { features: SignalFeatureDiag[] }; now(): number } | null;
 }
 
@@ -27,14 +26,15 @@ export function glDiagnosticReads(adapter: () => object, hosted: () => boolean):
   return {
     cameraAnimating: () => !!parts().appCamera?.moving,
     scenePaint: () => {
-      const a = parts();
-      if (hosted() || !a.map || !a.last || !a.stops || a.buildingLayer === undefined || !a.labelLayers) return null;
+      const a = parts(),
+        g = a.gl;
+      if (hosted() || !a.map || !a.last || !g?.stops || g.buildingLayer === undefined || !g.labelLayers) return null;
       return {
         stylized: a.last.stylized,
         labels: a.last.labels,
-        markers: a.stops.markersV ?? -1,
-        buildingLayer: a.buildingLayer,
-        labelLayers: a.labelLayers, // read-only: the same array every frame, not a copy
+        markers: g.stops.markersV ?? -1,
+        buildingLayer: g.buildingLayer,
+        labelLayers: g.labelLayers, // read-only: the same array every frame, not a copy
       };
     },
     signalFeatures: () => {

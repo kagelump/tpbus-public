@@ -57,121 +57,57 @@ describe('GlJsRenderer basemap status and tap ordering', () => {
   });
 });
 
-describe('GlJsRenderer retained transit sources', () => {
-  it('keeps the 12,000-side catalog through selection, unrelated updates, and replay', async () => {
+describe('GlJsRenderer hands the driver the scene parts that changed', () => {
+  const route = {
+    id: 'line0',
+    routeId: 'tpe:R688',
+    direction: 0 as const,
+    points: [
+      [121.5, 25.04],
+      [121.52, 25.06],
+    ] as const,
+    approximate: false,
+  };
+
+  it('every part at start, then only the parts a transaction replaces, and the snapshot on resume', async () => {
     const mock = createMockGlDriver(taipeiCamera);
     const renderer = new GlJsRenderer(mock.driver);
-    const stops: StopPresentation[] = Array.from({ length: 12_000 }, (_, i) => ({
-      placeId: `p${Math.floor(i / 2)}`,
-      locationId: `l${i}`,
-      coordinate: [121.5 + i * 0.000001, 25.04],
-      label: '市政府',
-      secondaryLabel: 'City Hall',
-      weight: 10,
-      role: 'context',
-    }));
-    const context: TransitContext = {
-      ...emptyScene.context,
-      stops,
-      routes: [
-        {
-          id: 'line0',
-          routeId: 'tpe:R688',
-          direction: 0,
-          points: [
-            [121.5, 25.04],
-            [121.52, 25.06],
-          ],
-          approximate: false,
-        },
-      ],
-    };
+    const stops: StopPresentation[] = [{ placeId: 'p0', locationId: 'l0', coordinate: [121.5, 25.04], label: '市政府', role: 'context' }];
+    const context: TransitContext = { ...emptyScene.context, stops, routes: [route] };
     const initialScene = { ...emptyScene, context };
     await renderer.initialize({ generation: 1, initialCamera: taipeiCamera, initialScene });
-    expect(mock.sourceWrites.splice(0)).toEqual([
-      ['tpbus-stops', 12000],
-      ['tpbus-stops-active', 0],
-      ['tpbus-routes', 1],
-    ]);
-    const base = mock.sources.get('tpbus-stops');
+    expect(mock.draws.splice(0).map(d => d[0])).toEqual(['basemap', 'profile', 'viewport', 'context', 'location']);
 
-    const selection: TransitContext = {
-      ...context,
-      stops: stops.map((s, i) => (i < 2 ? { ...s, role: i === 0 ? 'focused' : 'relevant', selected: i === 0, colorIndex: i } : { ...s })),
-    };
+    const selection: TransitContext = { ...context, stops: [{ ...stops[0]!, role: 'focused', selected: true, colorIndex: 0 }] };
     renderer.update({ generation: 1, revision: 1, replace: { context: selection } });
-    expect(mock.sourceWrites.splice(0)).toEqual([['tpbus-stops-active', 2]]);
-    expect(mock.sources.get('tpbus-stops')).toBe(base);
-    expect(mock.stopStyles.at(-1)).toEqual({ ids: ['l0', 'l1'], dim: true });
-    expect(mock.sources.get('tpbus-stops-active')?.features[0]?.properties).toMatchObject({
-      selected: true,
-      locationId: 'l0',
-      colorIndex: 0,
-    });
+    expect(mock.draws.splice(0)).toEqual([['context', selection]]);
 
-    renderer.update({
-      generation: 1,
-      revision: 2,
-      replace: {
-        location: { source: 'device', visibility: 'visible', coordinate: [121.51, 25.05] },
-        signals: {
-          heads: [
-            { id: 'sig0', coordinate: [121.5, 25.04], bearingDeg: 80, phases: [{ state: 'green', validUntilEpochMs: BASE_EPOCH_MS }] },
-          ],
-        },
-        fleet: taipeiFleet(1),
-      },
-    });
-    renderer.update({ generation: 1, revision: 3, replace: { context: structuredClone(selection) } });
+    const location = { source: 'device' as const, visibility: 'visible' as const, coordinate: [121.51, 25.05] as const };
+    renderer.update({ generation: 1, revision: 2, replace: { location, fleet: taipeiFleet(1) } });
+    expect(mock.draws.splice(0)).toEqual([['location', location]]); // the fleet is not a drawn part (GL keeps its bus layer)
+
+    const low = { ...emptyScene.profile, power: 'low' as const };
+    renderer.update({ generation: 1, revision: 3, replace: { profile: low, basemap: { ...emptyScene.basemap, language: 'en' } } });
+    expect(mock.draws.splice(0).map(d => d[0])).toEqual(['basemap', 'profile']);
+
     await renderer.suspend();
-    await renderer.resume({ revision: 3, snapshot: { ...initialScene, context: structuredClone(selection) } });
-    expect(mock.sourceWrites.splice(0)).toEqual([]);
-    expect(mock.stopStyles).toHaveLength(2);
-
-    const routeStop: StopPresentation = { ...stops[0]!, routeOccurrence: { routeId: 'tpe:R688', direction: 0, occurrence: 3 } };
-    renderer.update({ generation: 1, revision: 4, replace: { context: { ...selection, stops: [...selection.stops, routeStop] } } });
-    expect(mock.sourceWrites.splice(0)).toEqual([['tpbus-stops-active', 3]]);
-    expect(mock.stopStyles).toHaveLength(2); // a route stop occurrence does not suppress the place side
-    renderer.update({ generation: 1, revision: 5, replace: { context: { ...context, routes: [] } } });
-    expect(mock.sourceWrites.splice(0)).toEqual([
-      ['tpbus-stops-active', 0],
-      ['tpbus-routes', 0],
-    ]);
-    expect(mock.stopStyles.at(-1)).toEqual({ ids: [], dim: false });
-
-    const refreshed = [{ ...stops[0]!, label: '市政府（新）' }, ...stops.slice(1)];
-    renderer.update({ generation: 1, revision: 6, replace: { context: { ...context, stops: refreshed, routes: [] } } });
-    expect(mock.sourceWrites.splice(0)).toEqual([['tpbus-stops', 12000]]);
-    expect(mock.sources.get('tpbus-stops')?.features[0]?.properties?.label).toEqual('市政府（新）');
+    await renderer.resume({ revision: 4, snapshot: { ...initialScene, context: selection } });
+    expect(mock.draws.splice(0).map(d => d[0])).toEqual(['basemap', 'profile', 'location']); // the context and viewport are the same objects
   });
 
-  it('applies an inline route only after the rest of the scene passes validation', async () => {
+  it('draws an inline route only after the rest of the scene passes validation', async () => {
     const mock = createMockGlDriver(taipeiCamera);
     const renderer = new GlJsRenderer(mock.driver);
     const events: RendererEvent[] = [];
     renderer.subscribe(e => events.push(e));
     await renderer.initialize({ generation: 5, initialCamera: taipeiCamera, initialScene: emptyScene });
-    mock.sourceWrites.length = 0;
-    const context: TransitContext = {
-      ...emptyScene.context,
-      routes: [
-        {
-          id: 'line0',
-          routeId: 'tpe:R688',
-          direction: 0,
-          points: [
-            [121.5, 25.04],
-            [121.52, 25.06],
-          ],
-          approximate: false,
-        },
-      ],
-    };
+    mock.draws.length = 0;
+    const context: TransitContext = { ...emptyScene.context, routes: [route] };
     const fleet = taipeiFleet(5);
     renderer.update({ generation: 4, revision: 1, replace: { context } });
     renderer.update({ generation: 5, revision: 1, replace: { context, fleet: { tracks: fleet.tracks } } });
     expect(events.at(-1)).toMatchObject({ kind: 'sceneRejected', reason: 'missingPath', recoverable: true });
-    expect(mock.sourceWrites).toEqual([]);
+    expect(mock.draws).toEqual([]);
     renderer.update({
       generation: 5,
       revision: 2,
@@ -179,11 +115,9 @@ describe('GlJsRenderer retained transit sources', () => {
     });
     expect(events.at(-1)).toMatchObject({ kind: 'sceneRejected', reason: 'invalidPayload', recoverable: false });
     expect(renderer.cachedPathIds()).toEqual([]);
-    expect(mock.sourceWrites).toEqual([]);
+    expect(mock.draws).toEqual([]);
     renderer.update({ generation: 5, revision: 3, replace: { context, fleet } });
-    expect(mock.sourceWrites).toEqual([['tpbus-routes', 1]]);
+    expect(mock.contexts()).toEqual([context]);
     expect(events.at(-1)).toMatchObject({ kind: 'sceneApplied', revision: 3 });
-    await renderer.initialize({ generation: 6, initialCamera: taipeiCamera, initialScene: emptyScene });
-    expect(mock.sources.get('tpbus-routes')?.features).toEqual([]);
   });
 });

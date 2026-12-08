@@ -19,10 +19,24 @@ import { FOV_DEG } from '../../core/fit';
 import { routeStopHitTestable } from '../../core/route-map';
 import type { Camera } from '../../core/scene';
 import type { CameraMove, CameraOutcome } from '../../presentation/camera-director';
-import type { CameraAxes, CameraAxis, HitTarget, InteractionPolicy, Insets } from '../../renderer-api';
+import type {
+  BasemapState,
+  CameraAxes,
+  CameraAxis,
+  HitTarget,
+  InteractionPolicy,
+  Insets,
+  LocationPresentation,
+  RenderProfile,
+  TransitContext,
+  Viewport,
+} from '../../renderer-api';
 // The contract's discrete tilt as MapLibre's pitch, both ways: the native host's own conversion, so both hosts agree.
 import { toAxes, toCamera } from '../../renderer-host/camera-driver';
-import type { GlMapDriver } from '../../renderers/gl-js-renderer';
+import type { GlMapDriver, GlSceneDrawing } from '../../renderers/gl-js-renderer';
+
+/** What draws the scene's parts on the driver's map. */
+export type SceneSink = GlSceneDrawing;
 import { projectTapPosition, type AppMap } from '../../ui/map-api';
 import type { MarkerCtor } from './map-kit';
 import type * as maplibregl from 'maplibre-gl';
@@ -549,7 +563,23 @@ export class MapLibreDriver implements GlMapDriver {
       else this.actOnTap(e.originalEvent, act);
     };
     this.map.on('click', onClick);
-    return () => this.map.off('click', onClick);
+    this.taps.add(cb);
+    return () => {
+      this.map.off('click', onClick);
+      this.taps.delete(cb);
+    };
+  }
+
+  /** The `onTap` listeners. */
+  private taps = new Set<(point: { x: number; y: number }, coord: [number, number], hits: HitTarget[]) => void>();
+
+  /**
+   * A tap on something drawn over the map that takes its own clicks (a DOM pill): to `onTap`'s listeners at once, with its targets, as a
+   * map tap would be (the caller waits out a double tap first, `actOnTap`). `point` in the map's own coordinates.
+   */
+  tapAt(point: { x: number; y: number }, hits: HitTarget[]): void {
+    const coord = this.unproject(point);
+    for (const cb of [...this.taps]) cb(point, coord, hits);
   }
 
   // -- the base map and frames --
@@ -586,18 +616,26 @@ export class MapLibreDriver implements GlMapDriver {
     return () => this.map.off('render', cb);
   }
 
-  // -- drawing (step 3.6b draws the scene) --
+  // -- drawing (step 3.6b) --
 
-  /** A GeoJSON source's data: written, or the source added with it. Nothing while the style is being rebuilt. */
-  setSourceData(sourceId: string, fc: GeoJSON.FeatureCollection): void {
-    if (!this.writable(this.map)) return;
-    const source = this.map.getSource<maplibregl.GeoJSONSource>(sourceId);
-    if (source) source.setData(fc);
-    else this.map.addSource(sourceId, { type: 'geojson', data: fc });
+  /** What draws the scene on this map (backends/gl-js/gl-scene-feed.ts); none: the driver draws nothing (MapAdapter draws its own). */
+  scene: SceneSink | null = null;
+
+  drawContext(context: TransitContext): void {
+    this.scene?.drawContext(context);
   }
-
-  /** The stop layers step 3.6b adds read the emphasis; nothing draws it yet. */
-  setStopEmphasis(_activeLocationIds: readonly string[], _dim: boolean): void {}
+  setViewport(viewport: Viewport): void {
+    this.scene?.setViewport(viewport);
+  }
+  setLocation(location: LocationPresentation): void {
+    this.scene?.setLocation(location);
+  }
+  setBasemap(basemap: BasemapState): void {
+    this.scene?.setBasemap(basemap);
+  }
+  setProfile(profile: RenderProfile): void {
+    this.scene?.setProfile(profile);
+  }
 
   /** Whether the map shows at all (the scene profile's visibility). */
   setVisible(visible: boolean): void {

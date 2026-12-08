@@ -1,0 +1,247 @@
+// @vitest-environment happy-dom
+// GlJsRenderer's scene on GL JS (step 3.6b): the wire's transit context as GlScene's channels (backends/gl-js/wire-context.ts), and each
+// scene part a GlSceneFeed hands GlScene (backends/gl-js/gl-scene-feed.ts) drawn on a fake MapLibre map: the city's stops, the route,
+// the side pills and the ride's line; the viewport's room for the labels; the "you" dot; the base map's themes and language; the low-power
+// profile; the pills' taps.
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MapLibreDriver } from '../src/backends/gl-js/gl-map-driver';
+import { GlSceneFeed, placesOf } from '../src/backends/gl-js/gl-scene-feed';
+import { WireContext, wireLaneHeadings, wireRoute, wireStopStates } from '../src/backends/gl-js/wire-context';
+import type {
+  HitTarget,
+  MapCallout,
+  RenderProfile,
+  RouteGeometry,
+  SemanticHighlight,
+  StopPresentation,
+  TransitContext,
+} from '../src/renderer-api';
+import { fakeGlScene } from './fixtures/fake-gl-scene';
+
+const side = (placeId: string, locationId: string, o: Partial<StopPresentation> = {}): StopPresentation => ({
+  placeId,
+  locationId,
+  coordinate: [121.5 + Number(locationId.slice(1)) * 1e-3, 25.05],
+  label: `${placeId} name`,
+  role: 'context',
+  ...o,
+});
+const routeStop = (locationId: string, direction: 0 | 1, occurrence: number): StopPresentation =>
+  side(`p${locationId}`, locationId, { role: 'relevant', routeOccurrence: { routeId: 'r1', direction, occurrence } });
+const line = (id: string, o: Partial<RouteGeometry> = {}): RouteGeometry => ({
+  id,
+  routeId: 'r1',
+  direction: 0,
+  points: [
+    [121.5, 25.05],
+    [121.51, 25.05],
+  ],
+  approximate: false,
+  ...o,
+});
+const lane = (id: string, towardStart = false): SemanticHighlight => ({
+  id,
+  kind: 'lane',
+  points: [
+    [121.5, 25.05],
+    [121.501, 25.05],
+    [121.502, 25.05],
+    [121.503, 25.05],
+  ],
+  towardStart,
+});
+const context = (o: Partial<TransitContext> = {}): TransitContext => ({ routes: [], stops: [], highlights: [], ...o });
+
+describe('wire-context: the transit context as GlScene channels', () => {
+  it("a route's terminals are its direction's first and last markers, the other direction's markers its loop markers", () => {
+    const stops = [routeStop('l1', 0, 1), routeStop('l2', 0, 2), routeStop('l3', 0, 3), routeStop('l4', 1, 1)];
+    const r = wireRoute([line('a'), line('b', { branch: true, approximate: true })], stops)!;
+    expect([...r.terminals]).toEqual(['0:1:l1', '0:3:l3']);
+    expect([...r.loops]).toEqual(['1:1:l4']);
+    expect([...r.branches]).toEqual(['b']);
+    expect(r.routeOrder).toEqual(['a', 'b']);
+    expect(r.approximate).toBe(true);
+    expect(wireRoute([], [])).toBeNull();
+  });
+
+  it('dot contexts: the open place with a side selected, else the sheet’s highlights (the card in view glows)', () => {
+    const open = wireStopStates([
+      side('p1', 'l1', { colorIndex: 0, selected: true }),
+      side('p1', 'l2', { colorIndex: 1 }),
+      side('p2', 'l3', { colorIndex: 2 }), // another place's side: not the open place's
+    ]);
+    expect(open.openPid).toBe('p1');
+    expect([...open.states].map(([l, s]) => [l, s.ctx])).toEqual([
+      ['l1', 6],
+      ['l2', 5],
+    ]);
+    const marks = wireStopStates([side('p1', 'l1', { colorIndex: 0, glow: true }), side('p2', 'l2', { colorIndex: 1 })]);
+    expect(marks.activePid).toBe('p1');
+    expect([...marks.starredPids]).toEqual(['p2']);
+    expect([...marks.states.values()].map(s => s.ctx)).toEqual([8, 7]);
+    expect(wireStopStates([side('p1', 'l1')]).states.size).toBe(0);
+  });
+
+  it("a side's heading runs along its first departure, else along its first approach reversed", () => {
+    const hd = wireLaneHeadings([lane('lane:a:0'), lane('lane:a:1', true), lane('lane:b:0', true)]);
+    expect(hd.get('a')).toEqual([
+      [121.5, 25.05],
+      [121.502, 25.05],
+    ]);
+    expect(hd.get('b')).toEqual([
+      [121.502, 25.05],
+      [121.5, 25.05],
+    ]);
+  });
+
+  it('keeps a part’s object while it is unchanged, so GlScene redraws only what changed', () => {
+    const wire = new WireContext();
+    const lanes = [lane('lane:a:0')];
+    const routes = [line('a')];
+    const a = wire.channels(context({ routes, stops: [routeStop('l1', 0, 1)], highlights: lanes }));
+    const b = wire.channels(context({ routes, stops: [routeStop('l1', 0, 1)], highlights: [...lanes] }));
+    expect(b.channels.route).toBe(a.channels.route);
+    expect(b.channels.lanes).toBe(a.channels.lanes);
+    expect(b.channels.routeStops).toBe(a.channels.routeStops);
+    const c = wire.channels(context({ highlights: [{ id: 'ride-ahead', kind: 'approach', points: lanes[0]!.points }] }));
+    expect(c.channels.lanes).not.toBe(a.channels.lanes);
+    expect(c.channels.rideAhead).toHaveLength(1);
+    expect(c.channels.route).toBeNull();
+  });
+});
+
+describe('GlSceneFeed: each scene part drawn by GlScene', () => {
+  let drivers: MapLibreDriver[] = [];
+  afterEach(() => {
+    drivers.forEach(d => d.dispose());
+    drivers = [];
+    vi.restoreAllMocks();
+  });
+  const setup = () => {
+    const { fake, scene } = fakeGlScene();
+    const driver = new MapLibreDriver(fake.map, () => true);
+    drivers.push(driver);
+    const feed = new GlSceneFeed(scene, driver);
+    const data = (id: string) => fake.sources.get(id)?.data as GeoJSON.FeatureCollection;
+    return { fake, scene, driver, feed, data };
+  };
+
+  it('takes the driver’s scene and draws the stop view’s extras at full strength (no crossfade on gl)', () => {
+    const { fake, driver, feed } = setup();
+    expect(driver.scene).toBe(feed);
+    expect(fake.layers.find(l => l.id === 'zebra')?.paint?.['line-opacity']).toBeCloseTo(0.92);
+    expect(fake.globalState.get('stylized')).toBe(0);
+  });
+
+  it("the city's stops become the stop layer's places, made again only when a side's own fields change", () => {
+    const { scene, feed } = setup();
+    const setPlaces = vi.spyOn(scene.stops, 'setPlaces');
+    const stops = [side('p1', 'l1'), side('p1', 'l2', { weight: 3 }), side('p2', 'l3')];
+    feed.drawContext(context({ stops }));
+    expect(setPlaces).toHaveBeenCalledTimes(1);
+    const [places, weightOf] = setPlaces.mock.calls[0]!;
+    expect(places.map(p => [p.id, p.locations.map(l => l.id)])).toEqual([
+      ['p1', ['l1', 'l2']],
+      ['p2', ['l3']],
+    ]);
+    expect(weightOf!(places[0]!)).toBe(1);
+    // opening a stop changes its presentation, not its own fields; route stops are not places
+    feed.drawContext(context({ stops: [{ ...stops[0]!, selected: true, colorIndex: 0 }, ...stops.slice(1), routeStop('l9', 0, 1)] }));
+    expect(setPlaces).toHaveBeenCalledTimes(1);
+    feed.drawContext(context({ stops: stops.slice(1) }));
+    expect(setPlaces).toHaveBeenCalledTimes(2);
+    expect(placesOf([side('p1', 'l1', { weight: 4 })]).weight.get('p1')).toBe(4);
+  });
+
+  it('the route: its lines and its stops’ markers', () => {
+    const { feed, data } = setup();
+    feed.drawContext(context({ routes: [line('a')], stops: [routeStop('l1', 0, 1), routeStop('l2', 0, 2)] }));
+    expect(data('route').features.length).toBeGreaterThan(0);
+    expect(data('route-stops').features.length).toBe(2);
+    feed.drawContext(context());
+    expect(data('route').features).toHaveLength(0);
+  });
+
+  it("the boarding sides' pills, the lanes and the ride's line", () => {
+    const { scene, feed, data } = setup();
+    const set = vi.spyOn(scene.labels, 'set');
+    const callout: MapCallout = {
+      id: 'board:l1',
+      kind: 'boardingSide',
+      anchor: [121.501, 25.05],
+      text: '往東',
+      colorIndex: 0,
+      emphasis: 'selected',
+      priority: 1,
+      leader: true,
+      target: { kind: 'stop', placeId: 'p1', locationId: 'l1' },
+    };
+    feed.drawContext(
+      context({
+        stops: [side('p1', 'l1', { colorIndex: 0, selected: true })],
+        highlights: [lane('lane:l1:0'), { id: 'ride-ahead', kind: 'approach', points: lane('x').points }],
+        callouts: [callout],
+      }),
+    );
+    expect(set).toHaveBeenCalled();
+    expect(set.mock.calls.at(-1)![1]).toBe('l1');
+    expect(data('lanes').features.length).toBeGreaterThan(0);
+    expect(data('ride-ahead').features).toHaveLength(1);
+  });
+
+  it('the viewport: the stop labels keep clear of the controls over the map, inside the framing band', () => {
+    const { scene, feed } = setup();
+    feed.setViewport({
+      widthPt: 375,
+      heightPt: 812,
+      framingInsets: { top: 100, right: 10, bottom: 300, left: 10 },
+      inputExclusionRects: [{ x: 300, y: 20, width: 60, height: 40 }],
+    });
+    const o = scene.stops.getObstacles();
+    expect(o.rects).toContainEqual({ x0: 300, y0: 20, x1: 360, y1: 60 });
+    expect(o.band).toEqual({ x0: 18, y0: 100, x1: 357, y1: 512 });
+  });
+
+  it('the location: the "you" dot with its accuracy ring and heading cone, hidden as asked', () => {
+    const { feed, data } = setup();
+    feed.setLocation({
+      source: 'device',
+      visibility: 'visible',
+      coordinate: [121.5, 25.05],
+      accuracyMetres: 30,
+      headingConeDeg: 90,
+      showHeading: true,
+    });
+    expect(data('you-acc').features).toHaveLength(1);
+    expect(data('you-cone').features.length).toBeGreaterThan(0);
+    feed.setLocation({ source: 'device', visibility: 'hidden' });
+    expect(data('you-acc').features).toHaveLength(0);
+    expect(data('you-cone').features).toHaveLength(0);
+  });
+
+  it('the base map: its themes and language', () => {
+    const { scene, feed } = setup();
+    const themes = vi.spyOn(scene, 'setThemes'),
+      lang = vi.spyOn(scene.stops, 'setLanguage');
+    feed.setBasemap({ theme: 'sage', language: 'en', landmarkPriority: 'normal' });
+    expect(themes).toHaveBeenCalledWith({ map: 'sage', stop: 'sage' });
+    expect(lang).toHaveBeenCalledWith('en');
+  });
+
+  it('low power: the low-power ride’s map side (no 3D buildings), and back', () => {
+    const { fake, feed } = setup();
+    const profile: RenderProfile = { power: 'low', visibility: 'visible', detail: 'adaptive', motion: 'standard' };
+    feed.setProfile(profile);
+    expect(fake.layers.find(l => l.id === 'building-3d')?.layout?.visibility).toBe('none');
+    feed.setProfile({ ...profile, power: 'normal' });
+    expect(fake.layers.find(l => l.id === 'building-3d')?.layout?.visibility).toBe('visible');
+  });
+
+  it('a tap on a boarding side’s pill reaches the tap listeners as its callout', () => {
+    const { scene, driver } = setup();
+    const hits: HitTarget[][] = [];
+    driver.onTap((_point, _coord, h) => void hits.push([...h]));
+    scene.labels.onTap('l1', new MouseEvent('click', { clientX: 20, clientY: 30 }));
+    expect(hits).toEqual([[{ kind: 'callout', id: 'board:l1', screenDistancePt: 0 }]]);
+  });
+});

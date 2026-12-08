@@ -67,6 +67,7 @@ import {
 } from '../presentation/scene-channels';
 import type { MapHost } from '../presentation/map-intent';
 import type { CameraHostPort, CameraMove, CameraOutcome } from '../presentation/camera-director';
+import { sameData } from '../core/same-data';
 
 /** What the host drives: a TPBusRenderer with its diagnostics; a native one also keeps its last bridge messages (dev and perf builds). */
 export type HostRenderer = TPBusRenderer & RendererDiagnostics & { bridgeRecords?(): readonly unknown[] };
@@ -105,6 +106,13 @@ export interface RendererMapHostOptions {
   readonly deviceNow?: () => number;
   /** Dev builds: the fleet coordinator's dev checks. */
   readonly dev?: boolean;
+  /**
+   * `gl`: the GL backend's own bus and signal layers and its stop view's side labels (backends/gl-js/gl-scene.ts), which main.ts drives
+   * through `buses`, `signals` and `labels` in place of the fleet and signal coordinators and the native stub (null until `init` has
+   * built them). GL keeps drawing the buses and signals from the FleetView and the signal bundles until they move to the contract's
+   * tracks and signal heads.
+   */
+  readonly overlays?: () => { buses: unknown; signals: unknown; labels: unknown } | null;
 }
 
 export type { RouteMapRenderInput } from '../presentation/context-channels';
@@ -142,9 +150,22 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     f => requestAnimationFrame(f),
     () => performance.now(),
   );
-  readonly buses: NativeFleetCoordinator;
+  private readonly fleet: NativeFleetCoordinator;
   private offExperiments: () => void;
-  readonly signals: NativeSignalCoordinator;
+  private readonly signalFeed: NativeSignalCoordinator;
+  /**
+   * What main.ts draws the live buses with: the fleet coordinator, or on `gl` the GL backend's bus layer (`overlays`; typed as the
+   * coordinator, whose calls it answers, as main.ts drives both through MapAdapter's shape until the fleet moves to contract tracks).
+   */
+  get buses(): NativeFleetCoordinator | null {
+    const o = this.opts.overlays;
+    return (o ? (o()?.buses ?? null) : this.fleet) as NativeFleetCoordinator | null;
+  }
+  /** What main.ts draws the signals with: the signal coordinator, or on `gl` the GL backend's signal layer (`overlays`). */
+  get signals(): NativeSignalCoordinator | null {
+    const o = this.opts.overlays;
+    return (o ? (o()?.signals ?? null) : this.signalFeed) as NativeSignalCoordinator | null;
+  }
   readonly stops = {
     getObstacles: null as null | (() => unknown),
     requestPlace() {},
@@ -153,12 +174,17 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     setContext(_ctx: { nearby?: readonly string[] | null; search?: readonly string[] | null }) {},
     schedule() {},
   };
-  readonly labels = {
+  private readonly labelStub = {
     onTap: (_id: string, _e?: MouseEvent) => {},
     schedule(_ms?: number, _why?: string) {},
     clear() {},
     set() {},
   };
+  /** The stop view's side labels: native renderers draw their own (a stub here); on `gl` the GL backend's label layer (`overlays`). */
+  get labels(): typeof this.labelStub | null {
+    const o = this.opts.overlays;
+    return (o ? (o()?.labels ?? null) : this.labelStub) as typeof this.labelStub | null;
+  }
   buildingLayerId(): string {
     return 'building-3d';
   }
@@ -270,9 +296,9 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     this.renderer = opts.renderer ?? null;
     const deviceNow = opts.deviceNow ?? Date.now;
     this.channels = new SceneChannelBuilder(this.perfCounters);
-    this.buses = new NativeFleetCoordinator(this, { deviceNow, dev: !!opts.dev });
+    this.fleet = new NativeFleetCoordinator(this, { deviceNow, dev: !!opts.dev });
     this.offExperiments = opts.labelsAvoidBusPaths?.onChange(() => this.syncProfile()) ?? (() => {}); // a Debug tab switch applies at once
-    this.signals = new NativeSignalCoordinator(this, { deviceNow });
+    this.signalFeed = new NativeSignalCoordinator(this, { deviceNow });
     this.baseUsablePromise = new Promise<void>(resolve => {
       this.baseUsableResolve = resolve;
     });
@@ -430,7 +456,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
           this.fire('pitch', {});
           this.fire('moveend', {});
           if (!userInitiated) return;
-          this.buses.cameraSettled(); // a gesture, not the app's own camera steps (a ride's Smart Follow ends one every step)
+          this.fleet.cameraSettled(); // a gesture, not the app's own camera steps (a ride's Smart Follow ends one every step)
           const c = toCamera(cam);
           if (this.scene.routeMode) this.onRouteGestureMove(c);
           else this.onFreeMove(c, true);
@@ -496,8 +522,26 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     return settled;
   }
 
+  /** The base map is up; on `gl`, also MapLibre's map has drawn what it was given (its `idle`: no camera move, tile or source data pending). */
   async whenIdle(capMs = 10_000): Promise<void> {
     await this.whenBaseShown(capMs);
+    const m = this.opts.glMap?.() as
+      | {
+          loaded(): boolean;
+          isMoving(): boolean;
+          areTilesLoaded(): boolean;
+          once(type: 'idle', f: () => void): unknown;
+          off(type: 'idle', f: () => void): unknown;
+        }
+      | undefined;
+    if (!m || (m.loaded() && !m.isMoving() && m.areTilesLoaded())) return;
+    let timer: ReturnType<typeof setTimeout> | undefined, onIdle: (() => void) | undefined;
+    await Promise.race([
+      new Promise<void>(r => m.once('idle', (onIdle = () => r()))),
+      new Promise<void>(r => (timer = setTimeout(r, capMs))),
+    ]);
+    clearTimeout(timer);
+    m.off('idle', onIdle!);
   }
 
   showLaunchGrid(_splashGone: Promise<void>): void {}
@@ -641,7 +685,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   sheetMotion(moving: boolean, maxSheetPx = 0): void {
     if (moving) this.viewportObserver?.holdForSheet(maxSheetPx);
     else this.viewportObserver?.release();
-    this.buses.hold(moving);
+    this.fleet.hold(moving);
   }
 
   /**
@@ -704,7 +748,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
 
   private writeLang(lang: Lang): void {
     this.applyWrite({ lang });
-    this.signals.lang = lang;
+    this.signalFeed.lang = lang; // the gl signal layer's comes with the basemap
     this.presenter?.updateBasemap({
       theme: this.themes.map,
       stopTheme: this.themes.stop,
@@ -753,6 +797,8 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     this.lowPower = !!p?.lowPower;
     this.rideSolid = p?.buses === 'solid';
     this.syncProfile();
+    // `gl`: during a ride, the GL backend's own signal layer draws its countdowns on the bus canvas (as MapAdapter's ride profile does)
+    if (this.opts.overlays) (this.signals as { setCountdownsOnCanvas?(on: boolean): void } | null)?.setCountdownsOnCanvas?.(!!p);
   }
 
   setRouteMode(on: boolean): void {
@@ -762,7 +808,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     // the one transaction of this action.
     this.presenter?.advanceContextEpoch();
     this.syncInteraction();
-    this.signals.setRouteContext(on);
+    this.signals?.setRouteContext(on);
     this.syncCallouts();
     this.presenter?.updateBasemap({
       theme: this.themes.map,
@@ -918,7 +964,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
       power: this.lowPower ? 'low' : 'normal',
       visibility: this.obscured ? 'obscured' : 'visible',
       // A ride draws solid buses whatever the 3D-bus setting (as GL JS's ride does, backends/gl-js/bus-layer.ts); Low Power Mode draws them flat.
-      detail: this.lowPower || (!this.buses.solidEnabled && !this.rideSolid) ? 'simplified' : 'adaptive',
+      detail: this.lowPower || (!this.fleet.solidEnabled && !this.rideSolid) ? 'simplified' : 'adaptive',
       motion: this.reducedMotion ? 'reduced' : 'standard',
       ...(avoid !== 'off' ? { labelsAvoidBusPaths: avoid } : {}),
     };
@@ -975,8 +1021,8 @@ export class RendererMapHost implements MapHost, CameraHostPort {
 
   async dispose(): Promise<void> {
     this.offExperiments();
-    this.buses.detach();
-    this.signals.dispose();
+    this.fleet.detach();
+    this.signalFeed.dispose();
     this.viewportObserver?.dispose();
     this.cam.dispose();
     await this.presenter?.dispose();
@@ -1003,8 +1049,9 @@ export class RendererMapHost implements MapHost, CameraHostPort {
       trackedBusAvailable: this.trackedBusAvailable,
       nowMs: Date.now(),
     });
-    // Sent when a device location's kind changes, or on every change of a journey estimate (location-channel.ts).
-    if (!locationNeedsSend(this.sentLocation, loc) || !this.presenter) return; // before init, the initial scene's location is hidden and init sends the current one
+    // Sent when a device location's kind changes, or on every change of a journey estimate (location-channel.ts); on `gl` every fix and
+    // heading, as GL JS has no location subscription of its own.
+    if (!this.presenter || (this.kind === 'native' ? !locationNeedsSend(this.sentLocation, loc) : sameData(this.sentLocation, loc))) return; // before init, the initial scene's location is hidden and init sends the current one
     this.sentLocation = loc;
     this.presenter.updateLocation(loc);
   }

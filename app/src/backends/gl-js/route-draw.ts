@@ -18,6 +18,8 @@ type Lines = GeoJSON.FeatureCollection<GeoJSON.LineString>;
  * stands, and whether its stop is square.
  */
 export interface RoutePill {
+  /** Its callout's id. */
+  calloutId: string;
   occurrence: number;
   locationId: string;
   name: string;
@@ -140,6 +142,7 @@ export function routePills(
     if (!s) continue;
     const selected = !!s.routeOccurrence?.isSelected;
     pills.push({
+      calloutId: c.id,
       occurrence: pillVisit(route, t, selected),
       locationId: t.locationId,
       name: c.text,

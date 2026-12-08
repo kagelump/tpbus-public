@@ -781,13 +781,17 @@ export class SignalLayer {
   tap(point: maplibregl.Point): boolean {
     const p = this.pick(point);
     if (!p) return false;
+    this.open(p);
+    return true;
+  }
+  /** Open a picked light: its ring and its card (`onPick`), refreshed a second later when it has a direction. */
+  open(p: PickedLight) {
     this.select(p);
     this.onPick?.(p);
     if (p.dir) {
       clearTimeout(this.timer);
       this.timer = setTimeout(() => this.refresh(), 1000);
     }
-    return true;
   }
   /** Ring the selected light's foot (null clears it). */
   select(p: Pick<PickedLight, 'lon' | 'lat'> | null) {
