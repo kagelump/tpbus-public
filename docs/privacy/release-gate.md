@@ -1,16 +1,16 @@
 # Telemetry privacy and release gate
 
-Proposal for owner review under #432, 2026-12-04. Production analytics and diagnostics remain disabled. This document records the engineering recommendation and evidence still needed; it is not a finding of legal compliance, a change to distribution, or an update to a store listing.
+Proposal for owner review, 2026-12-04. Production analytics and diagnostics remain disabled. This document records the engineering recommendation and evidence still needed; it is not a finding of legal compliance, a change to distribution, or an update to a store listing.
 
 ## Recommended rollout
 
-The owner approved search-only PostHog as the first pilot scope, and on 2026-12-07 the default-on/opt-out design in #432. This does not approve a platform release or production activation.
+The owner approved search-only PostHog as the first pilot scope, and on 2026-12-07 the default-on/opt-out design. This does not approve a platform release or production activation.
 
 **Market (owner decision, 2026-12-07):** the app is useful only in Taiwan, so it is offered in Taiwan only and every installation is treated as being in Taiwan. The app detects no location, IP region, storefront or time zone for this. Before the first production collection, limit [App Store availability](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/manage-availability-for-your-app/) and [Google Play distribution](https://support.google.com/googleplay/android-developer/answer/7550024) to Taiwan, so the assumption matches distribution. Travelers and sideloads remain; they are treated as Taiwan installs. Offering the app elsewhere needs a new entry in the [policy function](../../app/src/measurement/rollout-policy.ts) and its own review first.
 
 | Platform | Product analytics / diagnostics |
 | --- | --- |
-| iOS | One switch, on by default where #432 approves opt-out for the signal, otherwise off until the user turns it on. Background/crash upload stays off until its own evidence passes. |
+| iOS | One switch, on by default where the owner approves opt-out for the signal, otherwise off until the user turns it on. Background/crash upload stays off until its own evidence passes. |
 | Google Play | Same. If Google Play's prominent disclosure rule applies, show disclosure and affirmative action before collection as part of a user-initiated flow; verify the settings-only entry point meets the applicable rule or leave that signal off. |
 | Web | Off, until a later approved web rollout. |
 
@@ -25,7 +25,7 @@ The owner approved search-only PostHog as the first pilot scope, and on 2026-12-
 
 ## Choice, withdrawal and release enforcement
 
-The [policy function](../../app/src/measurement/rollout-policy.ts) requires a versioned approved platform/signal combination (Taiwan only), the signal's vendor readiness switch, and one shared setting for usage, diagnostics and feedback linkage. Apply opt-out only after #432 approves it for the platform and market. Other approved rollouts require affirmative permission. [#502's local installation identity](../../app/docs/installation-identity.md) is generated even when collection is off. Unknown and disabled values fail closed. There are no shipping approvals. Do not tie eligibility to app features. QA adapters use isolated projects and separate explicit beta authorization; a QA token or an OTA flag must never override this production gate. The [native QA build](../../app/docs/posthog.md#native-qa-build) (`--mode telemetry-qa`) sends to the QA projects from an installed Debug app for payload evidence; it never reads this gate, and production-mode store and OTA builds do not contain it. In every build the one switch is [measurement/sharing.ts](../../app/src/measurement/sharing.ts); a QA build sends only after the tester turns it on. First iOS results: 2026-12-06 evidence (both QA projects needed IP and location removal configured server-side).
+The [policy function](../../app/src/measurement/rollout-policy.ts) requires a versioned approved platform/signal combination (Taiwan only), the signal's vendor readiness switch, and one shared setting for usage, diagnostics and feedback linkage. Apply opt-out only after the owner approves it for the platform and market. Other approved rollouts require affirmative permission. [The local installation identity](../../app/docs/installation-identity.md) is generated even when collection is off. Unknown and disabled values fail closed. There are no shipping approvals. Do not tie eligibility to app features. QA adapters use isolated projects and separate explicit beta authorization; a QA token or an OTA flag must never override this production gate. The [native QA build](../../app/docs/posthog.md#native-qa-build) (`--mode telemetry-qa`) sends to the QA projects from an installed Debug app for payload evidence; it never reads this gate, and production-mode store and OTA builds do not contain it. In every build the one switch is [measurement/sharing.ts](../../app/src/measurement/sharing.ts); a QA build sends only after the tester turns it on. First iOS results: 2026-12-06 evidence (both QA projects needed IP and location removal configured server-side).
 
 Proposed optional settings entry point, pending owner review and the Google Play disclosure check:
 
@@ -33,7 +33,7 @@ Proposed optional settings entry point, pending owner review and the Google Play
 | --- | --- | --- |
 | Share usage and diagnostics | Dabala uses the same installation ID to link selected app actions in PostHog, error and performance data in Sentry, and feedback you choose to send. Turning this off stops future collection and linkage. You can still send feedback. | 搭巴啦使用同一個安裝識別碼連結 PostHog 的部分 App 操作、Sentry 的錯誤與效能資料，以及你主動送出的回報。關閉後會停止後續收集與連結，仍可送出回報。 |
 
-The switch now exists in About (**Privacy → Share usage and diagnostics**, `ui/sharing-choice.ts`) with the helper copy approved in #432, shown only in builds where turning it on has an effect. You can still rehearse the older preview on a local Vite dev server at `http://127.0.0.1:5180/?fixture&privacy-preview`, under **⋯ → About → Privacy choices preview**. Choices persist only in a QA-specific browser preference. The preview does not authorize either vendor, including QA capture; no preview choice can carry forward into production.
+The switch now exists in About (**Privacy → Share usage and diagnostics**, `ui/sharing-choice.ts`) with the helper copy approved by the owner, shown only in builds where turning it on has an effect. You can still rehearse the older preview on a local Vite dev server at `http://127.0.0.1:5180/?fixture&privacy-preview`, under **⋯ → About → Privacy choices preview**. Choices persist only in a QA-specific browser preference. The preview does not authorize either vendor, including QA capture; no preview choice can carry forward into production.
 
 For a future approved release, persist the collection setting separately from the installation ID. On withdrawal or a change in region, release readiness or policy revision, stop the affected adapter synchronously, abort in-flight sends where supported, clear queued work and prevent automatic uploads on startup or relaunch. Never store events before permission. Normal app resume must not start a fresh consent flow. Re-enable only after fresh eligibility; require a new affirmative choice for changed purposes or disclosure revision. A prior completed upload is subject to the vendor's documented deletion procedure, not undoable from the device.
 
@@ -59,11 +59,11 @@ For both vendor rows, no cross-app tracking or advertising ID is proposed. Valid
 - [ ] Generate the iOS privacy report for the **archived binary**; review app and dependency manifests, tracking declarations, required reasons and signatures against Apple's current rules. The checked-in App privacy manifest contains empty collected-data and required-reason arrays; that is not an audit of the bundled SDKs. Compare with the current App Store Connect answers.
 - [ ] Audit the Android release **merged manifest** and dependencies for advertising ID, background location and SDK permissions. Inspect installed behavior and compare with Data safety, health declarations if applicable, and any SDK disclosure guidance. A source manifest is not proof of merged permissions.
 - [ ] Owner approves the jurisdiction/platform/signal matrix, copy and user journey. Owner reviews and submits exact App Privacy and Data safety answers based on payload evidence. Record approved configuration hashes and store-confirmed disclosures for all distributed variants and older binaries, as applicable.
-- [ ] Coordinate native fingerprint, minimum compatible version and #426. Do not activate by OTA before the approved build, store declarations and published policy are in place. Keep a shutoff for either vendor. Reaudit on SDK/field/config changes, new destinations, replay, Firebase or support correlation.
+- [ ] Coordinate native fingerprint, minimum compatible version and the OTA hold-back gate. Do not activate by OTA before the approved build, store declarations and published policy are in place. Keep a shutoff for either vendor. Reaudit on SDK/field/config changes, new destinations, replay, Firebase or support correlation.
 
 Follow [the release process](../release.md), the [PostHog plan](../../app/docs/posthog.md), and the [Sentry plan](../../app/docs/sentry.md). Open items here prevent production activation; they do not prevent reviewing or shipping the dormant policy code.
 
-## Voluntary reporting and app integrity (#409/#439)
+## Voluntary reporting and app integrity
 
 The support Worker runbook owns the deployment/QA matrix. Voluntary reporting is a separate purpose from product analytics and passive diagnostics. No telemetry choice is required to report a problem. For voluntary feedback, the owner approved a visible, preselected **Include diagnostics** option beside the expandable snapshot preview. The snapshot is sent only with a user-submitted report and can be turned off before sending. Screenshots and LINE continuation still require separate user action. This decision grants no approval for passive analytics or Sentry collection, and the Support production activation gate still applies. Do not reuse security data or report IDs for behavioral tracking.
 
@@ -75,4 +75,4 @@ The support Worker runbook owns the deployment/QA matrix. Voluntary reporting is
 
 - [ ] Owner approves a separate support purpose and rollout matrix, publishes bilingual LINE/app notices, and verifies store disclosures from actual native payloads and linked SDK manifests. Confirm vendor terms, retention/backups, screenshot deletion and any location inference from transit context.
 - [ ] Run isolated QA covering both signed native builds, credential/project isolation, abuse fallback, actual LINE links, archived privacy reports, and the 30–50 report shadow review. Confirm no debug registration in the production Firebase project.
-- [ ] Verify store release and compatible OTA ordering in #426. Do not set the support activation revision until owner approval. Keep the public site and console declarations in their existing state until verified.
+- [ ] Verify store release and compatible OTA ordering through the OTA hold-back gate. Do not set the support activation revision until owner approval. Keep the public site and console declarations in their existing state until verified.

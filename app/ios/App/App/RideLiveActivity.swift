@@ -37,7 +37,7 @@ final class RideLiveActivity {
         reconcile()
     }
 
-    /// The get-off alert through the activity itself (#343): the system shows the expanded Dynamic Island (or the Lock Screen view as a
+    /// The get-off alert through the activity itself: the system shows the expanded Dynamic Island (or the Lock Screen view as a
     /// banner) with the alert sound, and Apple Watch shows `title` and `body`. `done` gets false when the session has no activity that can
     /// alert (the rider removed it, or Live Activities are off), so the caller notifies instead.
     func alert(session: UUID, state: RideLiveActivityContent, title: String, body: String, done: @escaping (Bool) -> Void) {

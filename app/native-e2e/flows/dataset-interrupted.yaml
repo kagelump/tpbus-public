@@ -1,4 +1,4 @@
-# After a cut-off download the app is on older stop data than it tried to get, and says so (#270, #453): the home sheet's line
+# After a cut-off download the app is on older stop data than it tried to get, and says so: the home sheet's line
 # "Couldn't update stop data; using data from <date>" (src/ui/home-sheet.ts staleDataNote) until a refresh lands. If a stop is still
 # open (dataset-kept opened one), close it to the map and its home sheet.
 appId: org.hinoka.tpbus

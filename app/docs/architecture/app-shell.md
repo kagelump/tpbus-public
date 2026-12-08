@@ -1,6 +1,6 @@
 # App shell, state owners and feature modules
 
-> **Status: approved by the owner 2026-12-04 (#342); proposed 2026-12-02 and revised the same day for owner decisions D7 and D8 (headless, embeddable controllers; [README](README.md#decisions)).** Part of the [architecture plan](README.md). Line numbers are from `e4b6ccf`.
+> **Status: approved by the owner 2026-12-04; proposed 2026-12-02 and revised the same day for owner decisions D7 and D8 (headless, embeddable controllers; [README](README.md#decisions)).** Part of the [architecture plan](README.md). Line numbers are from `e4b6ccf`.
 
 ## Today
 
@@ -38,7 +38,7 @@ The section boundaries are not the problem. The state is.
 - **Navigation can nest.** `applyStopFrame` and `applyRouteFrame` call `applyMapFrame` when their data is missing.
 - **Single-slot inbound events.** `adapter.onX` and `ctl.onFrame` can only have one listener each, so every reaction to a map or sheet event goes through `main.ts`.
 - **Shared mutable objects.** `ctl` (SceneController) has its geometry (`topPx`, `fullPx`, `sheetPx`, `peekPx`, `padRight`) recomputed per screen in 6 places, and `free`/`stop` cameras written from 5. `adapter` has 16 callback slots.
-- **Broadcasts are hand-written.** `setLanguage` calls 14 functions in 8 sections, and `applySettings` fans out by hand. (#478 turned `setLanguage`'s 14 calls into subscriptions; #480 made `applySettings` a subscription but kept its body, so it still runs whole for any of the five toggle keys until 2.1 splits it per key.)
+- **Broadcasts are hand-written.** `setLanguage` calls 14 functions in 8 sections, and `applySettings` fans out by hand. (One change turned `setLanguage`'s 14 calls into subscriptions; another made `applySettings` a subscription but kept its body, so it still runs whole for any of the five toggle keys until 2.1 splits it per key.)
 - **Order of evaluation matters.** The keypad must exist before search; `applySettings()` runs before the map exists; `boot()` runs before `browserBackArmed` and `rideReminder` are declared.
 
 ### The pattern that already works
@@ -55,7 +55,7 @@ The section boundaries are not the problem. The state is.
 // src/app/bootstrap.ts: the only module that imports platform/, backends/ and sim/ (dev).
 export async function bootstrap(env: AppEnv): Promise<App> {
   const ports = env.ports;                 // live (platform/), fixture or replay (sim/)
-  // Measurement (#428): context from trusted build inputs; the rollout policy and consent pick a live adapter (adapters/) or the
+  // Measurement: context from trusted build inputs; the rollout policy and consent pick a live adapter (adapters/) or the
   // no-op port. Dev, tests, ?fixture, ?replay= and perf scenarios get no-ops unless explicit QA asks. Refreshed on a renderer change.
   const { analytics, observability } = createMeasurement(env.release, env.measurementPolicy);
   const prefs = createPrefs(ports.kv);     // settings, favourites, recents, language
@@ -109,7 +109,7 @@ What this app needs, from the audit:
 1. **One writer per slice, with subscriptions you can see.** The bug class being fixed is implicit ordering, so the dependencies must be readable.
 2. **Synchronous, deterministic notification**, for the router's fixed transition order and for tests.
 3. **No hidden timers.** Everything runs in Node on the `VirtualClock`.
-4. **Small.** The main bundle is already 1.47 MB (#150).
+4. **Small.** The main bundle is already 1.47 MB.
 5. **No UI framework.** Views stay pure renderers.
 
 | Option | What it is | Fit |
@@ -130,7 +130,7 @@ Switching later is cheap. Callers only see `get`/`subscribe` (and owners `set`),
 | --- | --- | --- | --- |
 | `catalog.state` | `{ status: 'loading' \| 'ready' \| 'failed'; generation; index; places; placeById; locToPlace; searchIndex; routeKeys }` | `services/catalog` | `index`, `places`, `placeById`, `locToPlace`, `siFor`, `rkFor`, `dataLoaded`, `resolveDataReady`, and the in-place `index.routeIdByPath` patch |
 | `prefs.language` | `Lang` | settings feature, via `prefs.setLanguage` | `currentLang` and the 14-function broadcast in `setLanguage` |
-| `prefs.settings` | `Settings` | settings feature (the `core/settings.ts` `SettingsStore`, over `core/store.ts` since #480, has `subscribe`) | the manual fan-out in `applySettings` |
+| `prefs.settings` | `Settings` | settings feature (the `core/settings.ts` `SettingsStore`, over `core/store.ts` since then, has `subscribe`) | the manual fan-out in `applySettings` |
 | `prefs.favourites`, `prefs.recents` | existing `HomeStore` and `RecentsStore` | stop and home features | — |
 | `location.state` | `{ fix: DeviceFix \| null; heading; permission; watching }` | `services/location` | `userFix`, `youFix`, `userHeading`, `courseAt` |
 | `router.state` | `{ nav: NavigationState; epoch; mounted: ScreenKind }` | `shell/router` | `nav`, `screen`, `route`, `routeEpoch` |
@@ -210,11 +210,11 @@ export interface BackChain {
 }
 ```
 
-This replaces the global Escape chain at L3039, the system-Back block at L6567 and the per-feature special cases (#325, 5e62aad).
+This replaces the global Escape chain at L3039, the system-Back block at L6567 and the per-feature special cases (5e62aad).
 
 ### Layout model
 
-One read-only model is the single source for every inset and height (#162, #277, #332, #340):
+One read-only model is the single source for every inset and height:
 
 ```ts
 export interface LayoutState {
@@ -268,7 +268,7 @@ export interface FeatureController<Action, ViewModel> {
 ```
 
 Rules:
-- A controller gets its dependencies as one `Deps` object of read-only stores, service interfaces and narrow callbacks, following the `SearchControllerDeps` precedent. A controller that owns a catalog event also gets `analytics: Analytics` there (#428); it never imports an adapter or reads a global.
+- A controller gets its dependencies as one `Deps` object of read-only stores, service interfaces and narrow callbacks, following the `SearchControllerDeps` precedent. A controller that owns a catalog event also gets `analytics: Analytics` there; it never imports an adapter or reads a global.
 - A controller emits a product event after the action commits, once per action or state transition. `mount`, `unmount`, a re-render, a restore from saved state and a resume never emit. Embedded instances (D8) emit only for actions taken in them; the host feature does not emit for them.
 - A controller never imports another feature. Cross-feature actions go through narrow callbacks in its `Deps` (`openRoute(id, dir)`), which the root wires to the router or, when embedded, the host feature wires to its own behaviour. A controller never assumes it is a whole screen.
 - A controller never touches the map backend. It writes its `MapIntent` slot and asks the camera director.
@@ -325,7 +325,7 @@ Observability follows the same rule for runtime owners: the data core and feed s
 
 ### Diagnostics surface (replaces `window.__tpbus`)
 
-Since `e4b6ccf`, `main` has `window.__tpbus.view` (`src/ui/view-hook.ts`, #391): a renderer-neutral read of the map (camera, idle, projection, the route scene and ride line the app asked for, the buses) that product-behaviour flows use instead of `__tpbus.adapter`. It covers the map half of `scene()` below, not navigation or journey state.
+Since `e4b6ccf`, `main` has `window.__tpbus.view` (`src/ui/view-hook.ts`): a renderer-neutral read of the map (camera, idle, projection, the route scene and ride line the app asked for, the buses) that product-behaviour flows use instead of `__tpbus.adapter`. It covers the map half of `scene()` below, not navigation or journey state.
 
 `src/app/diagnostics.ts` publishes a typed, versioned surface in dev builds and with `VITE_DEBUG=1`:
 
@@ -337,14 +337,14 @@ interface Diagnostics {
   scene(): SceneSnapshot;               // the renderer host's desired scene (backend-independent)
   bridge(): BridgeRecord[];             // native builds
   actions: { openStop(locId: Id): void; openRoute(id: Id, dir: Direction): void; back(): void; closeToMap(): void; setLanguage(l: Lang): void };
-  /** Deprecated escape hatch for flows not yet ported; removed with MapAdapter (#241). */
+  /** Deprecated escape hatch for flows not yet ported; removed with MapAdapter. */
   legacy?: { adapter: unknown; ctl: unknown; predictor: unknown };
 }
 ```
 
-**Phase 0 (step 0.5, #475)** built the part of this that exists today: `window.__tpbus.diagnostics` has `version: 2`, `nav()`, `mounted()`, `stop()`, `route()` (the route and direction, and since step 2.5d the route camera's `truncated` and `partial` frame flags), `home()`, `follow()` (the follow-a-bus ride, not the journey), `followSuspended()` (a ride suspended by leaving its route, step 2.4a), `view()` (the view hook above), `bridge()`, `lang()` and the five actions (since the 3.7 prep also three reads of the web map's own objects, `cameraAnimating()` (AppCamera's own tween is running), `scenePaint()` (the scene paint the GL JS map last applied, and its layers) and `signalFeatures()` (the directional signal features the signal layer draws now), and a sixth action, `dropSignalDirections()`; 3.7 moves them to the GL JS backend's diagnostics); `otaChecked()` (this launch's OTA check has finished and its app-update note is painted, for the `ota-hold-back` flow); `epoch()` and `scene()` wait for the renderer host and `journey()` for `JourneyController`. `actions.openStop` takes a place id and an optional side (`openStop(placeId, locId?)`) until a location-to-place lookup exists, and `actions.openRoute`'s direction is optional (the route's default). Today's `installDiagnostics(target, legacy, diagnostics)` takes the old object and the surface, not the sketch's arguments above. The old keys stay on `__tpbus` for the flows not yet ported, and `__tpbus.legacy` names the same object; the typed surface replaces `__tpbus` itself once they are. New flows use `__tpbus.diagnostics`.
+**Phase 0 (step 0.5)** built the part of this that exists today: `window.__tpbus.diagnostics` has `version: 2`, `nav()`, `mounted()`, `stop()`, `route()` (the route and direction, and since step 2.5d the route camera's `truncated` and `partial` frame flags), `home()`, `follow()` (the follow-a-bus ride, not the journey), `followSuspended()` (a ride suspended by leaving its route, step 2.4a), `view()` (the view hook above), `bridge()`, `lang()` and the five actions (since the 3.7 prep also three reads of the web map's own objects, `cameraAnimating()` (AppCamera's own tween is running), `scenePaint()` (the scene paint the GL JS map last applied, and its layers) and `signalFeatures()` (the directional signal features the signal layer draws now), and a sixth action, `dropSignalDirections()`; 3.7 moves them to the GL JS backend's diagnostics); `otaChecked()` (this launch's OTA check has finished and its app-update note is painted, for the `ota-hold-back` flow); `epoch()` and `scene()` wait for the renderer host and `journey()` for `JourneyController`. `actions.openStop` takes a place id and an optional side (`openStop(placeId, locId?)`) until a location-to-place lookup exists, and `actions.openRoute`'s direction is optional (the route's default). Today's `installDiagnostics(target, legacy, diagnostics)` takes the old object and the surface, not the sketch's arguments above. The old keys stay on `__tpbus` for the flows not yet ported, and `__tpbus.legacy` names the same object; the typed surface replaces `__tpbus` itself once they are. New flows use `__tpbus.diagnostics`.
 
-Flows move from `adapter.map.querySourceFeatures(...)` to asserting on `scene()`. A scene assertion holds on every backend, and it is what the app *decided*, which is what most flows mean to test. Until `scene()` exists, the flows that check how GL JS drew something (`failed-tile-retry`, `cjk-label-fonts`, the marked checks in `zero-state-sheet`, `stop-reveal`, `double-tap-hold`, `stop-data-memory`, `ride-reminder`, `scene-paint-clock` and others) reach the raw GL JS map through `view().gl`, then move to the GL backend's own diagnostics. Only the GL mechanics flows 3.7 ports or retires, and two checks of AppMap's own objects (`ride-off-route`'s ride-frame input, `smart-follow`'s forced-render count), still read `window.__tpbus.adapter` (the old key, also named `legacy.adapter`). So do three scripts that 3.7 ports or retires with them: `scripts/perf-buses.mjs` and `scripts/perf-ride.mjs` (`adapter.map.*`, `adapter.buses`, `adapter.signals`) and `scripts/measure-session-load.mjs` (`adapter.map.easeTo`, `adapter.tileSummary`). `bus-canvas-sync` retires with `AppMap` (#241); its guarantee becomes a `view.project` check on `GlJsRenderer`.
+Flows move from `adapter.map.querySourceFeatures(...)` to asserting on `scene()`. A scene assertion holds on every backend, and it is what the app *decided*, which is what most flows mean to test. Until `scene()` exists, the flows that check how GL JS drew something (`failed-tile-retry`, `cjk-label-fonts`, the marked checks in `zero-state-sheet`, `stop-reveal`, `double-tap-hold`, `stop-data-memory`, `ride-reminder`, `scene-paint-clock` and others) reach the raw GL JS map through `view().gl`, then move to the GL backend's own diagnostics. Only the GL mechanics flows 3.7 ports or retires, and two checks of AppMap's own objects (`ride-off-route`'s ride-frame input, `smart-follow`'s forced-render count), still read `window.__tpbus.adapter` (the old key, also named `legacy.adapter`). So do three scripts that 3.7 ports or retires with them: `scripts/perf-buses.mjs` and `scripts/perf-ride.mjs` (`adapter.map.*`, `adapter.buses`, `adapter.signals`) and `scripts/measure-session-load.mjs` (`adapter.map.easeTo`, `adapter.tileSummary`). `bus-canvas-sync` retires with `AppMap`; its guarantee becomes a `view.project` check on `GlJsRenderer`.
 
 ## What stays in `main.ts`
 

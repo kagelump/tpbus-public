@@ -6,7 +6,7 @@
 //   3. a refresh tap during the backoff makes no request and shows the countdown;
 //   4. offline then online: one new request within ~2 s of `online` (not after the backoff), and the error clears;
 //   5. stop A → B → C with A's reply held 3 s: the late reply never repaints, the screen shows C's rows;
-//   6. route sheet: a failed poll keeps the rows and says 更新失敗 with the fetch age and a retry countdown (#265), a Retry tap
+//   6. route sheet: a failed poll keeps the rows and says 更新失敗 with the fetch age and a retry countdown, a Retry tap
 //      during the backoff makes no request; offline reads 離線中, online recovers with one prompt request;
 //   7. a lost worker reply: the stop leaves "updating" for an error after DataClient's 60 s timeout (slow: ~60 s).
 // City-level partial failures, source clocks and transport failures (HTTP status, corrupt gzip, stalled body) are vitest-only: the
@@ -132,7 +132,7 @@ try {
   );
   console.log(`5. A → B → C with a held reply for A: ${stops[2].name} shows only its own ${shown.locations.length} rows`);
 
-  // 6. route sheet: a failed poll keeps the rows with their fetch age and a retry countdown (#265); a Retry tap during the
+  // 6. route sheet: a failed poll keeps the rows with their fetch age and a retry countdown; a Retry tap during the
   //    backoff makes no request; offline → 離線中, online → recovers
   await closeAndWait();
   await page.evaluate(() => window.__tpbus.openRouteDetail('tpe:R11411', 0));

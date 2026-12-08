@@ -110,7 +110,7 @@ dependencies {
     if (supportQaAppCheck) {
         debugImplementation "com.google.firebase:firebase-appcheck-debug:20.1.0"
     }
-    // GLES build: the renderer composites map and overlay on one EGL thread (Phase A, #242); the default 13.8.0 artifact is Vulkan.
+    // GLES build: the renderer composites map and overlay on one EGL thread (Phase A); the default 13.8.0 artifact is Vulkan.
     implementation "org.maplibre.gl:android-sdk-opengl:13.8.0"
     testImplementation "junit:junit:$junitVersion"
     // The Android framework's org.json is a stub in JVM tests; exercise the same Kotlin wire reader there.

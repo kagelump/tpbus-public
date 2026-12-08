@@ -1,4 +1,4 @@
-// #136 route rows (restored from the removed issue44-route-sheet-ui and issue5-flow against the current sheet; the UX advisor's decision
+// Route rows (restored from the removed issue44-route-sheet-ui and issue5-flow against the current sheet; the UX advisor's decision
 // of 2026-12-07 is in docs/architecture/migration-plan.md, row 2.5). The route is entered by a real tap on an arrival card, so the
 // staged card entry runs: the route opens on the card's direction with the card's exact stop as your stop, selected. A row tap selects
 // and expands it inline, a second tap collapses it, one row is expanded at a time, and none of it adds history. A row whose stop is on

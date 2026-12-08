@@ -192,7 +192,7 @@ describe('native gate flows and report', () => {
         { flow: 'launch', platform: 'ios', device: 'sim', os: 'iOS 26.3', status: 'passed', seconds: 30 },
         { flow: 'launch', platform: 'android', status: 'not-run', reason: 'no Android SDK' },
         { flow: 'offline', platform: 'ios', status: 'unsupported', reason: 'no network toggle' },
-        { flow: 'menus', platform: 'ios', device: 'sim', os: 'iOS 26.3', status: 'known', seconds: 80, reason: '#446: colours unchanged' },
+        { flow: 'menus', platform: 'ios', device: 'sim', os: 'iOS 26.3', status: 'known', seconds: 80, reason: 'colours unchanged' },
         { flow: 'offline', platform: 'android', device: 'emu', os: 'Android 16', status: 'flaky', seconds: 40, reason: 'failed first: x' },
       ],
     });
@@ -201,7 +201,7 @@ describe('native gate flows and report', () => {
     expect(text).toContain('| offline | unsupported | FLAKY (40 s) |');
     expect(text).toContain('- android launch (not run): no Android SDK');
     expect(text).toContain('| menus | known issue (80 s) |');
-    expect(text).toContain('- ios menus (known issue): #446: colours unchanged');
+    expect(text).toContain('- ios menus (known issue): colours unchanged');
   });
 });
 
@@ -277,7 +277,7 @@ describe('native gate app log', () => {
 });
 
 describe('native gate verdicts', () => {
-  const known = { issue: '#446 theme', match: /^map colours unchanged/ };
+  const known = { issue: 'colour theme', match: /^map colours unchanged/ };
   const fail = (reason: string) => ({ ok: false, reason });
   const pass = { ok: true };
 
@@ -291,7 +291,7 @@ describe('native gate verdicts', () => {
   it('reports a known issue only for the failure the issue describes', () => {
     expect(verdict([fail('map colours unchanged after choosing Grey (mean colour moved 0.0)')], known)).toEqual({
       status: 'known',
-      reason: '#446 theme: map colours unchanged after choosing Grey (mean colour moved 0.0)',
+      reason: 'colour theme: map colours unchanged after choosing Grey (mean colour moved 0.0)',
     });
     // a crash or another broken step of a flow with a known issue is still a failure
     expect(verdict([fail('Element not found: Text matching regex: 中文')], known).status).toBe('failed');
@@ -299,7 +299,7 @@ describe('native gate verdicts', () => {
   });
 
   it('says when a known issue stops failing', () => {
-    expect(verdict([pass], known)).toEqual({ status: 'passed', reason: 'passes now: remove the known-issue mark (#446 theme)' });
+    expect(verdict([pass], known)).toEqual({ status: 'passed', reason: 'passes now: remove the known-issue mark (colour theme)' });
   });
 
   it('exits non-zero unless something ran and nothing failed', () => {

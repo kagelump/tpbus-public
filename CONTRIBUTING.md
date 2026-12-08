@@ -102,7 +102,7 @@ Test conventions:
 - Shared fixtures: `app/fixtures/` (feed samples, also used by `?fixture`) and `app/tests/fixtures/`.
 - Native wire contract: `app/tests/fixtures/renderer/wire-contract/` holds the exact payloads `NativeRendererClient` sends to a native renderer (built in `tests/fixtures/renderer/wire-contract-fixtures.ts`), beside the value snapshots in `tests/fixtures/renderer/wire/` (`renderer-wire-fixtures.test.ts`). `tests/renderer-wire-contract.test.ts` keeps them equal to the encoder; `WireContractTests.swift` (BusOverlay) and `RendererWireContractTest.kt` decode the same files and fail on a key their decoder does not read, unless their `ignored` list gives the reason, and check that each refuses the payloads in the manifest marked `reject`. After an intended payload change, run `UPDATE_WIRE_CONTRACT=1 npx vitest run tests/renderer-wire-contract.test.ts` in `app/` and then make both native decoders pass. `manifest.json` lists each payload's bytes and parts.
 - Browser flows run against the dev server with `?fixture` where possible and assert with `node:assert`. Add a flow to `FLOWS` in `app/e2e/run.mjs` to include it in postsubmit. Screenshots go to `app/e2e/out/` (git-ignored). The runner fails a flow that runs longer than 10 minutes (`E2E_FLOW_TIMEOUT_S` overrides it) and stops its browser, so a hung page cannot stall the run.
-- A flow that checks product behaviour reaches the map through `window.__tpbus.view` (`app/src/ui/view-hook.ts`: camera, idle, projection, the route scene and ride line the app asked for, the buses, the signal data and the basemap themes), not `window.__tpbus.adapter`, whose AppMap retires with #241. Navigation, stop, route, home and ride state, and the open/back/close actions, come from the typed `window.__tpbus.diagnostics` (`app/src/app/diagnostics.ts`); new flows use it rather than the old keys. Checks of how GL JS draws something go through `view.gl` by layer id, and say so. The comment above `FLOWS` in `app/e2e/run.mjs` lists which flows are which.
+- A flow that checks product behaviour reaches the map through `window.__tpbus.view` (`app/src/ui/view-hook.ts`: camera, idle, projection, the route scene and ride line the app asked for, the buses, the signal data and the basemap themes), not `window.__tpbus.adapter`, whose AppMap is being retired. Navigation, stop, route, home and ride state, and the open/back/close actions, come from the typed `window.__tpbus.diagnostics` (`app/src/app/diagnostics.ts`); new flows use it rather than the old keys. Checks of how GL JS draws something go through `view.gl` by layer id, and say so. The comment above `FLOWS` in `app/e2e/run.mjs` lists which flows are which.
 
 Coverage (not a gate; use it before and after a refactor step to see what a change left untested):
 
@@ -110,7 +110,7 @@ Coverage (not a gate; use it before and after a refactor step to see what a chan
 cd app
 npm run coverage                       # unit tests: coverage/ (index.html, coverage-final.json), text summary in the terminal
 npm run e2e:coverage -- smoke,ride     # browser flows: which app lines each flow ran, unioned with the unit run above if present;
-                                       # tables in e2e/out/coverage/, including main.ts by section (#333)
+                                       # tables in e2e/out/coverage/, including main.ts by section
 ```
 
 The browser-flow numbers say what *ran* during a flow, not what a flow checked. They cannot see the data worker, and the flows run GL JS, not the native renderer.

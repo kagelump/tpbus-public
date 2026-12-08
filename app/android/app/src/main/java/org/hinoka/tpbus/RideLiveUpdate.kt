@@ -6,7 +6,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /*
- * The ride's Live Update (#351): what the tracking notification says while a reminder runs, the Android counterpart of the iOS Live
+ * The ride's Live Update: what the tracking notification says while a reminder runs, the Android counterpart of the iOS Live
  * Activity (RideLiveActivityContent.swift) and the journey bar (src/core/journey.ts). Pure: no Android types, so the JVM tests cover it.
  * Stop-first, as on iOS: the stops left are the big number and the status chip; the rough minutes stay small.
  */

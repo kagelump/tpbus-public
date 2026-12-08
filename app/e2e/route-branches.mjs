@@ -5,7 +5,7 @@
 // - A loop: the terminal is one map square; tapping it selects the later visit without moving the camera, with one pill.
 // The short branch notice above the stop list was removed on purpose in 54b2a30 (tests/route-detail.test.ts asserts its absence);
 // the branch note now lives in Route info. Row tags and map features are also unit-tested in route-detail and route-map tests.
-// Renderer-neutral (#391): the route overlay is read as the app asked for it, through window.__tpbus.view (ui/view-hook.ts), not AppMap.
+// Renderer-neutral: the route overlay is read as the app asked for it, through window.__tpbus.view (ui/view-hook.ts), not AppMap.
 // How GL JS draws it (casing filter, dash array, chevron layer, the loop square's hit layers) is checked on `view.gl` only, by layer id.
 //   npm run dev -- --host 127.0.0.1 --port 5351 --strictPort
 //   node e2e/route-branches.mjs http://127.0.0.1:5351

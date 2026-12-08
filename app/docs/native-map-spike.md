@@ -2,7 +2,7 @@
 
 Status: **merged: iOS uses MapLibre Native by default. Review and release checks are in the [handoff](#handoff-2026-11-29).** Reviewed 2026-11-28 (see [Review](#review)). The spike began as a decision on whether to move the iOS map from MapLibre GL JS (WebGL in the WebView) to MapLibre Native (Metal, a native view under the WebView); the phone cleared the go line, and the GL JS-free map was then built.
 
-> **Next phase ([docs/product-north-star.md](../../docs/product-north-star.md), [renderer-contract.md](renderer-contract.md), #230):** The architectural direction replacing `AppMap` is now specified in **[renderer-contract.md](renderer-contract.md)** (v0.4 consolidated RFC): Native iOS first then Native Android (Web 2nd-class), hard cutover via `minNativeVersion`, decoupled native 2.5D/flat buses **without** building occlusion, zero WebView map overlays on native, no runtime style CRUD, and removing 3D chase and continuous sheet scrubbing. Historical measurements below predate restored overlay features and are not acceptance proof for the new contract.
+> **Next phase ([docs/product-north-star.md](../../docs/product-north-star.md), [renderer-contract.md](renderer-contract.md)):** The architectural direction replacing `AppMap` is now specified in **[renderer-contract.md](renderer-contract.md)** (v0.4 consolidated RFC): Native iOS first then Native Android (Web 2nd-class), hard cutover via `minNativeVersion`, decoupled native 2.5D/flat buses **without** building occlusion, zero WebView map overlays on native, no runtime style CRUD, and removing 3D chase and continuous sheet scrubbing. Historical measurements below predate restored overlay features and are not acceptance proof for the new contract.
 
 
 > **2026-11-30.** The [pre-freeze work](renderer-contract.md#pre-freeze-decisions-for-review) replaces chase with Smart Follow and removes building masking, GPS stop facing, and continuous sheet-to-map scrubbing. The dated handoff below records the original native map cutover.
@@ -13,9 +13,9 @@ Where the GL JS-free iOS map stands, and everything found not done, not migrated
 
 ### State
 
-- **Code.** Pull request #227 merged the GL JS-free iOS map onto `main`, including Smart Follow's halfway reframe, native get-off reminders and their Live Activity (#226).
+- **Code.** A pull request merged the GL JS-free iOS map onto `main`, including Smart Follow's halfway reframe, native get-off reminders and their Live Activity.
 - **What runs where.** iOS binaries with the NativeMap plugin (1.1 onwards) choose MapLibre Native at startup (`renderers/map-kind.ts`, formerly `ui/map-kit.ts`); web, Android and older iOS binaries keep GL JS. One web bundle and one OTA bundle serve all of them.
-- **Phone.** A plain Release build of `409ae560` (before the #226 merge) is installed on the iPhone 11 Pro. The stoplight fix (below) is checked on the simulator only.
+- **Phone.** A plain Release build of `409ae560` (before an earlier merge) is installed on the iPhone 11 Pro. The stoplight fix (below) is checked on the simulator only.
 - **Release.** `npm run release -- 1.1.0 --store --allow-branch --dry-run` passes (1.0.3 → 1.1.0, native build 1010000). Not tagged. The release runs from `main` once the pull request is merged. No `minNativeVersion` change is needed: an older binary without the plugin falls back to GL JS, and a store update drops OTA bundles.
 - **Measured.** Phone `mapbound` pan 49.5 % of a core against GL JS's 83.8 (−41 %, past the ≥ 35 % go line), at rest about −35 % (with the query caveat noted there). Simulator `general`: pan −48 %, stop view −42 %, route view −83 %; the chase ride about level (below); Smart Follow 9.9.
 
@@ -70,7 +70,7 @@ Figures are the median of 2 passes, as % of one core. Rows: `withRender` (the ap
   Each redraw invalidates a canvas, and WebKit recomposites the page. Whether the idle frame callbacks also cost CPU, by keeping the rendering pipeline awake, is one thing stage 1 separates out.
 - **The map renders at the device's full pixel ratio (3x).** No `pixelRatio` is set (`src/ui/map-adapter.ts:248`). The bus canvas is already capped at 1.5x (`bus-layer.ts:666`).
 - **Moving buses through map sources was tried and dropped.** `docs/archive/bus-overlay-performance.md` measured 7.5–13% for dots driven through GeoJSON (re-tiling and full map repaints) against 1.5–3.5% on a canvas. The same is expected of `MLNShapeSource` updates on native (unverified), so native buses must not be driven that way.
-- **The WebView runs near iOS's memory limit** (`map-adapter.ts:257`, #167). Moving tiles and WebGL out of WebContent may matter as much as CPU.
+- **The WebView runs near iOS's memory limit** (`map-adapter.ts:257`). Moving tiles and WebGL out of WebContent may matter as much as CPU.
 
 ## Hypotheses
 

@@ -16,7 +16,7 @@ const get = async n => {
 const [loc, stop, route] = await Promise.all(['GetStopLocation', 'GetStop', 'GetRoute'].map(get));
 const SEED = new URL('../public/seed-static.json.gz', import.meta.url);
 const prev = existsSync(SEED) ? JSON.parse(gunzipSync(readFileSync(SEED)).toString('utf8')) : undefined;
-// The public app repo ships a Taipei-only seed (New Taipei's terms are not confirmed for redistribution, #543): a seed that has only
+// The public app repo ships a Taipei-only seed (New Taipei's terms are not confirmed for redistribution): a seed that has only
 // Taipei stays so, unless --with-ntpc. A two-city seed needs New Taipei, so a failed fetch fails loudly rather than drop a source.
 const taipeiOnly = prev?.sources?.join() === 'tpe' && !process.argv.includes('--with-ntpc');
 const taipei = sourceIndex('tpe', { loc, stop, route });

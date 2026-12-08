@@ -1,7 +1,7 @@
 import Foundation
 import Sentry
 
-/// Native crash and hang reporting (#430) behind the shared "Share usage and diagnostics" switch (#432, #502).
+/// Native crash and hang reporting behind the shared "Share usage and diagnostics" switch.
 ///
 /// Sentry starts only when this binary carries a DSN (`TPBusSentryDSN`, from the `TPBUS_SENTRY_DSN` build setting; empty in a
 /// stock build, so a stock binary can never send) and the app last switched diagnostics on. The WebView decides that, through the
@@ -59,7 +59,7 @@ enum NativeDiagnostics {
         let version = info?["CFBundleShortVersionString"] as? String ?? "0"
         let build = info?["CFBundleVersion"] as? String ?? "0"
         // One cache per installation ID. Sentry names release-health sessions by the INSTALLATION file in its cache (and keeps
-        // it in memory per path), so writing ours there stops it minting a second persistent ID (#502).
+        // it in memory per path), so writing ours there stops it minting a second persistent ID.
         let cacheDirectory = cacheRoot.appendingPathComponent(id, isDirectory: true)
         do {
             try FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)

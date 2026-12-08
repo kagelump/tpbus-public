@@ -18,7 +18,7 @@ public enum CalloutStyle {
   public static let markerRadiusPt = 8.5
 
   /**
-   * Compact outline pills touching their marker, chosen over alternatives on the Simulator stop view (#255): a gap between pill and marker
+   * Compact outline pills touching their marker, chosen over alternatives on the Simulator stop view: a gap between pill and marker
    * let a pill drift beside a sibling's marker and read as its; bare text with a glow was smaller but read as a place name, not a tappable
    * destination, and MapLibre's wide halos render ragged.
    */

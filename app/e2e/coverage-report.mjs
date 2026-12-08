@@ -106,7 +106,7 @@ for (const D of dirs.values()) for (const k of ['n', 'nu', 'ne', 'nb']) total[k]
 const dirLines = [`area\t${head}`, ...[...dirs.values(), total].map(D => [D.mod, ...cells(D)].join('\t'))];
 fs.writeFileSync(path.join(outDir, 'dirs.tsv'), dirLines.join('\n') + '\n');
 
-// main.ts by section (#333), with the named functions no flow ran and the longest unrun line ranges.
+// main.ts by section, with the named functions no flow ran and the longest unrun line ranges.
 const mainSrc = fs.readFileSync(path.join(root, 'src/main.ts'), 'utf8').split('\n');
 const main = per.get('src/main.ts'),
   mainRan = ran.get('src/main.ts') ?? new Set();

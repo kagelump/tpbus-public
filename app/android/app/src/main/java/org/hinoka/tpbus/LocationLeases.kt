@@ -7,7 +7,7 @@ import org.hinoka.tpbus.LocationService.Companion.unavailableWhenDisabled
 
 /**
  * What [LocationLeases] needs from the device: permissions, the providers and the compass. [LocationService] backs it with
- * `LocationManager` and `SensorManager`; JVM tests back it with a fake, since the Android framework classes are stubs there (#389).
+ * `LocationManager` and `SensorManager`; JVM tests back it with a fake, since the Android framework classes are stubs there.
  * [F] is the fix type (`android.location.Location` in the app).
  */
 internal interface LocationDevices<F> {

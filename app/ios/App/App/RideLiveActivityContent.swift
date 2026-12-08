@@ -5,7 +5,7 @@ import ActivityKit
 
 enum RideLiveActivityPhase: String, Codable, Hashable {
     case acquiring, uncertain, tracking, approaching, waiting
-    /// The final card after the alert: tracking has stopped and the card stays until it is dismissed or times out (#343).
+    /// The final card after the alert: tracking has stopped and the card stays until it is dismissed or times out.
     case alerted
     /// The final card of a ride that ended without its alert (tracking failed, or the stop was passed): it stays like the alert's card,
     /// so a rider who glances at the Lock Screen learns the alert isn't coming (design review v2).

@@ -37,7 +37,7 @@ export function presubmitSteps() {
     pyStep('lint (ruff)', ROOT, '-m', 'ruff', 'check', '.'),
     { name: 'doc links', cwd: ROOT, cmd: ['node', 'scripts/check-doc-links.mjs'] },
     { name: 'typecheck (app)', ...npx(app, 'tsc', '--noEmit') },
-    // the app on the public reference predictor (#543): what the public repo builds
+    // the app on the public reference predictor: what the public repo builds
     { name: 'typecheck (app, reference predictor)', ...npx(app, 'tsc', '--noEmit', '-p', 'tsconfig.reference.json') },
     { name: 'vitest (app)', ...npx(app, 'vitest', 'run') },
     { name: 'perf scripts (app)', cwd: app, cmd: ['npm', 'run', '--silent', 'test:perf'] },
@@ -60,7 +60,7 @@ export function presubmitSteps() {
         process.env.TPBUS_CI
         ? { name: 'android unit tests', skip: `CI image lacks the Android toolchain: ${noAndroid}` }
         : { name: 'android unit tests', optional: noAndroid },
-    // only where the checkout has Python pipelines (the public app repo has none, #543)
+    // only where the checkout has Python pipelines (the public app repo has none)
     ...(readdirSync(join(app, 'scripts')).some(f => /^test_.*\.py$/.test(f))
       ? [pyStep('python (app/scripts)', join(app, 'scripts'), '-m', 'unittest', 'discover', '-q', '-p', 'test_*.py')]
       : []),
