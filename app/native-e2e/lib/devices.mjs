@@ -392,7 +392,7 @@ const LOG_MAX_RESTARTS = 10;
  * does). A log that fails is noted in the file, never a reason for the run to crash. `start` spawns the child. With `quietMs`, a child
  * that exits, or writes nothing for that long, is replaced by a new one (each restart noted in the file).
  */
-function logSink(start, file, { quietMs } = {}) {
+export function logSink(start, file, { quietMs } = {}) {
   const out = createWriteStream(file);
   out.on('error', () => {});
   let child,
@@ -420,7 +420,9 @@ function logSink(start, file, { quietMs } = {}) {
     old.kill('SIGTERM');
     setTimeout(() => old.exitCode === null && old.signalCode === null && old.kill('SIGKILL'), 5000).unref();
   };
-  const watch = quietMs ? setInterval(() => Date.now() - lastLine > quietMs && restart(`quiet for ${quietMs / 1000} s`), 1000) : null;
+  const watch = quietMs
+    ? setInterval(() => Date.now() - lastLine > quietMs && restart(`quiet for ${quietMs / 1000} s`), Math.min(1000, quietMs / 2))
+    : null;
   launch();
   return {
     async stop() {

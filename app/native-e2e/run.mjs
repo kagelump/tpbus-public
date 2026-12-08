@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { findJdk21 } from '../../scripts/lib.mjs';
 import { android, androidAvailable, ios, iosAvailable, listFiles, maestroBin, sh } from './lib/devices.mjs';
+import { basemapFailures } from './lib/app-log.mjs';
 import { decodePng, detailShare, MAP_DRAWN_MIN_DETAIL } from './lib/png.mjs';
 import {
   bumpPatch,
@@ -457,24 +458,18 @@ function run(cmd, args, opts) {
 }
 
 /**
- * Why a map may not have drawn: the basemap requests the app logged as failed, by host, e.g. ` (basemap requests failed:
- * tiles.example.org: The request timed out. ×3)`. On the CI simulator the tile host has timed out for a minute at a time, which is the
- * network, not the app. Empty when the log names none (or there is no log).
+ * Why a map may not have drawn: the basemap requests the app logged as failed, e.g. ` (basemap requests failed: tiles.example.org: The
+ * request timed out. ×3)`. On the CI simulator the tile host has timed out for a minute at a time, which is the network, not the app.
+ * Empty when the log names none (or there is no log).
  */
 function tileFailures(appLog) {
-  let text;
+  let failed;
   try {
-    text = readFileSync(appLog, 'utf8');
+    failed = basemapFailures(readFileSync(appLog, 'utf8'));
   } catch {
     return '';
   }
-  const seen = new Map();
-  for (const m of text.matchAll(/MapLibre error: Requesting: https?:\/\/([^/\s]+)[^\n]*? failed with error: [^\n]*?"([^"\n]+)"/g)) {
-    const key = `${m[1]}: ${m[2]}`;
-    seen.set(key, (seen.get(key) ?? 0) + 1);
-  }
-  if (!seen.size) return '';
-  return ` (basemap requests failed: ${[...seen].map(([k, n]) => (n > 1 ? `${k} ×${n}` : k)).join('; ')})`;
+  return failed.length ? ` (basemap requests failed: ${failed.join('; ')})` : '';
 }
 
 /**

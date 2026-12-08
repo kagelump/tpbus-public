@@ -1,4 +1,5 @@
-import { existsSync, mkdtempSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateSync, gunzipSync, gzipSync } from 'node:zlib';
@@ -10,6 +11,10 @@ import { decodePng, detailShare, MAP_DRAWN_MIN_DETAIL } from '../native-e2e/lib/
 import { DEFAULT_TARGETS, exitCode, FLOWS, noBundleDownload, summarize, TARGETS, variantOf, verdict } from '../native-e2e/flows.mjs';
 // @ts-expect-error plain .mjs helpers of the native gate (native-e2e/), no type declarations
 import * as replay from '../native-e2e/lib/replay.mjs';
+// @ts-expect-error plain .mjs helpers of the native gate (native-e2e/), no type declarations
+import { basemapFailures } from '../native-e2e/lib/app-log.mjs';
+// @ts-expect-error plain .mjs helpers of the native gate (native-e2e/), no type declarations
+import { logSink } from '../native-e2e/lib/devices.mjs';
 
 /** An RGBA PNG from a pixel function, each row with the given filter type (the decoder must undo all five). */
 function png(width: number, height: number, pixel: (x: number, y: number) => number[], filter = (y: number) => y % 5) {
@@ -120,6 +125,57 @@ describe('native gate flows and report', () => {
     expect(text).toContain('- android launch (not run): no Android SDK');
     expect(text).toContain('| menus | known issue (80 s) |');
     expect(text).toContain('- ios menus (known issue): #446: colours unchanged');
+  });
+});
+
+describe('native gate app log', () => {
+  it('names the basemap requests the app logged as failed, by host and error', () => {
+    const line = (url: string, error: string) =>
+      `2026-01-01 00:00:00.000 Df App[1:2] (Foundation) [tpbus] MapLibre error: Requesting: ${url} failed with error: Error Domain=NSURLErrorDomain Code=-1001 "${error}" UserInfo={x=1}`;
+    const log = [
+      line('https://tiles.example.org/planet', 'The request timed out.'),
+      'unrelated line',
+      line('https://tiles.example.org/fonts/Noto Sans Bold/0-255.pbf', 'The request timed out.'), // a space in the URL
+      line('https://tiles.example.org/planet', 'A TLS error caused the secure connection to fail.'),
+      '[tpbus] MapLibre error: [event]:Style [code]:-1 [message]:Failed to load source openmaptiles: The request timed out.',
+    ].join('\n');
+    expect(basemapFailures(log)).toEqual([
+      'tiles.example.org: The request timed out. ×2',
+      'tiles.example.org: A TLS error caused the secure connection to fail.',
+    ]);
+    expect(basemapFailures('no map errors here')).toEqual([]);
+  });
+
+  /**
+   * A log sink over `node -e` children (each spawn counted), stopped once `done` holds for the file's text (checked every 100 ms, at
+   * most 20 s) or after `ms`; the file's text and the spawn count.
+   */
+  async function sink(script: string, opts: { quietMs: number } | undefined, done: (text: string) => boolean, ms = 20_000) {
+    const file = join(mkdtempSync(join(tmpdir(), 'native-e2e-log-')), 'app.log');
+    const text = () => (existsSync(file) ? readFileSync(file, 'utf8') : '');
+    let spawns = 0;
+    const s = logSink(() => (spawns++, spawn(process.execPath, ['-e', script], { stdio: ['ignore', 'pipe', 'pipe'] })), file, opts);
+    for (const end = Date.now() + ms; Date.now() < end && !done(text());) await new Promise(r => setTimeout(r, 100));
+    await s.stop();
+    return { text: text(), spawns };
+  }
+
+  it('restarts a stream that goes quiet or ends, noting each restart, and leaves a live one alone', async () => {
+    const quiet = await sink("console.log('line'); setTimeout(() => {}, 60000)", { quietMs: 400 }, t => /restarted \(2\)/.test(t));
+    expect(quiet.text).toMatch(/log stream quiet for 0.4 s: restarted \(1\)\n[^]*restarted \(2\)/);
+    expect(quiet.text.match(/^line$/gm)!.length).toBeGreaterThanOrEqual(2); // each new stream is read
+    const ended = await sink("console.log('once')", { quietMs: 60_000 }, t => /the last/.test(t));
+    expect(ended.text).toMatch(/log stream ended: restarted \(10, the last\)/);
+    expect(ended.spawns).toBe(11); // the first, then at most 10 restarts
+    const live = await sink("setInterval(() => console.log('tick'), 50)", { quietMs: 400 }, () => false, 1500);
+    expect(live.spawns).toBe(1);
+    expect(live.text).toMatch(/tick/);
+    expect(live.text).not.toMatch(/restarted/);
+  }, 60_000);
+
+  it('never restarts without quietMs (the Android logcat)', async () => {
+    const r = await sink("console.log('x')", undefined, () => false, 800);
+    expect(r).toEqual({ text: 'x\n', spawns: 1 });
   });
 });
 
