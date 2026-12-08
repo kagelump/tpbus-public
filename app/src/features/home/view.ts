@@ -1,10 +1,14 @@
-// The zero-state sheet's DOM and state: the drawer, the live-times poller, the origin it ranks from, the selected tab and the
-// carousel. main.ts creates one, shows it on the free map and hides it for a stop, route or search. Rendering is ui/home-sheet.ts.
-import type { ArrivalsResult, Id, Place, StaticIndex } from '../core/types';
-import type { Lang } from '../core/i18n';
-import { tr } from '../core/i18n';
-import type { DrawerSizes, DrawerStop } from '../core/drawer';
-import type { RecentsStore } from '../core/recents';
+// features/home/view: the zero-state sheet's DOM and state: the drawer, the live-times watch, the origin it ranks from, the selected
+// tab and the carousel. main.ts creates one; features/home/controller shows it on the free map and hides it for a stop, route or search.
+// Rendering is ui/home-sheet.ts, the ranking core/zero-state.ts.
+//
+// Moved from ui/home-panel.ts (step 6.2) with the bodies unchanged but for the live times: a `home` watch of services/arrivals (`watch`
+// in the Deps) in place of its own data/poller loop over `arrivals`, the same loop with the same ports and city.
+import type { ArrivalsResult, City, Id, Place, StaticIndex } from '../../core/types';
+import type { Lang } from '../../core/i18n';
+import { tr } from '../../core/i18n';
+import type { DrawerSizes, DrawerStop } from '../../core/drawer';
+import type { RecentsStore } from '../../core/recents';
 import {
   homeModel,
   mapMarks,
@@ -18,12 +22,11 @@ import {
   type HomeOrigin,
   type HomeSide,
   type MapMarks,
-} from '../core/zero-state';
-import type { LatLon } from '../core/nearby';
-import { distM } from '../core/geo';
-import { LIVE_POLLER_PORTS, Poller } from '../data/poller';
-import { cityOfLocations } from '../core/eta-clock';
-import { HomeDrawer } from './home-drawer';
+} from '../../core/zero-state';
+import type { LatLon } from '../../core/nearby';
+import { distM } from '../../core/geo';
+import { cityOfLocations } from '../../core/eta-clock';
+import { HomeDrawer } from '../../ui/home-drawer';
 import {
   HOME_TABS,
   homeLocationIds,
@@ -33,11 +36,21 @@ import {
   type HomeLocation,
   type HomeTab,
   type HomeView,
-} from './home-sheet';
-import { firstVisible, focusControl, restoreFocus, snapshotFocus } from './focus';
+} from '../../ui/home-sheet';
+import { firstVisible, focusControl, restoreFocus, snapshotFocus } from '../../ui/focus';
+
+/** A watch's loop, by the shape the sheet uses (services/arrivals `ArrivalsWatch`). */
+export interface HomeArrivalsWatch {
+  start(): void;
+  stop(): void;
+}
 
 export interface HomePanelDeps {
-  arrivals(ids: string[]): Promise<ArrivalsResult>;
+  /** A `home` watch of these sides (services/arrivals `watch`); not started. `city` dates a result with no rows (core/eta-clock). */
+  watch(
+    request: { purpose: 'home'; locationIds: Id[]; city: City | undefined },
+    handlers: { onResult(r: ArrivalsResult): void; onError(e: unknown): void },
+  ): HomeArrivalsWatch;
   /** null until the stop data has loaded. */
   data(): { index: StaticIndex; places: readonly Place[]; locToPlace: ReadonlyMap<Id, Place> } | null;
   favorites(): readonly Id[];
@@ -84,7 +97,7 @@ export class HomePanel {
   private handle: HTMLButtonElement;
   private drawer: HomeDrawer;
   private input: { isDragging(): boolean; cancel(): void };
-  private poller: Poller | null = null;
+  private poller: HomeArrivalsWatch | null = null;
   private pollIds = '';
   private result: ArrivalsResult | null = null;
   /** The poll failed before any times arrived. */
@@ -370,27 +383,25 @@ export class HomePanel {
     let answered = false;
     // Sides all served by one city's routes: an empty result is polled on that city's clock (data/poller), not Taipei's.
     const city = this.modelIndex ? cityOfLocations(this.modelIndex, ids) : undefined;
-    this.poller = new Poller(
-      () => this.deps.arrivals(ids),
-      r => {
-        answered = true;
-        this.result = r;
-        this.covered = new Set(ids);
-        this.failed = false;
-        this.paint();
-      },
-      () => {
-        // Keep the last times (their ages show through etaLabel's freshness); sides this poller has never answered for say the times
-        // could not be loaded, rather than loading for ever.
-        if (!answered && !this.failed) {
-          this.failed = true;
+    this.poller = this.deps.watch(
+      { purpose: 'home', locationIds: ids, city },
+      {
+        onResult: r => {
+          answered = true;
+          this.result = r;
+          this.covered = new Set(ids);
+          this.failed = false;
           this.paint();
-        }
+        },
+        onError: () => {
+          // Keep the last times (their ages show through etaLabel's freshness); sides this poller has never answered for say the times
+          // could not be loaded, rather than loading for ever.
+          if (!answered && !this.failed) {
+            this.failed = true;
+            this.paint();
+          }
+        },
       },
-      undefined,
-      0,
-      LIVE_POLLER_PORTS,
-      city,
     );
     this.poller.start();
   }

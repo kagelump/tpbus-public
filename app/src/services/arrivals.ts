@@ -1,11 +1,11 @@
 // services/arrivals: the page's one way to ETAs (step 4.5, docs/architecture/data-services.md#arrivals). Screens ask it for a watch per
 // on-screen need; each watch is a poll loop with a purpose, publishes an `ArrivalsView` with the result's per-city `FeedClock`s
-// (core/eta-clock), and keeps the loop's callbacks for the screens that still paint from them. One-off requests (the route's loop rows,
-// the zero-state sheet's own poller) and the warm-up prefetch go through it too.
+// (core/eta-clock), and keeps the loop's callbacks for the screens that still paint from them. One-off requests (the route's loop rows)
+// and the warm-up prefetch go through it too.
 //
 // What 4.5 does not change yet (recorded in the plan row): the screens still decide when a watch runs, pauses and retries (`start`,
-// `stop`, `setPaused`, `retryNow` after `connectionRestored`); the demand reducer takes that over in 4.6. The zero-state sheet keeps
-// its own poller over `fetch` (the sheet modules are hot); the stop's session is features/stop/arrivals (step 4.8). The loop's mechanics
+// `stop`, `setPaused`, `retryNow` after `connectionRestored`); the demand reducer takes that over in 4.6. The zero-state sheet's live
+// times are a `home` watch since step 6.2 (features/home/view); the stop's session is features/stop/arrivals (step 4.8). The loop's mechanics
 // (cadence from the source clock, backoff, single-flight, visibility) stay in data/poller, and the gates in the data worker.
 //
 // The poll loop and the worker client are taken by shape (services/ imports only core/ and ports/).
@@ -172,7 +172,7 @@ class Watch implements ArrivalsWatch {
 export class ArrivalsService {
   constructor(private readonly d: ArrivalsDeps) {}
 
-  /** One request, outside any watch (the route's loop rows, the zero-state sheet's poller). */
+  /** One request, outside any watch (the route's loop rows). */
   fetch(locationIds: readonly Id[], scope?: ArrivalScope): Promise<ArrivalsResult> {
     return this.d.fetch([...locationIds], scope);
   }

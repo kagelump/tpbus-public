@@ -1,6 +1,6 @@
 # Stop view without its own peek: the zero-state sheet is the stop's peek
 
-Living design (2026-12-02, owner decisions in a design grilling). Implementation: `src/core/zero-state.ts`, `src/ui/home-panel.ts`,
+Living design (2026-12-02, owner decisions in a design grilling). Implementation: `src/core/zero-state.ts`, `src/features/home/view.ts`,
 `src/ui/controller.ts`, `src/main.ts`. Navigation model in [../DESIGN.md](../DESIGN.md).
 
 ## Why

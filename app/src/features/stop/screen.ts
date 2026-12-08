@@ -18,7 +18,6 @@ import type { Place, StaticIndex } from '../../core/types';
 import type { MapIntentStore, StopLayersIntent } from '../../presentation/map-intent';
 import { sceneAnchor, sceneOpen, type CameraDirector } from '../../presentation/camera-director';
 import type { GeoBundles } from '../../services/geo-bundles';
-import type { HomePanel } from '../../ui/home-panel';
 import { byFocusKey, firstVisible, focusControl, focusQuietly } from '../../ui/focus';
 import type { StopController } from './controller';
 import type { StopSheetView } from './view';
@@ -37,7 +36,8 @@ export interface StopScreenDeps {
   stopSession: StopController;
   stopView: StopSheetView;
   ctl: SceneController;
-  home: Pick<HomePanel, 'visibleHeight' | 'showStop' | 'enter'>;
+  /** The zero-state sheet (features/home's HomePanel, by shape: features/stop imports no other feature). */
+  home: { visibleHeight(): number; showStop(locId: string, at: { lat: number; lon: number }): void; enter(): void };
   sheetInput: { cancel(): void };
   searchCtl: { closeTransient(): void };
   /** What the map shows (presentation/map-intent): the stop screen writes the stop slot and clears the route's overlay. */
