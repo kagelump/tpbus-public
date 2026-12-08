@@ -7,7 +7,7 @@ import { AppCamera } from '../../presentation/app-camera';
 import { pickStop, type TapDot } from '../../core/maptap';
 import type { Direction, Place, StopLocation } from '../../core/types';
 import { bearingDeg } from '../../core/geo';
-import { palOf, STATE_KEY, DEFAULT_THEMES, type ViewThemes } from '../../core/theme';
+import { palOf, DEFAULT_THEMES, type ViewThemes } from '../../core/theme';
 import type { LabelLayer } from './labels';
 import { styleWritable } from './map-rebuild';
 import { RENDER_HOLD_MS, type RideProfile } from '../../core/ride-power';
@@ -296,7 +296,6 @@ export class MapAdapter implements MapHost {
       scene.applyRouteFocusVisibility();
       this.onRouteOverlayChange();
     }
-    m.setGlobalStateProperty(STATE_KEY, 0); // plain map view until a stop is opened
     // hidden (opacity 0) features are still returned by queryRenderedFeatures, so gate on the visible state, then pick the NEAREST side
     const stHit = (pt: maplibregl.Point) => (this.last.stylized < 0.5 ? undefined : sideAt(m, pt, this.locPts));
     const pickAt = (pt: maplibregl.Point, mode: 'exact' | 'near') =>
@@ -653,7 +652,7 @@ export class MapAdapter implements MapHost {
       L = this.last;
     if (ch.stylized !== L.stylized) {
       L.stylized = ch.stylized;
-      m.setGlobalStateProperty(STATE_KEY, ch.stylized);
+      this.gl.setStylized(ch.stylized);
       this.gl.setExtras(ch.stylized);
     }
     if (ch.markers !== L.markers) {
@@ -844,7 +843,6 @@ export class MapAdapter implements MapHost {
    * on the way): write the last frame's channels again, so the next scene frame finds the map as `last` says it is.
    */
   private restoreAfterRebuild() {
-    const m = this.map;
     const L = this.last;
     this.last = { stylized: NaN, markers: NaN, buildings: L.buildings, labels: NaN }; // differs from every channel: apply writes them all
     if (this.lastFrame) {
@@ -854,10 +852,7 @@ export class MapAdapter implements MapHost {
       } finally {
         this.channelsOnly = false;
       }
-    } else {
-      this.last = L;
-      m.setGlobalStateProperty(STATE_KEY, L.stylized);
-    }
+    } else this.last = L; // GlScene wrote the base map's view back
     this.dismissLaunchGrid();
   }
 }

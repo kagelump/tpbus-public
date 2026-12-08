@@ -177,7 +177,7 @@ const GL_RECOVERY: RecoveryPolicy = { maxReplacements: 0, fallBack: () => false 
 
 /**
  * The GL host: GlJsRenderer over a MapLibreDriver, its map built at `init` from the base map (`offline`: `?fixture`'s), the scene drawn by
- * GlScene through a GlSceneFeed. GlScene's bus and signal layers are what main.ts drives as the host's `buses` and `signals`; a tap on a
+ * GlScene through a GlSceneFeed. GlScene's bus, signal and side label layers are what main.ts drives as the host's `buses`, `signals` and `labels`; a tap on a
  * signal head opens its card.
  */
 export function glMapHost(opts: { offline: boolean }): RendererMapHost {
@@ -213,7 +213,7 @@ export function glMapHost(opts: { offline: boolean }): RendererMapHost {
     makeRenderer,
     recovery: GL_RECOVERY,
     glMap: () => driver?.map,
-    overlays: () => (scene ? { buses: scene.buses, signals: scene.signals } : null),
+    overlays: () => (scene ? { buses: scene.buses, signals: scene.signals, labels: scene.labels } : null),
     labelsAvoidBusPaths: LABELS_AVOID,
     deviceNow: realNow,
     dev: import.meta.env.DEV,

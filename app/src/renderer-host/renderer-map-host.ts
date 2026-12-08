@@ -106,11 +106,12 @@ export interface RendererMapHostOptions {
   /** Dev builds: the fleet coordinator's dev checks. */
   readonly dev?: boolean;
   /**
-   * `gl`: the GL backend's own bus and signal layers (backends/gl-js/gl-scene.ts), which main.ts drives through `buses` and `signals`
-   * in place of the fleet and signal coordinators (null until `init` has built them). GL keeps drawing them from the FleetView and the
-   * signal bundles until they move to the contract's tracks and signal heads.
+   * `gl`: the GL backend's own bus and signal layers and its stop view's side labels (backends/gl-js/gl-scene.ts), which main.ts drives
+   * through `buses`, `signals` and `labels` in place of the fleet and signal coordinators and the native stub (null until `init` has
+   * built them). GL keeps drawing the buses and signals from the FleetView and the signal bundles until they move to the contract's
+   * tracks and signal heads.
    */
-  readonly overlays?: () => { buses: unknown; signals: unknown } | null;
+  readonly overlays?: () => { buses: unknown; signals: unknown; labels: unknown } | null;
 }
 
 export type { RouteMapRenderInput } from '../presentation/context-channels';
@@ -172,12 +173,17 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     setContext(_ctx: { nearby?: readonly string[] | null; search?: readonly string[] | null }) {},
     schedule() {},
   };
-  readonly labels = {
+  private readonly labelStub = {
     onTap: (_id: string, _e?: MouseEvent) => {},
     schedule(_ms?: number, _why?: string) {},
     clear() {},
     set() {},
   };
+  /** The stop view's side labels: native renderers draw their own (a stub here); on `gl` the GL backend's label layer (`overlays`). */
+  get labels(): typeof this.labelStub {
+    const o = this.opts.overlays;
+    return (o ? (o()?.labels ?? null) : this.labelStub) as typeof this.labelStub;
+  }
   buildingLayerId(): string {
     return 'building-3d';
   }
@@ -515,8 +521,13 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     return settled;
   }
 
+  /** The base map is up; on `gl`, also MapLibre's map has drawn what it was given (its `idle`: no camera move, tile or source data pending). */
   async whenIdle(capMs = 10_000): Promise<void> {
     await this.whenBaseShown(capMs);
+    const m = this.opts.glMap?.() as
+      { loaded(): boolean; isMoving(): boolean; areTilesLoaded(): boolean; once(type: 'idle', f: () => void): unknown } | undefined;
+    if (!m || (m.loaded() && !m.isMoving() && m.areTilesLoaded())) return;
+    await Promise.race([new Promise<void>(r => m.once('idle', () => r())), new Promise<void>(r => setTimeout(r, capMs))]);
   }
 
   showLaunchGrid(_splashGone: Promise<void>): void {}
@@ -772,6 +783,8 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     this.lowPower = !!p?.lowPower;
     this.rideSolid = p?.buses === 'solid';
     this.syncProfile();
+    // `gl`: during a ride, the GL backend's own signal layer draws its countdowns on the bus canvas (as MapAdapter's ride profile does)
+    if (this.opts.overlays) (this.signals as { setCountdownsOnCanvas?(on: boolean): void } | null)?.setCountdownsOnCanvas?.(!!p);
   }
 
   setRouteMode(on: boolean): void {
@@ -1022,8 +1035,9 @@ export class RendererMapHost implements MapHost, CameraHostPort {
       trackedBusAvailable: this.trackedBusAvailable,
       nowMs: Date.now(),
     });
-    // Sent when a device location's kind changes, or on every change of a journey estimate (location-channel.ts).
-    if (!locationNeedsSend(this.sentLocation, loc) || !this.presenter) return; // before init, the initial scene's location is hidden and init sends the current one
+    // Sent when a device location's kind changes, or on every change of a journey estimate (location-channel.ts); on `gl` every fix and
+    // heading, as GL JS has no location subscription of its own.
+    if ((this.kind === 'native' && !locationNeedsSend(this.sentLocation, loc)) || !this.presenter) return; // before init, the initial scene's location is hidden and init sends the current one
     this.sentLocation = loc;
     this.presenter.updateLocation(loc);
   }

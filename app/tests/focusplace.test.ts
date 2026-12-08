@@ -120,7 +120,7 @@ describe('route view pill state', () => {
 
   it('answers a tap on the pill with its stop, and offers pills and dots to the labels only while shown', () => {
     const { focus } = setup();
-    expect(focus.pillAt({ x: 200, y: 170 })).toEqual({ occurrence: 3, lid: 'a' });
+    expect(focus.pillAt({ x: 200, y: 170 })).toEqual({ occurrence: 3, lid: 'a', calloutId: 'route-stop:0:3' });
     expect(focus.pillAt({ x: 200, y: 240 })).toBeNull();
     expect(focus.obstacles()).toHaveLength(2);
     focus.setVisible(false);

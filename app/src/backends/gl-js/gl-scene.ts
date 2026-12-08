@@ -22,6 +22,7 @@ import {
   ZEBRA_TARGET,
   PAINT_FADE,
   THEME_COLOUR_STEP,
+  STATE_KEY,
   type ThemeTarget,
   type ViewThemes,
 } from '../../core/theme';
@@ -118,6 +119,8 @@ export class GlScene {
   readonly sources: SourceWriter;
   /** The base map's symbol layers (the stop view fades their text). */
   readonly labelLayers: string[];
+  /** The base map's view (`setStylized`). */
+  private stylizedV = 0;
   private buildingLayer: string;
   /** The selected direction's marching chevrons, on a canvas above the map; null with `?nochevoverlay` (the symbol layer draws them). */
   private chevOverlay: ChevronOverlay | null = null;
@@ -536,6 +539,7 @@ export class GlScene {
     tlog('map: stop layer ready', t0);
     this.labels = new LabelLayer(m, this.Marker);
     if (!perfFlag('nochevoverlay')) this.chevOverlay = new ChevronOverlay(m);
+    m.setGlobalStateProperty(STATE_KEY, 0); // the map view until a stop is opened
     onStyleRebuilt(m, () => this.restoreAfterRebuild());
     for (const l of ['rt-stop', 'rt-hit']) {
       m.on('mouseenter', l, () => (m.getCanvas().style.cursor = 'pointer'));
@@ -710,6 +714,15 @@ export class GlScene {
   /** The islands channel (mapped OSM bus platforms near the selected place; 4.5 m drawing width is exaggerated for legibility, like the roads; geometry is unmodified OSM): each platform in the colour of the side it serves; the selected side's full strength, the others `islDim`. */
   private drawIslands(islands: SceneChannels['islands']) {
     this.sources.write('islands', islandFeatures(islands, tune.islDim!));
+  }
+
+  /**
+   * The base map's view (the style's global `stylized`, theme.ts STATE_KEY): 0 its map view's colours, 1 its stop view's, between them
+   * the crossfade. MapLibre's style snapshot drops global state, so it is written again after a rebuild.
+   */
+  setStylized(v: number) {
+    this.stylizedV = v;
+    if (styleWritable(this.map)) this.map.setGlobalStateProperty(STATE_KEY, v);
   }
 
   /** How strongly the stop view's extras show (islands, crossings, the lanes outside the card in view, the side pills): 0–1. */
@@ -1217,6 +1230,7 @@ export class GlScene {
     this.coneKey = this.accKey = '';
     this.paintYouCone();
     this.paintYouAccuracy();
+    this.map.setGlobalStateProperty(STATE_KEY, this.stylizedV);
     this.opts.onRestore?.();
     this.paintThemes();
     if (this.routeDrawable) this.applyRouteFocusVisibility(); // shown or hidden while the style was gone (setRoute paints a new route)
