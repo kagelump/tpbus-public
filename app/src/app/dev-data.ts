@@ -6,6 +6,8 @@
 // page's clock and neither touches the device's stored index. The page's bus GPS and stop-event pollers read the same feeds (`feeds`).
 //   ?replay=<name>   app/fixtures/sessions/<name>.tpsession.json(.gz), served by the dev server; the page's clock starts at the session's
 //                    start (src/app/replay-clock.ts). `speed` is 0.1–100, default 1. Everything shown is labelled simulated.
+//                    `?replay=journey` is the Active Journey scenario (sim/journey-scenario.ts), built in the page; with `&ridesim` its
+//                    device track rides the simulated reminder (src/app/dev-ride-reminder.ts).
 //   ?record          the live feeds, recorded from the first download; the Debug tab's "Save session" downloads the recording.
 import type { DataCoreDeps } from '../data/data-core';
 import { InProcessWorker } from '../data/in-process-worker';
@@ -14,7 +16,16 @@ import { fetchJsonGz } from '../data/gunzip';
 import { liveFeeds, type TransitFeeds } from '../data/transit-feeds';
 import { liveClock, liveScheduler } from '../platform/clock';
 import { liveLog } from '../platform/log';
-import { MemoryKv, ReplayFeeds, SessionRecorder, parseSession, sessionStart, type TpSession } from '../sim';
+import {
+  JOURNEY_SESSION,
+  MemoryKv,
+  ReplayFeeds,
+  SessionRecorder,
+  journeySession,
+  parseSession,
+  sessionStart,
+  type TpSession,
+} from '../sim';
 import { installReplayClock, REPLAY_SPEED_MAX, REPLAY_SPEED_MIN, type ReplayClock } from './replay-clock';
 import { recordingTransitFeeds, replayTransitFeeds } from './session-feeds';
 
@@ -54,8 +65,9 @@ const inPageHost = (feeds: TransitFeeds, seed: DataCoreDeps['seed']): WorkerHost
 /** No bundled seed: the index is built from the feeds' static download, so it is in the recording, or comes from the session. */
 const noSeed: DataCoreDeps['seed'] = async () => null;
 
-/** A session from app/fixtures/sessions/, gzipped or not. */
+/** A session from app/fixtures/sessions/, gzipped or not; `journey` is the built-in journey scenario. */
 export async function loadSession(sessionsUrl: string, name: string): Promise<TpSession> {
+  if (name === JOURNEY_SESSION) return parseSession(journeySession());
   const base = new URL(`${name}.tpsession.json`, sessionsUrl).href;
   const raw = await fetchJsonGz<unknown>(`${base}.gz`).catch(() => fetchJsonGz<unknown>(base));
   return parseSession(raw);

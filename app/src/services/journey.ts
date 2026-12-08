@@ -16,6 +16,7 @@ import {
   reduceJourney,
   stopKey,
   type CandidateKey,
+  type CandidateWatch,
   type JourneyEffect,
   type JourneyEvent,
   type JourneyState,
@@ -73,7 +74,7 @@ export interface JourneyDeps {
   changed?(): void;
   /** A notification tap for the current session: show the route at the get-off stop (`occurrence` is the displayed occurrence). */
   open(routeId: string, direction: Direction, occurrence: number): void;
-  /** What the shared fleet and arrivals subscriptions must cover (none is fed from the candidates yet). */
+  /** What the shared fleet and arrivals subscriptions must cover (the kernel records it; the page passes none yet). */
   demand?(candidates: CandidateKey[]): void;
   /** A blocked or partial preflight, for the debug log. */
   debug?(message: string, ...fields: unknown[]): void;
@@ -273,6 +274,19 @@ export class JourneyRuntime {
   /** Open the app's Settings for a problem the rider can fix there. */
   openSettings(reason: RideReason) {
     void this.d.bridge.openSettings({ reason }).catch(() => {});
+  }
+
+  /**
+   * The routes that could take the rider to their destination (D9; core/journey-candidates), replacing the live ones. Only step 5.4's
+   * scenario plans today (the kernel, and `?replay=journey` in dev builds); the app's start is the bell.
+   */
+  plan(candidates: CandidateWatch[]) {
+    void this.dispatch({ type: 'candidates', list: candidates });
+  }
+
+  /** The rider (or the matcher) committed to one candidate: it is the trip, the others are retired. */
+  commit(candidate: CandidateKey, evidence: 'user' | 'reminderMatch' | 'autoDetect' = 'user') {
+    void this.dispatch({ type: 'commit', candidate, evidence });
   }
 
   /** The rider closed the bar's final state. */

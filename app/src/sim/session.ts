@@ -3,8 +3,9 @@
 // failures. `SessionRecorder` wraps feeds and appends to one; `parseSession` checks a file before ReplayFeeds (sim/replay-feeds.ts)
 // answers from it. Plain JSON, gzipped on disk (`*.tpsession.json.gz`).
 //
-// Not in the format yet: the geo bundle versions, an inline or trimmed index in place of the static feeds, and the rider's device track
-// (`device`); they come with the scenarios that need them (the kernel, 4.8; the journey, 5.4).
+// The rider's device track (`device`, step 5.4) is optional: the location fixes the device gave, which the journey scenario plays into the
+// simulated reminder (sim/device-track.ts). Not in the format yet: the geo bundle versions and an inline or trimmed index in place of the
+// static feeds; they come with the scenarios that need them.
 import type { City, Clock, FeedKind, FeedSnapshot, FeedSource } from '../ports';
 
 export const SESSION_FORMAT = 'tpsession/1';
@@ -30,6 +31,12 @@ export interface SessionFailure {
   kind: 'error' | 'timeout' | 'hang';
   message?: string;
 }
+/** One location fix of the rider's device, `t` ms after the start (its own time is start + t). */
+export interface SessionFix {
+  t: number;
+  fix: { lon: number; lat: number; accuracyM?: number; speedMps?: number; headingDegrees?: number };
+}
+
 export interface TpSession {
   format: typeof SESSION_FORMAT;
   /** When the recording started, ISO 8601 with its offset. Entry times count from here. */
@@ -39,6 +46,8 @@ export interface TpSession {
   /** In order of `t`. */
   feeds: SessionEntry[];
   failures?: SessionFailure[];
+  /** The rider's device track, in order of `t` (optional: a recording from `?record` has none yet). */
+  device?: SessionFix[];
   /** The recorder hit its entry cap and dropped later downloads. */
   truncated?: boolean;
 }
@@ -67,6 +76,16 @@ export function parseSession(raw: unknown): TpSession {
     if (!f || !isTime(f.t) || !isCity(f.city) || !isFeed(f.feed) || !['error', 'timeout', 'hang'].includes(f.kind))
       throw new Error(`session: failures[${i}] is not a failure`);
   });
+  const device = s.device ?? [];
+  if (!Array.isArray(device)) throw new Error('session: device is not a list');
+  const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+  device.forEach((d, i) => {
+    const f = d?.fix;
+    if (!d || !isTime(d.t) || !f || !num(f.lon) || !num(f.lat) || Math.abs(f.lon) > 180 || Math.abs(f.lat) > 90)
+      throw new Error(`session: device[${i}] is not a fix`);
+    for (const k of ['accuracyM', 'speedMps', 'headingDegrees'] as const)
+      if (f[k] !== undefined && !num(f[k])) throw new Error(`session: device[${i}].fix.${k} is not a number`);
+  });
   const byT = <T extends { t: number }>(xs: readonly T[]) => [...xs].sort((a, b) => a.t - b.t);
   return {
     format: SESSION_FORMAT,
@@ -74,6 +93,7 @@ export function parseSession(raw: unknown): TpSession {
     ...(s.source ? { source: s.source } : {}),
     feeds: byT(s.feeds),
     ...(failures.length ? { failures: byT(failures) } : {}),
+    ...(device.length ? { device: byT(device) } : {}),
     ...(s.truncated ? { truncated: true } : {}),
   };
 }

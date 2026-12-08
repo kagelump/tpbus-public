@@ -40,6 +40,18 @@ export interface SimulatedRideFix {
   ageMs?: number;
 }
 
+/** One location fix by its coordinates and its time (ms), as a recorded device track holds it. */
+export interface SimulatedRideLocation {
+  lon: number;
+  lat: number;
+  timestampMs: number;
+  accuracyM?: number;
+  speedMps?: number;
+  headingDegrees?: number;
+  /** As `SimulatedRideFix.ageMs`. */
+  ageMs?: number;
+}
+
 /** Where a session is kept across a page reload (`store`). */
 const STORE_KEY = 'tpbus.rideSim.v1';
 interface Stored {
@@ -191,20 +203,38 @@ export class SimulatedRideReminder implements RideReminderBridge {
 
   /** Feeds one location sample to the active session, as the platform location client would. Returns the status after it. */
   fix(sample: SimulatedRideFix): RideStatus | null {
+    const route = this.session?.config.route;
+    if (!route) return this.locate({ lon: 0, lat: 0, timestampMs: this.epochMs + sample.t * 1_000 });
+    const [lon, lat, routeHeading] = pointAlong(route, sample.alongM, sample.offsetM ?? 0);
+    return this.locate({
+      lon,
+      lat,
+      timestampMs: this.epochMs + sample.t * 1_000,
+      accuracyM: sample.accuracyM,
+      speedMps: sample.speedMps,
+      headingDegrees: sample.speedMps === undefined ? undefined : (sample.headingDegrees ?? routeHeading),
+      ageMs: sample.ageMs,
+    });
+  }
+
+  /**
+   * Feeds one location fix by its coordinates and time (a recorded session's device track, sim/device-track.ts) to the active session.
+   * Returns the status after it.
+   */
+  locate(sample: SimulatedRideLocation): RideStatus | null {
     this.checkExpiry();
     const session = this.session;
     if (!session || !ACTIVE.has(session.status.state)) return session ? { ...session.status } : null;
-    const timestampMs = this.epochMs + sample.t * 1_000;
+    const { timestampMs } = sample;
     this.scenarioNow = timestampMs;
-    const [longitude, latitude, routeHeading] = pointAlong(session.config.route, sample.alongM, sample.offsetM ?? 0);
     const match = session.matcher.accept(
       {
-        longitude,
-        latitude,
+        longitude: sample.lon,
+        latitude: sample.lat,
         timestampMs,
         accuracyM: sample.accuracyM ?? 8,
         speedMps: sample.speedMps,
-        headingDegrees: sample.speedMps === undefined ? undefined : (sample.headingDegrees ?? routeHeading),
+        headingDegrees: sample.headingDegrees,
       },
       timestampMs,
     );
