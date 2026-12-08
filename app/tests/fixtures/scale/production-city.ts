@@ -15,7 +15,7 @@ import { cumLen } from '../../../src/core/geo';
 import type { Direction, Place, StopLocation } from '../../../src/core/types';
 import type { LaneBranch } from '../../../src/data/lanes';
 import type { PlatformFeature } from '../../../src/core/islands';
-import type { RouteMapRenderInput } from '../../../src/renderers/native-map-host';
+import type { RouteMapRenderInput } from '../../../src/presentation/context-channels';
 import type { MotionKnot } from '../../../src/renderer-api';
 
 export interface ScaleRoute {

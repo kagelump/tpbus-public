@@ -6,7 +6,7 @@ import { installViewHook, noteRideAhead, type ViewHookHost } from '../src/ui/vie
 
 type Listener = (e: { originalEvent?: unknown }) => void;
 
-/** A host shaped like MapAdapter / NativeMapHost, recording what reaches it. */
+/** A host shaped like MapAdapter / RendererMapHost, recording what reaches it. */
 function fakeHost(kind: 'gl' | 'native' = 'gl') {
   const listeners = new Map<string, Set<Listener>>();
   const calls: string[] = [];

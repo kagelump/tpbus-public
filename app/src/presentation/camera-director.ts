@@ -3,7 +3,7 @@
 // (`rideGestures`, step 3.5e), and the one copy of the sticky axes (`sticky`, step 3.5e: the rider's zoom while following). A move is a
 // `CameraIntent` that names the axes it owns; the director keeps only those (the axes an intent does not own are left as the camera has
 // them, not filled from a snapshot), owns supersession, and hands one `CameraMove` to the map host's port (`CameraHostPort`):
-// `backends/gl-js/gl-camera-port.ts` over MapLibre, `NativeMapHost` over its camera driver, both behind `ui/scene-camera-port.ts`, which hands a scene
+// `backends/gl-js/gl-camera-port.ts` over MapLibre, `RendererMapHost` over its camera driver, both behind `ui/scene-camera-port.ts`, which hands a scene
 // move (`SceneMove`: the open place's camera) to SceneController. Pure: no DOM, no map SDK.
 //
 // Reduced motion is left to the backends, which already honour it with the requested duration: MapLibre zeroes a non-essential ease, and
@@ -96,7 +96,7 @@ export interface CameraMove {
   scene?: SceneMove;
 }
 
-/** What a map host gives the director. Both hosts implement it: backends/gl-js/gl-camera-port.ts (MapLibre) and NativeMapHost (its CameraDriver). */
+/** What a map host gives the director. Both hosts implement it: backends/gl-js/gl-camera-port.ts (MapLibre) and RendererMapHost (its CameraDriver). */
 export interface CameraHostPort {
   /**
    * Run the move. Resolves with the move's own end, as well as the host can tell; never rejects. The port need not resolve a move that a

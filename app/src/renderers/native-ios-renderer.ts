@@ -108,8 +108,6 @@ function defaultNativeBridge(): NativeRendererBridge {
   };
 }
 
-export { isNativeIOSRendererAvailable } from './native-availability';
-
 export class NativeIOSRenderer extends NativeRendererClient {
   constructor(
     opts: { bridge?: NativeRendererBridge; loadBaseStyleJson?: (theme: string, stopTheme?: string) => Promise<string | undefined> } = {},

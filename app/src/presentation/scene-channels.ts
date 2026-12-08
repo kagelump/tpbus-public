@@ -8,7 +8,7 @@
 //
 // Both map hosts take the map intent's context fields as a `SceneWrite` (presentation/map-intent.ts `MapHost.updateScene`), turn it into
 // their inputs with `applySceneWrite` (step 3.4i, which deleted the map intent sink), and draw the channels their own builder makes:
-// NativeMapHost sends them to the renderer (step 3.4d), MapAdapter draws them with GL JS (steps 3.4g, 3.4h). Each host keeps its own
+// RendererMapHost sends them to the renderer (step 3.4d), MapAdapter draws them with GL JS (steps 3.4g, 3.4h). Each host keeps its own
 // inputs and builder because the inputs depend on the renderer (`rendererStopCatalog`).
 import type { Lang } from '../core/i18n';
 import type { PlatformFeature } from '../core/islands';

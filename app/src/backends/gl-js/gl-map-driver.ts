@@ -11,7 +11,8 @@
 //  - taps to hit targets (`onTap`, with the hit sources the drawing registers; MapAdapter's click dispatch reads the same pickers:
 //    `sideAt`, `routeStopsAt`), and project/unproject.
 // Drawing (the scene's sources and layers) is step 3.6b's; this file only writes a source's data and the map's visibility.
-// TODO(3.6c): setCamera's padding stays on the map, which MapAdapter shares until then; settle who owns it with the host.
+// The framing band (MapLibre's padding): on the gl host (step 3.6c) the renderer host owns it, sent with each `setCamera` as its viewport's
+// insets; MapAdapter keeps writing its own map's padding until step 3.7 deletes it.
 import { angleDelta } from '../../core/heading';
 import { secondTapGuard, singleTap } from '../../core/single-tap';
 import { FOV_DEG } from '../../core/fit';
