@@ -164,11 +164,13 @@ import { SceneCameraPort } from './ui/scene-camera-port';
 import { installViewHook, type ViewHook } from './ui/view-hook';
 import { buildMap, pageMapKind, storeMapKind, storedMapKind, MAP_KINDS, type MapKind } from './app/platform';
 import { SceneController, bindSheet } from './ui/controller';
-import { HomePanel } from './ui/home-panel';
+import { HomePanel } from './features/home/view';
+import { HomeController } from './features/home/controller';
+import { HomeChrome } from './features/home/chrome';
 import type { HomeLocation } from './ui/home-sheet';
 import { loadWithRetry } from './ui/startup-error';
 import { RecentsStore } from './core/recents';
-import { HOME_COARSE_M, MARK_ACTIVE_COLOR, panToShow, visibleCentre } from './core/zero-state';
+import { HOME_COARSE_M, visibleCentre } from './core/zero-state';
 import { MapIntentStore } from './presentation/map-intent';
 import { CameraDirector, EVERY_AXIS, sceneAnchor, sceneFit } from './presentation/camera-director';
 import {
@@ -618,16 +620,15 @@ const settingsView = new SettingsView(settingsDialogs, {
 });
 /** Stops and routes opened lately, for the zero-state sheet's 最近 tab (on the device only). */
 const recents = new RecentsStore(homeStorage);
-/** The zero-state sheet: starred and nearby boarding sides on the free map, with 附近 | 收藏 | 最近 at full. */
-/** The carousel card in view's side (null when none shows), and the side whose lanes the free map draws for it. */
-let cardInView: string | null = null,
-  cardLanes: string | null = null;
 /** The app update a newer version needs, unless dismissed; null otherwise. */
 let nativeUpdate: NativeUpdate | null = null;
 /** This launch's OTA check has finished, the update note painted from it (diagnostics `otaChecked`). */
 let otaChecked = false;
+/** The zero-state sheet: starred and nearby boarding sides on the free map, with 附近 | 收藏 | 最近 at full (features/home/view). */
 const home = new HomePanel({
-  arrivals: ids => arrivalsService.fetch(ids),
+  // A request per poll as before (no round-trip line in the timing log: the sheet polls more than any screen).
+  watch: ({ locationIds, city }, handlers) =>
+    arrivalsService.watch({ purpose: 'home', fetch: () => arrivalsService.fetch(locationIds), city }, handlers),
   data: () => (dataLoaded ? { index: catIndex(), places: catPlaces(), locToPlace: catalog.get()!.locToPlace } : null),
   favorites: () => homeStore.favorites(),
   recents,
@@ -656,8 +657,8 @@ const home = new HomePanel({
   openSettings: () => {
     location.href = 'app-settings:'; // Capacitor hands this to iOS, which opens this app's Settings page
   },
-  onHeight: homeHeight,
-  onActiveCard: side => revealHomeCard(side.locationId),
+  onHeight: (h, p, settled) => homeChrome.height(h, p, settled),
+  onActiveCard: side => homeCtl.revealCard(side.locationId),
   latestFix: () => {
     const f = userFix();
     return f ? { lat: f.lat, lon: f.lon, accuracy: f.accuracy } : null;
@@ -665,35 +666,41 @@ const home = new HomePanel({
   announce: text => announce(text),
   // The native map measures the page's touch areas: hold them over the sheet's path while it moves, as the stop sheet does.
   motion: (moving, maxPx) => (adapter as { sheetMotion?: (moving: boolean, maxSheetPx?: number) => void }).sheetMotion?.(moving, maxPx),
-  // The card in view and the starred sides, highlighted on the free map: the web stop layer's own states, and coloured relevant sides on a
-  // native map (no native change: an OTA-safe use of the contract's stop roles).
-  onMarks: marks => {
-    mapIntent.writeHome({ marks });
-    cardInView = marks.active;
-    syncCardLanes();
-  },
+  onMarks: marks => homeCtl.marks(marks),
+});
+/** The sheet's session on the free map: its visibility, the card in view and its lanes, a card's reveal, 最近 (features/home/controller). */
+const homeCtl = new HomeController({
+  router,
+  stopSession,
+  home,
+  sheetLeaving: () => sheetLeaving(),
+  searching: () => !$('results').hidden || document.body.classList.contains('search-full'),
+  stopSheetHidden: () => !!$('sheet').hidden,
+  homeHeight: (h, p) => homeChrome.height(h, p),
+  mapIntent,
+  geo,
+  cameraDirector,
+  camera: () => adapter.camera(),
+  framing: () => adapter.framing(), // the host's band: on gl, MapLibre's padding is zero until a camera command
+  viewport: () => ({ w: innerWidth, h: innerHeight }),
+  topBarPx: () => topBarPx(),
+  journeyBottomPx: () => journeyBottomPx(),
+  mapMode: () => mapMode,
+  setMapMode: m => setMapMode(m),
+  catIndex: () => catIndex(),
+  placeAt: id => placeAt(id),
+  recents,
+});
+/** The bottom chrome that rides on the sheet (features/home/chrome). */
+const homeChrome = new HomeChrome({
+  sheetLeaving: () => sheetLeaving(),
+  syncBrowserBackArmed: () => syncBrowserBackArmed(),
+  pushMapChrome: () => pushMapChrome(),
 });
 data.onRefreshProblem = () => home.paint(); // the stop data could not be updated, or now has been; the card in view stays
 // The worker died or left a call unanswered: replace it; the calls waiting on it fail now and their pollers retry on the new one.
 data.onWorkerLost = reason => void staticCatalog.restart(reason);
 
-/**
- * The card in view's side gets its lanes and marching chevrons on the free map, as the stop view draws a selected side, in its highlight
- * colour: which way buses there go, before the stop is opened. Only on the plain map (no stop, route or search, and not while a stop closes).
- */
-function syncCardLanes() {
-  // Not under search either: a results dropdown marks its own stops on the map.
-  const searching = !$('results').hidden || document.body.classList.contains('search-full');
-  const id = router.mounted === 'map' && !stopSession.place && !sheetLeaving() && home.isShown && !searching ? cardInView : null;
-  if (id === cardLanes) return;
-  cardLanes = id;
-  const l = id ? catIndex()?.locations[id] : null;
-  mapIntent.writeHome({ laneFocus: { location: l ?? null, colorIndex: MARK_ACTIVE_COLOR } });
-  if (l)
-    void geo.lanesFor([l.id]).then(m => {
-      if (cardLanes === l.id && !stopSession.place) mapIntent.writeHome({ lanes: m });
-    });
-}
 let routePlacePrompt: string | null = null;
 let routePlacePromptTimer = 0;
 /** The route camera's state: frame flags, the arrival camera's refit, the fitted detent and the moveend guards (features/route/camera, step 2.5). */
@@ -810,7 +817,7 @@ const routeScreen = new RouteScreenController({
   applyPending: () => router.settle(), // a card motion ended or a route mounted: a waiting index may be adopted (step 4.4)
   endRide: restore => follow.end(restore),
   syncCurrentFrame,
-  noteRecent,
+  noteRecent: () => homeCtl.noteRecent(),
   primeRouteFeed,
   searchOverlayState,
   applyNavigationFrame,
@@ -1224,31 +1231,6 @@ function openFavorite(locId: string): boolean {
   stopScreen.selectPlace(p.id, locId);
   return true;
 }
-// ---- zero-state sheet: shown on the free map, hidden while a stop, a route or search is up.
-/** Show or hide the sheet for the current destination. Coming back to the map (closing a stop, Back) brings it back at peek. */
-function syncHome() {
-  if (sheetLeaving()) return; // closing a stop: the sheet is already rising under the leaving stop sheet
-  if (router.mounted === 'map' && router.nav.current.kind === 'map')
-    home.show(home.isShown ? home.detent : 1); // a ride only runs in route mode
-  else home.hide();
-  // The stop/route sheet's ResizeObserver can miss its own hiding (Back from a full route to search reports no new size), which left
-  // --sheet-h at the route's height and ◎ faded out under a sheet that was gone: settle the bottom chrome for what is up now.
-  if ($('sheet').hidden) homeHeight(home.visibleHeight(), home.detent);
-  syncCardLanes();
-}
-/** The sheet moved: FABs, the map card and the attribution ride on it; the FABs fade out between mid and full. */
-function homeHeight(h: number, p: number, settled = true) {
-  if (settled) syncBrowserBackArmed(); // a raised sheet is something Back lowers (browser Back needs its spare history entry)
-  const root = document.documentElement.style;
-  root.setProperty('--home-h', `${Math.round(h)}px`);
-  if (!$('sheet').hidden && !sheetLeaving()) return; // the stop/route sheet owns --sheet-h and the FABs while it is up
-  root.setProperty('--sheet-h', `${Math.round(h)}px`);
-  const t = h ? Math.min(1, Math.max(0, -p * 2 - 0.2)) : 0,
-    fabs = $('fabs');
-  fabs.style.opacity = t ? String(1 - t) : '';
-  fabs.classList.toggle('covered', t >= 0.98);
-  pushMapChrome();
-}
 /** Put a stop opened off screen on the map at once, top-down (core/scene's `openStopMapCamera`), before its sheet comes up. */
 function jumpToStop(at: [number, number]) {
   void cameraDirector.request({
@@ -1256,29 +1238,6 @@ function jumpToStop(at: [number, number]) {
     owns: EVERY_AXIS,
     target: openStopMapCamera(snapshotCamera(), at, false),
     animation: 'instant',
-  });
-}
-/** The carousel came to rest on a card: move the map only if that stop is off-screen or under the sheet. */
-function revealHomeCard(locId: string) {
-  const l = catIndex()?.locations[locId];
-  if (!l || router.mounted !== 'map' || mapMode === '3d') return;
-  const cam = adapter.camera();
-  const band = {
-    w: innerWidth,
-    h: innerHeight,
-    top: topBarPx(),
-    bottom: home.visibleHeight() + journeyBottomPx(),
-    padding: adapter.framing(), // the host's band: on gl, MapLibre's padding is zero until a camera command
-  };
-  const c = panToShow(cam, { lat: l.lat, lon: l.lon }, band);
-  if (!c) return;
-  if (mapMode !== 'free') setMapMode('free');
-  void cameraDirector.request({
-    source: 'reveal',
-    owns: ['center'],
-    target: { center: [c.lon, c.lat] },
-    animation: 'ease',
-    durationMs: 450,
   });
 }
 /** When location watching started; without a fix after this long, the sheet says location is off instead of locating. */
@@ -1303,14 +1262,6 @@ function homeLocationState(): HomeLocation {
   return 'off';
 }
 const syncHomeLocation = () => home.setLocation(homeLocationState());
-/** Remember the destination now on screen for the 最近 tab: the boarding side of a stop (one entry per stop), or a route. */
-function noteRecent() {
-  const f = router.nav.current;
-  if (f.kind === 'stop' && stopSession.selLoc) {
-    const pid = placeAt(stopSession.selLoc)?.id;
-    recents.add({ kind: 'stop', id: stopSession.selLoc, at: Date.now() }, e => e.kind === 'stop' && !!pid && placeAt(e.id)?.id === pid);
-  } else if (f.kind === 'route') recents.add({ kind: 'route', id: f.routeId, direction: f.direction, at: Date.now() });
-}
 
 // ---- map-first nearby: the map is the nearby surface. ◎ ranks stops locally, frames the nearest ones and shows
 // one hint card; there is no modal and no list. The coarse origin never leaves this variable.
@@ -1576,7 +1527,7 @@ async function boot() {
       if (ALL_BUSES && settings.get().showBuses) startBuses(stopSession.place);
     }),
   );
-  syncHome(); // the zero-state sheet shows at once, and fills in when the stop data arrives
+  homeCtl.syncHome(); // the zero-state sheet shows at once, and fills in when the stop data arrives
   if (!PERF_SCENARIO) startLocation(); // a fix can centre the map now and rank the zero-state sheet
   // No cache, no readable seed and no network: say so with a retry instead of an empty map. Resolves once an attempt loads.
   // The catalog is built when the first attempt has loaded (staticCatalog: loading → ready, or failed until a retry loads).
@@ -1757,9 +1708,9 @@ const stopScreen = new StopScreenController({
   clearNearby: () => clearNearby(),
   syncScreenState: () => syncScreenState(),
   syncCurrentFrame: () => syncCurrentFrame(),
-  syncHome: () => syncHome(),
+  syncHome: () => homeCtl.syncHome(),
   syncSaveButton: () => syncSaveButton(),
-  noteRecent: () => noteRecent(),
+  noteRecent: () => homeCtl.noteRecent(),
   paintYou: () => paintYou(),
   updateCompass: () => updateCompass(),
   placeCompass: () => placeCompass(),
@@ -1901,7 +1852,7 @@ function syncCurrentFrame() {
 }
 function syncScreenState() {
   router.mount(router.nav.current.kind);
-  syncHome(); // typing a search pushes its frame without applying one: the zero-state sheet must still leave
+  homeCtl.syncHome(); // typing a search pushes its frame without applying one: the zero-state sheet must still leave
 }
 // Route mode shows its own buses. The experimental setting adds buses to the map and stop views.
 type BusSource = City;
@@ -2187,8 +2138,8 @@ function applyMapFrame(frame: MapFrame, reason: 'navigate' | 'back' | 'close' | 
   router.settle();
   updateNavControls();
   if (leftByBack) home.showStop(leftByBack.id, leftByBack);
-  syncHome(); // closeRouteToMap shows this frame through router.show, not applyNavigationFrame (no post-steps)
-  if (leftByBack) requestAnimationFrame(() => revealHomeCard(leftByBack.id)); // Back keeps its camera: bring the stop into the open
+  homeCtl.syncHome(); // closeRouteToMap shows this frame through router.show, not applyNavigationFrame (no post-steps)
+  if (leftByBack) requestAnimationFrame(() => homeCtl.revealCard(leftByBack.id)); // Back keeps its camera: bring the stop into the open
   requestAnimationFrame(placeCompass);
   if (reason === 'back' || reason === 'close')
     requestAnimationFrame(() => {
@@ -2252,8 +2203,8 @@ function applyNavigationFrame(
   router.show(frame, reason, { detail, stageCardMotion });
   syncScreenState();
   updateNavControls();
-  noteRecent();
-  syncHome();
+  homeCtl.noteRecent();
+  homeCtl.syncHome();
   syncBrowserBackArmed(); // PR 59 review: a new consumable destination re-arms the spare entry
 }
 /** Back reverses exactly one meaningful destination transition (‹ chip, Esc, Android/browser Back). */
@@ -2683,7 +2634,7 @@ const searchCtl = new SearchController({
     // Only when the marked stops change: a keypad tap that changes route hits only must not touch the map.
     const layer = adapter.stops,
       key = ids === null ? '' : ids.join('|') || '-';
-    syncCardLanes(); // the results opened or closed
+    homeCtl.syncCardLanes(); // the results opened or closed
     if (mapSearchCtx?.layer === layer && mapSearchCtx.key === key) return;
     mapSearchCtx = { layer, key };
     layer?.setContext({ search: ids });
@@ -2716,7 +2667,7 @@ const searchCtl = new SearchController({
     // The full-screen panel (style.css), ✕ in place of ⋯ while there is text, the keypad's bar, and Back's target.
     document.body.classList.toggle('search-full', engaged);
     document.body.classList.toggle('search-text', engaged && hasText);
-    syncCardLanes();
+    homeCtl.syncCardLanes();
     keypad.refresh();
     fitResults();
     syncBrowserBackArmed();
@@ -3932,7 +3883,7 @@ function slideSearchBar(p: number) {
 // ---- floating buttons ride on the stop sheet (and fade out once it is over half the screen); the compass shows only on a rotated free map
 new ResizeObserver(([e]) => {
   const h = e!.target.getBoundingClientRect().height; // 0 while the sheet is hidden
-  if ((!h || sheetLeaving()) && home.isShown) return homeHeight(home.visibleHeight(), home.detent); // the zero-state sheet owns them on the free map
+  if ((!h || sheetLeaving()) && home.isShown) return homeChrome.height(home.visibleHeight(), home.detent); // the zero-state sheet owns them on the free map
   document.documentElement.style.setProperty('--sheet-h', `${Math.round(h)}px`);
   adapter.stops?.schedule(150);
   pushMapChrome();

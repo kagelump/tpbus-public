@@ -1,0 +1,336 @@
+// @vitest-environment happy-dom
+// features/home (step 6.2): the zero-state sheet's session on the free map (HomeController), the chrome that rides on it (HomeChrome),
+// their pure decisions (model) and the sheet's live-times watch (HomePanel's `watch` seam), on happy-dom through recorded Deps. The
+// ranking is tests/zero-state.test.ts, the rendering tests/home-sheet.test.ts; the browser flows are zero-state-sheet, favourites-flow
+// and keyboard-journey.
+import { describe, expect, it } from 'vitest';
+import { HomeController, type HomeControllerDeps } from '../src/features/home/controller';
+import { HomeChrome } from '../src/features/home/chrome';
+import { HomePanel, type HomePanelDeps } from '../src/features/home/view';
+import { cardLanesSide, homeFabFade } from '../src/features/home/model';
+import { RecentsStore } from '../src/core/recents';
+import { NO_MARKS } from '../src/core/zero-state';
+import type { NavigationFrame } from '../src/core/navigation';
+import type { ArrivalsResult, Place, StaticIndex, StopLocation } from '../src/core/types';
+import type { CameraIntent } from '../src/presentation/camera-director';
+
+const loc = (id: string, lat: number, lon: number): StopLocation => ({ id, name: '站', address: '', lat, lon, bearing: '' });
+const L1 = loc('tpe:L1', 25.03, 121.5),
+  L2 = loc('tpe:L2', 25.03, 121.5003),
+  FAR = loc('tpe:L9', 25.2, 121.7);
+const PLACES = [
+  { id: 'P1', name: '甲站', lat: 25.03, lon: 121.5, locations: [L1, L2] },
+  { id: 'P9', name: '遠站', lat: 25.2, lon: 121.7, locations: [FAR] },
+] as unknown as Place[];
+const INDEX = {
+  builtAt: 1,
+  locations: { [L1.id]: L1, [L2.id]: L2, [FAR.id]: FAR },
+  routes: {},
+  sequences: {},
+  visitsByLocation: { [L1.id]: [], [L2.id]: [], [FAR.id]: [] },
+} as unknown as StaticIndex;
+const placeAt = (id: string) => PLACES.find(p => p.locations.some(l => l.id === id));
+const MAP = { kind: 'map', camera: { center: [121.5, 25.03], zoom: 16, pitch: 0, bearing: 0 } } as NavigationFrame;
+
+function memoryKv() {
+  const m = new Map<string, string>();
+  return {
+    getItem: (k: string) => m.get(k) ?? null,
+    setItem: (k: string, v: string) => void m.set(k, v),
+    removeItem: (k: string) => void m.delete(k),
+  };
+}
+
+function harness(over: Partial<HomeControllerDeps> = {}) {
+  const log: string[] = [];
+  const writes: Record<string, unknown>[] = [];
+  const intents: CameraIntent[] = [];
+  const lanes: { ids: string[]; resolve(m: Map<string, unknown>): void }[] = [];
+  const s = {
+    mounted: 'map' as string | null,
+    frame: MAP,
+    place: null as { id: string } | null,
+    selLoc: null as string | null,
+    shown: true,
+    detent: 1 as -1 | 0 | 1,
+    leaving: false,
+    searching: false,
+    sheetHidden: true,
+    mode: 'free',
+    camera: { center: [121.5, 25.03] as [number, number], zoom: 16, pitch: 0, bearing: 0 },
+  };
+  const recents = new RecentsStore(memoryKv() as never);
+  const deps: HomeControllerDeps = {
+    router: {
+      get mounted() {
+        return s.mounted;
+      },
+      nav: {
+        get current() {
+          return s.frame;
+        },
+      },
+    },
+    stopSession: {
+      get place() {
+        return s.place;
+      },
+      get selLoc() {
+        return s.selLoc;
+      },
+    },
+    home: {
+      get isShown() {
+        return s.shown;
+      },
+      get detent() {
+        return s.detent;
+      },
+      show: (stop = 1) => void log.push(`home.show:${stop}`),
+      hide: () => void log.push('home.hide'),
+      visibleHeight: () => (s.shown ? 180 : 0),
+    },
+    sheetLeaving: () => s.leaving,
+    searching: () => s.searching,
+    stopSheetHidden: () => s.sheetHidden,
+    homeHeight: (h, p) => void log.push(`homeHeight:${h}:${p}`),
+    mapIntent: { writeHome: p => void writes.push(p as Record<string, unknown>) },
+    geo: {
+      lanesFor: ids =>
+        new Promise(resolve => {
+          lanes.push({ ids, resolve: m => resolve(m as never) });
+        }),
+    },
+    cameraDirector: {
+      request: i => {
+        intents.push(i);
+        return Promise.resolve('completed' as never);
+      },
+    },
+    camera: () => ({ ...s.camera }) as never,
+    framing: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+    viewport: () => ({ w: 400, h: 800 }),
+    topBarPx: () => 60,
+    journeyBottomPx: () => 0,
+    mapMode: () => s.mode,
+    setMapMode: m => {
+      s.mode = m;
+      log.push(`setMapMode:${m}`);
+    },
+    catIndex: () => INDEX,
+    placeAt,
+    recents,
+    ...over,
+  };
+  return { c: new HomeController(deps), s, log, writes, intents, lanes, recents };
+}
+
+const flush = () => new Promise(r => setTimeout(r, 0));
+
+describe('features/home model', () => {
+  it('draws the card in view’s lanes only on the plain map', () => {
+    const plain = { mapMounted: true, stopOpen: false, leaving: false, shown: true, searching: false, cardInView: 'a' };
+    expect(cardLanesSide(plain)).toBe('a');
+    expect(cardLanesSide({ ...plain, mapMounted: false })).toBeNull();
+    expect(cardLanesSide({ ...plain, stopOpen: true })).toBeNull();
+    expect(cardLanesSide({ ...plain, leaving: true })).toBeNull();
+    expect(cardLanesSide({ ...plain, shown: false })).toBeNull();
+    expect(cardLanesSide({ ...plain, searching: true })).toBeNull();
+    expect(cardLanesSide({ ...plain, cardInView: null })).toBeNull();
+  });
+  it('fades the FABs out between mid and full', () => {
+    expect(homeFabFade(0, -1)).toBe(0);
+    expect(homeFabFade(300, 1)).toBe(0);
+    expect(homeFabFade(300, 0)).toBe(0);
+    expect(homeFabFade(300, -0.5)).toBeCloseTo(0.8);
+    expect(homeFabFade(300, -1)).toBe(1);
+  });
+});
+
+describe('HomeController', () => {
+  it('shows the sheet on the free map at its own detent, else at peek, and hides it elsewhere', () => {
+    const h = harness();
+    h.s.detent = -1;
+    h.c.syncHome();
+    expect(h.log).toEqual(['home.show:-1', 'homeHeight:180:-1']);
+    h.log.length = 0;
+    h.s.shown = false;
+    h.c.syncHome();
+    expect(h.log[0]).toBe('home.show:1');
+    h.log.length = 0;
+    h.s.mounted = 'stop';
+    h.s.frame = { kind: 'stop' } as NavigationFrame;
+    h.s.sheetHidden = false; // the stop sheet owns the chrome
+    h.c.syncHome();
+    expect(h.log).toEqual(['home.hide']);
+  });
+  it('leaves the sheet alone while a stop closes', () => {
+    const h = harness();
+    h.s.leaving = true;
+    h.c.syncHome();
+    expect(h.log).toEqual([]);
+    expect(h.writes).toEqual([]);
+  });
+  it('marks the card in view and draws its lanes, dropping an answer for a card no longer in view or under an open stop', async () => {
+    const h = harness();
+    h.c.marks({ ...NO_MARKS, active: L1.id });
+    expect(h.c.cardInView).toBe(L1.id);
+    expect(h.c.cardLanes).toBe(L1.id);
+    expect(h.writes[0]).toEqual({ marks: { ...NO_MARKS, active: L1.id } });
+    expect(h.writes[1]).toEqual({ laneFocus: { location: L1, colorIndex: expect.any(Number) } });
+    expect(h.lanes.map(l => l.ids)).toEqual([[L1.id]]);
+    const m1 = new Map([[L1.id, []]]);
+    h.lanes[0]!.resolve(m1);
+    await flush();
+    expect(h.writes.at(-1)).toEqual({ lanes: m1 });
+
+    // The card moves on before the lanes arrive: the old answer is dropped.
+    h.c.marks({ ...NO_MARKS, active: L2.id });
+    h.c.marks({ ...NO_MARKS, active: FAR.id });
+    const before = h.writes.length;
+    h.lanes[1]!.resolve(new Map());
+    await flush();
+    expect(h.writes.length).toBe(before);
+    // A stop opens before they arrive: dropped too.
+    h.s.place = { id: 'P9' };
+    h.lanes[2]!.resolve(new Map());
+    await flush();
+    expect(h.writes.length).toBe(before);
+  });
+  it('clears the lanes under search and does not rewrite them when nothing changed', () => {
+    const h = harness();
+    h.c.marks({ ...NO_MARKS, active: L1.id });
+    const n = h.writes.length;
+    h.c.syncCardLanes();
+    expect(h.writes.length).toBe(n);
+    h.s.searching = true;
+    h.c.syncCardLanes();
+    expect(h.c.cardLanes).toBeNull();
+    expect(h.writes.at(-1)).toEqual({ laneFocus: { location: null, colorIndex: expect.any(Number) } });
+    expect(h.lanes.length).toBe(1);
+  });
+  it('moves the map to a card at rest only when it is off screen, on the map screen and not in 3D', () => {
+    const h = harness();
+    h.c.revealCard(L1.id); // at the centre: nothing to do
+    expect(h.intents).toEqual([]);
+    h.s.mode = 'follow';
+    h.c.revealCard(FAR.id);
+    expect(h.log).toContain('setMapMode:free');
+    expect(h.intents).toHaveLength(1);
+    expect(h.intents[0]).toMatchObject({ source: 'reveal', owns: ['center'], animation: 'ease', durationMs: 450 });
+    h.s.mode = '3d';
+    h.c.revealCard(FAR.id);
+    h.s.mode = 'free';
+    h.s.mounted = 'stop';
+    h.c.revealCard(FAR.id);
+    h.s.mounted = 'map';
+    h.c.revealCard('tpe:gone');
+    expect(h.intents).toHaveLength(1);
+  });
+  it('notes one 最近 entry per stop, by boarding side, and a route by direction', () => {
+    const h = harness();
+    h.s.frame = { kind: 'stop' } as NavigationFrame;
+    h.s.selLoc = L1.id;
+    h.c.noteRecent();
+    h.s.selLoc = L2.id; // the same stop's other side replaces it
+    h.c.noteRecent();
+    h.s.frame = { kind: 'route', routeId: 'tpe:R1', direction: 1 } as NavigationFrame;
+    h.c.noteRecent();
+    expect(h.recents.list().map(e => [e.kind, e.id])).toEqual([
+      ['route', 'tpe:R1'],
+      ['stop', L2.id],
+    ]);
+  });
+});
+
+describe('HomeChrome', () => {
+  it('sets the heights and fades the FABs while the zero-state sheet owns the bottom chrome', () => {
+    document.body.innerHTML = '<div id="sheet" hidden></div><div id="fabs"></div>';
+    const log: string[] = [];
+    let leaving = false;
+    const chrome = new HomeChrome({
+      sheetLeaving: () => leaving,
+      syncBrowserBackArmed: () => void log.push('back'),
+      pushMapChrome: () => void log.push('chrome'),
+    });
+    const root = document.documentElement.style,
+      fabs = document.getElementById('fabs')!;
+    chrome.height(400, -1);
+    expect(root.getPropertyValue('--home-h')).toBe('400px');
+    expect(root.getPropertyValue('--sheet-h')).toBe('400px');
+    expect(fabs.classList.contains('covered')).toBe(true);
+    expect(fabs.style.opacity).toBe('0');
+    expect(log).toEqual(['back', 'chrome']);
+    chrome.height(180, 1, false); // a frame of a drag: Back is re-armed only at rest
+    expect(fabs.style.opacity).toBe('');
+    expect(fabs.classList.contains('covered')).toBe(false);
+    expect(log).toEqual(['back', 'chrome', 'chrome']);
+    // The stop sheet is up: it owns --sheet-h and the FABs, unless it is leaving.
+    document.getElementById('sheet')!.hidden = false;
+    chrome.height(250, 0);
+    expect(root.getPropertyValue('--home-h')).toBe('250px');
+    expect(root.getPropertyValue('--sheet-h')).toBe('180px');
+    leaving = true;
+    chrome.height(250, 0);
+    expect(root.getPropertyValue('--sheet-h')).toBe('250px');
+  });
+});
+
+describe('HomePanel live times', () => {
+  const visit = [{ routeId: 'ntpc:1' }];
+  const NTPC_INDEX = { ...INDEX, visitsByLocation: { [L1.id]: visit, [L2.id]: visit, [FAR.id]: visit } } as unknown as StaticIndex;
+  it('watches the sides it shows with a home watch on their city while shown, and stops it when hidden', () => {
+    document.body.innerHTML =
+      '<div id="home" hidden><button id="home-handle"></button><div id="home-glance"></div><div id="home-tabs" inert>' +
+      '<div id="home-tabbar"></div><div id="home-panel"></div></div></div>';
+    const watches: { request: Parameters<HomePanelDeps['watch']>[0]; log: string[]; h: Parameters<HomePanelDeps['watch']>[1] }[] = [];
+    const panel = new HomePanel({
+      watch: (request, h) => {
+        const w = { request, h, log: [] as string[] };
+        watches.push(w);
+        return { start: () => void w.log.push('start'), stop: () => void w.log.push('stop') };
+      },
+      data: () => ({
+        index: NTPC_INDEX,
+        places: PLACES,
+        locToPlace: new Map(PLACES.flatMap(p => p.locations.map(l => [l.id, p] as const))),
+      }),
+      favorites: () => [L1.id],
+      recents: new RecentsStore(memoryKv() as never),
+      lang: () => 'zh-Hant',
+      native: () => false,
+      topPx: () => 60,
+      openSide: () => {},
+      openRoute: () => {},
+      unstar: () => {},
+      locate: () => {},
+      openSettings: () => {},
+      onHeight: () => {},
+      onActiveCard: () => {},
+      latestFix: () => null,
+      announce: () => {},
+    });
+    panel.show(1);
+    expect(watches).toHaveLength(1);
+    expect(watches[0]!.request.purpose).toBe('home');
+    expect(watches[0]!.request.locationIds).toContain(L1.id);
+    expect(watches[0]!.request.city).toBe('ntpc'); // every side shown is served by New Taipei routes only
+    expect(watches[0]!.log).toEqual(['start']);
+    // A first poll that fails says the times are unavailable instead of loading for ever.
+    expect(document.getElementById('home')!.textContent).not.toContain('暫時無法取得到站時間');
+    watches[0]!.h.onError(new Error('offline'));
+    expect(document.getElementById('home')!.textContent).toContain('暫時無法取得到站時間');
+    watches[0]!.h.onResult({
+      arrivals: [],
+      sourceUpdatedAt: 1,
+      fetchedAt: 1,
+      provider: 'fixture',
+      simulated: true,
+      fromReuse: false,
+    } as unknown as ArrivalsResult);
+    panel.paint();
+    expect(watches).toHaveLength(1); // the same sides keep the same watch
+    panel.hide();
+    expect(watches[0]!.log).toEqual(['start', 'stop']);
+  });
+});
