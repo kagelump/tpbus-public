@@ -175,6 +175,7 @@ export function describePredictorConformance(name: string, factory: PredictorFac
       it('a live bus reports its age, which grows while no report comes; it goes stale after 90 s', () => {
         const { pr, clock } = driving(factory);
         const view = pr.view({ delay: 0, scope: { kind: 'route', routeId: 'tpe:R1' } });
+        view.pin('tpe:A'); // kept past its hide limit, as a ridden bus is
         const bus = () => view.frame(clock.t).find(b => b.vehicle === 'tpe:A');
         const age0 = bus()!.liveAgeS;
         expect(age0).toBeGreaterThanOrEqual(0);
@@ -186,6 +187,21 @@ export function describePredictorConformance(name: string, factory: PredictorFac
         const late = bus()!;
         expect(late.quality).toBe('stale');
         expect(late.liveAgeS).toBeGreaterThan(90);
+      });
+
+      it('a silent bus is hidden past its hide limit (90 s for a bus reporting every 20 s), unless the view pins it', () => {
+        const { pr, clock } = driving(factory);
+        const view = pr.view({ delay: 0, scope: { kind: 'route', routeId: 'tpe:R1' } });
+        const bus = () => view.frame(clock.t).find(b => b.vehicle === 'tpe:A');
+        expect(bus()!.hideAfterS).toBe(90);
+        clock.t += 85_000;
+        expect(bus()).toBeDefined();
+        clock.t += 10_000;
+        view.frame(clock.t);
+        clock.t += 1000; // past the quick fade-out
+        expect(bus()).toBeUndefined();
+        view.pin('tpe:A');
+        expect(bus()).toMatchObject({ vehicle: 'tpe:A', hideAfterS: 90 });
       });
 
       it('does not guess past the horizon: an old enough bus is held, never extrapolated', () => {

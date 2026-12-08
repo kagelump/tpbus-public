@@ -97,7 +97,7 @@ import { armHeadingOnGesture } from './data/heading';
 import { nextBusText } from './core/next-bus';
 import { RouteAnchor, type LocalFrame } from './core/route-anchor';
 import { RIDE, SmoothPath, blendCamera, flightEase, rideCameraMoved, rideZoomed } from './core/ride';
-import { rideBanner, rideOffRouteVerdict, rideProgressS } from './core/ride-banner';
+import { RIDE_STALE_S, rideBanner, rideOffRouteVerdict, rideProgressS } from './core/ride-banner';
 import { rideProfile, rideSettleMs, type RideProfile } from './core/ride-power';
 import {
   applyFollow,
@@ -3842,7 +3842,7 @@ function smartRideViewport(r: RideState): SmartViewport {
  */
 function smartRideCamera(r: RideState, bus: DrawnBus, now: number): Camera | null {
   const smart = r.smart;
-  if (!styleWritable(adapter.map) || bus.quality === 'stale' || bus.liveAgeS > TOKENS.bus.staleAfterS) return null;
+  if (!styleWritable(adapter.map) || bus.quality === 'stale' || bus.liveAgeS > RIDE_STALE_S) return null;
   const viewport = smartRideViewport(r);
   if (viewport.w - viewport.left - viewport.right < 64 || viewport.h - viewport.top - viewport.bottom < 86) return null;
   const s = rideProgressS(bus),

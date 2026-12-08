@@ -7,7 +7,7 @@ import { nextBusText } from './next-bus';
 import { rideDistanceText } from './ride';
 import type { Quality } from './prediction/types';
 
-/** Past this many seconds without a fix the banner says the GPS is quiet (the bus layer draws the bus grey from the same age). */
+/** Past this many seconds without a fix the banner says the GPS is quiet (and the web map's Smart Follow camera holds). */
 export const RIDE_STALE_S = 60;
 /** Under this many metres to the next stop the banner says "approaching" instead of a distance. */
 export const RIDE_APPROACH_M = 200;
