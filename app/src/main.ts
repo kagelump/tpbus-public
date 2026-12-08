@@ -4983,7 +4983,10 @@ if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1')
       closeToMap: closeEverythingToMap,
       setLanguage,
       dropSignalDirections: () => adapter.signals?.setDirBundle(null),
-      planJourney: (from, to) => journey?.plan(journeyCandidates(catIndex(), from, to, uiLang())),
+      planJourney: (from, to) => {
+        const index = catalog.get()?.index;
+        if (index) journey?.plan(journeyCandidates(index, from, to, uiLang()));
+      },
       commitJourney: candidate => journey?.commit(candidate),
     }),
   );

@@ -55,6 +55,7 @@ const shot = n => page.screenshot({ path: `e2e/out/${tag}-${n}.png` });
 const sessionT = () => page.evaluate(start => Date.now() - start, START);
 const diag = () => page.evaluate(() => window.__tpbus.diagnostics.journey());
 const bar = page.locator('#journey-bar');
+let watch;
 try {
   const url = new URL(base);
   url.searchParams.set('replay', 'journey');
@@ -130,7 +131,7 @@ try {
 
   // The device track rides the bus on the session's clock: the bar counts the stops down, then says to get off.
   const stages = new Set();
-  const watch = setInterval(
+  watch = setInterval(
     () =>
       diag().then(
         d => d && stages.add(d.stage),
@@ -155,5 +156,6 @@ try {
     `journey-replay ok: started at ${startedAt} ms, ${published.length} statuses, alert at ${await sessionT()} ms (session time)`,
   );
 } finally {
+  clearInterval(watch);
   await browser.close();
 }

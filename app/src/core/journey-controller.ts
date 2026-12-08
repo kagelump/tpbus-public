@@ -223,7 +223,9 @@ function positionOf(s: JourneyState, now: number): RiderEstimate {
  */
 function withReminder(s: JourneyState, status: RideStatus | null, snapshot?: RideRouteSnapshot, plate?: string): JourneyState {
   if (!status?.sessionId) {
-    // No session (none yet, or it went): no journey.
+    // Still no session: a plan made before the bell stays (a reconcile finding nothing must not erase it).
+    if (!s.reminder && s.stage === 'idle') return s;
+    // The session went: no journey.
     return { ...s, stage: 'idle', candidates: [], trip: null, boarding: 'unknown', reminder: null, ended: undefined, evidence: [] };
   }
   const reminder: JourneyReminder = {
@@ -241,29 +243,35 @@ function withReminder(s: JourneyState, status: RideStatus | null, snapshot?: Rid
   // The matcher tracking the rider along the route, with high confidence, confirms they are aboard.
   const matched = (status.state === 'tracking' || status.state === 'approaching') && status.confidence === 'high';
   const boarding: Boarding = matched || (same && s.boarding === 'confirmed') ? 'confirmed' : 'assumed';
-  const onTrip = (c: CandidateWatch) =>
-    c.key.routeId === status.routeId && c.key.direction === status.direction && (destination === null || c.key.alighting === destination);
-  // A new session on one of the journey's live candidates (the committed one, or a bell on another) carries the journey on: that one is
-  // committed and the others stay, retired. Otherwise a new session starts afresh (the bell's own route is its only candidate).
-  const plan = !same && s.stage === 'idle' ? s.candidates.find(c => (!c.retired || c.retired === 'committed') && onTrip(c)) : undefined;
+  const onRoute = (c: CandidateWatch) => c.key.routeId === status.routeId && c.key.direction === status.direction;
+  const onTrip = (c: CandidateWatch) => onRoute(c) && (destination === null || c.key.alighting === destination);
+  // A new session on one of the journey's live candidates (the committed one first, or a bell on another) carries the journey on: that
+  // one is committed and the others stay, retired. Before the session's snapshot is read its get-off stop is unknown, so only the
+  // committed candidate, or the one live candidate on its route, is taken. Otherwise a new session starts afresh (the bell's own route
+  // is its only candidate).
+  const live = !same && s.stage === 'idle' ? s.candidates.filter(c => (!c.retired || c.retired === 'committed') && onTrip(c)) : [];
+  const plan =
+    live.find(c => c.retired === 'committed') ?? (destination !== null || live.length === 1 ? live.find(c => !c.retired) : undefined);
   const kept = same || plan ? s.candidates : [];
-  // The committed candidate keeps its key (and its boarding stop) while its route and get-off stop are the session's.
+  // The committed candidate keeps its key while its route and get-off stop are the session's, and its boarding stop while its route is.
   const prior = plan ?? (destination === null ? undefined : kept.find(c => c.retired === 'committed' && onTrip(c)));
+  const before = kept.find(c => c.retired === 'committed' && onRoute(c));
   const committed: CandidateWatch | null = prior
     ? { ...prior, retired: 'committed' }
     : destination === null
       ? null
       : {
-          key: { routeId: status.routeId, direction: status.direction, boarding: null, alighting: destination },
-          rank: 0,
-          catchability: 'unknown',
-          nextVehicles: [],
+          key: { routeId: status.routeId, direction: status.direction, boarding: before?.key.boarding ?? null, alighting: destination },
+          rank: before?.rank ?? 0,
+          catchability: before?.catchability ?? 'unknown',
+          nextVehicles: before?.nextVehicles ?? [],
           retired: 'committed',
         };
-  // A destination change keeps the journey and its other candidates; the committed one follows the new stop.
-  const others = kept
-    .filter(c => c !== prior && (plan || c.retired !== 'committed'))
-    .map(c => (c.retired && c.retired !== 'committed' ? c : { ...c, retired: 'outranked' as const }));
+  // A destination change keeps the journey and its other candidates (live ones stay live); the committed one follows the new stop. A
+  // plan carried on retires the candidates it did not take.
+  const others = plan
+    ? kept.filter(c => c !== prior).map(c => (c.retired && c.retired !== 'committed' ? c : { ...c, retired: 'outranked' as const }))
+    : kept.filter(c => c.retired !== 'committed');
   const trip: Trip = {
     routeId: status.routeId,
     direction: status.direction,

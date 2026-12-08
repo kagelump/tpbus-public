@@ -578,9 +578,12 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
         routeArrivals.start(frame, detail);
         startBuses(null); // features/route/screen, once the route's entry has run (the kernel has no motion)
         // main.ts presentRideRoute: the route view the bells are on, with the stop it was opened from and its road shapes.
-        void connected.then(() =>
-          journey.view({ detail, direction: frame.direction, context: frame.selectedOccurrence, patterns: o.patterns }),
-        );
+        const shown = frame;
+        void connected.then(() => {
+          // Still on this route (a Back before the runtime connected left it).
+          if (router.mounted === 'route' && route?.routeId === shown.routeId && route.direction === shown.direction)
+            journey.view({ detail, direction: shown.direction, context: shown.selectedOccurrence, patterns: o.patterns });
+        });
       },
       unmount: () => routeArrivals.stop(),
     },
