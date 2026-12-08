@@ -2,7 +2,7 @@
 // at initialize, in the theme of the moment; a later theme change recolours it in place, without reloading the style. The colours come
 // from core/theme.ts (the single source, as GL JS and the Android renderer use), resolved here to numbers so the native side parses none.
 // The native style has no `stylized` global state (compileNativeBaseStyle folds it to the map view's value), so the map theme decides.
-import { THEMES, themeStyle, themeTarget, type ThemeId } from '../core/theme';
+import { THEMES, themeStyle, themeTarget, ZEBRA_TARGET, type ThemeId } from '../core/theme';
 
 /** One paint property on one layer of the native style: [layer id, style-spec property, red, green, blue, alpha], each 0–1. */
 export type NativeLayerPaint = [layer: string, prop: string, r: number, g: number, b: number, a: number];
@@ -51,4 +51,15 @@ export function nativeThemePaints(rawStyle: { layers?: unknown[] }, theme: Theme
     if (target && rgba) out.push([layer.id, target.prop, ...rgba]);
   }
   return out;
+}
+
+/** The iOS renderer's own zebra-crossing layer (NativeRendererController `Layer.crossing`): not in the base style, themed with it. */
+export const NATIVE_CROSSING_LAYER = 'tpbus-crossing';
+
+/**
+ * The crossings' paint in `theme`: its zebra colour (ZEBRA_TARGET, as the web map's `zebra`), sent after the base style's paints. A
+ * binary without the layer skips it (no such layer).
+ */
+export function nativeCrossingPaint(theme: ThemeId): NativeLayerPaint {
+  return [NATIVE_CROSSING_LAYER, ZEBRA_TARGET.prop, ...cssColorRgba(ZEBRA_TARGET.pick(THEMES[theme]))!];
 }

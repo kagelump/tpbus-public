@@ -3,7 +3,7 @@ import { loadBaseStyle } from '../data/base-style';
 import { isThemeId, type ThemeId } from '../core/theme';
 import { RENDERER_PROTOCOL_VERSION, type BasemapState, type RendererEvent } from '../renderer-api';
 import { NativeRendererClient, nativeRendererPlugin as Plugin, type NativeRendererBridge } from './native-renderer-client';
-import { nativeThemePaints } from './native-theme-paints';
+import { nativeCrossingPaint, nativeThemePaints } from './native-theme-paints';
 
 export type { NativeRendererBridge } from './native-renderer-client';
 
@@ -14,7 +14,8 @@ type DirectWindow = Window & {
 
 /**
  * The Swift renderer compiles its style once, at initialize, in the map theme of the moment. A later theme change (the scene's
- * `basemap.theme`) reaches it as a `basemapPaints` message: the themed colours of its layers (native-theme-paints.ts), set in place.
+ * `basemap.theme`) reaches it as a `basemapPaints` message: the themed colours of its layers (native-theme-paints.ts), set in place,
+ * and of its zebra crossings.
  * A binary without the message ignores it (an unknown kind), so this needs no protocol version.
  */
 export function themedPosting(
@@ -52,7 +53,11 @@ export function themedPosting(
           if (shown !== theme) return; // a newer theme was chosen meanwhile: its own message follows
           try {
             post(
-              JSON.stringify({ protocolVersion: RENDERER_PROTOCOL_VERSION, kind: 'basemapPaints', paints: nativeThemePaints(s, theme) }),
+              JSON.stringify({
+                protocolVersion: RENDERER_PROTOCOL_VERSION,
+                kind: 'basemapPaints',
+                paints: [...nativeThemePaints(s, theme), nativeCrossingPaint(theme)],
+              }),
             );
           } catch {
             shown = undefined; // a style it cannot read: load it again next time

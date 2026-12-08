@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { RENDERER_PROTOCOL_VERSION, type RendererEvent } from '../src/renderer-api';
-import { NativeIOSRenderer } from '../src/renderers/native-ios-renderer';
+import { NativeIOSRenderer, themedPosting } from '../src/renderers/native-ios-renderer';
+import { THEMES } from '../src/core/theme';
+import { cssColorRgba, NATIVE_CROSSING_LAYER } from '../src/renderers/native-theme-paints';
 import { createWireMockBridge } from './fixtures/renderer/native-wire';
 import { runRendererConformanceSuite } from './fixtures/renderer/conformance';
 import { emptyScene, taipeiCamera, taipeiFleet } from './fixtures/renderer/scenes';
@@ -94,5 +96,20 @@ describe('NativeIOSRenderer local path memory', () => {
     expect(cache.has('p599')).toBe(true);
     expect(cache.has('p0')).toBe(false);
     await renderer.dispose();
+  });
+});
+
+describe('themedPosting', () => {
+  it("sends the zebra crossings' colour in the map theme with the base map's", async () => {
+    const sent: { kind: string; paints: unknown[][] }[] = [];
+    const style = { layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#fff' } }] };
+    const theme = themedPosting(
+      json => sent.push(JSON.parse(json)),
+      async () => style,
+    );
+    theme.follow({ theme: 'classic', stopTheme: 'sage' } as never);
+    await new Promise(r => setTimeout(r, 0));
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.paints.at(-1)).toEqual([NATIVE_CROSSING_LAYER, 'line-color', ...cssColorRgba(THEMES.classic.marks.zebra)!]);
   });
 });
