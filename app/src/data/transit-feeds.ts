@@ -123,7 +123,7 @@ export function liveFeeds(hosts: Readonly<Record<City, string>> = FEED_HOSTS): T
  * is stamped with the device clock at receipt, which the fixture provider uses as its source clock, so its ETAs are always "now".
  */
 export function fixtureFeeds(baseUrl: string): TransitFeeds {
-  // A missing file (a 404, or a dev server's index.html) rejects with its name and status, as a live feed does (#600), not as a parse error.
+  // A missing file (a 404, or a dev server's index.html) rejects with its name and status, as a live feed does, not as a parse error.
   const json = async <T>(name: string): Promise<T> => {
     const r = await fetch(new URL(`fixtures/${name}.json`, baseUrl));
     if (!r.ok) throw new Error(`fixture ${name}: HTTP ${r.status}`);
