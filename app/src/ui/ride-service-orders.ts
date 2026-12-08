@@ -14,7 +14,7 @@ import type { Direction } from '../core/types';
 import { asset } from '../data/asset';
 import { cacheGet, cachePut } from '../data/cache';
 import { fetchJsonGz } from '../data/gunzip';
-import { BASE, NTPC_BLOB } from '../data/providers';
+import { FEED_HOSTS } from '../data/transit-feeds';
 import { routeServicePaths, type Feed, type Ns, type RawRoute } from '../data/taipei-parse';
 
 /** In-memory reuse within a session. Freshness for stored (IndexedDB) and bundled evidence is decided in core/ride-service-preflight.ts. */
@@ -30,7 +30,7 @@ function livePaths(source: Ns): Promise<StoredRidePaths> {
   const abort = new AbortController();
   const timeout = setTimeout(() => abort.abort(), 10_000);
   const at = Date.now();
-  const promise = fetchJsonGz<Feed<RawRoute>>(`${source === 'tpe' ? BASE : NTPC_BLOB}/GetRoute.gz`, abort.signal)
+  const promise = fetchJsonGz<Feed<RawRoute>>(`${FEED_HOSTS[source]}/GetRoute.gz`, abort.signal)
     .then(feed => ({ at, paths: routeServicePaths(feed.BusInfo, source) }))
     .finally(() => clearTimeout(timeout));
   sources.set(source, { at, promise });
