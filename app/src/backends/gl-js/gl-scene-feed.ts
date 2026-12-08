@@ -48,6 +48,8 @@ export class GlSceneFeed implements SceneSink {
   private readonly wire = new WireContext();
   /** The sides the stop layer's places were last made from. */
   private sides: readonly StopPresentation[] = [];
+  /** The side the bus layer was last told is selected. */
+  private selected: string | null = null;
 
   constructor(
     readonly scene: GlScene,
@@ -73,8 +75,11 @@ export class GlSceneFeed implements SceneSink {
       this.scene.stops.setPlaces(places, p => weight.get(p.id) ?? 1);
     }
     this.sides = sides;
-    const selected = sides.find(s => s.selected);
-    this.scene.buses.setSelected(selected?.locationId ?? null, selected?.colorIndex ?? 0); // the selected side's buses stand out
+    const selected = sides.find(s => s.selected)?.locationId ?? null;
+    if (selected !== this.selected) {
+      this.selected = selected;
+      this.scene.buses.setSelected(selected, 0); // the selected side's buses stand out (the colour comes from the bus's own channel)
+    }
     this.scene.drawContext(channels, extras);
   }
 
