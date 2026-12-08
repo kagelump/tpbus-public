@@ -620,6 +620,18 @@ export default tseslint.config(
     ],
     syntax: NO_DIRECT_SCENE_CAMERA,
   }),
+  // features/home (step 6.2): the zero-state sheet, its session on the free map and the chrome that rides on it. Besides the features/
+  // rule: it imports no other feature (opening a side or a route, the stop session and the camera come in its Deps).
+  appSrcBlock(['app/src/features/home/**/*.ts'], {
+    patterns: [
+      FEATURES_PATTERN,
+      {
+        regex: '^\\.\\.(?:$|/(?!\\.\\.(?:/|$))(?!home(?:/|$)))|(?:^|/)features(?:$|/(?!home(?:/|$)))',
+        message: 'features/home imports no other feature; take what it needs in its Deps.',
+      },
+    ],
+    syntax: NO_DIRECT_SCENE_CAMERA,
+  }),
   {
     // platform/: the live port implementations, over browser and Capacitor APIs. They serve features, never import them.
     files: ['app/src/platform/**/*.ts'],
