@@ -40,19 +40,19 @@ const check = (ok, msg) => {
   if (!ok) failures.push(msg);
 };
 
-/** The base source's tiles in view by state (MapLibre internals: TileManager._inViewTiles; test only). */
+/** The base source's tiles in view by state (MapLibre internals: TileManager._inViewTiles; test only). GL-specific, as the whole flow:
+ *  `view.gl` is the raw GL JS map. */
 const tileStates = page =>
   page.evaluate(() => {
     const out = {};
-    for (const t of window.__tpbus.adapter.map.style.tileManagers.openmaptiles._inViewTiles.getAllTiles())
+    for (const t of window.__tpbus.view.gl.style.tileManagers.openmaptiles._inViewTiles.getAllTiles())
       out[t.state] = (out[t.state] || 0) + 1;
     return out;
   });
 /** Every tile in view has loaded. */
 const recovered = page =>
   page.evaluate(() => {
-    const a = window.__tpbus.adapter,
-      tiles = a.map.style.tileManagers.openmaptiles._inViewTiles.getAllTiles();
+    const tiles = window.__tpbus.view.gl.style.tileManagers.openmaptiles._inViewTiles.getAllTiles();
     return tiles.length > 0 && tiles.every(t => t.state === 'loaded');
   });
 async function poll(f, ms, every = 250) {
@@ -86,7 +86,7 @@ async function blockedLaunch() {
   page.on('pageerror', e => errors.push(String(e)));
   await page.goto(url.href);
   await page.waitForFunction(
-    () => window.__tpbus?.adapter?.map?.style?.tileManagers?.openmaptiles && !document.getElementById('loading'),
+    () => window.__tpbus?.view?.gl?.style?.tileManagers?.openmaptiles && !document.getElementById('loading'),
     null,
     {
       timeout: 90000,
@@ -146,15 +146,15 @@ try {
     await sleep(1000); // the map has nothing to draw there yet
     const during = await tileStates(page);
     check(during.loading > 0, `slow retry: the tile stays loading during the retry (${JSON.stringify(during)})`);
-    const c0 = await page.evaluate(() => window.__tpbus.adapter.map.getCenter().toArray());
+    const c0 = await page.evaluate(() => window.__tpbus.view.camera().center);
     await page.evaluate(() => {
-      const m = window.__tpbus.adapter.map,
-        c = m.getCanvas();
-      m.jumpTo({ center: m.unproject([c.clientWidth / 2 + 1200, c.clientHeight / 2]) });
+      const v = window.__tpbus.view,
+        c = v.gl.getCanvas();
+      v.jumpTo({ center: v.unproject([c.clientWidth / 2 + 1200, c.clientHeight / 2]) });
     });
     await poll(() => net.inFlight === 0, 4 * SLOW_MS, 200); // the retry fails while its tiles are out of view
     net.mode = 'ok';
-    await page.evaluate(c => window.__tpbus.adapter.map.jumpTo({ center: c }), c0);
+    await page.evaluate(c => window.__tpbus.view.jumpTo({ center: c }), c0);
     const ms = await poll(() => recovered(page), ONLINE_MS);
     console.log(`slow retry: back in view -> ${JSON.stringify(await tileStates(page))} after ${ms} ms (${net.requests} tile requests)`);
     check(ms !== null, `slow retry: tiles whose retry failed out of view come back when panned back (within ${ONLINE_MS} ms)`);
