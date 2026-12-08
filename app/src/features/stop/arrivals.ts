@@ -3,8 +3,9 @@
 // phase and backoff (`refresh`), "nothing changed" (`unchanged`) and the buses inferred to have just left.
 //
 // Moved from main.ts (`startStopPoller`, `refreshStop`'s request and the `poller`, `pollerPlaceId`, `result`, `lastError`, `stopRefresh`,
-// `stopUnchanged` and `departures` bindings) with the bodies unchanged but for the clock (a port; `Date.now` before). main.ts still decides when the session starts, stops and is
-// cleared, renders the cards (`render`) and pauses it behind a peeked sheet; the rest of the stop screen moves with step 6.1.
+// `stopUnchanged` and `departures` bindings) with the bodies unchanged but for the clock (a port; `Date.now` before). Since step 6.1 the
+// stop session (features/stop/controller) holds it; the stop screen (features/stop/screen) decides when it starts, stops and is
+// cleared, the view renders the cards (`render`), and main.ts's sheet frame handler pauses it behind a peeked sheet.
 
 import { cityOfLocations } from '../../core/eta-clock';
 import { emptyDepartureLog, observeDepartures, type DepartureLog } from '../../core/departures';

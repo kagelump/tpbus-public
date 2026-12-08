@@ -1,0 +1,445 @@
+// features/stop/view: the stop sheet's DOM (step 6.1): the side tabs, the arrival cards and their freshness line, the peek hint, the
+// side switch, the sheet's rise when a stop opens, and the focus and scroll Back restores once the arrivals render (#52). It paints
+// the session (features/stop/controller) and turns the sheet's clicks into the stop screen's actions.
+//
+// Moved from main.ts with the bodies unchanged (fitCards, applyPalette, renderTabs, locLabels, renderCards, updatePeekHint,
+// focusStopSide, sheetControlKey, stopSheetFallback, focusPendingStop, restorePendingStopScroll, the sheet slide's prepare, start, end
+// and slideHeight, and the tabs, ⇄, cards-scroll, ↻ and ✕ listeners): main.ts's objects and functions come in through
+// `StopSheetViewDeps` under their old names. Deviation from the feature anatomy (the view holds no state): the pending Back focus and
+// scroll (`pendingStopFocus`, `pendingStopScroll`) and the slide's animation (`sheetSlide`) are DOM work in flight, kept here as 2.5c
+// kept the route list's.
+
+import type { Lang } from '../../core/i18n';
+import { tr } from '../../core/i18n';
+import { nextStopLabel, directionPhrase } from '../../core/label';
+import { presentLocation } from '../../core/present';
+import { sourceClockText, ageLabel } from '../../core/source';
+import { INLINE_PHASES, refreshStatusText } from '../../core/refresh';
+import { cityOfLocations } from '../../core/eta-clock';
+import { palOf } from '../../core/theme';
+import { drawerHeight, type DrawerSizes } from '../../core/drawer';
+import type { StaticIndex } from '../../core/types';
+import { renderCardsHtml, esc } from '../../ui/cards';
+import { renderTabsHtml } from '../../ui/tabs';
+import { byFocusKey, firstVisible, focusControl, restoreFocus, snapshotFocus, stopSideTarget } from '../../ui/focus';
+import type { StopController } from './controller';
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+
+/** Back's saved card focus, applied once the arrivals render (#52). */
+export type PendingStopFocus = { placeId: string; key: string; fallbackKey?: string; epoch: number };
+/** Back's saved card scroll, applied once the arrivals render. */
+export type PendingStopScroll = { placeId: string; locationId: string | null; epoch: number; top: number; left: number };
+
+/** main.ts's objects and functions, under the names the moved bodies use. */
+export interface StopSheetViewDeps {
+  stopSession: StopController;
+  router: { readonly mounted: string; readonly epoch: number };
+  /** The sheet controller, by the shape the slide reads. */
+  ctl: { readonly reduced: boolean; readonly dragging: boolean; settleMotion(): { to: number; ms: number } | null };
+  layoutModel: { readonly sheet: { readonly sheetPx: number }; sizes(): DrawerSizes };
+  catIndex(): StaticIndex;
+  uiLang(): Lang;
+  /** The ⋯ menu's "bottom side buttons" setting (`settings.get().showSideTabs`). */
+  showSideTabs(): boolean;
+  /** A feed stamp ahead of this device proves the device clock is behind (the signal layer's `observeSourceClock`, when it has one). */
+  observeSourceClock(sourceUpdatedAt: number, now: number): void;
+  /** The arrival card whose route is loading keeps its spinner (main.ts's card → route entry). */
+  paintCardRouteLoading(): void;
+  setText(el: HTMLElement, text: string): void;
+  announce(text: string): void;
+  tlog(label: string, since?: number, extra?: Record<string, unknown>): void;
+}
+
+/** The sheet's controls, as actions of the stop screen. */
+export interface StopSheetActions {
+  selectLocation(id: string): void;
+  refreshStop(): void;
+  closePlace(): void;
+}
+
+export class StopSheetView {
+  /** Back's saved card focus (#52), until the card can take it. */
+  pendingStopFocus: PendingStopFocus | null = null;
+  /** Back's saved card scroll, until the cards have height. */
+  pendingStopScroll: PendingStopScroll | null = null;
+  /**
+   * Opening a stop, its sheet rises as one compositor transition: laid out once at its resting height and slid up from where the
+   * zero-state sheet's top was, instead of growing every frame. Growing re-laid and repainted the sheet in every frame (a resized layer
+   * and its shadow on iOS), and a phone's first frames of a new stop came ~150 ms apart (device log, 2026-12-02); a transition keeps
+   * moving through those. The controller still steps p (the map band, the search bar, the FABs); a drag, a close or another settle
+   * ends the slide.
+   */
+  private sheetSlide: { fromPx: number; toPx: number; anim: Animation | null; behind?: boolean } | null = null;
+
+  constructor(private readonly d: StopSheetViewDeps) {}
+
+  /** The sheet's own listeners: a side tab, ⇄, the cards' scroll (the peek hint), ↻ and ✕. */
+  mount(a: StopSheetActions): void {
+    const d = this.d;
+    $('tabs').addEventListener('click', e => {
+      const id = (e.target as HTMLElement).closest('button')?.dataset.id;
+      if (id) a.selectLocation(id);
+    });
+    $('peek-switch').addEventListener('click', () => {
+      if (!d.stopSession.place || d.stopSession.place.locations.length < 2) return;
+      const i = d.stopSession.place.locations.findIndex(l => l.id === d.stopSession.selLoc);
+      a.selectLocation(d.stopSession.place.locations[(i + 1) % d.stopSession.place.locations.length]!.id);
+    });
+    $('cards').addEventListener('scroll', () => this.updatePeekHint(), { passive: true });
+    $('stoprefresh').addEventListener('click', () => a.refreshStop());
+    $('closeplace').addEventListener('click', () => a.closePlace());
+  }
+
+  /** Decide column count against the main-state space; overflow remains available in the full state. */
+  fitCards(): void {
+    const sheet = $('sheet'),
+      cards = $('cards'),
+      content = $('card-content'),
+      buses = content.querySelector<HTMLElement>('.buses');
+    // The loading placeholder has no bus grid to fit or overflow to reveal.
+    if (!buses) return;
+    const height = sheet.style.height,
+      peek = sheet.classList.contains('is-peek');
+    // Measure the main-state card area: no peek layout and no extra handle height (--handle-extra is ~44px while the sheet is full-screen, which would make the area look shorter and wrongly pick the dense layout).
+    const handleExtra = sheet.style.getPropertyValue('--handle-extra');
+    sheet.classList.remove('is-peek');
+    sheet.style.height = `${this.d.layoutModel.sheet.sheetPx}px`;
+    sheet.style.setProperty('--handle-extra', '0px');
+    buses?.classList.remove('dense');
+    // Three columns (no destination line) only when every card's name fits in ~90px; one long name or status card keeps two columns and the list scrolls.
+    if (content.scrollHeight > cards.clientHeight - 6 && buses && !buses.querySelector('.bus:not([data-compact])'))
+      buses.classList.add('dense');
+    sheet.style.height = height;
+    if (handleExtra) sheet.style.setProperty('--handle-extra', handleExtra);
+    else sheet.style.removeProperty('--handle-extra');
+    sheet.classList.toggle('is-peek', peek);
+  }
+
+  /** A restored card may not be rendered until arrivals return; keep focus on the sheet until it can land on the card. */
+  private sheetControlKey(el: Element | null): string | null {
+    if (!(el instanceof HTMLElement)) return null;
+    return el.dataset.focusKey ?? (el.id ? `#${el.id}` : null);
+  }
+  private stopSheetFallback(): HTMLElement | null {
+    return firstVisible(
+      $('tabs').querySelector<HTMLElement>('.tab[aria-pressed="true"]'),
+      $('peek-switch'),
+      $('stoprefresh'),
+      $('closeplace'),
+    );
+  }
+  focusPendingStop(): void {
+    const d = this.d;
+    const pending = this.pendingStopFocus;
+    if (!pending) return;
+    if (d.router.mounted !== 'stop' || d.stopSession.place?.id !== pending.placeId || pending.epoch !== d.router.epoch) {
+      this.pendingStopFocus = null;
+      return;
+    }
+    const active = document.activeElement;
+    const activeKey = this.sheetControlKey(active);
+    // The Back control that started this transition is retired while arrivals load; it, the body and
+    // controls hidden by the new layout are not evidence that the person moved focus somewhere else.
+    const retiringBack = active instanceof HTMLElement && (active.id === 'routeback' || active.id === 'stopback');
+    const hiddenRetiredControl = active instanceof HTMLElement && active.getClientRects().length === 0;
+    const transient = !active || active === document.body || active === document.documentElement || retiringBack || hiddenRetiredControl;
+    const fallback = this.stopSheetFallback();
+    const fallbackKey = this.sheetControlKey(fallback);
+    const onFallback =
+      (!!fallbackKey && activeKey === fallbackKey) || (pending.fallbackKey !== undefined && activeKey === pending.fallbackKey);
+    const card = byFocusKey($('card-content'), pending.key);
+    const savedControl = card ? null : byFocusKey($('sheet'), pending.key);
+    if (savedControl) {
+      // The saved control already exists outside the arrivals strip (selected side, refresh, header).
+      if (transient || onFallback) focusControl(savedControl, false);
+      this.pendingStopFocus = null;
+      return;
+    }
+    if (card) {
+      // Only a person still on the transition/fallback target gets moved to the restored card; a
+      // deliberate move to another visible control wins.
+      if (transient || onFallback || active === $('cards')) {
+        if (focusControl(card, false)) {
+          this.pendingStopFocus = null;
+          return;
+        }
+      } else {
+        this.pendingStopFocus = null;
+        return;
+      }
+    }
+    // No card yet (delayed arrivals, or a failure/backoff): never leave focus on the body. Put it on
+    // a visible sheet control immediately, but keep the saved card key for a later render.
+    if (transient) {
+      if (fallback && focusControl(fallback, false)) pending.fallbackKey = fallbackKey ?? undefined;
+      return;
+    }
+    if (onFallback) {
+      pending.fallbackKey = activeKey ?? pending.fallbackKey;
+      return;
+    }
+    // A visible control elsewhere in the sheet was chosen deliberately; stop following the saved card.
+    this.pendingStopFocus = null;
+  }
+  /** A restored card strip has no height until its arrivals render; reapply the saved scroll then, once. */
+  restorePendingStopScroll(): void {
+    const d = this.d;
+    const pending = this.pendingStopScroll;
+    if (!pending) return;
+    if (
+      d.router.mounted !== 'stop' ||
+      d.stopSession.place?.id !== pending.placeId ||
+      d.stopSession.selLoc !== pending.locationId ||
+      pending.epoch !== d.router.epoch
+    ) {
+      this.pendingStopScroll = null;
+      return;
+    }
+    if (!d.stopSession.arrivals.result) return;
+    const cards = $('cards');
+    cards.scrollTop = pending.top;
+    cards.scrollLeft = pending.left;
+    this.pendingStopScroll = null;
+  }
+
+  applyPalette(i: number): void {
+    const p = palOf(i),
+      st = $('sheet').style;
+    st.setProperty('--c', p.c);
+    st.setProperty('--tint', p.tint);
+    st.setProperty('--line', p.line);
+    st.setProperty('--bg', p.bg);
+    $('top').style.setProperty('--line', p.line);
+  }
+  renderTabs(): void {
+    const d = this.d;
+    if (!d.stopSession.place) return;
+    const scope = $('tabs'),
+      snap = snapshotFocus(scope),
+      now = Date.now();
+    scope.innerHTML = renderTabsHtml(
+      d.stopSession.place,
+      d.stopSession.selLoc,
+      d.catIndex(),
+      d.stopSession.arrivals.result,
+      now,
+      d.uiLang(),
+    );
+    if (snap)
+      restoreFocus(
+        scope,
+        snap,
+        () => scope.querySelector<HTMLElement>('.tab[aria-pressed="true"]') ?? scope.querySelector<HTMLElement>('.tab'),
+        true,
+      );
+    const i = d.stopSession.place.locations.findIndex(l => l.id === d.stopSession.selLoc);
+    this.applyPalette(Math.max(0, i));
+  }
+  /** After a list/dialog choice opens a stop, put keyboard focus on the selected boarding side. The sheet
+   *  starts in peek mode while its opening animation runs, so retry briefly until the tabs are laid out. */
+  focusStopSide(attempt = 0, origin: Element | null = document.activeElement): void {
+    const d = this.d;
+    // With the bottom buttons switched off the side tabs never appear: land on the ⇄ side switch, else the header, without waiting.
+    const target = stopSideTarget({
+      tabsEnabled: d.showSideTabs(),
+      tab: $('tabs').querySelector<HTMLElement>('.tab[aria-pressed="true"]'),
+      switcher: $('peek-switch'),
+      refresh: $('stoprefresh'),
+      close: $('closeplace'),
+    });
+    if (focusControl(target.el, false) || !target.retry) {
+      // Focus must not scroll the fixed sheet and hide the title/Back control.
+      $('sheet').scrollTop = 0;
+      requestAnimationFrame(() => {
+        if (d.router.mounted === 'stop') $('sheet').scrollTop = 0;
+      });
+      return;
+    }
+    if (attempt >= 30) return;
+    setTimeout(() => {
+      const current = document.activeElement;
+      // Keep retrying while the opening animation still hides the tabs. Stop if the person moved focus elsewhere.
+      if (current && current !== origin && current !== document.body && current !== document.documentElement) return;
+      this.focusStopSide(attempt + 1, origin);
+    }, 50);
+  }
+  /** The sides' direction labels, as the map's side markers show them. */
+  locLabels(): string[] {
+    const d = this.d;
+    return (d.stopSession.place?.locations ?? []).map(l => {
+      const lab = nextStopLabel(d.catIndex(), l.id);
+      return directionPhrase(d.uiLang() === 'en' ? (lab.shortEn ?? lab.short) : lab.short, lab, d.uiLang(), l.bearing);
+    });
+  }
+  renderCards(preserveScroll = true): void {
+    const d = this.d;
+    const place = d.stopSession.place,
+      selLoc = d.stopSession.selLoc;
+    if (!place || !selLoc) return;
+    const { result, lastError, refresh: stopRefresh } = d.stopSession.arrivals;
+    const scrollTop = preserveScroll ? $('cards').scrollTop : 0,
+      scrollLeft = preserveScroll ? $('cards').scrollLeft : 0,
+      now = Date.now(),
+      banner = $('banner'),
+      loc = d.catIndex().locations[selLoc];
+    if (!loc) return;
+    const content = $('card-content'),
+      cardSnap = snapshotFocus(content);
+    const lab = nextStopLabel(d.catIndex(), selLoc);
+    const shortLab = d.uiLang() === 'en' ? (lab.shortEn ?? lab.short) : lab.short;
+    const fullLab = d.uiLang() === 'en' ? (lab.nextEn ?? lab.next) : lab.next;
+    const direction = directionPhrase(shortLab, lab, d.uiLang(), loc.bearing);
+    $('direction').textContent = directionPhrase(fullLab, lab, d.uiLang(), loc.bearing);
+    const side = place.locations.findIndex(l => l.id === selLoc);
+    const switcher = $<HTMLButtonElement>('peek-switch');
+    switcher.hidden = place.locations.length < 2;
+    $('peek-switch-label').textContent = direction;
+    $('peek-switch-count').textContent = `${side + 1}/${place.locations.length}`;
+    switcher.setAttribute(
+      'aria-label',
+      tr(
+        d.uiLang(),
+        `${direction}，第 ${side + 1} 個，共 ${place.locations.length} 個站位。切換至下一站位`,
+        `${direction}, side ${side + 1} of ${place.locations.length}. Switch to the next boarding side`,
+      ),
+    );
+    const view = presentLocation({
+      result: d.stopSession.arrivals.result,
+      locationId: selLoc,
+      now,
+      lastError: d.stopSession.arrivals.lastError,
+      unchanged: d.stopSession.arrivals.unchanged,
+      lang: d.uiLang(),
+      departures: d.stopSession.arrivals.departures,
+      city: cityOfLocations(d.catIndex(), [selLoc]),
+    });
+    // 'unchanged' is reported on the single freshness line below, so it never also takes a banner row.
+    const notices = view.notices.filter(n => n.kind !== 'unchanged');
+    banner.hidden = notices.length === 0;
+    banner.className = notices[0]?.kind ?? '';
+    d.setText(banner, notices.map(n => n.text).join(' · '));
+    if (result && result.sourceUpdatedAt !== null && Number.isFinite(result.sourceUpdatedAt))
+      d.observeSourceClock(result.sourceUpdatedAt, now); // a feed stamp AHEAD of this device proves the device clock is behind
+    // This side's own clock: on a stop served by both cities, a fresh Taipei feed must not label New Taipei arrivals as fresh.
+    const clock = result ? sourceClockText(view.sourceUpdatedAt, now) : null;
+    // The only freshness cue is a small label under the refresh button ("1分前"), measured from the source clock. Failures and pauses still get a status row below.
+    const age = result ? ageLabel(view.sourceUpdatedAt, now, d.uiLang()) : { text: '', stale: false },
+      ageEl = $('refreshage');
+    d.setText(ageEl, age.text);
+    if (age.stale) ageEl.dataset.stale = '';
+    else delete ageEl.dataset.stale;
+    const feedback = refreshStatusText(stopRefresh, now, clock, d.uiLang()),
+      quiet = !!stopRefresh && INLINE_PHASES.has(stopRefresh.phase);
+    const refreshStatus = $('refreshstatus');
+    d.setText(refreshStatus, feedback ?? '');
+    refreshStatus.hidden = !feedback;
+    refreshStatus.className = quiet ? 'sr' : (stopRefresh?.phase ?? ''); // quiet phases stay in the live region for screen readers but take no visual row
+    const refreshButton = $<HTMLButtonElement>('stoprefresh');
+    refreshButton.setAttribute('aria-busy', String(stopRefresh?.phase === 'loading'));
+    const refreshLabel =
+      stopRefresh?.phase === 'loading'
+        ? tr(d.uiLang(), '正在更新到站時間', 'Updating arrival times')
+        : tr(d.uiLang(), '重新整理到站時間', 'Refresh arrival times');
+    refreshButton.setAttribute('aria-label', age.text ? `${refreshLabel}（${age.text}）` : refreshLabel);
+    if (!result)
+      content.innerHTML = `<div class="empty">${lastError ? '' : esc(tr(d.uiLang(), '載入到站時間…', 'Loading arrival times…'))}</div>`;
+    else {
+      content.innerHTML = renderCardsHtml(view, d.uiLang());
+      this.renderTabs();
+    }
+    d.paintCardRouteLoading();
+    this.fitCards();
+    if (cardSnap) {
+      // A row can disappear while the sheet is peeked; the side tabs are display:none there, so the
+      // selected side's #peek-switch (same side, same label + count) is its visible control in that layout.
+      // Never leave focus on the body: fall back through the strip, the selected side, and the sheet header.
+      const restored = restoreFocus(
+        content,
+        cardSnap,
+        () =>
+          firstVisible(
+            content.querySelector<HTMLElement>('.bus'),
+            $('tabs').querySelector<HTMLElement>('.tab[aria-pressed="true"]'),
+            $('peek-switch'),
+            $('stoprefresh'),
+            $('closeplace'),
+          ),
+        true,
+      );
+      if (restored && restored.dataset.focusKey !== cardSnap.key && cardSnap.routeText) {
+        d.announce(
+          tr(
+            d.uiLang(),
+            `${cardSnap.routeText} 已不在目前到站清單中，焦點已移到下一個可用控制項。`,
+            `${cardSnap.routeText} is no longer in the current arrivals list; focus moved to the next available control.`,
+          ),
+        );
+      }
+    }
+    if (preserveScroll) {
+      $('cards').scrollTop = scrollTop;
+      $('cards').scrollLeft = scrollLeft;
+    }
+    this.restorePendingStopScroll();
+    this.updatePeekHint();
+    this.focusPendingStop();
+  }
+  updatePeekHint(): void {
+    const cards = $('cards');
+    // The loading placeholder cannot overflow horizontally; measuring it forces the newly opened sheet to lay out.
+    $('peek-scroll-hint').hidden =
+      !this.d.stopSession.arrivals.result ||
+      !$('sheet').classList.contains('is-peek') ||
+      cards.scrollWidth - cards.clientWidth - cards.scrollLeft < 2;
+  }
+
+  /** Before the open's first frame: slide up from `fromPx` (the sheet's visible height to start at) when there is room to rise. */
+  prepareSheetSlide(fromPx: number): void {
+    const d = this.d;
+    this.endSheetSlide(); // a stop closed mid-rise (closePlaceNow renders no frame that would end it)
+    const toPx = drawerHeight(0, d.layoutModel.sizes());
+    this.sheetSlide =
+      !d.ctl.reduced && typeof $('sheet').animate === 'function' && fromPx > 0 && fromPx < toPx - 8 ? { fromPx, toPx, anim: null } : null;
+  }
+  /** Once the open's settle has started: run the slide over the same time and curve (ease-out cubic). */
+  startSheetSlide(): void {
+    const s = this.sheetSlide,
+      m = this.d.ctl.settleMotion();
+    if (!s) return;
+    if (!m || m.to !== 0 || this.d.ctl.dragging) return this.endSheetSlide();
+    const anim = $('sheet').animate([{ transform: `translateY(${s.toPx - s.fromPx}px)` }, { transform: 'none' }], {
+      duration: m.ms,
+      easing: 'cubic-bezier(0.33, 1, 0.68, 1)',
+    });
+    s.anim = anim;
+    anim.onfinish = () => {
+      if (this.sheetSlide?.anim === anim) this.sheetSlide = null;
+    };
+  }
+  endSheetSlide(): void {
+    this.sheetSlide?.anim?.cancel();
+    this.sheetSlide = null;
+  }
+  /**
+   * The sheet height the slide holds; undefined once the settle is over (the frame sets it from p again, the same mid height). The slide
+   * starts at its first frame, after the settle's clock (a slow tap on a phone), so it may still be finishing then: it runs out on its own
+   * rather than snapping the rest of the way. A drag, or a settle to another detent (a close), ends it at once.
+   */
+  slideHeight(): number | undefined {
+    const s = this.sheetSlide;
+    if (!s) return undefined;
+    const m = this.d.ctl.settleMotion();
+    if (this.d.ctl.dragging || (s.anim && m && m.to !== 0)) {
+      this.endSheetSlide();
+      return undefined;
+    }
+    if (!s.anim || m) return s.toPx;
+    if (!s.behind) {
+      s.behind = true;
+      const left = (s.anim.effect?.getComputedTiming().duration as number) - Number(s.anim.currentTime ?? 0);
+      if (left > 0) this.d.tlog('SHEET open slide behind its settle', undefined, { ms: Math.round(left) }); // perf builds: how late its first frame was
+    }
+    return undefined;
+  }
+}

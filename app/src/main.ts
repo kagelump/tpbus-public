@@ -8,7 +8,6 @@ import type { DevData } from './app/dev-data';
 import { LIVE_POLLER_PORTS, MIN_DELAY_MS, Poller } from './data/poller';
 import { fetchTpeBatch, toBatch as tpeToBatch } from './data/busfeeds/tpe';
 import { fleetLines, fleetRows, type FleetLine } from './core/synthetic-fleet';
-import { cityOfLocations } from './core/eta-clock';
 import { fetchNtpcBatch } from './data/busfeeds/ntpc';
 import { missingPathSources } from './core/routepaths';
 import { BusFeedPoller } from './data/busfeeds/poller';
@@ -29,10 +28,7 @@ import { connectionChanged as connectionChangedFor } from './app/connectivity';
 import { store } from './core/store';
 import { placeVisitWeight } from './core/stop-catalog';
 import { palOf } from './core/theme';
-import { nextStopLabel, directionPhrase } from './core/label';
 import { buildSearchIndex, search, type SearchIndex, type SearchHit } from './core/search';
-import { presentLocation } from './core/present';
-import { sourceClockText, ageLabel } from './core/source';
 import { type Lang, isLang, resolveLang, readLang, writeLang, tr, nameFor, langButtonAria, htmlLang, reportButtonLabel } from './core/i18n';
 import { ReportSheet } from './ui/report-sheet';
 import { createInstallationRevokeClient, createReportClient, createReportHandoffClient } from './data/report-client';
@@ -64,7 +60,7 @@ import { nativeRideReminder } from './platform/ride-reminder';
 import { journeyAlert } from './ui/journey-variants';
 import { JourneyRuntime } from './services/journey';
 import { fixtureRideReminder, playRideTrack } from './app/dev-ride-reminder';
-import { INLINE_PHASES, refreshStatusText, startDisplayRefresh } from './core/refresh';
+import { startDisplayRefresh } from './core/refresh';
 import { HomeStore, homeAlreadyOpen } from './core/home-store';
 import { SettingsStore, type Settings } from './core/settings';
 import { type ViewThemes } from './core/theme';
@@ -106,8 +102,7 @@ import { readSavedView, VIEW_KEY } from './core/launch-view';
 import { loadQuickStops, QuickStopsKeeper } from './data/quick-stops';
 import { distM } from './core/geo';
 import { userFixUsable, type UserFix } from './core/user-fix';
-import { renderCardsHtml, esc } from './ui/cards';
-import { renderTabsHtml } from './ui/tabs';
+import { esc } from './ui/cards';
 import { SearchController } from './ui/search-controller';
 import { installationIdentity } from './adapters/installation-identity';
 import { createMeasurement } from './app/measurement';
@@ -132,7 +127,7 @@ import { haptic } from './ui/haptics';
 import { timedArrivalEvidence } from './core/route-arrivals';
 import { formatDestination, renderRouteBackButton, renderRouteSheetHtml } from './ui/route-detail';
 import { routeDirectionContext } from './core/route-direction';
-import { HANDLE_PX, MAP_VIEW, onScreen, openStopMapCamera, type Camera, type SceneFrame } from './core/scene';
+import { HANDLE_PX, onScreen, openStopMapCamera, type Camera, type SceneFrame } from './core/scene';
 import type { TapDot } from './core/maptap';
 import { drawerHeight, handleExtraPx } from './core/drawer';
 import { fitStopCamera, projectOffset, rotate } from './core/fit';
@@ -150,8 +145,9 @@ import { RouteArrivalsController } from './features/route/arrivals';
 import { RouteListController } from './features/route/list';
 import { RouteCameraController, sameCameraValue } from './features/route/camera';
 import { RouteScreenController, type RouteEntry } from './features/route/screen';
-import { StopArrivalsController } from './features/stop/arrivals';
-import { busiestLocation, stopFrameSide } from './features/stop/model';
+import { StopController } from './features/stop/controller';
+import { StopSheetView } from './features/stop/view';
+import { NO_STOP_LAYERS, StopScreenController } from './features/stop/screen';
 import { liveClock, liveScheduler } from './platform/clock';
 import { occurrenceAfterContext, routeSync, type RouteSyncResult } from './core/route-sync';
 import type { StaticIndex, Place, Direction, StopLocation, City } from './core/types';
@@ -175,8 +171,8 @@ import type { HomeLocation } from './ui/home-sheet';
 import { loadWithRetry } from './ui/startup-error';
 import { RecentsStore } from './core/recents';
 import { HOME_COARSE_M, MARK_ACTIVE_COLOR, panToShow, visibleCentre } from './core/zero-state';
-import { MapIntentStore, type StopLayersIntent } from './presentation/map-intent';
-import { CameraDirector, EVERY_AXIS, sceneAnchor, sceneFit, sceneOpen } from './presentation/camera-director';
+import { MapIntentStore } from './presentation/map-intent';
+import { CameraDirector, EVERY_AXIS, sceneAnchor, sceneFit } from './presentation/camera-director';
 import {
   focusControl,
   focusQuietly,
@@ -187,7 +183,6 @@ import {
   firstVisible,
   isVisible,
   isImeKey,
-  stopSideTarget,
 } from './ui/focus';
 import {
   firstAvailableDirection,
@@ -200,7 +195,6 @@ import {
   type NavigationFrame,
   type RouteFrame,
   type SearchFrame,
-  type StopFrame,
 } from './core/navigation';
 
 if (import.meta.env.DEV) void import('./ui/devlog'); // dev builds forward console output to the vite terminal
@@ -452,17 +446,14 @@ const routeKeyCatalog = (): RouteKeyCatalog | null => {
     rkFor = { i: catIndex(), lang: uiLang(), v: buildRouteKeyCatalog(Object.values(catIndex().routes), uiLang()) };
   return rkFor.v;
 };
-let place: Place | null = null,
-  selLoc: string | null = null;
-/** The open stop's arrivals session (features/stop/arrivals, step 4.8): its watch, last result and error, and the ↻ state. */
-const stopArrivals = new StopArrivalsController({
+/** The open stop's session (features/stop/controller, step 6.1): the mounted place, its side and its arrivals session (step 4.8). */
+const stopSession = new StopController({
   index: () => catIndex(),
-  placeId: () => place?.id ?? null,
   watch: (request, handlers) => arrivalsService.watch(request, handlers),
   render: why => {
-    if (why !== 'result') return renderCards();
+    if (why !== 'result') return stopView.renderCards();
     const tr0 = nowMs();
-    renderCards();
+    stopView.renderCards();
     tlog('renderCards after arrivals', tr0);
   },
   clock: liveClock,
@@ -511,14 +502,14 @@ router.register({
     kind: 'map',
     // The stop's captured side, also through a redirect (Back to a route whose data is gone); else the live selLoc, as before.
     mount: (frame, reason, _o, ctx) =>
-      applyMapFrame(frame, sameDestination(reason), ctx.left !== undefined ? (ctx.left as string | null) : selLoc),
+      applyMapFrame(frame, sameDestination(reason), ctx.left !== undefined ? (ctx.left as string | null) : stopSession.selLoc),
   },
   search: { kind: 'search', mount: (frame, reason) => applySearchFrame(frame, sameDestination(reason)) },
   stop: {
     kind: 'stop',
-    mount: (frame, reason) => applyStopFrame(frame, sameDestination(reason)),
-    capture: () => selLoc,
-    unmount: () => releaseStopState(),
+    mount: (frame, reason) => stopScreen.apply(frame, sameDestination(reason)),
+    capture: () => stopSession.selLoc,
+    unmount: () => stopScreen.release(),
   },
   route: {
     kind: 'route',
@@ -559,7 +550,7 @@ const nearby = new NearbyController({
   inRoute: () => router.mounted === 'route',
   leave: () => {
     flushPendingClose();
-    if (place) closePlaceNow();
+    if (stopSession.place) stopScreen.closePlaceNow();
     closeSearchForAction();
   },
   afterClear: () => {
@@ -658,7 +649,7 @@ const home = new HomePanel({
   topPx: () => topBarPx() - 4,
   bottomPx: () => journeyBottomPx(),
   openSide: locId => {
-    if (openFavorite(locId)) focusStopSide();
+    if (openFavorite(locId)) stopView.focusStopSide();
   },
   openRoute: (routeId, direction) => void routeScreen.open(routeId, direction, { source: 'map' }),
   unstar: locId => {
@@ -698,14 +689,14 @@ data.onWorkerLost = reason => void staticCatalog.restart(reason);
 function syncCardLanes() {
   // Not under search either: a results dropdown marks its own stops on the map.
   const searching = !$('results').hidden || document.body.classList.contains('search-full');
-  const id = router.mounted === 'map' && !place && !sheetLeaving() && home.isShown && !searching ? cardInView : null;
+  const id = router.mounted === 'map' && !stopSession.place && !sheetLeaving() && home.isShown && !searching ? cardInView : null;
   if (id === cardLanes) return;
   cardLanes = id;
   const l = id ? catIndex()?.locations[id] : null;
   mapIntent.writeHome({ laneFocus: { location: l ?? null, colorIndex: MARK_ACTIVE_COLOR } });
   if (l)
     void geo.lanesFor([l.id]).then(m => {
-      if (cardLanes === l.id && !place) mapIntent.writeHome({ lanes: m });
+      if (cardLanes === l.id && !stopSession.place) mapIntent.writeHome({ lanes: m });
     });
 }
 let routePlacePrompt: string | null = null;
@@ -751,8 +742,6 @@ const routeCamera = new RouteCameraController({
   scheduler: liveScheduler,
   now: () => performance.now(),
 });
-let pendingStopFocus: { placeId: string; key: string; fallbackKey?: string; epoch: number } | null = null;
-let pendingStopScroll: { placeId: string; locationId: string | null; epoch: number; top: number; left: number } | null = null;
 /** The route sheet's stop list: scroll, reveal, restore and focus (features/route/list, step 2.5). */
 const routeList = new RouteListController({
   scope: () => $('route-sheet'),
@@ -789,8 +778,8 @@ const routeScreen = new RouteScreenController({
   routeArrivals,
   followSuspend: () => follow.suspended,
   setFollowSuspend: state => (follow.suspended = state),
-  stopResult: () => stopArrivals.result,
-  selLoc: () => selLoc,
+  stopResult: () => stopSession.arrivals.result,
+  selLoc: () => stopSession.selLoc,
   shownNextBusText: () => shownNextBusText,
   roadShapesPending: () => routeRoadShapesPending,
   riding: () => follow.riding,
@@ -915,8 +904,8 @@ function announce(text: string) {
 }
 /** The best visible control to keep focus on when a dialog or the stop sheet closes. */
 function currentScreenFocus(): HTMLElement | null {
-  if (place) {
-    const tab = $('tabs').querySelector<HTMLElement>(`[data-id="${CSS.escape(selLoc ?? '')}"]`);
+  if (stopSession.place) {
+    const tab = $('tabs').querySelector<HTMLElement>(`[data-id="${CSS.escape(stopSession.selLoc ?? '')}"]`);
     return firstVisible(tab, $('peek-switch'), $('stoprefresh'), $('closeplace'));
   }
   return firstVisible($('menubtn'), $('locate'));
@@ -924,8 +913,8 @@ function currentScreenFocus(): HTMLElement | null {
 function restoreDialogFocus(opener: HTMLElement | null, key?: string) {
   if (focusControl(opener, false)) return;
   if (key) {
-    if (place && focusControl(byFocusKey($('card-content'), key), false)) return;
-    if (place && focusControl(byFocusKey($('tabs'), key), false)) return;
+    if (stopSession.place && focusControl(byFocusKey($('card-content'), key), false)) return;
+    if (stopSession.place && focusControl(byFocusKey($('tabs'), key), false)) return;
     if (!$('maphint').hidden && focusControl(byFocusKey($('maphint'), key), false)) return;
     if (aboutDialog.open && focusControl(byFocusKey($('aboutbody'), key), false)) return;
   }
@@ -1148,11 +1137,13 @@ language.subscribe(lang => {
   adapter.buses?.refreshLabels();
   paintBusesBtn();
   syncSaveButton();
-  if (place) {
-    $('pname').textContent = nameFor(lang, place.name, place.nameEn);
-    renderTabs();
-    renderCards();
-    mapIntent.writeStop({ sides: { locations: place.locations, selectedId: selLoc, labels: locLabels() } });
+  if (stopSession.place) {
+    $('pname').textContent = nameFor(lang, stopSession.place.name, stopSession.place.nameEn);
+    stopView.renderTabs();
+    stopView.renderCards();
+    mapIntent.writeStop({
+      sides: { locations: stopSession.place.locations, selectedId: stopSession.selLoc, labels: stopView.locLabels() },
+    });
   }
   if (route) {
     const detail = buildRouteDetail(catIndex(), route.routeId, lang);
@@ -1193,7 +1184,7 @@ function catalogChanged() {
 // ---- favourites: any number of saved boarding sides (the ☆ in the stop sheet); the zero-state sheet shows them (its carousel and 收藏 tab).
 function syncSaveButton() {
   const b = $<HTMLButtonElement>('savestop');
-  const isFav = !!(place && selLoc && homeStore.isFavorite(selLoc));
+  const isFav = !!(stopSession.place && stopSession.selLoc && homeStore.isFavorite(stopSession.selLoc));
   b.textContent = isFav ? '★' : '☆';
   b.setAttribute('aria-pressed', String(isFav));
   const label = isFav ? tr(uiLang(), '移除收藏', 'Remove from favorites') : tr(uiLang(), '加入收藏', 'Add to favorites');
@@ -1201,14 +1192,14 @@ function syncSaveButton() {
   b.setAttribute('aria-label', label);
 }
 /** The stop sheet is leaving for the free map: the zero-state sheet has come back under it and owns the bottom chrome. */
-const sheetLeaving = () => router.closing && !place;
-/** closePlace() finishes after its settle animation; any other navigation inside that window finishes it first so it cannot flip the screen afterwards. */
+const sheetLeaving = () => router.closing && !stopSession.place;
+/** stopScreen.closePlace() finishes after its settle animation; any other navigation inside that window finishes it first so it cannot flip the screen afterwards. */
 function flushPendingClose() {
   router.flushClose();
 }
 function saveCurrent() {
-  if (!selLoc) return;
-  const on = homeStore.toggleFavorite(selLoc); // toggles one favourite; other saved stops are never touched
+  if (!stopSession.selLoc) return;
+  const on = homeStore.toggleFavorite(stopSession.selLoc); // toggles one favourite; other saved stops are never touched
   toast(on ? tr(uiLang(), '已加入收藏', 'Added to favorites') : tr(uiLang(), '已移除收藏', 'Removed from favorites'));
   syncSaveButton();
   home.refresh();
@@ -1227,7 +1218,7 @@ function openFavorite(locId: string): boolean {
   closeSearchForAction(); // the shared "leave Search entirely" path: kills a pending debounce and drops the stale query
   // The saved side already on screen keeps its arrivals: no reload, no poller restart; just bring the
   // sheet back and re-aim. A route over the same stop is not "already on screen": the row must switch.
-  if (router.mounted === 'stop' && homeAlreadyOpen(place?.id ?? null, selLoc, locId, p.id)) {
+  if (router.mounted === 'stop' && homeAlreadyOpen(stopSession.place?.id ?? null, stopSession.selLoc, locId, p.id)) {
     paintYou();
     if (ctl.hasPlace && ctl.p > 0.02) ctl.settle(0);
     retarget();
@@ -1235,7 +1226,7 @@ function openFavorite(locId: string): boolean {
   }
   const l = catIndex().locations[locId];
   if (l && !onMapScreen(l.lon, l.lat)) jumpToStop([l.lon, l.lat]);
-  selectPlace(p.id, locId);
+  stopScreen.selectPlace(p.id, locId);
   return true;
 }
 // ---- zero-state sheet: shown on the free map, hidden while a stop, a route or search is up.
@@ -1320,9 +1311,9 @@ const syncHomeLocation = () => home.setLocation(homeLocationState());
 /** Remember the destination now on screen for the 最近 tab: the boarding side of a stop (one entry per stop), or a route. */
 function noteRecent() {
   const f = router.nav.current;
-  if (f.kind === 'stop' && selLoc) {
-    const pid = placeAt(selLoc)?.id;
-    recents.add({ kind: 'stop', id: selLoc, at: Date.now() }, e => e.kind === 'stop' && !!pid && placeAt(e.id)?.id === pid);
+  if (f.kind === 'stop' && stopSession.selLoc) {
+    const pid = placeAt(stopSession.selLoc)?.id;
+    recents.add({ kind: 'stop', id: stopSession.selLoc, at: Date.now() }, e => e.kind === 'stop' && !!pid && placeAt(e.id)?.id === pid);
   } else if (f.kind === 'route') recents.add({ kind: 'route', id: f.routeId, direction: f.direction, at: Date.now() });
 }
 
@@ -1430,7 +1421,7 @@ async function boot() {
   // fill as the sheet comes up. A double tap leaves it unused: the download expires from the ETA gate's short reuse window.
   mapEvents.placeWarm.on((id, lid) => {
     const p = tappedPlace(id, lid);
-    if (p && router.mounted !== 'route' && place?.id !== p.id) arrivalsService.prefetch(p.locations.map(l => l.id));
+    if (p && router.mounted !== 'route' && stopSession.place?.id !== p.id) arrivalsService.prefetch(p.locations.map(l => l.id));
   });
   mapEvents.placeTap.on((tappedId, lid) => {
     if (afterData(() => mapEvents.placeTap.emit(tappedId, lid))) return; // a dot drawn from the quick copy: open it once the stop data is in
@@ -1457,12 +1448,12 @@ async function boot() {
     }
     // a dot opens its own boarding side; a label opens the best side for where you are
     const side = lid ?? bestSideForUser(p);
-    if (place?.id === id && ctl.p > 0.02) {
-      if (side && side !== selLoc) selectPlace(id, side);
+    if (stopSession.place?.id === id && ctl.p > 0.02) {
+      if (side && side !== stopSession.selLoc) stopScreen.selectPlace(id, side);
       ctl.settle(0);
       return;
     } // the open place's own label or dot: bring its sheet back up from the peek
-    selectPlace(id, side);
+    stopScreen.selectPlace(id, side);
   });
   mapEvents.routeStopTap.on(selectRouteMarker);
   mapEvents.routeLoopStopTap.on((direction, occurrence) => routeScreen.switchDirection(direction, occurrence));
@@ -1587,7 +1578,7 @@ async function boot() {
     requestAnimationFrame(() => {
       syncSignals(settings.get().showBuses);
       adapter.buses?.setSolid(settings.get().showBuses && settings.get().bus3d);
-      if (ALL_BUSES && settings.get().showBuses) startBuses(place);
+      if (ALL_BUSES && settings.get().showBuses) startBuses(stopSession.place);
     }),
   );
   syncHome(); // the zero-state sheet shows at once, and fills in when the stop data arrives
@@ -1641,16 +1632,17 @@ async function boot() {
     const trr = nowMs();
     routeScreen.refresh();
     tlog('  applyIndex: refreshOpenRoute', trr);
-    startBuses(place);
+    startBuses(stopSession.place);
     home.refresh();
     // with buses off, startBuses never reaches ensurePredictor: hand the predictor the new index now so it stops pinning the old one
     fleet.syncIndex();
   };
   // A refreshed index waits until the router is idle (no stop open, no card motion, no close finishing): ids and places must not change
   // under the sheet. The adoption gate (src/app/catalog-adoption.ts) adopts it then; router.settle() is where the screens say it may be.
-  router.setBusy(() => !!place || routeScreen.cardMotionEpoch !== null);
+  router.setBusy(() => !!stopSession.place || routeScreen.cardMotionEpoch !== null);
   staticCatalog.latest.subscribe(s => {
-    if (s) tlog('main: refreshed index received', undefined, { source: (s.index.sources ?? ['tpe']).join(','), placeOpen: !!place });
+    if (s)
+      tlog('main: refreshed index received', undefined, { source: (s.index.sources ?? ['tpe']).join(','), placeOpen: !!stopSession.place });
   });
   installCatalogAdoption({
     catalog: staticCatalog,
@@ -1658,9 +1650,9 @@ async function boot() {
     applied: () => applyCatalog(),
     // routeIdByPath is purely additive: safe to adopt under an open stop
     held: ({ index: i }) => {
-      if (place && busesPending && i.routeIdByPath && missingPathSources(i).length < missingPathSources(catIndex()).length) {
+      if (stopSession.place && busesPending && i.routeIdByPath && missingPathSources(i).length < missingPathSources(catIndex()).length) {
         adoptRouteIdByPath(catalog.get()!, i.routeIdByPath);
-        startBuses(place);
+        startBuses(stopSession.place);
       }
     },
   });
@@ -1669,7 +1661,7 @@ async function boot() {
   syncJourneyFeed(); // a ride set before the data loaded polls its city now, not at the next location fix (also with live buses off)
   keypad.refresh(); // the keypad can come up from now on
   home.refresh();
-  if (ALL_BUSES && settings.get().showBuses) startBuses(place);
+  if (ALL_BUSES && settings.get().showBuses) startBuses(stopSession.place);
   if (PERF_SCENARIO) void startPerfScenarios();
   routeScreen.entryReady = true;
   setTimeout(() => {
@@ -1685,7 +1677,7 @@ async function boot() {
   if (stopLink && !!placeOf(stopLink.placeId)) {
     launch.stop();
     const fav = homeStore.favorites().find(id => placeAt(id)?.id === stopLink.placeId);
-    selectPlace(stopLink.placeId, fav);
+    stopScreen.selectPlace(stopLink.placeId, fav);
   }
   // A notification tap that arrived while loading wins: the rider asked for their ride.
   const journey = pendingJourneyOpen;
@@ -1708,11 +1700,11 @@ function layout() {
   applyRouteMapPadding();
   follow.layoutChanged();
   ctl.schedule();
-  if (router.mounted === 'stop' && place && catIndex()) {
-    renderCards();
+  if (router.mounted === 'stop' && stopSession.place && catIndex()) {
+    stopView.renderCards();
     paintYou();
     updateCompass();
-    void cameraDirector.request(sceneAnchor('layout', stopTarget(place, selLoc), 200));
+    void cameraDirector.request(sceneAnchor('layout', stopTarget(stopSession.place, stopSession.selLoc), 200));
   } else if (router.mounted === 'route' && router.nav.current.kind === 'route') {
     // A resize/orientation is not a user map gesture: keep auto-follow through our own camera move.
     routeCamera.layout();
@@ -1724,31 +1716,74 @@ function layout() {
 addEventListener('resize', layout, true);
 addEventListener('orientationchange', layout, true);
 
-// ---- stop view
-/** Decide column count against the main-state space; overflow remains available in the full state. */
-function fitCards() {
-  const sheet = $('sheet'),
-    cards = $('cards'),
-    content = $('card-content'),
-    buses = content.querySelector<HTMLElement>('.buses');
-  // The loading placeholder has no bus grid to fit or overflow to reveal.
-  if (!buses) return;
-  const height = sheet.style.height,
-    peek = sheet.classList.contains('is-peek');
-  // Measure the main-state card area: no peek layout and no extra handle height (--handle-extra is ~44px while the sheet is full-screen, which would make the area look shorter and wrongly pick the dense layout).
-  const handleExtra = sheet.style.getPropertyValue('--handle-extra');
-  sheet.classList.remove('is-peek');
-  sheet.style.height = `${layoutModel.sheet.sheetPx}px`;
-  sheet.style.setProperty('--handle-extra', '0px');
-  buses?.classList.remove('dense');
-  // Three columns (no destination line) only when every card's name fits in ~90px; one long name or status card keeps two columns and the list scrolls.
-  if (content.scrollHeight > cards.clientHeight - 6 && buses && !buses.querySelector('.bus:not([data-compact])'))
-    buses.classList.add('dense');
-  sheet.style.height = height;
-  if (handleExtra) sheet.style.setProperty('--handle-extra', handleExtra);
-  else sheet.style.removeProperty('--handle-extra');
-  sheet.classList.toggle('is-peek', peek);
-}
+// ---- stop view: features/stop (step 6.1). The session is `stopSession`; the sheet's DOM is the view; the destination, opening, side,
+// ↻ and close are the screen. The camera framing, the live buses, the bus hold and navigation stay here and reach them through Deps.
+/** The stop sheet's DOM: tabs, cards, peek hint, the open's slide, and Back's pending focus and scroll (features/stop/view). */
+const stopView = new StopSheetView({
+  stopSession,
+  router,
+  ctl,
+  layoutModel,
+  catIndex: () => catIndex(),
+  uiLang: () => uiLang(),
+  showSideTabs: () => settings.get().showSideTabs,
+  observeSourceClock: (sourceUpdatedAt, now) => adapter.signals?.observeSourceClock(sourceUpdatedAt, now),
+  paintCardRouteLoading: () => paintCardRouteLoading(),
+  setText: (el, text) => setText(el, text),
+  announce: text => announce(text),
+  tlog: (label, since, extra) => tlog(label, since, extra),
+});
+/** The stop screen: its mount, opening, side, ↻ and closes (features/stop/screen). */
+const stopScreen = new StopScreenController({
+  router,
+  stopSession,
+  stopView,
+  ctl,
+  home,
+  sheetInput: { cancel: () => sheetInput.cancel() },
+  searchCtl: { closeTransient: () => searchCtl.closeTransient() },
+  mapIntent,
+  geo,
+  layoutModel,
+  cameraDirector,
+  startBuses: p => startBuses(p),
+  stopBuses: () => stopBuses(),
+  allBuses: () => ALL_BUSES,
+  holdBuses: () => (adapter.buses as { hold?: (on: boolean) => void } | null)?.hold?.(true),
+  riding: () => follow.riding,
+  suspendRide: () => follow.suspend(),
+  closeMapCard: () => mapCard?.close(),
+  mapMode: () => mapMode,
+  setMapMode: m => setMapMode(m),
+  placeOf: id => placeOf(id),
+  catIndex: () => catIndex(),
+  uiLang: () => uiLang(),
+  reportWindow: (label, ms) => reportWindow(label, ms),
+  clearNearby: () => clearNearby(),
+  syncScreenState: () => syncScreenState(),
+  syncCurrentFrame: () => syncCurrentFrame(),
+  syncHome: () => syncHome(),
+  syncSaveButton: () => syncSaveButton(),
+  noteRecent: () => noteRecent(),
+  paintYou: () => paintYou(),
+  updateCompass: () => updateCompass(),
+  placeCompass: () => placeCompass(),
+  updateNavControls: () => updateNavControls(),
+  sheetHandleLabel: () => sheetHandleLabel(),
+  flushPendingClose: () => flushPendingClose(),
+  cancelCardRouteEntry: () => cancelCardRouteEntry(),
+  applyNavigationFrame: (frame, reason) => applyNavigationFrame(frame, reason),
+  currentScreenFocus: () => currentScreenFocus(),
+  topBarPx: () => topBarPx(),
+  stopSheetPx: () => stopSheetPx(),
+  onMapScreen: (lon, lat) => onMapScreen(lon, lat),
+  jumpToStop: at => jumpToStop(at),
+  stopTarget: (p, sel, top, bottom) => stopTarget(p, sel, top, bottom),
+  cameraSnapshot: c => cameraSnapshot(c),
+  snapshotCamera: () => snapshotCamera(),
+  detentOf: p => detentOf(p),
+  progressOf: d => progressOf(d),
+});
 /** Bottom of the search bar's resting position + 12. Layout-based (offset*, which ignore transforms): the bar slides away in the stop detail view and the camera padding must not follow it. */
 const topBarPx = () => layoutModel.topBarPx();
 /** Whether a point is in the drawn map below the top bar. Callers run with no stop sheet open, so the whole canvas is map. */
@@ -1774,9 +1809,6 @@ function stopTarget(p: Place, sel: string | null, top = topBarPx(), bottom = lay
     r = fitStopCamera([[s.lon, s.lat], ...(near ? [[near.lon, near.lat] as [number, number]] : [])], vp);
   }
   return { center: r.center, zoom: r.zoom, pitch: r.pitch, bearing: r.bearing };
-}
-function nBusLoc(p: Place) {
-  return busiestLocation(catIndex(), p);
 }
 function cameraSnapshot(c: Camera): CameraSnapshot {
   return { center: [c.center[0], c.center[1]], zoom: c.zoom, pitch: c.pitch, bearing: c.bearing };
@@ -1848,9 +1880,9 @@ function syncCurrentFrame() {
       case 'stop':
         return {
           ...f,
-          placeId: place?.id ?? f.placeId,
-          locationId: place ? selLoc : f.locationId,
-          tab: place ? selLoc : (f.tab ?? f.locationId),
+          placeId: stopSession.place?.id ?? f.placeId,
+          locationId: stopSession.place ? stopSession.selLoc : f.locationId,
+          tab: stopSession.place ? stopSession.selLoc : (f.tab ?? f.locationId),
           camera: ctl.hasPlace ? cameraSnapshot(ctl.stop) : f.camera,
           freeCamera: ctl.free ? cameraSnapshot(ctl.free) : f.freeCamera,
           detent: detentOf(ctl.p),
@@ -1880,24 +1912,6 @@ function syncCurrentFrame() {
 function syncScreenState() {
   router.mount(router.nav.current.kind);
   syncHome(); // typing a search pushes its frame without applying one: the zero-state sheet must still leave
-}
-function stopFrameFor(p: Place, locId: string | null, restore?: Partial<StopFrame>): StopFrame {
-  const target = stopTarget(p, locId ?? nBusLoc(p), topBarPx(), stopSheetPx()); // framed for the stop sheet's height
-  return {
-    kind: 'stop',
-    placeId: p.id,
-    locationId: locId ?? nBusLoc(p),
-    tab: locId ?? nBusLoc(p),
-    camera: restore?.camera ?? cameraSnapshot(target),
-    freeCamera: restore?.freeCamera ?? (ctl.free ? cameraSnapshot(ctl.free) : snapshotCamera()),
-    detent: restore?.detent ?? (router.mounted === 'stop' ? detentOf(ctl.p) : 'half'),
-    cardsScrollTop: restore?.cardsScrollTop ?? 0,
-    cardsScrollLeft: restore?.cardsScrollLeft ?? 0,
-    focusKey: restore?.focusKey,
-  };
-}
-function startStopPoller(p: Place) {
-  stopArrivals.start(p);
 }
 // Route mode shows its own buses. The experimental setting adds buses to the map and stop views.
 type BusSource = City;
@@ -2146,206 +2160,12 @@ function stopBuses() {
   }
   fleet.setDemand(null);
 }
-function releaseStopState() {
-  stopArrivals.stop();
-  pendingStopFocus = null;
-  pendingStopScroll = null;
-  place = null;
-  selLoc = null;
-  stopArrivals.clear();
-  clearStopLayers();
-}
-/** No stop open: the sides, islands and crossings cleared (the lanes stay: the free map's card in view draws them too). */
-const NO_STOP_LAYERS: Partial<StopLayersIntent> = { sides: { locations: [], selectedId: null }, islands: [], crossings: [] };
 /**
  * The map's stop layers: the sides, platforms and crossings, and with them (setLocations) the bus selection, the stop context and the
  * lanes, which the free map's card in view also draws. Every entering map, search or route frame clears them, not only the stop's unmount.
  */
 function clearStopLayers() {
   mapIntent.writeStop(NO_STOP_LAYERS);
-}
-/** A restored card may not be rendered until arrivals return; keep focus on the sheet until it can land on the card. */
-function sheetControlKey(el: Element | null): string | null {
-  if (!(el instanceof HTMLElement)) return null;
-  return el.dataset.focusKey ?? (el.id ? `#${el.id}` : null);
-}
-function stopSheetFallback(): HTMLElement | null {
-  return firstVisible(
-    $('tabs').querySelector<HTMLElement>('.tab[aria-pressed="true"]'),
-    $('peek-switch'),
-    $('stoprefresh'),
-    $('closeplace'),
-  );
-}
-function focusPendingStop() {
-  const pending = pendingStopFocus;
-  if (!pending) return;
-  if (router.mounted !== 'stop' || place?.id !== pending.placeId || pending.epoch !== router.epoch) {
-    pendingStopFocus = null;
-    return;
-  }
-  const active = document.activeElement;
-  const activeKey = sheetControlKey(active);
-  // The Back control that started this transition is retired while arrivals load; it, the body and
-  // controls hidden by the new layout are not evidence that the person moved focus somewhere else.
-  const retiringBack = active instanceof HTMLElement && (active.id === 'routeback' || active.id === 'stopback');
-  const hiddenRetiredControl = active instanceof HTMLElement && active.getClientRects().length === 0;
-  const transient = !active || active === document.body || active === document.documentElement || retiringBack || hiddenRetiredControl;
-  const fallback = stopSheetFallback();
-  const fallbackKey = sheetControlKey(fallback);
-  const onFallback =
-    (!!fallbackKey && activeKey === fallbackKey) || (pending.fallbackKey !== undefined && activeKey === pending.fallbackKey);
-  const card = byFocusKey($('card-content'), pending.key);
-  const savedControl = card ? null : byFocusKey($('sheet'), pending.key);
-  if (savedControl) {
-    // The saved control already exists outside the arrivals strip (selected side, refresh, header).
-    if (transient || onFallback) focusControl(savedControl, false);
-    pendingStopFocus = null;
-    return;
-  }
-  if (card) {
-    // Only a person still on the transition/fallback target gets moved to the restored card; a
-    // deliberate move to another visible control wins.
-    if (transient || onFallback || active === $('cards')) {
-      if (focusControl(card, false)) {
-        pendingStopFocus = null;
-        return;
-      }
-    } else {
-      pendingStopFocus = null;
-      return;
-    }
-  }
-  // No card yet (delayed arrivals, or a failure/backoff): never leave focus on the body. Put it on
-  // a visible sheet control immediately, but keep the saved card key for a later render.
-  if (transient) {
-    if (fallback && focusControl(fallback, false)) pending.fallbackKey = fallbackKey ?? undefined;
-    return;
-  }
-  if (onFallback) {
-    pending.fallbackKey = activeKey ?? pending.fallbackKey;
-    return;
-  }
-  // A visible control elsewhere in the sheet was chosen deliberately; stop following the saved card.
-  pendingStopFocus = null;
-}
-/** A restored card strip has no height until its arrivals render; reapply the saved scroll then, once. */
-function restorePendingStopScroll() {
-  const pending = pendingStopScroll;
-  if (!pending) return;
-  if (router.mounted !== 'stop' || place?.id !== pending.placeId || selLoc !== pending.locationId || pending.epoch !== router.epoch) {
-    pendingStopScroll = null;
-    return;
-  }
-  if (!stopArrivals.result) return;
-  const cards = $('cards');
-  cards.scrollTop = pending.top;
-  cards.scrollLeft = pending.left;
-  pendingStopScroll = null;
-}
-function applyStopFrame(frame: StopFrame, reason: 'navigate' | 'back' | 'close' | 'refresh') {
-  const epoch = router.epoch; // bumped by router.show
-  const homeTop = home.visibleHeight(); // the zero-state sheet's top edge, where an opening stop sheet starts to rise
-  sheetInput.cancel(); // a drag of the sheet never outlives a destination change (the route's unmount drops the rest of its chrome)
-  ctl.cancelMotion();
-  const p = placeOf(frame.placeId);
-  if (!p) {
-    const m: MapFrame = { kind: 'map', camera: frame.freeCamera };
-    router.closeToMap(m.camera);
-    router.show(router.nav.current, reason);
-    return;
-  }
-  if (reason !== 'refresh') clearNearby();
-  syncScreenState();
-  const same = place?.id === p.id;
-  if (!same) {
-    // Never paint Stop B with Stop A's arrivals/source clock while B's first poll is still in flight.
-    stopArrivals.clear();
-  }
-  const nextLoc = stopFrameSide(catIndex(), p, frame.locationId, { placeId: place?.id ?? null, locationId: selLoc });
-  if (!same || nextLoc !== selLoc) {
-    $('cards').scrollTop = 0;
-    $('cards').scrollLeft = 0;
-  }
-  place = p;
-  selLoc = nextLoc;
-  router.mount('stop');
-  // Opening from the map, bus pushes to a native map wait for the sheet to rise (its settle holds them too): the one startBuses asks for
-  // samples every bus and sets up the simulator for the stop's (20–60 ms each on a phone), in the tap before the motion could start.
-  if (!ctl.hasPlace) (adapter.buses as { hold?: (on: boolean) => void } | null)?.hold?.(true);
-  if (!same) startBuses(p);
-  pendingStopFocus = reason === 'back' && frame.focusKey ? { placeId: p.id, key: frame.focusKey, epoch } : null;
-  pendingStopScroll =
-    frame.cardsScrollTop > 0 || frame.cardsScrollLeft > 0
-      ? { placeId: p.id, locationId: nextLoc, epoch, top: frame.cardsScrollTop, left: frame.cardsScrollLeft }
-      : null;
-  router.replace({ ...frame, locationId: nextLoc, tab: nextLoc, camera: frame.camera });
-  const top = topBarPx();
-  $('sheet').hidden = false;
-  $('sheet').classList.remove('is-route');
-  $('route-sheet').hidden = true;
-  $('sheet').setAttribute('aria-label', tr(uiLang(), '站位到站資訊', 'Boarding side arrivals'));
-  $('handle').setAttribute('aria-label', sheetHandleLabel());
-  searchCtl.closeTransient(); // a transient search overlay must not outlive its stop destination
-  $('pname').textContent = nameFor(uiLang(), p.name, p.nameEn);
-  renderTabs();
-  renderCards(false);
-  syncSaveButton();
-  paintYou();
-  updateCompass();
-  mapIntent.writeStop({ sides: { locations: p.locations, selectedId: selLoc, labels: locLabels() } });
-  mapIntent.writeRoute({ overlay: null }); // Stop mode owns the map; the saved RouteFrame redraws on Back.
-  void geo.platformsFor(p.locations.map(l => l.id)).then(fs => {
-    if (router.mounted === 'stop' && place?.id === p.id) mapIntent.writeStop({ islands: fs });
-  });
-  void geo.lanesFor(p.locations.map(l => l.id)).then(m => {
-    if (router.mounted === 'stop' && place?.id === p.id) mapIntent.writeStop({ lanes: m });
-  });
-  void geo.crossingsNear(p.locations).then(fs => {
-    if (router.mounted === 'stop' && place?.id === p.id) mapIntent.writeStop({ crossings: fs });
-  });
-  layoutModel.configureSheet('stop', top); // the top bar as measured before the sheet was shown
-  const target: Camera = { ...frame.camera, center: [frame.camera.center[0], frame.camera.center[1]] };
-  if (!ctl.hasPlace) {
-    if (!onMapScreen(p.lon, p.lat)) jumpToStop([p.lon, p.lat]);
-    if (stopDetent(frame.detent) === 'half') prepareSheetSlide(homeTop || drawerHeight(1, layoutModel.sizes()));
-    else endSheetSlide();
-    void cameraDirector.request(sceneOpen('selection', target));
-    ctl.free = { ...frame.freeCamera };
-    if (stopDetent(frame.detent) !== 'half') ctl.settle(progressOf(stopDetent(frame.detent)), 240);
-    startSheetSlide();
-  } else {
-    ctl.free = { ...frame.freeCamera };
-    ctl.stop = target;
-    ctl.setP(progressOf(stopDetent(frame.detent)));
-    ctl.render();
-  }
-  history.replaceState(null, '', `#/stop/${encodeURIComponent(p.id)}`);
-  startStopPoller(p);
-  restorePendingStopScroll(); // existing results (if any) can take the saved scroll now
-  updateNavControls();
-  requestAnimationFrame(placeCompass);
-  if (reason === 'back')
-    setTimeout(() => {
-      if (epoch !== router.epoch || router.mounted !== 'stop' || place?.id !== p.id) return;
-      focusPendingStop();
-      if (pendingStopFocus) return; // keep the saved card key until arrivals render
-      const active = document.activeElement;
-      const transient =
-        !active ||
-        active === document.body ||
-        active === document.documentElement ||
-        (active instanceof HTMLElement && (active.id === 'routeback' || active.id === 'stopback'));
-      if (transient) {
-        // Map-opened stops have no saved focusKey; keep keyboard/AT focus inside the restored stop.
-        const selectedTab = $('tabs').querySelector<HTMLElement>('.tab[aria-pressed="true"]');
-        const target =
-          (frame.focusKey ? byFocusKey($('tabs'), frame.focusKey) : null) ??
-          firstVisible(selectedTab, $('peek-switch'), $('stoprefresh'), $('closeplace'), $('cards'));
-        focusControl(target, false);
-        $('sheet').scrollTop = 0;
-      }
-    }, 0);
 }
 function applyMapFrame(frame: MapFrame, reason: 'navigate' | 'back' | 'close' | 'refresh', leftSide: string | null) {
   follow.suspended = NO_SUSPEND; // on the map, the route a ride was suspended on is no longer one Back away
@@ -2475,7 +2295,7 @@ function goBack() {
       return;
     }
     if (router.mounted === 'stop') {
-      closePlace();
+      stopScreen.closePlace();
       return;
     }
     if (router.mounted === 'search') {
@@ -2502,306 +2322,28 @@ function reopenSearchOverlay(frame: SearchFrame) {
     res.scrollLeft = frame.resultsScrollLeft;
   });
 }
-/** A high-level stop opening (map tap, home, search result, route row). It records the previous destination. */
-function selectPlace(id: string, locId?: string) {
-  reportWindow(`open ${placeOf(id)?.name ?? id}`, 700); // perf builds: what the opening's frames went on (its 520 ms settle, not a close after it)
-  if (follow.riding) follow.suspend(); // before ctl.free is read below: the stop's Close-to-map camera must not be the pitched ride camera
-  mapCard?.close();
-  const p = placeOf(id);
-  if (!p) return;
-  flushPendingClose();
-  const samePlace = place?.id === p.id;
-  const nextLoc = locId ?? (samePlace ? selLoc : null);
-  // Same mounted stop keeps its map; a different mounted stop gets a fresh top-down B anchor.
-  // From map/search the live camera is the truth: ctl.free can be stale after Close. A stop off screen (search, #/stop link)
-  // gets a map view at the stop instead, the same view applyStopFrame jumps to, so dragging the sheet down reveals it.
-  const bTarget = !samePlace && place ? stopTarget(p, nextLoc ?? nBusLoc(p)) : null;
-  const free: CameraSnapshot =
-    samePlace && ctl.free
-      ? cameraSnapshot(ctl.free)
-      : bTarget
-        ? { center: [bTarget.center[0], bTarget.center[1]], zoom: MAP_VIEW.zoom, pitch: MAP_VIEW.pitch, bearing: MAP_VIEW.bearing }
-        : openStopMapCamera(snapshotCamera(), [p.lon, p.lat], onMapScreen(p.lon, p.lat));
-  syncCurrentFrame();
-  const frame = stopFrameFor(p, nextLoc, { freeCamera: free });
-  router.push(frame);
-  applyNavigationFrame(router.nav.current, 'navigate');
-}
-/** Close-to-map always clears the exploration history; Back is the control that preserves it. */
-function closePlaceNow() {
-  mapCard?.close();
-  if (!ALL_BUSES) stopBuses();
-  const camera = router.mounted === 'route' ? snapshotCamera() : ctl.free ? cameraSnapshot(ctl.free) : snapshotCamera();
-  stopArrivals.stop();
-  place = null;
-  selLoc = null;
-  stopArrivals.clear();
-  router.settle();
-  ctl.exitStop();
-  $('sheet').hidden = true;
-  router.mount('map');
-  mapIntent.writeStop(NO_STOP_LAYERS);
-  mapIntent.writeRoute({ overlay: null });
-  router.closeToMap(camera);
-  applyNavigationFrame(router.nav.current, 'close');
-}
-/** Stop view rests at mid or full only (docs/stop-sheet-peek-design.md): a frame saved at peek comes back at mid. */
-const stopDetent = (d: StopFrame['detent']): StopFrame['detent'] => (d === 'peek' ? 'half' : d);
-/** The plain map over a stop being closed: flat and north up, the stop in the middle, as close as the map was (16–17.5). */
-function flatOverStop(l: { lat: number; lon: number }): Camera {
-  const zoom = Math.min(17.5, Math.max(16, ctl.free?.zoom ?? 16.5));
-  return { center: [l.lon, l.lat], zoom, pitch: 0, bearing: 0 };
-}
-function closePlace() {
-  cancelCardRouteEntry();
-  const hadFocusInSheet = $('sheet').contains(document.activeElement);
-  // The map flattens in place over the side being left, which becomes the zero-state sheet's card 0 (docs/stop-sheet-peek-design.md).
-  const left = selLoc ? catIndex().locations[selLoc] : null;
-  if (left) {
-    // Off you now: ◎ locates again (rather than toggling 3D), and no fix pulls the camera back to you mid-close.
-    if (mapMode !== 'free') setMapMode('free');
-    ctl.free = flatOverStop(left);
-  }
-  const camera = ctl.free ? cameraSnapshot(ctl.free) : snapshotCamera();
-  if (!ALL_BUSES) stopBuses();
-  stopArrivals.stop();
-  place = null;
-  const closeMs = ctl.closeTo(300); // the sheet and the map in one movement; the stop is left when it ends
-  history.replaceState(null, '', location.pathname + location.search);
-  const sheet = $('sheet');
-  const finish = () => {
-    sheet.classList.remove('is-leaving');
-    sheet.style.removeProperty('--leave-ms');
-    if (place) return syncHome(); // a stop opened inside the window: the zero-state sheet leaves again
-    router.settle();
-    ctl.exitStop();
-    $('sheet').hidden = true;
-    paintYou();
-    updateCompass();
-    mapIntent.writeStop(NO_STOP_LAYERS);
-    mapIntent.writeRoute({ overlay: null });
-    router.closeToMap(camera);
-    applyNavigationFrame(router.nav.current, 'close');
-    // Focus must not fall to <body> with the sheet (keyboard, screen readers), but after a drag or a tap the ⋯ button gets no ring.
-    if (hadFocusInSheet) requestAnimationFrame(() => focusQuietly(currentScreenFocus(), false));
-  };
-  router.deferClose(finish, run => {
-    const timer = setTimeout(run, closeMs + 40);
-    return () => clearTimeout(timer);
-  });
-  // One movement: the stop sheet sinks and fades in front while the zero-state sheet rises into its peek behind it, and the map flattens.
-  sheet.style.setProperty('--leave-ms', `${Math.round(closeMs)}ms`);
-  sheet.classList.add('is-leaving');
-  if (left) home.showStop(left.id, left);
-  home.enter();
-}
-function applyPalette(i: number) {
-  const p = palOf(i),
-    st = $('sheet').style;
-  st.setProperty('--c', p.c);
-  st.setProperty('--tint', p.tint);
-  st.setProperty('--line', p.line);
-  st.setProperty('--bg', p.bg);
-  $('top').style.setProperty('--line', p.line);
-}
-function renderTabs() {
-  if (!place) return;
-  const scope = $('tabs'),
-    snap = snapshotFocus(scope),
-    now = Date.now();
-  scope.innerHTML = renderTabsHtml(place, selLoc, catIndex(), stopArrivals.result, now, uiLang());
-  if (snap)
-    restoreFocus(
-      scope,
-      snap,
-      () => scope.querySelector<HTMLElement>('.tab[aria-pressed="true"]') ?? scope.querySelector<HTMLElement>('.tab'),
-      true,
-    );
-  const i = place.locations.findIndex(l => l.id === selLoc);
-  applyPalette(Math.max(0, i));
-}
-function selectLocation(id: string) {
-  cancelCardRouteEntry();
-  if (!place || id === selLoc) return;
-  selLoc = id;
-  $('cards').scrollTop = 0;
-  $('cards').scrollLeft = 0;
-  renderTabs();
-  renderCards(false);
-  syncSaveButton();
-  noteRecent();
-  mapIntent.writeStop({ sides: { locations: place.locations, selectedId: id, labels: locLabels() } });
-  void cameraDirector.request(sceneAnchor('selection', stopTarget(place, id)));
-}
-/** After a list/dialog choice opens a stop, put keyboard focus on the selected boarding side. The sheet
- *  starts in peek mode while its opening animation runs, so retry briefly until the tabs are laid out. */
-function focusStopSide(attempt = 0, origin: Element | null = document.activeElement) {
-  // With the bottom buttons switched off the side tabs never appear: land on the ⇄ side switch, else the header, without waiting.
-  const target = stopSideTarget({
-    tabsEnabled: settings.get().showSideTabs,
-    tab: $('tabs').querySelector<HTMLElement>('.tab[aria-pressed="true"]'),
-    switcher: $('peek-switch'),
-    refresh: $('stoprefresh'),
-    close: $('closeplace'),
-  });
-  if (focusControl(target.el, false) || !target.retry) {
-    // Focus must not scroll the fixed sheet and hide the title/Back control.
-    $('sheet').scrollTop = 0;
-    requestAnimationFrame(() => {
-      if (router.mounted === 'stop') $('sheet').scrollTop = 0;
-    });
-    return;
-  }
-  if (attempt >= 30) return;
-  setTimeout(() => {
-    const current = document.activeElement;
-    // Keep retrying while the opening animation still hides the tabs. Stop if the person moved focus elsewhere.
-    if (current && current !== origin && current !== document.body && current !== document.documentElement) return;
-    focusStopSide(attempt + 1, origin);
-  }, 50);
-}
-$('tabs').addEventListener('click', e => {
-  const id = (e.target as HTMLElement).closest('button')?.dataset.id;
-  if (id) selectLocation(id);
+// The stop sheet's listeners (side tabs, ⇄, the cards' scroll, ↻, ✕), registered where the side tabs' was.
+stopView.mount({
+  selectLocation: id => stopScreen.selectLocation(id),
+  refreshStop: () => stopScreen.refreshStop(),
+  closePlace: () => stopScreen.closePlace(),
 });
-mapEvents.locationTap.on(selectLocation);
-$('peek-switch').addEventListener('click', () => {
-  if (!place || place.locations.length < 2) return;
-  const i = place.locations.findIndex(l => l.id === selLoc);
-  selectLocation(place.locations[(i + 1) % place.locations.length]!.id);
-});
-const locLabels = () =>
-  (place?.locations ?? []).map(l => {
-    const lab = nextStopLabel(catIndex(), l.id);
-    return directionPhrase(uiLang() === 'en' ? (lab.shortEn ?? lab.short) : lab.short, lab, uiLang(), l.bearing);
-  });
-function renderCards(preserveScroll = true) {
-  if (!place || !selLoc) return;
-  const { result, lastError, refresh: stopRefresh } = stopArrivals;
-  const scrollTop = preserveScroll ? $('cards').scrollTop : 0,
-    scrollLeft = preserveScroll ? $('cards').scrollLeft : 0,
-    now = Date.now(),
-    banner = $('banner'),
-    loc = catIndex().locations[selLoc];
-  if (!loc) return;
-  const content = $('card-content'),
-    cardSnap = snapshotFocus(content);
-  const lab = nextStopLabel(catIndex(), selLoc);
-  const shortLab = uiLang() === 'en' ? (lab.shortEn ?? lab.short) : lab.short;
-  const fullLab = uiLang() === 'en' ? (lab.nextEn ?? lab.next) : lab.next;
-  const direction = directionPhrase(shortLab, lab, uiLang(), loc.bearing);
-  $('direction').textContent = directionPhrase(fullLab, lab, uiLang(), loc.bearing);
-  const side = place.locations.findIndex(l => l.id === selLoc);
-  const switcher = $<HTMLButtonElement>('peek-switch');
-  switcher.hidden = place.locations.length < 2;
-  $('peek-switch-label').textContent = direction;
-  $('peek-switch-count').textContent = `${side + 1}/${place.locations.length}`;
-  switcher.setAttribute(
-    'aria-label',
-    tr(
-      uiLang(),
-      `${direction}，第 ${side + 1} 個，共 ${place.locations.length} 個站位。切換至下一站位`,
-      `${direction}, side ${side + 1} of ${place.locations.length}. Switch to the next boarding side`,
-    ),
-  );
-  const view = presentLocation({
-    result: stopArrivals.result,
-    locationId: selLoc,
-    now,
-    lastError: stopArrivals.lastError,
-    unchanged: stopArrivals.unchanged,
-    lang: uiLang(),
-    departures: stopArrivals.departures,
-    city: cityOfLocations(catIndex(), [selLoc]),
-  });
-  // 'unchanged' is reported on the single freshness line below, so it never also takes a banner row.
-  const notices = view.notices.filter(n => n.kind !== 'unchanged');
-  banner.hidden = notices.length === 0;
-  banner.className = notices[0]?.kind ?? '';
-  setText(banner, notices.map(n => n.text).join(' · '));
-  if (result && result.sourceUpdatedAt !== null && Number.isFinite(result.sourceUpdatedAt))
-    adapter.signals?.observeSourceClock(result.sourceUpdatedAt, now); // a feed stamp AHEAD of this device proves the device clock is behind
-  // This side's own clock: on a stop served by both cities, a fresh Taipei feed must not label New Taipei arrivals as fresh.
-  const clock = result ? sourceClockText(view.sourceUpdatedAt, now) : null;
-  // The only freshness cue is a small label under the refresh button ("1分前"), measured from the source clock. Failures and pauses still get a status row below.
-  const age = result ? ageLabel(view.sourceUpdatedAt, now, uiLang()) : { text: '', stale: false },
-    ageEl = $('refreshage');
-  setText(ageEl, age.text);
-  if (age.stale) ageEl.dataset.stale = '';
-  else delete ageEl.dataset.stale;
-  const feedback = refreshStatusText(stopRefresh, now, clock, uiLang()),
-    quiet = !!stopRefresh && INLINE_PHASES.has(stopRefresh.phase);
-  const refreshStatus = $('refreshstatus');
-  setText(refreshStatus, feedback ?? '');
-  refreshStatus.hidden = !feedback;
-  refreshStatus.className = quiet ? 'sr' : (stopRefresh?.phase ?? ''); // quiet phases stay in the live region for screen readers but take no visual row
-  const refreshButton = $<HTMLButtonElement>('stoprefresh');
-  refreshButton.setAttribute('aria-busy', String(stopRefresh?.phase === 'loading'));
-  const refreshLabel =
-    stopRefresh?.phase === 'loading'
-      ? tr(uiLang(), '正在更新到站時間', 'Updating arrival times')
-      : tr(uiLang(), '重新整理到站時間', 'Refresh arrival times');
-  refreshButton.setAttribute('aria-label', age.text ? `${refreshLabel}（${age.text}）` : refreshLabel);
-  if (!result)
-    content.innerHTML = `<div class="empty">${lastError ? '' : esc(tr(uiLang(), '載入到站時間…', 'Loading arrival times…'))}</div>`;
-  else {
-    content.innerHTML = renderCardsHtml(view, uiLang());
-    renderTabs();
-  }
-  paintCardRouteLoading();
-  fitCards();
-  if (cardSnap) {
-    // A row can disappear while the sheet is peeked; the side tabs are display:none there, so the
-    // selected side's #peek-switch (same side, same label + count) is its visible control in that layout.
-    // Never leave focus on the body: fall back through the strip, the selected side, and the sheet header.
-    const restored = restoreFocus(
-      content,
-      cardSnap,
-      () =>
-        firstVisible(
-          content.querySelector<HTMLElement>('.bus'),
-          $('tabs').querySelector<HTMLElement>('.tab[aria-pressed="true"]'),
-          $('peek-switch'),
-          $('stoprefresh'),
-          $('closeplace'),
-        ),
-      true,
-    );
-    if (restored && restored.dataset.focusKey !== cardSnap.key && cardSnap.routeText) {
-      announce(
-        tr(
-          uiLang(),
-          `${cardSnap.routeText} 已不在目前到站清單中，焦點已移到下一個可用控制項。`,
-          `${cardSnap.routeText} is no longer in the current arrivals list; focus moved to the next available control.`,
-        ),
-      );
-    }
-  }
-  if (preserveScroll) {
-    $('cards').scrollTop = scrollTop;
-    $('cards').scrollLeft = scrollLeft;
-  }
-  restorePendingStopScroll();
-  updatePeekHint();
-  focusPendingStop();
-}
+mapEvents.locationTap.on(id => stopScreen.selectLocation(id));
 // Age visible arrival rows with their source clocks, independent of the network polls.
 startDisplayRefresh(
   () =>
     router.mounted === 'route'
       ? { screen: router.mounted, routeResult: !document.hidden && !!(routeArrivals.poll?.arrivals || routeArrivals.poll?.retryAt) }
-      : { screen: place ? 'stop' : 'map', stopOpen: !!place, stopResult: !!stopArrivals.result, stopRefresh: stopArrivals.refresh },
-  { stop: renderCards, route: repaintRouteArrivals },
+      : {
+          screen: stopSession.place ? 'stop' : 'map',
+          stopOpen: !!stopSession.place,
+          stopResult: !!stopSession.arrivals.result,
+          stopRefresh: stopSession.arrivals.refresh,
+        },
+  { stop: () => stopView.renderCards(), route: repaintRouteArrivals },
 );
 document.addEventListener('visibilitychange', repaintRouteArrivals);
 
-function updatePeekHint() {
-  const cards = $('cards');
-  // The loading placeholder cannot overflow horizontally; measuring it forces the newly opened sheet to lay out.
-  $('peek-scroll-hint').hidden =
-    !stopArrivals.result || !$('sheet').classList.contains('is-peek') || cards.scrollWidth - cards.clientWidth - cards.scrollLeft < 2;
-}
-$('cards').addEventListener('scroll', updatePeekHint, { passive: true });
 /** Map-corner approximation caption: visible above the live sheet edge, retired at the full detent. */
 const partialFrameText = () => tr(uiLang(), '已達最小縮放，部分站點在畫面外', 'Minimum zoom; some stops are outside the view');
 function announcePartialFrame() {
@@ -2878,60 +2420,6 @@ function clearRouteMapChrome() {
   routeList.cancelPending();
   sheetInput.cancel();
 }
-/**
- * Opening a stop, its sheet rises as one compositor transition: laid out once at its resting height and slid up from where the zero-state
- * sheet's top was, instead of growing every frame. Growing re-laid and repainted the sheet in every frame (a resized layer and its shadow
- * on iOS), and a phone's first frames of a new stop came ~150 ms apart (device log, 2026-12-02); a transition keeps moving through those.
- * The controller still steps p (the map band, the search bar, the FABs); a drag, a close or another settle ends the slide.
- */
-let sheetSlide: { fromPx: number; toPx: number; anim: Animation | null; behind?: boolean } | null = null;
-/** Before the open's first frame: slide up from `fromPx` (the sheet's visible height to start at) when there is room to rise. */
-function prepareSheetSlide(fromPx: number) {
-  endSheetSlide(); // a stop closed mid-rise (closePlaceNow renders no frame that would end it)
-  const toPx = drawerHeight(0, layoutModel.sizes());
-  sheetSlide =
-    !ctl.reduced && typeof $('sheet').animate === 'function' && fromPx > 0 && fromPx < toPx - 8 ? { fromPx, toPx, anim: null } : null;
-}
-/** Once the open's settle has started: run the slide over the same time and curve (ease-out cubic). */
-function startSheetSlide() {
-  const s = sheetSlide,
-    m = ctl.settleMotion();
-  if (!s) return;
-  if (!m || m.to !== 0 || ctl.dragging) return endSheetSlide();
-  const anim = $('sheet').animate([{ transform: `translateY(${s.toPx - s.fromPx}px)` }, { transform: 'none' }], {
-    duration: m.ms,
-    easing: 'cubic-bezier(0.33, 1, 0.68, 1)',
-  });
-  s.anim = anim;
-  anim.onfinish = () => {
-    if (sheetSlide?.anim === anim) sheetSlide = null;
-  };
-}
-function endSheetSlide() {
-  sheetSlide?.anim?.cancel();
-  sheetSlide = null;
-}
-/**
- * The sheet height the slide holds; undefined once the settle is over (the frame sets it from p again, the same mid height). The slide
- * starts at its first frame, after the settle's clock (a slow tap on a phone), so it may still be finishing then: it runs out on its own
- * rather than snapping the rest of the way. A drag, or a settle to another detent (a close), ends it at once.
- */
-function slideHeight(): number | undefined {
-  const s = sheetSlide;
-  if (!s) return undefined;
-  const m = ctl.settleMotion();
-  if (ctl.dragging || (s.anim && m && m.to !== 0)) {
-    endSheetSlide();
-    return undefined;
-  }
-  if (!s.anim || m) return s.toPx;
-  if (!s.behind) {
-    s.behind = true;
-    const left = (s.anim.effect?.getComputedTiming().duration as number) - Number(s.anim.currentTime ?? 0);
-    if (left > 0) tlog('SHEET open slide behind its settle', undefined, { ms: Math.round(left) }); // perf builds: how late its first frame was
-  }
-  return undefined;
-}
 sheetEvents.frame.on((_f, p) => {
   const sheet = $('sheet'),
     handle = $('handle');
@@ -2944,7 +2432,7 @@ sheetEvents.frame.on((_f, p) => {
   // Grow the handle continuously as the sheet's top edge enters the safe area (a class step here made the whole sheet jump ~44px at p=-0.8).
   const handleExtra = layoutModel.handleExtraChange(sheetH, handleExtraPx);
   if (handleExtra !== null) sheet.style.setProperty('--handle-extra', `${handleExtra}px`);
-  sheet.style.height = `${slideHeight() ?? sheetH}px`;
+  sheet.style.height = `${stopView.slideHeight() ?? sheetH}px`;
   updateRouteCaption(p);
   updateRouteRecenter(p);
   const routeFocusCandidate =
@@ -2957,7 +2445,8 @@ sheetEvents.frame.on((_f, p) => {
   sheet.classList.toggle('is-peek', p > 0.72 && router.mounted !== 'stop'); // stop view has no peek layout: below mid it closes
   sheet.classList.toggle('is-full', p <= -0.995);
   // Peeked behind the map: keep data but stop polling until reopened (core/live-demand stopEtaNeed; never in the stop view).
-  if (place) stopArrivals.setPaused(stopEtaNeed({ stopOpen: true, mounted: router.mounted, sheetProgress: p }) === 'paused');
+  if (stopSession.place)
+    stopSession.arrivals.setPaused(stopEtaNeed({ stopOpen: true, mounted: router.mounted, sheetProgress: p }) === 'paused');
   if (wasPeek !== sheet.classList.contains('is-peek')) {
     const cards = $('cards'),
       isPeek = sheet.classList.contains('is-peek');
@@ -2977,7 +2466,7 @@ sheetEvents.frame.on((_f, p) => {
 
     if (router.mounted === 'route' && router.nav.current.kind === 'route') routeList.peekChanged(isPeek, routeFocusCandidate);
 
-    updatePeekHint();
+    stopView.updatePeekHint();
   }
   updateCompass();
   slideSearchBar(p);
@@ -3000,16 +2489,10 @@ sheetEvents.frame.on((_f, p) => {
   }
 });
 $('savestop').addEventListener('click', saveCurrent);
-function refreshStop() {
-  if (!place || !stopArrivals.manualRefresh()) return;
-  renderCards();
-}
-$('stoprefresh').addEventListener('click', refreshStop);
-$('closeplace').addEventListener('click', closePlace);
 // Stop view has no peek: a drag or fling below mid closes the stop into the zero-state sheet, as ✕ does.
 sheetEvents.releaseToPeek.on(() => {
-  if (router.mounted !== 'stop' || !place) return false;
-  closePlace();
+  if (router.mounted !== 'stop' || !stopSession.place) return false;
+  stopScreen.closePlace();
   return true;
 });
 $('handle').addEventListener('keydown', e => {
@@ -3018,8 +2501,8 @@ $('handle').addEventListener('keydown', e => {
     ctl.settle(ctl.p > 0.5 ? 0 : -1);
   } else if (e.key === 'ArrowDown') {
     e.preventDefault();
-    if (ctl.p >= -0.5 && router.mounted === 'stop' && place)
-      closePlace(); // below mid is ✕ in stop view
+    if (ctl.p >= -0.5 && router.mounted === 'stop' && stopSession.place)
+      stopScreen.closePlace(); // below mid is ✕ in stop view
     else ctl.settle(ctl.p < -0.5 ? 0 : 1);
   } else if (e.key === 'Home') {
     e.preventDefault();
@@ -3288,7 +2771,7 @@ function enterSearchNavigation() {
   }
   // Search over a mounted Stop/Route is a transient overlay, not a destination: keep the visible
   // sheet, its Back chip and its router.nav.current frame authoritative until a result is chosen.
-  if (place || router.nav.current.kind === 'stop' || router.nav.current.kind === 'route') return;
+  if (stopSession.place || router.nav.current.kind === 'stop' || router.nav.current.kind === 'route') return;
   syncCurrentFrame();
   const camera = snapshotCamera();
   const frame: SearchFrame = {
@@ -3332,8 +2815,8 @@ function chooseHit(h: SearchHit) {
   const p = placeOf(h.placeId);
   if (!p) return;
   // selectPlace already frames the opened stop. Jumping here would overwrite the SearchFrame's saved camera.
-  selectPlace(h.placeId);
-  focusStopSide();
+  stopScreen.selectPlace(h.placeId);
+  stopView.focusStopSide();
 }
 document.addEventListener('pointerdown', e => {
   const t = e.target as HTMLElement;
@@ -3578,7 +3061,7 @@ function selectRouteMarker(occurrence: number | string, locationId?: string) {
     // Older callers can still pass a location rather than a numbered route occurrence.
     if (typeof occurrence === 'string') {
       const p = placeAt(occurrence);
-      if (p) selectPlace(p.id, occurrence);
+      if (p) stopScreen.selectPlace(p.id, occurrence);
     }
     return;
   }
@@ -3737,7 +3220,7 @@ function updateNavControls() {
   updateRouteRecenter();
 }
 function connectionChanged() {
-  connectionChangedFor(navigator.onLine, { arrivals: arrivalsService, routeArrivals, stopArrivals }); // src/app/connectivity
+  connectionChangedFor(navigator.onLine, { arrivals: arrivalsService, routeArrivals, stopArrivals: stopSession.arrivals }); // src/app/connectivity
 }
 window.addEventListener('online', connectionChanged);
 window.addEventListener('offline', connectionChanged);
@@ -3959,8 +3442,8 @@ function openRouteOccurrence(occurrence: number) {
   // action focus before selectPlace's syncCurrentFrame snapshot; the route frame keeps the row key.
   const active = document.activeElement;
   if (active instanceof HTMLElement && active.closest('#route-sheet')) active.blur();
-  selectPlace(p.id, lid);
-  focusStopSide();
+  stopScreen.selectPlace(p.id, lid);
+  stopView.focusStopSide();
 }
 
 $('route-sheet').addEventListener('click', e => {
@@ -4091,8 +3574,8 @@ $('route-place-open').addEventListener('click', () => {
   if (router.mounted !== 'route' || !routePlacePrompt) return;
   const id = routePlacePrompt;
   clearRoutePlacePrompt();
-  selectPlace(id);
-  focusStopSide();
+  stopScreen.selectPlace(id);
+  stopView.focusStopSide();
 });
 $('stopback').addEventListener('click', () => goBack());
 function paintCardRouteLoading() {
@@ -4107,10 +3590,10 @@ function cancelCardRouteEntry() {
   paintCardRouteLoading();
 }
 async function openRouteFromCard(card: HTMLButtonElement) {
-  if (!place || router.mounted !== 'stop' || (pendingCardRoute && pendingCardRoute.focusKey === card.dataset.focusKey)) return;
+  if (!stopSession.place || router.mounted !== 'stop' || (pendingCardRoute && pendingCardRoute.focusKey === card.dataset.focusKey)) return;
   const routeId = card.dataset.routeId!;
   const d = Number(card.dataset.direction);
-  const request = { focusKey: card.dataset.focusKey, epoch: router.epoch, placeId: place.id, locationId: selLoc };
+  const request = { focusKey: card.dataset.focusKey, epoch: router.epoch, placeId: stopSession.place.id, locationId: stopSession.selLoc };
   const entry: RouteEntry = {
     contextLocationId: card.dataset.locationId ?? null,
     contextStopId: card.dataset.stopId ?? null,
@@ -4124,8 +3607,8 @@ async function openRouteFromCard(card: HTMLButtonElement) {
     pendingCardRoute === request &&
     router.epoch === request.epoch &&
     router.mounted === 'stop' &&
-    place?.id === request.placeId &&
-    selLoc === request.locationId;
+    stopSession.place?.id === request.placeId &&
+    stopSession.selLoc === request.locationId;
   await afterPaintAndIdle();
   if (!active()) return;
   // Road geometry is bundled but may be slow to read. The stop sequence remains usable without it.
@@ -4218,7 +3701,7 @@ const reportSheet =
               renderer: mapKind === 'native' ? (platform === 'ios' ? 'ios_native' : 'android_native') : 'gl_js',
               route_id: entry === 'bus' ? follow.ride?.routeId : frame?.routeId,
               direction: entry === 'bus' ? follow.ride?.direction : frame?.direction,
-              stop_id: entry === 'stop' ? (selLoc ?? undefined) : (frame?.selectedStopId ?? undefined),
+              stop_id: entry === 'stop' ? (stopSession.selLoc ?? undefined) : (frame?.selectedStopId ?? undefined),
             },
             arrival,
             live ? live.sourceUpdatedAt : null,
@@ -4260,7 +3743,7 @@ $('favbtn').addEventListener('click', () => {
   setMenu(false);
   flushPendingClose();
   if (router.mounted === 'route') routeScreen.closeToMap();
-  else if (place) closePlaceNow();
+  else if (stopSession.place) stopScreen.closePlaceNow();
   closeSearchForAction();
   home.openTab('starred');
 });
@@ -4409,14 +3892,14 @@ function applyLiveBuses() {
   syncSignals(buses);
   if (buses !== busesWanted) {
     busesWanted = buses;
-    startBuses(place);
+    startBuses(stopSession.place);
   } // only on a real change
 }
 /** The card area grows or shrinks with the side buttons. */
 function refreshCardArea() {
   if (catIndex()) {
     ctl.schedule();
-    if (place) renderCards();
+    if (stopSession.place) stopView.renderCards();
   }
 }
 const SETTING_EFFECTS: Record<SettingEffect, () => void> = {
@@ -4527,7 +4010,7 @@ compass.addEventListener('click', () => {
 });
 /** Re-aim the stop camera (resize). */
 function retarget() {
-  if (place) void cameraDirector.request(sceneAnchor('layout', stopTarget(place, selLoc)));
+  if (stopSession.place) void cameraDirector.request(sceneAnchor('layout', stopTarget(stopSession.place, stopSession.selLoc)));
   updateCompass();
 }
 // ---- location: asked for at launch and followed while the app is in front, so the dot is always on the map when we have access.
@@ -4535,7 +4018,7 @@ function retarget() {
 // the heading, the 3D camera and the launch view.
 /** Launch view (features/location's LaunchView): centres on your first fixes until someone touches the app. */
 const launch = new LaunchView({
-  busy: () => !!(place || route),
+  busy: () => !!(stopSession.place || route),
   view: () => {
     const c = adapter.map.getCenter();
     return { lat: c.lat, lon: c.lng, zoom: adapter.map.getZoom() };
@@ -4752,7 +4235,7 @@ async function startPerfScenarios() {
       index: () => catIndex(),
       places: () => catPlaces(),
       fleet: () => perfFleetFor(catIndex()).lines,
-      selectPlace: id => selectPlace(id),
+      selectPlace: id => stopScreen.selectPlace(id),
       openRoute: (id, dir, loc) => void routeScreen.open(id, dir, { contextLocationId: loc }),
       rideReady: () => router.mounted === 'route' && !follow.riding && !!(follow.fabVehicle ?? perfRideCandidate()),
       riding: () => follow.riding,
@@ -4797,7 +4280,7 @@ if (debugEnabled()) {
 function closeEverythingToMap() {
   follow.end(false);
   if (router.mounted === 'route' || route) routeScreen.closeToMap();
-  if (place) closePlace();
+  if (stopSession.place) stopScreen.closePlace();
 }
 if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1')
   installDiagnostics(
@@ -4817,8 +4300,8 @@ if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1')
         route ? routeOverlayInput(buildRouteDetail(catIndex(), route.routeId, uiLang())!, route.direction, route) : null,
       ctl,
       adapter,
-      selectPlace,
-      closePlace,
+      selectPlace: (id: string, locId?: string) => stopScreen.selectPlace(id, locId),
+      closePlace: () => stopScreen.closePlace(),
       locateNearby,
       openFavorite,
       home,
@@ -4857,13 +4340,13 @@ if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1')
       },
       buildRouteDetail: (id: string) => buildRouteDetail(catIndex(), id, uiLang()),
       get place() {
-        return place;
+        return stopSession.place;
       },
       get selLoc() {
-        return selLoc;
+        return stopSession.selLoc;
       },
       get result() {
-        return stopArrivals.result;
+        return stopSession.arrivals.result;
       },
       get places() {
         return catPlaces();
@@ -4930,7 +4413,7 @@ if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1')
         return nearby.hint;
       },
       get stopState() {
-        return { refresh: stopArrivals.refresh, unchanged: stopArrivals.unchanged, result: stopArrivals.result };
+        return { refresh: stopSession.arrivals.refresh, unchanged: stopSession.arrivals.unchanged, result: stopSession.arrivals.result };
       },
       search: (q: string) => search(searchIndex(), q, 20, uiLang()),
       HANDLE_PX,
@@ -4940,13 +4423,13 @@ if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1')
       nav: () => router.nav,
       mounted: () => router.mounted,
       stop: () =>
-        place
+        stopSession.place
           ? {
-              placeId: place.id,
-              locId: selLoc,
-              refresh: stopArrivals.refresh,
-              unchanged: stopArrivals.unchanged,
-              hasResult: stopArrivals.result !== null,
+              placeId: stopSession.place.id,
+              locId: stopSession.selLoc,
+              refresh: stopSession.arrivals.refresh,
+              unchanged: stopSession.arrivals.unchanged,
+              hasResult: stopSession.arrivals.result !== null,
             }
           : null,
       route: () =>
@@ -4977,7 +4460,7 @@ if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1')
       ),
       otaChecked: () => otaChecked,
       journey: () => (journey ? journeyDiag(journey.state.get()) : null),
-      openStop: (placeId, locId) => selectPlace(placeId, locId),
+      openStop: (placeId, locId) => stopScreen.selectPlace(placeId, locId),
       openRoute: (routeId, direction) => void routeScreen.open(routeId, direction),
       back: goBack,
       closeToMap: closeEverythingToMap,
@@ -4998,7 +4481,7 @@ if (import.meta.env.VITE_DEMO) {
     const p = catPlaces()
       .filter(x => x.name === '信義敦化路口')
       .sort((a, b) => b.locations.length - a.locations.length)[0]!;
-    selectPlace(p.id);
+    stopScreen.selectPlace(p.id);
     await new Promise(r => setTimeout(r, 9000));
     ctl.setP(0.5);
     await new Promise(r => setTimeout(r, 2500));
