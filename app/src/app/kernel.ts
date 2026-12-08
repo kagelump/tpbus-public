@@ -47,7 +47,8 @@ import { MIN_DELAY_MS, Poller, type PollerPorts } from '../data/poller';
 import { createTransitFeeds, type TransitFeeds } from '../data/transit-feeds';
 import type { Feed, RawLoc, RawRoute, RawStop } from '../data/taipei-parse';
 import { RouteArrivalsController } from '../features/route/arrivals';
-import { StopArrivalsController } from '../features/stop/arrivals';
+import type { StopArrivalsController } from '../features/stop/arrivals';
+import { StopController } from '../features/stop/controller';
 import { stopFrameSide } from '../features/stop/model';
 import type { City, FeedSource, Http } from '../ports';
 import { ArrivalsService } from '../services/arrivals';
@@ -421,12 +422,9 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
     const f = router.nav.current;
     return f.kind === 'stop' ? f.camera : (f.camera ?? CAMERA);
   };
-  // The stop's session (main.ts `place`, `selLoc`); its arrivals are the controller's.
-  let place: Place | null = null,
-    selLoc: Id | null = null;
-  const stopArrivals = new StopArrivalsController({
+  // The stop's session (features/stop/controller, as main.ts holds it): the place, its side and its arrivals.
+  const stopSession = new StopController({
     index,
-    placeId: () => place?.id ?? null,
     watch: (request, handlers) => arrivals.watch(request, handlers),
     render: () => {},
     clock,
@@ -447,12 +445,6 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
     clock,
     scheduler: clock,
   });
-  const releaseStop = () => {
-    stopArrivals.stop();
-    place = null;
-    selLoc = null;
-    stopArrivals.clear();
-  };
   /** What the demand reducer reads (core/live-demand `fleetDemand`, and `liveDemand` for `demand()`), as main.ts's `startBuses` passes it. */
   const fleetInput = (p: Place | null, show = showBuses) => ({
     index: index(),
@@ -504,18 +496,14 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
           router.show(router.nav.current, sameDestination(reason));
           return;
         }
-        const same = place?.id === p.id;
-        if (!same) stopArrivals.clear(); // never Stop B with Stop A's arrivals while B's first poll is in flight
-        const nextLoc = stopFrameSide(index(), p, frame.locationId, { placeId: place?.id ?? null, locationId: selLoc });
-        place = p;
-        selLoc = nextLoc;
+        const { same, locationId: nextLoc } = stopSession.enter(p, frame.locationId); // never Stop B with Stop A's arrivals
         router.mount('stop');
         if (!same) startBuses(p);
         router.replace({ ...frame, locationId: nextLoc, tab: nextLoc, camera: frame.camera });
-        stopArrivals.start(p);
+        stopSession.arrivals.start(p);
       },
-      capture: () => selLoc,
-      unmount: () => releaseStop(),
+      capture: () => stopSession.selLoc,
+      unmount: () => stopSession.release(),
     },
     route: {
       kind: 'route',
@@ -538,20 +526,20 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
       unmount: () => routeArrivals.stop(),
     },
   });
-  router.setBusy(() => !!place);
+  router.setBusy(() => !!stopSession.place);
   const stopAdoption = installCatalogAdoption({
     catalog,
     router,
     // main.ts applyCatalog: the buses on the new index, and a predictor kept with buses off takes it too
     applied: () => {
-      startBuses(place);
+      startBuses(stopSession.place);
       fleet.syncIndex();
     },
     // main.ts: routeIdByPath is purely additive, so it is adopted under an open stop when the buses wait for it, and they start at once
     held: ({ index: i }) => {
-      if (place && busesPending && i.routeIdByPath && missingPathSources(i).length < missingPathSources(index()).length) {
+      if (stopSession.place && busesPending && i.routeIdByPath && missingPathSources(i).length < missingPathSources(index()).length) {
         adoptRouteIdByPath(current()!, i.routeIdByPath);
-        startBuses(place);
+        startBuses(stopSession.place);
       }
     },
   });
@@ -559,11 +547,12 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
   // buses on or off: a ride reminder's city set before the data was in waited for it (setJourneyCity), as main.ts's next fix syncs it.
   const stopLoaded = catalog.state.subscribe((s, prev) => {
     if (s.status !== 'ready' || prev.status === 'ready') return;
-    if (showBuses) startBuses(place);
+    if (showBuses) startBuses(stopSession.place);
     fleet.syncJourney();
   });
   const stopPresence = presence.subscribe(e => {
-    if (e === 'online' || e === 'offline') connectionChanged(e === 'online', { arrivals, routeArrivals, stopArrivals });
+    if (e === 'online' || e === 'offline')
+      connectionChanged(e === 'online', { arrivals, routeArrivals, stopArrivals: stopSession.arrivals });
   });
 
   const show = (frame: NavigationFrame, reason: ShowReason, detail?: RouteDetail) => router.show(frame, reason, { detail });
@@ -577,8 +566,9 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
       const p = placeOf(placeId);
       if (!p) return;
       router.flushClose();
-      const samePlace = place?.id === p.id;
-      const side = locationId ?? (samePlace ? selLoc : null) ?? stopFrameSide(index(), p, null, { placeId: null, locationId: null });
+      const samePlace = stopSession.place?.id === p.id;
+      const side =
+        locationId ?? (samePlace ? stopSession.selLoc : null) ?? stopFrameSide(index(), p, null, { placeId: null, locationId: null });
       const at: CameraSnapshot = { center: [p.lon, p.lat], zoom: 17, pitch: 0, bearing: 0 };
       const frame: StopFrame = {
         kind: 'stop',
@@ -602,7 +592,7 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
       if (now.kind === 'route' && now.routeId === routeId && e.direction === undefined) return detail;
       const origin = routeEntryOrigin(now, e.source, null);
       const direction = e.direction ?? firstAvailableDirection(detail);
-      const contextLocationId = e.contextLocationId ?? (now.kind === 'stop' ? selLoc : null);
+      const contextLocationId = e.contextLocationId ?? (now.kind === 'stop' ? stopSession.selLoc : null);
       const stops = detail.directions[direction].stops;
       const context = exactRouteContext(index(), stops, contextLocationId, e.contextStopId);
       const frame: RouteFrame = {
@@ -643,12 +633,12 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
       closeToMap(now.kind === 'stop' ? now.freeCamera : now.camera); // main.ts closePlaceNow: the map behind the stop
     },
     refreshStop() {
-      if (place) stopArrivals.manualRefresh();
+      if (stopSession.place) stopSession.arrivals.manualRefresh();
     },
     setShowBuses(on) {
       if (on === showBuses) return;
       showBuses = on;
-      startBuses(place);
+      startBuses(stopSession.place);
     },
     setJourneyCity(city) {
       journeyCity = city;
@@ -669,41 +659,41 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
     catalog,
     arrivals,
     router,
-    stopArrivals,
+    stopArrivals: stopSession.arrivals,
     routeArrivals,
     fleet,
     buses,
     places: current,
     index,
     stop() {
-      if (!place || !selLoc) return null;
+      if (!stopSession.place || !stopSession.selLoc) return null;
       const now = clock.now();
       const view = presentLocation({
-        result: stopArrivals.result,
-        locationId: selLoc,
+        result: stopSession.arrivals.result,
+        locationId: stopSession.selLoc,
         now,
-        lastError: stopArrivals.lastError,
-        unchanged: stopArrivals.unchanged,
+        lastError: stopSession.arrivals.lastError,
+        unchanged: stopSession.arrivals.unchanged,
         lang,
-        departures: stopArrivals.departures,
-        city: cityOfLocations(index(), [selLoc]),
+        departures: stopSession.arrivals.departures,
+        city: cityOfLocations(index(), [stopSession.selLoc]),
       });
-      const sourceClock = stopArrivals.result ? sourceClockText(view.sourceUpdatedAt, now) : null;
+      const sourceClock = stopSession.arrivals.result ? sourceClockText(view.sourceUpdatedAt, now) : null;
       return {
-        placeId: place.id,
-        locationId: selLoc,
-        result: stopArrivals.result,
-        lastError: stopArrivals.lastError,
-        refresh: stopArrivals.refresh,
-        unchanged: stopArrivals.unchanged,
+        placeId: stopSession.place.id,
+        locationId: stopSession.selLoc,
+        result: stopSession.arrivals.result,
+        lastError: stopSession.arrivals.lastError,
+        refresh: stopSession.arrivals.refresh,
+        unchanged: stopSession.arrivals.unchanged,
         view,
-        status: refreshStatusText(stopArrivals.refresh, now, sourceClock, lang),
+        status: refreshStatusText(stopSession.arrivals.refresh, now, sourceClock, lang),
       };
     },
     route: () => (router.mounted === 'route' ? route : null),
     demand(d = {}) {
       return liveDemand({
-        ...fleetInput(place, d.showBuses ?? showBuses),
+        ...fleetInput(stopSession.place, d.showBuses ?? showBuses),
         mounted: router.mounted,
         sheetProgress: 0,
         online: presence.online(),
@@ -725,7 +715,7 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
       stopPresence();
       stopRoute();
       worker?.terminate();
-      stopArrivals.release();
+      stopSession.arrivals.release();
       routeArrivals.stop();
       journeyCity = null;
       fleet.setDemand(null); // every poller stops, the journey's too
