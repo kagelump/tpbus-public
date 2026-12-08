@@ -4194,8 +4194,11 @@ $('card-content').addEventListener('click', e => {
 });
 $('locate').addEventListener('click', () => {
   if (router.mounted === 'search') goBack(); // what a tap outside the search bar does (the pointerdown handler leaves ◎ to do it here)
-  const tap = locateTap(mapMode); // core/location/locate-cycle
+  const onRoute = router.mounted === 'route';
+  const tap = locateTap(mapMode, onRoute); // core/location/locate-cycle
   if (tap.kind === 'nearby') {
+    // On a route the tap hands the camera to you like a pan: leave centred/3D follow so the next fix does not pull it back.
+    if (onRoute && mapMode !== 'free') setMapMode('free');
     locateNearby();
     return;
   }
