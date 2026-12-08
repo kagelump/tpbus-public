@@ -1,5 +1,6 @@
 import { nowMs, tlog } from '../perf';
 import { FETCH_TIMEOUT_MS } from '../core/transport';
+import { timeoutSignal } from '../platform/timeout-signal';
 export { FETCH_TIMEOUT_MS };
 /**
  * A signal that aborts when any input aborts. `AbortSignal.any` is Safari 17.4+, and the app supports iOS 16.4: without this
@@ -36,7 +37,7 @@ export async function fetchJsonGzTimed<T>(
   signal?: AbortSignal,
   timeoutMs = FETCH_TIMEOUT_MS,
 ): Promise<{ json: T; receivedAt: number }> {
-  const timeout = AbortSignal.timeout(timeoutMs),
+  const timeout = timeoutSignal(timeoutMs),
     { signal: sig, dispose } = signal ? anySignal([signal, timeout]) : { signal: timeout, dispose: () => {} };
   const name = url.split('/').pop()!.split('?')[0],
     t0 = nowMs();

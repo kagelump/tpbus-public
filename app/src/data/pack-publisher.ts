@@ -3,6 +3,8 @@
 // gzip JSON at `<base>/<path>`. The worker uses it only when config.ts `PACKS_BASE` names a host (none publishes packs yet).
 import type { PackManifest, PackManifestEntry } from '../core/packs';
 import type { PackPublisher } from '../services/static-packs';
+import { anySignal } from './gunzip';
+import { timeoutSignal } from '../platform/timeout-signal';
 
 export class PackHttpError extends Error {
   constructor(
@@ -34,9 +36,15 @@ export function publishedPacks(base: string, fetchImpl: typeof fetch = (u, i) =>
   };
   return {
     async manifest(signal) {
-      const timeout = AbortSignal.timeout(PACK_MANIFEST_TIMEOUT_MS);
-      const both = signal && 'any' in AbortSignal ? AbortSignal.any([signal, timeout]) : (signal ?? timeout);
-      const m = JSON.parse(await inflate(await get(`${root}/manifest.json`, both))) as PackManifest;
+      const timeout = timeoutSignal(PACK_MANIFEST_TIMEOUT_MS);
+      const both = signal ? anySignal([signal, timeout]) : { signal: timeout, dispose: () => {} };
+      let bytes: Uint8Array<ArrayBuffer>;
+      try {
+        bytes = await get(`${root}/manifest.json`, both.signal);
+      } finally {
+        both.dispose();
+      }
+      const m = JSON.parse(await inflate(bytes)) as PackManifest;
       if (m?.format !== 1 || !Array.isArray(m.packs)) throw new Error('not a pack manifest');
       return m;
     },

@@ -243,15 +243,14 @@ describe('route loops and focus visibility', () => {
     const { loops } = routeChannels(routeLoopInput());
     expect([...loops].sort()).toEqual(['1:0:L1', '1:1:L2']);
   });
-  it("lists what only the web map draws: terminals, a circular route's shared end, branches, the route order and the pills' occurrences", () => {
+  it("lists what only the web map draws: terminals, a circular route's shared end, branches and the route order", () => {
     const loop = routeChannels(routeLoopInput({ selected: 1 }));
     expect([...loop.terminals].sort()).toEqual(['0:0:A', '0:2:C']);
     expect([...loop.sharedEnds, ...loop.branches]).toEqual([]);
     // the road stretches come first in `routes`; the route order puts the dashed join to the loop between them
     expect(loop.routes.map(r => r.id)).toEqual(['route:0:0', 'route:0:1', 'route:1:2', 'route:1:3', 'route:approx:1:4']);
     expect(loop.routeOrder).toEqual(['route:0:0', 'route:0:1', 'route:approx:1:4', 'route:1:2', 'route:1:3']);
-    expect(loop.pillOccurrences).toEqual({ context: 0, selected: 1 });
-    // A circular route selected at its end: one marker for both visits, under the occurrence a tap opens (0); its pill stands for 3.
+    // A circular route selected at its end: one marker for both visits, under the occurrence a tap opens (0).
     const { locations, sequence } = routeLoopInput();
     const circular = routeChannels({
       locations,
@@ -263,7 +262,6 @@ describe('route loops and focus visibility', () => {
     expect([...circular.terminals]).toEqual(['0:0:A']);
     expect([...circular.sharedEnds]).toEqual(['0:0:A']);
     expect(circular.branches.size).toBe(circular.routes.length);
-    expect(circular.pillOccurrences).toEqual({ context: null, selected: 3 });
   });
   it('drops the context and selected stops while the focus is hidden, and keeps every stop otherwise', () => {
     const { stops } = routeChannels(routeLoopInput({ selected: 2 }));

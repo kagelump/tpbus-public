@@ -7,9 +7,9 @@
 // and must keep the layer ids, or be ported, when the backend changes.
 // After #241 the host behind it is the ScenePresenter-backed one; it must answer the same `ViewHookHost` members.
 import type { FleetView } from '../core/prediction/contract';
-import { routeMapFeatures, type RouteMapFeatures, type RouteMapInput } from '../core/route-map';
+import { routeMapFeatures, type RouteMapInput } from '../core/route-map';
 import { callouts, routeChannels } from '../presentation/context-channels';
-import { routeLineFeatures, routePills, routeStopFeatures } from './route-draw';
+import { routeLineFeatures, routePills, routeStopFeatures, type RoutePill } from './route-draw';
 import type { Camera } from '../core/scene';
 
 export type LonLat = [number, number];
@@ -49,8 +49,8 @@ export interface RouteSceneRecord {
   approx: Record<string, unknown>[];
   /** Every link's casing. */
   casing: Record<string, unknown>[];
-  /** The stops' name pills, as the web map draws them (ui/route-draw.ts `routePills`). */
-  labels: RouteMapFeatures['labels'];
+  /** The stops' name pills, as both maps draw them (ui/route-draw.ts `routePills`: the selected stop's and the ride destination's). */
+  labels: Pick<RoutePill, 'occurrence' | 'locationId' | 'name' | 'role'>[];
   /** Where each stop marker is, by location id. */
   stopAt: Record<string, LonLat>;
 }
@@ -67,7 +67,8 @@ export interface ViewHookHost {
   whenBaseShown(capMs?: number): Promise<unknown>;
   isRouteGestureActive(): boolean;
   isRouteFocusVisible?(): boolean;
-  setRoute(input: RouteMapInput | null): void;
+  /** The map intent's context writes (presentation/map-intent.ts `MapHost`): the hook records the route each one asks for. */
+  updateScene(w: { route?: RouteMapInput | null }): void;
   setYou(lonLat: [number, number] | null, opts?: { accuracyM?: number | null; stale?: boolean }): void;
   buses?: unknown;
   signals?: unknown;
@@ -180,10 +181,17 @@ function summarise(input: RouteMapInput): RouteSceneRecord {
     const loc = s.properties?.loc;
     if (typeof loc === 'string' && !stopAt[loc]) stopAt[loc] = [s.geometry.coordinates[0]!, s.geometry.coordinates[1]!];
   }
-  // The pills as the web map draws them (its route focus stays shown, so the callouts carry the selected stop's).
+  // The pills as both maps draw them with the route focus shown (the callouts carry the selected stop's and the ride destination's).
   const labels = routePills(
     route,
-    callouts({ routeMode: true, placeId: undefined, selectedLocs: [], selectedLocId: null, locLabels: [], routeStops: route.stops }),
+    callouts({
+      routeMode: true,
+      placeId: undefined,
+      selectedLocs: [],
+      selectedLocId: null,
+      locLabels: [],
+      routeStops: route.stops,
+    }),
   ).map(p => ({ occurrence: p.occurrence, locationId: p.locationId, name: p.name, role: p.role }));
   return {
     stops: props(stops),
@@ -222,15 +230,16 @@ export function installViewHook(host: ViewHookHost): ViewHook {
     record('ease', o, e);
     return easeTo.call(this, o, e);
   };
-  const setRoute = host.setRoute;
-  host.setRoute = function (input) {
+  const updateScene = host.updateScene;
+  host.updateScene = function (w) {
     // A snapshot now: the app may change the index the input points into afterwards.
-    try {
-      routeScene = input ? summarise(input) : null;
-    } catch {
-      routeScene = null; // the host clears its overlay for a malformed request too
-    }
-    return setRoute.call(this, input);
+    if (w.route !== undefined)
+      try {
+        routeScene = w.route ? summarise(w.route) : null;
+      } catch {
+        routeScene = null; // the host clears its overlay for a malformed request too
+      }
+    return updateScene.call(this, w);
   };
 
   // The bus layer's own state (BusLayer on GL JS, NativeFleetCoordinator on native), read here so the flows do not.
