@@ -7,6 +7,16 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      flows:
+        description: Flows to run, comma-separated (app/native-e2e/flows.mjs names); empty for every flow of each build
+        type: string
+        default: ''
+      builds:
+        description: Which test builds get a job (a flow runs only in its own build, flows.mjs variantOf)
+        type: choice
+        options: [both, fixture, replay]
+        default: both
 permissions:
   contents: read
 concurrency:
@@ -20,7 +30,7 @@ jobs:
   android-emu:
     name: Android emulator (${{ matrix.target }}, ${{ matrix.build }} flows)
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash # -o pipefail: a failed download fails its step
@@ -28,7 +38,8 @@ jobs:
       fail-fast: false
       matrix:
         target: [android, android-native] # app/native-e2e/flows.mjs TARGETS: GL JS as shipped, and the native renderer
-        build: [fixture, replay] # flows.mjs variantOf: the two test builds, one job each to stay inside the timeout
+        # flows.mjs variantOf: the two test builds, one job each to stay inside the timeout (a run by hand may pick one)
+        build: ${{ fromJSON(inputs.builds == 'fixture' && '["fixture"]' || inputs.builds == 'replay' && '["replay"]' || '["fixture","replay"]') }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -58,6 +69,8 @@ jobs:
         working-directory: app
         env:
           BUILD: ${{ matrix.build }}
+          BUILDS: ${{ inputs.builds }}
+          PICKED: ${{ inputs.flows }}
         run: |
           node --input-type=module >> "$GITHUB_OUTPUT" <<'JS'
           import { existsSync, appendFileSync } from 'node:fs';
@@ -70,18 +83,34 @@ jobs:
             console.error(line);
             appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${line}\n\n`);
           }
-          const run = flows.filter(f => !NEEDS[f.name] || existsSync(NEEDS[f.name]));
-          if (!run.length) throw Error('no flow to run');
+          // a run by hand may name its flows: those of this build
+          const picked = process.env.PICKED ? process.env.PICKED.split(',').map(n => n.trim()).filter(Boolean) : null;
+          // every picked flow must run in some job of this run, or a dispatch could go green having run nothing
+          for (const n of picked ?? []) {
+            const f = FLOWS.find(f => f.name === n);
+            if (!f) throw Error(`no flow ${n}`);
+            if (!f.platforms.includes('android')) throw Error(`${n} does not run on Android`);
+            if (NEEDS[n] && !existsSync(NEEDS[n])) throw Error(`${n} needs app/${NEEDS[n]}, which this checkout does not have`);
+            if (process.env.BUILDS && process.env.BUILDS !== 'both' && variantOf(f) !== process.env.BUILDS)
+              throw Error(`${n} runs in the ${variantOf(f)} build, which builds=${process.env.BUILDS} leaves out`);
+          }
+          if (picked && !picked.length) throw Error('flows names no flow');
+          const run = flows.filter(f => (!NEEDS[f.name] || existsSync(NEEDS[f.name])) && (!picked || picked.includes(f.name)));
+          // a run by hand that picked no flow of this build skips its job's remaining steps (names= is empty)
+          if (!run.length && !picked) throw Error('no flow to run');
+          if (!run.length) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `no picked flow runs in the ${process.env.BUILD} build here: skipped\n\n`);
           console.log(`names=${run.map(f => f.name).join(',')}`);
           JS
       # The test apps, built before the emulator boots: a Gradle build beside a booted emulator starves it of the runner's 4 vCPUs, and
       # the Pixel Launcher then stopped responding, its dialog over every flow of the job.
       - name: build
+        if: steps.flows.outputs.names != ''
         working-directory: app
         run: |
           node native-e2e/run.mjs --build-only --platform ${{ matrix.target }} --flows ${{ steps.flows.outputs.names }}
           (cd android && ./gradlew --stop --quiet)
       - name: KVM
+        if: steps.flows.outputs.names != ''
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
@@ -91,13 +120,14 @@ jobs:
       - id: month
         run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@v4
+        if: steps.flows.outputs.names != ''
         id: avd
         with:
           path: |
             ~/.android/avd/*
             ~/.android/adb*
           key: avd-37.0-google_apis-x86_64-pixel_6-${{ steps.month.outputs.month }}-v3 # bump the suffix for a fresh AVD
-      - if: steps.avd.outputs.cache-hit != 'true'
+      - if: steps.flows.outputs.names != '' && steps.avd.outputs.cache-hit != 'true'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: '37.0' # 36 refuses the replay build's cleartext http to 127.0.0.1 (ERR_CLEARTEXT_NOT_PERMITTED); 37 allows it
@@ -115,7 +145,7 @@ jobs:
             sleep 30
             # no launcher in focus by now: fail, so an unsettled snapshot is not cached for the month
             adb shell dumpsys window | grep -q 'mCurrentFocus=.*Launcher'
-      - if: steps.avd.outputs.cache-hit != 'true'
+      - if: steps.flows.outputs.names != '' && steps.avd.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
@@ -124,14 +154,15 @@ jobs:
           key: ${{ steps.avd.outputs.cache-primary-key }}
       # one recording of the live feeds per bundled seed (README, "The replay build"): the live blob host is asked, and its outage can
       # fail the run, only when the seed changed. Saved even when a flow fails.
-      - if: matrix.build == 'replay'
+      - if: steps.flows.outputs.names != '' && matrix.build == 'replay'
         id: feeds
         uses: actions/cache/restore@v4
         with:
           path: app/native-e2e/out/replay-feeds
           key: native-e2e-replay-feeds-${{ hashFiles('app/public/seed-static.json.gz') }}
       - name: native-e2e
-        timeout-minutes: 25 # inside the job's 40, so the summary and the upload still run
+        if: steps.flows.outputs.names != ''
+        timeout-minutes: 30 # inside the job's 45, so the summary and the upload still run
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: '37.0'
@@ -145,7 +176,7 @@ jobs:
           working-directory: app
           script: adb shell wm size && adb shell wm density && adb shell settings put global hide_error_dialogs 1 && node native-e2e/run.mjs --skip-build --platform ${{ matrix.target }} --flows ${{ steps.flows.outputs.names }}
       # only a whole recording: a partial one, once cached, could not be replaced and would send every run to the live host again
-      - if: always() && matrix.build == 'replay' && steps.feeds.outputs.cache-hit != 'true'
+      - if: always() && steps.flows.outputs.names != '' && matrix.build == 'replay' && steps.feeds.outputs.cache-hit != 'true'
         id: recorded
         working-directory: app
         run: |
