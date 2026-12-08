@@ -1281,7 +1281,7 @@ function revealHomeCard(locId: string) {
     h: innerHeight,
     top: topBarPx(),
     bottom: home.visibleHeight() + journeyBottomPx(),
-    padding: adapter.map.getPadding(),
+    padding: rendererHost?.framing() ?? adapter.map.getPadding(), // the host's band: on gl, MapLibre's padding is zero until a camera command
   };
   const c = panToShow(cam, { lat: l.lat, lon: l.lon }, band);
   if (!c) return;
@@ -4682,7 +4682,7 @@ void whenMap(() => {
     if (!userMovedMap) return;
     userMovedMap = false;
     const c = m.getCenter(),
-      pad = m.getPadding();
+      pad = rendererHost?.framing() ?? m.getPadding();
     // The middle of the map the person sees, between the search bar and the sheet (the camera's band can sit a little off it).
     home.mapMoved(
       visibleCentre(

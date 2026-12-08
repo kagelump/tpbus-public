@@ -368,6 +368,9 @@ export interface LocationPresentation {
   headingConeDeg?: number;
   /** Show device compass heading cone when source === 'device' and heading is available. */
   showHeading?: boolean;
+  /** An old or saved device fix ('device' only): drawn as a grey dot until a fresh one. Optional; omitted means fresh. GL JS only for
+   * now: the host never sends it to a native renderer, whose location scene has no staleness styling yet. */
+  stale?: boolean;
 }
 
 export interface InteractionPolicy {

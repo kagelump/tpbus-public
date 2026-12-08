@@ -299,14 +299,16 @@ export function routeChannels(input: RouteMapRenderInput): {
     const coords = f.geometry.coordinates;
     if (coords.length < 2) continue;
     const dir = (Number(f.properties?.dir ?? input.direction) === 1 ? 1 : 0) as Direction;
-    const id = `route:${dir}:${segIdx++}`;
-    if (Number(f.properties?.branch ?? 0) === 1) branches.add(id);
+    const id = `route:${dir}:${segIdx++}`,
+      branch = Number(f.properties?.branch ?? 0) === 1;
+    if (branch) branches.add(id);
     idOf.set(f, id);
     routes.push({
       id,
       routeId: `dir:${dir}`,
       direction: dir,
       points: coords.map(p => [p[0]!, p[1]!] as const),
+      ...(branch ? { branch: true } : {}), // the contract's flag: GL draws no casing under it (a branch stretch is also approximate)
       approximate: false,
       opacity: Number(f.properties?.op ?? 1), // route-map.ts names it `op` (passed stretches before your stop)
       ...routeShapeOf(f.properties),
@@ -316,14 +318,16 @@ export function routeChannels(input: RouteMapRenderInput): {
     const coords = f.geometry.coordinates;
     if (coords.length < 2) continue;
     const dir = (Number(f.properties?.dir ?? input.direction) === 1 ? 1 : 0) as Direction;
-    const id = `route:approx:${dir}:${segIdx++}`;
-    if (Number(f.properties?.branch ?? 0) === 1) branches.add(id);
+    const id = `route:approx:${dir}:${segIdx++}`,
+      branch = Number(f.properties?.branch ?? 0) === 1;
+    if (branch) branches.add(id);
     idOf.set(f, id);
     routes.push({
       id,
       routeId: `dir:${dir}`,
       direction: dir,
       points: coords.map(p => [p[0]!, p[1]!] as const),
+      ...(branch ? { branch: true } : {}), // the contract's flag: GL draws no casing under it (a branch stretch is also approximate)
       approximate: true,
       opacity: Number(f.properties?.op ?? 1), // route-map.ts names it `op` (passed stretches before your stop)
       ...routeShapeOf(f.properties),

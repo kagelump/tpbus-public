@@ -21,6 +21,9 @@ export const sameOrigin = (url: string) => new URL(url, location.href).origin ==
 const sameOriginFetch = (url: string, init?: RequestInit) =>
   sameOrigin(url) ? fetch(url, init) : Promise.reject(new TypeError(`offline fixture map: no request to ${url}`));
 
+/** Kept-tile upkeep waits for the launch's base tiles at most this long from map initialisation. */
+export const LAUNCH_TILE_CAP_MS = 5000;
+
 export interface BaseMapOptions {
   /** `?fixture`: the bundled style with empty base tiles and no remote glyphs, so the map asks no host but the page's own. */
   offline: boolean;

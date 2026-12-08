@@ -18,7 +18,7 @@ import { mapFraming } from '../../core/framing';
 import { DEFAULT_LANG } from '../../core/i18n';
 import { perfOn, installRenderProbe, tlog } from '../../perf';
 import { TileLoadStats } from '../../data/tile-cache';
-import { installTileRetry, prepareBaseMap } from './base-map';
+import { LAUNCH_TILE_CAP_MS, installTileRetry, prepareBaseMap } from './base-map';
 import { MapLibreDriver, baseSettled, createGlMap, isGestureEvent, routeStopsAt, sideAt } from './gl-map-driver';
 import {
   NO_MARKS,
@@ -38,7 +38,6 @@ import { GlScene, blankImageResolver } from './gl-scene';
 const LAUNCH_GRID = 'launch-grid';
 /** Perf scenario builds with `VITE_PERF_MAP=none` (ui/perf-nomap): the map draws nothing. A build-time constant: false in every other build. */
 const PERF_NO_MAP = !!import.meta.env.VITE_PERF_SCENARIO && import.meta.env.VITE_PERF_MAP === 'none';
-const LAUNCH_TILE_CAP_MS = 5000;
 
 /**
  * GL JS map adapter (web, Android until the GL JS cutover, browser E2E). iOS uses RendererMapHost -> TPBusRenderer directly.

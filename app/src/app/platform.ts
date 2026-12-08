@@ -22,7 +22,7 @@ import { NativeIOSRenderer } from '../renderers/native-ios-renderer';
 import { GlJsRenderer } from '../renderers/gl-js-renderer';
 import { effectiveLabelsAvoidBusPaths, onNativeExperimentsChange } from '../renderers/native-experiments';
 import { MapAdapter } from '../backends/gl-js/map-adapter';
-import { installTileRetry, prepareBaseMap } from '../backends/gl-js/base-map';
+import { LAUNCH_TILE_CAP_MS, installTileRetry, prepareBaseMap } from '../backends/gl-js/base-map';
 import { MapLibreDriver, createGlMap } from '../backends/gl-js/gl-map-driver';
 import { GlScene, blankImageResolver } from '../backends/gl-js/gl-scene';
 import { GlSceneFeed } from '../backends/gl-js/gl-scene-feed';
@@ -209,7 +209,13 @@ export function glMapHost(opts: { offline: boolean }): RendererMapHost {
     // The app's place list as the host last handed it over (at `init`, before the scene exists): the renderer's stop catalog.
     catalog: { places: readonly Place[]; weightOf: (p: Place) => number } | null = null;
   const makeRenderer = async ({ container, start, themes }: { container: string; start: Camera; themes: ViewThemes }) => {
-    const { gl, style } = await prepareBaseMap({ offline: opts.offline, container, start, themes });
+    // Kept-tile upkeep (a newer release's copy, a last-used time) waits until the base source settles, or LAUNCH_TILE_CAP_MS, as MapAdapter's
+    // launch did: it never competes with the launch's own tile loads.
+    let finishLaunch!: () => void;
+    const quiet = new Promise<void>(resolve => (finishLaunch = resolve));
+    const launchCap = setTimeout(finishLaunch, LAUNCH_TILE_CAP_MS);
+    void quiet.then(() => clearTimeout(launchCap));
+    const { gl, style } = await prepareBaseMap({ offline: opts.offline, container, start, themes, quiet });
     const map = await createGlMap(gl, {
       container,
       style,
@@ -218,6 +224,7 @@ export function glMapHost(opts: { offline: boolean }): RendererMapHost {
     });
     installTileRetry(map);
     const own = (driver = new MapLibreDriver(map, styleWritable));
+    own.onBasemapUsable(finishLaunch);
     scene = new GlScene(map, {
       Marker: gl.Marker,
       style,
@@ -246,7 +253,7 @@ export function glMapHost(opts: { offline: boolean }): RendererMapHost {
     makeRenderer,
     recovery: GL_RECOVERY,
     glMap: () => driver?.map,
-    overlays: () => (scene ? { buses: scene.buses, signals: scene.signals, labels: scene.labels } : null),
+    overlays: () => (scene ? { buses: scene.buses, signals: scene.signals, labels: scene.labels, stops: scene.stops } : null),
     stopCatalog: (places, weightOf) => {
       catalog = { places, weightOf };
       scene?.stops.setPlaces(places, weightOf);

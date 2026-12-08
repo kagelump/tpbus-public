@@ -128,6 +128,16 @@ try {
     // GL JS: the dashed links are drawn dashed, and the casing leaves them out
     assert.deepEqual(duplicate.gl.dash, [0.5, 1.6]);
     assert.deepEqual(duplicate.gl.casing, ['!=', ['get', 'branch'], 1]);
+    // and the casing's own lines carry the branch flag (on gl, the renderer contract's `branch`), so no casing is drawn under them
+    const casingBranches = await page.waitForFunction(
+      () => {
+        const b = window.__tpbus.view.gl.querySourceFeatures('route-casing').map(f => f.properties.branch);
+        return b.length && b;
+      },
+      null,
+      { timeout: 10000 },
+    );
+    assert.deepEqual([...new Set(await casingBranches.jsonValue())].sort(), [0, 1], 'the casing source flags the branch stretches');
   }
   console.log('#49 duplicate-sourced rows are tagged and their links are dashed');
   if (duplicate.gl) {
