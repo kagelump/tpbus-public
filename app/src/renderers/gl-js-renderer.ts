@@ -30,24 +30,33 @@ import {
   type SceneReplay,
   type SceneSnapshot,
   type SceneTransaction,
-  type StopPresentation,
   type TransitContext,
   type TPBusRenderer,
+  type BasemapState,
+  type LocationPresentation,
+  type RenderProfile,
+  type Viewport,
   type VehicleTrack,
 } from '../renderer-api';
 import { trackAt } from '../core/bus-track';
 import { fitCamera } from './camera-fit';
 import { sameData } from '../core/same-data';
 
+/** The scene's parts as GL JS draws them (step 3.6b: backends/gl-js/gl-scene-feed.ts), each handed over when it changed. */
+export interface GlSceneDrawing {
+  drawContext(context: TransitContext): void;
+  setViewport(viewport: Viewport): void;
+  setLocation(location: LocationPresentation): void;
+  setBasemap(basemap: BasemapState): void;
+  setProfile(profile: RenderProfile): void;
+}
+
 /** Minimal MapLibre GL JS surface driven by GlJsRenderer (injectable for deterministic tests). */
-export interface GlMapDriver {
+export interface GlMapDriver extends GlSceneDrawing {
   getCamera(): CameraAxes;
   setCamera(axes: CameraAxes, insets: Insets, durationMs: number, onEnd?: () => void): void;
   stopCamera(): void;
   setInteraction(policy: { pan: boolean; zoom: boolean; rotate: boolean; pitch: boolean; doubleTapZoom: boolean }): void;
-  setSourceData(sourceId: string, fc: GeoJSON.FeatureCollection): void;
-  /** Base stop layers dim and leave these sides to the active layers using paint, without changing the base source data. */
-  setStopEmphasis(activeLocationIds: readonly string[], dim: boolean): void;
   setVisible(visible: boolean): void;
   onGesture(callbacks: {
     onStart: (axes: CameraAxis[], cam: CameraAxes) => void;
@@ -95,29 +104,6 @@ function invalidRoutes(routes: TransitContext['routes'] | undefined): boolean {
   return !!routes?.some(r => !Array.isArray(r.points) || r.points.length < 2 || !r.points.every(validLonLat));
 }
 
-// Compare only neutral fields. Opening a stop changes its presentation, not its entry in the base catalog.
-function sameBaseStop(a: StopPresentation, b: StopPresentation | undefined): boolean {
-  return (
-    a === b ||
-    (b !== undefined &&
-      a.placeId === b.placeId &&
-      a.locationId === b.locationId &&
-      a.coordinate[0] === b.coordinate[0] &&
-      a.coordinate[1] === b.coordinate[1] &&
-      a.label === b.label &&
-      a.secondaryLabel === b.secondaryLabel &&
-      a.weight === b.weight)
-  );
-}
-
-function baseStopProperties(s: StopPresentation) {
-  return { placeId: s.placeId, locationId: s.locationId, label: s.label, secondaryLabel: s.secondaryLabel, weight: s.weight };
-}
-
-function stopPoint(s: StopPresentation): GeoJSON.Point {
-  return { type: 'Point', coordinates: [s.coordinate[0], s.coordinate[1]] };
-}
-
 export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
   private listeners = new Set<(event: RendererEvent) => void>();
   private unsubs: (() => void)[] = [];
@@ -130,9 +116,6 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
   private commandIds = new Set<string>();
   private configStore = new StyleConfigStore();
   private scene?: SceneSnapshot;
-  private baseStops: readonly StopPresentation[] = [];
-  private activeStops: readonly StopPresentation[] = [];
-  private emphasizedIds: readonly string[] = [];
   private basemapFrames = 0;
   private overlayFrames = 0;
   private overlayMotionTicks = 0;
@@ -192,8 +175,9 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
         closeUpVehicleQuads: false,
         tiltLevels: ['flat', 'tilted'],
         persistentOfflineBasemap: true,
-        stopCatalog: false,
+        stopCatalog: true,
         routeShapes: false,
+        ownSignalHeads: true,
       };
     }
 
@@ -202,7 +186,7 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
     this.driver.setCamera(config.initialCamera, config.initialScene.viewport.framingInsets, 0);
     this.driver.setInteraction(config.initialScene.interaction);
     this.driver.setVisible(config.initialScene.profile.visibility === 'visible');
-    this.applyContext(this.scene.context);
+    this.drawScene(this.scene);
 
     this.unsubs.push(
       this.driver.onFrame(() => {
@@ -263,8 +247,11 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
       closeUpVehicleQuads: false,
       tiltLevels: ['flat', 'tilted'],
       persistentOfflineBasemap: true,
-      stopCatalog: false,
+      // Its driver draws the city's stops from the app's place list, in the page (platform.ts hands it over; gl-scene-feed.ts): the
+      // host sends only the open place's sides (contract §17).
+      stopCatalog: true,
       routeShapes: false,
+      ownSignalHeads: true, // the GL backend's signal layer draws them from the signal bundles (backends/gl-js/gl-scene.ts)
     };
   }
 
@@ -318,7 +305,7 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
     if (replace.profile && previous.profile.visibility !== replace.profile.visibility) {
       this.driver.setVisible(replace.profile.visibility === 'visible');
     }
-    if (replace.context) this.applyContext(replace.context, previous.context);
+    this.drawScene(this.scene, previous);
 
     if (contextChanged && this.pending && this.pending.contextEpoch !== nextEpoch) {
       this.driver.stopCamera();
@@ -391,7 +378,7 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
         this.commitPaths(check.staged, snapshot.fleet.tracks);
         this.revision = revision;
         this.scene = { ...snapshot, fleet: { tracks: snapshot.fleet.tracks } };
-        this.applyContext(snapshot.context, previous.context);
+        this.drawScene(this.scene, previous);
         if (!sameData(previous.interaction, snapshot.interaction)) this.driver.setInteraction(snapshot.interaction);
       }
     }
@@ -586,77 +573,13 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
     }
   }
 
-  private applyContext(next: TransitContext, previous?: TransitContext): void {
-    if (next.stops !== previous?.stops) this.applyStops(next.stops, previous === undefined);
-    if (!sameData(next.routes, previous?.routes)) {
-      this.driver.setSourceData('tpbus-routes', {
-        type: 'FeatureCollection',
-        features: next.routes.map(r => ({
-          type: 'Feature',
-          geometry: { type: 'LineString', coordinates: r.points.map(p => [p[0], p[1]]) },
-          properties: {
-            id: r.id,
-            routeId: r.routeId,
-            direction: r.direction,
-            approximate: r.approximate,
-            branch: r.branch,
-            opacity: r.opacity,
-          },
-        })),
-      });
-    }
-  }
-
-  private applyStops(stops: readonly StopPresentation[], initialize: boolean): void {
-    const active: StopPresentation[] = [];
-    const emphasized = new Set<string>();
-    let count = 0,
-      baseChanged = initialize;
-    for (const stop of stops) {
-      if (!stop.routeOccurrence) {
-        if (!baseChanged && !sameBaseStop(stop, this.baseStops[count])) baseChanged = true;
-        count++;
-      }
-      if (stop.routeOccurrence || stop.role !== 'context' || stop.selected || stop.colorIndex !== undefined) {
-        active.push(stop);
-        if (!stop.routeOccurrence) emphasized.add(stop.locationId);
-      }
-    }
-
-    if (baseChanged || count !== this.baseStops.length) {
-      this.baseStops = stops.filter(s => !s.routeOccurrence);
-      this.driver.setSourceData('tpbus-stops', {
-        type: 'FeatureCollection',
-        features: this.baseStops.map(s => ({
-          type: 'Feature',
-          geometry: stopPoint(s),
-          properties: { ...baseStopProperties(s), role: 'context' },
-        })),
-      });
-    }
-    if (initialize || !sameData(active, this.activeStops)) {
-      this.activeStops = active;
-      this.driver.setSourceData('tpbus-stops-active', {
-        type: 'FeatureCollection',
-        features: active.map(s => ({
-          type: 'Feature',
-          geometry: stopPoint(s),
-          properties: {
-            ...baseStopProperties(s),
-            role: s.role,
-            colorIndex: s.colorIndex,
-            selected: s.selected,
-            bearingDeg: s.bearingDeg,
-            routeOccurrence: s.routeOccurrence,
-          },
-        })),
-      });
-    }
-    const ids = [...emphasized].sort();
-    if (initialize || !sameData(ids, this.emphasizedIds)) {
-      this.emphasizedIds = ids;
-      this.driver.setStopEmphasis(ids, ids.length > 0);
-    }
+  /** Hand the driver each drawn part of the scene that changed since `previous` (all of them without one). */
+  private drawScene(next: SceneSnapshot, previous?: SceneSnapshot): void {
+    if (next.basemap !== previous?.basemap) this.driver.setBasemap(next.basemap);
+    if (next.profile !== previous?.profile) this.driver.setProfile(next.profile);
+    if (next.viewport !== previous?.viewport) this.driver.setViewport(next.viewport);
+    if (next.context !== previous?.context) this.driver.drawContext(next.context);
+    if (next.location !== previous?.location) this.driver.setLocation(next.location);
   }
 
   private resolveTarget(command: CameraCommand): CameraAxes {

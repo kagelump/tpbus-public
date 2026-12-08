@@ -1,4 +1,4 @@
-// Issue #10 keyboard-only journey (restored for #138 / #385 against the current ⋯ menu entry points):
+// Issue #10 keyboard-only journey (restored against the current ⋯ menu entry points):
 // search → boarding side → arrivals → route → stop → save a favourite → ✕ → ⋯ 收藏站牌 → reopen → ⋯ menu
 // (Escape, About, language) → ◎ with a failing location → 320 px / 200% reflow, in Traditional Chinese and
 // English. Also checks the focused row surviving the 10-second rerender, the handle's keyboard detents and

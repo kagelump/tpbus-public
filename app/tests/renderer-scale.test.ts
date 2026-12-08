@@ -2,7 +2,8 @@
 // through RendererMapHost → ScenePresenter → NativeRendererClient as main.ts drives a native renderer, and BridgeMeter counts the real
 // messages handed to the transport: UTF-8 bytes and commits by channel, unchanged channels, catalog sides, and the host's citywide walks.
 // The same interactions run on the gl kind too (GlJsRenderer on an in-memory driver, step 3.6c): no bridge there, so only the host's
-// walks and the JS time are measured (the report prints them: each stop action hands GlJsRenderer the whole inline catalog).
+// walks and the JS time are measured (the report prints them). GlJsRenderer reports `stopCatalog` (the app's place list is its catalog,
+// in the page), so its stop actions build only the open place's sides, as a native renderer's do.
 //
 // - `it` asserts what the contract already promises (§17: no stop catalog on the bridge with `stopCatalog`; one context transaction
 //   per stop open, switch or close).
@@ -162,6 +163,26 @@ async function drive(city: ScaleCity, caps: { stopCatalog: boolean; routeShapes:
   });
   await step('stop close (after route)', close);
 
+  // A ride on the longest route (the ride-ahead resend of §19's baseline): the route lines hide, then the ride-ahead line is redrawn
+  // every `aheadStepM` of progress. Each redraw resends the route's stops and callouts unchanged. Ends with the route closed, as before.
+  const longest = city.routes.reduce((a, b) => (b.stops.length > a.stops.length ? b : a));
+  const rideLine = (from: number) => longest.points.slice(from, from + 12).map(p => [p[0], p[1]] as const);
+  await step('ride route open (longest)', () => {
+    host.setRouteMode(true);
+    host.setRoute(city.routeInput(longest, 0));
+  });
+  await step('ride start', () => {
+    host.hideLayers(['rt-line']);
+    host.setRideAhead(rideLine(0));
+  });
+  await step('ride-ahead step', () => host.setRideAhead(rideLine(1)));
+  await step('ride end', () => {
+    host.setRideAhead(null);
+    host.hideLayers(['rt-line'], false);
+    host.setRoute(null);
+    host.setRouteMode(false);
+  });
+
   const now = 1_800_000_000_000;
   const fleet = (t: number): VehicleTrack[] =>
     city.routes.slice(0, 40).flatMap((r, i) => {
@@ -307,7 +328,7 @@ describe('renderer bridge at production scale', () => {
     restore = stubBrowser();
     native = await drive(city, { stopCatalog: true, routeShapes: true });
     inline = await drive(city, { stopCatalog: false, routeShapes: false });
-    gl = await drive(city, { stopCatalog: false, routeShapes: false }, 'gl');
+    gl = await drive(city, { stopCatalog: true, routeShapes: false }, 'gl'); // GlJsRenderer's own caps (it reports them; these go unused)
     if (process.env.RENDERER_SCALE_REPORT) report([native, inline, gl]);
   }, 90_000);
   afterAll(() => restore());
@@ -358,37 +379,51 @@ describe('renderer bridge at production scale', () => {
       expect(missing).toEqual([]);
     });
 
+    // Deferred by step 3.8 (decided 2026-12-09: no protocol change now). What fails this on the stop actions is only the empty
+    // `routes: []` resent as `[]`, which both native renderers compare as equal and skip writing (0 bytes of source work). Measured in
+    // bytes, only a route open or close, a ride and the route view's next-bus line carry unchanged parts: those are held by the
+    // 'ride-ahead step' ceiling below. Reopen the split (§19 C1-C3) on the thresholds in the migration plan's 3.8 row.
     // Baseline: every stop open, switch and close resends the empty `routes`; a route open or close resends the same highlights. Needs the
     // per-part context of contract §19 C1–C3 (pending ratification): the v1 wire replaces the context whole.
-    it.fails('#272: sends no channel the renderer already holds (dirty channels, not the whole context)', () => {
+    it.fails('sends no channel the renderer already holds (dirty channels, not the whole context)', () => {
       const same = measured(ACTIONS).filter(x => x.unchangedEmissions > 0);
       expect(same.map(x => [x.label, x.unchangedEmissions])).toEqual([]);
     });
 
+    // Step 3.8's byte ceiling (the wire stays whole, §19's split deferred): a ride-ahead step resends the route's stops and callouts
+    // unchanged, about 17.9 KiB on the longest fixture route today, every ~6-9 s. 24 KiB is a margin above that, so a
+    // regression (a new unchanged part, a fatter occurrence) trips it; the reopen line is about 30 KiB every 10 s.
+    it('step 3.8: a ride-ahead step resends at most 24 KiB of unchanged context parts, on the longest route', () => {
+      const step = native.m['ride-ahead step']!;
+      expect(step.contextCommits).toBe(1);
+      expect(step.unchangedBytes).toBeGreaterThan(0);
+      expect(step.unchangedBytes).toBeLessThanOrEqual(24 * KIB);
+    });
+
     // Met (was two walks of every place in the city per stop open, one per side switch or close): the host indexes the places
     // by location id when they change and builds a selection from the index.
-    it("#272: builds a stop selection from the open place, without walking the city's place list", () => {
+    it("builds a stop selection from the open place, without walking the city's place list", () => {
       const walks = measured(SELECTION).filter(x => (x.counters.placesScanned ?? 0) > 0);
       expect(walks.map(x => [x.label, x.counters.placesScanned])).toEqual([]);
     });
 
     // Met (was 2 context transactions, 5 updates, per route open and per route close: setRouteMode's epoch advance and basemap
     // update flushed the context before setRoute changed it again). State parts now join the task's pending context transaction.
-    it('#272: commits the context once per route open or close', () => {
+    it('commits the context once per route open or close', () => {
       const over = measured(ROUTE_ACTIONS).filter(x => x.contextCommits > 1);
       expect(over.map(x => [x.label, x.contextCommits])).toEqual([]);
     });
 
-    it('#272: sends each route open or close, with its interaction policy and basemap, as one transaction', () => {
+    it('sends each route open or close, with its interaction policy and basemap, as one transaction', () => {
       expect(ROUTE_ACTIONS.map(k => [k, native.m[k]!.updates])).toEqual(ROUTE_ACTIONS.map(k => [k, 1]));
     });
 
-    it('#272: keeps every stop open, switch and close under 8 KiB on the bridge, with no catalog side', () => {
+    it('keeps every stop open, switch and close under 8 KiB on the bridge, with no catalog side', () => {
       const over = STOP_ACTIONS.map(k => native.m[k]!).filter(x => x.bytes > 8 * KIB || x.catalogSides > 0);
       expect(over.map(x => [x.label, x.bytes, x.catalogSides])).toEqual([]);
     });
 
-    it('#272: walks the place list only when the places change, never on a stop, route or language action', () => {
+    it('walks the place list only when the places change, never on a stop, route or language action', () => {
       const walks = Object.values(native.m).filter(x => x.label !== 'launch' && (x.counters.placesScanned ?? 0) > 0);
       expect(walks.map(x => [x.label, x.counters.placesScanned])).toEqual([]);
       expect(native.m['launch']!.counters.placeIndexBuilds).toBeGreaterThan(0);
@@ -409,12 +444,12 @@ describe('renderer bridge at production scale', () => {
       expect(ACTIONS.filter(k => !gl.m[k])).toEqual([]);
     });
 
-    // GlJsRenderer has no stop catalog of its own (stopCatalog false): each stop action walks the place list for the inline catalog, as
-    // the inline baseline does. What that costs GL is the report's JS time; reading the bundled catalog in the renderer is the remedy if
-    // it is too slow on a device.
-    it('builds the inline catalog as the inline baseline does: the same walks, on the same interactions', () => {
+    // GlJsRenderer draws the city's stops from the app's place list (`stopCatalog`): a stop action builds the open place's sides from the
+    // index, without walking the place list, as with a native catalog.
+    it('walks the place list as the native catalog does: only when the places change, never on a stop or route action', () => {
       const walks = (r: Run) => ACTIONS.map(k => [k, r.m[k]!.counters.placeStopBuilds ?? 0, r.m[k]!.counters.placesScanned ?? 0]);
-      expect(walks(gl)).toEqual(walks(inline));
+      expect(walks(gl)).toEqual(walks(native));
+      expect(ACTIONS.filter(k => gl.m[k]!.counters.placeStopBuilds)).toEqual([]);
     });
   });
 });

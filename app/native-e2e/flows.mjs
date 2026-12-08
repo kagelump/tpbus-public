@@ -25,7 +25,7 @@ export const ROUTE_22_TO_HSNU = [
 ];
 /**
  * What the gate runs on: an OS and the map renderer the build uses. `all` runs the shipped pair (iOS native, Android GL JS);
- * `android-native` is Android with the native renderer (#242), switched on at build time only until it ships.
+ * `android-native` is Android with the native renderer, switched on at build time only until it ships.
  * Flows declare OSes (`platforms`); `known` and `unsupported` may name a target, which wins over its OS.
  */
 export const TARGETS = {
@@ -236,7 +236,7 @@ export const FLOWS = [
     permissions: { location: 'granted' },
     at: XINYI_DUNHUA,
   },
-  // ---- on the replay build (#270, #426): the live data path and the OTA check, against the runner's replay server (lib/replay.mjs) ----
+  // ---- on the replay build: the live data path and the OTA check, against the runner's replay server (lib/replay.mjs) ----
   {
     name: 'dataset-refresh',
     file: 'dataset-refresh.yaml',
@@ -287,8 +287,7 @@ export const FLOWS = [
       'dataset-kept.yaml',
       'dataset-interrupted.yaml',
     ],
-    covers:
-      'a download cut off mid-file: the last good dataset stays in use, and the home sheet says the stop data could not be updated (#453)',
+    covers: 'a download cut off mid-file: the last good dataset stays in use, and the home sheet says the stop data could not be updated',
     platforms: ['ios', 'android'],
     permissions: { location: 'granted' },
     at: XINYI_DUNHUA,
@@ -306,7 +305,7 @@ export const FLOWS = [
       'ota-rejected.yaml',
     ],
     covers:
-      "a newer OTA bundle that needs a newer native binary: never downloaded, the running version kept across a restart, the home sheet's app-update note, which Later puts away (#426; ota-applied is its positive control: same key, host and manifest)",
+      "a newer OTA bundle that needs a newer native binary: never downloaded, the running version kept across a restart, the home sheet's app-update note, which Later puts away (ota-applied is its positive control: same key, host and manifest)",
     platforms: ['ios', 'android'],
     permissions: { location: 'granted' },
     at: XINYI_DUNHUA,

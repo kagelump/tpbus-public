@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 import WidgetKit
 
-// The journey's Live Activity (#343, design review v2): the same drawing as the app's journey bar. The get-off stop, the stops left in
+// The journey's Live Activity (design review v2): the same drawing as the app's journey bar. The get-off stop, the stops left in
 // large type (the same number on every surface), a stop line with the bus carrying the route number, and the next stop with the rough
 // minutes small beside it. Words only where the drawing can't say it; VoiceOver reads the whole line as one sentence
 // (RideLiveActivityCopy.label).

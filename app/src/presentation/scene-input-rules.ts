@@ -6,7 +6,7 @@ import type { Place } from '../core/types';
 import { indexPlaces, type PlaceScanCounters } from './context-channels';
 import type { SceneCatalog, SceneMarks, SceneSides } from './scene-channels';
 
-/** The catalog for a place list: indexes it (one counted walk of the city), so a tap never walks it (#272). */
+/** The catalog for a place list: indexes it (one counted walk of the city), so a tap never walks it. */
 export function sceneCatalog(places: readonly Place[], weightOf: (p: Place) => number, counters: PlaceScanCounters): SceneCatalog {
   return { places, placeIndexByLoc: indexPlaces(places, counters), weightOf };
 }

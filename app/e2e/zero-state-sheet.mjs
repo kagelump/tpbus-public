@@ -1,4 +1,4 @@
-// Zero-state sheet (#328) on the fixture: launch with a location lands on the map with the sheet at peek, ranked from you; swiping the
+// Zero-state sheet on the fixture: launch with a location lands on the map with the sheet at peek, ranked from you; swiping the
 // carousel to a card whose stop is in view leaves the map alone, and to one under the sheet or off-screen brings that stop into the open
 // band; the map is the sheet's context: a pan of your own (150 m or more) ranks it from the map centre, the carousel's own pans never
 // do, and ◎ ranks from you again; the sheet's heights and tabs work, and Back lowers a raised sheet.

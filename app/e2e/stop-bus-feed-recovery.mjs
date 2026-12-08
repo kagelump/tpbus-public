@@ -1,4 +1,4 @@
-// #385: the live bus position feed fails and recovers while a stop is open (main.ts BUS_FEEDS.tpe → BusFeedPoller → predictor).
+// The live bus position feed fails and recovers while a stop is open (main.ts BUS_FEEDS.tpe → BusFeedPoller → predictor).
 // With live buses on, Taipei's GetBusData first fails: the poller reports it (console warning), backs off instead of hammering the
 // feed, and the stop's arrivals (a separate feed) keep working with no page error. When the feed comes back the next poll ingests it:
 // the bus reaches the predictor and the stop is still open on the same side. New Taipei's feed is served empty throughout.

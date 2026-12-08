@@ -115,8 +115,8 @@ jobs:
           if-no-files-found: ignore
 
   flows-gl:
-    # The product flows that pass on the gl map backend (GlJsRenderer behind the renderer host, step 3.6c) before it draws the scene
-    # (step 3.6b): they keep the new host booting and its camera working through the director. The list grows with the drawing.
+    # The product flows that pass on the gl map backend (GlJsRenderer behind the renderer host, step 3.6c, drawing the scene, step 3.6b):
+    # the new host booting, its camera through the director, the route view's drawing and a style rebuild. The list grows with the cutover.
     name: browser flows on the gl renderer
     if: github.event_name != 'pull_request' # postsubmit only
     runs-on: ubuntu-latest
@@ -134,7 +134,7 @@ jobs:
       - run: |
           echo "CHROME=$(command -v google-chrome)" >> "$GITHUB_ENV"
           google-chrome --version
-      - run: node e2e/run.mjs smoke,stop-reveal,route-camera,route-detents,stop-route-back,back-restore,nearby-journey --renderer=gl --retries=1
+      - run: node e2e/run.mjs smoke,stop-reveal,route-camera,route-detents,stop-route-back,back-restore,nearby-journey,route-map-sync,style-rebuild --renderer=gl --retries=1
         working-directory: app
       - name: flow summary
         if: always()

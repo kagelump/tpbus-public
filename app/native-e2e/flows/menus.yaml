@@ -1,4 +1,4 @@
-# The ⋯ menu's screens (#333 step 4 moves them): change the map colours (a style rebuild on the native map; the map must be drawn
+# The ⋯ menu's screens: change the map colours (a style rebuild on the native map; the map must be drawn
 # again in the new colours), switch the language to Chinese and back, and open About.
 appId: org.hinoka.tpbus
 name: menus

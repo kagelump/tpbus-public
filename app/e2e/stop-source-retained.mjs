@@ -1,7 +1,7 @@
 // Stop selection, GPS, language, close and a style rebuild leave the stop catalog where it is: no stop or route data is sent again.
-// Renderer-neutral (#391) except where marked: it reaches the map through window.__tpbus.view (ui/view-hook.ts), not AppMap. The source
+// Renderer-neutral except where marked: it reaches the map through window.__tpbus.view (ui/view-hook.ts), not AppMap. The source
 // writes, paint state and the lost WebGL context are counted on the GL JS map (`view.gl`, its `stops` and `route*` sources): a GL JS
-// backend keeps those ids, or #241 ports these checks.
+// backend keeps those ids, or a later step ports these checks.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -53,7 +53,7 @@ try {
     }
     return (await s.getData()).features.length;
   });
-  // Taipei alone has about 5,400 sides (the public repo's Taipei-only seed, #543); both cities about 12,000
+  // Taipei alone has about 5,400 sides (the public repo's Taipei-only seed); both cities about 12,000
   assert.ok(sides > 5000, `the browser loads the city catalog (${sides} sides)`);
 
   const dot = await page.evaluate(() => {

@@ -1,8 +1,8 @@
 # Active Journey: journey, follow view, reminder and location
 
-> **Status: approved by the owner 2026-12-04 (#342); proposed 2026-12-02 and revised the same day for owner decisions D1, D2 and D9 (#395) and the requirements of #367 and #375. Not yet approved.** Part of the [architecture plan](README.md). It models Hero CUJ #2 ([product north star](../../../docs/product-north-star.md)) with the owners named in [renderer contract §2 and §5](../renderer-contract.md#2-ownership-and-dependency-boundaries). It does **not** change the native reminder runtime, the C matcher or the wire contract v1 of [ride-reminder-design.md](../ride-reminder-design.md). Those are gated on physical-device validation (#235).
+> **Status: approved by the owner 2026-12-04; proposed 2026-12-02 and revised the same day for owner decisions D1, D2 and D9 and the requirements of headless sessions and one location owner. Not yet approved.** Part of the [architecture plan](README.md). It models Hero CUJ #2 ([product north star](../../../docs/product-north-star.md)) with the owners named in [renderer contract §2 and §5](../renderer-contract.md#2-ownership-and-dependency-boundaries). It does **not** change the native reminder runtime, the C matcher or the wire contract v1 of [ride-reminder-design.md](../ride-reminder-design.md). Those are gated on physical-device validation.
 >
-> The location boundary in [Location](#location-the-boundary-agreed-for-384-with-375) is the concrete interface #384 asked to agree before the ride code moves. The owner agreed it on 2026-12-04, with update frequency and foreground/background needs added.
+> The location boundary in [Location](#location-the-boundary) is the concrete interface the ride work asked to agree before the ride code moves. The owner agreed it on 2026-12-04, with update frequency and foreground/background needs added.
 
 ## Today: two journeys that do not know about each other
 
@@ -38,7 +38,7 @@ Where they collide:
 
 ## Owner decisions this design follows (2026-12-04)
 
-| Decision (#395) | What it means here |
+| Decision | What it means here |
 | --- | --- |
 | **D1.** Watching, tapping or following a bus is a camera and browsing mode, not a journey start or boarding evidence. Arrival tracking and an active trip are distinct; sharing services does not merge their lifecycles. | Three lifecycles below, with no shared state. The earlier `watching` phase and the `follow` field inside `JourneyState` are gone. |
 | **D2.** Freshness thresholds are purpose-specific and owned in one place. Rider GPS, the predicted bus position and optional motion evidence may be blended; modestly stale bus GPS stays useful when corroborated. Get-off alerts lean early rather than late, without false alerts or wrong-route matches. Exact numbers come from tuning, not from this decision. | The fixed-priority estimator (bus, then reminder, then device) is replaced by an evidence-based one with per-purpose freshness ([Estimator](#the-rider-estimate-evidence-not-a-fixed-order)). The native matcher stays the authority for the alert. |
@@ -71,7 +71,7 @@ FollowView (pure, browsing) ─► CameraIntent ─► CameraDirector         (s
 
 ### Ports
 
-`LocationService` is specified in [Location](#location-the-boundary-agreed-for-384-with-375). The reminder port is today's bridge:
+`LocationService` is specified in [Location](#location-the-boundary). The reminder port is today's bridge:
 
 ```ts
 // ports/reminder.ts: today's RideReminderBridge, unchanged (wire v1), renamed at the type level only.
@@ -137,9 +137,9 @@ export interface CandidateWatch {
 }
 ```
 
-- The candidate service computes the list from the catalog, arrivals and the rider's distance to each boarding stop. It holds **one** subscription per stop and route across every candidate and every screen: an arrival board embedded in the planner and the journey's own watch of the same stop share it (#367).
+- The candidate service computes the list from the catalog, arrivals and the rider's distance to each boarding stop. It holds **one** subscription per stop and route across every candidate and every screen: an arrival board embedded in the planner and the journey's own watch of the same stop share it.
 - Committing to a candidate (the rider says so, or the reminder's matcher confirms the route) makes it the `trip`. The other candidates are retired, not deleted, so a missed bus can fall back to the next one.
-- Ranking and replanning algorithms are #366/#370/#371. This design fixes only the shape and the lifecycle.
+- Ranking and replanning algorithms are separate work. This design fixes only the shape and the lifecycle.
 
 ### The rider estimate: evidence, not a fixed order
 
@@ -166,10 +166,10 @@ export function estimateRider(i: {
 ```
 
 - **One owner for thresholds.** `core/freshness.ts` holds every age limit by purpose: the banner, the grey bus, the estimate for display, the estimate for an alert, the Live Activity, the you-dot, the saved fix. The values in [Today](#today-two-journeys-that-do-not-know-about-each-other) become its starting table. Changing one is a reviewed change to one file, with replay evidence.
-- **Corroboration, not priority.** Bus GPS within its display freshness counts alone. Bus GPS that is older, up to a separate corroborated limit, counts only when an *independent* source (the rider's GPS on the route, or the matcher) agrees with it within a tolerance. Evidence derived from another piece (`derivedFrom`) never corroborates it (#375).
+- **Corroboration, not priority.** Bus GPS within its display freshness counts alone. Bus GPS that is older, up to a separate corroborated limit, counts only when an *independent* source (the rider's GPS on the route, or the matcher) agrees with it within a tolerance. Evidence derived from another piece (`derivedFrom`) never corroborates it.
 - **No estimate without a reason to think the rider is aboard.** With `boarding: 'unknown'` and no established matcher match, the estimate is `none`. A walking rider is never snapped to a passing bus.
 - **Measured and inferred stay apart.** The raw `DeviceFix` stays in `LocationService`. The predicted bus position stays in the fleet service. Only the inferred rider progress lives here.
-- **Alerts lean early, and native decides them.** The `alert` purpose uses tighter freshness and asks for higher confidence. It informs the page's own copy ("get ready"); it never raises the get-off alert. The native runtime and the C matcher remain the authority for the alert (#235), and any change to their timing is evidence-driven ([ride-reminder-design.md](../ride-reminder-design.md)).
+- **Alerts lean early, and native decides them.** The `alert` purpose uses tighter freshness and asks for higher confidence. It informs the page's own copy ("get ready"); it never raises the get-off alert. The native runtime and the C matcher remain the authority for the alert, and any change to their timing is evidence-driven ([ride-reminder-design.md](../ride-reminder-design.md)).
 - It never invents a position. Its output feeds the banner model (`core/ride-banner.ts`), the renderer's `LocationPresentation` (which can finally use `ridingConfident` and `estimatedJourney`), and the journey bar.
 
 ### The follow view (browsing)
@@ -189,7 +189,7 @@ export function stepFollowView(s: FollowViewState, input: { bus: BusSample | nul
   { state: FollowViewState; camera?: CameraIntent };
 ```
 
-Only the native leg model is kept: `planSmartLeg` plus framing watches. The GL JS per-frame path (`smartRideCamera`, `smartRideViewport`) is already deprecated and goes with #241. On GL JS, the backend answers watches the same way native does. The follow view ticks on its own `Scheduler` (1 s while following), not the renderer's, and it may keep depending on the renderer's framing verdicts: a disposable renderer may interrupt a camera mode, never a journey.
+Only the native leg model is kept: `planSmartLeg` plus framing watches. The GL JS per-frame path (`smartRideCamera`, `smartRideViewport`) is already deprecated and goes with the GL JS retirement. On GL JS, the backend answers watches the same way native does. The follow view ticks on its own `Scheduler` (1 s while following), not the renderer's, and it may keep depending on the renderer's framing verdicts: a disposable renderer may interrupt a camera mode, never a journey.
 
 ### `services/journey`: the runtime
 
@@ -209,17 +209,17 @@ The runtime:
 - ticks on its own `Scheduler` while a journey is active, and not at all while idle;
 - runs the effects; `demand` effects set the shared subscriptions, never per-screen pollers;
 - writes `MapIntent.journey` (ride-ahead, destination) and the journey mode into `MapIntent.location`;
-- exposes read-only projections that need no map, no WebView view and no DOM, for the journey bar, a widget, a Live Activity mirror or a test (#367). A second projection consumer can attach and detach without touching the journey.
+- exposes read-only projections that need no map, no WebView view and no DOM, for the journey bar, a widget, a Live Activity mirror or a test. A second projection consumer can attach and detach without touching the journey.
 
 ### The reminder, split three ways
 
 | Piece | Where | From |
 | --- | --- | --- |
 | `ReminderSession` (non-DOM): connect, reconcile on start/visibility/pageshow/`sessionOpened`, receive with the revision and generation guards, start/stop/update | `services/journey/reminder-session.ts` | `RideReminderUi.connect`, `reconcile`, `receive` |
-| `planReminder(detail, direction, occurrence, evidence, caps)`: draft, service choice or reason; the eligibility logic of `openStart` without the DOM or the network | `core/journey/plan-reminder.ts` | `RideReminderUi.openStart`; also serves #233 and `scripts/audit-ride-reminders.mjs` |
+| `planReminder(detail, direction, occurrence, evidence, caps)`: draft, service choice or reason; the eligibility logic of `openStart` without the DOM or the network | `core/journey/plan-reminder.ts` | `RideReminderUi.openStart`; also serves the device validation and `scripts/audit-ride-reminders.mjs` |
 | Service-order evidence fetch and cache | `services/ride-service-orders.ts` over `Http` and `KvStore` | `ui/ride-service-orders.ts` |
 | Start dialog, indicator, route-row affordance | `features/journey/reminder-ui.ts` (DOM only) | the rest of `RideReminderUi` |
-| Simulated runtime: `ReminderRuntime` on the TypeScript reference matcher with the native shells' decisions | `core/ride-reminder-sim.ts` today (#390), moving to `sim/` with Phase 0 | `fixtureRideReminder()` with `?ridesim`; its scenario `tests/fixtures/ride-reminder-sequence.json` is the acceptance test the headless controller must pass |
+| Simulated runtime: `ReminderRuntime` on the TypeScript reference matcher with the native shells' decisions | `core/ride-reminder-sim.ts` today, moving to `sim/` with Phase 0 | `fixtureRideReminder()` with `?ridesim`; its scenario `tests/fixtures/ride-reminder-sequence.json` is the acceptance test the headless controller must pass |
 
 ### Measurement: the three lifecycles and the reminder
 
@@ -236,9 +236,9 @@ A silent replacement (a new reminder session naming the old one) is one `reminde
 
 The runtime pieces also report to `Observability`: a failed reminder as `reminder_failed` with its cause (`REMINDER_CAUSE`, which maps every `RideReason`), a refused bridge operation once each, and location `problem` transitions as `location_failed`. No position, route, stop or bus id leaves the device.
 
-## Location: the boundary (agreed for #384, with #375)
+## Location: the boundary
 
-This is the interface #384 asked to agree before the ride code moves. The owner agreed it on 2026-12-04, adding update frequency and foreground/background needs to each lease. It follows #375: one logical owner of device location, multiplexed by consumer needs, with measured, inferred and camera positions kept apart.
+This is the interface the ride work asked to agree before the ride code moves. The owner agreed it on 2026-12-04, adding update frequency and foreground/background needs to each lease. It follows the location-owner decision: one logical owner of device location, multiplexed by consumer needs, with measured, inferred and camera positions kept apart.
 
 ```ts
 // ports/location.ts
@@ -276,9 +276,9 @@ Rules:
 
 1. **One logical owner per layer.**
    - In the page, `services/location` (wrapping today's `LocationTracker`) is the only code that calls `watchLocation`, `navigator.geolocation` or the `TPBusLocation` plugin.
-   - On native, the process-scoped device adapters (`LocationService.swift`; `LocationService.kt` over `LocationLeases`, #389) already multiplex leases: the page's watch, the renderer's you-dot and the reminder runtime each hold one.
+   - On native, the process-scoped device adapters (`LocationService.swift`; `LocationService.kt` over `LocationLeases`) already multiplex leases: the page's watch, the renderer's you-dot and the reminder runtime each hold one.
    - These are layers, not competing authorities. The native leases serve consumers that must run without the page (the reminder in the background, the renderer's dot). The page reconciles with native state on resume.
-2. **Consumers lease and read; they never watch.** A consumer states its purpose, accuracy, age limit, update frequency and foreground/background need, and reads `state`. Two consumers with different needs get one watch at the stricter need, and one leaving relaxes it (the multi-consumer tests from #389 are the regression suite):
+2. **Consumers lease and read; they never watch.** A consumer states its purpose, accuracy, age limit, update frequency and foreground/background need, and reads `state`. Two consumers with different needs get one watch at the stricter need, and one leaving relaxes it (the multi-consumer tests from the location adapters are the regression suite):
    - **Frequency.** The watch runs at the shortest `intervalMs` among live leases. Each consumer is throttled to its own interval, as the native lease book already does (`LocationLeases.kt`: a fix is due at 80% of the client's interval).
    - **Foreground and background.** A `foreground` lease is suspended, not released, while the app is hidden, and resumes on visibility. A `background` lease keeps delivering while hidden. Only a native lease can do that, because the page does not run in the background. So in the page, `runs: 'background'` is a request the native layer serves (iOS `allowsBackgroundLocationUpdates`, the Android foreground service). It is allowed only for a running journey's get-off reminder, which is the one purpose that justifies background permission. Any other purpose asking for it is a programming error, rejected in development.
    - **Permission.** A background lease needs background permission ("Always" on iOS). Asking for it is the reminder's start flow (`openSettings`), never a side effect of leasing. A background lease without that permission degrades to foreground and sets `problem`.
@@ -286,18 +286,18 @@ Rules:
 4. **The get-off reminder keeps its native lease.** The native runtime's GPS-only lease stays the source of its fixes and works without the page. `ReminderSession` reads `location.state` only for page-side decisions, such as inferring the boarding stop (`inferredBoarding`).
 5. **The 3D heading follow belongs to the locate feature** (`features/location`), which leases `{ purpose: 'heading-follow', heading: true }`. It is not ride code.
 6. **Inferred positions and camera targets never enter `LocationState`.** The rider estimate lives in `JourneyState.position`; camera targets live in the camera director.
-7. **Future evidence is additive.** Motion and BLE boarding-side evidence (#53, #375) arrive as optional extra read-only stores from `services/location`. They need no new mandatory permissions, and their consumers are the estimator and the #53 detector, not features.
-8. **Order of work.** Migration step 1.4 (the location store over the tracker, with `userFix`/`youFix`/`userHeading`/`courseAt` as getters) lands **before** the ride extraction (steps 2.3–2.4). That is the #384 precondition.
+7. **Future evidence is additive.** Motion and BLE boarding-side evidence (#53) arrive as optional extra read-only stores from `services/location`. They need no new mandatory permissions, and their consumers are the estimator and the #53 detector, not features.
+8. **Order of work.** Migration step 1.4 (the location store over the tracker, with `userFix`/`youFix`/`userHeading`/`courseAt` as getters) lands **before** the ride extraction (steps 2.3–2.4). That is the ride precondition.
 
 Step 1.4 landed this as `ports/location.ts` and `services/location.ts` (`PageLocationService` over `LocationTracker`). Its additive deviations (`prompt` and `fallbackMaxAgeMs` on `request`, a `lease` that only records the need, a `start()` for the composition root, `permission` without `prompt`) are listed in [migration-plan.md](migration-plan.md) step 1.4; throttling, suspension and the stop on the last release come when the first consumer leases.
 
-What this leaves for #375's follow-up, not for the refactor: the fusion algorithm, the sensor integrations and field validation.
+What this leaves for the location owner's follow-up, not for the refactor: the fusion algorithm, the sensor integrations and field validation.
 
 Each consumer reads the stream as follows:
 
 | Consumer | Lease | Frequency | Runs | Reads |
 | --- | --- | --- | --- | --- |
-| you-dot and cone | `you-dot`, fine | about 1 s | foreground | `features/location` → `MapIntent.location` (native draws from its own lease and gets only the journey mode, as today, #315) |
+| you-dot and cone | `you-dot`, fine | about 1 s | foreground | `features/location` → `MapIntent.location` (native draws from its own lease and gets only the journey mode, as today) |
 | launch centring, ◎ cycle, nearby | `locate`, `nearby` | one-shot, then a few seconds | foreground | `features/location` |
 | 3D heading follow | `heading-follow` with heading | about 1 s, heading continuous | foreground | `features/location` |
 | zero-state ranking | none (reads only) | – | – | `features/home` subscribes; ranking origin rules unchanged |
@@ -328,9 +328,9 @@ With the pieces above, one vitest scenario can run a whole Active Journey at any
    - the phase sequence `planned → onboard → approaching → arrived`;
    - the alert fires after the preceding stop, and only once;
    - when bus GPS goes stale, the estimate keeps a corroborated value or drops its confidence; it never invents one (D2);
-   - an embedded arrival board and a second projection attach and detach without changing the journey (#367).
+   - an embedded arrival board and a second projection attach and detach without changing the journey.
 
-The same scenario runs in the browser with `?replay=…` for visual review ([testing-and-simulation.md](testing-and-simulation.md)). The reminder part already runs both ways today: `tests/ride-reminder-sim.test.ts` and the `ride-reminder-sequence` flow share one scenario (#390).
+The same scenario runs in the browser with `?replay=…` for visual review ([testing-and-simulation.md](testing-and-simulation.md)). The reminder part already runs both ways today: `tests/ride-reminder-sim.test.ts` and the `ride-reminder-sequence` flow share one scenario.
 
 ## What moves out of `main.ts`
 
@@ -341,7 +341,7 @@ The same scenario runs in the browser with `?replay=…` for visual review ([tes
 
 ## Constraints
 
-- Leave the native runtime, the C matcher and wire v1 alone (#235). The simulated runtime must not become a second source of truth in production; it is in dev builds only.
-- Keep #315's "send location only on a change of kind".
+- Leave the native runtime, the C matcher and wire v1 alone. The simulated runtime must not become a second source of truth in production; it is in dev builds only.
+- Keep the "send location only on a change of kind".
 - The `smart-follow`, `low-power-ride` and `ride-off-route` flows read `__tpbus.ride()` internals. Port them to `diagnostics.follow()` (and `diagnostics.journey()` where they read reminder state) in the same PR that moves the state.
 - Update `smart-follow-design.md`, `ride-reminder-design.md`, `low-power-ride-design.md`, `app/README.md` and `DESIGN.md` in the commits that change described behaviour (the first steps change none).

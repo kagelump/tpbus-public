@@ -82,6 +82,8 @@ export interface ViewHookHost {
   moveCamera?(m: DirectorMove): Promise<unknown>;
   /** The renderer host's framing insets, which it sends with each camera command (on gl the map's padding lags them between commands). */
   framing?(): { top: number; bottom: number; left: number; right: number };
+  /** The renderer host's own jump (its camera driver's): on gl its `map` is MapLibre's, whose direct jumps the host's camera does not see. */
+  jumpTo?(camera: Partial<Camera>): void;
   map: {
     jumpTo(o: CameraOptions, e?: unknown): unknown;
     easeTo(o: CameraOptions, e?: unknown): unknown;
@@ -290,7 +292,11 @@ export function installViewHook(host: ViewHookHost): ViewHook {
       await host.whenIdle(capMs);
     },
     whenBaseShown: async capMs => void (await host.whenBaseShown(capMs)),
-    jumpTo: (camera, opts) => void map.jumpTo(camera, opts?.user ? { originalEvent: { type: 'fixture' } } : undefined),
+    jumpTo: (camera, opts) => {
+      // A renderer host (it has framing) jumps through its own camera, so `camera()` follows; a gesture's jump goes to the map as input.
+      if (!opts?.user && host.framing && host.jumpTo) host.jumpTo(camera);
+      else map.jumpTo(camera, opts?.user ? { originalEvent: { type: 'fixture' } } : undefined);
+    },
     easeTo: (camera, durationMs) => void map.easeTo({ ...camera, duration: durationMs }),
     project: lonLat => {
       if (!map.project) throw new Error('this renderer has no projection in the page');

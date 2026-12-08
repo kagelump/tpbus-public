@@ -97,7 +97,7 @@ try {
     };
   }, IDS);
   console.log('?nooverlay drawn:', JSON.stringify(drawn), 'bus-label data:', labelData);
-  // Labels need glyphs, which `?fixture` takes from the bundled fonts only (no outside request): the public app repo has none (#543).
+  // Labels need glyphs, which `?fixture` takes from the bundled fonts only (no outside request): the public app repo has none.
   // There the labels cannot draw, so the flow checks that their layer is shown and their source holds the buses' labels.
   const fonts = fs.existsSync(new URL('../public/map/fonts', import.meta.url));
   if (!fonts) console.log('no bundled fonts in this checkout: bus-label checked by its data, not drawn');

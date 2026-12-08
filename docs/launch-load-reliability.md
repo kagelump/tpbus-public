@@ -33,9 +33,9 @@ Measured 2026-11-30 against `main` at `aac5059b`, from one vantage point (a home
 | Taipei ETA | `tcgbusfs.blob.core.windows.net/blobbus/GetEstimateTime.gz` | `data/providers.ts` via `EtaGate` | `data/poller.ts nextDelay`: ~65 s after the source clock, ≥ 20 s, 15–20 s if no clock moved, 2 s while a feed is pending; paused when hidden | 20 s (`data/gunzip.ts`); gate reuse 12 s, coalescing, shared backoff 10 s × 2ⁿ ≤ 5 min |
 | New Taipei ETA | `…/ntpcbus/GetEstimateTime.gz` | same, only for stops/routes New Taipei serves | same | same |
 | Bus GPS (each city) | `…/{blobbus,ntpcbus}/GetBusData.gz` | `data/busfeeds/poller.ts` (`main.ts startBusPoller`) | every 15 s per serving city while buses are shown; stops when hidden | 20 s; backoff 15 s × 2ⁿ ≤ 120 s |
-| Bus stop events (A2, route's city) | `…/{blobbus,ntpcbus}/GetBusEvent.gz` | `data/busfeeds/events.ts` (`StopEventFeed`, `features/follow` `FollowController.highlight`) | route view with a selected stop only, the route's city only, every 15 s (`A2_POLL_MS`) while a bus is within 3 stops or 1.5 km of the stop (held 60 s after); not while riding; stops when hidden (#248) | same as GPS |
+| Bus stop events (A2, route's city) | `…/{blobbus,ntpcbus}/GetBusEvent.gz` | `data/busfeeds/events.ts` (`StopEventFeed`, `features/follow` `FollowController.highlight`) | route view with a selected stop only, the route's city only, every 15 s (`A2_POLL_MS`) while a bus is within 3 stops or 1.5 km of the stop (held 60 s after); not while riding; stops when hidden | same as GPS |
 | Taipei static | `blobbus/GetStop.gz`, `GetStopLocation.gz`, `GetRoute.gz` | data worker `loadStatic` | IndexedDB index, 24 h TTL, stale-while-revalidate; failed refresh 1 min doubling ≤ 1 h; rejected refresh 6 h; seed on first launch | 2 min (`REFRESH_TIMEOUT_MS`) |
-| New Taipei static | `ntpcbus/GetRoute.gz`, `GetStop.gz` (since #282; the `tpbus.hinoka.org/ntpc` proxy serves older builds only) | `data/transit-feeds.ts`, `data/ntpc.ts` | with the static refresh | 2 min; 5xx/429 → retry hint 30 s |
+| New Taipei static | `ntpcbus/GetRoute.gz`, `GetStop.gz` (since the blob switch; the `tpbus.hinoka.org/ntpc` proxy serves older builds only) | `data/transit-feeds.ts`, `data/ntpc.ts` | with the static refresh | 2 min; 5xx/429 → retry hint 30 s |
 | OTA manifest | `tpbus.hinoka.org/ota/{channel}/manifest.json` (**Worker**) | `ota.ts` | per launch, at most every 6 h (`CHECK_EVERY_MS`) | 10 s |
 | Map tiles | `tiles.openfreemap.org/planet` (TileJSON, kept ≤ 2 days), `/planet/<release>/{z}/{x}/{y}.pbf`; sprites and Latin glyphs bundled, CJK drawn locally | GL JS through `tpbus-tile://` + IndexedDB (`data/tile-cache.ts`, ≤ 1200 tiles, LRU); iOS MapLibre Native uses its SDK cache | per view | in-app retry; an unreachable release refetches the index once |
 
@@ -144,7 +144,7 @@ module requests are excluded (in the native app they are local files).
   framing), and with buses on the whole-viewport fleet polls both cities.
 - **The static index was downloaded again on the warm launch.** Today's New Taipei refresh is rejected (M4), the 6 h "rejected" back-off
   lives only in the data worker's memory, and the kept index (the seed) is older than 24 h, so **every launch re-downloads the Taipei static
-  files (~1.75 MB)** until New Taipei's dataset is whole again or F1 (#282, which also persists the rejection time) lands. The proxy answers came from the HTTP cache (`max-age=86400`) on
+  files (~1.75 MB)** until New Taipei's dataset is whole again or F1 (which also persists the rejection time) lands. The proxy answers came from the HTTP cache (`max-age=86400`) on
   the warm launch, so the Worker was not called again. The model below assumes the normal one refresh a day.
 - Warm tiles were all served from IndexedDB because the warm run revisited the same views: treat the warm tile figure as a lower bound.
 - Cold first-render (`readyMs`): 3.5 s; warm: 3.1 s (desktop, fast network).
@@ -162,7 +162,7 @@ Inputs: feed_health (14 d), probe (10 min) and the session above. Source clock 5
 | Stop or route both cities serve (ETA) | 115 | 19.4 | 57 |
 | + live buses (or an open route), Taipei | +240 | +12.4 | 240 |
 | + live buses, both cities | +480 | +23.0 | 240 |
-| + stop events while a bus is near the selected stop, Taipei (route view, #248) | +240 | +6.2 | 0 (same tick as GPS) |
+| + stop events while a bus is near the selected stop, Taipei (route view) | +240 | +6.2 | 0 (same tick as GPS) |
 
 The stop-event row is from the default sizes (`tpeA2` 26.7 KB, `ntpcA2` 21.5 KB gz p50, ledger 2026-11-25 08–22 Taipei), not the M7
 inputs; New Taipei is ~5.2 MB/h. With `a2Share` 15 % of bus-on time, stop events add ~0.9 requests and ~0.02 MB per DAU per day to each
@@ -199,7 +199,7 @@ From [`app/scripts/load-assumptions.json`](../app/scripts/load-assumptions.json)
 | OTA checks | ≤ 1 per 6 h per launch | `CHECK_EVERY_MS` |
 | Other Worker requests per DAU | 0 | web app and the watch spike are not launch traffic |
 | Busiest hour share of a day | 15 % | commute peak |
-| Share of bus-on time polling stop events (`a2Share`) | 15 % | route view with a bus within 3 stops / 1.5 km of the selected stop: ~35 % of route-view time (10 min headway, 3–4 min approach), route view ~40 % of bus-on time (#248) |
+| Share of bus-on time polling stop events (`a2Share`) | 15 % | route view with a bus within 3 stops / 1.5 km of the selected stop: ~35 % of route-view time (10 min headway, 3–4 min approach), route view ~40 % of bus-on time |
 | HTTP overhead per response | 600 B (304: 400 B) | headers; uplink ignored |
 
 The client constants in the same file (`MIN_DELAY_MS`, `SOURCE_PERIOD_MS`, `UNCHANGED_RETRY_MS`, `REUSE_MS`, bus 15 s, `A2_POLL_MS`,
@@ -211,7 +211,7 @@ model is updated.
 | Provider | Terms | What matters for launch |
 | --- | --- | --- |
 | Taipei open data (`blobbus`) | [data.taipei/rule](https://data.taipei/rule): 政府資料開放授權條款 v1 (Open Government Data License, CC BY 4.0-compatible) | any use incl. commercial; **attribution mandatory**; no stated rate limit; the provider may stop all or part of a dataset; no accuracy or availability guarantee |
-| New Taipei open data (`data.ntpc.gov.tw`, `ntpcbus`) | The platform has **no terms page** (`/terms` was a 404 on 2026-11-30, FAQ empty; it now returns a soft-404 error page (HTTP 200) on 2026-12-03). The About and site state OGDL v1 for Taipei only and say the New Taipei terms are unconfirmed (#397) | **unconfirmed**: confirm with the operator (follow-up note); no stated rate limit; the stops dataset is truncated today |
+| New Taipei open data (`data.ntpc.gov.tw`, `ntpcbus`) | The platform has **no terms page** (`/terms` was a 404 on 2026-11-30, FAQ empty; it now returns a soft-404 error page (HTTP 200) on 2026-12-03). The About and site state OGDL v1 for Taipei only and say the New Taipei terms are unconfirmed | **unconfirmed**: confirm with the operator (follow-up note); no stated rate limit; the stops dataset is truncated today |
 | Cloudflare Workers | [limits](https://developers.cloudflare.com/workers/platform/limits/), [pricing](https://developers.cloudflare.com/workers/platform/pricing/) | Free: **100,000 requests/day per account** (reset 00:00 UTC), 10 ms CPU per request, 50 subrequests; over quota → error **1027** (route *fail closed*) or the Worker is bypassed (*fail open*, requests reach the Pages site). Paid: **$5/month minimum**, 10 M requests/month included then $0.30 per million, 30 M CPU-ms included then $0.02 per million CPU-ms; subrequests not billed. The limits page names no usage notification (only a spending limit) |
 | OpenFreeMap | [openfreemap.org](https://openfreemap.org/), [ToS](https://openfreemap.org/tos/) (updated 2026-11-24) | free, "no limits on the number of map views or requests"; **as-is, no SLA, may be discontinued at any time without notice** (announced on X/Bluesky when possible); attribution required (MapLibre shows it); no automated collection except user-started offline downloads ≤ 3,000 tiles / 50 MB, ≤ 4 parallel, unique User-Agent; fully self-hostable (MIT) |
 | TDX (tdx.transportdata.tw) | member quota | **not used by the app**; only `observatory/obs/backfill_a2.py` |
@@ -279,12 +279,12 @@ Read from code on 2026-11-30 (`app/src`); unit-tested where noted.
 | Worker CPU errors (1102) | Worker logs (C3) | stream or trim the upstream body; or move off the proxy (F1) | deploy |
 | Azure throttling (403/429/503) on the blob | feed_health `http_error`; probe | contact the city; consider the cached mirror (F3); the client honours retry hints | infra (F3) |
 | OpenFreeMap outage or release withdrawn | user reports; map blank beyond the tile cache | the app refetches the index once; wait or switch tiles (F5) | OTA (F5) |
-| OpenFreeMap shut down | their X/Bluesky announcement | switch to the fallback tile source (F5) | OTA for GL JS; check the native path (#240) |
+| OpenFreeMap shut down | their X/Bluesky announcement | switch to the fallback tile source (F5) | OTA for GL JS; check the native path |
 
 ## Residual risks
 
 - One vantage point: the ledger and probe see our connection, not mobile networks or other regions.
-- Session numbers come from desktop Chromium + GL JS; WKWebView and MapLibre Native (#240) cache differently; radio energy and real
+- Session numbers come from desktop Chromium + GL JS; WKWebView and MapLibre Native cache differently; radio energy and real
   cellular bytes are not measured (F7).
 - The model's usage assumptions are guesses until there is usage data; the 50k DAU numbers are an order of magnitude, not a forecast.
 - The city blobs have no stated rate limit or SLA, and our traffic at scale would be a visible share of their egress (F3).
@@ -292,11 +292,11 @@ Read from code on 2026-11-30 (`app/src`); unit-tested where noted.
 
 ## Follow-ups filed
 
-- **F1** #282: Read New Taipei static data from the `ntpcbus` blob instead of data.ntpc.gov.tw. This also covers persisting the 6 h refresh-rejection time, so launches stop re-downloading ~1.75 MB of Taipei static files (M6).
-- **F2** #291: Cloudflare plan, route fail modes and deploying the #18 Worker changes.
-- **F3** #292: Upstream load on the cities' Azure blob at scale (cached mirror, notify data owners).
-- **F4** #293: Bus GPS poll period vs the measured 5 s source cadence.
-- **F5** #294: OpenFreeMap fallback before launch (self-hosted or PMTiles on R2, OTA-switchable; contact OFM).
-- **F6** #295: Mobile data budget / low-data mode.
-- **F7** #296: Physical-device battery and data measurement.
-- #297: the About screen and site no longer claim "every 2 minutes, no data time" or an OGDL licence for New Taipei data.
+- **F1** Read New Taipei static data from the `ntpcbus` blob instead of data.ntpc.gov.tw. This also covers persisting the 6 h refresh-rejection time, so launches stop re-downloading ~1.75 MB of Taipei static files (M6).
+- **F2** Cloudflare plan, route fail modes and deploying the #18 Worker changes.
+- **F3** Upstream load on the cities' Azure blob at scale (cached mirror, notify data owners).
+- **F4** Bus GPS poll period vs the measured 5 s source cadence.
+- **F5** OpenFreeMap fallback before launch (self-hosted or PMTiles on R2, OTA-switchable; contact OFM).
+- **F6** Mobile data budget / low-data mode.
+- **F7** Physical-device battery and data measurement.
+- The About screen and site no longer claim "every 2 minutes, no data time" or an OGDL licence for New Taipei data.

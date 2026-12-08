@@ -1,4 +1,4 @@
-// Run through e2e/run.mjs under ?fixture with a simulated native bridge. Journey mode (#343): the bell in the route list, inline
+// Run through e2e/run.mjs under ?fixture with a simulated native bridge. Journey mode: the bell in the route list, inline
 // problems, the journey bar (End, Undo, a notification tap) and the Debug variants (bell on every row, bar at the bottom).
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
@@ -173,7 +173,7 @@ try {
       : null;
   });
   assert.ok(bellCenter, 'the bell fits and can be tapped inside a short route panel after selecting a stop');
-  assert.equal(await bell(2).locator('.sr-only').textContent(), 'Notify me before this stop · Original stop'); // a name as text (#449)
+  assert.equal(await bell(2).locator('.sr-only').textContent(), 'Notify me before this stop · Original stop'); // a name as text
   assert.equal(await bell(2).getAttribute('aria-pressed'), 'false');
   await sheet.locator('.rr-inline').getByText('Simulation:', { exact: false }).waitFor();
   // A permission failure shows under the stop with Settings; there is no dialog and no journey bar.

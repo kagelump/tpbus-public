@@ -2,23 +2,29 @@
 //  - `native`: the installed TPBusRenderer (iOS; Android only in builds with VITE_ANDROID_NATIVE_RENDERER=1) behind RendererMapHost,
 //    with no maplibre-gl loaded;
 //  - `gl`: GlJsRenderer over MapLibre (backends/gl-js/gl-map-driver.ts) behind the same host, the backend the GL JS cutover moves web
-//    and Android to. It draws little of the scene until step 3.6b;
+//    and Android to. It draws the scene with the GL drawing MapAdapter uses (backends/gl-js/gl-scene.ts, step 3.6b), and keeps that
+//    drawing's bus and signal layers as its own until the fleet and signals move to the contract's tracks;
 //  - `gl-legacy`: MapAdapter, the GL JS map web, Android and the browser flows run today, until step 3.7 deletes it.
 // The default is what ran before the flag: native where a native renderer is installed, else gl-legacy. `?map=`, then the Debug tab's
 // choice (local storage), then VITE_MAP_BACKEND pick another; a perf build forcing GL (VITE_PERF_MAP) and a page reloaded after the native
 // renderer failed run gl-legacy. `native` asked for where none is installed runs the default.
 import { Capacitor } from '@capacitor/core';
 import type { Camera } from '../core/scene';
+import type { Place } from '../core/types';
 import type { ViewThemes } from '../core/theme';
 import { realNow } from '../perf-clock';
+import { perfFlag } from '../perf';
 import { RendererMapHost, type HostRenderer, type RecoveryPolicy } from '../renderer-host/renderer-map-host';
 import { NativeAndroidRenderer } from '../renderers/native-android-renderer';
 import { NativeIOSRenderer } from '../renderers/native-ios-renderer';
 import { GlJsRenderer } from '../renderers/gl-js-renderer';
 import { effectiveLabelsAvoidBusPaths, onNativeExperimentsChange } from '../renderers/native-experiments';
 import { MapAdapter } from '../backends/gl-js/map-adapter';
-import { prepareBaseMap } from '../backends/gl-js/base-map';
+import { installTileRetry, prepareBaseMap } from '../backends/gl-js/base-map';
 import { MapLibreDriver, createGlMap } from '../backends/gl-js/gl-map-driver';
+import { GlScene, blankImageResolver } from '../backends/gl-js/gl-scene';
+import { GlSceneFeed } from '../backends/gl-js/gl-scene-feed';
+import { DEFAULT_LANG } from '../core/i18n';
 import { styleWritable } from '../backends/gl-js/map-rebuild';
 
 export type MapKind = 'native' | 'gl' | 'gl-legacy';
@@ -148,6 +154,23 @@ const LABELS_AVOID = {
 };
 
 /**
+ * Whether a tap on a signal head opens its card: debug builds only (contract §7, the `signal` hit target is debug-only), with the switch
+ * the GL map's signal layer reads (the `debugsignals` perf flag, or `?fixture`).
+ */
+export function signalCardsShown(): boolean {
+  return (
+    (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1') &&
+    (perfFlag('debugsignals') || new URLSearchParams(location.search).has('fixture'))
+  );
+}
+
+/** The native host with a tapped signal head opening its card (main.ts binds the card to `signals.onPick`), where cards are shown. */
+export function withSignalCards(host: RendererMapHost, shown = signalCardsShown()): RendererMapHost {
+  if (shown) host.onSignalTap = id => host.signals?.open(id);
+  return host;
+}
+
+/**
  * The native host: the platform's TPBusRenderer (`renderer`, else one `makeRenderer` makes), replaced twice at most after a failure;
  * native Android then reloads the page with the web map, as it does when the renderer cannot start.
  */
@@ -156,7 +179,7 @@ export function nativeMapHost(
   makeRenderer: () => HostRenderer = () => (isNativeAndroidRendererAvailable() ? new NativeAndroidRenderer() : new NativeIOSRenderer()),
 ): RendererMapHost {
   const android = isNativeAndroidRendererAvailable();
-  return new RendererMapHost({
+  const host = new RendererMapHost({
     kind: 'native',
     renderer: renderer ?? makeRenderer(), // made at once, as before the GL host made its renderer at init
     makeRenderer,
@@ -166,28 +189,65 @@ export function nativeMapHost(
     deviceNow: realNow,
     dev: import.meta.env.DEV,
   });
+  return withSignalCards(host);
 }
 
 /** A GL failure has no replacement: a new renderer needs a new map (the host logs it). */
 const GL_RECOVERY: RecoveryPolicy = { maxReplacements: 0, fallBack: () => false };
 
-/** The GL host: GlJsRenderer over a MapLibreDriver, its map built at `init` from the base map (`offline`: `?fixture`'s). */
+/**
+ * The GL host: GlJsRenderer over a MapLibreDriver, its map built at `init` from the base map (`offline`: `?fixture`'s), the scene drawn by
+ * GlScene through a GlSceneFeed, its stop layer from the app's place list (the renderer's stop catalog, `stopCatalog`). GlScene's bus, signal and side label layers are what main.ts drives as the host's `buses`, `signals` and `labels`; a tap on a
+ * signal head opens its card.
+ */
 export function glMapHost(opts: { offline: boolean }): RendererMapHost {
-  let driver: MapLibreDriver | null = null;
+  let driver: MapLibreDriver | null = null,
+    scene: GlScene | null = null,
+    feed: GlSceneFeed | null = null,
+    // The app's place list as the host last handed it over (at `init`, before the scene exists): the renderer's stop catalog.
+    catalog: { places: readonly Place[]; weightOf: (p: Place) => number } | null = null;
   const makeRenderer = async ({ container, start, themes }: { container: string; start: Camera; themes: ViewThemes }) => {
     const { gl, style } = await prepareBaseMap({ offline: opts.offline, container, start, themes });
-    driver = new MapLibreDriver(await createGlMap(gl, { container, style, start }), styleWritable);
+    const map = await createGlMap(gl, {
+      container,
+      style,
+      start,
+      onBuilt: m => m.setMissingStyleImageResolver(blankImageResolver(m)),
+    });
+    installTileRetry(map);
+    driver = new MapLibreDriver(map, styleWritable);
+    scene = new GlScene(map, {
+      Marker: gl.Marker,
+      style,
+      themes,
+      appCamera: host.appCamera,
+      places: catalog?.places ?? [],
+      weightOf: catalog?.weightOf ?? (p => p.locations.length),
+      lang: DEFAULT_LANG,
+      laneStrength: () => 1,
+      isRouteGestureActive: () => false,
+      onRouteDropped: () => feed?.routeDropped(),
+    });
+    feed = new GlSceneFeed(scene, driver);
+    scene.buses.onSolidChange = () => host.syncProfile(); // the profile's detail follows the 3D buses setting
     return new GlJsRenderer(driver);
   };
-  return new RendererMapHost({
+  const host = new RendererMapHost({
     kind: 'gl',
     makeRenderer,
     recovery: GL_RECOVERY,
     glMap: () => driver?.map,
+    overlays: () => (scene ? { buses: scene.buses, signals: scene.signals, labels: scene.labels } : null),
+    stopCatalog: (places, weightOf) => {
+      catalog = { places, weightOf };
+      scene?.stops.setPlaces(places, weightOf);
+    },
     labelsAvoidBusPaths: LABELS_AVOID,
     deviceNow: realNow,
     dev: import.meta.env.DEV,
   });
+  host.onSignalTap = id => scene?.openSignal(id);
+  return host;
 }
 
 /**

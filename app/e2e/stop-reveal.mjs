@@ -1,4 +1,4 @@
-// Issue #139: a stop opened while it is off the map must reveal the map AT that stop when the sheet is dragged down,
+// A stop opened while it is off the map must reveal the map AT that stop when the sheet is dragged down,
 // not wherever the camera was left. Covers the search path (real UI), a #/stop launch link, and the control case:
 // a stop already on screen keeps the user's own map view. Back from a searched stop still returns to the search camera.
 //   npm run dev -- --host 127.0.0.1 --port 5197 --strictPort

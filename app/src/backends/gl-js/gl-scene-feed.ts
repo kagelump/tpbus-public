@@ -1,0 +1,75 @@
+// GlJsRenderer's scene on GL JS (step 3.6b): the parts of the renderer contract's scene (`SceneSink`, handed over by MapLibreDriver as
+// GlJsRenderer sends them) drawn through GlScene, the drawing MapAdapter uses too. The transit context goes through wire-context.ts; the
+// city's stops are the stop layer's places, which platform.ts hands it from the app's place list (the renderer's own stop catalog: it
+// reports `stopCatalog`, so the context carries only the open place's sides, which become the dots' states). Unlike a native renderer's
+// bundled file, this catalog is the app's live list, so no open side is missing from it. The location is the "you" dot, ring and cone;
+// the basemap its themes and language (the stop labels' too); the render profile's low power the low-power ride's map side; the viewport
+// the stop labels' and route pills' room. Taps: GlScene's hit targets, and a boarding side's pill (a DOM button) as a tap on its callout.
+//
+// GL draws like the native renderers here: no stop-view crossfade (the extras, the side pills and the lanes always at full strength,
+// the base map in its map view's colours), no peek marker. Its bus and signal layers stay its own (the host's `overlays`).
+import { rideProfile } from '../../core/ride-power';
+import type { BasemapState, LocationPresentation, RenderProfile, TransitContext, Viewport } from '../../renderer-api';
+import type { MapLibreDriver, SceneSink } from './gl-map-driver';
+import type { GlScene } from './gl-scene';
+import { WireContext } from './wire-context';
+
+export class GlSceneFeed implements SceneSink {
+  private readonly wire = new WireContext();
+  /** The side the bus layer was last told is selected. */
+  private selected: string | null = null;
+
+  constructor(
+    readonly scene: GlScene,
+    driver: MapLibreDriver,
+  ) {
+    driver.addHitSource(point => scene.hitsAt(point));
+    scene.labels.onTap = (locationId, e) => {
+      // Where the pill is (read now: `currentTarget` is gone once the tap waits): the tap's own point, or a keyboard's (`detail` 0,
+      // no point) the pill's centre.
+      const box = scene.map.getContainer().getBoundingClientRect(),
+        pill = e.currentTarget instanceof Element ? e.currentTarget.getBoundingClientRect() : null,
+        [cx, cy] = e.detail === 0 && pill ? [pill.left + pill.width / 2, pill.top + pill.height / 2] : [e.clientX, e.clientY],
+        point = { x: cx - box.left, y: cy - box.top };
+      driver.actOnMapTap(e, () => driver.tapAt(point, [{ kind: 'callout', id: `board:${locationId}`, screenDistancePt: 0 }]));
+    };
+    scene.setExtras(1);
+    driver.scene = this;
+  }
+
+  drawContext(context: TransitContext): void {
+    const { channels, extras } = this.wire.channels(context);
+    const selected = extras.selectedSide;
+    if (selected !== this.selected) {
+      this.selected = selected;
+      this.scene.buses.setSelected(selected, 0); // the selected side's buses stand out (the colour comes from the bus's own channel)
+    }
+    this.scene.drawContext(channels, extras);
+  }
+
+  /** A route GlScene could not draw was cleared: forget it, so it draws again only when the host sends its lines again. */
+  routeDropped(): void {
+    this.wire.dropRoute();
+  }
+
+  setViewport(viewport: Viewport): void {
+    this.scene.setViewport(viewport);
+  }
+
+  /** The device's fix or the journey's estimate as the "you" dot, its accuracy ring and, with a heading, its cone. */
+  setLocation(l: LocationPresentation): void {
+    const at = l.visibility === 'visible' && l.coordinate ? ([l.coordinate[0], l.coordinate[1]] as [number, number]) : null;
+    this.scene.setYou(at, { accuracyM: l.accuracyMetres ?? null });
+    this.scene.setHeading(at && l.showHeading && l.headingConeDeg !== undefined ? l.headingConeDeg : null);
+  }
+
+  setBasemap(b: BasemapState): void {
+    this.scene.setThemes({ map: b.theme as never, stop: (b.stopTheme ?? b.theme) as never });
+    this.scene.setLanguage(b.language);
+  }
+
+  /** Low power: the low-power ride's map side (flat buildings, tile detail, pixel ratio, fewer symbols). */
+  setProfile(p: RenderProfile): void {
+    this.scene.setMapProfile(p.power === 'low' ? rideProfile(true) : null);
+  }
+}

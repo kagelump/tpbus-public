@@ -1,6 +1,6 @@
 # Switch the open stop to the boarding side whose direction is SIDE (e.g. "Southbound to Daan Junior High School"). iOS: the side tab
 # at the bottom of the sheet (the native map's callouts are not in the accessibility tree). Android on GL JS: the side's callout on the
-# map (WebView DOM, so in the tree), a real tap on the map. Android on the native renderer: the side button at the bottom, by name (named since #449).
+# map (WebView DOM, so in the tree), a real tap on the map. Android on the native renderer: the side button at the bottom, by name (named since the accessible-name fix).
 appId: org.hinoka.tpbus
 ---
 - runFlow:
@@ -14,8 +14,8 @@ appId: org.hinoka.tpbus
       true: ${RENDERER == 'gl'}
     commands:
       - tapOn: '${SIDE}'
-# The native renderer draws the callouts itself (not in the tree), and Android drops the side buttons' names (aria-pressed toggles,
-# #449), so try each side button in turn until the sheet's title is SIDE.
+# The native renderer draws the callouts itself (not in the tree), and Android drops the side buttons' names (aria-pressed toggles),
+# so try each side button in turn until the sheet's title is SIDE.
 - runFlow:
     when:
       platform: Android

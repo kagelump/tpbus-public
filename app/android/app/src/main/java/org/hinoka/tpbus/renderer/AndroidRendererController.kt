@@ -582,7 +582,7 @@ internal class AndroidRendererController(
         "cachedPathCount" to fleet.count,
         // Android-only: static data/assets and independent source re-writes.
         "stopCatalogSides" to assets.stopCount, "roadShapePatterns" to assets.shapes.count, "transitSourceWrites" to sourceWrites.json(),
-        // Android-only, outside the v1 snapshot type: single-buffer composition counters (#242).
+        // Android-only, outside the v1 snapshot type: single-buffer composition counters.
         "composition" to json("mapLatches" to surface.compositor.mapLatches, "stampMisses" to surface.compositor.stampMisses,
             "composites" to surface.compositor.composites, "overlayOnlyComposites" to surface.compositor.overlayOnlyComposites))
 

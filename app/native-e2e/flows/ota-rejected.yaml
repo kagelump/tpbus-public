@@ -1,5 +1,5 @@
 # The OTA bundle needs a newer native binary: it was never downloaded (runner check) and the version is unchanged (ota-kept; About,
-# if still open, is closed first). The home sheet says a store update brings the new version (#426, src/ui/home-sheet.ts nativeUpdateNote), and
+# if still open, is closed first). The home sheet says a store update brings the new version (src/ui/home-sheet.ts nativeUpdateNote), and
 # "Later" puts the note away.
 appId: org.hinoka.tpbus
 name: ota-rejected

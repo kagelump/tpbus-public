@@ -6,7 +6,10 @@ import { NativeRendererClient, type NativeRendererBridge } from '../src/renderer
 import { HOST_KINDS, glRenderer, rendererHost } from './support/renderer-hosts';
 import { RendererMapHost, type HostRenderer } from '../src/renderer-host/renderer-map-host';
 import { CameraDirector } from '../src/presentation/camera-director';
-import type { StopLocation } from '../src/core/types';
+import type { Place, StopLocation } from '../src/core/types';
+import { GlJsRenderer } from '../src/renderers/gl-js-renderer';
+import { toAxes } from '../src/renderer-host/camera-driver';
+import { createMockGlDriver } from './support/mock-gl-driver';
 
 const start = { center: [121.55, 25.03] as [number, number], zoom: 15, pitch: 0, bearing: 0 };
 
@@ -180,6 +183,70 @@ describe('RendererMapHost options (step 3.6c)', () => {
     expect(make).toHaveBeenCalledWith(expect.objectContaining({ container: 'box', start }));
     expect(host.map).toBe(map);
     expect(host.bridgeRecords()).toEqual([]); // GL has no bridge
+    await host.dispose();
+  });
+
+  it("on gl, hands the app's places to the renderer's stop catalog, and the context carries only the open place's sides", async () => {
+    const mock = createMockGlDriver(toAxes(start));
+    const stopCatalog = vi.fn();
+    const host = new RendererMapHost({
+      kind: 'gl',
+      makeRenderer: () => new GlJsRenderer(mock.driver),
+      recovery: { maxReplacements: 0, fallBack: () => false },
+      stopCatalog,
+    });
+    const loc = (id: string, lon: number): StopLocation => ({ id, name: id, address: '', lon, lat: 25.05, bearing: '' });
+    const place = (id: string, ...locations: StopLocation[]): Place => ({ id, name: id, lon: locations[0]!.lon, lat: 25.05, locations });
+    const a = place('pa', loc('a1', 121.5), loc('a2', 121.5001)),
+      b = place('pb', loc('b1', 121.51));
+    const weight = (p: Place) => p.locations.length * 10;
+    await host.init('box', [], start, weight);
+    expect(stopCatalog).toHaveBeenLastCalledWith([], weight);
+    host.setPlaces([a, b], weight);
+    expect(stopCatalog).toHaveBeenLastCalledWith([a, b], weight);
+    host.setPlaces([a, b], weight); // a new list with the same places is a new catalog; the same list again is not
+    const places = [a, b];
+    host.setPlaces(places, weight);
+    host.setPlaces(places, weight);
+    expect(stopCatalog).toHaveBeenCalledTimes(4);
+    host.setLocations(a.locations, 'a1');
+    await new Promise(r => setTimeout(r, 0));
+    const sent = () =>
+      (mock.draws.filter(([part]) => part === 'context').at(-1)![1] as { stops: { locationId: string }[] }).stops.map(s => s.locationId);
+    expect(sent()).toEqual(['a1', 'a2']);
+    host.setLocations([], null);
+    await new Promise(r => setTimeout(r, 0));
+    expect(sent()).toEqual([]);
+    await host.dispose();
+  });
+
+  it("on gl, drives the GL backend's own layers (`overlays`): built once, the sheet's hold and the profile's detail", async () => {
+    const mock = createMockGlDriver(toAxes(start));
+    const buses = { hold: vi.fn(), cameraSettled: vi.fn(), solidEnabled: false },
+      signals = {},
+      labels = {};
+    const overlays = vi.fn(() => ({ buses, signals, labels }));
+    const host = new RendererMapHost({
+      kind: 'gl',
+      makeRenderer: () => new GlJsRenderer(mock.driver),
+      recovery: { maxReplacements: 0, fallBack: () => false },
+      overlays,
+    });
+    await host.init('box', [], start);
+    expect(host.buses).toBe(buses);
+    expect(host.signals).toBe(signals);
+    expect(host.labels).toBe(labels);
+    expect(overlays).toHaveBeenCalledOnce();
+    host.sheetMotion(true);
+    expect(buses.hold).toHaveBeenCalledWith(true);
+    const profiles = () => mock.draws.filter(([part]) => part === 'profile').map(([, p]) => (p as { detail: string }).detail);
+    host.syncProfile();
+    await new Promise(r => setTimeout(r, 0));
+    buses.solidEnabled = true;
+    host.syncProfile();
+    await new Promise(r => setTimeout(r, 0));
+    expect(profiles().at(-1)).toBe('adaptive');
+    expect(profiles()).toContain('simplified');
     await host.dispose();
   });
 });

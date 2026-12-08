@@ -1,6 +1,6 @@
 import Foundation
 
-/// What a launch does with a ride that a process which has since ended left running (#343). Tracking stopped with that process. A ride the
+/// What a launch does with a ride that a process which has since ended left running. Tracking stopped with that process. A ride the
 /// rider can still be on comes back and finds the rider again from "Finding your position"; one that is too old, has expired, or had an
 /// alert on its way to the system ends as it did before resuming existed. Pure, so the decision has its own tests.
 enum RideResume: Equatable {

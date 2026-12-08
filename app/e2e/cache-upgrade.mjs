@@ -1,4 +1,4 @@
-// Issue #9 / #140 / #388: the old-cache upgrade end to end, with the real data worker (no ?fixture). An English UI starts from an old
+// Issue #9: the old-cache upgrade end to end, with the real data worker (no ?fixture). An English UI starts from an old
 // Chinese-only, Taipei-only IndexedDB cache while the feed host is offline. Then the feeds come back, the index is refreshed to the
 // bilingual two-city generation, and that index persists for a later offline launch. Restored from mvp/evidence/cache-upgrade.mjs
 // (removed in 5aaa13a2) onto today's entry points, and made deterministic: no request leaves the machine.

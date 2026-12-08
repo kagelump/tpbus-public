@@ -1,4 +1,4 @@
-// #52 Back restores what was left (restored from issue43-route-mode for #136 / #385): the camera, the detent, the scroll and the
+// #52 Back restores what was left (restored from issue43-route-mode): the camera, the detent, the scroll and the
 // focus of the destination Back returns to. Stop at mid: card scroll survives a route round trip (restored only once arrivals render,
 // not clamped to 0), the mid detent and stop camera come back, and focus lands on the selected side when no card opened the route.
 // Route left at peek: Back lands at peek and the list scroll comes back when the sheet is raised (restore at expand), with focus
