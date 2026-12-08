@@ -672,6 +672,17 @@ export class MapLibreDriver implements GlMapDriver {
     return this.vehicleAt?.(id) ?? null;
   }
 
+  private readonly fleetFrames = new Set<() => void>();
+  /** Each frame the bus layer draws (GlMapDriver.onFleetFrame): its buses move on its own canvas while the map may not redraw. */
+  onFleetFrame(cb: () => void): () => void {
+    this.fleetFrames.add(cb);
+    return () => this.fleetFrames.delete(cb);
+  }
+  /** The bus layer drew a frame (wired by the GL host's builder). */
+  fleetFrame(): void {
+    for (const cb of this.fleetFrames) cb();
+  }
+
   /** Remove the driver's own listeners and end a waiting tap. The map is its creator's to remove. */
   dispose(): void {
     this.waitingTap.cancel();

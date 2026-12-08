@@ -151,7 +151,7 @@ describe('GlJsRenderer under ScenePresenter: signal heads it draws itself', () =
 });
 
 describe('GlJsRenderer framing watches on the driver-drawn fleet', () => {
-  it("watches a vehicle with no track at the driver's position, and reports its crossings on map frames", async () => {
+  it("watches a vehicle with no track at the driver's position, and reports its crossings on map and fleet frames", async () => {
     const mock = createMockGlDriver(taipeiCamera);
     const renderer = new GlJsRenderer(mock.driver, { initialEpochMs: BASE_EPOCH_MS });
     const events: RendererEvent[] = [];
@@ -165,8 +165,11 @@ describe('GlJsRenderer framing watches on the driver-drawn fleet', () => {
     expect(crossings().map(e => e.kind === 'framingWatchChanged' && e.watch)).toEqual([{ id: 'ride', inside: true }]);
     mock.frame(); // no crossing, no event
     expect(crossings()).toHaveLength(1);
-    mock.vehicles.set('tpe:bus', [taipeiCamera.center[0] + 0.05, taipeiCamera.center[1]]); // far off screen
+    mock.vehicles.delete('tpe:bus'); // not drawn now (faded, its layer paused): the last verdict stands, never "out of the band"
     mock.frame();
+    expect(crossings()).toHaveLength(1);
+    mock.vehicles.set('tpe:bus', [taipeiCamera.center[0] + 0.05, taipeiCamera.center[1]]); // far off screen
+    mock.fleetFrame(); // the bus moved on its own canvas while the map rests
     expect(crossings().map(e => e.kind === 'framingWatchChanged' && e.watch)).toEqual([
       { id: 'ride', inside: true },
       { id: 'ride', inside: false },

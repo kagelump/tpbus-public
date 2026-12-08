@@ -85,6 +85,8 @@ export interface ViewHookHost {
   framing?(): { top: number; bottom: number; left: number; right: number };
   /** The renderer host's own jump (its camera driver's): on gl its `map` is MapLibre's, whose direct jumps the host's camera does not see. */
   jumpTo?(camera: Partial<Camera>): void;
+  /** The renderer host's own ease, for the same reason. */
+  easeTo?(camera: Partial<Camera>, durationMs: number): unknown;
   map: {
     jumpTo(o: CameraOptions, e?: unknown): unknown;
     easeTo(o: CameraOptions, e?: unknown): unknown;
@@ -302,7 +304,8 @@ export function installViewHook(host: ViewHookHost): ViewHook {
       if (!opts?.user && host.framing && host.jumpTo) host.jumpTo(camera);
       else map.jumpTo(camera, opts?.user ? { originalEvent: { type: 'fixture' } } : undefined);
     },
-    easeTo: (camera, durationMs) => void map.easeTo({ ...camera, duration: durationMs }),
+    easeTo: (camera, durationMs) =>
+      void (host.framing && host.easeTo ? host.easeTo(camera, durationMs) : map.easeTo({ ...camera, duration: durationMs })),
     project: lonLat => {
       if (!map.project) throw new Error('this renderer has no projection in the page');
       const p = map.project(lonLat);
@@ -346,7 +349,7 @@ export function installViewHook(host: ViewHookHost): ViewHook {
     fleetCanvas: () => fleet()?.overlay ?? null,
     clearFleetCanvas: () => fleet()?.clearOverlay?.(),
     refreshFleetLabels: () => fleet()?.refreshLabels?.(),
-    stopLabels: () => (host.kind === 'gl' ? (host.labels ?? null) : null),
+    stopLabels: () => (host.kind !== 'native' ? (host.labels ?? null) : null),
     signalsLoaded: () => {
       // AppMap's SignalLayer keeps both bundles; NativeSignalCoordinator keeps only the directional one and passes live state through.
       const s = host.signals as { dir?: unknown; bundle?: unknown } | null | undefined;

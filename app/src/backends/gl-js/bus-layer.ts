@@ -118,6 +118,8 @@ export class BusLayer {
    * projected: the ride moves the camera here, so the camera and the bus come from the same tick and the bus does not shake on screen.
    */
   onRideFrame: ((bus: DrawnBus | null) => DrawnBus | null | void) | null = null;
+  /** After each frame this layer draws (the GL renderer's framing watches read the drawn buses: backends/gl-js/gl-map-driver.ts). */
+  onFrameDrawn: (() => void) | null = null;
   private focusedVehicle: VehicleKey | undefined;
   private focusedLabel = '';
   private direction: PatternKey | undefined;
@@ -691,6 +693,7 @@ export class BusLayer {
         const t0 = nowMs(),
           more = this.frame(t),
           dt = nowMs() - t0 + this.paintMs;
+        this.onFrameDrawn?.();
         this.paintMs = 0;
         this.hud?.work(dt);
         if (perfOn()) this.measure(dt);

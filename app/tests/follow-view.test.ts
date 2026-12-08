@@ -154,12 +154,20 @@ describe('follow view transitions', () => {
       for (const reframe of [false, true])
         for (const zoomChanged of [false, true])
           for (const change of [null, 'advance', 'halfway', 'recover'] as const)
-            for (const now of [500 + FOLLOW_RECOVER_MS, 501 + FOLLOW_RECOVER_MS]) {
-              const recover = now - 500 > 850;
-              const want =
-                !legNow || reframe || zoomChanged || change === 'advance' || change === 'halfway' || (change === 'recover' && recover);
-              expect(needsLegCut({ leg: legNow, reframe, lastCut: 500 }, { zoomChanged, change, now })).toBe(want);
-            }
+            for (const now of [500 + FOLLOW_RECOVER_MS, 501 + FOLLOW_RECOVER_MS])
+              for (const onRoute of [false, true])
+                for (const lastCut of [-Infinity, 500]) {
+                  const recover = now - lastCut > 850;
+                  // off the route (no leg can be planned) the bus's fit holds until it leaves the band: no refit on every step
+                  const want =
+                    (!legNow && (onRoute || lastCut === -Infinity)) ||
+                    reframe ||
+                    zoomChanged ||
+                    change === 'advance' ||
+                    change === 'halfway' ||
+                    (change === 'recover' && recover);
+                  expect(needsLegCut({ leg: legNow, reframe, lastCut }, { zoomChanged, change, now, onRoute })).toBe(want);
+                }
     const a = ride({ smart: { ...ride().smart, reframe: true } });
     applyFollow(a, legCut(a.smart, null, 1.2, 9000));
     expect(a.smart).toEqual({ ...ride().smart, leg, zoomOffset: 1.2, reframe: false, lastCut: 9000 });

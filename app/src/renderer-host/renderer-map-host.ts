@@ -447,7 +447,8 @@ export class RendererMapHost implements MapHost, CameraHostPort {
           if (hidden.length && coordinate && absorbedByHiddenFocus(hidden, [coordinate[0], coordinate[1]], this.camera().zoom)) return;
           if (!this.onEmptyTap()) this.onEmptyMapTap();
         },
-        onGestureStarted: axes => {
+        onGestureStarted: (axes, cam) => {
+          this.gestureStart = toCamera(cam);
           this.cam.gestureStarted();
           if (this.scene.routeMode) this.onRouteContact();
           if (axes.includes('center')) this.fire('dragstart', { originalEvent: { type: 'native-gesture' } });
@@ -683,6 +684,12 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   }
 
   onRideWatchChange: (marginPt: number, inside: boolean) => void = () => {};
+
+  private gestureStart: Camera | null = null;
+  /** The camera when the last map gesture began (null: none yet): a gesture that cut a ride's fit short is judged against it. */
+  gestureFrom(): Camera | null {
+    return this.gestureStart;
+  }
 
   /** The framing band's insets as the host holds them (the view hook's padding): sent with each camera command and viewport update. */
   framing(): Insets {

@@ -96,6 +96,8 @@ function harness(o: { held?: boolean; next?: VehicleKey | null } = {}) {
     index: INDEX as typeof INDEX | null,
     /** The camera the map shows. */
     camera: CAM,
+    /** The camera when the last gesture began. */
+    gestureFrom: null as Camera | null,
   };
   const port: CameraHostPort = {
     moveCamera: m => (w.moves.push(m), Promise.resolve('completed')),
@@ -130,6 +132,7 @@ function harness(o: { held?: boolean; next?: VehicleKey | null } = {}) {
     ? HELD_RIDE_CAMERA
     : {
         rideBusInBand: () => w.inBand,
+        gestureFrom: () => w.gestureFrom,
         fitRide: (points: readonly (readonly [number, number])[], opts: Record<string, unknown>, end?: (c: Camera) => void) => {
           w.fits.push({ points, opts, end });
           return `fit-${w.fits.length}`;
@@ -364,6 +367,21 @@ describe('FollowController: gestures and the FAB', () => {
     expect(w.fits.at(-1)!.opts.zoomRange).toEqual({ min: RIDE.zoom - 1.15, max: RIDE.zoom });
   });
 
+  it('a pinch that cuts a fit short is judged from where the camera was when it began: it keeps following at its zoom', () => {
+    const { w, camera, follow } = harness();
+    follow.highlight();
+    follow.start();
+    follow.step(bus()); // the entry fit, still running
+    w.gestureFrom = { ...CAM, zoom: 17.2 };
+    w.camera = { ...CAM, zoom: 17.8 };
+    follow.noteMove(true);
+    follow.gestureEnd();
+    const r = follow.ride!;
+    expect([r.lookUntil, r.paused]).toEqual([0, false]);
+    expect(camera.sticky.followZoomOffset).toBeCloseTo(rideZoomOffset(RIDE.zoom + 0.6), 9);
+    w.fits[0]!.end!({ ...CAM, zoom: 17 }); // too late: the gesture interrupted it (a renderer reports no end), but harmless
+  });
+
   it('a look around keeps the ride, and the FAB returns to the bus instead of ending it', () => {
     const { w, follow } = harness();
     follow.highlight();
@@ -391,6 +409,8 @@ describe('FollowController: the ride step', () => {
     const fit = w.fits[0]!;
     expect(fit.points).toEqual([[121.5, 25.04]]);
     expect(fit.opts).toMatchObject({ bearingDeg: 90, marginPt: 58, durationMs: RIDE.flightMs });
+    follow.step(b);
+    expect(w.fits).toHaveLength(1); // no leg to plan: the fit on the bus holds until it leaves the band, not one per step
     const fitted: Camera = { ...CAM, zoom: 17 };
     fit.end!(fitted);
     expect(follow.ride!.applied).toEqual(fitted);
@@ -518,6 +538,13 @@ describe('FollowController: the ride step', () => {
     follow.layoutChanged();
     expect(ride.bandTop).toBe(72);
     expect(ctl.ride!.top()).toBe(72); // from the start: the fit's command carries the band (no padding eased in)
+    expect(ride.smart.reframe).toBe(true); // a new band: the leg is fitted again into it
+    ride.smart.reframe = false;
+    follow.layoutChanged();
+    expect(ride.smart.reframe).toBe(false);
+    ride.windowSize = '1x1'; // a rotation or a resize
+    follow.layoutChanged();
+    expect(ride.smart.reframe).toBe(true);
     follow.end(false);
     expect(follow.bandTop()).toBe(64); // no ride: the route padding
   });

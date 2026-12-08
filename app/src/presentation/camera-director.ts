@@ -11,8 +11,8 @@
 //
 // Transitional (docs/architecture/map-presentation.md#cameradirector-one-writer-of-camera-commands): targets are axes only, with the
 // app's numeric pitch (`Camera`), not the contract's discrete tilt, so a move frames exactly as the direct call it replaced. The sheet's
-// per-frame scrub (SceneController's `apply`) is not an intent yet, nor is the follow view's camera (GL JS's per-step `smartRideCamera`
-// and native's leg fits, features/follow; step 3.6), which reads the sticky zoom from here.
+// per-frame scrub (SceneController's `apply`) is not an intent yet, nor is the follow view's camera (the renderer's leg fits,
+// features/follow; one loop since step 3.6d), which reads the sticky zoom from here.
 import { RIDE, rideZoomOffset } from '../core/ride';
 import type { Camera } from '../core/scene';
 import type { CameraAxis, CameraOutcome } from '../renderer-api';

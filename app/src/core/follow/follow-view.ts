@@ -133,15 +133,16 @@ export function holdFlight(s: FollowViewState, now: number, dt: number): FollowP
 /** After the last cut, a 'recover' cuts again only after this long (a bus that keeps leaving the band must not pump the camera). */
 export const FOLLOW_RECOVER_MS = 850;
 /**
- * Whether this step fits a new leg. Yes with none yet, after a reframe or a zoom change, when the bus nears the leg's end or its halfway,
- * and when it left the band (no more often than FOLLOW_RECOVER_MS).
+ * Whether this step fits a new leg. Yes with none yet (once only while the bus is where no leg can be planned, `onRoute` false: off its
+ * route, or a route with no shape, whose fit on the bus then holds until it leaves the band), after a reframe or a zoom change, when the
+ * bus nears the leg's end or its halfway, and when it left the band (no more often than FOLLOW_RECOVER_MS).
  */
 export function needsLegCut(
   smart: Pick<FollowViewState['smart'], 'leg' | 'reframe' | 'lastCut'>,
-  i: { zoomChanged: boolean; change: 'advance' | 'halfway' | 'recover' | null; now: number },
+  i: { zoomChanged: boolean; change: 'advance' | 'halfway' | 'recover' | null; now: number; onRoute: boolean },
 ): boolean {
   return (
-    !smart.leg ||
+    (!smart.leg && (i.onRoute || smart.lastCut === -Infinity)) ||
     smart.reframe ||
     i.zoomChanged ||
     i.change === 'advance' ||

@@ -66,6 +66,10 @@ export interface RideState {
   lookUntil: number;
   /** The camera the ride's last fit ended at (null: none since the last look around or return); a gesture is judged against it. */
   applied: Camera | null;
+  /** A fit was sent and has not ended: a gesture that interrupts it is judged against the camera it started from instead. */
+  fitting: boolean;
+  /** The window size the current leg was framed for (`layoutChanged` asks for a new fit when it changes). */
+  windowSize: string;
   lastStep: number;
   paused: boolean;
   /** The sheet's detent before the ride, restored when it ends. */
@@ -122,6 +126,8 @@ export interface FollowMap {
 /** The ride's camera, by the shape the ride step uses: framing watches on the followed bus and one renderer fit per leg (RendererMapHost). */
 export interface FollowRideCamera {
   rideBusInBand(marginPt: number): boolean | undefined;
+  /** The camera when the last map gesture began (null: none yet). */
+  gestureFrom(): Camera | null;
   fitRide(
     points: readonly (readonly [number, number])[],
     opts: {
@@ -140,7 +146,7 @@ export interface FollowRideCamera {
  * The ride camera of a map with no renderer host (MapAdapter, the gl-legacy dev flag until step 3.7): no framing watches, no fits, so the
  * follow view's camera holds where it is (degraded; GL JS's own Smart Follow was deleted in step 3.6d).
  */
-export const HELD_RIDE_CAMERA: FollowRideCamera = { rideBusInBand: () => undefined, fitRide: () => null };
+export const HELD_RIDE_CAMERA: FollowRideCamera = { rideBusInBand: () => undefined, gestureFrom: () => null, fitRide: () => null };
 
 /** main.ts's objects and free functions, under the names the moved bodies use. */
 export interface FollowDeps {
@@ -295,7 +301,14 @@ export class FollowController {
 
   /** The page's layout changed: the band starts under the banner where it now is. */
   layoutChanged() {
-    if (this.ride) this.ride.bandTop = this.rideBannerBottom();
+    const r = this.ride;
+    if (!r) return;
+    const top = this.rideBannerBottom(),
+      size = `${innerWidth}x${innerHeight}`;
+    // a new band or window (a rotation, a resize, the banner growing): the leg is fitted again into it
+    if (Math.abs(top - r.bandTop) > 12 || size !== r.windowSize) r.smart.reframe = true;
+    r.bandTop = top;
+    r.windowSize = size;
   }
 
   /** The map moved during a ride (the ride's own camera never reaches here): a user gesture is judged when it ends (`gestureEnd`). */
@@ -383,6 +396,8 @@ export class FollowController {
       touched: false,
       lookUntil: 0,
       applied: null,
+      fitting: false,
+      windowSize: `${innerWidth}x${innerHeight}`,
       lastStep: now,
       paused: false,
       detent: resume?.detent ?? d.detentOf(ctl.p),
@@ -532,13 +547,16 @@ export class FollowController {
     // around (or a pause) stays where the user left it
     d.ctl.showRideCamera(cam);
     // the backend reports whether the bus is in the band (16 pt): the ride never projects in JS
-    const g = gestureVerdict(cam, r.applied, d.rideCamera.rideBusInBand(16) === false);
+    // a gesture that cut a running fit short is judged against where the camera was when it began (a pinch mid-fit keeps following)
+    const from = r.fitting ? (d.rideCamera.gestureFrom() ?? r.applied) : r.applied;
+    r.fitting = false;
+    const g = gestureVerdict(cam, from, d.rideCamera.rideBusInBand(16) === false);
     if (g === 'paused') {
       this.pause();
       return;
     }
     // its zoom is the rider's from now on (the director's sticky zoom, relative to the camera the ride last set)
-    d.camera.onGesture({ kind: 'end', camera: cam, from: r.applied });
+    d.camera.onGesture({ kind: 'end', camera: cam, from });
     applyFollow(r, gestureEnd(r, { camera: cam, now, verdict: g, zoomOffset: this.zoomOffset }));
     if (g === 'follow') {
       d.updateRouteRecenter();
@@ -598,6 +616,7 @@ export class FollowController {
    * animated command, and whether the bus is still in the band comes from its framing watch. No JS projection, no per-step camera.
    */
   private rideStep(host: FollowRideCamera, r: RideState, bus: DrawnBus, now: number) {
+    if (host === HELD_RIDE_CAMERA) return; // nothing can fit a leg: plan none
     const ctl = this.d.ctl;
     const smart = r.smart,
       route = smart.route,
@@ -607,7 +626,7 @@ export class FollowController {
     const inBand = host.rideBusInBand(28);
     const change =
       smart.leg && route && s !== null ? smartLegChange(smart.leg, s, route.length, inBand) : inBand === false ? 'recover' : null;
-    if (!needsLegCut(smart, { zoomChanged, change, now })) return;
+    if (!needsLegCut(smart, { zoomChanged, change, now, onRoute: !!route && s !== null })) return;
     const leg = route && s !== null ? planSmartLeg(route, s, bus.displayHeading, change === 'halfway' ? 'bus' : 'previous-stop') : null;
     const maxZoom = Math.min(RIDE.maxZoom, Math.max(RIDE.minZoom, RIDE.zoom + zoomOffset));
     const first = smart.lastCut === -Infinity;
@@ -629,9 +648,11 @@ export class FollowController {
         ctl.adoptCamera(camera);
         // the camera the ride last set: a gesture is judged against it (a pinch in place keeps following at the new zoom)
         r.applied = camera;
+        r.fitting = false;
       },
     );
     if (!id) return;
+    r.fitting = true;
     applyFollow(r, legCut(smart, leg, zoomOffset, now));
   }
 

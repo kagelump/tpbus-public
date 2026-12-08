@@ -217,7 +217,7 @@ export function glMapHost(opts: { offline: boolean }): RendererMapHost {
       onBuilt: m => m.setMissingStyleImageResolver(blankImageResolver(m)),
     });
     installTileRetry(map);
-    driver = new MapLibreDriver(map, styleWritable);
+    const own = (driver = new MapLibreDriver(map, styleWritable));
     scene = new GlScene(map, {
       Marker: gl.Marker,
       style,
@@ -233,10 +233,11 @@ export function glMapHost(opts: { offline: boolean }): RendererMapHost {
     feed = new GlSceneFeed(scene, driver);
     const buses = scene.buses;
     // the ride's framing watches on the followed bus, where the bus layer draws it (the fleet is not the contract's tracks on GL)
-    driver.vehicleAt = id => {
+    own.vehicleAt = id => {
       const p = buses.displayPosition(id as VehicleKey);
       return p ? [p.lon, p.lat] : null;
     };
+    buses.onFrameDrawn = () => own.fleetFrame(); // and their band crossings while the camera rests (the buses move on their canvas)
     scene.buses.onSolidChange = () => host.syncProfile(); // the profile's detail follows the 3D buses setting
     return new GlJsRenderer(driver);
   };

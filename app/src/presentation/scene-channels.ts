@@ -247,11 +247,9 @@ export class SceneChannelBuilder {
     islandHighlights(islands, sides.locs, sides.selectedId),
   );
   private readonly crossingsOf = memoLast((lines: readonly [number, number][][]) => crossingHighlights(lines));
+  // Memoised on the open place's id, not the catalog: the memo would otherwise hold a replaced place list (and its index) alive.
   private readonly calloutsOf = memoLast(
-    (catalog: SceneCatalog, sides: SceneSides, routeMode: boolean, routeStops: readonly StopPresentation[]) => {
-      // The open place: the first of its sides the place list has (a side newer than the list must not take every pill with it).
-      const at = sides.locs.map(l => catalog.placeIndexByLoc.get(l.id)?.[0]).find(n => n !== undefined);
-      const placeId = at === undefined ? undefined : catalog.places[at]?.id;
+    (placeId: string | undefined, sides: SceneSides, routeMode: boolean, routeStops: readonly StopPresentation[]) => {
       return callouts({
         routeMode,
         placeId,
@@ -305,7 +303,9 @@ export class SceneChannelBuilder {
     return this.crossingsOf(i.crossings);
   }
   callouts(i: SceneInputs): readonly MapCallout[] {
-    return this.calloutsOf(i.catalog, i.sides, i.routeMode, this.routeStops(i));
+    // The open place: the first of its sides the place list has (a side newer than the list must not take every pill with it).
+    const at = i.sides.locs.map(l => i.catalog.placeIndexByLoc.get(l.id)?.[0]).find(n => n !== undefined);
+    return this.calloutsOf(at === undefined ? undefined : i.catalog.places[at]?.id, i.sides, i.routeMode, this.routeStops(i));
   }
   rideAhead(i: SceneInputs): readonly SemanticHighlight[] {
     return this.rideAheadOf(i.rideAhead);
