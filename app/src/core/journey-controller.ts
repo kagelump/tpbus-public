@@ -7,9 +7,9 @@
 // screen is mounted (a route view is named only by its route, direction and language), and never decides the get-off alert: the native
 // runtime and its matcher do; this mirrors their status.
 //
-// Today the only start is the bell, which names its route: one candidate, committed by the rider at once. A planner (two candidates and
-// a commitment by the matcher or the rider) and the candidate service's ranking come later (step 5.4 and separate work); the shape and the
-// lifecycle are here.
+// In the app the only start is the bell, which names its route: one candidate, committed by the rider at once. Step 5.4's scenario adds
+// a plan (`candidates`, from core/journey-candidates) and a commitment before the bell; a session started on one of the plan's routes
+// carries it on, the others retired. The candidate service's ranking comes later (separate work).
 import { reminderActive } from './journey';
 import type { VehicleKey } from './prediction/types';
 import { reminderOutcome, type ReminderPlan, type ReminderProblem } from './plan-reminder';
@@ -237,29 +237,40 @@ function withReminder(s: JourneyState, status: RideStatus | null, snapshot?: Rid
     return { ...s, stage: 'idle', candidates: [], trip: null, boarding: 'unknown', reminder, ended: undefined, evidence: [] };
   const destination = snapshot ? rideDisplayedOccurrence(snapshot, status.destinationOccurrence) : null;
   const same = s.reminder?.sessionId === status.sessionId && s.stage !== 'idle';
-  const trip: Trip = {
-    routeId: status.routeId,
-    direction: status.direction,
-    boarding: null,
-    destination,
-    ...(snapshot ? { snapshot } : {}),
-  };
   const { stage, ended } = stageOf(status);
   // The matcher tracking the rider along the route, with high confidence, confirms they are aboard.
   const matched = (status.state === 'tracking' || status.state === 'approaching') && status.confidence === 'high';
   const boarding: Boarding = matched || (same && s.boarding === 'confirmed') ? 'confirmed' : 'assumed';
-  const committed: CandidateWatch | null =
-    destination === null
+  const onTrip = (c: CandidateWatch) =>
+    c.key.routeId === status.routeId && c.key.direction === status.direction && (destination === null || c.key.alighting === destination);
+  // A new session on one of the journey's live candidates (the committed one, or a bell on another) carries the journey on: that one is
+  // committed and the others stay, retired. Otherwise a new session starts afresh (the bell's own route is its only candidate).
+  const plan = !same && s.stage === 'idle' ? s.candidates.find(c => (!c.retired || c.retired === 'committed') && onTrip(c)) : undefined;
+  const kept = same || plan ? s.candidates : [];
+  // The committed candidate keeps its key (and its boarding stop) while its route and get-off stop are the session's.
+  const prior = plan ?? (destination === null ? undefined : kept.find(c => c.retired === 'committed' && onTrip(c)));
+  const committed: CandidateWatch | null = prior
+    ? { ...prior, retired: 'committed' }
+    : destination === null
       ? null
       : {
-          key: { routeId: trip.routeId, direction: trip.direction, boarding: null, alighting: destination },
+          key: { routeId: status.routeId, direction: status.direction, boarding: null, alighting: destination },
           rank: 0,
           catchability: 'unknown',
           nextVehicles: [],
           retired: 'committed',
         };
   // A destination change keeps the journey and its other candidates; the committed one follows the new stop.
-  const others = same ? s.candidates.filter(c => c.retired !== 'committed') : [];
+  const others = kept
+    .filter(c => c !== prior && (plan || c.retired !== 'committed'))
+    .map(c => (c.retired && c.retired !== 'committed' ? c : { ...c, retired: 'outranked' as const }));
+  const trip: Trip = {
+    routeId: status.routeId,
+    direction: status.direction,
+    boarding: committed?.key.boarding ?? null,
+    destination,
+    ...(snapshot ? { snapshot } : {}),
+  };
   return {
     ...s,
     stage,

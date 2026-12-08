@@ -26,12 +26,15 @@ function deps(): DiagnosticsDeps {
     scenePaint: () => null,
     signalFeatures: () => null,
     otaChecked: () => false,
+    journey: () => null,
     openStop: vi.fn(),
     openRoute: vi.fn(),
     back: vi.fn(),
     closeToMap: vi.fn(),
     setLanguage: vi.fn(),
     dropSignalDirections: vi.fn(),
+    planJourney: vi.fn(),
+    commitJourney: vi.fn(),
   };
 }
 
@@ -76,6 +79,11 @@ describe('diagnostics surface', () => {
     diag.actions.closeToMap();
     diag.actions.setLanguage('zh-Hant');
     diag.actions.dropSignalDirections();
+    const key = { routeId: 'tpe:R9001', direction: 0 as const, boarding: 0, alighting: 3 };
+    diag.actions.planJourney('tpe:L1', 'tpe:L4');
+    diag.actions.commitJourney(key);
+    expect(d.planJourney).toHaveBeenCalledWith('tpe:L1', 'tpe:L4');
+    expect(d.commitJourney).toHaveBeenCalledWith(key);
     expect(d.openStop).toHaveBeenCalledWith('p1', 'loc2');
     expect(d.openRoute).toHaveBeenCalledWith('r9', 1);
     expect(d.back).toHaveBeenCalledOnce();

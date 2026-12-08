@@ -79,6 +79,7 @@ const FLOWS = [
   ['low-power-ride', 'e2e/low-power-ride.mjs', '/'], // low-power follow: flat top-down ride, context loss, pinch, lost GPS, normal ride unchanged
   ['ride-reminder', 'e2e/ride-reminder.mjs', '/?fixture'], // journey mode on the simulated runtime (?ridesim): bell, inline problems, bar, End/Undo, tap, variants
   ['ride-reminder-sequence', 'e2e/ride-reminder-sequence.mjs', '/?fixture'], // alert path on the simulated runtime: start, stop sequence, End, Undo, one alert (shared scenario)
+  ['journey-replay', 'e2e/journey-replay.mjs', '/'], // ?replay=journey&ridesim: the kernel's Start → alert scenario in the page: two candidate routes, commit, bell, the device track to one alert
   ['route-branches', 'e2e/route-branches.mjs', '/'], // merged-branch tags and dashes; a loop square selects the later visit
   ['route-fallbacks', 'e2e/route-fallbacks.mjs', '/'], // route loading, absent route, ETA failure + retry, index refresh removing a direction or the route, offline reopen
   ['label-stability', 'e2e/label-stability.mjs', '/'], // stop-view direction labels hold still through unchanged-scene refreshes
