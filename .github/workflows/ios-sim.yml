@@ -1,5 +1,5 @@
 # The installed app on an iOS Simulator: a Debug simulator build (unsigned) and the fixture-data native flows (app/native-e2e, Maestro).
-# About 16 minutes on a macOS runner, so it runs on pushes to main and by hand, not on pull requests. It is its own workflow, with its
+# About 30 minutes on a macOS runner, so it runs on pushes to main and by hand, not on pull requests. It is its own workflow, with its
 # own concurrency group, so it never holds up ci-ok and is not part of it.
 # Left out: the replay flows (dataset, OTA), which record live feeds from the bus-data host first.
 name: ios-sim
@@ -19,7 +19,7 @@ jobs:
   ios-sim:
     name: iOS simulator (build, native flows)
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 60 # observed 27-34 minutes, and a flow the runner retries adds 2-5
     env:
       LANG: en_US.UTF-8 # CocoaPods and xcodebuild need a UTF-8 locale
       LC_ALL: en_US.UTF-8
@@ -33,6 +33,21 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: '**/package-lock.json'
+      # Create and boot the gate's simulator now, in the background, while the app builds: a new simulator takes ~4 minutes to boot
+      # and is slow for a while after (the first flow's install has stalled up to 7 minutes). The runner then finds it booted, by name.
+      - name: Boot the simulator (background)
+        working-directory: app
+        run: |
+          mkdir -p native-e2e/out
+          (
+            node --input-type=module -e "
+              const { ios } = await import('./native-e2e/lib/devices.mjs');
+              const t0 = Date.now();
+              const dev = await ios.device();
+              console.log(dev.name, dev.os, dev.id, 'booted in', Math.round((Date.now() - t0) / 1000), 's');
+            "
+            echo $? > native-e2e/out/preboot.status
+          ) > native-e2e/out/preboot.log 2>&1 &
       - uses: actions/setup-java@v5 # Maestro
         with:
           distribution: temurin
@@ -48,9 +63,24 @@ jobs:
       # cap sync installs the pods (local paths into node_modules) and copies a web build in
       - run: npx --no-install vite build --logLevel warn && npx --no-install cap sync ios
         working-directory: app
-      - run: |
-          curl -fsSL https://get.maestro.mobile.dev | MAESTRO_VERSION=2.5.1 bash
+      - name: Install Maestro
+        run: |
+          set -o pipefail # a failed download of the install script must fail the attempt, not feed bash nothing
+          for attempt in 1 2 3; do # a download, so one failure is retried; the version is pinned
+            curl -fsSL --retry 3 https://get.maestro.mobile.dev | MAESTRO_VERSION=2.5.1 bash && break
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            sleep 20
+          done
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      # The background boot normally finished during the build. If it failed, the runner boots the simulator itself.
+      - name: Wait for the simulator
+        working-directory: app
+        run: |
+          for _ in $(seq 1 120); do [ -e native-e2e/out/preboot.status ] && break; sleep 5; done
+          cat native-e2e/out/preboot.log
+          echo "background boot exit status: $(cat native-e2e/out/preboot.status 2>/dev/null || echo 'still running')"
+          # A boot still running after 10 minutes is stopped, so the runner's own boot never races it for the same simulator.
+          if [ ! -e native-e2e/out/preboot.status ]; then pkill -f 'native-e2e/lib/devices.mjs' || true; fi
       - run: npm run native-e2e -- --platform ios --flows launch,stop-journey,map-tap,location-denied,menus
         working-directory: app
       - if: always() && steps.spm.outputs.cache-hit != 'true' # a missing folder (the build never got that far) is only a warning
