@@ -3,10 +3,9 @@
 // in `prepare`), the cities' GPS pollers, and the FleetView the map draws with its subscription. It sees the predictor only through the
 // prediction contract (core/prediction/contract, #543).
 //
-// What 2.2a does not change yet (recorded in the plan row): main.ts still decides what to show (`startBuses`: the route, the open stop
-// or the whole map, which cities, the pending notice) and calls these mechanics in the order it did; it attaches the view to the map's
-// bus layer, owns the road-shape set (route drawing shares it), the journey bar's feed, the A2 stop-event feed and the liveries. The
-// agreed `setDemand`, `view` store and `health` come with 2.2b.
+// What to poll is core/live-demand's to say (step 4.6): `setDemand` applies its fleet demand (the cities, the scope and the GPS poll
+// period of its purpose), `syncJourney` its journey GPS (`FleetDeps.journey`), and `wantStopEvents` its A2 need. main.ts attaches the
+// view to the map's bus layer and owns the road-shape set (route drawing shares it). The agreed `view` store and `health` are not here yet.
 //
 // The feeds, the poller and the bundle loaders are taken by shape (services/ imports only core/ and ports/). Nothing here logs a place.
 
@@ -24,8 +23,7 @@ import type {
 import type { PatternKey, SourceId, TimedArrivalEvidence, VehicleKey } from '../core/prediction/types';
 import type { RouteShape } from '../core/geometry/route-shape';
 import { busColorOf, type BusColors, type Livery } from '../core/buscolor';
-import type { FleetDemand, FleetScope } from '../core/fleet-demand';
-import { missingPathSources } from '../core/routepaths';
+import { GPS_POLL_MS, type FleetDemand, type FleetScope, type GpsNeed } from '../core/live-demand';
 import {
   A2_POLL_MS,
   emptyStopEventLog,
@@ -87,8 +85,8 @@ export interface FleetDeps {
   onFeedError(city: City, e: unknown, feed: 'buses' | 'journey' | 'events'): void;
   /** New stop events changed the log (the next-bus pick may change). */
   onEvents(): void;
-  /** The city whose GPS the journey bar wants (riding with no bus named yet), or null. */
-  journeyCity(): string | null;
+  /** The journey bar's GPS need (core/live-demand `journeyGps`), or null. */
+  journey(): GpsNeed | null;
   /** The road shapes a predictor takes when it is created (the set loaded so far), or null. */
   initialShapes(): { bundle: RoadBundle; cities: readonly string[] } | null;
   /** Timing and coverage notes (main.ts's tlog). */
@@ -103,19 +101,17 @@ export interface FleetDeps {
   onView(): void;
 }
 
-/** Each city's GPS feed is polled this often while buses are shown. */
-export const FLEET_POLL_MS = 15_000;
-
 export class FleetService {
   private pr: Predictor | null = null;
-  private readonly pollers = new Map<City, FleetPoller>();
+  /** The map's GPS pollers, each with its period. */
+  private readonly pollers = new Map<City, { poller: FleetPoller; periodMs: number }>();
   private unsub: (() => void) | null = null;
   private key: string | null = null;
   private current: FleetView | null = null;
   /** The live stop events (A2) of the route view's city, against the index they were parsed for. */
   private events = { log: emptyStopEventLog(), index: null as StaticIndex | null };
   private readonly eventFeed: StopEventFeed;
-  private journey: { src: City; poller: FleetPoller } | null = null;
+  private journey: { src: City; periodMs: number; poller: FleetPoller } | null = null;
   private colors: BusColors | null = null;
   private readonly liveries = new Map<string, Livery | null>();
 
@@ -152,28 +148,29 @@ export class FleetService {
   }
 
   /**
-   * The journey bar's plate (core/journey-vehicle): the city's GPS, polled only while the rider rides with no bus named yet (never while
-   * waiting at the stop). A poller already running for the map's buses is shared instead.
+   * The journey bar's plate (core/journey-vehicle): the GPS of the city `FleetDeps.journey` names (core/live-demand `journeyGps`), at its
+   * period. A poller already running for the map's buses at that period or faster is shared instead.
    */
   syncJourney(): void {
     const { deps } = this,
-      src = deps.journeyCity();
-    const want = src && this.hasFeed(src) && !this.pollers.has(src) && !missingPathSources(deps.index()).includes(src) ? src : null;
-    if (this.journey && this.journey.src !== want) {
+      need = deps.journey();
+    const map = need && this.pollers.get(need.city);
+    const want = need && this.hasFeed(need.city) && !(map && map.periodMs <= need.periodMs) ? need : null;
+    if (this.journey && (this.journey.src !== want?.city || this.journey.periodMs !== want?.periodMs)) {
       this.journey.poller.stop();
       this.journey = null;
     }
     if (!want || this.journey) return;
-    const feed = deps.feeds[want]!;
+    const feed = deps.feeds[want.city]!;
     const poller = deps.poller(
       signal => feed(deps.index(), signal),
       batch => {
         deps.onBatch(batch);
         this.syncJourney();
       },
-      { periodMs: FLEET_POLL_MS, onError: e => deps.onFeedError(want, e, 'journey') },
+      { periodMs: want.periodMs, onError: e => deps.onFeedError(want.city, e, 'journey') },
     );
-    this.journey = { src: want, poller };
+    this.journey = { src: want.city, periodMs: want.periodMs, poller };
     poller.start();
   }
 
@@ -287,7 +284,7 @@ export class FleetService {
   }
 
   /**
-   * Show what `d` asks for (core/fleet-demand), or stop the buses (null). In the order startBuses ran it: keep only the ready cities'
+   * Show what `d` asks for (core/live-demand), or stop the buses (null). In the order startBuses ran it: keep only the ready cities'
    * pollers (with none ready, detach the view without stopping); the predictor, road shapes and models; a new View when the key
    * changed; the simulator's stop; `onView`; the subscription; the pollers; a redraw. The caller checks there is a layer first.
    */
@@ -313,25 +310,30 @@ export class FleetService {
     this.current?.focus(d.simulateFor ? { kind: 'stop', locationIds: d.simulateFor } : null);
     this.deps.onView();
     this.watch();
-    this.startPollers(d.ready);
+    this.startPollers(d.ready, d.periodMs);
     layer.wake();
   }
 
   /** Stop the GPS pollers of cities not in `keep`. */
   retainPollers(keep: readonly City[]): void {
-    for (const [src, poller] of this.pollers) {
+    for (const [src, { poller }] of this.pollers) {
       if (!keep.includes(src)) {
         poller.stop();
         this.pollers.delete(src);
       }
     }
   }
-  /** Poll each of `cities` not polled yet, into the predictor. */
-  startPollers(cities: readonly City[]): void {
+  /** Poll each of `cities` every `periodMs` (core/live-demand GPS_POLL_MS), into the predictor; a city polled at another period restarts. */
+  startPollers(cities: readonly City[], periodMs: number): void {
     const pr = this.ensurePredictor();
-    for (const src of cities) if (!this.pollers.has(src)) this.startPoller(src, pr);
+    for (const src of cities) {
+      const running = this.pollers.get(src);
+      if (running?.periodMs === periodMs) continue;
+      running?.poller.stop();
+      this.startPoller(src, pr, periodMs);
+    }
   }
-  private startPoller(src: City, pr: Predictor) {
+  private startPoller(src: City, pr: Predictor, periodMs: number) {
     const feed = this.deps.feeds[src]!;
     const bp = this.deps.poller(
       signal => feed(pr.index, signal),
@@ -339,16 +341,19 @@ export class FleetService {
         pr.ingest(batch);
         this.deps.onBatch(batch);
       },
-      { periodMs: FLEET_POLL_MS, onError: e => this.deps.onFeedError(src, e, 'buses') },
+      { periodMs, onError: e => this.deps.onFeedError(src, e, 'buses') },
     );
-    this.pollers.set(src, bp);
+    this.pollers.set(src, { poller: bp, periodMs });
     bp.start();
   }
-  /** Fetch a route's buses before anything draws them (its entry motion is still running): the predictor, its subscription, the poller. */
+  /**
+   * Fetch a route's buses before anything draws them (its entry motion is still running): the predictor, its subscription, the poller at
+   * the route purpose's period.
+   */
   prime(city: City): void {
-    const pr = this.ensurePredictor();
+    this.ensurePredictor();
     this.watch();
-    if (!this.pollers.has(city)) this.startPoller(city, pr);
+    this.startPollers([city], GPS_POLL_MS.route);
   }
   /** Subscribe `onChange` to the predictor, once. */
   watch(): void {
@@ -369,7 +374,7 @@ export class FleetService {
   }
   /** Stop every GPS poller and the subscription and drop the view; true when a view was attached (the caller detaches it). Models stay. */
   stop(): boolean {
-    for (const poller of this.pollers.values()) poller.stop();
+    for (const { poller } of this.pollers.values()) poller.stop();
     this.pollers.clear();
     this.unsub?.();
     this.unsub = null;

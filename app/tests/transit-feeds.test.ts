@@ -129,6 +129,16 @@ describe('fixtureFeeds', () => {
     vi.setSystemTime(1_800_000_030_000);
     expect(await f.get('tpe')!.eta.fetch()).toEqual({ source: 'tpe', body: fx('GetEstimateTime'), receivedAt: 1_800_000_030_000 });
   });
+
+  it('rejects a missing fixture file with its name and HTTP status, like a live feed (not a JSON parse error)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('<!doctype html>', { status: 404 })),
+    );
+    const f = fixtureFeeds('http://app.test/seed-static.json.gz');
+    await expect(f.get('tpe')!.static.fetch()).rejects.toThrow(/fixture GetStopLocation: HTTP 404/);
+    await expect(f.get('tpe')!.eta.fetch()).rejects.toThrow(/fixture GetEstimateTime: HTTP 404/);
+  });
 });
 
 describe('static-index (pure builder)', () => {
