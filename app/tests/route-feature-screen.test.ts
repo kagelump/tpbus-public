@@ -10,6 +10,7 @@ import type { RouteArrivalsController } from '../src/features/route/arrivals';
 import type { RouteCameraController } from '../src/features/route/camera';
 import type { RouteListController } from '../src/features/route/list';
 import type { SceneController } from '../src/ui/controller';
+import type { CameraIntent, CameraStopScope } from '../src/presentation/camera-director';
 
 // A two-direction route: A → B → C, and back C2 → B2 → A2.
 const NAMES: Record<string, string> = { A: '起點', B: '中途', C: '終點', C2: '終點', B2: '中途', A2: '起點' };
@@ -57,6 +58,7 @@ function harness(over: Partial<RouteScreenDeps> = {}) {
   document.body.innerHTML =
     '<div id="sheet" hidden><div id="route-sheet" hidden></div></div><div id="handle"></div><div id="routecaption"></div>';
   const log: string[] = [];
+  const intents: CameraIntent[] = [];
   const idx = index();
   const router = new Router(MAP);
   let suspend: FollowSuspend = NO_SUSPEND;
@@ -76,6 +78,14 @@ function harness(over: Partial<RouteScreenDeps> = {}) {
       hasDrawableRoute: () => true,
       buses: { detach: () => log.push('buses.detach') },
     }),
+    camera: {
+      request: (intent: CameraIntent) => {
+        intents.push(intent);
+        log.push(`director.request:${intent.source}:${intent.scene?.kind ?? 'map'}`);
+        return Promise.resolve('completed' as const);
+      },
+      stop: (scope?: CameraStopScope) => void log.push(`director.stop:${scope ?? 'map'}`),
+    },
     mapIntent: { writeRoute: (p: object) => log.push(`mapIntent.writeRoute:${Object.keys(p).join(',')}`) },
     fleet: recorder<RouteScreenDeps['fleet']>(log, 'fleet.'),
     sheetInput: recorder<RouteScreenDeps['sheetInput']>(log, 'sheetInput.'),
@@ -128,7 +138,7 @@ function harness(over: Partial<RouteScreenDeps> = {}) {
   const deps = recorder<RouteScreenDeps>(log, '', { ...base, ...over });
   const screen = new RouteScreenController(deps);
   screen.entryReady = true;
-  return { screen, router, log, setSuspend: (s: FollowSuspend) => (suspend = s) };
+  return { screen, router, log, intents, setSuspend: (s: FollowSuspend) => (suspend = s) };
 }
 const routeFrame = (over: Partial<RouteFrame> = {}): RouteFrame =>
   ({
@@ -204,8 +214,8 @@ describe('features/route/screen: opening a route', () => {
         'renderRouteSheet',
         'mapIntent.writeRoute:focusVisible',
         'updateRouteRecenter',
-        'ctl.enterStop',
-        'ctl.easeCameraFrom',
+        'director.request:route:open',
+        'director.request:route:fit',
         'startBuses',
         'applyPending',
         'updateNavControls',
@@ -226,14 +236,39 @@ describe('features/route/screen: opening a route', () => {
       'renderRouteSheet',
       'mapIntent.writeRoute:focusVisible',
       'updateRouteRecenter',
-      'ctl.enterStop',
-      'ctl.easeCameraFrom',
+      'director.request:route:open',
+      'director.request:route:fit',
       'startBuses',
       'applyPending',
       'updateNavControls',
       'announce',
     ]);
     expect(screen.cardMotionEpoch).toBeNull();
+  });
+
+  it('opens the place at the route camera and fits from the live camera at the route pitch and bearing (step 3.5c intents)', () => {
+    const live: CameraSnapshot = { center: [121.4, 25.1], zoom: 12, pitch: 50, bearing: 30 };
+    const { screen, router, intents } = harness({ cameraSnapshot: () => live });
+    screen.open('tpe:R1', 1);
+    const f = router.nav.current as RouteFrame;
+    expect(intents).toEqual([
+      {
+        source: 'route',
+        owns: ['center', 'zoom', 'bearing', 'tilt'],
+        target: f.camera,
+        scene: { kind: 'open', free: f.camera },
+        animation: 'ease',
+        durationMs: 520,
+      },
+      {
+        source: 'route',
+        owns: ['center', 'zoom', 'bearing', 'tilt'],
+        target: f.camera,
+        scene: { kind: 'fit', from: { ...live, pitch: f.camera.pitch, bearing: f.camera.bearing } },
+        animation: 'ease',
+        durationMs: 450,
+      },
+    ]);
   });
 
   it('the same route again only closes a search overlay', () => {
@@ -323,7 +358,7 @@ describe('features/route/screen: in-place changes and exits', () => {
     expect(
       only(log, [
         'endRide',
-        'adapter.stopRouteMotion',
+        'director.stop:gesture',
         'camera.endArrival',
         'camera.frameNextArrival',
         'primeRouteFeed',
@@ -332,7 +367,7 @@ describe('features/route/screen: in-place changes and exits', () => {
       ]),
     ).toEqual([
       'endRide',
-      'adapter.stopRouteMotion',
+      'director.stop:gesture',
       'camera.endArrival',
       'camera.frameNextArrival',
       'primeRouteFeed',
@@ -364,7 +399,7 @@ describe('features/route/screen: in-place changes and exits', () => {
     screen.open('tpe:R1', 0);
     log.length = 0;
     screen.closeToMap();
-    expect(log.slice(0, 3)).toEqual(['ctl.cancelMotion', 'stopCamera', 'flushPendingClose']);
+    expect(log.slice(0, 3)).toEqual(['ctl.cancelMotion', 'director.stop:map', 'flushPendingClose']);
     expect(router.nav.current.kind).toBe('map');
   });
 

@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SceneController } from '../src/ui/controller';
-import type { MapAdapter } from '../src/ui/map-adapter';
+import { SceneController, type SceneMapHost } from '../src/ui/controller';
 
 /** The chevron march repaints the whole map, so it is held while the sheet moves. These pin down when the hold is released. */
 let frames: Array<(t: number) => void> = [];
@@ -18,7 +17,7 @@ function setup() {
     setMarchPaused: (v: boolean) => {
       paused.push(v);
     },
-  } as unknown as MapAdapter;
+  } as unknown as SceneMapHost;
   const ctl = new SceneController(adapter);
   ctl.hasPlace = true;
   ctl.sheetPx = 480;
@@ -121,7 +120,7 @@ describe('closing a place without a native animator (GL JS)', () => {
       setInteractive() {},
       setMarchPaused() {},
       camera: () => cam,
-    } as unknown as MapAdapter;
+    } as unknown as SceneMapHost;
     const ctl = new SceneController(adapter);
     ctl.sheetPx = 480;
     ctl.peekPx = 150;
@@ -157,7 +156,7 @@ describe('native camera over a settle', () => {
         onEnd();
       },
       stopCamera: () => stops.push(1),
-    } as unknown as MapAdapter;
+    } as unknown as SceneMapHost;
     const stops: number[] = [];
     const ctl = new SceneController(adapter);
     ctl.sheetPx = 480;
@@ -252,7 +251,7 @@ describe('sheet motion reports', () => {
       setMarchPaused() {},
       camera: () => ({ center: [121.5, 25.03], zoom: 16, pitch: 0, bearing: 0 }),
       sheetMotion: (moving: boolean, h?: number) => motion.push(moving ? `move ${h}` : 'rest'),
-    } as unknown as MapAdapter;
+    } as unknown as SceneMapHost;
     const ctl = new SceneController(adapter);
     ctl.hasPlace = true;
     ctl.sheetPx = 480;
