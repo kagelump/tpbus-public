@@ -267,6 +267,7 @@ export const android = {
     adb(dev.id, ['shell', 'am', 'start', '-n', `${APP_ID}/.MainActivity`]);
   },
   install(dev, apk) {
+    dismissForeignAnr(dev);
     quiet(adbPath(), ['-s', dev.id, 'uninstall', APP_ID]);
     adb(dev.id, ['install', apk]);
   },
@@ -352,6 +353,25 @@ export const android = {
     if (r.status === 0) writeFileSync(file, r.stdout);
   },
 };
+
+/**
+ * A slow emulator (SwiftShader on a CI runner's few cores) can leave another app, usually the launcher, not responding; Android then
+ * puts its "isn't responding" dialog over everything, and every flow after it fails on a screen it cannot see past. Stopping that app
+ * takes its dialog down (the launcher comes back when Home is next needed). The app under test is never stopped here: its own ANR or
+ * crash dialog is a finding, and uninstalling it before each flow clears it anyway.
+ */
+function dismissForeignAnr(dev) {
+  const windows = () => quiet(adbPath(), ['-s', dev.id, 'shell', 'dumpsys', 'window', 'windows']).stdout ?? '';
+  const stuck = () => [
+    ...new Set([...windows().matchAll(/Application (?:Not Responding|Error): ([\w.]+)/g)].map(m => m[1]).filter(p => p !== APP_ID)),
+  ];
+  const before = stuck();
+  for (const pkg of before) {
+    console.log(`[native-e2e] ${pkg} is not responding on ${dev.id}: stopping it to clear its dialog`);
+    quiet(adbPath(), ['-s', dev.id, 'shell', 'am', 'force-stop', pkg]);
+  }
+  if (before.length && stuck().length) console.log(`[native-e2e] a system dialog is still up on ${dev.id}: ${stuck().join(', ')}`);
+}
 
 /**
  * Streams a child's output to a file; `stop()` ends the child and resolves once the file is closed (or after 5 s, whatever the child

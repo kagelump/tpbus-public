@@ -15,6 +15,7 @@ cd app
 npm run native-e2e                                      # build both test apps, run every flow on every platform available here
 npm run native-e2e -- --platform ios --flows launch     # one platform, some flows
 npm run native-e2e -- --skip-build                      # reuse the last test builds in native-e2e/out/build
+npm run native-e2e -- --build-only                      # only build the test apps (CI builds before it boots the emulator)
 npm run native-e2e -- --list                            # the flows, what each covers, where each runs
 npm run native-e2e -- --platform android-native         # Android with the native renderer (#242), built with VITE_ANDROID_NATIVE_RENDERER=1
 npm run native-e2e -- --flows dataset-refresh --rerecord # download the replay flows' recorded feeds again

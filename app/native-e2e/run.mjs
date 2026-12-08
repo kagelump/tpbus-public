@@ -3,6 +3,7 @@
 //   npm run native-e2e                                # build both apps, run every flow on every platform this machine has
 //   npm run native-e2e -- --platform ios --flows launch,stop-journey
 //   npm run native-e2e -- --skip-build                # reuse the last test builds
+//   npm run native-e2e -- --build-only                # only build the test apps (CI: before the emulator boots, see README)
 //   npm run native-e2e -- --list                      # flows, what each covers, and where it can run
 //   npm run native-e2e -- --rerecord                  # download the replay flows' recorded feeds again
 import { spawnSync } from 'node:child_process';
@@ -30,6 +31,7 @@ const { values: o } = parseArgs({
     platform: { type: 'string', default: 'all' },
     flows: { type: 'string', default: '' },
     'skip-build': { type: 'boolean', default: false },
+    'build-only': { type: 'boolean', default: false },
     retries: { type: 'string', default: '1' },
     sim: { type: 'string', default: '' },
     avd: { type: 'string', default: '' },
@@ -169,6 +171,11 @@ for (const t of platforms)
   for (const v of variants) if (!existsSync(appPath(t, v))) die(`no ${t} ${v} test build at ${appPath(t, v)}: run without --skip-build`);
 for (const t of platforms)
   if (variants.has('replay') && !existsSync(otaZip(t))) die(`no ${t} OTA bundle at ${otaZip(t)}: run without --skip-build`);
+if (o['build-only']) {
+  if (!platforms.length) die(`nothing to build: ${wanted.map(p => `${p}: ${unavailable[p]}`).join('; ')}`);
+  say(`built ${platforms.join(', ')} (${[...variants].join(', ')}) in ${builds}`);
+  process.exit(0);
+}
 
 // ---- the replay server, for flows on the replay build: recorded feeds (downloaded once) and OTA manifests ----
 let replay = null,
