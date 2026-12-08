@@ -204,7 +204,7 @@ describe('DataClient', () => {
       expect(lost).toEqual(['arrivals timed out']);
     });
 
-    it("a fresh worker that never answers its init is not waited on forever", async () => {
+    it('a fresh worker that never answers its init is not waited on forever', async () => {
       const { c } = await booted();
       const lost: string[] = [];
       c.onWorkerLost = r => lost.push(r);

@@ -96,19 +96,19 @@ export class StaticCatalog {
     } catch (e) {
       attempt = Promise.reject(e);
     }
-    const loading = attempt.then(
-      ({ index, source }) => {
+    const loading = attempt
+      .then(({ index, source }) => {
         const catalog = this.build(index);
         this.loading = null;
         this.s.set({ status: 'ready', generation: ++this.generations, catalog, source, error: null });
         return catalog;
-      },
-    ).catch((error: unknown) => {
-      // the init failed, or its index could not be built into a catalog
-      this.loading = null;
-      this.s.set({ ...this.s.get(), status: 'failed', error });
-      throw error;
-    });
+      })
+      .catch((error: unknown) => {
+        // the init failed, or its index could not be built into a catalog
+        this.loading = null;
+        this.s.set({ ...this.s.get(), status: 'failed', error });
+        throw error;
+      });
     this.loading = loading;
     return loading;
   }
