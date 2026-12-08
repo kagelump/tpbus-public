@@ -7,11 +7,12 @@
 // controllers (features/stop/arrivals, features/route/arrivals) and the connection handling (src/app/connectivity). The screens are the
 // headless half of main.ts's `apply*Frame` (which still also own the sheet, the camera and focus): each mounts its frame, starts its
 // session and releases it on unmount, in main.ts's order. The data is the `?fixture` files over `FakeHttp`, or a recorded session
-// replayed by `ReplayFeeds` (step 4.7). The fleet is `services/fleet` over fake GPS: the session's `gps` and `events` feeds, or the
-// fixture containers' files over `FakeHttp` (empty batches unless a test serves buses), polled by data/busfeeds' poller on the virtual
-// clock, with the build's predictor (`@tpbus/predictor`) and no models. Each screen applies the demand reducer's fleet demand where
-// main.ts's `startBuses` does, and the ride reminder's city drives the journey's GPS (`syncJourney`). Not here yet: the geo bundles, the
-// map presenter and the renderer host (Phase 3), which draw the fleet's View; the kernel's bus layer only records what is attached.
+// replayed by `ReplayFeeds` (step 4.7). The fleet is `services/fleet` over fake GPS: the session's `gps` feed, or the fixture
+// containers' files over `FakeHttp` (empty batches unless a test serves buses), polled by data/busfeeds' poller on the virtual clock,
+// with the build's predictor (`@tpbus/predictor`) and no models. Each screen applies the demand reducer's fleet demand where main.ts's
+// `startBuses` does, and the ride reminder's city drives the journey's GPS (`syncJourney`). Not here yet: the A2 stop events (wired to
+// the same feeds, but `wantStopEvents` follows the route's next-bus pick, which the presenter owns), the route entry's priming, the geo
+// bundles, the map presenter and the renderer host (Phase 3), which draw the fleet's View; the kernel's bus layer only records it.
 
 import { buildCatalog, type CatalogState } from '../core/catalog';
 import { refreshStatusText, type RefreshState } from '../core/refresh';
@@ -371,7 +372,7 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
     onChange: () => {},
     onFeedError: (city, e, feed) => void buses.errors.push({ city, feed, error: String(e) }),
     onEvents: () => {},
-    journey: () => journeyGps({ journeyCity, feeds: KERNEL_BUS_CITIES, index: index() }),
+    journey: () => (current() ? journeyGps({ journeyCity, feeds: KERNEL_BUS_CITIES, index: index() }) : null),
     initialShapes: () => null,
     log: () => {},
     layer: () => busLayer,
@@ -524,6 +525,10 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
       startBuses(place);
       fleet.syncIndex();
     },
+  });
+  // main.ts after the first load: live buses switched on before the stop data was in start now
+  const stopLoaded = catalog.state.subscribe((s, prev) => {
+    if (s.status === 'ready' && prev.status !== 'ready' && showBuses) startBuses(place);
   });
   const stopPresence = presence.subscribe(e => {
     if (e === 'online' || e === 'offline') connectionChanged(e === 'online', { arrivals, routeArrivals, stopArrivals });
@@ -688,6 +693,7 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
     settle,
     dispose() {
       stopAdoption();
+      stopLoaded();
       stopPresence();
       stopRoute();
       worker?.terminate();

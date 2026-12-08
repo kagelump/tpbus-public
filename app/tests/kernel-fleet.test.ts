@@ -11,7 +11,7 @@ import { GPS_POLL_MS } from '../src/core/live-demand';
 import type { Place } from '../src/core/types';
 import type { City } from '../src/ports';
 import type { TpSession } from '../src/sim';
-import { fixtureKernel, kernelFixtures } from './support/kernel';
+import { fixtureKernel, kernelFixtures, unloadedFixtureKernel } from './support/kernel';
 
 const gpsCalls = (k: Kernel, city: City = 'tpe') => k.http.calls(kernelBusUrl(city, 'gps')).length;
 /** GPS requests of `city` while `ms` pass. */
@@ -137,6 +137,22 @@ describe('L3: the fleet per screen', () => {
     k.dispose();
   });
 
+  it('live buses switched on before the stop data is in start when it loads; a kernel that never loaded disposes cleanly', async () => {
+    const k = unloadedFixtureKernel();
+    k.actions.setShowBuses(true);
+    k.actions.setJourneyCity('tpe');
+    expect(k.fleet.viewKey).toBeNull();
+    await k.catalog.load();
+    await k.settle();
+    expect(k.fleet.viewKey).toBe('fleet');
+    expect(gpsCalls(k)).toBe(1);
+    k.dispose();
+
+    const never = unloadedFixtureKernel();
+    never.actions.setJourneyCity('tpe');
+    expect(() => never.dispose()).not.toThrow();
+  });
+
   it('a failing GPS feed is reported per city and the poller recovers when it answers again', async () => {
     const k = await fixtureKernel();
     k.http.fail(kernelBusUrl('tpe', 'gps'), new Error('upstream 503'));
@@ -193,8 +209,9 @@ describe('L3: the journey’s GPS, shared or its own', () => {
     await k.settle();
     expect(k.fleet.polls('ntpc')).toBe(false); // not the map's: the journey's own
     expect(gpsCalls(k, 'ntpc')).toBe(1);
+    const tpe = gpsCalls(k, 'tpe');
     expect(await pollsDuring(k, 4 * GPS_POLL_MS.journey, 'ntpc')).toBe(4);
-    expect(await pollsDuring(k, 0, 'tpe')).toBe(0);
+    expect(gpsCalls(k, 'tpe') - tpe).toBe(4); // the route's own poller alone
 
     k.actions.setJourneyCity(null);
     expect(await pollsDuring(k, 60_000, 'ntpc')).toBe(0);
