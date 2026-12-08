@@ -259,23 +259,45 @@ export interface RouteMapRenderInput extends Omit<RouteMapInput, 'direction'> {
   direction: Direction;
 }
 
-/** The route's lines (road and approximate) and its stops, from core/route-map's features. */
+/**
+ * The route's lines (road and approximate) and its stops, from core/route-map's features. Beside what the renderer gets, the facts the
+ * web map draws from that the wire does not carry (step 3.4h: ui/route-draw.ts): which stops are terminals and a circular route's
+ * shared end, which stretches may mix branches, and the occurrences the context and selected pills stand for.
+ */
 export function routeChannels(input: RouteMapRenderInput): {
   routes: RouteGeometry[];
   stops: StopPresentation[];
   approximate: boolean;
   /** The loop markers (`ldir`), keyed by `routeStopKey`: a tap on one opens its own direction (presentation/tap-policy.ts). */
   loops: ReadonlySet<string>;
+  /** The direction's first and last located stops, keyed by `routeStopKey` (the only plain stops the web map draws below zoom 13). */
+  terminals: ReadonlySet<string>;
+  /** A circular route's start and end, which share one marker (the web map draws it square), keyed by `routeStopKey`. */
+  sharedEnds: ReadonlySet<string>;
+  /** The ids of the lines whose stretch may mix branches (the web map draws no casing under them). */
+  branches: ReadonlySet<string>;
+  /** The lines' ids in route order (`routes` lists the road stretches before the approximate ones): the web map's casing order. */
+  routeOrder: readonly string[];
+  /**
+   * The occurrences the context and selected pills stand for (null: no such pill; the context's when it is not the selected stop's
+   * location). A stop visited twice is one marker under the occurrence a tap on it opens, which need not be the selected one.
+   */
+  pillOccurrences: { context: number | null; selected: number | null };
 } {
   const built = routeMapFeatures(input);
   const routes: RouteGeometry[] = [];
+  const branches = new Set<string>(),
+    idOf = new Map<object, string>();
   let segIdx = 0;
   for (const f of built.line.features) {
     const coords = f.geometry.coordinates;
     if (coords.length < 2) continue;
     const dir = (Number(f.properties?.dir ?? input.direction) === 1 ? 1 : 0) as Direction;
+    const id = `route:${dir}:${segIdx++}`;
+    if (Number(f.properties?.branch ?? 0) === 1) branches.add(id);
+    idOf.set(f, id);
     routes.push({
-      id: `route:${dir}:${segIdx++}`,
+      id,
       routeId: `dir:${dir}`,
       direction: dir,
       points: coords.map(p => [p[0]!, p[1]!] as const),
@@ -288,8 +310,11 @@ export function routeChannels(input: RouteMapRenderInput): {
     const coords = f.geometry.coordinates;
     if (coords.length < 2) continue;
     const dir = (Number(f.properties?.dir ?? input.direction) === 1 ? 1 : 0) as Direction;
+    const id = `route:approx:${dir}:${segIdx++}`;
+    if (Number(f.properties?.branch ?? 0) === 1) branches.add(id);
+    idOf.set(f, id);
     routes.push({
-      id: `route:approx:${dir}:${segIdx++}`,
+      id,
       routeId: `dir:${dir}`,
       direction: dir,
       points: coords.map(p => [p[0]!, p[1]!] as const),
@@ -298,7 +323,9 @@ export function routeChannels(input: RouteMapRenderInput): {
       ...routeShapeOf(f.properties),
     });
   }
-  const loops = new Set<string>();
+  const loops = new Set<string>(),
+    terminals = new Set<string>(),
+    sharedEnds = new Set<string>();
   const stops: StopPresentation[] = built.stops.features.map(f => {
     const pr = f.properties ?? {};
     const dir = (Number(pr.dir ?? input.direction) === 1 ? 1 : 0) as Direction;
@@ -307,7 +334,10 @@ export function routeChannels(input: RouteMapRenderInput): {
     const isSelected = Number(pr.sel ?? 0) === 1;
     const isContext = Number(pr.ctx ?? 0) === 1;
     const isRideDest = Number(pr.rideDestination ?? 0) === 1;
-    if (pr.ldir === 0 || pr.ldir === 1) loops.add(routeStopKey(dir, occ, locId));
+    const key = routeStopKey(dir, occ, locId);
+    if (pr.ldir === 0 || pr.ldir === 1) loops.add(key);
+    if (Number(pr.terminal ?? 0) === 1) terminals.add(key);
+    if (Number(pr.loop ?? 0) === 1) sharedEnds.add(key);
     return {
       placeId: locId,
       locationId: locId,
@@ -324,7 +354,19 @@ export function routeChannels(input: RouteMapRenderInput): {
       },
     };
   });
-  return { routes, stops, approximate: built.hasApproximateGeometry, loops };
+  const pillOf = (role: 'context' | 'selected') => built.labels.find(l => l.role === role)?.occurrence ?? null;
+  return {
+    routes,
+    stops,
+    approximate: built.hasApproximateGeometry,
+    loops,
+    terminals,
+    sharedEnds,
+    branches,
+    // core/route-map puts the same feature objects in the casing, in route order
+    routeOrder: built.casing.features.flatMap(f => idOf.get(f) ?? []),
+    pillOccurrences: { context: pillOf('context'), selected: pillOf('selected') },
+  };
 }
 
 const isFocus = (s: StopPresentation) => !!(s.routeOccurrence?.isContext || s.routeOccurrence?.isSelected);

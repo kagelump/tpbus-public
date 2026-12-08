@@ -1,0 +1,138 @@
+import { describe, expect, it } from 'vitest';
+import { hashIds } from '../src/core/geometry/roadshapes';
+import { routeMapFeatures, type RouteMapInput } from '../src/core/route-map';
+import type { StopLocation } from '../src/core/types';
+import { callouts, routeChannels } from '../src/presentation/context-channels';
+import { routeDraw, routeLineFeatures, routePills, routeStopFeatures } from '../src/ui/route-draw';
+import { routeLoopInput } from './fixtures/route-loop-input';
+
+const at = (id: string, eastM: number, northM = 0): StopLocation => ({
+  id,
+  name: `${id} name`,
+  address: '',
+  bearing: '',
+  lat: 25.03 + northM / 111195,
+  lon: 121.5 + eastM / 100800,
+});
+const visit = (locationId: string, i: number, extra: object = {}) => ({ stopId: `S${i}`, name: `${locationId}${i}`, locationId, ...extra });
+const route = (ids: string[], o: Partial<RouteMapInput> = {}): RouteMapInput => {
+  const locs = [...new Set(ids)].map((id, n) => at(id, n * 300, (n % 2) * 40));
+  return { sequence: ids.map((id, i) => visit(id, i)), locations: Object.fromEntries(locs.map(l => [l.id, l])), direction: 0, ...o };
+};
+/** The route's selected-stop callouts, as the scene's callouts channel builds them in the route view. */
+const routeCallouts = (r: ReturnType<typeof routeChannels>) =>
+  callouts({ routeMode: true, placeId: undefined, selectedLocs: [], selectedLocId: null, locLabels: [], routeStops: r.stops });
+const props = (fc: { features: { properties: unknown }[] }) => fc.features.map(f => f.properties);
+const withoutStopId = (fc: { features: { properties: unknown }[] }) =>
+  fc.features.map(f => {
+    const { stop: _stop, ...rest } = f.properties as Record<string, unknown>;
+    return rest;
+  });
+
+const cases: [string, RouteMapInput][] = [
+  ['plain, with a context and a selection', route(['a', 'b', 'c', 'd'], { contextOccurrence: 1, selectedOccurrence: 3 })],
+  ['the context selected', route(['a', 'b', 'c'], { contextOccurrence: 1, selectedOccurrence: 1 })],
+  ['a loop after the last stop', routeLoopInput({ selected: 1 })],
+  ['circular, selected at the end', route(['a', 'b', 'c', 'a'], { selectedOccurrence: 3 })],
+  ['circular, context and selection at the start', route(['a', 'b', 'c', 'a'], { contextOccurrence: 0, selectedOccurrence: 0 })],
+  ['circular, context at the start and the end selected', route(['a', 'b', 'c', 'a'], { contextOccurrence: 0, selectedOccurrence: 3 })],
+  ['branches may mix', route(['a', 'b', 'c'], { sequenceMayMixBranches: true, selectedOccurrence: 2 })],
+  [
+    'a duplicated sequence row',
+    { ...route(['a', 'b', 'c']), sequence: [visit('a', 0), visit('b', 1, { duplicateSequence: true }), visit('c', 2)] },
+  ],
+  ['a ride destination', route(['a', 'b', 'c', 'd'], { contextOccurrence: 0, selectedOccurrence: 1, rideDestinationOccurrence: 3 })],
+  ['the ride destination selected', route(['a', 'b', 'c'], { selectedOccurrence: 2, rideDestinationOccurrence: 2 })],
+  ['a long gap (approximate)', { ...route(['a', 'b']), locations: { a: at('a', 0), b: at('b', 3000) } }],
+  [
+    'a road shape',
+    route(['a', 'b', 'c'], {
+      contextOccurrence: 1,
+      roadPattern: { h: hashIds(['a', 'b', 'c']), p: [12150000, 2503000, 25, 10, 25, 10, 25, 10, 25, 10], s: [0, 2, 4] },
+      roadPatternKey: 'tpe:R1:0',
+    }),
+  ],
+  ['one located stop', route(['a'], { selectedOccurrence: 0 })],
+];
+
+describe('routeDraw', () => {
+  it.each(cases)('draws the same lines and stops as core/route-map (%s)', (_name, input) => {
+    const f = routeMapFeatures(input),
+      ch = routeChannels({ ...input, direction: input.direction });
+    const lines = routeLineFeatures(ch),
+      stops = routeStopFeatures(ch);
+    // Stops: the same features in the same order, with the same properties in the same order, without the source stop id.
+    expect(JSON.stringify(props(stops))).toBe(JSON.stringify(withoutStopId(f.stops)));
+    expect(stops.features.map(s => s.geometry.coordinates)).toEqual(f.stops.features.map(s => s.geometry.coordinates));
+    // Lines: solid, dashed and the casing, each in route order.
+    expect(JSON.stringify(props(lines.line))).toBe(JSON.stringify(props(f.line)));
+    expect(JSON.stringify(props(lines.approx))).toBe(JSON.stringify(props(f.approx)));
+    expect(lines.line.features.map(l => l.geometry.coordinates)).toEqual(f.line.features.map(l => l.geometry.coordinates));
+    expect(lines.approx.features.map(l => l.geometry.coordinates)).toEqual(f.approx.features.map(l => l.geometry.coordinates));
+    expect(JSON.stringify(lines.casing.features)).toBe(JSON.stringify(f.casing.features));
+  });
+
+  it.each(cases)('pills the context and selected stops as core/route-map labels them (%s)', (_name, input) => {
+    const f = routeMapFeatures(input),
+      ch = routeChannels({ ...input, direction: input.direction });
+    const pills = routePills(ch, routeCallouts(ch));
+    expect(pills.map(p => [p.occurrence, p.locationId, p.name, p.role])).toEqual(
+      f.labels.map(l => [l.occurrence, l.locationId, l.name, l.role]),
+    );
+    const marker = (loc: string) => f.stops.features.find(s => s.properties?.loc === loc)!;
+    for (const p of pills) {
+      expect(p.lngLat).toEqual(marker(p.locationId).geometry.coordinates);
+      expect(p.sharedEnd).toBe(marker(p.locationId).properties?.loop === 1);
+      expect(p.direction).toBe(input.direction);
+    }
+  });
+
+  it.each(cases)("gives the stop layer the route's locations, terminals and pills (%s)", (_name, input) => {
+    const ch = routeChannels({ ...input, direction: input.direction }),
+      d = routeDraw(ch, routeCallouts(ch));
+    // What MapAdapter.setRoute computed before step 3.4h, from the sequence and the loop.
+    const seq = (input.sequence ?? []).map(v => v.locationId).filter((id): id is string => !!id && !!input.locations[id]);
+    const loop = (input.loop?.sequence.slice(0, input.loop.count) ?? [])
+      .map(v => v.locationId)
+      .filter((id): id is string => !!id && !!input.locations[id]);
+    expect([...d.stopContext.route].sort()).toEqual([...new Set([...seq, ...loop])].sort());
+    expect([...d.stopContext.routeTerminals].sort()).toEqual([...new Set(seq.length ? [seq[0]!, seq.at(-1)!] : [])].sort());
+    expect([...d.stopContext.pillLids]).toEqual([...new Set(routeMapFeatures(input).labels.map(l => l.locationId))]);
+    const f = routeMapFeatures(input);
+    expect(d.drawable).toBe(f.line.features.length + f.approx.features.length > 0);
+    expect(d.approximate).toBe(f.hasApproximateGeometry);
+  });
+
+  it('pills the selected stop at the occurrence it stands for, where the marker opens another (a stop visited twice)', () => {
+    const input = route(['a', 'b', 'c', 'a'], { selectedOccurrence: 3 });
+    const ch = routeChannels(input),
+      start = ch.stops.find(s => s.locationId === 'a')!;
+    expect(start.routeOccurrence).toMatchObject({ occurrence: 0, isSelected: true });
+    expect(routePills(ch, routeCallouts(ch)).map(p => [p.role, p.occurrence])).toEqual([['selected', 3]]);
+  });
+
+  it("leaves the ride destination's callout to the native map", () => {
+    const input = route(['a', 'b', 'c'], { rideDestinationOccurrence: 2 });
+    const ch = routeChannels(input),
+      cs = routeCallouts(ch);
+    expect(cs.map(c => c.id)).toEqual(['route-stop:0:2']);
+    expect(routePills(ch, cs)).toEqual([]);
+  });
+
+  it('pills no selected stop whose name is empty (the callouts give it none)', () => {
+    const input = route(['a', 'b'], { selectedOccurrence: 1 });
+    input.sequence = [visit('a', 0), { stopId: 'S1', name: ' ', locationId: 'b' }];
+    input.locations.b = { ...input.locations.b!, name: '' };
+    const ch = routeChannels(input);
+    expect(routeMapFeatures(input).labels.map(l => [l.role, l.name])).toEqual([['selected', '']]);
+    expect(routePills(ch, routeCallouts(ch))).toEqual([]);
+  });
+
+  it('carries no branch, terminal or shared end on the route channel itself (the wire is unchanged)', () => {
+    const ch = routeChannels(route(['a', 'b', 'c', 'a'], { sequenceMayMixBranches: true }));
+    expect(ch.branches.size).toBeGreaterThan(0);
+    expect([ch.terminals.size, ch.sharedEnds.size]).toEqual([1, 1]);
+    expect(ch.routes.some(r => 'branch' in r)).toBe(false);
+    expect(ch.stops.some(s => s.routeOccurrence && ('isTerminal' in s.routeOccurrence || 'isLoop' in s.routeOccurrence))).toBe(false);
+  });
+});
