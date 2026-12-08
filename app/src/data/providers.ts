@@ -137,7 +137,7 @@ export class TaipeiProvider implements TransitProvider {
       f.tpe,
       this.id,
       this.simulated,
-      undefined,
+      this.clocks.now?.() ?? Date.now(), // what has expired is judged on the provider's clock (DataCore's), not the device's
       f.ntpc,
       scope,
       this.tpeHistory.ingest(this.tpeGuard.isFutureClock(f.tpe) ? null : f.tpe),
@@ -183,7 +183,11 @@ export class FixtureProvider implements TransitProvider {
   readonly coverage = '信義敦化周邊（模擬資料）';
   readonly attribution = '模擬資料，非即時';
   private readonly feeds: SourceFeeds;
-  constructor(feeds: TransitFeeds) {
+  /** `now`: the clock arrivals are judged on (DataCore's; the device's by default). */
+  constructor(
+    feeds: TransitFeeds,
+    private readonly o: { now?: () => number } = {},
+  ) {
     const tpe = feeds.get('tpe');
     if (!tpe) throw new Error('FixtureProvider: the feeds have no Taipei source');
     if (!feeds.simulated) throw new Error('FixtureProvider: live feeds would be labelled simulated');
@@ -198,7 +202,7 @@ export class FixtureProvider implements TransitProvider {
   }
   arrivalsFrom(index: StaticIndex, locationIds: Id[], feed: unknown, scope?: ArrivalScope): ArrivalsResult {
     const { eta, sourceUpdatedAt } = feed as FixtureEta;
-    const r = parseArrivals(index, locationIds, eta, this.id, true, undefined, undefined, scope);
+    const r = parseArrivals(index, locationIds, eta, this.id, true, this.o.now?.() ?? Date.now(), undefined, scope);
     return { ...r, sourceUpdatedAt }; // the synthetic clock stays the same when the gate reuses this download
   }
   async fetchArrivals(index: StaticIndex, locationIds: Id[]): Promise<ArrivalsResult> {

@@ -139,9 +139,9 @@ export class DataCore {
       return { index: idx, source: 'fixture:long', packs: [] };
     }
     if (m.fixture) {
-      // The sample feeds next to the seed, each ETA stamped with the core's clock.
+      // The sample feeds next to the seed, stamped and judged on the core's clock.
       const sample = this.deps.fixtureFeeds ?? ((url: string) => fixtureFeeds(url, () => this.deps.clock.now()));
-      this.provider = new FixtureProvider(sample(m.seedUrl));
+      this.provider = new FixtureProvider(sample(m.seedUrl), { now: () => this.deps.clock.now() });
       this.gate = new EtaGate<unknown>(() => this.provider.fetchFeed(), { now: () => this.deps.clock.now() });
       const index = await this.provider.loadStatic();
       this.index = index;

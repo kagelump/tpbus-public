@@ -120,7 +120,7 @@ export function liveFeeds(hosts: Readonly<Record<City, string>> = FEED_HOSTS): T
 
 /**
  * `?fixture`: the trimmed copy of real Taipei feeds the app ships (`fixtures/*.json` next to the seed). Taipei only. Each ETA download
- * is stamped at receipt with `now` (the device's clock; DataCore gives its own), which the fixture provider uses as its source clock, so
+ * (and the static tables) is stamped at receipt with `now` (the device's clock; DataCore gives its own), which the fixture provider uses as its source clock, so
  * its ETAs are always "now".
  */
 export function fixtureFeeds(baseUrl: string, now: () => number = () => Date.now()): TransitFeeds {
@@ -141,7 +141,7 @@ export function fixtureFeeds(baseUrl: string, now: () => number = () => Date.now
               json<Feed<RawStop>>('GetStop'),
               json<Feed<RawRoute>>('GetRoute'),
             ]);
-            return snapshot('tpe', { loc, stop, route });
+            return snapshot('tpe', { loc, stop, route }, now());
           },
         },
         eta: {
