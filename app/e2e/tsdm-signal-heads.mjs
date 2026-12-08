@@ -63,10 +63,20 @@ try {
     if (shots) await page.screenshot({ path: `${shots}/${name}.png` });
   };
 
-  // The gate: no head just below zoom 15.5, heads just above it.
-  await page.evaluate(([lon, lat]) => window.__tpbus.view.jumpTo({ center: [lon, lat], zoom: 15.4, pitch: 0, bearing: 0 }), SH);
-  await page.waitForTimeout(2000);
-  assert.equal(await headCount('h'), 0, 'no heads below zoom 15.5');
+  // The gate (TOKENS.signal): the layer's own heads, as the signals channel picks them, are none just below zoom 15.5 and some just above
+  // it. Asked of the layer, not of the drawn map: `sig-live`'s minzoom alone would hide heads below 15.5. GL-specific, as headCount.
+  const gated = zoom =>
+    page.evaluate(
+      ([lon, lat, z]) => {
+        const t = window.__tpbus,
+          s = t.adapter.signals;
+        t.view.jumpTo({ center: [lon, lat], zoom: z, pitch: 0, bearing: 0 });
+        return s.dirLive(s.now()).features.filter(f => f.k === 'h' && f.id === 'd:SHJRJ10').length;
+      },
+      [...SH, zoom],
+    );
+  assert.equal(await gated(15.4), 0, 'the gate gives no heads below zoom 15.5');
+  assert.ok((await gated(15.6)) >= 2, 'the gate gives the junction its heads from zoom 15.5');
   for (const [name, zoom] of [
     ['1-gate-z15.6', 15.6],
     ['2-chevrons-z18', 18.2],
@@ -115,6 +125,14 @@ try {
   for (const h of ['east', 'south', 'west', 'north']) assert.ok(junction.includes(`Heading ${h}`), `junction card has heading ${h}`);
   assert.match(junction, /Plan in force #\d+ · cycle \d+ s/);
   assert.match(junction, /A model estimate, not live signal data/, 'junction card says it is an estimate');
+
+  // The bundle going away takes its heads off the map. GL-specific, as headCount.
+  await page.evaluate(() => window.__tpbus.view.jumpTo({ zoom: 18.2 }));
+  for (let i = 0; i < 40 && !(await headCount('h')); i++) await page.waitForTimeout(500);
+  assert.ok((await headCount('h')) >= 2, 'heads are drawn before the bundle goes');
+  await page.evaluate(() => window.__tpbus.adapter.signals.setDirBundle(null));
+  for (let i = 0; i < 20 && (await headCount('h')); i++) await page.waitForTimeout(250);
+  assert.equal(await headCount('h'), 0, 'no heads are left once the bundle is gone');
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('tsdm-signal-heads ok');

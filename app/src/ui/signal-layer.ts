@@ -318,8 +318,9 @@ export class SignalLayer {
     return ['match', ['get', 'k'], ['h', 'j'], true, false];
   }
   /**
-   * Ride mode on (with the path the followed bus is pinned to, or null when the route has no shape: then no heads) or off (see `ride`).
-   * Call `setRideProgress` as the bus moves.
+   * Ride mode on (with the path the followed bus is pinned to, or null when the route has no shape: then, as on the native map, the heads
+   * in view that the selected route's own movements use, refreshed as the camera settles) or off (see `ride`). Call `setRideProgress` as
+   * the bus moves.
    */
   setRide(on: boolean, route: { anchor: RouteAnchor; frame: LocalFrame } | null = null) {
     if (!this.ready) return;
@@ -399,8 +400,9 @@ export class SignalLayer {
     this.onSettle();
   };
   private onSettle = () => {
-    // riding moves the camera every frame, but its heads follow the bus's progress, not the view (setRideProgress)
-    if (!this.dir || !this.enabled || this.ride) return;
+    // riding moves the camera every frame, but its heads follow the bus's progress, not the view (setRideProgress); a ride without a
+    // route shape has no progress, so its heads are the ones in view, as off a ride
+    if (!this.dir || !this.enabled || (this.ride && this.rideRoute)) return;
     this.refresh();
   };
   /** TSDM bundle (per-approach model). Its controllers replace the two-axis model's lights; the rest keep the older model. */
@@ -446,6 +448,8 @@ export class SignalLayer {
     // as they did when the source was always written; during the app's own animation the settle refreshes
     if (!this.liveDrawn && z >= LIVE_MINZOOM && !this.camera?.moving) this.refresh();
   };
+  /** Whether `sig-live` holds any feature now. */
+  private liveFull = false;
   /** Whether the last refresh was at a zoom where `sig-live` draws (and so wrote its source). */
   private liveDrawn = false;
   /** Cross-check the device clock against the bus feed's own timestamp (see clockBoundS): every reading replaces the bound, so it also recovers when the device clock is corrected. */
@@ -504,14 +508,23 @@ export class SignalLayer {
   refresh() {
     clearTimeout(this.timer);
     const src = this.map.getSource('sig-live') as maplibregl.GeoJSONSource | undefined;
-    if (!this.enabled || !this.dir || !src) return;
+    if (!this.enabled || !src) return;
     const t = this.now();
+    if (!this.dir) {
+      // the bundle went away: take down what it drew (`sig` may already be reset by setDirBundle, so `liveFull` says)
+      if (this.liveFull) src.setData(EMPTY);
+      this.liveFull = false;
+      this.sig = '';
+      this.updateCountdowns([], t);
+      return;
+    }
     // Below LIVE_MINZOOM the live layers draw nothing: leave the source (and `sig`, which still describes it) alone. A ride still needs
     // its heads for the countdown badges (sig-cd has no minzoom).
     const drawn = (this.liveDrawn = this.map.getZoom() >= LIVE_MINZOOM),
       d = drawn || this.ride ? this.dirLive(t) : NO_DIR;
     if (drawn && d.sig !== this.sig) {
       this.sig = d.sig;
+      this.liveFull = d.features.length > 0;
       src.setData({ type: 'FeatureCollection', features: d.features.map((f, i) => ({ ...dirToFeature(f), id: i })) });
     }
     const tick = this.updateCountdowns(d.features, t);
@@ -624,12 +637,15 @@ export class SignalLayer {
       nowMs: t,
       clockUncertaintyS: this.clockUncertaintyS,
     });
-    if (this.ride)
+    if (this.ride) {
+      // riding draws only the heads the route's own movements use (the ride filter, and native's nativeSignalHeads): count only those
+      const ride = heads.filter(f => f.ru === 1);
       return {
-        features: heads,
-        sig: '|ride' + heads.map(f => `${f.id}${f.tr}${f.icon2}${f.ru ?? ''}@${f.s ?? ''}`).join(','),
-        heads: heads.length > 0,
+        features: ride,
+        sig: '|ride' + ride.map(f => `${f.id}${f.tr}${f.icon2}${f.ru ?? ''}@${f.s ?? ''}`).join(','),
+        heads: ride.length > 0,
       };
+    }
     const pins = this.debug ? dirJunctionFeatures(signalGate(this.dirCs, zoom, bounds)) : [],
       features = [...pins, ...heads];
     return {
@@ -801,16 +817,16 @@ const size = (head: number[], junc: number[]) =>
     'interpolate',
     ['linear'],
     ['zoom'],
-    16,
-    ['match', ['get', 'k'], ['a', 'h'], head[0]!, junc[0]!],
+    LIVE_MINZOOM,
+    ['match', ['get', 'k'], 'h', head[0]!, junc[0]!],
     17,
-    ['match', ['get', 'k'], ['a', 'h'], head[1]!, junc[1]!],
+    ['match', ['get', 'k'], 'h', head[1]!, junc[1]!],
     18,
-    ['match', ['get', 'k'], ['a', 'h'], head[2]!, junc[2]!],
+    ['match', ['get', 'k'], 'h', head[2]!, junc[2]!],
     19,
-    ['match', ['get', 'k'], ['a', 'h'], head[3]!, junc[3]!],
+    ['match', ['get', 'k'], 'h', head[3]!, junc[3]!],
     20,
-    ['match', ['get', 'k'], ['a', 'h'], head[4]!, junc[4]!],
+    ['match', ['get', 'k'], 'h', head[4]!, junc[4]!],
   ] as any;
 /** A ride countdown badge for the bus canvas (`SignalLayer.setCountdownsOnCanvas`). */
 export interface CanvasBadge {
@@ -843,7 +859,8 @@ const toFC = (fs: PinFeature[]): GeoJSON.FeatureCollection => ({
   })),
 });
 
-/** Realistic heads replace the chevrons when an arm is about this long on screen (hysteresis like signalMode). */
+/** Realistic heads replace the chevrons when an arm is about this long on screen, kept until the shorter exit length so the look does
+ *  not flap. */
 const REAL_ENTER_PX = 90,
   REAL_EXIT_PX = 78;
 export function realisticMode(zoom: number, pitchDeg: number, prev: boolean): boolean {
