@@ -150,10 +150,15 @@ export class GlScene {
   /** Signal lights picked by `hitsAt`, by hit id, for `openSignal` (the latest `PICKED_LIGHTS_KEPT`). */
   private pickedLights = new Map<string, PickedLight>();
 
+  /** The options but the first place list, which is the stop layer's (kept here it would hold a replaced index alive). */
+  private readonly opts: Omit<GlSceneOptions, 'places' | 'weightOf'>;
+
   constructor(
     readonly map: AppMap,
-    private readonly opts: GlSceneOptions,
+    options: GlSceneOptions,
   ) {
+    const { places, weightOf, ...opts } = options;
+    this.opts = opts;
     const m = map,
       style = opts.style,
       t0 = opts.t0 ?? performance.now(),
@@ -538,7 +543,7 @@ export class GlScene {
     this.buses.onObstaclesStale = () => this.stops?.requestPlace();
     tlog('map: overlay layers added', t0);
     this.stops = new StopLayer(m, 'bus-label', opts.appCamera);
-    this.stops.setPlaces(opts.places, opts.weightOf);
+    this.stops.setPlaces(places, weightOf);
     this.stops.setLanguage(opts.lang); // dots and a few labels: above the lights, below the bus labels
     tlog('map: stop layer ready', t0);
     this.labels = new LabelLayer(m, this.Marker);

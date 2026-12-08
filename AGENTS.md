@@ -8,7 +8,7 @@ Instructions for coding agents (and a fast orientation for people) working in th
 
 | Path | What | Stack |
 | --- | --- | --- |
-| `app/` | **The app** | Capacitor 8, iOS: MapLibre Native via `TPBusRenderer` (`NativeIOSRenderer` + `TransitOverlayView` + `LocationService`, see `app/docs/renderer-contract.md`); web/Android: MapLibre GL JS 6 until the native renderer replaces it, Vite, TypeScript |
+| `app/` | **The app** | Capacitor 8, iOS: MapLibre Native via `TPBusRenderer` (`NativeIOSRenderer` + `TransitOverlayView` + `LocationService`, see `app/docs/renderer-contract.md`); web/Android: MapLibre GL JS 6 drawn by `GlJsRenderer` behind the same renderer host (`gl`, the default since step 3.6d; `?map=gl-legacy` keeps the old `MapAdapter` for browsing until 3.7) until the native renderer replaces it, Vite, TypeScript |
 | `app/src/core/` | Pure logic: no DOM, no map, no network. Most tests target this | TS |
 | `app/src/core/prediction/` | The prediction contract: what the app may ask of a predictor (`contract.ts`), its types, product policy, the shared fleet view and next-bus pick, and the public reference predictor (`reference/`), which this repo builds with (`@tpbus/predictor`, `src/app/predictor.ts`). The production predictor is not in this repo | TS |
 | `app/src/data/` | Feeds, parsing, caching, polling (static index is built in a Web Worker) | TS |

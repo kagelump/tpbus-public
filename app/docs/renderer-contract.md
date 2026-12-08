@@ -15,7 +15,7 @@ TPBus (**Dabala! / 搭巴啦！**) is a transportation utility for Taipei and Ne
 ### Hero CUJs
 
 1. **Pre-boarding glance (ETA signboard replacement):** Get the user as quickly as possible to their correct, intended boarding stop with trustworthy ETAs.
-2. **Active Journey / In-transit alert:** End-to-end `Start` → `Stop` journey from X to Y (*when should I get off? how many more stops? how much longer?*), unifying in-app tracking (Smart Follow) with background get-off alerts and Live Activity.
+2. **Active Journey / In-transit alert:** End-to-end `Start` → `Stop` journey from X to Y (_when should I get off? how many more stops? how much longer?_), unifying in-app tracking (Smart Follow) with background get-off alerts and Live Activity.
 
 ### Platform strategy and parity
 
@@ -52,21 +52,21 @@ Do not carry these into the new contract:
 
 ## 2. Ownership and dependency boundaries
 
-| Concern | Owner |
-| --- | --- |
-| Selected stop/route/bus, journey state, favorites, display eligibility, semantic priority | Shared application (`JourneyController` / screen state) |
-| ETA truth, missing/stale ETA messaging, feed/vehicle freshness, prediction & correction policy | Shared domain layer (independent of renderer) |
-| Physical GPS/heading acquisition, permissions, accuracy, acquisition lifecycle | Platform `LocationService` (outside renderer and journey runtime) |
-| Rider/journey position selection and future sensor/predictor fusion | `JourneyPositionEstimator` (outside renderer) |
-| Background tracking, get-off notifications, Live Activity | `RideReminderRuntime` (independent of renderer and WebView) |
-| Camera intent (what to frame, Smart Follow trigger events, sticky zoom/bearing, axis ownership, reduced motion) | Shared camera policy |
-| Projection-dependent camera fitting, actual camera state, native gestures, inertia, animations, presented projection | Renderer |
-| What is shown and why (selection, emphasis, relevance), localized labels built from live data, display hierarchy, desired appearance & rendering preferences, and the geometry of any static data the renderer does not hold | Shared presentation & OTA design config |
-| Native styling execution, MapLibre style/source/layer IDs, collision/layout, tile caching, adaptive LOD/cadence, actual drawing | Renderer |
-| Native touch routing (via explicit UI occlusion rects) and touch-time screen-space hit resolution | Renderer |
-| The city's stop catalog on a backend that reports `stopCatalog` (every boarding side, its place, names and label weight; drawing and hit-testing them) | Renderer, from a catalog shipped in the app and built from the seed (§17) |
-| The road shapes on a backend that reports `routeShapes` (resolving a route line's shape reference to points, and a bus path's to points and metres) | Renderer, from the app's own `route-shapes*.json` (§17) |
-| Sheet layout, controls, navigation, ETA truth UI, error text, tap ambiguity UX | Shared UI |
+| Concern                                                                                                                                                                                                                      | Owner                                                                     |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Selected stop/route/bus, journey state, favorites, display eligibility, semantic priority                                                                                                                                    | Shared application (`JourneyController` / screen state)                   |
+| ETA truth, missing/stale ETA messaging, feed/vehicle freshness, prediction & correction policy                                                                                                                               | Shared domain layer (independent of renderer)                             |
+| Physical GPS/heading acquisition, permissions, accuracy, acquisition lifecycle                                                                                                                                               | Platform `LocationService` (outside renderer and journey runtime)         |
+| Rider/journey position selection and future sensor/predictor fusion                                                                                                                                                          | `JourneyPositionEstimator` (outside renderer)                             |
+| Background tracking, get-off notifications, Live Activity                                                                                                                                                                    | `RideReminderRuntime` (independent of renderer and WebView)               |
+| Camera intent (what to frame, Smart Follow trigger events, sticky zoom/bearing, axis ownership, reduced motion)                                                                                                              | Shared camera policy                                                      |
+| Projection-dependent camera fitting, actual camera state, native gestures, inertia, animations, presented projection                                                                                                         | Renderer                                                                  |
+| What is shown and why (selection, emphasis, relevance), localized labels built from live data, display hierarchy, desired appearance & rendering preferences, and the geometry of any static data the renderer does not hold | Shared presentation & OTA design config                                   |
+| Native styling execution, MapLibre style/source/layer IDs, collision/layout, tile caching, adaptive LOD/cadence, actual drawing                                                                                              | Renderer                                                                  |
+| Native touch routing (via explicit UI occlusion rects) and touch-time screen-space hit resolution                                                                                                                            | Renderer                                                                  |
+| The city's stop catalog on a backend that reports `stopCatalog` (every boarding side, its place, names and label weight; drawing and hit-testing them)                                                                       | Renderer, from a catalog shipped in the app and built from the seed (§17) |
+| The road shapes on a backend that reports `routeShapes` (resolving a route line's shape reference to points, and a bus path's to points and metres)                                                                          | Renderer, from the app's own `route-shapes*.json` (§17)                   |
+| Sheet layout, controls, navigation, ETA truth UI, error text, tap ambiguity UX                                                                                                                                               | Shared UI                                                                 |
 
 ### Architectural invariants
 
@@ -178,7 +178,7 @@ Performance and E2E instrumentation (redraw attribution, presented frame interva
 
 ### Ownership split
 
-- **Shared camera policy** owns *what* to frame, *when* to reframe (meaningful Smart Follow events), sticky user zoom/bearing preferences, allowed mutable axes, target priorities (`required` vs. `preferred`), and reduced-motion policy.
+- **Shared camera policy** owns _what_ to frame, _when_ to reframe (meaningful Smart Follow events), sticky user zoom/bearing preferences, allowed mutable axes, target priorities (`required` vs. `preferred`), and reduced-motion policy.
 - **Renderer** owns projection-dependent geometric fitting, actual camera state, native animations, gesture recognition and inertia. The renderer **never** exposes FOV or projection matrices to TS merely to duplicate fitting math, and Smart Follow product policy is **never** duplicated in Swift or Kotlin.
 
 ```ts
@@ -211,9 +211,7 @@ export interface CameraCommand {
   id: string;
   contextEpoch: number;
   source: 'selection' | 'recenter' | 'smartFollow' | 'restore';
-  target:
-    | { kind: 'axes'; axes: Partial<CameraAxes> }
-    | { kind: 'fit'; targets: readonly FitTarget[]; constraints: FitConstraints };
+  target: { kind: 'axes'; axes: Partial<CameraAxes> } | { kind: 'fit'; targets: readonly FitTarget[]; constraints: FitConstraints };
   /** Optional target insets animated atomically with the camera for coordinated sheet transitions. */
   framingInsets?: Insets;
   transition: { kind: 'instant' } | { kind: 'animate'; durationMs: number };
@@ -236,7 +234,7 @@ export interface CameraCommand {
    - If still infeasible, prioritize `required` targets (e.g. rider / followed vehicle) over `preferred` secondary targets (e.g. next stop).
    - Restore `preferredZoom` on a subsequent meaningful framing event when feasible.
    - Automatic zoom adjustments **never overwrite** the stored sticky user preference.
-   - *Initial UX investigation value:* `maxAutoZoomOut` of at most **0.5 zoom levels** below sticky preference (provisional, subject to UX testing; not a ratified constant).
+   - _Initial UX investigation value:_ `maxAutoZoomOut` of at most **0.5 zoom levels** below sticky preference (provisional, subject to UX testing; not a ratified constant).
 4. **Coordinated sheet/map transitions:** Sheet and map transitions express one discrete intent (`CameraCommand` with optional `framingInsets` animated natively in C++ alongside the camera). No per-frame TS camera interpolation. Initial candidate transition durations: 500–800 ms, tuned on real hardware.
 5. **Reduced motion (normative):** Shared motion policy reads the OS reduced-motion preference (`RenderProfile.motion = 'reduced'`). Under reduced motion, the renderer executes shorter/simpler or instant functional framing without unnecessary rotation or decorative motion.
 6. **Terminal outcomes:** Every accepted `CameraCommand` emits exactly one `cameraCommandEnded` event (`'completed' | 'interrupted' | 'superseded' | 'rejected'`), including across suspend/dispose/generation changes.
@@ -250,6 +248,7 @@ export interface CameraCommand {
 Establish **one authoritative location acquisition service per native platform** outside `TPBusRenderer` and outside journey/reminder UI. Web uses an equivalent browser-backed service. Replace independent location acquisition rather than duplicating it.
 
 **Migration order (verify `bd5121cd` before extraction):**
+
 1. Extract reusable physical location acquisition from `RideReminderRuntime`.
 2. Make `RideReminderRuntime` consume `LocationService`.
 3. Migrate native foreground Capacitor Geolocation consumers (`src/data/location.ts`) to `LocationService`.
@@ -273,16 +272,18 @@ export interface LocationPresentation {
   visibility: 'visible' | 'hidden';
   /** Show device compass heading cone when source === 'device' and heading is available. */
   showHeading?: boolean;
+  /** Optional: an old or saved device fix, drawn grey until a fresh one. Sent to GL JS only for now; native renderers do not receive it. */
+  stale?: boolean;
 }
 ```
 
-| User state | Approved presentation |
-| --- | --- |
-| Browsing / walking / waiting | Standard device GPS dot (+ heading cone when available) |
-| Remotely following a bus | Standard device GPS dot + selected bus |
-| Confidently riding tracked bus | Highlight the rider's bus; **hide** redundant device GPS dot |
+| User state                                    | Approved presentation                                                                                         |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Browsing / walking / waiting                  | Standard device GPS dot (+ heading cone when available)                                                       |
+| Remotely following a bus                      | Standard device GPS dot + selected bus                                                                        |
+| Confidently riding tracked bus                | Highlight the rider's bus; **hide** redundant device GPS dot                                                  |
 | Tracked bus unavailable during Active Journey | Show valid estimated rider position or device GPS (preserve freshness/fallback policy; never fabricate a fix) |
-| Disembarked | Restore standard device GPS dot |
+| Disembarked                                   | Restore standard device GPS dot                                                                               |
 
 MapLibre's built-in location component (`MLNMapView` / Android `LocationComponent`) is an **optional drawing implementation** fed from `LocationService`, not a mandatory independent location acquirer.
 
@@ -389,6 +390,7 @@ export interface VehicleTrack {
 ```
 
 Normative rules:
+
 1. **Immutable generation-scoped path references, keyed by shape:** Within a `generation`, a path ID never maps to different geometry; geometry changes (e.g. road shapes loading) receive a new ID. The sender identifies a path by a stable shape key (route pattern plus shape version), not by object identity: every vehicle on the same shape shares one ID, and re-sending a track never re-mints or re-transfers geometry already delivered. Content hashing is an optional optimization for bundled-asset lookup or cross-session reuse.
 2. **Atomic dependency validation and typed rejection:** Validate all referenced `pathRef`s before committing a fleet snapshot. If any referenced path is missing, emit a typed rejection — e.g. `{ kind: 'sceneRejected', generation, revision, reason: 'missingPath', missingPaths: string[] }` — and **retain the last valid fleet state** subject to ordinary track expiry. **Never silently skip vehicles due to missing path dependencies.** On rejection, the sender resynchronizes by replaying the missing paths together with the latest valid full track snapshot.
 3. **Off-route / unmatched vehicles:** Vehicles with no matched route shape (`offRoute` / `unresolved`) use `pointPosition` (no `pathRef`) rather than being silently dropped.
@@ -507,7 +509,7 @@ Run shared domain and contract fixtures against a fake renderer, `NativeIOSRende
 
 ## 12. Sequencing and next steps
 
-1. **Consolidate & check in normative RFC** *(this document)* and mark superseded spike/subsystem docs.
+1. **Consolidate & check in normative RFC** _(this document)_ and mark superseded spike/subsystem docs.
 2. **Prune agreed obsolete functionality on `main`** (3D chase, `BuildingOccluders`, sheet scrubbing, 180° spin, `userview`, signal uncertainty tiers/pulsing) and capture a fresh physical-device baseline on iPhone 11 Pro.
 3. **Draft contract + fake renderer, presubmit dependency restrictions and conformance fixtures.**
 4. **Run iOS and Android feasibility spikes:** frame alignment & 2.5D vehicles on iPhone 11 Pro, Android `TextureView`/`SurfaceView` + `Canvas` sync, dense Taipei MapLibre built-in symbol collision, `LocationService` extraction (verifying `bd5121cd`), and reproducing/fixing the suspected fleet renderer-recreation bug.
@@ -527,15 +529,15 @@ These rules were freeze candidates and are ratified with v1 (§15); every backen
 
 ## Legacy consumer inventory
 
-| Area | Current consumers and behavior to carry over |
-| --- | --- |
-| Composition and lifecycle | `backends/gl-js/map-adapter.ts`, `src/app/platform.ts`, `backends/gl-js/map-kit.ts`, `backends/gl-js/map-gl.ts`, `ui/native-map/` and `backends/gl-js/map-rebuild.ts`. Own renderer creation, tile readiness/grid, attribution, language/theme, restoration and native bridge wiring. Keep style and lifecycle implementation behind the backend boundary. |
-| Camera and navigation | `main.ts`, `ui/controller.ts`, `presentation/app-camera.ts`, `core/fit.ts`, `core/smart-follow.ts` and route-fit/route-sync modules. Retain browse camera, recenter, selected-stop/route framing and meaningful Smart Follow events. Fit and gesture execution move to the backend. |
-| Static transit | `backends/gl-js/map-adapter.ts`, `backends/gl-js/stop-layer.ts`. Boarding-side symbols, route/branch lines and stop occurrences, selected approach geometry, islands and crossings. Current label query/collision fallback lives in `core/stoplabels.ts` and `backends/gl-js/stop-layer.ts`. Evaluate built-in placement first. |
-| Map-anchored DOM and canvas | `backends/gl-js/labels.ts`, `backends/gl-js/route-focus.ts`, `backends/gl-js/bus-layer.ts`, `backends/gl-js/chevron-overlay.ts`, `backends/gl-js/signal-layer.ts`. Includes peek pin and boarding-side pills, route stop/terminus pills, the rider dot/cone, bus dots/solids and next-bus chip, chevrons and countdowns. `NativeMarker` currently positions DOM over the native map. Keep semantic content and priority in presentation. Move native drawing out of the WebView. |
-| Collision and hit handling | `core/stoplabels.ts`, `core/focusplace.ts`, `core/maptap.ts`, `core/single-tap.ts`, `backends/gl-js/labels.ts`, `backends/gl-js/route-focus.ts` and `map-adapter.ts`. Includes label obstacles from map chrome, peeking sheet, nearby signals, the focus bus and route line. Preserve distinct boarding-side IDs, repeated stop occurrences and ambiguity choice. Replace label/symbol screen queries with native placement and touch-time semantic hits. |
-| Fleet, signals and diagnostics | `backends/gl-js/bus-layer.ts`, `ui/native-map/native-buses.ts`, `core/bus-track-feed.ts`, `backends/gl-js/signal-layer.ts`, `ui/perf-runner.ts` and `perf.ts`. Retain shared prediction, city and vehicle freshness, route context, signal clock and performance probes. Separate display cadence and diagnostics from application policy. |
-| Location and background | `data/location.ts`, `data/location-tracker.ts`, `data/heading.ts` and native `RideReminderRuntime`. Transfer foreground and background clients to `LocationService` without coupling permission, notification or Live Activity lifetime to the renderer. ETA polling and route/arrival UI remain outside the renderer boundary. |
+| Area                           | Current consumers and behavior to carry over                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Composition and lifecycle      | `backends/gl-js/map-adapter.ts`, `src/app/platform.ts`, `backends/gl-js/map-kit.ts`, `backends/gl-js/map-gl.ts`, `ui/native-map/` and `backends/gl-js/map-rebuild.ts`. Own renderer creation, tile readiness/grid, attribution, language/theme, restoration and native bridge wiring. Keep style and lifecycle implementation behind the backend boundary.                                                                                                                       |
+| Camera and navigation          | `main.ts`, `ui/controller.ts`, `presentation/app-camera.ts`, `core/fit.ts`, `core/smart-follow.ts` and route-fit/route-sync modules. Retain browse camera, recenter, selected-stop/route framing and meaningful Smart Follow events. Fit and gesture execution move to the backend.                                                                                                                                                                                              |
+| Static transit                 | `backends/gl-js/map-adapter.ts`, `backends/gl-js/stop-layer.ts`. Boarding-side symbols, route/branch lines and stop occurrences, selected approach geometry, islands and crossings. Current label query/collision fallback lives in `core/stoplabels.ts` and `backends/gl-js/stop-layer.ts`. Evaluate built-in placement first.                                                                                                                                                  |
+| Map-anchored DOM and canvas    | `backends/gl-js/labels.ts`, `backends/gl-js/route-focus.ts`, `backends/gl-js/bus-layer.ts`, `backends/gl-js/chevron-overlay.ts`, `backends/gl-js/signal-layer.ts`. Includes peek pin and boarding-side pills, route stop/terminus pills, the rider dot/cone, bus dots/solids and next-bus chip, chevrons and countdowns. `NativeMarker` currently positions DOM over the native map. Keep semantic content and priority in presentation. Move native drawing out of the WebView. |
+| Collision and hit handling     | `core/stoplabels.ts`, `core/focusplace.ts`, `core/maptap.ts`, `core/single-tap.ts`, `backends/gl-js/labels.ts`, `backends/gl-js/route-focus.ts` and `map-adapter.ts`. Includes label obstacles from map chrome, peeking sheet, nearby signals, the focus bus and route line. Preserve distinct boarding-side IDs, repeated stop occurrences and ambiguity choice. Replace label/symbol screen queries with native placement and touch-time semantic hits.                        |
+| Fleet, signals and diagnostics | `backends/gl-js/bus-layer.ts`, `ui/native-map/native-buses.ts`, `core/bus-track-feed.ts`, `backends/gl-js/signal-layer.ts`, `ui/perf-runner.ts` and `perf.ts`. Retain shared prediction, city and vehicle freshness, route context, signal clock and performance probes. Separate display cadence and diagnostics from application policy.                                                                                                                                       |
+| Location and background        | `data/location.ts`, `data/location-tracker.ts`, `data/heading.ts` and native `RideReminderRuntime`. Transfer foreground and background clients to `LocationService` without coupling permission, notification or Live Activity lifetime to the renderer. ETA polling and route/arrival UI remain outside the renderer boundary.                                                                                                                                                  |
 
 ---
 
@@ -561,12 +563,12 @@ These rules were freeze candidates and are ratified with v1 (§15); every backen
 
 v1 never shipped, so these additions keep `RENDERER_PROTOCOL_VERSION = 1`. Each came from evidence that the draft could not express something a backend must draw or the application must know. All are optional fields or additive union members; the normative TypeScript is [`src/renderer-api/index.ts`](../src/renderer-api/index.ts), shared validation is [`scene-validation.ts`](../src/renderer-api/scene-validation.ts), and the [conformance suite](../tests/fixtures/renderer/conformance.ts) covers each against the fake, GL JS and native (bridge) backends. Ratified with v1 (§15).
 
-| Addition | Why | Shape |
-| --- | --- | --- |
-| **Map callouts** | Boarding-side destination pills with leader lines, the selected-stop pill and route stop/terminus pills are map-anchored and collision-placed. The draft had no type for them, so the iOS host silently dropped them (Simulator re-shoot, `native-map-host.ts` `labels` stubs). Every backend would have inherited the gap. | `TransitContext.callouts?: MapCallout[]` (`kind`, `anchor`, `text`, `secondaryText`, `colorIndex`, `emphasis`, `priority`, `leader`, `target`); `HitTarget` kind `callout`. Validation: finite anchor, non-empty text, palette index 0–4, unique IDs. |
-| **Signal arrow lamps** | Taipei heads show a row of arrow lamps (L/S/R) with their own timelines and mark the selected route's movement (`core/signals/heads.ts`, `HEAD_MOVES`). The draft carried only the balls. | `SignalHead.arrowLamps?: { move, windows: { on, validUntilEpochMs }[] }[]`, `emphasisMove?`, `placement?: 'junction' \| 'kerbPost'`; `SignalPhaseWindow.flashing?`. Backends tick lamp windows locally, like `phases`. |
-| **Framing watches** | Smart Follow decides whether the bus is still in the framing band (after a gesture, to recover a scene) and bus prediction is scoped to the visible area. Without a backend answer the app projected in JS, approximately (owner review P1 on `native-map-host.ts`). Synchronous queries stay banned. | `SceneSnapshot.watches?: FramingWatch[]` (`id`, vehicle or point target, `marginPt`); `CameraCheckpoint.watches?` and `CameraCheckpoint.visibleBounds?`; event `framingWatchChanged` when a target crosses the band while the camera rests. Band = viewport minus framing insets; the margin clamps to a quarter of the band (Smart Follow's existing rule, `insideFramingBand`). |
-| **Fit margin** | Smart Follow fits a route leg with a clear margin inside the band. | `FitConstraints.marginPt?`. |
+| Addition               | Why                                                                                                                                                                                                                                                                                                                         | Shape                                                                                                                                                                                                                                                                                                                                                                             |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Map callouts**       | Boarding-side destination pills with leader lines, the selected-stop pill and route stop/terminus pills are map-anchored and collision-placed. The draft had no type for them, so the iOS host silently dropped them (Simulator re-shoot, `native-map-host.ts` `labels` stubs). Every backend would have inherited the gap. | `TransitContext.callouts?: MapCallout[]` (`kind`, `anchor`, `text`, `secondaryText`, `colorIndex`, `emphasis`, `priority`, `leader`, `target`); `HitTarget` kind `callout`. Validation: finite anchor, non-empty text, palette index 0–4, unique IDs.                                                                                                                             |
+| **Signal arrow lamps** | Taipei heads show a row of arrow lamps (L/S/R) with their own timelines and mark the selected route's movement (`core/signals/heads.ts`, `HEAD_MOVES`). The draft carried only the balls.                                                                                                                                   | `SignalHead.arrowLamps?: { move, windows: { on, validUntilEpochMs }[] }[]`, `emphasisMove?`, `placement?: 'junction' \| 'kerbPost'`; `SignalPhaseWindow.flashing?`. Backends tick lamp windows locally, like `phases`.                                                                                                                                                            |
+| **Framing watches**    | Smart Follow decides whether the bus is still in the framing band (after a gesture, to recover a scene) and bus prediction is scoped to the visible area. Without a backend answer the app projected in JS, approximately (owner review P1 on `native-map-host.ts`). Synchronous queries stay banned.                       | `SceneSnapshot.watches?: FramingWatch[]` (`id`, vehicle or point target, `marginPt`); `CameraCheckpoint.watches?` and `CameraCheckpoint.visibleBounds?`; event `framingWatchChanged` when a target crosses the band while the camera rests. Band = viewport minus framing insets; the margin clamps to a quarter of the band (Smart Follow's existing rule, `insideFramingBand`). |
+| **Fit margin**         | Smart Follow fits a route leg with a clear margin inside the band.                                                                                                                                                                                                                                                          | `FitConstraints.marginPt?`.                                                                                                                                                                                                                                                                                                                                                       |
 
 Semantics clarified in the same pass (no type change): path identity by shape key and re-minting on replacement (§7 rules 1 and 5); actionable-only tap ranking (§6); a transaction replaces each part it names wholesale (`ScenePresenter.updateContextPart` merges only its own desired state before sending a whole `TransitContext`).
 
@@ -589,8 +591,6 @@ PM/TL ratified API v1 (`RENDERER_PROTOCOL_VERSION = 1`) with the §14 amendments
 - **Protocol version stays 1**: v1 had not shipped, so the amendments did not bump it.
 
 Not part of the API, so not ratified here: Smart Follow's re-cut point on stopless legs (native re-cuts halfway through what was ahead at the last cut; GL JS at half the visible stretch, until the GL JS retirement), Android's alignment target and composition plan, and visual parity work.
-
-
 
 ## 16. Android Phase B candidate
 
@@ -640,7 +640,6 @@ The Android candidate uses the ratified v1 protocol directly through `RendererMa
 
 **Map theme on iOS (2026-12-05, not a contract change):** the Swift renderer compiles its base style once, at initialize, in `basemap.theme`. When the theme changes later, the iOS transport sends a direct-channel message `{ protocolVersion, kind: 'basemapPaints', paints }`. Each entry in `paints` is `[layer id, style-spec property, r, g, b, a]`, with components 0–1. The page computes the entries from `core/theme.ts` (`native-theme-paints.ts`), and the renderer sets them in place on its own style layers. A binary without the message ignores the unknown kind, so the protocol version is unchanged. Like Android's restyle, native shows the map view's theme only. `stopTheme` is not applied natively, since the compiled style folds the `stylized` state to the map view. Android still restyles by sending `baseStyleJSON` with the update.
 
-
 ---
 
 ## 18. North Star: the renderer owns static transit data (2026-11-30)
@@ -667,15 +666,15 @@ The Android candidate uses the ratified v1 protocol directly through `RendererMa
 
 **Status (2026-11-30)**
 
-| Data | What crosses the bridge today | Status |
-| --- | --- | --- |
-| Stop catalog (every boarding side, its place, names, label weight) | Only the open place's sides | iOS, Android native and GL JS (`GlJsRenderer`, from the page's place list; `MapAdapter` keeps its inline catalog) |
-| Road shapes (route lines) | A shape reference per stretch | iOS done |
-| Fleet motion paths (`fleet.paths`) | A road-shape reference per pattern (points only for the stop-to-stop fallback) | iOS done (§17). At boot this was 343 KB for 28 paths on the Simulator |
-| Stop-side geometry (`SemanticHighlight`: boarding areas, approaches, lanes, bays, islands, crossings) | Points, for the open place | Candidate: static per place. The page would name which are shown and their colour |
-| Route stop occurrences (`routeOccurrence`) | Per open route | Stays for now: depends on live data and the selection |
-| Traffic-signal sites (position, bearing, lamp layout) | Every shown head with its phase windows | Possible. Open question: whether the timing plans move too. Today the shared layer evaluates them (an inference, with golden fixtures); moving that means a Swift and Kotlin mirror, as with the predictor. |
-| Basemap, buildings, landmarks | Nothing (tiles) | Already the renderer's |
+| Data                                                                                                  | What crosses the bridge today                                                  | Status                                                                                                                                                                                                      |
+| ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Stop catalog (every boarding side, its place, names, label weight)                                    | Only the open place's sides                                                    | iOS, Android native and GL JS (`GlJsRenderer`, from the page's place list; `MapAdapter` keeps its inline catalog)                                                                                           |
+| Road shapes (route lines)                                                                             | A shape reference per stretch                                                  | iOS done                                                                                                                                                                                                    |
+| Fleet motion paths (`fleet.paths`)                                                                    | A road-shape reference per pattern (points only for the stop-to-stop fallback) | iOS done (§17). At boot this was 343 KB for 28 paths on the Simulator                                                                                                                                       |
+| Stop-side geometry (`SemanticHighlight`: boarding areas, approaches, lanes, bays, islands, crossings) | Points, for the open place                                                     | Candidate: static per place. The page would name which are shown and their colour                                                                                                                           |
+| Route stop occurrences (`routeOccurrence`)                                                            | Per open route                                                                 | Stays for now: depends on live data and the selection                                                                                                                                                       |
+| Traffic-signal sites (position, bearing, lamp layout)                                                 | Every shown head with its phase windows                                        | Possible. Open question: whether the timing plans move too. Today the shared layer evaluates them (an inference, with golden fixtures); moving that means a Swift and Kotlin mirror, as with the predictor. |
+| Basemap, buildings, landmarks                                                                         | Nothing (tiles)                                                                | Already the renderer's                                                                                                                                                                                      |
 
 **Updates:** data in the app bundle is as old as the build until the refresh exists. That refresh is at most daily, keyed on the dataset's version, shared by the app and the renderer, and never sent over the bridge (proposed rules in §19, pending ratification). Until then:
 
@@ -760,13 +759,13 @@ The Android candidate uses the ratified v1 protocol directly through `RendererMa
 
 **C2. Which parts split.** Every part is replaced whole, with no per-item deltas (the earlier draft decided the same).
 
-| Part | Holds | Changes on | Typical size |
-| --- | --- | --- | --- |
-| `stops` (stop state) | With `stopCatalog`: the sides whose look depends on what is open. That is the open place's sides (role, `colorIndex`, `selected`), the zero-state marks and the one `glow`. Without it: every side, as today. **No route occurrences.** | Stop open, side switch, close, marks | A few sides, ≤ 5 KiB |
-| `routeStops` (new) | Route stop occurrences (`StopPresentation` with `routeOccurrence`), moved out of `stops` | Route open or close, a route's live data | 10–50 KiB per route with its lines (estimate in the early draft) |
-| `routes` | Route lines, by shape reference where the backend has the shapes | Route open or close, ride hiding (`hideLayers`) | Small with references |
-| `highlights` | Stop-side geometry for the open place (`boardingArea`, `approach`, `lane`, `bay`, `island`, `crossing`). Today it also holds the live `nextBus` and ride-ahead lines. | Open place, late async geometry, side switch (colours) | Per place |
-| `callouts` | Pills | Open place, side switch, route stop selection | Small |
+| Part                 | Holds                                                                                                                                                                                                                                   | Changes on                                             | Typical size                                                     |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ---------------------------------------------------------------- |
+| `stops` (stop state) | With `stopCatalog`: the sides whose look depends on what is open. That is the open place's sides (role, `colorIndex`, `selected`), the zero-state marks and the one `glow`. Without it: every side, as today. **No route occurrences.** | Stop open, side switch, close, marks                   | A few sides, ≤ 5 KiB                                             |
+| `routeStops` (new)   | Route stop occurrences (`StopPresentation` with `routeOccurrence`), moved out of `stops`                                                                                                                                                | Route open or close, a route's live data               | 10–50 KiB per route with its lines (estimate in the early draft) |
+| `routes`             | Route lines, by shape reference where the backend has the shapes                                                                                                                                                                        | Route open or close, ride hiding (`hideLayers`)        | Small with references                                            |
+| `highlights`         | Stop-side geometry for the open place (`boardingArea`, `approach`, `lane`, `bay`, `island`, `crossing`). Today it also holds the live `nextBus` and ride-ahead lines.                                                                   | Open place, late async geometry, side switch (colours) | Per place                                                        |
+| `callouts`           | Pills                                                                                                                                                                                                                                   | Open place, side switch, route stop selection          | Small                                                            |
 
 Whether ride-ahead and `nextBus` get a part of their own (`liveHighlights`) is decided on the measurements (Q7). `stops` keeps its name (Q8).
 
@@ -825,8 +824,9 @@ export interface SceneTransaction {
 - The zero-state map's card lanes do not fit this rule as it stands. `syncCardLanes` in `main.ts` starts its own `lanesFor` request, guarded by `cardLanes === l.id && !place`. That request runs while no context epoch changes: the carousel card in view changes, the epoch does not. Two options:
   - keep it outside C6, with its own token;
   - give card changes a token the presenter can check.
-  
+
   This is open; it is part of Q7.
+
 - A result for the current epoch goes out as its own transaction, carrying only its part, without advancing the epoch.
 - The renderer needs no change for this: a stale result never reaches the wire.
 
@@ -1004,20 +1004,20 @@ The active and the previous version both stay on disk until the next activation 
 
 The owner's decisions of 2026-12-04 answer the product questions. The rest are engineering choices made under them, which the owner may still veto.
 
-| Question | Resolution | By |
-| --- | --- | --- |
-| **Q1.** Who owns the refresh? | One owner per process: the data worker schedules, records and validates; a native file store downloads and stages from a URL and hash, so bytes never cross the bridge (R3 of 19.3). | engineering, under D4 |
-| **Q2.** Where does a refreshed dataset come from? | (b): a published, versioned artifact from the release pipeline, per region, read by the page and the renderer alike. (a) and (c) are dropped. | owner, D4, D10 |
-| **Q3.** Does a failed or offline attempt use up the 24 h window? | An attempt that reaches the publisher does; one that cannot reach it does not, and retries at most hourly (R4 of 19.3). | engineering, under D5 |
-| **Q4.** May a repair skip the 24 h limit? | Yes: a missing or corrupt active dataset is repaired from local copies first, then by download if needed. A repair is not a refresh. | owner (sensible default), D5 |
-| **Q5.** When to activate, and what about a mismatch? | At a safe moment; `missingDataset` keeps the app on the renderer's version and retries; after three tries the session uses §17's tolerance. Sessions keep their version reference. | owner (D5) for safety, engineering for the mechanics |
-| **Q6.** Where does the baseline live? | Optional and baked in (D4). Engineering recommends moving it into the web bundle (`public/`, outside the native fingerprint) so that OTA can ship a new baseline, with iOS reading it from the active bundle. | engineering, under D4 |
-| **Q7.** One `highlights` part, or a `liveHighlights` part? | Decided on the measurements, as before. | engineering |
-| **Q8.** Names | Keep `stops`, add `routeStops`. A rename would buy nothing now that the split is a cutover anyway. | engineering |
-| **Q9.** Deleting the fallback | There is no fallback (C8, D6). | owner, D6 |
-| **Q10.** Road shapes | They get a dataset version and join this refresh, per region; per-shape tokens stay for recoverable misses. | engineering, under D4, D5 |
-| **Q11.** Long sessions | Check at the next safe moment once 24 h have passed, without a relaunch. | engineering, under D5 |
-| **Q12.** New union members | Allowed in v1: they only add things (D6's "additive compatible changes"). | owner, D6 |
+| Question                                                         | Resolution                                                                                                                                                                                                    | By                                                   |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| **Q1.** Who owns the refresh?                                    | One owner per process: the data worker schedules, records and validates; a native file store downloads and stages from a URL and hash, so bytes never cross the bridge (R3 of 19.3).                          | engineering, under D4                                |
+| **Q2.** Where does a refreshed dataset come from?                | (b): a published, versioned artifact from the release pipeline, per region, read by the page and the renderer alike. (a) and (c) are dropped.                                                                 | owner, D4, D10                                       |
+| **Q3.** Does a failed or offline attempt use up the 24 h window? | An attempt that reaches the publisher does; one that cannot reach it does not, and retries at most hourly (R4 of 19.3).                                                                                       | engineering, under D5                                |
+| **Q4.** May a repair skip the 24 h limit?                        | Yes: a missing or corrupt active dataset is repaired from local copies first, then by download if needed. A repair is not a refresh.                                                                          | owner (sensible default), D5                         |
+| **Q5.** When to activate, and what about a mismatch?             | At a safe moment; `missingDataset` keeps the app on the renderer's version and retries; after three tries the session uses §17's tolerance. Sessions keep their version reference.                            | owner (D5) for safety, engineering for the mechanics |
+| **Q6.** Where does the baseline live?                            | Optional and baked in (D4). Engineering recommends moving it into the web bundle (`public/`, outside the native fingerprint) so that OTA can ship a new baseline, with iOS reading it from the active bundle. | engineering, under D4                                |
+| **Q7.** One `highlights` part, or a `liveHighlights` part?       | Decided on the measurements, as before.                                                                                                                                                                       | engineering                                          |
+| **Q8.** Names                                                    | Keep `stops`, add `routeStops`. A rename would buy nothing now that the split is a cutover anyway.                                                                                                            | engineering                                          |
+| **Q9.** Deleting the fallback                                    | There is no fallback (C8, D6).                                                                                                                                                                                | owner, D6                                            |
+| **Q10.** Road shapes                                             | They get a dataset version and join this refresh, per region; per-shape tokens stay for recoverable misses.                                                                                                   | engineering, under D4, D5                            |
+| **Q11.** Long sessions                                           | Check at the next safe moment once 24 h have passed, without a relaunch.                                                                                                                                      | engineering, under D5                                |
+| **Q12.** New union members                                       | Allowed in v1: they only add things (D6's "additive compatible changes").                                                                                                                                     | owner, D6                                            |
 
 No new product trade-off came up in this revision. If one does (for example, a region whose pack cannot load at all), it goes back to the owner.
 

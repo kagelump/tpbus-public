@@ -122,6 +122,9 @@ try {
   await page.waitForFunction(() => Math.abs(window.__tpbus.location.heading - 40) < 0.5);
   assert.ok(bearingOff((await settled(page)).bearing, 0) < 0.5, 'the free map does not turn with the compass');
 
+  // The 3D view asks for a 60° pitch; a renderer draws its tilted pitch (52°, as on iOS: core/fit's TILTED_PITCH_DEG), MapAdapter (the
+  // gl-legacy dev flag) the 60° asked for.
+  const tilted = (await page.evaluate(() => window.__tpbus.view.backend)) === 'gl-legacy' ? 60 : 52;
   // free → centred: north-up 2D on you, from the fix already in hand.
   await page.locator('#locate').click();
   await page.waitForFunction(() => window.__tpbus.location.mode === 'centered', null, { timeout: 15000 });
@@ -141,7 +144,7 @@ try {
   assert.equal((await loc(page)).mode, '3d');
   assert.match(await page.locator('#a11ystatus').innerText(), /3D 視角|3D view/);
   cam = await settled(page);
-  assert.equal(Math.round(cam.pitch), 60);
+  assert.equal(Math.round(cam.pitch), tilted);
   assert.ok(cam.zoom >= 17, `3D zooms in (${cam.zoom})`);
   assert.ok(bearingOff(cam.bearing, 40) < 0.5, `3D faces the compass (${cam.bearing})`);
   assert.ok(metres(at(cam), here) < 3);
@@ -159,7 +162,7 @@ try {
   await page.waitForFunction(lat => Math.abs(window.__tpbus.location.fix.lat - lat) < 1e-9, here2.lat);
   cam = await settled(page);
   assert.ok(metres(at(cam), here2) < 3, `3D follows the new fix (${metres(at(cam), here2).toFixed(1)} m off)`);
-  assert.equal(Math.round(cam.pitch), 60);
+  assert.equal(Math.round(cam.pitch), tilted);
 
   // 3D → 2D: flat and north-up again, on you.
   await page.locator('#locate').click();
@@ -198,7 +201,7 @@ try {
   await page.locator('#locate').click();
   await page.waitForFunction(() => window.__tpbus.location.mode === '3d', null, { timeout: 15000 });
   cam = await settled(page);
-  assert.equal(Math.round(cam.pitch), 60, 'one ◎ resumes the remembered 3D view');
+  assert.equal(Math.round(cam.pitch), tilted, 'one ◎ resumes the remembered 3D view');
   assert.ok(bearingOff(cam.bearing, 160) < 0.5);
   // The route opens from 3D, with no drag first: ◎ on it still locates in the route (the other cases below run from a free map).
   await page.evaluate(() => window.__tpbus.openRouteDetail('tpe:R810', 0));

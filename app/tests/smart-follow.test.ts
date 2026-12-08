@@ -1,106 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import {
-  inSmartBand,
-  offRouteStretch,
-  planSmartLeg,
-  planSmartScene,
-  smartLegChange,
-  smartSceneChange,
-  smartHalfway,
-  smartSceneFits,
-  smartOffRouteCamera,
-  stretchCache,
-  type SmartRoute,
-  type SmartViewport,
-} from '../src/core/smart-follow';
+import { offRouteStretch, planSmartLeg, smartLegChange, stretchCache, type SmartRoute } from '../src/core/smart-follow';
 import { rideProfile, smartOverlayInterval } from '../src/core/ride-power';
 import { parseSettings } from '../src/core/settings';
 
-const mobile: SmartViewport = { w: 390, h: 780, top: 120, bottom: 120, left: 0, right: 0 };
-const center = { x: 195, y: 390 };
 const straight = (stops: number[]): SmartRoute => ({
   stops,
   length: stops.at(-1)!,
   point: s => [121.55, 25.04 + s / 111195],
-});
-const plan = (route: SmartRoute, s: number, v = mobile) => planSmartScene(route, s, v, 55, 0, 0);
-
-describe('Smart Follow scenes', () => {
-  it('fits the bus and stop and preplans an overlapping view through the stop', () => {
-    const route = straight([0, 220, 420, 610]);
-    const a = plan(route, 30);
-    const b = planSmartScene(route, a.end, mobile, 55, 0, 0, 'overlap');
-    expect(a).toMatchObject({ end: 220, occurrence: 1 });
-    expect(b).toMatchObject({ end: 420, occurrence: 2 });
-    expect(b.from).toBeLessThan(210);
-    expect(smartSceneChange(a, 208, route.length, center, mobile)).toBeNull();
-    expect(smartSceneChange(a, 211, route.length, center, mobile)).toBe('advance');
-    expect(smartSceneChange(b, 202, route.length, center, mobile)).toBeNull();
-    expect(smartSceneChange(b, 100, route.length, center, mobile)).toBe('recover');
-    expect(smartSceneChange(b, 230, route.length, { x: 11, y: 450 }, mobile)).toBe('recover');
-  });
-
-  it('reframes at the midpoint of the visible route, even before the next stop', () => {
-    const route = straight([0, 400, 900]);
-    const camera = { center: route.point(360), zoom: 17.5, bearing: 0, pitch: 0 };
-    const halfway = smartHalfway(route, 280, camera, mobile);
-    expect(halfway).toBeCloseTo(360, 0);
-    const before = { from: 200, end: 420, occurrence: null, camera };
-    expect(smartSceneChange(before, halfway - 1, route.length, center, mobile, halfway)).toBeNull();
-    expect(smartSceneChange(before, halfway, route.length, center, mobile, halfway)).toBe('halfway');
-    expect(smartSceneChange(before, 895, route.length, center, mobile, halfway)).toBe('advance');
-    expect(planSmartScene(route, halfway, mobile, 55, 0, 0, 'bus').from).toBe(halfway);
-  });
-
-  it('does not reframe repeatedly after reaching the visible terminal', () => {
-    const route = straight([0, 220, 420]);
-    const scene = plan(route, 410);
-    expect(smartHalfway(route, 410, scene.camera, mobile)).toBe(Infinity);
-  });
-
-  it('groups close stops by occurrence and handles a skipped or repeated stop', () => {
-    const route = straight([0, 34, 34, 62, 210, 260, 450]);
-    expect(plan(route, 4)).toMatchObject({ end: 62, occurrence: 3 });
-    expect(plan(route, 248)).toMatchObject({ end: 260, occurrence: 5 });
-    expect(plan(route, 258)).toMatchObject({ end: 450, occurrence: 6 });
-    const terminal = plan(route, route.length);
-    expect(smartSceneChange(terminal, route.length, route.length, center, mobile)).toBeNull();
-  });
-
-  it('fits a whole stop leg when the rider zooms out to the minimum level', () => {
-    const scene = planSmartScene(straight([0, 310]), 10, mobile, 0, -3.5, 0);
-    expect(scene.end).toBe(310);
-    expect(scene.camera.zoom).toBe(14);
-  });
-
-  it('fits a scene for the field of view the map draws with', () => {
-    // MapLibre Native draws with 36.87° (it cannot use the app's 25°): a scene is fitted for the lens it is shown through
-    const route = straight([0, 380, 600]);
-    const wide = { ...mobile, fov: 36.87 };
-    const narrowScene = plan(route, 30),
-      wideScene = plan(route, 30, wide);
-    const leg: [number, number][] = [];
-    for (let d = wideScene.from; d <= wideScene.end + 24; d += 8) leg.push(route.point(d));
-    expect(wideScene.end).toBe(380);
-    expect(smartSceneFits(wideScene.camera, leg, wide, 0)).toBe(true);
-    expect(wideScene.camera.zoom).toBeGreaterThan(narrowScene.camera.zoom);
-    expect(plan(route, 30, { ...mobile, fov: 25 })).toEqual(narrowScene); // the default is the app's own lens
-  });
-
-  it('splits a long gap at a bend with side panels and keeps the route progressing', () => {
-    const base = straight([0, 1250]);
-    const route: SmartRoute = {
-      ...base,
-      point: s => (s < 182 ? base.point(s) : [121.55 + (s - 182) / 100740, base.point(182)[1]]),
-    };
-    const narrow = { ...mobile, w: 850, left: 460, right: 110 };
-    const scene = plan(route, 10, narrow);
-    expect(scene.occurrence).toBeNull();
-    expect(scene.end).toBeGreaterThan(100);
-    expect(scene.end).toBeLessThan(270);
-    expect(plan(route, scene.end, narrow).end).toBeGreaterThan(scene.end);
-    expect(inSmartBand({ x: 459, y: 390 }, narrow, 0)).toBe(false);
-  });
 });
 
 describe('Smart Follow profiles and animation', () => {
@@ -121,7 +27,7 @@ describe('Smart Follow profiles and animation', () => {
   });
 });
 
-describe('Smart Follow legs for a backend that fits natively (no projection)', () => {
+describe('Smart Follow legs, for the renderer to fit (no projection)', () => {
   it('runs from the previous stop through the next one, grouping close stops, and looks along the leg', () => {
     // Stops at 60 and 100 m are both within 90 m of the bus at 30 m: one leg through both.
     const route = straight([0, 60, 100, 610]);
@@ -170,7 +76,6 @@ describe('Smart Follow off the route', () => {
   const east = (m: number): [number, number] => [121.55 + m / (111195 * Math.cos(25.0445 * (Math.PI / 180))), 25.04 + 500 / 111195];
   const metresFromBus = (bus: [number, number], p: [number, number]) =>
     Math.hypot((p[0] - bus[0]) * Math.cos(bus[1] * (Math.PI / 180)), p[1] - bus[1]) * 111195;
-  const band = { ...mobile, top: 82, bottom: 172, left: 24, right: 24 };
 
   it('finds the stretch of route nearest the bus, and none for a bus far off it', () => {
     const bus = east(120);
@@ -181,22 +86,6 @@ describe('Smart Follow off the route', () => {
     // a short stretch beside the bus, not the whole route
     expect(Math.max(...stretch.map(p => Math.abs(p[1] - bus[1]) * 111195))).toBeLessThanOrEqual(41);
     expect(offRouteStretch(route, east(800))).toBeNull();
-  });
-
-  it('keeps a bus 120 m off its route and the route beside it in the band, where centring the bus alone shows no route', () => {
-    const bus = east(120);
-    const camera = smartOffRouteCamera(route, bus, band, 55, 0, 0)!;
-    expect(camera).not.toBeNull();
-    const beside = offRouteStretch(route, bus)!;
-    expect(smartSceneFits(camera, [bus], band, 22)).toBe(true);
-    expect(smartSceneFits(camera, beside, band, 0)).toBe(true);
-    // the old camera: the bus centred at ride zoom, the route off screen
-    const alone = { center: bus, bearing: 0, pitch: 55, zoom: 17.5 };
-    expect(beside.some(p => smartSceneFits(alone, [p], band, 0))).toBe(false);
-  });
-
-  it('gives no camera when the route is too far to keep in view with the bus', () => {
-    expect(smartOffRouteCamera(route, east(800), band, 55, 0, 0)).toBeNull();
   });
 
   it('takes the nearer pass of a route that passes the bus twice', () => {
@@ -218,7 +107,7 @@ describe('Smart Follow off the route', () => {
     expect(stretch.every(p => p[0] > lon(30))).toBe(true);
   });
 
-  it('keeps the stretch while the bus stays near where it was found (the native ride asks every frame)', () => {
+  it('keeps the stretch while the bus stays near where it was found (the ride asks every frame)', () => {
     let reads = 0;
     const counted: SmartRoute = { ...route, point: s => (reads++, route.point(s)) };
     const near = stretchCache();

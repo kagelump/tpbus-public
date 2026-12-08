@@ -213,6 +213,15 @@ describe('GlSceneFeed: each scene part drawn by GlScene', () => {
     expect(data('you-cone').features).toHaveLength(0);
   });
 
+  it('the location: an old or saved fix is drawn grey (stale), a fresh one live', () => {
+    const { scene, feed } = setup();
+    const you = vi.spyOn(scene, 'setYou');
+    feed.setLocation({ source: 'device', visibility: 'visible', coordinate: [121.5, 25.05], stale: true });
+    expect(you).toHaveBeenLastCalledWith([121.5, 25.05], { accuracyM: null, stale: true });
+    feed.setLocation({ source: 'device', visibility: 'visible', coordinate: [121.5, 25.05] });
+    expect(you).toHaveBeenLastCalledWith([121.5, 25.05], { accuracyM: null, stale: false });
+  });
+
   it('the base map: its themes and language', () => {
     const { scene, feed } = setup();
     const themes = vi.spyOn(scene, 'setThemes'),

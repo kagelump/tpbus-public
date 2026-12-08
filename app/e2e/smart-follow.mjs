@@ -1,10 +1,12 @@
 // Deterministic ride replay on a real MapLibre canvas. The first fixes acquire the bus through the normal follow button.
 // Renderer-neutral: the camera, the framing and the buses are read through window.__tpbus.view (ui/view-hook.ts), not AppMap.
-// The frame counts in `measure` are drawing mechanics: map renders and bus-canvas draws on GL JS (`view.gl`), and renders forced by
-// AppMap's own `renderNow`, which retires with AppMap (step 3.6).
+// Smart Follow fits one leg at a time through the renderer (step 3.6d: `ride().smart.leg`, a new cut at the leg's end, halfway along a
+// leg no stop ends, or when the bus leaves the band); the bus-canvas draw count in `measure` is a GL JS drawing check (`view.gl`).
+// On gl-legacy (MapAdapter) the ride's camera holds still since step 3.6d, so the flow says so and stops after the button's cycle.
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
 import { chromium } from 'playwright-core';
+import { NOT_RUN_EXIT } from './flow-report.mjs';
 
 const url = new URL(process.argv[2] || 'http://127.0.0.1:5299/');
 url.searchParams.set('fixture', '');
@@ -95,12 +97,21 @@ try {
     await page.locator('#ride-fab').click();
     await wait(() => window.__tpbus.ride()?.lastBus);
   };
+  /** The flight is over, and the last leg's fit (650 ms, 900 for the first) has ended with the map at rest. */
   const settled = () =>
     wait(() => {
-      const r = window.__tpbus?.ride();
-      return r?.flight.fromTop === null && performance.now() - r.flight.at > r.flight.ms + 250;
+      const t = window.__tpbus,
+        r = t?.ride(),
+        now = performance.now();
+      return !!r && now - r.flight.at > r.flight.ms + 250 && now - r.smart.lastCut > 1150 && !t.view.moving();
     });
   const toggle = id => page.evaluate(id => document.getElementById(id).click(), id);
+  if ((await page.evaluate(() => window.__tpbus.view.backend)) === 'gl-legacy') {
+    // gl-legacy (MapAdapter, a dev flag until step 3.7): no renderer to fit the legs, so the ride's camera holds still (step 3.6d)
+    console.log('not-run: Smart Follow camera on gl-legacy (MapAdapter has no renderer fits since step 3.6d)');
+    await browser.close();
+    process.exit(NOT_RUN_EXIT);
+  }
   await startRide();
   await page.evaluate(start => {
     const t = window.__tpbus,
@@ -143,28 +154,11 @@ try {
         const t = window.__tpbus,
           v = t.view,
           m = v.gl,
-          // AppMap only (step 3.6 retires it, and `adapter` with it): renders its ride camera forces through renderNow
-          appMap = t.adapter ?? null,
           box = document.getElementById('map').getBoundingClientRect();
-        if (appMap && typeof appMap.renderNow !== 'function') throw new Error('AppMap has no renderNow: update the render count');
-        const numbers = { mapRenders: 0, appCameraRenders: 0, overlayDraws: 0, sourceEvents: 0, samples: 0, clipped: 0 };
+        const numbers = { mapRenders: 0, overlayDraws: 0, sourceEvents: 0, samples: 0, clipped: 0 };
         const canvas = CanvasRenderingContext2D.prototype;
-        const clear = canvas.clearRect,
-          render = appMap?.renderNow;
-        let cameraDraw = false;
-        const onRender = () => {
-          numbers.mapRenders++;
-          if (cameraDraw) numbers.appCameraRenders++;
-        };
-        if (appMap)
-          appMap.renderNow = function (...args) {
-            cameraDraw = true;
-            try {
-              return render.apply(this, args);
-            } finally {
-              cameraDraw = false;
-            }
-          };
+        const clear = canvas.clearRect;
+        const onRender = () => numbers.mapRenders++;
         canvas.clearRect = function (...args) {
           if (this.canvas.classList.contains('bus-overlay')) numbers.overlayDraws++;
           return clear.apply(this, args);
@@ -186,18 +180,18 @@ try {
         m?.off('render', onRender);
         m?.off('sourcedata', onSource);
         canvas.clearRect = clear;
-        if (appMap) appMap.renderNow = render;
         const r = t.ride(),
           pad = v.padding();
-        const scene = r.smart?.scene,
+        // the leg the camera framed: from where the bus was when it was cut through its end (the bus has driven on since)
+        const leg = r.smart?.leg,
           route = r.smart?.route;
         const clippedRoute =
-          scene && route
-            ? Array.from({ length: 12 }, (_, i) => v.project(route.point(scene.from + ((scene.end - scene.from) * i) / 11))).filter(
+          leg && route
+            ? Array.from({ length: 12 }, (_, i) => v.project(route.point(leg.at + ((leg.end - leg.at) * i) / 11))).filter(
                 p => p.x < pad.left || p.x > box.width - pad.right || p.y < r.bandTop || p.y > box.height - pad.bottom,
               ).length
             : null;
-        return { ...numbers, ms, progress: r.lastBus.displayS, clippedRoute, gl: !!m, appMap: !!appMap };
+        return { ...numbers, ms, progress: r.lastBus.displayS, clippedRoute, gl: !!m };
       },
       { ms, position, speed },
     );
@@ -221,11 +215,6 @@ try {
     assert.equal(metrics[mode].moving.clipped, 0, JSON.stringify(metrics[mode]));
     assert.ok(metrics[mode].moving.progress - start > 16, JSON.stringify(metrics[mode]));
     assert.equal(metrics[mode].moving.clippedRoute, 0, JSON.stringify(metrics[mode]));
-    if (metrics[mode].moving.appMap) {
-      // AppMap: the ride camera forces no extra map renders
-      assert.equal(metrics[mode].moving.appCameraRenders, 0, JSON.stringify(metrics[mode]));
-      assert.equal(metrics[mode].stopped.appCameraRenders, 0, JSON.stringify(metrics[mode]));
-    }
     // GL JS: the moving bus is drawn on the bus canvas
     if (metrics[mode].moving.gl) assert.ok(metrics[mode].moving.overlayDraws > 1, JSON.stringify(metrics[mode]));
   }
@@ -237,48 +226,36 @@ try {
   await startRide();
   await settled();
 
-  const { boundary, end, enteredAt, projectedHalfway } = await page.evaluate(() => {
-    const t = window.__tpbus,
-      r = t.ride(),
-      v = t.view,
-      pad = v.padding(),
-      box = document.getElementById('map').getBoundingClientRect();
-    const { route, halfway, scene, lastCut } = r.smart;
-    const s = r.lastBus.displayS;
-    const visible = at => {
-      const p = v.project(route.point(at));
-      return p.x >= pad.left && p.x <= box.width - pad.right && p.y >= r.bandTop && p.y <= box.height - pad.bottom;
-    };
-    let from = s,
-      to = s;
-    while (from >= 1 && visible(from - 1)) from--;
-    while (to <= route.length - 1 && visible(to + 1)) to++;
-    return { boundary: halfway, end: scene.end, enteredAt: lastCut, projectedHalfway: (from + to) / 2 };
+  // The leg's next cut: at its end (a stop ends it), or halfway along what was ahead of the bus when it was cut (a bend or the length cap
+  // ends it), so the bus never runs off the top of the band (core/smart-follow `smartLegChange`).
+  const { boundary, enteredAt } = await page.evaluate(() => {
+    const { leg, lastCut } = window.__tpbus.ride().smart;
+    return { boundary: leg.occurrence === null ? (leg.at + leg.end) / 2 : leg.end - 10, enteredAt: lastCut };
   });
-  assert.ok(boundary < end - 10, 'the visible midpoint comes before the existing stop trigger');
-  assert.ok(Math.abs(boundary - projectedHalfway) < 4, JSON.stringify({ boundary, projectedHalfway }));
   await replay(boundary - 2);
   await wait(s => Math.abs(window.__tpbus.ride().lastBus.displayS - s) < 1, boundary - 2);
-  assert.equal(await page.evaluate(() => window.__tpbus.ride().smart.lastCut), enteredAt, 'the camera holds before halfway');
+  await page.waitForTimeout(900);
+  assert.equal(await page.evaluate(() => window.__tpbus.ride().smart.lastCut), enteredAt, 'the camera holds before the cut');
   await replay(boundary + 2);
   await wait(at => window.__tpbus.ride().smart.lastCut > at, enteredAt);
   await settled();
   const cut = await page.evaluate(() => window.__tpbus.ride().smart.lastCut);
   await replay(boundary - 5);
   await page.waitForTimeout(900);
-  assert.equal(await page.evaluate(() => window.__tpbus.ride().smart.lastCut), cut, 'small GPS correction keeps the new scene');
+  assert.equal(await page.evaluate(() => window.__tpbus.ride().smart.lastCut), cut, 'small GPS correction keeps the new leg');
 
   const middle = await page.evaluate(() => {
-    const r = window.__tpbus.ride();
-    return (r.smart.scene.from + r.smart.scene.end) / 2;
+    const { leg } = window.__tpbus.ride().smart;
+    return (3 * leg.at + leg.end) / 4; // short of the leg's halfway, where a bend-ended leg cuts
   });
   await replay(middle);
   await wait(s => Math.abs(window.__tpbus.ride().lastBus.displayS - s) < 1, middle);
+  await settled();
   const beforeZoom = await state();
   await page.evaluate(() => {
     const t = window.__tpbus;
     t.ride().touched = true;
-    t.view.jumpTo({ zoom: t.view.camera().zoom + 0.28 });
+    t.view.jumpTo({ zoom: t.view.camera().zoom + 0.28 }, { user: true });
   });
   await page.waitForTimeout(600);
   const zoomed = await state();
@@ -290,7 +267,7 @@ try {
         v = t.view,
         c = v.project(v.camera().center);
       t.ride().touched = true;
-      v.jumpTo({ center: v.unproject([c.x + x, c.y]) });
+      v.jumpTo({ center: v.unproject([c.x + x, c.y]) }, { user: true });
     }, x);
   await pan(30);
   await wait(() => window.__tpbus.ride().lookUntil > performance.now());
@@ -374,11 +351,11 @@ try {
   await wait(s => Math.abs(window.__tpbus.ride().lastBus.displayS - s) < 1, boundary + 72);
   const terminal = await page.evaluate(() => window.__tpbus.ride().smart.route.length);
   await replay(terminal);
-  await wait(end => window.__tpbus.ride().smart.scene.end === end, terminal);
+  await wait(end => window.__tpbus.ride().smart.leg?.end === end, terminal);
   await settled();
   const arrivalCut = await page.evaluate(() => window.__tpbus.ride().smart.lastCut);
   await page.waitForTimeout(900);
-  assert.equal(await page.evaluate(() => window.__tpbus.ride().smart.lastCut), arrivalCut, 'terminal dwell keeps its scene');
+  assert.equal(await page.evaluate(() => window.__tpbus.ride().smart.lastCut), arrivalCut, 'terminal dwell keeps its leg');
   // Closing the stop to the map drops a suspended ride: its route is no longer one Back away.
   await page.evaluate(() => window.__tpbus.selectPlace(window.__tpbus.places[0].id));
   await wait(() => window.__tpbus.diagnostics.followSuspended()?.state === 'held');
@@ -392,38 +369,41 @@ try {
   // unless the next report confirms it, so a batch sent within a few seconds of the last one could keep the bus where it was (moving it
   // three stops on had no report left to confirm it). Each batch starts 2 s after the previous one ends, so every report is new and
   // the move is confirmed.
-  const ingest = async s0 => {
-    const report = await page.evaluate(async s0 => {
-      const t = window.__tpbus,
-        shape = t.predictor.shapeFor('tpe:R810:0');
-      const after = (window.__resumeNewest ?? -Infinity) + 6000;
-      if (Date.now() < after) await new Promise(r => setTimeout(r, after - Date.now()));
-      const now = Date.now();
-      window.__resumeNewest = now;
-      const fix = (s, time) => {
-        const p = shape.pointAt(s);
-        return {
-          vehicle: 'tpe:E2E-RESUME',
-          source: 'tpe',
-          routeId: 'tpe:R810',
-          pathId: null,
-          dir: 0,
-          lat: shape.frame.lat(p.y),
-          lon: shape.frame.lon(p.x),
-          speedMps: 8,
-          azDeg: p.heading,
-          t: time,
-          status: 'normal',
+  const ingest = async (s0, vehicle = 'tpe:E2E-RESUME', speedMps = 8) => {
+    const report = await page.evaluate(
+      async ([s0, vehicle, speedMps]) => {
+        const t = window.__tpbus,
+          shape = t.predictor.shapeFor('tpe:R810:0');
+        const after = (window.__resumeNewest ?? -Infinity) + 6000;
+        if (Date.now() < after) await new Promise(r => setTimeout(r, after - Date.now()));
+        const now = Date.now();
+        window.__resumeNewest = now;
+        const fix = (s, time) => {
+          const p = shape.pointAt(s);
+          return {
+            vehicle,
+            source: 'tpe',
+            routeId: 'tpe:R810',
+            pathId: null,
+            dir: 0,
+            lat: shape.frame.lat(p.y),
+            lon: shape.frame.lon(p.x),
+            speedMps,
+            azDeg: p.heading,
+            t: time,
+            status: 'normal',
+          };
         };
-      };
-      return t.predictor.ingest({
-        source: 'tpe',
-        publishedAt: now,
-        receivedAt: now,
-        dropped: {},
-        fixes: [fix(s0 - 32, now - 4000), fix(s0 - 16, now - 2000), fix(s0, now)],
-      });
-    }, s0);
+        return t.predictor.ingest({
+          source: 'tpe',
+          publishedAt: now,
+          receivedAt: now,
+          dropped: {},
+          fixes: [fix(s0 - speedMps * 4, now - 4000), fix(s0 - speedMps * 2, now - 2000), fix(s0, now)],
+        });
+      },
+      [s0, vehicle, speedMps],
+    );
     assert.ok(report.accepted >= 2 && !report.rejected.late, `the predictor took the batch: ${JSON.stringify(report)}`);
   };
   const stopS = i => page.evaluate(i => window.__tpbus.predictor.shapeFor('tpe:R810:0').stopS[i], i);
@@ -466,6 +446,9 @@ try {
     await wait(() => window.__tpbus.diagnostics.mounted() === 'stop' && window.__tpbus.diagnostics.followSuspended()?.state === 'held');
     assert.equal(await page.evaluate(() => window.__tpbus.diagnostics.follow()), null, 'leaving the route suspends the ride');
   };
+  // The first bus reports standing where it was ingested: its last report is from the start, and the predictor's guess for it must not
+  // pass the second bus while this part runs (the queue then keeps the second bus behind it).
+  await ingest((await stopS(6)) + 30, 'tpe:E2E-SMART', 0);
   // Opening another route from the stop drops the suspended ride: it is no longer one Back away.
   await followAgain();
   const otherRoute = await page.evaluate(() => Object.keys(window.__tpbus.index.routes).find(id => id !== 'tpe:R810'));

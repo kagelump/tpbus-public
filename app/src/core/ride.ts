@@ -1,5 +1,3 @@
-import type { Camera } from './scene';
-
 export const RIDE = {
   zoom: 17.5,
   /** The range a pinch can take the ride to: out to a neighbourhood overview, in to the street. */
@@ -14,42 +12,6 @@ export const RIDE = {
 export function turn(a: number, b: number): number {
   return ((((b - a) % 360) + 540) % 360) - 180;
 }
-const norm = (d: number) => ((d % 360) + 360) % 360;
-
-/** A camera step smaller than this many screen pixels (or `minTurnDeg`) is not applied: the map would repaint for nothing visible. */
-export const RIDE_MIN_STEP = { px: 0.35, turnDeg: 0.05 };
-
-/**
- * Whether `next` is worth applying over the last applied camera. A bus at 5 m/s moves about 6 px a second at the ride zoom, so applying
- * every display frame repainted the whole pitched map for a tenth of a pixel; this lets the step rate follow the bus's screen speed.
- */
-export function rideCameraMoved(last: Camera | null, next: Camera, min: { px: number; turnDeg: number } = RIDE_MIN_STEP): boolean {
-  if (!last) return true;
-  if (last.zoom !== next.zoom || last.pitch !== next.pitch) return true;
-  if (Math.abs(turn(last.bearing, next.bearing)) >= min.turnDeg) return true;
-  const lat = (next.center[1] * Math.PI) / 180,
-    dx = (next.center[0] - last.center[0]) * 111320 * Math.cos(lat),
-    dy = (next.center[1] - last.center[1]) * 110540,
-    metresPerPx = (156543.03392 * Math.cos(lat)) / 2 ** next.zoom;
-  return Math.hypot(dx, dy) / metresPerPx >= min.px;
-}
-
-/** A camera `k` (0..1, already eased) of the way from `a` to `b`, turning the short way round. */
-export function blendCamera(a: Camera, b: Camera, k: number): Camera {
-  const t = Math.max(0, Math.min(1, k));
-  return {
-    center: [a.center[0] + (b.center[0] - a.center[0]) * t, a.center[1] + (b.center[1] - a.center[1]) * t],
-    zoom: a.zoom + (b.zoom - a.zoom) * t,
-    pitch: a.pitch + (b.pitch - a.pitch) * t,
-    bearing: norm(a.bearing + turn(a.bearing, b.bearing) * t),
-  };
-}
-
-/** A flight's easing (the entry flight by default): fast out of where it starts, settling onto the bus. */
-export const flightEase = (elapsedMs: number, ms = RIDE.flightMs) => {
-  const k = Math.max(0, Math.min(1, elapsedMs / ms));
-  return 1 - (1 - k) ** 3;
-};
 
 /** The ride's zoom offset for a map zoom, clamped to the ride's zoom range. */
 export const rideZoomOffset = (zoom: number) => Math.max(RIDE.minZoom, Math.min(RIDE.maxZoom, zoom)) - RIDE.zoom;

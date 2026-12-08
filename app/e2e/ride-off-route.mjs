@@ -100,7 +100,7 @@ const installRideLine = () =>
         box = document.getElementById('map').getBoundingClientRect(),
         r = t.ride();
       // the visible band: under the ride banner and above the sheet (the map's padding), not the whole map behind them
-      const pad = v.gl?.getPadding() ?? { top: 0, bottom: 0 };
+      const pad = v.padding();
       const inBox = p => {
         const { x, y } = v.project(p);
         return x >= 0 && y >= pad.top && x <= box.width && y <= box.height - pad.bottom;
@@ -110,8 +110,8 @@ const installRideLine = () =>
       const drawn = v.gl ? (v.gl.getLayer('ride-ahead') ? v.gl.queryRenderedFeatures({ layers: ['ride-ahead'] }).length : 0) : onScreen;
       return {
         riding: !!r,
-        // the entry flight (camera and band padding) has finished
-        flown: !!r && r.flight.fromTop === null && performance.now() - r.flight.at >= r.flight.ms,
+        // the entry flight has finished, and the camera (a leg's fit) is at rest
+        flown: !!r && performance.now() - r.flight.at >= r.flight.ms && !v.moving(),
         // the followed bus is on screen (the camera has caught up with it)
         busShown: !!r?.lastBus && inBox([r.lastBus.displayLon, r.lastBus.displayLat]),
         features: line ? 1 : 0,

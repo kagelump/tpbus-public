@@ -197,11 +197,13 @@ describe('routeDraw', () => {
     expect(routePills(ch, routeCallouts(ch))).toEqual([]);
   });
 
-  it('carries no branch, terminal or shared end on the route channel itself (the wire is unchanged)', () => {
+  it("carries the contract's branch flag on the lines that may mix branches, but no terminal or shared end on the wire", () => {
     const ch = routeChannels(route(['a', 'b', 'c', 'a'], { sequenceMayMixBranches: true }));
     expect(ch.branches.size).toBeGreaterThan(0);
     expect([ch.terminals.size, ch.sharedEnds.size]).toEqual([1, 1]);
-    expect(ch.routes.some(r => 'branch' in r)).toBe(false);
+    expect(ch.routes.filter(r => r.branch).map(r => r.id)).toEqual([...ch.branches]); // GL draws no casing under them (step 3.6d)
+    expect(ch.routes.every(r => !r.branch || r.approximate)).toBe(true); // a branch stretch is dashed on every renderer already
+    expect(ch.routes.some(r => 'branch' in r && !r.branch)).toBe(false);
     expect(ch.stops.some(s => s.routeOccurrence && ('isTerminal' in s.routeOccurrence || 'isLoop' in s.routeOccurrence))).toBe(false);
   });
 

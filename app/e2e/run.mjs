@@ -5,9 +5,9 @@
 //   npm run e2e -- smoke,bus    # flows whose name contains any of them (postsubmit --flows passes this)
 //   npm run e2e -- --shard=2/6  # the second of six balanced parts (e2e/shard.mjs; the public repo's CI runs one per job)
 //   npm run e2e -- --retries=1  # a failing flow gets one more attempt; one that then passes is FLAKY, not ok (e2e/flow-report.mjs)
-//   npm run e2e -- --renderer=gl  # the app on another map backend (src/app/platform.ts: native, gl, gl-legacy; the default is the
-//                                 # app's own, gl-legacy in a browser): the dev server runs with VITE_MAP_BACKEND, so a flow's own
-//                                 # page loads and reloads keep it
+//   npm run e2e -- --renderer=gl-legacy  # the app on another map backend (src/app/platform.ts: native, gl, gl-legacy; the default
+//                                 # is the app's own, gl in a browser since step 3.6d): the dev server runs with VITE_MAP_BACKEND, so a
+//                                 # flow's own page loads and reloads keep it
 //   npm run e2e:coverage        # also record which app lines each flow runs (e2e/coverage-hook.mjs, e2e/coverage-report.mjs);
 //                               # `npm run coverage` first adds unit-test coverage to the report. Flows run slower this way.
 // Chromium: $CHROME, else Playwright's cached build. Screenshots go to e2e/out/ (gitignored), and so does summary.json: each flow's
@@ -22,8 +22,9 @@
 // - Product flows, renderer-neutral: they read the map only through `window.__tpbus.view` (ui/view-hook.ts), plus `view.gl` (the raw
 //   GL JS map) for marked checks of how GL JS draws, by layer id: smart-follow, low-power-ride, ride-off-route,
 //   direction-switch, route-branches, label-stability, heading-follow-ease, stop-source-retained.
-//   smart-follow also counts the renders AppMap's own renderNow forces, only while AppMap is there, and ride-off-route wraps the bus
-//   layer's per-frame ride input (BusLayer.onRideFrame): both through `__tpbus.adapter`, until 3.7. Not yet fully neutral:
+//   ride-off-route wraps the bus layer's per-frame ride input (BusLayer.onRideFrame) through `__tpbus.adapter`, until 3.7. The Smart
+//   Follow flows (smart-follow and the ride camera of low-power-ride and ride-off-route) need a renderer's fits: on gl-legacy, whose
+//   ride camera holds still since step 3.6d, smart-follow is skipped. Not yet fully neutral:
 //   label-stability (the page's label overlay, view.stopLabels()) and low-power-ride (the bus canvas and its quiet time,
 //   view.fleet*/signalBadges) read web-overlay internals through the hook; they need a neutral equivalent before the GL JS retirement. Also through the
 //   hook only: route-fallbacks (view.routeScene, view.camera), map-colours (view.mapThemes), and with marked `view.gl` drawing
@@ -38,7 +39,10 @@
 //   GlJsRenderer checks; port the rest):
 //   bus-canvas-sync, bus-sources-idle, style-rebuild, empty-overlay-sources, and camera-settle (AppMap's signal and stop layers acting
 //   once per settle: appCamera, signals, stops), launch-grid (its tile loading: tileSummary, isSourceLoaded) and marker-subpixel (its DOM
-//   label markers: labels.items). Besides smart-follow's and ride-off-route's checks above, no product flow reads AppMap's own objects.
+//   label markers: labels.items). Besides ride-off-route's check above, no product flow reads AppMap's own objects. Since gl is the
+//   default (step 3.6d) camera-settle, empty-overlay-sources, launch-grid and marker-subpixel run on gl-legacy (`LEGACY`: the app's
+//   ?map=gl-legacy) until 3.7 ports them, and scene-paint-clock (the stop view's stylisation, which gl drops) until 3.7 retires it;
+//   bus-canvas-sync, bus-sources-idle and style-rebuild pass on gl.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
@@ -48,6 +52,8 @@ import { failureLine, flowStatus, notRunReasons, NOT_RUN_EXIT, parseRetries, sum
 import { forceStopFlow, stopFlow } from './flow-stop.mjs';
 import { shardOf } from './shard.mjs';
 
+/** The path of a flow that tests MapAdapter's own objects (gl-legacy, a dev flag until step 3.7, which ports or retires it; see above). */
+const LEGACY = '/?map=gl-legacy';
 const FLOWS = [
   ['smoke', 'e2e/smoke.mjs', '/?fixture'], // search -> stop -> sheet detents -> tabs -> route sheet
   ['favourites-flow', 'e2e/favourites-flow.mjs', '/'], // home stop open/save
@@ -88,21 +94,21 @@ const FLOWS = [
   ['menu-experiments', 'e2e/menu-experiments.mjs', '/'], // ⋯ menu keyboard, Experiments tabs and switches (saved), About version taps and language button
   ['map-colours', 'e2e/map-colours.mjs', '/'], // Map colours presets for the map and the stop view, applied, saved across reload
   ['map-card-chooser', 'e2e/map-card-chooser.mjs', '/'], // overlapping stops open the chooser card; ✕, a bare-map tap and a choice
-  ['launch-grid', 'e2e/launch-grid.mjs', '/'], // slow and warm launches, capped grid, and no grid after a camera move
+  ['launch-grid', 'e2e/launch-grid.mjs', LEGACY], // slow and warm launches, capped grid, and no grid after a camera move
   ['cjk-label-fonts', 'e2e/cjk-label-fonts.mjs', '/'], // Chinese map labels upright, in Traditional Chinese faces (live tiles)
   ['stop-source-retained', 'e2e/stop-source-retained.mjs', '/'], // stop selection/GPS/language and style recovery leave the stop catalog in place
   ['style-rebuild', 'e2e/style-rebuild.mjs', '/'], // the map keeps its state when MapLibre rebuilds the style (lost WebGL context, restarted workers)
   ['bus-canvas-sync', 'e2e/bus-canvas-sync.mjs', '/'], // the bus canvas is drawn with the map's camera through a drag, a flick and a touch pan
   ['bus-sources-idle', 'e2e/bus-sources-idle.mjs', '/'], // with the bus canvas on, the bus map sources load no tiles and get no data
-  ['scene-paint-clock', 'e2e/scene-paint-clock.mjs', '/'], // stop open/close: scene-driven paint is drawn on the frame the app sets it
+  ['scene-paint-clock', 'e2e/scene-paint-clock.mjs', LEGACY], // stop open/close: scene-driven paint is drawn on the frame the app sets it (MapAdapter's stop-view stylisation, dropped on gl in 3.6d)
   ['heading-follow-ease', 'e2e/heading-follow-ease.mjs', '/'], // 3D follow: a compass turn is one map movement; a drag takes over
   ['nearby-journey', 'e2e/nearby-journey.mjs', '/'], // ◎ nearby with a fake device: ranking, centring, dot, nearest side, failure hints, launch fix
   ['locate-fab', 'e2e/locate-fab.mjs', '/'], // ◎ cycle free → centred → 3D → 2D with a fix and compass; ◎ in a route moves the map, stays in the route
   ['failed-tile-retry', 'e2e/failed-tile-retry.mjs', '/'], // base tiles that failed to download come back with the network
-  ['camera-settle', 'e2e/camera-settle.mjs', '/'], // stop labels and signals act once when the app's camera animation settles, not per frame
-  ['empty-overlay-sources', 'e2e/empty-overlay-sources.mjs', '/'], // empty overlay sources load no tiles; a stop and a route still draw
+  ['camera-settle', 'e2e/camera-settle.mjs', LEGACY], // stop labels and signals act once when the app's camera animation settles, not per frame
+  ['empty-overlay-sources', 'e2e/empty-overlay-sources.mjs', LEGACY], // empty overlay sources load no tiles; a stop and a route still draw
   ['tsdm-signal-heads', 'e2e/tsdm-signal-heads.mjs', '/?fixture'], // TSDM heads drawn per approach from z15.5 (none below), chevrons at z18, realistic at z19, approach and junction cards, no page errors
-  ['marker-subpixel', 'e2e/marker-subpixel.mjs', '/'], // drawer movement preserves map framing until release
+  ['marker-subpixel', 'e2e/marker-subpixel.mjs', LEGACY], // drawer movement preserves map framing until release
 ];
 /**
  * Flows that need data the public app repo leaves out: there they are skipped and named, never counted as passing.

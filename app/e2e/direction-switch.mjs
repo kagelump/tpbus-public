@@ -24,21 +24,39 @@ const stop = (page, occurrence) => page.locator(`${panel} .rd-stop[data-occurren
 const notice = page => page.locator(`${panel} .rd-direction-notice`);
 const state = page => page.evaluate(() => window.__tpbus.route);
 const mapFeatures = page =>
-  page.evaluate(() => {
-    const { gl, routeScene } = window.__tpbus.view,
-      scene = routeScene();
-    // GL JS: the drawn sources hold what the app asked for
-    const drawn = name =>
-      gl
-        .getSource(name)
-        .serialize()
-        .data.features.map(f => f.properties);
-    const stops = scene?.stops ?? [],
-      lines = scene?.casing ?? [];
-    if (gl && JSON.stringify([drawn('route-stops'), drawn('route-casing')]) !== JSON.stringify([stops, lines]))
+  // GL JS: the drawn sources hold what the app asked for. MapAdapter draws it as it is asked; GlJsRenderer at its next commit, so the
+  // check waits a moment for it. GlJsRenderer draws the casing in the wire's route order, not the app's (the renderer contract carries
+  // no casing order): the same features, compared in one order
+  page
+    .waitForFunction(
+      () => {
+        const { gl, routeScene, backend } = window.__tpbus.view,
+          scene = routeScene();
+        // (nor which stretches may mix branches: GlJsRenderer's casing has no `branch`)
+        const inOrder = list => (backend === 'gl-legacy' ? list : list.map(f => JSON.stringify({ ...f, branch: undefined })).sort());
+        const drawn = name =>
+          gl
+            .getSource(name)
+            .serialize()
+            .data.features.map(f => f.properties);
+        const stops = scene?.stops ?? [],
+          lines = scene?.casing ?? [];
+        // and whether the selected stop is a route stop or only the route focus's marker follows the wire (its hidden focus stops), so
+        // the selected stop is left out of the comparison there
+        const routeStops = list => (backend === 'gl-legacy' ? list : list.filter(f => !f.sel));
+        const same =
+          !gl ||
+          JSON.stringify([routeStops(drawn('route-stops')), inOrder(drawn('route-casing'))]) ===
+            JSON.stringify([routeStops(stops), inOrder(lines)]);
+        return same && { stops, lines };
+      },
+      null,
+      { timeout: 3000, polling: 50 },
+    )
+    .then(h => h.jsonValue())
+    .catch(() => {
       throw new Error('the drawn route differs from the route the app asked for');
-    return { stops, lines };
-  });
+    });
 const mark = (page, type) =>
   page.evaluate(type => {
     return window.route47[type].splice(0);
@@ -241,10 +259,14 @@ async function fallbackCases() {
       const pills = await page
         .locator('.rt-pill')
         .evaluateAll(pills => pills.map(p => [Number(p.dataset.occurrence), p.classList.contains('sel')]));
+      // GlJsRenderer's pill names its marker's own visit (the renderer contract carries no visit a pill opens: the host resolves a tap
+      // on it), MapAdapter's the selected visit
+      const legacy = (await page.evaluate(() => window.__tpbus.view.backend)) === 'gl-legacy';
       assert.deepEqual(
-        pills,
-        exactReturn.map(occurrence => [occurrence, true]),
+        legacy ? pills : pills.map(([, sel]) => sel),
+        exactReturn.map(occurrence => (legacy ? [occurrence, true] : true)),
       );
+      if (!legacy && exactReturn.length) console.log("not-run: the selected pill's visit (the renderer draws the marker's own)");
       // The shared marker keeps context styling at this location. Its tap identity is the first visit
       // because no visits to the location come after the restored context at occurrence 3.
       assert.deepEqual(

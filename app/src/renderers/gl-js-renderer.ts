@@ -69,6 +69,13 @@ export interface GlMapDriver extends GlSceneDrawing {
   project(lonLat: readonly [number, number]): { x: number; y: number };
   /** Coordinate under a screen point (MapLibre `unproject`). */
   unproject(point: { x: number; y: number }): [number, number];
+  /**
+   * Where the backend's own bus layer last drew a vehicle, for a framing watch on a vehicle the scene's fleet has no track of: the GL
+   * backend draws its fleet from the FleetView (backends/gl-js/bus-layer.ts), not the contract's tracks (owner decision 2026-12-08).
+   */
+  vehiclePosition?(id: string): readonly [number, number] | null;
+  /** Each frame the backend's own bus layer draws (its canvas, not a map frame): its vehicles moved while the camera may rest. */
+  onFleetFrame?(cb: () => void): () => void;
   dispose(): void;
 }
 
@@ -191,7 +198,9 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
     this.unsubs.push(
       this.driver.onFrame(() => {
         this.basemapFrames++;
+        this.reportWatchCrossings();
       }),
+      this.driver.onFleetFrame?.(() => this.reportWatchCrossings()) ?? (() => {}),
       this.driver.onBasemapUsable(() => {
         if (this.status.basemap !== 'usable') {
           this.status = { ...this.status, basemap: 'usable' };
@@ -444,15 +453,18 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
       const coordinate = this.positionOf(tr, now);
       return coordinate ? [{ id: tr.id, coordinate }] : [];
     });
-    // A resting camera: report watch targets (moving vehicles) that crossed the band boundary.
-    if (this.status.phase === 'ready' && this.scene && !this.pending && !this.activeGestureId) {
-      for (const w of this.evaluateWatches()) {
-        if (this.lastWatch.get(w.id) === w.inside) continue;
-        this.lastWatch.set(w.id, w.inside);
-        this.emit({ kind: 'framingWatchChanged', generation: this.status.generation, contextEpoch: this.scene.contextEpoch, watch: w });
-      }
-    }
+    this.reportWatchCrossings();
     return drawn;
+  }
+
+  /** A resting camera: report watch targets (moving vehicles) that crossed the band boundary (each overlay step and map frame). */
+  private reportWatchCrossings(): void {
+    if (this.status.phase !== 'ready' || !this.scene || this.pending || this.activeGestureId) return;
+    for (const w of this.evaluateWatches()) {
+      if (this.lastWatch.get(w.id) === w.inside) continue;
+      this.lastWatch.set(w.id, w.inside);
+      this.emit({ kind: 'framingWatchChanged', generation: this.status.generation, contextEpoch: this.scene.contextEpoch, watch: w });
+    }
   }
 
   private positionOf(tr: VehicleTrack, now: number): [number, number] | null {
@@ -476,6 +488,13 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
     return (this.scene.watches ?? []).map(w => {
       const target = w.target;
       const tr = target.kind === 'vehicle' ? this.activeVehicles().find(t => t.id === target.id) : undefined;
+      if (target.kind === 'vehicle' && !tr && this.driver.vehiclePosition) {
+        // the bus layer's vehicle: where it is not drawn now (faded, not yet drawn, its layer paused) the last verdict stands, so an unknown
+        // position never reads as the bus leaving the band
+        const drawn = this.driver.vehiclePosition(target.id);
+        const inside = drawn ? insideFramingBand(this.driver.project(drawn), vp, w.marginPt) : (this.lastWatch.get(w.id) ?? true);
+        return { id: w.id, inside };
+      }
       const at = target.kind === 'point' ? target.coordinate : tr ? this.positionOf(tr, now) : null;
       return { id: w.id, inside: !!at && insideFramingBand(this.driver.project(at), vp, w.marginPt) };
     });
