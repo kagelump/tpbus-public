@@ -41,7 +41,8 @@
 //   once per settle: appCamera, signals, stops), launch-grid (its tile loading: tileSummary, isSourceLoaded) and marker-subpixel (its DOM
 //   label markers: labels.items). Besides ride-off-route's check above, no product flow reads AppMap's own objects. Since gl is the
 //   default (step 3.6d) camera-settle, empty-overlay-sources, launch-grid and marker-subpixel run on gl-legacy (`LEGACY`: the app's
-//   ?map=gl-legacy) until 3.7 ports them; bus-canvas-sync, bus-sources-idle and style-rebuild pass on gl.
+//   ?map=gl-legacy) until 3.7 ports them, and scene-paint-clock (the stop view's stylisation, which gl drops) until 3.7 retires it;
+//   bus-canvas-sync, bus-sources-idle and style-rebuild pass on gl.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
@@ -98,7 +99,7 @@ const FLOWS = [
   ['style-rebuild', 'e2e/style-rebuild.mjs', '/'], // the map keeps its state when MapLibre rebuilds the style (lost WebGL context, restarted workers)
   ['bus-canvas-sync', 'e2e/bus-canvas-sync.mjs', '/'], // the bus canvas is drawn with the map's camera through a drag, a flick and a touch pan
   ['bus-sources-idle', 'e2e/bus-sources-idle.mjs', '/'], // with the bus canvas on, the bus map sources load no tiles and get no data
-  ['scene-paint-clock', 'e2e/scene-paint-clock.mjs', '/'], // stop open/close: scene-driven paint is drawn on the frame the app sets it
+  ['scene-paint-clock', 'e2e/scene-paint-clock.mjs', LEGACY], // stop open/close: scene-driven paint is drawn on the frame the app sets it (MapAdapter's stop-view stylisation, dropped on gl in 3.6d)
   ['heading-follow-ease', 'e2e/heading-follow-ease.mjs', '/'], // 3D follow: a compass turn is one map movement; a drag takes over
   ['nearby-journey', 'e2e/nearby-journey.mjs', '/'], // ◎ nearby with a fake device: ranking, centring, dot, nearest side, failure hints, launch fix
   ['locate-fab', 'e2e/locate-fab.mjs', '/'], // ◎ cycle free → centred → 3D → 2D with a fix and compass; ◎ in a route moves the map, stays in the route

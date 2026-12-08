@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
 import { chromium } from 'playwright-core';
+import { NOT_RUN_EXIT } from './flow-report.mjs';
 
 const url = new URL(process.argv[2] || 'http://127.0.0.1:5299/');
 url.searchParams.set('fixture', '');
@@ -108,7 +109,8 @@ try {
   if ((await page.evaluate(() => window.__tpbus.view.backend)) === 'gl-legacy') {
     // gl-legacy (MapAdapter, a dev flag until step 3.7): no renderer to fit the legs, so the ride's camera holds still (step 3.6d)
     console.log('not-run: Smart Follow camera on gl-legacy (MapAdapter has no renderer fits since step 3.6d)');
-    process.exit(77);
+    await browser.close();
+    process.exit(NOT_RUN_EXIT);
   }
   await startRide();
   await page.evaluate(start => {
