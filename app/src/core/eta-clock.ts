@@ -1,0 +1,67 @@
+// The ETA feeds' source clocks (step 4.5, docs/architecture/data-services.md#arrivals): one judgement of a city's clock against the device,
+// shared by payload acceptance (data/taipei-eta, data/ntpc-eta), display freshness (core/status) and the arrivals service's per-city
+// `FeedClock`s. The device clock is untrusted (the HTTP Date header is not CORS-readable), so a clock too far ahead of it is never
+// read as fresh.
+//
+// What each city does with a clock it cannot vouch for is the ingest policy below. It is one table, but the cities still differ, as they
+// did before this step: Taipei shows such a feed with 時間未知 (and never builds history on it), New Taipei rejects it as a failed
+// download (docs/data-failure-scenarios.md, follow-up U4). Which of the two should win is not decided yet.
+import type { Arrival, ArrivalScope, ArrivalsResult, City } from './types';
+
+/** How far a source clock may run ahead of the device before it is unverifiable (latency jitter, a slightly slow device clock). */
+export const SKEW_TOLERANCE_MS = 30_000;
+
+/** `ok`: usable; `missing`: the source gave no readable clock; `ahead`: more than SKEW_TOLERANCE_MS ahead of the device time `at`. */
+export type FeedClockVerdict = 'ok' | 'missing' | 'ahead';
+
+/** One city's ETA feed clock as received: the source's own stamp, the device time it arrived, and the verdict on it at receipt. */
+export interface FeedClock {
+  city: City;
+  sourceUpdatedAt: number | null;
+  receivedAt: number;
+  verdict: FeedClockVerdict;
+}
+
+/** The one future-clock rule: judge a source clock against a device time (receipt for ingest, now for display). */
+export function judgeFeedClock(sourceUpdatedAt: number | null | undefined, at: number): FeedClockVerdict {
+  if (sourceUpdatedAt === null || sourceUpdatedAt === undefined || !Number.isFinite(sourceUpdatedAt)) return 'missing';
+  return sourceUpdatedAt > at + SKEW_TOLERANCE_MS ? 'ahead' : 'ok';
+}
+
+/**
+ * What ingest does with a downloaded city feed, by its clock's verdict at receipt:
+ * - `accept`: the feed is used and remembered (history, the out-of-order check);
+ * - `display-only`: its rows are shown, reading 時間未知 with the matching notice, but it is never remembered or compared against, so one
+ *   bad stamp cannot hide the real feeds after it;
+ * - `reject`: the download counts as failed (backoff; the last good rows are kept and age on their own clock, with the failure named).
+ */
+export type FeedClockAction = 'accept' | 'display-only' | 'reject';
+export const FEED_CLOCK_POLICY: Readonly<Record<City, Readonly<Record<FeedClockVerdict, FeedClockAction>>>> = {
+  tpe: { ok: 'accept', missing: 'display-only', ahead: 'display-only' },
+  ntpc: { ok: 'accept', missing: 'reject', ahead: 'reject' },
+};
+
+/** The ingest action for a city's feed whose source clock is `sourceUpdatedAt`, received at `receivedAt`. */
+export const feedClockAction = (city: City, sourceUpdatedAt: number | null | undefined, receivedAt: number): FeedClockAction =>
+  FEED_CLOCK_POLICY[city][judgeFeedClock(sourceUpdatedAt, receivedAt)];
+
+const cityOf = (a: Pick<Arrival, 'routeId'>): City => (a.routeId.startsWith('ntpc:') ? 'ntpc' : 'tpe');
+
+/**
+ * The feed clock of each city serving `arrivals` (Taipei first, then New Taipei); with no arrivals, the result's own clock, which is the
+ * scoped route's city's (Taipei's for an unscoped request). `sourceUpdatedAt` is Taipei's clock whenever a Taipei arrival is present, so
+ * a side served by both cities needs both (#81). A clock that is not a finite number is `null` with the verdict `missing`.
+ */
+export function feedClocksOf(r: ArrivalsResult, arrivals: readonly Arrival[] = r.arrivals, scope?: ArrivalScope): FeedClock[] {
+  const clock = (city: City, c: number | null | undefined): FeedClock => {
+    const sourceUpdatedAt = c !== null && c !== undefined && Number.isFinite(c) ? c : null;
+    return { city, sourceUpdatedAt, receivedAt: r.fetchedAt, verdict: judgeFeedClock(sourceUpdatedAt, r.fetchedAt) };
+  };
+  if (!arrivals.length) return [clock(scope && cityOf(scope) === 'ntpc' ? 'ntpc' : 'tpe', r.sourceUpdatedAt)];
+  const ntpc = arrivals.some(a => cityOf(a) === 'ntpc'),
+    tpe = arrivals.some(a => cityOf(a) === 'tpe');
+  return [
+    ...(tpe ? [clock('tpe', r.sourceUpdatedAt)] : []),
+    ...(ntpc ? [clock('ntpc', r.ntpcSourceUpdatedAt !== undefined ? r.ntpcSourceUpdatedAt : r.sourceUpdatedAt)] : []),
+  ];
+}

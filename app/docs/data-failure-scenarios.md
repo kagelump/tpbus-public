@@ -9,7 +9,7 @@ Honesty rule ([AGENTS.md](../../AGENTS.md), [north star](../../docs/product-nort
 - `DataClient` (main thread, `src/data/client.ts`) → one data Worker (`src/data/worker.ts`). An `arrivals()` call rejects after `ARRIVALS_TIMEOUT_MS` (60 s) if the worker never answers; `onerror` rejects every pending call.
 - ETA: `TaipeiProvider` has one `EtaGate` per city (`src/data/eta-gate.ts`): one shared in-flight download, 12 s reuse, shared backoff `10 s·2^n` capped at 5 min (or a longer `retryAfterMs` hint). `combineEta` (`src/data/eta-sources.ts`) runs both and gives New Taipei 750 ms grace once Taipei has a result.
 - Transport `fetchJsonGzTimed` (`src/data/gunzip.ts`): 20 s timeout covering the body, non-2xx → `Error('HTTP n')`, gzip sniff → `DecompressionStream`, else UTF-8, then `JSON.parse`. A caller signal is combined with the timeout by `anySignal` (native `AbortSignal.any` or a fallback for iOS 16.4–17.3).
-- Payload acceptance: Taipei through `TaipeiEtaGuard` (`src/data/taipei-eta.ts`), New Taipei through `NtpcEtaSnapshots.ingest` (`src/data/ntpc-eta.ts`).
+- Payload acceptance: Taipei through `TaipeiEtaGuard` (`src/data/taipei-eta.ts`), New Taipei through `NtpcEtaSnapshots.ingest` (`src/data/ntpc-eta.ts`). What each does with a missing or future source clock is one table, `FEED_CLOCK_POLICY` in `src/core/eta-clock.ts`, over the same rule display freshness uses (`judgeFeedClock`); the prediction history both feed is `src/core/eta-history.ts`.
 - `Poller` (`src/data/poller.ts`): never overlaps; a generation counter drops results of stopped lifecycles; own backoff `max(min(300 s, 10 s·2^n), hint)`; pauses while hidden; `refresh()` never bypasses a backoff; `retryNow()` (reconnect only) clears its own deadline but keeps the failure count.
 - Presentation: `presentLocation` (`src/core/present.ts`) and `refreshStatusText` (`src/core/refresh.ts`) for the stop; `src/ui/route-detail.ts` for the route sheet.
 
@@ -154,6 +154,6 @@ Release-blocking: this pass has not been run (follow-up U6).
 - **U1** Restart the data worker after it dies (re-init from cache/seed, keep the screen). Today a dead worker means arrivals fail (honestly, after 60 s) until relaunch.
 - **U2** ~~Cold start with no seed and no network: show an explicit error state instead of an unhandled rejection (verify first).~~ Done in #262 (`ui/startup-error.ts`).
 - **U3** Device clock ahead of real time reads as 資料過舊: get a trusted time (e.g. expose `Date` from the proxy with `Access-Control-Expose-Headers`) and treat large skew as unverifiable. With #15.
-- **U4** Future source clock: Taipei is accepted as 時間未知, New Taipei rejected as a failure. Decide with #15 evidence.
+- **U4** Future source clock: Taipei is accepted as 時間未知, New Taipei rejected as a failure. Decide with #15 evidence. The choice is one row of `FEED_CLOCK_POLICY` (`src/core/eta-clock.ts`), whose test pins today's asymmetry.
 - **U5** ~~Route sheet: retry countdown and the age of kept rows in the error note; a failed loop request silently drops the loop rows.~~ Done in #265 (route sheet table above).
 - **U6** Physical-device QA pass (checklist above). **Release-blocking.**

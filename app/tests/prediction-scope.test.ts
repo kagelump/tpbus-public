@@ -1,6 +1,7 @@
 // core/prediction/scope.ts: a silent bus's hide limit, and the shared View (core/prediction/view.ts) hiding a bus once it is silent past it,
 // except the ridden (pinned) one. Product north star, "Single silent bus"; renderer contract §7.
 import { describe, expect, it } from 'vitest';
+import { NO_GEO } from '../src/core/prediction/contract';
 import { createPredictor, type ReferencePredictor } from '../src/core/prediction/reference';
 import { HIDE, hideLimitS, silentPastLimit } from '../src/core/prediction/scope';
 import { VIEW } from '../src/core/prediction/view';
@@ -57,7 +58,10 @@ const batch = (fixes: BusFix[], t: number): Batch => ({ source: 'tpe', published
 /** A route view of the reference predictor, live (no playback delay), fed reports at these offsets (seconds from T0). */
 function routeView(reportsS: number[]) {
   const clock = new TestClock(T0);
-  const pr = createPredictor({ simEnabled: false, log: () => {} }).create({ clock, index: syntheticIndex() }) as ReferencePredictor;
+  const pr = createPredictor({ simEnabled: false, log: () => {}, geo: NO_GEO }).create({
+    clock,
+    index: syntheticIndex(),
+  }) as ReferencePredictor;
   const report = (o: number) => {
     clock.t = T0 + o * S;
     pr.ingest(batch([fix(clock.t, 200 + o)], clock.t));
@@ -117,7 +121,10 @@ describe('the View hides a silent bus at its hide limit', () => {
 describe('each bus is judged on its own source clock', () => {
   it('a bus on a feed whose clock runs 40 s behind is not hidden 40 s early', () => {
     const clock = new TestClock(T0);
-    const pr = createPredictor({ simEnabled: false, log: () => {} }).create({ clock, index: syntheticIndex() }) as ReferencePredictor;
+    const pr = createPredictor({ simEnabled: false, log: () => {}, geo: NO_GEO }).create({
+      clock,
+      index: syntheticIndex(),
+    }) as ReferencePredictor;
     // The Taipei clock (the playback reference) matches the device; New Taipei's runs 40 s behind it.
     pr.ingest(batch([fix(T0, 200)], T0));
     const lag = 40 * S;
@@ -144,7 +151,10 @@ describe('each bus is judged on its own source clock', () => {
 describe('the pinned bus stays in every kind of scope', () => {
   it('a box view whose cap leaves it out, and a stop view it is not approaching, still draw the pinned bus', () => {
     const clock = new TestClock(T0);
-    const pr = createPredictor({ simEnabled: false, log: () => {} }).create({ clock, index: syntheticIndex() }) as ReferencePredictor;
+    const pr = createPredictor({ simEnabled: false, log: () => {}, geo: NO_GEO }).create({
+      clock,
+      index: syntheticIndex(),
+    }) as ReferencePredictor;
     pr.ingest(batch([fix(T0, 200)], T0));
     const world = { south: -90, west: -180, north: 90, east: 180 };
     const box = pr.view({ scope: { kind: 'bbox', bounds: () => world, limit: () => ({ max: 0, lat: 0, lon: 0 }) }, delay: 0 });

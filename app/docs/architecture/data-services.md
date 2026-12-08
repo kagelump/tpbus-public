@@ -224,6 +224,11 @@ export interface FeedClock { city: City; sourceUpdatedAt: number | null; receive
 - The near-term/frozen-estimate history (`data/eta-history.ts`, `taipei-eta.ts`, `ntpc-eta.ts`) becomes one pure module in `core/` (#284).
 - `observeDepartures` stays a pure reducer. The stop feature keeps the `DepartureLog` in its model, because it is stop-view state.
 
+Step 4.5 landed the first half of this (`services/arrivals.ts`, `core/eta-clock.ts`, `core/eta-history.ts`; [migration plan](migration-plan.md#phase-4-data-core-and-services)). What differs from the sketch above, for now:
+- `watch` takes the loop's callbacks beside the `state` store, and a composite `fetch` in place of `locationIds` (the route's own and loop rows, asked together). The watch has `start`, `stop`, `setPaused` and `retryNow`, because the screens still decide when it runs; the demand reducer (4.6) takes that over and leaves `close`.
+- `ArrivalsResult` is not split yet: `FeedClock`s are derived from it (`feedClocksOf`), received at the result's `fetchedAt`, the older receipt of the cities it combines.
+- The ingest policy is one table (`FEED_CLOCK_POLICY`) over one rule (`judgeFeedClock`), but its rows still differ by city as before: which behaviour both cities should share is a product decision the table now makes a one-line change.
+
 ### Fleet
 
 ```ts
@@ -255,7 +260,7 @@ The "single silent bus > 90 s" and "stale city feed" rules from the north star l
 ### Signals, geo bundles, location, prefs
 
 - **`SignalsService`** loads `signal-state`, `signal-direction` and `signal-phase` through `GeoBundles` and evaluates heads for a scope at a `Clock` time. Today `ui/signal-layer.ts` evaluates on its own clock and the predictor on another. The display gate is a presentation rule ([map-presentation.md](map-presentation.md)).
-- **`GeoBundles`** is one instance holding every memoised bundle promise, with `reset()` for tests and a recorded-session override. It also gives the renderer's bundled copies (§17–§18) one place to agree on versions.
+- **`GeoBundles`** (`services/geo-bundles.ts`, step 4.1: done) is one instance holding every memoised bundle promise: stop lane shards (the 8 most recently used), road shapes per city and their GPS-refined overlay, crossings, bus platforms, signal state and signal directions. Each keeps its loader's cache and failure rule (road shapes, lanes and signals forget a failure so the next call retries; crossings and platforms remember it). It fetches through `Deps` (`fetch(path, init)`, `log`), so a test makes a fresh instance instead of resetting modules, and a recorded session can answer the fetches. The composition root makes the page's one instance and hands it to the route view, the stop view, the signal layer, the ride reminder and, through `PredictorEnv.geo`, the predictor, which shares the signal directions with the signal layer. The predictor's own model bundles (progress, dwell, signal phases, sim priors) keep their loaders for now. It also gives the renderer's bundled copies (§17–§18) one place to agree on versions.
 - **`LocationService`** wraps today's `LocationTracker` (already port-based; `LocationProvider`), publishes one `DeviceFix` type, and exports its fake. See [active-journey.md](active-journey.md#location).
 - **`Prefs`** brings together `SettingsStore`, `HomeStore` (favourites), `RecentsStore`, language and `launch-view`. It is all over `KvStore.sync`, with `subscribe`.
 

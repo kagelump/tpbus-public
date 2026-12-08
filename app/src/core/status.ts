@@ -1,5 +1,7 @@
 import type { ArrivalStatus, Freshness, Arrival } from './types';
 import { type Lang, tr, DEFAULT_LANG } from './i18n';
+import { judgeFeedClock } from './eta-clock';
+export { SKEW_TOLERANCE_MS } from './eta-clock';
 
 /** Taipei EstimateTime: >=0 seconds; -1 not departed; -2 traffic control (skips stop); -3 last bus gone; -4 not operating today. */
 export function statusFromEstimate(v: number | null | undefined): { status: ArrivalStatus; etaSeconds: number | null } {
@@ -14,13 +16,11 @@ export function statusFromEstimate(v: number | null | undefined): { status: Arri
 
 export const FRESH_MS = 120_000,
   STALE_MS = 300_000;
-export const MAX_PLAUSIBLE_AGE_MS = 6 * 3600_000,
-  SKEW_TOLERANCE_MS = 30_000;
-/** Device clock is untrusted (the HTTP Date header is not CORS-readable): negative or absurd ages are 'unknown', never fresh. */
+export const MAX_PLAUSIBLE_AGE_MS = 6 * 3600_000;
+/** Device clock is untrusted (the HTTP Date header is not CORS-readable): a missing clock or one ahead of the device is 'unknown', never fresh. */
 export function freshness(sourceUpdatedAt: number | null, now: number): Freshness {
-  if (sourceUpdatedAt === null || !Number.isFinite(sourceUpdatedAt)) return 'unknown';
+  if (sourceUpdatedAt === null || judgeFeedClock(sourceUpdatedAt, now) !== 'ok') return 'unknown'; // no clock, or the device is behind it
   const age = now - sourceUpdatedAt;
-  if (age < -SKEW_TOLERANCE_MS) return 'unknown'; // device clock behind the source
   if (age > MAX_PLAUSIBLE_AGE_MS) return 'stale'; // a real outage reads as stale, not unknown
   return age <= FRESH_MS ? 'fresh' : age <= STALE_MS ? 'aging' : 'stale';
 }

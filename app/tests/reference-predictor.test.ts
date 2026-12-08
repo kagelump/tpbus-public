@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createPredictor, REFERENCE, ReferencePredictor } from '../src/core/prediction/reference';
 import { LIVE_VIEW, NEXT_BUS } from '../src/core/prediction/policy';
+import { NO_GEO } from '../src/core/prediction/contract';
 import type { Batch, BusFix } from '../src/core/prediction/types';
 import { at, syntheticIndex, TestClock } from './contracts/prediction-conformance';
 
@@ -21,7 +22,10 @@ const fix = (t: number, y: number, o: Partial<BusFix> = {}): BusFix => ({
 const batch = (fixes: BusFix[], t: number): Batch => ({ source: 'tpe', publishedAt: t, receivedAt: t, fixes, dropped: {} });
 function make() {
   const clock = new TestClock(T0);
-  const pr = createPredictor({ simEnabled: true, log: () => {} }).create({ clock, index: syntheticIndex() }) as ReferencePredictor;
+  const pr = createPredictor({ simEnabled: true, log: () => {}, geo: NO_GEO }).create({
+    clock,
+    index: syntheticIndex(),
+  }) as ReferencePredictor;
   return { clock, pr };
 }
 

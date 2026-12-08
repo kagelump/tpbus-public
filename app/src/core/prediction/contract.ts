@@ -7,6 +7,7 @@ import type { Id, StaticIndex } from '../types';
 import type { RouteShape } from '../geometry/route-shape';
 import type { PassedEvidence } from '../stop-events';
 import type { City, Clock } from '../../ports';
+import type { DirBundle } from '../signals/direction';
 import type { Batch, PatternKey, Prediction, SourceId, TimedArrivalEvidence, VehicleKey } from './types';
 
 export interface PredictOpts {
@@ -178,4 +179,14 @@ export interface PredictorEnv {
   simEnabled: boolean;
   /** Timing and coverage notes. */
   log(msg: string, fields: Record<string, string | number>): void;
+  /** The app's geo bundles (services/geo-bundles), so a predictor that reads one shares its fetch with the map. Tests with no bundles
+   *  pass `NO_GEO`. */
+  geo: PredictorGeo;
 }
+/** The geo bundles a predictor may read. */
+export interface PredictorGeo {
+  /** The per-approach signal directions (the bus simulator's signal states); null when unavailable. */
+  signalDirections(): Promise<DirBundle | null>;
+}
+/** No geo bundles: every one is unavailable (tests). */
+export const NO_GEO: PredictorGeo = { signalDirections: async () => null };

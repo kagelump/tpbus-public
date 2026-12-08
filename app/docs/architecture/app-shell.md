@@ -285,7 +285,8 @@ This table is from the `e4b6ccf` audit. `main` has since measured the stop view'
 | `features/search` (Screen `search`) | today's `SearchController` and `RouteKeypad`, `enterSearchNavigation`, `chooseHit`, `mapSearchCtx` | `catalog`, `location.state` (keypad nearby, walk minutes), `router` |
 | `features/home` (map screen's sheet) | `HomePanel`, `cardInView`, `cardLanes`, `syncHome`, `homeHeight`, `revealHomeCard`, `noteRecent` | `arrivals`, `prefs`, `location`, `layout`, `mapIntent.home` |
 | `features/location` | `youFix` presentation, `mapMode` (the ◎ cycle), `launchPending`/`launchState`, `nearby*` (8 bindings), `hintView` | `location` service, `camera`, `layout`, `home` (`offerFix`) |
-| `features/journey` | `ride`, `rideFabVehicle`, ride chrome, ride search panel, `rideReminder` UI, `mapReminderDestination` | `journey` runtime ([active-journey.md](active-journey.md)) |
+| `features/follow` | since 2.4b: `ride`, `rideFabVehicle`, `followSuspend`, the ride chrome (banner, FAB, line, gestures), the ride search panel and the route view's bus highlight (D1: the follow view, not the journey) | `fleet` (shapes, stop events), the route frame (read), `camera`, the route screen's next-bus pick, caption and recenter button (callbacks) |
+| `features/journey` | `rideReminder` UI, `mapReminderDestination` | `journey` runtime ([active-journey.md](active-journey.md)) |
 | `features/settings` | `labsOpener`, `themesOpener`, `aboutDialogOpener`, `verTaps`, `signalsLoading`, the Experiments/Map colours/About dialogs. Since 2.1a: the dialogs, the openers (kept in the view), `verTaps` and About's data; `signalsLoading` stays with `syncSignals` until `services/fleet` (2.2) | `prefs`, OTA, debug |
 | map screen (Screen `map`) | free-map camera capture, home sheet visibility | `home`, `camera` |
 
