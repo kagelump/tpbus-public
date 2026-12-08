@@ -5,8 +5,8 @@
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { describeCounts, seedGuard } from './seed-guard.mjs';
-import { parseStatic } from '../src/data/taipei-parse.ts';
-import { fetchNtpcStatic, mergeIndexes } from '../src/data/ntpc.ts';
+import { mergeSources, sourceIndex } from '../src/data/static-index.ts';
+import { liveFeeds } from '../src/data/transit-feeds.ts';
 const B = 'https://tcgbusfs.blob.core.windows.net/blobbus';
 const get = async n => {
   const r = await fetch(`${B}/${n}.gz`);
@@ -19,8 +19,10 @@ const prev = existsSync(SEED) ? JSON.parse(gunzipSync(readFileSync(SEED)).toStri
 // The public app repo ships a Taipei-only seed (New Taipei's terms are not confirmed for redistribution, #543): a seed that has only
 // Taipei stays so, unless --with-ntpc. A two-city seed needs New Taipei, so a failed fetch fails loudly rather than drop a source.
 const taipeiOnly = prev?.sources?.join() === 'tpe' && !process.argv.includes('--with-ntpc');
-const taipei = parseStatic(loc, stop, route);
-const idx = taipeiOnly ? taipei : mergeIndexes(taipei, await fetchNtpcStatic()); // blob-based; carries routeIdByPath and servicePaths
+const taipei = sourceIndex('tpe', { loc, stop, route });
+// New Taipei through the app's own feed and builder (blob-based; carries routeIdByPath and servicePaths).
+const ntpc = async () => sourceIndex('ntpc', (await liveFeeds().get('ntpc').static.fetch()).body);
+const idx = taipeiOnly ? taipei : mergeSources(taipei, await ntpc());
 const guard = seedGuard(idx, prev, { force: process.argv.includes('--force') });
 console.log(describeCounts(guard));
 if (!guard.ok) {

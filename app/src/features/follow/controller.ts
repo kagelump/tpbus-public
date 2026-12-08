@@ -231,7 +231,8 @@ export class FollowController {
   ride: RideState | null = null;
   /** The bus the follow FAB would ride behind: the route view's highlighted next bus (`updateFab`). */
   fabVehicle: VehicleKey | undefined;
-  /** A suspended follow view (model.ts): held while away from its route, armed by Back to it, decided by its first next bus. */
+  /** A suspended follow view (model.ts): held while away from its route, armed by Back to it, decided by its first next bus (re-armed
+   *  while the resume cannot start). */
   suspended: FollowSuspend = NO_SUSPEND;
   /** The native ride's off-route stretch: it refits every step while it has no leg, so the route is scanned only when the bus has moved. */
   private readonly nativeOffRouteStretch = stretchCache();
@@ -268,8 +269,13 @@ export class FollowController {
         drawn: !!layer.displayPosition(this.suspended.memo.vehicle),
         now: performance.now(),
       });
+      const armed = this.suspended;
       this.suspended = v.state;
-      if (v.resume && this.start(v.resume)) return; // start refreshes this highlight for the ride
+      if (v.resume) {
+        if (this.start(v.resume)) return; // start refreshes this highlight for the ride
+        // start could not run yet (no catalog or route detail): the ride stays armed for a later highlight
+        this.suspended = armed;
+      }
     }
     const ride = this.ride;
     // While riding, the followed bus is the focused one, whichever bus is next to the selected stop.

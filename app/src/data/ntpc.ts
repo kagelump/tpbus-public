@@ -1,11 +1,9 @@
-// New Taipei City bus static data, read from the city's own container (ntpcbus) on the Taipei bus-data blob host: GetRoute.gz and
-// GetStop.gz, same format as Taipei's, CORS-open. (data.ntpc.gov.tw's stops dataset was truncated on 2026-11-30, issue #282.)
+// New Taipei City bus static data: building its index and joining it to Taipei's. Pure; the rows are downloaded by the feeds registry
+// (data/transit-feeds.ts: the city's own container, ntpcbus, on the Taipei bus-data blob host, GetRoute.gz and GetStop.gz, same format as
+// Taipei's, CORS-open; data.ntpc.gov.tw's stops dataset was truncated on 2026-11-30, issue #282) and built by data/static-index.ts.
 // The rows are the Taipei raw shapes, run through the same parser under their own id namespace ('ntpc:'). Ids from the two sources never join by number.
 import type { StaticIndex } from '../core/types';
 import { parseBearingFromAddress, distM } from '../core/geo';
-import { nowMs, tlog } from '../perf';
-import { NTPC_BLOB } from '../config';
-import { fetchJsonGz } from './gunzip';
 import { parseStatic, type Feed, type RawLoc, type RawStop, type RawRoute } from './taipei-parse';
 
 const finite = (s: unknown): number | null => {
@@ -127,20 +125,6 @@ export function inferBearings(ix: StaticIndex): number {
   return n;
 }
 
-async function getRows<T>(name: 'GetRoute' | 'GetStop', signal?: AbortSignal): Promise<T[]> {
-  const t0 = nowMs();
-  const f = await fetchJsonGz<Partial<Feed<T>>>(`${NTPC_BLOB}/${name}.gz`, signal);
-  if (!f || !Array.isArray(f.BusInfo)) throw new Error(`New Taipei ${name}: unexpected payload`);
-  tlog(`fetch ntpc/${name}`, t0, { rows: f.BusInfo.length });
-  return f.BusInfo;
-}
-export async function fetchNtpcStatic(signal?: AbortSignal): Promise<StaticIndex> {
-  const [routes, stops] = await Promise.all([getRows<RawRoute>('GetRoute', signal), getRows<RawStop>('GetStop', signal)]);
-  const t = nowMs(),
-    idx = parseNtpcStatic(routes, stops);
-  tlog('parse ntpc static', t);
-  return idx;
-}
 /** Two angles on the 8-way compass are compatible when equal, adjacent (45 deg apart), or either is unknown. */
 const compatible = (a: string, b: string): boolean => {
   const i = COMPASS.indexOf(a),

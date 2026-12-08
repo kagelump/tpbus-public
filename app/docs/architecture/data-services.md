@@ -55,7 +55,7 @@ The pollers own their mechanics: backoff, single-flight, abort, source-clock cad
   - `ui/ride-service-orders.ts` runs a full fetch/cache/parse pipeline.
   - `data/base-style.ts` and `data/tile-cache.ts` are map-backend concerns.
   - `BUS_FEEDS` lives in `main.ts`.
-  - The busfeeds import URL constants from `providers.ts`.
+  - The busfeeds imported URL constants from `providers.ts` (step 4.2: they read `FEED_HOSTS` from the feeds registry now).
 - **Types:**
   - The city is spelled five ways (`SourceId`, `City`, `CityFeedId`, `'tpe' | 'ntpc'`, `BusSource`).
   - `Fix` means a device fix in one place and a bus GPS report in another.
@@ -135,7 +135,13 @@ export interface SourceRegistry { all(): readonly TransitSource[]; get(id: Sourc
 - **Replay** (`sim/replay-feeds.ts`): a recorded session; `fetch()` returns the latest snapshot with `receivedAt <= clock.now()` ([testing-and-simulation.md](testing-and-simulation.md)).
 - **Synthetic** (`sim/synthetic-feeds.ts`): `core/synthetic-fleet.ts` rows for perf and ride scenarios. This replaces the `BUS_FEEDS.tpe` override in perf builds.
 
-Parsing stays pure and shared with the pipelines (`scripts/build-seed.mjs` imports it today): `taipei-parse`, `ntpc` folding, `busfeeds/parse`. Index building is split from fetching (`ntpc.ts` fuses them today), so #306-style changes are pure builder changes.
+Parsing stays pure and shared with the pipelines (`scripts/build-seed.mjs` imports it today): `taipei-parse`, `ntpc` folding, `busfeeds/parse`. Index building is split from fetching, so #306-style changes are pure builder changes.
+
+Step 4.2 landed the static and ETA half of this ([migration plan](migration-plan.md#phase-4-data-core-and-services)). What differs from the sketch above, for now:
+- **One module, `data/transit-feeds.ts`.** It holds the types (`FeedSnapshot`, `FeedSource`, `SourceFeeds { id, static, eta }`, `TransitFeeds { simulated, all(), get(id) }`), `createTransitFeeds`, `FEED_HOSTS` (each city's blob container, the app's one place for the URLs; the busfeeds, A2 and the ride's route paths read it), `liveFeeds(hosts?)` and `fixtureFeeds(baseUrl)`. The fixture registry stays out of `sim/` while the worker picks it itself (`data/` may not import `sim/`); both move when the worker's composition does (4.3). A source's `static` feed returns its tables as published (`StaticTables`); `eta` returns the body unjudged with its receipt time.
+- **Index building is `data/static-index.ts`** (`sourceIndex(source, tables)`, `mergeSources(required, additive)`), over `parseStatic` and `data/ntpc.ts`'s builders. `ntpc.ts` no longer fetches; `scripts/build-seed.mjs` builds both cities with the same builder as the app, and New Taipei through the same feed (its Taipei download is still its own).
+- **The providers stay** (`TransitProvider` goes with `DataCore`, 4.3). `TaipeiProvider` takes a `TransitFeeds` (live by default; without a New Taipei source it serves Taipei alone) and keeps its per-city gates, guard and history; `FixtureProvider` takes the fixture registry and still re-bases each ETA download to its receipt time, as before. The worker still branches on the provider.
+- **GPS and A2 are not in the registry yet:** `BUS_FEEDS` and the fixture GPS hosts stay in `main.ts`, and the A2 feed in `busfeeds/events.ts`, until the fleet's feeds move (with `DataCore` or the fleet service).
 
 ## Data core: the worker's logic, runnable anywhere
 
