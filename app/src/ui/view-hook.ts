@@ -184,7 +184,15 @@ function summarise(input: RouteMapInput): RouteSceneRecord {
   // The pills as both maps draw them with the route focus shown (the callouts carry the selected stop's and the ride destination's).
   const labels = routePills(
     route,
-    callouts({ routeMode: true, placeId: undefined, selectedLocs: [], selectedLocId: null, locLabels: [], routeStops: route.stops }),
+    callouts({
+      routeMode: true,
+      placeId: undefined,
+      selectedLocs: [],
+      selectedLocId: null,
+      locLabels: [],
+      routeStops: route.stops,
+      pillOccurrences: route.pillOccurrences,
+    }),
   ).map(p => ({ occurrence: p.occurrence, locationId: p.locationId, name: p.name, role: p.role }));
   return {
     stops: props(stops),

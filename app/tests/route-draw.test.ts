@@ -30,7 +30,15 @@ const route = (ids: string[], o: Partial<RouteMapInput> = {}): RouteMapInput => 
 };
 /** The route's selected-stop callouts, as the scene's callouts channel builds them in the route view. */
 const routeCallouts = (r: ReturnType<typeof routeChannels>) =>
-  callouts({ routeMode: true, placeId: undefined, selectedLocs: [], selectedLocId: null, locLabels: [], routeStops: r.stops });
+  callouts({
+    routeMode: true,
+    placeId: undefined,
+    selectedLocs: [],
+    selectedLocId: null,
+    locLabels: [],
+    routeStops: r.stops,
+    pillOccurrences: r.pillOccurrences,
+  });
 const props = (fc: { features: { properties: unknown }[] }) => fc.features.map(f => f.properties);
 const withoutStopId = (fc: { features: { properties: unknown }[] }) =>
   fc.features.map(f => {
@@ -82,17 +90,19 @@ describe('routeDraw', () => {
   });
 
   it.each(cases)(
-    "pills the selected stop and the ride destination, at their markers' occurrences, and dots the focus (%s)",
+    'pills the selected stop and the ride destination, opening the visits they are drawn for, and dots the focus (%s)',
     (_name, input) => {
       const f = routeMapFeatures(input),
         ch = routeChannels({ ...input, direction: input.direction });
       const marker = (loc: string) => f.stops.features.find(s => s.properties?.loc === loc)!;
       const pills = routePills(ch, routeCallouts(ch));
-      // One pill per marker that is selected or the ride's destination (the context stop has none), opening what a tap on the marker does.
+      // One pill per marker that is selected or the ride's destination (the context stop has none), opening the selected visit (the
+      // ride destination's when not selected), which on a circular route's shared end is not the marker's own occurrence.
+      const selectedVisit = f.labels.find(l => l.role === 'selected')?.occurrence;
       const want = f.stops.features
         .map(s => s.properties!)
         .filter(p => (p.sel === 1 || p.rideDestination === 1) && !!p.name)
-        .map(p => [p.occ, p.loc, p.name, p.sel === 1 ? 'selected' : 'destination']);
+        .map(p => [p.sel === 1 ? selectedVisit : input.rideDestinationOccurrence, p.loc, p.name, p.sel === 1 ? 'selected' : 'destination']);
       expect(pills.map(p => [p.occurrence, p.locationId, p.name, p.role])).toEqual(want);
       for (const p of pills) {
         expect(p.lngLat).toEqual(marker(p.locationId).geometry.coordinates);
@@ -123,12 +133,16 @@ describe('routeDraw', () => {
     expect(d.approximate).toBe(f.hasApproximateGeometry);
   });
 
-  it("pills a stop visited twice at its marker's occurrence, which a tap on the marker opens (the native map's rule)", () => {
+  it('pills a stop visited twice at its marker, opening the selected visit (a tap on the marker opens its own)', () => {
     const input = route(['a', 'b', 'c', 'a'], { selectedOccurrence: 3 });
     const ch = routeChannels(input),
       start = ch.stops.find(s => s.locationId === 'a')!;
     expect(start.routeOccurrence).toMatchObject({ occurrence: 0, isSelected: true });
-    expect(routePills(ch, routeCallouts(ch)).map(p => [p.role, p.occurrence])).toEqual([['selected', 0]]);
+    expect(routePills(ch, routeCallouts(ch)).map(p => [p.role, p.occurrence])).toEqual([['selected', 3]]);
+    expect(ch.pillOccurrences).toEqual(new Map([['0:0:a', 3]]));
+    // the ride destination's pill likewise opens the destination visit
+    const ride = routeChannels(route(['a', 'b', 'c', 'a'], { rideDestinationOccurrence: 3 }));
+    expect(routePills(ride, routeCallouts(ride)).map(p => [p.role, p.occurrence])).toEqual([['destination', 3]]);
   });
 
   it("pills the ride destination, and no context stop, as the native map's callouts do", () => {
