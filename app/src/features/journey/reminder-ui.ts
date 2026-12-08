@@ -171,7 +171,8 @@ export class RideReminderUi {
   }
 
   refreshLanguage() {
-    this.journey.language(); // repaints
+    this.journey.language(); // repaints the route list
+    this.paintBar(); // the bar's text and label are in the language too, and its state did not change
   }
 
   /** The displayed occurrence of the active destination on this route view. */
