@@ -174,16 +174,19 @@ try {
       const { x, y } = view.project(at);
       if (!view.routeFocusVisible() || !document.elementFromPoint(x, y)?.closest('#map')) return false;
       if (view.gl) {
-        // GL JS: the square is drawn and its tap target is there
-        const square = view.gl.queryRenderedFeatures([x, y], { layers: ['rt-loop'] });
+        // GL JS: the square is drawn and its tap target is there. The renderer contract does not say which marker is a circular route's
+        // shared end, so only MapAdapter (gl-legacy) draws it square; GlJsRenderer draws the terminal's own marker.
+        const square = view.backend === 'gl-legacy' ? view.gl.queryRenderedFeatures([x, y], { layers: ['rt-loop'] }) : null;
         const hit = view.gl.queryRenderedFeatures([x, y], { layers: ['rt-hit'] });
-        if (!square.some(f => f.properties.loc === location) || !hit.some(f => f.properties.loc === location)) return false;
+        if ((square && !square.some(f => f.properties.loc === location)) || !hit.some(f => f.properties.loc === location)) return false;
       }
       return { x, y };
     },
     location,
     { timeout: 10000 },
   );
+  if ((await page.evaluate(() => window.__tpbus.view.backend)) === 'gl')
+    console.log("not-run: the loop's square marker (the renderer contract has no circular route's shared end)");
   const before = await page.evaluate(() => window.__tpbus.view.camera());
   const { x, y } = await point.jsonValue();
   await page.touchscreen.tap(x, y);

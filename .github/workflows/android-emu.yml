@@ -37,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [android, android-native] # app/native-e2e/flows.mjs TARGETS: GL JS as shipped, and the native renderer
+        target: [android, android-native] # app/native-e2e/flows.mjs TARGETS: GL JS as shipped (GlJsRenderer, the gl backend), and the native renderer
         # flows.mjs variantOf: the two test builds, one job each to stay inside the timeout (a run by hand may pick one)
         build: ${{ fromJSON(inputs.builds == 'fixture' && '["fixture"]' || inputs.builds == 'replay' && '["replay"]' || '["fixture","replay"]') }}
     steps:

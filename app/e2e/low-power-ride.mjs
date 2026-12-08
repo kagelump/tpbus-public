@@ -65,7 +65,7 @@ const zoomRide = zoom =>
   page.evaluate(zoom => {
     const t = window.__tpbus;
     t.ride().touched = true;
-    t.view.jumpTo({ zoom });
+    t.view.jumpTo({ zoom }, { user: true }); // a pinch: the ride keeps the new zoom
   }, zoom);
 
 /** What the map and the bus canvas look like now. */
@@ -84,7 +84,7 @@ const state = () =>
     const r = t.ride();
     return {
       riding: !!r,
-      flown: !!r && r.flight.fromTop === null && performance.now() - r.flight.at >= r.flight.ms,
+      flown: !!r && performance.now() - r.flight.at >= r.flight.ms && !v.moving(),
       low: !!r?.profile?.lowPower,
       pitch: camera.pitch,
       zoom: camera.zoom,
@@ -153,9 +153,9 @@ const ride = async () => {
   await page.locator('#ride-fab').click();
   await wait(() => {
     const r = window.__tpbus.ride();
-    // flown, and a ride step has run since the flight ended: that step applied the flight's last camera (on a slow runner the state
-    // could otherwise be read between the flight's end and that step, mid-flight)
-    return !!r?.lastBus && r.flight.fromTop === null && r.lastStep - r.flight.at >= r.flight.ms;
+    // flown, a ride step has run since the flight ended, and the leg's fit is at rest (on a slow runner the state could otherwise be read
+    // mid-fit)
+    return !!r?.lastBus && r.lastStep - r.flight.at >= r.flight.ms && !window.__tpbus.view.moving();
   });
 };
 /** Lose the WebGL context, run `during` while it is gone, then restore it and wait for the rebuilt style. */
@@ -318,7 +318,8 @@ try {
   s = await state();
   console.log('normal ride:', JSON.stringify(s));
   assert.ok(!s.low);
-  assert.ok(s.pitch >= 54, 'the pitched Smart Follow camera');
+  // the renderer's tilted level (core/fit TILTED_PITCH_DEG, 52°, as native) since step 3.6d; MapAdapter pitched to the profile's 55°
+  assert.ok(s.pitch >= 50, 'the pitched Smart Follow camera');
   assert.equal(s.solid, 'visible');
   assert.equal(s.flatMax, before.flatMax);
   assert.equal(s.pixelRatio, dpr);

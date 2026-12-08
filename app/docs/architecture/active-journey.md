@@ -189,7 +189,7 @@ export function stepFollowView(s: FollowViewState, input: { bus: BusSample | nul
   { state: FollowViewState; camera?: CameraIntent };
 ```
 
-Only the native leg model is kept: `planSmartLeg` plus framing watches. The GL JS per-frame path (`smartRideCamera`, `smartRideViewport`) is already deprecated and goes with the GL JS retirement. On GL JS, the backend answers watches the same way native does. The follow view ticks on its own `Scheduler` (1 s while following), not the renderer's, and it may keep depending on the renderer's framing verdicts: a disposable renderer may interrupt a camera mode, never a journey.
+Only the native leg model is kept: `planSmartLeg` plus framing watches. The GL JS per-frame path (`smartRideCamera`, `smartRideViewport`) was deleted in step 3.6d. On GL JS, the backend answers watches the same way native does. The follow view ticks on its own `Scheduler` (1 s while following), not the renderer's, and it may keep depending on the renderer's framing verdicts: a disposable renderer may interrupt a camera mode, never a journey.
 
 ### `services/journey`: the runtime
 
