@@ -821,7 +821,7 @@ export interface SceneTransaction {
 - It delivers its result with that epoch: `updateContextPart(part, { forEpoch })`.
 - The presenter drops a result whose `forEpoch` is not the current epoch, and counts it so tests can check.
 - This replaces the place-id check in `main.ts`, which cannot tell two opens of the same place apart.
-- The zero-state map's card lanes do not fit this rule as it stands. `syncCardLanes` in `main.ts` starts its own `lanesFor` request, guarded by `cardLanes === l.id && !place`. That request runs while no context epoch changes: the carousel card in view changes, the epoch does not. Two options:
+- The zero-state map's card lanes do not fit this rule as it stands. `syncCardLanes` (`features/home/controller` since step 6.2) starts its own `lanesFor` request, guarded by `cardLanes === l.id && !place`. That request runs while no context epoch changes: the carousel card in view changes, the epoch does not. Two options:
   - keep it outside C6, with its own token;
   - give card changes a token the presenter can check.
 
