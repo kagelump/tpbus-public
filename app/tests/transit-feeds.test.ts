@@ -9,6 +9,7 @@ import { mergeIndexes, parseNtpcStatic } from '../src/data/ntpc';
 import { mergeSources, sourceIndex, type StaticTables } from '../src/data/static-index';
 import { parseStatic, parseTaipeiTime, type Feed, type RawEta, type RawRoute, type RawStop } from '../src/data/taipei-parse';
 import { createTransitFeeds, FEED_HOSTS, fixtureFeeds, liveFeeds, type SourceFeeds } from '../src/data/transit-feeds';
+import { VirtualClock } from '../src/sim';
 
 const fx = <T>(n: string): T => JSON.parse(readFileSync(new URL(`../public/fixtures/${n}.json`, import.meta.url), 'utf8')) as T;
 const feed = <T>(rows: T[], updated = '2026/11/30 10:00:00'): Feed<T> => ({ EssentialInfo: { UpdateTime: updated }, BusInfo: rows });
@@ -143,6 +144,18 @@ describe('fixtureFeeds', () => {
     expect(s.body).toEqual(taipeiTables());
     vi.setSystemTime(1_800_000_030_000);
     expect(await f.get('tpe')!.eta.fetch()).toEqual({ source: 'tpe', body: fx('GetEstimateTime'), receivedAt: 1_800_000_030_000 });
+  });
+
+  it("stamps each ETA download with the clock it is given (DataCore's), not the device's", async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (u: URL) => new Response(readFileSync(new URL(`../public/fixtures/${u.pathname.split('/').pop()}`, import.meta.url)))),
+    );
+    const clock = new VirtualClock(Date.UTC(2026, 0, 5, 1, 0, 0));
+    const f = fixtureFeeds('http://app.test/seed-static.json.gz', () => clock.now());
+    expect((await f.get('tpe')!.eta.fetch()).receivedAt).toBe(clock.now());
+    clock.advance(30_000);
+    expect((await f.get('tpe')!.eta.fetch()).receivedAt).toBe(Date.UTC(2026, 0, 5, 1, 0, 30));
   });
 
   it('rejects a missing fixture file with its name and HTTP status, like a live feed (not a JSON parse error)', async () => {

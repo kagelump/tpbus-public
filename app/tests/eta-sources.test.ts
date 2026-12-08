@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EtaGate, BackoffError } from '../src/data/eta-gate';
-import { combineEta, failedSources, isPending } from '../src/data/eta-sources';
+import { combineEta, failedSources, isPending, NEW_TAIPEI_GRACE_MS } from '../src/data/eta-sources';
+import { TaipeiProvider } from '../src/data/providers';
+import { createTransitFeeds, type SourceFeeds } from '../src/data/transit-feeds';
+import { VirtualClock, flushMicrotasks } from '../src/sim';
 
 const ok = <T>(v: T) => new EtaGate<T>(async () => v);
 const bad = (hint?: number) =>
@@ -157,5 +160,47 @@ describe('combineEta', () => {
       }
       expect(n.gate.started).toBe(2);
     });
+  });
+});
+
+describe('combineEta on an injected clock (a VirtualClock, no faked Date or timers)', () => {
+  const start = Date.UTC(2026, 0, 5, 1, 0, 0);
+  const hanging = <T>() => new Promise<T>(() => {});
+  it("New Taipei's grace wait runs on the given timer: pending only when that clock reaches it", async () => {
+    const clock = new VirtualClock(start),
+      opts = { now: () => clock.now(), after: (ms: number, fn: () => void) => clock.after(ms, fn) };
+    let done: unknown = null;
+    void combineEta(new EtaGate(async () => 'Taipei', opts), new EtaGate(hanging<string>, opts), opts).then(r => (done = r));
+    await flushMicrotasks();
+    clock.advance(NEW_TAIPEI_GRACE_MS - 1);
+    await flushMicrotasks();
+    expect(done).toBeNull();
+    clock.advance(1);
+    await flushMicrotasks();
+    expect(done).toMatchObject({ feed: { tpe: 'Taipei', ntpc: null }, states: { ntpc: 'pending' }, fetchedAt: start });
+    expect(clock.pending()).toBe(0); // the timer is the clock's, and nothing is left waiting on it
+  });
+  it("TaipeiProvider waits for New Taipei on the clock it is given (DataCore's)", async () => {
+    const clock = new VirtualClock(start),
+      feed = (id: 'tpe' | 'ntpc', eta: () => Promise<unknown>): SourceFeeds => ({
+        id,
+        static: { fetch: hanging },
+        eta: { fetch: async () => ({ source: id, body: await eta(), receivedAt: clock.now() }) },
+      });
+    const tpeEta = {
+      EssentialInfo: { UpdateTime: '2026/01/05 08:59:55' },
+      BusInfo: [{ RouteID: 1, StopID: 1, EstimateTime: '60', GoBack: '0' }],
+    };
+    const p = new TaipeiProvider(createTransitFeeds([feed('tpe', async () => tpeEta), feed('ntpc', hanging)], { simulated: false }), {
+      now: () => clock.now(),
+      after: (ms, fn) => clock.after(ms, fn),
+    });
+    let got: unknown = null;
+    void p.fetchFeed().then(f => (got = f));
+    await flushMicrotasks();
+    expect(got).toBeNull();
+    clock.advance(NEW_TAIPEI_GRACE_MS);
+    await flushMicrotasks();
+    expect(got).toMatchObject({ tpe: { BusInfo: tpeEta.BusInfo }, ntpc: null });
   });
 });

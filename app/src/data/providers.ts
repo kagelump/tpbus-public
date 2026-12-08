@@ -6,7 +6,7 @@ import { FEED_HOSTS, liveFeeds, type SourceFeeds, type TransitFeeds } from './tr
 import { NtpcEtaSnapshots, type NtpcEtaSnapshot } from './ntpc-eta';
 import { TaipeiEtaGuard, TaipeiEtaSnapshots } from './taipei-eta';
 import { EtaGate } from './eta-gate';
-import { combineEta, failedSources, isPending } from './eta-sources';
+import { combineEta, failedSources, isPending, type CombineOptions } from './eta-sources';
 
 /** The cities' blob containers (data/transit-feeds.ts FEED_HOSTS), under the names the tests and older imports use. */
 export const BASE = FEED_HOSTS.tpe;
@@ -35,25 +35,36 @@ export class TaipeiProvider implements TransitProvider {
   private readonly tpeHistory = new TaipeiEtaSnapshots();
   /** Never downloads when the feeds have no New Taipei source: no poll asks it then. */
   private readonly ntpcGate: EtaGate<NtpcEtaSnapshot>;
-  /** `now`: the gates' clock (reuse window and backoff), the device's by default; DataCore gives its own. */
-  constructor(feeds: TransitFeeds = liveFeeds(), o: { now?: () => number } = {}) {
+  private readonly clocks: CombineOptions;
+  /**
+   * `now`: the gates' clock (reuse window and backoff); `after`: the timer of New Taipei's grace wait (eta-sources). The device's by
+   * default; DataCore gives its own.
+   */
+  constructor(feeds: TransitFeeds = liveFeeds(), o: CombineOptions = {}) {
     const tpe = feeds.get('tpe');
     if (!tpe) throw new Error('TaipeiProvider: the feeds have no Taipei source');
     // Sample, synthetic or replayed feeds are never presented as live: the results carry the registry's `simulated`.
     this.simulated = feeds.simulated;
+    this.clocks = o;
     this.tpe = tpe;
     this.ntpc = feeds.get('ntpc');
-    this.tpeGate = new EtaGate(async () => {
-      const { body, receivedAt } = await tpe.eta.fetch();
-      return this.tpeGuard.accept(body, receivedAt);
-    }, o);
-    this.ntpcGate = new EtaGate(async () => {
-      if (!this.ntpc) throw new Error('New Taipei ETA: no feed');
-      const { body, receivedAt } = await this.ntpc.eta.fetch();
-      const snapshot = this.ntpcSnapshots.ingest(body as Feed<RawEta>, receivedAt);
-      if (!snapshot) throw new Error('New Taipei ETA: invalid, out-of-order or empty snapshot');
-      return snapshot;
-    }, o);
+    this.tpeGate = new EtaGate(
+      async () => {
+        const { body, receivedAt } = await tpe.eta.fetch();
+        return this.tpeGuard.accept(body, receivedAt);
+      },
+      { now: o.now },
+    );
+    this.ntpcGate = new EtaGate(
+      async () => {
+        if (!this.ntpc) throw new Error('New Taipei ETA: no feed');
+        const { body, receivedAt } = await this.ntpc.eta.fetch();
+        const snapshot = this.ntpcSnapshots.ingest(body as Feed<RawEta>, receivedAt);
+        if (!snapshot) throw new Error('New Taipei ETA: invalid, out-of-order or empty snapshot');
+        return snapshot;
+      },
+      { now: o.now },
+    );
   }
   /** Taipei is required. New Taipei is additive: if it is unavailable the Taipei index still loads, and `sources` says what is inside. */
   async loadStatic(signal?: AbortSignal): Promise<StaticIndex> {
@@ -105,7 +116,7 @@ export class TaipeiProvider implements TransitProvider {
   }
 
   private async poll(tpe: boolean, ntpc: boolean) {
-    const r = await combineEta(tpe ? this.tpeGate : null, ntpc && this.ntpc ? this.ntpcGate : null);
+    const r = await combineEta(tpe ? this.tpeGate : null, ntpc && this.ntpc ? this.ntpcGate : null, this.clocks);
     tlog('eta sources', undefined, r.states);
     return r;
   }
