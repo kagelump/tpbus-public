@@ -16,7 +16,8 @@ export function devOta(q: URLSearchParams, report?: OtaRuntime['report']): OtaRu
     notifyAppReady: async () => ({}),
     getBuiltinVersion: async () => ({ version: native }),
     download: async ({ url, version }) => {
-      await fetch(url, { cache: 'no-store' });
+      const res = await fetch(url, { cache: 'no-store' });
+      if (!res.ok) throw new Error(`bundle download failed: ${res.status}`); // as the plugin's download fails
       return { id: version };
     },
     next: async () => ({}),

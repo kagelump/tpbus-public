@@ -15,8 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { manifestPayload } from '../src/ota-payload.mjs';
-
-const PLAY_STORE = 'https://play.google.com/store/apps/details?id=org.hinoka.tpbus';
+import { PLAY_STORE_URL as PLAY_STORE } from '../src/store-links.mjs';
 
 const outDir = new URL('out/', import.meta.url);
 fs.mkdirSync(outDir, { recursive: true });
@@ -76,22 +75,10 @@ async function device(locale) {
 }
 const note = page => page.locator('#home-glance .home-update');
 /**
- * Before asserting the note is absent: the home sheet has painted (its glance ends with .home-peek-end, and the note comes first in
- * it), and two more frames have passed, by which time the note's stored-record read (one getBuiltinVersion round trip) has painted.
+ * The page's OTA check has finished (it answered, took or held back the bundle) and the note it leaves is painted
+ * (diagnostics.otaChecked): only then can a flow say there is no note, or no download.
  */
-const homePainted = async page => {
-  await page.waitForSelector('#home-glance .home-peek-end', { state: 'attached', timeout: 30000 });
-  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
-};
-/** The check runs once the stop data is on the map; it is done once the manifest was answered and the page painted after it. */
-const settled = async (page, hits) => {
-  const t0 = Date.now();
-  while (hits.manifest === 0) {
-    if (Date.now() - t0 > 30000) throw new Error('the OTA check never asked for the manifest');
-    await page.waitForTimeout(100);
-  }
-  await page.waitForTimeout(500);
-};
+const otaDone = page => page.waitForFunction(() => window.__tpbus?.diagnostics?.otaChecked() === true, null, { timeout: 30000 });
 
 try {
   // Android 1.1.0, Chinese: held back, the note with Google Play and 稍後.
@@ -99,6 +86,7 @@ try {
     const d = await device('zh-TW');
     await d.open('android:1.1.0');
     await note(d.page).waitFor({ state: 'visible', timeout: 30000 });
+    await otaDone(d.page);
     assert.equal(d.hits.manifest, 1, 'one manifest check');
     assert.equal(d.hits.bundle, 0, 'a bundle needing a newer binary is never downloaded');
     const text = await note(d.page).innerText();
@@ -115,7 +103,7 @@ try {
     await note(d.page).waitFor({ state: 'detached', timeout: 5000 });
     // A reload (the check is not due again for hours): still put away, still not downloaded.
     await d.open('android:1.1.0');
-    await homePainted(d.page);
+    await otaDone(d.page);
     assert.equal(await note(d.page).count(), 0, 'a dismissed note stays away');
     assert.equal(d.hits.manifest, 1, 'no second check within the interval: the note comes from the stored record');
     assert.equal(d.hits.bundle, 0);
@@ -136,7 +124,7 @@ try {
     assert.equal((await note(d.page).locator('[data-home-action="dismiss-update"]').innerText()).trim(), 'Later');
     await d.page.screenshot({ path: new URL('ota-hold-back-en.png', outDir).pathname });
     await d.open('android:1.2.0');
-    await homePainted(d.page);
+    await otaDone(d.page);
     assert.equal(await note(d.page).count(), 0, 'the binary the bundle needs has no note');
     assert.equal(d.hits.manifest, 1, 'the record is spent by the binary, not by a new check');
     assert.deepEqual(d.errors, []);
@@ -146,11 +134,8 @@ try {
   {
     const d = await device('zh-TW');
     await d.open('android:1.2.0');
-    await settled(d.page, d.hits);
-    const t0 = Date.now();
-    while (d.hits.bundle === 0 && Date.now() - t0 < 10000) await d.page.waitForTimeout(100);
+    await otaDone(d.page);
     assert.equal(d.hits.bundle, 1, 'a bundle this binary can run is downloaded');
-    await homePainted(d.page);
     assert.equal(await note(d.page).count(), 0);
     assert.deepEqual(d.errors, []);
     await d.ctx.close();

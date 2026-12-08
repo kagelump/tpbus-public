@@ -4,6 +4,10 @@ import * as ed from '@noble/ed25519';
 import { OTA_ENABLED, OTA_BASE, OTA_PUBLIC_KEY } from './config';
 import { manifestPayload } from './ota-payload.mjs';
 import { timeoutSignal } from './platform/timeout-signal';
+import { APP_STORE_URL, PLAY_STORE_URL } from './store-links.mjs';
+import type { ErrorCause } from './observability';
+
+export { APP_STORE_URL, PLAY_STORE_URL };
 
 export interface OtaManifest {
   version: string;
@@ -119,12 +123,7 @@ export function nativeUpdateToShow(nativeVersion: string | null): NativeUpdate |
 }
 export const dismissNativeUpdate = (u: NativeUpdate) => store.set(NATIVE_UPDATE_DISMISSED_KEY, u.minNative);
 
-/**
- * The app's store page, for the update note. No country in the App Store link: Apple sends it to the person's own storefront, and
- * on a device the system hands an apps.apple.com link to the App Store app. Google Play's page follows from the application id.
- */
-export const APP_STORE_URL = 'https://apps.apple.com/app/id6838646580';
-export const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=org.hinoka.tpbus';
+/** The app's store page for the update note (store-links.mjs). */
 export const storeUpdateLink = (platform: 'ios' | 'android') =>
   platform === 'ios' ? { store: 'ios' as const, href: APP_STORE_URL } : { store: 'android' as const, href: PLAY_STORE_URL };
 
@@ -165,8 +164,8 @@ export interface OtaUpdater {
   download(o: { url: string; version: string; checksum: string }): Promise<{ id: string }>;
   next(o: { id: string }): Promise<unknown>;
 }
-/** A check that held a bundle back without being able to tell the person why: reported, never silent. */
-export type OtaProblem = 'native_version_unreadable';
+/** A check that held a bundle back without being able to tell the person why (observability's `ota_failed` cause): reported, never silent. */
+export type OtaProblem = Extract<ErrorCause<'ota_failed'>, 'native_version'>;
 /**
  * Where the check runs: a device (`deviceOta`: the updater plugin, `OTA_ENABLED`, `OTA_PUBLIC_KEY`) or a dev or test build's stand-in
  * (app/dev-ota.ts), and where it reports a problem. None off-device: there is nothing to update.
@@ -186,11 +185,14 @@ export function deviceOta(isNative: boolean, platform: string, report?: OtaRunti
   return { platform, updater: capacitorUpdater, enabled: OTA_ENABLED, publicKey: OTA_PUBLIC_KEY, report };
 }
 
-/** The installed native binary's version (what the store shipped, not the OTA web bundle), or null off-device or if the updater is unavailable. */
-export async function nativeVersion(ota: OtaRuntime | null): Promise<string | null> {
-  if (!ota) return null;
+/** The updater plugin itself (on the web, its web implementation). */
+export { capacitorUpdater };
+/** The installed native binary's version (what the store shipped, not the OTA web bundle) through `updater` (an `OtaRuntime`'s, or
+ *  the plugin's), or null with none or if the updater is unavailable. */
+export async function nativeVersion(updater: (() => Promise<OtaUpdater>) | null | undefined): Promise<string | null> {
+  if (!updater) return null;
   try {
-    return (await (await ota.updater()).getBuiltinVersion()).version || null;
+    return (await (await updater()).getBuiltinVersion()).version || null;
   } catch {
     return null;
   }
@@ -198,31 +200,27 @@ export async function nativeVersion(ota: OtaRuntime | null): Promise<string | nu
 
 /** Confirm startup, then check for a newer bundle. Call it only once the map is up and the stop index is loaded and on it: an OTA bundle that
  *  never gets this far within `appReadyTimeout` (capacitor.config.json) is reverted by the updater, and one that does is kept for good. */
-export async function otaAppReady(
-  webVersion: string,
-  isNative: boolean,
-  onNativeUpdate: () => void = () => {},
-  runtime?: OtaRuntime,
-): Promise<void> {
-  if (!isNative) return;
+export async function otaAppReady(webVersion: string, runtime: OtaRuntime | null, onNativeUpdate: () => void = () => {}): Promise<void> {
+  if (!runtime) return;
   try {
-    const CapacitorUpdater = await (runtime?.updater ?? capacitorUpdater)();
+    const CapacitorUpdater = await runtime.updater();
     await CapacitorUpdater.notifyAppReady();
     const channel = getChannel();
-    if (!(runtime?.enabled ?? OTA_ENABLED) || !checkDue(channel, Date.now())) return;
+    if (!runtime.enabled || !checkDue(channel, Date.now())) return;
     const res = await fetch(`${OTA_BASE}/${channel}/manifest.json`, { cache: 'no-store', signal: timeoutSignal(10_000) });
     if (!res.ok) return;
     const m: unknown = await res.json();
-    if (!isManifest(m) || !(await verifyManifest(m, runtime?.publicKey))) return;
+    if (!isManifest(m) || !(await verifyManifest(m, runtime.publicKey))) return;
     const { version: nativeVersion } = await CapacitorUpdater.getBuiltinVersion();
     const verdict = otaVerdict(m, { webVersion, nativeVersion, roll: roll() });
     if (verdict === 'needs-native' && !VERSION.test(nativeVersion)) {
-      // Held back because this binary's version cannot be read (a store build's is always x.y.z): no note can say what to update to.
+      // Held back because this binary's version cannot be read (a store build's is always x.y.z): no note can say what to update to,
+      // and no record is kept (one would name a requirement never compared with a readable version). Reported instead.
       console.warn('[tpbus] ota: held back', m.version, 'native version unreadable:', JSON.stringify(nativeVersion));
-      runtime?.report?.('native_version_unreadable');
+      runtime.report?.('native_version');
     }
     // The last compatible bundle stays (it is the one running); the person is told a store update brings the newer one.
-    if (verdict === 'needs-native' && m.minNativeVersion)
+    else if (verdict === 'needs-native' && m.minNativeVersion)
       store.set(NATIVE_UPDATE_KEY, JSON.stringify({ bundle: m.version, minNative: m.minNativeVersion }));
     else if (verdict !== 'outside-rollout') store.set(NATIVE_UPDATE_KEY, ''); // no longer needed: the channel moved on, or the bundle is takeable
     onNativeUpdate();

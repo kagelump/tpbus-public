@@ -13,6 +13,7 @@ export const FLOW_COST_S = {
   'smart-follow': 70,
   'stop-bus-feed-recovery': 48,
   'zero-state-sheet': 47,
+  'ota-hold-back': 25,
   'failed-tile-retry': 45,
   'focus-loss': 43,
   'keyboard-journey': 40,
