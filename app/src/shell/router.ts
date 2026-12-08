@@ -81,6 +81,10 @@ export class Router {
   private shown: ScreenKind;
   /** The context of the `show` whose mount is running, if any (a redirect shows again from inside it). */
   private active: ShowContext | null = null;
+  /** What else keeps the app from being idle (an open stop, a card motion: main.ts says, step 4.4). */
+  private busy: () => boolean = () => false;
+  /** One-shot callbacks waiting for `whenIdle`, in the order they asked. */
+  private idleWaiters: (() => void)[] = [];
 
   constructor(initial: NavigationFrame) {
     this.s = store<RouterState>({ nav: initialNavigation(initial), epoch: 0, mounted: initial.kind });
@@ -198,6 +202,48 @@ export class Router {
     if (!p) return;
     p.cancel();
     p.finish();
+  }
+
+  /**
+   * The rest of the idle condition (step 4.4, docs/architecture/app-shell.md#app-level-stores): the screens' own busy states, such as an
+   * open stop or a route card's staged motion. Set once at startup.
+   */
+  setBusy(busy: () => boolean): void {
+    this.busy = busy;
+  }
+  /** No deferred close is finishing and nothing `setBusy` names is under way: a refreshed index may replace the catalog now. */
+  get isIdle(): boolean {
+    return !this.closing && !this.busy();
+  }
+  /**
+   * Run `fn` once the app is idle: now (synchronously) if it is, else at the first `settle()` that finds it idle. Returns a cancel.
+   * The adoption gate (src/app/catalog-adoption.ts) uses this form, so an index adopted at a settle point is in place before the code
+   * after that point runs, as it was before the gate moved here.
+   */
+  whenIdle(fn: () => void): Cancel {
+    if (this.isIdle) {
+      fn();
+      return () => {};
+    }
+    const entry = () => fn();
+    this.idleWaiters.push(entry);
+    return () => {
+      this.idleWaiters = this.idleWaiters.filter(w => w !== entry);
+    };
+  }
+  /** Resolves when no transition, deferred close, open stop or card motion is pending (the promise face of `whenIdle`). */
+  idle(): Promise<void> {
+    return new Promise(resolve => this.whenIdle(resolve));
+  }
+  /**
+   * Something that kept the app busy may have ended (a stop or a close finished, a card motion settled, a destination without a stop
+   * mounted): run the waiters if it is idle now. The screens call this where they called `applyPending` before step 4.4.
+   */
+  settle(): void {
+    if (!this.idleWaiters.length || !this.isIdle) return;
+    const waiters = this.idleWaiters;
+    this.idleWaiters = [];
+    for (const fn of waiters) fn();
   }
 
   private setNav(nav: NavigationState) {

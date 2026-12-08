@@ -733,7 +733,7 @@ The Android candidate uses the ratified v1 protocol directly through `NativeMapH
   - A dataset that downloads but fails `validateRefresh` (counts shifted more than 20 %, too few locations, too many dropped visits) is not tried again for 6 h. That rejection is persisted (`REFRESH_REJECTION_KEY`). `rejectedRefreshDelay` treats a rejection time in the future (the clock went back) as expired.
   - A lost city source counts as a transport failure and is retried on the short backoff (`refreshOutcome`).
   - A `refreshing` flag stops two refreshes running at once in one process. When the last attempt happened is not persisted.
-- **The main thread already waits for a safe moment to apply new data.** `data.onIndex` keeps a refreshed index in `pendingIndex` while a stop or a route's motion is open. `applyPending` applies it once neither is ("ids/places must not change under the sheet", `main.ts`).
+- **The main thread already waits for a safe moment to apply new data.** The `StaticCatalog` (`services/static-catalog.ts`) keeps a refreshed index as `latest` while a stop or a route's motion is open, and the adoption gate (`src/app/catalog-adoption.ts`) adopts it when `router.idle()` holds ("ids/places must not change under the sheet").
 - **The renderer's stop catalog comes from the bundled seed only:**
   - `scripts/build-stop-catalog.mjs` writes `ios/App/App/stop-catalog.json` from `public/seed-static.json.gz` with `buildStopCatalog` (`src/core/stop-catalog.ts`). `build-seed.mjs` runs it.
   - Its `version` is an FNV-1a hash of the sides; its `builtAt` is the index's.
@@ -971,7 +971,7 @@ The active and the previous version both stay on disk until the next activation 
    - The renderer parses V and builds the base features for both languages (iOS: 92 ms on the Simulator, §17). It then reports a small event: `{ kind: 'datasetReady', generation, dataset: 'stopCatalog', version }`.
    - The app builds its places and index from V.
 3. **Activate.**
-   - The app waits for a safe moment: no stop and no route motion open. That is the existing `pendingIndex` / `applyPending` rule.
+   - The app waits for a safe moment: no stop and no route motion open. That is the existing adoption gate (`router.idle()`, `src/app/catalog-adoption.ts`).
    - It then sends one transaction. That transaction advances the context epoch, names V in a new scene part `datasets?: { stopCatalog?: string; routeShapes?: string }`, and carries a context built against V.
    - The renderer swaps its base source while applying that transaction, before it sends `sceneApplied`.
    - The app switches to V only when that `sceneApplied` arrives. A tap from before the switch carries the old epoch and is dropped. **This epoch rule is what keeps an old selection from resolving against an incompatible catalog.**

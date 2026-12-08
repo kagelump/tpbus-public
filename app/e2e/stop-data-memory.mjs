@@ -69,7 +69,7 @@ try {
   assert.ok(lanes.length >= 2 && lanes.length <= stop.sides, `one shard per side at most: ${JSON.stringify(lanes)}`);
   console.log(`lanes: ${stop.id} (${stop.sides} sides) drew from ${lanes.map(l => l.file).join(', ')}`);
 
-  // 2a. a refresh that lands while a stop is open waits (pendingIndex) and is applied when the stop closes
+  // 2a. a refresh that lands while a stop is open waits (StaticCatalog.latest) and is adopted when the stop closes
   let gone = await released(page, async () => {
     await page.evaluate(() => {
       const t = window.__tpbus;
