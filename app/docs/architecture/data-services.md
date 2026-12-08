@@ -159,6 +159,12 @@ export class DataCore {
 
 In production it runs behind `postMessage`: `platform/data-worker.ts` is a ~30-line shim that builds a `DataCore`. Tests and replay construct it in-process with fake ports. The `provider instanceof TaipeiProvider` branch and the fixture's separate gate go away, because fixtures are just another `TransitFeeds`.
 
+Step 4.3 landed this ([migration plan](migration-plan.md#phase-4-data-core-and-services)). What differs from the sketch above, for now:
+- **Where it lives.** `DataCore` is `data/data-core.ts`, not `services/` (services may not import `data/`, and the core needs the providers, the cache rules and the parsers). The shim is still `data/worker.ts` (about 20 lines: the live ports, `enablePerf`, the relay), because the page and the browser flows find the worker by that path. Both answer through `data/worker-protocol.ts` (`DataRequest`, `serveDataCore`), so the shim and the in-process worker reply alike.
+- **Its shape.** `new DataCore({ clock, scheduler, kv, log, feeds?, fixtureFeeds?, seed? })`; `init({ fixture, seedUrl })` keeps today's `?fixture` and `?fixture=long` choice (the page still sends it), `arrivals(locationIds, scope)`, `prefetch`, `connectionRestored`, `onEvent` (a refreshed index, a refresh failed or rejected) and `dispose`. The seed is a dependency (default: download it, then without ".gz").
+- **The providers and their branch stay** for now: the live one keeps a gate per city, the fixture one its shared gate. Folding them into the core is a behaviour-preserving follow-up.
+- **`InProcessWorker`** (`data/in-process-worker.ts`, also in `data/` while the core is) is a `DataWorkerPort` that `DataClient` takes in place of a `Worker` (`new DataClient(port)`; the default still starts the real worker). Messages are cloned and delivered on a microtask; `terminate()` is a dead worker. The `WorkerHost` port and restarting a dead worker come with `StaticCatalog` (4.4).
+
 ## Services
 
 All services are constructed in `src/app/` with ports, hold their own state, and expose read-only stores. None of them touch the DOM.
