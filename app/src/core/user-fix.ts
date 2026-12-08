@@ -1,5 +1,7 @@
+import { FRESHNESS } from './freshness';
+
 /** Freshness and accuracy for using a device fix as a geographic origin. */
-export const USER_FIX_MAX_AGE_MS = 10 * 60_000;
+export const USER_FIX_MAX_AGE_MS = FRESHNESS.originFixMs;
 export const USER_FIX_MAX_ACCURACY_M = 120; // a coarser fix could put the user on the wrong block
 export interface UserFix {
   lat: number;

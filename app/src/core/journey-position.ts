@@ -2,6 +2,7 @@
 // Strictly separates raw observed device GPS, predicted vehicle position, and estimated journey position.
 // Completely independent of TPBusRenderer lifecycle.
 import type { LocationPresentation, LonLat } from '../renderer-api';
+import { FRESHNESS } from './freshness';
 
 export interface DeviceGpsFix {
   coordinate: LonLat;
@@ -34,8 +35,8 @@ export interface LocationPresentationInput {
   nowMs: number;
 }
 
-export const DEVICE_FIX_MAX_AGE_MS = 10 * 60_000;
-export const ESTIMATED_JOURNEY_MAX_AGE_MS = 90_000;
+export const DEVICE_FIX_MAX_AGE_MS = FRESHNESS.deviceDotMs;
+export const ESTIMATED_JOURNEY_MAX_AGE_MS = FRESHNESS.estimatedJourneyMs;
 
 function isFresh(takenAtMs: number, nowMs: number, maxAgeMs: number): boolean {
   return Number.isFinite(takenAtMs) && nowMs - takenAtMs <= maxAgeMs && takenAtMs <= nowMs + 5_000;

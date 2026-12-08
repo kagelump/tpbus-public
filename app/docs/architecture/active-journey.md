@@ -19,7 +19,7 @@ Where they collide:
 - **Names.** `RideState` means two different things (`features/follow/controller.ts` and `core/ride-reminder.ts:69`). "Journey" means a service window, a renderer mode and the product CUJ.
 - **Two "your stop" counts** can be on screen at once.
 - **No rider-GPS fallback.** When the bus goes quiet the banner says so after 60 s and the view freezes. The north star asks to fall back to the rider's own GPS after 90 s.
-- **The thresholds disagree:**
+- **The thresholds disagree** (since step 5.2 they are one table, `FRESHNESS` in `core/freshness.ts`, with these values):
 
   | Threshold | Value |
   | --- | --- |
@@ -31,7 +31,7 @@ Where they collide:
   | user and device fix | 10 min |
   | saved fix | 2 h |
   | any fix | 6 h |
-- **`core/journey-position.ts` is half-built.** It defines `ridingConfident`, `disembarked` and an estimated position, but only `browsing` and `remoteFollow` are ever set, and only by `RendererMapHost`.
+- **`core/journey-position.ts` is half-built.** It defines `ridingConfident`, `disembarked` and an estimated position, but only `browsing` and `remoteFollow` are ever set, and only by `RendererMapHost`. Since step 5.2, `riderLocation` (`core/rider-estimate.ts`) produces `ridingConfident` and the estimated position from the rider estimate; the journey controller (5.3) hands it to the host.
 - **The follow view depends on the renderer.** Its tick and band verdicts live in the renderer, against invariant 1 (a disposable renderer must never interrupt an Active Journey). For a camera mode that is acceptable; for a journey it is not.
 - **Location has no single stream.** There are seven fix shapes (`LocationFix`, `Fix`/`TrackedFix`, `UserFix`, `DeviceGpsFix`, `RideFix`, `LaunchFix`, `LatLon`). `main.ts` copied each fix into the `userFix`/`youFix` globals that ten consumers read; since step 1.4 they read `userFix()` over `services/location`'s store (`youFix` was always the same object and is gone).
 
@@ -171,6 +171,8 @@ export function estimateRider(i: {
 - **Measured and inferred stay apart.** The raw `DeviceFix` stays in `LocationService`. The predicted bus position stays in the fleet service. Only the inferred rider progress lives here.
 - **Alerts lean early, and native decides them.** The `alert` purpose uses tighter freshness and asks for higher confidence. It informs the page's own copy ("get ready"); it never raises the get-off alert. The native runtime and the C matcher remain the authority for the alert, and any change to their timing is evidence-driven ([ride-reminder-design.md](../ride-reminder-design.md)).
 - It never invents a position. Its output feeds the banner model (`core/ride-banner.ts`), the renderer's `LocationPresentation` (which can finally use `ridingConfident` and `estimatedJourney`), and the journey bar.
+
+Step 5.2 landed this as `core/freshness.ts` (`FRESHNESS`, `FreshnessPolicy`) and `core/rider-estimate.ts` (`estimateRider`, `reminderEvidence`, `riderLocation`), with today's values and no behaviour change; the journey bar's progress rule (`freshJourneyProgress`) already goes through it. Its additive deviations and the values still open for tuning are listed in [migration-plan.md](migration-plan.md) step 5.2.
 
 ### The follow view (browsing)
 
