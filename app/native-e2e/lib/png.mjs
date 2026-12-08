@@ -105,3 +105,50 @@ export function meanColour(png, region = { left: 0.05, top: 0.12, right: 0.95, b
     }
   return sum.map(v => v / Math.max(1, n));
 }
+
+/**
+ * How much of a screen region changed between two screenshots of the same screen: the share of its tiles whose mean luminance differs
+ * by more than a few levels. A camera that moved (a pan, a zoom, the map shifted for a taller sheet) changes nearly every tile of a
+ * street map; the same camera again changes few (a moving bus marker, a label placed a little differently). The images must be the
+ * same size. Region and result are fractions of the image.
+ */
+export function changedShare(a, b, region = CAMERA_REGION, tile = 24) {
+  if (a.width !== b.width || a.height !== b.height)
+    throw Error(`screenshots differ in size (${a.width}×${a.height}, ${b.width}×${b.height})`);
+  const { width, height } = a;
+  const luma = (png, x, y) => {
+    const i = (y * width + x) * png.channels;
+    return png.channels < 3 ? png.data[i] : (png.data[i] * 3 + png.data[i + 1] * 6 + png.data[i + 2]) / 10;
+  };
+  const x0 = Math.floor(region.left * width),
+    x1 = Math.floor(region.right * width),
+    y0 = Math.floor(region.top * height),
+    y1 = Math.floor(region.bottom * height);
+  let tiles = 0,
+    changed = 0;
+  for (let ty = y0; ty + tile <= y1; ty += tile)
+    for (let tx = x0; tx + tile <= x1; tx += tile) {
+      let sa = 0,
+        sb = 0,
+        n = 0;
+      for (let y = ty; y < ty + tile; y += 2)
+        for (let x = tx; x < tx + tile; x += 2) {
+          sa += luma(a, x, y);
+          sb += luma(b, x, y);
+          n++;
+        }
+      tiles++;
+      if (Math.abs(sa - sb) / n > CHANGED_TILE_LUMA) changed++;
+    }
+  return tiles ? changed / tiles : 0;
+}
+/** A tile whose mean luminance moved by more than this changed (`changedShare`). */
+const CHANGED_TILE_LUMA = 6;
+/**
+ * The map between the search bar and the sheet at its middle detent on the gate's phones, clear of the floating buttons on the right:
+ * the part of the map every camera check compares (route at half, stop at its middle detent, route at peek).
+ */
+export const CAMERA_REGION = { left: 0.05, top: 0.15, right: 0.8, bottom: 0.38 };
+/** `changedShare` at or under this: the same camera. At or over CAMERA_MOVED: the camera moved. Between: neither, so the check fails. */
+export const CAMERA_SAME_MAX = 0.2;
+export const CAMERA_MOVED_MIN = 0.5;

@@ -1,13 +1,24 @@
-import { existsSync, mkdtempSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateSync, gunzipSync, gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { shouldUpdate, verifyManifest } from '../src/ota';
 // @ts-expect-error plain .mjs helpers of the native gate (native-e2e/), no type declarations
-import { decodePng, detailShare, MAP_DRAWN_MIN_DETAIL } from '../native-e2e/lib/png.mjs';
-// @ts-expect-error plain .mjs helpers of the native gate (native-e2e/), no type declarations
-import { DEFAULT_TARGETS, exitCode, FLOWS, noBundleDownload, summarize, TARGETS, variantOf, verdict } from '../native-e2e/flows.mjs';
+import { CAMERA_MOVED_MIN, CAMERA_SAME_MAX, changedShare, decodePng, detailShare, MAP_DRAWN_MIN_DETAIL } from '../native-e2e/lib/png.mjs';
+import {
+  cameraChecks,
+  cameraFailure,
+  DEFAULT_TARGETS,
+  exitCode,
+  FLOWS,
+  noBundleDownload,
+  summarize,
+  TARGETS,
+  variantOf,
+  verdict,
+  // @ts-expect-error plain .mjs helpers of the native gate (native-e2e/), no type declarations
+} from '../native-e2e/flows.mjs';
 // @ts-expect-error plain .mjs helpers of the native gate (native-e2e/), no type declarations
 import * as replay from '../native-e2e/lib/replay.mjs';
 
@@ -76,6 +87,60 @@ describe('native gate screenshot check', () => {
     expect(flat).toBe(0);
     expect(loading).toBeLessThan(MAP_DRAWN_MIN_DETAIL);
     expect(streets).toBeGreaterThan(MAP_DRAWN_MIN_DETAIL);
+  });
+
+  it('tells a camera that moved from the same camera again', () => {
+    const w = 200,
+      h = 400;
+    // streets every 20 px both ways (offset by dx, dy), with a bus marker at (bx, by) or none
+    const map = (dx: number, dy: number, bus?: [number, number]) =>
+      decodePng(
+        png(w, h, (x, y) =>
+          bus && Math.abs(x - bus[0]) < 6 && Math.abs(y - bus[1]) < 6
+            ? [20, 120, 60, 255]
+            : (x + dx) % 20 < 3 || (y + dy) % 20 < 3
+              ? [120, 120, 120, 255]
+              : [236, 244, 238, 255],
+        ),
+      );
+    const still = map(0, 0);
+    expect(changedShare(still, map(0, 0))).toBe(0);
+    // a bus marker that moved between the shots changes a tile or two, not the camera
+    expect(changedShare(map(0, 0, [40, 80]), map(0, 0, [70, 100]))).toBeLessThanOrEqual(CAMERA_SAME_MAX);
+    // the map shifted under a taller sheet, or panned
+    expect(changedShare(still, map(0, 9))).toBeGreaterThanOrEqual(CAMERA_MOVED_MIN);
+    expect(changedShare(still, map(7, 0))).toBeGreaterThanOrEqual(CAMERA_MOVED_MIN);
+    expect(() => changedShare(still, decodePng(png(w, h + 1, () => [0, 0, 0, 255])))).toThrow('differ in size');
+  });
+
+  it('fails a camera check that did not hold, and one that is neither moved nor the same', () => {
+    expect(cameraFailure(['a', 'b', 'moved'], 0.9)).toBeUndefined();
+    expect(cameraFailure(['a', 'b', 'same'], 0.05)).toBeUndefined();
+    expect(cameraFailure(['a', 'b', 'moved'], 0.1)).toMatch(/^a → b: the camera did not move/);
+    expect(cameraFailure(['a', 'b', 'same'], 0.9)).toMatch(/^a → b: not the same camera/);
+    const between = (CAMERA_SAME_MAX + CAMERA_MOVED_MIN) / 2;
+    expect(cameraFailure(['a', 'b', 'moved'], between)).toBeTruthy();
+    expect(cameraFailure(['a', 'b', 'same'], between)).toBeTruthy();
+  });
+
+  it("runs a flow's camera checks on its screenshots and writes every share", async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'camera-')),
+      shots = join(dir, 'screenshots');
+    mkdirSync(shots);
+    const streets = (dx: number) => png(60, 120, (x, y) => ((x + dx) % 20 < 3 || y % 20 < 3 ? [120, 120, 120, 255] : [236, 244, 238, 255]));
+    writeFileSync(join(shots, 'map-a.png'), streets(0));
+    writeFileSync(join(shots, 'map-b.png'), streets(7));
+    writeFileSync(join(shots, 'map-c.png'), streets(0));
+    const ok = cameraChecks([
+      ['map-a', 'map-b', 'moved'],
+      ['map-a', 'map-c', 'same'],
+    ]);
+    expect(await ok(null, null, dir)).toBeUndefined();
+    expect(readFileSync(join(dir, 'camera-checks.txt'), 'utf8')).toBe(
+      'map-a → map-b: moved, 1.000 changed\nmap-a → map-c: same, 0.000 changed\n',
+    );
+    const bad = await cameraChecks([['map-a', 'map-c', 'moved']])(null, null, dir);
+    expect(bad).toEqual({ status: 1, reason: expect.stringMatching(/^map-a → map-c: the camera did not move/) });
   });
 
   it('rejects images it cannot read rather than passing them', () => {

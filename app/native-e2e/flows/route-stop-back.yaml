@@ -1,0 +1,44 @@
+# A route stop selected, opened, and Back: selecting a stop in the route's list moves the camera to it, opening it moves the camera to
+# the stop, and Back to the route restores the route's camera as it was left (the selection kept). The runner compares the map-*
+# screenshots (flows.mjs, route-stop-back), as in route-camera.yaml.
+appId: org.hinoka.tpbus
+name: route-stop-back
+---
+- runFlow:
+    file: common/launch.yaml
+    env:
+      LOCATION: granted
+- extendedWaitUntil:
+    visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
+    timeout: 90000
+- runFlow:
+    file: common/open-route.yaml
+    env:
+      QUERY: '22'
+      ROUTE: 'Route, 22, .*'
+- extendedWaitUntil:
+    visible: 'Stop 1, Songde Stop.*'
+    timeout: 20000
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-route
+# The list opens at its first stops (no stop of yours): stop 4 is in view at half height.
+- tapOn: 'Stop 4, Songren Rd.*'
+- extendedWaitUntil:
+    visible: 'Open this stop'
+    timeout: 10000
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-route-selected
+- tapOn: 'Open this stop'
+- extendedWaitUntil:
+    visible: 'Back to 22'
+    timeout: 15000
+- assertVisible: 'Simulated data, not live arrival times'
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-stop
+- tapOn: 'Back to 22'
+- extendedWaitUntil:
+    visible: 'Open this stop'
+    timeout: 15000
+- assertVisible: 'Stop 4, Songren Rd.*'
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-route-back

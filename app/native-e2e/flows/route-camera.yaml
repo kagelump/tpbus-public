@@ -1,0 +1,59 @@
+# The route camera on the real renderer: a route opened from search frames the whole route; a detent change reframes it (the route
+# keeps to the map above the sheet); ◎ on the route moves the map to you and offers the recenter button, which frames the route again.
+# The map is not in the accessibility tree, so the runner compares the map-* screenshots (flows.mjs, route-camera): each step that
+# moves the camera must change the map, and each that returns to a frame must show the same map as before.
+appId: org.hinoka.tpbus
+name: route-camera
+---
+- runFlow:
+    file: common/launch.yaml
+    env:
+      LOCATION: granted
+- extendedWaitUntil:
+    visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
+    timeout: 90000
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-home
+- runFlow:
+    file: common/open-route.yaml
+    env:
+      QUERY: '22'
+      ROUTE: 'Route, 22, .*'
+- extendedWaitUntil:
+    visible: 'Stop 1, Songde Stop.*'
+    timeout: 20000
+- assertVisible: '.*Simulated arrivals.*'
+# The route has the camera: nothing to recenter.
+- assertNotVisible: 'Recenter on the next bus'
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-route-half
+# Half to peek: a drag down on the sheet's header.
+- swipe:
+    start: 50%, 56%
+    end: 50%, 90%
+    duration: 600
+- waitForAnimationToEnd
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-route-peek
+# ◎ at peek: the map moves to you and stays in the route, and the recenter button brings the route back.
+- tapOn: 'Show nearby stops'
+- extendedWaitUntil:
+    visible: 'Recenter on the next bus'
+    timeout: 15000
+- assertVisible: 'Stop 1, Songde Stop.*'
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-route-located
+- tapOn: 'Recenter on the next bus'
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-route-recentered
+# Peek to half: a drag up on the header; the route frame at half is the one the route opened with.
+- swipe:
+    start: 50%, 87%
+    end: 50%, 56%
+    duration: 600
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: 'Stop 1, Songde Stop.*'
+    timeout: 10000
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-route-half-again
