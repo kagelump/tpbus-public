@@ -620,7 +620,7 @@ export class ScenePresenter {
             s.routeOccurrence.occurrence === target.occurrence,
         );
       case 'signal':
-        return this.scene.signals.heads.some(h => h.id === target.id);
+        return !!this.capabilities?.ownSignalHeads || this.scene.signals.heads.some(h => h.id === target.id);
       case 'callout':
         return (this.scene.context.callouts ?? []).some(c => c.id === target.id);
     }

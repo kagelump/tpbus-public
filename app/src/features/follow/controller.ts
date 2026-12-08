@@ -6,9 +6,9 @@
 // It owns the ride (`ride`), the bus the follow FAB would ride behind (`fabVehicle`) and a ride suspended by leaving its route
 // (`suspended`, features/follow/model), and the route view's bus highlight that the FAB and the resume decision hang off (`highlight`,
 // was refreshRouteBusHighlight). Moved from main.ts with the bodies unchanged: main.ts's objects and free functions come in through
-// `FollowDeps` under their old names, so each body reads as before with `d.` in front. The GL JS ride line's source and layers
-// (`rideAheadSource`, MapLibre layer specs) stay in main.ts, as do the route view's next-bus pick (`currentNextBus`), the route caption and
-// recenter button, and the ride search panel's DOM (features/follow/search-panel).
+// `FollowDeps` under their old names, so each body reads as before with `d.` in front. The ride's line is the map's (the journey
+// slot's road ahead, which each backend draws: GL JS in backends/gl-js/gl-scene.ts). The route view's next-bus pick (`currentNextBus`),
+// the route caption and recenter button, and the ride search panel's DOM (features/follow/search-panel) stay in main.ts.
 //
 // The camera director (`FollowDeps.camera`, step 3.5e) holds the rider's sticky zoom (`sticky.followZoomOffset`): gestures and the follow
 // button write it there (`onGesture`), both Smart Follow loops read it, a ride's end clears it, and a suspended ride's memo (a snapshot
@@ -161,14 +161,6 @@ export interface FollowNativeHost {
   ): string | null;
 }
 
-/** The GL JS ride line's source (main.ts builds it with its MapLibre layers); null while the style is being rebuilt. */
-export interface FollowAheadSource {
-  setData(data: {
-    type: 'FeatureCollection';
-    features: { type: 'Feature'; properties: { muted: boolean }; geometry: { type: 'LineString'; coordinates: number[][] } }[];
-  }): void;
-}
-
 /** main.ts's objects and free functions, under the names the moved bodies use. */
 export interface FollowDeps {
   router: Pick<Router, 'mounted'>;
@@ -207,8 +199,6 @@ export interface FollowDeps {
   progressOf(detent: Detent): -1 | 0 | 1;
   journeyBottomPx(): number;
   routeSideSheetLeft(): number;
-  /** GL JS: the ride line's map source, created with its layers on first use. */
-  rideAheadSource(): FollowAheadSource | null;
   rideSearchActive(): boolean;
   closeRideSearch(back: boolean): void;
 }
@@ -353,40 +343,21 @@ export class FollowController {
     return from + (target - from) * k;
   }
 
-  /** Draw the road ahead from `from` (route metres), or with `muted` the whole route faint; null clears the line. One `setData` each. */
+  /** Draw the road ahead from `from` (route metres), or with `muted` the whole route faint; null clears the line. One journey write each. */
   private drawRideAhead(from: number | null, muted = false) {
     const d = this.d,
       r = this.ride;
-    if (d.nativeHost) {
-      if (!r || !r.path || !r.frame || from === null) {
-        noteRideAhead(null);
-        d.mapIntent.writeJourney({ ahead: { points: null } });
-        return;
-      }
-      const f = r.frame,
-        pts = r.path.between(muted ? 0 : from, r.path.length).map(p => [f.lon(p.x), f.lat(p.y)] as const);
-      r.aheadFrom = muted ? -Infinity : from;
-      r.aheadMuted = muted;
-      noteRideAhead(pts, muted);
-      d.mapIntent.writeJourney({ ahead: { points: pts.length > 1 ? pts : null, muted } });
-      return;
-    }
-    const src = d.rideAheadSource();
-    if (!src) return;
     if (!r || !r.path || !r.frame || from === null) {
       noteRideAhead(null);
-      src.setData({ type: 'FeatureCollection', features: [] });
+      d.mapIntent.writeJourney({ ahead: { points: null } });
       return;
     }
     const f = r.frame,
-      pts = r.path.between(muted ? 0 : from, r.path.length).map(p => [f.lon(p.x), f.lat(p.y)]);
+      pts = r.path.between(muted ? 0 : from, r.path.length).map(p => [f.lon(p.x), f.lat(p.y)] as const);
     r.aheadFrom = muted ? -Infinity : from;
     r.aheadMuted = muted;
-    noteRideAhead(pts as [number, number][], muted);
-    src.setData({
-      type: 'FeatureCollection',
-      features: pts.length > 1 ? [{ type: 'Feature', properties: { muted }, geometry: { type: 'LineString', coordinates: pts } }] : [],
-    });
+    noteRideAhead(pts, muted);
+    d.mapIntent.writeJourney({ ahead: { points: pts.length > 1 ? pts : null, muted } });
   }
   /**
    * Keep the ride's line in step with the bus: the road ahead while its progress along the route is known, redrawn every RIDE_AHEAD_STEP_M;

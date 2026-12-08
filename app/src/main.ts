@@ -16,11 +16,8 @@ import { gpsBatch } from './data/busfeeds/parse';
 import { eventBatch, fetchEventBatch } from './data/busfeeds/events';
 import { asset } from './data/asset';
 import { tune } from './ui/tune';
-// eslint-disable-next-line no-restricted-syntax -- the ride ahead's GL layers (rideAheadSource), until step 3.6d deletes them
-import { styleWritable } from './backends/gl-js/map-rebuild';
 import { LIVE_VIEW } from './core/prediction/policy';
 import type { PatternKey } from './core/prediction/types';
-import type { ExpressionSpecification, GeoJSONSource } from 'maplibre-gl';
 import { decodePattern, hashIds, type RoadBundle } from './core/geometry/roadshapes';
 import { RoadShapeSet } from './data/routeshapes';
 import { busRouteLabel } from './core/busLabel';
@@ -96,7 +93,6 @@ import { devOta } from './app/dev-ota';
 import { parseDeepLink } from './core/deeplink';
 import { armHeadingOnGesture } from './data/heading';
 import { nextBusText } from './core/next-bus';
-import { TOKENS } from './presentation/tokens';
 // eslint-disable-next-line no-restricted-syntax -- the ride's pointer kind (FollowDeps.coarsePointer), as the bus layer reads it, until step 3.6d
 import { COARSE_POINTER } from './backends/gl-js/bus-layer';
 import type { VehicleKey } from './core/prediction/types';
@@ -874,7 +870,6 @@ const follow = new FollowController({
   progressOf,
   journeyBottomPx,
   routeSideSheetLeft,
-  rideAheadSource,
   rideSearchActive: () => rideSearch.active(),
   closeRideSearch: back => rideSearch.close(back),
 });
@@ -3451,56 +3446,7 @@ function refreshRouteBusHighlight() {
 }
 
 // ---- follow-a-bus view: features/follow (step 2.4b) owns the ride, the follow FAB's bus and a ride suspended by leaving its route. Here:
-// the GL JS ride line's map layers, and the page's events wired to it.
-/**
- * The ride's line, as a map line under the 3D buildings (a canvas path would be drawn over them): the road ahead of the followed bus, or,
- * while the bus is off its route, the whole route muted (thin and faint, so it reads as where the bus is meant to go, not where it is).
- */
-function rideAheadSource(): GeoJSONSource | null {
-  const m = adapter.map;
-  if (!styleWritable(m)) return null; // MapLibre is rebuilding its style: the next step draws the line
-  if (!m.getSource('ride-ahead')) {
-    m.addSource('ride-ahead', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-    const below = adapter.buildingLayerId(),
-      muted: ExpressionSpecification = ['boolean', ['get', 'muted'], false],
-      width = (...stops: [number, number, number][]) =>
-        [
-          'interpolate',
-          ['linear'],
-          ['zoom'],
-          ...stops.flatMap(([z, w, mutedW]) => [z, ['case', muted, mutedW, w]]),
-        ] as ExpressionSpecification;
-    m.addLayer(
-      {
-        id: 'ride-ahead-casing',
-        type: 'line',
-        source: 'ride-ahead',
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: {
-          'line-color': '#ffffff',
-          'line-width': width([15, 7, 6], [18, 13, 10], [19, 18, 13]),
-          'line-opacity': ['case', muted, 0.7, 1],
-        },
-      },
-      below,
-    );
-    m.addLayer(
-      {
-        id: 'ride-ahead',
-        type: 'line',
-        source: 'ride-ahead',
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: {
-          'line-color': TOKENS.bus.approachHex,
-          'line-width': width([15, 4, 3], [18, 8, 5], [19, 12, 7]),
-          'line-opacity': ['case', muted, 0.55, 1],
-        },
-      },
-      below,
-    );
-  }
-  return (m.getSource('ride-ahead') as GeoJSONSource | undefined) ?? null;
-}
+// the page's events wired to it.
 // a touch, wheel or key on the route view before the resume is decided keeps the view the rider is using (Back's own tap or Escape lands
 // before the mount, while the memo is only held)
 for (const ev of ['pointerdown', 'wheel', 'keydown'])

@@ -6,7 +6,7 @@
 // projection, and the renderer conformance suite over GlJsRenderer and this driver.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CAMERA_MOVE_TAG, MapLibreDriver, isGestureEvent, routeStopsAt, sideAt } from '../src/backends/gl-js/gl-map-driver';
-import type { CameraAxis, HitTarget, InteractionPolicy, RendererEvent } from '../src/renderer-api';
+import type { CameraAxis, HitTarget, InteractionPolicy, LocationPresentation, RendererEvent, TransitContext } from '../src/renderer-api';
 import { GlJsRenderer } from '../src/renderers/gl-js-renderer';
 import { TAP_WAIT_MS } from '../src/core/single-tap';
 import { fakeMapLibre } from './fixtures/fake-maplibre';
@@ -394,21 +394,25 @@ describe('MapLibreDriver: projection, sources, the base map, frames', () => {
     expect(ll[1]).toBeCloseTo(25.001, 9);
   });
 
-  it('a source is written, or added with its data; nothing while the style is rebuilt', () => {
-    const fake = fakeMapLibre();
-    let ok = true;
-    const driver = new MapLibreDriver(fake.map, () => ok);
-    drivers.push(driver);
-    const fc: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
-    driver.setSourceData('tpbus-stops', fc);
-    expect(fake.sources.get('tpbus-stops')?.data).toBe(fc);
-    const next: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
-    ok = false;
-    driver.setSourceData('tpbus-stops', next);
-    expect(fake.sources.get('tpbus-stops')?.data).toBe(fc);
-    ok = true;
-    driver.setSourceData('tpbus-stops', next);
-    expect(fake.sources.get('tpbus-stops')?.data).toBe(next);
+  it('hands each scene part to the scene drawing on its map, and draws nothing without one', () => {
+    const { driver } = make();
+    const context: TransitContext = { routes: [], stops: [], highlights: [] };
+    driver.drawContext(context); // no scene: nothing to do
+    const parts: unknown[][] = [];
+    driver.scene = {
+      drawContext: c => void parts.push(['context', c]),
+      setViewport: v => void parts.push(['viewport', v]),
+      setLocation: l => void parts.push(['location', l]),
+      setBasemap: b => void parts.push(['basemap', b]),
+      setProfile: p => void parts.push(['profile', p]),
+    };
+    driver.drawContext(context);
+    const location: LocationPresentation = { source: 'device', visibility: 'hidden' };
+    driver.setLocation(location);
+    expect(parts).toEqual([
+      ['context', context],
+      ['location', location],
+    ]);
   });
 
   it('the base map is usable on the first frame its source has settled, once; whenBaseShown gives up after its grace', async () => {

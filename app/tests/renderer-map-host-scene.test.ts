@@ -7,6 +7,9 @@ import { HOST_KINDS, glRenderer, rendererHost } from './support/renderer-hosts';
 import { RendererMapHost, type HostRenderer } from '../src/renderer-host/renderer-map-host';
 import { CameraDirector } from '../src/presentation/camera-director';
 import type { StopLocation } from '../src/core/types';
+import { GlJsRenderer } from '../src/renderers/gl-js-renderer';
+import { toAxes } from '../src/renderer-host/camera-driver';
+import { createMockGlDriver } from './support/mock-gl-driver';
 
 const start = { center: [121.55, 25.03] as [number, number], zoom: 15, pitch: 0, bearing: 0 };
 
@@ -180,6 +183,36 @@ describe('RendererMapHost options (step 3.6c)', () => {
     expect(make).toHaveBeenCalledWith(expect.objectContaining({ container: 'box', start }));
     expect(host.map).toBe(map);
     expect(host.bridgeRecords()).toEqual([]); // GL has no bridge
+    await host.dispose();
+  });
+
+  it("on gl, drives the GL backend's own layers (`overlays`): built once, the sheet's hold and the profile's detail", async () => {
+    const mock = createMockGlDriver(toAxes(start));
+    const buses = { hold: vi.fn(), cameraSettled: vi.fn(), solidEnabled: false },
+      signals = {},
+      labels = {};
+    const overlays = vi.fn(() => ({ buses, signals, labels }));
+    const host = new RendererMapHost({
+      kind: 'gl',
+      makeRenderer: () => new GlJsRenderer(mock.driver),
+      recovery: { maxReplacements: 0, fallBack: () => false },
+      overlays,
+    });
+    await host.init('box', [], start);
+    expect(host.buses).toBe(buses);
+    expect(host.signals).toBe(signals);
+    expect(host.labels).toBe(labels);
+    expect(overlays).toHaveBeenCalledOnce();
+    host.sheetMotion(true);
+    expect(buses.hold).toHaveBeenCalledWith(true);
+    const profiles = () => mock.draws.filter(([part]) => part === 'profile').map(([, p]) => (p as { detail: string }).detail);
+    host.syncProfile();
+    await new Promise(r => setTimeout(r, 0));
+    buses.solidEnabled = true;
+    host.syncProfile();
+    await new Promise(r => setTimeout(r, 0));
+    expect(profiles().at(-1)).toBe('adaptive');
+    expect(profiles()).toContain('simplified');
     await host.dispose();
   });
 });

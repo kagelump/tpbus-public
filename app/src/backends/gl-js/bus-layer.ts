@@ -194,12 +194,18 @@ export class BusLayer {
   solidStats = { frames: 0, buses: 0, ms: 0, maxMs: 0, sumMs: 0 };
   /** The experimental 3D buses (a setting): off, every zoom draws dots. */
   private solid = false;
+  /** The 3D buses setting changed (the gl host's render profile follows it). */
+  onSolidChange: (() => void) | null = null;
   setSolid(on: boolean) {
     if (on === this.solid) return;
     this.solid = on;
     this.camDirty = true;
     this.rideSig = null;
     this.wake();
+    this.onSolidChange?.();
+  }
+  get solidEnabled(): boolean {
+    return this.solid;
   }
   private probe = { n: 0, sum: 0, max: 0, buses: 0, at: 0 };
   constructor(
