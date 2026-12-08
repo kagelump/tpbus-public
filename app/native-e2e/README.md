@@ -157,9 +157,9 @@ exact stop opened, so a tap that lands elsewhere fails rather than passes.
 
 **Camera checks.** The route camera is not in the accessibility tree either, so `route-camera` and `route-stop-back` compare their own
 `map-*` screenshots (`cameraChecks` in `flows.mjs`): over the map between the search bar and the sheet at its middle detent, clear of the
-floating buttons (`CAMERA_REGION` in `lib/png.mjs`), the share of 24 px tiles whose mean luminance changed. A step that moves the camera
-(a route opened, a detent change, ◎, a stop opened) must change at least half of it; a step that returns to a frame (the
-recenter button, the detent back, Back to the route) at most a fifth, which leaves room for a moving bus and labels placed a little
+floating buttons (`CAMERA_REGION` in `lib/png.mjs`), the share of 24 px tiles whose mean luminance changed by more than 12 levels. A step that moves the camera
+(a route opened, a detent change, ◎, a stop opened) must change at least a third of it; a step that returns to a frame (the
+recenter button, the detent back, Back to the route) at most a quarter, which leaves room for a moving bus and labels placed a little
 differently. Every share is written to `camera-checks.txt` beside the flow's screenshots. The checks say the camera moved or came back,
 not where to: what a frame holds is asserted in the browser flows (`e2e/route-camera.mjs`, `route-detents.mjs`, `stop-route-back.mjs`),
 through `window.__tpbus`, which this build does not have.

@@ -144,12 +144,16 @@ export function changedShare(a, b, region = CAMERA_REGION, tile = 24) {
   return changed / tiles;
 }
 /** A tile whose mean luminance moved by more than this changed (`changedShare`). */
-const CHANGED_TILE_LUMA = 6;
+const CHANGED_TILE_LUMA = 12;
 /**
  * The map between the search bar and the sheet at its middle detent on the gate's phones, clear of the floating buttons on the right:
  * the part of the map every camera check compares (route at half, stop at its middle detent, route at peek).
  */
 export const CAMERA_REGION = { left: 0.05, top: 0.15, right: 0.8, bottom: 0.38 };
-/** `changedShare` at or under this: the same camera. At or over CAMERA_MOVED: the camera moved. Between: neither, so the check fails. */
-export const CAMERA_SAME_MAX = 0.2;
-export const CAMERA_MOVED_MIN = 0.5;
+/**
+ * `changedShare` at or under this: the same camera. At or over CAMERA_MOVED_MIN: the camera moved. Between: neither, so the check fails.
+ * Seen on the gate's runners: the same camera 0.00–0.14 (iOS places labels differently after a reframe), a move 0.42–0.76 (the least:
+ * the route shifted down for the sheet at peek, on Android).
+ */
+export const CAMERA_SAME_MAX = 0.25;
+export const CAMERA_MOVED_MIN = 0.33;

@@ -35,19 +35,30 @@ name: route-camera
 - assertNotVisible: 'Recenter on the next bus'
 - runFlow: common/map-drawn.yaml
 - takeScreenshot: map-route-half
-# Half to peek: a drag down on the sheet's header.
-- swipe:
-    start: 50%, 56%
-    end: 50%, 90%
-    duration: 600
+# Half to peek: a drag down on the sheet's header; at peek the route pins a card ("Select a stop."). On the CI simulator a drag or a
+# tap now and then does not take (as in open-stop.yaml), so each step that must change the screen is tried again (at most twice more).
+- retry:
+    maxRetries: 2
+    commands:
+      - swipe:
+          start: 50%, 56%
+          end: 50%, 90%
+          duration: 600
+      - extendedWaitUntil:
+          visible: 'Select a stop.'
+          timeout: 8000
 - waitForAnimationToEnd
 - runFlow: common/map-drawn.yaml
 - takeScreenshot: map-route-peek
 # ◎ at peek: the map moves to you and stays in the route, and the recenter button brings the route back.
-- tapOn: 'Show nearby stops'
-- extendedWaitUntil:
-    visible: 'Recenter on the next bus'
-    timeout: 15000
+# A second ◎ (when the first took but slowly) locates again: the same camera.
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn: 'Show nearby stops'
+      - extendedWaitUntil:
+          visible: 'Recenter on the next bus'
+          timeout: 10000
 # still the route, at peek (its pinned card, no stop chosen)
 - assertVisible: 'Select a stop.'
 - runFlow: common/map-drawn.yaml
@@ -56,13 +67,16 @@ name: route-camera
 - runFlow: common/map-drawn.yaml
 - takeScreenshot: map-route-recentered
 # Peek to half: a drag up on the header; the route frame at half is the one the route opened with.
-- swipe:
-    start: 50%, 87%
-    end: 50%, 56%
-    duration: 600
+- retry:
+    maxRetries: 2
+    commands:
+      - swipe:
+          start: 50%, 87%
+          end: 50%, 56%
+          duration: 600
+      - extendedWaitUntil:
+          visible: 'Stop 1, Songde Stop.*'
+          timeout: 8000
 - waitForAnimationToEnd
-- extendedWaitUntil:
-    visible: 'Stop 1, Songde Stop.*'
-    timeout: 10000
 - runFlow: common/map-drawn.yaml
 - takeScreenshot: map-route-half-again

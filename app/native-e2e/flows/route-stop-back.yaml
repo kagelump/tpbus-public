@@ -29,10 +29,16 @@ name: route-stop-back
     timeout: 10000
 - runFlow: common/map-drawn.yaml
 - takeScreenshot: map-route-selected
-- tapOn: 'Open this stop'
-- extendedWaitUntil:
-    visible: 'Back to 22'
-    timeout: 15000
+# On the CI simulator a tap now and then does not take (as in open-stop.yaml): tapped again while the button is still there.
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn:
+          text: 'Open this stop'
+          optional: true
+      - extendedWaitUntil:
+          visible: 'Back to 22'
+          timeout: 10000
 - assertVisible: 'Simulated data, not live arrival times'
 - runFlow: common/map-drawn.yaml
 - takeScreenshot: map-stop

@@ -99,7 +99,7 @@ describe('native gate screenshot check', () => {
           bus && Math.abs(x - bus[0]) < 6 && Math.abs(y - bus[1]) < 6
             ? [20, 120, 60, 255]
             : (x + dx) % 20 < 3 || (y + dy) % 20 < 3
-              ? [120, 120, 120, 255]
+              ? [40, 40, 40, 255]
               : [236, 244, 238, 255],
         ),
       );
@@ -130,7 +130,7 @@ describe('native gate screenshot check', () => {
     const dir = mkdtempSync(join(tmpdir(), 'camera-')),
       shots = join(dir, 'screenshots');
     mkdirSync(shots);
-    const streets = (dx: number) => png(60, 120, (x, y) => ((x + dx) % 20 < 3 || y % 20 < 3 ? [120, 120, 120, 255] : [236, 244, 238, 255]));
+    const streets = (dx: number) => png(60, 120, (x, y) => ((x + dx) % 20 < 3 || y % 20 < 3 ? [40, 40, 40, 255] : [236, 244, 238, 255]));
     writeFileSync(join(shots, 'map-a.png'), streets(0));
     writeFileSync(join(shots, 'map-b.png'), streets(7));
     writeFileSync(join(shots, 'map-c.png'), streets(0));
