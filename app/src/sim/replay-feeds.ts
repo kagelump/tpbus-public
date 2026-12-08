@@ -5,6 +5,9 @@
 import type { City, Clock, FeedKind, FeedSnapshot, FeedSource } from '../ports';
 import { SESSION_CITIES, SESSION_FEEDS, sessionStart, type SessionEntry, type SessionFailure, type TpSession } from './session';
 
+/** How many fetches `ReplayFeeds.fetches` keeps. */
+export const REPLAY_FETCH_LOG = 1000;
+
 /** A fetch made before the session has any download of that feed. */
 export class ReplayGapError extends Error {
   constructor(city: City, feed: FeedKind, at: number) {
@@ -30,7 +33,7 @@ export class ReplayFeeds {
   /** The session's start and its last event, device epoch ms. */
   readonly startMs: number;
   readonly endMs: number;
-  /** Every fetch so far, in order. */
+  /** The fetches so far, in order: the last REPLAY_FETCH_LOG (a page replaying for hours would keep every one). */
   readonly fetches: ReplayFetch[] = [];
   private readonly events = new Map<string, Event[]>();
 
@@ -83,6 +86,7 @@ export class ReplayFeeds {
         const at = this.clock.now(),
           ev = this.latest(city, feed, at);
         this.fetches.push({ at, city, feed, answered: ev?.entry ? ev.entry.t : null });
+        if (this.fetches.length > REPLAY_FETCH_LOG) this.fetches.splice(0, this.fetches.length - REPLAY_FETCH_LOG);
         if (!ev) return Promise.reject(new ReplayGapError(city, feed, at));
         if (ev.entry) {
           const snap: FeedSnapshot<T> = { source: city, body: structuredClone(ev.entry.body) as T, receivedAt: ev.entry.receivedAt };

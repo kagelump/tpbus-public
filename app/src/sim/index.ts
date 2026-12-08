@@ -19,4 +19,4 @@ export {
   type SessionEntry,
   type SessionFailure,
 } from './session';
-export { ReplayFeeds, ReplayGapError, type ReplayFetch } from './replay-feeds';
+export { ReplayFeeds, ReplayGapError, REPLAY_FETCH_LOG, type ReplayFetch } from './replay-feeds';

@@ -3,8 +3,7 @@ import { ICON_LOCATE } from './ui/icons';
 import { createPredictor } from './app/predictor';
 import { MapCard } from './ui/map-card';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { DataClient } from './data/client';
-import { deferredWorkerHost } from './data/in-process-worker';
+import { DataClient, deferredWorkerHost } from './data/client';
 import type { DevData } from './app/dev-data';
 import { LIVE_POLLER_PORTS, MIN_DELAY_MS, Poller } from './data/poller';
 import { fetchTpeBatch, toBatch as tpeToBatch } from './data/busfeeds/tpe';
@@ -1965,7 +1964,8 @@ const fleet = new FleetService({
   events: devData
     ? async (src, idx, signal) => {
         const feed = (await devData).feeds.get(src)?.events;
-        if (!feed) throw new Error(`${src}: no stop-event feed`);
+        // A source without stop events has none, as one without GPS has no buses.
+        if (!feed) return { source: src, publishedAt: null, receivedAt: Date.now(), events: [], dropped: {} };
         return eventBatch(src, feed, idx, signal);
       }
     : (src, idx, signal) => fetchEventBatch(src, idx, signal, FIXTURE_OFFLINE ? FIXTURE_FEEDS : undefined),
@@ -4773,10 +4773,13 @@ if (debugEnabled()) {
     $('labs-debug'),
     () => $<HTMLDialogElement>('labs').close(),
     { labelsAvoidBusPaths, setLabelsAvoidBusPaths },
-    __FIXTURES__ && Q.has('record') && devData
+    __FIXTURES__ && Q.has('record') && !Q.has('replay') && devData
       ? {
           describe: () => `${devDataReady?.recorder?.size ?? 0} downloads and failures recorded since launch.`,
-          save: () => void devData.then(d => import('./app/dev-data').then(m => m.saveSession(d.session()))),
+          save: () =>
+            void devData
+              .then(d => import('./app/dev-data').then(m => m.saveSession(d.session())))
+              .catch(e => console.error('[tpbus] save session:', String(e))),
         }
       : undefined,
   );

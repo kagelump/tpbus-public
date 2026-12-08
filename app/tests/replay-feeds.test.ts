@@ -4,8 +4,8 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FeedSource } from '../src/ports';
-import { DataClient } from '../src/data/client';
-import { InProcessWorker, deferredWorkerHost } from '../src/data/in-process-worker';
+import { DataClient, deferredWorkerHost } from '../src/data/client';
+import { InProcessWorker } from '../src/data/in-process-worker';
 import { createTransitFeeds, type SourceFeeds } from '../src/data/transit-feeds';
 import { parseTaipeiTime, type Feed, type RawEta } from '../src/data/taipei-parse';
 import { gpsBatch } from '../src/data/busfeeds/parse';
@@ -91,6 +91,13 @@ describe('SessionRecorder', () => {
       { t: 30_000, city: 'tpe', feed: 'eta', kind: 'error', message: 'HTTP 503' },
     ]);
     expect(sessionStart(parseSession(JSON.parse(JSON.stringify(s))))).toBe(START);
+  });
+  it('starts on a whole second, so the start plus each t is its receipt time', async () => {
+    const clock = new VirtualClock(START + 900),
+      rec = new SessionRecorder(clock);
+    await rec.wrap('tpe', 'eta', { fetch: async () => ({ source: 'tpe', body: 1, receivedAt: clock.now() }) }).fetch();
+    const s = parseSession(JSON.parse(JSON.stringify(rec.session())));
+    expect(sessionStart(s) + s.feeds[0]!.t).toBe(s.feeds[0]!.receivedAt);
   });
   it('stops at its cap and says the session is truncated', async () => {
     const clock = new VirtualClock(START),
@@ -183,6 +190,7 @@ describe('ReplayFeeds', () => {
     const replayClock = new VirtualClock(START),
       feeds = replayTransitFeeds(new ReplayFeeds(parseSession(JSON.parse(JSON.stringify(rec.session()))), replayClock));
     expect(feeds.simulated).toBe(true);
+    expect(feeds.get('tpe')!.events).toBeUndefined(); // never recorded: absent, as for a source without stop events
     expect(feeds.all().map(f => f.id)).toEqual(['tpe']);
     const got: unknown[] = [];
     for (let i = 0; i < 3; i++) {

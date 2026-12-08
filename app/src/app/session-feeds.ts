@@ -5,7 +5,7 @@ import { createTransitFeeds, type SourceFeeds, type TransitFeeds } from '../data
 import type { ReplayFeeds, SessionRecorder } from '../sim';
 
 /**
- * Every feed of a session's cities, Taipei always (DataCore's provider needs it; with no Taipei data its fetches fail as a gap would).
+ * The feeds of a session's cities, Taipei always (DataCore's provider needs it; with no Taipei data its fetches fail as a gap would).
  * Simulated: replayed data is never presented as live (the arrivals carry `simulated`, and the sheet says so).
  */
 export function replayTransitFeeds(replay: ReplayFeeds): TransitFeeds {
@@ -15,8 +15,9 @@ export function replayTransitFeeds(replay: ReplayFeeds): TransitFeeds {
       id,
       static: replay.feed(id, 'static'),
       eta: replay.feed(id, 'eta'),
-      gps: replay.feed(id, 'gps'),
-      events: replay.feed(id, 'events'),
+      // A feed the session never recorded is absent, as for a source without it: no buses, no stop events, rather than a failure.
+      ...(replay.has(id, 'gps') ? { gps: replay.feed(id, 'gps') } : {}),
+      ...(replay.has(id, 'events') ? { events: replay.feed(id, 'events') } : {}),
     })),
     { simulated: true },
   );

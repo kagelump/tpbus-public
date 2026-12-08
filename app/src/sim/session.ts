@@ -89,8 +89,11 @@ export function isoWithOffset(ms: number): string {
   return `${local}${sign}${hh}:${mm}`;
 }
 
-/** At most this many downloads in one recording (a few hours of polling); later ones are dropped and the session says `truncated`. */
-export const RECORDER_MAX_ENTRIES = 5000;
+/**
+ * At most this many downloads in one recording (about an hour of both cities' ETA, GPS and stop events; each body is kept, up to a few MB);
+ * later ones are dropped and the session says `truncated`.
+ */
+export const RECORDER_MAX_ENTRIES = 2000;
 
 /**
  * Appends what wrapped feeds download to one session. A download the caller cancelled is not a failure and is not recorded. The bodies
@@ -106,7 +109,7 @@ export class SessionRecorder {
     private readonly clock: Clock,
     private readonly o: { source?: string; maxEntries?: number } = {},
   ) {
-    this.start = clock.now();
+    this.start = Math.floor(clock.now() / 1000) * 1000; // recordedAt keeps whole seconds: start + t is each receipt
   }
 
   /** Downloads and failures so far. */
