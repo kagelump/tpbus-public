@@ -18,7 +18,7 @@ interface ManifestEntry {
   file: string;
   entry: WireFixture['entry'];
   about: string;
-  /** UTF-8 bytes of the payload as the client sends it (#271 counts bytes by channel). */
+  /** UTF-8 bytes of the payload as the client sends it (counted by channel). */
   bytes: number;
   /** Top-level parts of an update's `replace`, for reading the manifest. */
   parts?: string[];
@@ -66,7 +66,7 @@ describe('native wire contract fixtures', async () => {
     }
   });
 
-  it('cover the channels #272/#273 change, in the wire shape the natives get', () => {
+  it('cover the channels that change, in the wire shape the natives get', () => {
     const by = (name: string) => JSON.parse(valid.find(f => f.name === name)!.payload);
     // Route lines with a shape reference cross without points once the renderer reports road shapes; the initialize payload still has them.
     expect(by('update-context-stop').transaction.replace.context.routes[0].points).toEqual([]);

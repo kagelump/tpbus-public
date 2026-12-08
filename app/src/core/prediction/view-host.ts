@@ -1,5 +1,5 @@
 /**
- * What the public fleet view (`view.ts`, `scope.ts`) asks of a predictor (#543): its predictions, matched reports and scope queries,
+ * What the public fleet view (`view.ts`, `scope.ts`) asks of a predictor: its predictions, matched reports and scope queries,
  * on its source clock. A predictor that implements this gets the shared view (playback clock, smoothing, fade, convoy order) for free.
  */
 import type { RouteShape } from '../geometry/route-shape';

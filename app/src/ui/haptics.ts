@@ -1,4 +1,4 @@
-// A light haptic tap for key presses (the bus route keypad, #329), as the system keyboard gives one. Native only, and only in a binary
+// A light haptic tap for key presses (the bus route keypad), as the system keyboard gives one. Native only, and only in a binary
 // that carries the Haptics plugin (@capacitor/haptics, from the store release after 1.1.0): an older binary, the web app and desktop do
 // nothing, so this ships safely over the air ahead of the binary.
 import { Capacitor, registerPlugin } from '@capacitor/core';

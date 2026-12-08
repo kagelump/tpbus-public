@@ -1,6 +1,6 @@
 /** Deployment configuration. Kept in one place so origins are not scattered through the data layer. */
 /**
- * Native regression builds with a replay server (native-e2e/run.mjs, #444): the server's origin, from `VITE_NATIVE_E2E_REPLAY` in a
+ * Native regression builds with a replay server (native-e2e/run.mjs): the server's origin, from `VITE_NATIVE_E2E_REPLAY` in a
  * `VITE_NATIVE_E2E=1` build only. It stands in for the bus-data blob host and the OTA host, so the gate can replay recorded datasets
  * and OTA manifests. Empty in every other build, where Vite folds the branches below to the production values.
  */

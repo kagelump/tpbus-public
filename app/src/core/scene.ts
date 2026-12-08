@@ -22,7 +22,7 @@ export function onScreen(pt: { x: number; y: number }, vp: { w: number; h: numbe
 }
 
 /**
- * The free-map camera a stop opened from the free map returns to (#139). A stop already on screen keeps the user's own view.
+ * The free-map camera a stop opened from the free map returns to. A stop already on screen keeps the user's own view.
  * One off screen gets a top-down view at the stop, so dragging the sheet down reveals the map there, not where it was left.
  */
 export function openStopMapCamera(live: Camera, stop: [number, number], stopOnScreen: boolean): Camera {

@@ -17,7 +17,7 @@ import { feedClocksOf } from './eta-clock';
 export interface PresentRow {
   arrival: Arrival;
   label: EtaLabel;
-  /** An active inferred departure of the previous bus on this row (#39). */
+  /** An active inferred departure of the previous bus on this row. */
   departed?: DepartedEntry;
 }
 export interface PresentNotice {
@@ -34,7 +34,7 @@ export interface Presentation {
   /** Arrivals without a usable ETA, in the same order; the label text is the route's source status. */
   statuses: PresentRow[];
   /**
-   * Rows whose previous bus recently left (inferred, ~60 s, #39) and whose next bus is not imminent: shown as 剛離站 cards, newest first.
+   * Rows whose previous bus recently left (inferred, ~60 s) and whose next bus is not imminent: shown as 剛離站 cards, newest first.
    * Their label is still the truthful next-bus label. Not in `timed` or `statuses`.
    */
   recent: PresentRow[];
@@ -46,7 +46,7 @@ export interface Presentation {
   notices: PresentNotice[];
   /**
    * Source clock for this boarding side's freshness label: the older feed clock of the cities its arrivals come from, so a fresh Taipei feed
-   * never vouches for New Taipei (#81). Feed clocks, not arrival clocks: a repeated New Taipei forecast is held to its first sighting, which
+   * never vouches for New Taipei. Feed clocks, not arrival clocks: a repeated New Taipei forecast is held to its first sighting, which
    * dates the prediction, not the feed. A city with no usable clock is left out; null when none has one. The result's clock with no rows.
    */
   sourceUpdatedAt: number | null;
@@ -82,7 +82,7 @@ export function presentLocation(input: {
   /** A successful fetch returned the same source clock as the previous one. */
   unchanged?: boolean;
   lang?: Lang;
-  /** Departure evidence from the stop poller (#39). Omitted: no departed state. */
+  /** Departure evidence from the stop poller. Omitted: no departed state. */
   departures?: DepartureLog | null;
   /** The one city whose routes serve the location (core/eta-clock `cityOfLocations`): an empty result is dated by its clock, never by
    *  the other city's. Omitted: Taipei's. */
@@ -125,7 +125,7 @@ export function presentLocation(input: {
         : tr(lang, '無法取得到站資料，將自動重試', 'Could not get arrival data; retrying automatically'),
     });
   else if (r) {
-    // One city's download failed while the other served (#35 D2). Its rows keep the last good feed's own clock (so they age into
+    // One city's download failed while the other served. Its rows keep the last good feed's own clock (so they age into
     // 資料過舊 honestly) or, with none, read 時間未知. Either way the failure is named; it is never blamed on the device clock.
     const failed = new Set(r.failedSources ?? []);
     const cityOf = (a: Arrival): City => (a.routeId.startsWith('ntpc:') ? 'ntpc' : 'tpe');
@@ -152,7 +152,7 @@ export function presentLocation(input: {
     const total = rows.length ? rows.length : 1;
     const fresh = clocks.map(c => freshness(c, input.now));
     const stale = fresh.filter(f => f === 'stale').length;
-    // 'unknown' has two causes that need different advice (#35 D3): the source gave no clock at all, or its clock is ahead of the device.
+    // 'unknown' has two causes that need different advice: the source gave no clock at all, or its clock is ahead of the device.
     const noClock = clocks.filter(missing).length;
     const ahead = fresh.filter((f, i) => f === 'unknown' && !missing(clocks[i]!)).length;
     if (stale)

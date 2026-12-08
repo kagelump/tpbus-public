@@ -62,7 +62,7 @@ const cardAttrs = (a: Arrival, lang: Lang, timeText: string) => {
 };
 const timedCard = ({ arrival: a, label: e, departed }: PresentRow, lang: Lang) => {
   const n = nameHtml(a, lang);
-  // The previous bus on this row just left (#39) while the next one is imminent: the card stays the live ETA, with a small note.
+  // The previous bus on this row just left while the next one is imminent: the card stays the live ETA, with a small note.
   const prevNote = departed ? tr(lang, '前一班剛離站', 'Previous bus just left') : '';
   const timeText = departed
     ? `${rowTimeText(e, lang)}${tr(lang, '，', ', ')}${tr(lang, '前一班剛離站', 'previous bus just left')}`
@@ -79,7 +79,7 @@ function nextLine({ arrival: a, label: e }: PresentRow, lang: Lang): string {
   return tr(lang, `下一班：${e.text}`, `Next: ${e.text}`);
 }
 
-/** Inferred departure (#39): neutral styling, no seconds, no countdown. The accessible name says it is inferred. */
+/** Inferred departure: neutral styling, no seconds, no countdown. The accessible name says it is inferred. */
 const departedCard = (row: PresentRow, lang: Lang) => {
   const a = row.arrival,
     n = nameHtml(a, lang),

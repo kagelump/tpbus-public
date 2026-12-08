@@ -1,12 +1,12 @@
-// #272's test list (renderer context scalability), written down before the change as pending tests (#392). The cases that hold on the
-// v1 wire are now tests beside the code they drive (#272):
+// The test list for renderer context scalability, written down before the change as pending tests. The cases that hold on the
+// v1 wire are now tests beside the code they drive:
 // - one transaction per action: route open and close, rapid tap/close before a camera command or cancel, replay at the current epoch
-//   (tests/scene-presenter.test.ts, 'one transaction per action (#272)');
+//   (tests/scene-presenter.test.ts, 'one transaction per action');
 // - stop and route close, repeated no-op, language change, data refresh, the previous place's islands and crossings cleared on a switch,
-//   no read of the city's place list on a tap (tests/native-map-host.test.ts, 'context transactions (#272)');
+//   no read of the city's place list on a tap (tests/native-map-host.test.ts, 'context transactions');
 // - at >= 12k sides: no citywide walk, one context commit per route open or close, bytes per tap under a fixed budget
 //   (tests/renderer-scale.test.ts).
-// Still pending: the cases below need the per-part context of contract §19 (C1–C3, C6), pending owner ratification (#270). The PR that
+// Still pending: the cases below need the per-part context of contract §19 (C1–C3, C6), pending owner ratification. The PR that
 // implements them turns each `it.todo` into a test beside the code it drives and deletes it here.
 import { describe, it } from 'vitest';
 

@@ -1,11 +1,11 @@
-// Renderer-neutral test hook: `window.__tpbus.view` in dev and VITE_DEBUG builds (#391, the test gate for #241).
+// Renderer-neutral test hook: `window.__tpbus.view` in dev and VITE_DEBUG builds (the test gate for the GL JS cutover).
 // The browser flows that check product behaviour read the map through this hook, not through AppMap's own objects (`adapter.buses`,
-// `adapter.labels`, `adapter.camera()`, `adapter.whenIdle()`, ...), so they keep working when #241 replaces AppMap with GlJsRenderer.
+// `adapter.labels`, `adapter.camera()`, `adapter.whenIdle()`, ...), so they keep working when the GL JS cutover replaces AppMap with GlJsRenderer.
 // It answers what the app asked the map to show (the last route scene, the ride's line, the last camera command) and what the map
 // shows now (its camera, whether it moves, when it is idle), whatever draws it. `gl` is the raw MapLibre GL JS map on a GL JS backend
 // (null on a native one), for the parts of a flow that inspect how GL JS drew something (its layer ids): those parts are GL-specific
 // and must keep the layer ids, or be ported, when the backend changes.
-// After #241 the host behind it is the ScenePresenter-backed one; it must answer the same `ViewHookHost` members.
+// After the GL JS cutover the host behind it is the ScenePresenter-backed one; it must answer the same `ViewHookHost` members.
 import type { FleetView } from '../core/prediction/contract';
 import { routeMapFeatures, type RouteMapInput } from '../core/route-map';
 import { callouts, routeChannels } from '../presentation/context-channels';

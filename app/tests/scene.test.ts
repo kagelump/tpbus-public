@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { OPEN_STOP_MIN_ZOOM, onScreen, openStopMapCamera, sceneAt, type Camera } from '../src/core/scene';
 
-describe('openStopMapCamera (#139)', () => {
+describe('openStopMapCamera', () => {
   const live: Camera = { center: [121.5, 25.0], zoom: 14.2, pitch: 30, bearing: 12 };
   const far: [number, number] = [121.6, 25.13];
 

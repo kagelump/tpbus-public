@@ -265,7 +265,7 @@ describe('blob adapter rules', () => {
     expect(ix.routes['ntpc:R18119']!.servicePaths).toEqual({
       parentPageId: '0100096700',
       paths: { 'ntpc:P5001': '0100096701', 'ntpc:P5002': '0100096702' },
-      // Official service names ride along for the reminder's service choice (#234); a row without a name gets none.
+      // Official service names ride along for the reminder's service choice; a row without a name gets none.
       labels: { 'ntpc:P5002': { zh: '967繞駛', en: '' } },
     });
     expect(ix.routes['ntpc:R18128']!.servicePaths).toBeUndefined();

@@ -9,7 +9,7 @@ const control = (name: string, { connected = true, laidOut = true } = {}) =>
     getClientRects: () => (laidOut ? [{}] : []),
   }) as unknown as HTMLElement;
 
-describe('focus fallback ordering (issue #10)', () => {
+describe('focus fallback ordering', () => {
   it('treats detached and layout-hidden controls as unusable', () => {
     expect(isVisible(control('detached', { connected: false }))).toBe(false);
     expect(isVisible(control('hidden', { laidOut: false }))).toBe(false);

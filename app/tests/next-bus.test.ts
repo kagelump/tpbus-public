@@ -82,7 +82,7 @@ function evidence(buses: Bus[]): NextBusEvidence {
 }
 const eta = (etaSeconds: number, ageS = 0) => ({ etaSeconds, sourceUpdatedAt: NOW - ageS * 1000 });
 
-describe('pickNextBus (#543 P.7: the shared next-bus policy)', () => {
+describe('pickNextBus (the shared next-bus policy)', () => {
   it('picks the nearest bus yet to reach the stop, with its stops away', () => {
     const r = pickNextBus(
       evidence([

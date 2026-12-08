@@ -34,7 +34,7 @@ describe('when the stop index is refreshed next', () => {
   });
 });
 
-describe('what a downloaded refresh leads to (#35 D7)', () => {
+describe('what a downloaded refresh leads to', () => {
   const big = (sources?: string[], n = 2000, v = 9000, dropped = 0): StaticIndex => ({
     version: 1,
     builtAt: 0,
@@ -82,7 +82,7 @@ describe('rejectedRefreshDelay (persisted refresh rejection)', () => {
   });
 });
 
-// The data worker's IndexedDB store (#388): one 'tpbus' database, version 1, one 'kv' object store keyed by string. The registry (#374)
+// The data worker's IndexedDB store: one 'tpbus' database, version 1, one 'kv' object store keyed by string. The registry
 // changes cache keys and versions, so the store's own behaviour is pinned here against fake-indexeddb.
 describe('cacheGet / cachePut (IndexedDB)', () => {
   beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()));

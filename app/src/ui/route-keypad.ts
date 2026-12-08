@@ -1,4 +1,4 @@
-// Pure renderer for the bus route keypad (#329): query + catalog + context -> HTML. The keypad's DOM controller
+// Pure renderer for the bus route keypad: query + catalog + context -> HTML. The keypad's DOM controller
 // (ui/route-keypad-controller.ts) owns events and state; this only draws.
 //
 // Layout (digits on the right; `side: 'left'` mirrors the two lower blocks, never the digit order):

@@ -1,4 +1,4 @@
-// Which bus the rider is on (journey mode, #343): the bus of the ride's route and direction whose live reports keep landing where the
+// Which bus the rider is on (journey mode): the bus of the ride's route and direction whose live reports keep landing where the
 // rider was at the same moment, while the rider moves. Once that is clear the journey bar shows its plate (`EAL-2092`); a wrong plate
 // would be worse than none, so bunched buses, a rider standing still, or a report that contradicts show nothing. Pure: the caller feeds
 // it the rider's fixes and the feed's batches.

@@ -36,7 +36,7 @@ describe('settings store', () => {
     expect(parseSettings('{"mapTheme":"grey","stopTheme":"classic"}')).toMatchObject({ mapTheme: 'grey', stopTheme: 'classic' });
     expect(parseSettings('{"mapTheme":"neon","stopTheme":7}')).toMatchObject({ mapTheme: 'sage', stopTheme: 'sage' }); // unknown: default
   });
-  it('tells subscribers of each real change, after saving it, with the previous settings (#333 step 1.3)', () => {
+  it('tells subscribers of each real change, after saving it, with the previous settings', () => {
     const mem = memory(),
       s = new SettingsStore(mem),
       seen: [string, boolean, boolean, string | undefined][] = [];
@@ -92,7 +92,7 @@ describe('settings store', () => {
     expect(seen).toEqual(['false->true']);
     expect(s.get().bus3d).toBe(true);
   });
-  it('puts the route keypad digits on the right by default and remembers the side (#329)', () => {
+  it('puts the route keypad digits on the right by default and remembers the side', () => {
     const mem = memory(),
       s = new SettingsStore(mem);
     expect(s.get().keypadSide).toBe('right');
