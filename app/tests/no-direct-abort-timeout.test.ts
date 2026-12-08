@@ -1,4 +1,4 @@
-// #601: every network timeout goes through platform/timeout-signal's `timeoutSignal`, which falls back to a timer on a WebView without
+// Every network timeout goes through platform/timeout-signal's `timeoutSignal`, which falls back to a timer on a WebView without
 // `AbortSignal.timeout` (there a direct call throws, sometimes outside any catch). This scan keeps a new direct call from coming back.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
