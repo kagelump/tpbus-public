@@ -3291,19 +3291,9 @@ function routeMapPadding(): { top: number; left: number; right: number; bottomEx
 function routeViewportKey(): string {
   return `${innerWidth}x${innerHeight}:${routeSideLandscape() ? 'side' : 'sheet'}:${Math.round(routeMapPadding().top)}`;
 }
-/** Apply that exact band to MapLibre; the controller adds the live drawer height at the current drag position. */
+/** Apply the route band (shell/layout's `routeBand`) to the map; the controller adds the live drawer height at the current drag position. */
 function applyRouteMapPadding() {
-  if (router.mounted !== 'route') {
-    ctl.setRoutePadding(null);
-    return;
-  }
-  const used = routeMapPadding();
-  if (routeSideLandscape()) {
-    // The right sheet owns the right column; keep 24 px inside the usable map column edge too.
-    ctl.setRoutePadding({ top: used.top, left: used.left, right: innerWidth - routeSideSheetLeft() + used.right, bottomBase: HANDLE_PX });
-  } else {
-    ctl.setRoutePadding({ top: used.top, left: used.left, right: used.right, bottomExtra: used.bottomExtra });
-  }
+  ctl.setRoutePadding(router.mounted === 'route' ? layoutModel.routeBand() : null);
 }
 function routeRouteSizes(): { peek: number; main: number; full: number } {
   return { peek: routePeekPx(), main: routeSheetPx(), full: routeFullPx() };

@@ -79,12 +79,27 @@ export function sceneAt(
       bearing: start.bearing + shortest(start.bearing, end.bearing) * e,
       center: [lerp(start.center[0], end.center[0], w), lerp(start.center[1], end.center[1], w)],
     },
-    paddingBottom: padRight > 0 ? HANDLE_PX : lerp(sheetHeightPx, peekPx, q),
+    ...stopPadding(p, sheetHeightPx, peekPx, topPx, padRight),
+    sheetTranslateY: q * (sheetHeightPx - peekPx),
+    channels: { stylized: Math.round((1 - e) * 10) / 10, markers: conv, buildings: conv, labels: conv > 0.5 ? 1 : 0 }, // the expensive map theme changes less often than the camera
+  };
+}
+/**
+ * The stop sheet's framing insets at progress `p` (core/framing's `stop` mode; its one formula): under the top bar, above the sheet
+ * between its main height and its peek (a full sheet frames as main), or over the handle beside a right-hand sheet.
+ */
+export function stopPadding(
+  p: number,
+  sheetHeightPx: number,
+  peekPx: number,
+  topPx: number,
+  padRight: number,
+): Pick<SceneFrame, 'paddingTop' | 'paddingRight' | 'paddingBottom' | 'paddingLeft'> {
+  return {
+    paddingBottom: padRight > 0 ? HANDLE_PX : lerp(sheetHeightPx, peekPx, clamp01(p)),
     paddingTop: topPx,
     paddingLeft: 0,
     paddingRight: padRight,
-    sheetTranslateY: q * (sheetHeightPx - peekPx),
-    channels: { stylized: Math.round((1 - e) * 10) / 10, markers: conv, buildings: conv, labels: conv > 0.5 ? 1 : 0 }, // the expensive map theme changes less often than the camera
   };
 }
 /** Release decision: velocity (progress/s, + = toward map) beats position. */

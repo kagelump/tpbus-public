@@ -34,7 +34,8 @@ import { secondTapGuard, singleTap } from '../core/single-tap';
 import type { Rect, Seg } from '../core/stoplabels';
 import { FOV_DEG } from '../core/fit';
 import { coneBands, coneLengthM } from '../core/cone';
-import { HANDLE_PX, type SceneFrame, type Camera } from '../core/scene';
+import { type SceneFrame, type Camera } from '../core/scene';
+import { mapFraming } from '../core/framing';
 import { type Lang, DEFAULT_LANG } from '../core/i18n';
 import { perfOn, perfFlag, installRenderProbe, tlog } from '../perf';
 import { GLYPH_PROTOCOL, glyphSource, loadBaseStyle, useBundledIcons, useKeptTiles, withoutRemoteSources } from '../data/base-style';
@@ -1049,9 +1050,9 @@ export class MapAdapter implements MapHost {
     this.stops?.setLanguage(lang);
     this.writeContext({ lang });
   }
-  /** Constant top padding (search bar) for ALL p so free-camera capture and re-entry share one padding. */
+  /** Constant top padding (search bar) for ALL p so free-camera capture and re-entry share one padding: the free map's framing. */
   setTopPadding(top: number) {
-    this.map.setPadding({ top, bottom: HANDLE_PX, left: 0, right: 0 });
+    this.map.setPadding(mapFraming(top));
   }
   camera(): Camera {
     const m = this.map,
