@@ -14,7 +14,6 @@ import { missingPathSources } from './core/routepaths';
 import { BusFeedPoller } from './data/busfeeds/poller';
 import { fetchEventBatch } from './data/busfeeds/events';
 import { asset } from './data/asset';
-import { wantsStopEvents } from './core/stop-events';
 import { tune } from './ui/tune';
 import { styleWritable } from './ui/map-rebuild';
 import { LIVE_VIEW } from './core/prediction/policy';
@@ -54,15 +53,7 @@ import { reportSnapshot } from './core/report-snapshot';
 import { FleetService } from './services/fleet';
 import { fleetDemand } from './core/fleet-demand';
 import { LaunchView, NearbyController, NearbyHintView, youDot } from './features/location';
-import {
-  NO_SUSPEND,
-  resumeVerdict,
-  suspendFollow,
-  suspendOnInput,
-  suspendSummary,
-  type FollowMemo,
-  type FollowSuspend,
-} from './features/follow';
+import { FollowController, NO_SUSPEND, RideSearchPanel, suspendSummary } from './features/follow';
 import { afterGesture, fabLook, followsYou, locateTap, userCamera, type MapMode } from './core/location/locate-cycle';
 import { BOOT_EFFECTS, settingEffects, SettingsController, SettingsMenu, SettingsView, type SettingEffect } from './features/settings';
 import { createTelemetryPreview, renderTelemetryPreview, renderTelemetryQa } from './ui/telemetry-preview';
@@ -95,41 +86,8 @@ import { NATIVE_E2E_REPLAY } from './config';
 import { parseDeepLink } from './core/deeplink';
 import { armHeadingOnGesture } from './data/heading';
 import { nextBusText } from './core/next-bus';
-import { RouteAnchor, type LocalFrame } from './core/route-anchor';
-import { RIDE, SmoothPath, blendCamera, flightEase, rideCameraMoved, rideZoomed } from './core/ride';
-import { RIDE_STALE_S, rideBanner, rideOffRouteVerdict, rideProgressS } from './core/ride-banner';
-import { rideProfile, rideSettleMs, type RideProfile } from './core/ride-power';
-import {
-  applyFollow,
-  gestureEnd,
-  gestureVerdict,
-  holdFlight,
-  legCut,
-  lookEnd,
-  nativeLegCut,
-  pauseFollow,
-  resumeFollow,
-  returnToBus,
-} from './core/follow/follow-view';
-import {
-  inSmartBand,
-  stretchCache,
-  planSmartScene,
-  smartLocalCamera,
-  smartOffRouteCamera,
-  smartSceneChange,
-  smartHalfway,
-  type SmartRoute,
-  type SmartScene,
-  type SmartViewport,
-  planSmartLeg,
-  smartLegChange,
-  type SmartLeg,
-} from './core/smart-follow';
-import { SETTLE_MS } from './presentation/app-camera';
 import { TOKENS } from './presentation/tokens';
 import { COARSE_POINTER } from './ui/bus-layer';
-import type { DrawnBus } from './core/prediction/contract';
 import type { VehicleKey } from './core/prediction/types';
 import { directionName } from './core/compass';
 import { mountCompassDial } from './ui/compass-dial';
@@ -189,7 +147,7 @@ import { nowMs, tlog, startStallWatch, startSlowCallbackWatch, reportWindow, ena
 import { debugEnabled, mountDebug } from './ui/debug';
 import { labelsAvoidBusPaths, setLabelsAvoidBusPaths } from './renderers/native-experiments';
 import { MapAdapter } from './ui/map-adapter';
-import { installViewHook, noteRideAhead, type ViewHook } from './ui/view-hook';
+import { installViewHook, type ViewHook } from './ui/view-hook';
 import { chooseMapKind } from './renderers/map-kind';
 import { NativeMapHost } from './renderers/native-map-host';
 import { SceneController, bindSheet } from './ui/controller';
@@ -229,11 +187,6 @@ import {
 if (import.meta.env.DEV) void import('./ui/devlog'); // dev builds forward console output to the vite terminal
 if (import.meta.env.DEV) void import('./ui/dev-reload'); // on a phone, a Refresh button instead of Vite's automatic reloads
 if (import.meta.env.DEV) void import('./ui/dev-lifecycle'); // on a phone, log when this page replaced one that never unloaded
-/** The follow-a-bus ride, while one is on (see `startRide`), and the vehicle the follow FAB would ride behind. */
-let ride: RideState | null = null;
-/** A suspended follow view (features/follow): held while away from its route, armed by Back to it, decided by its first next bus. */
-let followSuspend: FollowSuspend = NO_SUSPEND;
-let rideFabVehicle: VehicleKey | undefined;
 const Q = new URLSearchParams(location.search),
   $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 /**
@@ -651,7 +604,7 @@ const routeCamera = new RouteCameraController({
   frame: () => route,
   mounted: () => router.mounted === 'route',
   epoch: () => router.epoch,
-  riding: () => !!ride,
+  riding: () => follow.riding,
   cardMotion: () => routeScreen.cardMotionEpoch !== null,
   inputActive: () => routeInputActive(),
   listBusy: () => routeArrivals.listBusy(),
@@ -724,13 +677,13 @@ const routeScreen = new RouteScreenController({
   routeCamera,
   routeList,
   routeArrivals,
-  followSuspend: () => followSuspend,
-  setFollowSuspend: state => (followSuspend = state),
+  followSuspend: () => follow.suspended,
+  setFollowSuspend: state => (follow.suspended = state),
   stopResult: () => result,
   selLoc: () => selLoc,
   shownNextBusText: () => shownNextBusText,
   roadShapesPending: () => routeRoadShapesPending,
-  riding: () => !!ride,
+  riding: () => follow.riding,
   catIndex: () => catIndex(),
   catPlaces: () => catPlaces(),
   uiLang: () => uiLang(),
@@ -760,7 +713,7 @@ const routeScreen = new RouteScreenController({
   repaintRouteArrivals,
   startBuses,
   applyPending: () => applyPending(),
-  endRide,
+  endRide: restore => follow.end(restore),
   syncCurrentFrame,
   noteRecent,
   primeRouteFeed,
@@ -782,6 +735,58 @@ const routeScreen = new RouteScreenController({
   syncSignalRoute,
   afterPaintAndIdle,
   nextFrame: () => nextFrame(),
+});
+/** The follow-a-bus view: the ride, the follow FAB's bus and a ride suspended by leaving its route (features/follow, step 2.4b). */
+const follow = new FollowController({
+  router,
+  frame: () => route,
+  ctl,
+  adapter,
+  nativeHost,
+  mapIntent,
+  get fleet() {
+    return fleet;
+  },
+  settings,
+  routeMap,
+  layoutModel,
+  coarsePointer: COARSE_POINTER,
+  get recenterMinMapPx() {
+    return ROUTE_RECENTER_MIN_MAP_PX;
+  },
+  catIndex: () => catIndex(),
+  uiLang: () => uiLang(),
+  announce,
+  currentNextBus,
+  interruptRouteEase,
+  updateRouteCaption,
+  updateRouteRecenter: () => updateRouteRecenter(),
+  cameraSnapshot,
+  detentOf,
+  progressOf,
+  journeyBottomPx,
+  routeSideSheetLeft,
+  rideAheadSource,
+  rideSearchActive: () => rideSearch.active(),
+  closeRideSearch: back => rideSearch.close(back),
+});
+/** Search while riding: the full-screen panel over the ride (features/follow/search-panel, step 2.4b). */
+const rideSearch = new RideSearchPanel({
+  riding: () => follow.riding,
+  get qi() {
+    return qi;
+  },
+  get res() {
+    return res;
+  },
+  buses: () => adapter.buses,
+  get searchCtl() {
+    return searchCtl;
+  },
+  fitResults: () => fitResults(),
+  syncBrowserBackArmed: () => syncBrowserBackArmed(),
+  announce,
+  uiLang: () => uiLang(),
 });
 
 /** Only touch a live region when its text really changes, so 10-second rerenders do not repeat it. */
@@ -1350,7 +1355,7 @@ async function boot() {
   });
   mapEvents.routeRelease.on(() => {
     ctl.schedule();
-    rideGestureEnd();
+    follow.gestureEnd();
   });
   const rememberFreeCamera = (c: Camera) => {
     try {
@@ -1363,10 +1368,10 @@ async function boot() {
   };
   const handleRouteMove = (c: Camera, userInitiated: boolean) => {
     if (router.nav.current.kind !== 'route') return;
-    if (ride) {
-      // The ride's own camera never reaches here (it is applied as a scene frame). A gesture is judged when it ends (rideGestureEnd) and
-      // must not write the pitched camera into the route frame, which keeps its top-down camera for when the ride ends.
-      if (userInitiated && !ride.paused) ride.touched = true;
+    if (follow.riding) {
+      // The ride's own camera never reaches here (it is applied as a scene frame). A gesture is judged when it ends (follow.gestureEnd)
+      // and must not write the pitched camera into the route frame, which keeps its top-down camera for when the ride ends.
+      follow.noteMove(userInitiated);
       return;
     }
     const current = cameraSnapshot(c);
@@ -1399,7 +1404,7 @@ async function boot() {
     if (router.mounted === 'route') {
       handleRouteMove(c, userInitiated);
       if (userInitiated) ctl.schedule();
-      rideGestureEnd();
+      follow.gestureEnd();
       return;
     }
     // After Close the adapter can still report stop-stylized movement until the map repaints.
@@ -1415,7 +1420,7 @@ async function boot() {
     if (router.mounted === 'route') {
       handleRouteMove(c, userInitiated);
       if (userInitiated) ctl.schedule();
-      rideGestureEnd();
+      follow.gestureEnd();
       return;
     }
     if (ctl.hasPlace) ctl.free = c;
@@ -1566,7 +1571,7 @@ function layout() {
   const sheet = layoutModel.configureSheet(router.mounted === 'route' ? 'route' : 'stop');
   if (adapter.map && router.mounted !== 'route') mapIntent.writeViewport({ topPadding: sheet.topPx });
   applyRouteMapPadding();
-  if (ride) ride.bandTop = rideBannerBottom();
+  follow.layoutChanged();
   ctl.schedule();
   if (router.mounted === 'stop' && place && catIndex()) {
     renderCards();
@@ -1727,11 +1732,11 @@ function syncCurrentFrame() {
         // be captured mid-animation when Back snapshots this frame. A user camera still wins immediately.
         // While riding the live camera is the ride's, and the sheet sits at the ride's peek: the frame keeps its own top-down camera and
         // the detent from before the ride.
-        const camera = ride ? f.camera : !ctl.hasPlace || f.follow === 'user' ? snapshotCamera() : f.camera;
+        const camera = follow.ride ? f.camera : !ctl.hasPlace || f.follow === 'user' ? snapshotCamera() : f.camera;
         return {
           ...f,
           camera,
-          detent: ride ? ride.detent : detentOf(ctl.p),
+          detent: follow.ride ? follow.ride.detent : detentOf(ctl.p),
           listScrollTop: routeList.liveScroll() ?? f.listScrollTop,
           focusKey: routeFocusIntent(focusKeyIn($('route-sheet')), f.focusKey),
         };
@@ -2240,7 +2245,7 @@ function applyStopFrame(frame: StopFrame, reason: 'navigate' | 'back' | 'close' 
     }, 0);
 }
 function applyMapFrame(frame: MapFrame, reason: 'navigate' | 'back' | 'close' | 'refresh', leftSide: string | null) {
-  followSuspend = NO_SUSPEND; // on the map, the route a ride was suspended on is no longer one Back away
+  follow.suspended = NO_SUSPEND; // on the map, the route a ride was suspended on is no longer one Back away
   // Back from a stop: the zero-state sheet ranks around the side left, as Close does (Close sets it itself, before its movement). The
   // router bumped the epoch, and the stop captured its side before it was released.
   const leftByBack = reason === 'back' && router.mounted === 'stop' && leftSide ? catIndex().locations[leftSide] : null;
@@ -2348,8 +2353,8 @@ function applyNavigationFrame(
 /** Back reverses exactly one meaningful destination transition (‹ chip, Esc, Android/browser Back). */
 function goBack() {
   if (document.querySelector('dialog[open]')) return; // a modal dialog (favorites, about) consumes its own Back/Escape
-  if (ride) {
-    endRide(true); // Back leaves the ride first: the one transition the user made
+  if (follow.riding) {
+    follow.end(true); // Back leaves the ride first: the one transition the user made
     return;
   }
   if (route && routeSync(route, { kind: 'back' }).cameraCmd?.kind === 'cancel') {
@@ -2398,7 +2403,7 @@ function reopenSearchOverlay(frame: SearchFrame) {
 /** A high-level stop opening (map tap, home, search result, route row). It records the previous destination. */
 function selectPlace(id: string, locId?: string) {
   reportWindow(`open ${placeOf(id)?.name ?? id}`, 700); // perf builds: what the opening's frames went on (its 520 ms settle, not a close after it)
-  if (ride) suspendRide(); // before ctl.free is read below: the stop's Close-to-map camera must not be the pitched ride camera
+  if (follow.riding) follow.suspend(); // before ctl.free is read below: the stop's Close-to-map camera must not be the pitched ride camera
   mapCard?.close();
   const p = placeOf(id);
   if (!p) return;
@@ -2707,8 +2712,8 @@ function updateRouteCaption(p: number) {
   // keeps the map column visible at full, so the approximation caption stays there too.
   const approximate = adapter.hasApproximateRouteGeometry() && tr(uiLang(), '部分路線為近似示意', 'Some route segments are approximate');
   const show = router.mounted === 'route' && drawable && (routeCamera.partial || (!!approximate && (p > -0.995 || routeSideLandscape())));
-  caption.hidden = !show || !!ride; // the ride view carries no standing notes
-  if (!show || ride) return;
+  caption.hidden = !show || follow.riding; // the ride view carries no standing notes
+  if (!show || follow.riding) return;
   setText(caption, [approximate, routeCamera.partial && partialFrameText()].filter(Boolean).join(' · '));
   caption.style.bottom = `${Math.round(drawerHeight(p, layoutModel.sizes()) + journeyBottomPx() + 12)}px`;
   // In the short-landscape side-sheet layout the caption stays in the map column, clear of the recenter button.
@@ -2731,12 +2736,12 @@ function updateRouteRecenter(p = ctl.p) {
           !!shownNextBusText)));
   // A (nearly) full sheet leaves no map worth recentering.
   button.hidden =
-    !!ride ||
+    follow.riding ||
     router.mounted !== 'route' ||
     !away ||
     !adapter.hasDrawableRoute() ||
     innerHeight - journeyBottomPx() - height < ROUTE_RECENTER_MIN_MAP_PX;
-  placeRideFab(height, side, !button.hidden);
+  follow.placeFab(height, side, !button.hidden);
   if (button.hidden) return;
   const label = tr(uiLang(), '回到下一班公車', 'Recenter on the next bus');
   button.setAttribute('aria-label', label);
@@ -2755,7 +2760,7 @@ function updateRouteRecenter(p = ctl.p) {
 }
 /** Remove every route-only map artifact before a direct map/stop/search destination swap. */
 function clearRouteMapChrome() {
-  suspendRide();
+  follow.suspend();
   routeScreen.cardMotionEpoch = null;
   routeCamera.forgetFit();
   shownNextBusText = '';
@@ -2995,7 +3000,7 @@ function keypadContext(): KeypadContext {
 /** Minutes on foot to a search hit from where the search session opened (never while riding: that fix is the moving bus). */
 function searchWalkMinutes(h: SearchHit): number | null {
   const at = keypad.ctx.at;
-  if (!at || ride) return null;
+  if (!at || follow.riding) return null;
   if (h.kind === 'route') {
     let best: number | undefined;
     for (const id of h.routeIds) {
@@ -3215,7 +3220,7 @@ function chooseHit(h: SearchHit) {
   if (h.kind === 'route' && document.activeElement === qi) qi.blur(); // the full-screen panel goes too: search is no longer in use
   // a result picked while riding suspends the ride, back on the route camera (Back then returns to the route and, if the same bus is still
   // the next one to the stop, to the ride; a route result opens another route, which ends it)
-  if (ride) suspendRide();
+  if (follow.riding) follow.suspend();
   if (h.kind === 'route') {
     routeScreen.open(h.routeId, undefined, { source: 'search', badge: { name: h.routeName, nameEn: h.routeNameEn } });
     return;
@@ -3356,132 +3361,13 @@ function routeNextBusText(frame: RouteFrame) {
   const next = currentNextBus(frame)?.next;
   return next ? nextBusText(next, uiLang()) : '';
 }
-/** Highlight the next bus to the selected stop and say how far off it is. */
+/** Highlight the next bus to the selected stop and say how far off it is (features/follow; it also decides a suspended ride's resume). */
 function refreshRouteBusHighlight() {
-  const layer = adapter.buses;
-  if (!layer || router.mounted !== 'route' || !route || !fleet.ready) {
-    fleet.wantStopEvents(null, false);
-    return;
-  }
-  const pattern = `${route.routeId}:${route.direction}` as const;
-  const along = route.selectedOccurrence === null ? undefined : fleet.shapeFor(pattern)?.stopS[route.selectedOccurrence];
-  const stopS = along !== undefined && Number.isFinite(along) ? along : undefined;
-  layer.showDirection(pattern, stopS);
-  const result = currentNextBus(route),
-    found = result?.next;
-  // Stop events only while a bus is near the selected stop (not while riding: the ride follows its own bus).
-  fleet.wantStopEvents(route.routeId.split(':', 1)[0] as BusSource, !ride && wantsStopEvents(result));
-  updateRideFab(found?.vehicle);
-  if (followSuspend.kind === 'armed' && !ride) {
-    // back on a suspended ride's route: the first bus named next decides, and only the same bus resumes it
-    const v = resumeVerdict(followSuspend, {
-      next: found?.vehicle,
-      drawn: !!layer.displayPosition(followSuspend.memo.vehicle),
-      now: performance.now(),
-    });
-    followSuspend = v.state;
-    if (v.resume && startRide(v.resume)) return; // startRide refreshes this highlight for the ride
-  }
-  // While riding, the followed bus is the focused one, whichever bus is next to the selected stop.
-  const next = ride ? { vehicle: ride.vehicle, reason: found?.vehicle === ride.vehicle ? found.reason : 'approaching' } : found;
-  // The approach path follows this direction's shape; a bus still on the earlier leg is not on it.
-  const shape = next?.reason === 'approaching' ? fleet.shapeFor(pattern) : null;
-  // Stops along the approach, to redraw over the path; the pills' own stops have dots of their own.
-  const named = new Set(adapter.routePillLids());
-  const marks = shape
-    ? (catIndex().sequences[pattern] ?? []).flatMap((visit, i) => {
-        const s = shape.stopS[i],
-          at = visit.locationId ? catIndex().locations[visit.locationId] : undefined;
-        return at && s !== undefined && Number.isFinite(s) && !named.has(visit.locationId!) ? [{ s, lon: at.lon, lat: at.lat }] : [];
-      })
-    : [];
-  layer.focusVehicle(
-    next?.vehicle,
-    shape && stopS !== undefined ? { shape, stopS, marks, colour: routeMap.routeDirectionColour(route.direction) } : undefined,
-    found && !ride ? nextBusText(found, uiLang()) : '',
-  );
+  follow.highlight();
 }
 
-// ---- follow-a-bus view: in route mode Smart Follow frames upcoming stops and bends.
-// The bus layer calls `rideStep` once per ride step with the bus as it is about to draw it, so the camera and the bus come from one tick.
-// Ride state is module-level for the prototype (not `RouteFrame.ride`): the FAB adds no history, and Back leaves the ride first.
-interface RideState {
-  vehicle: VehicleKey;
-  routeId: string;
-  direction: Direction;
-  /**
-   * The flight onto the bus: when it started, from which camera, from which top padding (null: already at the ride padding), and how long
-   * it takes (the entry flight, or the shorter return after a look around).
-   */
-  flight: { at: number; from: Camera; fromTop: number | null; ms: number };
-  /** A user gesture moved the camera since the last gesture end (see rideGestureEnd). */
-  touched: boolean;
-  /** Looking around: the view holds where the user left it until this time (performance.now ms), then flies back. 0: not looking. */
-  lookUntil: number;
-  /** The last camera actually applied; steps too small to see are skipped against it. */
-  applied: Camera | null;
-  lastStep: number;
-  paused: boolean;
-  zoomOffset: number;
-  /** The sheet's detent before the ride, restored when it ends. */
-  detent: Detent;
-  lastBus: DrawnBus | null;
-  /** The route smoothed for display (the followed bus is pinned to it), with its shape's local frame for lon/lat. */
-  path: SmoothPath | null;
-  frame: LocalFrame | null;
-  /** Where the highlighted road ahead was last drawn from (route metres). */
-  aheadFrom: number;
-  /** The ride's line is the whole route, muted: the bus is off its route (or its progress is unknown), so there is no road "ahead". */
-  aheadMuted: boolean;
-  /** Top of the map band the bus is placed in: under the banner, which replaces the search bar while riding. */
-  bandTop: number;
-  /** Stop names of this direction, in the shape's stop order. */
-  names: string[];
-  /** The next stop the banner last named from the bus's progress (-2: none yet; the first one is not announced). */
-  nextIndex: number;
-  /** The first stop known to be still ahead of the bus (see `RideBannerInput.aheadFrom`). */
-  stopAhead: number;
-  /** The bus was last seen off its route and has not been back on it since (`rideOffRouteVerdict`). */
-  offRoute: boolean;
-  bannerKey: string;
-  bannerAt: number;
-  /** Everything the ride turns down in low-power mode (core/ride-power.ts), fixed for the ride: ⋯ is hidden while riding. */
-  profile: RideProfile;
-  smart: {
-    route: SmartRoute | null;
-    scene: SmartScene | null;
-    next: SmartScene | null;
-    halfway?: number;
-    target: Camera | null;
-    viewport: SmartViewport | null;
-    zoomOffset: number;
-    reframe: boolean;
-    lastCut: number;
-    /** Native map: the leg the camera was last fitted to (null: none yet). */
-    leg: SmartLeg | null;
-  };
-}
-const RIDE_BANNER_MS = 250,
-  /** The highlighted road starts this far behind the bus (hidden under it); it is redrawn after the bus moves `profile.aheadStepM`. */
-  RIDE_AHEAD_BACK_M = 15,
-  /** Height of the banner with both lines. */
-  RIDE_BANNER_PX = 64,
-  /** The route overlay's own lines, hidden while riding: the ride's own line (the road ahead, or the whole route muted) replaces them. */
-  RIDE_HIDDEN_LAYERS = ['rt-casing', 'rt-line', 'rt-line-approx', 'rt-chev'];
-
-function rideBannerBottom(): number {
-  return Math.round($('ride-banner').getBoundingClientRect().top + RIDE_BANNER_PX + 8);
-}
-
-function rideBandTop(): number {
-  if (!ride) return ctl.routePadTop;
-  const target = ride.bandTop,
-    from = ride.flight.fromTop;
-  if (from === null) return target;
-  const k = ctl.reduced ? 1 : flightEase(performance.now() - ride.flight.at, ride.flight.ms);
-  if (k >= 1) ride.flight.fromTop = null;
-  return from + (target - from) * k;
-}
+// ---- follow-a-bus view: features/follow (step 2.4b) owns the ride, the follow FAB's bus and a ride suspended by leaving its route. Here:
+// the GL JS ride line's map layers, and the page's events wired to it.
 /**
  * The ride's line, as a map line under the 3D buildings (a canvas path would be drawn over them): the road ahead of the followed bus, or,
  * while the bus is off its route, the whole route muted (thin and faint, so it reads as where the bus is meant to go, not where it is).
@@ -3531,645 +3417,22 @@ function rideAheadSource(): GeoJSONSource | null {
   }
   return (m.getSource('ride-ahead') as GeoJSONSource | undefined) ?? null;
 }
-/** Draw the road ahead from `from` (route metres), or with `muted` the whole route faint; null clears the line. One `setData` each. */
-function drawRideAhead(from: number | null, muted = false) {
-  const r = ride;
-  if (nativeHost) {
-    if (!r || !r.path || !r.frame || from === null) {
-      noteRideAhead(null);
-      mapIntent.writeJourney({ ahead: { points: null } });
-      return;
-    }
-    const f = r.frame,
-      pts = r.path.between(muted ? 0 : from, r.path.length).map(p => [f.lon(p.x), f.lat(p.y)] as const);
-    r.aheadFrom = muted ? -Infinity : from;
-    r.aheadMuted = muted;
-    noteRideAhead(pts, muted);
-    mapIntent.writeJourney({ ahead: { points: pts.length > 1 ? pts : null, muted } });
-    return;
-  }
-  const src = rideAheadSource();
-  if (!src) return;
-  if (!r || !r.path || !r.frame || from === null) {
-    noteRideAhead(null);
-    src.setData({ type: 'FeatureCollection', features: [] });
-    return;
-  }
-  const f = r.frame,
-    pts = r.path.between(muted ? 0 : from, r.path.length).map(p => [f.lon(p.x), f.lat(p.y)]);
-  r.aheadFrom = muted ? -Infinity : from;
-  r.aheadMuted = muted;
-  noteRideAhead(pts as [number, number][], muted);
-  src.setData({
-    type: 'FeatureCollection',
-    features: pts.length > 1 ? [{ type: 'Feature', properties: { muted }, geometry: { type: 'LineString', coordinates: pts } }] : [],
-  });
-}
-/**
- * Keep the ride's line in step with the bus: the road ahead while its progress along the route is known, redrawn every RIDE_AHEAD_STEP_M;
- * the whole route muted while it is off route. A switch either way is one redraw of the same source, so a bus that flips between the two
- * from one fix to the next never leaves a frame without a line.
- */
-function syncRideLine(r: RideState, bus: DrawnBus) {
-  if (!r.path || !r.frame) return; // no shape to draw (the line stays empty)
-  const s = rideProgressS(bus);
-  if (s === null) {
-    if (!r.aheadMuted) drawRideAhead(0, true);
-  } else if (r.aheadMuted || Math.abs(s - RIDE_AHEAD_BACK_M - r.aheadFrom) >= r.profile.aheadStepM) drawRideAhead(s - RIDE_AHEAD_BACK_M);
-}
-function setRideChrome(on: boolean) {
-  const m = adapter.map;
-  adapter.hideLayers(RIDE_HIDDEN_LAYERS, on);
-  document.body.classList.toggle('riding', on); // hides the route sheet's notes, the search bar, ⋯ and the compass (style.css)
-  closeRideSearch(false); // a ride ending under the search panel takes the panel (and the map's inert) with it
-  $('ride-search').hidden = !on;
-  // the signals are placed along the path the bus is pinned to, so they sit on the same road as the highlighted line
-  const r = ride;
-  adapter.signals?.setRide(on, on && r?.path && r.frame ? { anchor: new RouteAnchor(r.path), frame: r.frame } : null);
-  // pinch and wheel zoom around the camera's centre while riding (the bus), so a zoom alone never moves the bus off its place; a handler
-  // the adapter has switched off (a non-interactive mode) stays off
-  for (const h of [m.scrollZoom, m.touchZoomRotate]) {
-    if (!h.isEnabled()) continue;
-    h.disable();
-    h.enable(on ? { around: 'center' } : undefined);
-  }
-  if (on) {
-    m.dragRotate.disable();
-    m.touchZoomRotate.disableRotation();
-  } else {
-    m.dragRotate.enable();
-    m.touchZoomRotate.enableRotation();
-  }
-}
-/** Follow the FAB's bus. `resume`: a suspended ride coming back (features/follow), with its zoom and its pre-follow detent. */
-function startRide(resume?: FollowMemo): boolean {
-  const layer = adapter.buses;
-  if (!layer || ride || router.mounted !== 'route' || !route || !rideFabVehicle || !catIndex()) return false;
-  const detail = buildRouteDetail(catIndex(), route.routeId, uiLang());
-  if (!detail) return false;
-  followSuspend = NO_SUSPEND; // a new follow replaces a suspended one
-  interruptRouteEase();
-  adapter.stopRouteMotion();
-  const now = performance.now(),
-    shape = fleet.shapeFor(`${route.routeId}:${route.direction}`),
-    path = shape ? new SmoothPath(shape) : null,
-    prefs = settings.get(),
-    profile = rideProfile(prefs.lowPowerRide);
-  ride = {
-    vehicle: rideFabVehicle,
-    routeId: route.routeId,
-    direction: route.direction,
-    flight: { at: now, from: adapter.camera(), fromTop: ctl.routePadTop, ms: RIDE.flightMs },
-    touched: false,
-    lookUntil: 0,
-    applied: null,
-    lastStep: now,
-    paused: false,
-    zoomOffset: resume?.zoomOffset ?? 0,
-    detent: resume?.detent ?? detentOf(ctl.p),
-    lastBus: null,
-    path,
-    frame: shape?.frame ?? null,
-    aheadFrom: -Infinity,
-    aheadMuted: false,
-    bandTop: ctl.routePadTop,
-    names: detail.directions[route.direction].stops.map(s => s.name),
-    nextIndex: -2,
-    stopAhead: route.selectedOccurrence ?? 0, // the follow button is offered for the bus the next-bus logic places before this stop
-    offRoute: false,
-    bannerKey: '',
-    bannerAt: -Infinity,
-    profile,
-    smart: {
-      route:
-        shape && path
-          ? {
-              length: path.length,
-              stops: Array.from(shape.stopS),
-              point: s => {
-                const { x, y } = path.pointAt(s);
-                return [shape.frame.lon(x), shape.frame.lat(y)];
-              },
-            }
-          : null,
-      scene: null,
-      next: null,
-      leg: null,
-      target: null,
-      viewport: null,
-      zoomOffset: 0,
-      reframe: false,
-      lastCut: -Infinity,
-    },
-  };
-  // the profile's map side first: a new pixel ratio resizes the map, which must not land mid-flight
-  applyRideProfile(ride.profile);
-  ctl.ride = { top: rideBandTop };
-  layer.onRideFrame = rideStep;
-  layer.setRide(ride.vehicle);
-  // native: the backend reports whether the bus is in the band (gesture verdict: 16 pt, recovery: 28 pt), so the ride never projects in JS
-  mapIntent.writeJourney({ watches: { vehicle: ride.vehicle, marginsPt: RIDE_WATCH_MARGINS } });
-  setRideChrome(true);
-  if (ctl.p < 0.98) ctl.settle(1, 300); // the sheet drops to peek: the map is the view now
-  const banner = $('ride-banner');
-  banner.hidden = false;
-  // the band starts under a two-line banner, so a banner that grows by a line never moves the bus
-  ride.bandTop = rideBannerBottom();
-  updateRouteCaption(ctl.p);
-  refreshRouteBusHighlight();
-  updateRouteRecenter();
-  if (resume) announce(tr(uiLang(), `回到跟車視角：${detail.name}`, `Back to following: ${detail.name}`));
-  else announce(tr(uiLang(), '跟車視角：正在跟隨這班公車', 'Following this bus'));
-  return true;
-}
-/** Apply a ride's profile (null: the ride ended) to the map, the bus layer and the app camera's settle time. */
-function applyRideProfile(p: RideProfile | null) {
-  const normal = rideProfile(false);
-  mapIntent.writeJourney({ profile: p });
-  adapter.buses?.setRideProfile(p ?? normal);
-  // a low-power ride steps every 66 ms: the app camera must not "settle" between two steps (each settle re-places the stop labels)
-  adapter.appCamera.settleMs = p ? rideSettleMs(p, COARSE_POINTER, SETTLE_MS) : SETTLE_MS;
-}
-function pauseRide() {
-  if (!ride) return;
-  applyFollow(ride, pauseFollow());
-  ride.bannerKey = '';
-  updateRideBanner(ride.lastBus);
-  updateRouteRecenter();
-}
-function resumeRide() {
-  if (!ride) return;
-  const cam = adapter.camera();
-  applyFollow(ride, resumeFollow(performance.now(), cam)); // the follow button always takes the ride back to its own zoom
-  ride.bannerKey = '';
-  updateRideBanner(ride.lastBus);
-  updateRouteRecenter();
-  adapter.buses?.kick(); // out of a low-power ride's idle sleep at once
-}
 // a touch, wheel or key on the route view before the resume is decided keeps the view the rider is using (Back's own tap or Escape lands
 // before the mount, while the memo is only held)
 for (const ev of ['pointerdown', 'wheel', 'keydown'])
-  document.addEventListener(ev, () => (followSuspend = suspendOnInput(followSuspend)), { capture: true, passive: true });
-/** Leave the route screen without ending the ride: torn down as `stopRide(false)`, remembered for Back. */
-function suspendRide() {
-  const r = ride;
-  if (!r) return;
-  stopRide(false);
-  followSuspend = suspendFollow(r);
-}
-/** End the ride for good: Back or the FAB (`restore`), another direction or route, closing to the map. */
-function endRide(restore: boolean) {
-  followSuspend = NO_SUSPEND;
-  stopRide(restore);
-}
-/**
- * End the ride. `restore`: ease back to the route frame's own (top-down) camera and the sheet's detent from before the ride. Without it
- * (the ride ends because the user is navigating somewhere) the camera snaps to the route camera at once, so whatever comes next (a
- * route frame snapshot, a stop's Close-to-map camera) never captures the pitched ride camera.
- */
-function stopRide(restore: boolean) {
-  const r = ride;
-  if (!r) return;
-  ride = null;
-  ctl.ride = null;
-  mapIntent.writeJourney({ watches: { vehicle: null } });
-  applyRideProfile(null);
-  const layer = adapter.buses;
-  if (layer) {
-    layer.setRide(null);
-    layer.onRideFrame = null;
-  }
-  drawRideAhead(null);
-  setRideChrome(false);
-  $('ride-banner').hidden = true;
-  if (router.mounted === 'route' && route) {
-    ctl.easeCameraFrom(cameraSnapshot(adapter.camera()), route.camera, restore ? routeMap.ROUTE_FIT_DURATION_MS : 0);
-    if (restore && r.detent !== 'peek') ctl.settle(progressOf(r.detent), 300);
-  }
-  updateRouteCaption(ctl.p);
-  refreshRouteBusHighlight();
-  updateRouteRecenter();
-  if (restore) announce(tr(uiLang(), '已結束跟車視角', 'Stopped following the bus'));
-}
-/**
- * Where the ride camera places the bus on screen, and the map band between the banner and the sheet (CSS px, map canvas).
- * @deprecated GL JS only (JS projection); native uses framing watches. Removed with the GL Smart Follow path in #241.
- */
-const rideBusPoint = (bus: DrawnBus | null) => (bus ? adapter.map.project([bus.displayLon, bus.displayLat]) : null);
-/**
- * A gesture on the map during a ride has ended (fingers up, inertia done): keep its zoom, then by where it left the bus keep following,
- * look around (hold, then fly back), or pause (RIDE.look). Pinch and wheel zoom around the bus, so a zoom alone keeps following.
- */
-function rideGestureEnd() {
-  const r = ride;
-  if (!r || !r.touched || r.paused || adapter.isRouteGestureActive()) return;
-  r.touched = false;
-  const cam = adapter.camera(),
-    now = performance.now();
-  // the scene controller still holds the last ride camera and re-applies it on release: hand it the user's camera instead, so a look
-  // around (or a pause) stays where the user left it
-  ctl.showRideCamera(cam);
-  const point = nativeHost ? null : rideBusPoint(r.lastBus);
-  const outOfBand = nativeHost ? nativeHost.rideBusInBand(16) === false : !!point && !inSmartBand(point, smartRideViewport(r), 16);
-  const g = gestureVerdict(cam, r.applied, outOfBand);
-  if (g === 'paused') {
-    pauseRide();
-    return;
-  }
-  // a gesture during the entry flight ends it where it is: the band's padding continues from where it was
-  applyFollow(r, gestureEnd(r, { camera: cam, now, verdict: g, padTop: () => adapter.map.getPadding().top ?? null }));
-  if (g === 'follow') {
-    updateRouteRecenter();
-    adapter.buses?.kick();
-    return;
-  }
-  restartRideLookRing();
-  updateRouteRecenter();
-  adapter.buses?.kick(); // the return flight starts now, not at a low-power ride's next idle poll
-}
-/**
- * Back to the bus, at the ride's own zoom: the follow FAB while the user has zoomed the ride or is looking around, or while a gesture (or a
- * flick's inertia) has moved the view and not yet been judged, so a tap on the button mid-flick returns to the bus instead of ending it.
- */
-function returnToRideBus() {
-  const r = ride;
-  if (!r) return;
-  r.touched = false; // first: a moveend from stopping must not judge the gesture
-  adapter.stopRouteGesture();
-  const cam = adapter.camera(),
-    now = performance.now();
-  ctl.showRideCamera(cam);
-  // back to the ride's own zoom too; during the entry flight the band's padding continues from where it is, as after a gesture
-  applyFollow(r, returnToBus(r, { camera: cam, now, padTop: () => adapter.map.getPadding().top ?? null }));
-  updateRouteRecenter();
-  adapter.buses?.kick();
-}
-/** The follow FAB's draining ring restarts with every look-around hold. */
-function restartRideLookRing() {
-  const b = $('ride-fab');
-  b.style.setProperty('--ride-look-ms', `${RIDE.look.holdMs}ms`);
-  b.classList.remove('looking');
-  void b.offsetWidth; // restart the CSS animation
-  b.classList.add('looking');
-}
-/** The followed bus on the smoothed path (off the route, or with no path, it stays where the predictor put it). */
-function pinRideBus(r: RideState, bus: DrawnBus): DrawnBus {
-  const s = rideProgressS(bus);
-  if (!r.path || !r.frame || s === null) return bus;
-  const p = r.path.pointAt(s);
-  return { ...bus, displayLon: r.frame.lon(p.x), displayLat: r.frame.lat(p.y), displayHeading: p.heading };
-}
-/** @deprecated GL JS only (reads the map's canvas, padding and field of view); removed with the GL Smart Follow path in #241. */
-function smartRideViewport(r: RideState): SmartViewport {
-  const map = adapter.map,
-    cv = map.getCanvas(),
-    padding = map.getPadding();
-  return {
-    w: cv.clientWidth,
-    h: cv.clientHeight,
-    top: r.bandTop,
-    bottom: padding.bottom ?? 0,
-    left: padding.left ?? 0,
-    right: padding.right ?? 0,
-    fov: map.getVerticalFieldOfView(), // the lens the map draws with: scenes are fitted for it
-  };
-}
+  document.addEventListener(ev, () => follow.noteInput(), { capture: true, passive: true });
 
-/**
- * The scene is chosen once; each flight aims at that same camera even as the bus moves.
- * @deprecated GL JS Smart Follow (JS projection, per-step flight). Native uses `nativeRideStep` (planSmartLeg + one native fit); #241
- * moves GL JS onto the same intents and deletes this, so Smart Follow has one camera policy again.
- */
-function smartRideCamera(r: RideState, bus: DrawnBus, now: number): Camera | null {
-  const smart = r.smart;
-  if (!styleWritable(adapter.map) || bus.quality === 'stale' || bus.liveAgeS > RIDE_STALE_S) return null;
-  const viewport = smartRideViewport(r);
-  if (viewport.w - viewport.left - viewport.right < 64 || viewport.h - viewport.top - viewport.bottom < 86) return null;
-  const s = rideProgressS(bus),
-    route = smart.route;
-  const point = adapter.map.project([bus.displayLon, bus.displayLat]);
-  const baseline = smart.viewport;
-  const resized =
-    !baseline ||
-    Math.abs(viewport.w - baseline.w) > 12 ||
-    Math.abs(viewport.h - baseline.h) > 12 ||
-    Math.abs(viewport.bottom - baseline.bottom) > 32 ||
-    Math.abs(viewport.top - baseline.top) > 12 ||
-    Math.abs(viewport.left - baseline.left) > 12 ||
-    Math.abs(viewport.right - baseline.right) > 12;
-  const flight = !!smart.target && now - r.flight.at < r.flight.ms && !smart.reframe;
-  const zoomChanged = r.zoomOffset !== smart.zoomOffset;
-  if (!flight || resized || zoomChanged) {
-    const current = smart.scene;
-    if (smart.halfway === undefined && smart.target && route && s !== null) {
-      smart.halfway = smartHalfway(route, s, smart.target, viewport);
-    }
-    const change = current && s !== null && route ? smartSceneChange(current, s, route.length, point, viewport, smart.halfway) : null;
-    const outOfView = !inSmartBand(point, viewport, 22);
-    const recover = now - smart.lastCut > 850;
-    const useRoute = route && s !== null && Number.isFinite(s);
-    const reframe =
-      !smart.target ||
-      smart.reframe ||
-      resized ||
-      zoomChanged ||
-      (useRoute
-        ? !current || change === 'advance' || change === 'halfway' || (change === 'recover' && recover)
-        : bus.quality === 'offRoute' && outOfView && recover);
-    if (reframe) {
-      let scene: SmartScene | null = null;
-      if (useRoute) {
-        const ready = change === 'advance' && !smart.reframe && !resized && !zoomChanged ? smart.next : null;
-        scene =
-          ready && s >= ready.from && s < ready.end - 10
-            ? ready
-            : planSmartScene(
-                route,
-                s,
-                viewport,
-                r.profile.pitch,
-                r.zoomOffset,
-                bus.displayHeading,
-                change === 'halfway' ? 'bus' : 'previous-stop',
-              );
-      }
-      const at: [number, number] = [bus.displayLon, bus.displayLat];
-      // off the route the bus is framed with the nearest stretch of it, so the muted route stays on screen (#186)
-      const target =
-        scene?.camera ??
-        (route && !useRoute && r.offRoute
-          ? smartOffRouteCamera(route, at, viewport, r.profile.pitch, r.zoomOffset, bus.displayHeading)
-          : null) ??
-        smartLocalCamera(at, bus.displayHeading, r.profile.pitch, r.zoomOffset);
-      if (
-        smart.target &&
-        !smart.reframe &&
-        !zoomChanged &&
-        !resized &&
-        !rideCameraMoved(smart.target, target, change === 'halfway' ? r.profile.minStep : { px: 12, turnDeg: 5 })
-      ) {
-        return smart.target;
-      }
-      const first = !smart.target;
-      smart.scene = scene;
-      smart.halfway = scene && route && s !== null ? smartHalfway(route, s, target, viewport) : undefined;
-      smart.next =
-        scene && route && scene.end < route.length - 1
-          ? planSmartScene(route, scene.end, viewport, r.profile.pitch, r.zoomOffset, bus.displayHeading, 'overlap')
-          : null;
-      smart.target = target;
-      smart.viewport = viewport;
-      smart.zoomOffset = r.zoomOffset;
-      smart.reframe = false;
-      smart.lastCut = now;
-      r.flight = {
-        at: now,
-        from: adapter.camera(),
-        fromTop: r.flight.fromTop === null ? null : (adapter.map.getPadding().top ?? 0),
-        ms: first ? RIDE.flightMs : 650,
-      };
-    }
-  }
-  return smart.target;
-}
-
-/** The native ride's off-route stretch: it refits every step while it has no leg, so the route is scanned only when the bus has moved. */
-const nativeOffRouteStretch = stretchCache();
-/** Framing-watch margins (pt) on the followed bus: the gesture verdict's and the recovery's (see rideGestureEnd, smartLegChange). */
-const RIDE_WATCH_MARGINS = [16, 28] as const;
-/**
- * Smart Follow on the native map (review P1): the leg is chosen from route geometry (`planSmartLeg`), the native renderer fits it in one
- * animated command, and whether the bus is still in the band comes from its framing watch. No JS projection, no per-step camera.
- */
-function nativeRideStep(host: NativeMapHost, r: RideState, bus: DrawnBus, now: number) {
-  const smart = r.smart,
-    route = smart.route,
-    s = rideProgressS(bus),
-    zoomChanged = r.zoomOffset !== smart.zoomOffset;
-  const inBand = host.rideBusInBand(28);
-  const change =
-    smart.leg && route && s !== null ? smartLegChange(smart.leg, s, route.length, inBand) : inBand === false ? 'recover' : null;
-  if (!nativeLegCut(smart, { zoomChanged, change, now })) return;
-  const leg = route && s !== null ? planSmartLeg(route, s, bus.displayHeading, change === 'halfway' ? 'bus' : 'previous-stop') : null;
-  const maxZoom = Math.min(RIDE.maxZoom, Math.max(RIDE.minZoom, RIDE.zoom + r.zoomOffset));
-  const first = !smart.leg && !smart.target;
-  // off the route (no leg) the nearest stretch of it is a preferred target, shed when it cannot fit with the bus (#186)
-  const stretch = !leg && route && r.offRoute ? nativeOffRouteStretch(route, [bus.displayLon, bus.displayLat]) : null;
-  const id = host.fitRide(
-    leg ? leg.points : [[bus.displayLon, bus.displayLat]],
-    {
-      bearingDeg: leg ? leg.bearingDeg : bus.displayHeading,
-      tilted: r.profile.pitch > 15,
-      zoomRange: { min: Math.max(RIDE.minZoom, maxZoom - 1.15), max: maxZoom },
-      marginPt: 58,
-      durationMs: ctl.reduced ? 0 : first ? RIDE.flightMs : 650,
-      preferred: stretch ?? undefined,
-    },
-    camera => {
-      if (ride !== r) return;
-      // the scene controller re-applies its own camera on the next sheet frame: hand it the fitted one
-      ctl.adoptCamera(camera);
-      // the camera the ride last set: a gesture is judged against it (a pinch in place keeps following at the new zoom)
-      r.applied = camera;
-    },
-  );
-  if (!id) return;
-  applyFollow(r, legCut(smart, leg, r.zoomOffset, now));
-}
-
-function rideStep(raw: DrawnBus | null): DrawnBus | null {
-  const r = ride;
-  if (!r) return null;
-  if (router.mounted !== 'route' || !route || route.routeId !== r.routeId || route.direction !== r.direction) {
-    suspendRide();
-    return null;
-  }
-  const now = performance.now(),
-    dt = now - r.lastStep,
-    bus = raw && pinRideBus(r, raw);
-  r.lastStep = now;
-  if (bus) r.lastBus = bus;
-  r.offRoute = rideOffRouteVerdict(r.offRoute, bus);
-  // Silent past its hide limit: the view pins the ridden bus, so it is still drawn, but it is treated as gone (renderer contract §7).
-  const gone = !bus || bus.liveAgeS > bus.hideAfterS;
-  // The banner's words change a few times a minute; recomputing them (with the next-bus lookup) every display frame cost more than the
-  // camera. A gone bus is reported at once.
-  if (gone || now - r.bannerAt >= RIDE_BANNER_MS) {
-    r.bannerAt = now;
-    updateRideBanner(bus);
-  }
-  if (bus && !gone) {
-    syncRideLine(r, bus);
-    // off route the stoplights stay as they were last placed: their junctions are along the route, not where the bus is
-    const s = rideProgressS(bus);
-    if (s !== null) adapter.signals?.setRideProgress(s);
-  } else if (r.path && !r.aheadMuted) drawRideAhead(0, true);
-  if (r.paused || !bus || gone || bus.fade <= 0) return bus; // a gone or re-placed bus: the camera holds where it is (a silent one stays drawn)
-  if (adapter.isRouteGestureActive()) {
-    // the user's hands are on the map: MapLibre owns the camera until the gesture ends; a flight's clock waits (a tap mid-flight must
-    // not make it jump ahead on release)
-    const held = holdFlight(r, now, dt); // only a running flight: a finished one must not restart from its start
-    if (held) applyFollow(r, held);
-    return bus;
-  }
-  if (r.lookUntil) {
-    // looking around: hold where the user left the view, unless the bus has drifted off screen; then fly back
-    const back = lookEnd(r, { now, camera: () => adapter.camera(), native: !!nativeHost });
-    if (!back) return bus;
-    applyFollow(r, back);
-    updateRouteRecenter();
-  }
-  if (nativeHost) {
-    nativeRideStep(nativeHost, r, bus, now);
-    return bus;
-  }
-  const cam = smartRideCamera(r, bus, now);
-  if (!cam) return bus;
-  const k = ctl.reduced ? 1 : flightEase(now - r.flight.at, r.flight.ms),
-    next = k < 1 ? blendCamera(r.flight.from, cam, k) : cam;
-  const steady = k >= 1 && r.flight.fromTop === null;
-  if (steady && !rideCameraMoved(r.applied, next, r.profile.minStep)) return bus;
-  r.applied = next;
-  ctl.showRideCamera(next);
-  adapter.buses?.noteRideMoved(); // the map moved under a bus that stays put on the canvas: not a still view, so no idle sleep
-  // Render the map now, with this camera: left to MapLibre's own next frame, the map would show the previous step's camera under a
-  // canvas already projected with this one, and through a turn the road would slide under the buses drawn on the canvas. MapLibre's own
-  // follow-up frame waits for the next step (renderNow).
-  adapter.renderNow(0);
-  return bus;
-}
-/**
- * The banner (`core/ride-banner.ts`): the next stop with a coarse distance, and below it the selected stop. Off the route it says so and
- * keeps the selected stop by name. The second line instead says when the ride is paused, or when the bus's GPS has gone quiet (the bus is
- * then frozen where it was last estimated). The view carries no standing notes: they crowded the map (decision 2026-11-26).
- */
-function updateRideBanner(bus: DrawnBus | null) {
-  const r = ride;
-  if (!r || !route) return;
-  const frame = route,
-    lang = uiLang();
-  const { title, sub, warn, next } = rideBanner({
-    lang,
-    bus,
-    last: r.lastBus,
-    shape: fleet.shapeFor(`${r.routeId}:${r.direction}`),
-    names: r.names,
-    selected: frame.selectedOccurrence,
-    offRoute: r.offRoute,
-    aheadFrom: r.stopAhead,
-    paused: r.paused,
-    nextBus: () => {
-      const n = currentNextBus(frame)?.next;
-      return n?.vehicle === r.vehicle ? n : null;
-    },
-  });
-  if (next !== null) r.stopAhead = next;
-  if (next !== null && next !== r.nextIndex) {
-    if (r.nextIndex !== -2 && next < r.names.length && !rideSearchActive())
-      announce(tr(lang, `下一站：${r.names[next]}`, `Next stop: ${r.names[next]}`));
-    r.nextIndex = next;
-  }
-  const key = `${title}|${sub}|${warn}`;
-  if (key === r.bannerKey) return;
-  r.bannerKey = key;
-  setText($('ride-title'), title);
-  const subEl = $('ride-sub');
-  setText(subEl, sub);
-  subEl.hidden = !sub;
-  subEl.classList.toggle('warn', warn);
-}
-/** The follow FAB: shown in route mode while a bus is highlighted (or a ride is on). It stacks above the ◎ button and the recenter button,
- *  the way the recenter button stacks above ◎ (see updateRouteRecenter). */
-function placeRideFab(sheetHeight: number, side: boolean, recenterShown: boolean) {
-  const b = $<HTMLButtonElement>('ride-fab');
-  const show =
-    router.mounted === 'route' &&
-    !!route &&
-    (!!ride || !!rideFabVehicle) &&
-    innerHeight - journeyBottomPx() - sheetHeight >= ROUTE_RECENTER_MIN_MAP_PX;
-  b.hidden = !show;
-  if (!show) return;
-  const on = !!ride && !ride.paused,
-    looking = !!ride?.lookUntil,
-    back = !!ride && !ride.paused && (looking || rideZoomed(ride.zoomOffset)),
-    lang = uiLang();
-  b.setAttribute('aria-pressed', String(!!ride));
-  b.classList.toggle('on', on);
-  b.classList.toggle('paused', !!ride?.paused);
-  if (!looking) b.classList.remove('looking'); // restartRideLookRing adds it, so each hold restarts the ring
-  b.classList.toggle('back', back && !looking); // zoomed: a tap returns to the bus, not the end of the ride
-  const label = !ride
-    ? tr(lang, '跟車視角', 'Follow this bus')
-    : back
-      ? tr(lang, '回到公車', 'Back to the bus')
-      : ride.paused
-        ? tr(lang, '繼續跟車', 'Resume following')
-        : tr(lang, '結束跟車視角', 'Stop following');
-  b.setAttribute('aria-label', label);
-  b.title = label;
-  const lift = recenterShown ? 58 : 0;
-  if (side) {
-    b.style.bottom = `calc(${12 + lift}px + env(safe-area-inset-bottom))`;
-    b.style.right = `${innerWidth - routeSideSheetLeft() + 12}px`;
-    return;
-  }
-  const fabsShown =
-      1 -
-      Math.min(
-        1,
-        Math.max(0, (sheetHeight - layoutModel.sheet.peekPx) / Math.max(1, layoutModel.sheet.sheetPx - layoutModel.sheet.peekPx)),
-      ),
-    onSheet = sheetHeight + journeyBottomPx() + 14,
-    aboveFabs = fabsShown > 0 ? innerHeight - $('fabs').getBoundingClientRect().top + 10 : onSheet;
-  b.style.bottom = `${Math.round(onSheet + fabsShown * Math.max(0, aboveFabs - onSheet) + lift)}px`;
-  b.style.right = '';
-}
-/** The route view's highlighted bus changed: the FAB follows it (a running ride keeps its own bus). */
-function updateRideFab(vehicle: VehicleKey | undefined) {
-  if (vehicle === rideFabVehicle) return;
-  rideFabVehicle = vehicle;
-  updateRouteRecenter();
-}
-// ---- search while riding: 🔍 opens an opaque full-screen panel over the ride (style.css `body.riding.ride-search`). The ride goes on
-// underneath, paused or not, so Cancel has nothing to restore; picking a result ends the ride. The panel is not a history frame: Back,
-// Escape and Cancel close it before anything else.
+// ---- search while riding: 🔍 opens an opaque full-screen panel over the ride (features/follow/search-panel, step 2.4b). The panel is not
+// a history frame: Back, Escape and Cancel close it before anything else.
 function rideSearchActive() {
-  return !!ride && document.body.classList.contains('ride-search');
+  return rideSearch.active();
 }
-function openRideSearch() {
-  if (!ride) return;
-  document.body.classList.add('ride-search');
-  $('map').inert = true;
-  $('sheet').inert = true;
-  adapter.buses?.setRideCovered(true);
-  qi.focus(); // synchronously, inside the tap: iOS raises the keyboard only then
-  fitRideSearchResults();
-  syncBrowserBackArmed();
-  announce(tr(uiLang(), '搜尋站牌或路線，跟車仍在進行', 'Search stops or routes. Still following the bus.'));
-}
-/** Leave the panel. `back`: a cancel, which clears the query and returns focus to 🔍; otherwise (a result picked) only the panel goes. */
 function closeRideSearch(back = true) {
-  if (!document.body.classList.contains('ride-search')) return;
-  document.body.classList.remove('ride-search');
-  $('map').inert = false;
-  $('sheet').inert = false;
-  adapter.buses?.setRideCovered(false);
-  res.style.maxHeight = '';
-  if (!back) return;
-  searchCtl.closeTransient();
-  qi.value = '';
-  if (!ride) return;
-  $('ride-search').focus({ preventScroll: true });
-  const title = $('ride-title').textContent ?? '';
-  announce(tr(uiLang(), `回到跟車視角：${title}`, `Back to following: ${title}`));
-}
-/** iOS overlays the keyboard without resizing the layout: keep the result list inside the visible part of the screen. */
-function fitRideSearchResults() {
-  if (rideSearchActive()) fitResults();
+  rideSearch.close(back);
 }
 window.visualViewport?.addEventListener('resize', fitResults);
 window.visualViewport?.addEventListener('scroll', fitResults);
-$('ride-search').addEventListener('click', openRideSearch);
+$('ride-search').addEventListener('click', () => rideSearch.open());
 $('ride-search-cancel').addEventListener('click', () => closeRideSearch());
 // Done on the iOS keyboard bar: with text the keyboard drops and the results stay; with none it is a cancel.
 qi.addEventListener('blur', e => {
@@ -4184,13 +3447,7 @@ res.addEventListener(
   },
   { passive: true },
 );
-$('ride-fab').addEventListener('click', () => {
-  if (!ride) startRide();
-  else if (!ride.paused && (ride.lookUntil || ride.touched || rideZoomed(ride.zoomOffset)))
-    returnToRideBus(); // zoomed or looking around: back to the bus at the ride's zoom, never the end of the ride
-  else if (ride.paused) resumeRide();
-  else endRide(true);
-});
+$('ride-fab').addEventListener('click', () => follow.fabTap());
 
 /** The camera an arrival entry wants now: the stop with its next bus, or the whole route while there is none to show. */
 function arrivalCameraPlan(frame: RouteFrame, detail: RouteDetail, detent: Detent) {
@@ -4926,8 +4183,8 @@ const reportSheet =
               platform,
               bundle_version: __APP_VERSION__,
               renderer: nativeHost ? (platform === 'ios' ? 'ios_native' : 'android_native') : 'gl_js',
-              route_id: entry === 'bus' ? ride?.routeId : frame?.routeId,
-              direction: entry === 'bus' ? ride?.direction : frame?.direction,
+              route_id: entry === 'bus' ? follow.ride?.routeId : frame?.routeId,
+              direction: entry === 'bus' ? follow.ride?.direction : frame?.direction,
               stop_id: entry === 'stop' ? (selLoc ?? undefined) : (frame?.selectedStopId ?? undefined),
             },
             arrival,
@@ -5422,7 +4679,7 @@ async function startPerfScenarios() {
             phaseExtras: async () => ({
               ...(await nativeHost.phaseExtras()),
               cdShown: adapter.signals?.takeCountdownsShown() ?? -1,
-              smart: ride ? 1 : 0,
+              smart: follow.riding ? 1 : 0,
             }),
             buses: 'on' as const,
           }
@@ -5433,12 +4690,12 @@ async function startPerfScenarios() {
       fleet: () => perfFleetFor(catIndex()).lines,
       selectPlace: id => selectPlace(id),
       openRoute: (id, dir, loc) => void routeScreen.open(id, dir, { contextLocationId: loc }),
-      rideReady: () => router.mounted === 'route' && !ride && !!(rideFabVehicle ?? perfRideCandidate()),
-      riding: () => !!ride,
+      rideReady: () => router.mounted === 'route' && !follow.riding && !!(follow.fabVehicle ?? perfRideCandidate()),
+      riding: () => follow.riding,
       startRide: () => {
-        const via = rideFabVehicle ? 'button' : 'nearest-approaching';
-        rideFabVehicle ??= perfRideCandidate();
-        startRide();
+        const via = follow.fabVehicle ? 'button' : 'nearest-approaching';
+        follow.fabVehicle ??= perfRideCandidate();
+        follow.start();
         return via;
       },
       closeToMap: closeEverythingToMap,
@@ -5455,7 +4712,7 @@ if (debugEnabled()) {
 }
 /** End a ride, close a route and close a stop: back to the bare map (the perf hooks and the diagnostics surface). */
 function closeEverythingToMap() {
-  endRide(false);
+  follow.end(false);
   if (router.mounted === 'route' || route) routeScreen.closeToMap();
   if (place) closePlace();
 }
@@ -5490,11 +4747,12 @@ if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1')
       openRouteDetail: (...a: Parameters<RouteScreenController['open']>) => routeScreen.open(...a),
       switchRouteDirection: (...a: Parameters<RouteScreenController['switchDirection']>) => routeScreen.switchDirection(...a),
       frameWholeRoute: () => routeCamera.frameWholeRoute(),
-      ride: () => ride,
-      /** The bus the follow FAB would follow now: the route view's highlighted next bus (updateRideFab). */
-      rideFabVehicle: () => rideFabVehicle,
-      startRide,
-      stopRide,
+      /** The follow-a-bus ride (features/follow's state, read in place: flows assert on its camera internals). */
+      ride: () => follow.ride,
+      /** The bus the follow FAB would follow now: the route view's highlighted next bus (FollowController.updateFab). */
+      rideFabVehicle: () => follow.fabVehicle,
+      startRide: () => follow.start(),
+      stopRide: (restore: boolean) => follow.stop(restore),
       clearRoute,
       back: goBack,
       closeRouteToMap: () => routeScreen.closeToMap(),
@@ -5603,8 +4861,11 @@ if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1')
           ? { routeId: route.routeId, direction: route.direction, truncated: routeCamera.truncated, partial: routeCamera.partial }
           : null,
       home: () => home.debugState(),
-      follow: () => (ride ? { routeId: ride.routeId, direction: ride.direction, paused: ride.paused } : null),
-      followSuspended: () => suspendSummary(followSuspend),
+      follow: () => {
+        const ride = follow.ride;
+        return ride ? { routeId: ride.routeId, direction: ride.direction, paused: ride.paused } : null;
+      },
+      followSuspended: () => suspendSummary(follow.suspended),
       view: () => viewHook,
       bridge: () => (adapter as { bridgeRecords?: () => unknown[] }).bridgeRecords?.() ?? [],
       lang: () => uiLang(),
