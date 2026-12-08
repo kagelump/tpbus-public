@@ -12,7 +12,7 @@ Deps. The two outside writes became calls: `noteMove(userInitiated)` (was `ride.
 (was `ride.bandTop` in `layout()`); other sections read `follow.riding` / `follow.ride`. The route view's bus highlight
 (`refreshRouteBusHighlight`, which decides a suspended ride's resume) moved too, as `highlight()`; `currentNextBus`, the caption, the
 recenter button and `clearRouteMapChrome` stay route code in main.ts and come in as callbacks. The GL JS ride line's MapLibre layers
-(`rideAheadSource`) stay in main.ts, as a callback. The route rows below were moved by steps 2.5a–2.5e. The tables record what was
+(`rideAheadSource`) stayed in main.ts, as a callback, until step 3.6b drew them from the ride-ahead channel (backends/gl-js/gl-scene.ts). The route rows below were moved by steps 2.5a–2.5e. The tables record what was
 measured before the moves.
 
 Measured on `main` at `0ccfc207` (2026-12-03). The section is `main.ts` lines 3587–5902, from `// ---- follow-a-bus view` to just before

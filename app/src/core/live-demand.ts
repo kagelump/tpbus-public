@@ -117,15 +117,16 @@ export interface GpsNeed {
 
 /**
  * The journey bar's plate (core/journey-vehicle): the city the ride reminder names (`journeyCity`: riding with no bus named yet, never
- * while waiting at the stop), if it has a feed and its branch-id map. services/fleet shares the map's poller when the map polls that city.
+ * while waiting at the stop), if it has a feed and its branch-id map; none before the index exists. services/fleet shares the map's poller when the map polls that city.
  */
 export function journeyGps(s: {
   journeyCity: string | null;
   feeds: readonly string[];
-  index: Pick<StaticIndex, 'sources' | 'routeIdByPath'>;
+  /** Null or undefined until the stop data has loaded: nothing is wanted before then (loading starts the journey's poll). */
+  index: Pick<StaticIndex, 'sources' | 'routeIdByPath'> | null | undefined;
 }): GpsNeed | null {
   const city = s.journeyCity;
-  if (!city || !s.feeds.includes(city) || missingPathSources(s.index).includes(city)) return null;
+  if (!city || !s.index || !s.feeds.includes(city) || missingPathSources(s.index).includes(city)) return null;
   return { city: city as City, purpose: 'journey', periodMs: GPS_POLL_MS.journey };
 }
 

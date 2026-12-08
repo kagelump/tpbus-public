@@ -533,6 +533,11 @@ export interface RendererCapabilities {
    * reference it cannot resolve (missing, or a different token) is rejected with `missingRouteShape`, and the line is sent again with points.
    */
   routeShapes: boolean;
+  /**
+   * The renderer draws the signal heads from its own signal data, not `SceneSnapshot.signals` (GL JS, until the signals move to the
+   * scene): a signal hit may name a head the scene does not carry. Absent: false.
+   */
+  ownSignalHeads?: boolean;
 }
 
 export interface RendererDiagnosticsSnapshot {

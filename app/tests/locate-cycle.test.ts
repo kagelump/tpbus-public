@@ -19,6 +19,10 @@ describe('locate cycle', () => {
     ['3d', { kind: 'mode', mode: 'centered', map3d: false, announce: ['已回到 2D 視角', 'Back to the 2D view'] }],
   ])('a tap in %s', (mode, want) => expect(locateTap(mode)).toEqual(want));
 
+  it.each<MapMode>(['free', 'centered', '3d'])('a tap in %s on an open route does the route action, not the 2D/3D switch', mode => {
+    expect(locateTap(mode, true)).toEqual({ kind: 'nearby' });
+  });
+
   it.each<[MapMode, boolean, MapMode]>([
     ['free', true, 'free'],
     ['centered', true, 'free'],

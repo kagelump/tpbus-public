@@ -50,6 +50,17 @@ export interface RenderedFeature {
   properties: Record<string, unknown>;
 }
 
+/** A style layer as the fake keeps it. */
+export interface FakeLayer {
+  id: string;
+  type: string;
+  source?: string;
+  paint?: Record<string, unknown>;
+  layout?: Record<string, unknown>;
+  filter?: unknown;
+  [k: string]: unknown;
+}
+
 export function fakeMapLibre(
   opts: {
     camera?: Camera;
@@ -68,8 +79,16 @@ export function fakeMapLibre(
   const container = document.createElement('div');
   const canvasContainer = document.createElement('div');
   container.appendChild(canvasContainer);
+  const canvas = document.createElement('canvas');
+  canvasContainer.appendChild(canvas);
   const sources = new Map<string, { data: unknown; setData(d: unknown): void }>();
   const features: RenderedFeature[] = [];
+  /** The style's layers (in order, with their paint and layout as last set), images, global state and feature states. */
+  const layers: FakeLayer[] = [];
+  const images = new Map<string, unknown>();
+  const globalState = new Map<string, unknown>();
+  const featureState = new Map<string, Record<string, unknown>>();
+  const layerAt = (id: string) => layers.findIndex(l => l.id === id);
   let sourceLoaded = true;
   // MapLibre clamps the zoom and pitch to the map's limits.
   const land = (t: Ev) => {
@@ -182,6 +201,18 @@ export function fakeMapLibre(
         north = -x * Math.sin(b) + y * Math.cos(b);
       return { lng: cam.center[0] + (east * mPerPt()) / (111_320 * cosLat()), lat: cam.center[1] + (north * mPerPt()) / 111_320 };
     },
+    getBounds: () => {
+      const corners = [
+        [0, 0],
+        [size.w, size.h],
+        [0, size.h],
+        [size.w, 0],
+      ].map(p => map.unproject(p as [number, number]));
+      const lons = corners.map(c => (Array.isArray(c) ? c[0] : (c as { lng: number }).lng)),
+        lats = corners.map(c => (Array.isArray(c) ? c[1] : (c as { lat: number }).lat));
+      const [w, e, s, n] = [Math.min(...lons), Math.max(...lons), Math.min(...lats), Math.max(...lats)];
+      return { getWest: () => w, getEast: () => e, getSouth: () => s, getNorth: () => n };
+    },
     getContainer: () => container,
     getCanvasContainer: () => canvasContainer,
     getSource: (id: string) => sources.get(id),
@@ -194,6 +225,50 @@ export function fakeMapLibre(
       };
       sources.set(id, s);
     },
+    removeSource: (id: string) => void sources.delete(id),
+    /** A loaded style takes writes (map-rebuild.ts `styleWritable`). */
+    style: { _loaded: true },
+    getStyle: () => ({ layers: layers.map(l => ({ ...l })), sources: Object.fromEntries(sources) }),
+    getLayersOrder: () => layers.map(l => l.id),
+    getLayer: (id: string) => layers[layerAt(id)],
+    addLayer: (spec: FakeLayer, before?: string) => {
+      const l = { ...spec, paint: { ...spec.paint }, layout: { ...spec.layout } };
+      const i = before ? layerAt(before) : -1;
+      if (i < 0) layers.push(l);
+      else layers.splice(i, 0, l);
+    },
+    removeLayer: (id: string) => void (layerAt(id) >= 0 && layers.splice(layerAt(id), 1)),
+    moveLayer: (id: string, before?: string) => {
+      const i = layerAt(id);
+      if (i < 0) return;
+      const [l] = layers.splice(i, 1);
+      const j = before ? layerAt(before) : -1;
+      if (j < 0) layers.push(l!);
+      else layers.splice(j, 0, l!);
+    },
+    setPaintProperty: (id: string, k: string, v: unknown) => void (layers[layerAt(id)] && (layers[layerAt(id)]!.paint![k] = v)),
+    getPaintProperty: (id: string, k: string) => layers[layerAt(id)]?.paint?.[k],
+    setLayoutProperty: (id: string, k: string, v: unknown) => void (layers[layerAt(id)] && (layers[layerAt(id)]!.layout![k] = v)),
+    getLayoutProperty: (id: string, k: string) => layers[layerAt(id)]?.layout?.[k],
+    setFilter: (id: string, f: unknown) => void (layers[layerAt(id)] && (layers[layerAt(id)]!.filter = f)),
+    setLayerZoomRange: () => {},
+    addImage: (id: string, img: unknown) => void images.set(id, img),
+    updateImage: (id: string, img: unknown) => void images.set(id, img),
+    hasImage: (id: string) => images.has(id),
+    removeImage: (id: string) => void images.delete(id),
+    setGlobalStateProperty: (k: string, v: unknown) => void globalState.set(k, v),
+    getGlobalState: () => Object.fromEntries(globalState),
+    setFeatureState: (f: { source: string; id: string | number }, st: Record<string, unknown>) =>
+      void featureState.set(`${f.source}/${f.id}`, { ...featureState.get(`${f.source}/${f.id}`), ...st }),
+    removeFeatureState: (f: { source: string; id?: string | number }) => {
+      for (const k of [...featureState.keys()]) if (k.startsWith(`${f.source}/${f.id ?? ''}`)) featureState.delete(k);
+    },
+    getCanvas: () => canvas,
+    getPixelRatio: () => 1,
+    setPixelRatio: () => {},
+    setSourceTileLodParams: () => {},
+    setMissingStyleImageResolver: () => {},
+    loaded: () => true,
     isSourceLoaded: () => sourceLoaded,
     isStyleLoaded: () => true,
     triggerRepaint: () => {},
@@ -213,6 +288,10 @@ export function fakeMapLibre(
     handlers,
     sources,
     features,
+    layers,
+    images,
+    globalState,
+    featureState,
     canvasContainer,
     listenerCount: (type: string) => listeners.get(type)?.size ?? 0,
     camera: () => cam,

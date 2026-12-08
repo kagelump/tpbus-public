@@ -168,3 +168,30 @@ describe('renderer-api helpers and golden parity fixtures', () => {
     }
   });
 });
+
+describe('FakeRenderer framing projection', () => {
+  it('turns with the bearing like the real map: at bearing 90 east is at the top of the band and north at its left', async () => {
+    const r = new FakeRenderer();
+    await r.initialize({ generation: 1, initialCamera: taipeiCamera, initialScene: emptyScene });
+    const [lon, lat] = taipeiCamera.center;
+    const east: [number, number] = [lon + 0.001, lat];
+    const north: [number, number] = [lon, lat + 0.001];
+    // bearing 0: east is right, north is up
+    expect(r.projectToBand(east).x).toBeGreaterThan(0);
+    expect(r.projectToBand(north).y).toBeLessThan(0);
+    r.requestCamera({
+      id: 'turn',
+      generation: 1,
+      contextEpoch: 1,
+      source: 'selection',
+      target: { kind: 'axes', axes: { ...taipeiCamera, bearingDeg: 90 } },
+      transition: { kind: 'instant' },
+    });
+    const e = r.projectToBand(east),
+      n = r.projectToBand(north);
+    expect(e.y).toBeLessThan(0);
+    expect(Math.abs(e.x)).toBeLessThan(1e-6 * Math.abs(e.y));
+    expect(n.x).toBeLessThan(0);
+    expect(Math.abs(n.y)).toBeLessThan(1e-6 * Math.abs(n.x));
+  });
+});

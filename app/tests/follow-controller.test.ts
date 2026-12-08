@@ -181,7 +181,6 @@ function harness(o: { native?: boolean; next?: VehicleKey | null } = {}) {
     progressOf: (d: Detent) => (d === 'peek' ? 1 : d === 'full' ? -1 : 0),
     journeyBottomPx: () => 0,
     routeSideSheetLeft: () => 0,
-    rideAheadSource: () => null,
     rideSearchActive: () => w.searchActive,
     closeRideSearch: (back: boolean) => w.calls.push(`closeRideSearch ${back}`),
   } as unknown as FollowDeps;

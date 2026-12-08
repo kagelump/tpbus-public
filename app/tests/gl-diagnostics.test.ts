@@ -6,12 +6,15 @@ import { glDiagnosticReads } from '../src/app/gl-diagnostics';
 import { MapAdapter } from '../src/backends/gl-js/map-adapter';
 import { SignalLayer } from '../src/backends/gl-js/signal-layer';
 import type { AppMap } from '../src/ui/map-api';
+import type { GlScene } from '../src/backends/gl-js/gl-scene';
+import { fakeGlScene } from './fixtures/fake-gl-scene';
 import { fakeMapLibre } from './fixtures/fake-maplibre';
 
 describe('glDiagnosticReads on a real MapAdapter', () => {
   it('cameraAnimating follows AppCamera, and scenePaint reads the adapter fields live', () => {
+    const fake = fakeMapLibre();
     const adapter = new MapAdapter();
-    (adapter as unknown as { attachDriver(m: AppMap): void }).attachDriver(fakeMapLibre().map);
+    (adapter as unknown as { attachDriver(m: AppMap): void }).attachDriver(fake.map);
     const reads = glDiagnosticReads(
       () => adapter,
       () => false,
@@ -19,23 +22,19 @@ describe('glDiagnosticReads on a real MapAdapter', () => {
     expect(reads.cameraAnimating()).toBe(false);
     adapter.appCamera.moved();
     expect(reads.cameraAnimating()).toBe(true);
-    // the layers are not built here: no paint yet, then the real fields once a stop layer exists
+    // the layers are not built here: no paint yet, then the real fields once the adapter's drawing (GlScene) exists
     expect(reads.scenePaint()).toBeNull();
-    const a = adapter as unknown as {
-      stops: unknown;
-      last: { stylized: number; labels: number };
-      buildingLayer: string;
-      labelLayers: string[];
-    };
-    a.stops = { markersV: 0.5 };
+    const a = adapter as unknown as { gl: GlScene; last: { stylized: number; labels: number } };
+    a.gl = fakeGlScene({}, fake).scene;
+    a.gl.stops.setMarkers(0);
     expect(reads.scenePaint()).toEqual({
       stylized: a.last.stylized,
       labels: a.last.labels,
-      markers: 0.5,
-      buildingLayer: a.buildingLayer,
-      labelLayers: a.labelLayers,
+      markers: 0,
+      buildingLayer: 'building-3d',
+      labelLayers: ['road-label'],
     });
-    expect(reads.scenePaint()!.labelLayers).toBe(a.labelLayers);
+    expect(reads.scenePaint()!.labelLayers).toBe(a.gl.labelLayers);
     expect(
       glDiagnosticReads(
         () => adapter,
