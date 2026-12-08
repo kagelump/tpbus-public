@@ -13,7 +13,12 @@ export interface NativeExperimentSwitches {
   labelsAvoidBusPaths(): 'off' | 'near' | 'all';
   setLabelsAvoidBusPaths(mode: 'off' | 'near' | 'all'): void;
 }
-export function mountDebug(host: HTMLElement, closeDialog: () => void, native: NativeExperimentSwitches) {
+/** A `?record` page's recording (src/app/dev-data.ts): what it holds so far, and a download of it. */
+export interface SessionRecording {
+  describe(): string;
+  save(): void;
+}
+export function mountDebug(host: HTMLElement, closeDialog: () => void, native: NativeExperimentSwitches, recording?: SessionRecording) {
   const root = document.createElement('div');
   root.id = 'dbg';
   const panel = document.createElement('div');
@@ -186,6 +191,24 @@ export function mountDebug(host: HTMLElement, closeDialog: () => void, native: N
     () => journeyAlert() === 'notification',
     on => setJourneyAlert(on ? 'notification' : 'auto'),
   );
+
+  if (recording) {
+    // `?record`: the feeds downloaded so far, as a session file for `?replay=` (put it in app/fixtures/sessions/).
+    section('Recorded session');
+    const what = document.createElement('p');
+    what.className = 'dbg-note';
+    const save = document.createElement('button');
+    save.id = 'dbg-save-session';
+    save.type = 'button';
+    save.className = 'dbg-action';
+    save.textContent = 'Save session';
+    save.addEventListener('click', () => {
+      what.textContent = recording.describe();
+      recording.save();
+    });
+    what.textContent = recording.describe();
+    host.append(what, save);
+  }
 
   section('Perf A/B flags');
   const note = document.createElement('p');

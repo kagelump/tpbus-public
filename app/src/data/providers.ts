@@ -22,7 +22,8 @@ export interface CombinedFeed {
  */
 export class TaipeiProvider implements TransitProvider {
   readonly id = 'taipei-open-data';
-  readonly simulated = false;
+  /** False on the live feeds; a recorded session's (`?replay=`, step 4.7) is simulated, and every result built from it says so. */
+  readonly simulated: boolean;
   readonly coverage = '臺北市、新北市';
   readonly attribution =
     '資料來源：臺北市政府資料開放平臺（臺北市公車動態資訊）、臺北市公車動態資訊中心所發布之新北市公車路線、站位與預估到站時間資料（新北市政府交通局）；非官方應用';
@@ -37,8 +38,8 @@ export class TaipeiProvider implements TransitProvider {
   constructor(feeds: TransitFeeds = liveFeeds()) {
     const tpe = feeds.get('tpe');
     if (!tpe) throw new Error('TaipeiProvider: the feeds have no Taipei source');
-    // Its results say simulated: false; sample, synthetic or replayed feeds must never be presented as live.
-    if (feeds.simulated) throw new Error('TaipeiProvider: simulated feeds would be presented as live');
+    // Sample, synthetic or replayed feeds are never presented as live: the results carry the registry's `simulated`.
+    this.simulated = feeds.simulated;
     this.tpe = tpe;
     this.ntpc = feeds.get('ntpc');
     this.tpeGate = new EtaGate(async () => {
@@ -123,7 +124,7 @@ export class TaipeiProvider implements TransitProvider {
       locationIds,
       f.tpe,
       this.id,
-      false,
+      this.simulated,
       undefined,
       f.ntpc,
       scope,

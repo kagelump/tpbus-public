@@ -25,6 +25,7 @@ The table is as of `e4b6ccf`. On `main` at `9d8606a`:
 | the worker message boundary | `e2e/worker-fixture.mjs` rewrites, fails, delays or drops replies |
 | the predictor's injected `Clock` | headless GPS replays |
 | `?fixture` | static data and ETAs only |
+| `?replay=` (step 4.7) | every feed (static, ETA, bus GPS, stop events) of a recorded session, on the session's clock |
 | `LocationTracker`'s `LocationProvider` | location tests |
 | `renderer-api`'s `FakeRenderer` | renderer conformance |
 
@@ -110,6 +111,12 @@ A replayable record of what the app received:
 **Replay.** `ReplayFeeds` answers each `fetch()` with the latest snapshot at or before `clock.now()`. The app still polls on its own cadence, so cadence bugs show up in a replay instead of being masked by a push-based player.
 
 **Speed.** The `VirtualClock` runs manually (tests), in real time, or at ×N (dev). `?replay=<name>&speed=10` runs the real UI against a session in the browser, for design review, bug reports and the Smart Follow and journey workshops.
+
+Step 4.7 landed this ([migration plan](migration-plan.md#phase-4-data-core-and-services)). What differs from the sketch above, for now:
+- **The format** is `sim/session.ts`: `tpsession/1`, `recordedAt` (ISO with its offset), `feeds` (`{ t, city, feed, receivedAt, body }`, `feed` one of `static`, `eta`, `gps`, `events`, so every feed of every source) and optional `failures` (`{ t, city, feed, kind: 'error' | 'timeout' | 'hang', message }`). `parseSession` checks a file and sorts it. Static data is recorded as the feeds' static download; there is no `static.seed` reference, `geo` versions or `device` track yet (the kernel, 4.8, and the journey, 5.4, add what their scenarios need).
+- **`ReplayFeeds`** (`sim/replay-feeds.ts`) answers each feed's `fetch()` with a copy of its latest download at or before the Clock (`startMs + t`), with the recorded `receivedAt`; the latest failure fails the same way until a later download; before the first download it rejects with `ReplayGapError`. `src/app/session-feeds.ts`'s `replayTransitFeeds` makes it the app's `TransitFeeds` (simulated: `TaipeiProvider` labels every result built from it simulated), and `recordingTransitFeeds` wraps live feeds with a `SessionRecorder`.
+- **In the browser** (`src/app/dev-data.ts`, dev and test builds only, loaded lazily behind `__FIXTURES__`): `?replay=<name>&speed=<n>` loads `app/fixtures/sessions/<name>.tpsession.json(.gz)` (git-ignored) and runs the data core in the page (`deferredWorkerHost` over an `InProcessWorker`, on an empty `MemoryKv`); the bus GPS and stop-event pollers read the same feeds. The page's clock is `src/app/replay-clock.ts`: `Date` from the session's start at ×`speed` (0.1–100), and `setTimeout`/`setInterval` shortened by the same factor, so the pollers keep their cadence on the session's time; frames and `performance.now()` stay real. `speed=manual` is not offered in the browser: a test steps a `VirtualClock` instead. `?record` runs the same in-page core on the live feeds with every download recorded (from the static download at launch); the Debug tab's Save session downloads it as `*.tpsession.json.gz`. Cutting sessions from the observatory archive is not done yet.
+- **Not yet replayable:** the geo bundles (`GeoBundles` fetches through `Deps` and could be answered from a session), the device's location, and the predictor's own model bundles.
 
 ### L4: e2e on a stable surface
 

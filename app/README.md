@@ -3,7 +3,8 @@
 Dabala! / 搭巴啦！: Capacitor 8 + MapLibre GL JS 6 + Vite/TypeScript, with iOS and Android shells. On iOS, MapLibre Native renders behind the typed `TPBusRenderer` contract (`NativeIOSRenderer` + decoupled `TransitOverlayView` + process-scoped `LocationService`), with zero `maplibre-gl` loaded on iOS; Android has an opt-in v1 native candidate behind the same host; shipping Android, web and `e2e/` use GL JS. The renderer owns the static transit data (North Star): iOS and the Android native candidate draw stops from a catalog in the app and route lines from the app's own road shapes, and more static data moves there over time ([contract §18](docs/renderer-contract.md#18-north-star-the-renderer-owns-static-transit-data-2026-11-30)). See the [renderer contract](docs/renderer-contract.md) for v1 and the [Android validation and rollout guide](docs/android-native-renderer.md) for the candidate. Product direction and hero CUJs: [../docs/product-north-star.md](../docs/product-north-star.md). Setup, workflow and test suites: [../CONTRIBUTING.md](../CONTRIBUTING.md). Data contracts and navigation model: [DESIGN.md](DESIGN.md).
 
 ```bash
-npm run dev                 # http://localhost:5180   (?fixture = simulated offline data, ?fixture=long = long-route fixture)
+npm run dev                 # http://localhost:5180   (?fixture = simulated offline data, ?fixture=long = long-route fixture,
+                            #  ?replay=<name>&speed=<n> = a recorded session, ?record = record one; fixtures/README.md)
 npm test                    # vitest
 npm run typecheck
 npm run e2e                 # browser flows in e2e/ (starts its own dev server)
@@ -53,7 +54,8 @@ src/
     settings/        the ⋯ menu's dialogs: Experiments, Map colours, About and the update-channel taps
   ports/           interfaces only: Clock, Scheduler, Presence, Http, KvStore, Assets, Log, City (refactor Phase 0)
   platform/        the live ports (Date and timers, visibility and online, fetch, IndexedDB and localStorage, public/ files, perf log)
-  sim/             the fakes (VirtualClock, FakePresence, FakeHttp, MemoryKv, FixtureAssets, MemoryLog): tests and dev wiring only
+  sim/             the fakes (VirtualClock, FakePresence, FakeHttp, MemoryKv, FixtureAssets, MemoryLog), recorded sessions
+                   (session.ts: the tpsession/1 format and SessionRecorder; replay-feeds.ts: ReplayFeeds): tests and dev wiring only
   services/        stateful, port-driven, no DOM: arrivals.ts (ETA watches), fleet.ts (live buses and the predictor), location.ts (the device fix),
                    geo-bundles.ts (one GeoBundles instance holds the public/geo bundles; a failure means "draw nothing"),
                    static-catalog.ts (the stop catalog: loading, ready or failed with Retry; a refresh waits as `latest` until the
@@ -63,7 +65,8 @@ src/
     worker.ts        Web Worker shim: one DataCore on the live ports, served through worker-protocol.ts
     data-core.ts     DataCore: the static index (the region's pack: active → previous → seed baseline; live refresh) and ETA arrivals, over ports;
                      in-process-worker.ts runs one in tests; pack-publisher.ts reads published packs (off until config.ts PACKS_BASE names a host)
-    transit-feeds.ts the feeds registry: each city's static and ETA downloads (live, ?fixture) and FEED_HOSTS, the blob URLs
+    transit-feeds.ts the feeds registry: each city's static, ETA, bus GPS and stop-event downloads (live, ?fixture, a recorded
+                     session through src/app/session-feeds.ts) and FEED_HOSTS, the blob URLs
     static-index.ts  pure index building from a source's tables (shared with scripts/build-seed.mjs)
     providers.ts     Taipei + New Taipei providers over the feeds; EtaGate per city
     taipei-parse.ts  shared parser (New Taipei is adapted to the Taipei raw types, ids namespaced 'ntpc:')
