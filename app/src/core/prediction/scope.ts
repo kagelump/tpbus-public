@@ -25,6 +25,11 @@ export function hideLimitS(fixes: readonly { t: number }[]): number {
   return Math.min(HIDE.maxS, Math.max(HIDE.minS, (HIDE.factor * longest) / 1000));
 }
 
+/** Now (device time `deviceNow`) on the clock of the source `vehicle` reports to, as the predictor's own queries judge its silence. */
+export function liveNowOf(p: Pick<ViewHost, 'rawFixes' | 'sourceAtDevice'>, vehicle: VehicleKey, deviceNow: number): number {
+  return p.sourceAtDevice(deviceNow, p.rawFixes(vehicle).at(-1)?.source);
+}
+
 /** Whether a bus whose newest report is at `newestFixT` is silent past its hide limit at source time `now`. */
 export function silentPastLimit(fixes: readonly { t: number }[], newestFixT: number, now: number): boolean {
   return now - newestFixT > hideLimitS(fixes) * 1000;
@@ -38,45 +43,55 @@ export class Scope {
     private p: ViewHost,
     readonly spec: ScopeSpec,
   ) {}
-  /** Whether `pr`'s bus is silent past its hide limit at source time `now` (the prediction's own time when omitted); the pinned bus never is. */
-  private silent(pr: Prediction, now: number | undefined): boolean {
-    return pr.vehicle !== this.pinned && silentPastLimit(this.p.rawFixes(pr.vehicle), pr.newestFixT, now ?? pr.t);
+  /**
+   * Whether `pr`'s bus is silent past its hide limit at device time `deviceNow`, on its own source's clock (the prediction's own time when
+   * omitted); the pinned bus never is.
+   */
+  private silent(pr: Prediction, deviceNow: number | undefined): boolean {
+    if (pr.vehicle === this.pinned) return false;
+    const now = deviceNow === undefined ? pr.t : liveNowOf(this.p, pr.vehicle, deviceNow);
+    return silentPastLimit(this.p.rawFixes(pr.vehicle), pr.newestFixT, now);
   }
   /**
-   * Current members at source time `t`, with a bus silent past its hide limit at source time `liveNow` (now, where `t` may lag it) left
+   * Current members at source time `t`, with a bus silent past its hide limit at device time `deviceNow` (now, where `t` may lag it) left
    * out. Entering needs a closer bus than staying does, so a bus on the boundary does not flicker.
    */
-  evaluate(t?: number, liveNow: number | undefined = t): ScopeMember[] {
-    const out = this.collect(t, liveNow);
-    // The pinned bus stays even when the predictor's own query left it out for its silence.
+  evaluate(t?: number, deviceNow?: number): ScopeMember[] {
+    const out = this.collect(t, deviceNow);
+    // The pinned (ridden) bus stays in every kind of scope, even when the query, its cap or its thresholds left it out.
     const pin = this.pinned;
-    if (pin && (this.spec.kind === 'route' || this.spec.kind === 'pattern') && !out.some(m => m.vehicle === pin)) {
+    if (pin && !out.some(m => m.vehicle === pin)) {
       const pr = this.p.predict(pin, t, { clampPast: true }),
         spec = this.spec;
-      if (pr?.pattern && (spec.kind === 'route' ? pr.pattern.startsWith(`${spec.routeId}:`) : pr.pattern === spec.pattern))
-        out.push({ vehicle: pin, locationId: '', approach: null });
+      const onIt =
+        spec.kind === 'route'
+          ? !!pr?.pattern?.startsWith(`${spec.routeId}:`)
+          : spec.kind === 'pattern'
+            ? pr?.pattern === spec.pattern
+            : !!pr;
+      if (onIt) out.push({ vehicle: pin, locationId: '', approach: null });
     }
     return out;
   }
-  private collect(t: number | undefined, liveNow: number | undefined): ScopeMember[] {
+  private collect(t: number | undefined, deviceNow: number | undefined): ScopeMember[] {
     if (this.spec.kind === 'route') {
       const { routeId } = this.spec;
       return [...this.p.routeBuses(`${routeId}:0`, t), ...this.p.routeBuses(`${routeId}:1`, t)]
-        .filter(pr => !this.silent(pr, liveNow))
+        .filter(pr => !this.silent(pr, deviceNow))
         .map(({ vehicle }) => ({ vehicle, locationId: '', approach: null }));
     }
     if (this.spec.kind === 'bbox') {
       // every route-matched bus inside the box (the caller pads it, so a bus fades out beyond the screen edge rather than at it)
       const out = this.p
         .busesInBBox(this.spec.bounds(), t, { limit: this.spec.limit?.() })
-        .filter(pr => !this.silent(pr, liveNow))
+        .filter(pr => !this.silent(pr, deviceNow))
         .map(pr => ({ vehicle: pr.vehicle, locationId: '' as const, approach: null }));
       return out;
     }
     if (this.spec.kind === 'pattern') {
       const out = this.p
         .busesOnPattern(this.spec.pattern, t)
-        .filter(pr => !this.silent(pr, liveNow))
+        .filter(pr => !this.silent(pr, deviceNow))
         .map(pr => ({ vehicle: pr.vehicle, locationId: '' as const, approach: null }));
       this.members = new Map(out.map(m => [m.vehicle, { loc: '' as const, strikes: 0 }]));
       return out;
@@ -98,7 +113,7 @@ export class Scope {
     for (const [vehicle, { loc, a }] of best) {
       const was = this.members.get(vehicle),
         pr = a.prediction;
-      const staleDead = this.silent(pr, liveNow),
+      const staleDead = this.silent(pr, deviceNow),
         passed = a.metresAway < -SCOPE.passedExitM;
       const inEnter = a.stopsAway <= SCOPE.enterStops && a.metresAway <= SCOPE.enterMetres && a.metresAway >= -SCOPE.passedExitM;
       const outExit = a.stopsAway > SCOPE.exitStops || a.metresAway > SCOPE.exitMetres;

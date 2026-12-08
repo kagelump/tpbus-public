@@ -113,3 +113,46 @@ describe('the View hides a silent bus at its hide limit', () => {
     expect(drawnAt(180 + 401)).toBeNull();
   });
 });
+
+describe('each bus is judged on its own source clock', () => {
+  it('a bus on a feed whose clock runs 40 s behind is not hidden 40 s early', () => {
+    const clock = new TestClock(T0);
+    const pr = createPredictor({ simEnabled: false, log: () => {} }).create({ clock, index: syntheticIndex() }) as ReferencePredictor;
+    // The Taipei clock (the playback reference) matches the device; New Taipei's runs 40 s behind it.
+    pr.ingest(batch([fix(T0, 200)], T0));
+    const lag = 40 * S;
+    pr.ingest({
+      source: 'ntpc',
+      publishedAt: T0 - lag,
+      receivedAt: T0,
+      fixes: [{ ...fix(T0 - lag, 600), vehicle: 'ntpc:B', source: 'ntpc' }],
+      dropped: {},
+    });
+    expect(pr.sourceAtDevice(T0, 'ntpc')).toBe(T0 - lag);
+    const view = pr.view({ scope: { kind: 'route', routeId: 'tpe:R1' }, delay: 0 });
+    const drawn = (o: number) => view.frame(T0 + o * S).find(b => b.vehicle === 'ntpc:B');
+    // 60 s on: 60 s old on its own clock (100 s on the Taipei clock, which would be past its 90 s limit).
+    const b = drawn(60)!;
+    expect(b.liveAgeS).toBeCloseTo(60, 6);
+    expect(b.hideAfterS).toBe(90);
+    expect(drawn(89)).toBeDefined();
+    drawn(90.5);
+    expect(drawn(91)).toBeUndefined();
+  });
+});
+
+describe('the pinned bus stays in every kind of scope', () => {
+  it('a box view whose cap leaves it out, and a stop view it is not approaching, still draw the pinned bus', () => {
+    const clock = new TestClock(T0);
+    const pr = createPredictor({ simEnabled: false, log: () => {} }).create({ clock, index: syntheticIndex() }) as ReferencePredictor;
+    pr.ingest(batch([fix(T0, 200)], T0));
+    const world = { south: -90, west: -180, north: 90, east: 180 };
+    const box = pr.view({ scope: { kind: 'bbox', bounds: () => world, limit: () => ({ max: 0, lat: 0, lon: 0 }) }, delay: 0 });
+    const stop = pr.view({ scope: { kind: 'stop', locationIds: ['nowhere'] }, delay: 0 });
+    for (const view of [box, stop]) {
+      expect(view.frame(T0).map(b => b.vehicle)).toEqual([]);
+      view.pin('tpe:A');
+      expect(view.frame(T0 + 100).map(b => b.vehicle)).toEqual(['tpe:A']);
+    }
+  });
+});

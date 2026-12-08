@@ -239,7 +239,13 @@ try {
   console.log('quiet off route:', JSON.stringify(quiet));
   assert.equal(quiet.title, '未依路線行駛', 'a quiet off-route bus keeps its off-route title');
   assert.equal(quiet.muted, true, 'and its route stays drawn muted');
-  // Past its hide limit and the 90 s stale threshold: the ridden bus is never hidden, but the banner says it stopped reporting.
+  // Past its hide limit and the 90 s stale threshold: the ridden bus is never hidden, but the banner says it stopped reporting. What the
+  // ride step is handed each frame is the View's own output: the bus must still be in it, not only in the ride's last copy.
+  await page.evaluate(() => {
+    const layer = window.__tpbus.adapter.buses,
+      step = layer.onRideFrame;
+    layer.onRideFrame = b => ((window.__rideInput = b ? { vehicle: b.vehicle, fade: b.fade } : null), step(b));
+  });
   await playAt(off.newest + 95_000);
   await waitForRide('silent off route', () => {
     const l = window.__ride186();
@@ -247,7 +253,8 @@ try {
   });
   const silent = await rideLine();
   console.log('silent off route:', JSON.stringify(silent));
-  assert.equal(silent.busShown, true, 'the ridden bus stays drawn past its hide limit');
+  const input = await page.evaluate(() => window.__rideInput);
+  assert.ok(input && input.vehicle === VEHICLE && input.fade > 0, `the View still draws the ridden bus: ${JSON.stringify(input)}`);
   assert.equal(silent.title, '未依路線行駛', 'and keeps its off-route title');
   assert.equal(silent.muted, true, 'and its route stays drawn muted');
 
