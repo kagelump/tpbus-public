@@ -1,10 +1,10 @@
-// Production-scale renderer bridge gates (#271, parent #269). A city of at least 12,000 boarding sides (tests/fixtures/scale) is driven
+// Production-scale renderer bridge gates. A city of at least 12,000 boarding sides (tests/fixtures/scale) is driven
 // through NativeMapHost → ScenePresenter → NativeRendererClient as main.ts drives a native renderer, and BridgeMeter counts the real
 // messages handed to the transport: UTF-8 bytes and commits by channel, unchanged channels, catalog sides, and the host's citywide walks.
 //
 // - `it` asserts what the contract already promises (§17: no stop catalog on the bridge with `stopCatalog`; one context transaction
-//   per stop open, switch or close, #277).
-// - `it.fails` marks the #272 targets not met yet: each is expected to fail today, so the suite stays green, and turns red the day the
+//   per stop open, switch or close).
+// - `it.fails` marks the targets not met yet: each is expected to fail today, so the suite stays green, and turns red the day the
 //   target is met, to be switched to `it`. Never turn a passing `it` into `it.fails` to get green.
 // - `npm run perf:bridge` (`RENDERER_SCALE_REPORT=1`) prints the measurements.
 //
@@ -102,7 +102,7 @@ interface Run {
   m: Record<string, InteractionMeasure>;
 }
 
-/** The interactions of #271, in the order a person might do them, on one host. */
+/** The interactions, in the order a person might do them, on one host. */
 async function drive(city: ScaleCity, caps: { stopCatalog: boolean; routeShapes: boolean }): Promise<Run> {
   const meter = new BridgeMeter();
   const mocks: ReturnType<typeof mockBridge>[] = [];
@@ -242,7 +242,7 @@ function report(runs: Run[]): void {
   console.log(lines.join('\n'));
 }
 
-describe('production-scale fixture (#271)', () => {
+describe('production-scale fixture', () => {
   const city = productionScaleCity();
 
   it('has at least 12,000 boarding sides and is the same city every run', () => {
@@ -288,7 +288,7 @@ describe('production-scale fixture (#271)', () => {
   });
 });
 
-describe('renderer bridge at production scale (#271)', () => {
+describe('renderer bridge at production scale', () => {
   const city = productionScaleCity();
   let restore: () => void;
   let native: Run, inline: Run;
@@ -313,7 +313,7 @@ describe('renderer bridge at production scale (#271)', () => {
       expect(native.m['stop close']!.channels['context.stops']?.items ?? 0).toBe(0);
     });
 
-    it('commits the context at most once per stop open, switch or close (#277), and no channel when the same stop opens again', () => {
+    it('commits the context at most once per stop open, switch or close, and no channel when the same stop opens again', () => {
       const over = STOP_ACTIONS.map(k => native.m[k]!).filter(x => x.contextCommits > 1);
       expect(over.map(x => [x.label, x.contextCommits])).toEqual([]);
       // Opening the open stop again changes nothing but the context epoch (setRoute(null) advances it): an epoch-only transaction.
@@ -338,11 +338,11 @@ describe('renderer bridge at production scale (#271)', () => {
       expect(native.m['buses tick']!.channels['fleet.paths']).toBeUndefined();
     });
 
-    // #272 targets. One not met yet fails today (it.fails), with its measured baseline above it; when one starts passing, vitest
+    // Targets. One not met yet fails today (it.fails), with its measured baseline above it; when one starts passing, vitest
     // reports it, and it becomes an `it`. An it.fails passes on any error, so the measures it reads never throw (`measured` skips a
     // missing label), and this test fails loudly when a label it reads is renamed or no longer measured.
     const measured = (labels: readonly string[]) => labels.flatMap(k => (native.m[k] ? [native.m[k]] : []));
-    it('measures every interaction the #272 targets read', () => {
+    it('measures every interaction the targets read', () => {
       const missing = [...ACTIONS, ...SELECTION, ...ROUTE_ACTIONS].filter(k => !native.m[k]);
       expect(missing).toEqual([]);
     });
@@ -354,14 +354,14 @@ describe('renderer bridge at production scale (#271)', () => {
       expect(same.map(x => [x.label, x.unchangedEmissions])).toEqual([]);
     });
 
-    // Met by #272 (was two walks of every place in the city per stop open, one per side switch or close): the host indexes the places
+    // Met (was two walks of every place in the city per stop open, one per side switch or close): the host indexes the places
     // by location id when they change and builds a selection from the index.
     it("#272: builds a stop selection from the open place, without walking the city's place list", () => {
       const walks = measured(SELECTION).filter(x => (x.counters.placesScanned ?? 0) > 0);
       expect(walks.map(x => [x.label, x.counters.placesScanned])).toEqual([]);
     });
 
-    // Met by #272 (was 2 context transactions, 5 updates, per route open and per route close: setRouteMode's epoch advance and basemap
+    // Met (was 2 context transactions, 5 updates, per route open and per route close: setRouteMode's epoch advance and basemap
     // update flushed the context before setRoute changed it again). State parts now join the task's pending context transaction.
     it('#272: commits the context once per route open or close', () => {
       const over = measured(ROUTE_ACTIONS).filter(x => x.contextCommits > 1);

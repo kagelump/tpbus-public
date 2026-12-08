@@ -1,5 +1,5 @@
 // features/route/arrivals: the route sheet's arrivals poll and its list-idle repaint (Phase 2 step 2.5, the arrivals cluster).
-// One poll per (index, route, direction) feeds the sheet's ETAs, with the loop's other-direction rows asked alongside (#265); a scroll,
+// One poll per (index, route, direction) feeds the sheet's ETAs, with the loop's other-direction rows asked alongside; a scroll,
 // touch, wheel or key on the list defers a repaint wanted meanwhile until the list has been idle for ROUTE_LIST_IDLE_MS, so a flick is
 // never rebuilt under the finger and the sheet still lands on the current ETAs once it stops.
 //
@@ -111,7 +111,7 @@ export class RouteArrivalsController {
     if (!request.locationIds.length) return;
     // The loop after the last stop is the other direction's in the source: asked alongside, the worker serves both from one download.
     const loopRequest = routeLoopArrivalRequest(detail, frame.direction);
-    // A loop-only failure is kept as 'failed' (#265): the previous loop rows stay with their own clocks and the sheet says so.
+    // A loop-only failure is kept as 'failed': the previous loop rows stay with their own clocks and the sheet says so.
     let loopResult: ArrivalsResult | 'failed' | null = null;
     const active = () => {
       const frame = this.d.frame();

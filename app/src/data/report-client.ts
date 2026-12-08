@@ -92,7 +92,7 @@ export function createReportHandoffClient({
   };
 }
 
-/** Withdraws every report link to an installation ID (#432). Resolves only when the Worker confirms. */
+/** Withdraws every report link to an installation ID. Resolves only when the Worker confirms. */
 export function createInstallationRevokeClient({
   endpoint,
   beforeSend,

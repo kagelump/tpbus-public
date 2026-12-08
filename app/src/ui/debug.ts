@@ -162,7 +162,7 @@ export function mountDebug(host: HTMLElement, closeDialog: () => void, native: N
   );
   avoid.dataset.experiment = 'native';
 
-  // Journey mode review variants (#343): the decided design is the default; each switch shows the alternative.
+  // Journey mode review variants: the decided design is the default; each switch shows the alternative.
   section('Journey mode variants');
   const variant = (id: string, name: string, desc: string, on: () => boolean, set: (on: boolean) => void) =>
     toggle(id, name, desc, on(), b => {

@@ -1,7 +1,7 @@
 // Shared types for the bus position predictor (see docs/bus-predictor.md). Everything here is plain data.
 import type { City, Direction, Id } from '../types';
 
-/** A bus feed's source; for now one per city, so an alias of City (sources and geography may part with #374). */
+/** A bus feed's source; for now one per city, so an alias of City (sources and geography may part later). */
 export type SourceId = City;
 /** `tpe:409-FY`: plate ids are only unique within a source. */
 export type VehicleKey = `${SourceId}:${string}`;

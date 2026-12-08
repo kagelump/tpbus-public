@@ -1,5 +1,5 @@
 import { ICON_CLOSE } from './icons';
-// Journey mode (#343): the pure markup of the journey bar and the bell, shared by the route list and the bar (ui/ride-reminder).
+// Journey mode: the pure markup of the journey bar and the bell, shared by the route list and the bar (ui/ride-reminder).
 import { tr, type Lang } from '../core/i18n';
 import type { JourneyLine, JourneyView } from '../core/journey';
 import { esc } from './cards';

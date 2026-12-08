@@ -93,7 +93,7 @@ describe('presentation model (issue #8)', () => {
     expect(html).not.toContain('<small>分</small>');
     expect(html).not.toContain('無班次');
   });
-  it('unknown clock (no source timestamp): 時間未知 per route, never a time, and no device-clock advice (#35 D3)', () => {
+  it('unknown clock (no source timestamp): 時間未知 per route, never a time, and no device-clock advice', () => {
     const p = run(res([a({ etaSeconds: 60 })], null));
     expect(p.timed).toEqual([]);
     expect(p.statuses.map(x => x.label.text)).toEqual(['時間未知']);
@@ -191,7 +191,7 @@ describe('presentation model (issue #8)', () => {
   });
 });
 
-describe("the boarding side's own source clock (#81)", () => {
+describe("the boarding side's own source clock", () => {
   const mixed = (ntpcSourceUpdatedAt: number | null) =>
     res([a({ routeId: 'tpe:R1' }), a({ routeId: 'ntpc:R2', sourceUpdatedAt: t0 - 7_200_000 })], t0, { ntpcSourceUpdatedAt });
   it('is the older feed clock of the cities serving the side, so a fresh Taipei feed never vouches for New Taipei', () => {
@@ -250,7 +250,7 @@ describe('an empty side served by New Taipei only', () => {
   });
 });
 
-describe('recently departed rows (issue #39)', () => {
+describe('recently departed rows', () => {
   const entry = (o: Partial<DepartedEntry> = {}): DepartedEntry => ({
     key: 'k',
     routeId: 'r',
@@ -318,7 +318,7 @@ describe('recently departed rows (issue #39)', () => {
   });
 });
 
-describe('data failures at one boarding side (#35)', () => {
+describe('data failures at one boarding side', () => {
   const tpe = (s: Partial<Arrival> = {}) => a({ key: 'tpe', routeId: 'tpe:R1', routeName: '1', ...s });
   const ntpc = (s: Partial<Arrival> = {}) => a({ key: 'ntpc', routeId: 'ntpc:R2', routeName: '2', ...s });
   const at = (r: ArrivalsResult, now: number, lang: 'zh-Hant' | 'en' = 'zh-Hant') =>

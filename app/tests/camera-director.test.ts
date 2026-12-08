@@ -1,4 +1,4 @@
-// The camera director (presentation/camera-director.ts, steps 3.5b, 3.5c) through a fake port: owned axes only, durations as asked (reduced motion is the backends'), chains, outcomes, scene moves and stop scopes.
+// The camera director (presentation/camera-director.ts, steps 3.5b–3.5d) through a fake port: owned axes only, durations as asked (reduced motion is the backends'), chains, outcomes, scene moves, stop scopes and interactivity.
 import { describe, expect, it } from 'vitest';
 import {
   CameraDirector,
@@ -21,6 +21,7 @@ function setup(o: { port?: boolean } = {}) {
   const ends: ((x: CameraOutcome) => void)[] = [];
   let stops = 0;
   const scopes: (CameraStopScope | undefined)[] = [];
+  const interactive: boolean[] = [];
   const port: CameraHostPort = {
     moveCamera: m => {
       moves.push(m);
@@ -30,6 +31,7 @@ function setup(o: { port?: boolean } = {}) {
       stops++;
       scopes.push(scope);
     },
+    setInteractive: on => void interactive.push(on),
   };
   const director = new CameraDirector({ port: () => (o.port === false ? null : port) });
   return {
@@ -38,6 +40,7 @@ function setup(o: { port?: boolean } = {}) {
     ends,
     stops: () => stops,
     scopes,
+    interactive,
   };
 }
 
@@ -159,11 +162,12 @@ describe('CameraDirector', () => {
           throw new Error('no map');
         },
         stopCamera: () => {},
+        setInteractive: () => {},
       }),
     });
     expect(await throwing.request(ease())).toBe('rejected');
     const failing = new CameraDirector({
-      port: () => ({ moveCamera: () => Promise.reject(new Error('lost')), stopCamera: () => {} }),
+      port: () => ({ moveCamera: () => Promise.reject(new Error('lost')), stopCamera: () => {}, setInteractive: () => {} }),
     });
     expect(await failing.request(ease())).toBe('rejected');
   });
@@ -260,6 +264,7 @@ describe('CameraDirector: what goes wrong (step 3.5c review)', () => {
       throw new Error('boom');
     },
     stopCamera() {},
+    setInteractive() {},
   });
 
   it('a scene move passes a non-finite target on, as the controller took it before; a map move refuses it', async () => {
@@ -280,5 +285,31 @@ describe('CameraDirector: what goes wrong (step 3.5c review)', () => {
     ).toBe('rejected');
     expect(await director.request({ ...sceneOpen('selection', B), animation: 'instant' } as CameraIntent)).toBe('rejected');
     expect(logs).toEqual(['[tpbus] camera: compass move failed', '[tpbus] camera: scene open rejected: an opening is an ease']);
+  });
+});
+
+describe('CameraDirector: interactivity (step 3.5d)', () => {
+  it('hands every setting to the port, as given, and never remembers it (the GL host also switches itself on in route mode)', () => {
+    const { director, interactive } = setup();
+    director.interactive(false);
+    director.interactive(false);
+    director.interactive(true);
+    expect(interactive).toEqual([false, false, true]);
+  });
+
+  it('does nothing without a port', () => {
+    const { director, interactive } = setup({ port: false });
+    expect(() => director.interactive(false)).not.toThrow();
+    expect(interactive).toEqual([]);
+  });
+
+  it('is not a camera move: a pending move is neither superseded nor stopped, and no stop reaches the port', async () => {
+    const { director, ends, stops } = setup();
+    const move = director.request({ source: 'launch', owns: ['zoom'], target: { zoom: 15 }, animation: 'ease', durationMs: 300 });
+    director.interactive(false);
+    director.interactive(true);
+    ends[0]!('completed');
+    expect(await move).toBe('completed');
+    expect(stops()).toBe(0);
   });
 });

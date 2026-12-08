@@ -1,4 +1,4 @@
-// The zero-state sheet's DOM and state (#328): the drawer, the live-times poller, the origin it ranks from, the selected tab and the
+// The zero-state sheet's DOM and state: the drawer, the live-times poller, the origin it ranks from, the selected tab and the
 // carousel. main.ts creates one, shows it on the free map and hides it for a stop, route or search. Rendering is ui/home-sheet.ts.
 import type { ArrivalsResult, Id, Place, StaticIndex } from '../core/types';
 import type { Lang } from '../core/i18n';
@@ -46,7 +46,7 @@ export interface HomePanelDeps {
   native(): boolean;
   /** The stop data could not be updated (the last refresh failed or was rejected): when the data in use was built. Null otherwise. */
   staleData?(): { builtAt: number } | null;
-  /** A newer version needs an app update from the store (#426), or null. */
+  /** A newer version needs an app update from the store, or null. */
   nativeUpdate?(): { store: 'ios' | 'android'; href: string } | null;
   /** The person put the update note away. */
   dismissNativeUpdate?(): void;

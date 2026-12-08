@@ -1,4 +1,4 @@
-// Source-scope wording shared by search, nearby, route detail and About (issue #11).
+// Source-scope wording shared by search, nearby, route detail and About.
 // The Taipei City and New Taipei City feeds are dataset scopes, not geographic boundaries: the parsers keep every valid
 // feed coordinate, and absence from these sources must never be turned into a jurisdiction claim.
 import { type Lang, tr } from './i18n';

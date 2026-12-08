@@ -1,6 +1,6 @@
 // The Taipei ETA feed: the acceptance check for one download, and its rows read into core/eta-history.
 //
-// Acceptance (#35 D4). Before this, any JSON was a successful update: `{}` or an empty `BusInfo` replaced every good Taipei row with
+// Acceptance. Before this, any JSON was a successful update: `{}` or an empty `BusInfo` replaced every good Taipei row with
 // "無資料" and the stop said "已更新", and an older copy of the blob (a CDN edge serving yesterday's file) replaced newer rows. New Taipei
 // already rejects an older or empty snapshot in NtpcEtaSnapshots.ingest. What a missing or future clock does is the ingest policy
 // (core/eta-clock), the same for both cities.

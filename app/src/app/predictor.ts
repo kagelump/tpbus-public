@@ -1,5 +1,5 @@
 /**
- * The build's predictor (#543): `@tpbus/predictor` is a build-time alias (vite.config.ts, tsconfig.json `paths`), the production one
+ * The build's predictor: `@tpbus/predictor` is a build-time alias (vite.config.ts, tsconfig.json `paths`), the production one
  * by default. This is its one importer; main.ts hands the factory to the fleet service.
  */
 import { createPredictor as fromBuild } from '@tpbus/predictor';

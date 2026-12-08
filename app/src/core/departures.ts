@@ -1,8 +1,8 @@
-// Recently departed buses (issue #39). Pure: no DOM, no network, no clock of its own.
+// Recently departed buses. Pure: no DOM, no network, no clock of its own.
 //
 // The ETA feed has no vehicle identity and no departure status, so a departure can only be INFERRED from a transition of the same
 // (route, stop occurrence) row: the board was showing a due bus and then rolls over to a far one (or to 未發車 / 末班已過). Observatory data
-// (see docs/archive or the #39 design) puts that rule at ~99 % confirmed by bus-arrival events and ~1 % retracted at app cadence.
+// (see docs/archive) puts that rule at ~99 % confirmed by bus-arrival events and ~1 % retracted at app cadence.
 // Never inferred from a missing row, a failed or reused request, an unchanged or out-of-order source clock, a long gap (resume), or any
 // stale / unknown / unconfirmed data. An entry lives DEPARTED_WINDOW_MS counted from the source clock of the evidence snapshot (converted
 // to device time once, at receipt), so polling never resets the timer.

@@ -6,7 +6,7 @@ import { liveClock, liveScheduler } from '../platform/clock';
 import type { PackRef } from '../core/packs';
 type Pending = { res: (v: any) => void; rej: (e: Error) => void };
 /**
- * Longest an arrivals call may wait for the worker (#35 D6): above Taipei's and New Taipei's 20 s transport timeouts plus the
+ * Longest an arrivals call may wait for the worker: above Taipei's and New Taipei's 20 s transport timeouts plus the
  * grace. Without it a reply lost with a dead worker left the poller "loading" forever (it never overlaps, so it never asked again).
  */
 export const ARRIVALS_TIMEOUT_MS = 60_000;
@@ -112,7 +112,7 @@ export class DataClient {
   private heldIndex: { index: StaticIndex; source: string; packs?: PackRef[] } | null = null;
   /**
    * The last stop-data refresh failed (a download cut off, corrupt, the host down) or was rejected by validation, and none has
-   * succeeded since: the app is on the data it had, which the UI says (#453). Null until then, and again after a refresh lands.
+   * succeeded since: the app is on the data it had, which the UI says. Null until then, and again after a refresh lands.
    */
   refreshProblem: { kind: 'failed' | 'rejected'; at: number } | null = null;
   /**
@@ -139,7 +139,7 @@ export class DataClient {
     });
   }
   /**
-   * The worker left a call unanswered for ARRIVALS_TIMEOUT_MS (#261): it is stuck or dead, and the app may restart it
+   * The worker left a call unanswered for ARRIVALS_TIMEOUT_MS: it is stuck or dead, and the app may restart it
    * (StaticCatalog.restart). Called on a later task, once per timeout, after the call has been rejected. An error event alone is not
    * taken as death (a worker can throw and live on): it rejects the waiting calls as before, and a dead worker's next call times out.
    */
@@ -207,7 +207,7 @@ export class DataClient {
     for (const p of waiting) p.rej(error);
   }
   /**
-   * Replace the worker with a fresh one (#261): every call still waiting is rejected now (a poller retries on its backoff instead of
+   * Replace the worker with a fresh one: every call still waiting is rejected now (a poller retries on its backoff instead of
    * timing out at ARRIVALS_TIMEOUT_MS), and the last init that answered is sent again; the calls made meanwhile wait for it. Resolves
    * with that init's reply, or null when there was none to repeat. Throws when the worker was given as a bare port (no host).
    */

@@ -1,4 +1,4 @@
-// Short display names for bus routes in the arrival grid (#37, #41).
+// Short display names for bus routes in the arrival grid.
 // Pure and self-contained (no imports) so scripts/short-names.mjs can load it directly under Node.
 //
 // Display only: search, route detail and accessibility labels keep the full source name. The aim is to drop
@@ -151,7 +151,7 @@ export function isIntendedLookalike(a: string, b: string): boolean {
   return /^懷恩專車S\d+$/.test(a) && /^懷恩專車S\d+$/.test(b);
 }
 
-// ---- the ride card's bus pill (Android Live Update, #351) ----
+// ---- the ride card's bus pill (Android Live Update) ----
 //
 // The system draws the bus at most 40 × 20 dp, so a name gets one line of about four characters, or two lines of about four and a
 // half in smaller type: about eight characters in all. A longer name is cut down further than the arrival grid's short name, keeping what

@@ -60,7 +60,7 @@ function route(locations: StopLocation[]): { locations: Record<string, StopLocat
 }
 const viewport = routeViewport(390, 780, 0, 390); // half sheet: top 60, bottom 414, 24 sides
 
-describe('route map features (issue #45)', () => {
+describe('route map features', () => {
   it('draws matched road vertices through each occurrence and falls back for a different stop order', () => {
     const { locations, sequence } = route(['A', 'B', 'C'].map((id, i) => location(id, i * 100)));
     const vertices: [number, number][] = [
@@ -106,7 +106,7 @@ describe('route map features (issue #45)', () => {
     expect(f.casing.features).toHaveLength(3);
   });
 
-  it('dashes every link of a sequence that may mix branches (#49), even short adjacent ones', () => {
+  it('dashes every link of a sequence that may mix branches, even short adjacent ones', () => {
     const { locations, sequence } = route(['A', 'B', 'C', 'D'].map((id, i) => location(id, i * 100)));
     const plain = routeMapFeatures({ sequence, locations, direction: 0 });
     expect(plain.approx.features).toHaveLength(0);
@@ -190,7 +190,7 @@ describe('route map features (issue #45)', () => {
   });
 });
 
-describe('route camera framing (issue #45)', () => {
+describe('route camera framing', () => {
   it('fits the stop, bus and optional user tightly above the sheet', () => {
     const stop = location('stop', 0),
       bus = location('bus', 400, 100),
@@ -462,7 +462,7 @@ describe('route camera framing (issue #45)', () => {
   });
 });
 
-describe('route marker hit-testing (issue #45)', () => {
+describe('route marker hit-testing', () => {
   it('un-taps hidden context/selected markers when the tiny band suppresses focus, but never an ordinary stop at z>=13', () => {
     // A full-detent portrait strip too small for the marker+pill produces no truthful focus band, so the UI
     // hides the context/selected markers (setRouteFocusVisible(false)); the 44 px hit layer must follow.

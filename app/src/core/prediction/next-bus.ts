@@ -1,5 +1,5 @@
 /**
- * The next bus to a stop (#543 P.7): which bus an arrival estimate most likely means. Public product policy shared by every predictor, so
+ * The next bus to a stop: which bus an arrival estimate most likely means. Public product policy shared by every predictor, so
  * the route highlight, the arrival camera and the resume verdict judge the same way whatever predictor the build has. A predictor
  * answers `NextBusEvidence` from its own matched state; nothing here is tuned on recorded GPS (the thresholds are `NEXT_BUS`).
  */

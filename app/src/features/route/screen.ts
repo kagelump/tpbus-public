@@ -482,7 +482,7 @@ export class RouteScreenController {
     }
     d.syncCurrentFrame();
     const current = d.router.nav.current;
-    // PR 59 review (#43): a route chosen from the transient search overlay over a mounted Stop/Route
+    // PR 59 review: a route chosen from the transient search overlay over a mounted Stop/Route
     // honours that overlay's snapshot as its SearchFrame-like origin (query/results scroll/focus), so
     // Back restores the search results over/alongside the still-mounted stop instead of the bare stop.
     const overlay = entry.source === 'search' && current.kind !== 'search' ? d.searchOverlayState() : null;

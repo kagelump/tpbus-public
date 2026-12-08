@@ -5,7 +5,7 @@ import { store, type Store } from './store';
 import { DEFAULT_THEMES, isThemeId, type ThemeId } from './theme';
 
 export const SETTINGS_KEY = 'tpbus.settings.v1';
-/** Which side of the bus route keypad the digits are on (#329). */
+/** Which side of the bus route keypad the digits are on. */
 export type KeypadSide = 'left' | 'right';
 export const isKeypadSide = (v: unknown): v is KeypadSide => v === 'left' || v === 'right';
 export interface Settings {

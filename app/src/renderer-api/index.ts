@@ -551,7 +551,7 @@ export interface RendererDiagnosticsSnapshot {
   pinnedPathCount: number;
   cachedPathCount: number;
   /**
-   * Writes per map source since the last reset: each one re-tiles that source (#271). Ids are backend-private (iOS: one per source;
+   * Writes per map source since the last reset: each one re-tiles that source. Ids are backend-private (iOS: one per source;
    * Android: baseStops, activeStops, routes, highlights). Optional: a backend without the counters omits it.
    */
   transitSourceWrites?: Readonly<Record<string, number>>;

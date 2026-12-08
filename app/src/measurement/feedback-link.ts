@@ -20,7 +20,7 @@ export interface FeedbackLinkDeps {
 }
 
 /**
- * Links a report to the app's installation ID only while the person shares usage and diagnostics (#432, #439).
+ * Links a report to the app's installation ID only while the person shares usage and diagnostics.
  * Switching sharing off (`changed`), or resetting the installation ID, withdraws every earlier link; an unconfirmed
  * withdrawal is retried on the next launch or change.
  */

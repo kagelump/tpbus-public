@@ -149,14 +149,19 @@ export const ios = {
     process.kill(Number(before[0]), 'SIGKILL');
     await waitFor('a new WebContent process', () => webContent().some(p => p !== before[0]), 30_000, 500);
   },
-  /** The app's unified log while the flow runs: its native lines (the WebView console goes to the app's stdout, not here). */
+  /**
+   * The app's unified log while the flow runs: its native lines (the WebView console goes to the app's stdout, not here). The stream is
+   * restarted when it ends or goes quiet: on the CI simulator `log stream` once went silent about a second in, for every flow of a run
+   * (#85), while the app writes several lines a second whenever it runs.
+   */
   logs(dev, file) {
-    const child = spawn(
-      'xcrun',
-      ['simctl', 'spawn', dev.id, 'log', 'stream', '--style', 'compact', '--level', 'debug', '--predicate', 'process == "App"'],
-      { stdio: ['ignore', 'pipe', 'pipe'] },
-    );
-    return logSink(child, file);
+    const stream = () =>
+      spawn(
+        'xcrun',
+        ['simctl', 'spawn', dev.id, 'log', 'stream', '--style', 'compact', '--level', 'debug', '--predicate', 'process == "App"'],
+        { stdio: ['ignore', 'pipe', 'pipe'] },
+      );
+    return logSink(stream, file, { quietMs: IOS_LOG_QUIET_MS });
   },
   /** `timeout` (ms): give up (throw) on a screenshot that takes longer. */
   screenshot(dev, file, { timeout } = {}) {
@@ -348,8 +353,7 @@ export const android = {
   },
   logs(dev, file) {
     adb(dev.id, ['logcat', '-c']);
-    const child = spawn(adbPath(), ['-s', dev.id, 'logcat', '-v', 'time'], { stdio: ['ignore', 'pipe', 'pipe'] });
-    return logSink(child, file);
+    return logSink(() => spawn(adbPath(), ['-s', dev.id, 'logcat', '-v', 'time'], { stdio: ['ignore', 'pipe', 'pipe'] }), file);
   },
   /** `timeout` (ms): give up (write nothing) on a screenshot that takes longer. */
   screenshot(dev, file, { timeout } = {}) {
@@ -377,22 +381,82 @@ function dismissForeignAnr(dev) {
   if (before.length && stuck().length) console.log(`[native-e2e] a system dialog is still up on ${dev.id}: ${stuck().join(', ')}`);
 }
 
+/** No line from the iOS log stream for this long: it is taken for dead and restarted (an app that is not running writes nothing, so a
+ * restart also happens before launch and between phases; it costs one note in the log). */
+const IOS_LOG_QUIET_MS = 30_000;
+
 /**
  * Streams a child's output to a file; `stop()` ends the child and resolves once the file is closed (or after 5 s, whatever the child
- * does). A log that fails is noted in the file, never a reason for the run to crash.
+ * does). A log that fails is noted in the file, never a reason for the run to crash. `start` spawns the child. With `quietMs`, a child
+ * that ends, or writes nothing for that long, is replaced by a new one (one that ended, after `retryMs`), each restart noted in the
+ * file; after `maxRestarts` restarts in a row with no line from any of them, the log is given up.
  */
-function logSink(child, file) {
+export function logSink(start, file, { quietMs, retryMs = 1000, maxRestarts = 10 } = {}) {
   const out = createWriteStream(file);
   out.on('error', () => {});
-  child.stdout.pipe(out, { end: false });
-  child.stderr.pipe(out, { end: false });
-  child.on('error', e => out.write(`[native-e2e] log capture failed: ${e.message}\n`));
-  const exited = new Promise(r => child.on('close', r));
+  let child = null,
+    lastLine = Date.now(),
+    fruitless = 0, // restarts since a stream last wrote a line
+    stopped = false,
+    gaveUp = false,
+    pending = null;
+  const note = msg => out.write(`[native-e2e ${new Date().toISOString().slice(11, 23)}] ${msg}\n`);
+  const launch = () => {
+    lastLine = Date.now();
+    let c;
+    try {
+      c = child = start();
+    } catch (e) {
+      child = null;
+      note(`log capture failed: ${e.message}`);
+      if (quietMs) restart('could not start', retryMs);
+      return;
+    }
+    c.stdout.on('data', () => ((lastLine = Date.now()), (fruitless = 0)));
+    c.stdout.pipe(out, { end: false });
+    c.stderr.pipe(out, { end: false });
+    c.on('error', e => note(`log capture failed: ${e.message}`));
+    c.exited = new Promise(r => c.on('close', r));
+    if (quietMs) c.on('close', () => c === child && restart('ended', retryMs));
+  };
+  const restart = (why, delayMs = 0) => {
+    if (stopped || pending || gaveUp) return;
+    if (fruitless >= maxRestarts) {
+      gaveUp = true;
+      clearInterval(watch);
+      note(`log stream ${why}: given up after ${maxRestarts} restarts without a line`);
+      return;
+    }
+    fruitless++;
+    const old = child;
+    child = null;
+    note(`log stream ${why}: restarted (${fruitless})`);
+    if (old) {
+      old.stdout.unpipe(out);
+      old.stderr.unpipe(out);
+      // SIGTERM first: simctl passes it on to the simulator's `log`, which a SIGKILL would leave running there.
+      old.kill('SIGTERM');
+      setTimeout(() => old.exitCode === null && old.signalCode === null && old.kill('SIGKILL'), 5000).unref();
+    }
+    pending = setTimeout(() => {
+      pending = null;
+      if (!stopped) launch();
+    }, delayMs);
+  };
+  const watch = quietMs
+    ? setInterval(() => child && Date.now() - lastLine > quietMs && restart(`quiet for ${quietMs / 1000} s`), Math.min(1000, quietMs / 2))
+    : null;
+  launch();
   return {
     async stop() {
-      child.kill('SIGTERM');
-      await Promise.race([exited, pause(5000)]);
-      if (child.exitCode === null) child.kill('SIGKILL');
+      stopped = true;
+      clearInterval(watch);
+      clearTimeout(pending);
+      if (child) {
+        child.kill('SIGTERM');
+        await Promise.race([child.exited, pause(5000)]);
+        if (child.exitCode === null) child.kill('SIGKILL');
+      }
       await new Promise(r => out.end(r));
     },
   };

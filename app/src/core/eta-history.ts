@@ -27,7 +27,7 @@ export interface HeldEstimate {
 }
 
 /**
- * The shared near-term rule (issue #15). A near-term estimate that a later snapshot repeats unchanged keeps the clock of its first
+ * The shared near-term rule. A near-term estimate that a later snapshot repeats unchanged keeps the clock of its first
  * sighting, and expires `OVERDUE_S` after the bus should have arrived; the row then reads "unconfirmed" instead of 進站中 forever.
  * Returns the clock to date the estimate by. `previous` is the same key's entry in the previous snapshot.
  */
@@ -45,7 +45,7 @@ export interface TaipeiEtaHistory {
 }
 
 /**
- * Taipei's history. The lake shows Taipei repeating near-term values for minutes (issue #15), and its feed clock still advances, so without
+ * Taipei's history. The lake shows Taipei repeating near-term values for minutes, and its feed clock still advances, so without
  * this a stuck "30 s" reads 進站中 for the whole run. `ingest` is idempotent per feed clock, so callers can pass the same (reused) feed for
  * every stop they render. Rows outside the near-term range are ignored, so the reader may skip them.
  */

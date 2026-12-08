@@ -1,4 +1,4 @@
-// The bus route keypad's engine (#329): the route catalog seen as head + number + suffix, what each key does to the query, which
+// The bus route keypad's engine: the route catalog seen as head + number + suffix, what each key does to the query, which
 // non-numeric keys to offer, and which keys lead nowhere. Pure: no DOM, no map, no network.
 //
 // The query string is the only state. Every key maps the current query to a new one and every key view is derived from the query, so

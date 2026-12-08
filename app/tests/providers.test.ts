@@ -1,5 +1,5 @@
-// The two TransitProvider implementations' own contracts (#388): FixtureProvider (offline ?fixture data, always simulated) and
-// TaipeiProvider.connectionRestored (#35 D5: back online clears both cities' ETA backoff). The registry (#374) must keep both.
+// The two TransitProvider implementations' own contracts: FixtureProvider (offline ?fixture data, always simulated) and
+// TaipeiProvider.connectionRestored (back online clears both cities' ETA backoff). The registry must keep both.
 import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';

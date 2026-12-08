@@ -104,12 +104,19 @@ export interface SceneMapHost extends Partial<CameraAnimator> {
   apply(frame: SceneFrame): void;
   /** The live camera. */
   camera(): Camera;
-  setInteractive(on: boolean): void;
   setRouteMode(on: boolean): void;
   /** Hold the chevron march while the sheet moves. */
   setMarchPaused(paused: boolean): void;
   readonly buses?: { setObscured(on: boolean): void } | null;
   sheetMotion?(moving: boolean, maxSheetPx?: number): void;
+}
+
+/**
+ * Where the controller says whether the map takes gestures (step 3.5d): the camera director (`interactive`), which hands it to the map
+ * host's port. Not the host itself: main.ts and features/ never switch the map's gestures directly (lint).
+ */
+export interface MapInteractivity {
+  interactive(on: boolean): void;
 }
 
 /** Whether two scene frames put the same camera in the same band (main and full drawers frame the map alike). */
@@ -232,6 +239,8 @@ export class SceneController implements SceneAnimator {
   constructor(
     private a: SceneMapHost,
     private readonly geometry: SheetGeometryCell = geometryCell(),
+    /** Whether the map takes gestures: the camera director (main.ts). */
+    private readonly interactivity: MapInteractivity,
   ) {}
   /** The adapter's own camera animation, when it has one (native): transitions become one command, not per-frame jumps. */
   private get animator(): CameraAnimator | null {
@@ -281,7 +290,14 @@ export class SceneController implements SceneAnimator {
   }
   /** Route mode's exact map band (shell/layout's `routeBand`). The same numbers feed the fit; the live drawer height supplies the bottom. */
   setRoutePadding(pad: RouteBand | null) {
-    if (!!pad !== !!this.routePad) this.a.setRouteMode(!!pad);
+    if (!!pad !== !!this.routePad) {
+      this.a.setRouteMode(!!pad);
+      // The route screen takes gestures at every sheet position: on at once on entering it, on both hosts, whatever the stop sheet set.
+      if (pad) {
+        this.threshold = true;
+        this.interactivity.interactive(true);
+      }
+    }
     this.routePad = pad;
   }
   /**
@@ -342,7 +358,7 @@ export class SceneController implements SceneAnimator {
     const interactive = this.routePad !== null || this.p > 0.98 || this.p < 0.02;
     if (interactive !== this.threshold) {
       this.threshold = interactive;
-      this.a.setInteractive(interactive);
+      this.interactivity.interactive(interactive);
     }
     const t3 = nowMs();
     // Only a full stop sheet covers the whole map. A full route sheet always leaves map showing: a band above it in portrait
@@ -520,7 +536,7 @@ export class SceneController implements SceneAnimator {
    * half/full (stop) reveal the same target; `ms = 0` is the reduced-motion path. Resolves with the move's end (`rejected` while a ride
    * owns the camera).
    */
-  // The per-frame stepping below is the GL JS fallback (MapAdapter has no `animateCamera`). DEPRECATED (#241): once GL JS runs behind
+  // The per-frame stepping below is the GL JS fallback (MapAdapter has no `animateCamera`). DEPRECATED (the GL JS cutover, step 3.6): once GL JS runs behind
   // GlJsRenderer every transition is one camera command and this loop goes.
   easeCameraFrom(from: Camera, to: Camera, ms = 450): Promise<CameraOutcome> {
     if (this.ride) return Promise.resolve('rejected'); // the ride owns the camera
@@ -579,7 +595,7 @@ export class SceneController implements SceneAnimator {
     this.threshold = true;
     this.p = 1;
     this.mapDetent = 1;
-    this.a.setInteractive(true);
+    this.interactivity.interactive(true);
     // A native map goes from where it is to the stop view in the settle's one animation, band included. Applying the map view's frame
     // first re-framed the map into the band above the coming sheet: an instant jump of a quarter screen before the sheet appeared.
     this.render(!this.animator || this.reduced);
@@ -614,7 +630,7 @@ export class SceneController implements SceneAnimator {
     this.dragging = false;
     this.a.setMarchPaused(false);
     this.hasPlace = false;
-    this.a.setInteractive(true);
+    this.interactivity.interactive(true);
     this.threshold = true;
   }
   showFreeMap(camera: Camera) {
@@ -627,7 +643,7 @@ export class SceneController implements SceneAnimator {
     this.free = { ...camera, center: [camera.center[0], camera.center[1]] };
     const f = this.framed(sceneAt(1, this.sheetPx, this.stop, this.free, this.topPx, HANDLE_PX, 0), { kind: 'map' });
     this.a.apply(f);
-    this.a.setInteractive(true);
+    this.interactivity.interactive(true);
     // Free map and search bypass render(), so clear the old sheet's occlusion here.
     this.a.buses?.setObscured(false);
   }

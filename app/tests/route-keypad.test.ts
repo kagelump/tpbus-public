@@ -1,4 +1,4 @@
-// The bus route keypad renderer (#329): layout on either side, labels in both languages, dimmed and nearby keys, the 幹線 picker and
+// The bus route keypad renderer: layout on either side, labels in both languages, dimmed and nearby keys, the 幹線 picker and
 // 更多 in the same footprint. Pure state -> HTML.
 import { describe, expect, it } from 'vitest';
 import { buildRouteKeyCatalog, EMPTY_CONTEXT, type KeypadContext } from '../src/core/route-keys';

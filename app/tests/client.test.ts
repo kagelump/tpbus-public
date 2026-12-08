@@ -1,4 +1,4 @@
-// DataClient ↔ worker failures (#35 D6): a lost reply must end in an error the poller can retry from, never an endless "loading".
+// DataClient ↔ worker failures: a lost reply must end in an error the poller can retry from, never an endless "loading".
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ARRIVALS_TIMEOUT_MS, DataClient, DataWorkerRestartedError, DataWorkerTimeoutError } from '../src/data/client';
 import { Poller } from '../src/data/poller';
@@ -57,7 +57,7 @@ describe('DataClient', () => {
     vi.advanceTimersByTime(ARRIVALS_TIMEOUT_MS); // the settled call's timer is gone
   });
 
-  it('holds a failed or rejected stop-data refresh until a refresh lands (#453)', () => {
+  it('holds a failed or rejected stop-data refresh until a refresh lands', () => {
     const c = new DataClient(),
       w = FakeWorker.last;
     const seen: unknown[] = [];
@@ -145,7 +145,7 @@ describe('DataClient', () => {
     expect(w.posted).toEqual([{ op: 'connection-restored' }]);
   });
 
-  // cache-upgrade flake (#408): the worker's refresh can finish before boot sets onIndex (boot also waits for the map).
+  // cache-upgrade flake: the worker's refresh can finish before boot sets onIndex (boot also waits for the map).
   it('hands a refreshed index that arrived before onIndex was set to the handler, after the setter returns', async () => {
     const c = new DataClient(),
       w = FakeWorker.last,
@@ -178,7 +178,7 @@ describe('DataClient', () => {
     expect(got).toEqual([2]);
   });
 
-  // #261: a dead worker is replaced, not waited out call by call.
+  // A dead worker is replaced, not waited out call by call.
   describe('restart', () => {
     beforeEach(() => vi.stubGlobal('location', { href: 'http://localhost/' })); // init resolves the seed URL against the page
     const idx = (builtAt: number) => ({ builtAt }) as unknown as StaticIndex;

@@ -24,7 +24,7 @@ export interface NativeDiagnostics {
   testCrash(): Promise<boolean>;
 }
 
-/** Native crash and hang reporting (#430), which the shared switch turns on and off (see NativeDiagnostics.swift / .kt). */
+/** Native crash and hang reporting, which the shared switch turns on and off (see NativeDiagnostics.swift / .kt). */
 export function createNativeDiagnostics(
   available = () => Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('NativeDiagnostics'),
 ) {

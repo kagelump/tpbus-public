@@ -3,7 +3,7 @@
 // the one mutable `ride` object (callbacks guard on its identity) and applies each patch where the flags were set before, so nothing
 // runs in another order.
 //
-// Not here yet (recorded in the plan row): the GL JS per-step scene camera (`smartRideCamera`, deprecated, goes with #241), the banner,
+// Not here yet (recorded in the plan row): the GL JS per-step scene camera (`smartRideCamera`, deprecated, goes with the GL JS cutover), the banner,
 // the line and the follow button's fields, and a `CameraIntent` output. The state lives on features/follow's `FollowController.ride`
 // (step 2.4b), which applies these patches as main.ts did.
 

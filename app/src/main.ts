@@ -233,7 +233,7 @@ devData?.then(
  */
 const PERF_SCENARIO: string = import.meta.env.VITE_PERF_SCENARIO || '';
 /**
- * Native regression builds (`VITE_NATIVE_E2E=1`, built by native-e2e/run.mjs, #444): the installed app on the bundled fixture data, so a
+ * Native regression builds (`VITE_NATIVE_E2E=1`, built by native-e2e/run.mjs): the installed app on the bundled fixture data, so a
  * simulator or emulator journey is deterministic. Nothing else changes: no debug hook, no scripted actions. Empty in every other build.
  * The gate's replay builds (also `VITE_NATIVE_E2E_REPLAY`, config.ts) take the live data path instead, from the runner's replay server.
  */
@@ -273,14 +273,15 @@ const data = new DataClient(devData ? deferredWorkerHost(devData.then(d => d.wor
     log: liveLog,
   }),
   nativeHost = chooseMapKind() === 'native' ? new NativeMapHost() : null,
-  // DEPRECATED (#241, #241): one MapAdapter-shaped handle for both backends. The cast hides members the native
-  // host lacks (it has no projection); #241 replaces `adapter` with ScenePresenter intents. Guard native-only paths with `nativeHost`.
+  // DEPRECATED (the GL JS cutover): one MapAdapter-shaped handle for both backends. The cast hides members the native
+  // host lacks (it has no projection); the GL JS cutover replaces `adapter` with ScenePresenter intents. Guard native-only paths with `nativeHost`.
   adapter = (nativeHost ?? new MapAdapter({ offline: FIXTURE_MAP_OFFLINE })) as unknown as MapAdapter,
   /** The host's own camera port (presentation/camera-director): the native host itself, or GL's over the adapter's map once it is built. */
-  hostCameraPort = nativeHost ?? new GlCameraPort(() => adapter.map),
+  hostCameraPort = nativeHost ?? new GlCameraPort(adapter),
   /**
-   * The app's camera moves (steps 3.5b, 3.5c): intents through the camera port below, never `adapter.map.jumpTo/easeTo/stop`, the
-   * controller's eases or `adapter.stopRouteMotion` (lint).
+   * The app's camera moves (steps 3.5b, 3.5c) and whether the map takes gestures (3.5d): intents and `interactive` through the camera
+   * port below, never `adapter.map.jumpTo/easeTo/stop`, the controller's eases, `adapter.stopRouteMotion` or `adapter.setInteractive`
+   * (lint).
    */
   cameraDirector = new CameraDirector({
     port: () => cameraPort,
@@ -306,12 +307,12 @@ const data = new DataClient(devData ? deferredWorkerHost(devData.then(d => d.wor
     tabsPaddingBottomPx: () => parseFloat(getComputedStyle($('tabs')).paddingBottom),
     homeSheetPx: () => home.visibleHeight(),
   }),
-  ctl = new SceneController(adapter, layoutModel.sheetCell),
+  ctl = new SceneController(adapter, layoutModel.sheetCell, cameraDirector),
   /** The director's port (ui/scene-camera-port, step 3.5c): the host's for a map move, the controller (its animator) for a scene move. */
   cameraPort = new SceneCameraPort({
     host: hostCameraPort,
     scene: ctl,
-    gestures: adapter,
+    routeMotion: adapter,
   });
 /**
  * The map's and the sheet's inbound events (shell/events, step 1.8). Each renderer-host and controller slot is bound here, once, to its
@@ -356,7 +357,7 @@ bindSlots(adapter, {
   onEmptyTap: mapEvents.emptyTap,
 });
 bindSlots(ctl, { onFrame: sheetEvents.frame, onReleaseToPeek: sheetEvents.releaseToPeek });
-/** `window.__tpbus.view` (dev and VITE_DEBUG builds), once the map is up: the browser flows' renderer-neutral view of the map (#391). */
+/** `window.__tpbus.view` (dev and VITE_DEBUG builds), once the map is up: the browser flows' renderer-neutral view of the map. */
 let viewHook: ViewHook | null = null;
 const homeStorage = (() => {
   try {
@@ -375,7 +376,7 @@ const homeStorage = (() => {
     return null;
   }
 })();
-/** The one owner of the device location (#118): watch, latest fix, last-known fix across launches. Started by startLocation. Read only
+/** The one owner of the device location: watch, latest fix, last-known fix across launches. Started by startLocation. Read only
  *  through `locationService` (services/location, step 1.4), which publishes its fix, heading, permission and watch as one store. */
 const tracker = new LocationTracker(deviceLocation, homeStorage, Date.now, (event, extra) => tlog(event, undefined, extra));
 const locationService = new PageLocationService(tracker, { now: Date.now });
@@ -606,11 +607,11 @@ const settingsView = new SettingsView(settingsDialogs, {
 });
 /** Stops and routes opened lately, for the zero-state sheet's 最近 tab (on the device only). */
 const recents = new RecentsStore(homeStorage);
-/** The zero-state sheet (#328): starred and nearby boarding sides on the free map, with 附近 | 收藏 | 最近 at full. */
+/** The zero-state sheet: starred and nearby boarding sides on the free map, with 附近 | 收藏 | 最近 at full. */
 /** The carousel card in view's side (null when none shows), and the side whose lanes the free map draws for it. */
 let cardInView: string | null = null,
   cardLanes: string | null = null;
-/** The app update a newer version needs (#426), unless dismissed; null otherwise. */
+/** The app update a newer version needs, unless dismissed; null otherwise. */
 let nativeUpdate: NativeUpdate | null = null;
 const home = new HomePanel({
   arrivals: ids => arrivalsService.fetch(ids),
@@ -660,8 +661,8 @@ const home = new HomePanel({
     syncCardLanes();
   },
 });
-data.onRefreshProblem = () => home.paint(); // the stop data could not be updated, or now has been (#453); the card in view stays
-// The worker died or left a call unanswered (#261): replace it; the calls waiting on it fail now and their pollers retry on the new one.
+data.onRefreshProblem = () => home.paint(); // the stop data could not be updated, or now has been; the card in view stays
+// The worker died or left a call unanswered: replace it; the calls waiting on it fail now and their pollers retry on the new one.
 data.onWorkerLost = reason => void staticCatalog.restart(reason);
 
 /**
@@ -943,7 +944,7 @@ function localizeStatic() {
   }
   setMapMode(mapMode);
   const mb = $('menubtn');
-  mb.querySelector('.sr-only')!.textContent = tr(l, '選單', 'Menu'); // text, not aria-label: Android's WebView drops this button's label (#449)
+  mb.querySelector('.sr-only')!.textContent = tr(l, '選單', 'Menu'); // text, not aria-label: Android's WebView drops this button's label
   mb.title = tr(l, '選單', 'Menu');
   $('menu').setAttribute('aria-label', tr(l, '選單', 'Menu'));
   document.querySelectorAll<HTMLElement>('.report-entry:not([data-report-entry="route"])').forEach(button => {
@@ -1014,7 +1015,7 @@ const telemetryPreview =
     ? createTelemetryPreview(homeStorage)
     : undefined;
 if (telemetryPreview) $('aboutbody').addEventListener('change', telemetryPreview.change);
-// Native telemetry QA (#432): only a `vite build --mode telemetry-qa` bundle in the iOS/Android app; production builds drop this code.
+// Native telemetry QA: only a `vite build --mode telemetry-qa` bundle in the iOS/Android app; production builds drop this code.
 let telemetryQaAppVersion: string | undefined;
 let telemetryQaStatus = '';
 const telemetryQa =
@@ -1032,10 +1033,10 @@ const telemetryQa =
       })
     : undefined;
 /**
- * The one "Share usage and diagnostics" switch (#432, #502). A QA build sends a signal only after an explicit grant, and only to
+ * The one "Share usage and diagnostics" switch. A QA build sends a signal only after an explicit grant, and only to
  * its QA project; production asks the rollout gate, which also decides whether no saved choice means on.
  */
-/** Native crash reporting (#430): known once the binary answers; a stock binary has no DSN and stays unconfigured. */
+/** Native crash reporting: known once the binary answers; a stock binary has no DSN and stays unconfigured. */
 const nativeDiagnostics = createNativeDiagnostics();
 const nativeCrash = { configured: false, on: false };
 const sharing = createSharingChoice({
@@ -1154,7 +1155,7 @@ const tappedPlace = (placeId: string, locationId?: string): Place | undefined =>
   placeOf(placeId) ?? (locationId ? placeAt(locationId) : undefined);
 /** The catalog in use changed (its first load, or an adopted refresh): drop what was built from the old one and give the map its places. */
 function catalogChanged() {
-  siFor = null; // it holds the index it was built from: rebuild on the next search rather than keep a stale copy alive (#167)
+  siFor = null; // it holds the index it was built from: rebuild on the next search rather than keep a stale copy alive
   rkFor = null;
   tlog('  setIndex: places', undefined, { places: catPlaces().length });
   // The map's places with the new index's weights, in the same task: the only catalog writer, so no index change goes without one.
@@ -1163,7 +1164,7 @@ function catalogChanged() {
   tlog('  setIndex: map places', tMap);
 }
 
-// ---- favourites: any number of saved boarding sides (the ☆ in the stop sheet); the zero-state sheet shows them (its carousel and 收藏 tab, #328).
+// ---- favourites: any number of saved boarding sides (the ☆ in the stop sheet); the zero-state sheet shows them (its carousel and 收藏 tab).
 function syncSaveButton() {
   const b = $<HTMLButtonElement>('savestop');
   const isFav = !!(place && selLoc && homeStore.isFavorite(selLoc));
@@ -1211,7 +1212,7 @@ function openFavorite(locId: string): boolean {
   selectPlace(p.id, locId);
   return true;
 }
-// ---- zero-state sheet (#328): shown on the free map, hidden while a stop, a route or search is up.
+// ---- zero-state sheet: shown on the free map, hidden while a stop, a route or search is up.
 /** Show or hide the sheet for the current destination. Coming back to the map (closing a stop, Back) brings it back at peek. */
 function syncHome() {
   if (sheetLeaving()) return; // closing a stop: the sheet is already rising under the leaving stop sheet
@@ -1381,7 +1382,7 @@ async function boot() {
   if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1') viewHook = installViewHook(adapter);
   mapIntent.writeBase({ lang: uiLang() });
   tlog('map init', tMap);
-  // Keeps that copy current: written a few seconds after new stop data, or at once if the app is hidden or closed first (#149).
+  // Keeps that copy current: written a few seconds after new stop data, or at once if the app is hidden or closed first.
   const quickKeeper = fixture || devData ? null : new QuickStopsKeeper();
   const keepQuick = () => quickKeeper?.offer(catPlaces(), placeWeight);
   if (quickKeeper) {
@@ -1411,7 +1412,7 @@ async function boot() {
     if (!p) return;
     const id = p.id;
     if (router.mounted === 'route' && route) {
-      // #46: a map tap in route mode is a map↔sheet interaction — select the tapped place's next
+      // A map tap in route mode is a map↔sheet interaction — select the tapped place's next
       // occurrence after the context stop, or let the sync layer place-prompt it.
       const detail = buildRouteDetail(catIndex(), route.routeId, uiLang());
       if (!detail) return;
@@ -1565,7 +1566,7 @@ async function boot() {
   );
   syncHome(); // the zero-state sheet shows at once, and fills in when the stop data arrives
   if (!PERF_SCENARIO) startLocation(); // a fix can centre the map now and rank the zero-state sheet
-  // No cache, no readable seed and no network: say so with a retry instead of an empty map (#262). Resolves once an attempt loads.
+  // No cache, no readable seed and no network: say so with a retry instead of an empty map. Resolves once an attempt loads.
   // The catalog is built when the first attempt has loaded (staticCatalog: loading → ready, or failed until a retry loads).
   await loadWithRetry(staticCatalog.load(dataInit), {
     host: document.body,
@@ -1581,7 +1582,7 @@ async function boot() {
   // Only now has this bundle shown it works: the map is up and the stop data loaded, parsed and reached the map. Confirming at map load
   // would keep an OTA bundle whose data path is broken, since the updater only reverts an unconfirmed one.
   // Everything up to here is local (bundled seed or the cache, and a 300 ms cap on waiting for tiles), well inside the 30 s it allows.
-  // A newer version this binary cannot run (#426): said in the home sheet from the last check, and again when this one answers.
+  // A newer version this binary cannot run: said in the home sheet from the last check, and again when this one answers.
   const showNativeUpdate = () =>
     void nativeVersion(isNativeApp()).then(nv => {
       const next = nativeUpdateToShow(nv);
@@ -1607,7 +1608,7 @@ async function boot() {
     tlog('  applyIndex: refreshOpenRoute', trr);
     startBuses(place);
     home.refresh();
-    // with buses off, startBuses never reaches ensurePredictor: hand the predictor the new index now so it stops pinning the old one (#167)
+    // with buses off, startBuses never reaches ensurePredictor: hand the predictor the new index now so it stops pinning the old one
     fleet.syncIndex();
   };
   // A refreshed index waits until the router is idle (no stop open, no card motion, no close finishing): ids and places must not change
@@ -1769,7 +1770,7 @@ function detentOf(p: number): Detent {
 function stopSheetPx() {
   return layoutModel.stopSheetPx();
 }
-/** The journey bar's height when it sits at the bottom (#343 review variant): the sheets stand on it and size to the space above it. */
+/** The journey bar's height when it sits at the bottom (review variant): the sheets stand on it and size to the space above it. */
 function journeyBottomPx(): number {
   return layoutModel.journeyBottomPx();
 }
@@ -2374,7 +2375,6 @@ function applySearchFrame(frame: SearchFrame, reason: 'navigate' | 'back' | 'clo
   $('sheet').hidden = true;
   $('sheet').classList.remove('is-route');
   $('route-sheet').hidden = true;
-  adapter.setInteractive(true); // the sheet controller also sets it: it moves with the camera (step 3.5)
   history.replaceState(null, '', location.pathname + location.search);
   ctl.showFreeMap(frame.camera);
   slideSearchBar(ctl.p); // showFreeMap skips the frame loop; the sliding search bar must still land
@@ -2413,7 +2413,7 @@ function applyNavigationFrame(
   updateNavControls();
   noteRecent();
   syncHome();
-  syncBrowserBackArmed(); // PR 59 review (#43): a new consumable destination re-arms the spare entry
+  syncBrowserBackArmed(); // PR 59 review: a new consumable destination re-arms the spare entry
 }
 /** Back reverses exactly one meaningful destination transition (‹ chip, Esc, Android/browser Back). */
 function goBack() {
@@ -2449,12 +2449,12 @@ function goBack() {
     return;
   }
   applyNavigationFrame(router.nav.current, 'back');
-  // PR 59 review (#43): Back from a route chosen from the transient search overlay restores that
+  // PR 59 review: Back from a route chosen from the transient search overlay restores that
   // overlay's query/results with the query intact over the still-mounted Stop/Route, not the bare stop.
   const overlay = searchOverlayForBack(leaving, router.nav.current);
   if (overlay) reopenSearchOverlay(overlay);
 }
-/** Restore the transient search overlay (query, hits, scroll) over a mounted Stop/Route (#43).
+/** Restore the transient search overlay (query, hits, scroll) over a mounted Stop/Route.
  *  Focus stays with the stop restore: Back keeps focusing the stop sheet exactly as before, while
  *  the search results with the query intact come back over/alongside the still-mounted stop. */
 function reopenSearchOverlay(frame: SearchFrame) {
@@ -2477,7 +2477,7 @@ function selectPlace(id: string, locId?: string) {
   const nextLoc = locId ?? (samePlace ? selLoc : null);
   // Same mounted stop keeps its map; a different mounted stop gets a fresh top-down B anchor.
   // From map/search the live camera is the truth: ctl.free can be stale after Close. A stop off screen (search, #/stop link)
-  // gets a map view at the stop instead, the same view applyStopFrame jumps to, so dragging the sheet down reveals it (#139).
+  // gets a map view at the stop instead, the same view applyStopFrame jumps to, so dragging the sheet down reveals it.
   const bTarget = !samePlace && place ? stopTarget(p, nextLoc ?? nBusLoc(p)) : null;
   const free: CameraSnapshot =
     samePlace && ctl.free
@@ -2684,7 +2684,7 @@ function renderCards(preserveScroll = true) {
   setText(banner, notices.map(n => n.text).join(' · '));
   if (result && result.sourceUpdatedAt !== null && Number.isFinite(result.sourceUpdatedAt))
     adapter.signals?.observeSourceClock(result.sourceUpdatedAt, now); // a feed stamp AHEAD of this device proves the device clock is behind
-  // This side's own clock: on a stop served by both cities, a fresh Taipei feed must not label New Taipei arrivals as fresh (#81).
+  // This side's own clock: on a stop served by both cities, a fresh Taipei feed must not label New Taipei arrivals as fresh.
   const clock = result ? sourceClockText(view.sourceUpdatedAt, now) : null;
   // The only freshness cue is a small label under the refresh button ("1分前"), measured from the source clock. Failures and pauses still get a status row below.
   const age = result ? ageLabel(view.sourceUpdatedAt, now, uiLang()) : { text: '', stale: false },
@@ -3302,13 +3302,13 @@ document.addEventListener('pointerdown', e => {
   const t = e.target as HTMLElement;
   if (t.closest('#top') || t.closest('#routekeys')) return;
   // ◎ leaves search on its own click: going back here brings the zero-state sheet up under the finger and moves ◎ away before the
-  // release, so the tap would land on something else (#328).
+  // release, so the tap would land on something else.
   if (router.mounted === 'search' && t.closest('#fabs')) return;
   if (router.mounted === 'search') goBack();
   else searchCtl.setOpen(false);
 });
 
-// ---- route mode (issues #5/#42/#43): exact route id + one direction, hosted by the existing sheet.
+// ---- route mode: exact route id + one direction, hosted by the existing sheet.
 function defaultDirection(detail: RouteDetail, requested?: Direction): Direction {
   if (requested === 0 || requested === 1) return requested;
   return firstAvailableDirection(detail);
@@ -4193,7 +4193,7 @@ function setMenu(open: boolean, focusBtn = false) {
 const reportEndpoint = supportEndpoint(import.meta.env.VITE_REPORT_ENDPOINT, import.meta.env.VITE_REPORT_CHANNEL);
 const reportPrivacy = supportPrivacyUrl(import.meta.env.VITE_REPORT_PRIVACY_URL);
 /**
- * Links reports to the installation ID only while sharing is on (#432, #439), as `sharing` decides for this build.
+ * Links reports to the installation ID only while sharing is on, as `sharing` decides for this build.
  */
 const feedbackLink = reportEndpoint
   ? createFeedbackLink({
@@ -4263,7 +4263,7 @@ const reportSheet =
 settingsMenu.mountMenu();
 
 // ---- menu items: favourites, bottom side buttons on/off, language, about
-// 收藏站牌 raises the zero-state sheet on its 收藏 tab (it replaced the favourites dialog, #328).
+// 收藏站牌 raises the zero-state sheet on its 收藏 tab (it replaced the favourites dialog).
 $('favbtn').addEventListener('click', () => {
   if (afterData(() => $('favbtn').click())) return;
   setMenu(false);
@@ -4293,7 +4293,7 @@ function mapChrome(selectors: readonly string[], pad: number) {
   const top = Math.max(0, ...tops.map(q => vis(document.querySelector(q))?.bottom ?? 0)) - cv.top + 6;
   const sh = vis($('sheet')),
     side = !!sh && sh.left > cv.left + 1; // short landscape: the sheet is beside the map, not under it
-  const home = sh ? null : vis($('home')); // the zero-state sheet on the free map (#328) always sits under it
+  const home = sh ? null : vis($('home')); // the zero-state sheet on the free map always sits under it
   const right = side ? sh!.left - cv.left : cv.width,
     bottom = (sh && !side ? sh.top - cv.top : home ? home.top - cv.top : cv.height) - 6;
   return { rects, band: { x0: 0, y0: top, x1: right, y1: bottom } };
@@ -4387,7 +4387,7 @@ function syncSignals(on: boolean) {
     signalsLoading = false;
   });
 }
-/** ⋯ → 數字鍵盤位置: which side of the bus route keypad the digits are on (#329). */
+/** ⋯ → 數字鍵盤位置: which side of the bus route keypad the digits are on. */
 function syncKeypadSideButton(l: Lang = uiLang()) {
   const right = settings.get().keypadSide === 'right';
   $('keysidebtn').textContent = tr(l, `數字鍵盤位置：${right ? '右' : '左'}`, `Keypad digits: ${right ? 'right' : 'left'}`);
@@ -4622,7 +4622,7 @@ function startLocation() {
   const known = locationService.state.get().fix;
   if (known) onLocationFix(known); // as the tracker did for a late subscriber
   void locationService.start().then(() => {
-    // Not allowed yet: launch asks nothing (#343), so the sheet doesn't claim to be locating; it offers ◎ instead.
+    // Not allowed yet: launch asks nothing, so the sheet doesn't claim to be locating; it offers ◎ instead.
     if (!locationService.state.get().watching && !userFix()) locationStartedAt = 0;
     syncHomeLocation();
   });
@@ -4920,7 +4920,7 @@ if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1')
       get nearbyOrigin() {
         return nearby.origin;
       },
-      /** Location as the app holds it, renderer-neutral (flows for #387/#389): the ◎ mode, the live fix and heading, a ◎ request in
+      /** Location as the app holds it, renderer-neutral (used by flows): the ◎ mode, the live fix and heading, a ◎ request in
        *  flight, the "you" dot it asks the map to show, and the camera. */
       get location() {
         return { mode: mapMode, fix: userFix(), heading: userHeading(), pending: nearby.pending, you: youView(), camera: snapshotCamera() };
@@ -4999,7 +4999,7 @@ boot()
     console.error(`[tpbus] boot failed: ${String(e)}\n${e?.stack ?? ''}`);
   });
 
-// ---- system Back: the spare browser history entry and the Back chain (#43)
+// ---- system Back: the spare browser history entry and the Back chain
 /** One spare browser entry makes hardware/browser Back land in the app and use the same transition as ‹/Esc. */
 let browserBackArmed = history.state?.tpbusBack === true;
 /** Whether the spare entry is currently present: a system Back consumes it until a transition re-arms it. */
@@ -5023,7 +5023,7 @@ function hasSystemBackTarget(): boolean {
     keypad: keypad.visible,
   });
 }
-/** Keep a spare browser history entry while Back can dismiss an overlay or destination (#43). */
+/** Keep a spare browser history entry while Back can dismiss an overlay or destination. */
 function syncBrowserBackArmed() {
   if (hasSystemBackTarget()) ensureBrowserBackArmed();
 }
