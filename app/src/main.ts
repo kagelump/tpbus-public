@@ -223,7 +223,7 @@ const devData =
       })
     : null;
 /** `?ota-native=…&ota-key=…` (dev and test builds only, `__FIXTURES__`; app/dev-ota.ts): the OTA check on a stand-in device. */
-const DEV_OTA = __FIXTURES__ ? devOta(Q) : null;
+const DEV_OTA = __FIXTURES__ && !isNativeApp() ? devOta(Q) : null; // a device keeps its real updater
 /** The dev data once started: the diagnostics surface and the Debug tab read the replay and the recording from it. */
 let devDataReady: DevData | null = null;
 devData?.then(

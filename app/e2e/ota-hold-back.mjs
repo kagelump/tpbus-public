@@ -19,6 +19,8 @@ import { manifestPayload } from '../src/ota-payload.mjs';
 const OTA_BASE = 'https://tpbus.hinoka.org/ota'; // src/config.ts OTA_BASE outside a native-e2e replay build
 const PLAY_STORE = 'https://play.google.com/store/apps/details?id=org.hinoka.tpbus';
 
+const outDir = new URL('out/', import.meta.url);
+fs.mkdirSync(outDir, { recursive: true });
 const base = new URL(process.argv[2] || 'http://127.0.0.1:5199/');
 const { privateKey, publicKey } = generateKeyPairSync('ed25519');
 const keyHex = publicKey.export({ type: 'spki', format: 'der' }).subarray(-32).toString('hex');
@@ -94,13 +96,14 @@ try {
     assert.equal((await link.innerText()).trim(), '更新');
     const later = note(d.page).locator('[data-home-action="dismiss-update"]');
     assert.equal((await later.innerText()).trim(), '稍後');
-    await d.page.screenshot({ path: 'e2e/out/ota-hold-back-zh.png' });
+    await d.page.screenshot({ path: new URL('ota-hold-back-zh.png', outDir).pathname });
     await later.click();
     await note(d.page).waitFor({ state: 'detached', timeout: 5000 });
     // A reload (the check is not due again for hours): still put away, still not downloaded.
     await d.open('android:1.1.0');
     await d.page.waitForTimeout(1500);
     assert.equal(await note(d.page).count(), 0, 'a dismissed note stays away');
+    assert.equal(d.hits.manifest, 1, 'no second check within the interval: the note comes from the stored record');
     assert.equal(d.hits.bundle, 0);
     assert.deepEqual(d.errors, []);
     await d.ctx.close();
@@ -117,10 +120,11 @@ try {
     assert.equal(await note(d.page).locator('a.hn-btn').getAttribute('href'), PLAY_STORE);
     assert.equal((await note(d.page).locator('a.hn-btn').innerText()).trim(), 'Update');
     assert.equal((await note(d.page).locator('[data-home-action="dismiss-update"]').innerText()).trim(), 'Later');
-    await d.page.screenshot({ path: 'e2e/out/ota-hold-back-en.png' });
+    await d.page.screenshot({ path: new URL('ota-hold-back-en.png', outDir).pathname });
     await d.open('android:1.2.0');
     await d.page.waitForTimeout(1500);
     assert.equal(await note(d.page).count(), 0, 'the binary the bundle needs has no note');
+    assert.equal(d.hits.manifest, 1, 'the record is spent by the binary, not by a new check');
     assert.deepEqual(d.errors, []);
     await d.ctx.close();
   }
