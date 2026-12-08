@@ -40,7 +40,8 @@ name: route-camera
 - extendedWaitUntil:
     visible: 'Recenter on the next bus'
     timeout: 15000
-- assertVisible: 'Stop 1, Songde Stop.*'
+# still the route, at peek (its pinned card, no stop chosen)
+- assertVisible: 'Select a stop.'
 - runFlow: common/map-drawn.yaml
 - takeScreenshot: map-route-located
 - tapOn: 'Recenter on the next bus'
