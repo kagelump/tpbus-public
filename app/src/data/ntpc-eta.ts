@@ -33,7 +33,7 @@ export class NtpcEtaSnapshots {
     const t = nowMs(),
       source = parseTaipeiTime(feed?.EssentialInfo?.UpdateTime);
     const action = feedClockAction('ntpc', source, receivedAt);
-    if (action === 'reject') return null;
+    if (action === 'reject') return null; // no row of the policy table rejects today; kept so a policy change needs no code here
     if (action === 'display-only') return displayOnlySnapshot(ntpcRows(feed));
     return this.history.ingest(
       source,
