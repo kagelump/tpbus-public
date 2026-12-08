@@ -177,6 +177,7 @@ describe('RendererMapHost options (step 3.6c)', () => {
       makeRenderer: make,
       recovery: { maxReplacements: 0, fallBack: () => false },
       glMap: () => map,
+      stopCatalog: () => {},
     });
     expect(make).not.toHaveBeenCalled();
     await host.init('box', [], start);
@@ -231,6 +232,7 @@ describe('RendererMapHost options (step 3.6c)', () => {
       makeRenderer: () => new GlJsRenderer(mock.driver),
       recovery: { maxReplacements: 0, fallBack: () => false },
       overlays,
+      stopCatalog: () => {},
     });
     await host.init('box', [], start);
     expect(host.buses).toBe(buses);

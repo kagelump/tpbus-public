@@ -111,9 +111,9 @@ const FEATURES_PATTERN = {
  * Step 3.6a: the GL JS backend (backends/gl-js/: MapAdapter and the drawing code it holds, the GlMapDriver over MapLibre) is reached
  * from outside only by main.ts and ui/, and by value only through MapAdapter (`map-adapter`), until step 3.7 deletes MapAdapter; they
  * may still name its types (`import type`). Everything else refuses the directory outright (`NO_GL_BACKEND`, and the `backends` in
- * CORE_PATTERNS, FEATURES_PATTERN and the shell/, platform/ and sim/ rules), but for the listed exceptions: features/follow's Smart
- * Follow (`FOLLOW_FEATURES_PATTERN`, until step 3.6d deletes the GL loop), and the value imports main.ts and ui/view-hook.ts make, each
- * with an eslint-disable comment saying so. src/app/, the composition root, is not restricted.
+ * CORE_PATTERNS, FEATURES_PATTERN and the shell/, platform/ and sim/ rules), but for the listed exceptions: features/follow's types of
+ * the GL bus and signal layers it drives (`FOLLOW_FEATURES_PATTERN`; the layers stay in the backend, owner decision 2026-12-08), and the
+ * value imports main.ts and ui/view-hook.ts make, each with an eslint-disable comment saying so. src/app/, the composition root, is not restricted.
  */
 const GL_BACKEND_MESSAGE =
   'Only main.ts and ui/ reach the GL JS backend (backends/gl-js/), through MapAdapter (map-adapter) or its types, until step 3.7 deletes MapAdapter.';
@@ -123,10 +123,13 @@ const GL_BACKEND_VALUES = {
     ":matches(ImportDeclaration[importKind!='type'], ExportNamedDeclaration[exportKind!='type'], ExportAllDeclaration, ImportExpression)[source.value=/(?:^|\\/)backends\\/gl-js(?:\\/(?!map-adapter$)|$)/]",
   message: GL_BACKEND_MESSAGE,
 };
-/** features/follow: FEATURES_PATTERN, but for the GL modules its Smart Follow loop still names, until step 3.6d deletes that loop. */
+/**
+ * features/follow: FEATURES_PATTERN, but for the GL bus and signal layers, whose types its `FollowMap` names (main.ts hands it the host's
+ * `buses` and `signals`). Step 3.6d deleted the GL Smart Follow loop, and with it `map-rebuild`.
+ */
 const FOLLOW_FEATURES_PATTERN = {
   regex:
-    '(?:^|/)(?:backends(?!/gl-js/(?:bus-layer|signal-layer|map-rebuild)$)|platform|adapters|renderers|data)(?:/|$)|(?:^|/)(?:main|ota)(?:[.]ts)?$|^(?:@(?:capacitor|capgo|ionic|maplibre)/|(?:maplibre-gl|mapbox-gl|deck[.]gl)(?:/|$))',
+    '(?:^|/)(?:backends(?!/gl-js/(?:bus-layer|signal-layer)$)|platform|adapters|renderers|data)(?:/|$)|(?:^|/)(?:main|ota)(?:[.]ts)?$|^(?:@(?:capacitor|capgo|ionic|maplibre)/|(?:maplibre-gl|mapbox-gl|deck[.]gl)(?:/|$))',
   message: FEATURES_PATTERN.message,
 };
 /**
@@ -135,8 +138,8 @@ const FOLLOW_FEATURES_PATTERN = {
  * refused on any object, so an alias of `adapter.map`, a cast or a computed key does not get past it; `stop`, a common name (`launch.stop()`,
  * `poller?.stop()`), is refused on `*.map` (bare, behind `!` or a cast, or computed) and on an object named `m` or `map`, the names an
  * alias of the map takes. The one listed exception: main.ts's dev perf hooks (startPerfScenarios), which measure the raw map call and say
- * so with an eslint-disable comment. The scene camera's moves (step 3.5c) are refused below; follow's own camera paths (its Smart Follow
- * loops) move with step 3.6. `setInteractive` (step 3.5d) is refused on any object, follow included.
+ * so with an eslint-disable comment. The scene camera's moves (step 3.5c) are refused below, follow included since step 3.6d (its ride
+ * camera is the renderer's fit per leg, `FollowRideCamera.fitRide`). `setInteractive` (step 3.5d) is refused on any object.
  */
 const CAMERA_MOVE_METHODS =
   'jumpTo|easeTo|flyTo|panTo|panBy|zoomTo|zoomIn|zoomOut|rotateTo|resetNorth|resetNorthPitch|snapToNorth|fitBounds|fitScreenCoordinates|setCenter|setZoom|setBearing|setPitch';
@@ -162,8 +165,8 @@ const NO_DIRECT_CAMERA = [
 /**
  * Step 3.5c: the scene camera's moves too. The controller's eases and the host's route-motion stop are the camera port's to call
  * (ui/scene-camera-port), so main.ts and features/ ask the director: a scene `fit`, `anchor` or `open`, `stop('gesture')`,
- * `stop('scene')`. Refused on any object, like the map's move methods. features/follow keeps its ride-end ease and its `stopRouteMotion`
- * until the follow camera moves (step 3.6), so its block leaves this rule out.
+ * `stop('scene')`. Refused on any object, like the map's move methods. features/follow too since step 3.6d (its ride end is a `restore`
+ * fit, a ride's start `stop('gesture')`).
  */
 const SCENE_CAMERA_METHODS = 'easeCameraFrom|moveTarget|enterStop|cancelCameraAnimation|stopRouteMotion';
 /**
@@ -573,7 +576,7 @@ export default tseslint.config(
   // come in its Deps), and it is not the journey (D1, docs/architecture/active-journey.md): the get-off reminder, the journey bar and
   // the journey's state stay out of it.
   appSrcBlock(['app/src/features/follow/**/*.ts'], {
-    syntax: [...NO_DIRECT_CAMERA, NO_GESTURE_SWITCHES],
+    syntax: NO_DIRECT_SCENE_CAMERA,
     patterns: [
       FOLLOW_FEATURES_PATTERN,
       {

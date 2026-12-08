@@ -68,6 +68,7 @@ import {
 import type { MapHost } from '../presentation/map-intent';
 import type { CameraHostPort, CameraMove, CameraOutcome } from '../presentation/camera-director';
 import { sameData } from '../core/same-data';
+import { mapFraming } from '../core/framing';
 
 /** What the host drives: a TPBusRenderer with its diagnostics; a native one also keeps its last bridge messages (dev and perf builds). */
 export type HostRenderer = TPBusRenderer & RendererDiagnostics & { bridgeRecords?(): readonly unknown[] };
@@ -89,9 +90,7 @@ export interface LabelsAvoidExperiment {
   onChange(fn: () => void): () => void;
 }
 
-export interface RendererMapHostOptions {
-  /** Which renderer this is: the view hook reports it, and on `gl` the host's `map` is the renderer's MapLibre map (`glMap`). */
-  readonly kind: 'native' | 'gl';
+interface RendererMapHostCommon {
   /** A renderer to start with (tests); otherwise `init` makes one. */
   readonly renderer?: HostRenderer;
   /** Makes the renderer: at `init` (GL builds its map there, in `container`, at `start`), and again for a replacement after a failure. */
@@ -113,12 +112,20 @@ export interface RendererMapHostOptions {
    * tracks and signal heads.
    */
   readonly overlays?: () => { buses: unknown; signals: unknown; labels: unknown } | null;
-  /**
-   * `gl`: the renderer's own stop catalog (contract §17), in the page: the app's place list and label weight, handed over at `init` and
-   * whenever the places change. GlJsRenderer reports `stopCatalog`, so the context carries only the open place's sides.
-   */
-  readonly stopCatalog?: (places: readonly Place[], weightOf: (p: Place) => number) => void;
 }
+
+/** Which renderer this is: the view hook reports it, and on `gl` the host's `map` is the renderer's MapLibre map (`glMap`). */
+export type RendererMapHostOptions =
+  | (RendererMapHostCommon & { readonly kind: 'native'; readonly stopCatalog?: undefined })
+  | (RendererMapHostCommon & {
+      readonly kind: 'gl';
+      /**
+       * The renderer's own stop catalog (contract §17), in the page: the app's place list and label weight, handed over at `init` and
+       * whenever the places change. GlJsRenderer reports `stopCatalog`, so the context carries only the open place's sides: a GL host
+       * without it would draw no city stops, so it is required.
+       */
+      readonly stopCatalog: (places: readonly Place[], weightOf: (p: Place) => number) => void;
+    });
 
 export type { RouteMapRenderInput } from '../presentation/context-channels';
 
@@ -243,7 +250,8 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   };
   private readonly channels: SceneChannelBuilder;
   private themes: ViewThemes = { ...DEFAULT_THEMES };
-  private framingInsets: Insets = { top: 70, right: 0, bottom: 140, left: 0 };
+  /** The free map's band until the first framing write (`setTopPadding` at boot keeps its bottom), as MapAdapter's `setTopPadding`. */
+  private framingInsets: Insets = mapFraming(70);
   /** Whether the ride hides the route overlay's lines (`hideLayers`). */
   private routeLinesHidden = false;
   /** The context's highlights as last sent: each part in the order it was last set (scene-channels' `replaceHighlights`). */
@@ -575,7 +583,6 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     this.updateScene({ rideAhead: points ? { points, muted } : null });
   }
   setMarchPaused(_paused: boolean): void {}
-  renderNow(_holdMs?: number): void {}
   setRouteFocusVisible(visible: boolean): void {
     this.updateScene({ routeFocusVisible: visible });
   }

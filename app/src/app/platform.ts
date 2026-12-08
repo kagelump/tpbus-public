@@ -1,16 +1,18 @@
 // The map backend, chosen and built here only (step 3.6c; was renderers/map-kind.ts and renderers/native-availability.ts):
 //  - `native`: the installed TPBusRenderer (iOS; Android only in builds with VITE_ANDROID_NATIVE_RENDERER=1) behind RendererMapHost,
 //    with no maplibre-gl loaded;
-//  - `gl`: GlJsRenderer over MapLibre (backends/gl-js/gl-map-driver.ts) behind the same host, the backend the GL JS cutover moves web
-//    and Android to. It draws the scene with the GL drawing MapAdapter uses (backends/gl-js/gl-scene.ts, step 3.6b), and keeps that
-//    drawing's bus and signal layers as its own until the fleet and signals move to the contract's tracks;
-//  - `gl-legacy`: MapAdapter, the GL JS map web, Android and the browser flows run today, until step 3.7 deletes it.
-// The default is what ran before the flag: native where a native renderer is installed, else gl-legacy. `?map=`, then the Debug tab's
-// choice (local storage), then VITE_MAP_BACKEND pick another; a perf build forcing GL (VITE_PERF_MAP) and a page reloaded after the native
-// renderer failed run gl-legacy. `native` asked for where none is installed runs the default.
+//  - `gl`: GlJsRenderer over MapLibre (backends/gl-js/gl-map-driver.ts) behind the same host: web and Android since step 3.6d. It draws
+//    the scene with the GL drawing MapAdapter uses (backends/gl-js/gl-scene.ts, step 3.6b), and keeps that drawing's bus and signal
+//    layers as its own (owner decision 2026-12-08);
+//  - `gl-legacy`: MapAdapter, the GL JS map before step 3.6d, kept behind the flag for browsing until step 3.7 deletes it. Degraded: the
+//    follow view's camera holds still on it (GL Smart Follow was deleted in 3.6d; the ride fits its legs through the renderer host).
+// The default: native where a native renderer is installed, else gl (also on a page reloaded after the native renderer failed). `?map=`,
+// then the Debug tab's choice (local storage), then VITE_MAP_BACKEND pick another; a perf build forcing GL JS (VITE_PERF_MAP: perf-ios,
+// and ui/perf-nomap, which need MapAdapter) runs gl-legacy. `native` asked for where none is installed runs the default.
 import { Capacitor } from '@capacitor/core';
 import type { Camera } from '../core/scene';
 import type { Place } from '../core/types';
+import type { VehicleKey } from '../core/prediction/types';
 import type { ViewThemes } from '../core/theme';
 import { realNow } from '../perf-clock';
 import { perfFlag } from '../perf';
@@ -56,7 +58,7 @@ const asKind = (v: string | null | undefined): MapKind | null => (MAP_KINDS as r
 
 export function chooseMapKind(i: MapKindInputs): { kind: MapKind; source: MapKindSource } {
   if (i.perfMap === 'gl' || i.perfMap === 'none') return { kind: 'gl-legacy', source: 'perf' };
-  const fallback: MapKind = i.nativeAvailable && !i.recovering ? 'native' : 'gl-legacy';
+  const fallback: MapKind = i.nativeAvailable && !i.recovering ? 'native' : 'gl';
   for (const [v, source] of [
     [i.url, 'url'],
     [i.stored, 'storage'],
@@ -229,6 +231,12 @@ export function glMapHost(opts: { offline: boolean }): RendererMapHost {
       onRouteDropped: () => feed?.routeDropped(),
     });
     feed = new GlSceneFeed(scene, driver);
+    const buses = scene.buses;
+    // the ride's framing watches on the followed bus, where the bus layer draws it (the fleet is not the contract's tracks on GL)
+    driver.vehicleAt = id => {
+      const p = buses.displayPosition(id as VehicleKey);
+      return p ? [p.lon, p.lat] : null;
+    };
     scene.buses.onSolidChange = () => host.syncProfile(); // the profile's detail follows the 3D buses setting
     return new GlJsRenderer(driver);
   };

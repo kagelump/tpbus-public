@@ -664,6 +664,14 @@ export class MapLibreDriver implements GlMapDriver {
     return [ll.lng, ll.lat];
   }
 
+  /** Where the backend's bus layer last drew a vehicle (set by the GL host's builder, src/app/platform.ts, once the scene exists). */
+  vehicleAt: ((id: string) => readonly [number, number] | null) | null = null;
+
+  /** A framing watch's vehicle where the bus layer drew it (GlMapDriver.vehiclePosition): GL's fleet is not the contract's tracks. */
+  vehiclePosition(id: string): readonly [number, number] | null {
+    return this.vehicleAt?.(id) ?? null;
+  }
+
   /** Remove the driver's own listeners and end a waiting tap. The map is its creator's to remove. */
   dispose(): void {
     this.waitingTap.cancel();

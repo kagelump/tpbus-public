@@ -10,7 +10,7 @@ import { bearingDeg } from '../../core/geo';
 import { palOf, DEFAULT_THEMES, type ViewThemes } from '../../core/theme';
 import type { LabelLayer } from './labels';
 import { styleWritable } from './map-rebuild';
-import { RENDER_HOLD_MS, type RideProfile } from '../../core/ride-power';
+import type { RideProfile } from '../../core/ride-power';
 import type { BusLayer } from './bus-layer';
 import type { Rect, Seg } from '../../core/stoplabels';
 import { type SceneFrame, type Camera } from '../../core/scene';
@@ -57,7 +57,7 @@ export class MapAdapter implements MapHost {
   private gl: GlScene | null = null;
   /** Perf builds with the map switched off (PERF_NO_MAP): its WebGL call count. */
   declare noMap?: import('../../ui/perf-nomap').NoMap;
-  readonly kind: MapKind = 'gl';
+  readonly kind: MapKind = 'gl-legacy';
   /** The marker class of the map in use. */
   Marker!: MarkerCtor;
   private applying = false;
@@ -702,21 +702,6 @@ export class MapAdapter implements MapHost {
   }
   isRouteGestureActive() {
     return this.routeMode && (this.routePointers.size > 0 || this.routeGestureMoving);
-  }
-  private heldFrame: ReturnType<typeof setTimeout> | undefined;
-  /**
-   * Render the map now, for a caller that moves the camera on its own clock (the ride view). After a camera move MapLibre asks for another
-   * frame of its own (symbol fades, placement passes), so a ride stepping at 30 fps rendered about twice per step. That frame is held for
-   * `holdMs`: the caller's next render does its work, and if none comes (the bus stopped) it is released, so nothing is left half-faded.
-   */
-  renderNow(holdMs = RENDER_HOLD_MS) {
-    const m = this.map as unknown as { _frameRequest: AbortController | null };
-    clearTimeout(this.heldFrame);
-    this.map.redraw();
-    if (!holdMs || !m._frameRequest) return;
-    m._frameRequest.abort();
-    m._frameRequest = null;
-    this.heldFrame = setTimeout(() => this.map.triggerRepaint(), holdMs);
   }
   /** End a flick's inertia (or a drag stuck active) now, and the gesture state it held. MapLibre's stop() does both, before it returns:
    *  inertia is a camera ease, which it interrupts with its end events, moveend included (callers that must not judge that moveend as a

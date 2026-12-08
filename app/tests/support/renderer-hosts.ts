@@ -22,5 +22,10 @@ export function glRenderer(start: Camera): GlJsRenderer {
 export function rendererHost(kind: HostKind, start: Camera, make: () => HostRenderer): RendererMapHost {
   return kind === 'native'
     ? new RendererMapHost({ kind, renderer: make(), makeRenderer: make, recovery: { maxReplacements: 2, fallBack: () => false } })
-    : new RendererMapHost({ kind, makeRenderer: () => glRenderer(start), recovery: { maxReplacements: 0, fallBack: () => false } });
+    : new RendererMapHost({
+        kind,
+        makeRenderer: () => glRenderer(start),
+        recovery: { maxReplacements: 0, fallBack: () => false },
+        stopCatalog: () => {},
+      });
 }

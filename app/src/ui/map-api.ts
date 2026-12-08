@@ -94,5 +94,5 @@ export function overlayPixelRatio(map: AppMap, canvas: HTMLCanvasElement): numbe
   return map.projectAltitude ? window.devicePixelRatio || 1 : canvas.width / canvas.clientWidth;
 }
 
-/** Which implementation is behind `AppMap`: GL JS draws (`gl`), or MapLibre Native does (`native`, iOS with the NativeMap plugin). */
-export type MapKind = 'gl' | 'native';
+/** Which implementation is behind `AppMap`: MapAdapter over GL JS (`gl-legacy`, the dev flag until step 3.7), or MapLibre Native (`native`). */
+export type MapKind = 'gl-legacy' | 'native';

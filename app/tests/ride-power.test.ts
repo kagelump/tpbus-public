@@ -8,14 +8,11 @@ import {
   rideOverlaySig,
   RIDE_HIDDEN_SYMBOLS,
 } from '../src/core/ride-power';
-import { RIDE_MIN_STEP, rideCameraMoved } from '../src/core/ride';
-import type { Camera } from '../src/core/scene';
 
 describe('rideProfile', () => {
   it('defaults to pitched Smart Follow with bounded overlay updates', () => {
     const p = rideProfile(false);
     expect(p).toMatchObject({ lowPower: false, pitch: 55, buildings: '3d', buses: 'solid', maxOverlayHz: 12, tileLod: null });
-    expect(p.minStep).toBe(RIDE_MIN_STEP);
     expect(p.maxPixelRatio).toBeNull();
     expect(p.idleSleep).toBeNull();
     expect(rideStepMs(p, true)).toBeCloseTo(1000 / 30);
@@ -28,7 +25,6 @@ describe('rideProfile', () => {
     expect(p).toMatchObject({ lowPower: true, buildings: 'flat', buses: 'flat', poiLabels: false });
     expect(p.pitch).toBe(0); // straight top down, still heading-up and following the bus
     expect(rideStepMs(p, true)).toBeGreaterThanOrEqual(1000 / 15);
-    expect(p.minStep.px).toBeGreaterThan(RIDE_MIN_STEP.px);
     expect(p.maxPixelRatio).toBe(2);
     expect(p.farBusM).toBeLessThan(Infinity);
     expect(p.tileLod).toBeNull(); // top down: nothing for a pitch-based tile LOD to do
@@ -39,18 +35,6 @@ describe('rideProfile', () => {
     const p = rideProfile(true),
       step = rideStepMs(p, true);
     expect(rideSettleMs(p, true, 50)).toBeGreaterThanOrEqual(2 * step);
-  });
-});
-
-describe('the low-power camera', () => {
-  const at = (lon: number, bearing = 0): Camera => ({ center: [lon, 25.05], zoom: 17.5, pitch: 0, bearing });
-  const degPerPx = (156543.03392 * Math.cos((25.05 * Math.PI) / 180)) / 2 ** 17.5 / (111320 * Math.cos((25.05 * Math.PI) / 180));
-  it('skips steps under a pixel that the normal ride would apply', () => {
-    const low = rideProfile(true).minStep;
-    expect(rideCameraMoved(at(121.5), at(121.5 + degPerPx * 0.6))).toBe(true);
-    expect(rideCameraMoved(at(121.5), at(121.5 + degPerPx * 0.6), low)).toBe(false);
-    expect(rideCameraMoved(at(121.5), at(121.5, 0.1), low)).toBe(false);
-    expect(rideCameraMoved(at(121.5), at(121.5 + degPerPx * 1.2), low)).toBe(true);
   });
 });
 

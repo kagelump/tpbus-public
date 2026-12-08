@@ -151,7 +151,7 @@ export class BusLayer {
    * so the dots are drawn from the map's `render` event, in the same frame and with the same camera, not from this layer's frame.
    */
   private camMoved = false;
-  /** Inside `frame()`: a paint it causes itself (the ride's `renderNow`) is followed by the frame's own draw, with that camera. */
+  /** Inside `frame()`: a paint it causes itself (the ride step's camera) is followed by the frame's own draw, with that camera. */
   private inFrame = false;
   /** Time spent drawing from the map's paints since the last frame, counted into that frame's cost for the HUD and `measure`. */
   private paintMs = 0;
@@ -390,7 +390,6 @@ export class BusLayer {
   /** When the ride last drew a visible change (nowMs); after `idleSleep.afterMs` of none the loop sleeps between steps. */
   private quietSince = 0;
   private smartSample: { sig: Map<string, number[]>; at: number } | null = null;
-  private smartCameraMoved = false;
   private contextLost = false;
   setRideProfile(p: RideProfile) {
     if (p === this.profile) return;
@@ -407,11 +406,6 @@ export class BusLayer {
   badgesChanged() {
     this.camDirty = true;
     this.preempt();
-  }
-  /** The ride applied a camera step: the map moved, though the followed bus (at the camera's centre) stayed put on the canvas. */
-  noteRideMoved() {
-    this.smartCameraMoved = true;
-    this.quietSince = nowMs();
   }
   /** Step now, out of a ride's idle sleep (a gesture ended, the ride resumed): the view must not wait for the next idle poll. */
   kick() {
@@ -881,7 +875,7 @@ export class BusLayer {
           })
           .join('|');
       const now = nowMs();
-      if (sampleMotion && !this.smartCameraMoved && !map.isMoving()) {
+      if (sampleMotion && !map.isMoving()) {
         if (this.smartSample) {
           this.next = smartOverlayInterval(this.smartSample.sig, sig, now - this.smartSample.at, this.profile.maxOverlayHz);
         } else this.next = 1000 / this.profile.maxOverlayHz;
@@ -1344,7 +1338,6 @@ export class BusLayer {
    * the caller's, so a renderer that draws the buses somewhere else can step the ride's camera without this layer's canvas.
    */
   private stepRide(all: DrawnBus[]) {
-    this.smartCameraMoved = false;
     const i = all.findIndex(b => b.vehicle === this.rideVehicle);
     this.inFrame = true;
     let pinned: DrawnBus | null | void;
@@ -1354,8 +1347,6 @@ export class BusLayer {
       this.inFrame = false;
     }
     if (pinned && i >= 0) all[i] = pinned;
-    // a camera transition (a scene cut) steps again at the ride's step rate
-    if (this.smartCameraMoved) this.next = rideStepMs(this.profile, COARSE_POINTER);
   }
   /** One animation frame. Returns whether to keep animating (false once nothing is on the map: the next batch of data wakes it). */
   private frame(ts: number): boolean {
@@ -1385,12 +1376,11 @@ export class BusLayer {
     }
     this.camDirty = false;
     this.last = ts;
-    this.smartCameraMoved = false;
     // The whole frame is kept (`lastBuses`): `displayPosition` answers for any bus in it, and a redraw between predictions (a new direction,
     // the ride) asks the fleet channel again which of them show. The cap (busMax) is applied in the scope, before prediction.
     const now = Date.now(),
       all = this.fakeN && !this.rectangles ? this.fakeFleet(now) : view.frame(now);
-    if (this.rideVehicle) this.stepRide(all); // its camera is painted at once (renderNow); this frame then draws the bus with it
+    if (this.rideVehicle) this.stepRide(all); // the ride's camera for this bus (a leg's fit animates on the map's own frames)
     const drawn = this.shownOf(all);
     this.probe.buses = drawn.length;
     this.counts = { drawn: drawn.length, inView: this.fakeN ? drawn.length : this.fleet ? view.inBox : drawn.length };

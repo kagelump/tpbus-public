@@ -3,20 +3,18 @@
 // the one mutable `ride` object (callbacks guard on its identity) and applies each patch where the flags were set before, so nothing
 // runs in another order.
 //
-// Not here yet (recorded in the plan row): the GL JS per-step scene camera (`smartRideCamera`, deprecated, goes with the GL JS cutover), the banner,
-// the line and the follow button's fields, and a `CameraIntent` output. The state lives on features/follow's `FollowController.ride`
+// Not here yet (recorded in the plan row): the banner, the line and the follow button's fields, and a `CameraIntent` output (the ride's
+// camera is one renderer fit per leg, `needsLegCut` and `legCut`; step 3.6d deleted GL JS's per-step scene camera). The state lives on features/follow's `FollowController.ride`
 // (step 2.4b), which applies these patches as main.ts did. The rider's sticky zoom is not here: it is the camera director's
 // (`CameraDirector.sticky.followZoomOffset`, step 3.5e), which the follow controller updates beside these patches and passes in.
 
 import { RIDE } from '../ride';
 import type { Camera } from '../scene';
-import type { SmartLeg, SmartScene } from '../smart-follow';
+import type { SmartLeg } from '../smart-follow';
 
-/** The flight onto the bus: when it started, from which camera, from which top padding (null: already at the ride padding), how long. */
+/** The flight onto the bus (the entry flight, or the return after a look around): when it started and how long it takes. */
 export interface FollowFlight {
   at: number;
-  from: Camera;
-  fromTop: number | null;
   ms: number;
 }
 
@@ -27,7 +25,7 @@ export interface FollowViewState {
   touched: boolean;
   /** Looking around: the view holds where the user left it until this time (ms), then flies back. 0: not looking. */
   lookUntil: number;
-  /** The last camera the ride applied; a gesture is judged against it. */
+  /** The camera the ride's last fit ended at; a gesture is judged against it. */
   applied: Camera | null;
   paused: boolean;
   smart: {
@@ -35,13 +33,10 @@ export interface FollowViewState {
     lastCut: number;
     leg: SmartLeg | null;
     /**
-     * The sticky zoom (the director's `followZoomOffset`) the current scene or leg was framed at: not a copy of it, the baseline a step
-     * compares it with to see that the rider zoomed (a new frame then).
+     * The sticky zoom (the director's `followZoomOffset`) the current leg was framed at: not a copy of it, the baseline a step compares it
+     * with to see that the rider zoomed (a new frame then).
      */
     zoomOffset: number;
-    target: Camera | null;
-    next: SmartScene | null;
-    halfway?: number;
   };
 }
 
@@ -60,7 +55,7 @@ export type FollowMode = 'flying' | 'following' | 'looking' | 'paused';
 export function followMode(s: Pick<FollowViewState, 'paused' | 'lookUntil' | 'flight'>, now: number): FollowMode {
   if (s.paused) return 'paused';
   if (s.lookUntil && now < s.lookUntil) return 'looking';
-  return s.flight.fromTop !== null || now - s.flight.at < s.flight.ms ? 'flying' : 'following';
+  return now - s.flight.at < s.flight.ms ? 'flying' : 'following';
 }
 
 /** The follow button paused the ride, or a gesture left the bus out of the band. */
@@ -69,13 +64,13 @@ export function pauseFollow(): FollowPatch {
 }
 
 /**
- * The follow button resumes: in a new entry-length flight from where the camera is. Back to the ride's own zoom too: the controller sends
- * the director a `recenter` beside it.
+ * The follow button resumes: in a new entry-length flight (a new fit). Back to the ride's own zoom too: the controller sends the director
+ * a `recenter` beside it.
  */
-export function resumeFollow(now: number, camera: Camera): FollowPatch {
+export function resumeFollow(now: number): FollowPatch {
   return {
     paused: false,
-    flight: { at: now, from: camera, fromTop: null, ms: RIDE.flightMs },
+    flight: { at: now, ms: RIDE.flightMs },
     touched: false,
     lookUntil: 0,
     applied: null,
@@ -99,23 +94,18 @@ export function gestureVerdict(camera: Camera, applied: Camera | null, outOfBand
 
 /**
  * A gesture that kept the bus in the band has ended (`verdict` is not 'paused'): its zoom is kept (`zoomOffset`: the director's sticky
- * zoom with this gesture's, `CameraDirector.onGesture`), then either keep following at the new camera (the flight counts as done) or look
- * around, holding until `now + RIDE.look.holdMs` before a return flight. `padTop` is the map's top padding now, read only during the entry
- * flight (its padding then continues from where it is).
+ * zoom with this gesture's, `CameraDirector.onGesture`), then either keep following at the new camera (the flight counts as done, and the
+ * leg stays: its baseline zoom is the new one, so no refit) or look around, holding until `now + RIDE.look.holdMs` before a return flight.
  */
 export function gestureEnd(
   s: FollowViewState,
-  i: { camera: Camera; now: number; verdict: Exclude<GestureVerdict, 'paused'>; zoomOffset: number; padTop: () => number | null },
+  i: { camera: Camera; now: number; verdict: Exclude<GestureVerdict, 'paused'>; zoomOffset: number },
 ): FollowPatch {
   if (i.verdict === 'follow')
-    return {
-      smart: { target: i.camera, next: null, halfway: undefined, zoomOffset: i.zoomOffset },
-      flight: { ...s.flight, fromTop: null, at: i.now - s.flight.ms },
-      applied: i.camera,
-    };
+    return { smart: { zoomOffset: i.zoomOffset }, flight: { ...s.flight, at: i.now - s.flight.ms }, applied: i.camera };
   return {
     smart: { reframe: true },
-    flight: { at: i.now, from: i.camera, fromTop: s.flight.fromTop === null ? null : i.padTop(), ms: RIDE.look.returnMs },
+    flight: { at: i.now, ms: RIDE.look.returnMs },
     applied: null,
     lookUntil: i.now + RIDE.look.holdMs,
   };
@@ -125,27 +115,14 @@ export function gestureEnd(
  * The follow button while zoomed, looking around or mid-gesture: a return flight to the bus. At the ride's own zoom: the controller sends
  * the director a `recenter` beside it.
  */
-export function returnToBus(s: FollowViewState, i: { camera: Camera; now: number; padTop: () => number | null }): FollowPatch {
-  return {
-    smart: { reframe: true },
-    lookUntil: 0,
-    flight: { at: i.now, from: i.camera, fromTop: s.flight.fromTop === null ? null : i.padTop(), ms: RIDE.look.returnMs },
-    applied: null,
-  };
+export function returnToBus(now: number): FollowPatch {
+  return { smart: { reframe: true }, lookUntil: 0, flight: { at: now, ms: RIDE.look.returnMs }, applied: null };
 }
 
-/**
- * A ride step while looking around: null while the hold lasts, else the return flight from where the camera is (`camera` is read only
- * then). On the native map the leg is fitted again.
- */
-export function lookEnd(s: FollowViewState, i: { now: number; camera: () => Camera; native: boolean }): FollowPatch | null {
-  if (i.now < s.lookUntil) return null;
-  return {
-    lookUntil: 0,
-    flight: { at: i.now, from: i.camera(), fromTop: null, ms: RIDE.look.returnMs },
-    applied: null,
-    ...(i.native ? { smart: { reframe: true } } : {}),
-  };
+/** A ride step while looking around: null while the hold lasts, else the return flight (the leg is fitted again). */
+export function lookEnd(s: FollowViewState, now: number): FollowPatch | null {
+  if (now < s.lookUntil) return null;
+  return { lookUntil: 0, flight: { at: now, ms: RIDE.look.returnMs }, applied: null, smart: { reframe: true } };
 }
 
 /** A ride step while the user's hands are on the map: a running flight's clock waits (a finished one must not restart). */
@@ -156,10 +133,10 @@ export function holdFlight(s: FollowViewState, now: number, dt: number): FollowP
 /** After the last cut, a 'recover' cuts again only after this long (a bus that keeps leaving the band must not pump the camera). */
 export const FOLLOW_RECOVER_MS = 850;
 /**
- * Native map: whether this step fits a new leg. Yes with none yet, after a reframe or a zoom change, when the bus nears the leg's end or
- * its halfway, and when it left the band (no more often than FOLLOW_RECOVER_MS).
+ * Whether this step fits a new leg. Yes with none yet, after a reframe or a zoom change, when the bus nears the leg's end or its halfway,
+ * and when it left the band (no more often than FOLLOW_RECOVER_MS).
  */
-export function nativeLegCut(
+export function needsLegCut(
   smart: Pick<FollowViewState['smart'], 'leg' | 'reframe' | 'lastCut'>,
   i: { zoomChanged: boolean; change: 'advance' | 'halfway' | 'recover' | null; now: number },
 ): boolean {
