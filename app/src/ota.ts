@@ -178,7 +178,19 @@ export interface OtaRuntime {
   publicKey: string;
   report?: (problem: OtaProblem) => void;
 }
-const capacitorUpdater = async (): Promise<OtaUpdater> => (await import('@capgo/capacitor-updater')).CapacitorUpdater;
+/**
+ * The plugin, wrapped. Never return the plugin object itself from an async function: a Capacitor plugin is a Proxy that answers every
+ * property, `then` included, so resolving a promise with it calls a native method `then` that does not exist, and the promise never settles.
+ */
+const capacitorUpdater = async (): Promise<OtaUpdater> => {
+  const { CapacitorUpdater: plugin } = await import('@capgo/capacitor-updater');
+  return {
+    notifyAppReady: () => plugin.notifyAppReady(),
+    getBuiltinVersion: () => plugin.getBuiltinVersion(),
+    download: o => plugin.download(o),
+    next: o => plugin.next(o),
+  };
+};
 /** This device's runtime, on iOS or Android; null off-device. */
 export function deviceOta(isNative: boolean, platform: string, report?: OtaRuntime['report']): OtaRuntime | null {
   if (!isNative || (platform !== 'ios' && platform !== 'android')) return null;
