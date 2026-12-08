@@ -13,6 +13,7 @@
 import { buildCatalog, type CatalogState } from '../core/catalog';
 import { store, type ReadStore, type Store } from '../core/store';
 import type { StaticIndex } from '../core/types';
+import type { PackRef } from '../core/packs';
 import type { Clock, Log } from '../ports';
 
 export type CatalogStatus = 'loading' | 'ready' | 'failed';
@@ -23,8 +24,13 @@ export interface CatalogView {
   generation: number;
   /** The catalog in use: null until the first load; kept through a later failure (none can happen after ready today). */
   catalog: CatalogState | null;
-  /** Where `catalog`'s index came from (the worker's `source`: cache, seed, live, fixture, refresh, …). */
+  /** Where `catalog`'s index came from (the worker's `source`: cache, seed, live, fixture, refresh, pack, …). */
   source: string | null;
+  /**
+   * The region packs `catalog` was built from (step 4.4a): what a renderer's local dataset must match (#270). Empty for the `?fixture`
+   * data, and for an index a browser flow handed over in place of a refresh.
+   */
+  packs: readonly PackRef[];
   /** The last load's failure while `failed`. */
   error: unknown;
 }
@@ -34,18 +40,20 @@ export interface CatalogSnapshot {
   generation: number;
   index: StaticIndex;
   source: string;
+  packs: readonly PackRef[];
 }
+type Loaded = { index: StaticIndex; source: string; packs?: readonly PackRef[] };
 
 export interface StaticCatalogDeps {
   /** Load the index (the worker client's init with the page's choice of data): cache, else seed, else live. Rejects when none loads. */
-  init(): Promise<{ index: StaticIndex; source: string }>;
+  init(): Promise<Loaded>;
   /** Install the handler for indexes the worker pushes after init (refreshes; browser flows call it too). */
-  onIndex(fn: (index: StaticIndex, source: string) => void): void;
+  onIndex(fn: (index: StaticIndex, source: string, packs?: readonly PackRef[]) => void): void;
   /**
    * Replace the data worker with a fresh one and load its index again (the worker client's `restart`): resolves with that index, or
    * null when no load had answered yet. Waiting calls are rejected by the client.
    */
-  restartWorker(reason: string): Promise<{ index: StaticIndex; source: string } | null>;
+  restartWorker(reason: string): Promise<Loaded | null>;
   /** Build a catalog (default core/catalog's `buildCatalog`; the page times its parts). */
   build?(index: StaticIndex): CatalogState;
   clock: Clock;
@@ -68,11 +76,11 @@ export class StaticCatalog {
   private restarting = false;
 
   constructor(private readonly deps: StaticCatalogDeps) {
-    this.s = store<CatalogView>({ status: 'loading', generation: 0, catalog: null, source: null, error: null });
+    this.s = store<CatalogView>({ status: 'loading', generation: 0, catalog: null, source: null, packs: [], error: null });
     this.l = store<CatalogSnapshot | null>(null);
     this.state = { get: this.s.get, subscribe: this.s.subscribe };
     this.latest = { get: this.l.get, subscribe: this.l.subscribe };
-    deps.onIndex((index, source) => this.offer(index, source));
+    deps.onIndex((index, source, packs) => this.offer(index, source, packs));
   }
 
   /** The catalog in use, or null before the first load. */
@@ -85,22 +93,22 @@ export class StaticCatalog {
    * a load runs, a second call shares it. After ready, resolves with the catalog in use. `started` is an init the page began earlier
    * (boot starts the worker's init alongside the map and builds the catalog only once the map is up); later attempts call `deps.init`.
    */
-  load(started?: Promise<{ index: StaticIndex; source: string }>): Promise<CatalogState> {
+  load(started?: Promise<Loaded>): Promise<CatalogState> {
     const view = this.s.get();
     if (view.status === 'ready' && view.catalog) return Promise.resolve(view.catalog);
     if (this.loading) return this.loading;
     if (view.status !== 'loading') this.s.set({ ...view, status: 'loading', error: null });
-    let attempt: Promise<{ index: StaticIndex; source: string }>;
+    let attempt: Promise<Loaded>;
     try {
       attempt = started ?? this.deps.init();
     } catch (e) {
       attempt = Promise.reject(e);
     }
     const loading = attempt
-      .then(({ index, source }) => {
+      .then(({ index, source, packs = [] }) => {
         const catalog = this.build(index);
         this.loading = null;
-        this.s.set({ status: 'ready', generation: ++this.generations, catalog, source, error: null });
+        this.s.set({ status: 'ready', generation: ++this.generations, catalog, source, packs, error: null });
         return catalog;
       })
       .catch((error: unknown) => {
@@ -122,8 +130,8 @@ export class StaticCatalog {
    * A refreshed index from the worker: kept as `latest` (a newer one supersedes it) until the app adopts it. Its generation names it
    * while it waits; adopting it gives the catalog a new one, so the catalog's generation only grows (a refresh can arrive during boot).
    */
-  offer(index: StaticIndex, source: string): CatalogSnapshot {
-    const snapshot: CatalogSnapshot = { generation: ++this.generations, index, source };
+  offer(index: StaticIndex, source: string, packs: readonly PackRef[] = []): CatalogSnapshot {
+    const snapshot: CatalogSnapshot = { generation: ++this.generations, index, source, packs };
     this.l.set(snapshot);
     return snapshot;
   }
@@ -137,7 +145,7 @@ export class StaticCatalog {
     if (!snapshot || snapshot.generation !== generation || this.s.get().status !== 'ready') return null;
     const catalog = this.build(snapshot.index);
     this.l.set(null);
-    this.s.set({ status: 'ready', generation: ++this.generations, catalog, source: snapshot.source, error: null });
+    this.s.set({ status: 'ready', generation: ++this.generations, catalog, source: snapshot.source, packs: snapshot.packs, error: null });
     return catalog;
   }
 
@@ -154,7 +162,7 @@ export class StaticCatalog {
     this.restarts++;
     this.lastRestartAt = now;
     this.deps.log.line('data worker restart', undefined, { reason, n: this.restarts });
-    let reload: Promise<{ index: StaticIndex; source: string } | null>;
+    let reload: Promise<Loaded | null>;
     try {
       reload = this.deps.restartWorker(reason);
     } catch (e) {
@@ -165,7 +173,7 @@ export class StaticCatalog {
         got => {
           if (!got) return;
           const newest = Math.max(this.s.get().catalog?.index.builtAt ?? -Infinity, this.l.get()?.index.builtAt ?? -Infinity);
-          if (got.index.builtAt > newest) this.offer(got.index, got.source);
+          if (got.index.builtAt > newest) this.offer(got.index, got.source, got.packs);
         },
         e => this.deps.log.line('data worker restart failed', undefined, { err: String(e).slice(0, 80) }),
       )
