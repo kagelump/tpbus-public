@@ -370,37 +370,40 @@ try {
   // three stops on had no report left to confirm it). Each batch starts 2 s after the previous one ends, so every report is new and
   // the move is confirmed.
   const ingest = async (s0, vehicle = 'tpe:E2E-RESUME', speedMps = 8) => {
-    const report = await page.evaluate(async ([s0, vehicle, speedMps]) => {
-      const t = window.__tpbus,
-        shape = t.predictor.shapeFor('tpe:R810:0');
-      const after = (window.__resumeNewest ?? -Infinity) + 6000;
-      if (Date.now() < after) await new Promise(r => setTimeout(r, after - Date.now()));
-      const now = Date.now();
-      window.__resumeNewest = now;
-      const fix = (s, time) => {
-        const p = shape.pointAt(s);
-        return {
-          vehicle,
-          source: 'tpe',
-          routeId: 'tpe:R810',
-          pathId: null,
-          dir: 0,
-          lat: shape.frame.lat(p.y),
-          lon: shape.frame.lon(p.x),
-          speedMps,
-          azDeg: p.heading,
-          t: time,
-          status: 'normal',
+    const report = await page.evaluate(
+      async ([s0, vehicle, speedMps]) => {
+        const t = window.__tpbus,
+          shape = t.predictor.shapeFor('tpe:R810:0');
+        const after = (window.__resumeNewest ?? -Infinity) + 6000;
+        if (Date.now() < after) await new Promise(r => setTimeout(r, after - Date.now()));
+        const now = Date.now();
+        window.__resumeNewest = now;
+        const fix = (s, time) => {
+          const p = shape.pointAt(s);
+          return {
+            vehicle,
+            source: 'tpe',
+            routeId: 'tpe:R810',
+            pathId: null,
+            dir: 0,
+            lat: shape.frame.lat(p.y),
+            lon: shape.frame.lon(p.x),
+            speedMps,
+            azDeg: p.heading,
+            t: time,
+            status: 'normal',
+          };
         };
-      };
-      return t.predictor.ingest({
-        source: 'tpe',
-        publishedAt: now,
-        receivedAt: now,
-        dropped: {},
-        fixes: [fix(s0 - speedMps * 4, now - 4000), fix(s0 - speedMps * 2, now - 2000), fix(s0, now)],
-      });
-    }, [s0, vehicle, speedMps]);
+        return t.predictor.ingest({
+          source: 'tpe',
+          publishedAt: now,
+          receivedAt: now,
+          dropped: {},
+          fixes: [fix(s0 - speedMps * 4, now - 4000), fix(s0 - speedMps * 2, now - 2000), fix(s0, now)],
+        });
+      },
+      [s0, vehicle, speedMps],
+    );
     assert.ok(report.accepted >= 2 && !report.rejected.late, `the predictor took the batch: ${JSON.stringify(report)}`);
   };
   const stopS = i => page.evaluate(i => window.__tpbus.predictor.shapeFor('tpe:R810:0').stopS[i], i);
