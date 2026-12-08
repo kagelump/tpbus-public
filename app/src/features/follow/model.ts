@@ -1,8 +1,9 @@
 // Suspending the follow view (step 2.4, decision 2026-12-07). Leaving the route screen for a stop, a search result or anything else that
 // is not an end of the ride suspends it: the ride is torn down as before, and an in-memory memo of it is kept. Back to the same route and
 // direction arms it once the route has mounted; it resumes only if the route view's next bus to the selected stop is still the bus that
-// was followed. That is decided once, within RESUME_WAIT_MS of the mount: no answer by then, a touch, a wheel or a key first, another
-// route mount or an end of the ride drops the memo. Pure.
+// was followed. That is decided within RESUME_WAIT_MS of the mount: no answer by then, a touch, a wheel or a key first, another route
+// mount or an end of the ride drops the memo. A resume the ride cannot start yet (no catalog or route detail) stays armed, and a later
+// highlight decides again within the same window. Pure.
 import type { Detent } from '../../core/navigation';
 import type { VehicleKey } from '../../core/prediction/types';
 

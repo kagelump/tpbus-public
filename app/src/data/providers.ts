@@ -1,65 +1,88 @@
 import type { TransitProvider, StaticIndex, ArrivalsResult, ArrivalScope, Id } from '../core/types';
 import { nowMs, tlog } from '../perf';
-import { NTPC_BLOB, TAIPEI_BLOB } from '../config';
-import { fetchJsonGz, fetchJsonGzTimed } from './gunzip';
-import { parseStatic, parseArrivals, type Feed, type RawLoc, type RawStop, type RawRoute, type RawEta } from './taipei-parse';
-import { fetchNtpcStatic, mergeIndexes } from './ntpc';
+import { parseArrivals, type Feed, type RawEta } from './taipei-parse';
+import { mergeSources, sourceIndex } from './static-index';
+import { FEED_HOSTS, liveFeeds, type SourceFeeds, type TransitFeeds } from './transit-feeds';
 import { NtpcEtaSnapshots, type NtpcEtaSnapshot } from './ntpc-eta';
 import { TaipeiEtaGuard, TaipeiEtaSnapshots } from './taipei-eta';
 import { EtaGate } from './eta-gate';
 import { combineEta, failedSources, isPending } from './eta-sources';
 
-export const BASE = TAIPEI_BLOB;
-export { NTPC_BLOB };
+/** The cities' blob containers (data/transit-feeds.ts FEED_HOSTS), under the names the tests and older imports use. */
+export const BASE = FEED_HOSTS.tpe;
+export const NTPC_BLOB = FEED_HOSTS.ntpc;
 /** What one ETA poll returns: each source independently, null when that source failed (the other still serves). */
 export interface CombinedFeed {
   tpe: Feed<RawEta> | null;
   ntpc: NtpcEtaSnapshot | null;
 }
-/** Live arrival feeds from both cities. New Taipei routes and stops come from the city's own blob container (ntpcbus), like its ETAs and bus GPS. */
+/**
+ * Arrivals from both cities over a feeds registry (live by default). New Taipei routes and stops come from the city's own blob container
+ * (ntpcbus), like its ETAs and bus GPS. A registry without New Taipei serves Taipei alone.
+ */
 export class TaipeiProvider implements TransitProvider {
   readonly id = 'taipei-open-data';
   readonly simulated = false;
   readonly coverage = '臺北市、新北市';
   readonly attribution =
     '資料來源：臺北市政府資料開放平臺（臺北市公車動態資訊）、臺北市公車動態資訊中心所發布之新北市公車路線、站位與預估到站時間資料（新北市政府交通局）；非官方應用';
+  private readonly tpe: SourceFeeds;
+  private readonly ntpc: SourceFeeds | undefined;
+  private readonly ntpcSnapshots = new NtpcEtaSnapshots();
+  private readonly tpeGuard = new TaipeiEtaGuard();
+  private readonly tpeGate: EtaGate<Feed<RawEta>>;
+  private readonly tpeHistory = new TaipeiEtaSnapshots();
+  /** Never downloads when the feeds have no New Taipei source: no poll asks it then. */
+  private readonly ntpcGate: EtaGate<NtpcEtaSnapshot>;
+  constructor(feeds: TransitFeeds = liveFeeds()) {
+    const tpe = feeds.get('tpe');
+    if (!tpe) throw new Error('TaipeiProvider: the feeds have no Taipei source');
+    // Its results say simulated: false; sample, synthetic or replayed feeds must never be presented as live.
+    if (feeds.simulated) throw new Error('TaipeiProvider: simulated feeds would be presented as live');
+    this.tpe = tpe;
+    this.ntpc = feeds.get('ntpc');
+    this.tpeGate = new EtaGate(async () => {
+      const { body, receivedAt } = await tpe.eta.fetch();
+      return this.tpeGuard.accept(body, receivedAt);
+    });
+    this.ntpcGate = new EtaGate(async () => {
+      if (!this.ntpc) throw new Error('New Taipei ETA: no feed');
+      const { body, receivedAt } = await this.ntpc.eta.fetch();
+      const snapshot = this.ntpcSnapshots.ingest(body as Feed<RawEta>, receivedAt);
+      if (!snapshot) throw new Error('New Taipei ETA: invalid, out-of-order or empty snapshot');
+      return snapshot;
+    });
+  }
   /** Taipei is required. New Taipei is additive: if it is unavailable the Taipei index still loads, and `sources` says what is inside. */
   async loadStatic(signal?: AbortSignal): Promise<StaticIndex> {
     const tAll = nowMs();
-    const ntpc = fetchNtpcStatic(signal).catch(e => {
-      console.warn('[tpbus] New Taipei static data unavailable:', String(e));
-      return null;
-    });
-    const [loc, stop, route] = await Promise.all([
-      fetchJsonGz<Feed<RawLoc>>(`${BASE}/GetStopLocation.gz`, signal),
-      fetchJsonGz<Feed<RawStop>>(`${BASE}/GetStop.gz`, signal),
-      fetchJsonGz<Feed<RawRoute>>(`${BASE}/GetRoute.gz`, signal),
-    ]);
+    const ntpc = this.ntpc
+      ? this.ntpc.static
+          .fetch(signal)
+          .then(({ body }) => {
+            const t = nowMs(),
+              idx = sourceIndex('ntpc', body);
+            tlog('parse ntpc static', t);
+            return idx;
+          })
+          .catch(e => {
+            console.warn('[tpbus] New Taipei static data unavailable:', String(e));
+            return null;
+          })
+      : Promise.resolve(null);
+    const { body } = await this.tpe.static.fetch(signal);
     tlog('static: taipei fetched', tAll);
     const tp = nowMs(),
-      tpe = parseStatic(loc, stop, route);
+      tpe = sourceIndex('tpe', body);
     tlog('parse taipei static', tp);
     const nt = await ntpc;
     tlog('static: all fetched', tAll);
     const tm = nowMs(),
-      out = nt ? mergeIndexes(tpe, nt) : tpe;
+      out = mergeSources(tpe, nt);
     if (nt) tlog('merge indexes', tm);
     tlog('loadStatic total', tAll);
     return out;
   }
-  private readonly ntpcSnapshots = new NtpcEtaSnapshots();
-  private readonly tpeGuard = new TaipeiEtaGuard();
-  private readonly tpeGate = new EtaGate(async () => {
-    const { json, receivedAt } = await fetchJsonGzTimed<unknown>(`${BASE}/GetEstimateTime.gz`);
-    return this.tpeGuard.accept(json, receivedAt);
-  });
-  private readonly tpeHistory = new TaipeiEtaSnapshots();
-  private readonly ntpcGate = new EtaGate(async () => {
-    const { json, receivedAt } = await fetchJsonGzTimed<Feed<RawEta>>(`${NTPC_BLOB}/GetEstimateTime.gz`);
-    const snapshot = this.ntpcSnapshots.ingest(json, receivedAt);
-    if (!snapshot) throw new Error('New Taipei ETA: invalid, out-of-order or empty snapshot');
-    return snapshot;
-  });
 
   /** The device is back online: let both cities download on the next poll instead of waiting out an offline backoff (#35 D5). */
   connectionRestored(): void {
@@ -80,7 +103,7 @@ export class TaipeiProvider implements TransitProvider {
   }
 
   private async poll(tpe: boolean, ntpc: boolean) {
-    const r = await combineEta(tpe ? this.tpeGate : null, ntpc ? this.ntpcGate : null);
+    const r = await combineEta(tpe ? this.tpeGate : null, ntpc && this.ntpc ? this.ntpcGate : null);
     tlog('eta sources', undefined, r.states);
     return r;
   }
@@ -133,26 +156,32 @@ function abortable<T>(task: Promise<T>, signal?: AbortSignal): Promise<T> {
   });
 }
 
-/** Offline/dev provider backed by a trimmed copy of real feeds. Results are SIMULATED: ETAs are re-based to "now" and never presented as live. */
 interface FixtureEta {
   eta: Feed<RawEta>;
   sourceUpdatedAt: number;
 }
+/**
+ * Offline/dev provider over Taipei-only sample feeds (data/transit-feeds.ts `fixtureFeeds`). Results are SIMULATED: each ETA download's
+ * source clock is its receipt time, so ETAs are re-based to "now" and never presented as live.
+ */
 export class FixtureProvider implements TransitProvider {
   readonly id = 'fixture';
   readonly simulated = true;
   readonly coverage = '信義敦化周邊（模擬資料）';
   readonly attribution = '模擬資料，非即時';
-  constructor(
-    private load: () => Promise<{ loc: Feed<RawLoc>; stop: Feed<RawStop>; route: Feed<RawRoute> }>,
-    private loadEta: () => Promise<Feed<RawEta>>,
-  ) {}
+  private readonly feeds: SourceFeeds;
+  constructor(feeds: TransitFeeds) {
+    const tpe = feeds.get('tpe');
+    if (!tpe) throw new Error('FixtureProvider: the feeds have no Taipei source');
+    if (!feeds.simulated) throw new Error('FixtureProvider: live feeds would be labelled simulated');
+    this.feeds = tpe;
+  }
   async loadStatic(): Promise<StaticIndex> {
-    const f = await this.load();
-    return parseStatic(f.loc, f.stop, f.route);
+    return sourceIndex('tpe', (await this.feeds.static.fetch()).body);
   }
   async fetchFeed(): Promise<FixtureEta> {
-    return { eta: await this.loadEta(), sourceUpdatedAt: Date.now() };
+    const { body, receivedAt } = await this.feeds.eta.fetch();
+    return { eta: body as Feed<RawEta>, sourceUpdatedAt: receivedAt };
   }
   arrivalsFrom(index: StaticIndex, locationIds: Id[], feed: unknown, scope?: ArrivalScope): ArrivalsResult {
     const { eta, sourceUpdatedAt } = feed as FixtureEta;
