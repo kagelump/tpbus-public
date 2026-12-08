@@ -10,6 +10,7 @@ import type { Place, StopLocation } from '../src/core/types';
 import { GlJsRenderer } from '../src/renderers/gl-js-renderer';
 import { toAxes } from '../src/renderer-host/camera-driver';
 import { createMockGlDriver } from './support/mock-gl-driver';
+import { HANDLE_PX } from '../src/core/scene';
 
 const start = { center: [121.55, 25.03] as [number, number], zoom: 15, pitch: 0, bearing: 0 };
 
@@ -168,6 +169,21 @@ describe('RendererMapHost options (step 3.6c)', () => {
     expect(takeOver).toHaveBeenCalledOnce();
     const plain = new RendererMapHost({ kind: 'native', makeRenderer: failing, recovery: { maxReplacements: 2, fallBack: () => false } });
     await expect(plain.init('map', [], start)).rejects.toThrow('no renderer');
+  });
+  it("opens on each kind's own map band: native's (which its launch camera and the device gate's map-tap point use), gl's MapAdapter's", async () => {
+    const payloads: string[] = [];
+    const b = bridge(),
+      init = b.initialize;
+    b.initialize = async opts => {
+      payloads.push(opts.payload);
+      return init(opts);
+    };
+    const native = rendererHost('native', start, () => new NativeRendererClient(b, { loadBaseStyleJson: async () => undefined }));
+    expect(native.framing()).toEqual({ top: 70, right: 0, bottom: 140, left: 0 });
+    await native.init('map', [], start);
+    expect(payloads[0]).toMatch(/"framingInsets":\{"top":70,"right":0,"bottom":140,"left":0\}/); // the launch scene's viewport
+    await native.dispose();
+    expect(rendererHost('gl', start, () => glRenderer(start)).framing()).toEqual({ top: 70, right: 0, bottom: HANDLE_PX, left: 0 });
   });
   it("makes its renderer at init, in init's container and camera, and on gl reads its map from the renderer's", async () => {
     const map = { kind: 'maplibre' };
