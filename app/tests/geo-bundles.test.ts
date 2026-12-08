@@ -34,7 +34,7 @@ function fromAssets(table: Record<string, unknown>) {
     fetch: path => {
       if (throwing) {
         throwing = false;
-        throw new TypeError('AbortSignal.timeout is not a function');
+        throw new TypeError('fetch threw before starting');
       }
       return assets.json(path).then(v => (v === null ? notFound : ok(v)));
     },
