@@ -1,29 +1,23 @@
 // The transit feeds registry (Phase 4 step 4.2, docs/architecture/data-services.md#feed-sources): each source's upstream feeds behind one
-// shape, so what reads them (the providers today, DataCore from step 4.3) does not care whether they are live, the ?fixture samples or,
-// from step 4.7, a recorded session. A feed only downloads and returns the body with its receipt time; parsing and index building stay
-// pure and shared with the pipelines (data/static-index.ts, data/taipei-parse.ts, data/ntpc.ts).
+// shape, so what reads them (DataCore, the fleet's GPS and stop-event pollers) does not care whether they are live, the ?fixture samples
+// or a recorded session (step 4.7: sim/replay-feeds.ts, wired by src/app/dev-data.ts for `?replay=` and `?record`). A feed only
+// downloads and returns the body with its receipt time; parsing and index building stay pure and shared with the pipelines
+// (data/static-index.ts, data/taipei-parse.ts, data/ntpc.ts, data/busfeeds/).
 //
-// What 4.2 does not change: the URLs, the transport (data/gunzip.ts: its timeout, gzip without Content-Encoding), the fixture's plain
-// fetches and its device-clock stamp are as before, and so are the app's tlog lines (the provider logs the New Taipei parse now). The bus GPS and stop-event feeds keep their pollers and their
-// wiring in main.ts (BUS_FEEDS) for now; they read their hosts from FEED_HOSTS. The fixture registry lives here rather than in sim/ while
-// the worker picks it itself (data/ may not import sim/); it moves when the worker's composition does (4.3).
+// The URLs, the transport (data/gunzip.ts: its timeout, gzip without Content-Encoding), the fixture's plain fetches and its device-clock
+// stamp are as before. The bus GPS and stop-event feeds (step 4.7) are each source's `gps` and `events`; the busfeeds download through
+// them, and main.ts still picks the `?fixture` and perf ones (BUS_FEEDS). The fixture registry lives here rather than in sim/ while the
+// worker picks it itself (data/ may not import sim/).
 import type { City } from '../core/types';
+import type { FeedKind, FeedSnapshot, FeedSource } from '../ports';
 import { NTPC_BLOB, TAIPEI_BLOB } from '../config';
 import { nowMs, tlog } from '../perf';
 import { fetchJsonGz, fetchJsonGzTimed } from './gunzip';
 import type { StaticTables } from './static-index';
 import type { Feed, RawLoc, RawRoute, RawStop } from './taipei-parse';
 
-/** One download: the body as published and the device clock when it finished arriving. */
-export interface FeedSnapshot<T> {
-  source: City;
-  body: T;
-  receivedAt: number;
-}
-export interface FeedSource<T> {
-  /** Rejects when the download fails (live: a network error, a timeout, a non-2xx status) or the payload has the wrong shape. */
-  fetch(signal?: AbortSignal): Promise<FeedSnapshot<T>>;
-}
+/** The feed shapes are ports (ports/index.ts), so sim/ can implement them; they are re-exported here under their old names. */
+export type { FeedKind, FeedSnapshot, FeedSource };
 /** One source's feeds. */
 export interface SourceFeeds {
   readonly id: City;
@@ -31,6 +25,10 @@ export interface SourceFeeds {
   readonly static: FeedSource<StaticTables>;
   /** The citywide ETA feed (GetEstimateTime), unvalidated: the provider's guard or snapshot store judges it. */
   readonly eta: FeedSource<unknown>;
+  /** The bus GPS feed (GetBusData), unparsed: data/busfeeds turns it into a batch. Absent: the source has no bus positions. */
+  readonly gps?: FeedSource<unknown>;
+  /** The stop events (A2, GetBusEvent), unparsed. Absent: the source has none. */
+  readonly events?: FeedSource<unknown>;
 }
 export interface TransitFeeds {
   /** Sample or synthetic data: everything built from it is SIMULATED and never presented as live. */
@@ -53,13 +51,19 @@ export const FEED_HOSTS: Readonly<Record<City, string>> = { tpe: TAIPEI_BLOB, nt
 
 const snapshot = <T>(source: City, body: T, receivedAt = Date.now()): FeedSnapshot<T> => ({ source, body, receivedAt });
 
-/** The citywide ETA download, stamped with the device clock at receipt (the clock-skew estimate needs it). */
-const liveEta = (source: City, host: string): FeedSource<unknown> => ({
+/** One blob file, stamped with the device clock at receipt (the clock-skew estimates need it). */
+const liveFile = (source: City, url: string): FeedSource<unknown> => ({
   async fetch(signal) {
-    const { json, receivedAt } = await fetchJsonGzTimed<unknown>(`${host}/GetEstimateTime.gz`, signal);
+    const { json, receivedAt } = await fetchJsonGzTimed<unknown>(url, signal);
     return snapshot(source, json, receivedAt);
   },
 });
+/** The citywide ETA download. */
+const liveEta = (source: City, host: string) => liveFile(source, `${host}/GetEstimateTime.gz`);
+/** A container's bus GPS (`host`: a city's blob container, or `?fixture`'s bundled empty one). */
+export const gpsFeed = (source: City, host: string) => liveFile(source, `${host}/GetBusData.gz`);
+/** A container's stop events (A2). */
+export const eventsFeed = (source: City, host: string) => liveFile(source, `${host}/GetBusEvent.gz`);
 /** Taipei publishes its boarding locations as a table of their own. */
 const taipeiStatic = (host: string): FeedSource<StaticTables> => ({
   async fetch(signal) {
@@ -95,8 +99,20 @@ const ntpcStatic = (host: string): FeedSource<StaticTables> => {
 export function liveFeeds(hosts: Readonly<Record<City, string>> = FEED_HOSTS): TransitFeeds {
   return createTransitFeeds(
     [
-      { id: 'tpe', static: taipeiStatic(hosts.tpe), eta: liveEta('tpe', hosts.tpe) },
-      { id: 'ntpc', static: ntpcStatic(hosts.ntpc), eta: liveEta('ntpc', hosts.ntpc) },
+      {
+        id: 'tpe',
+        static: taipeiStatic(hosts.tpe),
+        eta: liveEta('tpe', hosts.tpe),
+        gps: gpsFeed('tpe', hosts.tpe),
+        events: eventsFeed('tpe', hosts.tpe),
+      },
+      {
+        id: 'ntpc',
+        static: ntpcStatic(hosts.ntpc),
+        eta: liveEta('ntpc', hosts.ntpc),
+        gps: gpsFeed('ntpc', hosts.ntpc),
+        events: eventsFeed('ntpc', hosts.ntpc),
+      },
     ],
     { simulated: false },
   );

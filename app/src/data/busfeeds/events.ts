@@ -4,8 +4,8 @@
 import { A2, stopOccurrences, type StopEvent, type StopEventBatch } from '../../core/stop-events';
 import type { SourceId } from '../../core/prediction/types';
 import type { Id, StaticIndex } from '../../core/types';
-import { FEED_HOSTS } from '../transit-feeds';
-import { fetchJsonGzTimed } from '../gunzip';
+import type { FeedSource } from '../../ports';
+import { FEED_HOSTS, eventsFeed } from '../transit-feeds';
 import { parseTaipeiTime } from '../taipei-parse';
 import { DRAWABLE, resolveRoute } from './parse';
 
@@ -103,6 +103,10 @@ export function toEventBatch(source: SourceId, feed: BusEventFeed, receivedAt: n
 /** Each city's container on the blob host. `?fixture` passes the bundled fixture feeds instead. */
 export const EVENT_HOSTS: Record<SourceId, string> = { ...FEED_HOSTS };
 export async function fetchEventBatch(source: SourceId, index: Idx, signal?: AbortSignal, hosts = EVENT_HOSTS): Promise<StopEventBatch> {
-  const { json, receivedAt } = await fetchJsonGzTimed<BusEventFeed>(`${hosts[source]}/GetBusEvent.gz`, signal);
-  return toEventBatch(source, json, receivedAt, index);
+  return eventBatch(source, eventsFeed(source, hosts[source]), index, signal);
+}
+/** One download of a source's stop-event feed (data/transit-feeds.ts `events`: live, the `?fixture` container or a recorded session). */
+export async function eventBatch(source: SourceId, feed: FeedSource<unknown>, index: Idx, signal?: AbortSignal): Promise<StopEventBatch> {
+  const { body, receivedAt } = await feed.fetch(signal);
+  return toEventBatch(source, body as BusEventFeed, receivedAt, index);
 }
