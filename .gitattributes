@@ -5,8 +5,7 @@
 *.cmd -text
 app/data/bus-route-operator-colors-source.csv -text
 
-# Files run by Linux tools (bash, systemd, Docker) keep LF line endings even in a Windows checkout with core.autocrlf, because
-# ci/runner/install.sh runs from that checkout inside WSL.
+# Files run by Linux tools (bash, systemd, Docker) keep LF line endings even in a Windows checkout with core.autocrlf.
 *.sh text eol=lf
 *.service text eol=lf
 *.timer text eol=lf

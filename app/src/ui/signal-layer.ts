@@ -10,7 +10,7 @@ import {
   type SignalIntersection,
   type SignalStateBundle,
 } from '../core/signals/state';
-import { liveSet, staticFeatures, signalMode, siteName, metresToPx, ARM_M, CODE, type PinFeature } from '../core/signals/display';
+import { staticFeatures, siteName, metresToPx, ARM_M, CODE, type PinFeature } from '../core/signals/display';
 import { lightDetail, type LightDetail } from '../core/signals/detail';
 import { STATE_KEY } from '../core/theme';
 import { styleWritable } from './map-rebuild';
@@ -18,10 +18,7 @@ import { angDiff, type DirBundle, type DirController } from '../core/signals/dir
 import {
   controllerView,
   dirCovers,
-  dirHeadFeatures,
-  dirInBox,
   dirJunctionFeatures,
-  exitPlace,
   firstAhead,
   junctionView,
   RIDE_HEADS_AHEAD,
@@ -37,6 +34,8 @@ import {
 import { countdownKey, drawHeadImage } from './signal-heads-draw';
 import type { LocalFrame, RouteAnchor } from '../core/route-anchor';
 import type { AppCamera } from '../presentation/app-camera';
+import { signalFeatures, signalGate } from '../presentation/signal-channel';
+import { TOKENS } from '../presentation/tokens';
 
 const EMPTY = { type: 'FeatureCollection', features: [] } as GeoJSON.FeatureCollection;
 type DirLive = { features: DirFeature[]; sig: string; heads: boolean };
@@ -46,8 +45,9 @@ export const DEFAULT_CLOCK_U_S = DEFAULT_U;
 const LIVE_OPACITY = ['case', ['==', ['get', 'ru'], 1], 1, ['==', ['get', 'ru'], 0], 0.4, ['global-state', 'ctxOn'], 0.6, 1];
 /** Tile zoom of the live sources (see the constructor). */
 const LIVE_MAXZOOM = 15;
-/** Below this zoom `sig-live` and `sig-foot-l` draw nothing (their minzoom), so nothing is written to their source. */
-const LIVE_MINZOOM = 16;
+/** Below this zoom `sig-live` and `sig-foot-l` draw nothing (their minzoom: the signal gate's, TOKENS.signal), so nothing is written to
+ *  their source. */
+const LIVE_MINZOOM = TOKENS.signal.minZoom;
 /** Pixel ratio of the head and badge images (exported for the bus canvas's countdown badges). */
 export const HEAD_IMAGE_SCALE = 3;
 const SCALE = HEAD_IMAGE_SCALE,
@@ -156,11 +156,12 @@ export interface PickedLight {
   devices?: string[];
 }
 
-/** Signal lights (experimental). Three small GeoJSON sources, five layers, no DOM:
- *  - `sig-static`: unlit pins for every intersection or published controller bus GPS could not verify (written once per bundle);
- *  - `sig-live`: the verified intersections' junction pins or approach heads around the view (rewritten only when a drawn icon changes, and
- *    only from zoom 16, where its layers draw: below that the view can hold thousands of junctions that would never show);
- *  - `sig-sel`: the selected light's ring. Approach heads replace the junction pin only where they fit on screen (see signalMode). */
+/** Signal lights (experimental). Four small GeoJSON sources, six layers, no DOM:
+ *  - `sig-static`: unlit pins for every intersection or published controller bus GPS could not verify (debug builds; written once per bundle);
+ *  - `sig-live`: the TSDM heads the signals channel picks (presentation/signal-channel.ts `signalFeatures`: a ride's heads ahead, else
+ *    those of up to 60 controllers in the exact view from zoom 15.5, the gate the native map uses), plus each gated controller's junction
+ *    pin in debug builds (rewritten only when a drawn icon changes, and only from the gate's zoom, where its layers draw);
+ *  - `sig-cd`: a ride's countdown badges; `sig-sel`: the selected light's ring. */
 export class SignalLayer {
   private bundle: SignalStateBundle | null = null;
   private enabled = false;
@@ -172,7 +173,6 @@ export class SignalLayer {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private ready = false;
   private nonStandard = new Set<string>();
-  private approach = false;
   private dir: DirBundle | null = null;
   private dirCs: DirController[] = [];
   private dirById = new Map<string, DirController>();
@@ -266,7 +266,7 @@ export class SignalLayer {
       id: 'sig-sel',
       type: 'circle',
       source: 'sig-sel',
-      minzoom: 16,
+      minzoom: LIVE_MINZOOM,
       layout: vis,
       paint: {
         'circle-radius': 10,
@@ -291,7 +291,7 @@ export class SignalLayer {
       minzoom: LIVE_MINZOOM,
       filter: this.liveFilter(),
       layout: { ...pin, ...vis, 'icon-size': SIG_LIVE_SIZE } as any,
-      paint: { 'icon-opacity': ['interpolate', ['linear'], ['zoom'], 16, 0, 16.3, LIVE_OPACITY] } as any,
+      paint: { 'icon-opacity': ['interpolate', ['linear'], ['zoom'], LIVE_MINZOOM, 0, LIVE_MINZOOM + 0.3, LIVE_OPACITY] } as any,
     });
     // ride countdowns: a badge on top of each head, on its own source so the heads are not rewritten every second
     m.addLayer({
@@ -315,11 +315,12 @@ export class SignalLayer {
   private offSettle: (() => void) | null = null;
   private liveFilter(): any {
     if (this.ride) return ['all', ['==', ['get', 'k'], 'h'], ['==', ['get', 'ru'], 1]];
-    return this.approach ? ['match', ['get', 'k'], ['a', 'h'], true, false] : ['==', ['get', 'k'], 'j'];
+    return ['match', ['get', 'k'], ['h', 'j'], true, false];
   }
   /**
-   * Ride mode on (with the path the followed bus is pinned to, or null when the route has no shape: then no heads) or off (see `ride`).
-   * Call `setRideProgress` as the bus moves.
+   * Ride mode on (with the path the followed bus is pinned to, or null when the route has no shape: then, as on the native map, the heads
+   * in view that the selected route's own movements use, refreshed as the camera settles) or off (see `ride`). Call `setRideProgress` as
+   * the bus moves.
    */
   setRide(on: boolean, route: { anchor: RouteAnchor; frame: LocalFrame } | null = null) {
     if (!this.ready) return;
@@ -399,8 +400,9 @@ export class SignalLayer {
     this.onSettle();
   };
   private onSettle = () => {
-    // riding moves the camera every frame, but its heads follow the bus's progress, not the view (setRideProgress)
-    if (!this.dir || !this.enabled || this.ride) return;
+    // riding moves the camera every frame, but its heads follow the bus's progress, not the view (setRideProgress); a ride without a
+    // route shape has no progress, so its heads are the ones in view, as off a ride
+    if (!this.dir || !this.enabled || (this.ride && this.rideRoute)) return;
     this.refresh();
   };
   /** TSDM bundle (per-approach model). Its controllers replace the two-axis model's lights; the rest keep the older model. */
@@ -432,7 +434,7 @@ export class SignalLayer {
     this.sig = '';
     this.refresh();
   }
-  /** Heads or the junction pin, by what fits at this zoom and pitch (hysteresis in signalMode). Only a flip touches the layers. */
+  /** Chevrons or realistic heads, by what fits at this zoom and pitch (hysteresis in realisticMode). Only a flip touches the layers. */
   private onCamera = () => {
     if (!this.ready || !styleWritable(this.map)) return; // restoreMapState calls this again once MapLibre has rebuilt its style
     const z = this.map.getZoom(),
@@ -444,19 +446,10 @@ export class SignalLayer {
     }
     // zooming in past LIVE_MINZOOM during a gesture: write the source now (the last refresh skipped it), so the pins fade in with the zoom
     // as they did when the source was always written; during the app's own animation the settle refreshes
-    let again = !this.liveDrawn && z >= LIVE_MINZOOM && !this.camera?.moving;
-    if (!this.ride) {
-      // riding always shows heads
-      const on = signalMode(z, p, this.approach);
-      if (on !== this.approach) {
-        this.approach = on;
-        for (const id of ['sig-live', 'sig-foot-l']) this.map.setFilter(id, this.liveFilter());
-        this.sig = '';
-        again = true;
-      }
-    }
-    if (again) this.refresh();
+    if (!this.liveDrawn && z >= LIVE_MINZOOM && !this.camera?.moving) this.refresh();
   };
+  /** Whether `sig-live` holds any feature now. */
+  private liveFull = false;
   /** Whether the last refresh was at a zoom where `sig-live` draws (and so wrote its source). */
   private liveDrawn = false;
   /** Cross-check the device clock against the bus feed's own timestamp (see clockBoundS): every reading replaces the bound, so it also recovers when the device clock is corrected. */
@@ -511,29 +504,32 @@ export class SignalLayer {
       this.select(null);
     }
   }
-  /** Recompute the verified intersections for the current clock; push to the map only if a drawn icon changed; arm the next wake-up. */
+  /** Recompute the heads for the current clock; push to the map only if a drawn icon changed; arm the next wake-up. */
   refresh() {
     clearTimeout(this.timer);
     const src = this.map.getSource('sig-live') as maplibregl.GeoJSONSource | undefined;
-    if (!this.enabled || !this.bundle || !src) return;
-    const t = this.now(),
-      closed = beyondCalendar(this.bundle, t),
-      r = liveSet(this.bundle, t, closed ? Infinity : this.clockUncertaintyS, this.nonStandard, this.covered, !this.debug);
+    if (!this.enabled || !src) return;
+    const t = this.now();
+    if (!this.dir) {
+      // the bundle went away: take down what it drew (`sig` may already be reset by setDirBundle, so `liveFull` says)
+      if (this.liveFull) src.setData(EMPTY);
+      this.liveFull = false;
+      this.sig = '';
+      this.updateCountdowns([], t);
+      return;
+    }
     // Below LIVE_MINZOOM the live layers draw nothing: leave the source (and `sig`, which still describes it) alone. A ride still needs
     // its heads for the countdown badges (sig-cd has no minzoom).
     const drawn = (this.liveDrawn = this.map.getZoom() >= LIVE_MINZOOM),
-      d = drawn || this.ride ? this.dirLive(t) : NO_DIR,
-      sig = r.sig + d.sig;
-    if (drawn && sig !== this.sig) {
-      this.sig = sig;
-      const features = [...toFC(r.features).features, ...d.features.map(dirToFeature)].map((f, i) => ({ ...f, id: i }));
-      src.setData({ type: 'FeatureCollection', features });
+      d = drawn || this.ride ? this.dirLive(t) : NO_DIR;
+    if (drawn && d.sig !== this.sig) {
+      this.sig = d.sig;
+      this.liveFull = d.features.length > 0;
+      src.setData({ type: 'FeatureCollection', features: d.features.map((f, i) => ({ ...dirToFeature(f), id: i })) });
     }
     const tick = this.updateCountdowns(d.features, t);
-    this.onRefresh?.(); // an open card re-evaluates at every boundary (all axes), so it never outlives the colour it shows
-    const delay =
-      tick ??
-      (d.heads || this.lastPick?.id.startsWith('d:') ? 1000 : Math.max(1000, Math.min(r.next ?? Infinity, t + RECONCILE_MS) - t + 250));
+    this.onRefresh?.(); // an open card re-evaluates at every boundary, so it never outlives the colour it shows
+    const delay = tick ?? (d.heads || this.lastPick?.id.startsWith('d:') ? 1000 : RECONCILE_MS);
     this.timer = setTimeout(() => this.refresh(), delay);
   }
   /**
@@ -619,39 +615,48 @@ export class SignalLayer {
         }
     this.cdKeep = keep;
   }
-  /** TSDM features in (and a little around) the view: junction pins when zoomed out, evaluated heads when they fit. */
+  /** The heads the signals channel draws now (its gate: a ride's heads ahead, else up to 60 controllers in view from zoom 15.5), and in
+   *  debug builds the junction pin of each controller the gate lets through. */
   private dirLive(t: number): DirLive {
     if (!this.dir || !this.dirCs.length) return { features: [], sig: '', heads: false };
+    const zoom = () => this.map.getZoom(),
+      bounds = () => {
+        const bb = this.map.getBounds();
+        return { west: bb.getWest(), south: bb.getSouth(), east: bb.getEast(), north: bb.getNorth() };
+      };
+    const heads = signalFeatures({
+      dir: this.dir,
+      ride: this.ride,
+      rideRoute: this.rideRoute,
+      rideAhead: this.rideAhead,
+      dirById: this.dirById,
+      dirCs: this.dirCs,
+      uses: this.uses,
+      zoom,
+      bounds,
+      nowMs: t,
+      clockUncertaintyS: this.clockUncertaintyS,
+    });
     if (this.ride) {
-      const r = this.rideRoute,
-        ahead = this.rideAhead,
-        cs = [...new Set(ahead.map(u => u.id))].map(id => this.dirById.get(id)).filter((c): c is DirController => !!c);
-      if (!r || !cs.length) return { features: [], sig: '|ride', heads: false };
-      const h = dirHeadFeatures(this.dir, cs, t, this.clockUncertaintyS, usesById(ahead), exitPlace(r.anchor, r.frame), !this.debug);
+      // riding draws only the heads the route's own movements use (the ride filter, and native's nativeSignalHeads): count only those
+      const ride = heads.filter(f => f.ru === 1);
       return {
-        features: h.features,
-        sig: '|ride' + h.features.map(f => `${f.id}${f.tr}${f.icon2}${f.ru ?? ''}@${f.s ?? ''}`).join(','),
-        heads: h.features.length > 0,
+        features: ride,
+        sig: '|ride' + ride.map(f => `${f.id}${f.tr}${f.icon2}${f.ru ?? ''}@${f.s ?? ''}`).join(','),
+        heads: ride.length > 0,
       };
     }
-    const bb = this.map.getBounds(),
-      padX = (bb.getEast() - bb.getWest()) * 0.25,
-      padY = (bb.getNorth() - bb.getSouth()) * 0.25;
-    const cs = dirInBox(this.dirCs, [bb.getWest() - padX, bb.getSouth() - padY, bb.getEast() + padX, bb.getNorth() + padY]);
-    if (!this.approach || this.map.getZoom() < 16) {
-      const f = this.debug ? dirJunctionFeatures(cs) : [];
-      return { features: f, sig: '|' + f.map(x => x.id).join(','), heads: false };
-    }
-    const r = dirHeadFeatures(this.dir, cs, t, this.clockUncertaintyS, this.uses, undefined, !this.debug); // calendar and plan checks are the model's (planContext)
+    const pins = this.debug ? dirJunctionFeatures(signalGate(this.dirCs, zoom, bounds)) : [],
+      features = [...pins, ...heads];
     return {
-      features: r.features,
-      sig: '|' + r.features.map(f => `${f.id}${f.tr}${f.icon}${f.icon2}${f.ru ?? ''}`).join(','),
-      heads: r.features.length > 0,
+      features,
+      sig: '|' + features.map(f => `${f.id}${f.k}${f.tr ?? ''}${f.icon}${f.icon2 ?? ''}${f.ru ?? ''}`).join(','),
+      heads: heads.length > 0,
     };
   }
   /** The light under a tap (a pin's body, or its foot), or null. Pure lookup; `tap` opens it. */
   pick(point: maplibregl.Point): PickedLight | null {
-    if (!this.debug || !this.enabled || !this.bundle || !this.ready || !styleWritable(this.map)) return null;
+    if (!this.debug || !this.enabled || !this.ready || !styleWritable(this.map)) return null;
     const staticOn =
         (this.map.tapProjection?.zoom ?? this.map.getZoom()) >= 17.5 && Number(this.map.getGlobalState?.()?.[STATE_KEY] ?? 0) < 0.5,
       layers = ['sig-live', ...(staticOn ? ['sig-pin-s'] : []), ...(this.ride ? ['sig-cd'] : [])].filter(id => this.map.getLayer(id)),
@@ -680,8 +685,6 @@ export class SignalLayer {
   }
   /** Details of one light at the current clock (the same evaluation as the map). */
   private describe(id: string, kind: 'a' | 'j' | 'p' | 'h', ax: 0 | 1, hd: number, lon: number, lat: number): PickedLight | null {
-    const bundle = this.bundle;
-    if (!bundle) return null;
     const t = this.now();
     if (id.startsWith('d:')) {
       const c = this.dirById.get(id.slice(2));
@@ -710,6 +713,8 @@ export class SignalLayer {
         },
       };
     }
+    const bundle = this.bundle;
+    if (!bundle) return null;
     const closed = beyondCalendar(bundle, t),
       clockU = closed ? Infinity : this.clockUncertaintyS;
     const it0 = this.byId.get(id),
@@ -812,16 +817,16 @@ const size = (head: number[], junc: number[]) =>
     'interpolate',
     ['linear'],
     ['zoom'],
-    16,
-    ['match', ['get', 'k'], ['a', 'h'], head[0]!, junc[0]!],
+    LIVE_MINZOOM,
+    ['match', ['get', 'k'], 'h', head[0]!, junc[0]!],
     17,
-    ['match', ['get', 'k'], ['a', 'h'], head[1]!, junc[1]!],
+    ['match', ['get', 'k'], 'h', head[1]!, junc[1]!],
     18,
-    ['match', ['get', 'k'], ['a', 'h'], head[2]!, junc[2]!],
+    ['match', ['get', 'k'], 'h', head[2]!, junc[2]!],
     19,
-    ['match', ['get', 'k'], ['a', 'h'], head[3]!, junc[3]!],
+    ['match', ['get', 'k'], 'h', head[3]!, junc[3]!],
     20,
-    ['match', ['get', 'k'], ['a', 'h'], head[4]!, junc[4]!],
+    ['match', ['get', 'k'], 'h', head[4]!, junc[4]!],
   ] as any;
 /** A ride countdown badge for the bus canvas (`SignalLayer.setCountdownsOnCanvas`). */
 export interface CanvasBadge {
@@ -854,7 +859,8 @@ const toFC = (fs: PinFeature[]): GeoJSON.FeatureCollection => ({
   })),
 });
 
-/** Realistic heads replace the chevrons when an arm is about this long on screen (hysteresis like signalMode). */
+/** Realistic heads replace the chevrons when an arm is about this long on screen, kept until the shorter exit length so the look does
+ *  not flap. */
 const REAL_ENTER_PX = 90,
   REAL_EXIT_PX = 78;
 export function realisticMode(zoom: number, pitchDeg: number, prev: boolean): boolean {

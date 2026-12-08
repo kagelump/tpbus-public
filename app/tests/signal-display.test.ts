@@ -1,15 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import {
-  liveFeatures,
-  staticFeatures,
-  liveSet,
-  isVerified,
-  signalMode,
-  metresToPx,
-  ARM_M,
-  LATERAL_M,
-  siteName,
-} from '../src/core/signals/display';
+import { liveFeatures, staticFeatures, isVerified, metresToPx, ARM_M, LATERAL_M, siteName } from '../src/core/signals/display';
 import { evaluate, type SignalIntersection, type SignalStateBundle } from '../src/core/signals/state';
 
 const plan = {
@@ -112,34 +102,12 @@ describe('signal display data', () => {
     expect(siteName(b, 'site:0')).toBe('甲 × 乙');
     expect(siteName(b, 'site:1')).toBeUndefined();
   });
-  it('verified detection and the live set', () => {
+  it('verified detection', () => {
     expect(isVerified(gps())).toBe(true);
     expect(isVerified(official({ A: false, B: false }))).toBe(false);
     expect(isVerified(official({ A: false, B: true }))).toBe(true);
-    const b = bundle([gps(), official({ A: false, B: false })]),
-      s = liveSet(b, 30_000, 0, undefined);
-    expect(s.features).toHaveLength(5);
-    expect(s.sig).toContain('sig-g-m');
-    expect(s.next).not.toBeNull();
   });
-  it('keeps timed legacy approaches while dropping unlit sites and unknown approaches in the route view', () => {
-    const b = bundle([gps(), official({ A: false, B: false })]);
-    const { features } = liveSet(b, 30_000, 0, undefined, undefined, true);
-    expect(features).toHaveLength(4);
-    expect(features.every(f => f.k === 'a' && /^sig-[gr]-/.test(f.icon))).toBe(true);
-  });
-  it('approach mode: thresholds by pitch, hysteresis, no flapping', () => {
-    const enter = (pitch: number) => {
-      for (let z = 14; z < 22; z += 0.01) if (signalMode(z, pitch, false)) return z;
-      return 99;
-    };
-    expect(enter(0)).toBeCloseTo(17.25, 1);
-    expect(enter(60)).toBeCloseTo(18.25, 1);
-    expect(enter(45)).toBeGreaterThan(17.5);
-    expect(enter(45)).toBeLessThan(18);
-    expect(signalMode(17.0, 0, true)).toBe(true);
-    expect(signalMode(16.9, 0, true)).toBe(false); // exit threshold is lower than the enter threshold
-    expect(signalMode(17.0, 0, false)).toBe(false);
+  it('arm length on screen', () => {
     expect(metresToPx(18, 17)).toBeGreaterThan(30);
     expect(LATERAL_M).toBeLessThan(ARM_M);
   });

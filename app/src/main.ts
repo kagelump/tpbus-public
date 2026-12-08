@@ -5074,17 +5074,17 @@ function syncSignals(on: boolean) {
   if (router.mounted === 'route' && route) syncSignalRoute(route.routeId, route.direction);
   if (signalsLoading || signalDirectionsLoaded) return;
   signalsLoading = true;
-  void loadSignalState()
-    .then(async b => {
-      layer.setBundle(b);
-      if (!b || !layer.isRequested) return;
-      const directions = await loadSignalDirections();
+  // The TSDM heads need only their own bundle; the older two-axis one feeds the debug pins and cards. Load both, neither waits for the other.
+  void Promise.all([
+    loadSignalState().then(b => layer.setBundle(b)),
+    loadSignalDirections().then(directions => {
+      if (!layer.isRequested) return;
       layer.setDirBundle(directions);
       signalDirectionsLoaded = !!directions;
-    })
-    .finally(() => {
-      signalsLoading = false;
-    });
+    }),
+  ]).finally(() => {
+    signalsLoading = false;
+  });
 }
 /** ⋯ → 數字鍵盤位置: which side of the bus route keypad the digits are on (#329). */
 function syncKeypadSideButton(l: Lang = uiLang()) {

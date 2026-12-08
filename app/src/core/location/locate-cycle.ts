@@ -8,8 +8,8 @@ export type MapMode = 'free' | 'centered' | '3d';
 
 export const MAP3D_PITCH = 60;
 export const MAP3D_ZOOM = 17;
-/** With live buses on (which the experimental signal lights draw with), the 3D view starts where each approach's light has room (see
- *  signalMode). */
+/** With live buses on (which the experimental signal lights draw with), the 3D view starts where each approach's light has room: a 20 m
+ *  arm about 44 px long on screen at 60° pitch. */
 export const MAP3D_SIGNAL_ZOOM = 18.3;
 
 /** What a tap on ◎ does in each mode: free asks for nearby stops; centered and 3D switch to each other, remembered and announced. */
