@@ -1,6 +1,7 @@
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createInstallationRevokeClient, createReportClient, createReportHandoffClient } from '../src/data/report-client';
 import type { ReportInput } from '../../shared/report';
+import { withoutAbortSignalTimeout } from './support/no-abort-timeout';
 
 const report: ReportInput = { version: 1, entry: 'settings', category: 'suggestion', description: 'A faster way to find a stop' };
 const endpoint = 'https://support.qa.example/support/v1/reports';
@@ -89,4 +90,14 @@ it('withdraws an installation link at the revoke path and resolves only on a con
   );
   const refused = vi.fn<typeof fetch>(async () => Response.json({ error: 'try_later' }, { status: 429 }));
   await expect(createInstallationRevokeClient({ endpoint, fetcher: refused })(id)).rejects.toMatchObject({ status: 429 });
+});
+
+describe('a WebView without AbortSignal.timeout', () => {
+  withoutAbortSignalTimeout();
+  it('still sends the report, with a signal that gives up in time', async () => {
+    const send = vi.fn<typeof fetch>(async () => Response.json({ reportId }, { status: 201 }));
+    const client = createReportClient({ endpoint, token: async () => 'limited-use', fetcher: send });
+    expect(await client(report, retry)).toEqual({ reportId });
+    expect(send.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+  });
 });

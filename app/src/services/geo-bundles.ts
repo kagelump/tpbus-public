@@ -23,9 +23,10 @@ export interface GeoResponse {
   text(): Promise<string>;
 }
 export interface GeoBundlesDeps {
-  /** A file the app ships in public/, by its root-absolute path (`/geo/crossings.json`). Live: `fetch(asset(path), init)`. Like `fetch`,
-   *  it reports a failure by rejecting; a synchronous throw is taken as a failure all the same. */
-  fetch(path: string, init: { signal: AbortSignal }): Promise<GeoResponse>;
+  /** A file the app ships in public/, by its root-absolute path (`/geo/crossings.json`), given up on after `timeoutMs`. Live:
+   *  `fetch(asset(path), { signal: timeoutSignal(timeoutMs) })` (platform/timeout-signal, which also serves WebViews without
+   *  `AbortSignal.timeout`). Like `fetch`, it reports a failure by rejecting; a synchronous throw is taken as a failure all the same. */
+  fetch(path: string, init: { timeoutMs: number }): Promise<GeoResponse>;
   /** The timing log (`perf.ts`'s `tlog` live). */
   log: Log;
 }
@@ -55,16 +56,6 @@ const shapesPath = (source: string) => (source === 'tpe' ? '/geo/route-shapes.js
 /** The optional GPS-refined overlay (observatory/obs/route_geometry.py, issue #102): same format, only the patterns whose lane geometry was learned. */
 const learnedPath = (source: string) => (source === 'tpe' ? '/geo/route-shapes-learned.json' : `/geo/route-shapes-learned-${source}.json`);
 
-/** A signal that aborts after `ms`: `AbortSignal.timeout` where the WebView has it, else an AbortController and a timer. Every geo fetch
- *  takes its timeout from here, so a WebView without `AbortSignal.timeout` still loads them. */
-export function timeoutSignal(ms: number): AbortSignal {
-  const native = (AbortSignal as { timeout?: (ms: number) => AbortSignal }).timeout;
-  if (typeof native === 'function') return native.call(AbortSignal, ms);
-  const c = new AbortController();
-  setTimeout(() => c.abort(new DOMException('The operation timed out.', 'TimeoutError')), ms);
-  return c.signal;
-}
-
 export class GeoBundles {
   private readonly shards = new Map<number, Promise<Shard | null>>();
   private readonly shapes = new Map<string, Promise<RoadBundle | null>>();
@@ -82,7 +73,7 @@ export class GeoBundles {
       t0 = log.mark();
     // Started inside the chain, so anything thrown before the fetch is under way is caught below like a failed fetch.
     return Promise.resolve()
-      .then(() => this.deps.fetch(`/geo/lanes/${i}.json`, { signal: timeoutSignal(15_000) }))
+      .then(() => this.deps.fetch(`/geo/lanes/${i}.json`, { timeoutMs: 15_000 }))
       .then(async r => {
         const th = log.mark();
         if (!r.ok) return null;
@@ -149,7 +140,7 @@ export class GeoBundles {
     const p = (async () => {
       const t0 = this.deps.log.mark();
       try {
-        const r = await this.deps.fetch(shapesPath(source), { signal: timeoutSignal(20_000) });
+        const r = await this.deps.fetch(shapesPath(source), { timeoutMs: 20_000 });
         if (!r.ok) return null;
         const tx = await r.text(),
           j = JSON.parse(tx) as RoadBundle;
@@ -171,7 +162,7 @@ export class GeoBundles {
    *  next `need()` retries (data/routeshapes RoadShapeSet). Never delays the base bundle. */
   async learnedOverlay(source: string): Promise<RoadBundle | null> {
     try {
-      const r = await this.deps.fetch(learnedPath(source), { signal: timeoutSignal(20_000) });
+      const r = await this.deps.fetch(learnedPath(source), { timeoutMs: 20_000 });
       if (!r.ok) return null;
       const j = JSON.parse(await r.text()) as RoadBundle;
       return j?.v === 1 && j.patterns ? j : null;
@@ -188,7 +179,7 @@ export class GeoBundles {
       t0 = log.mark();
     // Started inside the chain, so anything thrown before the fetch is under way is a failure like any other (remembered, not thrown).
     return Promise.resolve()
-      .then(() => this.deps.fetch(path, { signal: timeoutSignal(15_000) }))
+      .then(() => this.deps.fetch(path, { timeoutMs: 15_000 }))
       .then(async r => {
         const th = log.mark();
         if (!r.ok) return null;
@@ -243,7 +234,7 @@ export class GeoBundles {
     const p = (async () => {
       const t0 = this.deps.log.mark();
       try {
-        const r = await this.deps.fetch('/geo/signal-state.json', { signal: timeoutSignal(20_000) });
+        const r = await this.deps.fetch('/geo/signal-state.json', { timeoutMs: 20_000 });
         if (!r.ok) return null;
         const tx = await r.text(),
           j = normalizeBundle(JSON.parse(tx));
@@ -267,7 +258,7 @@ export class GeoBundles {
     const p = (async () => {
       const t0 = this.deps.log.mark();
       try {
-        const r = await this.deps.fetch('/geo/signal-direction.json', { signal: timeoutSignal(30_000) });
+        const r = await this.deps.fetch('/geo/signal-direction.json', { timeoutMs: 30_000 });
         if (!r.ok) return null;
         const tx = await r.text(),
           j = normalizeDirBundle(JSON.parse(tx));

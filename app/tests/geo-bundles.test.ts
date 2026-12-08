@@ -1,7 +1,7 @@
 // services/geo-bundles (step 4.1): each test makes its own GeoBundles, so nothing is cached between tests (no module reset, no global
 // fetch stub). The lane and road-shape cases moved here from lanes.test.ts and routeshapes-load.test.ts with their loaders.
-import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { GeoBundles, MAX_LANE_SHARDS, timeoutSignal, type GeoBundlesDeps, type GeoResponse } from '../src/services/geo-bundles';
+import { describe, it, expect } from 'vitest';
+import { GeoBundles, MAX_LANE_SHARDS, type GeoBundlesDeps, type GeoResponse } from '../src/services/geo-bundles';
 import { laneShard } from '../src/core/lane-shards';
 import type { RoadBundle } from '../src/core/geometry/roadshapes';
 import { FixtureAssets, MemoryLog } from '../src/sim';
@@ -25,17 +25,22 @@ function make(answer: (path: string) => Answer | Promise<Answer>) {
   };
   return { geo: new GeoBundles(deps), paths, log };
 }
-/** A GeoBundles over the sim's FixtureAssets: a path in the table answers its JSON, any other is a 404. */
+/** A GeoBundles over the sim's FixtureAssets: a path in the table answers its JSON, any other is a 404. `throwNext()` makes the next
+ *  fetch throw synchronously, before any request is made. */
 function fromAssets(table: Record<string, unknown>) {
   const assets = new FixtureAssets(table);
+  let throwing = false;
   const geo = new GeoBundles({
-    fetch: async path => {
-      const v = await assets.json(path);
-      return v === null ? notFound : ok(v);
+    fetch: path => {
+      if (throwing) {
+        throwing = false;
+        throw new TypeError('fetch threw before starting');
+      }
+      return assets.json(path).then(v => (v === null ? notFound : ok(v)));
     },
     log: new MemoryLog(),
   });
-  return { geo, assets };
+  return { geo, assets, throwNext: () => void (throwing = true) };
 }
 
 describe('GeoBundles: stop lanes', () => {
@@ -251,15 +256,8 @@ describe('GeoBundles: one instance, one set of bundles', () => {
 });
 
 describe('GeoBundles: a failure before the first await', () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-  // Anything thrown before the fetch is under way (here AbortSignal.timeout itself) is a failure like a failed fetch. The bundles that
+  // Anything thrown before the fetch is under way (say the live fetch's signal) is a failure like a failed fetch. The bundles that
   // forget a failure must forget this one too, instead of caching the null for the session.
-  const noTimeoutOnce = () =>
-    vi.spyOn(AbortSignal, 'timeout').mockImplementationOnce(() => {
-      throw new TypeError('AbortSignal.timeout is not a function');
-    });
   const table = {
     '/geo/route-shapes.json': { v: 1, patterns: {} },
     '/geo/signal-state.json': { v: 2, intersections: [] },
@@ -267,43 +265,43 @@ describe('GeoBundles: a failure before the first await', () => {
   };
 
   it('road shapes retry on the next call', async () => {
-    const { geo } = fromAssets(table);
-    noTimeoutOnce();
+    const { geo, throwNext } = fromAssets(table);
+    throwNext();
     expect(await geo.cityShapes('tpe')).toBeNull();
     expect(await geo.cityShapes('tpe')).toMatchObject({ v: 1 });
   });
   it('signal state retries on the next call', async () => {
-    const { geo } = fromAssets(table);
-    noTimeoutOnce();
+    const { geo, throwNext } = fromAssets(table);
+    throwNext();
     expect(await geo.signalState()).toBeNull();
     expect(await geo.signalState()).toMatchObject({ v: 2 });
   });
   it('signal directions retry on the next call', async () => {
-    const { geo } = fromAssets(table);
-    noTimeoutOnce();
+    const { geo, throwNext } = fromAssets(table);
+    throwNext();
     expect(await geo.signalDirections()).toBeNull();
     expect(await geo.signalDirections()).toMatchObject({ v: 1 });
   });
 
   // The lanes, crossings and platforms start their fetch in a promise chain: a throw before it must not escape their callers.
   it('stop lanes: no lanes for the shard, no throw, and retried on the next call', async () => {
-    const { geo, assets } = fromAssets({
+    const { geo, assets, throwNext } = fromAssets({
       [`/geo/lanes/${laneShard('tpe:L1')}.json`]: { features: [{ lid: 'tpe:L1', k: 'out', coords: [] }] },
     });
-    noTimeoutOnce();
+    throwNext();
     expect(await geo.lanesFor(['tpe:L1'])).toEqual(new Map());
     expect((await geo.lanesFor(['tpe:L1'])).get('tpe:L1')).toHaveLength(1);
     expect(assets.requests).toHaveLength(1);
   });
   it('crossings and platforms: null, no throw, and remembered for the session', async () => {
-    const { geo, paths } = make(() => ok({ features: [] }));
-    noTimeoutOnce();
+    const { geo, assets, throwNext } = fromAssets({ '/geo/crossings.json': { features: [] }, '/geo/bus-platforms.json': { features: [] } });
+    throwNext();
     expect(await geo.crossingsNear([{ lon: 121.5, lat: 25 }])).toEqual([]);
-    noTimeoutOnce();
+    throwNext();
     expect(await geo.platformsFor(['tpe:L1'])).toEqual([]);
     expect(await geo.crossings()).toBeNull();
     expect(await geo.platforms()).toBeNull();
-    expect(paths).toEqual([]);
+    expect(assets.requests).toEqual([]);
   });
   it('a fetch that throws synchronously is a failure, not a throw', async () => {
     const paths: string[] = [];
@@ -322,52 +320,31 @@ describe('GeoBundles: a failure before the first await', () => {
   });
 });
 
-describe('GeoBundles: a WebView without AbortSignal.timeout', () => {
-  const native = Object.getOwnPropertyDescriptor(AbortSignal, 'timeout');
-  beforeEach(() => {
-    Object.defineProperty(AbortSignal, 'timeout', { value: undefined, configurable: true, writable: true });
-  });
-  afterEach(() => {
-    if (native) Object.defineProperty(AbortSignal, 'timeout', native);
-    else delete (AbortSignal as { timeout?: unknown }).timeout;
-    vi.useRealTimers();
-  });
-
-  it('every bundle still loads, each fetch with a signal', async () => {
-    const signals: AbortSignal[] = [];
+describe('GeoBundles: timeouts', () => {
+  it('each bundle asks for its file with its own timeout (the live fetch turns it into a signal)', async () => {
+    const asked: [string, number][] = [];
     const geo = new GeoBundles({
-      fetch: async (path, init) => {
-        signals.push(init.signal);
-        const body = path.startsWith('/geo/lanes/')
-          ? { features: [{ lid: 'tpe:L1', k: 'out', coords: [] }] }
-          : path.includes('signal-state')
-            ? { v: 2, intersections: [] }
-            : path.includes('signal-direction')
-              ? { v: 1, eps: 0, controllers: [] }
-              : path.includes('route-shapes')
-                ? { v: 1, patterns: {} }
-                : { features: [] };
-        return ok(body);
+      fetch: async (path, { timeoutMs }) => {
+        asked.push([path.replace(/\/lanes\/\d+/, '/lanes/N'), timeoutMs]);
+        return notFound;
       },
       log: new MemoryLog(),
     });
-    expect((await geo.lanesFor(['tpe:L1'])).get('tpe:L1')).toHaveLength(1);
-    expect(await geo.cityShapes('tpe')).toMatchObject({ v: 1 });
-    expect(await geo.learnedOverlay('tpe')).toMatchObject({ v: 1 });
-    expect(await geo.crossings()).toMatchObject({ features: [] });
-    expect(await geo.platforms()).toMatchObject({ features: [] });
-    expect(await geo.signalState()).toMatchObject({ v: 2 });
-    expect(await geo.signalDirections()).toMatchObject({ v: 1 });
-    expect(signals).toHaveLength(7);
-    for (const s of signals) expect(s).toBeInstanceOf(AbortSignal);
-  });
-  it('the fallback signal aborts with a TimeoutError once its time is up', () => {
-    vi.useFakeTimers();
-    const s = timeoutSignal(20_000);
-    vi.advanceTimersByTime(19_999);
-    expect(s.aborted).toBe(false);
-    vi.advanceTimersByTime(1);
-    expect(s.aborted).toBe(true);
-    expect((s.reason as DOMException).name).toBe('TimeoutError');
+    await geo.lanesFor(['tpe:L1']);
+    await geo.cityShapes('tpe');
+    await geo.learnedOverlay('tpe');
+    await geo.crossings();
+    await geo.platforms();
+    await geo.signalState();
+    await geo.signalDirections();
+    expect(asked).toEqual([
+      ['/geo/lanes/N.json', 15_000],
+      ['/geo/route-shapes.json', 20_000],
+      ['/geo/route-shapes-learned.json', 20_000],
+      ['/geo/crossings.json', 15_000],
+      ['/geo/bus-platforms.json', 15_000],
+      ['/geo/signal-state.json', 20_000],
+      ['/geo/signal-direction.json', 30_000],
+    ]);
   });
 });

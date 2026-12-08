@@ -7,6 +7,8 @@
 // still fails (say the release we kept was withdrawn), the index is fetched again once and the tile retried.
 // A kept tile from an older release is still shown at once, and replaced in the background with the current release's copy.
 
+import { timeoutSignal } from '../platform/timeout-signal';
+
 export const TILE_PROTOCOL = 'tpbus-tile';
 export const INDEX_URL = 'https://tiles.openfreemap.org/planet';
 export const INDEX_KEY = 'tpbus.tileIndex.v1';
@@ -96,7 +98,7 @@ export class TileIndex {
     }
   }
   private async download(): Promise<string> {
-    const r = await this.fetchFn(INDEX_URL, { signal: AbortSignal.timeout(8000) });
+    const r = await this.fetchFn(INDEX_URL, { signal: timeoutSignal(8000) });
     if (!r.ok) throw new Error(`tile index ${r.status}`);
     const template = (await r.json())?.tiles?.[0];
     if (typeof template !== 'string' || !template.includes('{z}')) throw new Error('tile index without tiles');

@@ -3,6 +3,7 @@
 import * as ed from '@noble/ed25519';
 import { OTA_ENABLED, OTA_BASE, OTA_PUBLIC_KEY } from './config';
 import { manifestPayload } from './ota-payload.mjs';
+import { timeoutSignal } from './platform/timeout-signal';
 
 export interface OtaManifest {
   version: string;
@@ -171,7 +172,7 @@ export async function otaAppReady(webVersion: string, isNative: boolean, onNativ
     await CapacitorUpdater.notifyAppReady();
     const channel = getChannel();
     if (!OTA_ENABLED || !checkDue(channel, Date.now())) return;
-    const res = await fetch(`${OTA_BASE}/${channel}/manifest.json`, { cache: 'no-store', signal: AbortSignal.timeout(10_000) });
+    const res = await fetch(`${OTA_BASE}/${channel}/manifest.json`, { cache: 'no-store', signal: timeoutSignal(10_000) });
     if (!res.ok) return;
     const m: unknown = await res.json();
     if (!isManifest(m) || !(await verifyManifest(m))) return;
