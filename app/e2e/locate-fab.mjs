@@ -200,9 +200,18 @@ try {
   cam = await settled(page);
   assert.equal(Math.round(cam.pitch), 60, 'one ◎ resumes the remembered 3D view');
   assert.ok(bearingOff(cam.bearing, 160) < 0.5);
-  // The map handed back (free) before the route opens. (Opened from a centred or 3D map, ◎ in the route still cycles 2D/3D instead of
-  // locating in the route, since the click handler checks the mode before the screen: reported on #387 rather than pinned.)
-  await drag();
+  // The route opens from 3D, with no drag first: ◎ on it still locates in the route (the other cases below run from a free map).
+  await page.evaluate(() => window.__tpbus.openRouteDetail('tpe:R810', 0));
+  await page.waitForFunction(() => window.__tpbus.screen === 'route' && window.__tpbus.route, null, { timeout: 15000 });
+  await page.evaluate(() => window.__tpbus.ctl.settle(1));
+  await page.locator('#locate').click();
+  await page.waitForFunction(
+    () => /地圖已移到你的位置|Map moved to your location/.test(document.getElementById('a11ystatus').innerText),
+    null,
+    { timeout: 15000 },
+  );
+  assert.equal((await loc(page)).mode, 'free', '◎ on a route left the 3D follow, not toggled 2D/3D');
+  assert.equal(await page.evaluate(() => window.__tpbus.screen), 'route');
   await settled(page);
 
   // ---- ◎ while a route is open: the map moves to you; the route stays open and the recenter button brings it back.

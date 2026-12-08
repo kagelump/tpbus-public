@@ -329,7 +329,7 @@ export class FakeRenderer implements TPBusRenderer, RendererDiagnostics {
     const m = metresPerPt(this.camera.zoom, lat0);
     const east = (lonLat[0] - lon0) * M_PER_DEG * Math.cos((lat0 * Math.PI) / 180);
     const north = (lonLat[1] - lat0) * M_PER_DEG;
-    const b = (-this.camera.bearingDeg * Math.PI) / 180;
+    const b = (this.camera.bearingDeg * Math.PI) / 180; // the map turns so the bearing's heading is up: east is at the top at 90
     const rx = east * Math.cos(b) - north * Math.sin(b);
     const ry = east * Math.sin(b) + north * Math.cos(b);
     return { x: rx / m, y: -ry / m };
@@ -341,8 +341,8 @@ export class FakeRenderer implements TPBusRenderer, RendererDiagnostics {
     const rx = x * m,
       ry = -y * m;
     const b = (this.camera.bearingDeg * Math.PI) / 180;
-    const east = rx * Math.cos(b) - ry * Math.sin(b);
-    const north = rx * Math.sin(b) + ry * Math.cos(b);
+    const east = rx * Math.cos(b) + ry * Math.sin(b);
+    const north = -rx * Math.sin(b) + ry * Math.cos(b);
     return [lon0 + east / (M_PER_DEG * Math.cos((lat0 * Math.PI) / 180)), lat0 + north / M_PER_DEG];
   }
 
