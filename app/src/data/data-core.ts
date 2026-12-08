@@ -299,11 +299,13 @@ export class DataCore {
       if (outcome.kind === 'reject') {
         this.emit({ event: 'refresh-rejected', reason: outcome.reason });
         // Persist only a rejected dataset; a lost source or transport failure ('retry') stays in memory so a launch after the network is back refreshes at once.
-        void kv.put(REFRESH_REJECTION_KEY, {
-          at: clock.now(),
-          indexBuiltAt: this.index?.builtAt ?? 0,
-          reason: outcome.reason,
-        } satisfies RefreshRejection);
+        void kv
+          .put(REFRESH_REJECTION_KEY, {
+            at: clock.now(),
+            indexBuiltAt: this.index?.builtAt ?? 0,
+            reason: outcome.reason,
+          } satisfies RefreshRejection)
+          .catch(e => log.line('idb write refresh rejection failed', undefined, { err: String(e).slice(0, 80) }));
         return;
       }
       this.refreshFails = 0;
