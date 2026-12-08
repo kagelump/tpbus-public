@@ -207,6 +207,23 @@ describe('CameraDriver', () => {
     expect((cam as unknown as { unclaimedEnds: Map<string, unknown> }).unclaimedEnds.size).toBeLessThanOrEqual(8);
   });
 
+  it('a SceneController transition (animateCamera) ends with the renderer’s outcome, rejected with no renderer (step 3.5c)', () => {
+    const { cam } = setup();
+    const ends: (CameraOutcome | undefined)[] = [];
+    cam.animateCamera(frame(16), 400, o => ends.push(o));
+    cam.commandEnded('m1', 'interrupted');
+    cam.animateCamera(frame(17), 400, o => ends.push(o));
+    cam.commandEnded('m2');
+    const none = new CameraDriver({
+      presenter: () => null,
+      insets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+      setInsets() {},
+      now: () => 0,
+    });
+    none.animateCamera(frame(16), 400, o => ends.push(o));
+    expect(ends).toEqual(['interrupted', 'completed', 'rejected']);
+  });
+
   it('dispose ends every command still waiting', async () => {
     const { cam } = setup();
     const lost = cam.whenEnded(cam.easeTo({ zoom: 15 }, 300));
