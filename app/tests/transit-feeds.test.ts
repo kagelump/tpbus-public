@@ -9,6 +9,7 @@ import { mergeIndexes, parseNtpcStatic } from '../src/data/ntpc';
 import { mergeSources, sourceIndex, type StaticTables } from '../src/data/static-index';
 import { parseStatic, parseTaipeiTime, type Feed, type RawEta, type RawRoute, type RawStop } from '../src/data/taipei-parse';
 import { createTransitFeeds, FEED_HOSTS, fixtureFeeds, liveFeeds, type SourceFeeds } from '../src/data/transit-feeds';
+import { VirtualClock } from '../src/sim';
 
 const fx = <T>(n: string): T => JSON.parse(readFileSync(new URL(`../public/fixtures/${n}.json`, import.meta.url), 'utf8')) as T;
 const feed = <T>(rows: T[], updated = '2026/11/30 10:00:00'): Feed<T> => ({ EssentialInfo: { UpdateTime: updated }, BusInfo: rows });
@@ -145,6 +146,18 @@ describe('fixtureFeeds', () => {
     expect(await f.get('tpe')!.eta.fetch()).toEqual({ source: 'tpe', body: fx('GetEstimateTime'), receivedAt: 1_800_000_030_000 });
   });
 
+  it("stamps each ETA download with the clock it is given (DataCore's), not the device's", async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (u: URL) => new Response(readFileSync(new URL(`../public/fixtures/${u.pathname.split('/').pop()}`, import.meta.url)))),
+    );
+    const clock = new VirtualClock(Date.UTC(2026, 0, 5, 1, 0, 0));
+    const f = fixtureFeeds('http://app.test/seed-static.json.gz', () => clock.now());
+    expect((await f.get('tpe')!.eta.fetch()).receivedAt).toBe(clock.now());
+    clock.advance(30_000);
+    expect((await f.get('tpe')!.eta.fetch()).receivedAt).toBe(Date.UTC(2026, 0, 5, 1, 0, 30));
+  });
+
   it('rejects a missing fixture file with its name and HTTP status, like a live feed (not a JSON parse error)', async () => {
     vi.stubGlobal(
       'fetch',
@@ -213,6 +226,21 @@ describe('providers over in-memory feeds (no network)', () => {
     const r = await p.fetchArrivals(ix, [ntpcSide]);
     expect(r.arrivals.some(a => a.routeId === 'ntpc:R18119' && a.etaSeconds === 120)).toBe(true);
     expect(calls).toEqual(['ntpc static', 'tpe static', 'ntpc eta']); // a New Taipei-only side polls New Taipei only
+  });
+  it("TaipeiProvider judges its arrivals on the clock it is given (DataCore's), not the device's", async () => {
+    vi.stubGlobal('fetch', () => Promise.reject(new Error('no network in this test')));
+    const clock = new VirtualClock(T); // the device's Date is months away; nothing here fakes it
+    const tpeEta = feed<RawEta>([{ RouteID: 1, StopID: 1, EstimateTime: '60', GoBack: '0' }], '2026/11/15 10:58:25');
+    // A near-term estimate (≤ 60 s) carries an expiry, which is judged against the provider's clock.
+    const ntpcEta = feed<RawEta>([{ RouteID: 18119, StopID: 181190, EstimateTime: '45', GoBack: '0' }], '2026/11/15 10:58:20');
+    const p = new TaipeiProvider(
+      createTransitFeeds([memory(taipeiTables(), tpeEta, [], 'tpe'), memory(ntpcTables(), ntpcEta, [], 'ntpc')], { simulated: false }),
+      { now: () => clock.now(), after: (ms, fn) => clock.after(ms, fn) },
+    );
+    const ix = await p.loadStatic();
+    const ntpcSide = Object.keys(ix.visitsByLocation).find(id => ix.visitsByLocation[id]!.some(v => v.routeId === 'ntpc:R18119'))!;
+    const r = await p.fetchArrivals(ix, [ntpcSide]);
+    expect(r.arrivals.find(a => a.routeId === 'ntpc:R18119')).toMatchObject({ etaSeconds: 45 });
   });
   it('TaipeiProvider over Taipei-only feeds serves Taipei alone', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: T });
