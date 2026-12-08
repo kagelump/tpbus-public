@@ -23,7 +23,7 @@ TPBus is a **transportation utility first**, not a 3D city visualization or simu
 
 ### 2. Trust hierarchy, bus motion and data freshness
 - **ETAs are load-bearing truth:** Missing or stale ETA numbers are product-breaking and must always be clearly and honestly messaged (never silently fall back to timetables or stale numbers).
-- **No uncertainty UI on spatial visuals:** Live bus GPS positions and traffic signals are secondary visual context and do **not** show GPS age labels, confidence bands, faded buses, evidence-tier rings or pulsing uncertainty indicators in the normal product experience. (Attribution and About/store copy still honestly state what data is official vs. inferred or estimated.)
+- **No unnecessary visual clutter on spatial visuals:** Live bus GPS positions, traffic signals and your location are secondary visual context. They do **not** show GPS age labels, confidence bands, evidence-tier rings, pulsing indicators or faded buses (a bus not heard from for 90 s is hidden) in the normal product experience. A minimal, conventional cue is fine where it earns its place, such as the greyed location dot when your own fix is stale. (Attribution and About/store copy still honestly state what data is official vs. inferred or estimated.)
 - **Plausible bus motion:** Accuracy and physical plausibility beat cosmetic smoothness. For small prediction errors, slow or pause a bus to let the real position catch up; for large discrepancies, snap to the corrected position rather than animating a bus backward. Do not smooth misleading positions.
 - **Per-city feed staleness (~90 s):** When many update cycles are missed (~90 seconds since the last good update for a city feed, `tpe` or `ntpc`), show no buses for that stale feed and show a small, unobtrusive error message **only when the failing feed affects what the user is currently viewing**. Recover automatically when valid data resumes.
 - **Single silent bus (>90 s in a healthy feed):** Silently hide that bus from the map in normal views. During an **Active Journey** when the user is expected to be riding, fall back to the **user's own device GPS**.
@@ -85,5 +85,5 @@ This North Star replaces earlier product assumptions from the 2026-11-15 design 
 - **Building occlusion (`BuildingOccluders`)** and native building-outline bridge queries.
 - **Continuous `p ∈ [0, 1]` sheet-to-map finger scrubbing** and the 180° stop-entry spin.
 - **GPS-based stop auto-facing (`userview`)**.
-- **Spatial uncertainty UI** on buses and traffic signals (faded stale buses, GPS-age captions, signal evidence-tier rings, pulsing edge animations, `~N` countdown clutter).
+- **Spatial clutter** on buses and traffic signals (faded stale buses, GPS-age captions, signal evidence-tier rings, pulsing edge animations, `~N` countdown clutter).
 - **Multi-version native bridge compatibility shims** (replaced by hard `minNativeVersion` cutover).
