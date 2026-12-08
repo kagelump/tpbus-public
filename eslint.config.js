@@ -453,8 +453,9 @@ export default tseslint.config(
     patterns: [
       FEATURES_PATTERN,
       {
-        // `../<feature>` from features/follow/, or a features/ path from anywhere below it
-        regex: '^\\.\\./(?!\\.\\./)(?!follow(?:/|$))|(?:^|/)features/(?!follow(?:/|$))',
+        // `..` or `../<feature>` from a file directly in features/follow/ (the directory is flat: a subfolder would need its own rule
+        // here), or a path through features/ to anything but follow
+        regex: '^\\.\\.(?:$|/(?!\\.\\.(?:/|$))(?!follow(?:/|$)))|(?:^|/)features(?:$|/(?!follow(?:/|$)))',
         message: 'features/follow imports no other feature; take what it needs in FollowDeps.',
       },
       {
