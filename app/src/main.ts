@@ -288,7 +288,7 @@ const data = new DataClient(),
     host: hostCameraPort,
     scene: ctl,
     liveCamera: () => adapter.camera(),
-    endGesture: () => adapter.stopRouteMotion(),
+    gestures: adapter,
   });
 /**
  * The map's and the sheet's inbound events (shell/events, step 1.8). Each renderer-host and controller slot is bound here, once, to its

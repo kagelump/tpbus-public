@@ -37,7 +37,12 @@ function fakes() {
     enterStop: (target, free, ms) => void calls.push(['open', target, free, ms]),
     cancelCameraAnimation: () => void log.push('scene.cancel'),
   };
-  const port = new SceneCameraPort({ host, scene, liveCamera: () => LIVE, endGesture: () => void log.push('endGesture') });
+  const port = new SceneCameraPort({
+    host,
+    scene,
+    liveCamera: () => LIVE,
+    gestures: { stopRouteMotion: () => void log.push('endGesture') },
+  });
   return { port, director: new CameraDirector({ port: () => port }), log, hostMoves, calls };
 }
 
@@ -157,7 +162,7 @@ function scene(native = false) {
   ctl.hasPlace = true;
   ctl.setRoutePadding({ top: 112, left: 24, right: 24, bottomExtra: 24 });
   const hostPort: CameraHostPort = { moveCamera: () => Promise.resolve('completed'), stopCamera() {} };
-  const port = new SceneCameraPort({ host: hostPort, scene: ctl, liveCamera: () => live, endGesture() {} });
+  const port = new SceneCameraPort({ host: hostPort, scene: ctl, liveCamera: () => live, gestures: { stopRouteMotion() {} } });
   return { ctl, director: new CameraDirector({ port: () => port }), applied, commands, nativeStops: () => nativeStops };
 }
 

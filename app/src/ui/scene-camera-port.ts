@@ -24,8 +24,8 @@ export interface SceneCameraPortDeps {
   scene: SceneAnimator;
   /** The live camera: where a fit's tween starts unless the move says otherwise. */
   liveCamera(): Camera;
-  /** End the map's motion and a route gesture with it, as the app's own (MapAdapter/NativeMapHost `stopRouteMotion`). */
-  endGesture(): void;
+  /** The map host: `stopRouteMotion` ends the map's motion and a route gesture with it, as the app's own (MapAdapter, NativeMapHost). */
+  gestures: { stopRouteMotion(): void };
 }
 
 const copy = (c: Camera): Camera => ({ center: [c.center[0], c.center[1]], zoom: c.zoom, pitch: c.pitch, bearing: c.bearing });
@@ -47,7 +47,7 @@ export class SceneCameraPort implements CameraHostPort {
 
   stopCamera(scope: CameraStopScope = 'map'): void {
     if (scope === 'scene') this.d.scene.cancelCameraAnimation();
-    else if (scope === 'gesture') this.d.endGesture();
+    else if (scope === 'gesture') this.d.gestures.stopRouteMotion();
     else this.d.host.stopCamera();
   }
 }

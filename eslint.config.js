@@ -113,7 +113,7 @@ const FEATURES_PATTERN = {
  * refused on any object, so an alias of `adapter.map`, a cast or a computed key does not get past it; `stop`, a common name (`launch.stop()`,
  * `poller?.stop()`), is refused on `*.map` (bare, behind `!` or a cast, or computed) and on an object named `m` or `map`, the names an
  * alias of the map takes. The one listed exception: main.ts's dev perf hooks (startPerfScenarios), which measure the raw map call and say
- * so with an eslint-disable comment. The sheet controller's (`ctl.*`), the route screen's and follow's own camera paths move in 3.5c–3.5f.
+ * so with an eslint-disable comment. The scene camera's moves (step 3.5c) are refused below; follow's own camera paths move in 3.5e–3.5f.
  */
 const CAMERA_MOVE_METHODS =
   'jumpTo|easeTo|flyTo|panTo|panBy|zoomTo|zoomIn|zoomOut|rotateTo|resetNorth|resetNorthPitch|snapToNorth|fitBounds|fitScreenCoordinates|setCenter|setZoom|setBearing|setPitch';
@@ -128,6 +128,21 @@ const NO_DIRECT_CAMERA = [
     selector:
       "CallExpression[callee.type='MemberExpression']:matches([callee.property.name='stop'], [callee.computed=true][callee.property.value='stop']):matches([callee.object.property.name='map'], [callee.object.expression.property.name='map'], [callee.object.property.value='map'], [callee.object.name=/^(?:m|map)$/])",
     message: NO_DIRECT_CAMERA_MESSAGE,
+  },
+];
+/**
+ * Step 3.5c: the scene camera's moves too. The controller's eases and the host's route-motion stop are the camera port's to call
+ * (ui/scene-camera-port), so main.ts and features/ ask the director: a scene `fit`, `anchor` or `open`, `stop('gesture')`,
+ * `stop('scene')`. Refused on any object, like the map's move methods. features/follow keeps its ride-end ease and its `stopRouteMotion`
+ * until the follow camera moves (3.5e, 3.5f), so its block uses `NO_DIRECT_CAMERA` alone.
+ */
+const SCENE_CAMERA_METHODS = 'easeCameraFrom|moveTarget|enterStop|cancelCameraAnimation|stopRouteMotion';
+const NO_DIRECT_SCENE_CAMERA = [
+  ...NO_DIRECT_CAMERA,
+  {
+    selector: `CallExpression[callee.type='MemberExpression']:matches([callee.property.name=/^(?:${SCENE_CAMERA_METHODS})$/], [callee.computed=true][callee.property.value=/^(?:${SCENE_CAMERA_METHODS})$/])`,
+    message:
+      "Move the open place's camera with cameraDirector.request(sceneFit/sceneAnchor/open) and end it with cameraDirector.stop(scope), not the controller or the map host.",
   },
 ];
 /** What pure code (core/, presentation/, renderer-api/, the pure ui/ renderers) may not import. */
@@ -422,7 +437,7 @@ export default tseslint.config(
           "CallExpression[callee.type='MemberExpression'][callee.property.name=/^(?:setThemes|setLanguage|setLocations|setIslands|setCrossings|setLanes|setLaneFocus|setYou|setHeading|setRideProfile|setStopMarks|setRideAhead|setRideWatches|setPlaces|setRoute|setRouteFocusVisible|setRouteChrome|setTopPadding)$/]:matches([callee.object.name=/^(?:adapter|nativeHost)$/], [callee.object.expression.name=/^(?:adapter|nativeHost)$/])",
         message: 'Write the map intent (mapIntent.write*, presentation/map-intent) instead of calling the map backend.',
       },
-      ...NO_DIRECT_CAMERA,
+      ...NO_DIRECT_SCENE_CAMERA,
     ],
   }),
   appSrcBlock(['app/src/ui/**/*.ts'], {
@@ -491,7 +506,7 @@ export default tseslint.config(
   appSrcBlock(['app/src/features/**/*.ts'], {
     ignores: ['app/src/features/follow/**'],
     patterns: [FEATURES_PATTERN],
-    syntax: NO_DIRECT_CAMERA,
+    syntax: NO_DIRECT_SCENE_CAMERA,
   }),
   // features/follow (steps 2.3–2.4b): the follow-a-bus view. Besides the features/ rule: it imports no other feature (cross-feature calls
   // come in its Deps), and it is not the journey (D1, docs/architecture/active-journey.md): the get-off reminder, the journey bar and
