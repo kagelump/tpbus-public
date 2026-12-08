@@ -6,6 +6,7 @@
 // properties the `rt-*` layers and the tap handler read (core/route-map.ts names them).
 import type { Direction } from '../core/types';
 import type { RouteChannel } from '../presentation/scene-channels';
+import { pillVisit } from '../presentation/context-channels';
 import { routeStopKey, routeStopTap, type RouteStopTap } from '../presentation/tap-policy';
 import type { MapCallout, RouteGeometry, StopPresentation } from '../renderer-api';
 
@@ -120,9 +121,9 @@ export function routeStopFeatures(route: RouteChannel): GeoJSON.FeatureCollectio
 
 /**
  * The route's pills: one per `selectedStop` callout, the selected stop's and the ride destination's, as the native map draws them (step
- * 3.4i: the context stop has a dot and no pill). Each opens the occurrence its callout names (`callouts`: the selected or ride-destination
- * visit, which for a stop visited twice need not be its marker's). With the focus hidden the callouts keep only the ride destination's.
- * `routeStops`: the route stops channel.
+ * 3.4i: the context stop has a dot and no pill). Each opens the visit it is drawn for (`pillVisit`: the selected or ride-destination
+ * visit, which for a stop visited twice need not be its marker's, the callout's target). With the focus hidden the callouts keep only the
+ * ride destination's. `routeStops`: the route stops channel.
  */
 export function routePills(
   route: RouteChannel,
@@ -133,21 +134,16 @@ export function routePills(
   for (const c of callouts) {
     const t = c.target;
     if (c.kind !== 'selectedStop' || t?.kind !== 'routeStop') continue;
-    // Its marker among the route stops as drawn (`routeStops`; with the focus hidden, a selected destination is a destination only): the
-    // pilled marker of that location in that direction (one per location; a loop marker is never pilled).
-    const s = routeStops.find(
-      st =>
-        st.locationId === t.locationId &&
-        st.routeOccurrence?.direction === t.direction &&
-        (st.routeOccurrence.isSelected || st.routeOccurrence.isRideDestination),
-    );
+    // Its marker among the route stops as drawn (`routeStops`; with the focus hidden, a selected destination is a destination only).
+    const key = routeStopKey(t.direction, t.occurrence, t.locationId),
+      s = routeStops.find(st => keyOf(st) === key);
     if (!s) continue;
-    const key = keyOf(s);
+    const selected = !!s.routeOccurrence?.isSelected;
     pills.push({
-      occurrence: t.occurrence,
+      occurrence: pillVisit(route, t, selected),
       locationId: t.locationId,
       name: c.text,
-      role: s.routeOccurrence?.isSelected ? 'selected' : 'destination',
+      role: selected ? 'selected' : 'destination',
       lngLat: [c.anchor[0], c.anchor[1]],
       sharedEnd: route.sharedEnds.has(key),
     });

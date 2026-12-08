@@ -1283,7 +1283,8 @@ export class MapAdapter implements MapHost {
     this.map.setPaintProperty(
       'rt-loop',
       'icon-opacity',
-      v ? 1 : ['case', ['any', ['==', ['get', 'ctx'], 1], ['==', ['get', 'sel'], 1]], 0, 1],
+      // a hidden focus stop that is also the ride destination stays (the route stops channel: a destination only, pilled and tappable)
+      v ? 1 : ['case', ['all', ['any', ['==', ['get', 'ctx'], 1], ['==', ['get', 'sel'], 1]], ['!=', ['get', 'rideDestination'], 1]], 0, 1],
     );
     // The pills follow the callouts (`drawRoutePills`): hidden with the focus, but for the ride destination's.
     for (const marker of this.routeDotMarkers) marker.getElement().style.display = v ? '' : 'none';
@@ -1343,6 +1344,8 @@ export class MapAdapter implements MapHost {
   private dropRoute() {
     try {
       if (this.drawn) this.drawn = { ...this.drawn, route: null };
+      // The inputs drop it too, as a route closed: the focus shows again in the channels as in this map's paint (`clearRouteOverlay`).
+      this.applyWrite({ route: null });
       this.clearRouteOverlay();
       this.stops?.setContext({ route: null, routeTerminals: new Set(), pillLids: null }, false);
     } catch (e) {

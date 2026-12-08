@@ -37,7 +37,6 @@ const routeCallouts = (r: ReturnType<typeof routeChannels>) =>
     selectedLocId: null,
     locLabels: [],
     routeStops: r.stops,
-    pillOccurrences: r.pillOccurrences,
   });
 const props = (fc: { features: { properties: unknown }[] }) => fc.features.map(f => f.properties);
 const withoutStopId = (fc: { features: { properties: unknown }[] }) =>
@@ -138,11 +137,22 @@ describe('routeDraw', () => {
     const ch = routeChannels(input),
       start = ch.stops.find(s => s.locationId === 'a')!;
     expect(start.routeOccurrence).toMatchObject({ occurrence: 0, isSelected: true });
+    // the callout targets the marker (the iOS renderer's labels key on it); the pill opens the selected visit
+    expect(routeCallouts(ch).map(c => c.target)).toMatchObject([{ kind: 'routeStop', occurrence: 0, locationId: 'a' }]);
     expect(routePills(ch, routeCallouts(ch)).map(p => [p.role, p.occurrence])).toEqual([['selected', 3]]);
-    expect(ch.pillOccurrences).toEqual(new Map([['0:0:a', 3]]));
+    expect(ch.pillVisits).toEqual(new Map([['0:0:a', { selected: 3 }]]));
     // the ride destination's pill likewise opens the destination visit
     const ride = routeChannels(route(['a', 'b', 'c', 'a'], { rideDestinationOccurrence: 3 }));
     expect(routePills(ride, routeCallouts(ride)).map(p => [p.role, p.occurrence])).toEqual([['destination', 3]]);
+    // selected at the first visit, the ride's destination at the second: with the focus hidden the pill is the destination's, and opens it
+    const both = routeChannels(route(['a', 'b', 'c', 'a'], { selectedOccurrence: 0, rideDestinationOccurrence: 3 }));
+    const shown = visibleRouteStops(both.stops, false);
+    const hiddenPills = routePills(
+      both,
+      callouts({ routeMode: true, placeId: undefined, selectedLocs: [], selectedLocId: null, locLabels: [], routeStops: shown }),
+      shown,
+    );
+    expect(hiddenPills.map(p => [p.role, p.occurrence])).toEqual([['destination', 3]]);
   });
 
   it("pills the ride destination, and no context stop, as the native map's callouts do", () => {

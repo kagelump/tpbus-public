@@ -248,13 +248,7 @@ export class SceneChannelBuilder {
   );
   private readonly crossingsOf = memoLast((lines: readonly [number, number][][]) => crossingHighlights(lines));
   private readonly calloutsOf = memoLast(
-    (
-      catalog: SceneCatalog,
-      sides: SceneSides,
-      routeMode: boolean,
-      routeStops: readonly StopPresentation[],
-      pillOccurrences: ReadonlyMap<string, number> | undefined,
-    ) => {
+    (catalog: SceneCatalog, sides: SceneSides, routeMode: boolean, routeStops: readonly StopPresentation[]) => {
       // The open place: the first of its sides the place list has (a side newer than the list must not take every pill with it).
       const at = sides.locs.map(l => catalog.placeIndexByLoc.get(l.id)?.[0]).find(n => n !== undefined);
       const placeId = at === undefined ? undefined : catalog.places[at]?.id;
@@ -265,7 +259,6 @@ export class SceneChannelBuilder {
         selectedLocId: sides.selectedId,
         locLabels: sides.labels,
         routeStops,
-        pillOccurrences,
       });
     },
   );
@@ -312,7 +305,7 @@ export class SceneChannelBuilder {
     return this.crossingsOf(i.crossings);
   }
   callouts(i: SceneInputs): readonly MapCallout[] {
-    return this.calloutsOf(i.catalog, i.sides, i.routeMode, this.routeStops(i), this.route(i)?.pillOccurrences);
+    return this.calloutsOf(i.catalog, i.sides, i.routeMode, this.routeStops(i));
   }
   rideAhead(i: SceneInputs): readonly SemanticHighlight[] {
     return this.rideAheadOf(i.rideAhead);

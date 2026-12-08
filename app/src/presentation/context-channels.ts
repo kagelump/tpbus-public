@@ -161,9 +161,10 @@ export function laneHighlights(i: {
 
 /**
  * Boarding-side destination pills for the selected place (`placeId`: its id, if the place list has it), and the route stops' pills: the
- * selected stop's and the ride destination's (both maps; the context stop has none). A route stop's pill opens the visit it was drawn
- * for: a stop visited twice is one marker, whose own occurrence (what a tap on the marker opens) need not be the selected visit, so
- * `pillOccurrences` (the route channel's) names the selected or ride-destination visit where it differs.
+ * selected stop's and the ride destination's (both maps; the context stop has none). A route stop's pill targets its marker's occurrence:
+ * the iOS renderer leaves the label of the occurrence a callout targets out (StopLabels.routeStopsNamed), and shipped binaries take new
+ * JS over the air. The visit a pill opens, which for a stop visited twice need not be the marker's, is the host's to resolve
+ * (`pillVisit`).
  */
 export function callouts(i: {
   routeMode: boolean;
@@ -172,7 +173,6 @@ export function callouts(i: {
   selectedLocId: string | null;
   locLabels: readonly string[];
   routeStops: readonly StopPresentation[];
-  pillOccurrences?: ReadonlyMap<string, number>;
 }): MapCallout[] {
   const out: MapCallout[] = [];
   const placeId = i.placeId;
@@ -209,7 +209,7 @@ export function callouts(i: {
         kind: 'routeStop',
         routeId: occ.routeId,
         direction: occ.direction,
-        occurrence: i.pillOccurrences?.get(routeStopKey(occ.direction, occ.occurrence, st.locationId)) ?? occ.occurrence,
+        occurrence: occ.occurrence,
         locationId: st.locationId,
       },
     });
@@ -284,8 +284,11 @@ export function routeChannels(input: RouteMapRenderInput): {
   branches: ReadonlySet<string>;
   /** The lines' ids in route order (`routes` lists the road stretches before the approximate ones): the web map's casing order. */
   routeOrder: readonly string[];
-  /** A pilled stop visited twice: the visit its pill opens (the selected or ride-destination one), by its marker's key (`routeStopKey`). */
-  pillOccurrences: ReadonlyMap<string, number>;
+  /**
+   * A pilled stop visited twice: the visits its pill opens (`pillVisit`), by its marker's key (`routeStopKey`), where they are not the
+   * marker's own occurrence: the selected visit, and the ride destination's.
+   */
+  pillVisits: ReadonlyMap<string, PillVisits>;
 } {
   const built = routeMapFeatures(input);
   const routes: RouteGeometry[] = [];
@@ -329,7 +332,7 @@ export function routeChannels(input: RouteMapRenderInput): {
   const loops = new Set<string>(),
     terminals = new Set<string>(),
     sharedEnds = new Set<string>(),
-    pillOccurrences = new Map<string, number>();
+    pillVisits = new Map<string, PillVisits>();
   const selectedVisit = built.labels.find(l => l.role === 'selected')?.occurrence;
   const stops: StopPresentation[] = built.stops.features.map(f => {
     const pr = f.properties ?? {};
@@ -343,10 +346,15 @@ export function routeChannels(input: RouteMapRenderInput): {
     if (pr.ldir === 0 || pr.ldir === 1) loops.add(key);
     if (Number(pr.terminal ?? 0) === 1) terminals.add(key);
     if (Number(pr.loop ?? 0) === 1) sharedEnds.add(key);
-    // A marker stands for every visit of its location: its pill opens the visit it is drawn for (the selected one, else the ride
-    // destination), which for a stop visited twice need not be the marker's own occurrence.
-    const pill = isSelected ? selectedVisit : isRideDest ? input.rideDestinationOccurrence : undefined;
-    if (pill !== undefined && pill !== occ && !loops.has(key)) pillOccurrences.set(key, pill);
+    // A marker stands for every visit of its location: its pill opens the visit it is drawn for, which for a stop visited twice need not
+    // be the marker's own occurrence.
+    const visits: PillVisits = {
+      ...(isSelected && selectedVisit !== undefined && selectedVisit !== occ ? { selected: selectedVisit } : {}),
+      ...(isRideDest && input.rideDestinationOccurrence !== undefined && input.rideDestinationOccurrence !== occ
+        ? { destination: input.rideDestinationOccurrence }
+        : {}),
+    };
+    if ((visits.selected !== undefined || visits.destination !== undefined) && !loops.has(key)) pillVisits.set(key, visits);
     return {
       placeId: locId,
       locationId: locId,
@@ -371,10 +379,29 @@ export function routeChannels(input: RouteMapRenderInput): {
     terminals,
     sharedEnds,
     branches,
-    pillOccurrences,
+    pillVisits,
     // core/route-map puts the same feature objects in the casing, in route order
     routeOrder: built.casing.features.flatMap(f => idOf.get(f) ?? []),
   };
+}
+
+/** The visits a pilled marker's pill opens where they are not the marker's own occurrence (`routeChannels`' `pillVisits`). */
+export interface PillVisits {
+  selected?: number;
+  destination?: number;
+}
+
+/**
+ * The occurrence a tap on a route stop's pill opens: the visit it is drawn for. `selected`: the pill is the selected stop's as drawn (with
+ * the focus hidden, a selected destination's pill is the destination's). A tap on the marker itself opens the marker's occurrence.
+ */
+export function pillVisit(
+  route: { pillVisits: ReadonlyMap<string, PillVisits> },
+  at: { direction: Direction; occurrence: number; locationId: string },
+  selected: boolean,
+): number {
+  const v = route.pillVisits.get(routeStopKey(at.direction, at.occurrence, at.locationId));
+  return (selected ? v?.selected : v?.destination) ?? at.occurrence;
 }
 
 const isFocus = (s: StopPresentation) => !!(s.routeOccurrence?.isContext || s.routeOccurrence?.isSelected);

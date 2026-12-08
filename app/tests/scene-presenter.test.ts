@@ -490,7 +490,8 @@ describe('ScenePresenter over TPBusRenderer', () => {
       initialCamera: taipeiCamera,
       initialScene: emptyScene,
       callbacks: {
-        onRouteStopTap: (routeId, _d, occurrence, locationId) => routeTaps.push(`${routeId}#${occurrence}@${locationId}`),
+        onRouteStopTap: (routeId, _d, occurrence, locationId, viaCallout) =>
+          routeTaps.push(`${routeId}#${occurrence}@${locationId}${viaCallout ? ' (callout)' : ''}`),
         onFramingWatchChanged: w => watchChanges.push(`${w.id}:${w.inside}`),
       },
     });
@@ -518,7 +519,7 @@ describe('ScenePresenter over TPBusRenderer', () => {
       coordinate: [121.5175, 25.048],
       candidates: [{ kind: 'callout', id: 'route-stop:12', screenDistancePt: 0 }],
     });
-    expect(routeTaps).toEqual(['tpe:R52#12@l12']);
+    expect(routeTaps).toEqual(['tpe:R52#12@l12 (callout)']); // the host resolves a pill's tap to the visit it is drawn for
 
     presenter.updateWatches([{ id: 'far', target: { kind: 'point', coordinate: [121.7, 25.2] }, marginPt: 16 }]);
     presenter.moveCamera({ zoom: 16 }, { source: 'selection' });

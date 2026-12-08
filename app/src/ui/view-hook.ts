@@ -191,7 +191,6 @@ function summarise(input: RouteMapInput): RouteSceneRecord {
       selectedLocId: null,
       locLabels: [],
       routeStops: route.stops,
-      pillOccurrences: route.pillOccurrences,
     }),
   ).map(p => ({ occurrence: p.occurrence, locationId: p.locationId, name: p.name, role: p.role }));
   return {

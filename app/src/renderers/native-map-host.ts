@@ -61,7 +61,7 @@ import { locationNeedsSend } from '../presentation/location-channel';
 import { absorbedByHiddenFocus, routeStopTap } from '../presentation/tap-policy';
 
 export { nativeSignalHeads, parseRealHead } from '../presentation/signal-channel';
-import type { RouteMapRenderInput } from '../presentation/context-channels';
+import { pillVisit, type RouteMapRenderInput } from '../presentation/context-channels';
 import {
   HIGHLIGHT_PART,
   NO_MARKS,
@@ -352,8 +352,23 @@ export class NativeMapHost implements MapHost {
           this.onPlaceTap(placeId, locationId);
         },
         onStopChoose: options => this.onStopChoose(options.map(o => ({ lid: o.locationId, pid: o.placeId, x: 0, y: 0, r: 8 }))),
-        onRouteStopTap: (_routeId, direction, occurrence, locationId) => {
-          const tap = routeStopTap(this.channels.route(this.scene)?.loops ?? new Set(), { direction, occurrence, locationId });
+        onRouteStopTap: (_routeId, direction, occurrence, locationId, viaCallout) => {
+          const route = this.channels.route(this.scene);
+          // A pill opens the visit it is drawn for, which for a stop visited twice need not be its marker's (the callout's target, which
+          // the renderer's labels key on): the web map's rule (ui/route-draw.ts `routePills`).
+          if (viaCallout && route) {
+            const selected = this.channels
+              .routeStops(this.scene)
+              .some(
+                s =>
+                  s.locationId === locationId &&
+                  s.routeOccurrence?.direction === direction &&
+                  s.routeOccurrence.occurrence === occurrence &&
+                  !!s.routeOccurrence.isSelected,
+              );
+            occurrence = pillVisit(route, { direction, occurrence, locationId }, selected);
+          }
+          const tap = routeStopTap(route?.loops ?? new Set(), { direction, occurrence, locationId });
           if (tap.kind === 'loop') this.onRouteLoopStopTap(tap.direction, tap.occurrence);
           else this.onRouteStopTap(tap.occurrence, tap.locationId);
         },
