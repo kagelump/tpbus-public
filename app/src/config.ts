@@ -24,3 +24,10 @@ export const OTA_BASE = NATIVE_E2E_REPLAY ? `${NATIVE_E2E_REPLAY}/ota` : `${SITE
 export const OTA_PUBLIC_KEY: string = NATIVE_E2E_REPLAY
   ? String(import.meta.env.VITE_NATIVE_E2E_OTA_KEY ?? '')
   : '91a5be1256076719fdccb5e8e11a1cc330ae86aae28e261f25c31a3aed11d29e';
+
+/**
+ * The host of the published static data packs (step 4.4a, data/pack-publisher.ts; renderer contract §19.3): `<base>/manifest.json`
+ * and the region packs `scripts/build-packs.mjs` writes. Empty while no host publishes them: the worker then keeps the live-feed refresh
+ * as the producer of the region's pack, and runs no pack check.
+ */
+export const PACKS_BASE: string = '';

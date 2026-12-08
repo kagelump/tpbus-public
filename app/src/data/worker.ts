@@ -7,10 +7,19 @@ import { liveClock, liveScheduler } from '../platform/clock';
 import { liveKv } from '../platform/kv';
 import { liveLog } from '../platform/log';
 import { DataCore } from './data-core';
+import { PACKS_BASE } from '../config';
+import { publishedPacks } from './pack-publisher';
 import { serveDataCore, type DataRequest } from './worker-protocol';
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
-const core = new DataCore({ clock: liveClock, scheduler: liveScheduler, kv: liveKv, log: liveLog });
+const core = new DataCore({
+  clock: liveClock,
+  scheduler: liveScheduler,
+  kv: liveKv,
+  log: liveLog,
+  publisher: PACKS_BASE ? publishedPacks(PACKS_BASE) : null,
+  appVersion: __APP_VERSION__,
+});
 const serve = serveDataCore(core, m => scope.postMessage(m), liveClock);
 scope.onmessage = (ev: MessageEvent<DataRequest>) => {
   if (ev.data.op === 'init') enablePerf(!!ev.data.perf);

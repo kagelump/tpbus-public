@@ -57,10 +57,12 @@ src/
   services/        stateful, port-driven, no DOM: arrivals.ts (ETA watches), fleet.ts (live buses and the predictor), location.ts (the device fix),
                    geo-bundles.ts (one GeoBundles instance holds the public/geo bundles; a failure means "draw nothing"),
                    static-catalog.ts (the stop catalog: loading, ready or failed with Retry; a refresh waits as `latest` until the
-                   router is idle, src/app/catalog-adoption.ts; restarts a dead data worker)
+                   router is idle, src/app/catalog-adoption.ts; restarts a dead data worker), static-packs.ts (the regional packs
+                   the index is built from: last-good fallback, the once-a-day check; run by the data worker)
   data/            feeds and caching
     worker.ts        Web Worker shim: one DataCore on the live ports, served through worker-protocol.ts
-    data-core.ts     DataCore: the static index (seed → IndexedDB → live refresh) and ETA arrivals, over ports; in-process-worker.ts runs one in tests
+    data-core.ts     DataCore: the static index (the region's pack: active → previous → seed baseline; live refresh) and ETA arrivals, over ports;
+                     in-process-worker.ts runs one in tests; pack-publisher.ts reads published packs (off until config.ts PACKS_BASE names a host)
     transit-feeds.ts the feeds registry: each city's static and ETA downloads (live, ?fixture) and FEED_HOSTS, the blob URLs
     static-index.ts  pure index building from a source's tables (shared with scripts/build-seed.mjs)
     providers.ts     Taipei + New Taipei providers over the feeds; EtaGate per city
@@ -72,7 +74,7 @@ src/
     controller.ts    sheet drag and map detent controller
 ```
 
-The static index (routes, stops, boarding locations) is built in the worker from the feeds, cached in IndexedDB (24 h TTL, stale-while-revalidate) and replaced by a refresh only if it looks complete (counts within ±20%, joins hold). A failed refresh is retried by the worker (1 min, doubling, at most hourly; a download that never finishes is abandoned after 2 minutes), a rejected one after 6 hours, and an app left open refreshes again when its index turns a day old. A precomputed seed (`public/seed-static.json.gz`) makes the first launch work without waiting for the feeds. While the last refresh failed or was rejected, the home sheet says so in one quiet line with the date of the data in use, until a refresh lands (#453).
+The static index (routes, stops, boarding locations) is built in the worker from the feeds, cached in IndexedDB (24 h TTL, stale-while-revalidate) and replaced by a refresh only if it looks complete (counts within ±20%, joins hold). A failed refresh is retried by the worker (1 min, doubling, at most hourly; a download that never finishes is abandoned after 2 minutes), a rejected one after 6 hours, and an app left open refreshes again when its index turns a day old. A precomputed seed (`public/seed-static.json.gz`) makes the first launch work without waiting for the feeds. The index is the default region's static pack (`services/static-packs.ts`, refactor step 4.4a): the device keeps the active pack and the one it replaced, so an unreadable active pack is repaired from the previous one before the seed, and after an app update a seed built later than the device's pack replaces it. Published packs (`scripts/build-packs.mjs`, checked at most once a day) replace the live-feed refresh once a host serves them; none does yet. While the last refresh failed or was rejected, the home sheet says so in one quiet line with the date of the data in use, until a refresh lands (#453).
 
 ## Data sources
 

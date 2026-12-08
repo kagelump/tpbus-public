@@ -192,6 +192,13 @@ export interface StaticPacks {
 
 Live ETAs, GPS, A2 events and disruptions stay live and are not affected by any of this.
 
+Step 4.4a landed the device half of this ([migration plan](migration-plan.md#phase-4-data-core-and-services)). What differs from the sketch above, for now:
+- **Who runs it.** `services/static-packs.ts`'s `StaticPacks` runs in the data worker, owned by `DataCore`, so the index the page's catalog is built from and the one ETAs are matched against stay one. The page sees the refs: each init reply and refreshed index carries `packs`, and `StaticCatalog` keeps them (`CatalogView.packs`), for the renderer's datasets to match (#270).
+- **One region.** `core/packs.ts` has the regions (`taipei`: Taipei and New Taipei) and the pure rules: `packCheckIn` (R4: 24 h, an hour after an unreachable attempt, a future attempt time is expired), `packProblem` (R7: hash, region, format, ids, the `ntpc:` prefix; the ±20 % and lost-source check is the index refresh's `refreshOutcome`). With one region the index is its pack; merging packs comes with the second region.
+- **Loading** (`ensure`) is the active pack, else the previous one, else the baseline (the bundled seed); never a download. The default region's bodies keep the index cache's key (`static-v1`, plus `static-prev-v1` and the record `static-packs-v1`), so an older bundle (an OTA rollback) still finds its cache. After an app update (`appVersion` differs from the record's), the baseline is read once, off the launch path, and replaces an older pack if it passes the refresh check (R8).
+- **The publisher is a seam.** `data/pack-publisher.ts` reads `<PACKS_BASE>/manifest.json` and gzip packs named by their sha256; `scripts/build-packs.mjs` writes them from the seed. No host serves them yet (`PACKS_BASE` is empty): the worker then runs no check, and the live-feed refresh (unchanged: 24 h TTL, retry ladder, six-hour rejection) produces the region's pack, activated like a published one (`local-<builtAt>` versions). With a host, the daily check, at least 10 s after init and on the worker's timer, replaces the live refresh; a check's failure or rejection shows as the refresh problem (#453).
+- **Not yet:** the renderer's local datasets (§19.3 R3, R9–R11: the native file store, `datasets` in the scene, `missingDataset`) and on-demand regions. Those land with step 3.8 and a second region.
+
 ### StaticCatalog
 
 ```ts

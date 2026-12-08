@@ -10,6 +10,9 @@ import { InProcessWorker } from '../src/data/in-process-worker';
 import { sourceIndex, type StaticTables } from '../src/data/static-index';
 import { createTransitFeeds, type TransitFeeds } from '../src/data/transit-feeds';
 import { MemoryKv, MemoryLog, VirtualClock, flushMicrotasks } from '../src/sim';
+import { PACK_WORK_DELAY_MS } from '../src/data/data-core';
+import { PACK_CHECK_MS, PACK_UNREACHABLE_RETRY_MS, type PackManifestEntry, type PackRef } from '../src/core/packs';
+import { PACK_RECORDS_KEY, type PackPublisher } from '../src/services/static-packs';
 
 const fx = <T>(n: string): T => JSON.parse(readFileSync(new URL(`../public/fixtures/${n}.json`, import.meta.url), 'utf8')) as T;
 type Rows = { BusInfo: Record<string, unknown>[] };
@@ -52,7 +55,7 @@ function memoryFeeds(clock: VirtualClock, simulated = false) {
   return { feeds, n };
 }
 
-function setup(o: { seed?: StaticIndex | null; cached?: StaticIndex } = {}) {
+function setup(o: { seed?: StaticIndex | null; cached?: StaticIndex; publisher?: PackPublisher; appVersion?: string } = {}) {
   const clock = new VirtualClock(Date.UTC(2026, 10, 20, 2, 0, 0));
   const kv = new MemoryKv();
   if (o.cached) kv.data.set('static-v1', structuredClone(o.cached));
@@ -67,12 +70,14 @@ function setup(o: { seed?: StaticIndex | null; cached?: StaticIndex } = {}) {
     fixtureFeeds: () => fixture.feeds,
     seed: async () => {
       if (o.seed === undefined) throw new Error('no seed');
-      return o.seed;
+      return structuredClone(o.seed);
     },
+    publisher: o.publisher ?? null,
+    appVersion: o.appVersion,
   });
   const client = new DataClient(worker);
-  const indexes: { index: StaticIndex; source: string }[] = [];
-  client.onIndex = (index, source) => indexes.push({ index, source });
+  const indexes: { index: StaticIndex; source: string; packs?: PackRef[] }[] = [];
+  client.onIndex = (index, source, packs) => indexes.push({ index, source, packs });
   return { clock, kv, live, fixture, worker, client, indexes };
 }
 const settle = () => flushMicrotasks();
@@ -225,5 +230,159 @@ describe('DataCore through DataClient, in process', () => {
     expect(s.kv.data.size).toBe(0);
     expect(s.indexes).toEqual([]);
     expect(s.clock.pending()).toBe(0);
+  });
+
+  // Step 4.4a: the index is the default region's pack.
+  describe('packs', () => {
+    /** An index with a New Taipei route, as a published two-city pack has (its ids keep the ntpc: prefix). */
+    const withNtpc = (ix: StaticIndex): StaticIndex => ({
+      ...ix,
+      routes: { ...ix.routes, 'ntpc:R1': { ...Object.values(ix.routes)[0]!, id: 'ntpc:R1' } },
+    });
+    /** A publisher offering `index` as the region's pack, counting requests; `offline` makes it unreachable. */
+    const publisher = (index: () => StaticIndex, version = 'a'.repeat(64)) => {
+      const n = { manifest: 0, download: 0 };
+      let offline = false;
+      const entry = (): PackManifestEntry => ({
+        region: 'taipei',
+        version,
+        builtAt: new Date(index().builtAt).toISOString(),
+        path: `taipei/${version}.json.gz`,
+      });
+      const p: PackPublisher = {
+        manifest: async () => {
+          n.manifest++;
+          if (offline) throw new TypeError('Failed to fetch');
+          return { format: 1, packs: [entry()] };
+        },
+        download: async () => {
+          n.download++;
+          return { file: { format: 1, region: 'taipei', index: index() }, sha256: version };
+        },
+        unreachable: e => e instanceof TypeError,
+      };
+      return { p, n, setOffline: (v: boolean) => (offline = v) };
+    };
+
+    it('a refresh keeps the index it replaced as the previous pack, which repairs a corrupt active one', async () => {
+      const seed = { ...sourceIndex('tpe', tables()), builtAt: Date.UTC(2026, 10, 20, 2, 0, 0) - 3 * TTL_MS };
+      const s = setup({ seed });
+      expect((await s.client.init(false)).packs).toEqual([
+        { region: 'taipei', version: `local-${seed.builtAt}`, builtAt: new Date(seed.builtAt).toISOString() },
+      ]);
+      await s.clock.advanceAsync(0);
+      await settle();
+      const refreshed = s.indexes[0]!;
+      expect(refreshed.packs?.[0]?.version).toBe(`local-${refreshed.index.builtAt}`);
+      expect((await s.kv.get<StaticIndex>('static-prev-v1'))?.builtAt).toBe(seed.builtAt);
+      expect(await s.kv.get(PACK_RECORDS_KEY)).toMatchObject({
+        taipei: { activeBuiltAt: refreshed.index.builtAt, previousVersion: `local-${seed.builtAt}` },
+      });
+      // the next launch finds the active pack corrupt: the previous one is loaded, not the seed
+      const next = setup({ seed: { ...seed, builtAt: 1 } });
+      for (const [k, v] of s.kv.data) next.kv.data.set(k, v);
+      next.kv.data.set('static-v1', { version: 99 });
+      const r = await next.client.init(false);
+      expect(r.source).toBe('cache-previous');
+      expect(r.index.builtAt).toBe(seed.builtAt);
+      await settle();
+      expect((await next.kv.get<StaticIndex>('static-v1'))?.version).toBe(1); // repaired: a readable active pack again
+    });
+
+    it('with a publisher, the daily pack check replaces the live refresh and is off the launch path', async () => {
+      const cached = freshCache();
+      const published = withNtpc({ ...freshCache(), builtAt: cached.builtAt + 3600_000 });
+      const pub = publisher(() => published);
+      const s = setup({ cached: { ...cached, builtAt: cached.builtAt - 3 * TTL_MS }, publisher: pub.p });
+      await s.client.init(false); // a stale cache: without a publisher this would refresh from the feeds at once
+      await s.clock.advanceAsync(PACK_WORK_DELAY_MS - 1);
+      expect(pub.n.manifest).toBe(0);
+      await s.clock.advanceAsync(1);
+      await settle();
+      expect(s.live.n.static).toBe(0);
+      expect([pub.n.manifest, pub.n.download]).toEqual([1, 1]);
+      expect(s.indexes.map(i => [i.source, i.index.builtAt, i.packs?.[0]?.version])).toEqual([['pack', published.builtAt, 'a'.repeat(64)]]);
+      expect(await s.kv.get(PACK_RECORDS_KEY)).toMatchObject({ taipei: { activeVersion: 'a'.repeat(64), lastOutcome: 'activated' } });
+      // once a day: nothing before the window ends, then the same version is "unchanged" (no download)
+      await s.clock.advanceAsync(PACK_CHECK_MS - 1000);
+      expect(pub.n.manifest).toBe(1);
+      await s.clock.advanceAsync(1000);
+      await settle();
+      expect([pub.n.manifest, pub.n.download]).toEqual([2, 1]);
+      expect(s.indexes).toHaveLength(1);
+    });
+
+    it('an unreachable publisher does not use the window: tried again in an hour, the index kept', async () => {
+      const pub = publisher(() => withNtpc({ ...freshCache(), builtAt: freshCache().builtAt + 1 }));
+      pub.setOffline(true);
+      const s = setup({ cached: freshCache(), publisher: pub.p });
+      await s.client.init(false);
+      await s.clock.advanceAsync(PACK_WORK_DELAY_MS);
+      await settle();
+      expect(s.client.refreshProblem).toMatchObject({ kind: 'failed' });
+      expect(await s.kv.get(PACK_RECORDS_KEY)).toMatchObject({ taipei: { lastOutcome: 'unreachable' } });
+      pub.setOffline(false);
+      await s.clock.advanceAsync(PACK_UNREACHABLE_RETRY_MS - 1000);
+      expect(pub.n.manifest).toBe(1);
+      await s.clock.advanceAsync(1000);
+      await settle();
+      expect(pub.n.manifest).toBe(2);
+      expect(s.indexes.map(i => i.source)).toEqual(['pack']);
+      expect(s.client.refreshProblem).toBeNull();
+    });
+
+    it('a published pack that fails validation is rejected and the active pack stays', async () => {
+      const pub = publisher(() => ({ ...freshCache(), builtAt: freshCache().builtAt + 1, sources: ['tpe'] })); // New Taipei lost
+      const s = setup({ cached: freshCache(), publisher: pub.p });
+      await s.client.init(false);
+      await s.clock.advanceAsync(PACK_WORK_DELAY_MS);
+      await settle();
+      expect(s.indexes).toEqual([]);
+      expect(s.client.refreshProblem).toMatchObject({ kind: 'rejected' });
+      expect((await s.kv.get<StaticIndex>('static-v1'))?.builtAt).toBe(freshCache().builtAt);
+    });
+
+    it('after an app update, a newer baked baseline replaces an older pack on the device, once per version', async () => {
+      const cached = freshCache();
+      const seed = { ...freshCache(), builtAt: cached.builtAt + 60_000 };
+      const s = setup({ cached, seed, appVersion: '2.0.0' });
+      expect((await s.client.init(false)).source).toBe('cache');
+      await s.clock.advanceAsync(PACK_WORK_DELAY_MS);
+      await settle();
+      expect(s.indexes.map(i => [i.source, i.index.builtAt])).toEqual([['baseline', seed.builtAt]]);
+      expect((await s.kv.get<StaticIndex>('static-v1'))?.builtAt).toBe(seed.builtAt);
+      expect((await s.kv.get<StaticIndex>('static-prev-v1'))?.builtAt).toBe(cached.builtAt);
+      // the same version again: the baseline is not read again
+      const again = setup({ cached, seed: { ...seed, builtAt: seed.builtAt + 1 }, appVersion: '2.0.0' });
+      for (const [k, v] of s.kv.data) again.kv.data.set(k, v);
+      await again.client.init(false);
+      await again.clock.advanceAsync(PACK_WORK_DELAY_MS);
+      await settle();
+      expect(again.indexes).toEqual([]);
+    });
+
+    it('with a publisher and an app update, the baseline comparison and the pack check both run', async () => {
+      const cached = freshCache();
+      const pub = publisher(() => withNtpc({ ...freshCache(), builtAt: cached.builtAt + 3600_000 }));
+      const s = setup({ cached, seed: { ...freshCache(), builtAt: cached.builtAt + 60_000 }, publisher: pub.p, appVersion: '2.0.0' });
+      await s.client.init(false);
+      await s.clock.advanceAsync(PACK_WORK_DELAY_MS);
+      await settle();
+      expect(pub.n.manifest).toBe(1);
+      expect(s.indexes.map(i => i.source).sort()).toEqual(['baseline', 'pack']);
+      expect(s.indexes.at(-1)?.index.builtAt).toBeGreaterThan(cached.builtAt);
+    });
+
+    it('with a publisher, a Taipei-only cache is repaired at the first check, whatever the window', async () => {
+      const taipeiOnly = { ...freshCache(), sources: ['tpe'] };
+      const pub = publisher(() => withNtpc({ ...freshCache(), builtAt: taipeiOnly.builtAt + 1 }));
+      const s = setup({ cached: taipeiOnly, publisher: pub.p });
+      s.kv.data.set(PACK_RECORDS_KEY, { taipei: { lastAttemptAt: s.clock.now() - 3600_000, lastOutcome: 'unchanged' } });
+      await s.client.init(false);
+      await s.clock.advanceAsync(PACK_WORK_DELAY_MS);
+      await settle();
+      expect(pub.n.manifest).toBe(1);
+      expect(s.indexes.map(i => i.source)).toEqual(['pack']);
+    });
   });
 });
