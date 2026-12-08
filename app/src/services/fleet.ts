@@ -149,7 +149,8 @@ export class FleetService {
 
   /**
    * The journey bar's plate (core/journey-vehicle): the GPS of the city `FleetDeps.journey` names (core/live-demand `journeyGps`), at its
-   * period. A poller already running for the map's buses at that period or faster is shared instead.
+   * period. A poller already running for the map's buses at that period or faster is shared instead. main.ts calls this when the need
+   * changes; every change to the map's pollers calls it too, so the choice follows them (a shared poller that stops hands over).
    */
   syncJourney(): void {
     const { deps } = this,
@@ -286,7 +287,8 @@ export class FleetService {
   /**
    * Show what `d` asks for (core/live-demand), or stop the buses (null). In the order startBuses ran it: keep only the ready cities'
    * pollers (with none ready, detach the view without stopping); the predictor, road shapes and models; a new View when the key
-   * changed; the simulator's stop; `onView`; the subscription; the pollers; a redraw. The caller checks there is a layer first.
+   * changed; the simulator's stop; `onView`; the subscription; the pollers; the journey's share-or-own choice (`syncJourney`, once, after
+   * the pollers changed, also when no city is ready); a redraw. The caller checks there is a layer first.
    */
   setDemand(d: FleetDemand | null): void {
     if (!d) {
@@ -295,10 +297,11 @@ export class FleetService {
       return;
     }
     const layer = this.deps.layer()!;
-    this.retainPollers(d.ready);
+    this.retain(d.ready);
     if (!d.ready.length) {
       if (this.key !== null) layer.detach();
       this.dropView();
+      this.syncJourney();
       return;
     }
     this.ensurePredictor();
@@ -310,12 +313,22 @@ export class FleetService {
     this.current?.focus(d.simulateFor ? { kind: 'stop', locationIds: d.simulateFor } : null);
     this.deps.onView();
     this.watch();
-    this.startPollers(d.ready, d.periodMs);
+    this.restart(d.ready, d.periodMs);
+    this.syncJourney(); // once, after both pollers changes: a journey poller is not started between them only to stop again
     layer.wake();
   }
 
   /** Stop the GPS pollers of cities not in `keep`. */
   retainPollers(keep: readonly City[]): void {
+    this.retain(keep);
+    this.syncJourney();
+  }
+  /** Poll each of `cities` every `periodMs` (core/live-demand GPS_POLL_MS), into the predictor; a city polled at another period restarts. */
+  startPollers(cities: readonly City[], periodMs: number): void {
+    this.restart(cities, periodMs);
+    this.syncJourney();
+  }
+  private retain(keep: readonly City[]) {
     for (const [src, { poller }] of this.pollers) {
       if (!keep.includes(src)) {
         poller.stop();
@@ -323,8 +336,7 @@ export class FleetService {
       }
     }
   }
-  /** Poll each of `cities` every `periodMs` (core/live-demand GPS_POLL_MS), into the predictor; a city polled at another period restarts. */
-  startPollers(cities: readonly City[], periodMs: number): void {
+  private restart(cities: readonly City[], periodMs: number) {
     const pr = this.ensurePredictor();
     for (const src of cities) {
       const running = this.pollers.get(src);
@@ -372,10 +384,14 @@ export class FleetService {
   dropView(): void {
     this.key = null;
   }
-  /** Stop every GPS poller and the subscription and drop the view; true when a view was attached (the caller detaches it). Models stay. */
+  /**
+   * Stop every GPS poller and the subscription and drop the view; true when a view was attached (the caller detaches it). Models stay.
+   * The journey bar's GPS goes on (on its own poller if it shared one of the map's).
+   */
   stop(): boolean {
     for (const { poller } of this.pollers.values()) poller.stop();
     this.pollers.clear();
+    this.syncJourney();
     this.unsub?.();
     this.unsub = null;
     const attached = this.key !== null;

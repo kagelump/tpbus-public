@@ -99,6 +99,21 @@ describe('liveFeeds', () => {
     await f.get('tpe')!.eta.fetch();
     expect(urls()).toEqual(['https://a.test/n/GetEstimateTime.gz', 'https://a.test/t/GetEstimateTime.gz']);
   });
+  it("the bus GPS and stop-event feeds read each city's container, stamped at receipt (step 4.7)", async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: 1_800_000_000_000 });
+    const urls = serve(() => new Response(gzipSync(JSON.stringify({ BusInfo: [] }))));
+    const f = liveFeeds({ tpe: 'https://a.test/t', ntpc: 'https://a.test/n' });
+    expect(await f.get('tpe')!.gps!.fetch()).toEqual({ source: 'tpe', body: { BusInfo: [] }, receivedAt: 1_800_000_000_000 });
+    await f.get('ntpc')!.gps!.fetch();
+    await f.get('tpe')!.events!.fetch();
+    await f.get('ntpc')!.events!.fetch();
+    expect(urls()).toEqual([
+      'https://a.test/n/GetBusData.gz',
+      'https://a.test/n/GetBusEvent.gz',
+      'https://a.test/t/GetBusData.gz',
+      'https://a.test/t/GetBusEvent.gz',
+    ]);
+  });
   it('a failed download rejects', async () => {
     serve(() => new Response('x', { status: 503 }));
     await expect(liveFeeds().get('tpe')!.eta.fetch()).rejects.toThrow(/503/);
@@ -215,10 +230,27 @@ describe('providers over in-memory feeds (no network)', () => {
     expect(await p.fetchFeed()).toMatchObject({ sourceUpdatedAt: T });
     expect(() => new FixtureProvider(createTransitFeeds([], { simulated: true }))).toThrow(/no Taipei source/);
   });
-  it('neither provider mislabels its feeds: live results never come from simulated feeds, nor fixture results from live ones', () => {
-    const one = (simulated: boolean) => createTransitFeeds([memory(taipeiTables(), feed([]), [], 'tpe')], { simulated });
-    expect(() => new TaipeiProvider(one(true))).toThrow(/simulated feeds/);
-    expect(() => new TaipeiProvider(fixtureFeeds('http://app.test/'))).toThrow(/simulated feeds/);
+  it('neither provider mislabels its feeds: results from simulated feeds say so, and fixture results never come from live ones', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: T });
+    const one = (simulated: boolean) =>
+      createTransitFeeds(
+        [
+          memory(
+            taipeiTables(),
+            feed<RawEta>([{ RouteID: 1, StopID: 1, EstimateTime: '60', GoBack: '0' }], '2026/11/15 10:58:25'),
+            [],
+            'tpe',
+          ),
+        ],
+        { simulated },
+      );
+    // A recorded session (step 4.7) runs on the live provider's rules, labelled simulated, as every result built from it is.
+    for (const simulated of [true, false]) {
+      const p = new TaipeiProvider(one(simulated)),
+        ix = await p.loadStatic();
+      expect(p.simulated).toBe(simulated);
+      expect((await p.fetchArrivals(ix, Object.keys(ix.visitsByLocation))).simulated).toBe(simulated);
+    }
     expect(() => new FixtureProvider(one(false))).toThrow(/live feeds/);
     expect(() => new FixtureProvider(liveFeeds())).toThrow(/live feeds/);
   });

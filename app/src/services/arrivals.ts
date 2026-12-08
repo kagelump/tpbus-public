@@ -5,7 +5,7 @@
 //
 // What 4.5 does not change yet (recorded in the plan row): the screens still decide when a watch runs, pauses and retries (`start`,
 // `stop`, `setPaused`, `retryNow` after `connectionRestored`); the demand reducer takes that over in 4.6. The zero-state sheet keeps
-// its own poller over `fetch` (the sheet modules are hot); the stop view keeps its state in main.ts until 6.1. The loop's mechanics
+// its own poller over `fetch` (the sheet modules are hot); the stop's session is features/stop/arrivals (step 4.8). The loop's mechanics
 // (cadence from the source clock, backoff, single-flight, visibility) stay in data/poller, and the gates in the data worker.
 //
 // The poll loop and the worker client are taken by shape (services/ imports only core/ and ports/).

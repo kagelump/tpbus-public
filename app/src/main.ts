@@ -3,7 +3,8 @@ import { ICON_LOCATE } from './ui/icons';
 import { createPredictor } from './app/predictor';
 import { MapCard } from './ui/map-card';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { DataClient } from './data/client';
+import { DataClient, deferredWorkerHost } from './data/client';
+import type { DevData } from './app/dev-data';
 import { LIVE_POLLER_PORTS, MIN_DELAY_MS, Poller } from './data/poller';
 import { fetchTpeBatch, toBatch as tpeToBatch } from './data/busfeeds/tpe';
 import { fleetLines, fleetRows, type FleetLine } from './core/synthetic-fleet';
@@ -11,7 +12,8 @@ import { cityOfLocations } from './core/eta-clock';
 import { fetchNtpcBatch } from './data/busfeeds/ntpc';
 import { missingPathSources } from './core/routepaths';
 import { BusFeedPoller } from './data/busfeeds/poller';
-import { fetchEventBatch } from './data/busfeeds/events';
+import { gpsBatch } from './data/busfeeds/parse';
+import { eventBatch, fetchEventBatch } from './data/busfeeds/events';
 import { asset } from './data/asset';
 import { tune } from './ui/tune';
 import { styleWritable } from './ui/map-rebuild';
@@ -25,13 +27,13 @@ import { loadBusColors } from './data/buscolors';
 import { adoptRouteIdByPath, buildCatalog, type CatalogState } from './core/catalog';
 import { StaticCatalog } from './services/static-catalog';
 import { installCatalogAdoption } from './app/catalog-adoption';
+import { connectionChanged as connectionChangedFor } from './app/connectivity';
 import { store } from './core/store';
 import { placeVisitWeight } from './core/stop-catalog';
 import { palOf } from './core/theme';
 import { nextStopLabel, directionPhrase } from './core/label';
 import { buildSearchIndex, search, type SearchIndex, type SearchHit } from './core/search';
 import { presentLocation } from './core/present';
-import { emptyDepartureLog, observeDepartures, type DepartureLog } from './core/departures';
 import { sourceClockText, ageLabel } from './core/source';
 import { type Lang, isLang, resolveLang, readLang, writeLang, tr, nameFor, langButtonAria, htmlLang, reportButtonLabel } from './core/i18n';
 import { ReportSheet } from './ui/report-sheet';
@@ -60,7 +62,7 @@ import { BOOT_EFFECTS, settingEffects, SettingsController, SettingsMenu, Setting
 import { createTelemetryPreview, renderTelemetryPreview, renderTelemetryQa } from './ui/telemetry-preview';
 import { createTelemetryQa } from './app/telemetry-qa';
 import { fixtureRideReminder, nativeRideReminder, RideReminderUi } from './ui/ride-reminder';
-import { INLINE_PHASES, refreshStatusText, startDisplayRefresh, type RefreshState } from './core/refresh';
+import { INLINE_PHASES, refreshStatusText, startDisplayRefresh } from './core/refresh';
 import { HomeStore, homeAlreadyOpen } from './core/home-store';
 import { SettingsStore, type Settings } from './core/settings';
 import { type ViewThemes } from './core/theme';
@@ -69,7 +71,7 @@ import { isNativeApp, locationSupported } from './data/location';
 import { deviceLocation, LocationTracker } from './data/location-tracker';
 import type { DeviceFix } from './ports/location';
 import { PageLocationService } from './services/location';
-import { ArrivalsService, type ArrivalsWatch } from './services/arrivals';
+import { ArrivalsService } from './services/arrivals';
 import { bindSlots, Channel, ClaimChannel } from './shell/events';
 import { Layout } from './shell/layout';
 import { Router, type ShowReason } from './shell/router';
@@ -139,9 +141,11 @@ import { RouteArrivalsController } from './features/route/arrivals';
 import { RouteListController } from './features/route/list';
 import { RouteCameraController, sameCameraValue } from './features/route/camera';
 import { RouteScreenController, type RouteEntry } from './features/route/screen';
+import { StopArrivalsController } from './features/stop/arrivals';
+import { busiestLocation, stopFrameSide } from './features/stop/model';
 import { liveClock, liveScheduler } from './platform/clock';
 import { occurrenceAfterContext, routeSync, type RouteSyncResult } from './core/route-sync';
-import type { StaticIndex, Place, ArrivalsResult, Direction, StopLocation, City } from './core/types';
+import type { StaticIndex, Place, Direction, StopLocation, City } from './core/types';
 import { GeoBundles } from './services/geo-bundles';
 import { liveLog } from './platform/log';
 import { liveGeoFetch } from './platform/assets';
@@ -205,6 +209,25 @@ const FIXTURE_OFFLINE = __FIXTURES__ && Q.has('fixture');
 const FIXTURE_MAP_OFFLINE = FIXTURE_OFFLINE && !Q.has('tiles');
 const FIXTURE_FEEDS = { tpe: asset('/fixtures/blobbus'), ntpc: asset('/fixtures/ntpcbus') };
 /**
+ * `?replay=<name>&speed=<n>` and `?record` (dev and test builds only, `__FIXTURES__`; src/app/dev-data.ts, step 4.7): the data core runs
+ * in the page on a recorded session, or on the live feeds with every download recorded, and the bus GPS and stop events read the same
+ * feeds. Loaded lazily, so no other build has it. A bad parameter or a session that cannot be read fails the data load (the Retry panel).
+ */
+const devData =
+  __FIXTURES__ && !Q.has('fixture') && (Q.has('replay') || Q.has('record'))
+    ? import('./app/dev-data').then(m => {
+        const mode = m.devDataMode(Q);
+        if (!mode) throw new Error('no replay or record mode');
+        return m.startDevData(mode, new URL(asset('/fixtures/sessions/'), location.href).href);
+      })
+    : null;
+/** The dev data once started: the diagnostics surface and the Debug tab read the replay and the recording from it. */
+let devDataReady: DevData | null = null;
+devData?.then(
+  d => (devDataReady = d),
+  e => console.error('[tpbus] ?replay / ?record:', String(e)),
+);
+/**
  * Perf scenario builds (`VITE_PERF_SCENARIO=general,route`, see scripts/perf-ios.mjs): fixture data, a synthetic bus fleet, a pinned clock,
  * no device location and a clean store each launch, then the scripted scenarios play by themselves. Empty in every other build.
  */
@@ -223,7 +246,7 @@ const routeMap = { ...routeMapCore };
 
 /** The data worker's choice of data at boot (`?fixture`, `?fixture=long`); a Retry loads the same. */
 let dataChoice: boolean | 'long' = false;
-const data = new DataClient(),
+const data = new DataClient(devData ? deferredWorkerHost(devData.then(d => d.worker)) : undefined),
   /** The stop catalog's owner (services/static-catalog, step 4.4): loading, ready or failed, the refreshed index not adopted yet, and the
    *  worker's restart. Indexes the worker pushes go to it (`data.onIndex`, which browser flows call to stand in for a refresh). */
   staticCatalog = new StaticCatalog({
@@ -404,12 +427,20 @@ const routeKeyCatalog = (): RouteKeyCatalog | null => {
   return rkFor.v;
 };
 let place: Place | null = null,
-  selLoc: string | null = null,
-  result: ArrivalsResult | null = null,
-  lastError: string | null = null,
-  poller: ArrivalsWatch | null = null;
-let stopRefresh: RefreshState | null = null,
-  stopUnchanged = false;
+  selLoc: string | null = null;
+/** The open stop's arrivals session (features/stop/arrivals, step 4.8): its watch, last result and error, and the ↻ state. */
+const stopArrivals = new StopArrivalsController({
+  index: () => catIndex(),
+  placeId: () => place?.id ?? null,
+  watch: (request, handlers) => arrivalsService.watch(request, handlers),
+  render: why => {
+    if (why !== 'result') return renderCards();
+    const tr0 = nowMs();
+    renderCards();
+    tlog('renderCards after arrivals', tr0);
+  },
+  clock: liveClock,
+});
 let busesPending = false; // live buses switched on but waiting for the branch-id route map
 let pendingCardRoute: { focusKey: string | undefined; epoch: number; placeId: string; locationId: string | null } | null = null;
 let routeRoadShapesPending = false;
@@ -650,7 +681,6 @@ function syncCardLanes() {
       if (cardLanes === l.id && !place) mapIntent.writeHome({ lanes: m });
     });
 }
-let pollerPlaceId: string | null = null;
 let routePlacePrompt: string | null = null;
 let routePlacePromptTimer = 0;
 /** The route camera's state: frame flags, the arrival camera's refit, the fitted detent and the moveend guards (features/route/camera, step 2.5). */
@@ -732,7 +762,7 @@ const routeScreen = new RouteScreenController({
   routeArrivals,
   followSuspend: () => follow.suspended,
   setFollowSuspend: state => (follow.suspended = state),
-  stopResult: () => result,
+  stopResult: () => stopArrivals.result,
   selLoc: () => selLoc,
   shownNextBusText: () => shownNextBusText,
   roadShapesPending: () => routeRoadShapesPending,
@@ -1345,13 +1375,14 @@ async function boot() {
   const dataInit = data.init(dataChoice);
   dataInit.catch(() => {}); // awaited below, after the map is on screen
   // The stops as last loaded, kept small on this thread: the map draws them before the full stop data arrives from the worker.
-  const quick = fixture ? Promise.resolve(null) : loadQuickStops();
+  // Not under ?replay or ?record either: their index is not the device's, and neither reads or writes the device's copy.
+  const quick = fixture || devData ? Promise.resolve(null) : loadQuickStops();
   if (!(await mapReady)) return; // the native map failed and the page is reloading with the fallback map
   if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1') viewHook = installViewHook(adapter);
   mapIntent.writeBase({ lang: uiLang() });
   tlog('map init', tMap);
   // Keeps that copy current: written a few seconds after new stop data, or at once if the app is hidden or closed first (#149).
-  const quickKeeper = fixture ? null : new QuickStopsKeeper();
+  const quickKeeper = fixture || devData ? null : new QuickStopsKeeper();
   const keepQuick = () => quickKeeper?.offer(catPlaces(), placeWeight);
   if (quickKeeper) {
     document.addEventListener('visibilitychange', () => {
@@ -1708,9 +1739,7 @@ function stopTarget(p: Place, sel: string | null, top = topBarPx(), bottom = lay
   return { center: r.center, zoom: r.zoom, pitch: r.pitch, bearing: r.bearing };
 }
 function nBusLoc(p: Place) {
-  return [...p.locations].sort(
-    (a, b) => (catIndex().visitsByLocation[b.id]?.length ?? 0) - (catIndex().visitsByLocation[a.id]?.length ?? 0),
-  )[0]!.id;
+  return busiestLocation(catIndex(), p);
 }
 function cameraSnapshot(c: Camera): CameraSnapshot {
   return { center: [c.center[0], c.center[1]], zoom: c.zoom, pitch: c.pitch, bearing: c.bearing };
@@ -1830,46 +1859,8 @@ function stopFrameFor(p: Place, locId: string | null, restore?: Partial<StopFram
     focusKey: restore?.focusKey,
   };
 }
-// Inferred recently-departed buses for the mounted stop (#39); a new place starts a fresh log.
-let departures: DepartureLog = emptyDepartureLog();
 function startStopPoller(p: Place) {
-  if (poller && pollerPlaceId === p.id) return;
-  departures = emptyDepartureLog();
-  poller?.stop();
-  pollerPlaceId = p.id;
-  const locationIds = p.locations.map(x => x.id);
-  // A stop served by one city's routes dates an empty result by that city's feed clock. Taken from the index when the watch starts.
-  poller = arrivalsService.watch(
-    { purpose: 'stop', locationIds, city: cityOfLocations(catIndex(), locationIds) },
-    {
-      onResult: (r, meta) => {
-        // A search overlay may be active over the stop; the mounted place still owns this poller.
-        if (place?.id !== p.id) return;
-        result = r;
-        departures = observeDepartures(departures, r, Date.now());
-        lastError = null;
-        stopUnchanged = meta.unchanged;
-        stopRefresh = { phase: r.failedSources?.length ? 'partial' : r.fromReuse ? 'reused' : meta.unchanged ? 'unchanged' : 'ok' };
-        const tr0 = nowMs();
-        renderCards();
-        tlog('renderCards after arrivals', tr0);
-      },
-      onError: (e, meta) => {
-        if (place?.id !== p.id) return;
-        lastError = String(e);
-        stopRefresh = { phase: 'error', retryAt: meta.retryAt };
-        renderCards();
-      },
-      onState: s => {
-        if (place?.id !== p.id) return;
-        if (s.phase === 'loading') {
-          stopRefresh = { phase: 'loading' };
-          renderCards();
-        }
-      },
-    },
-  );
-  poller.start();
+  stopArrivals.start(p);
 }
 // Route mode shows its own buses. The experimental setting adds buses to the map and stop views.
 type BusSource = City;
@@ -1952,6 +1943,16 @@ if (FIXTURE_OFFLINE) {
   BUS_FEEDS.tpe = (idx, s) => fetchTpeBatch(idx, s, FIXTURE_FEEDS.tpe);
   BUS_FEEDS.ntpc = (idx, s) => fetchNtpcBatch(idx, s, FIXTURE_FEEDS.ntpc);
 }
+if (devData) {
+  // The session's or the recorded live GPS (a source without one has no buses).
+  const gps = (src: BusSource) => async (idx: StaticIndex, s: AbortSignal) => {
+    const feed = (await devData).feeds.get(src)?.gps;
+    if (!feed) return { source: src, publishedAt: null, receivedAt: Date.now(), fixes: [], dropped: {} };
+    return gpsBatch(src, feed, idx, s);
+  };
+  BUS_FEEDS.tpe = gps('tpe');
+  BUS_FEEDS.ntpc = gps('ntpc');
+}
 if (PERF_SCENARIO) {
   BUS_FEEDS.tpe = async idx => {
     const f = perfFleetFor(idx),
@@ -1969,7 +1970,14 @@ const fleet = new FleetService({
   clock: { now: () => Date.now() },
   feeds: BUS_FEEDS,
   poller: (fetch, onBatch, o) => new BusFeedPoller(fetch, onBatch, o),
-  events: (src, idx, signal) => fetchEventBatch(src, idx, signal, FIXTURE_OFFLINE ? FIXTURE_FEEDS : undefined),
+  events: devData
+    ? async (src, idx, signal) => {
+        const feed = (await devData).feeds.get(src)?.events;
+        // A source without stop events has none, as one without GPS has no buses.
+        if (!feed) return { source: src, publishedAt: null, receivedAt: Date.now(), events: [], dropped: {} };
+        return eventBatch(src, feed, idx, signal);
+      }
+    : (src, idx, signal) => fetchEventBatch(src, idx, signal, FIXTURE_OFFLINE ? FIXTURE_FEEDS : undefined),
   loaders: { busColors: loadBusColors },
   predictor: createPredictor({ simEnabled: Q.get('sim') !== '0', log: (msg, fields) => tlog(msg, undefined, fields), geo }),
   onBatch: batch => rideReminder?.vehicleReports(batch),
@@ -2101,17 +2109,12 @@ function stopBuses() {
   fleet.setDemand(null);
 }
 function releaseStopState() {
-  poller?.stop();
-  poller = null;
-  pollerPlaceId = null;
+  stopArrivals.stop();
   pendingStopFocus = null;
   pendingStopScroll = null;
   place = null;
   selLoc = null;
-  result = null;
-  lastError = null;
-  stopRefresh = null;
-  stopUnchanged = false;
+  stopArrivals.clear();
   clearStopLayers();
 }
 /** No stop open: the sides, islands and crossings cleared (the lanes stay: the free map's card in view draws them too). */
@@ -2196,7 +2199,7 @@ function restorePendingStopScroll() {
     pendingStopScroll = null;
     return;
   }
-  if (!result) return;
+  if (!stopArrivals.result) return;
   const cards = $('cards');
   cards.scrollTop = pending.top;
   cards.scrollLeft = pending.left;
@@ -2219,12 +2222,9 @@ function applyStopFrame(frame: StopFrame, reason: 'navigate' | 'back' | 'close' 
   const same = place?.id === p.id;
   if (!same) {
     // Never paint Stop B with Stop A's arrivals/source clock while B's first poll is still in flight.
-    result = null;
-    lastError = null;
-    stopRefresh = null;
-    stopUnchanged = false;
+    stopArrivals.clear();
   }
-  const nextLoc = frame.locationId ?? (same && selLoc ? selLoc : nBusLoc(p));
+  const nextLoc = stopFrameSide(catIndex(), p, frame.locationId, { placeId: place?.id ?? null, locationId: selLoc });
   if (!same || nextLoc !== selLoc) {
     $('cards').scrollTop = 0;
     $('cards').scrollLeft = 0;
@@ -2495,15 +2495,10 @@ function closePlaceNow() {
   mapCard?.close();
   if (!ALL_BUSES) stopBuses();
   const camera = router.mounted === 'route' ? snapshotCamera() : ctl.free ? cameraSnapshot(ctl.free) : snapshotCamera();
-  poller?.stop();
-  poller = null;
-  pollerPlaceId = null;
+  stopArrivals.stop();
   place = null;
   selLoc = null;
-  result = null;
-  lastError = null;
-  stopRefresh = null;
-  stopUnchanged = false;
+  stopArrivals.clear();
   router.settle();
   ctl.exitStop();
   $('sheet').hidden = true;
@@ -2532,9 +2527,7 @@ function closePlace() {
   }
   const camera = ctl.free ? cameraSnapshot(ctl.free) : snapshotCamera();
   if (!ALL_BUSES) stopBuses();
-  poller?.stop();
-  poller = null;
-  pollerPlaceId = null;
+  stopArrivals.stop();
   place = null;
   const closeMs = ctl.closeTo(300); // the sheet and the map in one movement; the stop is left when it ends
   history.replaceState(null, '', location.pathname + location.search);
@@ -2579,7 +2572,7 @@ function renderTabs() {
   const scope = $('tabs'),
     snap = snapshotFocus(scope),
     now = Date.now();
-  scope.innerHTML = renderTabsHtml(place, selLoc, catIndex(), result, now, uiLang());
+  scope.innerHTML = renderTabsHtml(place, selLoc, catIndex(), stopArrivals.result, now, uiLang());
   if (snap)
     restoreFocus(
       scope,
@@ -2647,6 +2640,7 @@ const locLabels = () =>
   });
 function renderCards(preserveScroll = true) {
   if (!place || !selLoc) return;
+  const { result, lastError, refresh: stopRefresh } = stopArrivals;
   const scrollTop = preserveScroll ? $('cards').scrollTop : 0,
     scrollLeft = preserveScroll ? $('cards').scrollLeft : 0,
     now = Date.now(),
@@ -2674,13 +2668,13 @@ function renderCards(preserveScroll = true) {
     ),
   );
   const view = presentLocation({
-    result,
+    result: stopArrivals.result,
     locationId: selLoc,
     now,
-    lastError,
-    unchanged: stopUnchanged,
+    lastError: stopArrivals.lastError,
+    unchanged: stopArrivals.unchanged,
     lang: uiLang(),
-    departures,
+    departures: stopArrivals.departures,
     city: cityOfLocations(catIndex(), [selLoc]),
   });
   // 'unchanged' is reported on the single freshness line below, so it never also takes a banner row.
@@ -2759,7 +2753,7 @@ startDisplayRefresh(
   () =>
     router.mounted === 'route'
       ? { screen: router.mounted, routeResult: !document.hidden && !!(routeArrivals.poll?.arrivals || routeArrivals.poll?.retryAt) }
-      : { screen: place ? 'stop' : 'map', stopOpen: !!place, stopResult: !!result, stopRefresh },
+      : { screen: place ? 'stop' : 'map', stopOpen: !!place, stopResult: !!stopArrivals.result, stopRefresh: stopArrivals.refresh },
   { stop: renderCards, route: repaintRouteArrivals },
 );
 document.addEventListener('visibilitychange', repaintRouteArrivals);
@@ -2768,7 +2762,7 @@ function updatePeekHint() {
   const cards = $('cards');
   // The loading placeholder cannot overflow horizontally; measuring it forces the newly opened sheet to lay out.
   $('peek-scroll-hint').hidden =
-    !result || !$('sheet').classList.contains('is-peek') || cards.scrollWidth - cards.clientWidth - cards.scrollLeft < 2;
+    !stopArrivals.result || !$('sheet').classList.contains('is-peek') || cards.scrollWidth - cards.clientWidth - cards.scrollLeft < 2;
 }
 $('cards').addEventListener('scroll', updatePeekHint, { passive: true });
 /** Map-corner approximation caption: visible above the live sheet edge, retired at the full detent. */
@@ -2926,7 +2920,7 @@ sheetEvents.frame.on((_f, p) => {
   sheet.classList.toggle('is-peek', p > 0.72 && router.mounted !== 'stop'); // stop view has no peek layout: below mid it closes
   sheet.classList.toggle('is-full', p <= -0.995);
   // Peeked behind the map: keep data but stop polling until reopened (core/live-demand stopEtaNeed; never in the stop view).
-  if (place && poller) poller.setPaused(stopEtaNeed({ stopOpen: true, mounted: router.mounted, sheetProgress: p }) === 'paused');
+  if (place) stopArrivals.setPaused(stopEtaNeed({ stopOpen: true, mounted: router.mounted, sheetProgress: p }) === 'paused');
   if (wasPeek !== sheet.classList.contains('is-peek')) {
     const cards = $('cards'),
       isPeek = sheet.classList.contains('is-peek');
@@ -2970,11 +2964,7 @@ sheetEvents.frame.on((_f, p) => {
 });
 $('savestop').addEventListener('click', saveCurrent);
 function refreshStop() {
-  if (!place || !poller) return;
-  const state = poller.refresh();
-  if (state === 'started' || state === 'busy') stopRefresh = { phase: 'loading' };
-  else if (state === 'backoff') stopRefresh = { phase: 'backoff', retryAt: poller.retryAt };
-  else stopRefresh = { phase: 'inactive' };
+  if (!place || !stopArrivals.manualRefresh()) return;
   renderCards();
 }
 $('stoprefresh').addEventListener('click', refreshStop);
@@ -3759,11 +3749,7 @@ function updateNavControls() {
   updateRouteRecenter();
 }
 function connectionChanged() {
-  // Back online (#35 D5): clear the worker's ETA backoff first, then poll now instead of waiting out a backoff earned while offline.
-  if (navigator.onLine) arrivalsService.connectionRestored();
-  routeArrivals.connection(navigator.onLine);
-  if (navigator.onLine) poller?.retryNow(); // the stop poller's own state callback paints "loading"
-  repaintRouteArrivals();
+  connectionChangedFor(navigator.onLine, { arrivals: arrivalsService, routeArrivals, stopArrivals }); // src/app/connectivity
 }
 window.addEventListener('online', connectionChanged);
 window.addEventListener('offline', connectionChanged);
@@ -4794,7 +4780,20 @@ async function startPerfScenarios() {
   );
 }
 if (debugEnabled()) {
-  mountDebug($('labs-debug'), () => $<HTMLDialogElement>('labs').close(), { labelsAvoidBusPaths, setLabelsAvoidBusPaths });
+  mountDebug(
+    $('labs-debug'),
+    () => $<HTMLDialogElement>('labs').close(),
+    { labelsAvoidBusPaths, setLabelsAvoidBusPaths },
+    __FIXTURES__ && Q.has('record') && !Q.has('replay') && devData
+      ? {
+          describe: () => `${devDataReady?.recorder?.size ?? 0} downloads and failures recorded since launch.`,
+          save: () =>
+            void devData
+              .then(d => import('./app/dev-data').then(m => m.saveSession(d.session())))
+              .catch(e => console.error('[tpbus] save session:', String(e))),
+        }
+      : undefined,
+  );
   $('labstabs').hidden = false;
 }
 /** End a ride, close a route and close a stop: back to the bare map (the perf hooks and the diagnostics surface). */
@@ -4865,7 +4864,7 @@ if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1')
         return selLoc;
       },
       get result() {
-        return result;
+        return stopArrivals.result;
       },
       get places() {
         return catPlaces();
@@ -4932,7 +4931,7 @@ if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1')
         return nearby.hint;
       },
       get stopState() {
-        return { refresh: stopRefresh, unchanged: stopUnchanged, result };
+        return { refresh: stopArrivals.refresh, unchanged: stopArrivals.unchanged, result: stopArrivals.result };
       },
       search: (q: string) => search(searchIndex(), q, 20, uiLang()),
       HANDLE_PX,
@@ -4942,7 +4941,15 @@ if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1')
       nav: () => router.nav,
       mounted: () => router.mounted,
       stop: () =>
-        place ? { placeId: place.id, locId: selLoc, refresh: stopRefresh, unchanged: stopUnchanged, hasResult: result !== null } : null,
+        place
+          ? {
+              placeId: place.id,
+              locId: selLoc,
+              refresh: stopArrivals.refresh,
+              unchanged: stopArrivals.unchanged,
+              hasResult: stopArrivals.result !== null,
+            }
+          : null,
       route: () =>
         route
           ? { routeId: route.routeId, direction: route.direction, truncated: routeCamera.truncated, partial: routeCamera.partial }

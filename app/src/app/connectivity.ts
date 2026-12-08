@@ -1,0 +1,16 @@
+// The page's response to the connection changing (#35 D5), shared by main.ts and the L3 kernel (step 4.8). Back online: clear the data
+// worker's ETA backoff first, then the open route's and the open stop's watches poll now instead of waiting out a backoff earned while
+// offline. Offline: the route's watch pauses (core/live-demand `routeEtaNeed`). The route sheet repaints either way.
+
+export interface ConnectivityDeps {
+  arrivals: { connectionRestored(): void };
+  routeArrivals: { connection(online: boolean): void; repaint(): void };
+  stopArrivals: { retryNow(): void };
+}
+
+export function connectionChanged(online: boolean, d: ConnectivityDeps): void {
+  if (online) d.arrivals.connectionRestored();
+  d.routeArrivals.connection(online);
+  if (online) d.stopArrivals.retryNow(); // the stop poller's own state callback paints "loading"
+  d.routeArrivals.repaint();
+}

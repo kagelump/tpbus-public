@@ -3,7 +3,7 @@
 // OpenFreeMap's stacks the POI and water names came out as `italic 48px "Noto Sans Italic", sans-serif`. Latin text keeps its bundled
 // glyph files. This reads the canvas fonts from MapLibre's GlyphManager (internal: check again on a MapLibre upgrade).
 // Needs live base map tiles (tiles.openfreemap.org; `?fixture&tiles` keeps the live base map, bus data comes from the fixture): without
-// them there are no base labels, and the flow says so and passes.
+// them there are no base labels, and the flow reports itself not run (exit 77, e2e/flow-report.mjs): skipped, never a pass.
 //   npm run dev -- --host 127.0.0.1 --port 5197 --strictPort
 //   node e2e/cjk-label-fonts.mjs http://127.0.0.1:5197
 import assert from 'node:assert/strict';
@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
+import { NOT_RUN_EXIT } from './flow-report.mjs';
 
 const url = new URL(process.argv[2] || 'http://127.0.0.1:5197/');
 url.searchParams.set('fixture', '');
@@ -65,9 +66,9 @@ try {
   }
   console.log(JSON.stringify({ fonts, glyphFiles: [...glyphFiles] }, null, 1));
   if (!Object.keys(fonts).length) {
-    console.log('skip: no Chinese base map labels drawn; this check needs tiles.openfreemap.org');
+    console.log('not-run: no Chinese base map labels drawn; this check needs tiles.openfreemap.org');
     await browser.close();
-    process.exit(0);
+    process.exit(NOT_RUN_EXIT);
   }
   const stacks = Object.keys(fonts);
   assert.ok(

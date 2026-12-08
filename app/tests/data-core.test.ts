@@ -11,6 +11,7 @@ import { sourceIndex, type StaticTables } from '../src/data/static-index';
 import { createTransitFeeds, type TransitFeeds } from '../src/data/transit-feeds';
 import { MemoryKv, MemoryLog, VirtualClock, flushMicrotasks } from '../src/sim';
 import { PACK_WORK_DELAY_MS } from '../src/data/data-core';
+import { BACKOFF_BASE_MS, REUSE_MS } from '../src/data/eta-gate';
 import { PACK_CHECK_MS, PACK_UNREACHABLE_RETRY_MS, type PackManifestEntry, type PackRef } from '../src/core/packs';
 import { PACK_RECORDS_KEY, type PackPublisher } from '../src/services/static-packs';
 
@@ -156,6 +157,31 @@ describe('DataCore through DataClient, in process', () => {
     await s.clock.advanceAsync(2 * TTL_MS);
     expect([s.live.n.static, s.live.n.eta, s.fixture.n.static, s.fixture.n.eta]).toEqual([0, 0, 1, 1]);
     expect(s.kv.data.size).toBe(0);
+  });
+
+  it("the ETA gate's reuse window and failure backoff run on the core's clock, not the device's (step 4.8)", async () => {
+    const s = setup();
+    const { index } = await s.client.init(true);
+    const loc = Object.keys(index.visitsByLocation)[0]!;
+    await s.client.arrivals([loc]);
+    await s.clock.advanceAsync(REUSE_MS - 1);
+    expect((await s.client.arrivals([loc])).fromReuse).toBe(true);
+    await s.clock.advanceAsync(1);
+    expect((await s.client.arrivals([loc])).fromReuse).toBe(false);
+    expect(s.fixture.n.eta).toBe(2);
+    const eta = s.fixture.feeds.get('tpe')!.eta,
+      real = eta.fetch;
+    (eta as { fetch: typeof real }).fetch = () => Promise.reject(new TypeError('Failed to fetch'));
+    await s.clock.advanceAsync(REUSE_MS);
+    const failed = await s.client.arrivals([loc]).catch((e: Error & { retryAfterMs?: number }) => e);
+    expect(failed).toBeInstanceOf(Error);
+    (eta as { fetch: typeof real }).fetch = real;
+    await s.clock.advanceAsync(BACKOFF_BASE_MS / 2);
+    const backingOff = await s.client.arrivals([loc]).catch((e: Error & { retryAfterMs?: number }) => e);
+    // Still backing off (twice the base after one failure), counted on the core's clock: no download.
+    expect(backingOff).toMatchObject({ retryAfterMs: 2 * BACKOFF_BASE_MS - BACKOFF_BASE_MS / 2 });
+    await s.clock.advanceAsync(2 * BACKOFF_BASE_MS - BACKOFF_BASE_MS / 2);
+    expect((await s.client.arrivals([loc])).fromReuse).toBe(false);
   });
 
   it('a start with no cache, no seed and no feeds fails; each worker is a fresh core', async () => {

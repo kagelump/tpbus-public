@@ -75,6 +75,39 @@ describe('FixtureProvider', () => {
   });
 });
 
+describe('TaipeiProvider on a given clock (step 4.8)', () => {
+  it("its gates' reuse window and backoff count on the clock it is given, not the device's", async () => {
+    let now = parseTaipeiTime('2026/11/15 10:58:30');
+    let up = false,
+      downloads = 0;
+    const body = {
+      EssentialInfo: { UpdateTime: '2026/11/15 10:58:25' },
+      BusInfo: [{ RouteID: 1, StopID: 1, EstimateTime: '60', GoBack: '0' }],
+    };
+    const feed = {
+      fetch: async () => {
+        downloads++;
+        if (!up) throw new TypeError('Failed to fetch');
+        return { source: 'tpe' as const, body, receivedAt: now };
+      },
+    };
+    const p = new TaipeiProvider(createTransitFeeds([{ id: 'tpe', static: feed as never, eta: feed }], { simulated: true }), {
+      now: () => now,
+    });
+    const failed = (await p.fetchFeed().catch((e: BackoffError) => e)) as BackoffError;
+    expect(failed).toBeInstanceOf(BackoffError);
+    up = true;
+    now += failed.retryAfterMs - 1;
+    await expect(p.fetchFeed()).rejects.toBeInstanceOf(BackoffError); // a millisecond early on the given clock: no download
+    expect(downloads).toBe(1);
+    now += 1;
+    await p.fetchFeed();
+    expect(downloads).toBe(2);
+    expect((await p.fetchFeed()).tpe?.BusInfo).toHaveLength(1); // reused at once
+    expect(downloads).toBe(2);
+  });
+});
+
 describe('TaipeiProvider.connectionRestored', () => {
   const T = parseTaipeiTime('2026/11/15 10:58:30');
   const tpeEta = {

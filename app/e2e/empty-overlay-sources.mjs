@@ -132,13 +132,12 @@ try {
     }
     return null;
   });
-  if (tap) {
-    await page.mouse.click(tap.x, tap.y);
-    await page.waitForTimeout(800);
-    const now = await page.evaluate(() => window.__tpbus.adapter.lastSel);
-    console.log(`tapped side ${tap.lid}: selected ${now}`);
-    assert.equal(now, tap.lid, 'a tap on a side pin did not select it');
-  } else console.log('no unselected side pin in the upper map: tap check skipped');
+  assert.ok(tap, `no unselected side pin of stop ${PLACE} in the upper map to tap`);
+  await page.mouse.click(tap.x, tap.y);
+  await page.waitForTimeout(800);
+  const now = await page.evaluate(() => window.__tpbus.adapter.lastSel);
+  console.log(`tapped side ${tap.lid}: selected ${now}`);
+  assert.equal(now, tap.lid, 'a tap on a side pin did not select it');
 
   await page.evaluate(() => window.__tpbus.closePlace());
   await page.waitForTimeout(2500);

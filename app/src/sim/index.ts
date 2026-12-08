@@ -6,3 +6,17 @@ export { FakeHttp, type FakeReply, type FakeRequest } from './fake-http';
 export { MemoryKv, MemorySyncKv } from './memory-kv';
 export { FixtureAssets } from './fixture-assets';
 export { MemoryLog, type LogLine } from './memory-log';
+export {
+  SessionRecorder,
+  parseSession,
+  sessionStart,
+  isoWithOffset,
+  SESSION_FORMAT,
+  SESSION_CITIES,
+  SESSION_FEEDS,
+  RECORDER_MAX_ENTRIES,
+  type TpSession,
+  type SessionEntry,
+  type SessionFailure,
+} from './session';
+export { ReplayFeeds, ReplayGapError, REPLAY_FETCH_LOG, type ReplayFetch } from './replay-feeds';
