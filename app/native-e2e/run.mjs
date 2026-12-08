@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { findJdk21 } from '../../scripts/lib.mjs';
 import { android, androidAvailable, ios, iosAvailable, listFiles, maestroBin, sh } from './lib/devices.mjs';
+import { basemapFailures } from './lib/app-log.mjs';
 import { decodePng, detailShare, MAP_DRAWN_MIN_DETAIL } from './lib/png.mjs';
 import {
   bumpPatch,
@@ -433,7 +434,7 @@ async function attemptFlow(platform, driver, dev, flow, dir, onLog) {
     writeFileSync(`${file}.detail`, share.toFixed(3));
     if (share < MAP_DRAWN_MIN_DETAIL && ok) {
       ok = false;
-      reason = `${shot}: map not drawn (detail ${share.toFixed(2)} < ${MAP_DRAWN_MIN_DETAIL})`;
+      reason = `${shot}: map not drawn (detail ${share.toFixed(2)} < ${MAP_DRAWN_MIN_DETAIL})${tileFailures(join(dir, 'app.log'))}`;
     }
   }
   if (!ok) driver.screenshot(dev, join(dir, 'failure.png'));
@@ -454,6 +455,22 @@ function run(cmd, args, opts) {
     child.on('error', e => resolve({ status: null, stdout, stderr: `${stderr}${e.message}\n` }));
     child.on('close', status => resolve({ status, stdout, stderr }));
   });
+}
+
+/**
+ * Why a map may not have drawn: the basemap requests the app logged as failed during the attempt (any time before this check, so a
+ * failure the map later recovered from counts too), e.g. ` (basemap requests failed in this attempt: tiles.example.org: The request
+ * timed out. ×3)`. On the CI simulator the tile host has timed out for a minute at a time, which is the network, not the app. Empty
+ * when the log names none (or there is no log).
+ */
+function tileFailures(appLog) {
+  let failed;
+  try {
+    failed = basemapFailures(readFileSync(appLog, 'utf8'));
+  } catch {
+    return '';
+  }
+  return failed.length ? ` (basemap requests failed in this attempt: ${failed.join('; ')})` : '';
 }
 
 /**

@@ -164,7 +164,7 @@ describe('lifecycle simulation: real pollers over the shared gate', () => {
     expect(seen).toEqual(['stop5']); // only the live screen is painted
     current!.stop();
   });
-  it('A → B → A: the first A lifecycle reply never reaches the reopened A, and the reopened A gets its own result (#35)', async () => {
+  it('A → B → A: the first A lifecycle reply never reaches the reopened A, and the reopened A gets its own result', async () => {
     const net = network(),
       gate = new EtaGate(net.download);
     const seen: string[] = [];
@@ -352,7 +352,7 @@ describe('lifecycle simulation: real pollers over the shared gate', () => {
   });
 });
 
-describe('reconnect fast path (#35 D5)', () => {
+describe('reconnect fast path', () => {
   it('clearBackoff lets the next caller download at once and keeps the failure count, so a still-dead feed backs off longer', async () => {
     const net = network(),
       gate = new EtaGate(net.download);

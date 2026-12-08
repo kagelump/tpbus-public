@@ -80,36 +80,29 @@ describe('renderer-api helpers and golden parity fixtures', () => {
     expect(currentTapCandidates(tap, { ...current, generation: 3 }, () => true)).toEqual([]);
   });
 
-  it('preserves sticky follow zoom across automatic camera commands while updating on manual pinch', () => {
+  it("persists a settled pinch and a terminal automatic command as checkpoints (the sticky zoom is the camera director's)", () => {
     const tracker = new CameraStateTracker();
-    tracker.onCameraEvent(
-      {
-        kind: 'cameraGestureEnded',
-        generation: 1,
-        contextEpoch: 1,
-        gestureId: 'pinch-1',
-        axes: ['zoom'],
-        checkpoint: { contextEpoch: 1, axes: { ...taipeiCamera, zoom: 16.4 } },
-      },
-      true,
-    );
-    expect(tracker.sticky.followZoom).toBe(16.4);
-    expect(tracker.sticky.followPanSuspended).toBe(false);
+    tracker.onCameraEvent({
+      kind: 'cameraGestureEnded',
+      generation: 1,
+      contextEpoch: 1,
+      gestureId: 'pinch-1',
+      axes: ['zoom'],
+      checkpoint: { contextEpoch: 1, axes: { ...taipeiCamera, zoom: 16.4 } },
+    });
+    expect(tracker.checkpoint?.axes.zoom).toBe(16.4);
 
-    // Automatic zoom-out command completes at 15.9: must NEVER overwrite sticky 16.4
-    tracker.onCameraEvent(
-      {
-        kind: 'cameraCommandEnded',
-        generation: 1,
-        contextEpoch: 1,
-        commandId: 'auto-1',
-        outcome: 'completed',
-        checkpoint: { contextEpoch: 1, axes: { ...taipeiCamera, zoom: 15.9 } },
-      },
-      true,
-    );
-    expect(tracker.sticky.followZoom).toBe(16.4);
+    // An automatic zoom-out command completes at 15.9: the camera's checkpoint, nothing more
+    tracker.onCameraEvent({
+      kind: 'cameraCommandEnded',
+      generation: 1,
+      contextEpoch: 1,
+      commandId: 'auto-1',
+      outcome: 'completed',
+      checkpoint: { contextEpoch: 1, axes: { ...taipeiCamera, zoom: 15.9 } },
+    });
     expect(tracker.checkpoint?.axes.zoom).toBe(15.9);
+    expect(Object.keys(tracker)).toEqual(['checkpoint']);
   });
 
   it('resets FleetPathSync delivery knowledge across generations and resends marked-missing paths', () => {

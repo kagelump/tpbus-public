@@ -10,18 +10,34 @@ import {
   type RouteLayout,
   type RouteMapFns,
 } from '../src/features/route/model';
+import { HANDLE_PX } from '../src/core/scene';
+import { drawerHeight } from '../src/core/drawer';
+import {
+  routeBand,
+  routeMapPadding,
+  routePeekPx,
+  routeSheetPx,
+  routeFullPx,
+  routeSideLandscape,
+  routeSideSheetLeft,
+  type Viewport,
+} from '../src/shell/layout';
 
 const layout: RouteLayout = {
   width: 390,
   height: 844,
-  padding: { top: 100, left: 12, right: 14, bottomExtra: 8 },
-  side: false,
-  sideLeft: 0,
-  handlePx: 34,
+  band: { top: 100, left: 12, right: 14, bottomExtra: 8 },
   sizes: { peek: 120, main: 400, full: 760 },
   journeyBottom: 0,
 };
-const side: RouteLayout = { ...layout, width: 844, height: 390, side: true, sideLeft: 470, journeyBottom: 30 };
+// The side sheet from x = 470: the page's right inset is the sheet's width (844 - 470) plus the column's own 14.
+const side: RouteLayout = {
+  ...layout,
+  width: 844,
+  height: 390,
+  band: { top: 100, left: 12, right: 844 - 470 + 14, bottomBase: 34, column: { width: 470, right: 14 } },
+  journeyBottom: 30,
+};
 
 describe('route layout', () => {
   it.each<[Detent, -1 | 0 | 1, number]>([
@@ -40,6 +56,51 @@ describe('route layout', () => {
   it('the side sheet: the map column left of it, the handle below, whatever the detent', () => {
     for (const d of ['peek', 'half', 'full'] as const)
       expect(routeFitViewport(d, side)).toEqual({ width: 470, height: 390, padding: { top: 100, bottom: 34, left: 12, right: 14 } });
+  });
+
+  it('derives from routeBand exactly what the old padding, side, side-left and handle inputs gave (step 3.5c)', () => {
+    // The fit viewport before 3.5c, from routeMapPadding, routeSideLandscape, routeSideSheetLeft and HANDLE_PX.
+    const legacy = (detent: Detent, vp: Viewport, controls: number, sizes: RouteLayout['sizes']) => {
+      const base = routeMapPadding(controls);
+      if (routeSideLandscape(vp))
+        return {
+          width: routeSideSheetLeft(vp),
+          height: vp.h,
+          padding: { top: base.top, bottom: HANDLE_PX, left: base.left, right: base.right },
+        };
+      return {
+        width: vp.w,
+        height: vp.h,
+        padding: { top: base.top, bottom: drawerHeight(progressOf(detent), sizes) + base.bottomExtra, left: base.left, right: base.right },
+      };
+    };
+    const viewports: Viewport[] = [
+      { w: 390, h: 844 },
+      { w: 360, h: 640 },
+      { w: 430, h: 932 },
+      { w: 844, h: 390 },
+      { w: 667, h: 375 },
+      { w: 932, h: 430 },
+      { w: 400, h: 400 },
+      { w: 1280, h: 800 },
+    ];
+    let rows = 0;
+    for (const vp of viewports)
+      for (const controls of [64, 111, 150]) {
+        const sizes = { peek: routePeekPx(vp, 20), main: routeSheetPx(vp), full: routeFullPx(vp, 0, 100, controls) };
+        const l: RouteLayout = {
+          width: vp.w,
+          height: vp.h,
+          band: routeBand(vp, controls),
+          sizes,
+          journeyBottom: 0,
+        };
+        for (const d of ['peek', 'half', 'full'] as const) {
+          expect(routeFitViewport(d, l), `${vp.w}x${vp.h} ${controls} ${d}`).toEqual(legacy(d, vp, controls, sizes));
+          rows++;
+        }
+      }
+    expect(rows).toBe(viewports.length * 3 * 3);
   });
 
   it('the focus band sits above the sheet (and the journey bar), with the pill and marker space', () => {

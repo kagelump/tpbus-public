@@ -1,4 +1,4 @@
-// The device location port, as agreed for #384 with #375 (docs/architecture/active-journey.md#location-the-boundary-agreed-for-384-with-375).
+// The device location port, as agreed with the location service (docs/architecture/active-journey.md#location-the-boundary-agreed-for-384-with-375).
 // One logical owner of the device location in the page (services/location), multiplexed by what each consumer needs. Measured fixes
 // only: inferred rider positions and camera targets never enter this state. Phase 1 step 1.4.
 

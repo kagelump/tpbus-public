@@ -34,7 +34,7 @@ const pairs: Array<[string, string, string]> = [
   ['service metadata', ROUTE_TEXT_COLOURS.sub, '#f5faf6'],
 ];
 
-describe('route sheet text contrast (issue #44)', () => {
+describe('route sheet text contrast', () => {
   it('keeps every text/background pair at or above WCAG AA 4.5:1', () => {
     for (const [label, fg, bg] of pairs) {
       expect(contrast(fg, bg), `${label}: ${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);

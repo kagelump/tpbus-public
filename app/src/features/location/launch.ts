@@ -1,6 +1,6 @@
 // Launch view, until someone touches the app: centre on a cached or coarse fix and follow its refinement, then on the first good fix
 // centre on you (inside the covered area). core/launch decides each step; this keeps the state and moves the camera through its deps.
-// The zero-state sheet puts a starred side near you first (#328); launch only centres the map, it never opens a stop by itself.
+// The zero-state sheet puts a starred side near you first; launch only centres the map, it never opens a stop by itself.
 import { distM } from '../../core/geo';
 import { launchStep, LAUNCH_RECENTER_M, LAUNCH_START, type LaunchFix, type LaunchState } from '../../core/launch';
 import type { LatLon } from '../../core/nearby';

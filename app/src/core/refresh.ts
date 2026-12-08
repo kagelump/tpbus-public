@@ -2,7 +2,7 @@
 // A refresh result is not a freshness claim: an unchanged or unknown source clock stays exactly what it
 // is while the app keeps showing the previous rows.
 import { type Lang, tr, DEFAULT_LANG } from './i18n';
-/** `partial`: the update succeeded for one city and failed for the other (#35 D2); it is never reported as 已更新. */
+/** `partial`: the update succeeded for one city and failed for the other; it is never reported as 已更新. */
 export type RefreshPhase = 'loading' | 'ok' | 'reused' | 'unchanged' | 'partial' | 'error' | 'backoff' | 'inactive';
 
 export interface RefreshState {

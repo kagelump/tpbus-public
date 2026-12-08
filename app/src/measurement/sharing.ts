@@ -1,6 +1,6 @@
 import { readTelemetryChoice, TELEMETRY_DISCLOSURE_REVISION as revision, type CollectionSignal, type TelemetryChoice } from './choices';
 
-/** The person's "Share usage and diagnostics" choice (#432, #502): one record for PostHog, Sentry and report linkage. */
+/** The person's "Share usage and diagnostics" choice: one record for PostHog, Sentry and report linkage. */
 export const sharingChoiceKey = 'tpbus.telemetry-choices';
 
 export const collectionSignals: readonly CollectionSignal[] = ['analytics', 'diagnostics', 'feedback_link'];

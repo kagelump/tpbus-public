@@ -17,6 +17,7 @@ import type { NextBusResult } from '../../core/prediction/contract';
 import { tr, type Lang } from '../../core/i18n';
 import type { RouteCameraPlan, RouteFitState } from './model';
 import { ROUTE_LIST_IDLE_MS } from './arrivals';
+import { sceneFit, type CameraDirector, type CameraIntentSource } from '../../presentation/camera-director';
 
 /** Later changes of the framed bus wait at least this long after the last fit, so two bunched buses trading places cannot pump the camera. */
 export const ARRIVAL_REFIT_MS = 5000;
@@ -101,8 +102,8 @@ export interface RouteCameraDeps {
   /** main.ts's installRouteSync (it ends the arrival camera when the new state drops it). */
   install(result: RouteSyncResult): void;
   liveCamera(): CameraSnapshot;
-  ease(from: CameraSnapshot, to: CameraSnapshot, ms: number): void;
-  cancelAnimation(): void;
+  /** The camera director: each fit is a scene `fit` from the live camera (step 3.5c); `stop('scene')` cancels one. */
+  camera: Pick<CameraDirector, 'request' | 'stop'>;
   updateCaption(): void;
   updateRecenter(): void;
   partialText(): string;
@@ -243,7 +244,7 @@ export class RouteCameraController {
     this.setPartial(plan.fitState === 'partial');
     d.updateRecenter();
     const from = d.liveCamera();
-    if (!sameCameraValue(from, plan.camera)) d.ease(from, plan.camera, d.routeMap.ROUTE_FIT_DURATION_MS);
+    if (!sameCameraValue(from, plan.camera)) this.ease('arrival', from, plan.camera);
     return true;
   }
   /** Move the camera to the selected stop's approaching buses. `staged`: the card motion eases there itself. */
@@ -253,7 +254,7 @@ export class RouteCameraController {
     const plan = frame ? d.arrivalPlan(frame, detail, detent) : null;
     if (!plan || !frame) return;
     d.replace({ ...frame, camera: plan.camera });
-    if (!staged) d.ease(d.liveCamera(), plan.camera, d.routeMap.ROUTE_FIT_DURATION_MS);
+    if (!staged) this.ease('arrival', d.liveCamera(), plan.camera);
     d.showArrivalFocus(d.frame()!, detail, plan.camera, detent);
     this.noteArrivalFit(plan, cause);
     this.truncated = false;
@@ -297,7 +298,7 @@ export class RouteCameraController {
     d.setFocusVisible(d.focusVisible(plan.camera, detail, frame, contextOccurrence, d.detent()));
     this.truncated = plan.truncated;
     d.updateRecenter();
-    d.ease(d.liveCamera(), { ...plan.camera, center: [plan.camera.center[0], plan.camera.center[1]] }, d.routeMap.ROUTE_FIT_DURATION_MS);
+    this.ease('route', d.liveCamera(), plan.camera);
     if (plan.fits) {
       this.setPartial(false);
       d.announce(tr(d.lang(), '已框住整條路線', 'Framed the whole route'));
@@ -343,9 +344,8 @@ export class RouteCameraController {
       d.setFocusVisible(placed.visible);
       d.patch(f => ({ ...f, camera: placed.camera, viewportKey: d.viewportKey(), selectedCamera: placed.visible }));
       if (placed.visible && !sameCameraValue(placed.camera, d.liveCamera())) {
-        const from = d.liveCamera();
-        d.ease(from, { ...placed.camera, center: [placed.camera.center[0], placed.camera.center[1]] }, d.routeMap.ROUTE_FIT_DURATION_MS);
-      } else if (!placed.visible) d.cancelAnimation();
+        this.ease('selection', d.liveCamera(), placed.camera);
+      } else if (!placed.visible) d.camera.stop('scene');
       return;
     }
     if (!entry && this.updateArrival(true)) return;
@@ -358,7 +358,7 @@ export class RouteCameraController {
     d.patch(f => ({ ...f, camera: plan.camera, viewportKey: d.viewportKey() }));
     d.updateRecenter();
     const from = d.liveCamera();
-    if (!sameCameraValue(from, plan.camera)) d.ease(from, plan.camera, d.routeMap.ROUTE_FIT_DURATION_MS);
+    if (!sameCameraValue(from, plan.camera)) this.ease('route', from, plan.camera);
   }
   /** A resize or rotation: keep auto-follow through our own camera move, and reframe when the frame's camera is the current one. */
   layout(): void {
@@ -379,6 +379,11 @@ export class RouteCameraController {
     this.detent = detent;
     this.deps.install(sync);
     if (sync.cameraCmd?.kind === 'current') this.reframe();
+  }
+
+  /** A route fit from `from` to `to` over the fit duration, through the camera director (it copies the target). */
+  private ease(source: CameraIntentSource, from: CameraSnapshot, to: CameraSnapshot): void {
+    void this.deps.camera.request(sceneFit(source, from, to, this.deps.routeMap.ROUTE_FIT_DURATION_MS));
   }
 
   private clearTimer(): void {

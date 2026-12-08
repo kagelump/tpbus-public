@@ -1,5 +1,5 @@
 import { inlineLocateIcon } from './icons';
-// Pure renderer for the zero-state sheet on the free map (#328): state → HTML. main.ts owns the DOM, the drawer and the poller.
+// Pure renderer for the zero-state sheet on the free map: state → HTML. main.ts owns the DOM, the drawer and the poller.
 // Peek and mid show the glance (a carousel of boarding-side cards, then the nearby list); full shows the 附近 | 收藏 | 最近 tabs.
 // Distances are straight-line and the sheet says so; a coarse fix says it may rank the wrong side of the street.
 import type { ArrivalsResult } from '../core/types';
@@ -237,14 +237,14 @@ export interface HomeView extends EtaContext {
   tab: HomeTab;
   recents: HomeRecent[];
   native?: boolean;
-  /** The stop data could not be updated: when the data in use was built (#453). */
+  /** The stop data could not be updated: when the data in use was built. */
   staleData?: { builtAt: number } | null;
-  /** A newer version needs an app update from the store (#426): which store, and its page. */
+  /** A newer version needs an app update from the store: which store, and its page. */
   nativeUpdate?: { store: 'ios' | 'android'; href: string } | null;
 }
 
 /**
- * A newer version of the app was published that this binary cannot run (#426): the version in use keeps working, and the store has
+ * A newer version of the app was published that this binary cannot run: the version in use keeps working, and the store has
  * the update. A note with a way to the store page, and a dismiss (until a newer version needs a newer app).
  */
 export function nativeUpdateNote(u: HomeView['nativeUpdate'], lang: Lang): string {
@@ -255,7 +255,7 @@ export function nativeUpdateNote(u: HomeView['nativeUpdate'], lang: Lang): strin
 }
 
 /**
- * One quiet line while the stop data could not be updated (a refresh failed or was rejected; the app keeps the data it had, #453):
+ * One quiet line while the stop data could not be updated (a refresh failed or was rejected; the app keeps the data it had):
  * the stop list may be out of date, and riders should know. It goes once a refresh lands.
  */
 export function staleDataNote(stale: { builtAt: number } | null | undefined, lang: Lang): string {

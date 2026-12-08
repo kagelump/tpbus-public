@@ -1,4 +1,4 @@
-// L3 kernel scenarios (step 4.8): the route Back journeys of #43/#52 that still apply (the 2.5 row's UX decision): Stop → Route → Stop →
+// L3 kernel scenarios (step 4.8): the route Back journeys that still apply (the 2.5 row's UX decision): Stop → Route → Stop →
 // Back → Back → Back, a route from the map, route to route, Close, and a route whose data is gone. Each destination's session starts on
 // mount and ends on unmount (the stop's and the route's arrival watches), and Back restores the frame that was left: its side, its
 // selection and its origin. Over the `?fixture` files; the sheet, the camera and focus are the browser flows' (route-entry-exit, stop-route-back).

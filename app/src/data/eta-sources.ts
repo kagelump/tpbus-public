@@ -11,7 +11,7 @@ export interface Combined<A, B> {
   fromReuse: boolean;
   states: { tpe: SourceState; ntpc: SourceState };
   /**
-   * Cities whose download failed while the other city served (#35 D2). Their feed is the last good one when the gate still has it
+   * Cities whose download failed while the other city served. Their feed is the last good one when the gate still has it
    * (its own receipt time and source clock, so its rows age honestly), else null. Empty when nothing failed.
    */
   failed: City[];

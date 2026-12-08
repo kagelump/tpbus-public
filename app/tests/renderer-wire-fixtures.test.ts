@@ -1,4 +1,4 @@
-// Shared wire fixtures (#392): representative messages as NativeRendererClient puts them on the bridge, committed under
+// Shared wire fixtures: representative messages as NativeRendererClient puts them on the bridge, committed under
 // tests/fixtures/renderer/wire/ and decoded by both native readers (Android RendererWireFixtureTest.kt, Swift WireFixtureTests.swift).
 // A payload change one side does not understand then fails presubmit on that side; this test fails when the committed files no longer
 // match the encoder. Regenerate after an intended wire change with `npx vitest run -u tests/renderer-wire-fixtures.test.ts`.
@@ -165,7 +165,7 @@ const stopContext: TransitContext = {
   ],
 };
 
-/** The other side selected: the same context with its emphasis moved (what #272 shrinks to an emphasis channel). */
+/** The other side selected: the same context with its emphasis moved (which an emphasis channel now carries). */
 const sideSwitchContext: TransitContext = {
   ...stopContext,
   stops: stopContext.stops.map(s =>

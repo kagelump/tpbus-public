@@ -88,7 +88,7 @@ export class SettingsView {
     if (!this.aboutDialog.open) {
       this.aboutDialog.showModal();
       focusControl(this.deps.el('abouttitle'), true);
-      this.deps.syncBrowserBackArmed(); // PR 59 review (#43): the open dialog is a consumable Back target
+      this.deps.syncBrowserBackArmed(); // PR 59 review: the open dialog is a consumable Back target
     }
   }
 

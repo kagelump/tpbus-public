@@ -1,4 +1,4 @@
-// The page's response to the connection changing (#35 D5), shared by main.ts and the L3 kernel (step 4.8). Back online: clear the data
+// The page's response to the connection changing, shared by main.ts and the L3 kernel (step 4.8). Back online: clear the data
 // worker's ETA backoff first, then the open route's and the open stop's watches poll now instead of waiting out a backoff earned while
 // offline. Offline: the route's watch pauses (core/live-demand `routeEtaNeed`). The route sheet repaints either way.
 

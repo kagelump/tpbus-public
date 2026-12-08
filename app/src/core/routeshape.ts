@@ -28,7 +28,7 @@ export const RSHAPE = {
   serviceCost: 1.4,
   contraCost: 4,
   /**
-   * Long-gap mode (#185): a stop pair whose straight distance is at least `longGapM` is routed by approximate travel time instead of
+   * Long-gap mode: a stop pair whose straight distance is at least `longGapM` is routed by approximate travel time instead of
    * distance, and may use tunnels/underpasses (which the short-hop graph never touches). Without this, the shortest path on a long gap
    * leaves the expressway for a slightly shorter local road, and highways broken at their tunnels cannot be followed at all.
    */

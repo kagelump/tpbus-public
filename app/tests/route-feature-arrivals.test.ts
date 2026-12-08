@@ -204,7 +204,7 @@ describe('RouteArrivalsController: the poll', () => {
     expect(t.fetches.map(f => f.scope.direction)).toEqual([0, 1]);
   });
 
-  it('a failed loop request keeps the previous loop rows and says so (#265)', async () => {
+  it('a failed loop request keeps the previous loop rows and says so', async () => {
     const t = setup();
     t.ctl.start(frame(), t.detail());
     await t.pollers[0]!.poll();

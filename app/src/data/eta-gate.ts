@@ -68,7 +68,7 @@ export class EtaGate<T> {
   }
 
   /**
-   * The device just came back online (#35 D5): the next caller may download at once instead of waiting out a backoff that was
+   * The device just came back online: the next caller may download at once instead of waiting out a backoff that was
    * earned while offline. The failure count is kept, so a feed that is still down keeps growing its backoff after the next failure.
    * An in-flight download is left alone (callers keep sharing it).
    */

@@ -1,4 +1,4 @@
-// services/location: the page's one owner of the device location (#118, #384, #375), behind the agreed port (ports/location.ts).
+// services/location: the page's one owner of the device location, behind the agreed port (ports/location.ts).
 // Phase 1 step 1.4 (docs/architecture/migration-plan.md). It wraps today's LocationTracker (data/location-tracker), which keeps the
 // watch, the fix policy, the saved last-known fix and the visibility lifecycle unchanged; this layer publishes them as one store.
 //

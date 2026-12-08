@@ -63,7 +63,7 @@ describe('favourites store', () => {
     expect(s.isFavorite('tpe:L1')).toBe(false);
     expect(s.toggleFavorite('__proto__')).toBe(false);
   });
-  it('multi-favorites regression (PR #69): saving A then B from route mode keeps both; toggling B off leaves A', () => {
+  it('multi-favorites regression: saving A then B from route mode keeps both; toggling B off leaves A', () => {
     const mem = memory(),
       s = new HomeStore(mem);
     expect(s.toggleFavorite('tpe:L-A')).toBe(true); // route-row ☆ on stop A

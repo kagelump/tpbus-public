@@ -15,10 +15,12 @@ import {
   type FollowViewState,
 } from '../src/core/follow/follow-view';
 import { RIDE, rideZoomOffset } from '../src/core/ride';
+import { CameraDirector } from '../src/presentation/camera-director';
 import type { Camera } from '../src/core/scene';
 import type { SmartLeg } from '../src/core/smart-follow';
 
-// The pre-2.3 main.ts transitions, as they mutated `ride`: the reducer must leave a ride exactly as they did.
+// The pre-2.3 main.ts transitions, as they mutated `ride`: the reducer must leave a ride exactly as they did. Since step 3.5e the sticky
+// zoom (the old `ride.zoomOffset`) is the camera director's: the old code's ride is the follow view's state with the director's zoom.
 const cam = (zoom: number, lon = 121.5, pitch = 50): Camera => ({ center: [lon, 25.05], zoom, bearing: 10, pitch });
 const leg = { from: 0, at: 10, end: 400, occurrence: null } as unknown as SmartLeg;
 function ride(over: Partial<FollowViewState> = {}): FollowViewState {
@@ -28,7 +30,6 @@ function ride(over: Partial<FollowViewState> = {}): FollowViewState {
     lookUntil: 0,
     applied: cam(17.5),
     paused: false,
-    zoomOffset: 0.4,
     smart: { reframe: false, lastCut: 500, leg, zoomOffset: 0.4, target: cam(17.5), next: null, halfway: 120 },
     ...over,
   };
@@ -36,7 +37,9 @@ function ride(over: Partial<FollowViewState> = {}): FollowViewState {
 const clone = (r: FollowViewState): FollowViewState => structuredClone(r);
 const padTop = () => 42;
 
-function oldGestureEnd(r: FollowViewState, c: Camera, now: number, g: 'follow' | 'look') {
+/** The ride as the old code had it: the sticky zoom on it. */
+type OldRide = FollowViewState & { zoomOffset: number };
+function oldGestureEnd(r: OldRide, c: Camera, now: number, g: 'follow' | 'look') {
   const before = r.applied;
   if (before) r.zoomOffset = rideZoomOffset(RIDE.zoom + r.zoomOffset + c.zoom - before.zoom);
   if (g === 'follow') {
@@ -61,30 +64,39 @@ function oldVerdict(c: Camera, before: Camera | null, outOfBand: boolean) {
   return outOfBand ? 'paused' : zoomedInPlace ? 'follow' : 'look';
 }
 
-const rides = [
-  ride(),
-  ride({ applied: null }),
-  ride({ flight: { at: 1000, from: cam(15), fromTop: null, ms: 450 } }),
-  ride({ zoomOffset: -2.6 }),
+/** Each ride with the sticky zoom it has. */
+const rides: [FollowViewState, number][] = [
+  [ride(), 0.4],
+  [ride({ applied: null }), 0.4],
+  [ride({ flight: { at: 1000, from: cam(15), fromTop: null, ms: 450 } }), 0.4],
+  [ride(), -2.6],
 ];
+/** A director holding the sticky zoom `offset`. */
+const director = (offset: number) => {
+  const d = new CameraDirector({ port: () => null });
+  d.restoreSticky({ followZoomOffset: offset });
+  return d;
+};
 const cameras = [cam(17.5), cam(18.2), cam(16.9), cam(17.5, 121.51), cam(19.9), cam(13), cam(17.505)];
 
 describe('follow view transitions (pre-2.3 main.ts)', () => {
   it('judges a gesture as the old code did', () => {
-    for (const r of rides)
+    for (const [r] of rides)
       for (const c of cameras)
         for (const out of [false, true]) expect(gestureVerdict(c, r.applied, out)).toBe(oldVerdict(c, r.applied, out));
   });
 
-  it('ends a gesture (follow or look) as the old code did', () => {
-    for (const r of rides)
+  it('ends a gesture (follow or look) as the old code did, its zoom kept by the director', () => {
+    for (const [r, offset] of rides)
       for (const c of cameras)
         for (const g of ['follow', 'look'] as const) {
-          const a = clone(r),
-            b = clone(r);
+          const a: OldRide = { ...clone(r), zoomOffset: offset },
+            b = clone(r),
+            d = director(offset);
           oldGestureEnd(a, c, 5000, g);
-          applyFollow(b, gestureEnd(b, { camera: c, now: 5000, verdict: g, padTop }));
-          expect(b).toEqual(a);
+          d.onGesture({ kind: 'end', camera: c, from: b.applied });
+          applyFollow(b, gestureEnd(b, { camera: c, now: 5000, verdict: g, zoomOffset: d.sticky.followZoomOffset, padTop }));
+          expect({ ...b, zoomOffset: d.sticky.followZoomOffset }).toEqual(a);
         }
   });
 
@@ -92,11 +104,13 @@ describe('follow view transitions (pre-2.3 main.ts)', () => {
     const a = clone(ride({ lookUntil: 9000 }));
     applyFollow(a, pauseFollow());
     expect([a.paused, a.lookUntil]).toEqual([true, 0]);
+    const d = director(0.4);
+    d.onGesture({ kind: 'recenter' }); // beside the patch: back to the ride's own zoom
     applyFollow(a, resumeFollow(7000, cam(16)));
+    expect(d.sticky.followZoomOffset).toBe(0);
     expect(a).toEqual({
       ...ride(),
       paused: false,
-      zoomOffset: 0,
       flight: { at: 7000, from: cam(16), fromTop: null, ms: RIDE.flightMs },
       touched: false,
       lookUntil: 0,
@@ -106,12 +120,14 @@ describe('follow view transitions (pre-2.3 main.ts)', () => {
   });
 
   it('returns to the bus, keeping the entry flight padding from where it is', () => {
-    for (const r of rides) {
-      const a = clone(r);
+    for (const [r, offset] of rides) {
+      const a = clone(r),
+        d = director(offset);
+      d.onGesture({ kind: 'recenter' }); // beside the patch: back to the ride's own zoom
       applyFollow(a, returnToBus(a, { camera: cam(16), now: 6000, padTop }));
+      expect(d.sticky.followZoomOffset).toBe(0);
       expect(a).toEqual({
         ...r,
-        zoomOffset: 0,
         smart: { ...r.smart, reframe: true },
         lookUntil: 0,
         flight: { at: 6000, from: cam(16), fromTop: r.flight.fromTop === null ? null : 42, ms: RIDE.look.returnMs },

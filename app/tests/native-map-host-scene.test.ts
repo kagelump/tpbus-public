@@ -1,8 +1,10 @@
-// NativeMapHost.updateScene (step 3.4d): how a write of several context fields reaches the presenter.
+// NativeMapHost.updateScene (step 3.4d): how a write of several context fields reaches the presenter. And its interactivity as the camera
+// director's port (step 3.5d): the interaction policy it sends.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { RENDERER_PROTOCOL_VERSION, type SemanticHighlight } from '../src/renderer-api';
 import { NativeRendererClient, type NativeRendererBridge } from '../src/renderers/native-renderer-client';
 import { NativeMapHost } from '../src/renderers/native-map-host';
+import { CameraDirector } from '../src/presentation/camera-director';
 import type { StopLocation } from '../src/core/types';
 
 const start = { center: [121.55, 25.03] as [number, number], zoom: 15, pitch: 0, bearing: 0 };
@@ -100,6 +102,48 @@ describe('NativeMapHost.updateScene', () => {
     spy.mockClear();
     host.updateScene({ laneFocus: { loc: card, ci: 3 } });
     expect(spy).not.toHaveBeenCalled();
+    await host.dispose();
+  });
+});
+
+describe('NativeMapHost: interactivity through the camera director (step 3.5d)', () => {
+  it('sends the interaction policy: every gesture off, then on, the two-finger tilt only outside route mode', async () => {
+    const host = new NativeMapHost(new NativeRendererClient(bridge(), { loadBaseStyleJson: async () => undefined }));
+    await host.init('map', [], start);
+    const presenter = (host as unknown as { presenter: { updateInteraction: (p: unknown) => void } }).presenter;
+    const spy = vi.spyOn(presenter, 'updateInteraction');
+    const director = new CameraDirector({ port: () => host });
+    director.interactive(false);
+    expect(spy.mock.calls.at(-1)?.[0]).toEqual({ pan: false, zoom: false, rotate: false, pitch: false, doubleTapZoom: false });
+    director.interactive(true);
+    expect(spy.mock.calls.at(-1)?.[0]).toEqual({ pan: true, zoom: true, rotate: true, pitch: true, doubleTapZoom: true });
+    // Route mode alone keeps the setting as it was and takes the tilt away (SceneController switches gestures on as it enters route mode).
+    director.interactive(false);
+    host.setRouteMode(true);
+    expect(spy.mock.calls.at(-1)?.[0]).toEqual({ pan: false, zoom: false, rotate: false, pitch: false, doubleTapZoom: false });
+    director.interactive(true);
+    expect(spy.mock.calls.at(-1)?.[0]).toEqual({ pan: true, zoom: true, rotate: true, pitch: false, doubleTapZoom: true });
+    await host.dispose();
+  });
+  it("the ride's gestures (step 3.5e): no rotation while riding, in one policy send; rotation back after, and off while not interactive", async () => {
+    const host = new NativeMapHost(new NativeRendererClient(bridge(), { loadBaseStyleJson: async () => undefined }));
+    await host.init('map', [], start);
+    const presenter = (host as unknown as { presenter: { updateInteraction: (p: unknown) => void } }).presenter;
+    const spy = vi.spyOn(presenter, 'updateInteraction');
+    const director = new CameraDirector({ port: () => host });
+    host.setRouteMode(true);
+    director.interactive(true);
+    spy.mockClear();
+    director.rideGestures(true);
+    expect(spy.mock.calls).toEqual([[{ pan: true, zoom: true, rotate: false, pitch: false, doubleTapZoom: true }]]);
+    director.interactive(false);
+    director.interactive(true);
+    expect(spy.mock.calls.at(-1)?.[0]).toMatchObject({ rotate: false }); // still riding
+    director.rideGestures(false);
+    expect(spy.mock.calls.at(-1)?.[0]).toEqual({ pan: true, zoom: true, rotate: true, pitch: false, doubleTapZoom: true });
+    director.interactive(false);
+    director.rideGestures(false);
+    expect(spy.mock.calls.at(-1)?.[0]).toMatchObject({ rotate: false });
     await host.dispose();
   });
 });

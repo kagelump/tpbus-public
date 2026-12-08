@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HANDLE_PX } from '../src/core/scene';
-import { geometryCell, SceneController, type SheetGeometryCell } from '../src/ui/controller';
-import type { MapAdapter } from '../src/ui/map-adapter';
+import { geometryCell, SceneController, type SceneMapHost, type SheetGeometryCell } from '../src/ui/controller';
+import { NO_INTERACTIVITY } from './support/interactivity';
 import {
   homeBand,
   INITIAL_SHEET,
@@ -171,11 +171,11 @@ describe('Layout', () => {
     const { layout } = make();
     layout.measure();
     const cell: SheetGeometryCell = layout.sheetCell; // ui/controller's shape
-    const adapter = { apply() {}, setInteractive() {}, setMarchPaused() {} } as unknown as MapAdapter;
+    const adapter = { apply() {}, setMarchPaused() {} } as unknown as SceneMapHost;
     vi.stubGlobal('matchMedia', () => ({ matches: false }));
     vi.stubGlobal('requestAnimationFrame', () => 0);
     vi.stubGlobal('cancelAnimationFrame', () => {});
-    const ctl = new SceneController(adapter, cell);
+    const ctl = new SceneController(adapter, cell, NO_INTERACTIVITY);
     layout.configureSheet('stop', 80);
     expect([ctl.topPx, ctl.sheetPx, ctl.peekPx, ctl.fullPx]).toEqual([80, 468, 182, 780]); // the controller sees the layout's write
     ctl.padRight = 40; // the route's side column writes its right pad on the controller
