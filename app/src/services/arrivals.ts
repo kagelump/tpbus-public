@@ -10,9 +10,9 @@
 //
 // The poll loop and the worker client are taken by shape (services/ imports only core/ and ports/).
 
-import { feedClocksOf, type FeedClock } from '../core/eta-clock';
+import { cityOf, feedClocksOf, type FeedClock } from '../core/eta-clock';
 import { store, type ReadStore, type Store } from '../core/store';
-import type { ArrivalScope, ArrivalsResult, Id } from '../core/types';
+import type { ArrivalScope, ArrivalsResult, City, Id } from '../core/types';
 import type { Log } from '../ports';
 
 /** Who a watch is for. A route watch keeps the loop's cadence floor even when a clock moved recently. */
@@ -57,11 +57,12 @@ export interface ArrivalsDeps {
 }
 
 /**
- * A watch over a set of locations, or over a composite request (the route's own rows and its loop rows, asked together). `scope` dates
- * the one clock of a result with no rows: its route's city, or Taipei's when there is none (an unscoped request). A composite request
- * passes the scope of its main request (the route's), so an empty New Taipei route result is not dated as Taipei's.
+ * A watch over a set of locations, or over a composite request (the route's own rows and its loop rows, asked together). The one clock
+ * of a result with no rows is dated by `city`, else by `scope`'s route's city, else as Taipei's (an unscoped request). A composite
+ * request passes the scope of its main request (the route's); a stop watch passes `city` when one city's routes serve the whole stop
+ * (core/eta-clock `cityOfLocations`), so an empty New Taipei result is not dated as Taipei's.
  */
-export type ArrivalsWatchRequest = { purpose: ArrivalsPurpose; scope?: ArrivalScope } & (
+export type ArrivalsWatchRequest = { purpose: ArrivalsPurpose; scope?: ArrivalScope; city?: City } & (
   { locationIds: readonly Id[] } | { fetch: () => Promise<ArrivalsResult> }
 );
 
@@ -113,7 +114,7 @@ class Watch implements ArrivalsWatch {
   constructor(
     readonly purpose: ArrivalsPurpose,
     fetch: () => Promise<ArrivalsResult>,
-    private readonly scope: ArrivalScope | undefined,
+    private readonly city: City | undefined,
     h: ArrivalsHandlers,
     minimumDelayMs: number,
     d: ArrivalsDeps,
@@ -141,7 +142,7 @@ class Watch implements ArrivalsWatch {
   }
   /** One list per result, so the view and `onResult` share it. */
   private clocksOf(r: ArrivalsResult): readonly FeedClock[] {
-    if (this.clocks?.result !== r) this.clocks = { result: r, clocks: feedClocksOf(r, r.arrivals, this.scope) };
+    if (this.clocks?.result !== r) this.clocks = { result: r, clocks: feedClocksOf(r, r.arrivals, this.city) };
     return this.clocks.clocks;
   }
   get retryAt() {
@@ -183,7 +184,8 @@ export class ArrivalsService {
   /** A poll loop for one on-screen need. It does not start until `start()`. */
   watch(req: ArrivalsWatchRequest, handlers: ArrivalsHandlers = {}): ArrivalsWatch {
     const minimumDelayMs = req.purpose === 'route' ? this.d.routeFloorMs : 0;
-    if ('fetch' in req) return new Watch(req.purpose, req.fetch, req.scope, handlers, minimumDelayMs, this.d);
+    const city = req.scope ? cityOf(req.scope) : req.city;
+    if ('fetch' in req) return new Watch(req.purpose, req.fetch, city, handlers, minimumDelayMs, this.d);
     const ids = [...req.locationIds],
       log = this.d.log;
     const fetch = async () => {
@@ -192,6 +194,6 @@ export class ArrivalsService {
       log.line(`arrivals round trip (${req.purpose})`, t);
       return r;
     };
-    return new Watch(req.purpose, fetch, req.scope, handlers, minimumDelayMs, this.d);
+    return new Watch(req.purpose, fetch, city, handlers, minimumDelayMs, this.d);
   }
 }
