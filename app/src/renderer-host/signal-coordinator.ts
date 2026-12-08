@@ -83,6 +83,8 @@ export class NativeSignalCoordinator {
   /** The head whose card is open, which `repick` describes again. */
   private picked: DirFeature | null = null;
   private onRefresh: (() => void) | null = null;
+  /** While a card is open: re-describe it every second (its stages and countdowns), as the GL map does, without resending the heads. */
+  private cardTimer: ReturnType<typeof setInterval> | undefined;
 
   constructor(
     private host: SignalHost,
@@ -115,6 +117,7 @@ export class NativeSignalCoordinator {
       this.heads = [];
       this.sources.clear();
       this.host.pushSignals([]);
+      this.dropCard();
     } else {
       this.refresh();
     }
@@ -183,10 +186,23 @@ export class NativeSignalCoordinator {
     if (!f || !p) return;
     this.picked = f;
     this.onPick?.(p);
+    clearInterval(this.cardTimer);
+    this.cardTimer = setInterval(() => this.onRefresh?.(), 1000);
   }
   /** The card closed (null): its head is no longer described. The native map draws no ring round the selected head. */
   select(p: unknown): void {
-    if (!p) this.picked = null;
+    if (!p) this.forget();
+  }
+  /** No card open: stop describing its head. */
+  private forget(): void {
+    this.picked = null;
+    clearInterval(this.cardTimer);
+  }
+  /** The heads are gone (the switch, the route context or the bundle): an open card closes (its `repick` is null now). */
+  private dropCard(): void {
+    if (!this.picked) return;
+    this.forget();
+    this.onRefresh?.();
   }
   /** The open card's head now (its countdown ran out, or a reconcile came), or null when there is none or its controller is gone. */
   repick(): NativeSignalPick | null {
@@ -202,6 +218,7 @@ export class NativeSignalCoordinator {
 
   dispose(): void {
     clearTimeout(this.timer);
+    this.forget();
   }
 
   /**
@@ -247,6 +264,7 @@ export class NativeSignalCoordinator {
         this.sources.clear();
         this.host.pushSignals([]);
       }
+      this.dropCard();
       return;
     }
     const now = Date.now();
@@ -276,9 +294,9 @@ export class NativeSignalCoordinator {
       ride: this.ride,
     });
     this.heads = heads;
-    this.sources = new Map(heads.map((h, i) => [h.id, sources[i]!]));
+    this.sources = sources;
     this.host.pushSignals(heads);
-    this.onRefresh?.(); // an open card follows the model at every reconcile; between them, its own countdown's expiry re-describes it
+    this.onRefresh?.(); // an open card follows the model at every reconcile too
 
     this.timer = setTimeout(() => this.refresh(), signalRefreshDelayMs(nextFlip, now));
   }

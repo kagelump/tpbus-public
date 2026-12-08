@@ -46,7 +46,10 @@ const bundle: DirBundle = {
 };
 
 function setup() {
-  vi.useFakeTimers({ now: Date.parse('2026-12-02T10:00:07+08:00'), toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  vi.useFakeTimers({
+    now: Date.parse('2026-12-02T10:00:07+08:00'),
+    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+  });
   const pushes: (readonly SignalHead[])[] = [];
   const host: SignalHost = {
     pushSignals: h => void pushes.push(h),
@@ -96,11 +99,26 @@ describe('NativeSignalCoordinator signal cards', () => {
     signals.setOnRefresh(() => refreshed.push(signals.repick()));
     expect(signals.repick()).toBeNull(); // no card open
     signals.open(pushes.at(-1)![0]!.id);
-    vi.advanceTimersByTime(30_000);
-    expect(refreshed.length).toBeGreaterThan(0);
-    expect(refreshed.at(-1)!.dir.atMs).toBeGreaterThan(picks[0]!.dir.atMs);
+    const sent = pushes.length;
+    vi.advanceTimersByTime(1000);
+    expect(refreshed).toHaveLength(1); // every second while it is open, as the GL map's card
+    expect(refreshed[0]!.dir.atMs).toBe(picks[0]!.dir.atMs + 1000);
+    expect(pushes).toHaveLength(sent); // without resending the heads
     signals.select(null); // the card closed
     expect(signals.repick()).toBeNull();
+    const n = refreshed.length;
+    vi.advanceTimersByTime(2000);
+    expect(refreshed).toHaveLength(n);
+    signals.dispose();
+  });
+
+  it('closes an open card when the heads go', () => {
+    const { signals, pushes } = setup();
+    const refreshed: (NativeSignalPick | null)[] = [];
+    signals.setOnRefresh(() => refreshed.push(signals.repick()));
+    signals.open(pushes.at(-1)![0]!.id);
+    signals.setRouteContext(false); // leaving the route view
+    expect(refreshed.at(-1)).toBeNull(); // main.ts closes a card whose repick is null
     signals.dispose();
   });
 });

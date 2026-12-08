@@ -109,17 +109,17 @@ export function parseRealHead(key: string | undefined): {
 /**
  * Wire signal heads from the direction model's head features (binary: a head whose state is unknown is left out). `nowMs` is the app
  * clock the features were computed on and `deviceNowMs` the device's clock at the same moment: windows are sent on the device clock.
- * `nextFlipMs` (app clock) is when the earliest window ends, for the next reconcile. `sources` holds each head's feature, in order (a
+ * `nextFlipMs` (app clock) is when the earliest window ends, for the next reconcile. `sources` maps each head's id to the feature it was drawn from (a
  * tapped head's card reads it).
  */
 export function nativeSignalHeads(
   features: readonly DirFeature[],
   opts: { nowMs: number; deviceNowMs: number; ride: boolean },
-): { heads: SignalHead[]; sources: DirFeature[]; nextFlipMs: number } {
+): { heads: SignalHead[]; sources: Map<string, DirFeature>; nextFlipMs: number } {
   const { nowMs: now, ride } = opts;
   const toDevice = opts.deviceNowMs - now;
   const heads: SignalHead[] = [];
-  const sources: DirFeature[] = [];
+  const sources = new Map<string, DirFeature>();
   let nextFlipMs = now + 15_000;
   for (let idx = 0; idx < features.length; idx++) {
     const f = features[idx]!;
@@ -130,8 +130,9 @@ export function nativeSignalHeads(
     const until = f.cd ? f.cd.atMs : now + 30_000;
     if (until > now) nextFlipMs = Math.min(nextFlipMs, until + 250);
     const validUntilEpochMs = until + toDevice;
+    const id = `${f.id}:${Math.round(f.tr ?? idx)}`;
     heads.push({
-      id: `${f.id}:${Math.round(f.tr ?? idx)}`,
+      id,
       coordinate: [f.lon, f.lat],
       bearingDeg: f.hd,
       phases: [{ ...ball, validUntilEpochMs }],
@@ -140,7 +141,7 @@ export function nativeSignalHeads(
       ...(look?.emphasis ? { emphasisMove: look.emphasis } : {}),
       ...(ride && f.s !== undefined ? { placement: 'kerbPost' as const } : {}),
     });
-    sources.push(f);
+    sources.set(id, f);
   }
   return { heads, sources, nextFlipMs };
 }
