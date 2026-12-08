@@ -38,7 +38,7 @@ A gate blocks its own stage, not the whole refactor (#396). Foundations (Phase 0
 | #384 ride: route fallbacks, `RideReminderUi`, native ride paths | 2.3–2.4 | tests done (#413, #407); the location boundary is agreed ([active-journey.md](active-journey.md#location-the-boundary-agreed-for-384-with-375)) |
 | #390 reminder shells and the alert path end to end | Phase 5 | native policies done (#417, #420); web alert path on a simulated runtime with a shared scenario in #431 |
 | #391 renderer-neutral flows | — (remaining work moved to #241) | done and closed: product flows (#418, #433); the GL-mechanics dispositions are approved and recorded in #241. The dual-backend dev flag and verification moved to #241, with 3.6 |
-| #426 update-required banner and incompatible-OTA hold-back | the first incompatible OTA (3.8, any D6 cutover) | open |
+| #426 update-required banner and incompatible-OTA hold-back | the first incompatible OTA (3.8, any D6 cutover) | **Done (#107).** A manifest needing a newer binary (`minNativeVersion`) is never downloaded; the bilingual home-sheet note links the store and Later puts it away; a malformed requirement or an unreadable binary version holds the bundle back. Android only (no iOS install takes OTA bundles); the check is platform-neutral. Tests: `ota.test.ts`, `dev-ota.test.ts`, the `ota-hold-back` browser flow on a stand-in device (`src/app/dev-ota.ts`) |
 
 Order constraints from the decisions and the gates:
 

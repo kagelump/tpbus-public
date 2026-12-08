@@ -147,7 +147,7 @@ These are the concrete scenarios the issues ask the refactor to pass. Each runs 
 | **Location consumers** | Two consumers with different needs share one watch; one leaving relaxes it; background and resume; a problem rejects promptly | #375, #389 | yes for the tracker (#419) and Android leases (#427) |
 | **Third provider** (synthetic Taoyuan) | Registration without consumer changes; a route number that collides across sources; a shared stop keeping one boarding side; a source outage that leaves the others healthy; cache migration | #374, #333 | the two-city golden test exists (#408); the third source does not |
 | **Cross-region pack** | A route crossing two regional packs, one not loaded: its stops in the loaded pack resolve, the rest show "not loaded", never "no service"; a day-stable version holds through interactions (D5, D10) | #374, #270 | no |
-| **Old binary, new OTA** | An OTA that needs a newer native version is held back; the last compatible bundle runs; the update banner shows; rollback and upgrade work (D6) | #426 | no |
+| **Old binary, new OTA** | An OTA that needs a newer native version is held back; the last compatible bundle runs; the update banner shows; rollback and upgrade work (D6) | #426 | partly. The hold-back and the banner: yes (`tests/ota.test.ts`, `tests/dev-ota.test.ts`, the `ota-hold-back` browser flow on Android, and native-e2e `ota-rejected`, which also keeps the running version across a restart). The upgrade (the store binary clears the note): unit tests and the flow. Not covered: that the last compatible bundle keeps running in the browser flow (its stand-in stages nothing), and rollback of a bundle that fails to start (the updater's own, not replayed) |
 
 ## Definition of done for an extracted module
 

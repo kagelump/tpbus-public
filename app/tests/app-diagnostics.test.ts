@@ -25,6 +25,7 @@ function deps(): DiagnosticsDeps {
     cameraAnimating: () => false,
     scenePaint: () => null,
     signalFeatures: () => null,
+    otaChecked: () => false,
     openStop: vi.fn(),
     openRoute: vi.fn(),
     back: vi.fn(),
@@ -59,6 +60,11 @@ describe('diagnostics surface', () => {
     expect(diag.scenePaint()).toBe(paint);
     expect(diag.signalFeatures()).toBe(heads);
     expect(createDiagnostics(deps()).signalFeatures()).toBeNull();
+    let checked = false;
+    const ota = createDiagnostics({ ...deps(), otaChecked: () => checked });
+    expect(ota.otaChecked()).toBe(false);
+    checked = true;
+    expect(ota.otaChecked()).toBe(true);
   });
 
   it('passes actions on with their arguments', () => {

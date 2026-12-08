@@ -49,6 +49,7 @@ const FLOWS = [
   ['smoke', 'e2e/smoke.mjs', '/?fixture'], // search -> stop -> sheet detents -> tabs -> route sheet
   ['favourites-flow', 'e2e/favourites-flow.mjs', '/'], // home stop open/save
   ['zero-state-sheet', 'e2e/zero-state-sheet.mjs', '/'], // #328: launch ranking, carousel pan, search this area, heights, tabs, Back
+  ['ota-hold-back', 'e2e/ota-hold-back.mjs', '/'], // Android: an OTA bundle needing a newer binary is never downloaded; the bilingual update note with the Play link, Later, gone after the store update; a compatible one is taken
   ['route-keypad', 'e2e/route-keypad.mjs', '/'], // #329: bus route keypad keys, suffix/⌫, 幹線 picker, Escape order, keyboard switch, side setting, nearby
   ['focus-loss', 'e2e/focus-loss.mjs', '/'], // focus survives refresh
   ['keyboard-journey', 'e2e/keyboard-journey.mjs', '/'], // #138/#385: keyboard-only journey via the ⋯ menu, 44 px targets, 320 px / 200% reflow, both languages

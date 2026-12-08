@@ -86,6 +86,7 @@ export interface DiagnosticsDeps {
   cameraAnimating(): boolean;
   scenePaint(): ScenePaintDiag | null;
   signalFeatures(): readonly SignalFeatureDiag[] | null;
+  otaChecked(): boolean;
   openStop(placeId: string, locId?: string): void;
   openRoute(routeId: string, direction?: Direction): void;
   back(): void;
@@ -118,6 +119,9 @@ export interface Diagnostics {
   /** The directional (TSDM) signal features the map's signal layer draws now, after the signal channel's gate (presentation/signal-channel
    *  `signalGate`), read when asked: at the camera as it is. Null where the backend does not expose them (native) or the map is not up. */
   signalFeatures(): readonly SignalFeatureDiag[] | null;
+  /** This launch's OTA check has finished and the app-update note it leaves (if any) is painted (src/ota.ts otaAppReady). False
+   *  where there is no check (the web, without the dev stand-in) and until then; a flow waits on it before asserting there is no note. */
+  otaChecked(): boolean;
   readonly actions: {
     /** Open a place's stop sheet; `locId` selects one side. (The spec's openStop(locId) needs a location-to-place lookup first.) */
     openStop(placeId: string, locId?: string): void;
@@ -147,6 +151,7 @@ export function createDiagnostics(d: DiagnosticsDeps): Diagnostics {
     cameraAnimating: () => d.cameraAnimating(),
     scenePaint: () => d.scenePaint(),
     signalFeatures: () => d.signalFeatures(),
+    otaChecked: () => d.otaChecked(),
     actions: Object.freeze({
       openStop: (placeId: string, locId?: string) => d.openStop(placeId, locId),
       openRoute: (routeId: string, direction?: Direction) => d.openRoute(routeId, direction),

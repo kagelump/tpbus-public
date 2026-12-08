@@ -84,7 +84,7 @@ Observability error codes and their causes ([`observability/index.ts`](../../src
 | `location_failed` | `denied`, `unavailable`, `timeout`, `unsupported`, `invalid` | the location service |
 | `renderer_failed` | `context_lost`, `style`, `scene_rejected`, `native_unavailable`, `bridge`, `internal` | the renderer host and backends |
 | `reminder_failed` | the reminder causes above | `ReminderSession` |
-| `ota_failed` | `download`, `verify`, `activate` | the OTA updater |
+| `ota_failed` | `download`, `verify`, `activate`, `native_version` (a bundle held back because the binary's version cannot be read) | the OTA updater |
 | `bridge_mismatch` | `reminder_state`, `reminder_reason`, `reminder_rejection` | the owner of a bridge, when the native binary sends a value this bundle's types do not list (OTA skew) |
 | `unhandled_error` | `exception`, `rejection` | the shell's global handlers, which catch what no owner classified |
 | `unclassified` | `other` (always) | an unknown code |

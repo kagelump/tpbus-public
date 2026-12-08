@@ -23,6 +23,7 @@ export const FLOW_COST_S = {
   'route-camera': 29,
   'back-vs-close': 27,
   'route-rows': 25,
+  'ota-hold-back': 25,
   'route-keypad': 24,
 };
 const DEFAULT_COST_S = 10;

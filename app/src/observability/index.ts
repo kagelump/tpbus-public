@@ -17,7 +17,7 @@ export const ERROR_CAUSES = {
   location_failed: ['denied', 'unavailable', 'timeout', 'unsupported', 'invalid', 'other'],
   renderer_failed: ['context_lost', 'style', 'scene_rejected', 'native_unavailable', 'bridge', 'internal', 'other'],
   reminder_failed: reminderCauses,
-  ota_failed: ['download', 'verify', 'activate', 'other'],
+  ota_failed: ['download', 'verify', 'activate', 'native_version', 'other'],
   /** The native binary and this bundle disagree (OTA skew): a state, reason or rejection the bundle's types do not list. */
   bridge_mismatch: ['reminder_state', 'reminder_reason', 'reminder_rejection', 'other'],
   unhandled_error: ['exception', 'rejection', 'other'],
