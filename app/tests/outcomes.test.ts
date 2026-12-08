@@ -6,6 +6,7 @@ import {
   LOCATION_CAUSE,
   REMINDER_CAUSE,
   REMINDER_END,
+  journeyEndReason,
   REMINDER_REJECTION_CAUSE,
   SCENE_REJECTION_CAUSE,
   STORAGE_CAUSE,
@@ -19,6 +20,19 @@ import { measurementTestContext as context, recordingSink } from './support/meas
 const allow = { allowed: () => true };
 
 describe('measurement outcomes: every end and failure has a value', () => {
+  it('maps every journey end, through the reminder’s end when the reminder ended it', () => {
+    expect(journeyEndReason('user')).toBe('cancelled');
+    expect(journeyEndReason('arrived')).toBe('arrived');
+    expect(journeyEndReason('expired')).toBe('expired');
+    expect(journeyEndReason('routeGone')).toBe('unavailable');
+    expect(journeyEndReason('reminderTerminal', 'alerted')).toBe('arrived');
+    expect(journeyEndReason('reminderTerminal', 'missed')).toBe('missed');
+    expect(journeyEndReason('reminderTerminal', 'failed')).toBe('failed');
+    expect(journeyEndReason('reminderTerminal', 'expired')).toBe('expired');
+    expect(journeyEndReason('reminderTerminal', 'cancelled')).toBe('cancelled');
+    expect(journeyEndReason('reminderTerminal', 'a-newer-state')).toBe('other');
+  });
+
   it('maps every reminder state, and every terminal one to an end the catalog accepts', async () => {
     const recording = recordingSink<AnalyticsRecord>();
     const analytics = createAnalytics(context, allow, recording.sink);

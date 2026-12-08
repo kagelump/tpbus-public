@@ -3,15 +3,17 @@
 // type error, not a silent blind spot. A value is `null` only where the source value is not an end or a failure (an active state, a
 // healthy load). Owners call these when they add their hooks; nothing here is wired into the app.
 //
-// Owners whose unions are not in code yet (the journey's `ended`, the follow view, the candidate service, feed and OTA failure classes)
+// Owners whose unions are not in code yet (the follow view, the candidate service, feed and OTA failure classes)
 // get their tables with the extraction that creates them; the mapping they must follow is in docs/architecture.
 import type { HomeLoadStatus } from '../core/home-store';
+import type { JourneyEnd } from '../core/journey-controller';
 import type { RideBridgeRejection, RideReason, RideState } from '../core/ride-reminder';
 import type { SceneRejectionReason } from '../renderer-api';
 import type { AnalyticsEvent } from '../analytics';
 import type { ErrorCause } from '../observability';
 
 type ReminderEnd = Extract<AnalyticsEvent, { name: 'reminder_ended' }>['properties']['outcome'];
+type JourneyEndReason = Extract<AnalyticsEvent, { name: 'journey_ended' }>['properties']['reason'];
 export type ReminderCause = ErrorCause<'reminder_failed'>;
 
 /**
@@ -29,6 +31,35 @@ export const REMINDER_END: Readonly<Record<RideState, ReminderEnd | 'cancelled' 
   failed: 'failed',
   cancelled: 'cancelled',
 };
+
+/**
+ * What a journey's end (core/journey-controller `JourneyState['ended']`) means for `journey_ended`. `reminder`: the reminder's own end
+ * decides it (`JOURNEY_END_BY_REMINDER`).
+ */
+export const JOURNEY_END: Readonly<Record<JourneyEnd, JourneyEndReason | 'reminder'>> = {
+  user: 'cancelled',
+  arrived: 'arrived',
+  expired: 'expired',
+  routeGone: 'unavailable',
+  reminderTerminal: 'reminder',
+};
+
+/** A journey that ended with its reminder: the reminder's end as the journey's. */
+export const JOURNEY_END_BY_REMINDER: Readonly<Record<ReminderEnd, JourneyEndReason>> = {
+  triggered: 'arrived',
+  expired: 'expired',
+  missed: 'missed',
+  failed: 'failed',
+  other: 'other',
+};
+
+/** The `journey_ended` reason for an end, with the reminder's state when the reminder ended it (a state this bundle does not know is `other`). */
+export function journeyEndReason(ended: JourneyEnd, reminderState?: string): JourneyEndReason {
+  const reason = JOURNEY_END[ended];
+  if (reason !== 'reminder') return reason;
+  const end = reminderState === undefined ? null : reminderEnd(reminderState);
+  return end === null || end === 'unrecognized' ? 'other' : end === 'cancelled' ? 'cancelled' : JOURNEY_END_BY_REMINDER[end];
+}
 
 /** Every RideReason, as the bounded cause reported for a refused arm or a failed reminder. */
 export const REMINDER_CAUSE: Readonly<Record<RideReason, ReminderCause>> = {

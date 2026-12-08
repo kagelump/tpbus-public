@@ -59,7 +59,10 @@ import { afterGesture, fabLook, followsYou, locateTap, userCamera, type MapMode 
 import { BOOT_EFFECTS, settingEffects, SettingsController, SettingsMenu, SettingsView, type SettingEffect } from './features/settings';
 import { createTelemetryPreview, renderTelemetryPreview, renderTelemetryQa } from './ui/telemetry-preview';
 import { createTelemetryQa } from './app/telemetry-qa';
-import { nativeRideReminder, RideReminderUi } from './ui/ride-reminder';
+import { RideReminderUi } from './features/journey/reminder-ui';
+import { nativeRideReminder } from './platform/ride-reminder';
+import { journeyAlert } from './ui/journey-variants';
+import { JourneyRuntime } from './services/journey';
 import { fixtureRideReminder } from './app/dev-ride-reminder';
 import { INLINE_PHASES, refreshStatusText, startDisplayRefresh } from './core/refresh';
 import { HomeStore, homeAlreadyOpen } from './core/home-store';
@@ -1900,6 +1903,7 @@ type BusSource = City;
 let roadShapeSet: RoadShapeSet | null = null;
 let routeRoadBundle: RoadBundle | null = null;
 let rideReminder: RideReminderUi | undefined;
+let journey: JourneyRuntime | undefined;
 let mapReminderDestination: number | undefined;
 function needRoadShapes(sources: readonly string[], withOverlay = true) {
   roadShapeSet ??= new RoadShapeSet(
@@ -2013,7 +2017,7 @@ const fleet = new FleetService({
     : (src, idx, signal) => fetchEventBatch(src, idx, signal, FIXTURE_OFFLINE ? FIXTURE_FEEDS : undefined),
   loaders: { busColors: loadBusColors },
   predictor: createPredictor({ simEnabled: Q.get('sim') !== '0', log: (msg, fields) => tlog(msg, undefined, fields), geo }),
-  onBatch: batch => rideReminder?.vehicleReports(batch),
+  onBatch: batch => journey?.vehicleReports(batch),
   onChange: () => {
     adapter.buses?.wake();
     refreshRouteBusHighlight();
@@ -2030,8 +2034,7 @@ const fleet = new FleetService({
     routeCamera.updateArrival();
     if (route && routeNextBusText(route) !== shownNextBusText) repaintRouteArrivals();
   },
-  journey: () =>
-    journeyGps({ journeyCity: rideReminder?.vehicleFeed() ?? null, feeds: Object.keys(BUS_FEEDS), index: catalog.get()?.index }),
+  journey: () => journeyGps({ journeyCity: journey?.vehicleFeed() ?? null, feeds: Object.keys(BUS_FEEDS), index: catalog.get()?.index }),
   initialShapes: () => (routeRoadBundle && roadShapeSet ? { bundle: routeRoadBundle, cities: roadShapeSet.loaded } : null),
   log: (msg, fields) => tlog(msg, undefined, fields),
   layer: () => {
@@ -3858,7 +3861,7 @@ function routeOverlayInput(detail: RouteDetail, direction: Direction, frame: Rou
     sequence: stops,
     roadPattern: routeRoadBundle?.patterns[`${detail.routeId}:${direction}`],
     roadPatternKey: `${detail.routeId}:${direction}`,
-    rideDestinationOccurrence: rideReminder?.destination(detail, direction),
+    rideDestinationOccurrence: journey?.destination(detail, direction),
     sequenceMayMixBranches: detail.variants.length > 1,
     locations: catIndex().locations,
     direction,
@@ -4584,7 +4587,7 @@ function onLocationFix(f: DeviceFix | null) {
   if (f.courseDeg != null) mapIntent.writeLocation({ heading: f.courseDeg }); // moving: direction of travel beats the compass (applied with the camera below)
   const fix = userFix()!; // its age counts from when it was measured
   if (f.source !== 'saved') {
-    rideReminder?.riderSample(fix);
+    journey?.riderSample(fix);
     syncJourneyFeed();
   }
   if (followsYou(mapMode)) applyUserCamera(400); // 3D keeps you centred as you move
@@ -5098,30 +5101,38 @@ if (rideReminderBridge) {
           }
         : undefined,
   });
-  rideReminder = new RideReminderUi(
-    rideReminderBridge,
-    {
-      bar: $('journey-bar'),
-      language: () => uiLang(),
-      changed: () => {
-        syncJourneyFeed();
-        if (router.mounted !== 'route' || !route || !rideReminder) return;
-        const detail = buildRouteDetail(catIndex(), route.routeId, uiLang());
-        if (!detail) return;
-        const occurrence = rideReminder.destination(detail, route.direction);
-        if (occurrence === mapReminderDestination) return;
-        mapReminderDestination = occurrence;
-        mapIntent.writeRoute({ overlay: routeOverlayInput(detail, route.direction) });
-      },
-      // The journey bar takes room at the top (or bottom): the sheet's full height and the map's padding follow it.
-      layout: () => layout(),
-      openJourney: openJourneyRoute,
-      riderFix: userFix,
-      cityShapes: source => geo.cityShapes(source),
-      serviceOrders: (detail, direction) => serviceOrders.resolve(detail, direction),
-      simulated: !!rideFixture,
+  const runtime = new JourneyRuntime({
+    bridge: rideReminderBridge,
+    clock: liveClock,
+    scheduler: liveScheduler,
+    kv: liveSyncKv,
+    simulated: !!rideFixture,
+    language: () => uiLang(),
+    riderFix: userFix,
+    cityShapes: source => geo.cityShapes(source),
+    serviceOrders: (detail, direction) => serviceOrders.resolve(detail, direction),
+    newId: () => crypto.randomUUID(),
+    alertVia: () => (journeyAlert() === 'notification' ? 'notification' : undefined),
+    changed: () => {
+      syncJourneyFeed();
+      if (router.mounted !== 'route' || !route) return;
+      const detail = buildRouteDetail(catIndex(), route.routeId, uiLang());
+      if (!detail) return;
+      const occurrence = runtime.destination(detail, route.direction);
+      if (occurrence === mapReminderDestination) return;
+      mapReminderDestination = occurrence;
+      mapIntent.writeRoute({ overlay: routeOverlayInput(detail, route.direction) });
     },
-    { clock: liveClock, kv: liveSyncKv },
-  );
+    open: openJourneyRoute,
+    debug: import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1' ? (...args) => console.debug(...args) : undefined,
+  });
+  journey = runtime;
+  rideReminder = new RideReminderUi(runtime, {
+    bar: $('journey-bar'),
+    language: () => uiLang(),
+    // The journey bar takes room at the top (or bottom): the sheet's full height and the map's padding follow it.
+    layout: () => layout(),
+    simulated: !!rideFixture,
+  });
   void rideReminder.connect().catch(error => console.warn('[tpbus] ride reminder bridge unavailable', error));
 }

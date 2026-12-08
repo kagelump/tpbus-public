@@ -38,7 +38,7 @@ Written only inside the section, or written outside it only through calls the mo
 | `arrivalFit`, `arrivalFitTimer`, `arrivalLayoutPending`, `shownNextBusText` | The arrival-bus camera fit on the route map | `clearRouteMapChrome` (stop-view range, line ~2839) resets them | That function is route code living in the stop-view range: move it with this section |
 | `routeFrameTruncated`, `routeFramePartial` | Whether the whole-route frame dropped far stops / cannot fit every stop | Written from boot (map resize), `setRouteFramePartial` / `updateRouteCaption` (~2773–2788) and `clearRouteMapChrome` (~2839) | Same: move those helpers with the section, then these are owned |
 | `routeCameraDetent`, `pendingMarkerReveal`, `routeRestoreStopCameras`, `routeRestoreGuardUntil`, `pendingRouteEntryReveal`, `pendingRouteRestoreAtExpand`, `routeEntryRevealTicks`, `suppressRouteEnsureOnce`, `cardRouteMotionEpoch` | Route camera/list restore bookkeeping | Written by the route sync and frame code in the stop-view range (~1490–1590, ~2170–2340, ~2841, ~3021, ~3053) and by `applyStopFrame` / `applyMapFrame` / `applySearchFrame` when they leave a route | Move the route-sync callbacks with the section; the frame-apply functions call a `leaveRoute()` the module exports instead of clearing its fields |
-| `mapReminderDestination` | The get-off stop drawn on the route overlay | The `RideReminderUi` host's `changed` callback (wired at the bottom of `main.ts`) | Wire the reminder host inside the module |
+| `mapReminderDestination` | The get-off stop drawn on the route overlay | The `JourneyRuntime`'s `changed` callback (wired at the bottom of `main.ts`) | Wire the reminder host inside the module |
 
 ## Read only: becomes the module's dependency interface
 
@@ -51,7 +51,7 @@ Written only inside the section, or written outside it only through calls the mo
 | `place`, `selLoc`, `poller` | The stop a route is opened from (card → route entry, the context stop); `connectionChanged` also retries the stop poller on reconnect | Stop-view state, read only. (The `place`, `result` and `poller` inside the range that look like writes are local `const`s.) Pass `currentStop()` and a `retryStopPoll()` callback |
 | `routeEpoch` | Stale-callback guard shared with the stop view | Written only by the frame-apply functions; read-only here |
 | `predictor`, `busModels`, `busViewKey`, `routeRoadBundle`, `routeRoadShapesPending`, `routeEntryReady` | Predicted buses for the ride and the route map; road shapes | Owned by the bus/boot code; the section resets `busViewKey` once on route entry (make it a call) |
-| `rideReminder` | The get-off reminder (`ui/ride-reminder.ts`, over `services/reminder-session.ts` since step 5.1) | Created at the bottom of `main.ts`; the section calls `route()` / `destination()` on it |
+| `rideReminder`, `journey` | The get-off reminder (`features/journey/reminder-ui.ts`) over the journey's runtime (`services/journey.ts`, which holds `services/reminder-session.ts`; step 5.3) | Created at the bottom of `main.ts`; the section calls `route()` on the UI and `destination()` on the runtime |
 | `settings` (`lowPowerRide`, `showBuses`, `map3d`) | Ride profile, buses on the route map | Settings store; read-only here except the locate FAB below |
 | `adapter`, `ctl`, `nativeHost`, `data`, `routeMap` | Map, scene controller, native renderer, data client, the route camera fit | Services; already objects with their own interfaces |
 
