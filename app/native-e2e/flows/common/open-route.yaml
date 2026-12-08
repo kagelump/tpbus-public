@@ -1,0 +1,27 @@
+# Search for QUERY and open the route result named ROUTE (its accessible name, e.g. "Route, 22, .*"). A route opened from search has no
+# stop of yours, so it opens at half height on the whole route. As in open-stop.yaml: iOS types only once search is engaged; Android's
+# WebView exposes the field only by its DOM id.
+appId: org.hinoka.tpbus
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - retry:
+          maxRetries: 2
+          commands:
+            - tapOn: 'Search stops or routes.*'
+            - extendedWaitUntil:
+                visible: 'Leave search'
+                timeout: 10000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          id: 'q'
+- inputText: '${QUERY}'
+- extendedWaitUntil:
+    visible: '${ROUTE}'
+    timeout: 20000
+- tapOn: '${ROUTE}'

@@ -1,0 +1,103 @@
+# The route camera on the real renderer: a route opened from search frames the whole route; a detent change reframes it (the route
+# keeps to the map above the sheet); ◎ on the route moves the map to you and offers the recenter button, which moves it again.
+# The map is not in the accessibility tree, so the runner compares the map-* screenshots (flows.mjs, route-camera): each step that
+# moves the camera must change the map, and each that returns to a frame must show the same map as before. A step retried here (the
+# CI simulator now and then drops a drag or a tap) acts again only while the screen still shows it did not take: a second drag at peek
+# would pan the map, and a second ◎ once located would tilt it.
+appId: org.hinoka.tpbus
+name: route-camera
+---
+- runFlow:
+    file: common/launch.yaml
+    env:
+      LOCATION: granted
+- extendedWaitUntil:
+    visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
+    timeout: 90000
+# A pan of your own first: whether launch left ◎ centred on you depends on when the first fix came, and centred, ◎ switches to 3D
+# instead of moving the map to you. After a pan it is free on every renderer (core/location/locate-cycle afterGesture).
+- swipe:
+    start: 30%, 28%
+    end: 55%, 36%
+    duration: 400
+- waitForAnimationToEnd
+- assertVisible: 'Show nearby stops'
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-home
+- runFlow:
+    file: common/open-route.yaml
+    env:
+      QUERY: '22'
+      ROUTE: 'Route, 22, .*'
+- extendedWaitUntil:
+    visible: 'Stop 1, Songde Stop.*'
+    timeout: 20000
+- assertVisible: '.*Simulated arrivals.*'
+# The route has the camera: nothing to recenter.
+- assertNotVisible: 'Recenter on the next bus'
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-route-half
+# Half to peek: a drag down on the sheet's header; at peek the route pins a card ("Select a stop."). On the CI simulator a drag or a
+# tap now and then does not take (as in open-stop.yaml), so each step that must change the screen is tried again (at most twice more).
+- retry:
+    maxRetries: 2
+    commands:
+      - runFlow:
+          when:
+            notVisible: 'Select a stop.'
+          commands:
+            - swipe:
+                start: 50%, 56%
+                end: 50%, 90%
+                duration: 600
+      - extendedWaitUntil:
+          visible: 'Select a stop.'
+          timeout: 8000
+- waitForAnimationToEnd
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-route-peek
+# ◎ at peek: the map moves to you and stays in the route, and the recenter button moves it again (the route, or a live bus).
+# ◎ waits for a fresh fix, and the Simulator sends none while its position stays put: move it a few metres, twice (so a retry is a new
+# fix again), then tap ◎, all only while the recenter button has not come.
+- retry:
+    maxRetries: 2
+    commands:
+      - runFlow:
+          when:
+            notVisible: 'Recenter on the next bus'
+          commands:
+            - setLocation:
+                latitude: 25.03352
+                longitude: 121.54873
+            - setLocation:
+                latitude: 25.03356
+                longitude: 121.54869
+            - tapOn: 'Show nearby stops'
+      - extendedWaitUntil:
+          visible: 'Recenter on the next bus'
+          timeout: 10000
+# still the route, at peek (its pinned card, no stop chosen)
+- assertVisible: 'Select a stop.'
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-route-located
+- tapOn: 'Recenter on the next bus'
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-route-recentered
+# Peek to half: a drag up on the header; the route frame at half is the one the route opened with.
+- retry:
+    maxRetries: 2
+    commands:
+      - runFlow:
+          when:
+            notVisible: 'Stop 1, Songde Stop.*'
+          commands:
+            - swipe:
+                start: 50%, 87%
+                end: 50%, 56%
+                duration: 600
+      - extendedWaitUntil:
+          visible: 'Stop 1, Songde Stop.*'
+          timeout: 8000
+- waitForAnimationToEnd
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-route-half-again

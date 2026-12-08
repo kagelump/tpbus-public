@@ -2,9 +2,9 @@
 // A flow file is plain Maestro YAML in flows/; per-platform steps branch on `${PLATFORM}` (ios or android).
 
 /** The fixture data covers Xinyi & Dunhua (src/main.ts FIXTURE_VIEW): the rider starts beside its stops. */
-import { readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { decodePng, meanColour } from './lib/png.mjs';
+import { CAMERA_MOVED_MIN, CAMERA_SAME_MAX, changedShare, decodePng, meanColour } from './lib/png.mjs';
 import { served } from './lib/replay.mjs';
 
 export const XINYI_DUNHUA = [25.0335, 121.5487];
@@ -65,6 +65,48 @@ export const noBundleDownload = log =>
 /** The build a flow runs on: `replay` when it uses the replay server (its data and OTA hosts), else the fixture build. */
 export const variantOf = flow => (flow.replay ? 'replay' : 'fixture');
 
+/**
+ * The camera flows' checks on their own map-* screenshots, since the map is not in the accessibility tree: `moved`, the camera went
+ * somewhere else, so most of the compared map changed (lib/png.mjs changedShare, CAMERA_REGION); `same`, it came back to a frame it
+ * showed before, so little did. A share between the two bounds is neither, and fails as well.
+ * @typedef {[before: string, after: string, expect: 'moved'|'same']} CameraCheck
+ */
+/** Why one check failed, or undefined when it held. */
+export function cameraFailure([before, after, expect], share) {
+  if (expect === 'moved' && share < CAMERA_MOVED_MIN)
+    return `${before} → ${after}: the camera did not move (${share.toFixed(2)} of the map changed, want ≥ ${CAMERA_MOVED_MIN})`;
+  if (expect === 'same' && share > CAMERA_SAME_MAX)
+    return `${before} → ${after}: not the same camera (${share.toFixed(2)} of the map changed, want ≤ ${CAMERA_SAME_MAX})`;
+}
+/**
+ * A flow's `after` that runs its camera checks; each share is written to camera-checks.txt beside the screenshots as it is found, so
+ * a missing or unreadable screenshot still leaves the shares before it.
+ */
+export const cameraChecks = (/** @type {CameraCheck[]} */ checks) => async (_driver, _dev, /** @type {string} */ dir) => {
+  const decoded = new Map();
+  const shot = name => {
+    if (!decoded.has(name)) decoded.set(name, decodePng(readFileSync(join(dir, 'screenshots', `${name}.png`))));
+    return decoded.get(name);
+  };
+  const out = join(dir, 'camera-checks.txt'),
+    failures = [];
+  writeFileSync(out, '');
+  for (const check of checks) {
+    let share;
+    try {
+      share = changedShare(shot(check[0]), shot(check[1]));
+    } catch (e) {
+      failures.push(`${check[0]} → ${check[1]}: ${e instanceof Error ? e.message : e}`);
+      appendFileSync(out, `${check[0]} → ${check[1]}: ${check[2]}, not compared (${e instanceof Error ? e.message : e})\n`);
+      continue;
+    }
+    appendFileSync(out, `${check[0]} → ${check[1]}: ${check[2]}, ${share.toFixed(3)} changed\n`);
+    const failure = cameraFailure(check, share);
+    if (failure) failures.push(failure);
+  }
+  if (failures.length) return { status: 1, reason: failures.join('; ') };
+};
+
 /** @type {Flow[]} */
 export const FLOWS = [
   {
@@ -90,6 +132,38 @@ export const FLOWS = [
     platforms: ['ios', 'android'],
     permissions: { location: 'granted' },
     at: XINYI_DUNHUA,
+  },
+  {
+    name: 'route-camera',
+    file: 'route-camera.yaml',
+    covers:
+      'the route camera: a route from search framed whole, a detent change reframes it (and back), ◎ moves the map to you, the recenter button moves it again',
+    platforms: ['ios', 'android'],
+    permissions: { location: 'granted' },
+    at: XINYI_DUNHUA,
+    after: cameraChecks([
+      ['map-home', 'map-route-half', 'moved'],
+      ['map-route-half', 'map-route-peek', 'moved'],
+      ['map-route-peek', 'map-route-located', 'moved'],
+      ['map-route-located', 'map-route-recentered', 'moved'],
+      // map-route-peek → map-route-recentered is not checked: the recenter button is "Recenter on the next bus", and when route 22 has
+      // a live bus (the fixture build reads live GPS) it follows the bus instead of framing the route
+      ['map-route-half', 'map-route-half-again', 'same'],
+    ]),
+  },
+  {
+    name: 'route-stop-back',
+    file: 'route-stop-back.yaml',
+    covers: "a route stop selected, opened as a stop (the camera goes to it), and Back: the route's camera as it was left",
+    platforms: ['ios', 'android'],
+    permissions: { location: 'granted' },
+    at: XINYI_DUNHUA,
+    // map-route → map-route-selected is not checked: a selected stop already in view may keep the camera or move to it (both seen on
+    // android-native). The stop's own camera is checked against the route's frame from before the selection.
+    after: cameraChecks([
+      ['map-route', 'map-stop', 'moved'],
+      ['map-route-selected', 'map-route-back', 'same'],
+    ]),
   },
   {
     name: 'location-denied',
