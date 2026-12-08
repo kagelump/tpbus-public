@@ -58,6 +58,15 @@ describe('the session format', () => {
     expect(() => parseSession(session({ feeds: [{ ...entry(0, 'eta', 1), city: 'tao' as 'tpe' }] }))).toThrow(/feeds\[0\]/);
     expect(() => parseSession(session({ feeds: [{ ...entry(0, 'eta', 1), feed: 'shapes' as 'eta' }] }))).toThrow(/feeds\[0\]/);
     expect(() => parseSession(session({ failures: [{ t: -1, city: 'tpe', feed: 'eta', kind: 'error' }] }))).toThrow(/failures\[0\]/);
+    expect(() => parseSession(session({ device: [{ t: 0, fix: { lon: 200, lat: 25 } }] }))).toThrow(/device\[0\]/);
+    expect(() => parseSession(session({ device: [{ t: 0, fix: { lon: 121, lat: 25, speedMps: '8' as unknown as number } }] }))).toThrow(
+      /device\[0\]\.fix\.speedMps/,
+    );
+  });
+  it('keeps the rider’s device track, sorted by t, and leaves it out when there is none (step 5.4)', () => {
+    const fix = (t: number) => ({ t, fix: { lon: 121.5, lat: 25.04, accuracyM: 8 } });
+    expect(parseSession(session({ device: [fix(3000), fix(0)] })).device?.map(d => d.t)).toEqual([0, 3000]);
+    expect(parseSession(session({ device: [] }))).not.toHaveProperty('device');
   });
 });
 

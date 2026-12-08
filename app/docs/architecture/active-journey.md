@@ -336,6 +336,8 @@ With the pieces above, one vitest scenario can run a whole Active Journey at any
 
 The same scenario runs in the browser with `?replay=…` for visual review ([testing-and-simulation.md](testing-and-simulation.md)). The reminder part already runs both ways today: `tests/ride-reminder-sim.test.ts` and the `ride-reminder-sequence` flow share one scenario.
 
+Step 5.4 landed the scenario as `tests/kernel-journey.test.ts` on `sim/journey-scenario.ts`'s session, and in the browser as `?replay=journey&ridesim` (the `journey-replay` flow): the boarding stop, two candidate routes, the commitment, the bell, `planned → onboard → approaching → arrived` with one alert, and an embedded arrival board with a second projection. In place of `SimRider` and `FleetService`, the session's device track rides the simulated reminder and the ETAs come from the session; following a bus, stale bus GPS and a shared subscription per stop are not in it yet ([migration-plan.md](migration-plan.md) step 5.4).
+
 ## What moves out of `main.ts`
 
 - **The ride section (3525–4304).** Moved by step 2.4b into `features/follow` (`FollowController`, `RideSearchPanel`), bodies unchanged; what follows is the target beyond that move. `RideState` flags → `FollowViewState` in `features/follow`. `startRide`, `stopRide`, `pauseRide`, `resumeRide`, `returnToRideBus` and `rideGestureEnd` → follow-view actions, not journey events (D1). `rideStep` and `nativeRideStep` → `stepFollowView` on the follow feature's scheduler. `drawRideAhead`, `rideAheadSource` and `syncRideLine` → `MapIntent.journey` (no more MapLibre layers in `main.ts`). The banner, FAB and ride search panel stay with `features/follow` (D1; they moved there in 2.4b).

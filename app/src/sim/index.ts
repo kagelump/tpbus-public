@@ -18,6 +18,9 @@ export {
   type TpSession,
   type SessionEntry,
   type SessionFailure,
+  type SessionFix,
 } from './session';
 export { ReplayFeeds, ReplayGapError, REPLAY_FETCH_LOG, type ReplayFetch } from './replay-feeds';
-export { SimulatedRideReminder, pointAlong, type SimulatedRideFix } from './ride-reminder';
+export { SimulatedRideReminder, pointAlong, type SimulatedRideFix, type SimulatedRideLocation } from './ride-reminder';
+export { playDeviceTrack, type DeviceTrackFix } from './device-track';
+export { JOURNEY_SCENARIO, JOURNEY_SESSION, journeyScenarioPatterns, journeySession } from './journey-scenario';
