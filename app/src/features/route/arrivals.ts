@@ -18,6 +18,7 @@ import {
   withRouteLoopArrivals,
   type RouteArrivals,
 } from '../../core/route-arrivals';
+import { routeEtaNeed } from '../../core/live-demand';
 import type { RouteArrivalPhase } from '../../ui/route-detail';
 
 /** How long the list must be still before a deferred repaint runs. updateArrivalCamera waits the same. */
@@ -156,12 +157,12 @@ export class RouteArrivalsController {
       },
     );
     this.poll = { index: this.d.index(), routeId: frame.routeId, direction: frame.direction, poller, arrivals: null, phase: 'loading' };
-    poller.setPaused(!this.d.online());
+    poller.setPaused(routeEtaNeed({ routeOpen: true, online: this.d.online() }) === 'paused');
     poller.start(); // the shared Poller owns visibility, backoff and stopped-request invalidation
   }
   /** The connection changed (main.ts connectionChanged, which repaints after the stop poller's retry). */
   connection(online: boolean) {
-    this.poll?.poller.setPaused(!online);
+    this.poll?.poller.setPaused(routeEtaNeed({ routeOpen: true, online }) === 'paused');
     if (online) this.poll?.poller.retryNow();
   }
   /** The sheet's retry button: the poller owns the next attempt, so respect its deadline and any shared feed backoff. */

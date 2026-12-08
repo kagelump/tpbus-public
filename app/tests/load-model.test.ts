@@ -9,7 +9,7 @@ import { TTL_MS } from '../src/data/cache';
 import { CHECK_EVERY_MS } from '../src/ota';
 import { DEFAULT_PERIOD_MS } from '../src/data/busfeeds/poller';
 import { A2_POLL_MS } from '../src/core/stop-events';
-import { FLEET_POLL_MS } from '../src/services/fleet';
+import { GPS_POLL_MS } from '../src/core/live-demand';
 
 const c = assumptions.client;
 
@@ -22,14 +22,15 @@ describe('client constants parity', () => {
     expect(c.TTL_MS).toBe(TTL_MS);
     expect(c.CHECK_EVERY_MS).toBe(CHECK_EVERY_MS);
     expect(c.BUS_POLL_MS).toBe(DEFAULT_PERIOD_MS);
-    // services/fleet polls the map's and the journey bar's GPS every FLEET_POLL_MS: it must be the same 15 s.
-    expect(FLEET_POLL_MS).toBe(c.BUS_POLL_MS);
+    // services/fleet polls GPS at the period core/live-demand gives each purpose: the load model assumes the same 15 s for all.
+    for (const ms of Object.values(GPS_POLL_MS)) expect(ms).toBe(c.BUS_POLL_MS);
     const fleet = readFileSync(new URL('../src/services/fleet.ts', import.meta.url), 'utf8');
-    const periods = [...fleet.matchAll(/{ periodMs: (\w+),/g)].map(m => m[1]);
-    expect(periods.filter(p => p === 'FLEET_POLL_MS')).toHaveLength(2);
-    // The stop-event poller passes A2_POLL_MS; no other period is used.
+    const periods = [...fleet.matchAll(/{ periodMs(?:: ([\w.]+))?, onError/g)].map(m => m[1] ?? 'periodMs');
+    // The map's pollers take the demand's period (or the route purpose's, priming a route), the journey bar's its need's.
+    expect(periods.sort()).toEqual(['A2_POLL_MS', 'periodMs', 'want.periodMs']);
+    expect(fleet.match(/GPS_POLL_MS\.\w+/g)).toEqual(['GPS_POLL_MS.route']);
+    // The stop-event poller passes A2_POLL_MS.
     expect(c.A2_POLL_MS).toBe(A2_POLL_MS);
-    expect(periods.filter(p => p !== 'FLEET_POLL_MS')).toEqual(['A2_POLL_MS']);
   });
 });
 

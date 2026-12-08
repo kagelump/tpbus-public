@@ -25,7 +25,7 @@ import type { City, Direction, StaticIndex } from '../../core/types';
 import type { Camera } from '../../core/scene';
 import { tr, type Lang } from '../../core/i18n';
 import { nextBusText } from '../../core/next-bus';
-import { wantsStopEvents } from '../../core/stop-events';
+import { stopEventNeed } from '../../core/live-demand';
 import type { DrawnBus, NextBusResult } from '../../core/prediction/contract';
 import type { PatternKey, VehicleKey } from '../../core/prediction/types';
 import type { RouteShape } from '../../core/geometry/route-shape';
@@ -250,7 +250,8 @@ export class FollowController {
       route = d.frame();
     const layer = d.adapter.buses;
     if (!layer || d.router.mounted !== 'route' || !route || !d.fleet.ready) {
-      d.fleet.wantStopEvents(null, false);
+      const none = stopEventNeed({ route: null, riding: !!this.ride, next: null });
+      d.fleet.wantStopEvents(none.city, none.on);
       return;
     }
     const pattern = `${route.routeId}:${route.direction}` as const;
@@ -259,8 +260,9 @@ export class FollowController {
     layer.showDirection(pattern, stopS);
     const result = d.currentNextBus(route),
       found = result?.next;
-    // Stop events only while a bus is near the selected stop (not while riding: the ride follows its own bus).
-    d.fleet.wantStopEvents(route.routeId.split(':', 1)[0] as City, !this.ride && wantsStopEvents(result));
+    // Stop events only while a bus is near the selected stop (not while riding: the ride follows its own bus); core/live-demand's A2 need.
+    const a2 = stopEventNeed({ route, riding: !!this.ride, next: result });
+    d.fleet.wantStopEvents(a2.city, a2.on);
     this.updateFab(found?.vehicle);
     if (this.suspended.kind === 'armed' && !this.ride) {
       // back on a suspended ride's route: the first bus named next decides, and only the same bus resumes it
