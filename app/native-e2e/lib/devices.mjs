@@ -186,11 +186,13 @@ const adbPath = () => {
 };
 const adb = (serial, args, opts) => sh(adbPath(), serial ? ['-s', serial, ...args] : args, opts);
 
-export function androidAvailable(jdk) {
+/** `buildOnly`: only the test app is to be built, so no emulator is needed. */
+export function androidAvailable(jdk, { buildOnly = false } = {}) {
   const sdk = androidSdk();
   if (!sdk) return 'no Android SDK (set $ANDROID_HOME)';
   if (!jdk) return 'no JDK 21 (install Android Studio, or set $TPBUS_JAVA_HOME)';
-  if (!existsSync(join(sdk, 'emulator/emulator')) && !runningEmulator()) return 'no Android emulator installed and none running';
+  if (!buildOnly && !existsSync(join(sdk, 'emulator/emulator')) && !runningEmulator())
+    return 'no Android emulator installed and none running';
   return null;
 }
 

@@ -68,9 +68,11 @@ for (const p of wanted) if (!TARGETS[p]) die(`no platform ${p}: ${Object.keys(TA
 const retries = Number(o.retries);
 if (!Number.isInteger(retries) || retries < 0) die(`--retries must be a whole number, not ${o.retries}`);
 const drivers = { ios, android };
+// --build-only needs the toolchains, not Maestro or an emulator (CI builds before it installs or boots one).
+const buildOnly = o['build-only'];
 const osUnavailable = {
-  ios: !maestro ? 'Maestro not installed (see README)' : iosAvailable(),
-  android: !maestro ? 'Maestro not installed (see README)' : androidAvailable(jdk),
+  ios: !maestro && !buildOnly ? 'Maestro not installed (see README)' : iosAvailable(),
+  android: !maestro && !buildOnly ? 'Maestro not installed (see README)' : androidAvailable(jdk, { buildOnly }),
 };
 const unavailable = Object.fromEntries(Object.entries(TARGETS).map(([t, { os }]) => [t, osUnavailable[os]]));
 const selected = o.flows ? o.flows.split(',').map(n => FLOWS.find(f => f.name === n) ?? die(`no flow ${n} (see --list)`)) : FLOWS;
@@ -171,7 +173,7 @@ for (const t of platforms)
   for (const v of variants) if (!existsSync(appPath(t, v))) die(`no ${t} ${v} test build at ${appPath(t, v)}: run without --skip-build`);
 for (const t of platforms)
   if (variants.has('replay') && !existsSync(otaZip(t))) die(`no ${t} OTA bundle at ${otaZip(t)}: run without --skip-build`);
-if (o['build-only']) {
+if (buildOnly) {
   if (!platforms.length) die(`nothing to build: ${wanted.map(p => `${p}: ${unavailable[p]}`).join('; ')}`);
   say(`built ${platforms.join(', ')} (${[...variants].join(', ')}) in ${builds}`);
   process.exit(0);
