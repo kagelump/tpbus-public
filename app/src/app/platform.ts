@@ -11,6 +11,7 @@ import { Capacitor } from '@capacitor/core';
 import type { Camera } from '../core/scene';
 import type { ViewThemes } from '../core/theme';
 import { realNow } from '../perf-clock';
+import { perfFlag } from '../perf';
 import { RendererMapHost, type HostRenderer, type RecoveryPolicy } from '../renderer-host/renderer-map-host';
 import { NativeAndroidRenderer } from '../renderers/native-android-renderer';
 import { NativeIOSRenderer } from '../renderers/native-ios-renderer';
@@ -148,6 +149,23 @@ const LABELS_AVOID = {
 };
 
 /**
+ * Whether a tap on a signal head opens its card: debug builds only (contract §7, the `signal` hit target is debug-only), with the switch
+ * the GL map's signal layer reads (the `debugsignals` perf flag, or `?fixture`).
+ */
+export function signalCardsShown(): boolean {
+  return (
+    (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1') &&
+    (perfFlag('debugsignals') || new URLSearchParams(location.search).has('fixture'))
+  );
+}
+
+/** The native host with a tapped signal head opening its card (main.ts binds the card to `signals.onPick`), where cards are shown. */
+export function withSignalCards(host: RendererMapHost, shown = signalCardsShown()): RendererMapHost {
+  if (shown) host.onSignalTap = id => host.signals?.open(id);
+  return host;
+}
+
+/**
  * The native host: the platform's TPBusRenderer (`renderer`, else one `makeRenderer` makes), replaced twice at most after a failure;
  * native Android then reloads the page with the web map, as it does when the renderer cannot start.
  */
@@ -156,7 +174,7 @@ export function nativeMapHost(
   makeRenderer: () => HostRenderer = () => (isNativeAndroidRendererAvailable() ? new NativeAndroidRenderer() : new NativeIOSRenderer()),
 ): RendererMapHost {
   const android = isNativeAndroidRendererAvailable();
-  return new RendererMapHost({
+  const host = new RendererMapHost({
     kind: 'native',
     renderer: renderer ?? makeRenderer(), // made at once, as before the GL host made its renderer at init
     makeRenderer,
@@ -166,6 +184,7 @@ export function nativeMapHost(
     deviceNow: realNow,
     dev: import.meta.env.DEV,
   });
+  return withSignalCards(host);
 }
 
 /** A GL failure has no replacement: a new renderer needs a new map (the host logs it). */

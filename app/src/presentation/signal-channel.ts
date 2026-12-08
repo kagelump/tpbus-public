@@ -109,15 +109,17 @@ export function parseRealHead(key: string | undefined): {
 /**
  * Wire signal heads from the direction model's head features (binary: a head whose state is unknown is left out). `nowMs` is the app
  * clock the features were computed on and `deviceNowMs` the device's clock at the same moment: windows are sent on the device clock.
- * `nextFlipMs` (app clock) is when the earliest window ends, for the next reconcile.
+ * `nextFlipMs` (app clock) is when the earliest window ends, for the next reconcile. `sources` holds each head's feature, in order (a
+ * tapped head's card reads it).
  */
 export function nativeSignalHeads(
   features: readonly DirFeature[],
   opts: { nowMs: number; deviceNowMs: number; ride: boolean },
-): { heads: SignalHead[]; nextFlipMs: number } {
+): { heads: SignalHead[]; sources: DirFeature[]; nextFlipMs: number } {
   const { nowMs: now, ride } = opts;
   const toDevice = opts.deviceNowMs - now;
   const heads: SignalHead[] = [];
+  const sources: DirFeature[] = [];
   let nextFlipMs = now + 15_000;
   for (let idx = 0; idx < features.length; idx++) {
     const f = features[idx]!;
@@ -138,6 +140,7 @@ export function nativeSignalHeads(
       ...(look?.emphasis ? { emphasisMove: look.emphasis } : {}),
       ...(ride && f.s !== undefined ? { placement: 'kerbPost' as const } : {}),
     });
+    sources.push(f);
   }
-  return { heads, nextFlipMs };
+  return { heads, sources, nextFlipMs };
 }
