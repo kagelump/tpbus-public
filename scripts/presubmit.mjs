@@ -55,8 +55,8 @@ export function presubmitSteps() {
           cmd: ['node', 'scripts/android-unit-tests.mjs'],
           env: { JAVA_HOME: jdk },
         }
-      : // On CI (TPBUS_CI=1, set by ci/runner/Dockerfile) the runner image is meant to have the toolchain: a missing one is a failure,
-        // so a broken image cannot turn the step into a silent skip on main. Elsewhere it is a platform skip.
+      : // On CI (TPBUS_CI=1, set by the Android job in .github/workflows/ci.yml) the runner is meant to have the toolchain: a missing one is a failure,
+        // so a broken runner setup cannot turn the step into a silent skip on main. Elsewhere it is a platform skip.
         process.env.TPBUS_CI
         ? { name: 'android unit tests', skip: `CI image lacks the Android toolchain: ${noAndroid}` }
         : { name: 'android unit tests', optional: noAndroid },
