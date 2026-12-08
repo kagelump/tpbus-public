@@ -16,7 +16,6 @@ import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { manifestPayload } from '../src/ota-payload.mjs';
 
-const OTA_BASE = 'https://tpbus.hinoka.org/ota'; // src/config.ts OTA_BASE outside a native-e2e replay build
 const PLAY_STORE = 'https://play.google.com/store/apps/details?id=org.hinoka.tpbus';
 
 const outDir = new URL('out/', import.meta.url);
@@ -27,13 +26,16 @@ const keyHex = publicKey.export({ type: 'spki', format: 'der' }).subarray(-32).t
 // A bundle newer than the running one (the dev server's package.json version), needing native 1.2.0.
 const appVersion = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const bundleVersion = `${Number(appVersion.split('.')[0]) + 1}.0.0`;
-const unsigned = {
-  version: bundleVersion,
-  url: `${OTA_BASE}/bundles/${bundleVersion}.zip`,
-  sha256: 'a'.repeat(64),
-  minNativeVersion: '1.2.0',
+/** The signed manifest, its bundle at `otaBase` (src/config.ts OTA_BASE, read from the page's own request, so it is kept in one place). */
+const manifestAt = otaBase => {
+  const unsigned = {
+    version: bundleVersion,
+    url: `${otaBase}/bundles/${bundleVersion}.zip`,
+    sha256: 'a'.repeat(64),
+    minNativeVersion: '1.2.0',
+  };
+  return { ...unsigned, signature: sign(null, Buffer.from(manifestPayload(unsigned)), privateKey).toString('hex') };
 };
-const manifest = { ...unsigned, signature: sign(null, Buffer.from(manifestPayload(unsigned)), privateKey).toString('hex') };
 
 const cached = path.join(os.homedir(), '.cache/ms-playwright/chromium-1228/chrome-linux64/chrome');
 const browser = await chromium.launch({
@@ -46,11 +48,15 @@ const browser = await chromium.launch({
 async function device(locale) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, locale });
   const hits = { manifest: 0, bundle: 0 };
-  await ctx.route(`${OTA_BASE}/production/manifest.json`, route => {
+  await ctx.route('**/ota/production/manifest.json', route => {
     hits.manifest++;
-    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(manifest) });
+    const otaBase = route
+      .request()
+      .url()
+      .replace(/\/production\/manifest\.json$/, '');
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(manifestAt(otaBase)) });
   });
-  await ctx.route(`${OTA_BASE}/bundles/**`, route => {
+  await ctx.route('**/ota/bundles/**', route => {
     hits.bundle++;
     return route.fulfill({ status: 200, contentType: 'application/zip', body: 'zip' });
   });
@@ -69,6 +75,14 @@ async function device(locale) {
   return { ctx, page, hits, errors, open };
 }
 const note = page => page.locator('#home-glance .home-update');
+/**
+ * Before asserting the note is absent: the home sheet has painted (its glance ends with .home-peek-end, and the note comes first in
+ * it), and two more frames have passed, by which time the note's stored-record read (one getBuiltinVersion round trip) has painted.
+ */
+const homePainted = async page => {
+  await page.waitForSelector('#home-glance .home-peek-end', { state: 'attached', timeout: 30000 });
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+};
 /** The check runs once the stop data is on the map; it is done once the manifest was answered and the page painted after it. */
 const settled = async (page, hits) => {
   const t0 = Date.now();
@@ -101,7 +115,7 @@ try {
     await note(d.page).waitFor({ state: 'detached', timeout: 5000 });
     // A reload (the check is not due again for hours): still put away, still not downloaded.
     await d.open('android:1.1.0');
-    await d.page.waitForTimeout(1500);
+    await homePainted(d.page);
     assert.equal(await note(d.page).count(), 0, 'a dismissed note stays away');
     assert.equal(d.hits.manifest, 1, 'no second check within the interval: the note comes from the stored record');
     assert.equal(d.hits.bundle, 0);
@@ -122,7 +136,7 @@ try {
     assert.equal((await note(d.page).locator('[data-home-action="dismiss-update"]').innerText()).trim(), 'Later');
     await d.page.screenshot({ path: new URL('ota-hold-back-en.png', outDir).pathname });
     await d.open('android:1.2.0');
-    await d.page.waitForTimeout(1500);
+    await homePainted(d.page);
     assert.equal(await note(d.page).count(), 0, 'the binary the bundle needs has no note');
     assert.equal(d.hits.manifest, 1, 'the record is spent by the binary, not by a new check');
     assert.deepEqual(d.errors, []);
@@ -136,6 +150,7 @@ try {
     const t0 = Date.now();
     while (d.hits.bundle === 0 && Date.now() - t0 < 10000) await d.page.waitForTimeout(100);
     assert.equal(d.hits.bundle, 1, 'a bundle this binary can run is downloaded');
+    await homePainted(d.page);
     assert.equal(await note(d.page).count(), 0);
     assert.deepEqual(d.errors, []);
     await d.ctx.close();

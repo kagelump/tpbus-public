@@ -15,10 +15,11 @@ export interface OtaManifest {
 }
 export type OtaChannel = 'production' | 'beta';
 
-const VERSION = /^\d+\.\d+\.\d+$/;
+/** A plain x.y.z version: the only form the manifest, the store binaries (native-version.json) and cmpVersion use. */
+const VERSION = /^(\d+)\.(\d+)\.(\d+)$/;
 /** Compares plain x.y.z versions; anything else compares as 0 (never newer). */
 export function cmpVersion(a: string, b: string): number {
-  const p = (s: string) => /^(\d+)\.(\d+)\.(\d+)$/.exec(s)?.slice(1).map(Number);
+  const p = (s: string) => VERSION.exec(s)?.slice(1).map(Number);
   const x = p(a),
     y = p(b);
   if (!x || !y) return 0;
@@ -164,22 +165,32 @@ export interface OtaUpdater {
   download(o: { url: string; version: string; checksum: string }): Promise<{ id: string }>;
   next(o: { id: string }): Promise<unknown>;
 }
+/** A check that held a bundle back without being able to tell the person why: reported, never silent. */
+export type OtaProblem = 'native_version_unreadable';
 /**
- * Where the check runs: the updater, whether this build takes bundles and the key manifests are signed with. Production leaves it
- * out (the plugin, `OTA_ENABLED`, `OTA_PUBLIC_KEY`); a dev or test build's browser flow passes a stand-in (app/dev-ota.ts).
+ * Where the check runs: a device (`deviceOta`: the updater plugin, `OTA_ENABLED`, `OTA_PUBLIC_KEY`) or a dev or test build's stand-in
+ * (app/dev-ota.ts), and where it reports a problem. None off-device: there is nothing to update.
  */
 export interface OtaRuntime {
+  platform: 'ios' | 'android';
   updater: () => Promise<OtaUpdater>;
+  /** Whether this build takes bundles: `OTA_ENABLED` on a device (a fork's build does not), always for the stand-in. */
   enabled: boolean;
   publicKey: string;
+  report?: (problem: OtaProblem) => void;
 }
 const capacitorUpdater = async (): Promise<OtaUpdater> => (await import('@capgo/capacitor-updater')).CapacitorUpdater;
+/** This device's runtime, on iOS or Android; null off-device. */
+export function deviceOta(isNative: boolean, platform: string, report?: OtaRuntime['report']): OtaRuntime | null {
+  if (!isNative || (platform !== 'ios' && platform !== 'android')) return null;
+  return { platform, updater: capacitorUpdater, enabled: OTA_ENABLED, publicKey: OTA_PUBLIC_KEY, report };
+}
 
 /** The installed native binary's version (what the store shipped, not the OTA web bundle), or null off-device or if the updater is unavailable. */
-export async function nativeVersion(isNative: boolean, updater: () => Promise<OtaUpdater> = capacitorUpdater): Promise<string | null> {
-  if (!isNative) return null;
+export async function nativeVersion(ota: OtaRuntime | null): Promise<string | null> {
+  if (!ota) return null;
   try {
-    return (await (await updater()).getBuiltinVersion()).version || null;
+    return (await (await ota.updater()).getBuiltinVersion()).version || null;
   } catch {
     return null;
   }
@@ -205,6 +216,11 @@ export async function otaAppReady(
     if (!isManifest(m) || !(await verifyManifest(m, runtime?.publicKey))) return;
     const { version: nativeVersion } = await CapacitorUpdater.getBuiltinVersion();
     const verdict = otaVerdict(m, { webVersion, nativeVersion, roll: roll() });
+    if (verdict === 'needs-native' && !VERSION.test(nativeVersion)) {
+      // Held back because this binary's version cannot be read (a store build's is always x.y.z): no note can say what to update to.
+      console.warn('[tpbus] ota: held back', m.version, 'native version unreadable:', JSON.stringify(nativeVersion));
+      runtime?.report?.('native_version_unreadable');
+    }
     // The last compatible bundle stays (it is the one running); the person is told a store update brings the newer one.
     if (verdict === 'needs-native' && m.minNativeVersion)
       store.set(NATIVE_UPDATE_KEY, JSON.stringify({ bundle: m.version, minNative: m.minNativeVersion }));

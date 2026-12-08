@@ -4,7 +4,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { devOta } from '../src/app/dev-ota';
-import { otaAppReady, nativeUpdateToShow } from '../src/ota';
+import { otaAppReady, nativeUpdateToShow, nativeVersion, type OtaRuntime } from '../src/ota';
 import { manifestPayload } from '../src/ota-payload.mjs';
 import { OTA_BASE } from '../src/config';
 
@@ -44,35 +44,34 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('devOta', () => {
-  it('needs a platform, a plain native version and a key', () => {
+  it('needs a platform, a plain native version and a key', async () => {
     expect(devOta(q(''))).toBeNull();
     expect(devOta(q(`ota-native=ios:1.1.0`))).toBeNull();
     expect(devOta(q(`ota-native=web:1.1.0&ota-key=${keyHex}`))).toBeNull();
     expect(devOta(q(`ota-native=ios:1.1&ota-key=${keyHex}`))).toBeNull();
     expect(devOta(q(`ota-native=ios:1.1.0&ota-key=xyz`))).toBeNull();
-    expect(devOta(q(`ota-native=android:1.1.0&ota-key=${keyHex}`))).toMatchObject({
-      platform: 'android',
-      nativeVersion: '1.1.0',
-      runtime: { enabled: true, publicKey: keyHex },
-    });
+    const dev = devOta(q(`ota-native=android:1.1.0&ota-key=${keyHex}`));
+    expect(dev).toMatchObject({ platform: 'android', enabled: true, publicKey: keyHex });
+    expect(await nativeVersion(dev)).toBe('1.1.0');
+    expect(await nativeVersion(null)).toBeNull(); // the web: no binary
   });
 
   it('holds back a bundle that needs a newer binary, and remembers it for the update note', async () => {
     const dev = devOta(q(`ota-native=ios:1.1.0&ota-key=${keyHex}`))!;
     body = manifest('1.2.0');
     const told = vi.fn();
-    await otaAppReady('1.0.0', true, told, dev.runtime);
+    await otaAppReady('1.0.0', true, told, dev);
     expect(fetched).toEqual([`${OTA_BASE}/production/manifest.json`]); // the manifest, never the bundle
     expect(told).toHaveBeenCalledOnce();
-    expect(nativeUpdateToShow(dev.nativeVersion)).toEqual({ bundle: '9.0.0', minNative: '1.2.0' });
+    expect(nativeUpdateToShow(await nativeVersion(dev))).toEqual({ bundle: '9.0.0', minNative: '1.2.0' });
   });
 
   it('takes a bundle this binary can run', async () => {
     const dev = devOta(q(`ota-native=ios:1.2.0&ota-key=${keyHex}`))!;
     body = manifest('1.2.0');
-    await otaAppReady('1.0.0', true, () => {}, dev.runtime);
+    await otaAppReady('1.0.0', true, () => {}, dev);
     expect(fetched).toEqual([`${OTA_BASE}/production/manifest.json`, `${OTA_BASE}/bundles/9.0.0.zip`]);
-    expect(nativeUpdateToShow(dev.nativeVersion)).toBeNull();
+    expect(nativeUpdateToShow(await nativeVersion(dev))).toBeNull();
   });
 
   it('refuses a manifest signed with another key', async () => {
@@ -80,9 +79,27 @@ describe('devOta', () => {
     const dev = devOta(q(`ota-native=ios:1.1.0&ota-key=${other}`))!;
     body = manifest('1.2.0');
     const told = vi.fn();
-    await otaAppReady('1.0.0', true, told, dev.runtime);
+    await otaAppReady('1.0.0', true, told, dev);
     expect(fetched).toHaveLength(1);
     expect(told).not.toHaveBeenCalled();
-    expect(nativeUpdateToShow(dev.nativeVersion)).toBeNull();
+    expect(nativeUpdateToShow(await nativeVersion(dev))).toBeNull();
+  });
+
+  it('reports a bundle held back because the binary version cannot be read, and logs it', async () => {
+    const dev = devOta(q(`ota-native=android:1.1.0&ota-key=${keyHex}`))!;
+    const updater = await dev.updater();
+    const report = vi.fn();
+    const odd: OtaRuntime = {
+      ...dev,
+      report,
+      updater: async () => ({ ...updater, getBuiltinVersion: async () => ({ version: '1.2' }) }),
+    };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    body = manifest('1.2.0');
+    await otaAppReady('1.0.0', true, () => {}, odd);
+    expect(fetched).toHaveLength(1); // held back
+    expect(report).toHaveBeenCalledWith('native_version_unreadable');
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
   });
 });

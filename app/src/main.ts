@@ -84,7 +84,9 @@ import {
   nativeUpdateToShow,
   dismissNativeUpdate,
   storeUpdateLink,
+  deviceOta,
   type NativeUpdate,
+  type OtaRuntime,
 } from './ota';
 import { NATIVE_E2E_REPLAY } from './config';
 import { devOta } from './app/dev-ota';
@@ -222,8 +224,14 @@ const devData =
         return m.startDevData(mode, new URL(asset('/fixtures/sessions/'), location.href).href);
       })
     : null;
-/** `?ota-native=…&ota-key=…` (dev and test builds only, `__FIXTURES__`; app/dev-ota.ts): the OTA check on a stand-in device. */
-const DEV_OTA = __FIXTURES__ && !isNativeApp() ? devOta(Q) : null; // a device keeps its real updater
+/**
+ * Where the OTA check runs (src/ota.ts): this device's updater plugin, or with `?ota-native=…&ota-key=…` (dev and test builds only,
+ * `__FIXTURES__`, never on a device; app/dev-ota.ts) a stand-in device; null on the web. A bundle held back for a reason the person
+ * cannot be told is reported (`ota_failed`); `measurement` is read only once the check runs, after boot starts.
+ */
+const reportOta = () => measurement.observability.error('ota_failed', 'native_version');
+const OTA: OtaRuntime | null =
+  (__FIXTURES__ && !isNativeApp() ? devOta(Q, reportOta) : null) ?? deviceOta(isNativeApp(), Capacitor.getPlatform(), reportOta);
 /** The dev data once started: the diagnostics surface and the Debug tab read the replay and the recording from it. */
 let devDataReady: DevData | null = null;
 devData?.then(
@@ -578,7 +586,7 @@ const aboutDialog = $<HTMLDialogElement>('about');
 /** The ⋯ menu's dialogs, Experiments, Map colours and About (features/settings, step 2.1a); `mount` adds their listeners below. */
 const settingsDialogs = new SettingsController({
   loadPlatforms: () => geo.platforms(),
-  nativeVersion: () => nativeVersion(isNativeApp()),
+  nativeVersion: () => nativeVersion(OTA),
   platform: () => Capacitor.getPlatform(),
   channel: { get: getChannel, set: setChannel },
   setTheme: (key, value) => settings.set(key, value),
@@ -625,8 +633,7 @@ const home = new HomePanel({
   native: () => isNativeApp(),
   staleData: () => (dataLoaded && data.refreshProblem ? { builtAt: catIndex().builtAt } : null),
   nativeUpdate: () => {
-    const platform = DEV_OTA?.platform ?? Capacitor.getPlatform();
-    return nativeUpdate && (platform === 'ios' || platform === 'android') ? storeUpdateLink(platform) : null;
+    return nativeUpdate && OTA ? storeUpdateLink(OTA.platform) : null;
   },
   dismissNativeUpdate: () => {
     if (nativeUpdate) dismissNativeUpdate(nativeUpdate);
@@ -1080,7 +1087,7 @@ $('aboutbody').addEventListener('change', event => {
   }
 });
 if (telemetryQa) {
-  void nativeVersion(true).then(v => (telemetryQaAppVersion = v ?? undefined));
+  void nativeVersion(OTA).then(v => (telemetryQaAppVersion = v ?? undefined));
   window.addEventListener('pagehide', telemetryQa.stop);
   const report = (zh: string, en: string) => {
     telemetryQaStatus = tr(uiLang(), zh, en);
@@ -1588,14 +1595,14 @@ async function boot() {
   // Everything up to here is local (bundled seed or the cache, and a 300 ms cap on waiting for tiles), well inside the 30 s it allows.
   // A newer version this binary cannot run: said in the home sheet from the last check, and again when this one answers.
   const showNativeUpdate = () =>
-    void (DEV_OTA ? Promise.resolve(DEV_OTA.nativeVersion) : nativeVersion(isNativeApp())).then(nv => {
+    void nativeVersion(OTA).then(nv => {
       const next = nativeUpdateToShow(nv);
       if (next?.minNative === nativeUpdate?.minNative) return; // what the note says is unchanged
       nativeUpdate = next;
       home.paint(); // the card in view stays
     });
   showNativeUpdate();
-  void otaAppReady(__APP_VERSION__, !!DEV_OTA || isNativeApp(), showNativeUpdate, DEV_OTA?.runtime);
+  void otaAppReady(__APP_VERSION__, !!OTA, showNativeUpdate, OTA ?? undefined);
   {
     // a #/stop link opens first: start its ETA download now, in parallel with the map init
     const target = stopLink && placeOf(stopLink.placeId);
