@@ -1,10 +1,9 @@
 // The scene GL JS draws over its base map (step 3.6b, moved from MapAdapter): the overlay sources, layers and images, the stop, label,
 // bus and signal layers, the context channels (backends/gl-js/context-draw.ts, route-draw.ts), the ride's road ahead, the "you" dot,
 // cone and accuracy ring, the base map's colour themes, the lanes' paint and the chevrons' march, the ride profile's map side, and
-// what a style rebuild must write again. Two feeders draw through it: MapAdapter (gl-legacy) from its scene channels, and GlJsRenderer
-// (gl) from the renderer contract's scene through MapLibreDriver (backends/gl-js/wire-context.ts turns the wire into the same channels).
-// What only one of them does stays with it: MapAdapter's taps, gestures, per-frame camera and stop-view crossfade; GlJsRenderer's hit
-// targets (`hitsAt`) and viewport (`setViewport`).
+// what a style rebuild must write again. GlJsRenderer feeds it from the renderer contract's scene through MapLibreDriver and GlSceneFeed
+// (backends/gl-js/wire-context.ts turns the wire into the channels); its hit targets (`hitsAt`) and viewport (`setViewport`) are its own.
+// (MapAdapter, its other feeder until step 3.7, is deleted; parts only it used are still here: the stop-view stylisation, `onRestore`.)
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { AppMarker, MarkerCtor } from './map-kit';
 import { SignalLayer, type PickedLight } from './signal-layer';
