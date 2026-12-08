@@ -72,7 +72,7 @@ export function hasAndroidSdk() {
  *  Each step is { name, cwd, cmd: [bin, ...args], env? }, { name, skip: 'reason' } (counts as a failure: a required tool is missing) or
  *  { name, optional: 'reason' } (skipped without failing: a platform toolchain this machine does not have, such as Xcode on Linux).
  *  Pass step names on the command line to run a subset. */
-/** The public app repo (#543): this repo exported without its private packages (scripts/export-public.mjs), so no production predictor. */
+/** The public app repo: this repo exported without its private packages (scripts/export-public.mjs), so no production predictor. */
 /**
  * A public-export glob (scripts/public-export.json) as a RegExp: `*` within a folder, `**` across folders, anchored at the repo root.
  * Shared by scripts/export-public.mjs and eslint.config.js (the predictor boundary), so both read the exclude list the same way.

@@ -43,7 +43,7 @@ try {
     timeout: 60000,
   });
 
-  // The TSDM heads (live-source features with a `d:` id) of one kind on screen now. GL-specific (#391): how GL JS drew them, by layer id
+  // The TSDM heads (live-source features with a `d:` id) of one kind on screen now. GL-specific: how GL JS drew them, by layer id
   // (`view.gl` is the raw GL JS map); a native backend needs its own drawn-feature query here.
   const headCount = k =>
     page.evaluate(

@@ -1,4 +1,4 @@
-// #136 route entry and exit (restored from the removed issue43-route-mode; the UX advisor's decision of 2026-12-07 is in
+// Route entry and exit (restored from the removed issue43-route-mode; the UX advisor's decision of 2026-12-07 is in
 // docs/architecture/migration-plan.md, row 2.5). A `#/route/<id>/<direction>` link opens the route with no stop of yours, the link
 // leaves the address bar, and Back walks out through a stop opened from a row to the map, where system Back is the browser's again.
 // Every way out of a route (‹ at half, ‹ at peek, ✕ on a stop opened from a route row) leaves no route behind on the map: no route

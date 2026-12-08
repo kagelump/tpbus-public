@@ -1,4 +1,4 @@
-// Issue #4 fixture flow (reconciled for the multi-favorites contract and the zero-state sheet, #328): first run
+// Issue #4 fixture flow (reconciled for the multi-favorites contract and the zero-state sheet): first run
 // stays on the map; the stop sheet's ☆ saves one physical boarding side as a favourite and any number
 // of sides are kept — saving another side appends, it never replaces the first; ⋯ → 收藏站牌 raises the
 // zero-state sheet on its 收藏 tab, which lists them and whose row opens the saved destination; the favourite
@@ -135,7 +135,7 @@ try {
   assert.deepEqual(Object.keys(saved.stops), [secondId]);
   assert.equal(await page.evaluate(() => window.__tpbus.homeId), secondId);
 
-  // A launch location fix near the saved side lands on the map with that side first in the carousel (#328: launch never opens a
+  // A launch location fix near the saved side lands on the map with that side first in the carousel (launch never opens a
   // stop by itself); one tap on the card opens it.
   // A real load with the hash cleared: a leftover #/stop hash would win as a deep link and mask the
   // launch path (and a hash-only goto is a same-document navigation the app strips anyway).

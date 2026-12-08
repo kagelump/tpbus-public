@@ -1,8 +1,8 @@
-// The locate button (◎) with a fake device fix and compass (gate for #333 step 5 and #375): the cycle free → centred (2D, north-up on
+// The locate button (◎) with a fake device fix and compass: the cycle free → centred (2D, north-up on
 // you) → 3D (tilted, facing the compass, following each fix and turn) → back to 2D, a drag handing the map back (free), and the 3D
 // choice remembered for the next ◎. In a route, ◎ (locateInRoute) moves the map to you and stays in the route; a failure there is a toast,
 // not the nearby card. Compass readings are dispatched as deviceorientation events, with no permission prompt (as on Android).
-// Assertions read window.__tpbus (location, screen, route) and the DOM, not the map implementation (#391).
+// Assertions read window.__tpbus (location, screen, route) and the DOM, not the map implementation.
 //   npm run dev -- --host 127.0.0.1 --port 5199 --strictPort
 //   node e2e/locate-fab.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
@@ -98,7 +98,7 @@ async function settled(page) {
 const button = async page => ({
   cls: await page.locator('#locate').getAttribute('class'),
   label: await page.locator('#locate').getAttribute('aria-label'),
-  compass: await page.locator('#locate svg:not(.icon)').count(), // the compass; the 2D locate glyph is an svg.icon too (#453)
+  compass: await page.locator('#locate svg:not(.icon)').count(), // the compass; the 2D locate glyph is an svg.icon too
 });
 
 try {

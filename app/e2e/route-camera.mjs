@@ -1,4 +1,4 @@
-// #137 route camera (restored from the removed issue45-route-map-layers and issue43-route-mode, renderer-neutral; the UX advisor's
+// Route camera (restored from the removed issue45-route-map-layers and issue43-route-mode, renderer-neutral; the UX advisor's
 // decision of 2026-12-07 is in docs/architecture/migration-plan.md, row 2.5). Settled states only, read through
 // `__tpbus.diagnostics.view()`:
 // - the map's padding follows the sheet at every detent (below it on a phone, beside it in landscape) and a rotation re-pads it, and

@@ -1,7 +1,7 @@
-// #386 (gate for #333 step 4): ⋯ → Map colours. Opens the dialog, shows the saved choice for the map and for the stop view, picks a
+// ⋯ → Map colours. Opens the dialog, shows the saved choice for the map and for the stop view, picks a
 // preset for each, and checks the choice was applied (the radios, the saved setting, the dialog staying open for a live preview) and
 // saved (reopening, reload), in both languages, with a stop open and closed under the new colours. The paint itself is the map's: tiles
-// are blank in this sandbox, so this flow asserts the app's state and DOM, which is what step 4 of #333 moves.
+// are blank in this sandbox, so this flow asserts the app's state and DOM, which is what the refactor moves.
 //   node e2e/map-colours.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -28,7 +28,7 @@ try {
   };
   const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('tpbus.settings.v1') ?? '{}'));
   const picked = group => page.evaluate(g => document.querySelector(`#themes input[name="${g}"]:checked`)?.value ?? null, group);
-  // The themes the map was handed, through the renderer-neutral hook (#391). Everything else here is the app's own state and DOM.
+  // The themes the map was handed, through the renderer-neutral hook. Everything else here is the app's own state and DOM.
   const applied = () => page.evaluate(() => window.__tpbus.view.mapThemes());
   const expectApplied = async (map, stop, why) => assert.deepEqual(await applied(), { map, stop }, `applied themes: ${why}`);
   const openDialog = async () => {

@@ -1,4 +1,4 @@
-// Android NativeAndroidRenderer composition (#242): a no-draw MapLibre custom layer that tags the
+// Android NativeAndroidRenderer composition: a no-draw MapLibre custom layer that tags the
 // EGL buffer being rendered with a unique presentation timestamp and records the camera used to
 // render it. The compositor latches that buffer from its SurfaceTexture, reads the timestamp and
 // looks up the exact camera, so the overlay is drawn with the transform of the map pixels it is

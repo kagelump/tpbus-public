@@ -16,7 +16,7 @@ import java.io.File
 import java.net.URI
 
 /**
- * Native crash, ANR and NDK crash reporting (#430) behind the shared "Share usage and diagnostics" switch (#432, #502).
+ * Native crash, ANR and NDK crash reporting behind the shared "Share usage and diagnostics" switch.
  *
  * Sentry starts only when this binary carries a DSN (BuildConfig.SENTRY_DSN, from the `tpbusSentryDsn` Gradle property; empty in a
  * stock build, so a stock binary can never send) and the app last switched diagnostics on. The WebView decides that, through the
@@ -78,7 +78,7 @@ object NativeDiagnostics {
             options.environment = if (BuildConfig.DEBUG) "qa" else "production"
             options.release = "org.hinoka.tpbus@${BuildConfig.VERSION_NAME}+${BuildConfig.VERSION_CODE}"
             options.cacheDirPath = cacheDir(context).absolutePath
-            // Release-health sessions use the installation ID too; otherwise Sentry would mint its own persistent ID (#502).
+            // Release-health sessions use the installation ID too; otherwise Sentry would mint its own persistent ID.
             options.distinctId = id
             options.isSendClientReports = false
             // Crashes, ANRs and native crashes, with release health. Nothing that can carry screen contents, places or URLs.

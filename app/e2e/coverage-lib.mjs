@@ -49,7 +49,7 @@ export function modulePath(url) {
   }
 }
 
-/** main.ts sections from its `// ---- name` markers (the units #333 moves out one at a time). */
+/** main.ts sections from its `// ---- name` markers (the units the refactor moves out one at a time). */
 export function sections(lines) {
   const out = [{ start: 1, name: 'imports and top-level state' }];
   lines.forEach((l, i) => {

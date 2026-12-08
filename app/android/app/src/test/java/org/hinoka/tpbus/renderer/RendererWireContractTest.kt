@@ -11,7 +11,7 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 /**
- * The shared native wire fixtures (#392): the payloads NativeRendererClient sends, committed by tests/renderer-wire-contract.test.ts in
+ * The shared native wire fixtures: the payloads NativeRendererClient sends, committed by tests/renderer-wire-contract.test.ts in
  * app/tests/fixtures/renderer/wire-contract/ and read here as TPBusRendererPlugin and AndroidRendererController read them. WireContractTests.swift
  * decodes the same files. A key the TypeScript side sends that these readers never look at fails here, unless [ignored] names it.
  */

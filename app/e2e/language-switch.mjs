@@ -1,4 +1,4 @@
-// Issue #9 language journey, restored (#138, gate for #333 step 4): a person whose browser is Traditional Chinese switches to English from
+// Issue #9 language journey, restored: a person whose browser is Traditional Chinese switches to English from
 // the ⋯ menu; the choice shows at once in the chrome, search and the stop and route sheets, is saved and wins over the browser language
 // after a reload, and switches back from About's language button. Bilingual names come from the feeds (Chinese name, English where the
 // feed supplies it); nothing is invented.
@@ -43,7 +43,7 @@ try {
   assert.equal(await stored(), null);
   assert.equal(await page.evaluate(() => document.documentElement.lang), 'zh-Hant');
   assert.match(await attr('#q', 'placeholder'), /搜尋站牌或路線/);
-  assert.equal((await page.locator('#menubtn .sr-only').textContent())?.trim(), '選單'); // its name is text (#449)
+  assert.equal((await page.locator('#menubtn .sr-only').textContent())?.trim(), '選單'); // its name is text
   await search('信義敦化');
   const zhFirst = await text('#results .search-hit');
   assert.match(zhFirst, /信義敦化路口/, 'Chinese search finds the stop by its Chinese name');

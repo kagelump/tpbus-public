@@ -44,7 +44,7 @@ try {
       fonts,
       await page.evaluate(
         async ([lon, lat, zoom]) => {
-          // The glyphs GL JS loaded are GL-specific (`view.gl`, #391); the camera and the waits are renderer-neutral.
+          // The glyphs GL JS loaded are GL-specific (`view.gl`); the camera and the waits are renderer-neutral.
           const view = window.__tpbus.view,
             m = view.gl;
           view.jumpTo({ center: [lon, lat], zoom, pitch: 0, bearing: 0 });

@@ -62,7 +62,7 @@ internal object RideMatcher {
 /**
  * The ride's tracking card. Default importance without sound or vibration, not low: Android counts a low-importance notification as
  * "silent", and a Lock Screen that hides silent notifications (the default on some builds) would hide the card, which iOS always shows.
- * A new id, since a channel's importance cannot be raised once created; the low-importance one before #351 is deleted.
+ * A new id, since a channel's importance cannot be raised once created; the earlier low-importance one is deleted.
  */
 private const val TRACKING = "ride_reminder_progress"
 private const val OLD_TRACKING = "ride_reminder_tracking"
@@ -656,7 +656,7 @@ class RideReminderService : Service() {
     }
 
     /**
-     * The tracking notification (#351): a progress-centric Live Update on Android 16 and later, which the system may promote to the status
+     * The tracking notification: a progress-centric Live Update on Android 16 and later, which the system may promote to the status
      * bar chip and the top of the Lock Screen; an ongoing notification with a plain progress bar before that. Updates are silent. Public:
      * it holds only the route and stop names, and a Lock Screen that hides private content would otherwise show just the app name.
      */

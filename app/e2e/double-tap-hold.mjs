@@ -1,4 +1,4 @@
-// Issue #135: on the free map, the second touch of a double tap must be kept from the system's own gestures (on iOS, holding it brings
+// On the free map, the second touch of a double tap must be kept from the system's own gestures (on iOS, holding it brings
 // up the text-selection magnifier), while the map's own gestures keep working. Real touch events through CDP:
 // - a first tap is left alone (its click still opens a stop, once the double-tap window has passed);
 // - a double tap, or a double tap and drag, that starts on a stop zooms without opening it;
@@ -90,7 +90,7 @@ try {
     )}; touches ${JSON.stringify(s)})`,
   );
 
-  // double tap and hold (the #135 gesture), then drag down: prevented on landing, and the drag still zooms
+  // double tap and hold (the gesture described at the top), then drag down: prevented on landing, and the drag still zooms
   await pause(700); // past the double-tap window: a tap this soon after the last one is a third tap, and rightly prevented too
   z0 = await zoom();
   fresh();
@@ -129,7 +129,7 @@ try {
   // a single tap still clicks: it opens the stop under it
   await pause(600);
   await page.evaluate(() => window.__tpbus.view.jumpTo({ zoom: Math.max(window.__tpbus.view.camera().zoom, 16) }));
-  // A stop dot in the open map: below the search bar and far enough above the zero-state sheet (#328) for the 120 px drag-zoom.
+  // A stop dot in the open map: below the search bar and far enough above the zero-state sheet for the 120 px drag-zoom.
   const findStop = () =>
     page.evaluate(() => {
       // GL-specific: the stop dots as GL JS drew them, by source (`view.gl` is the raw GL JS map).

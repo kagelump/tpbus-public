@@ -1,8 +1,8 @@
 # BusOverlay (native buses over MapLibre Native)
 
-> **Target evolution (2026-11-29):** Under the approved **[renderer contract](../../docs/renderer-contract.md)** (issue #230), `BusOverlay` serves as the baseline for the private native `TransitOverlay` (close-up 2.5D/flat vehicles + 1-Hz countdown badges, generation-scoped path validation/rejection, bounded retention with pinning, and off-route point tracks). The 30 Hz chase `follow(_:apply:)` hook below is slated for removal with 3D chase.
+> **Target evolution (2026-11-29):** Under the approved **[renderer contract](../../docs/renderer-contract.md)**, `BusOverlay` serves as the baseline for the private native `TransitOverlay` (close-up 2.5D/flat vehicles + 1-Hz countdown badges, generation-scoped path validation/rejection, bounded retention with pinning, and off-route point tracks). The 30 Hz chase `follow(_:apply:)` hook below is slated for removal with 3D chase.
 
-Originally built as stage 5 of [the native map spike](../../docs/native-map-spike.md) (N2) and merged onto `main` for iOS 1.1+ (#227): the live buses drawn natively over an `MLNMapView` instead of on the WebView's bus canvas. It is a local Swift package with no dependencies, so the research app (`research/native-map-bound`) and the Capacitor `NativeMap` plugin both compile it. In the app it is linked by `ios/App/App/NativeMap/NativeBuses.swift` and fed by the app's predictor (`src/ui/native-map/native-buses.ts`).
+Originally built as stage 5 of [the native map spike](../../docs/native-map-spike.md) (N2) and merged onto `main` for iOS 1.1+: the live buses drawn natively over an `MLNMapView` instead of on the WebView's bus canvas. It is a local Swift package with no dependencies, so the research app (`research/native-map-bound`) and the Capacitor `NativeMap` plugin both compile it. In the app it is linked by `ios/App/App/NativeMap/NativeBuses.swift` and fed by the app's predictor (`src/ui/native-map/native-buses.ts`).
 
 ## What it does
 

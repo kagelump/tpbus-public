@@ -70,7 +70,7 @@ No pattern got worse by more than 0.5 m p90; 194 improved by > 1 m. Shapes are l
 Visual replay: `python -m obs.route_geometry_view --pattern tpe:R810:1 --around 25.0585,121.5495 --radius 600 --day 2026-11-20 --out dunhua.html`.
 
 **Limits / not done.**
-- The OSM base changes for long stop gaps (#185, `build-route-shapes`); the build drops overlay patterns whose base geometry changed (they must be re-learned from the original GPS), since the overlay replaces the base on a stop-hash match alone.
+- The OSM base changes for long stop gaps (`build-route-shapes`); the build drops overlay patterns whose base geometry changed (they must be re-learned from the original GPS), since the overlay replaces the base on a stop-hash match alone.
 - Only 5 days of Taipei GPS, live data is ~30 s sampled; New Taipei (`ntpc`) is not learned yet (needs its own static snapshot + overlay file name `route-shapes-learned-ntpc.json`, already supported by the loader).
 - Offsets are along-route lateral only; a lane change within a 20 m section is not resolved. Buses stopping in a bay at a stop sit at the curb; stop vertices move with the profile.
 - The `g` provenance is not read by the app. Final *displayed* bus positions in the overlay view need the app predictor (`eval-view.ts`); the view shows the geometry layer only.

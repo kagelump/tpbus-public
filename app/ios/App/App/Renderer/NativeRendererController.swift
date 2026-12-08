@@ -23,7 +23,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
   private var scene: WireSceneSnapshot
   private var revision = 0
   private var styleLoaded = false
-  /** The map theme's colours (#446): set on the style when it has loaded, and again whenever the theme changes. */
+  /** The map theme's colours: set on the style when it has loaded, and again whenever the theme changes. */
   private var basemapPaints: [WireLayerPaint] = []
   private var basemapStatus = "loading" // "loading" | "usable" | "unavailable"
   private var phase = "initializing" // "initializing" | "ready" | "suspended" | "recovering" | "failed" | "disposed"
@@ -43,9 +43,9 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
   private(set) var basemapFrames = 0
   private(set) var bridgeMessagesIn = 0
   private(set) var bridgeMessagesOut = 0
-  /** Map source writes since the last diagnostics reset (#271): what an interaction made MapLibre re-tile. */
+  /** Map source writes since the last diagnostics reset: what an interaction made MapLibre re-tile. */
   private(set) var sourceWrites = SourceWrites()
-  /** Each context source's last inputs: a source is rewritten only when they change (#273). Reset by a full sync. */
+  /** Each context source's last inputs: a source is rewritten only when they change. Reset by a full sync. */
   private var sourceInputs = SourceInputs()
 
   private var observers: [NSObjectProtocol] = []

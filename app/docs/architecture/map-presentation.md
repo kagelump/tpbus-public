@@ -1,6 +1,6 @@
 # Map presentation, camera, renderer host and backends
 
-> **Status: approved by the owner 2026-12-04 (#342); proposed 2026-12-02 and revised the same day for owner decisions D3 (semantic parity) and D6 (hard cutover) ([README](README.md#decisions)).** Part of the [architecture plan](README.md). It implements the ownership table of [renderer contract §2](../renderer-contract.md#2-ownership-and-dependency-boundaries) and the North Star of §18. It proposes no protocol change, except where marked as a decision for the owner.
+> **Status: approved by the owner 2026-12-04; proposed 2026-12-02 and revised the same day for owner decisions D3 (semantic parity) and D6 (hard cutover) ([README](README.md#decisions)).** Part of the [architecture plan](README.md). It implements the ownership table of [renderer contract §2](../renderer-contract.md#2-ownership-and-dependency-boundaries) and the North Star of §18. It proposes no protocol change, except where marked as a decision for the owner.
 
 ## Today
 
@@ -140,7 +140,7 @@ export class CameraDirector {
 - **Today (step 3.5d).** Whether the map takes gestures is the director's too: `interactive(on)` hands it to the port's `setInteractive` every time (not remembered, not a move). The scene port passes it to the host's port; `NativeMapHost` sends its interaction policy (`pan`, `zoom`, `rotate`, `pitch` while browsing, `doubleTapZoom`), and the GL port passes it to `MapAdapter.setInteractive` until GlJsRenderer replaces it (3.6). `SceneController` is the one caller: at its threshold (on at a settled stop detent, on the route screen and on the plain map; off while the stop sheet is between detents), when a place opens or closes, and on entering route mode (MapAdapter no longer switches gestures on itself there, so both hosts switch on at the same moment). ESLint keeps `main.ts` and `features/` off `setInteractive` and off any `enable`/`disable` (features/follow's too since 3.5e).
 - **Today (step 3.5e).** The sticky axes have one copy, the director's: `sticky` is `{ followZoomOffset }`, the rider's zoom while following, relative to the ride's own (`RIDE.zoom`). Only it has a copy to move: a pan while following is the follow view's mode (`lookUntil`, `paused`, in `core/follow/follow-view.ts`, which [active-journey.md](active-journey.md) keeps there), and the ride takes no rotation, so there is no manual bearing to keep. `onGesture` writes it: `{ kind: 'end', camera, from }` when a gesture that kept the bus in the band ends (follow-view's relative rule, `rideZoomOffset(RIDE.zoom + offset + camera.zoom - from.zoom)`, where `from` is the camera the ride last set, so a leg's automatic zoom-out never becomes the rider's choice: contract §4; no `from`, no change), and `{ kind: 'recenter' }` for the follow button's return to the bus or resume (back to 0). A new ride starts from `NO_STICKY` and a suspended one from its memo's snapshot (`restoreSticky`); a ride's end clears it (after a suspend has taken its snapshot); `restoreSticky` keeps a restored zoom within the ride's range, as a gesture's is. Both Smart Follow loops read it; `smart.zoomOffset` is the offset the current scene or leg was framed at, the baseline a step compares with to see a zoom, not a copy. `CameraStateTracker` keeps checkpoints only (its `sticky`, `resetFollowPreferences` and `resumeFollow`, and `ScenePresenter.setSmartFollowActive`, are gone). The ride's gesture policy is the director's too: `rideGestures(on)` hands it to the port's `setRideGestures` every time (GL JS: `MapAdapter.setRideGestures`, the handler calls moved from features/follow, except that a ride's end leaves mouse rotation to `setInteractive(true)` on a non-interactive map; native: the policy's `rotate`, with zoom about the centre from `anchorGesturesToCenter`, set by the journey mode as before), and ESLint keeps features/follow off the handlers. Still outside the director: Smart Follow's own camera (GL JS's per-step `smartRideCamera` and native's leg fits, step 3.6), the ride's end ease and `stopRouteMotion`, and the sheet's per-frame scrub.
 - **Framing insets come from the layout model, applied once** ("pad once", contract §15).
-- **Smart Follow has one loop:** `planSmartLeg` plus framing watches, in the journey's follow view ([active-journey.md](active-journey.md)). The GL JS per-frame `smartRideCamera` and its JavaScript projection are deleted with #241.
+- **Smart Follow has one loop:** `planSmartLeg` plus framing watches, in the journey's follow view ([active-journey.md](active-journey.md)). The GL JS per-frame `smartRideCamera` and its JavaScript projection are deleted with the GL JS retirement.
 - **Stop and route framing become `FitTarget`s.** Native fits with its own projection. GL JS fits with MapLibre's `cameraForBounds` inside its backend. `core/fit.ts`'s fixed-FOV fit remains only as a GL JS helper, and only if it is still needed.
 - **The sheet no longer drives the camera frame by frame** (`ctl.onFrame` → `adapter.apply`). The map switches framing at the settled detent, as the north star asks: discrete coordinated transitions, no `p ∈ [0, 1]` scrubbing.
 
@@ -165,15 +165,15 @@ export interface RendererHost {
 ```
 
 **Dirtiness becomes cheap:**
-- A channel is resent only when its builder returned a new object. That is the per-channel dirty tracking #272 asks for, done by construction instead of by a deep compare. It lands with 3.3's intent slots, which make memoising each builder by its inputs safe: today a caller can change a builder's input in place (the place list, `weightOf`), so a builder skipped by its inputs could show stale stops.
+- A channel is resent only when its builder returned a new object. That is the per-channel dirty tracking the context-channel work asks for, done by construction instead of by a deep compare. It lands with 3.3's intent slots, which make memoising each builder by its inputs safe: today a caller can change a builder's input in place (the place list, `weightOf`), so a builder skipped by its inputs could show stale stops.
 - Measured in step 3.2 (the ≥ 12k-side fixture, `sameData` nodes walked per action): the presenter's compare already stops at a part the host did not set again, so it walks only the parts rebuilt. With `stopCatalog`, every action walks at most 15 nodes, and 320 (the open place's sides) when the same stop opens again. The inline fallback (older natives) walks the city on that reopen (120,300 nodes) and up to about 10,000 on a switch or close. The byte saving needs the wire split anyway (3.8).
 - `buildPlaceStops` no longer scans the city on a tap: with `stopCatalog`, the `stops` builder reads only the open place.
-- A ≥ 12k-side fixture (#271) in the host tests asserts the #270 acceptance: zero catalog bytes, zero unchanged channels, one synchronous commit and at most 5 KiB per selection.
+- A ≥ 12k-side fixture in the host tests asserts the earlier acceptance: zero catalog bytes, zero unchanged channels, one synchronous commit and at most 5 KiB per selection.
 
-**Decision for the owner (#270):**
+**Decision for the owner:**
 - Splitting `TransitContext` on the wire into independently replaceable channels (stop selection, routes, highlights by kind, callouts) is a protocol change to a shipped v1. It needs ratification and a `minNativeVersion` cutover.
 - With builders memoised per channel, the host can already avoid rebuilding unchanged parts on the TypeScript side. Only the wire still carries one `context`.
-- Recommendation: measure after Phase 3 (#275), then decide.
+- Recommendation: measure after Phase 3, then decide.
 
 ### Backends
 
@@ -184,7 +184,7 @@ export interface RendererHost {
   - real hit testing, returning `HitTarget`;
   - style-rebuild recovery and the ride map profile.
 
-  GL JS keeps receiving data inline (it reports `stopCatalog: false`, `routeShapes: false`, as #274 decided). It draws what the channels say and decides nothing.
+  GL JS keeps receiving data inline (it reports `stopCatalog: false`, `routeShapes: false`, as decided earlier). It draws what the channels say and decides nothing.
 - **Only `src/app/` constructs a backend.** The detection logic in `renderers/map-kind.ts` (moved from `ui/map-kit.ts` in step 0.8) and `renderers/native-availability.ts` moves to `src/app/platform.ts`. `NativeMapHost` stops constructing `NativeIOSRenderer`/`NativeAndroidRenderer` itself.
 
 ### Semantic parity (D3)
@@ -209,19 +209,19 @@ Consequences:
 
 | What | Today | Target |
 | --- | --- | --- |
-| Wire schema | hand-written TypeScript, Swift and Kotlin; inline JSON in tests (at `e4b6ccf`; since #392 the Swift and Kotlin decoder tests read the shared `tests/fixtures/renderer/wire/` and `wire-contract/` fixtures) | a JSON fixture corpus `tests/fixtures/renderer/wire/*.json` (valid and invalid transactions, expected validation results) that the TypeScript, Swift (`swift test` in `native/BusOverlay`) and Kotlin tests all read. Schema-generated types are a possible later step, not a prerequisite |
+| Wire schema | hand-written TypeScript, Swift and Kotlin; inline JSON in tests (at `e4b6ccf`; since the shared fixtures the Swift and Kotlin decoder tests read the shared `tests/fixtures/renderer/wire/` and `wire-contract/` fixtures) | a JSON fixture corpus `tests/fixtures/renderer/wire/*.json` (valid and invalid transactions, expected validation results) that the TypeScript, Swift (`swift test` in `native/BusOverlay`) and Kotlin tests all read. Schema-generated types are a possible later step, not a prerequisite |
 | Motion | shared `motion-golden.json` ✔ | unchanged |
 | Shape token | literal values copied into three test suites | read from one fixture |
 | Palette, lane tuning | one TypeScript source (`presentation/tokens.ts`, Phase 0) and a generated `tokens.json`; the Swift and Kotlin copies are not yet checked against it | `tokens.json` read by the native tests |
 | Conformance | TS fake + GL mock + TypeScript wire clients over a fake bridge | the same, plus a native-side runner of the conformance scenarios over the wire corpus (only where the toolchain exists; optional presubmit step that is skipped, not failed, without Xcode or Gradle) |
 
-## How `AppMap`/`MapAdapter` retire (#241)
+## How `AppMap`/`MapAdapter` retire
 
 Each step leaves Android production (GL JS) working.
 
-1. **Extract the builders** from `NativeMapHost` into `presentation/` with their tests. No behaviour change on native. This is the TypeScript half of #272.
+1. **Extract the builders** from `NativeMapHost` into `presentation/` with their tests. No behaviour change on native. This is the TypeScript half of the context-channel work.
 2. **Make `MapAdapter` draw from the same channels.** It consumes `SceneChannels` through a temporary internal method instead of its own policy. This removes the duplication early, while Android still ships GL JS, and both backends now show one policy. Done in steps 3.4e–3.4i: the fleet, signals, stop context and route are drawn from the channels, and the map intent sink is gone.
 3. **Make features write intents, not adapter calls.** `main.ts` sections (then features) set `MapIntent` slots and request `CameraIntent`s. Every `adapter.*` call site disappears this way, including the 47 raw `adapter.map.*` uses and the ride-ahead layer `main.ts` builds itself.
-4. **Build `GlMapDriver` from `MapAdapter`'s internals** and point the app root at `GlJsRenderer`, behind a dev flag that runs the app on either backend; every product-behaviour flow passes on both before the switch. No temporary driver is built ahead of this step (moved from #391). GL JS is now just another `TPBusRenderer` behind the host.
-5. **Port the e2e flows** from `__tpbus.adapter` to `diagnostics.scene()` ([app-shell.md](app-shell.md#diagnostics-surface-replaces-windowtpbus)), and apply the #241 test dispositions.
+4. **Build `GlMapDriver` from `MapAdapter`'s internals** and point the app root at `GlJsRenderer`, behind a dev flag that runs the app on either backend; every product-behaviour flow passes on both before the switch. No temporary driver is built ahead of this step (moved from an earlier step). GL JS is now just another `TPBusRenderer` behind the host.
+5. **Port the e2e flows** from `__tpbus.adapter` to `diagnostics.scene()` ([app-shell.md](app-shell.md#diagnostics-surface-replaces-windowtpbus)), and apply the GL JS test dispositions.
 6. **Delete** `AppMap`, `MapAdapter`, `ui/map-api.ts`, the `as unknown as MapAdapter` cast, the `NativeMapHost` stubs and shim map, `SceneController`'s per-frame stepping, and `smartRideCamera`.

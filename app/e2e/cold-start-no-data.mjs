@@ -1,4 +1,4 @@
-// Issue #262: a cold start with no cached stop data, an unreadable bundled seed and no network. Runs the real data worker (no ?fixture)
+// A cold start with no cached stop data, an unreadable bundled seed and no network. Runs the real data worker (no ?fixture)
 // in a fresh browser context, so IndexedDB is empty, and makes the seed and every outside host fail through context.route (Chromium
 // routes the dedicated worker's fetches too). Steps:
 //   1. the launch shows the error panel ("無法載入站牌資料，請連線後重試") with a retry, not an empty map;

@@ -542,7 +542,7 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
   const stopAdoption = installCatalogAdoption({
     catalog,
     router,
-    // main.ts applyCatalog: the buses on the new index, and a predictor kept with buses off takes it too (#167)
+    // main.ts applyCatalog: the buses on the new index, and a predictor kept with buses off takes it too
     applied: () => {
       startBuses(place);
       fleet.syncIndex();

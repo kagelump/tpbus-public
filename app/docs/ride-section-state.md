@@ -1,6 +1,6 @@
 # Ride section: the `main.ts` state it owns and the state it only reads
 
-Living. The precondition #333 sets for its step 2 (Ride), recorded for the #384 test gate: before the follow-a-bus view, search while riding
+Living. The precondition the modularization plan sets for its step 2 (Ride), recorded for the ride test gate: before the follow-a-bus view, search while riding
 and the route-sheet code after them move out of `src/main.ts`, write down which top-level state that code owns and which it only reads. The
 extracted module gets an explicit dependency interface for what it reads; what it owns moves with it.
 
@@ -19,7 +19,7 @@ Measured on `main` at `0ccfc207` (2026-12-03). The section is `main.ts` lines 35
 `// ---- ⋯ menu`. Line numbers drift; the names are what matter. Counts come from a scan of the top-level `let`s (reads and writes inside
 the range against the rest of the file), then a read of each write site.
 
-**Not agreed yet:** the location boundary (the last table) is #375's to settle. This page says what the code does today; it does not
+**Not agreed yet:** the location boundary (the last table) is the location owner's to settle. This page says what the code does today; it does not
 decide who owns rider location after the refactor.
 
 ## Owned: moves with the section
@@ -30,7 +30,7 @@ Written only inside the section, or written outside it only through calls the mo
 | --- | --- | --- | --- |
 | `ride` (`RideState \| null`) | The follow-a-bus ride: `startRide` / `stopRide`, the per-frame step, gestures, low-power profile, the native ride step | `handleRouteMove` in `boot` sets `ride.touched` on a user gesture; `layout()` sets `ride.bandTop` | Turn both into calls (`rideGesture()`, `rideLayoutChanged(bandTop)`). Other sections read `ride` about 29 times, nearly all as `!!ride` / `ride?.…`: export `riding()` and the few fields they need |
 | `rideFabVehicle` | The bus the follow FAB would ride behind | The perf scenario hook's `startRide` fills it (`rideFabVehicle ??= perfRideCandidate()`) | Keep as a module setter for the perf hook |
-| `routeArrivalPoll` | The route sheet's own ETA poller, phase and retry deadline (#48, #265) | none | Moves as is. `connectionChanged` (online/offline) lives in the section already |
+| `routeArrivalPoll` | The route sheet's own ETA poller, phase and retry deadline (#48) | none | Moves as is. `connectionChanged` (online/offline) lives in the section already |
 | `routeListIdleTimer`, `routeArrivalsRepaintPending`, `routeListProgrammaticScrollUntil` | The route list's scroll-idle window that defers ETA repaints (PR 91) | none | Moves as is |
 | `routePlacePrompt`, `routePlacePromptTimer` | The "open this stop?" prompt from a route marker | none | Moves as is |
 | `pendingRouteEntry`, `pendingCardRoute` | A route asked for before the index arrived; a card → route entry waiting for its motion | none (read by `boot` and the language switch) | Export `renderRouteLoading` / a `routeEntryPending()` read |
@@ -44,7 +44,7 @@ Written only inside the section, or written outside it only through calls the mo
 
 | State | Read for | Notes |
 | --- | --- | --- |
-| `nav`, `screen` | Which frame is current; the route frame's camera, detent, selection and scroll | **Navigation stays in `main.ts`** (#333). The section also *writes* both today (`nav` 16 times through `updateCurrent` / `navigate`, `screen = 'route'` in `applyRouteFrame`): those become callbacks into navigation (`updateRouteFrame(fn)`, `showRoute(frame)`), not shared writes |
+| `nav`, `screen` | Which frame is current; the route frame's camera, detent, selection and scroll | **Navigation stays in `main.ts`**. The section also *writes* both today (`nav` 16 times through `updateCurrent` / `navigate`, `screen = 'route'` in `applyRouteFrame`): those become callbacks into navigation (`updateRouteFrame(fn)`, `showRoute(frame)`), not shared writes |
 | `route` (`RouteFrame \| null`) | The open route (id, direction, selection, follow lock) | Not owned: it is a projection of `nav.current`, reset by `syncCurrentFrame` and by the stop/map/search frame-apply functions. The section reads it about 225 times; each of its 13 assignments is `route = nav.current` (or kept) right after a `nav` update. Pass it as `currentRoute()` and route writes through the navigation callback |
 | `index`, `places`, `placeById`, `locToPlace` | Route detail, stop names, the place a route stop opens | Owned by `boot` / `applyIndex`. A refreshed index reaches the section through `refreshOpenRoute` (already exported) |
 | `currentLang` | Every string | Pass `language()`, as `JourneyHost` already does |
@@ -55,9 +55,9 @@ Written only inside the section, or written outside it only through calls the mo
 | `settings` (`lowPowerRide`, `showBuses`, `map3d`) | Ride profile, buses on the route map | Settings store; read-only here except the locate FAB below |
 | `adapter`, `ctl`, `nativeHost`, `data`, `routeMap` | Map, scene controller, native renderer, data client, the route camera fit | Services; already objects with their own interfaces |
 
-## Location: the boundary to agree with #375
+## Location: the boundary to agree
 
-> Agreed 2026-12-04 for #384: the interface is in [active-journey.md](architecture/active-journey.md#location-the-boundary-agreed-for-384-with-375). This section records the state it was agreed from.
+> Agreed 2026-12-04 for the ride work: the interface is in [active-journey.md](architecture/active-journey.md#location-the-boundary). This section records the state it was agreed from.
 
 The section does not acquire location. Today:
 
@@ -68,17 +68,17 @@ The section does not acquire location. Today:
 - The follow-a-bus camera follows the **bus**, not the rider. The 3D heading follow (`followHeading`, `heading-follow-ease`) lives in the
   locate-FAB section, not here.
 - The `#locate` click handler and `mapMode` reads at the end of the range (~5884–5901) are the locate-FAB cycle, not ride code; they belong
-  with "location and locate FAB" (#333 step 5).
+  with "location and locate FAB" (step 5).
 
-Proposal for #375 to accept or change: the ride module takes a read-only `riderFix(): UserFix | null` (and the reminder's `riderSample`
+Proposal for the location owner to accept or change: the ride module takes a read-only `riderFix(): UserFix | null` (and the reminder's `riderSample`
 stream) from the location owner, and never starts, stops or fuses location itself.
 
-## How the gate is covered (#384)
+## How the gate is covered
 
 - Browser flows: `smart-follow`, `low-power-ride`, `ride-reminder`, `ride-off-route`, `heading-follow-ease`,
-  `route-arrivals`, `route-branches`, `route-fallbacks` (restored in #384: first-fetch failure then retry, the open
+  `route-arrivals`, `route-branches`, `route-fallbacks` (restored earlier: first-fetch failure then retry, the open
   direction or the whole route removed by a refreshed index, offline reopen).
 - Unit: `tests/ride-reminder-ui.test.ts` drives `RideReminderUi` through `JourneyHost` and a fake bridge (problem reasons, interrupted
   tracking, End/Undo, preflight with live/cache/bundle evidence, service selection).
 - Not covered here: the native-map-host ride paths (`setRide`, ride frames and timers) and `nativeRideStep`, which only run on iOS; those are
-  `tests/native-map-host.test.ts`'s (#392).
+  `tests/native-map-host.test.ts`'s.

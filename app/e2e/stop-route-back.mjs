@@ -1,4 +1,4 @@
-// #52 Back journey (restored from issue43-route-mode for #136 / #385): Stop A → Route R (an arrival card) → Stop B (a route row)
+// #52 Back journey (restored from issue43-route-mode): Stop A → Route R (an arrival card) → Stop B (a route row)
 // → Back → Route R → Back → Stop A → Back → map. Each Back reverses exactly one destination and restores it as it was left:
 // route direction, selected row, row focus and list scroll; Stop A's boarding side, full detent, card scroll, camera and card focus.
 // Back is taken three ways: system/browser Back (history.back), the visible ‹ chips and Escape. Asserts through window.__tpbus

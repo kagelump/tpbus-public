@@ -30,7 +30,7 @@ export interface PlaceScanCounters {
   placesScanned: number;
 }
 
-/** Index the place list by location id: once per place list, so a tap never walks the city (#272). */
+/** Index the place list by location id: once per place list, so a tap never walks the city. */
 export function indexPlaces(places: readonly Place[], counters: PlaceScanCounters): Map<string, number[]> {
   const index = new Map<string, number[]>();
   places.forEach((p, i) => {
@@ -65,7 +65,7 @@ export function placeStops(i: PlaceStopsInput, counters: PlaceScanCounters): Sto
   const marks = i.selectedLocs.length || i.routeMode ? null : i.marks;
   // A renderer with its own stop catalog draws the city's sides (contract §17): send only the open place's sides, whose look depends on
   // what is open, and the highlighted ones. A place newer than the catalog is drawn only while open. Those places come from the index,
-  // in the place list's order, so a tap's work scales with the open place, not the city (#272).
+  // in the place list's order, so a tap's work scales with the open place, not the city.
   const onlyOpen = i.rendererStopCatalog ? new Set(i.selectedLocs.map(l => l.id)) : null;
   let places: Iterable<Place> = i.places;
   if (onlyOpen) {

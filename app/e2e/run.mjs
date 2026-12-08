@@ -16,16 +16,16 @@
 // with that line and exit code 77 (SKIPPED); e2e/flow-report.mjs. Neither fails the run, and neither reads as a pass.
 // `?fixture` draws no base map (empty tiles); flows that check it add `&tiles` and read tiles.openfreemap.org, and without network
 // that map is blank but the flows still run.
-// Coverage removed in the 2026-11-25 cleanup (flows that no longer matched the UI) is tracked in #136-#140.
+// Coverage removed in the 2026-11-25 cleanup (flows that no longer matched the UI) is tracked in the project's earlier coverage issues.
 //
-// How the flows reach the map (#391, now closed; the remaining work is in #241, which retires AppMap = backends/gl-js/map-adapter.ts):
+// How the flows reach the map (now closed; the remaining work is in the GL JS retirement, which retires AppMap = backends/gl-js/map-adapter.ts):
 // - Product flows, renderer-neutral: they read the map only through `window.__tpbus.view` (ui/view-hook.ts), plus `view.gl` (the raw
 //   GL JS map) for marked checks of how GL JS draws, by layer id: smart-follow, low-power-ride, ride-off-route,
 //   direction-switch, route-branches, label-stability, heading-follow-ease, stop-source-retained.
 //   smart-follow also counts the renders AppMap's own renderNow forces, only while AppMap is there, and ride-off-route wraps the bus
 //   layer's per-frame ride input (BusLayer.onRideFrame): both through `__tpbus.adapter`, until 3.7. Not yet fully neutral:
 //   label-stability (the page's label overlay, view.stopLabels()) and low-power-ride (the bus canvas and its quiet time,
-//   view.fleet*/signalBadges) read web-overlay internals through the hook; they need a neutral equivalent before #241. Also through the
+//   view.fleet*/signalBadges) read web-overlay internals through the hook; they need a neutral equivalent before the GL JS retirement. Also through the
 //   hook only: route-fallbacks (view.routeScene, view.camera), map-colours (view.mapThemes), and with marked `view.gl` drawing
 //   checks tsdm-signal-heads (view.signalsLoaded, view.jumpTo, view.project) and cjk-label-fonts (the glyphs GL JS loaded).
 // - Flows that read the camera through `view` and check GL JS drawing through `view.gl` (layer ids, sources, feature state, MapLibre's
@@ -33,7 +33,7 @@
 //   scene paint from `__tpbus.diagnostics.scenePaint()`), failed-tile-retry. map-card-chooser reads only `view`; locate-fab and
 //   nearby-journey ask `__tpbus.diagnostics.cameraAnimating()` for AppCamera's own tweens, and tsdm-signal-heads asks
 //   `diagnostics.signalFeatures()` and `diagnostics.actions.dropSignalDirections()` for the signal layer's heads.
-// - GL mechanics flows that test AppMap's own objects (dispositions approved in #241, 2026-12-04: retire bus-canvas-sync, bus-sources-idle
+// - GL mechanics flows that test AppMap's own objects (dispositions approved in the GL JS retirement, 2026-12-04: retire bus-canvas-sync, bus-sources-idle
 //   and marker-subpixel (port it if GlJsRenderer keeps DOM labels) with AppMap, keeping their behaviour and performance guarantees as
 //   GlJsRenderer checks; port the rest):
 //   bus-canvas-sync, bus-sources-idle, style-rebuild, empty-overlay-sources, and camera-settle (AppMap's signal and stop layers acting
@@ -51,24 +51,24 @@ import { shardOf } from './shard.mjs';
 const FLOWS = [
   ['smoke', 'e2e/smoke.mjs', '/?fixture'], // search -> stop -> sheet detents -> tabs -> route sheet
   ['favourites-flow', 'e2e/favourites-flow.mjs', '/'], // home stop open/save
-  ['zero-state-sheet', 'e2e/zero-state-sheet.mjs', '/'], // #328: launch ranking, carousel pan, search this area, heights, tabs, Back
+  ['zero-state-sheet', 'e2e/zero-state-sheet.mjs', '/'], // launch ranking, carousel pan, search this area, heights, tabs, Back
   ['ota-hold-back', 'e2e/ota-hold-back.mjs', '/'], // Android: an OTA bundle needing a newer binary is never downloaded; the bilingual update note with the Play link, Later, gone after the store update; a compatible one is taken
-  ['route-keypad', 'e2e/route-keypad.mjs', '/'], // #329: bus route keypad keys, suffix/⌫, 幹線 picker, Escape order, keyboard switch, side setting, nearby
+  ['route-keypad', 'e2e/route-keypad.mjs', '/'], // bus route keypad keys, suffix/⌫, 幹線 picker, Escape order, keyboard switch, side setting, nearby
   ['focus-loss', 'e2e/focus-loss.mjs', '/'], // focus survives refresh
-  ['keyboard-journey', 'e2e/keyboard-journey.mjs', '/'], // #138/#385: keyboard-only journey via the ⋯ menu, 44 px targets, 320 px / 200% reflow, both languages
+  ['keyboard-journey', 'e2e/keyboard-journey.mjs', '/'], // keyboard-only journey via the ⋯ menu, 44 px targets, 320 px / 200% reflow, both languages
   ['stop-route-back', 'e2e/stop-route-back.mjs', '/'], // #52: Stop → Route → Stop → Back → Back restores route and stop as left
   ['back-vs-close', 'e2e/back-vs-close.mjs', '/'], // #52: Back keeps history, ✕ / ⋯ 收藏站牌 clear it; system Back releases at the root
   ['back-restore', 'e2e/back-restore.mjs', '/'], // #52: camera, detent, card/list scroll and focus restored by Back
-  ['route-entry-exit', 'e2e/route-entry-exit.mjs', '/'], // #136: a #/route link with no stop of yours, Back out of it to the root; every route exit clears the route's map chrome
-  ['route-detents', 'e2e/route-detents.mjs', '/'], // #136: route sheet detents on phone, compact and landscape in both languages: content, pinned ETA honesty, drags, keys, 44 px targets
-  ['route-rows', 'e2e/route-rows.mjs', '/'], // #136: arrival-card entry; row select/expand, map-aware row camera; focus, reveal and scroll restore across detents and re-renders
-  ['route-camera', 'e2e/route-camera.mjs', '/'], // #137: padding follows the sheet and rotation; a pan holds the camera until recenter; long-route truncated/partial/whole-route states
-  ['route-map-sync', 'e2e/route-map-sync.mjs', '/'], // #137: route overlay matches the list; marker taps select and reveal rows (half, full, peek); off-route stop prompt
-  ['stop-bus-feed-recovery', 'e2e/stop-bus-feed-recovery.mjs', '/'], // #385: live bus feed fails, backs off and recovers on an open stop
+  ['route-entry-exit', 'e2e/route-entry-exit.mjs', '/'], // a #/route link with no stop of yours, Back out of it to the root; every route exit clears the route's map chrome
+  ['route-detents', 'e2e/route-detents.mjs', '/'], // route sheet detents on phone, compact and landscape in both languages: content, pinned ETA honesty, drags, keys, 44 px targets
+  ['route-rows', 'e2e/route-rows.mjs', '/'], // arrival-card entry; row select/expand, map-aware row camera; focus, reveal and scroll restore across detents and re-renders
+  ['route-camera', 'e2e/route-camera.mjs', '/'], // padding follows the sheet and rotation; a pan holds the camera until recenter; long-route truncated/partial/whole-route states
+  ['route-map-sync', 'e2e/route-map-sync.mjs', '/'], // route overlay matches the list; marker taps select and reveal rows (half, full, peek); off-route stop prompt
+  ['stop-bus-feed-recovery', 'e2e/stop-bus-feed-recovery.mjs', '/'], // live bus feed fails, backs off and recovers on an open stop
   ['replay', 'e2e/replay.mjs', '/'], // ?replay=&speed=: the page's clock is the session's at ×5; a stop's ETAs come from the session, labelled simulated, and change when it does
   ['data-failures', 'e2e/data-failures.mjs', '/'], // failed poll keeps rows + countdown, reconnect retries at once, late replies dropped, lost reply times out
   ['cold-start-no-data', 'e2e/cold-start-no-data.mjs', '/'], // no cache, seed or network: error panel, failed retry, retry loads the seed
-  ['cache-upgrade', 'e2e/cache-upgrade.mjs', '/'], // #140: old Chinese-only cache + feeds down → cache-migrated; feeds back → bilingual refresh, ids kept; offline relaunch from cache (feeds served locally)
+  ['cache-upgrade', 'e2e/cache-upgrade.mjs', '/'], // old Chinese-only cache + feeds down → cache-migrated; feeds back → bilingual refresh, ids kept; offline relaunch from cache (feeds served locally)
   ['route-arrivals', 'e2e/route-arrivals.mjs', '/'], // route sheet arrivals
   ['direction-switch', 'e2e/direction-switch.mjs', '/'], // direction switch keeps the matching stop
   ['stop-reveal', 'e2e/stop-reveal.mjs', '/'], // an off-screen stop reveals the map at the stop
@@ -78,15 +78,15 @@ const FLOWS = [
   ['smart-follow', 'e2e/smart-follow.mjs', '/'],
   ['low-power-ride', 'e2e/low-power-ride.mjs', '/'], // low-power follow: flat top-down ride, context loss, pinch, lost GPS, normal ride unchanged
   ['ride-reminder', 'e2e/ride-reminder.mjs', '/?fixture'],
-  ['ride-reminder-sequence', 'e2e/ride-reminder-sequence.mjs', '/?fixture'], // #390: alert path on the simulated runtime: start, stop sequence, End, Undo, one alert (shared scenario)
+  ['ride-reminder-sequence', 'e2e/ride-reminder-sequence.mjs', '/?fixture'], // alert path on the simulated runtime: start, stop sequence, End, Undo, one alert (shared scenario)
   ['route-branches', 'e2e/route-branches.mjs', '/'], // merged-branch tags and dashes; a loop square selects the later visit
-  ['route-fallbacks', 'e2e/route-fallbacks.mjs', '/'], // #137: route loading, absent route, ETA failure + retry, index refresh removing a direction or the route, offline reopen
+  ['route-fallbacks', 'e2e/route-fallbacks.mjs', '/'], // route loading, absent route, ETA failure + retry, index refresh removing a direction or the route, offline reopen
   ['label-stability', 'e2e/label-stability.mjs', '/'], // stop-view direction labels hold still through unchanged-scene refreshes
   ['source-scope', 'e2e/source-scope.mjs', '/'], // source scope in search, route, About and nearby, both languages
-  ['language-switch', 'e2e/language-switch.mjs', '/'], // #138: language switch from the menu and About, saved across reload, bilingual search, stop and route sheets
-  ['menu-experiments', 'e2e/menu-experiments.mjs', '/'], // #386: ⋯ menu keyboard, Experiments tabs and switches (saved), About version taps and language button
-  ['map-colours', 'e2e/map-colours.mjs', '/'], // #386: Map colours presets for the map and the stop view, applied, saved across reload
-  ['map-card-chooser', 'e2e/map-card-chooser.mjs', '/'], // #386: overlapping stops open the chooser card; ✕, a bare-map tap and a choice
+  ['language-switch', 'e2e/language-switch.mjs', '/'], // language switch from the menu and About, saved across reload, bilingual search, stop and route sheets
+  ['menu-experiments', 'e2e/menu-experiments.mjs', '/'], // ⋯ menu keyboard, Experiments tabs and switches (saved), About version taps and language button
+  ['map-colours', 'e2e/map-colours.mjs', '/'], // Map colours presets for the map and the stop view, applied, saved across reload
+  ['map-card-chooser', 'e2e/map-card-chooser.mjs', '/'], // overlapping stops open the chooser card; ✕, a bare-map tap and a choice
   ['launch-grid', 'e2e/launch-grid.mjs', '/'], // slow and warm launches, capped grid, and no grid after a camera move
   ['cjk-label-fonts', 'e2e/cjk-label-fonts.mjs', '/'], // Chinese map labels upright, in Traditional Chinese faces (live tiles)
   ['stop-source-retained', 'e2e/stop-source-retained.mjs', '/'], // stop selection/GPS/language and style recovery leave the stop catalog in place
@@ -95,16 +95,16 @@ const FLOWS = [
   ['bus-sources-idle', 'e2e/bus-sources-idle.mjs', '/'], // with the bus canvas on, the bus map sources load no tiles and get no data
   ['scene-paint-clock', 'e2e/scene-paint-clock.mjs', '/'], // stop open/close: scene-driven paint is drawn on the frame the app sets it
   ['heading-follow-ease', 'e2e/heading-follow-ease.mjs', '/'], // 3D follow: a compass turn is one map movement; a drag takes over
-  ['nearby-journey', 'e2e/nearby-journey.mjs', '/'], // #387: ◎ nearby with a fake device: ranking, centring, dot, nearest side, failure hints, launch fix
-  ['locate-fab', 'e2e/locate-fab.mjs', '/'], // #387: ◎ cycle free → centred → 3D → 2D with a fix and compass; ◎ in a route moves the map, stays in the route
+  ['nearby-journey', 'e2e/nearby-journey.mjs', '/'], // ◎ nearby with a fake device: ranking, centring, dot, nearest side, failure hints, launch fix
+  ['locate-fab', 'e2e/locate-fab.mjs', '/'], // ◎ cycle free → centred → 3D → 2D with a fix and compass; ◎ in a route moves the map, stays in the route
   ['failed-tile-retry', 'e2e/failed-tile-retry.mjs', '/'], // base tiles that failed to download come back with the network
   ['camera-settle', 'e2e/camera-settle.mjs', '/'], // stop labels and signals act once when the app's camera animation settles, not per frame
   ['empty-overlay-sources', 'e2e/empty-overlay-sources.mjs', '/'], // empty overlay sources load no tiles; a stop and a route still draw
-  ['tsdm-signal-heads', 'e2e/tsdm-signal-heads.mjs', '/?fixture'], // #376: TSDM heads drawn per approach from z15.5 (none below), chevrons at z18, realistic at z19, approach and junction cards, no page errors
+  ['tsdm-signal-heads', 'e2e/tsdm-signal-heads.mjs', '/?fixture'], // TSDM heads drawn per approach from z15.5 (none below), chevrons at z18, realistic at z19, approach and junction cards, no page errors
   ['marker-subpixel', 'e2e/marker-subpixel.mjs', '/'], // drawer movement preserves map framing until release
 ];
 /**
- * Flows that need data the public app repo leaves out (#543): there they are skipped and named, never counted as passing.
+ * Flows that need data the public app repo leaves out: there they are skipped and named, never counted as passing.
  * Paths are from app/. `public/map` is the full base style's sprite and fonts, which the public repo's stand-in style has none of.
  */
 const NEEDS = {
