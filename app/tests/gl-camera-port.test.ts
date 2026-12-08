@@ -13,7 +13,15 @@ function fakeMap() {
   let cam: Camera = { center: [121, 25], zoom: 15, pitch: 0, bearing: 0 };
   let running: { target: Partial<Camera>; eventData: Ev; easeId?: string } | null = null;
   const fire = (e: Ev) => [...listeners].forEach(l => l(e));
-  const land = (t: Partial<Camera>) => (cam = { ...cam, ...t, center: t.center ? [t.center[0], t.center[1]] : cam.center });
+  // MapLibre clamps the zoom and pitch to the map's limits.
+  const land = (t: Partial<Camera>) =>
+    (cam = {
+      ...cam,
+      ...t,
+      center: t.center ? [t.center[0], t.center[1]] : cam.center,
+      zoom: Math.min(19, t.zoom ?? cam.zoom),
+      pitch: Math.min(60, t.pitch ?? cam.pitch),
+    });
   const map: GlCameraMap = {
     jumpTo: (o, eventData) => {
       calls.push({ kind: 'jumpTo', options: o as Ev, eventData: eventData as Ev });
@@ -40,6 +48,10 @@ function fakeMap() {
     getZoom: () => cam.zoom,
     getPitch: () => cam.pitch,
     getBearing: () => cam.bearing,
+    getMinZoom: () => 0,
+    getMaxZoom: () => 19,
+    getMinPitch: () => 0,
+    getMaxPitch: () => 60,
   };
   function finish() {
     const r = running;
@@ -94,7 +106,7 @@ describe('GlCameraPort', () => {
     expect(calls[0]!.eventData?.originalEvent).toEqual({ type: 'compass' });
   });
 
-  it('outcomes: completed on the target, interrupted by a stop or another move, superseded by a chain; others’ moveends ignored', async () => {
+  it('outcomes: completed on the target, interrupted by a stop or another move; a chain’s links end with it; others’ moveends ignored', async () => {
     const { map, finish, gesture, listeners } = fakeMap();
     const port = new GlCameraPort(() => map);
     const jump = port.moveCamera({ source: 'selection', target: { zoom: 17 }, durationMs: null, byUser: false });
@@ -114,8 +126,30 @@ describe('GlCameraPort', () => {
     const h1 = port.moveCamera({ source: 'heading', target: { bearing: 10 }, durationMs: 150, chain: 'h', byUser: false });
     const h2 = port.moveCamera({ source: 'heading', target: { bearing: 20 }, durationMs: 150, chain: 'h', byUser: false });
     finish();
-    expect(await Promise.all([h1, h2])).toEqual(['superseded', 'completed']);
+    // One moveend for the whole chain: every link resolves with it (the director has already superseded the earlier ones).
+    expect(await Promise.all([h1, h2])).toEqual(['interrupted', 'completed']);
     expect(listeners.size).toBe(0); // no listener left behind
+  });
+
+  it('a zoom or pitch MapLibre clamps to its limit still completes; a centre within the route camera’s tolerance too', async () => {
+    const { map, finish } = fakeMap();
+    const port = new GlCameraPort(() => map);
+    const a = port.moveCamera({ source: 'recenter', target: { zoom: 22, pitch: 75, center: [121.5, 25] }, durationMs: 300, byUser: false });
+    finish();
+    expect(await a).toBe('completed');
+    const b = port.moveCamera({ source: 'heading', target: { bearing: 359.995 }, durationMs: null, byUser: false });
+    expect(await b).toBe('completed');
+  });
+
+  it('a move whose call throws is rejected and leaves no listener', async () => {
+    const { map, listeners } = fakeMap();
+    map.easeTo = () => {
+      throw new Error('style gone');
+    };
+    expect(await new GlCameraPort(() => map).moveCamera({ source: 'launch', target: { zoom: 15 }, durationMs: 900, byUser: false })).toBe(
+      'rejected',
+    );
+    expect(listeners.size).toBe(0);
   });
 
   it('no map yet: rejected, and stop does nothing', async () => {

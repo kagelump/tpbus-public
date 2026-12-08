@@ -1,7 +1,10 @@
 // The camera director (step 3.5b): the one place main.ts's own camera moves go through. A move is a `CameraIntent` that names the axes it
-// owns; the director keeps only those (the axes an intent does not own are left as the camera has them, not filled from a snapshot), decides
-// reduced motion, and hands one `CameraMove` to the map host's port (`CameraHostPort`): `ui/gl-camera-port.ts` over MapLibre,
+// owns; the director keeps only those (the axes an intent does not own are left as the camera has them, not filled from a snapshot), owns
+// supersession, and hands one `CameraMove` to the map host's port (`CameraHostPort`): `ui/gl-camera-port.ts` over MapLibre,
 // `NativeMapHost` over its camera driver. Pure: no DOM, no map SDK.
+//
+// Reduced motion is left to the backends, which already honour it with the requested duration: MapLibre zeroes a non-essential ease, and
+// both native renderers make a command instant under `RenderProfile.motion = 'reduced'`.
 //
 // Transitional (docs/architecture/map-presentation.md#cameradirector-one-writer-of-camera-commands): targets are axes only, with the
 // app's numeric pitch (`Camera`), not the contract's discrete tilt, so a move frames exactly as the direct call it replaced. The sheet's
@@ -53,7 +56,10 @@ export interface CameraMove {
 
 /** What a map host gives the director. Both hosts implement it: ui/gl-camera-port.ts (MapLibre) and NativeMapHost (its CameraDriver). */
 export interface CameraHostPort {
-  /** Run the move. Resolves once with how it ended, as well as the host can tell; never rejects. */
+  /**
+   * Run the move. Resolves with the move's own end, as well as the host can tell; never rejects. The port need not resolve a move that a
+   * later one replaced (a chain link carried on, a waiting target dropped): the director has already settled it as superseded.
+   */
   moveCamera(move: CameraMove): Promise<CameraOutcome>;
   /** End any camera animation where it is. */
   stopCamera(): void;
@@ -80,8 +86,6 @@ export function ownedTarget(owns: readonly CameraAxis[], target: Partial<Camera>
 export interface CameraDirectorDeps {
   /** The map host's port, or null before there is one (the request is rejected). */
   port(): CameraHostPort | null;
-  /** Whether the OS asks for reduced motion, read at each request (as MapLibre reads it). */
-  reduced(): boolean;
 }
 
 export class CameraDirector {
@@ -98,9 +102,7 @@ export class CameraDirector {
     const port = this.d.port();
     const target = ownedTarget(intent.owns, intent.target);
     if (!port || !target || !intent.owns.length) return Promise.resolve('rejected');
-    // Reduced motion: an ease runs at once. Still an ease, not a jump: the renderers already did this themselves (MapLibre zeroes a
-    // non-essential ease, both native renderers make a command instant), so each host makes the same call as before.
-    const durationMs = intent.animation === 'instant' ? null : this.d.reduced() ? 0 : Math.max(0, intent.durationMs);
+    const durationMs = intent.animation === 'instant' ? null : Math.max(0, intent.durationMs);
     const move: CameraMove = {
       source: intent.source,
       target,

@@ -7,6 +7,7 @@
 // person's own (`byUser`, the compass on a route), which carries `{ type: <source> }` as the compass always did. The port does not set
 // MapAdapter's `applying` and does not call `appCamera.moved()`: neither did the direct calls, so a jump's `moveend` still reaches
 // `onFreeMove`/`onStopMove` as the app's own move, as before.
+import { angleDelta } from '../core/heading';
 import type { Camera } from '../core/scene';
 import type { CameraHostPort, CameraMove, CameraOutcome } from '../presentation/camera-director';
 
@@ -27,57 +28,58 @@ export interface GlCameraMap {
   getZoom(): number;
   getPitch(): number;
   getBearing(): number;
+  /** MapLibre's limits, which it clamps a move to (outside `AppMap`'s members, so optional: without them nothing is clamped). */
+  getMinZoom?(): number;
+  getMaxZoom?(): number;
+  getMinPitch?(): number;
+  getMaxPitch?(): number;
 }
 
 const linear = (t: number) => t;
+const clamp = (v: number, lo = -Infinity, hi = Infinity) => Math.min(hi, Math.max(lo, v));
+/** How near the target counts as on it: the route camera's own sameness (features/route/camera.ts `sameCameraValue`) for the centre. */
+const CENTER_EPS_DEG = 2e-4,
+  ZOOM_EPS = 1e-3,
+  ANGLE_EPS_DEG = 0.01;
 
-/** Whether the camera stands on the move's target (within float noise; bearings compared round the circle). */
+/** Whether the camera stands on the move's target, an axis MapLibre clamps (zoom, pitch limits) compared at its limit. */
 function reached(map: GlCameraMap, t: Partial<Camera>): boolean {
   if (t.center) {
     const c = map.getCenter();
-    if (Math.abs(c.lng - t.center[0]) > 1e-7 || Math.abs(c.lat - t.center[1]) > 1e-7) return false;
+    if (Math.abs(c.lng - t.center[0]) > CENTER_EPS_DEG || Math.abs(c.lat - t.center[1]) > CENTER_EPS_DEG) return false;
   }
-  if (t.zoom !== undefined && Math.abs(map.getZoom() - t.zoom) > 1e-6) return false;
-  if (t.pitch !== undefined && Math.abs(map.getPitch() - t.pitch) > 1e-6) return false;
-  if (t.bearing !== undefined && Math.abs(((((map.getBearing() - t.bearing) % 360) + 540) % 360) - 180) > 1e-6) return false;
+  if (t.zoom !== undefined && Math.abs(map.getZoom() - clamp(t.zoom, map.getMinZoom?.(), map.getMaxZoom?.())) > ZOOM_EPS) return false;
+  if (t.pitch !== undefined && Math.abs(map.getPitch() - clamp(t.pitch, map.getMinPitch?.(), map.getMaxPitch?.())) > ANGLE_EPS_DEG)
+    return false;
+  if (t.bearing !== undefined && Math.abs(angleDelta(t.bearing, map.getBearing())) > ANGLE_EPS_DEG) return false;
   return true;
 }
 
 export class GlCameraPort implements CameraHostPort {
   private seq = 0;
-  /** The move whose `moveend` has not come yet. */
-  private pending: { done: boolean; end: (o: CameraOutcome) => void } | null = null;
 
   /** `map`: the adapter's MapLibre map, or undefined before it is built (a move is then rejected). */
   constructor(private readonly map: () => GlCameraMap | undefined) {}
 
   /**
-   * The outcome, as well as GL can tell: the move's own `moveend` (MapLibre fires it at the end, and when the move is interrupted by a
-   * gesture, `stop` or another move) is `completed` when the camera stands on the target, else `interrupted` (a zoom MapLibre clamped
-   * reads as interrupted too). A move a chained ease carries on, whose `moveend` never comes, is `superseded`.
+   * The move's own end, and nothing else: its `moveend` (MapLibre fires it at the end, and when a gesture, `stop` or another move
+   * interrupts it) is `completed` when the camera stands on the target, else `interrupted`. The links of a chain share one tag, since
+   * MapLibre fires one `moveend` for the whole chain: each resolves with it. Supersession is the director's.
    */
   moveCamera(m: CameraMove): Promise<CameraOutcome> {
     const map = this.map();
     if (!map) return Promise.resolve('rejected');
-    const id = `app-${++this.seq}`;
-    const eventData: MoveEvent = m.byUser ? { originalEvent: { type: m.source }, [CAMERA_MOVE_TAG]: id } : { [CAMERA_MOVE_TAG]: id };
-    const before = this.pending;
+    const tag = m.chain ? `chain:${m.chain}` : `move:${++this.seq}`;
+    const eventData: MoveEvent = m.byUser ? { originalEvent: { type: m.source }, [CAMERA_MOVE_TAG]: tag } : { [CAMERA_MOVE_TAG]: tag };
     return new Promise<CameraOutcome>(resolve => {
-      const entry = {
-        done: false,
-        end: (o: CameraOutcome) => {
-          if (entry.done) return;
-          entry.done = true;
-          map.off('moveend', onEnd);
-          if (this.pending === entry) this.pending = null;
-          resolve(o);
-        },
+      const end = (o: CameraOutcome) => {
+        map.off('moveend', onEnd);
+        resolve(o);
       };
       // Listening before the call: a jump, or a 0 ms ease, fires its moveend inside it.
       const onEnd: Listener = e => {
-        if (e?.[CAMERA_MOVE_TAG] === id) entry.end(reached(map, m.target) ? 'completed' : 'interrupted');
+        if (e?.[CAMERA_MOVE_TAG] === tag) end(reached(map, m.target) ? 'completed' : 'interrupted');
       };
-      this.pending = entry;
       map.on('moveend', onEnd);
       try {
         if (m.durationMs === null) map.jumpTo(m.target, eventData);
@@ -92,11 +94,8 @@ export class GlCameraPort implements CameraHostPort {
             eventData,
           );
       } catch {
-        entry.end('rejected');
+        end('rejected');
       }
-      // The move before this one either ended inside the call (its moveend came first) or is carried on by it (a chain): its moveend
-      // will not come.
-      before?.end('superseded');
     });
   }
 

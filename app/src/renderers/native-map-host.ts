@@ -941,6 +941,7 @@ export class NativeMapHost implements MapHost, CameraHostPort {
     this.buses.detach();
     this.signals.dispose();
     this.viewportObserver?.dispose();
+    this.cam.dispose();
     await this.presenter?.dispose();
   }
 

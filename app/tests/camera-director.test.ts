@@ -1,4 +1,4 @@
-// The camera director (presentation/camera-director.ts, step 3.5b) through a fake port: owned axes only, reduced motion, chains, outcomes.
+// The camera director (presentation/camera-director.ts, step 3.5b) through a fake port: owned axes only, durations as asked (reduced motion is the backends'), chains, outcomes.
 import { describe, expect, it } from 'vitest';
 import {
   CameraDirector,
@@ -10,11 +10,10 @@ import {
   type CameraOutcome,
 } from '../src/presentation/camera-director';
 
-function setup(o: { reduced?: boolean; port?: boolean } = {}) {
+function setup(o: { port?: boolean } = {}) {
   const moves: CameraMove[] = [];
   const ends: ((x: CameraOutcome) => void)[] = [];
   let stops = 0;
-  let reduced = o.reduced ?? false;
   const port: CameraHostPort = {
     moveCamera: m => {
       moves.push(m);
@@ -22,13 +21,12 @@ function setup(o: { reduced?: boolean; port?: boolean } = {}) {
     },
     stopCamera: () => void stops++,
   };
-  const director = new CameraDirector({ port: () => (o.port === false ? null : port), reduced: () => reduced });
+  const director = new CameraDirector({ port: () => (o.port === false ? null : port) });
   return {
     director,
     moves,
     ends,
     stops: () => stops,
-    setReduced: (v: boolean) => (reduced = v),
   };
 }
 
@@ -69,13 +67,11 @@ describe('CameraDirector', () => {
     ]);
   });
 
-  it('reduced motion: an ease runs at once and is still an ease; an instant move is unchanged', () => {
-    const { director, moves, setReduced } = setup({ reduced: true });
+  it('sends the requested duration: reduced motion is left to the backends, which already honour it', () => {
+    const { director, moves } = setup();
     void director.request(ease());
-    void director.request({ ...ease(), animation: 'instant' } as CameraIntent);
-    setReduced(false); // read at each request, as MapLibre reads it
-    void director.request(ease());
-    expect(moves.map(m => m.durationMs)).toEqual([0, null, 700]);
+    void director.request(ease({ durationMs: -5 } as Partial<CameraIntent>));
+    expect(moves.map(m => m.durationMs)).toEqual([700, 0]);
   });
 
   it('passes a chain, the easing and the person’s own moves on; every other move is the app’s', () => {
@@ -153,12 +149,10 @@ describe('CameraDirector', () => {
         },
         stopCamera: () => {},
       }),
-      reduced: () => false,
     });
     expect(await throwing.request(ease())).toBe('rejected');
     const failing = new CameraDirector({
       port: () => ({ moveCamera: () => Promise.reject(new Error('lost')), stopCamera: () => {} }),
-      reduced: () => false,
     });
     expect(await failing.request(ease())).toBe('rejected');
   });

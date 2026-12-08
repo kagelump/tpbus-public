@@ -257,7 +257,6 @@ const data = new DataClient(),
   /** main.ts's own camera moves (step 3.5b): intents through the host's camera port, never `adapter.map.jumpTo/easeTo/stop` (lint). */
   cameraDirector = new CameraDirector({
     port: () => cameraPort,
-    reduced: () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches,
   }),
   /** The sheets' geometry (shell/layout, steps 1.7a–1.7c): one copy, which screens configure and the controller frames with, and the
    *  free map's visible band. The DOM is measured here. */

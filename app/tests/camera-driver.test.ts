@@ -1,17 +1,20 @@
 // The camera half of the native map host (renderer-host/camera-driver.ts) through its deps: a fake presenter that records commands.
 import { describe, expect, it } from 'vitest';
 import { CameraDriver, type CameraPresenter } from '../src/renderer-host/camera-driver';
-import type { CameraAxes, Insets } from '../src/renderer-api';
+import type { CameraAxes, CameraOutcome, Insets } from '../src/renderer-api';
 import type { Camera, SceneFrame } from '../src/core/scene';
 
 function setup() {
   const sent: string[] = [];
   let seq = 0;
   let current: CameraAxes = { center: [121.5, 25], zoom: 15, bearingDeg: 0, tilt: 'flat' };
+  /** A renderer that reports each command's end inside the send (the bridge answering synchronously). */
+  let inside: CameraOutcome | null = null;
   const presenter = {
     moveCamera: (axes: Partial<CameraAxes>, o: { source: string; durationMs?: number; framingInsets?: Insets }) => {
       const id = `m${++seq}`;
       sent.push(`${id} move z=${axes.zoom} ${o.source} ${o.durationMs ?? '-'}ms top=${o.framingInsets?.top}`);
+      if (inside) cam.commandEnded(id, inside);
       return id;
     },
     fitCamera: () => {
@@ -42,6 +45,7 @@ function setup() {
     insetLog,
     setCurrent: (c: CameraAxes) => (current = c),
     tick: (ms: number) => (now += ms),
+    endInside: (o: CameraOutcome) => (inside = o),
   };
 }
 
@@ -148,21 +152,65 @@ describe('CameraDriver', () => {
     expect(await lost).toBe('interrupted');
   });
 
-  it('a chained ease reports its own end; a waiting target replaced before it was sent is superseded', () => {
+  it('a chained ease reports its own end; a waiting target replaced by a later one is dropped', () => {
     const { cam, sent } = setup();
     const outcomes: string[] = [];
     const turn = (b: number) => cam.easeChained('h', { bearing: b }, 150, o => outcomes.push(`${b}:${o}`));
     turn(10);
     turn(20);
     turn(30);
-    expect(outcomes).toEqual(['20:superseded']);
     cam.commandEnded('m1');
-    expect(sent).toHaveLength(2); // 30 sent once 10 ended
+    expect(sent).toHaveLength(2); // 30 sent once 10 ended; 20 never
     cam.commandEnded('m2');
-    expect(outcomes).toEqual(['20:superseded', '10:completed', '30:completed']);
+    expect(outcomes).toEqual(['10:completed', '30:completed']);
     turn(40);
     turn(50);
     cam.rendererReplaced();
-    expect(outcomes.slice(3)).toEqual(['50:interrupted', '40:interrupted']);
+    expect(outcomes.slice(2)).toEqual(['50:interrupted', '40:interrupted']);
+  });
+
+  it('stopCamera ends a chain: the waiting target is never sent, as MapLibre’s stop ends an easeId chain', () => {
+    const { cam, sent } = setup();
+    const outcomes: string[] = [];
+    const turn = (b: number) => cam.easeChained('h', { bearing: b }, 150, o => outcomes.push(`${b}:${o}`));
+    turn(10);
+    turn(20);
+    cam.stopCamera();
+    expect(outcomes).toEqual(['20:interrupted']);
+    cam.commandEnded('m1', 'interrupted');
+    expect(sent).toEqual(['m1 move z=15 selection 150ms top=0', 'cancel']);
+    expect(outcomes).toEqual(['20:interrupted', '10:interrupted']);
+    turn(30); // a new chain starts at once
+    expect(sent.at(-1)).toBe('m2 move z=15 selection 150ms top=0');
+  });
+
+  it('a chain link interrupted by a gesture (or rejected) ends the chain: its waiting target is not sent', () => {
+    const { cam, sent } = setup();
+    const outcomes: string[] = [];
+    cam.easeChained('h', { bearing: 10 }, 150, o => outcomes.push(`10:${o}`));
+    cam.easeChained('h', { bearing: 20 }, 150, o => outcomes.push(`20:${o}`));
+    cam.commandEnded('m1', 'interrupted');
+    expect(sent).toHaveLength(1);
+    expect(outcomes).toEqual(['10:interrupted', '20:interrupted']);
+  });
+
+  it('an end the renderer reports inside the send is kept for whenEnded and for a chain; ends nobody waits for do not pile up', async () => {
+    const { cam, sent, endInside } = setup();
+    endInside('completed');
+    expect(await cam.whenEnded(cam.jumpTo({ zoom: 17 }))).toBe('completed');
+    const outcomes: string[] = [];
+    cam.easeChained('h', { bearing: 10 }, 150, o => outcomes.push(`10:${o}`));
+    expect(outcomes).toEqual(['10:completed']);
+    cam.easeChained('h', { bearing: 20 }, 150, o => outcomes.push(`20:${o}`)); // the chain ended: sent at once
+    expect(sent).toHaveLength(3);
+    for (let i = 0; i < 50; i++) cam.apply(frame(10 + i / 10)); // scene frames' ends, nobody waiting
+    expect((cam as unknown as { unclaimedEnds: Map<string, unknown> }).unclaimedEnds.size).toBeLessThanOrEqual(8);
+  });
+
+  it('dispose ends every command still waiting', async () => {
+    const { cam } = setup();
+    const lost = cam.whenEnded(cam.easeTo({ zoom: 15 }, 300));
+    cam.dispose();
+    expect(await lost).toBe('interrupted');
   });
 });
