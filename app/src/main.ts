@@ -1458,7 +1458,7 @@ async function boot() {
     }
     updateRouteCaption(ctl.p);
   });
-  mapIntent.writeViewport({ topPadding: topBarPx() });
+  mapIntent.writeViewport({ topPadding: layoutModel.framing({ kind: 'map' }).top });
   layout();
   const tIdle = nowMs();
   // The base source gets a short grace before reveal. The stop data loads in parallel.
@@ -1595,8 +1595,8 @@ function layout() {
   // geometry and camera still have to follow a real rotation/resize.
   if (document.activeElement === $('q') && router.mounted !== 'route') return;
   // Every screen but the route sizes the controller for the stop sheet here, as it always did.
-  const sheet = layoutModel.configureSheet(router.mounted === 'route' ? 'route' : 'stop');
-  if (adapter.map && router.mounted !== 'route') mapIntent.writeViewport({ topPadding: sheet.topPx });
+  layoutModel.configureSheet(router.mounted === 'route' ? 'route' : 'stop');
+  if (adapter.map && router.mounted !== 'route') mapIntent.writeViewport({ topPadding: layoutModel.framing({ kind: 'map' }).top });
   applyRouteMapPadding();
   follow.layoutChanged();
   ctl.schedule();
@@ -2281,7 +2281,8 @@ function applyMapFrame(frame: MapFrame, reason: 'navigate' | 'back' | 'close' | 
   updateCompass();
   mapIntent.writeRoute({ overlay: null });
   ctl.exitStop();
-  mapIntent.writeViewport({ topPadding: layoutModel.configureSheet('free').topPx });
+  layoutModel.configureSheet('free');
+  mapIntent.writeViewport({ topPadding: layoutModel.framing({ kind: 'map' }).top });
   ctl.free = { ...frame.camera };
   router.mount('map');
   startBuses(null);
@@ -2326,7 +2327,8 @@ function applySearchFrame(frame: SearchFrame, reason: 'navigate' | 'back' | 'clo
   updateCompass();
   mapIntent.writeRoute({ overlay: null });
   ctl.exitStop();
-  mapIntent.writeViewport({ topPadding: layoutModel.configureSheet('free').topPx });
+  layoutModel.configureSheet('free');
+  mapIntent.writeViewport({ topPadding: layoutModel.framing({ kind: 'map' }).top });
   ctl.free = { ...frame.camera };
   router.mount('search');
   startBuses(null);
@@ -3292,19 +3294,9 @@ function routeMapPadding(): { top: number; left: number; right: number; bottomEx
 function routeViewportKey(): string {
   return `${innerWidth}x${innerHeight}:${routeSideLandscape() ? 'side' : 'sheet'}:${Math.round(routeMapPadding().top)}`;
 }
-/** Apply that exact band to MapLibre; the controller adds the live drawer height at the current drag position. */
+/** Apply the route band (shell/layout's `routeBand`) to the map; the controller adds the live drawer height at the current drag position. */
 function applyRouteMapPadding() {
-  if (router.mounted !== 'route') {
-    ctl.setRoutePadding(null);
-    return;
-  }
-  const used = routeMapPadding();
-  if (routeSideLandscape()) {
-    // The right sheet owns the right column; keep 24 px inside the usable map column edge too.
-    ctl.setRoutePadding({ top: used.top, left: used.left, right: innerWidth - routeSideSheetLeft() + used.right, bottomBase: HANDLE_PX });
-  } else {
-    ctl.setRoutePadding({ top: used.top, left: used.left, right: used.right, bottomExtra: used.bottomExtra });
-  }
+  ctl.setRoutePadding(router.mounted === 'route' ? layoutModel.routeBand() : null);
 }
 function routeRouteSizes(): { peek: number; main: number; full: number } {
   return { peek: routePeekPx(), main: routeSheetPx(), full: routeFullPx() };

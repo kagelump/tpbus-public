@@ -7,14 +7,19 @@
 // pull with `state.get()` where they read before, and the sheet's height stays derived from the controller's position on read.
 //
 // Since 1.7c it also gives the free map's visible band (`homeBand`: the top bar and the zero-state sheet's visible height), which the
-// pan handler hands to core's `visibleCentre`; the camera stays out of this module. Not here (recorded in the migration plan): framing
-// insets and exclusion rects, which move with their readers in Phase 2. The DOM is measured by main.ts, through `LayoutEnv`: this
-// module reads nothing itself.
+// pan handler hands to core's `visibleCentre`; the camera stays out of this module. Since 3.5a it gives the framing insets: `framing`
+// (core/framing, pure, re-exported here) for each mode, from the stored sheet geometry and the route band (`routeBand`), which the
+// controller frames each scene with; `Layout.framing` builds the inputs from the measurements, for the free map's top padding and the
+// route screen's band. Not here yet (recorded in the migration plan): the exclusion rects. The DOM is measured by main.ts, through
+// `LayoutEnv`: this module reads nothing itself.
 
 import { INITIAL_SHEET, type SheetGeometry } from '../core/drawer';
+import { framing, mapFraming, type FramingInsets, type FramingMode, type RouteBand } from '../core/framing';
+import { HANDLE_PX } from '../core/scene';
 import { store, type ReadStore } from '../core/store';
 
 export { INITIAL_SHEET, type SheetGeometry };
+export { framing, mapFraming, type FramingGeometry, type FramingInsets, type FramingMode, type RouteBand } from '../core/framing';
 
 /** The viewport in CSS px. */
 export interface Viewport {
@@ -84,6 +89,16 @@ export function routePeekPx(vp: Viewport, tabsPaddingBottom: number): number {
 export const routeControlsTopPx = (safeTop: number, searchBarBottom: number) => Math.max(64 + safeTop, searchBarBottom + 6);
 /** The band the route map reserves for its controls and the live sheet. */
 export const routeMapPadding = (controlsTop: number) => ({ top: controlsTop + 48, left: 24, right: 24, bottomExtra: 24 });
+/**
+ * The route map's band as the controller frames it: the controls' padding, and in short landscape the side sheet's column on the right
+ * (24 px inside the usable map column's edge too) over the handle; else the live sheet below, plus `bottomExtra`.
+ */
+export function routeBand(vp: Viewport, controlsTop: number): RouteBand {
+  const used = routeMapPadding(controlsTop);
+  if (routeSideLandscape(vp))
+    return { top: used.top, left: used.left, right: vp.w - routeSideSheetLeft(vp) + used.right, bottomBase: HANDLE_PX };
+  return { top: used.top, left: used.left, right: used.right, bottomExtra: used.bottomExtra };
+}
 export function routeFullPx(vp: Viewport, journeyBottom: number, topBar: number, controlsTop: number): number {
   // Leave map controls above the full sheet in portrait. The short-landscape map has its own column.
   const topGap = routeSideLandscape(vp) ? 64 : Math.max(topBar + (vp.w < 260 && vp.h <= 420 ? 40 : 52), controlsTop + 48);
@@ -245,6 +260,19 @@ export class Layout {
   }
   routeMapPadding(): { top: number; left: number; right: number; bottomExtra: number } {
     return routeMapPadding(this.routeControlsTopPx());
+  }
+  /** The route screen's band, measured now (the controller stores it when the route screen lays out). */
+  routeBand(): RouteBand {
+    return routeBand(this.env.viewport(), this.routeControlsTopPx());
+  }
+  /**
+   * The insets for `mode`, measured now. The free map's top is the top bar as measured (the stored geometry's top is the last sheet's,
+   * or the initial one before any screen configured it); the other modes take the stored geometry and the route band measured now. The
+   * controller frames each scene with `framing` over its own stored band and geometry, which this equals between layouts.
+   */
+  framing(mode: FramingMode): FramingInsets {
+    if (mode.kind === 'map') return mapFraming(this.topBarPx());
+    return framing(mode, { sheet: this.sheet, route: mode.kind === 'stop' ? null : this.routeBand() });
   }
   routeFullPx(): number {
     const bottom = this.env.searchBarBottomPx();

@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { HANDLE_PX } from '../src/core/scene';
+import { drawerHeight } from '../src/core/drawer';
+import { HANDLE_PX, sceneAt, type SceneFrame } from '../src/core/scene';
 import { geometryCell, SceneController, type SheetGeometryCell } from '../src/ui/controller';
 import type { MapAdapter } from '../src/ui/map-adapter';
 import {
+  framing,
   homeBand,
+  mapFraming,
+  routeBand,
   INITIAL_SHEET,
   Layout,
   routeControlsTopPx,
@@ -247,5 +251,162 @@ describe('Layout', () => {
     });
     layout.homeBand();
     expect(read).toEqual(['bar', 'home']);
+  });
+});
+
+// ---- framing insets (step 3.5a): one function for every mode, equal to the code paths that computed them before.
+
+/** The insets as they were computed before 3.5a, verbatim but for the measurements passed in. */
+const legacyFraming = {
+  /** MapAdapter.setTopPadding. */
+  map: (top: number) => ({ top, bottom: HANDLE_PX, left: 0, right: 0 }),
+  /** The controller's stop frame: sceneAt's paddings. */
+  stop: (p: number, g: SheetGeometry) => {
+    const f = sceneAt(p, g.sheetPx, [121.5, 25.03], null, g.topPx, g.peekPx, g.padRight);
+    return { top: f.paddingTop, bottom: f.paddingBottom, left: f.paddingLeft, right: f.paddingRight };
+  },
+  /** main.ts's applyRouteMapPadding (innerWidth is the viewport's width). */
+  routePad: (vp: Viewport, controlsTop: number) => {
+    const used = routeMapPadding(controlsTop);
+    if (legacy.routeSideLandscape(vp.w, vp.h))
+      return { top: used.top, left: used.left, right: vp.w - Math.round(vp.w * 0.38) + used.right, bottomBase: HANDLE_PX };
+    return { top: used.top, left: used.left, right: used.right, bottomExtra: used.bottomExtra };
+  },
+  /** The controller's route frame, with the ride's band top when following. */
+  route: (
+    p: number,
+    g: SheetGeometry,
+    pad: { top: number; left: number; right: number; bottomExtra?: number; bottomBase?: number | null },
+    ride: { top: (bottom: number) => number } | null,
+  ) => {
+    const bottom = pad.bottomBase ?? drawerHeight(p, { peek: g.peekPx, main: g.sheetPx, full: g.fullPx }) + (pad.bottomExtra ?? 0);
+    return { top: ride ? ride.top(bottom) : pad.top, bottom, left: pad.left, right: pad.right };
+  },
+};
+const DETENTS = [-1, -0.6, -0.3, 0, 0.4, 1];
+
+describe('framing (step 3.5a)', () => {
+  it('equals the old code paths for every mode, detent, viewport (portrait and landscape) and measurement', () => {
+    let rows = 0;
+    for (const vp of VIEWPORTS)
+      for (const m of MEASURES) {
+        const meas = { vp, safeTop: m.safeTop, searchBarBottom: m.bar, journeyBottom: m.jb, tabsPaddingBottom: m.tabsPad };
+        const stop = sheetGeometry('stop', meas),
+          routeSheet = sheetGeometry('route', meas),
+          controls = routeControlsTopPx(m.safeTop, m.bar);
+        const band = routeBand(vp, controls);
+        expect(band, `${vp.w}x${vp.h}`).toEqual(legacyFraming.routePad(vp, controls));
+        const top = topBarPx(m.bar);
+        expect(framing({ kind: 'map' }, { sheet: { ...stop, topPx: top }, route: null })).toEqual(legacyFraming.map(top));
+        expect(mapFraming(top)).toEqual(legacyFraming.map(top));
+        for (const p of DETENTS) {
+          const at = `${vp.w}x${vp.h} ${JSON.stringify(m)} p=${p}`;
+          expect(framing({ kind: 'stop', detent: p }, { sheet: stop, route: null }), at).toEqual(legacyFraming.stop(p, stop));
+          const padded = { ...stop, padRight: 40 }; // a right pad: the handle below (no screen sets one today)
+          expect(framing({ kind: 'stop', detent: p }, { sheet: padded, route: null }), at).toEqual(legacyFraming.stop(p, padded));
+          expect(framing({ kind: 'route', detent: p }, { sheet: routeSheet, route: band }), at).toEqual(
+            legacyFraming.route(p, routeSheet, band, null),
+          );
+          const rideTop = 200 + p * 10;
+          expect(framing({ kind: 'ride', detent: p, rideTop }, { sheet: routeSheet, route: band }), at).toEqual(
+            legacyFraming.route(p, routeSheet, band, { top: () => rideTop }),
+          );
+          rows += 4;
+        }
+      }
+    expect(rows).toBe(VIEWPORTS.length * MEASURES.length * DETENTS.length * 4);
+  });
+
+  it('frames the side sheet over the handle and the portrait sheet above the live drawer', () => {
+    const side = routeBand({ w: 844, h: 390 }, 111);
+    expect(side).toEqual({ top: 159, left: 24, right: 844 - 321 + 24, bottomBase: HANDLE_PX });
+    const sheet = { topPx: 159, padRight: 0, fullPx: 611, sheetPx: 390, peekPx: 182 };
+    expect(framing({ kind: 'route', detent: 0 }, { sheet, route: side }).bottom).toBe(HANDLE_PX); // any detent
+    const portrait = routeBand({ w: 390, h: 780 }, 111);
+    expect(framing({ kind: 'route', detent: 0 }, { sheet, route: portrait }).bottom).toBe(390 + 24);
+    expect(framing({ kind: 'route', detent: 1 }, { sheet, route: portrait }).bottom).toBe(182 + 24);
+    expect(framing({ kind: 'route', detent: -1 }, { sheet, route: portrait }).bottom).toBe(611 + 24);
+    expect(framing({ kind: 'stop', detent: -1 }, { sheet, route: null }).bottom).toBe(390); // a full stop sheet frames as main
+  });
+
+  it('Layout.framing measures the free map top and the route band now', () => {
+    const env: LayoutEnv = {
+      viewport: () => ({ w: 844, h: 390 }),
+      safeTopPx: () => 47,
+      searchBarBottomPx: () => 105,
+      journeyBottomPx: () => 0,
+      tabsPaddingBottomPx: () => 42,
+      homeSheetPx: () => 0,
+    };
+    const layout = new Layout(env);
+    layout.measure();
+    expect(layout.framing({ kind: 'map' })).toEqual(legacyFraming.map(117)); // the top bar, before any sheet was configured
+    expect(layout.routeBand()).toEqual(legacyFraming.routePad({ w: 844, h: 390 }, layout.routeControlsTopPx()));
+    layout.configureSheet('route');
+    expect(layout.framing({ kind: 'route', detent: 0 })).toEqual(legacyFraming.route(0, layout.sheet, layout.routeBand(), null));
+    layout.configureSheet('stop', 99);
+    expect(layout.framing({ kind: 'stop', detent: 0.4 })).toEqual(legacyFraming.stop(0.4, layout.sheet));
+  });
+});
+
+describe('SceneController frames with framing (step 3.5a)', () => {
+  afterEach(() => void vi.unstubAllGlobals());
+  function controller() {
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    vi.stubGlobal('requestAnimationFrame', () => 0);
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    const applied: SceneFrame[] = [];
+    const adapter = {
+      apply: (f: SceneFrame) => void applied.push(f),
+      setInteractive() {},
+      setRouteMode() {},
+      setMarchPaused() {},
+    } as unknown as MapAdapter;
+    const ctl = new SceneController(adapter);
+    ctl.hasPlace = true;
+    const last = () => {
+      const f = applied[applied.length - 1]!;
+      return { top: f.paddingTop, bottom: f.paddingBottom, left: f.paddingLeft, right: f.paddingRight };
+    };
+    return { ctl, applied, last };
+  }
+  const STOP: SheetGeometry = { topPx: 117, padRight: 0, fullPx: 780, sheetPx: 468, peekPx: 182 };
+  const ROUTE: SheetGeometry = { topPx: 159, padRight: 0, fullPx: 611, sheetPx: 390, peekPx: 182 };
+
+  it('the stop, route, ride and free-map frames carry the old insets at each detent', () => {
+    for (const vp of [
+      { w: 390, h: 780 },
+      { w: 844, h: 390 },
+    ]) {
+      const { ctl, applied, last } = controller();
+      Object.assign(ctl, STOP);
+      for (const p of [1, 0, -1]) {
+        ctl.setP(p);
+        ctl.render();
+        expect(last(), `stop ${p}`).toEqual(legacyFraming.stop(p, STOP));
+      }
+      const band = routeBand(vp, 111);
+      Object.assign(ctl, ROUTE);
+      ctl.setRoutePadding(band);
+      for (const p of [1, 0, -1]) {
+        ctl.setP(p);
+        ctl.render();
+        expect(last(), `route ${vp.w} ${p}`).toEqual(legacyFraming.route(p, ROUTE, band, null));
+        expect(applied[applied.length - 1]!.channels).toMatchObject({ stylized: 0, markers: 0.65 });
+      }
+      let bandTop = 230;
+      ctl.ride = { top: () => bandTop };
+      for (const p of [1, 0]) {
+        ctl.setP(p);
+        bandTop += 5; // it eases during the entry flight: read each frame
+        ctl.render();
+        expect(last(), `ride ${vp.w} ${p}`).toEqual(legacyFraming.route(p, ROUTE, band, { top: () => bandTop }));
+      }
+      ctl.ride = null;
+      ctl.setRoutePadding(null);
+      Object.assign(ctl, STOP);
+      ctl.showFreeMap({ center: [121.5, 25.04], zoom: 15, pitch: 0, bearing: 0 });
+      expect(last()).toEqual(legacyFraming.map(STOP.topPx));
+    }
   });
 });
