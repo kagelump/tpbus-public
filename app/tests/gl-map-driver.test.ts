@@ -166,14 +166,38 @@ describe('MapLibreDriver: interaction', () => {
     expect(handlers.dragRotate.enabled).toBe(false);
     expect(handlers.touchZoomRotate.rotation).toBe(false);
     driver.setInteractive(false);
+    driver.setInteractive(true); // the ride narrows what the policy turns back on: about the centre, no rotation
+    expect(handlers.scrollZoom.options).toEqual({ around: 'center' });
+    expect(handlers.dragRotate.enabled).toBe(false);
+    expect(handlers.touchZoomRotate.rotation).toBe(false);
+    driver.setInteractive(false);
     driver.setRideGestures(false);
     expect(handlers.scrollZoom.enabled).toBe(false);
     expect(handlers.dragRotate.enabled).toBe(false);
-    expect(handlers.touchZoomRotate.rotation).toBe(true);
     driver.setInteractive(true);
-    driver.setRideGestures(false);
     expect(handlers.scrollZoom.options).toBeUndefined();
     expect(handlers.dragRotate.enabled).toBe(true);
+    expect(handlers.touchZoomRotate.rotation).toBe(true);
+  });
+
+  it('one state for both ways of setting it: a policy, interactivity, the route view’s tilt and the ride agree', () => {
+    const { driver, handlers } = make();
+    driver.setInteraction({ pan: true, zoom: false, rotate: false, pitch: false, doubleTapZoom: false });
+    expect(driver.interactive).toBe(true);
+    expect([handlers.dragPan.enabled, handlers.scrollZoom.enabled, handlers.dragRotate.enabled]).toEqual([true, false, false]);
+    driver.setInteractive(false);
+    driver.setInteractive(true); // all on again, zoom included
+    expect([handlers.scrollZoom.enabled, handlers.dragRotate.enabled, handlers.touchPitch.enabled]).toEqual([true, true, true]);
+    driver.setRideGestures(true);
+    driver.allowTouchPitch(false);
+    driver.setInteraction({ pan: true, zoom: true, rotate: true, pitch: true, doubleTapZoom: true });
+    expect(handlers.touchZoomRotate.options).toEqual({ around: 'center' }); // the ride survives a new policy
+    expect([handlers.dragRotate.enabled, handlers.touchZoomRotate.rotation, handlers.touchPitch.enabled]).toEqual([false, false, false]);
+    expect(driver.gestureState()).toEqual({
+      policy: { pan: true, zoom: true, rotate: true, pitch: true, doubleTapZoom: true },
+      touchPitch: false,
+      ride: true,
+    });
   });
 
   it('the contract’s interaction policy as handlers, every handler set each time', () => {
@@ -307,13 +331,22 @@ describe('MapLibreDriver: double taps and taps', () => {
     expect(features).toEqual([]);
   });
 
-  it('with double-tap zoom off (the policy), a finger’s tap acts at once', () => {
+  it('with double-tap zoom off (the policy, or a map that takes no gestures), a finger’s tap acts at once', () => {
     const { driver, click } = make();
-    driver.setInteraction({ pan: true, zoom: true, rotate: true, pitch: true, doubleTapZoom: false });
     const taps: [number, number][] = [];
     driver.onTap((_pt, coord) => taps.push(coord));
+    driver.setInteraction({ pan: true, zoom: true, rotate: true, pitch: true, doubleTapZoom: false });
     click({ x: 10, y: 10 }, 'touch');
     expect(taps).toHaveLength(1);
+    driver.setInteraction({ pan: true, zoom: true, rotate: true, pitch: true, doubleTapZoom: true });
+    driver.setInteractive(false);
+    click({ x: 10, y: 10 }, 'touch');
+    expect(taps).toHaveLength(2);
+    driver.setInteractive(true);
+    click({ x: 10, y: 10 }, 'touch');
+    expect(taps).toHaveLength(2);
+    vi.advanceTimersByTime(TAP_WAIT_MS);
+    expect(taps).toHaveLength(3);
   });
 });
 
@@ -395,6 +428,13 @@ describe('MapLibreDriver: projection, sources, the base map, frames', () => {
     const shown = driver.whenBaseShown(300);
     vi.advanceTimersByTime(300);
     expect(await shown).toBe(false);
+  });
+
+  it('disposes of itself when its map is removed: no listener of its own is left', () => {
+    const { fire, listenerCount } = make();
+    expect(listenerCount('dblclick')).toBe(1);
+    fire('remove');
+    expect(listenerCount('dblclick') + listenerCount('zoomstart') + listenerCount('remove')).toBe(0);
   });
 
   it('frames, visibility and dispose', () => {

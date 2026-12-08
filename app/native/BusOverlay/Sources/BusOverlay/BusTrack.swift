@@ -1,6 +1,6 @@
 // The pure half of the bus overlay: the wire messages (src/core/bus-track.ts is the reference), track and path evaluation, the View's
-// display smoothing (src/core/prediction/view.ts, live mode), and the web bus layer's sizes and cadences (src/ui/bus-layer.ts,
-// src/ui/bus-bands.ts). No UIKit: `swift test` runs it on the Mac.
+// display smoothing (src/core/prediction/view.ts, live mode), and the web bus layer's sizes and cadences (src/backends/gl-js/bus-layer.ts,
+// src/backends/gl-js/bus-bands.ts). No UIKit: `swift test` runs it on the Mac.
 import Foundation
 
 // MARK: - Wire messages (JSON from JS)

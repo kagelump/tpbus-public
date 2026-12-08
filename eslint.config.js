@@ -125,8 +125,9 @@ const GL_BACKEND_VALUES = {
 };
 /** features/follow: FEATURES_PATTERN, but for the GL modules its Smart Follow loop still names, until step 3.6d deletes that loop. */
 const FOLLOW_FEATURES_PATTERN = {
-  ...FEATURES_PATTERN,
-  regex: FEATURES_PATTERN.regex.replace('(?:backends|', '(?:backends(?!/gl-js/(?:bus-layer|signal-layer|map-rebuild)$)|'),
+  regex:
+    '(?:^|/)(?:backends(?!/gl-js/(?:bus-layer|signal-layer|map-rebuild)$)|platform|adapters|renderers|data)(?:/|$)|(?:^|/)(?:main|ota)(?:[.]ts)?$|^(?:@(?:capacitor|capgo|ionic|maplibre)/|(?:maplibre-gl|mapbox-gl|deck[.]gl)(?:/|$))',
+  message: FEATURES_PATTERN.message,
 };
 /**
  * main.ts and features/ move the camera through the camera director (presentation/camera-director, step 3.5b): `cameraDirector.request`

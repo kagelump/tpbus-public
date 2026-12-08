@@ -1,5 +1,5 @@
 // Lane highlights in the stop view: where chevrons sit along each lane, how they fade, how big they are, and the lane samples the screen
-// overlay interpolates. A port of src/core/chevrons.ts (the web map's lanes, ui/chevron-overlay.ts) so both maps look the same. Pure: the
+// overlay interpolates. A port of src/core/chevrons.ts (the web map's lanes, backends/gl-js/chevron-overlay.ts) so both maps look the same. Pure: the
 // app's overlay projects and draws.
 import Foundation
 

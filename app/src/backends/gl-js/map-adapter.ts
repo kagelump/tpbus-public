@@ -162,9 +162,14 @@ export class MapAdapter implements MapHost {
   private peekMarker: AppMarker | null = null;
   private peekMarkerEl: HTMLDivElement | null = null;
   private locPts = new Map<string, [number, number]>();
-  /** Whether the map takes gestures (the driver's `setInteractive`): MapAdapter's gesture provenance reads it. */
+  /**
+   * The gesture settings asked for (interactivity, the ride's gestures; the route view's tilt follows `routeMode`), kept so that those
+   * asked before the map is built reach its driver when it is (`attachDriver`).
+   */
+  private gestureAsk = { interactive: true, ride: false };
+  /** Whether the map takes gestures (`setInteractive`): MapAdapter's gesture provenance reads it. */
   private get interactive() {
-    return this.driver?.interactive ?? true;
+    return this.driver?.interactive ?? this.gestureAsk.interactive;
   }
   private buildingLayer = 'building-3d';
   private routeMode = false;
@@ -366,8 +371,7 @@ export class MapAdapter implements MapHost {
       style,
       start,
       onBuilt: map => {
-        this.map = map;
-        this.driver = new MapLibreDriver(map, styleWritable);
+        this.attachDriver(map);
         if (noMap) this.noMap = noMap.stopMapDrawing(map as unknown as maplibregl.Map);
         map.setMissingStyleImageResolver(this.blankImage);
         if (tileLoads) {
@@ -1635,6 +1639,14 @@ export class MapAdapter implements MapHost {
     this.rideMap?.set(p);
     this.signals?.setCountdownsOnCanvas(!!p);
   }
+  /** Build the map's driver (as soon as the map exists), with the gesture settings asked for before it. */
+  private attachDriver(map: AppMap) {
+    this.map = map;
+    const driver = (this.driver = new MapLibreDriver(map, styleWritable));
+    driver.setInteractive(this.gestureAsk.interactive);
+    driver.allowTouchPitch(!this.routeMode);
+    driver.setRideGestures(this.gestureAsk.ride);
+  }
   setRouteMode(on: boolean) {
     if (on === this.routeMode) return;
     this.routeMode = on;
@@ -1654,10 +1666,12 @@ export class MapAdapter implements MapHost {
    * The driver switches MapLibre's handlers, only when crossing the threshold (`MapLibreDriver.setInteractive`).
    */
   setInteractive(on: boolean) {
+    this.gestureAsk.interactive = on;
     this.driver?.setInteractive(on);
   }
   /** The GL camera port's ride gesture policy (step 3.5e): the driver's (`MapLibreDriver.setRideGestures`). */
   setRideGestures(on: boolean) {
+    this.gestureAsk.ride = on;
     this.driver?.setRideGestures(on);
   }
   /** Missing-image resolver for icons OpenFreeMap's style names but its icon sheet lacks: a transparent pixel. */

@@ -11,6 +11,7 @@
 //  - taps to hit targets (`onTap`, with the hit sources the drawing registers; MapAdapter's click dispatch reads the same pickers:
 //    `sideAt`, `routeStopsAt`), and project/unproject.
 // Drawing (the scene's sources and layers) is step 3.6b's; this file only writes a source's data and the map's visibility.
+// TODO(3.6c): setCamera's padding stays on the map, which MapAdapter shares until then; settle who owns it with the host.
 import { angleDelta } from '../../core/heading';
 import { secondTapGuard, singleTap } from '../../core/single-tap';
 import { FOV_DEG } from '../../core/fit';
@@ -137,15 +138,16 @@ interface MoveOptions {
 /** What a hit source finds at a tap: its targets, nearest first by `screenDistancePt` (the renderer sorts across sources). */
 export type HitSource = (point: { x: number; y: number }) => readonly HitTarget[];
 
-/** Point features under a tap, nearest first, measured in the tap's own screen coordinates. */
-function byDistance(map: AppMap, features: readonly maplibregl.MapGeoJSONFeature[], point: { x: number; y: number }) {
-  return features
-    .filter(f => f.geometry.type === 'Point')
-    .map(f => {
-      const p = projectTapPosition(map, (f.geometry as GeoJSON.Point).coordinates as [number, number]);
-      return { f, distance: Math.hypot(p.x - point.x, p.y - point.y) };
-    })
-    .sort((a, b) => a.distance - b.distance);
+/** The point feature nearest a tap (the first of equals), measured in the tap's own screen coordinates. */
+function nearestPoint(map: AppMap, features: readonly maplibregl.MapGeoJSONFeature[], point: { x: number; y: number }) {
+  let best: { f: maplibregl.MapGeoJSONFeature; distance: number } | undefined;
+  for (const f of features) {
+    if (f.geometry.type !== 'Point') continue;
+    const p = projectTapPosition(map, f.geometry.coordinates as [number, number]),
+      distance = Math.hypot(p.x - point.x, p.y - point.y);
+    if (!best || distance < best.distance) best = { f, distance };
+  }
+  return best;
 }
 
 /** The 44 px box a tap queries. */
@@ -181,11 +183,11 @@ export function routeStopsAt(map: AppMap, point: { x: number; y: number }, isHid
   const raw = map.queryRenderedFeatures(tapBox(point), { layers: ['rt-hit'] });
   // Hidden features are filtered before the nearest is chosen, so they cannot swallow a visible marker or label: hidden ordinary stops
   // stay gated below z13, and a suppressed focus band un-taps its context/selected markers along with their paint.
-  const nearest = byDistance(
+  const nearest = nearestPoint(
     map,
     raw.filter(f => routeStopHitTestable(f.properties, zoom, true) && !isHidden(f.properties)),
     point,
-  )[0];
+  );
   return {
     nearest: nearest && { properties: nearest.f.properties, distance: nearest.distance },
     absorbed: raw.some(f => isHidden(f.properties)),
@@ -197,12 +199,25 @@ export function routeStopsAt(map: AppMap, point: { x: number; y: number }, isHid
 type Handler = { enable(options?: unknown): void; disable(): void; isEnabled(): boolean };
 const AXIS_OF = { dragstart: 'center', zoomstart: 'zoom', rotatestart: 'bearing', pitchstart: 'tilt' } as const;
 
+/**
+ * What the map's gestures follow, one model for both ways of setting it: `policy` (the contract's `InteractionPolicy`: GlJsRenderer's
+ * `setInteraction`, or MapAdapter's `setInteractive`, which is all on or all off), `touchPitch` (the two-finger tilt allowed: off in
+ * MapAdapter's route view) and `ride` (the ride's gestures: zoom about the centre, no rotation).
+ */
+export interface GestureState {
+  policy: InteractionPolicy;
+  touchPitch: boolean;
+  ride: boolean;
+}
+
+const ALL_ON: InteractionPolicy = { pan: true, zoom: true, rotate: true, pitch: true, doubleTapZoom: true };
+const ALL_OFF: InteractionPolicy = { pan: false, zoom: false, rotate: false, pitch: false, doubleTapZoom: false };
 export class MapLibreDriver implements GlMapDriver {
   private seq = 0;
-  private interactiveOn = true;
-  /** Whether the two-finger tilt may be on: off in the route view (`allowTouchPitch`). */
-  private touchPitchAllowed = true;
-  private policy: InteractionPolicy | null = null;
+  private gestures: GestureState = { policy: ALL_ON, touchPitch: true, ride: false };
+  /** The zoom handlers' `around` as last enabled, and the pinch's twist as last set (MapLibre does not report either). */
+  private zoomAround: 'center' | undefined = undefined;
+  private twist = true;
   private hitSources = new Set<HitSource>();
   /** A tap waiting out a double tap, whose taps zoom the map. */
   private waitingTap = singleTap();
@@ -210,12 +225,16 @@ export class MapLibreDriver implements GlMapDriver {
   private pointer = 'mouse';
   private offs: (() => void)[] = [];
 
-  /** `writable`: whether the map is between style rebuilds (map-rebuild's `styleWritable`). */
+  /**
+   * `writable`: whether the map is between style rebuilds (map-rebuild's `styleWritable`). The gestures start as MapLibre's own (all on).
+   * The driver disposes of itself when its map is removed.
+   */
   constructor(
     readonly map: AppMap,
     private readonly writable: Writable,
   ) {
     this.installDoubleTaps();
+    this.listen('remove', () => this.dispose());
   }
 
   /** Listen on the map, undone with the rest of `offs` (by default the driver's own, which `dispose` removes). */
@@ -306,74 +325,85 @@ export class MapLibreDriver implements GlMapDriver {
 
   // -- interaction --
 
-  /** Whether the map takes gestures (`setInteractive`); MapAdapter's gesture provenance reads it. */
+  /** Whether the map takes gestures (pan, zoom or rotate on); MapAdapter's gesture provenance reads it. */
   get interactive(): boolean {
-    return this.interactiveOn;
+    const p = this.gestures.policy;
+    return p.pan || p.zoom || p.rotate;
+  }
+
+  /** What the gestures follow now (a copy). */
+  gestureState(): GestureState {
+    return { ...this.gestures, policy: { ...this.gestures.policy } };
   }
 
   /**
-   * MapAdapter's interactivity (step 3.5d, behind the camera director): toggle the map's gestures only when crossing the threshold, not
-   * per frame. The two-finger tilt also needs `allowTouchPitch`.
+   * MapAdapter's interactivity (step 3.5d, behind the camera director): every gesture on or off, as a policy. Only a crossing switches
+   * anything, as before (a handler something else switched since stays as it is).
    */
   setInteractive(on: boolean): void {
-    if (on === this.interactiveOn) return;
-    this.interactiveOn = on;
-    const m = this.map;
-    for (const h of [m.dragPan, m.scrollZoom, m.touchZoomRotate, m.doubleClickZoom, m.dragRotate, m.keyboard] as Handler[])
-      on ? h.enable() : h.disable();
-    if (on && this.touchPitchAllowed) m.touchPitch.enable();
-    else m.touchPitch.disable();
+    if (on === this.interactive) return;
+    this.gestures = { ...this.gestures, policy: on ? ALL_ON : ALL_OFF };
+    this.applyGestures();
   }
 
-  /** The two-finger tilt: off in the route view (MapAdapter's route mode), back on with it when the map is interactive. */
+  /** The two-finger tilt: off in the route view (MapAdapter's route mode), back with the policy's `pitch` outside it. */
   allowTouchPitch(on: boolean): void {
-    this.touchPitchAllowed = on;
-    if (!on) this.map.touchPitch.disable();
-    else if (this.interactiveOn) this.map.touchPitch.enable();
+    this.gestures = { ...this.gestures, touchPitch: on };
+    this.applyGestures();
   }
 
   /**
    * The ride's gesture policy (step 3.5e, behind the camera director). While riding, pinch and wheel zoom around the camera's centre (the
-   * bus), so a zoom alone never moves the bus off its place, and the map does not rotate. A handler `setInteractive` has switched off (a
-   * non-interactive mode) stays off: the zoom handlers are skipped, touch rotation's flag is cleared without enabling it (MapLibre's
-   * `enableRotation` waits for its zoom handler), and mouse rotation waits for `setInteractive(true)`, which enables it.
+   * bus), so a zoom alone never moves the bus off its place, and the map does not rotate. It narrows the policy and never widens it: a
+   * gesture the policy has off (a non-interactive mode) stays off, and comes back, about the centre, when the policy turns it on.
    */
   setRideGestures(on: boolean): void {
-    const m = this.map;
-    for (const h of [m.scrollZoom, m.touchZoomRotate] as Handler[]) {
-      if (!h.isEnabled()) continue;
-      h.disable();
-      h.enable(on ? { around: 'center' } : undefined);
-    }
-    if (on) {
-      m.dragRotate.disable();
-      m.touchZoomRotate.disableRotation();
-    } else {
-      if (this.interactiveOn) m.dragRotate.enable();
-      m.touchZoomRotate.enableRotation();
-    }
+    this.gestures = { ...this.gestures, ride: on };
+    this.applyGestures();
   }
 
   /**
-   * The contract's interaction policy (renderer-api `InteractionPolicy`), as MapLibre's handlers: pan (drag and keyboard), zoom (wheel,
-   * pinch), rotate (mouse drag and the pinch's twist), pitch (the two-finger tilt), double-tap zoom, every handler set each time (the
-   * renderer sends a policy only when it changed). One caller each until step 3.7: MapAdapter switches the handlers with `setInteractive`
-   * and `setRideGestures`, GlJsRenderer with this.
+   * The contract's interaction policy (renderer-api `InteractionPolicy`): pan (drag and keyboard), zoom (wheel, pinch), rotate (mouse drag
+   * and the pinch's twist), pitch (the two-finger tilt), double-tap zoom. Every handler is set each time (the renderer sends a policy only
+   * when it changed).
    */
   setInteraction(policy: InteractionPolicy): void {
-    this.policy = { ...policy };
-    const m = this.map;
-    const set = (h: Handler, on: boolean) => (on ? h.enable() : h.disable());
-    set(m.dragPan as Handler, policy.pan);
-    set(m.keyboard as Handler, policy.pan || policy.zoom);
-    set(m.scrollZoom as Handler, policy.zoom);
-    set(m.touchZoomRotate as Handler, policy.zoom);
-    if (policy.rotate) m.touchZoomRotate.enableRotation();
-    else m.touchZoomRotate.disableRotation();
-    set(m.dragRotate as Handler, policy.rotate);
-    set(m.touchPitch as Handler, policy.pitch);
-    set(m.doubleClickZoom as Handler, policy.doubleTapZoom);
-    this.interactiveOn = policy.pan || policy.zoom || policy.rotate;
+    this.gestures = { ...this.gestures, policy: { ...policy } };
+    this.applyGestures(true);
+  }
+
+  /**
+   * MapLibre's handlers from the gesture state. A handler is switched only when it differs from what it should be (`force`: every one),
+   * so a setting that changes nothing switches nothing.
+   */
+  private applyGestures(force = false) {
+    const m = this.map,
+      { policy: p, touchPitch, ride } = this.gestures;
+    const around = ride ? ('center' as const) : undefined;
+    const set = (h: Handler, on: boolean, options?: unknown, reEnable = false) => {
+      if (!on) {
+        if (force || h.isEnabled()) h.disable();
+      } else if (force || reEnable || !h.isEnabled()) {
+        h.disable();
+        h.enable(options);
+      }
+    };
+    const aroundChanged = around !== this.zoomAround;
+    set(m.dragPan as Handler, p.pan);
+    set(m.keyboard as Handler, p.pan || p.zoom);
+    set(m.scrollZoom as Handler, p.zoom, around && { around }, aroundChanged);
+    set(m.touchZoomRotate as Handler, p.zoom, around && { around }, aroundChanged);
+    if (p.zoom) this.zoomAround = around;
+    // The pinch's twist: off while riding or when the policy has no rotation (MapLibre applies it whenever its zoom handler is on).
+    const twist = p.rotate && !ride;
+    if (force || twist !== this.twist) {
+      if (twist) m.touchZoomRotate.enableRotation();
+      else m.touchZoomRotate.disableRotation();
+      this.twist = twist;
+    }
+    set(m.dragRotate as Handler, p.rotate && !ride);
+    set(m.touchPitch as Handler, p.pitch && touchPitch);
+    set(m.doubleClickZoom as Handler, p.doubleTapZoom);
   }
 
   // -- gestures --
@@ -423,6 +453,10 @@ export class MapLibreDriver implements GlMapDriver {
    * double-tap-and-drag zoom still work; only the browser's click for that second touch is dropped, and a double tap is a zoom. Any new
    * contact anywhere (a second tap, a pan, the sheet, a button) means a tap still waiting must not act on top of it, and a zoom by the
    * person's own hand (double or two-finger tap, pinch) means the tap before it was not asking for anything.
+   *
+   * Installed with the driver, as soon as the map exists and before its style has loaded (MapAdapter installed them after): harmless, as
+   * the guard only keeps a second touch on the map's own canvas from the system (the map takes double taps itself from the start, a
+   * zoom), and the rest only cancels a waiting tap, of which there is none before a click handler runs.
    */
   private installDoubleTaps() {
     const container = this.map.getCanvasContainer();
@@ -501,7 +535,7 @@ export class MapLibreDriver implements GlMapDriver {
   /**
    * A tap: its point, its coordinate and the targets under it as they were when it landed (touch-time hits, contract §7). While double-tap
    * zoom is on, a finger's tap waits out a double tap (`actOnTap`), so a double tap on a stop zooms without tapping it; with it off (the
-   * policy's `doubleTapZoom`), a tap acts at once.
+   * map's double-click zoom handler: the policy's `doubleTapZoom`, or a non-interactive map), a tap acts at once.
    */
   onTap(cb: (point: { x: number; y: number }, coord: [number, number], hits: HitTarget[]) => void): () => void {
     const onClick = (e: maplibregl.MapMouseEvent) => {
@@ -510,7 +544,7 @@ export class MapLibreDriver implements GlMapDriver {
         coord: [number, number] = [e.lngLat.lng, e.lngLat.lat],
         hits = this.hitsAt(point),
         act = () => cb(point, coord, hits);
-      if (this.policy && !this.policy.doubleTapZoom) act();
+      if (!(this.map.doubleClickZoom as Handler).isEnabled()) act();
       else this.actOnTap(e.originalEvent, act);
     };
     this.map.on('click', onClick);
