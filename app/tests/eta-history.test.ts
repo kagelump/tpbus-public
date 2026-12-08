@@ -1,8 +1,10 @@
 // Issue #15 F1: a Taipei near-term estimate repeated by later snapshots keeps its first clock and expires like a New Taipei one.
+// core/eta-history (step 4.5) holds both cities' history over parsed rows; data/taipei-eta and data/ntpc-eta read the feeds into it.
 import { describe, expect, it } from 'vitest';
 import { etaLabel } from '../src/core/status';
 import { presentLocation } from '../src/core/present';
-import { nearTermClock, nearTermExpiry, TaipeiEtaSnapshots } from '../src/data/eta-history';
+import { NtpcEstimateHistory, TaipeiNearTermHistory, nearTermClock, nearTermExpiry, type EtaRow } from '../src/core/eta-history';
+import { TaipeiEtaSnapshots } from '../src/data/taipei-eta';
 import { TaipeiProvider } from '../src/data/providers';
 import { parseArrivals, parseStatic, parseTaipeiTime, type Feed, type RawEta } from '../src/data/taipei-parse';
 
@@ -111,5 +113,51 @@ describe('Taipei near-term history', () => {
     const r1again = byRoute(p.arrivalsFrom(index, ['tpe:L2', 'tpe:L1'], combined(f1)));
     expect(r1['tpe:R1']?.predictionExpiresAt).toBe(at('08:01:15'));
     expect(r1again['tpe:R1']?.predictionExpiresAt).toBe(at('08:01:15'));
+  });
+});
+
+describe('core/eta-history over parsed rows', () => {
+  const rows =
+    (...r: [string, number][]) =>
+    (): EtaRow[] =>
+      r.map(([key, seconds]) => ({ key, seconds }));
+
+  it('Taipei: holds only repeated near-term rows, last duplicate wins, one snapshot per clock', () => {
+    const h = new TaipeiNearTermHistory();
+    h.ingest(1000, rows(['a', 30], ['b', 600], ['c', 30]));
+    const s = h.ingest(2000, rows(['a', 30], ['b', 600], ['c', 30], ['c', 40]))!;
+    expect([...s.repeated.keys()]).toEqual(['a']); // b is not near-term; c's later row changed the value
+    expect(s.repeated.get('a')).toEqual({ seconds: 30, sourceUpdatedAt: 1000, expiresAt: nearTermExpiry(30, 1000) });
+    expect(h.ingest(2000, rows())).toBe(s);
+    expect(h.ingest(1500, rows(['a', 30]))).toBeNull();
+  });
+
+  it('New Taipei: every row is an estimate, conflicting keys are dropped, a stationary payload keeps the old clock', () => {
+    const h = new NtpcEstimateHistory();
+    const first = h.ingest(1000, rows(['a', 30], ['b', 600], ['x', 10], ['x', 20]))!;
+    expect([...first.estimates.keys()]).toEqual(['a', 'b']);
+    expect(first.estimates.get('a')).toEqual({ seconds: 30, sourceUpdatedAt: 1000, expiresAt: nearTermExpiry(30, 1000) });
+    expect(first.estimates.get('b')).toEqual({ seconds: 600, sourceUpdatedAt: 1000 });
+    const stats: unknown[] = [];
+    expect(h.ingest(2000, rows(['a', 30], ['b', 600]), s => stats.push(s))).toBe(first); // stationary: not renewed
+    expect(stats).toEqual([{ rows: 2, conflicts: 0, changed: false }]);
+    const moved = h.ingest(3000, rows(['a', 30], ['b', 540]))!;
+    expect(moved.sourceUpdatedAt).toBe(3000);
+    expect(moved.estimates.get('a')!.sourceUpdatedAt).toBe(1000); // the repeated near-term value keeps its first sighting
+  });
+
+  it('New Taipei: an older clock is refused before its rows are read, and an empty snapshot changes nothing', () => {
+    const h = new NtpcEstimateHistory();
+    const first = h.ingest(2000, rows(['a', 30]))!;
+    let read = false;
+    expect(
+      h.ingest(1000, () => {
+        read = true;
+        return [];
+      }),
+    ).toBeNull();
+    expect(read).toBe(false);
+    expect(h.ingest(3000, rows())).toBeNull();
+    expect(h.ingest(2000, rows(['a', 30]))).toBe(first);
   });
 });

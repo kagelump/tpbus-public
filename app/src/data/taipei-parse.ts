@@ -15,8 +15,7 @@ import type {
 import { STATIC_I18N_VERSION } from '../core/types';
 import { statusFromEstimate } from '../core/status';
 import { parseBearingFromAddress } from '../core/geo';
-import type { NtpcEtaSnapshot } from './ntpc-eta';
-import type { TaipeiEtaHistory } from './eta-history';
+import type { NtpcEtaSnapshot, TaipeiEtaHistory } from '../core/eta-history';
 
 export interface Feed<T> {
   EssentialInfo: { UpdateTime: string };
