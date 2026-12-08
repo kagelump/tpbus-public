@@ -37,6 +37,8 @@ export class TaipeiProvider implements TransitProvider {
   constructor(feeds: TransitFeeds = liveFeeds()) {
     const tpe = feeds.get('tpe');
     if (!tpe) throw new Error('TaipeiProvider: the feeds have no Taipei source');
+    // Its results say simulated: false; sample, synthetic or replayed feeds must never be presented as live.
+    if (feeds.simulated) throw new Error('TaipeiProvider: simulated feeds would be presented as live');
     this.tpe = tpe;
     this.ntpc = feeds.get('ntpc');
     this.tpeGate = new EtaGate(async () => {
@@ -154,14 +156,14 @@ function abortable<T>(task: Promise<T>, signal?: AbortSignal): Promise<T> {
   });
 }
 
-/**
- * Offline/dev provider over Taipei-only sample feeds (data/transit-feeds.ts `fixtureFeeds`). Results are SIMULATED: each ETA download's
- * source clock is its receipt time, so ETAs are re-based to "now" and never presented as live.
- */
 interface FixtureEta {
   eta: Feed<RawEta>;
   sourceUpdatedAt: number;
 }
+/**
+ * Offline/dev provider over Taipei-only sample feeds (data/transit-feeds.ts `fixtureFeeds`). Results are SIMULATED: each ETA download's
+ * source clock is its receipt time, so ETAs are re-based to "now" and never presented as live.
+ */
 export class FixtureProvider implements TransitProvider {
   readonly id = 'fixture';
   readonly simulated = true;
@@ -171,6 +173,7 @@ export class FixtureProvider implements TransitProvider {
   constructor(feeds: TransitFeeds) {
     const tpe = feeds.get('tpe');
     if (!tpe) throw new Error('FixtureProvider: the feeds have no Taipei source');
+    if (!feeds.simulated) throw new Error('FixtureProvider: live feeds would be labelled simulated');
     this.feeds = tpe;
   }
   async loadStatic(): Promise<StaticIndex> {

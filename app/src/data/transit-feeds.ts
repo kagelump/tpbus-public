@@ -4,7 +4,7 @@
 // pure and shared with the pipelines (data/static-index.ts, data/taipei-parse.ts, data/ntpc.ts).
 //
 // What 4.2 does not change: the URLs, the transport (data/gunzip.ts: its timeout, gzip without Content-Encoding), the fixture's plain
-// fetches and its device-clock stamp, and the tlog lines are as before. The bus GPS and stop-event feeds keep their pollers and their
+// fetches and its device-clock stamp are as before, and so are the app's tlog lines (the provider logs the New Taipei parse now). The bus GPS and stop-event feeds keep their pollers and their
 // wiring in main.ts (BUS_FEEDS) for now; they read their hosts from FEED_HOSTS. The fixture registry lives here rather than in sim/ while
 // the worker picks it itself (data/ may not import sim/); it moves when the worker's composition does (4.3).
 import type { City } from '../core/types';
@@ -21,7 +21,7 @@ export interface FeedSnapshot<T> {
   receivedAt: number;
 }
 export interface FeedSource<T> {
-  /** Rejects on a network error, a timeout, a non-2xx status or a payload of the wrong shape. */
+  /** Rejects when the download fails (live: a network error, a timeout, a non-2xx status) or the payload has the wrong shape. */
   fetch(signal?: AbortSignal): Promise<FeedSnapshot<T>>;
 }
 /** One source's feeds. */
@@ -48,7 +48,7 @@ export function createTransitFeeds(sources: readonly SourceFeeds[], o: { simulat
   return { simulated: o.simulated, all: () => all, get: id => byId.get(id) };
 }
 
-/** Each city's container on the bus-data blob host: static data, ETAs, bus GPS and stop events. The one place these URLs live. */
+/** Each city's container on the bus-data blob host: static data, ETAs, bus GPS and stop events. The app's one place for these URLs. */
 export const FEED_HOSTS: Readonly<Record<City, string>> = { tpe: TAIPEI_BLOB, ntpc: NTPC_BLOB };
 
 const snapshot = <T>(source: City, body: T, receivedAt = Date.now()): FeedSnapshot<T> => ({ source, body, receivedAt });

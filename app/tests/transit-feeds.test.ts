@@ -205,4 +205,11 @@ describe('providers over in-memory feeds (no network)', () => {
     expect(await p.fetchFeed()).toMatchObject({ sourceUpdatedAt: T });
     expect(() => new FixtureProvider(createTransitFeeds([], { simulated: true }))).toThrow(/no Taipei source/);
   });
+  it('neither provider mislabels its feeds: live results never come from simulated feeds, nor fixture results from live ones', () => {
+    const one = (simulated: boolean) => createTransitFeeds([memory(taipeiTables(), feed([]), [], 'tpe')], { simulated });
+    expect(() => new TaipeiProvider(one(true))).toThrow(/simulated feeds/);
+    expect(() => new TaipeiProvider(fixtureFeeds('http://app.test/'))).toThrow(/simulated feeds/);
+    expect(() => new FixtureProvider(one(false))).toThrow(/live feeds/);
+    expect(() => new FixtureProvider(liveFeeds())).toThrow(/live feeds/);
+  });
 });
