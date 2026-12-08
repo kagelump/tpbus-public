@@ -7,7 +7,7 @@ npm install
 npx playwright-core install chromium  # alternatively --browser /path/to/chrome or CHROME_PATH
 VITE_FIXTURES=1 npm run build
 npm run perf -- --cpu 2 --scenario open --instrument --local-style --output perf-results/baseline
-npm run perf -- --cpu 2 --scenario open --instrument --local-style --experiment decor-after --output perf-results/deferred
+npm run perf -- --cpu 2 --scenario open --instrument --local-style --experiment overlays-after --output perf-results/deferred
 npm run perf:report -- perf-results/baseline/results.json perf-results/deferred/results.json
 npm run test:perf
 ```
@@ -45,15 +45,15 @@ The expected controller state must hold for three callbacks. Recording also cont
 
 `results.json` has `schemaVersion: 1`, environment and options, Git commit/source hashes, raw samples and aggregate summaries. Its important fields are:
 
-| Field | Meaning |
-| --- | --- |
-| `samples[].frames`, `frameTimes` | Callback gaps and relative callback timestamps; interval i ends at `frameTimes[i + 1]`. |
-| `firstFrameMs`, `settledMs`, `cardsReadyMs` | Time since input; `cardsReadyMs` can be null if not ready during observation. |
-| `frameP95Ms`, `frameMaxMs`, `overBudgetPercent` | All observed callback intervals, including the post-settle window. |
-| `phases.motion`, `phases.post` | Separate frame metrics, long-task counts and renderer diagnostics. |
-| `instrumentation.frames` | Synchronous per-scene camera/global-state/paint/label/sheet timings and paint-property details. |
-| `instrumentation.diagnostics` | Timestamped map-render/draw/placement/source-reload/worker-layer/flush timings. |
-| `instrumentationCapabilities` | Available private renderer hooks; an absent hook does not imply zero work. |
+| Field                                           | Meaning                                                                                         |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `samples[].frames`, `frameTimes`                | Callback gaps and relative callback timestamps; interval i ends at `frameTimes[i + 1]`.         |
+| `firstFrameMs`, `settledMs`, `cardsReadyMs`     | Time since input; `cardsReadyMs` can be null if not ready during observation.                   |
+| `frameP95Ms`, `frameMaxMs`, `overBudgetPercent` | All observed callback intervals, including the post-settle window.                              |
+| `phases.motion`, `phases.post`                  | Separate frame metrics, long-task counts and renderer diagnostics.                              |
+| `instrumentation.frames`                        | Synchronous per-scene camera/global-state/paint/label/sheet timings and paint-property details. |
+| `instrumentation.diagnostics`                   | Timestamped map-render/draw/placement/source-reload/worker-layer/flush timings.                 |
+| `instrumentationCapabilities`                   | Available private renderer hooks; an absent hook does not imply zero work.                      |
 
 Motion intervals end on or before settlement; post intervals end afterward, including any gap spanning a deferred update. Long tasks and renderer events are classified by start time. A task can cross a boundary. Aggregate medians/p95s summarize **per-run statistics**, rather than pooling frames from runs of different lengths. Empty phase percentiles are null.
 
@@ -63,18 +63,15 @@ Motion intervals end on or before settlement; post intervals end afterward, incl
 
 ## Animation experiments
 
-All experiments require `--scenario open` and imply `--instrument`. Use `--instrument` on the baseline too. These are temporary browser hooks for investigation, not production implementations; see issue #3 for the measured motivation. They do not validate drag reversal or other interruption paths.
+All experiments require `--scenario open` and imply `--instrument`. Use `--instrument` on the baseline too. These are temporary browser hooks for investigation, not production implementations; see issue #3 for the measured motivation. They do not validate drag reversal or other interruption paths. They hook the GL JS map (`view.gl`) and its scene's layers (`diagnostics.gl()`); the `decor-*` experiments, which reshaped MapAdapter's scene frames, went with it in step 3.7.
 
-| `--experiment` | Change during opening |
-| --- | --- |
-| `baseline` | Current behavior (default). |
-| `overlays-after` | Coalesce lane, chevron, island and crossing opacity setters; apply their final values at settlement. |
-| `theme-before` | Set global theme state to the stop endpoint on its first write. Overlay/marker fades continue normally. |
-| `symbols-before` | Force place-marker and base-map-label opacities to zero on their first writes. |
-| `decor-before` | Apply stop theme/overlay/marker/label channels immediately and hold them during motion. |
-| `decor-after` | Hold starting map channels during motion; apply the latest requested channels at settlement. |
-| `labels-before-decor-after` | Hide place markers and base-map labels early; defer other channels. |
-| `theme-frozen` | Suppress global theme writes during motion, restoring the last requested value at settlement. |
+| `--experiment`   | Change during opening                                                                                   |
+| ---------------- | ------------------------------------------------------------------------------------------------------- |
+| `baseline`       | Current behavior (default).                                                                             |
+| `overlays-after` | Coalesce lane, chevron, island and crossing opacity setters; apply their final values at settlement.    |
+| `theme-before`   | Set global theme state to the stop endpoint on its first write. Overlay/marker fades continue normally. |
+| `symbols-before` | Force place-marker and base-map-label opacities to zero on their first writes.                          |
+| `theme-frozen`   | Suppress global theme writes during motion, restoring the last requested value at settlement.           |
 
 `--freeze-global-state` is an alias for `--experiment theme-frozen`. Deferred/restored work occurs before the observation tail, so it is included in measurements. The opening controller and final close/reset continue to run normally.
 
@@ -121,14 +118,14 @@ What one run does:
 
 Results are in **% of one core**, as the median over measured passes:
 
-| Column | What |
-| --- | --- |
-| `withRender` | appTotal + backboardd. Compare map implementations on this: a native map moves compositing work between the app's processes and the render server |
-| `appTotal` | app + webcontent + gpu + networking: the app's whole cost |
-| `app` | the app process (the native shell, the WebView's UI side) |
-| `webcontent`, `gpu`, `networking` | `com.apple.WebKit.*`: JavaScript, layout and WebGL commands; GPU command submission and compositing; requests |
-| `backboardd` | the render server, which composites every app's layers. Reported on its own because a native map moves cost between it and the app |
-| `system` | every process (in `results.json` only: it swings with other processes, Instruments' own agents included) |
+| Column                            | What                                                                                                                                              |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `withRender`                      | appTotal + backboardd. Compare map implementations on this: a native map moves compositing work between the app's processes and the render server |
+| `appTotal`                        | app + webcontent + gpu + networking: the app's whole cost                                                                                         |
+| `app`                             | the app process (the native shell, the WebView's UI side)                                                                                         |
+| `webcontent`, `gpu`, `networking` | `com.apple.WebKit.*`: JavaScript, layout and WebGL commands; GPU command submission and compositing; requests                                     |
+| `backboardd`                      | the render server, which composites every app's layers. Reported on its own because a native map moves cost between it and the app                |
+| `system`                          | every process (in `results.json` only: it swings with other processes, Instruments' own agents included)                                          |
 
 The app's processes are the ones that first appear after recording starts and share the app's responsible process. On a phone that is `launchd` for all of them, and other Capacitor apps are also named `App`. On a simulator it is the simulator's `launchd_sim`, which leaves out Mac apps' WebKit processes with the same names. Close other apps first, especially web-based ones. `results.json` has every pass, the processes counted, any skipped actions and how the ride was chosen. `console.log` and `activity.trace` stay in the run directory (open the trace in Instruments).
 
@@ -175,6 +172,7 @@ Dev and perf builds of the app on the ratified renderer (`RendererMapHost`) trac
 - **`MAPDRAW`** (native, `ios/App/App/Renderer/MapDrawProbe.swift`, debug builds) is the steady state rather than one interaction: one line every 5 s while buses moved or the map drew. It reports the app's CPU (every thread in the app, MapLibre's included, but not the system compositor that composites the bus overlay), bus motion steps and projections per second with the projection's p95, buses on screen, close-up bodies re-rasterised, map frames per second, each map frame's main-thread time (p50, p95, max, and the total per second) and how often MapLibre went idle. A still map with moving buses should show 0 map fps: the overlay moves the buses without redrawing the map. It also reports the stop view's lane mask (re-tests, worst time, rect queries), the labels-avoid-bus-paths prototype's obstacle rebuilds (count, p95, lines, points; `-TPBusPathObstacles near|all`) and pills placed out of pills sent with an anchor on screen (a pill no spot is left for is not placed). It goes to NSLog and the page console. Debug builds also draw each bus's last-report age beside it.
 
 The `lod` scenario (`VITE_PERF_SCENARIO=lod`) is for screenshots of the stop levels of detail: the bare map at zooms 11 to 18, then back out to 15 and 13.
+
 - **`?bridgelog`** (or `VITE_PERF_FLAGS=bridgelog` for a simulator or device build) adds one line per message: `BRIDGE > update revision=… parts=… bytes=…`, `BRIDGE > requestCamera … detail=<id> <source> axes animate 520ms c… z… b…`, `BRIDGE < sceneApplied revision=… rttMs=…`.
 - **`window.__tpbus.bridgeTrace()`** returns the last 400 records.
 - **The `sweep` scenario** plays each everyday interaction once, short and spaced, twice (cold, then warm): the map at rest, a pan, a stop open and close, a route, following a bus, and back. Run it in the app against the dev server rather than through `perf:ios`: `VITE_PERF_SCENARIO=sweep VITE_PERF_FLAGS=bridgelog npx vite --port <the app's dev port>`, then launch the app. Each `[tpbus:perf] phase-start` line in the dev server log starts a phase, so the `BRIDGE` and `NATIVE WINDOW` lines that follow belong to it. It uses the fixture data and synthetic fleet of every perf scenario build. For Android, add `VITE_ANDROID_NATIVE_RENDERER=1` and use a debug build. If packaging the web bundle into the APK, also set `VITE_PERF=1` to enable the page trace. On iOS, MapLibre draws on demand, so a long presented-frame gap in a window with few frames may be an idle map; check a suspected stall against a Time Profiler recording of the main thread.

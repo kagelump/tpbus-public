@@ -86,8 +86,8 @@ const profSummary = (why: string) => {
 
 /** Owns p, the anchor and the captured free camera; renders at most once per animation frame. */
 /**
- * A map that animates a camera transition itself (the native renderer): given the transition's final scene frame and duration, it runs
- * one interruptible camera command and calls `onEnd` when it ends, instead of the controller stepping the camera every animation frame.
+ * The map host's camera animation (RendererMapHost, both renderers): given the transition's final scene frame and duration, it runs one
+ * interruptible camera command and calls `onEnd` when it ends.
  */
 export interface CameraAnimator {
   /** `onEnd` gets the command's outcome (`rejected` with no renderer). */
@@ -96,10 +96,10 @@ export interface CameraAnimator {
 }
 
 /**
- * What the controller uses of the map host (its Deps): `RendererMapHost`, on native and gl. The optional members are the
- * native host's: it measures the page while the sheet moves (`sheetMotion`), and animates a whole transition itself (`CameraAnimator`).
+ * What the controller uses of the map host (its Deps): `RendererMapHost`, on native and gl. It animates a whole transition itself
+ * (`CameraAnimator`) and measures the page while the sheet moves (`sheetMotion`, optional for test hosts).
  */
-export interface SceneMapHost extends Partial<CameraAnimator> {
+export interface SceneMapHost extends CameraAnimator {
   /** Show one scene frame now: the camera in the frame's band, and its channels. */
   apply(frame: SceneFrame): void;
   /** The live camera. */
@@ -216,10 +216,9 @@ export class SceneController implements SceneAnimator {
   private anim = 0;
   private settling = false;
   private anchorAnim = 0;
-  private cameraAnim = 0;
   /** Token of the latest one-shot native transition; a stale completion must not clear a newer one's `cameraMoving`. */
   private nativeAnim = 0;
-  /** The running camera move's end (a fit's tween, or any native transition), and the GL stop-anchor tween's. */
+  /** The running camera move's end (one host transition), and the stop-anchor tween's (while the sheet is dragged or settles). */
   private cameraEnd: CameraEnd | null = null;
   private anchorEnd: CameraEnd | null = null;
   private endCamera(outcome: CameraOutcome) {
@@ -242,18 +241,12 @@ export class SceneController implements SceneAnimator {
     /** Whether the map takes gestures: the camera director (main.ts). */
     private readonly interactivity: MapInteractivity,
   ) {}
-  /** The adapter's own camera animation, when it has one (native): transitions become one command, not per-frame jumps. */
-  private get animator(): CameraAnimator | null {
-    const a = this.a;
-    return typeof a.animateCamera === 'function' && typeof a.stopCamera === 'function' ? (a as CameraAnimator) : null;
-  }
   /**
-   * Hand a whole transition to a native animator: final state now, one command, `cameraMoving` until it ends. `end` gets its outcome; it
-   * replaces the running one's, which ends `interrupted`.
+   * Hand a whole transition to the host's animator: final state now, one command, `cameraMoving` until it ends. `end` gets its outcome; it
+   * replaces the running one's, which ends `interrupted`. False (nothing started) with reduced motion or no duration.
    */
   private animateNatively(ms: number, end?: CameraEnd): boolean {
-    const animator = this.animator;
-    if (!animator || this.reduced || ms <= 0) return false;
+    if (this.reduced || ms <= 0) return false;
     if (!this.hasPlace) {
       end?.('completed'); // nothing shows the scene camera: it is in place
       return true;
@@ -262,7 +255,7 @@ export class SceneController implements SceneAnimator {
     this.endCamera('interrupted');
     this.cameraEnd = end ?? null;
     this.cameraMoving = true;
-    animator.animateCamera(this.sceneFrame(), ms, outcome => {
+    this.a.animateCamera(this.sceneFrame(), ms, outcome => {
       if (token !== this.nativeAnim) return;
       this.cameraMoving = false;
       this.endCamera(outcome);
@@ -317,7 +310,6 @@ export class SceneController implements SceneAnimator {
   }
   /** Ride step: show this camera now, through the same path as every scene frame (so the adapter never mistakes it for the user's). */
   showRideCamera(camera: Camera) {
-    cancelAnimationFrame(this.cameraAnim);
     this.cameraMoving = false;
     this.endCamera('interrupted');
     this.stop = { ...camera, center: [camera.center[0], camera.center[1]] };
@@ -407,10 +399,9 @@ export class SceneController implements SceneAnimator {
   }
   /** Cancel only a route camera ease (the camera director's `stop('scene')`). */
   cancelCameraAnimation() {
-    cancelAnimationFrame(this.cameraAnim);
-    if (this.cameraMoving && this.animator) {
+    if (this.cameraMoving) {
       this.nativeAnim++;
-      this.animator.stopCamera();
+      this.a.stopCamera();
     }
     this.cameraMoving = false;
     this.endCamera('interrupted');
@@ -450,9 +441,9 @@ export class SceneController implements SceneAnimator {
       dur = ms * Math.max(0.35, Math.abs(target - from));
     // The map holds still while the sheet moves (no per-frame camera over the bridge), so a settle into another detent's framing (the map
     // view to the stop view on open, or back) is one native camera animation over the settle, started with it. Without it the new
-    // framing landed as one instant jump when the sheet stopped (tilt, bearing and zoom at once). GL JS keeps its own path.
+    // framing landed as one instant jump when the sheet stopped (tilt, bearing and zoom at once).
     const nextDetent = detentFor(target);
-    if (this.hasPlace && this.animator && nextDetent !== this.mapDetent) {
+    if (this.hasPlace && nextDetent !== this.mapDetent) {
       const rideTop = this.ride?.top(); // one read for both compared frames
       const before = this.sceneFrame(rideTop);
       this.mapDetent = nextDetent;
@@ -501,7 +492,7 @@ export class SceneController implements SceneAnimator {
    */
   moveTarget(to: Camera, ms = SCENE_ANCHOR_MS): Promise<CameraOutcome> {
     this.cancelAnchor();
-    if (this.animator && !this.reduced && ms > 0 && !this.dragging && !this.settling) {
+    if (!this.reduced && ms > 0 && !this.dragging && !this.settling) {
       this.stop = { ...to, center: [to.center[0], to.center[1]] };
       return new Promise(resolve => this.animateNatively(ms, resolve));
     }
@@ -536,52 +527,17 @@ export class SceneController implements SceneAnimator {
    * half/full (stop) reveal the same target; `ms = 0` is the reduced-motion path. Resolves with the move's end (`rejected` while a ride
    * owns the camera).
    */
-  // The per-frame stepping below is the GL JS fallback (MapAdapter has no `animateCamera`). DEPRECATED (the GL JS cutover, step 3.6): once GL JS runs behind
-  // GlJsRenderer every transition is one camera command and this loop goes.
-  easeCameraFrom(from: Camera, to: Camera, ms = 450): Promise<CameraOutcome> {
+  easeCameraFrom(_from: Camera, to: Camera, ms = 450): Promise<CameraOutcome> {
     if (this.ride) return Promise.resolve('rejected'); // the ride owns the camera
-    cancelAnimationFrame(this.cameraAnim);
+    this.stop = { ...to, center: [to.center[0], to.center[1]] };
+    if (this.hasPlace) this.free = { ...to, center: [to.center[0], to.center[1]] };
     if (this.reduced || ms <= 0) {
       this.cameraMoving = false;
       this.endCamera('interrupted');
-      this.stop = { ...to, center: [to.center[0], to.center[1]] };
-      if (this.hasPlace) this.free = { ...to, center: [to.center[0], to.center[1]] };
       this.renderCameraOnly();
       return Promise.resolve('completed');
     }
-    if (this.animator) {
-      this.stop = { ...to, center: [to.center[0], to.center[1]] };
-      if (this.hasPlace) this.free = { ...to, center: [to.center[0], to.center[1]] };
-      return new Promise(resolve => this.animateNatively(ms, resolve));
-    }
-    this.endCamera('interrupted');
-    this.cameraMoving = true;
-    const a = { ...from, center: [from.center[0], from.center[1]] as [number, number] },
-      b = { ...to, center: [to.center[0], to.center[1]] as [number, number] };
-    const bearing = ((b.bearing - a.bearing + 540) % 360) - 180,
-      t0 = performance.now();
-    const step = (t: number) => {
-      const k = Math.min(1, (t - t0) / ms),
-        e = 1 - (1 - k) ** 3;
-      const next: Camera = {
-        center: [a.center[0] + (b.center[0] - a.center[0]) * e, a.center[1] + (b.center[1] - a.center[1]) * e],
-        zoom: a.zoom + (b.zoom - a.zoom) * e,
-        pitch: a.pitch + (b.pitch - a.pitch) * e,
-        bearing: a.bearing + bearing * e,
-      };
-      this.stop = next;
-      if (this.hasPlace) this.free = { ...next, center: [next.center[0], next.center[1]] };
-      this.renderCameraOnly();
-      if (k < 1) this.cameraAnim = requestAnimationFrame(step);
-      else {
-        this.cameraMoving = false;
-        this.endCamera('completed');
-      }
-    };
-    return new Promise(resolve => {
-      this.cameraEnd = resolve;
-      this.cameraAnim = requestAnimationFrame(step);
-    });
+    return new Promise(resolve => this.animateNatively(ms, resolve));
   }
   /**
    * Enter a sheet mode from wherever the user is looking (the director's scene `open`): the sheet settles into the stop view in `ms`.
@@ -596,9 +552,9 @@ export class SceneController implements SceneAnimator {
     this.p = 1;
     this.mapDetent = 1;
     this.interactivity.interactive(true);
-    // A native map goes from where it is to the stop view in the settle's one animation, band included. Applying the map view's frame
+    // The map goes from where it is to the stop view in the settle's one animation, band included. Applying the map view's frame
     // first re-framed the map into the band above the coming sheet: an instant jump of a quarter screen before the sheet appeared.
-    this.render(!this.animator || this.reduced);
+    this.render(this.reduced);
     this.settle(0, ms);
   }
   /**
@@ -615,10 +571,9 @@ export class SceneController implements SceneAnimator {
     this.padRight = 0;
     this.mapDetent = 1; // the settle below then starts no animation of its own
     // From any detent, the lowest included (the sheet already at its peek: only the band changes).
-    // GL JS has no native animator, and the settle never moves the camera: ease it here, or the map stayed tilted until the stop was left
-    // and then snapped flat.
+    // With reduced motion nothing animates: the free camera is put in place at once.
     if (this.hasPlace && !sameFraming(before, this.sceneFrame(rideTop)) && !this.animateNatively(dur) && this.free)
-      this.easeCameraFrom(this.a.camera(), this.free, dur);
+      this.easeCameraFrom(this.a.camera(), this.free, 0);
     this.settle(1, ms);
     return dur;
   }

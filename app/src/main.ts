@@ -300,7 +300,7 @@ const data = new DataClient(devData ? deferredWorkerHost(devData.then(d => d.wor
   { host: adapter, gl: glBackend } = buildMap(mapKind, { offline: FIXTURE_MAP_OFFLINE }),
   /**
    * The app's camera moves (steps 3.5b, 3.5c) and whether the map takes gestures (3.5d): intents and `interactive` through the camera
-   * port below, never `adapter.map.jumpTo/easeTo/stop`, the controller's eases, `adapter.stopRouteMotion` or `adapter.setInteractive`
+   * port below, never `adapter.jumpTo/easeTo/stopCamera`, the controller's eases, `adapter.stopRouteMotion` or `adapter.setInteractive`
    * (lint).
    */
   cameraDirector = new CameraDirector({
@@ -568,7 +568,7 @@ const nearby = new NearbyController({
       applyUserCamera(700);
     } // the user prefers 3D: the nearby view resumes it
     else {
-      const zoom = Math.max(adapter.map.getZoom(), 16);
+      const zoom = Math.max(adapter.liveCamera().zoom, 16);
       void cameraDirector.request({
         source: 'recenter',
         owns: EVERY_AXIS,
@@ -1256,7 +1256,6 @@ function homeHeight(h: number, p: number, settled = true) {
     fabs = $('fabs');
   fabs.style.opacity = t ? String(1 - t) : '';
   fabs.classList.toggle('covered', t >= 0.98);
-  pushMapChrome();
 }
 /** Put a stop opened off screen on the map at once, top-down (core/scene's `openStopMapCamera`), before its sheet comes up. */
 function jumpToStop(at: [number, number]) {
@@ -1419,7 +1418,6 @@ async function boot() {
     tlog('stops drawn from the quick copy', tBoot, { places: q.places.length });
   });
   ensureMapCard();
-  adapter.stops!.getObstacles = mapLabelObstacles;
   console.info('[tpbus] boot: map loaded');
   // A finger's tap on a stop waits out a possible double tap before it opens. Start the stop's arrivals download now, so the cards
   // fill as the sheet comes up. A double tap leaves it unused: the download expires from the ETA gate's short reuse window.
@@ -1565,13 +1563,7 @@ async function boot() {
     revealed = true;
     const splash = $('loading');
     splash.style.opacity = '0';
-    const splashGone = new Promise<void>(resolve => {
-      setTimeout(() => {
-        splash.remove();
-        resolve();
-      }, 350);
-    });
-    adapter.showLaunchGrid(splashGone);
+    setTimeout(() => splash.remove(), 350);
     tlog('boot: loading overlay removed (interactive)', tBoot);
   };
   // The map is usable before the stop data arrives: stops appear when it does, and whatever needs them waits for it (afterData).
@@ -1699,7 +1691,7 @@ function layout() {
   if (document.activeElement === $('q') && router.mounted !== 'route') return;
   // Every screen but the route sizes the controller for the stop sheet here, as it always did.
   const sheet = layoutModel.configureSheet(router.mounted === 'route' ? 'route' : 'stop');
-  if (adapter.map && router.mounted !== 'route') mapIntent.writeViewport({ topPadding: sheet.topPx });
+  if (adapter.mapReady() && router.mounted !== 'route') mapIntent.writeViewport({ topPadding: sheet.topPx });
   applyRouteMapPadding();
   follow.layoutChanged();
   ctl.schedule();
@@ -1821,7 +1813,7 @@ function focusKeyIn(scope: HTMLElement): string | undefined {
 }
 /** Keep the remembered destination current without ever growing history for a pan, drag, scroll or refresh. */
 function syncCurrentFrame() {
-  if (!adapter.map) return;
+  if (!adapter.mapReady()) return;
   router.update(f => {
     switch (f.kind) {
       case 'map':
@@ -2056,8 +2048,8 @@ const fleet = new FleetService({
             kind: 'bbox',
             bounds: viewportBounds,
             limit: () => {
-              const c = adapter.map.getCenter();
-              return { max: tune.busMax!, lat: c.lat, lon: c.lng };
+              const [lon, lat] = adapter.liveCamera().center;
+              return { max: tune.busMax!, lat, lon };
             },
           }
         : s,
@@ -2792,7 +2784,6 @@ function announcePartialFrame() {
   announce(partialFrameText());
 }
 function updateRouteCaption(p: number) {
-  pushMapChrome();
   const caption = $('routecaption');
   const drawable = adapter.hasDrawableRoute();
   if (!drawable || (route && route.follow === 'user')) routeCamera.partial = false;
@@ -2810,7 +2801,6 @@ function updateRouteCaption(p: number) {
 }
 /** The recenter button: offered whenever the camera is not already following the selected stop's next bus and has somewhere to go back to. */
 function updateRouteRecenter(p = ctl.p) {
-  pushMapChrome();
   const button = $<HTMLButtonElement>('route-recenter');
   const side = routeSideLandscape(),
     height = side ? 0 : drawerHeight(p, layoutModel.sizes());
@@ -4253,45 +4243,6 @@ let busesWanted = false;
 /** Predicted signal dots (experimental) ride along with the live-bus visualiser: the bundle loads only once it is switched on, independently of the bus ETA predictor. */
 let signalsLoading = false;
 let signalDirectionsLoaded = false;
-/** The map's visible area and the elements drawn over it matching `selectors` (px, relative to the map canvas). */
-function mapChrome(selectors: readonly string[], pad: number) {
-  const cv = adapter.map.getCanvas().getBoundingClientRect(),
-    vis = (e: Element | null) =>
-      e instanceof HTMLElement && !e.hidden && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden'
-        ? e.getBoundingClientRect()
-        : null;
-  const rects = selectors
-    .map(q => vis(document.querySelector(q)))
-    .filter((r): r is DOMRect => !!r)
-    .map(r => ({ x0: r.left - cv.left - pad, y0: r.top - cv.top - pad, x1: r.right - cv.left + pad, y1: r.bottom - cv.top + pad }));
-  const tops = ['#top', '#routebar', '#maphint', ...(document.body.classList.contains('jb-top') ? ['#journey-bar'] : [])];
-  const top = Math.max(0, ...tops.map(q => vis(document.querySelector(q))?.bottom ?? 0)) - cv.top + 6;
-  const sh = vis($('sheet')),
-    side = !!sh && sh.left > cv.left + 1; // short landscape: the sheet is beside the map, not under it
-  const home = sh ? null : vis($('home')); // the zero-state sheet on the free map always sits under it
-  const right = side ? sh!.left - cv.left : cv.width,
-    bottom = (sh && !side ? sh.top - cv.top : home ? home.top - cv.top : cv.height) - 6;
-  return { rects, band: { x0: 0, y0: top, x1: right, y1: bottom } };
-}
-const MAP_CONTROLS = ['#fabs', '#compass', '#menubtn', '#mapcard', '#routecaption', '#route-recenter'] as const;
-/** Screen areas the map's stop labels must keep clear of, and the usable band for them. */
-function mapLabelObstacles() {
-  const { rects, band } = mapChrome([...MAP_CONTROLS, '.peek-stop', '.you'], 8),
-    route = adapter.routeOverlayObstacles();
-  return {
-    rects: [...rects, ...(adapter.signals?.obstacleRects() ?? []), ...route.rects],
-    segs: route.segs,
-    band: { ...band, x0: 8, x1: band.x1 - 8 },
-  };
-}
-let chromeTimer: ReturnType<typeof setTimeout> | undefined;
-/** Tell the route view's pills and chip where the controls are, once the layout has settled. */
-function pushMapChrome() {
-  clearTimeout(chromeTimer);
-  chromeTimer = setTimeout(() => {
-    if (adapter?.map) mapIntent.writeRoute({ chrome: mapChrome(MAP_CONTROLS, 4) });
-  }, 150);
-}
 let mapCard: MapCard | null = null;
 /** The bottom card (a tapped light, or the chooser for overlapping stops); created once the map is up. */
 function ensureMapCard(): MapCard {
@@ -4452,7 +4403,6 @@ new ResizeObserver(([e]) => {
   if ((!h || sheetLeaving()) && home.isShown) return homeHeight(home.visibleHeight(), home.detent); // the zero-state sheet owns them on the free map
   document.documentElement.style.setProperty('--sheet-h', `${Math.round(h)}px`);
   adapter.stops?.schedule(150);
-  pushMapChrome();
   // Linear with the drag: fully visible at peek (or no sheet), fully gone at the stop-detail height and above.
   const t = Math.min(1, Math.max(0, (h - layoutModel.sheet.peekPx) / Math.max(1, layoutModel.sheet.sheetPx - layoutModel.sheet.peekPx)));
   const fabs = $('fabs');
@@ -4462,8 +4412,8 @@ new ResizeObserver(([e]) => {
 const compass = $<HTMLButtonElement>('compass'),
   poseCompassDial = mountCompassDial(compass);
 function updateCompass() {
-  if (!adapter.map) return;
-  const b = adapter.map.getBearing(),
+  if (!adapter.mapReady()) return;
+  const { bearing: b, pitch } = adapter.liveCamera(),
     free = !ctl.hasPlace || ctl.p > 0.98;
   const dial = !free && router.mounted === 'stop';
   const show = free ? Math.abs(((b + 540) % 360) - 180) > 1.5 : dial;
@@ -4472,7 +4422,7 @@ function updateCompass() {
   compass.hidden = !show;
   compass.dataset.mode = free ? 'north' : 'info';
   compass.classList.toggle('c3d', dial);
-  if (dial) poseCompassDial(adapter.map.getPitch(), b, uiLang());
+  if (dial) poseCompassDial(pitch, b, uiLang());
   const label = free
     ? tr(uiLang(), '指北：點一下回到正北朝上', 'Compass: tap to point north')
     : tr(uiLang(), `指北：畫面上方朝${directionName(b, 'zh-Hant')}`, `Compass: Top of the map is ${directionName(b, 'en')}`);
@@ -4521,8 +4471,8 @@ function retarget() {
 const launch = new LaunchView({
   busy: () => !!(place || route),
   view: () => {
-    const c = adapter.map.getCenter();
-    return { lat: c.lat, lon: c.lng, zoom: adapter.map.getZoom() };
+    const { center, zoom } = adapter.liveCamera();
+    return { lat: center[1], lon: center[0], zoom };
   },
   inCoverage: at => inCoverage(at.lat, at.lon),
   centre: at =>
@@ -4616,7 +4566,7 @@ function setMapMode(m: MapMode) {
   b.title = look.label;
   if (look.icon === 'compass') {
     b.innerHTML = FAB_COMPASS;
-    (b.firstElementChild as SVGElement).style.transform = `rotate(${-adapter.map.getBearing()}deg)`;
+    (b.firstElementChild as SVGElement).style.transform = `rotate(${-adapter.liveCamera().bearing}deg)`;
   } else if (!b.classList.contains('busy')) b.innerHTML = ICON_LOCATE;
 }
 /** Put the map (or, with a stop open, the peek's free camera) on you: 2D north-up, or tilted and facing your heading in 3D. */
@@ -4652,30 +4602,30 @@ function followHeading(h: number) {
  *  ◎ clears it: the person's fix wins over a pan that ends after the press. */
 let userMovedMap = false;
 void whenMap(() => {
-  for (const ev of ['dragstart', 'rotatestart', 'pitchstart'])
-    adapter.map.on(ev as 'dragstart', (e: any) => {
+  for (const ev of ['dragstart', 'rotatestart', 'pitchstart'] as const)
+    adapter.onMapEvent(ev, e => {
       if (e.originalEvent) userMovedMap = true;
       const m = afterGesture(mapMode, !!e.originalEvent);
       if (m !== mapMode) setMapMode(m);
     });
-  adapter.map.on('zoomstart', (e: { originalEvent?: unknown }) => {
+  adapter.onMapEvent('zoomstart', e => {
     if (e.originalEvent) userMovedMap = true;
   });
-  adapter.map.on('moveend', () => {
-    const m = adapter.map;
-    home.mapZoom(m.getZoom()); // zoomed out to a district: no highlight for the card in view
+  adapter.onMapEvent('moveend', () => {
+    const m = adapter.liveCamera();
+    home.mapZoom(m.zoom); // zoomed out to a district: no highlight for the card in view
     if (!userMovedMap) return;
     userMovedMap = false;
-    const c = m.getCenter(),
+    const [lon, lat] = m.center,
       pad = adapter.framing();
     // The middle of the map the person sees, between the search bar and the sheet (the camera's band can sit a little off it).
     home.mapMoved(
       visibleCentre(
-        { center: { lat: c.lat, lon: c.lng }, zoom: m.getZoom(), bearing: m.getBearing(), pitch: m.getPitch() },
+        { center: { lat, lon }, zoom: m.zoom, bearing: m.bearing, pitch: m.pitch },
         { padTop: pad.top ?? 0, padBottom: pad.bottom ?? 0, ...layoutModel.homeBand() },
       ),
       true,
-      m.getZoom(),
+      m.zoom,
     );
   });
 });
@@ -4683,17 +4633,17 @@ void whenMap(() => {
 qi.addEventListener('focus', () => home.setAway(true));
 qi.addEventListener('blur', e => !keypad.holdsFocus(e) && home.setAway(false));
 void whenMap(() => {
-  adapter.map.on('rotate', () => {
+  adapter.onMapEvent('rotate', () => {
     const n = $('locate').firstElementChild as SVGElement | null;
-    if (mapMode === '3d' && n) n.style.transform = `rotate(${-adapter.map.getBearing()}deg)`;
+    if (mapMode === '3d' && n) n.style.transform = `rotate(${-adapter.liveCamera().bearing}deg)`;
   });
-  adapter.map.on('rotate', updateCompass);
-  adapter.map.on('pitch', updateCompass);
-  adapter.map.on('moveend', updateCompass);
+  adapter.onMapEvent('rotate', updateCompass);
+  adapter.onMapEvent('pitch', updateCompass);
+  adapter.onMapEvent('moveend', updateCompass);
 });
 function whenMap(f: () => void) {
   const t = setInterval(() => {
-    if (adapter.map) {
+    if (adapter.mapReady()) {
       clearInterval(t);
       f();
     }
@@ -4714,11 +4664,12 @@ async function startPerfScenarios() {
   const { runPerfScenarios } = await import('./ui/perf-runner');
   await runPerfScenarios(
     {
-      // The dev perf hooks drive the map directly: the one listed exception to the camera director (eslint.config.js).
+      // The dev perf hooks drive the map directly: the one listed exception to the camera director (eslint.config.js). Perf builds run
+      // gl (app/platform.ts), so they measure MapLibre's own call.
       // eslint-disable-next-line no-restricted-syntax -- perf scenarios measure the raw map call
-      jumpTo: c => adapter.map.jumpTo(c),
+      jumpTo: c => void (glBackend?.map() ?? adapter).jumpTo(c),
       // eslint-disable-next-line no-restricted-syntax -- perf scenarios measure the raw map call
-      easeTo: (c, ms) => adapter.map.easeTo({ ...c, duration: ms }),
+      easeTo: (c, ms) => void (glBackend?.map()?.easeTo({ ...c, duration: ms }) ?? adapter.easeTo(c, ms)),
       frames: () => adapter.frames(),
       phaseExtras: async () => ({
         ...(await adapter.phaseExtras()),

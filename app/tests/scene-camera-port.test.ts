@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The director's port (ui/scene-camera-port.ts, step 3.5c): a map move goes to the host's own port, a scene move to SceneController, the
-// animator of the open place's camera on both hosts; interactivity (step 3.5d) to the host's port. Through fakes, then end to end over a real controller on a fake GL JS host (its
-// per-frame tween) and a fake native host (one `animateCamera` command).
+// animator of the open place's camera on both hosts; interactivity (step 3.5d) to the host's port. Through fakes, then end to end over a real controller on a fake host (one
+// `animateCamera` command per transition, as RendererMapHost's on both renderers).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SceneCameraPort, type SceneAnimator } from '../src/ui/scene-camera-port';
 import { SceneController, type SceneMapHost } from '../src/ui/controller';
@@ -150,8 +150,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** A real controller over a fake host: GL JS (no animator: the controller steps the camera) or native (one command per transition). */
-function scene(native = false) {
+/** A real controller over a fake host: one command per transition. */
+function scene() {
   let live: Camera = { ...LIVE };
   const applied: Camera[] = [];
   const commands: { frame: SceneFrame; ms: number; onEnd: (o: CameraOutcome) => void }[] = [];
@@ -164,12 +164,8 @@ function scene(native = false) {
     camera: () => live,
     setRouteMode() {},
     setMarchPaused() {},
-    ...(native
-      ? {
-          animateCamera: (frame: SceneFrame, ms: number, onEnd: (o: CameraOutcome) => void) => void commands.push({ frame, ms, onEnd }),
-          stopCamera: () => void nativeStops++,
-        }
-      : {}),
+    animateCamera: (frame: SceneFrame, ms: number, onEnd: (o: CameraOutcome) => void) => void commands.push({ frame, ms, onEnd }),
+    stopCamera: () => void nativeStops++,
   };
   const ctl = new SceneController(host, undefined, NO_INTERACTIVITY);
   ctl.sheetPx = 480;
@@ -188,54 +184,34 @@ function scene(native = false) {
 }
 
 describe('SceneController as the scene animator', () => {
-  it('GL JS: a fit tweens the stop and peek cameras to the target, frame by frame, and completes', async () => {
-    const { ctl, director, applied } = scene();
-    const done = director.request(sceneFit('route', A, B, 450));
-    expect(ctl.isCameraMoving()).toBe(true);
-    runFrames(performance.now() + 100);
-    expect(applied.length).toBe(1);
-    expect(applied[0]!.zoom).toBeGreaterThan(A.zoom);
-    expect(applied[0]!.zoom).toBeLessThan(B.zoom);
-    runFrames(performance.now() + 5000);
-    expect(ctl.isCameraMoving()).toBe(false);
-    expect(ctl.stop).toEqual(B);
-    expect(ctl.free).toEqual(B);
-    expect(await done).toBe('completed');
-  });
-
-  it('GL JS: stop(scene) interrupts the fit where it is; a ride owning the camera rejects it', async () => {
-    const { ctl, director } = scene();
-    const done = director.request(sceneFit('route', A, B, 450));
-    director.stop('scene');
-    expect(ctl.isCameraMoving()).toBe(false);
-    expect(await done).toBe('interrupted');
+  it('a ride owning the camera rejects a fit; an instant fit lands at once', async () => {
+    const { ctl, director, applied, commands } = scene();
+    expect(await director.request(sceneFit('restore', A, B, 0))).toBe('completed');
+    expect(applied.at(-1)).toEqual(B);
+    expect(commands).toHaveLength(0);
     ctl.ride = { top: () => 200 };
     expect(await director.request(sceneFit('route', A, B, 450))).toBe('rejected');
   });
 
-  it('GL JS: an instant fit lands at once; an anchor moves the stop camera only', async () => {
-    const { ctl, director, applied } = scene();
-    expect(await director.request(sceneFit('restore', A, B, 0))).toBe('completed');
-    expect(applied.at(-1)).toEqual(B);
+  it('while the sheet is dragged an anchor tweens the stop camera only, frame by frame; cancelMotion interrupts it', async () => {
+    const { ctl, director, commands } = scene();
     ctl.free = { ...A, center: [A.center[0], A.center[1]] };
-    const anchored = director.request(sceneAnchor('selection', A, 320));
+    ctl.dragging = true;
+    const anchored = director.request(sceneAnchor('selection', B, 320));
     runFrames(performance.now() + 5000);
     expect(await anchored).toBe('completed');
-    expect(ctl.stop).toEqual(A);
+    expect(commands).toHaveLength(0);
+    expect(ctl.stop).toEqual(B);
     expect(ctl.free).toEqual(A); // untouched by the anchor
+    const again = director.request(sceneAnchor('selection', A, 320));
+    ctl.cancelMotion();
+    expect(await again).toBe('interrupted');
     expect(await director.request(sceneAnchor('layout', B, 0))).toBe('completed');
     expect(ctl.stop).toEqual(B);
   });
 
-  it('GL JS: cancelMotion interrupts a running anchor', async () => {
-    const { ctl, director } = scene();
-    const anchored = director.request(sceneAnchor('selection', B, 320));
-    ctl.cancelMotion();
-    expect(await anchored).toBe('interrupted');
-  });
-
   it('native: a fit is one animateCamera command to the target frame, ending with the host’s outcome', async () => {
-    const { ctl, director, commands } = scene(true);
+    const { ctl, director, commands } = scene();
     const done = director.request(sceneFit('route', A, B, 450));
     expect(commands).toHaveLength(1);
     expect(commands[0]!.frame.camera).toEqual(B);
@@ -250,7 +226,7 @@ describe('SceneController as the scene animator', () => {
   });
 
   it('native: stop(scene) stops the running command; a newer command interrupts the older one’s end', async () => {
-    const { director, commands, nativeStops } = scene(true);
+    const { director, commands, nativeStops } = scene();
     const first = director.request(sceneAnchor('selection', A, 320));
     const second = director.request(sceneFit('route', A, B, 450));
     expect(commands).toHaveLength(2);

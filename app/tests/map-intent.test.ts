@@ -21,7 +21,6 @@ const strip: [number, number][] = [
   [121.5, 25.04],
   [121.5001, 25.0401],
 ];
-const rect = { x: 0, y: 0, w: 10, h: 10 } as never;
 const lanes = new Map();
 
 describe('MapIntentStore', () => {
@@ -38,12 +37,11 @@ describe('MapIntentStore', () => {
       ],
     },
     {
-      name: 'route: overlay, focus visibility, chrome; null clears the route',
-      write: s => s.writeRoute({ chrome: { band: rect, rects: [] }, focusVisible: false, overlay: null }),
+      name: 'route: overlay, focus visibility; null clears the route',
+      write: s => s.writeRoute({ focusVisible: false, overlay: null }),
       calls: [
         ['updateScene', 1, { route: null }],
         ['updateScene', 1, { routeFocusVisible: false }],
-        ['setRouteChrome', 1, { band: rect, rects: [] }],
       ],
     },
     {

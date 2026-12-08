@@ -10,7 +10,6 @@
 import type { Lang } from '../core/i18n';
 import type { ViewThemes } from '../core/theme';
 import type { Place, StopLocation } from '../core/types';
-import type { Rect } from '../core/stoplabels';
 import type { PlatformFeature } from '../core/islands';
 import type { CrossingFeature } from '../core/street';
 import type { RideProfile } from '../core/ride-power';
@@ -59,14 +58,12 @@ export interface JourneyMapIntent {
   profile: RideProfile | null;
 }
 
-/** The open route. Writers: the route screen (overlay, focus visibility) and the route chrome measure (chrome). */
+/** The open route. Writer: the route screen (overlay, focus visibility). */
 export interface RouteMapIntent {
   /** What the route draws (null: no route on the map). */
   overlay: RouteMapRenderInput | null;
   /** Whether the context and selected stop markers (and their name pills) show: false when no truthful map band frames them. */
   focusVisible: boolean;
-  /** The controls drawn over the map and the map area left visible: the route view's pills and chip keep to them. */
-  chrome: { band: Rect; rects: Rect[] };
 }
 
 /**
@@ -89,7 +86,7 @@ export interface MapIntent {
 }
 
 /**
- * What the store writes to: a map host (RendererMapHost, MapAdapter). The context fields go to `updateScene`, one field a call, as a
+ * What the store writes to: the map host (RendererMapHost). The context fields go to `updateScene`, one field a call, as a
  * `SceneWrite`; the host turns each into its scene inputs (scene-channels.ts `applySceneWrite`) and draws the channels that changed.
  */
 export interface MapHost {
@@ -100,7 +97,6 @@ export interface MapHost {
   /** Framing watches on the followed bus: native only (the web map's Smart Follow projects the bus itself). */
   setRideWatches?(vehicle: VehicleKey | null, marginsPt?: readonly number[]): void;
   setRideProfile(profile: RideProfile | null): void;
-  setRouteChrome(chrome: RouteMapIntent['chrome']): void;
   setTopPadding(px: number): void;
 }
 
@@ -163,12 +159,11 @@ export class MapIntentStore {
     if (p.profile !== undefined) this.host.setRideProfile(p.profile);
   }
 
-  /** Order: overlay, focus visibility, chrome. */
+  /** Order: overlay, focus visibility. */
   writeRoute(p: Partial<RouteMapIntent>): void {
     this.state = { ...this.state, route: { ...this.state.route, ...p } };
     if (p.overlay !== undefined) this.host.updateScene({ route: p.overlay });
     if (p.focusVisible !== undefined) this.host.updateScene({ routeFocusVisible: p.focusVisible });
-    if (p.chrome !== undefined) this.host.setRouteChrome(p.chrome);
   }
 
   /** The top padding. */

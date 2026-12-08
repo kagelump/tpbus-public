@@ -198,7 +198,8 @@ describe('RendererMapHost options (step 3.6c)', () => {
     expect(make).not.toHaveBeenCalled();
     await host.init('box', [], start);
     expect(make).toHaveBeenCalledWith(expect.objectContaining({ container: 'box', start }));
-    expect(host.map).toBe(map);
+    expect(host.glMap()).toBe(map);
+    expect(host.mapReady()).toBe(true);
     expect(host.bridgeRecords()).toEqual([]); // GL has no bridge
     await host.dispose();
   });
@@ -261,7 +262,7 @@ describe('RendererMapHost options (step 3.6c)', () => {
     const mock = createMockGlDriver(toAxes(start));
     const buses = { hold: vi.fn(), cameraSettled: vi.fn(), solidEnabled: false },
       signals = {},
-      labels = {},
+      labels = { schedule: vi.fn() },
       stops = { setContext: vi.fn(), schedule: vi.fn() };
     const overlays = vi.fn(() => ({ buses, signals, labels, stops }));
     const host = new RendererMapHost({

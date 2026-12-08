@@ -6,10 +6,9 @@
 // weight function over a mutable index) must still make a new input object: `applySceneWrite` makes one per write, so a write always
 // rebuilds what reads it, as before the memo.
 //
-// Both map hosts take the map intent's context fields as a `SceneWrite` (presentation/map-intent.ts `MapHost.updateScene`), turn it into
-// their inputs with `applySceneWrite` (step 3.4i, which deleted the map intent sink), and draw the channels their own builder makes:
-// RendererMapHost sends them to the renderer (step 3.4d), MapAdapter draws them with GL JS (steps 3.4g, 3.4h). Each host keeps its own
-// inputs and builder because the inputs depend on the renderer (`rendererStopCatalog`).
+// The map host takes the map intent's context fields as a `SceneWrite` (presentation/map-intent.ts `MapHost.updateScene`), turns it into
+// its inputs with `applySceneWrite` (step 3.4i, which deleted the map intent sink), and draws the channels its builder makes:
+// RendererMapHost sends them to the renderer (step 3.4d) on both backends. Its inputs depend on the renderer (`rendererStopCatalog`).
 import type { Lang } from '../core/i18n';
 import type { PlatformFeature } from '../core/islands';
 import { simplifyLine } from '../core/line-simplify';

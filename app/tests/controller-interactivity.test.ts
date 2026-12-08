@@ -2,7 +2,7 @@
 // SceneController's interactivity (ui/controller.ts, step 3.5d): whether the map takes gestures goes through the camera director
 // (presentation/camera-director) to the host's port (ui/scene-camera-port), never to the map host directly. On while the stop sheet rests
 // at a detent, off while it is between detents, on throughout the route screen (from the moment it is entered) and on the plain map; a setting reaches the port only
-// when it changes (the controller's threshold), not every frame of a drag. The same on a GL JS host and a native one (an animator).
+// when it changes (the controller's threshold), not every frame of a drag.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SceneController, type SceneMapHost } from '../src/ui/controller';
 import { SceneCameraPort } from '../src/ui/scene-camera-port';
@@ -33,8 +33,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** A real controller and director over a fake host: `native` gives it an animator, as RendererMapHost has. */
-function setup(native: boolean) {
+/** A real controller and director over a fake host with an animator, as RendererMapHost has. */
+function setup() {
   let live: Camera = { ...FREE };
   const interactive: boolean[] = [];
   const host: SceneMapHost = {
@@ -42,17 +42,13 @@ function setup(native: boolean) {
     camera: () => live,
     setRouteMode() {},
     setMarchPaused() {},
-    ...(native
-      ? {
-          animateCamera: (f: SceneFrame, _ms: number, onEnd: (o: CameraOutcome) => void) => {
-            live = f.camera;
-            onEnd('completed');
-          },
-          stopCamera() {},
-        }
-      : {}),
+    animateCamera: (f: SceneFrame, _ms: number, onEnd: (o: CameraOutcome) => void) => {
+      live = f.camera;
+      onEnd('completed');
+    },
+    stopCamera() {},
   };
-  // The host's own port: on GL JS the adapter's setInteractive behind GlCameraPort, on native RendererMapHost's.
+  // The host's own port (RendererMapHost's).
   const hostPort: CameraHostPort = {
     moveCamera: () => Promise.resolve('completed'),
     stopCamera() {},
@@ -69,13 +65,10 @@ function setup(native: boolean) {
   return { ctl, interactive };
 }
 
-describe.each([
-  ['GL JS', false],
-  ['native', true],
-])('SceneController interactivity through the director (%s)', (_name, native) => {
+describe('SceneController interactivity through the director', () => {
   /** A place open, its sheet dragged between detents: gestures off. */
-  function midDrag(native: boolean) {
-    const t = setup(native);
+  function midDrag() {
+    const t = setup();
     t.ctl.enterStop(STOP, FREE, 0);
     settleAll();
     t.ctl.setDragging(true);
@@ -87,7 +80,7 @@ describe.each([
   }
 
   it('a place opening switches gestures on at once, even from mid-drag', () => {
-    const { ctl, interactive } = midDrag(native);
+    const { ctl, interactive } = midDrag();
     ctl.setDragging(false);
     ctl.enterStop(STOP, FREE, 0);
     expect(interactive).toEqual([true]);
@@ -96,7 +89,7 @@ describe.each([
   });
 
   it('entering the route screen mid-drag switches them on at once, before any frame, and they stay on', () => {
-    const { ctl, interactive } = midDrag(native);
+    const { ctl, interactive } = midDrag();
     ctl.setRoutePadding({ top: 112, left: 24, right: 24, bottomExtra: 24 });
     expect(interactive).toEqual([true]);
     ctl.setP(0.4);
@@ -108,7 +101,7 @@ describe.each([
   });
 
   it('a drag between detents switches them off once, a settle at a detent back on once', () => {
-    const { ctl, interactive } = setup(native);
+    const { ctl, interactive } = setup();
     ctl.enterStop(STOP, FREE, 0);
     settleAll();
     interactive.length = 0;
@@ -126,7 +119,7 @@ describe.each([
   });
 
   it('on the route screen the map takes gestures at every sheet position', () => {
-    const { ctl, interactive } = setup(native);
+    const { ctl, interactive } = setup();
     ctl.enterStop(STOP, FREE, 0);
     settleAll();
     ctl.setRoutePadding({ top: 112, left: 24, right: 24, bottomExtra: 24 });
@@ -140,7 +133,7 @@ describe.each([
   });
 
   it('leaving the place, or showing the plain map, switches them on, even mid-drag', () => {
-    const { ctl, interactive } = setup(native);
+    const { ctl, interactive } = setup();
     ctl.enterStop(STOP, FREE, 0);
     settleAll();
     ctl.setDragging(true);

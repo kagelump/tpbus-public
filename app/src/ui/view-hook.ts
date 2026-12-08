@@ -60,6 +60,16 @@ type CameraOptions = { center?: unknown; zoom?: number; pitch?: number; bearing?
 type MapEvent = { originalEvent?: unknown };
 type Listener = (e: MapEvent) => void;
 
+/** What the hook uses of the raw MapLibre map on gl (RendererMapHost `glMap`): its camera calls, which it records, and its projection. */
+interface GlMapHook {
+  jumpTo(o: CameraOptions, e?: unknown): unknown;
+  easeTo(o: CameraOptions, e?: unknown): unknown;
+  isMoving(): boolean;
+  loaded(): boolean;
+  project(lonLat: LonLat): { x: number; y: number };
+  unproject(xy: [number, number]): { lng: number; lat: number };
+}
+
 /** What the hook needs of the map host: RendererMapHost, on native and gl. */
 export interface ViewHookHost {
   readonly kind: 'gl' | 'native';
@@ -75,31 +85,21 @@ export interface ViewHookHost {
   signals?: unknown;
   labels?: unknown;
   /**
-   * The native host's camera port (presentation/camera-director), which moves its camera without `map.jumpTo`/`easeTo`: recorded as those
-   * were (step 3.5b). GL's port calls the map's own, which the hook wraps.
+   * The host's camera port (presentation/camera-director), which moves its camera without the map's own `jumpTo`/`easeTo` on native:
+   * recorded as those were (step 3.5b).
    */
   moveCamera?(m: DirectorMove): Promise<unknown>;
   /** The renderer host's framing insets, which it sends with each camera command (on gl the map's padding lags them between commands). */
-  framing?(): { top: number; bottom: number; left: number; right: number };
-  /** The renderer host's own jump (its camera driver's): on gl its `map` is MapLibre's, whose direct jumps the host's camera does not see. */
-  jumpTo?(camera: Partial<Camera>): void;
-  /** The renderer host's own ease, for the same reason. */
-  easeTo?(camera: Partial<Camera>, durationMs: number): unknown;
-  map: {
-    jumpTo(o: CameraOptions, e?: unknown): unknown;
-    easeTo(o: CameraOptions, e?: unknown): unknown;
-    on(ev: string, fn: Listener): unknown;
-    off(ev: string, fn: Listener): unknown;
-    isMoving?(): boolean;
-    loaded?(): boolean;
-    getPadding(): { top?: number; bottom?: number; left?: number; right?: number };
-    project?(lonLat: LonLat): { x: number; y: number };
-    unproject?(xy: [number, number]): { lng: number; lat: number };
-    getCenter?(): { lng: number; lat: number };
-    getZoom?(): number;
-    getPitch?(): number;
-    getBearing?(): number;
-  };
+  framing(): { top: number; bottom: number; left: number; right: number };
+  /** The renderer host's own jump and ease (its camera driver's), so `camera()` follows. */
+  jumpTo(camera: Partial<Camera>): void;
+  easeTo(camera: Partial<Camera>, durationMs: number): unknown;
+  /** The renderer's MapLibre map on gl (undefined on native): its own camera calls are recorded, and it projects. */
+  glMap(): unknown;
+  /** The camera the map shows this moment (on gl MapLibre's own, ahead of the host's reported one). */
+  liveCamera(): Camera;
+  /** The map's movement events: MapLibre's on gl, the host's from the renderer's callbacks on native. */
+  onMapEvent(ev: 'movestart' | 'moveend', fn: Listener): () => void;
 }
 
 export interface ViewHook {
@@ -222,7 +222,7 @@ function summarise(input: RouteMapInput): RouteSceneRecord {
 /** Wrap the host's map entry points so the hook records what the app asked for. Call once, in dev and VITE_DEBUG builds only. */
 export function installViewHook(host: ViewHookHost): ViewHook {
   installed = true;
-  const map = host.map,
+  const gl = (host.glMap() as GlMapHook | undefined) ?? null,
     commands: CameraCommandRecord[] = [];
   let seq = 0,
     routeScene: RouteSceneRecord | null = null;
@@ -236,16 +236,18 @@ export function installViewHook(host: ViewHookHost): ViewHook {
     commands.push(rec);
     if (commands.length > MAX_COMMANDS) commands.shift();
   };
-  const jumpTo = map.jumpTo,
-    easeTo = map.easeTo;
-  map.jumpTo = function (o, e) {
-    record('jump', o, e);
-    return jumpTo.call(this, o, e);
-  };
-  map.easeTo = function (o, e) {
-    record('ease', o, e);
-    return easeTo.call(this, o, e);
-  };
+  if (gl) {
+    const jumpTo = gl.jumpTo,
+      easeTo = gl.easeTo;
+    gl.jumpTo = function (o, e) {
+      record('jump', o, e);
+      return jumpTo.call(this, o, e);
+    };
+    gl.easeTo = function (o, e) {
+      record('ease', o, e);
+      return easeTo.call(this, o, e);
+    };
+  }
   const moveCamera = host.moveCamera;
   if (moveCamera)
     host.moveCamera = function (m) {
@@ -282,54 +284,45 @@ export function installViewHook(host: ViewHookHost): ViewHook {
       | undefined;
   return {
     backend: host.kind,
-    gl: host.kind !== 'native' ? map : null,
+    gl,
     camera: () => host.camera(),
     padding: () => {
-      const p = host.framing?.() ?? map.getPadding();
+      const p = host.framing();
       return { top: p.top ?? 0, bottom: p.bottom ?? 0, left: p.left ?? 0, right: p.right ?? 0 };
     },
-    moving: () => !!map.isMoving?.() || host.isRouteGestureActive(),
+    moving: () => !!gl?.isMoving() || host.isRouteGestureActive(),
     gestureActive: () => host.isRouteGestureActive(),
-    loaded: () => map.loaded?.() ?? true,
+    loaded: () => gl?.loaded() ?? true,
     whenIdle: async capMs => {
       // GL JS fires `idle` only after a frame: a map that is already loaded and still would make this wait out the cap.
-      if (map.loaded?.() && !map.isMoving?.()) return;
+      if (gl?.loaded() && !gl.isMoving()) return;
       await host.whenIdle(capMs);
     },
     whenBaseShown: async capMs => void (await host.whenBaseShown(capMs)),
     jumpTo: (camera, opts) => {
-      // A renderer host (it has framing) jumps through its own camera, so `camera()` follows; a gesture's jump goes to the map as input.
-      if (!opts?.user && host.framing && host.jumpTo) host.jumpTo(camera);
-      else map.jumpTo(camera, opts?.user ? { originalEvent: { type: 'fixture' } } : undefined);
+      // The host jumps through its own camera, so `camera()` follows; a gesture's jump goes to the GL map as input (native has no such
+      // input: the host's jump).
+      if (opts?.user && gl) gl.jumpTo(camera, { originalEvent: { type: 'fixture' } });
+      else host.jumpTo(camera);
     },
-    easeTo: (camera, durationMs) =>
-      void (host.framing && host.easeTo ? host.easeTo(camera, durationMs) : map.easeTo({ ...camera, duration: durationMs })),
+    easeTo: (camera, durationMs) => void host.easeTo(camera, durationMs),
     project: lonLat => {
-      if (!map.project) throw new Error('this renderer has no projection in the page');
-      const p = map.project(lonLat);
+      if (!gl) throw new Error('this renderer has no projection in the page');
+      const p = gl.project(lonLat);
       return { x: p.x, y: p.y };
     },
     unproject: xy => {
-      if (!map.unproject) throw new Error('this renderer has no projection in the page');
-      const p = map.unproject(xy);
+      if (!gl) throw new Error('this renderer has no projection in the page');
+      const p = gl.unproject(xy);
       return [p.lng, p.lat];
     },
     onMove: listener => {
-      // The camera the move left, read from the map itself where it is GL JS: a renderer host learns a move's end from the renderer's
-      // own `moveend` listener, which may run after this one.
-      const live = (): Camera => {
-        if (host.kind === 'native' || !map.getCenter || !map.getZoom || !map.getPitch || !map.getBearing) return host.camera();
-        const c = map.getCenter();
-        return { center: [c.lng, c.lat], zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() };
-      };
-      const start: Listener = e => listener({ phase: 'start', user: !!e?.originalEvent, camera: live() }),
-        end: Listener = e => listener({ phase: 'end', user: !!e?.originalEvent, camera: live() });
-      map.on('movestart', start);
-      map.on('moveend', end);
-      return () => {
-        map.off('movestart', start);
-        map.off('moveend', end);
-      };
+      // The camera the move left, read from the map itself on gl (`liveCamera`): the host learns a move's end from the renderer's own
+      // `moveend` listener, which may run after this one.
+      const start: Listener = e => listener({ phase: 'start', user: !!e?.originalEvent, camera: host.liveCamera() }),
+        end: Listener = e => listener({ phase: 'end', user: !!e?.originalEvent, camera: host.liveCamera() });
+      const offs = [host.onMapEvent('movestart', start), host.onMapEvent('moveend', end)];
+      return () => offs.forEach(off => off());
     },
     lastCameraCommand: () => commands.at(-1) ?? null,
     cameraCommands: () => commands.slice(),

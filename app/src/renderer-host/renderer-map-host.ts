@@ -96,7 +96,7 @@ interface RendererMapHostCommon {
   /** Makes the renderer: at `init` (GL builds its map there, in `container`, at `start`), and again for a replacement after a failure. */
   readonly makeRenderer: (at: { container: string; start: Camera; themes: ViewThemes }) => HostRenderer | Promise<HostRenderer>;
   readonly recovery: RecoveryPolicy;
-  /** `gl`: the renderer's MapLibre map once it is built (`view.gl`, `legacy.adapter.map`), in place of the native camera facade. */
+  /** `gl`: the renderer's MapLibre map once it is built (`glMap`: the view hook's `view.gl`, the live camera and the map's events). */
   readonly glMap?: () => unknown;
   /** A class the page's root element takes at `init` (native: `native-map`, which lets the native map show through the page). */
   readonly pageClass?: string;
@@ -114,7 +114,8 @@ interface RendererMapHostCommon {
   readonly overlays?: () => {
     buses: unknown;
     signals: unknown;
-    labels: unknown;
+    /** GL's label layer: placed again after a camera change (`labels.schedule`). */
+    labels: { schedule(ms?: number, why?: string): void };
     /** GL's stop layer: the search and nearby marks (`stops.setContext`) reach it. */
     stops?: {
       setContext(ctx: { nearby?: readonly string[] | null; search?: readonly string[] | null }): void;
@@ -138,32 +139,26 @@ export type RendererMapHostOptions =
 
 export type { RouteMapRenderInput } from '../presentation/context-channels';
 
-/** The camera reads, camera intents and event hooks main.ts still calls through `adapter.map` on native (`RendererMapHost.map`). */
-export interface NativeMapFacade {
-  readonly kind: 'native';
-  getCenter: () => { lng: number; lat: number; toArray: () => [number, number] };
-  getZoom: () => number;
-  getPitch: () => number;
-  getBearing: () => number;
-  getPadding: () => Insets;
-  jumpTo: (o: { center?: [number, number]; zoom?: number; pitch?: number; bearing?: number }) => void;
-  easeTo: (o: { center?: [number, number]; zoom?: number; pitch?: number; bearing?: number; duration?: number; easeId?: string }) => void;
-  stop: () => void;
-  on: (ev: string, fn: (e: Record<string, unknown>) => void) => void;
-  off: (ev: string, fn: (e: Record<string, unknown>) => void) => void;
-  getContainer: () => HTMLElement;
-  getCanvas: () => { clientWidth: number; clientHeight: number; getBoundingClientRect: () => DOMRect };
-  touchPitch: { isEnabled: () => boolean; enable: () => void; disable: () => void };
+/** A map event main.ts and the view hook listen for: MapLibre's own on `gl`; on native the host fires them from the renderer's callbacks. */
+export type MapEventName = 'dragstart' | 'zoomstart' | 'rotatestart' | 'pitchstart' | 'rotate' | 'pitch' | 'movestart' | 'moveend';
+export type MapEventListener = (e: { originalEvent?: unknown }) => void;
+
+/** What the host reads of the renderer's MapLibre map on `gl` (`glMap`): its live camera and its events. */
+interface GlMapReads {
+  getCenter(): { lng: number; lat: number };
+  getZoom(): number;
+  getPitch(): number;
+  getBearing(): number;
+  on(ev: string, fn: MapEventListener): unknown;
+  off(ev: string, fn: MapEventListener): unknown;
 }
 
 /**
  * Application-facing map host backed by ScenePresenter and a TPBusRenderer (the native renderer, or GlJsRenderer).
  *
- * DEPRECATED SURFACE (the GL JS cutover): main.ts still drives this host through MapAdapter's shape (it is cast to
- * `MapAdapter`): the `map` facade (native; on GL the MapLibre map itself), the `stops`/`labels`/`buses`/`signals` coordinators' AppMap-style methods, the `on*` callbacks, and
- * `apply`/`jumpTo`/`easeTo`. The GL JS cutover moves main.ts onto `ScenePresenter` intents for both backends and deletes this surface; only the
- * presenter wiring, fleet/signal/context builders and native camera intents (`fitRide`, `animateCamera`, framing watches) remain.
- * The cast means TypeScript does not catch a call to a MapAdapter member this host lacks: add no new callers.
+ * main.ts drives it directly (typed; step 3.7 deleted MapAdapter and the cast): camera reads and intents (`camera`, `liveCamera`,
+ * `moveCamera`, `animateCamera`), the map's events (`onMapEvent`), the `stops`/`labels`/`buses`/`signals` layers, the `on*` callbacks and
+ * the map intent's writes. On `gl`, the layers are the GL backend's (`overlays`).
  */
 export class RendererMapHost implements MapHost, CameraHostPort {
   readonly kind: 'native' | 'gl';
@@ -176,7 +171,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   private readonly signalFeed: NativeSignalCoordinator;
   /**
    * What main.ts draws the live buses with: the fleet coordinator, or on `gl` the GL backend's bus layer (`overlays`; typed as the
-   * coordinator, whose calls it answers, as main.ts drives both through MapAdapter's shape until the fleet moves to contract tracks).
+   * coordinator, whose calls it answers, until the fleet moves to contract tracks).
    */
   get buses(): NativeFleetCoordinator | null {
     return (this.opts.overlays ? (this.overlay()?.buses ?? null) : this.fleet) as NativeFleetCoordinator | null;
@@ -195,32 +190,19 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   }
   /**
    * What draws the buses, for the host's own calls: the fleet coordinator, or on `gl` GL's bus layer, which draws every frame from the
-   * FleetView and follows the map's camera itself, so it has no push to hold or to send again on a settle (as on gl-legacy).
+   * FleetView and follows the map's camera itself, so it has no push to hold or to send again on a settle.
    */
   private get busDrawer(): { hold?(on: boolean): void; cameraSettled?(): void; readonly solidEnabled?: boolean } | null {
     return this.opts.overlays ? (this.overlay()?.buses as { readonly solidEnabled?: boolean } | null) : this.fleet;
   }
+  /** The search and nearby marks: on `gl`, GL's stop layer (`overlays`) draws them (its label room comes from the viewport, not here). */
   readonly stops = {
-    getObstacles: null as null | (() => unknown),
-    requestPlace() {},
-    setPlaces(_p: readonly Place[], _w?: (p: Place) => number) {},
-    setLanguage(_l: Lang) {},
-    // the search and nearby marks: on `gl`, GL's stop layer (`overlays`) draws them (its label room comes from the viewport, not here)
     setContext: (ctx: { nearby?: readonly string[] | null; search?: readonly string[] | null }) => this.overlay()?.stops?.setContext(ctx),
     schedule: (ms?: number) => this.overlay()?.stops?.schedule(ms),
   };
-  private readonly labelStub = {
-    onTap: (_id: string, _e?: MouseEvent) => {},
-    schedule(_ms?: number, _why?: string) {},
-    clear() {},
-    set() {},
-  };
-  /** The stop view's side labels: native renderers draw their own (a stub here); on `gl` the GL backend's label layer (`overlays`). */
-  get labels(): typeof this.labelStub | null {
-    return (this.opts.overlays ? (this.overlay()?.labels ?? null) : this.labelStub) as typeof this.labelStub | null;
-  }
-  buildingLayerId(): string {
-    return 'building-3d';
+  /** The stop view's side labels, to place again: on `gl` the GL backend's label layer (`overlays`); native renderers place their own. */
+  get labels(): { schedule(ms?: number, why?: string): void } | null {
+    return this.opts.overlays ? (this.overlay()?.labels ?? null) : null;
   }
 
   /**
@@ -261,8 +243,8 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   private readonly channels: SceneChannelBuilder;
   private themes: ViewThemes = { ...DEFAULT_THEMES };
   /**
-   * The free map's band until the first framing write (`setTopPadding` at boot keeps its bottom). On `gl`, MapAdapter's (`mapFraming`),
-   * so the launch camera frames as on gl-legacy; native keeps its own, which its launch camera (and the device gate's calibrated map-tap
+   * The free map's band until the first framing write (`setTopPadding` at boot keeps its bottom). On `gl`, `mapFraming`'s
+   * (the GL map's framing since before the cutover); native keeps its own, which its launch camera (and the device gate's calibrated map-tap
    * point) is drawn with.
    */
   private framingInsets: Insets;
@@ -280,7 +262,8 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   private rideSolid = false;
   private obscured = false;
   private reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  private mapListeners = new Map<string, Set<(e: Record<string, unknown>) => void>>();
+  /** Native: the `onMapEvent` listeners, fired from the renderer's callbacks. */
+  private mapListeners = new Map<string, Set<MapEventListener>>();
   /** The camera half (step 3.2c): frames to commands, the animation in flight, chained eases, Smart Follow fits. */
   private readonly cam = new CameraDriver({
     presenter: () => this.presenter,
@@ -291,13 +274,6 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   private lastDiag: RendererDiagnosticsSnapshot | null = null;
   private rideRotateEnabled = true;
   private interactive = true;
-
-  /**
-   * TEMPORARY (the GL JS cutover deletes it): the camera reads, camera intents and event hooks main.ts still calls through `adapter.map`. It carries no
-   * projection (`project`, `getBounds`, field of view are gone): visibility comes from native checkpoints (`visibleBounds`, framing
-   * watches) and fitting from native commands. Add no new callers.
-   */
-  private readonly facade: NativeMapFacade;
 
   onRouteContact: () => void = () => {};
   onRouteRelease: () => void = () => {};
@@ -344,49 +320,40 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     this.baseUsablePromise = new Promise<void>(resolve => {
       this.baseUsableResolve = resolve;
     });
-
-    this.facade = {
-      kind: 'native',
-      getCenter: () => {
-        const c = this.camera().center;
-        return { lng: c[0], lat: c[1], toArray: () => [c[0], c[1]] };
-      },
-      getZoom: () => this.camera().zoom,
-      getPitch: () => this.camera().pitch,
-      getBearing: () => this.camera().bearing,
-      getPadding: () => ({ ...this.framingInsets }),
-      jumpTo: o => this.jumpTo(o),
-      easeTo: o => (o.easeId ? this.cam.easeChained(o.easeId, o, o.duration ?? 550) : this.easeTo(o, o.duration ?? 550)),
-      stop: () => this.stopCamera(),
-      on: (ev, fn) => {
-        let s = this.mapListeners.get(ev);
-        if (!s) this.mapListeners.set(ev, (s = new Set()));
-        s.add(fn);
-      },
-      off: (ev, fn) => {
-        this.mapListeners.get(ev)?.delete(fn);
-      },
-      getContainer: () => document.getElementById(this.at.container) ?? document.body,
-      getCanvas: () => ({
-        clientWidth: window.innerWidth || 390,
-        clientHeight: window.innerHeight || 844,
-        getBoundingClientRect: () => new DOMRect(0, 0, window.innerWidth || 390, window.innerHeight || 844),
-      }),
-      touchPitch: {
-        isEnabled: () => false,
-        enable: () => {},
-        disable: () => {},
-      },
-    };
   }
 
+  /** `gl`: the renderer's MapLibre map once `init` built it (the view hook's `view.gl`, the perf hooks); undefined on native. */
+  glMap(): unknown {
+    return this.opts.kind === 'gl' ? this.opts.glMap?.() : undefined;
+  }
+  private glReads(): GlMapReads | undefined {
+    return this.glMap() as GlMapReads | undefined;
+  }
+  /** Whether the map is there to read and listen to: native at once, `gl` once `init` built its MapLibre map. */
+  mapReady(): boolean {
+    return this.opts.kind !== 'gl' || !!this.glMap();
+  }
   /**
-   * TEMPORARY (the GL JS cutover deletes it): the map main.ts still reads through `adapter.map`. Native: the camera facade above. GL: the
-   * renderer's MapLibre map (undefined until `init` builds it, as MapAdapter's), which the browser flows' `view.gl` and
-   * `legacy.adapter.map` read too; MapLibre fires its own events on it, so the facade's listeners have nothing to do there.
+   * The camera the map shows this moment: on `gl` MapLibre's own (it moves every frame of an animation or gesture, which the presenter's
+   * camera learns only from the renderer's reports); on native the latest checkpoint (`camera`).
    */
-  get map(): NativeMapFacade {
-    return (this.opts.kind === 'gl' ? this.opts.glMap?.() : this.facade) as NativeMapFacade;
+  liveCamera(): Camera {
+    const m = this.glReads();
+    if (!m) return this.camera();
+    const c = m.getCenter();
+    return { center: [c.lng, c.lat], zoom: m.getZoom(), pitch: m.getPitch(), bearing: m.getBearing() };
+  }
+  /** Listen for a map event (`MapEventName`) until the returned function is called. On `gl`, call it once `mapReady`. */
+  onMapEvent(ev: MapEventName, fn: MapEventListener): () => void {
+    const m = this.glReads();
+    if (m) {
+      m.on(ev, fn);
+      return () => void m.off(ev, fn);
+    }
+    let set = this.mapListeners.get(ev);
+    if (!set) this.mapListeners.set(ev, (set = new Set()));
+    set.add(fn);
+    return () => void this.mapListeners.get(ev)?.delete(fn);
   }
 
   async init(container: string, places: readonly Place[], start: Camera, weightOf?: (p: Place) => number): Promise<this | null> {
@@ -587,7 +554,6 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     m.off('idle', onIdle!);
   }
 
-  showLaunchGrid(_splashGone: Promise<void>): void {}
   /**
    * The ride hides the route overlay's own lines (main.ts `RIDE_HIDDEN_LAYERS`): its smoothed road ahead replaces them, where the raw road
    * shape under it zigzagged at every junction. Other layer ids have no native counterpart.
@@ -608,18 +574,11 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   private hiddenFocus(): readonly StopPresentation[] {
     return this.channels.hiddenFocus(this.scene);
   }
-  setRouteChrome(_chrome: unknown): void {}
   stopRouteMotion(): void {
     this.stopCamera();
   }
   stopRouteGesture(): void {
     this.cam.gestureEnded();
-  }
-  routeOverlayObstacles(): { rects: never[]; segs: never[] } {
-    return { rects: [], segs: [] };
-  }
-  routePillLids(): Set<string> {
-    return new Set();
   }
   selectDot(lid: string, pid: string): void {
     this.onPlaceTap(pid, lid);
@@ -647,7 +606,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   }
 
   /**
-   * The camera director's port (step 3.5b): the same driver calls the `map` facade made for main.ts's direct calls. A jump is one instant
+   * The camera director's port (step 3.5b), over the host's camera driver. A jump is one instant
    * command, an ease one animated command (a chain carries on the one running, `easeChained`), every one sent as the selection's. Native
    * has no `originalEvent`: a `byUser` move (the compass on a route) is the app's here, as it was, and the easing is the renderer's own.
    */
@@ -973,7 +932,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   }
 
   /**
-   * Same call shape as `MapAdapter.setYou`, which main.ts uses for both hosts. `stale` (an old or saved fix) reaches GL JS as
+   * The rider's dot (main.ts, both renderers). `stale` (an old or saved fix) reaches GL JS as
    * `LocationPresentation.stale`, its grey dot; the native location scene has no staleness styling, so it is not sent there.
    */
   setYou(lonLat: [number, number] | null, opts: { accuracyM?: number | null; stale?: boolean } = {}): void {
