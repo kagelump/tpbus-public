@@ -1,4 +1,4 @@
-import { projectTapPosition, type AppMap, type MapKind } from '../../ui/map-api';
+import type { AppMap, MapKind } from '../../ui/map-api';
 import { type AppMarker, type MarkerCtor } from './map-kit';
 import { SignalLayer } from './signal-layer';
 import type * as maplibregl from 'maplibre-gl';
@@ -30,9 +30,7 @@ import { RideMapProfile, rideMapBaseline, type RideMapTarget } from './ride-map-
 import { chevronSlots, marchMetresPerSecond } from '../../core/chevrons';
 import { BusLayer } from './bus-layer';
 import { RouteFocus, type FocusPill } from './route-focus';
-import { secondTapGuard, singleTap } from '../../core/single-tap';
 import type { Rect, Seg } from '../../core/stoplabels';
-import { FOV_DEG } from '../../core/fit';
 import { coneBands, coneLengthM } from '../../core/cone';
 import { type SceneFrame, type Camera } from '../../core/scene';
 import { mapFraming } from '../../core/framing';
@@ -49,8 +47,9 @@ import {
   planTileRetry,
   type RetryEvent,
 } from '../../data/tile-cache';
-import { routeDirectionColour, routeStopHitTestable } from '../../core/route-map';
+import { routeDirectionColour } from '../../core/route-map';
 import { SourceWriter } from './source-writer';
+import { MapLibreDriver, baseSettled, createGlMap, isGestureEvent, routeStopsAt, sideAt } from './gl-map-driver';
 import {
   NO_MARKS,
   NO_SIDES,
@@ -76,10 +75,6 @@ import {
   type LaneDraw,
 } from './context-draw';
 
-/** Symbol fade (pills and labels appearing/disappearing as collisions change). MapLibre's default is 300 ms, which feels sluggish on zoom. */
-export const FADE_MS = 120;
-/** Zoom levels of out-of-view tiles each source keeps (MapLibre default 5); see the map options. */
-export const TILE_CACHE_ZOOM_LEVELS = 2;
 const LAUNCH_GRID = 'launch-grid';
 /** Perf scenario builds with `VITE_PERF_MAP=none` (ui/perf-nomap): the map draws nothing. A build-time constant: false in every other build. */
 const PERF_NO_MAP = !!import.meta.env.VITE_PERF_SCENARIO && import.meta.env.VITE_PERF_MAP === 'none';
@@ -105,6 +100,8 @@ export class MapAdapter implements MapHost {
   /** `offline` (`?fixture`): the bundled style with empty base tiles and no remote glyphs, so the map asks no host but the page's own. */
   constructor(private readonly opts: { offline?: boolean } = {}) {}
   map!: AppMap;
+  /** The map's own mechanics (camera, interaction, gestures, double taps, picking): the driver GlJsRenderer drives (step 3.6a). */
+  driver?: MapLibreDriver;
   /** Perf builds with the map switched off (PERF_NO_MAP): its WebGL call count. */
   declare noMap?: import('../../ui/perf-nomap').NoMap;
   readonly kind: MapKind = 'gl';
@@ -165,7 +162,10 @@ export class MapAdapter implements MapHost {
   private peekMarker: AppMarker | null = null;
   private peekMarkerEl: HTMLDivElement | null = null;
   private locPts = new Map<string, [number, number]>();
-  private interactive = true;
+  /** Whether the map takes gestures (the driver's `setInteractive`): MapAdapter's gesture provenance reads it. */
+  private get interactive() {
+    return this.driver?.interactive ?? true;
+  }
   private buildingLayer = 'building-3d';
   private routeMode = false;
   private routeApproximateGeometry = false;
@@ -174,18 +174,9 @@ export class MapAdapter implements MapHost {
   onRouteContact: () => void = () => {};
   onRouteRelease: () => void = () => {};
   onEmptyMapTap: () => void = () => {};
-  /** A tap waiting out a double tap, whose taps zoom the map: a finger's tap on anything, and in route view a tap beside the route. */
-  private asideTap = singleTap();
-  /** The kind of pointer that last touched down: a mouse's clicks act at once, a finger's wait (see `actOnTap`). */
-  private lastPointer = 'mouse';
-  /**
-   * Run what a tap on the map asks for. A finger's tap first waits a moment for a second one (`TAP_WAIT_MS`): on a busy map the
-   * first tap of a double tap (or of a double tap and drag, the one-finger zoom) nearly always lands on a stop, and must not open it.
-   * A mouse double-click is rare and deliberate, so a click acts at once.
-   */
+  /** Run what a tap on the map asks for: a finger's tap waits out a double tap first (the driver's `actOnTap`). */
   private actOnTap(e: MouseEvent, action: () => void) {
-    if (this.lastPointer === 'mouse') action();
-    else this.asideTap.tap(action, e);
+    this.driver!.actOnTap(e, action);
   }
   onRouteGestureMove: (camera: Camera) => void = () => {};
   onPlaceTap: (placeId: string, locationId?: string) => void = () => {};
@@ -369,45 +360,33 @@ export class MapAdapter implements MapHost {
       if (!r.ok) throw new Error(`glyphs ${src}: HTTP ${r.status}`);
       return { data: await r.arrayBuffer() };
     });
-    const map = new gl.GlMap({
+    // The interface can reveal the map while base tiles are still loading: `createGlMap` resolves once the style has loaded.
+    await createGlMap(gl, {
       container,
       style,
-      center: start.center,
-      zoom: start.zoom,
-      pitch: start.pitch,
-      bearing: start.bearing,
-      maxPitch: 70,
-      fadeDuration: FADE_MS,
-      maxTileCacheZoomLevels: TILE_CACHE_ZOOM_LEVELS,
-      attributionControl: { compact: true },
-      canvasContextAttributes: { antialias: false },
-      localIdeographFontFamily: '"PingFang TC","Noto Sans CJK TC",sans-serif',
-    } as any);
-    this.map = map as unknown as AppMap;
-    if (noMap) this.noMap = noMap.stopMapDrawing(map);
-    this.map.setMissingStyleImageResolver(this.blankImage);
-    this.map.on('error', e =>
-      console.error(`[tpbus] map error: ${String(e.error)}\n${e.error instanceof Error ? (e.error.stack ?? '') : ''}`),
-    );
-    if (tileLoads) {
-      const map = this.map;
-      const maxZoom = style.sources.openmaptiles?.maxzoom ?? 14;
-      const onSourceData = ({ sourceId, coord }: maplibregl.MapSourceDataEvent) => {
-        if (sourceId === 'openmaptiles' && coord) tileLoads.sourceReady(coord.canonical, maxZoom);
-      };
-      map.on('sourcedata', onSourceData);
-      installRenderProbe(map);
-      void this.whenBaseShown(30_000).then(settled => {
-        map.off('sourcedata', onSourceData);
-        tileLoads.stop();
-        tlog(settled ? 'map: base source settled' : 'map: base source still pending after 30 s', t0, { ...tileLoads.summary() });
-      });
-    }
-    this.rideMap = new RideMapProfile(this.map as unknown as RideMapTarget, rideBaseline, () => styleWritable(this.map));
-    this.map.setVerticalFieldOfView(FOV_DEG);
-    tlog('map: constructed', t0);
-    // The interface can reveal the map while base tiles are still loading.
-    await new Promise<void>(r => (this.map.isStyleLoaded() ? r() : this.map.once('style.load', () => r())));
+      start,
+      onBuilt: map => {
+        this.map = map;
+        this.driver = new MapLibreDriver(map, styleWritable);
+        if (noMap) this.noMap = noMap.stopMapDrawing(map as unknown as maplibregl.Map);
+        map.setMissingStyleImageResolver(this.blankImage);
+        if (tileLoads) {
+          const maxZoom = style.sources.openmaptiles?.maxzoom ?? 14;
+          const onSourceData = ({ sourceId, coord }: maplibregl.MapSourceDataEvent) => {
+            if (sourceId === 'openmaptiles' && coord) tileLoads.sourceReady(coord.canonical, maxZoom);
+          };
+          map.on('sourcedata', onSourceData);
+          installRenderProbe(map);
+          void this.whenBaseShown(30_000).then(settled => {
+            map.off('sourcedata', onSourceData);
+            tileLoads.stop();
+            tlog(settled ? 'map: base source settled' : 'map: base source still pending after 30 s', t0, { ...tileLoads.summary() });
+          });
+        }
+        this.rideMap = new RideMapProfile(map as unknown as RideMapTarget, rideBaseline, () => styleWritable(map));
+        tlog('map: constructed', t0);
+      },
+    });
     tlog('map: style loaded', t0);
     const m = this.map,
       cc = ['match', ['get', 'ci'], ...[0, 1, 2, 3, 4].flatMap(i => [i, palOf(i).c]), palOf(0).c] as any;
@@ -806,27 +785,8 @@ export class MapAdapter implements MapHost {
     }
     m.setGlobalStateProperty(STATE_KEY, 0); // plain map view until a stop is opened
     onStyleRebuilt(m, () => this.restoreAfterRebuild());
-    const stHit = (pt: maplibregl.Point) => {
-      // hidden (opacity 0) features are still returned by queryRenderedFeatures, so gate on the visible state, then pick the NEAREST side
-      if (this.last.stylized < 0.5) return undefined;
-      const hits = m.queryRenderedFeatures(
-        [
-          [pt.x - 22, pt.y - 22],
-          [pt.x + 22, pt.y + 22],
-        ],
-        { layers: ['st-pin', 'st-arrow'] },
-      );
-      let best: { lid: string; d: number } | undefined;
-      for (const h of hits) {
-        const lid = h.properties?.lid as string | undefined,
-          ll = lid ? this.locPts.get(lid) : undefined;
-        if (!lid || !ll) continue;
-        const q = projectTapPosition(m, ll),
-          d = Math.hypot(q.x - pt.x, q.y - pt.y);
-        if (!best || d < best.d) best = { lid, d };
-      }
-      return best ? { properties: { lid: best.lid } } : undefined;
-    };
+    // hidden (opacity 0) features are still returned by queryRenderedFeatures, so gate on the visible state, then pick the NEAREST side
+    const stHit = (pt: maplibregl.Point) => (this.last.stylized < 0.5 ? undefined : sideAt(m, pt, this.locPts));
     const pickAt = (pt: maplibregl.Point, mode: 'exact' | 'near') =>
       pickStop(pt.x, pt.y, this.stops?.dotsAt(pt.x, pt.y, 24, this.last.markers < 0.5) ?? [], mode);
     const stopTap = (pt: maplibregl.Point, mode: 'exact' | 'near') => {
@@ -846,14 +806,6 @@ export class MapAdapter implements MapHost {
       const near = pickAt(point, 'near');
       return near && near.kind !== 'choose' ? near : null;
     };
-    const closest = (features: maplibregl.MapGeoJSONFeature[], point: maplibregl.Point) =>
-      features
-        .filter(f => f.geometry.type === 'Point')
-        .map(f => {
-          const p = projectTapPosition(m, (f.geometry as GeoJSON.Point).coordinates as [number, number]);
-          return { f, distance: Math.hypot(p.x - point.x, p.y - point.y) };
-        })
-        .sort((a, b) => a.distance - b.distance)[0]?.f;
     // Contact interrupts app-owned motion before MapLibre sees the input. Only real movement changes follow.
     const canvasContainer = m.getCanvasContainer();
     canvasContainer.addEventListener(
@@ -893,39 +845,8 @@ export class MapAdapter implements MapHost {
       { capture: true, passive: true },
     );
     // Any new contact anywhere (a second tap, a pan, the sheet, a button) means the tap still waiting must not act on top of it.
-    window.addEventListener(
-      'pointerdown',
-      e => {
-        this.lastPointer = e.pointerType;
-        this.asideTap.cancel();
-      },
-      { capture: true, passive: true },
-    );
-    // Keep the second touch of a double tap for the map's zoom, in every view: iOS would otherwise run its own double-tap gesture on it,
-    // and holding that touch still brings up the text-selection magnifier. MapLibre reads the touches itself, so double-tap zoom
-    // and double-tap-and-drag zoom still work; only the browser's click for that second touch is dropped, and a double tap is a zoom.
-    const doubleTouch = secondTapGuard();
-    canvasContainer.addEventListener(
-      'touchstart',
-      e => {
-        if (doubleTouch.start(e.touches, e.timeStamp) && e.cancelable) e.preventDefault();
-      },
-      { passive: false },
-    );
-    canvasContainer.addEventListener(
-      'touchend',
-      e => {
-        const t = e.changedTouches[0];
-        if (t && !e.touches.length) doubleTouch.end(t, e.timeStamp);
-      },
-      { passive: true },
-    );
-    canvasContainer.addEventListener('touchcancel', () => doubleTouch.reset(), { passive: true });
-    // A zoom by the rider's own hand (double or two-finger tap, pinch) means the tap before it was not asking to deselect.
-    m.on('dblclick', () => this.asideTap.cancel());
-    m.on('zoomstart', e => {
-      if ((e as { originalEvent?: Event }).originalEvent) this.asideTap.cancel();
-    });
+    // The driver keeps the second touch of a double tap for the map's zoom, and cancels a waiting tap on any new contact or zoom by hand.
+    const driver = this.driver!;
     // What a tap away from the route's own stops (and, outside route view, any other tap) means.
     const tapAside = (point: maplibregl.Point) => {
       if (stopTap(point, 'exact')) return; // a stop dot's own body wins over a light pin behind it (in the stop view only the open route's stops are dots)
@@ -941,10 +862,10 @@ export class MapAdapter implements MapHost {
       } // bare map: close any card or prompt
     };
     m.on('click', e => {
-      this.asideTap.cancel(); // any later tap replaces a waiting one
+      driver.cancelWaitingTap(); // any later tap replaces a waiting one
       const side = stHit(e.point);
-      if (side?.properties?.lid) {
-        const lid = String(side.properties.lid);
+      if (side) {
+        const lid = side.lid;
         this.actOnTap(e.originalEvent, () => this.onLocationTap(lid));
         return;
       }
@@ -953,26 +874,14 @@ export class MapAdapter implements MapHost {
         this.actOnTap(e.originalEvent, () => this.onRouteStopTap(pill.occurrence, pill.lid));
         return;
       }
-      // Route mode: the route's own hit layer owns taps, with hidden ordinary stops filtered out.
-      const zoom = m.tapProjection?.zoom ?? m.getZoom();
-      const rawHits = m.queryRenderedFeatures(
-        [
-          [e.point.x - 22, e.point.y - 22],
-          [e.point.x + 22, e.point.y + 22],
-        ],
-        { layers: ['rt-hit'] },
-      );
-      // The hidden focus stops (the scene's channel: the context and selected stops while the focus is hidden, never the ride
-      // destination, presentation/context-channels.ts) keep their hit areas as inert absorbers.
+      // Route mode: the route's own hit layer owns taps, with hidden ordinary stops filtered out. The hidden focus stops (the scene's
+      // channel: the context and selected stops while the focus is hidden, never the ride destination, presentation/context-channels.ts)
+      // keep their hit areas as inert absorbers.
       const hidden = hiddenFocusKeys(this.drawn?.hiddenFocus ?? []),
         isHidden = (p: GeoJSON.GeoJsonProperties) =>
           !!p && hidden.has(routeStopKey(Number(p.dir) === 1 ? 1 : 0, Number(p.occ), String(p.loc)));
-      const routeHits = rawHits
-        // Filter hidden features before nearest-hit selection, so they cannot swallow a visible marker or label:
-        // hidden ordinary stops stay gated below z13, and a suppressed focus band un-taps its context/selected
-        // markers along with their paint (visible ordinary stops keep their hit target at z>=13).
-        .filter(f => routeStopHitTestable(f.properties, zoom, true) && !isHidden(f.properties));
-      const routeStop = closest(routeHits, e.point)?.properties;
+      const routeHits = routeStopsAt(m, e.point, isHidden);
+      const routeStop = routeHits.nearest?.properties;
       if (routeStop?.loc) {
         // A loop marker opens its own direction at its occurrence; any other stop that occurrence on the shown route (route-draw.ts).
         const tap = routeStopHitTap(routeStop, this.drawn?.route?.loops ?? new Set());
@@ -986,25 +895,25 @@ export class MapAdapter implements MapHost {
       // A suppressed context/selected marker keeps its 44 px hit area as an inert absorber: its tap must
       // not fall through to whatever lies behind it. Zoom-hidden ordinary
       // markers are not absorbers: their taps fall through to whatever label or map is really there.
-      if (rawHits.some(f => isHidden(f.properties))) return;
+      if (routeHits.absorbed) return;
       // Native hit candidates stay in tap-time screen coordinates. GL JS still queries the live view after the wait.
       const delayedPoint = () => (m.tapProjection ? e.point : m.project(e.lngLat));
       if (!this.routeMode) {
-        const stop = this.lastPointer === 'mouse' ? null : stopAt(e.point);
+        const stop = driver.lastPointer === 'mouse' ? null : stopAt(e.point);
         if (stop) this.onPlaceWarm(stop.pid, stop.lid);
         this.actOnTap(e.originalEvent, () => {
-          if (!this.routeMode) tapAside(this.lastPointer === 'mouse' ? e.point : delayedPoint());
+          if (!this.routeMode) tapAside(driver.lastPointer === 'mouse' ? e.point : delayedPoint());
         });
         return;
       }
       // Tapping away from an open card only puts it away. It is still the first tap of a possible double tap.
       if (this.onEmptyTap()) {
-        this.asideTap.tap(() => {}, e.originalEvent);
+        driver.afterDoubleTapWait(e.originalEvent, () => {});
         return;
       }
-      this.asideTap.tap(() => {
+      driver.afterDoubleTapWait(e.originalEvent, () => {
         if (this.routeMode) tapAside(delayedPoint());
-      }, e.originalEvent);
+      });
     });
     for (const l of ['rt-stop', 'rt-hit']) {
       m.on('mouseenter', l, () => (m.getCanvas().style.cursor = 'pointer'));
@@ -1016,10 +925,10 @@ export class MapAdapter implements MapHost {
     // Gesture provenance comes from MapLibre's underlying input event, including inertial motion.
     // Marked from the start of the movement: a scene frame that runs before the first `move` would otherwise cancel a double-tap zoom.
     m.on('movestart', e => {
-      if (this.routeMode && this.interactive && !this.applying && e.originalEvent) this.routeGestureMoving = true;
+      if (this.routeMode && this.interactive && !this.applying && isGestureEvent(e)) this.routeGestureMoving = true;
     });
     m.on('move', e => {
-      if (this.routeMode && this.interactive && !this.applying && e.originalEvent) {
+      if (this.routeMode && this.interactive && !this.applying && isGestureEvent(e)) {
         this.routeGestureMoving = true;
         this.onRouteGestureMove(this.camera());
       }
@@ -1031,7 +940,7 @@ export class MapAdapter implements MapHost {
       if (!this.interactive || this.applying) return; // our own scene frames (jumpTo) never count as the user's camera
       this.routeGestureMoving = false;
       const callback = this.last.stylized > 0.5 ? this.onStopMove : this.onFreeMove;
-      callback(this.camera(), !!e.originalEvent);
+      callback(this.camera(), isGestureEvent(e));
     });
     this.paintLanes();
     onTune(k => {
@@ -1732,51 +1641,24 @@ export class MapAdapter implements MapHost {
     this.scene = { ...this.scene, routeMode: on };
     this.redrawContext(); // no boarding-side pills and no home highlights in the route view
     this.signals?.setRouteContext(on);
-    this.asideTap.cancel();
-    if (on) {
-      // Gestures are switched on by SceneController through the camera director as it enters route mode, right after this.
-      this.map.touchPitch.disable();
-    } else {
+    this.driver!.cancelWaitingTap();
+    // Gestures are switched on by SceneController through the camera director as it enters route mode, right after this.
+    this.driver!.allowTouchPitch(!on);
+    if (!on) {
       this.routePointers.clear();
       this.routeGestureMoving = false;
-      if (this.interactive) this.map.touchPitch.enable();
     }
   }
   /**
-   * Toggle map gestures only when crossing the threshold, not per frame. The GL camera port's interactivity (backends/gl-js/gl-camera-port, step
-   * 3.5d): only the camera director calls it, through the port.
+   * The GL camera port's interactivity (backends/gl-js/gl-camera-port, step 3.5d): only the camera director calls it, through the port.
+   * The driver switches MapLibre's handlers, only when crossing the threshold (`MapLibreDriver.setInteractive`).
    */
   setInteractive(on: boolean) {
-    if (on === this.interactive) return;
-    this.interactive = on;
-    const m = this.map;
-    for (const h of [m.dragPan, m.scrollZoom, m.touchZoomRotate, m.doubleClickZoom, m.dragRotate, m.keyboard] as any[])
-      on ? h.enable() : h.disable();
-    if (on && !this.routeMode) m.touchPitch.enable();
-    else m.touchPitch.disable();
+    this.driver!.setInteractive(on);
   }
-  /**
-   * The GL camera port's ride gesture policy (backends/gl-js/gl-camera-port, step 3.5e; moved from features/follow): only the camera director calls
-   * it, through the port. While riding, pinch and wheel zoom around the camera's centre (the bus), so a zoom alone never moves the bus off
-   * its place, and the map does not rotate. A handler `setInteractive` has switched off (a non-interactive mode) stays off: the zoom
-   * handlers are skipped, touch rotation's flag is cleared without enabling it (MapLibre's `enableRotation` waits for its zoom handler),
-   * and mouse rotation waits for `setInteractive(true)`, which enables it. (Before step 3.5e the ride's end enabled mouse rotation even
-   * on a non-interactive map; not reached, since a ride ends on the route screen, which is interactive, or on leaving it.)
-   */
+  /** The GL camera port's ride gesture policy (step 3.5e): the driver's (`MapLibreDriver.setRideGestures`). */
   setRideGestures(on: boolean) {
-    const m = this.map;
-    for (const h of [m.scrollZoom, m.touchZoomRotate]) {
-      if (!h.isEnabled()) continue;
-      h.disable();
-      h.enable(on ? { around: 'center' } : undefined);
-    }
-    if (on) {
-      m.dragRotate.disable();
-      m.touchZoomRotate.disableRotation();
-    } else {
-      if (this.interactive) m.dragRotate.enable();
-      m.touchZoomRotate.enableRotation();
-    }
+    this.driver!.setRideGestures(on);
   }
   /** Missing-image resolver for icons OpenFreeMap's style names but its icon sheet lacks: a transparent pixel. */
   private blankImage = (id: string) => {
@@ -1870,29 +1752,12 @@ export class MapAdapter implements MapHost {
     return this.tileLoads?.summary();
   }
   private baseSourceSettled() {
-    const m = this.map;
-    return styleWritable(m) && (!m.getSource('openmaptiles') || m.isSourceLoaded('openmaptiles'));
+    return baseSettled(this.map, styleWritable);
   }
 
-  /** Resolves on a frame where the base source has settled, including failures, or after the grace period. */
+  /** Resolves on a frame where the base source has settled, including failures, or after the grace period (the driver's). */
   whenBaseShown(graceMs = 300) {
-    return new Promise<boolean>(resolve => {
-      const m = this.map;
-      let done = false;
-      const finish = (settled: boolean) => {
-        if (done) return;
-        done = true;
-        clearTimeout(timeout);
-        m.off('render', check);
-        resolve(settled);
-      };
-      const check = () => {
-        if (this.baseSourceSettled()) finish(true);
-      };
-      const timeout = setTimeout(() => finish(false), graceMs);
-      m.on('render', check);
-      m.triggerRepaint();
-    });
+    return this.driver!.whenBaseShown(graceMs);
   }
   whenIdle(capMs = 4000) {
     return new Promise<void>(resolve => {

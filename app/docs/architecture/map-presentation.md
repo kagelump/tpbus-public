@@ -10,7 +10,8 @@ main.ts ── adapter = (nativeHost ?? new MapAdapter()) as unknown as MapAdapt
    │          └─ native: renderers/native-map-host.ts (1,893) → renderer-host/scene-presenter.ts → native-renderer-client → iOS/Android
    ├─ ctl = ui/controller.ts SceneController(adapter): sheet p → core/scene.sceneAt → adapter.apply(frame)
    └─ nativeHost: 24 native-only calls (setRideAhead, setRideWatches, rideBusInBand, fitRide, setStopMarks, visibleBounds …)
-renderers/gl-js-renderer.ts: protocol-complete, but only a test mock implements its GlMapDriver
+renderers/gl-js-renderer.ts: protocol-complete; backends/gl-js/gl-map-driver.ts implements its GlMapDriver over MapLibre (3.6a),
+   not yet wired to the app (3.6c)
 ```
 
 - **`main.ts` has no declared map interface.** It programs against about 87 members of the `MapAdapter` class (53 top-level, 34 nested such as `adapter.buses.*`, `adapter.signals.*` and `adapter.map.*`). `NativeMapHost` imitates that class with stub `stops`/`labels` objects, a 19-member fake `map`, and about 10 no-ops. The cast hides whatever is missing.
