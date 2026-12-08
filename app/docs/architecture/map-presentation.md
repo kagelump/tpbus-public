@@ -102,6 +102,8 @@ export const channels = {
 
 **Parity fixture.** `tests/fixtures/renderer/tokens.json` is generated from `tokens.ts` (`npm run build:tokens`, Phase 0) and is to be read by the Swift and Kotlin tests, which adopt it with the next native change. It replaces `paletteHex`, `TransitStyle.boardingColors` and the unchecked copy in `LaneStyle`.
 
+**How the hosts take the channels today (step 3.4i).** `MapIntentStore` hands each context write to the map host as a `SceneWrite` (`MapHost.updateScene`). Both `NativeMapHost` and `MapAdapter` turn it into their `SceneInputs` with `applySceneWrite`, the one place the input rules live (`presentation/scene-input-rules.ts`: the place index, the home marks' colours, what a place change clears), and build their channels with their own `SceneChannelBuilder`: the inputs differ by renderer (`rendererStopCatalog`). Native sends the channels; GL JS draws them, and keeps only its drawing (fades, DOM pills and dots, the pill placement). ESLint keeps `ui/` and `renderers/` from importing the input rules, so a host cannot grow its own copy. The five differences left after 3.4h (the context and ride-destination pills, the ride destination's taps under a hidden focus, what a place change clears, an unresolved bus's label and colour, the occurrence a route stop's pill opens) are settled on native's behaviour ([migration plan](migration-plan.md), 3.4i).
+
 **Tap policy.** `presentation/tap-policy.ts` maps `HitTarget` to an app action: what is actionable, the ambiguity cluster size (one number), and stops winning over buses. The host applies it, and features receive resolved taps ([app-shell.md](app-shell.md#inbound-map-and-sheet-events)).
 
 **What moves where:**
@@ -211,7 +213,7 @@ Consequences:
 Each step leaves Android production (GL JS) working.
 
 1. **Extract the builders** from `NativeMapHost` into `presentation/` with their tests. No behaviour change on native. This is the TypeScript half of #272.
-2. **Make `MapAdapter` draw from the same channels.** It consumes `SceneChannels` through a temporary internal method instead of its own policy. This removes the duplication early, while Android still ships GL JS, and both backends now show one policy.
+2. **Make `MapAdapter` draw from the same channels.** It consumes `SceneChannels` through a temporary internal method instead of its own policy. This removes the duplication early, while Android still ships GL JS, and both backends now show one policy. Done in steps 3.4e–3.4i: the fleet, signals, stop context and route are drawn from the channels, and the map intent sink is gone.
 3. **Make features write intents, not adapter calls.** `main.ts` sections (then features) set `MapIntent` slots and request `CameraIntent`s. Every `adapter.*` call site disappears this way, including the 47 raw `adapter.map.*` uses and the ride-ahead layer `main.ts` builds itself.
 4. **Build `GlMapDriver` from `MapAdapter`'s internals** and point the app root at `GlJsRenderer`, behind a dev flag that runs the app on either backend; every product-behaviour flow passes on both before the switch. No temporary driver is built ahead of this step (moved from #391). GL JS is now just another `TPBusRenderer` behind the host.
 5. **Port the e2e flows** from `__tpbus.adapter` to `diagnostics.scene()` ([app-shell.md](app-shell.md#diagnostics-surface-replaces-windowtpbus)), and apply the #241 test dispositions.
