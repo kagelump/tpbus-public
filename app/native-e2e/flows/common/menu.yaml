@@ -1,6 +1,18 @@
 # Open the ⋯ menu and choose an item by accessible name: MENU is the menu button's ("Menu"), LABEL the item's. (Before #449 Android's
 # WebView dropped the menu button's name; it is now text in the button. ID, the item's DOM id, is kept for callers but unused.)
+# On the slow CI devices a tap on the menu button soon after a launch sometimes doesn't open the menu (iOS #84, Android #86), so the
+# button is tapped again until the item shows. Only while the item is not showing: a second tap on an open menu would close it.
 appId: org.hinoka.tpbus
 ---
-- tapOn: '${MENU}'
+- retry:
+    maxRetries: 2
+    commands:
+      - runFlow:
+          when:
+            notVisible: '${LABEL}'
+          commands:
+            - tapOn: '${MENU}'
+      - extendedWaitUntil:
+          visible: '${LABEL}'
+          timeout: 10000
 - tapOn: '${LABEL}'

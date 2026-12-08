@@ -433,7 +433,7 @@ async function attemptFlow(platform, driver, dev, flow, dir, onLog) {
     writeFileSync(`${file}.detail`, share.toFixed(3));
     if (share < MAP_DRAWN_MIN_DETAIL && ok) {
       ok = false;
-      reason = `${shot}: map not drawn (detail ${share.toFixed(2)} < ${MAP_DRAWN_MIN_DETAIL})`;
+      reason = `${shot}: map not drawn (detail ${share.toFixed(2)} < ${MAP_DRAWN_MIN_DETAIL})${tileFailures(join(dir, 'app.log'))}`;
     }
   }
   if (!ok) driver.screenshot(dev, join(dir, 'failure.png'));
@@ -454,6 +454,27 @@ function run(cmd, args, opts) {
     child.on('error', e => resolve({ status: null, stdout, stderr: `${stderr}${e.message}\n` }));
     child.on('close', status => resolve({ status, stdout, stderr }));
   });
+}
+
+/**
+ * Why a map may not have drawn: the basemap requests the app logged as failed, by host, e.g. ` (basemap requests failed:
+ * tiles.example.org: The request timed out. ×3)`. On the CI simulator the tile host has timed out for a minute at a time, which is the
+ * network, not the app. Empty when the log names none (or there is no log).
+ */
+function tileFailures(appLog) {
+  let text;
+  try {
+    text = readFileSync(appLog, 'utf8');
+  } catch {
+    return '';
+  }
+  const seen = new Map();
+  for (const m of text.matchAll(/MapLibre error: Requesting: https?:\/\/([^/\s]+)[^\n]*? failed with error: [^\n]*?"([^"\n]+)"/g)) {
+    const key = `${m[1]}: ${m[2]}`;
+    seen.set(key, (seen.get(key) ?? 0) + 1);
+  }
+  if (!seen.size) return '';
+  return ` (basemap requests failed: ${[...seen].map(([k, n]) => (n > 1 ? `${k} ×${n}` : k)).join('; ')})`;
 }
 
 /**
