@@ -197,9 +197,8 @@ import { HomePanel } from './ui/home-panel';
 import type { HomeLocation } from './ui/home-sheet';
 import { loadWithRetry } from './ui/startup-error';
 import { RecentsStore } from './core/recents';
-import { HOME_COARSE_M, MARK_ACTIVE_COLOR, MARK_STARRED_COLOR, panToShow, visibleCentre } from './core/zero-state';
+import { HOME_COARSE_M, MARK_ACTIVE_COLOR, panToShow, visibleCentre } from './core/zero-state';
 import { MapIntentStore, type StopLayersIntent } from './presentation/map-intent';
-import { mapIntentSink, nativeMapIntentSink } from './app/map-intent-sink';
 import {
   focusControl,
   focusQuietly,
@@ -359,10 +358,8 @@ const homeStore = new HomeStore(homeStorage),
 if (PERF_SCENARIO && perfFlag('lowpowerfollow')) settings.set('lowPowerRide', true);
 if (PERF_SCENARIO && !perfFlag('nobuses')) settings.set('showBuses', true); // `nobuses`: the run without predicted buses, to cost them
 const viewThemes = (s: Settings): ViewThemes => ({ map: s.mapTheme, stop: s.stopTheme });
-/** What the map shows (steps 3.3a, 3.3b): sections write its slots instead of calling the adapter; camera commands stay direct until 3.5. */
-const mapIntent = new MapIntentStore(
-  nativeHost ? nativeMapIntentSink(nativeHost, { markActive: MARK_ACTIVE_COLOR, markStarred: MARK_STARRED_COLOR }) : mapIntentSink(adapter),
-);
+/** What the map shows (steps 3.3a, 3.3b, 3.4i): sections write its slots, which the map host builds its scene from; camera commands stay direct until 3.5. */
+const mapIntent = new MapIntentStore(nativeHost ?? adapter);
 mapIntent.writeBase({ themes: viewThemes(settings.get()) }); // before the map's style is built, so it starts in the chosen colours
 /** The UI language (prefs). setLanguage is its only writer; what re-renders on a change subscribes below setLanguage, in order. */
 const language = store<Lang>(resolveLang(readLang(homeStorage), [navigator.language, ...(navigator.languages ?? [])]));

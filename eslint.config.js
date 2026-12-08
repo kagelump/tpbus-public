@@ -89,6 +89,17 @@ function appSrcBlock(files, { ignores = [], patterns = [], syntax = [] } = {}) {
   };
 }
 
+/**
+ * The map hosts (MapAdapter and the rest of ui/, NativeMapHost and the rest of renderers/) take the map intent as scene writes and draw the
+ * scene channels (step 3.4i). The rules that turn a write into the scene's inputs (the place index, the home marks' colours, what a place
+ * change clears) live once, in presentation/scene-input-rules.ts behind `applySceneWrite`, as the deleted map intent sink's did: a host
+ * that imported them could grow its own copy of the policy again.
+ */
+const NO_SCENE_INPUT_RULES = {
+  regex: '(?:^|/)presentation/scene-input-rules(?:[.]ts)?$|(?:^|/)app/map-intent-sink(?:[.]ts)?$',
+  message:
+    'Map hosts take scene writes through applySceneWrite (presentation/scene-channels) and draw the channels; they do not apply the scene input rules themselves.',
+};
 /** What pure code (core/, presentation/, renderer-api/, the pure ui/ renderers) may not import. */
 const CORE_PATTERNS = [
   {
@@ -383,10 +394,14 @@ export default tseslint.config(
     ignores: RESTRICTED_DIRS,
     patterns: [
       { regex: '(?:^|/)renderers(?:/|$)', message: 'ui/ does not import renderers/; take what it needs as a dependency from main.ts.' },
+      NO_SCENE_INPUT_RULES,
     ],
   }),
   appSrcBlock(['app/src/renderers/**/*.ts'], {
-    patterns: [{ regex: '(?:^|/)ui(?:/|$)', message: 'renderers/ does not import ui/; shared code belongs in presentation/ or core/.' }],
+    patterns: [
+      { regex: '(?:^|/)ui(?:/|$)', message: 'renderers/ does not import ui/; shared code belongs in presentation/ or core/.' },
+      NO_SCENE_INPUT_RULES,
+    ],
   }),
   {
     // ports/: interfaces only (docs/architecture/README.md#dependency-rules). They may name core/ types and nothing with a runtime.

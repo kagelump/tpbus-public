@@ -8,7 +8,6 @@ import { pickStop, type TapDot } from '../core/maptap';
 import type { Direction, Place, StopLocation } from '../core/types';
 import { bearingDeg, pointAlong } from '../core/geo';
 import { tune, onTune, fadeStops } from './tune';
-import type { LaneBranch } from '../data/lanes';
 import {
   palOf,
   themeStyle,
@@ -23,7 +22,6 @@ import {
   type ThemeTarget,
   type ViewThemes,
 } from '../core/theme';
-import type { PlatformFeature } from '../core/islands';
 import { LabelLayer } from './labels';
 import { ChevronOverlay } from './chevron-overlay';
 import { onStyleRebuilt, styleWritable } from './map-rebuild';
@@ -56,12 +54,12 @@ import {
   NO_MARKS,
   NO_SIDES,
   SceneChannelBuilder,
-  sceneCatalog,
-  sceneMarks,
+  applySceneWrite,
   type SceneChannels,
   type SceneInputs,
+  type SceneWrite,
 } from '../presentation/scene-channels';
-import { MARK_ACTIVE_COLOR, MARK_STARRED_COLOR } from '../core/zero-state';
+import type { MapHost } from '../presentation/map-intent';
 import { LANE_FADE_M, type RouteMapRenderInput } from '../presentation/context-channels';
 import { routeDraw, routeStopHitTap } from './route-draw';
 import {
@@ -99,7 +97,7 @@ const sameOriginFetch = (url: string, init?: RequestInit) =>
  * `ScenePresenter`, and this class and its AppMap surface are deleted. Add no new members or callers; put new map behaviour in the
  * renderer contract and its backends.
  */
-export class MapAdapter {
+export class MapAdapter implements MapHost {
   /** `offline` (`?fixture`): the bundled style with empty base tiles and no remote glyphs, so the map asks no host but the page's own. */
   constructor(private readonly opts: { offline?: boolean } = {}) {}
   map!: AppMap;
@@ -230,17 +228,43 @@ export class MapAdapter {
     this.onPlaceTap(pid, lid);
   }
 
-  /** New place list (index refresh). Safe before the map's source exists: the source is then created from this latest list. */
-  setPlaces(places: readonly Place[], weightOf?: (p: Place) => number) {
-    this.places = places;
-    if (weightOf) this.weightOf = weightOf;
-    this.stops?.setPlaces(places, this.weightOf);
-    this.writeCatalog();
+  /**
+   * The map intent's context fields (MapIntentStore hands one a call), applied in `SceneWrite`'s order. Each field's inputs come from the
+   * shared `applySceneWrite` (presentation/scene-channels.ts), as on the native map; this map then draws the channels that changed
+   * (`drawContext`) and what it draws beside them (its own stop source, the side pins, the peek marker, the route's paint).
+   */
+  updateScene(w: Partial<SceneWrite>) {
+    if (w.places !== undefined) this.writePlaces(w.places);
+    if (w.lang !== undefined) this.writeLanguage(w.lang);
+    if (w.sides !== undefined) this.writeSides(w.sides);
+    if (w.islands !== undefined) this.writeContext({ islands: w.islands });
+    if (w.crossings !== undefined) this.writeContext({ crossings: w.crossings });
+    if (w.marks !== undefined) this.writeContext({ marks: w.marks });
+    if (w.laneFocus !== undefined) this.writeLaneFocus(w.laneFocus);
+    if (w.lanes !== undefined) this.writeContext({ lanes: w.lanes });
+    // The ride's road ahead is main.ts's own layer on this map: kept in the inputs, not drawn here.
+    if (w.rideAhead !== undefined) this.applyWrite({ rideAhead: w.rideAhead });
+    if (w.route !== undefined) this.writeRoute(w.route);
+    if (w.routeFocusVisible !== undefined) this.writeRouteFocusVisible(w.routeFocusVisible);
+  }
+  /** Apply one write to the scene's inputs (the shared `applySceneWrite`); returns the inputs before it. */
+  private applyWrite(w: Partial<SceneWrite>): SceneInputs {
+    const prev = this.scene;
+    this.scene = applySceneWrite(prev, w, this.sceneCounters);
+    return prev;
+  }
+  /** Apply a write and draw the channels it changed. */
+  private writeContext(w: Partial<SceneWrite>) {
+    this.applyWrite(w);
     this.redrawContext();
   }
-  /** A new catalog (and place index) for every write of the places, even of the same list: its weight may read data that changed. */
-  private writeCatalog() {
-    this.scene = { ...this.scene, catalog: sceneCatalog(this.places, this.weightOf, this.sceneCounters) };
+  /** New place list (index refresh). Safe before the map's source exists: the source is then created from this latest list. */
+  private writePlaces(places: SceneWrite['places']) {
+    this.applyWrite({ places });
+    this.places = this.scene.catalog.places;
+    this.weightOf = this.scene.catalog.weightOf;
+    this.stops?.setPlaces(this.places, this.weightOf);
+    this.redrawContext();
   }
 
   /** Recolour the basemap for new map and stop view themes. Until the style has loaded it only records them: init builds the style in
@@ -287,9 +311,9 @@ export class MapAdapter {
   }
 
   async init(container: string, places: readonly Place[], start: Camera, weightOf?: (p: Place) => number) {
-    this.places = places;
-    if (weightOf) this.weightOf = weightOf;
-    this.writeCatalog();
+    this.applyWrite({ places: { list: places, weight: weightOf } });
+    this.places = this.scene.catalog.places;
+    this.weightOf = this.scene.catalog.weightOf;
     const t0 = performance.now(),
       // Perf scenario builds draw the bundled style, never a copy kept from an earlier launch, so every run (and the native bound app,
       // which bundles the same file) draws the same layers.
@@ -1015,12 +1039,11 @@ export class MapAdapter {
     return this;
   }
   /** Switch map place labels between source Chinese and English; data carries both fields. */
-  setLanguage(lang: Lang) {
+  private writeLanguage(lang: Lang) {
     this.lang = lang;
     if (this.signals) this.signals.lang = lang;
     this.stops?.setLanguage(lang);
-    this.scene = { ...this.scene, lang };
-    this.redrawContext();
+    this.writeContext({ lang });
   }
   /** Constant top padding (search bar) for ALL p so free-camera capture and re-entry share one padding. */
   setTopPadding(top: number) {
@@ -1032,23 +1055,11 @@ export class MapAdapter {
     return { center: [c.lng, c.lat], zoom: m.getZoom(), pitch: m.getPitch(), bearing: m.getBearing() };
   }
 
-  /** Carriageway each boarding point's buses run on, tinted with its direction colour (stylised kerb-side position, not a surveyed lane). */
-  setLanes(m: Map<string, LaneBranch[]>) {
-    this.scene = { ...this.scene, lanes: m };
-    this.redrawContext();
-  }
   /** The free map's carousel card in view (no place open): its side's lanes and marching chevrons, drawn as a selected side in palette colour `ci`. */
-  setLaneFocus(loc: StopLocation | null, ci = 0) {
-    const was = this.scene.laneFocus;
-    if (loc?.id === was?.loc.id && ci === (was?.ci ?? 0)) return;
-    this.scene = { ...this.scene, laneFocus: loc ? { loc, ci } : null };
+  private writeLaneFocus(laneFocus: SceneWrite['laneFocus']) {
+    if (this.applyWrite({ laneFocus }).laneFocus === this.scene.laneFocus) return;
     this.redrawContext();
     if (styleWritable(this.map)) this.paintLaneOpacity();
-  }
-  /** The zero-state sheet's highlights: the carousel card in view's side, and every starred side (the place stops channel's marks). */
-  setMarks(marks: { active: string | null; starred: readonly string[] }) {
-    this.scene = { ...this.scene, marks: sceneMarks(marks, { active: MARK_ACTIVE_COLOR, starred: MARK_STARRED_COLOR }) };
-    this.redrawContext();
   }
   /** Whose lanes are drawn: the open place's sides, else the card in view's (the lanes channel's rule). */
   private laneSides(): readonly StopLocation[] {
@@ -1170,7 +1181,9 @@ export class MapAdapter {
     this.coneKey = key;
     this.sources?.write('you-cone', { type: 'FeatureCollection', features: coneBands(pos, heading, len) });
   }
-  setLocations(locs: StopLocation[], selectedId: string | null, labels: string[] = []) {
+  /** The open place's sides (none: no place open), the selected one and their pill texts. */
+  private writeSides(sides: SceneWrite['sides']) {
+    const { locs, selectedId, labels } = sides;
     this.buses?.setSelected(
       selectedId,
       Math.max(
@@ -1179,9 +1192,8 @@ export class MapAdapter {
       ) % 5,
     );
     const strength = this.laneStrength();
-    // No place open: the lanes go too (the card in view's come with it).
-    this.scene = { ...this.scene, sides: { locs, selectedId, labels }, ...(locs.length ? {} : { lanes: new Map() }) };
-    this.redrawContext();
+    // Another place (or none): `applySceneWrite` clears the previous place's islands and crossings, as on the native map.
+    this.writeContext({ sides });
     // Opening a stop from the card in view (full-strength lanes) hands the lanes back to the stop view's fade-in.
     if (this.laneStrength() !== strength && styleWritable(this.map)) this.paintLaneOpacity();
     const arrows: GeoJSON.Feature[] = [],
@@ -1231,19 +1243,9 @@ export class MapAdapter {
       this.peekMarkerEl!.firstElementChild!.textContent = labels[selectedIndex] ?? selected.name;
     }
   }
-  /** Mapped OSM bus platforms near the selected place (4.5 m drawing width is exaggerated for legibility, like the roads; geometry is unmodified OSM). */
-  setIslands(fs: PlatformFeature[]) {
-    this.scene = { ...this.scene, islands: fs };
-    this.redrawContext();
-  }
-  /** The islands channel: each platform in the colour of the side it serves; the selected side's full strength, the others `islDim`. */
+  /** The islands channel (mapped OSM bus platforms near the selected place; 4.5 m drawing width is exaggerated for legibility, like the roads; geometry is unmodified OSM): each platform in the colour of the side it serves; the selected side's full strength, the others `islDim`. */
   private drawIslands(islands: SceneChannels['islands']) {
     this.sources?.write('islands', islandFeatures(islands, tune.islDim!));
-  }
-  /** Marked (zebra) crossings: stripes are a thick dashed line along the OSM crossing path (3.6 m wide, 0.9 m stripes: drawing assumptions, exaggerated for legibility). */
-  setCrossings(fs: { id: string; coords: [number, number][] }[]) {
-    this.scene = { ...this.scene, crossings: fs.map(f => f.coords) };
-    this.redrawContext();
   }
   hasDrawableRoute() {
     return this.routeDrawable;
@@ -1255,7 +1257,7 @@ export class MapAdapter {
     return this.routeFocusVisible;
   }
   /** Hide/re-show only context/selected markers and their name pills when no truthful map band exists. */
-  setRouteFocusVisible(visible: boolean) {
+  private writeRouteFocusVisible(visible: boolean) {
     if (this.routeFocusVisible === visible) return;
     this.routeFocusVisible = visible;
     this.applyRouteFocusVisibility();
@@ -1306,13 +1308,13 @@ export class MapAdapter {
    * selected occurrence to the route channels, which `drawRoute` draws. A missing/invalid sequence clears the overlay; fewer than two
    * located stops still draws a single marker but no line.
    */
-  setRoute(input: RouteMapRenderInput | null) {
-    this.scene = { ...this.scene, route: input };
+  private writeRoute(input: RouteMapRenderInput | null) {
+    this.applyWrite({ route: input });
     try {
       this.channels.route(this.scene); // a malformed input throws here, before anything is drawn
     } catch (e) {
       // A malformed build must never leave an old line on screen as if it were current, nor fail every later context write.
-      this.scene = { ...this.scene, route: null };
+      this.applyWrite({ route: null });
       console.warn('[tpbus] route overlay skipped:', e);
     }
     try {

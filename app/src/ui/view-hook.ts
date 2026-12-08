@@ -67,7 +67,8 @@ export interface ViewHookHost {
   whenBaseShown(capMs?: number): Promise<unknown>;
   isRouteGestureActive(): boolean;
   isRouteFocusVisible?(): boolean;
-  setRoute(input: RouteMapInput | null): void;
+  /** The map intent's context writes (presentation/map-intent.ts `MapHost`): the hook records the route each one asks for. */
+  updateScene(w: { route?: RouteMapInput | null }): void;
   setYou(lonLat: [number, number] | null, opts?: { accuracyM?: number | null; stale?: boolean }): void;
   buses?: unknown;
   signals?: unknown;
@@ -222,15 +223,16 @@ export function installViewHook(host: ViewHookHost): ViewHook {
     record('ease', o, e);
     return easeTo.call(this, o, e);
   };
-  const setRoute = host.setRoute;
-  host.setRoute = function (input) {
+  const updateScene = host.updateScene;
+  host.updateScene = function (w) {
     // A snapshot now: the app may change the index the input points into afterwards.
-    try {
-      routeScene = input ? summarise(input) : null;
-    } catch {
-      routeScene = null; // the host clears its overlay for a malformed request too
-    }
-    return setRoute.call(this, input);
+    if (w.route !== undefined)
+      try {
+        routeScene = w.route ? summarise(w.route) : null;
+      } catch {
+        routeScene = null; // the host clears its overlay for a malformed request too
+      }
+    return updateScene.call(this, w);
   };
 
   // The bus layer's own state (BusLayer on GL JS, NativeFleetCoordinator on native), read here so the flows do not.
