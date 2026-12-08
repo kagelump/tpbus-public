@@ -146,10 +146,12 @@ const NO_DIRECT_CAMERA = [
 const SCENE_CAMERA_METHODS = 'easeCameraFrom|moveTarget|enterStop|cancelCameraAnimation|stopRouteMotion';
 /**
  * Step 3.5d: MapLibre's gesture handlers (`map.dragPan.disable()`, …) are switched by the host's port, behind
- * `cameraDirector.interactive`. Refused on a handler by name (bare, or computed). features/follow keeps its ride gesture policy (zoom
- * about the bus, no rotation, set on `adapter.map`'s handlers) until the follow camera moves (3.5e), so its block leaves this out too.
+ * `cameraDirector.interactive`. Their switches (`enable`, `disable`, `enableRotation`, `disableRotation`) are refused on any object, like
+ * the camera's move methods, so a loop over the handlers or an alias of one does not get past it; main.ts and features/ call no other
+ * `enable`/`disable`. features/follow keeps its ride gesture policy (zoom about the bus, no rotation, set on `adapter.map`'s handlers)
+ * until the follow camera moves (3.5e), so its block leaves this out too.
  */
-const GESTURE_HANDLERS = 'dragPan|dragRotate|scrollZoom|touchZoomRotate|touchPitch|doubleClickZoom|boxZoom|keyboard|cooperativeGestures';
+const GESTURE_SWITCHES = 'enable|disable|enableRotation|disableRotation';
 const NO_DIRECT_SCENE_CAMERA = [
   ...NO_DIRECT_CAMERA,
   {
@@ -158,7 +160,7 @@ const NO_DIRECT_SCENE_CAMERA = [
       "Move the open place's camera with cameraDirector.request(sceneFit/sceneAnchor/open) and end it with cameraDirector.stop(scope), not the controller or the map host.",
   },
   {
-    selector: `CallExpression[callee.type='MemberExpression'][callee.property.name=/^(?:enable|disable|enableRotation|disableRotation)$/]:matches([callee.object.property.name=/^(?:${GESTURE_HANDLERS})$/], [callee.object.computed=true][callee.object.property.value=/^(?:${GESTURE_HANDLERS})$/])`,
+    selector: `CallExpression[callee.type='MemberExpression']:matches([callee.property.name=/^(?:${GESTURE_SWITCHES})$/], [callee.computed=true][callee.property.value=/^(?:${GESTURE_SWITCHES})$/])`,
     message: "Switch the map's gestures with cameraDirector.interactive(on) (presentation/camera-director), not MapLibre's handlers.",
   },
 ];
@@ -181,7 +183,7 @@ const CORE_PATTERNS = [
   NO_APP,
 ];
 /**
- * The predictor boundary (#543, split step P.10): the production predictor is private, so nothing the public app repo ships may import
+ * The predictor boundary (split step P.10): the production predictor is private, so nothing the public app repo ships may import
  * it. Public code types against core/prediction/contract and gets the build's predictor through the `@tpbus/predictor` alias
  * (src/app/predictor.ts). Only the predictor itself, its loaders, the tests scripts/public-export.json excludes and the exceptions
  * below may import it.
@@ -257,13 +259,13 @@ function resolveSpecifier(fromFile, spec) {
 const predictorBoundary = {
   meta: {
     type: 'problem',
-    docs: { description: 'Public code never imports the private production predictor (#543).' },
+    docs: { description: 'Public code never imports the private production predictor.' },
     schema: [],
     messages: {
       alias:
-        "`@tpbus/predictor` is the build's predictor, production here and the reference in the public repo (#543): only src/app/predictor.ts imports it; take the factory as a dependency, typed against core/prediction/contract.",
+        "`@tpbus/predictor` is the build's predictor, production here and the reference in the public repo: only src/app/predictor.ts imports it; take the factory as a dependency, typed against core/prediction/contract.",
       private:
-        '{{target}} is the private production predictor (#543): public code types against core/prediction/contract and gets the predictor through `@tpbus/predictor`. Move this code behind the boundary (prediction-production/, or a test scripts/public-export.json excludes).',
+        '{{target}} is the private production predictor: public code types against core/prediction/contract and gets the predictor through `@tpbus/predictor`. Move this code behind the boundary (prediction-production/, or a test scripts/public-export.json excludes).',
     },
   },
   create(context) {
@@ -315,7 +317,7 @@ const predictorBoundary = {
   },
 };
 
-/** The prediction contract and the geometry it shares stand alone (#543): the production predictor goes private at the split. */
+/** The prediction contract and the geometry it shares stand alone: the production predictor goes private at the split. */
 const NO_PREDICTOR = {
   regex: '(?:^|/)predictor(?:/|$)',
   message: 'core/prediction/ and core/geometry/ are public; they never import the production predictor (core/predictor/).',
@@ -494,7 +496,7 @@ export default tseslint.config(
               message: 'services/ import only core/, ports/, other services and the Analytics and Observability types.',
             },
             {
-              // #543: the production predictor is private; services take a predictor through core/prediction/contract.
+              // The production predictor is private; services take a predictor through core/prediction/contract.
               regex: '^\\.\\./core/predictor(?:/|$)',
               message: 'services/ use the prediction contract (core/prediction/contract), never core/predictor/.',
             },

@@ -61,13 +61,14 @@ export class GlCameraPort implements CameraHostPort {
   private seq = 0;
 
   /**
-   * `map`: the adapter's MapLibre map, or undefined before it is built (a move is then rejected). `interaction`: the adapter, whose
-   * `setInteractive` applies interactivity (a pass-through until GlJsRenderer replaces this port, step 3.6).
+   * `adapter`: MapAdapter. Its `map` is read at each call (undefined before it is built: a move is then rejected); its `setInteractive`
+   * applies interactivity (a pass-through until GlJsRenderer replaces this port, step 3.6).
    */
-  constructor(
-    private readonly map: () => GlCameraMap | undefined,
-    private readonly interaction: { setInteractive(on: boolean): void },
-  ) {}
+  constructor(private readonly adapter: { readonly map?: GlCameraMap; setInteractive(on: boolean): void }) {}
+
+  private map(): GlCameraMap | undefined {
+    return this.adapter.map;
+  }
 
   /**
    * The move's own end, and nothing else: its `moveend` (MapLibre fires it at the end, and when a gesture, `stop` or another move
@@ -112,6 +113,6 @@ export class GlCameraPort implements CameraHostPort {
   }
 
   setInteractive(on: boolean): void {
-    this.interaction.setInteractive(on);
+    this.adapter.setInteractive(on);
   }
 }

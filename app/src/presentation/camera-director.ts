@@ -253,9 +253,10 @@ export class CameraDirector {
 
   /**
    * Whether the map takes gestures (step 3.5d): on wherever the person may move the map (the plain map, a stop's settled peek or full
-   * detent, the route screen), off while the stop sheet is between detents (SceneController's threshold). Passed to the port every time,
-   * not remembered here: the GL host also switches gestures on itself on entering route mode, and skips a call that changes nothing,
-   * as the native policy's sync does with its own state. With no port it does nothing. Not a camera move: no request is superseded.
+   * detent, the route screen), off while the stop sheet is between detents. Passed to the port every time, not remembered here: the GL
+   * host skips a call that changes nothing, the native host re-sends its interaction policy on every call, and SceneController's
+   * threshold is what keeps the calls to one per crossing, not one per frame. With no port it does nothing. Not a camera move: no request
+   * is superseded or stopped.
    */
   interactive(on: boolean): void {
     this.d.port()?.setInteractive(on);

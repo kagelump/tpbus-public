@@ -117,7 +117,7 @@ describe('NativeMapHost: interactivity through the camera director (step 3.5d)',
     expect(spy.mock.calls.at(-1)?.[0]).toEqual({ pan: false, zoom: false, rotate: false, pitch: false, doubleTapZoom: false });
     director.interactive(true);
     expect(spy.mock.calls.at(-1)?.[0]).toEqual({ pan: true, zoom: true, rotate: true, pitch: true, doubleTapZoom: true });
-    // Route mode keeps the setting as it was (GL JS switches gestures on itself here: a listed difference) and takes the tilt away.
+    // Route mode alone keeps the setting as it was and takes the tilt away (SceneController switches gestures on as it enters route mode).
     director.interactive(false);
     host.setRouteMode(true);
     expect(spy.mock.calls.at(-1)?.[0]).toEqual({ pan: false, zoom: false, rotate: false, pitch: false, doubleTapZoom: false });

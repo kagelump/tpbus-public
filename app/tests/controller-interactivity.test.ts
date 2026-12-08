@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // SceneController's interactivity (ui/controller.ts, step 3.5d): whether the map takes gestures goes through the camera director
 // (presentation/camera-director) to the host's port (ui/scene-camera-port), never to the map host directly. On while the stop sheet rests
-// at a detent, off while it is between detents, on throughout the route screen and on the plain map; a setting reaches the port only
+// at a detent, off while it is between detents, on throughout the route screen (from the moment it is entered) and on the plain map; a setting reaches the port only
 // when it changes (the controller's threshold), not every frame of a drag. The same on a GL JS host and a native one (an animator).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SceneController, type SceneMapHost } from '../src/ui/controller';
@@ -61,7 +61,7 @@ function setup(native: boolean) {
   let port: SceneCameraPort | null = null;
   const director = new CameraDirector({ port: () => port });
   const ctl = new SceneController(host, undefined, director);
-  port = new SceneCameraPort({ host: hostPort, scene: ctl, gestures: { stopRouteMotion() {} } });
+  port = new SceneCameraPort({ host: hostPort, scene: ctl, routeMotion: { stopRouteMotion() {} } });
   ctl.sheetPx = 480;
   ctl.peekPx = 150;
   ctl.fullPx = 800;
@@ -72,12 +72,38 @@ describe.each([
   ['GL JS', false],
   ['native', true],
 ])('SceneController interactivity through the director (%s)', (_name, native) => {
-  it('a place opening switches gestures on at once', () => {
-    const { ctl, interactive } = setup(native);
+  /** A place open, its sheet dragged between detents: gestures off. */
+  function midDrag(native: boolean) {
+    const t = setup(native);
+    t.ctl.enterStop(STOP, FREE, 0);
+    settleAll();
+    t.ctl.setDragging(true);
+    t.ctl.setP(0.5);
+    runFrames(performance.now());
+    expect(t.interactive.at(-1)).toBe(false);
+    t.interactive.length = 0;
+    return t;
+  }
+
+  it('a place opening switches gestures on at once, even from mid-drag', () => {
+    const { ctl, interactive } = midDrag(native);
+    ctl.setDragging(false);
     ctl.enterStop(STOP, FREE, 0);
-    expect(interactive[0]).toBe(true);
+    expect(interactive).toEqual([true]);
     settleAll();
     expect(interactive.every(on => on)).toBe(true);
+  });
+
+  it('entering the route screen mid-drag switches them on at once, before any frame, and they stay on', () => {
+    const { ctl, interactive } = midDrag(native);
+    ctl.setRoutePadding({ top: 112, left: 24, right: 24, bottomExtra: 24 });
+    expect(interactive).toEqual([true]);
+    ctl.setP(0.4);
+    runFrames(performance.now());
+    expect(interactive).toEqual([true]);
+    // A new band on the route screen is not a new entry: nothing is sent.
+    ctl.setRoutePadding({ top: 120, left: 24, right: 24, bottomExtra: 24 });
+    expect(interactive).toEqual([true]);
   });
 
   it('a drag between detents switches them off once, a settle at a detent back on once', () => {

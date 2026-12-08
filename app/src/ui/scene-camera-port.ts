@@ -25,7 +25,7 @@ export interface SceneCameraPortDeps {
   host: CameraHostPort;
   scene: SceneAnimator;
   /** The map host: `stopRouteMotion` ends the map's motion and a route gesture with it, as the app's own (MapAdapter, NativeMapHost). */
-  gestures: { stopRouteMotion(): void };
+  routeMotion: { stopRouteMotion(): void };
 }
 
 export class SceneCameraPort implements CameraHostPort {
@@ -45,7 +45,7 @@ export class SceneCameraPort implements CameraHostPort {
 
   stopCamera(scope: CameraStopScope = 'map'): void {
     if (scope === 'scene') this.d.scene.cancelCameraAnimation();
-    else if (scope === 'gesture') this.d.gestures.stopRouteMotion();
+    else if (scope === 'gesture') this.d.routeMotion.stopRouteMotion();
     else this.d.host.stopCamera();
   }
 

@@ -96,8 +96,8 @@ const sameOrigin = (url: string) => new URL(url, location.href).origin === locat
 const sameOriginFetch = (url: string, init?: RequestInit) =>
   sameOrigin(url) ? fetch(url, init) : Promise.reject(new TypeError(`offline fixture map: no request to ${url}`));
 /**
- * GL JS map adapter (web, Android until #242, browser E2E). iOS uses NativeMapHost -> TPBusRenderer directly.
- * @deprecated Retired by #241 (#241): GL JS moves behind `GlJsRenderer` (TPBusRenderer) driven by
+ * GL JS map adapter (web, Android until the GL JS cutover, browser E2E). iOS uses NativeMapHost -> TPBusRenderer directly.
+ * @deprecated Retired by the GL JS cutover (step 3.6): GL JS moves behind `GlJsRenderer` (TPBusRenderer) driven by
  * `ScenePresenter`, and this class and its AppMap surface are deleted. Add no new members or callers; put new map behaviour in the
  * renderer contract and its backends.
  */
@@ -336,7 +336,7 @@ export class MapAdapter implements MapHost {
     const launchTimeout = setTimeout(finishLaunch, LAUNCH_TILE_CAP_MS);
     const tileLoads = (this.tileLoads = perfOn() ? new TileLoadStats() : undefined);
     const loader = this.opts.offline ? null : makeTileLoader(new TileIndex(), openTileStore(), tileLoads, undefined, undefined, quiet);
-    // Read the launch view's kept tiles now, while the style loads and before startup keeps this thread busy (#147).
+    // Read the launch view's kept tiles now, while the style loads and before startup keeps this thread busy.
     const box = document.getElementById(container);
     loader?.prefetch(
       launchTiles(start.center, start.zoom, start.bearing ?? 0, box?.clientWidth || innerWidth, box?.clientHeight || innerHeight),
@@ -902,7 +902,7 @@ export class MapAdapter implements MapHost {
       { capture: true, passive: true },
     );
     // Keep the second touch of a double tap for the map's zoom, in every view: iOS would otherwise run its own double-tap gesture on it,
-    // and holding that touch still brings up the text-selection magnifier (#135). MapLibre reads the touches itself, so double-tap zoom
+    // and holding that touch still brings up the text-selection magnifier. MapLibre reads the touches itself, so double-tap zoom
     // and double-tap-and-drag zoom still work; only the browser's click for that second touch is dropped, and a double tap is a zoom.
     const doubleTouch = secondTapGuard();
     canvasContainer.addEventListener(
@@ -953,7 +953,7 @@ export class MapAdapter implements MapHost {
         this.actOnTap(e.originalEvent, () => this.onRouteStopTap(pill.occurrence, pill.lid));
         return;
       }
-      // Route mode (#45): the route's own hit layer owns taps, with hidden ordinary stops filtered out.
+      // Route mode: the route's own hit layer owns taps, with hidden ordinary stops filtered out.
       const zoom = m.tapProjection?.zoom ?? m.getZoom();
       const rawHits = m.queryRenderedFeatures(
         [
@@ -1734,7 +1734,7 @@ export class MapAdapter implements MapHost {
     this.signals?.setRouteContext(on);
     this.asideTap.cancel();
     if (on) {
-      this.setInteractive(true);
+      // Gestures are switched on by SceneController through the camera director as it enters route mode, right after this.
       this.map.touchPitch.disable();
     } else {
       this.routePointers.clear();
@@ -1744,7 +1744,7 @@ export class MapAdapter implements MapHost {
   }
   /**
    * Toggle map gestures only when crossing the threshold, not per frame. The GL camera port's interactivity (ui/gl-camera-port, step
-   * 3.5d): only the camera director calls it from outside, through the port; route mode switches gestures on itself (`setRouteMode`).
+   * 3.5d): only the camera director calls it, through the port.
    */
   setInteractive(on: boolean) {
     if (on === this.interactive) return;

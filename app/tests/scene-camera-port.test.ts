@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SceneCameraPort, type SceneAnimator } from '../src/ui/scene-camera-port';
 import { SceneController, type SceneMapHost } from '../src/ui/controller';
+import { NO_INTERACTIVITY } from './support/interactivity';
 import {
   CameraDirector,
   EVERY_AXIS,
@@ -41,7 +42,7 @@ function fakes() {
   const port = new SceneCameraPort({
     host,
     scene,
-    gestures: { stopRouteMotion: () => void log.push('endGesture') },
+    routeMotion: { stopRouteMotion: () => void log.push('endGesture') },
   });
   return { port, director: new CameraDirector({ port: () => port }), log, hostMoves, calls };
 }
@@ -162,14 +163,14 @@ function scene(native = false) {
         }
       : {}),
   };
-  const ctl = new SceneController(host);
+  const ctl = new SceneController(host, undefined, NO_INTERACTIVITY);
   ctl.sheetPx = 480;
   ctl.peekPx = 150;
   ctl.fullPx = 800;
   ctl.hasPlace = true;
   ctl.setRoutePadding({ top: 112, left: 24, right: 24, bottomExtra: 24 });
   const hostPort: CameraHostPort = { moveCamera: () => Promise.resolve('completed'), stopCamera() {}, setInteractive() {} };
-  const port = new SceneCameraPort({ host: hostPort, scene: ctl, gestures: { stopRouteMotion() {} } });
+  const port = new SceneCameraPort({ host: hostPort, scene: ctl, routeMotion: { stopRouteMotion() {} } });
   return { ctl, director: new CameraDirector({ port: () => port }), applied, commands, nativeStops: () => nativeStops };
 }
 
