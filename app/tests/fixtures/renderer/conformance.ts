@@ -531,15 +531,18 @@ export function runRendererConformanceSuite(backendName: string, createHarness: 
       expect(shed.axes.center[1]).toBeCloseTo(west[1], 6);
       expect(shed.inside).toMatchObject({ west: true, far: false });
 
-      // An axis the command does not claim keeps its current value.
+      // An axis the command does not claim keeps its current value: with the centre held on the west point, the zoom is the one that
+      // fits the east point about it.
       const zoomOnly = fit({
         kind: 'fit',
-        targets: [{ points: [west, far], priority: 'required' }],
+        targets: [{ points: [west, east], priority: 'required' }],
         constraints: { ...constraints, mutableAxes: ['zoom'] },
       });
       expect(zoomOnly.axes.center[0]).toBeCloseTo(shed.axes.center[0], 9);
       expect(zoomOnly.axes.center[1]).toBeCloseTo(shed.axes.center[1], 9);
       expect(zoomOnly.axes.bearingDeg).toBe(0);
+      expect(zoomOnly.inside).toMatchObject({ west: true, east: true });
+      expect(zoomOnly.axes.zoom).toBeLessThan(both.axes.zoom);
       await h.renderer.dispose();
     });
   });

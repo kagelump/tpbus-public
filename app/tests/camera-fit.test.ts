@@ -153,6 +153,49 @@ describe('fitCamera', () => {
     expect(fitCamera([{ points: [WEST, EAST], priority: 'required' }], { ...ALL, mutableAxes: ['center'] }, CUR, VIEW).zoom).toBe(CUR.zoom);
   });
 
+  it('fits the zoom about the current centre when the command does not claim the centre', () => {
+    const atWest: CameraAxes = { ...CUR, center: WEST };
+    const cam = fitCamera([{ points: [WEST, EAST], priority: 'required' }], { ...ALL, mutableAxes: ['zoom'] }, atWest, VIEW);
+    expect(cam.center).toEqual(WEST);
+    // EAST sits on the band's right edge, half a band from the centre.
+    const [x] = screen(EAST, cam);
+    expect(x).toBeCloseTo(BAND.w / 2, 2);
+  });
+
+  it('centres a tilted fit at the zoom it ends at, when the floor or the cap moves the zoom', () => {
+    const tilted = { ...ALL, tilt: 'tilted' as const };
+    const floored = fitCamera(
+      [{ points: [WEST, NORTH], priority: 'required' }],
+      { ...tilted, preferredZoom: 18, maxAutoZoomOut: 0.3 },
+      CUR,
+      VIEW,
+    );
+    expect(floored.zoom).toBeCloseTo(17.7, 9);
+    const capped = fitCamera([{ points: [WEST, NORTH], priority: 'required' }], { ...tilted, preferredZoom: 13 }, CUR, VIEW);
+    expect(capped.zoom).toBe(13);
+    for (const cam of [floored, capped]) {
+      const b = box([WEST, NORTH], cam);
+      expect((b.y0 + b.y1) / 2).toBeCloseTo(0, 3);
+      expect((b.x0 + b.x1) / 2).toBeCloseTo(0, 3);
+    }
+  });
+
+  it('keeps preferredZoom, centred on the targets, when the band has no room', () => {
+    const cam = fitCamera([{ points: [WEST, EAST], priority: 'required' }], ALL, CUR, { ...VIEW, insets: { ...VIEW.insets, bottom: 812 } });
+    expect(cam.zoom).toBe(17);
+    expect(cam.center[0]).toBeCloseTo((WEST[0] + EAST[0]) / 2, 9);
+  });
+
+  it('without maxAutoZoomOut, lets the zoom fall the whole range below preferredZoom (as the iOS renderer)', () => {
+    const far: LonLat = [130, 25.0478];
+    const c = { ...ALL, preferredZoom: 20 }; // floor: max(8, 20 - 10) = 10
+    const targets = [
+      { points: [WEST], priority: 'required' as const },
+      { points: [far], priority: 'preferred' as const },
+    ];
+    expect(fitCamera(targets, c, CUR, VIEW)).toMatchObject({ center: WEST, zoom: 18 });
+  });
+
   it('keeps the current centre and zoom when there is nothing to fit', () => {
     expect(fitCamera([{ points: [], priority: 'required' }], ALL, CUR, VIEW)).toEqual(CUR);
   });
