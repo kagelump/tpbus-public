@@ -2,7 +2,8 @@
 // through RendererMapHost → ScenePresenter → NativeRendererClient as main.ts drives a native renderer, and BridgeMeter counts the real
 // messages handed to the transport: UTF-8 bytes and commits by channel, unchanged channels, catalog sides, and the host's citywide walks.
 // The same interactions run on the gl kind too (GlJsRenderer on an in-memory driver, step 3.6c): no bridge there, so only the host's
-// walks and the JS time are measured (the report prints them: each stop action hands GlJsRenderer the whole inline catalog).
+// walks and the JS time are measured (the report prints them). GlJsRenderer reports `stopCatalog` (the app's place list is its catalog,
+// in the page), so its stop actions build only the open place's sides, as a native renderer's do.
 //
 // - `it` asserts what the contract already promises (§17: no stop catalog on the bridge with `stopCatalog`; one context transaction
 //   per stop open, switch or close).
@@ -327,7 +328,7 @@ describe('renderer bridge at production scale', () => {
     restore = stubBrowser();
     native = await drive(city, { stopCatalog: true, routeShapes: true });
     inline = await drive(city, { stopCatalog: false, routeShapes: false });
-    gl = await drive(city, { stopCatalog: false, routeShapes: false }, 'gl');
+    gl = await drive(city, { stopCatalog: true, routeShapes: true }, 'gl'); // caps unused: GlJsRenderer reports its own
     if (process.env.RENDERER_SCALE_REPORT) report([native, inline, gl]);
   }, 90_000);
   afterAll(() => restore());
@@ -443,12 +444,12 @@ describe('renderer bridge at production scale', () => {
       expect(ACTIONS.filter(k => !gl.m[k])).toEqual([]);
     });
 
-    // GlJsRenderer has no stop catalog of its own (stopCatalog false): each stop action walks the place list for the inline catalog, as
-    // the inline baseline does. What that costs GL is the report's JS time; reading the bundled catalog in the renderer is the remedy if
-    // it is too slow on a device.
-    it('builds the inline catalog as the inline baseline does: the same walks, on the same interactions', () => {
+    // GlJsRenderer draws the city's stops from the app's place list (`stopCatalog`): a stop action builds the open place's sides from the
+    // index, without walking the place list, as with a native catalog.
+    it('walks the place list as the native catalog does: only when the places change, never on a stop or route action', () => {
       const walks = (r: Run) => ACTIONS.map(k => [k, r.m[k]!.counters.placeStopBuilds ?? 0, r.m[k]!.counters.placesScanned ?? 0]);
-      expect(walks(gl)).toEqual(walks(inline));
+      expect(walks(gl)).toEqual(walks(native));
+      expect(ACTIONS.filter(k => gl.m[k]!.counters.placeStopBuilds)).toEqual([]);
     });
   });
 });

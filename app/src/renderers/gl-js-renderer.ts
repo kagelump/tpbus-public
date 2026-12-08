@@ -175,7 +175,7 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
         closeUpVehicleQuads: false,
         tiltLevels: ['flat', 'tilted'],
         persistentOfflineBasemap: true,
-        stopCatalog: false,
+        stopCatalog: true,
         routeShapes: false,
         ownSignalHeads: true,
       };
@@ -247,7 +247,9 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
       closeUpVehicleQuads: false,
       tiltLevels: ['flat', 'tilted'],
       persistentOfflineBasemap: true,
-      stopCatalog: false,
+      // Its driver draws the city's stops from the app's place list, in the page (platform.ts hands it over; gl-scene-feed.ts): the
+      // host sends only the open place's sides (contract §17).
+      stopCatalog: true,
       routeShapes: false,
       ownSignalHeads: true, // the GL backend's signal layer draws them from the signal bundles (backends/gl-js/gl-scene.ts)
     };

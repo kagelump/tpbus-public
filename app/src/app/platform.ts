@@ -10,6 +10,7 @@
 // renderer failed run gl-legacy. `native` asked for where none is installed runs the default.
 import { Capacitor } from '@capacitor/core';
 import type { Camera } from '../core/scene';
+import type { Place } from '../core/types';
 import type { ViewThemes } from '../core/theme';
 import { realNow } from '../perf-clock';
 import { perfFlag } from '../perf';
@@ -196,13 +197,15 @@ const GL_RECOVERY: RecoveryPolicy = { maxReplacements: 0, fallBack: () => false 
 
 /**
  * The GL host: GlJsRenderer over a MapLibreDriver, its map built at `init` from the base map (`offline`: `?fixture`'s), the scene drawn by
- * GlScene through a GlSceneFeed. GlScene's bus, signal and side label layers are what main.ts drives as the host's `buses`, `signals` and `labels`; a tap on a
+ * GlScene through a GlSceneFeed, its stop layer from the app's place list (the renderer's stop catalog, `stopCatalog`). GlScene's bus, signal and side label layers are what main.ts drives as the host's `buses`, `signals` and `labels`; a tap on a
  * signal head opens its card.
  */
 export function glMapHost(opts: { offline: boolean }): RendererMapHost {
   let driver: MapLibreDriver | null = null,
     scene: GlScene | null = null,
-    feed: GlSceneFeed | null = null;
+    feed: GlSceneFeed | null = null,
+    // The app's place list as the host last handed it over (at `init`, before the scene exists): the renderer's stop catalog.
+    catalog: { places: readonly Place[]; weightOf: (p: Place) => number } = { places: [], weightOf: () => 1 };
   const makeRenderer = async ({ container, start, themes }: { container: string; start: Camera; themes: ViewThemes }) => {
     const { gl, style } = await prepareBaseMap({ offline: opts.offline, container, start, themes });
     const map = await createGlMap(gl, {
@@ -218,8 +221,8 @@ export function glMapHost(opts: { offline: boolean }): RendererMapHost {
       style,
       themes,
       appCamera: host.appCamera,
-      places: [],
-      weightOf: () => 1,
+      places: catalog.places,
+      weightOf: catalog.weightOf,
       lang: DEFAULT_LANG,
       laneStrength: () => 1,
       isRouteGestureActive: () => false,
@@ -235,6 +238,10 @@ export function glMapHost(opts: { offline: boolean }): RendererMapHost {
     recovery: GL_RECOVERY,
     glMap: () => driver?.map,
     overlays: () => (scene ? { buses: scene.buses, signals: scene.signals, labels: scene.labels } : null),
+    stopCatalog: (places, weightOf) => {
+      catalog = { places, weightOf };
+      scene?.stops.setPlaces(places, weightOf);
+    },
     labelsAvoidBusPaths: LABELS_AVOID,
     deviceNow: realNow,
     dev: import.meta.env.DEV,

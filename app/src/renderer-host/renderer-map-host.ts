@@ -113,6 +113,11 @@ export interface RendererMapHostOptions {
    * tracks and signal heads.
    */
   readonly overlays?: () => { buses: unknown; signals: unknown; labels: unknown } | null;
+  /**
+   * `gl`: the renderer's own stop catalog (contract §17), in the page: the app's place list and label weight, handed over at `init` and
+   * whenever the places change. GlJsRenderer reports `stopCatalog`, so the context carries only the open place's sides.
+   */
+  readonly stopCatalog?: (places: readonly Place[], weightOf: (p: Place) => number) => void;
 }
 
 export type { RouteMapRenderInput } from '../presentation/context-channels';
@@ -360,7 +365,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   }
 
   async init(container: string, places: readonly Place[], start: Camera, weightOf?: (p: Place) => number): Promise<this | null> {
-    this.applyWrite({ places: { list: places, weight: weightOf } });
+    this.writePlaces({ list: places, weight: weightOf });
     if (this.opts.pageClass) document.documentElement.classList.add(this.opts.pageClass);
     this.at = { container, start };
     let renderer: HostRenderer;
@@ -707,7 +712,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
    */
   updateScene(w: Partial<SceneWrite>): void {
     if (w.places !== undefined) {
-      this.applyWrite({ places: w.places });
+      this.writePlaces(w.places);
       this.syncStops();
     }
     if (w.lang !== undefined) this.writeLang(w.lang);
@@ -738,6 +743,12 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     const prev = this.scene;
     this.scene = applySceneWrite(prev, w, this.perfCounters);
     return prev;
+  }
+
+  /** New place list (index refresh): the scene's catalog, and on `gl` the renderer's own (`stopCatalog`). */
+  private writePlaces(places: SceneWrite['places']): void {
+    this.applyWrite({ places });
+    this.opts.stopCatalog?.(this.scene.catalog.places, this.scene.catalog.weightOf);
   }
 
   setPlaces(places: readonly Place[], weightOf?: (p: Place) => number): void {
