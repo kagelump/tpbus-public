@@ -1782,7 +1782,7 @@ function startStopPoller(p: Place) {
   poller?.stop();
   pollerPlaceId = p.id;
   const locationIds = p.locations.map(x => x.id);
-  // A stop served by one city's routes dates an empty result by that city's feed clock.
+  // A stop served by one city's routes dates an empty result by that city's feed clock. Taken from the index when the watch starts.
   poller = arrivalsService.watch(
     { purpose: 'stop', locationIds, city: cityOfLocations(catIndex(), locationIds) },
     {

@@ -184,7 +184,7 @@ export class ArrivalsService {
   /** A poll loop for one on-screen need. It does not start until `start()`. */
   watch(req: ArrivalsWatchRequest, handlers: ArrivalsHandlers = {}): ArrivalsWatch {
     const minimumDelayMs = req.purpose === 'route' ? this.d.routeFloorMs : 0;
-    const city = req.city ?? (req.scope ? cityOf(req.scope) : undefined);
+    const city = req.scope ? cityOf(req.scope) : req.city;
     if ('fetch' in req) return new Watch(req.purpose, req.fetch, city, handlers, minimumDelayMs, this.d);
     const ids = [...req.locationIds],
       log = this.d.log;

@@ -82,8 +82,8 @@ describe('feedClocksOf', () => {
   });
   it("with no rows, is the given city's clock (Taipei's when none): New Taipei's own clock when the result has it", () => {
     expect(feedClocksOf(result([]))).toEqual([{ city: 'tpe', sourceUpdatedAt: NOW - 10_000, receivedAt: NOW, verdict: 'ok' }]);
-    expect(feedClocksOf(result([]), [], 'ntpc')).toEqual([{ city: 'ntpc', sourceUpdatedAt: NOW - 10_000, receivedAt: NOW, verdict: 'ok' }]);
-    // An unscoped request's `sourceUpdatedAt` is Taipei's; a stop served only by New Taipei is dated by New Taipei's.
+    // `sourceUpdatedAt` may be Taipei's (an unscoped request): without New Taipei's own clock, New Taipei's is missing, never Taipei's.
+    expect(feedClocksOf(result([]), [], 'ntpc')).toEqual([{ city: 'ntpc', sourceUpdatedAt: null, receivedAt: NOW, verdict: 'missing' }]);
     expect(feedClocksOf(result([], { ntpcSourceUpdatedAt: NOW - 50_000 }), [], 'ntpc')).toEqual([
       { city: 'ntpc', sourceUpdatedAt: NOW - 50_000, receivedAt: NOW, verdict: 'ok' },
     ]);

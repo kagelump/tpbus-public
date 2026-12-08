@@ -157,7 +157,15 @@ describe('ArrivalsService', () => {
 
   it("dates an empty result of a composite watch by its scope's city", async () => {
     const t = new VirtualClock().now();
-    const s = setup(async () => ({ provider: 'p', simulated: false, arrivals: [], sourceUpdatedAt: t, fetchedAt: t }));
+    // A scoped New Taipei result carries New Taipei's clock in both fields.
+    const s = setup(async () => ({
+      provider: 'p',
+      simulated: false,
+      arrivals: [],
+      sourceUpdatedAt: t,
+      ntpcSourceUpdatedAt: t,
+      fetchedAt: t,
+    }));
     const scope: ArrivalScope = { routeId: 'ntpc:1', direction: 0 };
     const w = s.service.watch({ purpose: 'route', fetch: () => s.service.fetch(['R'], scope), scope });
     w.start();

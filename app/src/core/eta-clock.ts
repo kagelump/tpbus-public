@@ -63,8 +63,8 @@ export function cityOfLocations(index: Pick<StaticIndex, 'visitsByLocation'>, lo
 /**
  * The feed clock of each city serving `arrivals` (Taipei first, then New Taipei); with no arrivals, one clock for `city` (the scoped
  * route's, or the one city serving the stop asked for; Taipei's when there is none). `sourceUpdatedAt` is Taipei's clock whenever a
- * Taipei arrival is present, so a side served by both cities needs both (#81); New Taipei's own is `ntpcSourceUpdatedAt` when the result
- * has it. A clock that is not a finite number is `null` with the verdict `missing`.
+ * Taipei arrival is present, so a side served by both cities needs both (#81); New Taipei's own is `ntpcSourceUpdatedAt`, which a result
+ * with no rows must have for its New Taipei clock to be known. A clock that is not a finite number is `null` with the verdict `missing`.
  */
 export function feedClocksOf(r: ArrivalsResult, arrivals: readonly Arrival[] = r.arrivals, city?: City): FeedClock[] {
   const clock = (city: City, c: number | null | undefined): FeedClock => {
@@ -72,7 +72,9 @@ export function feedClocksOf(r: ArrivalsResult, arrivals: readonly Arrival[] = r
     return { city, sourceUpdatedAt, receivedAt: r.fetchedAt, verdict: judgeFeedClock(sourceUpdatedAt, r.fetchedAt) };
   };
   const ntpcClock = r.ntpcSourceUpdatedAt !== undefined ? r.ntpcSourceUpdatedAt : r.sourceUpdatedAt;
-  if (!arrivals.length) return [city === 'ntpc' ? clock('ntpc', ntpcClock) : clock('tpe', r.sourceUpdatedAt)];
+  // With no rows, New Taipei's clock is only its own: an unscoped result's `sourceUpdatedAt` is Taipei's, and a scoped New Taipei result
+  // carries its clock in both fields (no `ntpcSourceUpdatedAt` means the New Taipei feed gave none).
+  if (!arrivals.length) return [city === 'ntpc' ? clock('ntpc', r.ntpcSourceUpdatedAt ?? null) : clock('tpe', r.sourceUpdatedAt)];
   const ntpc = arrivals.some(a => cityOf(a) === 'ntpc'),
     tpe = arrivals.some(a => cityOf(a) === 'tpe');
   return [...(tpe ? [clock('tpe', r.sourceUpdatedAt)] : []), ...(ntpc ? [clock('ntpc', ntpcClock)] : [])];
