@@ -87,6 +87,7 @@ import {
   type NativeUpdate,
 } from './ota';
 import { NATIVE_E2E_REPLAY } from './config';
+import { devOta } from './app/dev-ota';
 import { parseDeepLink } from './core/deeplink';
 import { armHeadingOnGesture } from './data/heading';
 import { nextBusText } from './core/next-bus';
@@ -221,6 +222,8 @@ const devData =
         return m.startDevData(mode, new URL(asset('/fixtures/sessions/'), location.href).href);
       })
     : null;
+/** `?ota-native=…&ota-key=…` (dev and test builds only, `__FIXTURES__`; app/dev-ota.ts): the OTA check on a stand-in device. */
+const DEV_OTA = __FIXTURES__ ? devOta(Q) : null;
 /** The dev data once started: the diagnostics surface and the Debug tab read the replay and the recording from it. */
 let devDataReady: DevData | null = null;
 devData?.then(
@@ -622,7 +625,7 @@ const home = new HomePanel({
   native: () => isNativeApp(),
   staleData: () => (dataLoaded && data.refreshProblem ? { builtAt: catIndex().builtAt } : null),
   nativeUpdate: () => {
-    const platform = Capacitor.getPlatform();
+    const platform = DEV_OTA?.platform ?? Capacitor.getPlatform();
     return nativeUpdate && (platform === 'ios' || platform === 'android') ? storeUpdateLink(platform) : null;
   },
   dismissNativeUpdate: () => {
@@ -1585,14 +1588,14 @@ async function boot() {
   // Everything up to here is local (bundled seed or the cache, and a 300 ms cap on waiting for tiles), well inside the 30 s it allows.
   // A newer version this binary cannot run: said in the home sheet from the last check, and again when this one answers.
   const showNativeUpdate = () =>
-    void nativeVersion(isNativeApp()).then(nv => {
+    void (DEV_OTA ? Promise.resolve(DEV_OTA.nativeVersion) : nativeVersion(isNativeApp())).then(nv => {
       const next = nativeUpdateToShow(nv);
       if (next?.minNative === nativeUpdate?.minNative) return; // what the note says is unchanged
       nativeUpdate = next;
       home.paint(); // the card in view stays
     });
   showNativeUpdate();
-  void otaAppReady(__APP_VERSION__, isNativeApp(), showNativeUpdate);
+  void otaAppReady(__APP_VERSION__, !!DEV_OTA || isNativeApp(), showNativeUpdate, DEV_OTA?.runtime);
   {
     // a #/stop link opens first: start its ETA download now, in parallel with the map init
     const target = stopLink && placeOf(stopLink.placeId);

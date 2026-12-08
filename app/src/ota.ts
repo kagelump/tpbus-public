@@ -15,6 +15,7 @@ export interface OtaManifest {
 }
 export type OtaChannel = 'production' | 'beta';
 
+const VERSION = /^\d+\.\d+\.\d+$/;
 /** Compares plain x.y.z versions; anything else compares as 0 (never newer). */
 export function cmpVersion(a: string, b: string): number {
   const p = (s: string) => /^(\d+)\.(\d+)\.(\d+)$/.exec(s)?.slice(1).map(Number);
@@ -29,13 +30,15 @@ export function isManifest(m: unknown): m is OtaManifest {
   return (
     !!o &&
     typeof o.version === 'string' &&
-    /^\d+\.\d+\.\d+$/.test(o.version) &&
+    VERSION.test(o.version) &&
     typeof o.url === 'string' &&
     o.url.startsWith(`${OTA_BASE}/`) &&
     typeof o.sha256 === 'string' &&
     /^[0-9a-f]{64}$/i.test(o.sha256) &&
     typeof o.signature === 'string' &&
-    /^[0-9a-f]{128}$/i.test(o.signature)
+    /^[0-9a-f]{128}$/i.test(o.signature) &&
+    // A requirement this app cannot read is not met: such a manifest is refused, never taken as needing nothing.
+    (o.minNativeVersion === undefined || (typeof o.minNativeVersion === 'string' && VERSION.test(o.minNativeVersion)))
   );
 }
 const hex = (h: string) => Uint8Array.from(h.match(/../g) ?? [], b => parseInt(b, 16));
@@ -58,7 +61,9 @@ export type OtaVerdict = 'take' | 'not-newer' | 'outside-rollout' | 'needs-nativ
 export function otaVerdict(m: OtaManifest, ctx: { webVersion: string; nativeVersion: string; roll: number }): OtaVerdict {
   if (cmpVersion(m.version, ctx.webVersion) <= 0) return 'not-newer';
   if (m.rolloutPercent !== undefined && ctx.roll >= m.rolloutPercent) return 'outside-rollout';
-  if (m.minNativeVersion && cmpVersion(ctx.nativeVersion, m.minNativeVersion) < 0) return 'needs-native';
+  // A binary whose version cannot be read does not meet a requirement (cmpVersion would call it equal).
+  if (m.minNativeVersion && (!VERSION.test(ctx.nativeVersion) || cmpVersion(ctx.nativeVersion, m.minNativeVersion) < 0))
+    return 'needs-native';
   return 'take';
 }
 /** Whether this install should take the bundle (otaVerdict). */
@@ -152,12 +157,29 @@ function checkDue(channel: OtaChannel, now: number): boolean {
   return true;
 }
 
+/** The part of @capgo/capacitor-updater the check drives. */
+export interface OtaUpdater {
+  notifyAppReady(): Promise<unknown>;
+  getBuiltinVersion(): Promise<{ version: string }>;
+  download(o: { url: string; version: string; checksum: string }): Promise<{ id: string }>;
+  next(o: { id: string }): Promise<unknown>;
+}
+/**
+ * Where the check runs: the updater, whether this build takes bundles and the key manifests are signed with. Production leaves it
+ * out (the plugin, `OTA_ENABLED`, `OTA_PUBLIC_KEY`); a dev or test build's browser flow passes a stand-in (app/dev-ota.ts).
+ */
+export interface OtaRuntime {
+  updater: () => Promise<OtaUpdater>;
+  enabled: boolean;
+  publicKey: string;
+}
+const capacitorUpdater = async (): Promise<OtaUpdater> => (await import('@capgo/capacitor-updater')).CapacitorUpdater;
+
 /** The installed native binary's version (what the store shipped, not the OTA web bundle), or null off-device or if the updater is unavailable. */
-export async function nativeVersion(isNative: boolean): Promise<string | null> {
+export async function nativeVersion(isNative: boolean, updater: () => Promise<OtaUpdater> = capacitorUpdater): Promise<string | null> {
   if (!isNative) return null;
   try {
-    const { CapacitorUpdater } = await import('@capgo/capacitor-updater');
-    return (await CapacitorUpdater.getBuiltinVersion()).version || null;
+    return (await (await updater()).getBuiltinVersion()).version || null;
   } catch {
     return null;
   }
@@ -165,17 +187,22 @@ export async function nativeVersion(isNative: boolean): Promise<string | null> {
 
 /** Confirm startup, then check for a newer bundle. Call it only once the map is up and the stop index is loaded and on it: an OTA bundle that
  *  never gets this far within `appReadyTimeout` (capacitor.config.json) is reverted by the updater, and one that does is kept for good. */
-export async function otaAppReady(webVersion: string, isNative: boolean, onNativeUpdate: () => void = () => {}): Promise<void> {
+export async function otaAppReady(
+  webVersion: string,
+  isNative: boolean,
+  onNativeUpdate: () => void = () => {},
+  runtime?: OtaRuntime,
+): Promise<void> {
   if (!isNative) return;
   try {
-    const { CapacitorUpdater } = await import('@capgo/capacitor-updater');
+    const CapacitorUpdater = await (runtime?.updater ?? capacitorUpdater)();
     await CapacitorUpdater.notifyAppReady();
     const channel = getChannel();
-    if (!OTA_ENABLED || !checkDue(channel, Date.now())) return;
+    if (!(runtime?.enabled ?? OTA_ENABLED) || !checkDue(channel, Date.now())) return;
     const res = await fetch(`${OTA_BASE}/${channel}/manifest.json`, { cache: 'no-store', signal: timeoutSignal(10_000) });
     if (!res.ok) return;
     const m: unknown = await res.json();
-    if (!isManifest(m) || !(await verifyManifest(m))) return;
+    if (!isManifest(m) || !(await verifyManifest(m, runtime?.publicKey))) return;
     const { version: nativeVersion } = await CapacitorUpdater.getBuiltinVersion();
     const verdict = otaVerdict(m, { webVersion, nativeVersion, roll: roll() });
     // The last compatible bundle stays (it is the one running); the person is told a store update brings the newer one.

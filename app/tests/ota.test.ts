@@ -29,6 +29,13 @@ describe('ota decisions', () => {
     expect(isManifest({ ...good, version: 'latest' })).toBe(false);
     expect(isManifest(null)).toBe(false);
   });
+  it('refuses a native-version requirement it cannot read, instead of reading it as none', () => {
+    expect(isManifest({ ...good, minNativeVersion: '1.2.0' })).toBe(true);
+    expect(isManifest({ ...good, minNativeVersion: '1.2' })).toBe(false);
+    expect(isManifest({ ...good, minNativeVersion: '1.2.0-beta' })).toBe(false);
+    expect(isManifest({ ...good, minNativeVersion: '' })).toBe(false);
+    expect(isManifest({ ...good, minNativeVersion: 120 })).toBe(false);
+  });
   it('updates only to a newer version the native build can run', () => {
     const ctx = { webVersion: '1.0.0', nativeVersion: '1.0.0', roll: 5 };
     expect(shouldUpdate(good, ctx)).toBe(true);
@@ -42,6 +49,12 @@ describe('ota decisions', () => {
     expect(otaVerdict(good, { ...ctx, webVersion: '9.0.0' })).toBe('not-newer');
     expect(otaVerdict({ ...good, minNativeVersion: '1.1.0' }, ctx)).toBe('needs-native');
     expect(otaVerdict({ ...good, minNativeVersion: '1.1.0', rolloutPercent: 5 }, ctx)).toBe('outside-rollout');
+  });
+  it('holds a bundle back from a binary whose version cannot be read', () => {
+    const ctx = { webVersion: '1.0.0', roll: 5 };
+    expect(otaVerdict({ ...good, minNativeVersion: '1.0.0' }, { ...ctx, nativeVersion: '' })).toBe('needs-native');
+    expect(otaVerdict({ ...good, minNativeVersion: '1.0.0' }, { ...ctx, nativeVersion: '1.0' })).toBe('needs-native');
+    expect(otaVerdict(good, { ...ctx, nativeVersion: '' })).toBe('take'); // no requirement, nothing to meet
   });
   it('keeps a native-update record only while the binary is older than it needs', () => {
     const raw = JSON.stringify({ bundle: '1.2.0', minNative: '1.2.0' });
