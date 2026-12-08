@@ -5,7 +5,7 @@
 // turns them into the feature properties the `rt-*` layers and the tap handler read (core/route-map.ts names them).
 import type { Direction } from '../core/types';
 import type { RouteChannel } from '../presentation/scene-channels';
-import { routeStopKey } from '../presentation/tap-policy';
+import { routeStopKey, routeStopTap, type RouteStopTap } from '../presentation/tap-policy';
 import type { MapCallout, RouteGeometry, StopPresentation } from '../renderer-api';
 
 type Point = [number, number];
@@ -130,6 +130,21 @@ export function routePills(route: RouteChannel, callouts: readonly MapCallout[])
     if (s?.routeOccurrence?.isSelected) pills.push(pill(s, 'selected', c.text, route.pillOccurrences.selected));
   }
   return pills;
+}
+
+/**
+ * What a tap on a `route-stops` feature opens. The feature's own `ldir` decides first: GL updates a source after the write, so a tap
+ * just after a direction switch can hit a feature of the route drawn before, which the current channel's loop set does not describe.
+ * A feature without it falls back to the loop set (presentation/tap-policy.ts).
+ */
+export function routeStopHitTap(
+  p: { dir?: unknown; ldir?: unknown; occ?: unknown; loc?: unknown },
+  loops: ReadonlySet<string>,
+): RouteStopTap {
+  const occurrence = Number(p.occ),
+    locationId = String(p.loc);
+  if (p.ldir === 0 || p.ldir === 1) return { kind: 'loop', direction: p.ldir, occurrence };
+  return routeStopTap(loops, { direction: Number(p.dir) === 1 ? 1 : 0, occurrence, locationId });
 }
 
 /** Everything the web map draws for the route, from the route channel and the callouts. */

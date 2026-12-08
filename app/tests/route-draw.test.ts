@@ -3,7 +3,7 @@ import { hashIds } from '../src/core/geometry/roadshapes';
 import { routeMapFeatures, type RouteMapInput } from '../src/core/route-map';
 import type { StopLocation } from '../src/core/types';
 import { callouts, routeChannels } from '../src/presentation/context-channels';
-import { routeDraw, routeLineFeatures, routePills, routeStopFeatures } from '../src/ui/route-draw';
+import { routeDraw, routeLineFeatures, routePills, routeStopFeatures, routeStopHitTap } from '../src/ui/route-draw';
 import { routeLoopInput } from './fixtures/route-loop-input';
 
 const at = (id: string, eastM: number, northM = 0): StopLocation => ({
@@ -134,5 +134,21 @@ describe('routeDraw', () => {
     expect([ch.terminals.size, ch.sharedEnds.size]).toEqual([1, 1]);
     expect(ch.routes.some(r => 'branch' in r)).toBe(false);
     expect(ch.stops.some(s => s.routeOccurrence && ('isTerminal' in s.routeOccurrence || 'isLoop' in s.routeOccurrence))).toBe(false);
+  });
+
+  it('opens a tapped feature as its own properties say, even one of the route drawn before (a stale source)', () => {
+    const now = routeChannels(routeLoopInput());
+    const props = (f: GeoJSON.Feature) => f.properties as Record<string, unknown>;
+    const [first, , , loop] = routeStopFeatures(now).features.map(props);
+    expect(routeStopHitTap(first!, now.loops)).toEqual({ kind: 'stop', occurrence: 0, locationId: 'A' });
+    expect(routeStopHitTap(loop!, now.loops)).toEqual({ kind: 'loop', direction: 1, occurrence: 0 });
+    // Just after a switch to a route with no loop, GL can still hold the old loop marker: it opens its loop, not a stop of the new route.
+    const switched = routeChannels(route(['x', 'y']));
+    expect(switched.loops.size).toBe(0);
+    expect(routeStopHitTap(loop!, switched.loops)).toEqual({ kind: 'loop', direction: 1, occurrence: 0 });
+    // A feature without `ldir` falls back to the loop set.
+    const { ldir: _ldir, ...noLdir } = loop!;
+    expect(routeStopHitTap(noLdir, now.loops)).toEqual({ kind: 'loop', direction: 1, occurrence: 0 });
+    expect(routeStopHitTap(noLdir, switched.loops)).toEqual({ kind: 'stop', occurrence: 0, locationId: 'L1' });
   });
 });

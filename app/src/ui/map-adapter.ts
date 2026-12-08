@@ -63,8 +63,7 @@ import {
 } from '../presentation/scene-channels';
 import { MARK_ACTIVE_COLOR, MARK_STARRED_COLOR } from '../core/zero-state';
 import { LANE_FADE_M, type RouteMapRenderInput } from '../presentation/context-channels';
-import { routeStopTap } from '../presentation/tap-policy';
-import { routeDraw } from './route-draw';
+import { routeDraw, routeStopHitTap } from './route-draw';
 import {
   bayFeatures,
   crossingFeatures,
@@ -770,6 +769,11 @@ export class MapAdapter {
     this.labels.onTap = (id, e) => this.actOnTap(e, () => this.onLocationTap(id));
     if (!perfFlag('nochevoverlay')) this.chevOverlay = new ChevronOverlay(m);
     this.redrawContext(); // what was written before the layers existed
+    if (this.routeDrawable) {
+      // a route written before the layers existed: as setRoute does once it is drawn
+      this.applyRouteFocusVisibility();
+      this.onRouteOverlayChange();
+    }
     m.setGlobalStateProperty(STATE_KEY, 0); // plain map view until a stop is opened
     onStyleRebuilt(m, () => this.restoreAfterRebuild());
     const stHit = (pt: maplibregl.Point) => {
@@ -935,12 +939,8 @@ export class MapAdapter {
         .filter(f => routeStopHitTestable(f.properties, zoom, this.routeFocusVisible));
       const routeStop = closest(routeHits, e.point)?.properties;
       if (routeStop?.loc) {
-        // A loop marker opens its own direction at its occurrence; any other stop that occurrence on the shown route (tap-policy.ts).
-        const tap = routeStopTap(this.drawn?.route?.loops ?? new Set(), {
-          direction: Number(routeStop.dir) === 1 ? 1 : 0,
-          occurrence: Number(routeStop.occ),
-          locationId: String(routeStop.loc),
-        });
+        // A loop marker opens its own direction at its occurrence; any other stop that occurrence on the shown route (route-draw.ts).
+        const tap = routeStopHitTap(routeStop, this.drawn?.route?.loops ?? new Set());
         this.actOnTap(e.originalEvent, () =>
           tap.kind === 'loop'
             ? this.onRouteLoopStopTap(tap.direction, tap.occurrence)
@@ -1307,24 +1307,37 @@ export class MapAdapter {
    * located stops still draws a single marker but no line.
    */
   setRoute(input: RouteMapRenderInput | null) {
-    let drawn = !!input;
+    this.scene = { ...this.scene, route: input };
     try {
-      this.scene = { ...this.scene, route: input };
-      this.redrawContext();
+      this.channels.route(this.scene); // a malformed input throws here, before anything is drawn
     } catch (e) {
       // A malformed build must never leave an old line on screen as if it were current, nor fail every later context write.
-      drawn = false;
       this.scene = { ...this.scene, route: null };
-      this.redrawContext();
       console.warn('[tpbus] route overlay skipped:', e);
+    }
+    try {
+      this.redrawContext(); // draws the route (or clears it) with whatever else changed
+    } catch (e) {
+      // Another channel failed: clear only the route (the next redraw draws it again), and still report the overlay below.
+      console.warn('[tpbus] map context redraw failed:', e);
+      this.dropRoute();
     }
     if (!input) {
       // Cleared again even when no route was drawn: the focus shows again (a hide written with no route open does not carry over).
+      this.dropRoute();
+      this.signals?.wantRoute(null);
+    } else if (this.drawn?.route) this.applyRouteFocusVisibility();
+    this.onRouteOverlayChange();
+  }
+  /** Clear the route overlay and the stop layer's route context, and forget the drawn route (the same input draws again). Never throws. */
+  private dropRoute() {
+    try {
+      if (this.drawn) this.drawn = { ...this.drawn, route: null };
       this.clearRouteOverlay();
       this.stops?.setContext({ route: null, routeTerminals: new Set(), pillLids: null }, false);
-      this.signals?.wantRoute(null);
-    } else if (drawn) this.applyRouteFocusVisibility();
-    this.onRouteOverlayChange();
+    } catch (e) {
+      console.warn('[tpbus] route overlay clear failed:', e);
+    }
   }
   /**
    * The route channel (presentation/scene-channels.ts) as the web map draws it (ui/route-draw.ts): its lines, its stops, the stop
@@ -1388,8 +1401,8 @@ export class MapAdapter {
       void document.fonts?.ready.then(() => this.routeFocus.measure());
     } catch (e) {
       // A drawing that failed half way must not leave an old line on screen as if it were current.
-      this.clearRouteOverlay();
       console.warn('[tpbus] route overlay skipped:', e);
+      this.dropRoute();
     }
   }
 

@@ -8,8 +8,8 @@
 // After #241 the host behind it is the ScenePresenter-backed one; it must answer the same `ViewHookHost` members.
 import type { FleetView } from '../core/prediction/contract';
 import { routeMapFeatures, type RouteMapFeatures, type RouteMapInput } from '../core/route-map';
-import { routeChannels } from '../presentation/context-channels';
-import { routeLineFeatures, routeStopFeatures } from './route-draw';
+import { callouts, routeChannels } from '../presentation/context-channels';
+import { routeLineFeatures, routePills, routeStopFeatures } from './route-draw';
 import type { Camera } from '../core/scene';
 
 export type LonLat = [number, number];
@@ -49,7 +49,7 @@ export interface RouteSceneRecord {
   approx: Record<string, unknown>[];
   /** Every link's casing. */
   casing: Record<string, unknown>[];
-  /** The stops' name pills. */
+  /** The stops' name pills, as the web map draws them (ui/route-draw.ts `routePills`). */
   labels: RouteMapFeatures['labels'];
   /** Where each stop marker is, by location id. */
   stopAt: Record<string, LonLat>;
@@ -180,12 +180,17 @@ function summarise(input: RouteMapInput): RouteSceneRecord {
     const loc = s.properties?.loc;
     if (typeof loc === 'string' && !stopAt[loc]) stopAt[loc] = [s.geometry.coordinates[0]!, s.geometry.coordinates[1]!];
   }
+  // The pills as the web map draws them (its route focus stays shown, so the callouts carry the selected stop's).
+  const labels = routePills(
+    route,
+    callouts({ routeMode: true, placeId: undefined, selectedLocs: [], selectedLocId: null, locLabels: [], routeStops: route.stops }),
+  ).map(p => ({ occurrence: p.occurrence, locationId: p.locationId, name: p.name, role: p.role }));
   return {
     stops: props(stops),
     line: props(lines.line),
     approx: props(lines.approx),
     casing: props(lines.casing),
-    labels: f.labels,
+    labels,
     stopAt,
   };
 }
