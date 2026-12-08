@@ -160,13 +160,11 @@ import { liveGeoFetch } from './platform/assets';
 import { nowMs, tlog, startStallWatch, startSlowCallbackWatch, reportWindow, enablePerf, perfRequested, perfOn, perfFlag } from './perf';
 import { debugEnabled, mountDebug } from './ui/debug';
 import { labelsAvoidBusPaths, setLabelsAvoidBusPaths } from './renderers/native-experiments';
-import { MapAdapter } from './backends/gl-js/map-adapter';
 // eslint-disable-next-line no-restricted-syntax -- the GL JS camera port, until GlJsRenderer serves the director (steps 3.6c, 3.7)
 import { GlCameraPort } from './backends/gl-js/gl-camera-port';
 import { SceneCameraPort } from './ui/scene-camera-port';
 import { installViewHook, type ViewHook } from './ui/view-hook';
-import { chooseMapKind } from './renderers/map-kind';
-import { NativeMapHost } from './renderers/native-map-host';
+import { buildMap, pageMapKind, storeMapKind, storedMapKind, MAP_KINDS, type MapKind } from './app/platform';
 import { SceneController, bindSheet } from './ui/controller';
 import { HomePanel } from './ui/home-panel';
 import type { HomeLocation } from './ui/home-sheet';
@@ -289,12 +287,18 @@ const data = new DataClient(devData ? deferredWorkerHost(devData.then(d => d.wor
     routeFloorMs: MIN_DELAY_MS,
     log: liveLog,
   }),
-  nativeHost = chooseMapKind() === 'native' ? new NativeMapHost() : null,
-  // DEPRECATED (the GL JS cutover): one MapAdapter-shaped handle for both backends. The cast hides members the native
-  // host lacks (it has no projection); the GL JS cutover replaces `adapter` with ScenePresenter intents. Guard native-only paths with `nativeHost`.
-  adapter = (nativeHost ?? new MapAdapter({ offline: FIXTURE_MAP_OFFLINE })) as unknown as MapAdapter,
-  /** The host's own camera port (presentation/camera-director): the native host itself, or GL's over the adapter's map once it is built. */
-  hostCameraPort = nativeHost ?? new GlCameraPort(adapter),
+  /** The map backend (src/app/platform.ts): native, gl (GlJsRenderer behind the renderer host) or gl-legacy (MapAdapter), and why. */
+  mapChoice = pageMapKind(),
+  mapKind = mapChoice.kind,
+  /**
+   * The renderer host (native and gl), null on gl-legacy, and `adapter`: DEPRECATED (the GL JS cutover), one MapAdapter-shaped handle
+   * for every backend, the renderer host cast or MapAdapter. The cast hides members the renderer host lacks (it has no projection); the
+   * GL JS cutover replaces `adapter` with ScenePresenter intents. Guard renderer-host paths with `rendererHost`, and what only a native
+   * renderer does with `mapKind`.
+   */
+  { host: rendererHost, adapter } = buildMap(mapKind, { offline: FIXTURE_MAP_OFFLINE }),
+  /** The host's own camera port (presentation/camera-director): the renderer host itself, or GL's over the adapter's map once it is built. */
+  hostCameraPort = rendererHost ?? new GlCameraPort(adapter),
   /**
    * The app's camera moves (steps 3.5b, 3.5c) and whether the map takes gestures (3.5d): intents and `interactive` through the camera
    * port below, never `adapter.map.jumpTo/easeTo/stop`, the controller's eases, `adapter.stopRouteMotion` or `adapter.setInteractive`
@@ -403,7 +407,7 @@ if (PERF_SCENARIO && perfFlag('lowpowerfollow')) settings.set('lowPowerRide', tr
 if (PERF_SCENARIO && !perfFlag('nobuses')) settings.set('showBuses', true); // `nobuses`: the run without predicted buses, to cost them
 const viewThemes = (s: Settings): ViewThemes => ({ map: s.mapTheme, stop: s.stopTheme });
 /** What the map shows (steps 3.3a, 3.3b, 3.4i): sections write its slots, which the map host builds its scene from; camera commands stay direct until 3.5. */
-const mapIntent = new MapIntentStore(nativeHost ?? adapter);
+const mapIntent = new MapIntentStore(rendererHost ?? adapter);
 mapIntent.writeBase({ themes: viewThemes(settings.get()) }); // before the map's style is built, so it starts in the chosen colours
 /** The UI language (prefs). setLanguage is its only writer; what re-renders on a change subscribes below setLanguage, in order. */
 const language = store<Lang>(resolveLang(readLang(homeStorage), [navigator.language, ...(navigator.languages ?? [])]));
@@ -846,7 +850,7 @@ const follow = new FollowController({
   ctl,
   camera: cameraDirector,
   adapter,
-  nativeHost,
+  nativeHost: rendererHost,
   mapIntent,
   get fleet() {
     return fleet;
@@ -1745,8 +1749,8 @@ function fitCards() {
 const topBarPx = () => layoutModel.topBarPx();
 /** Whether a point is in the drawn map below the top bar. Callers run with no stop sheet open, so the whole canvas is map. */
 function onMapScreen(lon: number, lat: number): boolean {
-  if (nativeHost) {
-    const b = nativeHost.visibleBounds(); // the framing band as the native renderer projects it
+  if (rendererHost) {
+    const b = rendererHost.visibleBounds(); // the framing band as the native renderer projects it
     return !!b && lon >= b.west && lon <= b.east && lat >= b.south && lat <= b.north;
   }
   const m = adapter.map,
@@ -2070,11 +2074,11 @@ const fleet = new FleetService({
 const ALL_BUSES = !/[?&]stopbuses\b/.test(location.search);
 /** The visible footprint (a tilted map's is the far trapezoid's bounding box) padded 15%. No distance clamp: the bus cap picks the nearest to the centre before any prediction, so a huge box costs a cheap scan, not predictions. */
 function viewportBounds() {
-  if (nativeHost) {
+  if (rendererHost) {
     // The native renderer's own projection of the framing band (reported at each camera checkpoint). Before the first checkpoint, a
     // ~1 km box around the camera centre (no projection) scopes the first prediction.
-    const nb = nativeHost.visibleBounds();
-    const c = nativeHost.camera().center;
+    const nb = rendererHost.visibleBounds();
+    const c = rendererHost.camera().center;
     const b = nb ?? { west: c[0] - 0.01, east: c[0] + 0.01, south: c[1] - 0.01, north: c[1] + 0.01 };
     const dx = (b.east - b.west) * 0.15,
       dy = (b.north - b.south) * 0.15;
@@ -4252,7 +4256,7 @@ const reportSheet =
             {
               platform,
               bundle_version: __APP_VERSION__,
-              renderer: nativeHost ? (platform === 'ios' ? 'ios_native' : 'android_native') : 'gl_js',
+              renderer: mapKind === 'native' ? (platform === 'ios' ? 'ios_native' : 'android_native') : 'gl_js',
               route_id: entry === 'bus' ? follow.ride?.routeId : frame?.routeId,
               direction: entry === 'bus' ? follow.ride?.direction : frame?.direction,
               stop_id: entry === 'stop' ? (selLoc ?? undefined) : (frame?.selectedStopId ?? undefined),
@@ -4766,7 +4770,7 @@ async function startPerfScenarios() {
   await new Promise(r => setTimeout(r, 3000));
   const { runPerfScenarios } = await import('./ui/perf-runner');
   let renders = 0;
-  if (!nativeHost) adapter.map.on('render', () => renders++);
+  if (!rendererHost) adapter.map.on('render', () => renders++);
   await runPerfScenarios(
     {
       // The dev perf hooks drive the map directly: the one listed exception to the camera director (eslint.config.js).
@@ -4774,11 +4778,11 @@ async function startPerfScenarios() {
       jumpTo: c => adapter.map.jumpTo(c),
       // eslint-disable-next-line no-restricted-syntax -- perf scenarios measure the raw map call
       easeTo: (c, ms) => adapter.map.easeTo({ ...c, duration: ms }),
-      frames: () => (nativeHost ? nativeHost.frames() : renders),
-      ...(nativeHost
+      frames: () => (rendererHost ? rendererHost.frames() : renders),
+      ...(rendererHost
         ? {
             phaseExtras: async () => ({
-              ...(await nativeHost.phaseExtras()),
+              ...(await rendererHost.phaseExtras()),
               cdShown: adapter.signals?.takeCountdownsShown() ?? -1,
               smart: follow.riding ? 1 : 0,
             }),
@@ -4800,7 +4804,7 @@ async function startPerfScenarios() {
         return via;
       },
       closeToMap: closeEverythingToMap,
-      mapMode: nativeHost ? 'native' : import.meta.env.VITE_PERF_MAP === 'none' ? 'none' : 'gl',
+      mapMode: mapKind === 'native' ? 'native' : import.meta.env.VITE_PERF_MAP === 'none' ? 'none' : 'gl',
       glCalls: adapter.noMap?.glCalls,
     },
     PERF_SCENARIO,
@@ -4812,6 +4816,12 @@ if (debugEnabled()) {
     $('labs-debug'),
     () => $<HTMLDialogElement>('labs').close(),
     { labelsAvoidBusPaths, setLabelsAvoidBusPaths },
+    {
+      ...mapChoice,
+      kinds: MAP_KINDS,
+      stored: storedMapKind,
+      store: k => storeMapKind((MAP_KINDS as readonly string[]).includes(k ?? '') ? (k as MapKind) : null),
+    },
     __FIXTURES__ && Q.has('record') && !Q.has('replay') && devData
       ? {
           describe: () => `${devDataReady?.recorder?.size ?? 0} downloads and failures recorded since launch.`,
@@ -5002,7 +5012,10 @@ if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1')
       lang: () => uiLang(),
       // The web map's own objects, read in place (AppMap's MapAdapter, its StopLayer and SignalLayer; private fields read at runtime): 3.7
       // moves these to the GL JS backend's diagnostics. A native host has none of them.
-      ...glDiagnosticReads(() => adapter, !!nativeHost),
+      ...glDiagnosticReads(
+        () => adapter,
+        () => !!rendererHost,
+      ),
       otaChecked: () => otaChecked,
       openStop: (placeId, locId) => selectPlace(placeId, locId),
       openRoute: (routeId, direction) => void routeScreen.open(routeId, direction),

@@ -151,7 +151,7 @@ describe('ScenePresenter over TPBusRenderer', () => {
 
     it('puts the state parts and epoch advances of a route open into its context transaction, sent once when the task ends', async () => {
       const { presenter, sent } = await started();
-      // As NativeMapHost.setRouteMode then setRoute: an epoch advance, the interaction policy, callouts, the basemap, then the route.
+      // As RendererMapHost.setRouteMode then setRoute: an epoch advance, the interaction policy, callouts, the basemap, then the route.
       presenter.advanceContextEpoch();
       presenter.updateInteraction({ ...emptyScene.interaction, pan: false });
       presenter.updateContextPart({ callouts: [] });

@@ -1,4 +1,4 @@
-// The fleet coordinator (step 3.2b), moved out of renderers/native-map-host.ts as it was: the push cadence (at most one push a second,
+// The fleet coordinator (step 3.2b), moved out of the native map host (renderer-host/renderer-map-host.ts) as it was: the push cadence (at most one push a second,
 // a 10 s resend, a wake when the camera settles), the sheet-motion hold, the ride's poll and the pass timer, feeding the shared
 // FleetView's tracks to the renderer through its host. What each push sends is presentation/fleet-channel.ts. The host is the
 // native map host (a narrow interface here); the device clock and the dev-build flag come in as deps, since renderer-host/ reads neither.

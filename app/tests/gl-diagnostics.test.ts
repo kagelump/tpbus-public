@@ -12,7 +12,10 @@ describe('glDiagnosticReads on a real MapAdapter', () => {
   it('cameraAnimating follows AppCamera, and scenePaint reads the adapter fields live', () => {
     const adapter = new MapAdapter();
     (adapter as unknown as { attachDriver(m: AppMap): void }).attachDriver(fakeMapLibre().map);
-    const reads = glDiagnosticReads(() => adapter, false);
+    const reads = glDiagnosticReads(
+      () => adapter,
+      () => false,
+    );
     expect(reads.cameraAnimating()).toBe(false);
     adapter.appCamera.moved();
     expect(reads.cameraAnimating()).toBe(true);
@@ -33,13 +36,23 @@ describe('glDiagnosticReads on a real MapAdapter', () => {
       labelLayers: a.labelLayers,
     });
     expect(reads.scenePaint()!.labelLayers).toBe(a.labelLayers);
-    expect(glDiagnosticReads(() => adapter, true).scenePaint()).toBeNull();
+    expect(
+      glDiagnosticReads(
+        () => adapter,
+        () => true,
+      ).scenePaint(),
+    ).toBeNull();
     adapter.driver!.dispose();
   });
 
   it("signalFeatures calls the signal layer's dirLive", () => {
     // dirLive is private and the layer needs a built map: the read goes through the real method name
     expect(typeof (SignalLayer.prototype as unknown as { dirLive: unknown }).dirLive).toBe('function');
-    expect(glDiagnosticReads(() => ({}), false).signalFeatures()).toBeNull();
+    expect(
+      glDiagnosticReads(
+        () => ({}),
+        () => false,
+      ).signalFeatures(),
+    ).toBeNull();
   });
 });

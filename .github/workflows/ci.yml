@@ -114,6 +114,39 @@ jobs:
           path: app/e2e/out/
           if-no-files-found: ignore
 
+  flows-gl:
+    # The product flows that pass on the gl map backend (GlJsRenderer behind the renderer host, step 3.6c) before it draws the scene
+    # (step 3.6b): they keep the new host booting and its camera working through the director. The list grows with the drawing.
+    name: browser flows on the gl renderer
+    if: github.event_name != 'pull_request' # postsubmit only
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      E2E_FLOW_TIMEOUT_S: '360'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: '**/package-lock.json'
+      - run: npm ci --no-audit --no-fund && cd app && npm ci --no-audit --no-fund
+      - run: |
+          echo "CHROME=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          google-chrome --version
+      - run: node e2e/run.mjs smoke,stop-reveal,route-camera,route-detents,stop-route-back,back-restore,nearby-journey --renderer=gl --retries=1
+        working-directory: app
+      - name: flow summary
+        if: always()
+        run: node e2e/flow-report.mjs --markdown e2e/out/summary.json "Browser flows on the gl renderer" >> "$GITHUB_STEP_SUMMARY"
+        working-directory: app
+      - if: failure() || hashFiles('app/e2e/out/attempts/**') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-out-gl
+          path: app/e2e/out/
+          if-no-files-found: ignore
+
   secrets:
     name: secret scan
     runs-on: ubuntu-latest
@@ -141,7 +174,7 @@ jobs:
   postsubmit-ok:
     name: postsubmit-ok
     if: always() && github.event_name != 'pull_request'
-    needs: [presubmit, android, swift, flows, secrets]
+    needs: [presubmit, android, swift, flows, flows-gl, secrets]
     runs-on: ubuntu-latest
     steps:
       - run: |

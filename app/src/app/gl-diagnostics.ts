@@ -20,14 +20,15 @@ export interface GlDiagnosticReads {
   signalFeatures(): readonly SignalFeatureDiag[] | null;
 }
 
-/** `adapter` is read on every call (it may be swapped); `nativeHost` is true where the map is native and has none of these objects. */
-export function glDiagnosticReads(adapter: () => object, nativeHost: boolean): GlDiagnosticReads {
+/** `adapter` is read on every call (it may be swapped); `hosted()` is true where a renderer host (native, or `?map=gl`) draws the map,
+ *  so MapAdapter's objects are not the ones on screen. Both are read per call, not when the diagnostics are installed. */
+export function glDiagnosticReads(adapter: () => object, hosted: () => boolean): GlDiagnosticReads {
   const parts = () => adapter() as GlAdapterParts;
   return {
     cameraAnimating: () => !!parts().appCamera?.moving,
     scenePaint: () => {
       const a = parts();
-      if (nativeHost || !a.map || !a.last || !a.stops || a.buildingLayer === undefined || !a.labelLayers) return null;
+      if (hosted() || !a.map || !a.last || !a.stops || a.buildingLayer === undefined || !a.labelLayers) return null;
       return {
         stylized: a.last.stylized,
         labels: a.last.labels,

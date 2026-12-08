@@ -5,7 +5,7 @@
  * while the app animates. MapAdapter calls `moved()` for each scene frame that moves the camera; `moving` stays true until
  * SETTLE_FRAMES animation frames and SETTLE_MS have passed without another, and then the `onSettle` listeners run, once.
  * Layers that act when the camera settles skip `moveend`/`idle` while `moving` and act on `onSettle` instead.
- * Shared by both map backends (backends/gl-js/map-adapter.ts, renderers/native-map-host.ts), so it lives in presentation/ with no DOM globals.
+ * Shared by both map backends (backends/gl-js/map-adapter.ts, renderer-host/renderer-map-host.ts), so it lives in presentation/ with no DOM globals.
  */
 export const SETTLE_MS = 50,
   SETTLE_FRAMES = 2;

@@ -1,6 +1,8 @@
 // Production-scale renderer bridge gates. A city of at least 12,000 boarding sides (tests/fixtures/scale) is driven
-// through NativeMapHost → ScenePresenter → NativeRendererClient as main.ts drives a native renderer, and BridgeMeter counts the real
+// through RendererMapHost → ScenePresenter → NativeRendererClient as main.ts drives a native renderer, and BridgeMeter counts the real
 // messages handed to the transport: UTF-8 bytes and commits by channel, unchanged channels, catalog sides, and the host's citywide walks.
+// The same interactions run on the gl kind too (GlJsRenderer on an in-memory driver, step 3.6c): no bridge there, so only the host's
+// walks and the JS time are measured (the report prints them: each stop action hands GlJsRenderer the whole inline catalog).
 //
 // - `it` asserts what the contract already promises (§17: no stop catalog on the bridge with `stopCatalog`; one context transaction
 //   per stop open, switch or close).
@@ -13,7 +15,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { RENDERER_PROTOCOL_VERSION, type RendererEvent, type VehicleTrack } from '../src/renderer-api';
 import { NativeRendererClient, type NativeRendererBridge } from '../src/renderers/native-renderer-client';
-import { NativeMapHost } from '../src/renderers/native-map-host';
+import { rendererHost, type HostKind } from './support/renderer-hosts';
 import { BridgeMeter, type InteractionMeasure } from '../src/renderers/bridge-meter';
 import { buildProductionScaleCity, productionScaleCity, type ScaleCity, type ScaleRoute } from './fixtures/scale/production-city';
 import type { Place } from '../src/core/types';
@@ -57,7 +59,7 @@ function mockBridge(caps: { stopCatalog: boolean; routeShapes: boolean }): {
   return { bridge, emit: e => [...handlers].forEach(h => h(e)) };
 }
 
-/** Browser globals NativeMapHost reads (as tests/native-map-host.test.ts sets them). */
+/** Browser globals RendererMapHost reads (as tests/native-map-host.test.ts sets them). */
 function stubBrowser(): () => void {
   const g = globalThis as unknown as Record<string, unknown>;
   const saved = ['document', 'window', 'matchMedia'].map(k => [k, g[k]] as const);
@@ -103,7 +105,7 @@ interface Run {
 }
 
 /** The interactions, in the order a person might do them, on one host. */
-async function drive(city: ScaleCity, caps: { stopCatalog: boolean; routeShapes: boolean }): Promise<Run> {
+async function drive(city: ScaleCity, caps: { stopCatalog: boolean; routeShapes: boolean }, kind: HostKind = 'native'): Promise<Run> {
   const meter = new BridgeMeter();
   const mocks: ReturnType<typeof mockBridge>[] = [];
   const client = () => {
@@ -111,7 +113,7 @@ async function drive(city: ScaleCity, caps: { stopCatalog: boolean; routeShapes:
     mocks.push(mock);
     return new NativeRendererClient(meter.wrap(mock.bridge), { loadBaseStyleJson: async () => undefined, trace: meter.trace });
   };
-  const host = new NativeMapHost(client(), client);
+  const host = rendererHost(kind, start, client);
   const counters = () => ({ ...host.perfCounters });
   const m: Record<string, InteractionMeasure> = {};
   const step = async (label: string, action: () => void | Promise<void>) => {
@@ -181,13 +183,21 @@ async function drive(city: ScaleCity, caps: { stopCatalog: boolean; routeShapes:
   await step('buses off', () => host.pushFleetTracks([]));
   await step('language switch', () => host.setLanguage('en'));
   await step('stop open (en)', () => open(a));
-  await step('renderer recovery', async () => {
-    mocks.at(-1)!.emit({ kind: 'status', status: { phase: 'failed', basemap: 'unavailable', generation: 1 } });
-    await vi.waitFor(() => expect(mocks).toHaveLength(2));
-    for (let i = 0; i < 10; i++) await new Promise(r => setTimeout(r, 0));
-  });
+  // GL has no replacement renderer (a new one needs a new map): its policy leaves a failed renderer failed.
+  if (kind === 'native')
+    await step('renderer recovery', async () => {
+      mocks.at(-1)!.emit({ kind: 'status', status: { phase: 'failed', basemap: 'unavailable', generation: 1 } });
+      await vi.waitFor(() => expect(mocks).toHaveLength(2));
+      for (let i = 0; i < 10; i++) await new Promise(r => setTimeout(r, 0));
+    });
   await host.dispose();
-  return { mode: caps.stopCatalog ? 'stopCatalog + routeShapes (iOS)' : 'inline catalog (no capabilities)', sides: city.sides, m };
+  const mode =
+    kind === 'gl'
+      ? 'GlJsRenderer (gl, no bridge: walks and JS time only)'
+      : caps.stopCatalog
+        ? 'stopCatalog + routeShapes (iOS)'
+        : 'inline catalog (no capabilities)';
+  return { mode, sides: city.sides, m };
 }
 
 /** The selection interactions: a stop opened, switched or closed, with nothing else changing. */
@@ -291,14 +301,15 @@ describe('production-scale fixture', () => {
 describe('renderer bridge at production scale', () => {
   const city = productionScaleCity();
   let restore: () => void;
-  let native: Run, inline: Run;
+  let native: Run, inline: Run, gl: Run;
 
   beforeAll(async () => {
     restore = stubBrowser();
     native = await drive(city, { stopCatalog: true, routeShapes: true });
     inline = await drive(city, { stopCatalog: false, routeShapes: false });
-    if (process.env.RENDERER_SCALE_REPORT) report([native, inline]);
-  }, 60_000);
+    gl = await drive(city, { stopCatalog: false, routeShapes: false }, 'gl');
+    if (process.env.RENDERER_SCALE_REPORT) report([native, inline, gl]);
+  }, 90_000);
   afterAll(() => restore());
 
   describe('with stopCatalog (contract §17)', () => {
@@ -390,6 +401,20 @@ describe('renderer bridge at production scale', () => {
       expect(open.channels['context.stops']!.items).toBe(city.sides);
       expect(open.catalogSides).toBe(city.sides - servedPlace(city, 0).locations.length);
       expect(open.catalogBytes).toBeGreaterThan(1024 * KIB);
+    });
+  });
+
+  describe('gl (GlJsRenderer behind the same host)', () => {
+    it('runs every interaction but the recovery', () => {
+      expect(ACTIONS.filter(k => !gl.m[k])).toEqual([]);
+    });
+
+    // GlJsRenderer has no stop catalog of its own (stopCatalog false): each stop action walks the place list for the inline catalog, as
+    // the inline baseline does. What that costs GL is the report's JS time; reading the bundled catalog in the renderer is the remedy if
+    // it is too slow on a device.
+    it('builds the inline catalog as the inline baseline does: the same walks, on the same interactions', () => {
+      const walks = (r: Run) => ACTIONS.map(k => [k, r.m[k]!.counters.placeStopBuilds ?? 0, r.m[k]!.counters.placesScanned ?? 0]);
+      expect(walks(gl)).toEqual(walks(inline));
     });
   });
 });

@@ -5,6 +5,9 @@
 //   npm run e2e -- smoke,bus    # flows whose name contains any of them (postsubmit --flows passes this)
 //   npm run e2e -- --shard=2/6  # the second of six balanced parts (e2e/shard.mjs; the public repo's CI runs one per job)
 //   npm run e2e -- --retries=1  # a failing flow gets one more attempt; one that then passes is FLAKY, not ok (e2e/flow-report.mjs)
+//   npm run e2e -- --renderer=gl  # the app on another map backend (src/app/platform.ts: native, gl, gl-legacy; the default is the
+//                                 # app's own, gl-legacy in a browser): the dev server runs with VITE_MAP_BACKEND, so a flow's own
+//                                 # page loads and reloads keep it
 //   npm run e2e:coverage        # also record which app lines each flow runs (e2e/coverage-hook.mjs, e2e/coverage-report.mjs);
 //                               # `npm run coverage` first adds unit-test coverage to the report. Flows run slower this way.
 // Chromium: $CHROME, else Playwright's cached build. Screenshots go to e2e/out/ (gitignored), and so does summary.json: each flow's
@@ -122,11 +125,17 @@ const attemptsDir = outDir + 'attempts/';
 fs.rmSync(summaryFile, { force: true });
 fs.rmSync(attemptsDir, { recursive: true, force: true });
 const shardSpec = args.find(a => a.startsWith('--shard='))?.slice('--shard='.length);
+const renderer = args.find(a => a.startsWith('--renderer='))?.slice('--renderer='.length);
 let retries = 0;
 /** Writes e2e/out/summary.json (flow-report.mjs), also when this run ends early. */
 const writeSummary = (ran, skippedFlows, error) => {
   fs.mkdirSync(outDir, { recursive: true });
-  const summary = summarize(ran, skippedFlows, { ...(shardSpec ? { shard: shardSpec } : {}), retries, ...(error ? { error } : {}) });
+  const summary = summarize(ran, skippedFlows, {
+    ...(shardSpec ? { shard: shardSpec } : {}),
+    ...(renderer ? { renderer } : {}),
+    retries,
+    ...(error ? { error } : {}),
+  });
   fs.writeFileSync(summaryFile, JSON.stringify(summary, null, 2) + '\n');
   return summary;
 };
@@ -141,6 +150,8 @@ try {
 } catch (err) {
   endEarly(err instanceof Error ? err.message : String(err));
 }
+if (renderer !== undefined && !['gl', 'gl-legacy'].includes(renderer))
+  endEarly(`--renderer=${renderer}: gl or gl-legacy (native runs on a device)`);
 // A failed attempt's coverage would count as covered lines.
 if (coverage && retries) endEarly('--retries and --coverage do not go together: a failed attempt would add its lines to the report');
 const flowEnv = { ...process.env };
@@ -189,7 +200,9 @@ if (shardSpec !== undefined) {
 
 const vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort'], {
   stdio: 'ignore',
+  env: renderer ? { ...process.env, VITE_MAP_BACKEND: renderer } : process.env,
 });
+if (renderer) console.log(`map backend: ${renderer} (VITE_MAP_BACKEND)`);
 const base = `http://127.0.0.1:${PORT}`;
 let up = false;
 for (let i = 0; i < 60 && !up; i++) {

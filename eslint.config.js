@@ -90,7 +90,7 @@ function appSrcBlock(files, { ignores = [], patterns = [], syntax = [] } = {}) {
 }
 
 /**
- * The map hosts (MapAdapter and the rest of ui/, NativeMapHost and the rest of renderers/) take the map intent as scene writes and draw the
+ * The map hosts (MapAdapter and the rest of the GL JS backend, RendererMapHost in renderer-host/) take the map intent as scene writes and draw the
  * scene channels (step 3.4i). The rules that turn a write into the scene's inputs (the place index, the home marks' colours, what a place
  * change clears) live once, in presentation/scene-input-rules.ts behind `applySceneWrite`, as the deleted map intent sink's did: a host
  * that imported them could grow its own copy of the policy again.
@@ -440,6 +440,7 @@ export default tseslint.config(
             },
             NO_SIM,
             NO_APP,
+            NO_SCENE_INPUT_RULES,
           ],
         },
       ],
@@ -476,9 +477,9 @@ export default tseslint.config(
   appSrcBlock(['app/src/main.ts'], {
     syntax: [
       {
-        // The object bare, or behind a non-null assertion or a cast (`nativeHost!.onX`, `(adapter as T).onX`).
+        // The object bare, or behind a non-null assertion or a cast (`rendererHost!.onX`, `(adapter as T).onX`).
         selector:
-          "AssignmentExpression[left.type='MemberExpression'][left.property.name=/^on[A-Z]/]:matches([left.object.name=/^(?:adapter|ctl|nativeHost)$/], [left.object.expression.name=/^(?:adapter|ctl|nativeHost)$/])",
+          "AssignmentExpression[left.type='MemberExpression'][left.property.name=/^on[A-Z]/]:matches([left.object.name=/^(?:adapter|ctl|rendererHost)$/], [left.object.expression.name=/^(?:adapter|ctl|rendererHost)$/])",
         message: 'Subscribe to the mapEvents/sheetEvents channel (shell/events) instead of assigning the hook slot.',
       },
       {
@@ -491,7 +492,7 @@ export default tseslint.config(
       {
         // What the map shows goes through the map intent (steps 3.3a, 3.3b): one writer per slot, and from step 3.4 the channels build from it.
         selector:
-          "CallExpression[callee.type='MemberExpression'][callee.property.name=/^(?:setThemes|setLanguage|setLocations|setIslands|setCrossings|setLanes|setLaneFocus|setYou|setHeading|setRideProfile|setStopMarks|setRideAhead|setRideWatches|setPlaces|setRoute|setRouteFocusVisible|setRouteChrome|setTopPadding)$/]:matches([callee.object.name=/^(?:adapter|nativeHost)$/], [callee.object.expression.name=/^(?:adapter|nativeHost)$/])",
+          "CallExpression[callee.type='MemberExpression'][callee.property.name=/^(?:setThemes|setLanguage|setLocations|setIslands|setCrossings|setLanes|setLaneFocus|setYou|setHeading|setRideProfile|setStopMarks|setRideAhead|setRideWatches|setPlaces|setRoute|setRouteFocusVisible|setRouteChrome|setTopPadding)$/]:matches([callee.object.name=/^(?:adapter|rendererHost)$/], [callee.object.expression.name=/^(?:adapter|rendererHost)$/])",
         message: 'Write the map intent (mapIntent.write*, presentation/map-intent) instead of calling the map backend.',
       },
       ...NO_DIRECT_SCENE_CAMERA,

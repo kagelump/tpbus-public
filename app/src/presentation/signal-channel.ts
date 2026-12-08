@@ -1,4 +1,4 @@
-// The signals channel (step 3.1b, moved out of renderers/native-map-host.ts): which head features a map draws (a ride's heads ahead, else
+// The signals channel (step 3.1b, moved out of the native map host (renderer-host/renderer-map-host.ts)): which head features a map draws (a ride's heads ahead, else
 // the ones in view from zoom 15.5, at most 60: `signalGate`, the TOKENS.signal gate both maps use since step 3.4f), the wire heads from
 // them (binary: an unknown head is left out) and when to reconcile next. Pure; the native host's NativeSignalCoordinator and the GL JS
 // map's backends/gl-js/signal-layer.ts keep the state, the timer and the drawing.

@@ -1,4 +1,4 @@
-// MapLibre GL JS, the map web, Android and iOS binaries without the NativeMap plugin draw (renderers/map-kind chooses). Every run-time import of
+// MapLibre GL JS, the map web, Android and iOS binaries without the NativeMap plugin draw (src/app/platform.ts chooses). Every run-time import of
 // maplibre-gl lives here, so the module graph that iOS on MapLibre Native loads never reaches it: backends/gl-js/map-adapter imports this dynamically.
 import * as maplibregl from 'maplibre-gl';
 import mapWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
