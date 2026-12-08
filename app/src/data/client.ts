@@ -1,6 +1,7 @@
 import type { StaticIndex, ArrivalsResult, ArrivalScope } from '../core/types';
 import { tlog, perfOn } from '../perf';
 import { asset } from './asset';
+import type { DataWorkerPort, WorkerHost } from '../ports';
 type Pending = { res: (v: any) => void; rej: (e: Error) => void };
 /**
  * Longest an arrivals call may wait for the worker (#35 D6): above Taipei's and New Taipei's 20 s transport timeouts plus the
@@ -13,13 +14,19 @@ export class DataWorkerTimeoutError extends Error {
     this.name = 'DataWorkerTimeoutError';
   }
 }
-/** What DataClient talks to: the data worker (data/worker.ts), or an InProcessWorker (data/in-process-worker.ts) in tests and replay. */
-export interface DataWorkerPort {
-  postMessage(message: unknown): void;
-  onmessage: ((e: MessageEvent) => void) | null;
-  onerror: ((e: ErrorEvent) => void) | null;
+export class DataWorkerRestartedError extends Error {
+  constructor(reason: string) {
+    super(`Data worker restarted (${reason}) before it answered`);
+    this.name = 'DataWorkerRestartedError';
+  }
 }
-const startWorker = (): DataWorkerPort => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+/** What DataClient talks to (ports/): the data worker (data/worker.ts), or an InProcessWorker (data/in-process-worker.ts) in tests and replay. */
+export type { DataWorkerPort, WorkerHost };
+/** The live host: each start is a new module worker running data/worker.ts. */
+export const liveWorkerHost: WorkerHost = {
+  start: () => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }),
+};
+type InitReply = { index: StaticIndex; source: string };
 /** Main-thread proxy to the data worker. */
 export class DataClient {
   private n = 0;
@@ -55,14 +62,34 @@ export class DataClient {
       if (held && this.indexHandler) this.indexHandler(held.index, held.source);
     });
   }
-  constructor(private readonly w: DataWorkerPort = startWorker()) {
-    this.w.onerror = e => {
+  /**
+   * The worker failed (an error event) or left an arrivals call unanswered for ARRIVALS_TIMEOUT_MS (#261): the app may restart it
+   * (StaticCatalog.restart). Called once per failure; the calls that were waiting have been rejected or timed out already.
+   */
+  onWorkerLost: (reason: string) => void = () => {};
+  private w: DataWorkerPort;
+  private readonly host: WorkerHost | null;
+  /** The last init that answered, sent again to a restarted worker. */
+  private lastInit: { op: 'init'; [k: string]: unknown } | null = null;
+  /** A restarted worker's init: calls wait for it, so none reaches a core without an index. */
+  private reinit: Promise<unknown> | null = null;
+
+  /** A host (default: the live worker) can be restarted; a bare port (a test's) cannot. */
+  constructor(worker: DataWorkerPort | WorkerHost = liveWorkerHost) {
+    this.host = 'start' in worker && typeof worker.start === 'function' ? worker : null;
+    this.w = this.host ? this.host.start() : (worker as DataWorkerPort);
+    this.attach(this.w);
+  }
+  private attach(w: DataWorkerPort) {
+    w.onerror = e => {
+      if (w !== this.w) return;
       const error = new Error(`Data worker failed: ${e.message || 'unknown error'} (${e.filename}:${e.lineno}:${e.colno})`);
       console.error('[tpbus] ' + error.message);
-      for (const p of this.pending.values()) p.rej(error);
-      this.pending.clear();
+      this.rejectPending(error);
+      this.onWorkerLost('error');
     };
-    this.w.onmessage = e => {
+    w.onmessage = e => {
+      if (w !== this.w) return; // a replaced worker's late message
       const m = e.data;
       if (m.event === 'log') {
         console.info(m.line);
@@ -95,7 +122,43 @@ export class DataClient {
         : p.res(m.ok);
     };
   }
+  private rejectPending(error: Error) {
+    const waiting = [...this.pending.values()];
+    this.pending.clear();
+    for (const p of waiting) p.rej(error);
+  }
+  /**
+   * Replace the worker with a fresh one (#261): every call still waiting is rejected now (a poller retries on its backoff instead of
+   * timing out at ARRIVALS_TIMEOUT_MS), and the last init that answered is sent again; the calls made meanwhile wait for it. Resolves
+   * with that init's reply, or null when there was none to repeat. Throws when the worker was given as a bare port (no host).
+   */
+  restart(reason: string): Promise<InitReply | null> {
+    if (!this.host) throw new Error('DataClient: a worker given without a host cannot be restarted');
+    const old = this.w;
+    old.onmessage = null;
+    old.onerror = null;
+    old.terminate?.();
+    this.w = this.host.start();
+    this.attach(this.w);
+    this.rejectPending(new DataWorkerRestartedError(reason));
+    this.reinit = null;
+    if (!this.lastInit) return Promise.resolve(null);
+    const reinit = this.post<InitReply>(this.lastInit);
+    this.reinit = reinit;
+    const clear = () => {
+      if (this.reinit === reinit) this.reinit = null;
+    };
+    reinit.then(clear, clear);
+    return reinit;
+  }
   private call<T>(msg: { op: string; [k: string]: unknown }, timeoutMs?: number): Promise<T> {
+    const reinit = this.reinit;
+    if (!reinit) return this.post<T>(msg, timeoutMs);
+    // A restarted worker is still loading its index: ask once it has (or has failed; the call then fails on its own).
+    const settled = () => this.post<T>(msg, timeoutMs);
+    return reinit.then(settled, settled);
+  }
+  private post<T>(msg: { op: string; [k: string]: unknown }, timeoutMs?: number): Promise<T> {
     const id = ++this.n;
     return new Promise((res, rej) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -110,20 +173,21 @@ export class DataClient {
         timer = setTimeout(() => {
           if (!this.pending.delete(id)) return;
           rej(new DataWorkerTimeoutError(msg.op, timeoutMs)); // a late reply finds no pending entry and is dropped
+          this.onWorkerLost(`${msg.op} timed out`); // a live worker answers within its transports' timeouts: this one is stuck or dead
         }, timeoutMs);
       this.w.postMessage({ id, ...msg });
     });
   }
   init(fixture: boolean | 'long') {
-    return this.call<{ index: StaticIndex; source: string }>({
-      op: 'init',
-      fixture,
-      perf: perfOn(),
-      seedUrl: new URL(asset('/seed-static.json.gz'), location.href).href,
+    const msg = { op: 'init', fixture, perf: perfOn(), seedUrl: new URL(asset('/seed-static.json.gz'), location.href).href } as const;
+    return this.call<InitReply>(msg).then(r => {
+      this.lastInit = msg;
+      return r;
     });
   }
   /** Start the ETA downloads for a place early; the answer is not awaited and a failure is the first poll's to report. */
   prefetch(locationIds: string[]) {
+    if (this.reinit) return; // a restarted worker has no index yet; the first poll downloads
     this.w.postMessage({ op: 'prefetch', locationIds });
   }
   /** Rejects after ARRIVALS_TIMEOUT_MS. (init has no timeout: the seed is local and the live fallback has its own fetch timeouts.) */

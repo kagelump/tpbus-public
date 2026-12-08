@@ -22,6 +22,8 @@ import { RoadShapeSet } from './data/routeshapes';
 import { busRouteLabel } from './core/busLabel';
 import { loadBusColors } from './data/buscolors';
 import { adoptRouteIdByPath, buildCatalog, type CatalogState } from './core/catalog';
+import { StaticCatalog } from './services/static-catalog';
+import { installCatalogAdoption } from './app/catalog-adoption';
 import { store } from './core/store';
 import { placeVisitWeight } from './core/stop-catalog';
 import { palOf } from './core/theme';
@@ -215,7 +217,24 @@ const FIXTURE_VIEW: Camera = { center: [121.5487, 25.0335], zoom: 15, pitch: 0, 
 /** Mutable wrapper so the route camera fit can be fault-injected in browser evidence; production uses the pure module. */
 const routeMap = { ...routeMapCore };
 
+/** The data worker's choice of data at boot (`?fixture`, `?fixture=long`); a Retry loads the same. */
+let dataChoice: boolean | 'long' = false;
 const data = new DataClient(),
+  /** The stop catalog's owner (services/static-catalog, step 4.4): loading, ready or failed, the refreshed index not adopted yet, and the
+   *  worker's restart. Indexes the worker pushes go to it (`data.onIndex`, which browser flows call to stand in for a refresh). */
+  staticCatalog = new StaticCatalog({
+    init: () => data.init(dataChoice),
+    onIndex: fn => (data.onIndex = fn),
+    restartWorker: reason => data.restart(reason),
+    build: i =>
+      buildCatalog(i, (label, fn) => {
+        const t = nowMs();
+        fn();
+        tlog(`  setIndex: ${label}`, t);
+      }),
+    clock: liveClock,
+    log: liveLog,
+  }),
   /** ETA watches and requests (services/arrivals, step 4.5). `data.arrivals` is read at each call (browser flows replace it). */
   arrivalsService = new ArrivalsService({
     fetch: (locationIds, scope) => data.arrivals(locationIds, scope),
@@ -339,8 +358,8 @@ function afterData(fn: () => void): boolean {
   void dataReady.then(fn);
   return true;
 }
-/** The stop catalog (core/catalog.ts): the static index and its places, null until the stop data arrives. setIndex is its only writer. */
-const catalog = store<CatalogState | null>(null);
+/** The stop catalog in use (core/catalog.ts): the static index and its places, null until the stop data arrives. Its owner is staticCatalog. */
+const catalog = { get: (): CatalogState | null => staticCatalog.current };
 /** The static index; undefined before the stop data arrives, as the old binding was (read it only after afterData / dataLoaded). */
 const catIndex = (): StaticIndex => catalog.get()?.index as StaticIndex;
 const NO_PLACES: readonly Place[] = Object.freeze([]);
@@ -373,8 +392,6 @@ let place: Place | null = null,
 let stopRefresh: RefreshState | null = null,
   stopUnchanged = false;
 let busesPending = false; // live buses switched on but waiting for the branch-id route map
-let pendingIndex: StaticIndex | null = null,
-  applyPending = () => {}; // a refreshed index waits until no stop is open (ids/places must not change under the sheet)
 let pendingCardRoute: { focusKey: string | undefined; epoch: number; placeId: string; locationId: string | null } | null = null;
 let routeRoadShapesPending = false;
 /** The route sheet's arrivals poll and list-idle repaint (features/route/arrivals, step 2.5). */
@@ -588,6 +605,8 @@ const home = new HomePanel({
   },
 });
 data.onRefreshProblem = () => home.paint(); // the stop data could not be updated, or now has been (#453); the card in view stays
+// The worker died or left a call unanswered (#261): replace it; the calls waiting on it fail now and their pollers retry on the new one.
+data.onWorkerLost = reason => void staticCatalog.restart(reason);
 
 /**
  * The card in view's side gets its lanes and marching chevrons on the free map, as the stop view draws a selected side, in its highlight
@@ -722,7 +741,7 @@ const routeScreen = new RouteScreenController({
   refreshRouteBusHighlight,
   repaintRouteArrivals,
   startBuses,
-  applyPending: () => applyPending(),
+  applyPending: () => router.settle(), // a card motion ended or a route mounted: a waiting index may be adopted (step 4.4)
   endRide: restore => follow.end(restore),
   syncCurrentFrame,
   noteRecent,
@@ -1078,16 +1097,10 @@ const placeWeight = (p: Place): number => placeVisitWeight(catIndex(), p);
  */
 const tappedPlace = (placeId: string, locationId?: string): Place | undefined =>
   placeOf(placeId) ?? (locationId ? placeAt(locationId) : undefined);
-function setIndex(i: StaticIndex) {
+/** The catalog in use changed (its first load, or an adopted refresh): drop what was built from the old one and give the map its places. */
+function catalogChanged() {
   siFor = null; // it holds the index it was built from: rebuild on the next search rather than keep a stale copy alive (#167)
   rkFor = null;
-  catalog.set(
-    buildCatalog(i, (label, fn) => {
-      const t = nowMs();
-      fn();
-      tlog(`  setIndex: ${label}`, t);
-    }),
-  );
   tlog('  setIndex: places', undefined, { places: catPlaces().length });
   // The map's places with the new index's weights, in the same task: the only catalog writer, so no index change goes without one.
   const tMap = nowMs();
@@ -1288,7 +1301,8 @@ async function boot() {
   const tMap = nowMs(),
     mapReady = adapter.init('map', [], startCamera, placeWeight);
   mapReady.catch(() => {}); // awaited below; this only keeps an early failure from being reported as unhandled meanwhile
-  const dataInit = data.init(fixtureParam === 'long' ? 'long' : fixture);
+  dataChoice = fixtureParam === 'long' ? 'long' : fixture;
+  const dataInit = data.init(dataChoice);
   dataInit.catch(() => {}); // awaited below, after the map is on screen
   // The stops as last loaded, kept small on this thread: the map draws them before the full stop data arrives from the worker.
   const quick = fixture ? Promise.resolve(null) : loadQuickStops();
@@ -1481,15 +1495,17 @@ async function boot() {
   syncHome(); // the zero-state sheet shows at once, and fills in when the stop data arrives
   if (!PERF_SCENARIO) startLocation(); // a fix can centre the map now and rank the zero-state sheet
   // No cache, no readable seed and no network: say so with a retry instead of an empty map (#262). Resolves once an attempt loads.
-  const { index: idx, source } = await loadWithRetry(dataInit, {
+  // The catalog is built when the first attempt has loaded (staticCatalog: loading → ready, or failed until a retry loads).
+  const tSet = nowMs();
+  await loadWithRetry(staticCatalog.load(dataInit), {
     host: document.body,
     lang: () => uiLang(),
-    retry: () => data.init(fixtureParam === 'long' ? 'long' : fixture),
+    retry: () => staticCatalog.retry(),
     onError: e => console.error(`[tpbus] boot: stop data failed to load: ${String(e)}`),
   });
+  const source = staticCatalog.state.get().source;
   tlog('boot: data.init returned', tBoot, { source });
-  const tSet = nowMs();
-  setIndex(idx);
+  catalogChanged();
   tlog('setIndex', tSet);
   // Only now has this bundle shown it works: the map is up and the stop data loaded, parsed and reached the map. Confirming at map load
   // would keep an OTA bundle whose data path is broken, since the updater only reverts an unconfirmed one.
@@ -1510,9 +1526,9 @@ async function boot() {
     if (target && !fixture) arrivalsService.prefetch(target.locations.map(l => l.id));
   }
   console.info(`[tpbus] boot: data ready from ${source}, ${catPlaces().length} places`);
-  const applyIndex = (i: StaticIndex) => {
+  const applyCatalog = () => {
     const ta = nowMs();
-    setIndex(i); // writes the map's places too
+    catalogChanged(); // writes the map's places too
     queueMicrotask(() => tlog('main: applyIndex (setIndex+places)', ta));
     keepQuick(); // the next launch draws the refreshed stops
     const trr = nowMs();
@@ -1523,23 +1539,24 @@ async function boot() {
     // with buses off, startBuses never reaches ensurePredictor: hand the predictor the new index now so it stops pinning the old one (#167)
     fleet.syncIndex();
   };
-  data.onIndex = i => {
-    tlog('main: refreshed index received', undefined, { source: (i.sources ?? ['tpe']).join(','), placeOpen: !!place });
-    if (place || routeScreen.cardMotionEpoch !== null) {
-      pendingIndex = i;
+  // A refreshed index waits until the router is idle (no stop open, no card motion, no close finishing): ids and places must not change
+  // under the sheet. The adoption gate (src/app/catalog-adoption.ts) adopts it then; router.settle() is where the screens say it may be.
+  router.setBusy(() => !!place || routeScreen.cardMotionEpoch !== null);
+  staticCatalog.latest.subscribe(s => {
+    if (s) tlog('main: refreshed index received', undefined, { source: (s.index.sources ?? ['tpe']).join(','), placeOpen: !!place });
+  });
+  installCatalogAdoption({
+    catalog: staticCatalog,
+    router,
+    applied: () => applyCatalog(),
+    // routeIdByPath is purely additive: safe to adopt under an open stop
+    held: ({ index: i }) => {
       if (place && busesPending && i.routeIdByPath && missingPathSources(i).length < missingPathSources(catIndex()).length) {
         adoptRouteIdByPath(catalog.get()!, i.routeIdByPath);
         startBuses(place);
       }
-    } else applyIndex(i);
-  }; // routeIdByPath is purely additive: safe to adopt under an open stop
-
-  applyPending = () => {
-    if (pendingIndex) {
-      applyIndex(pendingIndex);
-      pendingIndex = null;
-    }
-  };
+    },
+  });
   dataLoaded = true;
   resolveDataReady();
   keypad.refresh(); // the keypad can come up from now on
@@ -2283,7 +2300,7 @@ function applyMapFrame(frame: MapFrame, reason: 'navigate' | 'back' | 'close' | 
   } catch {
     /* ignore */
   }
-  applyPending();
+  router.settle();
   updateNavControls();
   if (leftByBack) home.showStop(leftByBack.id, leftByBack);
   syncHome(); // closeRouteToMap shows this frame through router.show, not applyNavigationFrame (no post-steps)
@@ -2319,7 +2336,7 @@ function applySearchFrame(frame: SearchFrame, reason: 'navigate' | 'back' | 'clo
   history.replaceState(null, '', location.pathname + location.search);
   ctl.showFreeMap(frame.camera);
   slideSearchBar(ctl.p); // showFreeMap skips the frame loop; the sliding search bar must still land
-  applyPending(); // no stop is mounted behind this destination any more
+  router.settle(); // no stop is mounted behind this destination any more
   qi.value = frame.query;
   searchCtl.render();
   // Returning from a route restores result focus without opening the software keyboard.
@@ -2445,7 +2462,7 @@ function closePlaceNow() {
   lastError = null;
   stopRefresh = null;
   stopUnchanged = false;
-  applyPending();
+  router.settle();
   ctl.exitStop();
   $('sheet').hidden = true;
   router.mount('map');
@@ -2484,7 +2501,7 @@ function closePlace() {
     sheet.classList.remove('is-leaving');
     sheet.style.removeProperty('--leave-ms');
     if (place) return syncHome(); // a stop opened inside the window: the zero-state sheet leaves again
-    applyPending();
+    router.settle();
     ctl.exitStop();
     $('sheet').hidden = true;
     paintYou();

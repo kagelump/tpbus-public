@@ -1,6 +1,6 @@
 // DataClient ↔ worker failures (#35 D6): a lost reply must end in an error the poller can retry from, never an endless "loading".
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ARRIVALS_TIMEOUT_MS, DataClient, DataWorkerTimeoutError } from '../src/data/client';
+import { ARRIVALS_TIMEOUT_MS, DataClient, DataWorkerRestartedError, DataWorkerTimeoutError } from '../src/data/client';
 import { Poller } from '../src/data/poller';
 import type { ArrivalsResult, StaticIndex } from '../src/core/types';
 
@@ -12,8 +12,12 @@ class FakeWorker {
   constructor() {
     FakeWorker.last = this;
   }
+  terminated = false;
   postMessage(m: unknown) {
     this.posted.push(m);
+  }
+  terminate() {
+    this.terminated = true;
   }
   reply(data: unknown) {
     this.onmessage?.({ data });
@@ -171,5 +175,71 @@ describe('DataClient', () => {
     w.reply({ event: 'index', index: idx(2), source: 'refresh' }); // before the hand-over: must not jump ahead of it, nor be lost
     await flush();
     expect(got).toEqual([2]);
+  });
+
+  // #261: a dead worker is replaced, not waited out call by call.
+  describe('restart', () => {
+    beforeEach(() => vi.stubGlobal('location', { href: 'http://localhost/' })); // init resolves the seed URL against the page
+    const idx = (builtAt: number) => ({ builtAt }) as unknown as StaticIndex;
+    const booted = async () => {
+      const c = new DataClient(),
+        w = FakeWorker.last;
+      const init = c.init(false);
+      w.reply({ id: w.posted[0].id, ok: { index: idx(1), source: 'cache' } });
+      await init;
+      return { c, w };
+    };
+
+    it('says the worker is lost on an error event and on an unanswered call', async () => {
+      const c = new DataClient(),
+        w = FakeWorker.last;
+      const lost: string[] = [];
+      c.onWorkerLost = r => lost.push(r);
+      w.onerror?.({ message: 'boom', filename: 'worker.ts', lineno: 1, colno: 1 });
+      const late = c.arrivals(['x']).catch(e => e);
+      vi.advanceTimersByTime(ARRIVALS_TIMEOUT_MS);
+      expect(await late).toBeInstanceOf(DataWorkerTimeoutError);
+      expect(lost).toEqual(['error', 'arrivals timed out']);
+    });
+
+    it('rejects the waiting calls at once, terminates the old worker and sends the last init to a new one', async () => {
+      const { c, w } = await booted();
+      const waiting = c.arrivals(['tpe:L1']).catch(e => e);
+      const reinit = c.restart('arrivals timed out');
+      expect(await waiting).toBeInstanceOf(DataWorkerRestartedError);
+      expect(w.terminated).toBe(true);
+      const fresh = FakeWorker.last;
+      expect(fresh).not.toBe(w);
+      expect(fresh.posted[0]).toMatchObject({ op: 'init', fixture: false });
+      // a call made while the new worker loads waits for it, so it never reaches a core without an index
+      const next = c.arrivals(['tpe:L2']);
+      await flush();
+      expect(fresh.posted.filter(m => m.op === 'arrivals')).toHaveLength(0);
+      fresh.reply({ id: fresh.posted[0].id, ok: { index: idx(2), source: 'cache' } });
+      await expect(reinit).resolves.toEqual({ index: idx(2), source: 'cache' });
+      await flush();
+      const asked = fresh.posted.find(m => m.op === 'arrivals');
+      expect(asked).toMatchObject({ locationIds: ['tpe:L2'] });
+      fresh.reply({ id: asked.id, ok: result() });
+      await expect(next).resolves.toBeTruthy();
+      // the old worker's late messages are ignored
+      w.reply({ event: 'index', index: idx(9), source: 'refresh' });
+      expect(c.refreshProblem).toBeNull();
+    });
+
+    it('a restart before any init answered starts a new worker and repeats nothing', async () => {
+      const c = new DataClient(),
+        w = FakeWorker.last;
+      const init = c.init(false).catch(e => e);
+      await expect(c.restart('error')).resolves.toBeNull();
+      expect(await init).toBeInstanceOf(DataWorkerRestartedError);
+      expect(FakeWorker.last).not.toBe(w);
+      expect(FakeWorker.last.posted).toEqual([]);
+    });
+
+    it('cannot restart a worker given as a bare port', () => {
+      const c = new DataClient(new FakeWorker());
+      expect(() => c.restart('x')).toThrow(/cannot be restarted/);
+    });
   });
 });

@@ -33,7 +33,7 @@ Written only inside the section, or written outside it only through calls the mo
 | `pendingClose` | The 300 ms close-to-map in flight (`closePlace` → `finish`) | none; read by `sheetLeaving()` (favourites/zero-state) and `flushPendingClose()` callers in search, menus and ride | Export `closing()` and `flushPendingClose()` |
 | `departures` | Inferred recently departed buses at the open stop (#39), reset per place | none | Moves as is |
 | `sheetSlide`, `lastHandleExtra` | The stop sheet's slide between sides and the handle's last extra height | none (`lastHandleExtra` is declared beside the resize handler; the safe top it reads is `layoutModel.safeTopPx`, shell/layout since step 1.7a) | Moves as is |
-| `applyPending`, `pendingIndex` | A refreshed index waiting until no stop is open (ids must not change under the sheet) | Written by `boot` (`applyPending = () => …`), run by `closePlace*` and the ride code | Owned by boot, not the stop view: the stop view only calls it on close. Make it a `whenNoStopOpen(fn)` dependency |
+| `router.settle()` (was `applyPending`, `pendingIndex`) | A refreshed index waiting until no stop is open (ids must not change under the sheet) | Held by `StaticCatalog.latest` and adopted by the gate in `src/app/catalog-adoption.ts` (step 4.4); `closePlace*` and the destinations call `router.settle()` | Owned by the catalog and the router, not the stop view: the stop view only says it closed |
 
 ## Read only: becomes the module's dependency interface
 
@@ -42,7 +42,7 @@ Written only inside the section, or written outside it only through calls the mo
 | `nav`, `screen` | Which destination is current; the stop frame's camera, detent, scroll and focus key | **Navigation stays in `main.ts`** (#333). The section writes both today (`nav` 12 times through `pushFrame` / `replaceCurrent` / `closeToMap` / `back`, `screen` in `applyStopFrame` / `applyMapFrame` / `applySearchFrame` / `closePlaceNow`): `selectPlace`, `closePlace`, `goBack` become callbacks into navigation (`navigate(frame)`, `closeToMap(camera)`, `back()`), not shared writes |
 | `route` | Whether a route is over the stop; clearing it when a stop frame applies | A projection of `nav.current` owned by route mode. `applyStopFrame` sets `route = null`: becomes the navigation callback's job |
 | `routeEpoch` | Stale-callback guard shared by stop, route and ride transitions | Written in the section (`applyStopFrame` / `applyMapFrame`) and by route entry (~5169). One epoch per navigation transition: owned by navigation, passed in |
-| `index`, `places`, `placeById`, `locToPlace` | Stop names, sides, routes per side | Owned by `boot` / `applyIndex`; a refreshed index reaches the stop view only when no stop is open (`applyPending`) |
+| `index`, `places`, `placeById`, `locToPlace` | Stop names, sides, routes per side | Owned by `StaticCatalog` (step 4.4); a refreshed index reaches the stop view only when no stop is open (the adoption gate, `router.idle()`) |
 | `currentLang` | Every string | Pass `language()` |
 | `ride` | `selectPlace` stops a ride first; Back leaves the ride first | Owned by the ride section: pass `riding()` and `stopRide()` |
 | `mapMode` | Close leaves 3D/centred follow for the free map | Owned by the locate FAB cycle: pass `setMapMode('free')` |

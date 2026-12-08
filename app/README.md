@@ -54,7 +54,9 @@ src/
   platform/        the live ports (Date and timers, visibility and online, fetch, IndexedDB and localStorage, public/ files, perf log)
   sim/             the fakes (VirtualClock, FakePresence, FakeHttp, MemoryKv, FixtureAssets, MemoryLog): tests and dev wiring only
   services/        stateful, port-driven, no DOM: arrivals.ts (ETA watches), fleet.ts (live buses and the predictor), location.ts (the device fix),
-                   geo-bundles.ts (one GeoBundles instance holds the public/geo bundles; a failure means "draw nothing")
+                   geo-bundles.ts (one GeoBundles instance holds the public/geo bundles; a failure means "draw nothing"),
+                   static-catalog.ts (the stop catalog: loading, ready or failed with Retry; a refresh waits as `latest` until the
+                   router is idle, src/app/catalog-adoption.ts; restarts a dead data worker)
   data/            feeds and caching
     worker.ts        Web Worker shim: one DataCore on the live ports, served through worker-protocol.ts
     data-core.ts     DataCore: the static index (seed → IndexedDB → live refresh) and ETA arrivals, over ports; in-process-worker.ts runs one in tests
@@ -128,4 +130,4 @@ Last reviewed 2026-11-25. Several items come from earlier reviews and have not b
 - **Deep links** use place ids; boarding-location ids would be more stable.
 - **Licences:** the open-data licence text for both cities still needs confirming before relying on it in listings.
 - **Ops:** no remote kill switch or crash reporting (both would change the privacy story).
-- **Data failures:** the scenario matrix in [docs/data-failure-scenarios.md](docs/data-failure-scenarios.md) is covered by vitest, `e2e/data-failures.mjs` and `e2e/cold-start-no-data.mjs` (no cache, seed or network: an error with a retry), but its physical-device pass (iPhone background/resume, airplane mode, Network Link Conditioner, Android) has not been run and is release-blocking. Open: restarting a dead data worker, a trusted time source for a device clock that runs ahead, the Taipei/New Taipei future-clock asymmetry, and a retry countdown in the route sheet's error note.
+- **Data failures:** the scenario matrix in [docs/data-failure-scenarios.md](docs/data-failure-scenarios.md) is covered by vitest, `e2e/data-failures.mjs` and `e2e/cold-start-no-data.mjs` (no cache, seed or network: an error with a retry), but its physical-device pass (iPhone background/resume, airplane mode, Network Link Conditioner, Android) has not been run and is release-blocking. Open: a trusted time source for a device clock that runs ahead, the Taipei/New Taipei future-clock asymmetry, and a retry countdown in the route sheet's error note.

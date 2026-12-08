@@ -49,7 +49,7 @@ The pollers own their mechanics: backoff, single-flight, abort, source-clock cad
 
 ### Smaller problems
 
-- **The data worker is a module, not a component.** Its state lives in module variables. `DataClient` creates the `Worker` in a field initialiser, so a dead worker cannot be restarted (#261). `main` awaits `dataInit` without a failure state (#262).
+- **The data worker is a module, not a component.** Its state lives in module variables. `DataClient` creates the `Worker` in a field initialiser, so a dead worker cannot be restarted (#261). `main` awaits `dataInit` without a failure state (#262). (Steps 4.3 and 4.4: `DataCore`, `WorkerHost` and `StaticCatalog`.)
 - **Geo loaders are memoised module promises** that are never reset (crossings, islands, dwell, signals, sim priors, bus colours, progress, route shapes, lanes).
 - **Misplaced code:**
   - `ui/ride-service-orders.ts` runs a full fetch/cache/parse pipeline.
@@ -163,7 +163,7 @@ Step 4.3 landed this ([migration plan](migration-plan.md#phase-4-data-core-and-s
 - **Where it lives.** `DataCore` is `data/data-core.ts`, not `services/` (services may not import `data/`, and the core needs the providers, the cache rules and the parsers). The shim is still `data/worker.ts` (about 20 lines: the live ports, `enablePerf`, the relay), because the page and the browser flows find the worker by that path. Both answer through `data/worker-protocol.ts` (`DataRequest`, `serveDataCore`), so the shim and the in-process worker reply alike.
 - **Its shape.** `new DataCore({ clock, scheduler, kv, log, feeds?, fixtureFeeds?, seed? })`; `init({ fixture, seedUrl })` keeps today's `?fixture` and `?fixture=long` choice (the page still sends it), `arrivals(locationIds, scope)`, `prefetch`, `connectionRestored`, `onEvent` (a refreshed index, a refresh failed or rejected) and `dispose`. The seed is a dependency (default: download it, then without ".gz").
 - **The providers and their branch stay** for now: the live one keeps a gate per city, the fixture one its shared gate. Folding them into the core is a behaviour-preserving follow-up.
-- **`InProcessWorker`** (`data/in-process-worker.ts`, also in `data/` while the core is) is a `DataWorkerPort` that `DataClient` takes in place of a `Worker` (`new DataClient(port)`; the default still starts the real worker). Messages are cloned and delivered on a microtask; `terminate()` is a dead worker. The `WorkerHost` port and restarting a dead worker come with `StaticCatalog` (4.4).
+- **`InProcessWorker`** (`data/in-process-worker.ts`, also in `data/` while the core is) is a `DataWorkerPort` that `DataClient` takes in place of a `Worker` (`new DataClient(port)`; the default still starts the real worker). Messages are cloned and delivered on a microtask; `terminate()` is a dead worker. The `WorkerHost` port and restarting a dead worker came with `StaticCatalog` (4.4, below).
 
 ## Services
 
@@ -213,6 +213,12 @@ The catalog is built from the loaded packs (it merges them; stops shared by two 
 - the adoption policy hook.
 
 Snapshots are frozen: nothing mutates an index after publication. #180 (an old index kept alive by the search cache and the predictor) disappears, because consumers hold a generation and re-read on change.
+
+Step 4.4 landed the service ([migration plan](migration-plan.md#phase-4-data-core-and-services)). What differs from the sketch above, for now:
+- **`services/static-catalog.ts`'s `StaticCatalog`** takes the worker client by shape (`init`, `onIndex`, `restartWorker`, an optional `build`, `clock`, `log`). `state` is `{ status, generation, catalog, source, error }` with `catalog` the frozen `core/catalog` value (the index, places, `placeById`, `locToPlace`); the search index and route keys are still `main.ts`'s lazy caches, dropped on each change. `load(started?)` takes the init boot started beside the map, so the catalog is built when the map is up, as before; `retry()` is the Retry of `ui/startup-error`'s panel, which is unchanged.
+- **`latest` and `adopt(generation)`.** An index the worker pushes (a refresh, or a browser flow calling `data.onIndex`) gets a new generation and waits as `latest`; a newer one supersedes it. Nothing is adopted before the first load is ready.
+- **The adoption gate** is `src/app/catalog-adoption.ts` over `router.whenIdle` (the synchronous face of `router.idle()`; [app-shell.md](app-shell.md#app-level-stores)). While it waits, each arrival is handed to `held`, where `main.ts` still takes the purely additive `routeIdByPath` under an open stop (the in-place patch stays until consumers hold generations, #180).
+- **Restart (#261).** `DataClient` takes a `WorkerHost` (`ports/`; `liveWorkerHost` starts data/worker.ts) or a bare port, and calls `onWorkerLost` on a worker error event or an arrivals call left unanswered for 60 s. The page hands that to `StaticCatalog.restart`, which asks `DataClient.restart`: every waiting call is rejected at once, the old worker is terminated, a fresh one gets the last init that answered, and calls made meanwhile wait for it. An index the fresh worker loads is offered like a refresh only when it was built at another time than the one in use. At most three restarts a session, 60 s apart, so a worker that dies at once is not looped.
 
 ### Arrivals
 

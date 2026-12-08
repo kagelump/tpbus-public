@@ -6,7 +6,7 @@ Honesty rule ([AGENTS.md](../../AGENTS.md), [north star](../../docs/product-nort
 
 ## How it fits together
 
-- `DataClient` (main thread, `src/data/client.ts`) → one data Worker (`src/data/worker.ts`). An `arrivals()` call rejects after `ARRIVALS_TIMEOUT_MS` (60 s) if the worker never answers; `onerror` rejects every pending call.
+- `DataClient` (main thread, `src/data/client.ts`) → one data Worker (`src/data/worker.ts`). An `arrivals()` call rejects after `ARRIVALS_TIMEOUT_MS` (60 s) if the worker never answers; `onerror` rejects every pending call. Either one restarts the worker (`StaticCatalog.restart`, `src/services/static-catalog.ts`): every call still waiting is rejected at once, a fresh worker loads its index again (cache → seed → live) and the calls made meanwhile wait for it. Restarts are at least 60 s apart and at most three per session.
 - ETA: `TaipeiProvider` has one `EtaGate` per city (`src/data/eta-gate.ts`): one shared in-flight download, 12 s reuse, shared backoff `10 s·2^n` capped at 5 min (or a longer `retryAfterMs` hint). `combineEta` (`src/data/eta-sources.ts`) runs both and gives New Taipei 750 ms grace once Taipei has a result.
 - Transport `fetchJsonGzTimed` (`src/data/gunzip.ts`): 20 s timeout covering the body, non-2xx → `Error('HTTP n')`, gzip sniff → `DecompressionStream`, else UTF-8, then `JSON.parse`. A caller signal is combined with the timeout by `anySignal` (native `AbortSignal.any` or a fallback for iOS 16.4–17.3).
 - Payload acceptance: Taipei through `TaipeiEtaGuard` (`src/data/taipei-eta.ts`), New Taipei through `NtpcEtaSnapshots.ingest` (`src/data/ntpc-eta.ts`). What each does with a missing or future source clock is one table, `FEED_CLOCK_POLICY` in `src/core/eta-clock.ts`, over the same rule display freshness uses (`judgeFeedClock`); the prediction history both feed is `src/core/eta-history.ts`.
@@ -71,8 +71,8 @@ Route sheets request one route, so one city: a partial failure cannot happen the
 | Background 10 min → resume | old rows render with the current time → 資料過舊 until the new reply; one request | V `present` (resume), `poller`; D steps 2–3 |
 | A request frozen by iOS suspension | the 20 s transport timeout ends it after resume; the poller must not stay "loading" more than ~25 s | D step 4 only |
 | Sheet peeked | poller paused, data kept | V `poller` |
-| Worker reply lost / worker dead | `arrivals()` rejects after 60 s → error with retry countdown; rows kept. The worker is not restarted (follow-up U1) | V `client`; E step 7 |
-| Worker script error (`onerror`) | pending calls rejected; later calls time out instead of hanging | V `client` |
+| Worker reply lost / worker dead | `arrivals()` rejects after 60 s → error with retry countdown; rows kept. The worker is restarted: the other waiting calls fail at once (their pollers retry on their backoff), and the next calls go to the fresh worker once it has loaded its index. The screen keeps its stop data; a reloaded index built at another time is adopted like a refresh | V `client`, `static-catalog`; E step 7 |
+| Worker script error (`onerror`) | pending calls rejected; the worker is restarted as above (at most three times a session, 60 s apart; after that later calls time out instead of hanging) | V `client`, `static-catalog` |
 
 ### Static data
 
@@ -151,7 +151,7 @@ Release-blocking: this pass has not been run (follow-up U6).
 
 ## Open follow-ups
 
-- **U1** Restart the data worker after it dies (re-init from cache/seed, keep the screen). Today a dead worker means arrivals fail (honestly, after 60 s) until relaunch.
+- **U1** ~~Restart the data worker after it dies (re-init from cache/seed, keep the screen).~~ Done in refactor step 4.4 (`services/static-catalog.ts`, `DataClient.restart`).
 - **U2** ~~Cold start with no seed and no network: show an explicit error state instead of an unhandled rejection (verify first).~~ Done in #262 (`ui/startup-error.ts`).
 - **U3** Device clock ahead of real time reads as 資料過舊: get a trusted time (e.g. expose `Date` from the proxy with `Access-Control-Expose-Headers`) and treat large skew as unverifiable. With #15.
 - **U4** Future source clock: Taipei is accepted as 時間未知, New Taipei rejected as a failure. Decide with #15 evidence. The choice is one row of `FEED_CLOCK_POLICY` (`src/core/eta-clock.ts`), whose test pins today's asymmetry.

@@ -69,3 +69,16 @@ export interface Log {
   /** One line, with the time since `since` when given. */
   line(label: string, since?: number, extra?: Record<string, unknown>): void;
 }
+
+/** What the data worker's client talks to: a `Worker` running data/worker.ts, or an in-process one (tests, replay). */
+export interface DataWorkerPort {
+  postMessage(message: unknown): void;
+  onmessage: ((e: MessageEvent) => void) | null;
+  onerror: ((e: ErrorEvent) => void) | null;
+  /** Stop it for good (`Worker.terminate`); a restart replaces it with a fresh one. */
+  terminate?(): void;
+}
+/** Starts a data worker, so a dead one can be replaced (#261) or one run in-process. */
+export interface WorkerHost {
+  start(): DataWorkerPort;
+}
