@@ -31,7 +31,7 @@ Where they collide:
   | user and device fix | 10 min |
   | saved fix | 2 h |
   | any fix | 6 h |
-- **`core/journey-position.ts` is half-built.** It defines `ridingConfident`, `disembarked` and an estimated position, but only `browsing` and `remoteFollow` are ever set, and only by `RendererMapHost`. Since step 5.2, `riderLocation` (`core/rider-estimate.ts`) produces `ridingConfident` and the estimated position from the rider estimate; the journey controller (5.3) hands it to the host.
+- **`core/journey-position.ts` is half-built.** It defines `ridingConfident`, `disembarked` and an estimated position, but only `browsing` and `remoteFollow` are ever set, and only by `RendererMapHost`. Since step 5.2, `riderLocation` (`core/rider-estimate.ts`) produces `ridingConfident` and the estimated position from the rider estimate; since step 5.3 the journey runtime gives it (`JourneyRuntime.location`), and the host takes it once it has a rule for its two writers (the follow view's `remoteFollow` and the journey).
 - **The follow view depends on the renderer.** Its tick and band verdicts live in the renderer, against invariant 1 (a disposable renderer must never interrupt an Active Journey). For a camera mode that is acceptable; for a journey it is not.
 - **Location has no single stream.** There are seven fix shapes (`LocationFix`, `Fix`/`TrackedFix`, `UserFix`, `DeviceGpsFix`, `RideFix`, `LaunchFix`, `LatLon`). `main.ts` copied each fix into the `userFix`/`youFix` globals that ten consumers read; since step 1.4 they read `userFix()` over `services/location`'s store (`youFix` was always the same object and is gone).
 
@@ -213,6 +213,8 @@ The runtime:
 - writes `MapIntent.journey` (ride-ahead, destination) and the journey mode into `MapIntent.location`;
 - exposes read-only projections that need no map, no WebView view and no DOM, for the journey bar, a widget, a Live Activity mirror or a test. A second projection consumer can attach and detach without touching the journey.
 
+Step 5.3 landed this as `core/journey-controller.ts` (`reduceJourney`, `JourneyState`, `JourneyStage`) and `services/journey.ts` (`JourneyRuntime`), with no user-visible change. The runtime builds the `ReminderSession` and also runs the bell's start flow (its preflight, the stop starting, the problem under it), which the UI draws. Its additive deviations, and what is not wired yet (a candidate service, fleet and location evidence, the renderer host's location input), are listed in [migration-plan.md](migration-plan.md) step 5.3.
+
 ### The reminder, split three ways
 
 | Piece | Where | From |
@@ -220,7 +222,7 @@ The runtime:
 | `ReminderSession` (non-DOM): connect, reconcile on start/visibility/pageshow/`sessionOpened`, receive with the revision and generation guards, start/stop/update, Undo, the bus plate | `services/reminder-session.ts` (step 5.1; the page's visibility events stay in the UI, which calls `reconcile` and `pageHidden`) | `RideReminderUi.connect`, `reconcile`, `receive` |
 | `planReminder(detail, direction, occurrence, evidence, caps, language)`: draft, service choice or reason; `reminderNeeds` (which evidence to fetch), `reminderOutcome` (start at once or the problem) and `reminderSessionConfig`, without the DOM or the network | `core/plan-reminder.ts` (step 5.1) | `RideReminderUi`'s preflight, bell and start; can also serve the device validation and `scripts/audit-ride-reminders.mjs` |
 | Service-order evidence fetch and cache | `services/ride-service-orders.ts` (step 5.1): `RideServiceOrders` over `KvStore`, `Clock`, `Scheduler` and its downloads (`platform/ride-service-orders.ts` live) | `ui/ride-service-orders.ts` |
-| Start dialog, indicator, route-row affordance | `ui/ride-reminder.ts` (`RideReminderUi`: the DOM and the bell's preflight state) until 5.3 moves it to `features/journey/reminder-ui.ts` | the rest of `RideReminderUi` |
+| Start dialog, indicator, route-row affordance | `features/journey/reminder-ui.ts` (`RideReminderUi`: the DOM, drawing `JourneyRuntime.state`; step 5.3). The bell's preflight state is the journey's (`starting`, `problem`), its cache and fetch the runtime's | `ui/ride-reminder.ts` |
 | Simulated runtime: `ReminderRuntime` on the TypeScript reference matcher with the native shells' decisions, plus test controls (a refused permission, a notification tap, an old fix, a session kept across a reload) | `sim/ride-reminder.ts` (step 5.1) | `fixtureRideReminder()` (`src/app/dev-ride-reminder.ts`) with `?fixture&ridesim`; both reminder flows run on it, and its scenario `tests/fixtures/ride-reminder-sequence.json` is the acceptance test the headless controller must pass (`tests/reminder-session.test.ts` runs it through `ReminderSession`) |
 
 ### Measurement: the three lifecycles and the reminder
