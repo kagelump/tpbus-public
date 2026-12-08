@@ -503,7 +503,7 @@ describe('RoadRouter', () => {
   });
 });
 
-describe('RoadRouter long-gap mode (#185)', () => {
+describe('RoadRouter long-gap mode', () => {
   const sec = (id: number, pts: [number, number][]) => road(id, pts);
   /** Stubs at both ends (so a stop snaps to a road shared by every alternative), the alternatives between x=200 and x=3800 (times k). */
   const layout = (k: number, alt: RawRoad[]) => [

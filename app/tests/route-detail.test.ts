@@ -303,7 +303,7 @@ describe('route search distinguishes exact ids', () => {
   });
 });
 
-describe('route sheet host (issue #43/#44)', () => {
+describe('route sheet host', () => {
   it('renders sheet content, not a dialog, with context and selected occurrences marked', () => {
     const d = buildRouteDetail(index(), 'tpe:R1')!;
     const html = renderRouteSheetHtml(d, { direction: 0, contextLocationId: 'tpe:L1', contextOccurrence: 0, selectedOccurrence: 1 });
@@ -364,7 +364,7 @@ describe('route sheet host (issue #43/#44)', () => {
   });
 });
 
-describe('route sheet UI state (issue #44)', () => {
+describe('route sheet UI state', () => {
   const detail = () =>
     buildRouteDetail(
       index({
@@ -541,7 +541,7 @@ describe('route sheet UI state (issue #44)', () => {
   });
 });
 
-describe('route sheet favorites use membership and toggle semantics (PR #69 review)', () => {
+describe('route sheet favorites use membership and toggle semantics', () => {
   const favDetail = () =>
     buildRouteDetail(
       index({
@@ -600,7 +600,7 @@ describe('route sheet favorites use membership and toggle semantics (PR #69 revi
     expect(en).toContain('★ Remove from favorites');
   });
 
-  it('multi-favorites regression (PR #69): saving A then B in route mode keeps both; toggling B off leaves A', () => {
+  it('multi-favorites regression: saving A then B in route mode keeps both; toggling B off leaves A', () => {
     const store = new HomeStore(null);
     // The route-row action toggles exactly one saved stop (main.ts .rd-home → HomeStore.toggleFavorite).
     const rowAction = (locationId: string) => store.toggleFavorite(locationId);
@@ -709,7 +709,7 @@ describe('real fixture route detail', () => {
   });
 });
 
-describe('route sheet failure note (#265)', () => {
+describe('route sheet failure note', () => {
   const t0 = Date.UTC(2026, 11, 3, 4);
   const d = () => buildRouteDetail(index(), 'tpe:R1')!;
   const kept = { now: t0 + 42_000, sourceUpdatedAt: t0, fetchedAt: t0, byOccurrence: { 1: { status: 'eta' as const, etaSeconds: 600 } } };

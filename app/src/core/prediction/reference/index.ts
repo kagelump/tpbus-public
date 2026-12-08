@@ -1,5 +1,5 @@
 /**
- * The reference predictor (#543 P.6): a small, public, deterministic implementation of the prediction contract, so the app builds and
+ * The reference predictor: a small, public, deterministic implementation of the prediction contract, so the app builds and
  * runs without the production predictor. It places each bus on its route by projecting its reports onto the route shape and extrapolates
  * at a constant speed; it learns nothing and carries none of the production tuning. Its own thresholds (marked R below) were chosen
  * independently; product thresholds come from `policy.ts`. It reuses the public fleet view (`view.ts`) and next-bus policy (`next-bus.ts`).
@@ -95,7 +95,7 @@ export class ReferencePredictor implements Predictor, ViewHost {
   private idx: StaticIndex;
   private readonly deviceClock: PredictorInit['clock'];
   constructor(init: PredictorInit) {
-    this.deviceClock = init.clock; // not `init`: that would keep the first index alive after a refresh (#167)
+    this.deviceClock = init.clock; // not `init`: that would keep the first index alive after a refresh
     this.idx = init.index;
     this.shapes = this.shapeFactory(init.index);
   }

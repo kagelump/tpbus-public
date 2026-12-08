@@ -1,5 +1,5 @@
 // Bounded destination history shared by the map, search, stop and route modes.
-// This is deliberately smaller than an app-wide router: it models the #52 journeys that route
+// This is deliberately smaller than an app-wide router: it models the journeys that route
 // mode needs (map → stop → route → another stop), and it is pure so the transitions are unit-testable.
 import type { Direction, Id } from './types';
 import type { PatternKey, TimedArrivalEvidence } from './prediction/types';
@@ -14,7 +14,7 @@ export interface CameraSnapshot {
 
 /** The three resting positions of the shared sheet: -1 full, 0 half/main, 1 peek. */
 export type Detent = 'peek' | 'half' | 'full';
-/** `auto` keeps re-framing the route; the first manual map gesture switches to `user` (#46). */
+/** `auto` keeps re-framing the route; the first manual map gesture switches to `user`. */
 export type FollowMode = 'auto' | 'user';
 
 export interface MapFrame {
@@ -36,7 +36,7 @@ export interface StopFrame {
   kind: 'stop';
   placeId: Id;
   locationId: Id | null;
-  /** Alias used by the original #42 contract: the selected boarding-side tab. */
+  /** Alias used by the original contract: the selected boarding-side tab. */
   tab?: Id | null;
   /** The stop-view camera (pitch/bearing matter), not the free-map camera. */
   camera: CameraSnapshot;
@@ -103,7 +103,8 @@ export interface NavigationState {
 /** Bounded history. Enough for a long exploration, small enough that stale snapshots cannot accumulate. */
 export const MAX_NAVIGATION_HISTORY = 20;
 
-const copyCamera = (c: CameraSnapshot): CameraSnapshot => ({
+/** A copy of a camera, its centre included. */
+export const copyCamera = (c: CameraSnapshot): CameraSnapshot => ({
   center: [c.center[0], c.center[1]],
   zoom: c.zoom,
   pitch: c.pitch,
@@ -193,7 +194,7 @@ export function back(state: NavigationState): BackResult {
 }
 
 /**
- * Whether system Back still has an app-internal destination or overlay to consume (#43, PR 59
+ * Whether system Back still has an app-internal destination or overlay to consume (PR 59
  * review). The spare browser history entry is re-armed only while this holds: at the true root
  * (free map, empty history, no overlay) the spent entry is not replaced, so the browser/WebView
  * handles the next Back (leaving the page or exiting the app) instead of every Back being trapped.
@@ -204,7 +205,7 @@ export function systemBackConsumable(state: {
   dialog?: boolean;
   menu?: boolean;
   searchOverlay?: boolean;
-  /** The bus route keypad is up (#329): Back puts it away first, like a system keyboard. */
+  /** The bus route keypad is up: Back puts it away first, like a system keyboard. */
   keypad?: boolean;
 }): boolean {
   return !!state.dialog || !!state.menu || !!state.searchOverlay || !!state.keypad || state.screen !== 'map' || state.stackDepth > 0;
@@ -223,7 +224,7 @@ export function routeOf(state: NavigationState): RouteFrame | null {
 }
 
 /**
- * Where Back returns for a new route entry (#43, PR 59 review). A route chosen from the transient
+ * Where Back returns for a new route entry. A route chosen from the transient
  * search overlay over a mounted Stop/Route keeps that overlay's snapshot (query, results scroll,
  * focus) as a SearchFrame-like origin even though the mounted stop stays the history destination:
  * Back then restores the search results over/alongside the still-mounted stop instead of jumping
@@ -241,7 +242,7 @@ export function routeEntryOrigin(
 /**
  * The transient search overlay snapshot Back must reopen when leaving a route, or null when Back
  * follows the ordinary history. A route entered from the overlay over a still-mounted Stop/Route
- * restores that overlay's query/results over it (#43, PR 59 review); a route entered from a real
+ * restores that overlay's query/results over it; a route entered from a real
  * Search destination restores that destination itself.
  */
 export function searchOverlayForBack(leaving: NavigationFrame | null, restored: NavigationFrame): SearchFrame | null {

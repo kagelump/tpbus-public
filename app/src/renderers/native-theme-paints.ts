@@ -1,4 +1,4 @@
-// The basemap colours of a map theme as paint values the iOS renderer sets on its style's own layers (#446). The style is compiled once,
+// The basemap colours of a map theme as paint values the iOS renderer sets on its style's own layers. The style is compiled once,
 // at initialize, in the theme of the moment; a later theme change recolours it in place, without reloading the style. The colours come
 // from core/theme.ts (the single source, as GL JS and the Android renderer use), resolved here to numbers so the native side parses none.
 // The native style has no `stylized` global state (compileNativeBaseStyle folds it to the map view's value), so the map theme decides.

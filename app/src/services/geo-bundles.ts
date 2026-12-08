@@ -53,7 +53,7 @@ export const MAX_LANE_SHARDS = 8;
 
 /** One city's road shapes (Taipei: route-shapes.json, New Taipei: route-shapes-ntpc.json), so a user only downloads what the app shows. */
 const shapesPath = (source: string) => (source === 'tpe' ? '/geo/route-shapes.json' : `/geo/route-shapes-${source}.json`);
-/** The optional GPS-refined overlay (observatory/obs/route_geometry.py, issue #102): same format, only the patterns whose lane geometry was learned. */
+/** The optional GPS-refined overlay (observatory/obs/route_geometry.py): same format, only the patterns whose lane geometry was learned. */
 const learnedPath = (source: string) => (source === 'tpe' ? '/geo/route-shapes-learned.json' : `/geo/route-shapes-learned-${source}.json`);
 
 export class GeoBundles {

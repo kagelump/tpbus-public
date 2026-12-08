@@ -48,7 +48,7 @@ describe('quickSignature', () => {
   });
 });
 
-describe('QuickStopsKeeper (#149)', () => {
+describe('QuickStopsKeeper', () => {
   const weight = () => 1;
   const moved: Place = { ...place, lat: place.lat + 0.001 };
   const sigOf = (p: Place) => quickSignature(toQuickRows([p], weight));

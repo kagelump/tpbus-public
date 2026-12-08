@@ -85,9 +85,9 @@ export type { RouteMapRenderInput } from '../presentation/context-channels';
  * Application-facing native host backed directly by ScenePresenter and the platform renderer (TPBusRenderer).
  * Zero MapLibre GL JS, zero AppMap/NativeAppMap, zero WebView map-anchored canvases.
  *
- * DEPRECATED SURFACE (#241, #241): main.ts still drives this host through MapAdapter's shape (it is cast to
+ * DEPRECATED SURFACE (the GL JS cutover): main.ts still drives this host through MapAdapter's shape (it is cast to
  * `MapAdapter`): the `map` facade, the `stops`/`labels`/`buses`/`signals` coordinators' AppMap-style methods, the `on*` callbacks, and
- * `apply`/`jumpTo`/`easeTo`. #241 moves main.ts onto `ScenePresenter` intents for both backends and deletes this surface; only the
+ * `apply`/`jumpTo`/`easeTo`. The GL JS cutover moves main.ts onto `ScenePresenter` intents for both backends and deletes this surface; only the
  * presenter wiring, fleet/signal/context builders and native camera intents (`fitRide`, `animateCamera`, framing watches) remain.
  * The cast means TypeScript does not catch a call to a MapAdapter member this host lacks: add no new callers.
  */
@@ -120,8 +120,8 @@ export class NativeMapHost implements MapHost, CameraHostPort {
 
   /**
    * How often the context's sides were built by walking the city's place list, how often the place list was indexed, and how many places
-   * those walks visited (#271): JS work that scales with the city. Indexing happens when the places change (`setPlaces`), never on a tap;
-   * with `stopCatalog` a tap builds its sides from the index (#272). Read by the scale test and report (`tests/renderer-scale.test.ts`).
+   * those walks visited: JS work that scales with the city. Indexing happens when the places change (`setPlaces`), never on a tap;
+   * with `stopCatalog` a tap builds its sides from the index. Read by the scale test and report (`tests/renderer-scale.test.ts`).
    */
   readonly perfCounters = { placeStopBuilds: 0, placeIndexBuilds: 0, placesScanned: 0 };
 
@@ -132,9 +132,9 @@ export class NativeMapHost implements MapHost, CameraHostPort {
   private baseUsablePromise: Promise<void>;
   /**
    * What the context channels are built from (presentation/scene-channels.ts). Each write replaces the fields it sets with new objects,
-   * so the memoised builders rebuild what reads them. The place index is built when the places change (`setPlaces`), never on a tap
-   * (#272); with `rendererStopCatalog` the renderer draws the city's stops from its own catalog (contract §17) and only the open place's
-   * sides are sent. The home marks (#328) are drawn only while no stop or route is open.
+   * so the memoised builders rebuild what reads them. The place index is built when the places change (`setPlaces`), never on a tap;
+   * with `rendererStopCatalog` the renderer draws the city's stops from its own catalog (contract §17) and only the open place's
+   * sides are sent. The home marks are drawn only while no stop or route is open.
    */
   private scene: SceneInputs = {
     catalog: { places: [], placeIndexByLoc: new Map(), weightOf: p => p.locations.length },
@@ -180,7 +180,7 @@ export class NativeMapHost implements MapHost, CameraHostPort {
   private interactive = true;
 
   /**
-   * TEMPORARY (#241 deletes it): the camera reads, camera intents and event hooks main.ts still calls through `adapter.map`. It carries no
+   * TEMPORARY (the GL JS cutover deletes it): the camera reads, camera intents and event hooks main.ts still calls through `adapter.map`. It carries no
    * projection (`project`, `getBounds`, field of view are gone): visibility comes from native checkpoints (`visibleBounds`, framing
    * watches) and fitting from native commands. Add no new callers.
    */
@@ -556,7 +556,7 @@ export class NativeMapHost implements MapHost, CameraHostPort {
   }
 
   /** One interruptible native camera command for a whole SceneController transition (CameraDriver.animateCamera). */
-  animateCamera(frame: SceneFrame, ms: number, onEnd: () => void): void {
+  animateCamera(frame: SceneFrame, ms: number, onEnd: (outcome: CameraOutcome) => void): void {
     this.cam.animateCamera(frame, ms, onEnd);
   }
 
@@ -689,6 +689,7 @@ export class NativeMapHost implements MapHost, CameraHostPort {
     this.sendViewport();
   }
 
+  /** The camera port's interactivity (step 3.5d): only the camera director calls it, through ui/scene-camera-port. */
   setInteractive(on: boolean): void {
     this.interactive = on;
     this.syncInteraction();
@@ -722,7 +723,7 @@ export class NativeMapHost implements MapHost, CameraHostPort {
     if (this.scene.routeMode === on) return;
     this.scene = { ...this.scene, routeMode: on };
     // The epoch advance first: the interaction, signals, callouts and basemap below, and the route set or cleared with them, then go in
-    // the one transaction of this action (#272).
+    // the one transaction of this action.
     this.presenter?.advanceContextEpoch();
     this.syncInteraction();
     this.signals.setRouteContext(on);

@@ -94,7 +94,7 @@ export function smartLocalCamera(center: Position, heading: number, pitch: numbe
 
 /**
  * @deprecated JS-projection scene planner used only by GL JS Smart Follow. Its policy is duplicated by `planSmartLeg` (geometry only,
- * the renderer fits); #241 (#241) moves GL JS to `planSmartLeg` + renderer fits and deletes this together with
+ * the renderer fits); The GL JS cutover moves GL JS to `planSmartLeg` + renderer fits and deletes this together with
  * `smartSceneFits`, `smartHalfway`, `smartSceneChange` and `inSmartBand`.
  */
 export function planSmartScene(
@@ -152,14 +152,14 @@ export function planSmartScene(
   return { from: s, end: Math.min(end, s + 24), occurrence: null, camera: smartLocalCamera(route.point(s), heading, pitch, zoomOffset) };
 }
 
-/** Farthest a bus off its route may be for the ride to keep the nearest stretch of route in view with it (#186). */
+/** Farthest a bus off its route may be for the ride to keep the nearest stretch of route in view with it. */
 const OFF_ROUTE_REACH_M = 500;
 /** How much route the off-route frame keeps on each side of the point nearest the bus. */
 const OFF_ROUTE_STRETCH_M = 40;
 
 /**
  * Off its route the bus has no progress along it, so no scene or leg: the stretch of route nearest the bus, which the ride frames with the
- * bus so the muted route (where the bus is meant to go) stays on screen (#186). A bus centred alone at ride zoom leaves a route 70 m or
+ * bus so the muted route (where the bus is meant to go) stays on screen. A bus centred alone at ride zoom leaves a route 70 m or
  * more to its side off a phone's screen. Null when the route is farther than OFF_ROUTE_REACH_M (a detour): the camera then follows the bus
  * alone. Shared by both cameras: GL JS fits it with `smartOffRouteCamera`, the native map as a preferred target it may shed.
  */

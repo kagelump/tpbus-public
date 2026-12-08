@@ -1,5 +1,5 @@
-// services/static-catalog (step 4.4): the catalog's loading, ready and failed states with Retry (#262), refreshed indexes held as
-// `latest` until adopted, and the data worker's restart (#261). The worker client is a fake by shape; the adoption gate over the router
+// services/static-catalog (step 4.4): the catalog's loading, ready and failed states with Retry, refreshed indexes held as
+// `latest` until adopted, and the data worker's restart. The worker client is a fake by shape; the adoption gate over the router
 // (src/app/catalog-adoption.ts) is tested with a real Router.
 import { describe, expect, it } from 'vitest';
 import type { StaticIndex, StopLocation } from '../src/core/types';
@@ -80,7 +80,7 @@ describe('StaticCatalog', () => {
     expect(catalog.state.get().status).toBe('failed');
   });
 
-  it('uses an init the page started, and fails until a retry loads (#262)', async () => {
+  it('uses an init the page started, and fails until a retry loads', async () => {
     const { catalog, inits } = setup();
     const first = deferred<Init>();
     const seen: string[] = [];
@@ -116,7 +116,7 @@ describe('StaticCatalog', () => {
     expect(catalog.state.get().generation).toBeGreaterThan(snap.generation); // only grows, even for a snapshot offered during boot
   });
 
-  describe('restart (#261)', () => {
+  describe('restart', () => {
     const ready = async () => {
       const s = setup();
       const loaded = s.catalog.load();

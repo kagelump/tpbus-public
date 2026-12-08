@@ -1,4 +1,4 @@
-// The zero-state sheet on the free map (#328): what its carousel, nearby list and 收藏 tab hold, and when a new location fix may
+// The zero-state sheet on the free map: what its carousel, nearby list and 收藏 tab hold, and when a new location fix may
 // re-rank them. Pure: no DOM, no map, no network. The origin is the person's own position (or the map centre after a pan of theirs),
 // held in memory by the caller only; it is never stored or sent.
 import { distM } from './geo';

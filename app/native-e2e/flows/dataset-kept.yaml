@@ -10,8 +10,10 @@ name: dataset-kept
 - waitForAnimationToEnd:
     timeout: 5000
 - assertNotVisible: 'Stop, Dabala Replay Stop.*'
-- eraseText: 20
-- inputText: 'Xinyi Dunhua'
+- runFlow:
+    file: common/retype.yaml
+    env:
+      QUERY: 'Xinyi Dunhua'
 - runFlow:
     file: common/open-result.yaml
     env:

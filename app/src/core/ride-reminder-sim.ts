@@ -1,7 +1,7 @@
-// A simulated get-off reminder runtime (#390): the RideReminderBridge the native plugins expose, run in the page on the TypeScript reference
+// A simulated get-off reminder runtime: the RideReminderBridge the native plugins expose, run in the page on the TypeScript reference
 // matcher, with the native shells' decisions (RideReminderPolicy.kt / .swift, RideRuntime.terminal) ported as written. It exists so the
 // alert path can be tested end to end without a device: a headless test drives it directly, the browser flow drives it under the real UI
-// (`?fixture&ridesim` in dev builds), and the headless journey controller of #367 must pass the same scenario
+// (`?fixture&ridesim` in dev builds), and the headless journey controller must pass the same scenario
 // (tests/fixtures/ride-reminder-sequence.json). It is not a web reminder: nothing here runs in production builds.
 import { Frame } from './geometry/frame';
 import { RideReminderMatcher, type RideMatch } from './ride-reminder-matcher';

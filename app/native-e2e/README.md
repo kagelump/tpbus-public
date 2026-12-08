@@ -183,7 +183,9 @@ the flow asserts the honest outcome ("Tracking stopped", Dismiss). A process the
   expected still needs a check on a device.
 - On `android-native`, stops are drawn as small dots, not the bus pictograms iOS and GL JS draw (noted on #242).
 - On the iOS 26.3 Simulator, the ⋯, ◎ and ✕ button glyphs drew as the missing-glyph box (#451): they are SVG icons now (`src/ui/icons.ts`).
-- The iOS app log (`app.log`) is the unified log: native lines, not the WebView console, which Capacitor prints to stdout.
+- The iOS app log (`app.log`) is the unified log: native lines, not the WebView console, which Capacitor prints to stdout. On the CI
+  simulator its `log stream` once went silent about a second in, for every flow of a run (#85); the runner restarts a stream that ends
+  or writes nothing for 30 s, and notes each restart in the log.
 
 Not covered here, and where it is covered instead:
 
@@ -202,7 +204,14 @@ Not covered here, and where it is covered instead:
 - **OTA from the real host, a real signed release, rollback of a bundle that fails to start, and channels:** the replay offers a bundle
   signed with the run's own key; `scripts/ota-publish.mjs` and `src/ota.ts` decisions are unit-tested.
 - **The basemap settling on a slow network:** a basemap that takes longer than the map wait (about 48 s, "Blank map") fails the
-  `map-*` check, and the retry usually passes (reported as FLAKY, never as a pass).
+  `map-*` check, and the retry usually passes (reported as FLAKY, never as a pass). The failure names the basemap requests the app
+  logged as failed (on the CI simulator, the tile host timing out for a minute or more).
+- **A tap soon after launch that does not take** on the slow CI devices (the search box on iOS, the ⋯ menu on both; #84): the flows
+  tap again until the next screen shows: the search box until search is engaged (`common/open-stop.yaml`), and the ⋯ button until the
+  item shows, only while it does not (`common/menu.yaml`; a tap on an open menu would close it).
+- **Gestures and typing on the slow Android emulator** (#86): a swipe that did not raise the route sheet (`common/start-reminder.yaml`
+  now swipes from the sheet's handle and tries again until the journey bar shows), and a query retyped key by key that came out
+  mangled (`common/retype.yaml` now empties the box with its ✕ first).
 - First-attempt failures seen while building the replay flows: the newer dataset not yet in Android's search
   when the flow looked (`dataset-refresh`, `dataset-recover`, once each), and on iOS a Simulator SpringBoard crash and an app that was
   not running right after a restart (once each; both passed on the retry and in two more runs without retries).

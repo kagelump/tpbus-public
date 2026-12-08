@@ -41,7 +41,7 @@ const index = (o: Partial<StaticIndex> = {}): StaticIndex => ({
   ...o,
 });
 
-describe('source scope in search (issue #11)', () => {
+describe('source scope in search', () => {
   it('puts the first actionable result before a brief source label, without changing keyboard-operable buttons', () => {
     const hit = {
       kind: 'place' as const,
@@ -106,7 +106,7 @@ describe('source scope in search (issue #11)', () => {
   });
 });
 
-describe('source scope in map-first nearby hints and empty states (issue #11)', () => {
+describe('source scope in map-first nearby hints and empty states', () => {
   const result = (status: NearbyResult['status'], over: Partial<NearbyResult> = {}): NearbyResult => ({
     status,
     radiusM: 800,
@@ -151,7 +151,7 @@ describe('source scope in map-first nearby hints and empty states (issue #11)', 
   });
 });
 
-describe('source scope in route detail (issue #11)', () => {
+describe('source scope in route detail', () => {
   it('keeps a partial source sequence exactly and labels it as possibly incomplete', () => {
     const d = buildRouteDetail(index(), 'tpe:R1')!;
     expect(d.directions[0].available).toBe(true);
@@ -166,7 +166,7 @@ describe('source scope in route detail (issue #11)', () => {
   });
 });
 
-describe('source scope in About (issue #11)', () => {
+describe('source scope in About', () => {
   it('states the source, the non-boundary scope and the missing/incomplete-source limits in both locales', () => {
     for (const lang of langs) {
       const html = renderAboutHtml(lang);
@@ -182,7 +182,7 @@ describe('source scope in About (issue #11)', () => {
   });
 });
 
-describe('New Taipei source and licence copy in About (issue #297)', () => {
+describe('New Taipei source and licence copy in About', () => {
   it('states the ~5 s cadence and data time, drops the stale 2-minute claim, and does not assert a New Taipei licence', () => {
     for (const lang of langs) {
       const html = renderAboutHtml(lang);
@@ -195,7 +195,7 @@ describe('New Taipei source and licence copy in About (issue #297)', () => {
   });
 });
 
-describe('parser keeps feed coordinates without geographic clipping (issue #11)', () => {
+describe('parser keeps feed coordinates without geographic clipping', () => {
   it('retains valid locations outside Taipei and synthesizes missing ones from their own row coordinates', () => {
     const l: Feed<RawLoc> = {
       EssentialInfo: { UpdateTime: 'x' },

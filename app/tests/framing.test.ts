@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { drawerHeight, type SheetGeometry } from '../src/core/drawer';
 import { framing, mapFraming, type RouteBand } from '../src/core/framing';
 import { HANDLE_PX, sceneAt, type SceneFrame } from '../src/core/scene';
-import { SceneController } from '../src/ui/controller';
-import type { MapAdapter } from '../src/ui/map-adapter';
+import { SceneController, type SceneMapHost } from '../src/ui/controller';
+import { NO_INTERACTIVITY } from './support/interactivity';
 import { routeBand, routeControlsTopPx, routeMapPadding, sheetGeometry, topBarPx, type Viewport } from '../src/shell/layout';
 
 // core/framing (step 3.5a): one function for the framing insets of every mode, equal to the code paths that computed them before.
@@ -59,7 +59,9 @@ describe('framing', () => {
           routeSheet = sheetGeometry('route', meas),
           controls = routeControlsTopPx(m.safeTop, m.bar);
         const band = routeBand(vp, controls);
-        expect(band, `${vp.w}x${vp.h}`).toEqual(legacy.routePad(vp, controls));
+        const { column, ...pageBand } = band;
+        expect(pageBand, `${vp.w}x${vp.h}`).toEqual(legacy.routePad(vp, controls));
+        expect(column, `${vp.w}x${vp.h}`).toEqual(vp.h <= 420 && vp.w >= 480 ? { width: Math.round(vp.w * 0.38), right: 24 } : undefined);
         const top = topBarPx(m.bar);
         expect(framing({ kind: 'map' }, { sheet: { ...stop, topPx: top }, route: null })).toEqual(legacy.map(top));
         expect(mapFraming(top)).toEqual(legacy.map(top));
@@ -94,7 +96,7 @@ describe('framing', () => {
       left: 0,
     });
     const side = routeBand({ w: 844, h: 390 }, 111);
-    expect(side).toEqual({ top: 159, left: 24, right: 844 - 321 + 24, bottomBase: HANDLE_PX });
+    expect(side).toEqual({ top: 159, left: 24, right: 844 - 321 + 24, bottomBase: HANDLE_PX, column: { width: 321, right: 24 } });
     expect(framing({ kind: 'route', detent: 0 }, { sheet, route: side }).bottom).toBe(HANDLE_PX); // any detent
     const portrait = routeBand({ w: 390, h: 780 }, 111);
     expect(framing({ kind: 'route', detent: 0 }, { sheet, route: portrait }).bottom).toBe(390 + 24);
@@ -121,11 +123,10 @@ describe('SceneController frames with framing', () => {
     // The controller takes the adapter itself (no Deps interface yet; 3.5b's camera host port gives it one): the calls a render makes.
     const adapter = {
       apply: (f: SceneFrame) => void applied.push(f),
-      setInteractive() {},
       setRouteMode() {},
       setMarchPaused() {},
-    } as unknown as MapAdapter;
-    const ctl = new SceneController(adapter);
+    } as unknown as SceneMapHost;
+    const ctl = new SceneController(adapter, undefined, NO_INTERACTIVITY);
     ctl.hasPlace = true;
     const last = () => {
       const f = applied[applied.length - 1]!;
@@ -177,13 +178,12 @@ describe('SceneController frames with framing', () => {
     const animated: SceneFrame[] = [];
     const adapter = {
       apply() {},
-      setInteractive() {},
       setRouteMode() {},
       setMarchPaused() {},
       animateCamera: (f: SceneFrame) => void animated.push(f),
       stopCamera() {},
-    } as unknown as MapAdapter;
-    const ctl = new SceneController(adapter);
+    } as unknown as SceneMapHost;
+    const ctl = new SceneController(adapter, undefined, NO_INTERACTIVITY);
     ctl.hasPlace = true;
     Object.assign(ctl, ROUTE);
     ctl.setRoutePadding(routeBand({ w: 390, h: 780 }, 111));

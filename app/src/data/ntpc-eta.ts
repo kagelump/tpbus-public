@@ -1,6 +1,6 @@
 // New Taipei's ETA snapshot: the payload read into rows for core/eta-history, behind the ingest policy for its clock (core/eta-clock).
 import { feedClockAction } from '../core/eta-clock';
-import { NtpcEstimateHistory, type EtaRow, type NtpcEtaSnapshot } from '../core/eta-history';
+import { displayOnlySnapshot, NtpcEstimateHistory, type EtaRow, type NtpcEtaSnapshot } from '../core/eta-history';
 import { nowMs, tlog } from '../perf';
 import { idsFor, ntpcEtaKey, parseEtaInteger, parseTaipeiTime, type Feed, type RawEta } from './taipei-parse';
 
@@ -25,11 +25,16 @@ function* ntpcRows(feed: Feed<RawEta>): Iterable<EtaRow> {
 export class NtpcEtaSnapshots {
   private readonly history = new NtpcEstimateHistory();
 
-  /** Null (the gate's failed download) for a clock the ingest policy rejects, an older snapshot, or one with no usable row. */
+  /**
+   * Null (the gate's failed download) for a clock the ingest policy rejects, an older snapshot, or one with no usable row. A missing or
+   * future clock is the policy's `display-only`: the rows come back undated (they read 時間未知) and touch no history.
+   */
   ingest(feed: Feed<RawEta>, receivedAt: number): NtpcEtaSnapshot | null {
     const t = nowMs(),
       source = parseTaipeiTime(feed?.EssentialInfo?.UpdateTime);
-    if (feedClockAction('ntpc', source, receivedAt) !== 'accept') return null;
+    const action = feedClockAction('ntpc', source, receivedAt);
+    if (action === 'reject') return null; // no row of the policy table rejects today; kept so a policy change needs no code here
+    if (action === 'display-only') return displayOnlySnapshot(ntpcRows(feed));
     return this.history.ingest(
       source,
       () => ntpcRows(feed),

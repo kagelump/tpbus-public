@@ -27,7 +27,7 @@ export interface HeldEstimate {
 }
 
 /**
- * The shared near-term rule (issue #15). A near-term estimate that a later snapshot repeats unchanged keeps the clock of its first
+ * The shared near-term rule. A near-term estimate that a later snapshot repeats unchanged keeps the clock of its first
  * sighting, and expires `OVERDUE_S` after the bus should have arrived; the row then reads "unconfirmed" instead of 進站中 forever.
  * Returns the clock to date the estimate by. `previous` is the same key's entry in the previous snapshot.
  */
@@ -45,7 +45,7 @@ export interface TaipeiEtaHistory {
 }
 
 /**
- * Taipei's history. The lake shows Taipei repeating near-term values for minutes (issue #15), and its feed clock still advances, so without
+ * Taipei's history. The lake shows Taipei repeating near-term values for minutes, and its feed clock still advances, so without
  * this a stuck "30 s" reads 進站中 for the whole run. `ingest` is idempotent per feed clock, so callers can pass the same (reused) feed for
  * every stop they render. Rows outside the near-term range are ignored, so the reader may skip them.
  */
@@ -79,9 +79,19 @@ export interface NtpcEstimate {
   sourceUpdatedAt: number;
   expiresAt?: number;
 }
+/** A New Taipei estimate read from a feed whose clock the ingest policy would not accept: no clock to date it by, and no expiry. */
+export interface DisplayOnlyEstimate {
+  seconds: number;
+  sourceUpdatedAt: number | null;
+  expiresAt?: number;
+}
+/**
+ * New Taipei's rows by `ntpcEtaKey`. `sourceUpdatedAt` is null for a `display-only` feed (its clock missing or ahead of the device): its
+ * rows read 時間未知 and are never remembered (`NtpcEstimateHistory.ingest` is not given it).
+ */
 export interface NtpcEtaSnapshot {
-  sourceUpdatedAt: number;
-  estimates: ReadonlyMap<string, NtpcEstimate>;
+  sourceUpdatedAt: number | null;
+  estimates: ReadonlyMap<string, DisplayOnlyEstimate>;
 }
 /** What one New Taipei ingest that made a new snapshot saw (the adapter's timing log). */
 export interface NtpcIngestStats {
@@ -90,10 +100,41 @@ export interface NtpcIngestStats {
   changed: boolean;
 }
 
+/** Rows into estimates by key; a key whose rows disagree is dropped (counted as a conflict). */
+function collectEstimates<E>(
+  rows: Iterable<EtaRow>,
+  make: (seconds: number, key: string) => E,
+): { estimates: Map<string, E>; conflicts: number } {
+  const estimates = new Map<string, E>(),
+    seen = new Map<string, number>(),
+    conflicts = new Set<string>();
+  for (const { key, seconds } of rows) {
+    if (conflicts.has(key)) continue;
+    const prior = seen.get(key);
+    if (prior !== undefined && prior !== seconds) {
+      estimates.delete(key);
+      conflicts.add(key);
+      continue;
+    }
+    seen.set(key, seconds);
+    estimates.set(key, make(seconds, key));
+  }
+  return { estimates, conflicts: conflicts.size };
+}
+
+/**
+ * A snapshot for a feed whose clock the ingest policy only lets be displayed (`display-only`): its rows, undated and without expiry, so
+ * they read 時間未知. Pure: no history is read or written, so one bad stamp cannot hide the feeds after it. Null when no row is usable.
+ */
+export function displayOnlySnapshot(rows: Iterable<EtaRow>): NtpcEtaSnapshot | null {
+  const { estimates } = collectEstimates<DisplayOnlyEstimate>(rows, seconds => ({ seconds, sourceUpdatedAt: null }));
+  return estimates.size ? { sourceUpdatedAt: null, estimates } : null;
+}
+
 /** New Taipei's history: the citywide source clock and prediction history, independent of the stops on screen. */
 export class NtpcEstimateHistory {
   private lastClock = -Infinity;
-  private snapshot: NtpcEtaSnapshot | null = null;
+  private snapshot: { sourceUpdatedAt: number; estimates: ReadonlyMap<string, NtpcEstimate> } | null = null;
 
   /**
    * `clock` is the snapshot's finite source clock, already accepted by the ingest policy (core/eta-clock). Null for an older snapshot (read
@@ -101,20 +142,11 @@ export class NtpcEstimateHistory {
    */
   ingest(clock: number, rows: () => Iterable<EtaRow>, onSnapshot?: (stats: NtpcIngestStats) => void): NtpcEtaSnapshot | null {
     if (clock < this.lastClock) return null;
-    const estimates = new Map<string, NtpcEstimate>(),
-      conflicts = new Set<string>();
     const last = this.snapshot?.estimates;
-    for (const { key, seconds } of rows()) {
-      if (conflicts.has(key)) continue;
-      const existing = estimates.get(key);
-      if (existing && existing.seconds !== seconds) {
-        estimates.delete(key);
-        conflicts.add(key);
-        continue;
-      }
+    const { estimates, conflicts } = collectEstimates(rows(), (seconds, key) => {
       const held = nearTermClock(seconds, clock, last?.get(key));
-      estimates.set(key, { seconds, sourceUpdatedAt: held, ...(isNearTerm(seconds) ? { expiresAt: nearTermExpiry(seconds, held) } : {}) });
-    }
+      return { seconds, sourceUpdatedAt: held, ...(isNearTerm(seconds) ? { expiresAt: nearTermExpiry(seconds, held) } : {}) };
+    });
 
     if (!estimates.size) return null; // An unusable payload must not reset the previous prediction history.
     if (clock === this.lastClock) return this.snapshot;
@@ -129,7 +161,7 @@ export class NtpcEstimateHistory {
         }
       }
     if (changed) this.snapshot = { sourceUpdatedAt: clock, estimates };
-    onSnapshot?.({ rows: estimates.size, conflicts: conflicts.size, changed });
+    onSnapshot?.({ rows: estimates.size, conflicts, changed });
     return this.snapshot;
   }
 }

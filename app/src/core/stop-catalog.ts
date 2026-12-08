@@ -1,5 +1,5 @@
 // The stop catalog a native map renderer ships with: every boarding side in the city, as the app groups them into places. The renderer
-// draws the city's stops from it, so the page sends only the few sides whose look depends on what is open (renderer contract §17, #270).
+// draws the city's stops from it, so the page sends only the few sides whose look depends on what is open (renderer contract §17).
 // Pure: built from a StaticIndex by scripts/build-stop-catalog.mjs (and build-seed.mjs) into the iOS app bundle.
 import { groupPlaces } from './group';
 import type { Place, StaticIndex } from './types';

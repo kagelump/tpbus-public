@@ -29,7 +29,7 @@ describe('source clock and visible refresh states (issue #7)', () => {
   });
 });
 
-describe('data failure wording (#35)', () => {
+describe('data failure wording', () => {
   it('a result where one city failed is "partial", never 已更新, in both languages', () => {
     const now = t0 + 60_000;
     expect(refreshStatusText({ phase: 'partial' }, now, '10:58:25')).toBe('部分來源更新失敗 · 資料時間 10:58:25');
@@ -45,7 +45,7 @@ describe('data failure wording (#35)', () => {
     );
     expect(refreshStatusText({ phase: 'error', retryAt: now - 1 }, now, null)).toBe('更新失敗，將自動重試');
   });
-  it('shared failure helpers (#265): fetch age of the kept rows and the retry countdown, in both languages', () => {
+  it('shared failure helpers: fetch age of the kept rows and the retry countdown, in both languages', () => {
     const now = t0 + 60_000;
     expect(failedFetchAgeText(now - 12_400, now)).toBe('更新失敗，顯示 12 秒前取得的資料');
     expect(failedFetchAgeText(now - 12_400, now, 'en')).toBe('Update failed; showing data fetched 12 seconds ago');
@@ -56,7 +56,7 @@ describe('data failure wording (#35)', () => {
   });
 });
 
-describe('single freshness line (#38)', () => {
+describe('single freshness line', () => {
   it('routine phases are a short suffix that never repeats the clock', () => {
     expect(refreshInlineText({ phase: 'ok' })).toBe('已更新');
     expect(refreshInlineText({ phase: 'unchanged' })).toBe('來源時間未更新');

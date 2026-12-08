@@ -1,4 +1,4 @@
-// Which location fixes to believe, and the last-known fix kept between launches (#118). Pure; times are epoch ms.
+// Which location fixes to believe, and the last-known fix kept between launches. Pure; times are epoch ms.
 //
 // A fix carries `takenAt`: when the device measured it (a cached or OS-cached fix is older than its delivery). Every age here is
 // measured from takenAt, so reading a cached fix never makes it look fresher.

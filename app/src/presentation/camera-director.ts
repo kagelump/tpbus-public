@@ -1,14 +1,18 @@
-// The camera director (step 3.5b): the one place main.ts's own camera moves go through. A move is a `CameraIntent` that names the axes it
-// owns; the director keeps only those (the axes an intent does not own are left as the camera has them, not filled from a snapshot), owns
-// supersession, and hands one `CameraMove` to the map host's port (`CameraHostPort`): `ui/gl-camera-port.ts` over MapLibre,
-// `NativeMapHost` over its camera driver. Pure: no DOM, no map SDK.
+// The camera director (steps 3.5b–3.5d): the one place the app's own camera moves go through, `main.ts`'s and the route and stop
+// screens', and the one switch for whether the map takes gestures (`interactive`, step 3.5d). A move is a `CameraIntent` that names the
+// axes it owns; the director keeps only those (the axes an intent does not own are left as the camera has them, not filled from a
+// snapshot), owns supersession, and hands one `CameraMove` to the map host's port (`CameraHostPort`): `ui/gl-camera-port.ts` over
+// MapLibre, `NativeMapHost` over its camera driver, both behind `ui/scene-camera-port.ts`, which hands a scene move (`SceneMove`: the open
+// place's camera) to SceneController. Pure: no DOM, no map SDK.
 //
 // Reduced motion is left to the backends, which already honour it with the requested duration: MapLibre zeroes a non-essential ease, and
 // both native renderers make a command instant under `RenderProfile.motion = 'reduced'`.
 //
 // Transitional (docs/architecture/map-presentation.md#cameradirector-one-writer-of-camera-commands): targets are axes only, with the
 // app's numeric pitch (`Camera`), not the contract's discrete tilt, so a move frames exactly as the direct call it replaced. The sheet's
-// frames (SceneController), the route screen's eases, Smart Follow, the sticky axes and interactivity are not intents yet (3.5c–3.5f).
+// per-frame scrub (SceneController's `apply`) and the sticky axes (3.5e) are not intents yet, nor is GL JS's Smart Follow
+// (`smartRideCamera`, deleted in 3.6); the ride's gesture policy (zoom about the bus, no rotation: features/follow) is still set on the
+// map by the follow view (3.5e).
 import type { Camera } from '../core/scene';
 import type { CameraAxis, CameraOutcome } from '../renderer-api';
 
@@ -17,8 +21,42 @@ export type { CameraAxis, CameraOutcome };
 /** Every axis: an intent that places the whole camera (a stop opened off screen, ◎, the launch view). `tilt` is the pitch. */
 export const EVERY_AXIS: readonly CameraAxis[] = ['center', 'zoom', 'bearing', 'tilt'];
 
-/** Who asked for a move (diagnostics and tests; the hosts send every move as the selection's, as before). */
-export type CameraIntentSource = 'selection' | 'reveal' | 'recenter' | 'launch' | 'heading' | 'compass';
+/**
+ * Who asked for a move (diagnostics and tests; the hosts send every move as the selection's, as before). `route`: a route fit (entry,
+ * refit, the whole route); `arrival`: the selected stop's approaching buses; `restore`: the route camera reasserted over a late stop
+ * camera; `layout`: a resize re-aiming the stop view.
+ */
+export type CameraIntentSource =
+  'selection' | 'reveal' | 'recenter' | 'launch' | 'heading' | 'compass' | 'route' | 'arrival' | 'restore' | 'layout';
+
+/**
+ * A move of the open place's scene camera rather than the map's: `ui/scene-camera-port.ts` hands it to SceneController, the animator that
+ * keeps `ctl.stop`/`ctl.free` true and frames them in the sheet's band, on both hosts (GL JS: its per-frame tween; native: one
+ * `animateCamera` command). A scene move owns every axis.
+ * - `fit`: a route fit (entry, refit, arrival, ◎ on a route, the selected stop, a reassert): the stop and the free (peek) camera both, so
+ *   every detent shows it. `from`: where GL's tween starts (native animates from where the camera is). A ride owning the camera ignores it
+ *   (`rejected`).
+ * - `anchor`: the stop view's camera alone (a side or tab, a resize). It tweens even while the sheet moves.
+ * - `open`: a place opened: the sheet rises into the stop view at the target in one settle of the ease's duration (an ease only). `free`
+ *   seeds the peek camera; by default the camera the map shows, when that is the plain map's.
+ *
+ * A scene move's target is passed on as given, as the controller's calls took it before (an owned axis must be there, but a non-finite
+ * value is not refused), so an opening always opens. An exception from the controller reaches the caller, as before.
+ */
+export type SceneMove = { kind: 'fit'; from: Camera } | { kind: 'anchor' } | { kind: 'open'; free?: Camera };
+
+/** How long a place takes to open (the sheet's settle into the stop view) and a stop anchor's tween, by default. */
+export const SCENE_OPEN_MS = 520;
+export const SCENE_ANCHOR_MS = 320;
+
+/**
+ * What `stop` ends. `map`: the map's own animation (an ease the port started, a gesture's inertia). `gesture`: the same, and a route
+ * gesture with it, as the app's own: its `moveend` never reads as the person's pan (a direction switch, ◎ or the recenter button ending
+ * the inertia of a fling). `scene`: the scene's camera transition, not the map's own motion. On GL JS that is a scene fit's tween only
+ * (an anchor's tween runs on); on native it is whichever scene transition is running (a fit, an anchor, an opening's or a settle's
+ * camera), the one native command they share. Both as `cancelCameraAnimation` always did.
+ */
+export type CameraStopScope = 'map' | 'gesture' | 'scene';
 
 export type CameraIntent = {
   source: CameraIntentSource;
@@ -31,6 +69,8 @@ export type CameraIntent = {
    * hands its camera to the person, as a pan does. Every other move is the app's own and never reads as a gesture.
    */
   byUser?: boolean;
+  /** The open place's scene camera, not the map's (see `SceneMove`). */
+  scene?: SceneMove;
 } & (
   | { animation: 'instant' }
   | {
@@ -52,6 +92,7 @@ export interface CameraMove {
   easing?: 'linear';
   chain?: string;
   byUser: boolean;
+  scene?: SceneMove;
 }
 
 /** What a map host gives the director. Both hosts implement it: ui/gl-camera-port.ts (MapLibre) and NativeMapHost (its CameraDriver). */
@@ -61,22 +102,63 @@ export interface CameraHostPort {
    * later one replaced (a chain link carried on, a waiting target dropped): the director has already settled it as superseded.
    */
   moveCamera(move: CameraMove): Promise<CameraOutcome>;
-  /** End any camera animation where it is. */
-  stopCamera(): void;
+  /** End a camera animation where it is: the map's (by default), with a route gesture (`gesture`), or a scene fit's (`scene`). */
+  stopCamera(scope?: CameraStopScope): void;
+  /**
+   * Whether the map takes gestures (pan, zoom, rotate, double-tap zoom; tilt while browsing): the host's interaction policy. GL JS:
+   * MapAdapter's handlers (`setInteractive`); native: the policy's `pan`/`zoom`/`rotate`/`pitch`/`doubleTapZoom` (`updateInteraction`).
+   */
+  setInteractive(on: boolean): void;
+}
+
+/** A scene fit (`SceneMove` `fit`): the open place's stop and peek cameras from `from` to `to` over `ms` (0: at once). */
+export function sceneFit(source: CameraIntentSource, from: Camera, to: Camera, ms: number): CameraIntent {
+  return {
+    source,
+    owns: EVERY_AXIS,
+    target: to,
+    scene: { kind: 'fit', from },
+    ...(ms > 0 ? { animation: 'ease' as const, durationMs: ms } : { animation: 'instant' as const }),
+  };
+}
+/** A scene anchor (`SceneMove` `anchor`): the stop view's camera to `to` over `ms` (0: at once). */
+export function sceneAnchor(source: CameraIntentSource, to: Camera, ms = SCENE_ANCHOR_MS): CameraIntent {
+  return {
+    source,
+    owns: EVERY_AXIS,
+    target: to,
+    scene: { kind: 'anchor' },
+    ...(ms > 0 ? { animation: 'ease' as const, durationMs: ms } : { animation: 'instant' as const }),
+  };
+}
+
+/** A scene opening (`SceneMove` `open`): the place opens at `target` in a settle of `ms`; `free` seeds the peek camera. */
+export function sceneOpen(source: CameraIntentSource, target: Camera, free?: Camera, ms = SCENE_OPEN_MS): CameraIntent {
+  return {
+    source,
+    owns: EVERY_AXIS,
+    target,
+    scene: free ? { kind: 'open', free } : { kind: 'open' },
+    animation: 'ease',
+    durationMs: ms,
+  };
 }
 
 const AXIS_KEYS: Record<CameraAxis, keyof Camera> = { center: 'center', zoom: 'zoom', bearing: 'bearing', tilt: 'pitch' };
 
-/** The owned axes of `target`, or null when an owned axis has no value. */
-export function ownedTarget(owns: readonly CameraAxis[], target: Partial<Camera>): Partial<Camera> | null {
+/**
+ * The owned axes of `target` (the centre copied), or null when an owned axis has no value. `finite` (map moves): a non-finite value counts
+ * as none too.
+ */
+export function ownedTarget(owns: readonly CameraAxis[], target: Partial<Camera>, finite = true): Partial<Camera> | null {
   const out: Partial<Camera> = {};
   for (const axis of owns) {
     const key = AXIS_KEYS[axis];
     const v = target[key];
-    if (v === undefined || (typeof v === 'number' && !Number.isFinite(v))) return null;
+    if (v === undefined || (finite && typeof v === 'number' && !Number.isFinite(v))) return null;
     if (key === 'center') {
       const c = v as Camera['center'];
-      if (!Number.isFinite(c[0]) || !Number.isFinite(c[1])) return null;
+      if (finite && (!Number.isFinite(c[0]) || !Number.isFinite(c[1]))) return null;
       out.center = [c[0], c[1]];
     } else out[key as 'zoom' | 'pitch' | 'bearing'] = v as number;
   }
@@ -86,22 +168,40 @@ export function ownedTarget(owns: readonly CameraAxis[], target: Partial<Camera>
 export interface CameraDirectorDeps {
   /** The map host's port, or null before there is one (the request is rejected). */
   port(): CameraHostPort | null;
+  /** A request that went wrong: a rejected scene move, or a map move the port threw on (the app's console). */
+  log?(message: string, data?: unknown): void;
 }
 
 export class CameraDirector {
-  /** The latest request still waiting for its outcome: a newer request supersedes it, `stop` interrupts it. */
-  private pending: { settle: (o: CameraOutcome) => void } | null = null;
+  /**
+   * The latest request still waiting for its outcome: a newer request supersedes it (bookkeeping only: the move it replaced is not
+   * stopped, as before the director: a map ease such as the compass on a route runs over a scene fit's GL tween, whose next frame jumps
+   * the map back onto the fit), and a `stop` of its scope interrupts it (`stoppedBy`: a map move by `map` or `gesture`, a scene fit by
+   * `scene`; an anchor or an opening by none, though on native `stop('scene')` ends an anchor's command, and the port then resolves it
+   * `interrupted` itself).
+   */
+  private pending: { settle: (o: CameraOutcome) => void; stoppedBy: readonly CameraStopScope[] } | null = null;
 
   constructor(private readonly d: CameraDirectorDeps) {}
 
   /**
    * Move the camera. Resolves once: with the port's outcome, or `superseded` when a newer request came first (a chained ease carries on
-   * from it), `interrupted` when `stop` came first, `rejected` with no port or an owned axis without a value. Never rejects.
+   * from it), `interrupted` when `stop` came first, `rejected` with no port, an owned axis without a value (a map move: or not finite), a
+   * scene move that does not own every axis, or an instant `open` (logged). Never rejects. A map move the port throws on resolves
+   * `rejected` (logged); a scene move's exception is thrown to the caller, as the controller's calls threw before.
    */
   request(intent: CameraIntent): Promise<CameraOutcome> {
     const port = this.d.port();
-    const target = ownedTarget(intent.owns, intent.target);
-    if (!port || !target || !intent.owns.length) return Promise.resolve('rejected');
+    const scene = intent.scene;
+    const target = ownedTarget(intent.owns, intent.target, !scene);
+    const rejected = (why: string) => {
+      if (scene) this.d.log?.(`[tpbus] camera: scene ${scene.kind} rejected: ${why}`, intent);
+      return Promise.resolve<CameraOutcome>('rejected');
+    };
+    if (!port) return rejected('no camera port');
+    if (!target || !intent.owns.length) return rejected('an owned axis has no value');
+    if (scene && EVERY_AXIS.some(a => !intent.owns.includes(a))) return rejected('a scene move owns every axis');
+    if (scene?.kind === 'open' && intent.animation === 'instant') return rejected('an opening is an ease');
     const durationMs = intent.animation === 'instant' ? null : Math.max(0, intent.durationMs);
     const move: CameraMove = {
       source: intent.source,
@@ -110,34 +210,56 @@ export class CameraDirector {
       byUser: intent.byUser === true,
       ...(intent.animation === 'ease' && intent.easing ? { easing: intent.easing } : {}),
       ...(intent.animation === 'ease' && intent.chain ? { chain: intent.chain } : {}),
+      ...(scene ? { scene } : {}),
     };
+    const stoppedBy: readonly CameraStopScope[] = !scene ? ['map', 'gesture'] : scene.kind === 'fit' ? ['scene'] : [];
     this.settlePending('superseded');
-    return new Promise<CameraOutcome>(resolve => {
-      let done = false;
-      const entry = {
-        settle: (o: CameraOutcome) => {
-          if (done) return;
-          done = true;
-          if (this.pending === entry) this.pending = null;
-          resolve(o);
-        },
-      };
-      this.pending = entry;
-      let ended: Promise<CameraOutcome>;
-      try {
-        ended = port.moveCamera(move);
-      } catch {
-        entry.settle('rejected');
-        return;
-      }
-      ended.then(entry.settle, () => entry.settle('rejected'));
-    });
+    let resolve!: (o: CameraOutcome) => void;
+    const outcome = new Promise<CameraOutcome>(r => (resolve = r));
+    let done = false;
+    const entry = {
+      stoppedBy,
+      settle: (o: CameraOutcome) => {
+        if (done) return;
+        done = true;
+        if (this.pending === entry) this.pending = null;
+        resolve(o);
+      },
+    };
+    this.pending = entry;
+    // Outside the promise, so a scene move's exception reaches the caller.
+    let ended: Promise<CameraOutcome>;
+    try {
+      ended = port.moveCamera(move);
+    } catch (e) {
+      entry.settle('rejected');
+      if (scene) throw e;
+      this.d.log?.(`[tpbus] camera: ${move.source} move failed`, e);
+      return outcome;
+    }
+    ended.then(entry.settle, () => entry.settle('rejected'));
+    return outcome;
   }
 
-  /** End any camera animation where it is (Back cancelling a route ease, the route screen closing). */
-  stop(): void {
-    this.settlePending('interrupted');
-    this.d.port()?.stopCamera();
+  /**
+   * End a camera animation where it is (`CameraStopScope`): the map's (Back cancelling a route ease, the route screen closing), with a
+   * route gesture's inertia (`gesture`), or a scene fit's tween (`scene`: leaving the route, a route sync cancelling its camera). A pending
+   * request of that scope resolves `interrupted`.
+   */
+  stop(scope: CameraStopScope = 'map'): void {
+    if (this.pending?.stoppedBy.includes(scope)) this.settlePending('interrupted');
+    this.d.port()?.stopCamera(scope);
+  }
+
+  /**
+   * Whether the map takes gestures (step 3.5d): on wherever the person may move the map (the plain map, a stop's settled peek or full
+   * detent, the route screen), off while the stop sheet is between detents. Passed to the port every time, not remembered here: the GL
+   * host skips a call that changes nothing, the native host re-sends its interaction policy on every call, and SceneController's
+   * threshold is what keeps the calls to one per crossing, not one per frame. With no port it does nothing. Not a camera move: no request
+   * is superseded or stopped.
+   */
+  interactive(on: boolean): void {
+    this.d.port()?.setInteractive(on);
   }
 
   private settlePending(o: CameraOutcome) {
