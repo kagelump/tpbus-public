@@ -54,8 +54,9 @@ const ctx = await b.newContext({
 const page = await ctx.newPage();
 const errs = [];
 page.on('pageerror', e => errs.push('pageerror ' + e));
+// A replay keeps the live base map (unlike `?fixture`), and this flow resolves no other host: the map's failed downloads are expected.
 page.on('console', m => {
-  if (m.type() === 'error' && !/404|Failed to load resource|ERR_NAME_NOT_RESOLVED/.test(m.text())) errs.push(m.text());
+  if (m.type() === 'error' && !/404|Failed to load resource|ERR_NAME_NOT_RESOLVED|\[tpbus\] map error/.test(m.text())) errs.push(m.text());
 });
 const feedHosts = [];
 ctx.on('request', r => {
