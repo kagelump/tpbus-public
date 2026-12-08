@@ -162,6 +162,26 @@ async function drive(city: ScaleCity, caps: { stopCatalog: boolean; routeShapes:
   });
   await step('stop close (after route)', close);
 
+  // A ride on the longest route (the ride-ahead resend of §19's baseline): the route lines hide, then the ride-ahead line is redrawn
+  // every `aheadStepM` of progress. Each redraw resends the route's stops and callouts unchanged. Ends with the route closed, as before.
+  const longest = city.routes.reduce((a, b) => (b.stops.length > a.stops.length ? b : a));
+  const rideLine = (from: number) => longest.points.slice(from, from + 12).map(p => [p[0], p[1]] as const);
+  await step('ride route open (longest)', () => {
+    host.setRouteMode(true);
+    host.setRoute(city.routeInput(longest, 0));
+  });
+  await step('ride start', () => {
+    host.hideLayers(['rt-line']);
+    host.setRideAhead(rideLine(0));
+  });
+  await step('ride-ahead step', () => host.setRideAhead(rideLine(1)));
+  await step('ride end', () => {
+    host.setRideAhead(null);
+    host.hideLayers(['rt-line'], false);
+    host.setRoute(null);
+    host.setRouteMode(false);
+  });
+
   const now = 1_800_000_000_000;
   const fleet = (t: number): VehicleTrack[] =>
     city.routes.slice(0, 40).flatMap((r, i) => {
@@ -358,11 +378,25 @@ describe('renderer bridge at production scale', () => {
       expect(missing).toEqual([]);
     });
 
+    // Deferred by step 3.8 (decided 2026-12-09: no protocol change now). What fails this on the stop actions is only the empty
+    // `routes: []` resent as `[]`, which both native renderers compare as equal and skip writing (0 bytes of source work). Measured in
+    // bytes, only a route open or close, a ride and the route view's next-bus line carry unchanged parts: those are held by the
+    // 'ride-ahead step' ceiling below. Reopen the split (§19 C1-C3) on the thresholds in the migration plan's 3.8 row.
     // Baseline: every stop open, switch and close resends the empty `routes`; a route open or close resends the same highlights. Needs the
     // per-part context of contract §19 C1–C3 (pending ratification): the v1 wire replaces the context whole.
     it.fails('#272: sends no channel the renderer already holds (dirty channels, not the whole context)', () => {
       const same = measured(ACTIONS).filter(x => x.unchangedEmissions > 0);
       expect(same.map(x => [x.label, x.unchangedEmissions])).toEqual([]);
+    });
+
+    // Step 3.8's byte ceiling (the wire stays whole, §19's split deferred): a ride-ahead step resends the route's stops and callouts
+    // unchanged, about 17.9 KiB on the longest fixture route today, every ~6-9 s. 24 KiB is a margin above that, so a
+    // regression (a new unchanged part, a fatter occurrence) trips it; the reopen line is about 30 KiB every 10 s.
+    it('step 3.8: a ride-ahead step resends at most 24 KiB of unchanged context parts, on the longest route', () => {
+      const step = native.m['ride-ahead step']!;
+      expect(step.contextCommits).toBe(1);
+      expect(step.unchangedBytes).toBeGreaterThan(0);
+      expect(step.unchangedBytes).toBeLessThanOrEqual(24 * KIB);
     });
 
     // Met (was two walks of every place in the city per stop open, one per side switch or close): the host indexes the places
