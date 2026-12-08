@@ -1,12 +1,11 @@
 // DataCore (data/data-core.ts) in the same thread, step 4.3: the page's DataClient over an InProcessWorker on fake ports (VirtualClock,
 // MemoryKv, MemoryLog) and in-memory feeds. No `self`, no fake IndexedDB, no stubbed fetch or timers (only the page's `location`, which
 // DataClient resolves the seed URL against): each test builds a fresh core.
-// The worker shim's own lifecycle (cache → seed → live, refresh outcomes) stays covered through the real message handler elsewhere.
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StaticIndex } from '../src/core/types';
 import { DataClient } from '../src/data/client';
-import { REFRESH_REJECTION_KEY, TTL_MS } from '../src/data/cache';
+import { REFRESH_REJECTED_MS, REFRESH_REJECTION_KEY, REFRESH_TIMEOUT_MS, TTL_MS } from '../src/data/cache';
 import { InProcessWorker } from '../src/data/in-process-worker';
 import { sourceIndex, type StaticTables } from '../src/data/static-index';
 import { createTransitFeeds, type TransitFeeds } from '../src/data/transit-feeds';
@@ -173,5 +172,58 @@ describe('DataCore through DataClient, in process', () => {
     expect(s.live.n.static).toBe(0);
     s.client.prefetch(['tpe:L1']);
     expect(s.worker.requests).toHaveLength(1); // init's only: nothing is posted to a dead worker
+  });
+  it('a refresh that fails validation is rejected: the index is kept, the rejection persisted and the next try waits six hours', async () => {
+    const s = setup({ seed: { ...sourceIndex('tpe', tables()), builtAt: Date.UTC(2026, 10, 1) } });
+    const tpe = s.live.feeds.get('tpe')!;
+    const small = { loc: fx('GetStopLocation'), stop: fx('GetStop'), route: fx('GetRoute') } as StaticTables; // under 5000 visits
+    (tpe.static as { fetch: unknown }).fetch = async () => {
+      s.live.n.static++;
+      return { source: 'tpe', body: small, receivedAt: s.clock.now() };
+    };
+    await s.client.init(false);
+    await s.clock.advanceAsync(0);
+    await settle();
+    expect(s.client.refreshProblem).toMatchObject({ kind: 'rejected' });
+    expect(s.indexes).toEqual([]);
+    expect(await s.kv.get(REFRESH_REJECTION_KEY)).toMatchObject({ indexBuiltAt: Date.UTC(2026, 10, 1) });
+    await s.clock.advanceAsync(REFRESH_REJECTED_MS - 1000);
+    expect(s.live.n.static).toBe(1);
+    await s.clock.advanceAsync(1000);
+    expect(s.live.n.static).toBe(2);
+  });
+
+  it('a refresh download that never finishes is abandoned on the clock, and retried', async () => {
+    const s = setup({ seed: { ...sourceIndex('tpe', tables()), builtAt: Date.UTC(2026, 10, 1) } });
+    const tpe = s.live.feeds.get('tpe')!;
+    (tpe.static as { fetch: unknown }).fetch = (signal?: AbortSignal) => {
+      s.live.n.static++;
+      return new Promise((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason)));
+    };
+    await s.client.init(false);
+    await s.clock.advanceAsync(REFRESH_TIMEOUT_MS - 1);
+    expect(s.client.refreshProblem).toBeNull();
+    await s.clock.advanceAsync(1);
+    await settle();
+    expect(s.client.refreshProblem).toMatchObject({ kind: 'failed' });
+    await s.clock.advanceAsync(60_000);
+    expect(s.live.n.static).toBe(2);
+  });
+
+  it('a core terminated during a refresh writes and tells nothing when the download lands', async () => {
+    const s = setup({ seed: { ...sourceIndex('tpe', tables()), builtAt: Date.UTC(2026, 10, 1) } });
+    const tpe = s.live.feeds.get('tpe')!,
+      real = tpe.static.fetch;
+    let land: () => void = () => {};
+    (tpe.static as { fetch: typeof real }).fetch = signal => new Promise(r => (land = () => r(real(signal))));
+    await s.client.init(false);
+    await settle();
+    s.worker.terminate();
+    land();
+    await settle();
+    await settle();
+    expect(s.kv.data.size).toBe(0);
+    expect(s.indexes).toEqual([]);
+    expect(s.clock.pending()).toBe(0);
   });
 });

@@ -52,7 +52,11 @@ export interface DataCoreDeps {
   fixtureFeeds?: (seedUrl: string) => TransitFeeds;
   /** The bundled seed, raw (default: download `seedUrl`, then without ".gz"). Rejects when it cannot be read. */
   seed?: (seedUrl: string) => Promise<StaticIndex | null | undefined>;
+  /** `?fixture=long`'s index (default: `fixtures/long-route-index.json` next to the seed). */
+  longFixture?: (seedUrl: string) => Promise<StaticIndex>;
 }
+const downloadLongFixture = async (seedUrl: string) =>
+  (await (await fetch(new URL('fixtures/long-route-index.json', seedUrl))).json()) as StaticIndex;
 
 /** Android's asset merger inflates *.gz files and drops the suffix, and Capacitor answers the missing .gz path with index.html; fetchJsonGz
  *  accepts plain JSON, so retry without ".gz". */
@@ -95,7 +99,7 @@ export class DataCore {
     const { clock, kv, log } = this.deps;
     if (m.fixture === 'long') {
       // Scoped #45 fixture: a minimal static index with one >25 km route, never a fabricated live route.
-      const idx = (await (await fetch(new URL('fixtures/long-route-index.json', m.seedUrl))).json()) as StaticIndex;
+      const idx = await (this.deps.longFixture ?? downloadLongFixture)(m.seedUrl);
       this.index = idx;
       return { index: idx, source: 'fixture:long' };
     }
@@ -174,8 +178,14 @@ export class DataCore {
     this.refreshTimer = undefined;
     const t = log.mark();
     log.line('refresh start');
+    // A download that never finishes is abandoned (on the scheduler, so a virtual clock times it out too).
+    const timeout = new AbortController(),
+      cancelTimeout = this.deps.scheduler.after(REFRESH_TIMEOUT_MS, () =>
+        timeout.abort(new DOMException('The refresh timed out.', 'TimeoutError')),
+      );
     try {
-      const next = await this.provider.loadStatic(AbortSignal.timeout(REFRESH_TIMEOUT_MS));
+      const next = await this.provider.loadStatic(timeout.signal);
+      if (this.disposed) return; // a dead core writes and tells nothing
       const outcome = refreshOutcome(next, this.index);
       if (outcome.kind === 'retry') throw new Error(outcome.reason); // e.g. the New Taipei proxy was down: retry soon, keep the index
       this.refreshRejected = outcome.kind === 'reject';
@@ -201,6 +211,7 @@ export class DataCore {
       this.refreshRejected = false;
       this.emit({ event: 'refresh-failed', reason: String(e) });
     } finally {
+      cancelTimeout();
       this.refreshing = false;
       this.scheduleRefresh();
     }
@@ -227,15 +238,14 @@ export class DataCore {
   /** Arrivals for these boarding sides (one route direction with `scope`), with the downloads' metadata. Needs init. */
   async arrivals(locationIds: string[], scope?: ArrivalScope): Promise<ArrivalsResult> {
     const { log } = this.deps;
-    const { provider } = this,
-      index = this.index!;
     const tg = log.mark(),
-      got = provider instanceof TaipeiProvider ? await provider.getFeed(index, locationIds, scope) : await this.gate.get(),
+      got = this.provider instanceof TaipeiProvider ? await this.provider.getFeed(this.index!, locationIds, scope) : await this.gate.get(),
       { feed, fetchedAt, fromReuse } = got;
     log.line('arrivals gate', tg, { reuse: fromReuse });
     // fetchedAt is when the bytes were downloaded, not when this caller asked: a reused feed must not look newly fetched.
+    // The index is read again: a refresh that landed during the download is the one the rows are matched against.
     const tp = log.mark(),
-      res = provider.arrivalsFrom(index, locationIds, feed, scope);
+      res = this.provider.arrivalsFrom(this.index!, locationIds, feed, scope);
     log.line('arrivalsFrom (parse+match)', tp, { arrivals: res.arrivals.length });
     const failed = failedSources(got);
     return {
