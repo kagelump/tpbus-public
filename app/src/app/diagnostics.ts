@@ -51,7 +51,7 @@ export interface FollowSuspendDiag {
 }
 
 /** The paint the GL JS map last applied from the scene's channels, and the layers it paints them on, so a flow can compare what each frame
- *  draws with the channel the app set (scene-paint-clock). A value not applied yet is negative. GL JS backends only. */
+ *  draws with the channel the app set (scene-paint-clock). A value not applied yet (a style rebuild) is NaN. GL JS backends only. */
 export interface ScenePaintDiag {
   /** The stop view's stylized blend (0: the plain map, 1: the stop view). */
   stylized: number;
