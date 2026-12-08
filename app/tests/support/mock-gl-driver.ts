@@ -18,10 +18,13 @@ export function createMockGlDriver(initial: CameraAxes) {
   let gestureCbs: { onStart: (axes: CameraAxis[], cam: CameraAxes) => void; onEnd: (axes: CameraAxis[], cam: CameraAxes) => void } | null =
     null;
   let frameCb: (() => void) | null = null;
+  let fleetFrameCb: (() => void) | null = null;
   let usableCb: (() => void) | null = null;
   let tapCb: ((pt: { x: number; y: number }, coord: [number, number], hits: HitTarget[]) => void) | null = null;
   /** Each scene part handed over, in order. */
   const draws: [part: 'context' | 'viewport' | 'location' | 'basemap' | 'profile', value: unknown][] = [];
+  /** Where the driver's own fleet drawing has each vehicle (the GL bus layer's positions, for watches on vehicles with no track). */
+  const vehicles = new Map<string, readonly [number, number]>();
 
   const driver: GlMapDriver = {
     getCamera: () => ({ ...camera, center: [camera.center[0], camera.center[1]] }),
@@ -77,6 +80,13 @@ export function createMockGlDriver(initial: CameraAxes) {
         north = -x * Math.sin(b) + y * Math.cos(b);
       return [camera.center[0] + (east * mPerPt()) / (111_320 * cosLat()), camera.center[1] + (north * mPerPt()) / 111_320];
     },
+    vehiclePosition: id => vehicles.get(id) ?? null,
+    onFleetFrame: cb => {
+      fleetFrameCb = cb;
+      return () => {
+        fleetFrameCb = null;
+      };
+    },
     dispose: () => {},
   };
 
@@ -85,6 +95,11 @@ export function createMockGlDriver(initial: CameraAxes) {
     draws,
     /** The contexts handed over, in order. */
     contexts: () => draws.filter(d => d[0] === 'context').map(d => d[1]),
+    vehicles,
+    /** One map frame (MapLibre's render event). */
+    frame: () => frameCb?.(),
+    /** One frame of the driver's own bus drawing (no map frame). */
+    fleetFrame: () => fleetFrameCb?.(),
     markUsable: () => usableCb?.(),
     emitTap: (coord: [number, number], hits: HitTarget[]) => tapCb?.({ x: 100, y: 100 }, coord, hits),
     simulateGesture: (axes: readonly CameraAxis[], next: Partial<CameraAxes>) => {

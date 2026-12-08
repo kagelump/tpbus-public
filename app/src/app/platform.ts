@@ -1,16 +1,18 @@
 // The map backend, chosen and built here only (step 3.6c; was renderers/map-kind.ts and renderers/native-availability.ts):
 //  - `native`: the installed TPBusRenderer (iOS; Android only in builds with VITE_ANDROID_NATIVE_RENDERER=1) behind RendererMapHost,
 //    with no maplibre-gl loaded;
-//  - `gl`: GlJsRenderer over MapLibre (backends/gl-js/gl-map-driver.ts) behind the same host, the backend the GL JS cutover moves web
-//    and Android to. It draws the scene with the GL drawing MapAdapter uses (backends/gl-js/gl-scene.ts, step 3.6b), and keeps that
-//    drawing's bus and signal layers as its own until the fleet and signals move to the contract's tracks;
-//  - `gl-legacy`: MapAdapter, the GL JS map web, Android and the browser flows run today, until step 3.7 deletes it.
-// The default is what ran before the flag: native where a native renderer is installed, else gl-legacy. `?map=`, then the Debug tab's
-// choice (local storage), then VITE_MAP_BACKEND pick another; a perf build forcing GL (VITE_PERF_MAP) and a page reloaded after the native
-// renderer failed run gl-legacy. `native` asked for where none is installed runs the default.
+//  - `gl`: GlJsRenderer over MapLibre (backends/gl-js/gl-map-driver.ts) behind the same host: web and Android since step 3.6d. It draws
+//    the scene with the GL drawing MapAdapter uses (backends/gl-js/gl-scene.ts, step 3.6b), and keeps that drawing's bus and signal
+//    layers as its own (owner decision 2026-12-08);
+//  - `gl-legacy`: MapAdapter, the GL JS map before step 3.6d, kept behind the flag for browsing until step 3.7 deletes it. Degraded: the
+//    follow view's camera holds still on it (GL Smart Follow was deleted in 3.6d; the ride fits its legs through the renderer host).
+// The default: native where a native renderer is installed, else gl (also on a page reloaded after the native renderer failed). `?map=`,
+// then the Debug tab's choice (local storage), then VITE_MAP_BACKEND pick another; a perf build forcing GL JS (VITE_PERF_MAP: perf-ios,
+// and ui/perf-nomap, which need MapAdapter) runs gl-legacy. `native` asked for where none is installed runs the default.
 import { Capacitor } from '@capacitor/core';
 import type { Camera } from '../core/scene';
 import type { Place } from '../core/types';
+import type { VehicleKey } from '../core/prediction/types';
 import type { ViewThemes } from '../core/theme';
 import { realNow } from '../perf-clock';
 import { perfFlag } from '../perf';
@@ -20,7 +22,7 @@ import { NativeIOSRenderer } from '../renderers/native-ios-renderer';
 import { GlJsRenderer } from '../renderers/gl-js-renderer';
 import { effectiveLabelsAvoidBusPaths, onNativeExperimentsChange } from '../renderers/native-experiments';
 import { MapAdapter } from '../backends/gl-js/map-adapter';
-import { installTileRetry, prepareBaseMap } from '../backends/gl-js/base-map';
+import { LAUNCH_TILE_CAP_MS, installTileRetry, prepareBaseMap } from '../backends/gl-js/base-map';
 import { MapLibreDriver, createGlMap } from '../backends/gl-js/gl-map-driver';
 import { GlScene, blankImageResolver } from '../backends/gl-js/gl-scene';
 import { GlSceneFeed } from '../backends/gl-js/gl-scene-feed';
@@ -56,7 +58,7 @@ const asKind = (v: string | null | undefined): MapKind | null => (MAP_KINDS as r
 
 export function chooseMapKind(i: MapKindInputs): { kind: MapKind; source: MapKindSource } {
   if (i.perfMap === 'gl' || i.perfMap === 'none') return { kind: 'gl-legacy', source: 'perf' };
-  const fallback: MapKind = i.nativeAvailable && !i.recovering ? 'native' : 'gl-legacy';
+  const fallback: MapKind = i.nativeAvailable && !i.recovering ? 'native' : 'gl';
   for (const [v, source] of [
     [i.url, 'url'],
     [i.stored, 'storage'],
@@ -207,7 +209,13 @@ export function glMapHost(opts: { offline: boolean }): RendererMapHost {
     // The app's place list as the host last handed it over (at `init`, before the scene exists): the renderer's stop catalog.
     catalog: { places: readonly Place[]; weightOf: (p: Place) => number } | null = null;
   const makeRenderer = async ({ container, start, themes }: { container: string; start: Camera; themes: ViewThemes }) => {
-    const { gl, style } = await prepareBaseMap({ offline: opts.offline, container, start, themes });
+    // Kept-tile upkeep (a newer release's copy, a last-used time) waits until the base source settles, or LAUNCH_TILE_CAP_MS, as MapAdapter's
+    // launch did: it never competes with the launch's own tile loads.
+    let finishLaunch!: () => void;
+    const quiet = new Promise<void>(resolve => (finishLaunch = resolve));
+    const launchCap = setTimeout(finishLaunch, LAUNCH_TILE_CAP_MS);
+    void quiet.then(() => clearTimeout(launchCap));
+    const { gl, style } = await prepareBaseMap({ offline: opts.offline, container, start, themes, quiet });
     const map = await createGlMap(gl, {
       container,
       style,
@@ -215,7 +223,8 @@ export function glMapHost(opts: { offline: boolean }): RendererMapHost {
       onBuilt: m => m.setMissingStyleImageResolver(blankImageResolver(m)),
     });
     installTileRetry(map);
-    driver = new MapLibreDriver(map, styleWritable);
+    const own = (driver = new MapLibreDriver(map, styleWritable));
+    own.onBasemapUsable(finishLaunch);
     scene = new GlScene(map, {
       Marker: gl.Marker,
       style,
@@ -229,6 +238,13 @@ export function glMapHost(opts: { offline: boolean }): RendererMapHost {
       onRouteDropped: () => feed?.routeDropped(),
     });
     feed = new GlSceneFeed(scene, driver);
+    const buses = scene.buses;
+    // the ride's framing watches on the followed bus, where the bus layer draws it (the fleet is not the contract's tracks on GL)
+    own.vehicleAt = id => {
+      const p = buses.displayPosition(id as VehicleKey);
+      return p ? [p.lon, p.lat] : null;
+    };
+    buses.onFrameDrawn = () => own.fleetFrame(); // and their band crossings while the camera rests (the buses move on their canvas)
     scene.buses.onSolidChange = () => host.syncProfile(); // the profile's detail follows the 3D buses setting
     return new GlJsRenderer(driver);
   };
@@ -237,7 +253,7 @@ export function glMapHost(opts: { offline: boolean }): RendererMapHost {
     makeRenderer,
     recovery: GL_RECOVERY,
     glMap: () => driver?.map,
-    overlays: () => (scene ? { buses: scene.buses, signals: scene.signals, labels: scene.labels } : null),
+    overlays: () => (scene ? { buses: scene.buses, signals: scene.signals, labels: scene.labels, stops: scene.stops } : null),
     stopCatalog: (places, weightOf) => {
       catalog = { places, weightOf };
       scene?.stops.setPlaces(places, weightOf);

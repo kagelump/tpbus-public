@@ -59,7 +59,7 @@ export class GlSceneFeed implements SceneSink {
   /** The device's fix or the journey's estimate as the "you" dot, its accuracy ring and, with a heading, its cone. */
   setLocation(l: LocationPresentation): void {
     const at = l.visibility === 'visible' && l.coordinate ? ([l.coordinate[0], l.coordinate[1]] as [number, number]) : null;
-    this.scene.setYou(at, { accuracyM: l.accuracyMetres ?? null });
+    this.scene.setYou(at, { accuracyM: l.accuracyMetres ?? null, stale: !!l.stale });
     this.scene.setHeading(at && l.showHeading && l.headingConeDeg !== undefined ? l.headingConeDeg : null);
   }
 

@@ -1,6 +1,6 @@
 // The low-power follow mode (docs/low-power-ride-design.md): every knob the ride turns down, in one pure profile, so the rules are tested
 // without a map and the normal ride keeps its own values (core/ride.ts, backends/gl-js/bus-layer.ts).
-import { RIDE_MIN_STEP, turn } from './ride';
+import { turn } from './ride';
 
 export interface RideProfile {
   lowPower: boolean;
@@ -11,8 +11,6 @@ export interface RideProfile {
   pitch: number;
   /** Ride step interval (ms) on a coarse pointer (phones) and a fine one (desktop). */
   stepMs: { coarse: number; fine: number };
-  /** A camera step smaller than this is not applied (see `rideCameraMoved`). */
-  minStep: { px: number; turnDeg: number };
   /** Buildings as the style's 3D extrusions, or flat footprints. */
   buildings: '3d' | 'flat';
   /** This direction's buses as 3D models, or as flat footprints on the road. */
@@ -39,10 +37,6 @@ export interface RideProfile {
   flatBuildingAntialias: boolean;
 }
 
-/** How long `MapAdapter.renderNow` holds MapLibre's own follow-up frame by default, the normal ride's hold: longer than a ride step at
- *  30 fps, short enough not to show. */
-export const RENDER_HOLD_MS = 40;
-
 /** MapLibre's own tile LOD (`defaultCalculateTileZoom`), restored when a low-power ride ends. */
 export const MAPLIBRE_TILE_LOD: [number, number] = [9.314, 3];
 
@@ -62,7 +56,6 @@ const SMART: RideProfile = {
   maxOverlayHz: 12,
   pitch: 55,
   stepMs: { coarse: 1000 / 30, fine: 1000 / 60 },
-  minStep: RIDE_MIN_STEP,
   buildings: '3d',
   buses: 'solid',
   tileLod: null,
@@ -81,7 +74,6 @@ const LOW: RideProfile = {
   maxOverlayHz: 8,
   pitch: 0,
   stepMs: { coarse: 1000 / 15, fine: 1000 / 15 },
-  minStep: { px: 1, turnDeg: 0.2 },
   buildings: 'flat',
   buses: 'flat',
   tileLod: null, // MapLibre's tile LOD acts only on a pitched view: top down there is no horizon to thin out

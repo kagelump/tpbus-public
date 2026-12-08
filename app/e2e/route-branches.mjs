@@ -128,6 +128,16 @@ try {
     // GL JS: the dashed links are drawn dashed, and the casing leaves them out
     assert.deepEqual(duplicate.gl.dash, [0.5, 1.6]);
     assert.deepEqual(duplicate.gl.casing, ['!=', ['get', 'branch'], 1]);
+    // and the casing's own lines carry the branch flag (on gl, the renderer contract's `branch`), so no casing is drawn under them
+    const casingBranches = await page.waitForFunction(
+      () => {
+        const b = window.__tpbus.view.gl.querySourceFeatures('route-casing').map(f => f.properties.branch);
+        return b.length && b;
+      },
+      null,
+      { timeout: 10000 },
+    );
+    assert.deepEqual([...new Set(await casingBranches.jsonValue())].sort(), [0, 1], 'the casing source flags the branch stretches');
   }
   console.log('#49 duplicate-sourced rows are tagged and their links are dashed');
   if (duplicate.gl) {
@@ -174,16 +184,19 @@ try {
       const { x, y } = view.project(at);
       if (!view.routeFocusVisible() || !document.elementFromPoint(x, y)?.closest('#map')) return false;
       if (view.gl) {
-        // GL JS: the square is drawn and its tap target is there
-        const square = view.gl.queryRenderedFeatures([x, y], { layers: ['rt-loop'] });
+        // GL JS: the square is drawn and its tap target is there. The renderer contract does not say which marker is a circular route's
+        // shared end, so only MapAdapter (gl-legacy) draws it square; GlJsRenderer draws the terminal's own marker.
+        const square = view.backend === 'gl-legacy' ? view.gl.queryRenderedFeatures([x, y], { layers: ['rt-loop'] }) : null;
         const hit = view.gl.queryRenderedFeatures([x, y], { layers: ['rt-hit'] });
-        if (!square.some(f => f.properties.loc === location) || !hit.some(f => f.properties.loc === location)) return false;
+        if ((square && !square.some(f => f.properties.loc === location)) || !hit.some(f => f.properties.loc === location)) return false;
       }
       return { x, y };
     },
     location,
     { timeout: 10000 },
   );
+  if ((await page.evaluate(() => window.__tpbus.view.backend)) === 'gl')
+    console.log("not-run: the loop's square marker (the renderer contract has no circular route's shared end)");
   const before = await page.evaluate(() => window.__tpbus.view.camera());
   const { x, y } = await point.jsonValue();
   await page.touchscreen.tap(x, y);

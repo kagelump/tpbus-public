@@ -68,6 +68,7 @@ import {
 import type { MapHost } from '../presentation/map-intent';
 import type { CameraHostPort, CameraMove, CameraOutcome } from '../presentation/camera-director';
 import { sameData } from '../core/same-data';
+import { mapFraming } from '../core/framing';
 
 /** What the host drives: a TPBusRenderer with its diagnostics; a native one also keeps its last bridge messages (dev and perf builds). */
 export type HostRenderer = TPBusRenderer & RendererDiagnostics & { bridgeRecords?(): readonly unknown[] };
@@ -89,9 +90,7 @@ export interface LabelsAvoidExperiment {
   onChange(fn: () => void): () => void;
 }
 
-export interface RendererMapHostOptions {
-  /** Which renderer this is: the view hook reports it, and on `gl` the host's `map` is the renderer's MapLibre map (`glMap`). */
-  readonly kind: 'native' | 'gl';
+interface RendererMapHostCommon {
   /** A renderer to start with (tests); otherwise `init` makes one. */
   readonly renderer?: HostRenderer;
   /** Makes the renderer: at `init` (GL builds its map there, in `container`, at `start`), and again for a replacement after a failure. */
@@ -112,13 +111,30 @@ export interface RendererMapHostOptions {
    * built them). GL keeps drawing the buses and signals from the FleetView and the signal bundles until they move to the contract's
    * tracks and signal heads.
    */
-  readonly overlays?: () => { buses: unknown; signals: unknown; labels: unknown } | null;
-  /**
-   * `gl`: the renderer's own stop catalog (contract §17), in the page: the app's place list and label weight, handed over at `init` and
-   * whenever the places change. GlJsRenderer reports `stopCatalog`, so the context carries only the open place's sides.
-   */
-  readonly stopCatalog?: (places: readonly Place[], weightOf: (p: Place) => number) => void;
+  readonly overlays?: () => {
+    buses: unknown;
+    signals: unknown;
+    labels: unknown;
+    /** GL's stop layer: the search and nearby marks (`stops.setContext`) reach it. */
+    stops?: {
+      setContext(ctx: { nearby?: readonly string[] | null; search?: readonly string[] | null }): void;
+      schedule(ms?: number): void;
+    };
+  } | null;
 }
+
+/** Which renderer this is: the view hook reports it, and on `gl` the host's `map` is the renderer's MapLibre map (`glMap`). */
+export type RendererMapHostOptions =
+  | (RendererMapHostCommon & { readonly kind: 'native'; readonly stopCatalog?: undefined })
+  | (RendererMapHostCommon & {
+      readonly kind: 'gl';
+      /**
+       * The renderer's own stop catalog (contract §17), in the page: the app's place list and label weight, handed over at `init` and
+       * whenever the places change. GlJsRenderer reports `stopCatalog`, so the context carries only the open place's sides: a GL host
+       * without it would draw no city stops, so it is required.
+       */
+      readonly stopCatalog: (places: readonly Place[], weightOf: (p: Place) => number) => void;
+    });
 
 export type { RouteMapRenderInput } from '../presentation/context-channels';
 
@@ -189,8 +205,9 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     requestPlace() {},
     setPlaces(_p: readonly Place[], _w?: (p: Place) => number) {},
     setLanguage(_l: Lang) {},
-    setContext(_ctx: { nearby?: readonly string[] | null; search?: readonly string[] | null }) {},
-    schedule() {},
+    // the search and nearby marks: on `gl`, GL's stop layer (`overlays`) draws them (its label room comes from the viewport, not here)
+    setContext: (ctx: { nearby?: readonly string[] | null; search?: readonly string[] | null }) => this.overlay()?.stops?.setContext(ctx),
+    schedule: (ms?: number) => this.overlay()?.stops?.schedule(ms),
   };
   private readonly labelStub = {
     onTap: (_id: string, _e?: MouseEvent) => {},
@@ -243,12 +260,19 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   };
   private readonly channels: SceneChannelBuilder;
   private themes: ViewThemes = { ...DEFAULT_THEMES };
-  private framingInsets: Insets = { top: 70, right: 0, bottom: 140, left: 0 };
+  /**
+   * The free map's band until the first framing write (`setTopPadding` at boot keeps its bottom). On `gl`, MapAdapter's (`mapFraming`),
+   * so the launch camera frames as on gl-legacy; native keeps its own, which its launch camera (and the device gate's calibrated map-tap
+   * point) is drawn with.
+   */
+  private framingInsets: Insets;
   /** Whether the ride hides the route overlay's lines (`hideLayers`). */
   private routeLinesHidden = false;
   /** The context's highlights as last sent: each part in the order it was last set (scene-channels' `replaceHighlights`). */
   private highlights: SemanticHighlight[] = [];
   private deviceFix: DeviceGpsFix | null = null;
+  /** The device fix is old or saved (main.ts's youDot): GL JS draws it grey. */
+  private youStale = false;
   private sentLocation: LocationPresentation | null = null;
   private journeyMode: RiderJourneyMode = 'browsing';
   private trackedBusAvailable = false;
@@ -310,6 +334,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
 
   constructor(private readonly opts: RendererMapHostOptions) {
     this.kind = opts.kind;
+    this.framingInsets = opts.kind === 'gl' ? mapFraming(70) : { top: 70, right: 0, bottom: 140, left: 0 };
     this.renderer = opts.renderer ?? null;
     const deviceNow = opts.deviceNow ?? Date.now;
     this.channels = new SceneChannelBuilder(this.perfCounters);
@@ -439,7 +464,8 @@ export class RendererMapHost implements MapHost, CameraHostPort {
           if (hidden.length && coordinate && absorbedByHiddenFocus(hidden, [coordinate[0], coordinate[1]], this.camera().zoom)) return;
           if (!this.onEmptyTap()) this.onEmptyMapTap();
         },
-        onGestureStarted: axes => {
+        onGestureStarted: (axes, cam) => {
+          this.gestureStart = toCamera(cam);
           this.cam.gestureStarted();
           if (this.scene.routeMode) this.onRouteContact();
           if (axes.includes('center')) this.fire('dragstart', { originalEvent: { type: 'native-gesture' } });
@@ -575,7 +601,6 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     this.updateScene({ rideAhead: points ? { points, muted } : null });
   }
   setMarchPaused(_paused: boolean): void {}
-  renderNow(_holdMs?: number): void {}
   setRouteFocusVisible(visible: boolean): void {
     this.updateScene({ routeFocusVisible: visible });
   }
@@ -676,6 +701,12 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   }
 
   onRideWatchChange: (marginPt: number, inside: boolean) => void = () => {};
+
+  private gestureStart: Camera | null = null;
+  /** The camera when the last map gesture began (null: none yet): a gesture that cut a ride's fit short is judged against it. */
+  gestureFrom(): Camera | null {
+    return this.gestureStart;
+  }
 
   /** The framing band's insets as the host holds them (the view hook's padding): sent with each camera command and viewport update. */
   framing(): Insets {
@@ -942,8 +973,8 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   }
 
   /**
-   * Same call shape as `MapAdapter.setYou`, which main.ts uses for both hosts. `stale` has no v1
-   * counterpart: the native location scene carries no in-map staleness styling.
+   * Same call shape as `MapAdapter.setYou`, which main.ts uses for both hosts. `stale` (an old or saved fix) reaches GL JS as
+   * `LocationPresentation.stale`, its grey dot; the native location scene has no staleness styling, so it is not sent there.
    */
   setYou(lonLat: [number, number] | null, opts: { accuracyM?: number | null; stale?: boolean } = {}): void {
     if (!lonLat) return this.clearYou();
@@ -953,11 +984,13 @@ export class RendererMapHost implements MapHost, CameraHostPort {
       headingDeg: this.deviceFix?.headingDeg ?? null,
       takenAtMs: Date.now(),
     };
+    this.youStale = !!opts.stale;
     this.syncLocation();
   }
 
   clearYou(): void {
     this.deviceFix = null;
+    this.youStale = false;
     this.syncLocation();
   }
 
@@ -1071,12 +1104,17 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   }
 
   private syncLocation(): void {
-    const loc = computeLocationPresentation({
+    const computed = computeLocationPresentation({
       mode: this.journeyMode,
       deviceFix: this.deviceFix,
       trackedBusAvailable: this.trackedBusAvailable,
       nowMs: Date.now(),
     });
+    // Never a stale fix drawn as live: on gl, a shown device dot carries its staleness (not on the native wire, which has no styling for it).
+    const loc =
+      this.kind !== 'native' && this.youStale && computed.source === 'device' && computed.visibility === 'visible'
+        ? { ...computed, stale: true }
+        : computed;
     // Sent when a device location's kind changes, or on every change of a journey estimate (location-channel.ts); on `gl` every fix and
     // heading, as GL JS has no location subscription of its own.
     if (!this.presenter || (this.kind === 'native' ? !locationNeedsSend(this.sentLocation, loc) : sameData(this.sentLocation, loc))) return; // before init, the initial scene's location is hidden and init sends the current one

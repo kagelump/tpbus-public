@@ -10,6 +10,7 @@ import type { Place, StopLocation } from '../src/core/types';
 import { GlJsRenderer } from '../src/renderers/gl-js-renderer';
 import { toAxes } from '../src/renderer-host/camera-driver';
 import { createMockGlDriver } from './support/mock-gl-driver';
+import { HANDLE_PX } from '../src/core/scene';
 
 const start = { center: [121.55, 25.03] as [number, number], zoom: 15, pitch: 0, bearing: 0 };
 
@@ -169,6 +170,21 @@ describe('RendererMapHost options (step 3.6c)', () => {
     const plain = new RendererMapHost({ kind: 'native', makeRenderer: failing, recovery: { maxReplacements: 2, fallBack: () => false } });
     await expect(plain.init('map', [], start)).rejects.toThrow('no renderer');
   });
+  it("opens on each kind's own map band: native's (which its launch camera and the device gate's map-tap point use), gl's MapAdapter's", async () => {
+    const payloads: string[] = [];
+    const b = bridge(),
+      init = b.initialize;
+    b.initialize = async opts => {
+      payloads.push(opts.payload);
+      return init(opts);
+    };
+    const native = rendererHost('native', start, () => new NativeRendererClient(b, { loadBaseStyleJson: async () => undefined }));
+    expect(native.framing()).toEqual({ top: 70, right: 0, bottom: 140, left: 0 });
+    await native.init('map', [], start);
+    expect(payloads[0]).toMatch(/"framingInsets":\{"top":70,"right":0,"bottom":140,"left":0\}/); // the launch scene's viewport
+    await native.dispose();
+    expect(rendererHost('gl', start, () => glRenderer(start)).framing()).toEqual({ top: 70, right: 0, bottom: HANDLE_PX, left: 0 });
+  });
   it("makes its renderer at init, in init's container and camera, and on gl reads its map from the renderer's", async () => {
     const map = { kind: 'maplibre' };
     const make = vi.fn(() => glRenderer(start));
@@ -177,6 +193,7 @@ describe('RendererMapHost options (step 3.6c)', () => {
       makeRenderer: make,
       recovery: { maxReplacements: 0, fallBack: () => false },
       glMap: () => map,
+      stopCatalog: () => {},
     });
     expect(make).not.toHaveBeenCalled();
     await host.init('box', [], start);
@@ -220,17 +237,39 @@ describe('RendererMapHost options (step 3.6c)', () => {
     await host.dispose();
   });
 
+  it('on gl, a stale device fix (old or saved) reaches the renderer as stale, never drawn as live', async () => {
+    const mock = createMockGlDriver(toAxes(start));
+    const host = new RendererMapHost({
+      kind: 'gl',
+      makeRenderer: () => new GlJsRenderer(mock.driver),
+      recovery: { maxReplacements: 0, fallBack: () => false },
+      stopCatalog: () => {},
+    });
+    await host.init('box', [], start);
+    const last = () => mock.draws.filter(([part]) => part === 'location').at(-1)?.[1] as { visibility: string; stale?: boolean };
+    host.setYou([121.5, 25.05], { accuracyM: 20, stale: true });
+    await new Promise(r => setTimeout(r, 0));
+    expect(last()).toMatchObject({ visibility: 'visible', stale: true });
+    host.setYou([121.5, 25.05], { accuracyM: 20, stale: false });
+    await new Promise(r => setTimeout(r, 0));
+    expect(last().visibility).toBe('visible');
+    expect(last().stale).toBeUndefined();
+    await host.dispose();
+  });
+
   it("on gl, drives the GL backend's own layers (`overlays`): built once, the sheet's hold and the profile's detail", async () => {
     const mock = createMockGlDriver(toAxes(start));
     const buses = { hold: vi.fn(), cameraSettled: vi.fn(), solidEnabled: false },
       signals = {},
-      labels = {};
-    const overlays = vi.fn(() => ({ buses, signals, labels }));
+      labels = {},
+      stops = { setContext: vi.fn(), schedule: vi.fn() };
+    const overlays = vi.fn(() => ({ buses, signals, labels, stops }));
     const host = new RendererMapHost({
       kind: 'gl',
       makeRenderer: () => new GlJsRenderer(mock.driver),
       recovery: { maxReplacements: 0, fallBack: () => false },
       overlays,
+      stopCatalog: () => {},
     });
     await host.init('box', [], start);
     expect(host.buses).toBe(buses);
@@ -239,6 +278,10 @@ describe('RendererMapHost options (step 3.6c)', () => {
     expect(overlays).toHaveBeenCalledOnce();
     host.sheetMotion(true);
     expect(buses.hold).toHaveBeenCalledWith(true);
+    host.stops.setContext({ search: ['a'] }); // the search and nearby marks reach GL's stop layer
+    host.stops.schedule(150);
+    expect(stops.setContext).toHaveBeenCalledWith({ search: ['a'] });
+    expect(stops.schedule).toHaveBeenCalledWith(150);
     const profiles = () => mock.draws.filter(([part]) => part === 'profile').map(([, p]) => (p as { detail: string }).detail);
     host.syncProfile();
     await new Promise(r => setTimeout(r, 0));

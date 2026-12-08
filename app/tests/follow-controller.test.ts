@@ -1,14 +1,21 @@
 // @vitest-environment happy-dom
 // features/follow (step 2.4b): the follow-a-bus view's controller and the ride search panel, driven through their Deps on a real DOM: the
-// FAB's bus from the route view's highlight, start and its chrome, the FAB's tap cycle, a gesture pausing the ride, the native ride step's
-// one fit, suspend on leaving the route and resume on the same bus, the band under the banner, and search while riding. The camera
-// director is a real one (step 3.5e): it holds the rider's sticky zoom, and its port records the ride's gesture policy.
+// FAB's bus from the route view's highlight, start and its chrome, the FAB's tap cycle, a gesture pausing the ride, the ride step's one fit
+// per leg (every backend since step 3.6d; gl-legacy's held camera fits none), suspend on leaving the route and resume on the same bus, the
+// band under the banner, and search while riding. The camera director is a real one (step 3.5e): it holds the rider's sticky zoom, and
+// its port records the ride's gesture policy, the ride end's restore fit and the route motion a start ends.
 import { beforeEach, describe, expect, it } from 'vitest';
-import { FollowController, RIDE_HIDDEN_LAYERS, RIDE_WATCH_MARGINS, type FollowDeps } from '../src/features/follow/controller';
+import {
+  FollowController,
+  HELD_RIDE_CAMERA,
+  RIDE_HIDDEN_LAYERS,
+  RIDE_WATCH_MARGINS,
+  type FollowDeps,
+} from '../src/features/follow/controller';
 import { RideSearchPanel } from '../src/features/follow/search-panel';
 import { NO_SUSPEND, suspendOnRouteMount } from '../src/features/follow/model';
 import { RIDE, rideZoomOffset } from '../src/core/ride';
-import { CameraDirector, NO_STICKY, type CameraHostPort } from '../src/presentation/camera-director';
+import { CameraDirector, NO_STICKY, type CameraHostPort, type CameraMove } from '../src/presentation/camera-director';
 import { rideProfile } from '../src/core/ride-power';
 import { SETTLE_MS } from '../src/presentation/app-camera';
 import type { Camera } from '../src/core/scene';
@@ -65,8 +72,8 @@ function page() {
     <input id="q"><div id="results"></div>`;
 }
 
-/** The route screen around the controller: the frame, the map, the native host, the scene controller and a log of what was asked. */
-function harness(o: { native?: boolean; next?: VehicleKey | null } = {}) {
+/** The route screen around the controller: the frame, the map, the ride camera, the scene controller and a log of what was asked. */
+function harness(o: { held?: boolean; next?: VehicleKey | null } = {}) {
   const w = {
     mounted: 'route' as string,
     frame: routeFrame() as RouteFrame | null,
@@ -79,7 +86,7 @@ function harness(o: { native?: boolean; next?: VehicleKey | null } = {}) {
     calls: [] as string[],
     announced: [] as string[],
     journey: [] as unknown[],
-    eased: [] as [CameraSnapshot, CameraSnapshot, number][],
+    moves: [] as CameraMove[],
     settled: [] as number[],
     fits: [] as { points: readonly (readonly [number, number])[]; opts: Record<string, unknown>; end?: (c: Camera) => void }[],
     focus: [] as [VehicleKey | undefined, string][],
@@ -89,10 +96,12 @@ function harness(o: { native?: boolean; next?: VehicleKey | null } = {}) {
     index: INDEX as typeof INDEX | null,
     /** The camera the map shows. */
     camera: CAM,
+    /** The camera when the last gesture began. */
+    gestureFrom: null as Camera | null,
   };
   const port: CameraHostPort = {
-    moveCamera: () => Promise.resolve('completed'),
-    stopCamera: () => {},
+    moveCamera: m => (w.moves.push(m), Promise.resolve('completed')),
+    stopCamera: scope => void w.calls.push(`stop ${scope}`),
     setInteractive: () => {},
     setRideGestures: on => void w.calls.push(`rideGestures ${on}`),
   };
@@ -102,7 +111,6 @@ function harness(o: { native?: boolean; next?: VehicleKey | null } = {}) {
     setRide: (v: VehicleKey | null) => w.calls.push(`setRide ${v}`),
     setRideProfile: (p: { lowPower: boolean }) => w.calls.push(`profile ${p.lowPower}`),
     kick: () => w.calls.push('kick'),
-    noteRideMoved: () => w.calls.push('moved'),
     showDirection: () => {},
     focusVehicle: (v: VehicleKey | undefined, _a: unknown, label = '') => w.focus.push([v, label]),
     displayPosition: (v: VehicleKey) => (w.drawn.has(v) ? { lon: 121.5, lat: 25.04 } : null),
@@ -113,37 +121,29 @@ function harness(o: { native?: boolean; next?: VehicleKey | null } = {}) {
       setRide: (on: boolean) => w.signals.push(`ride ${on}`),
       setRideProgress: (s: number) => w.signals.push(`at ${s}`),
     },
-    map: {
-      getPadding: () => ({ top: 80, bottom: 200, left: 0, right: 0 }),
-      getCanvas: () => ({ clientWidth: 390, clientHeight: 780 }),
-      getVerticalFieldOfView: () => 36.87,
-      project: () => ({ x: 195, y: 400 }),
-    },
     appCamera: { settleMs: 120 },
     camera: () => w.camera,
     hideLayers: (ids: string[], on: boolean) => w.hidden.push([ids, on]),
-    stopRouteMotion: () => w.calls.push('stopRouteMotion'),
     isRouteGestureActive: () => w.gesture,
     stopRouteGesture: () => w.calls.push('stopRouteGesture'),
-    renderNow: () => w.calls.push('renderNow'),
     routePillLids: () => [],
   };
-  const nativeHost = o.native
-    ? {
+  const rideCamera = o.held
+    ? HELD_RIDE_CAMERA
+    : {
         rideBusInBand: () => w.inBand,
+        gestureFrom: () => w.gestureFrom,
         fitRide: (points: readonly (readonly [number, number])[], opts: Record<string, unknown>, end?: (c: Camera) => void) => {
           w.fits.push({ points, opts, end });
           return `fit-${w.fits.length}`;
         },
-      }
-    : null;
+      };
   const ctl = {
     p: 0,
     reduced: false,
     routePadTop: 64,
     ride: null as { top: () => number } | null,
     settle: (target: number) => w.settled.push(target),
-    easeCameraFrom: (from: CameraSnapshot, to: CameraSnapshot, ms = 450) => w.eased.push([from, to, ms]),
     showRideCamera: () => w.calls.push('showRideCamera'),
     adoptCamera: () => w.calls.push('adoptCamera'),
   };
@@ -157,7 +157,7 @@ function harness(o: { native?: boolean; next?: VehicleKey | null } = {}) {
     ctl,
     camera,
     adapter,
-    nativeHost,
+    rideCamera,
     mapIntent: { writeJourney: (j: unknown) => w.journey.push(j) },
     fleet: {
       ready: true,
@@ -232,7 +232,7 @@ describe('FollowController: start and end', () => {
   });
 
   it('starts behind the FAB bus: watches, chrome, banner, band and announcement', () => {
-    const { w, ctl, buses, follow } = harness({ native: true });
+    const { w, ctl, buses, follow } = harness();
     follow.highlight();
     w.calls.length = 0;
     expect(follow.start()).toBe(true);
@@ -240,7 +240,7 @@ describe('FollowController: start and end', () => {
     expect(ride.vehicle).toBe(BUS_A);
     expect(ride.detent).toBe('half');
     expect(ride.stopAhead).toBe(2);
-    expect(w.calls.slice(0, 2)).toEqual(['interruptRouteEase', 'stopRouteMotion']);
+    expect(w.calls.slice(0, 2)).toEqual(['interruptRouteEase', 'stop gesture']); // the route's motion ends as the app's (director)
     expect(w.journey).toContainEqual({ watches: { vehicle: BUS_A, marginsPt: RIDE_WATCH_MARGINS } });
     expect(w.journey).toContainEqual({ profile: rideProfile(false) });
     expect(buses.onRideFrame).toBe(follow.step);
@@ -269,7 +269,7 @@ describe('FollowController: start and end', () => {
     expect(adapter.appCamera.settleMs).toBe(SETTLE_MS);
   });
 
-  it('the FAB ends the ride with restore: the route camera eased back, the detent from before, and said', () => {
+  it('the FAB ends the ride with restore: a restore fit back to the route camera, the detent from before, and said', () => {
     const { w, ctl, buses, follow } = harness();
     follow.highlight();
     follow.start();
@@ -281,7 +281,13 @@ describe('FollowController: start and end', () => {
     expect(w.calls).toContain('setRide null');
     expect(w.calls.filter(c => c.startsWith('rideGestures'))).toEqual(['rideGestures true', 'rideGestures false']);
     expect(w.journey).toContainEqual({ watches: { vehicle: null } });
-    expect(w.eased.at(-1)).toEqual([CAM, ROUTE_CAMERA, 450]);
+    expect(w.moves.at(-1)).toEqual({
+      source: 'restore',
+      target: ROUTE_CAMERA,
+      durationMs: 450,
+      byUser: false,
+      scene: { kind: 'fit', from: CAM },
+    });
     expect(w.settled.at(-1)).toBe(0); // back to half
     expect(document.body.classList.contains('riding')).toBe(false);
     expect(document.getElementById('ride-banner')!.hidden).toBe(true);
@@ -295,14 +301,14 @@ describe('FollowController: start and end', () => {
     follow.start();
     const said = w.announced.length;
     follow.end(false);
-    expect(w.eased.at(-1)?.[2]).toBe(0);
+    expect(w.moves.at(-1)).toMatchObject({ source: 'restore', target: ROUTE_CAMERA, durationMs: null }); // a jump
     expect(w.announced.length).toBe(said);
   });
 });
 
 describe('FollowController: gestures and the FAB', () => {
   it('a gesture that leaves the bus out of the band pauses, its zoom not kept; the FAB resumes', () => {
-    const { w, camera, follow } = harness({ native: true });
+    const { w, camera, follow } = harness();
     follow.highlight();
     follow.start();
     follow.step(bus());
@@ -324,7 +330,7 @@ describe('FollowController: gestures and the FAB', () => {
   });
 
   it('a gesture still under way is not judged; a move that is not the user is ignored', () => {
-    const { w, follow } = harness({ native: true });
+    const { w, follow } = harness();
     follow.highlight();
     follow.start();
     follow.noteMove(false);
@@ -336,7 +342,7 @@ describe('FollowController: gestures and the FAB', () => {
   });
 
   it("a pinch in place keeps following at its zoom (the director's sticky zoom, relative to the fitted camera); the FAB returns to the ride's own", () => {
-    const { w, camera, follow } = harness({ native: true });
+    const { w, camera, follow } = harness();
     follow.highlight();
     follow.start();
     follow.step(bus());
@@ -361,8 +367,23 @@ describe('FollowController: gestures and the FAB', () => {
     expect(w.fits.at(-1)!.opts.zoomRange).toEqual({ min: RIDE.zoom - 1.15, max: RIDE.zoom });
   });
 
+  it('a pinch that cuts a fit short is judged from where the camera was when it began: it keeps following at its zoom', () => {
+    const { w, camera, follow } = harness();
+    follow.highlight();
+    follow.start();
+    follow.step(bus()); // the entry fit, still running
+    w.gestureFrom = { ...CAM, zoom: 17.2 };
+    w.camera = { ...CAM, zoom: 17.8 };
+    follow.noteMove(true);
+    follow.gestureEnd();
+    const r = follow.ride!;
+    expect([r.lookUntil, r.paused]).toEqual([0, false]);
+    expect(camera.sticky.followZoomOffset).toBeCloseTo(rideZoomOffset(RIDE.zoom + 0.6), 9);
+    w.fits[0]!.end!({ ...CAM, zoom: 17 }); // too late: the gesture interrupted it (a renderer reports no end), but harmless
+  });
+
   it('a look around keeps the ride, and the FAB returns to the bus instead of ending it', () => {
-    const { w, follow } = harness({ native: true });
+    const { w, follow } = harness();
     follow.highlight();
     follow.start();
     follow.noteMove(true);
@@ -377,8 +398,8 @@ describe('FollowController: gestures and the FAB', () => {
 });
 
 describe('FollowController: the ride step', () => {
-  it('native: one fit per leg, its camera adopted only while the same ride is on', () => {
-    const { w, follow } = harness({ native: true });
+  it('one fit per leg, its camera adopted only while the same ride is on', () => {
+    const { w, follow } = harness();
     follow.highlight();
     follow.start();
     const b = bus();
@@ -388,6 +409,8 @@ describe('FollowController: the ride step', () => {
     const fit = w.fits[0]!;
     expect(fit.points).toEqual([[121.5, 25.04]]);
     expect(fit.opts).toMatchObject({ bearingDeg: 90, marginPt: 58, durationMs: RIDE.flightMs });
+    follow.step(b);
+    expect(w.fits).toHaveLength(1); // no leg to plan: the fit on the bus holds until it leaves the band, not one per step
     const fitted: Camera = { ...CAM, zoom: 17 };
     fit.end!(fitted);
     expect(follow.ride!.applied).toEqual(fitted);
@@ -400,7 +423,7 @@ describe('FollowController: the ride step', () => {
   });
 
   it('a paused ride or a gone bus holds the camera', () => {
-    const { w, follow } = harness({ native: true });
+    const { w, follow } = harness();
     follow.highlight();
     follow.start();
     follow.pause();
@@ -411,8 +434,19 @@ describe('FollowController: the ride step', () => {
     expect(w.fits).toHaveLength(0);
   });
 
+  it('gl-legacy: the held ride camera fits nothing, and the ride still steps its banner and line', () => {
+    const { w, follow } = harness({ held: true });
+    follow.highlight();
+    follow.start();
+    const b = bus();
+    expect(follow.step(b)).toEqual(b);
+    expect(w.fits).toHaveLength(0);
+    expect(w.signals).toContain('at 120');
+    expect(follow.ride!.smart.lastCut).toBe(-Infinity);
+  });
+
   it('a ridden bus silent past its hide limit is gone: the camera holds while it stays drawn', () => {
-    const { w, follow } = harness({ native: true });
+    const { w, follow } = harness();
     follow.highlight();
     follow.start();
     const silent = bus({ liveAgeS: 130 });
@@ -422,7 +456,7 @@ describe('FollowController: the ride step', () => {
   });
 
   it('leaving the route suspends the ride; Back to it resumes the same bus at its zoom and detent', () => {
-    const { w, camera, follow } = harness({ native: true });
+    const { w, camera, follow } = harness();
     follow.highlight();
     follow.start();
     camera.restoreSticky({ followZoomOffset: 1 });
@@ -445,7 +479,7 @@ describe('FollowController: the ride step', () => {
   });
 
   it("the rider's zoom ends with the ride; a new ride starts at its own zoom, whatever the director holds", () => {
-    const { w, camera, follow } = harness({ native: true });
+    const { w, camera, follow } = harness();
     follow.highlight();
     follow.start();
     camera.restoreSticky({ followZoomOffset: -1 });
@@ -503,8 +537,14 @@ describe('FollowController: the ride step', () => {
     ride.bandTop = 0;
     follow.layoutChanged();
     expect(ride.bandTop).toBe(72);
-    ride.flight.fromTop = null;
-    expect(ctl.ride!.top()).toBe(72);
+    expect(ctl.ride!.top()).toBe(72); // from the start: the fit's command carries the band (no padding eased in)
+    expect(ride.smart.reframe).toBe(true); // a new band: the leg is fitted again into it
+    ride.smart.reframe = false;
+    follow.layoutChanged();
+    expect(ride.smart.reframe).toBe(false);
+    ride.windowSize = '1x1'; // a rotation or a resize
+    follow.layoutChanged();
+    expect(ride.smart.reframe).toBe(true);
     follow.end(false);
     expect(follow.bandTop()).toBe(64); // no ride: the route padding
   });

@@ -63,7 +63,8 @@ type Listener = (e: MapEvent) => void;
 
 /** What the hook needs of the map host: AppMap's MapAdapter on gl-legacy, RendererMapHost on native and gl. */
 export interface ViewHookHost {
-  readonly kind: 'gl' | 'native';
+  /** `gl-legacy`: MapAdapter (the dev flag until step 3.7); `gl` and `native`: RendererMapHost. */
+  readonly kind: 'gl' | 'gl-legacy' | 'native';
   camera(): Camera;
   whenIdle(capMs?: number): Promise<unknown>;
   whenBaseShown(capMs?: number): Promise<unknown>;
@@ -84,6 +85,8 @@ export interface ViewHookHost {
   framing?(): { top: number; bottom: number; left: number; right: number };
   /** The renderer host's own jump (its camera driver's): on gl its `map` is MapLibre's, whose direct jumps the host's camera does not see. */
   jumpTo?(camera: Partial<Camera>): void;
+  /** The renderer host's own ease, for the same reason. */
+  easeTo?(camera: Partial<Camera>, durationMs: number): unknown;
   map: {
     jumpTo(o: CameraOptions, e?: unknown): unknown;
     easeTo(o: CameraOptions, e?: unknown): unknown;
@@ -94,12 +97,16 @@ export interface ViewHookHost {
     getPadding(): { top?: number; bottom?: number; left?: number; right?: number };
     project?(lonLat: LonLat): { x: number; y: number };
     unproject?(xy: [number, number]): { lng: number; lat: number };
+    getCenter?(): { lng: number; lat: number };
+    getZoom?(): number;
+    getPitch?(): number;
+    getBearing?(): number;
   };
 }
 
 export interface ViewHook {
-  /** Which kind of renderer draws the map. */
-  readonly backend: 'gl' | 'native';
+  /** Which map backend draws the map (src/app/platform.ts): GlJsRenderer (`gl`), MapAdapter (`gl-legacy`) or a native renderer. */
+  readonly backend: 'gl' | 'gl-legacy' | 'native';
   /** The raw MapLibre GL JS map on a GL JS backend, null otherwise: for GL-specific drawing checks only. */
   readonly gl: unknown;
   /** The camera the map shows now. */
@@ -277,7 +284,7 @@ export function installViewHook(host: ViewHookHost): ViewHook {
       | undefined;
   return {
     backend: host.kind,
-    gl: host.kind === 'gl' ? map : null,
+    gl: host.kind !== 'native' ? map : null,
     camera: () => host.camera(),
     padding: () => {
       const p = host.framing?.() ?? map.getPadding();
@@ -297,7 +304,8 @@ export function installViewHook(host: ViewHookHost): ViewHook {
       if (!opts?.user && host.framing && host.jumpTo) host.jumpTo(camera);
       else map.jumpTo(camera, opts?.user ? { originalEvent: { type: 'fixture' } } : undefined);
     },
-    easeTo: (camera, durationMs) => void map.easeTo({ ...camera, duration: durationMs }),
+    easeTo: (camera, durationMs) =>
+      void (host.framing && host.easeTo ? host.easeTo(camera, durationMs) : map.easeTo({ ...camera, duration: durationMs })),
     project: lonLat => {
       if (!map.project) throw new Error('this renderer has no projection in the page');
       const p = map.project(lonLat);
@@ -309,8 +317,15 @@ export function installViewHook(host: ViewHookHost): ViewHook {
       return [p.lng, p.lat];
     },
     onMove: listener => {
-      const start: Listener = e => listener({ phase: 'start', user: !!e?.originalEvent, camera: host.camera() }),
-        end: Listener = e => listener({ phase: 'end', user: !!e?.originalEvent, camera: host.camera() });
+      // The camera the move left, read from the map itself where it is GL JS: a renderer host learns a move's end from the renderer's
+      // own `moveend` listener, which may run after this one.
+      const live = (): Camera => {
+        if (host.kind === 'native' || !map.getCenter || !map.getZoom || !map.getPitch || !map.getBearing) return host.camera();
+        const c = map.getCenter();
+        return { center: [c.lng, c.lat], zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() };
+      };
+      const start: Listener = e => listener({ phase: 'start', user: !!e?.originalEvent, camera: live() }),
+        end: Listener = e => listener({ phase: 'end', user: !!e?.originalEvent, camera: live() });
       map.on('movestart', start);
       map.on('moveend', end);
       return () => {
@@ -334,7 +349,7 @@ export function installViewHook(host: ViewHookHost): ViewHook {
     fleetCanvas: () => fleet()?.overlay ?? null,
     clearFleetCanvas: () => fleet()?.clearOverlay?.(),
     refreshFleetLabels: () => fleet()?.refreshLabels?.(),
-    stopLabels: () => (host.kind === 'gl' ? (host.labels ?? null) : null),
+    stopLabels: () => (host.kind !== 'native' ? (host.labels ?? null) : null),
     signalsLoaded: () => {
       // AppMap's SignalLayer keeps both bundles; NativeSignalCoordinator keeps only the directional one and passes live state through.
       const s = host.signals as { dir?: unknown; bundle?: unknown } | null | undefined;

@@ -7,7 +7,7 @@ import { installViewHook, noteRideAhead, type ViewHookHost } from '../src/ui/vie
 type Listener = (e: { originalEvent?: unknown }) => void;
 
 /** A host shaped like MapAdapter / RendererMapHost, recording what reaches it. */
-function fakeHost(kind: 'gl' | 'native' = 'gl') {
+function fakeHost(kind: 'gl' | 'gl-legacy' | 'native' = 'gl') {
   const listeners = new Map<string, Set<Listener>>();
   const calls: string[] = [];
   let cam: Camera = { center: [121.5, 25], zoom: 15, pitch: 0, bearing: 0 };
@@ -169,6 +169,11 @@ describe('view hook', () => {
       view = installViewHook(host);
     expect(view.backend).toBe('gl');
     expect(view.gl).toBe(host.map);
+    // MapAdapter (the gl-legacy dev flag) is told apart from GlJsRenderer, and its map is GL JS too
+    const legacy = fakeHost('gl-legacy'),
+      legacyView = installViewHook(legacy);
+    expect(legacyView.backend).toBe('gl-legacy');
+    expect(legacyView.gl).toBe(legacy.map);
     expect(view.padding()).toEqual({ top: 10, bottom: 34, left: 0, right: 0 });
     expect(view.project([1, 2])).toEqual({ x: 10, y: 20 });
     expect(view.unproject([10, 20])).toEqual([1, 2]);

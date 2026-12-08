@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type RendererEvent, type StopPresentation, type TransitContext } from '../src/renderer-api';
+import { type FramingWatch, type RendererEvent, type StopPresentation, type TransitContext } from '../src/renderer-api';
 import { GlJsRenderer } from '../src/renderers/gl-js-renderer';
 import { ScenePresenter } from '../src/renderer-host/scene-presenter';
 import { createMockGlDriver } from './support/mock-gl-driver';
@@ -147,5 +147,33 @@ describe('GlJsRenderer under ScenePresenter: signal heads it draws itself', () =
     await new Promise(r => setTimeout(r, 0));
     expect(signalTaps).toEqual(['121.5,25.05']);
     await presenter.dispose();
+  });
+});
+
+describe('GlJsRenderer framing watches on the driver-drawn fleet', () => {
+  it("watches a vehicle with no track at the driver's position, and reports its crossings on map and fleet frames", async () => {
+    const mock = createMockGlDriver(taipeiCamera);
+    const renderer = new GlJsRenderer(mock.driver, { initialEpochMs: BASE_EPOCH_MS });
+    const events: RendererEvent[] = [];
+    renderer.subscribe(e => events.push(e));
+    await renderer.initialize({ generation: 1, initialCamera: taipeiCamera, initialScene: emptyScene });
+    const watches: FramingWatch[] = [{ id: 'ride', target: { kind: 'vehicle', id: 'tpe:bus' }, marginPt: 16 }];
+    mock.vehicles.set('tpe:bus', taipeiCamera.center);
+    renderer.update({ generation: 1, revision: 1, replace: { watches } });
+    const crossings = () => events.filter(e => e.kind === 'framingWatchChanged');
+    mock.frame();
+    expect(crossings().map(e => e.kind === 'framingWatchChanged' && e.watch)).toEqual([{ id: 'ride', inside: true }]);
+    mock.frame(); // no crossing, no event
+    expect(crossings()).toHaveLength(1);
+    mock.vehicles.delete('tpe:bus'); // not drawn now (faded, its layer paused): the last verdict stands, never "out of the band"
+    mock.frame();
+    expect(crossings()).toHaveLength(1);
+    mock.vehicles.set('tpe:bus', [taipeiCamera.center[0] + 0.05, taipeiCamera.center[1]]); // far off screen
+    mock.fleetFrame(); // the bus moved on its own canvas while the map rests
+    expect(crossings().map(e => e.kind === 'framingWatchChanged' && e.watch)).toEqual([
+      { id: 'ride', inside: true },
+      { id: 'ride', inside: false },
+    ]);
+    await renderer.dispose();
   });
 });

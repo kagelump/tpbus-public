@@ -54,7 +54,7 @@ import { reportSnapshot } from './core/report-snapshot';
 import { FleetService } from './services/fleet';
 import { fleetDemand, journeyGps, stopEtaNeed } from './core/live-demand';
 import { LaunchView, NearbyController, NearbyHintView, youDot } from './features/location';
-import { FollowController, NO_SUSPEND, RideSearchPanel, suspendSummary } from './features/follow';
+import { FollowController, HELD_RIDE_CAMERA, NO_SUSPEND, RideSearchPanel, suspendSummary } from './features/follow';
 import { afterGesture, fabLook, followsYou, locateTap, userCamera, type MapMode } from './core/location/locate-cycle';
 import { BOOT_EFFECTS, settingEffects, SettingsController, SettingsMenu, SettingsView, type SettingEffect } from './features/settings';
 import { createTelemetryPreview, renderTelemetryPreview, renderTelemetryQa } from './ui/telemetry-preview';
@@ -853,7 +853,7 @@ const follow = new FollowController({
   ctl,
   camera: cameraDirector,
   adapter,
-  nativeHost: rendererHost,
+  rideCamera: rendererHost ?? HELD_RIDE_CAMERA, // gl-legacy: the ride's camera holds still (step 3.6d)
   mapIntent,
   get fleet() {
     return fleet;
@@ -1281,7 +1281,7 @@ function revealHomeCard(locId: string) {
     h: innerHeight,
     top: topBarPx(),
     bottom: home.visibleHeight() + journeyBottomPx(),
-    padding: adapter.map.getPadding(),
+    padding: rendererHost?.framing() ?? adapter.map.getPadding(), // the host's band: on gl, MapLibre's padding is zero until a camera command
   };
   const c = panToShow(cam, { lat: l.lat, lon: l.lon }, band);
   if (!c) return;
@@ -4682,7 +4682,7 @@ void whenMap(() => {
     if (!userMovedMap) return;
     userMovedMap = false;
     const c = m.getCenter(),
-      pad = m.getPadding();
+      pad = rendererHost?.framing() ?? m.getPadding();
     // The middle of the map the person sees, between the search bar and the sheet (the camera's band can sit a little off it).
     home.mapMoved(
       visibleCentre(

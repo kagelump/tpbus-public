@@ -268,10 +268,6 @@ export class NativeFleetCoordinator {
     this.wake();
   }
 
-  noteRideMoved(): void {
-    // Native overlay tracks camera moves synchronously; no JS loop wake needed.
-  }
-
   displayPosition(vehicle: VehicleKey): { lat: number; lon: number; s: number | null } | null {
     const b = this.lastDrawn.get(vehicle);
     return b ? { lat: b.displayLat, lon: b.displayLon, s: b.displayS } : null;

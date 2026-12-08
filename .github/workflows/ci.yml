@@ -114,10 +114,10 @@ jobs:
           path: app/e2e/out/
           if-no-files-found: ignore
 
-  flows-gl:
-    # The product flows that pass on the gl map backend (GlJsRenderer behind the renderer host, step 3.6c, drawing the scene, step 3.6b):
-    # the new host booting, its camera through the director, the route view's drawing and a style rebuild. The list grows with the cutover.
-    name: browser flows on the gl renderer
+  flows-legacy:
+    # The gl map backend (GlJsRenderer behind the renderer host) is the default since step 3.6d, so the flows above run on it. MapAdapter
+    # stays behind ?map=gl-legacy for browsing until step 3.7 deletes it: these product flows keep it booting and drawing until then.
+    name: browser flows on gl-legacy
     if: github.event_name != 'pull_request' # postsubmit only
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -134,16 +134,16 @@ jobs:
       - run: |
           echo "CHROME=$(command -v google-chrome)" >> "$GITHUB_ENV"
           google-chrome --version
-      - run: node e2e/run.mjs smoke,stop-reveal,route-camera,route-detents,stop-route-back,back-restore,nearby-journey,route-map-sync,style-rebuild --renderer=gl --retries=1
+      - run: node e2e/run.mjs smoke,stop-reveal,route-camera,route-detents,stop-route-back,back-restore,nearby-journey,route-map-sync,style-rebuild --renderer=gl-legacy --retries=1
         working-directory: app
       - name: flow summary
         if: always()
-        run: node e2e/flow-report.mjs --markdown e2e/out/summary.json "Browser flows on the gl renderer" >> "$GITHUB_STEP_SUMMARY"
+        run: node e2e/flow-report.mjs --markdown e2e/out/summary.json "Browser flows on gl-legacy" >> "$GITHUB_STEP_SUMMARY"
         working-directory: app
       - if: failure() || hashFiles('app/e2e/out/attempts/**') != ''
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-out-gl
+          name: e2e-out-legacy
           path: app/e2e/out/
           if-no-files-found: ignore
 
@@ -174,7 +174,7 @@ jobs:
   postsubmit-ok:
     name: postsubmit-ok
     if: always() && github.event_name != 'pull_request'
-    needs: [presubmit, android, swift, flows, flows-gl, secrets]
+    needs: [presubmit, android, swift, flows, flows-legacy, secrets]
     runs-on: ubuntu-latest
     steps:
       - run: |
