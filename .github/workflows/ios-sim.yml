@@ -1,16 +1,23 @@
 # The installed app on an iOS Simulator: a Debug simulator build (unsigned) and the fixture-data native flows (app/native-e2e, Maestro).
 # About 30 minutes on a macOS runner, so it runs on pushes to main and by hand, not on pull requests. It is its own workflow, with its
 # own concurrency group, so it never holds up ci-ok and is not part of it.
-# Left out: the replay flows (dataset, OTA), which record live feeds from the bus-data host first.
+# Left out: the replay flows (dataset, OTA), which record live feeds from the bus-data host first. A run by hand may name its flows
+# (input `flows`).
 name: ios-sim
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      flows:
+        description: Flows to run, comma-separated (app/native-e2e/flows.mjs names); empty for the default set
+        type: string
+        default: ''
 permissions:
   contents: read
 concurrency:
-  group: ios-sim-${{ github.ref }}
+  # Pushes share a group; each run by hand is its own, so a run of a few flows never replaces main's waiting full run.
+  group: ios-sim-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && format('-{0}', github.run_id) || '' }}
   # A run in progress always finishes: cancelling it on each push would starve this workflow while main moves faster than one run.
   # GitHub keeps at most one run waiting per group (a newer push replaces it), so the newest commit still gets the next run.
   cancel-in-progress: false
@@ -81,8 +88,10 @@ jobs:
           echo "background boot exit status: $(cat native-e2e/out/preboot.status 2>/dev/null || echo 'still running')"
           # A boot still running after 10 minutes is stopped, so the runner's own boot never races it for the same simulator.
           if [ ! -e native-e2e/out/preboot.status ]; then pkill -f 'native-e2e/lib/devices.mjs' || true; fi
-      - run: npm run native-e2e -- --platform ios --flows launch,stop-journey,map-tap,location-denied,menus
+      - run: npm run native-e2e -- --platform ios --flows "$FLOWS"
         working-directory: app
+        env:
+          FLOWS: ${{ inputs.flows || 'launch,stop-journey,map-tap,location-denied,menus,route-camera,route-stop-back' }}
       - if: always() && steps.spm.outputs.cache-hit != 'true' # a missing folder (the build never got that far) is only a warning
         uses: actions/cache/save@v4
         with:

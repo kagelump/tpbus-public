@@ -1,0 +1,51 @@
+# A route stop selected, opened, and Back: opening the selected stop moves the camera to the stop, and Back to the route restores the
+# route's camera as it was left (the selection kept). Whether selecting the stop moves the camera depends on whether it is already in
+# view (both seen on android-native), so that step is not checked. The runner compares the map-* screenshots (flows.mjs,
+# route-stop-back), as in route-camera.yaml.
+appId: org.hinoka.tpbus
+name: route-stop-back
+---
+- runFlow:
+    file: common/launch.yaml
+    env:
+      LOCATION: granted
+- extendedWaitUntil:
+    visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
+    timeout: 90000
+- runFlow:
+    file: common/open-route.yaml
+    env:
+      QUERY: '22'
+      ROUTE: 'Route, 22, .*'
+- extendedWaitUntil:
+    visible: 'Stop 1, Songde Stop.*'
+    timeout: 20000
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-route
+# The list opens at its first stops (no stop of yours): stop 4 is in view at half height.
+- tapOn: 'Stop 4, Songren Rd.*'
+- extendedWaitUntil:
+    visible: 'Open this stop'
+    timeout: 10000
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-route-selected
+# On the CI simulator a tap now and then does not take (as in open-stop.yaml): tapped again while the button is still there.
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn:
+          text: 'Open this stop'
+          optional: true
+      - extendedWaitUntil:
+          visible: 'Back to 22'
+          timeout: 10000
+- assertVisible: 'Simulated data, not live arrival times'
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-stop
+- tapOn: 'Back to 22'
+- extendedWaitUntil:
+    visible: 'Open this stop'
+    timeout: 15000
+- assertVisible: 'Stop 4, Songren Rd.*'
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-route-back

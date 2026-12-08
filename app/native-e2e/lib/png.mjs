@@ -56,36 +56,44 @@ export function decodePng(buf) {
   return { width, height, channels, data };
 }
 
+/** Luminance (0-255) of one pixel. */
+function luma(png, x, y) {
+  const i = (y * png.width + x) * png.channels;
+  return png.channels < 3 ? png.data[i] : (png.data[i] * 3 + png.data[i + 1] * 6 + png.data[i + 2]) / 10;
+}
+/** Calls `visit(tx, ty)` for each whole `tile`-pt tile of a region (fractions of the image); returns how many there were. */
+function forTiles(width, height, region, tile, visit) {
+  const x0 = Math.floor(region.left * width),
+    x1 = Math.floor(region.right * width),
+    y0 = Math.floor(region.top * height),
+    y1 = Math.floor(region.bottom * height);
+  let tiles = 0;
+  for (let ty = y0; ty + tile <= y1; ty += tile)
+    for (let tx = x0; tx + tile <= x1; tx += tile) {
+      tiles++;
+      visit(tx, ty);
+    }
+  return tiles;
+}
+
 /**
  * How much of a screen region has detail: the share of its tiles whose luminance varies by more than a few levels. A drawn street map is
  * detail nearly everywhere (roads, labels, blocks); a blank or white page, a flat colour and the loading screen (one centred image on a
  * flat background) are almost none. Region and result are fractions of the image.
  */
 export function detailShare(png, region = { left: 0.05, top: 0.12, right: 0.95, bottom: 0.55 }, tile = 24) {
-  const { width, height, channels, data } = png;
-  const x0 = Math.floor(region.left * width),
-    x1 = Math.floor(region.right * width),
-    y0 = Math.floor(region.top * height),
-    y1 = Math.floor(region.bottom * height);
-  const luma = (x, y) => {
-    const i = (y * width + x) * channels;
-    return channels < 3 ? data[i] : (data[i] * 3 + data[i + 1] * 6 + data[i + 2]) / 10;
-  };
-  let tiles = 0,
-    detailed = 0;
-  for (let ty = y0; ty + tile <= y1; ty += tile)
-    for (let tx = x0; tx + tile <= x1; tx += tile) {
-      let min = 255,
-        max = 0;
-      for (let y = ty; y < ty + tile; y += 3)
-        for (let x = tx; x < tx + tile; x += 3) {
-          const l = luma(x, y);
-          if (l < min) min = l;
-          if (l > max) max = l;
-        }
-      tiles++;
-      if (max - min > 12) detailed++;
-    }
+  let detailed = 0;
+  const tiles = forTiles(png.width, png.height, region, tile, (tx, ty) => {
+    let min = 255,
+      max = 0;
+    for (let y = ty; y < ty + tile; y += 3)
+      for (let x = tx; x < tx + tile; x += 3) {
+        const l = luma(png, x, y);
+        if (l < min) min = l;
+        if (l > max) max = l;
+      }
+    if (max - min > 12) detailed++;
+  });
   return tiles ? detailed / tiles : 0;
 }
 
@@ -105,3 +113,43 @@ export function meanColour(png, region = { left: 0.05, top: 0.12, right: 0.95, b
     }
   return sum.map(v => v / Math.max(1, n));
 }
+
+/**
+ * How much of a screen region changed between two screenshots of the same screen: the share of its tiles whose mean luminance differs
+ * by more than a few levels. A camera that moved (a pan, a zoom, the map shifted for a taller sheet) changes nearly every tile of a
+ * street map; the same camera again changes few (a moving bus marker, a label placed a little differently). The images must be the
+ * same size. Region and result are fractions of the image.
+ */
+export function changedShare(a, b, region = CAMERA_REGION, tile = 24) {
+  if (a.width !== b.width || a.height !== b.height)
+    throw Error(`screenshots differ in size (${a.width}×${a.height}, ${b.width}×${b.height})`);
+  let changed = 0;
+  const tiles = forTiles(a.width, a.height, region, tile, (tx, ty) => {
+    let sa = 0,
+      sb = 0,
+      n = 0;
+    for (let y = ty; y < ty + tile; y += 2)
+      for (let x = tx; x < tx + tile; x += 2) {
+        sa += luma(a, x, y);
+        sb += luma(b, x, y);
+        n++;
+      }
+    if (Math.abs(sa - sb) / n > CHANGED_TILE_LUMA) changed++;
+  });
+  if (!tiles) throw Error(`screenshots too small to compare (${a.width}×${a.height})`);
+  return changed / tiles;
+}
+/** A tile whose mean luminance moved by more than this changed (`changedShare`). */
+const CHANGED_TILE_LUMA = 12;
+/**
+ * The map between the search bar and the sheet at its middle detent on the gate's phones, clear of the floating buttons on the right:
+ * the part of the map every camera check compares (route at half, stop at its middle detent, route at peek).
+ */
+export const CAMERA_REGION = { left: 0.05, top: 0.15, right: 0.8, bottom: 0.38 };
+/**
+ * `changedShare` at or under this: the same camera. At or over CAMERA_MOVED_MIN: the camera moved. Between: neither, so the check fails.
+ * Seen on the gate's runners: the same camera 0.00–0.14 (iOS places labels differently after a reframe), a move 0.42–0.76 (the least:
+ * the route shifted down for the sheet at peek, on Android).
+ */
+export const CAMERA_SAME_MAX = 0.25;
+export const CAMERA_MOVED_MIN = 0.33;
