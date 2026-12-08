@@ -1,48 +1,26 @@
-import { Capacitor, registerPlugin } from '@capacitor/core';
-import { FRESHNESS } from '../core/freshness';
-import { formatTaipeiDate, tr, type Lang } from '../core/i18n';
-import { freshJourneyProgress, journeyView, reminderActive as active } from '../core/journey';
-import type { Batch, SourceId } from '../core/prediction/types';
-import {
-  planReminder,
-  reminderNeeds,
-  reminderOutcome,
-  reminderPatternKey,
-  reminderSessionConfig,
-  type ReminderProblem,
-} from '../core/plan-reminder';
-import {
-  rideDestinationChangeAllowed,
-  rideDisplayedOccurrence,
-  rideSnapshotIndex,
-  type RideDestinationResult,
-  type RideReason,
-  type RideReminderBridge,
-  type RideRouteSnapshot,
-  type RideServiceResult,
-} from '../core/ride-reminder';
-import type { EncodedPattern, RoadBundle } from '../core/geometry/roadshapes';
-import type { RouteDetail } from '../core/route-detail';
-import type { Direction } from '../core/types';
-import type { Clock, SyncKv } from '../ports';
-import { liveClock } from '../platform/clock';
-import { liveSyncKv } from '../platform/kv';
-import { ReminderSession } from '../services/reminder-session';
-import { esc } from './cards';
-import { bellIcon, journeyBarMarkup } from './journey-bar';
-import { journeyAlert, journeyBar, journeyBell, onJourneyVariantChange } from './journey-variants';
-import { serviceSelectionMarkup } from './ride-service-select';
+import { formatTaipeiDate, tr, type Lang } from '../../core/i18n';
+import { freshJourneyProgress, journeyView } from '../../core/journey';
+import type { JourneyProblem, JourneyState } from '../../core/journey-controller';
+import { stopKey } from '../../core/journey-controller';
+import { rideDisplayedOccurrence, type RideReason, type RideServiceResult } from '../../core/ride-reminder';
+import type { EncodedPattern } from '../../core/geometry/roadshapes';
+import type { RouteDetail } from '../../core/route-detail';
+import type { Direction } from '../../core/types';
+import type { JourneyRuntime, RouteTarget } from '../../services/journey';
+import { esc } from '../../ui/cards';
+import { bellIcon, journeyBarMarkup } from '../../ui/journey-bar';
+import { journeyBar, journeyBell, onJourneyVariantChange } from '../../ui/journey-variants';
+import { serviceSelectionMarkup } from '../../ui/ride-service-select';
 
 // Journey mode (design review v2): a bell in the route list turns the get-off alert on and off, problems show inline under the
 // stop, and a journey bar on every screen shows the ride with an End button. The native runtime owns the session; this module only
 // presents its status and sends explicit operations. There is no dialog.
 //
 // Refactor step 5.1 split it: what the bell would start is core/plan-reminder (pure), the page's mirror of the native session and the
-// operations are services/reminder-session (`ReminderSession`), and the service orders are services/ride-service-orders. This class keeps
-// the DOM (the journey bar, the route list's bells, captions and problems, the page's visibility events) and the bell's preflight state.
-
-/** Progress the rider can trust right now (core/journey's 15-second rule). */
-export const freshRideProgress = freshJourneyProgress;
+// operations are services/reminder-session (`ReminderSession`), and the service orders are services/ride-service-orders. Step 5.3 moved
+// it here from ui/ride-reminder.ts and gave the journey an owner: the bell's start flow (the preflight, the stop starting, the problem
+// under it) and the reminder's lifecycle are core/journey-controller's state, run by services/journey (`JourneyRuntime`). This class
+// keeps the DOM (the journey bar, the route list's bells, captions and problems) and the page's visibility events, and draws `state`.
 
 const SETTINGS_REASONS: RideReason[] = ['permission-location', 'permission-precise', 'permission-notification', 'location-disabled'];
 
@@ -132,74 +110,27 @@ function scrollAnchor(scroller: HTMLElement, list: Element): HTMLElement | undef
   return rows.find(row => row.classList.contains('sel') && visible(row)) ?? rows.find(visible);
 }
 
-/** The preflight of one destination: what the bell would send, or why it needs the rider. */
-interface Preflight {
-  view: RouteView;
-  occurrence: number;
-  result: RideDestinationResult;
-  verdict?: RideServiceResult;
-}
-
-/** Something the rider must see or decide before the alert can start (core/plan-reminder `reminderOutcome`), shown under that stop's row. */
-interface Problem extends ReminderProblem {
-  key: string;
-  occurrence: number;
-  plan?: Preflight;
-  checking?: boolean;
-}
-
-const preflightKey = (view: RouteView, occurrence: number, lang: Lang) => `${view.detail.routeId}:${view.direction}:${occurrence}:${lang}`;
+/** The route view without its DOM and selection: what the journey's start flow knows of it. */
+const routeTarget = ({ detail, direction, context, patterns }: RouteView): RouteTarget => ({ detail, direction, context, patterns });
 
 export interface JourneyHost {
   bar: HTMLElement;
   language: () => Lang;
-  /** The active destination changed (the route overlay marks it). */
-  changed: () => void;
   /** The journey bar appeared, went, or changed size or side: re-run the layout that keeps clear of it. */
   layout: () => void;
-  /** Show the route at the get-off stop (`occurrence` is the displayed occurrence). */
-  openJourney: (routeId: string, direction: Direction, occurrence: number) => void;
-  /** The rider's latest location fix, for the boarding-stop clue. */
-  riderFix: () => { lat: number; lon: number; at: number; accuracy?: number | null } | null;
-  /** One city's road shapes (services/geo-bundles `cityShapes`), when the route view has not handed in the pattern's road. */
-  cityShapes: (source: string) => Promise<RoadBundle | null>;
-  /** Official service stop orders for one displayed direction (services/ride-service-orders `resolve`). */
-  serviceOrders: (detail: RouteDetail, direction: Direction) => Promise<RideServiceResult>;
   simulated?: boolean;
 }
 
 export class RideReminderUi {
-  /** The native session as the page last read it, and the operations on it. */
-  private readonly session: ReminderSession;
   private currentView: RouteView | undefined;
-  private timer: ReturnType<typeof setTimeout> | undefined;
-  /** The preflight of a stop, started when its bell shows so a tap starts at once. */
-  private prepared?: { key: string; plan: Promise<Preflight> };
-  /** The stop whose bell is starting (preflight or native start). */
-  private starting?: string;
-  private problem?: Problem;
-  /** A final state (alerted, missed, failed) the rider closed. */
-  private dismissed?: string;
   private barHeight = -1;
   private barSide = '';
 
-  /** `ports`: the session's clock and the plate's storage (the live ones by default). */
   constructor(
-    private readonly bridge: RideReminderBridge,
+    private readonly journey: JourneyRuntime,
     private readonly host: JourneyHost,
-    ports: { clock: Clock; kv: SyncKv } = { clock: liveClock, kv: liveSyncKv },
   ) {
-    this.session = new ReminderSession({
-      bridge,
-      clock: ports.clock,
-      kv: ports.kv,
-      simulated: host.simulated,
-      changed: () => {
-        this.paint();
-        this.host.changed();
-      },
-      open: (routeId, direction, occurrence) => this.host.openJourney(routeId, direction, occurrence),
-    });
+    journey.state.subscribe((value, prev) => this.changed(value, prev));
     host.bar.addEventListener('click', event => {
       const action = (event.target as HTMLElement).closest<HTMLElement>('[data-journey]')?.dataset.journey;
       if (action) void this.barAction(action);
@@ -213,15 +144,18 @@ export class RideReminderUi {
   private get language() {
     return this.host.language();
   }
+  private get session() {
+    return this.journey.session;
+  }
+  private get state() {
+    return this.journey.state.get();
+  }
 
   async connect() {
     if (!(await this.session.connect())) return;
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) void this.session.reconcile();
-      else {
-        clearTimeout(this.timer);
-        this.session.pageHidden(); // the last moment the app watched the bus
-      }
+      else this.session.pageHidden(); // the last moment the app watched the bus
     });
     addEventListener('pageshow', () => {
       void this.session.reconcile();
@@ -232,45 +166,33 @@ export class RideReminderUi {
   }
 
   route(view: RouteView) {
-    if (this.problem && (!this.currentView || preflightKey(view, this.problem.occurrence, this.language) !== this.problem.key))
-      this.problem = undefined;
     this.currentView = view;
-    this.paintRoute();
+    this.journey.view(routeTarget(view)); // repaints the route list
   }
 
   refreshLanguage() {
-    this.problem = undefined;
-    this.paint();
+    this.journey.language(); // repaints the route list
+    this.paintBar(); // the bar's text and label are in the language too, and its state did not change
   }
 
   /** The displayed occurrence of the active destination on this route view. */
   destination(detail: RouteDetail, direction: Direction): number | undefined {
-    return this.session.destination(detail, direction);
+    return this.journey.destination(detail, direction);
   }
 
-  private get status() {
-    return this.session.status;
-  }
-  private get snapshot() {
-    return this.session.snapshot;
-  }
-  private get busy() {
-    return this.session.busy;
+  /** Draw what a change of the journey's state touches. */
+  private changed(value: JourneyState, prev: JourneyState) {
+    const keys = (Object.keys(value) as (keyof JourneyState)[]).filter(k => value[k] !== prev[k]);
+    // Only the estimate aged (a tick) while the page is hidden: showing it again re-reads the session, which repaints.
+    if (document.hidden && keys.every(k => k === 'position')) return;
+    // The route view and the start flow change only the route list.
+    if (keys.every(k => k === 'view' || k === 'problem' || k === 'starting')) this.paintRoute();
+    else this.paint();
   }
 
   private paint() {
     this.paintBar();
     this.paintRoute();
-    clearTimeout(this.timer);
-    if (document.hidden) return;
-    const now = Date.now();
-    const deadlines = [
-      this.status && active(this.status) && freshRideProgress(this.status, now)
-        ? this.status.lastFixAtMs! + FRESHNESS.estimate.display.reminderMs + 1
-        : undefined,
-      this.session.undo?.until,
-    ].filter((t): t is number => t !== undefined);
-    if (deadlines.length) this.timer = setTimeout(() => this.paint(), Math.max(1, Math.min(...deadlines) - now));
   }
 
   /** The journey bar: the current ride on every screen, or the Undo after End. */
@@ -280,8 +202,10 @@ export class RideReminderUi {
       now = Date.now();
     this.session.expireUndo(now);
     const undo = this.session.undo;
-    if (this.session.vehicle && !document.hidden) this.session.holdPlate(now);
-    const view = this.status?.sessionId === this.dismissed ? null : journeyView(this.status, this.snapshot, now, lang, this.session.plate);
+    const { reminder, dismissed } = this.state;
+    if (reminder?.plate && !document.hidden) this.session.holdPlate(now);
+    const view =
+      !reminder || reminder.sessionId === dismissed ? null : journeyView(reminder.status, reminder.snapshot, now, lang, reminder.plate);
     const markup = undo
       ? `<p class="jb-undo-text" role="status">${tr(lang, '已關閉到站通知', 'Alert turned off')}</p><button type="button" class="jb-undo" data-journey="undo" data-focus-key="jb:undo">${tr(lang, '復原', 'Undo')}</button>`
       : view
@@ -317,34 +241,11 @@ export class RideReminderUi {
     this.host.layout();
   }
 
-  /** One of the rider's location fixes, for finding which bus they are on. */
-  riderSample(fix: { lat: number; lon: number; at: number; accuracy?: number | null }) {
-    this.session.riderSample(fix);
-  }
-
-  /** The city whose live bus feed the plate needs polled now: while the rider rides and no bus is named yet; otherwise null. */
-  vehicleFeed(now = Date.now()): SourceId | null {
-    return this.session.vehicleFeed(now);
-  }
-
-  /** One poll of a city's live bus feed (the plate's own poll, or the map's when buses are on). */
-  vehicleReports(batch: Batch) {
-    if (this.session.vehicleReports(batch)) this.paintBar();
-  }
-
   private async barAction(action: string) {
-    if (action === 'open') this.openJourney();
+    if (action === 'open') this.session.openJourney();
     if (action === 'end') await this.end(true);
-    if (action === 'undo') await this.undoEnd();
-    if (action === 'dismiss') {
-      this.dismissed = this.status?.sessionId;
-      this.paint();
-    }
-  }
-
-  /** The route at the get-off stop. */
-  private openJourney() {
-    this.session.openJourney();
+    if (action === 'undo') await this.journey.undo();
+    if (action === 'dismiss') this.journey.dismiss();
   }
 
   private paintRoute() {
@@ -366,14 +267,18 @@ export class RideReminderUi {
     const stops = detail.directions[direction].stops;
     const bellable = (occurrence: number) => occurrence > 0 && occurrence !== context;
     // The row variant prepares the selected stop when its row opens, so its bell starts in one tap.
-    if (placement === 'row' && selected !== null && expanded !== false && bellable(selected) && selected !== related && !this.busy)
-      void this.prepare(view, selected).catch(() => {});
+    const { reminder, starting, problem: shownProblem, busy: operating } = this.state;
+    if (placement === 'row' && selected !== null && expanded !== false && bellable(selected) && selected !== related && !operating) {
+      void this.journey.prepare(routeTarget(view), selected).catch(() => {});
+    }
 
-    const fresh = this.status && related !== undefined && freshRideProgress(this.status, Date.now());
-    const shown = (index: number | undefined) =>
-      index === undefined || !this.snapshot ? undefined : rideDisplayedOccurrence(this.snapshot, index);
-    const next = fresh ? shown(this.status!.nextOccurrence) : undefined;
-    const passed = fresh ? shown(this.status!.lastPassedOccurrence) : undefined;
+    const status = reminder?.status,
+      snapshot = reminder?.snapshot;
+    const fresh = status && related !== undefined && freshJourneyProgress(status, Date.now());
+    const shown = (index: number | undefined) => (index === undefined || !snapshot ? undefined : rideDisplayedOccurrence(snapshot, index));
+    const next = fresh ? shown(status.nextOccurrence) : undefined;
+    const passed = fresh ? shown(status.lastPassedOccurrence) : undefined;
+    const routeKey = { routeId: detail.routeId, direction, lang };
 
     for (const li of stopList.querySelectorAll<HTMLElement>(':scope > .rd-li[data-occurrence]')) {
       const occurrence = Number(li.dataset.occurrence);
@@ -381,8 +286,8 @@ export class RideReminderUi {
       const row = li.querySelector<HTMLButtonElement>(':scope > .rd-stop');
       if (!stop || !row) continue;
       const on = occurrence === related;
-      const key = preflightKey(view, occurrence, lang);
-      const busy = this.starting === key;
+      const key = stopKey(routeKey, occurrence);
+      const busy = starting === key;
       const actions = li.querySelector<HTMLElement>('.rd-expand-actions');
       const showBell = bellable(occurrence) && (placement === 'list' || (occurrence === selected && !!actions));
       const caption =
@@ -402,7 +307,7 @@ export class RideReminderUi {
             tr(lang, `到站前通知我 · ${stop.name}`, `Notify me before this stop · ${stop.name}`),
           )}</span>${bellIcon(on)}</button>`
         : '';
-      const problem = this.problem?.occurrence === occurrence && this.problem.key === key ? this.problemMarkup(this.problem) : '';
+      const problem = shownProblem?.occurrence === occurrence && shownProblem.key === key ? this.problemMarkup(shownProblem) : '';
       // Row variant: the bell joins the row's actions, the caption and any problem follow them. List variant: the bell sits at the
       // row's right edge, and the caption and problem go under the row.
       const host = placement === 'row' ? actions : li;
@@ -452,7 +357,7 @@ export class RideReminderUi {
       el.addEventListener('click', event => this.routeAction(event));
       el.addEventListener('change', event => {
         const select = event.target as HTMLSelectElement;
-        if (select.name === 'service') this.chooseService(select.value);
+        if (select.name === 'service') this.journey.chooseService(select.value);
       });
       parent.append(el);
     }
@@ -466,7 +371,7 @@ export class RideReminderUi {
   }
 
   /** What the rider must see or decide for this stop, with its one button. */
-  private problemMarkup(problem: Problem): string {
+  private problemMarkup(problem: JourneyProblem): string {
     const lang = this.language;
     if (problem.checking)
       return `<span class="rr-problem" role="status">${tr(lang, '正在確認路線和停靠站…', 'Checking route and stop data…')}</span>`;
@@ -523,176 +428,15 @@ export class RideReminderUi {
     const action = button?.dataset.rideAction;
     if (!button || button.disabled || button.getAttribute('aria-disabled') === 'true' || !this.currentView) return;
     event.stopPropagation();
-    if (action === 'bell') void this.bell(this.currentView, Number(button.dataset.occurrence));
-    if (action === 'confirm') void this.confirm();
-    if (action === 'settings' && this.problem?.reason) void this.bridge.openSettings({ reason: this.problem.reason }).catch(() => {});
-    if (action === 'retry' && this.problem) void this.bell(this.currentView, this.problem.occurrence, true);
+    const problem = this.state.problem;
+    if (action === 'bell') void this.journey.bell(Number(button.dataset.occurrence));
+    if (action === 'confirm') void this.journey.confirm();
+    if (action === 'settings' && problem?.reason) this.journey.openSettings(problem.reason);
+    if (action === 'retry' && problem) void this.journey.bell(problem.occurrence, true);
   }
 
-  /** A bell tap: off turns the alert on here (moving it from another stop); on turns it off. */
-  private async bell(view: RouteView, occurrence: number, retry = false) {
-    if (!Number.isFinite(occurrence) || this.busy || this.starting) return;
-    const related = this.destination(view.detail, view.direction);
-    if (occurrence === related) {
-      await this.end();
-      return;
-    }
-    // The same ride, a stop it may move to: change the destination in place.
-    if (related !== undefined && this.status && this.snapshot) {
-      const index = rideSnapshotIndex(this.snapshot, occurrence);
-      if (rideDestinationChangeAllowed(this.snapshot, index)) {
-        await this.session.updateDestination(index);
-        return;
-      }
-    }
-    const lang = this.language;
-    const key = preflightKey(view, occurrence, lang);
-    this.starting = key;
-    if (retry && this.problem) this.problem = { ...this.problem, checking: true };
-    this.paintRoute();
-    try {
-      const plan = await this.prepare(view, occurrence, retry);
-      const current = this.currentView;
-      // The rider moved on while the stop data loaded: a later tap starts again.
-      if (!current || preflightKey(current, occurrence, this.language) !== key) return;
-      const outcome = reminderOutcome(plan, occurrence);
-      if ('start' in outcome) {
-        this.problem = undefined;
-        await this.start(plan, outcome.start);
-        return;
-      }
-      this.problem = { key, occurrence, plan, ...outcome.problem };
-    } catch {
-      this.problem = { key, occurrence, reason: 'start-failed' };
-    } finally {
-      if (this.starting === key) this.starting = undefined;
-      this.paintRoute();
-    }
-  }
-
-  /** The rider confirmed the draft shown under the stop (a location alert, older stop order, or a chosen service). */
-  private async confirm() {
-    const problem = this.problem;
-    if (!problem?.plan || !problem.draft || this.busy) return;
-    this.problem = undefined;
-    await this.start(problem.plan, problem.draft, problem.selection ? problem.draft.stops.length - 1 : undefined);
-  }
-
-  /** The rider picked a service: its window snapshot becomes the draft. */
-  private chooseService(pathId: string) {
-    const problem = this.problem;
-    if (!problem?.selection) return;
-    const choice = problem.selection.choices.find(candidate => candidate.option.pathId === pathId);
-    problem.selection.chosen = choice?.option.pathId;
-    problem.draft = choice?.snapshot;
-    this.paintRoute();
-  }
-
-  /** Start (or replace) the native session for `route`. `index` overrides the destination's snapshot index (a chosen service window). */
-  private async start(plan: Preflight, route: RideRouteSnapshot, index?: number) {
-    const lang = this.language;
-    const key = preflightKey(plan.view, plan.occurrence, lang);
-    const previous = this.status && active(this.status) ? this.status : undefined;
-    const config = reminderSessionConfig({
-      route,
-      occurrence: plan.occurrence,
-      index,
-      detail: plan.view.detail,
-      direction: plan.view.direction,
-      context: plan.view.context,
-      riderFix: this.host.riderFix(),
-      now: Date.now(),
-      sessionId: crypto.randomUUID(),
-      language: lang,
-      replaceSessionId: previous?.sessionId,
-      alertVia: journeyAlert() === 'notification' ? 'notification' : undefined,
-    });
-    this.prepared = undefined;
-    this.starting = key;
-    this.paintRoute();
-    try {
-      const result = await this.session.start(config);
-      if (result && 'reason' in result) this.problem = { key, occurrence: plan.occurrence, plan, reason: result.reason };
-    } finally {
-      if (this.starting === key) this.starting = undefined;
-      this.dismissed = undefined;
-      this.paint();
-    }
-  }
-
-  /** End the journey (the bar's End or the filled bell); Undo restarts it for a few seconds. From the bar, focus moves to Undo. */
+  /** End the journey (the bar's End); Undo restarts it for a few seconds, and focus moves to Undo. */
   private async end(fromBar = false) {
-    if (await this.session.end()) {
-      this.paint();
-      if (fromBar) this.host.bar.querySelector<HTMLElement>('[data-focus-key="jb:undo"]')?.focus();
-    }
+    if ((await this.journey.end()) && fromBar) this.host.bar.querySelector<HTMLElement>('[data-focus-key="jb:undo"]')?.focus();
   }
-
-  private async undoEnd() {
-    // The same route and stop, with no boarding clue and nothing to replace (End stopped it).
-    const ran = await this.session.undoEnd(undo =>
-      reminderSessionConfig({
-        route: undo.route,
-        occurrence: rideDisplayedOccurrence(undo.route, undo.destination),
-        index: undo.destination,
-        riderFix: null,
-        now: Date.now(),
-        sessionId: crypto.randomUUID(),
-        language: this.language,
-        alertVia: journeyAlert() === 'notification' ? 'notification' : undefined,
-      }),
-    );
-    if (ran) this.paint();
-  }
-
-  /** One preflight per stop and language. A service-data failure is not kept, so Retry and a later tap check again. */
-  private prepare(view: RouteView, occurrence: number, fresh = false): Promise<Preflight> {
-    const key = preflightKey(view, occurrence, this.language);
-    if (!fresh && this.prepared?.key === key) return this.prepared.plan;
-    const plan = this.preflight(view, occurrence);
-    const entry = { key, plan };
-    this.prepared = entry;
-    plan.then(
-      result => {
-        if (this.prepared === entry && result.verdict && 'reason' in result.verdict) this.prepared = undefined;
-      },
-      () => {
-        if (this.prepared === entry) this.prepared = undefined;
-      },
-    );
-    return plan;
-  }
-
-  private async preflight(view: RouteView, occurrence: number): Promise<Preflight> {
-    let verdict: RideServiceResult | undefined;
-    let loadedPatterns: Record<string, EncodedPattern> | undefined;
-    const patternKey = reminderPatternKey(view.detail, view.direction);
-    const needs = reminderNeeds(view.detail, view.direction, view.patterns, !!this.host.simulated);
-    if (needs.orders || needs.road) {
-      [verdict, loadedPatterns] = await Promise.all([
-        needs.orders ? this.host.serviceOrders(view.detail, view.direction) : undefined,
-        needs.road ? this.host.cityShapes(needs.road).then(bundle => bundle?.patterns) : undefined,
-      ]);
-    }
-    const current = this.currentView;
-    const patterns = current?.patterns?.[patternKey] ? current.patterns : view.patterns?.[patternKey] ? view.patterns : loadedPatterns;
-    const plan = planReminder(view.detail, view.direction, occurrence, { verdict, patterns }, this.session.caps, this.language);
-    const { result } = plan;
-    if ((import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1') && (plan.tracking !== 'available' || !('snapshot' in result))) {
-      console.debug('[tpbus] ride reminder preflight', view.detail.routeId, view.direction, occurrence, {
-        tracking: plan.tracking,
-        selected: 'reason' in result ? result.reason : 'select' in result ? `select:${result.select.length}` : result.snapshot.mode,
-        journey: plan.journey,
-        service: verdict && ('reason' in verdict ? verdict.reason : verdict.evidence),
-      });
-    }
-    return { view, occurrence, result, verdict };
-  }
-}
-
-/** Every native build with the plugin offers the reminder; `connect` still requires the bridge's capabilities. */
-export function nativeRideReminder(): RideReminderBridge | undefined {
-  return Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('RideReminder')
-    ? registerPlugin<RideReminderBridge>('RideReminder')
-    : undefined;
 }
