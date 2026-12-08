@@ -28,7 +28,7 @@ try {
   page.on('pageerror', e => errors.push(String(e)));
   await page.goto(url.href);
   await page.waitForFunction(() => window.__tpbus && !document.getElementById('loading'), null, { timeout: 90000 });
-  await page.waitForFunction(() => window.__tpbus.adapter.map.loaded(), null, { timeout: 30000 });
+  await page.waitForFunction(() => window.__tpbus.view?.loaded(), null, { timeout: 30000 });
   // Every touchstart that reaches the window, and whether the page prevented it (the map's listener runs first, on its container).
   await page.evaluate(() => {
     window.__starts = [];
@@ -50,12 +50,12 @@ try {
     await touch('touchEnd', x, y);
   };
   const starts = () => page.evaluate(() => window.__starts.splice(0));
-  const zoom = () => page.evaluate(() => window.__tpbus.adapter.map.getZoom());
-  const settle = () => page.waitForFunction(() => !window.__tpbus.adapter.map.isMoving(), null, { timeout: 10000 });
+  const zoom = () => page.evaluate(() => window.__tpbus.view.camera().zoom);
+  const settle = () => page.waitForFunction(() => !window.__tpbus.view.moving(), null, { timeout: 10000 });
   // The map starts a tap zoom a frame after the touch ends: wait for the zoom itself, not for "not moving".
   const zoomedBy = (z0, d) =>
     page
-      .waitForFunction(([z0, d]) => window.__tpbus.adapter.map.getZoom() - z0 > d, [z0, d], { timeout: 5000 })
+      .waitForFunction(([z0, d]) => window.__tpbus.view.camera().zoom - z0 > d, [z0, d], { timeout: 5000 })
       .then(
         () => true,
         () => false,
@@ -65,7 +65,7 @@ try {
   const [x, y] = [195, 260]; // bare map in the ?fixture launch view
 
   // a double tap: the first touch is left alone, the second is prevented, and the map zooms in by one step
-  const before = await page.evaluate(() => ({ moving: window.__tpbus.adapter.map.isMoving(), zoom: window.__tpbus.adapter.map.getZoom() }));
+  const before = await page.evaluate(() => ({ moving: window.__tpbus.view.moving(), zoom: window.__tpbus.view.camera().zoom }));
   let z0 = await zoom();
   fresh();
   await tap(x, y);
@@ -84,7 +84,7 @@ try {
     `double tap still zooms in (at ${x},${y}; before ${JSON.stringify(before)}; after ${JSON.stringify(
       await page.evaluate(() => ({
         place: window.__tpbus.place?.id ?? null,
-        zoom: window.__tpbus.adapter.map.getZoom(),
+        zoom: window.__tpbus.view.camera().zoom,
         starts: window.__starts,
       })),
     )}; touches ${JSON.stringify(s)})`,
@@ -128,12 +128,13 @@ try {
 
   // a single tap still clicks: it opens the stop under it
   await pause(600);
-  await page.evaluate(() => window.__tpbus.adapter.map.jumpTo({ zoom: Math.max(window.__tpbus.adapter.map.getZoom(), 16) }));
+  await page.evaluate(() => window.__tpbus.view.jumpTo({ zoom: Math.max(window.__tpbus.view.camera().zoom, 16) }));
   // A stop dot in the open map: below the search bar and far enough above the zero-state sheet (#328) for the 120 px drag-zoom.
   const findStop = () =>
     page.evaluate(() => {
+      // GL-specific: the stop dots as GL JS drew them, by source (`view.gl` is the raw GL JS map).
       const t = window.__tpbus,
-        m = t.adapter.map,
+        m = t.view.gl,
         home = document.getElementById('home'),
         sheetTop = home && !home.hidden ? home.getBoundingClientRect().top : innerHeight,
         top = document.getElementById('top').getBoundingClientRect().bottom + 20;
@@ -163,7 +164,7 @@ try {
 
   // a double tap, and a double tap and drag, that start on a stop are zooms: neither opens the stop under the first tap
   for (const drag of [false, true]) {
-    await page.evaluate(() => window.__tpbus.adapter.map.jumpTo({ zoom: 16 }));
+    await page.evaluate(() => window.__tpbus.view.jumpTo({ zoom: 16 }));
     await settle();
     stopPt = await findStop();
     assert.ok(stopPt, 'a stop dot is drawn');

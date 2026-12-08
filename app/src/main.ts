@@ -16,7 +16,8 @@ import { gpsBatch } from './data/busfeeds/parse';
 import { eventBatch, fetchEventBatch } from './data/busfeeds/events';
 import { asset } from './data/asset';
 import { tune } from './ui/tune';
-import { styleWritable } from './ui/map-rebuild';
+// eslint-disable-next-line no-restricted-syntax -- the ride ahead's GL layers (rideAheadSource), until step 3.6d deletes them
+import { styleWritable } from './backends/gl-js/map-rebuild';
 import { LIVE_VIEW } from './core/prediction/policy';
 import type { PatternKey } from './core/prediction/types';
 import type { ExpressionSpecification, GeoJSONSource } from 'maplibre-gl';
@@ -84,14 +85,20 @@ import {
   nativeUpdateToShow,
   dismissNativeUpdate,
   storeUpdateLink,
+  deviceOta,
   type NativeUpdate,
+  type OtaRuntime,
+  type OtaProblem,
+  capacitorUpdater,
 } from './ota';
 import { NATIVE_E2E_REPLAY } from './config';
+import { devOta } from './app/dev-ota';
 import { parseDeepLink } from './core/deeplink';
 import { armHeadingOnGesture } from './data/heading';
 import { nextBusText } from './core/next-bus';
 import { TOKENS } from './presentation/tokens';
-import { COARSE_POINTER } from './ui/bus-layer';
+// eslint-disable-next-line no-restricted-syntax -- the ride's pointer kind (FollowDeps.coarsePointer), as the bus layer reads it, until step 3.6d
+import { COARSE_POINTER } from './backends/gl-js/bus-layer';
 import type { VehicleKey } from './core/prediction/types';
 import { directionName } from './core/compass';
 import { mountCompassDial } from './ui/compass-dial';
@@ -105,7 +112,7 @@ import { SearchController } from './ui/search-controller';
 import { installationIdentity } from './adapters/installation-identity';
 import { createMeasurement } from './app/measurement';
 import { createPostHogSearchQa } from './app/posthog-search-qa';
-import { createDiagnostics, installDiagnostics } from './app/diagnostics';
+import { createDiagnostics, installDiagnostics, type SignalFeatureDiag } from './app/diagnostics';
 import { RouteKeypad } from './ui/route-keypad-controller';
 import {
   buildRouteKeyCatalog,
@@ -152,8 +159,9 @@ import { liveGeoFetch } from './platform/assets';
 import { nowMs, tlog, startStallWatch, startSlowCallbackWatch, reportWindow, enablePerf, perfRequested, perfOn, perfFlag } from './perf';
 import { debugEnabled, mountDebug } from './ui/debug';
 import { labelsAvoidBusPaths, setLabelsAvoidBusPaths } from './renderers/native-experiments';
-import { MapAdapter } from './ui/map-adapter';
-import { GlCameraPort } from './ui/gl-camera-port';
+import { MapAdapter } from './backends/gl-js/map-adapter';
+// eslint-disable-next-line no-restricted-syntax -- the GL JS camera port, until GlJsRenderer serves the director (steps 3.6c, 3.7)
+import { GlCameraPort } from './backends/gl-js/gl-camera-port';
 import { SceneCameraPort } from './ui/scene-camera-port';
 import { installViewHook, type ViewHook } from './ui/view-hook';
 import { chooseMapKind } from './renderers/map-kind';
@@ -221,6 +229,14 @@ const devData =
         return m.startDevData(mode, new URL(asset('/fixtures/sessions/'), location.href).href);
       })
     : null;
+/**
+ * Where the OTA check runs (src/ota.ts): this device's updater plugin, or with `?ota-native=…&ota-key=…` (dev and test builds only,
+ * `__FIXTURES__`, never on a device; app/dev-ota.ts) a stand-in device; null on the web. A bundle held back for a reason the person
+ * cannot be told is reported (`ota_failed`); `measurement` is read only once the check runs, after boot starts.
+ */
+const reportOta = (cause: OtaProblem) => measurement.observability.error('ota_failed', cause);
+const OTA: OtaRuntime | null =
+  (__FIXTURES__ && !isNativeApp() ? devOta(Q, reportOta) : null) ?? deviceOta(isNativeApp(), Capacitor.getPlatform(), reportOta);
 /** The dev data once started: the diagnostics surface and the Debug tab read the replay and the recording from it. */
 let devDataReady: DevData | null = null;
 devData?.then(
@@ -575,7 +591,7 @@ const aboutDialog = $<HTMLDialogElement>('about');
 /** The ⋯ menu's dialogs, Experiments, Map colours and About (features/settings, step 2.1a); `mount` adds their listeners below. */
 const settingsDialogs = new SettingsController({
   loadPlatforms: () => geo.platforms(),
-  nativeVersion: () => nativeVersion(isNativeApp()),
+  nativeVersion: () => nativeVersion(OTA?.updater),
   platform: () => Capacitor.getPlatform(),
   channel: { get: getChannel, set: setChannel },
   setTheme: (key, value) => settings.set(key, value),
@@ -613,6 +629,8 @@ let cardInView: string | null = null,
   cardLanes: string | null = null;
 /** The app update a newer version needs, unless dismissed; null otherwise. */
 let nativeUpdate: NativeUpdate | null = null;
+/** This launch's OTA check has finished, the update note painted from it (diagnostics `otaChecked`). */
+let otaChecked = false;
 const home = new HomePanel({
   arrivals: ids => arrivalsService.fetch(ids),
   data: () => (dataLoaded ? { index: catIndex(), places: catPlaces(), locToPlace: catalog.get()!.locToPlace } : null),
@@ -622,8 +640,7 @@ const home = new HomePanel({
   native: () => isNativeApp(),
   staleData: () => (dataLoaded && data.refreshProblem ? { builtAt: catIndex().builtAt } : null),
   nativeUpdate: () => {
-    const platform = Capacitor.getPlatform();
-    return nativeUpdate && (platform === 'ios' || platform === 'android') ? storeUpdateLink(platform) : null;
+    return nativeUpdate && OTA ? storeUpdateLink(OTA.platform) : null;
   },
   dismissNativeUpdate: () => {
     if (nativeUpdate) dismissNativeUpdate(nativeUpdate);
@@ -1077,7 +1094,7 @@ $('aboutbody').addEventListener('change', event => {
   }
 });
 if (telemetryQa) {
-  void nativeVersion(true).then(v => (telemetryQaAppVersion = v ?? undefined));
+  void nativeVersion(OTA?.updater ?? capacitorUpdater).then(v => (telemetryQaAppVersion = v ?? undefined)); // the web too (the plugin's web version)
   window.addEventListener('pagehide', telemetryQa.stop);
   const report = (zh: string, en: string) => {
     telemetryQaStatus = tr(uiLang(), zh, en);
@@ -1584,15 +1601,24 @@ async function boot() {
   // would keep an OTA bundle whose data path is broken, since the updater only reverts an unconfirmed one.
   // Everything up to here is local (bundled seed or the cache, and a 300 ms cap on waiting for tiles), well inside the 30 s it allows.
   // A newer version this binary cannot run: said in the home sheet from the last check, and again when this one answers.
-  const showNativeUpdate = () =>
-    void nativeVersion(isNativeApp()).then(nv => {
-      const next = nativeUpdateToShow(nv);
-      if (next?.minNative === nativeUpdate?.minNative) return; // what the note says is unchanged
-      nativeUpdate = next;
-      home.paint(); // the card in view stays
-    });
+  // Each note read queues after the one before, so waiting on the last one waits on every paint.
+  let noteShown: Promise<void> = Promise.resolve();
+  const showNativeUpdate = () => {
+    noteShown = noteShown
+      .then(() => nativeVersion(OTA?.updater))
+      .then(nv => {
+        const next = nativeUpdateToShow(nv);
+        if (next?.minNative === nativeUpdate?.minNative) return; // what the note says is unchanged
+        nativeUpdate = next;
+        home.paint(); // the card in view stays
+      })
+      .catch(e => console.warn('[tpbus] ota: update note', e));
+  };
   showNativeUpdate();
-  void otaAppReady(__APP_VERSION__, isNativeApp(), showNativeUpdate);
+  // Done (for the diagnostics surface) once the check has answered and the note it leaves has been painted; never where none runs.
+  void otaAppReady(__APP_VERSION__, OTA, showNativeUpdate)
+    .then(() => noteShown)
+    .then(() => (otaChecked = OTA !== null));
   {
     // a #/stop link opens first: start its ETA download now, in parallel with the map init
     const target = stopLink && placeOf(stopLink.placeId);
@@ -4973,11 +4999,37 @@ if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1')
       view: () => viewHook,
       bridge: () => (adapter as { bridgeRecords?: () => unknown[] }).bridgeRecords?.() ?? [],
       lang: () => uiLang(),
+      // The web map's own objects, read in place (AppMap's MapAdapter, its StopLayer and SignalLayer; private fields read at runtime): 3.7
+      // moves these to the GL JS backend's diagnostics. A native host has none of them.
+      cameraAnimating: () => !!(adapter as { appCamera?: { moving?: boolean } }).appCamera?.moving,
+      scenePaint: () => {
+        const a = adapter as unknown as {
+          map?: unknown;
+          last?: { stylized: number; labels: number };
+          stops?: { markersV?: number } | null;
+          buildingLayer?: string;
+          labelLayers?: string[];
+        };
+        if (nativeHost || !a.map || !a.last || !a.stops || a.buildingLayer === undefined || !a.labelLayers) return null;
+        return {
+          stylized: a.last.stylized,
+          labels: a.last.labels,
+          markers: a.stops.markersV ?? -1,
+          buildingLayer: a.buildingLayer,
+          labelLayers: a.labelLayers.slice(),
+        };
+      },
+      otaChecked: () => otaChecked,
+      signalFeatures: () => {
+        const s = adapter.signals as unknown as { dirLive?: (t: number) => { features: SignalFeatureDiag[] }; now(): number } | null;
+        return s?.dirLive ? s.dirLive(s.now()).features.map(f => ({ k: f.k, id: f.id })) : null;
+      },
       openStop: (placeId, locId) => selectPlace(placeId, locId),
       openRoute: (routeId, direction) => void routeScreen.open(routeId, direction),
       back: goBack,
       closeToMap: closeEverythingToMap,
       setLanguage,
+      dropSignalDirections: () => adapter.signals?.setDirBundle(null),
     }),
   );
 if (import.meta.env.VITE_DEMO) {

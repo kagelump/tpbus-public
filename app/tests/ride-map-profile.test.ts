@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RideMapProfile, rideMapBaseline, type RideMapTarget } from '../src/ui/ride-map-profile';
+import { RideMapProfile, rideMapBaseline, type RideMapTarget } from '../src/backends/gl-js/ride-map-profile';
 import { MAPLIBRE_TILE_LOD, RIDE_HIDDEN_SYMBOLS, rideProfile } from '../src/core/ride-power';
 
 interface L {

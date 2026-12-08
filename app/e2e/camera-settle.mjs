@@ -1,8 +1,9 @@
 // The app's own camera animation (scene frames: one jumpTo per animation frame) fires `moveend` on every frame and `idle` between frames.
-// The signal and stop layers must act once when it settles: the signals refresh once and write nothing while the map is below their
-// layers' minzoom (the signal gate's zoom 15.5, TOKENS.signal.minZoom), the stop labels are placed once, and `idle` from a feature-state
-// repaint (a signal head's pulse) or from the labels' own write does not place them again. Labels and lights must still be there after
-// the settle. Uses ?fixture bus data and the bundled signal data; base map tiles are not needed.
+// The signal and stop layers must act once when it settles: the signals refresh once (their own 1 s clock, which runs while heads are in
+// view, is counted apart) and write nothing while the map is below their layers' minzoom (the signal gate's zoom 15.5,
+// TOKENS.signal.minZoom), the stop labels are placed once, and `idle` from a feature-state repaint (a signal head's pulse) or from the
+// labels' own write does not place them again. Labels and lights must still be there after the settle. Uses ?fixture bus data and the
+// bundled signal data; base map tiles are not needed.
 //   npm run dev -- --host 127.0.0.1 --port 5197 --strictPort
 //   node e2e/camera-settle.mjs http://127.0.0.1:5197
 import assert from 'node:assert/strict';
@@ -35,7 +36,8 @@ try {
       m = t.adapter.map,
       s = t.adapter.signals,
       st = t.adapter.stops,
-      c = (window.__n = { refresh: 0, liveBelowMin: 0, live: 0, place: 0, dotQuery: 0 });
+      c = (window.__n = { refresh: 0, clock: 0, liveBelowMin: 0, live: 0, place: 0, dotQuery: 0 });
+    let since = performance.now();
     const live = m.getSource('sig-live'),
       setData = live.setData.bind(live);
     live.setData = d => {
@@ -43,8 +45,46 @@ try {
       if (m.getZoom() < 15.5) c.liveBelowMin++;
       return setData(d);
     };
-    const refresh = s.refresh.bind(s);
-    s.refresh = () => (c.refresh++, refresh());
+    // Section 1 counts the refreshes (window.__unwrapRefresh undoes this). A refresh that the layer's own clock runs (the timer each
+    // refresh arms and keeps in `s.timer`: every second while heads are in view, on the second for a countdown) is counted as `clock`,
+    // every other refresh as `refresh`. To tell them apart, a timer armed during a refresh notes its handle while its callback runs.
+    const ownRefresh = Object.hasOwn(s, 'refresh'),
+      refresh = s.refresh,
+      timeout = window.setTimeout;
+    let inRefresh = 0,
+      firing = null;
+    window.setTimeout = function (h, ms, ...a) {
+      if (!inRefresh || typeof h !== 'function') return timeout.call(this, h, ms, ...a);
+      const id = timeout.call(
+        this,
+        (...x) => {
+          firing = id;
+          try {
+            return h(...x);
+          } finally {
+            firing = null;
+          }
+        },
+        ms,
+        ...a,
+      );
+      return id;
+    };
+    s.refresh = function () {
+      if (firing !== null && firing === s.timer) c.clock++;
+      else c.refresh++;
+      inRefresh++;
+      try {
+        return refresh.call(s);
+      } finally {
+        inRefresh--;
+      }
+    };
+    window.__unwrapRefresh = () => {
+      window.setTimeout = timeout;
+      if (ownRefresh) s.refresh = refresh;
+      else delete s.refresh;
+    };
     const place = st.place.bind(st);
     st.place = () => (c.place++, place());
     const q = m.queryRenderedFeatures.bind(m);
@@ -53,8 +93,10 @@ try {
       return q(a, b);
     };
     window.__take = () => {
-      const o = { ...c };
+      const now = performance.now(),
+        o = { ...c, ms: Math.round(now - since) };
       for (const k in c) c[k] = 0;
+      since = now;
       return o;
     };
   });
@@ -100,10 +142,16 @@ try {
   await settled();
   await page.waitForTimeout(1500);
   const drag = await page.evaluate(() => ({ ...window.__take(), z: window.__tpbus.adapter.map.getZoom() }));
+  await page.evaluate(() => window.__unwrapRefresh());
   console.log(`sheet drag (${frames.n} frames, ${Math.round(frames.ms)} ms) + settle:`, JSON.stringify(drag));
   assert.ok(drag.z < 15.5, `the drag should end on the map below z15.5 (z${drag.z.toFixed(1)})`);
   assert.equal(drag.liveBelowMin, 0, 'nothing is written to sig-live below its minzoom');
+  // once at the settle, and at most once more from a path that isn't the animation (a bus poll's clock change, a moveend landing after
+  // the settle); the clock's ticks while the drag is slow are not the animation's, but they keep to the clock: at most one a second over
+  // the window counted (the drag, the settle and the wait after it)
   assert.ok(drag.refresh <= 2, `signals refresh once when the animation settles, not per frame (${drag.refresh})`);
+  const ticks = Math.ceil(drag.ms / 1000) + 1;
+  assert.ok(drag.clock <= ticks, `the signal clock ticks at most once a second (${drag.clock} in ${drag.ms} ms)`);
   // once at the settle (and on the markers' switch back on); a long animation still places at most once a second (StopLayer.schedule),
   // and a drag of 30 frames takes seconds on this software renderer
   const allowed = 2 + Math.ceil(frames.ms / 1000);

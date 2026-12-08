@@ -22,11 +22,16 @@ function deps(): DiagnosticsDeps {
     view: () => null,
     bridge: () => [],
     lang: () => 'en',
+    cameraAnimating: () => false,
+    scenePaint: () => null,
+    signalFeatures: () => null,
+    otaChecked: () => false,
     openStop: vi.fn(),
     openRoute: vi.fn(),
     back: vi.fn(),
     closeToMap: vi.fn(),
     setLanguage: vi.fn(),
+    dropSignalDirections: vi.fn(),
   };
 }
 
@@ -44,6 +49,24 @@ describe('diagnostics surface', () => {
     expect(Object.isFrozen(diag) && Object.isFrozen(diag.actions)).toBe(true);
   });
 
+  it('reads the map backend’s fields through on every call', () => {
+    let animating = false;
+    const paint = { stylized: 1, labels: 0, markers: -1, buildingLayer: 'building-3d', labelLayers: ['place-label'] },
+      heads = [{ k: 'h' as const, id: 'd:SHJRJ10' }];
+    const diag = createDiagnostics({ ...deps(), cameraAnimating: () => animating, scenePaint: () => paint, signalFeatures: () => heads });
+    expect(diag.cameraAnimating()).toBe(false);
+    animating = true;
+    expect(diag.cameraAnimating()).toBe(true);
+    expect(diag.scenePaint()).toBe(paint);
+    expect(diag.signalFeatures()).toBe(heads);
+    expect(createDiagnostics(deps()).signalFeatures()).toBeNull();
+    let checked = false;
+    const ota = createDiagnostics({ ...deps(), otaChecked: () => checked });
+    expect(ota.otaChecked()).toBe(false);
+    checked = true;
+    expect(ota.otaChecked()).toBe(true);
+  });
+
   it('passes actions on with their arguments', () => {
     const d = deps();
     const diag = createDiagnostics(d);
@@ -52,11 +75,13 @@ describe('diagnostics surface', () => {
     diag.actions.back();
     diag.actions.closeToMap();
     diag.actions.setLanguage('zh-Hant');
+    diag.actions.dropSignalDirections();
     expect(d.openStop).toHaveBeenCalledWith('p1', 'loc2');
     expect(d.openRoute).toHaveBeenCalledWith('r9', 1);
     expect(d.back).toHaveBeenCalledOnce();
     expect(d.closeToMap).toHaveBeenCalledOnce();
     expect(d.setLanguage).toHaveBeenCalledWith('zh-Hant');
+    expect(d.dropSignalDirections).toHaveBeenCalledOnce();
   });
 
   it('install keeps the old keys and getters, and adds diagnostics and legacy', () => {

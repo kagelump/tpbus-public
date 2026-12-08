@@ -106,7 +106,7 @@ export function placeStops(i: PlaceStopsInput, counters: PlaceScanCounters): Sto
 
 /**
  * Each boarding side's lanes, from the stop outwards and cut to the fade length (both maps draw them from this, the web map through
- * ui/context-draw.ts): the renderer fades each from the stop, so the cut keeps the fade the same length everywhere. `towardStart` marks an
+ * backends/gl-js/context-draw.ts): the renderer fades each from the stop, so the cut keeps the fade the same length everywhere. `towardStart` marks an
  * approach ('in': buses drive towards the stop, against the points' order) so chevrons point the way buses travel. The selected side
  * also gets its boarding bay: buses stop with the pole at their front door, so it runs back along the approach and a few metres past.
  * The open place's sides, else the free map's carousel card in view (`laneFocus`, in palette colour `ci`).
@@ -219,7 +219,7 @@ export function callouts(i: {
 
 /**
  * Mapped bus platforms near the open place, each in the colour of the side it serves (the selected side when it serves several): the
- * selected side's full strength, the others fainter. Both maps draw them from this (the web map through ui/context-draw.ts).
+ * selected side's full strength, the others fainter. Both maps draw them from this (the web map through backends/gl-js/context-draw.ts).
  */
 export function islandHighlights(
   features: readonly PlatformFeature[],
@@ -267,7 +267,7 @@ export interface RouteMapRenderInput extends Omit<RouteMapInput, 'direction'> {
 
 /**
  * The route's lines (road and approximate) and its stops, from core/route-map's features. Beside what the renderer gets, the facts the
- * web map draws from that the wire does not carry (step 3.4h: ui/route-draw.ts): which stops are terminals and a circular route's
+ * web map draws from that the wire does not carry (step 3.4h: backends/gl-js/route-draw.ts): which stops are terminals and a circular route's
  * shared end, and which stretches may mix branches.
  */
 export function routeChannels(input: RouteMapRenderInput): {

@@ -10,8 +10,8 @@ import {
   placeStopStates,
   samePlaceStopStates,
   sidePills,
-} from '../src/ui/context-draw';
-import { MARK_ACTIVE_HEX } from '../src/ui/stop-layer';
+} from '../src/backends/gl-js/context-draw';
+import { MARK_ACTIVE_HEX } from '../src/backends/gl-js/stop-layer';
 import { NO_MARKS, NO_SIDES, SceneChannelBuilder, type SceneInputs } from '../src/presentation/scene-channels';
 import { sceneCatalog, sceneMarks } from '../src/presentation/scene-input-rules';
 import { BAY_M, LANE_FADE_M, callouts, crossingHighlights, islandHighlights, laneHighlights } from '../src/presentation/context-channels';

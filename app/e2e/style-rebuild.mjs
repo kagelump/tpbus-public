@@ -1,6 +1,6 @@
 // MapLibre throws its style away and rebuilds it from a snapshot after a lost WebGL context, and after it restarts its workers on a
 // return to the foreground (iOS kills a hidden page's workers). The snapshot keeps sources, layers and images but not the global or
-// feature state (src/ui/map-rebuild.ts). After either rebuild, on the plain map, with search results, with a stop open and in the
+// feature state (src/backends/gl-js/map-rebuild.ts). After either rebuild, on the plain map, with search results, with a stop open and in the
 // route view, the map must hold what it held before; nothing may throw while the context is lost; a stop opened while it is lost
 // must come back as if opened normally; and the next change (closing the stop) must reach the map, not be skipped as "unchanged".
 //   npm run dev -- --host 127.0.0.1 --port 5221 --strictPort

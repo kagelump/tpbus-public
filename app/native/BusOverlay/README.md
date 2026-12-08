@@ -9,7 +9,7 @@ Originally built as stage 5 of [the native map spike](../../docs/native-map-spik
 - **JS sends motion, not positions.** A few times a minute, JS sends each bus's path and a motion track along it. (On iOS a path on a road shape now crosses as a reference to the renderer's own road shapes, `RouteShapeStore.path`; [contract §17](../../docs/renderer-contract.md#17-the-renderer-owns-the-stop-catalog-and-road-shapes-2026-11-30-270).) The overlay works out where every bus is on each frame by itself. Nothing crosses the bridge per frame.
 - **One Core Animation layer per bus.** Only this renderer was built and measured. It cost about 1.4 points in pan, close to the pass-to-pass spread (Cost, below), so no alternative was built. That cost lands in the render server, which the simulator understates. If a phone shows it to matter, measure one shape layer per colour, or a single Metal layer, next.
   Each bus is a `CALayer` (background colour, corner radius, white border) in a transparent view stacked over the map. A frame only sets the positions and anything that changed (size on zoom, colour, opacity), inside one `CATransaction` with actions disabled. No map source is updated, so the map never re-tiles or repaints because a bus moved (see `docs/archive/bus-overlay-performance.md`).
-- **The web layer's look and cadences** (`src/ui/bus-layer.ts`, `src/ui/bus-bands.ts`):
+- **The web layer's look and cadences** (`src/backends/gl-js/bus-layer.ts`, `src/backends/gl-js/bus-bands.ts`):
   - Dot radius by zoom (`dotRadius`).
   - Livery colour, grey once the newest report is over 60 s old.
   - The View's 600 ms fade in and out.

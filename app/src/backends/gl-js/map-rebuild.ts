@@ -1,4 +1,4 @@
-import type { AppMap } from './map-api';
+import type { AppMap } from '../../ui/map-api';
 // MapLibre throws its style away and builds it again from a snapshot in two cases: after the WebGL context is lost (`Map._contextLost`,
 // then `_contextRestored`), and after it restarts its workers, which it does when they do not answer a ping on a return to the foreground
 // (`Dispatcher.watchWorkers`, then `Map._handleWorkersRestarted`; iOS kills a hidden page's workers under memory pressure). Both fire

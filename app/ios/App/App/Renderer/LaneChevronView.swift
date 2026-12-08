@@ -1,5 +1,5 @@
 // The selected side's marching lane chevrons, drawn above the map (below the buses) instead of as a map symbol layer, as the web map does
-// (ui/chevron-overlay.ts): a march step re-lays a few shape layers, and the map itself never redraws for it. The other sides' chevrons
+// (backends/gl-js/chevron-overlay.ts): a march step re-lays a few shape layers, and the map itself never redraws for it. The other sides' chevrons
 // stand still, so the map draws them (NativeRendererController, `tpbus-lane-chev-still`). Positions come from the lane
 // samples projected once per camera change; between camera changes a march step only re-interpolates them. Geometry is LaneStyle
 // (BusOverlay), a port of src/core/chevrons.ts.

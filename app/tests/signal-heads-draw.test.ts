@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countdownKey, parseCountdownKey } from '../src/ui/signal-heads-draw';
+import { countdownKey, parseCountdownKey } from '../src/backends/gl-js/signal-heads-draw';
 
 describe('countdown badge keys', () => {
   it('round-trips the colour and seconds', () => {

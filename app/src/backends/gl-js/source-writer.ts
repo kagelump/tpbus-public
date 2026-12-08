@@ -1,4 +1,4 @@
-import { sameData } from '../core/same-data';
+import { sameData } from '../../core/same-data';
 
 /**
  * Writes for the map's own GeoJSON overlay sources (lanes, islands, the route, the "you" cone...), which are empty most of the time.
@@ -13,7 +13,7 @@ import { sameData } from '../core/same-data';
  * sees or taps: an empty source draws nothing and `queryRenderedFeatures` finds nothing in it. Paint and layout set on a hidden layer
  * are kept and apply once it is shown again. Showing it costs one load of its in-view tiles, which the new data needs anyway.
  *
- * While MapLibre rebuilds its style (ui/map-rebuild.ts) nothing can be written: a write then only keeps the data and marks the source,
+ * While MapLibre rebuilds its style (backends/gl-js/map-rebuild.ts) nothing can be written: a write then only keeps the data and marks the source,
  * and `afterRebuild` sends the marked ones. The rebuilt style comes from a snapshot that holds each source's data and each layer's
  * visibility as they were, so what the writer remembers (by source id) stays true across it.
  */

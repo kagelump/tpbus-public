@@ -53,7 +53,7 @@ export interface TracksMessage {
   kind: 'tracks';
   /** Device-clock ms the knot times count from. */
   at: number;
-  /** Zoom bands (ui/bus-bands.ts): below `min` no bus is drawn; below `mid` dots refresh on the far interval. Omitted: 12 and 15.5. */
+  /** Zoom bands (backends/gl-js/bus-bands.ts): below `min` no bus is drawn; below `mid` dots refresh on the far interval. Omitted: 12 and 15.5. */
   bands?: { min: number; mid: number };
   /** Every bus to draw. A bus missing from the next message fades out where it is. */
   buses: TrackBus[];

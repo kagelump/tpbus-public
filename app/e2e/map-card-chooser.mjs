@@ -23,7 +23,7 @@ try {
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));
   await page.goto(url.href);
-  await page.waitForFunction(() => window.__tpbus?.adapter?.map && !document.getElementById('loading'), null, { timeout: 90000 });
+  await page.waitForFunction(() => window.__tpbus?.view && !document.getElementById('loading'), null, { timeout: 90000 });
 
   // The two stops of different places that sit closest together, and the map pixel between them at a zoom where they overlap.
   const pair = await page.evaluate(() => {
@@ -46,9 +46,12 @@ try {
     for (let attempt = 0; attempt < 6; attempt++) {
       await page.waitForFunction(() => !window.__tpbus.place && !window.__tpbus.ctl.isSettling());
       const at = await page.evaluate(p => {
-        const m = window.__tpbus.adapter.map;
-        m.jumpTo({ center: [(p.a.lon + p.b.lon) / 2, (p.a.lat + p.b.lat) / 2], zoom: 17, pitch: 0, bearing: 0 });
-        return new Promise(res => m.once('idle', () => res(m.project(m.getCenter()))));
+        const v = window.__tpbus.view;
+        v.jumpTo({ center: [(p.a.lon + p.b.lon) / 2, (p.a.lat + p.b.lat) / 2], zoom: 17, pitch: 0, bearing: 0 });
+        // a frame drawn at the new camera first: right after a jump the map may still report itself loaded and still
+        return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+          .then(() => v.whenIdle(10000))
+          .then(() => v.project(v.camera().center));
       }, pair);
       await page.waitForTimeout(700);
       await page.mouse.click(at.x, at.y);
@@ -78,8 +81,8 @@ try {
   await tapPair();
   // (a spot at least 60 px from every stop, found by projecting them all)
   const far = await page.evaluate(() => {
-    const m = window.__tpbus.adapter.map,
-      pts = window.__tpbus.places.flatMap(p => p.locations.map(l => m.project([l.lon, l.lat])));
+    const v = window.__tpbus.view,
+      pts = window.__tpbus.places.flatMap(p => p.locations.map(l => v.project([l.lon, l.lat])));
     for (let y = 120; y < 330; y += 15)
       for (let x = 40; x < 350; x += 15) if (pts.every(q => Math.hypot(q.x - x, q.y - y) > 60)) return { x, y };
     return null;

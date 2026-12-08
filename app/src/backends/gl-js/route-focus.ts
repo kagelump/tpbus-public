@@ -1,7 +1,7 @@
 // The route view's stop name pills and the next bus's distance chip, kept clear of each other (core/focusplace). This holds where each
 // one is, so the DOM pills, the canvas chip and the stop labels that avoid them all read one answer. Nothing here reads layout per frame.
-import { BUS_HALF, layoutRouteFocus, squareAt, type Placement, type Size } from '../core/focusplace';
-import type { Rect } from '../core/stoplabels';
+import { BUS_HALF, layoutRouteFocus, squareAt, type Placement, type Size } from '../../core/focusplace';
+import type { Rect } from '../../core/stoplabels';
 
 export interface FocusPill {
   /** Stable across redraws, so a pill keeps its side when the route overlay is rebuilt. */

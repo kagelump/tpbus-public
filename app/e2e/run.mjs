@@ -15,24 +15,27 @@
 // that map is blank but the flows still run.
 // Coverage removed in the 2026-11-25 cleanup (flows that no longer matched the UI) is tracked in #136-#140.
 //
-// How the flows reach the map (#391, now closed; the remaining work is in #241, which retires AppMap = ui/map-adapter.ts):
+// How the flows reach the map (#391, now closed; the remaining work is in #241, which retires AppMap = backends/gl-js/map-adapter.ts):
 // - Product flows, renderer-neutral: they read the map only through `window.__tpbus.view` (ui/view-hook.ts), plus `view.gl` (the raw
 //   GL JS map) for marked checks of how GL JS draws, by layer id: smart-follow, low-power-ride, ride-off-route,
 //   direction-switch, route-branches, label-stability, heading-follow-ease, stop-source-retained.
-//   smart-follow also counts the renders AppMap's own renderNow forces, only while AppMap is there. Not yet fully neutral:
+//   smart-follow also counts the renders AppMap's own renderNow forces, only while AppMap is there, and ride-off-route wraps the bus
+//   layer's per-frame ride input (BusLayer.onRideFrame): both through `__tpbus.adapter`, until 3.7. Not yet fully neutral:
 //   label-stability (the page's label overlay, view.stopLabels()) and low-power-ride (the bus canvas and its quiet time,
 //   view.fleet*/signalBadges) read web-overlay internals through the hook; they need a neutral equivalent before #241. Also through the
 //   hook only: route-fallbacks (view.routeScene, view.camera), map-colours (view.mapThemes), and with marked `view.gl` drawing
 //   checks tsdm-signal-heads (view.signalsLoaded, view.jumpTo, view.project) and cjk-label-fonts (the glyphs GL JS loaded).
-// - Raw MapLibre flows (`window.__tpbus.adapter.map` = the GL JS map, layer ids): zero-state-sheet, stop-reveal,
-//   double-tap-hold, stop-data-memory, ride-reminder, scene-paint-clock, failed-tile-retry, map-card-chooser. They survive
-//   while a GL JS backend keeps the map and its layer ids; moving them to `view.gl` is mechanical.
+// - Flows that read the camera through `view` and check GL JS drawing through `view.gl` (layer ids, sources, feature state, MapLibre's
+//   tiles): zero-state-sheet, stop-reveal, double-tap-hold, stop-data-memory, ride-reminder, scene-paint-clock (with the GL JS map's
+//   scene paint from `__tpbus.diagnostics.scenePaint()`), failed-tile-retry. map-card-chooser reads only `view`; locate-fab and
+//   nearby-journey ask `__tpbus.diagnostics.cameraAnimating()` for AppCamera's own tweens, and tsdm-signal-heads asks
+//   `diagnostics.signalFeatures()` and `diagnostics.actions.dropSignalDirections()` for the signal layer's heads.
 // - GL mechanics flows that test AppMap's own objects (dispositions approved in #241, 2026-12-04: retire bus-canvas-sync, bus-sources-idle
 //   and marker-subpixel (port it if GlJsRenderer keeps DOM labels) with AppMap, keeping their behaviour and performance guarantees as
 //   GlJsRenderer checks; port the rest):
 //   bus-canvas-sync, bus-sources-idle, style-rebuild, empty-overlay-sources, and camera-settle (AppMap's signal and stop layers acting
 //   once per settle: appCamera, signals, stops), launch-grid (its tile loading: tileSummary, isSourceLoaded) and marker-subpixel (its DOM
-//   label markers: labels.items). No product flow reads AppMap's own objects any more (#391).
+//   label markers: labels.items). Besides smart-follow's and ride-off-route's checks above, no product flow reads AppMap's own objects.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
@@ -46,6 +49,7 @@ const FLOWS = [
   ['smoke', 'e2e/smoke.mjs', '/?fixture'], // search -> stop -> sheet detents -> tabs -> route sheet
   ['favourites-flow', 'e2e/favourites-flow.mjs', '/'], // home stop open/save
   ['zero-state-sheet', 'e2e/zero-state-sheet.mjs', '/'], // #328: launch ranking, carousel pan, search this area, heights, tabs, Back
+  ['ota-hold-back', 'e2e/ota-hold-back.mjs', '/'], // Android: an OTA bundle needing a newer binary is never downloaded; the bilingual update note with the Play link, Later, gone after the store update; a compatible one is taken
   ['route-keypad', 'e2e/route-keypad.mjs', '/'], // #329: bus route keypad keys, suffix/⌫, 幹線 picker, Escape order, keyboard switch, side setting, nearby
   ['focus-loss', 'e2e/focus-loss.mjs', '/'], // focus survives refresh
   ['keyboard-journey', 'e2e/keyboard-journey.mjs', '/'], // #138/#385: keyboard-only journey via the ⋯ menu, 44 px targets, 320 px / 200% reflow, both languages

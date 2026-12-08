@@ -12,7 +12,7 @@ import {
   routePills,
   routeStopFeatures,
   routeStopHitTap,
-} from '../src/ui/route-draw';
+} from '../src/backends/gl-js/route-draw';
 import { routeLoopInput } from './fixtures/route-loop-input';
 
 const at = (id: string, eastM: number, northM = 0): StopLocation => ({

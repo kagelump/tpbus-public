@@ -1,11 +1,11 @@
-import { overlayPixelRatio, type AppMap } from './map-api';
+import { overlayPixelRatio, type AppMap } from '../../ui/map-api';
 // The selected direction's lane chevrons, drawn on a 2D canvas above the map instead of a GeoJSON symbol layer. Marching them through a
 // map source meant a `setData` every 50 ms: MapLibre re-tiled the source in its worker and re-rendered the whole map each step, which
 // made most of the stop view's garbage (iOS: ~100 GCs in 40 s on the page and a map worker; none without the march). Here a march step
 // is a canvas redraw from screen positions cached per camera; the map itself stays idle. `?nochevoverlay` restores the symbol layer.
-import { chevronSlots, chevronMetres, densifyLane, sampleAt, zoomStrength, type LaneKind, type LaneSamples } from '../core/chevrons';
-import { palOf } from '../core/theme';
-import { TOKENS } from '../presentation/tokens';
+import { chevronSlots, chevronMetres, densifyLane, sampleAt, zoomStrength, type LaneKind, type LaneSamples } from '../../core/chevrons';
+import { palOf } from '../../core/theme';
+import { TOKENS } from '../../presentation/tokens';
 
 const STEP_M = 2; // lane resampling: at 2 m the straight screen-space lerp between samples is indistinguishable from projecting each point
 const MAX_SLOTS = 160; // a lane is cut at LANE_FADE_M (180 m): at the tightest spacing (3 m) it has 61; room for a longer cut

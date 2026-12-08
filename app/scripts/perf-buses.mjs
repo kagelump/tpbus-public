@@ -41,7 +41,7 @@ await mkdir(outDir, { recursive: true });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const base = new URL(o.url || 'http://127.0.0.1:4183/');
 const CENTER = [121.5645, 25.0339]; // Taipei City Hall: dense real coverage, so the fleet feed is warm before the synthetic fleet replaces it
-const BUS_MPS = 12; // the speed the far-zoom cadence is sized for (src/ui/bus-bands.ts)
+const BUS_MPS = 12; // the speed the far-zoom cadence is sized for (src/backends/gl-js/bus-bands.ts)
 let server, browser;
 
 async function startPreview() {

@@ -4,11 +4,11 @@
 // a pill and which occurrence it opens, which hidden focus stops absorb a tap) is the channels' (presentation/context-channels.ts
 // `routeChannels`, `callouts`, `hiddenFocusStops`), as the native host draws it (step 3.4i); this file only turns them into the feature
 // properties the `rt-*` layers and the tap handler read (core/route-map.ts names them).
-import type { Direction } from '../core/types';
-import type { RouteChannel } from '../presentation/scene-channels';
-import { pillVisit } from '../presentation/context-channels';
-import { routeStopKey, routeStopTap, type RouteStopTap } from '../presentation/tap-policy';
-import type { MapCallout, RouteGeometry, StopPresentation } from '../renderer-api';
+import type { Direction } from '../../core/types';
+import type { RouteChannel } from '../../presentation/scene-channels';
+import { pillVisit } from '../../presentation/context-channels';
+import { routeStopKey, routeStopTap, type RouteStopTap } from '../../presentation/tap-policy';
+import type { MapCallout, RouteGeometry, StopPresentation } from '../../renderer-api';
 
 type Point = [number, number];
 type Lines = GeoJSON.FeatureCollection<GeoJSON.LineString>;

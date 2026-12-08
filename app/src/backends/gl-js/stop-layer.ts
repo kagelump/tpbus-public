@@ -1,9 +1,9 @@
-import { projectTapPosition, type AppMap } from './map-api';
+import { projectTapPosition, type AppMap } from '../../ui/map-api';
 import type * as maplibregl from 'maplibre-gl';
-import type { Place } from '../core/types';
-import { DEFAULT_LANG, type Lang } from '../core/i18n';
-import { withLocalCjk } from '../data/base-style';
-import { stopFeatureCollection, importance, labelText } from '../core/stopfeatures';
+import type { Place } from '../../core/types';
+import { DEFAULT_LANG, type Lang } from '../../core/i18n';
+import { withLocalCjk } from '../../data/base-style';
+import { stopFeatureCollection, importance, labelText } from '../../core/stopfeatures';
 import {
   dropNamedStops,
   labelProps,
@@ -15,11 +15,11 @@ import {
   type Prev,
   type Rect,
   type Seg,
-} from '../core/stoplabels';
-import type { TapDot } from '../core/maptap';
+} from '../../core/stoplabels';
+import type { TapDot } from '../../core/maptap';
 import { styleWritable } from './map-rebuild';
-import { roundedSquareSdf } from '../core/sdf-icon';
-import type { AppCamera } from '../presentation/app-camera';
+import { roundedSquareSdf } from '../../core/sdf-icon';
+import type { AppCamera } from '../../presentation/app-camera';
 import { NO_PLACE_STOP_STATES, samePlaceStopStates, type PlaceStopStates } from './context-draw';
 
 const EMPTY = { type: 'FeatureCollection', features: [] } as GeoJSON.FeatureCollection;
@@ -34,7 +34,7 @@ export interface StopContext {
   search: string[] | null;
   nearby: string[] | null;
   /**
-   * The place stops channel's highlighted sides (ui/context-draw.ts `placeStopStates`): the open place's sides, or the zero-state sheet's
+   * The place stops channel's highlighted sides (backends/gl-js/context-draw.ts `placeStopStates`): the open place's sides, or the zero-state sheet's
    * starred sides and the carousel card in view's.
    */
   sides: PlaceStopStates;

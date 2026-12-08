@@ -74,7 +74,7 @@ public struct LocalProjection {
 
 public enum BusModel {
   public static let lengthM = 12.0, widthM = 2.55, heightM = 3.45
-  /** Buses are drawn at twice life size close in, as the web canvas does (src/ui/bus-bands.ts BUS_SCALE): a life-size bus at the stop
+  /** Buses are drawn at twice life size close in, as the web canvas does (src/backends/gl-js/bus-bands.ts BUS_SCALE): a life-size bus at the stop
    *  view's zoom is a few points long and reads as a dot with a flag. */
   public static let closeUpScale = 2.0
 
