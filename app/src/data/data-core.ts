@@ -315,7 +315,7 @@ export class DataCore {
       this.emit({ event: 'index', index: next, source: 'refresh', packs: refs });
       log.line('refresh done (index posted)', t);
       const tw = log.mark();
-      // The refresh is done: a write that fails (storage full) loses it only for the next launch, so it is no failed refresh (#606).
+      // The refresh is done: a write that fails (storage full) loses it only for the next launch, so it is no failed refresh.
       await this.packs.activate(DEFAULT_REGION, next, replaced).then(
         () => log.line('idb write refresh (after post)', tw),
         e => log.line('idb write refresh failed (index kept in memory)', tw, { err: String(e).slice(0, 80) }),

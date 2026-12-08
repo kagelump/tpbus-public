@@ -198,7 +198,7 @@ describe('DataCore through DataClient, in process', () => {
     expect(s.live.n.static).toBe(2);
   });
 
-  it('a refresh accepted but not stored (storage full) is no failed refresh: no problem shown, no retry a minute later (#606)', async () => {
+  it('a refresh accepted but not stored (storage full) is no failed refresh: no problem shown, no retry a minute later', async () => {
     const s = setup({ seed: { ...sourceIndex('tpe', tables()), builtAt: Date.UTC(2026, 10, 1) } });
     s.kv.put = async () => {
       throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
