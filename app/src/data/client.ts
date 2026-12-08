@@ -2,6 +2,7 @@ import type { StaticIndex, ArrivalsResult, ArrivalScope } from '../core/types';
 import { tlog, perfOn } from '../perf';
 import { asset } from './asset';
 import type { DataWorkerPort, WorkerHost } from '../ports';
+import type { PackRef } from '../core/packs';
 type Pending = { res: (v: any) => void; rej: (e: Error) => void };
 /**
  * Longest an arrivals call may wait for the worker (#35 D6): above Taipei's and New Taipei's 20 s transport timeouts plus the
@@ -26,14 +27,17 @@ export type { DataWorkerPort, WorkerHost };
 export const liveWorkerHost: WorkerHost = {
   start: () => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }),
 };
-type InitReply = { index: StaticIndex; source: string };
+/** The worker's init reply: the index, where it came from, and the packs it was built from (step 4.4a). */
+type InitReply = { index: StaticIndex; source: string; packs?: PackRef[] };
+/** A refreshed index's handler; `packs` is absent when a browser flow stands in for a refresh. */
+type IndexHandler = (i: StaticIndex, source: string, packs?: PackRef[]) => void;
 /** Main-thread proxy to the data worker. */
 export class DataClient {
   private n = 0;
   private pending = new Map<number, Pending>();
-  private indexHandler: ((i: StaticIndex, source: string) => void) | null = null;
+  private indexHandler: IndexHandler | null = null;
   /** A refreshed index that arrived before the app installed its handler (the newest one only; an older one is superseded). */
-  private heldIndex: { index: StaticIndex; source: string } | null = null;
+  private heldIndex: { index: StaticIndex; source: string; packs?: PackRef[] } | null = null;
   /**
    * The last stop-data refresh failed (a download cut off, corrupt, the host down) or was rejected by validation, and none has
    * succeeded since: the app is on the data it had, which the UI says (#453). Null until then, and again after a refresh lands.
@@ -50,16 +54,16 @@ export class DataClient {
    * handed to the handler on a microtask once it is set, after the code that set it has run. Without this the session kept the
    * pre-refresh index (e.g. no English names after the #9 upgrade) until the next refresh, a day later.
    */
-  get onIndex(): (i: StaticIndex, source: string) => void {
+  get onIndex(): IndexHandler {
     return this.indexHandler ?? (() => {}); // e2e flows call it to stand in for a worker refresh
   }
-  set onIndex(fn: (i: StaticIndex, source: string) => void) {
+  set onIndex(fn: IndexHandler) {
     this.indexHandler = fn;
     if (!this.heldIndex) return;
     queueMicrotask(() => {
       const held = this.heldIndex;
       this.heldIndex = null;
-      if (held && this.indexHandler) this.indexHandler(held.index, held.source);
+      if (held && this.indexHandler) this.indexHandler(held.index, held.source, held.packs);
     });
   }
   /**
@@ -101,8 +105,8 @@ export class DataClient {
           this.refreshProblem = null;
           this.onRefreshProblem();
         }
-        if (this.indexHandler && !this.heldIndex) this.indexHandler(m.index, m.source);
-        else this.heldIndex = { index: m.index, source: m.source }; // not handed over yet (a held one is superseded)
+        if (this.indexHandler && !this.heldIndex) this.indexHandler(m.index, m.source, m.packs);
+        else this.heldIndex = { index: m.index, source: m.source, packs: m.packs }; // not handed over yet (a held one is superseded)
         return;
       }
       if (m.event === 'refresh-failed' || m.event === 'refresh-rejected') {

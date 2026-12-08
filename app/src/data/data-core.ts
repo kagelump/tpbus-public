@@ -7,6 +7,8 @@
 // on one shared gate), and so does the branch between them; the clock, timers, cache and timing log are the ports (live by default).
 import type { ArrivalScope, ArrivalsResult, StaticIndex, TransitProvider } from '../core/types';
 import type { Cancel, Clock, KvStore, Log, Scheduler } from '../ports';
+import { DEFAULT_REGION, packRef, type PackRef } from '../core/packs';
+import { StaticPacks, type LoadedPack, type PackPublisher } from '../services/static-packs';
 import { TaipeiProvider, FixtureProvider } from './providers';
 import { fixtureFeeds, liveFeeds, type TransitFeeds } from './transit-feeds';
 import { fetchJsonGz } from './gunzip';
@@ -33,10 +35,12 @@ export interface InitRequest {
 export interface InitResult {
   index: StaticIndex;
   source: string;
+  /** The packs the index was built from (none for the `?fixture` data, which is not a pack). */
+  packs: PackRef[];
 }
 /** What the core tells the page between replies: a refreshed index, or a refresh that failed or was rejected (the page keeps its index). */
 export type DataCoreEvent =
-  | { event: 'index'; index: StaticIndex; source: 'refresh' }
+  | { event: 'index'; index: StaticIndex; source: 'refresh' | 'pack' | 'baseline'; packs: PackRef[] }
   | { event: 'refresh-failed'; reason: string }
   | { event: 'refresh-rejected'; reason: string };
 
@@ -54,6 +58,13 @@ export interface DataCoreDeps {
   seed?: (seedUrl: string) => Promise<StaticIndex | null | undefined>;
   /** `?fixture=long`'s index (default: `fixtures/long-route-index.json` next to the seed). */
   longFixture?: (seedUrl: string) => Promise<StaticIndex>;
+  /**
+   * The pack host (step 4.4a, data/pack-publisher.ts), or null (the default) while none publishes packs. With one, the once-a-day pack
+   * check replaces the live-feed refresh as the way a newer index arrives; without, the live-feed refresh produces the region's pack.
+   */
+  publisher?: PackPublisher | null;
+  /** The app's version: after an update, a newer baked baseline replaces an older pack on the device (R8). Empty: never checked. */
+  appVersion?: string;
 }
 const downloadLongFixture = async (seedUrl: string) =>
   (await (await fetch(new URL('fixtures/long-route-index.json', seedUrl))).json()) as StaticIndex;
@@ -63,7 +74,8 @@ const downloadLongFixture = async (seedUrl: string) =>
 const downloadSeed = (seedUrl: string) =>
   fetchJsonGz<StaticIndex>(seedUrl).catch(() => fetchJsonGz<StaticIndex>(seedUrl.replace(/\.gz$/, '')));
 
-const INDEX_KEY = 'static-v1';
+/** Pack checks and the baseline comparison wait at least this long after init: never on the launch path. */
+export const PACK_WORK_DELAY_MS = 10_000;
 
 export class DataCore {
   private provider: TransitProvider;
@@ -79,10 +91,29 @@ export class DataCore {
   private refreshRejected = false;
   private refreshTimer: Cancel | undefined;
   private disposed = false;
+  /** The region packs the index is built from (step 4.4a): one region today, the default. */
+  readonly packs: StaticPacks;
+  private packTimer: Cancel | undefined;
 
   constructor(private readonly deps: DataCoreDeps) {
     this.provider = new TaipeiProvider(deps.feeds ?? liveFeeds());
     this.gate = new EtaGate<unknown>(() => this.provider.fetchFeed());
+    this.packs = new StaticPacks({
+      clock: deps.clock,
+      kv: deps.kv,
+      log: deps.log,
+      baseline: region => (region === DEFAULT_REGION && this.seedUrl ? (deps.seed ?? downloadSeed)(this.seedUrl) : Promise.resolve(null)),
+      migrate: migrateStaticIndex,
+      judge: (next, active) => {
+        const outcome = refreshOutcome(next, active);
+        return outcome.kind === 'accept' ? null : outcome.reason;
+      },
+      publisher: deps.publisher ?? null,
+    });
+  }
+  private seedUrl: string | null = null;
+  private packRefs(): PackRef[] {
+    return [...this.packs.loaded.get()];
   }
 
   /** Refreshed indexes and refresh problems, after init. */
@@ -101,29 +132,36 @@ export class DataCore {
       // Scoped #45 fixture: a minimal static index with one >25 km route, never a fabricated live route.
       const idx = await (this.deps.longFixture ?? downloadLongFixture)(m.seedUrl);
       this.index = idx;
-      return { index: idx, source: 'fixture:long' };
+      return { index: idx, source: 'fixture:long', packs: [] };
     }
     if (m.fixture) {
       this.provider = new FixtureProvider((this.deps.fixtureFeeds ?? fixtureFeeds)(m.seedUrl)); // the sample feeds next to the seed
       this.gate = new EtaGate<unknown>(() => this.provider.fetchFeed());
       const index = await this.provider.loadStatic();
       this.index = index;
-      return { index, source: 'fixture' };
+      return { index, source: 'fixture', packs: [] };
     }
     const tInit = log.mark();
     log.line('worker init start');
+    this.seedUrl = m.seedUrl;
     const tc = log.mark(),
-      [raw, rejection] = await Promise.all([kv.get<StaticIndex>(INDEX_KEY), kv.get<RefreshRejection>(REFRESH_REJECTION_KEY)]);
-    log.line('idb read', tc, { hit: !!raw });
-    const cached = migrateStaticIndex(raw);
-    if (cached) {
-      const index = cached.index;
+      [loaded, rejection] = await Promise.all([
+        this.packs.ensure([DEFAULT_REGION]).then(l => l[0] as LoadedPack | undefined),
+        kv.get<RefreshRejection>(REFRESH_REJECTION_KEY),
+      ]);
+    log.line('idb read', tc, { hit: loaded?.origin === 'active' || loaded?.origin === 'previous', origin: loaded?.origin ?? 'none' });
+    if (loaded && loaded.origin !== 'baseline') {
+      // The device's pack: the active one, or the previous (last good) one when the active is missing or unreadable.
+      const cached = loaded.migration,
+        index = cached.index,
+        cache = loaded.origin === 'active' ? 'cache' : 'cache-previous';
       this.index = index;
+      this.afterInit();
       if (cached.upgraded || !cached.hasEnglish) {
         // Old cache: keep its Chinese names as the safe fallback, then fetch English from the source.
-        void kv.put(INDEX_KEY, index);
+        void this.packs.rewriteActive(DEFAULT_REGION, index);
         this.startRefresh(rejection); // not awaited: persisting is never on the path to showing the app
-        return { index, source: cached.upgraded ? 'cache-migrated' : 'cache' };
+        return { index, source: cached.upgraded ? `${cache}-migrated` : cache, packs: this.packRefs() };
       }
       // A cache written before New Taipei support is Taipei-only: refresh now instead of waiting out the 24 h TTL.
       log.line('cache ready', tInit, {
@@ -132,29 +170,85 @@ export class DataCore {
       });
       if (clock.now() - index.builtAt > TTL_MS || missingSources(index).length) this.startRefresh(rejection);
       else this.scheduleRefresh(); // fresh now: come back when it turns a day old (the app may stay open that long)
-      return { index, source: 'cache' };
+      return { index, source: cache, packs: this.packRefs() };
     }
-    try {
-      const seedRaw = await (this.deps.seed ?? downloadSeed)(m.seedUrl);
-      const seed = migrateStaticIndex(seedRaw);
+    if (loaded) {
+      // The baked baseline (the bundled seed): re-reading it next launch costs ~0.25 s, so it is not written to IndexedDB (that write
+      // was 0.4 s on the boot path). The refresh below writes the merged index; if it never finishes, the next launch starts from the
+      // seed again.
       log.line('seed ready', tInit);
-      if (!seed) throw new Error('seed has an unsupported index version');
-      // The seed is a bundled local file: re-reading it next launch costs ~0.25 s, so it is not written to IndexedDB (that write was 0.4 s on the boot path).
-      // The refresh below writes the merged index; if it never finishes, the next launch starts from the seed again.
-      this.index = seed.index;
+      this.index = loaded.migration.index;
+      this.afterInit(true);
       this.startRefresh(rejection);
-      return { index: seed.index, source: seed.upgraded ? 'seed-migrated' : 'seed' };
-    } catch {
-      const index = await this.provider.loadStatic();
-      this.index = index;
-      void kv.put(INDEX_KEY, index);
-      this.scheduleRefresh();
-      return { index, source: 'live' };
+      return { index: this.index, source: loaded.migration.upgraded ? 'seed-migrated' : 'seed', packs: this.packRefs() };
     }
+    const index = await this.provider.loadStatic();
+    this.index = index;
+    void this.packs.activate(DEFAULT_REGION, index, undefined);
+    this.scheduleRefresh();
+    return { index, source: 'live', packs: [packRef(DEFAULT_REGION, index)] };
+  }
+
+  /**
+   * After init (live data only): the pack work, off the launch path. With a publisher, the daily pack check is scheduled; after an app
+   * update, a newer baked baseline than the device's pack replaces it (R8). `fromBaseline`: the index is the baseline itself.
+   */
+  private afterInit(fromBaseline = false) {
+    const appVersion = this.deps.appVersion ?? '';
+    if (appVersion && !fromBaseline)
+      this.setPackTimer(PACK_WORK_DELAY_MS, async () => {
+        const active = this.index;
+        if (!active) return;
+        const newer = await this.packs.newerBaseline(DEFAULT_REGION, active, appVersion);
+        if (this.disposed || !newer || !this.index || newer.index.builtAt <= this.index.builtAt) return;
+        const outcome = refreshOutcome(newer.index, this.index);
+        if (outcome.kind !== 'accept') return void this.deps.log.line('newer baseline not taken', undefined, { reason: outcome.reason });
+        await this.adoptPack(newer.index, 'baseline');
+      });
+    else if (appVersion) void this.packs.newerBaseline(DEFAULT_REGION, this.index!, appVersion); // records the version only
+    if (this.deps.publisher) void this.schedulePackCheck(PACK_WORK_DELAY_MS);
+  }
+  /** Make `next` the index and the active pack, and tell the page (it adopts at a safe moment). */
+  private async adoptPack(next: StaticIndex, source: 'pack' | 'baseline', activated = false) {
+    const replaced = this.index;
+    this.index = next;
+    if (!activated) await this.packs.activate(DEFAULT_REGION, next, replaced);
+    if (this.disposed) return;
+    this.emit({ event: 'index', index: next, source, packs: this.packRefs() });
+  }
+  private setPackTimer(ms: number, fn: () => Promise<void>) {
+    this.packTimer?.();
+    this.packTimer = this.disposed ? undefined : this.deps.scheduler.after(ms, () => void fn());
+  }
+  /** The next daily pack check, at least `minMs` from now. */
+  private async schedulePackCheck(minMs = 0) {
+    const due = await this.packs.nextCheckIn(this.deps.clock.now());
+    if (due === null || this.disposed) return;
+    this.setPackTimer(Math.max(minMs, due, 1000), () => this.checkPacks());
+  }
+  private async checkPacks() {
+    const regions = await this.packs.refreshDue(this.deps.clock.now());
+    for (const region of regions) {
+      const timeout = new AbortController(),
+        cancelTimeout = this.deps.scheduler.after(REFRESH_TIMEOUT_MS, () =>
+          timeout.abort(new DOMException('The pack check timed out.', 'TimeoutError')),
+        );
+      const checked = await this.packs.check(region, this.index, timeout.signal);
+      cancelTimeout();
+      if (this.disposed) return;
+      if (checked.outcome === 'activated' && checked.index) {
+        this.index = checked.index;
+        this.emit({ event: 'index', index: checked.index, source: 'pack', packs: this.packRefs() });
+      } else if (checked.outcome === 'rejected') this.emit({ event: 'refresh-rejected', reason: checked.reason ?? 'rejected' });
+      else if (checked.outcome === 'failed' || checked.outcome === 'unreachable')
+        this.emit({ event: 'refresh-failed', reason: checked.reason ?? checked.outcome });
+    }
+    void this.schedulePackCheck();
   }
 
   /** Refresh now, unless this index generation's last refresh was rejected less than REFRESH_REJECTED_MS ago (persisted): then wait out the rest. */
   private startRefresh(rejection: RefreshRejection | undefined) {
+    if (this.deps.publisher) return; // the daily pack check brings newer data (afterInit)
     const wait = this.index ? rejectedRefreshDelay(this.index.builtAt, rejection, this.deps.clock.now()) : null;
     if (wait === null) return void this.refresh();
     this.refreshRejected = true;
@@ -163,7 +257,7 @@ export class DataCore {
   private scheduleRefresh() {
     this.refreshTimer?.();
     this.refreshTimer = undefined;
-    if (!this.index) return;
+    if (!this.index || this.deps.publisher) return;
     this.setRefreshTimer(nextRefreshIn(this.index.builtAt, this.refreshFails, this.deps.clock.now(), this.refreshRejected));
   }
   private setRefreshTimer(ms: number) {
@@ -200,12 +294,16 @@ export class DataCore {
         return;
       }
       this.refreshFails = 0;
+      const replaced = this.index;
       this.index = next;
-      this.emit({ event: 'index', index: next, source: 'refresh' });
+      // The refreshed index is the region's pack until packs are published: its ref is posted with it, and it is persisted after the
+      // UI has it, with the one it replaces kept as the previous (last good) pack.
+      const refs = [...this.packRefs().filter(r => r.region !== DEFAULT_REGION), packRef(DEFAULT_REGION, next)];
+      this.emit({ event: 'index', index: next, source: 'refresh', packs: refs });
       log.line('refresh done (index posted)', t);
       const tw = log.mark();
-      await kv.put(INDEX_KEY, next);
-      log.line('idb write refresh (after post)', tw); // persisted after the UI has it
+      await this.packs.activate(DEFAULT_REGION, next, replaced);
+      log.line('idb write refresh (after post)', tw);
     } catch (e) {
       this.refreshFails++;
       this.refreshRejected = false;
@@ -262,6 +360,8 @@ export class DataCore {
     this.disposed = true;
     this.refreshTimer?.();
     this.refreshTimer = undefined;
+    this.packTimer?.();
+    this.packTimer = undefined;
     this.listeners.clear();
   }
 }

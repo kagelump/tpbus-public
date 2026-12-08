@@ -1,5 +1,6 @@
 node_modules/
 dist/
+dist-packs/
 # npm run coverage
 /coverage/
 ios/App/Pods/

@@ -79,6 +79,8 @@ Route sheets request one route, so one city: a partial failure cannot happen the
 | Scenario | Behaviour | Test |
 | --- | --- | --- |
 | IndexedDB unavailable (private mode) | reads return nothing, writes are swallowed → the bundled seed every launch | V `cache` (fake-indexeddb) |
+| Stored index unreadable (corrupt, unsupported version) | the previous pack (the index the last refresh replaced) loads, else the bundled seed (step 4.4a) | V `data-core` (packs), `static-packs` |
+| Published pack check (once a host serves packs) | at most one per 24 h; offline or a timeout does not use the window and is retried after an hour; a pack whose hash, region, ids or counts are wrong is rejected and the index kept; failures show as a refresh problem (#453) | V `static-packs`, `data-core` (packs) |
 | Seed missing at `.gz` (Android asset merger) | retried without `.gz` | V `worker` |
 | Static refresh fails (offline, 5xx, 120 s timeout) | `refresh-failed`; retried at 1 min doubling to 1 h; index kept | V `cache`, `worker` |
 | Static refresh on iOS 16.4–17.3 | works: `anySignal` fallback when `AbortSignal.any` is missing (it used to throw on every refresh) | V `gunzip`; D step 1 |
