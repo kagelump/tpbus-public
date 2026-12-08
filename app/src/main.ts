@@ -95,7 +95,7 @@ import { armHeadingOnGesture } from './data/heading';
 import { nextBusText } from './core/next-bus';
 import { RouteAnchor, type LocalFrame } from './core/route-anchor';
 import { RIDE, SmoothPath, blendCamera, flightEase, rideCameraMoved, rideZoomed } from './core/ride';
-import { rideBanner, rideOffRouteVerdict, rideProgressS } from './core/ride-banner';
+import { RIDE_STALE_S, rideBanner, rideOffRouteVerdict, rideProgressS } from './core/ride-banner';
 import { rideProfile, rideSettleMs, type RideProfile } from './core/ride-power';
 import {
   applyFollow,
@@ -3841,7 +3841,7 @@ function smartRideViewport(r: RideState): SmartViewport {
  */
 function smartRideCamera(r: RideState, bus: DrawnBus, now: number): Camera | null {
   const smart = r.smart;
-  if (!styleWritable(adapter.map) || bus.quality === 'stale' || bus.liveAgeS > TOKENS.bus.staleAfterS) return null;
+  if (!styleWritable(adapter.map) || bus.quality === 'stale' || bus.liveAgeS > RIDE_STALE_S) return null;
   const viewport = smartRideViewport(r);
   if (viewport.w - viewport.left - viewport.right < 64 || viewport.h - viewport.top - viewport.bottom < 86) return null;
   const s = rideProgressS(bus),
@@ -3989,19 +3989,21 @@ function rideStep(raw: DrawnBus | null): DrawnBus | null {
   r.lastStep = now;
   if (bus) r.lastBus = bus;
   r.offRoute = rideOffRouteVerdict(r.offRoute, bus);
+  // Silent past its hide limit: the view pins the ridden bus, so it is still drawn, but it is treated as gone (renderer contract §7).
+  const gone = !bus || bus.liveAgeS > bus.hideAfterS;
   // The banner's words change a few times a minute; recomputing them (with the next-bus lookup) every display frame cost more than the
   // camera. A gone bus is reported at once.
-  if (!bus || now - r.bannerAt >= RIDE_BANNER_MS) {
+  if (gone || now - r.bannerAt >= RIDE_BANNER_MS) {
     r.bannerAt = now;
     updateRideBanner(bus);
   }
-  if (bus) {
+  if (bus && !gone) {
     syncRideLine(r, bus);
     // off route the stoplights stay as they were last placed: their junctions are along the route, not where the bus is
     const s = rideProgressS(bus);
     if (s !== null) adapter.signals?.setRideProgress(s);
   } else if (r.path && !r.aheadMuted) drawRideAhead(0, true);
-  if (r.paused || !bus || bus.fade <= 0) return bus; // a gone or re-placed bus: the camera holds where it is
+  if (r.paused || !bus || gone || bus.fade <= 0) return bus; // a gone or re-placed bus: the camera holds where it is (a silent one stays drawn)
   if (adapter.isRouteGestureActive()) {
     // the user's hands are on the map: MapLibre owns the camera until the gesture ends; a flight's clock waits (a tap mid-flight must
     // not make it jump ahead on release)

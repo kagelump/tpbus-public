@@ -43,7 +43,7 @@ const FRAME_MS = 1000 / 15,
   SLOW_MS = 500,
   DRAWN_FRESH_MS = 2000,
   FIX_MAX = 120,
-  STALE_GREY = TOKENS.bus.staleGreyHex,
+  FALLBACK_HEX = TOKENS.bus.fallbackHex,
   TAU = Math.PI * 2;
 const APPROACH_COLOUR = TOKENS.bus.approachHex;
 /** Stops on the approach path are redrawn over it from this zoom: a step before the map's own dots (13), as a phone often frames an approach just below it. */
@@ -86,7 +86,7 @@ const ageAlpha = (ageS: number) =>
 const fadeAlpha = (fade: number) => clamp01(fade);
 /** A hex colour at an alpha, for the trail's gradient (the livery and palette colours are all `#rrggbb`). */
 const rgbaOf = (hex: string, a: number) => {
-  const n = parseInt((/^#[0-9a-f]{6}$/i.test(hex) ? hex : STALE_GREY).slice(1), 16);
+  const n = parseInt((/^#[0-9a-f]{6}$/i.test(hex) ? hex : FALLBACK_HEX).slice(1), 16);
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a.toFixed(3)})`;
 };
 /** A bus on screen, with how the fleet channel says it looks (role, muted, passed). */
@@ -337,12 +337,12 @@ export class BusLayer {
     return AGE_LABELS ? `${n} · ${Math.max(0, Math.round(b.liveAgeS))}s` : n;
   }
   /**
-   * A bus's body colour (the fleet channel's `busBodyHex`): grey once the reports are stale, else the operator's livery, else the selected
-   * stop's palette colour. From the bus's own route id, which an unresolved bus has without a pattern. The focused bus's highlight is
+   * A bus's body colour (the fleet channel's `busBodyHex`): the operator's livery, else the selected stop's palette colour; never a stale
+   * grey. From the bus's own route id, which an unresolved bus has without a pattern. The focused bus's highlight is
    * `busLook`'s.
    */
   private colour(b: DrawnBus): string {
-    return busBodyHex(b, b.routeId ?? '', this.liveryOf, palOf(this.ci).c);
+    return busBodyHex(b.routeId ?? '', this.liveryOf, palOf(this.ci).c);
   }
   /** What the fleet channel needs to know about this screen: the open stop's side, the route view's pattern, the focused and ridden bus. */
   private screen(): FleetScreen {
@@ -367,6 +367,7 @@ export class BusLayer {
   setRide(vehicle: VehicleKey | null) {
     if (vehicle === this.rideVehicle) return;
     this.rideVehicle = vehicle;
+    this.view?.pin(vehicle); // the ridden bus is never hidden for its silence
     if (vehicle) this.next = 1000 / this.profile.maxOverlayHz;
     this.smartSample = null;
     this.rideSig = null;
@@ -426,6 +427,7 @@ export class BusLayer {
     this.detach();
     this.fleet = fleet;
     this.view = view;
+    if (this.rideVehicle) view.pin(this.rideVehicle); // a new view during a ride keeps the ridden bus too
     this.nameOf = nameOf;
     this.liveryOf = liveryOf;
     this.rectangles = rectangles;
@@ -529,6 +531,7 @@ export class BusLayer {
         displayHeading: hdg,
         fade: 1,
         liveAgeS: 3,
+        hideAfterS: 90,
         quality: 'interpolated',
         routeId: this.fakeIds[k % (this.fakeIds.length || 1)] ?? '',
         locationId: '',
@@ -857,7 +860,6 @@ export class BusLayer {
               y,
               heading: b.displayHeading,
               alpha: fadeAlpha(b.fade),
-              grey: this.colour(b) === STALE_GREY,
               passed: look.passed,
             })),
           [],
@@ -1044,7 +1046,7 @@ export class BusLayer {
         // Rounded, so a fading-in bus reuses a few cached part sets instead of a new one every frame.
         s = Math.round(BUS_SCALE * (0.4 + 0.6 * clamp01(b.fade)) * 20) / 20,
         col = this.colour(b),
-        stripe = col === STALE_GREY || !b.routeId ? null : (this.liveryOf(b.routeId)?.[1] ?? null),
+        stripe = !b.routeId ? null : (this.liveryOf(b.routeId)?.[1] ?? null),
         paintOf: Record<BusPaint, string> = { body: col, skirt: SKIRT, stripe: stripe ?? col, glass: GLASS, roof: ROOF };
       // Project every part before painting any: a bus with a corner behind the camera is skipped whole, not drawn in pieces.
       const faces: BusFace[] = [];
