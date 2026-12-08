@@ -2,7 +2,7 @@
 // commands (sent only when the camera or its band changed, never while a gesture owns the camera), one animated command at a time with
 // the latest frame deferred behind it, chained eases (GL JS's `easeId`), Smart Follow fits, and what a gesture or a lost renderer
 // clears. The host keeps the framing insets and the viewport (it measures the page); the presenter runs the commands.
-import type { CameraAxes, FitConstraints, FitTarget, Insets } from '../renderer-api';
+import type { CameraAxes, CameraOutcome, FitConstraints, FitTarget, Insets } from '../renderer-api';
 import type { Camera, SceneFrame } from '../core/scene';
 import type { ScenePresenter } from './scene-presenter';
 
@@ -54,13 +54,26 @@ export interface CameraDriverDeps {
   now(): number;
 }
 
+/** How many ends with no one waiting are kept (an end inside the send is claimed at once; the rest are scene frames' and fits'). */
+const MAX_UNCLAIMED_ENDS = 8;
+
+/** A chained ease in flight, and the latest target waiting behind it. */
+interface EaseChain {
+  until: number;
+  next: Partial<Camera> | null;
+  nextMs: number;
+  nextEnd?: (outcome: CameraOutcome) => void;
+}
+
 export class CameraDriver {
   /** A gesture owns the camera: scene frames move only the insets. */
   gestureActive = false;
   /** The camera last commanded through apply/animateCamera (null after a gesture or a fit: the next frame is sent). */
   private lastSent: CameraAxes | null = null;
-  private commandEnds = new Map<string, () => void>();
-  private easeChains = new Map<string, { until: number; next: Partial<Camera> | null; nextMs: number }>();
+  private commandEnds = new Map<string, (outcome: CameraOutcome) => void>();
+  /** The latest ends that came with no one waiting, a few: an end the renderer reports inside the send, before `whenEnded` can wait. */
+  private unclaimedEnds = new Map<string, CameraOutcome>();
+  private easeChains = new Map<string, EaseChain>();
   /** The animated command in flight (transition or Smart Follow fit), and the latest scene frame waiting for it. */
   private animating: string | null = null;
   private deferredFrame: SceneFrame | null = null;
@@ -83,10 +96,42 @@ export class CameraDriver {
   }
 
   /** The renderer reported a command's end. */
-  commandEnded(id: string): void {
+  commandEnded(id: string, outcome: CameraOutcome = 'completed'): void {
     const end = this.commandEnds.get(id);
     this.commandEnds.delete(id);
-    end?.();
+    if (end) {
+      end(outcome);
+      return;
+    }
+    this.unclaimedEnds.set(id, outcome);
+    if (this.unclaimedEnds.size > MAX_UNCLAIMED_ENDS) this.unclaimedEnds.delete(this.unclaimedEnds.keys().next().value!);
+  }
+
+  /**
+   * The outcome of a command sent with `jumpTo` or `easeTo` (the camera director's moves, step 3.5b): the renderer's terminal event, or
+   * `interrupted` when the renderer is replaced or the host disposed first. Undefined `id` (no renderer yet): `rejected`. Call it right
+   * after the send: an end reported inside the send is kept (`unclaimedEnds`) for it.
+   */
+  whenEnded(id: string | undefined): Promise<CameraOutcome> {
+    if (!id) return Promise.resolve('rejected');
+    return new Promise(resolve => this.onCommandEnd(id, resolve));
+  }
+
+  /** Run `end` when command `id` ends: now, if its end came inside the send. */
+  private onCommandEnd(id: string, end: (outcome: CameraOutcome) => void): void {
+    const early = this.unclaimedEnds.get(id);
+    if (early === undefined) {
+      this.commandEnds.set(id, end);
+      return;
+    }
+    this.unclaimedEnds.delete(id);
+    end(early);
+  }
+
+  /** The host is disposed: no command will end, so end every one now (nothing waits on a dead renderer). */
+  dispose(): void {
+    this.rendererReplaced();
+    this.unclaimedEnds.clear();
   }
 
   /** The renderer was replaced: its commands will never end, so end them now; a chained ease's waiting target was for its camera. */
@@ -94,15 +139,22 @@ export class CameraDriver {
     this.lastSent = null;
     this.animating = null;
     this.deferredFrame = null;
-    this.easeChains.clear();
-    for (const end of this.commandEnds.values()) end();
+    this.endChains();
+    for (const end of this.commandEnds.values()) end('interrupted');
     this.commandEnds.clear();
   }
 
-  jumpTo(c: Partial<Camera>): void {
+  /** End every chained ease (MapLibre's `stop` ends an `easeId` chain too): the targets waiting behind them are never sent. */
+  private endChains(): void {
+    const waiting = [...this.easeChains.values()];
+    this.easeChains.clear();
+    for (const chain of waiting) chain.nextEnd?.('interrupted');
+  }
+
+  jumpTo(c: Partial<Camera>): string | undefined {
     this.lastSent = null;
     const cur = this.camera();
-    this.d.presenter()?.moveCamera(
+    return this.d.presenter()?.moveCamera(
       toAxes({
         center: c.center ?? cur.center,
         zoom: c.zoom ?? cur.zoom,
@@ -132,31 +184,42 @@ export class CameraDriver {
    * of degrees, many times a second; sent one by one, each was a separate animated native command that cancelled the last, so the map
    * re-planned its camera continuously and the bridge queued behind them. Here one ease runs at a time and, when it ends, the latest
    * target waiting behind it is sent (earlier ones are dropped).
+   *
+   * The chain carries on only from an ease that completed: one interrupted (a gesture, `stopCamera`) or rejected ends the chain, and the
+   * target waiting behind it is dropped, as MapLibre's `stop` ends an `easeId` chain.
+   *
+   * `onEnd` (the camera director's outcome): the ease's own end once its command ends, `interrupted` when the chain ends before it is
+   * sent, `rejected` with no renderer. A waiting target replaced by a later one is dropped without a word (the director has already
+   * superseded it).
    */
-  easeChained(key: string, c: Partial<Camera>, durationMs: number): void {
+  easeChained(key: string, c: Partial<Camera>, durationMs: number, onEnd?: (outcome: CameraOutcome) => void): void {
     const chain = this.easeChains.get(key);
     // A command whose end never arrives (renderer restarted) must not hold the chain: give up on it after its duration plus a margin.
     if (chain && this.d.now() < chain.until) {
       chain.next = { ...chain.next, ...c };
       chain.nextMs = durationMs;
+      chain.nextEnd = onEnd;
       return;
     }
     const id = this.easeTo(c, durationMs);
-    if (!id) return;
-    const entry: { until: number; next: Partial<Camera> | null; nextMs: number } = {
-      until: this.d.now() + durationMs + 500,
-      next: null,
-      nextMs: durationMs,
-    };
+    if (!id) {
+      onEnd?.('rejected');
+      return;
+    }
+    const entry: EaseChain = { until: this.d.now() + durationMs + 500, next: null, nextMs: durationMs };
     this.easeChains.set(key, entry);
-    this.commandEnds.set(id, () => {
+    this.onCommandEnd(id, outcome => {
+      onEnd?.(outcome);
       if (this.easeChains.get(key) !== entry) return;
       this.easeChains.delete(key);
-      if (entry.next) this.easeChained(key, entry.next, entry.nextMs);
+      if (!entry.next) return;
+      if (outcome === 'completed') this.easeChained(key, entry.next, entry.nextMs, entry.nextEnd);
+      else entry.nextEnd?.('interrupted');
     });
   }
 
   stopCamera(): void {
+    this.endChains();
     this.d.presenter()?.cancelActiveCamera();
     // The camera stopped wherever the animation had got to, not at its target: the next frame must be sent even if it equals that target
     // (closing a stop on a slow phone cancelled the close's ease part-way and left the map tilted).
