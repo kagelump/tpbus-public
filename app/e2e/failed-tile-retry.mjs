@@ -4,7 +4,9 @@
 // tile is kept in IndexedDB):
 //   1. downloads come back with no `online` event (the device thought it was online all along): the capped backoff brings the tiles;
 //   2. the device goes offline, downloads come back, then the `online` event: the tiles come at once, and offline retries stay rare;
-//   3. a retry that fails slowly: panning away and back while the retry runs still brings the tiles.
+//   3. a retry that fails slowly: panning away and back while the retry runs still brings the tiles;
+//   4. a launch whose every tile answers 503 keeps the base source and recovers once tiles are served; a second launch on the same
+//      profile then draws the launch tiles from the kept copy (IndexedDB) with no tile request (launch-grid's checks, retired in step 3.7).
 // Each check is reported; the flow fails if any did.
 // Network responses for the tile index and tiles are controlled by the test.
 //   npm run dev -- --host 127.0.0.1 --port 5197 --strictPort
@@ -158,6 +160,77 @@ try {
     const ms = await poll(() => recovered(page), ONLINE_MS);
     console.log(`slow retry: back in view -> ${JSON.stringify(await tileStates(page))} after ${ms} ms (${net.requests} tile requests)`);
     check(ms !== null, `slow retry: tiles whose retry failed out of view come back when panned back (within ${ONLINE_MS} ms)`);
+    await ctx.close();
+  }
+  // 4. All 503, then served; then a warm relaunch on the same profile.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    await ctx.route('https://tiles.openfreemap.org/planet', route =>
+      route.fulfill({ json: { tiles: ['https://tiles.openfreemap.org/planet/warm-fixture/{z}/{x}/{y}.pbf'] } }),
+    );
+    // A vector tile with one water polygon over its left half.
+    const tile = Buffer.from('GiJ4AQoFd2F0ZXIogCASFBIAGAMiDgkAABqAIAAAgED/HwAP', 'base64');
+    const net = { serve: false, requests: 0, served: new Set() };
+    await ctx.route(TILES, async route => {
+      net.requests++;
+      if (!net.serve) return route.fulfill({ status: 503 }).catch(() => {});
+      const address = route.request().url();
+      const ok = await route.fulfill({ contentType: 'application/x-protobuf', body: tile }).then(
+        () => true,
+        () => false,
+      );
+      if (ok) net.served.add(address.split('/warm-fixture/')[1].replace(/\.pbf$/, ''));
+    });
+    const page = await ctx.newPage();
+    page.on('pageerror', e => errors.push(String(e)));
+    const ready = () =>
+      page.waitForFunction(() => window.__tpbus?.view?.gl?.getSource('openmaptiles') && !document.getElementById('loading'), null, {
+        timeout: 90000,
+      });
+    await page.goto(url.href);
+    await ready();
+    const failed = await poll(async () => (await tileStates(page)).errored > 0, 30_000, 100);
+    check(
+      failed !== null && (await page.evaluate(() => !!window.__tpbus.view.gl.getSource('openmaptiles'))),
+      'all 503: the tiles fail and the base source stays',
+    );
+    net.serve = true;
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    check((await poll(() => recovered(page), ONLINE_MS)) !== null, `all 503: the tiles come back once served (within ${ONLINE_MS} ms)`);
+    // Downloaded tiles are written to IndexedDB without being waited for: wait until the served ones are kept.
+    const kept = await poll(
+      () =>
+        page.evaluate(
+          keys =>
+            new Promise(resolve => {
+              const open = indexedDB.open('tpbus-tiles');
+              open.onerror = () => resolve(false);
+              open.onsuccess = () => {
+                const db = open.result;
+                try {
+                  const all = db.transaction('tiles').objectStore('tiles').getAllKeys();
+                  all.onsuccess = () => resolve(keys.every(k => all.result.includes(k)));
+                  all.onerror = () => resolve(false);
+                } catch {
+                  resolve(false);
+                } finally {
+                  db.close();
+                }
+              };
+            }),
+          [...net.served],
+        ),
+      20_000,
+    );
+    check(kept !== null && net.served.size > 0, `the served tiles are kept (${net.served.size})`);
+    const before = net.requests;
+    await page.goto(url.href); // the same profile: its IndexedDB tile copy stays
+    await ready();
+    const warm = await poll(() => recovered(page), 30_000);
+    const water = await page.evaluate(() => window.__tpbus.view.gl.querySourceFeatures('openmaptiles', { sourceLayer: 'water' }).length);
+    console.log(`warm relaunch: drawn after ${warm} ms, ${water} water features, ${net.requests - before} tile requests`);
+    check(warm !== null && water > 0, 'warm relaunch: the launch tiles are drawn');
+    check(net.requests === before, `warm relaunch: no tile request (${net.requests - before})`);
     await ctx.close();
   }
   check(!errors.length, `no page errors ${errors.length ? JSON.stringify(errors) : ''}`);
