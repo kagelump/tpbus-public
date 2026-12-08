@@ -23,12 +23,42 @@ import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 import org.maplibre.geojson.Polygon
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.pow
 
 internal val boardingColors = listOf("#146d50", "#4c5f9b", "#8a5a12", "#9b3d5e", "#1f6f8b")
 internal fun Geo.latLng() = org.maplibre.android.geometry.LatLng(lat, lon)
 internal fun Geo.point() = Point.fromLngLat(lon, lat)
 internal fun Point.geo() = Geo(longitude(), latitude())
+
+/**
+ * Marked pedestrian crossings in the stop view (`crossing` highlights), drawn as the web map's `zebra` (backends/gl-js/map-adapter.ts) and
+ * iOS's CrossingStyle: a dashed line along the crossing, as wide as a stripe is long, so its dashes read as the stripes.
+ */
+internal object CrossingStyle {
+    /** The stripes' length across the crossing in metres: the line's width (the web map's `wPx(3.6)`). */
+    const val WIDTH_M = 3.6
+    /** Stripe and gap along the crossing, in line widths. Butt caps keep the stripes apart. */
+    val dash = arrayOf(0.25f, 0.25f)
+    /** The web map's `0.92 * stylized`: crossings are sent only while a place is open, where the stop view is fully stylized. */
+    const val OPACITY = 0.92f
+    /** The sage theme's zebra colour (src/core/theme.ts `marks.zebra`): for a style that does not name its own (the bundled one). */
+    const val DEFAULT_COLOR = "#fbfaf2"
+    private val hex = Regex("#[0-9a-fA-F]{6}")
+    /**
+     * The map theme's zebra colour, which the page writes into the compiled base style's root `metadata` (native-renderer-client.ts
+     * `NATIVE_ZEBRA_METADATA`): the style is in the map theme throughout, so the crossings are too. Sage's for a style without it.
+     */
+    fun color(style: JSONObject?): String =
+        style?.optJSONObject("metadata")?.optString("tpbus:zebra")?.takeIf { hex.matches(it) } ?: DEFAULT_COLOR
+    private val zooms = listOf(14.0, 16.0, 17.0, 18.0, 19.0, 20.0, 22.0)
+    /** Metres per dp at zoom 0 (512 dp tiles) at Taipei's latitude, as src/core/theme.ts `metresToPx`. */
+    private val mppZ0 = 78271.517 * cos(25.03 * PI / 180)
+    fun widthDp(zoom: Double) = WIDTH_M * 2.0.pow(zoom) / mppZ0
+    fun width(): Expression = interpolate(linear(), zoom(), *zooms.map { stop(it, widthDp(it)) }.toTypedArray())
+}
 
 internal data class SemanticHit(val kind: String, val id: String, val distance: Double, val fields: JSONObject) {
     fun json() = fields.put("kind", kind).put("screenDistancePt", distance)
@@ -65,9 +95,12 @@ internal class TransitStyle(
     private val style: Style,
     private val catalog: FeatureCollection?,
     private val writes: TransitSourceWrites,
+    /** The zebra crossings' colour (CrossingStyle.color). */
+    private val zebraColor: String = CrossingStyle.DEFAULT_COLOR,
 ) {
     private val routes = source("tpbus-routes")
     private val marks = source("tpbus-highlights")
+    private val crossings = LineLayer("tpbus-crossings", marks.id)
     private val base = source("tpbus-base-stops", catalog?.also { writes.baseStops++ })
     private val stops = source("tpbus-stops")
     private val press = source("tpbus-stop-press")
@@ -85,8 +118,13 @@ internal class TransitStyle(
     init {
         style.addLayer(FillLayer("tpbus-highlights-fill", marks.id).withFilter(eq(geometryType(), literal("Polygon")))
             .withProperties(fillColor(toColor(get("color"))), fillOpacity(0.24f)))
-        style.addLayer(LineLayer("tpbus-highlights-line", marks.id).withFilter(eq(geometryType(), literal("LineString")))
+        style.addLayer(LineLayer("tpbus-highlights-line", marks.id)
+            .withFilter(all(eq(geometryType(), literal("LineString")), neq(get("kind"), literal("crossing"))))
             .withProperties(lineColor(toColor(get("color"))), lineWidth(get("width")), lineCap(LINE_CAP_ROUND), lineJoin(LINE_JOIN_ROUND)))
+        // Crossings are zebras, over the lanes, in the style's map theme's colour.
+        style.addLayer(crossings.withFilter(all(eq(geometryType(), literal("LineString")), eq(get("kind"), literal("crossing"))))
+            .withProperties(lineColor(zebraColor), lineWidth(CrossingStyle.width()), lineDasharray(CrossingStyle.dash),
+                lineOpacity(CrossingStyle.OPACITY), lineCap(LINE_CAP_BUTT), lineJoin(LINE_JOIN_ROUND)))
         style.addLayer(LineLayer("tpbus-route-casing", routes.id).withProperties(lineColor(Color.WHITE),
             lineOpacity(get("opacity")), lineWidth(7f), lineCap(LINE_CAP_ROUND), lineJoin(LINE_JOIN_ROUND)))
         for (dashed in listOf(false, true)) {
@@ -160,6 +198,7 @@ internal class TransitStyle(
                     }
                     if (h.lines.size >= 2) add(Feature.fromGeometry(LineString.fromLngLats(h.lines.map(Geo::point))).apply {
                         addStringProperty("color", color)
+                        addStringProperty("kind", h.kind)
                         addNumberProperty("width", if (h.selected || h.kind == "approach" || h.kind == "nextBus") 5 else 3)
                     })
                 }
