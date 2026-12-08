@@ -7,6 +7,7 @@ import { DataClient } from './data/client';
 import { MIN_DELAY_MS, Poller } from './data/poller';
 import { fetchTpeBatch, toBatch as tpeToBatch } from './data/busfeeds/tpe';
 import { fleetLines, fleetRows, type FleetLine } from './core/synthetic-fleet';
+import { cityOfLocations } from './core/eta-clock';
 import { fetchNtpcBatch } from './data/busfeeds/ntpc';
 import { missingPathSources } from './core/routepaths';
 import { BusFeedPoller } from './data/busfeeds/poller';
@@ -1780,8 +1781,10 @@ function startStopPoller(p: Place) {
   departures = emptyDepartureLog();
   poller?.stop();
   pollerPlaceId = p.id;
+  const locationIds = p.locations.map(x => x.id);
+  // A stop served by one city's routes dates an empty result by that city's feed clock.
   poller = arrivalsService.watch(
-    { purpose: 'stop', locationIds: p.locations.map(x => x.id) },
+    { purpose: 'stop', locationIds, city: cityOfLocations(catIndex(), locationIds) },
     {
       onResult: (r, meta) => {
         // A search overlay may be active over the stop; the mounted place still owns this poller.

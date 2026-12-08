@@ -166,6 +166,23 @@ describe('ArrivalsService', () => {
     w.stop();
   });
 
+  it("dates an empty result of a stop watch by its one city's own clock", async () => {
+    const t = new VirtualClock().now();
+    const s = setup(async () => ({
+      provider: 'p',
+      simulated: false,
+      arrivals: [],
+      sourceUpdatedAt: t - 5_000, // an unscoped request's clock is Taipei's
+      ntpcSourceUpdatedAt: t - 40_000,
+      fetchedAt: t,
+    }));
+    const w = s.service.watch({ purpose: 'stop', locationIds: ['S'], city: 'ntpc' });
+    w.start();
+    await flushMicrotasks();
+    expect(w.state.get().clocks).toEqual([{ city: 'ntpc', sourceUpdatedAt: t - 40_000, receivedAt: t, verdict: 'ok' }]);
+    w.stop();
+  });
+
   it('passes one-off requests, prefetch and the connection restore through to the client', async () => {
     const s = setup(async () => ({ provider: 'p', simulated: false, arrivals: [], sourceUpdatedAt: null, fetchedAt: 0 }));
     await s.service.fetch(['A', 'B'], { routeId: 'tpe:1', direction: 1 });

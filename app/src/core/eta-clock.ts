@@ -6,7 +6,7 @@
 // What each city does with a clock it cannot vouch for is the ingest policy below. It is one table, but the cities still differ, as they
 // did before this step: Taipei shows such a feed with 時間未知 (and never builds history on it), New Taipei rejects it as a failed
 // download (docs/data-failure-scenarios.md, follow-up U4). Which of the two should win is not decided yet.
-import type { Arrival, ArrivalScope, ArrivalsResult, City } from './types';
+import type { Arrival, ArrivalsResult, City, Id, StaticIndex } from './types';
 
 /** How far a source clock may run ahead of the device before it is unverifiable (latency jitter, a slightly slow device clock). */
 export const SKEW_TOLERANCE_MS = 30_000;
@@ -45,23 +45,35 @@ export const FEED_CLOCK_POLICY: Readonly<Record<City, Readonly<Record<FeedClockV
 export const feedClockAction = (city: City, sourceUpdatedAt: number | null | undefined, receivedAt: number): FeedClockAction =>
   FEED_CLOCK_POLICY[city][judgeFeedClock(sourceUpdatedAt, receivedAt)];
 
-const cityOf = (a: Pick<Arrival, 'routeId'>): City => (a.routeId.startsWith('ntpc:') ? 'ntpc' : 'tpe');
+/** The city whose feed serves a route (or an arrival, or a route scope). */
+export const cityOf = (a: Pick<Arrival, 'routeId'>): City => (a.routeId.startsWith('ntpc:') ? 'ntpc' : 'tpe');
+
+/** The one city whose routes serve every visit at these locations, or undefined when both do or none is known. */
+export function cityOfLocations(index: Pick<StaticIndex, 'visitsByLocation'>, locationIds: readonly Id[]): City | undefined {
+  let city: City | undefined;
+  for (const id of locationIds)
+    for (const v of index.visitsByLocation[id] ?? []) {
+      const c = cityOf(v);
+      if (city && c !== city) return undefined;
+      city = c;
+    }
+  return city;
+}
 
 /**
- * The feed clock of each city serving `arrivals` (Taipei first, then New Taipei); with no arrivals, the result's own clock, which is the
- * scoped route's city's (Taipei's for an unscoped request). `sourceUpdatedAt` is Taipei's clock whenever a Taipei arrival is present, so
- * a side served by both cities needs both (#81). A clock that is not a finite number is `null` with the verdict `missing`.
+ * The feed clock of each city serving `arrivals` (Taipei first, then New Taipei); with no arrivals, one clock for `city` (the scoped
+ * route's, or the one city serving the stop asked for; Taipei's when there is none). `sourceUpdatedAt` is Taipei's clock whenever a
+ * Taipei arrival is present, so a side served by both cities needs both (#81); New Taipei's own is `ntpcSourceUpdatedAt` when the result
+ * has it. A clock that is not a finite number is `null` with the verdict `missing`.
  */
-export function feedClocksOf(r: ArrivalsResult, arrivals: readonly Arrival[] = r.arrivals, scope?: ArrivalScope): FeedClock[] {
+export function feedClocksOf(r: ArrivalsResult, arrivals: readonly Arrival[] = r.arrivals, city?: City): FeedClock[] {
   const clock = (city: City, c: number | null | undefined): FeedClock => {
     const sourceUpdatedAt = c !== null && c !== undefined && Number.isFinite(c) ? c : null;
     return { city, sourceUpdatedAt, receivedAt: r.fetchedAt, verdict: judgeFeedClock(sourceUpdatedAt, r.fetchedAt) };
   };
-  if (!arrivals.length) return [clock(scope && cityOf(scope) === 'ntpc' ? 'ntpc' : 'tpe', r.sourceUpdatedAt)];
+  const ntpcClock = r.ntpcSourceUpdatedAt !== undefined ? r.ntpcSourceUpdatedAt : r.sourceUpdatedAt;
+  if (!arrivals.length) return [city === 'ntpc' ? clock('ntpc', ntpcClock) : clock('tpe', r.sourceUpdatedAt)];
   const ntpc = arrivals.some(a => cityOf(a) === 'ntpc'),
     tpe = arrivals.some(a => cityOf(a) === 'tpe');
-  return [
-    ...(tpe ? [clock('tpe', r.sourceUpdatedAt)] : []),
-    ...(ntpc ? [clock('ntpc', r.ntpcSourceUpdatedAt !== undefined ? r.ntpcSourceUpdatedAt : r.sourceUpdatedAt)] : []),
-  ];
+  return [...(tpe ? [clock('tpe', r.sourceUpdatedAt)] : []), ...(ntpc ? [clock('ntpc', ntpcClock)] : [])];
 }

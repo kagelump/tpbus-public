@@ -1,10 +1,17 @@
 // core/eta-clock: the one future-clock rule and the per-city ingest policy (step 4.5). The policy table pins today's asymmetry
 // (docs/data-failure-scenarios.md U4): changing it is a product decision, not a refactor.
 import { describe, expect, it } from 'vitest';
-import { FEED_CLOCK_POLICY, SKEW_TOLERANCE_MS, feedClockAction, feedClocksOf, judgeFeedClock } from '../src/core/eta-clock';
+import {
+  FEED_CLOCK_POLICY,
+  SKEW_TOLERANCE_MS,
+  cityOfLocations,
+  feedClockAction,
+  feedClocksOf,
+  judgeFeedClock,
+} from '../src/core/eta-clock';
 import { freshness } from '../src/core/status';
 import { cityClocks } from '../src/core/present';
-import type { Arrival, ArrivalsResult } from '../src/core/types';
+import type { Arrival, ArrivalsResult, StaticIndex } from '../src/core/types';
 
 const NOW = Date.UTC(2026, 11, 8, 1, 0, 0);
 const arrival = (routeId: string, sourceUpdatedAt?: number | null): Arrival => ({
@@ -73,9 +80,13 @@ describe('feedClocksOf', () => {
       verdict: 'missing',
     });
   });
-  it("with no rows, is the result's clock for the scoped route's city (Taipei unscoped)", () => {
+  it("with no rows, is the given city's clock (Taipei's when none): New Taipei's own clock when the result has it", () => {
     expect(feedClocksOf(result([]))).toEqual([{ city: 'tpe', sourceUpdatedAt: NOW - 10_000, receivedAt: NOW, verdict: 'ok' }]);
-    expect(feedClocksOf(result([]), [], { routeId: 'ntpc:9', direction: 0 })[0]!.city).toBe('ntpc');
+    expect(feedClocksOf(result([]), [], 'ntpc')).toEqual([{ city: 'ntpc', sourceUpdatedAt: NOW - 10_000, receivedAt: NOW, verdict: 'ok' }]);
+    // An unscoped request's `sourceUpdatedAt` is Taipei's; a stop served only by New Taipei is dated by New Taipei's.
+    expect(feedClocksOf(result([], { ntpcSourceUpdatedAt: NOW - 50_000 }), [], 'ntpc')).toEqual([
+      { city: 'ntpc', sourceUpdatedAt: NOW - 50_000, receivedAt: NOW, verdict: 'ok' },
+    ]);
   });
   it('is what cityClocks gives, as numbers', () => {
     const r = result([arrival('tpe:1'), arrival('ntpc:2')], { ntpcSourceUpdatedAt: null });
@@ -83,5 +94,16 @@ describe('feedClocksOf', () => {
     expect(cityClocks(r, [r.arrivals[1]!])).toEqual([null]);
     expect(cityClocks(result([]))).toEqual([NOW - 10_000]);
     expect(cityClocks(result([], { sourceUpdatedAt: NaN }))).toEqual([null]); // never a NaN clock, which no schedule could use
+  });
+});
+
+describe('cityOfLocations', () => {
+  const visit = (routeId: string) => ({ routeId }) as StaticIndex['visitsByLocation'][string][number];
+  const index = { visitsByLocation: { A: [visit('ntpc:1'), visit('ntpc:2')], B: [visit('ntpc:3')], C: [visit('tpe:1')] } };
+  it('is the one city serving every visit at the locations, else undefined', () => {
+    expect(cityOfLocations(index, ['A', 'B'])).toBe('ntpc');
+    expect(cityOfLocations(index, ['C'])).toBe('tpe');
+    expect(cityOfLocations(index, ['A', 'C'])).toBeUndefined();
+    expect(cityOfLocations(index, ['X'])).toBeUndefined();
   });
 });
