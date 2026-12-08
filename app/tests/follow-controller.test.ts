@@ -84,6 +84,7 @@ function harness(o: { native?: boolean; next?: VehicleKey | null } = {}) {
     hidden: [] as [string[], boolean][],
     stopEvents: [] as boolean[],
     signals: [] as string[],
+    index: INDEX as typeof INDEX | null,
   };
   const handler = () => {
     let on = true;
@@ -169,7 +170,7 @@ function harness(o: { native?: boolean; next?: VehicleKey | null } = {}) {
     layoutModel: { sheet: { peekPx: 120, sheetPx: 400 } },
     coarsePointer: true,
     recenterMinMapPx: 220,
-    catIndex: () => INDEX,
+    catIndex: () => w.index,
     uiLang: () => 'en',
     announce: (text: string) => w.announced.push(text),
     currentNextBus: () => (w.next ? next(w.next) : null),
@@ -405,6 +406,23 @@ describe('FollowController: the ride step', () => {
     expect(follow.ride).toMatchObject({ vehicle: BUS_A, zoomOffset: 1, detent: 'full' });
     expect(follow.suspended).toBe(NO_SUSPEND);
     expect(w.announced.at(-1)).toMatch(/^Back to following/);
+  });
+
+  it('a resume that cannot start yet keeps the suspended ride for the next highlight', () => {
+    const { w, follow } = harness();
+    follow.highlight();
+    follow.start();
+    follow.suspend();
+    const armed = suspendOnRouteMount(follow.suspended, { reason: 'back', routeId: 'tpe:R1', direction: 0 }, performance.now());
+    follow.suspended = armed;
+    w.index = null; // the static catalog is not there yet: start bails out
+    follow.highlight();
+    expect(follow.ride).toBeNull();
+    expect(follow.suspended).toBe(armed);
+    w.index = INDEX;
+    follow.highlight();
+    expect(follow.ride).toMatchObject({ vehicle: BUS_A });
+    expect(follow.suspended).toBe(NO_SUSPEND);
   });
 
   it('another next bus drops the suspended ride; input before the verdict drops it too', () => {

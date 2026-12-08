@@ -268,8 +268,13 @@ export class FollowController {
         drawn: !!layer.displayPosition(this.suspended.memo.vehicle),
         now: performance.now(),
       });
+      const armed = this.suspended;
       this.suspended = v.state;
-      if (v.resume && this.start(v.resume)) return; // start refreshes this highlight for the ride
+      if (v.resume) {
+        if (this.start(v.resume)) return; // start refreshes this highlight for the ride
+        // start could not run yet (no catalog, route detail or bus layer): the ride stays armed for a later highlight
+        this.suspended = armed;
+      }
     }
     const ride = this.ride;
     // While riding, the followed bus is the focused one, whichever bus is next to the selected stop.
