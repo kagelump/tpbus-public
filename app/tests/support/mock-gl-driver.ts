@@ -1,4 +1,4 @@
-// A GlMapDriver in memory for GlJsRenderer (its camera, sources, taps, gestures and frames), with a flat projection: the renderer's
+// A GlMapDriver in memory for GlJsRenderer (its camera, the scene parts it is handed, taps, gestures and frames), with a flat projection: the renderer's
 // tests (gl-js-renderer.test.ts) and the renderer host's on the gl kind (renderer-map-host-scene, renderer-scale).
 import type { CameraAxes, CameraAxis, HitTarget } from '../../src/renderer-api';
 import type { GlMapDriver } from '../../src/renderers/gl-js-renderer';
@@ -19,9 +19,8 @@ export function createMockGlDriver(initial: CameraAxes) {
   let frameCb: (() => void) | null = null;
   let usableCb: (() => void) | null = null;
   let tapCb: ((pt: { x: number; y: number }, coord: [number, number], hits: HitTarget[]) => void) | null = null;
-  const sources = new Map<string, GeoJSON.FeatureCollection>();
-  const sourceWrites: [id: string, features: number][] = [];
-  const stopStyles: { ids: readonly string[]; dim: boolean }[] = [];
+  /** Each scene part handed over, in order. */
+  const draws: [part: 'context' | 'viewport' | 'location' | 'basemap' | 'profile', value: unknown][] = [];
 
   const driver: GlMapDriver = {
     getCamera: () => ({ ...camera, center: [camera.center[0], camera.center[1]] }),
@@ -33,11 +32,11 @@ export function createMockGlDriver(initial: CameraAxes) {
     },
     stopCamera: () => {},
     setInteraction: () => {},
-    setSourceData: (id, fc) => {
-      sources.set(id, fc);
-      sourceWrites.push([id, fc.features.length]);
-    },
-    setStopEmphasis: (ids, dim) => stopStyles.push({ ids, dim }),
+    drawContext: c => void draws.push(['context', c]),
+    setViewport: v => void draws.push(['viewport', v]),
+    setLocation: l => void draws.push(['location', l]),
+    setBasemap: b => void draws.push(['basemap', b]),
+    setProfile: p => void draws.push(['profile', p]),
     setVisible: () => {},
     onGesture: cbs => {
       gestureCbs = cbs;
@@ -76,9 +75,9 @@ export function createMockGlDriver(initial: CameraAxes) {
 
   return {
     driver,
-    sources,
-    sourceWrites,
-    stopStyles,
+    draws,
+    /** The contexts handed over, in order. */
+    contexts: () => draws.filter(d => d[0] === 'context').map(d => d[1]),
     markUsable: () => usableCb?.(),
     emitTap: (coord: [number, number], hits: HitTarget[]) => tapCb?.({ x: 100, y: 100 }, coord, hits),
     simulateGesture: (axes: readonly CameraAxis[], next: Partial<CameraAxes>) => {

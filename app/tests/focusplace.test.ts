@@ -106,7 +106,7 @@ describe('route view pill state', () => {
         moved,
       );
     const el = element();
-    focus.setPills([{ key: 'selected:a', lid: 'a', occurrence: 3, lngLat: [200, 200], el, selected: true }]);
+    focus.setPills([{ key: 'selected:a', calloutId: 'route-stop:0:3', lid: 'a', occurrence: 3, lngLat: [200, 200], el, selected: true }]);
     return { focus, el, moved };
   };
 

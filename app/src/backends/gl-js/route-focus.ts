@@ -6,6 +6,8 @@ import type { Rect } from '../../core/stoplabels';
 export interface FocusPill {
   /** Stable across redraws, so a pill keeps its side when the route overlay is rebuilt. */
   key: string;
+  /** The callout the pill draws (presentation/context-channels.ts `callouts`): a tap on it on the gl renderer names it. */
+  calloutId: string;
   lid: string;
   occurrence: number;
   lngLat: [number, number];
@@ -129,13 +131,13 @@ export class RouteFocus {
     });
   }
   /** The stop a tap on a pill means (the pills themselves take no pointer events). */
-  pillAt(point: { x: number; y: number }): { occurrence: number; lid: string } | null {
+  pillAt(point: { x: number; y: number }): { occurrence: number; lid: string; calloutId: string } | null {
     if (!this.visible) return null;
     const hit = this.pills.find(p => {
       const r = p.placement?.rect;
       return !!r && point.x >= r.x0 && point.x <= r.x1 && point.y >= r.y0 && point.y <= r.y1;
     });
-    return hit ? { occurrence: hit.occurrence, lid: hit.lid } : null;
+    return hit ? { occurrence: hit.occurrence, lid: hit.lid, calloutId: hit.calloutId } : null;
   }
   lids(): string[] {
     return this.pills.map(p => p.lid);
