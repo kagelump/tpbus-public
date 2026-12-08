@@ -1391,7 +1391,7 @@ export class MapAdapter implements MapHost {
    * the native map. The stop layer leaves their names, and the hidden focus stops', to the route.
    */
   private drawRoutePills(ch: SceneChannels) {
-    if (!ch.route) return;
+    if (!ch.route || this.drawn?.route !== ch.route) return; // no route, or its drawing failed (`dropRoute`)
     try {
       const pills = routePills(ch.route, ch.callouts, ch.routeStops);
       this.stops?.setContext({ pillLids: routeNamedLids(pills, ch.hiddenFocus) });
