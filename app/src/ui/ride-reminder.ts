@@ -25,10 +25,9 @@ import {
   type RideSessionConfig,
   type RideStatus,
 } from '../core/ride-reminder';
-import type { EncodedPattern } from '../core/geometry/roadshapes';
+import type { EncodedPattern, RoadBundle } from '../core/geometry/roadshapes';
 import type { RouteDetail } from '../core/route-detail';
 import type { Direction } from '../core/types';
-import { loadCityShapes } from '../data/routeshapes';
 import { esc } from './cards';
 import { bellIcon, journeyBarMarkup } from './journey-bar';
 import { journeyAlert, journeyBar, journeyBell, onJourneyVariantChange } from './journey-variants';
@@ -170,6 +169,8 @@ export interface JourneyHost {
   openJourney: (routeId: string, direction: Direction, occurrence: number) => void;
   /** The rider's latest location fix, for the boarding-stop clue. */
   riderFix: () => { lat: number; lon: number; at: number; accuracy?: number | null } | null;
+  /** One city's road shapes (services/geo-bundles `cityShapes`), when the route view has not handed in the pattern's road. */
+  cityShapes: (source: string) => Promise<RoadBundle | null>;
   simulated?: boolean;
 }
 
@@ -848,7 +849,7 @@ export class RideReminderUi {
     if (needsOrders || needsRoad) {
       [verdict, loadedPatterns] = await Promise.all([
         needsOrders ? resolveRideServiceOrders(view.detail, view.direction) : undefined,
-        needsRoad ? loadCityShapes(source).then(bundle => bundle?.patterns) : undefined,
+        needsRoad ? this.host.cityShapes(source).then(bundle => bundle?.patterns) : undefined,
       ]);
     }
     const current = this.currentView;

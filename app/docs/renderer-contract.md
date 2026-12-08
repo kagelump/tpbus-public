@@ -713,7 +713,7 @@ The Android candidate uses the ratified v1 protocol directly through `NativeMapH
   - `syncStops` sends `stops: [...buildPlaceStops(), ...routeStops]`. Until #272, `buildPlaceStops` walked every place in the city on each call, even when the renderer had the catalog. Now the host indexes the places by location id when they change (`setPlaces`), and with `stopCatalog` builds the sides from the open and highlighted places only. Without it every side is still sent, so it still walks the city.
   - `highlights` is one array put together by `syncLanes` (lanes and bays), `syncIslands`, `setCrossings` and `setRideAhead`. Each of them resends the whole array, and `setRideAhead` runs over and over while a ride advances.
   - `syncCallouts` rebuilds the boarding-side pills and the selected route stop's pill.
-- **Late geometry for the open place** comes from three promises in `main.ts`: `platformsFor`, `lanesFor` and `crossingsNear`.
+- **Late geometry for the open place** comes from three promises in `main.ts`: `platformsFor`, `lanesFor` and `crossingsNear` (on the page's `GeoBundles`, services/geo-bundles).
   - Each result is applied only if `screen === 'stop' && place?.id === p.id`.
   - That check cannot tell two opens of the same place apart. If you open place A, close it and open A again before the first fetch returns, the first open's result is applied.
 - **The decoders require a whole context:**

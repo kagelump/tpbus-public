@@ -1,7 +1,5 @@
 import './perf-clock'; // first: perf scenario builds pin the clock before anything reads it
 import { ICON_LOCATE } from './ui/icons';
-import { loadSignalState } from './data/signal-state';
-import { loadSignalDirections } from './data/signal-direction';
 import { createPredictor } from './app/predictor';
 import { MapCard } from './ui/map-card';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -21,7 +19,7 @@ import { LIVE_VIEW } from './core/prediction/policy';
 import type { PatternKey } from './core/prediction/types';
 import type { ExpressionSpecification, GeoJSONSource } from 'maplibre-gl';
 import { decodePattern, hashIds, type RoadBundle } from './core/geometry/roadshapes';
-import { loadCityShapes, loadLearnedOverlay, RoadShapeSet } from './data/routeshapes';
+import { RoadShapeSet } from './data/routeshapes';
 import { busRouteLabel } from './core/busLabel';
 import { loadBusColors } from './data/buscolors';
 import { adoptRouteIdByPath, buildCatalog, type CatalogState } from './core/catalog';
@@ -182,9 +180,8 @@ import { RouteScreenController, type RouteEntry } from './features/route/screen'
 import { liveClock, liveScheduler } from './platform/clock';
 import { occurrenceAfterContext, routeSync, type RouteSyncResult } from './core/route-sync';
 import type { StaticIndex, Place, ArrivalsResult, Direction, StopLocation, City } from './core/types';
-import { platformsFor, loadPlatforms } from './data/islands';
-import { crossingsNear } from './data/crossings';
-import { lanesFor } from './data/lanes';
+import { GeoBundles } from './services/geo-bundles';
+import { liveLog } from './platform/log';
 import { nowMs, tlog, startStallWatch, startSlowCallbackWatch, reportWindow, enablePerf, perfRequested, perfOn, perfFlag } from './perf';
 import { debugEnabled, mountDebug } from './ui/debug';
 import { labelsAvoidBusPaths, setLabelsAvoidBusPaths } from './renderers/native-experiments';
@@ -236,6 +233,8 @@ let followSuspend: FollowSuspend = NO_SUSPEND;
 let rideFabVehicle: VehicleKey | undefined;
 const Q = new URLSearchParams(location.search),
   $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+/** The geo bundles under public/geo (lanes, road shapes, crossings, platforms, signals): one instance for the page (services/geo-bundles, step 4.1). */
+const geo = new GeoBundles({ fetch: (path, init) => fetch(asset(path), init), log: liveLog });
 /**
  * `?fixture` (dev and test builds only, `__FIXTURES__`) is hermetic: besides the fixture static data and ETAs, the bus GPS and stop
  * events come from the bundled empty feeds (app/fixtures/blobbus, ntpcbus) and the map draws the bundled style with empty base tiles,
@@ -537,7 +536,7 @@ const nearby = new NearbyController({
 const aboutDialog = $<HTMLDialogElement>('about');
 /** The ⋯ menu's dialogs, Experiments, Map colours and About (features/settings, step 2.1a); `mount` adds their listeners below. */
 const settingsDialogs = new SettingsController({
-  loadPlatforms,
+  loadPlatforms: () => geo.platforms(),
   nativeVersion: () => nativeVersion(isNativeApp()),
   platform: () => Capacitor.getPlatform(),
   channel: { get: getChannel, set: setChannel },
@@ -639,7 +638,7 @@ function syncCardLanes() {
   const l = id ? catIndex()?.locations[id] : null;
   mapIntent.writeHome({ laneFocus: { location: l ?? null, colorIndex: MARK_ACTIVE_COLOR } });
   if (l)
-    void lanesFor([l.id]).then(m => {
+    void geo.lanesFor([l.id]).then(m => {
       if (cardLanes === l.id && !place) mapIntent.writeHome({ lanes: m });
     });
 }
@@ -1809,7 +1808,7 @@ let rideReminder: RideReminderUi | undefined;
 let mapReminderDestination: number | undefined;
 function needRoadShapes(sources: readonly string[], withOverlay = true) {
   roadShapeSet ??= new RoadShapeSet(
-    loadCityShapes,
+    source => geo.cityShapes(source),
     (bundle, loaded) => {
       routeRoadBundle = bundle;
       if (routeScreen.cardMotionEpoch !== null) {
@@ -1824,7 +1823,7 @@ function needRoadShapes(sources: readonly string[], withOverlay = true) {
         presentRideRoute(route, detail);
       }
     },
-    loadLearnedOverlay,
+    source => geo.learnedOverlay(source),
   );
   roadShapeSet.need(sources, withOverlay);
 }
@@ -1901,7 +1900,7 @@ const fleet = new FleetService({
   poller: (fetch, onBatch, o) => new BusFeedPoller(fetch, onBatch, o),
   events: (src, idx, signal) => fetchEventBatch(src, idx, signal, FIXTURE_OFFLINE ? FIXTURE_FEEDS : undefined),
   loaders: { busColors: loadBusColors },
-  predictor: createPredictor({ simEnabled: Q.get('sim') !== '0', log: (msg, fields) => tlog(msg, undefined, fields) }),
+  predictor: createPredictor({ simEnabled: Q.get('sim') !== '0', log: (msg, fields) => tlog(msg, undefined, fields), geo }),
   onBatch: batch => rideReminder?.vehicleReports(batch),
   onChange: () => {
     adapter.buses?.wake();
@@ -2187,13 +2186,13 @@ function applyStopFrame(frame: StopFrame, reason: 'navigate' | 'back' | 'close' 
   updateCompass();
   mapIntent.writeStop({ sides: { locations: p.locations, selectedId: selLoc, labels: locLabels() } });
   mapIntent.writeRoute({ overlay: null }); // Stop mode owns the map; the saved RouteFrame redraws on Back.
-  void platformsFor(p.locations.map(l => l.id)).then(fs => {
+  void geo.platformsFor(p.locations.map(l => l.id)).then(fs => {
     if (router.mounted === 'stop' && place?.id === p.id) mapIntent.writeStop({ islands: fs });
   });
-  void lanesFor(p.locations.map(l => l.id)).then(m => {
+  void geo.lanesFor(p.locations.map(l => l.id)).then(m => {
     if (router.mounted === 'stop' && place?.id === p.id) mapIntent.writeStop({ lanes: m });
   });
-  void crossingsNear(p.locations).then(fs => {
+  void geo.crossingsNear(p.locations).then(fs => {
     if (router.mounted === 'stop' && place?.id === p.id) mapIntent.writeStop({ crossings: fs });
   });
   layoutModel.configureSheet('stop', top); // the top bar as measured before the sheet was shown
@@ -4613,7 +4612,7 @@ function syncSignalRoute(routeId: string, direction: Direction) {
   }
   if (layer.routeWant === key) return;
   layer.wantRoute(key);
-  void loadCityShapes(routeId.split(':')[0]!).then(b => {
+  void geo.cityShapes(routeId.split(':')[0]!).then(b => {
     if (layer.routeWant !== key) return;
     if (!b) {
       layer.wantRoute(null);
@@ -4844,7 +4843,7 @@ async function openRouteFromCard(card: HTMLButtonElement) {
   needRoadShapes([city], false);
   await new Promise<void>(resolve => {
     const timeout = setTimeout(resolve, 450);
-    void loadCityShapes(city).then(() => {
+    void geo.cityShapes(city).then(() => {
       clearTimeout(timeout);
       resolve();
     });
@@ -5076,8 +5075,8 @@ function syncSignals(on: boolean) {
   signalsLoading = true;
   // The TSDM heads need only their own bundle; the older two-axis one feeds the debug pins and cards. Load both, neither waits for the other.
   void Promise.all([
-    loadSignalState().then(b => layer.setBundle(b)),
-    loadSignalDirections().then(directions => {
+    geo.signalState().then(b => layer.setBundle(b)),
+    geo.signalDirections().then(directions => {
       if (!layer.isRequested) return;
       layer.setDirBundle(directions);
       signalDirectionsLoaded = !!directions;
@@ -5734,6 +5733,7 @@ if (rideReminderBridge) {
     layout: () => layout(),
     openJourney: openJourneyRoute,
     riderFix: userFix,
+    cityShapes: source => geo.cityShapes(source),
     simulated: !!rideFixture,
   });
   void rideReminder.connect().catch(error => console.warn('[tpbus] ride reminder bridge unavailable', error));

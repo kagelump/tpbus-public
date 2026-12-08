@@ -1,5 +1,5 @@
 // Stop lanes ship as LANE_SHARDS small files (public/geo/lanes/<n>.json) so opening a stop fetches and keeps only the shard its boarding
-// locations fall in, not the whole 8 MB bundle. Shared by the app (data/lanes.ts) and the build (scripts/build-lane-shards.mjs): changing
+// locations fall in, not the whole 8 MB bundle. Shared by the app (services/geo-bundles.ts) and the build (scripts/build-lane-shards.mjs): changing
 // the hash or the count changes which file a stop's lanes are in, so rebuild the shards with the script after any change here.
 
 /** Shard count: about 100–140 KB of JSON per shard for the two cities' ~11,500 locations. */
@@ -12,7 +12,14 @@ export function laneShard(lid: string, n = LANE_SHARDS): number {
   return (h >>> 0) % n;
 }
 
-/** One lane feature as shipped: `lid` is the location id, `w` the highlight width in metres for second-pass lanes (see data/lanes.ts). */
+/** One lane as the app draws it (services/geo-bundles `lanesFor`). `w`: highlight width in metres; set for second-pass lanes on narrow
+ *  service roads / links (else the fixed wash width applies). */
+export interface LaneBranch {
+  k: 'in' | 'out';
+  coords: [number, number][];
+  w?: number;
+}
+/** One lane feature as shipped: `lid` is the location id, `w` the highlight width in metres for second-pass lanes (see LaneBranch). */
 export interface LaneFeature {
   lid: string;
   k: 'in' | 'out';
