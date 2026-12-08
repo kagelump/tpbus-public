@@ -476,10 +476,11 @@ internal class AndroidRendererController(
             val bundled = activity.assets.open("public/style-liberty.json").bufferedReader().use { it.readText() }
             Style.Builder().fromJson(JSONObject(bundled).put("sprite", "asset://public/map/sprite/ofm").toString())
         } else Style.Builder().fromJson(raw)
+        val zebra = CrossingStyle.color(raw?.let { runCatching { JSONObject(it) }.getOrNull() })
         m.setStyle(builder) { style ->
             if (disposed || serial != requestedStyleSerial) return@setStyle
             try {
-                val installed = TransitStyle(style, assets.stops, sourceWrites)
+                val installed = TransitStyle(style, assets.stops, sourceWrites, zebra)
                 style.addLayer(FrameStamp.layer())
                 surface.compositor.setExpectStamps(true)
                 installed.setTransit(scene, config)
