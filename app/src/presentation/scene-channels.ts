@@ -145,7 +145,7 @@ export interface SceneWrite {
 /**
  * The scene's inputs after a write, for both map hosts (step 3.4i). Each field given replaces its inputs with new objects, so the
  * memoised builders rebuild what reads them; an input that draws the same keeps its identity, so nothing is rebuilt or redrawn:
- * - the places: a new catalog and place index on every write, even of the same list (its weight may read data that changed, #272);
+ * - the places: a new catalog and place index on every write, even of the same list (its weight may read data that changed);
  * - the sides: another place (or none) clears the previous place's islands and crossings with new empty lists (contract §19 C5); a side
  *   switch keeps them. The lanes stay: the lanes channel draws only the open place's sides, or the card in view's;
  * - the marks: kept when they draw the same (`sameMarks`);

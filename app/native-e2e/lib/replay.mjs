@@ -1,4 +1,4 @@
-// The native gate's replay server (#444): recorded bus-data feeds and OTA manifests for the replay test build, which reads its blob
+// The native gate's replay server: recorded bus-data feeds and OTA manifests for the replay test build, which reads its blob
 // host and OTA host from here (src/config.ts NATIVE_E2E_REPLAY). The runner owns it in-process and switches scenarios between flow
 // phases; every request is logged so a flow can check what the app asked for. Bound to loopback only.
 import { createHash, createPrivateKey, generateKeyPairSync, sign } from 'node:crypto';

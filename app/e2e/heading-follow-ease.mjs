@@ -3,7 +3,7 @@
 // half way because the next compass reading interrupted it (before, each reading ended the last ease short of its bearing with a
 // full moveend: every moveend listener ran, and the launch view was written to storage, once per reading). A drag still takes over.
 // Compass readings are replayed at 30 per second; the browser has no permission prompt for them here, as on Android.
-// Renderer-neutral (#391): it reads the map through window.__tpbus.view (ui/view-hook.ts), not AppMap.
+// Renderer-neutral: it reads the map through window.__tpbus.view (ui/view-hook.ts), not AppMap.
 //   npm run dev -- --host 127.0.0.1 --port 5197 --strictPort
 //   node e2e/heading-follow-ease.mjs http://127.0.0.1:5197
 import assert from 'node:assert/strict';
@@ -95,7 +95,7 @@ try {
   // A drag in the middle of a turn takes the map out of follow mode, and its end is recorded as the user's camera.
   const during = replay(60);
   await page.waitForTimeout(700);
-  // Up and to the left, over open map: ◎ rides above the zero-state sheet (#328) down and to the right of the centre here, and a mouse
+  // Up and to the left, over open map: ◎ rides above the zero-state sheet down and to the right of the centre here, and a mouse
   // released over it never ends MapLibre's drag.
   await page.mouse.move(W / 2, H / 2);
   await page.mouse.down();

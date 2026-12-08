@@ -1,4 +1,4 @@
-// Bus route keypad (#329) on the fixture, touch screen: search opens a full-screen panel over the map and the keypad replaces the system
+// Bus route keypad on the fixture, touch screen: search opens a full-screen panel over the map and the keypad replaces the system
 // keyboard (focus stays in the box, the caret is drawn); digits, a suffix key and an atomic ⌫; the 幹線 picker fills the query and its
 // result opens route mode; Escape closes the picker, then leaves search; Back puts the keypad away to its bar first, and the bar brings it
 // back; ✕ empties the box and ‹ leaves search; 一般鍵盤 and back keep the query; ⌄ and a tap on the box; walking times with a location; the

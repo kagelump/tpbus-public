@@ -29,7 +29,7 @@ class LocationServiceTest {
         assertTrue(supersededByGps(at = 25_000, accuracy = 80f, gpsAt = 0, gpsAccuracy = 5f, interval = 10_000))
     }
 
-    // The lease rules each consumer (the JS watch, one-shots, the ride reminder) gets from the shared service (#389).
+    // The lease rules each consumer (the JS watch, one-shots, the ride reminder) gets from the shared service.
     @Test fun gpsNeedsPrecisePermissionAndNetworkAnyUnlessGpsOnly() {
         assertTrue(needsProvider("gps", gpsOnly = false, precise = true, granted = true))
         assertFalse(needsProvider("gps", gpsOnly = false, precise = false, granted = true)) // approximate location only: no GPS

@@ -1,4 +1,4 @@
-// The decisions LocationService makes, as pure functions (#389): what the shared CLLocationManager is asked for given every
+// The decisions LocationService makes, as pure functions: what the shared CLLocationManager is asked for given every
 // client's requirement, which cached fix is fresh enough to hand out, which fix answers a one-shot request, and how a CLHeading
 // becomes degrees. LocationService applies them; tests/native/LocationPolicyTests.swift tests them without a device.
 //

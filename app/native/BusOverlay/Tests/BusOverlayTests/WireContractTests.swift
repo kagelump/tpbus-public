@@ -1,7 +1,7 @@
 @testable import BusOverlay
 import XCTest
 
-/// The shared native wire fixtures (#392): the payloads NativeRendererClient sends, committed by tests/renderer-wire-contract.test.ts in
+/// The shared native wire fixtures: the payloads NativeRendererClient sends, committed by tests/renderer-wire-contract.test.ts in
 /// app/tests/fixtures/renderer/wire-contract/ and decoded here as TPBusRendererPlugin decodes them. RendererWireContractTest.kt reads the same files.
 /// A key the TypeScript side sends that these types do not read fails here, unless `ignored` names it with the reason.
 final class WireContractTests: XCTestCase {

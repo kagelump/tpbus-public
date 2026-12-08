@@ -1,21 +1,21 @@
 # Testing and simulation in isolation
 
-> **Status: approved by the owner 2026-12-04 (#342); proposed 2026-12-02 and revised the same day with the acceptance fixtures of #333, #367 and #374 and owner decision D3 (semantic parity).** Part of the [architecture plan](README.md). It complements [CONTRIBUTING.md §6](../../../CONTRIBUTING.md#6-test-suites), which stays the reference for the suites that exist today.
+> **Status: approved by the owner 2026-12-04; proposed 2026-12-02 and revised the same day with the acceptance fixtures of the modularization, headless-session and provider requirements and owner decision D3 (semantic parity).** Part of the [architecture plan](README.md). It complements [CONTRIBUTING.md §6](../../../CONTRIBUTING.md#6-test-suites), which stays the reference for the suites that exist today.
 
 ## Today
 
 | Suite | Strength | Gap |
 | --- | --- | --- |
 | 161 vitest files (Node, no DOM) | pure `core/`, the predictor with replayed GPS, renderer conformance over a fake renderer, data-failure scenarios | no `main.ts` tests at all; controllers are tested only through their pure parts |
-| 31 e2e flows (headless Chromium, dev server) | real gestures, real GL JS | they reach into `window.__tpbus`: `adapter` 123 times, `place` 37, `ctl` 26, `ride` 24 (direct `__tpbus.x` references), so they are tied to `MapAdapter` (deleted by #241) and to `main.ts` globals. Several are timing-sensitive (#224, #320, #326). Coverage removed on 2026-11-25 is still open (#136–#140) |
-| perf harness | production builds, iOS devices | fixtures cover Xinyi only; the ≥ 12k-side fixture (#271) does not exist; `perf-clock.ts` pins `Date` with a fixed offset and cannot change speed |
+| 31 e2e flows (headless Chromium, dev server) | real gestures, real GL JS | they reach into `window.__tpbus`: `adapter` 123 times, `place` 37, `ctl` 26, `ride` 24 (direct `__tpbus.x` references), so they are tied to `MapAdapter` (deleted by the GL JS retirement) and to `main.ts` globals. Several are timing-sensitive. Coverage removed on 2026-11-25 is still open |
+| perf harness | production builds, iOS devices | fixtures cover Xinyi only; the ≥ 12k-side fixture does not exist; `perf-clock.ts` pins `Date` with a fixed offset and cannot change speed |
 | native | `RendererCoreTests` (Swift) and the shared `motion-golden.json`; C matcher via ctypes | Swift and Kotlin tests are not in presubmit; wire schema, palette and tokens have no shared fixtures; neither ride runtime has tests |
 
 The table is as of `e4b6ccf`. On `main` at `9d8606a`:
 - There are 179 vitest files, and `ui/` controllers are tested on happy-dom through their `Deps` interface (`// @vitest-environment happy-dom`). `main.ts` still has no unit tests.
-- There are 45 browser flows. Flows that check product behaviour read the map through the renderer-neutral `window.__tpbus.view` (`src/ui/view-hook.ts`, #391); GL-specific checks still use `__tpbus.adapter`. #136–#138 and #140 are still open.
+- There are 45 browser flows. Flows that check product behaviour read the map through the renderer-neutral `window.__tpbus.view` (`src/ui/view-hook.ts`); GL-specific checks still use `__tpbus.adapter`. Some route and cache coverage is still open.
 - Presubmit runs the Swift (`swift (BusOverlay)`, `swift (app tests)`) and Android JVM (`android unit tests`) suites where the toolchain exists, and skips them elsewhere.
-- Wire fixtures are shared (#392): see [Native parity](#native-parity). Palette and tokens still have no shared fixture.
+- Wire fixtures are shared: see [Native parity](#native-parity). Palette and tokens still have no shared fixture.
 - The ride runtimes' policies have native unit tests (`tests/native/RideReminderPolicyTests.swift`, `RideResumeTests.swift`, `LocationPolicyTests.swift`; Kotlin `RideReminderPolicyTest`, `RideLiveUpdateTest`).
 
 **Where the existing seams are:**
@@ -50,13 +50,13 @@ They live in `sim/`, are exported, and are used by tests, e2e and dev builds ali
 | `Http` | `FakeHttp` (route table: respond, fail, hang, delay) | replaces `vi.stubGlobal('fetch')` |
 | `KvStore` | `MemoryKv` | also offers the sync `StorageLike` face already used by the home and settings stores |
 | `Assets` | `FixtureAssets` (reads `public/geo/` from disk in Node) | |
-| `WorkerHost` | `InProcessWorker` (a `DataCore` in the same thread) | makes "worker died" (#261) a one-liner; `InProcessWorker` exists (step 4.3, `data/in-process-worker.ts`), the `WorkerHost` port comes with 4.4 |
+| `WorkerHost` | `InProcessWorker` (a `DataCore` in the same thread) | makes "worker died" a one-liner; `InProcessWorker` exists (step 4.3, `data/in-process-worker.ts`), the `WorkerHost` port comes with 4.4 |
 | `TransitFeeds` | `FixtureFeeds`, `ReplayFeeds`, `SyntheticFeeds` | see [data-services.md](data-services.md#feed-sources); the registry and `fixtureFeeds` exist (step 4.2, `data/transit-feeds.ts`) |
 | `LocationProvider` | `FakeLocation`, `SimRider` | `SimRider` walks, boards, rides with noise and dropouts, gets off |
 | `ReminderRuntime` | `SimReminderRuntime` | uses the TypeScript reference matcher, checked against the C matcher by the same replay fixtures |
 | `TPBusRenderer` | `FakeRenderer` (exists, `tests/fixtures/renderer/fake-renderer.ts`) | moves to `sim/` so the kernel and dev builds can use it |
 | `Haptics`, `Log` | `RecordingHaptics`, `MemoryLog` | `Log` is the local console (`tlog`, `timed`); it is not observability and sends nothing |
-| `Analytics`, `Observability` (#428) | `RecordingAnalytics`, `RecordingObservability` (sinks over `createAnalytics` and `createObservability`) | the kernel asserts each catalog event once per transition, including across restore, resume and remount. Everything else in `sim/`, `?fixture`, `?replay=` and perf scenarios uses the no-op ports, so nothing leaves the device |
+| `Analytics`, `Observability` | `RecordingAnalytics`, `RecordingObservability` (sinks over `createAnalytics` and `createObservability`) | the kernel asserts each catalog event once per transition, including across restore, resume and remount. Everything else in `sim/`, `?fixture`, `?replay=` and perf scenarios uses the no-op ports, so nothing leaves the device |
 
 ### L3: the headless app kernel
 
@@ -67,19 +67,19 @@ const k = await createKernel({ session: 'tests/fixtures/sessions/xinyi-am-peak.t
 k.router.push(stopFrame(k.catalog, 'tpe:…'));            // or k.actions.openStop(…)
 k.clock.advance(65_000);
 expect(k.stop.model.get().cards[0].label).toBe('3 分');
-expect(k.host.sent().filter(t => t.replace.context)).toHaveLength(1);   // #270 acceptance, at L3
+expect(k.host.sent().filter(t => t.replace.context)).toHaveLength(1);   // the earlier acceptance check, at L3
 k.presence.goOffline(); k.clock.advance(120_000);
 expect(k.stop.model.get().refresh).toMatchObject({ kind: 'failed', retryInS: expect.any(Number) });
 ```
 
 This level covers what today needs a browser, but deterministically and in milliseconds:
 - navigation journeys (#43/#52: Stop → Route → Stop → Back → Back, with restored frames);
-- teardown ordering (#112, #33/#152);
-- cadence and freshness (#283, #263, #264);
-- next-bus picks and A2 (#308);
+- teardown ordering (#112, #33);
+- cadence and freshness;
+- next-bus picks and A2;
 - the full Active Journey ([active-journey.md](active-journey.md#simulation-start--alert-headless)).
 
-Most of the #136–#140 coverage gaps can be closed here instead of in long DOM flows, as those issues recommend.
+Most of the removed-flow coverage gaps can be closed here instead of in long DOM flows, as those issues recommend.
 
 **What exists (step 4.8).** `src/app/kernel.ts`: `createKernel({ fixtures })` (tests read the `?fixture` files with `tests/support/kernel.ts`) or `createKernel({ session })` (a recorded session replayed by `ReplayFeeds` on the kernel's clock, which starts at the session's start; the index is built from the session's static download on the live data path, as `?replay=` runs) composes, on one `VirtualClock` with `FakePresence`, `FakeHttp`, `MemoryKv` and `MemoryLog`: the data core in process (`InProcessWorker` behind the page's `DataClient`, restartable through a `WorkerHost`), `StaticCatalog` and the adoption gate, `ArrivalsService` over data/poller's loop, the router, the stop's and the route's arrivals sessions (`features/stop/arrivals`, `features/route/arrivals`) and the connection handling (`src/app/connectivity.ts`), all the page's own code. Its screens are the headless half of main.ts's `apply*Frame`: each mounts its frame, starts its session and releases it on unmount, with the same redirects (a stop or route the index lacks goes to the free map). `k.actions` (`openStop`, `openRoute`, `back`, `close`, `refreshStop`) make the router calls main.ts makes; `k.stop()` is what the stop sheet renders (`presentLocation` and the ↻ status line), `k.route()` the mounted route frame, `k.demand()` the demand reducer's answer. The first scenarios: `tests/kernel-stop.test.ts` (stop open, cadence, ↻, Stop B never painted with A's arrivals, Back), `tests/kernel-refresh.test.ts` (a failing first fetch and its countdown, a failure after a result, offline and back, the catalog failing until Retry) `tests/kernel-route-back.test.ts` (Stop → Route → Stop → Back → Back → Back, a route from the map, route to route, Close, a route gone from the index) and `tests/kernel-replay.test.ts` (a session's downloads, its recorded failure and the recovery, at the stop). The fleet is `services/fleet` (`k.fleet`) over fake GPS: a session's `gps` feed, or the fixture containers' files served by `FakeHttp` at `kernelBusUrl(city, feed)` (empty batches unless a test serves buses), polled by data/busfeeds' `BusFeedPoller` on the virtual clock, with the build's predictor (`@tpbus/predictor`, production or reference) and no models, so scenarios assert what is polled, attached and handed on, never a predicted position. Each screen applies the demand reducer's fleet demand where main.ts's `startBuses` does; `k.actions.setShowBuses` is the ⋯ menu's switch and `k.actions.setJourneyCity` the ride reminder's city for the journey's GPS; `k.buses` records the layer's attaches, the batches, feed failures and the models asked for. `tests/kernel-fleet.test.ts` covers the demand per screen (map, stop, route), a failing GPS feed, the journey's GPS shared with a map poller or its own as the pollers change, and a session's GPS. Not in the kernel yet: the A2 stop events (`fleet.wantStopEvents` follows the route's next-bus pick; the feeds are wired), the route's entry priming (`fleet.prime`, with the card motion), the geo bundles, the presenter and host over `FakeRenderer` (Phase 3), going offline in a replay (offline fails only the fixture files' requests), and `bootstrap.ts` itself (6.4): the kernel composes these pieces directly until the app root does.
 
@@ -107,8 +107,8 @@ A replayable record of what the app received:
 **Sources of sessions:**
 - **Cut from the observatory archive** by extending `scripts/make-route-replay-fixture.py`, which already cuts `{gps, a2, eta}` for one route.
 - **Recorded from a dev build:** `platform/` wraps the live `TransitFeeds` and appends to an in-memory session, downloadable from the Debug tab.
-- **Synthetic:** `SyntheticFeeds` with `core/synthetic-fleet.ts` plans, for perf and the ≥ 12k-side scale fixture (#271).
-- **Prediction contract conformance** (#543): `tests/contracts/prediction-conformance.ts` (`describePredictorConformance`) runs on a synthetic route for every predictor (`tests/prediction-conformance.test.ts`: the public reference and the production one without models). `TPBUS_PREDICTOR=reference` runs the app and the browser flows on the reference (P.9 records which flows pass there).
+- **Synthetic:** `SyntheticFeeds` with `core/synthetic-fleet.ts` plans, for perf and the ≥ 12k-side scale fixture.
+- **Prediction contract conformance**: `tests/contracts/prediction-conformance.ts` (`describePredictorConformance`) runs on a synthetic route for every predictor (`tests/prediction-conformance.test.ts`: the public reference and the production one without models). `TPBUS_PREDICTOR=reference` runs the app and the browser flows on the reference (P.9 records which flows pass there).
 
 **Replay.** `ReplayFeeds` answers each `fetch()` with the latest snapshot at or before `clock.now()`. The app still polls on its own cadence, so cadence bugs show up in a replay instead of being masked by a push-based player.
 
@@ -122,32 +122,32 @@ Step 4.7 landed this ([migration plan](migration-plan.md#phase-4-data-core-and-s
 
 ### L4: e2e on a stable surface
 
-- **Flows assert on `diagnostics`** ([app-shell.md](app-shell.md#diagnostics-surface-replaces-windowtpbus)): `scene()` for what the map was asked to show, `nav()`, `stop()`, `route()`, `journey()` for app state, `actions` to drive it. Flows survive DOM moves (the #136–#140 failure mode), and work on every backend that exposes `scene()`.
-- **Timing comes from the session's `VirtualClock`** (`?replay=…&speed=manual`, stepped from the flow) instead of real waits. This removes the class of flake behind #224, #320 and #326.
-- **Flows assert semantics, not pixels** (D3). The renderer-neutral hook `window.__tpbus.view` already carries the map half (#391). Only genuinely visual or GL JS-specific checks keep backend access, through `view.gl` and marked as such. The GL-mechanics flows (`bus-canvas-sync`, `bus-sources-idle`, `style-rebuild`, `empty-overlay-sources`, `camera-settle`, `launch-grid`, `marker-subpixel`) have approved dispositions in #241 (2026-12-04): `bus-canvas-sync`, `bus-sources-idle` and `marker-subpixel` (unless `GlJsRenderer` keeps DOM labels) retire, with their behavioural and performance guarantees kept as `GlJsRenderer` checks; the rest are ported, as `e2e/run.mjs` records.
+- **Flows assert on `diagnostics`** ([app-shell.md](app-shell.md#diagnostics-surface-replaces-windowtpbus)): `scene()` for what the map was asked to show, `nav()`, `stop()`, `route()`, `journey()` for app state, `actions` to drive it. Flows survive DOM moves (the removed-flow failure mode), and work on every backend that exposes `scene()`.
+- **Timing comes from the session's `VirtualClock`** (`?replay=…&speed=manual`, stepped from the flow) instead of real waits. This removes the class of flake behind several earlier reports.
+- **Flows assert semantics, not pixels** (D3). The renderer-neutral hook `window.__tpbus.view` already carries the map half. Only genuinely visual or GL JS-specific checks keep backend access, through `view.gl` and marked as such. The GL-mechanics flows (`bus-canvas-sync`, `bus-sources-idle`, `style-rebuild`, `empty-overlay-sources`, `camera-settle`, `launch-grid`, `marker-subpixel`) have approved dispositions in the GL JS retirement (2026-12-04): `bus-canvas-sync`, `bus-sources-idle` and `marker-subpixel` (unless `GlJsRenderer` keeps DOM labels) retire, with their behavioural and performance guarantees kept as `GlJsRenderer` checks; the rest are ported, as `e2e/run.mjs` records.
 
 ### Native parity
 
-- **A wire fixture corpus** (`tests/fixtures/renderer/wire/`): valid and invalid transactions with expected results, read by the TypeScript conformance suite, the Swift `RendererCoreTests` and the Kotlin tests. It joins the existing shared `motion-golden.json`. *Since `e4b6ccf` (#392):* `tests/fixtures/renderer/wire/{ios,android}.json` hold value snapshots generated by `tests/renderer-wire-fixtures.test.ts`, and `tests/fixtures/renderer/wire-contract/` holds the exact payloads `NativeRendererClient` sends, including `reject-*` cases, read by Swift `WireContractTests`/`WireFixtureTests` and Kotlin `RendererWireContractTest`/`RendererWireFixtureTest`.
+- **A wire fixture corpus** (`tests/fixtures/renderer/wire/`): valid and invalid transactions with expected results, read by the TypeScript conformance suite, the Swift `RendererCoreTests` and the Kotlin tests. It joins the existing shared `motion-golden.json`. *Since `e4b6ccf`:* `tests/fixtures/renderer/wire/{ios,android}.json` hold value snapshots generated by `tests/renderer-wire-fixtures.test.ts`, and `tests/fixtures/renderer/wire-contract/` holds the exact payloads `NativeRendererClient` sends, including `reject-*` cases, read by Swift `WireContractTests`/`WireFixtureTests` and Kotlin `RendererWireContractTest`/`RendererWireFixtureTest`.
 - **A generated `tokens.json`** for the palette, route colours, lane tuning and stale ages.
 - **An optional presubmit step** runs `swift test` (in `native/BusOverlay`) and the Gradle unit tests when the toolchain is present, and reports *skipped*, never *passed*, when it is not (AGENTS.md: say when part of presubmit could not run). *In place since `e4b6ccf`:* `swift (BusOverlay)`, `swift (app tests)` and `android unit tests` (on CI, a missing Android toolchain fails the step instead).
 - **Shared ride fixtures.** `ride-reminder-replays.json` already checks the TypeScript and C matchers against each other. The journey kernel scenario reuses it so the simulator and the device agree.
 
-## Acceptance fixtures from #333, #367 and #374
+## Acceptance fixtures
 
 These are the concrete scenarios the issues ask the refactor to pass. Each runs headless (L2 or L3) and, where it has UI, as a browser flow on the same data.
 
 | Fixture | Asserts | From | Exists |
 | --- | --- | --- | --- |
-| **Reminder alert sequence** (`tests/fixtures/ride-reminder-sequence.json`) | Start, the stop sequence, End, Undo, one alert, nothing after it; headless and under the real UI | #390, #367 | yes (#431) |
-| **Follow is not a journey** | Following or tapping a bus creates no journey, no boarding and no rider evidence (D1) | #367, #375 | no |
-| **Two candidate routes** | A destination served by two routes tracks both, with one shared subscription per stop; committing to one retires the other; a missed bus falls back to the next candidate (D9) | #367 | no |
-| **Embedded arrival board** | An arrival board created inside another feature's view, and a second read-only projection, attach and detach without changing the journey or navigation (D8) | #367 | no |
-| **Stale bus, corroborated** | Bus GPS past its display age counts only when an independent source agrees; with no aboard evidence the estimate is `none`; a walking rider is never snapped to a bus (D2) | #375 | no |
-| **Location consumers** | Two consumers with different needs share one watch; one leaving relaxes it; background and resume; a problem rejects promptly | #375, #389 | yes for the tracker (#419) and Android leases (#427) |
-| **Third provider** (synthetic Taoyuan) | Registration without consumer changes; a route number that collides across sources; a shared stop keeping one boarding side; a source outage that leaves the others healthy; cache migration | #374, #333 | the two-city golden test exists (#408); the third source does not |
-| **Cross-region pack** | A route crossing two regional packs, one not loaded: its stops in the loaded pack resolve, the rest show "not loaded", never "no service"; a day-stable version holds through interactions (D5, D10) | #374, #270 | no |
-| **Old binary, new OTA** | An OTA that needs a newer native version is held back; the last compatible bundle runs; the update banner shows; rollback and upgrade work (D6) | #426 | partly. The hold-back and the banner: yes (`tests/ota.test.ts`, `tests/dev-ota.test.ts`, the `ota-hold-back` browser flow on Android, and native-e2e `ota-rejected`, which also keeps the running version across a restart). The upgrade (the store binary clears the note): unit tests and the flow. Not covered: that the last compatible bundle keeps running in the browser flow (its stand-in stages nothing), and rollback of a bundle that fails to start (the updater's own, not replayed) |
+| **Reminder alert sequence** (`tests/fixtures/ride-reminder-sequence.json`) | Start, the stop sequence, End, Undo, one alert, nothing after it; headless and under the real UI | reminder alert path, headless journeys | yes |
+| **Follow is not a journey** | Following or tapping a bus creates no journey, no boarding and no rider evidence (D1) | headless journeys, location owner | no |
+| **Two candidate routes** | A destination served by two routes tracks both, with one shared subscription per stop; committing to one retires the other; a missed bus falls back to the next candidate (D9) | headless journeys | no |
+| **Embedded arrival board** | An arrival board created inside another feature's view, and a second read-only projection, attach and detach without changing the journey or navigation (D8) | headless journeys | no |
+| **Stale bus, corroborated** | Bus GPS past its display age counts only when an independent source agrees; with no aboard evidence the estimate is `none`; a walking rider is never snapped to a bus (D2) | location owner | no |
+| **Location consumers** | Two consumers with different needs share one watch; one leaving relaxes it; background and resume; a problem rejects promptly | location owner, location adapters | yes for the tracker and Android leases |
+| **Third provider** (synthetic Taoyuan) | Registration without consumer changes; a route number that collides across sources; a shared stop keeping one boarding side; a source outage that leaves the others healthy; cache migration | providers, modularization | the two-city golden test exists; the third source does not |
+| **Cross-region pack** | A route crossing two regional packs, one not loaded: its stops in the loaded pack resolve, the rest show "not loaded", never "no service"; a day-stable version holds through interactions (D5, D10) | providers, dataset refresh | no |
+| **Old binary, new OTA** | An OTA that needs a newer native version is held back; the last compatible bundle runs; the update banner shows; rollback and upgrade work (D6) | update gate | partly. The hold-back and the banner: yes (`tests/ota.test.ts`, `tests/dev-ota.test.ts`, the `ota-hold-back` browser flow on Android, and native-e2e `ota-rejected`, which also keeps the running version across a restart). The upgrade (the store binary clears the note): unit tests and the flow. Not covered: that the last compatible bundle keeps running in the browser flow (its stand-in stages nothing), and rollback of a bundle that fails to start (the updater's own, not replayed) |
 
 ## Definition of done for an extracted module
 

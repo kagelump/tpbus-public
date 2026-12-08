@@ -540,7 +540,7 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
             let (title, body) = (text.title, text.body)
             let final = RideLiveActivityContent.alerted(destination: destination, qualified: !next, locationOnly: proximity)
             session.status["alert"] = next ? "next" : "qualified"
-            // One alert (#343): the Live Activity alerts when it can (the app is in the background and the rider kept the activity);
+            // One alert: the Live Activity alerts when it can (the app is in the background and the rider kept the activity);
             // otherwise, or when the debug variant asks for it, a Time Sensitive notification does.
             let viaActivity = RideReminderPolicy.alertViaLiveActivity(alertVia: session.config["alertVia"] as? String,
                                                                       appActive: UIApplication.shared.applicationState == .active)

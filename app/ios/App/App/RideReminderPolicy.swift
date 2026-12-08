@@ -1,4 +1,4 @@
-// The get-off reminder's decisions on iOS, as pure functions (#390): which requests conflict with the session on hand, what a matcher
+// The get-off reminder's decisions on iOS, as pure functions: which requests conflict with the session on hand, what a matcher
 // result does to the status, how finely location is sampled, when and how the alert goes out, and how a session ends. RideReminderRuntime
 // (RideReminder.swift) applies them; tests/native/RideReminderPolicyTests.swift tests them without a device. What a relaunch does with a
 // saved ride is RideResume.swift.

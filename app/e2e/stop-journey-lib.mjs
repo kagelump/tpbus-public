@@ -1,7 +1,7 @@
-// Shared setup for the stop-view journeys (#385): the #52 Back/Close flows (stop-route-back, back-vs-close, back-restore, route-entry-exit; restored from the removed
-// issue43-route-mode for #136) and stop-bus-feed-recovery.
+// Shared setup for the stop-view journeys: the #52 Back/Close flows (stop-route-back, back-vs-close, back-restore, route-entry-exit; restored from the removed
+// issue43-route-mode) and stop-bus-feed-recovery.
 // Everything here reads window.__tpbus app state (navigation frames, screen, sheet detent) and the DOM, never the map renderer,
-// so the flows stay valid when AppMap is replaced (#241, #391).
+// so the flows stay valid when AppMap is replaced.
 import { gzipSync } from 'node:zlib';
 import { chromium } from 'playwright-core';
 

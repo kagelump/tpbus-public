@@ -1,4 +1,4 @@
-// Per-channel apply for the renderer's map sources (#273): a source is written only when the inputs its features are built from changed.
+// Per-channel apply for the renderer's map sources: a source is written only when the inputs its features are built from changed.
 // A map source write re-tiles the whole source, so rewriting unchanged or empty sources on every context change (a side switch rewrote
 // all eight highlight sources, five of them empty) is work the selection does not need. `SourceInputs` remembers each source's last
 // inputs; `HighlightSplit` routes each highlight to the source its features go to, as NativeRendererController builds them.

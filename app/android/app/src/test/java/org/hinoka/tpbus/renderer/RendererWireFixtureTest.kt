@@ -9,7 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The shared wire fixtures (#392): what NativeRendererClient sends, as recorded by app/tests/renderer-wire-fixtures.test.ts, read through
+ * The shared wire fixtures: what NativeRendererClient sends, as recorded by app/tests/renderer-wire-fixtures.test.ts, read through
  * the same RendererWire readers the plugin and controller use. A payload change this reader does not understand fails here.
  */
 class RendererWireFixtureTest {

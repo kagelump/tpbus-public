@@ -79,7 +79,7 @@ struct RideLiveActivityContentTests {
         let decoded = try JSONDecoder().decode(RideLiveActivityContent.self, from: data)
         precondition(decoded == tracking.state)
 
-        // The journey line (#343): the bus between stops from road distances, the same rule as src/core/journey.ts.
+        // The journey line: the bus between stops from road distances, the same rule as src/core/journey.ts.
         let distances: [Double?] = [0, 600, 1000, 1500]
         precondition(RideLiveActivityContent.busFraction(lastPassed: 1, next: 2, destination: 3, remainingDistance: 700, distances: distances) == 0.5)
         precondition(RideLiveActivityContent.busFraction(lastPassed: 1, next: 2, destination: 3, remainingDistance: 900, distances: distances) == 0)

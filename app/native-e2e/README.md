@@ -1,4 +1,4 @@
-# Native regression gate (#444)
+# Native regression gate
 
 The installed Capacitor app on an **iOS Simulator** and an **Android emulator**, driven through its accessibility tree by
 [Maestro](https://maestro.dev), on the bundled fixture data, and for the dataset and OTA flows on a local replay server. It complements the browser flows in `app/e2e/` (GL JS in Chromium) and the
@@ -6,7 +6,7 @@ host-side Swift/Kotlin unit tests: this is the only automated check of the real 
 location and reminder plugins, OS permission prompts and the app lifecycle.
 
 It is not a substitute for hardware: real GPS and compass, lock-screen alert delivery, battery, thermal and frame timing stay with
-#235, #255, #266, #276 and #220.
+the physical-device validation work.
 
 ## Run it
 
@@ -17,7 +17,7 @@ npm run native-e2e -- --platform ios --flows launch     # one platform, some flo
 npm run native-e2e -- --skip-build                      # reuse the last test builds in native-e2e/out/build
 npm run native-e2e -- --build-only                      # only build the test apps (CI builds before it boots the emulator)
 npm run native-e2e -- --list                            # the flows, what each covers, where each runs
-npm run native-e2e -- --platform android-native         # Android with the native renderer (#242), built with VITE_ANDROID_NATIVE_RENDERER=1
+npm run native-e2e -- --platform android-native         # Android with the native renderer, built with VITE_ANDROID_NATIVE_RENDERER=1
 npm run native-e2e -- --flows dataset-refresh --rerecord # download the replay flows' recorded feeds again
 ```
 
@@ -26,7 +26,7 @@ On GitHub, `ios-sim` and `android-emu` run by hand (Actions, or `gh api -X POST 
 `builds` (`fixture`, `replay` or `both`: a flow runs only in its own build).
 
 `--platform` takes targets: `ios` (native renderer), `android` (GL JS, as shipped), `android-native` (the native renderer, switched on
-at build time until #242 ships it), or `all` (`ios,android`: the shipped pair). Run `android-native` alongside `android` for any change
+at build time until it ships), or `all` (`ios,android`: the shipped pair). Run `android-native` alongside `android` for any change
 to the renderer, the bridge or the map's lifecycle, so both Android backends stay covered until GL JS is retired. Flows get
 `${PLATFORM}` (ios or android) and `${RENDERER}` (native or gl) to branch on.
 
@@ -70,7 +70,7 @@ permissions and the simulated position, and starts the app log. Maestro's `launc
 Positions are simulated (`simctl location`, `adb emu geo fix`, Maestro's `setLocation` and `travel`); the fixture data covers Xinyi &
 Dunhua, so flows start there. No fixed sleeps: steps wait for what they need with timeouts.
 
-**The replay build** (the dataset and OTA flows, #270 and #426). Fixture data bypasses both the static dataset download and the OTA
+**The replay build** (the dataset and OTA flows). Fixture data bypasses both the static dataset download and the OTA
 check, so these flows run a second test build: `VITE_NATIVE_E2E=1` plus `VITE_NATIVE_E2E_REPLAY=http://127.0.0.1:47380` and
 `VITE_NATIVE_E2E_OTA_KEY`. `src/config.ts` then points the bus-data blob host and the OTA host at the runner's replay server
 (`lib/replay.mjs`) and trusts that key instead of the release key; the app takes its ordinary live data path (bundled seed, refresh,
@@ -134,12 +134,12 @@ they took longer than a flow's own steps. A map that never draws still fails the
 | `reminder`            | native reminder from the route list, a simulated ride, the native alert, Dismiss                                                                                      | ✓                                                   | ✓ and the posted notification               | ✓ and the posted notification              |
 | `reminder-restart`    | the app process restarted with the reminder on                                                                                                                        | ✓ journey restored, End works                       | ✓ "Tracking stopped" (see below)            | ✓ "Tracking stopped"                       |
 | `background-resume`   | background and resume with a stop, then a route open                                                                                                                  | ✓                                                   | ✓                                           | ✓                                          |
-| `menus`               | map colours (style rebuild; the map must change colour), language to Chinese and back, About with the version                                                         | ✓ (recoloured in place, #446)                       | ✓                                           | ✓                                          |
-| `webview-reset`       | reminder on, the WebView's process killed (as under memory pressure): page back, map drawn, journey reattached, alert still comes                                     | ✓                                                   | ✓ (activity recreated, #450)                | ✓                                          |
+| `menus`               | map colours (style rebuild; the map must change colour), language to Chinese and back, About with the version                                                         | ✓ (recoloured in place)                       | ✓                                           | ✓                                          |
+| `webview-reset`       | reminder on, the WebView's process killed (as under memory pressure): page back, map drawn, journey reattached, alert still comes                                     | ✓                                                   | ✓ (activity recreated)                | ✓                                          |
 | `offline-restart`     | warm restart in airplane mode                                                                                                                                         | unsupported: the Simulator shares the Mac's network | ✓                                           | ✓                                          |
 | `dataset-refresh`     | replay build: cold launch on the bundled (stale) dataset, refreshed from the host; the newer dataset kept across a restart with the host down                         | ✓                                                   | ✓                                           | ✓                                          |
 | `dataset-recover`     | replay build: a corrupt download keeps the last good (bundled) dataset in use; the next attempt (1–4 min later) takes the newer one                                   | ✓                                                   | ✓                                           | ✓                                          |
-| `dataset-interrupted` | replay build: a download cut off mid-file keeps the last good dataset, and the home sheet says the stop data could not be updated (#453)                              | ✓                                                   | ✓                                           | ✓                                          |
+| `dataset-interrupted` | replay build: a download cut off mid-file keeps the last good dataset, and the home sheet says the stop data could not be updated                              | ✓                                                   | ✓                                           | ✓                                          |
 | `ota-rejected`        | replay build: a newer OTA bundle that needs a newer native binary is never downloaded, the version is kept; the app-update note, Later                                | ✓                                                   | ✓                                           | ✓                                          |
 | `ota-applied`         | replay build: a newer OTA bundle is downloaded, runs after a restart, and still running after one past the 30 s `appReadyTimeout` (not rolled back)                   | ✓                                                   | ✓                                           | ✓                                          |
 
@@ -174,23 +174,23 @@ the flow asserts the honest outcome ("Tracking stopped", Dismiss). A process the
 
 **Findings from building this gate** (left for their own issues):
 
-- #446 (fixed): on iOS, Map colours did not change the native map; the page now sends the theme's colours and the renderer sets them on its style.
-- #450 (fixed): on Android a WebView renderer crash took the whole app down. Capacitor's `Bridge.Builder` replaced the listener list a
+- Fixed: on iOS, Map colours did not change the native map; the page now sends the theme's colours and the renderer sets them on its style.
+- Fixed: on Android a WebView renderer crash took the whole app down. Capacitor's `Bridge.Builder` replaced the listener list a
   plugin added from `load()`, so `onRenderProcessGone` reached no handler; the renderer plugin now adds its listener after the bridge is
   built, destroys the crashed WebView and recreates the activity. On iOS the page reloads and reattaches to the journey.
-- #449 (fixed in the markup): on Android's WebView a button with `aria-pressed` (the boarding-side buttons, the route list's bell) or the
+- Fixed in the markup: on Android's WebView a button with `aria-pressed` (the boarding-side buttons, the route list's bell) or the
   ⋯ menu button lost its `aria-label` in the accessibility tree (UIAutomator saw an unnamed ToggleButton). The name is now visually hidden
   text in the button, which Android keeps, and the flows select all three by name on both platforms. Whether TalkBack reads them as
   expected still needs a check on a device.
-- On `android-native`, stops are drawn as small dots, not the bus pictograms iOS and GL JS draw (noted on #242).
-- On the iOS 26.3 Simulator, the ⋯, ◎ and ✕ button glyphs drew as the missing-glyph box (#451): they are SVG icons now (`src/ui/icons.ts`).
+- On `android-native`, stops are drawn as small dots, not the bus pictograms iOS and GL JS draw.
+- On the iOS 26.3 Simulator, the ⋯, ◎ and ✕ button glyphs drew as the missing-glyph box: they are SVG icons now (`src/ui/icons.ts`).
 - The iOS app log (`app.log`) is the unified log: native lines, not the WebView console, which Capacitor prints to stdout. On the CI
   simulator its `log stream` once went silent about a second in, for every flow of a run (#85); the runner restarts a stream that ends
   or writes nothing for 30 s, and notes each restart in the log.
 
 Not covered here, and where it is covered instead:
 
-- **Notification delivery on the lock screen, Live Activity, real background location over minutes:** real device (#255, #276).
+- **Notification delivery on the lock screen, Live Activity, real background location over minutes:** real device.
 - **Live ETAs and bus GPS:** the fixture build simulates them and the replay build does not serve them.
 - **Following a bus (the follow camera):** it needs a next bus on the route, from bus GPS that agrees with the ETAs. The fixture build
   reads the live bus GPS (only `?fixture` in a browser has the bundled empty feeds), so whether a bus is there depends on the time of

@@ -1,5 +1,5 @@
-// Counts the renderer's writes to its map sources: how often each source was replaced, and how many features its last write held (#271).
-// A source write makes MapLibre re-tile the whole source, so these counts show what an interaction rebuilt: #273 asks that a selection
+// Counts the renderer's writes to its map sources: how often each source was replaced, and how many features its last write held.
+// A source write makes MapLibre re-tile the whole source, so these counts show what an interaction rebuilt: the iOS renderer work asks that a selection
 // leaves the catalog stops, the labels and unrelated routes and highlights alone. Diagnostics report the totals since the last reset
 // (`transitSourceWrites`, as Android's TransitSourceWrites does), and InteractionProbe the writes inside one interaction window.
 public struct SourceWrites: Equatable {
