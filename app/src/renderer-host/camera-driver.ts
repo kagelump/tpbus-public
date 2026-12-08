@@ -5,12 +5,13 @@
 import type { CameraAxes, CameraOutcome, FitConstraints, FitTarget, Insets } from '../renderer-api';
 import type { Camera, SceneFrame } from '../core/scene';
 import type { ScenePresenter } from './scene-presenter';
+import { TILTED_PITCH_DEG } from '../core/fit';
 
 export function toCamera(axes: CameraAxes): Camera {
   return {
     center: [axes.center[0], axes.center[1]],
     zoom: axes.zoom,
-    pitch: axes.tilt === 'tilted' ? 52 : 0,
+    pitch: axes.tilt === 'tilted' ? TILTED_PITCH_DEG : 0,
     bearing: axes.bearingDeg,
   };
 }

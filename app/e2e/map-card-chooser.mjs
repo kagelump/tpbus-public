@@ -51,6 +51,10 @@ try {
         // a frame drawn at the new camera first: right after a jump the map may still report itself loaded and still
         return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
           .then(() => v.whenIdle(10000))
+          .then(() => {
+            // whenIdle resolves silently on its cap: tapping before the stops are placed would fail as "chooser never opened"
+            if (!v.loaded() || v.moving()) throw new Error('the map did not go idle within the 10 s cap');
+          })
           .then(() => v.project(v.camera().center));
       }, pair);
       await page.waitForTimeout(700);

@@ -25,6 +25,7 @@ import {
   type VehicleTrack,
 } from '../../../src/renderer-api';
 import { BASE_EPOCH_MS } from './scenes';
+import { fitCamera } from '../../../src/renderers/camera-fit';
 
 function pathGeometryEqual(a: MotionPath, b: MotionPath): boolean {
   if (a.points.length !== b.points.length || a.cumulativeMetres.length !== b.cumulativeMetres.length) return false;
@@ -138,12 +139,24 @@ export class FakeRenderer implements TPBusRenderer, RendererDiagnostics {
         ...(initCheck.missingPaths ? { missingPaths: initCheck.missingPaths } : {}),
         recoverable: initCheck.reason === 'missingPath',
       });
-      return { closeUpVehicleQuads: false, tiltLevels: ['flat' as const], persistentOfflineBasemap: false, stopCatalog: false, routeShapes: false };
+      return {
+        closeUpVehicleQuads: false,
+        tiltLevels: ['flat' as const],
+        persistentOfflineBasemap: false,
+        stopCatalog: false,
+        routeShapes: false,
+      };
     }
     this.commitPaths(initCheck.stagedPaths, config.initialScene.fleet.tracks);
     this.scene = config.initialScene;
     this.emit({ kind: 'status', status: this.status });
-    return { closeUpVehicleQuads: false, tiltLevels: ['flat' as const, 'tilted' as const], persistentOfflineBasemap: false, stopCatalog: false, routeShapes: false };
+    return {
+      closeUpVehicleQuads: false,
+      tiltLevels: ['flat' as const, 'tilted' as const],
+      persistentOfflineBasemap: false,
+      stopCatalog: false,
+      routeShapes: false,
+    };
   }
 
   update(transaction: SceneTransaction) {
@@ -254,7 +267,7 @@ export class FakeRenderer implements TPBusRenderer, RendererDiagnostics {
     this.camera = {
       ...this.camera,
       ...nextAxes,
-      center: nextAxes.center ? ([...nextAxes.center] as [number, number]) : [...this.camera.center] as [number, number],
+      center: nextAxes.center ? ([...nextAxes.center] as [number, number]) : ([...this.camera.center] as [number, number]),
     };
     this.basemapFrames++;
     const endCheckpoint = this.checkpoint(this.scene.contextEpoch);
@@ -481,8 +494,7 @@ export class FakeRenderer implements TPBusRenderer, RendererDiagnostics {
     incomingPaths: readonly MotionPath[] | undefined,
     tracks: readonly VehicleTrack[],
   ):
-    | { ok: true; stagedPaths: Map<string, MotionPath> }
-    | { ok: false; reason: 'invalidPayload' | 'missingPath'; missingPaths?: PathRef[] } {
+    { ok: true; stagedPaths: Map<string, MotionPath> } | { ok: false; reason: 'invalidPayload' | 'missingPath'; missingPaths?: PathRef[] } {
     const staged = new Map(this.paths);
     for (const path of incomingPaths ?? []) {
       if (!validatePath(path) || path.ref.generation !== generation) {
@@ -558,25 +570,17 @@ export class FakeRenderer implements TPBusRenderer, RendererDiagnostics {
         tilt: lowPower ? 'flat' : (a.tilt ?? this.camera.tilt),
       };
     } else {
-      const { targets, constraints } = command.target;
-      const reqPoints = targets.filter(t => t.priority === 'required').flatMap(t => t.points);
-      const pts = reqPoints.length ? reqPoints : targets.flatMap(t => t.points);
-      if (pts.length > 0 && constraints.mutableAxes.includes('center')) {
-        const lon = pts.reduce((s, p) => s + p[0], 0) / pts.length;
-        const lat = pts.reduce((s, p) => s + p[1], 0) / pts.length;
-        this.camera.center = [lon, lat];
-      }
-      if (constraints.mutableAxes.includes('zoom')) {
-        const pref = constraints.preferredZoom ?? this.camera.zoom;
-        const floor = constraints.maxAutoZoomOut !== undefined ? Math.max(constraints.zoomRange.min, pref - constraints.maxAutoZoomOut) : constraints.zoomRange.min;
-        this.camera.zoom = Math.max(floor, Math.min(constraints.zoomRange.max, pref));
-      }
-      if (constraints.mutableAxes.includes('bearing') && constraints.bearingDeg !== undefined) {
-        this.camera.bearingDeg = constraints.bearingDeg;
-      }
-      if (constraints.mutableAxes.includes('tilt') && constraints.tilt !== undefined) {
-        this.camera.tilt = lowPower ? 'flat' : constraints.tilt;
-      }
+      // The same fit as the GL JS backend (Contract §4): fit all targets, shed the preferred ones below the floor.
+      const vp = this.scene?.viewport;
+      const { widthPt, heightPt } = vp ?? { widthPt: 375, heightPt: 812 };
+      const insets = command.framingInsets ?? vp?.framingInsets ?? { top: 0, right: 0, bottom: 0, left: 0 };
+      this.camera = fitCamera(
+        command.target.targets,
+        command.target.constraints,
+        this.camera,
+        { widthPt, heightPt, insets },
+        { forceFlat: lowPower },
+      );
     }
     this.basemapFrames++;
   }

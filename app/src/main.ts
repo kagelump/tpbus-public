@@ -108,7 +108,8 @@ import { SearchController } from './ui/search-controller';
 import { installationIdentity } from './adapters/installation-identity';
 import { createMeasurement } from './app/measurement';
 import { createPostHogSearchQa } from './app/posthog-search-qa';
-import { createDiagnostics, installDiagnostics, type SignalFeatureDiag } from './app/diagnostics';
+import { createDiagnostics, installDiagnostics } from './app/diagnostics';
+import { glDiagnosticReads } from './app/gl-diagnostics';
 import { RouteKeypad } from './ui/route-keypad-controller';
 import {
   buildRouteKeyCatalog,
@@ -4957,29 +4958,11 @@ if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1')
       lang: () => uiLang(),
       // The web map's own objects, read in place (AppMap's MapAdapter, its StopLayer and SignalLayer; private fields read at runtime): 3.7
       // moves these to the GL JS backend's diagnostics. A native host has none of them.
-      cameraAnimating: () => !!(adapter as { appCamera?: { moving?: boolean } }).appCamera?.moving,
-      scenePaint: () => {
-        const a = adapter as unknown as {
-          map?: unknown;
-          last?: { stylized: number; labels: number };
-          stops?: { markersV?: number } | null;
-          buildingLayer?: string;
-          labelLayers?: string[];
-        };
-        if (rendererHost || !a.map || !a.last || !a.stops || a.buildingLayer === undefined || !a.labelLayers) return null;
-        return {
-          stylized: a.last.stylized,
-          labels: a.last.labels,
-          markers: a.stops.markersV ?? -1,
-          buildingLayer: a.buildingLayer,
-          labelLayers: a.labelLayers.slice(),
-        };
-      },
+      ...glDiagnosticReads(
+        () => adapter,
+        () => !!rendererHost,
+      ),
       otaChecked: () => otaChecked,
-      signalFeatures: () => {
-        const s = adapter.signals as unknown as { dirLive?: (t: number) => { features: SignalFeatureDiag[] }; now(): number } | null;
-        return s?.dirLive ? s.dirLive(s.now()).features.map(f => ({ k: f.k, id: f.id })) : null;
-      },
       openStop: (placeId, locId) => selectPlace(placeId, locId),
       openRoute: (routeId, direction) => void routeScreen.open(routeId, direction),
       back: goBack,
