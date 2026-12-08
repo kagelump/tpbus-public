@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { gzipSync } from 'node:zlib';
 import { anySignal, fetchJsonGz, fetchJsonGzTimed } from '../src/data/gunzip';
+import { withoutAbortSignalTimeout } from './support/no-abort-timeout';
 
 const body = (bytes: Uint8Array<ArrayBuffer> | string, status = 200) => new Response(bytes, { status });
 function stubFetch(impl: (url: string, init?: RequestInit) => Promise<Response>) {
@@ -154,5 +155,17 @@ describe('anySignal', () => {
     } finally {
       (AbortSignal as { any?: unknown }).any = original;
     }
+  });
+});
+
+describe('a WebView without AbortSignal.timeout', () => {
+  withoutAbortSignalTimeout();
+  it('fetches as usual, and a stalled download still rejects once its time is up', async () => {
+    stubFetch(async () => body(JSON.stringify(feed)));
+    expect(await fetchJsonGz('https://x/a.gz')).toEqual(feed);
+    stubFetch(
+      (_url, init) => new Promise((_res, rej) => init!.signal!.addEventListener('abort', () => rej(init!.signal!.reason), { once: true })),
+    );
+    await expect(fetchJsonGz('https://x/a.gz', undefined, 30)).rejects.toMatchObject({ name: 'TimeoutError' });
   });
 });

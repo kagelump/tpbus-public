@@ -1,6 +1,8 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { busColorOf, type BusColors } from '../src/core/buscolor';
+import { loadBusColors } from '../src/data/buscolors';
+import { withoutAbortSignalTimeout } from './support/no-abort-timeout';
 
 const c: BusColors = { v: 1, operators: { 甲: ['#111111', '#999999'] }, routes: { '甲|X1': ['#222222'] } };
 describe('bus colour by operator livery', () => {
@@ -19,5 +21,18 @@ describe('bus colour by operator livery', () => {
       for (const v of l) expect(v).toMatch(/^#[0-9a-f]{6}$/);
     }
     expect(j.operators['欣欣客運']![0]).toBe('#ec7fa9'); // pink, not the CSV's first-listed blue
+  });
+});
+
+describe('loading the livery bundle (data/buscolors)', () => {
+  withoutAbortSignalTimeout();
+  afterEach(() => vi.unstubAllGlobals());
+  it('loads on a WebView without AbortSignal.timeout, its fetch given a signal', async () => {
+    const bundle = { v: 2, operators: {} };
+    const f = vi.fn(async (_url: string, _init?: RequestInit) => Response.json(bundle));
+    vi.stubGlobal('fetch', f);
+    expect(await loadBusColors()).toEqual(bundle);
+    expect(f.mock.calls[0]?.[0]).toMatch(/\/geo\/bus-colors\.json$/);
+    expect(f.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
   });
 });

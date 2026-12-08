@@ -1,4 +1,5 @@
 import { asset } from './asset';
+import { timeoutSignal } from '../platform/timeout-signal';
 // The base map style. Launch never waits on the network for it: the last copy fetched from OpenFreeMap (or, before any, the copy bundled
 // with the app) is used at once, and a fresh copy is fetched in the background for the next launch. The style only names the tile, glyph
 // and sprite sources, so a copy one launch old draws the same map.
@@ -31,7 +32,7 @@ function cached(store: Store | null): unknown {
 /** Fetches the current style and keeps it for the next launch. Never rejects. */
 export async function refreshBaseStyle(fetchFn: Fetch = fetch, store: Store | null = safeStorage()): Promise<unknown> {
   try {
-    const r = await fetchFn(STYLE_URL, { signal: AbortSignal.timeout(8000) });
+    const r = await fetchFn(STYLE_URL, { signal: timeoutSignal(8000) });
     if (!r.ok) return null;
     const s = await r.json();
     if (!isStyle(s)) return null;
