@@ -16,7 +16,8 @@ import {
   type KeptTile,
   type TileStore,
 } from '../src/data/tile-cache';
-import { useKeptTiles } from '../src/data/base-style';
+import { STYLE_CACHE_KEY, refreshBaseStyle, useKeptTiles } from '../src/data/base-style';
+import { withoutAbortSignalTimeout } from './support/no-abort-timeout';
 
 const NOW = Date.UTC(2026, 10, 25);
 const OLD = 'https://t/planet/old/{z}/{x}/{y}.pbf',
@@ -351,5 +352,20 @@ describe('failed tile retries', () => {
     const n = run(true);
     expect(n).toBeGreaterThan(5);
     expect(n).toBeLessThanOrEqual(15); // 2 + 4 + … + 32 s, then one a minute
+  });
+});
+
+describe('a WebView without AbortSignal.timeout', () => {
+  withoutAbortSignalTimeout();
+  it('still downloads the tile index and the base style, each with a signal', async () => {
+    const fetchFn = vi.fn((_u: string, _init?: RequestInit) => json({ tiles: [NEW] }));
+    expect(await new TileIndex(fetchFn, kv(), () => NOW).template()).toBe(NEW);
+    expect(fetchFn.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+    const style = { version: 8, layers: [], sources: {} },
+      styleFetch = vi.fn((_u: string, _init?: RequestInit) => json(style)),
+      store = kv();
+    expect(await refreshBaseStyle(styleFetch, store)).toEqual(style);
+    expect(styleFetch.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+    expect(store.m.get(STYLE_CACHE_KEY)).toBe(JSON.stringify(style));
   });
 });

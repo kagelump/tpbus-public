@@ -9,7 +9,6 @@ import type { RouteShape } from '../core/geometry/route-shape';
 import { BUS_HALF, squareAt, type Size } from '../core/focusplace';
 import type { Rect, Seg } from '../core/stoplabels';
 import type { FocusBus } from './route-focus';
-import { palOf } from '../core/theme';
 import { withLocalCjk } from '../data/base-style';
 import type { Livery } from '../core/buscolor';
 import { tune, onTune } from './tune';
@@ -27,7 +26,7 @@ import {
 } from '../core/ride-power';
 import type { ProjectAlt } from '../core/prism';
 import { MUTED_BUS_ALPHA, mutedHex } from '../core/stop-buses';
-import { busBodyHex, busLook, fleetShows, type BusLook, type FleetScreen } from '../presentation/fleet-channel';
+import { busBodyHex, busLook, busRouteId, fleetShows, type BusLook, type FleetScreen } from '../presentation/fleet-channel';
 import { altProjector } from './alt-projector';
 import { nowMs, perfOn, perfFlag, tlog } from '../perf';
 import { startLoadHud, type LoadHud } from './load-hud';
@@ -111,7 +110,6 @@ export class BusLayer {
   private slowAt = 0;
   private slowRev = -1;
   private selected: string | null = null;
-  private ci = 0;
   private rectangles = false;
   /** The bus the follow view rides behind (docs/bus-follow-view-design.md); pinned, unlike the focused bus, which changes with the next bus. */
   private rideVehicle: VehicleKey | null = null;
@@ -332,17 +330,18 @@ export class BusLayer {
       }
     });
   }
+  /** The label above a bus: its route's name (`busRouteId`: the pattern's route; none for a bus on no pattern yet). */
   private labelOf(b: DrawnBus): string {
-    const n = this.nameOf(b.routeId ?? '');
+    const id = busRouteId(b),
+      n = id ? this.nameOf(id) : '';
     return AGE_LABELS ? `${n} · ${Math.max(0, Math.round(b.liveAgeS))}s` : n;
   }
   /**
-   * A bus's body colour (the fleet channel's `busBodyHex`): the operator's livery, else the selected stop's palette colour; never a stale
-   * grey. From the bus's own route id, which an unresolved bus has without a pattern. The focused bus's highlight is
-   * `busLook`'s.
+   * A bus's body colour (the fleet channel's `busBodyHex`): the livery of its pattern's route (`busRouteId`), else the channel's
+   * fallback, as on the native map; never a stale grey. The focused bus's highlight is `busLook`'s.
    */
   private colour(b: DrawnBus): string {
-    return busBodyHex(b.routeId ?? '', this.liveryOf, palOf(this.ci).c);
+    return busBodyHex(busRouteId(b), this.liveryOf);
   }
   /** What the fleet channel needs to know about this screen: the open stop's side, the route view's pattern, the focused and ridden bus. */
   private screen(): FleetScreen {
@@ -495,7 +494,7 @@ export class BusLayer {
     if (!perfOn()) return;
     this.fakeN = Math.max(0, Math.round(n));
     // Real route ids, so the labels and colours cost what they cost with a real fleet (an empty name would skip most of the text work).
-    this.fakeIds = [...new Set((this.lastBuses ?? []).map(b => b.routeId ?? '').filter(Boolean))];
+    this.fakeIds = [...new Set((this.lastBuses ?? []).map(busRouteId).filter(Boolean))];
     this.slowRev = -1;
     this.shown = false;
     this.wake();
@@ -524,7 +523,8 @@ export class BusLayer {
         drift = (12 * Math.sin(t * 0.12 + k * 1.7)) / 111320; // ~12 m of drift
       const lon = w + (e - w) * fx + Math.sin(a) * drift,
         lat = s + (nn - s) * fy + Math.cos(a) * drift,
-        veh = `fake-${k}`;
+        veh = `fake-${k}`,
+        id = this.fakeIds[k % (this.fakeIds.length || 1)] ?? '';
       out.push({
         displayLon: lon,
         displayLat: lat,
@@ -533,7 +533,8 @@ export class BusLayer {
         liveAgeS: 3,
         hideAfterS: 90,
         quality: 'interpolated',
-        routeId: this.fakeIds[k % (this.fakeIds.length || 1)] ?? '',
+        routeId: id,
+        pattern: id ? `${id}:0` : null, // labelled and coloured by its pattern's route, as a real bus (busRouteId)
         locationId: '',
         vehicle: veh,
       } as unknown as DrawnBus);
@@ -597,9 +598,9 @@ export class BusLayer {
     this.octx = null;
     this.clear();
   }
-  setSelected(locationId: string | null, ci: number) {
+  /** The open stop's selected side. Its palette colour (`_ci`) no longer colours a bus without a livery (the channel's fallback does). */
+  setSelected(locationId: string | null, _ci: number) {
     this.selected = locationId;
-    this.ci = ci;
     this.slowRev = -1;
     this.wake();
   }
@@ -1008,6 +1009,7 @@ export class BusLayer {
       // oldest first: the newest bus yields its label when two overlap; a muted bus has none
       if (x < 0 || y < 0 || x > W || y > H || b.fade <= 0 || look.muted) continue;
       const text = this.labelOf(b);
+      if (!text) continue; // a bus on no pattern yet has no label (busRouteId), as on the native map
       let w = this.labelW.get(text);
       if (w === undefined) {
         if (this.labelW.size > 400) this.labelW.clear();
@@ -1046,7 +1048,8 @@ export class BusLayer {
         // Rounded, so a fading-in bus reuses a few cached part sets instead of a new one every frame.
         s = Math.round(BUS_SCALE * (0.4 + 0.6 * clamp01(b.fade)) * 20) / 20,
         col = this.colour(b),
-        stripe = !b.routeId ? null : (this.liveryOf(b.routeId)?.[1] ?? null),
+        rid = busRouteId(b),
+        stripe = !rid ? null : (this.liveryOf(rid)?.[1] ?? null),
         paintOf: Record<BusPaint, string> = { body: col, skirt: SKIRT, stripe: stripe ?? col, glass: GLASS, roof: ROOF };
       // Project every part before painting any: a bus with a corner behind the camera is skipped whole, not drawn in pieces.
       const faces: BusFace[] = [];

@@ -213,6 +213,6 @@ The owner's vendor decision #428 is recorded in [analytics-and-observability.md]
 ### Still open
 
 - **The parity questions the audit surfaced, under D3.** For each, the question is now whether the difference changes the semantics:
-  - Native draws no pill for the route's context stop, but GL JS does. This is a cosmetic difference, so it is allowed under D3 unless the pill carries essential information.
+  - ~~Native draws no pill for the route's context stop, but GL JS does.~~ Settled in step 3.4i on native's behaviour: no context pill on either map, and the ride destination's pill on both.
   - The stale-bus thresholds disagree (60 s on the banner and the grey bus, 90 s in the north star and the estimator). D2 settles the ownership: one table in `core/freshness.ts`. The values themselves are tuned.
   - Signal gates differ by backend. Which signals are shown and tappable is essential information, so the gates must agree.

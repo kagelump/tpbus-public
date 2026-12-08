@@ -7,6 +7,7 @@ import { DataClient } from './data/client';
 import { MIN_DELAY_MS, Poller } from './data/poller';
 import { fetchTpeBatch, toBatch as tpeToBatch } from './data/busfeeds/tpe';
 import { fleetLines, fleetRows, type FleetLine } from './core/synthetic-fleet';
+import { cityOfLocations } from './core/eta-clock';
 import { fetchNtpcBatch } from './data/busfeeds/ntpc';
 import { missingPathSources } from './core/routepaths';
 import { BusFeedPoller } from './data/busfeeds/poller';
@@ -141,6 +142,7 @@ import { occurrenceAfterContext, routeSync, type RouteSyncResult } from './core/
 import type { StaticIndex, Place, ArrivalsResult, Direction, StopLocation, City } from './core/types';
 import { GeoBundles } from './services/geo-bundles';
 import { liveLog } from './platform/log';
+import { liveGeoFetch } from './platform/assets';
 import { nowMs, tlog, startStallWatch, startSlowCallbackWatch, reportWindow, enablePerf, perfRequested, perfOn, perfFlag } from './perf';
 import { debugEnabled, mountDebug } from './ui/debug';
 import { labelsAvoidBusPaths, setLabelsAvoidBusPaths } from './renderers/native-experiments';
@@ -153,9 +155,8 @@ import { HomePanel } from './ui/home-panel';
 import type { HomeLocation } from './ui/home-sheet';
 import { loadWithRetry } from './ui/startup-error';
 import { RecentsStore } from './core/recents';
-import { HOME_COARSE_M, MARK_ACTIVE_COLOR, MARK_STARRED_COLOR, panToShow, visibleCentre } from './core/zero-state';
+import { HOME_COARSE_M, MARK_ACTIVE_COLOR, panToShow, visibleCentre } from './core/zero-state';
 import { MapIntentStore, type StopLayersIntent } from './presentation/map-intent';
-import { mapIntentSink, nativeMapIntentSink } from './app/map-intent-sink';
 import {
   focusControl,
   focusQuietly,
@@ -188,7 +189,7 @@ if (import.meta.env.DEV) void import('./ui/dev-lifecycle'); // on a phone, log w
 const Q = new URLSearchParams(location.search),
   $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 /** The geo bundles under public/geo (lanes, road shapes, crossings, platforms, signals): one instance for the page (services/geo-bundles, step 4.1). */
-const geo = new GeoBundles({ fetch: (path, init) => fetch(asset(path), init), log: liveLog });
+const geo = new GeoBundles({ fetch: liveGeoFetch, log: liveLog });
 /**
  * `?fixture` (dev and test builds only, `__FIXTURES__`) is hermetic: besides the fixture static data and ETAs, the bus GPS and stop
  * events come from the bundled empty feeds (app/fixtures/blobbus, ntpcbus) and the map draws the bundled style with empty base tiles,
@@ -321,10 +322,8 @@ const homeStore = new HomeStore(homeStorage),
 if (PERF_SCENARIO && perfFlag('lowpowerfollow')) settings.set('lowPowerRide', true);
 if (PERF_SCENARIO && !perfFlag('nobuses')) settings.set('showBuses', true); // `nobuses`: the run without predicted buses, to cost them
 const viewThemes = (s: Settings): ViewThemes => ({ map: s.mapTheme, stop: s.stopTheme });
-/** What the map shows (steps 3.3a, 3.3b): sections write its slots instead of calling the adapter; camera commands stay direct until 3.5. */
-const mapIntent = new MapIntentStore(
-  nativeHost ? nativeMapIntentSink(nativeHost, { markActive: MARK_ACTIVE_COLOR, markStarred: MARK_STARRED_COLOR }) : mapIntentSink(adapter),
-);
+/** What the map shows (steps 3.3a, 3.3b, 3.4i): sections write its slots, which the map host builds its scene from; camera commands stay direct until 3.5. */
+const mapIntent = new MapIntentStore(nativeHost ?? adapter);
 mapIntent.writeBase({ themes: viewThemes(settings.get()) }); // before the map's style is built, so it starts in the chosen colours
 /** The UI language (prefs). setLanguage is its only writer; what re-renders on a change subscribes below setLanguage, in order. */
 const language = store<Lang>(resolveLang(readLang(homeStorage), [navigator.language, ...(navigator.languages ?? [])]));
@@ -1780,8 +1779,10 @@ function startStopPoller(p: Place) {
   departures = emptyDepartureLog();
   poller?.stop();
   pollerPlaceId = p.id;
+  const locationIds = p.locations.map(x => x.id);
+  // A stop served by one city's routes dates an empty result by that city's feed clock. Taken from the index when the watch starts.
   poller = arrivalsService.watch(
-    { purpose: 'stop', locationIds: p.locations.map(x => x.id) },
+    { purpose: 'stop', locationIds, city: cityOfLocations(catIndex(), locationIds) },
     {
       onResult: (r, meta) => {
         // A search overlay may be active over the stop; the mounted place still owns this poller.

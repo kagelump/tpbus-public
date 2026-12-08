@@ -1,11 +1,12 @@
 // The map intent (step 3.3a): what the app wants the map to show, one slot per concern, written by main.ts's sections instead of calling
-// the map adapter. This first cut is a write-through store: every write records the slot and makes the adapter calls the section made
-// before, at once and in the same order, through a sink (src/app/map-intent-sink.ts). An equal write is still sent (some adapter calls
-// do more than set a value), and a write sends only the fields it names, so no section gains or loses a call.
+// the map host. A write-through store: every write records the slot and hands its fields at once, in the slot's fixed order, to the map
+// host (`MapHost`): the context fields as a `SceneWrite` (presentation/scene-channels.ts), from which both hosts build their scene
+// channels (step 3.4i, which deleted the map intent sink, src/app/map-intent-sink.ts), the rest as the host's own setters. An equal
+// write is still handed on (the host's `applySceneWrite` keeps an input that draws the same, so nothing is redrawn), and a write hands
+// on only the fields it names.
 //
 // Transitional: the slots carry today's payloads (side lists, lane, island and crossing geometry). The ids-only intent of
-// docs/architecture/map-presentation.md, and channels built from it, come with step 3.4, which deletes the sink. Step 3.3b adds the
-// route, the place list and the viewport; camera commands stay direct calls until 3.5.
+// docs/architecture/map-presentation.md comes later; camera commands stay direct calls until 3.5.
 import type { Lang } from '../core/i18n';
 import type { ViewThemes } from '../core/theme';
 import type { Place, StopLocation } from '../core/types';
@@ -15,8 +16,9 @@ import type { CrossingFeature } from '../core/street';
 import type { RideProfile } from '../core/ride-power';
 import type { VehicleKey } from '../core/prediction/types';
 import type { LaneBranchInput, RouteMapRenderInput } from './context-channels';
+import type { SceneWrite } from './scene-channels';
 
-/** Lanes by boarding side (data/lanes' shards). */
+/** Lanes by boarding side (services/geo-bundles' `lanesFor`, from core/lane-shards' shards). */
 export type LaneMap = Map<string, LaneBranchInput[]>;
 
 /** The map's look, language and place list. Writers: settings (themes), the language store (lang), the static index (places). */
@@ -86,92 +88,92 @@ export interface MapIntent {
   viewport: Partial<ViewportMapIntent>;
 }
 
-/** The adapter calls a write makes, one per field (src/app/map-intent-sink.ts binds them to the backend). */
-export interface MapIntentSink {
-  themes(themes: ViewThemes): void;
-  lang(lang: Lang): void;
-  places(list: readonly Place[], weight: (p: Place) => number): void;
-  sides(locations: readonly StopLocation[], selectedId: string | null, labels?: readonly string[]): void;
-  islands(features: readonly PlatformFeature[]): void;
-  crossings(features: readonly CrossingFeature[]): void;
-  lanes(lanes: LaneMap): void;
-  marks(marks: HomeMapIntent['marks']): void;
-  laneFocus(location: StopLocation | null, colorIndex: number): void;
-  you(you: LocationMapIntent['you']): void;
-  heading(deg: number | null): void;
-  rideAhead(points: JourneyMapIntent['ahead']['points'], muted?: boolean): void;
-  rideWatches(vehicle: VehicleKey | null, marginsPt?: readonly number[]): void;
-  rideProfile(profile: RideProfile | null): void;
-  route(overlay: RouteMapRenderInput | null): void;
-  routeFocusVisible(visible: boolean): void;
-  routeChrome(chrome: RouteMapIntent['chrome']): void;
-  topPadding(px: number): void;
+/**
+ * What the store writes to: a map host (NativeMapHost, MapAdapter). The context fields go to `updateScene`, one field a call, as a
+ * `SceneWrite`; the host turns each into its scene inputs (scene-channels.ts `applySceneWrite`) and draws the channels that changed.
+ */
+export interface MapHost {
+  updateScene(w: Partial<SceneWrite>): void;
+  setThemes(themes: ViewThemes): void;
+  setYou(lonLat: [number, number] | null, opts?: { accuracyM?: number | null; stale?: boolean }): void;
+  setHeading(deg: number | null): void;
+  /** Framing watches on the followed bus: native only (the web map's Smart Follow projects the bus itself). */
+  setRideWatches?(vehicle: VehicleKey | null, marginsPt?: readonly number[]): void;
+  setRideProfile(profile: RideProfile | null): void;
+  setRouteChrome(chrome: RouteMapIntent['chrome']): void;
+  setTopPadding(px: number): void;
 }
 
 /**
- * The write-through intent store. Each `write*` records the fields it is given and sends them, synchronously, in the slot's fixed field
- * order (the order the sections called the adapter in). Fields not named are neither recorded nor sent.
+ * The write-through intent store. Each `write*` records the fields it is given and hands them to the host, synchronously, in the slot's
+ * fixed field order (the order the sections called the map in). Fields not named are neither recorded nor handed on.
  */
 export class MapIntentStore {
   private state: MapIntent = { base: {}, stop: {}, home: {}, location: {}, journey: {}, route: {}, viewport: {} };
 
-  constructor(private sink: MapIntentSink) {}
+  constructor(private host: MapHost) {}
 
-  /** The intent as last written (for diagnostics and, from step 3.4, the channel builders). */
+  /** The intent as last written (for diagnostics). */
   get intent(): Readonly<MapIntent> {
     return this.state;
   }
 
   writeBase(p: Partial<BaseMapIntent>): void {
     this.state = { ...this.state, base: { ...this.state.base, ...p } };
-    if (p.themes !== undefined) this.sink.themes(p.themes);
-    if (p.lang !== undefined) this.sink.lang(p.lang);
-    if (p.places !== undefined) this.sink.places(p.places.list, p.places.weight);
+    if (p.themes !== undefined) this.host.setThemes(p.themes);
+    if (p.lang !== undefined) this.host.updateScene({ lang: p.lang });
+    if (p.places !== undefined) this.host.updateScene({ places: { list: p.places.list, weight: p.places.weight } });
   }
 
   /** Order: sides, islands, crossings, lanes (closing a stop clears the first three, in that order). */
   writeStop(p: Partial<StopLayersIntent>): void {
     this.state = { ...this.state, stop: { ...this.state.stop, ...p } };
-    if (p.sides !== undefined) this.sink.sides(p.sides.locations, p.sides.selectedId, p.sides.labels);
-    if (p.islands !== undefined) this.sink.islands(p.islands);
-    if (p.crossings !== undefined) this.sink.crossings(p.crossings);
-    if (p.lanes !== undefined) this.sink.lanes(p.lanes);
+    if (p.sides !== undefined)
+      this.host.updateScene({ sides: { locs: p.sides.locations, selectedId: p.sides.selectedId, labels: p.sides.labels ?? [] } });
+    if (p.islands !== undefined) this.host.updateScene({ islands: p.islands });
+    if (p.crossings !== undefined) this.host.updateScene({ crossings: p.crossings.map(f => [...f.coords]) });
+    if (p.lanes !== undefined) this.host.updateScene({ lanes: p.lanes });
   }
 
   /** Order: marks, lane focus, lanes. */
   writeHome(p: Partial<HomeMapIntent>): void {
     this.state = { ...this.state, home: { ...this.state.home, ...p } };
-    if (p.marks !== undefined) this.sink.marks(p.marks);
-    if (p.laneFocus !== undefined) this.sink.laneFocus(p.laneFocus.location, p.laneFocus.colorIndex);
-    if (p.lanes !== undefined) this.sink.lanes(p.lanes);
+    if (p.marks !== undefined) this.host.updateScene({ marks: p.marks });
+    if (p.laneFocus !== undefined) this.host.updateScene({ laneFocus: { loc: p.laneFocus.location, ci: p.laneFocus.colorIndex } });
+    if (p.lanes !== undefined) this.host.updateScene({ lanes: p.lanes });
   }
 
   /** Order: you, heading. `you: null` hides the dot. */
   writeLocation(p: Partial<LocationMapIntent>): void {
     this.state = { ...this.state, location: { ...this.state.location, ...p } };
-    if (p.you !== undefined) this.sink.you(p.you);
-    if (p.heading !== undefined) this.sink.heading(p.heading);
+    if (p.you) this.host.setYou(p.you.lonLat, { accuracyM: p.you.accuracyM, stale: p.you.stale });
+    else if (p.you === null) this.host.setYou(null);
+    if (p.heading !== undefined) this.host.setHeading(p.heading);
   }
 
   /** Order: ahead, watches, profile. */
   writeJourney(p: Partial<JourneyMapIntent>): void {
     this.state = { ...this.state, journey: { ...this.state.journey, ...p } };
-    if (p.ahead !== undefined) this.sink.rideAhead(p.ahead.points, p.ahead.muted);
-    if (p.watches !== undefined) this.sink.rideWatches(p.watches.vehicle, p.watches.marginsPt);
-    if (p.profile !== undefined) this.sink.rideProfile(p.profile);
+    if (p.ahead !== undefined)
+      this.host.updateScene({ rideAhead: p.ahead.points ? { points: p.ahead.points, muted: p.ahead.muted ?? false } : null });
+    if (p.watches !== undefined) {
+      if (p.watches.marginsPt === undefined) this.host.setRideWatches?.(p.watches.vehicle);
+      else this.host.setRideWatches?.(p.watches.vehicle, p.watches.marginsPt);
+    }
+    if (p.profile !== undefined) this.host.setRideProfile(p.profile);
   }
 
   /** Order: overlay, focus visibility, chrome. */
   writeRoute(p: Partial<RouteMapIntent>): void {
     this.state = { ...this.state, route: { ...this.state.route, ...p } };
-    if (p.overlay !== undefined) this.sink.route(p.overlay);
-    if (p.focusVisible !== undefined) this.sink.routeFocusVisible(p.focusVisible);
-    if (p.chrome !== undefined) this.sink.routeChrome(p.chrome);
+    if (p.overlay !== undefined) this.host.updateScene({ route: p.overlay });
+    if (p.focusVisible !== undefined) this.host.updateScene({ routeFocusVisible: p.focusVisible });
+    if (p.chrome !== undefined) this.host.setRouteChrome(p.chrome);
   }
 
   /** The top padding. */
   writeViewport(p: Partial<ViewportMapIntent>): void {
     this.state = { ...this.state, viewport: { ...this.state.viewport, ...p } };
-    if (p.topPadding !== undefined) this.sink.topPadding(p.topPadding);
+    if (p.topPadding !== undefined) this.host.setTopPadding(p.topPadding);
   }
 }

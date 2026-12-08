@@ -12,7 +12,8 @@ import {
   sidePills,
 } from '../src/ui/context-draw';
 import { MARK_ACTIVE_HEX } from '../src/ui/stop-layer';
-import { NO_MARKS, NO_SIDES, SceneChannelBuilder, sceneCatalog, sceneMarks, type SceneInputs } from '../src/presentation/scene-channels';
+import { NO_MARKS, NO_SIDES, SceneChannelBuilder, type SceneInputs } from '../src/presentation/scene-channels';
+import { sceneCatalog, sceneMarks } from '../src/presentation/scene-input-rules';
 import { BAY_M, LANE_FADE_M, callouts, crossingHighlights, islandHighlights, laneHighlights } from '../src/presentation/context-channels';
 import { cumLen, lineHead } from '../src/core/geo';
 import { palOf } from '../src/core/theme';
