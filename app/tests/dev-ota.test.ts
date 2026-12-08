@@ -98,10 +98,11 @@ describe('devOta', () => {
     };
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     body = manifest('1.2.0');
+    storage.set('ota.nativeUpdate', JSON.stringify({ bundle: '1.1.9', minNative: '1.1.5' })); // an earlier check's record
     await otaAppReady('1.0.0', odd);
     expect(fetched).toHaveLength(1); // held back
     expect(report).toHaveBeenCalledWith('native_version');
-    expect(storage.get('ota.nativeUpdate') ?? '').toBe(''); // no record of a requirement never compared with a readable version
+    expect(storage.get('ota.nativeUpdate') ?? '').toBe(''); // none kept, the earlier one dropped: no requirement compared with an unreadable version
     expect(warn).toHaveBeenCalledOnce();
     warn.mockRestore();
   });

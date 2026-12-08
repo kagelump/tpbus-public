@@ -1598,20 +1598,24 @@ async function boot() {
   // would keep an OTA bundle whose data path is broken, since the updater only reverts an unconfirmed one.
   // Everything up to here is local (bundled seed or the cache, and a 300 ms cap on waiting for tiles), well inside the 30 s it allows.
   // A newer version this binary cannot run: said in the home sheet from the last check, and again when this one answers.
+  // Each note read queues after the one before, so waiting on the last one waits on every paint.
   let noteShown: Promise<void> = Promise.resolve();
   const showNativeUpdate = () => {
-    noteShown = nativeVersion(OTA?.updater).then(nv => {
-      const next = nativeUpdateToShow(nv);
-      if (next?.minNative === nativeUpdate?.minNative) return; // what the note says is unchanged
-      nativeUpdate = next;
-      home.paint(); // the card in view stays
-    });
+    noteShown = noteShown
+      .then(() => nativeVersion(OTA?.updater))
+      .then(nv => {
+        const next = nativeUpdateToShow(nv);
+        if (next?.minNative === nativeUpdate?.minNative) return; // what the note says is unchanged
+        nativeUpdate = next;
+        home.paint(); // the card in view stays
+      })
+      .catch(e => console.warn('[tpbus] ota: update note', e));
   };
   showNativeUpdate();
-  // Done (for the diagnostics surface) once the check has answered and the note it leaves has been painted.
+  // Done (for the diagnostics surface) once the check has answered and the note it leaves has been painted; never where none runs.
   void otaAppReady(__APP_VERSION__, OTA, showNativeUpdate)
     .then(() => noteShown)
-    .then(() => (otaChecked = true));
+    .then(() => (otaChecked = OTA !== null));
   {
     // a #/stop link opens first: start its ETA download now, in parallel with the map init
     const target = stopLink && placeOf(stopLink.placeId);

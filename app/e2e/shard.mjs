@@ -13,7 +13,6 @@ export const FLOW_COST_S = {
   'smart-follow': 70,
   'stop-bus-feed-recovery': 48,
   'zero-state-sheet': 47,
-  'ota-hold-back': 25,
   'failed-tile-retry': 45,
   'focus-loss': 43,
   'keyboard-journey': 40,
@@ -24,6 +23,7 @@ export const FLOW_COST_S = {
   'route-camera': 29,
   'back-vs-close': 27,
   'route-rows': 25,
+  'ota-hold-back': 25,
   'route-keypad': 24,
 };
 const DEFAULT_COST_S = 10;

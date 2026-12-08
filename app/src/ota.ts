@@ -227,8 +227,9 @@ export async function otaAppReady(webVersion: string, runtime: OtaRuntime | null
     const verdict = otaVerdict(m, { webVersion, nativeVersion, roll: roll() });
     if (verdict === 'needs-native' && !VERSION.test(nativeVersion)) {
       // Held back because this binary's version cannot be read (a store build's is always x.y.z): no note can say what to update to,
-      // and no record is kept (one would name a requirement never compared with a readable version). Reported instead.
+      // and no record is kept, an earlier one dropped too (it would name a requirement not compared with this version). Reported instead.
       console.warn('[tpbus] ota: held back', m.version, 'native version unreadable:', JSON.stringify(nativeVersion));
+      store.set(NATIVE_UPDATE_KEY, '');
       runtime.report?.('native_version');
     }
     // The last compatible bundle stays (it is the one running); the person is told a store update brings the newer one.
