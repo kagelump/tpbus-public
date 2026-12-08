@@ -1,6 +1,6 @@
 // Build step: split the unsharded lanes bundle (data/lanes.json, written by build-street.mjs) into public/geo/lanes/<n>.json shards.
 //   npx vite-node scripts/build-lane-shards.mjs        (build-street.mjs runs it at its end by importing this file)
-// The app fetches only the shards of the stop being opened (src/data/lanes.ts); the shard key and the split are in src/core/lane-shards.ts.
+// The app fetches only the shards of the stop being opened (services/geo-bundles.ts); the shard key and the split are in src/core/lane-shards.ts.
 // data/lanes.json stays outside public/ so the app bundle does not carry the 8 MB file twice; the site publishes it as the ODbL download.
 // © OpenStreetMap contributors, ODbL: every shard keeps the licence / snapshot / assumption header.
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';

@@ -100,6 +100,13 @@ const NO_SCENE_INPUT_RULES = {
   message:
     'Map hosts take scene writes through applySceneWrite (presentation/scene-channels) and draw the channels; they do not apply the scene input rules themselves.',
 };
+/** What features/ may not import (docs/architecture/app-shell.md#anatomy-of-a-feature-module). */
+const FEATURES_PATTERN = {
+  regex:
+    '(?:^|/)(?:backends|platform|adapters|renderers|data)(?:/|$)|(?:^|/)(?:main|ota)(?:[.]ts)?$|^(?:@(?:capacitor|capgo|ionic|maplibre)/|(?:maplibre-gl|mapbox-gl|deck[.]gl)(?:/|$))',
+  message:
+    'features/ take services, ports and callbacks in their Deps, never a backend, platform code, an adapter, OTA, data/, an SDK or main.ts.',
+};
 /** What pure code (core/, presentation/, renderer-api/, the pure ui/ renderers) may not import. */
 const CORE_PATTERNS = [
   {
@@ -329,7 +336,11 @@ export default tseslint.config(
   },
   {
     // and the core modules they import (direct imports only: a new import into core/prediction from elsewhere in core/ belongs here too)
-    files: ['app/src/core/{prediction,geometry}/**/*.ts', 'app/src/core/{feed-clock,stop-events,geo,types}.ts'],
+    files: [
+      'app/src/core/{prediction,geometry}/**/*.ts',
+      'app/src/core/{feed-clock,stop-events,geo,types}.ts',
+      'app/src/core/signals/direction.ts',
+    ],
     rules: { 'no-restricted-imports': ['error', { patterns: [...CORE_PATTERNS, NO_PREDICTOR] }] },
   },
   {
@@ -453,13 +464,22 @@ export default tseslint.config(
   // features/: framework-independent feature controllers and their thin DOM views (docs/architecture/app-shell.md#anatomy-of-a-feature-module).
   // Like shell/ and ui/, they take services, ports and narrow callbacks, never a backend, platform code, an adapter, the OTA runtime,
   // the data layer, an SDK or main.ts; step 2.1a created the directory.
-  appSrcBlock(['app/src/features/**/*.ts'], {
+  appSrcBlock(['app/src/features/**/*.ts'], { ignores: ['app/src/features/follow/**'], patterns: [FEATURES_PATTERN] }),
+  // features/follow (steps 2.3–2.4b): the follow-a-bus view. Besides the features/ rule: it imports no other feature (cross-feature calls
+  // come in its Deps), and it is not the journey (D1, docs/architecture/active-journey.md): the get-off reminder, the journey bar and
+  // the journey's state stay out of it.
+  appSrcBlock(['app/src/features/follow/**/*.ts'], {
     patterns: [
+      FEATURES_PATTERN,
       {
-        regex:
-          '(?:^|/)(?:backends|platform|adapters|renderers|data)(?:/|$)|(?:^|/)(?:main|ota)(?:[.]ts)?$|^(?:@(?:capacitor|capgo|ionic|maplibre)/|(?:maplibre-gl|mapbox-gl|deck[.]gl)(?:/|$))',
-        message:
-          'features/ take services, ports and callbacks in their Deps, never a backend, platform code, an adapter, OTA, data/, an SDK or main.ts.',
+        // `..` or `../<feature>` from a file directly in features/follow/ (the directory is flat: a subfolder would need its own rule
+        // here), or a path through features/ to anything but follow
+        regex: '^\\.\\.(?:$|/(?!\\.\\.(?:/|$))(?!follow(?:/|$)))|(?:^|/)features(?:$|/(?!follow(?:/|$)))',
+        message: 'features/follow imports no other feature; take what it needs in FollowDeps.',
+      },
+      {
+        regex: '(?:^|/)(?:journey(?:-[a-z-]+)?|ride-journey|ride-reminder(?:-[a-z-]+)?)(?:[.]ts)?$',
+        message: 'The follow view is not the journey (D1): the reminder, the journey bar and journey state stay out of features/follow.',
       },
     ],
   }),

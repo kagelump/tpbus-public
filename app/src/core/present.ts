@@ -12,6 +12,7 @@ import { etaLabel, freshness, type EtaLabel } from './status';
 import { type Lang, tr, DEFAULT_LANG } from './i18n';
 import { activeDeparture, type DepartedEntry, type DepartureLog } from './departures';
 import { failedFetchAgeText } from './refresh';
+import { feedClocksOf } from './eta-clock';
 
 export interface PresentRow {
   arrival: Arrival;
@@ -53,17 +54,10 @@ export interface Presentation {
 
 /**
  * The feed clock of each city serving `arrivals` (Taipei first, then New Taipei), null where that city's feed gave no usable clock; just the
- * result's clock when there are no arrivals. `sourceUpdatedAt` is Taipei's clock whenever a Taipei arrival is present, so a side served by
- * both cities needs both (#81).
+ * result's clock when there are no arrivals. The numbers of `feedClocksOf` (core/eta-clock), which says which city each one is.
  */
 export function cityClocks(r: ArrivalsResult, arrivals: readonly Arrival[] = r.arrivals): (number | null)[] {
-  if (!arrivals.length) return [r.sourceUpdatedAt];
-  const ntpc = arrivals.some(a => a.routeId.startsWith('ntpc:')),
-    tpe = arrivals.some(a => !a.routeId.startsWith('ntpc:'));
-  return [
-    ...(tpe ? [r.sourceUpdatedAt] : []),
-    ...(ntpc ? [r.ntpcSourceUpdatedAt !== undefined ? r.ntpcSourceUpdatedAt : r.sourceUpdatedAt] : []),
-  ].map(c => (c !== null && Number.isFinite(c) ? c : null));
+  return feedClocksOf(r, arrivals).map(c => c.sourceUpdatedAt);
 }
 
 /** The older feed clock among the cities serving `rows`; cities without a usable clock are left out. */

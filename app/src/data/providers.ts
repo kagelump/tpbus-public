@@ -5,10 +5,9 @@ import { fetchJsonGz, fetchJsonGzTimed } from './gunzip';
 import { parseStatic, parseArrivals, type Feed, type RawLoc, type RawStop, type RawRoute, type RawEta } from './taipei-parse';
 import { fetchNtpcStatic, mergeIndexes } from './ntpc';
 import { NtpcEtaSnapshots, type NtpcEtaSnapshot } from './ntpc-eta';
-import { TaipeiEtaSnapshots } from './eta-history';
+import { TaipeiEtaGuard, TaipeiEtaSnapshots } from './taipei-eta';
 import { EtaGate } from './eta-gate';
 import { combineEta, failedSources, isPending } from './eta-sources';
-import { TaipeiEtaGuard } from './taipei-eta';
 
 export const BASE = TAIPEI_BLOB;
 export { NTPC_BLOB };
