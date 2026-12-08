@@ -34,8 +34,8 @@ function setup(answer: (ids: Id[], scope?: ArrivalScope) => Promise<ArrivalsResu
     },
     prefetch: ids => prefetched.push(ids),
     connectionRestored: () => restored.push(clock.now()),
-    loop: (fetch, onResult, onError, onState, minimumDelayMs) =>
-      new Poller(fetch, onResult, onError, onState, minimumDelayMs, { clock, scheduler: clock, presence }),
+    loop: (fetch, onResult, onError, onState, minimumDelayMs, city) =>
+      new Poller(fetch, onResult, onError, onState, minimumDelayMs, { clock, scheduler: clock, presence }, city),
     routeFloorMs: MIN_DELAY_MS,
     log,
   };
@@ -188,6 +188,47 @@ describe('ArrivalsService', () => {
     w.start();
     await flushMicrotasks();
     expect(w.state.get().clocks).toEqual([{ city: 'ntpc', sourceUpdatedAt: t - 40_000, receivedAt: t, verdict: 'ok' }]);
+    w.stop();
+  });
+
+  it("polls an empty stop result on its one city's clock: Taipei's moving is no change, and sets no cadence", async () => {
+    const t0 = new VirtualClock().now();
+    const s = setup(async () => ({
+      provider: 'p',
+      simulated: false,
+      arrivals: [],
+      sourceUpdatedAt: s.clock.now() - 5_000, // an unscoped request's clock is Taipei's, and it moves every poll
+      ntpcSourceUpdatedAt: t0 - 40_000, // New Taipei's stands still
+      fetchedAt: s.clock.now(),
+    }));
+    const seen: boolean[] = [];
+    const w = s.service.watch({ purpose: 'stop', locationIds: ['S'], city: 'ntpc' }, { onResult: (_r, m) => seen.push(m.unchanged) });
+    w.start();
+    await flushMicrotasks();
+    // New Taipei's clock is 40 s old: the next poll is 65 s after it (25–30 s from now), not 65 s after Taipei's (60–65 s).
+    await s.clock.advance(31_000);
+    await flushMicrotasks();
+    expect(s.calls).toHaveLength(2);
+    expect(seen).toEqual([false, true]);
+    w.stop();
+  });
+
+  it("an empty stop result whose one city gave no clock polls as unknown, not on the other city's clock", async () => {
+    const s = setup(async () => ({
+      provider: 'p',
+      simulated: false,
+      arrivals: [],
+      sourceUpdatedAt: s.clock.now(),
+      fetchedAt: s.clock.now(),
+    }));
+    const seen: boolean[] = [];
+    const w = s.service.watch({ purpose: 'stop', locationIds: ['S'], city: 'ntpc' }, { onResult: (_r, m) => seen.push(m.unchanged) });
+    w.start();
+    await flushMicrotasks();
+    await s.clock.advance(30_000); // no known clock: 30 s; on Taipei's fresh clock it would be 65 s
+    await flushMicrotasks();
+    expect(s.calls).toHaveLength(2);
+    expect(seen).toEqual([false, false]); // an unknown clock is never "unchanged"
     w.stop();
   });
 

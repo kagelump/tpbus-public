@@ -218,6 +218,28 @@ describe("the boarding side's own source clock (#81)", () => {
   });
 });
 
+describe('an empty side served by New Taipei only', () => {
+  // An unscoped stop request's `sourceUpdatedAt` is Taipei's; with no rows, the side is dated by its one city's own clock.
+  const empty = (ntpcSourceUpdatedAt?: number | null) => res([], t0, ntpcSourceUpdatedAt === undefined ? {} : { ntpcSourceUpdatedAt });
+  const show = (r: ArrivalsResult) => presentLocation({ result: r, locationId: 'L1', now: t0 + 60_000, city: 'ntpc' });
+  it("reads New Taipei's clock, never Taipei's", () => {
+    expect(show(empty(t0 - 30_000)).sourceUpdatedAt).toBe(t0 - 30_000);
+  });
+  it('shows a missing New Taipei clock as missing', () => {
+    for (const r of [empty(), empty(null)]) {
+      const p = show(r);
+      expect(p.sourceUpdatedAt).toBeNull();
+      expect(p.notices.map(n => n.kind)).toContain('unknown');
+    }
+  });
+  it('a stale New Taipei clock is stale though Taipei is fresh', () => {
+    expect(show(empty(t0 - 3_600_000)).notices.map(n => n.kind)).toContain('stale');
+  });
+  it('without a city, an empty side keeps the result clock (Taipei)', () => {
+    expect(presentLocation({ result: empty(t0 - 30_000), locationId: 'L1', now: t0 + 60_000 }).sourceUpdatedAt).toBe(t0);
+  });
+});
+
 describe('recently departed rows (issue #39)', () => {
   const entry = (o: Partial<DepartedEntry> = {}): DepartedEntry => ({
     key: 'k',

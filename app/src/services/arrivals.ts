@@ -43,13 +43,15 @@ export interface ArrivalsDeps {
   prefetch(locationIds: Id[]): void;
   /** The device is back online: clear the feeds' failure backoff (the worker's gates). */
   connectionRestored(): void;
-  /** A poll loop around `fetch` (data/poller's `new Poller(fetch, onResult, onError, onState, minimumDelayMs)`). */
+  /** A poll loop around `fetch` (data/poller's `new Poller(fetch, onResult, onError, onState, minimumDelayMs, ports, city)`). `city` dates a
+   *  result with no rows for the loop's cadence and its "unchanged" verdict, as it does for the watch's clocks. */
   loop(
     fetch: () => Promise<ArrivalsResult>,
     onResult: (r: ArrivalsResult, meta: { unchanged: boolean }) => void,
     onError: (e: unknown, meta: { retryAt: number }) => void,
     onState: (s: ArrivalsLoopState) => void,
     minimumDelayMs: number,
+    city: City | undefined,
   ): ArrivalsLoop;
   /** The loop's cadence floor (data/poller MIN_DELAY_MS), which route watches keep. */
   routeFloorMs: number;
@@ -138,6 +140,7 @@ class Watch implements ArrivalsWatch {
         }
       },
       minimumDelayMs,
+      city,
     );
   }
   /** One list per result, so the view and `onResult` share it. */

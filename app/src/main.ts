@@ -4,7 +4,7 @@ import { createPredictor } from './app/predictor';
 import { MapCard } from './ui/map-card';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { DataClient } from './data/client';
-import { MIN_DELAY_MS, Poller } from './data/poller';
+import { LIVE_POLLER_PORTS, MIN_DELAY_MS, Poller } from './data/poller';
 import { fetchTpeBatch, toBatch as tpeToBatch } from './data/busfeeds/tpe';
 import { fleetLines, fleetRows, type FleetLine } from './core/synthetic-fleet';
 import { cityOfLocations } from './core/eta-clock';
@@ -222,7 +222,8 @@ const data = new DataClient(),
     fetch: (locationIds, scope) => data.arrivals(locationIds, scope),
     prefetch: locationIds => data.prefetch(locationIds),
     connectionRestored: () => data.connectionRestored(),
-    loop: (fetch, onResult, onError, onState, minimumDelayMs) => new Poller(fetch, onResult, onError, onState, minimumDelayMs),
+    loop: (fetch, onResult, onError, onState, minimumDelayMs, city) =>
+      new Poller(fetch, onResult, onError, onState, minimumDelayMs, LIVE_POLLER_PORTS, city),
     routeFloorMs: MIN_DELAY_MS,
     log: liveLog,
   }),
@@ -2615,7 +2616,16 @@ function renderCards(preserveScroll = true) {
       `${direction}, side ${side + 1} of ${place.locations.length}. Switch to the next boarding side`,
     ),
   );
-  const view = presentLocation({ result, locationId: selLoc, now, lastError, unchanged: stopUnchanged, lang: uiLang(), departures });
+  const view = presentLocation({
+    result,
+    locationId: selLoc,
+    now,
+    lastError,
+    unchanged: stopUnchanged,
+    lang: uiLang(),
+    departures,
+    city: cityOfLocations(catIndex(), [selLoc]),
+  });
   // 'unchanged' is reported on the single freshness line below, so it never also takes a banner row.
   const notices = view.notices.filter(n => n.kind !== 'unchanged');
   banner.hidden = notices.length === 0;
