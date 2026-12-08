@@ -107,6 +107,29 @@ const FEATURES_PATTERN = {
   message:
     'features/ take services, ports and callbacks in their Deps, never a backend, platform code, an adapter, OTA, data/, an SDK or main.ts.',
 };
+/**
+ * main.ts and features/ move the camera through the camera director (presentation/camera-director, step 3.5b): `cameraDirector.request`
+ * with an intent, `cameraDirector.stop`, never the map's own camera calls. The move methods (`jumpTo`, `easeTo`, `flyTo`, `panTo`, …) are
+ * refused on any object, so an alias of `adapter.map`, a cast or a computed key does not get past it; `stop`, a common name (`launch.stop()`,
+ * `poller?.stop()`), is refused on `*.map` (bare, behind `!` or a cast, or computed) and on an object named `m` or `map`, the names an
+ * alias of the map takes. The one listed exception: main.ts's dev perf hooks (startPerfScenarios), which measure the raw map call and say
+ * so with an eslint-disable comment. The sheet controller's (`ctl.*`), the route screen's and follow's own camera paths move in 3.5c–3.5f.
+ */
+const CAMERA_MOVE_METHODS =
+  'jumpTo|easeTo|flyTo|panTo|panBy|zoomTo|zoomIn|zoomOut|rotateTo|resetNorth|resetNorthPitch|snapToNorth|fitBounds|fitScreenCoordinates|setCenter|setZoom|setBearing|setPitch';
+const NO_DIRECT_CAMERA_MESSAGE =
+  'Move the camera with cameraDirector.request(intent) or cameraDirector.stop() (presentation/camera-director), not the map.';
+const NO_DIRECT_CAMERA = [
+  {
+    selector: `CallExpression[callee.type='MemberExpression']:matches([callee.property.name=/^(?:${CAMERA_MOVE_METHODS})$/], [callee.computed=true][callee.property.value=/^(?:${CAMERA_MOVE_METHODS})$/])`,
+    message: NO_DIRECT_CAMERA_MESSAGE,
+  },
+  {
+    selector:
+      "CallExpression[callee.type='MemberExpression']:matches([callee.property.name='stop'], [callee.computed=true][callee.property.value='stop']):matches([callee.object.property.name='map'], [callee.object.expression.property.name='map'], [callee.object.property.value='map'], [callee.object.name=/^(?:m|map)$/])",
+    message: NO_DIRECT_CAMERA_MESSAGE,
+  },
+];
 /** What pure code (core/, presentation/, renderer-api/, the pure ui/ renderers) may not import. */
 const CORE_PATTERNS = [
   {
@@ -399,6 +422,7 @@ export default tseslint.config(
           "CallExpression[callee.type='MemberExpression'][callee.property.name=/^(?:setThemes|setLanguage|setLocations|setIslands|setCrossings|setLanes|setLaneFocus|setYou|setHeading|setRideProfile|setStopMarks|setRideAhead|setRideWatches|setPlaces|setRoute|setRouteFocusVisible|setRouteChrome|setTopPadding)$/]:matches([callee.object.name=/^(?:adapter|nativeHost)$/], [callee.object.expression.name=/^(?:adapter|nativeHost)$/])",
         message: 'Write the map intent (mapIntent.write*, presentation/map-intent) instead of calling the map backend.',
       },
+      ...NO_DIRECT_CAMERA,
     ],
   }),
   appSrcBlock(['app/src/ui/**/*.ts'], {
@@ -464,11 +488,16 @@ export default tseslint.config(
   // features/: framework-independent feature controllers and their thin DOM views (docs/architecture/app-shell.md#anatomy-of-a-feature-module).
   // Like shell/ and ui/, they take services, ports and narrow callbacks, never a backend, platform code, an adapter, the OTA runtime,
   // the data layer, an SDK or main.ts; step 2.1a created the directory.
-  appSrcBlock(['app/src/features/**/*.ts'], { ignores: ['app/src/features/follow/**'], patterns: [FEATURES_PATTERN] }),
+  appSrcBlock(['app/src/features/**/*.ts'], {
+    ignores: ['app/src/features/follow/**'],
+    patterns: [FEATURES_PATTERN],
+    syntax: NO_DIRECT_CAMERA,
+  }),
   // features/follow (steps 2.3–2.4b): the follow-a-bus view. Besides the features/ rule: it imports no other feature (cross-feature calls
   // come in its Deps), and it is not the journey (D1, docs/architecture/active-journey.md): the get-off reminder, the journey bar and
   // the journey's state stay out of it.
   appSrcBlock(['app/src/features/follow/**/*.ts'], {
+    syntax: NO_DIRECT_CAMERA,
     patterns: [
       FEATURES_PATTERN,
       {

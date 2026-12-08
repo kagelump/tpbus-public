@@ -49,7 +49,6 @@ export interface RouteScreenMap {
   stopRouteMotion(): void;
   whenIdle(ms: number): Promise<unknown>;
   readonly buses?: { detach(): void } | null;
-  readonly map: { stop(): unknown };
 }
 
 /** main.ts's objects and free functions, under the names the moved bodies use. */
@@ -88,6 +87,8 @@ export interface RouteScreenDeps {
   detentOf(p: number): Detent;
   routeInputActive(): boolean;
   interruptRouteEase(): void;
+  /** End any camera animation where it is (the camera director's `stop`). */
+  stopCamera(): void;
   clearRoutePlacePrompt(): void;
   clearRouteMapChrome(): void;
   flushPendingClose(): void;
@@ -652,7 +653,7 @@ export class RouteScreenController {
   closeToMap() {
     const d = this.d;
     d.ctl.cancelMotion();
-    d.adapter.map.stop();
+    d.stopCamera();
     // Close leaves at the route frame's top-down camera, not a mid-ease pitched stop view from the 450 ms fit.
     const camera = this.route?.camera ?? d.snapshotCamera();
     d.flushPendingClose();

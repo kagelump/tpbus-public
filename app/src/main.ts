@@ -149,6 +149,7 @@ import { nowMs, tlog, startStallWatch, startSlowCallbackWatch, reportWindow, ena
 import { debugEnabled, mountDebug } from './ui/debug';
 import { labelsAvoidBusPaths, setLabelsAvoidBusPaths } from './renderers/native-experiments';
 import { MapAdapter } from './ui/map-adapter';
+import { GlCameraPort } from './ui/gl-camera-port';
 import { installViewHook, type ViewHook } from './ui/view-hook';
 import { chooseMapKind } from './renderers/map-kind';
 import { NativeMapHost } from './renderers/native-map-host';
@@ -159,6 +160,7 @@ import { loadWithRetry } from './ui/startup-error';
 import { RecentsStore } from './core/recents';
 import { HOME_COARSE_M, MARK_ACTIVE_COLOR, panToShow, visibleCentre } from './core/zero-state';
 import { MapIntentStore, type StopLayersIntent } from './presentation/map-intent';
+import { CameraDirector, EVERY_AXIS } from './presentation/camera-director';
 import {
   focusControl,
   focusQuietly,
@@ -250,6 +252,12 @@ const data = new DataClient(),
   // DEPRECATED (#241, #241): one MapAdapter-shaped handle for both backends. The cast hides members the native
   // host lacks (it has no projection); #241 replaces `adapter` with ScenePresenter intents. Guard native-only paths with `nativeHost`.
   adapter = (nativeHost ?? new MapAdapter({ offline: FIXTURE_MAP_OFFLINE })) as unknown as MapAdapter,
+  /** The host's camera port (presentation/camera-director): the native host itself, or GL's over the adapter's map once it is built. */
+  cameraPort = nativeHost ?? new GlCameraPort(() => adapter.map),
+  /** main.ts's own camera moves (step 3.5b): intents through the host's camera port, never `adapter.map.jumpTo/easeTo/stop` (lint). */
+  cameraDirector = new CameraDirector({
+    port: () => cameraPort,
+  }),
   /** The sheets' geometry (shell/layout, steps 1.7a–1.7c): one copy, which screens configure and the controller frames with, and the
    *  free map's visible band. The DOM is measured here. */
   layoutModel = new Layout({
@@ -498,7 +506,13 @@ const nearby = new NearbyController({
     } // the user prefers 3D: the nearby view resumes it
     else {
       const zoom = Math.max(adapter.map.getZoom(), 16);
-      adapter.map.easeTo({ center: [origin.lon, origin.lat], zoom, pitch: 0, bearing: 0, duration: 700 });
+      void cameraDirector.request({
+        source: 'recenter',
+        owns: EVERY_AXIS,
+        target: { center: [origin.lon, origin.lat], zoom, pitch: 0, bearing: 0 },
+        animation: 'ease',
+        durationMs: 700,
+      });
       setMapMode('centered');
     }
   },
@@ -726,6 +740,7 @@ const routeScreen = new RouteScreenController({
   detentOf,
   routeInputActive,
   interruptRouteEase,
+  stopCamera: () => cameraDirector.stop(),
   clearRoutePlacePrompt,
   clearRouteMapChrome,
   flushPendingClose,
@@ -1152,7 +1167,7 @@ function openFavorite(locId: string): boolean {
     return true;
   }
   const l = catIndex().locations[locId];
-  if (l && !onMapScreen(l.lon, l.lat)) adapter.map.jumpTo(openStopMapCamera(snapshotCamera(), [l.lon, l.lat], false));
+  if (l && !onMapScreen(l.lon, l.lat)) jumpToStop([l.lon, l.lat]);
   selectPlace(p.id, locId);
   return true;
 }
@@ -1181,6 +1196,15 @@ function homeHeight(h: number, p: number, settled = true) {
   fabs.classList.toggle('covered', t >= 0.98);
   pushMapChrome();
 }
+/** Put a stop opened off screen on the map at once, top-down (core/scene's `openStopMapCamera`), before its sheet comes up. */
+function jumpToStop(at: [number, number]) {
+  void cameraDirector.request({
+    source: 'selection',
+    owns: EVERY_AXIS,
+    target: openStopMapCamera(snapshotCamera(), at, false),
+    animation: 'instant',
+  });
+}
 /** The carousel came to rest on a card: move the map only if that stop is off-screen or under the sheet. */
 function revealHomeCard(locId: string) {
   const l = catIndex()?.locations[locId];
@@ -1196,7 +1220,13 @@ function revealHomeCard(locId: string) {
   const c = panToShow(cam, { lat: l.lat, lon: l.lon }, band);
   if (!c) return;
   if (mapMode !== 'free') setMapMode('free');
-  adapter.map.easeTo({ center: [c.lon, c.lat], duration: 450 });
+  void cameraDirector.request({
+    source: 'reveal',
+    owns: ['center'],
+    target: { center: [c.lon, c.lat] },
+    animation: 'ease',
+    durationMs: 450,
+  });
 }
 /** When location watching started; without a fix after this long, the sheet says location is off instead of locating. */
 let locationStartedAt = 0;
@@ -2229,7 +2259,7 @@ function applyStopFrame(frame: StopFrame, reason: 'navigate' | 'back' | 'close' 
   layoutModel.configureSheet('stop', top); // the top bar as measured before the sheet was shown
   const target: Camera = { ...frame.camera, center: [frame.camera.center[0], frame.camera.center[1]] };
   if (!ctl.hasPlace) {
-    if (!onMapScreen(p.lon, p.lat)) adapter.map.jumpTo(openStopMapCamera(snapshotCamera(), [p.lon, p.lat], false));
+    if (!onMapScreen(p.lon, p.lat)) jumpToStop([p.lon, p.lat]);
     if (stopDetent(frame.detent) === 'half') prepareSheetSlide(homeTop || drawerHeight(1, layoutModel.sizes()));
     else endSheetSlide();
     ctl.enterStop(target);
@@ -2385,7 +2415,7 @@ function goBack() {
   if (route && routeSync(route, { kind: 'back' }).cameraCmd?.kind === 'cancel') {
     sheetInput.cancel();
     routeList.cancelPending();
-    adapter.map.stop();
+    cameraDirector.stop();
   }
   ctl.cancelMotion();
   flushPendingClose();
@@ -4501,8 +4531,19 @@ function placeCompass() {
   adapter.labels?.schedule(120);
 }
 compass.addEventListener('click', () => {
-  if (compass.dataset.mode === 'info') announce(compass.title);
-  else adapter.map.easeTo({ bearing: 0, duration: 300 }, router.mounted === 'route' ? { originalEvent: { type: 'compass' } } : {});
+  if (compass.dataset.mode === 'info') {
+    announce(compass.title);
+    return;
+  }
+  // North up. On a route it is the person's own move (GL reports it as a gesture), so the route hands its camera to them.
+  void cameraDirector.request({
+    source: 'compass',
+    owns: ['bearing'],
+    target: { bearing: 0 },
+    animation: 'ease',
+    durationMs: 300,
+    byUser: router.mounted === 'route',
+  });
 });
 /** Re-aim the stop camera (resize). */
 function retarget() {
@@ -4520,7 +4561,14 @@ const launch = new LaunchView({
     return { lat: c.lat, lon: c.lng, zoom: adapter.map.getZoom() };
   },
   inCoverage: at => inCoverage(at.lat, at.lon),
-  centre: at => adapter.map.easeTo({ center: [at.lon, at.lat], zoom: 15.5, pitch: 0, bearing: 0, duration: 900 }),
+  centre: at =>
+    void cameraDirector.request({
+      source: 'launch',
+      owns: EVERY_AXIS,
+      target: { center: [at.lon, at.lat], zoom: 15.5, pitch: 0, bearing: 0 },
+      animation: 'ease',
+      durationMs: 900,
+    }),
   now: () => Date.now(),
 });
 const stopLaunchOnTouch = () => launch.stop();
@@ -4615,16 +4663,26 @@ function applyUserCamera(duration: number) {
   if (ctl.hasPlace) {
     ctl.free = cam;
     ctl.schedule();
-  } else adapter.map.easeTo({ ...cam, duration });
+  } else void cameraDirector.request({ source: 'recenter', owns: EVERY_AXIS, target: cam, animation: 'ease', durationMs: duration });
 }
-/** Compass turns arrive many times a second: each ease carries on the one still running (MapLibre's `easeId`, deprecated in its types
- *  but honoured in 6.x; check again on a MapLibre upgrade), so the map sees one movestart…moveend per turn, not one per compass event. */
+/** Compass turns arrive many times a second: each ease carries on the one still running (the intent's `chain`: MapLibre's `easeId`,
+ *  deprecated in its types but honoured in 6.x, check again on a MapLibre upgrade; native's `easeChained`), so the map sees one
+ *  movestart…moveend per turn, not one per compass event. */
 const HEADING_EASE = 'tpbus-heading';
 function followHeading(h: number) {
   if (ctl.hasPlace) {
     ctl.free = { ...(ctl.free ?? adapter.camera()), bearing: h };
     ctl.schedule();
-  } else adapter.map.easeTo({ bearing: h, duration: 150, easing: t => t, easeId: HEADING_EASE });
+  } else
+    void cameraDirector.request({
+      source: 'heading',
+      owns: ['bearing'],
+      target: { bearing: h },
+      animation: 'ease',
+      durationMs: 150,
+      easing: 'linear',
+      chain: HEADING_EASE,
+    });
 }
 /** A pan, pinch or rotate of the person's own since the map last came to rest (the zero-state sheet may then rank from the map centre).
  *  ◎ clears it: the person's fix wins over a pan that ends after the press. */
@@ -4694,7 +4752,10 @@ async function startPerfScenarios() {
   if (!nativeHost) adapter.map.on('render', () => renders++);
   await runPerfScenarios(
     {
+      // The dev perf hooks drive the map directly: the one listed exception to the camera director (eslint.config.js).
+      // eslint-disable-next-line no-restricted-syntax -- perf scenarios measure the raw map call
       jumpTo: c => adapter.map.jumpTo(c),
+      // eslint-disable-next-line no-restricted-syntax -- perf scenarios measure the raw map call
       easeTo: (c, ms) => adapter.map.easeTo({ ...c, duration: ms }),
       frames: () => (nativeHost ? nativeHost.frames() : renders),
       ...(nativeHost

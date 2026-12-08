@@ -74,7 +74,6 @@ function harness(over: Partial<RouteScreenDeps> = {}) {
     adapter: recorder<RouteScreenDeps['adapter']>(log, 'adapter.', {
       camera: () => CAM,
       hasDrawableRoute: () => true,
-      map: { stop() {} },
       buses: { detach: () => log.push('buses.detach') },
     }),
     mapIntent: { writeRoute: (p: object) => log.push(`mapIntent.writeRoute:${Object.keys(p).join(',')}`) },
@@ -365,7 +364,7 @@ describe('features/route/screen: in-place changes and exits', () => {
     screen.open('tpe:R1', 0);
     log.length = 0;
     screen.closeToMap();
-    expect(log.slice(0, 2)).toEqual(['ctl.cancelMotion', 'flushPendingClose']);
+    expect(log.slice(0, 3)).toEqual(['ctl.cancelMotion', 'stopCamera', 'flushPendingClose']);
     expect(router.nav.current.kind).toBe('map');
   });
 
