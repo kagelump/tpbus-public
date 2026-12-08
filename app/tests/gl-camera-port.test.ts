@@ -1,14 +1,15 @@
 // The GL JS camera port (ui/gl-camera-port.ts, step 3.5b) over a fake MapLibre map: the same calls main.ts made directly, every move tagged
 // as the app's own (no `originalEvent`, so GL's user-move checks never fire on it), the compass on a route as the person's, and outcomes.
-// Interactivity (step 3.5d): the port passes it to MapAdapter's `setInteractive`, unchanged.
+// Interactivity (step 3.5d) and the ride's gesture policy (step 3.5e): the port passes them to MapAdapter's `setInteractive` and
+// `setRideGestures`, unchanged.
 import { describe, expect, it } from 'vitest';
 import { CAMERA_MOVE_TAG, GlCameraPort, type GlCameraMap } from '../src/ui/gl-camera-port';
 import type { Camera } from '../src/core/scene';
 
 type Ev = Record<string, unknown>;
 
-/** The adapter the port takes: its map (or none yet), and interactivity, which these tests do not look at. */
-const host = (map?: GlCameraMap) => ({ map, setInteractive() {} });
+/** The adapter the port takes: its map (or none yet), and interactivity and the ride's gestures, which these tests do not look at. */
+const host = (map?: GlCameraMap) => ({ map, setInteractive() {}, setRideGestures() {} });
 
 /** A map that records its calls and fires `moveend` with the call's event data, as MapLibre does (inside a jump, at an ease's end). */
 function fakeMap() {
@@ -166,10 +167,18 @@ describe('GlCameraPort', () => {
 describe('GlCameraPort: interactivity (step 3.5d)', () => {
   it('passes each setting to the adapter, every time (the adapter skips one that changes nothing)', () => {
     const seen: boolean[] = [];
-    const port = new GlCameraPort({ setInteractive: on => void seen.push(on) });
+    const port = new GlCameraPort({ setInteractive: on => void seen.push(on), setRideGestures() {} });
     port.setInteractive(false);
     port.setInteractive(false);
     port.setInteractive(true);
     expect(seen).toEqual([false, false, true]);
+  });
+
+  it("passes the ride's gesture policy to the adapter, every time (step 3.5e)", () => {
+    const seen: boolean[] = [];
+    const port = new GlCameraPort({ setInteractive() {}, setRideGestures: on => void seen.push(on) });
+    port.setRideGestures(true);
+    port.setRideGestures(false);
+    expect(seen).toEqual([true, false]);
   });
 });

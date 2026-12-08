@@ -31,6 +31,7 @@ function fakes() {
     },
     stopCamera: () => void log.push('host.stop'),
     setInteractive: on => void log.push(`host.interactive:${on}`),
+    setRideGestures: on => void log.push(`host.ride:${on}`),
   };
   const calls: unknown[][] = [];
   const scene: SceneAnimator = {
@@ -123,6 +124,13 @@ describe('SceneCameraPort: where each move goes', () => {
     expect(log).toEqual(['host.interactive:false', 'host.interactive:true']);
     expect(calls).toEqual([]);
   });
+  it("the ride's gesture policy (step 3.5e) goes to the host port, never the scene animator", () => {
+    const { director, log, calls } = fakes();
+    director.rideGestures(true);
+    director.rideGestures(false);
+    expect(log).toEqual(['host.ride:true', 'host.ride:false']);
+    expect(calls).toEqual([]);
+  });
 });
 
 /** rAF on a queue the test runs, as the controller tests do. */
@@ -169,7 +177,12 @@ function scene(native = false) {
   ctl.fullPx = 800;
   ctl.hasPlace = true;
   ctl.setRoutePadding({ top: 112, left: 24, right: 24, bottomExtra: 24 });
-  const hostPort: CameraHostPort = { moveCamera: () => Promise.resolve('completed'), stopCamera() {}, setInteractive() {} };
+  const hostPort: CameraHostPort = {
+    moveCamera: () => Promise.resolve('completed'),
+    stopCamera() {},
+    setInteractive() {},
+    setRideGestures() {},
+  };
   const port = new SceneCameraPort({ host: hostPort, scene: ctl, routeMotion: { stopRouteMotion() {} } });
   return { ctl, director: new CameraDirector({ port: () => port }), applied, commands, nativeStops: () => nativeStops };
 }

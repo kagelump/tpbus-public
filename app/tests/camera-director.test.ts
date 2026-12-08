@@ -1,8 +1,9 @@
-// The camera director (presentation/camera-director.ts, steps 3.5b–3.5d) through a fake port: owned axes only, durations as asked (reduced motion is the backends'), chains, outcomes, scene moves, stop scopes and interactivity.
+// The camera director (presentation/camera-director.ts, steps 3.5b–3.5e) through a fake port: owned axes only, durations as asked (reduced motion is the backends'), chains, outcomes, scene moves, stop scopes, interactivity, the sticky axes and the ride's gestures.
 import { describe, expect, it } from 'vitest';
 import {
   CameraDirector,
   EVERY_AXIS,
+  NO_STICKY,
   ownedTarget,
   SCENE_ANCHOR_MS,
   SCENE_OPEN_MS,
@@ -15,6 +16,7 @@ import {
   type CameraMove,
   type CameraOutcome,
 } from '../src/presentation/camera-director';
+import { RIDE, rideZoomOffset } from '../src/core/ride';
 
 function setup(o: { port?: boolean } = {}) {
   const moves: CameraMove[] = [];
@@ -22,6 +24,7 @@ function setup(o: { port?: boolean } = {}) {
   let stops = 0;
   const scopes: (CameraStopScope | undefined)[] = [];
   const interactive: boolean[] = [];
+  const ride: boolean[] = [];
   const port: CameraHostPort = {
     moveCamera: m => {
       moves.push(m);
@@ -32,6 +35,7 @@ function setup(o: { port?: boolean } = {}) {
       scopes.push(scope);
     },
     setInteractive: on => void interactive.push(on),
+    setRideGestures: on => void ride.push(on),
   };
   const director = new CameraDirector({ port: () => (o.port === false ? null : port) });
   return {
@@ -41,6 +45,7 @@ function setup(o: { port?: boolean } = {}) {
     stops: () => stops,
     scopes,
     interactive,
+    ride,
   };
 }
 
@@ -163,11 +168,17 @@ describe('CameraDirector', () => {
         },
         stopCamera: () => {},
         setInteractive: () => {},
+        setRideGestures: () => {},
       }),
     });
     expect(await throwing.request(ease())).toBe('rejected');
     const failing = new CameraDirector({
-      port: () => ({ moveCamera: () => Promise.reject(new Error('lost')), stopCamera: () => {}, setInteractive: () => {} }),
+      port: () => ({
+        moveCamera: () => Promise.reject(new Error('lost')),
+        stopCamera: () => {},
+        setInteractive: () => {},
+        setRideGestures: () => {},
+      }),
     });
     expect(await failing.request(ease())).toBe('rejected');
   });
@@ -265,6 +276,7 @@ describe('CameraDirector: what goes wrong (step 3.5c review)', () => {
     },
     stopCamera() {},
     setInteractive() {},
+    setRideGestures() {},
   });
 
   it('a scene move passes a non-finite target on, as the controller took it before; a map move refuses it', async () => {
@@ -311,5 +323,81 @@ describe('CameraDirector: interactivity (step 3.5d)', () => {
     ends[0]!('completed');
     expect(await move).toBe('completed');
     expect(stops()).toBe(0);
+  });
+});
+
+describe("CameraDirector: sticky axes and the ride's gestures (step 3.5e)", () => {
+  const at = (zoom: number, lon = 121.5) => ({ center: [lon, 25.05] as [number, number], zoom, pitch: 50, bearing: 10 });
+
+  it('starts with no sticky zoom', () => {
+    const { director } = setup();
+    expect(director.sticky).toEqual(NO_STICKY);
+    expect(director.sticky.followZoomOffset).toBe(0);
+  });
+
+  it("keeps a gesture's zoom relative to the camera the follow last set (follow-view's rule), clamped to the ride's range", () => {
+    const { director } = setup();
+    director.onGesture({ kind: 'end', camera: at(RIDE.zoom + 0.6), from: at(RIDE.zoom) });
+    expect(director.sticky.followZoomOffset).toBeCloseTo(0.6, 9);
+    // a second gesture adds to it, from wherever the follow framed (an automatic zoom-out of a leg does not count)
+    director.onGesture({ kind: 'end', camera: at(RIDE.zoom - 1.1), from: at(RIDE.zoom - 0.9) });
+    expect(director.sticky.followZoomOffset).toBeCloseTo(0.4, 9);
+    director.onGesture({ kind: 'end', camera: at(RIDE.zoom - 40), from: at(RIDE.zoom) });
+    expect(director.sticky.followZoomOffset).toBe(RIDE.minZoom - RIDE.zoom);
+    director.onGesture({ kind: 'end', camera: at(RIDE.zoom + 40), from: at(RIDE.zoom) });
+    expect(director.sticky.followZoomOffset).toBe(RIDE.maxZoom - RIDE.zoom);
+    // the rule is follow-view's: rideZoomOffset(RIDE.zoom + offset + Δzoom)
+    director.restoreSticky({ followZoomOffset: -0.3 });
+    director.onGesture({ kind: 'end', camera: at(16.2), from: at(16.9) });
+    expect(director.sticky.followZoomOffset).toBe(rideZoomOffset(RIDE.zoom - 0.3 + 16.2 - 16.9));
+  });
+
+  it('leaves the sticky zoom as it is with no camera to judge against (none set since a look around or a return)', () => {
+    const { director } = setup();
+    director.restoreSticky({ followZoomOffset: 0.7 });
+    director.onGesture({ kind: 'end', camera: at(RIDE.zoom + 2), from: null });
+    expect(director.sticky.followZoomOffset).toBe(0.7);
+  });
+
+  it('a recenter (back to the bus, resume) gives the ride its own zoom back', () => {
+    const { director } = setup();
+    director.onGesture({ kind: 'end', camera: at(RIDE.zoom - 1), from: at(RIDE.zoom) });
+    director.onGesture({ kind: 'recenter' });
+    expect(director.sticky).toEqual(NO_STICKY);
+  });
+
+  it('a snapshot stays as it was taken, and restoreSticky gives it back (a suspended ride resuming)', () => {
+    const { director } = setup();
+    director.onGesture({ kind: 'end', camera: at(RIDE.zoom + 1.2), from: at(RIDE.zoom) });
+    const snapshot = director.sticky;
+    director.onGesture({ kind: 'recenter' });
+    director.restoreSticky(NO_STICKY);
+    expect(snapshot.followZoomOffset).toBeCloseTo(1.2, 9);
+    director.restoreSticky(snapshot);
+    expect(director.sticky).toEqual(snapshot);
+    expect(director.sticky).not.toBe(snapshot); // a copy: the snapshot is never written
+  });
+
+  it('neither a gesture nor a restore moves the camera', () => {
+    const { director, moves, stops } = setup();
+    director.onGesture({ kind: 'end', camera: at(RIDE.zoom + 1), from: at(RIDE.zoom) });
+    director.onGesture({ kind: 'recenter' });
+    director.restoreSticky({ followZoomOffset: 0.5 });
+    expect(moves).toEqual([]);
+    expect(stops()).toBe(0);
+  });
+
+  it("hands the ride's gesture policy to the port every time, and does nothing without one", async () => {
+    const { director, ride, ends } = setup();
+    const move = director.request({ source: 'launch', owns: ['zoom'], target: { zoom: 15 }, animation: 'ease', durationMs: 300 });
+    director.rideGestures(true);
+    director.rideGestures(true);
+    director.rideGestures(false);
+    expect(ride).toEqual([true, true, false]);
+    ends[0]!('completed');
+    expect(await move).toBe('completed'); // not a camera move
+    const none = setup({ port: false });
+    expect(() => none.director.rideGestures(true)).not.toThrow();
+    expect(none.ride).toEqual([]);
   });
 });

@@ -9,6 +9,10 @@
 // `FollowDeps` under their old names, so each body reads as before with `d.` in front. The GL JS ride line's source and layers
 // (`rideAheadSource`, MapLibre layer specs) stay in main.ts, as do the route view's next-bus pick (`currentNextBus`), the route caption and
 // recenter button, and the ride search panel's DOM (features/follow/search-panel).
+//
+// The camera director (`FollowDeps.camera`, step 3.5e) holds the rider's sticky zoom (`sticky.followZoomOffset`): gestures and the follow
+// button write it there (`onGesture`), both Smart Follow loops read it, and a suspended ride's memo gives it back (`restoreSticky`). The
+// ride's gesture policy (zoom about the bus, no rotation) is the director's too (`rideGestures`).
 
 import type { Router } from '../../shell/router';
 import type { SceneController } from '../../ui/controller';
@@ -19,6 +23,7 @@ import { styleWritable } from '../../ui/map-rebuild';
 import { noteRideAhead } from '../../ui/view-hook';
 import type { MapIntentStore } from '../../presentation/map-intent';
 import { SETTLE_MS } from '../../presentation/app-camera';
+import { NO_STICKY, type CameraDirector } from '../../presentation/camera-director';
 import type { CameraSnapshot, Detent, RouteFrame } from '../../core/navigation';
 import { buildRouteDetail } from '../../core/route-detail';
 import type { City, Direction, StaticIndex } from '../../core/types';
@@ -79,7 +84,6 @@ export interface RideState {
   applied: Camera | null;
   lastStep: number;
   paused: boolean;
-  zoomOffset: number;
   /** The sheet's detent before the ride, restored when it ends. */
   detent: Detent;
   lastBus: DrawnBus | null;
@@ -111,6 +115,7 @@ export interface RideState {
     halfway?: number;
     target: Camera | null;
     viewport: SmartViewport | null;
+    /** The sticky zoom the current scene or leg was framed at (core/follow/follow-view): the baseline a step compares the director's with. */
     zoomOffset: number;
     reframe: boolean;
     lastCut: number;
@@ -126,7 +131,7 @@ export interface FollowMap {
     'onRideFrame' | 'setRide' | 'setRideProfile' | 'kick' | 'noteRideMoved' | 'showDirection' | 'focusVehicle' | 'displayPosition'
   > | null;
   readonly signals: Pick<SignalLayer, 'setRide' | 'setRideProgress'> | null;
-  /** GL JS: the map the ride camera projects with and whose gesture handlers it switches (deprecated with the GL path, #241). */
+  /** GL JS: the map the ride camera projects with (deprecated with the GL Smart Follow path, step 3.6). */
   readonly map: AppMap;
   readonly appCamera: { settleMs: number };
   camera(): Camera;
@@ -169,6 +174,8 @@ export interface FollowDeps {
   /** main.ts's `route`: the router's mirror of the current route frame. */
   frame(): RouteFrame | null;
   ctl: Pick<SceneController, 'routePadTop' | 'reduced' | 'ride' | 'p' | 'settle' | 'easeCameraFrom' | 'showRideCamera' | 'adoptCamera'>;
+  /** The camera director: the sticky zoom (read, written by gestures and the follow button, restored on resume) and the ride's gestures. */
+  camera: Pick<CameraDirector, 'sticky' | 'onGesture' | 'restoreSticky' | 'rideGestures'>;
   adapter: FollowMap;
   /** The native map host, or null on GL JS. */
   nativeHost: FollowNativeHost | null;
@@ -242,6 +249,11 @@ export class FollowController {
   /** A ride is on. */
   get riding(): boolean {
     return !!this.ride;
+  }
+
+  /** The rider's sticky zoom, relative to the ride's own (the camera director's one copy). */
+  private get zoomOffset(): number {
+    return this.d.camera.sticky.followZoomOffset;
   }
 
   /** Highlight the next bus to the selected stop and say how far off it is (was refreshRouteBusHighlight). */
@@ -391,7 +403,6 @@ export class FollowController {
   private setRideChrome(on: boolean) {
     const d = this.d,
       adapter = d.adapter;
-    const m = adapter.map;
     adapter.hideLayers(RIDE_HIDDEN_LAYERS, on);
     document.body.classList.toggle('riding', on); // hides the route sheet's notes, the search bar, ⋯ and the compass (style.css)
     d.closeRideSearch(false); // a ride ending under the search panel takes the panel (and the map's inert) with it
@@ -399,22 +410,10 @@ export class FollowController {
     // the signals are placed along the path the bus is pinned to, so they sit on the same road as the highlighted line
     const r = this.ride;
     adapter.signals?.setRide(on, on && r?.path && r.frame ? { anchor: new RouteAnchor(r.path), frame: r.frame } : null);
-    // pinch and wheel zoom around the camera's centre while riding (the bus), so a zoom alone never moves the bus off its place; a handler
-    // the adapter has switched off (a non-interactive mode) stays off
-    for (const h of [m.scrollZoom, m.touchZoomRotate]) {
-      if (!h.isEnabled()) continue;
-      h.disable();
-      h.enable(on ? { around: 'center' } : undefined);
-    }
-    if (on) {
-      m.dragRotate.disable();
-      m.touchZoomRotate.disableRotation();
-    } else {
-      m.dragRotate.enable();
-      m.touchZoomRotate.enableRotation();
-    }
+    // pinch and wheel zoom around the camera's centre while riding (the bus), so a zoom alone never moves the bus off its place; no rotation
+    d.camera.rideGestures(on);
   }
-  /** Follow the FAB's bus. `resume`: a suspended ride coming back (model.ts), with its zoom and its pre-follow detent. */
+  /** Follow the FAB's bus. `resume`: a suspended ride coming back (model.ts), with its sticky zoom and its pre-follow detent. */
   start(resume?: FollowMemo): boolean {
     const d = this.d,
       adapter = d.adapter,
@@ -432,6 +431,7 @@ export class FollowController {
       path = shape ? new SmoothPath(shape) : null,
       prefs = d.settings.get(),
       profile = rideProfile(prefs.lowPowerRide);
+    d.camera.restoreSticky(resume?.sticky ?? NO_STICKY); // a new ride starts at its own zoom; a resumed one at the rider's
     const ride: RideState = (this.ride = {
       vehicle: this.fabVehicle,
       routeId: route.routeId,
@@ -442,7 +442,6 @@ export class FollowController {
       applied: null,
       lastStep: now,
       paused: false,
-      zoomOffset: resume?.zoomOffset ?? 0,
       detent: resume?.detent ?? d.detentOf(ctl.p),
       lastBus: null,
       path,
@@ -522,7 +521,8 @@ export class FollowController {
       ride = this.ride;
     if (!ride) return;
     const cam = d.adapter.camera();
-    applyFollow(ride, resumeFollow(performance.now(), cam)); // the follow button always takes the ride back to its own zoom
+    d.camera.onGesture({ kind: 'recenter' }); // the follow button always takes the ride back to its own zoom
+    applyFollow(ride, resumeFollow(performance.now(), cam));
     ride.bannerKey = '';
     this.updateRideBanner(ride.lastBus);
     d.updateRouteRecenter();
@@ -532,8 +532,9 @@ export class FollowController {
   suspend() {
     const r = this.ride;
     if (!r) return;
+    const sticky = this.d.camera.sticky;
     this.stop(false);
-    this.suspended = suspendFollow(r);
+    this.suspended = suspendFollow(r, sticky);
   }
   /** End the ride for good: Back or the FAB (`restore`), another direction or route, closing to the map. */
   end(restore: boolean) {
@@ -575,7 +576,7 @@ export class FollowController {
   }
   /**
    * Where the ride camera places the bus on screen, and the map band between the banner and the sheet (CSS px, map canvas).
-   * @deprecated GL JS only (JS projection); native uses framing watches. Removed with the GL Smart Follow path in #241.
+   * @deprecated GL JS only (JS projection); native uses framing watches. Removed with the GL Smart Follow path (step 3.6).
    */
   private rideBusPoint(bus: DrawnBus | null) {
     return rideBusPointOn(this.d.adapter.map, bus);
@@ -603,8 +604,19 @@ export class FollowController {
       this.pause();
       return;
     }
-    // a gesture during the entry flight ends it where it is: the band's padding continues from where it was
-    applyFollow(r, gestureEnd(r, { camera: cam, now, verdict: g, padTop: () => adapter.map.getPadding().top ?? null }));
+    // its zoom is the rider's from now on (the director's sticky zoom, relative to the camera the ride last set); a gesture during the
+    // entry flight ends it where it is: the band's padding continues from where it was
+    d.camera.onGesture({ kind: 'end', camera: cam, from: r.applied });
+    applyFollow(
+      r,
+      gestureEnd(r, {
+        camera: cam,
+        now,
+        verdict: g,
+        zoomOffset: this.zoomOffset,
+        padTop: () => adapter.map.getPadding().top ?? null,
+      }),
+    );
     if (g === 'follow') {
       d.updateRouteRecenter();
       adapter.buses?.kick();
@@ -629,6 +641,7 @@ export class FollowController {
       now = performance.now();
     d.ctl.showRideCamera(cam);
     // back to the ride's own zoom too; during the entry flight the band's padding continues from where it is, as after a gesture
+    d.camera.onGesture({ kind: 'recenter' });
     applyFollow(r, returnToBus(r, { camera: cam, now, padTop: () => adapter.map.getPadding().top ?? null }));
     d.updateRouteRecenter();
     adapter.buses?.kick();
@@ -637,7 +650,7 @@ export class FollowController {
   fabTap() {
     const ride = this.ride;
     if (!ride) this.start();
-    else if (!ride.paused && (ride.lookUntil || ride.touched || rideZoomed(ride.zoomOffset)))
+    else if (!ride.paused && (ride.lookUntil || ride.touched || rideZoomed(this.zoomOffset)))
       this.returnToBus(); // zoomed or looking around: back to the bus at the ride's zoom, never the end of the ride
     else if (ride.paused) this.resume();
     else this.end(true);
@@ -657,7 +670,7 @@ export class FollowController {
     const p = r.path.pointAt(s);
     return { ...bus, displayLon: r.frame.lon(p.x), displayLat: r.frame.lat(p.y), displayHeading: p.heading };
   }
-  /** @deprecated GL JS only (reads the map's canvas, padding and field of view); removed with the GL Smart Follow path in #241. */
+  /** @deprecated GL JS only (reads the map's canvas, padding and field of view); removed with the GL Smart Follow path (step 3.6). */
   private smartRideViewport(r: RideState): SmartViewport {
     const map = this.d.adapter.map,
       cv = map.getCanvas(),
@@ -675,12 +688,13 @@ export class FollowController {
 
   /**
    * The scene is chosen once; each flight aims at that same camera even as the bus moves.
-   * @deprecated GL JS Smart Follow (JS projection, per-step flight). Native uses `nativeRideStep` (planSmartLeg + one native fit); #241
-   * moves GL JS onto the same intents and deletes this, so Smart Follow has one camera policy again.
+   * @deprecated GL JS Smart Follow (JS projection, per-step flight). Native uses `nativeRideStep` (planSmartLeg + one native fit); step
+   * 3.6 moves GL JS onto the same intents and deletes this, so Smart Follow has one camera policy again.
    */
   private smartRideCamera(r: RideState, bus: DrawnBus, now: number): Camera | null {
     const adapter = this.d.adapter;
-    const smart = r.smart;
+    const smart = r.smart,
+      zoomOffset = this.zoomOffset;
     if (!styleWritable(adapter.map) || bus.quality === 'stale' || bus.liveAgeS > RIDE_STALE_S) return null;
     const viewport = this.smartRideViewport(r);
     if (viewport.w - viewport.left - viewport.right < 64 || viewport.h - viewport.top - viewport.bottom < 86) return null;
@@ -697,7 +711,7 @@ export class FollowController {
       Math.abs(viewport.left - baseline.left) > 12 ||
       Math.abs(viewport.right - baseline.right) > 12;
     const flight = !!smart.target && now - r.flight.at < r.flight.ms && !smart.reframe;
-    const zoomChanged = r.zoomOffset !== smart.zoomOffset;
+    const zoomChanged = zoomOffset !== smart.zoomOffset;
     if (!flight || resized || zoomChanged) {
       const current = smart.scene;
       if (smart.halfway === undefined && smart.target && route && s !== null) {
@@ -727,19 +741,19 @@ export class FollowController {
                   s,
                   viewport,
                   r.profile.pitch,
-                  r.zoomOffset,
+                  zoomOffset,
                   bus.displayHeading,
                   change === 'halfway' ? 'bus' : 'previous-stop',
                 );
         }
         const at: [number, number] = [bus.displayLon, bus.displayLat];
-        // off the route the bus is framed with the nearest stretch of it, so the muted route stays on screen (#186)
+        // off the route the bus is framed with the nearest stretch of it, so the muted route stays on screen
         const target =
           scene?.camera ??
           (route && !useRoute && r.offRoute
-            ? smartOffRouteCamera(route, at, viewport, r.profile.pitch, r.zoomOffset, bus.displayHeading)
+            ? smartOffRouteCamera(route, at, viewport, r.profile.pitch, zoomOffset, bus.displayHeading)
             : null) ??
-          smartLocalCamera(at, bus.displayHeading, r.profile.pitch, r.zoomOffset);
+          smartLocalCamera(at, bus.displayHeading, r.profile.pitch, zoomOffset);
         if (
           smart.target &&
           !smart.reframe &&
@@ -754,11 +768,11 @@ export class FollowController {
         smart.halfway = scene && route && s !== null ? smartHalfway(route, s, target, viewport) : undefined;
         smart.next =
           scene && route && scene.end < route.length - 1
-            ? planSmartScene(route, scene.end, viewport, r.profile.pitch, r.zoomOffset, bus.displayHeading, 'overlap')
+            ? planSmartScene(route, scene.end, viewport, r.profile.pitch, zoomOffset, bus.displayHeading, 'overlap')
             : null;
         smart.target = target;
         smart.viewport = viewport;
-        smart.zoomOffset = r.zoomOffset;
+        smart.zoomOffset = zoomOffset;
         smart.reframe = false;
         smart.lastCut = now;
         r.flight = {
@@ -781,15 +795,16 @@ export class FollowController {
     const smart = r.smart,
       route = smart.route,
       s = rideProgressS(bus),
-      zoomChanged = r.zoomOffset !== smart.zoomOffset;
+      zoomOffset = this.zoomOffset,
+      zoomChanged = zoomOffset !== smart.zoomOffset;
     const inBand = host.rideBusInBand(28);
     const change =
       smart.leg && route && s !== null ? smartLegChange(smart.leg, s, route.length, inBand) : inBand === false ? 'recover' : null;
     if (!nativeLegCut(smart, { zoomChanged, change, now })) return;
     const leg = route && s !== null ? planSmartLeg(route, s, bus.displayHeading, change === 'halfway' ? 'bus' : 'previous-stop') : null;
-    const maxZoom = Math.min(RIDE.maxZoom, Math.max(RIDE.minZoom, RIDE.zoom + r.zoomOffset));
+    const maxZoom = Math.min(RIDE.maxZoom, Math.max(RIDE.minZoom, RIDE.zoom + zoomOffset));
     const first = !smart.leg && !smart.target;
-    // off the route (no leg) the nearest stretch of it is a preferred target, shed when it cannot fit with the bus (#186)
+    // off the route (no leg) the nearest stretch of it is a preferred target, shed when it cannot fit with the bus
     const stretch = !leg && route && r.offRoute ? this.nativeOffRouteStretch(route, [bus.displayLon, bus.displayLat]) : null;
     const id = host.fitRide(
       leg ? leg.points : [[bus.displayLon, bus.displayLat]],
@@ -810,7 +825,7 @@ export class FollowController {
       },
     );
     if (!id) return;
-    applyFollow(r, legCut(smart, leg, r.zoomOffset, now));
+    applyFollow(r, legCut(smart, leg, zoomOffset, now));
   }
 
   /** One ride step (the bus layer's `onRideFrame`): the banner, the line and the camera for the bus about to be drawn. */
@@ -938,7 +953,7 @@ export class FollowController {
     if (!show) return;
     const on = !!ride && !ride.paused,
       looking = !!ride?.lookUntil,
-      back = !!ride && !ride.paused && (looking || rideZoomed(ride.zoomOffset)),
+      back = !!ride && !ride.paused && (looking || rideZoomed(this.zoomOffset)),
       lang = d.uiLang();
     b.setAttribute('aria-pressed', String(!!ride));
     b.classList.toggle('on', on);

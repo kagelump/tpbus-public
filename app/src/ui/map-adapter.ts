@@ -1755,6 +1755,26 @@ export class MapAdapter implements MapHost {
     if (on && !this.routeMode) m.touchPitch.enable();
     else m.touchPitch.disable();
   }
+  /**
+   * The GL camera port's ride gesture policy (ui/gl-camera-port, step 3.5e; moved from features/follow): only the camera director calls
+   * it, through the port. While riding, pinch and wheel zoom around the camera's centre (the bus), so a zoom alone never moves the bus off
+   * its place, and the map does not rotate. A handler `setInteractive` has switched off (a non-interactive mode) stays off.
+   */
+  setRideGestures(on: boolean) {
+    const m = this.map;
+    for (const h of [m.scrollZoom, m.touchZoomRotate]) {
+      if (!h.isEnabled()) continue;
+      h.disable();
+      h.enable(on ? { around: 'center' } : undefined);
+    }
+    if (on) {
+      m.dragRotate.disable();
+      m.touchZoomRotate.disableRotation();
+    } else {
+      m.dragRotate.enable();
+      m.touchZoomRotate.enableRotation();
+    }
+  }
   /** Missing-image resolver for icons OpenFreeMap's style names but its icon sheet lacks: a transparent pixel. */
   private blankImage = (id: string) => {
     if (!this.map.hasImage(id)) this.map.addImage(id, { width: 1, height: 1, data: new Uint8Array(4) });

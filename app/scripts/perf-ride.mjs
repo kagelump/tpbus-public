@@ -470,11 +470,11 @@ async function oneRun(run, outDir, url, tag) {
     result.scene.cruise = await page.evaluate(rideState);
   }
   if (phases.includes('zoom14')) {
-    await page.evaluate(() => (window.__tpbus.ride().zoomOffset = 14 - 17.5));
+    await page.evaluate(() => window.__tpbus.setFollowZoomOffset(14 - 17.5));
     await sleep(1200);
     result.phases.zoom14 = await measure(page, cdp, +o.hold);
     result.scene.zoom14 = await page.evaluate(rideState);
-    await page.evaluate(() => (window.__tpbus.ride().zoomOffset = 0));
+    await page.evaluate(() => window.__tpbus.setFollowZoomOffset(0));
     await sleep(1200);
   }
   if (phases.includes('look')) {

@@ -85,7 +85,7 @@ try {
         progress: r.lastBus?.displayS,
         center: camera.center,
         zoom: camera.zoom,
-        zoomOffset: r.zoomOffset,
+        zoomOffset: t.diagnostics.follow().zoomOffset, // the rider's sticky zoom: the camera director's (step 3.5e)
         lookUntil: r.lookUntil,
         paused: r.paused,
         bus: bus && [bus.x, bus.y],
@@ -335,7 +335,7 @@ try {
   // from before following (which ending it restores).
   const suspended = await page.evaluate(() => ({
     vehicle: window.__tpbus.ride().vehicle,
-    zoomOffset: window.__tpbus.ride().zoomOffset,
+    zoomOffset: window.__tpbus.diagnostics.follow().zoomOffset,
     detent: window.__tpbus.ride().detent,
   }));
   await page.evaluate(() => window.__tpbus.selectPlace(window.__tpbus.places[0].id));
@@ -349,7 +349,7 @@ try {
   await wait(() => window.__tpbus.diagnostics.mounted() === 'route' && window.__tpbus.diagnostics.follow());
   const resumed = await page.evaluate(() => ({
     vehicle: window.__tpbus.ride().vehicle,
-    zoomOffset: window.__tpbus.ride().zoomOffset,
+    zoomOffset: window.__tpbus.diagnostics.follow().zoomOffset,
     detent: window.__tpbus.ride().detent,
   }));
   assert.deepEqual(resumed, suspended);

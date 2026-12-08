@@ -70,7 +70,6 @@ export class ScenePresenter {
   private revision = 0;
   private commandSeq = 0;
   private activeCommandId: string | null = null;
-  private inSmartFollow = false;
   private fleetSync: FleetPathSync;
   readonly cameraTracker = new CameraStateTracker();
   private status: RendererStatus;
@@ -155,11 +154,6 @@ export class ScenePresenter {
 
   setCallbacks(callbacks: ScenePresenterCallbacks): void {
     this.callbacks = { ...this.callbacks, ...callbacks };
-  }
-
-  setSmartFollowActive(active: boolean): void {
-    this.inSmartFollow = active;
-    if (!active) this.cameraTracker.resetFollowPreferences();
   }
 
   async start(): Promise<RendererCapabilities> {
@@ -492,18 +486,18 @@ export class ScenePresenter {
         }
         return;
       case 'cameraGestureStarted':
-        this.cameraTracker.onCameraEvent(event, this.inSmartFollow);
+        this.cameraTracker.onCameraEvent(event);
         this.lastKnownCamera = event.checkpoint.axes;
         this.noteCheckpoint(event.checkpoint);
         this.callbacks.onGestureStarted?.(event.axes, event.checkpoint.axes);
         return;
       case 'cameraGestureAxesChanged':
-        this.cameraTracker.onCameraEvent(event, this.inSmartFollow);
+        this.cameraTracker.onCameraEvent(event);
         this.lastKnownCamera = event.checkpoint.axes;
         this.noteCheckpoint(event.checkpoint);
         return;
       case 'cameraGestureEnded':
-        this.cameraTracker.onCameraEvent(event, this.inSmartFollow);
+        this.cameraTracker.onCameraEvent(event);
         this.lastKnownCamera = event.checkpoint.axes;
         this.noteCheckpoint(event.checkpoint);
         this.callbacks.onGestureEnded?.(event.axes, event.checkpoint.axes);
@@ -511,7 +505,7 @@ export class ScenePresenter {
         return;
       case 'cameraCommandEnded':
         if (this.activeCommandId === event.commandId) this.activeCommandId = null;
-        this.cameraTracker.onCameraEvent(event, this.inSmartFollow);
+        this.cameraTracker.onCameraEvent(event);
         if (event.checkpoint) {
           this.lastKnownCamera = event.checkpoint.axes;
           this.noteCheckpoint(event.checkpoint);

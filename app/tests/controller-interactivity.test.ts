@@ -57,6 +57,7 @@ function setup(native: boolean) {
     moveCamera: () => Promise.resolve('completed'),
     stopCamera() {},
     setInteractive: on => void interactive.push(on),
+    setRideGestures() {},
   };
   let port: SceneCameraPort | null = null;
   const director = new CameraDirector({ port: () => port });
