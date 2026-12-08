@@ -369,8 +369,8 @@ try {
   // unless the next report confirms it, so a batch sent within a few seconds of the last one could keep the bus where it was (moving it
   // three stops on had no report left to confirm it). Each batch starts 2 s after the previous one ends, so every report is new and
   // the move is confirmed.
-  const ingest = async s0 => {
-    const report = await page.evaluate(async s0 => {
+  const ingest = async (s0, vehicle = 'tpe:E2E-RESUME', speedMps = 8) => {
+    const report = await page.evaluate(async ([s0, vehicle, speedMps]) => {
       const t = window.__tpbus,
         shape = t.predictor.shapeFor('tpe:R810:0');
       const after = (window.__resumeNewest ?? -Infinity) + 6000;
@@ -380,14 +380,14 @@ try {
       const fix = (s, time) => {
         const p = shape.pointAt(s);
         return {
-          vehicle: 'tpe:E2E-RESUME',
+          vehicle,
           source: 'tpe',
           routeId: 'tpe:R810',
           pathId: null,
           dir: 0,
           lat: shape.frame.lat(p.y),
           lon: shape.frame.lon(p.x),
-          speedMps: 8,
+          speedMps,
           azDeg: p.heading,
           t: time,
           status: 'normal',
@@ -398,9 +398,9 @@ try {
         publishedAt: now,
         receivedAt: now,
         dropped: {},
-        fixes: [fix(s0 - 32, now - 4000), fix(s0 - 16, now - 2000), fix(s0, now)],
+        fixes: [fix(s0 - speedMps * 4, now - 4000), fix(s0 - speedMps * 2, now - 2000), fix(s0, now)],
       });
-    }, s0);
+    }, [s0, vehicle, speedMps]);
     assert.ok(report.accepted >= 2 && !report.rejected.late, `the predictor took the batch: ${JSON.stringify(report)}`);
   };
   const stopS = i => page.evaluate(i => window.__tpbus.predictor.shapeFor('tpe:R810:0').stopS[i], i);
@@ -443,6 +443,9 @@ try {
     await wait(() => window.__tpbus.diagnostics.mounted() === 'stop' && window.__tpbus.diagnostics.followSuspended()?.state === 'held');
     assert.equal(await page.evaluate(() => window.__tpbus.diagnostics.follow()), null, 'leaving the route suspends the ride');
   };
+  // The first bus reports standing where it was ingested: its last report is from the start, and the predictor's guess for it must not
+  // pass the second bus while this part runs (the queue then keeps the second bus behind it).
+  await ingest((await stopS(6)) + 30, 'tpe:E2E-SMART', 0);
   // Opening another route from the stop drops the suspended ride: it is no longer one Back away.
   await followAgain();
   const otherRoute = await page.evaluate(() => Object.keys(window.__tpbus.index.routes).find(id => id !== 'tpe:R810'));
