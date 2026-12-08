@@ -1,4 +1,4 @@
-import { projectTapPosition, type AppMap } from '../../ui/map-api';
+import type { Map as MapLibreMap } from 'maplibre-gl';
 import type * as maplibregl from 'maplibre-gl';
 import type { Lang } from '../../core/i18n';
 import { perfFlag } from '../../perf';
@@ -208,7 +208,7 @@ export class SignalLayer {
    * signal for its own camera animation, so a refresh waits for the animation to settle (see onMoveEnd).
    */
   constructor(
-    private map: AppMap,
+    private map: MapLibreMap,
     private otherImages: ((id: string) => void) | null = null,
     private camera: AppCamera | null = null,
   ) {
@@ -657,8 +657,7 @@ export class SignalLayer {
   /** The light under a tap (a pin's body, or its foot), or null. Pure lookup; `tap` opens it. */
   pick(point: maplibregl.Point): PickedLight | null {
     if (!this.debug || !this.enabled || !this.ready || !styleWritable(this.map)) return null;
-    const staticOn =
-        (this.map.tapProjection?.zoom ?? this.map.getZoom()) >= 17.5 && Number(this.map.getGlobalState?.()?.[STATE_KEY] ?? 0) < 0.5,
+    const staticOn = this.map.getZoom() >= 17.5 && Number(this.map.getGlobalState?.()?.[STATE_KEY] ?? 0) < 0.5,
       layers = ['sig-live', ...(staticOn ? ['sig-pin-s'] : []), ...(this.ride ? ['sig-cd'] : [])].filter(id => this.map.getLayer(id)),
       box: [[number, number], [number, number]] = [
         [point.x - 8, point.y - 8],
@@ -667,7 +666,7 @@ export class SignalLayer {
     const hits = this.map.queryRenderedFeatures(box, { layers }).filter(f => f.geometry.type === 'Point');
     const [bx, by] = this.ride ? [RIDE_HEAD_W / 2, RIDE_HEAD_H * 0.65] : [0, 12],
       near = (f: maplibregl.MapGeoJSONFeature) => {
-        const p = projectTapPosition(this.map, (f.geometry as GeoJSON.Point).coordinates as [number, number]);
+        const p = this.map.project((f.geometry as GeoJSON.Point).coordinates as [number, number]);
         return Math.hypot(p.x + bx - point.x, p.y - by - point.y);
       }; // the pin body is ~12 px above its foot (a ride head's is up and to the right of its post)
     const f = hits.sort((a, b) => near(a) - near(b))[0];

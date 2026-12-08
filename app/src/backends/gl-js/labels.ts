@@ -1,4 +1,4 @@
-import type { AppMap } from '../../ui/map-api';
+import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { AppMarker, MarkerCtor } from './map-kit';
 import type * as maplibregl from 'maplibre-gl';
 import { palOf } from '../../core/theme';
@@ -91,7 +91,7 @@ export class LabelLayer {
   private sizes = new ResizeObserver(() => this.schedule(60, 'measure'));
 
   constructor(
-    private map: AppMap,
+    private map: MapLibreMap,
     private Marker: MarkerCtor,
   ) {
     this.apply();

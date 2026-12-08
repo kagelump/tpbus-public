@@ -1,11 +1,10 @@
 // The scene GL JS draws over its base map (step 3.6b, moved from MapAdapter): the overlay sources, layers and images, the stop, label,
 // bus and signal layers, the context channels (backends/gl-js/context-draw.ts, route-draw.ts), the ride's road ahead, the "you" dot,
 // cone and accuracy ring, the base map's colour themes, the lanes' paint and the chevrons' march, the ride profile's map side, and
-// what a style rebuild must write again. Two feeders draw through it: MapAdapter (gl-legacy) from its scene channels, and GlJsRenderer
-// (gl) from the renderer contract's scene through MapLibreDriver (backends/gl-js/wire-context.ts turns the wire into the same channels).
-// What only one of them does stays with it: MapAdapter's taps, gestures, per-frame camera and stop-view crossfade; GlJsRenderer's hit
-// targets (`hitsAt`) and viewport (`setViewport`).
-import type { AppMap } from '../../ui/map-api';
+// what a style rebuild must write again. GlJsRenderer feeds it from the renderer contract's scene through MapLibreDriver and GlSceneFeed
+// (backends/gl-js/wire-context.ts turns the wire into the channels); its hit targets (`hitsAt`) and viewport (`setViewport`) are its own.
+// (MapAdapter, its other feeder until step 3.7, is deleted; parts only it used are still here: the stop-view stylisation, `onRestore`.)
+import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { AppMarker, MarkerCtor } from './map-kit';
 import { SignalLayer, type PickedLight } from './signal-layer';
 import type * as maplibregl from 'maplibre-gl';
@@ -70,7 +69,7 @@ const MARCH_MS = 50;
 const SELECTED_STOP_HEX = '#c7703a';
 
 /** Missing-image resolver for icons OpenFreeMap's style names but its icon sheet lacks: a transparent pixel. */
-export function blankImageResolver(map: AppMap): (id: string) => void {
+export function blankImageResolver(map: MapLibreMap): (id: string) => void {
   return id => {
     if (!map.hasImage(id)) map.addImage(id, { width: 1, height: 1, data: new Uint8Array(4) });
   };
@@ -154,7 +153,7 @@ export class GlScene {
   private readonly opts: Omit<GlSceneOptions, 'places' | 'weightOf'>;
 
   constructor(
-    readonly map: AppMap,
+    readonly map: MapLibreMap,
     options: GlSceneOptions,
   ) {
     const { places, weightOf, ...opts } = options;
@@ -624,7 +623,7 @@ export class GlScene {
       had = this.paintedThemes;
     if ((had.map === want.map && had.stop === want.stop) || !styleWritable(this.map)) return; // restoreAfterRebuild paints them
     const m = this.map;
-    type Paint = Parameters<AppMap['setPaintProperty']>;
+    type Paint = Parameters<MapLibreMap['setPaintProperty']>;
     const targets = this.themeTargets.filter(t => m.getLayer(t.id));
     // A new theme fades over PAINT_FADE, longer than the colours' standing THEME_COLOUR_STEP (which only blends the scene's steps).
     // MapLibre takes a property's transition when the next frame starts the change, so the fade is set for that frame and the standing
@@ -649,7 +648,7 @@ export class GlScene {
         m.once('render', restore);
         return;
       }
-      type Paint = Parameters<AppMap['setPaintProperty']>;
+      type Paint = Parameters<MapLibreMap['setPaintProperty']>;
       for (const t of this.themeTargets)
         if (m.getLayer(t.id)) m.setPaintProperty(t.id, `${t.prop}-transition` as Paint[1], THEME_COLOUR_STEP as Paint[2]);
     };
@@ -706,7 +705,7 @@ export class GlScene {
     });
   }
   /** Prepared lane pieces for drawing: cut to the fade length, with cumulative metres for chevron placement. */
-  /** The lanes as drawn (read by MapAdapter's `laneDraw`, which a flow reads until step 3.7). */
+  /** The lanes as drawn (empty-overlay-sources reads them through the diagnostics' `gl().scene`). */
   laneDraw: LaneDraw[] = [];
   /** The lanes channel: the lanes, the bay, their chevrons, and the lanes and headings the pills keep clear of. */
   private drawLanes(lanes: SceneChannels['lanes']) {

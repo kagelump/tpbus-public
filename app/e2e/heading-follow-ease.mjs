@@ -1,9 +1,9 @@
 // In the 3D follow mode the map turns with the compass, which reports many times a second. A movement ends only when an ease reaches
-// a reading's bearing, never half way because the next compass reading interrupted it (MapAdapter carries each turn's ease on from the
-// running one, so it sees one movement per turn; a renderer's camera driver chains the eases, one at a time) (before, each reading ended the last ease short of its bearing with a
+// a reading's bearing, never half way because the next compass reading interrupted it (the renderer's camera driver chains the eases,
+// one at a time) (before, each reading ended the last ease short of its bearing with a
 // full moveend: every moveend listener ran, and the launch view was written to storage, once per reading). A drag still takes over.
 // Compass readings are replayed at 30 per second; the browser has no permission prompt for them here, as on Android.
-// Renderer-neutral: it reads the map through window.__tpbus.view (ui/view-hook.ts), not AppMap.
+// Renderer-neutral: it reads the map through window.__tpbus.view (ui/view-hook.ts).
 //   npm run dev -- --host 127.0.0.1 --port 5197 --strictPort
 //   node e2e/heading-follow-ease.mjs http://127.0.0.1:5197
 import assert from 'node:assert/strict';
@@ -50,9 +50,8 @@ try {
   await page.evaluate(async () => await window.__tpbus.view.whenIdle(8000));
 
   /** Replays `n` compass readings at 30/s turning 1.5 degrees each; counts movements and the moveends that stopped short: at a bearing
-   *  no camera command asked for. MapAdapter (gl-legacy) carries each turn's ease on from the running one, so its one movement ends at the
-   *  last reading; a renderer's camera driver chains them instead (one ease at a time, each to its own reading's bearing, the newest
-   *  waiting), so a movement ends at a reading's bearing, not necessarily the last. Neither stops an ease half way. */
+   *  no camera command asked for. The renderer's camera driver chains them (one ease at a time, each to its own reading's bearing, the
+   *  newest waiting), so a movement ends at a reading's bearing, not necessarily the last, and never stops an ease half way. */
   const replay = n =>
     page.evaluate(n => {
       const v = window.__tpbus.view,
@@ -91,14 +90,8 @@ try {
   assert.equal(turn.movestart, turn.moveend);
   assert.equal(turn.short, 0, 'a compass reading ended the running ease short of its bearing (one movement per reading)');
   assert.ok(Math.abs(turn.bearing - 100) < 0.5, `the map should face the last reading (100°), faces ${turn.bearing}`);
-  if ((await page.evaluate(() => window.__tpbus.view.backend)) === 'gl-legacy') {
-    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('tpbus.launchView.v1') || 'null')?.camera?.bearing);
-    assert.ok(Math.abs(saved - turn.bearing) < 0.01, `the launch view should record the final bearing (${saved} vs ${turn.bearing})`);
-  } else {
-    // A renderer host reports a free-map move to the app only when a gesture made it (as native always has): the launch view
-    // remembers the drag below, not the compass's turns.
-    console.log('not-run: the launch view after compass turns (a renderer host remembers only gesture moves)');
-  }
+  // The renderer host reports a free-map move to the app only when a gesture made it (step 3.6d): the launch view remembers the drag
+  // below, not the compass's turns.
 
   // A drag in the middle of a turn takes the map out of follow mode, and its end is recorded as the user's camera.
   const during = replay(60);

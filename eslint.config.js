@@ -90,7 +90,7 @@ function appSrcBlock(files, { ignores = [], patterns = [], syntax = [] } = {}) {
 }
 
 /**
- * The map hosts (MapAdapter and the rest of the GL JS backend, RendererMapHost in renderer-host/) take the map intent as scene writes and draw the
+ * The map hosts (the GL JS backend and RendererMapHost in renderer-host/) take the map intent as scene writes and draw the
  * scene channels (step 3.4i). The rules that turn a write into the scene's inputs (the place index, the home marks' colours, what a place
  * change clears) live once, in presentation/scene-input-rules.ts behind `applySceneWrite`, as the deleted map intent sink's did: a host
  * that imported them could grow its own copy of the policy again.
@@ -108,19 +108,18 @@ const FEATURES_PATTERN = {
     'features/ take services, ports and callbacks in their Deps, never a backend, platform code, an adapter, OTA, data/, an SDK or main.ts.',
 };
 /**
- * Step 3.6a: the GL JS backend (backends/gl-js/: MapAdapter and the drawing code it holds, the GlMapDriver over MapLibre) is reached
- * from outside only by main.ts and ui/, and by value only through MapAdapter (`map-adapter`), until step 3.7 deletes MapAdapter; they
- * may still name its types (`import type`). Everything else refuses the directory outright (`NO_GL_BACKEND`, and the `backends` in
+ * Step 3.6a: the GL JS backend (backends/gl-js/: the GL drawing, GlScene, and the GlMapDriver over MapLibre) is built by src/app/platform.ts
+ * only. Since step 3.7 deleted MapAdapter, main.ts and ui/ may only name its types (`import type`). Everything else refuses the
+ * directory outright (`NO_GL_BACKEND`, and the `backends` in
  * CORE_PATTERNS, FEATURES_PATTERN and the shell/, platform/ and sim/ rules), but for the listed exceptions: features/follow's types of
  * the GL bus and signal layers it drives (`FOLLOW_FEATURES_PATTERN`; the layers stay in the backend, owner decision 2026-12-08), and the
  * value imports main.ts and ui/view-hook.ts make, each with an eslint-disable comment saying so. src/app/, the composition root, is not restricted.
  */
-const GL_BACKEND_MESSAGE =
-  'Only main.ts and ui/ reach the GL JS backend (backends/gl-js/), through MapAdapter (map-adapter) or its types, until step 3.7 deletes MapAdapter.';
+const GL_BACKEND_MESSAGE = 'Only src/app/ builds the GL JS backend (backends/gl-js/); main.ts and ui/ may name its types only.';
 const NO_GL_BACKEND = { regex: '(?:^|/)backends/gl-js(?:/|$)', message: GL_BACKEND_MESSAGE };
 const GL_BACKEND_VALUES = {
   selector:
-    ":matches(ImportDeclaration[importKind!='type'], ExportNamedDeclaration[exportKind!='type'], ExportAllDeclaration, ImportExpression)[source.value=/(?:^|\\/)backends\\/gl-js(?:\\/(?!map-adapter$)|$)/]",
+    ":matches(ImportDeclaration[importKind!='type'], ExportNamedDeclaration[exportKind!='type'], ExportAllDeclaration, ImportExpression)[source.value=/(?:^|\\/)backends\\/gl-js(?:\\/|$)/]",
   message: GL_BACKEND_MESSAGE,
 };
 /**

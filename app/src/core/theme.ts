@@ -262,7 +262,7 @@ export function themeTarget(layer: { id: string; type?: string; paint?: Record<s
   if (id === 'building' && layer.paint?.[prop] === undefined) return null; // a flat building layer without a colour keeps the style's
   return { id, prop, pick: t => t.base[id as BaseLayer] };
 }
-/** Our zebra crossings (backends/gl-js/map-adapter.ts adds the layer): themed like the base layers. */
+/** Our zebra crossings (backends/gl-js/gl-scene.ts adds the layer): themed like the base layers. */
 export const ZEBRA_TARGET: ThemeTarget = { id: 'zebra', prop: 'line-color', pick: t => t.marks.zebra };
 /** The paint value for a target: a plain colour when both views share a theme; otherwise a fade between them on the stylized state
  *  (0 = map, 1 = stop), which MapLibre re-evaluates as a stop opens and closes. */

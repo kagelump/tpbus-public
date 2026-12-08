@@ -37,7 +37,7 @@ import type { GlMapDriver, GlSceneDrawing } from '../../renderers/gl-js-renderer
 
 /** What draws the scene's parts on the driver's map. */
 export type SceneSink = GlSceneDrawing;
-import { projectTapPosition, type AppMap } from '../../ui/map-api';
+import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { MarkerCtor } from './map-kit';
 import type * as maplibregl from 'maplibre-gl';
 
@@ -59,8 +59,8 @@ export interface GlModule {
  */
 export async function createGlMap(
   gl: GlModule,
-  opts: { container: string; style: unknown; start: Camera; onBuilt?: (map: AppMap) => void },
-): Promise<AppMap> {
+  opts: { container: string; style: unknown; start: Camera; onBuilt?: (map: MapLibreMap) => void },
+): Promise<MapLibreMap> {
   const { container, style, start } = opts;
   const map = new gl.GlMap({
     container,
@@ -75,7 +75,7 @@ export async function createGlMap(
     attributionControl: { compact: true },
     canvasContextAttributes: { antialias: false },
     localIdeographFontFamily: '"PingFang TC","Noto Sans CJK TC",sans-serif',
-  } as maplibregl.MapOptions) as unknown as AppMap;
+  } as maplibregl.MapOptions) as unknown as MapLibreMap;
   map.on('error', e => console.error(`[tpbus] map error: ${String(e.error)}\n${e.error instanceof Error ? (e.error.stack ?? '') : ''}`));
   map.setVerticalFieldOfView(FOV_DEG);
   opts.onBuilt?.(map);
@@ -84,10 +84,10 @@ export async function createGlMap(
 }
 
 /** Whether the map is between style rebuilds (backends/gl-js/map-rebuild.ts); the driver takes it so it can be tested without one. */
-type Writable = (map: AppMap) => boolean;
+type Writable = (map: MapLibreMap) => boolean;
 
 /** Whether the base map's source has settled (loaded, failures included), or the style has none. */
-export function baseSettled(map: AppMap, writable: Writable): boolean {
+export function baseSettled(map: MapLibreMap, writable: Writable): boolean {
   return writable(map) && (!map.getSource('openmaptiles') || map.isSourceLoaded('openmaptiles'));
 }
 
@@ -114,8 +114,8 @@ const CENTER_EPS_DEG = 2e-4,
   ANGLE_EPS_DEG = 0.01;
 
 /** The MapLibre calls a move makes. */
-type CameraMap = Pick<AppMap, 'jumpTo' | 'easeTo' | 'on' | 'off' | 'getCenter' | 'getZoom' | 'getPitch' | 'getBearing'> & {
-  /** MapLibre's limits, which it clamps a move to (outside `AppMap`'s members, so optional: without them nothing is clamped). */
+type CameraMap = Pick<MapLibreMap, 'jumpTo' | 'easeTo' | 'on' | 'off' | 'getCenter' | 'getZoom' | 'getPitch' | 'getBearing'> & {
+  /** MapLibre's limits, which it clamps a move to (outside `MapLibreMap`'s members, so optional: without them nothing is clamped). */
   getMinZoom?(): number;
   getMaxZoom?(): number;
   getMinPitch?(): number;
@@ -154,11 +154,11 @@ interface MoveOptions {
 export type HitSource = (point: { x: number; y: number }) => readonly HitTarget[];
 
 /** The point feature nearest a tap (the first of equals), measured in the tap's own screen coordinates. */
-function nearestPoint(map: AppMap, features: readonly maplibregl.MapGeoJSONFeature[], point: { x: number; y: number }) {
+function nearestPoint(map: MapLibreMap, features: readonly maplibregl.MapGeoJSONFeature[], point: { x: number; y: number }) {
   let best: { f: maplibregl.MapGeoJSONFeature; distance: number } | undefined;
   for (const f of features) {
     if (f.geometry.type !== 'Point') continue;
-    const p = projectTapPosition(map, f.geometry.coordinates as [number, number]),
+    const p = map.project(f.geometry.coordinates as [number, number]),
       distance = Math.hypot(p.x - point.x, p.y - point.y);
     if (!best || distance < best.distance) best = { f, distance };
   }
@@ -175,13 +175,13 @@ const tapBox = (pt: { x: number; y: number }): [[number, number], [number, numbe
  * The open place's side under a tap: the nearest side whose pin or arrow (`st-pin`, `st-arrow`) the 44 px box hits, measured to the
  * side's own location (`locations`), since a hidden (opacity 0) feature is still returned. The caller gates on whether they show.
  */
-export function sideAt(map: AppMap, point: { x: number; y: number }, locations: ReadonlyMap<string, [number, number]>) {
+export function sideAt(map: MapLibreMap, point: { x: number; y: number }, locations: ReadonlyMap<string, [number, number]>) {
   let best: { lid: string; distance: number } | undefined;
   for (const h of map.queryRenderedFeatures(tapBox(point), { layers: ['st-pin', 'st-arrow'] })) {
     const lid = h.properties?.lid as string | undefined,
       ll = lid ? locations.get(lid) : undefined;
     if (!lid || !ll) continue;
-    const q = projectTapPosition(map, ll),
+    const q = map.project(ll),
       distance = Math.hypot(q.x - point.x, q.y - point.y);
     if (!best || distance < best.distance) best = { lid, distance };
   }
@@ -193,8 +193,8 @@ export function sideAt(map: AppMap, point: { x: number; y: number }, locations: 
  * (core/route-map `routeStopHitTestable`) and not hidden (`isHidden`: the hidden focus stops), with its distance; and whether a hidden
  * one is there (`absorbed`: it keeps its hit area as an inert absorber, so the tap must not fall through to what lies behind it).
  */
-export function routeStopsAt(map: AppMap, point: { x: number; y: number }, isHidden: (p: GeoJSON.GeoJsonProperties) => boolean) {
-  const zoom = map.tapProjection?.zoom ?? map.getZoom();
+export function routeStopsAt(map: MapLibreMap, point: { x: number; y: number }, isHidden: (p: GeoJSON.GeoJsonProperties) => boolean) {
+  const zoom = map.getZoom();
   const raw = map.queryRenderedFeatures(tapBox(point), { layers: ['rt-hit'] });
   // Hidden features are filtered before the nearest is chosen, so they cannot swallow a visible marker or label: hidden ordinary stops
   // stay gated below z13, and a suppressed focus band un-taps its context/selected markers along with their paint.
@@ -245,7 +245,7 @@ export class MapLibreDriver implements GlMapDriver {
    * The driver disposes of itself when its map is removed.
    */
   constructor(
-    readonly map: AppMap,
+    readonly map: MapLibreMap,
     private readonly writable: Writable,
   ) {
     this.installDoubleTaps();

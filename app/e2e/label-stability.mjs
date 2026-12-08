@@ -200,13 +200,8 @@ try {
   await waitForSettledLayout();
   await checkPositions('iPhone landscape');
   await page.evaluate(() => window.__tpbus.ctl.settle(1));
-  // MapAdapter (gl-legacy) fades the pills out with the stop view's stylisation, inert; a renderer keeps the map's own look (the
-  // stylisation is dropped, step 3.6d), so its pills stay as they are.
-  await page.waitForFunction(
-    () =>
-      window.__tpbus.ctl.p === 1 &&
-      (window.__tpbus.view.backend !== 'gl-legacy' || document.querySelectorAll('.tagwrap[inert]').length === 3),
-  );
+  // The map keeps its own look at the closed detent (the stop view's stylisation is dropped, step 3.6d): the pills stay as they are.
+  await page.waitForFunction(() => window.__tpbus.ctl.p === 1);
   await page.evaluate(() => window.__tpbus.ctl.settle(0));
   await waitForLabels();
   await waitForSettledLayout();

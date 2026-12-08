@@ -3,7 +3,7 @@
 // end, or where `stop` or another ease interrupts it); gestures carry an `originalEvent`; the handlers keep their switches; a flat
 // projection turned by the bearing, with the padding's centre at the band's centre (512-pt tiles, as the GlJsRenderer mock driver's). Needs a DOM
 // (happy-dom) for the canvas container.
-import type { AppMap } from '../../src/ui/map-api';
+import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { Camera } from '../../src/core/scene';
 import type { Insets } from '../../src/renderer-api';
 
@@ -283,7 +283,7 @@ export function fakeMapLibre(
   };
 
   return {
-    map: map as unknown as AppMap,
+    map: map as unknown as MapLibreMap,
     calls,
     handlers,
     sources,

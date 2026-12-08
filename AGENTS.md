@@ -8,12 +8,12 @@ Instructions for coding agents (and a fast orientation for people) working in th
 
 | Path | What | Stack |
 | --- | --- | --- |
-| `app/` | **The app** | Capacitor 8, iOS: MapLibre Native via `TPBusRenderer` (`NativeIOSRenderer` + `TransitOverlayView` + `LocationService`, see `app/docs/renderer-contract.md`); web/Android: MapLibre GL JS 6 drawn by `GlJsRenderer` behind the same renderer host (`gl`, the default since step 3.6d; `?map=gl-legacy` keeps the old `MapAdapter` for browsing until 3.7) until the native renderer replaces it, Vite, TypeScript |
+| `app/` | **The app** | Capacitor 8, iOS: MapLibre Native via `TPBusRenderer` (`NativeIOSRenderer` + `TransitOverlayView` + `LocationService`, see `app/docs/renderer-contract.md`); web/Android: MapLibre GL JS 6 drawn by `GlJsRenderer` behind the same renderer host (`gl`, the default since step 3.6d; the old `MapAdapter` was deleted in step 3.7) until the native renderer replaces it, Vite, TypeScript |
 | `app/src/core/` | Pure logic: no DOM, no map, no network. Most tests target this | TS |
 | `app/src/core/prediction/` | The prediction contract: what the app may ask of a predictor (`contract.ts`), its types, product policy, the shared fleet view and next-bus pick, and the public reference predictor (`reference/`), which this repo builds with (`@tpbus/predictor`, `src/app/predictor.ts`). The production predictor is not in this repo | TS |
 | `app/src/data/` | Feeds, parsing, caching, polling (static index is built in a Web Worker) | TS |
 | `app/src/ui/` | DOM and map rendering. Renderers are pure `state → HTML` where possible | TS |
-| `app/src/backends/gl-js/` | The MapLibre GL JS map: its drawing (`GlScene`), fed by `MapAdapter` (until a later step retires it) and by `GlSceneFeed` (the scene `GlJsRenderer` hands `MapLibreDriver`, the driver it drives). Only `main.ts`, `ui/` and `app/platform.ts` import it, `main.ts` and `ui/` through `map-adapter` | TS |
+| `app/src/backends/gl-js/` | The MapLibre GL JS map: its drawing (`GlScene`), fed by `GlSceneFeed` (the scene `GlJsRenderer` hands `MapLibreDriver`, the driver it drives). Only `app/platform.ts` builds it; `main.ts` and `ui/` name its types only | TS |
 | `app/src/main.ts` | App wiring and screen state. Large (~5k lines): add new logic in `core/` or `ui/` modules and call it from here | TS |
 | `app/scripts/` | OSM-derived data builds (`build-*`; their raw inputs are not in this repo), release, perf harness | Node |
 | `app/public/geo/`, `app/public/seed-static.json.gz` | **Generated** data bundles shipped with the app. Rebuild with the scripts; never hand-edit | JSON |

@@ -14,7 +14,7 @@ import {
   openTileStore,
   planTileRetry,
 } from '../../data/tile-cache';
-import type { AppMap } from '../../ui/map-api';
+import type { Map as MapLibreMap } from 'maplibre-gl';
 
 export const sameOrigin = (url: string) => new URL(url, location.href).origin === location.origin;
 /** A fetch that refuses other hosts at once (offline `?fixture` maps). */
@@ -77,7 +77,7 @@ export async function prepareBaseMap(o: BaseMapOptions): Promise<{ gl: typeof im
  *  requests it again (TileManager._addTile returns the tile it holds; the window's `online` event only re-runs its update), so a blank
  *  would stay until the tile is panned away. When and how often is `planTileRetry`'s call; which tiles is read live from the map at
  *  each step, not tracked from events. */
-export function installTileRetry(m: AppMap): void {
+export function installTileRetry(m: MapLibreMap): void {
   let attempt = 0,
     timer: ReturnType<typeof setTimeout> | undefined;
   const plan = (ev: RetryEvent) => {
@@ -119,14 +119,14 @@ interface MapLibreTileManager {
   _inViewTiles: { getAllIds(): string[]; getTileById(id: string): MapLibreTile | undefined };
   _reloadTile(id: string, state: string): Promise<void>;
 }
-const baseTiles = (m: AppMap) =>
+const baseTiles = (m: MapLibreMap) =>
   ((m as unknown as { style?: unknown }).style as unknown as { tileManagers?: Record<string, MapLibreTileManager> } | null)?.tileManagers
     ?.openmaptiles;
 /** Base tiles sent again by reloadFailedBaseTiles, while that load runs. */
 const retrying = new WeakSet<MapLibreTile>();
 /** Base map tiles in view whose download failed, counting those being retried: a retry under way is not a recovery, and the wait
  *  before the next must keep growing while tiles keep failing. None while the map has no style (e.g. while it rebuilds one). */
-function failedBaseTiles(m: AppMap) {
+function failedBaseTiles(m: MapLibreMap) {
   const tm = baseTiles(m);
   let n = 0;
   if (tm)
@@ -141,7 +141,7 @@ function failedBaseTiles(m: AppMap) {
  *  (Tile.hasData), so a tile that leaves the view can be cached and come back failed with no event. Without ids it reloads as
  *  `loading` with the old worker kept, which loadTile takes for a load already under way and waits on forever.
  *  Leaving the view aborts and unloads a first load. Over-zoomed tiles cut from one z14 tile each send their own request. */
-function reloadFailedBaseTiles(m: AppMap) {
+function reloadFailedBaseTiles(m: MapLibreMap) {
   const tm = baseTiles(m);
   if (!tm) return;
   for (const id of tm._inViewTiles.getAllIds()) {

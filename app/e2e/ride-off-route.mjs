@@ -4,7 +4,7 @@
 //   CHROME=/opt/pw-browsers/chromium node e2e/ride-off-route.mjs http://127.0.0.1:5330/?fixture
 // The live bus feeds are replaced by an empty feed; one synthetic bus is fed straight to the predictor, on the route, then off it (and
 // quiet there), then back on it.
-// Renderer-neutral: the ride's line is read as the app asked for it, through window.__tpbus.view (ui/view-hook.ts), not AppMap.
+// Renderer-neutral but for one marked check: the ride's line is read as the app asked for it, through window.__tpbus.view (ui/view-hook.ts).
 // Only `drawn` and the line's paint are read from the GL JS map (`view.gl`, its `ride-ahead` layer).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -241,8 +241,9 @@ try {
   assert.equal(quiet.muted, true, 'and its route stays drawn muted');
   // Past its hide limit and the 90 s stale threshold: the ridden bus is never hidden, but the banner says it stopped reporting. What the
   // ride step is handed each frame is the View's own output: the bus must still be in it, not only in the ride's last copy.
+  // GL-specific: the GL bus layer's per-frame ride input, through the GL backend's diagnostics.
   await page.evaluate(() => {
-    const layer = window.__tpbus.adapter.buses,
+    const layer = window.__tpbus.diagnostics.gl().buses,
       step = layer.onRideFrame;
     layer.onRideFrame = b => ((window.__rideInput = b ? { vehicle: b.vehicle, fade: b.fade } : null), step(b));
   });

@@ -1,9 +1,11 @@
-// The app's own camera animation (scene frames: one jumpTo per animation frame) fires `moveend` on every frame and `idle` between frames.
-// The signal and stop layers must act once when it settles: the signals refresh once (their own 1 s clock, which runs while heads are in
+// The signal and stop layers must act once when a camera animation settles, not per frame: since step 3.7 the app's transitions are
+// one camera command each (the renderer host's `animateCamera`; MapAdapter's per-frame scene jumps, which fired `moveend` on every frame,
+// are gone), and MapLibre's own animations fire `moveend` once, but `idle` still comes between frames and after any repaint. So: the signals refresh once (their own 1 s clock, which runs while heads are in
 // view, is counted apart) and write nothing while the map is below their layers' minzoom (the signal gate's zoom 15.5,
 // TOKENS.signal.minZoom), the stop labels are placed once, and `idle` from a feature-state repaint (a signal head's pulse) or from the
 // labels' own write does not place them again. Labels and lights must still be there after the settle. Uses ?fixture bus data and the
-// bundled signal data; base map tiles are not needed.
+// bundled signal data; base map tiles are not needed. GL-specific: the GL backend's signal and stop layers and its MapLibre map, through
+// the diagnostics' `gl()` and `view.gl`.
 //   npm run dev -- --host 127.0.0.1 --port 5197 --strictPort
 //   node e2e/camera-settle.mjs http://127.0.0.1:5197
 import assert from 'node:assert/strict';
@@ -25,17 +27,19 @@ try {
   const page = await browser.newPage({ viewport: { width: 390, height: 780 } });
   page.on('pageerror', e => errors.push(String(e)));
   await page.goto(url.href);
-  await page.waitForFunction(() => window.__tpbus?.adapter?.stops && !document.getElementById('loading'), null, { timeout: 90000 });
+  await page.waitForFunction(() => window.__tpbus?.diagnostics?.gl()?.stops && !document.getElementById('loading'), null, {
+    timeout: 90000,
+  });
   await page.evaluate(() => window.__tpbus.syncSignals(true));
-  await page.waitForFunction(() => !!(window.__tpbus.adapter.signals.bundle && window.__tpbus.adapter.signals.dir), null, {
+  await page.waitForFunction(() => window.__tpbus.view.signalsLoaded(), null, {
     timeout: 60000,
   });
   // Count what the layers do. A whole-viewport stop-dot query is place()'s own (dotsAt queries a box).
   await page.evaluate(() => {
     const t = window.__tpbus,
-      m = t.adapter.map,
-      s = t.adapter.signals,
-      st = t.adapter.stops,
+      m = t.view.gl,
+      s = t.diagnostics.gl().signals,
+      st = t.diagnostics.gl().stops,
       c = (window.__n = { refresh: 0, clock: 0, liveBelowMin: 0, live: 0, place: 0, dotQuery: 0 });
     let since = performance.now();
     const live = m.getSource('sig-live'),
@@ -101,15 +105,19 @@ try {
     };
   });
   const settled = () =>
-    page.waitForFunction(() => !window.__tpbus.ctl.isSettling() && !window.__tpbus.adapter.appCamera?.moving, null, { timeout: 30000 });
+    page.waitForFunction(
+      () => !window.__tpbus.ctl.isSettling() && !window.__tpbus.diagnostics.cameraAnimating() && !window.__tpbus.view.moving(),
+      null,
+      { timeout: 30000 },
+    );
 
   // A TSDM controller and the stop nearest it.
   const where = await page.evaluate(() => {
     const t = window.__tpbus,
-      c = t.adapter.signals.dirCs[0],
+      c = t.diagnostics.gl().signals.dirCs[0],
       at = [+c.lo, +c.la],
       p = [...t.places].sort((a, b) => Math.hypot(a.lon - at[0], a.lat - at[1]) - Math.hypot(b.lon - at[0], b.lat - at[1]))[0];
-    t.adapter.map.jumpTo({ center: at, zoom: 13, pitch: 0, bearing: 0 });
+    t.view.jumpTo({ center: at, zoom: 13, pitch: 0, bearing: 0 });
     return { at, pid: p.id };
   });
   await page.waitForTimeout(2000);
@@ -117,7 +125,7 @@ try {
   await settled();
   await page.waitForTimeout(1500);
 
-  // 1. A sheet drag from the stop view out to the map and the settle after it: every frame is a scene frame, crossing z16 and z15.5.
+  // 1. A sheet drag from the stop view out to the map and the settle after it, crossing z16 and z15.5.
   await page.evaluate(() => window.__take());
   const frames = await page.evaluate(
     () =>
@@ -141,7 +149,7 @@ try {
   );
   await settled();
   await page.waitForTimeout(1500);
-  const drag = await page.evaluate(() => ({ ...window.__take(), z: window.__tpbus.adapter.map.getZoom() }));
+  const drag = await page.evaluate(() => ({ ...window.__take(), z: window.__tpbus.view.camera().zoom }));
   await page.evaluate(() => window.__unwrapRefresh());
   console.log(`sheet drag (${frames.n} frames, ${Math.round(frames.ms)} ms) + settle:`, JSON.stringify(drag));
   assert.ok(drag.z < 15.5, `the drag should end on the map below z15.5 (z${drag.z.toFixed(1)})`);
@@ -156,17 +164,17 @@ try {
   // and a drag of 30 frames takes seconds on this software renderer
   const allowed = 2 + Math.ceil(frames.ms / 1000);
   assert.ok(drag.place <= allowed, `labels are placed once per settle, not per frame (${drag.place} > ${allowed})`);
-  const labels = await page.evaluate(() => window.__tpbus.adapter.map.querySourceFeatures('stop-labels').length);
+  const labels = await page.evaluate(() => window.__tpbus.view.gl.querySourceFeatures('stop-labels').length);
   assert.ok(labels > 0, 'stop labels are drawn after the settle');
 
   // 2. At rest: feature-state repaints (what a pulsing head does twice a second) end in `idle`, which must not place the labels again.
-  await page.evaluate(at => window.__tpbus.adapter.map.jumpTo({ center: at, zoom: 17.5 }), where.at);
+  await page.evaluate(at => window.__tpbus.view.jumpTo({ center: at, zoom: 17.5 }), where.at);
   await page.waitForTimeout(3000);
   await page.evaluate(() => window.__take());
   await page.evaluate(
     () =>
       new Promise(res => {
-        const m = window.__tpbus.adapter.map;
+        const m = window.__tpbus.view.gl;
         let k = 0;
         const iv = setInterval(() => {
           m.setFeatureState({ source: 'sig-live', id: 0 }, { pulse: k % 2 === 0 });
@@ -184,11 +192,11 @@ try {
   assert.ok(rest.place <= 1, `repaints do not place the labels again (${rest.place})`);
 
   // 3. A zoom with MapLibre's own ease from z13 to z17 (one moveend at the end): the lights are drawn after it.
-  await page.evaluate(at => window.__tpbus.adapter.map.jumpTo({ center: at, zoom: 13 }), where.at);
+  await page.evaluate(at => window.__tpbus.view.jumpTo({ center: at, zoom: 13 }), where.at);
   await page.waitForTimeout(2000);
   await page.evaluate(() => window.__take());
-  await page.evaluate(() => new Promise(res => window.__tpbus.adapter.map.easeTo({ zoom: 17, duration: 1200 }).once('moveend', res)));
-  await page.waitForFunction(() => window.__tpbus.adapter.map.queryRenderedFeatures({ layers: ['sig-live'] }).length > 0, null, {
+  await page.evaluate(() => new Promise(res => window.__tpbus.view.gl.easeTo({ zoom: 17, duration: 1200 }).once('moveend', res)));
+  await page.waitForFunction(() => window.__tpbus.view.gl.queryRenderedFeatures({ layers: ['sig-live'] }).length > 0, null, {
     timeout: 5000,
   });
   const zoom = await page.evaluate(() => window.__take());

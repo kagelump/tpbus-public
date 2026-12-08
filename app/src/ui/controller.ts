@@ -96,7 +96,7 @@ export interface CameraAnimator {
 }
 
 /**
- * What the controller uses of the map host (its Deps): `MapAdapter` on gl-legacy, `RendererMapHost` on native and gl. The optional members are the
+ * What the controller uses of the map host (its Deps): `RendererMapHost`, on native and gl. The optional members are the
  * native host's: it measures the page while the sheet moves (`sheetMotion`), and animates a whole transition itself (`CameraAnimator`).
  */
 export interface SceneMapHost extends Partial<CameraAnimator> {

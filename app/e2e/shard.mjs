@@ -17,7 +17,6 @@ export const FLOW_COST_S = {
   'focus-loss': 43,
   'keyboard-journey': 40,
   'route-detents': 39,
-  'bus-canvas-sync': 37,
   'label-stability': 33,
   'direction-switch': 33,
   'route-camera': 29,
