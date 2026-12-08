@@ -134,8 +134,8 @@ const FOLLOW_FEATURES_PATTERN = {
 /**
  * main.ts and features/ move the camera through the camera director (presentation/camera-director, step 3.5b): `cameraDirector.request`
  * with an intent, `cameraDirector.stop`, never the map's own camera calls. The move methods (`jumpTo`, `easeTo`, `flyTo`, `panTo`, …) are
- * refused on any object, so an alias of the map, a cast or a computed key does not get past it; `stop`, a common name (`launch.stop()`,
- * `poller?.stop()`), is refused on `*.map` (bare, behind `!` or a cast, or computed) and on an object named `m` or `map`, the names an
+ * refused on any object, so an alias of the map, a cast or a computed key does not get past it; `stopCamera` and `animateCamera` are
+ * refused on the map host (`adapter`, step 3.7); `stop`, a common name (`launch.stop()`, `poller?.stop()`), is refused on `*.map` (bare, behind `!` or a cast, or computed) and on an object named `m` or `map`, the names an
  * alias of the map takes. The one listed exception: main.ts's dev perf hooks (startPerfScenarios), which measure the raw map call and say
  * so with an eslint-disable comment. The scene camera's moves (step 3.5c) are refused below, follow included since step 3.6d (its ride
  * camera is the renderer's fit per leg, `FollowRideCamera.fitRide`). `setInteractive` (step 3.5d) is refused on any object.
@@ -152,6 +152,12 @@ const NO_DIRECT_CAMERA = [
   {
     selector:
       "CallExpression[callee.type='MemberExpression']:matches([callee.property.name='stop'], [callee.computed=true][callee.property.value='stop']):matches([callee.object.property.name='map'], [callee.object.expression.property.name='map'], [callee.object.property.value='map'], [callee.object.name=/^(?:m|map)$/])",
+    message: NO_DIRECT_CAMERA_MESSAGE,
+  },
+  {
+    // Step 3.7: the host's own camera commands are the director port's (RendererMapHost behind SceneCameraPort) and the controller's.
+    selector:
+      "CallExpression[callee.type='MemberExpression'][callee.property.name=/^(?:stopCamera|animateCamera)$/]:matches([callee.object.name=/^(?:adapter|rendererHost)$/], [callee.object.expression.name=/^(?:adapter|rendererHost)$/])",
     message: NO_DIRECT_CAMERA_MESSAGE,
   },
   {

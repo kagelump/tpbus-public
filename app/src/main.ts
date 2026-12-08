@@ -4141,6 +4141,12 @@ function perfRideCandidate(): VehicleKey | undefined {
     .sort((a, b) => a.distanceM! - b.distanceM!)[0]?.vehicle;
 }
 /** Perf scenario builds: once the map has settled after boot, play the scenarios (ui/perf-runner). */
+/** Perf builds run gl (app/platform.ts): the raw MapLibre map the perf hooks measure. */
+function glMapOf(gl: typeof glBackend) {
+  const m = gl?.map();
+  if (!m) throw new Error('perf scenarios need the GL map');
+  return m;
+}
 async function startPerfScenarios() {
   await adapter.whenIdle(10_000);
   await new Promise(r => setTimeout(r, 3000));
@@ -4150,9 +4156,9 @@ async function startPerfScenarios() {
       // The dev perf hooks drive the map directly: the one listed exception to the camera director (eslint.config.js). Perf builds run
       // gl (app/platform.ts), so they measure MapLibre's own call.
       // eslint-disable-next-line no-restricted-syntax -- perf scenarios measure the raw map call
-      jumpTo: c => void (glBackend?.map() ?? adapter).jumpTo(c),
+      jumpTo: c => void glMapOf(glBackend).jumpTo(c),
       // eslint-disable-next-line no-restricted-syntax -- perf scenarios measure the raw map call
-      easeTo: (c, ms) => void (glBackend?.map()?.easeTo({ ...c, duration: ms }) ?? adapter.easeTo(c, ms)),
+      easeTo: (c, ms) => void glMapOf(glBackend).easeTo({ ...c, duration: ms }),
       frames: () => adapter.frames(),
       phaseExtras: async () => ({
         ...(await adapter.phaseExtras()),

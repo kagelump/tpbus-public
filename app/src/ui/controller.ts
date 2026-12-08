@@ -216,8 +216,8 @@ export class SceneController implements SceneAnimator {
   private anim = 0;
   private settling = false;
   private anchorAnim = 0;
-  /** Token of the latest one-shot native transition; a stale completion must not clear a newer one's `cameraMoving`. */
-  private nativeAnim = 0;
+  /** Token of the latest one-shot host transition; a stale completion must not clear a newer one's `cameraMoving`. */
+  private hostAnim = 0;
   /** The running camera move's end (one host transition), and the stop-anchor tween's (while the sheet is dragged or settles). */
   private cameraEnd: CameraEnd | null = null;
   private anchorEnd: CameraEnd | null = null;
@@ -245,18 +245,18 @@ export class SceneController implements SceneAnimator {
    * Hand a whole transition to the host's animator: final state now, one command, `cameraMoving` until it ends. `end` gets its outcome; it
    * replaces the running one's, which ends `interrupted`. False (nothing started) with reduced motion or no duration.
    */
-  private animateNatively(ms: number, end?: CameraEnd): boolean {
+  private animateOnHost(ms: number, end?: CameraEnd): boolean {
     if (this.reduced || ms <= 0) return false;
     if (!this.hasPlace) {
       end?.('completed'); // nothing shows the scene camera: it is in place
       return true;
     }
-    const token = ++this.nativeAnim;
+    const token = ++this.hostAnim;
     this.endCamera('interrupted');
     this.cameraEnd = end ?? null;
     this.cameraMoving = true;
     this.a.animateCamera(this.sceneFrame(), ms, outcome => {
-      if (token !== this.nativeAnim) return;
+      if (token !== this.hostAnim) return;
       this.cameraMoving = false;
       this.endCamera(outcome);
     });
@@ -400,7 +400,7 @@ export class SceneController implements SceneAnimator {
   /** Cancel only a route camera ease (the camera director's `stop('scene')`). */
   cancelCameraAnimation() {
     if (this.cameraMoving) {
-      this.nativeAnim++;
+      this.hostAnim++;
       this.a.stopCamera();
     }
     this.cameraMoving = false;
@@ -440,14 +440,14 @@ export class SceneController implements SceneAnimator {
     const t0 = performance.now(),
       dur = ms * Math.max(0.35, Math.abs(target - from));
     // The map holds still while the sheet moves (no per-frame camera over the bridge), so a settle into another detent's framing (the map
-    // view to the stop view on open, or back) is one native camera animation over the settle, started with it. Without it the new
+    // view to the stop view on open, or back) is one host camera animation over the settle, started with it. Without it the new
     // framing landed as one instant jump when the sheet stopped (tilt, bearing and zoom at once).
     const nextDetent = detentFor(target);
     if (this.hasPlace && nextDetent !== this.mapDetent) {
       const rideTop = this.ride?.top(); // one read for both compared frames
       const before = this.sceneFrame(rideTop);
       this.mapDetent = nextDetent;
-      if (!sameFraming(before, this.sceneFrame(rideTop))) this.animateNatively(dur);
+      if (!sameFraming(before, this.sceneFrame(rideTop))) this.animateOnHost(dur);
     }
     this.settleTo = target;
     this.settleMs = dur;
@@ -494,7 +494,7 @@ export class SceneController implements SceneAnimator {
     this.cancelAnchor();
     if (!this.reduced && ms > 0 && !this.dragging && !this.settling) {
       this.stop = { ...to, center: [to.center[0], to.center[1]] };
-      return new Promise(resolve => this.animateNatively(ms, resolve));
+      return new Promise(resolve => this.animateOnHost(ms, resolve));
     }
     const from = this.stop,
       t0 = performance.now();
@@ -537,7 +537,7 @@ export class SceneController implements SceneAnimator {
       this.renderCameraOnly();
       return Promise.resolve('completed');
     }
-    return new Promise(resolve => this.animateNatively(ms, resolve));
+    return new Promise(resolve => this.animateOnHost(ms, resolve));
   }
   /**
    * Enter a sheet mode from wherever the user is looking (the director's scene `open`): the sheet settles into the stop view in `ms`.
@@ -559,7 +559,7 @@ export class SceneController implements SceneAnimator {
   }
   /**
    * Close the open place in one movement: the sheet settles away to its handle while the map animates once to the plain map's framing
-   * (the free camera, no sheet band). That is the frame `showFreeMap` then applies, so a native host, which drops a frame equal to its last
+   * (the free camera, no sheet band). That is the frame `showFreeMap` then applies, so the host, which drops a frame equal to its last
    * camera and band, sends nothing more. Settling to the stop's own map detent first left the band at the stop's peek, and the plain map's
    * band came as a second movement after it. Returns the movement's length (ms): the caller leaves the stop when it ends.
    */
@@ -572,7 +572,7 @@ export class SceneController implements SceneAnimator {
     this.mapDetent = 1; // the settle below then starts no animation of its own
     // From any detent, the lowest included (the sheet already at its peek: only the band changes).
     // With reduced motion nothing animates: the free camera is put in place at once.
-    if (this.hasPlace && !sameFraming(before, this.sceneFrame(rideTop)) && !this.animateNatively(dur) && this.free)
+    if (this.hasPlace && !sameFraming(before, this.sceneFrame(rideTop)) && !this.animateOnHost(dur) && this.free)
       this.easeCameraFrom(this.a.camera(), this.free, 0);
     this.settle(1, ms);
     return dur;

@@ -62,7 +62,7 @@ export function installInstrumentation(mode) {
     [map, 'jumpTo', 'camera'],
     [gl.labels, 'setStylized', 'labels'],
   ]) {
-    if (typeof object?.[method] !== 'function') continue;
+    if (typeof object?.[method] !== 'function') throw Error(`--instrument: no ${method} to time (${field})`);
     const original = object[method].bind(object);
     object[method] = (...args) => (state.enabled ? time(field, original, args) : original(...args));
   }

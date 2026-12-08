@@ -120,6 +120,7 @@ export interface FollowMap {
   hideLayers(layerIds: string[], on: boolean): void;
   isRouteGestureActive(): boolean;
   stopRouteGesture(): void;
+  routePillLids(): Iterable<string>;
 }
 
 /** The ride's camera, by the shape the ride step uses: framing watches on the followed bus and one renderer fit per leg (RendererMapHost). */
@@ -265,12 +266,13 @@ export class FollowController {
     const next = ride ? { vehicle: ride.vehicle, reason: found?.vehicle === ride.vehicle ? found.reason : 'approaching' } : found;
     // The approach path follows this direction's shape; a bus still on the earlier leg is not on it.
     const shape = next?.reason === 'approaching' ? d.fleet.shapeFor(pattern) : null;
-    // Stops along the approach, to redraw over the path.
+    // Stops along the approach, to redraw over the path; the pills' own stops have dots of their own.
+    const named = new Set(d.adapter.routePillLids());
     const marks = shape
       ? (d.catIndex().sequences[pattern] ?? []).flatMap((visit, i) => {
           const s = shape.stopS[i],
             at = visit.locationId ? d.catIndex().locations[visit.locationId] : undefined;
-          return at && s !== undefined && Number.isFinite(s) ? [{ s, lon: at.lon, lat: at.lat }] : [];
+          return at && s !== undefined && Number.isFinite(s) && !named.has(visit.locationId!) ? [{ s, lon: at.lon, lat: at.lat }] : [];
         })
       : [];
     layer.focusVehicle(

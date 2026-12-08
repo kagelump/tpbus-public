@@ -116,6 +116,8 @@ interface RendererMapHostCommon {
     signals: unknown;
     /** GL's label layer: placed again after a camera change (`labels.schedule`). */
     labels: { schedule(ms?: number, why?: string): void };
+    /** The stops the route view's pills name (GL's route focus): the follow view's approach marks leave them out. */
+    routePillLids?: () => Iterable<string>;
     /** GL's stop layer: the search and nearby marks (`stops.setContext`) reach it. */
     stops?: {
       setContext(ctx: { nearby?: readonly string[] | null; search?: readonly string[] | null }): void;
@@ -329,6 +331,10 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   private glReads(): GlMapReads | undefined {
     return this.glMap() as GlMapReads | undefined;
   }
+  /** The stops the route view's pills name, which have dots of their own: GL's route focus; a native renderer draws its own (none here). */
+  routePillLids(): Iterable<string> {
+    return this.overlay()?.routePillLids?.() ?? [];
+  }
   /** Whether the map is there to read and listen to: native at once, `gl` once `init` built its MapLibre map. */
   mapReady(): boolean {
     return this.opts.kind !== 'gl' || !!this.glMap();
@@ -346,6 +352,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   /** Listen for a map event (`MapEventName`) until the returned function is called. On `gl`, call it once `mapReady`. */
   onMapEvent(ev: MapEventName, fn: MapEventListener): () => void {
     const m = this.glReads();
+    if (this.opts.kind === 'gl' && !m) throw new Error(`onMapEvent('${ev}') before the GL map is built: wait for mapReady()`);
     if (m) {
       m.on(ev, fn);
       return () => void m.off(ev, fn);
