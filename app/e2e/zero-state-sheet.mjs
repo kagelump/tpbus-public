@@ -54,23 +54,23 @@ try {
   const placesOnScreen = () =>
     page.evaluate(() => {
       const t = window.__tpbus,
-        m = t.adapter.map,
+        v = t.view,
         top = document.getElementById('top').getBoundingClientRect().bottom,
         bottom = document.getElementById('home').getBoundingClientRect().top;
       return t.homeState.carousel.map(id => {
         const l = t.index.locations[id],
-          p = m.project([l.lon, l.lat]);
+          p = v.project([l.lon, l.lat]);
         return { id, x: p.x, y: p.y, open: p.y > top + 24 && p.y < bottom - 24 && p.x > 24 && p.x < innerWidth - 24 };
       });
     });
-  const centre = () => page.evaluate(() => window.__tpbus.adapter.map.getCenter().toArray());
+  const centre = () => page.evaluate(() => window.__tpbus.view.camera().center);
   const swipeTo = i =>
     page.evaluate(i => {
       const track = document.querySelector('#home .hc-track'),
         slot = track.querySelectorAll('.hc-slot')[i];
       track.scrollTo({ left: slot.offsetLeft - track.firstElementChild.offsetLeft, behavior: 'instant' });
     }, i);
-  const settled = () => page.waitForFunction(() => !window.__tpbus.adapter.map.isMoving(), null, { timeout: 10000 });
+  const settled = () => page.waitForFunction(() => !window.__tpbus.view.moving(), null, { timeout: 10000 });
 
   // Zoom in on you until some carousel stops are in view and others are not (under the sheet or off-screen).
   let where = [],
@@ -83,7 +83,7 @@ try {
     for (const zoom of [18.5, 19.2]) views.push({ center: [l.lon, l.lat], zoom });
   }
   for (const view of views) {
-    await page.evaluate(view => window.__tpbus.adapter.map.jumpTo(view), view);
+    await page.evaluate(view => window.__tpbus.view.jumpTo(view), view);
     await settled();
     where = await placesOnScreen();
     inView = where.findIndex((p, i) => i > 0 && p.open);
@@ -98,7 +98,7 @@ try {
   assert.deepEqual(await centre(), c0, 'a card whose stop is in view leaves the map alone');
 
   await swipeTo(hidden);
-  await page.waitForFunction(c0 => window.__tpbus.adapter.map.getCenter().toArray().join() !== c0.join(), c0, { timeout: 5000 });
+  await page.waitForFunction(c0 => window.__tpbus.view.camera().center.join() !== c0.join(), c0, { timeout: 5000 });
   await settled();
   where = await placesOnScreen();
   assert.ok(where[hidden].open, `the swiped-to stop is brought into the open band: ${JSON.stringify(where[hidden])}`);
@@ -124,12 +124,13 @@ try {
   s = await state();
   assert.equal(s.carousel[s.active], starId, `the starred card is the one in view: ${JSON.stringify(s)}`);
   assert.deepEqual(s.marks, { active: starId, starred: [starId] });
-  assert.equal(await page.evaluate(id => window.__tpbus.adapter.map.getFeatureState({ source: 'stops', id }).ctx, starId), 8);
+  // GL-specific: the highlight as GL JS holds it, in the stops source's feature state (`view.gl` is the raw GL JS map).
+  assert.equal(await page.evaluate(id => window.__tpbus.view.gl.getFeatureState({ source: 'stops', id }).ctx, starId), 8);
 
   // The map is the context: the carousel's own pans and the app's camera moves leave the ranking alone; a pan of your own re-ranks from
   // the map centre (no 搜尋這個區域 to press, and no note: the map is the context); ◎ ranks from you again.
   assert.equal(s.origin.source, 'you', 'the carousel’s own pans leave the ranking alone');
-  await page.evaluate(() => window.__tpbus.adapter.map.jumpTo({ zoom: 15.5 }));
+  await page.evaluate(() => window.__tpbus.view.jumpTo({ zoom: 15.5 }));
   await settled();
   assert.equal((await state()).origin.source, 'you', 'a camera move of the app’s own leaves it alone');
   assert.equal(await page.locator('#home-area').count(), 0, 'no 搜尋這個區域 button');
@@ -143,11 +144,11 @@ try {
   await page.waitForFunction(() => window.__tpbus.homeState.origin?.source === 'area', null, { timeout: 5000 });
   s = await state();
   // The middle of the map you see, between the search bar (the top padding) and the sheet's top edge.
-  const { lng: cLon, lat: cLat } = await page.evaluate(() => {
-    const m = window.__tpbus.adapter.map,
-      top = m.getPadding().top,
+  const [cLon, cLat] = await page.evaluate(() => {
+    const v = window.__tpbus.view,
+      top = v.padding().top,
       sheetTop = document.getElementById('home').getBoundingClientRect().top;
-    return m.unproject([innerWidth / 2, (top + sheetTop) / 2]);
+    return v.unproject([innerWidth / 2, (top + sheetTop) / 2]);
   });
   assert.ok(
     Math.abs(s.origin.lat - cLat) < 5e-5 && Math.abs(s.origin.lon - cLon) < 5e-5,
@@ -204,8 +205,8 @@ try {
   assert.equal(s.active, 0, 'and it is the card in view');
   assert.equal(s.marks.active, farId);
   const cam = await page.evaluate(() => {
-    const m = window.__tpbus.adapter.map;
-    return { pitch: m.getPitch(), bearing: m.getBearing(), center: m.getCenter().toArray() };
+    const c = window.__tpbus.view.camera();
+    return { pitch: c.pitch, bearing: c.bearing, center: c.center };
   });
   const far = await page.evaluate(id => window.__tpbus.index.locations[id], farId);
   assert.ok(cam.pitch < 0.5 && Math.abs(cam.bearing) < 0.5, `flat and north up: ${JSON.stringify(cam)}`);

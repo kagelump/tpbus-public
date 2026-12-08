@@ -58,7 +58,8 @@ try {
   });
   assert.ok(stop.sides >= 2, 'the test stop has sides in more than one shard'); // 市政府's two sides hash to different shards
   await page.waitForFunction(() => window.__tpbus.place && window.__tpbus.ctl.p < 0.05, null, { timeout: 20000 });
-  await page.waitForFunction(() => window.__tpbus.adapter.map.querySourceFeatures('lanes').length > 0, null, { timeout: 20000 });
+  // GL-specific: the lanes as GL JS holds them (`view.gl` is the raw GL JS map).
+  await page.waitForFunction(() => window.__tpbus.view.gl.querySourceFeatures('lanes').length > 0, null, { timeout: 20000 });
   const shardFiles = () => {
     for (const l of lanes) {
       assert.match(l.file, /^lanes\/\d+\.json$/, 'only shard files are fetched, never the whole lanes bundle');

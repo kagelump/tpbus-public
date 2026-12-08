@@ -54,8 +54,8 @@ src/
     settings/        the ⋯ menu's dialogs: Experiments, Map colours, About and the update-channel taps
     stop/            the open stop's arrivals session (its stop watch, last result, error and ↻ state) and which side a stop opens on
   app/             the composition root's modules (main.ts imports them); kernel.ts is the L3 kernel: the app headless over sim/ for
-                   vitest journeys (data core in process, services, router, the stop's and route's sessions) on the ?fixture files or a
-                   recorded session, tests/kernel-*.test.ts
+                   vitest journeys (data core in process, services, the fleet over fake GPS, router, the stop's and route's sessions)
+                   on the ?fixture files or a recorded session, tests/kernel-*.test.ts
   ports/           interfaces only: Clock, Scheduler, Presence, Http, KvStore, Assets, Log, City (refactor Phase 0)
   platform/        the live ports (Date and timers, visibility and online, fetch, IndexedDB and localStorage, public/ files, perf log)
   sim/             the fakes (VirtualClock, FakePresence, FakeHttp, MemoryKv, FixtureAssets, MemoryLog), recorded sessions

@@ -19,11 +19,7 @@ const browser = await chromium.launch({
 });
 const errors = [];
 const metres = (a, b) => Math.hypot((a[0] - b[0]) * 111320 * Math.cos((25 * Math.PI) / 180), (a[1] - b[1]) * 110574);
-const center = page =>
-  page.evaluate(() => {
-    const c = window.__tpbus.adapter.map.getCenter();
-    return [c.lng, c.lat];
-  });
+const center = page => page.evaluate(() => window.__tpbus.view.camera().center);
 const ready = page => page.waitForFunction(() => window.__tpbus && !document.getElementById('loading'), null, { timeout: 90000 });
 
 async function newPage(hash = '') {
@@ -126,13 +122,18 @@ try {
     const page = await newPage();
     const near = await page.evaluate(() => {
       const t = window.__tpbus,
-        b = t.adapter.map.getBounds(),
-        c = t.adapter.map.getCenter();
+        v = t.view,
+        [lng, lat] = v.camera().center,
+        box = document.getElementById('map').getBoundingClientRect(),
+        onScreen = p => {
+          const q = v.project([p.lon, p.lat]);
+          return q.x >= 0 && q.x <= box.width && q.y >= 0 && q.y <= box.height;
+        };
       let best = null,
         bd = Infinity;
       for (const p of t.places) {
-        const d = Math.hypot(p.lon - c.lng, p.lat - c.lat);
-        if (b.contains([p.lon, p.lat]) && t.index.visitsByLocation[p.locations[0].id] && d < bd) [bd, best] = [d, p.id];
+        const d = Math.hypot(p.lon - lng, p.lat - lat);
+        if (onScreen(p) && t.index.visitsByLocation[p.locations[0].id] && d < bd) [bd, best] = [d, p.id];
       }
       return best;
     });
