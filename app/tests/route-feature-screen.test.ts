@@ -307,7 +307,10 @@ describe('features/route/screen: mounting a frame', () => {
     const { screen, router, log, setSuspend } = harness();
     router.push({ kind: 'stop', placeId: 'p', locId: null, camera: CAM, freeCamera: CAM, detent: 'half' } as unknown as NavigationFrame);
     router.mount('stop');
-    setSuspend({ kind: 'held', memo: { routeId: 'tpe:R1', direction: 0, vehicle: 'tpe:V', zoomOffset: 0, detent: 'half' } });
+    setSuspend({
+      kind: 'held',
+      memo: { routeId: 'tpe:R1', direction: 0, vehicle: 'tpe:V', sticky: { followZoomOffset: 0 }, detent: 'half' },
+    });
     screen.apply(routeFrame({ cameraIntent: 'arrival' }), 'back');
     expect(log[0]).toBe('suspend:none');
     expect(log).toContain('tlog');

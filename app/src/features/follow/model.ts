@@ -6,25 +6,29 @@
 // highlight decides again within the same window. Pure.
 import type { Detent } from '../../core/navigation';
 import type { VehicleKey } from '../../core/prediction/types';
+import type { StickyAxes } from '../../presentation/camera-director';
 
 /** How long after Back an armed memo may wait for the route view to name its next bus (the predictor still holds the buses: about a frame). */
 export const RESUME_WAIT_MS = 4000;
 
-/** What a suspended follow view resumes with: the bus, the zoom the rider gave it and the sheet's detent from before following. */
+/**
+ * What a suspended follow view resumes with: the bus, the sheet's detent from before following, and a snapshot of the camera director's
+ * sticky axes (the zoom the rider gave the ride), which the resume gives back (`CameraDirector.restoreSticky`).
+ */
 export interface FollowMemo {
   routeId: string;
   direction: 0 | 1;
   vehicle: VehicleKey;
-  zoomOffset: number;
+  sticky: StickyAxes;
   detent: Detent;
 }
 /** `held`: kept while away from the route. `armed`: back on its route, waiting (until `until`) for the route view's next bus. */
 export type FollowSuspend = { kind: 'none' } | { kind: 'held'; memo: FollowMemo } | { kind: 'armed'; memo: FollowMemo; until: number };
 export const NO_SUSPEND: FollowSuspend = { kind: 'none' };
 
-export function suspendFollow(r: FollowMemo): FollowSuspend {
-  const { routeId, direction, vehicle, zoomOffset, detent } = r;
-  return { kind: 'held', memo: { routeId, direction, vehicle, zoomOffset, detent } };
+export function suspendFollow(r: Omit<FollowMemo, 'sticky'>, sticky: StickyAxes): FollowSuspend {
+  const { routeId, direction, vehicle, detent } = r;
+  return { kind: 'held', memo: { routeId, direction, vehicle, sticky, detent } };
 }
 
 /** The route screen mounted: only Back to the same route and direction arms the memo; any other mount drops it. */

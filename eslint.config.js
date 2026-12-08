@@ -113,8 +113,8 @@ const FEATURES_PATTERN = {
  * refused on any object, so an alias of `adapter.map`, a cast or a computed key does not get past it; `stop`, a common name (`launch.stop()`,
  * `poller?.stop()`), is refused on `*.map` (bare, behind `!` or a cast, or computed) and on an object named `m` or `map`, the names an
  * alias of the map takes. The one listed exception: main.ts's dev perf hooks (startPerfScenarios), which measure the raw map call and say
- * so with an eslint-disable comment. The scene camera's moves (step 3.5c) are refused below; follow's own camera paths move in 3.5e–3.5f.
- * `setInteractive` (step 3.5d) is refused on any object, follow included.
+ * so with an eslint-disable comment. The scene camera's moves (step 3.5c) are refused below; follow's own camera paths (its Smart Follow
+ * loops) move with step 3.6. `setInteractive` (step 3.5d) is refused on any object, follow included.
  */
 const CAMERA_MOVE_METHODS =
   'jumpTo|easeTo|flyTo|panTo|panBy|zoomTo|zoomIn|zoomOut|rotateTo|resetNorth|resetNorthPitch|snapToNorth|fitBounds|fitScreenCoordinates|setCenter|setZoom|setBearing|setPitch';
@@ -141,17 +141,22 @@ const NO_DIRECT_CAMERA = [
  * Step 3.5c: the scene camera's moves too. The controller's eases and the host's route-motion stop are the camera port's to call
  * (ui/scene-camera-port), so main.ts and features/ ask the director: a scene `fit`, `anchor` or `open`, `stop('gesture')`,
  * `stop('scene')`. Refused on any object, like the map's move methods. features/follow keeps its ride-end ease and its `stopRouteMotion`
- * until the follow camera moves (3.5e, 3.5f), so its block uses `NO_DIRECT_CAMERA` alone.
+ * until the follow camera moves (step 3.6), so its block leaves this rule out.
  */
 const SCENE_CAMERA_METHODS = 'easeCameraFrom|moveTarget|enterStop|cancelCameraAnimation|stopRouteMotion';
 /**
  * Step 3.5d: MapLibre's gesture handlers (`map.dragPan.disable()`, …) are switched by the host's port, behind
  * `cameraDirector.interactive`. Their switches (`enable`, `disable`, `enableRotation`, `disableRotation`) are refused on any object, like
  * the camera's move methods, so a loop over the handlers or an alias of one does not get past it; main.ts and features/ call no other
- * `enable`/`disable`. features/follow keeps its ride gesture policy (zoom about the bus, no rotation, set on `adapter.map`'s handlers)
- * until the follow camera moves (3.5e), so its block leaves this out too.
+ * `enable`/`disable`. Step 3.5e: features/follow too, whose ride gesture policy (zoom about the bus, no rotation) is the director's
+ * `rideGestures(on)`, so the rule covers it.
  */
 const GESTURE_SWITCHES = 'enable|disable|enableRotation|disableRotation';
+const NO_GESTURE_SWITCHES = {
+  selector: `CallExpression[callee.type='MemberExpression']:matches([callee.property.name=/^(?:${GESTURE_SWITCHES})$/], [callee.computed=true][callee.property.value=/^(?:${GESTURE_SWITCHES})$/])`,
+  message:
+    "Switch the map's gestures with cameraDirector.interactive(on) or rideGestures(on) (presentation/camera-director), not MapLibre's handlers.",
+};
 const NO_DIRECT_SCENE_CAMERA = [
   ...NO_DIRECT_CAMERA,
   {
@@ -159,10 +164,7 @@ const NO_DIRECT_SCENE_CAMERA = [
     message:
       "Move the open place's camera with cameraDirector.request(sceneFit/sceneAnchor/open) and end it with cameraDirector.stop(scope), not the controller or the map host.",
   },
-  {
-    selector: `CallExpression[callee.type='MemberExpression']:matches([callee.property.name=/^(?:${GESTURE_SWITCHES})$/], [callee.computed=true][callee.property.value=/^(?:${GESTURE_SWITCHES})$/])`,
-    message: "Switch the map's gestures with cameraDirector.interactive(on) (presentation/camera-director), not MapLibre's handlers.",
-  },
+  NO_GESTURE_SWITCHES,
 ];
 /** What pure code (core/, presentation/, renderer-api/, the pure ui/ renderers) may not import. */
 const CORE_PATTERNS = [
@@ -531,7 +533,7 @@ export default tseslint.config(
   // come in its Deps), and it is not the journey (D1, docs/architecture/active-journey.md): the get-off reminder, the journey bar and
   // the journey's state stay out of it.
   appSrcBlock(['app/src/features/follow/**/*.ts'], {
-    syntax: NO_DIRECT_CAMERA,
+    syntax: [...NO_DIRECT_CAMERA, NO_GESTURE_SWITCHES],
     patterns: [
       FEATURES_PATTERN,
       {

@@ -202,7 +202,7 @@ export function runRendererConformanceSuite(backendName: string, createHarness: 
           e.kind === 'cameraGestureAxesChanged' ||
           e.kind === 'cameraGestureEnded'
         ) {
-          tracker.onCameraEvent(e, true);
+          tracker.onCameraEvent(e);
         }
       });
 
@@ -226,8 +226,8 @@ export function runRendererConformanceSuite(backendName: string, createHarness: 
         // Gesture start must precede the interrupted command's terminal event
         expect(relevant.map(e => e.kind)).toEqual(['cameraGestureStarted', 'cameraCommandEnded', 'cameraGestureEnded']);
         expect(relevant[1]).toMatchObject({ kind: 'cameraCommandEnded', commandId: 'cmd-1', outcome: 'interrupted' });
-        expect(tracker.sticky.followPanSuspended).toBe(true);
-        expect(tracker.sticky.followZoom).toBeCloseTo(16.2, 4);
+        // the settled gesture is the checkpoint (the sticky axes are the app's camera director's, not the tracker's)
+        expect(tracker.checkpoint?.axes.zoom).toBeCloseTo(16.2, 4);
       }
 
       // Context epoch advancement ends pending commands BEFORE sceneApplied

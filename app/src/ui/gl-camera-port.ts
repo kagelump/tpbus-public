@@ -1,7 +1,7 @@
 // The GL JS host's camera port (step 3.5b): the director's moves (presentation/camera-director.ts) as MapLibre calls, the same calls
 // main.ts made directly before: `jumpTo` for an instant move, `easeTo` for an ease (even a 0 ms one), `easeId` for a chain, `stop`.
 // Interactivity (step 3.5d) is MapAdapter's `setInteractive`, which switches MapLibre's gesture handlers and keeps the flag its gesture
-// provenance reads (a route gesture, a user's `moveend`).
+// provenance reads (a route gesture, a user's `moveend`); the ride's gesture policy (step 3.5e) is MapAdapter's `setRideGestures`.
 //
 // Every move is tagged as the app's own. MapLibre hands a call's event data to every event the move fires, and GL's user-move checks
 // read `originalEvent` there (MapAdapter's route gesture and moveend, main.ts's `userMovedMap` and locate cycle, view-hook's recorder):
@@ -62,9 +62,12 @@ export class GlCameraPort implements CameraHostPort {
 
   /**
    * `adapter`: MapAdapter. Its `map` is read at each call (undefined before it is built: a move is then rejected); its `setInteractive`
-   * applies interactivity (a pass-through until GlJsRenderer replaces this port, step 3.6).
+   * and `setRideGestures` apply interactivity and the ride's gesture policy (pass-throughs until GlJsRenderer replaces this port, step
+   * 3.6).
    */
-  constructor(private readonly adapter: { readonly map?: GlCameraMap; setInteractive(on: boolean): void }) {}
+  constructor(
+    private readonly adapter: { readonly map?: GlCameraMap; setInteractive(on: boolean): void; setRideGestures(on: boolean): void },
+  ) {}
 
   private map(): GlCameraMap | undefined {
     return this.adapter.map;
@@ -114,5 +117,9 @@ export class GlCameraPort implements CameraHostPort {
 
   setInteractive(on: boolean): void {
     this.adapter.setInteractive(on);
+  }
+
+  setRideGestures(on: boolean): void {
+    this.adapter.setRideGestures(on);
   }
 }

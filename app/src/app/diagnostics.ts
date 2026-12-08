@@ -31,12 +31,15 @@ export interface RouteDiag {
   partial: boolean;
 }
 
-/** The follow-a-bus ride in progress (ride mode), as far as a flow needs it: the route and direction, and whether it is paused. Not
- *  the journey (D1: the follow view is not the journey); `journey()` comes with JourneyController and its get-off state. */
+/** The follow-a-bus ride in progress (ride mode), as far as a flow needs it: the route and direction, whether it is paused, and the
+ *  rider's sticky zoom. Not the journey (D1: the follow view is not the journey); `journey()` comes with JourneyController and its get-off
+ *  state. */
 export interface FollowDiag {
   routeId: string;
   direction: Direction;
   paused: boolean;
+  /** The rider's zoom while following, relative to the ride's own (the camera director's `sticky.followZoomOffset`, step 3.5e). */
+  zoomOffset: number;
 }
 
 /** A follow view suspended by leaving its route (features/follow, step 2.4a): `held` while away, `armed` once Back returns to its route
