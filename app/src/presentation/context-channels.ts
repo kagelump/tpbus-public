@@ -16,7 +16,7 @@ export const LANE_FADE_M = TOKENS.lane.fadeLenM;
 /** The boarding bay's length back along the approach. */
 export const BAY_M = TOKENS.lane.bayM;
 
-/** One branch of a boarding side's lanes (data/lanes' `LaneBranch`): an approach (`in`) or a departure (`out`), with its road width. */
+/** One branch of a boarding side's lanes (core/lane-shards' `LaneBranch`): an approach (`in`) or a departure (`out`), with its road width. */
 export interface LaneBranchInput {
   k: 'in' | 'out';
   coords: [number, number][];
@@ -159,7 +159,13 @@ export function laneHighlights(i: {
   return out;
 }
 
-/** Boarding-side destination pills for the selected place (`placeId`: its id, if the place list has it), and the selected route stop's pill. */
+/**
+ * Boarding-side destination pills for the selected place (`placeId`: its id, if the place list has it), and the route stops' pills: the
+ * selected stop's and the ride destination's (both maps; the context stop has none). A route stop's pill targets its marker's occurrence:
+ * the iOS renderer leaves the label of the occurrence a callout targets out (StopLabels.routeStopsNamed), and shipped binaries take new
+ * JS over the air. The visit a pill opens, which for a stop visited twice need not be the marker's, is the host's to resolve
+ * (`pillVisit`).
+ */
 export function callouts(i: {
   routeMode: boolean;
   placeId: string | undefined;
@@ -262,7 +268,7 @@ export interface RouteMapRenderInput extends Omit<RouteMapInput, 'direction'> {
 /**
  * The route's lines (road and approximate) and its stops, from core/route-map's features. Beside what the renderer gets, the facts the
  * web map draws from that the wire does not carry (step 3.4h: ui/route-draw.ts): which stops are terminals and a circular route's
- * shared end, which stretches may mix branches, and the occurrences the context and selected pills stand for.
+ * shared end, and which stretches may mix branches.
  */
 export function routeChannels(input: RouteMapRenderInput): {
   routes: RouteGeometry[];
@@ -279,10 +285,10 @@ export function routeChannels(input: RouteMapRenderInput): {
   /** The lines' ids in route order (`routes` lists the road stretches before the approximate ones): the web map's casing order. */
   routeOrder: readonly string[];
   /**
-   * The occurrences the context and selected pills stand for (null: no such pill; the context's when it is not the selected stop's
-   * location). A stop visited twice is one marker under the occurrence a tap on it opens, which need not be the selected one.
+   * A pilled stop visited twice: the visits its pill opens (`pillVisit`), by its marker's key (`routeStopKey`), where they are not the
+   * marker's own occurrence: the selected visit, and the ride destination's.
    */
-  pillOccurrences: { context: number | null; selected: number | null };
+  pillVisits: ReadonlyMap<string, PillVisits>;
 } {
   const built = routeMapFeatures(input);
   const routes: RouteGeometry[] = [];
@@ -325,7 +331,9 @@ export function routeChannels(input: RouteMapRenderInput): {
   }
   const loops = new Set<string>(),
     terminals = new Set<string>(),
-    sharedEnds = new Set<string>();
+    sharedEnds = new Set<string>(),
+    pillVisits = new Map<string, PillVisits>();
+  const selectedVisit = built.labels.find(l => l.role === 'selected')?.occurrence;
   const stops: StopPresentation[] = built.stops.features.map(f => {
     const pr = f.properties ?? {};
     const dir = (Number(pr.dir ?? input.direction) === 1 ? 1 : 0) as Direction;
@@ -338,6 +346,15 @@ export function routeChannels(input: RouteMapRenderInput): {
     if (pr.ldir === 0 || pr.ldir === 1) loops.add(key);
     if (Number(pr.terminal ?? 0) === 1) terminals.add(key);
     if (Number(pr.loop ?? 0) === 1) sharedEnds.add(key);
+    // A marker stands for every visit of its location: its pill opens the visit it is drawn for, which for a stop visited twice need not
+    // be the marker's own occurrence.
+    const visits: PillVisits = {
+      ...(isSelected && selectedVisit !== undefined && selectedVisit !== occ ? { selected: selectedVisit } : {}),
+      ...(isRideDest && input.rideDestinationOccurrence !== undefined && input.rideDestinationOccurrence !== occ
+        ? { destination: input.rideDestinationOccurrence }
+        : {}),
+    };
+    if ((visits.selected !== undefined || visits.destination !== undefined) && !loops.has(key)) pillVisits.set(key, visits);
     return {
       placeId: locId,
       locationId: locId,
@@ -354,7 +371,6 @@ export function routeChannels(input: RouteMapRenderInput): {
       },
     };
   });
-  const pillOf = (role: 'context' | 'selected') => built.labels.find(l => l.role === role)?.occurrence ?? null;
   return {
     routes,
     stops,
@@ -363,17 +379,36 @@ export function routeChannels(input: RouteMapRenderInput): {
     terminals,
     sharedEnds,
     branches,
+    pillVisits,
     // core/route-map puts the same feature objects in the casing, in route order
     routeOrder: built.casing.features.flatMap(f => idOf.get(f) ?? []),
-    pillOccurrences: { context: pillOf('context'), selected: pillOf('selected') },
   };
+}
+
+/** The visits a pilled marker's pill opens where they are not the marker's own occurrence (`routeChannels`' `pillVisits`). */
+export interface PillVisits {
+  selected?: number;
+  destination?: number;
+}
+
+/**
+ * The occurrence a tap on a route stop's pill opens: the visit it is drawn for. `selected`: the pill is the selected stop's as drawn (with
+ * the focus hidden, a selected destination's pill is the destination's). A tap on the marker itself opens the marker's occurrence.
+ */
+export function pillVisit(
+  route: { pillVisits: ReadonlyMap<string, PillVisits> },
+  at: { direction: Direction; occurrence: number; locationId: string },
+  selected: boolean,
+): number {
+  const v = route.pillVisits.get(routeStopKey(at.direction, at.occurrence, at.locationId));
+  return (selected ? v?.selected : v?.destination) ?? at.occurrence;
 }
 
 const isFocus = (s: StopPresentation) => !!(s.routeOccurrence?.isContext || s.routeOccurrence?.isSelected);
 
 /** The route stops to draw: all of them, or, when no truthful map band exists for the focus (`setRouteFocusVisible(false)`), all but
- *  the context and selected stops, which GL hides with their pills. A focus stop that is also the ride's destination stays, as a
- *  destination only: GL keeps its destination ring. */
+ *  the context and selected stops, which both maps hide with their pills. A focus stop that is also the ride's destination stays, as a
+ *  destination only, with its pill and its tap (step 3.4i: on the web map too); its destination ring is drawn on both. */
 export function visibleRouteStops(stops: readonly StopPresentation[], focusVisible: boolean): StopPresentation[] {
   if (focusVisible) return [...stops];
   return stops.flatMap(s =>
@@ -385,7 +420,8 @@ export function visibleRouteStops(stops: readonly StopPresentation[], focusVisib
   );
 }
 
-/** The focus stops `visibleRouteStops` hides: GL keeps their hit areas as inert absorbers (presentation/tap-policy.ts). */
+/** The focus stops `visibleRouteStops` hides: their hit areas absorb a tap on both maps (presentation/tap-policy.ts); the ride
+ *  destination is not among them. */
 export function hiddenFocusStops(stops: readonly StopPresentation[], focusVisible: boolean): StopPresentation[] {
   return focusVisible ? [] : stops.filter(s => isFocus(s) && !s.routeOccurrence?.isRideDestination);
 }

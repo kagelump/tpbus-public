@@ -22,7 +22,7 @@ function fakeHost(kind: 'gl' | 'native' = 'gl') {
     whenBaseShown: async () => true,
     isRouteGestureActive: () => false,
     isRouteFocusVisible: () => false,
-    setRoute: input => void calls.push(`route:${input ? 'set' : 'clear'}`),
+    updateScene: w => void calls.push(w.route === undefined ? 'scene' : `route:${w.route ? 'set' : 'clear'}`),
     setYou: lonLat => void calls.push(`you:${JSON.stringify(lonLat)}`),
     buses,
     signals: { canvasBadges: [{ lon: 1, lat: 2, key: 'k', tall: false }] },
@@ -100,8 +100,10 @@ describe('view hook', () => {
     expect(view.routeScene()).toBeNull();
     const locations = Object.fromEntries([loc('a', 0), loc('b', 300), loc('c', 600)].map(l => [l.id, l]));
     const input: RouteMapInput = { sequence: ['a', 'b', 'c'].map(visit), locations, direction: 0, contextOccurrence: 1 };
-    host.setRoute(input);
-    expect(host.calls).toEqual(['route:set']);
+    host.updateScene({ route: input });
+    host.updateScene({});
+    expect(host.calls).toEqual(['route:set', 'scene']);
+    expect(view.routeScene()).not.toBeNull(); // a write without a route keeps it
     const scene = view.routeScene()!,
       f = routeMapFeatures(input);
     // As drawn from the route channel (ui/route-draw.ts): without the source stop id, which no layer reads.
@@ -111,7 +113,7 @@ describe('view hook', () => {
     // a snapshot of the request: later changes to the data it points into do not rewrite it
     locations.b = { ...locations.b!, lat: 0 };
     expect(view.routeScene()!.stopAt.b![1]).not.toBe(0);
-    host.setRoute(null);
+    host.updateScene({ route: null });
     expect(view.routeScene()).toBeNull();
     expect(view.routeFocusVisible()).toBe(false);
   });

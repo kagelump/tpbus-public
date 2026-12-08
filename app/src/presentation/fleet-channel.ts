@@ -57,12 +57,21 @@ export interface BusLook {
 }
 
 /**
+ * The route a bus is labelled and coloured by, on both maps: its pattern's (step 3.4i, the native map's rule). A bus the predictor has not
+ * placed on a pattern yet (unresolved, or off its route) has none: no label, and the fallback colour (`busBodyHex`), however much of its
+ * own route id the feed gave.
+ */
+export function busRouteId(b: Pick<DrawnBus, 'pattern'>): string {
+  return b.pattern ? b.pattern.slice(0, b.pattern.lastIndexOf(':')) : '';
+}
+
+/**
  * How a bus looks. The stop view draws every bus on screen: the ones heading for the open stop (its selected side, or any side while
  * none is) stand out, the rest are muted (owner, 2026-12-01). A silent bus is never greyed: it keeps its look until its hide limit
  * (`DrawnBus.hideAfterS`, contract §7), and is then hidden.
  */
 export function busLook(b: DrawnBus, f: FleetScreen): BusLook {
-  const routeId = b.pattern ? b.pattern.slice(0, b.pattern.lastIndexOf(':')) : '';
+  const routeId = busRouteId(b);
   const label = routeId ? f.labelOf(routeId) : '';
   const isFocused = b.vehicle === f.focusedVehicle || b.vehicle === f.rideVehicle;
   const forStop = headsForStop(f.sides, f.selectedLoc, b.vehicle) === true;
@@ -75,9 +84,8 @@ export function busLook(b: DrawnBus, f: FleetScreen): BusLook {
 }
 
 /**
- * A bus's body colour, before any focus highlight: its route's livery, else `fallback`, however long ago it last reported (no stale grey,
- * contract §7). The web map paints a ridden bus's body in it (the native map draws that bus in the focus colour), and passes the bus's own
- * route id, which an unresolved bus has without a pattern.
+ * A bus's body colour, before any focus highlight: its route's livery (`busRouteId`), else `fallback`, however long ago it last reported
+ * (no stale grey, contract §7). The web map paints a ridden bus's body in it (the native map draws that bus in the focus colour).
  */
 export function busBodyHex(routeId: string, liveryOf: (routeId: string) => Livery | null, fallback: string = palOf(0).c): string {
   return (routeId ? liveryOf(routeId)?.[0] : undefined) ?? fallback;
