@@ -158,13 +158,23 @@ export class RendererMapHost implements MapHost, CameraHostPort {
    * coordinator, whose calls it answers, as main.ts drives both through MapAdapter's shape until the fleet moves to contract tracks).
    */
   get buses(): NativeFleetCoordinator | null {
-    const o = this.opts.overlays;
-    return (o ? (o()?.buses ?? null) : this.fleet) as NativeFleetCoordinator | null;
+    return (this.opts.overlays ? (this.overlay()?.buses ?? null) : this.fleet) as NativeFleetCoordinator | null;
   }
   /** What main.ts draws the signals with: the signal coordinator, or on `gl` the GL backend's signal layer (`overlays`). */
   get signals(): NativeSignalCoordinator | null {
-    const o = this.opts.overlays;
-    return (o ? (o()?.signals ?? null) : this.signalFeed) as NativeSignalCoordinator | null;
+    return (this.opts.overlays ? (this.overlay()?.signals ?? null) : this.signalFeed) as NativeSignalCoordinator | null;
+  }
+  /** `gl`: the GL backend's layers (`overlays`), kept once they exist (the getters above are read on hot paths). */
+  private overlayLayers: ReturnType<NonNullable<RendererMapHostOptions['overlays']>> = null;
+  private overlay() {
+    return (this.overlayLayers ??= this.opts.overlays?.() ?? null);
+  }
+  /**
+   * What draws the buses, for the host's own calls: the fleet coordinator, or on `gl` GL's bus layer, which draws every frame from the
+   * FleetView and follows the map's camera itself, so it has no push to hold or to send again on a settle (as on gl-legacy).
+   */
+  private get busDrawer(): { hold?(on: boolean): void; cameraSettled?(): void; readonly solidEnabled?: boolean } | null {
+    return this.opts.overlays ? (this.overlay()?.buses as { readonly solidEnabled?: boolean } | null) : this.fleet;
   }
   readonly stops = {
     getObstacles: null as null | (() => unknown),
@@ -182,8 +192,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   };
   /** The stop view's side labels: native renderers draw their own (a stub here); on `gl` the GL backend's label layer (`overlays`). */
   get labels(): typeof this.labelStub | null {
-    const o = this.opts.overlays;
-    return (o ? (o()?.labels ?? null) : this.labelStub) as typeof this.labelStub | null;
+    return (this.opts.overlays ? (this.overlay()?.labels ?? null) : this.labelStub) as typeof this.labelStub | null;
   }
   buildingLayerId(): string {
     return 'building-3d';
@@ -456,7 +465,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
           this.fire('pitch', {});
           this.fire('moveend', {});
           if (!userInitiated) return;
-          this.fleet.cameraSettled(); // a gesture, not the app's own camera steps (a ride's Smart Follow ends one every step)
+          this.busDrawer?.cameraSettled?.(); // a gesture, not the app's own camera steps (a ride's Smart Follow ends one every step)
           const c = toCamera(cam);
           if (this.scene.routeMode) this.onRouteGestureMove(c);
           else this.onFreeMove(c, true);
@@ -685,7 +694,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   sheetMotion(moving: boolean, maxSheetPx = 0): void {
     if (moving) this.viewportObserver?.holdForSheet(maxSheetPx);
     else this.viewportObserver?.release();
-    this.fleet.hold(moving);
+    this.busDrawer?.hold?.(moving);
   }
 
   /**
@@ -964,7 +973,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
       power: this.lowPower ? 'low' : 'normal',
       visibility: this.obscured ? 'obscured' : 'visible',
       // A ride draws solid buses whatever the 3D-bus setting (as GL JS's ride does, backends/gl-js/bus-layer.ts); Low Power Mode draws them flat.
-      detail: this.lowPower || (!this.fleet.solidEnabled && !this.rideSolid) ? 'simplified' : 'adaptive',
+      detail: this.lowPower || (!this.busDrawer?.solidEnabled && !this.rideSolid) ? 'simplified' : 'adaptive',
       motion: this.reducedMotion ? 'reduced' : 'standard',
       ...(avoid !== 'off' ? { labelsAvoidBusPaths: avoid } : {}),
     };

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type RendererEvent, type StopPresentation, type TransitContext } from '../src/renderer-api';
 import { GlJsRenderer } from '../src/renderers/gl-js-renderer';
+import { ScenePresenter } from '../src/renderer-host/scene-presenter';
 import { createMockGlDriver } from './support/mock-gl-driver';
 import { runRendererConformanceSuite } from './fixtures/renderer/conformance';
 import { BASE_EPOCH_MS, emptyScene, taipeiCamera, taipeiFleet } from './fixtures/renderer/scenes';
@@ -119,5 +120,32 @@ describe('GlJsRenderer hands the driver the scene parts that changed', () => {
     renderer.update({ generation: 5, revision: 3, replace: { context, fleet } });
     expect(mock.contexts()).toEqual([context]);
     expect(events.at(-1)).toMatchObject({ kind: 'sceneApplied', revision: 3 });
+  });
+});
+
+describe('GlJsRenderer under ScenePresenter: signal heads it draws itself', () => {
+  it('a tap on a head the scene does not carry reaches onSignalTap (the GL backend draws them from its own data)', async () => {
+    const mock = createMockGlDriver(taipeiCamera);
+    const renderer = new GlJsRenderer(mock.driver, { initialEpochMs: BASE_EPOCH_MS });
+    const signalTaps: string[] = [];
+    const presenter = new ScenePresenter({
+      renderer,
+      generation: 1,
+      initialCamera: taipeiCamera,
+      initialScene: emptyScene,
+      callbacks: { onSignalTap: id => signalTaps.push(id) },
+    });
+    await presenter.start();
+    expect(emptyScene.signals.heads).toEqual([]);
+    mock.emitTap(
+      [121.5, 25.05],
+      [
+        { kind: 'signal', id: '121.5,25.05', screenDistancePt: 2 },
+        { kind: 'map', coordinate: [121.5, 25.05] },
+      ],
+    );
+    await new Promise(r => setTimeout(r, 0));
+    expect(signalTaps).toEqual(['121.5,25.05']);
+    await presenter.dispose();
   });
 });

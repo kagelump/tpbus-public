@@ -26,6 +26,7 @@ import {
   type ThemeTarget,
   type ViewThemes,
 } from '../../core/theme';
+import { sameData } from '../../core/same-data';
 import { LabelLayer } from './labels';
 import { ChevronOverlay } from './chevron-overlay';
 import { onStyleRebuilt, styleWritable } from './map-rebuild';
@@ -85,6 +86,9 @@ export interface ContextExtras {
   laneHeadings(): Map<string, [[number, number], [number, number]]>;
 }
 
+/** How many lights `hitsAt` keeps for `openSignal`: enough for the hit tests run while a tap waits out a double tap. */
+const PICKED_LIGHTS_KEPT = 8;
+
 export interface GlSceneOptions {
   /** The marker class of the map in use. */
   Marker: MarkerCtor;
@@ -143,7 +147,7 @@ export class GlScene {
   /** The ride profile's map side (backends/gl-js/ride-map-profile.ts). */
   private rideMap: RideMapProfile;
   private readonly Marker: MarkerCtor;
-  /** Signal lights picked by `hitsAt`, by hit id, for `openSignal`. */
+  /** Signal lights picked by `hitsAt`, by hit id, for `openSignal` (the latest `PICKED_LIGHTS_KEPT`). */
   private pickedLights = new Map<string, PickedLight>();
 
   constructor(
@@ -1155,10 +1159,14 @@ export class GlScene {
    * The renderer's viewport (the gl feeder): the stop labels keep clear of the controls drawn over the map (`inputExclusionRects`), the
    * lights' and the route view's own marks, inside the framing band; the route view's pills keep to the same band.
    */
+  /** The room `setViewport` last gave the labels and pills. */
+  private viewportRoom: { band: object; rects: object[] } | null = null;
   setViewport(vp: Viewport) {
     const f = vp.framingInsets,
       band = { x0: f.left, y0: f.top, x1: vp.widthPt - f.right, y1: vp.heightPt - f.bottom },
       rects = vp.inputExclusionRects.map(r => ({ x0: r.x, y0: r.y, x1: r.x + r.width, y1: r.y + r.height }));
+    if (this.viewportRoom && sameData(this.viewportRoom, { band, rects })) return; // the labels' room is unchanged: no new placement
+    this.viewportRoom = { band, rects };
     this.routeFocus.setChrome({ band, rects });
     this.stops.getObstacles = () => {
       const route = this.routeOverlayObstacles();
@@ -1187,12 +1195,16 @@ export class GlScene {
     const near = routeStopsAt(this.map, pt, isHidden).nearest;
     if (near?.properties?.loc) {
       const p = near.properties,
-        direction = Number(p.dir) === 1 ? 1 : 0;
+        direction = Number(p.dir) === 1 ? 1 : 0,
+        occurrence = Number(p.occ),
+        drawn = this.drawn?.routeStops.find(
+          s => s.routeOccurrence?.direction === direction && s.routeOccurrence.occurrence === occurrence && s.locationId === String(p.loc),
+        );
       hits.push({
         kind: 'routeStop',
-        routeId: `dir:${direction}`,
+        routeId: drawn?.routeOccurrence?.routeId ?? `dir:${direction}`, // the route the scene drew the stop for (the presenter checks it)
         direction,
-        occurrence: Number(p.occ),
+        occurrence,
         locationId: String(p.loc),
         screenDistancePt: near.distance,
       });
@@ -1204,8 +1216,11 @@ export class GlScene {
       hits.push({ kind: 'stop', placeId: label.pid, locationId: label.lid, screenDistancePt: 0 });
     const light = this.signals.pick(pt);
     if (light) {
+      // Kept by id until a tap acts on it (the presenter waits out a double tap, and another hit test may run meanwhile): the latest few.
       const id = `${light.lon},${light.lat}`;
-      this.pickedLights = new Map([[id, light]]);
+      this.pickedLights.delete(id);
+      this.pickedLights.set(id, light);
+      if (this.pickedLights.size > PICKED_LIGHTS_KEPT) this.pickedLights.delete(this.pickedLights.keys().next().value!);
       const at = this.map.project([light.lon, light.lat]);
       hits.push({ kind: 'signal', id, screenDistancePt: Math.hypot(at.x - point.x, at.y - point.y) });
     }

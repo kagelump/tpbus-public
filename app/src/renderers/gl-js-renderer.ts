@@ -177,6 +177,7 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
         persistentOfflineBasemap: true,
         stopCatalog: false,
         routeShapes: false,
+        ownSignalHeads: true,
       };
     }
 
@@ -248,6 +249,7 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
       persistentOfflineBasemap: true,
       stopCatalog: false,
       routeShapes: false,
+      ownSignalHeads: true, // the GL backend's signal layer draws them from the signal bundles (backends/gl-js/gl-scene.ts)
     };
   }
 

@@ -237,11 +237,71 @@ describe('GlSceneFeed: each scene part drawn by GlScene', () => {
     expect(fake.layers.find(l => l.id === 'building-3d')?.layout?.visibility).toBe('visible');
   });
 
-  it('a tap on a boarding side’s pill reaches the tap listeners as its callout', () => {
-    const { scene, driver } = setup();
-    const hits: HitTarget[][] = [];
-    driver.onTap((_point, _coord, h) => void hits.push([...h]));
-    scene.labels.onTap('l1', new MouseEvent('click', { clientX: 20, clientY: 30 }));
-    expect(hits).toEqual([[{ kind: 'callout', id: 'board:l1', screenDistancePt: 0 }]]);
+  it('a tap on a boarding side’s pill reaches the tap listeners as its callout, by the map’s tap rule', () => {
+    const { fake, scene, driver } = setup();
+    const taps: { point: { x: number; y: number }; hits: HitTarget[] }[] = [];
+    driver.onTap((point, _coord, hits) => void taps.push({ point, hits: [...hits] }));
+    const pill = document.createElement('button');
+    vi.spyOn(pill, 'getBoundingClientRect').mockReturnValue({ left: 100, top: 200, width: 60, height: 20 } as DOMRect);
+    pill.addEventListener('click', e => scene.labels.onTap('l1', e));
+    const finger = () => window.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType: 'touch' }));
+    // a keyboard's activation (no point, `detail` 0): at once, at the pill's centre
+    pill.dispatchEvent(new MouseEvent('click', { detail: 0 }));
+    expect(taps).toEqual([{ point: { x: 130, y: 210 }, hits: [{ kind: 'callout', id: 'board:l1', screenDistancePt: 0 }] }]);
+    // a finger's tap waits out a double tap while double-tap zoom is on, and acts at once while it is off
+    finger();
+    pill.dispatchEvent(new MouseEvent('click', { detail: 1, clientX: 110, clientY: 205 }));
+    expect(taps).toHaveLength(1);
+    driver.cancelWaitingTap();
+    fake.handlers.doubleClickZoom.disable();
+    finger();
+    pill.dispatchEvent(new MouseEvent('click', { detail: 1, clientX: 110, clientY: 205 }));
+    expect(taps.at(-1)!.point).toEqual({ x: 110, y: 205 });
+  });
+
+  it('a route GlScene could not draw is forgotten until the host sends its lines again', () => {
+    const { scene, feed } = setup();
+    const draw = vi.spyOn(scene, 'drawContext');
+    const routes = [line('a')],
+      stops = [routeStop('l1', 0, 1)];
+    feed.drawContext(context({ routes, stops }));
+    expect(draw.mock.calls.at(-1)![0].route).not.toBeNull();
+    feed.routeDropped();
+    feed.drawContext(context({ routes, stops, highlights: [lane('lane:a:0')] }));
+    expect(draw.mock.calls.at(-1)![0].route).toBeNull();
+    feed.drawContext(context({ routes: [line('a')], stops }));
+    expect(draw.mock.calls.at(-1)![0].route).not.toBeNull();
+  });
+
+  it('opens the light a hit named, though another light was hit since', () => {
+    const { scene } = setup();
+    const light = (lon: number) => ({ id: `s${lon}`, kind: 'a' as const, ax: 0 as const, heading: 0, lon, lat: 25.05, details: [] });
+    const pick = vi.spyOn(scene.signals, 'pick'),
+      open = vi.spyOn(scene.signals, 'open').mockImplementation(() => {});
+    pick.mockReturnValueOnce(light(121.5));
+    const first = scene.hitsAt({ x: 10, y: 10 }).find(h => h.kind === 'signal')!;
+    pick.mockReturnValueOnce(light(121.6));
+    scene.hitsAt({ x: 20, y: 20 });
+    scene.openSignal((first as { id: string }).id);
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ lon: 121.5 }));
+  });
+
+  it('places the labels again only when the viewport’s room for them changed', () => {
+    const { scene, feed } = setup();
+    const schedule = vi.spyOn(scene.stops, 'schedule');
+    const vp = { widthPt: 375, heightPt: 812, framingInsets: { top: 100, right: 10, bottom: 300, left: 10 }, inputExclusionRects: [] };
+    feed.setViewport(vp);
+    feed.setViewport({ ...vp, framingInsets: { ...vp.framingInsets } });
+    expect(schedule).toHaveBeenCalledTimes(1);
+    feed.setViewport({ ...vp, heightPt: 700 });
+    expect(schedule).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the place stops while a new context carries the same sides (a route-stop tap)', () => {
+    const wire = new WireContext();
+    const sides = [side('p1', 'l1'), side('p2', 'l2')];
+    const a = wire.channels(context({ stops: [...sides, routeStop('l3', 0, 1)] }));
+    const b = wire.channels(context({ stops: [...sides, routeStop('l3', 0, 2)] }));
+    expect(b.channels.placeStops).toBe(a.channels.placeStops);
   });
 });

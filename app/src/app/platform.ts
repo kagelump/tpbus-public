@@ -203,9 +203,10 @@ export function glMapHost(opts: { offline: boolean }): RendererMapHost {
       lang: DEFAULT_LANG,
       laneStrength: () => 1,
       isRouteGestureActive: () => false,
-      onRouteDropped: () => {},
+      onRouteDropped: () => feed?.routeDropped(),
     });
-    new GlSceneFeed(scene, driver);
+    const feed: GlSceneFeed | null = new GlSceneFeed(scene, driver);
+    scene.buses.onSolidChange = () => host.syncProfile(); // the profile's detail follows the 3D buses setting
     return new GlJsRenderer(driver);
   };
   const host = new RendererMapHost({
