@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BASE, FixtureProvider, NTPC_BLOB, TaipeiProvider } from '../src/data/providers';
 import { parseStatic, parseTaipeiTime, type Feed, type RawEta } from '../src/data/taipei-parse';
 import { BackoffError } from '../src/data/eta-gate';
+import { createTransitFeeds } from '../src/data/transit-feeds';
 
 const fx = <T>(n: string): T => JSON.parse(readFileSync(new URL(`../public/fixtures/${n}.json`, import.meta.url), 'utf8')) as T;
 
@@ -17,7 +18,17 @@ afterEach(() => {
 describe('FixtureProvider', () => {
   const make = (eta: () => Promise<Feed<RawEta>>) => {
     const load = vi.fn(async () => ({ loc: fx<never>('GetStopLocation'), stop: fx<never>('GetStop'), route: fx<never>('GetRoute') }));
-    return { p: new FixtureProvider(load, eta), load };
+    const feeds = createTransitFeeds(
+      [
+        {
+          id: 'tpe',
+          static: { fetch: async () => ({ source: 'tpe', body: await load(), receivedAt: Date.now() }) },
+          eta: { fetch: async () => ({ source: 'tpe', body: await eta(), receivedAt: Date.now() }) },
+        },
+      ],
+      { simulated: true },
+    );
+    return { p: new FixtureProvider(feeds), load };
   };
   it('says it is simulated, everywhere it is asked', () => {
     const { p } = make(async () => fx('GetEstimateTime'));

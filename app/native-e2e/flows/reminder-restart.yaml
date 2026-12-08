@@ -22,9 +22,7 @@ name: reminder-restart
       - extendedWaitUntil:
           visible: 'End'
           timeout: 60000
-      # the map has finished drawing (tiles in) when the screen stops changing
-      - waitForAnimationToEnd:
-          timeout: 15000
+      - runFlow: common/map-drawn.yaml
       - takeScreenshot: map-reminder-restored
       - tapOn: 'End'
       - extendedWaitUntil:
@@ -38,9 +36,7 @@ name: reminder-restart
           visible: '.*Tracking stopped.*'
           timeout: 60000
       - assertNotVisible: 'End'
-      # the map has finished drawing (tiles in) when the screen stops changing
-      - waitForAnimationToEnd:
-          timeout: 15000
+      - runFlow: common/map-drawn.yaml
       - takeScreenshot: map-reminder-stopped
       - tapOn: 'Dismiss'
       - extendedWaitUntil:

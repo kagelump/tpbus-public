@@ -8,7 +8,7 @@
 
 | | Follow-a-bus (跟車視角) | Get-off reminder (下車提醒) |
 | --- | --- | --- |
-| State | `let ride: RideState \| null` in `main.ts` (about 25 fields, 47 mutation sites inside the ride section, 2 outside) | native `RideReminderRuntime` (source of truth), mirrored by `RideReminderUi` (738 lines: native sync, preflight with network fetches, and DOM in one class) |
+| State | `FollowController.ride: RideState \| null` in `features/follow` (about 25 fields; in `main.ts` until step 2.4b) | native `RideReminderRuntime` (source of truth), mirrored by `RideReminderUi` (738 lines: native sync, preflight with network fetches, and DOM in one class) |
 | Bound to | a vehicle (the next bus for the *selected* stop) | a route snapshot and a destination occurrence |
 | Position from | bus GPS (predictor `displayS` on a `SmoothPath`) | rider GPS through the C matcher |
 | Lifetime | until it ends (Back, the FAB, another route or direction, closing to the map); leaving the route for a stop or search suspends it, and Back resumes it on the same bus (step 2.4) | durable; survives navigation and the WebView, but not process death |
@@ -16,7 +16,7 @@
 | "Your stop" | `route.selectedOccurrence` (really the boarding stop) | `destinationOccurrence` (journey-window index ≠ displayed index) |
 
 Where they collide:
-- **Names.** `RideState` means two different things (`main.ts:3528` and `core/ride-reminder.ts:69`). "Journey" means a service window, a renderer mode and the product CUJ.
+- **Names.** `RideState` means two different things (`features/follow/controller.ts` and `core/ride-reminder.ts:69`). "Journey" means a service window, a renderer mode and the product CUJ.
 - **Two "your stop" counts** can be on screen at once.
 - **No rider-GPS fallback.** When the bus goes quiet the banner says so after 60 s and the view freezes. The north star asks to fall back to the rider's own GPS after 90 s.
 - **The thresholds disagree:**
@@ -334,7 +334,7 @@ The same scenario runs in the browser with `?replay=…` for visual review ([tes
 
 ## What moves out of `main.ts`
 
-- **The ride section (3525–4304).** `RideState` flags → `FollowViewState` in `features/follow`. `startRide`, `stopRide`, `pauseRide`, `resumeRide`, `returnToRideBus` and `rideGestureEnd` → follow-view actions, not journey events (D1). `rideStep` and `nativeRideStep` → `stepFollowView` on the follow feature's scheduler. `drawRideAhead`, `rideAheadSource` and `syncRideLine` → `MapIntent.journey` (no more MapLibre layers in `main.ts`). The banner, FAB and ride search panel → `features/journey`.
+- **The ride section (3525–4304).** Moved by step 2.4b into `features/follow` (`FollowController`, `RideSearchPanel`), bodies unchanged; what follows is the target beyond that move. `RideState` flags → `FollowViewState` in `features/follow`. `startRide`, `stopRide`, `pauseRide`, `resumeRide`, `returnToRideBus` and `rideGestureEnd` → follow-view actions, not journey events (D1). `rideStep` and `nativeRideStep` → `stepFollowView` on the follow feature's scheduler. `drawRideAhead`, `rideAheadSource` and `syncRideLine` → `MapIntent.journey` (no more MapLibre layers in `main.ts`). The banner, FAB and ride search panel stay with `features/follow` (D1; they moved there in 2.4b).
 - **Reminder wiring** (L6655–6676, `presentRideRoute`, `mapReminderDestination`) → a runtime subscription.
 - **The ~20 touchpoints** in boot gestures, `layout`, `syncCurrentFrame`, `goBack`, `selectPlace`, `clearRouteMapChrome`, search, the arrival camera and route open/switch collapse into follow-view actions (suspend on leaving the route screen) plus read-only getters. None of them reaches the journey.
 - **Location** (L6093–6283) and the `userFix()` getter (once the `userFix`/`youFix` globals) → `features/location` over `LocationService`.

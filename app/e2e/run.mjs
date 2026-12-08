@@ -90,7 +90,7 @@ const FLOWS = [
   ['failed-tile-retry', 'e2e/failed-tile-retry.mjs', '/'], // base tiles that failed to download come back with the network
   ['camera-settle', 'e2e/camera-settle.mjs', '/'], // stop labels and signals act once when the app's camera animation settles, not per frame
   ['empty-overlay-sources', 'e2e/empty-overlay-sources.mjs', '/'], // empty overlay sources load no tiles; a stop and a route still draw
-  ['tsdm-signal-heads', 'e2e/tsdm-signal-heads.mjs', '/?fixture'], // #376: TSDM heads drawn per approach at z18/z19, approach and junction cards, no page errors
+  ['tsdm-signal-heads', 'e2e/tsdm-signal-heads.mjs', '/?fixture'], // #376: TSDM heads drawn per approach from z15.5 (none below), chevrons at z18, realistic at z19, approach and junction cards, no page errors
   ['marker-subpixel', 'e2e/marker-subpixel.mjs', '/'], // drawer movement preserves map framing until release
 ];
 /**

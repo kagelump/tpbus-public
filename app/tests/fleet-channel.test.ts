@@ -12,8 +12,7 @@ import {
   pathTrack,
   pointTrack,
   trackTimes,
-  TRACK_VALID_MIN_MS,
-  VALID_TRACK_WINDOW_MS,
+  PINNED_TRACK_VALID_MS,
   type FleetScreen,
 } from '../src/presentation/fleet-channel';
 import { TOKENS } from '../src/presentation/tokens';
@@ -37,6 +36,7 @@ const bus = (o: Partial<DrawnBus> = {}): DrawnBus =>
     offset: { x: 0, y: 0 },
     quality: 'live',
     liveAgeS: 5,
+    hideAfterS: 90,
     fade: 1,
     ...o,
   }) as DrawnBus;
@@ -96,10 +96,10 @@ describe('busLook', () => {
     });
     expect(busLook(bus(), screen({ rideVehicle: 'tpe:A' })).role).toBe('focused');
   });
-  it('a quiet or stale bus is grey', () => {
-    expect(busLook(bus({ liveAgeS: TOKENS.bus.staleAfterS + 1 }), screen()).colorHex).toBe(TOKENS.bus.staleGreyHex);
-    expect(busLook(bus({ quality: 'stale' }), screen()).colorHex).toBe(TOKENS.bus.staleGreyHex);
-    expect(busLook(bus({ liveAgeS: TOKENS.bus.staleAfterS }), screen()).colorHex).toBe('#123456');
+  it('a quiet or stale bus is never grey: it keeps its livery until it is hidden', () => {
+    expect(busLook(bus({ liveAgeS: 61 }), screen()).colorHex).toBe('#123456');
+    expect(busLook(bus({ liveAgeS: 89, quality: 'stale' }), screen()).colorHex).toBe('#123456');
+    expect(busLook(bus({ liveAgeS: 100, hideAfterS: 135 }), screen()).colorHex).toBe('#123456');
   });
   it('the route view: its pattern is relevant', () => {
     expect(busLook(bus(), screen({ direction: '307:0' })).role).toBe('relevant');
@@ -122,19 +122,14 @@ describe('busLook', () => {
 describe('busBodyHex', () => {
   const liveryOf = (r: string) => (r === '307' ? ['#123456', '#ffffff'] : null) as never;
   it('the livery, else the fallback (the first palette colour unless given)', () => {
-    expect(busBodyHex(bus(), '307', liveryOf)).toBe('#123456');
-    expect(busBodyHex(bus(), '9', liveryOf)).toBe(palOf(0).c);
-    expect(busBodyHex(bus(), '', liveryOf, '#abcdef')).toBe('#abcdef');
+    expect(busBodyHex('307', liveryOf)).toBe('#123456');
+    expect(busBodyHex('9', liveryOf)).toBe(palOf(0).c);
+    expect(busBodyHex('', liveryOf, '#abcdef')).toBe('#abcdef');
   });
-  it('grey once quiet or stale, livery or not', () => {
-    expect(busBodyHex(bus({ liveAgeS: TOKENS.bus.staleAfterS + 1 }), '307', liveryOf)).toBe(TOKENS.bus.staleGreyHex);
-    expect(busBodyHex(bus({ quality: 'stale' }), '', liveryOf, '#abcdef')).toBe(TOKENS.bus.staleGreyHex);
-    expect(busBodyHex(bus({ liveAgeS: TOKENS.bus.staleAfterS }), '307', liveryOf)).toBe('#123456');
-  });
-  it("is busLook's colour for a bus that is not focused", () => {
-    for (const b of [bus(), bus({ liveAgeS: 500 }), bus({ pattern: 'ntpc:9:1' })]) {
+  it("is busLook's colour for a bus that is not focused, however quiet", () => {
+    for (const b of [bus(), bus({ liveAgeS: 120, hideAfterS: 135, quality: 'stale' }), bus({ pattern: 'ntpc:9:1' })]) {
       const routeId = b.pattern!.slice(0, b.pattern!.lastIndexOf(':'));
-      expect(busLook(b, screen()).colorHex).toBe(busBodyHex(b, routeId, screen().liveryOf));
+      expect(busLook(b, screen()).colorHex).toBe(busBodyHex(routeId, screen().liveryOf));
     }
   });
 });
@@ -163,12 +158,25 @@ describe('nextBusStart', () => {
 });
 
 describe('trackTimes', () => {
-  it('valid 150 s after the last report, never under 30 s from now', () => {
-    expect(trackTimes(10, 1_000_000, false)).toEqual({ validUntilEpochMs: 1_000_000 + VALID_TRACK_WINDOW_MS - 10_000 });
-    expect(trackTimes(140, 1_000_000, false)).toEqual({ validUntilEpochMs: 1_000_000 + TRACK_VALID_MIN_MS });
+  it('valid until the bus is silent past its hide limit: its last report plus the limit, no floor', () => {
+    expect(trackTimes({ liveAgeS: 10, hideAfterS: 90 }, 1_000_000, false)).toEqual({ validUntilEpochMs: 1_080_000 });
+    expect(trackTimes({ liveAgeS: 100, hideAfterS: 135 }, 1_000_000, false)).toEqual({ validUntilEpochMs: 1_035_000 });
+    expect(trackTimes({ liveAgeS: 149.5, hideAfterS: 150 }, 1_000_000, false)).toEqual({ validUntilEpochMs: 1_000_500 });
+  });
+  it('none for a bus already past its limit (it is not sent)', () => {
+    expect(trackTimes({ liveAgeS: 91, hideAfterS: 90 }, 1_000_000, false)).toBeNull();
+    expect(trackTimes({ liveAgeS: 90, hideAfterS: 90 }, 1_000_000, false)).toBeNull();
+  });
+  it('the ridden (pinned) bus is never hidden: valid a fixed while from each push, however quiet', () => {
+    expect(trackTimes({ liveAgeS: 10, hideAfterS: 90 }, 1_000_000, false, true)).toEqual({
+      validUntilEpochMs: 1_000_000 + PINNED_TRACK_VALID_MS,
+    });
+    expect(trackTimes({ liveAgeS: 400, hideAfterS: 90 }, 1_000_000, false, true)).toEqual({
+      validUntilEpochMs: 1_000_000 + PINNED_TRACK_VALID_MS,
+    });
   });
   it('dev builds add the last report time', () => {
-    expect(trackTimes(10.4, 1_000_000, true).lastReportEpochMs).toBe(989_600);
+    expect(trackTimes({ liveAgeS: 10.4, hideAfterS: 90 }, 1_000_000, true)!.lastReportEpochMs).toBe(989_600);
   });
 });
 

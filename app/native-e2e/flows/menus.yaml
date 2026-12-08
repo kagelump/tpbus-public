@@ -10,8 +10,7 @@ name: menus
 - extendedWaitUntil:
     visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
     timeout: 90000
-- waitForAnimationToEnd:
-    timeout: 15000
+- runFlow: common/map-drawn.yaml
 - takeScreenshot: map-theme-before
 # Map colours: Grey for the map; the runner checks the map was redrawn in other colours (flows.mjs, menus) (the first of the two Grey choices; the second is for stop details).
 - runFlow:
@@ -30,8 +29,7 @@ name: menus
 - extendedWaitUntil:
     notVisible: 'Map and routes'
     timeout: 10000
-- waitForAnimationToEnd:
-    timeout: 15000
+- runFlow: common/map-drawn.yaml
 - takeScreenshot: map-theme-after
 # Language: Chinese from the menu, then back to English from the Chinese menu.
 - runFlow:

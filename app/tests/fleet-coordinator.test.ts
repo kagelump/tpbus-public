@@ -3,6 +3,7 @@
 // detach, and the deps it is handed (the device clock and the dev flag). What a push contains is tests/fleet-channel.test.ts.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NativeFleetCoordinator, type FleetHost } from '../src/renderer-host/fleet-coordinator';
+import { PINNED_TRACK_VALID_MS } from '../src/presentation/fleet-channel';
 import type { DrawnBus, FleetView } from '../src/core/prediction/contract';
 import type { VehicleTrack } from '../src/renderer-api';
 
@@ -20,6 +21,7 @@ const bus = (vehicle: string): DrawnBus =>
     offset: { x: 0, y: 0 },
     quality: 'live',
     liveAgeS: 5,
+    hideAfterS: 90,
     fade: 1,
   }) as unknown as DrawnBus;
 
@@ -94,11 +96,29 @@ describe('NativeFleetCoordinator', () => {
   it('stamps tracks on the device clock it is handed; the last report time only in dev builds', () => {
     const prod = setup();
     prod.fleet.attach(prod.view, r => r);
-    expect(prod.pushes[0]![0]).toMatchObject({ id: 'tpe:A', validUntilEpochMs: 1_000_000 + 150_000 - 5000 });
+    expect(prod.pushes[0]![0]).toMatchObject({ id: 'tpe:A', validUntilEpochMs: 1_000_000 + 90_000 - 5000 }); // the hide limit
     expect(prod.pushes[0]![0]).not.toHaveProperty('lastReportEpochMs');
     vi.useRealTimers();
     const dev = setup({ dev: true });
     dev.fleet.attach(dev.view, r => r);
     expect(dev.pushes[0]![0]).toMatchObject({ lastReportEpochMs: 1_000_000 - 5000 });
+  });
+
+  it('sends a silent bus until its hide limit, then not at all; the ridden bus is pinned and always sent', () => {
+    const { fleet, view, pushes } = setup();
+    const pinned: (string | null)[] = [];
+    const quiet = { ...bus('tpe:Q'), liveAgeS: 136, hideAfterS: 135 } as DrawnBus;
+    Object.assign(view, { frame: () => [bus('tpe:A'), quiet], pin: (v: string | null) => void pinned.push(v) });
+    fleet.attach(view, r => r);
+    expect(pushes.at(-1)!.map(t => t.id)).toEqual(['tpe:A']);
+    fleet.setRide('tpe:Q');
+    expect(pinned).toEqual(['tpe:Q']);
+    vi.advanceTimersByTime(1000);
+    const ridden = pushes.at(-1)!.find(t => t.id === 'tpe:Q')!;
+    expect(ridden.validUntilEpochMs).toBe(Date.now() + PINNED_TRACK_VALID_MS);
+    fleet.attach(view, r => r); // a new view during the ride is pinned too
+    expect(pinned).toEqual(['tpe:Q', 'tpe:Q']);
+    fleet.setRide(null);
+    expect(pinned).toEqual(['tpe:Q', 'tpe:Q', null]);
   });
 });

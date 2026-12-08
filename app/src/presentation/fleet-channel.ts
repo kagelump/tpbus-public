@@ -13,14 +13,10 @@ import type { MotionKnot, PathGeometrySource, PathRef, VehicleTrack } from '../r
 import { TOKENS } from './tokens';
 
 /**
- * A track stays valid this long after its bus's last report (never less than `TRACK_VALID_MIN_MS` from a push), so it expires on its own
- * only if the page stops pushing: the view's scope already lets a silent bus go after 120 s (SCOPE.staleExitS), with a fade.
+ * The ridden bus is never hidden for its silence, so its track carries no hide limit: it stays valid this long from each push, and
+ * expires on its own only if the page stops pushing (the coordinator resends every 10 s).
  */
-export const VALID_TRACK_WINDOW_MS = 150_000;
-export const TRACK_VALID_MIN_MS = 30_000;
-/** A bus not heard from for this long is drawn grey, on both maps: kept, but not vouched for. */
-const STALE_GREY_S = TOKENS.bus.staleAfterS;
-const STALE_GREY = TOKENS.bus.staleGreyHex;
+export const PINNED_TRACK_VALID_MS = 30_000;
 /** A bus's track is sampled once a second for the next 30 s. */
 export const FLEET_SAMPLE_STEP_MS = 1000;
 export const FLEET_SAMPLE_AHEAD_MS = 30_000;
@@ -62,8 +58,8 @@ export interface BusLook {
 
 /**
  * How a bus looks. The stop view draws every bus on screen: the ones heading for the open stop (its selected side, or any side while
- * none is) stand out, the rest are muted (owner, 2026-12-01). A bus whose reports arrive 60-120 s apart used to cross a 90 s cut every
- * report and fade out and back in: grey it instead, and let the scope drop it after 120 s of silence (contract §7).
+ * none is) stand out, the rest are muted (owner, 2026-12-01). A silent bus is never greyed: it keeps its look until its hide limit
+ * (`DrawnBus.hideAfterS`, contract §7), and is then hidden.
  */
 export function busLook(b: DrawnBus, f: FleetScreen): BusLook {
   const routeId = b.pattern ? b.pattern.slice(0, b.pattern.lastIndexOf(':')) : '';
@@ -72,24 +68,18 @@ export function busLook(b: DrawnBus, f: FleetScreen): BusLook {
   const forStop = headsForStop(f.sides, f.selectedLoc, b.vehicle) === true;
   const role = isFocused ? 'focused' : (f.direction && b.pattern === f.direction) || forStop ? 'relevant' : 'context';
   const muted = !!f.sides && !isFocused && !forStop;
-  const colorHex = isFocused ? TOKENS.bus.approachHex : busBodyHex(b, routeId, f.liveryOf);
+  const colorHex = isFocused ? TOKENS.bus.approachHex : busBodyHex(routeId, f.liveryOf);
   const passed = f.passedS !== undefined && b.displayS !== null && b.displayS > f.passedS + TOKENS.stop.atStopM;
   const feedId = b.vehicle.startsWith('ntpc:') ? 'ntpc' : 'tpe';
   return { label, role, colorHex, isFocused, muted, passed, feedId };
 }
 
 /**
- * A bus's body colour, before any focus highlight: grey once its reports are stale, else its route's livery, else `fallback`. The web map
- * paints a ridden bus's body in it (the native map draws that bus in the focus colour), and passes the bus's own route id, which an
- * unresolved bus has without a pattern.
+ * A bus's body colour, before any focus highlight: its route's livery, else `fallback`, however long ago it last reported (no stale grey,
+ * contract §7). The web map paints a ridden bus's body in it (the native map draws that bus in the focus colour), and passes the bus's own
+ * route id, which an unresolved bus has without a pattern.
  */
-export function busBodyHex(
-  b: Pick<DrawnBus, 'liveAgeS' | 'quality'>,
-  routeId: string,
-  liveryOf: (routeId: string) => Livery | null,
-  fallback: string = palOf(0).c,
-): string {
-  if (b.liveAgeS > STALE_GREY_S || b.quality === 'stale') return STALE_GREY;
+export function busBodyHex(routeId: string, liveryOf: (routeId: string) => Livery | null, fallback: string = palOf(0).c): string {
   return (routeId ? liveryOf(routeId)?.[0] : undefined) ?? fallback;
 }
 
@@ -111,10 +101,21 @@ export function nextBusStart(
   return from;
 }
 
-/** When a track stops being valid, on the device clock `realMs`; in dev builds, also when its bus last reported (shown beside it). */
-export function trackTimes(liveAgeS: number, realMs: number, dev: boolean): { validUntilEpochMs: number; lastReportEpochMs?: number } {
-  const validUntilEpochMs = realMs + Math.max(TRACK_VALID_MIN_MS, VALID_TRACK_WINDOW_MS - liveAgeS * 1000);
-  return dev ? { validUntilEpochMs, lastReportEpochMs: Math.round(realMs - liveAgeS * 1000) } : { validUntilEpochMs };
+/**
+ * When a track stops being valid, on the device clock `realMs`: its bus's hide limit after its last report, which every backend enforces
+ * as the moment the bus is hidden (contract §7); for the `pinned` (ridden) bus, `PINNED_TRACK_VALID_MS` from now. Null when the bus is
+ * already past its limit (not sent). In dev builds, also when its bus last reported (shown beside it).
+ */
+export function trackTimes(
+  b: Pick<DrawnBus, 'liveAgeS' | 'hideAfterS'>,
+  realMs: number,
+  dev: boolean,
+  pinned = false,
+): { validUntilEpochMs: number; lastReportEpochMs?: number } | null {
+  const lastReport = realMs - b.liveAgeS * 1000,
+    validUntilEpochMs = Math.round(pinned ? realMs + PINNED_TRACK_VALID_MS : lastReport + b.hideAfterS * 1000);
+  if (!(validUntilEpochMs > realMs)) return null;
+  return dev ? { validUntilEpochMs, lastReportEpochMs: Math.round(lastReport) } : { validUntilEpochMs };
 }
 
 /** A sampled, thinned track as knots on the device clock. */

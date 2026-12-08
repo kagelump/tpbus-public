@@ -92,6 +92,7 @@ export class NativeFleetCoordinator {
     _routeScope = false,
   ): void {
     this.view = view;
+    if (this.rideVehicle) view.pin(this.rideVehicle); // a new view during a ride keeps the ridden bus too
     this.labelOf = labelOf;
     this.liveryOf = liveryOf;
     // A new view starts unfiltered, as GL's BusLayer.attach (via detach) does: a route's direction filter or focused bus must not
@@ -233,6 +234,7 @@ export class NativeFleetCoordinator {
 
   setRide(vehicle: VehicleKey | null): void {
     this.rideVehicle = vehicle;
+    this.view?.pin(vehicle); // the ridden bus is never hidden for its silence
     if (this.rideTimer) {
       clearInterval(this.rideTimer);
       this.rideTimer = 0;
@@ -330,11 +332,12 @@ export class NativeFleetCoordinator {
     };
     for (const b of drawn) {
       if (!fleetShows(b, screen)) continue;
+      // Dev builds only: a debug native shows the age beside each bus (the field costs bytes on every push otherwise).
+      const times = trackTimes(b, real, this.deps.dev, b.vehicle === this.rideVehicle);
+      if (!times) continue; // past its hide limit
       const look = busLook(b, screen);
       const approachTo = look.isFocused ? this.nextBusStart(b) : undefined;
       if (approachTo !== undefined) nextBusFrom = approachTo;
-      // Dev builds only: a debug native shows the age beside each bus (the field costs bytes on every push otherwise).
-      const times = trackTimes(b.liveAgeS, real, this.deps.dev);
 
       const shape = b.pattern ? this.view.shapeFor(b.pattern) : null;
       if (shape && b.pattern && b.s !== null) {

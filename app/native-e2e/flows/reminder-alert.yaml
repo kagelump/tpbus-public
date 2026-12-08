@@ -7,9 +7,7 @@ name: reminder-alert
 - extendedWaitUntil:
     visible: '.*(Get off next|Nearly there\? Check the stop name).*'
     timeout: 30000
-# the map has finished drawing (tiles in) when the screen stops changing
-- waitForAnimationToEnd:
-    timeout: 15000
+- runFlow: common/map-drawn.yaml
 - takeScreenshot: map-reminder-alert
 - assertNotVisible: 'End'
 - tapOn: 'Dismiss'

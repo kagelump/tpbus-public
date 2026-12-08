@@ -158,8 +158,9 @@ export const ios = {
     );
     return logSink(child, file);
   },
-  screenshot(dev, file) {
-    sh('xcrun', ['simctl', 'io', dev.id, 'screenshot', file], { stdio: 'ignore' });
+  /** `timeout` (ms): give up (throw) on a screenshot that takes longer. */
+  screenshot(dev, file, { timeout } = {}) {
+    sh('xcrun', ['simctl', 'io', dev.id, 'screenshot', file], { stdio: 'ignore', timeout });
   },
   cleanup() {}, // the gate's own simulator stays booted for the next run
   reverse() {}, // the Simulator shares the Mac's loopback: 127.0.0.1 is the replay server
@@ -186,11 +187,13 @@ const adbPath = () => {
 };
 const adb = (serial, args, opts) => sh(adbPath(), serial ? ['-s', serial, ...args] : args, opts);
 
-export function androidAvailable(jdk) {
+/** `buildOnly`: only the test app is to be built, so no emulator is needed. */
+export function androidAvailable(jdk, { buildOnly = false } = {}) {
   const sdk = androidSdk();
   if (!sdk) return 'no Android SDK (set $ANDROID_HOME)';
   if (!jdk) return 'no JDK 21 (install Android Studio, or set $TPBUS_JAVA_HOME)';
-  if (!existsSync(join(sdk, 'emulator/emulator')) && !runningEmulator()) return 'no Android emulator installed and none running';
+  if (!buildOnly && !existsSync(join(sdk, 'emulator/emulator')) && !runningEmulator())
+    return 'no Android emulator installed and none running';
   return null;
 }
 
@@ -267,6 +270,7 @@ export const android = {
     adb(dev.id, ['shell', 'am', 'start', '-n', `${APP_ID}/.MainActivity`]);
   },
   install(dev, apk) {
+    dismissForeignAnr(dev);
     quiet(adbPath(), ['-s', dev.id, 'uninstall', APP_ID]);
     adb(dev.id, ['install', apk]);
   },
@@ -347,11 +351,31 @@ export const android = {
     const child = spawn(adbPath(), ['-s', dev.id, 'logcat', '-v', 'time'], { stdio: ['ignore', 'pipe', 'pipe'] });
     return logSink(child, file);
   },
-  screenshot(dev, file) {
-    const r = spawnSync(adbPath(), ['-s', dev.id, 'exec-out', 'screencap', '-p'], { maxBuffer: 64 << 20 });
+  /** `timeout` (ms): give up (write nothing) on a screenshot that takes longer. */
+  screenshot(dev, file, { timeout } = {}) {
+    const r = spawnSync(adbPath(), ['-s', dev.id, 'exec-out', 'screencap', '-p'], { maxBuffer: 64 << 20, timeout });
     if (r.status === 0) writeFileSync(file, r.stdout);
   },
 };
+
+/**
+ * A slow emulator (SwiftShader on a CI runner's few cores) can leave another app, usually the launcher, not responding; Android then
+ * puts its "isn't responding" dialog over everything, and every flow after it fails on a screen it cannot see past. Stopping that app
+ * takes its dialog down (the launcher comes back when Home is next needed). The app under test is never stopped here: its own ANR or
+ * crash dialog is a finding, and uninstalling it before each flow clears it anyway.
+ */
+function dismissForeignAnr(dev) {
+  const windows = () => quiet(adbPath(), ['-s', dev.id, 'shell', 'dumpsys', 'window', 'windows']).stdout ?? '';
+  const stuck = () => [
+    ...new Set([...windows().matchAll(/Application (?:Not Responding|Error): ([\w.]+)/g)].map(m => m[1]).filter(p => p !== APP_ID)),
+  ];
+  const before = stuck();
+  for (const pkg of before) {
+    console.log(`[native-e2e] ${pkg} is not responding on ${dev.id}: stopping it to clear its dialog`);
+    quiet(adbPath(), ['-s', dev.id, 'shell', 'am', 'force-stop', pkg]);
+  }
+  if (before.length && stuck().length) console.log(`[native-e2e] a system dialog is still up on ${dev.id}: ${stuck().join(', ')}`);
+}
 
 /**
  * Streams a child's output to a file; `stop()` ends the child and resolves once the file is closed (or after 5 s, whatever the child

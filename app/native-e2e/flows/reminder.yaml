@@ -12,7 +12,5 @@ name: reminder
     visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
     timeout: 90000
 - runFlow: common/start-reminder.yaml
-# the map has finished drawing (tiles in) when the screen stops changing
-- waitForAnimationToEnd:
-    timeout: 15000
+- runFlow: common/map-drawn.yaml
 - takeScreenshot: map-reminder-started

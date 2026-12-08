@@ -49,8 +49,8 @@ They live in `sim/`, are exported, and are used by tests, e2e and dev builds ali
 | `Http` | `FakeHttp` (route table: respond, fail, hang, delay) | replaces `vi.stubGlobal('fetch')` |
 | `KvStore` | `MemoryKv` | also offers the sync `StorageLike` face already used by the home and settings stores |
 | `Assets` | `FixtureAssets` (reads `public/geo/` from disk in Node) | |
-| `WorkerHost` | `InProcessWorker` (a `DataCore` in the same thread) | makes "worker died" (#261) a one-liner |
-| `TransitFeeds` | `FixtureFeeds`, `ReplayFeeds`, `SyntheticFeeds` | see [data-services.md](data-services.md#feed-sources) |
+| `WorkerHost` | `InProcessWorker` (a `DataCore` in the same thread) | makes "worker died" (#261) a one-liner; `InProcessWorker` exists (step 4.3, `data/in-process-worker.ts`), the `WorkerHost` port comes with 4.4 |
+| `TransitFeeds` | `FixtureFeeds`, `ReplayFeeds`, `SyntheticFeeds` | see [data-services.md](data-services.md#feed-sources); the registry and `fixtureFeeds` exist (step 4.2, `data/transit-feeds.ts`) |
 | `LocationProvider` | `FakeLocation`, `SimRider` | `SimRider` walks, boards, rides with noise and dropouts, gets off |
 | `ReminderRuntime` | `SimReminderRuntime` | uses the TypeScript reference matcher, checked against the C matcher by the same replay fixtures |
 | `TPBusRenderer` | `FakeRenderer` (exists, `tests/fixtures/renderer/fake-renderer.ts`) | moves to `sim/` so the kernel and dev builds can use it |

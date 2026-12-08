@@ -7,7 +7,5 @@ name: webview-reset
 - extendedWaitUntil:
     visible: 'End'
     timeout: 60000
-# the map has finished drawing (tiles in) when the screen stops changing
-- waitForAnimationToEnd:
-    timeout: 15000
+- runFlow: common/map-drawn.yaml
 - takeScreenshot: map-after-reset

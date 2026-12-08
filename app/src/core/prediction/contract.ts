@@ -7,6 +7,7 @@ import type { Id, StaticIndex } from '../types';
 import type { RouteShape } from '../geometry/route-shape';
 import type { PassedEvidence } from '../stop-events';
 import type { City, Clock } from '../../ports';
+import type { DirBundle } from '../signals/direction';
 import type { Batch, PatternKey, Prediction, SourceId, TimedArrivalEvidence, VehicleKey } from './types';
 
 export interface PredictOpts {
@@ -64,6 +65,8 @@ export interface DrawnBus extends Prediction {
   fade: number;
   /** How old the newest report is right now (source clock), seconds. */
   liveAgeS: number;
+  /** The bus's hide limit (scope.ts `hideLimitS`), seconds: once `liveAgeS` passes it the bus is hidden, unless the view pins it. */
+  hideAfterS: number;
 }
 /** The predictor as the app sees it: positions come out through a View; these are the direct questions. */
 export interface BusPositionSource {
@@ -101,6 +104,8 @@ export interface FleetView {
   dots(vehicle: VehicleKey, sinceMs?: number): { t: number; lat: number; lon: number; ageS: number; newest: boolean }[];
   /** How far behind the newest reports the view plays: `adaptive`, or fixed milliseconds. */
   setDelay(d: 'adaptive' | number): void;
+  /** The bus never hidden for its silence (the ridden one, renderer contract §7), or null. */
+  pin(vehicle: VehicleKey | null): void;
   /** Re-judge the scope's membership on the next frame (its bounds moved). */
   invalidateScope(): void;
   /** Where detail matters most (the open stop on the map's view), or null; an implementation may ignore it. */
@@ -174,4 +179,14 @@ export interface PredictorEnv {
   simEnabled: boolean;
   /** Timing and coverage notes. */
   log(msg: string, fields: Record<string, string | number>): void;
+  /** The app's geo bundles (services/geo-bundles), so a predictor that reads one shares its fetch with the map. Tests with no bundles
+   *  pass `NO_GEO`. */
+  geo: PredictorGeo;
 }
+/** The geo bundles a predictor may read. */
+export interface PredictorGeo {
+  /** The per-approach signal directions (the bus simulator's signal states); null when unavailable. */
+  signalDirections(): Promise<DirBundle | null>;
+}
+/** No geo bundles: every one is unavailable (tests). */
+export const NO_GEO: PredictorGeo = { signalDirections: async () => null };
