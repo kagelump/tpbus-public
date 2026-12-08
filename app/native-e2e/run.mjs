@@ -76,7 +76,13 @@ const osUnavailable = {
   android: !maestro && !buildOnly ? 'Maestro not installed (see README)' : androidAvailable(jdk, { buildOnly }),
 };
 const unavailable = Object.fromEntries(Object.entries(TARGETS).map(([t, { os }]) => [t, osUnavailable[os]]));
-const selected = o.flows ? o.flows.split(',').map(n => FLOWS.find(f => f.name === n) ?? die(`no flow ${n} (see --list)`)) : FLOWS;
+const selected = o.flows
+  ? o.flows
+      .split(',')
+      .map(n => n.trim())
+      .filter(Boolean)
+      .map(n => FLOWS.find(f => f.name === n) ?? die(`no flow ${n} (see --list)`))
+  : FLOWS;
 function die(msg) {
   console.error(`[native-e2e] ${msg}`);
   process.exit(2);
@@ -423,10 +429,10 @@ async function attemptFlow(platform, driver, dev, flow, dir, onLog) {
   }
   writeFileSync(join(dir, 'maestro.out'), out);
   if (flow.replay) writeFileSync(join(dir, 'replay.json'), JSON.stringify(replay.log, null, 1));
-  if (r.status === 0 && flow.after) r = (await flow.after(driver, dev, dir, replay)) ?? r;
   let ok = r.status === 0,
     reason = ok ? undefined : (r.reason ?? failedStep(r.stdout, dir) ?? `maestro exited ${r.status}`);
   // Every `map-*` screenshot a flow takes must show a drawn map: a blank, white or loading screen fails the flow (accessibility can't see it).
+  // Checked before the flow's own `after`, whose comparisons of those screenshots mean nothing when one is blank.
   for (const file of listFiles(dir).filter(f => /\/map-[^/]*\.png$/.test(f))) {
     const shot = basename(file),
       share = detailShare(decodePng(readFileSync(file)));
@@ -434,6 +440,13 @@ async function attemptFlow(platform, driver, dev, flow, dir, onLog) {
     if (share < MAP_DRAWN_MIN_DETAIL && ok) {
       ok = false;
       reason = `${shot}: map not drawn (detail ${share.toFixed(2)} < ${MAP_DRAWN_MIN_DETAIL})`;
+    }
+  }
+  if (ok && flow.after) {
+    const after = await flow.after(driver, dev, dir, replay);
+    if (after && after.status !== 0) {
+      ok = false;
+      reason = after.reason ?? `after check exited ${after.status}`;
     }
   }
   if (!ok) driver.screenshot(dev, join(dir, 'failure.png'));

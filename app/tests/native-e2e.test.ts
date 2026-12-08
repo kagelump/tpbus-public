@@ -111,6 +111,9 @@ describe('native gate screenshot check', () => {
     expect(changedShare(still, map(0, 9))).toBeGreaterThanOrEqual(CAMERA_MOVED_MIN);
     expect(changedShare(still, map(7, 0))).toBeGreaterThanOrEqual(CAMERA_MOVED_MIN);
     expect(() => changedShare(still, decodePng(png(w, h + 1, () => [0, 0, 0, 255])))).toThrow('differ in size');
+    // too small for one whole tile in the region: an error, never a vacuous "same"
+    const tiny = decodePng(png(20, 40, () => [0, 0, 0, 255]));
+    expect(() => changedShare(tiny, tiny)).toThrow('too small');
   });
 
   it('fails a camera check that did not hold, and one that is neither moved nor the same', () => {

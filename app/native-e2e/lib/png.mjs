@@ -140,7 +140,8 @@ export function changedShare(a, b, region = CAMERA_REGION, tile = 24) {
       tiles++;
       if (Math.abs(sa - sb) / n > CHANGED_TILE_LUMA) changed++;
     }
-  return tiles ? changed / tiles : 0;
+  if (!tiles) throw Error(`screenshots too small to compare (${width}×${height})`);
+  return changed / tiles;
 }
 /** A tile whose mean luminance moved by more than this changed (`changedShare`). */
 const CHANGED_TILE_LUMA = 6;
