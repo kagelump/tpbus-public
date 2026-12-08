@@ -573,10 +573,6 @@ export class MapLibreDriver implements GlMapDriver {
   private taps = new Set<(point: { x: number; y: number }, coord: [number, number], hits: HitTarget[]) => void>();
 
   /**
-   * A tap on something drawn over the map that takes its own clicks (a DOM pill): to `onTap`'s listeners at once, with its targets, as a
-   * map tap would be (the caller waits out a double tap first, `actOnTap`). `point` in the map's own coordinates.
-   */
-  /**
    * Act on a tap as `onTap` does: at once while double-tap zoom is off, else as `actOnTap` (a mouse at once, a finger after the double-tap
    * wait). A keyboard's activation of a page control (`detail` 0) acts at once: it cannot be a double tap.
    */
@@ -585,6 +581,10 @@ export class MapLibreDriver implements GlMapDriver {
     else this.actOnTap(e, action);
   }
 
+  /**
+   * A tap on something drawn over the map that takes its own clicks (a DOM pill): to `onTap`'s listeners at once, with its targets, as a
+   * map tap would be (the caller waits out a double tap first, `actOnMapTap`). `point` in the map's own coordinates.
+   */
   tapAt(point: { x: number; y: number }, hits: HitTarget[]): void {
     const coord = this.unproject(point);
     for (const cb of [...this.taps]) cb(point, coord, hits);

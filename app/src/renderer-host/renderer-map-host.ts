@@ -164,7 +164,10 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   get signals(): NativeSignalCoordinator | null {
     return (this.opts.overlays ? (this.overlay()?.signals ?? null) : this.signalFeed) as NativeSignalCoordinator | null;
   }
-  /** `gl`: the GL backend's layers (`overlays`), kept once they exist (the getters above are read on hot paths). */
+  /**
+   * `gl`: the GL backend's layers (`overlays`), kept once they exist (the getters above are read on hot paths). The GL host makes its
+   * renderer, and so its layers, once (no replacement: platform.ts `GL_RECOVERY`; a style rebuild keeps them).
+   */
   private overlayLayers: ReturnType<NonNullable<RendererMapHostOptions['overlays']>> = null;
   private overlay() {
     return (this.overlayLayers ??= this.opts.overlays?.() ?? null);
