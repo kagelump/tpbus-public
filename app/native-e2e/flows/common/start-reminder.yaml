@@ -18,39 +18,47 @@ appId: org.hinoka.tpbus
 # raised to bring the bell above the fold.
 - tapOn: 'Stop \d+, HSNU.*'
 - waitForAnimationToEnd
-# On the slow CI emulator the swipe sometimes left the sheet where it was (#86): the bell stayed under the sheet's footer, the tap on it
-# hit the footer, and End never came. So the swipe starts on the sheet's handle wherever the sheet is (on a raised sheet it changes
-# nothing) and is tried again until End shows. The bell is tapped only while End is not showing: a second tap would turn the alert off,
-# and End comes within about 15 s of a tap that took.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - swipe:
+          start: 50%, 51%
+          end: 50%, 12%
+          duration: 600
+      - waitForAnimationToEnd
+# On the slow Android emulator the swipe from a fixed point sometimes left the sheet where it was (#86): the bell stayed under the
+# sheet's footer, the tap on it hit the footer, and End never came. So on Android the swipe starts on the sheet's handle wherever the
+# sheet is (by its DOM id: its name is also the hidden detent buttons' group's), and is tried again until End shows. The bell is tapped
+# only while End is not showing and the bell is not on (Android reports a pressed toggle as checked): a second tap would turn the alert
+# off. End comes 7-15 s after a tap that took.
 - retry:
     maxRetries: 2
     commands:
       - runFlow:
           when:
-            visible: 'Adjust route panel height'
+            platform: Android
           commands:
             - swipe:
-                from: 'Adjust route panel height'
+                from:
+                  id: 'handle'
                 direction: UP
                 duration: 600
-      # No handle by that name (another language, or a platform that does not expose it): the swipe from a fixed point, as before.
-      - runFlow:
-          when:
-            notVisible: 'Adjust route panel height'
-          commands:
-            - swipe:
-                start: 50%, 51%
-                end: 50%, 12%
-                duration: 600
-      - waitForAnimationToEnd
+            - waitForAnimationToEnd
       - runFlow:
           when:
             notVisible: 'End'
           commands:
-            - tapOn: 'Notify me before this stop · HSNU' # its name is text in the button since #449, so Android finds it too
-            - tapOn:
-                text: 'Allow'
-                optional: true
+            - runFlow:
+                when:
+                  notVisible:
+                    text: 'Notify me before this stop · HSNU'
+                    checked: true
+                commands:
+                  - tapOn: 'Notify me before this stop · HSNU' # its name is text in the button, so Android finds it too
+                  - tapOn:
+                      text: 'Allow'
+                      optional: true
       # The journey bar, with End while the reminder tracks (Android does not expose the bar's region name, so End is the anchor).
       - extendedWaitUntil:
           visible: 'End'
