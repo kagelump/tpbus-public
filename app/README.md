@@ -48,6 +48,7 @@ src/
     signals/         TSDM signal evaluation (direction.ts), heads, display tiers, tap detail
     street.ts, islands.ts, fit.ts, scene.ts, labelplace.ts, ...   stop-view geometry, camera, label placement
     store.ts         Store/ReadStore, derived, batch: one writer per value, synchronous subscribers (refactor Phase 0)
+    live-demand.ts   the demand reducer: which live buses, ETA watches, journey GPS and stop events the page wants, GPS cadence by purpose
   features/        framework-independent feature controllers and their thin DOM views (refactor Phase 2)
     settings/        the ⋯ menu's dialogs: Experiments, Map colours, About and the update-channel taps
   ports/           interfaces only: Clock, Scheduler, Presence, Http, KvStore, Assets, Log, City (refactor Phase 0)

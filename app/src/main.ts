@@ -52,7 +52,7 @@ import {
 } from './adapters/report-integrity';
 import { reportSnapshot } from './core/report-snapshot';
 import { FleetService } from './services/fleet';
-import { fleetDemand } from './core/fleet-demand';
+import { fleetDemand, journeyGps, stopEtaNeed } from './core/live-demand';
 import { LaunchView, NearbyController, NearbyHintView, youDot } from './features/location';
 import { FollowController, NO_SUSPEND, RideSearchPanel, suspendSummary } from './features/follow';
 import { afterGesture, fabLook, followsYou, locateTap, userCamera, type MapMode } from './core/location/locate-cycle';
@@ -1948,7 +1948,7 @@ const fleet = new FleetService({
     routeCamera.updateArrival();
     if (route && routeNextBusText(route) !== shownNextBusText) repaintRouteArrivals();
   },
-  journeyCity: () => rideReminder?.vehicleFeed() ?? null,
+  journey: () => journeyGps({ journeyCity: rideReminder?.vehicleFeed() ?? null, feeds: Object.keys(BUS_FEEDS), index: catIndex() }),
   initialShapes: () => (routeRoadBundle && roadShapeSet ? { bundle: routeRoadBundle, cities: roadShapeSet.loaded } : null),
   log: (msg, fields) => tlog(msg, undefined, fields),
   layer: () => {
@@ -2014,7 +2014,7 @@ function startBuses(p: Place | null) {
     routeRoadShapesPending = false;
     if (routeRoadBundle && roadShapeSet) fleet.setRoadShapes(routeRoadBundle, roadShapeSet.loaded);
   }
-  // What to show (core/fleet-demand: the open route's buses, or with live buses on every bus in view or those approaching the stop).
+  // What to show (core/live-demand: the open route's buses, or with live buses on every bus in view or those approaching the stop).
   const demand = fleetDemand({
     index: catIndex(),
     route: router.mounted === 'route' ? route : null,
@@ -2875,9 +2875,8 @@ sheetEvents.frame.on((_f, p) => {
   const wasPeek = sheet.classList.contains('is-peek');
   sheet.classList.toggle('is-peek', p > 0.72 && router.mounted !== 'stop'); // stop view has no peek layout: below mid it closes
   sheet.classList.toggle('is-full', p <= -0.995);
-  // Peeked behind the map: keep data but stop polling until reopened. Not in stop view, which has no peek: its open starts at p=1, and the
-  // pause there and resume mid-rise fetched the arrivals twice per open.
-  if (place && poller) poller.setPaused(p > 0.72 && router.mounted !== 'stop');
+  // Peeked behind the map: keep data but stop polling until reopened (core/live-demand stopEtaNeed; never in the stop view).
+  if (place && poller) poller.setPaused(stopEtaNeed({ stopOpen: true, mounted: router.mounted, sheetProgress: p }) === 'paused');
   if (wasPeek !== sheet.classList.contains('is-peek')) {
     const cards = $('cards'),
       isPeek = sheet.classList.contains('is-peek');

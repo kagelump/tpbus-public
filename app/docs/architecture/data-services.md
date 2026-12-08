@@ -37,7 +37,7 @@ The pollers own their mechanics: backoff, single-flight, abort, source-clock cad
 | stop poller | `startStopPoller`/`releaseStopState`, paused at sheet progress > 0.72 |
 | route poller | paused offline |
 | zero-state poller | `HomePanel` |
-| bus pollers | `startBuses` reads `screen`, `route`, `settings`, `cardRouteMotionEpoch`; period hard-coded at 15 s |
+| bus pollers | `startBuses` reads `screen`, `route`, `settings`, `cardRouteMotionEpoch`; the period comes from the purpose (`GPS_POLL_MS`, step 4.6) |
 | A2 | `StopEventFeed.want`, re-judged on each predictor change |
 | online/offline | `connectionChanged` |
 
@@ -243,7 +243,7 @@ export interface FeedClock { city: City; sourceUpdatedAt: number | null; receive
 - `observeDepartures` stays a pure reducer. The stop feature keeps the `DepartureLog` in its model, because it is stop-view state.
 
 Step 4.5 landed the first half of this (`services/arrivals.ts`, `core/eta-clock.ts`, `core/eta-history.ts`; [migration plan](migration-plan.md#phase-4-data-core-and-services)). What differs from the sketch above, for now:
-- `watch` takes the loop's callbacks beside the `state` store, and a composite `fetch` in place of `locationIds` (the route's own and loop rows, asked together). The watch has `start`, `stop`, `setPaused` and `retryNow`, because the screens still decide when it runs; the demand reducer (4.6) takes that over and leaves `close`.
+- `watch` takes the loop's callbacks beside the `state` store, and a composite `fetch` in place of `locationIds` (the route's own and loop rows, asked together). The watch has `start`, `stop`, `setPaused` and `retryNow`, because the screens still decide when it runs; since 4.6 the pause is the demand reducer's verdict (`stopEtaNeed`, `routeEtaNeed`), and a watch that is started and stopped by the app root's demand, leaving `close`, comes later.
 - `ArrivalsResult` is not split yet: `FeedClock`s are derived from it (`feedClocksOf`), received at the result's `fetchedAt`, the older receipt of the cities it combines.
 - The ingest policy is one table (`FEED_CLOCK_POLICY`) over one rule (`judgeFeedClock`), but its rows still differ by city as before: which behaviour both cities should share is a product decision the table now makes a one-line change.
 
@@ -299,6 +299,11 @@ export function liveDemand(s: {
 The demand reducer replaces the eight scattered lifecycle sites with one table-tested function. It is where the 15 s GPS period, the 0.72 sheet pause and the "A2 only within three stops" rule become readable policy. The low-data mode (#295) is one more input here.
 
 The app root recomputes demand when the router, layout, settings, journey or presence change. The services apply the result.
+
+Step 4.6 landed the reducer's functions ([migration plan](migration-plan.md#phase-4-data-core-and-services)). What differs from the sketch above, for now:
+- **One function per need, and `liveDemand` for all of them.** `core/live-demand.ts` holds `fleetDemand` (the live buses, step 2.2b's rules, moved from `core/fleet-demand.ts`), `stopEtaNeed` (the 0.72 peek pause, `STOP_PEEK_PAUSE`), `routeEtaNeed` (paused offline), `journeyGps` (the journey bar's city) and `stopEventNeed` (the A2 near gate, over core/stop-events' `wantsStopEvents`); `liveDemand(state)` returns them together, and its table test covers screen × sheet × presence × journey. An `EtaNeed` is `off`, `live` or `paused`.
+- **GPS cadence by purpose.** `GPS_POLL_MS` gives each purpose (`route`, `stop`, `map`, `journey`) its period, today 15 s for all; a `FleetDemand` carries its `purpose` and `periodMs`, and the journey need its own. `FleetService` polls each city at the demanded period (a city polled at another period restarts), primes a route at the route period, and takes the journey need through `FleetDeps.journey` in place of `journeyCity`.
+- **The trigger sites stay.** Each site asks for the need it triggers and the service applies it: `startBuses` the fleet demand, the sheet's frame the stop watch's pause, `features/route/arrivals` the route watch's pause, the follow controller the A2 need, the fleet the journey need after each batch. The app root does not recompute one demand on every change yet; the screens still create and close their watches; `connectionChanged`'s poll-now on reconnect is an event, not demand. A hidden page is still data/poller's and the bus layer's own pause (no `Presence` input), and there is no low-data input or `tiles` need yet (#295).
 
 ## Contract types: where they live
 
