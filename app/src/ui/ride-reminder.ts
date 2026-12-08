@@ -31,7 +31,6 @@ import type { Direction } from '../core/types';
 import { esc } from './cards';
 import { bellIcon, journeyBarMarkup } from './journey-bar';
 import { journeyAlert, journeyBar, journeyBell, onJourneyVariantChange } from './journey-variants';
-import { resolveRideServiceOrders } from './ride-service-orders';
 import { serviceSelectionMarkup } from './ride-service-select';
 
 // Journey mode (design review v2): a bell in the route list turns the get-off alert on and off, problems show inline under the
@@ -170,6 +169,8 @@ export interface JourneyHost {
   riderFix: () => { lat: number; lon: number; at: number; accuracy?: number | null } | null;
   /** One city's road shapes (services/geo-bundles `cityShapes`), when the route view has not handed in the pattern's road. */
   cityShapes: (source: string) => Promise<RoadBundle | null>;
+  /** Official service stop orders for one displayed direction (services/ride-service-orders `resolve`). */
+  serviceOrders: (detail: RouteDetail, direction: Direction) => Promise<RideServiceResult>;
   simulated?: boolean;
 }
 
@@ -847,7 +848,7 @@ export class RideReminderUi {
     const needsRoad = !this.host.simulated && !view.patterns?.[patternKey] && (source === 'tpe' || source === 'ntpc');
     if (needsOrders || needsRoad) {
       [verdict, loadedPatterns] = await Promise.all([
-        needsOrders ? resolveRideServiceOrders(view.detail, view.direction) : undefined,
+        needsOrders ? this.host.serviceOrders(view.detail, view.direction) : undefined,
         needsRoad ? this.host.cityShapes(source).then(bundle => bundle?.patterns) : undefined,
       ]);
     }

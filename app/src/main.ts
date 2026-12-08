@@ -154,6 +154,9 @@ import type { StaticIndex, Place, Direction, StopLocation, City } from './core/t
 import { GeoBundles } from './services/geo-bundles';
 import { liveLog } from './platform/log';
 import { liveGeoFetch } from './platform/assets';
+import { liveKv } from './platform/kv';
+import { liveRideServiceDownloads } from './platform/ride-service-orders';
+import { RideServiceOrders } from './services/ride-service-orders';
 import { nowMs, tlog, startStallWatch, startSlowCallbackWatch, reportWindow, enablePerf, perfRequested, perfOn, perfFlag } from './perf';
 import { debugEnabled, mountDebug } from './ui/debug';
 import { labelsAvoidBusPaths, setLabelsAvoidBusPaths } from './renderers/native-experiments';
@@ -5081,6 +5084,20 @@ addEventListener('tpbus:android-back', event => {
 const rideFixture = fixtureRideReminder();
 const rideReminderBridge = rideFixture ?? nativeRideReminder();
 if (rideReminderBridge) {
+  const serviceOrders = new RideServiceOrders({
+    clock: liveClock,
+    scheduler: liveScheduler,
+    kv: liveKv,
+    ...liveRideServiceDownloads,
+    record:
+      import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1'
+        ? record => {
+            console.debug('[tpbus] ride service preflight', record);
+            const debug = (window as Window & { __tpbus?: Record<string, unknown> }).__tpbus;
+            if (debug) debug.rideServicePreflight = record;
+          }
+        : undefined,
+  });
   rideReminder = new RideReminderUi(rideReminderBridge, {
     bar: $('journey-bar'),
     language: () => uiLang(),
@@ -5099,6 +5116,7 @@ if (rideReminderBridge) {
     openJourney: openJourneyRoute,
     riderFix: userFix,
     cityShapes: source => geo.cityShapes(source),
+    serviceOrders: (detail, direction) => serviceOrders.resolve(detail, direction),
     simulated: !!rideFixture,
   });
   void rideReminder.connect().catch(error => console.warn('[tpbus] ride reminder bridge unavailable', error));
