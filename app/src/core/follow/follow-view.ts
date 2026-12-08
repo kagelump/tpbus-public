@@ -1,9 +1,11 @@
 // The follow view's camera mode (Phase 2 step 2.3, docs/architecture/active-journey.md#the-follow-view-browsing): the transitions that
-// main.ts's ride section made by setting `ride` flags in place, as pure functions that return a patch. main.ts keeps the one mutable
-// `ride` object (callbacks guard on its identity) and applies each patch where it set the flags before, so nothing runs in another order.
+// main.ts's ride section made by setting `ride` flags in place, as pure functions that return a patch. The follow controller keeps
+// the one mutable `ride` object (callbacks guard on its identity) and applies each patch where the flags were set before, so nothing
+// runs in another order.
 //
 // Not here yet (recorded in the plan row): the GL JS per-step scene camera (`smartRideCamera`, deprecated, goes with #241), the banner,
-// the line and the follow button's fields, and a `CameraIntent` output; the state still lives on `ride` until features/follow (2.4).
+// the line and the follow button's fields, and a `CameraIntent` output. The state lives on features/follow's `FollowController.ride`
+// (step 2.4b), which applies these patches as main.ts did.
 
 import { RIDE, rideZoomOffset } from '../ride';
 import type { Camera } from '../scene';

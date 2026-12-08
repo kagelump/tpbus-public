@@ -293,7 +293,7 @@ try {
 
   // ---- the ride ends while the context is lost: the rebuilt style is the normal map
   await loseContext(() => page.keyboard.press('Escape'));
-  await wait(() => !window.__tpbus.ride());
+  await wait(() => !window.__tpbus.diagnostics.follow());
   await page.waitForTimeout(1000);
   s = await state();
   console.log('after a ride ended during a context loss:', JSON.stringify(s));

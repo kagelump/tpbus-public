@@ -300,9 +300,9 @@ try {
   await wait(() => !window.__tpbus.ride().lookUntil);
   await settled();
   await pan(330);
-  await wait(() => window.__tpbus.ride().paused);
+  await wait(() => window.__tpbus.diagnostics.follow()?.paused);
   await page.locator('#ride-fab').click();
-  await wait(() => !window.__tpbus.ride().paused);
+  await wait(() => window.__tpbus.diagnostics.follow()?.paused === false);
   await settled();
 
   await page.locator('#ride-search').click();
@@ -339,14 +339,14 @@ try {
     detent: window.__tpbus.ride().detent,
   }));
   await page.evaluate(() => window.__tpbus.selectPlace(window.__tpbus.places[0].id));
-  await wait(() => window.__tpbus.diagnostics.mounted() === 'stop' && !window.__tpbus.ride());
+  await wait(() => window.__tpbus.diagnostics.mounted() === 'stop' && !window.__tpbus.diagnostics.follow());
   assert.deepEqual(await page.evaluate(() => window.__tpbus.diagnostics.followSuspended()), {
     state: 'held',
     routeId: 'tpe:R810',
     direction: 0,
   });
   await page.evaluate(() => window.__tpbus.diagnostics.actions.back());
-  await wait(() => window.__tpbus.diagnostics.mounted() === 'route' && window.__tpbus.ride());
+  await wait(() => window.__tpbus.diagnostics.mounted() === 'route' && window.__tpbus.diagnostics.follow());
   const resumed = await page.evaluate(() => ({
     vehicle: window.__tpbus.ride().vehicle,
     zoomOffset: window.__tpbus.ride().zoomOffset,
@@ -459,7 +459,7 @@ try {
     await waitSaying(() => window.__tpbus.ride()?.vehicle === 'tpe:E2E-RESUME');
     await page.evaluate(() => window.__tpbus.selectPlace(window.__tpbus.places[0].id));
     await wait(() => window.__tpbus.diagnostics.mounted() === 'stop' && window.__tpbus.diagnostics.followSuspended()?.state === 'held');
-    assert.equal(await page.evaluate(() => window.__tpbus.ride()), null, 'leaving the route suspends the ride');
+    assert.equal(await page.evaluate(() => window.__tpbus.diagnostics.follow()), null, 'leaving the route suspends the ride');
   };
   // Opening another route from the stop drops the suspended ride: it is no longer one Back away.
   await followAgain();
@@ -467,7 +467,7 @@ try {
   await page.evaluate(id => window.__tpbus.diagnostics.actions.openRoute(id), otherRoute);
   await wait(id => window.__tpbus.diagnostics.route()?.routeId === id, otherRoute);
   assert.equal(await page.evaluate(() => window.__tpbus.diagnostics.followSuspended()), null, 'another route drops the suspended ride');
-  assert.equal(await page.evaluate(() => window.__tpbus.ride()), null);
+  assert.equal(await page.evaluate(() => window.__tpbus.diagnostics.follow()), null);
   // Back to the ride's route once its bus has passed the selected stop: it is not the next bus any more, so the route stays a route.
   await page.evaluate(() => window.__tpbus.diagnostics.actions.closeToMap());
   await wait(() => window.__tpbus.diagnostics.mounted() === 'map');
@@ -476,7 +476,7 @@ try {
   await page.evaluate(() => window.__tpbus.diagnostics.actions.back());
   await wait(() => window.__tpbus.diagnostics.mounted() === 'route' && window.__tpbus.diagnostics.route()?.routeId === 'tpe:R810');
   await wait(() => window.__tpbus.diagnostics.followSuspended() === null, null, 8000);
-  assert.equal(await page.evaluate(() => window.__tpbus.ride()), null, 'a bus past the stop does not resume the ride');
+  assert.equal(await page.evaluate(() => window.__tpbus.diagnostics.follow()), null, 'a bus past the stop does not resume the ride');
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

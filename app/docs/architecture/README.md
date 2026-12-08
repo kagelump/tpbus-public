@@ -145,7 +145,7 @@ The rules above are added one directory at a time as each directory is created, 
 | `features/search` | search session, keypad | `SearchController`, `RouteKeypad` and the wiring | #330 |
 | `features/location` | ◎ cycle, nearby, the you-dot, launch from a fix | `userFix()` (was `userFix`/`youFix`)/`mapMode`/`nearby*` and their sections | #315 |
 | `features/settings` | ⋯ menu, Experiments, Map colours, About | sections at the end of `main.ts` | #297 |
-| `features/follow` | the follow view: a browsing camera mode over one bus (D1) | the `ride` flags in `main.ts` | smart follow, low-power ride |
+| `features/follow` | the follow view: a browsing camera mode over one bus (D1) | `FollowController` and `RideSearchPanel` (step 2.4b, from the ride section of `main.ts`) | smart follow, low-power ride |
 | `features/journey` + `services/journey` | Active Journey: the trip, candidate watches (D9), reminder mirror, rider estimate (D2) | `RideReminderUi`, `core/journey-position` | #53, #221, #367, #375 |
 | `services/catalog` | the static index, its generation and adoption, restart and error state | `DataClient`, `setIndex`, `pendingIndex`, worker module state | #148, #180, #261, #262, #270 refresh |
 | `services/arrivals` | ETA watches per demand, city clocks, failure state | three `Poller` instances in `main.ts` and `home-panel.ts` | #263, #264, #283, #284, #288 |

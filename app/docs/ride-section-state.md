@@ -4,6 +4,17 @@ Living. The precondition #333 sets for its step 2 (Ride), recorded for the #384 
 and the route-sheet code after them move out of `src/main.ts`, write down which top-level state that code owns and which it only reads. The
 extracted module gets an explicit dependency interface for what it reads; what it owns moves with it.
 
+**Moved (step 2.4b).** The follow-a-bus view and search while riding are now `features/follow` (`FollowController` in
+`controller.ts`, `RideSearchPanel` in `search-panel.ts`), with the bodies unchanged and main.ts's reads passed in `FollowDeps` /
+`RideSearchDeps`. The owned state moved with them: `ride` is `FollowController.ride`, `rideFabVehicle` is `fabVehicle` (the perf hook
+still fills it), and the suspend memo (`followSuspend`, step 2.4a) is `suspended`, which the route screen reads and writes through its
+Deps. The two outside writes became calls: `noteMove(userInitiated)` (was `ride.touched` in `handleRouteMove`) and `layoutChanged()`
+(was `ride.bandTop` in `layout()`); other sections read `follow.riding` / `follow.ride`. The route view's bus highlight
+(`refreshRouteBusHighlight`, which decides a suspended ride's resume) moved too, as `highlight()`; `currentNextBus`, the caption, the
+recenter button and `clearRouteMapChrome` stay route code in main.ts and come in as callbacks. The GL JS ride line's MapLibre layers
+(`rideAheadSource`) stay in main.ts, as a callback. The route rows below were moved by steps 2.5a–2.5e. The tables record what was
+measured before the moves.
+
 Measured on `main` at `0ccfc207` (2026-12-03). The section is `main.ts` lines 3587–5902, from `// ---- follow-a-bus view` to just before
 `// ---- ⋯ menu`. Line numbers drift; the names are what matter. Counts come from a scan of the top-level `let`s (reads and writes inside
 the range against the rest of the file), then a read of each write site.
