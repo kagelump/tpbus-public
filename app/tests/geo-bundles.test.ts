@@ -1,6 +1,6 @@
 // services/geo-bundles (step 4.1): each test makes its own GeoBundles, so nothing is cached between tests (no module reset, no global
 // fetch stub). The lane and road-shape cases moved here from lanes.test.ts and routeshapes-load.test.ts with their loaders.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { GeoBundles, MAX_LANE_SHARDS, type GeoBundlesDeps, type GeoResponse } from '../src/services/geo-bundles';
 import { laneShard } from '../src/core/lane-shards';
 import type { RoadBundle } from '../src/core/geometry/roadshapes';
@@ -247,5 +247,41 @@ describe('GeoBundles: one instance, one set of bundles', () => {
     await two.geo.cityShapes('tpe');
     expect(one.assets.requests).toEqual(['/geo/crossings.json', '/geo/route-shapes.json']);
     expect(two.assets.requests).toEqual(['/geo/crossings.json', '/geo/route-shapes.json']);
+  });
+});
+
+describe('GeoBundles: a failure before the first await', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+  // An older WebView without AbortSignal.timeout throws before the fetch starts. The bundles that forget a failure must forget this one
+  // too, instead of caching the null for the session.
+  const noTimeoutOnce = () =>
+    vi.spyOn(AbortSignal, 'timeout').mockImplementationOnce(() => {
+      throw new TypeError('AbortSignal.timeout is not a function');
+    });
+  const table = {
+    '/geo/route-shapes.json': { v: 1, patterns: {} },
+    '/geo/signal-state.json': { v: 2, intersections: [] },
+    '/geo/signal-direction.json': { v: 1, eps: 0, controllers: [] },
+  };
+
+  it('road shapes retry on the next call', async () => {
+    const { geo } = fromAssets(table);
+    noTimeoutOnce();
+    expect(await geo.cityShapes('tpe')).toBeNull();
+    expect(await geo.cityShapes('tpe')).toMatchObject({ v: 1 });
+  });
+  it('signal state retries on the next call', async () => {
+    const { geo } = fromAssets(table);
+    noTimeoutOnce();
+    expect(await geo.signalState()).toBeNull();
+    expect(await geo.signalState()).toMatchObject({ v: 2 });
+  });
+  it('signal directions retry on the next call', async () => {
+    const { geo } = fromAssets(table);
+    noTimeoutOnce();
+    expect(await geo.signalDirections()).toBeNull();
+    expect(await geo.signalDirections()).toMatchObject({ v: 1 });
   });
 });

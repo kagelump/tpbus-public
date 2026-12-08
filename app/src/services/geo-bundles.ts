@@ -139,22 +139,20 @@ export class GeoBundles {
       const t0 = this.deps.log.mark();
       try {
         const r = await this.deps.fetch(shapesPath(source), { signal: AbortSignal.timeout(20_000) });
-        if (!r.ok) {
-          shapes.delete(source);
-          return null;
-        }
+        if (!r.ok) return null;
         const tx = await r.text(),
           j = JSON.parse(tx) as RoadBundle;
         this.deps.log.line(`fetch geo${shapesPath(source)}`, t0, { kb: Math.round(tx.length / 1024) });
-        if (j?.v === 1 && j.patterns) return j;
-        shapes.delete(source);
-        return null;
+        return j?.v === 1 && j.patterns ? j : null;
       } catch {
-        shapes.delete(source);
         return null;
       }
     })();
     shapes.set(source, p);
+    // Forgotten once settled, never from inside the load: a failure before its first await would otherwise run before `set` and be kept.
+    void p.then(b => {
+      if (!b && shapes.get(source) === p) shapes.delete(source);
+    });
     return p;
   }
 
@@ -234,21 +232,20 @@ export class GeoBundles {
       const t0 = this.deps.log.mark();
       try {
         const r = await this.deps.fetch('/geo/signal-state.json', { signal: AbortSignal.timeout(20_000) });
-        if (!r.ok) {
-          this.stateBundle = null;
-          return null;
-        }
+        if (!r.ok) return null;
         const tx = await r.text(),
           j = normalizeBundle(JSON.parse(tx));
         this.deps.log.line('fetch geo/signal-state', t0, { kb: Math.round(tx.length / 1024) });
-        if (!j) this.stateBundle = null;
         return j;
       } catch {
-        this.stateBundle = null;
         return null;
       }
     })();
-    return (this.stateBundle = p);
+    this.stateBundle = p;
+    void p.then(b => {
+      if (!b && this.stateBundle === p) this.stateBundle = null;
+    });
+    return p;
   }
 
   /** The per-approach TSDM bundle (scripts/build_signal_directions.py), for the signal layer and the predictor's simulator. Lazy and cached
@@ -259,20 +256,19 @@ export class GeoBundles {
       const t0 = this.deps.log.mark();
       try {
         const r = await this.deps.fetch('/geo/signal-direction.json', { signal: AbortSignal.timeout(30_000) });
-        if (!r.ok) {
-          this.directionBundle = null;
-          return null;
-        }
+        if (!r.ok) return null;
         const tx = await r.text(),
           j = normalizeDirBundle(JSON.parse(tx));
         this.deps.log.line('fetch geo/signal-direction', t0, { kb: Math.round(tx.length / 1024) });
-        if (!j) this.directionBundle = null;
         return j;
       } catch {
-        this.directionBundle = null;
         return null;
       }
     })();
-    return (this.directionBundle = p);
+    this.directionBundle = p;
+    void p.then(b => {
+      if (!b && this.directionBundle === p) this.directionBundle = null;
+    });
+    return p;
   }
 }
