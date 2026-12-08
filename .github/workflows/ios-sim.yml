@@ -65,6 +65,7 @@ jobs:
         working-directory: app
       - name: Install Maestro
         run: |
+          set -o pipefail # a failed download of the install script must fail the attempt, not feed bash nothing
           for attempt in 1 2 3; do # a download, so one failure is retried; the version is pinned
             curl -fsSL --retry 3 https://get.maestro.mobile.dev | MAESTRO_VERSION=2.5.1 bash && break
             if [ "$attempt" = 3 ]; then exit 1; fi
@@ -78,6 +79,8 @@ jobs:
           for _ in $(seq 1 120); do [ -e native-e2e/out/preboot.status ] && break; sleep 5; done
           cat native-e2e/out/preboot.log
           echo "background boot exit status: $(cat native-e2e/out/preboot.status 2>/dev/null || echo 'still running')"
+          # A boot still running after 10 minutes is stopped, so the runner's own boot never races it for the same simulator.
+          if [ ! -e native-e2e/out/preboot.status ]; then pkill -f 'native-e2e/lib/devices.mjs' || true; fi
       - run: npm run native-e2e -- --platform ios --flows launch,stop-journey,map-tap,location-denied,menus
         working-directory: app
       - if: always() && steps.spm.outputs.cache-hit != 'true' # a missing folder (the build never got that far) is only a warning
