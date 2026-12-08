@@ -1,7 +1,7 @@
 // TSDM signal heads (docs/signal-heads-design.md): at the 信義路五段 / 松智路 junction (SHJRJ10) the map draws a head for each approach
-// (chevrons at z18, realistic heads at z19+), tapping a head opens the approach card (heading, movements, confidence, plan, source and
-// the "model estimate" note), tapping the junction mark at z16.5 opens the junction card (four headings, plan, source), and nothing
-// throws. Card text is asserted structurally, not by its countdown or the plan in force, which change with the clock.
+// from the signal gate's zoom 15.5 (TOKENS.signal, none below it; chevrons at z18, realistic heads at z19+), tapping a head opens the
+// approach card (heading, movements, confidence, plan, source and the "model estimate" note), tapping the junction mark (debug builds,
+// drawn with the heads) at z16.5 opens the junction card (four headings, plan, source), and nothing throws. Card text is asserted structurally, not by its countdown or the plan in force, which change with the clock.
 // Uses ?fixture bus data and the bundled signal data; base map tiles are not needed. Optional second argument: a directory for
 // a screenshot of each step (default: none). The route-aware dimming (BL5 at SHJRJ10) needs a live route and is not asserted here.
 //   npm run dev -- --host 127.0.0.1 --port 5191 --strictPort
@@ -63,7 +63,12 @@ try {
     if (shots) await page.screenshot({ path: `${shots}/${name}.png` });
   };
 
+  // The gate: no head just below zoom 15.5, heads just above it.
+  await page.evaluate(([lon, lat]) => window.__tpbus.view.jumpTo({ center: [lon, lat], zoom: 15.4, pitch: 0, bearing: 0 }), SH);
+  await page.waitForTimeout(2000);
+  assert.equal(await headCount('h'), 0, 'no heads below zoom 15.5');
   for (const [name, zoom] of [
+    ['1-gate-z15.6', 15.6],
     ['2-chevrons-z18', 18.2],
     ['3-realistic-z19', 19.4],
   ]) {

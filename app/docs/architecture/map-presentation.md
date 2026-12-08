@@ -18,7 +18,7 @@ renderers/gl-js-renderer.ts: protocol-complete, but only a test mock implements 
   - **Bus look:** muted, focused, grey after 60 s, and the `passedS + 25` cut. It lived in `native-map-host.ts` and in `bus-layer.ts`; since step 3.4e both take it from `presentation/fleet-channel.ts` (`fleetShows`, `busLook`, `busBodyHex`), with one margin (`TOKENS.stop.atStopM`, 30 m).
   - **Lanes and bays:** the same algorithm in both, with `LANE_FADE_M = 180` hard-coded in TypeScript and again in `LaneStyle.swift`.
   - **Island colours, stop roles and marks:** palette index in one, hex and state codes in the other.
-  - **Signal gates:** native shows signals at zoom ≥ 15.5, at most 60, within visible bounds. GL JS shows them at zoom ≥ 16, within a 25 % padded box, and only with an approach.
+  - **Signal gates:** native showed signals at zoom ≥ 15.5, at most 60, within visible bounds; GL JS at zoom ≥ 16, within a 25 % padded box, and only with an approach (arms ≥ 44 px, about z17.25). Since step 3.4f both take native's gate from `presentation/signal-channel.ts` (`signalFeatures`, `signalGate`) and `TOKENS.signal`.
   - **Tap ambiguity:** 14 pt in one, 6 px in the other.
   - **The route overlay:** built as GL-shaped GeoJSON by `core/route-map.ts`, then parsed back into typed fields by native.
 - **The desired scene is assembled in `NativeMapHost`.** It rebuilds whole parts (`buildPlaceStops` still loops over every place) and hands them to `ScenePresenter`. `ScenePresenter` merges them into one `TransitContext` and suppresses a send by deep `sameData`. GL JS has no desired scene at all: it writes MapLibre directly and recovers from MapLibre's own style snapshot.
@@ -98,7 +98,7 @@ export const channels = {
 };
 ```
 
-**Tokens.** `presentation/tokens.ts` holds the shared constants: the stale age and grey, `atStopM`, lane fade and bay length, the palette and the approach colour (taken from the renderer contract's `DEFAULT_APPEARANCE_TOKENS`, so a colour crosses the bridge once as a token, not once per track as `colorHex`). Route colours are not tokens yet.
+**Tokens.** `presentation/tokens.ts` holds the shared constants: the stale age and grey, `atStopM`, lane fade and bay length, the signal gate (min zoom 15.5, at most 60 controllers, no padding around the view), the palette and the approach colour (taken from the renderer contract's `DEFAULT_APPEARANCE_TOKENS`, so a colour crosses the bridge once as a token, not once per track as `colorHex`). Route colours are not tokens yet.
 
 **Parity fixture.** `tests/fixtures/renderer/tokens.json` is generated from `tokens.ts` (`npm run build:tokens`, Phase 0) and is to be read by the Swift and Kotlin tests, which adopt it with the next native change. It replaces `paletteHex`, `TransitStyle.boardingColors` and the unchecked copy in `LaneStyle`.
 
