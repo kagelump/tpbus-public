@@ -51,10 +51,14 @@ name: route-camera
 - runFlow: common/map-drawn.yaml
 - takeScreenshot: map-route-peek
 # ◎ at peek: the map moves to you and stays in the route, and the recenter button brings the route back.
-# A second ◎ (when the first took but slowly) locates again: the same camera.
+# ◎ waits for a fresh fix, and the Simulator sends none while its position stays put: move it a few metres first. A second ◎ (when
+# the first took but slowly) locates again: the same camera.
 - retry:
     maxRetries: 2
     commands:
+      - setLocation:
+          latitude: 25.03352
+          longitude: 121.54873
       - tapOn: 'Show nearby stops'
       - extendedWaitUntil:
           visible: 'Recenter on the next bus'
