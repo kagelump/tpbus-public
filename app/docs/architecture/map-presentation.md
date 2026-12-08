@@ -25,7 +25,7 @@ renderers/gl-js-renderer.ts: protocol-complete, but only a test mock implements 
 - **Camera policy is spread over several places:**
   - `core/scene.ts`, the sheet interpolation.
   - `core/fit.ts`, a TypeScript projection fit (`FOV_DEG = 25`) used for native too, although contract §4 gives projection-dependent fitting to the renderer.
-  - Two Smart Follow loops in `main.ts`: `smartRideCamera` (GL JS, per frame) and `nativeRideStep` (native, per leg).
+  - Two Smart Follow loops in `features/follow/controller.ts`: `smartRideCamera` (GL JS, per frame) and `nativeRideStep` (native, per leg).
   - Sticky axes kept in `ride.zoomOffset`/`lookUntil`. `CameraStateTracker.sticky` in `renderer-api` also tracks them, but nothing reads it.
 
 ## Target

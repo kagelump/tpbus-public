@@ -6,7 +6,7 @@ Low-power follow now uses the [Smart Follow camera and animation policy](smart-f
 
 Status: implemented 2026-11-28. Extends [bus-follow-view-design.md](bus-follow-view-design.md). Code: `core/ride-power.ts` (the profile,
 pure and tested), `ui/bus-layer.ts` (flat buses, idle sleep), `ui/map-adapter.ts` `setRideProfile` (map side), `ui/signal-layer.ts`
-(countdowns on the overlay), `main.ts` `applyRideProfile`.
+(countdowns on the overlay), `features/follow/controller.ts` `applyRideProfile`.
 
 ## Current controls and rendering
 
@@ -63,7 +63,7 @@ about extruded buildings.
    (`screenMoved`) and keeps the last drawing when nothing moved half a pixel.
 3. The bus layer waits for its next step on a timer instead of taking every animation frame, and after a second with no visible change it
    polls every 250 ms. Each poll still runs the ride step, so a gone bus or quiet GPS shows in the banner on time. A gesture, the end of one
-   (`rideGestureEnd`), Resume, back-to-the-bus and a countdown tick wake it at once.
+   (`FollowController.gestureEnd`), Resume, back-to-the-bus and a countdown tick wake it at once.
 4. MapLibre's own follow-up frame after a camera step is held until past the next step (`rideRenderHoldMs`), and the app camera's settle
    time is raised to two steps (`rideSettleMs`, `AppCamera.settleMs`): with the stock 40 ms hold and 50 ms settle, a 67 ms step would render
    twice and re-place the stop labels on every step.
@@ -82,7 +82,7 @@ itself is no longer a tap target in this mode; its head still is.
 
 ## Leaving low power
 
-`stopRide` calls `applyRideProfile(null)`: `building-3d` visible and the flat layer back to its zoom range, POI labels, tile LOD defaults,
+`FollowController.stop` calls `applyRideProfile(null)`: `building-3d` visible and the flat layer back to its zoom range, POI labels, tile LOD defaults,
 the device pixel ratio, the blinking pulse, the `sig-cd` layer, the 3D bus path and the stock settle time.
 
 **Context loss.** The map side lives in `ui/ride-map-profile.ts`, which keeps the wanted profile apart from what the map holds, and reads
