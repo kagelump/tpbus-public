@@ -1,4 +1,4 @@
-import type { ArrivalsResult } from '../core/types';
+import type { ArrivalsResult, City } from '../core/types';
 import { cityClocks } from '../core/present';
 import type { Cancel, Clock, Presence, Scheduler } from '../ports';
 import { liveClock, liveScheduler } from '../platform/clock';
@@ -8,8 +8,10 @@ export const MIN_DELAY_MS = 20_000,
   UNCHANGED_RETRY_MS = 15_000,
   /** After a result built while a feed was still downloading. The gates share that download and reuse the other feed, so asking again costs no request. */
   PENDING_RETRY_MS = 2_000;
-/** The feed clocks a result depends on: Taipei's and/or New Taipei's, for the cities its arrivals come from (null where unknown). */
-export const feedClocks = (res: ArrivalsResult | null): (number | null)[] | null => (res ? cityClocks(res) : null);
+/** The feed clocks a result depends on: Taipei's and/or New Taipei's, for the cities its arrivals come from (null where unknown). With no
+ *  arrivals, `city`'s clock (the watch's one city; Taipei's when there is none), so an empty New Taipei result never follows Taipei's. */
+export const feedClocks = (res: ArrivalsResult | null, city?: City): (number | null)[] | null =>
+  res ? cityClocks(res, res.arrivals, city) : null;
 /** No feed clock moved between two results. An unknown clock is never read as "unchanged". */
 export function clocksUnchanged(prev: (number | null)[] | null, cur: (number | null)[] | null): boolean {
   return !!prev && !!cur && prev.length === cur.length && cur.every((c, i) => c !== null && c === prev[i]);
@@ -20,8 +22,14 @@ export function clocksUnchanged(prev: (number | null)[] | null, cur: (number | n
  * these stops always had), New Taipei's when only it moved, so a clock that stands still (a New Taipei snapshot whose estimates did not
  * change, a stalled feed) never pulls polling onto the 20 s floor.
  */
-export function nextDelay(res: ArrivalsResult | null, prevClocks: (number | null)[] | null, now: number, jitter = Math.random()): number {
-  const clocks = feedClocks(res) ?? [],
+export function nextDelay(
+  res: ArrivalsResult | null,
+  prevClocks: (number | null)[] | null,
+  now: number,
+  jitter = Math.random(),
+  city?: City,
+): number {
+  const clocks = feedClocks(res, city) ?? [],
     known = clocks.filter((c): c is number => c !== null);
   if (res?.sourcePending) return PENDING_RETRY_MS + jitter * 500;
   if (!known.length) return 30_000;
@@ -82,6 +90,8 @@ export class Poller {
     private onState?: (s: PollerState) => void,
     private minimumDelayMs = 0,
     private ports: PollerPorts = LIVE_POLLER_PORTS,
+    /** The one city a result with no rows is dated by (a stop served by one city's routes, or a route's city). */
+    private city?: City,
   ) {
     this.listen();
   }
@@ -245,7 +255,7 @@ export class Poller {
     this.backoffUntil = null;
     const previous = this.prev,
       previousClocks = this.prevClocks,
-      clocks = feedClocks(r);
+      clocks = feedClocks(r, this.city);
     const unchanged = clocksUnchanged(previousClocks, clocks);
     this.prev = r.sourceUpdatedAt;
     this.prevClocks = clocks;
@@ -264,8 +274,8 @@ export class Poller {
       // the route cadence floor does not apply to a half-arrived result: the missing feed is already on its way
       this.sched(
         r.sourcePending
-          ? nextDelay(r, previousClocks, this.now())
-          : Math.max(this.minimumDelayMs, nextDelay(r, previousClocks, this.now())),
+          ? nextDelay(r, previousClocks, this.now(), Math.random(), this.city)
+          : Math.max(this.minimumDelayMs, nextDelay(r, previousClocks, this.now(), Math.random(), this.city)),
       );
     this.finishTick();
   }

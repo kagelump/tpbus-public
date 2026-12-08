@@ -74,7 +74,13 @@ export function feedClocksOf(r: ArrivalsResult, arrivals: readonly Arrival[] = r
   const ntpcClock = r.ntpcSourceUpdatedAt !== undefined ? r.ntpcSourceUpdatedAt : r.sourceUpdatedAt;
   // With no rows, New Taipei's clock is only its own: an unscoped result's `sourceUpdatedAt` is Taipei's, and a scoped New Taipei result
   // carries its clock in both fields (no `ntpcSourceUpdatedAt` means the New Taipei feed gave none).
-  if (!arrivals.length) return [city === 'ntpc' ? clock('ntpc', r.ntpcSourceUpdatedAt ?? null) : clock('tpe', r.sourceUpdatedAt)];
+  if (!arrivals.length) {
+    if (city === 'ntpc') return [clock('ntpc', r.ntpcSourceUpdatedAt ?? null)];
+    // An unscoped result whose rows are all New Taipei's carries New Taipei's clock in `sourceUpdatedAt` (data/taipei-parse): an empty
+    // Taipei side then has no Taipei clock to be dated by, and reads as missing rather than as New Taipei's.
+    const ntpcOnly = r.arrivals.length > 0 && r.arrivals.every(a => cityOf(a) === 'ntpc');
+    return [clock('tpe', ntpcOnly ? null : r.sourceUpdatedAt)];
+  }
   const ntpc = arrivals.some(a => cityOf(a) === 'ntpc'),
     tpe = arrivals.some(a => cityOf(a) === 'tpe');
   return [...(tpe ? [clock('tpe', r.sourceUpdatedAt)] : []), ...(ntpc ? [clock('ntpc', ntpcClock)] : [])];
