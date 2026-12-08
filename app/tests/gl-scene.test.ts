@@ -5,7 +5,7 @@
 // profile; the pills' taps.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MapLibreDriver } from '../src/backends/gl-js/gl-map-driver';
-import { GlSceneFeed, placesOf } from '../src/backends/gl-js/gl-scene-feed';
+import { GlSceneFeed } from '../src/backends/gl-js/gl-scene-feed';
 import { WireContext, wireLaneHeadings, wireRoute, wireStopStates } from '../src/backends/gl-js/wire-context';
 import type {
   HitTarget,
@@ -133,24 +133,18 @@ describe('GlSceneFeed: each scene part drawn by GlScene', () => {
     expect(fake.globalState.get('stylized')).toBe(0);
   });
 
-  it("the city's stops become the stop layer's places, made again only when a side's own fields change", () => {
+  it("draws the open place's sides as dot states, never the city's places (the renderer's stop catalog holds those)", () => {
     const { scene, feed } = setup();
-    const setPlaces = vi.spyOn(scene.stops, 'setPlaces');
-    const stops = [side('p1', 'l1'), side('p1', 'l2', { weight: 3 }), side('p2', 'l3')];
-    feed.drawContext(context({ stops }));
-    expect(setPlaces).toHaveBeenCalledTimes(1);
-    const [places, weightOf] = setPlaces.mock.calls[0]!;
-    expect(places.map(p => [p.id, p.locations.map(l => l.id)])).toEqual([
+    const setPlaces = vi.spyOn(scene.stops, 'setPlaces'),
+      setContext = vi.spyOn(scene.stops, 'setContext');
+    feed.drawContext(context({ stops: [side('p1', 'l1', { selected: true, colorIndex: 0 }), side('p1', 'l2', { colorIndex: 1 })] }));
+    feed.drawContext(context());
+    expect(setPlaces).not.toHaveBeenCalled();
+    const states = setContext.mock.calls.flatMap(([c]) => (c.sides ? [c.sides] : []));
+    expect(states.map(s => [s.openPid, [...s.states.keys()]])).toEqual([
       ['p1', ['l1', 'l2']],
-      ['p2', ['l3']],
+      [null, []],
     ]);
-    expect(weightOf!(places[0]!)).toBe(1);
-    // opening a stop changes its presentation, not its own fields; route stops are not places
-    feed.drawContext(context({ stops: [{ ...stops[0]!, selected: true, colorIndex: 0 }, ...stops.slice(1), routeStop('l9', 0, 1)] }));
-    expect(setPlaces).toHaveBeenCalledTimes(1);
-    feed.drawContext(context({ stops: stops.slice(1) }));
-    expect(setPlaces).toHaveBeenCalledTimes(2);
-    expect(placesOf([side('p1', 'l1', { weight: 4 })]).weight.get('p1')).toBe(4);
   });
 
   it('the route: its lines and its stops’ markers', () => {

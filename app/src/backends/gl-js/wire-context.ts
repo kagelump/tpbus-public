@@ -95,7 +95,7 @@ const isLane = (h: SemanticHighlight) => h.kind === 'lane' || h.kind === 'bay';
 /** The wire's transit context as GlScene's channels and extras, each part kept while it is unchanged. */
 export class WireContext {
   private last: SceneChannels | null = null;
-  /** The wire's place stops: the last list while it holds the same sides (a route-stop tap sends new stops, the city's unchanged). */
+  /** The wire's place stops: the last list while it holds the same sides (a route-stop tap sends new stops, the open place's unchanged). */
   private readonly baseOf = memoLast((stops: readonly StopPresentation[]) => {
     const next = stops.filter(s => !s.routeOccurrence),
       prev = this.last?.placeStops;
