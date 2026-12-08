@@ -15,7 +15,7 @@ renderers/gl-js-renderer.ts: protocol-complete, but only a test mock implements 
 
 - **`main.ts` has no declared map interface.** It programs against about 87 members of the `MapAdapter` class (53 top-level, 34 nested such as `adapter.buses.*`, `adapter.signals.*` and `adapter.map.*`). `NativeMapHost` imitates that class with stub `stops`/`labels` objects, a 19-member fake `map`, and about 10 no-ops. The cast hides whatever is missing.
 - **Presentation decisions sit inside the backends and are duplicated** ([README](README.md#why-now)). Examples:
-  - **Bus look:** muted, focused, grey after 60 s, and the `passedS + 25` cut. It lived in `native-map-host.ts` and in `bus-layer.ts`; since step 3.4e both take it from `presentation/fleet-channel.ts` (`fleetShows`, `busLook`, `busBodyHex`), with one margin (`TOKENS.stop.atStopM`, 30 m).
+  - **Bus look:** muted, focused, and the `passedS + 25` cut (the 60 s grey is gone: a silent bus keeps its look until its hide limit, then is hidden; renderer contract §7). It lived in `native-map-host.ts` and in `bus-layer.ts`; since step 3.4e both take it from `presentation/fleet-channel.ts` (`fleetShows`, `busLook`, `busBodyHex`), with one margin (`TOKENS.stop.atStopM`, 30 m).
   - **Lanes and bays:** the same algorithm in both, with `LANE_FADE_M = 180` hard-coded in TypeScript and again in `LaneStyle.swift`.
   - **Island colours, stop roles and marks:** palette index in one, hex and state codes in the other.
   - **Signal gates:** native showed signals at zoom ≥ 15.5, at most 60, within visible bounds; GL JS at zoom ≥ 16, within a 25 % padded box, and only with an approach (arms ≥ 44 px, about z17.25). Since step 3.4f both take native's gate from `presentation/signal-channel.ts` (`signalFeatures`, `signalGate`) and `TOKENS.signal`.
@@ -98,7 +98,7 @@ export const channels = {
 };
 ```
 
-**Tokens.** `presentation/tokens.ts` holds the shared constants: the stale age and grey, `atStopM`, lane fade and bay length, the signal gate (min zoom 15.5, at most 60 controllers, no padding around the view), the palette and the approach colour (taken from the renderer contract's `DEFAULT_APPEARANCE_TOKENS`, so a colour crosses the bridge once as a token, not once per track as `colorHex`). Route colours are not tokens yet.
+**Tokens.** `presentation/tokens.ts` holds the shared constants: the fallback grey for a malformed colour, `atStopM`, lane fade and bay length, the signal gate (min zoom 15.5, at most 60 controllers, no padding around the view), the palette and the approach colour (taken from the renderer contract's `DEFAULT_APPEARANCE_TOKENS`, so a colour crosses the bridge once as a token, not once per track as `colorHex`). Route colours are not tokens yet.
 
 **Parity fixture.** `tests/fixtures/renderer/tokens.json` is generated from `tokens.ts` (`npm run build:tokens`, Phase 0) and is to be read by the Swift and Kotlin tests, which adopt it with the next native change. It replaces `paletteHex`, `TransitStyle.boardingColors` and the unchecked copy in `LaneStyle`.
 

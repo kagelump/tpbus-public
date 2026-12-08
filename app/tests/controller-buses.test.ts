@@ -63,7 +63,7 @@ function setup() {
   const buses = new BusLayer(map);
   const bus = { displayLon: 121.5, displayLat: 25, fade: 1, liveAgeS: 3, vehicle: 'bus' };
   const draw = vi.fn(() => [bus]);
-  const view = { frame: draw, dots: () => [], revision: 1, inBox: 1, setDelay() {}, dispose() {}, scopeMs: 0 };
+  const view = { frame: draw, dots: () => [], revision: 1, inBox: 1, setDelay() {}, dispose() {}, pin() {}, scopeMs: 0 };
   buses.attach(view as unknown as FleetView, () => 'route', true);
   const camera = { center: [121.5, 25] as [number, number], zoom: 17, pitch: 0, bearing: 0 };
   const controller = new SceneController({

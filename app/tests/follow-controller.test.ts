@@ -48,6 +48,7 @@ const bus = (over: Partial<DrawnBus> = {}): DrawnBus =>
     displayHeading: 90,
     fade: 1,
     liveAgeS: 2,
+    hideAfterS: 120,
     ...over,
   }) as unknown as DrawnBus;
 const next = (vehicle: VehicleKey): NextBusResult =>
@@ -376,6 +377,16 @@ describe('FollowController: the ride step', () => {
     follow.resume();
     expect(follow.step(null)).toBeNull();
     expect(w.fits).toHaveLength(0);
+  });
+
+  it('a ridden bus silent past its hide limit is gone: the camera holds while it stays drawn', () => {
+    const { w, follow } = harness({ native: true });
+    follow.highlight();
+    follow.start();
+    const silent = bus({ liveAgeS: 130 });
+    expect(follow.step(silent)).toEqual(silent);
+    expect(w.fits).toHaveLength(0);
+    expect(w.signals).not.toContain('at 120');
   });
 
   it('leaving the route suspends the ride; Back to it resumes the same bus at its zoom and detent', () => {

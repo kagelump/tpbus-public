@@ -236,6 +236,14 @@ describe('rideBanner state cues', () => {
     });
     expect(banner({ bus: null, last: null })).toMatchObject({ title: '', sub: '這班車已停止回報', warn: true });
   });
+  it('says the ridden bus stopped reporting once it is silent past its hide limit, though it stays drawn', () => {
+    expect(banner({ bus: { ...onRoute(100, 134), hideAfterS: 135 }, lang: 'en' }).sub).toBe('No GPS for 134 s');
+    expect(banner({ bus: { ...onRoute(100, 136), hideAfterS: 135 }, lang: 'en' })).toMatchObject({
+      title: 'Next: B 站 · About 300 m',
+      sub: 'This bus stopped reporting',
+      warn: true,
+    });
+  });
   it('says when the ride is paused, below the quiet and gone cues', () => {
     expect(banner({ bus: offRoute(), selected: 2, paused: true })).toMatchObject({ sub: '已暫停跟車 · 點右下按鈕繼續', warn: false });
     expect(banner({ bus: onRoute(100), paused: true, lang: 'en' }).sub).toBe('Paused · tap the button below to resume');

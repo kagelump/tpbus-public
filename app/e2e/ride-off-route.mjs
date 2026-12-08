@@ -232,16 +232,31 @@ try {
   }
   await shot('2-off-route');
 
-  // Sample after the 90 s stale threshold but before the route drops a 120 s old fix.
-  await playAt(off.newest + 95_000);
-  await waitForRide('quiet off route', () => {
-    const l = window.__ride186();
-    return l.quality === 'stale' && /^GPS \d+ 秒未更新$/.test(l.sub);
-  });
+  // Sample after the banner's 60 s quiet threshold but before the bus's hide limit (90 s for these reports).
+  await playAt(off.newest + 75_000);
+  await waitForRide('quiet off route', () => /^GPS \d+ 秒未更新$/.test(window.__ride186().sub));
   const quiet = await rideLine();
   console.log('quiet off route:', JSON.stringify(quiet));
   assert.equal(quiet.title, '未依路線行駛', 'a quiet off-route bus keeps its off-route title');
   assert.equal(quiet.muted, true, 'and its route stays drawn muted');
+  // Past its hide limit and the 90 s stale threshold: the ridden bus is never hidden, but the banner says it stopped reporting. What the
+  // ride step is handed each frame is the View's own output: the bus must still be in it, not only in the ride's last copy.
+  await page.evaluate(() => {
+    const layer = window.__tpbus.adapter.buses,
+      step = layer.onRideFrame;
+    layer.onRideFrame = b => ((window.__rideInput = b ? { vehicle: b.vehicle, fade: b.fade } : null), step(b));
+  });
+  await playAt(off.newest + 95_000);
+  await waitForRide('silent off route', () => {
+    const l = window.__ride186();
+    return l.quality === 'stale' && l.sub === '這班車已停止回報';
+  });
+  const silent = await rideLine();
+  console.log('silent off route:', JSON.stringify(silent));
+  const input = await page.evaluate(() => window.__rideInput);
+  assert.ok(input && input.vehicle === VEHICLE && input.fade > 0, `the View still draws the ridden bus: ${JSON.stringify(input)}`);
+  assert.equal(silent.title, '未依路線行駛', 'and keeps its off-route title');
+  assert.equal(silent.muted, true, 'and its route stays drawn muted');
 
   // A fresh fix after the quiet period puts the bus back on its road, without rewinding the test clock.
   const back = await feed(off.newest + 105_000, [[s0 + 200, 0, 0]]);
