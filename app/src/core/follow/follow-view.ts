@@ -3,11 +3,12 @@
 // the one mutable `ride` object (callbacks guard on its identity) and applies each patch where the flags were set before, so nothing
 // runs in another order.
 //
-// Not here yet (recorded in the plan row): the GL JS per-step scene camera (`smartRideCamera`, deprecated, goes with #241), the banner,
+// Not here yet (recorded in the plan row): the GL JS per-step scene camera (`smartRideCamera`, deprecated, goes with the GL JS cutover), the banner,
 // the line and the follow button's fields, and a `CameraIntent` output. The state lives on features/follow's `FollowController.ride`
-// (step 2.4b), which applies these patches as main.ts did.
+// (step 2.4b), which applies these patches as main.ts did. The rider's sticky zoom is not here: it is the camera director's
+// (`CameraDirector.sticky.followZoomOffset`, step 3.5e), which the follow controller updates beside these patches and passes in.
 
-import { RIDE, rideZoomOffset } from '../ride';
+import { RIDE } from '../ride';
 import type { Camera } from '../scene';
 import type { SmartLeg, SmartScene } from '../smart-follow';
 
@@ -29,12 +30,14 @@ export interface FollowViewState {
   /** The last camera the ride applied; a gesture is judged against it. */
   applied: Camera | null;
   paused: boolean;
-  /** The sticky manual zoom, relative to RIDE.zoom. */
-  zoomOffset: number;
   smart: {
     reframe: boolean;
     lastCut: number;
     leg: SmartLeg | null;
+    /**
+     * The sticky zoom (the director's `followZoomOffset`) the current scene or leg was framed at: not a copy of it, the baseline a step
+     * compares it with to see that the rider zoomed (a new frame then).
+     */
     zoomOffset: number;
     target: Camera | null;
     next: SmartScene | null;
@@ -65,11 +68,13 @@ export function pauseFollow(): FollowPatch {
   return { paused: true, lookUntil: 0 };
 }
 
-/** The follow button resumes: back to the ride's own zoom, in a new entry-length flight from where the camera is. */
+/**
+ * The follow button resumes: in a new entry-length flight from where the camera is. Back to the ride's own zoom too: the controller sends
+ * the director a `recenter` beside it.
+ */
 export function resumeFollow(now: number, camera: Camera): FollowPatch {
   return {
     paused: false,
-    zoomOffset: 0,
     flight: { at: now, from: camera, fromTop: null, ms: RIDE.flightMs },
     touched: false,
     lookUntil: 0,
@@ -93,25 +98,22 @@ export function gestureVerdict(camera: Camera, applied: Camera | null, outOfBand
 }
 
 /**
- * A gesture that kept the bus in the band has ended (`verdict` is not 'paused'): keep its zoom, then either keep following at the new
- * camera (the flight counts as done) or look around, holding until `now + RIDE.look.holdMs` before a return flight. `padTop` is the
- * map's top padding now, read only during the entry flight (its padding then continues from where it is).
+ * A gesture that kept the bus in the band has ended (`verdict` is not 'paused'): its zoom is kept (`zoomOffset`: the director's sticky
+ * zoom with this gesture's, `CameraDirector.onGesture`), then either keep following at the new camera (the flight counts as done) or look
+ * around, holding until `now + RIDE.look.holdMs` before a return flight. `padTop` is the map's top padding now, read only during the entry
+ * flight (its padding then continues from where it is).
  */
 export function gestureEnd(
   s: FollowViewState,
-  i: { camera: Camera; now: number; verdict: Exclude<GestureVerdict, 'paused'>; padTop: () => number | null },
+  i: { camera: Camera; now: number; verdict: Exclude<GestureVerdict, 'paused'>; zoomOffset: number; padTop: () => number | null },
 ): FollowPatch {
-  const before = s.applied,
-    zoomOffset = before ? rideZoomOffset(RIDE.zoom + s.zoomOffset + i.camera.zoom - before.zoom) : s.zoomOffset;
   if (i.verdict === 'follow')
     return {
-      zoomOffset,
-      smart: { target: i.camera, next: null, halfway: undefined, zoomOffset },
+      smart: { target: i.camera, next: null, halfway: undefined, zoomOffset: i.zoomOffset },
       flight: { ...s.flight, fromTop: null, at: i.now - s.flight.ms },
       applied: i.camera,
     };
   return {
-    zoomOffset,
     smart: { reframe: true },
     flight: { at: i.now, from: i.camera, fromTop: s.flight.fromTop === null ? null : i.padTop(), ms: RIDE.look.returnMs },
     applied: null,
@@ -119,10 +121,12 @@ export function gestureEnd(
   };
 }
 
-/** The follow button while zoomed, looking around or mid-gesture: a return flight to the bus at the ride's own zoom. */
+/**
+ * The follow button while zoomed, looking around or mid-gesture: a return flight to the bus. At the ride's own zoom: the controller sends
+ * the director a `recenter` beside it.
+ */
 export function returnToBus(s: FollowViewState, i: { camera: Camera; now: number; padTop: () => number | null }): FollowPatch {
   return {
-    zoomOffset: 0,
     smart: { reframe: true },
     lookUntil: 0,
     flight: { at: i.now, from: i.camera, fromTop: s.flight.fromTop === null ? null : i.padTop(), ms: RIDE.look.returnMs },
@@ -168,7 +172,7 @@ export function nativeLegCut(
     (i.change === 'recover' && i.now - smart.lastCut > FOLLOW_RECOVER_MS)
   );
 }
-/** A leg was fitted (the renderer accepted it): it is the current one, at this zoom, cut now. */
+/** A leg was fitted (the renderer accepted it): it is the current one, at this sticky zoom (`zoomOffset`), cut now. */
 export function legCut(smart: Pick<FollowViewState['smart'], 'leg'>, leg: SmartLeg | null, zoomOffset: number, now: number): FollowPatch {
   return { smart: { leg: leg ?? smart.leg, zoomOffset, reframe: false, lastCut: now } };
 }

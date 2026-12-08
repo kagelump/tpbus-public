@@ -1,5 +1,5 @@
 /**
- * The prediction contract (#543): what the app may ask of a predictor, and the shapes of its answers. Every consumer outside the
+ * The prediction contract: what the app may ask of a predictor, and the shapes of its answers. Every consumer outside the
  * predictor types against these, so the production predictor (kept private) and a public reference one are interchangeable.
  * Types only; no behaviour.
  */
@@ -70,7 +70,7 @@ export interface DrawnBus extends Prediction {
 }
 /** The predictor as the app sees it: positions come out through a View; these are the direct questions. */
 export interface BusPositionSource {
-  /** The static index the predictor works on (a new one is handed over with `setIndex`, #167). */
+  /** The static index the predictor works on (a new one is handed over with `setIndex`). */
   readonly index: StaticIndex;
   /** Bumps whenever the buses or the models change. */
   readonly revision: number;
@@ -152,7 +152,7 @@ export type ShapeFactory = (index: StaticIndex) => ShapeSource;
 
 /** The predictor as the fleet service drives it: fed batches and a static index, asked for views. */
 export interface Predictor extends BusPositionSource {
-  /** A new static index: every reference to the old one is dropped (#167). */
+  /** A new static index: every reference to the old one is dropped. */
   setIndex(index: StaticIndex): void;
   /** The route shapes to match buses to. */
   setShapes(factory: ShapeFactory): void;

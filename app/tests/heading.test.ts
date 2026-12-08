@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The phone compass adapter (data/heading.ts): which source it listens to (the native TPBusLocation heading, Android Chrome's absolute
 // orientation, iOS's webkitCompassHeading), when it starts (at once, or after the iOS permission on the first tap), and the 2° filter.
-// deviceorientation events are dispatched on the window as the browser would (#389, #387).
+// deviceorientation events are dispatched on the window as the browser would.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const native = vi.hoisted(() => ({

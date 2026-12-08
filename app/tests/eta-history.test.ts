@@ -1,4 +1,4 @@
-// Issue #15 F1: a Taipei near-term estimate repeated by later snapshots keeps its first clock and expires like a New Taipei one.
+// F1: a Taipei near-term estimate repeated by later snapshots keeps its first clock and expires like a New Taipei one.
 // core/eta-history (step 4.5) holds both cities' history over parsed rows; data/taipei-eta and data/ntpc-eta read the feeds into it.
 import { describe, expect, it } from 'vitest';
 import { etaLabel } from '../src/core/status';

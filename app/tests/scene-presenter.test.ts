@@ -121,8 +121,8 @@ describe('ScenePresenter over TPBusRenderer', () => {
     await presenter.dispose();
   });
 
-  // #272: one atomic transaction per action. Tests from the #392 list (tests/context-transactions.test.ts) that need no wire change.
-  describe('one transaction per action (#272)', () => {
+  // One atomic transaction per action. Tests from the pending list (tests/context-transactions.test.ts) that need no wire change.
+  describe('one transaction per action', () => {
     const lane = (id: string) => ({
       id,
       kind: 'lane' as const,
@@ -200,7 +200,7 @@ describe('ScenePresenter over TPBusRenderer', () => {
 
     it('resends the epoch advance and every state part of a transaction the renderer rejected for a missing route shape', async () => {
       const { r, presenter, sent } = await started();
-      // A route open: epoch advance, interaction, basemap and the context, one transaction (#272).
+      // A route open: epoch advance, interaction, basemap and the context, one transaction.
       presenter.advanceContextEpoch();
       presenter.updateInteraction({ ...emptyScene.interaction, pan: false });
       presenter.updateBasemap({ ...emptyScene.basemap, landmarkPriority: 'subdued' });

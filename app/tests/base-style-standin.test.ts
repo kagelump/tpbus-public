@@ -1,4 +1,4 @@
-// A base style without the bundled icon sheet and fonts (the public repo's stand-in, #543): nothing asks for them.
+// A base style without the bundled icon sheet and fonts (the public repo's stand-in): nothing asks for them.
 import { describe, expect, it } from 'vitest';
 import { glyphSource, useBundledIcons } from '../src/data/base-style';
 

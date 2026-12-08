@@ -57,7 +57,7 @@ const route = (routeId: string, origin: RouteFrame['origin'], direction: 0 | 1 =
   camera: cam(121.52, 25.04),
 });
 
-describe('bounded destination history (#43/#52 slice)', () => {
+describe('bounded destination history', () => {
   it('captures and restores the stop camera (including pitch/bearing), detent, scroll and focus exactly', () => {
     const origin = {
       ...stop('pA', 'lA', cam(121.5001, 25.0001, 60, -21)),
@@ -214,7 +214,7 @@ describe('stale refreshes and occurrence identity', () => {
   });
 });
 
-describe('search-origin route entries over a mounted stop (PR 59 review, #43)', () => {
+describe('search-origin route entries over a mounted stop', () => {
   it('a route chosen from the transient search overlay keeps the overlay snapshot as its SearchFrame-like origin', () => {
     const mounted = stop('pA', 'lA');
     const overlay = search('299');
@@ -275,7 +275,7 @@ describe('system Back re-arming at the map root (PR 59 review)', () => {
   it('is armed only while an internal destination or overlay can consume Back', () => {
     expect(systemBackConsumable({ screen: 'map', stackDepth: 0 })).toBe(false); // true root: never re-armed
     expect(systemBackConsumable({ screen: 'map', stackDepth: 1 })).toBe(true);
-    expect(systemBackConsumable({ screen: 'map', stackDepth: 0, keypad: true })).toBe(true); // the route keypad goes first (#329)
+    expect(systemBackConsumable({ screen: 'map', stackDepth: 0, keypad: true })).toBe(true); // the route keypad goes first
     expect(systemBackConsumable({ screen: 'stop', stackDepth: 0 })).toBe(true);
     expect(systemBackConsumable({ screen: 'route', stackDepth: 2 })).toBe(true);
     expect(systemBackConsumable({ screen: 'search', stackDepth: 1 })).toBe(true);

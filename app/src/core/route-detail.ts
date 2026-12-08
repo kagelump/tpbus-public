@@ -15,7 +15,7 @@ export const ROUTE_BRANCH_NOTE_EN =
 /** The feed has no translated service notes, so the raw note is shown as source text, never machine-translated. */
 export const ROUTE_SOURCE_NOTE_LABEL = '來源服務備註（原文）：';
 export const ROUTE_SOURCE_NOTE_LABEL_EN = 'Source-language service note:';
-/** Off until a provider can supply distinct, ordered stop sequences for the branches (#12). */
+/** Off until a provider can supply distinct, ordered stop sequences for the branches. */
 export const routeBranchChips = false;
 
 export interface RouteStopVisit {

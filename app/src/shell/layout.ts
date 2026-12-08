@@ -68,7 +68,7 @@ export const safeBottomPx = (tabsPaddingBottom: number) => Math.max(0, tabsPaddi
 export const topBarPx = (searchBarBottom: number) => Math.ceil(searchBarBottom + 12);
 
 export const stopSheetPx = (vp: Viewport) => Math.round(vp.h * 0.6);
-/** The sliding search bar (#67) leaves the stop sheet at full detent: it covers the whole viewport above the journey bar. */
+/** The sliding search bar leaves the stop sheet at full detent: it covers the whole viewport above the journey bar. */
 export const stopFullPx = (vp: Viewport, journeyBottom: number) => Math.max(1, vp.h - journeyBottom);
 export const stopPeekPx = (vp: Viewport, tabsPaddingBottom: number) => Math.min(stopSheetPx(vp) - 1, 148 + safeBottomPx(tabsPaddingBottom));
 
@@ -96,7 +96,13 @@ export const routeMapPadding = (controlsTop: number) => ({ top: controlsTop + 48
 export function routeBand(vp: Viewport, controlsTop: number): RouteBand {
   const used = routeMapPadding(controlsTop);
   if (routeSideLandscape(vp))
-    return { top: used.top, left: used.left, right: vp.w - routeSideSheetLeft(vp) + used.right, bottomBase: HANDLE_PX };
+    return {
+      top: used.top,
+      left: used.left,
+      right: vp.w - routeSideSheetLeft(vp) + used.right,
+      bottomBase: HANDLE_PX,
+      column: { width: routeSideSheetLeft(vp), right: used.right },
+    };
   return { top: used.top, left: used.left, right: used.right, bottomExtra: used.bottomExtra };
 }
 export function routeFullPx(vp: Viewport, journeyBottom: number, topBar: number, controlsTop: number): number {

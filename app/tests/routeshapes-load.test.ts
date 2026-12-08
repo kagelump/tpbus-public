@@ -53,7 +53,7 @@ describe('RoadShapeSet', () => {
   });
 });
 
-describe('GPS-refined overlay (#102)', () => {
+describe('GPS-refined overlay', () => {
   const e = (h: number, n = 1) => ({ h, p: [0, 0], s: Array(n).fill(0) });
   const flush = () => new Promise(r => setTimeout(r, 0));
   it('mergeLearned replaces a base pattern only when the stop hash and stop count still match', async () => {

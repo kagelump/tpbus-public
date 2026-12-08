@@ -5,7 +5,7 @@ import { aligned, type PageStop, type RideServiceBranch, type RideServiceVerdict
 import type { Id, RideServiceLabel } from './types';
 
 /**
- * Journey resolution beyond the verified shared prefix (issue #234). Every service page is an exact ordered list of eBus stops, so a
+ * Journey resolution beyond the verified shared prefix. Every service page is an exact ordered list of eBus stops, so a
  * destination is resolved per service as a contiguous run of displayed stops that ends at the service's own (context-resolved) visit. A run
  * of at least two stops whose final legs are far from every leg the same service drives before entering it is a window the native matcher
  * can track without an earlier pass or a parallel branch arming the alert. Pure: no DOM, map or network.

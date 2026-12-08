@@ -141,7 +141,7 @@ export interface ArrivalsResult {
   sourceUpdatedAt: number | null;
   /**
    * The New Taipei snapshot's own clock, when New Taipei arrivals were requested. `sourceUpdatedAt` is the Taipei feed's clock whenever a
-   * Taipei arrival is present, so a side served by both cities needs both to label its freshness (#81). Unlike an arrival's clock, it is
+   * Taipei arrival is present, so a side served by both cities needs both to label its freshness. Unlike an arrival's clock, it is
    * never held back by a repeated forecast.
    */
   ntpcSourceUpdatedAt?: number | null;
@@ -154,7 +154,7 @@ export interface ArrivalsResult {
    */
   sourcePending?: boolean;
   /**
-   * Cities whose ETA download failed while the other city served this result (#35 D2). Their rows come from that city's last good
+   * Cities whose ETA download failed while the other city served this result. Their rows come from that city's last good
    * download (with its own, older source clock) or, with none, read as unavailable. Absent when every applicable city updated.
    */
   failedSources?: City[];

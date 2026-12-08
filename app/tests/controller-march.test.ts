@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SceneController } from '../src/ui/controller';
-import type { MapAdapter } from '../src/ui/map-adapter';
+import { SceneController, type SceneMapHost } from '../src/ui/controller';
+import { NO_INTERACTIVITY } from './support/interactivity';
 
 /** The chevron march repaints the whole map, so it is held while the sheet moves. These pin down when the hold is released. */
 let frames: Array<(t: number) => void> = [];
@@ -13,13 +13,12 @@ function setup() {
   const paused: boolean[] = [];
   const adapter = {
     apply() {},
-    setInteractive() {},
     camera: () => ({ center: [121.5, 25.03], zoom: 18, pitch: 60, bearing: 0 }),
     setMarchPaused: (v: boolean) => {
       paused.push(v);
     },
-  } as unknown as MapAdapter;
-  const ctl = new SceneController(adapter);
+  } as unknown as SceneMapHost;
+  const ctl = new SceneController(adapter, undefined, NO_INTERACTIVITY);
   ctl.hasPlace = true;
   ctl.sheetPx = 480;
   ctl.peekPx = 150;
@@ -118,11 +117,10 @@ describe('closing a place without a native animator (GL JS)', () => {
         cam = f.camera;
         applied.push(f.camera);
       },
-      setInteractive() {},
       setMarchPaused() {},
       camera: () => cam,
-    } as unknown as MapAdapter;
-    const ctl = new SceneController(adapter);
+    } as unknown as SceneMapHost;
+    const ctl = new SceneController(adapter, undefined, NO_INTERACTIVITY);
     ctl.sheetPx = 480;
     ctl.peekPx = 150;
     ctl.fullPx = 800;
@@ -149,7 +147,6 @@ describe('native camera over a settle', () => {
     const applied: unknown[] = [];
     const adapter = {
       apply: (f: { camera: unknown }) => applied.push(f.camera),
-      setInteractive() {},
       setMarchPaused() {},
       camera: () => ({ center: [121.5, 25.03], zoom: 16, pitch: 0, bearing: 0 }),
       animateCamera: (f: { camera: unknown; paddingBottom: number }, ms: number, onEnd: () => void) => {
@@ -157,9 +154,9 @@ describe('native camera over a settle', () => {
         onEnd();
       },
       stopCamera: () => stops.push(1),
-    } as unknown as MapAdapter;
+    } as unknown as SceneMapHost;
     const stops: number[] = [];
-    const ctl = new SceneController(adapter);
+    const ctl = new SceneController(adapter, undefined, NO_INTERACTIVITY);
     ctl.sheetPx = 480;
     ctl.peekPx = 150;
     ctl.fullPx = 800;
@@ -248,12 +245,11 @@ describe('sheet motion reports', () => {
     const motion: (string | number)[] = [];
     const adapter = {
       apply() {},
-      setInteractive() {},
       setMarchPaused() {},
       camera: () => ({ center: [121.5, 25.03], zoom: 16, pitch: 0, bearing: 0 }),
       sheetMotion: (moving: boolean, h?: number) => motion.push(moving ? `move ${h}` : 'rest'),
-    } as unknown as MapAdapter;
-    const ctl = new SceneController(adapter);
+    } as unknown as SceneMapHost;
+    const ctl = new SceneController(adapter, undefined, NO_INTERACTIVITY);
     ctl.hasPlace = true;
     ctl.sheetPx = 480;
     ctl.peekPx = 150;

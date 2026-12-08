@@ -1,8 +1,8 @@
 // services/static-catalog: the page's one owner of the stop catalog (Phase 4 step 4.4, docs/architecture/data-services.md#staticcatalog).
-// It loads the static index from the data worker (loading, then ready, or failed until a retry loads it, #262), holds the catalog built
+// It loads the static index from the data worker (loading, then ready, or failed until a retry loads it), holds the catalog built
 // from it (core/catalog: the index, its places and their lookups) under a generation, and keeps a refreshed index as `latest` until the
 // app adopts it at an idle moment (the adoption gate, src/app/catalog-adoption.ts, over `router.whenIdle`). It also restarts a dead
-// data worker (#261): the calls waiting on it fail at once, the worker loads its index again, and an index that differs from the one in
+// data worker: the calls waiting on it fail at once, the worker loads its index again, and an index that differs from the one in
 // use is offered like a refresh.
 //
 // What 4.4 does not change: the worker's cache, seed, live fallback and refresh rules; when an index is adopted (no open stop, no card
@@ -27,7 +27,7 @@ export interface CatalogView {
   /** Where `catalog`'s index came from (the worker's `source`: cache, seed, live, fixture, refresh, pack, …). */
   source: string | null;
   /**
-   * The region packs `catalog` was built from (step 4.4a): what a renderer's local dataset must match (#270). Empty for the `?fixture`
+   * The region packs `catalog` was built from (step 4.4a): what a renderer's local dataset must match. Empty for the `?fixture`
    * data, and for an index a browser flow handed over in place of a refresh.
    */
   packs: readonly PackRef[];
@@ -121,7 +121,7 @@ export class StaticCatalog {
     return loading;
   }
 
-  /** The Retry of a failed load (#262): load again. The same as `load`, by name. */
+  /** The Retry of a failed load: load again. The same as `load`, by name. */
   retry(): Promise<CatalogState> {
     return this.load();
   }
@@ -150,7 +150,7 @@ export class StaticCatalog {
   }
 
   /**
-   * The data worker is dead or stuck (#261): replace it and load its index again. The new index is offered like a refresh only when it
+   * The data worker is dead or stuck: replace it and load its index again. The new index is offered like a refresh only when it
    * is newer than the one in use and than `latest` (a fresh worker may load an older seed than a refresh the page already has); the same
    * data is not rebuilt. Spaced by RESTART_MIN_INTERVAL_MS and
    * capped at MAX_RESTARTS per session. Returns whether a restart started.

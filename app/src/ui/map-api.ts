@@ -76,7 +76,7 @@ export type AppMapMember =
   | 'keyboard';
 
 /**
- * @deprecated The legacy MapLibre-shaped facade, deleted by #241 (#241). New code talks to `TPBusRenderer` through
+ * @deprecated The legacy MapLibre-shaped facade, deleted with the GL JS cutover. New code talks to `TPBusRenderer` through
  * `ScenePresenter`; do not widen this type.
  */
 export type AppMap = Pick<maplibregl.Map, AppMapMember> & {

@@ -29,7 +29,7 @@ function make() {
   return { clock, pr };
 }
 
-describe('reference predictor (#543 P.6)', () => {
+describe('reference predictor', () => {
   it('rejects future, duplicate, late and impossible reports, and counts them', () => {
     const { pr } = make();
     expect(pr.ingest(batch([fix(T0, 200)], T0)).accepted).toBe(1);

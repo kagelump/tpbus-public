@@ -75,7 +75,7 @@ export class SettingsMenu {
       if (!(e.target as HTMLElement).closest('button')) return;
       this.set(false);
       // When the item moved focus nowhere (language, the toggles; 收藏站牌 after a tap), focus must not stay on the hidden item, i.e. <body>:
-      // it goes back to ⋯, as Escape does (#385). An item that put focus somewhere (a dialog, the 收藏 tab) keeps it there.
+      // it goes back to ⋯, as Escape does. An item that put focus somewhere (a dialog, the 收藏 tab) keeps it there.
       this.deps.frame(() => {
         const a = doc.activeElement;
         if (!a || a === doc.body || menu.contains(a)) this.deps.focusQuietly(btn);

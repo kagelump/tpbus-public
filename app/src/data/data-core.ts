@@ -129,11 +129,11 @@ export class DataCore {
     for (const fn of this.listeners) fn(e);
   }
 
-  /** IndexedDB → migrate, else the seed, else live; schedules the refresh. Rejects only when none of them gives an index (#262: call again). */
+  /** IndexedDB → migrate, else the seed, else live; schedules the refresh. Rejects only when none of them gives an index (call again). */
   async init(m: InitRequest): Promise<InitResult> {
     const { clock, kv, log } = this.deps;
     if (m.fixture === 'long') {
-      // Scoped #45 fixture: a minimal static index with one >25 km route, never a fabricated live route.
+      // Scoped fixture: a minimal static index with one >25 km route, never a fabricated live route.
       const idx = await (this.deps.longFixture ?? downloadLongFixture)(m.seedUrl);
       this.index = idx;
       return { index: idx, source: 'fixture:long', packs: [] };

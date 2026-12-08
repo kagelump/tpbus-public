@@ -72,7 +72,7 @@ const result = (arrivals: Arrival[], sourceUpdatedAt: number | null = t0): Arriv
 const present = (lang: 'zh-Hant' | 'en', over: Partial<Arrival> = {}) =>
   presentLocation({ result: result([arrival(over)]), locationId: 'tpe:L1', now: t0 + 60_000, lang });
 
-describe('accessibility contracts (issue #10)', () => {
+describe('accessibility contracts', () => {
   it('serves an unsuppressed viewport and keeps live regions off the arrival strip', () => {
     const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
     expect(html).not.toMatch(/user-scalable\s*=\s*no/i);
@@ -83,7 +83,7 @@ describe('accessibility contracts (issue #10)', () => {
     expect(/<div id="refreshstatus"[^>]*role="status"[^>]*aria-live="polite"/.test(html)).toBe(true);
     expect(/<div id="banner"[^>]*aria-live="polite"/.test(html)).toBe(true);
     expect(/<div id="searchstatus"[^>]*role="status"[^>]*aria-live="polite"/.test(html)).toBe(true);
-    // The zero-state sheet (#328) is a labelled region; the old 我的站牌 board and nearby modal stay gone.
+    // The zero-state sheet is a labelled region; the old 我的站牌 board and nearby modal stay gone.
     expect(/<div id="home" role="region" aria-label="[^"]+"/.test(html)).toBe(true);
     expect(html).not.toContain('id="nearby"');
     expect(html).toContain('id="maphint"');
@@ -151,7 +151,7 @@ describe('accessibility contracts (issue #10)', () => {
     expect(zh).toContain('aria-pressed="true"');
     expect(zh).not.toContain('role="tab"');
     expect(zh).not.toContain('aria-selected');
-    // The name is text in the button, not aria-label: Android's WebView drops the aria-label of an aria-pressed button (#449).
+    // The name is text in the button, not aria-label: Android's WebView drops the aria-label of an aria-pressed button.
     expect(zh).toContain('<span class="sr-only">往北 乙，299，4 分，第 1 個，共 1 個站位</span>');
     expect(zh).not.toContain('aria-label');
     const en = renderTabsHtml(place, 'tpe:L1', index, result([arrival()]), t0 + 60_000, 'en');

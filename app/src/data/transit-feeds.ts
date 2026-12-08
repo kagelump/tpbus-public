@@ -77,7 +77,7 @@ const taipeiStatic = (host: string): FeedSource<StaticTables> => ({
 });
 /**
  * New Taipei's GetRoute and GetStop (same format as Taipei's, CORS-open). Not its GetStopLocation: the locations come from the stop rows
- * (data/ntpc.ts adaptNtpc, issue #282).
+ * (data/ntpc.ts adaptNtpc).
  */
 const ntpcStatic = (host: string): FeedSource<StaticTables> => {
   const rows = async <T>(name: 'GetRoute' | 'GetStop', signal?: AbortSignal): Promise<Feed<T>> => {

@@ -36,7 +36,7 @@ describe('ota decisions', () => {
     expect(shouldUpdate({ ...good, minNativeVersion: '1.1.0' }, ctx)).toBe(false);
     expect(shouldUpdate({ ...good, minNativeVersion: '1.0.0' }, ctx)).toBe(true);
   });
-  it('says why a bundle is not taken (#426)', () => {
+  it('says why a bundle is not taken', () => {
     const ctx = { webVersion: '1.0.0', nativeVersion: '1.0.0', roll: 5 };
     expect(otaVerdict(good, ctx)).toBe('take');
     expect(otaVerdict(good, { ...ctx, webVersion: '9.0.0' })).toBe('not-newer');
@@ -127,7 +127,7 @@ describe('ota decisions', () => {
   });
 });
 
-describe('storeUpdateLink (#426)', () => {
+describe('storeUpdateLink', () => {
   it("links each platform's store page, the App Store without a country (Apple picks the person's storefront)", () => {
     expect(storeUpdateLink('ios')).toEqual({ store: 'ios', href: 'https://apps.apple.com/app/id6838646580' });
     expect(storeUpdateLink('android')).toEqual({

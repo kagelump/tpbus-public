@@ -28,7 +28,7 @@ const memory = () => {
   };
 };
 
-describe('recents (#328)', () => {
+describe('recents', () => {
   it('reads corrupt, foreign and hostile payloads as no history', () => {
     expect(parseRecents(null)).toEqual([]);
     expect(parseRecents('{')).toEqual([]);

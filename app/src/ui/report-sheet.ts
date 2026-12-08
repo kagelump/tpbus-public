@@ -18,7 +18,7 @@ export interface ReportSheetDeps {
   snapshot(entry: ReportEntry): ReportSnapshot;
   releaseInfo?(): Promise<Pick<ReportSnapshot, 'app_version' | 'app_build'> | undefined>;
   submit(input: ReportInput, key: string): Promise<ReportReceipt>;
-  /** The installation ID (#502), sent with diagnostics; undefined on the web or before it loads. */
+  /** The installation ID, sent with diagnostics; undefined on the web or before it loads. */
   installationId?(): string | undefined;
   mintLineHandoff?(reportId: string, proof: string): Promise<ReportLineHandoff>;
   lineAccount?: string;

@@ -1,0 +1,20 @@
+# With a query in the search box: focus the box (its ✕ shows only while search is engaged and has text), empty it with the ✕ (Clear
+# search, which keeps search open) and type QUERY. Erasing key by key on the slow CI emulator once left a mangled query
+# ("Dabala Replaya") that never matched (#86).
+appId: org.hinoka.tpbus
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: 'Search stops or routes.*'
+      - tapOn: 'Clear search'
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          id: 'q'
+      - tapOn:
+          id: 'q-clear' # Android's WebView may drop an icon button's aria-label; its DOM id is its resource id
+- inputText: '${QUERY}'

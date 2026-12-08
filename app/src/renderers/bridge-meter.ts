@@ -1,4 +1,4 @@
-// Exact accounting of what crosses the native renderer bridge, per interaction (#271). It wraps the transport a `NativeRendererClient`
+// Exact accounting of what crosses the native renderer bridge, per interaction. It wraps the transport a `NativeRendererClient`
 // posts through, so it counts the real messages (the JSON strings handed to the native side), not what a fake renderer saw. For each
 // interaction it records the UTF-8 bytes and commits of every channel (the transaction's parts, the context split into its stops, routes,
 // highlights and callouts, the fleet into tracks and paths), how many of those were the same as what the renderer already held, how many

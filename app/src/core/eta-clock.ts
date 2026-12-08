@@ -3,9 +3,8 @@
 // `FeedClock`s. The device clock is untrusted (the HTTP Date header is not CORS-readable), so a clock too far ahead of it is never
 // read as fresh.
 //
-// What each city does with a clock it cannot vouch for is the ingest policy below. It is one table, but the cities still differ, as they
-// did before this step: Taipei shows such a feed with 時間未知 (and never builds history on it), New Taipei rejects it as a failed
-// download (docs/data-failure-scenarios.md, follow-up U4). Which of the two should win is not decided yet.
+// What each city does with a clock it cannot vouch for is the ingest policy below, one table: both cities show such a feed with 時間未知
+// and never build history on it (docs/data-failure-scenarios.md, U4), so a bad stamp reads as an honest unknown, not a city failure.
 import type { Arrival, ArrivalsResult, City, Id, StaticIndex } from './types';
 
 /** How far a source clock may run ahead of the device before it is unverifiable (latency jitter, a slightly slow device clock). */
@@ -38,7 +37,7 @@ export function judgeFeedClock(sourceUpdatedAt: number | null | undefined, at: n
 export type FeedClockAction = 'accept' | 'display-only' | 'reject';
 export const FEED_CLOCK_POLICY: Readonly<Record<City, Readonly<Record<FeedClockVerdict, FeedClockAction>>>> = {
   tpe: { ok: 'accept', missing: 'display-only', ahead: 'display-only' },
-  ntpc: { ok: 'accept', missing: 'reject', ahead: 'reject' },
+  ntpc: { ok: 'accept', missing: 'display-only', ahead: 'display-only' },
 };
 
 /** The ingest action for a city's feed whose source clock is `sourceUpdatedAt`, received at `receivedAt`. */
@@ -63,7 +62,7 @@ export function cityOfLocations(index: Pick<StaticIndex, 'visitsByLocation'>, lo
 /**
  * The feed clock of each city serving `arrivals` (Taipei first, then New Taipei); with no arrivals, one clock for `city` (the scoped
  * route's, or the one city serving the stop asked for; Taipei's when there is none). `sourceUpdatedAt` is Taipei's clock whenever a
- * Taipei arrival is present, so a side served by both cities needs both (#81); New Taipei's own is `ntpcSourceUpdatedAt`, which a result
+ * Taipei arrival is present, so a side served by both cities needs both; New Taipei's own is `ntpcSourceUpdatedAt`, which a result
  * with no rows must have for its New Taipei clock to be known. A clock that is not a finite number is `null` with the verdict `missing`.
  */
 export function feedClocksOf(r: ArrivalsResult, arrivals: readonly Arrival[] = r.arrivals, city?: City): FeedClock[] {

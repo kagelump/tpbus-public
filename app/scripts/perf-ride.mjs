@@ -217,6 +217,12 @@ const takeProbe = () => {
   p.longTasks = 0;
   return out;
 };
+/** The ride's sticky zoom: the camera director's since step 3.5e; on an older build (`--ab`) the ride's own `zoomOffset`. */
+const setRideZoomOffset = offset => {
+  const t = window.__tpbus;
+  if (t.setFollowZoomOffset) t.setFollowZoomOffset(offset);
+  else t.ride().zoomOffset = offset;
+};
 const rideState = () => {
   const t = window.__tpbus,
     r = t.ride(),
@@ -470,11 +476,11 @@ async function oneRun(run, outDir, url, tag) {
     result.scene.cruise = await page.evaluate(rideState);
   }
   if (phases.includes('zoom14')) {
-    await page.evaluate(() => (window.__tpbus.ride().zoomOffset = 14 - 17.5));
+    await page.evaluate(setRideZoomOffset, 14 - 17.5);
     await sleep(1200);
     result.phases.zoom14 = await measure(page, cdp, +o.hold);
     result.scene.zoom14 = await page.evaluate(rideState);
-    await page.evaluate(() => (window.__tpbus.ride().zoomOffset = 0));
+    await page.evaluate(setRideZoomOffset, 0);
     await sleep(1200);
   }
   if (phases.includes('look')) {

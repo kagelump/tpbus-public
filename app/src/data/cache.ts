@@ -67,7 +67,7 @@ export function validateRefresh(next: StaticIndex, prev: StaticIndex | undefined
 }
 
 /**
- * What the worker does with a downloaded refresh (#35 D7). A lost source is a transport outcome, not a bad dataset: loadStatic
+ * What the worker does with a downloaded refresh. A lost source is a transport outcome, not a bad dataset: loadStatic
  * treats New Taipei as optional and returns a Taipei-only index when the proxy is down, so it is retried on the failure backoff
  * (1 min doubling) instead of being rejected for six hours. Anything else validateRefresh objects to is a bad dataset.
  */

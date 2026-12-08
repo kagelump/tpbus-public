@@ -1,7 +1,7 @@
 // Building the static index from the tables a source publishes (Phase 4 step 4.2, docs/architecture/data-services.md#feed-sources). Pure:
 // no fetch, no clock beyond the index's `builtAt` default, no log. The tables come from a `TransitFeeds` registry (data/transit-feeds.ts:
 // live, fixture, later replay) or from a pipeline (scripts/build-seed.mjs), so the app and the seed build an index the same way, and a
-// change to how sources join (the duplicate-side fold, #306) is a change here and in data/ntpc.ts only.
+// change to how sources join (the duplicate-side fold) is a change here and in data/ntpc.ts only.
 import type { City, StaticIndex } from '../core/types';
 import { mergeIndexes, parseNtpcStatic } from './ntpc';
 import { parseStatic, type Feed, type RawLoc, type RawRoute, type RawStop } from './taipei-parse';

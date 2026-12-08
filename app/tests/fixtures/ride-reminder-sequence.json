@@ -1,5 +1,5 @@
 {
-  "note": "The get-off reminder's alert path end to end (#390): start, the stop sequence, End, Undo, the alert, and nothing after it. Run headless by tests/ride-reminder-sim.test.ts and under the real UI by e2e/ride-reminder-sequence.mjs; the headless journey controller of #367 must pass it too. `fix` places a sample by metres along the route at `t` seconds; `expect` lists the status fields that must match after the step (`end` on an ended session expects the refusal's reason). Expected values come from the reference matcher (src/core/ride-reminder-matcher.ts): change them only with a matcher change.",
+  "note": "The get-off reminder's alert path end to end: start, the stop sequence, End, Undo, the alert, and nothing after it. Run headless by tests/ride-reminder-sim.test.ts and under the real UI by e2e/ride-reminder-sequence.mjs; the headless journey controller must pass it too. `fix` places a sample by metres along the route at `t` seconds; `expect` lists the status fields that must match after the step (`end` on an ended session expects the refusal's reason). Expected values come from the reference matcher (src/core/ride-reminder-matcher.ts): change them only with a matcher change.",
   "route": {
     "id": "tpe:ride-sim-fixture",
     "name": "Test route",

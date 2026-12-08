@@ -42,7 +42,7 @@ const you = (lat = 25, lon = 121.5, accuracyM: number | null = 20): HomeOrigin =
 const near = Array.from({ length: 12 }, (_, i) => L(`tpe:L${i}`, `站${i}`, 25 + (i + 1) * 0.0005, 121.5));
 const far = L('tpe:FAR', '遠站', 25.03, 121.5); // ~3.3 km
 
-describe('zero-state sheet model (#328)', () => {
+describe('zero-state sheet model', () => {
   it('ranks starred sides near you and the stop you are at by likelihood, three cards in all', () => {
     const w = world([...near, far]);
     const m = homeModel({ ...w, favorites: ['tpe:FAR', 'tpe:L9', 'tpe:L4'], origin: you(), lang: 'zh-Hant' });

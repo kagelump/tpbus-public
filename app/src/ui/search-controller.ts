@@ -1,6 +1,6 @@
 // The search box and its results list (#q, #results): typing, the input debounce, rendering hits, keyboard navigation and the
 // loading state. Navigation stays with the caller: entering Search as a destination, choosing a hit and Escape past the closed
-// list are callbacks, so this module never reads or writes the navigation stack (#43, #52).
+// list are callbacks, so this module never reads or writes the navigation stack.
 import type { Analytics } from '../analytics';
 import { search, type SearchHit, type SearchIndex, type SearchOptions } from '../core/search';
 import { type Lang, tr } from '../core/i18n';

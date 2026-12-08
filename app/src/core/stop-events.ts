@@ -15,7 +15,7 @@ import type { PatternKey, SourceId, VehicleKey } from './prediction/types';
  *   overwritten by the next stop's arrive before a poll sees it). Bounded so a loop bus's end-of-trip event cannot clear a whole trip.
  * - `gpsOverrideS`: a GPS fix this much newer than the event that puts the bus clearly before the stop wins.
  * - `etaSettleS`: an estimate published earlier than this after the departure may still describe the bus that left. 0: only one published
- *   before the leave record. The board rolls over to the next bus a few seconds after the leave (#39: median 8 s), and on a real hour of
+ *   before the leave record. The board rolls over to the next bus a few seconds after the leave (median 8 s), and on a real hour of
  *   敦化幹線 (tests/bus-replay-a2.test.ts) 30 s of settling mostly blanked a following bus that its own counting-down estimate described.
  */
 export const A2 = { maxEventAgeS: 300, feedMaxAgeS: 90, futureS: 30, beyondMaxStops: 3, gpsOverrideS: 20, etaSettleS: 0 } as const;
