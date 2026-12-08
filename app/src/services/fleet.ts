@@ -149,12 +149,13 @@ export class FleetService {
 
   /**
    * The journey bar's plate (core/journey-vehicle): the GPS of the city `FleetDeps.journey` names (core/live-demand `journeyGps`), at its
-   * period. A poller already running for the map's buses is shared instead.
+   * period. A poller already running for the map's buses at that period or faster is shared instead.
    */
   syncJourney(): void {
     const { deps } = this,
       need = deps.journey();
-    const want = need && this.hasFeed(need.city) && !this.pollers.has(need.city) ? need : null;
+    const map = need && this.pollers.get(need.city);
+    const want = need && this.hasFeed(need.city) && !(map && map.periodMs <= need.periodMs) ? need : null;
     if (this.journey && (this.journey.src !== want?.city || this.journey.periodMs !== want?.periodMs)) {
       this.journey.poller.stop();
       this.journey = null;
@@ -283,7 +284,7 @@ export class FleetService {
   }
 
   /**
-   * Show what `d` asks for (core/fleet-demand), or stop the buses (null). In the order startBuses ran it: keep only the ready cities'
+   * Show what `d` asks for (core/live-demand), or stop the buses (null). In the order startBuses ran it: keep only the ready cities'
    * pollers (with none ready, detach the view without stopping); the predictor, road shapes and models; a new View when the key
    * changed; the simulator's stop; `onView`; the subscription; the pollers; a redraw. The caller checks there is a layer first.
    */
@@ -350,9 +351,9 @@ export class FleetService {
    * the route purpose's period.
    */
   prime(city: City): void {
-    const pr = this.ensurePredictor();
+    this.ensurePredictor();
     this.watch();
-    if (!this.pollers.has(city)) this.startPoller(city, pr, GPS_POLL_MS.route);
+    this.startPollers([city], GPS_POLL_MS.route);
   }
   /** Subscribe `onChange` to the predictor, once. */
   watch(): void {

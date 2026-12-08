@@ -155,7 +155,7 @@ describe('liveDemand: every need from one state', () => {
     fleetReady: true,
     next: null,
   };
-  // screen × sheet × presence × journey (the hidden page is data/poller's and the bus layer's own pause)
+  // screen × sheet × presence (online) × journey (the hidden page is data/poller's and the bus layer's own pause)
   const table: [name: string, s: Partial<LiveState>, want: Record<string, unknown>][] = [
     [
       'the map, nothing open, buses off',
