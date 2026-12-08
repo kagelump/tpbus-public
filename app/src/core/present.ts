@@ -130,7 +130,9 @@ export function presentLocation(input: {
     const failed = new Set(r.failedSources ?? []);
     const cityOf = (a: Arrival): City => (a.routeId.startsWith('ntpc:') ? 'ntpc' : 'tpe');
     for (const city of ['tpe', 'ntpc'] as const) {
-      if (!failed.has(city) || !rows.some(x => cityOf(x.arrival) === city)) continue;
+      // An empty side is its one city's (Taipei's when none is known): a failed download there is named too.
+      const onSide = rows.length ? rows.some(x => cityOf(x.arrival) === city) : (input.city ?? 'tpe') === city;
+      if (!failed.has(city) || !onSide) continue;
       const kept = city === 'tpe' ? r.sourceUpdatedAt !== null : r.ntpcSourceUpdatedAt !== undefined && r.ntpcSourceUpdatedAt !== null;
       const [zh, en] = city === 'tpe' ? ['臺北市', 'Taipei'] : ['新北市', 'New Taipei'];
       notices.push({
@@ -144,7 +146,9 @@ export function presentLocation(input: {
     const missing = (c: number | null) => c === null || !Number.isFinite(c);
     // A failed city's clock-less rows are explained by the notice above, not by a clock notice.
     const judged = rows.filter(({ arrival }) => !(failed.has(cityOf(arrival)) && missing(clockOf(arrival))));
-    const clocks = rows.length ? judged.map(({ arrival }) => clockOf(arrival)) : [locationClock(rows, r, input.city)];
+    const emptyClock = rows.length ? null : locationClock(rows, r, input.city),
+      emptyFailed = !rows.length && failed.has(input.city ?? 'tpe') && missing(emptyClock);
+    const clocks = rows.length ? judged.map(({ arrival }) => clockOf(arrival)) : emptyFailed ? [] : [emptyClock];
     const total = rows.length ? rows.length : 1;
     const fresh = clocks.map(c => freshness(c, input.now));
     const stale = fresh.filter(f => f === 'stale').length;

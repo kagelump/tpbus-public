@@ -88,6 +88,13 @@ describe('feedClocksOf', () => {
       { city: 'ntpc', sourceUpdatedAt: NOW - 50_000, receivedAt: NOW, verdict: 'ok' },
     ]);
   });
+  it("with no rows for a Taipei side, a result whose rows are all New Taipei's has no Taipei clock (it carries New Taipei's)", () => {
+    const r = result([arrival('ntpc:1')], { sourceUpdatedAt: NOW - 20_000, ntpcSourceUpdatedAt: NOW - 20_000 });
+    expect(feedClocksOf(r, [], 'tpe')).toEqual([{ city: 'tpe', sourceUpdatedAt: null, receivedAt: NOW, verdict: 'missing' }]);
+    expect(feedClocksOf(r, [])).toEqual([{ city: 'tpe', sourceUpdatedAt: null, receivedAt: NOW, verdict: 'missing' }]);
+    const mixed = result([arrival('ntpc:1'), arrival('tpe:2')]);
+    expect(feedClocksOf(mixed, [], 'tpe')[0]!.sourceUpdatedAt).toBe(NOW - 10_000);
+  });
   it('is what cityClocks gives, as numbers', () => {
     const r = result([arrival('tpe:1'), arrival('ntpc:2')], { ntpcSourceUpdatedAt: null });
     expect(cityClocks(r)).toEqual([NOW - 10_000, null]);

@@ -5,7 +5,6 @@
 ## Today
 
 The layering is already sound:
-
 - `core/` imports nothing from `data/` or `ui/`, and `data/` imports nothing from `ui/`.
 - The predictor takes an injected `Clock`, has no timers or fetches, and replays headless in vitest.
 - Bugs in this layer (#156, #267, #301) were fixed locally with unit tests.
@@ -14,34 +13,33 @@ The layering is already sound:
 
 Pollers, the data worker, the geo loaders and `main.ts` reach for globals directly. In `data/`:
 
-| Global         | Files using it |
-| -------------- | -------------- |
-| `fetch`        | 15             |
-| `Date.now`     | 13             |
-| timers         | 8              |
-| `document`     | 3              |
-| IndexedDB      | 3              |
-| `localStorage` | 2              |
+| Global | Files using it |
+| --- | --- |
+| `fetch` | 15 |
+| `Date.now` | 13 |
+| timers | 8 |
+| `document` | 3 |
+| IndexedDB | 3 |
+| `localStorage` | 2 |
 
 `main.ts` adds 25 `Date.now()` calls and 24 timer calls.
 
 Workarounds in use:
-
 - Tests use `vi.stubGlobal`, fake timers and a fake `document` (15 test files).
 - Perf builds replace `globalThis.Date` with a fixed-offset `Proxy` (`perf-clock.ts`), which can pin time but not speed it up.
 
 ### Lifecycles: in `main.ts`
 
-The pollers own their mechanics: backoff, single-flight, abort, source-clock cadence. Every decision about _whether_ to poll is made at about 8 sites in `main.ts`, plus one in `home-panel.ts`:
+The pollers own their mechanics: backoff, single-flight, abort, source-clock cadence. Every decision about *whether* to poll is made at about 8 sites in `main.ts`, plus one in `home-panel.ts`:
 
-| What              | Where                                                                                               |
-| ----------------- | --------------------------------------------------------------------------------------------------- |
-| stop poller       | `startStopPoller`/`releaseStopState`, paused at sheet progress > 0.72                               |
-| route poller      | paused offline                                                                                      |
-| zero-state poller | `HomePanel`                                                                                         |
-| bus pollers       | `startBuses` reads `screen`, `route`, `settings`, `cardRouteMotionEpoch`; period hard-coded at 15 s |
-| A2                | `StopEventFeed.want`, re-judged on each predictor change                                            |
-| online/offline    | `connectionChanged`                                                                                 |
+| What | Where |
+| --- | --- |
+| stop poller | `startStopPoller`/`releaseStopState`, paused at sheet progress > 0.72 |
+| route poller | paused offline |
+| zero-state poller | `HomePanel` |
+| bus pollers | `startBuses` reads `screen`, `route`, `settings`, `cardRouteMotionEpoch`; period hard-coded at 15 s |
+| A2 | `StopEventFeed.want`, re-judged on each predictor change |
+| online/offline | `connectionChanged` |
 
 "Poll only while it is on screen" is therefore an emergent property, not a rule anyone can read or test (#293, #295).
 
@@ -69,19 +67,16 @@ The pollers own their mechanics: backoff, single-flight, abort, source-clock cad
 Interfaces live in `ports/`. Live implementations live in `platform/`, and fakes and replay implementations in `sim/`.
 
 ```ts
-export type City = 'tpe' | 'ntpc'; // the one spelling; SourceId/CityFeedId/BusSource alias it
+export type City = 'tpe' | 'ntpc';                         // the one spelling; SourceId/CityFeedId/BusSource alias it
 
-export interface Clock {
-  now(): number;
-} // device epoch ms; virtual in tests and replay
+export interface Clock { now(): number }                   // device epoch ms; virtual in tests and replay
 export interface Scheduler {
-  after(ms: number, fn: () => void): Cancel; // setTimeout
-  frame(fn: (t: number) => void): Cancel; // requestAnimationFrame (UI and runtimes only)
+  after(ms: number, fn: () => void): Cancel;               // setTimeout
+  frame(fn: (t: number) => void): Cancel;                  // requestAnimationFrame (UI and runtimes only)
 }
 export type Cancel = () => void;
 
-export interface Presence {
-  // visibility + connectivity
+export interface Presence {                                // visibility + connectivity
   hidden(): boolean;
   online(): boolean;
   subscribe(fn: (e: 'hidden' | 'visible' | 'online' | 'offline') => void): Cancel;
@@ -91,32 +86,18 @@ export interface Http {
   /** Gzip JSON without Content-Encoding (Taipei blob), or plain JSON; `receivedAt` is Clock time at receipt. */
   json<T>(url: string, o?: { gz?: boolean; signal?: AbortSignal; timeoutMs?: number }): Promise<{ body: T; receivedAt: number }>;
 }
-export interface KvStore {
-  // IndexedDB and localStorage behind one async + one sync face
+export interface KvStore {                                 // IndexedDB and localStorage behind one async + one sync face
   get<T>(key: string): Promise<T | undefined>;
   put(key: string, value: unknown): Promise<void>;
   delete(key: string): Promise<void>;
   sync: { getItem(key: string): string | null; setItem(key: string, v: string): void; removeItem(key: string): void }; // StorageLike, already used by core/home-store
 }
-export interface Assets {
-  json<T>(path: string, o?: { signal?: AbortSignal }): Promise<T | null>;
-} // public/geo/*, with BASE_URL
-export interface WorkerHost {
-  start(): DataWorkerPort;
-} // so a dead worker can be replaced (#261) or run in-process
+export interface Assets { json<T>(path: string, o?: { signal?: AbortSignal }): Promise<T | null> }   // public/geo/*, with BASE_URL
+export interface WorkerHost { start(): DataWorkerPort; }   // so a dead worker can be replaced (#261) or run in-process
 
 export interface Ports {
-  clock: Clock;
-  scheduler: Scheduler;
-  presence: Presence;
-  http: Http;
-  kv: KvStore;
-  assets: Assets;
-  worker: WorkerHost;
-  location: LocationProvider;
-  reminder: ReminderRuntime | null;
-  haptics: Haptics;
-  log: Log;
+  clock: Clock; scheduler: Scheduler; presence: Presence; http: Http; kv: KvStore; assets: Assets;
+  worker: WorkerHost; location: LocationProvider; reminder: ReminderRuntime | null; haptics: Haptics; log: Log;
 }
 ```
 
@@ -129,23 +110,10 @@ Each upstream feed becomes a `FeedSource`. The composition root picks the live, 
 Sources are registered, not enumerated (#374). A source is a provider's feed set, identified by a `SourceId` (today `tpe` and `ntpc`; a Taoyuan fixture next). Its identity is separate from the geography it covers (D10), from the authority and the operator, and from route and service identity. Nothing outside the registry branches on a city.
 
 ```ts
-export type SourceId = string; // namespaced; ids from a source keep its prefix (`ntpc:`), never joined by number
-export interface SourceCapabilities {
-  static: boolean;
-  eta: boolean;
-  gps: boolean;
-  events: boolean;
-  shapes: boolean;
-  schedule: boolean;
-}
-export interface FeedSnapshot<T> {
-  source: SourceId;
-  body: T;
-  receivedAt: number;
-}
-export interface FeedSource<T> {
-  fetch(signal?: AbortSignal): Promise<FeedSnapshot<T>>;
-}
+export type SourceId = string;          // namespaced; ids from a source keep its prefix (`ntpc:`), never joined by number
+export interface SourceCapabilities { static: boolean; eta: boolean; gps: boolean; events: boolean; shapes: boolean; schedule: boolean }
+export interface FeedSnapshot<T> { source: SourceId; body: T; receivedAt: number }
+export interface FeedSource<T> { fetch(signal?: AbortSignal): Promise<FeedSnapshot<T>> }
 
 export interface TransitSource {
   id: SourceId;
@@ -153,12 +121,9 @@ export interface TransitSource {
   attribution: Bilingual;
   eta?: FeedSource<RawEta>;
   gps?: FeedSource<RawBusData>;
-  events?: FeedSource<RawBusEvents>; // A2
+  events?: FeedSource<RawBusEvents>;    // A2
 }
-export interface SourceRegistry {
-  all(): readonly TransitSource[];
-  get(id: SourceId): TransitSource | undefined;
-}
+export interface SourceRegistry { all(): readonly TransitSource[]; get(id: SourceId): TransitSource | undefined }
 ```
 
 - Aggregation, coverage, attribution, health, cache versions, retry, freshness and failed or pending status work for N sources. A slow or failing source never blocks the healthy ones, and never erases coverage that is cached.
@@ -173,7 +138,6 @@ export interface SourceRegistry {
 Parsing stays pure and shared with the pipelines (`scripts/build-seed.mjs` imports it today): `taipei-parse`, `ntpc` folding, `busfeeds/parse`. Index building is split from fetching, so #306-style changes are pure builder changes.
 
 Step 4.2 landed the static and ETA half of this ([migration plan](migration-plan.md#phase-4-data-core-and-services)). What differs from the sketch above, for now:
-
 - **One module, `data/transit-feeds.ts`.** It holds the types (`FeedSnapshot`, `FeedSource`, `SourceFeeds { id, static, eta }`, `TransitFeeds { simulated, all(), get(id) }`), `createTransitFeeds`, `FEED_HOSTS` (each city's blob container, the app's one place for the URLs; the busfeeds, A2 and the ride's route paths read it), `liveFeeds(hosts?)` and `fixtureFeeds(baseUrl)`. The fixture registry stays out of `sim/` while the worker picks it itself (`data/` may not import `sim/`); both move when the worker's composition does (4.3). A source's `static` feed returns its tables as published (`StaticTables`); `eta` returns the body unjudged with its receipt time.
 - **Index building is `data/static-index.ts`** (`sourceIndex(source, tables)`, `mergeSources(required, additive)`), over `parseStatic` and `data/ntpc.ts`'s builders. `ntpc.ts` no longer fetches; `scripts/build-seed.mjs` builds both cities with the same builder as the app, and New Taipei through the same feed (its Taipei download is still its own).
 - **The providers stay** (`TransitProvider` goes with `DataCore`, 4.3). `TaipeiProvider` takes a `TransitFeeds` (live by default; without a New Taipei source it serves Taipei alone) and keeps its per-city gates, guard and history; `FixtureProvider` takes the fixture registry and still re-bases each ETA download to its receipt time, as before. The worker still branches on the provider.
@@ -185,9 +149,9 @@ Step 4.2 landed the static and ETA half of this ([migration plan](migration-plan
 // services/data-core.ts: today's worker.ts module state as a class over ports.
 export class DataCore {
   constructor(ports: Pick<Ports, 'clock' | 'scheduler' | 'kv' | 'log'>, feeds: TransitFeeds, seed: () => Promise<StaticIndex | null>);
-  init(): Promise<InitResult>; // IDB → migrate, else seed, else live; schedules refresh (24 h TTL, retry ladder, 6 h rejection)
+  init(): Promise<InitResult>;                 // IDB → migrate, else seed, else live; schedules refresh (24 h TTL, retry ladder, 6 h rejection)
   onIndex(fn: (index: StaticIndex, meta: IndexMeta) => void): Cancel;
-  arrivals(req: ArrivalsRequest, signal?: AbortSignal): Promise<ArrivalsResult>; // EtaGate per city + combineEta + parse + history
+  arrivals(req: ArrivalsRequest, signal?: AbortSignal): Promise<ArrivalsResult>;   // EtaGate per city + combineEta + parse + history
   connectionRestored(): void;
   dispose(): void;
 }
@@ -196,7 +160,6 @@ export class DataCore {
 In production it runs behind `postMessage`: `platform/data-worker.ts` is a ~30-line shim that builds a `DataCore`. Tests and replay construct it in-process with fake ports. The `provider instanceof TaipeiProvider` branch and the fixture's separate gate go away, because fixtures are just another `TransitFeeds`.
 
 Step 4.3 landed this ([migration plan](migration-plan.md#phase-4-data-core-and-services)). What differs from the sketch above, for now:
-
 - **Where it lives.** `DataCore` is `data/data-core.ts`, not `services/` (services may not import `data/`, and the core needs the providers, the cache rules and the parsers). The shim is still `data/worker.ts` (about 20 lines: the live ports, `enablePerf`, the relay), because the page and the browser flows find the worker by that path. Both answer through `data/worker-protocol.ts` (`DataRequest`, `serveDataCore`), so the shim and the in-process worker reply alike.
 - **Its shape.** `new DataCore({ clock, scheduler, kv, log, feeds?, fixtureFeeds?, seed? })`; `init({ fixture, seedUrl })` keeps today's `?fixture` and `?fixture=long` choice (the page still sends it), `arrivals(locationIds, scope)`, `prefetch`, `connectionRestored`, `onEvent` (a refreshed index, a refresh failed or rejected) and `dispose`. The seed is a dependency (default: download it, then without ".gz").
 - **The providers and their branch stay** for now: the live one keeps a gate per city, the fixture one its shared gate. Folding them into the core is a behaviour-preserving follow-up.
@@ -217,11 +180,7 @@ The owner's decisions fix the shape of static data:
 - **Sessions hold a version.** An open stop, an active journey and a reminder snapshot refer to the version they started with, and a refresh activates only at a safe moment (no open stop, no card motion), as the adoption gate already does.
 
 ```ts
-export interface PackRef {
-  region: RegionId;
-  version: string;
-  builtAt: string;
-}
+export interface PackRef { region: RegionId; version: string; builtAt: string }
 export interface StaticPacks {
   readonly loaded: ReadStore<readonly PackRef[]>;
   /** Loads (from the cache, the baked baseline or the network) the packs covering these regions; never on an interaction. */
@@ -237,18 +196,17 @@ Live ETAs, GPS, A2 events and disruptions stay live and are not affected by any 
 
 ```ts
 export interface StaticCatalog {
-  readonly state: ReadStore<CatalogState>; // { status: 'loading'|'ready'|'failed', generation, index, places, placeById, locToPlace, … }
+  readonly state: ReadStore<CatalogState>;       // { status: 'loading'|'ready'|'failed', generation, index, places, placeById, locToPlace, … }
   /** A newer index is ready but not yet adopted (the app adopts when the router is idle; see app-shell.md). */
   readonly latest: ReadStore<CatalogSnapshot | null>;
   adopt(generation: number): void;
-  retry(): void; // #262: cold start with no seed and no network shows an error with Retry
+  retry(): void;                                 // #262: cold start with no seed and no network shows an error with Retry
   /** Restarts a dead worker and re-inits; pollers waiting on arrivals fail fast instead of timing out one by one (#261). */
   restart(reason: string): void;
 }
 ```
 
 The catalog is built from the loaded packs (it merges them; stops shared by two sources keep one physical boarding side, #374) and owns:
-
 - `groupPlaces` and the derived lookups;
 - the search index and route keys;
 - the pack versions it was built from, which the renderer's local datasets must match (#270: one shared daily refresh owner, never across the bridge);
@@ -261,19 +219,15 @@ Snapshots are frozen: nothing mutates an index after publication. #180 (an old i
 ```ts
 export interface ArrivalsService {
   /** One watch per on-screen need. The service merges watches into gate requests and owns cadence, backoff and pausing. */
-  watch(req: { key: string; locationIds: readonly Id[]; scope?: ArrivalScope; purpose: 'stop' | 'route' | 'home' }): ArrivalsWatch;
+  watch(req: { key: string; locationIds: readonly Id[]; scope?: ArrivalScope; purpose: 'stop' | 'route' | 'home' }):
+    ArrivalsWatch;
 }
 export interface ArrivalsWatch {
-  readonly state: ReadStore<ArrivalsView>; // rows, per-city FeedClock, failure, next retry, unchanged flag
-  refresh(): RefreshResult; // user pull / Retry
+  readonly state: ReadStore<ArrivalsView>;       // rows, per-city FeedClock, failure, next retry, unchanged flag
+  refresh(): RefreshResult;                      // user pull / Retry
   close(): void;
 }
-export interface FeedClock {
-  city: City;
-  sourceUpdatedAt: number | null;
-  receivedAt: number;
-  verdict: 'ok' | 'missing' | 'ahead';
-}
+export interface FeedClock { city: City; sourceUpdatedAt: number | null; receivedAt: number; verdict: 'ok' | 'missing' | 'ahead' }
 ```
 
 - Pausing for a hidden page, offline or a peeked sheet becomes the service's job, fed by `Presence` and the demand reducer (below). Screens stop calling `setPaused`.
@@ -283,10 +237,9 @@ export interface FeedClock {
 - `observeDepartures` stays a pure reducer. The stop feature keeps the `DepartureLog` in its model, because it is stop-view state.
 
 Step 4.5 landed the first half of this (`services/arrivals.ts`, `core/eta-clock.ts`, `core/eta-history.ts`; [migration plan](migration-plan.md#phase-4-data-core-and-services)). What differs from the sketch above, for now:
-
 - `watch` takes the loop's callbacks beside the `state` store, and a composite `fetch` in place of `locationIds` (the route's own and loop rows, asked together). The watch has `start`, `stop`, `setPaused` and `retryNow`, because the screens still decide when it runs; the demand reducer (4.6) takes that over and leaves `close`.
 - `ArrivalsResult` is not split yet: `FeedClock`s are derived from it (`feedClocksOf`), received at the result's `fetchedAt`, the older receipt of the cities it combines.
-- A result with no rows has one clock, and it is dated by the watch's city: the scope's route city, or for a stop the one city whose routes serve it all (`cityOfLocations`), else Taipei's. The watch's view clocks, the poll loop's cadence and "unchanged" verdict (`data/poller`'s `city`) and the stop sheet's freshness (`presentLocation`'s `city`) all use it, so an empty New Taipei stop is never dated by Taipei's clock; a missing New Taipei clock reads as missing. The loop's city is taken when the watch starts; the sheet's is read from the index at each render.
+- A result with no rows has one clock, dated by one city: a watch's scope's route city, or for a stop the one city whose routes serve the whole stop (`cityOfLocations`), else Taipei's. The watch's view clocks and the poll loop's cadence and "unchanged" verdict (`data/poller`'s `city`, taken when the watch starts) use the watch's city; the stop sheet's freshness and clock notices (`presentLocation`'s `city`) use the selected side's, read from the index at each render. So an empty New Taipei side is never dated by Taipei's clock, nor an empty Taipei side by New Taipei's: a clock the result does not carry reads as missing, and a failed download there is named.
 - The ingest policy is one table (`FEED_CLOCK_POLICY`) over one rule (`judgeFeedClock`), but its rows still differ by city as before: which behaviour both cities should share is a product decision the table now makes a one-line change.
 
 ### Fleet
@@ -295,22 +248,21 @@ Step 4.5 landed the first half of this (`services/arrivals.ts`, `core/eta-clock.
 export interface FleetService {
   /** What the app needs to see; the service decides which feeds to poll and how often (#293, #295). */
   setDemand(d: FleetDemand | null): void;
-  readonly ready: boolean; // a predictor on the current index (#543 P.4: done)
-  shapeFor(pattern: PatternKey): RouteShape | null; // the shape a pattern's s values refer to (done)
-  nextBusToStop(q: NextBusQuery): NextBusResult | null; // ETA veto and A2 'reported-past' applied inside (done)
-  readonly view: ReadStore<FleetViewHandle>; // the FleetView for the current scope (core/prediction/contract; the presenter samples it)
-  readonly health: ReadStore<Record<City, FeedHealth>>; // last good update; > 90 s = stale city, buses hidden (north star §2)
+  readonly ready: boolean;                       // a predictor on the current index (#543 P.4: done)
+  shapeFor(pattern: PatternKey): RouteShape | null;        // the shape a pattern's s values refer to (done)
+  nextBusToStop(q: NextBusQuery): NextBusResult | null;   // ETA veto and A2 'reported-past' applied inside (done)
+  readonly view: ReadStore<FleetViewHandle>;     // the FleetView for the current scope (core/prediction/contract; the presenter samples it)
+  readonly health: ReadStore<Record<City, FeedHealth>>;   // last good update; > 90 s = stale city, buses hidden (north star §2)
 }
 export interface FleetDemand {
   purpose: 'follow' | 'route' | 'stop' | 'map';
   cities: readonly City[];
-  scope: ScopeSpec; // route pattern(s), stop neighbourhood or visible bounds
+  scope: ScopeSpec;                               // route pattern(s), stop neighbourhood or visible bounds
   a2?: { route: PatternKey; stopOccurrence: number } | null;
 }
 ```
 
 The service owns:
-
 - the GPS pollers and the A2 feed;
 - the predictor and its model loads (road shapes, progress model, dwell, signals, sim priors, through `GeoBundles`);
 - liveries;
@@ -330,15 +282,10 @@ The "single silent bus > 90 s" and "stale city feed" rules from the north star l
 ```ts
 // core/live-demand.ts: pure.
 export function liveDemand(s: {
-  mounted: ScreenKind;
-  frame: NavigationFrame;
-  sheet: LayoutState['sheet'];
-  settings: Settings;
-  journey: JourneyPhase | null;
-  presence: { hidden: boolean; online: boolean };
-  dataMode: 'normal' | 'low';
+  mounted: ScreenKind; frame: NavigationFrame; sheet: LayoutState['sheet']; settings: Settings; journey: JourneyPhase | null;
+  presence: { hidden: boolean; online: boolean }; dataMode: 'normal' | 'low';
 }): {
-  eta: { stop?: EtaNeed; route?: EtaNeed; home?: EtaNeed }; // which watches should be live, which paused
+  eta: { stop?: EtaNeed; route?: EtaNeed; home?: EtaNeed };      // which watches should be live, which paused
   fleet: FleetDemand | null;
   tiles: 'normal' | 'reduced';
 };
@@ -350,13 +297,13 @@ The app root recomputes demand when the router, layout, settings, journey or pre
 
 ## Contract types: where they live
 
-| Type                                                                                                   | Home                                                                                                  | Change                                                                                                                                                                       |
-| ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `StopLocation`, `RouteVisit`, `Place`, `Route`, `StaticIndex`, `Arrival`, `ArrivalStatus`, `Freshness` | `core/types.ts` (as today)                                                                            | `StaticIndex` becomes `Readonly` deep; the legacy-optional fields (`sources`, `i18nVersion`, `headway`) get migrated defaults at load so consumers stop writing `?? ['tpe']` |
-| `ArrivalsResult`                                                                                       | split into `ArrivalsPayload` (`core/types.ts`) + `FeedClock[]` + transport meta (`services/arrivals`) | `fetchedAt` typed as nullable where it can be                                                                                                                                |
-| `TransitProvider`                                                                                      | removed (replaced by `TransitFeeds` + `DataCore`)                                                     |                                                                                                                                                                              |
-| bus `Fix` vs device fix                                                                                | `BusFix` (predictor) and `DeviceFix` (location)                                                       | `BusFix` done (Phase 0, #473); `DeviceFix` with step 1.4                                                                                                                     |
-| `City`                                                                                                 | `ports/` (re-exported by `core/types.ts`)                                                             | one spelling (done, Phase 0, #473)                                                                                                                                           |
+| Type | Home | Change |
+| --- | --- | --- |
+| `StopLocation`, `RouteVisit`, `Place`, `Route`, `StaticIndex`, `Arrival`, `ArrivalStatus`, `Freshness` | `core/types.ts` (as today) | `StaticIndex` becomes `Readonly` deep; the legacy-optional fields (`sources`, `i18nVersion`, `headway`) get migrated defaults at load so consumers stop writing `?? ['tpe']` |
+| `ArrivalsResult` | split into `ArrivalsPayload` (`core/types.ts`) + `FeedClock[]` + transport meta (`services/arrivals`) | `fetchedAt` typed as nullable where it can be |
+| `TransitProvider` | removed (replaced by `TransitFeeds` + `DataCore`) | |
+| bus `Fix` vs device fix | `BusFix` (predictor) and `DeviceFix` (location) | `BusFix` done (Phase 0, #473); `DeviceFix` with step 1.4 |
+| `City` | `ports/` (re-exported by `core/types.ts`) | one spelling (done, Phase 0, #473) |
 
 ## Tests that come with this
 

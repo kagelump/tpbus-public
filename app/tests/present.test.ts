@@ -235,6 +235,16 @@ describe('an empty side served by New Taipei only', () => {
   it('a stale New Taipei clock is stale though Taipei is fresh', () => {
     expect(show(empty(t0 - 3_600_000)).notices.map(n => n.kind)).toContain('stale');
   });
+  it("names a failed New Taipei download, instead of blaming the source's clock", () => {
+    const p = show({ ...empty(null), failedSources: ['ntpc'] });
+    expect(p.notices.map(n => n.text)).toEqual(['新北市到站資料暫時無法取得']);
+  });
+  it("an empty Taipei side next to New Taipei rows is not dated by New Taipei's clock", () => {
+    const r = res([a({ routeId: 'ntpc:R2', locationId: 'L2' })], t0 - 20_000, { ntpcSourceUpdatedAt: t0 - 20_000 });
+    const p = presentLocation({ result: r, locationId: 'L1', now: t0 + 60_000, city: 'tpe' });
+    expect(p.sourceUpdatedAt).toBeNull();
+    expect(p.notices.map(n => n.kind)).toContain('unknown');
+  });
   it('without a city, an empty side keeps the result clock (Taipei)', () => {
     expect(presentLocation({ result: empty(t0 - 30_000), locationId: 'L1', now: t0 + 60_000 }).sourceUpdatedAt).toBe(t0);
   });
