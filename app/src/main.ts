@@ -141,6 +141,7 @@ import { occurrenceAfterContext, routeSync, type RouteSyncResult } from './core/
 import type { StaticIndex, Place, ArrivalsResult, Direction, StopLocation, City } from './core/types';
 import { GeoBundles } from './services/geo-bundles';
 import { liveLog } from './platform/log';
+import { timeoutSignal } from './platform/timeout-signal';
 import { nowMs, tlog, startStallWatch, startSlowCallbackWatch, reportWindow, enablePerf, perfRequested, perfOn, perfFlag } from './perf';
 import { debugEnabled, mountDebug } from './ui/debug';
 import { labelsAvoidBusPaths, setLabelsAvoidBusPaths } from './renderers/native-experiments';
@@ -188,7 +189,7 @@ if (import.meta.env.DEV) void import('./ui/dev-lifecycle'); // on a phone, log w
 const Q = new URLSearchParams(location.search),
   $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 /** The geo bundles under public/geo (lanes, road shapes, crossings, platforms, signals): one instance for the page (services/geo-bundles, step 4.1). */
-const geo = new GeoBundles({ fetch: (path, init) => fetch(asset(path), init), log: liveLog });
+const geo = new GeoBundles({ fetch: (path, { timeoutMs }) => fetch(asset(path), { signal: timeoutSignal(timeoutMs) }), log: liveLog });
 /**
  * `?fixture` (dev and test builds only, `__FIXTURES__`) is hermetic: besides the fixture static data and ETAs, the bus GPS and stop
  * events come from the bundled empty feeds (app/fixtures/blobbus, ntpcbus) and the map draws the bundled style with empty base tiles,
