@@ -6,8 +6,9 @@
 // `StaticCatalog` and its adoption gate, `ArrivalsService` over data/poller's loop, the router, the stop's and the route's arrivals
 // controllers (features/stop/arrivals, features/route/arrivals) and the connection handling (src/app/connectivity). The screens are the
 // headless half of main.ts's `apply*Frame` (which still also own the sheet, the camera and focus): each mounts its frame, starts its
-// session and releases it on unmount, in main.ts's order. Not here yet: the fleet (its demand is `demand().fleet`), the geo bundles, the
-// map presenter and the renderer host (Phase 3), and `ReplayFeeds` (step 4.7: the feeds are the app's fixture files over `FakeHttp`).
+// session and releases it on unmount, in main.ts's order. The data is the `?fixture` files over `FakeHttp`, or a recorded session
+// replayed by `ReplayFeeds` (step 4.7). Not here yet: the fleet (its demand is `demand().fleet`), the geo bundles, the map presenter and
+// the renderer host (Phase 3).
 
 import { buildCatalog, type CatalogState } from '../core/catalog';
 import { refreshStatusText, type RefreshState } from '../core/refresh';
@@ -40,7 +41,18 @@ import type { Http } from '../ports';
 import { ArrivalsService } from '../services/arrivals';
 import { StaticCatalog } from '../services/static-catalog';
 import { Router, type ShowReason } from '../shell/router';
-import { FakeHttp, FakePresence, MemoryKv, MemoryLog, VirtualClock, flushMicrotasks } from '../sim';
+import {
+  FakeHttp,
+  FakePresence,
+  MemoryKv,
+  MemoryLog,
+  ReplayFeeds,
+  VirtualClock,
+  flushMicrotasks,
+  sessionStart,
+  type TpSession,
+} from '../sim';
+import { replayTransitFeeds } from './session-feeds';
 import { installCatalogAdoption } from './catalog-adoption';
 import { connectionChanged } from './connectivity';
 
@@ -52,13 +64,18 @@ export interface KernelFixtures {
   GetEstimateTime: unknown;
 }
 
-export interface KernelOptions {
-  /** The fixture files, served at `<base>fixtures/<name>.json`. */
-  fixtures: KernelFixtures;
-  /** The virtual clock's start (device epoch ms). */
+/**
+ * The data: the `?fixture` files (served at `<base>fixtures/<name>.json`, the ETA stamped with its receipt time, so always "now"), or a
+ * recorded session (sim/session.ts) replayed by `ReplayFeeds` on the kernel's clock, which starts at the session's start. A session's
+ * index is built from its static download (no seed, no cache), on the live data path with simulated feeds, as `?replay=` runs.
+ */
+export type KernelData = { fixtures: KernelFixtures; session?: undefined } | { session: TpSession; fixtures?: undefined };
+
+export type KernelOptions = KernelData & {
+  /** The virtual clock's start (device epoch ms); a session's own start by default. */
   start?: number;
   lang?: Lang;
-}
+};
 
 /** Where the kernel's seed (and the fixture files beside it) sits. */
 export const KERNEL_BASE_URL = 'http://kernel.test/';
@@ -122,6 +139,8 @@ export interface Kernel {
   readonly clock: VirtualClock;
   readonly presence: FakePresence;
   readonly http: FakeHttp;
+  /** The session's feeds, when the kernel replays one (its `fetches` log). */
+  readonly replay: ReplayFeeds | null;
   readonly kv: MemoryKv;
   readonly log: MemoryLog;
   readonly data: DataClient;
@@ -172,10 +191,11 @@ export async function createKernel(o: KernelOptions): Promise<Kernel> {
 
 /** A kernel whose catalog has not been asked to load yet (`k.catalog.load()`). */
 export function createKernelUnloaded(o: KernelOptions): Kernel {
-  const clock = new VirtualClock(o.start ?? Date.UTC(2026, 10, 20, 2, 0, 0));
+  const clock = new VirtualClock(o.start ?? (o.session ? sessionStart(o.session) : Date.UTC(2026, 10, 20, 2, 0, 0)));
   const presence = new FakePresence();
   const http = new FakeHttp(clock);
-  for (const [name, body] of Object.entries(o.fixtures)) http.respond(new URL(`fixtures/${name}.json`, KERNEL_BASE_URL).href, body);
+  for (const [name, body] of Object.entries(o.fixtures ?? {})) http.respond(new URL(`fixtures/${name}.json`, KERNEL_BASE_URL).href, body);
+  const replay = o.session ? new ReplayFeeds(o.session, clock) : null;
   const kv = new MemoryKv();
   const log = new MemoryLog(clock);
   const lang: Lang = o.lang ?? 'zh-Hant';
@@ -185,7 +205,7 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
     scheduler: clock,
     kv,
     log,
-    feeds: NO_LIVE_FEEDS,
+    feeds: replay ? replayTransitFeeds(replay) : NO_LIVE_FEEDS,
     fixtureFeeds: feeds,
     seed: async () => null,
     publisher: null,
@@ -196,7 +216,7 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
     { clock, scheduler: clock, seedUrl: () => new URL('seed-static.json.gz', KERNEL_BASE_URL).href },
   );
   const catalog = new StaticCatalog({
-    init: () => data.init(true),
+    init: () => data.init(!replay),
     onIndex: fn => (data.onIndex = fn),
     restartWorker: reason => data.restart(reason),
     build: i => buildCatalog(i),
@@ -413,6 +433,7 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
     clock,
     presence,
     http,
+    replay,
     kv,
     log,
     data,

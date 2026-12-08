@@ -3,7 +3,8 @@ import { ICON_LOCATE } from './ui/icons';
 import { createPredictor } from './app/predictor';
 import { MapCard } from './ui/map-card';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { DataClient } from './data/client';
+import { DataClient, deferredWorkerHost } from './data/client';
+import type { DevData } from './app/dev-data';
 import { LIVE_POLLER_PORTS, MIN_DELAY_MS, Poller } from './data/poller';
 import { fetchTpeBatch, toBatch as tpeToBatch } from './data/busfeeds/tpe';
 import { fleetLines, fleetRows, type FleetLine } from './core/synthetic-fleet';
@@ -11,7 +12,8 @@ import { cityOfLocations } from './core/eta-clock';
 import { fetchNtpcBatch } from './data/busfeeds/ntpc';
 import { missingPathSources } from './core/routepaths';
 import { BusFeedPoller } from './data/busfeeds/poller';
-import { fetchEventBatch } from './data/busfeeds/events';
+import { gpsBatch } from './data/busfeeds/parse';
+import { eventBatch, fetchEventBatch } from './data/busfeeds/events';
 import { asset } from './data/asset';
 import { tune } from './ui/tune';
 import { styleWritable } from './ui/map-rebuild';
@@ -206,6 +208,25 @@ const FIXTURE_OFFLINE = __FIXTURES__ && Q.has('fixture');
 const FIXTURE_MAP_OFFLINE = FIXTURE_OFFLINE && !Q.has('tiles');
 const FIXTURE_FEEDS = { tpe: asset('/fixtures/blobbus'), ntpc: asset('/fixtures/ntpcbus') };
 /**
+ * `?replay=<name>&speed=<n>` and `?record` (dev and test builds only, `__FIXTURES__`; src/app/dev-data.ts, step 4.7): the data core runs
+ * in the page on a recorded session, or on the live feeds with every download recorded, and the bus GPS and stop events read the same
+ * feeds. Loaded lazily, so no other build has it. A bad parameter or a session that cannot be read fails the data load (the Retry panel).
+ */
+const devData =
+  __FIXTURES__ && !Q.has('fixture') && (Q.has('replay') || Q.has('record'))
+    ? import('./app/dev-data').then(m => {
+        const mode = m.devDataMode(Q);
+        if (!mode) throw new Error('no replay or record mode');
+        return m.startDevData(mode, new URL(asset('/fixtures/sessions/'), location.href).href);
+      })
+    : null;
+/** The dev data once started: the diagnostics surface and the Debug tab read the replay and the recording from it. */
+let devDataReady: DevData | null = null;
+devData?.then(
+  d => (devDataReady = d),
+  e => console.error('[tpbus] ?replay / ?record:', String(e)),
+);
+/**
  * Perf scenario builds (`VITE_PERF_SCENARIO=general,route`, see scripts/perf-ios.mjs): fixture data, a synthetic bus fleet, a pinned clock,
  * no device location and a clean store each launch, then the scripted scenarios play by themselves. Empty in every other build.
  */
@@ -224,7 +245,7 @@ const routeMap = { ...routeMapCore };
 
 /** The data worker's choice of data at boot (`?fixture`, `?fixture=long`); a Retry loads the same. */
 let dataChoice: boolean | 'long' = false;
-const data = new DataClient(),
+const data = new DataClient(devData ? deferredWorkerHost(devData.then(d => d.worker)) : undefined),
   /** The stop catalog's owner (services/static-catalog, step 4.4): loading, ready or failed, the refreshed index not adopted yet, and the
    *  worker's restart. Indexes the worker pushes go to it (`data.onIndex`, which browser flows call to stand in for a refresh). */
   staticCatalog = new StaticCatalog({
@@ -1344,13 +1365,14 @@ async function boot() {
   const dataInit = data.init(dataChoice);
   dataInit.catch(() => {}); // awaited below, after the map is on screen
   // The stops as last loaded, kept small on this thread: the map draws them before the full stop data arrives from the worker.
-  const quick = fixture ? Promise.resolve(null) : loadQuickStops();
+  // Not under ?replay or ?record either: their index is not the device's, and neither reads or writes the device's copy.
+  const quick = fixture || devData ? Promise.resolve(null) : loadQuickStops();
   if (!(await mapReady)) return; // the native map failed and the page is reloading with the fallback map
   if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1') viewHook = installViewHook(adapter);
   mapIntent.writeBase({ lang: uiLang() });
   tlog('map init', tMap);
   // Keeps that copy current: written a few seconds after new stop data, or at once if the app is hidden or closed first (#149).
-  const quickKeeper = fixture ? null : new QuickStopsKeeper();
+  const quickKeeper = fixture || devData ? null : new QuickStopsKeeper();
   const keepQuick = () => quickKeeper?.offer(catPlaces(), placeWeight);
   if (quickKeeper) {
     document.addEventListener('visibilitychange', () => {
@@ -1911,6 +1933,16 @@ if (FIXTURE_OFFLINE) {
   BUS_FEEDS.tpe = (idx, s) => fetchTpeBatch(idx, s, FIXTURE_FEEDS.tpe);
   BUS_FEEDS.ntpc = (idx, s) => fetchNtpcBatch(idx, s, FIXTURE_FEEDS.ntpc);
 }
+if (devData) {
+  // The session's or the recorded live GPS (a source without one has no buses).
+  const gps = (src: BusSource) => async (idx: StaticIndex, s: AbortSignal) => {
+    const feed = (await devData).feeds.get(src)?.gps;
+    if (!feed) return { source: src, publishedAt: null, receivedAt: Date.now(), fixes: [], dropped: {} };
+    return gpsBatch(src, feed, idx, s);
+  };
+  BUS_FEEDS.tpe = gps('tpe');
+  BUS_FEEDS.ntpc = gps('ntpc');
+}
 if (PERF_SCENARIO) {
   BUS_FEEDS.tpe = async idx => {
     const f = perfFleetFor(idx),
@@ -1928,7 +1960,14 @@ const fleet = new FleetService({
   clock: { now: () => Date.now() },
   feeds: BUS_FEEDS,
   poller: (fetch, onBatch, o) => new BusFeedPoller(fetch, onBatch, o),
-  events: (src, idx, signal) => fetchEventBatch(src, idx, signal, FIXTURE_OFFLINE ? FIXTURE_FEEDS : undefined),
+  events: devData
+    ? async (src, idx, signal) => {
+        const feed = (await devData).feeds.get(src)?.events;
+        // A source without stop events has none, as one without GPS has no buses.
+        if (!feed) return { source: src, publishedAt: null, receivedAt: Date.now(), events: [], dropped: {} };
+        return eventBatch(src, feed, idx, signal);
+      }
+    : (src, idx, signal) => fetchEventBatch(src, idx, signal, FIXTURE_OFFLINE ? FIXTURE_FEEDS : undefined),
   loaders: { busColors: loadBusColors },
   predictor: createPredictor({ simEnabled: Q.get('sim') !== '0', log: (msg, fields) => tlog(msg, undefined, fields), geo }),
   onBatch: batch => rideReminder?.vehicleReports(batch),
@@ -4738,7 +4777,20 @@ async function startPerfScenarios() {
   );
 }
 if (debugEnabled()) {
-  mountDebug($('labs-debug'), () => $<HTMLDialogElement>('labs').close(), { labelsAvoidBusPaths, setLabelsAvoidBusPaths });
+  mountDebug(
+    $('labs-debug'),
+    () => $<HTMLDialogElement>('labs').close(),
+    { labelsAvoidBusPaths, setLabelsAvoidBusPaths },
+    __FIXTURES__ && Q.has('record') && !Q.has('replay') && devData
+      ? {
+          describe: () => `${devDataReady?.recorder?.size ?? 0} downloads and failures recorded since launch.`,
+          save: () =>
+            void devData
+              .then(d => import('./app/dev-data').then(m => m.saveSession(d.session())))
+              .catch(e => console.error('[tpbus] save session:', String(e))),
+        }
+      : undefined,
+  );
   $('labstabs').hidden = false;
 }
 /** End a ride, close a route and close a stop: back to the bare map (the perf hooks and the diagnostics surface). */

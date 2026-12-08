@@ -1,6 +1,7 @@
 // Live bus positions (`GetBusData`, same format from the Taipei and New Taipei blobs) -> normalised predictor batch.
 import type { Batch, BusFix, SourceId } from '../../core/prediction/types';
 import type { Id, StaticIndex } from '../../core/types';
+import type { FeedSource } from '../../ports';
 import { parseTaipeiTime, idsFor } from '../taipei-parse';
 
 /** Branch id of the live feed, namespaced like `StaticIndex.routeIdByPath` keys. */
@@ -100,4 +101,15 @@ export function toBatch(source: SourceId, feed: BusFeed, receivedAt: number, ind
   const upd = feed.EssentialInfo?.UpdateTime,
     publishedAt = upd ? parseTaipeiTime(upd) : NaN;
   return { source, publishedAt: Number.isFinite(publishedAt) ? publishedAt : null, receivedAt, fixes, dropped };
+}
+
+/** One download of a source's GPS feed (data/transit-feeds.ts `gps`: live, the `?fixture` container or a recorded session) as a batch. */
+export async function gpsBatch(
+  source: SourceId,
+  feed: FeedSource<unknown>,
+  index: Pick<StaticIndex, 'routeIdByPath' | 'routes'>,
+  signal?: AbortSignal,
+): Promise<Batch> {
+  const { body, receivedAt } = await feed.fetch(signal);
+  return toBatch(source, body as BusFeed, receivedAt, index);
 }

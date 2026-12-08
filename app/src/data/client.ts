@@ -28,6 +28,63 @@ export type { DataWorkerPort, WorkerHost };
 export const liveWorkerHost: WorkerHost = {
   start: () => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }),
 };
+/**
+ * A WorkerHost whose workers come from a host that is not ready yet (`?replay=` loads its session first, src/app/dev-data.ts; here, not beside InProcessWorker, so the page's bundle does not take the
+ * data core with it): each
+ * start gives a port at once that holds its messages until the host is there, then starts a worker and forwards them in order. If the
+ * host never comes, the port reports an error, as a worker that failed to start does, and drops what it held.
+ */
+export function deferredWorkerHost(host: Promise<WorkerHost>): WorkerHost {
+  return {
+    start(): DataWorkerPort {
+      const held: unknown[] = [];
+      let worker: DataWorkerPort | null = null,
+        failed: { error: unknown } | null = null,
+        stopped = false;
+      const fail = () => {
+        if (!stopped && failed)
+          port.onerror?.({
+            message: String(failed.error),
+            error: failed.error,
+            filename: 'deferred host',
+            lineno: 0,
+            colno: 0,
+          } as ErrorEvent);
+      };
+      const port: DataWorkerPort = {
+        onmessage: null,
+        onerror: null,
+        postMessage(m) {
+          if (stopped) return;
+          if (worker) worker.postMessage(m);
+          else if (failed)
+            queueMicrotask(fail); // every message to a host that never came fails, as to a dead worker
+          else held.push(m);
+        },
+        terminate() {
+          stopped = true;
+          held.length = 0;
+          worker?.terminate?.();
+        },
+      };
+      host.then(
+        h => {
+          if (stopped) return;
+          worker = h.start();
+          worker.onmessage = e => port.onmessage?.(e);
+          worker.onerror = e => port.onerror?.(e);
+          for (const m of held.splice(0)) worker.postMessage(m);
+        },
+        error => {
+          failed = { error };
+          held.length = 0;
+          fail();
+        },
+      );
+      return port;
+    },
+  };
+}
 /** The worker's init reply: the index, where it came from, and the packs it was built from (step 4.4a). */
 type InitReply = { index: StaticIndex; source: string; packs?: PackRef[] };
 /** A refreshed index's handler; `packs` is absent when a browser flow stands in for a refresh. */

@@ -23,3 +23,6 @@ __pycache__/
 
 # native-e2e/run.mjs: test builds and run artifacts (screenshots, logs, results.json)
 /native-e2e/out/
+
+# `?replay=` sessions recorded with `?record` (fixtures/README.md): real feed downloads, both cities, kept local
+/fixtures/sessions/*.tpsession.json*

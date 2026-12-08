@@ -97,7 +97,7 @@ export class DataCore {
   private baselineTimer: Cancel | undefined;
 
   constructor(private readonly deps: DataCoreDeps) {
-    this.provider = new TaipeiProvider(deps.feeds ?? liveFeeds());
+    this.provider = new TaipeiProvider(deps.feeds ?? liveFeeds(), { now: () => deps.clock.now() });
     this.gate = new EtaGate<unknown>(() => this.provider.fetchFeed(), { now: () => this.deps.clock.now() });
     this.packs = new StaticPacks({
       clock: deps.clock,

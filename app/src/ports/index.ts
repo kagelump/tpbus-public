@@ -62,6 +62,23 @@ export interface Assets {
   json<T>(path: string, o?: { signal?: AbortSignal }): Promise<T | null>;
 }
 
+/**
+ * The upstream feeds a source publishes (data/transit-feeds.ts): its static tables, the citywide ETAs, the bus GPS and the stop events
+ * (A2). A recorded session (sim/session.ts) keeps each download under one of these.
+ */
+export type FeedKind = 'static' | 'eta' | 'gps' | 'events';
+/** One download: the body as published and the Clock time it finished arriving. */
+export interface FeedSnapshot<T> {
+  source: City;
+  body: T;
+  receivedAt: number;
+}
+/** One feed of one source: live, the `?fixture` samples, or a recorded session (sim/replay-feeds.ts). */
+export interface FeedSource<T> {
+  /** Rejects when the download fails (live: a network error, a timeout, a non-2xx status) or the payload has the wrong shape. */
+  fetch(signal?: AbortSignal): Promise<FeedSnapshot<T>>;
+}
+
 /** The local timing log (`perf.ts`'s `tlog`): console lines for perf runs. Not observability; it sends nothing. */
 export interface Log {
   /** A monotonic millisecond reading for `since` (performance.now() live). */
