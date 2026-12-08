@@ -16,7 +16,7 @@ export const LANE_FADE_M = TOKENS.lane.fadeLenM;
 /** The boarding bay's length back along the approach. */
 export const BAY_M = TOKENS.lane.bayM;
 
-/** One branch of a boarding side's lanes (data/lanes' `LaneBranch`): an approach (`in`) or a departure (`out`), with its road width. */
+/** One branch of a boarding side's lanes (core/lane-shards' `LaneBranch`): an approach (`in`) or a departure (`out`), with its road width. */
 export interface LaneBranchInput {
   k: 'in' | 'out';
   coords: [number, number][];

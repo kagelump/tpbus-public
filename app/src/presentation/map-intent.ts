@@ -18,7 +18,7 @@ import type { VehicleKey } from '../core/prediction/types';
 import type { LaneBranchInput, RouteMapRenderInput } from './context-channels';
 import type { SceneWrite } from './scene-channels';
 
-/** Lanes by boarding side (data/lanes' shards). */
+/** Lanes by boarding side (services/geo-bundles' `lanesFor`, from core/lane-shards' shards). */
 export type LaneMap = Map<string, LaneBranchInput[]>;
 
 /** The map's look, language and place list. Writers: settings (themes), the language store (lang), the static index (places). */
