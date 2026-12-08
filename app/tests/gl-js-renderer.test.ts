@@ -15,7 +15,8 @@ function createMockGlDriver(initial: CameraAxes) {
   let camera: CameraAxes = { ...initial, center: [initial.center[0], initial.center[1]] };
   let insets = { top: 0, right: 0, bottom: 0, left: 0 };
   const size = { w: 375, h: 812 }; // emptyScene.viewport
-  // Flat projection with the camera centre at the framing band's centre (MapLibre padding semantics), north up, 512-pt tiles.
+  // Flat projection with the camera centre at the framing band's centre (MapLibre padding semantics), turned by the bearing, 512-pt
+  // tiles.
   const mPerPt = () => (78271.517 * Math.cos((camera.center[1] * Math.PI) / 180)) / 2 ** camera.zoom;
   const centre = () => ({
     x: insets.left + (size.w - insets.left - insets.right) / 2,
@@ -71,14 +72,20 @@ function createMockGlDriver(initial: CameraAxes) {
         frameCb = null;
       };
     },
-    project: ll => ({
-      x: centre().x + ((ll[0] - camera.center[0]) * 111_320 * cosLat()) / mPerPt(),
-      y: centre().y - ((ll[1] - camera.center[1]) * 111_320) / mPerPt(),
-    }),
-    unproject: p => [
-      camera.center[0] + ((p.x - centre().x) * mPerPt()) / (111_320 * cosLat()),
-      camera.center[1] - ((p.y - centre().y) * mPerPt()) / 111_320,
-    ],
+    project: ll => {
+      const east = ((ll[0] - camera.center[0]) * 111_320 * cosLat()) / mPerPt(),
+        north = ((ll[1] - camera.center[1]) * 111_320) / mPerPt();
+      const b = (camera.bearingDeg * Math.PI) / 180;
+      return { x: centre().x + east * Math.cos(b) - north * Math.sin(b), y: centre().y - (east * Math.sin(b) + north * Math.cos(b)) };
+    },
+    unproject: p => {
+      const x = p.x - centre().x,
+        y = centre().y - p.y;
+      const b = (camera.bearingDeg * Math.PI) / 180;
+      const east = x * Math.cos(b) + y * Math.sin(b),
+        north = -x * Math.sin(b) + y * Math.cos(b);
+      return [camera.center[0] + (east * mPerPt()) / (111_320 * cosLat()), camera.center[1] + (north * mPerPt()) / 111_320];
+    },
     dispose: () => {},
   };
 
