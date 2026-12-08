@@ -29,10 +29,7 @@ const T = 1000;
 const armed = suspendOnRouteMount(held, { reason: 'back', routeId: 'tpe:307', direction: 0 }, T);
 
 describe('follow view suspend', () => {
-  it('keeps only the memo fields, with a copy of the sticky axes', () => {
-    expect(held).toEqual({ kind: 'held', memo });
-    expect(held.kind === 'held' && held.memo.sticky).not.toBe(sticky);
-  });
+  it('keeps only the memo fields, with the sticky axes as they were', () => expect(held).toEqual({ kind: 'held', memo }));
 
   it('round-trips the sticky zoom through a real director: suspend snapshots it, a resume restores it', () => {
     const director = new CameraDirector({ port: () => null });

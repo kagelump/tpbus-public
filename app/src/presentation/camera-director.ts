@@ -131,8 +131,13 @@ export interface StickyAxes {
    */
   readonly followZoomOffset: number;
 }
-/** The sticky axes before any gesture: what a new ride starts from. */
-export const NO_STICKY: StickyAxes = { followZoomOffset: 0 };
+/** The sticky axes before any gesture: what a new ride starts from, and what is left when it ends. */
+export const NO_STICKY: StickyAxes = Object.freeze({ followZoomOffset: 0 });
+
+/** A follow zoom offset within the ride's zoom range (`RIDE.minZoom`..`RIDE.maxZoom`); an in-range value unchanged, a non-finite one 0. */
+function rideOffsetInRange(offset: number): number {
+  return Number.isFinite(offset) ? Math.max(RIDE.minZoom - RIDE.zoom, Math.min(RIDE.maxZoom - RIDE.zoom, offset)) : 0;
+}
 
 /**
  * What the person did that the sticky axes keep (`onGesture`). Only the follow view sends these, so each is a follow's.
@@ -303,7 +308,10 @@ export class CameraDirector {
     this.d.port()?.setRideGestures(on);
   }
 
-  /** The sticky axes (step 3.5e): the one copy. A new object on every change, so a snapshot (the follow view's suspend memo) is this. */
+  /**
+   * The sticky axes (step 3.5e): the one copy. Read-only and replaced on every change, so a snapshot (the follow view's suspend memo) is
+   * this object as it is.
+   */
   get sticky(): StickyAxes {
     return this.stickyAxes;
   }
@@ -319,9 +327,13 @@ export class CameraDirector {
     this.stickyAxes = { ...this.stickyAxes, followZoomOffset };
   }
 
-  /** Give the sticky axes back from a snapshot (a suspended ride resuming), or start afresh (`NO_STICKY`: a new ride). */
+  /**
+   * Give the sticky axes back from a snapshot (a suspended ride resuming), or start afresh (`NO_STICKY`: a ride starting or ending). The
+   * zoom is kept within the ride's range (a non-finite one is 0), as a gesture's is, so no path stores an offset the ride cannot frame.
+   */
   restoreSticky(s: StickyAxes): void {
-    this.stickyAxes = { ...s };
+    const followZoomOffset = rideOffsetInRange(s.followZoomOffset);
+    this.stickyAxes = followZoomOffset === s.followZoomOffset ? s : { ...s, followZoomOffset };
   }
 
   private settlePending(o: CameraOutcome) {

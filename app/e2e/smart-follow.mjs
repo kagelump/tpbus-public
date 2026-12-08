@@ -332,7 +332,10 @@ try {
   await replay(boundary + 52);
   await wait(() => !window.__tpbus.ride().aheadMuted && window.__tpbus.view.fleetShown() > 0);
   // Step 2.4a: leaving the route for a stop suspends the ride; Back to the route resumes it on the same bus, at its zoom, with the detent
-  // from before following (which ending it restores).
+  // from before following (which ending it restores). The zoom is the rider's (set here, as a pinch would) and the camera director's
+  // changes while suspended (step 3.5e) must not reach it: the memo gives it back.
+  await page.evaluate(() => window.__tpbus.setFollowZoomOffset(0.6));
+  await wait(() => window.__tpbus.diagnostics.follow().zoomOffset === 0.6);
   const suspended = await page.evaluate(() => ({
     vehicle: window.__tpbus.ride().vehicle,
     zoomOffset: window.__tpbus.diagnostics.follow().zoomOffset,
@@ -345,6 +348,7 @@ try {
     routeId: 'tpe:R810',
     direction: 0,
   });
+  await page.evaluate(() => window.__tpbus.setFollowZoomOffset(-1.2)); // not the memo's: the resume must restore 0.6
   await page.evaluate(() => window.__tpbus.diagnostics.actions.back());
   await wait(() => window.__tpbus.diagnostics.mounted() === 'route' && window.__tpbus.diagnostics.follow());
   const resumed = await page.evaluate(() => ({
@@ -352,6 +356,7 @@ try {
     zoomOffset: window.__tpbus.diagnostics.follow().zoomOffset,
     detent: window.__tpbus.ride().detent,
   }));
+  assert.equal(suspended.zoomOffset, 0.6);
   assert.deepEqual(resumed, suspended);
   assert.equal(await page.evaluate(() => window.__tpbus.diagnostics.followSuspended()), null);
   await settled();

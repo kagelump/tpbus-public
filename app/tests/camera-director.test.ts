@@ -375,7 +375,21 @@ describe("CameraDirector: sticky axes and the ride's gestures (step 3.5e)", () =
     expect(snapshot.followZoomOffset).toBeCloseTo(1.2, 9);
     director.restoreSticky(snapshot);
     expect(director.sticky).toEqual(snapshot);
-    expect(director.sticky).not.toBe(snapshot); // a copy: the snapshot is never written
+  });
+
+  it("restoreSticky keeps the zoom within the ride's range, as a gesture does; a non-finite one is 0; an in-range one exact", () => {
+    const { director } = setup();
+    director.restoreSticky({ followZoomOffset: 40 });
+    expect(director.sticky.followZoomOffset).toBe(RIDE.maxZoom - RIDE.zoom);
+    director.restoreSticky({ followZoomOffset: -40 });
+    expect(director.sticky.followZoomOffset).toBe(RIDE.minZoom - RIDE.zoom);
+    for (const bad of [NaN, Infinity, -Infinity]) {
+      director.restoreSticky({ followZoomOffset: bad });
+      expect(director.sticky).toEqual(NO_STICKY);
+    }
+    director.restoreSticky({ followZoomOffset: 0.7 });
+    expect(director.sticky.followZoomOffset).toBe(0.7);
+    expect(Object.isFrozen(NO_STICKY)).toBe(true);
   });
 
   it('neither a gesture nor a restore moves the camera', () => {

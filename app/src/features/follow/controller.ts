@@ -11,7 +11,8 @@
 // recenter button, and the ride search panel's DOM (features/follow/search-panel).
 //
 // The camera director (`FollowDeps.camera`, step 3.5e) holds the rider's sticky zoom (`sticky.followZoomOffset`): gestures and the follow
-// button write it there (`onGesture`), both Smart Follow loops read it, and a suspended ride's memo gives it back (`restoreSticky`). The
+// button write it there (`onGesture`), both Smart Follow loops read it, a ride's end clears it, and a suspended ride's memo (a snapshot
+// taken before the end) gives it back (`restoreSticky`). The
 // ride's gesture policy (zoom about the bus, no rotation) is the director's too (`rideGestures`).
 
 import type { Router } from '../../shell/router';
@@ -555,6 +556,7 @@ export class FollowController {
     if (!r) return;
     this.ride = null;
     ctl.ride = null;
+    d.camera.restoreSticky(NO_STICKY); // the rider's zoom ends with the ride (a suspend has taken its snapshot first)
     d.mapIntent.writeJourney({ watches: { vehicle: null } });
     this.applyRideProfile(null);
     const layer = adapter.buses;

@@ -28,7 +28,7 @@ export const NO_SUSPEND: FollowSuspend = { kind: 'none' };
 
 export function suspendFollow(r: Omit<FollowMemo, 'sticky'>, sticky: StickyAxes): FollowSuspend {
   const { routeId, direction, vehicle, detent } = r;
-  return { kind: 'held', memo: { routeId, direction, vehicle, sticky: { ...sticky }, detent } };
+  return { kind: 'held', memo: { routeId, direction, vehicle, sticky, detent } };
 }
 
 /** The route screen mounted: only Back to the same route and direction arms the memo; any other mount drops it. */

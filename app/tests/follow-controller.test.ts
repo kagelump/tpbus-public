@@ -432,7 +432,8 @@ describe('FollowController: the ride step', () => {
     expect(follow.step(bus())).toBeNull();
     expect(follow.ride).toBeNull();
     expect(follow.suspended).toMatchObject({ kind: 'held', memo: { vehicle: BUS_A, sticky: { followZoomOffset: 1 }, detent: 'full' } });
-    camera.restoreSticky(NO_STICKY); // whatever the director holds meanwhile, the memo gives the rider's zoom back
+    expect(camera.sticky).toEqual(NO_STICKY); // the ride's end cleared it, after the memo's snapshot
+    camera.restoreSticky({ followZoomOffset: -2 }); // whatever the director holds meanwhile, the memo gives the rider's zoom back
     w.mounted = 'route';
     follow.suspended = suspendOnRouteMount(follow.suspended, { reason: 'back', routeId: 'tpe:R1', direction: 0 }, performance.now());
     follow.highlight();
@@ -444,12 +445,14 @@ describe('FollowController: the ride step', () => {
     expect(w.fits.at(-1)!.opts.zoomRange).toEqual({ min: RIDE.zoom + 1 - 1.15, max: RIDE.zoom + 1 }); // framed at the rider's zoom
   });
 
-  it('a new ride starts at its own zoom, whatever the last one was zoomed to', () => {
+  it("the rider's zoom ends with the ride; a new ride starts at its own zoom, whatever the director holds", () => {
     const { w, camera, follow } = harness({ native: true });
     follow.highlight();
     follow.start();
     camera.restoreSticky({ followZoomOffset: -1 });
     follow.end(false);
+    expect(camera.sticky).toEqual(NO_STICKY);
+    camera.restoreSticky({ followZoomOffset: -1 });
     follow.highlight();
     follow.start();
     expect(camera.sticky).toEqual(NO_STICKY);

@@ -1758,7 +1758,10 @@ export class MapAdapter implements MapHost {
   /**
    * The GL camera port's ride gesture policy (ui/gl-camera-port, step 3.5e; moved from features/follow): only the camera director calls
    * it, through the port. While riding, pinch and wheel zoom around the camera's centre (the bus), so a zoom alone never moves the bus off
-   * its place, and the map does not rotate. A handler `setInteractive` has switched off (a non-interactive mode) stays off.
+   * its place, and the map does not rotate. A handler `setInteractive` has switched off (a non-interactive mode) stays off: the zoom
+   * handlers are skipped, touch rotation's flag is cleared without enabling it (MapLibre's `enableRotation` waits for its zoom handler),
+   * and mouse rotation waits for `setInteractive(true)`, which enables it. (Before step 3.5e the ride's end enabled mouse rotation even
+   * on a non-interactive map; not reached, since a ride ends on the route screen, which is interactive, or on leaving it.)
    */
   setRideGestures(on: boolean) {
     const m = this.map;
@@ -1771,7 +1774,7 @@ export class MapAdapter implements MapHost {
       m.dragRotate.disable();
       m.touchZoomRotate.disableRotation();
     } else {
-      m.dragRotate.enable();
+      if (this.interactive) m.dragRotate.enable();
       m.touchZoomRotate.enableRotation();
     }
   }
