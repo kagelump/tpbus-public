@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url';
 import { BUS_BOX_FALLBACK_HEX } from '../src/core/bus-box';
 import { execFileSync } from 'node:child_process';
 import { TOKENS } from '../src/presentation/tokens';
-import { RIDE_STALE_S } from '../src/core/ride-banner';
 import { PALS } from '../src/core/theme';
 import { NEXT_BUS } from '../src/core/prediction/policy';
 import { DEFAULT_APPEARANCE_TOKENS } from '../src/renderer-api/config';
@@ -34,16 +33,15 @@ describe('presentation tokens', () => {
     expect(TOKENS.bus.approachHex).toBe(DEFAULT_APPEARANCE_TOKENS.approachColorHex);
   });
 
-  it('the copies outside presentation/ agree: the ride banner, the bus box fallback', () => {
-    expect(RIDE_STALE_S).toBe(TOKENS.bus.staleAfterS);
-    expect(BUS_BOX_FALLBACK_HEX).toBe(TOKENS.bus.staleGreyHex);
+  it('the copy outside presentation/ agrees: the bus box fallback', () => {
+    expect(BUS_BOX_FALLBACK_HEX).toBe(TOKENS.bus.fallbackHex);
   });
 
   it('nothing in src/ spells a token colour by hand again', () => {
     const SRC = fileURLToPath(new URL('../src/', import.meta.url));
     // The token's own sources, and the one core/ copy pinned above.
     const owners = new Set(['presentation/tokens.ts', 'renderer-api/config.ts', 'core/theme.ts', 'core/bus-box.ts']);
-    const hexes = [TOKENS.bus.staleGreyHex, TOKENS.bus.approachHex].map(h => h.slice(1).toLowerCase());
+    const hexes = [TOKENS.bus.fallbackHex, TOKENS.bus.approachHex].map(h => h.slice(1).toLowerCase());
     const files = readdirSync(SRC, { recursive: true, encoding: 'utf8' }).filter(f => f.endsWith('.ts') && !owners.has(f));
     expect(files.length).toBeGreaterThan(50);
     for (const f of files) {

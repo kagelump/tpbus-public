@@ -3,7 +3,7 @@
 import { angDiff, clamp } from '../geometry/frame';
 import { CONVOY, capAlong, mergeOrder, reorder, type ConvoyIn, type ConvoyState } from './convoy';
 import type { ViewHost } from './view-host';
-import { Scope, type ScopeSpec } from './scope';
+import { hideLimitS, liveNowOf, Scope, type ScopeSpec } from './scope';
 import type { Id } from '../types';
 import type { PatternKey, Prediction, VehicleKey } from './types';
 import type { RouteShape } from '../geometry/route-shape';
@@ -16,6 +16,8 @@ export const VIEW = {
   tauMs: 1500,
   snapM: 150,
   fadeMs: 600,
+  /** A bus hidden for its silence (past its hide limit, scope.ts) fades out this fast, and in again this fast if it reports again. */ hideFadeMs: 250,
+  /** How long a hidden bus is remembered for that quick fade in. */ hiddenMemoryMs: 600_000,
   gapMs: 2000,
   turnDegPerS: 120,
   /** Fastest a bus may visibly move while absorbing a correction, on top of its own speed. */ catchUpMps: 12,
@@ -28,6 +30,8 @@ interface St {
   hdg: number | null;
   fade: number;
   leaving: boolean;
+  /** Fading at VIEW.hideFadeMs: out for its silence, or back in after it. */
+  quick: boolean;
   last: DrawnBus | null;
 }
 
@@ -41,6 +45,8 @@ export class View implements FleetView {
   private lastScopeAt = -Infinity;
   private memberKey = '';
   private members: { vehicle: VehicleKey; locationId: Id | '' }[] = [];
+  /** Buses hidden for their silence, by when (device ms): one that reports again fades back in quickly. */
+  private hidden = new Map<VehicleKey, number>();
   /** Bumps whenever new data arrived or the set of buses changed: renderers rebuild trails and labels only then. */
   revision = 0;
   /** How many times a bus has been re-placed (faded out and in) because a correction was too big to glide; a measure of visible popping. */
@@ -53,6 +59,12 @@ export class View implements FleetView {
     // Before the first scope query: that query turns patterns hot, which replays their buses' stored reports, and with the default (every
     // bus simulated) the whole replay would go through the simulator in one frame. The members are added once they are known.
     p.simulateFor(this, []);
+  }
+  /** The bus this view never hides for its silence (the ridden one), or null. */
+  pin(vehicle: VehicleKey | null) {
+    if (this.scope.pinned === vehicle) return;
+    this.scope.pinned = vehicle;
+    this.invalidateScope();
   }
   /** Change the delay policy while running ('adaptive', or a fixed delay in ms). */
   setDelay(d: 'adaptive' | number) {
@@ -117,12 +129,13 @@ export class View implements FleetView {
       this.lastPredRev = p.revision;
       this.lastScopeAt = deviceNow;
       const ts0 = performance.now();
-      this.members = this.scope.evaluate(tPlay).map(m => ({ vehicle: m.vehicle, locationId: m.locationId }));
+      this.members = this.scope.evaluate(tPlay, deviceNow).map(m => ({ vehicle: m.vehicle, locationId: m.locationId }));
       this.scopeMs = performance.now() - ts0;
       const key = this.members.map(m => m.vehicle + '>' + m.locationId).join('|') || ' ';
       if (dataChanged || key !== this.memberKey) this.revision++;
       this.memberKey = key;
       this.updateSimulated(tPlay);
+      for (const [k, at] of this.hidden) if (deviceNow - at > VIEW.hiddenMemoryMs || deviceNow < at) this.hidden.delete(k);
     }
     p.feedSim(); // a few newly relevant buses a frame, never a whole view's backlog at once
     const inScope = new Set<VehicleKey>(),
@@ -130,14 +143,29 @@ export class View implements FleetView {
       horizonMs = this.o.horizonMs ?? 5000,
       turn = this.o.maxTurnDegPerS ?? VIEW.turnDegPerS;
     const items: { m: { vehicle: VehicleKey; locationId: Id | '' }; pr: Prediction; st: St; sPred: number | null }[] = [];
+    const hideAfter = new Map<VehicleKey, { limitS: number; liveNow: number }>();
     for (const m of this.members) {
-      inScope.add(m.vehicle);
       const pr = p.predict(m.vehicle, tPlay, { horizonMs, clampPast: true });
-      if (!pr) continue;
+      if (!pr) {
+        inScope.add(m.vehicle);
+        continue;
+      }
+      // Hidden the moment it is silent past its limit, between two scope queries too: never drawn, or guessed along, beyond it.
+      // Judged on the bus's own source clock, as the predictor's queries judge it.
+      const limitS = hideLimitS(p.rawFixes(m.vehicle)),
+        liveNow = liveNowOf(p, m.vehicle, deviceNow);
+      if (m.vehicle !== this.scope.pinned && liveNow - pr.newestFixT > limitS * 1000) continue;
+      inScope.add(m.vehicle);
+      hideAfter.set(m.vehicle, { limitS, liveNow });
       let st = this.st.get(m.vehicle);
-      if (!st) this.st.set(m.vehicle, (st = { prevS: null, dispS: null, off: null, hdg: null, fade: 0, leaving: false, last: null }));
+      if (!st) {
+        st = { prevS: null, dispS: null, off: null, hdg: null, fade: 0, leaving: false, quick: this.hidden.delete(m.vehicle), last: null };
+        this.st.set(m.vehicle, st);
+      }
+      // back before its silent fade-out ended: `quick` still holds, so it fades back in as quickly
       st.leaving = false;
-      st.fade = clamp(st.fade + dt / VIEW.fadeMs, 0, 1);
+      st.fade = clamp(st.fade + dt / (st.quick ? VIEW.hideFadeMs : VIEW.fadeMs), 0, 1);
+      if (st.fade >= 1) st.quick = false;
       items.push({ m, pr, st, sPred: pr.s });
     }
     const groups = this.o.convoy ? this.convoyGroups(items, tPlay) : null;
@@ -242,18 +270,23 @@ export class View implements FleetView {
         displayHeading: st.hdg,
         displayS: st.dispS,
         fade: st.fade,
-        liveAgeS: (srcNow - pr.newestFixT) / 1000,
+        liveAgeS: (hideAfter.get(m.vehicle)!.liveNow - pr.newestFixT) / 1000,
+        hideAfterS: hideAfter.get(m.vehicle)!.limitS,
       };
       st.last = d;
       out.push(d);
     }
     for (const [k, st] of this.st)
       if (!inScope.has(k)) {
-        // left the scope: fade out where it was instead of vanishing
+        // left the scope: fade out where it was instead of vanishing (quickly when it went silent past its hide limit)
+        if (!st.leaving)
+          st.quick = !!st.last && k !== this.scope.pinned && liveNowOf(p, k, deviceNow) - st.last.newestFixT > st.last.hideAfterS * 1000;
         st.leaving = true;
-        st.fade -= dt / VIEW.fadeMs;
-        if (st.fade <= 0 || !st.last) this.st.delete(k);
-        else out.push({ ...st.last, fade: st.fade });
+        st.fade -= dt / (st.quick ? VIEW.hideFadeMs : VIEW.fadeMs);
+        if (st.fade <= 0 || !st.last) {
+          this.st.delete(k);
+          if (st.quick) this.hidden.set(k, deviceNow);
+        } else out.push({ ...st.last, fade: st.fade });
       }
     return out;
   }

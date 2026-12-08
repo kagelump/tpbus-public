@@ -107,7 +107,7 @@ Route sheets request one route, so one city: a partial failure cannot happen the
 | Two events of one bus at the same time that disagree | the bus's event is dropped until a strictly newer one arrives | V `stop-events` |
 | A bus missing from a snapshot | keeps its event until it is 300 s old (absence is not evidence) | V `stop-events` |
 | A GPS report > 20 s newer than the event puts the bus > 30 m before the stop | GPS wins (no opinion) | V `stop-events`, `predictor` |
-| GPS stale while the events are fresh | the bus leaves the route's buses after 120 s as before; events cannot keep or add it | V `predictor` |
+| GPS stale while the events are fresh | the bus leaves the route's buses once silent past its hide limit (90–150 s, renderer contract §7); events cannot keep or add it | V `predictor` |
 | No GPS heard from the city yet (no source clock) | no opinion | code (`main.ts currentNextBus`) |
 | Static index refreshed | log dropped (occurrences are index-relative); a snapshot parsed against the old index is discarded | code (`main.ts`) |
 | Leaving the route view, buses off, riding, city change | poller stopped at once; the near gate stops it 60 s after no bus is near | V `bus-events` |
