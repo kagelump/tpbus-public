@@ -3,21 +3,23 @@
 // over the channel builders of context-channels.ts: a channel is rebuilt only when an input it reads is a new object or a new value.
 //
 // The inputs are replaced, never changed in place. A writer that hands the same array again with new contents (the place list, its
-// weight function over a mutable index) must still make a new input object: `sceneCatalog` and the host's writes make one per write, so
-// a write always rebuilds what reads it, as before the memo.
+// weight function over a mutable index) must still make a new input object: `applySceneWrite` makes one per write, so a write always
+// rebuilds what reads it, as before the memo.
 //
-// NativeMapHost owns a builder and applies its channels (step 3.4d); MapAdapter owns one too and draws its stop context from the same
-// channels (step 3.4g: `MapAdapter.drawContext`), and its route (step 3.4h: `MapAdapter.drawRoute`).
+// Both map hosts take the map intent's context fields as a `SceneWrite` (presentation/map-intent.ts `MapHost.updateScene`), turn it into
+// their inputs with `applySceneWrite` (step 3.4i, which deleted the map intent sink), and draw the channels their own builder makes:
+// NativeMapHost sends them to the renderer (step 3.4d), MapAdapter draws them with GL JS (steps 3.4g, 3.4h). Each host keeps its own
+// inputs and builder because the inputs depend on the renderer (`rendererStopCatalog`).
 import type { Lang } from '../core/i18n';
 import type { PlatformFeature } from '../core/islands';
 import { simplifyLine } from '../core/line-simplify';
+import { MARK_ACTIVE_COLOR, MARK_STARRED_COLOR } from '../core/zero-state';
 import type { Place, StopLocation } from '../core/types';
 import type { MapCallout, RouteGeometry, SemanticHighlight, StopPresentation } from '../renderer-api';
 import {
   callouts,
   crossingHighlights,
   hiddenFocusStops,
-  indexPlaces,
   islandHighlights,
   laneHighlights,
   placeStops,
@@ -27,6 +29,7 @@ import {
   type PlaceScanCounters,
   type RouteMapRenderInput,
 } from './context-channels';
+import { placeChanged, sameMarks, sceneCatalog, sceneMarks } from './scene-input-rules';
 
 /**
  * The place list, its index by location id and the weight that orders the labels: one object per write of the places. The place stops
@@ -117,30 +120,60 @@ function frozenMap<K, V>(): ReadonlyMap<K, V> {
   return Object.freeze(Object.assign(m, { set: refuse, delete: refuse, clear: refuse }));
 }
 
-/** The catalog for a place list: indexes it (one counted walk of the city), so a tap never walks it (#272). */
-export function sceneCatalog(places: readonly Place[], weightOf: (p: Place) => number, counters: PlaceScanCounters): SceneCatalog {
-  return { places, placeIndexByLoc: indexPlaces(places, counters), weightOf };
+/**
+ * A write of the scene's inputs: the map intent's context fields, as `MapIntentStore` hands them to a map host (`MapHost.updateScene`).
+ * `applySceneWrite` turns one into the next inputs; each host then draws the channels that changed.
+ */
+export interface SceneWrite {
+  /** The place list, and the weight that orders its labels (kept when not given). */
+  places: { list: readonly Place[]; weight?: (p: Place) => number };
+  lang: Lang;
+  sides: SceneSides;
+  islands: readonly PlatformFeature[];
+  /** The marked crossings near the open place, as coordinate lists. */
+  crossings: readonly [number, number][][];
+  /** The card in view's side and the starred sides, in the home marks' palette colours (`colors`: other colours, for tests). */
+  marks: { active: string | null; starred: readonly string[]; colors?: { active: number; starred: number } };
+  /** The card in view's side (null: none) and its palette colour. */
+  laneFocus: { loc: StopLocation | null; ci: number };
+  lanes: ReadonlyMap<string, readonly LaneBranchInput[]>;
+  rideAhead: SceneInputs['rideAhead'];
+  route: RouteMapRenderInput | null;
+  routeFocusVisible: boolean;
 }
 
-/** The marks input: the starred sides in `colors.starred`, the active one in `colors.active` (it wins when starred too). */
-export function sceneMarks(
-  marks: { active: string | null; starred: readonly string[] },
-  colors: { active: number; starred: number },
-): SceneMarks {
-  const byLoc = new Map<string, number>(marks.starred.map(id => [id, colors.starred] as const));
-  if (marks.active) byLoc.set(marks.active, colors.active);
-  return { byLoc, active: marks.active };
-}
-
-/** Whether two marks inputs draw the same: the same sides in the same colours and the same active side. */
-export function sameMarks(a: SceneMarks, b: SceneMarks): boolean {
-  return a.byLoc.size === b.byLoc.size && [...a.byLoc].every(([id, c]) => b.byLoc.get(id) === c) && a.active === b.active;
-}
-
-/** Whether `next` opens another place than `prev` (another set of sides, or none): its islands and crossings go then (contract §19 C5). */
-export function placeChanged(prev: SceneSides, next: SceneSides): boolean {
-  const ids = new Set(prev.locs.map(l => l.id));
-  return next.locs.length !== prev.locs.length || next.locs.some(l => !ids.has(l.id));
+/**
+ * The scene's inputs after a write, for both map hosts (step 3.4i). Each field given replaces its inputs with new objects, so the
+ * memoised builders rebuild what reads them; an input that draws the same keeps its identity, so nothing is rebuilt or redrawn:
+ * - the places: a new catalog and place index on every write, even of the same list (its weight may read data that changed, #272);
+ * - the sides: another place (or none) clears the previous place's islands and crossings with new empty lists (contract §19 C5); a side
+ *   switch keeps them. The lanes stay: the lanes channel draws only the open place's sides, or the card in view's;
+ * - the marks: kept when they draw the same (`sameMarks`);
+ * - the lane focus: kept when it is the same side in the same colour, or none again;
+ * - the route: none shows the focus again (a hide written with no route open does not carry over).
+ */
+export function applySceneWrite(i: SceneInputs, w: Partial<SceneWrite>, counters: PlaceScanCounters): SceneInputs {
+  let s = i;
+  if (w.places !== undefined) s = { ...s, catalog: sceneCatalog(w.places.list, w.places.weight ?? s.catalog.weightOf, counters) };
+  if (w.lang !== undefined) s = { ...s, lang: w.lang };
+  if (w.sides !== undefined) s = { ...s, ...(placeChanged(s.sides, w.sides) ? { islands: [], crossings: [] } : {}), sides: w.sides };
+  if (w.islands !== undefined) s = { ...s, islands: w.islands };
+  if (w.crossings !== undefined) s = { ...s, crossings: w.crossings };
+  if (w.marks !== undefined) {
+    const marks = sceneMarks(w.marks, w.marks.colors ?? { active: MARK_ACTIVE_COLOR, starred: MARK_STARRED_COLOR });
+    if (!sameMarks(marks, s.marks)) s = { ...s, marks };
+  }
+  if (w.laneFocus !== undefined) {
+    const { loc, ci } = w.laneFocus,
+      was = s.laneFocus;
+    if (loc ? loc.id !== was?.loc.id || ci !== was?.ci : was) s = { ...s, laneFocus: loc ? { loc, ci } : null };
+  }
+  if (w.lanes !== undefined) s = { ...s, lanes: w.lanes };
+  if (w.rideAhead !== undefined) s = { ...s, rideAhead: w.rideAhead };
+  if (w.route !== undefined) s = { ...s, route: w.route, ...(w.route ? {} : { routeFocusVisible: true }) };
+  if (w.routeFocusVisible !== undefined && w.routeFocusVisible !== s.routeFocusVisible)
+    s = { ...s, routeFocusVisible: w.routeFocusVisible };
+  return s;
 }
 
 /**

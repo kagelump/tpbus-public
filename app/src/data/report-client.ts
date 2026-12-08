@@ -10,6 +10,7 @@ import {
   type ReportLineHandoff,
   type ReportReceipt,
 } from '../../../shared/report';
+import { timeoutSignal } from '../platform/timeout-signal';
 
 export class ReportSendError extends Error {
   constructor(
@@ -51,7 +52,7 @@ export function createReportClient({ endpoint, token, beforeSend, receiptHandoff
       credentials: 'omit',
       redirect: 'error',
       referrerPolicy: 'no-referrer',
-      signal: AbortSignal.timeout(15_000),
+      signal: timeoutSignal(15_000),
     });
     const result = record(await r.json());
     if (!r.ok || typeof result.reportId !== 'string' || !/^[0-9a-f-]{36}$/i.test(result.reportId)) {
@@ -81,7 +82,7 @@ export function createReportHandoffClient({
       credentials: 'omit',
       redirect: 'error',
       referrerPolicy: 'no-referrer',
-      signal: AbortSignal.timeout(10_000),
+      signal: timeoutSignal(10_000),
     });
     const result = record(await r.json().catch(() => null));
     if (!r.ok || typeof result.lineCode !== 'string' || !receiptLineCodePattern.test(result.lineCode)) {
@@ -106,7 +107,7 @@ export function createInstallationRevokeClient({
       credentials: 'omit',
       redirect: 'error',
       referrerPolicy: 'no-referrer',
-      signal: AbortSignal.timeout(10_000),
+      signal: timeoutSignal(10_000),
     });
     if (r.status !== 204) throw new ReportSendError(r.status);
   };

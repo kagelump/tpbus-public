@@ -61,48 +61,24 @@ import { locationNeedsSend } from '../presentation/location-channel';
 import { absorbedByHiddenFocus, routeStopTap } from '../presentation/tap-policy';
 
 export { nativeSignalHeads, parseRealHead } from '../presentation/signal-channel';
-import type { LaneBranchInput, RouteMapRenderInput } from '../presentation/context-channels';
+import { pillVisit, type RouteMapRenderInput } from '../presentation/context-channels';
 import {
   HIGHLIGHT_PART,
   NO_MARKS,
   NO_SIDES,
   SceneChannelBuilder,
-  placeChanged,
+  applySceneWrite,
   replaceHighlights,
-  sameMarks,
-  sceneCatalog,
-  sceneMarks,
   type SceneInputs,
-  type SceneMarks,
-  type SceneSides,
+  type SceneWrite,
 } from '../presentation/scene-channels';
+import type { MapHost } from '../presentation/map-intent';
 
 import { realNow } from '../perf-clock';
 
 import { effectiveLabelsAvoidBusPaths, onNativeExperimentsChange } from './native-experiments';
 
 export type { RouteMapRenderInput } from '../presentation/context-channels';
-
-/**
- * A write of the scene's context inputs (presentation/scene-channels.ts): the map intent's context fields as the native sink sends them
- * (src/app/map-intent-sink.ts), one field a call. `NativeMapHost.updateScene` applies the fields given, in this order, each with what
- * its legacy setter did.
- */
-export interface NativeSceneWrite {
-  /** The place list, and the weight that orders its labels (kept when not given). */
-  places: { list: readonly Place[]; weight?: (p: Place) => number };
-  lang: Lang;
-  sides: SceneSides;
-  islands: readonly PlatformFeature[];
-  crossings: readonly [number, number][][];
-  marks: SceneMarks;
-  /** The card in view's side (null: none) and its palette colour. */
-  laneFocus: { loc: StopLocation | null; ci: number };
-  lanes: ReadonlyMap<string, readonly LaneBranchInput[]>;
-  rideAhead: SceneInputs['rideAhead'];
-  route: RouteMapRenderInput | null;
-  routeFocusVisible: boolean;
-}
 
 /**
  * Application-facing native host backed directly by ScenePresenter and the platform renderer (TPBusRenderer).
@@ -114,7 +90,7 @@ export interface NativeSceneWrite {
  * presenter wiring, fleet/signal/context builders and native camera intents (`fitRide`, `animateCamera`, framing watches) remain.
  * The cast means TypeScript does not catch a call to a MapAdapter member this host lacks: add no new callers.
  */
-export class NativeMapHost {
+export class NativeMapHost implements MapHost {
   readonly kind = 'native' as const;
   readonly appCamera = new AppCamera(
     f => requestAnimationFrame(f),
@@ -335,7 +311,7 @@ export class NativeMapHost {
   }
 
   async init(_container: string, places: readonly Place[], start: Camera, weightOf?: (p: Place) => number): Promise<this | null> {
-    this.writePlaces({ list: places, weight: weightOf });
+    this.applyWrite({ places: { list: places, weight: weightOf } });
     document.documentElement.classList.add('native-map');
 
     const viewport = measureViewport(this.framingInsets);
@@ -376,8 +352,23 @@ export class NativeMapHost {
           this.onPlaceTap(placeId, locationId);
         },
         onStopChoose: options => this.onStopChoose(options.map(o => ({ lid: o.locationId, pid: o.placeId, x: 0, y: 0, r: 8 }))),
-        onRouteStopTap: (_routeId, direction, occurrence, locationId) => {
-          const tap = routeStopTap(this.channels.route(this.scene)?.loops ?? new Set(), { direction, occurrence, locationId });
+        onRouteStopTap: (_routeId, direction, occurrence, locationId, viaCallout) => {
+          const route = this.channels.route(this.scene);
+          // A pill opens the visit it is drawn for, which for a stop visited twice need not be its marker's (the callout's target, which
+          // the renderer's labels key on): the web map's rule (ui/route-draw.ts `routePills`).
+          if (viaCallout && route) {
+            const selected = this.channels
+              .routeStops(this.scene)
+              .some(
+                s =>
+                  s.locationId === locationId &&
+                  s.routeOccurrence?.direction === direction &&
+                  s.routeOccurrence.occurrence === occurrence &&
+                  !!s.routeOccurrence.isSelected,
+              );
+            occurrence = pillVisit(route, { direction, occurrence, locationId }, selected);
+          }
+          const tap = routeStopTap(route?.loops ?? new Set(), { direction, occurrence, locationId });
           if (tap.kind === 'loop') this.onRouteLoopStopTap(tap.direction, tap.occurrence);
           else this.onRouteStopTap(tap.occurrence, tap.locationId);
         },
@@ -608,48 +599,47 @@ export class NativeMapHost {
   }
 
   /**
-   * The map intent's context fields (src/app/map-intent-sink.ts sends one a call), applied in `NativeSceneWrite`'s order. Each field
-   * replaces its scene inputs and sends the channels its legacy setter sent, rebuilt by the memoised builders
-   * (presentation/scene-channels.ts) only where an input they read changed.
+   * The map intent's context fields (MapIntentStore hands one a call), applied in `SceneWrite`'s order. Each field's inputs come from the
+   * shared `applySceneWrite` (presentation/scene-channels.ts); the host sends the channels that field's legacy setter sent, rebuilt by the
+   * memoised builders only where an input they read changed.
    */
-  updateScene(w: Partial<NativeSceneWrite>): void {
+  updateScene(w: Partial<SceneWrite>): void {
     if (w.places !== undefined) {
-      this.writePlaces(w.places);
+      this.applyWrite({ places: w.places });
       this.syncStops();
     }
     if (w.lang !== undefined) this.writeLang(w.lang);
     if (w.sides !== undefined) this.writeSides(w.sides);
     if (w.islands !== undefined) {
-      this.scene = { ...this.scene, islands: w.islands };
+      this.applyWrite({ islands: w.islands });
       this.syncIslands();
     }
     if (w.crossings !== undefined) {
-      this.scene = { ...this.scene, crossings: w.crossings };
+      this.applyWrite({ crossings: w.crossings });
       this.syncHighlights('crossings');
     }
-    if (w.marks !== undefined && !sameMarks(w.marks, this.scene.marks)) {
-      this.scene = { ...this.scene, marks: w.marks };
-      this.syncStops();
-    }
+    if (w.marks !== undefined && this.applyWrite({ marks: w.marks }).marks !== this.scene.marks) this.syncStops();
     // The lane focus before the lanes (MapIntentStore's home order), and the lanes sent once for both.
-    const focusChanged = w.laneFocus !== undefined && this.writeLaneFocus(w.laneFocus);
-    if (w.lanes !== undefined) this.scene = { ...this.scene, lanes: w.lanes };
+    const focusChanged = w.laneFocus !== undefined && this.applyWrite({ laneFocus: w.laneFocus }).laneFocus !== this.scene.laneFocus;
+    if (w.lanes !== undefined) this.applyWrite({ lanes: w.lanes });
     if (focusChanged || w.lanes !== undefined) this.syncLanes();
     if (w.rideAhead !== undefined) {
-      this.scene = { ...this.scene, rideAhead: w.rideAhead };
+      this.applyWrite({ rideAhead: w.rideAhead });
       this.syncHighlights('rideAhead');
     }
     if (w.route !== undefined) this.writeRoute(w.route);
     if (w.routeFocusVisible !== undefined) this.writeRouteFocusVisible(w.routeFocusVisible);
   }
 
-  setPlaces(places: readonly Place[], weightOf?: (p: Place) => number): void {
-    this.updateScene({ places: { list: places, weight: weightOf } });
+  /** Apply one write to the scene's inputs (the shared `applySceneWrite`); returns the inputs before it. */
+  private applyWrite(w: Partial<SceneWrite>): SceneInputs {
+    const prev = this.scene;
+    this.scene = applySceneWrite(prev, w, this.perfCounters);
+    return prev;
   }
 
-  /** A new catalog (and place index) for every write, even of the same list: its weight may read data that changed (#272). */
-  private writePlaces(places: NativeSceneWrite['places']): void {
-    this.scene = { ...this.scene, catalog: sceneCatalog(places.list, places.weight ?? this.scene.catalog.weightOf, this.perfCounters) };
+  setPlaces(places: readonly Place[], weightOf?: (p: Place) => number): void {
+    this.updateScene({ places: { list: places, weight: weightOf } });
   }
 
   setThemes(themes: ViewThemes): void {
@@ -667,7 +657,7 @@ export class NativeMapHost {
   }
 
   private writeLang(lang: Lang): void {
-    this.scene = { ...this.scene, lang };
+    this.applyWrite({ lang });
     this.signals.lang = lang;
     this.presenter?.updateBasemap({
       theme: this.themes.map,
@@ -745,14 +735,12 @@ export class NativeMapHost {
     this.updateScene({ sides: { locs, selectedId, labels } });
   }
 
-  private writeSides(sides: SceneSides): void {
-    // Another place (or none): the previous place's islands and crossings go in this same transaction (contract §19 C5), not when the
-    // new place's own arrive. A side switch or a language change keeps the place's sides, and its islands and crossings.
-    if (placeChanged(this.scene.sides, sides)) {
-      this.scene = { ...this.scene, islands: [], crossings: [] };
+  private writeSides(sides: SceneWrite['sides']): void {
+    // Another place (or none): `applySceneWrite` clears the previous place's islands and crossings, and they go in this same transaction
+    // (contract §19 C5), not when the new place's own arrive. A side switch or a language change keeps the place's sides, and its
+    // islands and crossings.
+    if (this.applyWrite({ sides }).crossings !== this.scene.crossings)
       this.highlights = replaceHighlights(this.highlights, HIGHLIGHT_PART.crossings, []);
-    }
-    this.scene = { ...this.scene, sides };
     this.syncStops();
     // Lanes and boarding-side pills belong to the selected place's locations (GL draws lanes from its last locations too): clearing the
     // locations clears them (re-shoot: stale lanes on the home map).
@@ -768,14 +756,6 @@ export class NativeMapHost {
   /** The free map's carousel card in view (no place open): its side's lanes and marching chevrons, as a selected side in palette colour `ci`. */
   setLaneFocus(loc: StopLocation | null, ci = 0): void {
     this.updateScene({ laneFocus: { loc, ci } });
-  }
-
-  /** Sets the lane focus; false when it is the one already set (nothing to send). */
-  private writeLaneFocus({ loc, ci }: NativeSceneWrite['laneFocus']): boolean {
-    const was = this.scene.laneFocus;
-    if (loc?.id === was?.loc.id && ci === (was?.ci ?? 0)) return false;
-    this.scene = { ...this.scene, laneFocus: loc ? { loc, ci } : null };
-    return true;
   }
 
   /** Each boarding side's lanes and the selected side's bay (the `lanes` channel). */
@@ -812,8 +792,8 @@ export class NativeMapHost {
   }
 
   private writeRoute(input: RouteMapRenderInput | null): void {
-    // No route: the focus shows again, as MapAdapter's clearRouteOverlay.
-    this.scene = { ...this.scene, route: input, ...(input ? {} : { routeFocusVisible: true }) };
+    // No route: the focus shows again (`applySceneWrite`), as on the web map.
+    this.applyWrite({ route: input });
     const routes = this.channels.routes(this.scene);
     this.presenter?.updateContextPart(
       {
@@ -827,8 +807,7 @@ export class NativeMapHost {
   }
 
   private writeRouteFocusVisible(visible: boolean): void {
-    if (this.scene.routeFocusVisible === visible) return;
-    this.scene = { ...this.scene, routeFocusVisible: visible };
+    if (this.applyWrite({ routeFocusVisible: visible }).routeFocusVisible === visible) return;
     const stops = this.channels.route(this.scene)?.stops ?? [];
     if (!stops.some(s => s.routeOccurrence?.isContext || s.routeOccurrence?.isSelected)) return; // nothing to hide or show
     this.syncStops();
@@ -955,7 +934,7 @@ export class NativeMapHost {
    * (iOS: StopSplit's active layer, every zoom from 11, named first). Ignored while a stop or route is open.
    */
   setStopMarks(marks: { active: string | null; starred: readonly string[] }, colors: { active: number; starred: number }): void {
-    this.updateScene({ marks: sceneMarks(marks, colors) });
+    this.updateScene({ marks: { ...marks, colors } });
   }
 
   /** The place stops and the route's visible stops (the `placeStops` and `routeStops` channels). */

@@ -48,7 +48,8 @@ export interface ScenePresenterCallbacks {
   onStatus?: (status: RendererStatus) => void;
   onStopTap?: (placeId: Id, locationId: Id) => void;
   onStopChoose?: (options: readonly { placeId: Id; locationId: Id; screenDistancePt: number }[]) => void;
-  onRouteStopTap?: (routeId: Id, direction: Direction, occurrence: number, locationId: Id) => void;
+  /** A route stop tapped: its marker, or (`viaCallout`) a callout whose target it is, which the host may resolve to another visit. */
+  onRouteStopTap?: (routeId: Id, direction: Direction, occurrence: number, locationId: Id, viaCallout?: boolean) => void;
   onVehicleTap?: (vehicleId: VehicleKey) => void;
   onSignalTap?: (signalId: Id) => void;
   onEmptyMapTap?: (coordinate: readonly [number, number]) => void;
@@ -575,7 +576,7 @@ export class ScenePresenter {
       const target = this.scene.context.callouts?.find(c => c.id === top.id)?.target;
       if (target?.kind === 'stop') this.callbacks.onStopTap?.(target.placeId, target.locationId);
       else if (target?.kind === 'routeStop')
-        this.callbacks.onRouteStopTap?.(target.routeId, target.direction, target.occurrence, target.locationId);
+        this.callbacks.onRouteStopTap?.(target.routeId, target.direction, target.occurrence, target.locationId, true);
       return;
     }
     if (top.kind === 'routeStop') {

@@ -4,14 +4,12 @@ import {
   NO_MARKS,
   NO_SIDES,
   SceneChannelBuilder,
+  applySceneWrite,
   memoLast,
-  placeChanged,
   replaceHighlights,
-  sameMarks,
-  sceneCatalog,
-  sceneMarks,
   type SceneInputs,
 } from '../src/presentation/scene-channels';
+import { placeChanged, sameMarks, sceneCatalog, sceneMarks } from '../src/presentation/scene-input-rules';
 import {
   callouts,
   crossingHighlights,
@@ -218,6 +216,67 @@ describe('the catalog and the marks', () => {
     expect(placeChanged(s(['a', 'b']), s(['a']))).toBe(true);
     expect(placeChanged(s(['a', 'b']), s(['c', 'd']))).toBe(true);
     expect(placeChanged(NO_SIDES, NO_SIDES)).toBe(false);
+  });
+});
+
+describe('applySceneWrite (both map hosts)', () => {
+  const sides = (ids: string[], selectedId: string | null = ids[0] ?? null) => ({ locs: ids.map(l => loc(l)), selectedId, labels: [] });
+  const island = { coords: strip, locs: ['a'], closed: false } as never;
+
+  it('clears the islands and crossings when another place opens, or none, and keeps them on a side switch; the lanes stay', () => {
+    const c = counters(),
+      lanes = new Map([['a', lane(121.5)]]);
+    const open = applySceneWrite(inputs(c), { sides: sides(['a', 'b']), islands: [island], crossings: [strip], lanes }, c);
+    expect([open.islands, open.crossings]).toEqual([[island], [strip]]);
+    const switched = applySceneWrite(open, { sides: sides(['a', 'b'], 'b') }, c);
+    expect(switched.islands).toBe(open.islands);
+    expect(switched.crossings).toBe(open.crossings);
+    const other = applySceneWrite(open, { sides: sides(['c']) }, c);
+    expect([other.islands, other.crossings]).toEqual([[], []]);
+    const closed = applySceneWrite(open, { sides: NO_SIDES }, c);
+    expect([closed.islands, closed.crossings]).toEqual([[], []]);
+    expect(closed.lanes).toBe(lanes); // the lanes channel draws only open sides or the card in view's
+    expect(new SceneChannelBuilder(c).lanes(closed)).toEqual([]);
+  });
+
+  it('keeps the marks while they draw the same, in the home marks colours', () => {
+    const c = counters();
+    const a = applySceneWrite(inputs(c), { marks: { active: 'a', starred: ['c'] } }, c);
+    expect([...a.marks.byLoc]).toEqual([
+      ['c', 2],
+      ['a', 1],
+    ]);
+    expect(applySceneWrite(a, { marks: { active: 'a', starred: ['c'] } }, c).marks).toBe(a.marks);
+    expect(applySceneWrite(a, { marks: { active: 'a', starred: ['c'], colors: { active: 3, starred: 4 } } }, c).marks.byLoc.get('a')).toBe(
+      3,
+    );
+  });
+
+  it('keeps the lane focus while it is the same side in the same colour, or none again', () => {
+    const c = counters(),
+      none = inputs(c);
+    expect(applySceneWrite(none, { laneFocus: { loc: null, ci: 1 } }, c)).toBe(none);
+    const f = applySceneWrite(none, { laneFocus: { loc: loc('a'), ci: 1 } }, c);
+    expect(f.laneFocus).toEqual({ loc: loc('a'), ci: 1 });
+    expect(applySceneWrite(f, { laneFocus: { loc: loc('a'), ci: 1 } }, c).laneFocus).toBe(f.laneFocus);
+    expect(applySceneWrite(f, { laneFocus: { loc: loc('a'), ci: 2 } }, c).laneFocus).toEqual({ loc: loc('a'), ci: 2 });
+    expect(applySceneWrite(f, { laneFocus: { loc: null, ci: 1 } }, c).laneFocus).toBeNull();
+  });
+
+  it('makes a new catalog for every places write, keeping the weight when none is given', () => {
+    const c = counters(),
+      i = inputs(c);
+    const next = applySceneWrite(i, { places: { list: places } }, c);
+    expect(next.catalog).not.toBe(i.catalog);
+    expect(next.catalog.weightOf).toBe(i.catalog.weightOf);
+  });
+
+  it('shows the focus again when the route closes', () => {
+    const c = counters();
+    const hidden = applySceneWrite(inputs(c), { routeFocusVisible: false }, c);
+    expect(hidden.routeFocusVisible).toBe(false);
+    expect(applySceneWrite(hidden, { routeFocusVisible: false }, c)).toBe(hidden);
+    expect(applySceneWrite(hidden, { route: null }, c).routeFocusVisible).toBe(true);
   });
 });
 
