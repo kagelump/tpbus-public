@@ -31,9 +31,12 @@ try {
     page.evaluate(async () => {
       const v = window.__tpbus.view;
       await v.whenBaseShown(15000);
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); // a drawn frame: whenIdle returns at once while still
       await v.whenIdle(8000);
     });
   await settle();
+  // the GL JS map's layers are up
+  await page.waitForFunction(() => window.__tpbus.diagnostics.scenePaint() !== null, null, { timeout: 15000 });
 
   /** Runs `action` and records, on every drawn frame, each scene-driven value as drawn next to the channel value the app set. GL-specific:
    *  the drawn values are GL JS's paint (`view.gl` is the raw GL JS map), the channels the GL JS map's (`diagnostics.scenePaint()`). */
@@ -54,7 +57,7 @@ try {
           const bStops = m.getPaintProperty(buildingLayer, 'fill-extrusion-opacity'); // ['interpolate', ['linear'], G, 0, o0, 1, o1]
           const label = labelLayers.find(id => m.getLayer(id) && m.getLayoutProperty(id, 'visibility') !== 'none');
           const on = () => {
-            const p = paint(),
+            const p = paint() ?? { stylized: NaN, labels: NaN, markers: NaN }, // NaN: not set (a style rebuild), skipped as the sentinel is
               st = p.stylized;
             out.push({
               ms: Math.round(performance.now() - t0),

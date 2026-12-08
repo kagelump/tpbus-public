@@ -70,7 +70,9 @@ try {
       ([lon, lat, z]) => {
         const t = window.__tpbus;
         t.view.jumpTo({ center: [lon, lat], zoom: z, pitch: 0, bearing: 0 });
-        return t.diagnostics.signalFeatures().filter(f => f.k === 'h' && f.id === 'd:SHJRJ10').length;
+        const heads = t.diagnostics.signalFeatures();
+        if (!heads) throw new Error('diagnostics.signalFeatures() is null: no signal layer whose heads it can read');
+        return heads.filter(f => f.k === 'h' && f.id === 'd:SHJRJ10').length;
       },
       [...SH, zoom],
     );

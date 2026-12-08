@@ -48,7 +48,10 @@ try {
       const at = await page.evaluate(p => {
         const v = window.__tpbus.view;
         v.jumpTo({ center: [(p.a.lon + p.b.lon) / 2, (p.a.lat + p.b.lat) / 2], zoom: 17, pitch: 0, bearing: 0 });
-        return v.whenIdle(10000).then(() => v.project(v.camera().center));
+        // a frame drawn at the new camera first: right after a jump the map may still report itself loaded and still
+        return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+          .then(() => v.whenIdle(10000))
+          .then(() => v.project(v.camera().center));
       }, pair);
       await page.waitForTimeout(700);
       await page.mouse.click(at.x, at.y);
