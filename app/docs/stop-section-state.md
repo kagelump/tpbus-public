@@ -26,12 +26,12 @@ Written only inside the section, or written outside it only through calls the mo
 | State | What it is | Writes outside the section today | To do before the move |
 | --- | --- | --- | --- |
 | `place`, `selLoc` | The open stop and its selected boarding side | none (`closePlaceNow` and `closePlace` clear them; `applyStopFrame`, `selectLocation` set them). Read in ~15 other places (language, favourites, zero-state sheet, boot's index refresh, ◎, the floating buttons, the route sheet's context stop, the debug hook) | Export `currentStop(): { place, selLoc } \| null` and keep every write behind `selectPlace` / `selectLocation` / `closePlace` |
-| `result`, `lastError` | The open stop's last arrivals and its last poll error | none | Moves as is; readers outside (the debug hook, the ◎ cycle's `stopState`) take a getter |
-| `poller`, `pollerPlaceId` | The stop's ETA poller (`startStopPoller`) and the place it polls for | none; `connectionChanged` in the route range calls `poller?.retryNow()` on reconnect | Export `retryStopPoll()` |
-| `stopRefresh`, `stopUnchanged` | The ↻ button's phase / backoff and "nothing changed" state | none | Moves as is |
+| `result`, `lastError` | The open stop's last arrivals and its last poll error | none | **Moved (step 4.8)** to `features/stop/arrivals.ts`'s `StopArrivalsController` (`stopArrivals.result`, `.lastError`); readers outside (the debug hook, the ◎ cycle's `stopState`) read its getters |
+| `poller`, `pollerPlaceId` | The stop's ETA poller (`startStopPoller`) and the place it polls for | `connectionChanged` (now `src/app/connectivity.ts`) calls `stopArrivals.retryNow()` on reconnect | **Moved (step 4.8)**: `stopArrivals.start(place)`, `stop()`, `clear()`, `release()`, `setPaused`, `manualRefresh` (↻), `retryNow` |
+| `stopRefresh`, `stopUnchanged` | The ↻ button's phase / backoff and "nothing changed" state | none | **Moved (step 4.8)**: `stopArrivals.refresh`, `.unchanged` |
 | `pendingStopFocus`, `pendingStopScroll` | Back's saved card focus and card scroll, applied once arrivals render (#52) | none | Moves as is |
 | `pendingClose` | The 300 ms close-to-map in flight (`closePlace` → `finish`) | none; read by `sheetLeaving()` (favourites/zero-state) and `flushPendingClose()` callers in search, menus and ride | Export `closing()` and `flushPendingClose()` |
-| `departures` | Inferred recently departed buses at the open stop (#39), reset per place | none | Moves as is |
+| `departures` | Inferred recently departed buses at the open stop (#39), reset per place | none | **Moved (step 4.8)**: `stopArrivals.departures` |
 | `sheetSlide`, `lastHandleExtra` | The stop sheet's slide between sides and the handle's last extra height | none (`lastHandleExtra` is declared beside the resize handler; the safe top it reads is `layoutModel.safeTopPx`, shell/layout since step 1.7a) | Moves as is |
 | `router.settle()` (was `applyPending`, `pendingIndex`) | A refreshed index waiting until no stop is open (ids must not change under the sheet) | Held by `StaticCatalog.latest` and adopted by the gate in `src/app/catalog-adoption.ts` (step 4.4); `closePlace*` and the destinations call `router.settle()` | Owned by the catalog and the router, not the stop view: the stop view only says it closed |
 

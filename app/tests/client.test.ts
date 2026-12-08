@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ARRIVALS_TIMEOUT_MS, DataClient, DataWorkerRestartedError, DataWorkerTimeoutError } from '../src/data/client';
 import { Poller } from '../src/data/poller';
 import type { ArrivalsResult, StaticIndex } from '../src/core/types';
+import { VirtualClock } from '../src/sim';
 
 class FakeWorker {
   static last: FakeWorker;
@@ -258,5 +259,23 @@ describe('DataClient', () => {
       const c = new DataClient(new FakeWorker());
       expect(() => c.restart('x')).toThrow(/cannot be restarted/);
     });
+  });
+
+  it('runs on the ports it is given: the call timeout and the worker-lost report on its scheduler, the seed URL, the problem date', async () => {
+    const clock = new VirtualClock(Date.UTC(2026, 10, 20));
+    const lost: string[] = [];
+    const w = new FakeWorker();
+    const c = new DataClient(w, { clock, scheduler: clock, seedUrl: () => 'http://kernel.test/seed-static.json.gz' });
+    c.onWorkerLost = reason => void lost.push(reason);
+    void c.init(true);
+    expect(w.posted[0]).toMatchObject({ op: 'init', fixture: true, seedUrl: 'http://kernel.test/seed-static.json.gz' });
+    const p = c.arrivals(['tpe:L1']);
+    vi.advanceTimersByTime(2 * ARRIVALS_TIMEOUT_MS); // the device's timers are not the client's
+    await flush();
+    clock.advance(ARRIVALS_TIMEOUT_MS);
+    await expect(p).rejects.toBeInstanceOf(DataWorkerTimeoutError);
+    expect(lost).toEqual(['arrivals timed out']); // reported on a later timer, after the rejection
+    w.reply({ event: 'refresh-failed', reason: 'x' });
+    expect(c.refreshProblem).toEqual({ kind: 'failed', at: Date.UTC(2026, 10, 20) + ARRIVALS_TIMEOUT_MS });
   });
 });

@@ -35,7 +35,8 @@ export class TaipeiProvider implements TransitProvider {
   private readonly tpeHistory = new TaipeiEtaSnapshots();
   /** Never downloads when the feeds have no New Taipei source: no poll asks it then. */
   private readonly ntpcGate: EtaGate<NtpcEtaSnapshot>;
-  constructor(feeds: TransitFeeds = liveFeeds()) {
+  /** `now`: the gates' clock (reuse window and backoff), the device's by default; DataCore gives its own. */
+  constructor(feeds: TransitFeeds = liveFeeds(), o: { now?: () => number } = {}) {
     const tpe = feeds.get('tpe');
     if (!tpe) throw new Error('TaipeiProvider: the feeds have no Taipei source');
     // Sample, synthetic or replayed feeds are never presented as live: the results carry the registry's `simulated`.
@@ -45,14 +46,14 @@ export class TaipeiProvider implements TransitProvider {
     this.tpeGate = new EtaGate(async () => {
       const { body, receivedAt } = await tpe.eta.fetch();
       return this.tpeGuard.accept(body, receivedAt);
-    });
+    }, o);
     this.ntpcGate = new EtaGate(async () => {
       if (!this.ntpc) throw new Error('New Taipei ETA: no feed');
       const { body, receivedAt } = await this.ntpc.eta.fetch();
       const snapshot = this.ntpcSnapshots.ingest(body as Feed<RawEta>, receivedAt);
       if (!snapshot) throw new Error('New Taipei ETA: invalid, out-of-order or empty snapshot');
       return snapshot;
-    });
+    }, o);
   }
   /** Taipei is required. New Taipei is additive: if it is unavailable the Taipei index still loads, and `sources` says what is inside. */
   async loadStatic(signal?: AbortSignal): Promise<StaticIndex> {

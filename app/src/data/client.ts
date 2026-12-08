@@ -1,7 +1,8 @@
 import type { StaticIndex, ArrivalsResult, ArrivalScope } from '../core/types';
 import { tlog, perfOn } from '../perf';
 import { asset } from './asset';
-import type { DataWorkerPort, WorkerHost } from '../ports';
+import type { Clock, DataWorkerPort, Scheduler, WorkerHost } from '../ports';
+import { liveClock, liveScheduler } from '../platform/clock';
 import type { PackRef } from '../core/packs';
 type Pending = { res: (v: any) => void; rej: (e: Error) => void };
 /**
@@ -88,6 +89,20 @@ export function deferredWorkerHost(host: Promise<WorkerHost>): WorkerHost {
 type InitReply = { index: StaticIndex; source: string; packs?: PackRef[] };
 /** A refreshed index's handler; `packs` is absent when a browser flow stands in for a refresh. */
 type IndexHandler = (i: StaticIndex, source: string, packs?: PackRef[]) => void;
+/** The time, timers and seed URL a client runs on: the page's by default, a VirtualClock's in the L3 kernel (step 4.8). */
+export interface DataClientPorts {
+  /** Dates a refresh problem. */
+  clock: Clock;
+  /** A call's timeout and the worker-lost report after it. */
+  scheduler: Pick<Scheduler, 'after'>;
+  /** The bundled seed's URL (the fixture files sit next to it), read at each init. */
+  seedUrl(): string;
+}
+const LIVE_CLIENT_PORTS: DataClientPorts = {
+  clock: liveClock,
+  scheduler: liveScheduler,
+  seedUrl: () => new URL(asset('/seed-static.json.gz'), location.href).href,
+};
 /** Main-thread proxy to the data worker. */
 export class DataClient {
   private n = 0;
@@ -136,8 +151,10 @@ export class DataClient {
   /** A restarted worker's init: calls wait for it, so none reaches a core without an index. */
   private reinit: Promise<unknown> | null = null;
 
-  /** A host (default: the live worker) can be restarted; a bare port (a test's) cannot. */
-  constructor(worker: DataWorkerPort | WorkerHost = liveWorkerHost) {
+  private readonly ports: DataClientPorts;
+  /** A host (default: the live worker) can be restarted; a bare port (a test's) cannot. `ports` default to the page's. */
+  constructor(worker: DataWorkerPort | WorkerHost = liveWorkerHost, ports: Partial<DataClientPorts> = {}) {
+    this.ports = { ...LIVE_CLIENT_PORTS, ...ports };
     this.host = 'start' in worker && typeof worker.start === 'function' ? worker : null;
     this.w = this.host ? this.host.start() : (worker as DataWorkerPort);
     this.attach(this.w);
@@ -156,7 +173,8 @@ export class DataClient {
         console.info(m.line);
         return;
       }
-      if (typeof m.sentAt === 'number') tlog(`ipc worker->main ${m.event ?? 'reply'}`, undefined, { delayMs: Date.now() - m.sentAt });
+      if (typeof m.sentAt === 'number')
+        tlog(`ipc worker->main ${m.event ?? 'reply'}`, undefined, { delayMs: this.ports.clock.now() - m.sentAt });
       if (m.event === 'index') {
         if (this.refreshProblem) {
           this.refreshProblem = null;
@@ -170,7 +188,7 @@ export class DataClient {
         console.warn(`[tpbus] stop data ${m.event}: ${m.reason} (the worker will try again)`); // the app keeps the index it has
         const kind = m.event === 'refresh-failed' ? 'failed' : 'rejected';
         if (this.refreshProblem?.kind === kind) return;
-        this.refreshProblem = { kind, at: Date.now() };
+        this.refreshProblem = { kind, at: this.ports.clock.now() };
         this.onRefreshProblem();
         return;
       }
@@ -222,27 +240,27 @@ export class DataClient {
   private post<T>(msg: { op: string; [k: string]: unknown }, timeoutMs?: number): Promise<T> {
     const id = ++this.n;
     return new Promise((res, rej) => {
-      let timer: ReturnType<typeof setTimeout> | undefined;
+      let cancel: (() => void) | undefined;
       const settle =
         <A>(f: (a: A) => void) =>
         (a: A) => {
-          clearTimeout(timer);
+          cancel?.();
           f(a);
         };
       this.pending.set(id, { res: settle(res), rej: settle(rej) });
       if (timeoutMs !== undefined)
-        timer = setTimeout(() => {
+        cancel = this.ports.scheduler.after(timeoutMs, () => {
           if (!this.pending.delete(id)) return;
           rej(new DataWorkerTimeoutError(msg.op, timeoutMs)); // a late reply finds no pending entry and is dropped
           // A live worker answers within its transports' timeouts: this one is stuck or dead. On a later task, so a restart whose re-init
           // this was has finished settling first.
-          setTimeout(() => this.onWorkerLost(`${msg.op} timed out`), 0);
-        }, timeoutMs);
+          this.ports.scheduler.after(0, () => this.onWorkerLost(`${msg.op} timed out`));
+        });
       this.w.postMessage({ id, ...msg });
     });
   }
   init(fixture: boolean | 'long') {
-    const msg = { op: 'init', fixture, perf: perfOn(), seedUrl: new URL(asset('/seed-static.json.gz'), location.href).href } as const;
+    const msg = { op: 'init', fixture, perf: perfOn(), seedUrl: this.ports.seedUrl() } as const;
     return this.call<InitReply>(msg).then(r => {
       this.lastInit = msg;
       return r;

@@ -97,8 +97,8 @@ export class DataCore {
   private baselineTimer: Cancel | undefined;
 
   constructor(private readonly deps: DataCoreDeps) {
-    this.provider = new TaipeiProvider(deps.feeds ?? liveFeeds());
-    this.gate = new EtaGate<unknown>(() => this.provider.fetchFeed());
+    this.provider = new TaipeiProvider(deps.feeds ?? liveFeeds(), { now: () => deps.clock.now() });
+    this.gate = new EtaGate<unknown>(() => this.provider.fetchFeed(), { now: () => this.deps.clock.now() });
     this.packs = new StaticPacks({
       clock: deps.clock,
       kv: deps.kv,
@@ -137,7 +137,7 @@ export class DataCore {
     }
     if (m.fixture) {
       this.provider = new FixtureProvider((this.deps.fixtureFeeds ?? fixtureFeeds)(m.seedUrl)); // the sample feeds next to the seed
-      this.gate = new EtaGate<unknown>(() => this.provider.fetchFeed());
+      this.gate = new EtaGate<unknown>(() => this.provider.fetchFeed(), { now: () => this.deps.clock.now() });
       const index = await this.provider.loadStatic();
       this.index = index;
       return { index, source: 'fixture', packs: [] };
