@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { busMode, dotInterval, DOT_MAX_MS, DOT_MIN_MS, DOT_STEP_PX, metersPerPixel, type BusBands } from '../src/ui/bus-bands';
+import { busMode, dotInterval, DOT_MAX_MS, DOT_MIN_MS, DOT_STEP_PX, metersPerPixel, type BusBands } from '../src/backends/gl-js/bus-bands';
 
 // The hand-over between the canvas overlay and the map layers: the renderer must change in the same frame the
 // camera crosses a band (or `?nooverlay` is set), so a screen-space dot can never be left on screen by a band that no longer owns it.
@@ -74,7 +74,7 @@ describe('far-zoom refresh interval', () => {
 
 describe('3D buses', () => {
   it('draws boxes from the solid zoom, which the stop view opens above', async () => {
-    const { busSolid, BUS_SOLID_ZOOM } = await import('../src/ui/bus-bands');
+    const { busSolid, BUS_SOLID_ZOOM } = await import('../src/backends/gl-js/bus-bands');
     expect(busSolid(BUS_SOLID_ZOOM - 0.01)).toBe(false);
     expect(busSolid(BUS_SOLID_ZOOM)).toBe(true);
     expect(busSolid(16.75)).toBe(true);

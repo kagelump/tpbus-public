@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { onStyleRebuilt, styleWritable } from '../src/ui/map-rebuild';
+import { onStyleRebuilt, styleWritable } from '../src/backends/gl-js/map-rebuild';
 
 /** Just enough of a MapLibre map: `style` (null while the context is lost) and its events. */
 function fakeMap() {

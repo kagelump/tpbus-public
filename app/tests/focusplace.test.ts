@@ -10,7 +10,7 @@ import {
   type Placement,
 } from '../src/core/focusplace';
 import { dropNamedStops, placeStopLabels, segHitsRect, type Cand, type Rect } from '../src/core/stoplabels';
-import { RouteFocus } from '../src/ui/route-focus';
+import { RouteFocus } from '../src/backends/gl-js/route-focus';
 
 const band: Rect = { x0: 0, y0: 0, x1: 400, y1: 400 };
 const pill = (x: number, y: number, key = 'selected:a') => ({ key, x, y, dotHalf: 12, gap: 4, size: { w: 120, h: 26 } });

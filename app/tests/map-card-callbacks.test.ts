@@ -4,7 +4,7 @@
 // reaching zero (onExpire: the owner re-picks the light and re-renders, or closes the card).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MapCard } from '../src/ui/map-card';
-import type { PickedLight } from '../src/ui/signal-layer';
+import type { PickedLight } from '../src/backends/gl-js/signal-layer';
 import type { LightDetail } from '../src/core/signals/detail';
 
 const det = (o: Partial<LightDetail> = {}): LightDetail => ({

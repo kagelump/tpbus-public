@@ -2,12 +2,12 @@
 // what MapAdapter writes to its GL JS sources, layers and DOM pills. The policy (which lanes, the bay, which side an island serves, which
 // sides get a pill, which stops are highlighted) is the channels'; this file only turns them into GeoJSON features, feature-state
 // contexts and pill inputs, so the web map and the native host draw the same context.
-import { cumLen } from '../core/geo';
-import { palOf } from '../core/theme';
-import type { StopLocation } from '../core/types';
-import type { LaneBranchInput } from '../presentation/context-channels';
-import type { SceneSides } from '../presentation/scene-channels';
-import type { MapCallout, SemanticHighlight, StopPresentation } from '../renderer-api';
+import { cumLen } from '../../core/geo';
+import { palOf } from '../../core/theme';
+import type { StopLocation } from '../../core/types';
+import type { LaneBranchInput } from '../../presentation/context-channels';
+import type { SceneSides } from '../../presentation/scene-channels';
+import type { MapCallout, SemanticHighlight, StopPresentation } from '../../renderer-api';
 
 type Point = [number, number];
 const pts = (ps: readonly (readonly [number, number])[]): Point[] => ps.map(p => [p[0], p[1]]);
@@ -92,7 +92,7 @@ export function crossingFeatures(crossings: readonly SemanticHighlight[]): GeoJS
   };
 }
 
-/** A boarding side's destination pill (ui/labels.ts): its side, where it stands, its text and palette colour. */
+/** A boarding side's destination pill (backends/gl-js/labels.ts): its side, where it stands, its text and palette colour. */
 export interface SidePill {
   lid: string;
   lon: number;
@@ -121,7 +121,7 @@ export function sidePills(callouts: readonly MapCallout[]): SidePill[] {
 }
 
 /**
- * The stop layer's dot contexts (ui/stop-layer.ts `StopContext`). The open place's sides, exactly as written (`sides`), whatever the
+ * The stop layer's dot contexts (backends/gl-js/stop-layer.ts `StopContext`). The open place's sides, exactly as written (`sides`), whatever the
  * place list holds: the selected side 6 (its callout draws it) and the others 5, each in its side's colour, only while one of them is
  * selected. With no place open, the place stops channel's home marks: the starred sides 7 and the card in view's side 8 (it glows), in
  * their palette colours (the channel leaves the marks out while a place is open).
@@ -176,7 +176,7 @@ export function samePlaceStopStates(a: PlaceStopStates, b: PlaceStopStates): boo
 }
 
 /**
- * Each side's direction of travel, for its pill to prefer the kerb side (ui/labels.ts): two points along its first departure, else
+ * Each side's direction of travel, for its pill to prefer the kerb side (backends/gl-js/labels.ts): two points along its first departure, else
  * along its first approach reversed. From the lanes as loaded, not as cut for drawing.
  */
 export function laneHeadings(

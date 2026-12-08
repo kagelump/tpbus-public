@@ -45,7 +45,7 @@ export interface FleetPoller {
   stop(): void;
 }
 
-/** The map's bus layer (ui/bus-layer, by shape): it draws one View at a time. */
+/** The map's bus layer (backends/gl-js/bus-layer, by shape): it draws one View at a time. */
 export interface FleetLayer {
   attach(view: FleetView, scope: FleetScope): void;
   detach(): void;

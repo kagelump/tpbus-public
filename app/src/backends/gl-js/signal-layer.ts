@@ -1,7 +1,7 @@
-import { projectTapPosition, type AppMap } from './map-api';
+import { projectTapPosition, type AppMap } from '../../ui/map-api';
 import type * as maplibregl from 'maplibre-gl';
-import type { Lang } from '../core/i18n';
-import { perfFlag } from '../perf';
+import type { Lang } from '../../core/i18n';
+import { perfFlag } from '../../perf';
 import {
   clockBoundS,
   beyondCalendar,
@@ -9,12 +9,12 @@ import {
   type LightState,
   type SignalIntersection,
   type SignalStateBundle,
-} from '../core/signals/state';
-import { staticFeatures, siteName, metresToPx, ARM_M, CODE, type PinFeature } from '../core/signals/display';
-import { lightDetail, type LightDetail } from '../core/signals/detail';
-import { STATE_KEY } from '../core/theme';
+} from '../../core/signals/state';
+import { staticFeatures, siteName, metresToPx, ARM_M, CODE, type PinFeature } from '../../core/signals/display';
+import { lightDetail, type LightDetail } from '../../core/signals/detail';
+import { STATE_KEY } from '../../core/theme';
 import { styleWritable } from './map-rebuild';
-import { angDiff, type DirBundle, type DirController } from '../core/signals/direction';
+import { angDiff, type DirBundle, type DirController } from '../../core/signals/direction';
 import {
   controllerView,
   dirCovers,
@@ -30,12 +30,12 @@ import {
   type JunctionView,
   type RideCountdown,
   type RouteUse,
-} from '../core/signals/heads';
+} from '../../core/signals/heads';
 import { countdownKey, drawHeadImage } from './signal-heads-draw';
-import type { LocalFrame, RouteAnchor } from '../core/route-anchor';
-import type { AppCamera } from '../presentation/app-camera';
-import { signalFeatures, signalGate } from '../presentation/signal-channel';
-import { TOKENS } from '../presentation/tokens';
+import type { LocalFrame, RouteAnchor } from '../../core/route-anchor';
+import type { AppCamera } from '../../presentation/app-camera';
+import { signalFeatures, signalGate } from '../../presentation/signal-channel';
+import { TOKENS } from '../../presentation/tokens';
 
 const EMPTY = { type: 'FeatureCollection', features: [] } as GeoJSON.FeatureCollection;
 type DirLive = { features: DirFeature[]; sig: string; heads: boolean };
@@ -349,7 +349,7 @@ export class SignalLayer {
     m.setLayoutProperty('sig-live', 'visibility', this.enabled ? 'visible' : 'none');
   }
   /**
-   * MapLibre rebuilt its style (ui/map-rebuild.ts): the layers and their data are as they were when it was lost. Writes the layers for the current mode (it may have changed meanwhile), the static pins, and the live heads afresh.
+   * MapLibre rebuilt its style (backends/gl-js/map-rebuild.ts): the layers and their data are as they were when it was lost. Writes the layers for the current mode (it may have changed meanwhile), the static pins, and the live heads afresh.
    */
   restoreMapState() {
     if (!this.ready) return;

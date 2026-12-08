@@ -5,7 +5,7 @@
 Low-power follow now uses the [Smart Follow camera and animation policy](smart-follow-design.md), with a flat map and an 8 Hz overlay animation cap between scene transitions. The original prototype and measurements below describe the earlier 15 Hz chase camera.
 
 Status: implemented 2026-11-28. Extends [bus-follow-view-design.md](bus-follow-view-design.md). Code: `core/ride-power.ts` (the profile,
-pure and tested), `ui/bus-layer.ts` (flat buses, idle sleep), `ui/map-adapter.ts` `setRideProfile` (map side), `ui/signal-layer.ts`
+pure and tested), `backends/gl-js/bus-layer.ts` (flat buses, idle sleep), `backends/gl-js/map-adapter.ts` `setRideProfile` (map side), `backends/gl-js/signal-layer.ts`
 (countdowns on the overlay), `features/follow/controller.ts` `applyRideProfile`.
 
 ## Current controls and rendering
@@ -85,9 +85,9 @@ itself is no longer a tap target in this mode; its head still is.
 `FollowController.stop` calls `applyRideProfile(null)`: `building-3d` visible and the flat layer back to its zoom range, POI labels, tile LOD defaults,
 the device pixel ratio, the blinking pulse, the `sig-cd` layer, the 3D bus path and the stock settle time.
 
-**Context loss.** The map side lives in `ui/ride-map-profile.ts`, which keeps the wanted profile apart from what the map holds, and reads
+**Context loss.** The map side lives in `backends/gl-js/ride-map-profile.ts`, which keeps the wanted profile apart from what the map holds, and reads
 the values to put back from the stylesheet once, never from the live map. That matters because MapLibre rebuilds a lost style from a
-snapshot that keeps runtime layout, paint and zoom-range changes (`ui/map-rebuild.ts`): read back mid-ride, the flat layer's "original"
+snapshot that keeps runtime layout, paint and zoom-range changes (`backends/gl-js/map-rebuild.ts`): read back mid-ride, the flat layer's "original"
 maxzoom would be the low-power 24. After any rebuild the wanted state is written in full, so a ride that ended (or started) while the
 style was gone comes back right.
 

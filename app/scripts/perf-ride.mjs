@@ -387,7 +387,7 @@ async function oneRun(run, outDir, url, tag) {
       ext = gl?.getExtension('WEBGL_debug_renderer_info');
     return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : null;
   });
-  // the ride steps at 30 fps on a touch screen and 60 with a mouse (src/ui/bus-layer.ts RIDE_MS): the emulated phone must be the former
+  // the ride steps at 30 fps on a touch screen and 60 with a mouse (src/backends/gl-js/bus-layer.ts RIDE_MS): the emulated phone must be the former
   const coarse = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: +o.cpu });
 

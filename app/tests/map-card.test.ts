@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { renderSignalCardHtml, renderChooserHtml, axisName, cardSignature, MapCard } from '../src/ui/map-card';
-import type { PickedLight } from '../src/ui/signal-layer';
+import type { PickedLight } from '../src/backends/gl-js/signal-layer';
 import type { LightDetail } from '../src/core/signals/detail';
 import { appCss } from './css';
 

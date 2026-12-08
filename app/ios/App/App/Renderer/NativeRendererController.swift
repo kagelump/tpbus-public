@@ -137,7 +137,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
   private static let selectedHex = "#ad480f"
   /** An island serving an unselected side, relative to the selected side's (the web map's `islDim`). */
   private static let islandDim = 0.5
-  /** The stop marker green (ui/stop-layer.ts). */
+  /** The stop marker green (backends/gl-js/stop-layer.ts). */
   private static let stopHex = "#146d50"
   /** Framing watch states last reported (an event goes out only when one changes). */
   private var lastWatch: [String: Bool] = [:]
@@ -1151,7 +1151,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     hlLine.lineCap = NSExpression(forConstantValue: "round")
     addBelowCallouts(hlLine)
 
-    // 1b. The stop view's lanes, as the web map draws them (ui/map-adapter.ts, `st-lane`/`st-edge`/`st-ghost`/`st-bay`): the selected
+    // 1b. The stop view's lanes, as the web map draws them (backends/gl-js/map-adapter.ts, `st-lane`/`st-edge`/`st-ghost`/`st-bay`): the selected
     // side's road a wide pale wash with crisp edges in its colour, strongest at the stop and fading out along the lane (each lane runs
     // from the stop outwards, so `line-progress` is the distance from the stop), plus its boarding bay; the other sides a thin muted
     // centre line. A line gradient cannot read feature data, so there is one layer per palette colour. The lanes lie on the road: they go
@@ -1217,7 +1217,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       addLane(edge)
     }
 
-    // 1c. Mapped bus platforms near the open place, as the web map draws them (ui/map-adapter.ts `isl-*`): pale in the colour of the side
+    // 1c. Mapped bus platforms near the open place, as the web map draws them (backends/gl-js/map-adapter.ts `isl-*`): pale in the colour of the side
     // each serves, with a kerb in its deep colour so it reads against the road and the lane wash; the selected side's at full strength,
     // the others at half. A platform mapped as an area is filled and kerbed; one mapped as a line is drawn 4.8 m wide over a 6.2 m kerb.
     // They lie on the road, over the lanes and under the 3D buildings.
@@ -1363,7 +1363,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     addBelowCallouts(headLayer)
 
     // 5. Boarding stops & built-in MapLibre C++ symbol collision for bilingual stop labels
-    // Stop markers as the web map draws them (ui/stop-layer.ts): a rounded square, tinted per stop (a template image is an SDF icon, so
+    // Stop markers as the web map draws them (backends/gl-js/stop-layer.ts): a rounded square, tinted per stop (a template image is an SDF icon, so
     // its colour is data-driven and it gets a real halo), with a white bus on it from zoom 13.5. Sized by zoom only, as there.
     registerStopImages(in: style)
     let stopSize = Self.byZoom([11: 0.4, 13: 0.55, 15: 0.7, 17: 0.85, 19: 1.0])
@@ -2589,7 +2589,7 @@ extension UIColor {
 }
 
 /**
- * A Taipei-style signal head image, ported from the web drawing (src/ui/signal-heads-draw.ts drawRealHead): red, amber and green
+ * A Taipei-style signal head image, ported from the web drawing (src/backends/gl-js/signal-heads-draw.ts drawRealHead): red, amber and green
  * balls (one lit; a flashing ball is drawn as a ring), a row of arrow lamps for the movements the approach gets on an arrow, a white ring
  * on the selected route's movement, and a stem with its foot at the anchor (bottom centre, or bottom left on a kerb post).
  */

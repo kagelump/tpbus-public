@@ -18,9 +18,9 @@
 import type { Router } from '../../shell/router';
 import type { SceneController } from '../../ui/controller';
 import type { AppMap } from '../../ui/map-api';
-import type { BusLayer } from '../../ui/bus-layer';
-import type { SignalLayer } from '../../ui/signal-layer';
-import { styleWritable } from '../../ui/map-rebuild';
+import type { BusLayer } from '../../backends/gl-js/bus-layer';
+import type { SignalLayer } from '../../backends/gl-js/signal-layer';
+import { styleWritable } from '../../backends/gl-js/map-rebuild';
 import { noteRideAhead } from '../../ui/view-hook';
 import type { MapIntentStore } from '../../presentation/map-intent';
 import { SETTLE_MS } from '../../presentation/app-camera';

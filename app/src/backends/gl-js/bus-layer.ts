@@ -1,19 +1,19 @@
-import { overlayPixelRatio, type AppMap } from './map-api';
+import { overlayPixelRatio, type AppMap } from '../../ui/map-api';
 // Live buses on the map: one flat dot per bus, drawn on a canvas overlay above the map, plus a route label and its fading GPS report dots.
 // Everything it draws comes from a FleetView (core/prediction/contract); this file only turns drawn buses into points.
 import type * as maplibregl from 'maplibre-gl';
-import type { DrawnBus, FleetView } from '../core/prediction/contract';
-import type { PatternKey, VehicleKey } from '../core/prediction/types';
-import { TOKENS } from '../presentation/tokens';
-import type { RouteShape } from '../core/geometry/route-shape';
-import { BUS_HALF, squareAt, type Size } from '../core/focusplace';
-import type { Rect, Seg } from '../core/stoplabels';
+import type { DrawnBus, FleetView } from '../../core/prediction/contract';
+import type { PatternKey, VehicleKey } from '../../core/prediction/types';
+import { TOKENS } from '../../presentation/tokens';
+import type { RouteShape } from '../../core/geometry/route-shape';
+import { BUS_HALF, squareAt, type Size } from '../../core/focusplace';
+import type { Rect, Seg } from '../../core/stoplabels';
 import type { FocusBus } from './route-focus';
-import { withLocalCjk } from '../data/base-style';
-import type { Livery } from '../core/buscolor';
-import { tune, onTune } from './tune';
+import { withLocalCjk } from '../../data/base-style';
+import type { Livery } from '../../core/buscolor';
+import { tune, onTune } from '../../ui/tune';
 import { busMode, dotInterval, busSolid, BUS_SCALE } from './bus-bands';
-import { busFootprint, busParts, partCorners, partFaces, shadeHex, type BusPaint, type BusFace } from '../core/bus-box';
+import { busFootprint, busParts, partCorners, partFaces, shadeHex, type BusPaint, type BusFace } from '../../core/bus-box';
 import { CD_OFFSET, CD_OFFSET_TALL, HEAD_IMAGE_SCALE, type CanvasBadge } from './signal-layer';
 import {
   rideMaySleep,
@@ -23,13 +23,13 @@ import {
   screenMoved,
   smartOverlayInterval,
   type RideProfile,
-} from '../core/ride-power';
-import type { ProjectAlt } from '../core/prism';
-import { MUTED_BUS_ALPHA, mutedHex } from '../core/stop-buses';
-import { busBodyHex, busLook, busRouteId, fleetShows, type BusLook, type FleetScreen } from '../presentation/fleet-channel';
+} from '../../core/ride-power';
+import type { ProjectAlt } from '../../core/prism';
+import { MUTED_BUS_ALPHA, mutedHex } from '../../core/stop-buses';
+import { busBodyHex, busLook, busRouteId, fleetShows, type BusLook, type FleetScreen } from '../../presentation/fleet-channel';
 import { altProjector } from './alt-projector';
-import { nowMs, perfOn, perfFlag, tlog } from '../perf';
-import { startLoadHud, type LoadHud } from './load-hud';
+import { nowMs, perfOn, perfFlag, tlog } from '../../perf';
+import { startLoadHud, type LoadHud } from '../../ui/load-hud';
 
 const EMPTY = { type: 'FeatureCollection', features: [] } as GeoJSON.FeatureCollection;
 /** The map's own bus sources and their layers (same ids): only the `?nooverlay` path draws through them; the canvas draws everything else. */
@@ -395,7 +395,7 @@ export class BusLayer {
     this.camDirty = true;
     this.kick();
   }
-  /** The signal countdown badges Smart Follow draws on this canvas (ui/signal-layer.ts `setCountdownsOnCanvas`). */
+  /** The signal countdown badges Smart Follow draws on this canvas (backends/gl-js/signal-layer.ts `setCountdownsOnCanvas`). */
   badges: { list: () => readonly CanvasBadge[]; image: (key: string) => HTMLCanvasElement | null } | null = null;
   /** The badges changed (a count ticked): redraw from the buses already predicted, now. */
   badgesChanged() {
@@ -672,7 +672,7 @@ export class BusLayer {
     this.showMapLayers(false);
   }
   /**
-   * MapLibre rebuilt its style (ui/map-rebuild.ts): the bus sources hold what they held when it was lost, and writes made meanwhile went
+   * MapLibre rebuilt its style (backends/gl-js/map-rebuild.ts): the bus sources hold what they held when it was lost, and writes made meanwhile went
    * nowhere. Empties them, and has the next frame write them again (with `?nooverlay`) or keep them empty (the canvas draws the buses).
    */
   restoreMapState() {

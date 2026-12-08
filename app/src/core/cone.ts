@@ -1,4 +1,4 @@
-// The compass view cone: a ground wedge from the "you" dot along the phone's heading. Pure; the map layer lives in ui/map-adapter.ts.
+// The compass view cone: a ground wedge from the "you" dot along the phone's heading. Pure; the map layer lives in backends/gl-js/map-adapter.ts.
 
 /**
  * On-screen length of the cone from the dot, in CSS pixels. The wedge is sized from this at the current zoom, so it stays legible at any map zoom.

@@ -2,7 +2,7 @@ import { ICON_CLOSE } from './icons';
 // The bottom card of the map view: the tapped traffic light's detail, and (for overlapping stops) a stop chooser. One DOM element, same visual language as the stop sheet, with a 44 px close target.
 import { tr, type Lang } from '../core/i18n';
 import type { LightDetail } from '../core/signals/detail';
-import type { PickedLight } from './signal-layer';
+import type { PickedLight } from '../backends/gl-js/signal-layer';
 import { dirCardSignature, renderDirCardHtml, tickDirCard } from './dir-card';
 
 export const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);

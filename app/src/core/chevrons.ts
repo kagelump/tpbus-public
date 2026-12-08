@@ -1,5 +1,5 @@
 // Lane chevrons in the stop view: where they sit along each lane, how they fade, how big they are, and the lane samples the screen
-// overlay interpolates. Pure: the overlay (ui/chevron-overlay.ts) projects and draws, and allocates nothing per march frame.
+// overlay interpolates. Pure: the overlay (backends/gl-js/chevron-overlay.ts) projects and draws, and allocates nothing per march frame.
 import { metresToPx } from './theme';
 
 export type LaneKind = 'in' | 'out';

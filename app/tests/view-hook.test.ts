@@ -128,7 +128,7 @@ describe('view hook', () => {
     expect(view.routeScene()).not.toBeNull(); // a write without a route keeps it
     const scene = view.routeScene()!,
       f = routeMapFeatures(input);
-    // As drawn from the route channel (ui/route-draw.ts): without the source stop id, which no layer reads.
+    // As drawn from the route channel (backends/gl-js/route-draw.ts): without the source stop id, which no layer reads.
     expect(scene.stops).toEqual(f.stops.features.map(x => ({ ...x.properties, stop: undefined })));
     expect(scene.casing).toEqual(f.casing.features.map(x => x.properties));
     expect(scene.stopAt.b).toEqual([locations.b!.lon, locations.b!.lat]);
