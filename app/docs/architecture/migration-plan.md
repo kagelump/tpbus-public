@@ -156,7 +156,7 @@ This phase changes *who may write*, not where code lives. It is what makes the l
 
 | # | Step | Unblocks |
 | --- | --- | --- |
-| 4.1 | `GeoBundles` instance in place of the memoised module promises | test isolation, replay |
+| 4.1 | **Done (#62).** `services/geo-bundles.ts`: one `GeoBundles` instance in place of the memoised module promises for stop lanes, road shapes and their learned overlay, crossings, bus platforms, signal state and signal directions (`data/lanes.ts`, `crossings.ts`, `islands.ts`, `signal-state.ts`, `signal-direction.ts` and `routeshapes.ts`'s loaders), with the same fetches, caches and failure rules. It fetches through `Deps` (`fetch`, `log`); `main.ts` makes the page's instance and hands it to the ride reminder (`JourneyHost.cityShapes`) and to the predictor (`PredictorEnv.geo`, so the simulator and the signal layer share one signal-direction fetch). `geo-bundles.test.ts` makes a fresh instance per test | test isolation, replay |
 | 4.2 | `TransitFeeds` registry (live and fixture); split index building from fetching in `ntpc.ts` | #306, replay |
 | 4.3 | `DataCore` out of `worker.ts`, behind a 30-line worker shim; `InProcessWorker` for tests | #261 |
 | 4.4 | `StaticCatalog` service: loading, ready and failed with Retry; worker restart; adoption gate via `router.idle()` | #262, #148, #180 |

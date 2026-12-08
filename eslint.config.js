@@ -325,7 +325,11 @@ export default tseslint.config(
   },
   {
     // and the core modules they import (direct imports only: a new import into core/prediction from elsewhere in core/ belongs here too)
-    files: ['app/src/core/{prediction,geometry}/**/*.ts', 'app/src/core/{feed-clock,stop-events,geo,types}.ts'],
+    files: [
+      'app/src/core/{prediction,geometry}/**/*.ts',
+      'app/src/core/{feed-clock,stop-events,geo,types}.ts',
+      'app/src/core/signals/direction.ts',
+    ],
     rules: { 'no-restricted-imports': ['error', { patterns: [...CORE_PATTERNS, NO_PREDICTOR] }] },
   },
   {
