@@ -13,9 +13,15 @@ export class DataWorkerTimeoutError extends Error {
     this.name = 'DataWorkerTimeoutError';
   }
 }
+/** What DataClient talks to: the data worker (data/worker.ts), or an InProcessWorker (data/in-process-worker.ts) in tests and replay. */
+export interface DataWorkerPort {
+  postMessage(message: unknown): void;
+  onmessage: ((e: MessageEvent) => void) | null;
+  onerror: ((e: ErrorEvent) => void) | null;
+}
+const startWorker = (): DataWorkerPort => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
 /** Main-thread proxy to the data worker. */
 export class DataClient {
-  private w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
   private n = 0;
   private pending = new Map<number, Pending>();
   private indexHandler: ((i: StaticIndex, source: string) => void) | null = null;
@@ -49,7 +55,7 @@ export class DataClient {
       if (held && this.indexHandler) this.indexHandler(held.index, held.source);
     });
   }
-  constructor() {
+  constructor(private readonly w: DataWorkerPort = startWorker()) {
     this.w.onerror = e => {
       const error = new Error(`Data worker failed: ${e.message || 'unknown error'} (${e.filename}:${e.lineno}:${e.colno})`);
       console.error('[tpbus] ' + error.message);

@@ -56,7 +56,8 @@ src/
   services/        stateful, port-driven, no DOM: arrivals.ts (ETA watches), fleet.ts (live buses and the predictor), location.ts (the device fix),
                    geo-bundles.ts (one GeoBundles instance holds the public/geo bundles; a failure means "draw nothing")
   data/            feeds and caching
-    worker.ts        Web Worker: static index build, ETA parsing
+    worker.ts        Web Worker shim: one DataCore on the live ports, served through worker-protocol.ts
+    data-core.ts     DataCore: the static index (seed → IndexedDB → live refresh) and ETA arrivals, over ports; in-process-worker.ts runs one in tests
     transit-feeds.ts the feeds registry: each city's static and ETA downloads (live, ?fixture) and FEED_HOSTS, the blob URLs
     static-index.ts  pure index building from a source's tables (shared with scripts/build-seed.mjs)
     providers.ts     Taipei + New Taipei providers over the feeds; EtaGate per city

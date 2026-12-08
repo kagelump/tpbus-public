@@ -1,0 +1,229 @@
+// DataCore (data/data-core.ts) in the same thread, step 4.3: the page's DataClient over an InProcessWorker on fake ports (VirtualClock,
+// MemoryKv, MemoryLog) and in-memory feeds. No `self`, no fake IndexedDB, no stubbed fetch or timers (only the page's `location`, which
+// DataClient resolves the seed URL against): each test builds a fresh core.
+import { readFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { StaticIndex } from '../src/core/types';
+import { DataClient } from '../src/data/client';
+import { REFRESH_REJECTED_MS, REFRESH_REJECTION_KEY, REFRESH_TIMEOUT_MS, TTL_MS } from '../src/data/cache';
+import { InProcessWorker } from '../src/data/in-process-worker';
+import { sourceIndex, type StaticTables } from '../src/data/static-index';
+import { createTransitFeeds, type TransitFeeds } from '../src/data/transit-feeds';
+import { MemoryKv, MemoryLog, VirtualClock, flushMicrotasks } from '../src/sim';
+
+const fx = <T>(n: string): T => JSON.parse(readFileSync(new URL(`../public/fixtures/${n}.json`, import.meta.url), 'utf8')) as T;
+type Rows = { BusInfo: Record<string, unknown>[] };
+/** The fixture tables twice over (the copy's ids offset), so an index built from them passes the refresh check (≥ 5000 visits). */
+const tables = (): StaticTables => {
+  const twice = (f: Rows, keys: string[]): Rows => ({
+    ...f,
+    BusInfo: [...f.BusInfo, ...f.BusInfo.map(r => ({ ...r, ...Object.fromEntries(keys.map(k => [k, Number(r[k]) + 1e7])) }))],
+  });
+  return {
+    loc: twice(fx('GetStopLocation'), ['id']),
+    stop: twice(fx('GetStop'), ['Id', 'routeId', 'stopLocationId']),
+    route: twice(fx('GetRoute'), ['Id']),
+  } as unknown as StaticTables;
+};
+
+/** Taipei-only feeds from the fixture tables, counting downloads. `simulated` picks a live or a fixture registry. */
+function memoryFeeds(clock: VirtualClock, simulated = false) {
+  const n = { static: 0, eta: 0 };
+  const feeds: TransitFeeds = createTransitFeeds(
+    [
+      {
+        id: 'tpe',
+        static: {
+          fetch: async () => {
+            n.static++;
+            return { source: 'tpe', body: tables(), receivedAt: clock.now() };
+          },
+        },
+        eta: {
+          fetch: async () => {
+            n.eta++;
+            return { source: 'tpe', body: fx('GetEstimateTime'), receivedAt: Date.now() };
+          },
+        },
+      },
+    ],
+    { simulated },
+  );
+  return { feeds, n };
+}
+
+function setup(o: { seed?: StaticIndex | null; cached?: StaticIndex } = {}) {
+  const clock = new VirtualClock(Date.UTC(2026, 10, 20, 2, 0, 0));
+  const kv = new MemoryKv();
+  if (o.cached) kv.data.set('static-v1', structuredClone(o.cached));
+  const live = memoryFeeds(clock),
+    fixture = memoryFeeds(clock, true);
+  const worker = new InProcessWorker({
+    clock,
+    scheduler: clock,
+    kv,
+    log: new MemoryLog(clock),
+    feeds: live.feeds,
+    fixtureFeeds: () => fixture.feeds,
+    seed: async () => {
+      if (o.seed === undefined) throw new Error('no seed');
+      return o.seed;
+    },
+  });
+  const client = new DataClient(worker);
+  const indexes: { index: StaticIndex; source: string }[] = [];
+  client.onIndex = (index, source) => indexes.push({ index, source });
+  return { clock, kv, live, fixture, worker, client, indexes };
+}
+const settle = () => flushMicrotasks();
+/** A cached index an hour old that has every source the app wants (so it is not refreshed at once). */
+const freshCache = (): StaticIndex => {
+  const ix = sourceIndex('tpe', tables());
+  return {
+    ...ix,
+    sources: ['tpe', 'ntpc'],
+    routeIdByPath: { ...ix.routeIdByPath, 'ntpc:P1': 'ntpc:R1' },
+    builtAt: Date.UTC(2026, 10, 20, 1, 0, 0),
+  };
+};
+beforeEach(() => vi.stubGlobal('location', { href: 'http://app.test/' }));
+afterEach(() => vi.unstubAllGlobals());
+
+describe('DataCore through DataClient, in process', () => {
+  it('starts from the seed, refreshes from the feeds at once, posts the refreshed index and persists it', async () => {
+    const at = Date.UTC(2026, 10, 20, 2, 0, 0);
+    const seed = { ...sourceIndex('tpe', tables()), builtAt: at - 3 * TTL_MS };
+    const s = setup({ seed });
+    const r = await s.client.init(false);
+    expect(r.source).toBe('seed');
+    await s.clock.advanceAsync(0);
+    await settle();
+    expect(s.live.n.static).toBe(1);
+    expect(s.indexes.map(i => i.source)).toEqual(['refresh']);
+    expect(((await s.kv.get<StaticIndex>('static-v1')) as StaticIndex).builtAt).toBe(s.indexes[0]!.index.builtAt);
+    expect(s.client.refreshProblem).toBeNull();
+  });
+
+  it('answers arrivals from the live feeds with the download metadata', async () => {
+    const s = setup({ cached: freshCache() });
+    const { index, source } = await s.client.init(false);
+    expect(source).toBe('cache');
+    const loc = Object.keys(index.visitsByLocation).find(id => index.visitsByLocation[id]!.length > 1)!;
+    const a = await s.client.arrivals([loc]);
+    expect(a).toMatchObject({ provider: 'taipei-open-data', simulated: false, fromReuse: false });
+    expect(a.arrivals.length).toBeGreaterThan(0);
+    expect((await s.client.arrivals([loc])).fromReuse).toBe(true);
+    expect(s.live.n.eta).toBe(1);
+    expect(s.live.n.static).toBe(0); // a fresh, complete cache needs no refresh
+  });
+
+  it('a refresh that fails reports a refresh problem and retries on the virtual clock', async () => {
+    const s = setup({ seed: { ...sourceIndex('tpe', tables()), builtAt: Date.UTC(2026, 10, 1) } });
+    let fail = true;
+    const tpe = s.live.feeds.get('tpe')!,
+      real = tpe.static.fetch;
+    (tpe.static as { fetch: typeof real }).fetch = async signal => {
+      if (fail) {
+        s.live.n.static++;
+        throw new TypeError('Failed to fetch');
+      }
+      return real(signal);
+    };
+    await s.client.init(false);
+    await s.clock.advanceAsync(0);
+    await settle();
+    expect(s.client.refreshProblem).toMatchObject({ kind: 'failed' });
+    expect(s.live.n.static).toBe(1);
+    fail = false;
+    await s.clock.advanceAsync(60_000); // REFRESH_RETRY_MS
+    await settle();
+    expect(s.indexes).toHaveLength(1);
+    expect(s.client.refreshProblem).toBeNull();
+    expect(await s.kv.get(REFRESH_REJECTION_KEY)).toBeUndefined();
+  });
+
+  it('?fixture serves the fixture feeds, simulated, never touching the cache, the seed or the live feeds', async () => {
+    const s = setup();
+    const { index, source } = await s.client.init(true);
+    expect(source).toBe('fixture');
+    const loc = Object.keys(index.visitsByLocation)[0]!;
+    expect(await s.client.arrivals([loc])).toMatchObject({ provider: 'fixture', simulated: true });
+    await s.clock.advanceAsync(2 * TTL_MS);
+    expect([s.live.n.static, s.live.n.eta, s.fixture.n.static, s.fixture.n.eta]).toEqual([0, 0, 1, 1]);
+    expect(s.kv.data.size).toBe(0);
+  });
+
+  it('a start with no cache, no seed and no feeds fails; each worker is a fresh core', async () => {
+    const s = setup();
+    const tpe = s.live.feeds.get('tpe')!;
+    (tpe.static as { fetch: unknown }).fetch = async () => Promise.reject(new Error('offline'));
+    await expect(s.client.init(false)).rejects.toThrow(/offline/);
+    const other = setup({ seed: sourceIndex('tpe', tables()) });
+    expect((await other.client.init(false)).source).toBe('seed');
+  });
+
+  it('a terminated worker answers and refreshes no more', async () => {
+    const s = setup({ cached: freshCache() });
+    await s.client.init(false);
+    expect(s.clock.pending()).toBe(1); // the refresh when the index turns a day old
+    s.worker.terminate();
+    expect(s.clock.pending()).toBe(0);
+    await s.clock.advanceAsync(2 * TTL_MS);
+    expect(s.live.n.static).toBe(0);
+    s.client.prefetch(['tpe:L1']);
+    expect(s.worker.requests).toHaveLength(1); // init's only: nothing is posted to a dead worker
+  });
+  it('a refresh that fails validation is rejected: the index is kept, the rejection persisted and the next try waits six hours', async () => {
+    const s = setup({ seed: { ...sourceIndex('tpe', tables()), builtAt: Date.UTC(2026, 10, 1) } });
+    const tpe = s.live.feeds.get('tpe')!;
+    const small = { loc: fx('GetStopLocation'), stop: fx('GetStop'), route: fx('GetRoute') } as StaticTables; // under 5000 visits
+    (tpe.static as { fetch: unknown }).fetch = async () => {
+      s.live.n.static++;
+      return { source: 'tpe', body: small, receivedAt: s.clock.now() };
+    };
+    await s.client.init(false);
+    await s.clock.advanceAsync(0);
+    await settle();
+    expect(s.client.refreshProblem).toMatchObject({ kind: 'rejected' });
+    expect(s.indexes).toEqual([]);
+    expect(await s.kv.get(REFRESH_REJECTION_KEY)).toMatchObject({ indexBuiltAt: Date.UTC(2026, 10, 1) });
+    await s.clock.advanceAsync(REFRESH_REJECTED_MS - 1000);
+    expect(s.live.n.static).toBe(1);
+    await s.clock.advanceAsync(1000);
+    expect(s.live.n.static).toBe(2);
+  });
+
+  it('a refresh download that never finishes is abandoned on the clock, and retried', async () => {
+    const s = setup({ seed: { ...sourceIndex('tpe', tables()), builtAt: Date.UTC(2026, 10, 1) } });
+    const tpe = s.live.feeds.get('tpe')!;
+    (tpe.static as { fetch: unknown }).fetch = (signal?: AbortSignal) => {
+      s.live.n.static++;
+      return new Promise((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason)));
+    };
+    await s.client.init(false);
+    await s.clock.advanceAsync(REFRESH_TIMEOUT_MS - 1);
+    expect(s.client.refreshProblem).toBeNull();
+    await s.clock.advanceAsync(1);
+    await settle();
+    expect(s.client.refreshProblem).toMatchObject({ kind: 'failed' });
+    await s.clock.advanceAsync(60_000);
+    expect(s.live.n.static).toBe(2);
+  });
+
+  it('a core terminated during a refresh writes and tells nothing when the download lands', async () => {
+    const s = setup({ seed: { ...sourceIndex('tpe', tables()), builtAt: Date.UTC(2026, 10, 1) } });
+    const tpe = s.live.feeds.get('tpe')!,
+      real = tpe.static.fetch;
+    let land: () => void = () => {};
+    (tpe.static as { fetch: typeof real }).fetch = signal => new Promise(r => (land = () => r(real(signal))));
+    await s.client.init(false);
+    await settle();
+    s.worker.terminate();
+    land();
+    await settle();
+    await settle();
+    expect(s.kv.data.size).toBe(0);
+    expect(s.indexes).toEqual([]);
+    expect(s.clock.pending()).toBe(0);
+  });
+});
