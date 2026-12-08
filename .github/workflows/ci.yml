@@ -1,5 +1,7 @@
 # CI for the public app repo, on GitHub-hosted runners. Pull requests (forks included) run with a read-only token and no secrets.
-# `ci-ok` is the one required check: it passes only when every job passed.
+# Presubmit (pull requests) is kept fast: the Linux presubmit and the secret scan, gated by `ci-ok`, the one required check.
+# Postsubmit (each push to main, or by hand on any branch: `gh workflow run ci.yml --ref <branch>`) adds the heavy jobs: the
+# Android JVM tests, Swift on macOS and the sharded browser flows, gated by `postsubmit-ok`. A failure there is fixed before new work.
 name: ci
 on:
   pull_request:
@@ -32,7 +34,8 @@ jobs:
       - run: npm run presubmit -- --skip=swift,android
 
   android:
-    name: presubmit (Android JVM tests)
+    name: postsubmit (Android JVM tests)
+    if: github.event_name != 'pull_request' # postsubmit only
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -56,7 +59,8 @@ jobs:
       - run: npm run presubmit -- android # setup-java sets JAVA_HOME; the runner image has ANDROID_HOME
 
   swift:
-    name: presubmit (Swift)
+    name: postsubmit (Swift)
+    if: github.event_name != 'pull_request' # postsubmit only
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -71,6 +75,7 @@ jobs:
 
   flows:
     name: build and browser flows (${{ matrix.shard }}/6)
+    if: github.event_name != 'pull_request' # postsubmit only
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -124,11 +129,22 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [presubmit, android, swift, flows, secrets]
+    needs: [presubmit, secrets]
     runs-on: ubuntu-latest
     steps:
       - run: |
           echo '${{ toJSON(needs) }}'
           # every job must have succeeded: failure, cancelled, skipped and a runner that never came ("abandoned") all fail this
           bad=$(jq -r '.[] | select(. != "success")' <<< '${{ toJSON(needs.*.result) }}') # jq failing fails the step (bash -e)
+          test -z "$bad"
+
+  postsubmit-ok:
+    name: postsubmit-ok
+    if: always() && github.event_name != 'pull_request'
+    needs: [presubmit, android, swift, flows, secrets]
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo '${{ toJSON(needs) }}'
+          bad=$(jq -r '.[] | select(. != "success")' <<< '${{ toJSON(needs.*.result) }}')
           test -z "$bad"

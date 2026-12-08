@@ -94,7 +94,7 @@ describe('view hook', () => {
     expect(moves).toEqual(['start:false', 'end:true']);
   });
 
-  it('answers the route scene the app last asked for, as core/route-map draws it', () => {
+  it('answers the route scene the app last asked for, as the web map draws it from core/route-map', () => {
     const host = fakeHost(),
       view = installViewHook(host);
     expect(view.routeScene()).toBeNull();
@@ -104,7 +104,8 @@ describe('view hook', () => {
     expect(host.calls).toEqual(['route:set']);
     const scene = view.routeScene()!,
       f = routeMapFeatures(input);
-    expect(scene.stops).toEqual(f.stops.features.map(x => x.properties));
+    // As drawn from the route channel (ui/route-draw.ts): without the source stop id, which no layer reads.
+    expect(scene.stops).toEqual(f.stops.features.map(x => ({ ...x.properties, stop: undefined })));
     expect(scene.casing).toEqual(f.casing.features.map(x => x.properties));
     expect(scene.stopAt.b).toEqual([locations.b!.lon, locations.b!.lat]);
     // a snapshot of the request: later changes to the data it points into do not rewrite it
