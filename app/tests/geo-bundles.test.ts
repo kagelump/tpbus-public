@@ -323,12 +323,13 @@ describe('GeoBundles: a failure before the first await', () => {
 });
 
 describe('GeoBundles: a WebView without AbortSignal.timeout', () => {
-  const native = Object.getOwnPropertyDescriptor(AbortSignal, 'timeout')!;
+  const native = Object.getOwnPropertyDescriptor(AbortSignal, 'timeout');
   beforeEach(() => {
     Object.defineProperty(AbortSignal, 'timeout', { value: undefined, configurable: true, writable: true });
   });
   afterEach(() => {
-    Object.defineProperty(AbortSignal, 'timeout', native);
+    if (native) Object.defineProperty(AbortSignal, 'timeout', native);
+    else delete (AbortSignal as { timeout?: unknown }).timeout;
     vi.useRealTimers();
   });
 
