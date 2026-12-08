@@ -8,7 +8,9 @@
 //   npm run e2e:coverage        # also record which app lines each flow runs (e2e/coverage-hook.mjs, e2e/coverage-report.mjs);
 //                               # `npm run coverage` first adds unit-test coverage to the report. Flows run slower this way.
 // Chromium: $CHROME, else Playwright's cached build. Screenshots go to e2e/out/ (gitignored), and so does summary.json: each flow's
-// status (pass, flaky, fail, skipped with its reason) and attempt times. Each failed attempt's output is kept in e2e/out/attempts/.
+// status (pass, partial, flaky, fail, skipped with its reason) and attempt times. Each failed attempt's output is kept in e2e/out/attempts/.
+// A flow reports a check it cannot run here with a `not-run: <reason>` line (the flow is PARTIAL), or, when it can run none of them,
+// with that line and exit code 77 (SKIPPED); e2e/flow-report.mjs. Neither fails the run, and neither reads as a pass.
 // `?fixture` draws no base map (empty tiles); flows that check it add `&tiles` and read tiles.openfreemap.org, and without network
 // that map is blank but the flows still run.
 // Coverage removed in the 2026-11-25 cleanup (flows that no longer matched the UI) is tracked in #136-#140.
@@ -36,7 +38,7 @@ import { once } from 'node:events';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defaultBrowser } from './default-browser.mjs';
-import { failureLine, flowStatus, parseRetries, summarize, summaryText } from './flow-report.mjs';
+import { failureLine, flowStatus, notRunReasons, NOT_RUN_EXIT, parseRetries, summarize, summaryText } from './flow-report.mjs';
 import { forceStopFlow, stopFlow } from './flow-stop.mjs';
 import { shardOf } from './shard.mjs';
 
@@ -265,7 +267,8 @@ async function attempt(file, path) {
   }
   current = null;
   const seconds = (Date.now() - t0) / 1000;
-  const ok = code === 0 && !timedOut;
+  const notRun = code === NOT_RUN_EXIT && !timedOut;
+  const ok = (code === 0 || notRun) && !timedOut;
   const why = ok ? undefined : timedOut ? `timed out after ${FLOW_TIMEOUT_MS / 1000}s` : (failureLine(out) ?? `exit ${code}`);
   const detail = [
     timedOut ? `timed out after ${FLOW_TIMEOUT_MS / 1000}s (E2E_FLOW_TIMEOUT_S)` : '',
@@ -274,15 +277,16 @@ async function attempt(file, path) {
   ]
     .filter(Boolean)
     .join('\n');
-  return { ok, seconds, why, timedOut, detail, out };
+  return { ok, seconds, why, timedOut, detail, out, notRun };
 }
 
 const annotate = process.env.GITHUB_ACTIONS === 'true'; // flaky flows also get a warning on the CI run's page
 for (const [name, file, path] of flows) {
   const attempts = [];
   inProgress = { name, attempts };
+  let last;
   for (let i = 0; i <= retries; i++) {
-    const a = await attempt(file, path);
+    const a = (last = await attempt(file, path));
     attempts.push({ ok: a.ok, seconds: a.seconds, ...(a.why ? { why: a.why } : {}) });
     if (a.ok) break;
     // A failed attempt is always shown, and its whole output kept (a retry overwrites the flow's screenshots), also when a retry
@@ -294,11 +298,20 @@ for (const [name, file, path] of flows) {
     console.log(`${label} (${a.seconds.toFixed(1)}s)\n${a.detail}`);
     if (!retry) break;
   }
-  ran.push({ name, attempts });
   inProgress = null;
-  const status = flowStatus(attempts),
-    s = attempts.reduce((t, a) => t + a.seconds, 0).toFixed(1);
-  if (status === 'pass') console.log(`ok   ${name} (${s}s)`);
+  const s = attempts.reduce((t, a) => t + a.seconds, 0).toFixed(1);
+  const reasons = last.ok ? notRunReasons(last.out) : [];
+  if (last.notRun) {
+    // none of its checks could run here: skipped, never a pass
+    const reason = reasons.join('; ') || `exit ${NOT_RUN_EXIT} (none of its checks could run here)`;
+    skippedFlows.push({ name, reason });
+    console.log(`skip ${name}: ${reason} (${s}s)`);
+    continue;
+  }
+  ran.push({ name, attempts, notRun: reasons });
+  const status = flowStatus(attempts);
+  if (status === 'pass' && reasons.length) console.log(`PARTIAL ${name}: passed, but did not run: ${reasons.join('; ')} (${s}s)`);
+  else if (status === 'pass') console.log(`ok   ${name} (${s}s)`);
   else if (status === 'flaky') {
     const message = `${name} failed ${attempts.length - 1} time(s), then passed on attempt ${attempts.length}/${retries + 1}`;
     console.log(`FLAKY ${message} (${s}s)`);
