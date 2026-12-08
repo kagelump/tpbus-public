@@ -90,7 +90,7 @@ jobs:
       - run: npm run native-e2e -- --platform ios --flows "$FLOWS"
         working-directory: app
         env:
-          FLOWS: ${{ inputs.flows || 'launch,stop-journey,map-tap,location-denied,menus' }}
+          FLOWS: ${{ inputs.flows || 'launch,stop-journey,map-tap,location-denied,menus,route-camera,route-stop-back' }}
       - if: always() && steps.spm.outputs.cache-hit != 'true' # a missing folder (the build never got that far) is only a warning
         uses: actions/cache/save@v4
         with:
