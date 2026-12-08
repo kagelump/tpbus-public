@@ -1,6 +1,6 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`route sheet UI state (issue #44) > keeps a stable snapshot for one deterministic route-sheet state 1`] = `
+exports[`route sheet UI state > keeps a stable snapshot for one deterministic route-sheet state 1`] = `
 "<div class="rd-panel dir-0" data-route-id="tpe:R1" data-direction="0">
   <header class="rd-head">
     <button type="button" id="routeback" class="rd-back" data-focus-key="rd:back" aria-label="返回" title="返回">‹</button>
