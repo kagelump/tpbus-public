@@ -17,6 +17,8 @@ export interface RideBannerBus {
   quality: Quality;
   displayS: number | null;
   liveAgeS: number;
+  /** Its hide limit (`DrawnBus.hideAfterS`): the ridden bus stays drawn past it, but the banner then says it stopped reporting. */
+  hideAfterS?: number;
 }
 /** What the banner reads of the direction's route shape: where its stops are along it. */
 export interface RideBannerShape {
@@ -44,7 +46,7 @@ export function rideOffRouteVerdict(prev: boolean, bus: { quality: Quality; disp
 
 export interface RideBannerInput {
   lang: Lang;
-  /** The followed bus as drawn this step; null once it has stopped reporting. */
+  /** The followed bus as drawn this step; null once it has gone from the view. */
   bus: RideBannerBus | null;
   /** The ride's last copy of the bus, which the first line keeps describing once it has gone. */
   last: RideBannerBus | null;
@@ -117,9 +119,10 @@ export function rideBanner(i: RideBannerInput): RideBanner {
     if (sel !== null && sel < names.length && sel >= i.aheadFrom) sub = tr(lang, `你的站 ${names[sel]}`, `Your stop ${names[sel]}`);
   }
   const age = b ? Math.max(0, Math.round(b.liveAgeS)) : 0,
-    quiet = !bus || age > RIDE_STALE_S || bus.quality === 'stale';
+    gone = !bus || (bus.hideAfterS !== undefined && bus.liveAgeS > bus.hideAfterS),
+    quiet = gone || age > RIDE_STALE_S || bus.quality === 'stale';
   let warn = false;
-  if (!bus) {
+  if (gone) {
     sub = tr(lang, '這班車已停止回報', 'This bus stopped reporting');
     warn = true;
   } else if (quiet) {
