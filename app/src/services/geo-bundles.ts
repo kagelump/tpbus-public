@@ -23,7 +23,8 @@ export interface GeoResponse {
   text(): Promise<string>;
 }
 export interface GeoBundlesDeps {
-  /** A file the app ships in public/, by its root-absolute path (`/geo/crossings.json`). Live: `fetch(asset(path), init)`. */
+  /** A file the app ships in public/, by its root-absolute path (`/geo/crossings.json`). Live: `fetch(asset(path), init)`. Like `fetch`,
+   *  it reports a failure by rejecting, never by throwing synchronously. */
   fetch(path: string, init: { signal: AbortSignal }): Promise<GeoResponse>;
   /** The timing log (`perf.ts`'s `tlog` live). */
   log: Log;
