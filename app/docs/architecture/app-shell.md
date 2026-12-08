@@ -136,7 +136,7 @@ Switching later is cheap. Callers only see `get`/`subscribe` (and owners `set`),
 | `router.state` | `{ nav: NavigationState; epoch; mounted: ScreenKind }` | `shell/router` | `nav`, `screen`, `route`, `routeEpoch` |
 | `layout.state` | see [Layout model](#layout-model) | `shell/layout` | `ctl.topPx` and its siblings, `safeTopPx`, `barTravelPx`, the inset arithmetic |
 
-**Adopting a new index.** Today a refreshed index waits in `pendingIndex` while a stop is open or a card motion runs, and `applyPending` is called from six places. In the target, the catalog publishes `latest`, and a small adoption policy in `src/app/` swaps it into `catalog.state` when `router.idle()` resolves. The idle condition is: no transition in progress, no card motion, no open stop. That puts one rule in one place, and it is unit-testable.
+**Adopting a new index.** Before step 4.4 a refreshed index waited in `pendingIndex` while a stop was open or a card motion ran, and `applyPending` was called from six places. Now the catalog publishes `latest`, and a small adoption policy in `src/app/catalog-adoption.ts` swaps it into `catalog.state` when the router is idle. The idle condition is: no deferred close finishing (the router's own), no card motion and no open stop (`router.setBusy`, which `main.ts` sets). The six places call `router.settle()`, which runs the waiters if the app is idle then. The gate waits with `router.whenIdle(fn)`, the synchronous face of `router.idle()`, so an index adopted at a settle point is in place before the code after it runs, as before. One rule in one place, unit-tested (`tests/static-catalog.test.ts`).
 
 ### Navigation router and screen lifecycle
 
