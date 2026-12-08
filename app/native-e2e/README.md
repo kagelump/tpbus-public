@@ -184,6 +184,9 @@ Not covered here, and where it is covered instead:
   signed with the run's own key; `scripts/ota-publish.mjs` and `src/ota.ts` decisions are unit-tested.
 - **The basemap settling on a slow network:** a basemap that takes longer than the map wait (about 48 s, "Blank map") fails the
   `map-*` check, and the retry usually passes (reported as FLAKY, never as a pass).
+- **Gestures and typing on the slow Android emulator** (#86): a swipe that did not raise the route sheet (`common/start-reminder.yaml`
+  now swipes from the sheet's handle and tries again until the journey bar shows), and a query retyped key by key that came out
+  mangled (`common/retype.yaml` now empties the box with its ✕ first).
 - First-attempt failures seen while building the replay flows: the newer dataset not yet in Android's search
   when the flow looked (`dataset-refresh`, `dataset-recover`, once each), and on iOS a Simulator SpringBoard crash and an app that was
   not running right after a restart (once each; both passed on the retry and in two more runs without retries).
