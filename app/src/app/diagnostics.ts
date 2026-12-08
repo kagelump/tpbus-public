@@ -1,8 +1,9 @@
 // The typed diagnostics surface for browser flows and the Debug tab (docs/architecture/app-shell.md#diagnostics-surface-replaces-windowtpbus).
 // Refactor Phase 0 step 0.5. Dev builds and VITE_DEBUG=1 only, never observability. It is built from getters that exist today; the
-// spec's epoch() and scene() come with the renderer host, journey() with JourneyController. `window.__tpbus` keeps every old key for the flows not yet ported, and gains
+// spec's epoch() and scene() come with the renderer host; journey() reads services/journey (step 5.4). `window.__tpbus` keeps every old key for the flows not yet ported, and gains
 // `diagnostics` (this surface) and `legacy` (the old keys again, the name they keep once the typed surface takes over __tpbus). New flows
 // use `__tpbus.diagnostics`.
+import type { CandidateKey, JourneyEnd, JourneyStage, JourneyState } from '../core/journey-controller';
 import type { Direction } from '../core/types';
 import type { Lang } from '../core/i18n';
 import type { NavigationState } from '../core/navigation';
@@ -40,6 +41,25 @@ export interface FollowDiag {
   paused: boolean;
   /** The rider's zoom while following, relative to the ride's own (the camera director's `sticky.followZoomOffset`, step 3.5e). */
   zoomOffset: number;
+}
+
+/** The Active Journey (services/journey): its stage, the trip, and the candidate routes with what retired them. */
+export interface JourneyDiag {
+  stage: JourneyStage;
+  ended: JourneyEnd | null;
+  trip: { routeId: string; direction: Direction; boarding: number | null; destination: number | null } | null;
+  candidates: readonly (CandidateKey & { retired: string | null })[];
+}
+
+/** The journey's state as `journey()` reports it. */
+export function journeyDiag(s: JourneyState): JourneyDiag {
+  const t = s.trip;
+  return {
+    stage: s.stage,
+    ended: s.ended ?? null,
+    trip: t && { routeId: t.routeId, direction: t.direction, boarding: t.boarding, destination: t.destination },
+    candidates: s.candidates.map(c => ({ ...c.key, retired: c.retired ?? null })),
+  };
 }
 
 /** A follow view suspended by leaving its route (features/follow, step 2.4a): `held` while away, `armed` once Back returns to its route
@@ -91,12 +111,15 @@ export interface DiagnosticsDeps {
   signalFeatures(): readonly SignalFeatureDiag[] | null;
   gl(): GlBackendDiag | null;
   otaChecked(): boolean;
+  journey(): JourneyDiag | null;
   openStop(placeId: string, locId?: string): void;
   openRoute(routeId: string, direction?: Direction): void;
   back(): void;
   closeToMap(): void;
   setLanguage(lang: Lang): void;
   dropSignalDirections(): void;
+  planJourney(from: string, to: string): void;
+  commitJourney(candidate: CandidateKey): void;
 }
 
 export interface Diagnostics {
@@ -126,6 +149,8 @@ export interface Diagnostics {
   /** This launch's OTA check has finished and the app-update note it leaves (if any) is painted (src/ota.ts otaAppReady). False
    *  where there is no check (the web, without the dev stand-in) and until then; a flow waits on it before asserting there is no note. */
   otaChecked(): boolean;
+  /** The Active Journey; null where the page has no reminder runtime. */
+  journey(): JourneyDiag | null;
   readonly actions: {
     /** Open a place's stop sheet; `locId` selects one side. (The spec's openStop(locId) needs a location-to-place lookup first.) */
     openStop(placeId: string, locId?: string): void;
@@ -136,6 +161,10 @@ export interface Diagnostics {
     setLanguage(lang: Lang): void;
     /** Take the directional (TSDM) signal bundle off the map, as if it had gone away. */
     dropSignalDirections(): void;
+    /** Plan a journey between two stop locations (core/journey-candidates): its candidate routes. No screen offers this yet. */
+    planJourney(from: string, to: string): void;
+    /** Commit the journey to one of its candidates, as the rider. */
+    commitJourney(candidate: CandidateKey): void;
   };
 }
 
@@ -156,6 +185,7 @@ export function createDiagnostics(d: DiagnosticsDeps): Diagnostics {
     signalFeatures: () => d.signalFeatures(),
     gl: () => d.gl(),
     otaChecked: () => d.otaChecked(),
+    journey: () => d.journey(),
     actions: Object.freeze({
       openStop: (placeId: string, locId?: string) => d.openStop(placeId, locId),
       openRoute: (routeId: string, direction?: Direction) => d.openRoute(routeId, direction),
@@ -163,6 +193,8 @@ export function createDiagnostics(d: DiagnosticsDeps): Diagnostics {
       closeToMap: () => d.closeToMap(),
       setLanguage: (lang: Lang) => d.setLanguage(lang),
       dropSignalDirections: () => d.dropSignalDirections(),
+      planJourney: (from: string, to: string) => d.planJourney(from, to),
+      commitJourney: (candidate: CandidateKey) => d.commitJourney(candidate),
     }),
   });
 }

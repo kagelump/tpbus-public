@@ -335,6 +335,69 @@ describe('candidates (D9)', () => {
     expect(next.effects).toEqual([{ type: 'demand', candidates: [watch('tpe:B', 1).key, watch('tpe:C', 2).key] }]);
   });
 
+  it('carries a plan on when the reminder starts on its committed route: the key and the others stay, and nothing new is demanded', () => {
+    const planned = run(idleJourney(T), [
+      { type: 'candidates', list: [watch(routeId, 0), watch('tpe:B', 1)] },
+      { type: 'commit', candidate: watch(routeId, 0).key, evidence: 'user' },
+    ]).state;
+    // A reconcile that finds no session keeps the plan.
+    expect(run(planned, [{ type: 'reminder', status: null }]).state).toEqual(planned);
+    // The session's status comes before its route snapshot is read, then with it.
+    const started = run(planned, [{ type: 'reminder', status: status() }, reminder()]);
+    expect(started.effects).toEqual([]);
+    expect(started.state).toMatchObject({
+      stage: 'planned',
+      trip: { routeId, boarding: 0, destination: 2 },
+      candidates: [
+        { key: watch(routeId, 0).key, retired: 'committed' },
+        { key: watch('tpe:B', 1).key, retired: 'outranked' },
+      ],
+    });
+    // The destination moving on: the committed candidate follows it, the retired one stays.
+    const moved = run(started.state, [reminder({ destinationOccurrence: 3, destinationRevision: 1 })]).state;
+    expect(moved.candidates.map(c => [c.key.routeId, c.key.boarding, c.key.alighting, c.retired])).toEqual([
+      [routeId, 0, 3, 'committed'],
+      ['tpe:B', 0, 2, 'outranked'],
+    ]);
+    expect(moved.trip).toMatchObject({ boarding: 0, destination: 3 });
+    // A candidate listed while the reminder runs stays live through its updates.
+    const listed = run(moved, [{ type: 'candidates', list: [watch('tpe:C', 2)] }]).state;
+    const updated = run(listed, [reminder({ state: 'tracking', destinationOccurrence: 3, destinationRevision: 1 })]);
+    expect(updated.state.candidates.find(c => c.key.routeId === 'tpe:C')?.retired).toBeUndefined();
+    expect(updated.effects).toEqual([]);
+  });
+
+  it('takes no live candidate before the snapshot when two on the session’s route could be it', () => {
+    const two = [watch(routeId, 0), { ...watch(routeId, 1), key: { ...watch(routeId, 1).key, alighting: 3 } }];
+    const s = run(idleJourney(T), [{ type: 'candidates', list: two }]).state;
+    expect(run(s, [{ type: 'reminder', status: status() }]).state.candidates).toEqual([]);
+    // With the snapshot, the one whose get-off stop is the session's.
+    expect(run(s, [reminder()]).state.candidates.map(c => [c.key.alighting, c.retired])).toEqual([
+      [2, 'committed'],
+      [3, 'outranked'],
+    ]);
+  });
+
+  it('commits the live candidate a reminder starts on, retiring the others; a session on another route starts afresh', () => {
+    const listed = run(idleJourney(T), [{ type: 'candidates', list: [watch('tpe:B', 0), watch(routeId, 1)] }]).state;
+    const belled = run(listed, [reminder()]);
+    expect(belled.state.candidates.map(c => [c.key.routeId, c.retired])).toEqual([
+      [routeId, 'committed'],
+      ['tpe:B', 'outranked'],
+    ]);
+    expect(belled.effects).toEqual([{ type: 'demand', candidates: [watch(routeId, 1).key] }]);
+    const elsewhere = run(run(idleJourney(T), [{ type: 'candidates', list: [watch('tpe:B', 0)] }]).state, [reminder()]).state;
+    expect(elsewhere.candidates).toEqual([
+      {
+        key: { routeId, direction: 0, boarding: null, alighting: 2 },
+        rank: 0,
+        catchability: 'unknown',
+        nextVehicles: [],
+        retired: 'committed',
+      },
+    ]);
+  });
+
   it('demands nothing once the journey has ended', () => {
     const ended = run(idleJourney(T), [reminder(), reminder({ state: 'missed' })]);
     expect(ended.effects.at(-1)).toEqual({ type: 'demand', candidates: [] });

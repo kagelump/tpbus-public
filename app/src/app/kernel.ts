@@ -10,7 +10,9 @@
 // replayed by `ReplayFeeds` (step 4.7). The fleet is `services/fleet` over fake GPS: the session's `gps` feed, or the fixture
 // containers' files over `FakeHttp` (empty batches unless a test serves buses), polled by data/busfeeds' poller on the virtual clock,
 // with the build's predictor (`@tpbus/predictor`) and no models. Each screen applies the demand reducer's fleet demand where main.ts's
-// `startBuses` does, and the ride reminder's city drives the journey's GPS (`syncJourney`). Not here yet: the A2 stop events (wired to
+// `startBuses` does, and the ride reminder's city drives the journey's GPS (`syncJourney`). The journey (step 5.4) is services/journey's
+// `JourneyRuntime` over the simulated reminder runtime (sim/ride-reminder, the reference matcher), told about each route view as main.ts's
+// reminder UI tells it, with a session's device track played into the simulated runtime; its `demand` is recorded. Not here yet: the A2 stop events (wired to
 // the same feeds, but `wantStopEvents` follows the route's next-bus pick, which the presenter owns), the route entry's priming, the geo
 // bundles, the map presenter and the renderer host (Phase 3), which draw the fleet's View; the kernel's bus layer only records it.
 
@@ -49,9 +51,13 @@ import type { Feed, RawLoc, RawRoute, RawStop } from '../data/taipei-parse';
 import { RouteArrivalsController } from '../features/route/arrivals';
 import { StopArrivalsController } from '../features/stop/arrivals';
 import { stopFrameSide } from '../features/stop/model';
+import type { EncodedPattern } from '../core/geometry/roadshapes';
+import { journeyCandidates } from '../core/journey-candidates';
+import type { CandidateKey } from '../core/journey-controller';
 import type { City, FeedSource, Http } from '../ports';
 import { ArrivalsService } from '../services/arrivals';
 import { FleetService, type FleetFeed, type FleetLayer } from '../services/fleet';
+import { JourneyRuntime } from '../services/journey';
 import { StaticCatalog } from '../services/static-catalog';
 import { Router, type ShowReason } from '../shell/router';
 import {
@@ -59,9 +65,12 @@ import {
   FakePresence,
   MemoryKv,
   MemoryLog,
+  MemorySyncKv,
   ReplayFeeds,
+  SimulatedRideReminder,
   VirtualClock,
   flushMicrotasks,
+  playDeviceTrack,
   sessionStart,
   type TpSession,
 } from '../sim';
@@ -89,6 +98,8 @@ export type KernelOptions = KernelData & {
   /** The virtual clock's start (device epoch ms); a session's own start by default. */
   start?: number;
   lang?: Lang;
+  /** The road shapes a route view hands the journey (geo/route-shapes.json's patterns in the page; the kernel has no geo bundles). */
+  patterns?: Record<string, EncodedPattern>;
 };
 
 /** Where the kernel's seed (and the fixture files beside it) sits. */
@@ -226,6 +237,12 @@ export interface Kernel {
   readonly fleet: FleetService;
   /** What the fleet did (its layer, batches, failures). */
   readonly buses: KernelBuses;
+  /** The Active Journey (services/journey) over the simulated reminder runtime. */
+  readonly journey: JourneyRuntime;
+  /** The simulated reminder runtime (its `published` statuses, `starts`, and test controls). */
+  readonly ride: SimulatedRideReminder;
+  /** Every `demand` the journey asked of the shared subscriptions, in order. */
+  readonly journeyDemand: readonly (readonly CandidateKey[])[];
   /** The catalog in use (null until the stop data is in). */
   places(): CatalogState | null;
   index(): StaticIndex;
@@ -255,6 +272,8 @@ export interface Kernel {
     /** The ride reminder's city for the journey bar's GPS (`vehicleFeed()`: riding with no bus named yet), or null; main.ts `syncJourneyFeed`.
      *  Before the stop data is in, the GPS waits for it. */
     setJourneyCity(city: City | null): void;
+    /** Plan a journey from one stop to another (core/journey-candidates over the index): the journey's candidates. */
+    planJourney(from: Id, to: Id): void;
   };
   /** Advance the virtual clock, letting awaited work (worker messages, downloads) settle between timers. */
   advance(ms: number): Promise<void>;
@@ -447,6 +466,30 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
     clock,
     scheduler: clock,
   });
+  // The journey (main.ts's ride reminder block), on the simulated runtime: one per kernel, connected before the first route view.
+  const ride = new SimulatedRideReminder(() => clock.now());
+  const journeyDemand: CandidateKey[][] = [];
+  let ids = 0;
+  const journey = new JourneyRuntime({
+    bridge: ride,
+    clock,
+    scheduler: clock,
+    kv: new MemorySyncKv(),
+    simulated: true,
+    language: () => lang,
+    riderFix: () => null,
+    cityShapes: async () => null,
+    serviceOrders: async () => ({ reason: 'service-unavailable' }),
+    newId: () => `kernel-session-${++ids}`,
+    changed: () => fleet.syncJourney(), // main.ts's syncJourneyFeed
+    open: () => {},
+    demand: keys => void journeyDemand.push([...keys]),
+  });
+  // RideReminderUi.connect: connect, then read the runtime's session.
+  const connected = journey.session.connect().then(async ok => {
+    if (ok) await journey.session.reconcile();
+  });
+  const stopTrack = o.session ? playDeviceTrack(o.session, { clock, scheduler: clock }, fix => void ride.locate(fix)) : () => {};
   const releaseStop = () => {
     stopArrivals.stop();
     place = null;
@@ -534,6 +577,13 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
         router.replace(frame);
         routeArrivals.start(frame, detail);
         startBuses(null); // features/route/screen, once the route's entry has run (the kernel has no motion)
+        // main.ts presentRideRoute: the route view the bells are on, with the stop it was opened from and its road shapes.
+        const shown = frame;
+        void connected.then(() => {
+          // Still on this route (a Back before the runtime connected left it).
+          if (router.mounted === 'route' && route?.routeId === shown.routeId && route.direction === shown.direction)
+            journey.view({ detail, direction: shown.direction, context: shown.selectedOccurrence, patterns: o.patterns });
+        });
       },
       unmount: () => routeArrivals.stop(),
     },
@@ -655,6 +705,9 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
       // Before the stop data is in, main.ts's `journey` dep has no index to read (catIndex() is undefined): the city waits for the load.
       if (current()) fleet.syncJourney();
     },
+    planJourney(from, to) {
+      journey.plan(journeyCandidates(index(), from, to, lang));
+    },
   };
 
   const settle = () => flushMicrotasks(50);
@@ -673,6 +726,9 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
     routeArrivals,
     fleet,
     buses,
+    journey,
+    ride,
+    journeyDemand,
     places: current,
     index,
     stop() {
@@ -724,6 +780,7 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
       stopLoaded();
       stopPresence();
       stopRoute();
+      stopTrack();
       worker?.terminate();
       stopArrivals.release();
       routeArrivals.stop();

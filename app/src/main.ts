@@ -63,7 +63,7 @@ import { RideReminderUi } from './features/journey/reminder-ui';
 import { nativeRideReminder } from './platform/ride-reminder';
 import { journeyAlert } from './ui/journey-variants';
 import { JourneyRuntime } from './services/journey';
-import { fixtureRideReminder } from './app/dev-ride-reminder';
+import { fixtureRideReminder, playRideTrack } from './app/dev-ride-reminder';
 import { INLINE_PHASES, refreshStatusText, startDisplayRefresh } from './core/refresh';
 import { HomeStore, homeAlreadyOpen } from './core/home-store';
 import { SettingsStore, type Settings } from './core/settings';
@@ -112,7 +112,8 @@ import { SearchController } from './ui/search-controller';
 import { installationIdentity } from './adapters/installation-identity';
 import { createMeasurement } from './app/measurement';
 import { createPostHogSearchQa } from './app/posthog-search-qa';
-import { createDiagnostics, installDiagnostics } from './app/diagnostics';
+import { createDiagnostics, installDiagnostics, journeyDiag } from './app/diagnostics';
+import { journeyCandidates } from './core/journey-candidates';
 import { glDiagnosticReads } from './app/gl-diagnostics';
 import { RouteKeypad } from './ui/route-keypad-controller';
 import {
@@ -4946,12 +4947,18 @@ if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1')
       // The GL JS backend's own objects (app/gl-diagnostics.ts): null on a native renderer.
       ...glDiagnosticReads(glBackend),
       otaChecked: () => otaChecked,
+      journey: () => (journey ? journeyDiag(journey.state.get()) : null),
       openStop: (placeId, locId) => selectPlace(placeId, locId),
       openRoute: (routeId, direction) => void routeScreen.open(routeId, direction),
       back: goBack,
       closeToMap: closeEverythingToMap,
       setLanguage,
       dropSignalDirections: () => adapter.signals?.setDirBundle(null),
+      planJourney: (from, to) => {
+        const index = catalog.get()?.index;
+        if (index) journey?.plan(journeyCandidates(index, from, to, uiLang()));
+      },
+      commitJourney: candidate => journey?.commit(candidate),
     }),
   );
 if (import.meta.env.VITE_DEMO) {
@@ -5056,6 +5063,8 @@ addEventListener('tpbus:android-back', event => {
 });
 // ---- ride reminder bridge (the journey bar)
 const rideFixture = fixtureRideReminder();
+// `?replay=…&ridesim` (dev builds): the session's device track rides the simulated reminder.
+if (rideFixture && devData) devData.then(d => playRideTrack(rideFixture, d.session())).catch(() => {});
 const rideReminderBridge = rideFixture ?? nativeRideReminder();
 if (rideReminderBridge) {
   const serviceOrders = new RideServiceOrders({
