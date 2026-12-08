@@ -21,7 +21,8 @@ import {
 } from '../core/zero-state';
 import type { LatLon } from '../core/nearby';
 import { distM } from '../core/geo';
-import { Poller } from '../data/poller';
+import { LIVE_POLLER_PORTS, Poller } from '../data/poller';
+import { cityOfLocations } from '../core/eta-clock';
 import { HomeDrawer } from './home-drawer';
 import {
   HOME_TABS,
@@ -367,6 +368,8 @@ export class HomePanel {
     this.failed = false;
     if (!ids.length || !this.shown) return;
     let answered = false;
+    // Sides all served by one city's routes: an empty result is polled on that city's clock (data/poller), not Taipei's.
+    const city = this.modelIndex ? cityOfLocations(this.modelIndex, ids) : undefined;
     this.poller = new Poller(
       () => this.deps.arrivals(ids),
       r => {
@@ -384,6 +387,10 @@ export class HomePanel {
           this.paint();
         }
       },
+      undefined,
+      0,
+      LIVE_POLLER_PORTS,
+      city,
     );
     this.poller.start();
   }

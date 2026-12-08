@@ -56,13 +56,14 @@ export interface Presentation {
  * The feed clock of each city serving `arrivals` (Taipei first, then New Taipei), null where that city's feed gave no usable clock; just the
  * result's clock when there are no arrivals. The numbers of `feedClocksOf` (core/eta-clock), which says which city each one is.
  */
-export function cityClocks(r: ArrivalsResult, arrivals: readonly Arrival[] = r.arrivals): (number | null)[] {
-  return feedClocksOf(r, arrivals).map(c => c.sourceUpdatedAt);
+export function cityClocks(r: ArrivalsResult, arrivals: readonly Arrival[] = r.arrivals, city?: City): (number | null)[] {
+  return feedClocksOf(r, arrivals, city).map(c => c.sourceUpdatedAt);
 }
 
-/** The older feed clock among the cities serving `rows`; cities without a usable clock are left out. */
-function locationClock(rows: PresentRow[], r: ArrivalsResult): number | null {
-  if (!rows.length) return r.sourceUpdatedAt;
+/** The older feed clock among the cities serving `rows`; cities without a usable clock are left out. With no rows, the clock of `city`
+ *  (the one city serving the location; Taipei's when there is none), null when that city's feed gave none. */
+function locationClock(rows: PresentRow[], r: ArrivalsResult, city: City | undefined): number | null {
+  if (!rows.length) return cityClocks(r, [], city)[0] ?? null;
   const clocks = cityClocks(
     r,
     rows.map(x => x.arrival),
@@ -83,6 +84,9 @@ export function presentLocation(input: {
   lang?: Lang;
   /** Departure evidence from the stop poller (#39). Omitted: no departed state. */
   departures?: DepartureLog | null;
+  /** The one city whose routes serve the location (core/eta-clock `cityOfLocations`): an empty result is dated by its clock, never by
+   *  the other city's. Omitted: Taipei's. */
+  city?: City;
 }): Presentation {
   const lang = input.lang ?? DEFAULT_LANG;
   const r = input.result;
@@ -126,7 +130,9 @@ export function presentLocation(input: {
     const failed = new Set(r.failedSources ?? []);
     const cityOf = (a: Arrival): City => (a.routeId.startsWith('ntpc:') ? 'ntpc' : 'tpe');
     for (const city of ['tpe', 'ntpc'] as const) {
-      if (!failed.has(city) || !rows.some(x => cityOf(x.arrival) === city)) continue;
+      // An empty side is its one city's (Taipei's when none is known): a failed download there is named too.
+      const onSide = rows.length ? rows.some(x => cityOf(x.arrival) === city) : (input.city ?? 'tpe') === city;
+      if (!failed.has(city) || !onSide) continue;
       const kept = city === 'tpe' ? r.sourceUpdatedAt !== null : r.ntpcSourceUpdatedAt !== undefined && r.ntpcSourceUpdatedAt !== null;
       const [zh, en] = city === 'tpe' ? ['臺北市', 'Taipei'] : ['新北市', 'New Taipei'];
       notices.push({
@@ -140,7 +146,9 @@ export function presentLocation(input: {
     const missing = (c: number | null) => c === null || !Number.isFinite(c);
     // A failed city's clock-less rows are explained by the notice above, not by a clock notice.
     const judged = rows.filter(({ arrival }) => !(failed.has(cityOf(arrival)) && missing(clockOf(arrival))));
-    const clocks = rows.length ? judged.map(({ arrival }) => clockOf(arrival)) : [r.sourceUpdatedAt];
+    const emptyClock = rows.length ? null : locationClock(rows, r, input.city),
+      emptyFailed = !rows.length && failed.has(input.city ?? 'tpe') && missing(emptyClock);
+    const clocks = rows.length ? judged.map(({ arrival }) => clockOf(arrival)) : emptyFailed ? [] : [emptyClock];
     const total = rows.length ? rows.length : 1;
     const fresh = clocks.map(c => freshness(c, input.now));
     const stale = fresh.filter(f => f === 'stale').length;
@@ -192,6 +200,6 @@ export function presentLocation(input: {
     statusGroups,
     emptyText: r && rows.length === 0 ? tr(lang, '目前沒有這個站位的到站資料', 'No arrival data for this boarding side right now') : null,
     notices,
-    sourceUpdatedAt: r ? locationClock(rows, r) : null,
+    sourceUpdatedAt: r ? locationClock(rows, r, input.city) : null,
   };
 }

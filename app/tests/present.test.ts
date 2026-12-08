@@ -218,6 +218,38 @@ describe("the boarding side's own source clock (#81)", () => {
   });
 });
 
+describe('an empty side served by New Taipei only', () => {
+  // An unscoped stop request's `sourceUpdatedAt` is Taipei's; with no rows, the side is dated by its one city's own clock.
+  const empty = (ntpcSourceUpdatedAt?: number | null) => res([], t0, ntpcSourceUpdatedAt === undefined ? {} : { ntpcSourceUpdatedAt });
+  const show = (r: ArrivalsResult) => presentLocation({ result: r, locationId: 'L1', now: t0 + 60_000, city: 'ntpc' });
+  it("reads New Taipei's clock, never Taipei's", () => {
+    expect(show(empty(t0 - 30_000)).sourceUpdatedAt).toBe(t0 - 30_000);
+  });
+  it('shows a missing New Taipei clock as missing', () => {
+    for (const r of [empty(), empty(null)]) {
+      const p = show(r);
+      expect(p.sourceUpdatedAt).toBeNull();
+      expect(p.notices.map(n => n.kind)).toContain('unknown');
+    }
+  });
+  it('a stale New Taipei clock is stale though Taipei is fresh', () => {
+    expect(show(empty(t0 - 3_600_000)).notices.map(n => n.kind)).toContain('stale');
+  });
+  it("names a failed New Taipei download, instead of blaming the source's clock", () => {
+    const p = show({ ...empty(null), failedSources: ['ntpc'] });
+    expect(p.notices.map(n => n.text)).toEqual(['新北市到站資料暫時無法取得']);
+  });
+  it("an empty Taipei side next to New Taipei rows is not dated by New Taipei's clock", () => {
+    const r = res([a({ routeId: 'ntpc:R2', locationId: 'L2' })], t0 - 20_000, { ntpcSourceUpdatedAt: t0 - 20_000 });
+    const p = presentLocation({ result: r, locationId: 'L1', now: t0 + 60_000, city: 'tpe' });
+    expect(p.sourceUpdatedAt).toBeNull();
+    expect(p.notices.map(n => n.kind)).toContain('unknown');
+  });
+  it('without a city, an empty side keeps the result clock (Taipei)', () => {
+    expect(presentLocation({ result: empty(t0 - 30_000), locationId: 'L1', now: t0 + 60_000 }).sourceUpdatedAt).toBe(t0);
+  });
+});
+
 describe('recently departed rows (issue #39)', () => {
   const entry = (o: Partial<DepartedEntry> = {}): DepartedEntry => ({
     key: 'k',
