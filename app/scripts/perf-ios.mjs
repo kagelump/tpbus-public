@@ -265,7 +265,7 @@ if (!o['skip-build'] && native) {
     VITE_PERF_SCENARIO: scenarios.map(s => s.name).join(','),
     VITE_PERF_BUILD_ID: buildId,
     ...(o.profile ? { VITE_PERF: '1' } : {}),
-    // The iOS app picks MapLibre Native at startup when its NativeMap plugin is there (renderers/map-kind): `gl` and `none` force GL JS.
+    // The iOS app picks MapLibre Native at startup when its NativeMap plugin is there (src/app/platform.ts): `gl` and `none` force GL JS.
     ...(plan.map === 'none' ? { VITE_PERF_MAP: 'none' } : plan.map === 'gl' ? { VITE_PERF_MAP: 'gl' } : {}),
     ...(plan.map === 'shadow' ? { VITE_NATIVE_MAP: '1' } : {}),
     ...(plan.map === 'shadow' && plan.buses === 'on' ? { VITE_NATIVE_BUSES: '1' } : {}),

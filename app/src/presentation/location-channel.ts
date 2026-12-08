@@ -1,4 +1,4 @@
-// The location channel's send gate (step 3.1b), moved out of renderers/native-map-host.ts as it was.
+// The location channel's send gate (step 3.1b), moved out of the native map host (renderer-host/renderer-map-host.ts) as it was.
 import type { LocationPresentation } from '../renderer-api';
 
 /**

@@ -89,7 +89,7 @@ export interface MapIntent {
 }
 
 /**
- * What the store writes to: a map host (NativeMapHost, MapAdapter). The context fields go to `updateScene`, one field a call, as a
+ * What the store writes to: a map host (RendererMapHost, MapAdapter). The context fields go to `updateScene`, one field a call, as a
  * `SceneWrite`; the host turns each into its scene inputs (scene-channels.ts `applySceneWrite`) and draws the channels that changed.
  */
 export interface MapHost {

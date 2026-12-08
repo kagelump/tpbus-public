@@ -10,8 +10,6 @@ import {
   type NativeRendererBridge,
 } from './native-renderer-client';
 
-export { isNativeAndroidRendererAvailable } from './native-availability';
-
 const BASE_STYLE_RETRY_MS = 30_000;
 // One base style per page: recovery renderers get new bridges but reuse it.
 let baseStyle: Record<string, unknown> | undefined;

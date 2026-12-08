@@ -1,4 +1,4 @@
-// The signals coordinator (step 3.2b), moved out of renderers/native-map-host.ts as it was: the switch and route context, the ride's
+// The signals coordinator (step 3.2b), moved out of the native map host (renderer-host/renderer-map-host.ts) as it was: the switch and route context, the ride's
 // controllers ahead, and the reconcile timer (the next modelled phase boundary, 3..30 s). Which heads it sends is
 // presentation/signal-channel.ts. The host is the native map host (a narrow interface here); the device clock comes in as a dep.
 import type { GeoBounds, SignalHead } from '../renderer-api';

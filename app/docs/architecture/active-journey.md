@@ -12,7 +12,7 @@
 | Bound to | a vehicle (the next bus for the *selected* stop) | a route snapshot and a destination occurrence |
 | Position from | bus GPS (predictor `displayS` on a `SmoothPath`) | rider GPS through the C matcher |
 | Lifetime | until it ends (Back, the FAB, another route or direction, closing to the map); leaving the route for a stop or search suspends it, and Back resumes it on the same bus (step 2.4) | durable; survives navigation and the WebView, but not process death |
-| Tick | the renderer's: a rAF in `bus-layer`, or `NativeMapHost`'s 350 ms interval | native location callbacks |
+| Tick | the renderer's: a rAF in `bus-layer`, or `RendererMapHost`'s 350 ms interval | native location callbacks |
 | "Your stop" | `route.selectedOccurrence` (really the boarding stop) | `destinationOccurrence` (journey-window index ≠ displayed index) |
 
 Where they collide:
@@ -31,7 +31,7 @@ Where they collide:
   | user and device fix | 10 min |
   | saved fix | 2 h |
   | any fix | 6 h |
-- **`core/journey-position.ts` is half-built.** It defines `ridingConfident`, `disembarked` and an estimated position, but only `browsing` and `remoteFollow` are ever set, and only by `NativeMapHost`.
+- **`core/journey-position.ts` is half-built.** It defines `ridingConfident`, `disembarked` and an estimated position, but only `browsing` and `remoteFollow` are ever set, and only by `RendererMapHost`.
 - **The follow view depends on the renderer.** Its tick and band verdicts live in the renderer, against invariant 1 (a disposable renderer must never interrupt an Active Journey). For a camera mode that is acceptable; for a journey it is not.
 - **Location has no single stream.** There are seven fix shapes (`LocationFix`, `Fix`/`TrackedFix`, `UserFix`, `DeviceGpsFix`, `RideFix`, `LaunchFix`, `LatLon`). `main.ts` copied each fix into the `userFix`/`youFix` globals that ten consumers read; since step 1.4 they read `userFix()` over `services/location`'s store (`youFix` was always the same object and is gone).
 

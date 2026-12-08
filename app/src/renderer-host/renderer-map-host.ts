@@ -1,39 +1,32 @@
-// Native MapHost wired directly to ScenePresenter + the platform renderer (TPBusRenderer).
-// Replaces legacy AppMap / NativeAppMap / NativeMarker / StyleProps / JS shadow camera on iOS:
-// zero maplibre-gl imports, zero WebView map-anchored canvases, zero per-frame camera streaming.
-import { reloadWithWebMap } from './map-kind';
-
+// The map host for any TPBusRenderer (step 3.6c, was NativeMapHost): ScenePresenter, the camera driver, the fleet and signal
+// coordinators and the scene channels, over the renderer the composition root hands it (src/app/platform.ts: the native TPBusRenderer
+// on iOS, or GlJsRenderer over MapLibre behind `?map=gl`). It never constructs a renderer: `makeRenderer` and the recovery policy are its
+// options, and so is what only the native page does (its CSS class).
 import {
   type GeoBounds,
   type Insets,
   type PathGeometrySource,
   type RendererCapabilities,
+  type RendererDiagnostics,
   type RendererDiagnosticsSnapshot,
   type SceneSnapshot,
   type SemanticHighlight,
   type SignalHead,
   type StopPresentation,
+  type TPBusRenderer,
   type VehicleTrack,
   type LocationPresentation,
   type RenderProfile,
 } from '../renderer-api';
 
-import { ScenePresenter } from '../renderer-host/scene-presenter';
-import { CameraDriver, toAxes, toCamera } from '../renderer-host/camera-driver';
+import { ScenePresenter } from './scene-presenter';
+import { CameraDriver, toAxes, toCamera } from './camera-driver';
 
-import { NativeFleetCoordinator } from '../renderer-host/fleet-coordinator';
+import { NativeFleetCoordinator } from './fleet-coordinator';
 
-import { NativeSignalCoordinator } from '../renderer-host/signal-coordinator';
+import { NativeSignalCoordinator } from './signal-coordinator';
 
 import { measureViewport, observeViewportRects, type ViewportObserver } from '../presentation/viewport-observer';
-
-import { NativeIOSRenderer } from './native-ios-renderer';
-
-import { NativeAndroidRenderer } from './native-android-renderer';
-
-import { isNativeAndroidRendererAvailable } from './native-availability';
-
-import type { NativeRendererClient } from './native-renderer-client';
 
 import { computeLocationPresentation, type DeviceGpsFix, type RiderJourneyMode } from '../core/journey-position';
 
@@ -47,7 +40,7 @@ import type { Camera, SceneFrame } from '../core/scene';
 
 import type { PlatformFeature } from '../core/islands';
 
-import type { LaneBranch } from '../data/lanes';
+import type { LaneBranch } from '../core/lane-shards';
 
 import type { VehicleKey } from '../core/prediction/types';
 
@@ -75,24 +68,74 @@ import {
 import type { MapHost } from '../presentation/map-intent';
 import type { CameraHostPort, CameraMove, CameraOutcome } from '../presentation/camera-director';
 
-import { realNow } from '../perf-clock';
+/** What the host drives: a TPBusRenderer with its diagnostics; a native one also keeps its last bridge messages (dev and perf builds). */
+export type HostRenderer = TPBusRenderer & RendererDiagnostics & { bridgeRecords?(): readonly unknown[] };
 
-import { effectiveLabelsAvoidBusPaths, onNativeExperimentsChange } from './native-experiments';
+/** What happens when the renderer fails. */
+export interface RecoveryPolicy {
+  /** Replacement renderers (`makeRenderer` again, a new generation) allowed in a session before the failed one is left failed. */
+  readonly maxReplacements: number;
+  /**
+   * The renderer could not start, a replacement failed, or none is left: true when the page takes over (native Android reloads with
+   * the web map), so `init` resolves null. False: `init` throws, and a failure after it is logged.
+   */
+  fallBack(): boolean;
+}
+
+/** Labels avoid bus paths (renderer contract §7): the Debug tab's experiment, read into the render profile, applied at once on a change. */
+export interface LabelsAvoidExperiment {
+  mode(): 'off' | 'near' | 'all';
+  onChange(fn: () => void): () => void;
+}
+
+export interface RendererMapHostOptions {
+  /** Which renderer this is: the view hook reports it, and on `gl` the host's `map` is the renderer's MapLibre map (`glMap`). */
+  readonly kind: 'native' | 'gl';
+  /** A renderer to start with (tests); otherwise `init` makes one. */
+  readonly renderer?: HostRenderer;
+  /** Makes the renderer: at `init` (GL builds its map there, in `container`, at `start`), and again for a replacement after a failure. */
+  readonly makeRenderer: (at: { container: string; start: Camera; themes: ViewThemes }) => HostRenderer | Promise<HostRenderer>;
+  readonly recovery: RecoveryPolicy;
+  /** `gl`: the renderer's MapLibre map once it is built (`view.gl`, `legacy.adapter.map`), in place of the native camera facade. */
+  readonly glMap?: () => unknown;
+  /** A class the page's root element takes at `init` (native: `native-map`, which lets the native map show through the page). */
+  readonly pageClass?: string;
+  readonly labelsAvoidBusPaths?: LabelsAvoidExperiment;
+  /** The device's own clock (perf scenario builds pin `Date`): the fleet and signal coordinators' frame of reference. */
+  readonly deviceNow?: () => number;
+}
 
 export type { RouteMapRenderInput } from '../presentation/context-channels';
 
+/** The camera reads, camera intents and event hooks main.ts still calls through `adapter.map` on native (`RendererMapHost.map`). */
+export interface NativeMapFacade {
+  readonly kind: 'native';
+  getCenter: () => { lng: number; lat: number; toArray: () => [number, number] };
+  getZoom: () => number;
+  getPitch: () => number;
+  getBearing: () => number;
+  getPadding: () => Insets;
+  jumpTo: (o: { center?: [number, number]; zoom?: number; pitch?: number; bearing?: number }) => void;
+  easeTo: (o: { center?: [number, number]; zoom?: number; pitch?: number; bearing?: number; duration?: number; easeId?: string }) => void;
+  stop: () => void;
+  on: (ev: string, fn: (e: Record<string, unknown>) => void) => void;
+  off: (ev: string, fn: (e: Record<string, unknown>) => void) => void;
+  getContainer: () => HTMLElement;
+  getCanvas: () => { clientWidth: number; clientHeight: number; getBoundingClientRect: () => DOMRect };
+  touchPitch: { isEnabled: () => boolean; enable: () => void; disable: () => void };
+}
+
 /**
- * Application-facing native host backed directly by ScenePresenter and the platform renderer (TPBusRenderer).
- * Zero MapLibre GL JS, zero AppMap/NativeAppMap, zero WebView map-anchored canvases.
+ * Application-facing map host backed by ScenePresenter and a TPBusRenderer (the native renderer, or GlJsRenderer).
  *
  * DEPRECATED SURFACE (the GL JS cutover): main.ts still drives this host through MapAdapter's shape (it is cast to
- * `MapAdapter`): the `map` facade, the `stops`/`labels`/`buses`/`signals` coordinators' AppMap-style methods, the `on*` callbacks, and
+ * `MapAdapter`): the `map` facade (native; on GL the MapLibre map itself), the `stops`/`labels`/`buses`/`signals` coordinators' AppMap-style methods, the `on*` callbacks, and
  * `apply`/`jumpTo`/`easeTo`. The GL JS cutover moves main.ts onto `ScenePresenter` intents for both backends and deletes this surface; only the
  * presenter wiring, fleet/signal/context builders and native camera intents (`fitRide`, `animateCamera`, framing watches) remain.
  * The cast means TypeScript does not catch a call to a MapAdapter member this host lacks: add no new callers.
  */
-export class NativeMapHost implements MapHost, CameraHostPort {
-  readonly kind = 'native' as const;
+export class RendererMapHost implements MapHost, CameraHostPort {
+  readonly kind: 'native' | 'gl';
   readonly appCamera = new AppCamera(
     f => requestAnimationFrame(f),
     () => performance.now(),
@@ -125,7 +168,8 @@ export class NativeMapHost implements MapHost, CameraHostPort {
    */
   readonly perfCounters = { placeStopBuilds: 0, placeIndexBuilds: 0, placesScanned: 0 };
 
-  private renderer: NativeRendererClient;
+  /** Null until `init` makes it (unless the options hand one in). */
+  private renderer: HostRenderer | null;
   private presenter: ScenePresenter | null = null;
   private viewportObserver: ViewportObserver | null = null;
   private baseUsableResolve: (() => void) | null = null;
@@ -184,22 +228,7 @@ export class NativeMapHost implements MapHost, CameraHostPort {
    * projection (`project`, `getBounds`, field of view are gone): visibility comes from native checkpoints (`visibleBounds`, framing
    * watches) and fitting from native commands. Add no new callers.
    */
-  readonly map: {
-    readonly kind: 'native';
-    getCenter: () => { lng: number; lat: number; toArray: () => [number, number] };
-    getZoom: () => number;
-    getPitch: () => number;
-    getBearing: () => number;
-    getPadding: () => Insets;
-    jumpTo: (o: { center?: [number, number]; zoom?: number; pitch?: number; bearing?: number }) => void;
-    easeTo: (o: { center?: [number, number]; zoom?: number; pitch?: number; bearing?: number; duration?: number; easeId?: string }) => void;
-    stop: () => void;
-    on: (ev: string, fn: (e: Record<string, unknown>) => void) => void;
-    off: (ev: string, fn: (e: Record<string, unknown>) => void) => void;
-    getContainer: () => HTMLElement;
-    getCanvas: () => { clientWidth: number; clientHeight: number; getBoundingClientRect: () => DOMRect };
-    touchPitch: { isEnabled: () => boolean; enable: () => void; disable: () => void };
-  };
+  private readonly facade: NativeMapFacade;
 
   onRouteContact: () => void = () => {};
   onRouteRelease: () => void = () => {};
@@ -215,26 +244,37 @@ export class NativeMapHost implements MapHost, CameraHostPort {
   onStopChoose: (options: TapDot[]) => void = () => {};
   onEmptyTap: () => boolean = () => false;
   onRouteOverlayChange: () => void = () => {};
+  private signalTap: ((signalId: string) => void) | null = null;
+  /**
+   * A tap on a signal head the renderer drew. Null (the default) leaves signal hits to the targets below them (the presenter acts on a
+   * hit only with a handler): the signal card is GL's only, and native renderers draw none.
+   */
+  get onSignalTap(): ((signalId: string) => void) | null {
+    return this.signalTap;
+  }
+  set onSignalTap(fn: ((signalId: string) => void) | null) {
+    this.signalTap = fn;
+    this.presenter?.setCallbacks({ onSignalTap: fn ?? undefined });
+  }
 
-  /** Native renderer recreations after a failure in this session (bounded, so a renderer that keeps failing is left failed). */
+  /** Renderer recreations after a failure in this session (bounded by the recovery policy). */
   private recoveries = 0;
-  private static readonly MAX_RECOVERIES = 2;
+  /** Where the map is drawn and the camera it opened at (`init`'s), for a replacement renderer. */
+  private at: { container: string; start: Camera } = { container: 'map', start: { center: [0, 0], zoom: 0, pitch: 0, bearing: 0 } };
 
-  constructor(
-    renderer?: NativeRendererClient,
-    private readonly makeRenderer: () => NativeRendererClient = () =>
-      isNativeAndroidRendererAvailable() ? new NativeAndroidRenderer() : new NativeIOSRenderer(),
-  ) {
-    this.renderer = renderer ?? makeRenderer();
+  constructor(private readonly opts: RendererMapHostOptions) {
+    this.kind = opts.kind;
+    this.renderer = opts.renderer ?? null;
+    const deviceNow = opts.deviceNow ?? Date.now;
     this.channels = new SceneChannelBuilder(this.perfCounters);
-    this.buses = new NativeFleetCoordinator(this, { deviceNow: realNow, dev: import.meta.env.DEV });
-    this.offExperiments = onNativeExperimentsChange(() => this.syncProfile()); // a Debug tab switch applies at once
-    this.signals = new NativeSignalCoordinator(this, { deviceNow: realNow });
+    this.buses = new NativeFleetCoordinator(this, { deviceNow, dev: import.meta.env.DEV });
+    this.offExperiments = opts.labelsAvoidBusPaths?.onChange(() => this.syncProfile()) ?? (() => {}); // a Debug tab switch applies at once
+    this.signals = new NativeSignalCoordinator(this, { deviceNow });
     this.baseUsablePromise = new Promise<void>(resolve => {
       this.baseUsableResolve = resolve;
     });
 
-    this.map = {
+    this.facade = {
       kind: 'native',
       getCenter: () => {
         const c = this.camera().center;
@@ -269,13 +309,26 @@ export class NativeMapHost implements MapHost, CameraHostPort {
     };
   }
 
-  get tpbusRenderer(): NativeRendererClient {
-    return this.renderer;
+  /**
+   * TEMPORARY (the GL JS cutover deletes it): the map main.ts still reads through `adapter.map`. Native: the camera facade above. GL: the
+   * renderer's MapLibre map (undefined until `init` builds it, as MapAdapter's), which the browser flows' `view.gl` and
+   * `legacy.adapter.map` read too; MapLibre fires its own events on it, so the facade's listeners have nothing to do there.
+   */
+  get map(): NativeMapFacade {
+    return (this.opts.kind === 'gl' ? this.opts.glMap?.() : this.facade) as NativeMapFacade;
   }
 
-  async init(_container: string, places: readonly Place[], start: Camera, weightOf?: (p: Place) => number): Promise<this | null> {
+  async init(container: string, places: readonly Place[], start: Camera, weightOf?: (p: Place) => number): Promise<this | null> {
     this.applyWrite({ places: { list: places, weight: weightOf } });
-    document.documentElement.classList.add('native-map');
+    if (this.opts.pageClass) document.documentElement.classList.add(this.opts.pageClass);
+    this.at = { container, start };
+    let renderer: HostRenderer;
+    try {
+      renderer = this.renderer ??= await this.opts.makeRenderer({ container, start, themes: this.themes });
+    } catch (error) {
+      if (this.opts.recovery.fallBack()) return null;
+      throw error;
+    }
 
     const viewport = measureViewport(this.framingInsets);
     const initialScene: SceneSnapshot = {
@@ -297,7 +350,7 @@ export class NativeMapHost implements MapHost, CameraHostPort {
     };
 
     this.presenter = new ScenePresenter({
-      renderer: this.renderer,
+      renderer,
       generation: 1,
       initialCamera: toAxes(start),
       initialScene,
@@ -366,6 +419,7 @@ export class NativeMapHost implements MapHost, CameraHostPort {
           const m = /^ride-bus-(\d+)$/.exec(w.id);
           if (m) this.onRideWatchChange(Number(m[1]), w.inside);
         },
+        onSignalTap: this.signalTap ?? undefined,
         onCameraSettled: (cam, userInitiated) => {
           // App-camera settling follows the native terminal event, not synthetic per-frame `moved()` calls.
           this.appCamera.moved();
@@ -384,7 +438,7 @@ export class NativeMapHost implements MapHost, CameraHostPort {
     try {
       this.noteCapabilities(await this.presenter.start());
     } catch (error) {
-      if (isNativeAndroidRendererAvailable() && reloadWithWebMap()) return null;
+      if (this.opts.recovery.fallBack()) return null;
       throw error;
     }
     this.viewportObserver = observeViewportRects(
@@ -396,23 +450,24 @@ export class NativeMapHost implements MapHost, CameraHostPort {
   }
 
   /**
-   * The native renderer failed while JS lives on: replace it with a new instance (a new generation). The presenter re-mints the live
-   * fleet's paths, replays the desired scene and restores the camera from its checkpoint without replaying old commands (review P1).
+   * The renderer failed while JS lives on: replace it with a new instance (a new generation), as often as the recovery policy allows.
+   * The presenter re-mints the live fleet's paths, replays the desired scene and restores the camera from its checkpoint without
+   * replaying old commands (review P1).
    */
   private async recoverRenderer(): Promise<void> {
     if (!this.presenter) return;
-    if (this.recoveries >= NativeMapHost.MAX_RECOVERIES) {
-      if (isNativeAndroidRendererAvailable()) reloadWithWebMap();
+    const policy = this.opts.recovery;
+    if (this.recoveries >= policy.maxReplacements) {
+      if (!policy.fallBack()) console.error('[tpbus] the map renderer failed, with no replacement left');
       return;
     }
     this.recoveries++;
-    this.renderer = this.makeRenderer();
-    this.cam.rendererReplaced();
     try {
+      this.renderer = await this.opts.makeRenderer({ ...this.at, themes: this.themes });
+      this.cam.rendererReplaced();
       this.noteCapabilities(await this.presenter.attachReplacement(this.renderer));
     } catch (error) {
-      if (isNativeAndroidRendererAvailable()) reloadWithWebMap();
-      else console.error('[tpbus] renderer replacement failed', error);
+      if (!policy.fallBack()) console.error('[tpbus] renderer replacement failed', error);
     }
   }
 
@@ -552,6 +607,11 @@ export class NativeMapHost implements MapHost, CameraHostPort {
   }
 
   onRideWatchChange: (marginPt: number, inside: boolean) => void = () => {};
+
+  /** The framing band's insets as the host holds them (the view hook's padding): sent with each camera command and viewport update. */
+  framing(): Insets {
+    return { ...this.framingInsets };
+  }
 
   private setFramingInsets(insets: Insets): void {
     const f = this.framingInsets;
@@ -845,7 +905,7 @@ export class NativeMapHost implements MapHost, CameraHostPort {
 
   private profile(): RenderProfile {
     // Debug builds only: a value saved by a dev build must not switch it on in a release installed over it.
-    const avoid = import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1' ? effectiveLabelsAvoidBusPaths() : 'off';
+    const avoid = this.opts.labelsAvoidBusPaths?.mode() ?? 'off';
     return {
       power: this.lowPower ? 'low' : 'normal',
       visibility: this.obscured ? 'obscured' : 'visible',
@@ -875,17 +935,18 @@ export class NativeMapHost implements MapHost, CameraHostPort {
     this.presenter?.updateSignals(heads);
   }
 
-  /** Dev and perf builds: the last messages across the renderer bridge (bridge-trace.ts). */
-  bridgeRecords() {
-    return this.renderer.bridgeRecords();
+  /** Dev and perf builds: the last messages across a native renderer's bridge (renderers/bridge-trace.ts); none for GL. */
+  bridgeRecords(): readonly unknown[] {
+    return this.renderer?.bridgeRecords?.() ?? [];
   }
 
   async frames(): Promise<number> {
-    const d = await this.renderer.getDiagnostics();
-    return d.basemapFrames;
+    const d = await this.renderer?.getDiagnostics();
+    return d?.basemapFrames ?? 0;
   }
 
   async phaseExtras(): Promise<Record<string, string | number>> {
+    if (!this.renderer) return {};
     const d: RendererDiagnosticsSnapshot = await this.renderer.getDiagnostics();
     const prev = this.lastDiag;
     this.lastDiag = d;

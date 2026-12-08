@@ -96,7 +96,7 @@ export interface CameraAnimator {
 }
 
 /**
- * What the controller uses of the map host (its Deps): `MapAdapter` on GL JS, `NativeMapHost` on native. The optional members are the
+ * What the controller uses of the map host (its Deps): `MapAdapter` on gl-legacy, `RendererMapHost` on native and gl. The optional members are the
  * native host's: it measures the page while the sheet moves (`sheetMotion`), and animates a whole transition itself (`CameraAnimator`).
  */
 export interface SceneMapHost extends Partial<CameraAnimator> {
@@ -207,7 +207,7 @@ export class SceneController implements SceneAnimator {
     if (v) this.sheetMotion(true, this.fullPx);
     else if (!this.settling) this.sheetMotion(false);
   }
-  /** Tell an adapter that measures the page (native: touch areas) that the sheet moves or rests (NativeMapHost.sheetMotion). */
+  /** Tell an adapter that measures the page (native: touch areas) that the sheet moves or rests (RendererMapHost.sheetMotion). */
   private sheetMotion(moving: boolean, maxSheetPx = 0) {
     this.a.sheetMotion?.(moving, maxSheetPx);
   }

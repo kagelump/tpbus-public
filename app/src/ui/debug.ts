@@ -13,12 +13,29 @@ export interface NativeExperimentSwitches {
   labelsAvoidBusPaths(): 'off' | 'near' | 'all';
   setLabelsAvoidBusPaths(mode: 'off' | 'near' | 'all'): void;
 }
+/**
+ * The map backend (src/app/platform.ts, step 3.6c): the one this page runs and why, and the choice kept for the next launches (null: the
+ * default). `?map=` overrides a kept choice.
+ */
+export interface MapBackendSwitch {
+  readonly kind: string;
+  readonly source: string;
+  readonly kinds: readonly string[];
+  stored(): string | null;
+  store(kind: string | null): void;
+}
 /** A `?record` page's recording (src/app/dev-data.ts): what it holds so far, and a download of it. */
 export interface SessionRecording {
   describe(): string;
   save(): void;
 }
-export function mountDebug(host: HTMLElement, closeDialog: () => void, native: NativeExperimentSwitches, recording?: SessionRecording) {
+export function mountDebug(
+  host: HTMLElement,
+  closeDialog: () => void,
+  native: NativeExperimentSwitches,
+  backend: MapBackendSwitch,
+  recording?: SessionRecording,
+) {
   const root = document.createElement('div');
   root.id = 'dbg';
   const panel = document.createElement('div');
@@ -161,6 +178,24 @@ export function mountDebug(host: HTMLElement, closeDialog: () => void, native: N
     },
   );
   avoid.dataset.experiment = 'native';
+
+  section('Map backend');
+  const running = document.createElement('p');
+  running.className = 'dbg-note';
+  running.id = 'dbg-map-kind-now';
+  running.textContent = `Running ${backend.kind} (${backend.source}). A choice here applies after reloading; ?map= in the URL overrides it.`;
+  const pick = document.createElement('select');
+  pick.id = 'dbg-map-kind';
+  pick.className = 'dbg-action';
+  for (const k of ['', ...backend.kinds]) pick.add(new Option(k || 'default (native where installed, else gl-legacy)', k));
+  pick.value = backend.stored() ?? '';
+  const reloadMap = document.createElement('button');
+  reloadMap.type = 'button';
+  reloadMap.className = 'dbg-action';
+  reloadMap.textContent = 'Reload with this map';
+  reloadMap.addEventListener('click', () => location.reload());
+  pick.addEventListener('change', () => backend.store(pick.value || null));
+  host.append(running, pick, reloadMap);
 
   // Journey mode review variants: the decided design is the default; each switch shows the alternative.
   section('Journey mode variants');

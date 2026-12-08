@@ -10,7 +10,6 @@ import { bearingDeg, pointAlong } from '../../core/geo';
 import { tune, onTune, fadeStops } from '../../ui/tune';
 import {
   palOf,
-  themeStyle,
   STATE_KEY,
   metresToPx,
   themeTarget,
@@ -36,17 +35,8 @@ import { type SceneFrame, type Camera } from '../../core/scene';
 import { mapFraming } from '../../core/framing';
 import { type Lang, DEFAULT_LANG } from '../../core/i18n';
 import { perfOn, perfFlag, installRenderProbe, tlog } from '../../perf';
-import { GLYPH_PROTOCOL, glyphSource, loadBaseStyle, useBundledIcons, useKeptTiles, withoutRemoteSources } from '../../data/base-style';
-import {
-  TILE_PROTOCOL,
-  TileIndex,
-  TileLoadStats,
-  launchTiles,
-  makeTileLoader,
-  openTileStore,
-  planTileRetry,
-  type RetryEvent,
-} from '../../data/tile-cache';
+import { TileLoadStats, planTileRetry, type RetryEvent } from '../../data/tile-cache';
+import { prepareBaseMap } from './base-map';
 import { routeDirectionColour } from '../../core/route-map';
 import { SourceWriter } from './source-writer';
 import { MapLibreDriver, baseSettled, createGlMap, isGestureEvent, routeStopsAt, sideAt } from './gl-map-driver';
@@ -86,12 +76,8 @@ const OVERLAYS = 'arrows locs route route-approx route-casing route-stops island
 const MARCH_MS = 50;
 /** The selected route stop's colour (its `rt-selected` marker), which its dot and the route's pills take. */
 const SELECTED_STOP_HEX = '#c7703a';
-const sameOrigin = (url: string) => new URL(url, location.href).origin === location.origin;
-/** A fetch that refuses other hosts at once (offline `?fixture` maps). */
-const sameOriginFetch = (url: string, init?: RequestInit) =>
-  sameOrigin(url) ? fetch(url, init) : Promise.reject(new TypeError(`offline fixture map: no request to ${url}`));
 /**
- * GL JS map adapter (web, Android until the GL JS cutover, browser E2E). iOS uses NativeMapHost -> TPBusRenderer directly.
+ * GL JS map adapter (web, Android until the GL JS cutover, browser E2E). iOS uses RendererMapHost -> TPBusRenderer directly.
  * @deprecated Retired by the GL JS cutover (step 3.6): GL JS moves behind `GlJsRenderer` (TPBusRenderer) driven by
  * `ScenePresenter`, and this class and its AppMap surface are deleted. Add no new members or callers; put new map behaviour in the
  * renderer contract and its backends.
@@ -119,7 +105,7 @@ export class MapAdapter implements MapHost {
   /** Every write to our overlay sources goes through this: it drops writes that change nothing and hides an empty source's layers. */
   private sources: SourceWriter | null = null;
   /**
-   * What the scene's context channels are built from (presentation/scene-channels.ts), as NativeMapHost keeps it: each write replaces the
+   * What the scene's context channels are built from (presentation/scene-channels.ts), as RendererMapHost keeps it: each write replaces the
    * fields it sets (`applySceneWrite`), so the memoised builders rebuild only what reads them. This map draws the city's stops from its own
    * `stops` source, so the place stops channel carries only the open place's sides and the zero-state sheet's highlights
    * (`rendererStopCatalog`). While the route focus is hidden, this map keeps the focus stops drawn, faded out
@@ -316,31 +302,15 @@ export class MapAdapter implements MapHost {
     this.applyWrite({ places: { list: places, weight: weightOf } });
     this.places = this.scene.catalog.places;
     this.weightOf = this.scene.catalog.weightOf;
-    const t0 = performance.now(),
-      // Perf scenario builds draw the bundled style, never a copy kept from an earlier launch, so every run (and the native bound app,
-      // which bundles the same file) draws the same layers.
-      // Offline: no style refresh (a remote fetch is refused at once) and no kept copy, so it is always the bundled style.
-      styleReady = loadBaseStyle(
-        this.opts.offline ? sameOriginFetch : fetch,
-        import.meta.env.VITE_PERF_SCENARIO || this.opts.offline ? null : undefined,
-      ),
-      glReady = import('./map-gl');
+    const t0 = performance.now();
     // Defer kept-tile upkeep until the base source settles, with a cap measured from map initialization.
     this.launchGridDeadline = t0 + LAUNCH_TILE_CAP_MS;
     let finishLaunch!: () => void;
     const quiet = new Promise<void>(resolve => (finishLaunch = resolve));
     const launchTimeout = setTimeout(finishLaunch, LAUNCH_TILE_CAP_MS);
     const tileLoads = (this.tileLoads = perfOn() ? new TileLoadStats() : undefined);
-    const loader = this.opts.offline ? null : makeTileLoader(new TileIndex(), openTileStore(), tileLoads, undefined, undefined, quiet);
-    // Read the launch view's kept tiles now, while the style loads and before startup keeps this thread busy.
-    const box = document.getElementById(container);
-    loader?.prefetch(
-      launchTiles(start.center, start.zoom, start.bearing ?? 0, box?.clientWidth || innerWidth, box?.clientHeight || innerHeight),
-    );
     const builtThemes = { ...this.themes };
-    const themed = themeStyle(await styleReady, builtThemes);
-    const kept = useKeptTiles(themed, TILE_PROTOCOL);
-    const style: any = useBundledIcons(this.opts.offline ? withoutRemoteSources(kept, location.origin) : kept, location.origin);
+    const { gl, style } = await prepareBaseMap({ offline: !!this.opts.offline, container, start, themes: builtThemes, tileLoads, quiet });
     const noMap = PERF_NO_MAP ? await import('../../ui/perf-nomap') : null;
     if (noMap) noMap.hideAllLayers(style);
     this.themeTargets = [...style.layers.map(themeTarget).filter((t: ThemeTarget | null): t is ThemeTarget => !!t), ZEBRA_TARGET];
@@ -348,23 +318,7 @@ export class MapAdapter implements MapHost {
     this.labelLayers = style.layers.filter((l: any) => l.type === 'symbol').map((l: any) => l.id);
     this.buildingLayer = style.layers.find((l: any) => l.type === 'fill-extrusion')?.id ?? 'building-3d';
     const rideBaseline = rideMapBaseline(style);
-    const gl = await glReady;
     this.Marker = gl.Marker;
-    // Offline: every base tile is empty, so the map draws its background, our layers and nothing from the base source.
-    gl.addProtocol(TILE_PROTOCOL, loader ? (params, abort) => loader(params.url, abort) : async () => ({ data: new ArrayBuffer(0) }));
-    gl.addProtocol(GLYPH_PROTOCOL, async (params, abort) => {
-      const src = glyphSource(params.url);
-      if (!src) throw new Error(`not a glyph address: ${params.url}`);
-      if (this.opts.offline && !sameOrigin(src)) return { data: new ArrayBuffer(0) };
-      let r = await fetch(src, { signal: abort.signal });
-      // a bundled file that is missing: the same range from OpenFreeMap, or nothing offline
-      if (!r.ok && sameOrigin(src)) {
-        if (this.opts.offline) return { data: new ArrayBuffer(0) };
-        r = await fetch(glyphSource(params.url, { remote: true })!, { signal: abort.signal });
-      }
-      if (!r.ok) throw new Error(`glyphs ${src}: HTTP ${r.status}`);
-      return { data: await r.arrayBuffer() };
-    });
     // The interface can reveal the map while base tiles are still loading: `createGlMap` resolves once the style has loaded.
     await createGlMap(gl, {
       container,
