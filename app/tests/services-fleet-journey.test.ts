@@ -131,4 +131,23 @@ describe('services/fleet: the journey feed follows the map pollers', () => {
     fleet.setDemand(null);
     expect(running()).toEqual(['tpe journey']); // the journey keeps its city's GPS with the map's buses off
   });
+
+  it('takes its own poller back when a demand has no city ready', () => {
+    const { fleet, running, setJourney } = setup();
+    setJourney('tpe');
+    fleet.setDemand(demand(['tpe'], GPS_POLL_MS.map));
+    fleet.syncJourney();
+    expect(running()).toEqual(['tpe buses']);
+    fleet.setDemand({ ...demand([], GPS_POLL_MS.map), cities: ['tpe'] }); // the city waits for a route data update
+    expect(running()).toEqual(['tpe journey']);
+  });
+
+  it("shares a primed route's poller", () => {
+    const { fleet, running, setJourney } = setup();
+    setJourney('tpe');
+    fleet.syncJourney();
+    expect(running()).toEqual(['tpe journey']);
+    fleet.prime('tpe');
+    expect(running()).toEqual(['tpe buses']);
+  });
 });

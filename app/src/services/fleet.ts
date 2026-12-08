@@ -287,7 +287,8 @@ export class FleetService {
   /**
    * Show what `d` asks for (core/live-demand), or stop the buses (null). In the order startBuses ran it: keep only the ready cities'
    * pollers (with none ready, detach the view without stopping); the predictor, road shapes and models; a new View when the key
-   * changed; the simulator's stop; `onView`; the subscription; the pollers; a redraw. The caller checks there is a layer first.
+   * changed; the simulator's stop; `onView`; the subscription; the pollers; the journey's share-or-own choice (`syncJourney`, once, after
+   * the pollers changed, also when no city is ready); a redraw. The caller checks there is a layer first.
    */
   setDemand(d: FleetDemand | null): void {
     if (!d) {
