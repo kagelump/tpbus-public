@@ -180,7 +180,7 @@ export function estimateRider(i: {
 export interface FollowViewState {
   mode: 'flying' | 'following' | 'looking' | 'paused';
   vehicle: VehicleKey;
-  zoomOffset: number;                   // sticky manual zoom (north star §1)
+  // the sticky manual zoom (north star §1) is the camera director's: CameraDirector.sticky.followZoomOffset (step 3.5e)
   lookUntil: number | null;
   leg: SmartLeg | null; lastCut: number | null;
   profile: RideProfile;                 // normal or low power, taken on entry

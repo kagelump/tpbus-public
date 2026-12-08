@@ -9,22 +9,38 @@ import {
   suspendSummary,
   type FollowMemo,
 } from '../src/features/follow/model';
+import { CameraDirector, NO_STICKY } from '../src/presentation/camera-director';
+import { RIDE } from '../src/core/ride';
+import type { Camera } from '../src/core/scene';
 
-const ride: FollowMemo & { paused: boolean } = {
+const CAM: Camera = { center: [121.5, 25.05], zoom: 17, pitch: 50, bearing: 10 };
+const ride = {
   routeId: 'tpe:307',
-  direction: 0,
-  vehicle: 'tpe:KKA-1234',
-  zoomOffset: 0.7,
-  detent: 'half',
+  direction: 0 as const,
+  vehicle: 'tpe:KKA-1234' as FollowMemo['vehicle'],
+  detent: 'half' as const,
   paused: true,
 };
-const memo: FollowMemo = { routeId: 'tpe:307', direction: 0, vehicle: 'tpe:KKA-1234', zoomOffset: 0.7, detent: 'half' };
-const held = suspendFollow(ride);
+/** The camera director's sticky axes when the ride was suspended (a snapshot: the director's later changes do not reach the memo). */
+const sticky = { followZoomOffset: 0.7 };
+const memo: FollowMemo = { routeId: 'tpe:307', direction: 0, vehicle: 'tpe:KKA-1234', sticky: { followZoomOffset: 0.7 }, detent: 'half' };
+const held = suspendFollow(ride, sticky);
 const T = 1000;
 const armed = suspendOnRouteMount(held, { reason: 'back', routeId: 'tpe:307', direction: 0 }, T);
 
 describe('follow view suspend', () => {
-  it('keeps only the memo fields', () => expect(held).toEqual({ kind: 'held', memo }));
+  it('keeps only the memo fields, with the sticky axes as they were', () => expect(held).toEqual({ kind: 'held', memo }));
+
+  it('round-trips the sticky zoom through a real director: suspend snapshots it, a resume restores it', () => {
+    const director = new CameraDirector({ port: () => null });
+    director.onGesture({ kind: 'end', camera: { ...CAM, zoom: RIDE.zoom + 0.7 }, from: { ...CAM, zoom: RIDE.zoom } });
+    const s = suspendFollow(ride, director.sticky);
+    director.restoreSticky(NO_STICKY); // a later ride, or the follow button, resets it
+    const armedAgain = suspendOnRouteMount(s, { reason: 'back', routeId: 'tpe:307', direction: 0 }, T);
+    const v = resumeVerdict(armedAgain, { next: ride.vehicle, drawn: true, now: T + 1 });
+    director.restoreSticky(v.resume!.sticky);
+    expect(director.sticky.followZoomOffset).toBeCloseTo(0.7, 9);
+  });
 
   it.each<[Parameters<typeof suspendOnRouteMount>[1], string]>([
     [{ reason: 'back', routeId: 'tpe:307', direction: 0 }, 'armed'],

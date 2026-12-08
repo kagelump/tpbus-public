@@ -826,6 +826,7 @@ const follow = new FollowController({
   router,
   frame: () => route,
   ctl,
+  camera: cameraDirector,
   adapter,
   nativeHost,
   mapIntent,
@@ -4835,6 +4836,8 @@ if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1')
       frameWholeRoute: () => routeCamera.frameWholeRoute(),
       /** The follow-a-bus ride (features/follow's state, read in place: flows assert on its camera internals). */
       ride: () => follow.ride,
+      /** Set the rider's sticky zoom while following (the camera director's; scripts/perf-ride measures a zoomed-out ride with it). */
+      setFollowZoomOffset: (followZoomOffset: number) => cameraDirector.restoreSticky({ ...cameraDirector.sticky, followZoomOffset }),
       /** The bus the follow FAB would follow now: the route view's highlighted next bus (FollowController.updateFab). */
       rideFabVehicle: () => follow.fabVehicle,
       startRide: () => follow.start(),
@@ -4957,7 +4960,14 @@ if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1')
       home: () => home.debugState(),
       follow: () => {
         const ride = follow.ride;
-        return ride ? { routeId: ride.routeId, direction: ride.direction, paused: ride.paused } : null;
+        return ride
+          ? {
+              routeId: ride.routeId,
+              direction: ride.direction,
+              paused: ride.paused,
+              zoomOffset: cameraDirector.sticky.followZoomOffset, // the rider's sticky zoom (the camera director's one copy)
+            }
+          : null;
       },
       followSuspended: () => suspendSummary(follow.suspended),
       view: () => viewHook,

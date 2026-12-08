@@ -1,18 +1,19 @@
-// The camera director (steps 3.5b–3.5d): the one place the app's own camera moves go through, `main.ts`'s and the route and stop
-// screens', and the one switch for whether the map takes gestures (`interactive`, step 3.5d). A move is a `CameraIntent` that names the
-// axes it owns; the director keeps only those (the axes an intent does not own are left as the camera has them, not filled from a
-// snapshot), owns supersession, and hands one `CameraMove` to the map host's port (`CameraHostPort`): `ui/gl-camera-port.ts` over
-// MapLibre, `NativeMapHost` over its camera driver, both behind `ui/scene-camera-port.ts`, which hands a scene move (`SceneMove`: the open
-// place's camera) to SceneController. Pure: no DOM, no map SDK.
+// The camera director (steps 3.5b–3.5e): the one place the app's own camera moves go through, `main.ts`'s and the route and stop
+// screens', the one switch for whether the map takes gestures (`interactive`, step 3.5d) and how it takes them while following a bus
+// (`rideGestures`, step 3.5e), and the one copy of the sticky axes (`sticky`, step 3.5e: the rider's zoom while following). A move is a
+// `CameraIntent` that names the axes it owns; the director keeps only those (the axes an intent does not own are left as the camera has
+// them, not filled from a snapshot), owns supersession, and hands one `CameraMove` to the map host's port (`CameraHostPort`):
+// `ui/gl-camera-port.ts` over MapLibre, `NativeMapHost` over its camera driver, both behind `ui/scene-camera-port.ts`, which hands a scene
+// move (`SceneMove`: the open place's camera) to SceneController. Pure: no DOM, no map SDK.
 //
 // Reduced motion is left to the backends, which already honour it with the requested duration: MapLibre zeroes a non-essential ease, and
 // both native renderers make a command instant under `RenderProfile.motion = 'reduced'`.
 //
 // Transitional (docs/architecture/map-presentation.md#cameradirector-one-writer-of-camera-commands): targets are axes only, with the
 // app's numeric pitch (`Camera`), not the contract's discrete tilt, so a move frames exactly as the direct call it replaced. The sheet's
-// per-frame scrub (SceneController's `apply`) and the sticky axes (3.5e) are not intents yet, nor is GL JS's Smart Follow
-// (`smartRideCamera`, deleted in 3.6); the ride's gesture policy (zoom about the bus, no rotation: features/follow) is still set on the
-// map by the follow view (3.5e).
+// per-frame scrub (SceneController's `apply`) is not an intent yet, nor is the follow view's camera (GL JS's per-step `smartRideCamera`
+// and native's leg fits, features/follow; step 3.6), which reads the sticky zoom from here.
+import { RIDE, rideZoomOffset } from '../core/ride';
 import type { Camera } from '../core/scene';
 import type { CameraAxis, CameraOutcome } from '../renderer-api';
 
@@ -109,7 +110,43 @@ export interface CameraHostPort {
    * MapAdapter's handlers (`setInteractive`); native: the policy's `pan`/`zoom`/`rotate`/`pitch`/`doubleTapZoom` (`updateInteraction`).
    */
   setInteractive(on: boolean): void;
+  /**
+   * The gesture policy while following a bus (`on`) or not: pinch and wheel zoom about the camera's centre (the bus), so a zoom alone
+   * never moves the bus off its place, and no rotation. GL JS: MapAdapter's handlers (`setRideGestures`, a handler switched off by
+   * `setInteractive` stays off); native: the policy's `rotate` (`updateInteraction`; the zoom about the centre is the policy's
+   * `anchorGesturesToCenter`, from the journey mode).
+   */
+  setRideGestures(on: boolean): void;
 }
+
+/**
+ * The sticky axes (renderer contract §4): what the person chose with a gesture that the app's own moves keep. One copy, here. Only the
+ * follow view's zoom has one: a pan while following is the follow view's mode (looking around, paused), and the ride takes no rotation.
+ */
+export interface StickyAxes {
+  /**
+   * The rider's zoom while following a bus, relative to the ride's own (`RIDE.zoom`): 0 until a gesture zooms the ride, back to 0 when the
+   * follow button takes it back to the bus. The follow view frames at `RIDE.zoom + followZoomOffset`; its automatic zoom-out (a leg's
+   * fit) never writes it.
+   */
+  readonly followZoomOffset: number;
+}
+/** The sticky axes before any gesture: what a new ride starts from, and what is left when it ends. */
+export const NO_STICKY: StickyAxes = Object.freeze({ followZoomOffset: 0 });
+
+/** A follow zoom offset within the ride's zoom range (`RIDE.minZoom`..`RIDE.maxZoom`); an in-range value unchanged, a non-finite one 0. */
+function rideOffsetInRange(offset: number): number {
+  return Number.isFinite(offset) ? Math.max(RIDE.minZoom - RIDE.zoom, Math.min(RIDE.maxZoom - RIDE.zoom, offset)) : 0;
+}
+
+/**
+ * What the person did that the sticky axes keep (`onGesture`). Only the follow view sends these, so each is a follow's.
+ * - `end`: a gesture that kept the bus in the band ended while following (one that left it pauses the ride, keeping nothing), with the
+ *   camera where it left it. Its zoom, relative to `from` (the camera the follow last set), is added to the sticky zoom, clamped to the
+ *   ride's zoom range; with no `from` (none set since the last look around or return) the sticky zoom stays as it is.
+ * - `recenter`: the person asked for the bus again (the follow button: back to the bus, or resume after a pause): the ride's own zoom.
+ */
+export type CameraGesture = { kind: 'end'; camera: Camera; from: Camera | null } | { kind: 'recenter' };
 
 /** A scene fit (`SceneMove` `fit`): the open place's stop and peek cameras from `from` to `to` over `ms` (0: at once). */
 export function sceneFit(source: CameraIntentSource, from: Camera, to: Camera, ms: number): CameraIntent {
@@ -181,6 +218,7 @@ export class CameraDirector {
    * `interrupted` itself).
    */
   private pending: { settle: (o: CameraOutcome) => void; stoppedBy: readonly CameraStopScope[] } | null = null;
+  private stickyAxes: StickyAxes = NO_STICKY;
 
   constructor(private readonly d: CameraDirectorDeps) {}
 
@@ -260,6 +298,42 @@ export class CameraDirector {
    */
   interactive(on: boolean): void {
     this.d.port()?.setInteractive(on);
+  }
+
+  /**
+   * The gesture policy while following a bus (step 3.5e): on when a ride starts, off when it ends. Passed to the port every time, not
+   * remembered, as `interactive`; with no port it does nothing. Not a camera move.
+   */
+  rideGestures(on: boolean): void {
+    this.d.port()?.setRideGestures(on);
+  }
+
+  /**
+   * The sticky axes (step 3.5e): the one copy. Read-only and replaced on every change, so a snapshot (the follow view's suspend memo) is
+   * this object as it is.
+   */
+  get sticky(): StickyAxes {
+    return this.stickyAxes;
+  }
+
+  /** A gesture or an explicit recenter that the sticky axes keep (`CameraGesture`). The camera is not moved. */
+  onGesture(g: CameraGesture): void {
+    if (g.kind === 'recenter') {
+      this.stickyAxes = { ...this.stickyAxes, followZoomOffset: 0 };
+      return;
+    }
+    if (!g.from) return;
+    const followZoomOffset = rideZoomOffset(RIDE.zoom + this.stickyAxes.followZoomOffset + g.camera.zoom - g.from.zoom);
+    this.stickyAxes = { ...this.stickyAxes, followZoomOffset };
+  }
+
+  /**
+   * Give the sticky axes back from a snapshot (a suspended ride resuming), or start afresh (`NO_STICKY`: a ride starting or ending). The
+   * zoom is kept within the ride's range (a non-finite one is 0), as a gesture's is, so no path stores an offset the ride cannot frame.
+   */
+  restoreSticky(s: StickyAxes): void {
+    const followZoomOffset = rideOffsetInRange(s.followZoomOffset);
+    this.stickyAxes = followZoomOffset === s.followZoomOffset ? s : { ...s, followZoomOffset };
   }
 
   private settlePending(o: CameraOutcome) {

@@ -1,7 +1,7 @@
 // Deterministic ride replay on a real MapLibre canvas. The first fixes acquire the bus through the normal follow button.
-// Renderer-neutral (#391): the camera, the framing and the buses are read through window.__tpbus.view (ui/view-hook.ts), not AppMap.
+// Renderer-neutral: the camera, the framing and the buses are read through window.__tpbus.view (ui/view-hook.ts), not AppMap.
 // The frame counts in `measure` are drawing mechanics: map renders and bus-canvas draws on GL JS (`view.gl`), and renders forced by
-// AppMap's own `renderNow`, which retires with AppMap (#241).
+// AppMap's own `renderNow`, which retires with AppMap (step 3.6).
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
 import { chromium } from 'playwright-core';
@@ -85,7 +85,7 @@ try {
         progress: r.lastBus?.displayS,
         center: camera.center,
         zoom: camera.zoom,
-        zoomOffset: r.zoomOffset,
+        zoomOffset: t.diagnostics.follow().zoomOffset, // the rider's sticky zoom: the camera director's (step 3.5e)
         lookUntil: r.lookUntil,
         paused: r.paused,
         bus: bus && [bus.x, bus.y],
@@ -143,7 +143,7 @@ try {
         const t = window.__tpbus,
           v = t.view,
           m = v.gl,
-          // AppMap only (#241 retires it, and `adapter` with it): renders its ride camera forces through renderNow
+          // AppMap only (step 3.6 retires it, and `adapter` with it): renders its ride camera forces through renderNow
           appMap = t.adapter ?? null,
           box = document.getElementById('map').getBoundingClientRect();
         if (appMap && typeof appMap.renderNow !== 'function') throw new Error('AppMap has no renderNow: update the render count');
@@ -307,7 +307,7 @@ try {
 
   await page.locator('#ride-search').click();
   assert.ok(await page.evaluate(() => window.__tpbus.view.fleetObscured()));
-  // Search while riding uses the bus route keypad on a touch screen (#329): it sits over the panel and the results end above it.
+  // Search while riding uses the bus route keypad on a touch screen: it sits over the panel and the results end above it.
   await wait(() => !document.getElementById('routekeys').hidden);
   await page.locator('#routekeys button[data-k="d"][data-v="3"]').tap();
   await wait(() => !document.getElementById('results').hidden);
@@ -332,10 +332,13 @@ try {
   await replay(boundary + 52);
   await wait(() => !window.__tpbus.ride().aheadMuted && window.__tpbus.view.fleetShown() > 0);
   // Step 2.4a: leaving the route for a stop suspends the ride; Back to the route resumes it on the same bus, at its zoom, with the detent
-  // from before following (which ending it restores).
+  // from before following (which ending it restores). The zoom is the rider's (set here, as a pinch would) and the camera director's
+  // changes while suspended (step 3.5e) must not reach it: the memo gives it back.
+  await page.evaluate(() => window.__tpbus.setFollowZoomOffset(0.6));
+  await wait(() => window.__tpbus.diagnostics.follow().zoomOffset === 0.6);
   const suspended = await page.evaluate(() => ({
     vehicle: window.__tpbus.ride().vehicle,
-    zoomOffset: window.__tpbus.ride().zoomOffset,
+    zoomOffset: window.__tpbus.diagnostics.follow().zoomOffset,
     detent: window.__tpbus.ride().detent,
   }));
   await page.evaluate(() => window.__tpbus.selectPlace(window.__tpbus.places[0].id));
@@ -345,13 +348,15 @@ try {
     routeId: 'tpe:R810',
     direction: 0,
   });
+  await page.evaluate(() => window.__tpbus.setFollowZoomOffset(-1.2)); // not the memo's: the resume must restore 0.6
   await page.evaluate(() => window.__tpbus.diagnostics.actions.back());
   await wait(() => window.__tpbus.diagnostics.mounted() === 'route' && window.__tpbus.diagnostics.follow());
   const resumed = await page.evaluate(() => ({
     vehicle: window.__tpbus.ride().vehicle,
-    zoomOffset: window.__tpbus.ride().zoomOffset,
+    zoomOffset: window.__tpbus.diagnostics.follow().zoomOffset,
     detent: window.__tpbus.ride().detent,
   }));
+  assert.equal(suspended.zoomOffset, 0.6);
   assert.deepEqual(resumed, suspended);
   assert.equal(await page.evaluate(() => window.__tpbus.diagnostics.followSuspended()), null);
   await settled();

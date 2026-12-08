@@ -198,15 +198,6 @@ export class NativeMapHost implements MapHost, CameraHostPort {
     off: (ev: string, fn: (e: Record<string, unknown>) => void) => void;
     getContainer: () => HTMLElement;
     getCanvas: () => { clientWidth: number; clientHeight: number; getBoundingClientRect: () => DOMRect };
-    scrollZoom: { isEnabled: () => boolean; enable: (o?: unknown) => void; disable: () => void };
-    dragRotate: { isEnabled: () => boolean; enable: () => void; disable: () => void };
-    touchZoomRotate: {
-      isEnabled: () => boolean;
-      enable: (o?: unknown) => void;
-      disable: () => void;
-      enableRotation: () => void;
-      disableRotation: () => void;
-    };
     touchPitch: { isEnabled: () => boolean; enable: () => void; disable: () => void };
   };
 
@@ -270,35 +261,6 @@ export class NativeMapHost implements MapHost, CameraHostPort {
         clientHeight: window.innerHeight || 844,
         getBoundingClientRect: () => new DOMRect(0, 0, window.innerWidth || 390, window.innerHeight || 844),
       }),
-      scrollZoom: {
-        isEnabled: () => true,
-        enable: () => {},
-        disable: () => {},
-      },
-      dragRotate: {
-        isEnabled: () => this.rideRotateEnabled,
-        enable: () => {
-          this.rideRotateEnabled = true;
-          this.syncInteraction();
-        },
-        disable: () => {
-          this.rideRotateEnabled = false;
-          this.syncInteraction();
-        },
-      },
-      touchZoomRotate: {
-        isEnabled: () => true,
-        enable: () => {},
-        disable: () => {},
-        enableRotation: () => {
-          this.rideRotateEnabled = true;
-          this.syncInteraction();
-        },
-        disableRotation: () => {
-          this.rideRotateEnabled = false;
-          this.syncInteraction();
-        },
-      },
       touchPitch: {
         isEnabled: () => false,
         enable: () => {},
@@ -695,6 +657,12 @@ export class NativeMapHost implements MapHost, CameraHostPort {
     this.syncInteraction();
   }
 
+  /** The camera port's ride gesture policy (step 3.5e): only the camera director calls it, through ui/scene-camera-port. No rotation. */
+  setRideGestures(on: boolean): void {
+    this.rideRotateEnabled = !on;
+    this.syncInteraction();
+  }
+
   /**
    * The interaction policy: the sheet decides whether the map takes gestures, the ride whether it rotates. While following a bus, pinch
    * and rotate stay anchored to the camera centre, so a zoom in place keeps following (the ride judges a gesture by whether the centre
@@ -861,7 +829,6 @@ export class NativeMapHost implements MapHost, CameraHostPort {
   setJourneyPresentation(mode: RiderJourneyMode, trackedBusAvailable: boolean): void {
     this.journeyMode = mode;
     this.trackedBusAvailable = trackedBusAvailable;
-    this.presenter?.setSmartFollowActive(mode === 'ridingConfident' || mode === 'remoteFollow');
     this.syncInteraction();
     this.syncLocation();
   }
