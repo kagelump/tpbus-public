@@ -12,7 +12,9 @@ permissions:
   contents: read
 concurrency:
   group: android-emu-${{ github.ref }}
-  cancel-in-progress: true # only the newest main commit matters here
+  # A run in progress always finishes: cancelling it on each push would starve this workflow while main moves faster than one run.
+  # GitHub keeps at most one run waiting per group (a newer push replaces it), so the newest commit still gets the next run.
+  cancel-in-progress: false
 
 jobs:
   android-emu:
