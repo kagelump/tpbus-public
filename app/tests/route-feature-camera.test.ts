@@ -13,6 +13,7 @@ import type { CameraSnapshot, Detent, RouteFrame } from '../src/core/navigation'
 import type { RouteDetail } from '../src/core/route-detail';
 import type { RouteSyncResult } from '../src/core/route-sync';
 import { VirtualClock } from '../src/sim/virtual-clock';
+import type { CameraIntent, CameraStopScope } from '../src/presentation/camera-director';
 
 const FIT_MS = 450;
 const cam = (lon: number, zoom = 14, pitch = 0): CameraSnapshot => ({ center: [lon, 25], zoom, pitch, bearing: 0 });
@@ -63,6 +64,7 @@ function harness(start: Partial<RouteFrame> | null = {}) {
     placed: { camera: cam(121.55, 16), visible: true },
     status: '',
     eased: [] as CameraSnapshot[],
+    intents: [] as CameraIntent[],
     logs: [] as string[],
     calls: [] as string[],
     focusVisible: [] as boolean[],
@@ -108,11 +110,16 @@ function harness(start: Partial<RouteFrame> | null = {}) {
       w.frame = result.state;
     },
     liveCamera: () => w.live,
-    ease: (_from, to) => {
-      w.eased.push(to);
-      w.live = to;
+    camera: {
+      request: (intent: CameraIntent) => {
+        w.intents.push(intent);
+        const to = intent.target as CameraSnapshot;
+        w.eased.push(to);
+        w.live = to;
+        return Promise.resolve('completed' as const);
+      },
+      stop: (scope?: CameraStopScope) => void w.calls.push(`stop:${scope ?? 'map'}`),
     },
-    cancelAnimation: () => w.calls.push('cancel'),
     updateCaption: () => w.calls.push('caption'),
     updateRecenter: () => w.calls.push('recenter'),
     partialText: () => '已達最小縮放，部分站點在畫面外',
@@ -411,5 +418,40 @@ describe('features/route/camera: the restore guard', () => {
     expect(sameCameraValue(cam(121.5), cam(121.501))).toBe(false);
     expect(nearRestoreCamera(cam(121.5), cam(121.501))).toBe(true);
     expect(nearRestoreCamera(cam(121.5, 14, 0), cam(121.5, 14, 1))).toBe(false);
+  });
+});
+
+describe('features/route/camera: every fit is a scene fit through the camera director (step 3.5c)', () => {
+  it('asks for a scene fit from the live camera over the fit duration, owning every axis', () => {
+    const { w, camera } = harness();
+    camera.updateArrival();
+    expect(w.intents).toEqual([
+      {
+        source: 'arrival',
+        owns: ['center', 'zoom', 'bearing', 'tilt'],
+        target: cam(121.5),
+        scene: { kind: 'fit', from: LIVE },
+        animation: 'ease',
+        durationMs: FIT_MS,
+      },
+    ]);
+  });
+  it('names the fit: the whole route, a reframe and the selected stop', () => {
+    const whole = harness({ cameraIntent: undefined });
+    whole.camera.frameWholeRoute();
+    expect(whole.w.intents.map(i => i.source)).toEqual(['route']);
+    const reframe = harness({ cameraIntent: undefined, selectedOccurrence: null });
+    reframe.camera.reframe(true);
+    expect(reframe.w.intents.map(i => i.source)).toEqual(['route']);
+    const selected = harness({ cameraIntent: undefined, selectedFocus: true, selectedOccurrence: 1 });
+    selected.camera.reframe();
+    expect(selected.w.intents.map(i => [i.source, i.scene?.kind])).toEqual([['selection', 'fit']]);
+  });
+  it('a selected stop with no honest band cancels the running fit (stop: scene), not the map', () => {
+    const { w, camera } = harness({ cameraIntent: undefined, selectedFocus: true, selectedOccurrence: 1 });
+    w.placed = { camera: cam(121.55, 16), visible: false };
+    camera.reframe();
+    expect(w.intents).toHaveLength(0);
+    expect(w.calls).toContain('stop:scene');
   });
 });

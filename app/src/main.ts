@@ -150,6 +150,7 @@ import { debugEnabled, mountDebug } from './ui/debug';
 import { labelsAvoidBusPaths, setLabelsAvoidBusPaths } from './renderers/native-experiments';
 import { MapAdapter } from './ui/map-adapter';
 import { GlCameraPort } from './ui/gl-camera-port';
+import { SceneCameraPort } from './ui/scene-camera-port';
 import { installViewHook, type ViewHook } from './ui/view-hook';
 import { chooseMapKind } from './renderers/map-kind';
 import { NativeMapHost } from './renderers/native-map-host';
@@ -160,7 +161,7 @@ import { loadWithRetry } from './ui/startup-error';
 import { RecentsStore } from './core/recents';
 import { HOME_COARSE_M, MARK_ACTIVE_COLOR, panToShow, visibleCentre } from './core/zero-state';
 import { MapIntentStore, type StopLayersIntent } from './presentation/map-intent';
-import { CameraDirector, EVERY_AXIS } from './presentation/camera-director';
+import { CameraDirector, EVERY_AXIS, sceneAnchor, sceneFit } from './presentation/camera-director';
 import {
   focusControl,
   focusQuietly,
@@ -252,9 +253,12 @@ const data = new DataClient(),
   // DEPRECATED (#241, #241): one MapAdapter-shaped handle for both backends. The cast hides members the native
   // host lacks (it has no projection); #241 replaces `adapter` with ScenePresenter intents. Guard native-only paths with `nativeHost`.
   adapter = (nativeHost ?? new MapAdapter({ offline: FIXTURE_MAP_OFFLINE })) as unknown as MapAdapter,
-  /** The host's camera port (presentation/camera-director): the native host itself, or GL's over the adapter's map once it is built. */
-  cameraPort = nativeHost ?? new GlCameraPort(() => adapter.map),
-  /** main.ts's own camera moves (step 3.5b): intents through the host's camera port, never `adapter.map.jumpTo/easeTo/stop` (lint). */
+  /** The host's own camera port (presentation/camera-director): the native host itself, or GL's over the adapter's map once it is built. */
+  hostCameraPort = nativeHost ?? new GlCameraPort(() => adapter.map),
+  /**
+   * The app's camera moves (steps 3.5b, 3.5c): intents through the camera port below, never `adapter.map.jumpTo/easeTo/stop`, the
+   * controller's eases or `adapter.stopRouteMotion` (lint).
+   */
   cameraDirector = new CameraDirector({
     port: () => cameraPort,
   }),
@@ -278,7 +282,14 @@ const data = new DataClient(),
     tabsPaddingBottomPx: () => parseFloat(getComputedStyle($('tabs')).paddingBottom),
     homeSheetPx: () => home.visibleHeight(),
   }),
-  ctl = new SceneController(adapter, layoutModel.sheetCell);
+  ctl = new SceneController(adapter, layoutModel.sheetCell),
+  /** The director's port (ui/scene-camera-port, step 3.5c): the host's for a map move, the controller (its animator) for a scene move. */
+  cameraPort = new SceneCameraPort({
+    host: hostCameraPort,
+    scene: ctl,
+    liveCamera: () => adapter.camera(),
+    endGesture: () => adapter.stopRouteMotion(),
+  });
 /**
  * The map's and the sheet's inbound events (shell/events, step 1.8). Each renderer-host and controller slot is bound here, once, to its
  * channel; the app subscribes to the channels instead of assigning the slots (lint: no `adapter.on*` or `ctl.on*` assignments).
@@ -672,8 +683,7 @@ const routeCamera = new RouteCameraController({
   patch: update => router.patch('route', update),
   install: result => installRouteSync(result),
   liveCamera: () => cameraSnapshot(adapter.camera()),
-  ease: (from, to, ms) => ctl.easeCameraFrom(from, to, ms),
-  cancelAnimation: () => ctl.cancelCameraAnimation(),
+  camera: cameraDirector,
   updateCaption: () => updateRouteCaption(ctl.p),
   updateRecenter: () => updateRouteRecenter(),
   partialText: () => partialFrameText(),
@@ -740,7 +750,7 @@ const routeScreen = new RouteScreenController({
   detentOf,
   routeInputActive,
   interruptRouteEase,
-  stopCamera: () => cameraDirector.stop(),
+  camera: cameraDirector,
   clearRoutePlacePrompt,
   clearRouteMapChrome,
   flushPendingClose,
@@ -1273,7 +1283,7 @@ function locateNearby() {
  *  button brings the route back. Nearby stops are the free map's job: this does not search or close anything. */
 function locatedInRoute(fix: DeviceFix) {
   if (!route || router.mounted !== 'route' || !isValidCoordinate(fix.lat, fix.lon)) return;
-  adapter.stopRouteMotion();
+  cameraDirector.stop('gesture');
   interruptRouteEase();
   routeCamera.endArrival('locate');
   const live = snapshotCamera();
@@ -1282,7 +1292,7 @@ function locatedInRoute(fix: DeviceFix) {
   routeCamera.setPartial(false);
   updateRouteRecenter();
   paintYou();
-  ctl.easeCameraFrom(live, target, routeMap.ROUTE_FIT_DURATION_MS);
+  void cameraDirector.request(sceneFit('recenter', live, target, routeMap.ROUTE_FIT_DURATION_MS));
   announce(tr(uiLang(), '地圖已移到你的位置', 'Map moved to your location'));
 }
 const ROUTE_LOCATE_ZOOM = 15;
@@ -1634,7 +1644,7 @@ function layout() {
     renderCards();
     paintYou();
     updateCompass();
-    ctl.moveTarget(stopTarget(place, selLoc), 200);
+    void cameraDirector.request(sceneAnchor('layout', stopTarget(place, selLoc), 200));
   } else if (router.mounted === 'route' && router.nav.current.kind === 'route') {
     // A resize/orientation is not a user map gesture: keep auto-follow through our own camera move.
     routeCamera.layout();
@@ -1719,7 +1729,7 @@ function reassertRouteCameraAfterStaleStop() {
   if (router.mounted !== 'route' || router.nav.current.kind !== 'route' || !route) return false;
   const live = cameraSnapshot(adapter.camera());
   if (!sameCameraValue(live, route.camera)) {
-    ctl.easeCameraFrom(live, { ...route.camera, center: [route.camera.center[0], route.camera.center[1]] }, 0);
+    void cameraDirector.request(sceneFit('restore', live, route.camera, 0));
   }
   return true;
 }
@@ -2262,7 +2272,14 @@ function applyStopFrame(frame: StopFrame, reason: 'navigate' | 'back' | 'close' 
     if (!onMapScreen(p.lon, p.lat)) jumpToStop([p.lon, p.lat]);
     if (stopDetent(frame.detent) === 'half') prepareSheetSlide(homeTop || drawerHeight(1, layoutModel.sizes()));
     else endSheetSlide();
-    ctl.enterStop(target);
+    void cameraDirector.request({
+      source: 'selection',
+      owns: EVERY_AXIS,
+      target,
+      scene: { kind: 'open' },
+      animation: 'ease',
+      durationMs: 520,
+    });
     ctl.free = { ...frame.freeCamera };
     if (stopDetent(frame.detent) !== 'half') ctl.settle(progressOf(stopDetent(frame.detent)), 240);
     startSheetSlide();
@@ -2396,7 +2413,7 @@ function applyNavigationFrame(
   cancelCardRouteEntry();
   if (frame.kind !== 'route') {
     // Leaving route mode (Back/Close/search/stop/map) must stop a 450 ms camera fit before restoring the destination.
-    ctl.cancelCameraAnimation(); // the route's own chrome goes in its unmount
+    cameraDirector.stop('scene'); // the route's own chrome goes in its unmount
   }
   router.show(frame, reason, { detail, stageCardMotion });
   syncScreenState();
@@ -2591,7 +2608,7 @@ function selectLocation(id: string) {
   syncSaveButton();
   noteRecent();
   mapIntent.writeStop({ sides: { locations: place.locations, selectedId: id, labels: locLabels() } });
-  ctl.moveTarget(stopTarget(place, id));
+  void cameraDirector.request(sceneAnchor('selection', stopTarget(place, id), 320));
 }
 /** After a list/dialog choice opens a stop, put keyboard focus on the selected boarding side. The sheet
  *  starts in peek mode while its opening animation runs, so retry briefly until the tabs are laid out. */
@@ -3572,7 +3589,7 @@ function routeInputActive() {
 function installRouteSync(result: RouteSyncResult, reason = 'route input') {
   if (route?.cameraIntent === 'arrival' && result.state.cameraIntent !== 'arrival') routeCamera.endArrival(reason);
   router.patch('route', () => result.state);
-  if (result.cameraCmd?.kind === 'cancel') ctl.cancelCameraAnimation();
+  if (result.cameraCmd?.kind === 'cancel') cameraDirector.stop('scene');
 }
 function interruptRouteEase() {
   if (!route || router.mounted !== 'route' || !ctl.isCameraMoving()) return;
@@ -3692,11 +3709,7 @@ function applySelectedRouteCamera(detail: RouteDetail, direction: Direction, occ
       live.zoom !== placed.camera.zoom ||
       live.bearing !== placed.camera.bearing
     ) {
-      ctl.easeCameraFrom(
-        live,
-        { ...placed.camera, center: [placed.camera.center[0], placed.camera.center[1]] },
-        routeMap.ROUTE_FIT_DURATION_MS,
-      );
+      void cameraDirector.request(sceneFit('selection', live, placed.camera, routeMap.ROUTE_FIT_DURATION_MS));
     }
   } catch (e) {
     console.warn('[tpbus] selected route camera skipped:', e);
@@ -4547,7 +4560,7 @@ compass.addEventListener('click', () => {
 });
 /** Re-aim the stop camera (resize). */
 function retarget() {
-  if (place) ctl.moveTarget(stopTarget(place, selLoc));
+  if (place) void cameraDirector.request(sceneAnchor('layout', stopTarget(place, selLoc), 320));
   updateCompass();
 }
 // ---- location: asked for at launch and followed while the app is in front, so the dot is always on the map when we have access.

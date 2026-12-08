@@ -13,6 +13,8 @@ import { framing, type FramingMode, type RouteBand } from '../core/framing';
 import type { Detent } from '../core/navigation';
 import { routeGestureOwner } from '../core/route-sync';
 import { nowMs, tlog, perfOn, renderStatsTake } from '../perf';
+import type { CameraOutcome } from '../presentation/camera-director';
+import type { SceneAnimator } from './scene-camera-port';
 
 /** Drag profiling: per-gesture frame stats, plus one line for every frame slower than SLOW_MS. Logs only when perf is on. */
 const SLOW_MS = 12;
@@ -88,7 +90,8 @@ const profSummary = (why: string) => {
  * one interruptible camera command and calls `onEnd` when it ends, instead of the controller stepping the camera every animation frame.
  */
 export interface CameraAnimator {
-  animateCamera(frame: SceneFrame, ms: number, onEnd: () => void): void;
+  /** `onEnd` gets the command's outcome when the host reports one (best-effort: `completed` when it does not). */
+  animateCamera(frame: SceneFrame, ms: number, onEnd: (outcome?: CameraOutcome) => void): void;
   stopCamera(): void;
 }
 
@@ -135,7 +138,14 @@ export function geometryCell(initial: Readonly<SheetGeometry> = INITIAL_SHEET): 
   return { get: () => g, set: next => void (g = next) };
 }
 
-export class SceneController {
+type CameraEnd = (outcome: CameraOutcome) => void;
+
+/**
+ * The sheet and the open place's scene: `p`, the stop (`stop`) and peek (`free`) cameras, and the frame each sheet position shows. It is
+ * also the camera director's animator for the place's camera (`SceneAnimator`, through ui/scene-camera-port): main.ts and the features
+ * ask the director for a route fit, a stop anchor or a place opening, never the controller (step 3.5c).
+ */
+export class SceneController implements SceneAnimator {
   p = 1;
   private mapDetent: DrawerStop = 1;
   stop: Camera = { center: [121.5, 25.03], zoom: 18.5, pitch: 60, bearing: -21 };
@@ -202,6 +212,19 @@ export class SceneController {
   private cameraAnim = 0;
   /** Token of the latest one-shot native transition; a stale completion must not clear a newer one's `cameraMoving`. */
   private nativeAnim = 0;
+  /** The running camera move's end (a fit's tween, or any native transition), and the GL stop-anchor tween's. */
+  private cameraEnd: CameraEnd | null = null;
+  private anchorEnd: CameraEnd | null = null;
+  private endCamera(outcome: CameraOutcome) {
+    const end = this.cameraEnd;
+    this.cameraEnd = null;
+    end?.(outcome);
+  }
+  private endAnchor(outcome: CameraOutcome) {
+    const end = this.anchorEnd;
+    this.anchorEnd = null;
+    end?.(outcome);
+  }
   private cameraMoving = false;
   private threshold = true;
   onFrame: (f: SceneFrame, p: number) => void = () => {};
@@ -215,15 +238,25 @@ export class SceneController {
     const a = this.a;
     return typeof a.animateCamera === 'function' && typeof a.stopCamera === 'function' ? (a as CameraAnimator) : null;
   }
-  /** Hand a whole transition to a native animator: final state now, one command, `cameraMoving` until it ends. */
-  private animateNatively(ms: number): boolean {
+  /**
+   * Hand a whole transition to a native animator: final state now, one command, `cameraMoving` until it ends. `end` gets its outcome; it
+   * replaces the running one's, which ends `interrupted`.
+   */
+  private animateNatively(ms: number, end?: CameraEnd): boolean {
     const animator = this.animator;
     if (!animator || this.reduced || ms <= 0) return false;
-    if (!this.hasPlace) return true;
+    if (!this.hasPlace) {
+      end?.('completed'); // nothing shows the scene camera: it is in place
+      return true;
+    }
     const token = ++this.nativeAnim;
+    this.endCamera('interrupted');
+    this.cameraEnd = end ?? null;
     this.cameraMoving = true;
-    animator.animateCamera(this.sceneFrame(), ms, () => {
-      if (token === this.nativeAnim) this.cameraMoving = false;
+    animator.animateCamera(this.sceneFrame(), ms, outcome => {
+      if (token !== this.nativeAnim) return;
+      this.cameraMoving = false;
+      this.endCamera(outcome ?? 'completed');
     });
     return true;
   }
@@ -270,6 +303,7 @@ export class SceneController {
   showRideCamera(camera: Camera) {
     cancelAnimationFrame(this.cameraAnim);
     this.cameraMoving = false;
+    this.endCamera('interrupted');
     this.stop = { ...camera, center: [camera.center[0], camera.center[1]] };
     if (this.hasPlace) this.free = { ...this.stop, center: [camera.center[0], camera.center[1]] };
     this.renderCameraOnly();
@@ -355,7 +389,7 @@ export class SceneController {
   isSettling() {
     return this.settling;
   }
-  /** Cancel only a route camera ease. */
+  /** Cancel only a route camera ease (the camera director's `stop('scene')`). */
   cancelCameraAnimation() {
     cancelAnimationFrame(this.cameraAnim);
     if (this.cameraMoving && this.animator) {
@@ -363,6 +397,7 @@ export class SceneController {
       this.animator.stopCamera();
     }
     this.cameraMoving = false;
+    this.endCamera('interrupted');
   }
   /** True while a route camera ease owns the map. */
   isCameraMoving() {
@@ -376,8 +411,12 @@ export class SceneController {
   /** Cancel both the drawer settle and a camera target tween before a destination change. */
   cancelMotion() {
     this.cancel();
-    cancelAnimationFrame(this.anchorAnim);
+    this.cancelAnchor();
     this.cancelCameraAnimation();
+  }
+  private cancelAnchor() {
+    cancelAnimationFrame(this.anchorAnim);
+    this.endAnchor('interrupted');
   }
   /** Interruption-safe settle; a new drag or settle cancels the previous one. */
   settle(target: DrawerStop, ms = 260) {
@@ -440,13 +479,15 @@ export class SceneController {
   sizes(): DrawerSizes {
     return { peek: this.peekPx, main: this.sheetPx, full: this.fullPx };
   }
-  /** Tween the stop-view target (place change, tab fallback, resize). The target is immutable while dragging: callers tween, never jump. */
-  moveTarget(to: Camera, ms = 320) {
-    cancelAnimationFrame(this.anchorAnim);
+  /**
+   * Tween the stop-view target (place change, tab fallback, resize; the director's scene `anchor`). The target is immutable while dragging:
+   * callers tween, never jump. `ms` 0: at once.
+   */
+  moveTarget(to: Camera, ms = 320): Promise<CameraOutcome> {
+    this.cancelAnchor();
     if (this.animator && !this.reduced && ms > 0 && !this.dragging && !this.settling) {
       this.stop = { ...to, center: [to.center[0], to.center[1]] };
-      this.animateNatively(ms);
-      return;
+      return new Promise(resolve => this.animateNatively(ms, resolve));
     }
     const from = this.stop,
       t0 = performance.now();
@@ -459,39 +500,45 @@ export class SceneController {
       };
       this.schedule();
     };
-    if (this.reduced) {
+    if (this.reduced || ms <= 0) {
       set(1);
-      return;
+      return Promise.resolve('completed');
     }
-    const step = (t: number) => {
-      const k = Math.min(1, (t - t0) / ms);
-      set(1 - (1 - k) ** 3);
-      if (k < 1) this.anchorAnim = requestAnimationFrame(step);
-    };
-    this.anchorAnim = requestAnimationFrame(step);
+    return new Promise(resolve => {
+      this.anchorEnd = resolve;
+      const step = (t: number) => {
+        const k = Math.min(1, (t - t0) / ms);
+        set(1 - (1 - k) ** 3);
+        if (k < 1) this.anchorAnim = requestAnimationFrame(step);
+        else this.endAnchor('completed');
+      };
+      this.anchorAnim = requestAnimationFrame(step);
+    });
   }
   /**
-   * Route-mode camera fit/ease. Animates both the stop anchor and the free-map seed so a peek (free) and half/full
-   * (stop) reveal the same target; `ms = 0` is the reduced-motion path.
+   * Route-mode camera fit/ease (the director's scene `fit`). Animates both the stop anchor and the free-map seed so a peek (free) and
+   * half/full (stop) reveal the same target; `ms = 0` is the reduced-motion path. Resolves with the move's end (`rejected` while a ride
+   * owns the camera).
    */
   // The per-frame stepping below is the GL JS fallback (MapAdapter has no `animateCamera`). DEPRECATED (#241): once GL JS runs behind
   // GlJsRenderer every transition is one camera command and this loop goes.
-  easeCameraFrom(from: Camera, to: Camera, ms = 450) {
-    if (this.ride) return; // the ride owns the camera
+  easeCameraFrom(from: Camera, to: Camera, ms = 450): Promise<CameraOutcome> {
+    if (this.ride) return Promise.resolve('rejected'); // the ride owns the camera
     cancelAnimationFrame(this.cameraAnim);
     if (this.reduced || ms <= 0) {
       this.cameraMoving = false;
+      this.endCamera('interrupted');
       this.stop = { ...to, center: [to.center[0], to.center[1]] };
       if (this.hasPlace) this.free = { ...to, center: [to.center[0], to.center[1]] };
       this.renderCameraOnly();
-      return;
+      return Promise.resolve('completed');
     }
     if (this.animator) {
       this.stop = { ...to, center: [to.center[0], to.center[1]] };
       if (this.hasPlace) this.free = { ...to, center: [to.center[0], to.center[1]] };
-      this.animateNatively(ms);
-      return;
+      return new Promise(resolve => this.animateNatively(ms, resolve));
     }
+    this.endCamera('interrupted');
     this.cameraMoving = true;
     const a = { ...from, center: [from.center[0], from.center[1]] as [number, number] },
       b = { ...to, center: [to.center[0], to.center[1]] as [number, number] };
@@ -510,12 +557,21 @@ export class SceneController {
       if (this.hasPlace) this.free = { ...next, center: [next.center[0], next.center[1]] };
       this.renderCameraOnly();
       if (k < 1) this.cameraAnim = requestAnimationFrame(step);
-      else this.cameraMoving = false;
+      else {
+        this.cameraMoving = false;
+        this.endCamera('completed');
+      }
     };
-    this.cameraAnim = requestAnimationFrame(step);
+    return new Promise(resolve => {
+      this.cameraEnd = resolve;
+      this.cameraAnim = requestAnimationFrame(step);
+    });
   }
-  /** Enter a sheet mode from wherever the user is looking. `free` explicitly seeds the peek/map camera. */
-  enterStop(target: Camera, free?: Camera) {
+  /**
+   * Enter a sheet mode from wherever the user is looking (the director's scene `open`): the sheet settles into the stop view in `ms`.
+   * `free` explicitly seeds the peek/map camera.
+   */
+  enterStop(target: Camera, free?: Camera, ms = 520) {
     if (free) this.free = { ...free, center: [free.center[0], free.center[1]] };
     else if (!this.hasPlace || this.p > 0.98 || !this.free) this.free = this.a.camera(); // never capture the pitched stop camera as the 'free' map camera
     this.stop = target;
@@ -527,7 +583,7 @@ export class SceneController {
     // A native map goes from where it is to the stop view in the settle's one animation, band included. Applying the map view's frame
     // first re-framed the map into the band above the coming sheet: an instant jump of a quarter screen before the sheet appeared.
     this.render(!this.animator || this.reduced);
-    this.settle(0, 520);
+    this.settle(0, ms);
   }
   /**
    * Close the open place in one movement: the sheet settles away to its handle while the map animates once to the plain map's framing
@@ -553,7 +609,7 @@ export class SceneController {
   /** Leave stop view back to the free map exactly where the free camera is. */
   exitStop() {
     this.cancel();
-    cancelAnimationFrame(this.anchorAnim);
+    this.cancelAnchor();
     this.cancelCameraAnimation();
     this.dragging = false;
     this.a.setMarchPaused(false);
@@ -563,7 +619,7 @@ export class SceneController {
   }
   showFreeMap(camera: Camera) {
     this.cancel();
-    cancelAnimationFrame(this.anchorAnim);
+    this.cancelAnchor();
     this.cancelCameraAnimation();
     this.hasPlace = false;
     this.threshold = true;

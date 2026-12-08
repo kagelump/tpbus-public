@@ -556,7 +556,7 @@ export class NativeMapHost implements MapHost, CameraHostPort {
   }
 
   /** One interruptible native camera command for a whole SceneController transition (CameraDriver.animateCamera). */
-  animateCamera(frame: SceneFrame, ms: number, onEnd: () => void): void {
+  animateCamera(frame: SceneFrame, ms: number, onEnd: (outcome: CameraOutcome) => void): void {
     this.cam.animateCamera(frame, ms, onEnd);
   }
 

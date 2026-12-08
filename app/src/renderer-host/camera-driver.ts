@@ -256,11 +256,11 @@ export class CameraDriver {
    * the transition's target or newer); a Smart Follow fit keeps the fitted camera and takes only the frame's band (`keepCamera`), since
    * frames deferred during a fit still carry the camera from before it.
    */
-  private beginAnimation(id: string, onEnd: () => void, keepCamera = false): void {
+  private beginAnimation(id: string, onEnd: (outcome: CameraOutcome) => void, keepCamera = false): void {
     this.animating = id;
-    this.commandEnds.set(id, () => {
+    this.commandEnds.set(id, outcome => {
       if (this.animating === id) this.animating = null;
-      onEnd();
+      onEnd(outcome);
       const deferred = this.deferredFrame;
       this.deferredFrame = null;
       if (!deferred || this.animating) return;
@@ -277,8 +277,11 @@ export class CameraDriver {
     });
   }
 
-  /** One interruptible native camera command for a whole SceneController transition (see CameraAnimator). */
-  animateCamera(frame: SceneFrame, ms: number, onEnd: () => void): void {
+  /**
+   * One interruptible native camera command for a whole SceneController transition (see CameraAnimator). `onEnd` gets the command's
+   * outcome, `rejected` with no renderer.
+   */
+  animateCamera(frame: SceneFrame, ms: number, onEnd: (outcome: CameraOutcome) => void): void {
     const insets = this.frameInsets(frame);
     const axes = toAxes(frame.camera);
     this.lastSent = axes;
@@ -288,7 +291,7 @@ export class CameraDriver {
     const id = this.d.presenter()?.moveCamera(axes, { source: 'selection', durationMs: ms, framingInsets: insets });
     this.d.setInsets(insets);
     if (id) this.beginAnimation(id, onEnd);
-    else onEnd();
+    else onEnd('rejected');
   }
 
   /**

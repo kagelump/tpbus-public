@@ -1,10 +1,13 @@
-// The camera director (presentation/camera-director.ts, step 3.5b) through a fake port: owned axes only, durations as asked (reduced motion is the backends'), chains, outcomes.
+// The camera director (presentation/camera-director.ts, steps 3.5b, 3.5c) through a fake port: owned axes only, durations as asked (reduced motion is the backends'), chains, outcomes, scene moves and stop scopes.
 import { describe, expect, it } from 'vitest';
 import {
   CameraDirector,
   EVERY_AXIS,
   ownedTarget,
+  sceneAnchor,
+  sceneFit,
   type CameraHostPort,
+  type CameraStopScope,
   type CameraIntent,
   type CameraMove,
   type CameraOutcome,
@@ -14,12 +17,16 @@ function setup(o: { port?: boolean } = {}) {
   const moves: CameraMove[] = [];
   const ends: ((x: CameraOutcome) => void)[] = [];
   let stops = 0;
+  const scopes: (CameraStopScope | undefined)[] = [];
   const port: CameraHostPort = {
     moveCamera: m => {
       moves.push(m);
       return new Promise(resolve => ends.push(resolve));
     },
-    stopCamera: () => void stops++,
+    stopCamera: scope => {
+      stops++;
+      scopes.push(scope);
+    },
   };
   const director = new CameraDirector({ port: () => (o.port === false ? null : port) });
   return {
@@ -27,6 +34,7 @@ function setup(o: { port?: boolean } = {}) {
     moves,
     ends,
     stops: () => stops,
+    scopes,
   };
 }
 
@@ -162,5 +170,85 @@ describe('CameraDirector', () => {
     const t = ownedTarget(['center'], { center });
     center[0] = 0;
     expect(t).toEqual({ center: [121.5, 25] });
+  });
+});
+
+describe('CameraDirector: scene moves and stop scopes (step 3.5c)', () => {
+  const A = { center: [121.5, 25] as [number, number], zoom: 15, pitch: 0, bearing: 0 };
+  const B = { center: [121.6, 25.1] as [number, number], zoom: 16, pitch: 10, bearing: 20 };
+
+  it('passes a scene move on with every axis, its kind and its start', () => {
+    const { director, moves } = setup();
+    void director.request(sceneFit('route', A, B, 450));
+    void director.request(sceneFit('restore', undefined, B, 0));
+    void director.request(sceneAnchor('layout', B, 200));
+    void director.request({
+      source: 'selection',
+      owns: EVERY_AXIS,
+      target: B,
+      scene: { kind: 'open', free: A },
+      animation: 'ease',
+      durationMs: 520,
+    });
+    expect(moves.map(m => [m.source, m.scene, m.durationMs])).toEqual([
+      ['route', { kind: 'fit', from: A }, 450],
+      ['restore', { kind: 'fit' }, null],
+      ['layout', { kind: 'anchor' }, 200],
+      ['selection', { kind: 'open', free: A }, 520],
+    ]);
+    expect(
+      moves.every(m => m.target.center && m.target.zoom !== undefined && m.target.pitch !== undefined && m.target.bearing !== undefined),
+    ).toBe(true);
+  });
+
+  it('rejects a scene move that does not own every axis, and an instant open', async () => {
+    const { director, moves } = setup();
+    expect(
+      await director.request({
+        source: 'route',
+        owns: ['center', 'zoom'],
+        target: B,
+        scene: { kind: 'fit' },
+        animation: 'ease',
+        durationMs: 450,
+      }),
+    ).toBe('rejected');
+    expect(
+      await director.request({ source: 'selection', owns: EVERY_AXIS, target: B, scene: { kind: 'open' }, animation: 'instant' }),
+    ).toBe('rejected');
+    expect(moves).toHaveLength(0);
+  });
+
+  it('hands each stop scope to the port: the map by default, a gesture, a scene fit', () => {
+    const { director, scopes } = setup();
+    director.stop();
+    director.stop('gesture');
+    director.stop('scene');
+    expect(scopes).toEqual(['map', 'gesture', 'scene']);
+  });
+
+  it('a stop interrupts only a pending request of its scope', async () => {
+    const map = setup();
+    const m = map.director.request(ease());
+    map.director.stop('scene'); // the scene's tween, not the map's ease
+    map.director.stop('gesture');
+    expect(await m).toBe('interrupted');
+
+    const fit = setup();
+    const f = fit.director.request(sceneFit('route', A, B, 450));
+    fit.director.stop(); // the map's motion, not the scene's tween
+    fit.director.stop('gesture');
+    fit.ends[0]!('completed');
+    expect(await f).toBe('completed');
+    const g = fit.director.request(sceneFit('route', A, B, 450));
+    fit.director.stop('scene');
+    expect(await g).toBe('interrupted');
+
+    const anchor = setup();
+    const a = anchor.director.request(sceneAnchor('selection', B, 320));
+    anchor.director.stop('scene');
+    anchor.director.stop();
+    anchor.ends[0]!('completed');
+    expect(await a).toBe('completed');
   });
 });
