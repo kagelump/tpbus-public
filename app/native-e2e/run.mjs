@@ -458,9 +458,10 @@ function run(cmd, args, opts) {
 }
 
 /**
- * Why a map may not have drawn: the basemap requests the app logged as failed, e.g. ` (basemap requests failed: tiles.example.org: The
- * request timed out. ×3)`. On the CI simulator the tile host has timed out for a minute at a time, which is the network, not the app.
- * Empty when the log names none (or there is no log).
+ * Why a map may not have drawn: the basemap requests the app logged as failed during the attempt (any time before this check, so a
+ * failure the map later recovered from counts too), e.g. ` (basemap requests failed in this attempt: tiles.example.org: The request
+ * timed out. ×3)`. On the CI simulator the tile host has timed out for a minute at a time, which is the network, not the app. Empty
+ * when the log names none (or there is no log).
  */
 function tileFailures(appLog) {
   let failed;
@@ -469,7 +470,7 @@ function tileFailures(appLog) {
   } catch {
     return '';
   }
-  return failed.length ? ` (basemap requests failed: ${failed.join('; ')})` : '';
+  return failed.length ? ` (basemap requests failed in this attempt: ${failed.join('; ')})` : '';
 }
 
 /**

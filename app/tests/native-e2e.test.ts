@@ -150,7 +150,7 @@ describe('native gate app log', () => {
    * A log sink over `node -e` children (each spawn counted), stopped once `done` holds for the file's text (checked every 100 ms, at
    * most 20 s) or after `ms`; the file's text and the spawn count.
    */
-  async function sink(script: string, opts: { quietMs: number } | undefined, done: (text: string) => boolean, ms = 20_000) {
+  async function sink(script: string, opts: object | undefined, done: (text: string) => boolean, ms = 20_000) {
     const file = join(mkdtempSync(join(tmpdir(), 'native-e2e-log-')), 'app.log');
     const text = () => (existsSync(file) ? readFileSync(file, 'utf8') : '');
     let spawns = 0;
@@ -160,22 +160,42 @@ describe('native gate app log', () => {
     return { text: text(), spawns };
   }
 
-  it('restarts a stream that goes quiet or ends, noting each restart, and leaves a live one alone', async () => {
-    const quiet = await sink("console.log('line'); setTimeout(() => {}, 60000)", { quietMs: 400 }, t => /restarted \(2\)/.test(t));
-    expect(quiet.text).toMatch(/log stream quiet for 0.4 s: restarted \(1\)\n[^]*restarted \(2\)/);
-    expect(quiet.text.match(/^line$/gm)!.length).toBeGreaterThanOrEqual(2); // each new stream is read
-    const ended = await sink("console.log('once')", { quietMs: 60_000 }, t => /the last/.test(t));
-    expect(ended.text).toMatch(/log stream ended: restarted \(10, the last\)/);
-    expect(ended.spawns).toBe(11); // the first, then at most 10 restarts
-    const live = await sink("setInterval(() => console.log('tick'), 50)", { quietMs: 400 }, () => false, 1500);
+  it('restarts a stream that goes quiet, and reads the new one', async () => {
+    // Each stream writes one line, then nothing: restarted every quietMs, never given up (each new stream wrote).
+    const r = await sink("console.log('line'); setTimeout(() => {}, 60000)", { quietMs: 1500 }, t => t.match(/^line$/gm)?.length === 3);
+    expect(r.text).toMatch(/^line\n\[native-e2e [\d:.]+\] log stream quiet for 1.5 s: restarted \(1\)\nline\n/);
+    expect(r.text).not.toMatch(/given up|\(2\)/);
+  }, 30_000);
+
+  it('restarts a stream that ends after a pause, and gives up after the restarts in a row without a line', async () => {
+    const r = await sink('', { quietMs: 60_000, retryMs: 20, maxRestarts: 3 }, t => /given up/.test(t));
+    expect(r.spawns).toBe(4); // the first, then 3 restarts
+    expect(r.text.match(/log stream ended: restarted \(\d\)/g)).toEqual([1, 2, 3].map(n => `log stream ended: restarted (${n})`));
+    expect(r.text).toMatch(/log stream ended: given up after 3 restarts without a line/);
+  }, 30_000);
+
+  it('leaves a stream that keeps writing alone, and never restarts without quietMs (the Android logcat)', async () => {
+    const live = await sink("setInterval(() => console.log('tick'), 50)", { quietMs: 3000 }, () => false, 1500);
     expect(live.spawns).toBe(1);
     expect(live.text).toMatch(/tick/);
     expect(live.text).not.toMatch(/restarted/);
-  }, 60_000);
-
-  it('never restarts without quietMs (the Android logcat)', async () => {
-    const r = await sink("console.log('x')", undefined, () => false, 800);
-    expect(r).toEqual({ text: 'x\n', spawns: 1 });
+    const once = await sink("console.log('x')", undefined, () => false, 800);
+    expect(once).toEqual({ text: 'x\n', spawns: 1 });
+  });
+  it('notes a stream that cannot be started instead of crashing', async () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'native-e2e-log-')), 'app.log');
+    const s = logSink(
+      () => {
+        throw Error('no simctl');
+      },
+      file,
+      { quietMs: 60_000, retryMs: 10, maxRestarts: 2 },
+    );
+    await new Promise(r => setTimeout(r, 300));
+    await s.stop();
+    const text = readFileSync(file, 'utf8');
+    expect(text.match(/log capture failed: no simctl/g)).toHaveLength(3);
+    expect(text).toMatch(/given up after 2 restarts/);
   });
 });
 

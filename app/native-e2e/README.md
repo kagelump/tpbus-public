@@ -188,7 +188,8 @@ Not covered here, and where it is covered instead:
   `map-*` check, and the retry usually passes (reported as FLAKY, never as a pass). The failure names the basemap requests the app
   logged as failed (on the CI simulator, the tile host timing out for a minute or more).
 - **A tap soon after launch that does not take** on the slow CI devices (the search box on iOS, the ⋯ menu on both; #84): the flows
-  tap again until the next screen shows (`common/open-stop.yaml`, `common/menu.yaml`), only while it does not.
+  tap again until the next screen shows: the search box until search is engaged (`common/open-stop.yaml`), and the ⋯ button until the
+  item shows, only while it does not (`common/menu.yaml`; a tap on an open menu would close it).
 - First-attempt failures seen while building the replay flows: the newer dataset not yet in Android's search
   when the flow looked (`dataset-refresh`, `dataset-recover`, once each), and on iOS a Simulator SpringBoard crash and an app that was
   not running right after a restart (once each; both passed on the retry and in two more runs without retries).

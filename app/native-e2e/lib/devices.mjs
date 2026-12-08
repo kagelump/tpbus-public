@@ -384,53 +384,79 @@ function dismissForeignAnr(dev) {
 /** No line from the iOS log stream for this long: it is taken for dead and restarted (an app that is not running writes nothing, so a
  * restart also happens before launch and between phases; it costs one note in the log). */
 const IOS_LOG_QUIET_MS = 30_000;
-/** A stream that keeps dying is given up after this many restarts (a machine where it cannot run at all). */
-const LOG_MAX_RESTARTS = 10;
 
 /**
  * Streams a child's output to a file; `stop()` ends the child and resolves once the file is closed (or after 5 s, whatever the child
  * does). A log that fails is noted in the file, never a reason for the run to crash. `start` spawns the child. With `quietMs`, a child
- * that exits, or writes nothing for that long, is replaced by a new one (each restart noted in the file).
+ * that ends, or writes nothing for that long, is replaced by a new one (one that ended, after `retryMs`), each restart noted in the
+ * file; after `maxRestarts` restarts in a row with no line from any of them, the log is given up.
  */
-export function logSink(start, file, { quietMs } = {}) {
+export function logSink(start, file, { quietMs, retryMs = 1000, maxRestarts = 10 } = {}) {
   const out = createWriteStream(file);
   out.on('error', () => {});
-  let child,
+  let child = null,
     lastLine = Date.now(),
-    restarts = 0,
-    stopped = false;
+    fruitless = 0, // restarts since a stream last wrote a line
+    stopped = false,
+    gaveUp = false,
+    pending = null;
   const note = msg => out.write(`[native-e2e ${new Date().toISOString().slice(11, 23)}] ${msg}\n`);
   const launch = () => {
-    const c = (child = start());
     lastLine = Date.now();
-    c.stdout.on('data', () => (lastLine = Date.now()));
+    let c;
+    try {
+      c = child = start();
+    } catch (e) {
+      child = null;
+      note(`log capture failed: ${e.message}`);
+      if (quietMs) restart('could not start', retryMs);
+      return;
+    }
+    c.stdout.on('data', () => ((lastLine = Date.now()), (fruitless = 0)));
     c.stdout.pipe(out, { end: false });
     c.stderr.pipe(out, { end: false });
     c.on('error', e => note(`log capture failed: ${e.message}`));
     c.exited = new Promise(r => c.on('close', r));
-    if (quietMs) c.on('close', () => c === child && restart('ended'));
+    if (quietMs) c.on('close', () => c === child && restart('ended', retryMs));
   };
-  const restart = why => {
-    if (stopped || restarts >= LOG_MAX_RESTARTS) return;
-    restarts++;
+  const restart = (why, delayMs = 0) => {
+    if (stopped || pending || gaveUp) return;
+    if (fruitless >= maxRestarts) {
+      gaveUp = true;
+      clearInterval(watch);
+      note(`log stream ${why}: given up after ${maxRestarts} restarts without a line`);
+      return;
+    }
+    fruitless++;
     const old = child;
-    note(`log stream ${why}: restarted (${restarts}${restarts === LOG_MAX_RESTARTS ? ', the last' : ''})`);
-    launch();
-    // SIGTERM first: simctl passes it on to the simulator's `log`, which a SIGKILL would leave running there.
-    old.kill('SIGTERM');
-    setTimeout(() => old.exitCode === null && old.signalCode === null && old.kill('SIGKILL'), 5000).unref();
+    child = null;
+    note(`log stream ${why}: restarted (${fruitless})`);
+    if (old) {
+      old.stdout.unpipe(out);
+      old.stderr.unpipe(out);
+      // SIGTERM first: simctl passes it on to the simulator's `log`, which a SIGKILL would leave running there.
+      old.kill('SIGTERM');
+      setTimeout(() => old.exitCode === null && old.signalCode === null && old.kill('SIGKILL'), 5000).unref();
+    }
+    pending = setTimeout(() => {
+      pending = null;
+      if (!stopped) launch();
+    }, delayMs);
   };
   const watch = quietMs
-    ? setInterval(() => Date.now() - lastLine > quietMs && restart(`quiet for ${quietMs / 1000} s`), Math.min(1000, quietMs / 2))
+    ? setInterval(() => child && Date.now() - lastLine > quietMs && restart(`quiet for ${quietMs / 1000} s`), Math.min(1000, quietMs / 2))
     : null;
   launch();
   return {
     async stop() {
       stopped = true;
       clearInterval(watch);
-      child.kill('SIGTERM');
-      await Promise.race([child.exited, pause(5000)]);
-      if (child.exitCode === null) child.kill('SIGKILL');
+      clearTimeout(pending);
+      if (child) {
+        child.kill('SIGTERM');
+        await Promise.race([child.exited, pause(5000)]);
+        if (child.exitCode === null) child.kill('SIGKILL');
+      }
       await new Promise(r => out.end(r));
     },
   };
