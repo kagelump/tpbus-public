@@ -104,13 +104,22 @@ export interface SceneMapHost extends Partial<CameraAnimator> {
   apply(frame: SceneFrame): void;
   /** The live camera. */
   camera(): Camera;
-  setInteractive(on: boolean): void;
   setRouteMode(on: boolean): void;
   /** Hold the chevron march while the sheet moves. */
   setMarchPaused(paused: boolean): void;
   readonly buses?: { setObscured(on: boolean): void } | null;
   sheetMotion?(moving: boolean, maxSheetPx?: number): void;
 }
+
+/**
+ * Where the controller says whether the map takes gestures (step 3.5d): the camera director (`interactive`), which hands it to the map
+ * host's port. Not the host itself: main.ts and features/ never switch the map's gestures directly (lint).
+ */
+export interface MapInteractivity {
+  interactive(on: boolean): void;
+}
+/** No interactivity sink: a controller made without one (tests that do not look at gestures). */
+const NO_INTERACTIVITY: MapInteractivity = { interactive() {} };
 
 /** Whether two scene frames put the same camera in the same band (main and full drawers frame the map alike). */
 const sameFraming = (a: SceneFrame, b: SceneFrame): boolean =>
@@ -232,6 +241,8 @@ export class SceneController implements SceneAnimator {
   constructor(
     private a: SceneMapHost,
     private readonly geometry: SheetGeometryCell = geometryCell(),
+    /** Whether the map takes gestures: the camera director (main.ts). */
+    private readonly gestures: MapInteractivity = NO_INTERACTIVITY,
   ) {}
   /** The adapter's own camera animation, when it has one (native): transitions become one command, not per-frame jumps. */
   private get animator(): CameraAnimator | null {
@@ -342,7 +353,7 @@ export class SceneController implements SceneAnimator {
     const interactive = this.routePad !== null || this.p > 0.98 || this.p < 0.02;
     if (interactive !== this.threshold) {
       this.threshold = interactive;
-      this.a.setInteractive(interactive);
+      this.gestures.interactive(interactive);
     }
     const t3 = nowMs();
     // Only a full stop sheet covers the whole map. A full route sheet always leaves map showing: a band above it in portrait
@@ -579,7 +590,7 @@ export class SceneController implements SceneAnimator {
     this.threshold = true;
     this.p = 1;
     this.mapDetent = 1;
-    this.a.setInteractive(true);
+    this.gestures.interactive(true);
     // A native map goes from where it is to the stop view in the settle's one animation, band included. Applying the map view's frame
     // first re-framed the map into the band above the coming sheet: an instant jump of a quarter screen before the sheet appeared.
     this.render(!this.animator || this.reduced);
@@ -614,7 +625,7 @@ export class SceneController implements SceneAnimator {
     this.dragging = false;
     this.a.setMarchPaused(false);
     this.hasPlace = false;
-    this.a.setInteractive(true);
+    this.gestures.interactive(true);
     this.threshold = true;
   }
   showFreeMap(camera: Camera) {
@@ -627,7 +638,7 @@ export class SceneController implements SceneAnimator {
     this.free = { ...camera, center: [camera.center[0], camera.center[1]] };
     const f = this.framed(sceneAt(1, this.sheetPx, this.stop, this.free, this.topPx, HANDLE_PX, 0), { kind: 'map' });
     this.a.apply(f);
-    this.a.setInteractive(true);
+    this.gestures.interactive(true);
     // Free map and search bypass render(), so clear the old sheet's occlusion here.
     this.a.buses?.setObscured(false);
   }

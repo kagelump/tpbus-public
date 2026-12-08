@@ -1742,7 +1742,10 @@ export class MapAdapter implements MapHost {
       if (this.interactive) this.map.touchPitch.enable();
     }
   }
-  /** Toggle map gestures only when crossing the threshold, not per frame. */
+  /**
+   * Toggle map gestures only when crossing the threshold, not per frame. The GL camera port's interactivity (ui/gl-camera-port, step
+   * 3.5d): only the camera director calls it from outside, through the port; route mode switches gestures on itself (`setRouteMode`).
+   */
   setInteractive(on: boolean) {
     if (on === this.interactive) return;
     this.interactive = on;

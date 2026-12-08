@@ -277,10 +277,11 @@ const data = new DataClient(devData ? deferredWorkerHost(devData.then(d => d.wor
   // host lacks (it has no projection); #241 replaces `adapter` with ScenePresenter intents. Guard native-only paths with `nativeHost`.
   adapter = (nativeHost ?? new MapAdapter({ offline: FIXTURE_MAP_OFFLINE })) as unknown as MapAdapter,
   /** The host's own camera port (presentation/camera-director): the native host itself, or GL's over the adapter's map once it is built. */
-  hostCameraPort = nativeHost ?? new GlCameraPort(() => adapter.map),
+  hostCameraPort = nativeHost ?? new GlCameraPort(() => adapter.map, adapter),
   /**
-   * The app's camera moves (steps 3.5b, 3.5c): intents through the camera port below, never `adapter.map.jumpTo/easeTo/stop`, the
-   * controller's eases or `adapter.stopRouteMotion` (lint).
+   * The app's camera moves (steps 3.5b, 3.5c) and whether the map takes gestures (3.5d): intents and `interactive` through the camera
+   * port below, never `adapter.map.jumpTo/easeTo/stop`, the controller's eases, `adapter.stopRouteMotion` or `adapter.setInteractive`
+   * (lint).
    */
   cameraDirector = new CameraDirector({
     port: () => cameraPort,
@@ -306,7 +307,7 @@ const data = new DataClient(devData ? deferredWorkerHost(devData.then(d => d.wor
     tabsPaddingBottomPx: () => parseFloat(getComputedStyle($('tabs')).paddingBottom),
     homeSheetPx: () => home.visibleHeight(),
   }),
-  ctl = new SceneController(adapter, layoutModel.sheetCell),
+  ctl = new SceneController(adapter, layoutModel.sheetCell, cameraDirector),
   /** The director's port (ui/scene-camera-port, step 3.5c): the host's for a map move, the controller (its animator) for a scene move. */
   cameraPort = new SceneCameraPort({
     host: hostCameraPort,
@@ -2374,7 +2375,6 @@ function applySearchFrame(frame: SearchFrame, reason: 'navigate' | 'back' | 'clo
   $('sheet').hidden = true;
   $('sheet').classList.remove('is-route');
   $('route-sheet').hidden = true;
-  adapter.setInteractive(true); // the sheet controller also sets it: it moves with the camera (step 3.5)
   history.replaceState(null, '', location.pathname + location.search);
   ctl.showFreeMap(frame.camera);
   slideSearchBar(ctl.p); // showFreeMap skips the frame loop; the sliding search bar must still land

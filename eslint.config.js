@@ -114,6 +114,7 @@ const FEATURES_PATTERN = {
  * `poller?.stop()`), is refused on `*.map` (bare, behind `!` or a cast, or computed) and on an object named `m` or `map`, the names an
  * alias of the map takes. The one listed exception: main.ts's dev perf hooks (startPerfScenarios), which measure the raw map call and say
  * so with an eslint-disable comment. The scene camera's moves (step 3.5c) are refused below; follow's own camera paths move in 3.5e–3.5f.
+ * `setInteractive` (step 3.5d) is refused on any object, follow included.
  */
 const CAMERA_MOVE_METHODS =
   'jumpTo|easeTo|flyTo|panTo|panBy|zoomTo|zoomIn|zoomOut|rotateTo|resetNorth|resetNorthPitch|snapToNorth|fitBounds|fitScreenCoordinates|setCenter|setZoom|setBearing|setPitch';
@@ -129,6 +130,12 @@ const NO_DIRECT_CAMERA = [
       "CallExpression[callee.type='MemberExpression']:matches([callee.property.name='stop'], [callee.computed=true][callee.property.value='stop']):matches([callee.object.property.name='map'], [callee.object.expression.property.name='map'], [callee.object.property.value='map'], [callee.object.name=/^(?:m|map)$/])",
     message: NO_DIRECT_CAMERA_MESSAGE,
   },
+  {
+    // Step 3.5d: whether the map takes gestures is the director's too (`cameraDirector.interactive`), applied by each host's port.
+    selector:
+      "CallExpression[callee.type='MemberExpression']:matches([callee.property.name='setInteractive'], [callee.computed=true][callee.property.value='setInteractive'])",
+    message: "Switch the map's gestures with cameraDirector.interactive(on) (presentation/camera-director), not the map host.",
+  },
 ];
 /**
  * Step 3.5c: the scene camera's moves too. The controller's eases and the host's route-motion stop are the camera port's to call
@@ -137,12 +144,22 @@ const NO_DIRECT_CAMERA = [
  * until the follow camera moves (3.5e, 3.5f), so its block uses `NO_DIRECT_CAMERA` alone.
  */
 const SCENE_CAMERA_METHODS = 'easeCameraFrom|moveTarget|enterStop|cancelCameraAnimation|stopRouteMotion';
+/**
+ * Step 3.5d: MapLibre's gesture handlers (`map.dragPan.disable()`, …) are switched by the host's port, behind
+ * `cameraDirector.interactive`. Refused on a handler by name (bare, or computed). features/follow keeps its ride gesture policy (zoom
+ * about the bus, no rotation, set on `adapter.map`'s handlers) until the follow camera moves (3.5e), so its block leaves this out too.
+ */
+const GESTURE_HANDLERS = 'dragPan|dragRotate|scrollZoom|touchZoomRotate|touchPitch|doubleClickZoom|boxZoom|keyboard|cooperativeGestures';
 const NO_DIRECT_SCENE_CAMERA = [
   ...NO_DIRECT_CAMERA,
   {
     selector: `CallExpression[callee.type='MemberExpression']:matches([callee.property.name=/^(?:${SCENE_CAMERA_METHODS})$/], [callee.computed=true][callee.property.value=/^(?:${SCENE_CAMERA_METHODS})$/])`,
     message:
       "Move the open place's camera with cameraDirector.request(sceneFit/sceneAnchor/open) and end it with cameraDirector.stop(scope), not the controller or the map host.",
+  },
+  {
+    selector: `CallExpression[callee.type='MemberExpression'][callee.property.name=/^(?:enable|disable|enableRotation|disableRotation)$/]:matches([callee.object.property.name=/^(?:${GESTURE_HANDLERS})$/], [callee.object.computed=true][callee.object.property.value=/^(?:${GESTURE_HANDLERS})$/])`,
+    message: "Switch the map's gestures with cameraDirector.interactive(on) (presentation/camera-director), not MapLibre's handlers.",
   },
 ];
 /** What pure code (core/, presentation/, renderer-api/, the pure ui/ renderers) may not import. */

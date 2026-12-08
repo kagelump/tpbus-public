@@ -689,6 +689,7 @@ export class NativeMapHost implements MapHost, CameraHostPort {
     this.sendViewport();
   }
 
+  /** The camera port's interactivity (step 3.5d): only the camera director calls it, through ui/scene-camera-port. */
   setInteractive(on: boolean): void {
     this.interactive = on;
     this.syncInteraction();

@@ -3,6 +3,7 @@
 // camera). SceneController is the animator of the place's camera on both hosts, as it was: its per-frame tween on GL JS, one
 // `animateCamera` command on native, either way keeping `ctl.stop`/`ctl.free` (what the sheet frames at every detent) true. The move goes
 // where it went before: the port routes on the move's kind, never on whether a place is open (the compass on a route is a map move).
+// Interactivity (step 3.5d) is the map host's alone: it goes to the host's port.
 import type { Camera } from '../core/scene';
 import { copyCamera } from '../core/navigation';
 import type { CameraHostPort, CameraMove, CameraOutcome, CameraStopScope } from '../presentation/camera-director';
@@ -46,5 +47,9 @@ export class SceneCameraPort implements CameraHostPort {
     if (scope === 'scene') this.d.scene.cancelCameraAnimation();
     else if (scope === 'gesture') this.d.gestures.stopRouteMotion();
     else this.d.host.stopCamera();
+  }
+
+  setInteractive(on: boolean): void {
+    this.d.host.setInteractive(on);
   }
 }
