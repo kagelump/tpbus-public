@@ -1,0 +1,103 @@
+// A GlMapDriver in memory for GlJsRenderer (its camera, sources, taps, gestures and frames), with a flat projection: the renderer's
+// tests (gl-js-renderer.test.ts) and the renderer host's on the gl kind (renderer-map-host-scene, renderer-scale).
+import type { CameraAxes, CameraAxis, HitTarget } from '../../src/renderer-api';
+import type { GlMapDriver } from '../../src/renderers/gl-js-renderer';
+
+export function createMockGlDriver(initial: CameraAxes) {
+  let camera: CameraAxes = { ...initial, center: [initial.center[0], initial.center[1]] };
+  let insets = { top: 0, right: 0, bottom: 0, left: 0 };
+  const size = { w: 375, h: 812 }; // emptyScene.viewport
+  // Flat projection with the camera centre at the framing band's centre (MapLibre padding semantics), turned by the bearing, 512-pt
+  // tiles.
+  const mPerPt = () => (78271.517 * Math.cos((camera.center[1] * Math.PI) / 180)) / 2 ** camera.zoom;
+  const centre = () => ({
+    x: insets.left + (size.w - insets.left - insets.right) / 2,
+    y: insets.top + (size.h - insets.top - insets.bottom) / 2,
+  });
+  const cosLat = () => Math.cos((camera.center[1] * Math.PI) / 180);
+  let gestureCbs: { onStart: (axes: CameraAxis[], cam: CameraAxes) => void; onEnd: (axes: CameraAxis[], cam: CameraAxes) => void } | null =
+    null;
+  let frameCb: (() => void) | null = null;
+  let usableCb: (() => void) | null = null;
+  let tapCb: ((pt: { x: number; y: number }, coord: [number, number], hits: HitTarget[]) => void) | null = null;
+  const sources = new Map<string, GeoJSON.FeatureCollection>();
+  const sourceWrites: [id: string, features: number][] = [];
+  const stopStyles: { ids: readonly string[]; dim: boolean }[] = [];
+
+  const driver: GlMapDriver = {
+    getCamera: () => ({ ...camera, center: [camera.center[0], camera.center[1]] }),
+    setCamera: (axes, nextInsets, durationMs, onEnd) => {
+      camera = { ...axes, center: [axes.center[0], axes.center[1]] };
+      insets = { ...nextInsets };
+      frameCb?.();
+      if (durationMs === 0) onEnd?.();
+    },
+    stopCamera: () => {},
+    setInteraction: () => {},
+    setSourceData: (id, fc) => {
+      sources.set(id, fc);
+      sourceWrites.push([id, fc.features.length]);
+    },
+    setStopEmphasis: (ids, dim) => stopStyles.push({ ids, dim }),
+    setVisible: () => {},
+    onGesture: cbs => {
+      gestureCbs = cbs;
+      return () => {
+        gestureCbs = null;
+      };
+    },
+    onTap: cb => {
+      tapCb = cb;
+      return () => {
+        tapCb = null;
+      };
+    },
+    onBasemapUsable: cb => {
+      usableCb = cb;
+      return () => {
+        usableCb = null;
+      };
+    },
+    onFrame: cb => {
+      frameCb = cb;
+      return () => {
+        frameCb = null;
+      };
+    },
+    project: ll => {
+      const east = ((ll[0] - camera.center[0]) * 111_320 * cosLat()) / mPerPt(),
+        north = ((ll[1] - camera.center[1]) * 111_320) / mPerPt();
+      const b = (camera.bearingDeg * Math.PI) / 180;
+      return { x: centre().x + east * Math.cos(b) - north * Math.sin(b), y: centre().y - (east * Math.sin(b) + north * Math.cos(b)) };
+    },
+    unproject: p => {
+      const x = p.x - centre().x,
+        y = centre().y - p.y;
+      const b = (camera.bearingDeg * Math.PI) / 180;
+      const east = x * Math.cos(b) + y * Math.sin(b),
+        north = -x * Math.sin(b) + y * Math.cos(b);
+      return [camera.center[0] + (east * mPerPt()) / (111_320 * cosLat()), camera.center[1] + (north * mPerPt()) / 111_320];
+    },
+    dispose: () => {},
+  };
+
+  return {
+    driver,
+    sources,
+    sourceWrites,
+    stopStyles,
+    markUsable: () => usableCb?.(),
+    emitTap: (coord: [number, number], hits: HitTarget[]) => tapCb?.({ x: 100, y: 100 }, coord, hits),
+    simulateGesture: (axes: readonly CameraAxis[], next: Partial<CameraAxes>) => {
+      const startCam = driver.getCamera();
+      gestureCbs?.onStart([...axes], startCam);
+      camera = {
+        ...camera,
+        ...next,
+        center: next.center ? [next.center[0], next.center[1]] : [camera.center[0], camera.center[1]],
+      };
+      frameCb?.();
+      gestureCbs?.onEnd([...axes], driver.getCamera());
+    },
+  };
+}

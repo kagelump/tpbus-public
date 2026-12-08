@@ -33,6 +33,12 @@ try {
       await v.whenBaseShown(15000);
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); // a drawn frame: whenIdle returns at once while still
       await v.whenIdle(8000);
+      // whenIdle returns at once between AppCamera's per-frame jumps (the map is not moving between frames): wait for the tween itself
+      const t0 = performance.now();
+      while (window.__tpbus.diagnostics.cameraAnimating()) {
+        if (performance.now() - t0 > 8000) throw new Error('the app camera is still animating');
+        await new Promise(r => requestAnimationFrame(r));
+      }
     });
   await settle();
   // the GL JS map's layers are up
@@ -53,7 +59,9 @@ try {
             const v = m.style._layers[id]?.paint.get(prop);
             return typeof v === 'number' ? v : v?.value?.kind === 'constant' ? v.value.value : NaN;
           };
-          const { buildingLayer, labelLayers } = paint();
+          const first = paint();
+          if (!first) throw new Error('scenePaint() is null: the GL JS map is gone');
+          const { buildingLayer, labelLayers } = first;
           const bStops = m.getPaintProperty(buildingLayer, 'fill-extrusion-opacity'); // ['interpolate', ['linear'], G, 0, o0, 1, o1]
           const label = labelLayers.find(id => m.getLayer(id) && m.getLayoutProperty(id, 'visibility') !== 'none');
           const on = () => {

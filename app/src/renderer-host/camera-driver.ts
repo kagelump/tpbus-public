@@ -1,4 +1,4 @@
-// The camera half of the native map host (step 3.2c), moved out of renderers/native-map-host.ts as it was: scene frames to camera
+// The camera half of the native map host (step 3.2c), moved out of the native map host (renderer-host/renderer-map-host.ts) as it was: scene frames to camera
 // commands (sent only when the camera or its band changed, never while a gesture owns the camera), one animated command at a time with
 // the latest frame deferred behind it, chained eases (GL JS's `easeId`), Smart Follow fits, and what a gesture or a lost renderer
 // clears. The host keeps the framing insets and the viewport (it measures the page); the presenter runs the commands.

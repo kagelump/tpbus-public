@@ -1,4 +1,4 @@
-// The transit context's channel builders (step 3.1a), moved out of renderers/native-map-host.ts as they were: the place stops, the lanes
+// The transit context's channel builders (step 3.1a), moved out of the native map host (renderer-host/renderer-map-host.ts) as they were: the place stops, the lanes
 // and boarding bays, the boarding-side and route-stop pills, the islands, the crossings and the route lines and stops. Pure: each takes
 // the host's state and returns the channel. presentation/scene-channels.ts memoises them per channel (step 3.4d); the host keeps the
 // inputs, the presenter transaction and which channels each write sends.

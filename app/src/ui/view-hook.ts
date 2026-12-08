@@ -61,7 +61,7 @@ type CameraOptions = { center?: unknown; zoom?: number; pitch?: number; bearing?
 type MapEvent = { originalEvent?: unknown };
 type Listener = (e: MapEvent) => void;
 
-/** What the hook needs of the map host: AppMap's MapAdapter today, NativeMapHost on iOS. */
+/** What the hook needs of the map host: AppMap's MapAdapter on gl-legacy, RendererMapHost on native and gl. */
 export interface ViewHookHost {
   readonly kind: 'gl' | 'native';
   camera(): Camera;
@@ -80,6 +80,8 @@ export interface ViewHookHost {
    * were (step 3.5b). GL's port calls the map's own, which the hook wraps.
    */
   moveCamera?(m: DirectorMove): Promise<unknown>;
+  /** The renderer host's framing insets, which it sends with each camera command (on gl the map's padding lags them between commands). */
+  framing?(): { top: number; bottom: number; left: number; right: number };
   map: {
     jumpTo(o: CameraOptions, e?: unknown): unknown;
     easeTo(o: CameraOptions, e?: unknown): unknown;
@@ -276,7 +278,7 @@ export function installViewHook(host: ViewHookHost): ViewHook {
     gl: host.kind === 'gl' ? map : null,
     camera: () => host.camera(),
     padding: () => {
-      const p = map.getPadding();
+      const p = host.framing?.() ?? map.getPadding();
       return { top: p.top ?? 0, bottom: p.bottom ?? 0, left: p.left ?? 0, right: p.right ?? 0 };
     },
     moving: () => !!map.isMoving?.() || host.isRouteGestureActive(),

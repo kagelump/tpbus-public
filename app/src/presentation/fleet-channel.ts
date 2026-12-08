@@ -1,4 +1,4 @@
-// The fleet channel (step 3.1b), moved out of renderers/native-map-host.ts as it was: which drawn buses the native map is sent, how
+// The fleet channel (step 3.1b), moved out of the native map host (renderer-host/renderer-map-host.ts) as it was: which drawn buses the native map is sent, how
 // each looks (role, colour, muted, passed), where the route view's next-bus line starts, and the wire track for a bus on its path or
 // off it. Pure: the host's NativeFleetCoordinator keeps the view, the timers, the track sampling and the path registry, and assembles the
 // tracks from these. Field order is kept as before (the bridge compares what it sends).

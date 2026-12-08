@@ -33,7 +33,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** A real controller and director over a fake host: `native` gives it an animator, as NativeMapHost has. */
+/** A real controller and director over a fake host: `native` gives it an animator, as RendererMapHost has. */
 function setup(native: boolean) {
   let live: Camera = { ...FREE };
   const interactive: boolean[] = [];
@@ -52,7 +52,7 @@ function setup(native: boolean) {
         }
       : {}),
   };
-  // The host's own port: on GL JS the adapter's setInteractive behind GlCameraPort, on native NativeMapHost's.
+  // The host's own port: on GL JS the adapter's setInteractive behind GlCameraPort, on native RendererMapHost's.
   const hostPort: CameraHostPort = {
     moveCamera: () => Promise.resolve('completed'),
     stopCamera() {},
