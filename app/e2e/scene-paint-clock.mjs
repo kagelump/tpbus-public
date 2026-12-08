@@ -29,49 +29,52 @@ try {
   await page.waitForFunction(() => window.__tpbus && !document.getElementById('loading'), null, { timeout: 90000 });
   const settle = () =>
     page.evaluate(async () => {
-      const a = window.__tpbus.adapter;
-      await a.whenBaseShown(15000);
-      await a.whenIdle(8000);
+      const v = window.__tpbus.view;
+      await v.whenBaseShown(15000);
+      await v.whenIdle(8000);
     });
   await settle();
 
-  /** Runs `action` and records, on every drawn frame, each scene-driven value as drawn next to the channel value the app set. */
+  /** Runs `action` and records, on every drawn frame, each scene-driven value as drawn next to the channel value the app set. GL-specific:
+   *  the drawn values are GL JS's paint (`view.gl` is the raw GL JS map), the channels the GL JS map's (`diagnostics.scenePaint()`). */
   const watch = action =>
     page.evaluate(
       action =>
         new Promise(resolve => {
           const t = window.__tpbus,
-            a = t.adapter,
-            m = a.map,
+            paint = () => t.diagnostics.scenePaint(),
+            m = t.view.gl,
             out = [],
             t0 = performance.now();
           const drawn = (id, prop) => {
             const v = m.style._layers[id]?.paint.get(prop);
             return typeof v === 'number' ? v : v?.value?.kind === 'constant' ? v.value.value : NaN;
           };
-          const bStops = m.getPaintProperty(a.buildingLayer, 'fill-extrusion-opacity'); // ['interpolate', ['linear'], G, 0, o0, 1, o1]
-          const label = a.labelLayers.find(id => m.getLayer(id) && m.getLayoutProperty(id, 'visibility') !== 'none');
+          const { buildingLayer, labelLayers } = paint();
+          const bStops = m.getPaintProperty(buildingLayer, 'fill-extrusion-opacity'); // ['interpolate', ['linear'], G, 0, o0, 1, o1]
+          const label = labelLayers.find(id => m.getLayer(id) && m.getLayoutProperty(id, 'visibility') !== 'none');
           const on = () => {
-            const st = a.last.stylized;
+            const p = paint(),
+              st = p.stylized;
             out.push({
               ms: Math.round(performance.now() - t0),
               st,
               zebra: drawn('zebra', 'line-opacity') / 0.92,
-              building: (drawn(a.buildingLayer, 'fill-extrusion-opacity') - bStops[4]) / (bStops[6] - bStops[4]),
-              labels: a.last.labels,
+              building: (drawn(buildingLayer, 'fill-extrusion-opacity') - bStops[4]) / (bStops[6] - bStops[4]),
+              labels: p.labels,
               label: label ? drawn(label, 'text-opacity') : null,
-              markers: a.stops.markersV,
+              markers: p.markers,
               stopLabel: drawn('stop-label', 'text-opacity'),
             });
           };
           on(); // the stationary map may render nothing until the detent commits
           m.on('render', on);
           if (action === 'open') {
-            const c = m.getCenter();
+            const [lng, lat] = t.view.camera().center;
             let best = null,
               bd = Infinity;
             for (const p of t.places) {
-              const d = Math.hypot(p.lon - c.lng, p.lat - c.lat);
+              const d = Math.hypot(p.lon - lng, p.lat - lat);
               if (d < bd && t.index.visitsByLocation[p.locations[0].id]) [bd, best] = [d, p];
             }
             t.selectPlace(best.id);
@@ -98,7 +101,7 @@ try {
         ['building', 'st'],
         ['stopLabel', 'markers'],
       ]) {
-        if (!(f[ch] >= 0)) continue; // the adapter's "not set yet" sentinel before the first scene frame
+        if (!(f[ch] >= 0)) continue; // the map's "not set yet" sentinel before the first scene frame
         if (!(Math.abs(f[k] - f[ch]) <= EPS)) bad.push(`${f.ms} ms: ${k} drawn ${(+f[k]).toFixed(3)}, ${ch} channel ${f[ch]}`);
       }
     // Base labels: a fade that starts on the switch, moves only toward the channel and ends within LABEL_FADE_MS.

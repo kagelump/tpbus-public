@@ -204,9 +204,10 @@ try {
   await sheet.locator('.rd-stop[data-occurrence="1"]').getByText('Next stop').waitFor();
   const config = await page.evaluate(() => JSON.parse(sessionStorage.getItem('reminder-test-config')));
   assert.equal(config.alertVia, undefined, 'the decided alert path sends no override');
+  // GL-specific: the route stops as GL JS draws them (`view.gl` is the raw GL JS map).
   await page.waitForFunction(() =>
-    window.__tpbus.adapter.map
-      .getSource('route-stops')
+    window.__tpbus.view?.gl
+      ?.getSource('route-stops')
       ?.serialize()
       .data.features.some(f => f.properties.rideDestination === 1 && f.properties.occ === 2),
   );

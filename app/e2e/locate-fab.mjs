@@ -86,7 +86,7 @@ async function settled(page) {
     const { c, moving } = await page.evaluate(() => ({
       c: window.__tpbus.location.camera,
       // view.moving() covers MapLibre eases and gestures; the app's own camera tweens jump once per frame, so ask AppCamera too.
-      moving: window.__tpbus.view.moving() || !!window.__tpbus.adapter.appCamera?.moving,
+      moving: window.__tpbus.view.moving() || window.__tpbus.diagnostics.cameraAnimating(),
     }));
     same = !moving && last && JSON.stringify(last) === JSON.stringify(c) ? same + 1 : 0;
     if (same >= 2) return c;

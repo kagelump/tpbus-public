@@ -64,14 +64,13 @@ try {
   };
 
   // The gate (TOKENS.signal): the layer's own heads, as the signals channel picks them, are none just below zoom 15.5 and some just above
-  // it. Asked of the layer, not of the drawn map: `sig-live`'s minzoom alone would hide heads below 15.5. GL-specific, as headCount.
+  // it. Asked of the layer (diagnostics.signalFeatures), not of the drawn map: `sig-live`'s minzoom alone would hide heads below 15.5.
   const gated = zoom =>
     page.evaluate(
       ([lon, lat, z]) => {
-        const t = window.__tpbus,
-          s = t.adapter.signals;
+        const t = window.__tpbus;
         t.view.jumpTo({ center: [lon, lat], zoom: z, pitch: 0, bearing: 0 });
-        return s.dirLive(s.now()).features.filter(f => f.k === 'h' && f.id === 'd:SHJRJ10').length;
+        return t.diagnostics.signalFeatures().filter(f => f.k === 'h' && f.id === 'd:SHJRJ10').length;
       },
       [...SH, zoom],
     );
@@ -130,7 +129,7 @@ try {
   await page.evaluate(() => window.__tpbus.view.jumpTo({ zoom: 18.2 }));
   for (let i = 0; i < 40 && !(await headCount('h')); i++) await page.waitForTimeout(500);
   assert.ok((await headCount('h')) >= 2, 'heads are drawn before the bundle goes');
-  await page.evaluate(() => window.__tpbus.adapter.signals.setDirBundle(null));
+  await page.evaluate(() => window.__tpbus.diagnostics.actions.dropSignalDirections());
   for (let i = 0; i < 20 && (await headCount('h')); i++) await page.waitForTimeout(250);
   assert.equal(await headCount('h'), 0, 'no heads are left once the bundle is gone');
 
