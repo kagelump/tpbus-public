@@ -294,7 +294,16 @@ export function glMapHost(opts: { offline: boolean }): { host: RendererMapHost; 
     glMap: () => driver?.map,
     overlays: () => {
       const s = scene;
-      return s ? { buses: s.buses, signals: s.signals, labels: s.labels, stops: s.stops, routePillLids: () => s.routeFocus.lids() } : null;
+      return s
+        ? {
+            buses: s.buses,
+            signals: s.signals,
+            labels: s.labels,
+            stops: s.stops,
+            routePillLids: () => s.routeFocus.lids(),
+            setMarchPaused: v => s.setMarchPaused(v),
+          }
+        : null;
     },
     stopCatalog: (places, weightOf) => {
       catalog = { places, weightOf };

@@ -16,7 +16,7 @@ function setup(mode) {
     painter: { render() {} },
     style: { _reloadSource() {} },
   };
-  const gl = { scene: { labelLayers: ['road-label'] }, labels: { setStylized() {} } };
+  const gl = { labels: { setStylized() {} } };
   // What the scene writes to the GL map for one frame of the opening.
   const apply = frame => {
     map.jumpTo(frame.camera);

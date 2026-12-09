@@ -116,6 +116,8 @@ interface RendererMapHostCommon {
     signals: unknown;
     /** GL's label layer: placed again after a camera change (`labels.schedule`). */
     labels: { schedule(ms?: number, why?: string): void };
+    /** The chevron march: held while the sheet is dragged or settling (`GlScene.setMarchPaused`). */
+    setMarchPaused?(paused: boolean): void;
     /** The stops the route view's pills name (GL's route focus): the follow view's approach marks leave them out. */
     routePillLids?: () => Iterable<string>;
     /** GL's stop layer: the search and nearby marks (`stops.setContext`) reach it. */
@@ -578,7 +580,9 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   setRideAhead(points: readonly (readonly [number, number])[] | null, muted = false): void {
     this.updateScene({ rideAhead: points ? { points, muted } : null });
   }
-  setMarchPaused(_paused: boolean): void {}
+  setMarchPaused(paused: boolean): void {
+    this.overlay()?.setMarchPaused?.(paused);
+  }
   setRouteFocusVisible(visible: boolean): void {
     this.updateScene({ routeFocusVisible: visible });
   }

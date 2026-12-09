@@ -70,7 +70,7 @@ All experiments require `--scenario open` and imply `--instrument`. Use `--instr
 | `baseline`       | Current behavior (default).                                                                             |
 | `overlays-after` | Coalesce lane, chevron, island and crossing opacity setters; apply their final values at settlement.    |
 | `theme-before`   | Set global theme state to the stop endpoint on its first write. Overlay/marker fades continue normally. |
-| `symbols-before` | Force place-marker and base-map-label opacities to zero on their first writes.                          |
+| `symbols-before` | Force place-marker opacities (`pl-*`) to zero on their first writes.                                    |
 | `theme-frozen`   | Suppress global theme writes during motion, restoring the last requested value at settlement.           |
 
 `--freeze-global-state` is an alias for `--experiment theme-frozen`. Deferred/restored work occurs before the observation tail, so it is included in measurements. The opening controller and final close/reset continue to run normally.

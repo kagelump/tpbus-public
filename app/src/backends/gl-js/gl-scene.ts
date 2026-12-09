@@ -3,7 +3,6 @@
 // cone and accuracy ring, the base map's colour themes, the lanes' paint and the chevrons' march, the ride profile's map side, and
 // what a style rebuild must write again. GlJsRenderer feeds it from the renderer contract's scene through MapLibreDriver and GlSceneFeed
 // (backends/gl-js/wire-context.ts turns the wire into the channels); its hit targets (`hitsAt`) and viewport (`setViewport`) are its own.
-// (MapAdapter, its other feeder until step 3.7, is deleted; parts only it used are still here: the stop-view stylisation, `onRestore`.)
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { AppMarker, MarkerCtor } from './map-kit';
 import { SignalLayer, type PickedLight } from './signal-layer';
@@ -105,10 +104,6 @@ export interface GlSceneOptions {
   isRouteGestureActive(): boolean;
   /** A route that failed to draw was cleared: the owner forgets it too, so the same route draws again. */
   onRouteDropped(): void;
-  /** After a style rebuild, once the sources and the "you" layers are written again: the owner's own repaint. */
-  onRestore?(): void;
-  /** When the map's setup started (the launch log). */
-  t0?: number;
 }
 
 /** The overlays GL JS draws over its base map, and their state (see the file comment). */
@@ -120,10 +115,6 @@ export class GlScene {
   readonly routeFocus: RouteFocus;
   /** Every write to our overlay sources goes through this: it drops writes that change nothing and hides an empty source's layers. */
   readonly sources: SourceWriter;
-  /** The base map's symbol layers (the stop view fades their text). */
-  readonly labelLayers: string[];
-  /** The base map's view (`setStylized`). */
-  private stylizedV = 0;
   private buildingLayer: string;
   /** The selected direction's marching chevrons, on a canvas above the map; null with `?nochevoverlay` (the symbol layer draws them). */
   private chevOverlay: ChevronOverlay | null = null;
@@ -160,13 +151,12 @@ export class GlScene {
     this.opts = opts;
     const m = map,
       style = opts.style,
-      t0 = opts.t0 ?? performance.now(),
+      t0 = performance.now(),
       cc = ['match', ['get', 'ci'], ...[0, 1, 2, 3, 4].flatMap(i => [i, palOf(i).c]), palOf(0).c] as any;
     this.Marker = opts.Marker;
     this.themes = { ...opts.themes };
     this.paintedThemes = { ...opts.themes };
     this.themeTargets = [...style.layers.map(themeTarget).filter((t: ThemeTarget | null): t is ThemeTarget => !!t), ZEBRA_TARGET];
-    this.labelLayers = style.layers.filter(l => l.type === 'symbol').map(l => l.id);
     this.buildingLayer = style.layers.find(l => l.type === 'fill-extrusion')?.id ?? 'building-3d';
     this.rideMap = new RideMapProfile(map as unknown as RideMapTarget, rideMapBaseline(style), () => styleWritable(map));
     this.routeFocus = new RouteFocus(
@@ -725,15 +715,6 @@ export class GlScene {
     this.sources.write('islands', islandFeatures(islands, tune.islDim!));
   }
 
-  /**
-   * The base map's view (the style's global `stylized`, theme.ts STATE_KEY): 0 its map view's colours, 1 its stop view's, between them
-   * the crossfade. MapLibre's style snapshot drops global state, so it is written again after a rebuild.
-   */
-  setStylized(v: number) {
-    this.stylizedV = v;
-    if (styleWritable(this.map)) this.map.setGlobalStateProperty(STATE_KEY, v);
-  }
-
   /** How strongly the stop view's extras show (islands, crossings, the lanes outside the card in view, the side pills): 0–1. */
   setExtras(v: number) {
     const m = this.map;
@@ -1041,7 +1022,7 @@ export class GlScene {
   /** Slowly march the selected direction's chevrons (MARCH_MS: ~20 fps canvas redraws, only while the stop view shows a selected lane; never under reduced motion). */
   private marching = false;
   private marchPaused = false;
-  /** Freeze the chevron march while the sheet is being dragged or settling (with `?nochevoverlay` each step is a `setData` and a map repaint). */
+  /** Freeze the chevron march while the sheet is being dragged or settling (the host's `setMarchPaused` reaches it through `overlays`; with `?nochevoverlay` each step is a `setData` and a map repaint). */
   setMarchPaused(v: boolean) {
     this.marchPaused = v;
   }
@@ -1250,8 +1231,7 @@ export class GlScene {
     this.coneKey = this.accKey = '';
     this.paintYouCone();
     this.paintYouAccuracy();
-    this.map.setGlobalStateProperty(STATE_KEY, this.stylizedV);
-    this.opts.onRestore?.();
+    this.map.setGlobalStateProperty(STATE_KEY, 0); // MapLibre's style snapshot drops global state: gl only ever draws the map view's colours
     this.paintThemes();
     if (this.routeDrawable) this.applyRouteFocusVisibility(); // shown or hidden while the style was gone (setRoute paints a new route)
     this.stops.restoreMapState();
