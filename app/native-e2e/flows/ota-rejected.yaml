@@ -13,7 +13,24 @@ name: ota-rejected
             text: 'Close'
           direction: DOWN
           timeout: 15000
-      - tapOn: 'Close'
+      # scrollUntilVisible stops as soon as Close is inside the screen, which it can be (y about 2250 of 2400) while still below the dialog's
+      # own visible area; a tap there lands outside the button and the dialog stays open. So scroll once more (a no-op at the end of the
+      # dialog), let it settle, tap, and tap again only while it is still open.
+      - retry:
+          maxRetries: 2
+          commands:
+            - runFlow:
+                when:
+                  visible: 'Close'
+                commands:
+                  - swipe:
+                      direction: UP
+                  - waitForAnimationToEnd:
+                      timeout: 3000
+                  - tapOn: 'Close'
+            - extendedWaitUntil:
+                notVisible: 'Close'
+                timeout: 5000
 - extendedWaitUntil:
     visible: '(?i).*(update required|update the app|app update|需要更新|請更新).*'
     timeout: 30000 # the restarted app's manifest answer comes through the slow emulator's tunnel (README)

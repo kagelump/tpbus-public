@@ -5,7 +5,16 @@ appId: org.hinoka.tpbus
 - extendedWaitUntil:
     visible: 'Close stop and return to the map'
     timeout: 20000
-- tapOn: 'Close stop and return to the map'
-- extendedWaitUntil:
-    notVisible: 'Close stop and return to the map'
-    timeout: 10000
+# A tap on Close can be swallowed by the WebView while the sheet is still changing (an error banner appearing under the finger, a
+# fling still running), leaving the stop open: tap again only while it is still open, and wait for it to go.
+- retry:
+    maxRetries: 2
+    commands:
+      - runFlow:
+          when:
+            visible: 'Close stop and return to the map'
+          commands:
+            - tapOn: 'Close stop and return to the map'
+      - extendedWaitUntil:
+          notVisible: 'Close stop and return to the map'
+          timeout: 6000
