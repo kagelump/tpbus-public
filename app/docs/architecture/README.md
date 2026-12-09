@@ -208,7 +208,7 @@ The owner's vendor decision is recorded in [analytics-and-observability.md](anal
 - **One emitter per event: the owner of the transition.** Each catalog event belongs to the module that commits the action, listed in [app-shell.md](app-shell.md#who-emits-each-product-event). The journey events follow the three lifecycles of D1 and D9 ([active-journey.md](active-journey.md#measurement-the-three-lifecycles-and-the-reminder)). A paint, a restore, a remount, a resume or a native echo is never a second event.
 - **Hooks land with their owner, not in behaviour-only steps.** A migration step that moves code adds no hooks, so its test-gate checks stay comparable. Each hook comes in its own follow-up change, after the extraction that creates its owner, with tests that drive the owning transition and cover restore and resume ([migration-plan.md](migration-plan.md#rules-for-every-step)).
 - **Every end and failure has a name.** End reasons, outcomes and causes are exhaustive and closed by `other`; each owner's own union maps onto them through a compiler-checked table, added with its extraction ([failure coverage](analytics-and-observability.md#failure-coverage)).
-- **Production stays off until the privacy release gate is approved.** The fail-closed rollout policy (`measurement/rollout-policy.ts`) decides that, not this plan.
+- **Production sends what the build is set up for.** The rollout policy (`measurement/rollout-policy.ts`) allows a signal when its vendor is configured in the build, unless the person turned sharing off; the [privacy release gate](../../../docs/privacy/release-gate.md) lists what must be done before shipping such a build.
 
 ### Still open
 

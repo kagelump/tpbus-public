@@ -8,43 +8,32 @@ const eligibility = {
   environment: 'production',
   platform: 'ios',
   ready: { analytics: true, diagnostics: true, feedback_link: true },
-  savedChoices: grant,
-} as const;
-const proposed = {
-  revision: 2,
-  taiwan: {
-    ios: { choice: 'opt_in', signals },
-    android: { choice: 'opt_out', signals: ['analytics', 'diagnostics'] },
-  },
+  savedChoices: null,
 } as const;
 
 describe('production telemetry and feedback linkage', () => {
-  it('ships disabled even with affirmative consent and configured vendors', () => {
-    for (const signal of signals) expect(allowsProductionTelemetry(signal, eligibility)).toBe(false);
+  it('is on by default for every signal the build is set up for, on both platforms', () => {
+    for (const platform of ['ios', 'android'] as const)
+      for (const signal of signals) {
+        expect(allowsProductionTelemetry(signal, { ...eligibility, platform })).toBe(true);
+        expect(allowsProductionTelemetry(signal, { ...eligibility, platform, savedChoices: grant })).toBe(true);
+      }
   });
 
-  it('requires affirmative consent in opt-in markets and one withdrawal turns off all linkage', () => {
-    for (const signal of signals) {
-      expect(allowsProductionTelemetry(signal, eligibility, proposed)).toBe(true);
-      expect(allowsProductionTelemetry(signal, { ...eligibility, savedChoices: null }, proposed)).toBe(false);
-      expect(allowsProductionTelemetry(signal, { ...eligibility, savedChoices: deny }, proposed)).toBe(false);
-    }
-    expect(allowsProductionTelemetry('analytics', { ...eligibility, ready: { diagnostics: true } }, proposed)).toBe(false);
+  it('sends nothing for a signal the build was not set up for, whatever the choice', () => {
+    for (const savedChoices of [null, grant])
+      expect(allowsProductionTelemetry('analytics', { ...eligibility, ready: { diagnostics: true }, savedChoices })).toBe(false);
   });
 
-  it('defaults on only in expressly approved opt-out markets with confirmed missing choices', () => {
-    const android = { ...eligibility, platform: 'android' } as const;
-    expect(allowsProductionTelemetry('analytics', { ...android, savedChoices: null }, proposed)).toBe(true);
-    expect(allowsProductionTelemetry('feedback_link', android, proposed)).toBe(false);
-    for (const savedChoices of [deny, undefined, 'x', '', 'null', '{}', JSON.stringify({ revision: 1, collection: 'granted' })]) {
-      expect(allowsProductionTelemetry('analytics', { ...android, savedChoices }, proposed)).toBe(false);
-    }
+  it('one off turns off all signals, and an unreadable or out-of-date record never counts as on', () => {
+    for (const signal of signals) expect(allowsProductionTelemetry(signal, { ...eligibility, savedChoices: deny })).toBe(false);
+    for (const savedChoices of [undefined, 'x', '', 'null', '{}', JSON.stringify({ revision: 1, collection: 'granted' })])
+      expect(allowsProductionTelemetry('analytics', { ...eligibility, savedChoices })).toBe(false);
   });
 
-  it('disables collection outside production and on platforms without an approved entry', () => {
-    expect(allowsProductionTelemetry('analytics', { ...eligibility, platform: 'web' }, proposed)).toBe(false);
-    for (const environment of ['beta', 'development', 'test'] as const) {
-      expect(allowsProductionTelemetry('analytics', { ...eligibility, environment }, proposed)).toBe(false);
-    }
+  it('sends nothing outside a production build or from a headless host', () => {
+    expect(allowsProductionTelemetry('analytics', { ...eligibility, platform: 'headless' })).toBe(false);
+    for (const environment of ['beta', 'development', 'test'] as const)
+      expect(allowsProductionTelemetry('analytics', { ...eligibility, environment })).toBe(false);
   });
 });

@@ -1,8 +1,8 @@
-// Native telemetry QA: a test build made with `vite build --mode telemetry-qa` sends search outcomes to an isolated PostHog QA
-// project and synthetic diagnostics to an isolated Sentry QA project, from the installed iOS/Android app, so the payloads, headers and
-// withdrawal can be inspected on a real device. Never a store or OTA build: those are production-mode builds, where this module is
-// unreachable (main.ts gates it on the build mode). The shared "Share usage and diagnostics" switch (measurement/sharing.ts) turns
-// both on and off; it starts off until the tester turns it on. Events carry the installation ID, so both QA projects see the same one.
+// App telemetry: search outcomes to PostHog and, in QA builds, synthetic diagnostics to Sentry, from the installed iOS/Android app.
+// A QA build (`vite build --mode telemetry-qa`, environment `beta`) sends to the QA projects so payloads, headers and withdrawal can
+// be inspected on a device; its switch starts off. A release build (environment `production`) sends search outcomes to the PostHog
+// project its build settings name, and to nothing when they name none; the rollout policy turns it on unless the person turned
+// "Share usage and diagnostics" off (measurement/sharing.ts). Events carry the installation ID, so both vendors see the same one.
 import { createPostHogQaSession } from '../adapters/posthog';
 import type { createSentryQaSession } from '../adapters/sentry';
 import { noopAnalytics, type Analytics } from '../analytics';
@@ -14,8 +14,8 @@ import type { InstallationIdentity } from '../core/installation-identity';
 type SentryQa = ReturnType<typeof createSentryQaSession>;
 
 export interface TelemetryQaInputs {
-  /** True only in a `--mode telemetry-qa` build. */
-  qaBuild: boolean;
+  /** `beta` in a `--mode telemetry-qa` build, `production` in a release build; anything else has no telemetry. */
+  environment: 'beta' | 'production' | undefined;
   platform: string;
   bundleVersion: string;
   /** The installed binary's version, when the native shell reports one. */
@@ -35,8 +35,8 @@ const searchEvents = new Set(['search_started', 'search_results_shown', 'search_
 export type TelemetryQaState = Readonly<Record<TelemetrySignal, { configured: boolean; on: boolean }>>;
 
 export function createTelemetryQa(inputs: TelemetryQaInputs) {
-  const { qaBuild, platform } = inputs;
-  if (!qaBuild || (platform !== 'ios' && platform !== 'android')) return undefined;
+  const { environment, platform } = inputs;
+  if ((environment !== 'beta' && environment !== 'production') || (platform !== 'ios' && platform !== 'android')) return undefined;
   const { projectToken, region } = inputs.posthog;
   const posthogConfig = projectToken && (region === 'us' || region === 'eu') ? ({ enabled: true, region, projectToken } as const) : null;
   const sentryConfig = inputs.sentryDsn ? { enabled: true, dsn: inputs.sentryDsn, timingSampleRate: 1 } : null;
@@ -45,7 +45,7 @@ export function createTelemetryQa(inputs: TelemetryQaInputs) {
   const context = (): MeasurementContext => {
     const appVersion = inputs.appVersion?.();
     return {
-      environment: 'beta',
+      environment,
       platform,
       bundle_version: inputs.bundleVersion,
       ...(appVersion ? { app_version: appVersion } : {}),
@@ -100,6 +100,7 @@ export function createTelemetryQa(inputs: TelemetryQaInputs) {
   };
 
   const qa = {
+    environment,
     analytics,
     get state(): TelemetryQaState {
       return {

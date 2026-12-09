@@ -12,7 +12,7 @@ function setup(overrides: Partial<TelemetryQaInputs> = {}) {
   const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
   const loadSentry = vi.fn(async () => sentryAdapter);
   const qa = createTelemetryQa({
-    qaBuild: true,
+    environment: 'beta',
     platform: 'ios',
     bundleVersion: '1.2.3',
     appVersion: () => '1.1.4',
@@ -29,9 +29,12 @@ function setup(overrides: Partial<TelemetryQaInputs> = {}) {
 }
 
 describe('native telemetry QA', () => {
-  it.each([{ qaBuild: false }, { platform: 'web' }, { platform: 'headless' }])('is absent outside a native QA build (%o)', overrides => {
-    expect(setup(overrides).qa).toBeUndefined();
-  });
+  it.each([{ environment: undefined }, { platform: 'web' }, { platform: 'headless' }])(
+    'is absent outside a native QA or release build (%o)',
+    overrides => {
+      expect(setup(overrides).qa).toBeUndefined();
+    },
+  );
 
   it('starts with both signals off and sends nothing, nor loads Sentry, until switched on', async () => {
     const { qa, send, loadSentry } = setup();
@@ -164,5 +167,38 @@ describe('native telemetry QA', () => {
     expect(host.querySelector<HTMLButtonElement>('[data-telemetry-qa-action="error"]')!.disabled).toBe(false);
     expect(host.textContent).toContain('遙測測試版');
     expect(host.querySelector('[role="status"]')!.textContent).toBe('已傳送測試錯誤');
+  });
+});
+
+describe('native telemetry in a release build', () => {
+  it('sends search events to the production project, tagged production, once the switch allows it', async () => {
+    const { qa, posthogCalls } = setup({
+      environment: 'production',
+      sentryDsn: undefined,
+      posthog: { projectToken: 'phc_ExampleProdFixture9', region: 'us' },
+    });
+    expect(qa!.state).toEqual({ analytics: { configured: true, on: false }, diagnostics: { configured: false, on: false } });
+    expect(await qa!.set('analytics', true)).toBe(true);
+    qa!.analytics.track(result);
+    await settle();
+    expect(posthogCalls()).toHaveLength(1);
+    expect(JSON.parse(String(posthogCalls()[0]![1]!.body))).toMatchObject({
+      api_key: 'phc_ExampleProdFixture9',
+      properties: { environment: 'production', platform: 'ios' },
+    });
+    expect(await qa!.set('diagnostics', true)).toBe(false);
+  });
+
+  it('is not configured, and sends nothing, when the build names no PostHog project', async () => {
+    const { qa, send } = setup({
+      environment: 'production',
+      sentryDsn: undefined,
+      posthog: { projectToken: undefined, region: undefined },
+    });
+    expect(qa!.state.analytics.configured).toBe(false);
+    expect(await qa!.set('analytics', true)).toBe(false);
+    qa!.analytics.track(result);
+    await settle();
+    expect(send).not.toHaveBeenCalled();
   });
 });

@@ -13,7 +13,7 @@ const MAX_IN_FLIGHT = 2;
 const REQUEST_TIMEOUT_MS = 5000;
 
 export interface PostHogQaConfig {
-  /** Explicit authorization for an isolated QA session, never a production project token. */
+  /** The build is set up for PostHog: the QA project in a QA build, the production project in a release build. */
   enabled: boolean;
   region: keyof typeof endpoint;
   projectToken: string;
@@ -28,7 +28,7 @@ interface PostHogQaSession {
 const disabled: PostHogQaSession = { analytics: noopAnalytics, stop() {} };
 
 /**
- * Sends only explicit events against a QA project. The browser SDK's offline retry queue cannot be reliably
+ * Sends only explicit events, to the project the build names (QA builds and the local fixture: the QA project). The browser SDK's offline retry queue cannot be reliably
  * cancelled on withdrawal. A single first-party call to PostHog's public Capture API has no replay mechanism.
  */
 export function createPostHogQaSession(
@@ -36,10 +36,15 @@ export function createPostHogQaSession(
   config: PostHogQaConfig | null,
   policy: DeliveryPolicy,
   send: typeof fetch = fetch,
-  // Only a separately authorized release may supply the identity binding. The isolated QA harness does not.
+  // The installed app (QA or release) supplies the installation ID; the local browser fixture does not.
   identity?: Pick<InstallationIdentity, 'current' | 'onReset'>,
 ): PostHogQaSession {
-  if (context.environment !== 'beta' || config?.enabled !== true || !/^phc_[a-zA-Z0-9]{8,128}$/.test(config.projectToken)) return disabled;
+  if (
+    (context.environment !== 'beta' && context.environment !== 'production') ||
+    config?.enabled !== true ||
+    !/^phc_[a-zA-Z0-9]{8,128}$/.test(config.projectToken)
+  )
+    return disabled;
   if (!Object.hasOwn(endpoint, config.region)) return disabled;
   const url = endpoint[config.region],
     token = config.projectToken;
