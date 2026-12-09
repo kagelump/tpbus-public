@@ -4,7 +4,7 @@
 // reaching zero (onExpire: the owner re-picks the light and re-renders, or closes the card).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MapCard } from '../src/ui/map-card';
-import type { PickedLight } from '../src/backends/gl-js/signal-layer';
+import type { DirPick, PickedLight } from '../src/backends/gl-js/signal-layer';
 import type { LightDetail } from '../src/core/signals/detail';
 
 const det = (o: Partial<LightDetail> = {}): LightDetail => ({
@@ -130,5 +130,62 @@ describe('map card callbacks', () => {
     card.close();
     vi.advanceTimersByTime(10000);
     expect(onExpire).not.toHaveBeenCalled();
+  });
+});
+
+describe('map card, direction (TSDM) signal', () => {
+  const dir = (atMs: number, flipMs: number): DirPick => ({
+    id: 'd:X',
+    name: 'X',
+    focus: 0,
+    views: [
+      {
+        travel: 0,
+        bearing: 0,
+        tier: 'v',
+        reason: 'model',
+        moves: { S: { state: 'green', kind: 'a', edge: false, untilMs: flipMs, flipMs, flipEdge: false } },
+        segs: {},
+        arrowLamps: ['S'],
+      },
+    ],
+    junction: { reason: 'model', stages: [], current: -1, progress: 0 },
+    atMs,
+    route: null,
+  });
+  const pick = (d: DirPick) => light({ dir: d });
+  const nextAt = () => el.querySelector<HTMLElement>('[data-next-at]')!;
+
+  it('opens a direction card and ticks its countdown every second', () => {
+    vi.setSystemTime(1_000_000);
+    card.showSignal(pick(dir(1_000_000, 1_030_000)), 'en');
+    expect(card.kind).toBe('signal');
+    expect(el.textContent).toContain('Signal heading north');
+    expect(nextAt().textContent).toBe('30 s');
+    vi.advanceTimersByTime(5000);
+    expect(nextAt().textContent).toBe('25 s');
+  });
+
+  it('a re-show with the same content keeps the DOM and only moves the countdown target', () => {
+    vi.setSystemTime(1_000_000);
+    const onChange = vi.fn();
+    card.showSignal(pick(dir(1_000_000, 1_030_000)), 'en');
+    card.onChange = onChange;
+    const before = nextAt();
+    card.showSignal(pick(dir(1_000_000, 1_040_000)), 'en'); // same text, a later flip
+    expect(onChange).not.toHaveBeenCalled(); // not re-opened
+    expect(nextAt()).toBe(before);
+    expect(nextAt().dataset.nextAt).toBe('1040000');
+    expect(nextAt().textContent).toBe('40 s');
+  });
+
+  it('a re-show whose content changed re-renders the card', () => {
+    vi.setSystemTime(1_000_000);
+    card.showSignal(pick(dir(1_000_000, 1_030_000)), 'en');
+    const onChange = vi.fn();
+    card.onChange = onChange;
+    card.showSignal(pick(dir(1_000_000, 1_030_000)), 'zh-Hant');
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(el.textContent).toContain('號誌');
   });
 });
