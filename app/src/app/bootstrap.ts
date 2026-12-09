@@ -56,7 +56,7 @@ import {
   supportPlatform,
   supportPrivacyUrl,
 } from '../adapters/report-integrity';
-import { reportSnapshot } from '../core/report-snapshot';
+import { reportScreen, reportSnapshot } from '../core/report-snapshot';
 import { FleetService } from '../services/fleet';
 import { fleetDemand, journeyGps, stopEtaNeed } from '../core/live-demand';
 import { LaunchView, NearbyController, NearbyHintView, youDot } from '../features/location';
@@ -3422,7 +3422,8 @@ export function bootstrap(env: AppEnv): void {
           lang: () => uiLang(),
           snapshot: entry => {
             const platform = supportPlatform();
-            const frame = entry === 'route' ? route : null;
+            const screen = reportScreen(entry, router.mounted);
+            const frame = screen === 'route' ? route : null;
             const live = frame && routeArrivals.current(frame)?.arrivals;
             const arrival = frame && frame.selectedOccurrence !== null ? live?.byOccurrence[frame.selectedOccurrence] : undefined;
             return reportSnapshot(
@@ -3432,7 +3433,7 @@ export function bootstrap(env: AppEnv): void {
                 renderer: mapKind === 'native' ? (platform === 'ios' ? 'ios_native' : 'android_native') : 'gl_js',
                 route_id: frame?.routeId,
                 direction: frame?.direction,
-                stop_id: entry === 'stop' ? (stopSession.selLoc ?? undefined) : (frame?.selectedStopId ?? undefined),
+                stop_id: screen === 'stop' ? (stopSession.selLoc ?? undefined) : (frame?.selectedStopId ?? undefined),
               },
               arrival,
               live ? live.sourceUpdatedAt : null,

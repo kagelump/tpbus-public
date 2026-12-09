@@ -1,6 +1,17 @@
-import { projectSnapshot, type ReportSnapshot } from '../../../shared/report';
+import { projectSnapshot, type ReportEntry, type ReportSnapshot } from '../../../shared/report';
 import { etaUnconfirmed, freshness, remainingSeconds } from './status';
 import type { Arrival } from './types';
+
+/**
+ * The screen a report describes. A link inside a sheet describes that sheet. The ⋯ menu describes the screen it was opened over
+ * (the route sheet, else the open stop), so a report from the menu carries the same context as one from the sheet itself.
+ * The map and search screens have no route or stop to describe.
+ */
+export function reportScreen(entry: ReportEntry, mounted: string): 'route' | 'stop' | null {
+  if (entry === 'route' || entry === 'bus') return 'route';
+  if (entry === 'stop') return 'stop';
+  return mounted === 'route' || mounted === 'stop' ? mounted : null;
+}
 
 export function reportSnapshot(
   context: ReportSnapshot,
