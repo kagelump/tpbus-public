@@ -1,5 +1,5 @@
 // Pure renderer for the bus route keypad: query + catalog + context -> HTML. The keypad's DOM controller
-// (ui/route-keypad-controller.ts) owns events and state; this only draws.
+// (features/search/keypad.ts) owns events and state; this only draws.
 //
 // Layout (digits on the right; `side: 'left'` mirrors the two lower blocks, never the digit order):
 //   紅 藍 綠 棕 橘 小 F           fixed prefix row

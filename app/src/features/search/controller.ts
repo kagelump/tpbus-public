@@ -1,11 +1,12 @@
-// The search box and its results list (#q, #results): typing, the input debounce, rendering hits, keyboard navigation and the
-// loading state. Navigation stays with the caller: entering Search as a destination, choosing a hit and Escape past the closed
-// list are callbacks, so this module never reads or writes the navigation stack.
-import type { Analytics } from '../analytics';
-import { search, type SearchHit, type SearchIndex, type SearchOptions } from '../core/search';
-import { type Lang, tr } from '../core/i18n';
-import { renderSearchResultsHtml, searchResultsStatus, type WalkMinutesFor } from './search';
-import { focusControl, snapshotFocus, restoreFocus, isImeKey } from './focus';
+// features/search/controller (moved from ui/search-controller.ts in step 6.3): the search box and its results list (#q, #results):
+// typing, the input debounce, rendering hits, keyboard navigation and the loading state. Navigation stays with the caller: entering
+// Search as a destination, choosing a hit and Escape past the closed list are callbacks, so this module never reads or writes the
+// navigation stack.
+import type { Analytics } from '../../analytics';
+import { search, type SearchHit, type SearchIndex, type SearchOptions } from '../../core/search';
+import { type Lang, tr } from '../../core/i18n';
+import { renderSearchResultsHtml, searchResultsStatus, type WalkMinutesFor } from '../../ui/search';
+import { focusControl, snapshotFocus, restoreFocus, isImeKey } from '../../ui/focus';
 
 /** Typing settles for this long before the results are rebuilt. */
 export const SEARCH_INPUT_DEBOUNCE_MS = 90;

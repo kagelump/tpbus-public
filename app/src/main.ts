@@ -28,7 +28,7 @@ import { connectionChanged as connectionChangedFor } from './app/connectivity';
 import { store } from './core/store';
 import { placeVisitWeight } from './core/stop-catalog';
 import { palOf } from './core/theme';
-import { buildSearchIndex, search, type SearchIndex, type SearchHit } from './core/search';
+import { buildSearchIndex, search, type SearchIndex } from './core/search';
 import { type Lang, isLang, resolveLang, readLang, writeLang, tr, nameFor, langButtonAria, htmlLang, reportButtonLabel } from './core/i18n';
 import { ReportSheet } from './ui/report-sheet';
 import { createInstallationRevokeClient, createReportClient, createReportHandoffClient } from './data/report-client';
@@ -100,29 +100,17 @@ import { directionName } from './core/compass';
 import { mountCompassDial } from './ui/compass-dial';
 import { readSavedView, VIEW_KEY } from './core/launch-view';
 import { loadQuickStops, QuickStopsKeeper } from './data/quick-stops';
-import { distM } from './core/geo';
 import { userFixUsable, type UserFix } from './core/user-fix';
 import { esc } from './ui/cards';
-import { SearchController } from './ui/search-controller';
 import { installationIdentity } from './adapters/installation-identity';
 import { createMeasurement } from './app/measurement';
 import { createPostHogSearchQa } from './app/posthog-search-qa';
 import { createDiagnostics, installDiagnostics, journeyDiag } from './app/diagnostics';
 import { journeyCandidates } from './core/journey-candidates';
 import { glDiagnosticReads } from './app/gl-diagnostics';
-import { RouteKeypad } from './ui/route-keypad-controller';
-import {
-  buildRouteKeyCatalog,
-  EMPTY_CONTEXT,
-  emptyStateTrunks,
-  keypadFixUsable,
-  nearbyBoost,
-  routeDistances,
-  type KeypadContext,
-  type RouteKeyCatalog,
-} from './core/route-keys';
+import { SearchScreenController } from './features/search/screen';
+import { buildRouteKeyCatalog, type RouteKeyCatalog } from './core/route-keys';
 import { buildRouteDetail, type RouteDetail } from './core/route-detail';
-import { WALK_MAX_STRAIGHT_M, walkMinutes } from './core/walk';
 import { haptic } from './ui/haptics';
 import { timedArrivalEvidence } from './core/route-arrivals';
 import { formatDestination, renderRouteBackButton, renderRouteSheetHtml } from './ui/route-detail';
@@ -170,7 +158,7 @@ import { HomeChrome } from './features/home/chrome';
 import type { HomeLocation } from './ui/home-sheet';
 import { loadWithRetry } from './ui/startup-error';
 import { RecentsStore } from './core/recents';
-import { HOME_COARSE_M, visibleCentre } from './core/zero-state';
+import { visibleCentre } from './core/zero-state';
 import { MapIntentStore } from './presentation/map-intent';
 import { CameraDirector, EVERY_AXIS, sceneAnchor, sceneFit } from './presentation/camera-director';
 import {
@@ -2486,116 +2474,8 @@ document.addEventListener('keydown', e => {
   }
 });
 
-// ---- search: the box and its results list live in ui/search-controller.ts; Search as a destination, choosing a hit and Back stay here.
-const qi = $<HTMLInputElement>('q'),
-  res = $('results');
-/** The keypad's context for a new search: distances from a usable fix (recent, not coarse) and the empty-query trunks. Frozen for the
- *  session: a location update never moves a key. */
-function keypadContext(): KeypadContext {
-  const cat = routeKeyCatalog();
-  if (!cat) return EMPTY_CONTEXT;
-  const f = userFix(),
-    loc = locationService.state.get();
-  // A fix the running watch delivered is current however old: a phone standing still sends no new ones.
-  const live = !!f && loc.watching && !!loc.fix && loc.fix.source !== 'saved';
-  const usable = keypadFixUsable(f, Date.now(), live, HOME_COARSE_M);
-  // As far as a walking time is shown: the same distances rank nearby keys (within NEARBY_MAX_M only) and give routes their walk.
-  const distM = usable && f ? routeDistances(catIndex(), f, WALK_MAX_STRAIGHT_M) : new Map<string, number>();
-  const saved = new Set<string>();
-  for (const lid of homeStore.favorites()) for (const v of catIndex().visitsByLocation[lid] ?? []) saved.add(v.routeId);
-  return { at: usable && f ? { lat: f.lat, lon: f.lon } : null, distM, emptyTrunks: emptyStateTrunks(cat, usable ? distM : null, saved) };
-}
-/** Minutes on foot to a search hit from where the search session opened (never while riding: that fix is the moving bus). */
-function searchWalkMinutes(h: SearchHit): number | null {
-  const at = keypad.ctx.at;
-  if (!at || follow.riding) return null;
-  if (h.kind === 'route') {
-    let best: number | undefined;
-    for (const id of h.routeIds) {
-      const d = keypad.ctx.distM.get(id);
-      if (d !== undefined && (best === undefined || d < best)) best = d;
-    }
-    return walkMinutes(best);
-  }
-  const p = placeOf(h.placeId);
-  if (!p) return null;
-  let best = Infinity;
-  for (const l of p.locations) best = Math.min(best, distM(at.lat, at.lon, l.lat, l.lon));
-  return walkMinutes(best);
-}
-// Before the search controller: its focus listener must see whether search was already up before that one opens the results.
-const keypad = new RouteKeypad({
-  input: qi,
-  root: $('routekeys'),
-  toggle: $<HTMLButtonElement>('q-keys'),
-  results: res,
-  caret: $('q-caret'),
-  lang: () => uiLang(),
-  side: () => settings.get().keypadSide,
-  ready: () => dataLoaded,
-  catalog: routeKeyCatalog,
-  sessionContext: keypadContext,
-  searchActive: () => !res.hidden || router.mounted === 'search',
-  engaged: () => document.body.classList.contains('search-full') || rideSearchActive(),
-  preferKeys: () => matchMedia('(pointer: coarse)').matches,
-  feedback: haptic,
-  onQuery: () => searchCtl.showFromKeypad(),
-  onLayout: () => {
-    fitResults();
-    syncBrowserBackArmed(); // the keypad is a Back target while it is up
-  },
-});
-/** System Back (Android, browser) on the keypad: close the 幹線 picker or 更多 first, then put the keypad away, as Back does a system
- *  keyboard. True when it took the press. */
-function keypadBack(): boolean {
-  if (keypadEscape()) return true;
-  if (!keypad.visible) return false;
-  keypad.collapse();
-  return true;
-}
-/** Escape (a hardware key) closes the 幹線 picker or 更多 only; otherwise it does what it did before the keypad (a hardware Escape never
- *  put a system keyboard away first). */
-function keypadEscape(): boolean {
-  if (!keypad.panelOpen) return false;
-  keypad.closePanel();
-  return true;
-}
-/** The full-screen search panel covers the map on a phone-sized screen, upright or on its side (style.css, the same query); a wider,
- *  taller screen keeps the results as a dropdown. */
-const searchCoversMap = matchMedia('(max-width: 699px), (orientation: landscape) and (max-height: 500px)');
-/** Keep the results above the keypad (or its bar, where it comes to rest, not where its slide is) and inside the visual viewport, since
- *  neither the keypad nor iOS's keyboard resizes the layout. In the full-screen panel the list reaches down to them. */
-function fitResults() {
-  const engaged = searchCtl.engaged || rideSearchActive();
-  const cover = keypad.coverPx,
-    vv = window.visualViewport;
-  const full = rideSearchActive() || (engaged && searchCoversMap.matches);
-  if (!cover && !full) {
-    res.style.maxHeight = '';
-    return;
-  }
-  let bottom = window.innerHeight - cover;
-  if (vv) bottom = Math.min(bottom, vv.height + vv.offsetTop);
-  const top = $('searchbox').getBoundingClientRect().bottom + 6;
-  res.style.maxHeight = `${Math.max(120, Math.round(bottom - top - 8))}px`;
-}
-/** Leave search from ‹, Escape or Back: the query goes, the keypad and the system keyboard go down, and what search was opened over
- *  comes back (the map it covered, or the stop or route under a search started there; while riding, the ride). */
-function exitSearch() {
-  if (rideSearchActive()) return closeRideSearch();
-  keypad.collapse();
-  searchCtl.cancelPending();
-  const wasDestination = router.mounted === 'search';
-  searchCtl.closeTransient();
-  qi.value = '';
-  qi.dispatchEvent(new Event('input')); // the keypad and the caret follow the emptied box
-  searchCtl.cancelPending();
-  const a = document.activeElement as HTMLElement | null;
-  if (a && (a === qi || a.closest('#searchbox, #routekeys'))) a.blur();
-  if (wasDestination) goBack();
-  searchCtl.syncEngaged();
-}
-let mapSearchCtx: { layer: unknown; key: string } | null = null;
+// ---- search: features/search (step 6.3) holds the search box, its results, the bus route keypad and their wiring; the search
+// destination's mount (applySearchFrame) stays here with the map's state.
 void installationIdentity.initialize(); // Local only. App startup and all collection gates stay independent.
 const measurement = createMeasurement();
 const postHogSearchQa = import.meta.env.DEV
@@ -2609,149 +2489,72 @@ const postHogSearchQa = import.meta.env.DEV
     })
   : undefined;
 if (postHogSearchQa) window.addEventListener('pagehide', postHogSearchQa.controls.stop);
-const searchCtl = new SearchController({
+const searchScreen = new SearchScreenController({
+  $,
   analytics: postHogSearchQa?.analytics ?? telemetryQa?.analytics ?? measurement.analytics,
-  input: qi,
-  results: res,
-  status: $('searchstatus'),
-  index: searchIndex,
-  lang: () => uiLang(),
+  searchIndex,
+  uiLang: () => uiLang(),
+  settings,
   dataLoaded: () => dataLoaded,
   dataReady,
-  setMapContext: ids => {
-    // The full-screen panel covers the map: marks there could not be seen, so none are sent.
-    if (ids && searchCoversMap.matches) ids = null;
-    // Only when the marked stops change: a keypad tap that changes route hits only must not touch the map.
-    const layer = adapter.stops,
-      key = ids === null ? '' : ids.join('|') || '-';
-    homeCtl.syncCardLanes(); // the results opened or closed
-    if (mapSearchCtx?.layer === layer && mapSearchCtx.key === key) return;
-    mapSearchCtx = { layer, key };
-    layer?.setContext({ search: ids });
-  },
-  onOpen: syncBrowserBackArmed, // the transient results overlay is a consumable Back target
-  enterNavigation: enterSearchNavigation,
-  choose: chooseHit,
-  escape: focusInput => {
+  routeKeyCatalog,
+  catIndex,
+  placeOf,
+  userFix,
+  locationService,
+  homeStore,
+  haptic,
+  follow,
+  rideSearchActive,
+  closeRideSearch,
+  searchEscape: focusInput => {
     if (keypadEscape()) return;
     if (rideSearchActive()) return closeRideSearch();
     if (searchCtl.engaged) return exitSearch();
     if (searchCtl.dismiss(focusInput)) return;
     if (router.mounted === 'search' || router.mounted === 'route' || router.mounted === 'stop') goBack();
   },
-  onScroll: () => {
-    if (router.nav.current.kind !== 'search') return;
-    router.update(f => (f.kind === 'search' ? { ...f, resultsScrollTop: res.scrollTop, resultsScrollLeft: res.scrollLeft } : f));
-  },
-  options: () => ({ routesFirst: keypad.mode === 'keys', routeBoost: id => nearbyBoost(keypad.ctx.distM.get(id)) }),
-  onClose: () => keypad.collapse(),
-  walkMinutes: searchWalkMinutes,
-  focusScope: [$('searchbox'), $('routekeys')],
-  clearButton: $<HTMLButtonElement>('q-clear'),
-  backButton: $<HTMLButtonElement>('q-back'),
-  exit: exitSearch,
-  onCleared: () => {
-    if (router.nav.current.kind === 'search') router.update(f => (f.kind === 'search' ? { ...f, query: '', resultsScrollTop: 0 } : f));
-  },
-  onEngagedChange: (engaged, hasText) => {
-    // The full-screen panel (style.css), ✕ in place of ⋯ while there is text, the keypad's bar, and Back's target.
-    document.body.classList.toggle('search-full', engaged);
-    document.body.classList.toggle('search-text', engaged && hasText);
-    homeCtl.syncCardLanes();
-    keypad.refresh();
-    fitResults();
-    syncBrowserBackArmed();
-  },
+  router,
+  goBack,
+  flushPendingClose,
+  syncCurrentFrame,
+  syncScreenState,
+  updateNavControls,
+  syncBrowserBackArmed: () => syncBrowserBackArmed(),
+  snapshotCamera,
+  cameraSnapshot,
+  focusKeyIn,
+  setText,
+  ctl,
+  adapter,
+  homeCtl,
+  stopSession,
+  routeScreen,
+  stopScreen,
+  stopView,
 });
-// Turning the phone while search is open can put the panel over the map or take it away: the map's search marks and the results'
-// reach follow.
-searchCoversMap.addEventListener('change', () => {
-  if (!searchCtl.engaged) return;
-  searchCtl.render();
-  fitResults();
-});
-// A tap on the panel's empty background keeps focus in the box (the panel leaves by ‹, Escape or Back, not by a stray tap).
-$('top').addEventListener('pointerdown', e => {
-  if (e.target === e.currentTarget && searchCtl.engaged) e.preventDefault();
-});
-/** Home/Locate leave Search entirely; menu only dismisses the transient results overlay. */
+const qi = searchScreen.qi,
+  res = searchScreen.res,
+  keypad = searchScreen.keypad,
+  searchCtl = searchScreen.searchCtl;
+function keypadBack() {
+  return searchScreen.keypadBack();
+}
+function keypadEscape() {
+  return searchScreen.keypadEscape();
+}
+function fitResults() {
+  searchScreen.fitResults();
+}
+function exitSearch() {
+  searchScreen.exitSearch();
+}
 function closeSearchForAction() {
-  searchCtl.closeTransient();
-  qi.value = '';
-  if (router.mounted !== 'search') return;
-  const camera = snapshotCamera();
-  router.closeToMap(camera);
-  router.show(router.nav.current, 'close');
+  searchScreen.closeSearchForAction();
 }
-/** Search is a destination: entering it records the current map/stop so Back can restore it exactly. */
-function enterSearchNavigation() {
-  const q = qi.value.trim();
-  if (!q) return;
-  flushPendingClose();
-  if (router.nav.current.kind === 'search') {
-    router.update(f =>
-      f.kind === 'search' ? { ...f, query: qi.value, resultsScrollTop: res.scrollTop, resultsScrollLeft: res.scrollLeft } : f,
-    );
-    return;
-  }
-  // Search over a mounted Stop/Route is a transient overlay, not a destination: keep the visible
-  // sheet, its Back chip and its router.nav.current frame authoritative until a result is chosen.
-  if (stopSession.place || router.nav.current.kind === 'stop' || router.nav.current.kind === 'route') return;
-  syncCurrentFrame();
-  const camera = snapshotCamera();
-  const frame: SearchFrame = {
-    kind: 'search',
-    query: qi.value,
-    camera,
-    resultsScrollTop: res.scrollTop,
-    resultsScrollLeft: res.scrollLeft,
-    focusKey: 'q',
-  };
-  router.push(frame);
-  syncScreenState();
-  updateNavControls();
-  syncBrowserBackArmed();
+function searchOverlayState() {
+  return searchScreen.overlayState();
 }
-/** Snapshot of the transient search overlay kept when a route is chosen over a mounted Stop/Route. */
-function searchOverlayState(): SearchFrame {
-  return {
-    kind: 'search',
-    query: qi.value,
-    camera: ctl.hasPlace && ctl.free ? cameraSnapshot(ctl.free) : snapshotCamera(),
-    resultsScrollTop: res.scrollTop,
-    resultsScrollLeft: res.scrollLeft,
-    focusKey: focusKeyIn(res) ?? 'q',
-  };
-}
-function chooseHit(h: SearchHit) {
-  keypad.collapse(); // the keypad goes with the results, as the system keyboard would
-  if (h.kind === 'route' && document.activeElement === qi) qi.blur(); // the full-screen panel goes too: search is no longer in use
-  // a result picked while riding suspends the ride, back on the route camera (Back then returns to the route and, if the same bus is still
-  // the next one to the stop, to the ride; a route result opens another route, which ends it)
-  if (follow.riding) follow.suspend();
-  if (h.kind === 'route') {
-    routeScreen.open(h.routeId, undefined, { source: 'search', badge: { name: h.routeName, nameEn: h.routeNameEn } });
-    return;
-  }
-  syncCurrentFrame(); // capture query + result scroll before hiding the list
-  searchCtl.setOpen(false);
-  qi.blur();
-  setText($('searchstatus'), '');
-  const p = placeOf(h.placeId);
-  if (!p) return;
-  // selectPlace already frames the opened stop. Jumping here would overwrite the SearchFrame's saved camera.
-  stopScreen.selectPlace(h.placeId);
-  stopView.focusStopSide();
-}
-document.addEventListener('pointerdown', e => {
-  const t = e.target as HTMLElement;
-  if (t.closest('#top') || t.closest('#routekeys')) return;
-  // ◎ leaves search on its own click: going back here brings the zero-state sheet up under the finger and moves ◎ away before the
-  // release, so the tap would land on something else.
-  if (router.mounted === 'search' && t.closest('#fabs')) return;
-  if (router.mounted === 'search') goBack();
-  else searchCtl.setOpen(false);
-});
 
 // ---- route mode: exact route id + one direction, hosted by the existing sheet.
 function defaultDirection(detail: RouteDetail, requested?: Direction): Direction {

@@ -184,7 +184,7 @@ html.native-map #map {
   appearance: none;
   display: none; /* ✕ (#q-clear) clears the box */
 }
-/* The drawn caret: a thick, tall bar at the end of the query that blinks once typing pauses. ui/route-keypad-controller.ts places it. */
+/* The drawn caret: a thick, tall bar at the end of the query that blinks once typing pauses. features/search/keypad.ts places it. */
 #q-caret {
   position: absolute;
   left: 0;
@@ -4544,7 +4544,7 @@ body.jb-bottom #home {
   display: block;
 }
 
-/* ---- Bus route keypad (ui/route-keypad.ts draws it, ui/route-keypad-controller.ts shows it while the search box has focus).
+/* ---- Bus route keypad (ui/route-keypad.ts draws it, features/search/keypad.ts shows it while the search box has focus).
    A fixed-height panel at the bottom: the 幹線 picker and 更多 open in the same footprint, so nothing under it moves. Keys are at least
    44px; colour on the prefix keys is a hint only (every key has its text). */
 #q-keys {

@@ -632,6 +632,18 @@ export default tseslint.config(
     ],
     syntax: NO_DIRECT_SCENE_CAMERA,
   }),
+  // features/search (step 6.3): the search box, its results, the bus route keypad and their wiring. Besides the features/ rule: it
+  // imports no other feature (the follow view, the stop and route screens and the zero-state sheet come in SearchScreenDeps by shape).
+  appSrcBlock(['app/src/features/search/**/*.ts'], {
+    patterns: [
+      FEATURES_PATTERN,
+      {
+        regex: '^\\.\\.(?:$|/(?!\\.\\.(?:/|$))(?!search(?:/|$)))|(?:^|/)features(?:$|/(?!search(?:/|$)))',
+        message: 'features/search imports no other feature; take what it needs in its Deps.',
+      },
+    ],
+    syntax: NO_DIRECT_SCENE_CAMERA,
+  }),
   {
     // platform/: the live port implementations, over browser and Capacitor APIs. They serve features, never import them.
     files: ['app/src/platform/**/*.ts'],
