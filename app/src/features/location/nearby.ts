@@ -168,7 +168,11 @@ export class NearbyController {
     if (deps.inRoute()) return this.locateInRoute();
     const fromHint = deps.view.hasFocus();
     deps.leave();
+    // A retry keeps the failure memory so a repeat failure can say so; success, ✕ on the card, or any other clear() resets it.
+    const { lastFailureNow, failRepeat } = this;
     this.clear();
+    this.lastFailureNow = lastFailureNow;
+    this.failRepeat = failRepeat;
     deps.afterClear();
     if (!deps.supported()) {
       this.fail('unsupported', fromHint);
@@ -241,6 +245,8 @@ export class NearbyController {
       this.clear();
       return;
     }
+    this.lastFailureNow = null;
+    this.failRepeat = 0;
     this.showHint(null);
     this.originNow = null;
     this.deps.paintYou();
