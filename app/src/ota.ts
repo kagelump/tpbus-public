@@ -2,7 +2,7 @@
 // Keep this file small: a bundle that breaks the updater cannot be rolled back by the updater. The decision logic is pure and unit-tested.
 import * as ed from '@noble/ed25519';
 import { OTA_ENABLED, OTA_BASE, OTA_PUBLIC_KEY } from './config';
-import { manifestPayload } from './ota-payload.mjs';
+import { manifestPayload, platformPayload } from './ota-payload.mjs';
 import { timeoutSignal } from './platform/timeout-signal';
 import { APP_STORE_URL, PLAY_STORE_URL } from './store-links.mjs';
 import type { ErrorCause } from './observability';
@@ -14,7 +14,11 @@ export interface OtaManifest {
   url: string;
   sha256: string;
   signature: string;
+  /** The native version every install needs, unless `minNativeByPlatform` names its platform. Old apps read only this one. */
   minNativeVersion?: string;
+  /** Per-platform requirement, replacing `minNativeVersion` for that platform (e.g. Android runs the GL JS, so a native wire change need not hold it back). Signed by `platformSignature`. */
+  minNativeByPlatform?: { ios?: string; android?: string };
+  platformSignature?: string;
   rolloutPercent?: number;
 }
 export type OtaChannel = 'production' | 'beta';
@@ -43,15 +47,35 @@ export function isManifest(m: unknown): m is OtaManifest {
     typeof o.signature === 'string' &&
     /^[0-9a-f]{128}$/i.test(o.signature) &&
     // A requirement this app cannot read is not met: such a manifest is refused, never taken as needing nothing.
-    (o.minNativeVersion === undefined || (typeof o.minNativeVersion === 'string' && VERSION.test(o.minNativeVersion)))
+    (o.minNativeVersion === undefined || (typeof o.minNativeVersion === 'string' && VERSION.test(o.minNativeVersion))) &&
+    (o.minNativeByPlatform === undefined || isPlatformMins(o.minNativeByPlatform, o.platformSignature))
   );
 }
+/** The per-platform map: only ios/android, each a plain x.y.z, with a platformSignature that is well-formed. */
+function isPlatformMins(v: unknown, sig: unknown): boolean {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+  const e = Object.entries(v);
+  return (
+    e.length > 0 &&
+    e.every(([k, x]) => (k === 'ios' || k === 'android') && typeof x === 'string' && VERSION.test(x)) &&
+    typeof sig === 'string' &&
+    /^[0-9a-f]{128}$/i.test(sig)
+  );
+}
+/** The native version `platform` needs for this manifest: its own entry if the manifest has one, else the common `minNativeVersion`. */
+export const requiredNative = (m: OtaManifest, platform?: string): string | undefined =>
+  (platform === 'ios' || platform === 'android' ? m.minNativeByPlatform?.[platform] : undefined) ?? m.minNativeVersion;
 const hex = (h: string) => Uint8Array.from(h.match(/../g) ?? [], b => parseInt(b, 16));
 ed.hashes.sha512Async = async m => new Uint8Array(await crypto.subtle.digest('SHA-512', m as BufferSource));
 /** The manifest must carry a valid Ed25519 signature from the key whose public half is compiled in; a compromised host cannot push code without it. */
 export async function verifyManifest(m: OtaManifest, publicKeyHex: string = OTA_PUBLIC_KEY): Promise<boolean> {
   try {
-    return await ed.verifyAsync(hex(m.signature), new TextEncoder().encode(manifestPayload(m)), hex(publicKeyHex));
+    const key = hex(publicKeyHex);
+    if (!(await ed.verifyAsync(hex(m.signature), new TextEncoder().encode(manifestPayload(m)), key))) return false;
+    // A per-platform requirement is trusted only with its own signature; otherwise the manifest is refused, not read as the common one.
+    return (
+      !m.minNativeByPlatform || (await ed.verifyAsync(hex(m.platformSignature ?? ''), new TextEncoder().encode(platformPayload(m)), key))
+    );
   } catch {
     return false;
   }
@@ -63,17 +87,22 @@ export async function verifyManifest(m: OtaManifest, publicKeyHex: string = OTA_
  * with a newer binary from the store. The rollout comes first, so only installs the bundle is meant for are told to update.
  */
 export type OtaVerdict = 'take' | 'not-newer' | 'outside-rollout' | 'needs-native';
-export function otaVerdict(m: OtaManifest, ctx: { webVersion: string; nativeVersion: string; roll: number }): OtaVerdict {
+export function otaVerdict(
+  m: OtaManifest,
+  ctx: { webVersion: string; nativeVersion: string; roll: number; platform?: string },
+): OtaVerdict {
   if (cmpVersion(m.version, ctx.webVersion) <= 0) return 'not-newer';
   if (m.rolloutPercent !== undefined && ctx.roll >= m.rolloutPercent) return 'outside-rollout';
   // A binary whose version cannot be read does not meet a requirement (cmpVersion would call it equal).
-  if (m.minNativeVersion && (!VERSION.test(ctx.nativeVersion) || cmpVersion(ctx.nativeVersion, m.minNativeVersion) < 0))
-    return 'needs-native';
+  const need = requiredNative(m, ctx.platform);
+  if (need && (!VERSION.test(ctx.nativeVersion) || cmpVersion(ctx.nativeVersion, need) < 0)) return 'needs-native';
   return 'take';
 }
 /** Whether this install should take the bundle (otaVerdict). */
-export const shouldUpdate = (m: OtaManifest, ctx: { webVersion: string; nativeVersion: string; roll: number }): boolean =>
-  otaVerdict(m, ctx) === 'take';
+export const shouldUpdate = (
+  m: OtaManifest,
+  ctx: { webVersion: string; nativeVersion: string; roll: number; platform?: string },
+): boolean => otaVerdict(m, ctx) === 'take';
 
 /** A newer bundle this install was offered but cannot run: the binary it needs. Kept across launches until the binary is updated. */
 export interface NativeUpdate {
@@ -224,7 +253,7 @@ export async function otaAppReady(webVersion: string, runtime: OtaRuntime | null
     const m: unknown = await res.json();
     if (!isManifest(m) || !(await verifyManifest(m, runtime.publicKey))) return;
     const { version: nativeVersion } = await CapacitorUpdater.getBuiltinVersion();
-    const verdict = otaVerdict(m, { webVersion, nativeVersion, roll: roll() });
+    const verdict = otaVerdict(m, { webVersion, nativeVersion, roll: roll(), platform: runtime.platform });
     if (verdict === 'needs-native' && !VERSION.test(nativeVersion)) {
       // Held back because this binary's version cannot be read (a store build's is always x.y.z): no note can say what to update to,
       // and no record is kept, an earlier one dropped too (it would name a requirement not compared with this version). Reported instead.
@@ -233,8 +262,8 @@ export async function otaAppReady(webVersion: string, runtime: OtaRuntime | null
       runtime.report?.('native_version');
     }
     // The last compatible bundle stays (it is the one running); the person is told a store update brings the newer one.
-    else if (verdict === 'needs-native' && m.minNativeVersion)
-      store.set(NATIVE_UPDATE_KEY, JSON.stringify({ bundle: m.version, minNative: m.minNativeVersion }));
+    else if (verdict === 'needs-native' && requiredNative(m, runtime.platform))
+      store.set(NATIVE_UPDATE_KEY, JSON.stringify({ bundle: m.version, minNative: requiredNative(m, runtime.platform) }));
     else if (verdict !== 'outside-rollout') store.set(NATIVE_UPDATE_KEY, ''); // no longer needed: the channel moved on, or the bundle is takeable
     onNativeUpdate();
     if (verdict !== 'take') return;

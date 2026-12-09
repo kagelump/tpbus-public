@@ -9,10 +9,11 @@ import {
   shouldUpdate,
   verifyManifest,
   otaVerdict,
+  requiredNative,
   pendingNativeUpdate,
   storeUpdateLink,
 } from '../src/ota';
-import { manifestPayload } from '../src/ota-payload.mjs';
+import { manifestPayload, platformPayload } from '../src/ota-payload.mjs';
 import { OTA_BASE } from '../src/config';
 
 const good = { version: '1.0.1', url: `${OTA_BASE}/production/1.0.1.zip`, sha256: 'a'.repeat(64), signature: 'b'.repeat(128) };
@@ -154,5 +155,52 @@ describe('storeUpdateLink', () => {
       store: 'android',
       href: 'https://play.google.com/store/apps/details?id=org.hinoka.tpbus',
     });
+  });
+});
+
+describe('per-platform native requirement', () => {
+  const ctx = { webVersion: '1.0.0', roll: 0 };
+  const m = { ...good, minNativeVersion: '1.3.0', minNativeByPlatform: { android: '1.0.0' }, platformSignature: 'c'.repeat(128) };
+  it('uses the platform entry, falling back to the common minimum', () => {
+    expect(requiredNative(m, 'android')).toBe('1.0.0');
+    expect(requiredNative(m, 'ios')).toBe('1.3.0');
+    expect(requiredNative(m)).toBe('1.3.0');
+    expect(requiredNative({ ...good }, 'ios')).toBeUndefined();
+  });
+  it('lets Android take a bundle iOS must wait for', () => {
+    const c = { ...ctx, nativeVersion: '1.1.0' };
+    expect(otaVerdict(m, { ...c, platform: 'android' })).toBe('take');
+    expect(otaVerdict(m, { ...c, platform: 'ios' })).toBe('needs-native');
+    expect(otaVerdict(m, c)).toBe('needs-native');
+  });
+  it('is unchanged for a manifest without the map', () => {
+    const old = { ...good, minNativeVersion: '1.1.0' };
+    expect(otaVerdict(old, { ...ctx, nativeVersion: '1.0.0', platform: 'android' })).toBe('needs-native');
+  });
+  it('accepts only a well-formed, signed-looking map', () => {
+    expect(isManifest(m)).toBe(true);
+    expect(isManifest({ ...m, platformSignature: undefined })).toBe(false);
+    expect(isManifest({ ...m, minNativeByPlatform: {} })).toBe(false);
+    expect(isManifest({ ...m, minNativeByPlatform: { web: '1.0.0' } })).toBe(false);
+    expect(isManifest({ ...m, minNativeByPlatform: { android: '1.0' } })).toBe(false);
+    expect(isManifest({ ...m, minNativeByPlatform: [] })).toBe(false);
+  });
+  it('signs the map separately, so an old app still verifies the v1 signature', async () => {
+    const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+    const pub = publicKey.export({ type: 'spki', format: 'der' }).subarray(-32).toString('hex');
+    const base = { ...good, minNativeVersion: '1.3.0', minNativeByPlatform: { android: '1.0.0' } };
+    const hex = (p: string) => sign(null, Buffer.from(p), privateKey).toString('hex');
+    const signed = { ...base, signature: hex(manifestPayload(base)), platformSignature: hex(platformPayload(base)) };
+    expect(await verifyManifest(signed, pub)).toBe(true);
+    // what a pre-map app checks: the v1 payload over the fields it knows
+    expect(
+      await verifyManifest(
+        { version: signed.version, url: signed.url, sha256: signed.sha256, minNativeVersion: '1.3.0', signature: signed.signature },
+        pub,
+      ),
+    ).toBe(true);
+    expect(await verifyManifest({ ...signed, minNativeByPlatform: { android: '0.0.1' } }, pub)).toBe(false); // map tampered
+    expect(await verifyManifest({ ...signed, minNativeByPlatform: { android: '1.0.0', ios: '1.0.0' } }, pub)).toBe(false);
+    expect(await verifyManifest({ ...signed, platformSignature: 'c'.repeat(128) }, pub)).toBe(false);
   });
 });
