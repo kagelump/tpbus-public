@@ -19,15 +19,27 @@ name: ride-follow
     timeout: 20000
 - runFlow: common/map-drawn.yaml
 - takeScreenshot: map-route
-- scrollUntilVisible:
-    element: 'Stop 12, .*'
-    direction: DOWN
-    timeout: 20000
-- tapOn: 'Stop 12, .*'
+- tapOn: 'Stop 4, .*'
 - extendedWaitUntil:
-    visible: 'Follow this bus'
-    timeout: 60000
+    visible: 'Open this stop'
+    timeout: 10000
 - takeScreenshot: map-route-selected
+# The follow button shows only with room for the map: drop the sheet to peek.
+- retry:
+    maxRetries: 3
+    commands:
+      - runFlow:
+          when:
+            notVisible: 'Follow this bus'
+          commands:
+            - swipe:
+                start: 50%, 25%
+                end: 50%, 95%
+                duration: 600
+      - extendedWaitUntil:
+          visible: 'Follow this bus'
+          timeout: 20000
+- takeScreenshot: map-route-peek
 - tapOn: 'Follow this bus'
 - extendedWaitUntil:
     visible: 'Stop following'
