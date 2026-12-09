@@ -9,6 +9,8 @@
 //   6. route sheet: a failed poll keeps the rows and says 更新失敗 with the fetch age and a retry countdown, a Retry tap
 //      during the backoff makes no request; offline reads 離線中, online recovers with one prompt request;
 //   7. a lost worker reply: the stop leaves "updating" for an error after DataClient's 60 s timeout (slow: ~60 s).
+//   8. a dead worker (terminated without an error event): the stop shows 更新失敗 after the timeout, the app starts a new worker,
+//      and its polls succeed again with the rows kept (slow: ~100 s).
 // City-level partial failures, source clocks and transport failures (HTTP status, corrupt gzip, stalled body) are vitest-only: the
 // fixture has one feed with always-now clocks. Playwright's context.route()/setOffline() are not relied on for the worker's own
 // fetches; setOffline() is used for navigator.onLine and the online/offline events, and the wrapper's failAll stands in for the dead
@@ -183,6 +185,20 @@ try {
   assert.equal(await page.locator('#stoprefresh').getAttribute('aria-busy'), 'false');
   assert.ok((await cards()) > 0, 'rows kept');
   console.log(`7. lost reply → "${await banner()}" after the timeout`);
+
+  // 8. a dead worker: its calls are never answered; the app replaces it and polling recovers without a relaunch
+  await page.waitForTimeout(2_000); // restarts are spaced RESTART_MIN_INTERVAL_MS (60 s) from the one step 7's timeout caused
+  const startedBefore = await page.evaluate(() => window.__workerControl.started);
+  assert.equal(await page.evaluate(() => window.__workerControl.kill()), true);
+  const asked = await requests();
+  await page.waitForFunction(k => window.__workerControl.requests.length > k, asked, { timeout: 40000 }); // the poller's retry, to the dead worker
+  await page.waitForFunction(n => window.__workerControl.started > n, startedBefore, { timeout: 75000 }); // after the 60 s timeout
+  assert.ok((await cards()) > 0, 'rows kept while the worker is dead');
+  const okBefore = await page.evaluate(() => window.__workerControl.responses.filter(r => !r.fail).length);
+  await page.waitForFunction(n => window.__workerControl.responses.filter(r => !r.fail).length > n, okBefore, { timeout: 60000 });
+  await page.waitForFunction(() => !/更新失敗|自動重試/.test(document.getElementById('banner').textContent), null, { timeout: 15000 });
+  assert.ok((await cards()) > 0, 'rows still shown after the new worker answered');
+  console.log('8. dead worker → 更新失敗, a new worker started, polls succeed again');
 
   assert.deepEqual(pageErrors, []);
   console.log('Issue #35 data failure flow passed');

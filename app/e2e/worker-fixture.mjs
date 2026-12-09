@@ -7,6 +7,8 @@
 //   failAll              replace every arrivals reply with an error without a hint, like a dead connection (until cleared)
 //   dropNext             never deliver the next arrivals reply (a lost worker reply; one shot)
 //   delay                hold the next successful arrivals reply this many ms (one shot)
+//   kill()               terminate the current data worker silently, as the OS does (no error event): calls to it are never answered
+//   started / killed     how many data workers were started (the app's restarts included) / killed
 //   requests             every arrivals request posted: { at, id, locationIds, scope }
 //   responses / errors / dropped / delivered   what happened to the replies
 // It must stay self-contained: addInitScript serializes the function source, so it cannot close over module scope.
@@ -26,11 +28,23 @@ export function installWorkerFixture() {
     removed: [],
     errors: [],
     delivered: 0,
+    started: 0,
+    killed: 0,
+    kill: () => {
+      const w = workers[workers.length - 1];
+      if (!w) return false;
+      w._w.terminate();
+      control.killed++;
+      return true;
+    },
   });
+  const workers = [];
   class WorkerFixture {
     constructor(url, opts) {
       if (!String(url).includes('data/worker')) return new NativeWorker(url, opts);
       this._w = new NativeWorker(url, opts);
+      workers.push(this);
+      control.started++;
       this._ops = new Map();
       this._listeners = new Map();
       this.onmessage = null;
