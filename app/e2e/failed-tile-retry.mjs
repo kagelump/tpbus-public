@@ -197,14 +197,12 @@ try {
     net.serve = true;
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     check((await poll(() => recovered(page), ONLINE_MS)) !== null, `all 503: the tiles come back once served (within ${ONLINE_MS} ms)`);
-    // Downloaded tiles are written to IndexedDB without being waited for: wait until the tiles the map drew are kept. Not every tile
-    // served: while the view's tiles failed, MapLibre also asked for their parents (lower zooms) to stand in, and cancelled those once the
-    // view's own tiles arrived; a cancelled load is not kept (data/tile-cache.ts keeps what a load finished), whatever the test served.
-    const drawn = await page.evaluate(() =>
-      window.__tpbus.view.gl.style.tileManagers.openmaptiles._inViewTiles
-        .getAllTiles()
-        .map(t => `${t.tileID.canonical.z}/${t.tileID.canonical.x}/${t.tileID.canonical.y}`),
-    );
+    // Downloaded tiles are written to IndexedDB without being waited for: wait until the view's own tiles are kept, the deepest zoom
+    // served. Not every tile served: while the view's tiles failed, MapLibre also asked for their parents (lower zooms) to stand in, and
+    // cancelled those once the view's own tiles arrived; a cancelled load is not kept (data/tile-cache.ts keeps what a load finished).
+    const depth = k => Number(k.split('/')[0]);
+    const deepest = Math.max(...[...net.served].map(depth));
+    const viewTiles = [...net.served].filter(k => depth(k) === deepest);
     const kept = await poll(
       () =>
         page.evaluate(
@@ -225,13 +223,13 @@ try {
                 }
               };
             }),
-          drawn,
+          viewTiles,
         ),
       20_000,
     );
     check(
-      kept !== null && drawn.length > 0 && drawn.every(k => net.served.has(k)),
-      `the drawn tiles are kept (${drawn.length} drawn, ${net.served.size} served)`,
+      kept !== null && viewTiles.length > 0,
+      `the view's tiles are kept (${viewTiles.length} at z${deepest}, ${net.served.size} served)`,
     );
     const before = net.requests;
     await page.goto(url.href); // the same profile: its IndexedDB tile copy stays
