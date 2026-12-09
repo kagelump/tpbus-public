@@ -4,7 +4,7 @@ import { ReportSheet } from '../src/ui/report-sheet';
 import { ReportSendError } from '../src/data/report-client';
 import type { ReportInput } from '../../shared/report';
 const reply = { reportId: '171b702e-29eb-48d0-a815-b5360ad6bea9', lineHandoffProof: 'p'.repeat(43) };
-const lineCode = 'handoff:receipt:' + 'x'.repeat(43);
+const lineCode = 'K7MX-9P2F';
 const snapshot = () => ({ platform: 'ios', route_id: 'tpe:R42' }) as const;
 function controls() {
   const dlg = document.querySelector<HTMLDialogElement>('#report-sheet')!;
@@ -56,20 +56,28 @@ describe('the quick report sheet', () => {
     sheet.close();
     sheet.open('stop'); // retain the original entry and snapshot until submitted
     c.send();
-    await vi.waitFor(() => expect(c.dlg.textContent).toContain(reply.reportId));
+    await vi.waitFor(() => expect(c.dlg.querySelector('h2')?.textContent).toBe('Thank you for your feedback!'));
+    expect(c.dlg.textContent).not.toContain(reply.reportId);
     expect(submit.mock.calls[1]).toEqual(submit.mock.calls[0]);
     expect(submit.mock.calls[0]?.[0]).toEqual({
       version: 1,
       entry: 'route',
       description: 'The bus never appeared.',
     });
-    expect(mintLineHandoff).not.toHaveBeenCalled();
-    const handoff = c.dlg.querySelector<HTMLButtonElement>('section button')!;
-    expect(handoff.textContent).toBe('Continue in LINE');
-    handoff.click();
-    await vi.waitFor(() => expect(c.dlg.querySelector<HTMLInputElement>('section input')?.value).toBe(lineCode));
-    expect(mintLineHandoff).toHaveBeenCalledWith(reply.reportId, reply.lineHandoffProof);
-    expect(c.dlg.querySelector('section a')?.getAttribute('href')).toBe('https://line.me/R/oaMessage/%40qatest');
+    // the one LINE button carries the code typed into the message; the user still sends it
+    const line = c.dlg.querySelector<HTMLAnchorElement>('section a')!;
+    await vi.waitFor(() => expect(line.textContent).toBe('Continue on LINE'));
+    expect(mintLineHandoff).toHaveBeenCalledExactlyOnceWith(reply.reportId, reply.lineHandoffProof);
+    expect(line.getAttribute('href')).toBe(
+      'https://line.me/R/oaMessage/%40qatest/?' + encodeURIComponent('Hi, I need help!\n\nSupport code: K7MX-9P2F'),
+    );
+    expect(c.dlg.querySelectorAll('section a, section button')).toHaveLength(1);
+    expect(c.dlg.querySelector('.report-line-note')).toBeNull(); // no installation ID went with the report
+
+    sheet.close();
+    sheet.open('route'); // a new report starts with the form's title again
+    expect(c.dlg.querySelector('h2')?.textContent).toBe('Send feedback');
+    expect(c.dlg.querySelector('section')?.childElementCount).toBe(0);
   });
 
   it('takes a new key when a draft is edited and includes only the opted-in snapshot', async () => {
@@ -86,7 +94,8 @@ describe('the quick report sheet', () => {
     await vi.waitFor(() => expect(c.dlg.textContent).toContain('無法驗證裝置'));
     c.opt.click();
     c.send();
-    await vi.waitFor(() => expect(c.dlg.textContent).toContain('回報已儲存'));
+    await vi.waitFor(() => expect(c.dlg.textContent).toContain('謝謝你的回饋！'));
+    expect(c.dlg.querySelector('section')?.childElementCount).toBe(0); // no LINE account: the thanks alone
     expect(submit.mock.calls[1]?.[1]).not.toBe(submit.mock.calls[0]?.[1]);
     expect(submit.mock.calls[1]?.[0]).toMatchObject({ entry: 'stop', diagnostics: snapshot() });
   });
@@ -139,7 +148,7 @@ it('removes a rejected screenshot and keeps the same report text for the next at
   remove?.click();
   expect(c.dlg.querySelector('img')?.hidden).toBe(true);
   c.send();
-  await vi.waitFor(() => expect(c.dlg.textContent).toContain(reply.reportId));
+  await vi.waitFor(() => expect(c.dlg.textContent).toContain('Thank you for your feedback!'));
   expect(submit.mock.calls[1]?.[0]).toEqual({ version: 1, entry: 'stop', description: 'Arrival was missing' });
 });
 
@@ -210,28 +219,21 @@ it('returns focus to a new route opener after the details rerender', () => {
   expect(document.activeElement).toBe(replacement);
 });
 
-it('keeps the saved receipt through a mint retry and offers unlinked LINE after expiry', async () => {
+it('keeps a plain LINE link when the code cannot be fetched, without sending the report again', async () => {
   const submit = vi.fn(async () => reply);
-  const mintLineHandoff = vi
-    .fn()
-    .mockRejectedValueOnce(new Error('offline'))
-    .mockRejectedValueOnce(new ReportSendError(410, 'handoff_unavailable'));
+  const mintLineHandoff = vi.fn().mockRejectedValue(new ReportSendError(410, 'handoff_unavailable'));
   const sheet = new ReportSheet({ lang: () => 'en', snapshot, submit, mintLineHandoff, lineAccount: '@qatest' });
   sheet.open('settings');
   const c = controls();
   c.text.value = 'The map jumped.';
   c.send();
-  await vi.waitFor(() => expect(c.dlg.textContent).toContain(reply.reportId));
-  const button = c.dlg.querySelector<HTMLButtonElement>('section button')!;
-  button.click();
-  button.click();
-  await vi.waitFor(() => expect(c.dlg.textContent).toContain('Your report is saved; try again.'));
-  expect(mintLineHandoff).toHaveBeenCalledOnce();
-  button.click();
-  await vi.waitFor(() => expect(c.dlg.querySelector('section a')?.textContent).toBe('Contact support on LINE'));
-  expect(c.dlg.textContent).toContain(reply.reportId);
+  await vi.waitFor(() => expect(mintLineHandoff).toHaveBeenCalledOnce());
+  await Promise.resolve();
+  const line = c.dlg.querySelector<HTMLAnchorElement>('section a')!;
+  expect(line.textContent).toBe('Message us on LINE');
+  expect(line.getAttribute('href')).toBe('https://line.me/R/oaMessage/%40qatest');
+  expect(c.dlg.textContent).toContain('Thank you for your feedback!');
   expect(submit).toHaveBeenCalledOnce();
-  expect(mintLineHandoff.mock.calls[0]).toEqual(mintLineHandoff.mock.calls[1]);
 });
 
 it('sends the installation ID only with diagnostics, shows it in the details, and says what a LINE code shares', async () => {
@@ -253,10 +255,7 @@ it('sends the installation ID only with diagnostics, shows it in the details, an
   c.send();
   await vi.waitFor(() => expect(submit).toHaveBeenCalledOnce());
   expect(submit.mock.calls[0]?.[0]).toMatchObject({ diagnostics: snapshot(), installationId: installation });
-  c.dlg.querySelector<HTMLButtonElement>('section button')!.click();
-  await vi.waitFor(() =>
-    expect(c.dlg.querySelector('section [role=status]')?.textContent).toContain('LINE support can see the type and status'),
-  );
+  await vi.waitFor(() => expect(c.dlg.querySelector('.report-line-note')?.textContent).toContain('support can see the type and status'));
 
   sheet.close();
   sheet.open('route');

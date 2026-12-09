@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createInstallationRevokeClient, createReportClient, createReportHandoffClient } from '../src/data/report-client';
-import type { ReportInput } from '../../shared/report';
+import { supportCodeIn, supportCodePattern, supportMessage, type ReportInput } from '../../shared/report';
 import { withoutAbortSignalTimeout } from './support/no-abort-timeout';
 
 const report: ReportInput = { version: 1, entry: 'settings', category: 'suggestion', description: 'A faster way to find a stop' };
@@ -56,7 +56,7 @@ it('does not request proof or send report text when the build rejects the channe
 
 it('asks for a mint capability, then posts it only in the authorization header on the separate handoff request', async () => {
   const proof = 'p'.repeat(43);
-  const lineCode = 'handoff:receipt:' + 'c'.repeat(43);
+  const lineCode = 'K7MX-9P2F';
   const send = vi
     .fn<typeof fetch>()
     .mockResolvedValueOnce(Response.json({ reportId, lineHandoffProof: proof }))
@@ -78,6 +78,9 @@ it('asks for a mint capability, then posts it only in the authorization header o
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + proof },
     }),
   );
+  // anything but a support code is not one (a long legacy code included)
+  send.mockResolvedValueOnce(Response.json({ lineCode: 'handoff:receipt:' + 'c'.repeat(43) }));
+  await expect(mint(reportId, proof)).rejects.toThrow();
 });
 
 it('withdraws an installation link at the revoke path and resolves only on a confirmed 204', async () => {
@@ -100,4 +103,18 @@ describe('a WebView without AbortSignal.timeout', () => {
     expect(await client(report, retry)).toEqual({ reportId });
     expect(send.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
   });
+});
+
+it('reads a support code after its label, leniently, with what else the user wrote, and nothing else as one', () => {
+  const code = (text: string) => supportCodeIn(text)?.code;
+  expect(supportCodeIn(supportMessage('K7MX-9P2F', false))).toEqual({ code: 'K7MX-9P2F', rest: '' });
+  expect(supportCodeIn(supportMessage('K7MX-9P2F', true))).toEqual({ code: 'K7MX-9P2F', rest: '' });
+  expect(supportCodeIn(supportMessage('K7MX-9P2F', false) + '\n307 路沒來')).toEqual({ code: 'K7MX-9P2F', rest: '307 路沒來' });
+  expect(code('Support code: k7mx 9p2f')).toBe('K7MX-9P2F');
+  expect(code('support code:K7MX9P2F, the bus never came')).toBe('K7MX-9P2F');
+  expect(code('支援代碼：OIL0-ABCD')).toBe('0110-ABCD'); // O reads as 0, I and L as 1
+  expect(code('K7MX-9P2F')).toBeUndefined(); // without its label, "0830-0900" would be a code
+  expect(code('0830-0900')).toBeUndefined();
+  expect(code('Support code: ABCU-1234')).toBeUndefined(); // U is not in the alphabet
+  for (const c of ['K7MX-9P2F', '0110-ABCD']) expect(supportCodePattern.test(c)).toBe(true);
 });
