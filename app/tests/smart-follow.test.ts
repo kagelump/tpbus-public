@@ -14,7 +14,7 @@ describe('Smart Follow profiles and animation', () => {
     const low = parseSettings('{"lowPowerRide":true,"smartFollow":false}');
     const standard = parseSettings('{"lowPowerRide":false,"smartFollow":true}');
     expect(rideProfile(low.lowPowerRide)).toMatchObject({ pitch: 0, buildings: 'flat', maxOverlayHz: 8 });
-    expect(rideProfile(standard.lowPowerRide)).toMatchObject({ pitch: 55, buildings: '3d', maxOverlayHz: 12 });
+    expect(rideProfile(standard.lowPowerRide)).toMatchObject({ pitch: 52, buildings: '3d', maxOverlayHz: 12 });
   });
 
   it('adapts to screen displacement and heading, wraps north, and caps the rate', () => {

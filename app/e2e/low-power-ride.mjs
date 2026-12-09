@@ -318,7 +318,7 @@ try {
   s = await state();
   console.log('normal ride:', JSON.stringify(s));
   assert.ok(!s.low);
-  // the renderer's tilted level (core/fit TILTED_PITCH_DEG, 52°, as native) since step 3.6d; MapAdapter pitched to the profile's 55°
+  // the renderer's tilted level (core/fit TILTED_PITCH_DEG, 52°, as native), which the profile's pitch now is too
   assert.ok(s.pitch >= 50, 'the pitched Smart Follow camera');
   assert.equal(s.solid, 'visible');
   assert.equal(s.flatMax, before.flatMax);

@@ -21,7 +21,8 @@ import { NativeIOSRenderer } from '../renderers/native-ios-renderer';
 import { GlJsRenderer } from '../renderers/gl-js-renderer';
 import { effectiveLabelsAvoidBusPaths, onNativeExperimentsChange } from '../renderers/native-experiments';
 import { LAUNCH_TILE_CAP_MS, installTileRetry, prepareBaseMap } from '../backends/gl-js/base-map';
-import { MapLibreDriver, createGlMap } from '../backends/gl-js/gl-map-driver';
+import { MapLibreDriver, baseSettled, createGlMap } from '../backends/gl-js/gl-map-driver';
+import { LaunchGrid } from '../backends/gl-js/launch-grid';
 import { GlScene, blankImageResolver } from '../backends/gl-js/gl-scene';
 import type { Map as MapLibreMap, MapSourceDataEvent } from 'maplibre-gl';
 import type { NoMap } from '../ui/perf-nomap';
@@ -212,6 +213,8 @@ export interface GlBackend {
   tileSummary(): TileSummary | null;
   /** `VITE_PERF_MAP=none`: the WebGL calls made since the map was switched off. */
   glCalls(): number | undefined;
+  /** The splash is going (it is gone when `splashGone` resolves): the launch grid, while the first view's base tiles still load. */
+  showLaunchGrid(splashGone: Promise<void>): void;
 }
 
 /**
@@ -225,6 +228,7 @@ export function glMapHost(opts: { offline: boolean }): { host: RendererMapHost; 
     scene: GlScene | null = null,
     feed: GlSceneFeed | null = null,
     noMap: NoMap | null = null,
+    grid: LaunchGrid | null = null,
     // The app's place list as the host last handed it over (at `init`, before the scene exists): the renderer's stop catalog.
     catalog: { places: readonly Place[]; weightOf: (p: Place) => number } | null = null;
   const tileLoads = perfOn() ? new TileLoadStats() : undefined;
@@ -235,7 +239,10 @@ export function glMapHost(opts: { offline: boolean }): { host: RendererMapHost; 
     let finishLaunch!: () => void;
     const quiet = new Promise<void>(resolve => (finishLaunch = resolve));
     const launchCap = setTimeout(finishLaunch, LAUNCH_TILE_CAP_MS);
-    void quiet.then(() => clearTimeout(launchCap));
+    void quiet.then(() => {
+      clearTimeout(launchCap);
+      grid?.dismiss();
+    });
     const { gl, style } = await prepareBaseMap({ offline: opts.offline, container, start, themes, tileLoads, quiet });
     const off = PERF_NO_MAP ? await import('../ui/perf-nomap') : null;
     if (off) off.hideAllLayers(style);
@@ -251,6 +258,11 @@ export function glMapHost(opts: { offline: boolean }): { host: RendererMapHost; 
     });
     installTileRetry(map);
     const own = (driver = new MapLibreDriver(map, styleWritable));
+    grid = new LaunchGrid(map, {
+      writable: styleWritable,
+      settled: () => baseSettled(map, styleWritable),
+      deadline: t0 + LAUNCH_TILE_CAP_MS,
+    });
     own.onBasemapUsable(finishLaunch);
     scene = new GlScene(map, {
       Marker: gl.Marker,
@@ -300,6 +312,7 @@ export function glMapHost(opts: { offline: boolean }): { host: RendererMapHost; 
       scene: () => scene,
       tileSummary: () => tileLoads?.summary() ?? null,
       glCalls: () => noMap?.glCalls(),
+      showLaunchGrid: splashGone => grid?.show(splashGone),
     },
   };
 }

@@ -3,13 +3,15 @@
 // A pan, rotate or tilt of the person's own, a carousel reveal or closing a stop puts the cycle back to free. Pure.
 import { tr, type Lang } from '../i18n';
 import type { Camera } from '../scene';
+import { TILTED_PITCH_DEG } from '../fit';
 
 export type MapMode = 'free' | 'centered' | '3d';
 
-export const MAP3D_PITCH = 60;
+/** The 3D view's pitch: the renderers' tilted level (core/fit TILTED_PITCH_DEG, which every renderer draws a tilted camera at). */
+export const MAP3D_PITCH = TILTED_PITCH_DEG;
 export const MAP3D_ZOOM = 17;
 /** With live buses on (which the experimental signal lights draw with), the 3D view starts where each approach's light has room: a 20 m
- *  arm about 44 px long on screen at 60° pitch. */
+ *  arm about 44 px long on screen in the 3D view. */
 export const MAP3D_SIGNAL_ZOOM = 18.3;
 
 /** What a tap on ◎ does in each mode: free (or any mode on a route) asks for nearby stops; centered and 3D switch to each other, remembered and announced. */

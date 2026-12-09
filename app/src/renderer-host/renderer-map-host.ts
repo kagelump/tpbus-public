@@ -472,9 +472,14 @@ export class RendererMapHost implements MapHost, CameraHostPort {
           this.fire('rotate', {});
           this.fire('pitch', {});
           this.fire('moveend', {});
-          if (!userInitiated) return;
-          this.busDrawer?.cameraSettled?.(); // a gesture, not the app's own camera steps (a ride's Smart Follow ends one every step)
           const c = toCamera(cam);
+          if (!userInitiated) {
+            // The app's own move (◎, a compass turn, the launch's centring) on the free map: where the map now rests, for the next
+            // launch's view (the app decides what else it means; it never reads as a gesture).
+            if (!this.scene.routeMode) this.onFreeMove(c, false);
+            return;
+          }
+          this.busDrawer?.cameraSettled?.(); // a gesture, not the app's own camera steps (a ride's Smart Follow ends one every step)
           if (this.scene.routeMode) this.onRouteGestureMove(c);
           else this.onFreeMove(c, true);
         },

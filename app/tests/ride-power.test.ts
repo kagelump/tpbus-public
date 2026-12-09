@@ -12,7 +12,7 @@ import {
 describe('rideProfile', () => {
   it('defaults to pitched Smart Follow with bounded overlay updates', () => {
     const p = rideProfile(false);
-    expect(p).toMatchObject({ lowPower: false, pitch: 55, buildings: '3d', buses: 'solid', maxOverlayHz: 12, tileLod: null });
+    expect(p).toMatchObject({ lowPower: false, pitch: 52, buildings: '3d', buses: 'solid', maxOverlayHz: 12, tileLod: null });
     expect(p.maxPixelRatio).toBeNull();
     expect(p.idleSleep).toBeNull();
     expect(rideStepMs(p, true)).toBeCloseTo(1000 / 30);
