@@ -62,13 +62,13 @@ test('CLI rejects invalid measurements before starting a browser', () => {
     ['--cpu', 'Infinity'],
     ['--dpr', '0'],
     ['--experiment', 'missing'],
-    ['--experiment', 'decor-after'],
+    ['--experiment', 'decor-after'], // retired in step 3.7
     ['--observe-ms', '60000'],
     ['--url', 'file:///tmp/app.html'],
-    ['--freeze-global-state', '--experiment', 'decor-after'],
+    ['--freeze-global-state', '--experiment', 'overlays-after'],
   ])
     assert.throws(() => parseOptions(args), undefined, args.join(' '));
-  const options = parseOptions(['--scenario', 'open', '--experiment', 'decor-after', '--observe-ms', '0']);
+  const options = parseOptions(['--scenario', 'open', '--experiment', 'overlays-after', '--observe-ms', '0']);
   assert.equal(options.instrument, true);
   assert.equal(options.observeMs, 0);
   assert.equal(parseOptions(['--scenario', 'open', '--freeze-global-state']).experiment, 'theme-frozen');

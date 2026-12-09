@@ -1,7 +1,10 @@
 // These functions execute in the page via Playwright; keep them self-contained.
 export function installInstrumentation(mode) {
-  const { ctl, adapter } = window.__tpbus,
-    map = adapter.map;
+  // The GL JS map (perf builds run gl) and its scene's layers, through the view hook and diagnostics (MapAdapter went in step 3.7).
+  const { ctl, view, diagnostics } = window.__tpbus,
+    map = view.gl,
+    gl = diagnostics.gl();
+  if (!map || !gl) throw Error('--instrument needs the GL JS map');
   const state = (window.__perfInstrumentation = {
     enabled: false,
     frame: null,
@@ -11,7 +14,6 @@ export function installInstrumentation(mode) {
     startTime: 0,
     pendingPaint: new Map(),
     pendingGlobal: undefined,
-    deferredFrame: null,
     flushed: false,
     capabilities: [],
   });
@@ -52,14 +54,15 @@ export function installInstrumentation(mode) {
         state.pendingPaint.set(id + '.' + property, [id, property, value, ...rest]);
         return map;
       }
-      if (mode === 'symbols-before' && (/^pl-/.test(id) || adapter.labelLayers.includes(id))) value = 0;
+      if (mode === 'symbols-before' && (/^pl-/.test(id) || (gl.scene?.labelLayers ?? []).includes(id))) value = 0;
     }
     return time('paint', paint, [id, property, value, ...rest]);
   };
   for (const [object, method, field] of [
     [map, 'jumpTo', 'camera'],
-    [adapter.labels, 'setStylized', 'labels'],
+    [gl.labels, 'setStylized', 'labels'],
   ]) {
+    if (typeof object?.[method] !== 'function') throw Error(`--instrument: no ${method} to time (${field})`);
     const original = object[method].bind(object);
     object[method] = (...args) => (state.enabled ? time(field, original, args) : original(...args));
   }
@@ -106,19 +109,6 @@ export function installInstrumentation(mode) {
       }
     };
   }
-  const apply = adapter.apply.bind(adapter);
-  adapter.apply = function (frame) {
-    if (state.enabled && !state.flushed && ['decor-before', 'decor-after', 'labels-before-decor-after'].includes(mode)) {
-      state.deferredFrame = frame;
-      const before = mode === 'decor-before',
-        hideLabels = before || mode === 'labels-before-decor-after';
-      return apply({
-        ...frame,
-        channels: { stylized: before ? 1 : 0, markers: hideLabels ? 0 : 1, buildings: before ? 0 : 1, labels: hideLabels ? 0 : 1 },
-      });
-    }
-    return apply(frame);
-  };
   state.start = start => {
     state.startTime = start;
     state.frames = [];
@@ -126,7 +116,6 @@ export function installInstrumentation(mode) {
     state.suppressed = 0;
     state.pendingPaint.clear();
     state.pendingGlobal = undefined;
-    state.deferredFrame = null;
     state.flushed = false;
     state.enabled = true;
   };
@@ -134,7 +123,6 @@ export function installInstrumentation(mode) {
     if (state.flushed) return;
     state.flushed = true;
     const start = performance.now();
-    if (['decor-after', 'labels-before-decor-after'].includes(mode) && state.deferredFrame) apply(state.deferredFrame);
     for (const args of state.pendingPaint.values()) paint(...args);
     if (state.pendingGlobal !== undefined) global('stylized', state.pendingGlobal);
     state.pendingPaint.clear();

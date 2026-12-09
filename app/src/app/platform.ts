@@ -280,7 +280,10 @@ export function glMapHost(opts: { offline: boolean }): { host: RendererMapHost; 
     makeRenderer,
     recovery: GL_RECOVERY,
     glMap: () => driver?.map,
-    overlays: () => (scene ? { buses: scene.buses, signals: scene.signals, labels: scene.labels, stops: scene.stops } : null),
+    overlays: () => {
+      const s = scene;
+      return s ? { buses: s.buses, signals: s.signals, labels: s.labels, stops: s.stops, routePillLids: () => s.routeFocus.lids() } : null;
+    },
     stopCatalog: (places, weightOf) => {
       catalog = { places, weightOf };
       scene?.stops.setPlaces(places, weightOf);

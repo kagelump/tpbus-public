@@ -106,14 +106,14 @@ export interface CameraHostPort {
   /** End a camera animation where it is: the map's (by default), with a route gesture (`gesture`), or a scene fit's (`scene`). */
   stopCamera(scope?: CameraStopScope): void;
   /**
-   * Whether the map takes gestures (pan, zoom, rotate, double-tap zoom; tilt while browsing): the host's interaction policy. GL JS:
-   * MapAdapter's handlers (`setInteractive`); native: the policy's `pan`/`zoom`/`rotate`/`pitch`/`doubleTapZoom` (`updateInteraction`).
+   * Whether the map takes gestures (pan, zoom, rotate, double-tap zoom; tilt while browsing): the host's interaction policy (RendererMapHost on both
+   * renderers): the policy's `pan`/`zoom`/`rotate`/`pitch`/`doubleTapZoom` (`updateInteraction`).
    */
   setInteractive(on: boolean): void;
   /**
    * The gesture policy while following a bus (`on`) or not: pinch and wheel zoom about the camera's centre (the bus), so a zoom alone
-   * never moves the bus off its place, and no rotation. GL JS: MapAdapter's handlers (`setRideGestures`, a handler switched off by
-   * `setInteractive` stays off); native: the policy's `rotate` (`updateInteraction`; the zoom about the centre is the policy's
+   * never moves the bus off its place, and no rotation. RendererMapHost on both renderers: the policy's
+   * `rotate` (`updateInteraction`; the zoom about the centre is the policy's
    * `anchorGesturesToCenter`, from the journey mode).
    */
   setRideGestures(on: boolean): void;

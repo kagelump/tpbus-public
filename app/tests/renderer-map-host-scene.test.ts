@@ -198,7 +198,8 @@ describe('RendererMapHost options (step 3.6c)', () => {
     expect(make).not.toHaveBeenCalled();
     await host.init('box', [], start);
     expect(make).toHaveBeenCalledWith(expect.objectContaining({ container: 'box', start }));
-    expect(host.map).toBe(map);
+    expect(host.glMap()).toBe(map);
+    expect(host.mapReady()).toBe(true);
     expect(host.bridgeRecords()).toEqual([]); // GL has no bridge
     await host.dispose();
   });
@@ -259,11 +260,12 @@ describe('RendererMapHost options (step 3.6c)', () => {
 
   it("on gl, drives the GL backend's own layers (`overlays`): built once, the sheet's hold and the profile's detail", async () => {
     const mock = createMockGlDriver(toAxes(start));
-    const buses = { hold: vi.fn(), cameraSettled: vi.fn(), solidEnabled: false },
+    // GL's bus layer has no `hold`: it draws every frame from the FleetView.
+    const buses = { cameraSettled: vi.fn(), solidEnabled: false },
       signals = {},
-      labels = {},
+      labels = { schedule: vi.fn() },
       stops = { setContext: vi.fn(), schedule: vi.fn() };
-    const overlays = vi.fn(() => ({ buses, signals, labels, stops }));
+    const overlays = vi.fn(() => ({ buses, signals, labels, stops, routePillLids: () => ['L1'] }));
     const host = new RendererMapHost({
       kind: 'gl',
       makeRenderer: () => new GlJsRenderer(mock.driver),
@@ -276,8 +278,13 @@ describe('RendererMapHost options (step 3.6c)', () => {
     expect(host.signals).toBe(signals);
     expect(host.labels).toBe(labels);
     expect(overlays).toHaveBeenCalledOnce();
-    host.sheetMotion(true);
-    expect(buses.hold).toHaveBeenCalledWith(true);
+    expect(() => {
+      host.sheetMotion(true);
+      host.holdBuses(); // a stop opening from the map (features/stop): nothing to hold on gl
+    }).not.toThrow();
+    expect([...host.routePillLids()]).toEqual(['L1']); // the follow view's approach marks leave the pills' stops out
+    expect(host.mapReady()).toBe(false); // no MapLibre map in this test
+    expect(() => host.onMapEvent('moveend', () => {})).toThrow(/mapReady/);
     host.stops.setContext({ search: ['a'] }); // the search and nearby marks reach GL's stop layer
     host.stops.schedule(150);
     expect(stops.setContext).toHaveBeenCalledWith({ search: ['a'] });

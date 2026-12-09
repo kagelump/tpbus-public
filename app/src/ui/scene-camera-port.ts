@@ -1,7 +1,7 @@
 // The camera port the director talks to (step 3.5c): the map host's own port (RendererMapHost, on native and gl)
 // for a move of the map's camera, and SceneController for a scene move (presentation/camera-director's `SceneMove`: the open place's
-// camera). SceneController is the animator of the place's camera on both hosts, as it was: its per-frame tween on GL JS, one
-// `animateCamera` command on native, either way keeping `ctl.stop`/`ctl.free` (what the sheet frames at every detent) true. The move goes
+// camera). SceneController is the animator of the place's camera on both hosts: one `animateCamera` command on the host, keeping
+// `ctl.stop`/`ctl.free` (what the sheet frames at every detent) true. The move goes
 // where it went before: the port routes on the move's kind, never on whether a place is open (the compass on a route is a map move).
 // Interactivity (step 3.5d) and the ride's gesture policy (step 3.5e) are the map host's alone: they go to the host's port.
 import type { Camera } from '../core/scene';
@@ -10,18 +10,18 @@ import type { CameraHostPort, CameraMove, CameraOutcome, CameraStopScope } from 
 
 /** What the port uses of SceneController. */
 export interface SceneAnimator {
-  /** A route fit: the stop and free cameras from `from` to `to` (GL's tween; native: one command). `ms` 0: at once. */
+  /** A route fit: the stop and free cameras to `to` in one host command (`from` is the director's; the host eases from where it is). `ms` 0: at once. */
   easeCameraFrom(from: Camera, to: Camera, ms: number): Promise<CameraOutcome>;
   /** The stop view's camera alone, tweened to `to` (`ms` 0: at once). */
   moveTarget(to: Camera, ms: number): Promise<CameraOutcome>;
   /** Open a place at `target`: the sheet rises into the stop view in one settle of `ms`. */
   enterStop(target: Camera, free: Camera | undefined, ms: number): void;
-  /** End a route fit's tween where it is (not the map's own motion). */
+  /** End a route fit's command where it is (not the map's own motion). */
   cancelCameraAnimation(): void;
 }
 
 export interface SceneCameraPortDeps {
-  /** The host's own port: GL's over the adapter's map, or the native host. */
+  /** The map host's own port (RendererMapHost). */
   host: CameraHostPort;
   scene: SceneAnimator;
   /** The map host: `stopRouteMotion` ends the map's motion and a route gesture with it, as the app's own (RendererMapHost). */

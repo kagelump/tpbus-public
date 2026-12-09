@@ -11,8 +11,6 @@ export interface HomeChromeDeps {
   sheetLeaving(): boolean;
   /** Re-arm browser Back: a raised sheet is something Back lowers (browser Back needs its spare history entry). */
   syncBrowserBackArmed(): void;
-  /** Tell the map where the chrome now stands (main.ts `pushMapChrome`). */
-  pushMapChrome(): void;
 }
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -32,6 +30,5 @@ export class HomeChrome {
       fabs = $('fabs');
     fabs.style.opacity = t ? String(1 - t) : '';
     fabs.classList.toggle('covered', t >= 0.98);
-    d.pushMapChrome();
   }
 }

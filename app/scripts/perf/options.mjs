@@ -1,15 +1,6 @@
 import { parseArgs } from 'node:util';
 
-export const EXPERIMENTS = [
-  'baseline',
-  'overlays-after',
-  'theme-before',
-  'symbols-before',
-  'decor-before',
-  'decor-after',
-  'labels-before-decor-after',
-  'theme-frozen',
-];
+export const EXPERIMENTS = ['baseline', 'overlays-after', 'theme-before', 'symbols-before', 'theme-frozen'];
 
 export const HELP = `Usage: npm run perf -- [options]
   --iterations 10 --warmup 2     Measured repetitions and warmups

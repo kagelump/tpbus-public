@@ -72,6 +72,8 @@ function setup() {
       apply() {},
       setRouteMode() {},
       setMarchPaused() {},
+      animateCamera() {},
+      stopCamera() {},
     } as unknown as SceneMapHost,
     undefined,
     NO_INTERACTIVITY,

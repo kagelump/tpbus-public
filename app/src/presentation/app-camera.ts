@@ -2,10 +2,10 @@
  * "The app is moving the camera itself." Scene frames (stop open and close, sheet drags and settles, target tweens, the ride view) move
  * the map with one `jumpTo` per animation frame, and MapLibre fires `movestart`, `move` and `moveend` inside every `jumpTo`, and `idle`
  * between frames (it only checks `isMoving()`, which is false between calls). So neither `moveend` nor `idle` means "the camera settled"
- * while the app animates. MapAdapter calls `moved()` for each scene frame that moves the camera; `moving` stays true until
+ * while the app animates. The host calls `moved()` when the renderer reports the camera settled; `moving` stays true until
  * SETTLE_FRAMES animation frames and SETTLE_MS have passed without another, and then the `onSettle` listeners run, once.
  * Layers that act when the camera settles skip `moveend`/`idle` while `moving` and act on `onSettle` instead.
- * Shared by both map backends (backends/gl-js/map-adapter.ts, renderer-host/renderer-map-host.ts), so it lives in presentation/ with no DOM globals.
+ * The map host's (renderer-host/renderer-map-host.ts); it lives in presentation/ with no DOM globals.
  */
 export const SETTLE_MS = 50,
   SETTLE_FRAMES = 2;

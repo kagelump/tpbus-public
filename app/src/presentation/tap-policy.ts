@@ -1,5 +1,5 @@
 // What a tap on a route stop opens, for a renderer that reports the stop it hit by its route occurrence (the native renderer's
-// `onRouteStopTap`). MapAdapter reads the same distinction from the feature's `ldir` (core/route-map.ts addLoop): a marker on the loop
+// `onRouteStopTap`). The GL map read the same distinction from the feature's `ldir` (core/route-map.ts addLoop): a marker on the loop
 // after the last stop opens its own direction's sequence at its occurrence; any other stop opens that occurrence on the shown route.
 import type { Direction } from '../core/types';
 import type { LonLat } from '../renderer-api';

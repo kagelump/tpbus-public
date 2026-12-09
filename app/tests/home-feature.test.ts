@@ -251,7 +251,6 @@ describe('HomeChrome', () => {
     const chrome = new HomeChrome({
       sheetLeaving: () => leaving,
       syncBrowserBackArmed: () => void log.push('back'),
-      pushMapChrome: () => void log.push('chrome'),
     });
     const root = document.documentElement.style,
       fabs = document.getElementById('fabs')!;
@@ -260,11 +259,11 @@ describe('HomeChrome', () => {
     expect(root.getPropertyValue('--sheet-h')).toBe('400px');
     expect(fabs.classList.contains('covered')).toBe(true);
     expect(fabs.style.opacity).toBe('0');
-    expect(log).toEqual(['back', 'chrome']);
+    expect(log).toEqual(['back']);
     chrome.height(180, 1, false); // a frame of a drag: Back is re-armed only at rest
     expect(fabs.style.opacity).toBe('');
     expect(fabs.classList.contains('covered')).toBe(false);
-    expect(log).toEqual(['back', 'chrome', 'chrome']);
+    expect(log).toEqual(['back']);
     // The stop sheet is up: it owns --sheet-h and the FABs, unless it is leaving.
     document.getElementById('sheet')!.hidden = false;
     chrome.height(250, 0);

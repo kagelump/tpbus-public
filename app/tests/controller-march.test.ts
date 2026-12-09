@@ -17,6 +17,8 @@ function setup() {
     setMarchPaused: (v: boolean) => {
       paused.push(v);
     },
+    animateCamera() {},
+    stopCamera() {},
   } as unknown as SceneMapHost;
   const ctl = new SceneController(adapter, undefined, NO_INTERACTIVITY);
   ctl.hasPlace = true;
@@ -104,40 +106,6 @@ describe('stop view has no peek of its own', () => {
     expect(closes).toBe(0);
     runFrames(performance.now() + 5000);
     expect(ctl.p).toBe(0);
-  });
-});
-
-describe('closing a place without a native animator (GL JS)', () => {
-  it('eases the camera flat with the sheet instead of snapping when the stop is left', () => {
-    vi.stubGlobal('cancelAnimationFrame', () => {}); // the shared stub drops every queued frame, the camera ease's too
-    const applied: { pitch: number }[] = [];
-    let cam = { center: [121.517, 25.046] as [number, number], zoom: 16.7, pitch: 60, bearing: -21 };
-    const adapter = {
-      apply: (f: { camera: typeof cam }) => {
-        cam = f.camera;
-        applied.push(f.camera);
-      },
-      setMarchPaused() {},
-      camera: () => cam,
-    } as unknown as SceneMapHost;
-    const ctl = new SceneController(adapter, undefined, NO_INTERACTIVITY);
-    ctl.sheetPx = 480;
-    ctl.peekPx = 150;
-    ctl.fullPx = 800;
-    const free = { center: [121.51, 25.04] as [number, number], zoom: 16, pitch: 0, bearing: 0 };
-    const stop = { ...cam };
-    ctl.enterStop(stop, free);
-    runFrames(performance.now() + 5000);
-    cam = stop; // the map shows the stop, tilted
-    applied.length = 0;
-    const t0 = performance.now();
-    ctl.closeTo(300);
-    runFrames(t0 + 150);
-    const mid = applied.at(-1)!.pitch;
-    expect(mid).toBeGreaterThan(0);
-    expect(mid).toBeLessThan(60);
-    runFrames(t0 + 5000);
-    expect(applied.at(-1)).toMatchObject({ pitch: 0, zoom: 16, center: free.center });
   });
 });
 
@@ -247,6 +215,8 @@ describe('sheet motion reports', () => {
       apply() {},
       setMarchPaused() {},
       camera: () => ({ center: [121.5, 25.03], zoom: 16, pitch: 0, bearing: 0 }),
+      animateCamera() {},
+      stopCamera() {},
       sheetMotion: (moving: boolean, h?: number) => motion.push(moving ? `move ${h}` : 'rest'),
     } as unknown as SceneMapHost;
     const ctl = new SceneController(adapter, undefined, NO_INTERACTIVITY);

@@ -6,17 +6,38 @@ import { installViewHook, noteRideAhead, type ViewHookHost } from '../src/ui/vie
 
 type Listener = (e: { originalEvent?: unknown }) => void;
 
-/** A host shaped like MapAdapter / RendererMapHost, recording what reaches it. */
+/** A raw GL map, as the host's `glMap` gives it on gl. */
+function fakeGlMap(calls: string[], move: (o: Partial<Camera>) => void) {
+  return {
+    jumpTo(o: object, _e?: unknown) {
+      calls.push('jumpTo');
+      move(o as Partial<Camera>);
+      return this;
+    },
+    easeTo(_o: object, _e?: unknown) {
+      calls.push('easeTo');
+      return this;
+    },
+    loaded: () => false,
+    isMoving: () => false,
+    project: ([lon, lat]: [number, number]) => ({ x: lon * 10, y: lat * 10 }),
+    unproject: ([x, y]: [number, number]) => ({ lng: x / 10, lat: y / 10 }),
+  };
+}
+
+/** A host shaped like RendererMapHost, recording what reaches it. */
 function fakeHost(kind: 'gl' | 'native' = 'gl') {
   const listeners = new Map<string, Set<Listener>>();
   const calls: string[] = [];
   let cam: Camera = { center: [121.5, 25], zoom: 15, pitch: 0, bearing: 0 };
   const fire = (ev: string, e: { originalEvent?: unknown } = {}) => listeners.get(ev)?.forEach(fn => fn(e));
+  const map = kind === 'gl' ? fakeGlMap(calls, o => (cam = { ...cam, ...o })) : undefined;
   const buses = { view: { playTime: 42 }, lastBuses: [{}, {}], obscured: true, quietSince: 0, kick: vi.fn(), refreshLabels: vi.fn() };
-  const host: ViewHookHost & { calls: string[]; fire: typeof fire } = {
+  const host: ViewHookHost & { calls: string[]; fire: typeof fire; map: typeof map } = {
     kind,
     calls,
     fire,
+    map,
     camera: () => cam,
     whenIdle: async () => calls.push('idle'),
     whenBaseShown: async () => true,
@@ -27,23 +48,17 @@ function fakeHost(kind: 'gl' | 'native' = 'gl') {
     buses,
     signals: { canvasBadges: [{ lon: 1, lat: 2, key: 'k', tall: false }] },
     labels: { items: [] },
-    map: {
-      jumpTo(o) {
-        calls.push('jumpTo');
-        cam = { ...cam, ...(o as Partial<Camera>) };
-        return this;
-      },
-      easeTo() {
-        calls.push('easeTo');
-        return this;
-      },
-      loaded: () => false,
-      on: (ev, fn) => listeners.set(ev, (listeners.get(ev) ?? new Set()).add(fn)),
-      off: (ev, fn) => listeners.get(ev)?.delete(fn),
-      isMoving: () => false,
-      getPadding: () => ({ top: 10, bottom: 34 }),
-      project: ([lon, lat]) => ({ x: lon * 10, y: lat * 10 }),
-      unproject: ([x, y]) => ({ lng: x / 10, lat: y / 10 }),
+    framing: () => ({ top: 10, bottom: 34, left: 0, right: 0 }),
+    jumpTo: c => {
+      calls.push('host.jumpTo');
+      cam = { ...cam, ...c };
+    },
+    easeTo: () => void calls.push('host.easeTo'),
+    glMap: () => map,
+    liveCamera: () => cam,
+    onMapEvent: (ev, fn) => {
+      listeners.set(ev, (listeners.get(ev) ?? new Set()).add(fn));
+      return () => void listeners.get(ev)?.delete(fn);
     },
   };
   return host;
@@ -65,21 +80,22 @@ describe('view hook', () => {
       view = installViewHook(host);
     expect(view.lastCameraCommand()).toBeNull();
     // the wrapped methods keep `this` and pass the result on (GL JS chains them)
-    expect(host.map.easeTo({ bearing: 30, duration: 150 })).toBe(host.map);
-    expect(host.map.jumpTo({ center: { lng: 121.6, lat: 25.1 }, zoom: 16 }, { originalEvent: { type: 'touchend' } })).toBe(host.map);
+    const map = host.map!;
+    expect(map.easeTo({ bearing: 30, duration: 150 })).toBe(map);
+    expect(map.jumpTo({ center: { lng: 121.6, lat: 25.1 }, zoom: 16 }, { originalEvent: { type: 'touchend' } })).toBe(map);
     expect(host.calls).toEqual(['easeTo', 'jumpTo']);
     expect(view.cameraCommands()).toEqual([
       { kind: 'ease', seq: 1, bearing: 30, durationMs: 150, user: false },
       { kind: 'jump', seq: 2, center: [121.6, 25.1], zoom: 16, user: true },
     ]);
     expect(view.lastCameraCommand()?.seq).toBe(2);
-    view.jumpTo({ zoom: 17 }, { user: true });
-    view.easeTo({ zoom: 18 }, 300);
-    expect(view.cameraCommands().slice(2)).toEqual([
-      { kind: 'jump', seq: 3, zoom: 17, user: true },
-      { kind: 'ease', seq: 4, zoom: 18, durationMs: 300, user: false },
-    ]);
+    view.jumpTo({ zoom: 17 }, { user: true }); // a gesture's jump: the GL map's own input
+    expect(view.cameraCommands().slice(2)).toEqual([{ kind: 'jump', seq: 3, zoom: 17, user: true }]);
     expect(view.camera().zoom).toBe(17);
+    view.jumpTo({ zoom: 18 }); // the app's: through the host's camera
+    view.easeTo({ zoom: 19 }, 300);
+    expect(host.calls.slice(2)).toEqual(['jumpTo', 'host.jumpTo', 'host.easeTo']);
+    expect(view.camera().zoom).toBe(18);
   });
 
   it('records the native host’s camera port moves as the map calls they replaced (step 3.5b)', async () => {
@@ -169,6 +185,7 @@ describe('view hook', () => {
       view = installViewHook(host);
     expect(view.backend).toBe('gl');
     expect(view.gl).toBe(host.map);
+    expect(view.moving()).toBe(false);
     expect(view.padding()).toEqual({ top: 10, bottom: 34, left: 0, right: 0 });
     expect(view.project([1, 2])).toEqual({ x: 10, y: 20 });
     expect(view.unproject([10, 20])).toEqual([1, 2]);
@@ -185,7 +202,7 @@ describe('view hook', () => {
     await view.whenIdle(10); // not loaded yet: waits for the host
     expect(host.calls).toEqual(['you:[121.5,25]', 'idle']);
     expect(view.loaded()).toBe(false);
-    host.map.loaded = () => true;
+    host.map!.loaded = () => true;
     await view.whenIdle(10); // loaded and still: resolves at once
     expect(host.calls).toEqual(['you:[121.5,25]', 'idle']);
   });
@@ -222,10 +239,16 @@ describe('view hook', () => {
     expect(view.mapThemes()).toBeNull();
   });
 
-  it('has no GL map or page label overlay on a native renderer', () => {
-    const view = installViewHook(fakeHost('native'));
+  it('has no GL map or page label overlay on a native renderer: it reads and moves the host alone', () => {
+    const host = fakeHost('native'),
+      view = installViewHook(host);
     expect(view.backend).toBe('native');
     expect(view.gl).toBeNull();
     expect(view.stopLabels()).toBeNull();
+    expect(view.loaded()).toBe(true);
+    expect(() => view.project([1, 2])).toThrow(/no projection/);
+    view.jumpTo({ zoom: 17 }, { user: true });
+    expect(host.calls).toEqual(['host.jumpTo']);
+    expect(view.camera().zoom).toBe(17);
   });
 });
