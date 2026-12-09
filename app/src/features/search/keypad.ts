@@ -1,5 +1,6 @@
-// The bus route keypad's DOM side: shows it while the search box has focus, turns key taps into queries, and switches between
-// the keypad and the standard keyboard. What keys do and show is core/route-keys.ts; drawing is ui/route-keypad.ts.
+// features/search/keypad (moved from ui/route-keypad-controller.ts in step 6.3): the bus route keypad's DOM side: shows it while the
+// search box has focus, turns key taps into queries, and switches between the keypad and the standard keyboard. What keys do and show
+// is core/route-keys.ts; drawing is ui/route-keypad.ts.
 //
 // The keypad behaves like a software keyboard: it is up while focus is in the search box (or on one of its keys) and the input is in
 // keypad mode, and focus never leaves the search box when a key is tapped. `inputmode="none"` keeps the system keyboard down meanwhile;
@@ -8,11 +9,19 @@
 //
 // It slides up and down like the system keyboard. Put away (⌄, a results drag, Back) while search is still in use, it leaves a bar at the
 // bottom that brings it back. In keypad mode the caret is drawn (a thick blinking bar): the cursor is always at the end of the query there.
-import type { Lang } from '../core/i18n';
-import { tr } from '../core/i18n';
-import { backspace, EMPTY_CONTEXT, pressDigit, pressHead, pressSuffix, type KeypadContext, type RouteKeyCatalog } from '../core/route-keys';
-import type { KeypadSide } from '../core/settings';
-import { renderRouteKeypadHtml, type KeyAction, type KeypadPanel } from './route-keypad';
+import type { Lang } from '../../core/i18n';
+import { tr } from '../../core/i18n';
+import {
+  backspace,
+  EMPTY_CONTEXT,
+  pressDigit,
+  pressHead,
+  pressSuffix,
+  type KeypadContext,
+  type RouteKeyCatalog,
+} from '../../core/route-keys';
+import type { KeypadSide } from '../../core/settings';
+import { renderRouteKeypadHtml, type KeyAction, type KeypadPanel } from '../../ui/route-keypad';
 
 export type KeypadMode = 'keys' | 'os';
 /** Where the keypad is: up, put away to its bar at the bottom, or off the screen. */

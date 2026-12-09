@@ -9,7 +9,7 @@ import { parseStatic, type Feed, type RawLoc, type RawRoute, type RawStop } from
 import { groupPlaces } from '../src/core/group';
 import type { AnalyticsEvent } from '../src/analytics';
 import { buildSearchIndex, type SearchHit } from '../src/core/search';
-import { SearchController, SEARCH_INPUT_DEBOUNCE_MS, type SearchControllerDeps } from '../src/ui/search-controller';
+import { SearchController, SEARCH_INPUT_DEBOUNCE_MS, type SearchControllerDeps } from '../src/features/search/controller';
 
 // A path, not new URL(…, import.meta.url): under happy-dom the global URL is the DOM's.
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), '../fixtures');
