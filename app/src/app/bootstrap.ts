@@ -1412,6 +1412,9 @@ export function bootstrap(env: AppEnv): void {
       if (router.nav.current.kind === 'map' || router.nav.current.kind === 'search')
         router.update(f => (f.kind === 'map' || f.kind === 'search' ? { ...f, camera: cameraSnapshot(c) } : f));
     };
+    /** The app's own last free-map move, remembered once the map has rested this long (ms) after it. */
+    const APP_MOVE_REST_MS = 1000;
+    let appMoveRest: ReturnType<typeof setTimeout> | undefined;
     const handleRouteMove = (c: Camera, userInitiated: boolean) => {
       if (router.nav.current.kind !== 'route') return;
       if (follow.riding) {
@@ -1463,6 +1466,17 @@ export function bootstrap(env: AppEnv): void {
       }
     });
     mapEvents.freeMove.on((c, userInitiated = false) => {
+      // The app's own move on the bare map (◎, a compass turn, the launch's centring) is remembered as the next launch's view, as a
+      // gesture is. With a stop, a route or a ride open, the camera is theirs (a fit, a follow step), not the free map's.
+      // Once the map has rested a moment: the 3D view's compass turns end an ease many times a second, and each is not worth a write.
+      clearTimeout(appMoveRest);
+      if (!userInitiated) {
+        if (router.mounted === 'route' || ctl.hasPlace || follow.riding) return;
+        appMoveRest = setTimeout(() => {
+          if (router.mounted !== 'route' && !ctl.hasPlace && !follow.riding) rememberFreeCamera(c);
+        }, APP_MOVE_REST_MS);
+        return;
+      }
       if (router.mounted === 'route') {
         handleRouteMove(c, userInitiated);
         if (userInitiated) ctl.schedule();
@@ -1494,7 +1508,13 @@ export function bootstrap(env: AppEnv): void {
       revealed = true;
       const splash = $('loading');
       splash.style.opacity = '0';
-      setTimeout(() => splash.remove(), 350);
+      const splashGone = new Promise<void>(resolve =>
+        setTimeout(() => {
+          splash.remove();
+          resolve();
+        }, 350),
+      );
+      glBackend?.showLaunchGrid(splashGone); // gl: the grid while the first view's base tiles load (the iOS renderer draws its own)
       tlog('boot: loading overlay removed (interactive)', tBoot);
     };
     // The map is usable before the stop data arrives: stops appear when it does, and whatever needs them waits for it (afterData).

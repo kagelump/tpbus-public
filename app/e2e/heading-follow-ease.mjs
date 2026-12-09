@@ -1,7 +1,8 @@
 // In the 3D follow mode the map turns with the compass, which reports many times a second. A movement ends only when an ease reaches
 // a reading's bearing, never half way because the next compass reading interrupted it (the renderer's camera driver chains the eases,
 // one at a time) (before, each reading ended the last ease short of its bearing with a
-// full moveend: every moveend listener ran, and the launch view was written to storage, once per reading). A drag still takes over.
+// full moveend: every moveend listener ran, and the launch view was written to storage, once per reading). The launch view records the
+// view the turns leave once the map has rested. A drag still takes over.
 // Compass readings are replayed at 30 per second; the browser has no permission prompt for them here, as on Android.
 // Renderer-neutral: it reads the map through window.__tpbus.view (ui/view-hook.ts).
 //   npm run dev -- --host 127.0.0.1 --port 5197 --strictPort
@@ -84,14 +85,32 @@ try {
       });
     }, n);
 
+  // Count the launch view's writes (core/launch-view VIEW_KEY) from here.
+  await page.evaluate(() => {
+    window.launchViewWrites = 0;
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) {
+      if (k === 'tpbus.launchView.v1') window.launchViewWrites++;
+      return setItem.call(this, k, v);
+    };
+  });
   const turn = await replay(60);
   console.log(`turn: ${JSON.stringify(turn)}`);
   assert.ok(turn.movestart >= 1, 'the compass should turn the map');
   assert.equal(turn.movestart, turn.moveend);
   assert.equal(turn.short, 0, 'a compass reading ended the running ease short of its bearing (one movement per reading)');
   assert.ok(Math.abs(turn.bearing - 100) < 0.5, `the map should face the last reading (100°), faces ${turn.bearing}`);
-  // The renderer host reports a free-map move to the app only when a gesture made it (step 3.6d): the launch view remembers the drag
-  // below, not the compass's turns.
+  // The launch view remembers where the compass left the map once it has rested (app/bootstrap.ts APP_MOVE_REST_MS), not each turn.
+  await page.waitForFunction(
+    () => {
+      const saved = JSON.parse(localStorage.getItem('tpbus.launchView.v1') || 'null')?.camera?.bearing;
+      return saved !== undefined && Math.abs(saved - window.__tpbus.view.camera().bearing) < 0.01;
+    },
+    null,
+    { timeout: 5000 },
+  );
+  const writes = await page.evaluate(() => window.launchViewWrites);
+  assert.ok(writes <= 2, `the compass's turns should be remembered once rested, not per turn (${writes} writes)`);
 
   // A drag in the middle of a turn takes the map out of follow mode, and its end is recorded as the user's camera.
   const during = replay(60);
@@ -115,7 +134,7 @@ try {
     `the launch view should record the camera the drag left (${JSON.stringify(after)})`,
   );
   assert.deepEqual(errors, []);
-  console.log('ok: no compass turn ends short of a reading; a drag still takes over');
+  console.log('ok: no compass turn ends short of a reading; the rested view is remembered once; a drag still takes over');
 } catch (e) {
   console.error(e);
   process.exitCode = 1;

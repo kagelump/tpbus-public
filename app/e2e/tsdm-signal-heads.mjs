@@ -92,14 +92,20 @@ try {
     let pt = null;
     for (let i = 0; i < 40 && !pt; i++) {
       await page.waitForTimeout(500);
+      // A head under the map's controls (the attribution, ◎) would take the click away from the map: tap one the map itself has at its
+      // point, else bring the first one to the centre and look again.
       pt = await page.evaluate(k => {
         const view = window.__tpbus.view,
-          f = view.gl // GL-specific, as headCount
+          found = view.gl // GL-specific, as headCount
             .queryRenderedFeatures({ layers: ['sig-live'] })
-            .find(f => f.properties.k === k && String(f.properties.id).startsWith('d:'));
-        if (!f) return null;
-        const q = view.project(f.geometry.coordinates);
-        return { x: q.x, y: q.y - 10 };
+            .filter(f => f.properties.k === k && String(f.properties.id).startsWith('d:'));
+        for (const f of found) {
+          const q = view.project(f.geometry.coordinates),
+            at = { x: q.x, y: q.y - 10 };
+          if (document.elementFromPoint(at.x, at.y)?.classList.contains('maplibregl-canvas')) return at;
+        }
+        if (found[0]) view.jumpTo({ center: found[0].geometry.coordinates });
+        return null;
       }, k);
     }
     assert.ok(pt, `a '${k}' head is on screen at z${zoom}`);

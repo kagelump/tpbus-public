@@ -16,6 +16,7 @@ describe('glDiagnosticReads', () => {
       scene: () => (built ? scene : null),
       tileSummary: () => null,
       glCalls: () => undefined,
+      showLaunchGrid: () => {},
     };
     const reads = glDiagnosticReads(backend);
     expect(reads.gl()).toBeNull();
@@ -39,7 +40,13 @@ describe('glDiagnosticReads', () => {
     const dirLive = vi
       .spyOn(scene.signals as unknown as { dirLive(t: number): unknown }, 'dirLive')
       .mockReturnValue({ features: [{ k: 'h', id: 'd:A', x: 1 }] });
-    const reads = glDiagnosticReads({ map: () => undefined, scene: () => scene, tileSummary: () => null, glCalls: () => undefined });
+    const reads = glDiagnosticReads({
+      map: () => undefined,
+      scene: () => scene,
+      tileSummary: () => null,
+      glCalls: () => undefined,
+      showLaunchGrid: () => {},
+    });
     expect(reads.signalFeatures()).toEqual([{ k: 'h', id: 'd:A' }]);
     expect(dirLive).toHaveBeenCalledOnce();
   });

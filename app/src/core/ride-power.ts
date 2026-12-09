@@ -1,5 +1,6 @@
 // The low-power follow mode (docs/low-power-ride-design.md): every knob the ride turns down, in one pure profile, so the rules are tested
 // without a map and the normal ride keeps its own values (core/ride.ts, backends/gl-js/bus-layer.ts).
+import { TILTED_PITCH_DEG } from './fit';
 import { turn } from './ride';
 
 export interface RideProfile {
@@ -54,7 +55,7 @@ export const RIDE_HIDDEN_SYMBOLS = [
 const SMART: RideProfile = {
   lowPower: false,
   maxOverlayHz: 12,
-  pitch: 55,
+  pitch: TILTED_PITCH_DEG, // the renderers' tilted level: the camera is drawn at it whatever is asked
   stepMs: { coarse: 1000 / 30, fine: 1000 / 60 },
   buildings: '3d',
   buses: 'solid',

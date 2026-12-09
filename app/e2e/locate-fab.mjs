@@ -122,9 +122,10 @@ try {
   await page.waitForFunction(() => Math.abs(window.__tpbus.location.heading - 40) < 0.5);
   assert.ok(bearingOff((await settled(page)).bearing, 0) < 0.5, 'the free map does not turn with the compass');
 
-  // The 3D view asks for a 60° pitch; the renderer draws its tilted pitch (52°, as on iOS: core/fit's TILTED_PITCH_DEG).
+  // The 3D view's pitch is the renderers' tilted level (52°, as on iOS: core/fit's TILTED_PITCH_DEG, locate-cycle's MAP3D_PITCH).
   const tilted = 52;
   // free → centred: north-up 2D on you, from the fix already in hand.
+  await page.evaluate(() => localStorage.removeItem('tpbus.launchView.v1')); // so the check below sees ◎'s own write
   await page.locator('#locate').click();
   await page.waitForFunction(() => window.__tpbus.location.mode === 'centered', null, { timeout: 15000 });
   let cam = await settled(page);
@@ -137,6 +138,11 @@ try {
   assert.doesNotMatch(b.cls, /\bmode3d\b/);
   assert.match(b.label, /切換為 3D 視角|Switch to the 3D view/);
   assert.equal(await page.evaluate(() => window.__geo.st.calls), 1, 'the fresh launch fix answers ◎');
+  // ◎'s move is remembered for the next launch (core/launch-view), as a gesture's is, once the map has rested.
+  const saved = await page.waitForFunction(() => JSON.parse(localStorage.getItem('tpbus.launchView.v1') || 'null')?.camera, null, {
+    timeout: 5000,
+  });
+  assert.ok(metres(at(await saved.jsonValue()), here) < 3, 'the launch view remembers the centred camera');
 
   // centred → 3D: tilted, closer, facing the compass, still on you.
   await page.locator('#locate').click();

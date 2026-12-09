@@ -32,12 +32,12 @@
 //   tsdm-signal-heads asks `diagnostics.signalFeatures()` and `diagnostics.actions.dropSignalDirections()` for the signal layer's heads.
 // - GL mechanics flows, GL-specific throughout: they read the GL JS backend's own objects (the MapLibre map, GlScene's stop, side label,
 //   bus and signal layers) through `view.gl` and `__tpbus.diagnostics.gl()` (app/gl-diagnostics.ts): style-rebuild,
-//   empty-overlay-sources (with bus-sources-idle's empty bus sources folded in), camera-settle (the signal and stop layers acting once
+//   empty-overlay-sources (with bus-sources-idle's empty bus sources folded in), launch-grid, camera-settle (the signal and stop layers acting once
 //   per settle), marker-subpixel (the side label pills, which GL keeps as DOM markers), and ride-off-route's one marked check (the bus
 //   layer's per-frame ride input). Retired with MapAdapter in step 3.7 (dispositions approved in the GL JS retirement, 2026-12-04):
 //   bus-canvas-sync (its guarantee is BusLayer's unit check, tests/controller-buses.test.ts "draws a camera move with the map paint that
-//   shows it"), bus-sources-idle (folded into empty-overlay-sources), scene-paint-clock (the stop view's stylisation, dropped in 3.6d)
-//   and launch-grid (the launch grid is not drawn on gl, a filed follow-up).
+//   shows it"), bus-sources-idle (folded into empty-overlay-sources) and scene-paint-clock (the stop view's stylisation, dropped in 3.6d).
+//   launch-grid, retired then too, came back with the grid on gl (backends/gl-js/launch-grid.ts), its checks through `diagnostics.gl()`.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
@@ -97,6 +97,7 @@ const FLOWS = [
   ['camera-settle', 'e2e/camera-settle.mjs', '/'], // stop labels and signals act once when the app's camera animation settles, not per frame
   ['empty-overlay-sources', 'e2e/empty-overlay-sources.mjs', '/'], // empty overlay and bus sources load no tiles; a stop and a route still draw
   ['tsdm-signal-heads', 'e2e/tsdm-signal-heads.mjs', '/?fixture'], // TSDM heads drawn per approach from z15.5 (none below), chevrons at z18, realistic at z19, approach and junction cards, no page errors
+  ['launch-grid', 'e2e/launch-grid.mjs', '/'], // a slow launch's grid under the base map, gone when tiles load, on the first move or at the tile cap; never during the splash fade
   ['marker-subpixel', 'e2e/marker-subpixel.mjs', '/'], // drawer movement preserves map framing until release; side pills stay on the map
 ];
 /**

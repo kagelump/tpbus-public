@@ -18,7 +18,7 @@ The original measurements below are retained as a record of the 15 Hz chase expe
 
 ## Why
 
-The follow-a-bus ride (跟車視角) is the most expensive screen in the app: a 60° chase camera re-rendering the whole pitched map, with 3D
+The follow-a-bus ride (跟車視角) is the most expensive screen in the app: a pitched (52°) chase camera re-rendering the whole pitched map, with 3D
 buildings, 3D canvas buses masked by building occluders, at up to 30 camera steps a second on phones. Its own benchmark says map rendering is
 about 70% of a moving ride's main thread. A rider following a bus for twenty minutes cares more about the battery and a cool phone than
 about extruded buildings.
@@ -42,7 +42,7 @@ about extruded buildings.
 
 | knob | normal ride | low power | why |
 | --- | --- | --- | --- |
-| `pitch` | 60° | 0° (top down) | No horizon: the fewest tiles and no overdraw; a flat map drawn flat (owner's call, 2026-11-28) |
+| `pitch` | 52° (the renderers' tilted level, `TILTED_PITCH_DEG`) | 0° (top down) | No horizon: the fewest tiles and no overdraw; a flat map drawn flat (owner's call, 2026-11-28) |
 | `stepMs` | 33 ms phone / 17 ms desktop | 67 ms | Half (or a quarter) of the camera steps, predictions and canvas draws |
 | render hold / settle | 40 ms / 50 ms (unchanged) | 82 ms / 133 ms | Past one step, so a step renders once and the camera never settles between steps |
 | `minStep` | 0.35 px / 0.05° | 1 px / 0.2° | A camera step is applied only when the map would visibly move |
