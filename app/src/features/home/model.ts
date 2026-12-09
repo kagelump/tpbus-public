@@ -3,7 +3,7 @@
 
 import type { Id } from '../../core/types';
 
-/** What the free map's lane highlight is decided from (main.ts's syncCardLanes reads). */
+/** What the free map's lane highlight is decided from (bootstrap.ts's syncCardLanes reads). */
 export interface CardLanesInput {
   /** The map screen is mounted (`router.mounted === 'map'`). */
   mapMounted: boolean;

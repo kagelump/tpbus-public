@@ -4,7 +4,7 @@
 // Undo window has a deadline, never while idle. It also runs the bell's preflight: which evidence a stop needs, fetched once per stop and
 // language through `Deps` (services/ride-service-orders, the road shapes) and planned by core/plan-reminder.
 //
-// No DOM: features/journey/reminder-ui.ts draws the bar and the route list's bells from `state` and calls the actions here; main.ts builds
+// No DOM: features/journey/reminder-ui.ts draws the bar and the route list's bells from `state` and calls the actions here; bootstrap.ts builds
 // one per page. The follow view (features/follow) never reads or writes it (D1).
 import { FRESHNESS } from '../core/freshness';
 import type { LocationPresentationInput } from '../core/journey-position';

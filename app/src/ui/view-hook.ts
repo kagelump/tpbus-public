@@ -172,7 +172,7 @@ const MAX_COMMANDS = 200;
 let installed = false,
   rideAheadRecord: RideAheadRecord | null = null;
 
-/** The app's ride line, as it asks the map for it (main.ts drawRideAhead). A no-op until a hook is installed. */
+/** The app's ride line, as it asks the map for it (bootstrap.ts drawRideAhead). A no-op until a hook is installed. */
 export function noteRideAhead(points: readonly (readonly [number, number])[] | null, muted = false) {
   if (!installed) return;
   rideAheadRecord = points && points.length > 1 ? { points: points.map(p => [p[0], p[1]]), muted } : null;

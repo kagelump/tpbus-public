@@ -113,7 +113,7 @@ export interface SceneMapHost extends CameraAnimator {
 
 /**
  * Where the controller says whether the map takes gestures (step 3.5d): the camera director (`interactive`), which hands it to the map
- * host's port. Not the host itself: main.ts and features/ never switch the map's gestures directly (lint).
+ * host's port. Not the host itself: bootstrap.ts and features/ never switch the map's gestures directly (lint).
  */
 export interface MapInteractivity {
   interactive(on: boolean): void;
@@ -149,7 +149,7 @@ type CameraEnd = (outcome: CameraOutcome) => void;
 
 /**
  * The sheet and the open place's scene: `p`, the stop (`stop`) and peek (`free`) cameras, and the frame each sheet position shows. It is
- * also the camera director's animator for the place's camera (`SceneAnimator`, through ui/scene-camera-port): main.ts and the features
+ * also the camera director's animator for the place's camera (`SceneAnimator`, through ui/scene-camera-port): bootstrap.ts and the features
  * ask the director for a route fit, a stop anchor or a place opening, never the controller (step 3.5c).
  */
 export class SceneController implements SceneAnimator {
@@ -192,7 +192,7 @@ export class SceneController implements SceneAnimator {
   /** True while a sheet drag is in progress (set by bindSheet). */
   dragging = false;
   /**
-   * Stop view has no peek of its own (docs/stop-sheet-peek-design.md): a release toward it is handed here instead, and main.ts closes the
+   * Stop view has no peek of its own (docs/stop-sheet-peek-design.md): a release toward it is handed here instead, and bootstrap.ts closes the
    * stop into the zero-state sheet. Returns true when it took the release. Null (route view, the plain map): the sheet settles to peek.
    */
   onReleaseToPeek: (() => boolean) | null = null;
@@ -238,7 +238,7 @@ export class SceneController implements SceneAnimator {
   constructor(
     private a: SceneMapHost,
     private readonly geometry: SheetGeometryCell = geometryCell(),
-    /** Whether the map takes gestures: the camera director (main.ts). */
+    /** Whether the map takes gestures: the camera director (bootstrap.ts). */
     private readonly interactivity: MapInteractivity,
   ) {}
   /**

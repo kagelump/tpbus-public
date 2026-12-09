@@ -95,7 +95,7 @@ export interface SignalFeatureDiag {
   id: string;
 }
 
-/** Everything the surface reads and does, from main.ts (later the features that own each piece). */
+/** Everything the surface reads and does, from bootstrap.ts (later the features that own each piece). */
 export interface DiagnosticsDeps {
   nav(): NavigationState;
   mounted(): MountedScreen;

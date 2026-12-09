@@ -1,12 +1,12 @@
 // features/search/screen: search's wiring (step 6.3). It builds the bus route keypad (features/search/keypad) and the search box's
 // controller (features/search/controller), keypad first: the search controller's focus listener must see whether search was already up
-// before that one opens the results. It holds what main.ts kept around them: the keypad's session context, a hit's walking minutes,
+// before that one opens the results. It holds what bootstrap.ts kept around them: the keypad's session context, a hit's walking minutes,
 // the results' reach (`fitResults`), leaving search (`exitSearch`, `closeSearchForAction`), Search
 // as a destination (`enterNavigation`, `overlayState`), choosing a hit and the page's pointer listeners that end or close it.
 //
-// Moved from main.ts with the bodies unchanged: main.ts's objects and functions come in through `SearchScreenDeps` under their old
+// Moved from main.ts with the bodies unchanged: bootstrap.ts's objects and functions come in through `SearchScreenDeps` under their old
 // names, so each body reads as before with `d.` in front. The search destination's mount (applySearchFrame, with the map's state) and
-// the ride search panel (features/follow) stay in main.ts. What Back and Escape close is shell/back-handlers, which calls in here.
+// the ride search panel (features/follow) stay in bootstrap.ts. What Back and Escape close is shell/back-handlers, which calls in here.
 
 import type { Analytics } from '../../analytics';
 import { distM } from '../../core/geo';
@@ -33,15 +33,15 @@ import type { UserFix } from '../../core/user-fix';
 import { SearchController } from './controller';
 import { RouteKeypad } from './keypad';
 
-/** main.ts's objects and free functions, under the names the moved bodies use. */
+/** bootstrap.ts's objects and free functions, under the names the moved bodies use. */
 export interface SearchScreenDeps {
-  /** main.ts's `$`: the page's element by id. */
+  /** bootstrap.ts's `$`: the page's element by id. */
   $<T extends HTMLElement = HTMLElement>(id: string): T;
   analytics?: Analytics;
   searchIndex(): SearchIndex;
   uiLang(): Lang;
   settings: { get(): { readonly keypadSide: KeypadSide } };
-  /** The stop data is in (main.ts `dataLoaded`), and its promise. */
+  /** The stop data is in (bootstrap.ts `dataLoaded`), and its promise. */
   dataLoaded(): boolean;
   dataReady: Promise<unknown>;
   routeKeyCatalog(): RouteKeyCatalog | null;

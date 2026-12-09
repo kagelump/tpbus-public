@@ -4,7 +4,7 @@
 //
 // What 1.4 does not change yet (recorded in the plan row): `lease` only records the need (the tracker runs its one foreground watch
 // whatever is leased, and a release stops nothing); `request` takes `prompt` and `fallbackMaxAgeMs` beside the agreed fields; the
-// composition root calls `start()` at launch; and the compass heading is written here by main.ts, which keeps the compass and its
+// composition root calls `start()` at launch; and the compass heading is written here by bootstrap.ts, which keeps the compass and its
 // course-hold rule.
 //
 // The tracker is taken by its shape (services/ imports only core/ and ports/). No coordinate is logged here.
@@ -72,7 +72,7 @@ export class PageLocationService implements LocationService {
     return this.courseAtMs;
   }
 
-  /** The compass heading, from main.ts's compass (which applies the course-hold rule before calling this). */
+  /** The compass heading, from bootstrap.ts's compass (which applies the course-hold rule before calling this). */
   setHeading(deg: number): void {
     const s = this.writable.get();
     if (s.heading !== deg) this.writable.set({ ...s, heading: deg });

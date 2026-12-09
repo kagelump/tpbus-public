@@ -46,7 +46,7 @@ const ROOT: State = {
 /** The page's side effects, in order. `dismiss` always records (it drops the input debounce even with no list to close). */
 function world(s: State) {
   const calls: string[] = [];
-  // main.ts's keypadEscape and keypadBack, for the old blocks (the keypad handler does their steps now)
+  // bootstrap.ts's keypadEscape and keypadBack, for the old blocks (the keypad handler does their steps now)
   const keypadEscape = () => {
     if (!s.panel) return false;
     calls.push('keypad.closePanel');
@@ -211,7 +211,7 @@ function fakeWindow(state: unknown = null) {
   return { win: win as unknown as BackWindow, history, fire };
 }
 
-/** The chain as main.ts builds it, over state `s`: the handler table, the page's Escape and system Back. */
+/** The chain as bootstrap.ts builds it, over state `s`: the handler table, the page's Escape and system Back. */
 function app(s: State, historyState: unknown = { tpbusBack: true }) {
   const w = world(s);
   const chain = createBackChain();

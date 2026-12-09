@@ -1,4 +1,4 @@
-// The camera director (steps 3.5b–3.5e): the one place the app's own camera moves go through, `main.ts`'s and the route and stop
+// The camera director (steps 3.5b–3.5e): the one place the app's own camera moves go through, `bootstrap.ts`'s and the route and stop
 // screens', the one switch for whether the map takes gestures (`interactive`, step 3.5d) and how it takes them while following a bus
 // (`rideGestures`, step 3.5e), and the one copy of the sticky axes (`sticky`, step 3.5e: the rider's zoom while following). A move is a
 // `CameraIntent` that names the axes it owns; the director keeps only those (the axes an intent does not own are left as the camera has

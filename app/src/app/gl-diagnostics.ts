@@ -1,5 +1,5 @@
 // The diagnostics reads of the GL JS backend's own objects (app/platform.ts `GlBackend`: the MapLibre map and GlScene's layers), for the
-// browser flows that check how GL JS draws (marked GL-specific; a native renderer has none of them). Pulled out of main.ts so that
+// browser flows that check how GL JS draws (marked GL-specific; a native renderer has none of them). Pulled out of bootstrap.ts so that
 // tests/gl-diagnostics.test.ts can run them on a real GlScene: `signalFeatures` reads a private method at runtime, and a rename there
 // would make it silently null.
 import type { GlBackend } from './platform';

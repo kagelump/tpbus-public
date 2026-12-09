@@ -83,7 +83,7 @@ describe('SearchController', () => {
     expect(calls.enter).toBe(0);
   });
 
-  it('Home, Locate or the menu inside the debounce (closeTransient, main.ts closeSearchForAction) lets no pending search reopen', () => {
+  it('Home, Locate or the menu inside the debounce (closeTransient, bootstrap.ts closeSearchForAction) lets no pending search reopen', () => {
     const { ctl, d, calls } = setup();
     type(d.input, '信義');
     vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS / 2);
@@ -121,7 +121,7 @@ describe('SearchController', () => {
     expect(calls.enter).toBe(1);
   });
 
-  it('an emptied query closes the list and clears the map marks (main.ts enterSearchNavigation ignores the empty query)', () => {
+  it('an emptied query closes the list and clears the map marks (bootstrap.ts enterSearchNavigation ignores the empty query)', () => {
     const { ctl, d, calls } = setup();
     type(d.input, '信義');
     vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);

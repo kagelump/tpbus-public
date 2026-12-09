@@ -1,11 +1,11 @@
 // features/follow/search-panel: search while riding (Phase 2 step 2.4b). 🔍 opens an opaque full-screen panel over the ride (style.css
 // `body.riding.ride-search`). The ride goes on underneath, paused or not, so Cancel has nothing to restore; picking a result ends the ride.
 // The panel is not a history frame: Back, Escape and Cancel close it before anything else. Moved from main.ts with the bodies unchanged;
-// the search box, its results list and the keypad stay with search (features/search), and main.ts wires their events here.
+// the search box, its results list and the keypad stay with search (features/search), and bootstrap.ts wires their events here.
 
 import { tr, type Lang } from '../../core/i18n';
 
-/** main.ts's objects and free functions, under the names the moved bodies use. */
+/** bootstrap.ts's objects and free functions, under the names the moved bodies use. */
 export interface RideSearchDeps {
   /** A ride is on (features/follow's controller). */
   riding(): boolean;

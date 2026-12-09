@@ -1,5 +1,5 @@
 // Production-scale renderer bridge gates. A city of at least 12,000 boarding sides (tests/fixtures/scale) is driven
-// through RendererMapHost → ScenePresenter → NativeRendererClient as main.ts drives a native renderer, and BridgeMeter counts the real
+// through RendererMapHost → ScenePresenter → NativeRendererClient as bootstrap.ts drives a native renderer, and BridgeMeter counts the real
 // messages handed to the transport: UTF-8 bytes and commits by channel, unchanged channels, catalog sides, and the host's citywide walks.
 // The same interactions run on the gl kind too (GlJsRenderer on an in-memory driver, step 3.6c): no bridge there, so only the host's
 // walks and the JS time are measured (the report prints them). GlJsRenderer reports `stopCatalog` (the app's place list is its catalog,

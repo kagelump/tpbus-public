@@ -397,7 +397,7 @@ describe('reconnect fast path', () => {
     }
     expect(errors).toHaveLength(3);
     const before = [tpe.calls.length, ntpc.calls.length];
-    // 'online': main.ts clears the worker gates first, then asks the poller to retry now
+    // 'online': bootstrap.ts clears the worker gates first, then asks the poller to retry now
     tGate.clearBackoff();
     nGate.clearBackoff();
     expect(poller.retryNow()).toBe('started');

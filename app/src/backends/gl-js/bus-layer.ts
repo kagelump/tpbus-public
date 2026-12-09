@@ -1396,7 +1396,7 @@ export class BusLayer {
       if (!this.camMoved) this.drawOverlay(all, this.map.getZoom(), near, true);
       return true;
     }
-    // The route view goes on while the frame has any bus, shown or not, as it did before the fleet channel: main.ts asks for the drawn
+    // The route view goes on while the frame has any bus, shown or not, as it did before the fleet channel: bootstrap.ts asks for the drawn
     // position of a bus still on the earlier leg (`displayPosition`) when it picks the next bus.
     if (!drawn.length && !(this.direction && all.length)) {
       this.clear();

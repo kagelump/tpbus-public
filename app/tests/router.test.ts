@@ -90,7 +90,7 @@ describe('router', () => {
     expect(seen).toEqual(['stop/map/0', 'stop/map/1', 'stop/stop/1']);
   });
 
-  it('a subscriber sees the new current frame right after every kind of history write (main.ts mirrors `route` this way)', () => {
+  it('a subscriber sees the new current frame right after every kind of history write (bootstrap.ts mirrors `route` this way)', () => {
     const r = new Router(map());
     const seen: boolean[] = [];
     r.state.subscribe(s => seen.push(s.nav.current === r.nav.current));

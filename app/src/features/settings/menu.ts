@@ -1,13 +1,13 @@
 // features/settings/menu: the ⋯ menu on the search bar (Phase 2 step 2.1c): opening and closing it, its keyboard, an outside tap, and
 // its switches (keypad side, side tabs, live buses, low-power follow, 3D buses). The items that open something elsewhere (收藏站牌,
-// the language, the dialogs) have their own listeners; the menu only closes as they act. Listeners are added by `mount`, which main.ts
+// the language, the dialogs) have their own listeners; the menu only closes as they act. Listeners are added by `mount`, which bootstrap.ts
 // calls where they were registered before. The DOM binding holds no state: the menu's open state is its `hidden` attribute.
 
 import type { Settings } from '../../core/settings';
 import { menuStep, toggledSetting, type MenuToggle } from './model';
 
 export interface SettingsMenuDeps {
-  /** The element with this id (main.ts's `$`). */
+  /** The element with this id (bootstrap.ts's `$`). */
   el<T extends HTMLElement = HTMLElement>(id: string): T;
   doc: Document;
   settings: { get(): Readonly<Settings>; set<K extends keyof Settings>(k: K, v: Settings[K]): void };

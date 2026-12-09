@@ -118,7 +118,7 @@ describe('NativeSignalCoordinator signal cards', () => {
     signals.setOnRefresh(() => refreshed.push(signals.repick()));
     signals.open(pushes.at(-1)![0]!.id);
     signals.setRouteContext(false); // leaving the route view
-    expect(refreshed.at(-1)).toBeNull(); // main.ts closes a card whose repick is null
+    expect(refreshed.at(-1)).toBeNull(); // bootstrap.ts closes a card whose repick is null
     signals.dispose();
   });
 });

@@ -1,6 +1,6 @@
 // features/settings/view: the DOM binding of the ⋯ menu's dialogs (Phase 2 step 2.1a): Experiments with its Features and Debug tabs,
 // Map colours, and About (with the hidden version-line taps that switch the update channel). It renders with ui/ and turns DOM events
-// into the controller's actions. Listeners are added by `mount`, which main.ts calls where they were registered before.
+// into the controller's actions. Listeners are added by `mount`, which bootstrap.ts calls where they were registered before.
 //
 // Deviation from the feature anatomy (docs/architecture/app-shell.md#anatomy-of-a-feature-module): the view keeps each dialog's
 // opener, the element focus returns to when it closes. Openers are DOM elements and only the DOM binding can use them; a React Native
@@ -17,12 +17,12 @@ import type { SettingsController } from './controller';
 import { LABS_TABS, otherLabsTab, type LabsTab } from './model';
 
 export interface SettingsViewDeps {
-  /** The element with this id (main.ts's `$`). */
+  /** The element with this id (bootstrap.ts's `$`). */
   el<T extends HTMLElement = HTMLElement>(id: string): T;
   lang(): Lang;
   settings(): Readonly<Settings>;
   appVersion: string;
-  /** The Experiments switches' names, descriptions and states (main.ts paints them with the live-bus state). */
+  /** The Experiments switches' names, descriptions and states (bootstrap.ts paints them with the live-bus state). */
   paintLabSwitches(): void;
   /** Return focus to a dialog's opener when it closes (or to the screen's best control). */
   restoreDialogFocus(opener: HTMLElement | null, key?: string): void;

@@ -1,5 +1,5 @@
 // The map card's stop chooser. A tap where two different stops overlap opens "Choose a stop" in #mapcard
-// (main.ts's onStopChoose); ✕ closes it without opening a stop; a tap on a map spot with nothing there closes it (onEmptyTap); choosing
+// (bootstrap.ts's onStopChoose); ✕ closes it without opening a stop; a tap on a map spot with nothing there closes it (onEmptyTap); choosing
 // an option opens that stop (onChoose) and closes the card. The map is only used to find the pixel to tap; everything asserted is the
 // card's DOM and window.__tpbus state. (The countdown's expiry callback is unit-tested in tests/map-card-callbacks.test.ts.)
 //   node e2e/map-card-chooser.mjs http://127.0.0.1:5199

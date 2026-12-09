@@ -32,8 +32,8 @@ import { placeChanged, sameMarks, sceneCatalog, sceneMarks } from './scene-input
 
 /**
  * The place list, its index by location id and the weight that orders the labels: one object per write of the places. The place stops
- * are memoised on this object, so a weight that reads changing data (main.ts `placeWeight` reads the static index) is only read again
- * on the next places write: whoever changes that data writes the places again in the same task (main.ts `setIndex` does).
+ * are memoised on this object, so a weight that reads changing data (bootstrap.ts `placeWeight` reads the static index) is only read again
+ * on the next places write: whoever changes that data writes the places again in the same task (bootstrap.ts `setIndex` does).
  */
 export interface SceneCatalog {
   places: readonly Place[];

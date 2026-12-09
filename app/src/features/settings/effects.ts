@@ -1,4 +1,4 @@
-// features/settings/effects: which of the menu toggles' effects a settings change runs (Phase 2 step 2.1b). Pure: main.ts maps each
+// features/settings/effects: which of the menu toggles' effects a settings change runs (Phase 2 step 2.1b). Pure: bootstrap.ts maps each
 // effect to its function. Before 2.1b any of the five toggles re-ran all of them (`applySettings`); boot still runs them all, in
 // BOOT_EFFECTS' order.
 

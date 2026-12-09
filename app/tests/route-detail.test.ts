@@ -604,7 +604,7 @@ describe('route sheet favorites use membership and toggle semantics', () => {
 
   it('multi-favorites regression: saving A then B in route mode keeps both; toggling B off leaves A', () => {
     const store = new HomeStore(null);
-    // The route-row action toggles exactly one saved stop (main.ts .rd-home → HomeStore.toggleFavorite).
+    // The route-row action toggles exactly one saved stop (bootstrap.ts .rd-home → HomeStore.toggleFavorite).
     const rowAction = (locationId: string) => store.toggleFavorite(locationId);
     expect(rowAction('tpe:L1')).toBe(true); // save A from its route row
     expect(rowAction('tpe:L2')).toBe(true); // save B from its route row: appends, never replaces A

@@ -20,7 +20,7 @@ const legacy = {
     left: 0,
     right: g.padRight,
   }),
-  /** main.ts's applyRouteMapPadding (innerWidth is the viewport's width). */
+  /** bootstrap.ts's applyRouteMapPadding (innerWidth is the viewport's width). */
   routePad: (vp: Viewport, controlsTop: number) => {
     const used = routeMapPadding(controlsTop);
     if (vp.h <= 420 && vp.w >= 480)

@@ -1,5 +1,5 @@
 // features/home/view: the zero-state sheet's DOM and state: the drawer, the live-times watch, the origin it ranks from, the selected
-// tab and the carousel. main.ts creates one; features/home/controller shows it on the free map and hides it for a stop, route or search.
+// tab and the carousel. bootstrap.ts creates one; features/home/controller shows it on the free map and hides it for a stop, route or search.
 // Rendering is ui/home-sheet.ts, the ranking core/zero-state.ts.
 //
 // Moved from ui/home-panel.ts (step 6.2) with the bodies unchanged but for the live times: a `home` watch of services/arrivals (`watch`

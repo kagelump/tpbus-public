@@ -2,7 +2,7 @@
 // near it (core/nearby), recentres on you and lets the zero-state sheet list them; on a route it only moves the map to you. The coarse
 // origin of a search lives only here, in memory, while the "you" dot is on the map. One hint card reports a failure.
 //
-// Moved from main.ts without changing what runs when (recorded in the plan row): main.ts keeps the ◎ button's click (the locate cycle,
+// Moved from main.ts without changing what runs when (recorded in the plan row): bootstrap.ts keeps the ◎ button's click (the locate cycle,
 // 2.6b), the hint card's listeners, and every effect outside nearby, which it passes in `NearbyDeps`.
 
 import { tr, type Lang } from '../../core/i18n';
@@ -40,7 +40,7 @@ export interface NearbyDeps {
   afterClear(): void;
   /** Recentre on the fix: 3D when the user prefers it, else 2D north-up. */
   centre(origin: LatLon): void;
-  /** On a route: move the map to the fix (main.ts checks it is still the route and the fix is valid). */
+  /** On a route: move the map to the fix (bootstrap.ts checks it is still the route and the fix is valid). */
   routeLocated(fix: DeviceFix): void;
   paintYou(): void;
   /** Drop the map's nearby stop context. */

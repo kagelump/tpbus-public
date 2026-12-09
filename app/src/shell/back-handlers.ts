@@ -18,7 +18,7 @@
 //     0       router           goBack on search/route/  goBack on search/      goBack while not at the root (system); always (browser)
 //                              stop                     route/stop
 //
-// main.ts's objects and functions come in through `BackHandlerDeps` under their old names; read lazily, so the table can be installed
+// bootstrap.ts's objects and functions come in through `BackHandlerDeps` under their old names; read lazily, so the table can be installed
 // before the objects it reads exist.
 
 import { systemBackConsumable, type NavigationFrame } from '../core/navigation';
@@ -27,7 +27,7 @@ import type { BackChain, BackHandler, BackPress } from './back-chain';
 export interface BackHandlerDeps {
   /** The open native `<dialog>` (favourites, About, the report sheet), if any: `document.querySelector('dialog[open]')`. */
   openDialog(): { close(): void } | null;
-  /** A stop card's route entry is pending (main.ts `pendingCardRoute`), and cancelling it. */
+  /** A stop card's route entry is pending (bootstrap.ts `pendingCardRoute`), and cancelling it. */
   pendingCardRoute(): boolean;
   cancelCardRouteEntry(): void;
   /** features/route's route asked for before the stop data was in (`routeScreen.pendingEntry`), and dismissing its loading. */

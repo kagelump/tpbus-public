@@ -8,7 +8,7 @@ import { journeyAlert, journeyBar, journeyBell, setJourneyAlert, setJourneyBar, 
  * puts them on the clipboard as JSON), map overlays, and the perf A/B flags (perf.ts; saved here, applied on reload).
  */
 export const debugEnabled = () => import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1'; // not reachable from a release build (no ?debug)
-/** The native map experiments the Debug tab switches; main.ts passes renderers/native-experiments.ts (ui/ does not import renderers/). */
+/** The native map experiments the Debug tab switches; bootstrap.ts passes renderers/native-experiments.ts (ui/ does not import renderers/). */
 export interface NativeExperimentSwitches {
   labelsAvoidBusPaths(): 'off' | 'near' | 'all';
   setLabelsAvoidBusPaths(mode: 'off' | 'near' | 'all'): void;
