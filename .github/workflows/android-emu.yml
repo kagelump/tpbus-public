@@ -30,7 +30,7 @@ jobs:
   android-emu:
     name: Android emulator (${{ matrix.target }}, ${{ matrix.build }} flows)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 55
     defaults:
       run:
         shell: bash # -o pipefail: a failed download fails its step
@@ -162,7 +162,9 @@ jobs:
           key: native-e2e-replay-feeds-${{ hashFiles('app/public/seed-static.json.gz') }}
       - name: native-e2e
         if: steps.flows.outputs.names != ''
-        timeout-minutes: 30 # inside the job's 45, so the summary and the upload still run
+        # inside the job's 55, so the summary and the upload still run. The fixture jobs take 15 to 27 minutes (median 20, 11 flows on the
+        # GL build) and one run met the old 30-minute limit on a slow runner; a retried flow adds a few minutes
+        timeout-minutes: 40
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: '37.0'

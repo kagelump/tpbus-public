@@ -14,6 +14,9 @@ name: map-tap
 # the camera has settled and the symbols are placed when the screen stops changing
 - waitForAnimationToEnd:
     timeout: 15000
+# not a map-* name: the runner's blank-map check applies only to those. Kept as the picture of what the map showed at the tap, which is
+# the first thing to look at when the stop does not open.
+- takeScreenshot: tap-before
 - runFlow:
     when:
       platform: iOS
