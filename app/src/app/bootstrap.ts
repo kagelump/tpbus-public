@@ -1023,23 +1023,29 @@ export function bootstrap(env: AppEnv): void {
   // Native telemetry QA: only a `vite build --mode telemetry-qa` bundle in the iOS/Android app; production builds drop this code.
   let telemetryQaAppVersion: string | undefined;
   let telemetryQaStatus = '';
-  const telemetryQa =
-    import.meta.env.MODE === 'telemetry-qa'
+  const qaBuild = import.meta.env.MODE === 'telemetry-qa';
+  // A QA build sends to the QA projects; a release build to the PostHog project its build settings name (none in a stock build).
+  const telemetry =
+    qaBuild || import.meta.env.PROD
       ? createTelemetryQa({
-          qaBuild: true,
+          environment: qaBuild ? 'beta' : 'production',
           platform: isNativeApp() ? Capacitor.getPlatform() : 'web',
           bundleVersion: __APP_VERSION__,
           appVersion: () => telemetryQaAppVersion,
-          posthog: { projectToken: import.meta.env.VITE_POSTHOG_QA_PROJECT_TOKEN, region: import.meta.env.VITE_POSTHOG_QA_REGION },
-          sentryDsn: import.meta.env.VITE_SENTRY_QA_DSN,
+          posthog: qaBuild
+            ? { projectToken: import.meta.env.VITE_POSTHOG_QA_PROJECT_TOKEN, region: import.meta.env.VITE_POSTHOG_QA_REGION }
+            : { projectToken: import.meta.env.VITE_POSTHOG_PROJECT_TOKEN, region: import.meta.env.VITE_POSTHOG_REGION },
+          sentryDsn: qaBuild ? import.meta.env.VITE_SENTRY_QA_DSN : undefined,
           loadSentry: () => import('../adapters/sentry'),
           now: () => performance.now(),
           identity: installationIdentity,
         })
       : undefined;
+  /** The QA build's test controls in About: never in a release build. */
+  const telemetryQa = qaBuild ? telemetry : undefined;
   /**
-   * The one "Share usage and diagnostics" switch. A QA build sends a signal only after an explicit grant, and only to
-   * its QA project; production asks the rollout gate, which also decides whether no saved choice means on.
+   * The one "Share usage and diagnostics" switch. A QA build sends a signal only after an explicit grant, and only to its QA
+   * projects; a release build sends what it was built with unless the person turned the switch off (the rollout policy).
    */
   /** Native crash reporting: known once the binary answers; a stock binary has no DSN and stays unconfigured. */
   const nativeDiagnostics = createNativeDiagnostics();
@@ -1047,16 +1053,18 @@ export function bootstrap(env: AppEnv): void {
   const sharing = createSharingChoice({
     storage: homeStorage,
     allows: (signal, savedChoices) => {
-      const qa =
-        signal === 'feedback_link'
-          ? import.meta.env.VITE_REPORT_CHANNEL === 'qa'
-          : !!telemetryQa && (telemetryQa.state[signal].configured || (signal === 'diagnostics' && nativeCrash.configured));
-      if (qa) return readTelemetryChoice(savedChoices ?? null, TELEMETRY_DISCLOSURE_REVISION) === 'granted';
+      if (qaBuild) {
+        const configured =
+          signal === 'feedback_link'
+            ? import.meta.env.VITE_REPORT_CHANNEL === 'qa'
+            : !!telemetry && (telemetry.state[signal].configured || (signal === 'diagnostics' && nativeCrash.configured));
+        return configured && readTelemetryChoice(savedChoices ?? null, TELEMETRY_DISCLOSURE_REVISION) === 'granted';
+      }
       return allowsProductionTelemetry(signal, {
         environment: import.meta.env.PROD ? 'production' : 'development',
         platform: supportPlatform(),
-        // Production PostHog and the WebView's Sentry are not wired yet: diagnostics means native crash reporting.
-        ready: { feedback_link: true, diagnostics: nativeCrash.configured },
+        // The WebView's Sentry is QA-only: diagnostics in a release build means native crash reporting.
+        ready: { analytics: !!telemetry?.state.analytics.configured, diagnostics: nativeCrash.configured, feedback_link: true },
         savedChoices,
       });
     },
@@ -1080,19 +1088,21 @@ export function bootstrap(env: AppEnv): void {
       refreshAbout();
     }
   });
-  if (telemetryQa) {
+  if (telemetry) {
     void nativeVersion(OTA?.updater ?? capacitorUpdater).then(v => (telemetryQaAppVersion = v ?? undefined)); // the web too (the plugin's web version)
-    window.addEventListener('pagehide', telemetryQa.stop);
+    window.addEventListener('pagehide', telemetry.stop);
+    const syncTelemetry = () =>
+      void Promise.all((['analytics', 'diagnostics'] as const).map(signal => telemetry.set(signal, sharing.allows(signal)))).then(() =>
+        refreshAbout(),
+      );
+    sharing.subscribe(syncTelemetry);
+    syncTelemetry();
+  }
+  if (telemetryQa) {
     const report = (zh: string, en: string) => {
       telemetryQaStatus = tr(uiLang(), zh, en);
       refreshAbout();
     };
-    const syncQa = () =>
-      void Promise.all((['analytics', 'diagnostics'] as const).map(signal => telemetryQa.set(signal, sharing.allows(signal)))).then(() =>
-        refreshAbout(),
-      );
-    sharing.subscribe(syncQa);
-    syncQa();
     $('aboutbody').addEventListener('click', event => {
       const action = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-telemetry-qa-action]')?.dataset.telemetryQaAction;
       if (action === 'crash') {
@@ -2486,7 +2496,7 @@ export function bootstrap(env: AppEnv): void {
   if (postHogSearchQa) window.addEventListener('pagehide', postHogSearchQa.controls.stop);
   const searchScreen = new SearchScreenController({
     $,
-    analytics: postHogSearchQa?.analytics ?? telemetryQa?.analytics ?? measurement.analytics,
+    analytics: postHogSearchQa?.analytics ?? telemetry?.analytics ?? measurement.analytics,
     searchIndex,
     uiLang: () => uiLang(),
     settings,

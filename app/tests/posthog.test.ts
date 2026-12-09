@@ -8,12 +8,12 @@ const policy = { allowed: () => true };
 const settle = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 
 describe('PostHog QA session', () => {
-  it('is off without explicit QA enablement and permission', async () => {
+  it('is off without enablement, a valid token, a QA or release build, and permission', async () => {
     const send = vi.fn<typeof fetch>();
     for (const session of [
       createPostHogQaSession(beta, null, policy, send),
       createPostHogQaSession(beta, { ...config, enabled: false }, policy, send),
-      createPostHogQaSession({ ...beta, environment: 'production' }, config, policy, send),
+      createPostHogQaSession({ ...beta, environment: 'development' }, config, policy, send),
       createPostHogQaSession(beta, config, { allowed: () => false }, send),
       createPostHogQaSession(beta, { ...config, projectToken: 'phx_not_a_project_token' }, policy, send),
     ]) {

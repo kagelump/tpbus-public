@@ -25,18 +25,14 @@ it('restores one choice in either language and drops a queued event when withdra
     ready: { analytics: true, diagnostics: true, feedback_link: true },
     savedChoices: JSON.stringify(preview.choices),
   });
-  const hypothetical = {
-    revision: 2,
-    taiwan: { ios: { choice: 'opt_in', signals: ['analytics', 'diagnostics', 'feedback_link'] } },
-  } as const;
   const sink = vi.fn();
-  const port = createAnalytics(context, { allowed: () => allowsProductionTelemetry('analytics', eligibility(), hypothetical) }, sink);
+  const port = createAnalytics(context, { allowed: () => allowsProductionTelemetry('analytics', eligibility()) }, sink);
 
   expect(analytics.checked).toBe(false);
   update(true);
-  expect(allowsProductionTelemetry('analytics', eligibility())).toBe(false);
-  expect(allowsProductionTelemetry('diagnostics', eligibility(), hypothetical)).toBe(true);
-  expect(allowsProductionTelemetry('feedback_link', eligibility(), hypothetical)).toBe(true);
+  expect(allowsProductionTelemetry('analytics', eligibility())).toBe(true);
+  expect(allowsProductionTelemetry('diagnostics', eligibility())).toBe(true);
+  expect(allowsProductionTelemetry('feedback_link', eligibility())).toBe(true);
   const zh = renderTelemetryPreview('zh-Hant', createTelemetryPreview(storage).choices);
   expect(zh).toContain('分享使用與診斷資料');
   expect(zh).toMatch(/data-telemetry-preview="collection"[^>]* checked/);

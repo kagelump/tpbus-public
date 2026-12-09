@@ -1,6 +1,6 @@
 # PostHog product analytics
 
-The QA adapter is available to the search controller in a local browser fixture. A shipping build has no PostHog caller. The fixture requires a separate test project token and explicit permission for the current page. It never enables production collection. The [event catalog](architecture/analytics-and-observability.md#product-catalog-v1) defines what controllers may send.
+The adapter sends the search controller's events from three places: a local browser fixture (QA project, explicit permission for the current page), the [native QA build](#native-qa-build) (QA project, off until the tester turns it on) and a [release build](#release-builds) set up with a production project (on unless the person turns **Share usage and diagnostics** off). A build set up with no project sends nothing. The [event catalog](architecture/analytics-and-observability.md#product-catalog-v1) defines what controllers may send.
 
 Use the documented [PostHog Capture API](https://posthog.com/docs/product-analytics/capture-events) directly from the adapter. The PostHog browser SDK evaluated (1.457.5) maintains an automatic retry queue without a supported way to discard pending event retries on withdrawal. Direct capture gives this small catalog a fully inspectable request with no SDK enrichment, background work, retries, offline queue, or native dependency. Reevaluate the SDK after an opt-out and queue audit; a React Native host can reuse the port and use a separate transport if needed.
 
@@ -15,7 +15,7 @@ The adapter sends at most two concurrent requests and 100 attempts per QA sessio
 
 ## Native QA build
 
-For device evidence, a separate test bundle sends the same search events from the installed iOS or Android app, and synthetic Sentry diagnostics (see [Sentry](sentry.md)). It is the web bundle built with `--mode telemetry-qa` ([app/telemetry-qa.ts](../src/app/telemetry-qa.ts)). A production-mode build, which every store and OTA build is, contains neither vendor endpoint: `main.ts` gates the module on the build mode, so Vite removes it.
+For device evidence, a separate test bundle sends the same search events from the installed iOS or Android app, and synthetic Sentry diagnostics (see [Sentry](sentry.md)). It is the web bundle built with `--mode telemetry-qa` ([app/telemetry-qa.ts](../src/app/telemetry-qa.ts)). In a production-mode build (every store and OTA build) the same module sends to PostHog only when the build names a production project ([release builds](#release-builds)); the WebView Sentry session and the QA controls in About are QA-only.
 
 1. Put the isolated projects' values in an ignored `app/.env.telemetry-qa.local`: `VITE_POSTHOG_QA_REGION`, `VITE_POSTHOG_QA_PROJECT_TOKEN` and `VITE_SENTRY_QA_DSN`. Only `--mode telemetry-qa` reads that file.
 2. From `app/`: `npm run build:telemetry-qa`, then `npx cap sync ios` (or `android`) with a UTF-8 locale, and install a **Debug** build on the device. The Debug build has the store bundle id, so it replaces an installed store copy.
@@ -24,6 +24,14 @@ For device evidence, a separate test bundle sends the same search events from th
 5. Afterwards restore the shipped bundle: `npm run build && npx cap sync`. Never archive or publish from a QA sync.
 
 This covers the WebView's JavaScript transport only. Native crash, hang and ANR capture do not exist yet.
+
+## Release builds
+
+A production-mode build sends the search events to the PostHog project named by `VITE_POSTHOG_REGION` (`us` or `eu`) and `VITE_POSTHOG_PROJECT_TOKEN` (the project's public `phc_` capture token) in the build's environment. Both values ship in the app bundle; never use a personal API key. Without them, or on the web, nothing is sent and the switch is not shown for usage data.
+
+There is no separate approval list: the [rollout policy](../src/measurement/rollout-policy.ts) allows a signal whenever the build is set up for it, unless the person turned **Share usage and diagnostics** off. No saved choice counts as on; an unreadable or out-of-date choice counts as off. Turning it off stops the session synchronously and aborts in-flight requests, as in the QA build. Feedback linkage (the installation ID on a report) and native crash reporting follow the same switch.
+
+Before shipping a build set up for PostHog, finish the project settings below and the open items in the [privacy release gate](../../docs/privacy/release-gate.md): the published privacy policy, the App Privacy and Data safety answers, and distribution limited to Taiwan.
 
 ## Project setup (2026-12-07)
 
