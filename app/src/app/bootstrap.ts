@@ -952,11 +952,9 @@ export function bootstrap(env: AppEnv): void {
     mb.querySelector('.sr-only')!.textContent = tr(l, '選單', 'Menu'); // text, not aria-label: Android's WebView drops this button's label
     mb.title = tr(l, '選單', 'Menu');
     $('menu').setAttribute('aria-label', tr(l, '選單', 'Menu'));
+    // Every feedback entry is a plain text button (⋯ menu, end of the stop list); the route sheet renders its own.
     document.querySelectorAll<HTMLElement>('.report-entry:not([data-report-entry="route"])').forEach(button => {
-      const label = reportButtonLabel(l);
-      button.textContent = button.dataset.reportEntry === 'settings' ? label : '⚑';
-      button.setAttribute('aria-label', label);
-      button.title = label;
+      button.textContent = reportButtonLabel(l);
     });
     $('aboutbtn').textContent = tr(l, '關於', 'About');
     $('favbtn').textContent = tr(l, '收藏站牌', 'Favorite stops');
@@ -3432,8 +3430,8 @@ export function bootstrap(env: AppEnv): void {
                 platform,
                 bundle_version: __APP_VERSION__,
                 renderer: mapKind === 'native' ? (platform === 'ios' ? 'ios_native' : 'android_native') : 'gl_js',
-                route_id: entry === 'bus' ? follow.ride?.routeId : frame?.routeId,
-                direction: entry === 'bus' ? follow.ride?.direction : frame?.direction,
+                route_id: frame?.routeId,
+                direction: frame?.direction,
                 stop_id: entry === 'stop' ? (stopSession.selLoc ?? undefined) : (frame?.selectedStopId ?? undefined),
               },
               arrival,

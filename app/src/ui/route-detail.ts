@@ -429,17 +429,17 @@ function render(detail: RouteDetail, state: ResolvedState, arrivals: RouteSheetA
     : '';
   // The scroll region contains the semantic stop list and the Route info disclosure, but the
   // disclosure is deliberately outside the <ol> so the list count and list semantics stay true.
-  const stops = `<div class="rd-stops">${stopList}${routeInfo(detail, dir, lang)}</div>`;
-
-  const reportButton = state.reportEnabled
-    ? `<button type="button" class="report-entry report-context" data-report-entry="route" data-focus-key="rd:report" aria-label="${esc(reportButtonLabel(lang))}" title="${esc(reportButtonLabel(lang))}">⚑</button>`
+  // Feedback is a rare, secondary action: a quiet text link at the end of the list (after Route info), never in the header.
+  const reportLink = state.reportEnabled
+    ? `<button type="button" class="report-entry report-link" data-report-entry="route" data-focus-key="rd:report">${esc(reportButtonLabel(lang))}</button>`
     : '';
+  const stops = `<div class="rd-stops">${stopList}${routeInfo(detail, dir, lang)}${reportLink}</div>`;
   return `<div class="rd-panel dir-${dir.direction}" data-route-id="${esc(detail.routeId)}" data-direction="${dir.direction}">
   <header class="rd-head">
     ${renderRouteBackButton(lang)}
     <span class="rd-badge"><span class="rd-badge-code">${esc(detail.name)}</span></span>
     <div class="rd-titles"><h2 id="rd-title" tabindex="-1">${esc(title)}</h2><p class="rd-sub"${state.arrivalPhase === 'loading' ? ' role="status"' : ''}>${esc(subtitle)}</p></div>
-    <div class="rd-actions">${reportButton}<div class="rd-dirs" role="group" aria-label="${esc(tr(lang, '選擇行駛方向', 'Choose travel direction'))}">${directionButton(other, lang)}</div></div>
+    <div class="rd-actions"><div class="rd-dirs" role="group" aria-label="${esc(tr(lang, '選擇行駛方向', 'Choose travel direction'))}">${directionButton(other, lang)}</div></div>
   </header>
   ${notice}
   ${dir.available ? pinnedCard(dir, state, arrivals, now, lang) : noSequence(other, lang)}

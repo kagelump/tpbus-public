@@ -521,9 +521,11 @@ describe('route sheet UI state', () => {
     );
     expect(html).toMatchSnapshot();
     expect(html).not.toContain('data-report-entry');
-    expect(renderRouteSheetHtml(detail(), { direction: 0, reportEnabled: true }, null, 'en')).toMatch(
-      /data-report-entry="route"[^>]+aria-label="Report a problem"/,
-    );
+    // Feedback is a text link at the end of the scroll region, not a header action.
+    const reporting = renderRouteSheetHtml(detail(), { direction: 0, reportEnabled: true }, null, 'en');
+    expect(reporting).toMatch(/<button[^>]+data-report-entry="route"[^>]*>Report a problem<\/button><\/div>/);
+    expect(reporting.indexOf('data-report-entry')).toBeGreaterThan(reporting.indexOf('data-route-info'));
+    expect(reporting.slice(0, reporting.indexOf('</header>'))).not.toContain('data-report-entry');
   });
 
   it.each(['samePlace', 'nearby'] as const)('shows no banner for a %s stop in the other direction, only a short peek label', kind => {
