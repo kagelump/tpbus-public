@@ -162,11 +162,6 @@ describe('features/search screen', () => {
     h.s.qi.value = '307';
     expect(h.s.overlayState()).toMatchObject({ kind: 'search', query: '307', camera: { center: [121.6, 25.1] }, focusKey: 'q' });
   });
-  it('keypad steps: Escape needs 幹線/更多 open; Back with the keys down has nothing to take', () => {
-    const h = harness();
-    expect(h.s.keypadEscape()).toBe(false);
-    expect(h.s.keypadBack()).toBe(false);
-  });
   it('a press outside search goes back from the search destination, but not on ◎, and closes the list elsewhere', () => {
     const h = harness();
     document.getElementById('elsewhere')!.dispatchEvent(new Event('pointerdown', { bubbles: true }));

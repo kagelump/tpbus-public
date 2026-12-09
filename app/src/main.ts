@@ -109,7 +109,7 @@ import { createDiagnostics, installDiagnostics, journeyDiag } from './app/diagno
 import { journeyCandidates } from './core/journey-candidates';
 import { glDiagnosticReads } from './app/gl-diagnostics';
 import { SearchScreenController } from './features/search/screen';
-import { bindEscape, createBackChain, installSystemBack } from './shell/back-chain';
+import { bindEscape, createBackChain, installSystemBack, type SystemBack } from './shell/back-chain';
 import { installBackHandlers } from './shell/back-handlers';
 import { buildRouteKeyCatalog, type RouteKeyCatalog } from './core/route-keys';
 import { buildRouteDetail, type RouteDetail } from './core/route-detail';
@@ -537,7 +537,7 @@ const nearby = new NearbyController({
   leave: () => {
     flushPendingClose();
     if (stopSession.place) stopScreen.closePlaceNow();
-    closeSearchForAction();
+    searchScreen.closeSearchForAction();
   },
   afterClear: () => {
     // ◎ supersedes a pan still coming to rest: its moveend must not re-rank the sheet from the map centre (and announce that) over this fix.
@@ -807,7 +807,7 @@ const routeScreen = new RouteScreenController({
   syncCurrentFrame,
   noteRecent: () => homeCtl.noteRecent(),
   primeRouteFeed,
-  searchOverlayState,
+  searchOverlayState: () => searchScreen.overlayState(),
   applyNavigationFrame,
   installRouteSync: result => installRouteSync(result),
   defaultDirection,
@@ -873,7 +873,7 @@ const rideSearch = new RideSearchPanel({
   get searchCtl() {
     return searchCtl;
   },
-  fitResults: () => fitResults(),
+  fitResults: () => searchScreen.fitResults(),
   syncBrowserBackArmed: () => syncBrowserBackArmed(),
   announce,
   uiLang: () => uiLang(),
@@ -1205,7 +1205,7 @@ function openFavorite(locId: string): boolean {
   clearNearby();
   clearRoute();
   $<HTMLInputElement>('q').blur();
-  closeSearchForAction(); // the shared "leave Search entirely" path: kills a pending debounce and drops the stale query
+  searchScreen.closeSearchForAction(); // the shared "leave Search entirely" path: kills a pending debounce and drops the stale query
   // The saved side already on screen keeps its arrivals: no reload, no poller restart; just bring the
   // sheet back and re-aim. A route over the same stop is not "already on screen": the row must switch.
   if (router.mounted === 'stop' && homeAlreadyOpen(stopSession.place?.id ?? null, stopSession.selLoc, locId, p.id)) {
@@ -2437,34 +2437,8 @@ const sheetInput = bindSheet($('sheet'), ctl, $('cards'), {
 // ---- Back: shell/back-chain (step 6.3) is the one way into Back: the page's Escape here, the search box's Escape, and system Back (the
 // browser's spare history entry and Android's, installed after boot below). shell/back-handlers is what each press closes, in order.
 const backChain = createBackChain();
-installBackHandlers(backChain, {
-  openDialog: () => document.querySelector<HTMLDialogElement>('dialog[open]'),
-  pendingCardRoute: () => !!pendingCardRoute,
-  cancelCardRouteEntry,
-  routeLoading: () => !!routeScreen.pendingEntry,
-  dismissRouteLoading: () => routeScreen.dismissLoading(),
-  mapCard: () => mapCard,
-  get keypad() {
-    return keypad;
-  },
-  keypadEscape,
-  keypadBack,
-  reportSheet: () => reportSheet,
-  rideSearchActive,
-  closeRideSearch: () => closeRideSearch(),
-  get settingsMenu() {
-    return settingsMenu;
-  },
-  setMenu,
-  get searchCtl() {
-    return searchCtl;
-  },
-  exitSearch,
-  homeRaised,
-  home,
-  router,
-  goBack,
-});
+/** System Back, once installed (after boot() is called, as the old block was): until then a transition has no spare entry to re-arm. */
+let systemBack: SystemBack | null = null;
 bindEscape(document, backChain, isImeKey);
 
 // ---- search: features/search (step 6.3) holds the search box, its results, the bus route keypad and their wiring; the search
@@ -2524,24 +2498,29 @@ const qi = searchScreen.qi,
   res = searchScreen.res,
   keypad = searchScreen.keypad,
   searchCtl = searchScreen.searchCtl;
-function keypadBack() {
-  return searchScreen.keypadBack();
-}
-function keypadEscape() {
-  return searchScreen.keypadEscape();
-}
-function fitResults() {
-  searchScreen.fitResults();
-}
-function exitSearch() {
-  searchScreen.exitSearch();
-}
-function closeSearchForAction() {
-  searchScreen.closeSearchForAction();
-}
-function searchOverlayState() {
-  return searchScreen.overlayState();
-}
+// What each Back press closes (shell/back-handlers): registered once search exists; the page's Escape is bound above.
+installBackHandlers(backChain, {
+  openDialog: () => document.querySelector<HTMLDialogElement>('dialog[open]'),
+  pendingCardRoute: () => !!pendingCardRoute,
+  cancelCardRouteEntry,
+  routeLoading: () => !!routeScreen.pendingEntry,
+  dismissRouteLoading: () => routeScreen.dismissLoading(),
+  mapCard: () => mapCard,
+  keypad,
+  reportSheet: () => reportSheet,
+  rideSearchActive,
+  closeRideSearch: () => closeRideSearch(),
+  get settingsMenu() {
+    return settingsMenu;
+  },
+  setMenu,
+  searchCtl,
+  exitSearch: () => searchScreen.exitSearch(),
+  homeRaised,
+  home,
+  router,
+  goBack,
+});
 
 // ---- route mode: exact route id + one direction, hosted by the existing sheet.
 function defaultDirection(detail: RouteDetail, requested?: Direction): Direction {
@@ -2666,8 +2645,8 @@ function rideSearchActive() {
 function closeRideSearch(back = true) {
   rideSearch.close(back);
 }
-window.visualViewport?.addEventListener('resize', fitResults);
-window.visualViewport?.addEventListener('scroll', fitResults);
+window.visualViewport?.addEventListener('resize', () => searchScreen.fitResults());
+window.visualViewport?.addEventListener('scroll', () => searchScreen.fitResults());
 $('ride-search').addEventListener('click', () => rideSearch.open());
 $('ride-search-cancel').addEventListener('click', () => closeRideSearch());
 // Done on the iOS keyboard bar: with text the keyboard drops and the results stay; with none it is a cancel.
@@ -3459,7 +3438,7 @@ $('favbtn').addEventListener('click', () => {
   flushPendingClose();
   if (router.mounted === 'route') routeScreen.closeToMap();
   else if (stopSession.place) stopScreen.closePlaceNow();
-  closeSearchForAction();
+  searchScreen.closeSearchForAction();
   home.openTab('starred');
 });
 $('menulang').addEventListener('click', toggleLanguage);
@@ -4172,10 +4151,10 @@ boot()
   });
 
 // ---- system Back: the spare browser history entry and Android's Back, into the Back chain (shell/back-chain)
-const systemBack = installSystemBack(window, backChain);
+systemBack = installSystemBack(window, backChain);
 /** Keep a spare browser history entry while Back can dismiss an overlay or destination. */
 function syncBrowserBackArmed() {
-  systemBack.sync();
+  systemBack?.sync();
 }
 /** The zero-state sheet is above peek on the free map: Back lowers it first. */
 function homeRaised() {

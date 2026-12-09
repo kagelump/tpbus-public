@@ -35,10 +35,8 @@ export interface BackHandlerDeps {
   dismissRouteLoading(): void;
   /** The map card (the ⋯ menu's), once built. */
   mapCard(): { isOpen(): boolean; close(): void } | null;
-  /** The bus route keypad (features/search's `RouteKeypad`, by shape) and its two steps (features/search). */
-  keypad: { readonly visible: boolean; readonly panelOpen: boolean };
-  keypadEscape(): boolean;
-  keypadBack(): boolean;
+  /** The bus route keypad (features/search's `RouteKeypad`, by shape): its keys, and the 幹線 picker or 更多 over them. */
+  keypad: { readonly visible: boolean; readonly panelOpen: boolean; closePanel(): void; collapse(): void };
   reportSheet(): { readonly isOpen: boolean; close(): void } | null | undefined;
   rideSearchActive(): boolean;
   closeRideSearch(): void;
@@ -100,12 +98,16 @@ export function installBackHandlers(chain: BackChain, d: BackHandlerDeps): () =>
       handle: () => (d.mapCard()?.close(), 'quiet'),
     },
     // Escape closes the 幹線 picker or 更多 only (a hardware Escape never put a system keyboard away first); system Back closes them,
-    // then puts the keypad away, as Back does a system keyboard, but never over an open dialog.
+    // then puts the keypad away, as Back does a system keyboard, but never over an open dialog. (The panel is open only over the keys.)
     {
       id: 'keypad',
       priority: BACK_PRIORITY.keypad,
       active: p => (p.source === 'escape' ? d.keypad.panelOpen : !d.openDialog() && d.keypad.visible),
-      handle: p => (p.source === 'escape' ? d.keypadEscape() : d.keypadBack()),
+      handle: () => {
+        if (d.keypad.panelOpen) d.keypad.closePanel();
+        else d.keypad.collapse();
+        return true;
+      },
     },
     {
       id: 'report',

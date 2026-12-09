@@ -46,6 +46,7 @@ const ROOT: State = {
 /** The page's side effects, in order. `dismiss` always records (it drops the input debounce even with no list to close). */
 function world(s: State) {
   const calls: string[] = [];
+  // main.ts's keypadEscape and keypadBack, for the old blocks (the keypad handler does their steps now)
   const keypadEscape = () => {
     if (!s.panel) return false;
     calls.push('keypad.closePanel');
@@ -75,9 +76,9 @@ function world(s: State) {
       get panelOpen() {
         return s.panel;
       },
+      closePanel: () => calls.push('keypad.closePanel'),
+      collapse: () => calls.push('keypad.collapse'),
     },
-    keypadEscape,
-    keypadBack,
     reportSheet: () => ({ isOpen: s.report, close: () => calls.push('reportSheet.close') }),
     rideSearchActive: () => s.rideSearch,
     closeRideSearch: () => calls.push('closeRideSearch'),

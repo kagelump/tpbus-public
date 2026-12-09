@@ -1,7 +1,7 @@
 // features/search/screen: search's wiring (step 6.3). It builds the bus route keypad (features/search/keypad) and the search box's
 // controller (features/search/controller), keypad first: the search controller's focus listener must see whether search was already up
 // before that one opens the results. It holds what main.ts kept around them: the keypad's session context, a hit's walking minutes,
-// the keypad's Escape and Back steps, the results' reach (`fitResults`), leaving search (`exitSearch`, `closeSearchForAction`), Search
+// the results' reach (`fitResults`), leaving search (`exitSearch`, `closeSearchForAction`), Search
 // as a destination (`enterNavigation`, `overlayState`), choosing a hit and the page's pointer listeners that end or close it.
 //
 // Moved from main.ts with the bodies unchanged: main.ts's objects and functions come in through `SearchScreenDeps` under their old
@@ -226,21 +226,6 @@ export class SearchScreenController {
     let best = Infinity;
     for (const l of p.locations) best = Math.min(best, distM(at.lat, at.lon, l.lat, l.lon));
     return walkMinutes(best);
-  }
-  /** System Back (Android, browser) on the keypad: close the 幹線 picker or 更多 first, then put the keypad away, as Back does a system
-   *  keyboard. True when it took the press. */
-  keypadBack(): boolean {
-    if (this.keypadEscape()) return true;
-    if (!this.keypad.visible) return false;
-    this.keypad.collapse();
-    return true;
-  }
-  /** Escape (a hardware key) closes the 幹線 picker or 更多 only; otherwise it does what it did before the keypad (a hardware Escape never
-   *  put a system keyboard away first). */
-  keypadEscape(): boolean {
-    if (!this.keypad.panelOpen) return false;
-    this.keypad.closePanel();
-    return true;
   }
   /** Keep the results above the keypad (or its bar, where it comes to rest, not where its slide is) and inside the visual viewport, since
    *  neither the keypad nor iOS's keyboard resizes the layout. In the full-screen panel the list reaches down to them. */
