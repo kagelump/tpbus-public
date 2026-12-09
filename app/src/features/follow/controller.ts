@@ -37,7 +37,7 @@ import type { PatternKey, VehicleKey } from '../../core/prediction/types';
 import type { RouteShape } from '../../core/geometry/route-shape';
 import { RouteAnchor, type LocalFrame } from '../../core/route-anchor';
 import { RIDE, SmoothPath, rideZoomed } from '../../core/ride';
-import { rideBanner, rideOffRouteVerdict, rideProgressS } from '../../core/ride-banner';
+import { rideBanner, rideOffRouteVerdict, rideOtherLeg, rideProgressS } from '../../core/ride-banner';
 import { rideProfile, rideSettleMs, type RideProfile } from '../../core/ride-power';
 import {
   applyFollow,
@@ -91,6 +91,8 @@ export interface RideState {
   /** The first stop known to be still ahead of the bus (see `RideBannerInput.aheadFrom`). */
   stopAhead: number;
   /** The bus was last seen off its route and has not been back on it since (`rideOffRouteVerdict`). */
+  /** The bus has been seen on this direction's pattern: on another one after that it has finished this trip, not its previous one. */
+  seenOnDirection: boolean;
   offRoute: boolean;
   bannerKey: string;
   bannerAt: number;
@@ -405,6 +407,7 @@ export class FollowController {
       nextIndex: -2,
       stopAhead: route.selectedOccurrence ?? 0, // the follow button is offered for the bus the next-bus logic places before this stop
       offRoute: false,
+      seenOnDirection: false,
       bannerKey: '',
       bannerAt: -Infinity,
       profile,
@@ -660,9 +663,14 @@ export class FollowController {
       this.suspend();
       return null;
     }
-    const now = performance.now(),
+    // A bus on another pattern (still finishing the earlier leg, which the follow button offers, or past the end of this one) has no
+    // progress here: its displayS is along its own pattern. Pinned to this direction's path at that distance, its line, banner and camera
+    // went where the bus is not (the native map draws the bus where it is, so the view showed the line with no bus).
+    const pattern = `${r.routeId}:${r.direction}` as const,
+      now = performance.now(),
       dt = now - r.lastStep,
-      bus = raw && this.pinRideBus(r, raw);
+      bus = raw && (rideOtherLeg(raw, pattern) ? { ...raw, displayS: null } : this.pinRideBus(r, raw));
+    if (raw?.pattern === pattern) r.seenOnDirection = true;
     r.lastStep = now;
     if (bus) r.lastBus = bus;
     r.offRoute = rideOffRouteVerdict(r.offRoute, bus);
@@ -715,6 +723,8 @@ export class FollowController {
       bus,
       last: r.lastBus,
       shape: d.fleet.shapeFor(`${r.routeId}:${r.direction}`),
+      pattern: `${r.routeId}:${r.direction}`,
+      seenOnPattern: r.seenOnDirection,
       names: r.names,
       selected: frame.selectedOccurrence,
       offRoute: r.offRoute,

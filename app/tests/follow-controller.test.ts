@@ -414,6 +414,28 @@ describe('FollowController: the ride step', () => {
     expect(w.calls.filter(c => c === 'adoptCamera').length).toBe(adopted);
   });
 
+  it('a bus still on its earlier leg: no progress on this direction, so no line or signals from it; the camera fits the bus where it is', () => {
+    const { w, follow } = harness();
+    follow.highlight();
+    follow.start();
+    // The route frame is direction 0; this bus is finishing direction 1 (the follow button offers it, to turn back into this one).
+    const earlier = bus({ pattern: 'tpe:R1:1', displayS: 4200, displayLon: 121.53, displayLat: 25.03 } as Partial<DrawnBus>);
+    const drawn = follow.step(earlier)!;
+    expect(drawn.displayS).toBeNull();
+    expect([drawn.displayLon, drawn.displayLat]).toEqual([121.53, 25.03]); // drawn where it is, not pinned to this direction's path
+    expect(w.signals.filter(s => s.startsWith('at '))).toEqual([]);
+    expect(w.fits).toHaveLength(1);
+    expect(w.fits[0]!.points).toEqual([[121.53, 25.03]]);
+    expect(document.getElementById('ride-title')!.textContent).toBe('Finishing its previous trip, then coming this way');
+    // Turned into this direction: its progress counts again.
+    follow.step(bus({ pattern: 'tpe:R1:0', displayS: 150 } as Partial<DrawnBus>));
+    expect(w.signals).toContain('at 150');
+    // Past the end of this direction it switches pattern again: the end of this trip, not a previous one.
+    follow.ride!.bannerAt = -Infinity; // the banner's words refresh a few times a minute
+    follow.step(bus({ pattern: 'tpe:R1:1', displayS: 20, liveAgeS: 3 } as Partial<DrawnBus>));
+    expect(document.getElementById('ride-title')!.textContent).toBe('Reached the last stop');
+  });
+
   it('a paused ride or a gone bus holds the camera', () => {
     const { w, follow } = harness();
     follow.highlight();
