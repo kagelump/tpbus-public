@@ -1,0 +1,149 @@
+// shell/back-chain: the one way into Back (step 6.3, docs/architecture/app-shell.md#the-back-chain). Every Back press, whatever
+// gesture or key made it, is a `BackPress` handed to one ordered chain of handlers: each overlay or screen registers what it closes
+// (shell/back-handlers holds the app's table) and the highest active handler takes the press. It replaced main.ts's global Escape block,
+// its system-Back block (the browser's spare history entry and Android's `tpbus:android-back`) and the search box's own Escape chain.
+//
+// The sources: `escape` (a hardware Escape: the page's listener here, or the search box's own, which marks its press with `search`),
+// `system` (Android's Back, which MainActivity asks the page about first) and `browser` (popstate: the browser's or WebView's Back, which
+// consumed the spare entry). A native gesture plugs in as another caller of the same two methods: `peek` says whether the app owns the
+// press, so a platform asks it before taking the gesture (Android's predictive Back would ask at its start and run `back` on commit, and
+// do nothing on cancel), and `back` runs it. An iOS edge swipe would be a `system` press.
+//
+// The chain is pure over what it is given: the bindings at the bottom take the window and document they listen on.
+
+export type BackSource = 'escape' | 'system' | 'browser';
+
+export interface BackPress {
+  readonly source: BackSource;
+  /** Escape from the search box's own listener: in its input (`focusInput` false) or its results list (true). */
+  readonly search?: { readonly focusInput: boolean };
+}
+
+export interface BackHandler {
+  readonly id: string;
+  /** Higher runs first. */
+  readonly priority: number;
+  /** Whether this handler has something to close for this press. Cheap and without side effects: `peek` asks it. */
+  active(press: BackPress): boolean;
+  /** Take the press. `false` passes it on (a step that tried and found nothing to close); `'quiet'` takes it but leaves the key's
+   *  default action alone (the native dialog's own Escape, the map card's). */
+  handle(press: BackPress): boolean | 'quiet';
+}
+
+/** Which handler took a press, and whether the key's default action is left alone. */
+export interface BackTaken {
+  readonly id: string;
+  readonly quiet: boolean;
+}
+
+export interface BackChain {
+  /** Add a handler; the returned function removes it. */
+  register(h: BackHandler): () => void;
+  /** The handler that would take this press, without running anything, or null when the app has nothing to close (Android then
+   *  leaves the app). Exact for `system` and `browser` presses, whose handlers never pass a press on once active. */
+  peek(press: BackPress): BackHandler | null;
+  /** Run the press down the chain: the first active handler that takes it, or null when none did. */
+  back(press: BackPress): BackTaken | null;
+}
+
+export function createBackChain(): BackChain {
+  const handlers: BackHandler[] = [];
+  return {
+    register(h) {
+      if (handlers.some(x => x.id === h.id)) throw new Error(`back-chain: duplicate handler ${h.id}`);
+      // Stable: equal priorities keep their registration order.
+      const at = handlers.findIndex(x => x.priority < h.priority);
+      handlers.splice(at < 0 ? handlers.length : at, 0, h);
+      return () => {
+        const i = handlers.indexOf(h);
+        if (i >= 0) handlers.splice(i, 1);
+      };
+    },
+    peek(press) {
+      return handlers.find(h => h.active(press)) ?? null;
+    },
+    back(press) {
+      for (const h of [...handlers]) {
+        if (!h.active(press)) continue;
+        const r = h.handle(press);
+        if (r !== false) return { id: h.id, quiet: r === 'quiet' };
+      }
+      return null;
+    },
+  };
+}
+
+/** The page's hardware Escape. `isImeKey` (ui/focus) leaves an input method's own Escape to it. */
+export function bindEscape(doc: Pick<Document, 'addEventListener'>, chain: BackChain, isImeKey: (e: KeyboardEvent) => boolean) {
+  doc.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || isImeKey(e)) return;
+    const taken = chain.back({ source: 'escape' });
+    if (taken && !taken.quiet) e.preventDefault();
+  });
+}
+
+/** The window a system Back reaches: its history (for the spare entry), its location and its events. */
+export type BackWindow = Pick<Window, 'addEventListener'> & {
+  readonly history: Pick<History, 'state' | 'pushState' | 'replaceState'>;
+  readonly location: Pick<Location, 'href' | 'pathname' | 'search'>;
+};
+
+export interface SystemBack {
+  /** Keep the spare browser history entry while Back has something in the app to close (a new destination or overlay re-arms it). */
+  sync(): void;
+  /** Whether the spare entry is in place. */
+  readonly armed: boolean;
+}
+
+/**
+ * The browser's and Android's Back. One spare browser history entry makes a hardware or browser Back land in the app (popstate) and
+ * run the chain; it is re-armed only while the chain still has something to close, so at the true root (the free map, no history, no
+ * overlay) the spent entry is not replaced and the browser or WebView handles the next Back (leaving the page) instead of every Back
+ * being swallowed. Android's Back asks the page first (MainActivity's `tpbus:android-back`): the event is cancelled only when the chain
+ * takes it, and an uncancelled one leaves the app. Arms the entry now.
+ */
+export function installSystemBack(win: BackWindow, chain: BackChain): SystemBack {
+  /** Whether the spare entry is currently present: a system Back consumes it until a transition re-arms it. */
+  let armed = win.history.state?.tpbusBack === true;
+  const ensureArmed = () => {
+    if (armed) return;
+    try {
+      win.history.pushState({ tpbusBack: true }, '', win.location.href);
+      armed = true;
+    } catch {
+      /* file/native shells may refuse */
+    }
+  };
+  const system: BackPress = { source: 'system' };
+  const sync = () => {
+    if (chain.peek(system)) ensureArmed();
+  };
+  ensureArmed();
+  win.addEventListener('popstate', () => {
+    armed = false; // this system Back consumed the spare entry
+    const url = win.location.pathname + win.location.search; // never re-arm with a deep-link stop hash
+    try {
+      win.history.replaceState(null, '', url);
+    } catch {
+      /* ignore */
+    }
+    chain.back({ source: 'browser' });
+    // Re-arm only while Back still has an app-internal destination or overlay to consume. At the
+    // true root (free map, empty history, no overlay) the spent entry is not replaced, so the
+    // browser/WebView handles the next Back — leaving the page or exiting the app — instead of
+    // every Back being swallowed and re-armed forever. The next navigation re-arms it.
+    sync();
+  });
+  // MainActivity asks the page first; cancel only if it actually owns this Back press.
+  win.addEventListener('tpbus:android-back', event => {
+    if (!chain.peek(system)) return;
+    event.preventDefault();
+    chain.back(system);
+  });
+  return {
+    sync,
+    get armed() {
+      return armed;
+    },
+  };
+}

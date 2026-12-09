@@ -1,0 +1,463 @@
+// shell/back-chain and shell/back-handlers (step 6.3): every Back press in every state the old blocks handled. `old` below is
+// main.ts's global Escape block, the search box's Escape callback, `consumeSystemBack` and `hasSystemBackTarget` as they were before
+// the chain, transcribed step by step over the same recorded state. The chain, its handler table and its bindings (the page's Escape,
+// popstate and Android's `tpbus:android-back`) must do exactly what they did: the same calls in the same order, the same
+// preventDefault, the same cancelled Android event and the same spare history entry, in every combination of the overlays and screens.
+// The browser flows are route-keypad, back-vs-close, back-restore, stop-route-back and keyboard-journey.
+import { describe, expect, it } from 'vitest';
+import { bindEscape, createBackChain, installSystemBack, type BackChain, type BackWindow } from '../src/shell/back-chain';
+import { BACK_PRIORITY, installBackHandlers, type BackHandlerDeps } from '../src/shell/back-handlers';
+import { systemBackConsumable, type NavigationFrame } from '../src/core/navigation';
+
+type Screen = NavigationFrame['kind'];
+interface State {
+  dialog: boolean; // a native <dialog> is open (favourites, About, or the report sheet)
+  report: boolean; // the report sheet (a <dialog>: implies `dialog`)
+  cardRoute: boolean; // a stop card's route entry is pending
+  routeLoading: boolean; // a route asked for before the data was in
+  mapCard: boolean;
+  keypad: boolean; // the keys are up
+  panel: boolean; // the 幹線 picker or 更多 is open over them (implies `keypad`)
+  rideSearch: boolean;
+  menu: boolean;
+  engaged: boolean; // the full-screen search panel
+  results: boolean; // the results list is shown (dismiss closes it)
+  homeRaised: boolean;
+  mounted: Screen;
+  stack: number;
+}
+const ROOT: State = {
+  dialog: false,
+  report: false,
+  cardRoute: false,
+  routeLoading: false,
+  mapCard: false,
+  keypad: false,
+  panel: false,
+  rideSearch: false,
+  menu: false,
+  engaged: false,
+  results: false,
+  homeRaised: false,
+  mounted: 'map',
+  stack: 0,
+};
+
+/** The page's side effects, in order. `dismiss` always records (it drops the input debounce even with no list to close). */
+function world(s: State) {
+  const calls: string[] = [];
+  const keypadEscape = () => {
+    if (!s.panel) return false;
+    calls.push('keypad.closePanel');
+    return true;
+  };
+  const keypadBack = () => {
+    if (keypadEscape()) return true;
+    if (!s.keypad) return false;
+    calls.push('keypad.collapse');
+    return true;
+  };
+  const dismiss = (focusInput = false) => {
+    calls.push(`searchCtl.dismiss(${focusInput})`);
+    return s.results;
+  };
+  const deps: BackHandlerDeps = {
+    openDialog: () => (s.dialog ? { close: () => calls.push('dialog.close') } : null),
+    pendingCardRoute: () => s.cardRoute,
+    cancelCardRouteEntry: () => calls.push('cancelCardRouteEntry'),
+    routeLoading: () => s.routeLoading,
+    dismissRouteLoading: () => calls.push('routeScreen.dismissLoading'),
+    mapCard: () => ({ isOpen: () => s.mapCard, close: () => calls.push('mapCard.close') }),
+    keypad: {
+      get visible() {
+        return s.keypad;
+      },
+      get panelOpen() {
+        return s.panel;
+      },
+    },
+    keypadEscape,
+    keypadBack,
+    reportSheet: () => ({ isOpen: s.report, close: () => calls.push('reportSheet.close') }),
+    rideSearchActive: () => s.rideSearch,
+    closeRideSearch: () => calls.push('closeRideSearch'),
+    settingsMenu: {
+      get isOpen() {
+        return s.menu;
+      },
+    },
+    setMenu: (open, focusBtn) => calls.push(`setMenu(${open}, ${focusBtn})`),
+    searchCtl: {
+      get engaged() {
+        return s.engaged;
+      },
+      dismiss,
+    },
+    exitSearch: () => calls.push('exitSearch'),
+    homeRaised: () => s.homeRaised,
+    home: { settle: stop => calls.push(`home.settle(${stop})`) },
+    router: {
+      get mounted() {
+        return s.mounted;
+      },
+      nav: {
+        stack: {
+          get length() {
+            return s.stack;
+          },
+        },
+      },
+    },
+    goBack: () => calls.push('goBack'),
+  };
+  return { calls, deps, keypadEscape, keypadBack, dismiss };
+}
+
+/** The blocks the chain replaced, transcribed from main.ts with the page's objects read from `s`. */
+const old = {
+  /** The page's keydown listener. Returns whether it called preventDefault. */
+  pageEscape(s: State, w: ReturnType<typeof world>): boolean {
+    if (s.dialog) return false; // native <dialog> (favorites, about) handles its own Escape
+    if (s.cardRoute) {
+      w.deps.cancelCardRouteEntry();
+      return true;
+    }
+    if (s.routeLoading) {
+      w.deps.dismissRouteLoading();
+      return true;
+    }
+    if (s.mapCard) {
+      w.deps.mapCard()!.close();
+      return false;
+    }
+    if (w.keypadEscape()) return true;
+    if (s.rideSearch) {
+      w.deps.closeRideSearch();
+      return true;
+    }
+    if (s.engaged) {
+      w.deps.exitSearch();
+      return true;
+    }
+    if (w.dismiss()) return true;
+    if (s.mounted === 'search' || s.mounted === 'route' || s.mounted === 'stop') {
+      w.deps.goBack();
+      return true;
+    }
+    return false;
+  },
+  /** SearchController's `escape` dep (its own listener already called preventDefault and stopPropagation). */
+  searchEscape(s: State, w: ReturnType<typeof world>, focusInput: boolean) {
+    if (w.keypadEscape()) return;
+    if (s.rideSearch) return w.deps.closeRideSearch();
+    if (s.engaged) return w.deps.exitSearch();
+    if (w.dismiss(focusInput)) return;
+    if (s.mounted === 'search' || s.mounted === 'route' || s.mounted === 'stop') w.deps.goBack();
+  },
+  hasSystemBackTarget(s: State): boolean {
+    if (s.homeRaised) return true;
+    return systemBackConsumable({
+      screen: s.mounted,
+      stackDepth: s.stack,
+      dialog: s.dialog,
+      menu: s.menu,
+      searchOverlay: s.engaged || s.rideSearch,
+      keypad: s.keypad,
+    });
+  },
+  consumeSystemBack(s: State, w: ReturnType<typeof world>) {
+    const openDialog = w.deps.openDialog();
+    if (!openDialog && w.keypadBack()) return;
+    if (s.report) w.deps.reportSheet()!.close();
+    else if (s.rideSearch) w.deps.closeRideSearch();
+    else if (openDialog) openDialog.close();
+    else if (s.menu) w.deps.setMenu(false, true);
+    else if (s.engaged) w.deps.exitSearch();
+    else if (s.homeRaised) w.deps.home.settle(1);
+    else w.deps.goBack();
+  },
+};
+
+/** A window and document that record their listeners, history and dispatched events. */
+function fakeWindow(state: unknown = null) {
+  const listeners = new Map<string, ((e: never) => void)[]>();
+  const history = {
+    state,
+    pushes: 0,
+    replaced: [] as string[],
+    refuse: false,
+    pushState(st: unknown) {
+      if (this.refuse) throw new Error('refused');
+      this.state = st;
+      this.pushes++;
+    },
+    replaceState(st: unknown, _t: string, url: string) {
+      this.state = st;
+      this.replaced.push(url);
+    },
+  };
+  const win = {
+    history,
+    location: { href: 'https://app.test/?a=1#stop=x', pathname: '/', search: '?a=1' },
+    addEventListener: (type: string, fn: (e: never) => void) => listeners.set(type, [...(listeners.get(type) ?? []), fn]),
+  };
+  const fire = (type: string, extra: object = {}) => {
+    let prevented = false;
+    const e = { ...extra, preventDefault: () => (prevented = true) };
+    for (const fn of listeners.get(type) ?? []) fn(e as never);
+    return prevented;
+  };
+  return { win: win as unknown as BackWindow, history, fire };
+}
+
+/** The chain as main.ts builds it, over state `s`: the handler table, the page's Escape and system Back. */
+function app(s: State, historyState: unknown = { tpbusBack: true }) {
+  const w = world(s);
+  const chain = createBackChain();
+  installBackHandlers(chain, w.deps);
+  const page = fakeWindow(historyState);
+  bindEscape(page.win as unknown as Document, chain, e => e.isComposing === true);
+  const system = installSystemBack(page.win, chain);
+  return { w, chain, page, system };
+}
+
+const SCREENS: Screen[] = ['map', 'search', 'stop', 'route'];
+const FLAGS = [
+  'dialog',
+  'report',
+  'cardRoute',
+  'routeLoading',
+  'mapCard',
+  'keypad',
+  'panel',
+  'rideSearch',
+  'menu',
+  'engaged',
+  'results',
+  'homeRaised',
+] as const;
+/** Every combination of the overlays on every screen, with and without history (the report sheet is a dialog; 幹線 sits on the keys). */
+function* allStates(): Generator<State> {
+  for (let bits = 0; bits < 1 << FLAGS.length; bits++) {
+    const s = { ...ROOT };
+    FLAGS.forEach((f, i) => (s[f] = !!(bits & (1 << i))));
+    if (s.report && !s.dialog) continue;
+    if (s.panel && !s.keypad) continue;
+    for (const mounted of SCREENS) for (const stack of [0, 2]) yield { ...s, mounted, stack };
+  }
+}
+const label = (s: State) => `${s.mounted}/${s.stack} ${FLAGS.filter(f => s[f]).join('+') || 'nothing open'}`;
+
+describe('the Back chain matches the old Escape and system-Back blocks in every state', () => {
+  it('the page Escape: the same calls and preventDefault', () => {
+    let n = 0;
+    for (const s of allStates()) {
+      const was = world(s);
+      const wasPrevented = old.pageEscape(s, was);
+      const now = app(s);
+      const prevented = now.page.fire('keydown', { key: 'Escape' });
+      expect([now.w.calls, prevented], label(s)).toEqual([was.calls, wasPrevented]);
+      n++;
+    }
+    expect(n).toBeGreaterThan(10_000);
+  });
+  it("the search box's Escape, in the input and in the results", () => {
+    for (const s of allStates())
+      for (const focusInput of [false, true]) {
+        const was = world(s);
+        old.searchEscape(s, was, focusInput);
+        const now = app(s);
+        now.chain.back({ source: 'escape', search: { focusInput } });
+        expect(now.w.calls, `${label(s)} focusInput=${focusInput}`).toEqual(was.calls);
+      }
+  });
+  it("Android's Back: cancelled exactly when the page owned it, with the same calls", () => {
+    for (const s of allStates()) {
+      const was = world(s);
+      const owned = old.hasSystemBackTarget(s);
+      if (owned) old.consumeSystemBack(s, was);
+      const now = app(s);
+      const cancelled = now.page.fire('tpbus:android-back');
+      expect([now.w.calls, cancelled], label(s)).toEqual([was.calls, owned]);
+    }
+  });
+  it("the browser's Back (popstate): the same calls, the hash dropped, the entry re-armed only while Back has a target", () => {
+    for (const s of allStates()) {
+      const was = world(s);
+      old.consumeSystemBack(s, was);
+      const now = app(s);
+      const pushes = now.page.history.pushes;
+      now.page.fire('popstate');
+      expect(now.w.calls, label(s)).toEqual(was.calls);
+      expect(now.page.history.replaced, label(s)).toEqual(['/?a=1']);
+      // The re-arm reads the state after the press; the recorded state does not change, so it is the old target check.
+      expect([now.page.history.pushes - pushes, now.system.armed], label(s)).toEqual(old.hasSystemBackTarget(s) ? [1, true] : [0, false]);
+    }
+  });
+  it('syncBrowserBackArmed (a transition) re-arms a spent entry only while Back has a target', () => {
+    for (const target of allStates()) {
+      const s = { ...ROOT };
+      const now = app(s, null);
+      expect(now.page.history.pushes).toBe(1); // installing arms it
+      now.page.fire('popstate'); // at the root: spent, not re-armed
+      expect([now.page.history.pushes, now.system.armed]).toEqual([1, false]);
+      Object.assign(s, target);
+      now.system.sync();
+      expect([now.page.history.pushes, now.system.armed], label(s)).toEqual(old.hasSystemBackTarget(s) ? [2, true] : [1, false]);
+      now.system.sync(); // armed: never a second entry
+      expect(now.page.history.pushes, label(s)).toBe(old.hasSystemBackTarget(s) ? 2 : 1);
+    }
+  });
+});
+
+/** The readable table: one row per step of the old blocks, with the press that reaches it and what it does. */
+type Press = 'escape' | 'search-input' | 'search-results' | 'android' | 'browser';
+const ROWS: [string, Partial<State>, Press, string[], { prevented?: boolean; cancelled?: boolean }?][] = [
+  // the page's Escape
+  ['a dialog handles its own Escape', { dialog: true, panel: true, keypad: true, mounted: 'stop' }, 'escape', [], { prevented: false }],
+  ['Escape cancels a card → route entry first', { cardRoute: true, mapCard: true, mounted: 'stop' }, 'escape', ['cancelCardRouteEntry']],
+  ["Escape dismisses a route's loading", { routeLoading: true, engaged: true }, 'escape', ['routeScreen.dismissLoading']],
+  [
+    'Escape closes the map card, leaving the key alone',
+    { mapCard: true, panel: true, keypad: true },
+    'escape',
+    ['mapCard.close'],
+    { prevented: false },
+  ],
+  ['Escape closes 幹線/更多 over the keys', { panel: true, keypad: true, engaged: true }, 'escape', ['keypad.closePanel']],
+  ['Escape never puts the keys away', { keypad: true, engaged: true }, 'escape', ['exitSearch']],
+  ['Escape closes search while riding', { rideSearch: true, engaged: true, mounted: 'route' }, 'escape', ['closeRideSearch']],
+  ['Escape leaves the full-screen search panel', { engaged: true, mounted: 'search', stack: 1 }, 'escape', ['exitSearch']],
+  ['Escape closes the results dropdown', { results: true, mounted: 'stop' }, 'escape', ['searchCtl.dismiss(false)']],
+  ['Escape on a stop goes back', { mounted: 'stop', stack: 1 }, 'escape', ['searchCtl.dismiss(false)', 'goBack']],
+  ['Escape on a route goes back', { mounted: 'route' }, 'escape', ['searchCtl.dismiss(false)', 'goBack']],
+  ['Escape on the search destination goes back', { mounted: 'search' }, 'escape', ['searchCtl.dismiss(false)', 'goBack']],
+  [
+    'Escape on the free map does nothing, even with history',
+    { mounted: 'map', stack: 2 },
+    'escape',
+    ['searchCtl.dismiss(false)'],
+    { prevented: false },
+  ],
+  [
+    'Escape ignores a raised home sheet and the menu',
+    { homeRaised: true, menu: true },
+    'escape',
+    ['searchCtl.dismiss(false)'],
+    { prevented: false },
+  ],
+  // the search box's Escape
+  ['in the box: 幹線/更多 first', { panel: true, keypad: true, cardRoute: true }, 'search-input', ['keypad.closePanel']],
+  [
+    'in the box: skips the page-only steps',
+    { cardRoute: true, routeLoading: true, mapCard: true, dialog: true, engaged: true },
+    'search-input',
+    ['exitSearch'],
+  ],
+  ['in the results: dismiss refocuses the box', { results: true }, 'search-results', ['searchCtl.dismiss(true)']],
+  ['in the box on a route with nothing open: back', { mounted: 'route', stack: 1 }, 'search-input', ['searchCtl.dismiss(false)', 'goBack']],
+  // Android's Back
+  ['Android: 幹線/更多 first', { panel: true, keypad: true, engaged: true }, 'android', ['keypad.closePanel'], { cancelled: true }],
+  ['Android: then the keys go away', { keypad: true, engaged: true }, 'android', ['keypad.collapse'], { cancelled: true }],
+  [
+    'Android: a dialog over the keys closes the report sheet',
+    { dialog: true, report: true, keypad: true },
+    'android',
+    ['reportSheet.close'],
+    { cancelled: true },
+  ],
+  [
+    'Android: ride search closes before a dialog',
+    { dialog: true, rideSearch: true, mounted: 'route' },
+    'android',
+    ['closeRideSearch'],
+    { cancelled: true },
+  ],
+  ['Android: a dialog', { dialog: true, menu: true }, 'android', ['dialog.close'], { cancelled: true }],
+  ['Android: the ⋯ menu', { menu: true, engaged: true }, 'android', ['setMenu(false, true)'], { cancelled: true }],
+  ['Android: the full-screen search panel', { engaged: true, homeRaised: true }, 'android', ['exitSearch'], { cancelled: true }],
+  ['Android: a raised home sheet goes to peek', { homeRaised: true }, 'android', ['home.settle(1)'], { cancelled: true }],
+  ['Android: a stop goes back', { mounted: 'stop' }, 'android', ['goBack'], { cancelled: true }],
+  ['Android: the free map with history goes back', { stack: 2 }, 'android', ['goBack'], { cancelled: true }],
+  ['Android: the root leaves the app', {}, 'android', [], { cancelled: false }],
+  [
+    'Android: ignores a card entry, a loading route, the map card and the dropdown',
+    { cardRoute: true, routeLoading: true, mapCard: true, results: true },
+    'android',
+    [],
+    { cancelled: false },
+  ],
+  // the browser's Back
+  ['browser: the root still runs goBack', {}, 'browser', ['goBack']],
+  ['browser: a raised home sheet goes to peek', { homeRaised: true }, 'browser', ['home.settle(1)']],
+];
+
+describe('the Back table', () => {
+  it.each(ROWS)('%s', (_name, partial, press, calls, expected = {}) => {
+    const s = { ...ROOT, ...partial };
+    const now = app(s);
+    let prevented: boolean | undefined;
+    if (press === 'escape') prevented = now.page.fire('keydown', { key: 'Escape' });
+    else if (press === 'search-input' || press === 'search-results')
+      now.chain.back({ source: 'escape', search: { focusInput: press === 'search-results' } });
+    else if (press === 'android') prevented = now.page.fire('tpbus:android-back');
+    else now.page.fire('popstate');
+    expect(now.w.calls).toEqual(calls);
+    if (expected.prevented !== undefined) expect(prevented).toBe(expected.prevented);
+    if (expected.cancelled !== undefined) expect(prevented).toBe(expected.cancelled);
+    if (press === 'escape' && expected.prevented === undefined) expect(prevented).toBe(true);
+  });
+});
+
+describe('the chain', () => {
+  const handler = (id: string, priority: number, take: boolean | 'quiet' = true, log: string[] = []) => ({
+    id,
+    priority,
+    active: () => true,
+    handle: () => (log.push(id), take),
+  });
+  it('runs the highest priority first, equal priorities in registration order, and passes on a declined press', () => {
+    const log: string[] = [];
+    const chain: BackChain = createBackChain();
+    chain.register(handler('low', 1, true, log));
+    chain.register(handler('b', 5, false, log));
+    chain.register(handler('a', 5, false, log));
+    chain.register(handler('high', 9, false, log));
+    expect(chain.back({ source: 'system' })).toEqual({ id: 'low', quiet: false });
+    expect(log).toEqual(['high', 'b', 'a', 'low']);
+    expect(chain.peek({ source: 'system' })?.id).toBe('high');
+  });
+  it('unregisters, refuses a duplicate id and reports a quiet take', () => {
+    const chain = createBackChain();
+    const off = chain.register(handler('x', 1, 'quiet'));
+    expect(() => chain.register(handler('x', 2))).toThrow(/duplicate/);
+    expect(chain.back({ source: 'escape' })).toEqual({ id: 'x', quiet: true });
+    off();
+    expect(chain.back({ source: 'escape' })).toBeNull();
+    expect(chain.peek({ source: 'escape' })).toBeNull();
+  });
+  it('the table is in the documented order', () => {
+    const chain = createBackChain();
+    installBackHandlers(chain, world({ ...ROOT, mounted: 'stop' }).deps);
+    const order = Object.values(BACK_PRIORITY);
+    expect([...order].sort((a, b) => b - a)).toEqual(order);
+  });
+});
+
+describe('the bindings', () => {
+  it('leave an input method’s Escape and other keys alone', () => {
+    const now = app({ ...ROOT, mounted: 'stop' });
+    expect(now.page.fire('keydown', { key: 'Escape', isComposing: true })).toBe(false);
+    expect(now.page.fire('keydown', { key: 'Enter' })).toBe(false);
+    expect(now.w.calls).toEqual([]);
+  });
+  it('arm the spare entry on install unless the page already has it, and survive a shell that refuses it', () => {
+    expect(app(ROOT, { tpbusBack: true }).page.history.pushes).toBe(0);
+    const fresh = app(ROOT, null);
+    expect([fresh.page.history.pushes, fresh.system.armed]).toEqual([1, true]);
+    const refusing = fakeWindow(null);
+    refusing.history.refuse = true;
+    const system = installSystemBack(refusing.win, createBackChain());
+    expect(system.armed).toBe(false);
+  });
+});

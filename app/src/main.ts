@@ -109,6 +109,8 @@ import { createDiagnostics, installDiagnostics, journeyDiag } from './app/diagno
 import { journeyCandidates } from './core/journey-candidates';
 import { glDiagnosticReads } from './app/gl-diagnostics';
 import { SearchScreenController } from './features/search/screen';
+import { bindEscape, createBackChain, installSystemBack } from './shell/back-chain';
+import { installBackHandlers } from './shell/back-handlers';
 import { buildRouteKeyCatalog, type RouteKeyCatalog } from './core/route-keys';
 import { buildRouteDetail, type RouteDetail } from './core/route-detail';
 import { haptic } from './ui/haptics';
@@ -176,7 +178,6 @@ import {
   firstAvailableDirection,
   routeFocusIntent,
   searchOverlayForBack,
-  systemBackConsumable,
   type CameraSnapshot,
   type Detent,
   type MapFrame,
@@ -2433,46 +2434,38 @@ const sheetInput = bindSheet($('sheet'), ctl, $('cards'), {
     routeList.stopMarkerScroll();
   },
 });
-document.addEventListener('keydown', e => {
-  if (e.key !== 'Escape' || isImeKey(e)) return;
-  if (document.querySelector('dialog[open]')) return; // native <dialog> (favorites, about) handles its own Escape
-  if (pendingCardRoute) {
-    e.preventDefault();
-    cancelCardRouteEntry();
-    return;
-  }
-  if (routeScreen.pendingEntry) {
-    e.preventDefault();
-    routeScreen.dismissLoading();
-    return;
-  }
-  if (mapCard?.isOpen()) {
-    mapCard.close();
-    return;
-  } // priority: dialog (its own handler) > map card > overlays/destinations
-  if (keypadEscape()) {
-    e.preventDefault();
-    return;
-  }
-  if (rideSearchActive()) {
-    e.preventDefault();
-    closeRideSearch();
-    return;
-  }
-  if (searchCtl.engaged) {
-    e.preventDefault();
-    exitSearch();
-    return;
-  }
-  if (searchCtl.dismiss()) {
-    e.preventDefault();
-    return;
-  }
-  if (router.mounted === 'search' || router.mounted === 'route' || router.mounted === 'stop') {
-    e.preventDefault();
-    goBack();
-  }
+// ---- Back: shell/back-chain (step 6.3) is the one way into Back: the page's Escape here, the search box's Escape, and system Back (the
+// browser's spare history entry and Android's, installed after boot below). shell/back-handlers is what each press closes, in order.
+const backChain = createBackChain();
+installBackHandlers(backChain, {
+  openDialog: () => document.querySelector<HTMLDialogElement>('dialog[open]'),
+  pendingCardRoute: () => !!pendingCardRoute,
+  cancelCardRouteEntry,
+  routeLoading: () => !!routeScreen.pendingEntry,
+  dismissRouteLoading: () => routeScreen.dismissLoading(),
+  mapCard: () => mapCard,
+  get keypad() {
+    return keypad;
+  },
+  keypadEscape,
+  keypadBack,
+  reportSheet: () => reportSheet,
+  rideSearchActive,
+  closeRideSearch: () => closeRideSearch(),
+  get settingsMenu() {
+    return settingsMenu;
+  },
+  setMenu,
+  get searchCtl() {
+    return searchCtl;
+  },
+  exitSearch,
+  homeRaised,
+  home,
+  router,
+  goBack,
 });
+bindEscape(document, backChain, isImeKey);
 
 // ---- search: features/search (step 6.3) holds the search box, its results, the bus route keypad and their wiring; the search
 // destination's mount (applySearchFrame) stays here with the map's state.
@@ -2507,13 +2500,7 @@ const searchScreen = new SearchScreenController({
   follow,
   rideSearchActive,
   closeRideSearch,
-  searchEscape: focusInput => {
-    if (keypadEscape()) return;
-    if (rideSearchActive()) return closeRideSearch();
-    if (searchCtl.engaged) return exitSearch();
-    if (searchCtl.dismiss(focusInput)) return;
-    if (router.mounted === 'search' || router.mounted === 'route' || router.mounted === 'stop') goBack();
-  },
+  searchEscape: focusInput => void backChain.back({ source: 'escape', search: { focusInput } }),
   router,
   goBack,
   flushPendingClose,
@@ -4184,77 +4171,16 @@ boot()
     console.error(`[tpbus] boot failed: ${String(e)}\n${e?.stack ?? ''}`);
   });
 
-// ---- system Back: the spare browser history entry and the Back chain
-/** One spare browser entry makes hardware/browser Back land in the app and use the same transition as ‹/Esc. */
-let browserBackArmed = history.state?.tpbusBack === true;
-/** Whether the spare entry is currently present: a system Back consumes it until a transition re-arms it. */
-function ensureBrowserBackArmed() {
-  if (browserBackArmed) return;
-  try {
-    history.pushState({ tpbusBack: true }, '', location.href);
-    browserBackArmed = true;
-  } catch {
-    /* file/native shells may refuse */
-  }
-}
-function hasSystemBackTarget(): boolean {
-  if (homeRaised()) return true;
-  return systemBackConsumable({
-    screen: router.mounted,
-    stackDepth: router.nav.stack.length,
-    dialog: !!document.querySelector('dialog[open]'),
-    menu: settingsMenu.isOpen,
-    searchOverlay: searchCtl.engaged || rideSearchActive(), // the full-screen panel is up even with no results (an empty query)
-    keypad: keypad.visible,
-  });
-}
+// ---- system Back: the spare browser history entry and Android's Back, into the Back chain (shell/back-chain)
+const systemBack = installSystemBack(window, backChain);
 /** Keep a spare browser history entry while Back can dismiss an overlay or destination. */
 function syncBrowserBackArmed() {
-  if (hasSystemBackTarget()) ensureBrowserBackArmed();
-}
-/** Dismiss the top overlay first, then reverse one destination through the shared Back transition. */
-function consumeSystemBack() {
-  const openDialog = document.querySelector('dialog[open]');
-  if (!openDialog && keypadBack()) return; // picker, then the keypad itself, before the search under it
-  if (reportSheet?.isOpen) reportSheet.close();
-  else if (rideSearchActive()) closeRideSearch();
-  else if (openDialog) (openDialog as HTMLDialogElement).close();
-  else if (settingsMenu.isOpen) setMenu(false, true);
-  else if (searchCtl.engaged)
-    exitSearch(); // Back leaves the full-screen panel, as ‹ does
-  else if (homeRaised())
-    home.settle(1); // Back lowers the zero-state sheet to peek before it leaves the app
-  else goBack();
+  systemBack.sync();
 }
 /** The zero-state sheet is above peek on the free map: Back lowers it first. */
 function homeRaised() {
   return home.isShown && home.detent !== 1 && router.mounted === 'map';
 }
-function armBrowserBack() {
-  ensureBrowserBackArmed();
-  addEventListener('popstate', () => {
-    browserBackArmed = false; // this system Back consumed the spare entry
-    const url = location.pathname + location.search; // never re-arm with a deep-link stop hash
-    try {
-      history.replaceState(null, '', url);
-    } catch {
-      /* ignore */
-    }
-    consumeSystemBack();
-    // Re-arm only while Back still has an app-internal destination or overlay to consume. At the
-    // true root (free map, empty history, no overlay) the spent entry is not replaced, so the
-    // browser/WebView handles the next Back — leaving the page or exiting the app — instead of
-    // every Back being swallowed and re-armed forever. The next navigation re-arms it.
-    syncBrowserBackArmed();
-  });
-}
-armBrowserBack();
-// MainActivity asks the page first; cancel only if it actually owns this Back press.
-addEventListener('tpbus:android-back', event => {
-  if (!hasSystemBackTarget()) return;
-  event.preventDefault();
-  consumeSystemBack();
-});
 // ---- ride reminder bridge (the journey bar)
 const rideFixture = fixtureRideReminder();
 // `?replay=…&ridesim` (dev builds): the session's device track rides the simulated reminder.
