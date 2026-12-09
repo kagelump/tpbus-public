@@ -41,7 +41,8 @@ The get-off alert (journey mode, internal names only) is available in the iOS an
 
 ```
 src/
-  main.ts          app wiring and screen state (large; new logic belongs in core/ or ui/ modules)
+  main.ts          the environment choice (?fixture, ?replay=/?record, the OTA runtime, perf and native regression builds); calls
+                   app/bootstrap.ts
   config.ts        deployment origins, OTA switch (from vite.config.ts) and public key
   core/            pure logic, no DOM/map/network; most unit tests target this
     navigation.ts    route/stop/search history frames, Back vs Close
@@ -58,7 +59,8 @@ src/
     settings/        the ⋯ menu's dialogs: Experiments, Map colours, About and the update-channel taps
     stop/            the stop screen: the session (place, side, arrivals watch, ↻ state; shared with the L3 kernel), the sheet's tabs
                      and cards, opening, a side, close, and Back's restore (step 6.1)
-  app/             the composition root's modules (main.ts imports them); kernel.ts is the L3 kernel: the app headless over sim/ for
+  app/             the composition root: bootstrap.ts is the root (app wiring and screen state, large; new logic belongs in core/,
+                   ui/ or features/ modules) and its modules; only main.ts imports them. kernel.ts is the L3 kernel: the app headless over sim/ for
                    vitest journeys (data core in process, services, the fleet over fake GPS, router, the stop's and route's sessions)
                    on the ?fixture files or a recorded session, tests/kernel-*.test.ts
   shell/           router.ts (navigation state and the screens' mounts), layout.ts (sheet geometry), events.ts (map and sheet

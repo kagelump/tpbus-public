@@ -13,8 +13,8 @@ Instructions for coding agents (and a fast orientation for people) working in th
 | `app/src/core/prediction/` | The prediction contract: what the app may ask of a predictor (`contract.ts`), its types, product policy, the shared fleet view and next-bus pick, and the public reference predictor (`reference/`), which this repo builds with (`@tpbus/predictor`, `src/app/predictor.ts`). The production predictor is not in this repo | TS |
 | `app/src/data/` | Feeds, parsing, caching, polling (static index is built in a Web Worker) | TS |
 | `app/src/ui/` | DOM and map rendering. Renderers are pure `state → HTML` where possible | TS |
-| `app/src/backends/gl-js/` | The MapLibre GL JS map: its drawing (`GlScene`), fed by `GlSceneFeed` (the scene `GlJsRenderer` hands `MapLibreDriver`, the driver it drives). Only `app/platform.ts` builds it; `main.ts` and `ui/` name its types only | TS |
-| `app/src/main.ts` | App wiring and screen state. Large (~5k lines): add new logic in `core/` or `ui/` modules and call it from here | TS |
+| `app/src/backends/gl-js/` | The MapLibre GL JS map: its drawing (`GlScene`), fed by `GlSceneFeed` (the scene `GlJsRenderer` hands `MapLibreDriver`, the driver it drives). Only `app/platform.ts` builds it; `app/bootstrap.ts` and `ui/` name its types only | TS |
+| `app/src/main.ts`, `app/src/app/bootstrap.ts` | `main.ts` is the environment choice (`?fixture`, `?replay=`, the OTA runtime, perf and native regression builds) and calls `bootstrap`, the app root: app wiring and screen state. Large (~4k lines): add new logic in `core/`, `ui/` or `features/` modules and call it from there | TS |
 | `app/scripts/` | OSM-derived data builds (`build-*`; their raw inputs are not in this repo), release, perf harness | Node |
 | `app/public/geo/`, `app/public/seed-static.json.gz` | **Generated** data bundles shipped with the app. Rebuild with the scripts; never hand-edit | JSON |
 | `app/e2e/` | Headless-Chromium browser flows (postsubmit) | Node + playwright-core |
@@ -39,7 +39,7 @@ npm run dev                # http://localhost:5180 ; add ?fixture for offline si
 npx vitest run tests/route-map.test.ts   # one test file
 npm run e2e                # browser flows (needs Chromium; $CHROME overrides the binary; on a Mac with no Playwright download, the installed Chrome)
 npm run native-e2e         # the installed app on an iOS Simulator and Android emulator (Maestro; app/native-e2e/README.md)
-npm run coverage           # unit-test coverage (coverage/); then `npm run e2e:coverage -- <flows>` adds browser-flow lines, main.ts by section
+npm run coverage           # unit-test coverage (coverage/); then `npm run e2e:coverage -- <flows>` adds browser-flow lines, the app root (`app/bootstrap.ts`) by section
 ```
 
 Presubmit is the gate: run it and make it pass before committing. If you cannot run part of it, say so in your summary instead of claiming it passed. Its native steps (Swift, Android JVM tests) skip themselves on a machine without Xcode or an Android SDK + JDK 21; say so when they were skipped for a change to native code. To check browser flows before merging, run `npm run postsubmit -- --flows=<names>` locally (names from `app/e2e/run.mjs`, whose comments say what each covers).

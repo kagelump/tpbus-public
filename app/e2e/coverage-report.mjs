@@ -12,6 +12,8 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const rawDir = path.resolve(process.argv[2] ?? path.join(root, 'e2e/out/coverage/raw'));
 const outDir = path.resolve(process.argv[3] ?? path.join(root, 'e2e/out/coverage'));
 const unitPath = path.join(root, 'coverage/coverage-final.json');
+/** The app root (main.ts's body until step 6.4): its named functions and sections are reported. */
+const ROOT = 'src/app/bootstrap.ts';
 
 const files = fs.existsSync(rawDir) ? fs.readdirSync(rawDir).filter(f => f.endsWith('.json')) : [];
 if (!files.length) {
@@ -40,7 +42,7 @@ for (const f of files) {
     for (const l of r.seen) S.add(l);
     ran.set(mod, R);
     seen.set(mod, S);
-    if (mod !== 'src/main.ts') continue;
+    if (mod !== ROOT) continue;
     const starts = [0];
     for (let i = 0; i < source.length; i++) if (source.charCodeAt(i) === 10) starts.push(i + 1);
     for (const fn of e.functions) {
@@ -106,10 +108,11 @@ for (const D of dirs.values()) for (const k of ['n', 'nu', 'ne', 'nb']) total[k]
 const dirLines = [`area\t${head}`, ...[...dirs.values(), total].map(D => [D.mod, ...cells(D)].join('\t'))];
 fs.writeFileSync(path.join(outDir, 'dirs.tsv'), dirLines.join('\n') + '\n');
 
-// main.ts by section, with the named functions no flow ran and the longest unrun line ranges.
-const mainSrc = fs.readFileSync(path.join(root, 'src/main.ts'), 'utf8').split('\n');
-const main = per.get('src/main.ts'),
-  mainRan = ran.get('src/main.ts') ?? new Set();
+// The app root (src/app/bootstrap.ts, main.ts's body until step 6.4) by section, with the named functions no flow ran and the longest
+// unrun line ranges.
+const mainSrc = fs.readFileSync(path.join(root, ROOT), 'utf8').split('\n');
+const main = per.get(ROOT),
+  mainRan = ran.get(ROOT) ?? new Set();
 const fnList = [...fns].map(([k, v]) => ({ line: +k.split('\t')[0], name: k.split('\t')[1], flows: v.flows }));
 const secLines = ['section\tlines\texec\te2e%\tfns run\tflows'],
   gaps = [];
@@ -159,6 +162,6 @@ console.log(
   `\ne2e coverage: ${files.length} page recordings from ${flows.size} flows${unit ? ', unioned with coverage/coverage-final.json' : ' (run `npm run coverage` first to add unit-test coverage)'}`,
 );
 console.log(table(dirLines));
-console.log(`\nmain.ts by section\n${table(secLines)}`);
+console.log(`\n${ROOT} by section\n${table(secLines)}`);
 console.log(`\nFull tables: ${path.relative(process.cwd(), outDir)}/ (files.tsv, main-sections.tsv, main-gaps.txt)`);
 console.log('Not visible: the data worker (data/worker.ts and the code it runs) and the native renderer paths (the flows run GL JS).');

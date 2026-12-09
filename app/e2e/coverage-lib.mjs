@@ -49,11 +49,12 @@ export function modulePath(url) {
   }
 }
 
-/** main.ts sections from its `// ---- name` markers (the units the refactor moves out one at a time). */
+/** The app root's sections (src/app/bootstrap.ts, main.ts's body until step 6.4) from its `// ---- name` markers, at the top level or
+ *  one indent in (the units the refactor moves out one at a time). */
 export function sections(lines) {
   const out = [{ start: 1, name: 'imports and top-level state' }];
   lines.forEach((l, i) => {
-    const m = l.match(/^\/\/ ---- (.*)/);
+    const m = l.match(/^ {0,2}\/\/ ---- (.*)/);
     if (m) out.push({ start: i + 1, name: m[1].split(/[:(.]/)[0].trim().slice(0, 48) });
   });
   return out.map((s, i) => ({ ...s, end: (out[i + 1]?.start ?? lines.length + 1) - 1 }));

@@ -23,13 +23,13 @@ export const NATIVE_DIR = join(APP, 'research', 'native-map-bound');
 export const NATIVE_APP_NAME = 'NativeMapBound';
 export const NATIVE_BUNDLE_ID = 'org.hinoka.tpbus.nativemapbound';
 
-/** The perf build's home camera, read from src/main.ts (FIXTURE_VIEW), so the two apps cannot drift apart. */
+/** The perf build's home camera, read from src/app/bootstrap.ts (FIXTURE_VIEW), so the two apps cannot drift apart. */
 export function fixtureView(mainTs) {
   const m =
     /const FIXTURE_VIEW: Camera = \{\s*center: \[([-\d.]+),\s*([-\d.]+)\],\s*zoom: ([\d.]+),\s*pitch: ([\d.]+),\s*bearing: ([-\d.]+)\s*\}/.exec(
       mainTs,
     );
-  if (!m) throw Error('FIXTURE_VIEW not found in src/main.ts: update fixtureView in scripts/perf/native-bound.mjs');
+  if (!m) throw Error('FIXTURE_VIEW not found in src/app/bootstrap.ts: update fixtureView in scripts/perf/native-bound.mjs');
   const [lon, lat, zoom, pitch, bearing] = m.slice(1).map(Number);
   return { center: [lon, lat], zoom, pitch, bearing };
 }
@@ -98,7 +98,7 @@ export function nativeTimeline(scenarios, home) {
   }));
 }
 
-/** The synthetic fleet of perf scenario builds (src/main.ts perfFleetFor and its BUS_FEEDS.tpe): 40 lines, 3 buses each, default plan. */
+/** The synthetic fleet of perf scenario builds (src/app/bootstrap.ts perfFleetFor and its BUS_FEEDS.tpe): 40 lines, 3 buses each, default plan. */
 export const FLEET = { lines: 40, perLine: 3, cruise: 9, dwellMs: 15_000 };
 /** How often the native app hands the overlay a new tracks message (as JS would, a few times a minute), and how far ahead each reaches. */
 export const FEED_EVERY_MS = 15_000,
@@ -202,7 +202,7 @@ export function addProbeStops(style, locations) {
 
 /** Writes Generated/{style,run,buses}.json for a build of the native app. */
 export async function prepareNativeBound({ scenarios = 'mapbound', buildId = 'manual', rendererProbe = false } = {}) {
-  const home = fixtureView(await readFile(join(APP, 'src', 'main.ts'), 'utf8'));
+  const home = fixtureView(await readFile(join(APP, 'src', 'app', 'bootstrap.ts'), 'utf8'));
   const style = nativeStyle(JSON.parse(await readFile(join(APP, 'public', 'style-liberty.json'), 'utf8')));
   const list = scenariosFor(scenarios);
   const phases = nativeTimeline(list, home);
