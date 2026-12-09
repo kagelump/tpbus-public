@@ -314,7 +314,8 @@ export class ReportSheet {
       const replacement = Array.from(this.doc.querySelectorAll<HTMLElement>('[data-report-entry]')).find(
         el => el.dataset.reportEntry === opener.dataset.reportEntry && !el.closest('[hidden]') && el.getClientRects().length,
       );
-      if (opener.isConnected && !opener.closest('[hidden]')) opener.focus({ preventScroll: true });
+      // A link can be hidden by layout too (the stop sheet's in peek), not only by [hidden].
+      if (opener.isConnected && !opener.closest('[hidden]') && opener.getClientRects().length) opener.focus({ preventScroll: true });
       else if (replacement) replacement.focus({ preventScroll: true });
       else this.deps.focusMenu?.();
     }

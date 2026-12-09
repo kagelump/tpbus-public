@@ -27,7 +27,7 @@ it('a report from the ⋯ menu describes the screen it was opened over; a link i
   expect(reportScreen('settings', 'stop')).toBe('stop');
   expect(reportScreen('settings', 'map')).toBeNull();
   expect(reportScreen('settings', 'search')).toBeNull();
-  for (const mounted of ['map', 'search', 'stop', 'route']) {
+  for (const mounted of ['map', 'search', 'stop', 'route'] as const) {
     expect(reportScreen('route', mounted)).toBe('route');
     expect(reportScreen('stop', mounted)).toBe('stop');
   }
