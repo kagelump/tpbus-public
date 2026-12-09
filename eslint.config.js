@@ -482,7 +482,7 @@ export default tseslint.config(
   }),
   // main.ts subscribes to shell/events' channels: the map host's and the sheet controller's hook slots are bound once (step 1.8), and an
   // assignment would silently take a slot from its channel.
-  appSrcBlock(['app/src/main.ts'], {
+  appSrcBlock(['app/src/app/bootstrap.ts'], {
     syntax: [
       {
         // The object bare, or behind a non-null assertion or a cast (`rendererHost!.onX`, `(adapter as T).onX`).
