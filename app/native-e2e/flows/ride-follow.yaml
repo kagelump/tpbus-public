@@ -19,7 +19,11 @@ name: ride-follow
     timeout: 20000
 - runFlow: common/map-drawn.yaml
 - takeScreenshot: map-route
-- tapOn: 'Stop 4, .*'
+- scrollUntilVisible:
+    element: 'Stop 12, .*'
+    direction: DOWN
+    timeout: 20000
+- tapOn: 'Stop 12, .*'
 - extendedWaitUntil:
     visible: 'Open this stop'
     timeout: 10000
@@ -33,8 +37,9 @@ name: ride-follow
             notVisible: 'Follow this bus'
           commands:
             - swipe:
-                start: 50%, 25%
-                end: 50%, 95%
+                from:
+                  text: 'to Hengyang Rd.*'
+                direction: DOWN
                 duration: 600
       - extendedWaitUntil:
           visible: 'Follow this bus'
