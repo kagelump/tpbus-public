@@ -378,10 +378,10 @@ export class ReportSheet {
   }
   /**
    * After a save: the title thanks the user, and one button opens LINE. When the report can be continued there, its support code is
-   * fetched right away and the LINE message is typed for the user ("您好，我需要協助！ 支援代碼：K7MX-9P2F"), who still decides whether
-   * to send it. A code that cannot be fetched leaves a plain LINE link, and the report stays saved either way.
+   * fetched right away and the LINE message is typed for the user (what they wrote, or "您好，我需要協助！" when they wrote nothing,
+   * then "支援代碼：K7MX-9P2F"), who still decides whether to send it. A code that cannot be fetched leaves a plain LINE link, and the report stays saved either way.
    */
-  private renderLineReceipt(saved: ReportReceipt, sharedInstallation: boolean) {
+  private renderLineReceipt(saved: ReportReceipt, sharedInstallation: boolean, description = '') {
     const url = this.lineUrl;
     if (!url) return;
     const t = (zh: string, en: string) => tr(this.deps.lang(), zh, en);
@@ -398,7 +398,7 @@ export class ReportSheet {
       .mintLineHandoff(saved.reportId, proof)
       .then(({ lineCode }) => {
         if (!this.receipt.contains(link)) return;
-        link.href = url + '/?' + encodeURIComponent(supportMessage(lineCode, this.deps.lang() === 'en'));
+        link.href = url + '/?' + encodeURIComponent(supportMessage(lineCode, this.deps.lang() === 'en', description));
         link.textContent = t('在 LINE 接續這則回報', 'Continue on LINE');
         if (!sharedInstallation) return;
         const note = this.doc.createElement('p');
@@ -463,7 +463,7 @@ export class ReportSheet {
       this.setTitle(true);
       this.form.hidden = true;
       this.receipt.hidden = false;
-      this.renderLineReceipt(saved, !!body.installationId);
+      this.renderLineReceipt(saved, !!body.installationId, body.description);
       this.clearDraft();
       this.dialog.querySelector<HTMLElement>('#report-title')!.focus();
     } catch (error) {
