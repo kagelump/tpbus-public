@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { reportSnapshot } from '../src/core/report-snapshot';
+import { reportScreen, reportSnapshot } from '../src/core/report-snapshot';
 const now = 1_800_000_000_000;
 const release = { platform: 'ios', bundle_version: '3.2.1' } as const;
 it('records source ETA separately and never represents an unconfirmed or stale number as displayed', () => {
@@ -20,4 +20,15 @@ it('records source ETA separately and never represents an unconfirmed or stale n
     freshness: 'fresh',
     upstream_eta_seconds: 500,
   });
+});
+
+it('a report from the ⋯ menu describes the screen it was opened over; a link in a sheet describes that sheet', () => {
+  expect(reportScreen('settings', 'route')).toBe('route');
+  expect(reportScreen('settings', 'stop')).toBe('stop');
+  expect(reportScreen('settings', 'map')).toBeNull();
+  expect(reportScreen('settings', 'search')).toBeNull();
+  for (const mounted of ['map', 'search', 'stop', 'route'] as const) {
+    expect(reportScreen('route', mounted)).toBe('route');
+    expect(reportScreen('stop', mounted)).toBe('stop');
+  }
 });

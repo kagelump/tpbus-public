@@ -4909,19 +4909,25 @@ body.keys-up #q-keys {
 html:not([data-reporting='on']) .report-entry {
   display: none;
 }
-.report-context {
-  min-width: 34px;
-  min-height: 34px;
-  padding: 3px 6px;
+/* Feedback is a rare, secondary action: a quiet text link at the end of the stop and route lists (and an item in ⋯),
+   never an icon in a header row or the ride banner. */
+.report-link {
+  display: block;
+  min-height: 44px;
+  margin: 2px auto 0;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--sub);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
-.report-bus {
-  pointer-events: auto;
-  margin-top: 4px;
-}
-html[data-reporting='on'] .rd-actions:has(.report-context) {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+/* The peeked stop sheet scrolls its cards sideways and shows no more than a glance: ⋯ is the way in from there. */
+#sheet.is-peek .report-link {
+  display: none;
 }
 #report-sheet {
   position: fixed;

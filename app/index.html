@@ -155,7 +155,6 @@
     <div id="ride-banner" role="status" hidden>
       <div id="ride-title"></div>
       <div id="ride-sub" hidden></div>
-      <button class="report-entry report-context report-bus" data-report-entry="bus" type="button"></button>
     </div>
     <div id="home" role="region" aria-label="附近與收藏站牌" hidden>
       <button id="home-handle" type="button" aria-label="展開附近站牌面板"><i></i></button>
@@ -189,7 +188,6 @@
         ><button id="peek-switch" type="button" hidden>
           <span id="peek-switch-label"></span><span id="peek-switch-count"></span
           ><span class="peek-switch-icon" aria-hidden="true">⇄</span></button
-        ><button class="report-entry report-context" data-report-entry="stop" type="button"></button
         ><button id="closeplace" type="button" aria-label="關閉站牌">
           <svg class="icon" viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" focusable="false">
             <path d="M6 6 18 18M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
@@ -199,7 +197,10 @@
       <div id="refreshstatus" role="status" aria-live="polite" hidden></div>
       <div id="banner" role="status" aria-live="polite" hidden></div>
       <div id="card-area">
-        <div id="cards"><div id="card-content"></div></div>
+        <div id="cards">
+          <div id="card-content"></div>
+          <button class="report-entry report-link" data-report-entry="stop" data-focus-key="stop:report" type="button"></button>
+        </div>
         <span id="peek-scroll-hint" aria-hidden="true" hidden>›</span>
       </div>
       <div id="tabs" role="group" aria-label="選擇站位"></div>
