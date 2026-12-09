@@ -197,7 +197,14 @@ try {
     net.serve = true;
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     check((await poll(() => recovered(page), ONLINE_MS)) !== null, `all 503: the tiles come back once served (within ${ONLINE_MS} ms)`);
-    // Downloaded tiles are written to IndexedDB without being waited for: wait until the served ones are kept.
+    // Downloaded tiles are written to IndexedDB without being waited for: wait until the tiles the map drew are kept. Not every tile
+    // served: while the view's tiles failed, MapLibre also asked for their parents (lower zooms) to stand in, and cancelled those once the
+    // view's own tiles arrived; a cancelled load is not kept (data/tile-cache.ts keeps what a load finished), whatever the test served.
+    const drawn = await page.evaluate(() =>
+      window.__tpbus.view.gl.style.tileManagers.openmaptiles._inViewTiles
+        .getAllTiles()
+        .map(t => `${t.tileID.canonical.z}/${t.tileID.canonical.x}/${t.tileID.canonical.y}`),
+    );
     const kept = await poll(
       () =>
         page.evaluate(
@@ -218,11 +225,14 @@ try {
                 }
               };
             }),
-          [...net.served],
+          drawn,
         ),
       20_000,
     );
-    check(kept !== null && net.served.size > 0, `the served tiles are kept (${net.served.size})`);
+    check(
+      kept !== null && drawn.length > 0 && drawn.every(k => net.served.has(k)),
+      `the drawn tiles are kept (${drawn.length} drawn, ${net.served.size} served)`,
+    );
     const before = net.requests;
     await page.goto(url.href); // the same profile: its IndexedDB tile copy stays
     await ready();
