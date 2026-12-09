@@ -40,9 +40,33 @@ export const lineHandoffProofPattern = /^[\w-]{43}$/;
  */
 export const supportCodePattern = /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
 export const supportCodeAlphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-/** The LINE message the receipt's button types for the user, in the app's language. */
-export const supportMessage = (code: string, en: boolean) =>
-  (en ? 'Hi, I need help!\n\nSupport code: ' : '您好，我需要協助！\n\n支援代碼：') + code;
+/** How much of the report's description the LINE message repeats. */
+export const supportExcerptLimit = 200;
+const supportExcerpt = (description: string) => {
+  const chars = [...description.trim()];
+  return chars.length > supportExcerptLimit
+    ? chars
+        .slice(0, supportExcerptLimit - 1)
+        .join('')
+        .trimEnd() + '…'
+    : chars.join('');
+};
+/**
+ * The LINE message the receipt's button types for the user, in the app's language: what they wrote in the report (cut to
+ * `supportExcerptLimit`), so the chat starts where the report left off, or a greeting when they wrote nothing; then the code.
+ */
+export const supportMessage = (code: string, en: boolean, description = '') =>
+  (supportExcerpt(description) || (en ? 'Hi, I need help!' : '您好，我需要協助！')) + (en ? '\n\nSupport code: ' : '\n\n支援代碼：') + code;
+/**
+ * Whether what came with a support code is the report's own description, as `supportMessage` repeated it (spacing may differ,
+ * and the user may have cut it shorter), rather than something new.
+ */
+export function echoesDescription(text: string, description: string) {
+  const plain = (s: string) => s.replace(/…\s*$/, '').replace(/\s+/g, ' ').trim();
+  const said = plain(text);
+  const wrote = plain(description);
+  return !!said && (said === wrote || (said.length >= 10 && wrote.startsWith(said)));
+}
 /**
  * The support code in a LINE message, after its "支援代碼" / "Support code" label (a bare `XXXX-XXXX` is not taken: "0830-0900"
  * is a time, not a code). Read leniently (any case, no dash, O for 0, I or L for 1) and returned as `XXXX-XXXX`, with `rest`: what

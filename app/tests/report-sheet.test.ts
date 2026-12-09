@@ -64,12 +64,12 @@ describe('the quick report sheet', () => {
       entry: 'route',
       description: 'The bus never appeared.',
     });
-    // the one LINE button carries the code typed into the message; the user still sends it
+    // the one LINE button types what the user wrote and the code into the message; the user still sends it
     const line = c.dlg.querySelector<HTMLAnchorElement>('section a')!;
     await vi.waitFor(() => expect(line.textContent).toBe('Continue on LINE'));
     expect(mintLineHandoff).toHaveBeenCalledExactlyOnceWith(reply.reportId, reply.lineHandoffProof);
     expect(line.getAttribute('href')).toBe(
-      'https://line.me/R/oaMessage/%40qatest/?' + encodeURIComponent('Hi, I need help!\n\nSupport code: K7MX-9P2F'),
+      'https://line.me/R/oaMessage/%40qatest/?' + encodeURIComponent('The bus never appeared.\n\nSupport code: K7MX-9P2F'),
     );
     expect(c.dlg.querySelectorAll('section a, section button')).toHaveLength(1);
     expect(c.dlg.querySelector('.report-line-note')).toBeNull(); // no installation ID went with the report
