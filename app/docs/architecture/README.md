@@ -5,7 +5,7 @@
 > **Reconciled with `main` at `9d8606a` (2026-12-03).** Counts and line numbers in these docs are still those of `e4b6ccf` unless marked. Since then `main` has added the following. None of it decides an open question below; where it bears on one, the decision says so.
 >
 > - **A renderer-neutral test hook**, `window.__tpbus.view` (`src/ui/view-hook.ts`). Flows that check product behaviour read the map's camera, idle state, route scene, ride line and buses through it instead of `__tpbus.adapter`; GL-specific checks still use `adapter`. It covers part of what the diagnostics surface below proposes (engineering choice 3; [app-shell.md](app-shell.md#diagnostics-surface-replaces-windowtpbus)).
-> - **happy-dom for `ui/` controller tests** through their `Deps` interface (AGENTS.md, CONTRIBUTING.md; for example `tests/search-controller.test.ts`). Relevant to engineering choice 2.
+> - **happy-dom for `ui/` controller tests** through their `Deps` interface (AGENTS.md, CONTRIBUTING.md; for example `tests/search-feature-controller.test.ts`). Relevant to engineering choice 2.
 > - **[Renderer contract §19](../renderer-contract.md)**: independent dynamic context channels and the shared dataset refresh, *ratified 2026-12-04*. Relevant to engineering choice 4 and migration step 3.8; revised for D4–D6 and D10.
 > - **Native suites in presubmit**: `swift (BusOverlay)`, `swift (app tests)` (`scripts/native-swift-tests.mjs`) and `android unit tests` (`scripts/android-unit-tests.mjs`), run where the toolchain exists and skipped, not failed, elsewhere.
 > - **Shared wire fixtures**: value snapshots in `tests/fixtures/renderer/wire/` and the exact payloads `NativeRendererClient` sends in `tests/fixtures/renderer/wire-contract/`, read by the Swift (`WireContractTests`, `WireFixtureTests`) and Kotlin (`RendererWireContractTest`, `RendererWireFixtureTest`) decoders.
@@ -142,7 +142,7 @@ The rules above are added one directory at a time as each directory is created, 
 | `features/stop` | the stop session (place, side, arrivals poll, departures, focus) | about 1,800 lines under the stop-view banner | stop-view UX workshop |
 | `features/route` | the route session (about 30 bindings) and the route camera plan | about 2,050 lines in four places | route tests; route detail features |
 | `features/home` | zero-state sheet, card in view, card lanes | `HomePanel` plus `syncHome` and the marks glue | — |
-| `features/search` | search session, keypad | `SearchController`, `RouteKeypad` and the wiring | earlier search and keypad work |
+| `features/search` | search session, keypad | `SearchController`, `RouteKeypad` and the wiring (step 6.3) | earlier search and keypad work |
 | `features/location` | ◎ cycle, nearby, the you-dot, launch from a fix | `userFix()` (was `userFix`/`youFix`)/`mapMode`/`nearby*` and their sections | earlier location work |
 | `features/settings` | ⋯ menu, Experiments, Map colours, About | sections at the end of `main.ts` | earlier settings work |
 | `features/follow` | the follow view: a browsing camera mode over one bus (D1) | `FollowController` and `RideSearchPanel` (step 2.4b, from the ride section of `main.ts`) | smart follow, low-power ride |

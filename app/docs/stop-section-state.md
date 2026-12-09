@@ -16,7 +16,7 @@ Measured on `main` at `b400082b` (2026-12-03). The section is `main.ts` lines 12
 the range against the rest of the file), then a read of each write site (several apparent writes outside are local `const`/`let`s that
 shadow the name: `result` in nearby/route code, `place` in `routeDirectionContext`, `poller` in the route arrival poll).
 
-`hits`, named in the plan, is no longer a `main.ts` global: the search results moved to `ui/search-controller.ts` (step 1).
+`hits`, named in the plan, is no longer a `main.ts` global: the search results moved to `ui/search-controller.ts` (step 1), now `features/search/controller.ts` (step 6.3).
 
 **The range is not only the stop view.** About a third of it is navigation and route-mode plumbing that sits here for history:
 `syncCurrentFrame`, `applyNavigationFrame`, `applyMapFrame`, `applySearchFrame`, `goBack`, `reopenSearchOverlay`, the sheet height

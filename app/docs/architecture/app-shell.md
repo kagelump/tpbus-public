@@ -14,11 +14,11 @@
 | language, favourites, zero-state, map-first nearby | 440–918 | `setIndex` (the only writer of the index) lives under "language" |
 | boot | 919–1253 | `boot()` is 291 lines and assigns 16 single-slot `adapter.onX` callbacks |
 | stop view | 1254–3079 | ~1,800 lines, which also hold the **navigation router** (`apply*Frame`, `goBack`, `selectPlace`, `closePlace`), the live-bus block and ~275 lines of route helpers |
-| search | 3080–3333 | the rest of search was extracted to `ui/search-controller.ts` |
+| search | 3080–3333 | the rest of search was extracted to `ui/search-controller.ts` (`features/search` since step 6.3) |
 | route mode | 3334–3524 and 4305–5806 | ~2,050 lines with the helpers above, plus most of `ctl.onFrame` |
 | follow-a-bus and search-while-riding | 3525–4304 | ~780 lines |
 | menus, FABs, location, locate cycle | 5807–6261 | |
-| glue, `window.__tpbus`, Experiments, system Back, About, ride reminder | 6262–6676 | `boot()` is called at L6555, before later declarations are initialised |
+| glue, `window.__tpbus`, Experiments, system Back, About, ride reminder | 6262–6676 | `boot()` is called at L6555, before later declarations are initialised (system Back is `shell/back-chain` since step 6.3, installed at the same point) |
 
 ### What makes it hard to split
 
@@ -193,24 +193,58 @@ The five direct `applyMapFrame` calls become `router.closeToMap()` or `router.ba
 
 **Ride is not a screen.** The journey survives navigation by design. Leaving the route screen *suspends* the follow view instead of `clearRouteMapChrome` ending it as a side effect ([active-journey.md](active-journey.md)).
 
-**Overlays are not screens.** The keypad, the 幹線 picker, search-over-ride, menus and dialogs register in a Back/Escape chain instead:
+**Overlays are not screens.** The keypad, the 幹線 picker, search-over-ride, menus and dialogs are handlers in the Back chain instead.
+
+#### The Back chain
+
+Step 6.3 built it. `shell/back-chain.ts` is the one way into Back: every press, whatever gesture or key made it, is a `BackPress` run down one ordered chain of handlers, and the highest active handler takes it.
 
 ```ts
-// shell/back-chain.ts: the single owner of Escape, ‹, Android Back (tpbus:android-back) and popstate.
+export type BackSource = 'escape' | 'system' | 'browser';
+export interface BackPress {
+  readonly source: BackSource;
+  readonly search?: { readonly focusInput: boolean };   // Escape from the search box's own listener (input or results)
+}
 export interface BackHandler {
   readonly id: string;
-  readonly priority: number;          // picker 100 > keypad 90 > search 80 > ride search 70 > dialog 60 > raised home sheet 10
-  active(): boolean;
-  handle(): void;                     // one step back
+  readonly priority: number;                            // higher first; equal priorities in registration order
+  active(press: BackPress): boolean;                    // cheap, no side effects: peek asks it
+  handle(press: BackPress): boolean | 'quiet';          // false passes the press on; 'quiet' keeps the key's default
 }
 export interface BackChain {
   register(h: BackHandler): () => void;
-  /** The highest-priority active handler, else router.back(), else leave the app (Android). */
-  back(source: 'escape' | 'chevron' | 'system' | 'browser'): void;
+  peek(press: BackPress): BackHandler | null;           // does the app own this press? (exact for system and browser presses)
+  back(press: BackPress): { id: string; quiet: boolean } | null;
 }
 ```
 
-This replaces the global Escape chain at L3039, the system-Back block at L6567 and the per-feature special cases (5e62aad).
+The sources and their bindings, in the same file:
+
+- `escape`: `bindEscape(document, chain, isImeKey)` is the page's hardware Escape (an input method's own is left to it); it calls `preventDefault` unless the handler took the press quietly. The search box's controller keeps its own Escape listener, which stops the key there, and hands it to the chain marked `search`.
+- `system`: Android's Back. MainActivity dispatches a cancellable `tpbus:android-back`; `installSystemBack` cancels it only when `peek` finds a handler, and an uncancelled event leaves the app.
+- `browser`: popstate. One spare browser history entry makes a browser or WebView Back land in the app: `installSystemBack` arms it (unless `history.state` already has it), and popstate spends it, drops a deep-link hash, runs the chain and re-arms the entry only while `peek('system')` still finds something to close. At the true root (the free map, no history, no overlay) the spent entry is not replaced, so the next Back leaves the page. A transition re-arms it (`syncBrowserBackArmed`, `SystemBack.sync`).
+
+A native gesture plugs in as another caller of `peek` and `back`: Android's predictive Back can ask `peek` when the gesture starts, run `back` on commit and do nothing on cancel; an iOS edge swipe would be a `system` press.
+
+`shell/back-handlers.ts` is what each press closes (`installBackHandlers`, main.ts's objects as `BackHandlerDeps` under their old names). Escape and system Back were never one list, so each handler says which presses it answers:
+
+| priority | handler | page Escape | search box Escape | Android and browser Back |
+| --- | --- | --- | --- | --- |
+| 100 | `dialog-escape` | an open `<dialog>`: left to it | — | — |
+| 95 | `card-route` | cancels the card → route entry | — | — |
+| 90 | `route-loading` | dismisses the route's loading | — | — |
+| 85 | `map-card` | closes the map card (quietly) | — | — |
+| 80 | `keypad` | closes 幹線/更多 | closes 幹線/更多 | closes 幹線/更多, else puts the keys away (not over an open dialog) |
+| 75 | `report` | — | — | closes the report sheet |
+| 70 | `ride-search` | closes search while riding | the same | the same |
+| 65 | `dialog` | — | — | closes the open dialog |
+| 60 | `menu` | — | — | closes the ⋯ menu |
+| 50 | `search` | leaves the full-screen search panel (`exitSearch`) | the same | the same |
+| 40 | `search-results` | closes the results dropdown (always tried: it drops the input's pending debounce) | the same, refocusing the box from the list | — |
+| 10 | `home-raised` | — | — | lowers the zero-state sheet to peek |
+| 0 | `router` | `goBack` on search, route or stop | the same | `goBack` off the root (Android); always (browser) |
+
+Not in the chain yet: the ‹ chevrons (they call `goBack` and `exitSearch` directly) and the ⋯ menu's own Escape (features/settings). `tests/back-chain.test.ts` checks the chain against the blocks it replaced in every combination of these overlays on every screen.
 
 ### Layout model
 
@@ -282,7 +316,7 @@ This table is from the `e4b6ccf` audit. `main` has since measured the stop view'
 | --- | --- | --- |
 | `features/stop` (Screen `stop`) | `place`, `selLoc`, `result`, `lastError`, `poller`, `pollerPlaceId`, `stopRefresh`, `stopUnchanged`, `departures`, `pendingStopFocus`, `pendingStopScroll`, `mapCard`. Since 6.1 all but `mapCard` (the ⋯ menu's, a `closeMapCard` callback): `controller.ts` (the session), `view.ts` (the sheet), `screen.ts` (the destination) | `catalog.state`, `arrivals.watch`, `fleet.setDemand` slot, `prefs`, `layout`, `mapIntent.screen`, `camera`, `router` |
 | `features/route` (Screen `route`) | about 30 route-session bindings (`routeArrivalPoll`, `routeFrameTruncated`, `pendingRouteEntryReveal`, `arrivalFit*`, `routeListIdleTimer`, `cardRouteMotionEpoch`, …), route camera planning, route sheet render, card-to-route entry | `catalog`, `arrivals`, `fleet` (next-bus pick, A2 want), `router.patch('route')`, `camera`, `journey` (to start following) |
-| `features/search` (Screen `search`) | today's `SearchController` and `RouteKeypad`, `enterSearchNavigation`, `chooseHit`, `mapSearchCtx` | `catalog`, `location.state` (keypad nearby, walk minutes), `router` |
+| `features/search` (Screen `search`) | today's `SearchController` and `RouteKeypad`, `enterSearchNavigation`, `chooseHit`, `mapSearchCtx`. Since 6.3 all of them: `controller.ts` (`SearchController`), `keypad.ts` (`RouteKeypad`) and `screen.ts` (`SearchScreenController`: the keypad's context, walk minutes, the keypad's Escape and Back steps, `fitResults`, `exitSearch`, `closeSearchForAction`, entering Search, the overlay snapshot, `chooseHit`, `mapSearchCtx`); the destination's mount (`applySearchFrame`) stays in main.ts | `catalog`, `location.state` (keypad nearby, walk minutes), `router` |
 | `features/home` (map screen's sheet) | `HomePanel`, `cardInView`, `cardLanes`, `syncHome`, `homeHeight`, `revealHomeCard`, `noteRecent`. Since 6.2 all of them: `view.ts` (`HomePanel`, the sheet), `controller.ts` (`HomeController`: visibility, the card in view and its lanes, the reveal, 最近), `chrome.ts` (`homeHeight`) | `arrivals`, `prefs`, `location`, `layout`, `mapIntent.home` |
 | `features/location` | `youFix` presentation, `mapMode` (the ◎ cycle), `launchPending`/`launchState`, `nearby*` (8 bindings), `hintView` | `location` service, `camera`, `layout`, `home` (`offerFix`) |
 | `features/follow` | since 2.4b: `ride`, `rideFabVehicle`, `followSuspend`, the ride chrome (banner, FAB, line, gestures), the ride search panel and the route view's bus highlight (D1: the follow view, not the journey) | `fleet` (shapes, stop events), the route frame (read), `camera`, the route screen's next-bus pick, caption and recenter button (callbacks) |

@@ -53,12 +53,16 @@ src/
   features/        framework-independent feature controllers and their thin DOM views (refactor Phase 2)
     home/            the zero-state sheet: its DOM and live times (HomePanel), whether it shows, the card in view and its lanes on the
                      free map, a card's reveal, the 最近 entries and the bottom chrome that rides on it (step 6.2)
+    search/          the search box and its results (SearchController), the bus route keypad (RouteKeypad) and their wiring:
+                     entering and leaving Search, choosing a hit, the keypad's Escape and Back steps (step 6.3)
     settings/        the ⋯ menu's dialogs: Experiments, Map colours, About and the update-channel taps
     stop/            the stop screen: the session (place, side, arrivals watch, ↻ state; shared with the L3 kernel), the sheet's tabs
                      and cards, opening, a side, close, and Back's restore (step 6.1)
   app/             the composition root's modules (main.ts imports them); kernel.ts is the L3 kernel: the app headless over sim/ for
                    vitest journeys (data core in process, services, the fleet over fake GPS, router, the stop's and route's sessions)
                    on the ?fixture files or a recorded session, tests/kernel-*.test.ts
+  shell/           router.ts (navigation state and the screens' mounts), layout.ts (sheet geometry), events.ts (map and sheet
+                   events), back-chain.ts (every Back press: Escape, Android and browser Back) and back-handlers.ts (what each closes)
   ports/           interfaces only: Clock, Scheduler, Presence, Http, KvStore, Assets, Log, City (refactor Phase 0)
   platform/        the live ports (Date and timers, visibility and online, fetch, IndexedDB and localStorage, public/ files, perf log)
   sim/             the fakes (VirtualClock, FakePresence, FakeHttp, MemoryKv, FixtureAssets, MemoryLog), recorded sessions
