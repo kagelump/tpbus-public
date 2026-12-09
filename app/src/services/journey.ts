@@ -80,6 +80,9 @@ export interface JourneyDeps {
   debug?(message: string, ...fields: unknown[]): void;
 }
 
+/** How long a failed preflight holds back repaint-driven prefetches of the same stop. */
+export const PREFLIGHT_BACKOFF_MS = 45_000;
+
 export class JourneyRuntime {
   /** The page's mirror of the native session: `connect`, `reconcile` and the page's visibility (the UI calls them), the plate, Undo. */
   readonly session: ReminderSession;
@@ -87,6 +90,8 @@ export class JourneyRuntime {
   private target: RouteTarget | undefined;
   /** The preflight of a stop, started when its bell shows so a tap starts at once. */
   private prepared?: { key: string; plan: Promise<StopPlan> };
+  /** The stop whose last preflight failed, and until when repaint-driven prefetches leave it alone (a tap or Retry still checks at once). */
+  private failed?: { key: string; until: number };
   private cancelTick?: Cancel;
 
   constructor(private readonly d: JourneyDeps) {
@@ -316,21 +321,32 @@ export class JourneyRuntime {
 
   // ---- the bell's preflight
 
-  /** One preflight per stop and language. A service-data failure is not kept, so Retry and a later tap check again. */
+  /**
+   * The repaint-driven prefetch (the row bell's open stop, called on every route-sheet paint): `prepare`, except that a stop whose
+   * preflight failed within `PREFLIGHT_BACKOFF_MS` is not checked again, so a lasting service-data failure does not refetch per repaint.
+   * A tap or Retry calls `prepare` and is never held back; another stop or language has its own key.
+   */
+  async prefetch(target: RouteTarget, occurrence: number): Promise<void> {
+    const key = stopKey({ routeId: target.detail.routeId, direction: target.direction, lang: this.d.language() }, occurrence);
+    if (this.failed?.key === key && this.d.clock.now() < this.failed.until) return;
+    await this.prepare(target, occurrence);
+  }
+
+  /** One preflight per stop and language. A service-data failure is not kept as the prepared plan, so Retry and a later tap check again. */
   prepare(target: RouteTarget, occurrence: number, fresh = false): Promise<StopPlan> {
     const key = stopKey({ routeId: target.detail.routeId, direction: target.direction, lang: this.d.language() }, occurrence);
     if (!fresh && this.prepared?.key === key) return this.prepared.plan;
     const plan = this.preflight(target, occurrence, key);
     const entry = { key, plan };
     this.prepared = entry;
-    plan.then(
-      result => {
-        if (this.prepared === entry && result.verdict && 'reason' in result.verdict) this.prepared = undefined;
-      },
-      () => {
-        if (this.prepared === entry) this.prepared = undefined;
-      },
-    );
+    const fail = () => {
+      if (this.prepared === entry) this.prepared = undefined;
+      this.failed = { key, until: this.d.clock.now() + PREFLIGHT_BACKOFF_MS };
+    };
+    plan.then(result => {
+      if (result.verdict && 'reason' in result.verdict) fail();
+      else if (this.failed?.key === key) this.failed = undefined;
+    }, fail);
     return plan;
   }
 

@@ -8,7 +8,7 @@ import { stopKey, type JourneyStage } from '../src/core/journey-controller';
 import { RIDE_REMINDER_VERSION, type RideRouteSnapshot, type RideServiceResult } from '../src/core/ride-reminder';
 import { buildRouteDetail, type RouteDetail } from '../src/core/route-detail';
 import type { RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
-import { JourneyRuntime, type JourneyDeps } from '../src/services/journey';
+import { JourneyRuntime, PREFLIGHT_BACKOFF_MS, type JourneyDeps } from '../src/services/journey';
 import { UNDO_MS } from '../src/services/reminder-session';
 import { flushMicrotasks, MemorySyncKv, SimulatedRideReminder, VirtualClock, type SimulatedRideFix } from '../src/sim';
 import scenario from './fixtures/ride-reminder-sequence.json';
@@ -177,5 +177,39 @@ describe('JourneyRuntime', () => {
     await flushMicrotasks();
     expect(journey.state.get()).toMatchObject({ stage: 'ended', ended: 'user', busy: false });
     expect(journey.session.undo).toBeDefined();
+  });
+
+  it('backs off repaint-driven prefetches after a failed preflight, but not a tap, Retry or another stop', async () => {
+    const detail = {
+      routeId: 'tpe:R',
+      variants: [],
+      servicePathCount: 2,
+      directions: [
+        { duplicateSeq: false, stops: [] },
+        { duplicateSeq: false, stops: [] },
+      ],
+    } as unknown as RouteDetail;
+    const { journey, clock, log } = setup();
+    await journey.session.connect();
+    const target = { detail, direction: 0 as const, context: 0 };
+    journey.view(target);
+    const prefetch = async (occurrence: number) => {
+      await journey.prefetch(target, occurrence);
+      await flushMicrotasks();
+    };
+    await prefetch(2);
+    expect(log.orders).toBe(1); // service-unavailable: the plan is not kept
+    for (let repaint = 0; repaint < 4; repaint++) {
+      clock.advance(10_000);
+      await prefetch(2);
+    }
+    expect(log.orders).toBe(1); // repaints inside the backoff do not refetch
+    await prefetch(3);
+    expect(log.orders).toBe(2); // another stop has its own key
+    await journey.prepare(target, 2);
+    expect(log.orders).toBe(3); // a tap or Retry checks at once
+    clock.advance(PREFLIGHT_BACKOFF_MS);
+    await prefetch(2);
+    expect(log.orders).toBe(4); // the backoff ends
   });
 });
