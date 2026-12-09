@@ -4,6 +4,7 @@ import {
   rideBanner,
   rideOffRoute,
   rideOffRouteVerdict,
+  rideOtherLeg,
   rideProgressS,
   type RideBannerBus,
   type RideBannerInput,
@@ -29,6 +30,8 @@ function banner(o: Partial<RideBannerInput> & { lang?: Lang } = {}) {
     bus: null,
     last: null,
     shape,
+    pattern: 'tpe:R1:1',
+    seenOnPattern: false,
     names,
     selected: null,
     offRoute: false,
@@ -209,6 +212,50 @@ describe('rideBanner with the progress unknown, never seen off route', () => {
   it('says so when there is no shape to measure progress on', () => {
     const b = banner({ bus: onRoute(100), shape: null, selected: 2 });
     expect(b).toMatchObject({ title: '路線上的位置不明', sub: '你的站 C 站', next: null, offRoute: false });
+  });
+});
+
+describe('rideBanner for a bus still on its earlier leg', () => {
+  // The follow button is offered for the next bus to the selected stop, which can be one finishing the other direction; its displayS is
+  // along that pattern, not this one (a 2026-12 iOS report: the line and banner were placed by it, and the native map drew no bus there).
+  const earlier = (displayS: number, liveAgeS = 10): RideBannerBus => ({
+    quality: 'interpolated',
+    displayS,
+    pattern: 'tpe:R1:0',
+    liveAgeS,
+  });
+
+  it('is told apart by its pattern: an unmatched bus (no pattern) or one on this direction is not on another leg', () => {
+    expect(rideOtherLeg({ pattern: 'tpe:R1:0' }, 'tpe:R1:1')).toBe(true);
+    expect(rideOtherLeg({ pattern: 'tpe:R1:1' }, 'tpe:R1:1')).toBe(false);
+    expect(rideOtherLeg({ pattern: null }, 'tpe:R1:1')).toBe(false);
+    expect(rideOtherLeg({}, 'tpe:R1:1')).toBe(false);
+  });
+
+  it('names no next stop, count or distance from its progress on the other pattern; the selected stop by name only', () => {
+    const b = banner({ lang: 'en', bus: earlier(500), selected: 2 });
+    expect(b.title).toBe('Finishing its previous trip, then coming this way');
+    expect(b.sub).toBe('Your stop C 站');
+    expect(b.next).toBeNull();
+    expect(b.offRoute).toBe(false);
+    expect(banner({ bus: earlier(500) }).title).toBe('還在跑前一趟，折返後開往這個方向');
+  });
+
+  it('gives way to the next stop once the bus is on this direction', () => {
+    expect(banner({ lang: 'en', bus: { ...onRoute(500), pattern: 'tpe:R1:1' } }).title).toBe('Next: C 站 · About 300 m');
+  });
+
+  it('on another pattern after the ride saw it on this one, it has reached the last stop', () => {
+    const b = banner({ lang: 'en', bus: earlier(30), seenOnPattern: true, selected: 2 });
+    expect(b.title).toBe('Reached the last stop');
+    expect(b.next).toBe(names.length);
+    expect(b.sub).toBe('');
+  });
+
+  it('still says when its GPS has gone quiet', () => {
+    const b = banner({ lang: 'en', bus: earlier(500, RIDE_STALE_S + 5) });
+    expect(b.title).toBe('Finishing its previous trip, then coming this way');
+    expect(b.warn).toBe(true);
   });
 });
 

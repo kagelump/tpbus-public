@@ -6,7 +6,7 @@ import { FRESHNESS } from './freshness';
 import { tr, type Lang } from './i18n';
 import { nextBusText } from './next-bus';
 import { rideDistanceText } from './ride';
-import type { Quality } from './prediction/types';
+import type { PatternKey, Quality } from './prediction/types';
 
 /** Past this many seconds without a fix the banner says the GPS is quiet (and the web map's Smart Follow camera holds). */
 export const RIDE_STALE_S = FRESHNESS.rideBannerQuietMs / 1000;
@@ -17,6 +17,8 @@ export const RIDE_APPROACH_M = 200;
 export interface RideBannerBus {
   quality: Quality;
   displayS: number | null;
+  /** The pattern it is matched to (null when it is not). */
+  pattern?: PatternKey | null;
   liveAgeS: number;
   /** Its hide limit (`DrawnBus.hideAfterS`): the ridden bus stays drawn past it, but the banner then says it stopped reporting. */
   hideAfterS?: number;
@@ -27,6 +29,12 @@ export interface RideBannerShape {
   stopIndexAt(s: number): number;
 }
 
+/**
+ * Still on another pattern of the route: the follow button is offered for the next bus to the selected stop, and that can be one finishing
+ * the earlier leg, to turn back into this direction. Its `displayS` is along its own pattern, so it has no progress along this one yet.
+ */
+export const rideOtherLeg = (bus: { pattern?: PatternKey | null }, pattern: PatternKey): boolean =>
+  !!bus.pattern && bus.pattern !== pattern;
 /** Off its modelled route: the predictor places it by raw GPS and it has no progress along the shape. */
 export const rideOffRoute = (bus: { quality: Quality }) => bus.quality === 'offRoute';
 /**
@@ -52,6 +60,13 @@ export interface RideBannerInput {
   /** The ride's last copy of the bus, which the first line keeps describing once it has gone. */
   last: RideBannerBus | null;
   shape: RideBannerShape | null;
+  /** The ride's direction (`routeId:direction`): a bus still on another pattern is on its earlier leg (`rideOtherLeg`). */
+  pattern: PatternKey;
+  /**
+   * The ride has seen the bus on `pattern`: on another pattern after that, it has finished this trip (end of trip); before, it is still
+   * finishing its previous one.
+   */
+  seenOnPattern: boolean;
   /** Stop names of this direction, in the shape's stop order. */
   names: readonly string[];
   /** The rider's selected stop (an index into `names`), or null. */
@@ -86,7 +101,8 @@ export interface RideBanner {
  * The banner's two lines. On the route: the next stop and a coarse distance, and below it the selected stop's next-bus text or the stops
  * left to it. Off the route: "Off its usual route", and the selected stop by name alone (unless the bus had already passed it). With the
  * progress unknown for another reason (never matched to the route, matched to more than one place on it, or no shape): "Position on the
- * route unknown", and the stop the same way. The second line instead says when the bus stopped reporting, its GPS has gone quiet, or the
+ * route unknown", and the stop the same way. On another pattern (`rideOtherLeg`): before the ride has seen it on this
+ * direction it is finishing its previous trip (said so, the stop the same way); after, it has reached the last stop. The second line instead says when the bus stopped reporting, its GPS has gone quiet, or the
  * ride is paused, in that order.
  */
 export function rideBanner(i: RideBannerInput): RideBanner {
@@ -95,9 +111,13 @@ export function rideBanner(i: RideBannerInput): RideBanner {
   let title = '',
     sub = '',
     next: number | null = null;
-  const s = b ? rideProgressS(b) : null,
-    offRoute = !!b && (rideOffRoute(b) || (i.offRoute && s === null));
-  if (b && shape && s !== null) {
+  const otherLeg = !!b && rideOtherLeg(b, i.pattern),
+    s = b && !otherLeg ? rideProgressS(b) : null,
+    offRoute = !!b && !otherLeg && (rideOffRoute(b) || (i.offRoute && s === null));
+  if (otherLeg && i.seenOnPattern) {
+    title = tr(lang, '已到終點', 'Reached the last stop');
+    next = names.length;
+  } else if (b && shape && s !== null) {
     const n = shape.stopIndexAt(s) + 1;
     next = n;
     if (n >= names.length || n >= shape.stopS.length) title = tr(lang, '已到終點', 'Reached the last stop');
@@ -114,7 +134,11 @@ export function rideBanner(i: RideBannerInput): RideBanner {
         : tr(lang, `你的站 ${names[sel]}：還有 ${sel - n + 1} 站`, `Your stop ${names[sel]}: ${sel - n + 1} more`);
     }
   } else if (b) {
-    title = offRoute ? tr(lang, '未依路線行駛', 'Off its usual route') : tr(lang, '路線上的位置不明', 'Position on the route unknown');
+    title = otherLeg // still finishing its previous trip
+      ? tr(lang, '還在跑前一趟，折返後開往這個方向', 'Finishing its previous trip, then coming this way')
+      : offRoute
+        ? tr(lang, '未依路線行駛', 'Off its usual route')
+        : tr(lang, '路線上的位置不明', 'Position on the route unknown');
     // Where the bus is along the route is unknown: the stop by name alone, no count and no time, and only a stop known to be still
     // ahead of it.
     if (sel !== null && sel < names.length && sel >= i.aheadFrom) sub = tr(lang, `你的站 ${names[sel]}`, `Your stop ${names[sel]}`);
