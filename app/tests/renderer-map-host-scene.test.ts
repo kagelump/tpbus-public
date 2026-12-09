@@ -265,7 +265,8 @@ describe('RendererMapHost options (step 3.6c)', () => {
       signals = {},
       labels = { schedule: vi.fn() },
       stops = { setContext: vi.fn(), schedule: vi.fn() };
-    const overlays = vi.fn(() => ({ buses, signals, labels, stops, routePillLids: () => ['L1'] }));
+    const setMarchPaused = vi.fn(),
+      overlays = vi.fn(() => ({ buses, signals, labels, stops, routePillLids: () => ['L1'], setMarchPaused }));
     const host = new RendererMapHost({
       kind: 'gl',
       makeRenderer: () => new GlJsRenderer(mock.driver),
@@ -282,6 +283,9 @@ describe('RendererMapHost options (step 3.6c)', () => {
       host.sheetMotion(true);
       host.holdBuses(); // a stop opening from the map (features/stop): nothing to hold on gl
     }).not.toThrow();
+    host.setMarchPaused(true); // the sheet moving holds the chevron march
+    host.setMarchPaused(false);
+    expect(setMarchPaused.mock.calls).toEqual([[true], [false]]);
     expect([...host.routePillLids()]).toEqual(['L1']); // the follow view's approach marks leave the pills' stops out
     expect(host.mapReady()).toBe(false); // no MapLibre map in this test
     expect(() => host.onMapEvent('moveend', () => {})).toThrow(/mapReady/);

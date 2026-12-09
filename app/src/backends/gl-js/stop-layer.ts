@@ -230,7 +230,7 @@ export class StopLayer {
       else this.obstaclesStale = true;
     });
     m.on('idle', () => {
-      if (this.camera?.moving || this.markersV < 0.5) return;
+      if (this.camera?.moving) return;
       if (this.dotsStale) this.schedule(0);
       else if (this.obstaclesStale) {
         this.obstaclesStale = false;
@@ -259,17 +259,6 @@ export class StopLayer {
     if (!source) return;
     source.setData(stopFeatureCollection(this.places));
     this.placesDirty = false;
-  }
-  /** Stop dots/labels fade with the stop-view crossfade (one global value, no per-layer paint calls). */
-  private markersV = 1;
-  /** Quantised to 0/1: the dot paint is data-driven (feature-state), so changing this paint can relayout the visible stop tiles; a smooth fade would do that ~20 times per transition. */
-  setMarkers(v: number) {
-    const q = v >= 0.5 ? 1 : 0;
-    if (q === this.markersV) return;
-    this.markersV = q;
-    if (styleWritable(this.map)) this.map.setGlobalStateProperty('markers', q); // else restoreMapState writes it
-    this.sig = '';
-    this.schedule(0);
   }
   setLanguage(lang: Lang) {
     if (lang === this.lang) return;
@@ -331,7 +320,7 @@ export class StopLayer {
   restoreMapState() {
     const m = this.map;
     this.writePlaces();
-    m.setGlobalStateProperty('markers', this.markersV);
+    m.setGlobalStateProperty('markers', 1);
     this.applied.clear(); // the new style has no feature state
     this.applyStates();
     this.sig = '';
@@ -339,7 +328,6 @@ export class StopLayer {
   }
   /** The stop a tap on a visible label means (the label's text box, which can reach far from its dot), if any. */
   labelAt(x: number, y: number): { pid: string; lid: string } | null {
-    if (this.markersV < 0.5) return null;
     const f = this.map.queryRenderedFeatures(
       [
         [x - 3, y - 3],
@@ -427,14 +415,6 @@ export class StopLayer {
     const m = this.map,
       src = m.getSource('stop-labels') as maplibregl.GeoJSONSource | undefined;
     if (!src || !this.places.length) return;
-    if (this.markersV < 0.5) {
-      if (this.sig !== 'off') {
-        this.sig = 'off';
-        this.prev.clear();
-        src.setData(EMPTY);
-      }
-      return;
-    } // the stop view hides every dot and label
     this.placedAt = performance.now();
     const cv = m.getCanvas(),
       W = cv.clientWidth,

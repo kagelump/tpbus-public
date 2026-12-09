@@ -54,7 +54,7 @@ export function installInstrumentation(mode) {
         state.pendingPaint.set(id + '.' + property, [id, property, value, ...rest]);
         return map;
       }
-      if (mode === 'symbols-before' && (/^pl-/.test(id) || (gl.scene?.labelLayers ?? []).includes(id))) value = 0;
+      if (mode === 'symbols-before' && /^pl-/.test(id)) value = 0;
     }
     return time('paint', paint, [id, property, value, ...rest]);
   };
