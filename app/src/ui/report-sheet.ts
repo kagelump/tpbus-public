@@ -3,6 +3,7 @@ import {
   descriptionLimit,
   parseReport,
   projectSnapshot,
+  supportMessage,
   type ReportEntry,
   type ReportInput,
   type ReportLineHandoff,
@@ -84,6 +85,7 @@ export class ReportSheet {
     heading.className = 'report-header';
     const title = add(heading, 'h2');
     title.id = 'report-title';
+    title.tabIndex = -1; // focused after a send, so a screen reader reads the thank-you
     this.dialog.setAttribute('aria-labelledby', title.id);
     const body = add(this.dialog, 'div');
     body.className = 'report-body';
@@ -269,6 +271,7 @@ export class ReportSheet {
       this.receipt.hidden = true;
       this.receipt.replaceChildren();
       this.status.textContent = '';
+      this.setTitle(false);
     }
     this.localize();
     this.dialog.showModal();
@@ -373,95 +376,51 @@ export class ReportSheet {
           .join('\n')
       : '';
   }
+  /**
+   * After a save: the title thanks the user, and one button opens LINE. When the report can be continued there, its support code is
+   * fetched right away and the LINE message is typed for the user ("您好，我需要協助！ 支援代碼：K7MX-9P2F"), who still decides whether
+   * to send it. A code that cannot be fetched leaves a plain LINE link, and the report stays saved either way.
+   */
   private renderLineReceipt(saved: ReportReceipt, sharedInstallation: boolean) {
     const url = this.lineUrl;
     if (!url) return;
     const t = (zh: string, en: string) => tr(this.deps.lang(), zh, en);
-    const note = this.doc.createElement('p');
-    const actions = this.doc.createElement('div');
-    actions.className = 'report-actions';
-    const openLine = (linked: boolean) => {
-      const link = this.doc.createElement('a');
-      link.href = url;
-      link.className = linked ? 'app-dialog-button' : 'app-dialog-button app-dialog-button--quiet';
-      link.rel = 'noopener noreferrer';
-      link.target = '_blank';
-      link.textContent = linked ? t('開啟 LINE', 'Open LINE') : t('在 LINE 聯絡客服', 'Contact support on LINE');
-      return link;
-    };
+    const link = this.doc.createElement('a');
+    link.href = url;
+    link.className = 'app-dialog-button report-line';
+    link.rel = 'noopener noreferrer';
+    link.target = '_blank';
+    link.textContent = t('在 LINE 聯絡我們', 'Message us on LINE');
+    this.receipt.append(link);
     const proof = saved.lineHandoffProof;
-    if (!this.deps.mintLineHandoff || !proof) {
-      this.receipt.append(openLine(false));
-      return;
+    if (!this.deps.mintLineHandoff || !proof) return;
+    void this.deps
+      .mintLineHandoff(saved.reportId, proof)
+      .then(({ lineCode }) => {
+        if (!this.receipt.contains(link)) return;
+        link.href = url + '/?' + encodeURIComponent(supportMessage(lineCode, this.deps.lang() === 'en'));
+        link.textContent = t('在 LINE 接續這則回報', 'Continue on LINE');
+        if (!sharedInstallation) return;
+        const note = this.doc.createElement('p');
+        note.className = 'report-line-note';
+        note.textContent = t(
+          '送出 LINE 訊息後 30 分鐘內，客服可以看到這支 App 過去 24 小時回報的類別和處理狀態。',
+          'For 30 minutes after you send the LINE message, support can see the type and status of reports this app sent in the last 24 hours.',
+        );
+        this.receipt.append(note);
+      })
+      .catch(() => {}); // the plain link stays
+  }
+  private setTitle(done: boolean) {
+    const title = this.dialog.querySelector<HTMLElement>('#report-title')!;
+    if (done) {
+      title.dataset.reportZh = '謝謝你的回饋！';
+      title.dataset.reportEn = 'Thank you for your feedback!';
+    } else {
+      title.dataset.reportZh = '提供回饋';
+      title.dataset.reportEn = 'Send feedback';
     }
-    const mint = this.doc.createElement('button');
-    const mintLabel = () => t('在 LINE 接續', 'Continue in LINE');
-    mint.type = 'button';
-    mint.className = 'app-dialog-button';
-    mint.textContent = mintLabel();
-    note.setAttribute('role', 'status');
-    actions.append(mint);
-    this.receipt.append(actions, note);
-    mint.onclick = async () => {
-      if (mint.disabled || !this.deps.mintLineHandoff) return;
-      mint.disabled = true;
-      mint.textContent = t('正在取得接續碼…', 'Getting a code…');
-      note.textContent = '';
-      const active = () => this.dialog.open && this.receipt.contains(mint);
-      try {
-        const { lineCode } = await this.deps.mintLineHandoff(saved.reportId, proof);
-        if (!active()) return;
-        note.textContent =
-          t(
-            '複製接續碼並貼給 LINE 客服。接續碼在回報儲存後 15 分鐘過期。',
-            'Copy and paste the one-time code into LINE support. It expires 15 minutes after your report was saved.',
-          ) +
-          (sharedInstallation
-            ? t(
-                ' 貼上後 30 分鐘內，LINE 客服可以看到這支 App 過去 24 小時回報的類別和處理狀態。',
-                ' For 30 minutes after you paste it, LINE support can see the type and status of reports this app sent in the last 24 hours.',
-              )
-            : '');
-        const code = this.doc.createElement('input');
-        code.readOnly = true;
-        code.value = lineCode;
-        code.setAttribute('aria-label', t('LINE 接續碼', 'LINE continuation code'));
-        code.onclick = () => code.select();
-        const copy = this.doc.createElement('button');
-        copy.type = 'button';
-        copy.className = 'app-dialog-button app-dialog-button--quiet';
-        copy.textContent = t('複製接續碼', 'Copy code');
-        copy.onclick = async () => {
-          try {
-            if (!navigator.clipboard) throw new Error();
-            await navigator.clipboard.writeText(code.value);
-            copy.textContent = t('已複製', 'Copied');
-          } catch {
-            code.focus();
-            code.select();
-          }
-        };
-        actions.replaceChildren(copy, openLine(true));
-        this.receipt.replaceChildren(note, code, actions);
-        copy.focus();
-      } catch (error) {
-        if (!active()) return;
-        if (error instanceof ReportSendError && (error.status === 404 || error.status === 410)) {
-          note.textContent = t(
-            '這則回報已無法接續。仍可在 LINE 聯絡客服。',
-            'This report can no longer be linked. You can still contact support on LINE.',
-          );
-          const link = openLine(false);
-          actions.replaceChildren(link);
-          link.focus();
-        } else {
-          note.textContent = t('暫時無法取得接續碼。回報已儲存，請重試。', 'Could not get a code. Your report is saved; try again.');
-          mint.disabled = false;
-          mint.textContent = mintLabel();
-          mint.focus();
-        }
-      }
-    };
+    title.textContent = tr(this.deps.lang(), title.dataset.reportZh, title.dataset.reportEn);
   }
   private validateFile(file: File) {
     return file.size > 0 && file.size <= attachmentLimit && (file.type === 'image/png' || file.type === 'image/jpeg');
@@ -500,12 +459,13 @@ export class ReportSheet {
       if (draft.payload && draft.payload !== payload) draft.key = crypto.randomUUID();
       draft.payload = payload;
       const saved = await this.deps.submit(body, draft.key);
-      this.status.textContent = t('回報已儲存，編號：', 'Report saved. Reference: ') + saved.reportId;
+      this.status.textContent = '';
+      this.setTitle(true);
       this.form.hidden = true;
       this.receipt.hidden = false;
       this.renderLineReceipt(saved, !!body.installationId);
       this.clearDraft();
-      this.closeButton.focus();
+      this.dialog.querySelector<HTMLElement>('#report-title')!.focus();
     } catch (error) {
       if (error instanceof ReportSendError && error.code === 'verified_attachment_required') this.showDetails(true);
       this.status.textContent =

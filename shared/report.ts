@@ -25,7 +25,6 @@ export interface ReportInput {
   expected?: string;
   diagnostics?: ReportSnapshot;
   attachment?: { type: 'image/png' | 'image/jpeg'; base64: string };
-  lineContinuation?: true;
   /** The app's installation ID, sent with diagnostics so LINE support can see this app's earlier reports. */
   installationId?: string;
 }
@@ -34,16 +33,37 @@ export const lineHandoffVersion = 'receipt-v1';
 export const lineHandoffSuffix = '/line-handoff';
 /** Withdraws an installation's link to its reports: switch off or installation-ID reset. */
 export const installationRevokeSuffix = '/installation-revoke';
-export const legacyLineCodePattern = /^handoff:[\w-]{43}$/;
-export const receiptLineCodePattern = /^handoff:receipt:[\w-]{43}$/;
 export const lineHandoffProofPattern = /^[\w-]{43}$/;
+/**
+ * The support code a receipt puts into its LINE message ("K7MX-9P2F"): Crockford base32, single-use, valid 15 minutes after the
+ * report was saved.
+ */
+export const supportCodePattern = /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
+export const supportCodeAlphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+/** The LINE message the receipt's button types for the user, in the app's language. */
+export const supportMessage = (code: string, en: boolean) =>
+  (en ? 'Hi, I need help!\n\nSupport code: ' : '您好，我需要協助！\n\n支援代碼：') + code;
+/**
+ * The support code in a LINE message, after its "支援代碼" / "Support code" label (a bare `XXXX-XXXX` is not taken: "0830-0900"
+ * is a time, not a code). Read leniently (any case, no dash, O for 0, I or L for 1) and returned as `XXXX-XXXX`, with `rest`: what
+ * the user wrote besides the code and the typed greeting, empty when they sent the message as it was typed.
+ */
+export function supportCodeIn(text: string): { code: string; rest: string } | undefined {
+  const m = /(?:支援代碼|support\s*code)\s*[:：]?\s*([0-9a-z]{4})[-\s]?([0-9a-z]{4})(?![0-9a-z])/i.exec(text);
+  if (!m) return undefined;
+  const code = ((m[1] ?? '') + (m[2] ?? '')).toUpperCase().replace(/O/g, '0').replace(/[IL]/g, '1');
+  if ([...code].some(c => !supportCodeAlphabet.includes(c))) return undefined;
+  const rest = (text.slice(0, m.index) + '\n' + text.slice(m.index + m[0].length))
+    .replace(/您好，我需要協助！|Hi, I need help!/gi, '')
+    .trim();
+  return { code: code.slice(0, 4) + '-' + code.slice(4), rest };
+}
 
 export interface ReportLineHandoff {
   lineCode: string;
 }
 export interface ReportReceipt {
   reportId: string;
-  lineCode?: string;
   /** Opaque proof scoped to minting one short-lived continuation for this receipt. */
   lineHandoffProof?: string;
 }
@@ -96,7 +116,6 @@ export function parseReport(value: unknown): ReportInput | undefined {
     ...(r.expected?.trim() ? { expected: r.expected.trim() } : {}),
     ...(diagnostics ? { diagnostics } : {}),
     ...(r.attachment !== undefined ? ({ attachment: { type: a.type, base64: a.base64 } } as Pick<ReportInput, 'attachment'>) : {}),
-    ...(r.lineContinuation === true ? { lineContinuation: true } : {}),
     ...(typeof r.installationId === 'string' ? { installationId: r.installationId } : {}),
   };
 }

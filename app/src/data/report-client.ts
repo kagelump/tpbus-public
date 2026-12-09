@@ -1,7 +1,6 @@
 import {
-  legacyLineCodePattern,
-  receiptLineCodePattern,
   lineHandoffProofPattern,
+  supportCodePattern,
   installationRevokeSuffix,
   lineHandoffSuffix,
   lineHandoffVersion,
@@ -63,7 +62,6 @@ export function createReportClient({ endpoint, token, beforeSend, receiptHandoff
       ...(typeof result.lineHandoffProof === 'string' && lineHandoffProofPattern.test(result.lineHandoffProof)
         ? { lineHandoffProof: result.lineHandoffProof }
         : {}),
-      ...(typeof result.lineCode === 'string' && legacyLineCodePattern.test(result.lineCode) ? { lineCode: result.lineCode } : {}),
     };
   };
 }
@@ -85,7 +83,7 @@ export function createReportHandoffClient({
       signal: timeoutSignal(10_000),
     });
     const result = record(await r.json().catch(() => null));
-    if (!r.ok || typeof result.lineCode !== 'string' || !receiptLineCodePattern.test(result.lineCode)) {
+    if (!r.ok || typeof result.lineCode !== 'string' || !supportCodePattern.test(result.lineCode)) {
       throw new ReportSendError(r.status, typeof result.error === 'string' ? result.error : undefined);
     }
     return { lineCode: result.lineCode };
