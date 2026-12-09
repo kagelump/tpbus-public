@@ -2,10 +2,11 @@
 //   npx vite-node scripts/build-seed.mjs [-- --force] [--with-ntpc]
 // The new index must pass the app's own refresh check against the committed seed (seed-guard.mjs: counts within ±20% per generation, no
 // source lost); otherwise nothing is written. --force writes anyway (only after checking the feeds really changed that much).
-import { gzipSync, gunzipSync } from 'node:zlib';
+import { gunzipSync } from 'node:zlib';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { describeCounts, seedGuard } from './seed-guard.mjs';
-import { mergeSources, sourceIndex } from '../src/data/static-index.ts';
+import { describeCounts } from './seed-guard.mjs';
+import { assembleSeed, decodeSeed, encodeSeed } from './seed-build.mjs';
+import { sourceIndex } from '../src/data/static-index.ts';
 import { liveFeeds } from '../src/data/transit-feeds.ts';
 const B = 'https://tcgbusfs.blob.core.windows.net/blobbus';
 const get = async n => {
@@ -15,22 +16,24 @@ const get = async n => {
 };
 const [loc, stop, route] = await Promise.all(['GetStopLocation', 'GetStop', 'GetRoute'].map(get));
 const SEED = new URL('../public/seed-static.json.gz', import.meta.url);
-const prev = existsSync(SEED) ? JSON.parse(gunzipSync(readFileSync(SEED)).toString('utf8')) : undefined;
-// The public app repo ships a Taipei-only seed (New Taipei's terms are not confirmed for redistribution): a seed that has only
-// Taipei stays so, unless --with-ntpc. A two-city seed needs New Taipei, so a failed fetch fails loudly rather than drop a source.
-const taipeiOnly = prev?.sources?.join() === 'tpe' && !process.argv.includes('--with-ntpc');
+const prev = existsSync(SEED) ? decodeSeed(readFileSync(SEED)) : undefined;
 const taipei = sourceIndex('tpe', { loc, stop, route });
 // New Taipei through the app's own feed and builder (blob-based; carries routeIdByPath and servicePaths).
 const ntpc = async () => sourceIndex('ntpc', (await liveFeeds().get('ntpc').static.fetch()).body);
-const idx = taipeiOnly ? taipei : mergeSources(taipei, await ntpc());
-const guard = seedGuard(idx, prev, { force: process.argv.includes('--force') });
+const { index: idx, guard } = await assembleSeed({
+  taipei,
+  loadNtpc: ntpc,
+  prev,
+  withNtpc: process.argv.includes('--with-ntpc'),
+  force: process.argv.includes('--force'),
+});
 console.log(describeCounts(guard));
 if (!guard.ok) {
   console.error(`seed NOT written: ${guard.reason}. Check the feeds (scripts/probe-feeds.mjs); --force overrides.`);
   process.exit(1);
 }
 if (guard.forced) console.warn(`seed written despite: ${guard.reason} (--force)`);
-const out = gzipSync(JSON.stringify(idx));
+const out = encodeSeed(idx);
 writeFileSync(SEED, out);
 console.log(
   'seed',
