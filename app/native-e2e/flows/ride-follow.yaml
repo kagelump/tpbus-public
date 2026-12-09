@@ -61,8 +61,25 @@ name: ride-follow
     timeout: 20000
     optional: true
 - takeScreenshot: map-ride-3
+# Background for 45 s (past the pinned track's 30 s validity), then resume.
+- pressKey: Home
 - extendedWaitUntil:
-    visible: 'never-appears-wait-40s'
-    timeout: 40000
+    visible: 'never-appears-wait-45s'
+    timeout: 45000
     optional: true
-- takeScreenshot: map-ride-4
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible: 'Stop following'
+    timeout: 15000
+- takeScreenshot: map-ride-resume-0
+- extendedWaitUntil:
+    visible: 'never-appears-wait-10s-b'
+    timeout: 10000
+    optional: true
+- takeScreenshot: map-ride-resume-10
+- extendedWaitUntil:
+    visible: 'never-appears-wait-30s-b'
+    timeout: 30000
+    optional: true
+- takeScreenshot: map-ride-resume-40
