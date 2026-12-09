@@ -269,7 +269,7 @@ export class RideReminderUi {
     // The row variant prepares the selected stop when its row opens, so its bell starts in one tap.
     const { reminder, starting, problem: shownProblem, busy: operating } = this.state;
     if (placement === 'row' && selected !== null && expanded !== false && bellable(selected) && selected !== related && !operating) {
-      void this.journey.prepare(routeTarget(view), selected).catch(() => {});
+      void this.journey.prefetch(routeTarget(view), selected).catch(() => {});
     }
 
     const status = reminder?.status,
