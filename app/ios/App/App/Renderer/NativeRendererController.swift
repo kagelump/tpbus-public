@@ -385,7 +385,18 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
 
     // Validate & commit fleet atomically before mutating any scene state
     if let incomingFleet = resolvedFleet {
-      switch fleet.commit(incomingFleet) {
+      #if DEBUG
+        if overlay.followingBus {
+          let now = clock.nowEpochMs()
+          let foc = incomingFleet.tracks.filter { $0.role == .focused }.map { "\($0.id) path=\($0.pathRef?.id ?? "-") validIn=\(Int($0.validUntilEpochMs - now))ms" }
+          NSLog("[tpbus] RIDEDIAG commit r\(tx.revision) tracks=\(incomingFleet.tracks.count) paths=\(incomingFleet.paths?.count ?? 0) focused=\(foc)")
+        }
+      #endif
+      let commitResult = fleet.commit(incomingFleet)
+      #if DEBUG
+        if case .applied = commitResult {} else { NSLog("[tpbus] RIDEDIAG commit r\(tx.revision) REJECTED \(commitResult)") }
+      #endif
+      switch commitResult {
       case .applied:
         break
       case .rejectedInvalidPayload:

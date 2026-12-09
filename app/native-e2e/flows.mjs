@@ -152,6 +152,14 @@ export const FLOWS = [
     ]),
   },
   {
+    name: 'ride-follow',
+    file: 'ride-follow.yaml',
+    covers: 'DIAGNOSTIC: follow a live bus on route 22; is the followed bus drawn',
+    platforms: ['ios'],
+    permissions: { location: 'granted' },
+    at: XINYI_DUNHUA,
+  },
+  {
     name: 'route-stop-back',
     file: 'route-stop-back.yaml',
     covers: "a route stop selected, opened as a stop (the camera goes to it), and Back: the route's camera as it was left",

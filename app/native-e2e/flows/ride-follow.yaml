@@ -1,0 +1,51 @@
+# DIAGNOSTIC (temporary): follow a live bus on route 22 and capture the map, to see whether the followed bus is drawn.
+appId: org.hinoka.tpbus
+name: ride-follow
+---
+- runFlow:
+    file: common/launch.yaml
+    env:
+      LOCATION: granted
+- extendedWaitUntil:
+    visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
+    timeout: 90000
+- runFlow:
+    file: common/open-route.yaml
+    env:
+      QUERY: '22'
+      ROUTE: 'Route, 22, .*'
+- extendedWaitUntil:
+    visible: 'Stop 1, Songde Stop.*'
+    timeout: 20000
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-route
+- scrollUntilVisible:
+    element: 'Stop 12, .*'
+    direction: DOWN
+    timeout: 20000
+- tapOn: 'Stop 12, .*'
+- extendedWaitUntil:
+    visible: 'Follow this bus'
+    timeout: 60000
+- takeScreenshot: map-route-selected
+- tapOn: 'Follow this bus'
+- extendedWaitUntil:
+    visible: 'Stop following'
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: map-ride-1
+- extendedWaitUntil:
+    visible: 'never-appears-wait-10s'
+    timeout: 10000
+    optional: true
+- takeScreenshot: map-ride-2
+- extendedWaitUntil:
+    visible: 'never-appears-wait-20s'
+    timeout: 20000
+    optional: true
+- takeScreenshot: map-ride-3
+- extendedWaitUntil:
+    visible: 'never-appears-wait-40s'
+    timeout: 40000
+    optional: true
+- takeScreenshot: map-ride-4

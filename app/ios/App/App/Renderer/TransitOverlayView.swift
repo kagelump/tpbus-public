@@ -30,6 +30,7 @@ final class TransitOverlayView: UIView {
     didSet { if followingBus != oldValue { updateLinkState() } }
   }
   private var isBackgrounded = false
+  private var lastRideDiag: CFTimeInterval = 0
   private var lastVehicles: [EvaluatedVehicle] = []
   private var presentedAnchors: [String: CGPoint] = [:]
   /** Tap radius per drawn bus body (half its on-screen length, at least the dot's 24 pt). */
@@ -586,6 +587,17 @@ final class TransitOverlayView: UIView {
       }
     }
     visibleVehicleCount = visibleCount
+    #if DEBUG
+      if followingBus, CACurrentMediaTime() - lastRideDiag > 1 {
+        lastRideDiag = CACurrentMediaTime()
+        let foc = vehicles.filter { $0.role == .focused }
+        let desc = foc.map { v -> String in
+          let p = map.convert(CLLocationCoordinate2D(latitude: v.lat, longitude: v.lon), toPointTo: map)
+          return "\(v.id) fade=\(String(format: "%.2f", v.fade)) pt=(\(Int(p.x)),\(Int(p.y))) drawn=\(presentedAnchors[v.id] != nil) body=\(vehicleLayers[v.id].map { !$0.body.isHidden } ?? false) alpha=\(vehicleLayers[v.id]?.root.opacity ?? -1)"
+        }.joined(separator: "; ")
+        NSLog("[tpbus] RIDEDIAG overlay hidden=\(isHidden) bounds=\(Int(bounds.width))x\(Int(bounds.height)) z=\(String(format: "%.2f", z)) pitch=\(Int(pitchDeg)) closeUp=\(closeUp) showFleet=\(showFleet) vehicles=\(vehicles.count) tracks=\(fleet.totalTrackCount) visible=\(visibleCount) focused=[\(desc)] now=\(Int(nowEpochMs))")
+      }
+    #endif
     drawApproachLink(vehicles: showFleet ? vehicles : [], map: map)
 
     // Clean up removed/expired vehicle nodes

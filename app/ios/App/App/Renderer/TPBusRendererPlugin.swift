@@ -55,9 +55,15 @@ public final class TPBusRendererPlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMes
       let probeT0 = CACurrentMediaTime()
     #endif
     guard let raw = message.body as? String,
-          let data = raw.data(using: .utf8),
-          let msg = try? decoder.decode(WireBridgeMessage.self, from: data)
+          let data = raw.data(using: .utf8)
     else { return }
+    let msg: WireBridgeMessage
+    do { msg = try decoder.decode(WireBridgeMessage.self, from: data) } catch {
+      #if DEBUG
+        NSLog("[tpbus] RIDEDIAG bridge decode FAILED %@ bytes=%d", String(describing: error), data.count)
+      #endif
+      return
+    }
     #if DEBUG
       InteractionProbe.shared.noteDecode(ms: (CACurrentMediaTime() - probeT0) * 1000, bytes: data.count)
     #endif
