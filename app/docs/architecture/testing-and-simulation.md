@@ -12,7 +12,7 @@
 | native | `RendererCoreTests` (Swift) and the shared `motion-golden.json`; C matcher via ctypes | Swift and Kotlin tests are not in presubmit; wire schema, palette and tokens have no shared fixtures; neither ride runtime has tests |
 
 The table is as of `e4b6ccf`. On `main` at `9d8606a`:
-- There are 179 vitest files, and `ui/` controllers are tested on happy-dom through their `Deps` interface (`// @vitest-environment happy-dom`). `main.ts` still has no unit tests.
+- There are 179 vitest files, and `ui/` controllers are tested on happy-dom through their `Deps` interface (`// @vitest-environment happy-dom`). The app root (`src/app/bootstrap.ts`, main.ts's body until step 6.4) still has no unit tests.
 - There are 45 browser flows. Flows that check product behaviour read the map through the renderer-neutral `window.__tpbus.view` (`src/ui/view-hook.ts`); GL-specific checks still use `__tpbus.adapter`. Some route and cache coverage is still open.
 - Presubmit runs the Swift (`swift (BusOverlay)`, `swift (app tests)`) and Android JVM (`android unit tests`) suites where the toolchain exists, and skips them elsewhere.
 - Wire fixtures are shared: see [Native parity](#native-parity). Palette and tokens still have no shared fixture.

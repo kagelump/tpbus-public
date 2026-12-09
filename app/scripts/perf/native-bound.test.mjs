@@ -16,8 +16,8 @@ import { offsetCenter, scenariosFor } from '../../src/core/perf-scenario.ts';
 import { busAt, busPlan, fleetLines, planMs } from '../../src/core/synthetic-fleet.ts';
 import { trackAt } from '../../src/core/bus-track.ts';
 
-test("reads the perf build's home camera from src/main.ts", () => {
-  const main = readFileSync(new URL('../../src/main.ts', import.meta.url), 'utf8');
+test("reads the perf build's home camera from src/app/bootstrap.ts", () => {
+  const main = readFileSync(new URL('../../src/app/bootstrap.ts', import.meta.url), 'utf8');
   assert.deepEqual(fixtureView(main), { center: [121.5487, 25.0335], zoom: 15, pitch: 0, bearing: 0 });
   assert.throws(() => fixtureView('const X = 1;'), /FIXTURE_VIEW not found/);
 });

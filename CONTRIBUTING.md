@@ -39,7 +39,7 @@ npm run dev                # http://localhost:5180
 ## 4. Make a change
 
 1. Branch from `main`.
-2. Put logic in `app/src/core/` (pure, unit-tested) or a pure renderer in `app/src/ui/`; keep `main.ts` to wiring. See [app/README.md](app/README.md#architecture) for the module layout.
+2. Put logic in `app/src/core/` (pure, unit-tested) or a pure renderer in `app/src/ui/`; keep the app root (`app/src/app/bootstrap.ts`) to wiring. See [app/README.md](app/README.md#architecture) for the module layout.
 3. Add or update tests next to the change (see the table below).
 4. Update the docs that describe the behaviour ([docs/product-north-star.md](docs/product-north-star.md), `app/README.md`, `app/DESIGN.md` or a living doc in [docs/README.md](docs/README.md)).
 5. Run **presubmit** and fix anything it reports.
@@ -110,7 +110,7 @@ Coverage (not a gate; use it before and after a refactor step to see what a chan
 cd app
 npm run coverage                       # unit tests: coverage/ (index.html, coverage-final.json), text summary in the terminal
 npm run e2e:coverage -- smoke,ride     # browser flows: which app lines each flow ran, unioned with the unit run above if present;
-                                       # tables in e2e/out/coverage/, including main.ts by section
+                                       # tables in e2e/out/coverage/, including the app root by section
 ```
 
 The browser-flow numbers say what *ran* during a flow, not what a flow checked. They cannot see the data worker, and the flows run GL JS, not the native renderer.

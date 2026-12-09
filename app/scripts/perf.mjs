@@ -58,6 +58,7 @@ async function provenance() {
   const sourceHashes = {};
   for (const path of [
     'src/main.ts',
+    'src/app/bootstrap.ts',
     'src/core/scene.ts',
     'src/core/theme.ts',
     'src/ui/controller.ts',

@@ -200,8 +200,8 @@ The owner cleared Phase 5 to start on 2026-12-09, before the device validation s
 
 | Measure                                           | Today (`e4b6ccf`)                                                                       | Target                          |
 | ------------------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------- |
-| `main.ts` lines                                   | 6,676                                                                                   | about 50                        |
-| top-level mutable bindings in `main.ts`           | 108                                                                                     | 0                               |
+| `main.ts` lines                                   | 6,676; since 6.4, 65 (its body is `src/app/bootstrap.ts`, about 4,200)                  | about 50                        |
+| top-level mutable bindings in `main.ts`           | 108; since 6.4, 0 (they are locals of `bootstrap`)                                      | 0                               |
 | `adapter.*` call sites outside backends           | about 224 lines                                                                         | 0                               |
 | e2e references to `__tpbus.adapter`               | 123                                                                                     | only GL JS backend diagnostics  |
 | places a map feature must be written (TypeScript) | 2 (+ native)                                                                            | 1 (+ native drawing)            |

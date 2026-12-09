@@ -1,7 +1,7 @@
 // The native gate's flows: what each covers, where it can run, and the device state the runner sets before Maestro starts it.
 // A flow file is plain Maestro YAML in flows/; per-platform steps branch on `${PLATFORM}` (ios or android).
 
-/** The fixture data covers Xinyi & Dunhua (src/main.ts FIXTURE_VIEW): the rider starts beside its stops. */
+/** The fixture data covers Xinyi & Dunhua (src/app/bootstrap.ts FIXTURE_VIEW): the rider starts beside its stops. */
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CAMERA_MOVED_MIN, CAMERA_SAME_MAX, changedShare, decodePng, meanColour } from './lib/png.mjs';

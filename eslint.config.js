@@ -109,13 +109,14 @@ const FEATURES_PATTERN = {
 };
 /**
  * Step 3.6a: the GL JS backend (backends/gl-js/: the GL drawing, GlScene, and the GlMapDriver over MapLibre) is built by src/app/platform.ts
- * only. Since step 3.7 deleted MapAdapter, main.ts and ui/ may only name its types (`import type`). Everything else refuses the
+ * only. Since step 3.7 deleted MapAdapter, the app root (src/app/bootstrap.ts, main.ts until step 6.4) and ui/ may only name its types (`import type`). Everything else refuses the
  * directory outright (`NO_GL_BACKEND`, and the `backends` in
  * CORE_PATTERNS, FEATURES_PATTERN and the shell/, platform/ and sim/ rules), but for the listed exceptions: features/follow's types of
  * the GL bus and signal layers it drives (`FOLLOW_FEATURES_PATTERN`; the layers stay in the backend, owner decision 2026-12-08), and the
- * value imports main.ts and ui/view-hook.ts make, each with an eslint-disable comment saying so. src/app/, the composition root, is not restricted.
+ * value imports the app root and ui/view-hook.ts make, each with an eslint-disable comment saying so. The rest of src/app/ is not restricted.
  */
-const GL_BACKEND_MESSAGE = 'Only src/app/ builds the GL JS backend (backends/gl-js/); main.ts and ui/ may name its types only.';
+const GL_BACKEND_MESSAGE =
+  'Only src/app/ builds the GL JS backend (backends/gl-js/); src/app/bootstrap.ts and ui/ may name its types only.';
 const NO_GL_BACKEND = { regex: '(?:^|/)backends/gl-js(?:/|$)', message: GL_BACKEND_MESSAGE };
 const GL_BACKEND_VALUES = {
   selector:
@@ -123,7 +124,7 @@ const GL_BACKEND_VALUES = {
   message: GL_BACKEND_MESSAGE,
 };
 /**
- * features/follow: FEATURES_PATTERN, but for the GL bus and signal layers, whose types its `FollowMap` names (main.ts hands it the host's
+ * features/follow: FEATURES_PATTERN, but for the GL bus and signal layers, whose types its `FollowMap` names (the app root hands it the host's
  * `buses` and `signals`). Step 3.6d deleted the GL Smart Follow loop, and with it `map-rebuild`.
  */
 const FOLLOW_FEATURES_PATTERN = {
@@ -132,11 +133,11 @@ const FOLLOW_FEATURES_PATTERN = {
   message: FEATURES_PATTERN.message,
 };
 /**
- * main.ts and features/ move the camera through the camera director (presentation/camera-director, step 3.5b): `cameraDirector.request`
+ * The app root (src/app/bootstrap.ts) and features/ move the camera through the camera director (presentation/camera-director, step 3.5b): `cameraDirector.request`
  * with an intent, `cameraDirector.stop`, never the map's own camera calls. The move methods (`jumpTo`, `easeTo`, `flyTo`, `panTo`, …) are
  * refused on any object, so an alias of the map, a cast or a computed key does not get past it; `stopCamera` and `animateCamera` are
  * refused on the map host (`adapter`, step 3.7); `stop`, a common name (`launch.stop()`, `poller?.stop()`), is refused on `*.map` (bare, behind `!` or a cast, or computed) and on an object named `m` or `map`, the names an
- * alias of the map takes. The one listed exception: main.ts's dev perf hooks (startPerfScenarios), which measure the raw map call and say
+ * alias of the map takes. The one listed exception: the app root's dev perf hooks (startPerfScenarios), which measure the raw map call and say
  * so with an eslint-disable comment. The scene camera's moves (step 3.5c) are refused below, follow included since step 3.6d (its ride
  * camera is the renderer's fit per leg, `FollowRideCamera.fitRide`). `setInteractive` (step 3.5d) is refused on any object.
  */
@@ -169,7 +170,7 @@ const NO_DIRECT_CAMERA = [
 ];
 /**
  * Step 3.5c: the scene camera's moves too. The controller's eases and the host's route-motion stop are the camera port's to call
- * (ui/scene-camera-port), so main.ts and features/ ask the director: a scene `fit`, `anchor` or `open`, `stop('gesture')`,
+ * (ui/scene-camera-port), so the app root and features/ ask the director: a scene `fit`, `anchor` or `open`, `stop('gesture')`,
  * `stop('scene')`. Refused on any object, like the map's move methods. features/follow too since step 3.6d (its ride end is a `restore`
  * fit, a ride's start `stop('gesture')`).
  */
@@ -177,7 +178,7 @@ const SCENE_CAMERA_METHODS = 'easeCameraFrom|moveTarget|enterStop|cancelCameraAn
 /**
  * Step 3.5d: MapLibre's gesture handlers (`map.dragPan.disable()`, …) are switched by the host's port, behind
  * `cameraDirector.interactive`. Their switches (`enable`, `disable`, `enableRotation`, `disableRotation`) are refused on any object, like
- * the camera's move methods, so a loop over the handlers or an alias of one does not get past it; main.ts and features/ call no other
+ * the camera's move methods, so a loop over the handlers or an alias of one does not get past it; the app root and features/ call no other
  * `enable`/`disable`. Step 3.5e: features/follow too, whose ride gesture policy (zoom about the bus, no rotation) is the director's
  * `rideGestures(on)`, so the rule covers it.
  */
@@ -462,7 +463,7 @@ export default tseslint.config(
     },
   },
   // Everything else in app/src: no sim/ in production code. ui/ and renderers/ also stay apart (step 0.8): the map backends serve the
-  // UI through main.ts (later src/app/), so neither imports the other. No GL JS backend either (step 3.6a).
+  // UI through the app root (src/app/), so neither imports the other. No GL JS backend either (step 3.6a).
   appSrcBlock(['app/src/**/*.ts'], {
     ignores: [...RESTRICTED_DIRS, 'app/src/ui/**', 'app/src/renderers/**', 'app/src/backends/gl-js/**'],
     patterns: [NO_GL_BACKEND],
@@ -480,7 +481,7 @@ export default tseslint.config(
       NO_SCENE_INPUT_RULES,
     ],
   }),
-  // main.ts subscribes to shell/events' channels: the map host's and the sheet controller's hook slots are bound once (step 1.8), and an
+  // The app root (src/app/bootstrap.ts, main.ts until step 6.4) subscribes to shell/events' channels: the map host's and the sheet controller's hook slots are bound once (step 1.8), and an
   // assignment would silently take a slot from its channel.
   appSrcBlock(['app/src/app/bootstrap.ts'], {
     syntax: [
