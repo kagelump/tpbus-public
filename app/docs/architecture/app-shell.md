@@ -79,7 +79,7 @@ export async function bootstrap(env: AppEnv): Promise<App> {
 
 `main.ts` shrinks to choosing an `AppEnv` (live, `?fixture`, `?replay=…`, a perf scenario) and calling `bootstrap`.
 
-**Step 6.4** did that seam: `main.ts` (about 65 lines) chooses the `AppEnv` (the page's query, `?fixture` and `?fixture&tiles`, the `?replay=`/`?record` dev data, where the OTA check runs, a perf scenario build, a native regression build) and calls `bootstrap(env)`. `src/app/bootstrap.ts` is main.ts's body moved unchanged into that function, the environment's bindings read from `env` under their old names. It is not yet the wiring sketched above: it still holds the screens' remaining wiring, the ride and location UI and the menus, as closures over its own bindings, and the kernel (`src/app/kernel.ts`) is still its own composition, not this function with the DOM-bound parts left out.
+**Step 6.4** did that seam: `main.ts` (about 65 lines) chooses the `AppEnv` (the page's query, `?fixture` and `?fixture&tiles`, the `?replay=`/`?record` dev data, where the OTA check runs, a perf scenario build, a native regression build) and calls `bootstrap(env)`. `src/app/bootstrap.ts` is main.ts's body moved unchanged into that function, the environment's bindings read from `env` under their old names (a field only a dev, test, perf or native regression build sets is read behind that build's flag, so production builds still drop the code it guards). It is not yet the wiring sketched above: it still holds the screens' remaining wiring, the ride and location UI and the menus, as closures over its own bindings, and the kernel (`src/app/kernel.ts`) is still its own composition, not this function with the DOM-bound parts left out.
 
 ### The store primitive
 

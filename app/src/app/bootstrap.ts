@@ -217,15 +217,15 @@ export interface AppEnv {
 
 /** The app root: builds and wires everything for the environment `env` and starts the boot. */
 export function bootstrap(env: AppEnv): void {
-  const {
-    query: Q,
-    fixtureOffline: FIXTURE_OFFLINE,
-    fixtureMapOffline: FIXTURE_MAP_OFFLINE,
-    devData,
-    ota,
-    perfScenario: PERF_SCENARIO,
-    nativeE2e: NATIVE_E2E,
-  } = env;
+  // The environment under main.ts's old names. Each field that only a dev, test, perf or native regression build sets is read behind
+  // that build's flag, so a build without it still folds the field to a constant and drops the code it guards (the perf runner, the
+  // synthetic fleet, the fixture and replay paths), as when these were main.ts's module constants.
+  const { query: Q, ota } = env,
+    FIXTURE_OFFLINE = __FIXTURES__ && env.fixtureOffline,
+    FIXTURE_MAP_OFFLINE = __FIXTURES__ && env.fixtureMapOffline,
+    devData = __FIXTURES__ ? env.devData : null,
+    PERF_SCENARIO: string = import.meta.env.VITE_PERF_SCENARIO ? env.perfScenario : '',
+    NATIVE_E2E = import.meta.env.VITE_NATIVE_E2E === '1' && env.nativeE2e;
   const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
   /** The geo bundles under public/geo (lanes, road shapes, crossings, platforms, signals): one instance for the page (services/geo-bundles, step 4.1). */
   const geo = new GeoBundles({ fetch: liveGeoFetch, log: liveLog });

@@ -47,7 +47,7 @@ describe('browser-flow coverage helpers', () => {
     expect(modulePath('not a url')).toBeNull();
   });
 
-  it('splits the app root at its `// ---- name` markers, indented or not', () => {
+  it('splits the app root at its `// ---- name` markers, at the top level or one indent in', () => {
     const lines = ['import x;', '// ---- boot', 'boot();', '  // ---- stop view: the sheet', 'a();', 'b();'];
     expect(sections(lines)).toEqual([
       { start: 1, end: 1, name: 'imports and top-level state' },

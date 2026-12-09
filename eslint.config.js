@@ -109,9 +109,8 @@ const FEATURES_PATTERN = {
 };
 /**
  * Step 3.6a: the GL JS backend (backends/gl-js/: the GL drawing, GlScene, and the GlMapDriver over MapLibre) is built by src/app/platform.ts
- * only. Since step 3.7 deleted MapAdapter, the app root (src/app/bootstrap.ts, main.ts until step 6.4) and ui/ may only name its types (`import type`). Everything else refuses the
- * directory outright (`NO_GL_BACKEND`, and the `backends` in
- * CORE_PATTERNS, FEATURES_PATTERN and the shell/, platform/ and sim/ rules), but for the listed exceptions: features/follow's types of
+ * only. Since step 3.7 deleted MapAdapter, the app root (src/app/bootstrap.ts, main.ts until step 6.4) and ui/ may only name its
+ * types (`import type`). Everything else refuses the directory outright (`NO_GL_BACKEND`, and the `backends` in CORE_PATTERNS, FEATURES_PATTERN and the shell/, platform/ and sim/ rules), but for the listed exceptions: features/follow's types of
  * the GL bus and signal layers it drives (`FOLLOW_FEATURES_PATTERN`; the layers stay in the backend, owner decision 2026-12-08), and the
  * value imports the app root and ui/view-hook.ts make, each with an eslint-disable comment saying so. The rest of src/app/ is not restricted.
  */
@@ -124,8 +123,8 @@ const GL_BACKEND_VALUES = {
   message: GL_BACKEND_MESSAGE,
 };
 /**
- * features/follow: FEATURES_PATTERN, but for the GL bus and signal layers, whose types its `FollowMap` names (the app root hands it the host's
- * `buses` and `signals`). Step 3.6d deleted the GL Smart Follow loop, and with it `map-rebuild`.
+ * features/follow: FEATURES_PATTERN, but for the GL bus and signal layers, whose types its `FollowMap` names (the app root hands it the
+ * host's `buses` and `signals`). Step 3.6d deleted the GL Smart Follow loop, and with it `map-rebuild`.
  */
 const FOLLOW_FEATURES_PATTERN = {
   regex:
@@ -133,8 +132,8 @@ const FOLLOW_FEATURES_PATTERN = {
   message: FEATURES_PATTERN.message,
 };
 /**
- * The app root (src/app/bootstrap.ts) and features/ move the camera through the camera director (presentation/camera-director, step 3.5b): `cameraDirector.request`
- * with an intent, `cameraDirector.stop`, never the map's own camera calls. The move methods (`jumpTo`, `easeTo`, `flyTo`, `panTo`, …) are
+ * The app root (src/app/bootstrap.ts) and features/ move the camera through the camera director (presentation/camera-director, step
+ * 3.5b): `cameraDirector.request` with an intent, `cameraDirector.stop`, never the map's own camera calls. The move methods (`jumpTo`, `easeTo`, `flyTo`, `panTo`, …) are
  * refused on any object, so an alias of the map, a cast or a computed key does not get past it; `stopCamera` and `animateCamera` are
  * refused on the map host (`adapter`, step 3.7); `stop`, a common name (`launch.stop()`, `poller?.stop()`), is refused on `*.map` (bare, behind `!` or a cast, or computed) and on an object named `m` or `map`, the names an
  * alias of the map takes. The one listed exception: the app root's dev perf hooks (startPerfScenarios), which measure the raw map call and say
@@ -481,8 +480,8 @@ export default tseslint.config(
       NO_SCENE_INPUT_RULES,
     ],
   }),
-  // The app root (src/app/bootstrap.ts, main.ts until step 6.4) subscribes to shell/events' channels: the map host's and the sheet controller's hook slots are bound once (step 1.8), and an
-  // assignment would silently take a slot from its channel.
+  // The app root (src/app/bootstrap.ts, main.ts until step 6.4) subscribes to shell/events' channels: the map host's and the sheet
+  // controller's hook slots are bound once (step 1.8), and an assignment would silently take a slot from its channel.
   appSrcBlock(['app/src/app/bootstrap.ts'], {
     syntax: [
       {
@@ -511,7 +510,10 @@ export default tseslint.config(
   appSrcBlock(['app/src/ui/**/*.ts'], {
     ignores: RESTRICTED_DIRS,
     patterns: [
-      { regex: '(?:^|/)renderers(?:/|$)', message: 'ui/ does not import renderers/; take what it needs as a dependency from main.ts.' },
+      {
+        regex: '(?:^|/)renderers(?:/|$)',
+        message: 'ui/ does not import renderers/; take what it needs as a dependency from the app root.',
+      },
       NO_SCENE_INPUT_RULES,
     ],
     syntax: [GL_BACKEND_VALUES],
