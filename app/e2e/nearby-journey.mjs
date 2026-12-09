@@ -183,7 +183,7 @@ try {
   await page.locator('#closeplace').click();
   await page.close();
 
-  // ---- Denied, unavailable and timeout keep a clear manual-search or retry path on one hint card (the repeat wording never shows today).
+  // ---- Denied, unavailable and timeout keep a clear manual-search or retry path on one hint card.
   for (const [code, expected, action] of [
     [1, /未允許定位|Location was not allowed/, 'search'],
     [2, /無法取得位置|Could not get your location/, 'locate'],
@@ -215,9 +215,14 @@ try {
       assert.equal(await p.locator('#maphint').isHidden(), true, 'the card steps aside while ◎ retries');
       await geo(p, 'reject', code);
       await p.locator('#maphint').waitFor();
-      // The card comes back with the same path. (Its "the retry also failed" wording never shows from here: ◎ resets the repeat count
-      // before asking, see clearNearby; reported rather than pinned.)
+      // The card comes back with the same path, and a repeat of the same failure says so (the failure memory survives the retry).
       assert.match(await p.locator('#maphinttext').innerText(), expected);
+      assert.match(
+        await p.locator('#maphinttext').innerText(),
+        /再試一次仍然失敗|The retry also failed/,
+        'a repeat failure says the retry failed',
+      );
+      assert.equal(await p.evaluate(() => window.__tpbus.hint.repeat), 1);
       assert.equal(await p.evaluate(() => document.activeElement?.id), 'maphintaction', 'a retry from the card keeps focus on it');
       // ✕ dismisses the card and leaves the map as it was.
       await p.locator('#maphintclose').click();

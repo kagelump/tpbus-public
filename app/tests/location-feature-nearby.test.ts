@@ -153,14 +153,39 @@ describe('NearbyController', () => {
     expect(calls).toContain('hint error denied 0');
     expect(ctl.lastFailure).toBe('denied');
     focusHint(true);
-    ctl.locate(); // clears the failure first
+    ctl.locate(); // a retry keeps the failure memory, so the same failure again is a repeat
     answer().fail({ code: 1 });
     await flush();
-    expect(calls.slice(-2)).toEqual(['hint error denied 0', 'focus action']);
+    expect(calls.slice(-2)).toEqual(['hint error denied 1', 'focus action']);
     ctl.locate();
     timers.at(-1)!();
     expect(calls.slice(-2)).toEqual(['hint error timeout 0', 'focus action']);
     expect(ctl.pending).toBe(false);
+  });
+
+  it('the failure memory survives a retry, and resets on success or ✕', async () => {
+    const { ctl, calls, answer } = setup();
+    ctl.locate();
+    answer().fail({ code: 3 });
+    await flush();
+    ctl.locate();
+    answer().fail({ code: 3 });
+    await flush();
+    expect(calls.slice(-1)).toEqual(['hint error timeout 1']);
+    ctl.closeHint();
+    expect(ctl.lastFailure).toBeNull();
+    ctl.locate();
+    answer().fail({ code: 3 });
+    await flush();
+    expect(calls.slice(-1)).toEqual(['hint error timeout 0']);
+    ctl.locate();
+    answer().ok(fix());
+    await flush();
+    expect(ctl.lastFailure).toBeNull();
+    ctl.locate();
+    answer().fail({ code: 3 });
+    await flush();
+    expect(calls.slice(-1)).toEqual(['hint error timeout 0']);
   });
 
   it('unsupported, invalid and unloaded data', async () => {
