@@ -4,7 +4,7 @@
 // never rebuilt under the finger and the sheet still lands on the current ETAs once it stops.
 //
 // Moved from main.ts without changing what runs when (recorded in the plan row). The poll loop (a route watch of services/arrivals since
-// step 4.5) and the arrivals fetch come in through `RouteArrivalsDeps` by shape (features/ never import data/); main.ts keeps `connectionChanged` (shared with the stop poller),
+// step 4.5) and the arrivals fetch come in through `RouteArrivalsDeps` by shape (features/ never import data/); bootstrap.ts keeps `connectionChanged` (shared with the stop poller),
 // the sheet's render, the route highlight and the arrival camera, which it passes in.
 
 import type { Clock, Cancel, Scheduler } from '../../ports';
@@ -50,7 +50,7 @@ export interface RouteArrivalPoll {
 }
 
 export interface RouteArrivalsDeps {
-  /** The current static index (main.ts catIndex); a poll for another index is not current. */
+  /** The current static index (bootstrap.ts catIndex); a poll for another index is not current. */
   index(): StaticIndex;
   /** The current route frame, read when a poll answers. */
   frame(): RouteFrame | null;
@@ -75,7 +75,7 @@ export interface RouteArrivalsDeps {
   updateArrivalCamera(): void;
   /** Whether a repaint can run at all: the route is mounted, the page is in view and no card's entry motion is running. */
   canRepaint(): boolean;
-  /** A finger on the map or the sheet (main.ts routeInputActive). */
+  /** A finger on the map or the sheet (bootstrap.ts routeInputActive). */
   inputActive(): boolean;
   /** Rebuild the sheet in place from the current frame (keeping the live list scroll). */
   render(): void;
@@ -160,7 +160,7 @@ export class RouteArrivalsController {
     poller.setPaused(routeEtaNeed({ routeOpen: true, online: this.d.online() }) === 'paused');
     poller.start(); // the shared Poller owns visibility, backoff and stopped-request invalidation
   }
-  /** The connection changed (main.ts connectionChanged, which repaints after the stop poller's retry). */
+  /** The connection changed (bootstrap.ts connectionChanged, which repaints after the stop poller's retry). */
   connection(online: boolean) {
     this.poll?.poller.setPaused(routeEtaNeed({ routeOpen: true, online }) === 'paused');
     if (online) this.poll?.poller.retryNow();

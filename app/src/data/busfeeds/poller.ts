@@ -4,7 +4,7 @@ import type { Batch } from '../../core/prediction/types';
 import type { Cancel } from '../../ports';
 import { LIVE_POLLER_PORTS, type PollerPorts } from '../poller';
 
-/** Default poll period of a city's bus position feed (main.ts passes the same 15 s explicitly). */
+/** Default poll period of a city's bus position feed (bootstrap.ts passes the same 15 s explicitly). */
 export const DEFAULT_PERIOD_MS = 15_000;
 
 /** Polls `fetchBatch` (a bus position batch by default; the stop-event feed reuses it with its own batch type). */

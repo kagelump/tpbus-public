@@ -1,5 +1,5 @@
 // The measurement ports as the composition root builds them (docs/architecture/app-shell.md#srcapp-the-composition-root). Refactor
-// Phase 0 step 0.9: main.ts calls this with no release, so every build gets the no-op ports, as before. A later step passes the trusted
+// Phase 0 step 0.9: bootstrap.ts calls this with no release, so every build gets the no-op ports, as before. A later step passes the trusted
 // build inputs, the rollout policy and an adapter's sinks; feature code only ever sees the Analytics and Observability ports.
 import { createAnalytics, noopAnalytics, type Analytics, type AnalyticsRecord } from '../analytics';
 import { createObservability, noopObservability, type Observability, type Observation } from '../observability';

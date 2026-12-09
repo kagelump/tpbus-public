@@ -1,13 +1,13 @@
 // features/route/screen: the route screen's mount, entry, direction switch, refresh and exit (Phase 2 step 2.5, the last cluster).
-// `apply` is the router's route destination (applyRouteFrame); `open` pushes a fresh route frame and dispatches it through main.ts's
+// `apply` is the router's route destination (applyRouteFrame); `open` pushes a fresh route frame and dispatches it through bootstrap.ts's
 // applyNavigationFrame (so router.show bumps the epoch as before); `switchDirection` replaces the frame through router.show;
 // `refresh` redraws the open route for a new index or language; `closeToMap` and `recenter` are the sheet's exit and recenter button.
 // The card entry's staged motion (`cardMotionEpoch`), the route asked for before the stop data was in (`pendingEntry`) and whether it
 // can open yet (`entryReady`) are its state.
 //
-// Moved from main.ts with the bodies unchanged (recorded in the plan row): main.ts's free functions and objects come in through
+// Moved from main.ts with the bodies unchanged (recorded in the plan row): bootstrap.ts's free functions and objects come in through
 // `RouteScreenDeps` under their old names, so each body reads as before with `d.` in front. The map overlay calls (drawRoute,
-// setRouteFocusVisible), the follow-suspend memo, the stop-side cleanup, the sheet renders and the waits stay in main.ts.
+// setRouteFocusVisible), the follow-suspend memo, the stop-side cleanup, the sheet renders and the waits stay in bootstrap.ts.
 
 import type { Router } from '../../shell/router';
 import type { SceneController } from '../../ui/controller';
@@ -51,10 +51,10 @@ export interface RouteScreenMap {
   readonly buses?: { detach(): void } | null;
 }
 
-/** main.ts's objects and free functions, under the names the moved bodies use. */
+/** bootstrap.ts's objects and free functions, under the names the moved bodies use. */
 export interface RouteScreenDeps {
   router: Router;
-  /** main.ts's `route`: the router's mirror of the current route frame. */
+  /** bootstrap.ts's `route`: the router's mirror of the current route frame. */
   frame(): RouteFrame | null;
   ctl: SceneController;
   adapter: RouteScreenMap;

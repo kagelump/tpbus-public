@@ -1,5 +1,5 @@
 // The follow view's camera mode (Phase 2 step 2.3, docs/architecture/active-journey.md#the-follow-view-browsing): the transitions that
-// main.ts's ride section made by setting `ride` flags in place, as pure functions that return a patch. The follow controller keeps
+// bootstrap.ts's ride section made by setting `ride` flags in place, as pure functions that return a patch. The follow controller keeps
 // the one mutable `ride` object (callbacks guard on its identity) and applies each patch where the flags were set before, so nothing
 // runs in another order.
 //

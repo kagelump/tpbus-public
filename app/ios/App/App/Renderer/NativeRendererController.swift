@@ -1336,7 +1336,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       addBelowCallouts(l)
     }
 
-    // 3c. The ride's road ahead of the followed bus, as the web ride draws it (main.ts `rideAheadSource`): orange on a white casing, in place
+    // 3c. The ride's road ahead of the followed bus, as the web ride draws it (bootstrap.ts `rideAheadSource`): orange on a white casing, in place
     // of the route line (whose raw road shape zigzags at junctions; this is the smoothed path), widening as the camera comes in. While the
     // bus is off its route, the whole route thin and faint. It lies on the road, under the 3D buildings, as the web ride's does.
     let rideAheadSrc = emptySource(Src.rideAhead)

@@ -5,7 +5,7 @@
 // Moved from main.ts (`startStopPoller`, `refreshStop`'s request and the `poller`, `pollerPlaceId`, `result`, `lastError`, `stopRefresh`,
 // `stopUnchanged` and `departures` bindings) with the bodies unchanged but for the clock (a port; `Date.now` before). Since step 6.1 the
 // stop session (features/stop/controller) holds it; the stop screen (features/stop/screen) decides when it starts, stops and is
-// cleared, the view renders the cards (`render`), and main.ts's sheet frame handler pauses it behind a peeked sheet.
+// cleared, the view renders the cards (`render`), and bootstrap.ts's sheet frame handler pauses it behind a peeked sheet.
 
 import { cityOfLocations } from '../../core/eta-clock';
 import { emptyDepartureLog, observeDepartures, type DepartureLog } from '../../core/departures';
@@ -29,7 +29,7 @@ export interface StopArrivalsWatch {
 export interface StopArrivalsDeps {
   /** The current static index. */
   index(): Pick<StaticIndex, 'visitsByLocation'>;
-  /** The mounted place's id (main.ts `place`), read when the watch answers: an answer for another place is dropped. */
+  /** The mounted place's id (bootstrap.ts `place`), read when the watch answers: an answer for another place is dropped. */
   placeId(): Id | null;
   /** A `stop` watch (services/arrivals `watch`); not started. */
   watch(

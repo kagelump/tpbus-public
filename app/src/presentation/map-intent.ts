@@ -1,4 +1,4 @@
-// The map intent (step 3.3a): what the app wants the map to show, one slot per concern, written by main.ts's sections instead of calling
+// The map intent (step 3.3a): what the app wants the map to show, one slot per concern, written by bootstrap.ts's sections instead of calling
 // the map host. A write-through store: every write records the slot and hands its fields at once, in the slot's fixed order, to the map
 // host (`MapHost`): the context fields as a `SceneWrite` (presentation/scene-channels.ts), from which both hosts build their scene
 // channels (step 3.4i, which deleted the map intent sink, src/app/map-intent-sink.ts), the rest as the host's own setters. An equal

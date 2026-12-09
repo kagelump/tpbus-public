@@ -1,5 +1,5 @@
 // The stop catalog: the static index and the places grouped from it, as one frozen value (refactor Phase 1 step 1.1,
-// docs/architecture/migration-plan.md). main.ts holds it in a store whose only writer is setIndex; readers take catalog.get().
+// docs/architecture/migration-plan.md). bootstrap.ts holds it in a store whose only writer is setIndex; readers take catalog.get().
 import { groupPlaces } from './group';
 import type { Id, Place, StaticIndex } from './types';
 

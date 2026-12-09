@@ -39,7 +39,7 @@ export class SettingsController {
   }
 
   /**
-   * Load what About shows. The platform data lands first and the native version after it, each as soon as it is known, as main.ts
+   * Load what About shows. The platform data lands first and the native version after it, each as soon as it is known, as bootstrap.ts
    * set them before: a re-render in between (a language change) sees the new data with the previous native version.
    */
   async loadAbout(): Promise<void> {

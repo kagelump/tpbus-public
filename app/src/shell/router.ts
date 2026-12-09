@@ -1,7 +1,7 @@
 // shell/router: the one owner of navigation state (docs/architecture/app-shell.md#navigation-router-and-screen-lifecycle). Phase 1
 // step 1.5a: it holds the history (`nav`), the mounted screen, the navigation epoch (once `routeEpoch`) and the deferred close, and is
-// the only writer of them. It applies core/navigation's pure model and nothing else: main.ts's `apply*Frame` functions still do each
-// transition, in their own order. Since 1.5b main.ts's `route` mirrors `nav.current` through `state`; since 1.5c every frame is shown
+// the only writer of them. It applies core/navigation's pure model and nothing else: bootstrap.ts's `apply*Frame` functions still do each
+// transition, in their own order. Since 1.5b bootstrap.ts's `route` mirrors `nav.current` through `state`; since 1.5c every frame is shown
 // through `show`, which calls the registered screen's `mount`; since 1.6 `show` bumps the epoch first and calls the leaving one's
 // `unmount`.
 
@@ -45,7 +45,7 @@ export interface ShowContext {
   left: unknown;
 }
 /**
- * A destination the router shows (step 1.5c). `mount` is the screen's `apply*Frame` in main.ts. A screen releases its own session in
+ * A destination the router shows (step 1.5c). `mount` is the screen's `apply*Frame` in bootstrap.ts. A screen releases its own session in
  * `unmount`, which the router calls when a different kind is shown (step 1.6): mounting never clears another screen's state.
  */
 export interface Screen<K extends ScreenKind = ScreenKind> {
@@ -77,11 +77,11 @@ export class Router {
   readonly state: ReadStore<RouterState>;
   private pending: PendingClose | null = null;
   private screens: Screens | null = null;
-  /** The kind `show` last showed. Not `mounted`, which main.ts also sets by hand (a typed search mounts 'search' without showing it). */
+  /** The kind `show` last showed. Not `mounted`, which bootstrap.ts also sets by hand (a typed search mounts 'search' without showing it). */
   private shown: ScreenKind;
   /** The context of the `show` whose mount is running, if any (a redirect shows again from inside it). */
   private active: ShowContext | null = null;
-  /** What else keeps the app from being idle (an open stop, a card motion: main.ts says, step 4.4). */
+  /** What else keeps the app from being idle (an open stop, a card motion: bootstrap.ts says, step 4.4). */
   private busy: () => boolean = () => false;
   /** One-shot callbacks waiting for `whenIdle`, in the order they asked. */
   private idleWaiters: (() => void)[] = [];

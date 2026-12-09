@@ -4,8 +4,8 @@
 // last fitted for, and the guards that keep a late programmatic Stop or layout moveend from reading as a user pan.
 //
 // Moved from main.ts without changing what runs when (recorded in the plan row). The plan builders (arrivalCameraPlan, routeCameraPlan),
-// the caption, the recenter button, the route chrome and recenterRoute stay in main.ts and come in through `RouteCameraDeps`, as does
-// routeMap: main.ts's mutable copy of core/route-map, so the browser flows' fault injection still reaches it.
+// the caption, the recenter button, the route chrome and recenterRoute stay in bootstrap.ts and come in through `RouteCameraDeps`, as does
+// routeMap: bootstrap.ts's mutable copy of core/route-map, so the browser flows' fault injection still reaches it.
 
 import type { Cancel, Scheduler } from '../../ports';
 import type { CameraSnapshot, Detent, RouteFrame } from '../../core/navigation';
@@ -52,7 +52,7 @@ export function nearRestoreCamera(a: CameraSnapshot, b: CameraSnapshot): boolean
 }
 
 export interface RouteCameraDeps {
-  /** The route frame (main.ts's `route`, the router's mirror), or null. Read again after every write, as main.ts read `route`. */
+  /** The route frame (bootstrap.ts's `route`, the router's mirror), or null. Read again after every write, as bootstrap.ts read `route`. */
   frame(): RouteFrame | null;
   /** The route screen is the mounted one (router.mounted === 'route'). */
   mounted(): boolean;
@@ -99,7 +99,7 @@ export interface RouteCameraDeps {
   routeMap: Pick<typeof RouteMapCore, 'ROUTE_FIT_DURATION_MS' | 'ROUTE_MIN_USABLE_BAND_PX' | 'focusRouteCamera' | 'routeUsableBandHeight'>;
   replace(frame: RouteFrame): void;
   patch(update: (frame: RouteFrame) => RouteFrame): void;
-  /** main.ts's installRouteSync (it ends the arrival camera when the new state drops it). */
+  /** bootstrap.ts's installRouteSync (it ends the arrival camera when the new state drops it). */
   install(result: RouteSyncResult): void;
   liveCamera(): CameraSnapshot;
   /** The camera director: each fit is a scene `fit` from the live camera (step 3.5c); `stop('scene')` cancels one. */

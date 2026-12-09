@@ -1,5 +1,5 @@
 // Pure text model for the nearby hint: a card only for errors; success and empty results are announced / toasted (no modal, no list). It never receives or prints coordinates:
-// only counts, straight-line distance and names. main.ts paints the result into #maphint.
+// only counts, straight-line distance and names. bootstrap.ts paints the result into #maphint.
 import type { NearbyResult } from '../core/nearby';
 import { type Lang, tr, DEFAULT_LANG } from '../core/i18n';
 import { nearbyEmptyScopeNote, resultSourceLabel } from '../core/scope';

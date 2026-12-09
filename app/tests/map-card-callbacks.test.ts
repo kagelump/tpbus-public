@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// The callbacks main.ts wires onto the map card, on a real DOM element: choosing a stop (onChoose, which
+// The callbacks bootstrap.ts wires onto the map card, on a real DOM element: choosing a stop (onChoose, which
 // also closes the card), ✕ (onClose), the card changing (onChange: its size moves where labels may go), and a signal card's countdown
 // reaching zero (onExpire: the owner re-picks the light and re-renders, or closes the card).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

@@ -5,13 +5,13 @@
 // What runs here is the page's code: the data core in the same thread (`InProcessWorker`) behind the page's `DataClient`, the
 // `StaticCatalog` and its adoption gate, `ArrivalsService` over data/poller's loop, the router, the stop's and the route's arrivals
 // controllers (features/stop/arrivals, features/route/arrivals) and the connection handling (src/app/connectivity). The screens are the
-// headless half of main.ts's `apply*Frame` (which still also own the sheet, the camera and focus): each mounts its frame, starts its
-// session and releases it on unmount, in main.ts's order. The data is the `?fixture` files over `FakeHttp`, or a recorded session
+// headless half of bootstrap.ts's `apply*Frame` (which still also own the sheet, the camera and focus): each mounts its frame, starts its
+// session and releases it on unmount, in bootstrap.ts's order. The data is the `?fixture` files over `FakeHttp`, or a recorded session
 // replayed by `ReplayFeeds` (step 4.7). The fleet is `services/fleet` over fake GPS: the session's `gps` feed, or the fixture
 // containers' files over `FakeHttp` (empty batches unless a test serves buses), polled by data/busfeeds' poller on the virtual clock,
-// with the build's predictor (`@tpbus/predictor`) and no models. Each screen applies the demand reducer's fleet demand where main.ts's
+// with the build's predictor (`@tpbus/predictor`) and no models. Each screen applies the demand reducer's fleet demand where bootstrap.ts's
 // `startBuses` does, and the ride reminder's city drives the journey's GPS (`syncJourney`). The journey (step 5.4) is services/journey's
-// `JourneyRuntime` over the simulated reminder runtime (sim/ride-reminder, the reference matcher), told about each route view as main.ts's
+// `JourneyRuntime` over the simulated reminder runtime (sim/ride-reminder, the reference matcher), told about each route view as bootstrap.ts's
 // reminder UI tells it, with a session's device track played into the simulated runtime; its `demand` is recorded. Not here yet: the A2 stop events (wired to
 // the same feeds, but `wantStopEvents` follows the route's next-bus pick, which the presenter owns), the route entry's priming, the geo
 // bundles, the map presenter and the renderer host (Phase 3), which draw the fleet's View; the kernel's bus layer only records it.
@@ -143,7 +143,7 @@ export function httpFixtureFeeds(http: Http, presence: { online(): boolean }, ba
   );
 }
 
-/** The cities with a bus feed (main.ts BUS_FEEDS). */
+/** The cities with a bus feed (bootstrap.ts BUS_FEEDS). */
 export const KERNEL_BUS_CITIES: readonly City[] = ['tpe', 'ntpc'];
 /** The fixture bus containers' files (public/fixtures/<container>/GetBusData.gz and GetBusEvent.gz, as JSON) the kernel serves. */
 const BUS_CONTAINER: Record<City, string> = { tpe: 'blobbus', ntpc: 'ntpcbus' };
@@ -197,7 +197,7 @@ function kernelPredictor(prepared: (readonly City[])[]): PredictorFactory {
   };
 }
 
-/** The most buses the `bbox` scope keeps, nearest the centre first (ui/tune.ts `busMax`'s default, which main.ts passes). */
+/** The most buses the `bbox` scope keeps, nearest the centre first (ui/tune.ts `busMax`'s default, which bootstrap.ts passes). */
 const KERNEL_BUS_MAX = 600;
 /** About 2 km around `center`: the kernel's map has no viewport, so the fleet's `bbox` scope is a box around the frame's camera. */
 const boxAround = ([lon, lat]: [number, number]): BBox => ({ west: lon - 0.01, east: lon + 0.01, south: lat - 0.01, north: lat + 0.01 });
@@ -206,7 +206,7 @@ const boxAround = ([lon, lat]: [number, number]): BBox => ({ west: lon - 0.01, e
 const noLive = { fetch: () => Promise.reject(new Error('kernel: no live feeds (the kernel runs on ?fixture data)')) };
 const NO_LIVE_FEEDS: TransitFeeds = createTransitFeeds([{ id: 'tpe', static: noLive, eta: noLive }], { simulated: false });
 
-/** What the stop screen shows, as the sheet reads it (main.ts renderCards' inputs). */
+/** What the stop screen shows, as the sheet reads it (bootstrap.ts renderCards' inputs). */
 export interface KernelStop {
   placeId: Id;
   locationId: Id;
@@ -253,24 +253,24 @@ export interface Kernel {
   route(): RouteFrame | null;
   /** What the page polls in this state (core/live-demand), with the ⋯ menu's live buses as set (`actions.setShowBuses`) unless `showBuses`. */
   demand(o?: { showBuses?: boolean }): LiveDemand;
-  /** What a person does, through the same router calls as main.ts. */
+  /** What a person does, through the same router calls as bootstrap.ts. */
   readonly actions: {
-    /** A stop opening (map tap, search result, a route row's stop): pushes a stop frame (main.ts `selectPlace`). */
+    /** A stop opening (map tap, search result, a route row's stop): pushes a stop frame (bootstrap.ts `selectPlace`). */
     openStop(placeId: Id, locationId?: Id): void;
     /** A route opening (an arrival card or a search result): pushes a route frame (features/route/screen `open`). */
     openRoute(
       routeId: Id,
       o?: { direction?: Direction; source?: 'card' | 'search' | 'map'; contextLocationId?: Id | null; contextStopId?: string | null },
     ): RouteDetail | null;
-    /** Back one destination; with none, closes to the map (main.ts `goBack`). */
+    /** Back one destination; with none, closes to the map (bootstrap.ts `goBack`). */
     back(): void;
     /** Close to the free map: the history is cleared. */
     close(): void;
     /** The stop sheet's ↻ button. */
     refreshStop(): void;
-    /** The ⋯ menu's live-buses switch (off at start), applied as main.ts's `applyLiveBuses` does (only a real change). */
+    /** The ⋯ menu's live-buses switch (off at start), applied as bootstrap.ts's `applyLiveBuses` does (only a real change). */
     setShowBuses(on: boolean): void;
-    /** The ride reminder's city for the journey bar's GPS (`vehicleFeed()`: riding with no bus named yet), or null; main.ts `syncJourneyFeed`.
+    /** The ride reminder's city for the journey bar's GPS (`vehicleFeed()`: riding with no bus named yet), or null; bootstrap.ts `syncJourneyFeed`.
      *  Before the stop data is in, the GPS waits for it. */
     setJourneyCity(city: City | null): void;
     /** Plan a journey from one stop to another (core/journey-candidates over the index): the journey's candidates. */
@@ -336,13 +336,13 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
     routeFloorMs: MIN_DELAY_MS,
     log,
   });
-  // The fleet (main.ts's `fleet`), its GPS and stop events from the session or the fixture containers.
+  // The fleet (bootstrap.ts's `fleet`), its GPS and stop events from the session or the fixture containers.
   for (const city of KERNEL_BUS_CITIES) {
     http.respond(kernelBusUrl(city, 'gps'), EMPTY_BUS_FEED);
     http.respond(kernelBusUrl(city, 'events'), EMPTY_BUS_FEED);
   }
   const busFeed = (city: City, feed: 'gps' | 'events'): FeedSource<unknown> | null => {
-    if (sessionFeeds) return sessionFeeds.get(city)?.[feed] ?? null; // a feed the session never recorded is absent (main.ts's dev data)
+    if (sessionFeeds) return sessionFeeds.get(city)?.[feed] ?? null; // a feed the session never recorded is absent (bootstrap.ts's dev data)
     return {
       async fetch(signal) {
         if (!presence.online()) throw new TypeError('Failed to fetch');
@@ -398,7 +398,7 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
     onChange: () => {},
     onFeedError: (city, e, feed) => void buses.errors.push({ city, feed, error: String(e) }),
     onEvents: () => {},
-    journey: () => journeyGps({ journeyCity, feeds: KERNEL_BUS_CITIES, index: catIndex() }), // main.ts's, over catIndex()
+    journey: () => journeyGps({ journeyCity, feeds: KERNEL_BUS_CITIES, index: catIndex() }), // bootstrap.ts's, over catIndex()
     initialShapes: () => null,
     log: () => {},
     layer: () => busLayer,
@@ -423,7 +423,7 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
     onView: () => {},
   });
   const current = (): CatalogState | null => catalog.current;
-  /** main.ts `catIndex`: the index in use, undefined until the stop data is in (`index()` throws instead). */
+  /** bootstrap.ts `catIndex`: the index in use, undefined until the stop data is in (`index()` throws instead). */
   const catIndex = (): StaticIndex => current()?.index as StaticIndex;
   const index = (): StaticIndex => {
     const c = current();
@@ -441,7 +441,7 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
     const f = router.nav.current;
     return f.kind === 'stop' ? f.camera : (f.camera ?? CAMERA);
   };
-  // The stop's session (features/stop/controller, as main.ts holds it): the place, its side and its arrivals.
+  // The stop's session (features/stop/controller, as bootstrap.ts holds it): the place, its side and its arrivals.
   const stopSession = new StopController({
     index,
     watch: (request, handlers) => arrivals.watch(request, handlers),
@@ -464,7 +464,7 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
     clock,
     scheduler: clock,
   });
-  // The journey (main.ts's ride reminder block), on the simulated runtime: one per kernel, connected before the first route view.
+  // The journey (bootstrap.ts's ride reminder block), on the simulated runtime: one per kernel, connected before the first route view.
   const ride = new SimulatedRideReminder(() => clock.now());
   const journeyDemand: CandidateKey[][] = [];
   let ids = 0;
@@ -479,7 +479,7 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
     cityShapes: async () => null,
     serviceOrders: async () => ({ reason: 'service-unavailable' }),
     newId: () => `kernel-session-${++ids}`,
-    changed: () => fleet.syncJourney(), // main.ts's syncJourneyFeed
+    changed: () => fleet.syncJourney(), // bootstrap.ts's syncJourneyFeed
     open: () => {},
     demand: keys => void journeyDemand.push([...keys]),
   });
@@ -488,7 +488,7 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
     if (ok) await journey.session.reconcile();
   });
   const stopTrack = o.session ? playDeviceTrack(o.session, { clock, scheduler: clock }, fix => void ride.locate(fix)) : () => {};
-  /** What the demand reducer reads (core/live-demand `fleetDemand`, and `liveDemand` for `demand()`), as main.ts's `startBuses` passes it. */
+  /** What the demand reducer reads (core/live-demand `fleetDemand`, and `liveDemand` for `demand()`), as bootstrap.ts's `startBuses` passes it. */
   const fleetInput = (p: Place | null, show = showBuses) => ({
     index: index(),
     route: router.mounted === 'route' ? route : null,
@@ -497,9 +497,9 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
     allBuses: true,
     feeds: KERNEL_BUS_CITIES,
   });
-  /** The buses wait for a city's branch ids (`routeIdByPath`), which the index refresh brings (main.ts `busesPending`). */
+  /** The buses wait for a city's branch ids (`routeIdByPath`), which the index refresh brings (bootstrap.ts `busesPending`). */
   let busesPending = false;
-  /** main.ts `startBuses`: what live buses show now (core/live-demand), or none. */
+  /** bootstrap.ts `startBuses`: what live buses show now (core/live-demand), or none. */
   const startBuses = (p: Place | null) => {
     if (!current()) return;
     const demand = fleetDemand(fleetInput(p));
@@ -508,7 +508,7 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
   };
   const sameDestination = (reason: ShowReason) => (reason === 'direction' ? 'refresh' : reason);
 
-  // The headless half of main.ts's apply*Frame, in their order: mount the frame, start the screen's session.
+  // The headless half of bootstrap.ts's apply*Frame, in their order: mount the frame, start the screen's session.
   router.register({
     map: {
       kind: 'map',
@@ -565,7 +565,7 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
         router.replace(frame);
         routeArrivals.start(frame, detail);
         startBuses(null); // features/route/screen, once the route's entry has run (the kernel has no motion)
-        // main.ts presentRideRoute: the route view the bells are on, with the stop it was opened from and its road shapes.
+        // bootstrap.ts presentRideRoute: the route view the bells are on, with the stop it was opened from and its road shapes.
         const shown = frame;
         void connected.then(() => {
           // Still on this route (a Back before the runtime connected left it).
@@ -580,12 +580,12 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
   const stopAdoption = installCatalogAdoption({
     catalog,
     router,
-    // main.ts applyCatalog: the buses on the new index, and a predictor kept with buses off takes it too
+    // bootstrap.ts applyCatalog: the buses on the new index, and a predictor kept with buses off takes it too
     applied: () => {
       startBuses(stopSession.place);
       fleet.syncIndex();
     },
-    // main.ts: routeIdByPath is purely additive, so it is adopted under an open stop when the buses wait for it, and they start at once
+    // bootstrap.ts: routeIdByPath is purely additive, so it is adopted under an open stop when the buses wait for it, and they start at once
     held: ({ index: i }) => {
       if (stopSession.place && busesPending && i.routeIdByPath && missingPathSources(i).length < missingPathSources(index()).length) {
         adoptRouteIdByPath(current()!, i.routeIdByPath);
@@ -593,8 +593,8 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
       }
     },
   });
-  // main.ts after the first load: live buses switched on before the stop data was in start now. The journey's GPS starts too, with live
-  // buses on or off: a ride reminder's city set before the data was in waited for it (setJourneyCity), as main.ts's next fix syncs it.
+  // bootstrap.ts after the first load: live buses switched on before the stop data was in start now. The journey's GPS starts too, with live
+  // buses on or off: a ride reminder's city set before the data was in waited for it (setJourneyCity), as bootstrap.ts's next fix syncs it.
   const stopLoaded = catalog.state.subscribe((s, prev) => {
     if (s.status !== 'ready' || prev.status === 'ready') return;
     if (showBuses) startBuses(stopSession.place);
@@ -680,7 +680,7 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
     },
     close() {
       const now = router.nav.current;
-      closeToMap(now.kind === 'stop' ? now.freeCamera : now.camera); // main.ts closePlaceNow: the map behind the stop
+      closeToMap(now.kind === 'stop' ? now.freeCamera : now.camera); // bootstrap.ts closePlaceNow: the map behind the stop
     },
     refreshStop() {
       if (stopSession.place) stopSession.arrivals.manualRefresh();
@@ -692,7 +692,7 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
     },
     setJourneyCity(city) {
       journeyCity = city;
-      // Before the stop data is in, main.ts's `journey` dep has no index to read (catIndex() is undefined): the city waits for the load.
+      // Before the stop data is in, bootstrap.ts's `journey` dep has no index to read (catIndex() is undefined): the city waits for the load.
       if (current()) fleet.syncJourney();
     },
     planJourney(from, to) {

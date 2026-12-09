@@ -61,7 +61,7 @@ try {
       'none',
     );
     assert.equal(await rows.count(), 0);
-    // (The old flow also asserted no map yet. The map now comes up before the stop data (main.ts `afterData`), so that is a race.)
+    // (The old flow also asserted no map yet. The map now comes up before the stop data (bootstrap.ts `afterData`), so that is a race.)
     assert.deepEqual(await routeOverlay().catch(() => ({ lines: 0, stops: 0 })), { lines: 0, stops: 0 }); // nothing drawn for the route yet
     assert.ok(
       await sheet.locator('#rd-title').evaluate(el => {

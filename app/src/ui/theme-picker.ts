@@ -1,4 +1,4 @@
-// The ⋯ → Map colours dialog's two radio groups (map and route view, stop detail view): pure state → HTML, wired up in main.ts.
+// The ⋯ → Map colours dialog's two radio groups (map and route view, stop detail view): pure state → HTML, wired up in bootstrap.ts.
 import { type Lang, tr } from '../core/i18n';
 import { THEMES, THEME_IDS, type ThemeId } from '../core/theme';
 import { esc } from './cards';

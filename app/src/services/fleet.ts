@@ -4,7 +4,7 @@
 // prediction contract (core/prediction/contract).
 //
 // What to poll is core/live-demand's to say (step 4.6): `setDemand` applies its fleet demand (the cities, the scope and the GPS poll
-// period of its purpose), `syncJourney` its journey GPS (`FleetDeps.journey`), and `wantStopEvents` its A2 need. main.ts attaches the
+// period of its purpose), `syncJourney` its journey GPS (`FleetDeps.journey`), and `wantStopEvents` its A2 need. bootstrap.ts attaches the
 // view to the map's bus layer and owns the road-shape set (route drawing shares it). The agreed `view` store and `health` are not here yet.
 //
 // The feeds, the poller and the bundle loaders are taken by shape (services/ imports only core/ and ports/). Nothing here logs a place.
@@ -89,7 +89,7 @@ export interface FleetDeps {
   journey(): GpsNeed | null;
   /** The road shapes a predictor takes when it is created (the set loaded so far), or null. */
   initialShapes(): { bundle: RoadBundle; cities: readonly string[] } | null;
-  /** Timing and coverage notes (main.ts's tlog). */
+  /** Timing and coverage notes (bootstrap.ts's tlog). */
   log(msg: string, fields: Record<string, string | number>): void;
   /** The map's bus layer (null without a map). */
   layer(): FleetLayer | null;
@@ -149,7 +149,7 @@ export class FleetService {
 
   /**
    * The journey bar's plate (core/journey-vehicle): the GPS of the city `FleetDeps.journey` names (core/live-demand `journeyGps`), at its
-   * period. A poller already running for the map's buses at that period or faster is shared instead. main.ts calls this when the need
+   * period. A poller already running for the map's buses at that period or faster is shared instead. bootstrap.ts calls this when the need
    * changes; every change to the map's pollers calls it too, so the choice follows them (a shared poller that stops hands over).
    */
   syncJourney(): void {

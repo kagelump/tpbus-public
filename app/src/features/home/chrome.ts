@@ -1,13 +1,13 @@
 // features/home/chrome: the bottom chrome that rides on the zero-state sheet (step 6.2): the `--home-h` and `--sheet-h` heights the FABs,
 // the map card and the attribution stand on, and the FABs' fade between mid and full. The stop/route sheet's own ResizeObserver in
-// main.ts owns them while that sheet is up.
+// bootstrap.ts owns them while that sheet is up.
 //
-// Moved from main.ts (`homeHeight`) with the body unchanged; main.ts's functions come in through `HomeChromeDeps` under their old names.
+// Moved from main.ts (`homeHeight`) with the body unchanged; bootstrap.ts's functions come in through `HomeChromeDeps` under their old names.
 
 import { homeFabFade } from './model';
 
 export interface HomeChromeDeps {
-  /** The stop sheet is leaving for the free map (main.ts `sheetLeaving`). */
+  /** The stop sheet is leaving for the free map (bootstrap.ts `sheetLeaving`). */
   sheetLeaving(): boolean;
   /** Re-arm browser Back: a raised sheet is something Back lowers (browser Back needs its spare history entry). */
   syncBrowserBackArmed(): void;

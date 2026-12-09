@@ -6,10 +6,10 @@
 //
 // It owns the ride (`ride`), the bus the follow FAB would ride behind (`fabVehicle`) and a ride suspended by leaving its route
 // (`suspended`, features/follow/model), and the route view's bus highlight that the FAB and the resume decision hang off (`highlight`,
-// was refreshRouteBusHighlight). Moved from main.ts with the bodies unchanged: main.ts's objects and free functions come in through
+// was refreshRouteBusHighlight). Moved from main.ts with the bodies unchanged: bootstrap.ts's objects and free functions come in through
 // `FollowDeps` under their old names, so each body reads as before with `d.` in front. The ride's line is the map's (the journey
 // slot's road ahead, which each backend draws: GL JS in backends/gl-js/gl-scene.ts). The route view's next-bus pick (`currentNextBus`),
-// the route caption and recenter button, and the ride search panel's DOM (features/follow/search-panel) stay in main.ts.
+// the route caption and recenter button, and the ride search panel's DOM (features/follow/search-panel) stay in bootstrap.ts.
 //
 // The camera director (`FollowDeps.camera`, step 3.5e) holds the rider's sticky zoom (`sticky.followZoomOffset`): gestures and the follow
 // button write it there (`onGesture`), the ride step reads it, a ride's end clears it, and a suspended ride's memo (a snapshot
@@ -144,10 +144,10 @@ export interface FollowRideCamera {
   ): string | null;
 }
 
-/** main.ts's objects and free functions, under the names the moved bodies use. */
+/** bootstrap.ts's objects and free functions, under the names the moved bodies use. */
 export interface FollowDeps {
   router: Pick<Router, 'mounted'>;
-  /** main.ts's `route`: the router's mirror of the current route frame. */
+  /** bootstrap.ts's `route`: the router's mirror of the current route frame. */
   frame(): RouteFrame | null;
   ctl: Pick<SceneController, 'routePadTop' | 'reduced' | 'ride' | 'p' | 'settle' | 'showRideCamera' | 'adoptCamera'>;
   /**

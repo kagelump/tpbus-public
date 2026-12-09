@@ -23,9 +23,9 @@ import {
   type Viewport,
 } from '../src/shell/layout';
 
-// shell/layout (steps 1.7a–1.7c): the sheet geometry main.ts computed inline before, now in one place.
+// shell/layout (steps 1.7a–1.7c): the sheet geometry bootstrap.ts computed inline before, now in one place.
 
-/** main.ts's formulas before 1.7a, verbatim but for the measurements passed in, as the reference the move must match. */
+/** bootstrap.ts's formulas before 1.7a, verbatim but for the measurements passed in, as the reference the move must match. */
 const legacy = {
   topBarPx: (bar: number) => Math.ceil(bar + 12),
   stopSheetPx: (h: number) => Math.round(h * 0.6),

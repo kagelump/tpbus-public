@@ -106,7 +106,7 @@ interface RendererMapHostCommon {
   /** Dev builds: the fleet coordinator's dev checks. */
   readonly dev?: boolean;
   /**
-   * `gl`: the GL backend's own bus and signal layers and its stop view's side labels (backends/gl-js/gl-scene.ts), which main.ts drives
+   * `gl`: the GL backend's own bus and signal layers and its stop view's side labels (backends/gl-js/gl-scene.ts), which bootstrap.ts drives
    * through `buses`, `signals` and `labels` in place of the fleet and signal coordinators and the native stub (null until `init` has
    * built them). GL keeps drawing the buses and signals from the FleetView and the signal bundles until they move to the contract's
    * tracks and signal heads.
@@ -141,7 +141,7 @@ export type RendererMapHostOptions =
 
 export type { RouteMapRenderInput } from '../presentation/context-channels';
 
-/** A map event main.ts and the view hook listen for: MapLibre's own on `gl`; on native the host fires them from the renderer's callbacks. */
+/** A map event bootstrap.ts and the view hook listen for: MapLibre's own on `gl`; on native the host fires them from the renderer's callbacks. */
 export type MapEventName = 'dragstart' | 'zoomstart' | 'rotatestart' | 'pitchstart' | 'rotate' | 'pitch' | 'movestart' | 'moveend';
 export type MapEventListener = (e: { originalEvent?: unknown }) => void;
 
@@ -158,7 +158,7 @@ interface GlMapReads {
 /**
  * Application-facing map host backed by ScenePresenter and a TPBusRenderer (the native renderer, or GlJsRenderer).
  *
- * main.ts drives it directly (typed; step 3.7 deleted MapAdapter and the cast): camera reads and intents (`camera`, `liveCamera`,
+ * bootstrap.ts drives it directly (typed; step 3.7 deleted MapAdapter and the cast): camera reads and intents (`camera`, `liveCamera`,
  * `moveCamera`, `animateCamera`), the map's events (`onMapEvent`), the `stops`/`labels`/`buses`/`signals` layers, the `on*` callbacks and
  * the map intent's writes. On `gl`, the layers are the GL backend's (`overlays`).
  */
@@ -172,13 +172,13 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   private offExperiments: () => void;
   private readonly signalFeed: NativeSignalCoordinator;
   /**
-   * What main.ts draws the live buses with: the fleet coordinator, or on `gl` the GL backend's bus layer (`overlays`; typed as the
+   * What bootstrap.ts draws the live buses with: the fleet coordinator, or on `gl` the GL backend's bus layer (`overlays`; typed as the
    * coordinator, whose calls it answers, until the fleet moves to contract tracks).
    */
   get buses(): NativeFleetCoordinator | null {
     return (this.opts.overlays ? (this.overlay()?.buses ?? null) : this.fleet) as NativeFleetCoordinator | null;
   }
-  /** What main.ts draws the signals with: the signal coordinator, or on `gl` the GL backend's signal layer (`overlays`). */
+  /** What bootstrap.ts draws the signals with: the signal coordinator, or on `gl` the GL backend's signal layer (`overlays`). */
   get signals(): NativeSignalCoordinator | null {
     return (this.opts.overlays ? (this.overlay()?.signals ?? null) : this.signalFeed) as NativeSignalCoordinator | null;
   }
@@ -255,7 +255,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   /** The context's highlights as last sent: each part in the order it was last set (scene-channels' `replaceHighlights`). */
   private highlights: SemanticHighlight[] = [];
   private deviceFix: DeviceGpsFix | null = null;
-  /** The device fix is old or saved (main.ts's youDot): GL JS draws it grey. */
+  /** The device fix is old or saved (bootstrap.ts's youDot): GL JS draws it grey. */
   private youStale = false;
   private sentLocation: LocationPresentation | null = null;
   private journeyMode: RiderJourneyMode = 'browsing';
@@ -567,7 +567,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   }
 
   /**
-   * The ride hides the route overlay's own lines (main.ts `RIDE_HIDDEN_LAYERS`): its smoothed road ahead replaces them, where the raw road
+   * The ride hides the route overlay's own lines (bootstrap.ts `RIDE_HIDDEN_LAYERS`): its smoothed road ahead replaces them, where the raw road
    * shape under it zigzagged at every junction. Other layer ids have no native counterpart.
    */
   hideLayers(layers: unknown, hide = true): void {
@@ -951,7 +951,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   }
 
   /**
-   * The rider's dot (main.ts, both renderers). `stale` (an old or saved fix) reaches GL JS as
+   * The rider's dot (bootstrap.ts, both renderers). `stale` (an old or saved fix) reaches GL JS as
    * `LocationPresentation.stale`, its grey dot; the native location scene has no staleness styling, so it is not sent there.
    */
   setYou(lonLat: [number, number] | null, opts: { accuracyM?: number | null; stale?: boolean } = {}): void {

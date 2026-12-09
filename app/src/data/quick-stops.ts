@@ -1,6 +1,6 @@
 // A small copy of the stops as last loaded, kept on the main thread: enough for the map to draw stop dots and labels at launch, before
 // the full stop data arrives from the worker (which first has to start, read its own cache and send everything across).
-// It is replaced by the full data as soon as that arrives; tapping a stop waits for it (main.ts afterData).
+// It is replaced by the full data as soon as that arrives; tapping a stop waits for it (bootstrap.ts afterData).
 // QuickStopsKeeper decides when it is written: a few seconds after the data arrives, or at once if the app is hidden first.
 import type { Place } from '../core/types';
 

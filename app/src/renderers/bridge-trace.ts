@@ -25,7 +25,7 @@ export interface BridgeRecord {
 }
 
 export interface BridgeTraceSink {
-  /** Checked on every message: perf logging is switched on after the renderer is built (main.ts enablePerf). */
+  /** Checked on every message: perf logging is switched on after the renderer is built (bootstrap.ts enablePerf). */
   enabled(): boolean;
   now(): number;
   log(label: string, extra: Record<string, unknown>): void;

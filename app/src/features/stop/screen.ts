@@ -1,12 +1,12 @@
 // features/stop/screen: the stop screen (step 6.1): its mount (`applyStopFrame`, the router's stop destination), opening a stop
-// (`selectPlace`, which pushes a stop frame and dispatches it through main.ts's applyNavigationFrame, so router.show bumps the epoch as
+// (`selectPlace`, which pushes a stop frame and dispatches it through bootstrap.ts's applyNavigationFrame, so router.show bumps the epoch as
 // before), another side (`selectLocation`), ↻ (`refreshStop`), the two closes (`closePlace`, the sheet sinking into the zero-state
 // sheet; `closePlaceNow`, at once) and the unmount (`release`). The session is features/stop/controller's, the sheet's DOM
 // features/stop/view's.
 //
-// Moved from main.ts with the bodies unchanged (recorded in the plan row): main.ts's objects and free functions come in through
+// Moved from main.ts with the bodies unchanged (recorded in the plan row): bootstrap.ts's objects and free functions come in through
 // `StopScreenDeps` under their old names, so each body reads as before with `d.` in front. The map adapter's bus hold, the follow
-// view's suspend, the map card, the ◎ mode, the card → route entry, the live buses, the camera helpers and navigation stay in main.ts.
+// view's suspend, the map card, the ◎ mode, the card → route entry, the live buses, the camera helpers and navigation stay in bootstrap.ts.
 
 import type { Router } from '../../shell/router';
 import type { SceneController } from '../../ui/controller';
@@ -30,7 +30,7 @@ export const NO_STOP_LAYERS: Partial<StopLayersIntent> = { sides: { locations: [
 
 export type StopMountReason = 'navigate' | 'back' | 'close' | 'refresh';
 
-/** main.ts's objects and free functions, under the names the moved bodies use. */
+/** bootstrap.ts's objects and free functions, under the names the moved bodies use. */
 export interface StopScreenDeps {
   router: Router;
   stopSession: StopController;
@@ -49,7 +49,7 @@ export interface StopScreenDeps {
   /** The live buses (services/fleet) follow `place`, or none; the bus button stops waiting. */
   startBuses(place: Place | null): void;
   stopBuses(): void;
-  /** main.ts `ALL_BUSES`: buses are shown everywhere, not only for the open stop (the stop's close keeps them). */
+  /** bootstrap.ts `ALL_BUSES`: buses are shown everywhere, not only for the open stop (the stop's close keeps them). */
   allBuses(): boolean;
   /** Opening from the map, bus pushes to a native map wait for the sheet to rise (the adapter's bus layer, when it can hold). */
   holdBuses(): void;

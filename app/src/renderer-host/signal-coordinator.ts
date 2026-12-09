@@ -62,7 +62,7 @@ export class NativeSignalCoordinator {
   lang: Lang = DEFAULT_LANG;
   isRequested = false;
   routeWant: string | null = null;
-  /** Opens the signal card (main.ts) for a tapped head (`open`). */
+  /** Opens the signal card (bootstrap.ts) for a tapped head (`open`). */
   onPick: ((p: NativeSignalPick) => void) | null = null;
   private enabled = false;
   private routeContext = false;
@@ -208,7 +208,7 @@ export class NativeSignalCoordinator {
   repick(): NativeSignalPick | null {
     return this.picked && this.describe(this.picked);
   }
-  /** Called at every reconcile, so an open card follows the model (main.ts re-describes it with `repick`). */
+  /** Called at every reconcile, so an open card follows the model (bootstrap.ts re-describes it with `repick`). */
   setOnRefresh(fn: (() => void) | null): void {
     this.onRefresh = fn;
   }

@@ -3,7 +3,7 @@
 // a fresh entry's reveal of your stop, the restore of the offset and row focus that Back (or a rerender at peek) left, a marker's reveal
 // of its row in the top third, the row focus a lowered sheet took away, and keeping a focused row inside the list.
 //
-// Moved from main.ts without changing what runs when (recorded in the plan row). main.ts keeps the sheet's frame handler and calls
+// Moved from main.ts without changing what runs when (recorded in the plan row). bootstrap.ts keeps the sheet's frame handler and calls
 // `peekChanged` and `settled` from it, writes the parked work through the methods below, and passes the router and sheet reads in
 // `RouteListDeps`.
 

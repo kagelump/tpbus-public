@@ -39,12 +39,12 @@ export interface ScaleCity {
   routes: ScaleRoute[];
   /** Label priority, as the app's `placeVisitWeight`: route visits across the place's sides. */
   weight: (p: Place) => number;
-  /** The pill labels main.ts gives an open place's sides (destinations of the routes it serves). */
+  /** The pill labels bootstrap.ts gives an open place's sides (destinations of the routes it serves). */
   sideLabels: (p: Place) => string[];
   lanes: (p: Place) => Map<string, LaneBranch[]>;
   islands: (p: Place) => PlatformFeature[];
   crossings: (p: Place) => [number, number][][];
-  /** A route through the place, as main.ts hands one to the map. */
+  /** A route through the place, as bootstrap.ts hands one to the map. */
   routeInput: (r: ScaleRoute, selectedOccurrence?: number) => RouteMapRenderInput;
   /** A bus `metres` along a route's shape, with thinned knots for the next 30 s (cruise, a stop, cruise). */
   busKnots: (r: ScaleRoute, metres: number, nowMs: number) => MotionKnot[];

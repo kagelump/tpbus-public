@@ -1,4 +1,4 @@
-// core/catalog.ts: the frozen stop catalog main.ts's catalog store holds (refactor Phase 1 step 1.1).
+// core/catalog.ts: the frozen stop catalog bootstrap.ts's catalog store holds (refactor Phase 1 step 1.1).
 import { describe, it, expect } from 'vitest';
 import { adoptRouteIdByPath, buildCatalog } from '../src/core/catalog';
 import { groupPlaces } from '../src/core/group';

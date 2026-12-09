@@ -1,4 +1,4 @@
-// features/stop/controller (step 6.1): the open stop's session, headless, through its Deps with a scripted watch. main.ts and the L3
+// features/stop/controller (step 6.1): the open stop's session, headless, through its Deps with a scripted watch. bootstrap.ts and the L3
 // kernel hold the same controller; the session over the real data core is tests/kernel-*.test.ts.
 import { describe, expect, it } from 'vitest';
 import { StopController, type StopControllerDeps } from '../src/features/stop/controller';

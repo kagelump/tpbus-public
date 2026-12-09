@@ -1,5 +1,5 @@
 // Route mode's camera planning (step 2.5a), pure: the fit viewport and focus band for a detent, from the route layout's measurements, and
-// the route camera plan for one detent. main.ts measures (layout, the live camera, the pills) and applies the plan. The route-map maths
+// the route camera plan for one detent. bootstrap.ts measures (layout, the live camera, the pills) and applies the plan. The route-map maths
 // come in as a parameter so a browser flow can still fault-inject `fitRouteFrame` through `__tpbus.routeMap` (direction-switch).
 import { drawerHeight } from '../../core/drawer';
 import type * as RouteMapCore from '../../core/route-map';

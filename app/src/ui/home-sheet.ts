@@ -1,5 +1,5 @@
 import { inlineLocateIcon } from './icons';
-// Pure renderer for the zero-state sheet on the free map: state → HTML. main.ts owns the DOM, the drawer and the poller.
+// Pure renderer for the zero-state sheet on the free map: state → HTML. bootstrap.ts owns the DOM, the drawer and the poller.
 // Peek and mid show the glance (a carousel of boarding-side cards, then the nearby list); full shows the 附近 | 收藏 | 最近 tabs.
 // Distances are straight-line and the sheet says so; a coarse fix says it may rank the wrong side of the street.
 import type { ArrivalsResult } from '../core/types';
@@ -295,7 +295,7 @@ const TAB_LABEL: Record<HomeTab, [string, string]> = {
   recent: ['最近', 'Recent'],
 };
 
-/** The tab bar for the full sheet. Arrow keys move between tabs (main.ts); only the selected tab is in the tab order. */
+/** The tab bar for the full sheet. Arrow keys move between tabs (bootstrap.ts); only the selected tab is in the tab order. */
 export function renderHomeTabBar(tab: HomeTab, lang: Lang): string {
   return HOME_TABS.map(t => {
     const [zh, en] = TAB_LABEL[t];

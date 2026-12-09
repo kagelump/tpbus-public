@@ -247,7 +247,7 @@ body.riding.ride-search #q-back {
 }
 /* Search in use on a phone-sized screen: an opaque full-screen panel over the map (as ride search is), the results reaching down to the
    keypad or the keyboard. ‹, Escape and Back leave it; a stray tap on its background does not. A phone on its side counts too (any
-   short landscape screen: there is no room for the map, the results and the keys at once). Keep in step with main.ts SEARCH_COVERS_MAP. */
+   short landscape screen: there is no room for the map, the results and the keys at once). Keep in step with bootstrap.ts SEARCH_COVERS_MAP. */
 @media (max-width: 699px), (orientation: landscape) and (max-height: 500px) {
   body.search-full:not(.ride-search) #top {
     inset: 0;
@@ -664,7 +664,7 @@ body.riding.ride-search #q-back {
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   touch-action: pan-y;
-} /* --handle-extra (set per frame in main.ts) grows the handle by however much the sheet's top edge has risen into the top safe area, so the content below never jumps */
+} /* --handle-extra (set per frame in bootstrap.ts) grows the handle by however much the sheet's top edge has risen into the top safe area, so the content below never jumps */
 #sheet.is-peek #direction,
 #sheet.is-peek #banner,
 #sheet.is-peek #tabs,
@@ -1492,7 +1492,7 @@ button.bus.soon:focus-visible {
 }
 
 /* Route map overlay: approximation caption follows the sheet edge; only context/selected name pills. */
-/* Rides just above the route sheet (main.ts sets bottom, and right in the side-sheet layout). */
+/* Rides just above the route sheet (bootstrap.ts sets bottom, and right in the side-sheet layout). */
 #route-recenter {
   position: fixed;
   right: calc(12px + env(safe-area-inset-right));
@@ -2787,7 +2787,7 @@ svg.icon {
     0 1px 5px #0006;
 }
 
-/* Menu (⋯): one button at the top right. It sits inside the search bar and is chromeless there; as the bar slides away on the way to the stop detail view it fades into a round floating button (--bar-hide: 0 = bar showing, 1 = bar gone, set from main.ts). */
+/* Menu (⋯): one button at the top right. It sits inside the search bar and is chromeless there; as the bar slides away on the way to the stop detail view it fades into a round floating button (--bar-hide: 0 = bar showing, 1 = bar gone, set from bootstrap.ts). */
 #menubtn {
   position: fixed;
   z-index: 66;
@@ -2888,7 +2888,7 @@ html.native-map #fabs {
 #fabs.covered {
   visibility: hidden;
   pointer-events: none;
-} /* opacity is driven by the sheet height (main.ts); hidden once fully faded */
+} /* opacity is driven by the sheet height (bootstrap.ts); hidden once fully faded */
 .fab {
   width: 48px;
   height: 48px;
@@ -3746,7 +3746,7 @@ html.native-map #fabs {
   color: var(--sub);
 }
 
-/* Follow-a-bus view (docs/bus-follow-view-design.md): the FAB stacks above #route-recenter (main.ts sets bottom/right). */
+/* Follow-a-bus view (docs/bus-follow-view-design.md): the FAB stacks above #route-recenter (bootstrap.ts sets bottom/right). */
 #ride-fab {
   position: fixed;
   right: calc(12px + env(safe-area-inset-right));
@@ -3802,7 +3802,7 @@ body.riding.ride-search #ride-fab {
   display: none;
 }
 /* 🔍 while riding opens search as an opaque full-screen panel over the moving map: the search box, Cancel where 🔍 was, and the results
-   (bounded to the visual viewport by main.ts, since iOS does not resize the layout for the keyboard). The ride goes on underneath. */
+   (bounded to the visual viewport by bootstrap.ts, since iOS does not resize the layout for the keyboard). The ride goes on underneath. */
 #ride-search-cancel {
   display: none;
 }
@@ -4128,7 +4128,7 @@ body.jb-bottom #home {
 }
 
 /* Zero-state sheet on the free map: a carousel of boarding sides at peek, the nearby list at mid, 附近 | 收藏 | 最近 at full.
-   The element is full height and translated down (main.ts/HomeDrawer), so a drag never re-lays out its content. */
+   The element is full height and translated down (bootstrap.ts/HomeDrawer), so a drag never re-lays out its content. */
 #home {
   position: fixed;
   left: 0;

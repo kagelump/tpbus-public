@@ -4,9 +4,9 @@
 // The sheet's DOM is features/home/view (`HomePanel`), the bottom chrome that rides on it features/home/chrome.
 //
 // Moved from main.ts (the `cardInView` and `cardLanes` bindings, `syncHome`, `syncCardLanes`, the sheet's `onMarks`, `revealHomeCard`
-// and `noteRecent`) with the bodies unchanged: main.ts's objects and functions come in through `HomeControllerDeps` under their old
+// and `noteRecent`) with the bodies unchanged: bootstrap.ts's objects and functions come in through `HomeControllerDeps` under their old
 // names, so each body reads as before with `d.` in front. Its DOM reads (the search results, the stop sheet's `hidden`, the viewport)
-// and its map reads (the camera, the host's framing) stay in main.ts as callbacks.
+// and its map reads (the camera, the host's framing) stay in bootstrap.ts as callbacks.
 
 import type { Camera } from '../../core/scene';
 import type { NavigationFrame } from '../../core/navigation';
@@ -19,13 +19,13 @@ import type { GeoBundles } from '../../services/geo-bundles';
 import type { HomePanel } from './view';
 import { cardLanesSide } from './model';
 
-/** main.ts's objects and free functions, under the names the moved bodies use. */
+/** bootstrap.ts's objects and free functions, under the names the moved bodies use. */
 export interface HomeControllerDeps {
   router: { readonly mounted: string | null; readonly nav: { readonly current: NavigationFrame } };
   /** The stop session (features/stop's StopController, by shape). */
   stopSession: { readonly place: { readonly id: Id } | null; readonly selLoc: Id | null };
   home: Pick<HomePanel, 'isShown' | 'detent' | 'show' | 'hide' | 'visibleHeight'>;
-  /** The stop sheet is leaving for the free map (main.ts `sheetLeaving`). */
+  /** The stop sheet is leaving for the free map (bootstrap.ts `sheetLeaving`). */
   sheetLeaving(): boolean;
   /** A search's results dropdown or its full panel is up (`#results` shown, or `body.search-full`). */
   searching(): boolean;

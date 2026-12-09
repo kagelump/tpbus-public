@@ -6,7 +6,7 @@
 //
 // The URLs, the transport (data/gunzip.ts: its timeout, gzip without Content-Encoding), the fixture's plain fetches and its device-clock
 // stamp are as before. The bus GPS and stop-event feeds (step 4.7) are each source's `gps` and `events`; the busfeeds download through
-// them, and main.ts still picks the `?fixture` and perf ones (BUS_FEEDS). The fixture registry lives here rather than in sim/ while the
+// them, and bootstrap.ts still picks the `?fixture` and perf ones (BUS_FEEDS). The fixture registry lives here rather than in sim/ while the
 // worker picks it itself (data/ may not import sim/).
 import type { City } from '../core/types';
 import type { FeedKind, FeedSnapshot, FeedSource } from '../ports';

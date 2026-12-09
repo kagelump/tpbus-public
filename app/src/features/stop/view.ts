@@ -4,7 +4,7 @@
 //
 // Moved from main.ts with the bodies unchanged (fitCards, applyPalette, renderTabs, locLabels, renderCards, updatePeekHint,
 // focusStopSide, sheetControlKey, stopSheetFallback, focusPendingStop, restorePendingStopScroll, the sheet slide's prepare, start, end
-// and slideHeight, and the tabs, ⇄, cards-scroll, ↻ and ✕ listeners): main.ts's objects and functions come in through
+// and slideHeight, and the tabs, ⇄, cards-scroll, ↻ and ✕ listeners): bootstrap.ts's objects and functions come in through
 // `StopSheetViewDeps` under their old names. Deviation from the feature anatomy (the view holds no state): the pending Back focus and
 // scroll (`pendingStopFocus`, `pendingStopScroll`) and the slide's animation (`sheetSlide`) are DOM work in flight, kept here as 2.5c
 // kept the route list's.
@@ -31,7 +31,7 @@ export type PendingStopFocus = { placeId: string; key: string; fallbackKey?: str
 /** Back's saved card scroll, applied once the arrivals render. */
 export type PendingStopScroll = { placeId: string; locationId: string | null; epoch: number; top: number; left: number };
 
-/** main.ts's objects and functions, under the names the moved bodies use. */
+/** bootstrap.ts's objects and functions, under the names the moved bodies use. */
 export interface StopSheetViewDeps {
   stopSession: StopController;
   router: { readonly mounted: string; readonly epoch: number };
@@ -44,7 +44,7 @@ export interface StopSheetViewDeps {
   showSideTabs(): boolean;
   /** A feed stamp ahead of this device proves the device clock is behind (the signal layer's `observeSourceClock`, when it has one). */
   observeSourceClock(sourceUpdatedAt: number, now: number): void;
-  /** The arrival card whose route is loading keeps its spinner (main.ts's card → route entry). */
+  /** The arrival card whose route is loading keeps its spinner (bootstrap.ts's card → route entry). */
   paintCardRouteLoading(): void;
   setText(el: HTMLElement, text: string): void;
   announce(text: string): void;

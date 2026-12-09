@@ -167,7 +167,7 @@ export function signalCardsShown(): boolean {
   );
 }
 
-/** The native host with a tapped signal head opening its card (main.ts binds the card to `signals.onPick`), where cards are shown. */
+/** The native host with a tapped signal head opening its card (bootstrap.ts binds the card to `signals.onPick`), where cards are shown. */
 export function withSignalCards(host: RendererMapHost, shown = signalCardsShown()): RendererMapHost {
   if (shown) host.onSignalTap = id => host.signals?.open(id);
   return host;
@@ -220,7 +220,7 @@ export interface GlBackend {
 /**
  * The GL host: GlJsRenderer over a MapLibreDriver, its map built at `init` from the base map (`offline`: `?fixture`'s), the scene drawn by
  * GlScene through a GlSceneFeed, its stop layer from the app's place list (the renderer's stop catalog, `stopCatalog`). GlScene's bus,
- * signal and side label layers are what main.ts drives as the host's `buses`, `signals` and `labels`; a tap on a signal head opens its
+ * signal and side label layers are what bootstrap.ts drives as the host's `buses`, `signals` and `labels`; a tap on a signal head opens its
  * card. `backend` reads the GL objects for the diagnostics.
  */
 export function glMapHost(opts: { offline: boolean }): { host: RendererMapHost; backend: GlBackend } {

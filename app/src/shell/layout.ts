@@ -10,7 +10,7 @@
 // pan handler hands to core's `visibleCentre`; the camera stays out of this module. Since 3.5a it gives the framing insets: `framing`
 // (core/framing, pure, re-exported here) for each mode, from the stored sheet geometry and the route band (`routeBand`), which the
 // controller frames each scene with; the free map's top padding is the stored sheet's top (`configureSheet('free')`), as core's
-// `framing({ kind: 'map' })` reads it. Not here yet (recorded in the migration plan): the exclusion rects. The DOM is measured by main.ts, through
+// `framing({ kind: 'map' })` reads it. Not here yet (recorded in the migration plan): the exclusion rects. The DOM is measured by bootstrap.ts, through
 // `LayoutEnv`: this module reads nothing itself.
 
 import { INITIAL_SHEET, type SheetGeometry } from '../core/drawer';
@@ -27,7 +27,7 @@ export interface Viewport {
   h: number;
 }
 
-/** What main.ts measures for the layout. Each formula reads only what it needs: some run per frame (no layout reads while animating). */
+/** What bootstrap.ts measures for the layout. Each formula reads only what it needs: some run per frame (no layout reads while animating). */
 export interface LayoutEnv {
   viewport(): Viewport;
   /** The top safe-area inset plus the journey bar at the top and at the bottom (a padding probe: env() cannot be read from JS). */

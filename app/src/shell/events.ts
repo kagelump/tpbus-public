@@ -1,6 +1,6 @@
 // shell/events: the inbound map and sheet events as channels with any number of subscribers (docs/architecture/app-shell.md#inbound-map-
 // and-sheet-events). Phase 1 step 1.8: the renderer host's and the sheet controller's single-slot hooks (`adapter.onPlaceTap`,
-// `ctl.onFrame`, …) are each assigned once, by `bindSlots`, to a channel's emitter, and main.ts subscribes where it used to assign the
+// `ctl.onFrame`, …) are each assigned once, by `bindSlots`, to a channel's emitter, and bootstrap.ts subscribes where it used to assign the
 // slot. Every slot keeps its arguments and its timing; the typed `ShellEvent` union and routing to the mounted screen first come with
 // the features in Phase 2.
 //
@@ -48,7 +48,7 @@ export type ChannelFor<F> = [F] extends [((...args: infer A) => boolean) | null]
 
 /**
  * Point each named slot of `target` at its channel, once: `slots` maps a slot name to the channel that slot now feeds. A slot that is
- * reassigned later stops feeding its channel, so main.ts's lint forbids assigning `adapter.on*` and `ctl.on*` anywhere else.
+ * reassigned later stops feeding its channel, so bootstrap.ts's lint forbids assigning `adapter.on*` and `ctl.on*` anywhere else.
  */
 export function bindSlots<T extends object>(target: T, slots: { [K in keyof T]?: ChannelFor<T[K]> }): void {
   for (const [name, channel] of Object.entries(slots) as [string, Channel<unknown[]> | ClaimChannel<unknown[]>][]) {

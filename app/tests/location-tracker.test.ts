@@ -298,7 +298,7 @@ describe('location tracker', () => {
   });
 });
 
-// Today's tracker serves several consumers from one watch (main.ts: the dot and launch through subscribe, ◎ and route ◎ through request,
+// Today's tracker serves several consumers from one watch (bootstrap.ts: the dot and launch through subscribe, ◎ and route ◎ through request,
 // the stop view's silent refresh): no consumer owns a lease. This pins that sharing before every consumer moves onto one owner.
 describe('location tracker with several consumers', () => {
   it('a watching subscriber and a one-shot Locate share one watch; one leaving keeps the other; background and resume serve both', async () => {
