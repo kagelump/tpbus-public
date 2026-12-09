@@ -50,18 +50,18 @@ export interface DirState {
 }
 
 const MASK: Record<Exclude<Move, '*'>, number> = { L: 1, S: 2, R: 4, U: 8 };
+export const TAIPEI = 8 * 3600,
+  DAY = 86400;
 const APPROACH_TOL = 30,
   MATCH_MAX = 30,
-  MATCH_MARGIN = 25,
-  TAIPEI = 8 * 3600,
-  DAY = 86400;
-const mod = (a: number, n: number) => ((a % n) + n) % n;
+  MATCH_MARGIN = 25;
+export const mod = (a: number, n: number) => ((a % n) + n) % n;
 export const angDiff = (a: number, b: number) => Math.abs(mod(a - b + 180, 360) - 180);
 
 /** The last day's date string: calls on the same day reuse it (formatting a Date dominated counting a controller's usable minutes). */
 let dateDay = NaN,
   dateStr = '';
-function local(tMs: number) {
+export function local(tMs: number) {
   const lf = tMs / 1000 + TAIPEI,
     dayN = Math.floor(lf / DAY),
     sod = lf - dayN * DAY;
@@ -72,7 +72,7 @@ function local(tMs: number) {
   return { sod, dayN, iso: mod(dayN + 3, 7) + 1, date: dateStr };
 }
 
-function planAt(c: DirController, iso: number, minute: number): [string | null, number] {
+export function planAt(c: DirController, iso: number, minute: number): [string | null, number] {
   const rule = c.s.find(r => r[0].includes(iso));
   let cur: string | null = null,
     start = 0;
