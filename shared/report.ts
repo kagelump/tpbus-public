@@ -40,6 +40,7 @@ export const lineHandoffProofPattern = /^[\w-]{43}$/;
  */
 export const supportCodePattern = /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
 export const supportCodeAlphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const supportGreeting = /您好，我需要協助！|Hi, I need help!/gi;
 /** How much of the report's description the LINE message repeats. */
 export const supportExcerptLimit = 200;
 const supportExcerpt = (description: string) => {
@@ -62,7 +63,8 @@ export const supportMessage = (code: string, en: boolean, description = '') =>
  * and the user may have cut it shorter), rather than something new.
  */
 export function echoesDescription(text: string, description: string) {
-  const plain = (s: string) => s.replace(/…\s*$/, '').replace(/\s+/g, ' ').trim();
+  // supportCodeIn took the greeting out of what came with the code: take it out of the description too
+  const plain = (s: string) => s.replace(supportGreeting, '').replace(/…\s*$/, '').replace(/\s+/g, ' ').trim();
   const said = plain(text);
   const wrote = plain(description);
   return !!said && (said === wrote || (said.length >= 10 && wrote.startsWith(said)));
@@ -73,13 +75,16 @@ export function echoesDescription(text: string, description: string) {
  * the user wrote besides the code and the typed greeting, empty when they sent the message as it was typed.
  */
 export function supportCodeIn(text: string): { code: string; rest: string } | undefined {
-  const m = /(?:支援代碼|support\s*code)\s*[:：]?\s*([0-9a-z]{4})[-\s]?([0-9a-z]{4})(?![0-9a-z])/i.exec(text);
-  if (!m) return undefined;
-  const code = ((m[1] ?? '') + (m[2] ?? '')).toUpperCase().replace(/O/g, '0').replace(/[IL]/g, '1');
-  if ([...code].some(c => !supportCodeAlphabet.includes(c))) return undefined;
-  const rest = (text.slice(0, m.index) + '\n' + text.slice(m.index + m[0].length))
-    .replace(/您好，我需要協助！|Hi, I need help!/gi, '')
-    .trim();
+  // The app types "label：code" after the description, which may itself say "support code" ("…helpdesk" reads as HE1P-DESK), and
+  // the user may go on after it: the last code with a colon is the one, else the last without.
+  const read = (m: RegExpMatchArray) => ((m[2] ?? '') + (m[3] ?? '')).toUpperCase().replace(/O/g, '0').replace(/[IL]/g, '1');
+  const found = [...text.matchAll(/(?:支援代碼|support\s*code)\s*([:：]?)\s*([0-9a-z]{4})[-\s]?([0-9a-z]{4})(?![0-9a-z])/gi)].filter(c =>
+    [...read(c)].every(ch => supportCodeAlphabet.includes(ch)),
+  );
+  const m = found.filter(c => c[1]).at(-1) ?? found.at(-1);
+  if (m?.index === undefined) return undefined;
+  const code = read(m);
+  const rest = (text.slice(0, m.index) + '\n' + text.slice(m.index + m[0].length)).replace(supportGreeting, '').trim();
   return { code: code.slice(0, 4) + '-' + code.slice(4), rest };
 }
 
