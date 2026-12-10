@@ -2067,14 +2067,23 @@ button.bus.soon:focus-visible {
   min-width: 0;
 }
 .rd-eta {
-  font-size: 12px;
-  font-weight: 600;
-  color: #4e6a5d;
+  font-size: 14px;
+  font-weight: 700;
+  color: #2f5446;
   text-align: right;
+  white-space: nowrap;
 }
 .rd-eta.major {
-  font-size: 20px;
+  font-size: 18px;
+  font-weight: 800;
   color: #183d33;
+}
+/* A headway window is not a countdown: set it a step smaller, so 每 10–20 分 does not outshout the stop name. */
+.rd-eta.headway {
+  font-size: 13px;
+}
+.rd-eta.major.headway {
+  font-size: 15px;
 }
 .rd-eta.arriving,
 .rd-eta.skipped {
@@ -5195,23 +5204,28 @@ html:not([data-reporting='on']) .report-entry {
   position: absolute;
   top: 4px;
   right: 4px;
-  width: 10px;
-  height: 10px;
+  width: 12px;
+  height: 12px;
   margin: 0;
 }
 .he .tier {
-  width: 11px;
-  height: 11px;
+  width: 13px;
+  height: 13px;
   align-self: flex-start;
-  margin-top: 2px;
+  margin-top: 1px;
 }
+/* On a route row the mark sits on the time's centre line, not up like a superscript, at a size that reads as a mark. */
 .rd-eta .tier {
-  width: 10px;
-  height: 10px;
+  width: 13px;
+  height: 13px;
+  margin-left: 3px;
+  vertical-align: -1px;
 }
 .rd-eta.major .tier {
-  width: 12px;
-  height: 12px;
+  width: 15px;
+  height: 15px;
+  margin-left: 4px;
+  vertical-align: 0;
 }
 .he i.tier.tier-high {
   color: var(--tier-high);

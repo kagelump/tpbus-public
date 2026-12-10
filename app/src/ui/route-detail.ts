@@ -38,6 +38,7 @@ const windowText = (d: RouteDirectionDetail, lang: Lang) => {
   if (last) return tr(lang, `末班 ${last}`, `Last ${last}`);
   return tr(lang, '未提供', 'Not provided');
 };
+const hasWindow = (d: RouteDirectionDetail) => d.service.windowVaries || !!d.service.first || !!d.service.last;
 export const formatDestination = (destination: string, lang: Lang) =>
   tr(lang, `往 ${destination}`, /^to\b/i.test(destination) ? destination : `to ${destination}`);
 const destinationText = (d: RouteDirectionDetail, lang: Lang) =>
@@ -164,6 +165,8 @@ interface ArrivalView {
   tier: EtaTier;
   /** A stand-in while the live feed's first download is on its way (core/status EtaLabel.pending). */
   pending?: boolean;
+  /** A timetable headway window ("每 10–20 分"): not a countdown, so it is set smaller than one. */
+  headway?: boolean;
 }
 const arrivalClock = (arrival: RouteArrival | undefined, arrivals: RouteSheetArrivals) =>
   arrival?.sourceUpdatedAt !== undefined ? arrival.sourceUpdatedAt : (arrivals.sourceUpdatedAt ?? null);
@@ -179,6 +182,7 @@ const arrivalView = (arrival: RouteArrival | undefined, arrivals: RouteSheetArri
       aging: false,
       tier,
       ...(e.pending ? { pending: true } : {}),
+      ...(arrival.headway ? { headway: true } : {}),
     };
   }
   if (etaUnconfirmed(arrival, now)) return { text: unconfirmedEtaText(lang), kind: 'status', aging: false, tier };
@@ -247,7 +251,7 @@ const stopRow = (
   if (!hasLocation) tags.push(`<span class="rd-tag missing">${tr(lang, '位置未提供', 'No location')}</span>`);
 
   const trail = arrival
-    ? `<span class="rd-eta ${arrival.kind}${eta && (context || selected) ? ' major' : ''}${arrival.aging ? ' aging' : ''}">${arrivalHtml(arrival)}</span>`
+    ? `<span class="rd-eta ${arrival.kind}${eta && (context || selected) ? ' major' : ''}${arrival.aging ? ' aging' : ''}${arrival.headway ? ' headway' : ''}">${arrivalHtml(arrival)}</span>`
     : state.arrivalPhase === 'loading'
       ? '<span class="rd-eta-skeleton rd-skeleton" aria-hidden="true"></span>'
       : '';
@@ -305,7 +309,9 @@ const loopRow = (s: RouteStopVisit, loopDir: Direction, position: number, arriva
     .filter(Boolean)
     .join(tr(lang, '，', ', '));
   const aria = tr(lang, `第 ${position} 站，${s.name}，${extras}`, `Stop ${position}, ${s.name}, ${extras}`);
-  const trail = arrival ? `<span class="rd-eta ${arrival.kind}${arrival.aging ? ' aging' : ''}">${arrivalHtml(arrival)}</span>` : '';
+  const trail = arrival
+    ? `<span class="rd-eta ${arrival.kind}${arrival.aging ? ' aging' : ''}${arrival.headway ? ' headway' : ''}">${arrivalHtml(arrival)}</span>`
+    : '';
   return `<li class="rd-li loop${arrival?.kind === 'skipped' ? ' skipped' : ''}" data-loop-dir="${loopDir}" data-loop-occ="${s.occurrence}">
     <button type="button" class="rd-stop rd-loop-stop" data-loop-dir="${loopDir}" data-loop-occ="${s.occurrence}" data-focus-key="rd:loop:${esc(s.stopId)}:${s.occurrence}"${hasLocation ? ` data-location-id="${esc(s.locationId!)}"` : ' data-no-location="true"'} aria-label="${esc(aria)}">
       <span class="rd-rail dir-${loopDir}${hasLocation ? '' : ' missing'}" aria-hidden="true"></span>
@@ -334,7 +340,7 @@ const pinnedCard = (dir: RouteDirectionDetail, state: ResolvedState, arrivals: R
   const nextBus = isPinnedSelected ? state.nextBus : '';
   const loading = state.arrivalPhase === 'loading';
   const eta = arrival
-    ? `<span class="rd-eta ${arrival.kind} ${arrival.kind === 'arriving' || arrival.kind === 'minutes' ? 'major' : ''}${arrival.aging ? ' aging' : ''}">${arrivalHtml(arrival)}</span>`
+    ? `<span class="rd-eta ${arrival.kind} ${arrival.kind === 'arriving' || arrival.kind === 'minutes' ? 'major' : ''}${arrival.aging ? ' aging' : ''}${arrival.headway ? ' headway' : ''}">${arrivalHtml(arrival)}</span>`
     : `<span class="rd-pin-status">${esc(loading ? tr(lang, '載入中…', 'Loading…') : state.arrivalPhase === 'offline' ? tr(lang, '離線中', 'Offline') : tr(lang, '暫無到站時間', 'No ETA'))}</span>`;
   return `<div class="rd-pin" data-occurrence="${s.occurrence}">
     <div class="rd-pin-main"><b>${esc(s.name)}</b><span>${esc([nextBus || sub, s.repeated && repeatVisitLabel(s.visitNumber, lang)].filter(Boolean).join(' · '))}</span></div>
@@ -452,7 +458,13 @@ function render(detail: RouteDetail, state: ResolvedState, arrivals: RouteSheetA
   const subtitle =
     dir.available && state.arrivalPhase === 'loading'
       ? tr(lang, '到站時間載入中…', 'Loading arrival times…')
-      : `${tr(lang, `${dir.stops.length} 站`, `${dir.stops.length} stop${dir.stops.length === 1 ? '' : 's'}`)} · ${windowText(dir, lang)}`;
+      : [
+          tr(lang, `${dir.stops.length} 站`, `${dir.stops.length} stop${dir.stops.length === 1 ? '' : 's'}`),
+          // an unknown window says nothing here ("4 站 · 未提供"); the route info panel still says so
+          hasWindow(dir) ? windowText(dir, lang) : null,
+        ]
+          .filter(Boolean)
+          .join(' · ');
   const now = Number.isFinite(arrivals?.now) ? arrivals!.now! : Date.now();
   const stale = dir.available && arrivals && !state.arrivalPhase ? arrivalNotice(arrivals, now, lang) : null;
   const etaNotice = dir.available ? arrivalFallback(state.arrivalPhase, arrivals, state.retryAt, now, lang) : '';
