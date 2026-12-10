@@ -105,6 +105,30 @@ describe('Taipei near-term history', () => {
     expect(nearTermExpiry(30, 0)).toBe(75_000);
   });
 
+  // #284: a far-term value repeated for minutes is a bus that is not moving (held at a stop or terminal), not a frozen prediction. On the
+  // real 敦化幹線 capture (2026-11-25 08:00-09:00, every far-term run held 4 min or more: 31), holding the repeated value was closer to the
+  // bus's actual arrival (A2) than counting it down from its first sighting in 31 of 31, median error 251 s vs 566 s. Each poll re-dates it.
+  it('re-dates a repeated far-term value by each feed clock instead of counting it down from its first sighting', () => {
+    const h = new TaipeiEtaSnapshots();
+    const polls = ['08:00:00', '08:02:00', '08:04:00', '08:06:00'].map(t => feed(t, row(2, 21, '300')));
+    for (const f of polls) {
+      const res = parseArrivals(index, ['tpe:L1'], f, 'p', false, Date.now(), undefined, undefined, h.ingest(f));
+      const a = byRoute(res)['tpe:R2']!;
+      expect(a).not.toHaveProperty('predictionExpiresAt');
+      expect(etaLabel(a, res.sourceUpdatedAt, res.sourceUpdatedAt! + 30_000).text).toBe('4 分');
+    }
+    const n = new NtpcEstimateHistory();
+    n.ingest(1000, () => [
+      { key: 'b', seconds: 300 },
+      { key: 'c', seconds: 100 },
+    ]);
+    const later = n.ingest(301_000, () => [
+      { key: 'b', seconds: 300 },
+      { key: 'c', seconds: 90 },
+    ])!;
+    expect(later.estimates.get('b')).toEqual({ seconds: 300, sourceUpdatedAt: 301_000 });
+  });
+
   it('is applied by the provider across polls that reuse one download', () => {
     const p = new TaipeiProvider();
     const combined = (tpe: Feed<RawEta>) => ({ tpe, ntpc: null });
