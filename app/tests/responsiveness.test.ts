@@ -2,21 +2,35 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AnalyticsEvent } from '../src/analytics';
 import { cleanEvent } from '../src/analytics/catalog';
-import { MAX_STALLS, STARTUP_MS, TICK_MS, phaseAt, stallBucket, watchSearchTaps, watchStalls } from '../src/measurement/responsiveness';
+import {
+  MAX_STALLS,
+  MAX_TAPS,
+  STARTUP_MS,
+  TICK_MS,
+  phaseAt,
+  stallBucket,
+  watchSearchTaps,
+  watchStalls,
+} from '../src/measurement/responsiveness';
 
-function clock() {
+function clock(track: (e: AnalyticsEvent) => void = () => {}) {
   let t = 0;
   let tick: (() => void) | undefined;
   let visibility: (() => void) | undefined;
   let visible = true;
   const tracked: AnalyticsEvent[] = [];
   const watch = watchStalls({
-    analytics: { track: e => tracked.push(e) },
+    analytics: {
+      track: e => {
+        track(e);
+        tracked.push(e);
+      },
+    },
     now: () => t,
     setInterval: fn => ((tick = fn), 1),
     clearInterval: () => (tick = undefined),
     visible: () => visible,
-    onVisibilityChange: fn => (visibility = fn),
+    onVisibilityChange: fn => ((visibility = fn), () => (visibility = undefined)),
   });
   /** The next timer check runs `ms` after the previous one. */
   const run = (ms: number) => {
@@ -27,7 +41,18 @@ function clock() {
     visible = !hidden;
     visibility?.();
   };
-  return { watch, run, hide, tracked, advance: (ms: number) => (t += ms), running: () => tick !== undefined };
+  /** The page is frozen without a visibility event (iOS can suspend a visible WebView). */
+  const freeze = (frozen: boolean) => (visible = !frozen);
+  return {
+    watch,
+    run,
+    hide,
+    freeze,
+    tracked,
+    advance: (ms: number) => (t += ms),
+    running: () => tick !== undefined,
+    listening: () => visibility !== undefined,
+  };
 }
 
 describe('stall watch', () => {
@@ -77,6 +102,32 @@ describe('stall watch', () => {
     expect(c.tracked).toEqual([]);
     c.watch.stop();
     expect(c.running()).toBe(false);
+    expect(c.listening()).toBe(false);
+  });
+
+  it('does not count a suspension as a stall, with or without a visibility event', () => {
+    const c = clock();
+    c.run(TICK_MS);
+    c.run(TICK_MS + 60_000); // resumed after a long freeze while still "visible"
+    c.freeze(true);
+    c.run(TICK_MS + 900); // a check while frozen measures nothing
+    c.freeze(false);
+    c.run(TICK_MS);
+    c.run(TICK_MS);
+    expect(c.tracked).toEqual([]);
+  });
+
+  it('keeps going when analytics throws, without repeating the stall or spending the cap', () => {
+    let fail = true;
+    const c = clock(() => {
+      if (fail) throw new Error('down');
+    });
+    c.run(TICK_MS);
+    c.run(TICK_MS + 600);
+    c.run(TICK_MS);
+    fail = false;
+    for (let i = 0; i < MAX_STALLS; i++) c.run(TICK_MS + 600);
+    expect(c.tracked).toHaveLength(MAX_STALLS); // the failed attempt neither repeated nor counted: the full cap still delivered
   });
 });
 
@@ -123,6 +174,19 @@ describe('search tap watch', () => {
     const s = setup(false);
     s.tap(STARTUP_MS + 1, STARTUP_MS + 20);
     expect(s.tracked).toEqual([{ name: 'search_tap_unresponsive', properties: { symptom: 'no_focus', phase: 'running' } }]);
+  });
+
+  it('does not trust a timestamp on another clock', () => {
+    const s = setup();
+    s.tap(Date.now(), 2000); // an epoch timestamp: hugely negative delay
+    s.tap(-60_000, 2000); // or a skewed one: a huge delay
+    expect(s.tracked).toEqual([]);
+  });
+
+  it('sends at most a few tap events per page load', () => {
+    const s = setup(false);
+    for (let i = 0; i < MAX_TAPS + 3; i++) s.tap(1000, 1600);
+    expect(s.tracked).toHaveLength(MAX_TAPS);
   });
 
   it('ignores taps while search is already in use, and stops listening', () => {
