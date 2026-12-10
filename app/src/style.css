@@ -26,6 +26,8 @@ input,
 textarea {
   -webkit-user-select: text;
   user-select: text;
+  /* The page turns iOS's callout off (above) and it is inherited: give text fields back the native edit menu and loupe. */
+  -webkit-touch-callout: default;
 }
 html,
 body {
@@ -4910,13 +4912,18 @@ html:not([data-reporting='on']) .report-entry {
 #sheet.is-peek .report-link {
   display: none;
 }
+/*
+ * Anchored near the top, not centred: the text box then stays above the iOS keyboard, so iOS never scrolls the page to reveal it and
+ * the sheet never has to chase the scroll. A centred sheet that followed the visual viewport moved a frame behind iOS's own scrolling
+ * and caret, which made typing feel laggy and not native. Only its height follows the keyboard (--report-available-height).
+ */
 #report-sheet {
+  --report-top: max(12px, env(safe-area-inset-top), min(8vh, 72px));
   position: fixed;
-  inset: var(--report-center, 50dvh) 0 auto;
+  inset: var(--report-top) 0 auto;
   margin: 0 auto;
-  transform: translateY(-50%);
   width: min(92vw, 420px);
-  max-height: calc(var(--report-available-height, 100dvh) * 0.86);
+  max-height: calc(var(--report-available-height, 100dvh) - var(--report-top) - 12px);
   overflow: hidden;
 }
 /* A flex column, not a grid: WebKit sizes a `1fr` row against max-height, which stretched the sheet to 86% of the screen on iOS. */

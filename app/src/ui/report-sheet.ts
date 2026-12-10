@@ -330,24 +330,19 @@ export class ReportSheet {
     this.diagnosticDetails.hidden = !open;
     this.diagnosticSummary.setAttribute('aria-expanded', String(open));
   }
+  /** The keyboard shrinks the visual viewport (iOS does not resize CSS viewport units for it): the sheet's height follows it. */
   private readonly updateViewport = () => {
     const viewport = this.doc.defaultView?.visualViewport;
     if (!viewport || viewport.height <= 0) return;
-    this.dialog.style.setProperty('--report-center', viewport.offsetTop + viewport.height / 2 + 'px');
     this.dialog.style.setProperty('--report-available-height', viewport.height + 'px');
   };
   private startViewportTracking() {
-    // On iOS, the keyboard shrinks the visual viewport without necessarily resizing CSS viewport units.
-    const viewport = this.doc.defaultView?.visualViewport;
-    viewport?.addEventListener('resize', this.updateViewport);
-    viewport?.addEventListener('scroll', this.updateViewport);
+    // Resize only: the keyboard coming up or going down. Following scroll as well moved the sheet while the user typed.
+    this.doc.defaultView?.visualViewport?.addEventListener('resize', this.updateViewport);
     this.updateViewport();
   }
   private stopViewportTracking() {
-    const viewport = this.doc.defaultView?.visualViewport;
-    viewport?.removeEventListener('resize', this.updateViewport);
-    viewport?.removeEventListener('scroll', this.updateViewport);
-    this.dialog.style.removeProperty('--report-center');
+    this.doc.defaultView?.visualViewport?.removeEventListener('resize', this.updateViewport);
     this.dialog.style.removeProperty('--report-available-height');
   }
   private showContext() {
