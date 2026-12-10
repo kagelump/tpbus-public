@@ -13,6 +13,8 @@ import { type Lang, tr, DEFAULT_LANG } from './i18n';
 import { activeDeparture, type DepartedEntry, type DepartureLog } from './departures';
 import { failedFetchAgeText } from './refresh';
 import { feedClocksOf } from './eta-clock';
+import type { DeviceClockEstimate } from './device-clock';
+import { deviceClockAheadText } from './source';
 
 export interface PresentRow {
   arrival: Arrival;
@@ -87,12 +89,15 @@ export function presentLocation(input: {
   /** The one city whose routes serve the location (core/eta-clock `cityOfLocations`): an empty result is dated by its clock, never by
    *  the other city's. Omitted: Taipei's. */
   city?: City;
+  /** The device clock's offset from trusted time (core/device-clock), when measured: data that only reads stale because the device
+   *  clock is ahead is then explained as a clock problem, not as old data (#263). Omitted: the device clock alone. */
+  deviceClock?: DeviceClockEstimate | null;
 }): Presentation {
   const lang = input.lang ?? DEFAULT_LANG;
   const r = input.result;
   const rows = (r?.arrivals ?? [])
     .filter(a => a.locationId === input.locationId)
-    .map(a => ({ arrival: a, label: etaLabel(a, r?.sourceUpdatedAt ?? null, input.now, lang) }))
+    .map(a => ({ arrival: a, label: etaLabel(a, r?.sourceUpdatedAt ?? null, input.now, lang, input.deviceClock) }))
     .sort(sortRows);
   // An active departure is never shown on a row whose own label is stale/unknown: no note decorates data we refuse to show.
   const recent: PresentRow[] = [];
@@ -150,7 +155,7 @@ export function presentLocation(input: {
       emptyFailed = !rows.length && failed.has(input.city ?? 'tpe') && missing(emptyClock);
     const clocks = rows.length ? judged.map(({ arrival }) => clockOf(arrival)) : emptyFailed ? [] : [emptyClock];
     const total = rows.length ? rows.length : 1;
-    const fresh = clocks.map(c => freshness(c, input.now));
+    const fresh = clocks.map(c => freshness(c, input.now, input.deviceClock));
     const stale = fresh.filter(f => f === 'stale').length;
     // 'unknown' has two causes that need different advice: the source gave no clock at all, or its clock is ahead of the device.
     const noClock = clocks.filter(missing).length;
@@ -171,11 +176,19 @@ export function presentLocation(input: {
             ? tr(lang, '部分資料來源未提供更新時間，無法顯示其到站時間', 'Some sources gave no update time; those arrival times are hidden')
             : tr(lang, '來源未提供更新時間，暫不顯示到站時間', 'The source gave no update time; arrival times are hidden'),
       });
+    const fast = deviceClockAheadText(input.deviceClock, lang);
     if (ahead)
       notices.push({
         kind: 'unknown',
-        text:
-          ahead < total
+        text: fast
+          ? ahead < total
+            ? tr(
+                lang,
+                `部分資料時間無法確認，無法顯示其到站時間（${fast}）`,
+                `Can't verify some data times; those arrival times are hidden (${fast})`,
+              )
+            : tr(lang, `無法確認資料時間，暫不顯示到站時間（${fast}）`, `Can't verify the data time; arrival times are hidden (${fast})`)
+          : ahead < total
             ? tr(
                 lang,
                 '部分資料時間無法確認，無法顯示其到站時間（請檢查裝置時間）',
