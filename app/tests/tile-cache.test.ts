@@ -493,6 +493,27 @@ describe('tile host failover', () => {
     expect(text((await s.load(tile(4))).data)).toBe('p');
   });
 
+  it('keeps kept tiles up again once back on the primary', async () => {
+    const store = kv({ [HOST_KEY]: JSON.stringify({ id: 'backup', until: NOW + 1000 }) });
+    const s = setup({ p: true, b: true }, store);
+    await s.load(tile(0));
+    s.clock.t += 1000;
+    await s.load(tile(1)); // past the hold: back to the primary
+    await new Promise(r => setTimeout(r, 0));
+    expect(s.index.host().id).toBe('primary');
+    expect(await s.index.latest()).toBe(P);
+  });
+
+  it('lets a native map go back to the primary once the hold is over', async () => {
+    const store = kv({ [HOST_KEY]: JSON.stringify({ id: 'backup', until: NOW + 1000 }) });
+    const s = setup({ p: true, b: true }, store);
+    await s.index.check();
+    expect(s.index.host().id).toBe('backup');
+    s.clock.t += 1000;
+    await s.index.check();
+    expect(s.index.host().id).toBe('primary');
+  });
+
   it("keeps kept-tile upkeep from spending the fallback's repair", async () => {
     const n = net({ p: true, b: true });
     const index = new TileIndex(n.fetchFn, kv(), () => NOW, [PRIMARY, BACKUP]);

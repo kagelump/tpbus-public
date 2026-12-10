@@ -136,7 +136,10 @@ class HostIndex {
     const p = (this.probing = this.download());
     void p
       .then(
-        t => void (this.current = Promise.resolve(t)),
+        t => {
+          this.current = Promise.resolve(t);
+          this.first ??= p; // kept-tile upkeep reads it
+        },
         () => {},
       )
       .finally(() => {
@@ -161,7 +164,10 @@ class HostIndex {
   }
   latest(): Promise<string> {
     void this.template();
-    return this.first!.catch(() => this.template());
+    return (this.first ?? this.template()).catch(() => this.template());
+  }
+  resetRepair(): void {
+    this.repaired = null;
   }
   repair(): Promise<string> {
     if (this.repaired) return this.repaired;
@@ -183,12 +189,15 @@ export const FAILOVER_HOLD_MS = 3600_000;
 
 /** The host a launch starts on: the primary, unless a failover within FAILOVER_HOLD_MS moved this device to another. */
 export function startHost(hosts: TileHost[] = tileHosts(), kv: KV | null = safeStorage(), now = Date.now()): number {
+  return savedMove(hosts, kv, now).i;
+}
+function savedMove(hosts: TileHost[], kv: KV | null, now: number): { i: number; until: number } {
   try {
     const s = JSON.parse(kv?.getItem(HOST_KEY) ?? 'null');
     const i = hosts.findIndex(h => h.id === s?.id);
-    return i > 0 && Number.isFinite(s.until) && now < s.until ? i : 0;
+    return i > 0 && Number.isFinite(s.until) && now < s.until ? { i, until: s.until } : { i: 0, until: Infinity };
   } catch {
-    return 0;
+    return { i: 0, until: Infinity };
   }
 }
 
@@ -217,8 +226,7 @@ export class TileIndex {
   ) {
     // The primary keeps the index key it always had, so an update keeps the index a device saved before it.
     this.hosts = hosts.map((h, i) => new HostIndex(h, i === 0 ? INDEX_KEY : `${INDEX_KEY}:${h.id}`, fetchFn, kv, now));
-    this.active = startHost(hosts, kv, now());
-    if (this.active > 0) this.holdUntil = JSON.parse(kv!.getItem(HOST_KEY)!).until;
+    ({ i: this.active, until: this.holdUntil } = savedMove(hosts, kv, now()));
   }
 
   /** The host tiles come from now. */
@@ -248,6 +256,11 @@ export class TileIndex {
   /** For a map that downloads its own tiles (the native renderers, which name the host's index in their style): this session's index
    *  download from the current host, and a failover if it fails. Its failed tiles are not seen here, so this is its only signal. */
   async check(): Promise<void> {
+    // On a fallback past its hold: back to the primary if it answers now (as succeeded() does for GL JS).
+    if (this.active > 0 && this.now() >= this.holdUntil && !this.moving) {
+      this.holdUntil = this.now() + FAILOVER_HOLD_MS;
+      if ((await this.moveTo(0)) !== null) return;
+    }
     const from = this.active;
     await this.hosts[from]!.probe().catch(async () => {
       if (this.active === from && this.hosts.length > 1 && this.now() >= this.quietUntil) await this.failover();
@@ -286,6 +299,7 @@ export class TileIndex {
       t => {
         this.active = next;
         this.fails = 0;
+        this.hosts[next]!.resetRepair(); // a repair from before the outage may be stale
         this.holdUntil = next === 0 ? Infinity : this.now() + FAILOVER_HOLD_MS;
         try {
           if (next === 0) this.kv?.setItem(HOST_KEY, 'null');
