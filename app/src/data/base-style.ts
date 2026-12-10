@@ -1,9 +1,10 @@
 import { asset } from './asset';
 import { timeoutSignal } from '../platform/timeout-signal';
+import { OPENFREEMAP, STYLE_URL } from './tile-hosts';
 // The base map style. Launch never waits on the network for it: the last copy fetched from OpenFreeMap (or, before any, the copy bundled
 // with the app) is used at once, and a fresh copy is fetched in the background for the next launch. The style only names the tile, glyph
 // and sprite sources, so a copy one launch old draws the same map.
-export const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
+export { STYLE_URL };
 export const BUNDLED_STYLE_URL = asset('/style-liberty.json');
 export const STYLE_CACHE_KEY = 'tpbus.baseStyle.v1';
 
@@ -92,7 +93,8 @@ export function useKeptTiles<S extends { sources?: Record<string, unknown> }>(st
 
 /** Glyph protocol: label fonts bundled with the app (public/map/fonts) for the ranges Latin labels use; any other range from OpenFreeMap. */
 export const GLYPH_PROTOCOL = 'tpbus-glyphs';
-export const REMOTE_GLYPHS = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
+/** The primary host's glyphs (data/tile-hosts.ts); `glyphSource` takes the current host's. */
+export const REMOTE_GLYPHS = OPENFREEMAP.glyphs;
 export const BUNDLED_FONTS = ['Noto Sans Regular', 'Noto Sans Bold', 'Noto Sans Italic'];
 export const BUNDLED_RANGES = ['0-255', '256-511', '512-767', '768-1023', '8192-8447'];
 
@@ -207,10 +209,10 @@ export function withoutRemoteSources<S extends { sources?: Record<string, unknow
   return style;
 }
 
-/** Where a glyph request is answered from: the bundled file, or OpenFreeMap (always in a build without the bundled fonts, such as the
- *  public repo's, `__BUNDLED_GLYPHS__`; and with `remote`, the retry for a bundled file that failed). The CJK names withLocalCjk adds
- *  are not asked for. */
-export function glyphSource(url: string, o: { remote?: boolean } = {}): string | null {
+/** Where a glyph request is answered from: the bundled file, or the map host's glyphs, `o.glyphs` (default OpenFreeMap's; always in a
+ *  build without the bundled fonts, such as the public repo's, `__BUNDLED_GLYPHS__`; and with `remote`, the retry for a bundled file that
+ *  failed). The CJK names withLocalCjk adds are not asked for. */
+export function glyphSource(url: string, o: { remote?: boolean; glyphs?: string } = {}): string | null {
   const m = new RegExp(`^${GLYPH_PROTOCOL}://([^/]+)/(\\d+-\\d+)$`).exec(url);
   if (!m) return null;
   let font = m[1]!;
@@ -226,5 +228,5 @@ export function glyphSource(url: string, o: { remote?: boolean } = {}): string |
   const range = m[2]!;
   return !(o.remote ?? !__BUNDLED_GLYPHS__) && BUNDLED_FONTS.includes(font) && BUNDLED_RANGES.includes(range)
     ? asset(`/map/fonts/${encodeURIComponent(font)}/${range}.pbf`)
-    : REMOTE_GLYPHS.replace('{fontstack}', encodeURIComponent(font)).replace('{range}', range);
+    : (o.glyphs ?? REMOTE_GLYPHS).replace('{fontstack}', encodeURIComponent(font)).replace('{range}', range);
 }

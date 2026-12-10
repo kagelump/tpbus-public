@@ -1,6 +1,7 @@
 // Capacitor transport for the Kotlin renderer. Only scene changes and semantic events cross this boundary.
 import type { PluginListenerHandle } from '@capacitor/core';
 import { loadBaseStyle } from '../data/base-style';
+import { tileIndex } from '../data/tile-cache';
 import { isThemeId } from '../core/theme';
 import type { BasemapState } from '../renderer-api';
 import {
@@ -21,6 +22,7 @@ function ensureBaseStyle(): Promise<void> {
   if (baseStyle) return Promise.resolve();
   if (baseStyleLoad) return baseStyleLoad;
   if (Date.now() - baseStyleFailedAt < BASE_STYLE_RETRY_MS) return Promise.resolve();
+  void tileIndex().check(); // the host the next compiled style names (data/tile-hosts.ts)
   baseStyleLoad = loadBaseStyle(fetch).then(
     style => {
       baseStyle = style as Record<string, unknown>;

@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  FAILOVER_AFTER,
+  FAILOVER_COOLDOWN_MS,
+  FAILOVER_HOLD_MS,
+  HOST_KEY,
   INDEX_KEY,
   INDEX_MAX_AGE_MS,
+  startHost,
   INDEX_URL,
   TileIndex,
   TileLoadStats,
@@ -17,6 +22,7 @@ import {
   type TileStore,
 } from '../src/data/tile-cache';
 import { STYLE_CACHE_KEY, refreshBaseStyle, useKeptTiles } from '../src/data/base-style';
+import type { TileHost } from '../src/data/tile-hosts';
 import { withoutAbortSignalTimeout } from './support/no-abort-timeout';
 
 const NOW = Date.UTC(2026, 10, 25);
@@ -112,12 +118,7 @@ describe('tile loader', () => {
       if (u === INDEX_URL) indexReads++;
       return fetchFn(u);
     };
-    const index = new TileIndex(
-      () => new Promise(() => {}),
-      kv(savedIndex(OLD, 1000)),
-      () => NOW,
-    ); // background refresh never answers
-    (index as unknown as { fetchFn: typeof counted }).fetchFn = counted;
+    const index = new TileIndex(counted, kv(savedIndex(OLD, 1000)), () => NOW);
     const load = makeTileLoader(index, memStore(), hooks(), fetchFn, () => NOW);
     expect(text((await load(URL_14)).data)).toBe('new');
     expect(text((await load('tpbus-tile://14/13722/7014')).data)).toBe('new');
@@ -367,5 +368,133 @@ describe('a WebView without AbortSignal.timeout', () => {
     expect(await refreshBaseStyle(styleFetch, store)).toEqual(style);
     expect(styleFetch.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
     expect(store.m.get(STYLE_CACHE_KEY)).toBe(JSON.stringify(style));
+  });
+});
+
+describe('tile host failover', () => {
+  const PRIMARY: TileHost = { id: 'primary', index: 'https://p/planet', glyphs: 'https://p/fonts/{fontstack}/{range}.pbf' };
+  const BACKUP: TileHost = { id: 'backup', index: 'https://b/planet', glyphs: 'https://b/fonts/{fontstack}/{range}.pbf' };
+  const P = 'https://p/planet/r1/{z}/{x}/{y}.pbf',
+    B = 'https://b/tiles/{z}/{x}/{y}.pbf';
+  const tile = (y: number) => `tpbus-tile://14/13722/${y}`;
+  /** A network where each host is up or down (down: the request fails as with no route to it); every request is logged. */
+  function net(up: { p: boolean; b: boolean }) {
+    const log: string[] = [];
+    const fetchFn = vi.fn((u: string, i?: RequestInit) => {
+      log.push(u);
+      if (i?.signal?.aborted) return Promise.reject(new DOMException('aborted', 'AbortError'));
+      const host = new URL(u).host as 'p' | 'b';
+      if (!up[host]) return Promise.reject(new TypeError('Failed to fetch'));
+      if (u === PRIMARY.index) return json({ tiles: [P] });
+      if (u === BACKUP.index) return json({ tiles: [B] });
+      return bytes(host);
+    });
+    const count = (prefix: string) => log.filter(u => u.startsWith(prefix)).length;
+    return { fetchFn, log, count };
+  }
+  const setup = (up: { p: boolean; b: boolean }, store = kv(), clock = { t: NOW }) => {
+    const n = net(up);
+    const index = new TileIndex(n.fetchFn, store, () => clock.t, [PRIMARY, BACKUP]);
+    const load = makeTileLoader(index, null, undefined, n.fetchFn, () => clock.t);
+    return { ...n, index, load, store, clock, up };
+  };
+
+  it('moves to the fallback after a few failed tiles once its index answers, and remembers it', async () => {
+    const s = setup({ p: true, b: true });
+    expect(await s.index.template()).toBe(P);
+    s.up.p = false;
+    for (let i = 0; i < FAILOVER_AFTER - 1; i++) await expect(s.load(tile(i))).rejects.toThrow();
+    expect(s.count('https://b/')).toBe(0); // a few failures alone do not move it
+    expect(text((await s.load(tile(9))).data)).toBe('b'); // the tile that tipped it over is answered from the fallback
+    expect(s.index.host().id).toBe('backup');
+    const before = s.count('https://p/');
+    expect(text((await s.load(tile(10))).data)).toBe('b');
+    expect(s.count('https://p/')).toBe(before); // later tiles go straight there
+    expect(s.count(BACKUP.index)).toBe(1);
+    expect(JSON.parse(s.store.m.get(HOST_KEY)!)).toEqual({ id: 'backup', until: NOW + FAILOVER_HOLD_MS });
+  });
+
+  it('stays when the fallback does not answer either (offline), and tries it again only after a cooldown', async () => {
+    const s = setup({ p: false, b: false }, kv({ [INDEX_KEY]: JSON.stringify({ template: P, at: NOW }) }));
+    for (let i = 0; i < 4 * FAILOVER_AFTER; i++) await expect(s.load(tile(i))).rejects.toThrow();
+    expect(s.count(BACKUP.index)).toBe(1); // one probe in the cooldown, however many tiles fail
+    expect(s.index.host().id).toBe('primary');
+    expect(s.store.m.has(HOST_KEY)).toBe(false);
+    s.clock.t += FAILOVER_COOLDOWN_MS;
+    s.up.b = true; // tiles kept failing through the cooldown: the next failure tries the fallback again
+    expect(text((await s.load(tile(200))).data)).toBe('b');
+    expect(s.count(BACKUP.index)).toBe(2);
+  });
+
+  it('asks the fallback once for many tiles failing at the same time, and each tile at most once more', async () => {
+    const s = setup({ p: false, b: true }, kv({ [INDEX_KEY]: JSON.stringify({ template: P, at: NOW }) }));
+    const results = await Promise.allSettled(Array.from({ length: 12 }, (_, i) => s.load(tile(i))));
+    expect(s.count(BACKUP.index)).toBe(1);
+    expect(s.count('https://p/planet/r1/')).toBeLessThanOrEqual(12);
+    expect(s.count('https://b/tiles/')).toBeLessThanOrEqual(12);
+    expect(results.filter(r => r.status === 'fulfilled').length).toBeGreaterThanOrEqual(12 - (FAILOVER_AFTER - 1));
+  });
+
+  it('uses the fallback at once when the primary index cannot be had and none is saved', async () => {
+    const s = setup({ p: false, b: true });
+    expect(text((await s.load(tile(0))).data)).toBe('b');
+    expect(s.index.host().id).toBe('backup');
+  });
+
+  it('starts a launch on the fallback while the move is remembered, and on the primary after', () => {
+    const store = kv({ [HOST_KEY]: JSON.stringify({ id: 'backup', until: NOW + 1000 }) });
+    expect(new TileIndex(net({ p: true, b: true }).fetchFn, store, () => NOW, [PRIMARY, BACKUP]).host().id).toBe('backup');
+    expect(new TileIndex(net({ p: true, b: true }).fetchFn, store, () => NOW + 1000, [PRIMARY, BACKUP]).host().id).toBe('primary');
+    expect(startHost([PRIMARY], store, NOW)).toBe(0); // a host no longer configured (an OTA removed it)
+  });
+
+  it('moves back to the primary when the fallback fails and the primary answers', async () => {
+    const store = kv({ [HOST_KEY]: JSON.stringify({ id: 'backup', until: NOW + FAILOVER_HOLD_MS }) });
+    const s = setup({ p: true, b: false }, store);
+    expect(s.index.host().id).toBe('backup');
+    for (let i = 0; i < FAILOVER_AFTER - 1; i++) await s.load(tile(i)).catch(() => {});
+    expect(text((await s.load(tile(9))).data)).toBe('p');
+    expect(s.index.host().id).toBe('primary');
+    expect(startHost([PRIMARY, BACKUP], store, NOW)).toBe(0);
+  });
+
+  it('does not count a tile the map cancelled', async () => {
+    const s = setup({ p: true, b: true });
+    await s.index.template();
+    const abort = new AbortController();
+    abort.abort();
+    for (let i = 0; i < 2 * FAILOVER_AFTER; i++) await expect(s.load(tile(i), abort)).rejects.toThrow();
+    expect(s.count(BACKUP.index)).toBe(0);
+  });
+
+  it('does not download kept tiles again from the fallback', async () => {
+    const store = kv({ [HOST_KEY]: JSON.stringify({ id: 'backup', until: NOW + FAILOVER_HOLD_MS }) });
+    const n = net({ p: true, b: true });
+    const index = new TileIndex(n.fetchFn, store, () => NOW, [PRIMARY, BACKUP]);
+    const tiles = memStore([{ k: '14/13722/7013', v: P, at: NOW - 2 * 24 * 3600_000, data: new TextEncoder().encode('kept').buffer }]);
+    const load = makeTileLoader(index, tiles, undefined, n.fetchFn, () => NOW);
+    expect(text((await load(URL_14)).data)).toBe('kept');
+    await new Promise(r => setTimeout(r, 0));
+    expect(n.count('https://b/tiles/')).toBe(0);
+    expect(tiles.m.get('14/13722/7013')!.at).toBe(NOW); // its last-used time is still kept up
+  });
+
+  it('asks for the index again after a launch with no network and no saved index', async () => {
+    const s = setup({ p: false, b: false });
+    await expect(s.load(tile(0))).rejects.toThrow();
+    s.up.p = true;
+    await expect(s.load(tile(1))).rejects.toThrow(); // a wave of failed tiles shares the failed download
+    s.clock.t += RETRY_FIRST_MS;
+    expect(text((await s.load(tile(2))).data)).toBe('p');
+  });
+
+  it('lets a map that downloads its own tiles (native) move on a failed index download', async () => {
+    const s = setup({ p: false, b: true }, kv({ [INDEX_KEY]: JSON.stringify({ template: P, at: NOW }) }));
+    await s.index.check();
+    expect(s.index.host().id).toBe('backup');
+    const ok = setup({ p: true, b: true });
+    await ok.index.check();
+    expect(ok.index.host().id).toBe('primary');
+    expect(ok.count(BACKUP.index)).toBe(0);
   });
 });

@@ -6,7 +6,7 @@ import { themeStyle, type ViewThemes } from '../../core/theme';
 import { GLYPH_PROTOCOL, glyphSource, loadBaseStyle, useBundledIcons, useKeptTiles, withoutRemoteSources } from '../../data/base-style';
 import {
   TILE_PROTOCOL,
-  TileIndex,
+  tileIndex,
   type TileLoadStats,
   type RetryEvent,
   launchTiles,
@@ -14,6 +14,7 @@ import {
   openTileStore,
   planTileRetry,
 } from '../../data/tile-cache';
+import { tileHosts } from '../../data/tile-hosts';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 
 export const sameOrigin = (url: string) => new URL(url, location.href).origin === location.origin;
@@ -44,7 +45,7 @@ export async function prepareBaseMap(o: BaseMapOptions): Promise<{ gl: typeof im
   // Offline: no style refresh (a remote fetch is refused at once) and no kept copy, so it is always the bundled style.
   const styleReady = loadBaseStyle(o.offline ? sameOriginFetch : fetch, import.meta.env.VITE_PERF_SCENARIO || o.offline ? null : undefined),
     glReady = import('./map-gl');
-  const loader = o.offline ? null : makeTileLoader(new TileIndex(), openTileStore(), o.tileLoads, undefined, undefined, o.quiet);
+  const loader = o.offline ? null : makeTileLoader(tileIndex(), openTileStore(), o.tileLoads, undefined, undefined, o.quiet);
   // Read the launch view's kept tiles now, while the style loads and before startup keeps this thread busy.
   const box = document.getElementById(o.container),
     { start } = o;
@@ -58,17 +59,27 @@ export async function prepareBaseMap(o: BaseMapOptions): Promise<{ gl: typeof im
   // Offline: every base tile is empty, so the map draws its background, our layers and nothing from the base source.
   gl.addProtocol(TILE_PROTOCOL, loader ? (params, abort) => loader(params.url, abort) : async () => ({ data: new ArrayBuffer(0) }));
   gl.addProtocol(GLYPH_PROTOCOL, async (params, abort) => {
-    const src = glyphSource(params.url);
-    if (!src) throw new Error(`not a glyph address: ${params.url}`);
-    if (o.offline && !sameOrigin(src)) return { data: new ArrayBuffer(0) };
-    let r = await fetch(src, { signal: abort.signal });
-    // a bundled file that is missing: the same range from OpenFreeMap, or nothing offline
-    if (!r.ok && sameOrigin(src)) {
-      if (o.offline) return { data: new ArrayBuffer(0) };
-      r = await fetch(glyphSource(params.url, { remote: true })!, { signal: abort.signal });
+    if (!glyphSource(params.url)) throw new Error(`not a glyph address: ${params.url}`);
+    // The bundled file if there is one, then the current map host's glyphs, then any other host's: each asked once.
+    const current = o.offline ? null : tileIndex().host().glyphs,
+      remote = current === null ? [] : [current, ...tileHosts().map(h => h.glyphs)].filter((g, i, all) => all.indexOf(g) === i),
+      tries = [
+        ...new Set([
+          glyphSource(params.url, { glyphs: remote[0] })!,
+          ...remote.map(g => glyphSource(params.url, { remote: true, glyphs: g })!),
+        ]),
+      ].filter(src => !o.offline || sameOrigin(src));
+    let status = 0;
+    for (const src of tries) {
+      const r = await fetch(src, { signal: abort.signal }).catch(e => {
+        if (abort.signal.aborted) throw e;
+        return null;
+      });
+      if (r?.ok) return { data: await r.arrayBuffer() };
+      status = r?.status ?? 0;
     }
-    if (!r.ok) throw new Error(`glyphs ${src}: HTTP ${r.status}`);
-    return { data: await r.arrayBuffer() };
+    if (o.offline) return { data: new ArrayBuffer(0) }; // a bundled file that is missing: nothing offline
+    throw new Error(`glyphs ${params.url}: HTTP ${status}`);
   });
   return { gl, style };
 }
