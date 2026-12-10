@@ -49,7 +49,7 @@ describe('L3: a recorded session', () => {
     expect(first.result).toMatchObject({ simulated: true }); // replayed data is never presented as live
     expect(first.status).toMatch(/資料時間 10:58/);
 
-    // The next poll (about 65 s after the source clock) answers with the download recorded at 60 s.
+    // The polls on the 30 s target reach the download recorded at 60 s.
     await k.advance(90_000);
     expect(k.stop()!.status).toMatch(/資料時間 10:59/);
     expect(k.stop()!.refresh).toEqual({ phase: 'ok' });

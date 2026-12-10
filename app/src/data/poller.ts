@@ -5,10 +5,21 @@ import { liveClock, liveScheduler } from '../platform/clock';
 import { livePresence } from '../platform/presence';
 import { work } from '../measurement/work';
 export const MIN_DELAY_MS = 20_000,
-  SOURCE_PERIOD_MS = 65_000,
+  /** How often to poll while the feed keeps publishing: the freshness target. Shown data is at most about this old plus the
+   *  feed's publish lag. A data and request-volume choice: 30 s is about 2x the requests of the old fixed ~62 s. */
+  POLL_PERIOD_MS = 30_000,
+  /** Wait this long past the feed's next expected clock: it appears in the blob ~2-3 s after its UpdateTime (launch-load-reliability.md M3). */
+  PUBLISH_MARGIN_MS = 5_000,
+  /** A learned source period is capped here, so a feed that once published slowly is still checked at least this often. */
+  MAX_SOURCE_PERIOD_MS = 120_000,
+  /** Retry when no clock moved: the feed is a little late. */
   UNCHANGED_RETRY_MS = 15_000,
+  /** Retry when no clock moved and the newest is older than MAX_SOURCE_PERIOD_MS: the feed has stalled, so ask about once a minute. */
+  STALLED_RETRY_MS = 60_000,
   /** After a result built while a feed was still downloading. The gates share that download and reuse the other feed, so asking again costs no request. */
   PENDING_RETRY_MS = 2_000;
+/** Clock steps FeedCadence remembers per feed clock. */
+const STEP_WINDOW = 8;
 /** The feed clocks a result depends on: Taipei's and/or New Taipei's, for the cities its arrivals come from (null where unknown). With no
  *  arrivals, `city`'s clock (the watch's one city; Taipei's when there is none), so an empty New Taipei result never follows Taipei's. */
 export const feedClocks = (res: ArrivalsResult | null, city?: City): (number | null)[] | null =>
@@ -17,11 +28,55 @@ export const feedClocks = (res: ArrivalsResult | null, city?: City): (number | n
 export function clocksUnchanged(prev: (number | null)[] | null, cur: (number | null)[] | null): boolean {
   return !!prev && !!cur && prev.length === cur.length && cur.every((c, i) => c !== null && c === prev[i]);
 }
+
 /**
- * When to fetch next: ~65 s after the source clock (the feeds publish a new clock every 30 s or faster, so polling ~65 s after it keeps one request about a minute; 65 s is a data and quota choice), never sooner than 20 s; retry sooner if no clock
- * moved, and almost at once if the result was built before one of its feeds had arrived (`sourcePending`, `intercityPending`). At a stop served by both cities either feed moving is a change, and the schedule follows Taipei's clock when it moved (the cadence
- * these stops always had), New Taipei's when only it moved, so a clock that stands still (a New Taipei snapshot whose estimates did not
- * change, a stalled feed) never pulls polling onto the 20 s floor.
+ * How often each feed clock (by position in `feedClocks`) publishes, when it is slower than our polling. Only a clock step that spans a
+ * poll which saw that clock stand still is evidence of a slow feed: a feed at least as fast as our polls moves on every poll, and its
+ * steps only echo our own poll gap (learning from those would feed our own delay back into the schedule). The period is the smallest
+ * such step among the last STEP_WINDOW steps, so after that many polls on a learned schedule it expires and is checked again.
+ */
+export class FeedCadence {
+  private steps: (number | null)[][] = [];
+  private still: boolean[] = [];
+  observe(prev: (number | null)[] | null, cur: (number | null)[] | null) {
+    if (!prev || !cur || prev.length !== cur.length) return;
+    cur.forEach((c, i) => {
+      const p = prev[i];
+      if (c === null || p === null || p === undefined) return;
+      if (c === p) this.still[i] = true;
+      else if (c > p) {
+        const s = (this.steps[i] ??= []);
+        s.push(this.still[i] ? c - p : null);
+        if (s.length > STEP_WINDOW) s.shift();
+        this.still[i] = false;
+      }
+    });
+  }
+  /** Each clock's learned period (ms, capped at MAX_SOURCE_PERIOD_MS), null when it has shown no sign of being slower than our polls. */
+  periods(): (number | null)[] {
+    return Array.from(this.steps, s => {
+      const slow = (s ?? []).filter((x): x is number => x !== null);
+      return slow.length ? Math.min(MAX_SOURCE_PERIOD_MS, ...slow) : null;
+    });
+  }
+  reset() {
+    this.steps = [];
+    this.still = [];
+  }
+}
+/** What the poller has learned about the feeds (FeedCadence). */
+export interface Cadence {
+  periods?: readonly (number | null)[];
+}
+
+/**
+ * When to fetch next. While the feed keeps publishing: every POLL_PERIOD_MS, but never before the feed's next expected clock (its
+ * learned period after the clock that moved, plus PUBLISH_MARGIN_MS), so a feed slower than our target is asked right after it
+ * publishes instead of twice per update. If no clock moved, retry after UNCHANGED_RETRY_MS, or STALLED_RETRY_MS once the newest clock
+ * is older than any period we would believe (a stalled feed is asked about once a minute); almost at once if the result was built
+ * before one of its feeds had arrived (`sourcePending`, `intercityPending`). At a stop served by both cities either feed moving is a change, and the schedule follows Taipei's clock when it
+ * moved, New Taipei's when only it moved, so a clock that stands still (a New Taipei snapshot whose estimates did not change, a
+ * stalled feed) never holds polling back.
  */
 export function nextDelay(
   res: ArrivalsResult | null,
@@ -29,15 +84,20 @@ export function nextDelay(
   now: number,
   jitter = Math.random(),
   city?: City,
+  cadence: Cadence = {},
 ): number {
   const clocks = feedClocks(res, city) ?? [],
     known = clocks.filter((c): c is number => c !== null);
   if (res?.sourcePending || res?.intercityPending) return PENDING_RETRY_MS + jitter * 500;
-  if (!known.length) return 30_000;
-  if (clocksUnchanged(prevClocks, clocks)) return UNCHANGED_RETRY_MS + jitter * 5_000;
+  if (!known.length) return POLL_PERIOD_MS;
+  if (clocksUnchanged(prevClocks, clocks))
+    return (now - Math.max(...known) < MAX_SOURCE_PERIOD_MS ? UNCHANGED_RETRY_MS : STALLED_RETRY_MS) + jitter * 5_000;
   const sameShape = !!prevClocks && prevClocks.length === clocks.length,
-    moved = clocks.filter((c, i): c is number => c !== null && (!sameShape || c !== prevClocks![i]));
-  return Math.max(MIN_DELAY_MS, (moved[0] ?? Math.max(...known)) + SOURCE_PERIOD_MS - now) + jitter * 5_000;
+    moved = clocks.findIndex((c, i) => c !== null && (!sameShape || c !== prevClocks![i])),
+    at = moved >= 0 ? moved : clocks.indexOf(Math.max(...known)),
+    period = cadence.periods?.[at] ?? null,
+    nextPublish = period === null ? -Infinity : clocks[at]! + period + PUBLISH_MARGIN_MS;
+  return Math.max(POLL_PERIOD_MS, nextPublish - now) + jitter * 5_000;
 }
 
 /** What a manual refresh asked for, and whether it actually started a request. */
@@ -71,6 +131,7 @@ export class Poller {
   private t: Cancel | undefined;
   private prev: number | null = null;
   private prevClocks: (number | null)[] | null = null;
+  private cadence = new FeedCadence();
   /** The last result was built while an intercity direction was still downloading: the next one is its completion, not a repeat. */
   private prevIntercityPending = false;
   private active = false;
@@ -129,6 +190,7 @@ export class Poller {
     this.prev = null;
     this.prevClocks = null;
     this.prevIntercityPending = false;
+    this.cadence.reset();
     this.fail = 0;
     this.backoffUntil = null;
     this.pendingStart = false;
@@ -144,6 +206,7 @@ export class Poller {
     this.prev = null;
     this.prevClocks = null;
     this.prevIntercityPending = false;
+    this.cadence.reset();
   }
   stop() {
     this.active = false;
@@ -265,6 +328,8 @@ export class Poller {
       previousClocks = afterPending ? null : this.prevClocks,
       clocks = feedClocks(r, this.city);
     const unchanged = clocksUnchanged(previousClocks, clocks);
+    this.cadence.observe(previousClocks, clocks);
+    const cadence: Cadence = { periods: this.cadence.periods() };
     this.prev = r.sourceUpdatedAt;
     this.prevClocks = clocks;
     this.prevIntercityPending = !!r.intercityPending;
@@ -283,8 +348,8 @@ export class Poller {
       // the route cadence floor does not apply to a half-arrived result: the missing feed is already on its way
       this.sched(
         r.sourcePending
-          ? nextDelay(r, previousClocks, this.now(), Math.random(), this.city)
-          : Math.max(this.minimumDelayMs, nextDelay(r, previousClocks, this.now(), Math.random(), this.city)),
+          ? nextDelay(r, previousClocks, this.now(), Math.random(), this.city, cadence)
+          : Math.max(this.minimumDelayMs, nextDelay(r, previousClocks, this.now(), Math.random(), this.city, cadence)),
       );
     this.finishTick();
   }

@@ -153,7 +153,10 @@ export function rng(seed = 1) {
 
 /**
  * Mean ETA poll interval (s) of `data/poller.ts nextDelay` against a source whose clock steps every `sourcePeriodS` and becomes visible
- * `lagS` later. Simulated over `polls` polls with jitter; returns {intervalS, pollsPerHour, unchangedShare}.
+ * `lagS` later. Like the poller (`FeedCadence`) it learns the period only from clock steps that span an unchanged poll (the smallest
+ * among the last 8 steps), polls every POLL_PERIOD_MS but never before the next expected clock plus PUBLISH_MARGIN_MS, and doubles the
+ * retries an unchanged clock after UNCHANGED_RETRY_MS (STALLED_RETRY_MS once it is older than MAX_SOURCE_PERIOD_MS).
+ * Simulated over `polls` polls with jitter; returns {intervalS, pollsPerHour, unchangedShare}.
  */
 export function etaPollInterval({ sourcePeriodS, lagS, c }, polls = 4000, seed = 7) {
   const rand = rng(seed),
@@ -162,16 +165,29 @@ export function etaPollInterval({ sourcePeriodS, lagS, c }, polls = 4000, seed =
   const clockAt = t => Math.floor((t - L) / P) * P;
   let t = 1_000_000 + rand() * P,
     prev = null,
-    unchanged = 0;
-  const t0 = t;
+    unchanged = 0,
+    still = false;
+  const steps = [],
+    t0 = t;
   for (let i = 0; i < polls; i++) {
     const clk = clockAt(t),
       j = rand();
     let delay;
     if (prev !== null && clk === prev) {
-      delay = c.UNCHANGED_RETRY_MS + j * 5_000;
+      still = true;
+      delay = (t - clk < c.MAX_SOURCE_PERIOD_MS ? c.UNCHANGED_RETRY_MS : c.STALLED_RETRY_MS) + j * 5_000;
       unchanged++;
-    } else delay = Math.max(c.MIN_DELAY_MS, clk + c.SOURCE_PERIOD_MS - t) + j * 5_000;
+    } else {
+      if (prev !== null) {
+        steps.push(still ? clk - prev : null);
+        if (steps.length > 8) steps.shift();
+      }
+      still = false;
+      const slow = steps.filter(x => x !== null),
+        period = slow.length ? Math.min(c.MAX_SOURCE_PERIOD_MS, ...slow) : null,
+        nextPublish = period === null ? -Infinity : clk + period + c.PUBLISH_MARGIN_MS;
+      delay = Math.max(c.POLL_PERIOD_MS, nextPublish - t) + j * 5_000;
+    }
     prev = clk;
     t += delay;
   }

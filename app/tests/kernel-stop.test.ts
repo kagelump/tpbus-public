@@ -36,14 +36,14 @@ describe('L3: opening a stop', () => {
     k.dispose();
   });
 
-  it('polls again on the feed cadence, about 65 s after the source clock', async () => {
+  it('polls again on the 30 s poll target while the feed keeps publishing', async () => {
     const k = await fixtureKernel();
     k.actions.openStop(busyPlaces(k)[0]!.id);
     await k.settle();
     expect(k.http.calls(ETA)).toHaveLength(1);
-    await k.advance(60_000);
+    await k.advance(29_000);
     expect(k.http.calls(ETA)).toHaveLength(1);
-    await k.advance(15_000);
+    await k.advance(7_000);
     expect(k.http.calls(ETA)).toHaveLength(2);
     expect(k.stop()!.refresh).toEqual({ phase: 'ok' });
     k.dispose();
