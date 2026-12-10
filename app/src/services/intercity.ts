@@ -27,8 +27,12 @@ export interface IntercityDeps {
   log?: Log;
 }
 
-/** A direction's download is reused this long: the site caches about 30 s and its trunk rows change about once a minute. */
-export const REUSE_MS = 20_000;
+/**
+ * A direction's download is reused this long: the site caches about 30 s and its trunk rows change about once a minute. Kept under the
+ * poller's 20 s route floor (data/poller MIN_DELAY_MS), so a poll at that floor downloads afresh instead of landing a moment inside the
+ * window and reusing a ~20 s old answer until the next poll (one download about every 50 s on a route page instead of every 20–30 s).
+ */
+export const REUSE_MS = 15_000;
 /** After a failed download, wait this long (doubling, up to the cap) before asking that direction again. */
 export const FAIL_BACKOFF_MS = 15_000,
   FAIL_BACKOFF_MAX_MS = 120_000;

@@ -282,6 +282,30 @@ describe('lifecycle simulation: real pollers over the shared gate', () => {
     expect(net.calls.length).toBeLessThanOrEqual(6);
     p.stop();
   });
+  it('a route poller asks again in ~2 s after a result still waiting on an intercity direction, not after its 20 s floor', async () => {
+    let calls = 0;
+    const fetch = async (): Promise<ArrivalsResult> => {
+      calls++;
+      return { arrivals: [], sourceUpdatedAt: null, ...(calls === 1 ? { intercityPending: true } : {}) } as unknown as ArrivalsResult;
+    };
+    const p = new Poller(
+      fetch,
+      () => {},
+      () => {},
+      undefined,
+      20_000,
+    );
+    p.start();
+    await flush();
+    expect(calls).toBe(1);
+    vi.advanceTimersByTime(2_600);
+    await flush();
+    expect(calls).toBe(2); // the quick follow-up that brings the live rows
+    vi.advanceTimersByTime(19_000);
+    await flush();
+    expect(calls).toBe(2); // settled: back on the route floor
+    p.stop();
+  });
   it('an unchanged feed clock is reported as unchanged and re-checked soon, without claiming fresh data', async () => {
     const net = network(),
       gate = new EtaGate(net.download),
