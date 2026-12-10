@@ -21,7 +21,7 @@ import { drawerHeight, type DrawerSizes } from '../../core/drawer';
 import type { StaticIndex } from '../../core/types';
 import { renderCardsHtml, esc } from '../../ui/cards';
 import { renderTabsHtml } from '../../ui/tabs';
-import { byFocusKey, firstVisible, focusControl, restoreFocus, snapshotFocus, stopSideTarget } from '../../ui/focus';
+import { byFocusKey, firstVisible, focusControl, restoreFocus, snapshotFocus } from '../../ui/focus';
 import type { StopController } from './controller';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -40,8 +40,6 @@ export interface StopSheetViewDeps {
   layoutModel: { readonly sheet: { readonly sheetPx: number }; sizes(): DrawerSizes };
   catIndex(): StaticIndex;
   uiLang(): Lang;
-  /** The ⋯ menu's "bottom side buttons" setting (`settings.get().showSideTabs`). */
-  showSideTabs(): boolean;
   /** A feed stamp ahead of this device proves the device clock is behind (the signal layer's `observeSourceClock`, when it has one). */
   observeSourceClock(sourceUpdatedAt: number, now: number): void;
   /** The arrival card whose route is loading keeps its spinner (bootstrap.ts's card → route entry). */
@@ -240,15 +238,7 @@ export class StopSheetView {
    *  starts in peek mode while its opening animation runs, so retry briefly until the tabs are laid out. */
   focusStopSide(attempt = 0, origin: Element | null = document.activeElement): void {
     const d = this.d;
-    // With the bottom buttons switched off the side tabs never appear: land on the ⇄ side switch, else the header, without waiting.
-    const target = stopSideTarget({
-      tabsEnabled: d.showSideTabs(),
-      tab: $('tabs').querySelector<HTMLElement>('.tab[aria-pressed="true"]'),
-      switcher: $('peek-switch'),
-      refresh: $('stoprefresh'),
-      close: $('closeplace'),
-    });
-    if (focusControl(target.el, false) || !target.retry) {
+    if (focusControl($('tabs').querySelector<HTMLElement>('.tab[aria-pressed="true"]'), false)) {
       // Focus must not scroll the fixed sheet and hide the title/Back control.
       $('sheet').scrollTop = 0;
       requestAnimationFrame(() => {

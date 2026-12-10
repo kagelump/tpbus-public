@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { firstVisible, isVisible, stopSideTarget, escapeClosesStop, focusQuietly, trackInputModality } from '../src/ui/focus';
+import { firstVisible, isVisible, escapeClosesStop, focusQuietly, trackInputModality } from '../src/ui/focus';
 
 /** Minimal stand-ins for the two facts isVisible checks; no DOM implementation is needed for this order rule. */
 const control = (name: string, { connected = true, laidOut = true } = {}) =>
@@ -26,26 +26,7 @@ describe('focus fallback ordering', () => {
   });
 });
 
-describe('stop side focus with the bottom tabs off, and Escape with a dialog open', () => {
-  const hidden = control('hidden', { laidOut: false });
-  it('tabs on: the selected tab, retrying while it is hidden', () => {
-    const tab = control('tab');
-    expect(
-      stopSideTarget({ tabsEnabled: true, tab, switcher: control('switch'), refresh: control('refresh'), close: control('close') }),
-    ).toEqual({ el: tab, retry: true });
-    expect(stopSideTarget({ tabsEnabled: true, tab: hidden, switcher: null, refresh: null, close: null }).retry).toBe(true);
-  });
-  it('tabs off: the visible side switch, else the header, never a retry loop on the hidden tab', () => {
-    const sw = control('switch'),
-      refresh = control('refresh'),
-      close = control('close');
-    expect(stopSideTarget({ tabsEnabled: false, tab: hidden, switcher: sw, refresh, close })).toEqual({ el: sw, retry: false });
-    expect(stopSideTarget({ tabsEnabled: false, tab: hidden, switcher: hidden, refresh, close })).toEqual({ el: refresh, retry: false }); // single-sided stop: no switch
-    expect(stopSideTarget({ tabsEnabled: false, tab: hidden, switcher: hidden, refresh: hidden, close: hidden })).toEqual({
-      el: null,
-      retry: true,
-    });
-  });
+describe('Escape with a dialog open', () => {
   it('Escape closes Favorites (or any dialog) without closing the stop underneath', () => {
     expect(escapeClosesStop(true, false)).toBe(true);
     expect(escapeClosesStop(true, true)).toBe(false);

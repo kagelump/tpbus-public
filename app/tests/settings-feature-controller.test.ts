@@ -110,7 +110,6 @@ describe('menu rules', () => {
     const s = { ...DEFAULT_SETTINGS, keypadSide: 'right' as const, showBuses: false, bus3d: false };
     expect(toggledSetting('keypadSide', s)).toBe('left');
     expect(toggledSetting('keypadSide', { ...s, keypadSide: 'left' })).toBe('right');
-    expect(toggledSetting('showSideTabs', s)).toBe(!s.showSideTabs);
     expect(toggledSetting('showBuses', s)).toBe(true);
     expect(toggledSetting('lowPowerRide', s)).toBe(!s.lowPowerRide);
     expect(toggledSetting('bus3d', s)).toBeUndefined();

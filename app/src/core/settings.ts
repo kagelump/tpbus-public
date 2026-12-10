@@ -5,12 +5,12 @@ import { store, type Store } from './store';
 import { DEFAULT_THEMES, isThemeId, type ThemeId } from './theme';
 
 export const SETTINGS_KEY = 'tpbus.settings.v1';
+// A stored `showSideTabs` (the retired "Show side buttons at the bottom" switch) is ignored: the side buttons always show, and the
+// next save drops it.
 /** Which side of the bus route keypad the digits are on. */
 export type KeypadSide = 'left' | 'right';
 export const isKeypadSide = (v: unknown): v is KeypadSide => v === 'left' || v === 'right';
 export interface Settings {
-  /** The row of boarding-side buttons along the bottom of the stop detail view. */
-  showSideTabs: boolean;
   /** Experimental: live 3D buses on the stop detail map. Off until the user turns it on. */
   showBuses: boolean;
   /** Experimental, needs showBuses: draw the buses as 3D models from zoom 16.5, hidden by the buildings in front. Off until turned on. */
@@ -28,7 +28,6 @@ export interface Settings {
   keypadSide: KeypadSide;
 }
 export const DEFAULT_SETTINGS: Settings = {
-  showSideTabs: true,
   showBuses: false,
   bus3d: false,
   lowPowerRide: false,
@@ -46,7 +45,6 @@ export function parseSettings(raw: string | null | undefined): Settings {
     const o = JSON.parse(raw) as Record<string, unknown> | null;
     if (!o || typeof o !== 'object' || Array.isArray(o)) return { ...DEFAULT_SETTINGS };
     return {
-      showSideTabs: typeof o.showSideTabs === 'boolean' ? o.showSideTabs : DEFAULT_SETTINGS.showSideTabs,
       showBuses: typeof o.showBuses === 'boolean' ? o.showBuses : DEFAULT_SETTINGS.showBuses,
       bus3d: typeof o.bus3d === 'boolean' ? o.bus3d : DEFAULT_SETTINGS.bus3d,
       lowPowerRide: typeof o.lowPowerRide === 'boolean' ? o.lowPowerRide : DEFAULT_SETTINGS.lowPowerRide,

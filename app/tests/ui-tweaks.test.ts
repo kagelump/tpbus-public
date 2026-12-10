@@ -17,13 +17,23 @@ const memory = (): StorageLike & { raw: Map<string, string> } => {
 };
 
 describe('settings store', () => {
-  it('defaults to showing the side tabs and persists a change', () => {
+  it('starts from the defaults and persists a change', () => {
     const mem = memory(),
       s = new SettingsStore(mem);
     expect(s.get()).toEqual(DEFAULT_SETTINGS);
-    s.set('showSideTabs', false);
-    expect(JSON.parse(mem.getItem(SETTINGS_KEY)!)).toEqual({ ...DEFAULT_SETTINGS, showSideTabs: false });
-    expect(new SettingsStore(mem).get().showSideTabs).toBe(false);
+    s.set('keypadSide', 'left');
+    expect(JSON.parse(mem.getItem(SETTINGS_KEY)!)).toEqual({ ...DEFAULT_SETTINGS, keypadSide: 'left' });
+    expect(new SettingsStore(mem).get().keypadSide).toBe('left');
+  });
+  it('ignores the retired side-buttons switch either way, and the next save drops it', () => {
+    for (const on of [true, false]) {
+      const mem = memory();
+      mem.setItem(SETTINGS_KEY, JSON.stringify({ showSideTabs: on, showBuses: true }));
+      const s = new SettingsStore(mem);
+      expect(s.get()).toEqual({ ...DEFAULT_SETTINGS, showBuses: true });
+      s.set('lowPowerRide', true);
+      expect(JSON.parse(mem.getItem(SETTINGS_KEY)!)).not.toHaveProperty('showSideTabs');
+    }
   });
   it('keeps the experimental live buses off until the user opts in, and remembers the choice', () => {
     const mem = memory(),
@@ -31,7 +41,6 @@ describe('settings store', () => {
     expect(s.get().showBuses).toBe(false);
     s.set('showBuses', true);
     expect(new SettingsStore(mem).get().showBuses).toBe(true);
-    expect(parseSettings('{"showSideTabs":false}')).toEqual({ ...DEFAULT_SETTINGS, showSideTabs: false });
     expect(DEFAULT_SETTINGS).toMatchObject({ showBuses: false, bus3d: false, map3d: false, mapTheme: 'sage', stopTheme: 'sage' });
     expect(parseSettings('{"mapTheme":"grey","stopTheme":"classic"}')).toMatchObject({ mapTheme: 'grey', stopTheme: 'classic' });
     expect(parseSettings('{"mapTheme":"neon","stopTheme":7}')).toMatchObject({ mapTheme: 'sage', stopTheme: 'sage' }); // unknown: default
@@ -117,7 +126,7 @@ describe('settings store', () => {
     expect(parseSettings('{"lowPowerRide":1}').lowPowerRide).toBe(false);
   });
   it('ignores junk and survives storage that throws', () => {
-    for (const raw of ['{', 'null', '[]', '{"showSideTabs":"no"}', '7']) expect(parseSettings(raw)).toEqual(DEFAULT_SETTINGS);
+    for (const raw of ['{', 'null', '[]', '{"showBuses":"no"}', '7']) expect(parseSettings(raw)).toEqual(DEFAULT_SETTINGS);
     const bad: StorageLike = {
       getItem() {
         throw new Error('x');
@@ -127,8 +136,8 @@ describe('settings store', () => {
       },
     };
     const s = new SettingsStore(bad);
-    expect(() => s.set('showSideTabs', false)).not.toThrow();
-    expect(s.get().showSideTabs).toBe(false);
+    expect(() => s.set('showBuses', true)).not.toThrow();
+    expect(s.get().showBuses).toBe(true);
   });
 });
 

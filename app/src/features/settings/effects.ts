@@ -9,8 +9,6 @@ export type SettingEffect =
   | 'keypadSide'
   /** The basemap themes for the map and stop views. */
   | 'themes'
-  /** The stop sheet's side tabs on or off, and their switch. */
-  | 'sideTabs'
   /** The live-bus switch and the ⋯ button's live marker. */
   | 'busesButtons'
   /** The Experiments switches' text and states, and the buses' 3D models. */
@@ -19,19 +17,11 @@ export type SettingEffect =
   | 'labSwitches'
   /** The predicted signals and, on a real change, the live-bus fleet. */
   | 'liveBuses'
-  /** The stop sheet's card area, which grows or shrinks with the side buttons. */
+  /** The stop sheet's cards, laid out again for the card area. */
   | 'cardArea';
 
 /** Boot applies every setting once, in this order (the old `applySettings` body). */
-export const BOOT_EFFECTS: readonly SettingEffect[] = [
-  'keypadSide',
-  'themes',
-  'sideTabs',
-  'busesButtons',
-  'busLook',
-  'liveBuses',
-  'cardArea',
-];
+export const BOOT_EFFECTS: readonly SettingEffect[] = ['keypadSide', 'themes', 'busesButtons', 'busLook', 'liveBuses', 'cardArea'];
 
 /**
  * The effects one settings change runs, in order. The themes are left out: a separate subscription recolours the map on a theme
@@ -40,7 +30,6 @@ export const BOOT_EFFECTS: readonly SettingEffect[] = [
 export function settingEffects(now: Readonly<Settings>, prev: Readonly<Settings>): SettingEffect[] {
   const out: SettingEffect[] = [];
   if (now.keypadSide !== prev.keypadSide) out.push('keypadSide');
-  if (now.showSideTabs !== prev.showSideTabs) out.push('sideTabs', 'cardArea');
   if (now.showBuses !== prev.showBuses) out.push('busesButtons', 'busLook', 'liveBuses', 'cardArea');
   if (now.bus3d !== prev.bus3d) out.push('busLook');
   if (now.lowPowerRide !== prev.lowPowerRide) out.push('labSwitches');

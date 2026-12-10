@@ -3416,25 +3416,6 @@ html.native-map #fabs {
   }
 }
 
-/* Setting: hide the bottom side buttons in the stop detail view. The ⇄ switch in the title row takes over (it is also shown whenever the sheet is peeked). */
-#sheet.no-tabs #tabs {
-  display: none;
-}
-#sheet.no-tabs #cards {
-  padding-bottom: calc(8px + env(safe-area-inset-bottom));
-}
-#sheet.no-tabs #peek-switch:not([hidden]) {
-  display: flex;
-}
-#sheet:not(.is-peek) #peek-switch-label {
-  display: none;
-}
-#sheet:not(.is-peek) #peek-switch {
-  max-width: none;
-  margin-left: 0;
-  padding: 6px 8px;
-}
-
 /* Stop pills stay invisible until placement has run, then fade in where they belong (no stacked pills while the camera is still moving). */
 .tagwrap.pending {
   pointer-events: none;

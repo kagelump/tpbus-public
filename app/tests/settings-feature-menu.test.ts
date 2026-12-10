@@ -9,7 +9,7 @@ function menu(hasReport = false) {
     <button id="menubtn" aria-expanded="false"></button>
     <div id="menu" hidden>
       <button id="a">A</button><button id="keysidebtn"></button><button class="report-entry" id="report"></button>
-      <button id="tabsbtn"></button><button id="busesbtn"></button><button id="lowpowerbtn"></button><button id="bus3dbtn"></button>
+      <button id="busesbtn"></button><button id="lowpowerbtn"></button><button id="bus3dbtn"></button>
     </div>
     <button id="outside"></button>`;
   let s: Settings = { ...DEFAULT_SETTINGS, keypadSide: 'right', showBuses: false, bus3d: false };
@@ -49,7 +49,7 @@ describe('SettingsMenu', () => {
     key('ArrowDown');
     expect(document.activeElement).toBe($('keysidebtn'));
     key('ArrowDown');
-    expect(document.activeElement).toBe($('tabsbtn')); // not the report entry
+    expect(document.activeElement).toBe($('busesbtn')); // not the report entry
     key('Escape');
     expect(m.isOpen).toBe(false);
     expect(document.activeElement).toBe($('menubtn'));
@@ -91,10 +91,8 @@ describe('SettingsMenu', () => {
     $('busesbtn').click();
     $('bus3dbtn').click();
     expect(settings()).toMatchObject({ showBuses: true, bus3d: true });
-    const tabs = settings().showSideTabs,
-      low = settings().lowPowerRide;
-    $('tabsbtn').click();
+    const low = settings().lowPowerRide;
     $('lowpowerbtn').click();
-    expect(settings()).toMatchObject({ showSideTabs: !tabs, lowPowerRide: !low });
+    expect(settings()).toMatchObject({ lowPowerRide: !low });
   });
 });

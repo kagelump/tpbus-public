@@ -9,7 +9,6 @@ const flip = <K extends keyof Settings>(k: K, v: Settings[K]) => settingEffects(
 describe('settingEffects', () => {
   it('each toggle runs its own effects, in the boot order', () => {
     expect(flip('keypadSide', base.keypadSide === 'right' ? 'left' : 'right')).toEqual(['keypadSide']);
-    expect(flip('showSideTabs', !base.showSideTabs)).toEqual(['sideTabs', 'cardArea']);
     expect(flip('showBuses', !base.showBuses)).toEqual(['busesButtons', 'busLook', 'liveBuses', 'cardArea']);
     expect(flip('bus3d', !base.bus3d)).toEqual(['busLook']);
     expect(flip('lowPowerRide', !base.lowPowerRide)).toEqual(['labSwitches']);
@@ -23,7 +22,7 @@ describe('settingEffects', () => {
   });
 
   it('each effect a toggle runs keeps its place in the boot order', () => {
-    for (const k of ['keypadSide', 'showSideTabs', 'showBuses', 'bus3d', 'lowPowerRide'] as const) {
+    for (const k of ['keypadSide', 'showBuses', 'bus3d', 'lowPowerRide'] as const) {
       const e: SettingEffect[] = flip(
         k,
         (typeof base[k] === 'boolean' ? !base[k] : base[k] === 'right' ? 'left' : 'right') as never,

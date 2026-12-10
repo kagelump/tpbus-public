@@ -96,20 +96,6 @@ export function restoreFocus(
   return focusControl(next, preventScroll) ? next : null;
 }
 
-/** Where focus should land after a list/dialog choice opens a stop. With the side tabs on it is the selected tab (retry while the opening animation still hides it);
- *  with them off the tabs never appear, so it is the ⇄ side switch, else the refresh button, else close, immediately. */
-export function stopSideTarget(o: {
-  tabsEnabled: boolean;
-  tab: HTMLElement | null;
-  switcher: HTMLElement | null;
-  refresh: HTMLElement | null;
-  close: HTMLElement | null;
-}): { el: HTMLElement | null; retry: boolean } {
-  if (o.tabsEnabled) return { el: o.tab, retry: true };
-  const el = firstVisible(o.switcher, o.refresh, o.close);
-  return { el, retry: el === null }; // header not laid out yet (sheet still opening): try again shortly
-}
-
 /** Escape closes the stop sheet only when no modal dialog is open: a dialog consumes its own Escape. */
 export const escapeClosesStop = (hasStop: boolean, dialogOpen: boolean): boolean => hasStop && !dialogOpen;
 
