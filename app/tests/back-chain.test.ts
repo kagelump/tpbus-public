@@ -515,6 +515,16 @@ describe('#639: one order for every Back', () => {
     expect(now.w.calls).toEqual([]); // no no-op goBack
     expect([now.page.history.backs, now.system.armed]).toEqual([1, false]); // passed on to the browser: the page is left
   });
+  it('Forward onto a spare entry whose marker the app replaced is no Back either', () => {
+    const s: State = { ...ROOT, mounted: 'stop' };
+    const now = app(s, null);
+    now.w.deps.goBack = () => (now.w.calls.push('goBack'), Object.assign(s, { mounted: 'map' }));
+    now.page.fire('popstate'); // Back: spent, the stop goes, and at the root the entry is not re-armed
+    expect([now.w.calls, now.system.armed]).toEqual([['goBack'], false]);
+    now.page.fire('popstate'); // Forward onto the old spare entry, its state replaced with null by the stop screen
+    expect(now.w.calls).toEqual(['goBack']);
+    expect([now.system.armed, now.page.history.backs]).toEqual([true, 0]);
+  });
   it('Forward onto the spare entry is no Back: nothing runs and the entry counts as armed again', () => {
     const now = app({ ...ROOT, mounted: 'stop' }, null);
     now.page.fire('popstate');
@@ -554,6 +564,19 @@ describe("the native shell's Back (#639)", () => {
     expect(told).toEqual([true]); // not yet: after the input's own handlers have run
     await new Promise(r => setTimeout(r, 0));
     expect(told).toEqual([true, false]);
+  });
+  it('is asked again after a failed call', async () => {
+    const told: boolean[] = [];
+    const s: State = { ...ROOT };
+    let fail = true;
+    const now = app(s, null, owns => (told.push(owns), fail ? Promise.reject(new Error('no')) : Promise.resolve()));
+    await Promise.resolve();
+    await Promise.resolve();
+    fail = false;
+    now.system.sync();
+    expect(told).toEqual([false, false]);
+    now.system.sync();
+    expect(told).toEqual([false, false]);
   });
   it('is never told without a native shell', () => {
     const now = app({ ...ROOT });

@@ -13,9 +13,6 @@ const plugin = registerPlugin<SystemBackBridge>('SystemBack');
  */
 export function nativeOwnsBack(available = () => Capacitor.getPlatform() === 'android' && Capacitor.isPluginAvailable('SystemBack')) {
   if (!available()) return undefined;
-  return (owns: boolean) => {
-    plugin.setHandlesBack({ enabled: owns }).catch(() => {
-      /* the callback stays as it was: enabled is the safe side, the page is still asked */
-    });
-  };
+  // A rejection reaches shell/back-chain, which asks again at its next check; until then the callback stays as it was.
+  return (owns: boolean) => plugin.setHandlesBack({ enabled: owns });
 }

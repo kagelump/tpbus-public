@@ -109,9 +109,14 @@ const CHANGE_EVENTS = ['click', 'pointerup', 'keyup', 'close', 'transitionend'] 
  * such as ✕) owns nothing, so it is passed on to the browser: one press leaves, never a swallowed no-op. Android's Back asks the page
  * first (MainActivity's `tpbus:android-back`): the event is cancelled only when the chain takes it, and an uncancelled one leaves the app.
  * `nativeOwnsBack`, when the shell has one, is told whether the chain has anything to close, so the platform's own Back (Android's
- * predictive Back) is taken by the app only then and otherwise previews and performs going home. Arms the entry now.
+ * predictive Back) is taken by the app only then and otherwise previews and performs going home. It is told after a transition (`sync`),
+ * a Back, or an input that may have closed something; a layer that opens without an input must call `sync`. Arms the entry now.
  */
-export function installSystemBack(win: BackWindow, chain: BackChain, nativeOwnsBack?: (owns: boolean) => void): SystemBack {
+export function installSystemBack(
+  win: BackWindow,
+  chain: BackChain,
+  nativeOwnsBack?: (owns: boolean) => void | Promise<unknown>,
+): SystemBack {
   /** Whether the spare entry is currently present: a system Back consumes it until a transition re-arms it. */
   let armed = win.history.state?.tpbusBack === true;
   const ensureArmed = () => {
@@ -131,7 +136,10 @@ export function installSystemBack(win: BackWindow, chain: BackChain, nativeOwnsB
     const owns = !!chain.peek(system);
     if (owns === published) return;
     published = owns;
-    nativeOwnsBack(owns);
+    // A shell that failed to take the answer is asked again at the next check.
+    Promise.resolve(nativeOwnsBack(owns)).catch(() => {
+      if (published === owns) published = undefined;
+    });
   };
   let pending: ReturnType<typeof setTimeout> | undefined;
   const publishSoon = () => {
@@ -149,8 +157,10 @@ export function installSystemBack(win: BackWindow, chain: BackChain, nativeOwnsB
   publish();
   if (nativeOwnsBack) for (const type of CHANGE_EVENTS) win.addEventListener(type, publishSoon, true);
   win.addEventListener('popstate', () => {
-    if (win.history.state?.tpbusBack === true) {
-      armed = true; // Forward onto the spare entry: it is in place again, and this was no Back
+    // A Back always leaves the spare entry. Arriving while it was already spent (or onto an entry still marked as it) is a Forward
+    // onto it: it is in place again, and this was no Back. The marker alone cannot tell, as the app's own replaceState calls drop it.
+    if (!armed || win.history.state?.tpbusBack === true) {
+      armed = true;
       return;
     }
     armed = false; // this system Back consumed the spare entry
