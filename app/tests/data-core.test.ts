@@ -4,13 +4,15 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StaticIndex } from '../src/core/types';
-import { DataClient } from '../src/data/client';
+import { DataClient, ENSURE_REGIONS_TIMEOUT_MS } from '../src/data/client';
 import { REFRESH_REJECTED_MS, REFRESH_REJECTION_KEY, REFRESH_TIMEOUT_MS, TTL_MS } from '../src/data/cache';
 import { InProcessWorker } from '../src/data/in-process-worker';
 import { sourceIndex, type StaticTables } from '../src/data/static-index';
 import { createTransitFeeds, type TransitFeeds } from '../src/data/transit-feeds';
 import { MemoryKv, MemoryLog, VirtualClock, flushMicrotasks } from '../src/sim';
-import { PACK_WORK_DELAY_MS } from '../src/data/data-core';
+import { PACK_WORK_DELAY_MS, type DataCoreDeps } from '../src/data/data-core';
+import type { SchedRegion } from '../src/core/sched-regions';
+import { aaaBundle, bbbBundle, klBundle, manifestRows } from './fixtures/sched-regions';
 import { BACKOFF_BASE_MS, REUSE_MS } from '../src/data/eta-gate';
 import { PACK_CHECK_MS, PACK_UNREACHABLE_RETRY_MS, type PackManifestEntry, type PackRef } from '../src/core/packs';
 import { PACK_RECORDS_KEY, type PackPublisher } from '../src/services/static-packs';
@@ -56,7 +58,9 @@ function memoryFeeds(clock: VirtualClock, simulated = false) {
   return { feeds, n };
 }
 
-function setup(o: { seed?: StaticIndex | null; cached?: StaticIndex; publisher?: PackPublisher; appVersion?: string } = {}) {
+function setup(
+  o: { seed?: StaticIndex | null; cached?: StaticIndex; publisher?: PackPublisher; appVersion?: string; deps?: Partial<DataCoreDeps> } = {},
+) {
   const clock = new VirtualClock(Date.UTC(2026, 10, 20, 2, 0, 0));
   const kv = new MemoryKv();
   if (o.cached) kv.data.set('static-v1', structuredClone(o.cached));
@@ -75,6 +79,7 @@ function setup(o: { seed?: StaticIndex | null; cached?: StaticIndex; publisher?:
     },
     publisher: o.publisher ?? null,
     appVersion: o.appVersion,
+    ...o.deps,
   });
   const client = new DataClient(worker);
   const indexes: { index: StaticIndex; source: string; packs?: PackRef[] }[] = [];
@@ -424,5 +429,117 @@ describe('DataCore through DataClient, in process', () => {
       expect(pub.n.manifest).toBe(1);
       expect(s.indexes.map(i => i.source)).toEqual(['pack']);
     });
+  });
+});
+
+describe('scheduled regions on demand (ensureRegions)', () => {
+  /** A region file host: each download waits for `release` (all at once by default), and `fail` names files that throw once. */
+  function regionHost(rows: SchedRegion[] = manifestRows()) {
+    const files: Record<string, unknown> = { aaa: aaaBundle(), bbb: bbbBundle() };
+    for (const r of rows)
+      files[r.id] ??= { ...aaaBundle(), region: r.id, routes: { [`${r.id}:R1`]: aaaBundle().routes['aaa:R1'] }, sequences: {} };
+    const n: Record<string, number> = {};
+    const fail = new Set<string>();
+    const deps: Partial<DataCoreDeps> = {
+      regionsManifest: async () => rows,
+      regionFile: async (_seed, r) => {
+        n[r.id] = (n[r.id] ?? 0) + 1;
+        await Promise.resolve();
+        if (fail.delete(r.id)) throw new Error('offline');
+        return structuredClone(files[r.id]);
+      },
+    };
+    return { deps, n, fail, files };
+  }
+  const regionsOf = (i: StaticIndex) => i.intercity?.regions ?? [];
+
+  it('loads the named regions once, shares a download in flight, and posts the index with them laid', async () => {
+    const h = regionHost();
+    const s = setup({ cached: freshCache(), deps: { ...h.deps, intercity: async () => klBundle() } });
+    const { index } = await s.client.init(false);
+    expect(regionsOf(index)).toEqual(['kl']);
+    const [a, b] = await Promise.all([s.client.ensureRegions(['aaa', 'bbb']), s.client.ensureRegions(['bbb', 'zzz'])]);
+    expect(a.loaded).toEqual(['aaa', 'bbb']);
+    expect(b.loaded).toEqual(['bbb']); // an unknown region is ignored
+    expect(h.n).toEqual({ aaa: 1, bbb: 1 });
+    const last = s.indexes.at(-1)!;
+    expect(last.source).toBe('region');
+    expect(regionsOf(last.index)).toEqual(['kl', 'aaa', 'bbb']);
+    expect(last.index.visitsByLocation['aaa:L1']!.filter(v => v.routeId === 'thb:R9')).toHaveLength(1);
+    const posted = s.indexes.length;
+    expect((await s.client.ensureRegions(['aaa'])).loaded).toEqual(['aaa']);
+    expect(s.indexes.length).toBe(posted); // nothing changed: no index posted
+    expect(h.n.aaa).toBe(1);
+  });
+
+  it('a failed or mislabelled download is forgotten, and a later call tries again', async () => {
+    const h = regionHost();
+    h.fail.add('aaa');
+    h.files.bbb = { ...bbbBundle(), region: 'aaa' };
+    const s = setup({ cached: freshCache(), deps: h.deps });
+    await s.client.init(false);
+    expect((await s.client.ensureRegions(['aaa', 'bbb'])).loaded).toEqual([]);
+    expect(s.indexes).toEqual([]);
+    h.files.bbb = bbbBundle();
+    expect((await s.client.ensureRegions(['aaa', 'bbb'])).loaded).toEqual(['aaa', 'bbb']);
+    expect(h.n).toEqual({ aaa: 2, bbb: 2 });
+    expect(regionsOf(s.indexes.at(-1)!.index)).toEqual(['aaa', 'bbb']);
+  });
+
+  it('keeps at most MAX_REGIONS: the least recently asked is dropped from the next index, never one asked now', async () => {
+    const rows = Array.from({ length: 8 }, (_, i): SchedRegion => ({
+      id: `r${i}`,
+      name: `r${i}`,
+      nameEn: `r${i}`,
+      bbox: [120, 23, 121, 24],
+      file: `sched/r${i}.json.gz`,
+      sources: [`r${i}`],
+    }));
+    const h = regionHost(rows);
+    const s = setup({ cached: freshCache(), deps: h.deps });
+    await s.client.init(false);
+    await s.client.ensureRegions(['r0', 'r1', 'r2', 'r3', 'r4', 'r5']);
+    await s.client.ensureRegions(['r0']); // r0 is now the most recent
+    await s.client.ensureRegions(['r6', 'r7']);
+    const last = s.indexes.at(-1)!.index;
+    expect(regionsOf(last).sort()).toEqual(['r0', 'r4', 'r5', 'r6', 'r7', 'r3'].sort());
+    expect(last.routes['r1:R1']).toBeUndefined();
+    expect(last.routes['r2:R1']).toBeUndefined();
+    expect(last.routes['r7:R1']).toBeDefined();
+    // A refreshed index lays the same regions.
+    await s.client.ensureRegions(['r1']);
+    expect(h.n.r1).toBe(2); // dropped, so downloaded again
+    expect(regionsOf(s.indexes.at(-1)!.index)).not.toContain('r3');
+  });
+
+  it('a slow region download times the call out without taking the worker for lost', async () => {
+    const s = setup({
+      cached: freshCache(),
+      deps: { regionsManifest: async () => manifestRows(), regionFile: () => new Promise(() => {}) },
+    });
+    // A client on the virtual clock (the shared one times out on the page's).
+    const client = new DataClient(s.worker, { clock: s.clock, scheduler: s.clock, seedUrl: () => 'http://app.test/seed-static.json.gz' });
+    await client.init(false);
+    const lost: string[] = [];
+    client.onWorkerLost = r => lost.push(r);
+    const call = client.ensureRegions(['aaa']);
+    const failed = call.then(
+      () => null,
+      e => e as Error,
+    );
+    await s.clock.advanceAsync(ENSURE_REGIONS_TIMEOUT_MS);
+    await settle();
+    expect((await failed)?.name).toBe('DataWorkerTimeoutError');
+    await s.clock.advanceAsync(1);
+    expect(lost).toEqual([]);
+  });
+
+  it('without a manifest or a seed (the `?fixture` data) there are no regions', async () => {
+    const s = setup({ cached: freshCache(), deps: { regionsManifest: async () => [], regionFile: async () => aaaBundle() } });
+    await s.client.init(false);
+    expect(await s.client.ensureRegions(['aaa'])).toEqual({ loaded: [] });
+    const f = setup({ deps: regionHost().deps });
+    await f.client.init(true);
+    expect(await f.client.ensureRegions(['aaa'])).toEqual({ loaded: [] });
   });
 });

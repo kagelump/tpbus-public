@@ -9,7 +9,8 @@ export type DataRequest =
   | { id: number; op: 'init'; fixture?: boolean | 'long'; perf?: boolean; seedUrl: string }
   | { op: 'prefetch'; locationIds: string[] }
   | { op: 'connection-restored' }
-  | { id: number; op: 'arrivals'; locationIds: string[]; scope?: ArrivalScope };
+  | { id: number; op: 'arrivals'; locationIds: string[]; scope?: ArrivalScope }
+  | { id: number; op: 'ensure-regions'; ids: string[] };
 
 /**
  * Relay a core's events to `post` (a refreshed index stamped with `sentAt`), and return the handler for the page's requests. A reply is
@@ -22,7 +23,12 @@ export function serveDataCore(core: DataCore, post: (m: unknown) => void, clock:
     if (m.op === 'prefetch') return core.prefetch(m.locationIds);
     if (m.op === 'connection-restored') return core.connectionRestored();
     try {
-      const ok = m.op === 'init' ? await core.init(m) : await core.arrivals(m.locationIds, m.scope);
+      const ok =
+        m.op === 'init'
+          ? await core.init(m)
+          : m.op === 'ensure-regions'
+            ? await core.ensureRegions(m.ids)
+            : await core.arrivals(m.locationIds, m.scope);
       post({ id: m.id, sentAt: clock.now(), ok });
     } catch (e) {
       post({ id: m.id, error: String(e), retryAfterMs: (e as { retryAfterMs?: unknown })?.retryAfterMs });

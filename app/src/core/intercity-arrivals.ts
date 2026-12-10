@@ -6,7 +6,7 @@
 // - a stale, failed or missing direction shows the timetable, and says why (`fallback`); so does one still on its first download.
 // Pure.
 import type { Arrival, ArrivalScope, ArrivalStatus, Direction, Id, RouteVisit, ScheduleFallback, StaticIndex } from './types';
-import { isIntercityId, patternKey } from './intercity';
+import { isScheduledId, patternKey } from './intercity';
 import { clockTimeNear, scheduledAt } from './intercity-schedule';
 import { freshness } from './status';
 
@@ -38,14 +38,14 @@ function intercityVisits(idx: StaticIndex, locationIds: readonly Id[], scope?: A
   const out: { v: RouteVisit; lid: Id; next: RouteVisit | undefined }[] = [];
   const ids = new Set(locationIds);
   if (scope) {
-    if (!isIntercityId(scope.routeId)) return out;
+    if (!isScheduledId(scope.routeId)) return out;
     const seq = idx.sequences[patternKey(scope.routeId, scope.direction)] ?? [];
     seq.forEach((v, i) => ids.has(v.locationId) && out.push({ v, lid: v.locationId, next: seq[i + 1] }));
     return out;
   }
   for (const lid of locationIds)
     for (const v of idx.visitsByLocation[lid] ?? []) {
-      if (!isIntercityId(v.routeId)) continue;
+      if (!isScheduledId(v.routeId)) continue;
       const seq = idx.sequences[patternKey(v.routeId, v.direction)] ?? [];
       out.push({ v, lid, next: seq[seq.findIndex(x => x.stopId === v.stopId) + 1] });
     }

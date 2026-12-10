@@ -1,0 +1,137 @@
+// The page's side of the scheduled regions (core/sched-regions.ts, docs/architecture/data-services.md "Scheduled regions on demand"):
+// which regions to ask the data core for, and when. Every ask names the pinned regions, those serving what the rider has on screen or
+// saved (`pinnedIds`: the favourites, the open route, the open stop), plus the regions of the map's view (when it comes to rest,
+// debounced, from REGION_MIN_ZOOM up, at most REGION_VIEW_MAX and never more than MAX_REGIONS with the pinned ones). The core drops
+// only regions an ask does not name, so a pinned region is never dropped from under the screen. Boot asks once the data is there; a
+// deep link's region is asked with the rest and the link waits a bounded time for it to reach the catalog before it is resolved. The
+// index with the regions laid arrives like any refreshed index, through the catalog adoption gate. A restarted worker has no regions:
+// `catalogChanged` asks again for the last set when the catalog in use lacks one.
+import {
+  MAX_REGIONS,
+  NO_REGIONS,
+  REGION_VIEW_MAX,
+  regionManifest,
+  regionsInView,
+  regionsOfIds,
+  type Bounds,
+  type Regions,
+} from '../core/sched-regions';
+import type { Cancel, Log, Scheduler } from '../ports';
+
+/** How long the map waits after coming to rest before asking for its regions. */
+export const REGION_VIEW_DEBOUNCE_MS = 400;
+/** The longest boot waits for a deep link's region before resolving the link without it. */
+export const REGION_LINK_WAIT_MS = 5000;
+
+export interface SchedRegionsDeps {
+  /** The manifest, raw (`geo/sched/regions.json`); a missing file is no regions. Rejects on a network failure (asked again later). */
+  manifest(): Promise<unknown>;
+  /** Ask the data core for these regions (DataClient.ensureRegions); resolves after the index with them laid was posted. */
+  ensure(ids: string[]): Promise<{ loaded: string[] }>;
+  /** The regions laid over the catalog in use (`index.intercity.regions`). */
+  laid(): readonly string[];
+  /** The ids whose regions must stay loaded: the favourites, the open route, the open stop's locations. */
+  pinnedIds(): readonly string[];
+  /** Called on each change of the catalog in use. */
+  onCatalog(fn: () => void): Cancel;
+  scheduler: Pick<Scheduler, 'after'>;
+  log: Log;
+}
+
+export class SchedRegions {
+  private manifestP: Promise<Regions> | null = null;
+  private viewTimer: Cancel | null = null;
+  /** The map's view at its last rest. */
+  private view: { bounds: Bounds | null; zoom: number } | null = null;
+  /** The regions the last ask named: asked again when the catalog in use lacks one (a restarted worker). Kept when an ask fails. */
+  private wanted: string[] = [];
+  private asking = 0;
+
+  constructor(private readonly d: SchedRegionsDeps) {}
+
+  /** The manifest's regions, read once; a failed read is forgotten. */
+  regions(): Promise<Regions> {
+    return (this.manifestP ??= this.d.manifest().then(regionManifest, e => {
+      this.d.log.line('regions manifest unavailable', undefined, { err: String(e).slice(0, 80) });
+      this.manifestP = null;
+      return NO_REGIONS;
+    }));
+  }
+
+  /** The map came to rest: after REGION_VIEW_DEBOUNCE_MS without another move, ask for the pinned regions and those in view. */
+  viewChanged(bounds: Bounds | null, zoom: number): void {
+    this.view = { bounds, zoom };
+    this.viewTimer?.();
+    this.viewTimer = this.d.scheduler.after(REGION_VIEW_DEBOUNCE_MS, () => {
+      this.viewTimer = null;
+      void this.ask();
+    });
+  }
+
+  /** Ask now for the pinned regions and those of the last view (boot). */
+  refresh(): Promise<{ loaded: string[] }> {
+    return this.ask();
+  }
+
+  /**
+   * Ask, with the rest, for the regions serving these ids (a deep link), and wait at most `waitMs` until the catalog in use has the ones
+   * that loaded: then the link resolves. Resolves either way (a region that did not load leaves the link unresolved, as an unknown id).
+   */
+  async ensureForLink(ids: readonly string[], waitMs = REGION_LINK_WAIT_MS): Promise<void> {
+    let settled = false;
+    let stop: Cancel | null = null;
+    let timer: Cancel | null = null;
+    const deadline = new Promise<void>(resolve => (timer = this.d.scheduler.after(waitMs, resolve)));
+    const ready = (async () => {
+      const want = regionsOfIds(await this.regions(), ids, this.d.laid());
+      if (!want.length || settled) return;
+      const { loaded } = await this.ask(want);
+      const linked = loaded.filter(id => want.includes(id));
+      const laid = () => linked.every(id => this.d.laid().includes(id));
+      if (settled || laid()) return;
+      await new Promise<void>(resolve => {
+        stop = this.d.onCatalog(() => laid() && resolve());
+      });
+    })().catch(() => {});
+    await Promise.race([ready, deadline]);
+    settled = true; // a `ready` still running subscribes no more
+    (timer as Cancel | null)?.();
+    (stop as Cancel | null)?.();
+  }
+
+  /** The catalog in use changed: if it lacks a region the last ask named (the worker restarted), ask again. */
+  catalogChanged(): void {
+    if (this.asking || !this.wanted.length) return;
+    const laid = this.d.laid();
+    if (this.wanted.some(id => !laid.includes(id))) void this.send(this.wanted);
+  }
+
+  /** The pinned regions, `extra` and the view's, the view's capped so all of them stay within MAX_REGIONS (at least one for the view). */
+  private async ask(extra: readonly string[] = []): Promise<{ loaded: string[] }> {
+    const rs = await this.regions();
+    const pinned = [...new Set([...extra, ...regionsOfIds(rs, this.d.pinnedIds(), this.d.laid())])];
+    const room = Math.max(1, Math.min(REGION_VIEW_MAX, MAX_REGIONS - pinned.length));
+    const inView = this.view ? regionsInView(rs.regions, this.view.bounds, this.view.zoom, room) : [];
+    const ids = [...new Set([...pinned, ...inView])];
+    if (!ids.length) return { loaded: [] };
+    this.wanted = ids;
+    return this.send(ids);
+  }
+
+  private async send(ids: string[]): Promise<{ loaded: string[] }> {
+    this.asking++;
+    try {
+      return await this.d.ensure(ids);
+    } catch (e) {
+      this.d.log.line('regions not loaded', undefined, { regions: ids.join(','), err: String(e).slice(0, 80) });
+      return { loaded: [] };
+    } finally {
+      this.asking--;
+    }
+  }
+
+  dispose(): void {
+    this.viewTimer?.();
+    this.viewTimer = null;
+  }
+}

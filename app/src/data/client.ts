@@ -5,12 +5,18 @@ import { asset } from './asset';
 import type { Clock, DataWorkerPort, Scheduler, WorkerHost } from '../ports';
 import { liveClock, liveScheduler } from '../platform/clock';
 import type { PackRef } from '../core/packs';
+import type { EnsureRegionsResult } from './data-core';
 type Pending = { res: (v: any) => void; rej: (e: Error) => void };
 /**
  * Longest an arrivals call may wait for the worker: above Taipei's and New Taipei's 20 s transport timeouts plus the
  * grace. Without it a reply lost with a dead worker left the poller "loading" forever (it never overlaps, so it never asked again).
  */
 export const ARRIVALS_TIMEOUT_MS = 60_000;
+/**
+ * Longest an ensureRegions call may wait: several region downloads on a slow link can take minutes, and its timeout never counts as a
+ * lost worker (the worker answers arrivals meanwhile).
+ */
+export const ENSURE_REGIONS_TIMEOUT_MS = 180_000;
 export class DataWorkerTimeoutError extends Error {
   constructor(op: string, ms: number) {
     super(`Data worker did not answer ${op} within ${Math.round(ms / 1000)} s`);
@@ -233,14 +239,15 @@ export class DataClient {
     reinit.then(clear, clear);
     return reinit;
   }
-  private call<T>(msg: { op: string; [k: string]: unknown }, timeoutMs?: number): Promise<T> {
+  private call<T>(msg: { op: string; [k: string]: unknown }, timeoutMs?: number, lostOnTimeout = true): Promise<T> {
     const reinit = this.reinit;
-    if (!reinit) return this.post<T>(msg, timeoutMs);
+    if (!reinit) return this.post<T>(msg, timeoutMs, lostOnTimeout);
     // A restarted worker is still loading its index: ask once it has (or has failed; the call then fails on its own).
-    const settled = () => this.post<T>(msg, timeoutMs);
+    const settled = () => this.post<T>(msg, timeoutMs, lostOnTimeout);
     return reinit.then(settled, settled);
   }
-  private post<T>(msg: { op: string; [k: string]: unknown }, timeoutMs?: number): Promise<T> {
+  /** `lostOnTimeout`: a timeout also reports the worker lost (`onWorkerLost`); false for a call whose own work may be slow. */
+  private post<T>(msg: { op: string; [k: string]: unknown }, timeoutMs?: number, lostOnTimeout = true): Promise<T> {
     const id = ++this.n;
     return new Promise((res, rej) => {
       let cancel: (() => void) | undefined;
@@ -257,7 +264,7 @@ export class DataClient {
           rej(new DataWorkerTimeoutError(msg.op, timeoutMs)); // a late reply finds no pending entry and is dropped
           // A live worker answers within its transports' timeouts: this one is stuck or dead. On a later task, so a restart whose re-init
           // this was has finished settling first.
-          this.ports.scheduler.after(0, () => this.onWorkerLost(`${msg.op} timed out`));
+          if (lostOnTimeout) this.ports.scheduler.after(0, () => this.onWorkerLost(`${msg.op} timed out`));
         });
       this.w.postMessage({ id, ...msg });
     });
@@ -277,6 +284,13 @@ export class DataClient {
   /** Rejects after ARRIVALS_TIMEOUT_MS. (init has no timeout: the seed is local and the live fallback has its own fetch timeouts.) */
   arrivals(locationIds: string[], scope?: ArrivalScope) {
     return this.call<ArrivalsResult>({ op: 'arrivals', locationIds, scope }, ARRIVALS_TIMEOUT_MS);
+  }
+  /**
+   * Load these scheduled regions (core/sched-regions.ts) in the worker, if not loaded yet. The index with them laid arrives as an `index`
+   * event (`region`) before this resolves. Rejects after ENSURE_REGIONS_TIMEOUT_MS, which is not taken as a lost worker.
+   */
+  ensureRegions(ids: string[]) {
+    return this.call<EnsureRegionsResult>({ op: 'ensure-regions', ids }, ENSURE_REGIONS_TIMEOUT_MS, false);
   }
   /** The device came back online: clear the worker's ETA failure backoff so the pollers' retryNow() can download at once. */
   connectionRestored() {
