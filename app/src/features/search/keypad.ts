@@ -22,6 +22,7 @@ import {
 } from '../../core/route-keys';
 import type { KeypadSide } from '../../core/settings';
 import { renderRouteKeypadHtml, type KeyAction, type KeypadPanel } from '../../ui/route-keypad';
+import { setButtonName } from '../../ui/button-name';
 
 export type KeypadMode = 'keys' | 'os';
 /** Where the keypad is: up, put away to its bar at the bottom, or off the screen. */
@@ -265,7 +266,7 @@ export class RouteKeypad {
     this.d.toggle.setAttribute('aria-pressed', String(this.mode === 'keys'));
     const l = this.d.lang();
     const label = this.mode === 'keys' ? tr(l, '改用一般鍵盤', 'Use the standard keyboard') : tr(l, '改用公車鍵盤', 'Use the bus keypad');
-    this.d.toggle.setAttribute('aria-label', label);
+    setButtonName(this.d.toggle, label); // text, not aria-label: Android's WebView drops a pressed toggle's label (#449)
     this.d.toggle.title = label;
     this.d.root.setAttribute('aria-label', tr(l, '公車路線鍵盤', 'Bus route keypad'));
     const root = this.d.root;

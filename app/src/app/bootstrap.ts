@@ -1,4 +1,5 @@
 import { ICON_LOCATE } from '../ui/icons';
+import { setButtonName } from '../ui/button-name';
 import { createPredictor } from './predictor';
 import { MapCard } from '../ui/map-card';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -1183,11 +1184,11 @@ export function bootstrap(env: AppEnv): void {
   function syncSaveButton() {
     const b = $<HTMLButtonElement>('savestop');
     const isFav = !!(stopSession.place && stopSession.selLoc && homeStore.isFavorite(stopSession.selLoc));
-    b.textContent = isFav ? '★' : '☆';
+    b.querySelector('.star')!.textContent = isFav ? '★' : '☆';
     b.setAttribute('aria-pressed', String(isFav));
     const label = isFav ? tr(uiLang(), '移除收藏', 'Remove from favorites') : tr(uiLang(), '加入收藏', 'Add to favorites');
     b.title = label;
-    b.setAttribute('aria-label', label);
+    setButtonName(b, label); // text, not aria-label: Android's WebView drops a pressed toggle's label (#449)
   }
   /** The stop sheet is leaving for the free map: the zero-state sheet has come back under it and owns the bottom chrome. */
   const sheetLeaving = () => router.closing && !stopSession.place;

@@ -192,7 +192,8 @@ describe('FollowController: the FAB and the route view highlight', () => {
     follow.placeFab(200, false, false);
     const b = document.getElementById('ride-fab')!;
     expect(b.hidden).toBe(false);
-    expect(b.getAttribute('aria-label')).toBe('Follow this bus');
+    expect(b.textContent).toBe('Follow this bus');
+    expect(b.hasAttribute('aria-label')).toBe(false); // the name is text in the button: Android's WebView drops a pressed toggle's aria-label (#449)
     expect(b.getAttribute('aria-pressed')).toBe('false');
   });
 
@@ -314,7 +315,7 @@ describe('FollowController: gestures and the FAB', () => {
     expect(follow.ride!.paused).toBe(true);
     expect(camera.sticky.followZoomOffset).toBe(0.5);
     follow.placeFab(120, false, false);
-    expect(document.getElementById('ride-fab')!.getAttribute('aria-label')).toBe('Resume following');
+    expect(document.getElementById('ride-fab')!.textContent).toBe('Resume following');
     follow.fabTap();
     expect(follow.ride!.paused).toBe(false);
     expect(w.calls.at(-1)).toBe('kick');
@@ -351,7 +352,7 @@ describe('FollowController: gestures and the FAB', () => {
     expect(r.smart.zoomOffset).toBe(camera.sticky.followZoomOffset); // framed at it: the next step does not refit for the zoom
     expect(r.applied).toEqual(w.camera);
     follow.placeFab(120, false, false);
-    expect(document.getElementById('ride-fab')!.getAttribute('aria-label')).toBe('Back to the bus');
+    expect(document.getElementById('ride-fab')!.textContent).toBe('Back to the bus');
     follow.fabTap();
     expect(follow.ride).not.toBeNull();
     expect(camera.sticky.followZoomOffset).toBe(0);

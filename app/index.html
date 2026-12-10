@@ -43,7 +43,8 @@
           aria-expanded="false"
         />
         <span id="q-caret" aria-hidden="true" hidden></span>
-        <button id="q-keys" type="button" aria-pressed="false" aria-label="改用公車鍵盤" title="改用公車鍵盤">
+        <button id="q-keys" type="button" aria-pressed="false" title="改用公車鍵盤">
+          <span class="sr-only">改用公車鍵盤</span>
           <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="currentColor">
             <rect x="3" y="4" width="5" height="4" rx="1" />
             <rect x="9.5" y="4" width="5" height="4" rx="1" />
@@ -129,6 +130,7 @@
     </button>
     <div id="routecaption" role="note" hidden></div>
     <button id="ride-fab" class="fab" type="button" aria-pressed="false" hidden>
+      <span class="sr-only">跟車視角</span>
       <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
         <path d="M12 2.5 18 9h-3.6v1.6H9.6V9H6z" fill="currentColor" />
         <rect x="6" y="11.5" width="12" height="10" rx="2.4" fill="currentColor" />
@@ -184,7 +186,8 @@
         <button id="stopback" type="button" aria-label="返回" hidden>‹</button
         ><button id="stoprefresh" type="button" aria-label="重新整理到站時間" aria-busy="false" title="重新整理到站時間">
           <span class="refresh-icon" aria-hidden="true">↻</span><small id="refreshage" aria-hidden="true"></small></button
-        ><button id="savestop" type="button" aria-label="加入收藏" aria-pressed="false" title="加入收藏">☆</button
+        ><button id="savestop" type="button" aria-pressed="false" title="加入收藏">
+          <span class="sr-only">加入收藏</span><span class="star" aria-hidden="true">☆</span></button
         ><button id="peek-switch" type="button" hidden>
           <span id="peek-switch-label"></span><span id="peek-switch-count"></span
           ><span class="peek-switch-icon" aria-hidden="true">⇄</span></button
