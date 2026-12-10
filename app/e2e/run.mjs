@@ -65,6 +65,7 @@ const FLOWS = [
   ['route-map-sync', 'e2e/route-map-sync.mjs', '/'], // route overlay matches the list; marker taps select and reveal rows (half, full, peek); off-route stop prompt
   ['stop-bus-feed-recovery', 'e2e/stop-bus-feed-recovery.mjs', '/'], // live bus feed fails, backs off and recovers on an open stop
   ['replay', 'e2e/replay.mjs', '/'], // ?replay=&speed=: the page's clock is the session's at ×5; a stop's ETAs come from the session, labelled simulated, and change when it does
+  ['device-clock', 'e2e/device-clock.mjs', '/'], // #263: a fast page clock reads 裝置時間快了約 N 分鐘, not 資料過舊; the trusted clock is asked only when stale, once
   ['data-failures', 'e2e/data-failures.mjs', '/'], // failed poll keeps rows + countdown, reconnect retries at once, late replies dropped, lost reply times out
   ['cold-start-no-data', 'e2e/cold-start-no-data.mjs', '/'], // no cache, seed or network: error panel, failed retry, retry loads the seed
   ['cache-upgrade', 'e2e/cache-upgrade.mjs', '/'], // old Chinese-only cache + feeds down → cache-migrated; feeds back → bilingual refresh, ids kept; offline relaunch from cache (feeds served locally)

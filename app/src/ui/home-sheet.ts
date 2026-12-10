@@ -2,6 +2,7 @@ import { inlineLocateIcon, tierMark } from './icons';
 // Pure renderer for the zero-state sheet on the free map: state → HTML. bootstrap.ts owns the DOM, the drawer and the poller.
 // Peek and mid show the glance (a carousel of boarding-side cards, then the nearby list); full shows the 附近 | 收藏 | 最近 tabs.
 // Distances are straight-line and the sheet says so; a coarse fix says it may rank the wrong side of the street.
+import type { DeviceClockEstimate } from '../core/device-clock';
 import type { ArrivalsResult } from '../core/types';
 import type { HomeModel, HomeRecent, HomeSide } from '../core/zero-state';
 import { originIsCoarse } from '../core/zero-state';
@@ -38,11 +39,12 @@ export function homeEtas(
   lang: Lang,
   n = 3,
   covered?: ReadonlySet<string> | null,
+  deviceClock?: DeviceClockEstimate | null,
 ): HomeEta[] | null {
   if (!result || (covered && !covered.has(locationId))) return null;
   const rows = result.arrivals
     .filter(a => a.locationId === locationId)
-    .map(a => ({ a, e: etaLabel(a, result.sourceUpdatedAt, now, lang) }));
+    .map(a => ({ a, e: etaLabel(a, result.sourceUpdatedAt, now, lang, deviceClock) }));
   const timed = rows.filter(x => x.e.kind === 'now' || x.e.kind === 'minutes').sort((x, y) => x.e.sortKey - y.e.sortKey);
   if (timed.length)
     return timed.slice(0, n).map(({ a, e }) => ({
@@ -106,6 +108,8 @@ export interface EtaContext {
   result: ArrivalsResult | null;
   now: number;
   lang: Lang;
+  /** The device clock's offset from trusted time (core/device-clock), when measured. */
+  deviceClock?: DeviceClockEstimate | null;
   /** The sides `result` was fetched for; a side outside it reads as not loaded, never as "no estimate". */
   covered?: ReadonlySet<string> | null;
   /** The poll for the current sides failed before answering: say times are unavailable instead of loading. */
@@ -122,14 +126,14 @@ const BUS_LOGO =
 /** One carousel card: name, direction and distance, then the next buses. A tap opens the stop view on that side. */
 export function homeCard(s: HomeSide, c: EtaContext): string {
   const { lang, failed = false } = c,
-    etas = homeEtas(s.locationId, c.result, c.now, lang, 3, c.covered);
+    etas = homeEtas(s.locationId, c.result, c.now, lang, 3, c.covered, c.deviceClock);
   return `<button type="button" class="hc${s.starred ? ' starred' : ''}" data-loc="${esc(s.locationId)}" data-focus-key="home:card:${esc(s.locationId)}" aria-label="${esc(spoken(s, etas, c, failed))}"><span class="hc-name"><span class="hc-pin" aria-hidden="true">${BUS_LOGO}</span><span class="hc-title">${s.starred ? '<span class="star" aria-hidden="true">★</span>' : ''}${esc(s.name)}</span></span><span class="hc-sub">${subLine(s, c)}</span><span class="hc-etas" aria-hidden="true">${etaStrip(etas, lang, failed)}</span></button>`;
 }
 
 /** One list row: name, direction and distance, and the next bus. `unstar` adds a ★ button that removes the favourite. */
 export function homeRow(s: HomeSide, c: EtaContext, unstar = false): string {
   const { lang, failed = false } = c,
-    etas = homeEtas(s.locationId, c.result, c.now, lang, 1, c.covered),
+    etas = homeEtas(s.locationId, c.result, c.now, lang, 1, c.covered, c.deviceClock),
     first = etas?.[0];
   const eta =
     etas === null

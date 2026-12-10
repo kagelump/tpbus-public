@@ -115,6 +115,7 @@ function harness(over: Partial<StopScreenDeps> = {}) {
     catIndex: () => INDEX,
     uiLang: () => 'zh-Hant',
     observeSourceClock: () => {},
+    deviceClock: () => null,
     paintCardRouteLoading: () => {},
     setText: (el, text) => void (el.textContent = text),
     announce: text => void log.push(`announce:${text}`),

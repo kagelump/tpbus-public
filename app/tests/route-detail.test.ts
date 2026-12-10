@@ -726,6 +726,37 @@ describe('real fixture route detail', () => {
   });
 });
 
+describe('route sheet freshness note with a fast device clock (#263)', () => {
+  const t0 = Date.UTC(2026, 11, 3, 4);
+  const d = () => buildRouteDetail(index(), 'tpe:R1')!;
+  const MIN = 60_000;
+  // The device clock reads 12 min fast: the feed published 20 s ago by trusted time reads 12 min old on the device.
+  const fast = {
+    now: t0 + 12 * MIN,
+    sourceUpdatedAt: t0 - 20_000,
+    fetchedAt: t0,
+    byOccurrence: { 1: { status: 'eta' as const, etaSeconds: 600 } },
+  };
+  const clock = { offsetMs: 12 * MIN, errorMs: 300, at: t0 + 12 * MIN };
+  const notice = (html: string) => html.match(/<p class="rd-note rd-arrivals-stale">(.*?)<\/p>/)?.[1] ?? '';
+
+  it('without a trusted-time estimate the device clock alone says the arrivals have not updated', () => {
+    expect(notice(renderRouteSheetHtml(d(), { direction: 0 }, fast, 'zh-Hant'))).toBe('到站時間已 12 分鐘未更新');
+  });
+  it('with an estimate showing the clock fast, it says to check the device clock and still hides the times', () => {
+    const html = renderRouteSheetHtml(d(), { direction: 0, deviceClock: clock }, fast, 'zh-Hant');
+    expect(notice(html)).toBe('到站時間暫無法確認（裝置時間快了約 12 分鐘，請檢查裝置時間）');
+    expect(html).not.toContain('rd-eta');
+    expect(notice(renderRouteSheetHtml(d(), { direction: 0, deviceClock: clock }, fast, 'en'))).toBe(
+      'Arrival times unavailable (the device clock is about 12 min fast; check the device clock)',
+    );
+  });
+  it('arrivals stale even by trusted time stay stale', () => {
+    const stuck = { ...fast, sourceUpdatedAt: t0 - 20 * MIN };
+    expect(notice(renderRouteSheetHtml(d(), { direction: 0, deviceClock: clock }, stuck, 'zh-Hant'))).toBe('到站時間已 32 分鐘未更新');
+  });
+});
+
 describe('route sheet failure note', () => {
   const t0 = Date.UTC(2026, 11, 3, 4);
   const d = () => buildRouteDetail(index(), 'tpe:R1')!;

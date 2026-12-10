@@ -141,7 +141,12 @@ function baseLabel(
   if (tier !== 'scheduled' && (f === 'stale' || f === 'unknown'))
     return {
       kind: 'stale',
-      text: f === 'stale' ? tr(lang, '資料過舊', 'Data too old') : tr(lang, '時間未知', 'Time unknown'),
+      text:
+        f === 'stale'
+          ? tr(lang, '資料過舊', 'Data too old')
+          : deviceClockAhead(clock) && freshness(sourceUpdatedAt, now) === 'stale'
+            ? tr(lang, '請檢查裝置時間', 'Check device clock') // stale only by a fast device clock (#263)
+            : tr(lang, '時間未知', 'Time unknown'),
       sortKey: 1e9,
       tier,
     };

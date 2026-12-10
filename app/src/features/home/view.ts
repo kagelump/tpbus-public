@@ -4,6 +4,7 @@
 //
 // Moved from ui/home-panel.ts (step 6.2) with the bodies unchanged but for the live times: a `home` watch of services/arrivals (`watch`
 // in the Deps) in place of its own data/poller loop over `arrivals`, the same loop with the same ports and city.
+import type { DeviceClockEstimate } from '../../core/device-clock';
 import type { ArrivalsResult, City, Id, Place, StaticIndex } from '../../core/types';
 import type { Lang } from '../../core/i18n';
 import { tr } from '../../core/i18n';
@@ -56,6 +57,8 @@ export interface HomePanelDeps {
   favorites(): readonly Id[];
   recents: RecentsStore;
   lang(): Lang;
+  /** The device clock's offset from trusted time (data/trusted-time), when measured. Omitted: the device clock alone. */
+  deviceClock?(): DeviceClockEstimate | null;
   native(): boolean;
   /** The stop data could not be updated (the last refresh failed or was rejected): when the data in use was built. Null otherwise. */
   staleData?(): { builtAt: number } | null;
@@ -434,6 +437,7 @@ export class HomePanel {
       result: this.result,
       now: Date.now(),
       lang,
+      deviceClock: this.deps.deviceClock?.() ?? null,
       staleData: this.deps.staleData?.() ?? null,
       nativeUpdate: this.deps.nativeUpdate?.() ?? null,
       location: this.location,
