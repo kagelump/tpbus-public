@@ -1,0 +1,250 @@
+// The Taipei–Keelung intercity layer: the bundle overlay, the timetable at a stop, Keelung eBus rows and their change clock, the merge of
+// live and timetable into rows with a tier, and the labels those rows get.
+import { describe, expect, it } from 'vitest';
+import { intercityBundle, isCityRow, withIntercity, type IntercityBundle, type IntercityTimetable } from '../src/core/intercity';
+import { clockTimeNear, scheduledAt, taipeiClock, taipeiDay } from '../src/core/intercity-schedule';
+import { KlSnapshots, parseKlDirection } from '../src/core/kl-eta';
+import { intercityArrivals, type IntercityLive } from '../src/core/intercity-arrivals';
+import { etaLabel, tierSuffix } from '../src/core/status';
+import { nextDelay, PENDING_RETRY_MS } from '../src/data/poller';
+import type { StaticIndex } from '../src/core/types';
+
+/** Taipei wall-clock on 2026-12-10 (a Thursday), as ms epoch. */
+const tpe = (h: number, m = 0, dayOffset = 0) => Date.UTC(2026, 11, 10 + dayOffset, h - 8, m);
+const MON_FRI = 0b0111110;
+
+const cityIndex = (): StaticIndex => ({
+  version: 1,
+  sources: ['tpe'],
+  builtAt: 1,
+  sourceUpdatedAt: 'x',
+  locations: { 'tpe:L1': { id: 'tpe:L1', name: '市府', address: '', lat: 25.04, lon: 121.56, bearing: '' } },
+  routes: { 'tpe:R1': { id: 'tpe:R1', name: '20', departure: '甲', destination: '乙', operator: '' } },
+  visitsByLocation: {
+    'tpe:L1': [{ routeId: 'tpe:R1', stopId: 'tpe:S1', direction: 0, seq: 3, locationId: 'tpe:L1', name: '市府' }],
+  },
+  stats: { visits: 1, droppedVisits: 0, syntheticLocations: 0 },
+  sequences: {},
+});
+
+const timetable = (o: Partial<IntercityTimetable> = {}): IntercityTimetable => ({
+  trips: [
+    { days: MON_FRI, at: [510, 540], sub: '181301' }, // 08:30 at the first stop, 09:00 at the second
+    { days: MON_FRI, at: [600, 630], sub: '181301' },
+  ],
+  headways: [],
+  noService: [],
+  ...o,
+});
+
+const bundle = (tt = timetable()): IntercityBundle => ({
+  format: 'intercity/1',
+  builtAt: '2026-12-10T00:00:00Z',
+  timetableUpdatedAt: null,
+  locations: {
+    'tpe:L1': { id: 'tpe:L1', name: '市府', address: '', lat: 25.04, lon: 121.56, bearing: '' },
+    'kl:L2': { id: 'kl:L2', name: '基隆', address: '', lat: 25.13, lon: 121.74, bearing: '' },
+  },
+  routes: { 'kl:R1813': { id: 'kl:R1813', name: '1813', departure: '基隆', destination: '台北', operator: '國光客運' } },
+  sequences: {
+    'kl:R1813:0': [
+      { routeId: 'kl:R1813', stopId: 'kl:S1', direction: 0, seq: 0, locationId: 'tpe:L1', name: '市府' },
+      { routeId: 'kl:R1813', stopId: 'kl:S2', direction: 0, seq: 1, locationId: 'kl:L2', name: '基隆' },
+    ],
+  },
+  live: { 'kl:R1813:0': [{ path: 100, subRoute: '181301', seq: [0, 1] }] },
+  timetable: { 'kl:R1813:0': tt },
+});
+
+describe('the intercity bundle', () => {
+  it('reads only its own format', () => {
+    expect(intercityBundle(bundle())).not.toBeNull();
+    expect(intercityBundle({ ...bundle(), format: 'intercity/0' })).toBeNull();
+    expect(intercityBundle({ format: 'intercity/1' })).toBeNull();
+    expect(intercityBundle(null)).toBeNull();
+  });
+
+  it('lays its routes over the index: a shared kerb gets the intercity visit, a new stop its location, once', () => {
+    const base = cityIndex();
+    const idx = withIntercity(base, bundle());
+    expect(idx.sources).toEqual(['tpe', 'kl']);
+    expect(idx.visitsByLocation['tpe:L1']!.map(v => v.routeId)).toEqual(['tpe:R1', 'kl:R1813']);
+    expect(idx.locations['kl:L2']?.name).toBe('基隆');
+    expect(idx.sequences['kl:R1813:0']).toHaveLength(2);
+    expect(idx.intercity?.live['kl:R1813:0']![0]!.path).toBe(100);
+    expect(base.visitsByLocation['tpe:L1']).toHaveLength(1); // the input is not changed
+    expect(withIntercity(idx, bundle())).toBe(idx); // already laid over
+    expect(withIntercity(base, null)).toBe(base);
+    expect(isCityRow({ routeId: 'kl:R1813' })).toBe(false);
+    expect(isCityRow({ routeId: 'tpe:R1' })).toBe(true);
+  });
+});
+
+describe('the timetable at a stop', () => {
+  it('reads Taipei time whatever the device zone', () => {
+    expect(taipeiDay(tpe(0, 30))).toMatchObject({ weekday: 4, date: '2026-12-10' });
+    expect(taipeiClock(tpe(14, 5))).toBe('14:05');
+    expect(clockTimeNear('14:50', tpe(14, 0))).toBe(tpe(14, 50));
+    expect(clockTimeNear('23:50', tpe(0, 10))).toBe(tpe(23, 50, -1)); // early in the morning it was last night's
+    expect(clockTimeNear('00:10', tpe(23, 50))).toBe(tpe(0, 10, 1)); // late at night it is tomorrow's
+    expect(clockTimeNear('7分鐘', tpe(14, 0))).toBeNull();
+  });
+
+  it('gives the next trip at that stop, keeps a just-due one for a minute, then says the day is done', () => {
+    const tt = timetable();
+    expect(scheduledAt(tt, 0, tpe(8, 0))).toEqual({ kind: 'trip', at: tpe(8, 30) });
+    expect(scheduledAt(tt, 1, tpe(8, 0))).toEqual({ kind: 'trip', at: tpe(9, 0) });
+    expect(scheduledAt(tt, 0, tpe(8, 30) + 30_000)).toEqual({ kind: 'trip', at: tpe(8, 30) });
+    expect(scheduledAt(tt, 0, tpe(8, 32))).toEqual({ kind: 'trip', at: tpe(10, 0) });
+    expect(scheduledAt(tt, 0, tpe(11, 0))).toEqual({ kind: 'done' });
+    expect(scheduledAt(tt, 0, tpe(9, 0, 2))).toEqual({ kind: 'none' }); // Saturday
+    expect(scheduledAt({ ...tt, noService: ['2026-12-10'] }, 0, tpe(8, 0))).toEqual({ kind: 'none' });
+    expect(scheduledAt(undefined, 0, tpe(8, 0))).toEqual({ kind: 'unknown' });
+  });
+
+  it('counts a trip past midnight on the day it left, and shifts a headway window to the stop', () => {
+    const late = timetable({ trips: [{ days: MON_FRI, at: [1450, 1470], sub: 'x' }] }); // 00:10 and 00:30 after Thursday
+    expect(scheduledAt(late, 1, tpe(0, 5, 1))).toEqual({ kind: 'trip', at: tpe(0, 30, 1) });
+    const hw = timetable({ headways: [{ days: MON_FRI, start: 360, end: 480, min: 10, max: 20, sub: 'x' }] });
+    // the trips put the second stop 30 min after the first, so the 06:00–08:00 window there runs 06:30–08:30
+    expect(scheduledAt(hw, 1, tpe(8, 15))).toMatchObject({ kind: 'headway', min: 10, max: 20, until: tpe(8, 30) });
+    expect(scheduledAt(hw, 0, tpe(8, 15))).toEqual({ kind: 'trip', at: tpe(8, 30) });
+  });
+});
+
+const klBody = (time: number, rows: [number, string][]) =>
+  JSON.stringify({ time, data: rows.map(([infoId, stopInfo], seq) => ({ seq, id: `S${seq}`, infoId, stopInfo, carNo: '' })) });
+
+describe('Keelung eBus rows', () => {
+  it('parses a direction, from text or parsed, and refuses an unusable answer', () => {
+    const d = parseKlDirection(
+      klBody(5000, [
+        [420, '7分鐘'],
+        [-1, '14:50'],
+      ]),
+      7,
+    );
+    expect(d).toMatchObject({
+      path: 7,
+      serverTime: 5000,
+      rows: [
+        { seq: 0, code: 420, info: '7分鐘' },
+        { seq: 1, code: -1 },
+      ],
+    });
+    expect(parseKlDirection(JSON.parse(klBody(1, [[60, '1分鐘']])), 7)?.rows).toHaveLength(1);
+    expect(parseKlDirection('<html>', 7)).toBeNull();
+    expect(parseKlDirection({ result: false, data: [] }, 7)).toBeNull();
+  });
+
+  it('judges a direction on the time its rows last changed: frozen rows age, not-departed rows follow the site clock', () => {
+    const s = new KlSnapshots();
+    const at = (time: number, rows: [number, string][]) => s.ingest(parseKlDirection(klBody(time, rows), 1)!, time);
+    expect(at(1000, [[420, '7分鐘']]).clock).toBe(1000);
+    expect(at(61_000, [[420, '7分鐘']]).clock).toBe(1000); // the same countdown a minute later: frozen
+    expect(at(91_000, [[360, '6分鐘']]).clock).toBe(91_000);
+    expect(at(30_000, [[999, 'old']]).clock).toBe(91_000); // an older answer is not newer data
+    const n = new KlSnapshots();
+    n.ingest(parseKlDirection(klBody(1000, [[-1, '尚未發車']]), 2)!, 1000);
+    expect(n.ingest(parseKlDirection(klBody(500_000, [[-1, '尚未發車']]), 2)!, 500_000).clock).toBe(500_000);
+  });
+});
+
+describe('intercity arrivals: live where it is usable, else the timetable, labelled', () => {
+  const idx = withIntercity(cityIndex(), bundle());
+  const now = tpe(8, 0);
+  const ok = (code: number, info: string, clock = now - 30_000): IntercityLive => ({
+    state: 'ok',
+    rows: [[{ code, info, plate: null, clock }]],
+  });
+  const at = (live: IntercityLive, mode?: 'auto' | 'live' | 'schedule') =>
+    intercityArrivals(idx, ['tpe:L1'], () => live, now, { mode })[0]!;
+
+  it('a fresh countdown is a mid-tier live time; the city rows are not its to give', () => {
+    const rows = intercityArrivals(idx, ['tpe:L1'], () => ok(300, '5分鐘'), now);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      routeId: 'kl:R1813',
+      stopId: 'kl:S1',
+      status: 'eta',
+      etaSeconds: 300,
+      tier: 'mid',
+      key: 'kl|kl:R1813|kl:S1',
+    });
+    expect(rows[0]!.destination).toBe('台北');
+  });
+
+  it('"not departed" with a time is that scheduled time; without one, the timetable', () => {
+    expect(at(ok(-1, '08:45'))).toMatchObject({ tier: 'scheduled', scheduledAt: tpe(8, 45), fallback: 'none' });
+    expect(at(ok(-1, '尚未發車'))).toMatchObject({ tier: 'scheduled', scheduledAt: tpe(8, 30), fallback: 'none' });
+    expect(at(ok(-3, '末班已過'))).toMatchObject({ status: 'last_bus_gone', tier: 'mid' });
+  });
+
+  it('a stale, failed or unreachable feed falls back to the timetable and says why', () => {
+    expect(at(ok(300, '5分鐘', now - 10 * 60_000))).toMatchObject({ tier: 'scheduled', scheduledAt: tpe(8, 30), fallback: 'stale' });
+    expect(at({ state: 'failed' })).toMatchObject({ tier: 'scheduled', fallback: 'failed' });
+    expect(at({ state: 'unavailable' })).toMatchObject({ tier: 'scheduled', fallback: 'unavailable' });
+    expect(at({ state: 'none' })).toMatchObject({ tier: 'scheduled', fallback: 'none' });
+    expect(at({ state: 'loading' })).toMatchObject({ tier: 'scheduled', scheduledAt: tpe(8, 30), fallback: 'loading' });
+  });
+
+  it("a stale path never hides a fresh path's live time at the same stop", () => {
+    const live: IntercityLive = {
+      state: 'ok',
+      rows: [
+        [
+          { code: 60, info: '1分鐘', plate: null, clock: now - 10 * 60_000 },
+          { code: 400, info: '7分鐘', plate: null, clock: now - 20_000 },
+        ],
+      ],
+    };
+    expect(at(live)).toMatchObject({ tier: 'mid', etaSeconds: 400 });
+  });
+
+  it("a dev build's switch forces one source", () => {
+    let asked = 0;
+    const rows = intercityArrivals(idx, ['tpe:L1'], () => (asked++, ok(300, '5分鐘')), now, { mode: 'schedule' });
+    expect(asked).toBe(0);
+    expect(rows[0]).toMatchObject({ tier: 'scheduled', scheduledAt: tpe(8, 30) });
+    expect(at(ok(300, '5分鐘', now - 10 * 60_000), 'live')).toMatchObject({ tier: 'mid', etaSeconds: 300 });
+    expect(at({ state: 'failed' }, 'live')).toMatchObject({ tier: 'mid', status: 'no_data' });
+  });
+});
+
+describe('labels by tier', () => {
+  const now = tpe(8, 0);
+  const label = (o: object) => etaLabel({ status: 'eta', etaSeconds: null, ...o }, null, now, 'zh-Hant');
+
+  it('a timetable time counts down under 30 min, then shows its clock time; a headway window its range', () => {
+    expect(label({ tier: 'scheduled', scheduledAt: tpe(8, 20) })).toMatchObject({ kind: 'minutes', text: '20 分', tier: 'scheduled' });
+    expect(label({ tier: 'scheduled', scheduledAt: tpe(8, 45) })).toMatchObject({ text: '08:45', parts: { value: '08:45', unit: '' } });
+    expect(label({ tier: 'scheduled', headway: { min: 5, max: 20 } })).toMatchObject({ text: '每 5–20 分', parts: { prefix: '每' } });
+  });
+
+  it('a live time keeps its tier, and the city feeds are the default that names leave unsaid', () => {
+    const mid = etaLabel({ status: 'eta', etaSeconds: 300, sourceUpdatedAt: now, tier: 'mid' }, null, now, 'zh-Hant');
+    expect(mid).toMatchObject({ kind: 'minutes', text: '5 分', tier: 'mid' });
+    expect(etaLabel({ status: 'eta', etaSeconds: 300, sourceUpdatedAt: now }, null, now, 'zh-Hant').tier).toBe('high');
+    expect(tierSuffix('high', 'en')).toBe('');
+    expect(tierSuffix('mid', 'en')).toBe(', live, may lag');
+    expect(tierSuffix('scheduled', 'zh-Hant')).toBe('，時刻表');
+  });
+
+  it('while the first live download is on its way, the timetable stands in with a spinner, or "loading" with none', () => {
+    const e = label({ tier: 'scheduled', scheduledAt: tpe(8, 20), fallback: 'loading' });
+    expect(e).toMatchObject({ kind: 'minutes', text: '20 分', pending: true });
+    expect(tierSuffix(e.tier, 'en', e.pending)).toBe(', timetable, loading live times');
+    expect(label({ status: 'not_in_service', tier: 'scheduled', fallback: 'loading' })).toMatchObject({
+      kind: 'status',
+      text: '載入中',
+      pending: true,
+    });
+    expect(label({ tier: 'scheduled', scheduledAt: tpe(8, 20) }).pending).toBeUndefined();
+  });
+
+  it('a result still waiting on an intercity download is asked again in a couple of seconds', () => {
+    const r = { provider: 'tpe' as const, simulated: false, arrivals: [], sourceUpdatedAt: now - 10_000, fetchedAt: now };
+    expect(nextDelay({ ...r, intercityPending: true }, null, now, 0)).toBe(PENDING_RETRY_MS);
+    expect(nextDelay(r, null, now, 0)).toBeGreaterThan(PENDING_RETRY_MS * 5);
+  });
+});

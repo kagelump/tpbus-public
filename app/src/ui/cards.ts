@@ -9,6 +9,8 @@ import type { PresentRow, Presentation } from '../core/present';
 import type { Arrival } from '../core/types';
 import { type Lang, tr, nameFor, DEFAULT_LANG } from '../core/i18n';
 import { type ShortName, shortRouteName, fitsThreeColumns, plainLabel } from '../core/short-name';
+import { tierSuffix, type EtaLabel } from '../core/status';
+import { tierMark } from './icons';
 
 export const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 /** Short route text for places that show a bare name (tabs, summaries); postfix qualifiers are kept so look-alikes stay distinct. */
@@ -41,11 +43,14 @@ const destLine = (a: Arrival, lang: Lang): string =>
 // Each card is a real button: tapping/Enter/Space opens the exact route + direction it came from.
 // The accessible name includes the same ETA/source status the card shows, not just route + destination.
 const rowTimeText = (e: PresentRow['label'], lang: Lang): string =>
-  e.kind === 'now'
-    ? tr(lang, '進站中', 'Arriving')
-    : e.kind === 'minutes'
-      ? tr(lang, `${mins(e.sortKey)} 分`, `${mins(e.sortKey)} min`)
-      : e.text;
+  e.kind === 'now' || e.kind === 'minutes' ? `${e.text}${tierSuffix(e.tier, lang, e.pending)}` : e.text;
+
+/** A timed label's big value and small unit, with its tier's mark (minutes, a scheduled clock time, a headway). */
+export const timeHtml = (e: EtaLabel, lang: Lang): string => {
+  if (e.kind === 'now') return `${esc(tr(lang, '進站', 'Due'))}${tierMark(e.tier, e.pending)}`;
+  const p = e.parts ?? { value: e.text, unit: '' };
+  return `${p.prefix ? `<small>${esc(p.prefix)}</small>` : ''}${esc(p.value)}${p.unit ? `<small>${esc(p.unit)}</small>` : ''}${tierMark(e.tier, e.pending)}`;
+};
 
 const cardAttrs = (a: Arrival, lang: Lang, timeText: string) => {
   const route = esc(routeNameFor(a, lang)),
@@ -67,12 +72,15 @@ const timedCard = ({ arrival: a, label: e, departed }: PresentRow, lang: Lang) =
   const timeText = departed
     ? `${rowTimeText(e, lang)}${tr(lang, '，', ', ')}${tr(lang, '前一班剛離站', 'previous bus just left')}`
     : rowTimeText(e, lang);
-  return `<button type="button" class="bus ${e.sortKey <= 180 ? 'soon' : ''}" data-bus-arrival${n.threeCol ? ' data-compact' : ''}${cardAttrs(a, lang, timeText)}><span class="who">${n.html}${destLine(a, lang)}${departed ? `<span class="prev">${esc(prevNote)}</span>` : ''}</span><span class="time ${e.kind === 'now' ? 'dueNow' : ''}">${e.kind === 'now' ? esc(tr(lang, '進站', 'Due')) : `${mins(e.sortKey)}<small>${esc(tr(lang, '分', 'min'))}</small>`}</span></button>`;
+  return `<button type="button" class="bus ${e.sortKey <= 180 ? 'soon' : ''}" data-bus-arrival${n.threeCol ? ' data-compact' : ''}${cardAttrs(a, lang, timeText)}><span class="who">${n.html}${destLine(a, lang)}${departed ? `<span class="prev">${esc(prevNote)}</span>` : ''}</span><span class="time ${e.kind === 'now' ? 'dueNow' : ''}${e.parts && !e.parts.unit ? ' clock' : ''}">${timeHtml(e, lang)}</span></button>`;
 };
 
 /** The next-bus line of a departed card: always the truthful label of the row, never a fabricated time. */
 function nextLine({ arrival: a, label: e }: PresentRow, lang: Lang): string {
-  if (e.kind === 'minutes') return tr(lang, `下一班 ${mins(e.sortKey)} 分`, `Next in ${mins(e.sortKey)} min`);
+  if (e.kind === 'minutes')
+    return e.tier === 'scheduled'
+      ? tr(lang, `下一班 ${e.text}（時刻表）`, `Next ${e.text} (timetable)`)
+      : tr(lang, `下一班 ${e.text}`, `Next in ${e.text}`);
   if (e.kind === 'now') return tr(lang, '下一班進站中', 'Next arriving');
   if (a.status === 'not_departed' && e.kind === 'status') return tr(lang, '下一班未發車', 'Next not departed yet');
   if (a.status === 'last_bus_gone' && e.kind === 'status') return tr(lang, '末班已過', 'Last bus gone');

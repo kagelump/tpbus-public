@@ -12,6 +12,7 @@ import type {
   Id,
   City,
 } from '../core/types';
+import { isIntercityId } from '../core/intercity';
 import { STATIC_I18N_VERSION } from '../core/types';
 import { statusFromEstimate } from '../core/status';
 import { parseBearingFromAddress } from '../core/geo';
@@ -400,7 +401,8 @@ export function parseArrivals(
     const ids = new Set(locationIds),
       seq = idx.sequences[`${scope.routeId}:${scope.direction}`] ?? [];
     for (const [i, v] of seq.entries()) {
-      if (v?.routeId === scope.routeId && v.direction === scope.direction && ids.has(v.locationId)) append(v, v.locationId, seq[i + 1]);
+      if (v?.routeId === scope.routeId && v.direction === scope.direction && ids.has(v.locationId) && !isIntercityId(v.routeId))
+        append(v, v.locationId, seq[i + 1]);
     }
     return {
       provider,
@@ -413,6 +415,7 @@ export function parseArrivals(
   }
   for (const lid of locationIds)
     for (const v of idx.visitsByLocation[lid] ?? []) {
+      if (isIntercityId(v.routeId)) continue; // intercity rows come from their own layer (core/intercity-arrivals)
       const seq = idx.sequences[`${v.routeId}:${v.direction}`] ?? [],
         i = seq.findIndex(x => x.stopId === v.stopId);
       append(v, lid, seq[i + 1]);

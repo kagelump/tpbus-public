@@ -2,6 +2,8 @@ import { debugField, setDebugField } from './debugfield';
 import { PARAMS, tune, setTune, resetTune, onTune } from './tune';
 import { PERF_FLAGS, perfFlagSource, setPerfFlag } from '../perf';
 import { journeyAlert, journeyBar, journeyBell, setJourneyAlert, setJourneyBar, setJourneyBell } from './journey-variants';
+import { intercityMode, setIntercityMode } from './intercity-mode';
+import type { IntercityMode } from '../core/intercity-arrivals';
 /**
  * Debug tools, in the Debug tab of ⋯ → Experiments (dev and VITE_DEBUG builds only), grouped: tuning (a floating panel of sliders for
  * the presentation parameters in ui/tune.ts, kept beside the map so changes are visible; values persist in localStorage and "Copy"
@@ -200,6 +202,26 @@ export function mountDebug(
   });
   pick.addEventListener('change', () => backend.store(pick.value || null));
   host.append(running, pick, reloadMap);
+
+  // Keelung eBus (the Taipei–Keelung intercity buses): which source the intercity rows may use. Applies at the next refresh of the stop or route in view.
+  section('Keelung buses');
+  const klNote = document.createElement('p');
+  klNote.className = 'dbg-note';
+  klNote.textContent =
+    'Auto: the live feed where it is fresh, else the timetable (marked). Live only: no timetable fallback (a stale or missing feed shows 無資料). Timetable only: never ask the live feed.';
+  const klPick = document.createElement('select');
+  klPick.id = 'dbg-intercity-mode';
+  klPick.className = 'dbg-action';
+  klPick.setAttribute('aria-label', 'Keelung bus time source');
+  for (const [v, name] of [
+    ['auto', 'Auto (live, else timetable)'],
+    ['live', 'Keelung eBus live only'],
+    ['schedule', 'Timetable only'],
+  ] as const)
+    klPick.add(new Option(name, v));
+  klPick.value = intercityMode();
+  klPick.addEventListener('change', () => setIntercityMode(klPick.value as IntercityMode));
+  host.append(klNote, klPick);
 
   // Journey mode review variants: the decided design is the default; each switch shows the alternative.
   section('Journey mode variants');

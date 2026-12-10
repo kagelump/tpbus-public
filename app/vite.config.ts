@@ -109,7 +109,15 @@ export default defineConfig(({ command, mode }) => {
       alias: { '@tpbus/predictor': predictorModule() },
     },
     worker: { format: 'es' },
-    server: { host: true, port: 5180 },
+    server: {
+      host: true,
+      port: 5180,
+      // Keelung eBus sends no CORS headers: on the dev server a browser reaches it through this proxy (src/platform/kl-transport.ts);
+      // the native app asks it directly, and a web build does not ask it at all.
+      proxy: {
+        '/__kl': { target: 'https://ebus.klcba.gov.tw', changeOrigin: true, rewrite: (p: string) => p.replace(/^\/__kl/, '') },
+      },
+    },
     build: { target: 'es2022' },
     test: {
       include: ['tests/**/*.test.ts'],

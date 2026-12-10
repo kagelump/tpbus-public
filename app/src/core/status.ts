@@ -1,7 +1,8 @@
-import type { ArrivalStatus, Freshness, Arrival } from './types';
+import type { ArrivalStatus, EtaTier, Freshness, Arrival } from './types';
 import { type Lang, tr, DEFAULT_LANG } from './i18n';
 import { judgeFeedClock } from './eta-clock';
 import { deviceClockAhead, type DeviceClockEstimate } from './device-clock';
+import { taipeiClock } from './intercity-schedule';
 export { SKEW_TOLERANCE_MS } from './eta-clock';
 
 /** Taipei EstimateTime: >=0 seconds; -1 not departed; -2 traffic control (skips stop); -3 last bus gone; -4 not operating today. */
@@ -38,30 +39,111 @@ export function remainingSeconds(a: Pick<Arrival, 'status' | 'etaSeconds'>, sour
   return Math.max(0, a.etaSeconds - Math.max(0, Math.round((now - sourceUpdatedAt) / 1000)));
 }
 export interface EtaLabel {
+  /** `now` and `minutes` are timed (a card with a time); `status` and `stale` carry text only. */
   kind: 'now' | 'minutes' | 'status' | 'stale';
   text: string;
   sortKey: number;
+  /** The time's tier (Arrival.tier): its mark is drawn next to every timed label. */
+  tier: EtaTier;
+  /** A timed label as a card draws it, big value then small unit: "7" "分", "21:10" "", "5–20" "分" after "每". Absent on `now`. */
+  parts?: { value: string; unit: string; prefix?: string };
+  /** A stand-in while an intercity direction's first live download is on its way (Arrival.fallback `loading`): its mark is a spinner. */
+  pending?: true;
+}
+/** The tier of an arrival; a row without one is a city feed's. */
+export const tierOf = (a: Pick<Arrival, 'tier'>): EtaTier => a.tier ?? 'high';
+/** How a tier is spoken (accessible names): the mark itself is an icon. */
+export const tierSpoken = (tier: EtaTier, lang: Lang): string =>
+  tier === 'high'
+    ? tr(lang, '即時', 'live')
+    : tier === 'mid'
+      ? tr(lang, '即時，可能延遲', 'live, may lag')
+      : tr(lang, '時刻表', 'timetable');
+/**
+ * What an accessible name adds after a time for its tier: nothing for the city feeds' (`high`, the usual one, so most rows do not
+ * repeat "live"), else `，即時，可能延遲` / `，時刻表`; a stand-in adds that live times are loading.
+ */
+export const tierSuffix = (tier: EtaTier, lang: Lang, pending?: boolean): string =>
+  (tier === 'high' ? '' : `${tr(lang, '，', ', ')}${tierSpoken(tier, lang)}`) +
+  (pending ? tr(lang, '，即時資料載入中', ', loading live times') : '');
+/** A scheduled time shows as a countdown under this many seconds, as its clock time from here on (owner decision). */
+export const SCHEDULED_COUNTDOWN_S = 30 * 60;
+const minutesLabel = (r: number, tier: EtaTier, lang: Lang): EtaLabel => {
+  const m = Math.floor(r / 60);
+  return {
+    kind: 'minutes',
+    text: tr(lang, `${m} 分`, `${m} min`),
+    sortKey: r,
+    tier,
+    parts: { value: String(m), unit: tr(lang, '分', 'min') },
+  };
+};
+/** A timetable row: a countdown under 30 min, else the clock time; a headway window as "每 5–20 分". Never judged by a feed clock. */
+function scheduledLabel(a: EtaInput, now: number, lang: Lang): EtaLabel | null {
+  if (a.headway) {
+    const { min, max } = a.headway,
+      value = min === max ? `${min}` : `${min}–${max}`;
+    return {
+      kind: 'minutes',
+      text: tr(lang, `每 ${value} 分`, `Every ${value} min`),
+      sortKey: min * 60,
+      tier: 'scheduled',
+      parts: { prefix: tr(lang, '每', 'every'), value, unit: tr(lang, '分', 'min') },
+    };
+  }
+  if (a.scheduledAt === undefined || !Number.isFinite(a.scheduledAt)) return null;
+  const r = Math.round((a.scheduledAt - now) / 1000);
+  if (r < -120) return { kind: 'status', text: tr(lang, '更新中', 'Updating'), sortKey: 5e8, tier: 'scheduled' }; // the next poll moves on
+  if (r >= 60 && r < SCHEDULED_COUNTDOWN_S) return minutesLabel(r, 'scheduled', lang);
+  const clock = taipeiClock(a.scheduledAt);
+  return { kind: 'minutes', text: clock, sortKey: Math.max(0, r), tier: 'scheduled', parts: { value: clock, unit: '' } };
 }
 export const OVERDUE_S = 45;
 export const etaUnconfirmed = (a: Pick<Arrival, 'status' | 'predictionExpiresAt'>, now: number): boolean =>
   a.status === 'unconfirmed' || (a.predictionExpiresAt !== undefined && now >= a.predictionExpiresAt);
 export const unconfirmedEtaText = (lang: Lang): string => tr(lang, '到站時間未確認', 'Arrival time unconfirmed');
 
+/** What a label is made from: an arrival, or the route sheet's trimmed row (core/route-arrivals RouteArrival). */
+export type EtaInput = Pick<
+  Arrival,
+  'status' | 'etaSeconds' | 'sourceUpdatedAt' | 'predictionExpiresAt' | 'tier' | 'scheduledAt' | 'headway' | 'fallback'
+>;
 export function etaLabel(
-  a: Arrival,
+  a: EtaInput,
   sourceUpdatedAtArg: number | null,
   now: number,
   lang: Lang = DEFAULT_LANG,
   clock?: DeviceClockEstimate | null,
 ): EtaLabel {
-  if (etaUnconfirmed(a, now)) return { kind: 'status', text: unconfirmedEtaText(lang), sortKey: 5e8 };
+  const e = baseLabel(a, sourceUpdatedAtArg, now, lang, clock);
+  if (a.fallback !== 'loading') return e;
+  // An intercity direction still on its first download: its timetable time stands in, with a spinner for a mark; with none, "loading".
+  return e.kind === 'now' || e.kind === 'minutes'
+    ? { ...e, pending: true }
+    : { kind: 'status', text: tr(lang, '載入中', 'Loading'), sortKey: 5e8, tier: e.tier, pending: true };
+}
+function baseLabel(
+  a: EtaInput,
+  sourceUpdatedAtArg: number | null,
+  now: number,
+  lang: Lang = DEFAULT_LANG,
+  clock?: DeviceClockEstimate | null,
+): EtaLabel {
+  const tier = tierOf(a);
+  if (tier === 'scheduled' && a.status === 'eta') {
+    const s = scheduledLabel(a, now, lang);
+    if (s) return s;
+  }
+  if (etaUnconfirmed(a, now)) return { kind: 'status', text: unconfirmedEtaText(lang), sortKey: 5e8, tier };
   const sourceUpdatedAt = a.sourceUpdatedAt !== undefined ? a.sourceUpdatedAt : sourceUpdatedAtArg;
   const f = freshness(sourceUpdatedAt, now, clock);
-  if (f === 'stale' || f === 'unknown')
+  // A timetable status (service over, not today) has no feed clock to judge.
+  if (tier !== 'scheduled' && (f === 'stale' || f === 'unknown'))
     return {
       kind: 'stale',
       text: f === 'stale' ? tr(lang, '資料過舊', 'Data too old') : tr(lang, '時間未知', 'Time unknown'),
       sortKey: 1e9,
+      tier,
     };
   const r = remainingSeconds(a, sourceUpdatedAt, now);
   if (
@@ -70,11 +152,8 @@ export function etaLabel(
     sourceUpdatedAt !== null &&
     a.etaSeconds - Math.round((now - sourceUpdatedAt) / 1000) < -OVERDUE_S
   )
-    return { kind: 'status', text: tr(lang, '更新中', 'Updating'), sortKey: 5e8 }; // bus probably gone; wait for the next feed
-  if (r !== null)
-    return r < 60
-      ? { kind: 'now', text: tr(lang, '進站中', 'Arriving'), sortKey: r }
-      : { kind: 'minutes', text: tr(lang, `${Math.floor(r / 60)} 分`, `${Math.floor(r / 60)} min`), sortKey: r };
+    return { kind: 'status', text: tr(lang, '更新中', 'Updating'), sortKey: 5e8, tier }; // bus probably gone; wait for the next feed
+  if (r !== null) return r < 60 ? { kind: 'now', text: tr(lang, '進站中', 'Arriving'), sortKey: r, tier } : minutesLabel(r, tier, lang);
   const t: Record<string, string> = {
     not_departed: tr(lang, '未發車', 'Not departed'),
     skipped: tr(lang, '交管不停靠', 'Skipped (traffic control)'),
@@ -86,5 +165,6 @@ export function etaLabel(
     kind: 'status',
     text: t[a.status] ?? tr(lang, '無資料', 'No data'),
     sortKey: 1e8 + ['not_departed', 'skipped', 'last_bus_gone', 'not_in_service', 'no_data'].indexOf(a.status),
+    tier,
   };
 }

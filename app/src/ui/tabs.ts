@@ -3,15 +3,17 @@
 // exposed with aria-pressed, and the visible/accessible name carries the ETA or source status.
 import type { ArrivalsResult, Place, StaticIndex } from '../core/types';
 import { nextStopLabel, directionPhrase } from '../core/label';
-import { etaLabel } from '../core/status';
+import { etaLabel, tierSuffix, type EtaLabel } from '../core/status';
 import { palOf } from '../core/theme';
 import { type Lang, tr, DEFAULT_LANG } from '../core/i18n';
-import { disp, esc, mins, routeNameFor } from './cards';
+import { disp, esc, routeNameFor, timeHtml } from './cards';
 
 export interface TabBest {
   route: string;
   eta: string;
   sortKey: number;
+  /** The soonest row's label (its time and tier mark). */
+  label: EtaLabel;
 }
 
 export function tabBest(place: Place, locationId: string, result: ArrivalsResult | null, now: number, lang: Lang): TabBest | null {
@@ -23,8 +25,9 @@ export function tabBest(place: Place, locationId: string, result: ArrivalsResult
   if (!best) return null;
   return {
     route: disp(routeNameFor(best.a, lang)),
-    eta: best.e.kind === 'now' ? tr(lang, '進站中', 'Arriving') : tr(lang, `${mins(best.e.sortKey)} 分`, `${mins(best.e.sortKey)} min`),
+    eta: `${best.e.text}${tierSuffix(best.e.tier, lang, best.e.pending)}`,
     sortKey: best.e.sortKey,
+    label: best.e,
   };
 }
 
@@ -54,9 +57,7 @@ export function renderTabsHtml(
         { direction } = tabLabel(l.id, index, lang),
         best = tabBest(place, l.id, result, now, lang);
       const time = best
-        ? best.sortKey < 60
-          ? `<span class="t dueNow" aria-hidden="true">${tr(lang, '進站', 'Due')}</span>`
-          : `<span class="t" aria-hidden="true">${mins(best.sortKey)}<small>${tr(lang, '分', 'min')}</small></span>`
+        ? `<span class="t${best.label.kind === 'now' ? ' dueNow' : ''}" aria-hidden="true">${timeHtml(best.label, lang)}</span>`
         : '<span class="t" aria-hidden="true">–</span>';
       const name = tabAccessibleName(direction, best, i + 1, total, lang);
       return `<button type="button" class="tab" data-id="${esc(l.id)}" data-focus-key="tab:${esc(l.id)}" aria-pressed="${l.id === selectedId}" style="--t:${pal.c};--t-tint:${pal.tint}"><span class="sr-only">${esc(name)}</span><i aria-hidden="true">${esc(direction)}</i>${time}<span class="r" aria-hidden="true">${best ? esc(best.route) : '&nbsp;'}</span></button>`;

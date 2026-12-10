@@ -444,7 +444,7 @@ describe('route sheet UI state', () => {
         byOccurrence: { 0: { status: 'eta', etaSeconds: 20 }, 1: { status: 'eta', etaSeconds: 240 } },
       },
     );
-    expect(html).toMatch(/class="rd-pin" data-occurrence="1">[\s\S]*?<span class="rd-eta minutes major">4 分<\/span>/);
+    expect(html).toMatch(/class="rd-pin" data-occurrence="1">[\s\S]*?<span class="rd-eta minutes major">4 分<i class="tier tier-high"/);
     expect(html).not.toContain('rd-pin-open');
     expect(html).not.toContain('rd-badge-dir');
   });

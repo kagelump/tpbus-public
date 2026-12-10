@@ -5121,3 +5121,105 @@ html:not([data-reporting='on']) .report-entry {
   background: var(--bg);
   overflow-wrap: anywhere;
 }
+
+/* Tier marks next to a time (ui/icons tierMark; owner decision): green signal arcs for a city ETA feed, grey arcs for a
+   relayed feed that can lag (Keelung eBus), a clock for a timetable time. On a white-on-colour card both arcs are white and the high
+   mark keeps its green dot. */
+:root {
+  --tier-high: #0f9d58;
+  --tier-mid: #6f7873;
+  --tier-sched: #6f7873;
+  --tier-dot-on-color: #8ff0b6;
+}
+.tier {
+  display: inline-block;
+  width: 0.55em;
+  height: 0.55em;
+  margin-left: 2px;
+  vertical-align: top;
+  line-height: 0;
+  font-style: normal;
+}
+.tier .icon {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.tier-high {
+  color: var(--tier-high);
+}
+.tier-mid {
+  color: var(--tier-mid);
+}
+.tier-scheduled {
+  color: var(--tier-sched);
+}
+/* A stand-in time while Keelung eBus's first download is on its way: a turning ring in the timetable's grey. */
+.tier-loading {
+  color: var(--tier-sched);
+}
+.tier-loading .icon {
+  animation: tier-spin 0.9s linear infinite;
+}
+@keyframes tier-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tier-loading .icon {
+    animation: none;
+  }
+}
+.bus.soon .tier {
+  color: #fff;
+}
+.bus.soon .tier-mid {
+  opacity: 0.7;
+}
+.bus.soon .tier-high .tier-dot {
+  fill: var(--tier-dot-on-color);
+}
+.bus .time.clock {
+  font-size: 19px;
+}
+/* On a card the mark sits up in its top-right corner (owner, 2026-12-11), clear of the time. */
+.bus {
+  position: relative;
+}
+/* The tall due text keeps clear of the corner mark. */
+.bus .time.dueNow {
+  padding-right: 4px;
+}
+.bus .time .tier {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 10px;
+  height: 10px;
+  margin: 0;
+}
+.he .tier {
+  width: 11px;
+  height: 11px;
+  align-self: flex-start;
+  margin-top: 2px;
+}
+.rd-eta .tier {
+  width: 10px;
+  height: 10px;
+}
+.rd-eta.major .tier {
+  width: 12px;
+  height: 12px;
+}
+.he i.tier.tier-high {
+  color: var(--tier-high);
+}
+.he i.tier.tier-mid {
+  color: var(--tier-mid);
+}
+.he i.tier.tier-scheduled,
+.he i.tier.tier-loading {
+  color: var(--tier-sched);
+}

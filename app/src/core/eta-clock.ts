@@ -6,6 +6,7 @@
 // What each city does with a clock it cannot vouch for is the ingest policy below, one table: both cities show such a feed with 時間未知
 // and never build history on it (docs/data-failure-scenarios.md, U4), so a bad stamp reads as an honest unknown, not a city failure.
 import type { Arrival, ArrivalsResult, City, Id, StaticIndex } from './types';
+import { isCityRow, isIntercityId } from './intercity';
 
 /** How far a source clock may run ahead of the device before it is unverifiable (latency jitter, a slightly slow device clock). */
 export const SKEW_TOLERANCE_MS = 30_000;
@@ -52,6 +53,7 @@ export function cityOfLocations(index: Pick<StaticIndex, 'visitsByLocation'>, lo
   let city: City | undefined;
   for (const id of locationIds)
     for (const v of index.visitsByLocation[id] ?? []) {
+      if (isIntercityId(v.routeId)) continue; // the intercity layer has its own clocks
       const c = cityOf(v);
       if (city && c !== city) return undefined;
       city = c;
@@ -66,6 +68,9 @@ export function cityOfLocations(index: Pick<StaticIndex, 'visitsByLocation'>, lo
  * with no rows must have for its New Taipei clock to be known. A clock that is not a finite number is `null` with the verdict `missing`.
  */
 export function feedClocksOf(r: ArrivalsResult, arrivals: readonly Arrival[] = r.arrivals, city?: City): FeedClock[] {
+  // Intercity rows carry their own clock and tier (core/intercity-arrivals): the city clocks are the city rows'.
+  arrivals = arrivals.filter(isCityRow);
+  r = r.arrivals.some(a => !isCityRow(a)) ? { ...r, arrivals: r.arrivals.filter(isCityRow) } : r;
   const clock = (city: City, c: number | null | undefined): FeedClock => {
     const sourceUpdatedAt = c !== null && c !== undefined && Number.isFinite(c) ? c : null;
     return { city, sourceUpdatedAt, receivedAt: r.fetchedAt, verdict: judgeFeedClock(sourceUpdatedAt, r.fetchedAt) };

@@ -211,6 +211,45 @@ describe('ReplayFeeds', () => {
   });
 });
 
+describe('Keelung eBus in a session', () => {
+  const kl = (t: number, path: number, data: unknown) => ({
+    t,
+    city: 'kl' as const,
+    feed: 'eta' as const,
+    receivedAt: START + t,
+    body: { path, data },
+  });
+
+  it('keeps Keelung eBus downloads apart from the city feeds, and rejects one without its path', () => {
+    const parsed = parseSession(session({ feeds: [entry(0, 'eta', { v: 1 }), kl(1000, 7, { time: 1 })] }));
+    expect(parsed.feeds.map(e => e.city)).toEqual(['tpe', 'kl']);
+    const replay = new ReplayFeeds(parsed, new VirtualClock(START));
+    expect(replay.cities()).toEqual(['tpe']);
+    expect(replay.hasIntercity()).toBe(true);
+    expect(() => parseSession(session({ feeds: [{ ...kl(0, 7, {}), body: { data: {} } }] }))).toThrow('feeds[0]');
+    expect(() => parseSession(session({ feeds: [{ ...kl(0, 7, {}), feed: 'gps' }] }))).toThrow('feeds[0]');
+  });
+
+  it("answers a direction with its latest download at the clock, and records the live feed's downloads", async () => {
+    const clock = new VirtualClock(START);
+    const replay = new ReplayFeeds(
+      parseSession(session({ feeds: [kl(0, 7, { v: 1 }), kl(30_000, 7, { v: 2 }), kl(0, 8, { w: 1 })] })),
+      clock,
+    );
+    expect(await replay.intercity(7)).toEqual({ body: { v: 1 }, receivedAt: START });
+    clock.advance(30_000);
+    expect(await replay.intercity(7)).toEqual({ body: { v: 2 }, receivedAt: START + 30_000 });
+    expect((await replay.intercity(8)).body).toEqual({ w: 1 });
+    await expect(replay.intercity(9)).rejects.toThrow('no Keelung eBus path 9');
+    const rec = new SessionRecorder(clock);
+    clock.advance(5000);
+    rec.recordIntercity(7, '{"time":1}', clock.now());
+    expect(parseSession(rec.session()).feeds).toEqual([
+      { t: 5000, city: 'kl', feed: 'eta', receivedAt: START + 35_000, body: { path: 7, data: '{"time":1}' } },
+    ]);
+  });
+});
+
 describe('a data core on a recorded session', () => {
   beforeEach(() => vi.stubGlobal('location', { href: 'http://app.test/' }));
   afterEach(() => {

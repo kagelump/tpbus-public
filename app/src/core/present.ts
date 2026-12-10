@@ -13,6 +13,7 @@ import { type Lang, tr, DEFAULT_LANG } from './i18n';
 import { activeDeparture, type DepartedEntry, type DepartureLog } from './departures';
 import { failedFetchAgeText } from './refresh';
 import { feedClocksOf } from './eta-clock';
+import { isCityRow } from './intercity';
 import type { DeviceClockEstimate } from './device-clock';
 import { deviceClockAheadText } from './source';
 
@@ -136,7 +137,7 @@ export function presentLocation(input: {
     const cityOf = (a: Arrival): City => (a.routeId.startsWith('ntpc:') ? 'ntpc' : 'tpe');
     for (const city of ['tpe', 'ntpc'] as const) {
       // An empty side is its one city's (Taipei's when none is known): a failed download there is named too.
-      const onSide = rows.length ? rows.some(x => cityOf(x.arrival) === city) : (input.city ?? 'tpe') === city;
+      const onSide = rows.length ? rows.some(x => isCityRow(x.arrival) && cityOf(x.arrival) === city) : (input.city ?? 'tpe') === city;
       if (!failed.has(city) || !onSide) continue;
       const kept = city === 'tpe' ? r.sourceUpdatedAt !== null : r.ntpcSourceUpdatedAt !== undefined && r.ntpcSourceUpdatedAt !== null;
       const [zh, en] = city === 'tpe' ? ['臺北市', 'Taipei'] : ['新北市', 'New Taipei'];
@@ -147,10 +148,25 @@ export function presentLocation(input: {
           : tr(lang, `${zh}到站資料暫時無法取得`, `${en} arrival times are unavailable right now`),
       });
     }
+    // An intercity direction whose live feed failed, froze or is out of reach shows the timetable: the notice says so.
+    const fallbacks = new Set(rows.map(x => x.arrival.fallback));
+    if (fallbacks.has('failed') || fallbacks.has('stale'))
+      notices.push({
+        kind: 'stale',
+        text: tr(lang, '基隆客運即時資料暫停更新，顯示時刻表', 'Keelung eBus live times are not updating; showing the timetable'),
+      });
+    else if (fallbacks.has('unavailable'))
+      notices.push({
+        kind: 'unknown',
+        text: tr(lang, '此版本無基隆客運即時資料，顯示時刻表', 'No Keelung eBus live times in this version; showing the timetable'),
+      });
     const clockOf = (a: Arrival) => (a.sourceUpdatedAt !== undefined ? a.sourceUpdatedAt : r.sourceUpdatedAt);
     const missing = (c: number | null) => c === null || !Number.isFinite(c);
     // A failed city's clock-less rows are explained by the notice above, not by a clock notice.
-    const judged = rows.filter(({ arrival }) => !(failed.has(cityOf(arrival)) && missing(clockOf(arrival))));
+    // A timetable row has no feed clock to judge; an intercity live row carries its own (core/intercity-arrivals).
+    const judged = rows.filter(
+      ({ arrival }) => arrival.tier !== 'scheduled' && !(isCityRow(arrival) && failed.has(cityOf(arrival)) && missing(clockOf(arrival))),
+    );
     const emptyClock = rows.length ? null : locationClock(rows, r, input.city),
       emptyFailed = !rows.length && failed.has(input.city ?? 'tpe') && missing(emptyClock);
     const clocks = rows.length ? judged.map(({ arrival }) => clockOf(arrival)) : emptyFailed ? [] : [emptyClock];

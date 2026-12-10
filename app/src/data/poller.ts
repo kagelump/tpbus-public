@@ -19,7 +19,7 @@ export function clocksUnchanged(prev: (number | null)[] | null, cur: (number | n
 }
 /**
  * When to fetch next: ~65 s after the source clock (the feeds publish a new clock every 30 s or faster, so polling ~65 s after it keeps one request about a minute; 65 s is a data and quota choice), never sooner than 20 s; retry sooner if no clock
- * moved, and almost at once if the result was built before one of its feeds had arrived (`sourcePending`). At a stop served by both cities either feed moving is a change, and the schedule follows Taipei's clock when it moved (the cadence
+ * moved, and almost at once if the result was built before one of its feeds had arrived (`sourcePending`, `intercityPending`). At a stop served by both cities either feed moving is a change, and the schedule follows Taipei's clock when it moved (the cadence
  * these stops always had), New Taipei's when only it moved, so a clock that stands still (a New Taipei snapshot whose estimates did not
  * change, a stalled feed) never pulls polling onto the 20 s floor.
  */
@@ -32,7 +32,7 @@ export function nextDelay(
 ): number {
   const clocks = feedClocks(res, city) ?? [],
     known = clocks.filter((c): c is number => c !== null);
-  if (res?.sourcePending) return PENDING_RETRY_MS + jitter * 500;
+  if (res?.sourcePending || res?.intercityPending) return PENDING_RETRY_MS + jitter * 500;
   if (!known.length) return 30_000;
   if (clocksUnchanged(prevClocks, clocks)) return UNCHANGED_RETRY_MS + jitter * 5_000;
   const sameShape = !!prevClocks && prevClocks.length === clocks.length,
@@ -71,6 +71,8 @@ export class Poller {
   private t: Cancel | undefined;
   private prev: number | null = null;
   private prevClocks: (number | null)[] | null = null;
+  /** The last result was built while an intercity direction was still downloading: the next one is its completion, not a repeat. */
+  private prevIntercityPending = false;
   private active = false;
   private fail = 0;
   private gen = 0;
@@ -126,6 +128,7 @@ export class Poller {
     this.gen++;
     this.prev = null;
     this.prevClocks = null;
+    this.prevIntercityPending = false;
     this.fail = 0;
     this.backoffUntil = null;
     this.pendingStart = false;
@@ -140,6 +143,7 @@ export class Poller {
   resetSourceClock() {
     this.prev = null;
     this.prevClocks = null;
+    this.prevIntercityPending = false;
   }
   stop() {
     this.active = false;
@@ -254,12 +258,16 @@ export class Poller {
     }
     this.fail = 0;
     this.backoffUntil = null;
+    // A result after one built while an intercity direction was still downloading brings that direction: it is not "unchanged", and its
+    // cadence follows the city clocks afresh rather than the quick follow-up's.
+    const afterPending = this.prevIntercityPending;
     const previous = this.prev,
-      previousClocks = this.prevClocks,
+      previousClocks = afterPending ? null : this.prevClocks,
       clocks = feedClocks(r, this.city);
     const unchanged = clocksUnchanged(previousClocks, clocks);
     this.prev = r.sourceUpdatedAt;
     this.prevClocks = clocks;
+    this.prevIntercityPending = !!r.intercityPending;
     const meta: PollResultMeta = { previousSourceUpdatedAt: previous, unchanged };
     this.emit({ phase: 'result', result: r, unchanged, manual });
     if (!this.active || g !== this.gen) {

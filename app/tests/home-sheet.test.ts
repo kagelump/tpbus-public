@@ -80,7 +80,7 @@ describe('zero-state sheet times', () => {
     ]);
     const e = homeEtas('L1', r, t0 + 1000, 'zh-Hant')!;
     expect(e.map(x => x.route)).toEqual(['294', '902', '52']);
-    expect(e[0]).toEqual({ route: '294', minutes: null, text: '進站中' });
+    expect(e[0]).toMatchObject({ route: '294', minutes: null, text: '進站中', label: { kind: 'now', tier: 'high' } });
     expect(e[1]!.minutes).toBe(3);
   });
 

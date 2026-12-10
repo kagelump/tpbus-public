@@ -8,6 +8,7 @@
 // to device time once, at receipt), so polling never resets the timer.
 import type { Arrival, ArrivalStatus, ArrivalsResult, Direction, Id } from './types';
 import { etaUnconfirmed, freshness, remainingSeconds } from './status';
+import { isCityRow } from './intercity';
 
 export const DEPARTED_WINDOW_MS = 60_000;
 export const DEPARTURE_MAX_GAP_S = 120;
@@ -91,6 +92,7 @@ export function observeDepartures(log: DepartureLog, result: ArrivalsResult, now
   // A reused download carries no new evidence.
   if (!result.fromReuse) {
     for (const a of result.arrivals) {
+      if (!isCityRow(a)) continue; // a departure is inferred from a city feed's estimates only
       const N = observe(a, result),
         P = last.get(a.key);
       // Only a strictly newer feed clock advances the chain; an unchanged or out-of-order one changes nothing.
