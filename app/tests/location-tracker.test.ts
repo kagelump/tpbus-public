@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocationTracker, type LocationProvider, type PermissionState } from '../src/data/location-tracker';
-import { LocateError, type LocationFix } from '../src/data/location';
+import { InvalidFixError, LocateError, type LocationFix } from '../src/data/location';
 import { acceptFix, LAST_FIX_KEY, LAST_FIX_MAX_AGE_MS, readLastFix, serializeLastFix, type Fix } from '../src/core/fix-policy';
 
 const T = Date.UTC(2026, 10, 25, 8);
@@ -173,6 +173,50 @@ describe('location tracker', () => {
     await flush();
     expect(dev.state.onces).toHaveLength(1);
     await tick(10_000);
+    await settled;
+  });
+  it('◎ whose one-shot answers with invalid coordinates rejects at once as invalid, not after a timeout (#423)', async () => {
+    const { dev, tracker, seen } = make('prompt');
+    await tracker.start();
+    const located = tracker.request({ maxAgeMs: 15_000, maxAccuracyM: 100, timeoutMs: 10_000, prompt: true });
+    const settled = expect(located).rejects.toMatchObject({ name: 'InvalidFixError', invalid: true, code: 2 });
+    await flush();
+    dev.state.perm = 'granted';
+    dev.state.onces[0]!.resolve({ lat: Number.NaN, lon: HERE.lon, accuracy: 10, takenAt: now });
+    await flush();
+    await settled; // no timer advanced
+    expect(seen).toEqual([]); // the invalid fix is never shown
+    expect(tracker.latest).toBeNull();
+  });
+  it('◎ with permission granted and no watch yet: an invalid one-shot rejects at once instead of after the 12 s timer', async () => {
+    const { dev, tracker } = make('granted');
+    const located = tracker.request({ maxAgeMs: 15_000, maxAccuracyM: 100, timeoutMs: 12_000, prompt: true });
+    const settled = expect(located).rejects.toBeInstanceOf(InvalidFixError);
+    await flush();
+    dev.state.onces[0]!.resolve({ lat: 91, lon: HERE.lon, accuracy: 10, takenAt: now });
+    await flush();
+    await settled;
+  });
+  it('an invalid one-shot alongside a quiet watch answers with the fallback fix when there is one, else invalid', async () => {
+    const { dev, tracker } = make('granted');
+    await tracker.start();
+    dev.push(fix(300, now));
+    await tick(30_000);
+    const withFallback = tracker.request({
+      maxAgeMs: 15_000,
+      maxAccuracyM: 100,
+      timeoutMs: 10_000,
+      fallbackMaxAgeMs: 60_000,
+      prompt: true,
+    });
+    await flush();
+    dev.state.onces.at(-1)!.resolve({ lat: HERE.lat, lon: Number.POSITIVE_INFINITY, accuracy: 10, takenAt: now });
+    await expect(withFallback).resolves.toMatchObject({ accuracy: 300 });
+    const strict = tracker.request({ maxAgeMs: 15_000, maxAccuracyM: 100, timeoutMs: 10_000, prompt: true });
+    const settled = expect(strict).rejects.toBeInstanceOf(InvalidFixError);
+    await flush();
+    dev.state.onces.at(-1)!.resolve({ lat: Number.NaN, lon: Number.NaN, accuracy: 10, takenAt: now });
+    await flush();
     await settled;
   });
   it('denied at launch: no fix, no watch, and the saved fix is deleted', async () => {

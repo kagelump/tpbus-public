@@ -152,3 +152,6 @@ export function nearbyHint(view: HintView, lang: Lang = DEFAULT_LANG): Hint {
 
 export const geolocationFailure = (code: unknown): NearbyFailure =>
   code === 1 ? 'denied' : code === 2 ? 'unavailable' : code === 3 ? 'timeout' : 'unavailable';
+/** A rejected location request as a failure: an answer with invalid coordinates (data/location's InvalidFixError) is 'invalid'. */
+export const locateFailure = (e: unknown): NearbyFailure =>
+  (e as { invalid?: unknown })?.invalid === true ? 'invalid' : geolocationFailure((e as { code?: unknown })?.code);

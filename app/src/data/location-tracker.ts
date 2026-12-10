@@ -7,7 +7,16 @@
 // The watch stops while the app is in the background; on return, permission is checked again, so a revoked permission clears the
 // saved fix and the dot. Coordinates are never logged or sent anywhere; only states, ages, accuracies and durations are logged.
 import { acceptFix, fixMeets, LAST_FIX_KEY, readLastFix, serializeLastFix, type FixSource, type TrackedFix } from '../core/fix-policy';
-import { LocateError, locateOnce, locationPermission, locationSupported, watchLocation, type LocationFix } from './location';
+import { isValidCoordinate } from '../core/nearby';
+import {
+  InvalidFixError,
+  LocateError,
+  locateOnce,
+  locationPermission,
+  locationSupported,
+  watchLocation,
+  type LocationFix,
+} from './location';
 
 export type PermissionState = 'granted' | 'denied' | 'prompt' | 'unknown';
 export interface LocationProvider {
@@ -111,23 +120,37 @@ export class LocationTracker {
     if (fixMeets(this.latest, this.now(), req.maxAgeMs, req.maxAccuracyM)) return Promise.resolve(this.latest!);
     return new Promise<TrackedFix>((resolve, reject) => {
       const w = { req, resolve };
-      const timer = setTimeout(() => {
+      /** Give up waiting: the latest fix up to `fallbackMaxAgeMs` old answers, else `err`. */
+      const settle = (err: LocateError) => {
+        clearTimeout(timer);
         this.waiters.delete(w);
         const fb = req.fallbackMaxAgeMs;
         if (fb !== undefined && fixMeets(this.latest, this.now(), fb, Infinity)) resolve(this.latest!);
-        else reject(new LocateError(3, 'no location fix in time'));
-      }, req.timeoutMs);
+        else reject(err);
+      };
+      const timer = setTimeout(() => settle(new LocateError(3, 'no location fix in time')), req.timeoutMs);
       w.resolve = f => {
         clearTimeout(timer);
         this.waiters.delete(w);
         resolve(f);
       };
       this.waiters.add(w);
+      /** This request's own one-shot answered with coordinates that are not a place (NaN, out of range): the device has nothing
+       *  usable, so say so now instead of waiting out the timer (or, while the OS prompt held the clock, the caller's watchdog). */
+      const invalid = (f: LocationFix) => {
+        if (isValidCoordinate(f.lat, f.lon) || !this.waiters.has(w)) return false;
+        this.log('location: one-shot fix had invalid coordinates');
+        settle(new InvalidFixError());
+        return true;
+      };
       if (this.stopWatch) {
         // The watch is running but has nothing fresh enough (a still phone may report rarely): ask for one fresh fix alongside it;
         // permission is granted, so this never prompts. Whichever qualifying fix comes first answers.
         this.provider.once({ timeoutMs: req.timeoutMs, quick: false }).then(
-          f => this.offer(f, 'once'),
+          f => {
+            this.offer(f, 'once');
+            invalid(f);
+          },
           () => {}, // the watch, or the timeout's fallback, still answers
         );
         return;
@@ -156,6 +179,7 @@ export class LocationTracker {
             this.denied = false;
             this.offer(f, 'once');
             this.follow();
+            if (invalid(f)) return;
             if (this.waiters.has(w)) {
               // The fix did not meet the request's bar, but it is the best the device has right now.
               const l = this.latest;
