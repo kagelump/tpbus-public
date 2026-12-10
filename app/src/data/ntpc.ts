@@ -135,20 +135,26 @@ const compatible = (a: string, b: string): boolean => {
   return d <= 1 || d === 7;
 };
 export const DUPLICATE_RADIUS_M = 20;
-/** Travel headings this far apart are the same way along the road (a bend or a turn at the stop); farther than OPPOSED_DEG apart, opposite kerbs. */
-const SAME_WAY_DEG = 90,
+/** A leg within SAME_WAY_DEG of the matching leg is the same way; every comparable leg more than OPPOSED_DEG off is the other way. */
+const SAME_WAY_DEG = 45,
   OPPOSED_DEG = 135;
 const degBetween = (a: number, b: number): number => {
   const d = Math.abs(a - b) % 360;
   return d > 180 ? 360 - d : d;
 };
+/** How a bus travels through a stop: the leg in from the stop before and the leg out to the stop after, in degrees (null when unknown). */
+export interface Legs {
+  in: number | null;
+  out: number | null;
+}
 /**
- * Which way the buses travel at each location, one heading per interior visit: from the stop before (at least 15 m away, up to two
- * back) to the stop after, else from one of them. A route's first and last stops are left out: buses turn round there, so they say
- * nothing about the kerb. Locations with no interior visit have no entry.
+ * The legs of each interior visit at each location: in from the stop before, out to the stop after (each the nearest at least 15 m
+ * away, up to two along). The two are kept apart because a bus that turns at the stop comes in one way and leaves another; a single
+ * chord from the stop before to the stop after reads that turn as a third direction. A route's first and last stops are left out: buses
+ * turn round there. Locations with no interior visit have no entry.
  */
-export function travelHeadings(ix: StaticIndex): Map<string, number[]> {
-  const out = new Map<string, number[]>();
+export function travelLegs(ix: StaticIndex): Map<string, Legs[]> {
+  const out = new Map<string, Legs[]>();
   for (const seq of Object.values(ix.sequences)) {
     const at = (j: number) => (j >= 0 && j < seq.length ? ix.locations[seq[j]!.locationId] : undefined);
     for (let i = 1; i < seq.length - 1; i++) {
@@ -158,24 +164,43 @@ export function travelHeadings(ix: StaticIndex): Map<string, number[]> {
       const near = (js: number[]) => js.map(at).find(o => o && distM(me.lat, me.lon, o.lat, o.lon) >= 15);
       const prev = near([i - 1, i - 2]),
         next = near([i + 1, i + 2]);
-      const h = prev && next ? headingDeg(prev, next) : next ? headingDeg(me, next) : prev ? headingDeg(prev, me) : null;
-      if (h !== null) (out.get(id) ?? out.set(id, []).get(id)!).push(h);
+      if (!prev && !next) continue;
+      (out.get(id) ?? out.set(id, []).get(id)!).push({ in: prev ? headingDeg(prev, me) : null, out: next ? headingDeg(me, next) : null });
     }
   }
   return out;
 }
+const pairs = (n: Legs, t: Legs): [number, number][] =>
+  (
+    [
+      [n.in, t.in],
+      [n.out, t.out],
+    ] as const
+  ).filter((p): p is [number, number] => p[0] !== null && p[1] !== null);
 /**
- * How two locations' buses travel relative to each other. `opposed`: some New Taipei visit goes the opposite way to every Taipei one (the
- * other kerb). `agree`: every New Taipei visit goes within 90 deg of a Taipei one. `mixed`: either side already has opposite-way visits
- * (an island, a one-way loop or a source error), so traffic cannot tell. `between`: neither clearly. `unknown`: a side has no heading.
+ * How a New Taipei location's buses travel relative to a Taipei location's, leg in against leg in and leg out against leg out.
+ * A New Taipei visit agrees when a leg is within 45 deg of the same leg of some Taipei visit, and is opposed when, against every Taipei
+ * visit, every comparable leg is more than 135 deg off. `agree`: every visit agrees, or most do and none is opposed. `opposed`: at least
+ * half are opposed (one odd route, such as one turning off at the stop, is not enough). `unclear`: neither. `unknown`: a side has no legs.
  */
-export type HeadingVerdict = 'agree' | 'opposed' | 'mixed' | 'between' | 'unknown';
-export function headingVerdict(nh: number[] | undefined, th: number[] | undefined): HeadingVerdict {
-  if (!nh?.length || !th?.length) return 'unknown';
-  const mixed = (h: number[]) => h.some(x => h.some(y => degBetween(x, y) > OPPOSED_DEG));
-  if (mixed(nh) || mixed(th)) return 'mixed';
-  if (nh.some(x => th.every(y => degBetween(x, y) > OPPOSED_DEG))) return 'opposed';
-  return nh.every(x => th.some(y => degBetween(x, y) <= SAME_WAY_DEG)) ? 'agree' : 'between';
+export type HeadingVerdict = 'agree' | 'opposed' | 'unclear' | 'unknown';
+export function headingVerdict(nv: Legs[] | undefined, tv: Legs[] | undefined): HeadingVerdict {
+  if (!nv?.length || !tv?.length) return 'unknown';
+  let agree = 0,
+    opposed = 0;
+  for (const n of nv) {
+    if (tv.some(t => pairs(n, t).some(([a, b]) => degBetween(a, b) <= SAME_WAY_DEG))) agree++;
+    else if (
+      tv.every(t => {
+        const p = pairs(n, t);
+        return p.length > 0 && p.every(([a, b]) => degBetween(a, b) > OPPOSED_DEG);
+      })
+    )
+      opposed++;
+  }
+  if (opposed && opposed * 2 >= nv.length) return 'opposed';
+  if (agree === nv.length || (agree * 2 > nv.length && !opposed)) return 'agree';
+  return 'unclear';
 }
 /** The number of a namespaced location id (`tpe:L18071` -> `18071`). */
 const locNumber = (id: string): string => id.slice(id.indexOf(':') + 1);
@@ -184,9 +209,10 @@ const locNumber = (id: string): string => id.slice(id.indexOf(':') + 1);
  * tabs for one kerb. A New Taipei location within 20 m of a Taipei one is the same kerb when:
  *  - it is the same place: the same location number (both cities' rows come from one eBus system, so an equal number at the same spot
  *    is one record, even after one city renames it) or the same name; and
- *  - its buses travel the same way as the Taipei location's (`headingVerdict`). Opposite-way traffic never folds, whatever the names
- *    and declared sides say. When traffic cannot tell (no heading, an island or loop stop, or an in-between angle) the old evidence
- *    decides: the same name and a compatible declared side, or, for an equal number, no heading at all.
+ *  - its buses travel the same way as the Taipei location's (`headingVerdict`, leg in against leg in, leg out against leg out).
+ *    Opposite-way traffic never folds, whatever the names and declared sides say. When traffic cannot tell (no legs, or an unclear
+ *    mix such as a New Taipei route using the cross street) the old evidence decides: the same name and a compatible declared side,
+ *    or, for an equal number, no legs at all.
  * A same-number candidate wins over a same-name one, then the nearest. The folded location's visits move onto the Taipei location
  * (stop ids, so ETA joins, are untouched) and its id is recorded in `a.locationAliases`, so a favourite saved under it follows.
  * Mutates both indexes. Returns how many locations were folded.
@@ -198,9 +224,9 @@ export function foldDuplicateLocations(a: StaticIndex, b: StaticIndex): number {
     const k = cell(l.lat, l.lon);
     (grid.get(k) ?? grid.set(k, []).get(k)!).push(l.id);
   }
-  // Headings before anything moves: they read each index's own sequences and locations.
-  const ah = travelHeadings(a),
-    bh = travelHeadings(b);
+  // Legs before anything moves: they read each index's own sequences and locations.
+  const ah = travelLegs(a),
+    bh = travelLegs(b);
   let folded = 0;
   for (const loc of Object.values(b.locations)) {
     let best: { id: string; d: number; sameNo: boolean } | null = null;

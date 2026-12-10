@@ -8,7 +8,7 @@ import {
   foldDuplicateLocations,
   DUPLICATE_RADIUS_M,
   headingVerdict,
-  travelHeadings,
+  travelLegs,
   parseNtpcStatic,
   mergeIndexes,
 } from '../src/data/ntpc';
@@ -535,9 +535,9 @@ describe('folding by place number and travel heading (#306, #287)', () => {
   };
   const folded = (a: StaticIndex, b: StaticIndex, id = 'ntpc:L18071') => mergeIndexes(a, b).locations[id] === undefined;
 
-  it("reads each interior visit's heading from the stops around it, and leaves the terminals out", () => {
-    const h = travelHeadings(tpe());
-    expect(h.get('tpe:L18071')!.map(Math.round)).toEqual([90]);
+  it("reads each interior visit's legs in and out from the stops around it, and leaves the terminals out", () => {
+    const h = travelLegs(tpe());
+    expect(h.get('tpe:L18071')!.map(l => [Math.round(l.in!), Math.round(l.out!)])).toEqual([[90, 90]]);
     expect(h.has('tpe:L1')).toBe(false);
     expect(h.has('tpe:L3')).toBe(false);
   });
@@ -559,7 +559,13 @@ describe('folding by place number and travel heading (#306, #287)', () => {
     expect(folded(tpe(), ntpc({ id: 'ntpc:L5' }, false), 'ntpc:L5')).toBe(false);
   });
   it('falls back to the name and declared side when traffic cannot tell', () => {
-    // A Taipei island stop served both ways: mixed, so the declared sides decide.
+    // Taipei's only visit at the side is a terminal: no legs.
+    const term = index('tpe', [west, { id: 'tpe:L18071', name: '滬尾藝文園區', k: 1, bearing: 'E' }], [['tpe:L1', 'tpe:L18071']]);
+    expect(folded(term, ntpc({ id: 'ntpc:L5' }), 'ntpc:L5')).toBe(true);
+    expect(folded(term, ntpc({ id: 'ntpc:L5', bearing: 'W' }), 'ntpc:L5')).toBe(false);
+    expect(folded(term, ntpc({ name: '淡水藝文中心', bearing: 'W' }))).toBe(true); // equal number with no legs on one side
+  });
+  it('folds onto an island stop served both ways', () => {
     const island = index(
       'tpe',
       [west, { id: 'tpe:L18071', name: '滬尾藝文園區', k: 1, bearing: 'E' }, east],
@@ -568,9 +574,21 @@ describe('folding by place number and travel heading (#306, #287)', () => {
         ['tpe:L3', 'tpe:L18071', 'tpe:L1'],
       ],
     );
-    expect(folded(island, ntpc({ id: 'ntpc:L5' }), 'ntpc:L5')).toBe(true);
-    expect(folded(island, ntpc({ id: 'ntpc:L5', bearing: 'W' }), 'ntpc:L5')).toBe(false);
-    expect(folded(island, ntpc({ name: '淡水藝文中心', bearing: 'W' }))).toBe(false); // equal number, but no name and no agreeing traffic
+    expect(folded(island, ntpc({ bearing: 'W' }))).toBe(true);
+  });
+  it('does not split a side because one route turns off at the stop', () => {
+    // New Taipei: two routes run east like Taipei's; a third comes in the other way and turns north at the stop.
+    const north = { id: 'ntpc:L4', name: '北站', k: 1, dLat: 0.001 };
+    const b = index(
+      'ntpc',
+      [nw, { id: 'ntpc:L18071', name: '滬尾藝文園區', k: 1 }, ne, north],
+      [
+        ['ntpc:L1', 'ntpc:L18071', 'ntpc:L3'],
+        ['ntpc:L1', 'ntpc:L18071', 'ntpc:L3'],
+        ['ntpc:L3', 'ntpc:L18071', 'ntpc:L4'],
+      ],
+    );
+    expect(folded(tpe(), b)).toBe(true);
   });
   it('prefers the side with the equal number over a nearer one with the same name', () => {
     const a = index(
@@ -583,15 +601,18 @@ describe('folding by place number and travel heading (#306, #287)', () => {
     );
     expect(mergeIndexes(a, ntpc()).locationAliases?.['ntpc:L18071']).toBe('tpe:L18071');
   });
-  it('classifies headings', () => {
-    expect(headingVerdict([90], [80])).toBe('agree');
-    expect(headingVerdict([90], [270])).toBe('opposed');
-    expect(headingVerdict([90], [190])).toBe('between');
-    expect(headingVerdict([90, 270], [90])).toBe('mixed');
-    expect(headingVerdict([90], [90, 270])).toBe('mixed');
-    expect(headingVerdict([], [90])).toBe('unknown');
-    expect(headingVerdict(undefined, [90])).toBe('unknown');
-    expect(headingVerdict([350], [10])).toBe('agree'); // across north
+  it('compares leg in with leg in and leg out with leg out', () => {
+    const L = (i: number | null, o: number | null) => ({ in: i, out: o });
+    expect(headingVerdict([L(90, 90)], [L(80, 100)])).toBe('agree');
+    expect(headingVerdict([L(90, 0)], [L(90, 90)])).toBe('agree'); // turns at the stop: the way in matches
+    expect(headingVerdict([L(270, 270)], [L(90, 90)])).toBe('opposed');
+    expect(headingVerdict([L(90, 90), L(270, 270)], [L(90, 90)])).toBe('opposed'); // half the visits go the other way
+    expect(headingVerdict([L(90, 90), L(90, 90), L(270, 270)], [L(90, 90)])).toBe('unclear'); // an opposed visit blocks a majority
+    expect(headingVerdict([L(0, 0)], [L(90, 90)])).toBe('unclear'); // the cross street
+    expect(headingVerdict([L(null, 90)], [L(90, null)])).toBe('unclear'); // no comparable leg
+    expect(headingVerdict([], [L(90, 90)])).toBe('unknown');
+    expect(headingVerdict(undefined, [L(90, 90)])).toBe('unknown');
+    expect(headingVerdict([L(350, 350)], [L(10, 10)])).toBe('agree'); // across north
   });
   it('keeps a favourite saved under a New Taipei side that now folds into the Taipei one', () => {
     // Before: the renamed side did not fold, so the user saved its New Taipei id.
