@@ -197,6 +197,11 @@ export interface ArrivalsResult {
    * download (with its own, older source clock) or, with none, read as unavailable. Absent when every applicable city updated.
    */
   failedSources?: City[];
+  /**
+   * ETA rows in this result's feeds, both cities, whose `routeId|stopId` is no visit in the index (any status, live or not). Diagnostic only:
+   * such a row names a stop the city's own stop list lacks, and carries no position, name or sequence to place it by, so it is not shown
+   * (kagelump/tpbus#288). Absent for a route-scoped result.
+   */
   unmatchedEtaRows?: number;
 }
 
