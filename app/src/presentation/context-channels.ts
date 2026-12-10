@@ -266,6 +266,29 @@ export interface RouteMapRenderInput extends Omit<RouteMapInput, 'direction'> {
 }
 
 /**
+ * What a route write means for taps and camera commands (renderer contract, "contextEpoch"): which route and direction, which visits,
+ * and the visits the app singles out (your stop, the selected one, the ride's destination). Two writes with the same key are the same
+ * interaction context, so the second must not advance the context epoch: a native renderer ends its camera command on every advance (and
+ * drops a tap begun before it), so a redraw that changes nothing a tap or a command means would cut the camera short. What only changes
+ * the look leaves the key as it is: the road shape arriving, the locations' table, a branch hint. `null`: no route.
+ */
+export function routeContextKey(input: RouteMapRenderInput | null): string {
+  if (!input) return '';
+  const visits = (s: RouteMapInput['sequence']) => (s ?? []).map(v => [v.stopId, v.locationId]);
+  const loop = input.loop;
+  return JSON.stringify([
+    input.roadPatternKey ?? null,
+    input.direction,
+    visits(input.sequence),
+    input.contextOccurrence ?? null,
+    input.contextStopId ?? null,
+    input.selectedOccurrence ?? null,
+    input.rideDestinationOccurrence ?? null,
+    loop ? [loop.direction, loop.count, loop.roadPatternKey ?? null, visits(loop.sequence)] : null,
+  ]);
+}
+
+/**
  * The route's lines (road and approximate) and its stops, from core/route-map's features. Beside what the renderer gets, the facts the
  * web map draws from that the wire does not carry (step 3.4h: backends/gl-js/route-draw.ts): which stops are terminals and a circular route's
  * shared end, and which stretches may mix branches.

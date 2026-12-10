@@ -11,6 +11,7 @@ import { GlJsRenderer } from '../src/renderers/gl-js-renderer';
 import { toAxes } from '../src/renderer-host/camera-driver';
 import { createMockGlDriver } from './support/mock-gl-driver';
 import { HANDLE_PX } from '../src/core/scene';
+import { routeLoopInput } from './fixtures/route-loop-input';
 
 const start = { center: [121.55, 25.03] as [number, number], zoom: 15, pitch: 0, bearing: 0 };
 
@@ -109,6 +110,40 @@ describe.each(HOST_KINDS)('RendererMapHost (%s)', kind => {
       spy.mockClear();
       host.updateScene({ laneFocus: { loc: card, ci: 3 } });
       expect(spy).not.toHaveBeenCalled();
+      await host.dispose();
+    });
+  });
+
+  describe('the route and the context epoch (#136, #621)', () => {
+    it('advances the epoch only when what a tap or a camera command means changed, not on a redraw of the same route', async () => {
+      const host = makeHost();
+      await host.init('map', [], start);
+      const presenter = (host as unknown as { presenter: { currentScene: { contextEpoch: number } } }).presenter;
+      const epoch = () => presenter.currentScene.contextEpoch;
+      const e0 = epoch();
+      // "No route" written again over no route (the map frame does it on every show): the same context.
+      host.setRoute(null);
+      host.setRoute(null);
+      expect(epoch()).toBe(e0);
+      // A route drawn: a new context.
+      const route = (selected?: number) => ({ ...routeLoopInput({ selected }), roadPatternKey: '22:0' });
+      host.setRoute(route());
+      const e1 = epoch();
+      expect(e1).toBe(e0 + 1);
+      // The same route redrawn, as a new object and with a branch hint: the same context, so a running route fit is not cut short on a
+      // native renderer.
+      host.setRoute(route());
+      host.setRoute({ ...route(), sequenceMayMixBranches: true });
+      expect(epoch()).toBe(e1);
+      // A stop selected: the selection is part of the interaction context, as the contract lists it.
+      host.setRoute(route(1));
+      const e2 = epoch();
+      expect(e2).toBe(e1 + 1);
+      // The route closed: a new context; closed again: none.
+      host.setRoute(null);
+      expect(epoch()).toBe(e2 + 1);
+      host.setRoute(null);
+      expect(epoch()).toBe(e2 + 1);
       await host.dispose();
     });
   });
