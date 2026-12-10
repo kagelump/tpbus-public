@@ -724,6 +724,13 @@ body.riding.ride-search #q-back {
 #sheet.is-peek .dest {
   display: none;
 }
+/* Peeked, a repeated visit keeps its hint (in place of the destination): the two cards are otherwise alike. */
+#sheet.is-peek .dest.has-visit {
+  display: flex;
+}
+#sheet.is-peek .dest.has-visit .to {
+  display: none;
+}
 #sheet.is-peek .bus .route {
   font-size: 15px;
 }
@@ -843,6 +850,27 @@ body.riding.ride-search #q-back {
   font-size: 11px;
   color: var(--sub);
   margin-top: 1px;
+}
+/* A repeated visit's hint (ui/cards destLine) shares the destination line; the destination gives way first. */
+.bus .dest.has-visit {
+  display: flex;
+  gap: 0.3em;
+  min-width: 0;
+}
+.bus .dest.has-visit > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.bus .dest.has-visit .to {
+  flex: 0 1000 auto;
+  min-width: 2.6em; /* at least 往 X… / to …, never a sliver */
+}
+.bus .dest.has-visit .visit {
+  flex: 0 1 auto;
+}
+.bus .dest.has-visit .to::after {
+  content: ' ·';
 }
 .bus .time {
   font-size: 24px;
