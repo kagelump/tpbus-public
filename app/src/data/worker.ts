@@ -6,7 +6,7 @@ import { enablePerf } from '../perf';
 import { liveClock, liveScheduler } from '../platform/clock';
 import { liveKv } from '../platform/kv';
 import { liveLog } from '../platform/log';
-import { DataCore } from './data-core';
+import { DataCore, downloadIntercity } from './data-core';
 import { PACKS_BASE } from '../config';
 import { publishedPacks } from './pack-publisher';
 import { serveDataCore, type DataRequest } from './worker-protocol';
@@ -19,6 +19,7 @@ const core = new DataCore({
   log: liveLog,
   publisher: PACKS_BASE ? publishedPacks(PACKS_BASE) : null,
   appVersion: __APP_VERSION__,
+  intercity: downloadIntercity,
 });
 const serve = serveDataCore(core, m => scope.postMessage(m), liveClock);
 scope.onmessage = (ev: MessageEvent<DataRequest>) => {

@@ -1,0 +1,134 @@
+// Intercity arrivals at a set of boarding locations: the live Keelung eBus row where it is usable (tier `mid`), else the timetable,
+// labelled (tier `scheduled`), with the reason it is shown. One row per route direction and stop, as for the city feeds. The rules:
+// - a countdown on a fresh or aging direction is the time;
+// - "not departed" with a scheduled time ("14:50") is that scheduled time; without one, the timetable's next trip (else 未發車);
+// - service over / not today are statuses from the live feed;
+// - a stale, failed or missing direction shows the timetable, and says why (`fallback`).
+// Pure.
+import type { Arrival, ArrivalScope, ArrivalStatus, Direction, Id, RouteVisit, ScheduleFallback, StaticIndex } from './types';
+import { isIntercityId, patternKey } from './intercity';
+import { clockTimeNear, scheduledAt } from './intercity-schedule';
+import { freshness } from './status';
+
+/** Which sources a direction may use: both (`auto`), only the live feed, or only the timetable. A dev build can force one. */
+export type IntercityMode = 'auto' | 'live' | 'schedule';
+
+/** A live row mapped onto a pattern's stop, with the clock of its direction. */
+export interface IntercityLiveRow {
+  code: number | null;
+  info: string;
+  plate: string | null;
+  /** The direction's change clock (data/kl-eta KlSnapshot.clock). */
+  clock: number | null;
+}
+/** The live state of one pattern: its rows by sequence index (several paths can serve one pattern), or why there are none. */
+export type IntercityLive =
+  | { state: 'ok'; rows: (IntercityLiveRow | undefined)[][] }
+  /** The last download failed and nothing usable is held. */
+  | { state: 'failed' }
+  /** This platform cannot reach the live feed (a web build). */
+  | { state: 'unavailable' }
+  /** The pattern has no live feed (timetable only). */
+  | { state: 'none' };
+
+/** The visits at these locations (or down the scoped pattern) that are intercity, with the next visit for the "next stop" line. */
+function intercityVisits(idx: StaticIndex, locationIds: readonly Id[], scope?: ArrivalScope) {
+  const out: { v: RouteVisit; lid: Id; next: RouteVisit | undefined }[] = [];
+  const ids = new Set(locationIds);
+  if (scope) {
+    if (!isIntercityId(scope.routeId)) return out;
+    const seq = idx.sequences[patternKey(scope.routeId, scope.direction)] ?? [];
+    seq.forEach((v, i) => ids.has(v.locationId) && out.push({ v, lid: v.locationId, next: seq[i + 1] }));
+    return out;
+  }
+  for (const lid of locationIds)
+    for (const v of idx.visitsByLocation[lid] ?? []) {
+      if (!isIntercityId(v.routeId)) continue;
+      const seq = idx.sequences[patternKey(v.routeId, v.direction)] ?? [];
+      out.push({ v, lid, next: seq[seq.findIndex(x => x.stopId === v.stopId) + 1] });
+    }
+  return out;
+}
+
+/** The best live row at one stop among the paths serving it: the soonest countdown, else a scheduled time, else a status. */
+function bestRow(rows: (IntercityLiveRow | undefined)[]): IntercityLiveRow | undefined {
+  const present = rows.filter((r): r is IntercityLiveRow => !!r);
+  const counting = present.filter(r => r.code !== null && r.code >= 0).sort((a, b) => a.code! - b.code!);
+  if (counting.length) return counting[0];
+  const rank = (r: IntercityLiveRow) =>
+    r.code === -1 ? (/^\d{1,2}:\d{2}$/.test(r.info) ? 0 : 1) : r.code === -4 ? 2 : r.code === -3 ? 3 : 4;
+  return present.sort((a, b) => rank(a) - rank(b))[0];
+}
+
+const LIVE_STATUS: Record<number, ArrivalStatus> = { [-1]: 'not_departed', [-2]: 'skipped', [-3]: 'last_bus_gone', [-4]: 'not_in_service' };
+
+/**
+ * The intercity arrivals at `locationIds` (or down `scope`), at `now`. `live(key)` gives each pattern's live state; `mode` restricts the
+ * sources (a dev build's switch); `provider` prefixes each row's key.
+ */
+export function intercityArrivals(
+  idx: StaticIndex,
+  locationIds: readonly Id[],
+  live: (key: string) => IntercityLive,
+  now: number,
+  o: { mode?: IntercityMode; provider?: string; scope?: ArrivalScope } = {},
+): Arrival[] {
+  const mode = o.mode ?? 'auto',
+    provider = o.provider ?? 'kl';
+  const out: Arrival[] = [];
+  for (const { v, lid, next } of intercityVisits(idx, locationIds, o.scope)) {
+    const r = idx.routes[v.routeId];
+    if (!r) continue;
+    const key = patternKey(v.routeId, v.direction);
+    const base = {
+      key: `${provider}|${v.routeId}|${v.stopId}`,
+      routeId: v.routeId,
+      stopId: v.stopId,
+      routeName: r.name,
+      routeNameEn: r.nameEn,
+      destination: v.direction === 0 ? r.destination : r.departure,
+      destinationEn: v.direction === 0 ? r.destinationEn : r.departureEn,
+      nextStop: next?.name ?? null,
+      nextStopEn: next?.nameEn ?? (next?.locationId ? idx.locations[next.locationId]?.nameEn : undefined) ?? null,
+      locationId: lid,
+      direction: v.direction as Direction,
+    };
+    const state = mode === 'schedule' ? ({ state: 'none' } as const) : live(key);
+    let fallback: ScheduleFallback = state.state === 'ok' ? 'none' : state.state;
+    if (state.state === 'ok') {
+      const row = bestRow(state.rows[v.seq] ?? []);
+      const f = row ? freshness(row.clock, now) : 'unknown';
+      const usable = row && (f === 'fresh' || f === 'aging');
+      if (row && (usable || mode === 'live')) {
+        if (row.code !== null && row.code >= 0) {
+          out.push({ ...base, status: 'eta', etaSeconds: row.code, sourceUpdatedAt: row.clock, tier: 'mid' });
+          continue;
+        }
+        const at = row.code === -1 ? clockTimeNear(row.info, now) : null;
+        if (at !== null) {
+          out.push({ ...base, status: 'eta', etaSeconds: null, tier: 'scheduled', scheduledAt: at, fallback: 'none' });
+          continue;
+        }
+        const status = (row.code !== null && LIVE_STATUS[row.code]) || 'no_data';
+        // "Not departed" alone says nothing about when: the timetable's next trip says more (below), unless only live is allowed.
+        if (status !== 'not_departed' || mode === 'live') {
+          out.push({ ...base, status, etaSeconds: null, sourceUpdatedAt: row.clock, tier: 'mid' });
+          continue;
+        }
+      } else if (row) fallback = 'stale';
+    }
+    if (mode === 'live') {
+      out.push({ ...base, status: 'no_data', etaSeconds: null, sourceUpdatedAt: null, tier: 'mid' });
+      continue;
+    }
+    const s = scheduledAt(idx.intercity?.timetable[key], v.seq, now);
+    if (s.kind === 'trip') out.push({ ...base, status: 'eta', etaSeconds: null, tier: 'scheduled', scheduledAt: s.at, fallback });
+    else if (s.kind === 'headway')
+      out.push({ ...base, status: 'eta', etaSeconds: null, tier: 'scheduled', headway: { min: s.min, max: s.max }, fallback });
+    else {
+      const status: ArrivalStatus = s.kind === 'done' ? 'last_bus_gone' : s.kind === 'none' ? 'not_in_service' : 'no_data';
+      out.push({ ...base, status, etaSeconds: null, tier: 'scheduled', fallback });
+    }
+  }
+  return out;
+}

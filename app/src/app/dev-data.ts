@@ -9,7 +9,10 @@
 //                    `?replay=journey` is the Active Journey scenario (sim/journey-scenario.ts), built in the page; with `&ridesim` its
 //                    device track rides the simulated reminder (src/app/dev-ride-reminder.ts).
 //   ?record          the live feeds, recorded from the first download; the Debug tab's "Save session" downloads the recording.
-import type { DataCoreDeps } from '../data/data-core';
+// Keelung eBus goes the same way: replayed from the session's `kl` entries, or recorded from the live transport.
+import { downloadIntercity, type DataCoreDeps } from '../data/data-core';
+import { liveKlTransport } from '../platform/kl-transport';
+import type { KlTransport } from '../services/intercity';
 import { InProcessWorker } from '../data/in-process-worker';
 import type { WorkerHost } from '../data/client';
 import { fetchJsonGz } from '../data/gunzip';
@@ -54,13 +57,24 @@ export interface DevData {
   readonly worker: WorkerHost;
   readonly replay: { feeds: ReplayFeeds; clock: ReplayClock } | null;
   readonly recorder: SessionRecorder | null;
+  /** Keelung eBus for the page's intercity layer: the session's downloads, or the live feed recorded (null: none on this platform). */
+  readonly intercity: KlTransport | null;
   /** The recording so far (record), or the session being replayed. */
   session(): TpSession;
 }
 
 /** Each start is a fresh core over `feeds` and an empty in-memory cache (a restart begins again, as a new worker does). */
 const inPageHost = (feeds: TransitFeeds, seed: DataCoreDeps['seed']): WorkerHost => ({
-  start: () => new InProcessWorker({ clock: liveClock, scheduler: liveScheduler, kv: new MemoryKv(), log: liveLog, feeds, seed }),
+  start: () =>
+    new InProcessWorker({
+      clock: liveClock,
+      scheduler: liveScheduler,
+      kv: new MemoryKv(),
+      log: liveLog,
+      feeds,
+      seed,
+      intercity: downloadIntercity,
+    }),
 });
 /** No bundled seed: the index is built from the feeds' static download, so it is in the recording, or comes from the session. */
 const noSeed: DataCoreDeps['seed'] = async () => null;
@@ -78,8 +92,16 @@ export async function startDevData(mode: DevDataMode, sessionsUrl: string): Prom
   if (mode.kind === 'record') {
     const recorder = new SessionRecorder(liveClock, { source: 'dev recorder' });
     const feeds = recordingTransitFeeds(liveFeeds(), recorder);
+    const live = liveKlTransport();
+    const intercity: KlTransport | null = live && {
+      fetchPath: async (path, signal) => {
+        const r = await live.fetchPath(path, signal);
+        recorder.recordIntercity(path, r.body, r.receivedAt);
+        return r;
+      },
+    };
     console.info('[tpbus] recording every feed download (Debug tab: Save session)');
-    return { mode, feeds, worker: inPageHost(feeds, noSeed), replay: null, recorder, session: () => recorder.session() };
+    return { mode, feeds, worker: inPageHost(feeds, noSeed), replay: null, recorder, intercity, session: () => recorder.session() };
   }
   const session = await loadSession(sessionsUrl, mode.name);
   // From here the page's Date is the session's: before the core starts, so its index and every ETA are judged on the session's clock.
@@ -87,11 +109,21 @@ export async function startDevData(mode: DevDataMode, sessionsUrl: string): Prom
   const replay = new ReplayFeeds(session, liveClock);
   const feeds = replayTransitFeeds(replay);
   console.info(
-    `[tpbus] replaying ${mode.name} from ${session.recordedAt} at ×${mode.speed}: ${session.feeds.length} downloads, ${replay.cities().join(', ') || 'no cities'}`,
+    `[tpbus] replaying ${mode.name} from ${session.recordedAt} at ×${mode.speed}: ${session.feeds.length} downloads, ${replay.cities().join(', ') || 'no cities'}${replay.hasIntercity() ? ', Keelung eBus' : ''}`,
   );
   // A session with Taipei's static tables builds its own index; without, the core starts from the bundled seed.
   const seed = replay.has('tpe', 'static') ? noSeed : undefined;
-  return { mode, feeds, worker: inPageHost(feeds, seed), replay: { feeds: replay, clock }, recorder: null, session: () => session };
+  // A session without Keelung eBus downloads answers each with a gap: the intercity rows fall back to the timetable, and say so.
+  const intercity: KlTransport = { fetchPath: (path, signal) => replay.intercity(path, signal) };
+  return {
+    mode,
+    feeds,
+    worker: inPageHost(feeds, seed),
+    replay: { feeds: replay, clock },
+    recorder: null,
+    intercity,
+    session: () => session,
+  };
 }
 
 /** `2026-12-02T08-10-00.tpsession.json.gz`: the session gzipped, as a file download. */

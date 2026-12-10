@@ -1,8 +1,9 @@
 // Pure HTML renderer for route content hosted by the existing bottom sheet. All source strings pass through esc().
 import type { RouteContextMatch } from '../core/route-direction';
 import type { RouteArrival, RouteArrivals } from '../core/route-arrivals';
-import type { ArrivalStatus, Direction } from '../core/types';
-import { etaUnconfirmed, freshness, remainingSeconds, unconfirmedEtaText } from '../core/status';
+import type { ArrivalStatus, Direction, EtaTier } from '../core/types';
+import { etaLabel, etaUnconfirmed, freshness, remainingSeconds, tierOf, tierSuffix, unconfirmedEtaText } from '../core/status';
+import { tierMark } from './icons';
 import {
   ROUTE_SOURCE_NOTE_LABEL,
   ROUTE_SOURCE_NOTE_LABEL_EN,
@@ -160,12 +161,19 @@ interface ArrivalView {
   text: string;
   kind: 'arriving' | 'minutes' | 'skipped' | 'status';
   aging: boolean;
+  tier: EtaTier;
 }
 const arrivalClock = (arrival: RouteArrival | undefined, arrivals: RouteSheetArrivals) =>
   arrival?.sourceUpdatedAt !== undefined ? arrival.sourceUpdatedAt : (arrivals.sourceUpdatedAt ?? null);
 const arrivalView = (arrival: RouteArrival | undefined, arrivals: RouteSheetArrivals, now: number, lang: Lang): ArrivalView | null => {
   if (!arrival) return null;
-  if (etaUnconfirmed(arrival, now)) return { text: unconfirmedEtaText(lang), kind: 'status', aging: false };
+  const tier = tierOf(arrival);
+  if (tier === 'scheduled') {
+    // A timetable row: never judged by a feed clock (core/status etaLabel); a status from the timetable reads as one.
+    const e = etaLabel(arrival, null, now, lang);
+    return { text: e.text, kind: e.kind === 'minutes' || e.kind === 'now' ? 'minutes' : 'status', aging: false, tier };
+  }
+  if (etaUnconfirmed(arrival, now)) return { text: unconfirmedEtaText(lang), kind: 'status', aging: false, tier };
   const source = arrivalClock(arrival, arrivals),
     f = freshness(source, now),
     aging = f === 'aging';
@@ -174,14 +182,21 @@ const arrivalView = (arrival: RouteArrival | undefined, arrivals: RouteSheetArri
     const remaining = remainingSeconds(arrival, source, now);
     if (remaining === null || !Number.isFinite(remaining)) return null;
     return remaining <= 60
-      ? { text: tr(lang, '即將進站', 'Arriving'), kind: 'arriving', aging }
-      : { text: minutesText(remaining, lang), kind: 'minutes', aging };
+      ? { text: tr(lang, '即將進站', 'Arriving'), kind: 'arriving', aging, tier }
+      : { text: minutesText(remaining, lang), kind: 'minutes', aging, tier };
   }
   const text = statusText(arrival.status, lang);
-  return text ? { text, kind: arrival.status === 'skipped' ? 'skipped' : 'status', aging: false } : null;
+  return text ? { text, kind: arrival.status === 'skipped' ? 'skipped' : 'status', aging: false, tier } : null;
 };
+/** A row's time text, with its tier's mark when it is a time. */
+const arrivalHtml = (a: ArrivalView) => `${esc(a.text)}${a.kind === 'arriving' || a.kind === 'minutes' ? tierMark(a.tier) : ''}`;
+/** A row's time as its accessible name says it: a time from Keelung eBus or the timetable says so (core/status tierSuffix). */
+const arrivalSpoken = (a: ArrivalView, lang: Lang) =>
+  `${a.text}${a.kind === 'arriving' || a.kind === 'minutes' ? tierSuffix(a.tier, lang) : ''}`;
 const arrivalNotice = (arrivals: RouteSheetArrivals, now: number, lang: Lang): string | null => {
-  const rows = Object.values(arrivals.byOccurrence ?? {});
+  const all = Object.values(arrivals.byOccurrence ?? {}),
+    rows = all.filter(a => a.tier !== 'scheduled'); // a timetable row has no feed clock
+  if (all.length && !rows.length) return null;
   const clocks = rows.length ? rows.map(a => arrivalClock(a, arrivals)) : [arrivalClock(undefined, arrivals)];
   let minutes = 0;
   for (const source of new Set(clocks)) {
@@ -223,7 +238,7 @@ const stopRow = (
   if (!hasLocation) tags.push(`<span class="rd-tag missing">${tr(lang, '位置未提供', 'No location')}</span>`);
 
   const trail = arrival
-    ? `<span class="rd-eta ${arrival.kind}${eta && (context || selected) ? ' major' : ''}${arrival.aging ? ' aging' : ''}">${esc(arrival.text)}</span>`
+    ? `<span class="rd-eta ${arrival.kind}${eta && (context || selected) ? ' major' : ''}${arrival.aging ? ' aging' : ''}">${arrivalHtml(arrival)}</span>`
     : state.arrivalPhase === 'loading'
       ? '<span class="rd-eta-skeleton rd-skeleton" aria-hidden="true"></span>'
       : '';
@@ -236,7 +251,7 @@ const stopRow = (
     !hasLocation ? tr(lang, '位置未提供', 'no location') : null,
     first ? tr(lang, '首站', 'first stop') : null,
     last ? tr(lang, '末站', 'last stop') : null,
-    arrival ? arrival.text : null,
+    arrival ? arrivalSpoken(arrival, lang) : null,
     nextBus,
   ]
     .filter(Boolean)
@@ -277,9 +292,11 @@ const stopRow = (
 const loopRow = (s: RouteStopVisit, loopDir: Direction, position: number, arrivals: RouteSheetArrivals | null, now: number, lang: Lang) => {
   const arrival = arrivals ? arrivalView(arrivals.loopByOccurrence?.[s.occurrence], arrivals, now, lang) : null;
   const hasLocation = !!(s.location && s.locationId);
-  const extras = [tr(lang, '繞行後回程', 'loop before the return trip'), arrival?.text].filter(Boolean).join(tr(lang, '，', ', '));
+  const extras = [tr(lang, '繞行後回程', 'loop before the return trip'), arrival && arrivalSpoken(arrival, lang)]
+    .filter(Boolean)
+    .join(tr(lang, '，', ', '));
   const aria = tr(lang, `第 ${position} 站，${s.name}，${extras}`, `Stop ${position}, ${s.name}, ${extras}`);
-  const trail = arrival ? `<span class="rd-eta ${arrival.kind}${arrival.aging ? ' aging' : ''}">${esc(arrival.text)}</span>` : '';
+  const trail = arrival ? `<span class="rd-eta ${arrival.kind}${arrival.aging ? ' aging' : ''}">${arrivalHtml(arrival)}</span>` : '';
   return `<li class="rd-li loop${arrival?.kind === 'skipped' ? ' skipped' : ''}" data-loop-dir="${loopDir}" data-loop-occ="${s.occurrence}">
     <button type="button" class="rd-stop rd-loop-stop" data-loop-dir="${loopDir}" data-loop-occ="${s.occurrence}" data-focus-key="rd:loop:${esc(s.stopId)}:${s.occurrence}"${hasLocation ? ` data-location-id="${esc(s.locationId!)}"` : ' data-no-location="true"'} aria-label="${esc(aria)}">
       <span class="rd-rail dir-${loopDir}${hasLocation ? '' : ' missing'}" aria-hidden="true"></span>
@@ -308,7 +325,7 @@ const pinnedCard = (dir: RouteDirectionDetail, state: ResolvedState, arrivals: R
   const nextBus = isPinnedSelected ? state.nextBus : '';
   const loading = state.arrivalPhase === 'loading';
   const eta = arrival
-    ? `<span class="rd-eta ${arrival.kind} ${arrival.kind === 'arriving' || arrival.kind === 'minutes' ? 'major' : ''}${arrival.aging ? ' aging' : ''}">${esc(arrival.text)}</span>`
+    ? `<span class="rd-eta ${arrival.kind} ${arrival.kind === 'arriving' || arrival.kind === 'minutes' ? 'major' : ''}${arrival.aging ? ' aging' : ''}">${arrivalHtml(arrival)}</span>`
     : `<span class="rd-pin-status">${esc(loading ? tr(lang, '載入中…', 'Loading…') : state.arrivalPhase === 'offline' ? tr(lang, '離線中', 'Offline') : tr(lang, '暫無到站時間', 'No ETA'))}</span>`;
   return `<div class="rd-pin" data-occurrence="${s.occurrence}">
     <div class="rd-pin-main"><b>${esc(s.name)}</b><span>${esc([nextBus || sub, s.repeated && repeatVisitLabel(s.visitNumber, lang)].filter(Boolean).join(' · '))}</span></div>

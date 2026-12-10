@@ -84,6 +84,9 @@ import { deviceLocation, LocationTracker } from '../data/location-tracker';
 import type { DeviceFix } from '../ports/location';
 import { PageLocationService } from '../services/location';
 import { ArrivalsService } from '../services/arrivals';
+import { IntercityService, type KlTransport } from '../services/intercity';
+import { liveKlTransport } from '../platform/kl-transport';
+import { intercityMode } from '../ui/intercity-mode';
 import { bindSlots, Channel, ClaimChannel } from '../shell/events';
 import { Layout } from '../shell/layout';
 import { Router, type ShowReason } from '../shell/router';
@@ -250,6 +253,17 @@ export function bootstrap(env: AppEnv): void {
   /** Mutable wrapper so the route camera fit can be fault-injected in browser evidence; production uses the pure module. */
   const routeMap = { ...routeMapCore };
 
+  /**
+   * Keelung eBus for the intercity rows: the dev data's (a replay's downloads, or the live feed recorded) under `?replay` /
+   * `?record`, else this platform's (native: the HTTP plugin; the dev server: its proxy; a web build: none, the timetable only).
+   */
+  const klTransport: KlTransport | null = devData
+    ? {
+        fetchPath: (path, signal) =>
+          devData.then(d => (d.intercity ? d.intercity.fetchPath(path, signal) : Promise.reject(new Error('no Keelung eBus here')))),
+      }
+    : liveKlTransport();
+  const intercity = new IntercityService({ transport: klTransport, clock: liveClock, mode: intercityMode, log: liveLog });
   /** The data worker's choice of data at boot (`?fixture`, `?fixture=long`); a Retry loads the same. */
   let dataChoice: boolean | 'long' = false;
   const data = new DataClient(devData ? deferredWorkerHost(devData.then(d => d.worker)) : undefined),
@@ -268,9 +282,19 @@ export function bootstrap(env: AppEnv): void {
       clock: liveClock,
       log: liveLog,
     }),
-    /** ETA watches and requests (services/arrivals, step 4.5). `data.arrivals` is read at each call (browser flows replace it). */
+    /**
+     * ETA watches and requests (services/arrivals, step 4.5). `data.arrivals` is read at each call (browser flows replace it); the
+     * intercity rows are added to its answer here, on the page (services/intercity).
+     */
     arrivalsService = new ArrivalsService({
-      fetch: (locationIds, scope) => data.arrivals(locationIds, scope),
+      fetch: (locationIds, scope) =>
+        data.arrivals(locationIds, scope).then(r =>
+          // The intercity layer never takes the city rows down: if it throws, the answer goes on without it.
+          intercity.augment(r, staticCatalog.current?.index, locationIds, scope).catch(e => {
+            liveLog.line('intercity arrivals failed', undefined, { err: String(e).slice(0, 120) });
+            return r;
+          }),
+        ),
       prefetch: locationIds => data.prefetch(locationIds),
       connectionRestored: () => data.connectionRestored(),
       loop: (fetch, onResult, onError, onState, minimumDelayMs, city) =>

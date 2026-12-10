@@ -1,4 +1,5 @@
 // Renderer-agnostic domain contracts. Everything here is JSON-serialisable (IndexedDB / Worker safe).
+import type { IntercityExtras } from './intercity';
 /** The one spelling of a city (ports/); every other city type is an alias of it. */
 export type { City } from '../ports';
 import type { City } from '../ports';
@@ -94,6 +95,11 @@ export interface StaticIndex {
   visitsByLocation: Record<Id, RouteVisit[]>;
   stats: { visits: number; droppedVisits: number; syntheticLocations: number };
   sequences: Record<string, RouteVisit[]>; // key `${routeId}:${direction}`, ordered by seq
+  /**
+   * The intercity layer's live paths and timetable (core/intercity.ts), present when the intercity bundle was merged in. Never persisted:
+   * the data core lays it over the index it posts.
+   */
+  intercity?: IntercityExtras;
 }
 
 /** An intersection: boarding places sharing a name within a small radius. Grouping stays keyed by the source Chinese name. */
@@ -107,6 +113,14 @@ export interface Place {
 }
 
 export type ArrivalStatus = 'eta' | 'not_departed' | 'skipped' | 'last_bus_gone' | 'not_in_service' | 'no_data' | 'unconfirmed';
+/**
+ * How far an arrival's time can be trusted, by its source (owner decision): `high` a city ETA feed (Taipei, New Taipei),
+ * `mid` a relayed live feed (Keelung eBus: staler, and it can freeze), `scheduled` the published timetable. Every time the app shows
+ * carries its tier's mark; a timetable time is never shown unlabelled.
+ */
+export type EtaTier = 'high' | 'mid' | 'scheduled';
+/** Why an intercity row shows the timetable: its live feed failed, went stale, is not available on this platform, or has no live row. */
+export type ScheduleFallback = 'failed' | 'stale' | 'unavailable' | 'none';
 /** Optional exact route direction for a batched arrivals request. Stop views leave it off. */
 export interface ArrivalScope {
   routeId: Id;
@@ -131,6 +145,14 @@ export interface Arrival {
   sourceUpdatedAt?: number | null;
   /** The deadline for a near-term prediction even if later snapshots keep repeating it. */
   predictionExpiresAt?: number;
+  /** The time's tier (EtaTier). Absent: `high`, a city ETA feed's row. */
+  tier?: EtaTier;
+  /** `scheduled` rows: when the timetable puts the bus at this stop (ms epoch). Absent on a headway-only row. */
+  scheduledAt?: number;
+  /** `scheduled` rows in a headway-only window: the published headway in minutes. */
+  headway?: { min: number; max: number };
+  /** `scheduled` intercity rows: why the timetable is shown instead of a live time. */
+  fallback?: ScheduleFallback;
 }
 /** 'unknown': source clock missing/implausible or device clock skewed; treated like stale, never fresh. */
 export type Freshness = 'fresh' | 'aging' | 'stale' | 'unknown';

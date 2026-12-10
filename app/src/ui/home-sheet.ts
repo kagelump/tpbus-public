@@ -1,11 +1,11 @@
-import { inlineLocateIcon } from './icons';
+import { inlineLocateIcon, tierMark } from './icons';
 // Pure renderer for the zero-state sheet on the free map: state → HTML. bootstrap.ts owns the DOM, the drawer and the poller.
 // Peek and mid show the glance (a carousel of boarding-side cards, then the nearby list); full shows the 附近 | 收藏 | 最近 tabs.
 // Distances are straight-line and the sheet says so; a coarse fix says it may rank the wrong side of the street.
 import type { ArrivalsResult } from '../core/types';
 import type { HomeModel, HomeRecent, HomeSide } from '../core/zero-state';
 import { originIsCoarse } from '../core/zero-state';
-import { etaLabel } from '../core/status';
+import { etaLabel, tierSuffix, type EtaLabel } from '../core/status';
 import { type Lang, tr } from '../core/i18n';
 import { accuracyWarning, nearbyHint } from './nearby';
 import { howFarHtml, howFarWords } from './walk-label';
@@ -22,6 +22,8 @@ export interface HomeEta {
   minutes: number | null;
   /** 進站中 / Arriving, or the source status (未發車…) when nothing is timed. */
   text: string | null;
+  /** A timed row's label: its time as drawn (minutes, a timetable clock time, a headway) and its tier. */
+  label?: EtaLabel;
 }
 
 /**
@@ -45,8 +47,9 @@ export function homeEtas(
   if (timed.length)
     return timed.slice(0, n).map(({ a, e }) => ({
       route: disp(routeNameFor(a, lang)),
-      minutes: e.kind === 'minutes' ? mins(e.sortKey) : null,
-      text: e.kind === 'now' ? tr(lang, '進站中', 'Arriving') : null,
+      minutes: e.kind === 'minutes' && e.parts?.unit && !e.parts.prefix ? mins(e.sortKey) : null,
+      text: e.kind === 'now' ? tr(lang, '進站中', 'Arriving') : e.kind === 'minutes' && !(e.parts?.unit && !e.parts.prefix) ? e.text : null,
+      label: e,
     }));
   return rows
     .sort((x, y) => x.e.sortKey - y.e.sortKey)
@@ -54,12 +57,19 @@ export function homeEtas(
     .map(({ a, e }) => ({ route: disp(routeNameFor(a, lang)), minutes: null, text: e.text }));
 }
 
-const etaChip = (e: HomeEta, lang: Lang) =>
-  e.minutes !== null
-    ? `<span class="he"><span class="r">${esc(e.route)}</span><b>${e.minutes}</b><i>${tr(lang, '分', 'min')}</i></span>`
-    : `<span class="he st"><span class="r">${esc(e.route)}</span><i>${esc(e.text ?? '')}</i></span>`;
-const etaText = (e: HomeEta, lang: Lang) =>
-  e.minutes !== null ? tr(lang, `${e.route} ${e.minutes} 分`, `${e.route} ${e.minutes} min`) : `${e.route} ${e.text ?? ''}`;
+const etaChip = (e: HomeEta) => {
+  const mark = e.label ? tierMark(e.label.tier) : '';
+  const p = e.label?.kind === 'minutes' ? e.label.parts : undefined;
+  if (p)
+    return `<span class="he"><span class="r">${esc(e.route)}</span>${p.prefix ? `<i>${esc(p.prefix)}</i>` : ''}<b>${esc(p.value)}</b>${p.unit ? `<i>${esc(p.unit)}</i>` : ''}${mark}</span>`;
+  return `<span class="he st"><span class="r">${esc(e.route)}</span><i>${esc(e.text ?? '')}</i>${mark}</span>`;
+};
+const etaText = (e: HomeEta, lang: Lang) => {
+  const tier = e.label ? tierSuffix(e.label.tier, lang) : '';
+  return e.minutes !== null
+    ? tr(lang, `${e.route} ${e.minutes} 分`, `${e.route} ${e.minutes} min`) + tier
+    : `${e.route} ${e.label?.kind === 'minutes' ? e.label.text : (e.text ?? '')}${tier}`;
+};
 /** Straight-line metres from you to a side: walk times are always from you, whatever the sheet ranks from (a stop, the map centre). */
 const fromYou = (s: HomeSide, c: EtaContext) => (c.fromYou ? c.fromYou(s) : s.distanceM);
 /** The side's direction, then how far it is on foot (ui/walk-label, as search shows it). HTML. */
@@ -88,7 +98,7 @@ function etaStrip(etas: HomeEta[] | null, lang: Lang, failed = false): string {
   if (etas === null && failed) return `<span class="he-wait">${tr(lang, '暫時無法取得到站時間', 'Arrivals unavailable for now')}</span>`;
   if (etas === null) return `<span class="he-wait">${tr(lang, '載入到站時間…', 'Loading arrivals…')}</span>`;
   if (!etas.length) return `<span class="he-wait">${tr(lang, '無預估', 'No estimate')}</span>`;
-  return etas.map(e => etaChip(e, lang)).join('');
+  return etas.map(e => etaChip(e)).join('');
 }
 
 /** What a card or row needs to show times: the latest result, the sides it covers, and whether the poll has failed without one. */
@@ -125,7 +135,7 @@ export function homeRow(s: HomeSide, c: EtaContext, unstar = false): string {
     etas === null
       ? `<span class="hr-eta wait">${failed ? '–' : '…'}</span>`
       : first
-        ? `<span class="hr-eta">${etaChip(first, lang)}</span>`
+        ? `<span class="hr-eta">${etaChip(first)}</span>`
         : '<span class="hr-eta wait">–</span>';
   const remove = unstar
     ? `<button type="button" class="hr-unstar" data-unstar="${esc(s.locationId)}" data-focus-key="home:unstar:${esc(s.locationId)}" aria-label="${esc(tr(lang, `移除收藏：${s.name} ${s.direction}`, `Remove from favorites: ${s.name} ${s.direction}`))}">★</button>`

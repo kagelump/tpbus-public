@@ -15,3 +15,14 @@ export const ICON_LOCATE = svg(LOCATE);
 export const ICON_CLOSE = svg(CLOSE);
 /** ◎ inside running text, read by its name (`label`, already in the text's language and HTML-safe). */
 export const inlineLocateIcon = (label: string) => svg(LOCATE, label);
+
+// The tier marks next to a time (core/types EtaTier): live signal arcs (green: a city feed; grey: a relayed feed that can lag), and a
+// clock for a timetable time. Colours are CSS (`.tier-high`, `.tier-mid`, `.tier-scheduled`); on a white-on-colour card both arcs turn
+// white and the high mark keeps its green dot.
+const ARCS =
+  '<circle class="tier-dot" cx="6" cy="18" r="2.4" fill="currentColor"/><path d="M5 11.5a7.5 7.5 0 0 1 7.5 7.5M5 5a14 14 0 0 1 14 14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>';
+const CLOCK =
+  '<circle cx="12" cy="12" r="8.2" fill="none" stroke="currentColor" stroke-width="2.3"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>';
+/** A tier's mark (HTML, hidden from screen readers: the accessible name says the tier in words). */
+export const tierMark = (tier: 'high' | 'mid' | 'scheduled') =>
+  `<i class="tier tier-${tier}" aria-hidden="true">${svg(tier === 'scheduled' ? CLOCK : ARCS)}</i>`;

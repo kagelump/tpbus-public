@@ -11,7 +11,7 @@ exports[`route sheet UI state > keeps a stable snapshot for one deterministic ro
   
   <div class="rd-pin" data-occurrence="2">
     <div class="rd-pin-main"><b>丙</b><span>已選取</span></div>
-    <span class="rd-eta arriving major">即將進站</span>
+    <span class="rd-eta arriving major">即將進站<i class="tier tier-high" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" focusable="false"><circle class="tier-dot" cx="6" cy="18" r="2.4" fill="currentColor"/><path d="M5 11.5a7.5 7.5 0 0 1 7.5 7.5M5 5a14 14 0 0 1 14 14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></i></span>
   </div>
   <h3 class="rd-stops-head">站序（3 站）<span class="rd-arrival-caption">各站下一班</span></h3>
   <div class="rd-stops"><ol class="rd-stop-list" aria-label="1 去程站序，共 3 站"><li class="rd-li before" data-occurrence="0">
@@ -23,12 +23,12 @@ exports[`route sheet UI state > keeps a stable snapshot for one deterministic ro
     <button type="button" class="rd-stop" data-stop-id="tpe:S1" data-occurrence="1" data-focus-key="rd:stop:tpe:S1:1" data-location-id="tpe:L2" aria-label="第 2 站，乙，你的站牌，4 分">
       <span class="rd-rail" aria-hidden="true"></span>
       <span class="rd-main"><span class="rd-name">乙</span><span class="rd-tags"><span class="rd-tag ctx-tag">你的站牌</span></span></span>
-      <span class="rd-trail"><span class="rd-eta minutes major">4 分</span></span>
+      <span class="rd-trail"><span class="rd-eta minutes major">4 分<i class="tier tier-high" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" focusable="false"><circle class="tier-dot" cx="6" cy="18" r="2.4" fill="currentColor"/><path d="M5 11.5a7.5 7.5 0 0 1 7.5 7.5M5 5a14 14 0 0 1 14 14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></i></span></span>
     </button></li><li class="rd-li sel" data-occurrence="2">
     <button type="button" class="rd-stop" data-stop-id="tpe:S2" data-occurrence="2" data-focus-key="rd:stop:tpe:S2:2" aria-current="true" aria-expanded="true" data-location-id="tpe:L3" aria-label="第 3 站，丙，已選取，末站，即將進站">
       <span class="rd-rail terminal" aria-hidden="true"></span>
       <span class="rd-main"><span class="rd-name">丙</span><span class="rd-tags"><span class="rd-tag sel-tag">已選取</span><span class="rd-tag terminal-tag">末站</span></span></span>
-      <span class="rd-trail"><span class="rd-eta arriving major">即將進站</span></span>
+      <span class="rd-trail"><span class="rd-eta arriving major">即將進站<i class="tier tier-high" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" focusable="false"><circle class="tier-dot" cx="6" cy="18" r="2.4" fill="currentColor"/><path d="M5 11.5a7.5 7.5 0 0 1 7.5 7.5M5 5a14 14 0 0 1 14 14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></i></span></span>
     </button><div class="rd-expand">
       <p class="rd-expand-meta"><span class="rd-expand-eta">下一班 即將進站</span></p>
       <div class="rd-expand-actions">

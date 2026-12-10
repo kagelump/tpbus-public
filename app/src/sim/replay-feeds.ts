@@ -3,7 +3,16 @@
 // the session's latest failure of it did. Nothing is pushed: the app polls on its own cadence, so cadence bugs show in a replay instead
 // of being hidden by a player. The Clock is the session's own time (a VirtualClock in tests, the page's replay clock in `?replay=`).
 import type { City, Clock, FeedKind, FeedSnapshot, FeedSource } from '../ports';
-import { SESSION_CITIES, SESSION_FEEDS, sessionStart, type SessionEntry, type SessionFailure, type TpSession } from './session';
+import {
+  INTERCITY_SESSION_SOURCE,
+  SESSION_CITIES,
+  SESSION_FEEDS,
+  sessionStart,
+  type IntercitySessionBody,
+  type SessionEntry,
+  type SessionFailure,
+  type TpSession,
+} from './session';
 
 /** How many fetches `ReplayFeeds.fetches` keeps. */
 export const REPLAY_FETCH_LOG = 1000;
@@ -36,6 +45,8 @@ export class ReplayFeeds {
   /** The fetches so far, in order: the last REPLAY_FETCH_LOG (a page replaying for hours would keep every one). */
   readonly fetches: ReplayFetch[] = [];
   private readonly events = new Map<string, Event[]>();
+  /** Keelung eBus downloads by path id, in order. */
+  private readonly klPaths = new Map<number, { at: number; receivedAt: number; data: unknown }[]>();
 
   constructor(
     readonly session: TpSession,
@@ -50,10 +61,19 @@ export class ReplayFeeds {
       this.events.set(key, list);
       end = Math.max(end, ev.at);
     };
-    for (const entry of session.feeds) add(entry.city, entry.feed, { at: this.startMs + entry.t, entry });
+    for (const entry of session.feeds) {
+      if (entry.city === INTERCITY_SESSION_SOURCE) {
+        const b = entry.body as IntercitySessionBody,
+          list = this.klPaths.get(b.path) ?? [];
+        list.push({ at: this.startMs + entry.t, receivedAt: entry.receivedAt, data: b.data });
+        this.klPaths.set(b.path, list);
+        end = Math.max(end, this.startMs + entry.t);
+      } else add(entry.city, entry.feed, { at: this.startMs + entry.t, entry });
+    }
     for (const failure of session.failures ?? []) add(failure.city, failure.feed, { at: this.startMs + failure.t, failure });
     // Stable: at the same time a failure comes after the download (failures are added last), so the failure answers.
     for (const list of this.events.values()) list.sort((a, b) => a.at - b.at);
+    for (const list of this.klPaths.values()) list.sort((a, b) => a.at - b.at);
     this.endMs = end;
   }
 
@@ -76,6 +96,27 @@ export class ReplayFeeds {
       found = ev;
     }
     return found;
+  }
+
+  /** Whether the session has Keelung eBus downloads. */
+  hasIntercity(): boolean {
+    return this.klPaths.size > 0;
+  }
+
+  /**
+   * The latest Keelung eBus download of route direction `path` at the Clock's time (a body cloned for each fetch); rejects with a gap
+   * when there is none yet. The shape of services/intercity's KlTransport.
+   */
+  intercity(path: number, signal?: AbortSignal): Promise<{ body: unknown; receivedAt: number }> {
+    if (signal?.aborted) return Promise.reject(abortError(signal));
+    const at = this.clock.now();
+    let found: { receivedAt: number; data: unknown } | null = null;
+    for (const d of this.klPaths.get(path) ?? []) {
+      if (d.at > at) break;
+      found = d;
+    }
+    if (!found) return Promise.reject(new Error(`replay: no Keelung eBus path ${path} download at ${new Date(at).toISOString()}`));
+    return Promise.resolve({ body: structuredClone(found.data), receivedAt: found.receivedAt });
   }
 
   /** One feed of one city. A body is cloned for each fetch, as a download is new each time. */

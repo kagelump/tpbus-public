@@ -3,6 +3,10 @@
 // failures. `SessionRecorder` wraps feeds and appends to one; `parseSession` checks a file before ReplayFeeds (sim/replay-feeds.ts)
 // answers from it. Plain JSON, gzipped on disk (`*.tpsession.json.gz`).
 //
+// Keelung eBus downloads (the Taipei–Keelung intercity buses) are entries of source `kl`, feed `eta`, one per route direction: `{ path, data }`, the path id and the
+// answer as it arrived. They are not a city feed (no FeedSource reads them): the page's intercity layer asks for them by path
+// (ReplayFeeds.intercity, SessionRecorder.recordIntercity).
+//
 // The rider's device track (`device`, step 5.4) is optional: the location fixes the device gave, which the journey scenario plays into the
 // simulated reminder (sim/device-track.ts). Not in the format yet: the geo bundle versions and an inline or trimmed index in place of the
 // static feeds; they come with the scenarios that need them.
@@ -11,11 +15,20 @@ import type { City, Clock, FeedKind, FeedSnapshot, FeedSource } from '../ports';
 export const SESSION_FORMAT = 'tpsession/1';
 export const SESSION_CITIES: readonly City[] = ['tpe', 'ntpc'];
 export const SESSION_FEEDS: readonly FeedKind[] = ['static', 'eta', 'gps', 'events'];
+/** Keelung eBus, the intercity live feed: not a city (ports City), so its entries are kept apart from the city feeds. */
+export const INTERCITY_SESSION_SOURCE = 'kl';
+/** Where a download came from: a city's feed, or Keelung eBus. */
+export type SessionSource = City | typeof INTERCITY_SESSION_SOURCE;
+/** A Keelung eBus entry's body: the route direction's path id and the answer (JSON text or parsed). */
+export interface IntercitySessionBody {
+  path: number;
+  data: unknown;
+}
 
 /** One download, `t` ms after the session started; `receivedAt` is the Clock time it finished arriving (normally start + t). */
 export interface SessionEntry {
   t: number;
-  city: City;
+  city: SessionSource;
   feed: FeedKind;
   receivedAt: number;
   body: unknown;
@@ -56,6 +69,13 @@ export interface TpSession {
 export const sessionStart = (s: Pick<TpSession, 'recordedAt'>): number => Date.parse(s.recordedAt);
 
 const isCity = (v: unknown): v is City => SESSION_CITIES.includes(v as City);
+const isIntercityEntry = (e: SessionEntry): boolean =>
+  e.city === INTERCITY_SESSION_SOURCE &&
+  e.feed === 'eta' &&
+  !!e.body &&
+  typeof e.body === 'object' &&
+  Number.isInteger((e.body as IntercitySessionBody).path) &&
+  'data' in e.body;
 const isFeed = (v: unknown): v is FeedKind => SESSION_FEEDS.includes(v as FeedKind);
 const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 
@@ -67,8 +87,9 @@ export function parseSession(raw: unknown): TpSession {
   if (typeof s.recordedAt !== 'string' || !Number.isFinite(Date.parse(s.recordedAt))) throw new Error('session: recordedAt is not a date');
   if (!Array.isArray(s.feeds)) throw new Error('session: feeds is not a list');
   s.feeds.forEach((e, i) => {
-    if (!e || !isTime(e.t) || !isCity(e.city) || !isFeed(e.feed) || typeof e.receivedAt !== 'number' || !('body' in e))
+    if (!e || !isTime(e.t) || !isFeed(e.feed) || typeof e.receivedAt !== 'number' || !('body' in e))
       throw new Error(`session: feeds[${i}] is not an entry`);
+    if (!isCity(e.city) && !isIntercityEntry(e)) throw new Error(`session: feeds[${i}] is not an entry`);
   });
   const failures = s.failures ?? [];
   if (!Array.isArray(failures)) throw new Error('session: failures is not a list');
@@ -152,6 +173,13 @@ export class SessionRecorder {
       receivedAt: snap.receivedAt,
       body: snap.body,
     });
+  }
+
+  /** One Keelung eBus download (path `path`), as it arrived. A failure is not recorded: the replay answers with the last download. */
+  recordIntercity(path: number, data: unknown, receivedAt: number): void {
+    if (!this.room()) return;
+    const body: IntercitySessionBody = { path, data };
+    this.entries.push({ t: Math.max(0, this.clock.now() - this.start), city: INTERCITY_SESSION_SOURCE, feed: 'eta', receivedAt, body });
   }
 
   fail(city: City, feed: FeedKind, error: unknown): void {
