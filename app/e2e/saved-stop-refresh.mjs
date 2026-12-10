@@ -32,9 +32,10 @@ const sheet = () =>
     rows: document.querySelectorAll('#card-content .bus').length,
     focus: document.activeElement?.id ?? '',
     phase: window.__tpbus.stopState?.refresh?.phase ?? null,
+    // The clock the app should word, read in the same turn as the status line: the Taipei feed's published clock (the saved side is
+    // a Taipei one), in Taipei time. The fixture's clock is always now, so a later read could see a newer poll.
+    clock: window.__tpbus.result ? new Date(window.__tpbus.result.sourceUpdatedAt + 8 * 3600_000).toISOString().slice(11, 19) : null,
   }));
-/** The source clock as the app should word it: the Taipei feed's published clock (the saved side is a Taipei one), in Taipei time. */
-const expectedClock = () => page.evaluate(() => new Date(window.__tpbus.result.sourceUpdatedAt + 8 * 3600_000).toISOString().slice(11, 19));
 
 try {
   const url = new URL(process.argv[2] || 'http://127.0.0.1:5199/');
@@ -68,7 +69,7 @@ try {
   });
   const opened = await sheet();
   assert.equal(opened.statusHidden, false, 'the status line stays in the live region');
-  assert.equal(CLOCK.exec(opened.status)[1], await expectedClock(), `the source clock as published: "${opened.status}"`);
+  assert.equal(CLOCK.exec(opened.status)[1], opened.clock, `the source clock as published: "${opened.status}"`);
   assert.equal(opened.age, '剛剛', 'the fixture feed is current, so ↻ reads 剛剛');
   assert.match(opened.label, /重新整理到站時間（剛剛）/, '↻ names the age for screen readers');
   console.log(`2. "${opened.status}", ↻ ${opened.age}`);
@@ -76,8 +77,14 @@ try {
   // 3. Manual refresh: rows kept while loading, a lasting result state with the clock, focus kept on ↻.
   const refresh = page.locator('#stoprefresh');
   await refresh.focus();
-  await page.evaluate(() => (window.__workerControl.delay = 2000));
-  await refresh.click();
+  // The delay holds the next reply, so no other reply may be in flight to take it; the tap follows in the same turn.
+  await page.waitForFunction(() => window.__workerControl.requests.length === window.__workerControl.responses.length, null, {
+    timeout: 15000,
+  });
+  await page.evaluate(() => {
+    window.__workerControl.delay = 2000;
+    document.getElementById('stoprefresh').click();
+  });
   await page.waitForFunction(() => document.getElementById('stoprefresh').getAttribute('aria-busy') === 'true', null, { timeout: 5000 });
   const loading = await sheet();
   assert.equal(loading.phase, 'loading');

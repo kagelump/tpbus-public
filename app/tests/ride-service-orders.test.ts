@@ -52,7 +52,8 @@ afterEach(() => {
 describe('live ride service downloads (platform/ride-service-orders)', () => {
   it("reads a city's GetRoute feed into its service paths, under that city's ids", async () => {
     serve(getRoute);
-    const signal = new AbortController().signal;
+    const caller = new AbortController(),
+      signal = caller.signal;
     expect(await live.routePaths('tpe', signal)).toEqual({
       'tpe:R11834': {
         parentPageId: '0100068800',
@@ -61,7 +62,8 @@ describe('live ride service downloads (platform/ride-service-orders)', () => {
       },
     });
     expect(fetched.map(f => f.url)).toEqual([`${FEED_HOSTS.tpe}/GetRoute.gz`]);
-    expect(fetched[0]?.signal).toBeTruthy();
+    caller.abort(); // the caller's signal reaches the download
+    expect(fetched[0]?.signal?.aborted).toBe(true);
 
     serve(getRoute);
     expect(Object.keys(await live.routePaths('ntpc', signal))).toEqual(['ntpc:R11834']);
