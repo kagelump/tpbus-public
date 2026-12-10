@@ -41,7 +41,7 @@ export interface InitResult {
 }
 /** What the core tells the page between replies: a refreshed index, or a refresh that failed or was rejected (the page keeps its index). */
 export type DataCoreEvent =
-  | { event: 'index'; index: StaticIndex; source: 'refresh' | 'pack' | 'baseline'; packs: PackRef[] }
+  | { event: 'index'; index: StaticIndex; source: 'refresh' | 'pack' | 'baseline' | 'intercity'; packs: PackRef[] }
   | { event: 'refresh-failed'; reason: string }
   | { event: 'refresh-rejected'; reason: string };
 
@@ -88,6 +88,8 @@ const downloadSeed = (seedUrl: string) =>
 
 /** Pack checks and the baseline comparison wait at least this long after init: never on the launch path. */
 export const PACK_WORK_DELAY_MS = 10_000;
+/** How long an index waits for the intercity bundle before it is posted without it (the overlay follows as an `index` event). */
+export const INTERCITY_WAIT_MS = 1500;
 
 export class DataCore {
   private provider: TransitProvider;
@@ -129,18 +131,41 @@ export class DataCore {
   }
   private seedUrl: string | null = null;
   private intercity: Promise<IntercityBundle | null> | null = null;
-  /** An index as this core posts it: with the intercity routes laid over it (the bundle is read once). */
-  private async out(index: StaticIndex): Promise<StaticIndex> {
+  /** Each index posted (init or event): a late intercity overlay goes out only if no newer index did. */
+  private posted = 0;
+  /** The intercity bundle, read once; a failed read (not a missing file) is tried again at the next index. */
+  private bundle(): Promise<IntercityBundle | null> | null {
     const load = this.deps.intercity;
-    if (!load || !this.seedUrl) return index;
-    this.intercity ??= load(this.seedUrl).catch(e => {
+    if (!load || !this.seedUrl) return null;
+    return (this.intercity ??= load(this.seedUrl).catch(e => {
       this.deps.log.line('intercity bundle unavailable', undefined, { err: String(e).slice(0, 80) });
+      this.intercity = null;
       return null;
+    }));
+  }
+  /**
+   * An index as this core posts it: with the intercity routes laid over it. The city index never waits more than INTERCITY_WAIT_MS for
+   * the bundle (a local asset in the app, a download on the web): a later bundle is posted as an `index` event (`intercity`).
+   */
+  private async out(index: StaticIndex, packs: PackRef[]): Promise<StaticIndex> {
+    const generation = ++this.posted;
+    const pending = this.bundle();
+    if (!pending) return index;
+    let timer: Cancel | null = null;
+    const waited = await Promise.race([
+      pending,
+      new Promise<undefined>(resolve => (timer = this.deps.scheduler.after(INTERCITY_WAIT_MS, () => resolve(undefined)))),
+    ]);
+    (timer as Cancel | null)?.();
+    if (waited !== undefined) return withIntercity(index, waited);
+    void pending.then(b => {
+      if (b && !this.disposed && generation === this.posted)
+        this.emit({ event: 'index', index: withIntercity(index, b), source: 'intercity', packs });
     });
-    return withIntercity(index, await this.intercity);
+    return index;
   }
   private async emitIndex(e: Extract<DataCoreEvent, { event: 'index' }>) {
-    const index = await this.out(e.index);
+    const index = await this.out(e.index, e.packs);
     if (!this.disposed) this.emit({ ...e, index });
   }
   private packRefs(): PackRef[] {
@@ -196,7 +221,11 @@ export class DataCore {
         // Old cache: keep its Chinese names as the safe fallback, then fetch English from the source.
         void this.packs.rewriteActive(DEFAULT_REGION, index);
         this.startRefresh(rejection); // not awaited: persisting is never on the path to showing the app
-        return { index: await this.out(index), source: cached.upgraded ? `${cache}-migrated` : cache, packs: this.packRefs() };
+        return {
+          index: await this.out(index, this.packRefs()),
+          source: cached.upgraded ? `${cache}-migrated` : cache,
+          packs: this.packRefs(),
+        };
       }
       // A cache written before New Taipei support is Taipei-only: refresh now instead of waiting out the 24 h TTL.
       log.line('cache ready', tInit, {
@@ -205,7 +234,7 @@ export class DataCore {
       });
       if (clock.now() - index.builtAt > TTL_MS || missingSources(index).length) this.startRefresh(rejection);
       else this.scheduleRefresh(); // fresh now: come back when it turns a day old (the app may stay open that long)
-      return { index: await this.out(index), source: cache, packs: this.packRefs() };
+      return { index: await this.out(index, this.packRefs()), source: cache, packs: this.packRefs() };
     }
     if (loaded) {
       // The baked baseline (the bundled seed): re-reading it next launch costs ~0.25 s, so it is not written to IndexedDB (that write
@@ -215,7 +244,11 @@ export class DataCore {
       this.index = loaded.migration.index;
       this.afterInit(true);
       this.startRefresh(rejection);
-      return { index: await this.out(this.index), source: loaded.migration.upgraded ? 'seed-migrated' : 'seed', packs: this.packRefs() };
+      return {
+        index: await this.out(this.index, this.packRefs()),
+        source: loaded.migration.upgraded ? 'seed-migrated' : 'seed',
+        packs: this.packRefs(),
+      };
     }
     const index = await this.provider.loadStatic();
     this.index = index;
@@ -224,7 +257,7 @@ export class DataCore {
       e => log.line('pack write failed', undefined, { err: String(e).slice(0, 80) }),
     );
     this.scheduleRefresh();
-    return { index: await this.out(index), source: 'live', packs: [packRef(DEFAULT_REGION, index)] };
+    return { index: await this.out(index, [packRef(DEFAULT_REGION, index)]), source: 'live', packs: [packRef(DEFAULT_REGION, index)] };
   }
 
   /**

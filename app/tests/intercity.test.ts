@@ -186,6 +186,19 @@ describe('intercity arrivals: live where it is usable, else the timetable, label
     expect(at({ state: 'none' })).toMatchObject({ tier: 'scheduled', fallback: 'none' });
   });
 
+  it("a stale path never hides a fresh path's live time at the same stop", () => {
+    const live: IntercityLive = {
+      state: 'ok',
+      rows: [
+        [
+          { code: 60, info: '1分鐘', plate: null, clock: now - 10 * 60_000 },
+          { code: 400, info: '7分鐘', plate: null, clock: now - 20_000 },
+        ],
+      ],
+    };
+    expect(at(live)).toMatchObject({ tier: 'mid', etaSeconds: 400 });
+  });
+
   it("a dev build's switch forces one source", () => {
     let asked = 0;
     const rows = intercityArrivals(idx, ['tpe:L1'], () => (asked++, ok(300, '5分鐘')), now, { mode: 'schedule' });

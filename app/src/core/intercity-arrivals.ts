@@ -50,9 +50,14 @@ function intercityVisits(idx: StaticIndex, locationIds: readonly Id[], scope?: A
   return out;
 }
 
-/** The best live row at one stop among the paths serving it: the soonest countdown, else a scheduled time, else a status. */
-function bestRow(rows: (IntercityLiveRow | undefined)[]): IntercityLiveRow | undefined {
-  const present = rows.filter((r): r is IntercityLiveRow => !!r);
+/**
+ * The best live row at one stop among the paths serving it: the soonest countdown, else a scheduled time, else a status; a row from a
+ * fresh or aging path before one from a stale path, so a stale path never hides a live time.
+ */
+function bestRow(rows: (IntercityLiveRow | undefined)[], now: number): IntercityLiveRow | undefined {
+  const usable = (r: IntercityLiveRow) => ['fresh', 'aging'].includes(freshness(r.clock, now));
+  const all = rows.filter((r): r is IntercityLiveRow => !!r);
+  const present = all.some(usable) ? all.filter(usable) : all;
   const counting = present.filter(r => r.code !== null && r.code >= 0).sort((a, b) => a.code! - b.code!);
   if (counting.length) return counting[0];
   const rank = (r: IntercityLiveRow) =>
@@ -96,7 +101,7 @@ export function intercityArrivals(
     const state = mode === 'schedule' ? ({ state: 'none' } as const) : live(key);
     let fallback: ScheduleFallback = state.state === 'ok' ? 'none' : state.state;
     if (state.state === 'ok') {
-      const row = bestRow(state.rows[v.seq] ?? []);
+      const row = bestRow(state.rows[v.seq] ?? [], now);
       const f = row ? freshness(row.clock, now) : 'unknown';
       const usable = row && (f === 'fresh' || f === 'aging');
       if (row && (usable || mode === 'live')) {

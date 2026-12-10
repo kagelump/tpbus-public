@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { withIntercity, type IntercityBundle } from '../src/core/intercity';
 import type { IntercityMode } from '../src/core/intercity-arrivals';
-import { FAIL_BACKOFF_MS, IntercityService, REUSE_MS, type KlTransport } from '../src/services/intercity';
+import { FAIL_BACKOFF_MS, IntercityService, LIVE_WAIT_MS, REUSE_MS, type KlTransport } from '../src/services/intercity';
 import type { ArrivalsResult, StaticIndex } from '../src/core/types';
 
 const T0 = Date.UTC(2026, 11, 10, 0, 0); // 08:00 Taipei, a Thursday
@@ -92,6 +92,27 @@ describe('IntercityService', () => {
     expect(sched.calls).toEqual([]);
     const web = setup({ transport: 'none' });
     expect((await web.svc.augment(empty(), web.idx, ['tpe:L1'])).arrivals).toMatchObject([{ fallback: 'unavailable' }]);
+  });
+
+  it('never holds the city rows for a hanging feed: after LIVE_WAIT_MS it answers from what it has, and asks once', async () => {
+    let fired: (() => void) | null = null;
+    let calls = 0;
+    const svc = new IntercityService({
+      transport: { fetchPath: () => (calls++, new Promise(() => {})) },
+      clock: { now: () => T0 },
+      mode: () => 'auto',
+      scheduler: { after: (ms, fn) => (expect(ms).toBe(LIVE_WAIT_MS), (fired = fn), () => {}) },
+    });
+    const idx = index();
+    const pending = svc.augment(empty(), idx, ['tpe:L1']);
+    await Promise.resolve();
+    fired!();
+    expect((await pending).arrivals).toMatchObject([{ tier: 'scheduled', fallback: 'none' }]);
+    const again = svc.augment(empty(), idx, ['tpe:L1']);
+    await Promise.resolve();
+    fired!();
+    await again;
+    expect(calls).toBe(1); // the hanging download is shared, not repeated
   });
 
   it('a route view asks only its own direction', async () => {

@@ -263,7 +263,13 @@ export function bootstrap(env: AppEnv): void {
           devData.then(d => (d.intercity ? d.intercity.fetchPath(path, signal) : Promise.reject(new Error('no Keelung eBus here')))),
       }
     : liveKlTransport();
-  const intercity = new IntercityService({ transport: klTransport, clock: liveClock, mode: intercityMode, log: liveLog });
+  const intercity = new IntercityService({
+    transport: klTransport,
+    clock: liveClock,
+    scheduler: liveScheduler,
+    mode: intercityMode,
+    log: liveLog,
+  });
   /** The data worker's choice of data at boot (`?fixture`, `?fixture=long`); a Retry loads the same. */
   let dataChoice: boolean | 'long' = false;
   const data = new DataClient(devData ? deferredWorkerHost(devData.then(d => d.worker)) : undefined),

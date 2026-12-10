@@ -1,7 +1,8 @@
 // services/intercity: the intercity layer of every arrivals request (the Taipei–Keelung intercity buses). The data worker answers for the city feeds; this adds the
 // intercity rows at the same locations: Keelung eBus live rows (one request per route direction in view, on the page, because the native
 // HTTP plugin that reaches it lives here), then core/intercity-arrivals picks live or timetable per stop. A direction's download is
-// reused for REUSE_MS and backs off after a failure; a failed direction keeps its last rows, which age on their own change clock.
+// reused for REUSE_MS and backs off after a failure; a failed direction keeps its last rows, which age on their own change clock. An
+// answer waits for Keelung eBus at most LIVE_WAIT_MS, so the city rows are never held up by it.
 //
 // The transport is taken by shape: platform/kl-transport (native: CapacitorHttp; the dev server: its proxy), a replayed session, or none
 // (a web build: the timetable only, which the stop says).
@@ -9,7 +10,7 @@ import { intercityArrivals, type IntercityLive, type IntercityLiveRow, type Inte
 import { isIntercityId, patternKey } from '../core/intercity';
 import { KlSnapshots, parseKlDirection } from '../core/kl-eta';
 import type { ArrivalScope, ArrivalsResult, Id, StaticIndex } from '../core/types';
-import type { Clock, Log } from '../ports';
+import type { Clock, Log, Scheduler } from '../ports';
 
 /** One Keelung eBus direction's download: the body (JSON text or parsed) and the device time it arrived. */
 export interface KlTransport {
@@ -22,6 +23,8 @@ export interface IntercityDeps {
   /** Which sources to use (a dev build's switch; `auto` otherwise). Read at each request. */
   mode: () => IntercityMode;
   log?: Log;
+  /** Timers (default: setTimeout), for the LIVE_WAIT_MS cap. */
+  scheduler?: Pick<Scheduler, 'after'>;
 }
 
 /** A direction's download is reused this long: the site caches about 30 s and its trunk rows change about once a minute. */
@@ -31,6 +34,11 @@ export const FAIL_BACKOFF_MS = 15_000,
   FAIL_BACKOFF_MAX_MS = 120_000;
 /** At most this many directions are asked at once. */
 export const MAX_PARALLEL = 4;
+/**
+ * An arrivals answer waits at most this long for Keelung eBus: the city rows are never held up by it. Downloads still running go on, and
+ * the next poll uses them; meanwhile the stop shows the rows already held, or the timetable.
+ */
+export const LIVE_WAIT_MS = 1500;
 
 interface PathState {
   fetchedAt: number | null;
@@ -136,7 +144,12 @@ export class IntercityService {
       ? isIntercityId(scope.routeId)
       : locationIds.some(id => (index.visitsByLocation[id] ?? []).some(v => isIntercityId(v.routeId)));
     if (!hasVisits) return result;
-    await this.refresh(paths);
+    if (paths.length) {
+      const after = this.d.scheduler?.after ?? ((ms: number, fn: () => void) => clearTimeout.bind(null, setTimeout(fn, ms)));
+      let cancel: (() => void) | null = null;
+      await Promise.race([this.refresh(paths), new Promise<void>(resolve => (cancel = after(LIVE_WAIT_MS, resolve)))]);
+      (cancel as (() => void) | null)?.();
+    }
     const rows = intercityArrivals(index, locationIds, key => this.live(index, key), this.d.clock.now(), { mode, scope });
     return rows.length ? { ...result, arrivals: [...result.arrivals, ...rows] } : result;
   }
