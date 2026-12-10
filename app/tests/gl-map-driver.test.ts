@@ -76,7 +76,7 @@ describe('MapLibreDriver: the camera (moved from the GL camera port)', () => {
     expect(calls[0]!.eventData?.originalEvent).toEqual({ type: 'compass' });
   });
 
-  it('outcomes: completed on the target, interrupted by a stop or another move; a chain’s links end with it; others’ moveends ignored', async () => {
+  it('outcomes: completed on the target, interrupted by a stop or another move; a chain’s link ends when the next carries it on, the last with the chain; others’ moveends ignored', async () => {
     const { driver, finish, fire, listenerCount } = make();
     const base = listenerCount('moveend');
     const jump = driver.move({ source: 'selection', target: { zoom: 17 }, durationMs: null, byUser: false });
@@ -96,8 +96,8 @@ describe('MapLibreDriver: the camera (moved from the GL camera port)', () => {
     const h1 = driver.move({ source: 'heading', target: { bearing: 10 }, durationMs: 150, chain: 'h', byUser: false });
     const h2 = driver.move({ source: 'heading', target: { bearing: 20 }, durationMs: 150, chain: 'h', byUser: false });
     finish();
-    // One moveend for the whole chain: every link resolves with it (the director has already superseded the earlier ones).
-    expect(await Promise.all([h1, h2])).toEqual(['interrupted', 'completed']);
+    // One moveend for the whole chain: an earlier link resolves superseded when the next carries it on, the last with the chain's end.
+    expect(await Promise.all([h1, h2])).toEqual(['superseded', 'completed']);
     expect(listenerCount('moveend')).toBe(base); // no listener left behind
   });
 
@@ -471,6 +471,7 @@ describe('GlJsRenderer over MapLibreDriver: continuing camera commands (#637 ite
         transition: { kind: 'animate', durationMs: 150, ...(continues ? { continues: true } : {}) },
       });
     fake.calls.length = 0;
+    const baseline = fake.listenerCount('moveend');
     turn('a', 10);
     turn('b', 20);
     turn('c', 30);
@@ -481,13 +482,15 @@ describe('GlJsRenderer over MapLibreDriver: continuing camera commands (#637 ite
       ['a', 'superseded'],
       ['b', 'superseded'],
     ]);
+    for (let i = 0; i < 50; i++) turn(`x${i}`, 30); // a long turn keeps one moveend listener for the chain, not one per link
+    expect(fake.listenerCount('moveend')).toBeLessThanOrEqual(baseline + 1);
     fake.finish();
     await Promise.resolve();
-    expect(ends().at(-1)).toEqual(['c', 'completed']);
+    expect(ends().at(-1)).toEqual(['x49', 'completed']);
     // A command that does not continue stops the camera first, as before.
     turn('d', 40);
     turn('e', 50, false);
-    expect(fake.calls.slice(3).map(c => c.kind)).toEqual(['easeTo', 'stop', 'easeTo']);
+    expect(fake.calls.slice(53).map(c => c.kind)).toEqual(['easeTo', 'stop', 'easeTo']);
     expect(fake.calls.at(-1)!.options!.easeId).toBeUndefined();
     await renderer.dispose();
   });

@@ -212,6 +212,8 @@ const ALL_ON: InteractionPolicy = { pan: true, zoom: true, rotate: true, pitch: 
 const ALL_OFF: InteractionPolicy = { pan: false, zoom: false, rotate: false, pitch: false, doubleTapZoom: false };
 export class MapLibreDriver implements GlMapDriver {
   private seq = 0;
+  /** Each chain's link still waiting for its end: a link carried on by the next one ends `superseded` (one listener per chain). */
+  private chainLinks = new Map<string, (outcome: CameraOutcome) => void>();
   private gestures: GestureState = { policy: ALL_ON, touchPitch: true, ride: false };
   /** The zoom handlers' `around` as last enabled, and the pinch's twist as last set (MapLibre does not report either). */
   private zoomAround: 'center' | undefined = undefined;
@@ -264,7 +266,8 @@ export class MapLibreDriver implements GlMapDriver {
    * gesture, but for a move marked as the person's own (`byUser`). Resolves with the move's own end, and nothing else: its `moveend`
    * (MapLibre fires it at the end, and when a gesture, `stop` or another move interrupts it) is `completed` when the camera stands on the
    * target, else `interrupted`; `rejected` when the call throws. The links of a chain share one tag, since MapLibre fires one `moveend`
-   * for the whole chain: each resolves with it. Supersession is the caller's.
+   * for the whole chain: a link resolves `superseded` when the next one carries it on (so a long chain, a compass turn, keeps one
+   * listener), the last with the chain's end. Other supersession is the caller's.
    */
   private run(target: Partial<Camera>, o: MoveOptions): Promise<CameraOutcome> {
     const map = this.map as unknown as CameraMap;
@@ -276,8 +279,13 @@ export class MapLibreDriver implements GlMapDriver {
     return new Promise<CameraOutcome>(resolve => {
       const end = (outcome: CameraOutcome) => {
         map.off('moveend', onEnd);
+        if (o.chain && this.chainLinks.get(o.chain) === end) this.chainLinks.delete(o.chain);
         resolve(outcome);
       };
+      if (o.chain) {
+        this.chainLinks.get(o.chain)?.('superseded');
+        this.chainLinks.set(o.chain, end);
+      }
       // Listening before the call: a jump, or a 0 ms ease, fires its moveend inside it.
       const onEnd = (e: MoveEvent) => {
         if (e?.[CAMERA_MOVE_TAG] === tag) end(reached(map, target) ? 'completed' : 'interrupted');

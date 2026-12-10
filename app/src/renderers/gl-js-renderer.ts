@@ -339,7 +339,8 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
     const instant = command.transition.kind === 'instant' || this.scene.profile.motion === 'reduced';
     const continues = !instant && isContinuing(command);
     if (this.pending) {
-      // A continuing command carries on the continuing one in flight: the camera keeps moving, only its target changes.
+      // A continuing command carries on the continuing one in flight: the camera keeps moving, only its target changes. (One whose end
+      // MapLibre has fired but the driver has not yet reported ends `superseded` here, and the new one starts afresh: harmless.)
       if (!continues || !isContinuing(this.pending)) this.driver.stopCamera();
       this.finishCamera('superseded');
     }
