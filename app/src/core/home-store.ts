@@ -153,6 +153,40 @@ export function removeFavoriteStop(data: HomeStoreData, id: Id): HomeStoreData {
   delete stops[clean];
   return { ...data, order: data.order.filter(x => x !== clean), stops };
 }
+/**
+ * Favourites saved under a location id the index no longer lists, moved to the id it was folded into (`StaticIndex.locationAliases`:
+ * a New Taipei boarding side that is now shown as the Taipei one of the same kerb). The saved place in the order, its time and its
+ * pinned/hidden choices are kept; when the target is saved too, the two merge into the target's entry. An id the index still lists is
+ * never moved. Returns `data` itself when nothing changes.
+ */
+export function remapFavorites(data: HomeStoreData, aliases: Record<Id, Id> | undefined, listed: (id: Id) => boolean): HomeStoreData {
+  if (!aliases) return data;
+  const to = (id: Id): Id | null => {
+    const t = Object.hasOwn(aliases, id) ? safeId(aliases[id]) : null;
+    return t && t !== id && !listed(id) ? t : null;
+  };
+  if (!data.order.some(id => to(id))) return data;
+  const stops: Record<Id, HomeSavedStop> = {},
+    order: Id[] = [];
+  for (const id of data.order) {
+    const s = stopOf(data, id)!,
+      key = to(id) ?? id,
+      prev = Object.hasOwn(stops, key) ? stops[key] : undefined;
+    if (!prev) {
+      stops[key] = { ...s, id: key };
+      order.push(key);
+      continue;
+    }
+    const hidden = [...new Set([...prev.hidden, ...s.hidden])];
+    stops[key] = {
+      id: key,
+      addedAt: Math.min(prev.addedAt, s.addedAt),
+      pinned: [...new Set([...prev.pinned, ...s.pinned])].filter(k => !hidden.includes(k)),
+      hidden,
+    };
+  }
+  return { ...data, order, stops };
+}
 /** True when a saved boarding side's own place is the one already on screen, so the favorite action must not reload it (that would reset arrivals and restart polling). */
 export const homeAlreadyOpen = (openPlaceId: Id | null, openLocId: Id | null, homeLocId: Id | null, homePlaceId: Id | null): boolean =>
   !!homeLocId && !!homePlaceId && openPlaceId === homePlaceId && openLocId === homeLocId;
@@ -194,6 +228,10 @@ export class HomeStore {
   }
   removeFavorite(id: Id): void {
     this.commit(removeFavoriteStop(this.state, id));
+  }
+  /** Follow folded location ids (`remapFavorites`) once an index is in use; saved only when something moved. */
+  followAliases(aliases: Record<Id, Id> | undefined, listed: (id: Id) => boolean): void {
+    this.commit(remapFavorites(this.state, aliases, listed));
   }
   /** Add when absent, remove when present; returns whether it is a favourite afterwards. */
   toggleFavorite(id: Id): boolean {
