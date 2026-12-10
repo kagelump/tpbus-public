@@ -114,7 +114,6 @@ function harness(over: Partial<StopScreenDeps> = {}) {
     layoutModel: { sheet: { sheetPx: 300 }, sizes: () => ({ peek: 100, main: 300, full: 700 }) },
     catIndex: () => INDEX,
     uiLang: () => 'zh-Hant',
-    showSideTabs: () => true,
     observeSourceClock: () => {},
     paintCardRouteLoading: () => {},
     setText: (el, text) => void (el.textContent = text),

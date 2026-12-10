@@ -1,5 +1,5 @@
 // features/settings/menu: the ⋯ menu on the search bar (Phase 2 step 2.1c): opening and closing it, its keyboard, an outside tap, and
-// its switches (keypad side, side tabs, live buses, low-power follow, 3D buses). The items that open something elsewhere (收藏站牌,
+// its switches (keypad side, live buses, low-power follow, 3D buses). The items that open something elsewhere (收藏站牌,
 // the language, the dialogs) have their own listeners; the menu only closes as they act. Listeners are added by `mount`, which bootstrap.ts
 // calls where they were registered before. The DOM binding holds no state: the menu's open state is its `hidden` attribute.
 
@@ -26,7 +26,6 @@ export interface SettingsMenuDeps {
 /** The switch buttons and the setting each flips. */
 const TOGGLES: readonly [string, MenuToggle][] = [
   ['keysidebtn', 'keypadSide'],
-  ['tabsbtn', 'showSideTabs'],
   ['busesbtn', 'showBuses'],
   ['lowpowerbtn', 'lowPowerRide'],
   ['bus3dbtn', 'bus3d'],

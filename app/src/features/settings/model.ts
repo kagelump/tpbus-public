@@ -43,7 +43,7 @@ export function menuStep(index: number, count: number, key: string): number | nu
 }
 
 /** The ⋯ menu's switches, each by the setting it flips. */
-export type MenuToggle = 'keypadSide' | 'showSideTabs' | 'showBuses' | 'lowPowerRide' | 'bus3d';
+export type MenuToggle = 'keypadSide' | 'showBuses' | 'lowPowerRide' | 'bus3d';
 
 /**
  * A menu switch's next value, or undefined when it cannot change now: 3D buses are greyed out until live buses are on. Low-power follow

@@ -104,28 +104,6 @@ try {
   await page.waitForFunction(id => window.__tpbus.place && window.__tpbus.selLoc === id, secondId, { timeout: 30000 });
   assert.equal(await page.evaluate(() => window.__tpbus.place.id), place.id);
 
-  // With tabs off, the title is the visible boarding-side cue. Neither it nor the stop name
-  // may clip beside the extra switch button on a narrow phone.
-  await page.setViewportSize({ width: 320, height: 640 });
-  await page.locator('#menubtn').click();
-  await page.locator('#tabsbtn').click();
-  await page.waitForFunction(() => {
-    const sheet = document.getElementById('sheet');
-    return sheet.classList.contains('no-tabs') && !sheet.classList.contains('is-peek') && !window.__tpbus.ctl.isSettling();
-  });
-  assert.equal(await page.locator('#pname').textContent(), 'Xinyi & Dunhua Intersection');
-  assert.equal(await page.locator('#direction').textContent(), 'Southbound to Daan Junior High School');
-  const clippedLabels = await page.evaluate(() =>
-    ['pname', 'direction'].filter(id => {
-      const label = document.getElementById(id);
-      return label.clientWidth === 0 || label.scrollWidth > label.clientWidth + 1 || label.scrollHeight > label.clientHeight + 1;
-    }),
-  );
-  assert.deepEqual(clippedLabels, [], 'The stop name and boarding direction must both be readable');
-  await page.locator('#menubtn').click();
-  await page.locator('#tabsbtn').click();
-  await page.setViewportSize({ width: 390, height: 780 });
-
   // Clearing one side keeps the other (never a replace/flush), and homeId follows the first saved side.
   await page.evaluate(id => window.__tpbus.openFavorite(id), firstId);
   await page.waitForFunction(id => window.__tpbus.selLoc === id, firstId, { timeout: 15000 });

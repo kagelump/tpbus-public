@@ -959,7 +959,6 @@ export function bootstrap(env: AppEnv): void {
     });
     $('aboutbtn').textContent = tr(l, '關於', 'About');
     $('favbtn').textContent = tr(l, '收藏站牌', 'Favorite stops');
-    $('tabsbtn').textContent = tr(l, '顯示底部站位按鈕', 'Show side buttons at the bottom');
     $('themebtn').textContent = tr(l, '地圖配色', 'Map colours');
     syncKeypadSideButton(l);
     $('themestitle').textContent = tr(l, '地圖配色', 'Map colours');
@@ -1685,7 +1684,6 @@ export function bootstrap(env: AppEnv): void {
     layoutModel,
     catIndex: () => catIndex(),
     uiLang: () => uiLang(),
-    showSideTabs: () => settings.get().showSideTabs,
     observeSourceClock: (sourceUpdatedAt, now) => adapter.signals?.observeSourceClock(sourceUpdatedAt, now),
     paintCardRouteLoading: () => paintCardRouteLoading(),
     setText: (el, text) => setText(el, text),
@@ -2412,7 +2410,7 @@ export function bootstrap(env: AppEnv): void {
       // is about to be hidden, move focus to the equivalent visible control instead of dropping to <body>.
       const active = document.activeElement;
       if (isPeek && active && $('tabs').contains(active)) focusControl($('peek-switch'), false);
-      else if (!isPeek && settings.get().showSideTabs && active === $('peek-switch'))
+      else if (!isPeek && active === $('peek-switch'))
         focusControl($('tabs').querySelector<HTMLElement>('.tab[aria-pressed="true"]'), false);
 
       if (router.mounted === 'route' && router.nav.current.kind === 'route') routeList.peekChanged(isPeek, routeFocusCandidate);
@@ -3469,7 +3467,7 @@ export function bootstrap(env: AppEnv): void {
       : undefined;
   settingsMenu.mountMenu();
 
-  // ---- menu items: favourites, bottom side buttons on/off, language, about
+  // ---- menu items: favourites, language, about
   // 收藏站牌 raises the zero-state sheet on its 收藏 tab (it replaced the favourites dialog).
   $('favbtn').addEventListener('click', () => {
     if (afterData(() => $('favbtn').click())) return;
@@ -3566,11 +3564,6 @@ export function bootstrap(env: AppEnv): void {
     syncKeypadSideButton();
     keypad.refresh();
   }
-  function applySideTabs() {
-    const on = settings.get().showSideTabs;
-    $('sheet').classList.toggle('no-tabs', !on);
-    $('tabsbtn').setAttribute('aria-checked', String(on));
-  }
   function applyBusesButtons() {
     const buses = settings.get().showBuses;
     $('busesbtn').setAttribute('aria-checked', String(buses));
@@ -3589,7 +3582,7 @@ export function bootstrap(env: AppEnv): void {
       startBuses(stopSession.place);
     } // only on a real change
   }
-  /** The card area grows or shrinks with the side buttons. */
+  /** Lay the stop sheet's cards out again for the card area. */
   function refreshCardArea() {
     if (catIndex()) {
       ctl.schedule();
@@ -3599,7 +3592,6 @@ export function bootstrap(env: AppEnv): void {
   const SETTING_EFFECTS: Record<SettingEffect, () => void> = {
     keypadSide: applyKeypadSide,
     themes: () => mapIntent.writeBase({ themes: viewThemes(settings.get()) }),
-    sideTabs: applySideTabs,
     busesButtons: applyBusesButtons,
     busLook: applyBusLook,
     labSwitches: paintBusesBtn,
