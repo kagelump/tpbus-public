@@ -66,6 +66,7 @@ import { afterGesture, fabLook, followsYou, locateTap, userCamera, type MapMode 
 import { BOOT_EFFECTS, settingEffects, SettingsController, SettingsMenu, SettingsView, type SettingEffect } from '../features/settings';
 import { createTelemetryPreview, renderTelemetryPreview, renderTelemetryQa } from '../ui/telemetry-preview';
 import { createTelemetryQa } from './telemetry-qa';
+import { watchSearchTaps, watchStalls } from '../measurement/responsiveness';
 import { RideReminderUi } from '../features/journey/reminder-ui';
 import { nativeRideReminder } from '../platform/ride-reminder';
 import { journeyAlert } from '../ui/journey-variants';
@@ -1019,7 +1020,9 @@ export function bootstrap(env: AppEnv): void {
       : undefined;
   if (telemetryPreview) $('aboutbody').addEventListener('change', telemetryPreview.change);
   // Native telemetry QA: only a `vite build --mode telemetry-qa` bundle in the iOS/Android app; production builds drop this code.
-  let telemetryQaAppVersion: string | undefined;
+  let telemetryRelease: { app_version?: string; app_build?: number } | undefined;
+  /** Starts or stops the responsiveness watches to match analytics (set once the search box exists). */
+  let syncResponsiveness = () => {};
   let telemetryQaStatus = '';
   const qaBuild = import.meta.env.MODE === 'telemetry-qa';
   // A QA build sends to the QA projects; a release build to the PostHog project its build settings name (none in a stock build).
@@ -1029,7 +1032,7 @@ export function bootstrap(env: AppEnv): void {
           environment: qaBuild ? 'beta' : 'production',
           platform: isNativeApp() ? Capacitor.getPlatform() : 'web',
           bundleVersion: __APP_VERSION__,
-          appVersion: () => telemetryQaAppVersion,
+          release: () => telemetryRelease,
           posthog: qaBuild
             ? { projectToken: import.meta.env.VITE_POSTHOG_QA_PROJECT_TOKEN, region: import.meta.env.VITE_POSTHOG_QA_REGION }
             : { projectToken: import.meta.env.VITE_POSTHOG_PROJECT_TOKEN, region: import.meta.env.VITE_POSTHOG_REGION },
@@ -1087,14 +1090,27 @@ export function bootstrap(env: AppEnv): void {
     }
   });
   if (telemetry) {
-    void nativeVersion(OTA?.updater ?? capacitorUpdater).then(v => (telemetryQaAppVersion = v ?? undefined)); // the web too (the plugin's web version)
     window.addEventListener('pagehide', telemetry.stop);
     const syncTelemetry = () =>
-      void Promise.all((['analytics', 'diagnostics'] as const).map(signal => telemetry.set(signal, sharing.allows(signal)))).then(() =>
-        refreshAbout(),
-      );
-    sharing.subscribe(syncTelemetry);
-    syncTelemetry();
+      void Promise.all((['analytics', 'diagnostics'] as const).map(signal => telemetry.set(signal, sharing.allows(signal)))).then(() => {
+        refreshAbout();
+        syncResponsiveness();
+      });
+    // Sessions read the native version and build when they start, so start them once the shell has reported both (an OTA
+    // install's events then carry the store build it runs on). The integrity plugin gives both; the updater only the version.
+    const release = async () => {
+      // A shell that never answers must not keep telemetry off: after 3 s, start without the native fields.
+      const timeout = new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), 3000));
+      const info = await Promise.race([reportReleaseInfo().catch(() => undefined), timeout]);
+      if (info) return { app_version: info.app_version, app_build: info.app_build };
+      const version = await nativeVersion(OTA?.updater ?? capacitorUpdater);
+      return version ? { app_version: version } : undefined;
+    };
+    void release().then(info => {
+      telemetryRelease = info;
+      sharing.subscribe(syncTelemetry);
+      syncTelemetry();
+    });
   }
   if (telemetryQa) {
     const report = (zh: string, en: string) => {
@@ -2533,6 +2549,38 @@ export function bootstrap(env: AppEnv): void {
     res = searchScreen.res,
     keypad = searchScreen.keypad,
     searchCtl = searchScreen.searchCtl;
+  // Stalls and unanswered search taps: watched only while analytics is on, so nothing runs for someone who turned sharing off.
+  if (telemetry) {
+    let stops: (() => void)[] = [];
+    syncResponsiveness = () => {
+      const on = telemetry.state.analytics.on;
+      if (on && !stops.length) {
+        const stalls = watchStalls({
+          analytics: telemetry.analytics,
+          now: () => performance.now(),
+          setInterval: (fn, ms) => setInterval(fn, ms),
+          clearInterval: handle => clearInterval(handle as ReturnType<typeof setInterval>),
+          visible: () => document.visibilityState === 'visible',
+          onVisibilityChange: fn => {
+            document.addEventListener('visibilitychange', fn);
+            return () => document.removeEventListener('visibilitychange', fn);
+          },
+        });
+        const taps = watchSearchTaps({
+          analytics: telemetry.analytics,
+          input: qi,
+          now: () => performance.now(),
+          setTimeout: (fn, ms) => setTimeout(fn, ms),
+          engaged: () => searchCtl.engaged,
+        });
+        stops = [stalls.stop, taps.stop];
+      } else if (!on && stops.length) {
+        for (const stop of stops) stop();
+        stops = [];
+      }
+    };
+    syncResponsiveness();
+  }
   // What each Back press closes (shell/back-handlers): registered once search exists; the page's Escape is bound above.
   installBackHandlers(backChain, {
     openDialog: () => document.querySelector<HTMLDialogElement>('dialog[open]'),

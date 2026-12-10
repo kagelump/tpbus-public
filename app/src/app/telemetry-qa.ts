@@ -18,8 +18,11 @@ export interface TelemetryQaInputs {
   environment: 'beta' | 'production' | undefined;
   platform: string;
   bundleVersion: string;
-  /** The installed binary's version, when the native shell reports one. */
-  appVersion?: () => string | undefined;
+  /**
+   * The installed binary's version and build number, when the native shell reports them. With `bundleVersion` (the running
+   * web bundle, OTA or not) they tell an OTA install from the store build it runs on.
+   */
+  release?: () => { app_version?: string; app_build?: number } | undefined;
   posthog: { projectToken: string | undefined; region: string | undefined };
   sentryDsn: string | undefined;
   /** Loads the Sentry adapter on first use, so the SDK is fetched only once diagnostics are switched on. */
@@ -30,7 +33,16 @@ export interface TelemetryQaInputs {
   identity?: Pick<InstallationIdentity, 'current' | 'onReset'>;
 }
 
-const searchEvents = new Set(['search_started', 'search_results_shown', 'search_no_results', 'search_abandoned', 'search_unavailable']);
+// The events the app sends: search outcomes, and the responsiveness signals (measurement/responsiveness.ts).
+const sentEvents = new Set([
+  'search_started',
+  'search_results_shown',
+  'search_no_results',
+  'search_abandoned',
+  'search_unavailable',
+  'ui_stall',
+  'search_tap_unresponsive',
+]);
 
 export type TelemetryQaState = Readonly<Record<TelemetrySignal, { configured: boolean; on: boolean }>>;
 
@@ -43,12 +55,13 @@ export function createTelemetryQa(inputs: TelemetryQaInputs) {
   const startedAt = inputs.now();
 
   const context = (): MeasurementContext => {
-    const appVersion = inputs.appVersion?.();
+    const { app_version, app_build } = inputs.release?.() ?? {};
     return {
       environment,
       platform,
       bundle_version: inputs.bundleVersion,
-      ...(appVersion ? { app_version: appVersion } : {}),
+      ...(app_version ? { app_version } : {}),
+      ...(app_build ? { app_build } : {}),
     };
   };
 
@@ -95,7 +108,7 @@ export function createTelemetryQa(inputs: TelemetryQaInputs) {
 
   const analytics: Analytics = {
     track(event) {
-      if (on.analytics && searchEvents.has(event.name)) posthog?.analytics.track(event);
+      if (on.analytics && sentEvents.has(event.name)) posthog?.analytics.track(event);
     },
   };
 
