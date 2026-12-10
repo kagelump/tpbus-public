@@ -1,16 +1,22 @@
 // Extract marked-crossing objects and surface roads from a Geofabrik Taiwan extract (osmium-tool required).
 //   node scripts/extract-street-geofabrik.mjs data/geofabrik/taiwan-261114.osm.pbf   -> data/street-raw.json (git-ignored; rebuilt from the pbf)
+//   ... [--bbox W,S,E,N] [--out data/street-raw-<area>.json]: another area (default: Taipei and New Taipei, below) and output file.
 // Data © OpenStreetMap contributors, ODbL.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 const pbf = process.argv[2];
-if (!pbf) throw new Error('usage: extract-street-geofabrik.mjs <taiwan.osm.pbf>');
+if (!pbf) throw new Error('usage: extract-street-geofabrik.mjs <taiwan.osm.pbf> [--bbox W,S,E,N] [--out file.json]');
+const arg = (k, d) => {
+  const i = process.argv.indexOf(k);
+  return i > 0 ? process.argv[i + 1] : d;
+};
 const work = mkdtempSync(join(tmpdir(), 'tpbus-street-')),
   run = (...a) => execFileSync('osmium', a, { encoding: 'utf8', maxBuffer: 1 << 28 });
 // Taipei City + New Taipei City: the extent of every stop location in the index (121.23-122.00 E, 24.84-25.30 N) plus a 0.02 deg margin.
-const BBOX = '121.21,24.82,122.02,25.32';
+const BBOX = arg('--bbox', '121.21,24.82,122.02,25.32');
+if (!/^-?[\d.]+(,-?[\d.]+){3}$/.test(BBOX)) throw new Error(`--bbox wants W,S,E,N in degrees, got ${BBOX}`);
 run('extract', '-b', BBOX, '-s', 'complete_ways', '-O', '-o', join(work, 'taipei.pbf'), pbf);
 run(
   'tags-filter',
@@ -95,5 +101,6 @@ const NOT_FOR_BUSES = new Set(['parking_aisle', 'driveway', 'drive-through', 'em
 const serviceRoads = feats('svc.geojson')
   .filter(f => !NOT_FOR_BUSES.has(f.properties.service))
   .map(f => ({ id: Number(String(f.id).replace(/^w/, '')), tags: tags(f.properties), geometry: f.geometry.coordinates }));
-writeFileSync(new URL('../data/street-raw.json', import.meta.url), JSON.stringify({ crossings, roads, serviceRoads }));
+const out = arg('--out', '');
+writeFileSync(out || new URL('../data/street-raw.json', import.meta.url), JSON.stringify({ bbox: BBOX, crossings, roads, serviceRoads }));
 console.log({ crossings: crossings.length, roads: roads.length, serviceRoads: serviceRoads.length });
