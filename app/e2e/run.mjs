@@ -76,6 +76,7 @@ const FLOWS = [
   ['ride-off-route', 'e2e/ride-off-route.mjs', '/'], // a followed bus off its route keeps the route (muted) and your stop
   ['smart-follow', 'e2e/smart-follow.mjs', '/'],
   ['low-power-ride', 'e2e/low-power-ride.mjs', '/'], // low-power follow: flat top-down ride, context loss, pinch, lost GPS, normal ride unchanged
+  ['control-names', 'e2e/control-names.mjs', '/?fixture'], // #449: ⋯ and the toggles (keypad switch, ☆, sides, bell) are named by their text in Chromium's accessibility tree, never aria-label (Android's WebView drops it)
   ['ride-reminder', 'e2e/ride-reminder.mjs', '/?fixture'], // journey mode on the simulated runtime (?ridesim): bell, inline problems, bar, End/Undo, tap, variants
   ['ride-reminder-sequence', 'e2e/ride-reminder-sequence.mjs', '/?fixture'], // alert path on the simulated runtime: start, stop sequence, End, Undo, one alert (shared scenario)
   ['journey-replay', 'e2e/journey-replay.mjs', '/'], // ?replay=journey&ridesim: the kernel's Start → alert scenario in the page: two candidate routes, commit, bell, the device track to one alert

@@ -180,8 +180,10 @@ the flow asserts the honest outcome ("Tracking stopped", Dismiss). A process the
   built, destroys the crashed WebView and recreates the activity. On iOS the page reloads and reattaches to the journey.
 - Fixed in the markup: on Android's WebView a button with `aria-pressed` (the boarding-side buttons, the route list's bell) or the
   ⋯ menu button lost its `aria-label` in the accessibility tree (UIAutomator saw an unnamed ToggleButton). The name is now visually hidden
-  text in the button, which Android keeps, and the flows select all three by name on both platforms. Whether TalkBack reads them as
-  expected still needs a check on a device.
+  text in the button, which Android keeps, and the flows select all three by name on both platforms. The other toggles (the search
+  box's keypad switch, the stop sheet's ☆, the follow button) are named the same way (`src/ui/button-name.ts`), and the browser flow
+  `control-names` checks in Chromium's accessibility tree that each takes its name from its text, never an aria-label. Whether
+  TalkBack reads them as expected still needs a check on a device.
 - On `android-native`, stops are drawn as small dots, not the bus pictograms iOS and GL JS draw.
 - On the iOS 26.3 Simulator, the ⋯, ◎ and ✕ button glyphs drew as the missing-glyph box: they are SVG icons now (`src/ui/icons.ts`).
 - The iOS app log (`app.log`) is the unified log: native lines, not the WebView console, which Capacitor prints to stdout. On the CI
@@ -224,6 +226,7 @@ Write `flows/<name>.yaml` (plain Maestro; branch on `platform:` with `runFlow: w
 `phases` (Maestro files with runner steps between them) or `after` check, and add a row above. A flow that needs the live data path
 or the OTA check declares `replay` (its starting scenarios) and runs on the replay build; see "The replay build" for why its phases
 launch the app from the runner. Select elements by their
-accessible name (the `aria-label` the app already sets for screen readers), not by position. iOS does not carry DOM ids; Android's
+accessible name (the name the app already gives screen readers; on a toggle or ⋯ it is visually hidden text, since Android's WebView
+drops those buttons' `aria-label`), not by position. iOS does not carry DOM ids; Android's
 WebView does (as the resource id), so an Android-only branch may use `id:` where Android drops the name. Take a `map-*` screenshot wherever the map should be drawn, after `runFlow: common/map-drawn.yaml` so the tiles are in.
 Never run two Maestro sessions against the same device at once.

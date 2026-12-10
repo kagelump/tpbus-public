@@ -53,6 +53,7 @@ import {
 } from '../../core/follow/follow-view';
 import { stretchCache, type SmartRoute, planSmartLeg, smartLegChange, type SmartLeg } from '../../core/smart-follow';
 import { NO_SUSPEND, resumeVerdict, suspendFollow, suspendOnInput, type FollowMemo, type FollowSuspend } from './model';
+import { setButtonName } from '../../ui/button-name';
 
 export interface RideState {
   vehicle: VehicleKey;
@@ -780,7 +781,7 @@ export class FollowController {
         : ride.paused
           ? tr(lang, '繼續跟車', 'Resume following')
           : tr(lang, '結束跟車視角', 'Stop following');
-    b.setAttribute('aria-label', label);
+    setButtonName(b, label); // text, not aria-label: Android's WebView drops a pressed toggle's label (#449)
     b.title = label;
     const lift = recenterShown ? 58 : 0;
     if (side) {

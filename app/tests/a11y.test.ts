@@ -162,6 +162,10 @@ describe('accessibility contracts', () => {
     const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
     expect(html).toContain('id="savestop"');
     expect(html).toContain('aria-pressed="false"');
+    // Named by its text, not aria-label: Android's WebView drops a pressed toggle's aria-label (#449).
+    expect(html).toMatch(
+      /<button id="savestop" type="button" aria-pressed="false" title="加入收藏">\s*<span class="sr-only">加入收藏<\/span>/,
+    );
     expect(html).not.toContain('data-home-open');
     expect(html).not.toContain('data-home-action');
   });
