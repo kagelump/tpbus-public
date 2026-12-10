@@ -156,7 +156,7 @@ export function rng(seed = 1) {
  * `lagS` later. Like the poller (`FeedCadence`) it learns a period only from clock steps that span an unchanged poll and are no longer
  * than MAX_SOURCE_PERIOD_MS, needs two such steps among the last 8 (the period is the smallest), polls every POLL_PERIOD_MS but never
  * before the next expected clock plus PUBLISH_MARGIN_MS, and retries an unchanged clock after UNCHANGED_RETRY_MS (STALLED_RETRY_MS once
- * it is older than MAX_SOURCE_PERIOD_MS, or than its period plus margin and a retry).
+ * it is older than both MAX_SOURCE_PERIOD_MS and its period plus margin and one retry).
  * Simulated over `polls` polls with jitter; returns {intervalS, pollsPerHour, unchangedShare}.
  */
 export function etaPollInterval({ sourcePeriodS, lagS, c }, polls = 4000, seed = 7) {

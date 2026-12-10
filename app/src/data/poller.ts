@@ -87,7 +87,8 @@ export interface Cadence {
  * When to fetch next. While the feed keeps publishing: every POLL_PERIOD_MS, but never before the feed's next expected clock (its
  * learned period after the clock that moved, plus PUBLISH_MARGIN_MS), so a feed slower than our target is asked right after it
  * publishes instead of twice per update. If no clock moved, retry after UNCHANGED_RETRY_MS, or STALLED_RETRY_MS once the newest clock
- * is older than any period we would believe (or than its own learned period plus a retry) (a stalled feed is asked about once a minute); almost at once if the result was built
+ * is older than both MAX_SOURCE_PERIOD_MS and its learned period plus the margin and one retry (a stalled feed is asked about once a
+ * minute); almost at once if the result was built
  * before one of its feeds had arrived (`sourcePending`, `intercityPending`). At a stop served by both cities either feed moving is a change, and the schedule follows Taipei's clock when it
  * moved, New Taipei's when only it moved, so a clock that stands still (a New Taipei snapshot whose estimates did not change, a
  * stalled feed) never holds polling back.
@@ -155,6 +156,8 @@ export class Poller {
   private cadence = new FeedCadence();
   /** The last result was built while an intercity direction was still downloading: the next one is its completion, not a repeat. */
   private prevIntercityPending = false;
+  /** The last result was built while a city feed was still downloading: its follow-up comes 2 s later, so the two say nothing about cadence. */
+  private prevSourcePending = false;
   private active = false;
   private fail = 0;
   private gen = 0;
@@ -212,6 +215,7 @@ export class Poller {
     this.prevClocks = null;
     this.prevCityClocks = null;
     this.prevIntercityPending = false;
+    this.prevSourcePending = false;
     this.cadence.reset();
     this.fail = 0;
     this.backoffUntil = null;
@@ -229,6 +233,7 @@ export class Poller {
     this.prevClocks = null;
     this.prevCityClocks = null;
     this.prevIntercityPending = false;
+    this.prevSourcePending = false;
     this.cadence.reset();
   }
   stop() {
@@ -352,7 +357,10 @@ export class Poller {
       clocks = feedClocks(r, this.city);
     const unchanged = clocksUnchanged(previousClocks, clocks);
     const cityClocksNow = cityClocksOf(r, this.city);
-    this.cadence.observe(afterPending ? null : this.prevCityClocks, cityClocksNow);
+    // A half-arrived result and its quick follow-up hold a clock still only because we asked twice in 2 s: no cadence evidence.
+    const quick = afterPending || this.prevSourcePending || !!r.sourcePending;
+    this.cadence.observe(quick ? null : this.prevCityClocks, cityClocksNow);
+    this.prevSourcePending = !!r.sourcePending;
     this.prevCityClocks = cityClocksNow;
     const cadence: Cadence = { periods: this.cadence.periods() };
     this.prev = r.sourceUpdatedAt;
