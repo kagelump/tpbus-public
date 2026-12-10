@@ -8,6 +8,8 @@ import {
   ROUTE_FIT_DURATION_MS,
   ROUTE_FIT_MAX_ZOOM,
   ROUTE_FIT_MIN_ZOOM,
+  INTERCITY_FIT_MIN_ZOOM,
+  routeFitMinZoom,
   ROUTE_FOCUS_MARKER_SPACE_PX,
   ROUTE_FOCUS_PILL_SPACE_PX,
   ROUTE_PASSED_OPACITY,
@@ -345,6 +347,21 @@ describe('route camera framing', () => {
     expect(b.zoom).toBeGreaterThanOrEqual(ROUTE_FIT_MIN_ZOOM);
     expect(b.zoom).toBeLessThan(ROUTE_FIT_MIN_ZOOM + 0.01);
     expect([a.pitch, a.bearing, b.pitch, b.bearing]).toEqual([0, 0, 0, 0]);
+  });
+
+  it('lets an intercity route (kl: stops) frame further out than a city route, down to its own floor', () => {
+    const wide = route([location('A', 0), location('B', 60_000)]);
+    const far = route([location('A', 0), location('B', 3_000_000)]);
+    const kl = (stops: ReturnType<typeof routeMapStops>) => stops.map(s => ({ ...s, stopId: `kl:T${s.stopId}` }));
+    const city = routeMapStops(wide.sequence, wide.locations);
+    expect(routeFitMinZoom(city)).toBe(ROUTE_FIT_MIN_ZOOM);
+    expect(routeFitMinZoom(kl(city))).toBe(INTERCITY_FIT_MIN_ZOOM);
+    const c = fitRouteCamera(kl(city), viewport)!;
+    expect(c.zoom).toBeLessThan(ROUTE_FIT_MIN_ZOOM);
+    expect(c.fits).toBe(true);
+    const d = fitRouteCamera(kl(routeMapStops(far.sequence, far.locations)), viewport)!;
+    expect(d.zoom).toBeCloseTo(INTERCITY_FIT_MIN_ZOOM, 2);
+    expect(d.fits).toBe(false);
   });
 
   it('logs a bounded warning when the inner fit throws and keeps the caller able to continue', () => {

@@ -15,7 +15,7 @@ export type RouteMapFns = Pick<
   | 'fitRouteFrame'
   | 'ROUTE_MIN_USABLE_BAND_PX'
   | 'ROUTE_SELECTED_ZOOM_FLOOR'
-  | 'ROUTE_FIT_MIN_ZOOM'
+  | 'routeFitMinZoom'
   | 'ROUTE_FOCUS_PILL_SPACE_PX'
   | 'ROUTE_FOCUS_MARKER_SPACE_PX'
 >;
@@ -139,7 +139,7 @@ export function planRouteCamera(
     if (frame.camera) {
       const fitState: RouteFitState = frame.camera.fits
         ? 'full'
-        : Math.abs(frame.camera.zoom - m.ROUTE_FIT_MIN_ZOOM) < 1e-6
+        : Math.abs(frame.camera.zoom - m.routeFitMinZoom(a.stops)) < 1e-6
           ? 'partial'
           : 'unavailable';
       return { camera: frame.camera, truncated: frame.selection.truncated, limited: false, fits: frame.camera.fits, fitState };

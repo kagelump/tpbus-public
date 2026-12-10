@@ -1,6 +1,7 @@
-// The Taipei–Keelung intercity buses (source `kl`): their static data and timetable come as one bundle built by a pipeline
-// (`geo/intercity.json.gz`, not in this repository), which the data core lays over the index it posts (`withIntercity`). Their live times
-// come from Keelung eBus, one request per route direction (services/intercity.ts); the timetable is the labelled fallback
+// The Highway Bureau's intercity buses (source `kl`): their static data and timetable come as one bundle built by a pipeline
+// (`geo/intercity.json.gz`, not in this repository), which the data core lays over the index it posts (`withIntercity`), and their road
+// shapes as `geo/route-shapes-kl.json`. The Taipei–Keelung families have live times from Keelung eBus, one request per route direction
+// (services/intercity.ts); every other direction has no `live` path and shows its timetable only. The timetable is the labelled fallback
 // (core/intercity-schedule.ts, core/intercity-arrivals.ts). Ids carry the `kl:` namespace and never join city ids by number; a stop
 // shared with Taipei or New Taipei is the city's own location id, so the intercity routes appear at the existing boarding side.
 import type { Direction, Id, Route, RouteVisit, StaticIndex, StopLocation } from './types';
@@ -79,7 +80,8 @@ export function intercityBundle(raw: unknown): IntercityBundle | null {
 /**
  * The index with the intercity routes laid over it: their routes and sequences, their visits at each boarding location (a shared kerb is
  * the city's own location, so the intercity rows join that side), the locations the index lacks, and the live paths and timetable. A
- * visit whose location is in neither is dropped from its location (its sequence keeps it). Pure; the input is not changed.
+ * visit whose location is in neither, or where riders may only get off (`alightOnly`), is left out of its location's list (its sequence
+ * keeps it), so a stop never offers a coach nobody can board there. Pure; the input is not changed.
  */
 export function withIntercity(index: StaticIndex, bundle: IntercityBundle | null): StaticIndex {
   if (!bundle || index.sources?.includes(INTERCITY_SOURCE)) return index;
@@ -93,7 +95,7 @@ export function withIntercity(index: StaticIndex, bundle: IntercityBundle | null
     if (!routeId || !bundle.routes[routeId]) continue;
     sequences[key] = seq;
     for (const v of seq) {
-      if (!locations[v.locationId]) continue;
+      if (!locations[v.locationId] || v.alightOnly) continue;
       const at = visitsByLocation[v.locationId];
       visitsByLocation[v.locationId] = at ? [...at, v] : [v];
     }

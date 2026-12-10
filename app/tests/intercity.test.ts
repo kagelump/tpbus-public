@@ -78,6 +78,16 @@ describe('the intercity bundle', () => {
     expect(isCityRow({ routeId: 'kl:R1813' })).toBe(false);
     expect(isCityRow({ routeId: 'tpe:R1' })).toBe(true);
   });
+
+  it("keeps a set-down-only stop in the route but out of that stop's departures", () => {
+    const b = bundle();
+    b.sequences['kl:R1813:0']![1] = { ...b.sequences['kl:R1813:0']![1]!, alightOnly: true };
+    const idx = withIntercity(cityIndex(), b);
+    expect(idx.sequences['kl:R1813:0']).toHaveLength(2);
+    expect(idx.locations['kl:L2']?.name).toBe('基隆');
+    expect(idx.visitsByLocation['kl:L2']).toBeUndefined();
+    expect(idx.visitsByLocation['tpe:L1']!.map(v => v.routeId)).toEqual(['tpe:R1', 'kl:R1813']);
+  });
 });
 
 describe('the timetable at a stop', () => {
