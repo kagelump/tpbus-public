@@ -119,8 +119,11 @@ export type ArrivalStatus = 'eta' | 'not_departed' | 'skipped' | 'last_bus_gone'
  * carries its tier's mark; a timetable time is never shown unlabelled.
  */
 export type EtaTier = 'high' | 'mid' | 'scheduled';
-/** Why an intercity row shows the timetable: its live feed failed, went stale, is not available on this platform, or has no live row. */
-export type ScheduleFallback = 'failed' | 'stale' | 'unavailable' | 'none';
+/**
+ * Why an intercity row shows the timetable: its live feed failed, went stale, is not available on this platform, has no live row, or
+ * is still on its first download (`loading`: the row is the timetable, or "loading", until it lands; the poller asks again shortly).
+ */
+export type ScheduleFallback = 'failed' | 'stale' | 'unavailable' | 'none' | 'loading';
 /** Optional exact route direction for a batched arrivals request. Stop views leave it off. */
 export interface ArrivalScope {
   routeId: Id;
@@ -175,6 +178,11 @@ export interface ArrivalsResult {
    * last snapshot or read "unconfirmed". The poller asks again in a couple of seconds instead of waiting out the normal schedule.
    */
   sourcePending?: boolean;
+  /**
+   * An intercity direction this result shows was still on its first Keelung eBus download (services/intercity): its rows show the
+   * timetable or "loading", marked as loading. Like `sourcePending`, the poller asks again in a couple of seconds.
+   */
+  intercityPending?: boolean;
   /**
    * Cities whose ETA download failed while the other city served this result. Their rows come from that city's last good
    * download (with its own, older source clock) or, with none, read as unavailable. Absent when every applicable city updated.

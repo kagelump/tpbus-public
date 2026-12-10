@@ -58,14 +58,14 @@ export function homeEtas(
 }
 
 const etaChip = (e: HomeEta) => {
-  const mark = e.label ? tierMark(e.label.tier) : '';
+  const mark = e.label ? tierMark(e.label.tier, e.label.pending) : '';
   const p = e.label?.kind === 'minutes' ? e.label.parts : undefined;
   if (p)
     return `<span class="he"><span class="r">${esc(e.route)}</span>${p.prefix ? `<i>${esc(p.prefix)}</i>` : ''}<b>${esc(p.value)}</b>${p.unit ? `<i>${esc(p.unit)}</i>` : ''}${mark}</span>`;
   return `<span class="he st"><span class="r">${esc(e.route)}</span><i>${esc(e.text ?? '')}</i>${mark}</span>`;
 };
 const etaText = (e: HomeEta, lang: Lang) => {
-  const tier = e.label ? tierSuffix(e.label.tier, lang) : '';
+  const tier = e.label ? tierSuffix(e.label.tier, lang, e.label.pending) : '';
   return e.minutes !== null
     ? tr(lang, `${e.route} ${e.minutes} 分`, `${e.route} ${e.minutes} min`) + tier
     : `${e.route} ${e.label?.kind === 'minutes' ? e.label.text : (e.text ?? '')}${tier}`;

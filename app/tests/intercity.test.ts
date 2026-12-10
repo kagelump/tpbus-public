@@ -6,6 +6,7 @@ import { clockTimeNear, scheduledAt, taipeiClock, taipeiDay } from '../src/core/
 import { KlSnapshots, parseKlDirection } from '../src/core/kl-eta';
 import { intercityArrivals, type IntercityLive } from '../src/core/intercity-arrivals';
 import { etaLabel, tierSuffix } from '../src/core/status';
+import { nextDelay, PENDING_RETRY_MS } from '../src/data/poller';
 import type { StaticIndex } from '../src/core/types';
 
 /** Taipei wall-clock on 2026-12-10 (a Thursday), as ms epoch. */
@@ -184,6 +185,7 @@ describe('intercity arrivals: live where it is usable, else the timetable, label
     expect(at({ state: 'failed' })).toMatchObject({ tier: 'scheduled', fallback: 'failed' });
     expect(at({ state: 'unavailable' })).toMatchObject({ tier: 'scheduled', fallback: 'unavailable' });
     expect(at({ state: 'none' })).toMatchObject({ tier: 'scheduled', fallback: 'none' });
+    expect(at({ state: 'loading' })).toMatchObject({ tier: 'scheduled', scheduledAt: tpe(8, 30), fallback: 'loading' });
   });
 
   it("a stale path never hides a fresh path's live time at the same stop", () => {
@@ -226,5 +228,23 @@ describe('labels by tier', () => {
     expect(tierSuffix('high', 'en')).toBe('');
     expect(tierSuffix('mid', 'en')).toBe(', live, may lag');
     expect(tierSuffix('scheduled', 'zh-Hant')).toBe('，時刻表');
+  });
+
+  it('while the first live download is on its way, the timetable stands in with a spinner, or "loading" with none', () => {
+    const e = label({ tier: 'scheduled', scheduledAt: tpe(8, 20), fallback: 'loading' });
+    expect(e).toMatchObject({ kind: 'minutes', text: '20 分', pending: true });
+    expect(tierSuffix(e.tier, 'en', e.pending)).toBe(', timetable, loading live times');
+    expect(label({ status: 'not_in_service', tier: 'scheduled', fallback: 'loading' })).toMatchObject({
+      kind: 'status',
+      text: '載入中',
+      pending: true,
+    });
+    expect(label({ tier: 'scheduled', scheduledAt: tpe(8, 20) }).pending).toBeUndefined();
+  });
+
+  it('a result still waiting on an intercity download is asked again in a couple of seconds', () => {
+    const r = { provider: 'tpe' as const, simulated: false, arrivals: [], sourceUpdatedAt: now - 10_000, fetchedAt: now };
+    expect(nextDelay({ ...r, intercityPending: true }, null, now, 0)).toBe(PENDING_RETRY_MS);
+    expect(nextDelay(r, null, now, 0)).toBeGreaterThan(PENDING_RETRY_MS * 5);
   });
 });

@@ -162,6 +162,8 @@ interface ArrivalView {
   kind: 'arriving' | 'minutes' | 'skipped' | 'status';
   aging: boolean;
   tier: EtaTier;
+  /** A stand-in while the live feed's first download is on its way (core/status EtaLabel.pending). */
+  pending?: boolean;
 }
 const arrivalClock = (arrival: RouteArrival | undefined, arrivals: RouteSheetArrivals) =>
   arrival?.sourceUpdatedAt !== undefined ? arrival.sourceUpdatedAt : (arrivals.sourceUpdatedAt ?? null);
@@ -171,7 +173,13 @@ const arrivalView = (arrival: RouteArrival | undefined, arrivals: RouteSheetArri
   if (tier === 'scheduled') {
     // A timetable row: never judged by a feed clock (core/status etaLabel); a status from the timetable reads as one.
     const e = etaLabel(arrival, null, now, lang);
-    return { text: e.text, kind: e.kind === 'minutes' || e.kind === 'now' ? 'minutes' : 'status', aging: false, tier };
+    return {
+      text: e.text,
+      kind: e.kind === 'minutes' || e.kind === 'now' ? 'minutes' : 'status',
+      aging: false,
+      tier,
+      ...(e.pending ? { pending: true } : {}),
+    };
   }
   if (etaUnconfirmed(arrival, now)) return { text: unconfirmedEtaText(lang), kind: 'status', aging: false, tier };
   const source = arrivalClock(arrival, arrivals),
@@ -189,10 +197,11 @@ const arrivalView = (arrival: RouteArrival | undefined, arrivals: RouteSheetArri
   return text ? { text, kind: arrival.status === 'skipped' ? 'skipped' : 'status', aging: false, tier } : null;
 };
 /** A row's time text, with its tier's mark when it is a time. */
-const arrivalHtml = (a: ArrivalView) => `${esc(a.text)}${a.kind === 'arriving' || a.kind === 'minutes' ? tierMark(a.tier) : ''}`;
+const arrivalHtml = (a: ArrivalView) =>
+  `${esc(a.text)}${a.kind === 'arriving' || a.kind === 'minutes' || a.pending ? tierMark(a.tier, a.pending) : ''}`;
 /** A row's time as its accessible name says it: a time from Keelung eBus or the timetable says so (core/status tierSuffix). */
 const arrivalSpoken = (a: ArrivalView, lang: Lang) =>
-  `${a.text}${a.kind === 'arriving' || a.kind === 'minutes' ? tierSuffix(a.tier, lang) : ''}`;
+  `${a.text}${a.kind === 'arriving' || a.kind === 'minutes' ? tierSuffix(a.tier, lang, a.pending) : ''}`;
 const arrivalNotice = (arrivals: RouteSheetArrivals, now: number, lang: Lang): string | null => {
   const all = Object.values(arrivals.byOccurrence ?? {}),
     rows = all.filter(a => a.tier !== 'scheduled'); // a timetable row has no feed clock

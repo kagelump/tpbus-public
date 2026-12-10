@@ -3,7 +3,7 @@
 // - a countdown on a fresh or aging direction is the time;
 // - "not departed" with a scheduled time ("14:50") is that scheduled time; without one, the timetable's next trip (else 未發車);
 // - service over / not today are statuses from the live feed;
-// - a stale, failed or missing direction shows the timetable, and says why (`fallback`).
+// - a stale, failed or missing direction shows the timetable, and says why (`fallback`); so does one still on its first download.
 // Pure.
 import type { Arrival, ArrivalScope, ArrivalStatus, Direction, Id, RouteVisit, ScheduleFallback, StaticIndex } from './types';
 import { isIntercityId, patternKey } from './intercity';
@@ -28,6 +28,8 @@ export type IntercityLive =
   | { state: 'failed' }
   /** This platform cannot reach the live feed (a web build). */
   | { state: 'unavailable' }
+  /** The first download is still on its way: the timetable (or "loading") stands in, marked as loading. */
+  | { state: 'loading' }
   /** The pattern has no live feed (timetable only). */
   | { state: 'none' };
 
@@ -123,7 +125,14 @@ export function intercityArrivals(
       } else if (row) fallback = 'stale';
     }
     if (mode === 'live') {
-      out.push({ ...base, status: 'no_data', etaSeconds: null, sourceUpdatedAt: null, tier: 'mid' });
+      out.push({
+        ...base,
+        status: 'no_data',
+        etaSeconds: null,
+        sourceUpdatedAt: null,
+        tier: 'mid',
+        ...(state.state === 'loading' ? { fallback: 'loading' as const } : {}),
+      });
       continue;
     }
     const s = scheduledAt(idx.intercity?.timetable[key], v.seq, now);

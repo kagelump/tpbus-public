@@ -25,7 +25,7 @@ export function tabBest(place: Place, locationId: string, result: ArrivalsResult
   if (!best) return null;
   return {
     route: disp(routeNameFor(best.a, lang)),
-    eta: `${best.e.text}${tierSuffix(best.e.tier, lang)}`,
+    eta: `${best.e.text}${tierSuffix(best.e.tier, lang, best.e.pending)}`,
     sortKey: best.e.sortKey,
     label: best.e,
   };

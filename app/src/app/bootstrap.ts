@@ -266,7 +266,6 @@ export function bootstrap(env: AppEnv): void {
   const intercity = new IntercityService({
     transport: klTransport,
     clock: liveClock,
-    scheduler: liveScheduler,
     mode: intercityMode,
     log: liveLog,
   });

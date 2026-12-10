@@ -47,6 +47,8 @@ export interface EtaLabel {
   tier: EtaTier;
   /** A timed label as a card draws it, big value then small unit: "7" "分", "21:10" "", "5–20" "分" after "每". Absent on `now`. */
   parts?: { value: string; unit: string; prefix?: string };
+  /** A stand-in while an intercity direction's first live download is on its way (Arrival.fallback `loading`): its mark is a spinner. */
+  pending?: true;
 }
 /** The tier of an arrival; a row without one is a city feed's. */
 export const tierOf = (a: Pick<Arrival, 'tier'>): EtaTier => a.tier ?? 'high';
@@ -59,10 +61,11 @@ export const tierSpoken = (tier: EtaTier, lang: Lang): string =>
       : tr(lang, '時刻表', 'timetable');
 /**
  * What an accessible name adds after a time for its tier: nothing for the city feeds' (`high`, the usual one, so most rows do not
- * repeat "live"), else `，即時，可能延遲` / `，時刻表`.
+ * repeat "live"), else `，即時，可能延遲` / `，時刻表`; a stand-in adds that live times are loading.
  */
-export const tierSuffix = (tier: EtaTier, lang: Lang): string =>
-  tier === 'high' ? '' : `${tr(lang, '，', ', ')}${tierSpoken(tier, lang)}`;
+export const tierSuffix = (tier: EtaTier, lang: Lang, pending?: boolean): string =>
+  (tier === 'high' ? '' : `${tr(lang, '，', ', ')}${tierSpoken(tier, lang)}`) +
+  (pending ? tr(lang, '，即時資料載入中', ', loading live times') : '');
 /** A scheduled time shows as a countdown under this many seconds, as its clock time from here on (owner decision). */
 export const SCHEDULED_COUNTDOWN_S = 30 * 60;
 const minutesLabel = (r: number, tier: EtaTier, lang: Lang): EtaLabel => {
@@ -103,9 +106,23 @@ export const unconfirmedEtaText = (lang: Lang): string => tr(lang, '到站時間
 /** What a label is made from: an arrival, or the route sheet's trimmed row (core/route-arrivals RouteArrival). */
 export type EtaInput = Pick<
   Arrival,
-  'status' | 'etaSeconds' | 'sourceUpdatedAt' | 'predictionExpiresAt' | 'tier' | 'scheduledAt' | 'headway'
+  'status' | 'etaSeconds' | 'sourceUpdatedAt' | 'predictionExpiresAt' | 'tier' | 'scheduledAt' | 'headway' | 'fallback'
 >;
 export function etaLabel(
+  a: EtaInput,
+  sourceUpdatedAtArg: number | null,
+  now: number,
+  lang: Lang = DEFAULT_LANG,
+  clock?: DeviceClockEstimate | null,
+): EtaLabel {
+  const e = baseLabel(a, sourceUpdatedAtArg, now, lang, clock);
+  if (a.fallback !== 'loading') return e;
+  // An intercity direction still on its first download: its timetable time stands in, with a spinner for a mark; with none, "loading".
+  return e.kind === 'now' || e.kind === 'minutes'
+    ? { ...e, pending: true }
+    : { kind: 'status', text: tr(lang, '載入中', 'Loading'), sortKey: 5e8, tier: e.tier, pending: true };
+}
+function baseLabel(
   a: EtaInput,
   sourceUpdatedAtArg: number | null,
   now: number,

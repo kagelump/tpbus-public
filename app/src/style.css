@@ -5127,8 +5127,8 @@ html:not([data-reporting='on']) .report-entry {
    mark keeps its green dot. */
 :root {
   --tier-high: #0f9d58;
-  --tier-mid: #8a948f;
-  --tier-sched: #7d8782;
+  --tier-mid: #6f7873;
+  --tier-sched: #6f7873;
   --tier-dot-on-color: #8ff0b6;
 }
 .tier {
@@ -5154,14 +5154,50 @@ html:not([data-reporting='on']) .report-entry {
 .tier-scheduled {
   color: var(--tier-sched);
 }
+/* A stand-in time while Keelung eBus's first download is on its way: a turning ring in the timetable's grey. */
+.tier-loading {
+  color: var(--tier-sched);
+}
+.tier-loading .icon {
+  animation: tier-spin 0.9s linear infinite;
+}
+@keyframes tier-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tier-loading .icon {
+    animation: none;
+  }
+}
 .bus.soon .tier {
   color: #fff;
+}
+.bus.soon .tier-mid {
+  opacity: 0.7;
 }
 .bus.soon .tier-high .tier-dot {
   fill: var(--tier-dot-on-color);
 }
 .bus .time.clock {
   font-size: 19px;
+}
+/* On a card the mark sits up in its top-right corner (owner, 2026-12-11), clear of the time. */
+.bus {
+  position: relative;
+}
+/* The tall due text keeps clear of the corner mark. */
+.bus .time.dueNow {
+  padding-right: 4px;
+}
+.bus .time .tier {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 10px;
+  height: 10px;
+  margin: 0;
 }
 .he .tier {
   width: 11px;
@@ -5183,6 +5219,7 @@ html:not([data-reporting='on']) .report-entry {
 .he i.tier.tier-mid {
   color: var(--tier-mid);
 }
-.he i.tier.tier-scheduled {
+.he i.tier.tier-scheduled,
+.he i.tier.tier-loading {
   color: var(--tier-sched);
 }

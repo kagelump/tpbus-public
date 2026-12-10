@@ -2,7 +2,9 @@
 // intercity rows at the same locations: Keelung eBus live rows (one request per route direction in view, on the page, because the native
 // HTTP plugin that reaches it lives here), then core/intercity-arrivals picks live or timetable per stop. A direction's download is
 // reused for REUSE_MS and backs off after a failure; a failed direction keeps its last rows, which age on their own change clock. An
-// answer waits for Keelung eBus at most LIVE_WAIT_MS, so the city rows are never held up by it.
+// answer never waits for Keelung eBus: the downloads it needs start, and it answers from the rows already held. A direction still on
+// its first download shows the timetable (or "loading"), marked as loading, and the result says so (`intercityPending`), so the poller
+// asks again in a couple of seconds, by when the download has usually landed. The city rows are never held up by it.
 //
 // The transport is taken by shape: platform/kl-transport (native: CapacitorHttp; the dev server: its proxy), a replayed session, or none
 // (a web build: the timetable only, which the stop says).
@@ -10,7 +12,7 @@ import { intercityArrivals, type IntercityLive, type IntercityLiveRow, type Inte
 import { isIntercityId, patternKey } from '../core/intercity';
 import { KlSnapshots, parseKlDirection } from '../core/kl-eta';
 import type { ArrivalScope, ArrivalsResult, Id, StaticIndex } from '../core/types';
-import type { Clock, Log, Scheduler } from '../ports';
+import type { Clock, Log } from '../ports';
 
 /** One Keelung eBus direction's download: the body (JSON text or parsed) and the device time it arrived. */
 export interface KlTransport {
@@ -23,8 +25,6 @@ export interface IntercityDeps {
   /** Which sources to use (a dev build's switch; `auto` otherwise). Read at each request. */
   mode: () => IntercityMode;
   log?: Log;
-  /** Timers (default: setTimeout), for the LIVE_WAIT_MS cap. */
-  scheduler?: Pick<Scheduler, 'after'>;
 }
 
 /** A direction's download is reused this long: the site caches about 30 s and its trunk rows change about once a minute. */
@@ -34,11 +34,6 @@ export const FAIL_BACKOFF_MS = 15_000,
   FAIL_BACKOFF_MAX_MS = 120_000;
 /** At most this many directions are asked at once. */
 export const MAX_PARALLEL = 4;
-/**
- * An arrivals answer waits at most this long for Keelung eBus: the city rows are never held up by it. Downloads still running go on, and
- * the next poll uses them; meanwhile the stop shows the rows already held, or the timetable.
- */
-export const LIVE_WAIT_MS = 1500;
 
 interface PathState {
   fetchedAt: number | null;
@@ -128,13 +123,19 @@ export class IntercityService {
         (rows[i] ??= []).push({ code: r.code, info: r.info, plate: r.plate, clock: snap.clock });
       }
     }
-    if (!any) return paths.some(p => this.paths.get(p.path)?.failed) ? { state: 'failed' } : { state: 'none' };
+    if (!any) {
+      const states = paths.map(p => this.paths.get(p.path));
+      if (states.some(s => s?.failed)) return { state: 'failed' };
+      // Never downloaded yet (asked now, or queued behind MAX_PARALLEL): its first download is on its way.
+      return states.some(s => s && s.fetchedAt === null) ? { state: 'loading' } : { state: 'none' };
+    }
     return { state: 'ok', rows };
   }
 
   /**
    * `result` (the city feeds' answer for these locations) with the intercity rows added. A request with no intercity visit is returned
-   * as it is. Never rejects for the intercity part: a failed direction falls back to the timetable, with the reason on its rows.
+   * as it is. Never waits for Keelung eBus and never rejects for the intercity part: a direction still downloading or failed falls back
+   * to the timetable, with the reason on its rows.
    */
   async augment(result: ArrivalsResult, index: StaticIndex | null | undefined, locationIds: readonly Id[], scope?: ArrivalScope) {
     if (!index?.intercity) return result;
@@ -144,13 +145,14 @@ export class IntercityService {
       ? isIntercityId(scope.routeId)
       : locationIds.some(id => (index.visitsByLocation[id] ?? []).some(v => isIntercityId(v.routeId)));
     if (!hasVisits) return result;
+    // Started, not awaited: each download records itself as it lands (`download` never rejects), for the next poll to use.
     if (paths.length) {
-      const after = this.d.scheduler?.after ?? ((ms: number, fn: () => void) => clearTimeout.bind(null, setTimeout(fn, ms)));
-      let cancel: (() => void) | null = null;
-      await Promise.race([this.refresh(paths), new Promise<void>(resolve => (cancel = after(LIVE_WAIT_MS, resolve)))]);
-      (cancel as (() => void) | null)?.();
+      for (const p of paths) this.state(p);
+      void this.refresh(paths);
     }
     const rows = intercityArrivals(index, locationIds, key => this.live(index, key), this.d.clock.now(), { mode, scope });
-    return rows.length ? { ...result, arrivals: [...result.arrivals, ...rows] } : result;
+    if (!rows.length) return result;
+    const pending = rows.some(a => a.fallback === 'loading');
+    return { ...result, arrivals: [...result.arrivals, ...rows], ...(pending ? { intercityPending: true } : {}) };
   }
 }

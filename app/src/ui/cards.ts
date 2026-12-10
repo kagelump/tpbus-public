@@ -43,13 +43,13 @@ const destLine = (a: Arrival, lang: Lang): string =>
 // Each card is a real button: tapping/Enter/Space opens the exact route + direction it came from.
 // The accessible name includes the same ETA/source status the card shows, not just route + destination.
 const rowTimeText = (e: PresentRow['label'], lang: Lang): string =>
-  e.kind === 'now' || e.kind === 'minutes' ? `${e.text}${tierSuffix(e.tier, lang)}` : e.text;
+  e.kind === 'now' || e.kind === 'minutes' ? `${e.text}${tierSuffix(e.tier, lang, e.pending)}` : e.text;
 
 /** A timed label's big value and small unit, with its tier's mark (minutes, a scheduled clock time, a headway). */
 export const timeHtml = (e: EtaLabel, lang: Lang): string => {
-  if (e.kind === 'now') return `${esc(tr(lang, '進站', 'Due'))}${tierMark(e.tier)}`;
+  if (e.kind === 'now') return `${esc(tr(lang, '進站', 'Due'))}${tierMark(e.tier, e.pending)}`;
   const p = e.parts ?? { value: e.text, unit: '' };
-  return `${p.prefix ? `<small>${esc(p.prefix)}</small>` : ''}${esc(p.value)}${p.unit ? `<small>${esc(p.unit)}</small>` : ''}${tierMark(e.tier)}`;
+  return `${p.prefix ? `<small>${esc(p.prefix)}</small>` : ''}${esc(p.value)}${p.unit ? `<small>${esc(p.unit)}</small>` : ''}${tierMark(e.tier, e.pending)}`;
 };
 
 const cardAttrs = (a: Arrival, lang: Lang, timeText: string) => {

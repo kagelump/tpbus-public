@@ -1,9 +1,10 @@
 // services/intercity: the intercity rows added to an arrivals answer, one Keelung eBus download per route direction in view,
 // reused for a while, backed off after a failure, and never asked when the stop has no intercity route or the switch forces the timetable.
+// An answer never waits for a download: the first one stands in with the timetable, marked as loading.
 import { describe, expect, it } from 'vitest';
 import { withIntercity, type IntercityBundle } from '../src/core/intercity';
 import type { IntercityMode } from '../src/core/intercity-arrivals';
-import { FAIL_BACKOFF_MS, IntercityService, LIVE_WAIT_MS, REUSE_MS, type KlTransport } from '../src/services/intercity';
+import { FAIL_BACKOFF_MS, IntercityService, REUSE_MS, type KlTransport } from '../src/services/intercity';
 import type { ArrivalsResult, StaticIndex } from '../src/core/types';
 
 const T0 = Date.UTC(2026, 11, 10, 0, 0); // 08:00 Taipei, a Thursday
@@ -37,6 +38,8 @@ const index = (): StaticIndex => {
 };
 
 const empty = (): ArrivalsResult => ({ provider: 'tpe', simulated: false, arrivals: [], sourceUpdatedAt: null, fetchedAt: T0 });
+/** Let the started downloads land. */
+const settle = () => new Promise(r => setTimeout(r, 0));
 
 function setup(o: { fail?: boolean; mode?: IntercityMode; transport?: 'none' } = {}) {
   let now = T0;
@@ -57,10 +60,16 @@ function setup(o: { fail?: boolean; mode?: IntercityMode; transport?: 'none' } =
 }
 
 describe('IntercityService', () => {
-  it('adds the live row, and reuses a direction for a while before asking again', async () => {
+  it('answers at once with the timetable marked as loading, then the live row; reuses a direction for a while', async () => {
     const { svc, calls, advance, idx } = setup();
+    const first = await svc.augment(empty(), idx, ['tpe:L1']);
+    expect(first.arrivals).toMatchObject([{ routeId: 'kl:R1', tier: 'scheduled', fallback: 'loading', scheduledAt: T0 + 30 * 60_000 }]);
+    expect(first.intercityPending).toBe(true);
+    await settle();
     const r = await svc.augment(empty(), idx, ['tpe:L1']);
     expect(r.arrivals).toMatchObject([{ routeId: 'kl:R1', etaSeconds: 240, tier: 'mid' }]);
+    expect(r.intercityPending).toBeUndefined();
+    expect(calls).toEqual([100]);
     advance(REUSE_MS - 1000);
     await svc.augment(empty(), idx, ['tpe:L1']);
     expect(calls).toEqual([100]);
@@ -71,8 +80,11 @@ describe('IntercityService', () => {
 
   it('a failed direction shows the timetable with the reason, and waits before asking again', async () => {
     const { svc, calls, advance, idx } = setup({ fail: true });
+    await svc.augment(empty(), idx, ['tpe:L1']);
+    await settle();
     const r = await svc.augment(empty(), idx, ['tpe:L1']);
     expect(r.arrivals).toMatchObject([{ tier: 'scheduled', fallback: 'failed', scheduledAt: T0 + 30 * 60_000 }]);
+    expect(r.intercityPending).toBeUndefined();
     advance(FAIL_BACKOFF_MS - 1000);
     await svc.augment(empty(), idx, ['tpe:L1']);
     expect(calls).toHaveLength(1);
@@ -94,24 +106,19 @@ describe('IntercityService', () => {
     expect((await web.svc.augment(empty(), web.idx, ['tpe:L1'])).arrivals).toMatchObject([{ fallback: 'unavailable' }]);
   });
 
-  it('never holds the city rows for a hanging feed: after LIVE_WAIT_MS it answers from what it has, and asks once', async () => {
-    let fired: (() => void) | null = null;
+  it('never holds the city rows for a hanging feed: it answers from what it has, still loading, and asks once', async () => {
     let calls = 0;
     const svc = new IntercityService({
       transport: { fetchPath: () => (calls++, new Promise(() => {})) },
       clock: { now: () => T0 },
       mode: () => 'auto',
-      scheduler: { after: (ms, fn) => (expect(ms).toBe(LIVE_WAIT_MS), (fired = fn), () => {}) },
     });
     const idx = index();
-    const pending = svc.augment(empty(), idx, ['tpe:L1']);
-    await Promise.resolve();
-    fired!();
-    expect((await pending).arrivals).toMatchObject([{ tier: 'scheduled', fallback: 'none' }]);
-    const again = svc.augment(empty(), idx, ['tpe:L1']);
-    await Promise.resolve();
-    fired!();
-    await again;
+    expect((await svc.augment(empty(), idx, ['tpe:L1'])).arrivals).toMatchObject([{ tier: 'scheduled', fallback: 'loading' }]);
+    await settle();
+    const again = await svc.augment(empty(), idx, ['tpe:L1']);
+    expect(again.arrivals).toMatchObject([{ fallback: 'loading' }]);
+    expect(again.intercityPending).toBe(true);
     expect(calls).toBe(1); // the hanging download is shared, not repeated
   });
 
