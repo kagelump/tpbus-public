@@ -41,27 +41,34 @@ export function repeatVisitHints(index: Pick<StaticIndex, 'sequences' | 'locatio
     if (at.some(i => i < 0)) continue;
     const order = group.map((r, i) => ({ r, i: at[i]! })).sort((x, y) => x.i - y.i);
     const via = viaStops(
+      index,
       seq,
       order.map(x => x.i),
     );
-    order.forEach(({ r }, n) => {
-      const v = via?.[n];
-      hints.set(
-        visitKey(r),
-        v ? { kind: 'via', name: v.name, nameEn: v.nameEn ?? index.locations[v.locationId]?.nameEn ?? null } : { kind: 'pass', n: n + 1 },
-      );
-    });
+    order.forEach(({ r }, n) => hints.set(visitKey(r), via?.[n] ?? { kind: 'pass', n: n + 1 }));
   }
   return hints;
 }
 
-/** The nearest downstream stops (within VIA_REACH) whose names tell every visit apart, one per visit; null when none do. */
-function viaStops(seq: readonly RouteVisit[], at: readonly number[]): RouteVisit[] | null {
+/**
+ * The nearest downstream stops (within VIA_REACH) whose names, as the card shows them in either language, tell every visit apart, one
+ * per visit; null when none do. Names that differ only in a bracketed part read alike on the card, so they don't count.
+ */
+function viaStops(
+  index: Pick<StaticIndex, 'locations'>,
+  seq: readonly RouteVisit[],
+  at: readonly number[],
+): Extract<VisitHint, { kind: 'via' }>[] | null {
   for (let k = 1; k <= VIA_REACH; k++) {
     const stops = at.map(i => seq[i + k]);
     if (stops.some(s => !s)) return null; // a visit near the route's end: order is the honest label
-    const names = new Set(stops.map(s => s!.name));
-    if (names.size === stops.length) return stops as RouteVisit[];
+    const hints = stops.map(s => ({
+      kind: 'via' as const,
+      name: s!.name,
+      nameEn: s!.nameEn ?? index.locations[s!.locationId]?.nameEn ?? null,
+    }));
+    const apart = (lang: Lang) => new Set(hints.map(h => visitHintText(h, lang))).size === hints.length;
+    if (apart('zh-Hant') && apart('en')) return hints;
   }
   return null;
 }

@@ -84,6 +84,29 @@ describe('repeat visit hints', () => {
     const e = repeatVisitHints(ends, [row('s1'), row('s3')]);
     expect(e.get(visitKey(row('s3')))).toEqual({ kind: 'pass', n: 2 });
   });
+  it('does not count names that read alike on the card, in either language', () => {
+    // Next stops differ only in brackets (both show 「經 捷運站」); the stop after next tells the visits apart.
+    const brackets = indexOf([
+      ['s1', 'H', '站'],
+      ['s2', 'X', '捷運站(甲)'],
+      ['s3', 'A', '甲'],
+      ['s4', 'H', '站'],
+      ['s5', 'Y', '捷運站(乙)'],
+      ['s6', 'B', '乙'],
+    ]);
+    const h = repeatVisitHints(brackets, [row('s1'), row('s4')]);
+    expect(visitHintText(h.get(visitKey(row('s1')))!, 'zh-Hant')).toBe('經 甲');
+    // Chinese names differ but the English ones are the same: neither offset tells the visits apart in English.
+    const english = indexOf([
+      ['s1', 'H', '站'],
+      ['s2', 'X', '甲站', 'Station'],
+      ['s3', 'A', '乙站', 'Stop'],
+      ['s4', 'H', '站'],
+      ['s5', 'Y', '丙站', 'Station'],
+      ['s6', 'B', '丁站', 'Stop'],
+    ]);
+    expect(repeatVisitHints(english, [row('s1'), row('s4')]).get(visitKey(row('s4')))).toEqual({ kind: 'pass', n: 2 });
+  });
   it('labels three visits only by a stop that tells all three apart', () => {
     const index = indexOf([
       ['s1', 'H', '站'],
@@ -145,6 +168,25 @@ describe('repeat visit cards', () => {
     expect(html).toContain('往 湯泉 · 經 乙');
     const en = renderCardsHtml(presentLocation({ result, locationId: 'H', now: t0, lang: 'en', index }), 'en');
     expect(en).toContain('via 乙');
+  });
+  it('keeps the hint on a 剛離站 card', () => {
+    const departed = {
+      key: 's1',
+      routeId: R,
+      stopId: 's1',
+      locationId: 'H',
+      direction: 0 as const,
+      departedAt: t0,
+      expiresAt: t0 + 100_000,
+      evidence: 'rollover' as const,
+      nextImminent: false,
+    };
+    const departures = { last: new Map(), departed: new Map([['s1', departed]]) };
+    const html = renderCardsHtml(
+      presentLocation({ result, locationId: 'H', now: t0 + 1000, lang: 'zh-Hant', index, departures }),
+      'zh-Hant',
+    );
+    expect(html).toMatch(/class="bus departed"[^>]*>.*?<span class="visit">經 甲<\/span>/);
   });
   it('keeps a lone visit unchanged, and shows no hint without the index', () => {
     const lone = { ...result, arrivals: [arrival('s1', 300)] };
