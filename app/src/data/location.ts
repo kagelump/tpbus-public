@@ -78,6 +78,15 @@ export class LocateError extends Error {
   }
 }
 
+/** The device answered, but with coordinates that are not a place (NaN, out of range). Code 2 for callers that only read codes. */
+export class InvalidFixError extends LocateError {
+  readonly invalid = true;
+  constructor() {
+    super(2, 'location fix has invalid coordinates');
+    this.name = 'InvalidFixError';
+  }
+}
+
 export const isNativeApp = (): boolean => {
   try {
     return Capacitor.isNativePlatform();

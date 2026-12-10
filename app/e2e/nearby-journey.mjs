@@ -2,7 +2,7 @@
 // With a fake device location: launch asks nothing until ◎; ◎ asks once, ranks the nearby stops locally (the zero-state sheet),
 // centres on you with the "you" dot and announces it, then follows the watch. A label tap opens the boarding side nearest you
 // (bestSideForUser); a dot tap opens its own side. Denied, unavailable and timed-out fixes show one dismissible hint card with
-// a search or retry path (failNearby); an invalid fix currently ends as "timed out". A ◎ superseded by opening a stop paints nothing. With permission already granted, launch takes a
+// a search or retry path (failNearby); an invalid fix shows the "invalid" card at once (#423). A ◎ superseded by opening a stop paints nothing. With permission already granted, launch takes a
 // fix on its own (#118) and ◎ reuses it without asking again.
 // Assertions read window.__tpbus (location, nearbyOrigin, homeState, selLoc) and the DOM, not the map implementation.
 //   npm run dev -- --host 127.0.0.1 --port 5199 --strictPort
@@ -232,16 +232,20 @@ try {
     await p.close();
   }
 
-  // ---- An unusable coordinate from the platform never ranks or paints: the tracker drops it (core/fix-policy), so ◎ keeps waiting
-  // for a usable fix. (It then ends on the 45 s watchdog as "timed out", not on the "invalid" card: reported rather than pinned.)
+  // ---- An unusable coordinate from the platform never ranks or paints: the tracker drops it (core/fix-policy) and rejects ◎'s request
+  // at once, so the "invalid" card shows with a retry instead of waiting out the 45 s watchdog as "timed out" (#423).
   const invalid = await makePage();
   await invalid.locator('#locate').click();
   await geo(invalid, 'resolve', { latitude: Number.NaN, longitude: 121.5 });
-  await invalid.waitForTimeout(500);
+  await invalid.locator('#maphint').waitFor({ timeout: 2000 });
+  assert.match(await invalid.locator('#maphinttext').innerText(), /取得的位置無效|The location received was invalid/);
+  assert.equal(await invalid.locator('#maphintaction').getAttribute('data-action'), 'locate');
   state = await loc(invalid);
   assert.equal(state.fix, null);
   assert.equal(state.you, null);
-  assert.equal(state.pending, true);
+  assert.equal(state.pending, false);
+  assert.equal(await invalid.locator('#locate').getAttribute('aria-busy'), 'false');
+  assert.deepEqual(await invalid.evaluate(() => window.__tpbus.hint), { kind: 'error', reason: 'invalid', repeat: 0, native: false });
   assert.equal(await invalid.evaluate(() => window.__tpbus.nearbyOrigin), null);
   await invalid.close();
 

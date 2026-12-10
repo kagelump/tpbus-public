@@ -4,6 +4,7 @@ import { FIX_STALE_MS, failureRepeat, nearbyWithin, youDot } from '../src/featur
 import { NEARBY_WATCHDOG_MS, NearbyController, type NearbyDeps } from '../src/features/location/nearby';
 import type { HintView } from '../src/ui/nearby';
 import type { DeviceFix } from '../src/ports/location';
+import { InvalidFixError } from '../src/data/location';
 
 const res = (o: Partial<NearbyResult>): NearbyResult => ({
   status: 'ok',
@@ -202,6 +203,13 @@ describe('NearbyController', () => {
     c.answer().ok(fix({ lat: NaN }));
     await flush();
     expect(c.calls.slice(-1)).toEqual(['hint error invalid 0']);
+    // The tracker rejects a one-shot with invalid coordinates (InvalidFixError, #423): the same card, at once, not the watchdog's timeout.
+    const d = setup();
+    d.ctl.locate();
+    d.answer().fail(new InvalidFixError());
+    await flush();
+    expect(d.calls.at(-1)).toBe('hint error invalid 0');
+    expect(d.ctl.pending).toBe(false);
   });
 
   it('on a route ◎ only moves the map, and an error is a toast', async () => {

@@ -8,7 +8,7 @@
 import { tr, type Lang } from '../../core/i18n';
 import { isValidCoordinate, NEARBY_RADIUS_M, type LatLon, type NearbyResult } from '../../core/nearby';
 import type { DeviceFix } from '../../ports/location';
-import { geolocationFailure, nearbyHint, type HintView, type NearbyFailure } from '../../ui/nearby';
+import { locateFailure, nearbyHint, type HintView, type NearbyFailure } from '../../ui/nearby';
 import { failureRepeat, nearbyWithin } from './model';
 
 /** The hint card and the ◎ button's busy state (features/location/hint-view). */
@@ -208,7 +208,7 @@ export class NearbyController {
       e => {
         cancel();
         if (token !== this.token) return;
-        this.fail(geolocationFailure((e as { code?: unknown })?.code), fromHint);
+        this.fail(locateFailure(e), fromHint);
       },
     );
   }
@@ -233,7 +233,7 @@ export class NearbyController {
       e => {
         if (token !== this.token) return;
         done();
-        const reason = geolocationFailure((e as { code?: unknown })?.code);
+        const reason = locateFailure(e);
         deps.toast(nearbyHint({ kind: 'error', reason, repeat: 0, native: deps.native() }, deps.lang()).text, 5000);
       },
     );
