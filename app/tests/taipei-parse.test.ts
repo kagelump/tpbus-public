@@ -11,23 +11,23 @@ const feed = (...rows: [number, number, string][]): Feed<RawEta> => ({
   BusInfo: rows.map(([RouteID, StopID, EstimateTime]) => ({ RouteID, StopID, EstimateTime, GoBack: '0' })),
 });
 
-// One New Taipei route with one stop: ntpc:R18119|ntpc:S203866 is its only visit.
+// One New Taipei route with two stops: ntpc:R18119|ntpc:S203866 and ntpc:R18119|ntpc:S203868 are its only visits.
+const stop = (Id: number, seqNo: number, stopLocationId: number, longitude: string): RawStop =>
+  ({
+    Id,
+    routeId: 18119,
+    nameZh: `S${Id}`,
+    nameEn: `S${Id}`,
+    seqNo,
+    goBack: '0',
+    longitude,
+    latitude: '25.05',
+    address: '',
+    stopLocationId,
+  }) as RawStop;
 const index = parseNtpcStatic(
   [{ Id: 18119, providerName: 'p', nameZh: '967', nameEn: '967', departureZh: 'a', destinationZh: 'b' } as RawRoute],
-  [
-    {
-      Id: 203866,
-      routeId: 18119,
-      nameZh: 'S',
-      nameEn: 'S',
-      seqNo: 1,
-      goBack: '0',
-      longitude: '121.5',
-      latitude: '25.05',
-      address: '',
-      stopLocationId: 9001,
-    } as RawStop,
-  ],
+  [stop(203866, 1, 9001, '121.5'), stop(203868, 3, 9003, '121.52')],
 );
 const locations = Object.keys(index.locations);
 
@@ -44,11 +44,24 @@ describe('parseArrivals unmatchedEtaRows', () => {
     expect(parseArrivals(index, locations, null, 'p', false, RECEIVED, ntpc).unmatchedEtaRows).toBe(3);
   });
 
-  it('shows only the matched visit: an unmatched row gets no card, at no guessed stop', () => {
-    const ntpc = new NtpcEtaSnapshots().ingest(feed([18119, 203866, '90'], [18119, 203867, '60']), RECEIVED);
+  it('shows only the indexed visits: an unmatched row between them gets no card and moves no other value', () => {
+    // S203867 lies, by id, between the route's two stops: still no card for it, at either neighbour or anywhere else.
+    const ntpc = new NtpcEtaSnapshots().ingest(feed([18119, 203866, '90'], [18119, 203867, '60'], [18119, 203868, '240']), RECEIVED);
     const r = parseArrivals(index, locations, null, 'p', false, RECEIVED, ntpc);
-    expect(r.arrivals.map(a => [a.stopId, a.etaSeconds])).toEqual([['ntpc:S203866', 90]]);
+    expect(r.arrivals.map(a => [a.stopId, a.etaSeconds]).sort()).toEqual([
+      ['ntpc:S203866', 90],
+      ['ntpc:S203868', 240],
+    ]);
     expect(r.unmatchedEtaRows).toBe(1);
+  });
+
+  it('counts a display-only snapshot (no clock) too, but not a key whose rows disagree', () => {
+    const noClock = { BusInfo: feed([18119, 1, '60']).BusInfo } as Feed<RawEta>;
+    const display = new NtpcEtaSnapshots().ingest(noClock, RECEIVED);
+    expect(display!.sourceUpdatedAt).toBeNull();
+    expect(parseArrivals(index, locations, null, 'p', false, RECEIVED, display).unmatchedEtaRows).toBe(1);
+    const conflict = new NtpcEtaSnapshots().ingest(feed([18119, 203866, '90'], [18119, 2, '60'], [18119, 2, '120']), RECEIVED);
+    expect(parseArrivals(index, locations, null, 'p', false, RECEIVED, conflict).unmatchedEtaRows).toBe(0);
   });
 
   it('is zero when every New Taipei row matches, and when there is no New Taipei snapshot', () => {
