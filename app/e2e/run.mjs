@@ -68,6 +68,7 @@ const FLOWS = [
   ['replay', 'e2e/replay.mjs', '/'], // ?replay=&speed=: the page's clock is the session's at ×5; a stop's ETAs come from the session, labelled simulated, and change when it does
   ['data-failures', 'e2e/data-failures.mjs', '/'], // failed poll keeps rows + countdown, reconnect retries at once, late replies dropped, lost reply times out
   ['cold-start-no-data', 'e2e/cold-start-no-data.mjs', '/'], // no cache, seed or network: error panel, failed retry, retry loads the seed
+  ['first-fetch-retry', 'e2e/first-fetch-retry.mjs', '/'], // a stop's first fetch fails: the 10 s tick moves the retry countdown with no request; one retry at the deadline
   ['cache-upgrade', 'e2e/cache-upgrade.mjs', '/'], // old Chinese-only cache + feeds down → cache-migrated; feeds back → bilingual refresh, ids kept; offline relaunch from cache (feeds served locally)
   ['route-arrivals', 'e2e/route-arrivals.mjs', '/'], // route sheet arrivals
   ['direction-switch', 'e2e/direction-switch.mjs', '/'], // direction switch keeps the matching stop
