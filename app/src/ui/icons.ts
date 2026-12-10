@@ -16,13 +16,15 @@ export const ICON_CLOSE = svg(CLOSE);
 /** ◎ inside running text, read by its name (`label`, already in the text's language and HTML-safe). */
 export const inlineLocateIcon = (label: string) => svg(LOCATE, label);
 
-// The tier marks next to a time (core/types EtaTier): live signal arcs (green, two arcs: a city feed; grey, one arc: a relayed feed
-// that can lag, told apart by shape as well as colour), and a clock for a timetable time. Colours are CSS (`.tier-high`, `.tier-mid`, `.tier-scheduled`); on a white-on-colour card both arcs turn
+// The tier marks next to a time (core/types EtaTier): live signal arcs (green, two arcs: a city feed; grey, the outer arc faded: a relayed
+// feed that can lag, told apart by shape as well as colour), and a clock for a timetable time. Colours are CSS (`.tier-high`, `.tier-mid`, `.tier-scheduled`); on a white-on-colour card both arcs turn
 // white and the high mark keeps its green dot.
 const ARCS =
   '<circle class="tier-dot" cx="6" cy="18" r="2.4" fill="currentColor"/><path d="M5 11.5a7.5 7.5 0 0 1 7.5 7.5M5 5a14 14 0 0 1 14 14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>';
+// The relayed feed's mark keeps the full mark's footprint (a lone inner arc drew at half the clock's size): its outer arc is faded, a
+// weaker signal, so it still differs from the city mark in shape as well as colour.
 const ARC =
-  '<circle class="tier-dot" cx="6" cy="18" r="2.4" fill="currentColor"/><path d="M5 11.5a7.5 7.5 0 0 1 7.5 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>';
+  '<circle class="tier-dot" cx="6" cy="18" r="2.4" fill="currentColor"/><path d="M5 11.5a7.5 7.5 0 0 1 7.5 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M5 5a14 14 0 0 1 14 14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" opacity="0.3"/>';
 const CLOCK =
   '<circle cx="12" cy="12" r="8.2" fill="none" stroke="currentColor" stroke-width="2.3"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>';
 // A stand-in time while the live feed's first download is on its way: an open ring that turns (still under reduced motion).

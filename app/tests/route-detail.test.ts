@@ -449,6 +449,30 @@ describe('route sheet UI state', () => {
     expect(noClock).not.toContain('4 分');
   });
 
+  it('leaves an unknown service window out of the subtitle, and sets a timetable headway window apart from a countdown', () => {
+    const d = buildRouteDetail(
+      index({ sequences: { 'tpe:R1:0': [visit(0, 'tpe:L1', '甲'), visit(1, 'tpe:L2', '乙'), visit(2, 'tpe:L3', '丙')] } }),
+      'tpe:R1',
+    )!;
+    const html = renderRouteSheetHtml(
+      d,
+      { direction: 0, selectedOccurrence: 0 },
+      {
+        sourceUpdatedAt: 1000,
+        now: 1000,
+        byOccurrence: {
+          0: { status: 'eta', tier: 'scheduled', headway: { min: 10, max: 20 } },
+          1: { status: 'eta', etaSeconds: 240 },
+        },
+      } as never,
+      'zh-Hant',
+    );
+    expect(html).toContain('3 站');
+    expect(html).not.toContain('3 站 · 未提供');
+    expect(html).toMatch(/class="rd-eta minutes major headway">每 10–20 分/);
+    expect(html).toMatch(/class="rd-eta minutes">4 分/);
+  });
+
   it('shows the selected stop ETA in peek without an open-stop button or redundant labels', () => {
     const html = renderRouteSheetHtml(
       detail(),
