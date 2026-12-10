@@ -8,17 +8,17 @@
 
 ### Sections
 
-| Region | Lines (approx.) | Notes |
-| --- | --- | --- |
-| imports and state block | 1–439 | ~105 imports; most of the 108 mutable bindings; `HomePanel` construction |
-| language, favourites, zero-state, map-first nearby | 440–918 | `setIndex` (the only writer of the index) lives under "language" |
-| boot | 919–1253 | `boot()` is 291 lines and assigns 16 single-slot `adapter.onX` callbacks |
-| stop view | 1254–3079 | ~1,800 lines, which also hold the **navigation router** (`apply*Frame`, `goBack`, `selectPlace`, `closePlace`), the live-bus block and ~275 lines of route helpers |
-| search | 3080–3333 | the rest of search was extracted to `ui/search-controller.ts` (`features/search` since step 6.3) |
-| route mode | 3334–3524 and 4305–5806 | ~2,050 lines with the helpers above, plus most of `ctl.onFrame` |
-| follow-a-bus and search-while-riding | 3525–4304 | ~780 lines |
-| menus, FABs, location, locate cycle | 5807–6261 | |
-| glue, `window.__tpbus`, Experiments, system Back, About, ride reminder | 6262–6676 | `boot()` is called at L6555, before later declarations are initialised (system Back is `shell/back-chain` since step 6.3, installed at the same point) |
+| Region                                                                 | Lines (approx.)         | Notes                                                                                                                                                              |
+| ---------------------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| imports and state block                                                | 1–439                   | ~105 imports; most of the 108 mutable bindings; `HomePanel` construction                                                                                           |
+| language, favourites, zero-state, map-first nearby                     | 440–918                 | `setIndex` (the only writer of the index) lives under "language"                                                                                                   |
+| boot                                                                   | 919–1253                | `boot()` is 291 lines and assigns 16 single-slot `adapter.onX` callbacks                                                                                           |
+| stop view                                                              | 1254–3079               | ~1,800 lines, which also hold the **navigation router** (`apply*Frame`, `goBack`, `selectPlace`, `closePlace`), the live-bus block and ~275 lines of route helpers |
+| search                                                                 | 3080–3333               | the rest of search was extracted to `ui/search-controller.ts` (`features/search` since step 6.3)                                                                   |
+| route mode                                                             | 3334–3524 and 4305–5806 | ~2,050 lines with the helpers above, plus most of `ctl.onFrame`                                                                                                    |
+| follow-a-bus and search-while-riding                                   | 3525–4304               | ~780 lines                                                                                                                                                         |
+| menus, FABs, location, locate cycle                                    | 5807–6261               |                                                                                                                                                                    |
+| glue, `window.__tpbus`, Experiments, system Back, About, ride reminder | 6262–6676               | `boot()` is called at L6555, before later declarations are initialised (system Back is `shell/back-chain` since step 6.3, installed at the same point)             |
 
 ### What makes it hard to split
 
@@ -27,13 +27,14 @@ The section boundaries are not the problem. The state is.
 - **Navigation has three handles.** `nav`, `screen` and `route` are one state:
   - `route` is a hand-maintained alias of `nav.current`, re-synced at 19 sites (until 1.5b made it a mirror written by a router subscription);
   - `nav` is written by about 25 functions;
-  - `screen` is the *mounted* screen, which `apply*Frame` reads to know what it is leaving.
+  - `screen` is the _mounted_ screen, which `apply*Frame` reads to know what it is leaving.
 - **The router is a hidden lifecycle owner.** Teardown is inlined in every `apply*Frame`:
   - `releaseStopState`;
   - `clearRouteMapChrome`, which also stops the ride and the route poller;
   - `startBuses(scope)`, `applyPending` and `flushPendingClose`.
 
   `applyMapFrame` is also called directly from five places that skip the router's post-steps.
+
 - **Navigations carry unwritten preconditions.** `flushPendingClose()` must run first, `syncCurrentFrame()` before `pushFrame`, and `stopRide` before `ctl.free` is read.
 - **Navigation can nest.** `applyStopFrame` and `applyRouteFrame` call `applyMapFrame` when their data is missing.
 - **Single-slot inbound events.** `adapter.onX` and `ctl.onFrame` can only have one listener each, so every reaction to a map or sheet event goes through `main.ts`.
@@ -54,25 +55,39 @@ The section boundaries are not the problem. The state is.
 ```ts
 // src/app/bootstrap.ts: the only module that imports platform/, backends/ and sim/ (dev).
 export async function bootstrap(env: AppEnv): Promise<App> {
-  const ports = env.ports;                 // live (platform/), fixture or replay (sim/)
+  const ports = env.ports; // live (platform/), fixture or replay (sim/)
   // Measurement: context from trusted build inputs; the rollout policy and consent pick a live adapter (adapters/) or the
   // no-op port. Dev, tests, ?fixture, ?replay= and perf scenarios get no-ops unless explicit QA asks. Refreshed on a renderer change.
   const { analytics, observability } = createMeasurement(env.release, env.measurementPolicy);
-  const prefs = createPrefs(ports.kv);     // settings, favourites, recents, language
+  const prefs = createPrefs(ports.kv); // settings, favourites, recents, language
   const catalog = createStaticCatalog(ports);
   const arrivals = createArrivals(ports, catalog);
   const fleet = createFleet(ports, catalog);
   const location = createLocationService(ports.location, ports.clock);
-  const host = createRendererHost(env.backend(), ports.clock);   // backend chosen here (map-kit logic moves here)
+  const host = createRendererHost(env.backend(), ports.clock); // backend chosen here (map-kit logic moves here)
   const layout = createLayoutModel(env.dom);
   const router = createRouter({ clock: ports.clock });
-  const mapIntent = createMapIntentStore();                       // presentation/
-  const camera = new CameraDirector(host, layout);                 // presentation/
+  const mapIntent = createMapIntentStore(); // presentation/
+  const camera = new CameraDirector(host, layout); // presentation/
   const journey = createJourneyRuntime({ ports, fleet, location, reminder: ports.reminder, camera, mapIntent });
   // Feature construction order is explicit here (keypad before search, …) instead of implied by module evaluation order.
-  const features = createFeatures({ prefs, catalog, arrivals, fleet, location, router, layout, mapIntent, camera, journey, analytics, observability, dom: env.dom });
+  const features = createFeatures({
+    prefs,
+    catalog,
+    arrivals,
+    fleet,
+    location,
+    router,
+    layout,
+    mapIntent,
+    camera,
+    journey,
+    analytics,
+    observability,
+    dom: env.dom,
+  });
   router.register(features.screens);
-  installDiagnostics(env, { router, features, host, journey, catalog });   // target shape; local and dev-only; not observability
+  installDiagnostics(env, { router, features, host, journey, catalog }); // target shape; local and dev-only; not observability
   return start(features, router);
 }
 ```
@@ -100,6 +115,7 @@ export function store<T>(initial: T, equals?: (a: T, b: T) => boolean): Store<T>
 The owning module keeps the `Store` and exports only `ReadStore`. Values are treated as immutable, so a change is a new object and subscribers can compare by identity. Notifications are synchronous, and a store does not notify again from inside its own notification (it queues). The plan uses no framework and no reactive library: views stay pure `state → HTML`.
 
 Two helpers round it out:
+
 - `derived(sources, fn)` is a read-only store computed from others; it recomputes when a source changes.
 - `batch(fn)` holds every notification until `fn` returns, so a router transition that changes the navigation, layout and map intent notifies once per store, in the order the stores first changed.
 
@@ -108,35 +124,36 @@ Two helpers round it out:
 The choice is engineering choice 1 in the [README](README.md#engineering-choices): the in-house store, under D7.
 
 What this app needs, from the audit:
+
 1. **One writer per slice, with subscriptions you can see.** The bug class being fixed is implicit ordering, so the dependencies must be readable.
 2. **Synchronous, deterministic notification**, for the router's fixed transition order and for tests.
 3. **No hidden timers.** Everything runs in Node on the `VirtualClock`.
 4. **Small.** The main bundle is already 1.47 MB.
 5. **No UI framework.** Views stay pure renderers.
 
-| Option | What it is | Fit |
-| --- | --- | --- |
-| **In-house `Store`/`ReadStore` + `derived` + `batch`** (recommended) | about 60 lines in `core/store.ts` | meets all five; we own the semantics (synchronous, re-entrancy queue, batch); costs a small test file and no dependency |
-| [nanostores](https://github.com/nanostores/nanostores) | atoms, `map`, `computed`, explicit `listen`/`subscribe`; under 1 KB | the best off-the-shelf fit. Caveats: the `onMount` lifecycle unmounts on a timer after the last listener leaves, which tests must flush; it has no `batch` |
-| [@preact/signals-core](https://github.com/preactjs/signals) | `signal`, `computed`, `effect`, `batch`; ~1.6 KB; automatic dependency tracking | small and fast, but effects subscribe to whatever they happen to read. That makes dependencies implicit again, which is the property the refactor is trying to remove. Better suited to views than to app state |
-| [Zustand](https://github.com/pmndrs/zustand) (`zustand/vanilla`) | `createStore` with `getState`/`setState`/`subscribe`, selectors, middleware (persist, devtools); ~1 KB | works, but it is built around one big store per app. The plan wants many small stores, each with its own owner |
-| [RxJS](https://rxjs.dev/) (`BehaviorSubject` + operators) | full stream library | strong at time-based operators (debounce, retry), but heavy in bytes and concepts for what is mostly "current value + change" |
-| Redux Toolkit, MobX | single global store with actions, or observable proxies | too heavy and too global (Redux) or too implicit (MobX) for this codebase |
-| TC39 Signals ([proposal](https://github.com/tc39/proposal-signals)) | a standard signal primitive, with a polyfill | still a proposal, and its polyfill is not meant for production. Worth revisiting later: the in-house `ReadStore` is small enough to re-implement on standard signals |
+| Option                                                               | What it is                                                                                             | Fit                                                                                                                                                                                                             |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **In-house `Store`/`ReadStore` + `derived` + `batch`** (recommended) | about 60 lines in `core/store.ts`                                                                      | meets all five; we own the semantics (synchronous, re-entrancy queue, batch); costs a small test file and no dependency                                                                                         |
+| [nanostores](https://github.com/nanostores/nanostores)               | atoms, `map`, `computed`, explicit `listen`/`subscribe`; under 1 KB                                    | the best off-the-shelf fit. Caveats: the `onMount` lifecycle unmounts on a timer after the last listener leaves, which tests must flush; it has no `batch`                                                      |
+| [@preact/signals-core](https://github.com/preactjs/signals)          | `signal`, `computed`, `effect`, `batch`; ~1.6 KB; automatic dependency tracking                        | small and fast, but effects subscribe to whatever they happen to read. That makes dependencies implicit again, which is the property the refactor is trying to remove. Better suited to views than to app state |
+| [Zustand](https://github.com/pmndrs/zustand) (`zustand/vanilla`)     | `createStore` with `getState`/`setState`/`subscribe`, selectors, middleware (persist, devtools); ~1 KB | works, but it is built around one big store per app. The plan wants many small stores, each with its own owner                                                                                                  |
+| [RxJS](https://rxjs.dev/) (`BehaviorSubject` + operators)            | full stream library                                                                                    | strong at time-based operators (debounce, retry), but heavy in bytes and concepts for what is mostly "current value + change"                                                                                   |
+| Redux Toolkit, MobX                                                  | single global store with actions, or observable proxies                                                | too heavy and too global (Redux) or too implicit (MobX) for this codebase                                                                                                                                       |
+| TC39 Signals ([proposal](https://github.com/tc39/proposal-signals))  | a standard signal primitive, with a polyfill                                                           | still a proposal, and its polyfill is not meant for production. Worth revisiting later: the in-house `ReadStore` is small enough to re-implement on standard signals                                            |
 
 Switching later is cheap. Callers only see `get`/`subscribe` (and owners `set`), which every option above can implement behind the same `ReadStore` interface.
 
 ### App-level stores
 
-| Store | Value | Single writer | Replaces |
-| --- | --- | --- | --- |
-| `catalog.state` | `{ status: 'loading' \| 'ready' \| 'failed'; generation; index; places; placeById; locToPlace; searchIndex; routeKeys }` | `services/catalog` | `index`, `places`, `placeById`, `locToPlace`, `siFor`, `rkFor`, `dataLoaded`, `resolveDataReady`, and the in-place `index.routeIdByPath` patch |
-| `prefs.language` | `Lang` | settings feature, via `prefs.setLanguage` | `currentLang` and the 14-function broadcast in `setLanguage` |
-| `prefs.settings` | `Settings` | settings feature (the `core/settings.ts` `SettingsStore`, over `core/store.ts` since then, has `subscribe`) | the manual fan-out in `applySettings` |
-| `prefs.favourites`, `prefs.recents` | existing `HomeStore` and `RecentsStore` | stop and home features | — |
-| `location.state` | `{ fix: DeviceFix \| null; heading; permission; watching }` | `services/location` | `userFix`, `youFix`, `userHeading`, `courseAt` |
-| `router.state` | `{ nav: NavigationState; epoch; mounted: ScreenKind }` | `shell/router` | `nav`, `screen`, `route`, `routeEpoch` |
-| `layout.state` | see [Layout model](#layout-model) | `shell/layout` | `ctl.topPx` and its siblings, `safeTopPx`, `barTravelPx`, the inset arithmetic |
+| Store                               | Value                                                                                                                    | Single writer                                                                                               | Replaces                                                                                                                                       |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `catalog.state`                     | `{ status: 'loading' \| 'ready' \| 'failed'; generation; index; places; placeById; locToPlace; searchIndex; routeKeys }` | `services/catalog`                                                                                          | `index`, `places`, `placeById`, `locToPlace`, `siFor`, `rkFor`, `dataLoaded`, `resolveDataReady`, and the in-place `index.routeIdByPath` patch |
+| `prefs.language`                    | `Lang`                                                                                                                   | settings feature, via `prefs.setLanguage`                                                                   | `currentLang` and the 14-function broadcast in `setLanguage`                                                                                   |
+| `prefs.settings`                    | `Settings`                                                                                                               | settings feature (the `core/settings.ts` `SettingsStore`, over `core/store.ts` since then, has `subscribe`) | the manual fan-out in `applySettings`                                                                                                          |
+| `prefs.favourites`, `prefs.recents` | existing `HomeStore` and `RecentsStore`                                                                                  | stop and home features                                                                                      | —                                                                                                                                              |
+| `location.state`                    | `{ fix: DeviceFix \| null; heading; permission; watching }`                                                              | `services/location`                                                                                         | `userFix`, `youFix`, `userHeading`, `courseAt`                                                                                                 |
+| `router.state`                      | `{ nav: NavigationState; epoch; mounted: ScreenKind }`                                                                   | `shell/router`                                                                                              | `nav`, `screen`, `route`, `routeEpoch`                                                                                                         |
+| `layout.state`                      | see [Layout model](#layout-model)                                                                                        | `shell/layout`                                                                                              | `ctl.topPx` and its siblings, `safeTopPx`, `barTravelPx`, the inset arithmetic                                                                 |
 
 **Adopting a new index.** Before step 4.4 a refreshed index waited in `pendingIndex` while a stop was open or a card motion ran, and `applyPending` was called from six places. Now the catalog publishes `latest`, and a small adoption policy in `src/app/catalog-adoption.ts` swaps it into `catalog.state` when the router is idle. The idle condition is: no deferred close finishing (the router's own), no card motion and no open stop (`router.setBusy`, which `main.ts` sets). The six places call `router.settle()`, which runs the waiters if the app is idle then. The gate waits with `router.whenIdle(fn)`, the synchronous face of `router.idle()`, so an index adopted at a settle point is in place before the code after it runs, as before. One rule in one place, unit-tested (`tests/static-catalog.test.ts`).
 
@@ -145,10 +162,10 @@ Switching later is cheap. Callers only see `get`/`subscribe` (and owners `set`),
 `core/navigation.ts` stays the pure model (frames, `pushFrame`, `back`, `closeToMap`; already well tested). `shell/router.ts` is the only code that applies it.
 
 ```ts
-export type ScreenKind = NavigationFrame['kind'];   // 'map' | 'search' | 'stop' | 'route'
+export type ScreenKind = NavigationFrame['kind']; // 'map' | 'search' | 'stop' | 'route'
 
 export interface TransitionContext {
-  epoch: number;                                   // increments on every mount; replaces routeEpoch as the async guard
+  epoch: number; // increments on every mount; replaces routeEpoch as the async guard
   reason: 'push' | 'back' | 'close' | 'replace' | 'restore' | 'redirect';
   from: NavigationFrame | null;
 }
@@ -193,7 +210,7 @@ export interface Router {
 
 The five direct `applyMapFrame` calls become `router.closeToMap()` or `router.back()`.
 
-**Ride is not a screen.** The journey survives navigation by design. Leaving the route screen *suspends* the follow view instead of `clearRouteMapChrome` ending it as a side effect ([active-journey.md](active-journey.md)).
+**Ride is not a screen.** The journey survives navigation by design. Leaving the route screen _suspends_ the follow view instead of `clearRouteMapChrome` ending it as a side effect ([active-journey.md](active-journey.md)).
 
 **Overlays are not screens.** The keypad, the 幹線 picker, search-over-ride, menus and dialogs are handlers in the Back chain instead.
 
@@ -205,17 +222,17 @@ Step 6.3 built it. `shell/back-chain.ts` is the one way into Back: every press, 
 export type BackSource = 'escape' | 'system' | 'browser';
 export interface BackPress {
   readonly source: BackSource;
-  readonly search?: { readonly focusInput: boolean };   // Escape from the search box's own listener (input or results)
+  readonly search?: { readonly focusInput: boolean }; // Escape from the search box's own listener (input or results)
 }
 export interface BackHandler {
   readonly id: string;
-  readonly priority: number;                            // higher first; equal priorities in registration order
-  active(press: BackPress): boolean;                    // cheap, no side effects: peek asks it
-  handle(press: BackPress): boolean | 'quiet';          // false passes the press on; 'quiet' keeps the key's default
+  readonly priority: number; // higher first; equal priorities in registration order
+  active(press: BackPress): boolean; // cheap, no side effects: peek asks it
+  handle(press: BackPress): boolean | 'quiet'; // false passes the press on; 'quiet' keeps the key's default
 }
 export interface BackChain {
   register(h: BackHandler): () => void;
-  peek(press: BackPress): BackHandler | null;           // does the app own this press? (exact for system and browser presses)
+  peek(press: BackPress): BackHandler | null; // does the app own this press? (exact for system and browser presses)
   back(press: BackPress): { id: string; quiet: boolean } | null;
 }
 ```
@@ -230,21 +247,21 @@ A native gesture plugs in as another caller of `peek` and `back`: Android's pred
 
 `shell/back-handlers.ts` is what each press closes (`installBackHandlers`, main.ts's objects as `BackHandlerDeps` under their old names). Escape and system Back were never one list, so each handler says which presses it answers:
 
-| priority | handler | page Escape | search box Escape | Android and browser Back |
-| --- | --- | --- | --- | --- |
-| 100 | `dialog-escape` | an open `<dialog>`: left to it | — | — |
-| 95 | `card-route` | cancels the card → route entry | — | — |
-| 90 | `route-loading` | dismisses the route's loading | — | — |
-| 85 | `map-card` | closes the map card (quietly) | — | — |
-| 80 | `keypad` | closes 幹線/更多 | closes 幹線/更多 | closes 幹線/更多, else puts the keys away (not over an open dialog) |
-| 75 | `report` | — | — | closes the report sheet |
-| 70 | `ride-search` | closes search while riding | the same | the same |
-| 65 | `dialog` | — | — | closes the open dialog |
-| 60 | `menu` | — | — | closes the ⋯ menu |
-| 50 | `search` | leaves the full-screen search panel (`exitSearch`) | the same | the same |
-| 40 | `search-results` | closes the results dropdown (always tried: it drops the input's pending debounce) | the same, refocusing the box from the list | — |
-| 10 | `home-raised` | — | — | lowers the zero-state sheet to peek |
-| 0 | `router` | `goBack` on search, route or stop | the same | `goBack` off the root (Android); always (browser) |
+| priority | handler          | page Escape                                                                       | search box Escape                          | Android and browser Back                                            |
+| -------- | ---------------- | --------------------------------------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------- |
+| 100      | `dialog-escape`  | an open `<dialog>`: left to it                                                    | —                                          | —                                                                   |
+| 95       | `card-route`     | cancels the card → route entry                                                    | —                                          | —                                                                   |
+| 90       | `route-loading`  | dismisses the route's loading                                                     | —                                          | —                                                                   |
+| 85       | `map-card`       | closes the map card (quietly)                                                     | —                                          | —                                                                   |
+| 80       | `keypad`         | closes 幹線/更多                                                                  | closes 幹線/更多                           | closes 幹線/更多, else puts the keys away (not over an open dialog) |
+| 75       | `report`         | —                                                                                 | —                                          | closes the report sheet                                             |
+| 70       | `ride-search`    | closes search while riding                                                        | the same                                   | the same                                                            |
+| 65       | `dialog`         | —                                                                                 | —                                          | closes the open dialog                                              |
+| 60       | `menu`           | —                                                                                 | —                                          | closes the ⋯ menu                                                   |
+| 50       | `search`         | leaves the full-screen search panel (`exitSearch`)                                | the same                                   | the same                                                            |
+| 40       | `search-results` | closes the results dropdown (always tried: it drops the input's pending debounce) | the same, refocusing the box from the list | —                                                                   |
+| 10       | `home-raised`    | —                                                                                 | —                                          | lowers the zero-state sheet to peek                                 |
+| 0        | `router`         | `goBack` on search, route or stop                                                 | the same                                   | `goBack` off the root (Android); always (browser)                   |
 
 Not in the chain yet: the ‹ chevrons (they call `goBack` and `exitSearch` directly) and the ⋯ menu's own Escape (features/settings). `tests/back-chain.test.ts` checks the chain against the blocks it replaced in every combination of these overlays on every screen.
 
@@ -268,6 +285,7 @@ export interface LayoutState {
 ```
 
 The rest of the app reads from it:
+
 - the camera director reads `framingInsets`;
 - the home feature reads `visibleCentre`;
 - FABs, the attribution and toasts place themselves from `sheet` and `safe`;
@@ -298,12 +316,13 @@ Two owner decisions shape this ([README](README.md#decisions)):
 export interface FeatureController<Action, ViewModel> {
   readonly view: ReadStore<ViewModel>;
   dispatch(a: Action): void;
-  mount(): void;                        // starts its subscriptions and demand
-  unmount(): void;                      // releases them; idempotent
+  mount(): void; // starts its subscriptions and demand
+  unmount(): void; // releases them; idempotent
 }
 ```
 
 Rules:
+
 - A controller gets its dependencies as one `Deps` object of read-only stores, service interfaces and narrow callbacks, following the `SearchControllerDeps` precedent. A controller that owns a catalog event also gets `analytics: Analytics` there; it never imports an adapter or reads a global.
 - A controller emits a product event after the action commits, once per action or state transition. `mount`, `unmount`, a re-render, a restore from saved state and a resume never emit. Embedded instances (D8) emit only for actions taken in them; the host feature does not emit for them.
 - A controller never imports another feature. Cross-feature actions go through narrow callbacks in its `Deps` (`openRoute(id, dir)`), which the root wires to the router or, when embedded, the host feature wires to its own behaviour. A controller never assumes it is a whole screen.
@@ -314,17 +333,17 @@ Rules:
 
 This table is from the `e4b6ccf` audit. `main` has since measured the stop view's and the ride section's owned and read state in detail, in [stop-section-state.md](../stop-section-state.md) and [ride-section-state.md](../ride-section-state.md); where they differ, those records are the newer measurement.
 
-| Feature | Owns (moved from `main.ts`) | Main deps |
-| --- | --- | --- |
-| `features/stop` (Screen `stop`) | `place`, `selLoc`, `result`, `lastError`, `poller`, `pollerPlaceId`, `stopRefresh`, `stopUnchanged`, `departures`, `pendingStopFocus`, `pendingStopScroll`, `mapCard`. Since 6.1 all but `mapCard` (the ⋯ menu's, a `closeMapCard` callback): `controller.ts` (the session), `view.ts` (the sheet), `screen.ts` (the destination) | `catalog.state`, `arrivals.watch`, `fleet.setDemand` slot, `prefs`, `layout`, `mapIntent.screen`, `camera`, `router` |
-| `features/route` (Screen `route`) | about 30 route-session bindings (`routeArrivalPoll`, `routeFrameTruncated`, `pendingRouteEntryReveal`, `arrivalFit*`, `routeListIdleTimer`, `cardRouteMotionEpoch`, …), route camera planning, route sheet render, card-to-route entry | `catalog`, `arrivals`, `fleet` (next-bus pick, A2 want), `router.patch('route')`, `camera`, `journey` (to start following) |
-| `features/search` (Screen `search`) | today's `SearchController` and `RouteKeypad`, `enterSearchNavigation`, `chooseHit`, `mapSearchCtx`. Since 6.3 all of them: `controller.ts` (`SearchController`), `keypad.ts` (`RouteKeypad`) and `screen.ts` (`SearchScreenController`: the keypad's context, walk minutes, `fitResults`, `exitSearch`, `closeSearchForAction`, entering Search, the overlay snapshot, `chooseHit`, `mapSearchCtx`; the keypad's Escape and Back steps are the Back chain's `keypad` handler); the destination's mount (`applySearchFrame`) stays in main.ts | `catalog`, `location.state` (keypad nearby, walk minutes), `router` |
-| `features/home` (map screen's sheet) | `HomePanel`, `cardInView`, `cardLanes`, `syncHome`, `homeHeight`, `revealHomeCard`, `noteRecent`. Since 6.2 all of them: `view.ts` (`HomePanel`, the sheet), `controller.ts` (`HomeController`: visibility, the card in view and its lanes, the reveal, 最近), `chrome.ts` (`homeHeight`) | `arrivals`, `prefs`, `location`, `layout`, `mapIntent.home` |
-| `features/location` | `youFix` presentation, `mapMode` (the ◎ cycle), `launchPending`/`launchState`, `nearby*` (8 bindings), `hintView` | `location` service, `camera`, `layout`, `home` (`offerFix`) |
-| `features/follow` | since 2.4b: `ride`, `rideFabVehicle`, `followSuspend`, the ride chrome (banner, FAB, line, gestures), the ride search panel and the route view's bus highlight (D1: the follow view, not the journey) | `fleet` (shapes, stop events), the route frame (read), `camera`, the route screen's next-bus pick, caption and recenter button (callbacks) |
-| `features/journey` | `rideReminder` UI, `mapReminderDestination` | `journey` runtime ([active-journey.md](active-journey.md)) |
-| `features/settings` | `labsOpener`, `themesOpener`, `aboutDialogOpener`, `verTaps`, `signalsLoading`, the Experiments/Map colours/About dialogs. Since 2.1a: the dialogs, the openers (kept in the view), `verTaps` and About's data; `signalsLoading` stays with `syncSignals` until `services/fleet` (2.2) | `prefs`, OTA, debug |
-| map screen (Screen `map`) | free-map camera capture, home sheet visibility | `home`, `camera` |
+| Feature                              | Owns (moved from `main.ts`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Main deps                                                                                                                                  |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `features/stop` (Screen `stop`)      | `place`, `selLoc`, `result`, `lastError`, `poller`, `pollerPlaceId`, `stopRefresh`, `stopUnchanged`, `departures`, `pendingStopFocus`, `pendingStopScroll`, `mapCard`. Since 6.1 all but `mapCard` (the ⋯ menu's, a `closeMapCard` callback): `controller.ts` (the session), `view.ts` (the sheet), `screen.ts` (the destination)                                                                                                                                                                                                            | `catalog.state`, `arrivals.watch`, `fleet.setDemand` slot, `prefs`, `layout`, `mapIntent.screen`, `camera`, `router`                       |
+| `features/route` (Screen `route`)    | about 30 route-session bindings (`routeArrivalPoll`, `routeFrameTruncated`, `pendingRouteEntryReveal`, `arrivalFit*`, `routeListIdleTimer`, `cardRouteMotionEpoch`, …), route camera planning, route sheet render, card-to-route entry                                                                                                                                                                                                                                                                                                       | `catalog`, `arrivals`, `fleet` (next-bus pick, A2 want), `router.patch('route')`, `camera`, `journey` (to start following)                 |
+| `features/search` (Screen `search`)  | today's `SearchController` and `RouteKeypad`, `enterSearchNavigation`, `chooseHit`, `mapSearchCtx`. Since 6.3 all of them: `controller.ts` (`SearchController`), `keypad.ts` (`RouteKeypad`) and `screen.ts` (`SearchScreenController`: the keypad's context, walk minutes, `fitResults`, `exitSearch`, `closeSearchForAction`, entering Search, the overlay snapshot, `chooseHit`, `mapSearchCtx`; the keypad's Escape and Back steps are the Back chain's `keypad` handler); the destination's mount (`applySearchFrame`) stays in main.ts | `catalog`, `location.state` (keypad nearby, walk minutes), `router`                                                                        |
+| `features/home` (map screen's sheet) | `HomePanel`, `cardInView`, `cardLanes`, `syncHome`, `homeHeight`, `revealHomeCard`, `noteRecent`. Since 6.2 all of them: `view.ts` (`HomePanel`, the sheet), `controller.ts` (`HomeController`: visibility, the card in view and its lanes, the reveal, 最近), `chrome.ts` (`homeHeight`)                                                                                                                                                                                                                                                    | `arrivals`, `prefs`, `location`, `layout`, `mapIntent.home`                                                                                |
+| `features/location`                  | `youFix` presentation, `mapMode` (the ◎ cycle), `launchPending`/`launchState`, `nearby*` (8 bindings), `hintView`                                                                                                                                                                                                                                                                                                                                                                                                                            | `location` service, `camera`, `layout`, `home` (`offerFix`)                                                                                |
+| `features/follow`                    | since 2.4b: `ride`, `rideFabVehicle`, `followSuspend`, the ride chrome (banner, FAB, line, gestures), the ride search panel and the route view's bus highlight (D1: the follow view, not the journey)                                                                                                                                                                                                                                                                                                                                        | `fleet` (shapes, stop events), the route frame (read), `camera`, the route screen's next-bus pick, caption and recenter button (callbacks) |
+| `features/journey`                   | `rideReminder` UI, `mapReminderDestination`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | `journey` runtime ([active-journey.md](active-journey.md))                                                                                 |
+| `features/settings`                  | `labsOpener`, `themesOpener`, `aboutDialogOpener`, `verTaps`, `signalsLoading`, the Experiments/Map colours/About dialogs. Since 2.1a: the dialogs, the openers (kept in the view), `verTaps` and About's data; `signalsLoading` stays with `syncSignals` until `services/fleet` (2.2)                                                                                                                                                                                                                                                       | `prefs`, OTA, debug                                                                                                                        |
+| map screen (Screen `map`)            | free-map camera capture, home sheet visibility                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `home`, `camera`                                                                                                                           |
 
 Live buses (`predictor`, `busPollers`, `busView*`, `stopEvents`, `BUS_FEEDS`, …) leave the screen code entirely and become `services/fleet` ([data-services.md](data-services.md)). Screens state their demand and never start or stop pollers themselves.
 
@@ -334,7 +353,7 @@ The single-slot `adapter.onX` and `ctl.onFrame` hooks become one typed event str
 
 ```ts
 type ShellEvent =
-  | { type: 'tap'; target: HitTarget }                     // already resolved by the host's tap policy
+  | { type: 'tap'; target: HitTarget } // already resolved by the host's tap policy
   | { type: 'gesture'; phase: 'start' | 'end'; axes: CameraAxis[]; camera: CameraAxes }
   | { type: 'cameraSettled'; camera: CameraAxes; userInitiated: boolean }
   | { type: 'sheet'; detent: Detent; heightPt: number; settled: boolean };
@@ -348,15 +367,15 @@ The root routes each event to the mounted screen first, then to the camera direc
 
 One owner per event, the module that commits the action ([analytics-and-observability.md](analytics-and-observability.md#product-catalog-v1)). Until a module is extracted its event is not added; the hook lands after the extraction (see the [migration rules](migration-plan.md#rules-for-every-step)).
 
-| Event | Emitter in this plan | Not counted |
-| --- | --- | --- |
-| `app_opened` | `src/app/` (the shell), at the first ready state of a cold start or web launch | internal reloads (renderer fallback, OTA), resume |
-| `search_*` (including `search_unavailable`) | `features/search` controller, per search attempt | debounce repeats, redraws, each keypress |
-| `stop_selected`, `route_selected`, `bus_selected` | the feature that accepts the user's selection (`features/stop`, `features/route`, `features/follow`), with `source` from the caller's `Deps` | map previews, defaults, restoration, context sync |
-| `favorite_added` / `favorite_removed` | the prefs service's favourites store, on a real membership change | no-op writes, startup hydration |
-| `bus_watch_*`, `arrival_tracking_*`, `journey_*`, `reminder_*` | `features/follow`, the candidate service, `JourneyController`'s runtime and `ReminderSession` ([active-journey.md](active-journey.md#measurement-the-three-lifecycles-and-the-reminder)) | camera pause and resume, snapshot replays, native echoes |
-| `low_power_changed` | `features/settings`, when the user commits the change | hydration, automatic OS changes |
-| `ui_stall`, `search_tap_unresponsive` | `measurement/responsiveness`, started by bootstrap where the app has telemetry; the search tap watch reads `SearchController.engaged` | a hidden page (timers are throttled), taps while search is already in use |
+| Event                                                          | Emitter in this plan                                                                                                                                                                                                                                                                                                                                                 | Not counted                                                               |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `app_opened`                                                   | `src/app/` (the shell), at the first ready state of a cold start or web launch                                                                                                                                                                                                                                                                                       | internal reloads (renderer fallback, OTA), resume                         |
+| `search_*` (including `search_unavailable`)                    | `features/search` controller, per search attempt                                                                                                                                                                                                                                                                                                                     | debounce repeats, redraws, each keypress                                  |
+| `stop_selected`, `route_selected`, `bus_selected`              | the feature that accepts the user's selection (`features/stop`, `features/route`, `features/follow`), with `source` from the caller's `Deps`                                                                                                                                                                                                                         | map previews, defaults, restoration, context sync                         |
+| `favorite_added` / `favorite_removed`                          | the prefs service's favourites store, on a real membership change                                                                                                                                                                                                                                                                                                    | no-op writes, startup hydration                                           |
+| `bus_watch_*`, `arrival_tracking_*`, `journey_*`, `reminder_*` | `features/follow`, the candidate service, `JourneyController`'s runtime and `ReminderSession` ([active-journey.md](active-journey.md#measurement-the-three-lifecycles-and-the-reminder))                                                                                                                                                                             | camera pause and resume, snapshot replays, native echoes                  |
+| `low_power_changed`                                            | `features/settings`, when the user commits the change                                                                                                                                                                                                                                                                                                                | hydration, automatic OS changes                                           |
+| `ui_stall`, `search_tap_unresponsive`                          | `measurement/responsiveness`, started by bootstrap while analytics is on; the search tap watch reads `SearchController.engaged`. Heavy work is named by `measurement/work` spans: `app/work-instrumentation.ts` wraps the synchronous methods, and the worker reply handler, the pollers' result callbacks, the search index build and the route sheet call `work()` | a hidden page (timers are throttled), taps while search is already in use |
 
 Observability follows the same rule for runtime owners: the data core and feed sources report outage transitions and feed age (no URLs), the renderer host reports bounded bridge aggregates from the existing `BridgeMeter` counters, and `ReminderSession` classifies a bridge failure once at the operation boundary.
 
@@ -369,11 +388,22 @@ Since `e4b6ccf`, `main` has `window.__tpbus.view` (`src/ui/view-hook.ts`): a ren
 ```ts
 interface Diagnostics {
   version: 2;
-  nav(): NavigationState; mounted(): ScreenKind; epoch(): number;
-  stop(): StopDiag | null; route(): RouteDiag | null; home(): HomeDiag; journey(): JourneyDiag | null;
-  scene(): SceneSnapshot;               // the renderer host's desired scene (backend-independent)
-  bridge(): BridgeRecord[];             // native builds
-  actions: { openStop(locId: Id): void; openRoute(id: Id, dir: Direction): void; back(): void; closeToMap(): void; setLanguage(l: Lang): void };
+  nav(): NavigationState;
+  mounted(): ScreenKind;
+  epoch(): number;
+  stop(): StopDiag | null;
+  route(): RouteDiag | null;
+  home(): HomeDiag;
+  journey(): JourneyDiag | null;
+  scene(): SceneSnapshot; // the renderer host's desired scene (backend-independent)
+  bridge(): BridgeRecord[]; // native builds
+  actions: {
+    openStop(locId: Id): void;
+    openRoute(id: Id, dir: Direction): void;
+    back(): void;
+    closeToMap(): void;
+    setLanguage(l: Lang): void;
+  };
   /** Deprecated escape hatch for flows not yet ported; removed with MapAdapter. */
   legacy?: { adapter: unknown; ctl: unknown; predictor: unknown };
 }
@@ -381,7 +411,7 @@ interface Diagnostics {
 
 **Phase 0 (step 0.5)** built the part of this that exists today: `window.__tpbus.diagnostics` has `version: 2`, `nav()`, `mounted()`, `stop()`, `route()` (the route and direction, and since step 2.5d the route camera's `truncated` and `partial` frame flags), `home()`, `follow()` (the follow-a-bus ride, not the journey), `followSuspended()` (a ride suspended by leaving its route, step 2.4a), `view()` (the view hook above), `bridge()`, `lang()` and the five actions (since the 3.7 prep also `cameraAnimating()` (the renderer host's AppCamera tween is running) and `signalFeatures()` (the directional signal features the GL signal layer draws now), and a sixth action, `dropSignalDirections()`; since step 3.7 `gl()`, the GL JS backend's own objects (its MapLibre map and GlScene's stop, side label, bus and signal layers; null on a native renderer, `app/gl-diagnostics.ts`), and `scenePaint()` went with MapAdapter's stop-view stylisation); `otaChecked()` (this launch's OTA check has finished and its app-update note is painted, for the `ota-hold-back` flow); `epoch()` and `scene()` wait for the renderer host and `journey()` for `JourneyController`. `actions.openStop` takes a place id and an optional side (`openStop(placeId, locId?)`) until a location-to-place lookup exists, and `actions.openRoute`'s direction is optional (the route's default). Today's `installDiagnostics(target, legacy, diagnostics)` takes the old object and the surface, not the sketch's arguments above. The old keys stay on `__tpbus` for the flows not yet ported, and `__tpbus.legacy` names the same object; the typed surface replaces `__tpbus` itself once they are. New flows use `__tpbus.diagnostics`.
 
-Flows move from `adapter.map.querySourceFeatures(...)` to asserting on `scene()`. A scene assertion holds on every backend, and it is what the app *decided*, which is what most flows mean to test. Until `scene()` exists, the flows that check how GL JS drew something (`failed-tile-retry`, `cjk-label-fonts`, the marked checks in `zero-state-sheet`, `stop-reveal`, `double-tap-hold`, `stop-data-memory`, `ride-reminder`, `scene-paint-clock` and others) reach the raw GL JS map through `view().gl`, then move to the GL backend's own diagnostics. Since step 3.7 `window.__tpbus.adapter` is gone: the GL mechanics flows (`style-rebuild`, `empty-overlay-sources`, `launch-grid`, `camera-settle`, `marker-subpixel`, `ride-off-route`'s ride-frame input) and the perf scripts (`scripts/perf-buses.mjs`, `scripts/perf-ride.mjs`, `scripts/measure-session-load.mjs`, `scripts/perf.mjs`) read the GL JS backend through `view().gl` and `diagnostics.gl()`, marked GL-specific. `bus-canvas-sync`, `bus-sources-idle` and `scene-paint-clock` retired with `AppMap` (`launch-grid` too, until the grid came back on gl in `backends/gl-js/launch-grid.ts`) (bus-canvas-sync's guarantee is BusLayer's unit check in `tests/controller-buses.test.ts`; bus-sources-idle's folded into `empty-overlay-sources`).
+Flows move from `adapter.map.querySourceFeatures(...)` to asserting on `scene()`. A scene assertion holds on every backend, and it is what the app _decided_, which is what most flows mean to test. Until `scene()` exists, the flows that check how GL JS drew something (`failed-tile-retry`, `cjk-label-fonts`, the marked checks in `zero-state-sheet`, `stop-reveal`, `double-tap-hold`, `stop-data-memory`, `ride-reminder`, `scene-paint-clock` and others) reach the raw GL JS map through `view().gl`, then move to the GL backend's own diagnostics. Since step 3.7 `window.__tpbus.adapter` is gone: the GL mechanics flows (`style-rebuild`, `empty-overlay-sources`, `launch-grid`, `camera-settle`, `marker-subpixel`, `ride-off-route`'s ride-frame input) and the perf scripts (`scripts/perf-buses.mjs`, `scripts/perf-ride.mjs`, `scripts/measure-session-load.mjs`, `scripts/perf.mjs`) read the GL JS backend through `view().gl` and `diagnostics.gl()`, marked GL-specific. `bus-canvas-sync`, `bus-sources-idle` and `scene-paint-clock` retired with `AppMap` (`launch-grid` too, until the grid came back on gl in `backends/gl-js/launch-grid.ts`) (bus-canvas-sync's guarantee is BusLayer's unit check in `tests/controller-buses.test.ts`; bus-sources-idle's folded into `empty-overlay-sources`).
 
 ## What stays in `main.ts`
 

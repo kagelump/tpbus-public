@@ -1,10 +1,15 @@
 import { reminderCauses, type OpenList } from '../measurement/causes';
+import { WORK_KINDS } from '../measurement/work';
 
 const sources = ['map', 'search', 'stop_sheet', 'route_sheet', 'favorites', 'reminder'] as const;
 const searchModes = ['text', 'route_keypad'] as const;
 // Responsiveness (measurement/responsiveness.ts): bucketed durations and the app's phase, never a raw timing or what was on screen.
 const phases = ['startup', 'running'] as const;
 const stallDurations = ['200_500ms', '500ms_1s', '1s_plus'] as const;
+const stallWork = [...WORK_KINDS, 'none'] as const;
+const screens = ['map', 'search', 'stop', 'route', 'unknown'] as const;
+const yesNo = ['yes', 'no', 'unknown'] as const;
+const catalogStates = ['loading', 'ready', 'failed', 'unknown'] as const;
 // End and failure values are exhaustive on purpose: every way an owner's session can end, or a request can fail, has a value, so a
 // failure class is never invisible. `other` closes each list: a value this bundle does not know (a newer native binary, a JS caller)
 // is counted as `other`, never dropped. Owners map their own state unions onto these lists in measurement/outcomes.ts.
@@ -37,8 +42,16 @@ export const CATALOG_FIELDS = {
   reminder_cancelled: {},
   reminder_ended: { outcome: reminderEnds },
   low_power_changed: { setting: ['enabled', 'disabled'] },
-  ui_stall: { duration: stallDurations, phase: phases },
-  search_tap_unresponsive: { symptom: ['late', 'no_focus'], phase: phases },
+  ui_stall: {
+    duration: stallDurations,
+    phase: phases,
+    work: stallWork,
+    screen: screens,
+    riding: yesNo,
+    camera_moving: yesNo,
+    catalog: catalogStates,
+  },
+  search_tap_unresponsive: { symptom: ['late', 'no_focus'], phase: phases, work: stallWork },
 } as const satisfies Record<string, Record<string, readonly string[]>>;
 
 /**

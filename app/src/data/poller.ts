@@ -3,6 +3,7 @@ import { cityClocks } from '../core/present';
 import type { Cancel, Clock, Presence, Scheduler } from '../ports';
 import { liveClock, liveScheduler } from '../platform/clock';
 import { livePresence } from '../platform/presence';
+import { work } from '../measurement/work';
 export const MIN_DELAY_MS = 20_000,
   SOURCE_PERIOD_MS = 65_000,
   UNCHANGED_RETRY_MS = 15_000,
@@ -266,7 +267,7 @@ export class Poller {
       return;
     }
     try {
-      this.onResult(r, meta);
+      work('eta_apply', () => this.onResult(r, meta));
     } catch (callbackError) {
       console.error('[tpbus] poller result callback failed', callbackError);
     }

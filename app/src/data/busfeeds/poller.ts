@@ -3,6 +3,7 @@
 import type { Batch } from '../../core/prediction/types';
 import type { Cancel } from '../../ports';
 import { LIVE_POLLER_PORTS, type PollerPorts } from '../poller';
+import { work } from '../../measurement/work';
 
 /** Default poll period of a city's bus position feed (bootstrap.ts passes the same 15 s explicitly). */
 export const DEFAULT_PERIOD_MS = 15_000;
@@ -62,7 +63,7 @@ export class BusFeedPoller<T = Batch> {
       const b = await this.fetchBatch(ac.signal);
       if (gen === this.gen && this.active) {
         this.fails = 0;
-        this.onBatch(b);
+        work('fleet_ingest', () => this.onBatch(b));
       }
     } catch (e) {
       if (gen === this.gen && this.active && !ac.signal.aborted) {

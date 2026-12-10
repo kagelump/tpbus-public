@@ -67,6 +67,8 @@ import { BOOT_EFFECTS, settingEffects, SettingsController, SettingsMenu, Setting
 import { createTelemetryPreview, renderTelemetryPreview, renderTelemetryQa } from '../ui/telemetry-preview';
 import { createTelemetryQa } from './telemetry-qa';
 import { watchSearchTaps, watchStalls } from '../measurement/responsiveness';
+import { recordWork, work } from '../measurement/work';
+import './work-instrumentation';
 import { RideReminderUi } from '../features/journey/reminder-ui';
 import { nativeRideReminder } from '../platform/ride-reminder';
 import { journeyAlert } from '../ui/journey-variants';
@@ -421,7 +423,7 @@ export function bootstrap(env: AppEnv): void {
   const searchIndex = (): SearchIndex => {
     if (siFor?.i !== catIndex()) {
       const t = nowMs();
-      siFor = { i: catIndex(), v: buildSearchIndex(catIndex(), catPlaces()) };
+      siFor = { i: catIndex(), v: work('search_index', () => buildSearchIndex(catIndex(), catPlaces())) };
       tlog('buildSearchIndex (lazy)', t);
     }
     return siFor.v;
@@ -2555,6 +2557,7 @@ export function bootstrap(env: AppEnv): void {
     syncResponsiveness = () => {
       const on = telemetry.state.analytics.on;
       if (on && !stops.length) {
+        recordWork(true);
         const stalls = watchStalls({
           analytics: telemetry.analytics,
           now: () => performance.now(),
@@ -2564,6 +2567,15 @@ export function bootstrap(env: AppEnv): void {
           onVisibilityChange: fn => {
             document.addEventListener('visibilitychange', fn);
             return () => document.removeEventListener('visibilitychange', fn);
+          },
+          context: () => {
+            const stage = journey?.state.get().stage;
+            return {
+              screen: router.mounted,
+              riding: follow.riding || stage === 'onboard' || stage === 'approaching' ? 'yes' : 'no',
+              camera_moving: ctl.isCameraMoving() || adapter.isRouteGestureActive() ? 'yes' : 'no',
+              catalog: staticCatalog.state.get().status,
+            };
           },
         });
         const taps = watchSearchTaps({
@@ -2577,6 +2589,7 @@ export function bootstrap(env: AppEnv): void {
       } else if (!on && stops.length) {
         for (const stop of stops) stop();
         stops = [];
+        recordWork(false);
       }
     };
     syncResponsiveness();
@@ -3006,6 +3019,9 @@ export function bootstrap(env: AppEnv): void {
     routeArrivals.repaint();
   }
   function renderRouteSheet(frame: RouteFrame, detail: RouteDetail, preserveLiveScroll = false) {
+    work('route_sheet', () => renderRouteSheetNow(frame, detail, preserveLiveScroll));
+  }
+  function renderRouteSheetNow(frame: RouteFrame, detail: RouteDetail, preserveLiveScroll: boolean) {
     shownNextBusText = routeNextBusText(frame);
     const scope = $('route-sheet'),
       snap = snapshotFocus(scope);
