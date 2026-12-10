@@ -266,7 +266,8 @@ export interface RouteMapRenderInput extends Omit<RouteMapInput, 'direction'> {
 }
 
 /**
- * What a route write means for taps and camera commands (renderer contract, "contextEpoch"): which route and direction, which visits,
+ * What a route write means for taps and camera commands (renderer contract, "contextEpoch"): which route and direction (`roadPatternKey`,
+ * `routeId:direction`, which bootstrap.ts always sets; the direction is also keyed on its own), which visits,
  * and the visits the app singles out (your stop, the selected one, the ride's destination). Two writes with the same key are the same
  * interaction context, so the second must not advance the context epoch: a native renderer ends its camera command on every advance (and
  * drops a tap begun before it), so a redraw that changes nothing a tap or a command means would cut the camera short. What only changes
