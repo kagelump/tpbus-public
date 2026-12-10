@@ -106,6 +106,36 @@ describe('presentation model (issue #8)', () => {
     expect(p.statuses.map(x => x.label.text)).toEqual(['時間未知']);
     expect(p.notices).toEqual([{ kind: 'unknown', text: '無法確認資料時間，暫不顯示到站時間（請檢查裝置時間）' }]);
   });
+  it('device clock measured ahead (#263): fresh data reads unverifiable with the clock named, not 資料過舊', () => {
+    const deviceClock = { offsetMs: 600_000, errorMs: 500, at: t0 };
+    const p = presentLocation({ result: res([a({ etaSeconds: 600 })]), locationId: 'L1', now: t0 + 630_000, deviceClock });
+    expect(p.timed).toEqual([]);
+    expect(p.statuses.map(x => x.label.text)).toEqual(['時間未知']);
+    expect(p.notices).toEqual([{ kind: 'unknown', text: '無法確認資料時間，暫不顯示到站時間（裝置時間快了約 10 分鐘，請檢查裝置時間）' }]);
+    // Without the measurement the same data reads stale, as before.
+    expect(run(res([a({ etaSeconds: 600 })]), t0 + 630_000).notices).toEqual([{ kind: 'stale', text: '資料已過舊，暫不顯示到站時間' }]);
+  });
+  it('device clock measured ahead, but one feed is stale even by trusted time: that one stays 資料過舊', () => {
+    const deviceClock = { offsetMs: 600_000, errorMs: 500, at: t0 };
+    const p = presentLocation({
+      result: res([a({ key: 'old', routeName: '12', sourceUpdatedAt: t0 - 3_600_000 }), a({ key: 'new', routeName: '299' })]),
+      locationId: 'L1',
+      now: t0 + 630_000,
+      deviceClock,
+      lang: 'en',
+    });
+    expect(p.statuses.map(x => [x.arrival.routeName, x.label.text])).toEqual([
+      ['12', 'Data too old'],
+      ['299', 'Time unknown'],
+    ]);
+    expect(p.notices).toEqual([
+      { kind: 'stale', text: 'Some data is too old; its arrival times are hidden' },
+      {
+        kind: 'unknown',
+        text: "Can't verify some data times; those arrival times are hidden (the device clock is about 10 min fast; check the device clock)",
+      },
+    ]);
+  });
   it('per-arrival source clocks: one stale route does not hide a fresh one', () => {
     const p = run(
       res([
