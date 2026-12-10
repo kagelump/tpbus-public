@@ -135,7 +135,7 @@ const FOLLOW_FEATURES_PATTERN = {
  * The app root (src/app/bootstrap.ts) and features/ move the camera through the camera director (presentation/camera-director, step
  * 3.5b): `cameraDirector.request` with an intent, `cameraDirector.stop`, never the map's own camera calls. The move methods (`jumpTo`, `easeTo`, `flyTo`, `panTo`, …) are
  * refused on any object, so an alias of the map, a cast or a computed key does not get past it; `stopCamera` and `animateCamera` are
- * refused on the map host (`adapter`, step 3.7); `stop`, a common name (`launch.stop()`, `poller?.stop()`), is refused on `*.map` (bare, behind `!` or a cast, or computed) and on an object named `m` or `map`, the names an
+ * refused on the map host (`mapHost`, step 3.7); `stop`, a common name (`launch.stop()`, `poller?.stop()`), is refused on `*.map` (bare, behind `!` or a cast, or computed) and on an object named `m` or `map`, the names an
  * alias of the map takes. The one listed exception: the app root's dev perf hooks (startPerfScenarios), which measure the raw map call and say
  * so with an eslint-disable comment. The scene camera's moves (step 3.5c) are refused below, follow included since step 3.6d (its ride
  * camera is the renderer's fit per leg, `FollowRideCamera.fitRide`). `setInteractive` (step 3.5d) is refused on any object.
@@ -157,7 +157,7 @@ const NO_DIRECT_CAMERA = [
   {
     // Step 3.7: the host's own camera commands are the director port's (RendererMapHost behind SceneCameraPort) and the controller's.
     selector:
-      "CallExpression[callee.type='MemberExpression'][callee.property.name=/^(?:stopCamera|animateCamera)$/]:matches([callee.object.name=/^(?:adapter|rendererHost)$/], [callee.object.expression.name=/^(?:adapter|rendererHost)$/])",
+      "CallExpression[callee.type='MemberExpression'][callee.property.name=/^(?:stopCamera|animateCamera)$/]:matches([callee.object.name=/^(?:mapHost|rendererHost)$/], [callee.object.expression.name=/^(?:mapHost|rendererHost)$/])",
     message: NO_DIRECT_CAMERA_MESSAGE,
   },
   {
@@ -485,9 +485,9 @@ export default tseslint.config(
   appSrcBlock(['app/src/app/bootstrap.ts'], {
     syntax: [
       {
-        // The object bare, or behind a non-null assertion or a cast (`rendererHost!.onX`, `(adapter as T).onX`).
+        // The object bare, or behind a non-null assertion or a cast (`rendererHost!.onX`, `(mapHost as T).onX`).
         selector:
-          "AssignmentExpression[left.type='MemberExpression'][left.property.name=/^on[A-Z]/]:matches([left.object.name=/^(?:adapter|ctl|rendererHost)$/], [left.object.expression.name=/^(?:adapter|ctl|rendererHost)$/])",
+          "AssignmentExpression[left.type='MemberExpression'][left.property.name=/^on[A-Z]/]:matches([left.object.name=/^(?:mapHost|ctl|rendererHost)$/], [left.object.expression.name=/^(?:mapHost|ctl|rendererHost)$/])",
         message: 'Subscribe to the mapEvents/sheetEvents channel (shell/events) instead of assigning the hook slot.',
       },
       {
@@ -500,7 +500,7 @@ export default tseslint.config(
       {
         // What the map shows goes through the map intent (steps 3.3a, 3.3b): one writer per slot, and from step 3.4 the channels build from it.
         selector:
-          "CallExpression[callee.type='MemberExpression'][callee.property.name=/^(?:setThemes|setLanguage|setLocations|setIslands|setCrossings|setLanes|setLaneFocus|setYou|setHeading|setRideProfile|setStopMarks|setRideAhead|setRideWatches|setPlaces|setRoute|setRouteFocusVisible|setTopPadding)$/]:matches([callee.object.name=/^(?:adapter|rendererHost)$/], [callee.object.expression.name=/^(?:adapter|rendererHost)$/])",
+          "CallExpression[callee.type='MemberExpression'][callee.property.name=/^(?:setThemes|setLanguage|setLocations|setIslands|setCrossings|setLanes|setLaneFocus|setYou|setHeading|setRideProfile|setStopMarks|setRideAhead|setRideWatches|setPlaces|setRoute|setRouteFocusVisible|setTopPadding)$/]:matches([callee.object.name=/^(?:mapHost|rendererHost)$/], [callee.object.expression.name=/^(?:mapHost|rendererHost)$/])",
         message: 'Write the map intent (mapIntent.write*, presentation/map-intent) instead of calling the map backend.',
       },
       ...NO_DIRECT_SCENE_CAMERA,
