@@ -1,8 +1,17 @@
 // Pure HTML renderer for route content hosted by the existing bottom sheet. All source strings pass through esc().
 import type { RouteContextMatch } from '../core/route-direction';
 import type { RouteArrival, RouteArrivals } from '../core/route-arrivals';
-import type { ArrivalStatus, Direction, EtaTier } from '../core/types';
-import { etaLabel, etaUnconfirmed, freshness, remainingSeconds, tierOf, tierSuffix, unconfirmedEtaText } from '../core/status';
+import type { Direction, EtaTier } from '../core/types';
+import {
+  etaLabel,
+  etaUnconfirmed,
+  freshness,
+  notInServiceText,
+  remainingSeconds,
+  tierOf,
+  tierSuffix,
+  unconfirmedEtaText,
+} from '../core/status';
 import { tierMark } from './icons';
 import {
   ROUTE_SOURCE_NOTE_LABEL,
@@ -143,8 +152,8 @@ const minutesText = (seconds: number, lang: Lang) => {
   const minutes = Math.floor(seconds / 60);
   return tr(lang, `${minutes} 分`, `${minutes} min`);
 };
-const statusText = (status: ArrivalStatus, lang: Lang): string => {
-  switch (status) {
+const statusText = (arrival: RouteArrival, lang: Lang): string => {
+  switch (arrival.status) {
     case 'not_departed':
       return tr(lang, '未發車', 'Not departed');
     case 'skipped':
@@ -152,7 +161,7 @@ const statusText = (status: ArrivalStatus, lang: Lang): string => {
     case 'last_bus_gone':
       return tr(lang, '末班已過', 'Last bus gone');
     case 'not_in_service':
-      return tr(lang, '今日未營運', 'Not operating today');
+      return notInServiceText(arrival, lang);
     default:
       return '';
   }
@@ -193,7 +202,7 @@ const arrivalView = (arrival: RouteArrival | undefined, arrivals: RouteSheetArri
       ? { text: tr(lang, '即將進站', 'Arriving'), kind: 'arriving', aging, tier }
       : { text: minutesText(remaining, lang), kind: 'minutes', aging, tier };
   }
-  const text = statusText(arrival.status, lang);
+  const text = statusText(arrival, lang);
   return text ? { text, kind: arrival.status === 'skipped' ? 'skipped' : 'status', aging: false, tier } : null;
 };
 /** A row's time text, with its tier's mark when it is a time. */

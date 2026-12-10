@@ -16,6 +16,13 @@ export function statusFromEstimate(v: number | null | undefined): { status: Arri
   return { status: 'no_data', etaSeconds: null }; // unknown code: never guess
 }
 
+/**
+ * A -4 row's text. The feed's 今日未營運 is kept verbatim unless the same feed shows the route direction running today
+ * (Arrival.routeServedToday), where the -4 is this stop's alone: still honest, it then says the stop, not the route, has no service.
+ */
+export const notInServiceText = (a: Pick<Arrival, 'routeServedToday'>, lang: Lang): string =>
+  a.routeServedToday ? tr(lang, '本站今日無班次', 'No service at this stop today') : tr(lang, '今日未營運', 'Not operating today');
+
 export const FRESH_MS = 120_000,
   STALE_MS = 300_000;
 export const MAX_PLAUSIBLE_AGE_MS = 6 * 3600_000;
@@ -106,7 +113,7 @@ export const unconfirmedEtaText = (lang: Lang): string => tr(lang, '到站時間
 /** What a label is made from: an arrival, or the route sheet's trimmed row (core/route-arrivals RouteArrival). */
 export type EtaInput = Pick<
   Arrival,
-  'status' | 'etaSeconds' | 'sourceUpdatedAt' | 'predictionExpiresAt' | 'tier' | 'scheduledAt' | 'headway' | 'fallback'
+  'status' | 'etaSeconds' | 'sourceUpdatedAt' | 'predictionExpiresAt' | 'tier' | 'scheduledAt' | 'headway' | 'fallback' | 'routeServedToday'
 >;
 export function etaLabel(
   a: EtaInput,
@@ -158,7 +165,7 @@ function baseLabel(
     not_departed: tr(lang, '未發車', 'Not departed'),
     skipped: tr(lang, '交管不停靠', 'Skipped (traffic control)'),
     last_bus_gone: tr(lang, '末班已過', 'Last bus gone'),
-    not_in_service: tr(lang, '今日未營運', 'Not operating today'),
+    not_in_service: notInServiceText(a, lang),
     no_data: tr(lang, '無資料', 'No data'),
   };
   return {

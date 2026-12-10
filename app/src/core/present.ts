@@ -4,7 +4,8 @@
 // - Every arrival with a usable ETA (進站中 / N 分) is a normal card, however far out it is; there is no
 //   30-minute cut and no collapsed "30分以上" summary.
 // - Arrivals without a usable ETA keep their per-route source status verbatim (未發車 / 交管不停靠 /
-//   末班已過 / 今日未營運 / 無資料, or 資料過舊 / 時間未知 when the feed clock is stale/unreadable).
+//   末班已過 / 今日未營運 / 無資料, or 資料過舊 / 時間未知 when the feed clock is stale/unreadable). A -4 at a stop
+//   whose route runs today reads 本站今日無班次 (core/status notInServiceText).
 // - Empty states say only what the evidence supports: no rows → "no data for this location"; never a
 //   claim like "no buses within 30 minutes".
 import type { Arrival, ArrivalsResult, City, Id } from './types';
