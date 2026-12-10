@@ -103,7 +103,7 @@ type Pt = { b: Bus; look: Look; x: number; y: number; top?: number };
 const SKIRT = '#2d333b',
   GLASS = '#232b34',
   ROOF = '#e9ecef';
-type Report = { lon: number; lat: number; ageS: number; newest: boolean };
+type Report = { lon: number; lat: number; atEpochMs: number; newest: boolean };
 /** One bus's reports, oldest first, plus the colour its trail and dots are drawn in. */
 type Trail = { veh: string; col: string; pts: Report[] };
 type Box = { x0: number; y0: number; x1: number; y1: number };
@@ -430,9 +430,8 @@ export class BusLayer {
     this.camDirty = true;
     this.wake();
   }
-  /** Each bus's reports as trails, with their ages now (rebuilt when a push brings new ones, about once a second). */
+  /** Each bus's reports as trails (rebuilt when a push brings new ones; each report's age is taken when it is drawn). */
   private buildTrails(fleet: readonly FleetTrack[]) {
-    const now = this.now();
     this.trails = [];
     if (fleet.length > FIX_MAX) return; // a report and its dot cost a projection each: only while the set is small
     for (const { track } of fleet) {
@@ -444,7 +443,7 @@ export class BusLayer {
         pts: r.map((p, i) => ({
           lon: p.coordinate[0],
           lat: p.coordinate[1],
-          ageS: (now - p.atEpochMs) / 1000,
+          atEpochMs: p.atEpochMs,
           newest: i === r.length - 1,
         })),
       });
@@ -549,7 +548,7 @@ export class BusLayer {
       ].map(({ d, ageS }, i, arr) => ({
         lon: lon - Math.sin(a) * d * kx,
         lat: lat - Math.cos(a) * d * ky,
-        ageS,
+        atEpochMs: now - ageS * 1000,
         newest: i === arr.length - 1,
       }));
       this.fakeDots.set(id, pts);
@@ -581,6 +580,12 @@ export class BusLayer {
     }
     this.camDirty = true;
     this.wake();
+  }
+  /** Draw now, not at the next scheduled step, and leave a ride's idle sleep (a gesture's end, a resumed ride: the fleet coordinator's `kick`). */
+  kick() {
+    this.quietSince = nowMs();
+    this.camDirty = true;
+    this.preempt();
   }
   /** Stop drawing and forget the fleet (the map is being torn down). */
   destroy() {
@@ -905,6 +910,7 @@ export class BusLayer {
     for (const it of all) headAt.set(it.b.id, it);
     if (this.trails.length) {
       // Project every report once, then use it for both the line and the dots.
+      const now = this.now();
       const laid = this.trails.map(t => ({ t, h: headAt.get(t.veh), pts: t.pts.map(f => map.project([f.lon, f.lat])) }));
       // The trail first, under everything: a faint dotted line from the oldest report to the bus itself, so the last few minutes of a bus
       // read as a path. A gradient fades the old end out instead of stopping the line at a dot that has already faded away.
@@ -944,7 +950,7 @@ export class BusLayer {
             f = t.pts[i];
           if (!p || !f) continue;
           if (p.x < -8 || p.y < -8 || p.x > W + 8 || p.y > H + 8) continue;
-          g.globalAlpha = ageAlpha(f.ageS) * fade;
+          g.globalAlpha = ageAlpha((now - f.atEpochMs) / 1000) * fade;
           g.beginPath();
           g.arc(p.x, p.y, f.newest ? 3.2 : 2, 0, TAU);
           g.fillStyle = t.col;
@@ -1383,6 +1389,7 @@ export class BusLayer {
     }
     if (!this.slowDirty && this.fixShown) return;
     this.slowDirty = false;
+    const now = this.now();
     this.set(
       'bus-fix',
       this.trails.flatMap(t =>
@@ -1390,7 +1397,7 @@ export class BusLayer {
           p =>
             ({
               type: 'Feature',
-              properties: { col: t.col, age: p.ageS, last: p.newest },
+              properties: { col: t.col, age: (now - p.atEpochMs) / 1000, last: p.newest },
               geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
             }) as GeoJSON.Feature,
         ),

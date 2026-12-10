@@ -880,6 +880,9 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     if (this.applyWrite({ sides }).crossings !== this.scene.crossings)
       this.highlights = replaceHighlights(this.highlights, HIGHLIGHT_PART.crossings, []);
     this.syncStops();
+    // The fleet channel's side rule (presentation/fleet-channel.ts `fleetShows`): the open place's selected side's buses, and those with none.
+    const open = this.scene.sides;
+    this.fleet.setSelected(open.locs.length ? open.selectedId : null, 0);
     // Lanes and boarding-side pills belong to the selected place's locations (GL draws lanes from its last locations too): clearing the
     // locations clears them (re-shoot: stale lanes on the home map).
     this.syncLanes();
@@ -1024,6 +1027,10 @@ export class RendererMapHost implements MapHost, CameraHostPort {
 
   pushFleetTracks(tracks: readonly VehicleTrack[]): void {
     this.presenter?.updateFleet(tracks);
+  }
+
+  fleetKicked(): void {
+    (this.busCanvas as { kick?(): void } | null)?.kick?.();
   }
 
   pushSignals(heads: readonly SignalHead[]): void {

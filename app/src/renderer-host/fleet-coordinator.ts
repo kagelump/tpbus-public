@@ -31,6 +31,8 @@ const FLEET_RESEND_MS = 10_000;
 /** Longest a sheet motion holds the fleet's pushes (NativeFleetCoordinator.hold): an open settles in 520 ms. */
 const FLEET_HOLD_MAX_MS = 900;
 const NATIVE_SMART_POLL_MS = 350;
+/** `displayPosition` samples the view again when its last sample is older than this. */
+const DRAWN_FRESH_MS = 2000;
 
 /** What the coordinators are handed besides their host. */
 export interface CoordinatorDeps {
@@ -45,6 +47,8 @@ export interface CoordinatorDeps {
 /** The part of the map host the fleet coordinator drives. */
 export interface FleetHost {
   pushFleetTracks(tracks: readonly VehicleTrack[]): void;
+  /** `kick`: draw the buses again now (a gesture's end, a resumed ride), not at the backend's next scheduled step. */
+  fleetKicked?(): void;
   pathRefFor(shapeKey: string, geom: PathGeometrySource | (() => PathGeometrySource)): PathRef | null;
   setNextBusLine(points: readonly (readonly [number, number])[] | null): void;
   setJourneyPresentation(mode: RiderJourneyMode, trackedBusAvailable: boolean): void;
@@ -65,6 +69,8 @@ export class NativeFleetCoordinator {
   private passTimer = 0;
   private lastPush = 0;
   private lastDrawn = new Map<VehicleKey, DrawnBus>();
+  /** When `lastDrawn` was sampled (performance.now). */
+  private lastDrawnAt = -Infinity;
   private focusedVehicle: VehicleKey | undefined;
   private focusedLabel = '';
   private rideVehicle: VehicleKey | null = null;
@@ -178,6 +184,7 @@ export class NativeFleetCoordinator {
   }
 
   kick(): void {
+    this.host.fleetKicked?.(); // a backend drawing on the page (GL) steps its buses now, out of a ride's idle sleep
     this.wake();
     if (this.rideVehicle) this.tickRide();
   }
@@ -192,6 +199,7 @@ export class NativeFleetCoordinator {
   }
 
   setSelected(locationId: string | null, _ci: number): void {
+    if (locationId === this.selectedLoc) return;
     this.selectedLoc = locationId;
     this.wake();
   }
@@ -279,9 +287,37 @@ export class NativeFleetCoordinator {
     this.wake();
   }
 
+  /**
+   * Where a bus is shown now: null while the map is covered, for a bus faded out, and (outside a route's direction, where the next-bus
+   * pick reads a bus on the earlier leg) for one the map does not show. Sampled again when the last sample is older than 2 s, as the GL
+   * bus layer's own answer was before the GL map drew the tracks.
+   */
   displayPosition(vehicle: VehicleKey): { lat: number; lon: number; s: number | null } | null {
+    if (!this.view || this.isHidden) return null;
+    if (performance.now() - this.lastDrawnAt > DRAWN_FRESH_MS) this.noteDrawn(this.view.frame(Date.now()));
     const b = this.lastDrawn.get(vehicle);
-    return b ? { lat: b.displayLat, lon: b.displayLon, s: b.displayS } : null;
+    if (!b || b.fade <= 0 || (!this.direction && !fleetShows(b, this.screen()))) return null;
+    return { lat: b.displayLat, lon: b.displayLon, s: b.displayS };
+  }
+
+  private screen(): FleetScreen {
+    return {
+      selectedLoc: this.selectedLoc,
+      direction: this.direction,
+      focusedVehicle: this.focusedVehicle,
+      focusedLabel: this.focusedLabel,
+      rideVehicle: this.rideVehicle,
+      sides: this.view?.approachingSides ?? null,
+      passedS: this.passedS,
+      labelOf: this.labelOf,
+      liveryOf: this.liveryOf,
+    };
+  }
+
+  private noteDrawn(drawn: readonly DrawnBus[]): void {
+    this.lastDrawn.clear();
+    for (const b of drawn) this.lastDrawn.set(b.vehicle, b);
+    this.lastDrawnAt = performance.now();
   }
 
   labelObstacles(): { rects: never[]; segs: never[] } {
@@ -311,8 +347,7 @@ export class NativeFleetCoordinator {
   private tickRide(): void {
     if (!this.rideVehicle || !this.view || !this.onRideFrame || document.hidden || this.isHidden) return;
     const all = this.view.frame(Date.now());
-    this.lastDrawn.clear();
-    for (const b of all) this.lastDrawn.set(b.vehicle, b);
+    this.noteDrawn(all);
     const bus = all.find(b => b.vehicle === this.rideVehicle) ?? null;
     this.onRideFrame(bus);
   }
@@ -323,22 +358,11 @@ export class NativeFleetCoordinator {
     const real = this.deps.deviceNow();
     this.lastPush = real;
     const drawn = this.view.frame(now);
-    this.lastDrawn.clear();
-    for (const b of drawn) this.lastDrawn.set(b.vehicle, b);
+    this.noteDrawn(drawn);
 
     const tracks: VehicleTrack[] = [];
     let nextBusFrom: number | undefined;
-    const screen: FleetScreen = {
-      selectedLoc: this.selectedLoc,
-      direction: this.direction,
-      focusedVehicle: this.focusedVehicle,
-      focusedLabel: this.focusedLabel,
-      rideVehicle: this.rideVehicle,
-      sides: this.view.approachingSides,
-      passedS: this.passedS,
-      labelOf: this.labelOf,
-      liveryOf: this.liveryOf,
-    };
+    const screen = this.screen();
     const shown = drawn.filter(b => fleetShows(b, screen));
     const detail = !!this.deps.detail?.(),
       reports = detail && shown.length <= REPORTS_MAX_BUSES;

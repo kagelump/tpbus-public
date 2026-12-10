@@ -227,12 +227,15 @@ describe('RendererMapHost options (step 3.6c)', () => {
     host.setPlaces(places, weight);
     host.setPlaces(places, weight);
     expect(stopCatalog).toHaveBeenCalledTimes(4);
+    const side = vi.spyOn(host.buses, 'setSelected'); // the fleet channel's side rule follows the open place's selected side
     host.setLocations(a.locations, 'a1');
+    expect(side).toHaveBeenLastCalledWith('a1', 0);
     await new Promise(r => setTimeout(r, 0));
     const sent = () =>
       (mock.draws.filter(([part]) => part === 'context').at(-1)![1] as { stops: { locationId: string }[] }).stops.map(s => s.locationId);
     expect(sent()).toEqual(['a1', 'a2']);
     host.setLocations([], null);
+    expect(side).toHaveBeenLastCalledWith(null, 0);
     await new Promise(r => setTimeout(r, 0));
     expect(sent()).toEqual([]);
     await host.dispose();
