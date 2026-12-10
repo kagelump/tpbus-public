@@ -42,6 +42,8 @@ export function createDeviceClockMonitor(d: TrustedTimeDeps): DeviceClockMonitor
   let samples: TimeSample[] = [];
   let lastTry = -Infinity,
     inFlight = false,
+    /** The last answered sample showed the device clock right: the wait is CLOCK_OK_INTERVAL_MS. Kept past the estimate's 15 min. */
+    clockOk = false,
     shown: DeviceClockEstimate | null = null;
 
   const estimate = () => estimateDeviceClock(samples, d.now());
@@ -63,6 +65,7 @@ export function createDeviceClockMonitor(d: TrustedTimeDeps): DeviceClockMonitor
       inFlight = false;
     }
     const next = estimate();
+    clockOk = !!next && !deviceClockAhead(next);
     if (next?.offsetMs !== shown?.offsetMs || next?.errorMs !== shown?.errorMs) {
       shown = next;
       d.onChange();
@@ -72,8 +75,7 @@ export function createDeviceClockMonitor(d: TrustedTimeDeps): DeviceClockMonitor
   return {
     estimate,
     observe(clocks) {
-      const e = estimate(),
-        wait = e && !deviceClockAhead(e) ? CLOCK_OK_INTERVAL_MS : SAMPLE_INTERVAL_MS;
+      const wait = clockOk ? CLOCK_OK_INTERVAL_MS : SAMPLE_INTERVAL_MS;
       if (inFlight || d.monotonic() - lastTry < wait) return;
       const now = d.now();
       for (const c of clocks)

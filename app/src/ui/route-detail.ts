@@ -220,7 +220,7 @@ const arrivalNotice = (arrivals: RouteSheetArrivals, now: number, lang: Lang, cl
     if (f === 'unknown' && freshness(source, now) === 'stale') clockFast = true;
     else if (f === 'unknown')
       return tr(lang, '到站時間暫無法確認（更新時間未知）', 'Arrival times unavailable (source update time unknown)');
-    // The age by the youngest the evidence allows: a measured fast clock is not counted as minutes the data went without updating.
+    // Take off the least the clock is measured fast by (the oldest age the evidence allows: it never reads fresher than it may be).
     const fastBy = deviceClockAhead(clock) ? clock.offsetMs - clock.errorMs : 0;
     if (f === 'stale' && source !== null) minutes = Math.max(minutes, Math.floor((now - fastBy - source) / 60_000));
   }

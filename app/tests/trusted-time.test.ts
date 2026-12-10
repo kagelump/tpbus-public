@@ -78,15 +78,21 @@ describe('device clock monitor (#263)', () => {
     await flush();
     expect(m.estimate()!.errorMs).toBeGreaterThanOrEqual(500);
   });
-  it('once the clock is shown right (a real outage), waits the longer interval', async () => {
-    const { m, fetchTime, advance } = setup(0);
+  it('once the clock is shown right (a real outage), waits the longer interval, past the sample’s 15 min', async () => {
+    let mono = 0,
+      wall = T;
+    const fetchTime = vi.fn(async () => ({ body: { now: wall }, date: null }));
+    const m = createDeviceClockMonitor({ fetchTime, now: () => wall, monotonic: () => mono, onChange: () => {} });
+    const tick = (ms: number) => ((mono += ms), (wall += ms));
     const stuck = T - STALE_MS - MIN;
     m.observe([stuck]);
     await flush();
-    advance(SAMPLE_INTERVAL_MS);
-    m.observe([stuck]);
-    expect(fetchTime).toHaveBeenCalledTimes(1);
-    advance(CLOCK_OK_INTERVAL_MS - SAMPLE_INTERVAL_MS);
+    for (const ms of [SAMPLE_INTERVAL_MS, 6 * MIN, CLOCK_OK_INTERVAL_MS - SAMPLE_INTERVAL_MS - 6 * MIN - 1]) {
+      tick(ms);
+      m.observe([stuck]);
+      expect(fetchTime).toHaveBeenCalledTimes(1); // at 10, 16 and just under 30 min: the estimate has expired, the wait has not
+    }
+    tick(1);
     m.observe([stuck]);
     expect(fetchTime).toHaveBeenCalledTimes(2);
   });
