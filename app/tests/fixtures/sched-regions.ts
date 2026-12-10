@@ -72,4 +72,9 @@ export const manifestRows = (): SchedRegion[] => [
   { id: 'aaa', name: '甲縣', nameEn: 'Aaa', bbox: [120, 23, 121, 24], file: 'sched/aaa.json.gz', sources: ['aaa', 'thb'] },
   { id: 'bbb', name: '乙縣', nameEn: 'Bbb', bbox: [120.8, 24.2, 121.5, 25], file: 'sched/bbb.json.gz', sources: ['bbb', 'thb'] },
 ];
-export const manifest = () => ({ format: 'sched-regions/1', regions: manifestRows() });
+/** `thb` is in both regions: which carries a coach or one of its stops is in `shared`. */
+export const manifest = () => ({
+  format: 'sched-regions/1',
+  regions: manifestRows(),
+  shared: { thb: { R9: ['bbb', 'aaa'], T77: ['aaa'], L5: ['zzz'] } },
+});

@@ -94,7 +94,7 @@ export const downloadIntercity = async (seedUrl: string): Promise<IntercityBundl
 export const downloadRegionsManifest = async (seedUrl: string): Promise<SchedRegion[]> => {
   const r = await fetch(new URL(REGIONS_MANIFEST, seedUrl));
   if (!r.ok) return [];
-  return regionManifest(await r.json().catch(() => null));
+  return regionManifest(await r.json().catch(() => null)).regions;
 };
 /** A region's bundle, gzip or (Android's asset merger inflates *.gz) plain. */
 export const downloadRegionFile = (seedUrl: string, region: SchedRegion): Promise<unknown> => {

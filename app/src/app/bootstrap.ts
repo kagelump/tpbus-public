@@ -311,13 +311,18 @@ export function bootstrap(env: AppEnv): void {
       log: liveLog,
     }),
     /**
-     * The scheduled regions (services/sched-regions): the regions in view and those owning a favourite or a deep link are loaded in the
-     * data worker, whose index with them laid comes through the catalog adoption gate like a refresh.
+     * The scheduled regions (services/sched-regions): the regions in view and those serving a favourite, the open route or stop, or a deep
+     * link are loaded in the data worker, whose index with them laid comes through the catalog adoption gate like a refresh. The ones on
+     * screen or saved are named in every ask, so they are never dropped.
      */
     schedRegions = new SchedRegions({
       manifest: () => liveGeoFetch(`/${REGIONS_MANIFEST}`, { timeoutMs: 20_000 }).then(r => (r.ok ? r.json().catch(() => null) : null)),
       ensure: ids => data.ensureRegions(ids),
       laid: () => staticCatalog.current?.index.intercity?.regions ?? [],
+      pinnedIds: () =>
+        [...homeStore.favorites(), ...(route ? [route.routeId] : []), ...(stopSession.place?.locations.map(l => l.id) ?? [])].filter(
+          isScheduledId,
+        ),
       onCatalog: fn => staticCatalog.state.subscribe(() => fn()),
       scheduler: liveScheduler,
       log: liveLog,
@@ -1690,12 +1695,11 @@ export function bootstrap(env: AppEnv): void {
       if (matchMedia('(pointer: coarse)').matches) routeKeyCatalog(); // and the first tap on the search box (the keypad's catalog)
     }, 1500);
     reveal();
-    // The scheduled regions: those owning the favourites and the map's view now (not awaited), and a deep link's, which the link waits
+    // The scheduled regions: those serving the favourites and the map's view now (not awaited), and a deep link's, which the link waits
     // for (bounded) before it is resolved: an id of a region not loaded yet would otherwise open the plain map.
     if (!fixture) {
-      const favs = homeStore.favorites().filter(isScheduledId);
-      if (favs.length) void schedRegions.ensureForIds(favs);
       if (adapter.mapReady()) schedRegions.viewChanged(adapter.visibleBounds(), adapter.liveCamera().zoom);
+      else void schedRegions.refresh();
       const linkId =
         routeLink && !catIndex().routes[routeLink.routeId]
           ? routeLink.routeId

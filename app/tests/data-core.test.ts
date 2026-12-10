@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StaticIndex } from '../src/core/types';
-import { DataClient } from '../src/data/client';
+import { DataClient, ENSURE_REGIONS_TIMEOUT_MS } from '../src/data/client';
 import { REFRESH_REJECTED_MS, REFRESH_REJECTION_KEY, REFRESH_TIMEOUT_MS, TTL_MS } from '../src/data/cache';
 import { InProcessWorker } from '../src/data/in-process-worker';
 import { sourceIndex, type StaticTables } from '../src/data/static-index';
@@ -510,6 +510,28 @@ describe('scheduled regions on demand (ensureRegions)', () => {
     await s.client.ensureRegions(['r1']);
     expect(h.n.r1).toBe(2); // dropped, so downloaded again
     expect(regionsOf(s.indexes.at(-1)!.index)).not.toContain('r3');
+  });
+
+  it('a slow region download times the call out without taking the worker for lost', async () => {
+    const s = setup({
+      cached: freshCache(),
+      deps: { regionsManifest: async () => manifestRows(), regionFile: () => new Promise(() => {}) },
+    });
+    // A client on the virtual clock (the shared one times out on the page's).
+    const client = new DataClient(s.worker, { clock: s.clock, scheduler: s.clock, seedUrl: () => 'http://app.test/seed-static.json.gz' });
+    await client.init(false);
+    const lost: string[] = [];
+    client.onWorkerLost = r => lost.push(r);
+    const call = client.ensureRegions(['aaa']);
+    const failed = call.then(
+      () => null,
+      e => e as Error,
+    );
+    await s.clock.advanceAsync(ENSURE_REGIONS_TIMEOUT_MS);
+    await settle();
+    expect((await failed)?.name).toBe('DataWorkerTimeoutError');
+    await s.clock.advanceAsync(1);
+    expect(lost).toEqual([]);
   });
 
   it('without a manifest or a seed (the `?fixture` data) there are no regions', async () => {

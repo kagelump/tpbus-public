@@ -1,10 +1,21 @@
 // The page's side of the scheduled regions (core/sched-regions.ts, docs/architecture/data-services.md "Scheduled regions on demand"):
-// which regions to ask the data core for, and when. The map coming to rest asks for the regions in view (debounced, from
-// REGION_MIN_ZOOM up); boot asks for the regions owning the rider's favourites and a deep link's id, and waits a bounded time for the
-// link's region to reach the catalog before the link is resolved. The index with the regions laid arrives like any refreshed index,
-// through the catalog adoption gate. The worker keeps the regions it loaded; after a worker restart the catalog lacks them, and
-// `catalogChanged` asks for the last set again.
-import { regionManifest, regionsInView, regionsOfIds, type Bounds, type SchedRegion } from '../core/sched-regions';
+// which regions to ask the data core for, and when. Every ask names the pinned regions, those serving what the rider has on screen or
+// saved (`pinnedIds`: the favourites, the open route, the open stop), plus the regions of the map's view (when it comes to rest,
+// debounced, from REGION_MIN_ZOOM up, at most REGION_VIEW_MAX and never more than MAX_REGIONS with the pinned ones). The core drops
+// only regions an ask does not name, so a pinned region is never dropped from under the screen. Boot asks once the data is there; a
+// deep link's region is asked with the rest and the link waits a bounded time for it to reach the catalog before it is resolved. The
+// index with the regions laid arrives like any refreshed index, through the catalog adoption gate. A restarted worker has no regions:
+// `catalogChanged` asks again for the last set when the catalog in use lacks one.
+import {
+  MAX_REGIONS,
+  NO_REGIONS,
+  REGION_VIEW_MAX,
+  regionManifest,
+  regionsInView,
+  regionsOfIds,
+  type Bounds,
+  type Regions,
+} from '../core/sched-regions';
 import type { Cancel, Log, Scheduler } from '../ports';
 
 /** How long the map waits after coming to rest before asking for its regions. */
@@ -19,6 +30,8 @@ export interface SchedRegionsDeps {
   ensure(ids: string[]): Promise<{ loaded: string[] }>;
   /** The regions laid over the catalog in use (`index.intercity.regions`). */
   laid(): readonly string[];
+  /** The ids whose regions must stay loaded: the favourites, the open route, the open stop's locations. */
+  pinnedIds(): readonly string[];
   /** Called on each change of the catalog in use. */
   onCatalog(fn: () => void): Cancel;
   scheduler: Pick<Scheduler, 'after'>;
@@ -26,80 +39,94 @@ export interface SchedRegionsDeps {
 }
 
 export class SchedRegions {
-  private manifestP: Promise<SchedRegion[]> | null = null;
+  private manifestP: Promise<Regions> | null = null;
   private viewTimer: Cancel | null = null;
-  /** The regions the last call asked for and got: asked again when the catalog in use lacks one (a restarted worker). */
+  /** The map's view at its last rest. */
+  private view: { bounds: Bounds | null; zoom: number } | null = null;
+  /** The regions the last ask named: asked again when the catalog in use lacks one (a restarted worker). Kept when an ask fails. */
   private wanted: string[] = [];
-  private asking: Promise<unknown> | null = null;
+  private asking = 0;
 
   constructor(private readonly d: SchedRegionsDeps) {}
 
   /** The manifest's regions, read once; a failed read is forgotten. */
-  regions(): Promise<SchedRegion[]> {
+  regions(): Promise<Regions> {
     return (this.manifestP ??= this.d.manifest().then(regionManifest, e => {
       this.d.log.line('regions manifest unavailable', undefined, { err: String(e).slice(0, 80) });
       this.manifestP = null;
-      return [];
+      return NO_REGIONS;
     }));
   }
 
-  /** The map came to rest: after REGION_VIEW_DEBOUNCE_MS without another move, ask for the regions in view. */
+  /** The map came to rest: after REGION_VIEW_DEBOUNCE_MS without another move, ask for the pinned regions and those in view. */
   viewChanged(bounds: Bounds | null, zoom: number): void {
+    this.view = { bounds, zoom };
     this.viewTimer?.();
     this.viewTimer = this.d.scheduler.after(REGION_VIEW_DEBOUNCE_MS, () => {
       this.viewTimer = null;
-      void this.regions().then(rs => this.ask(regionsInView(rs, bounds, zoom)));
+      void this.ask();
     });
   }
 
-  /** Ask for the regions owning these ids (route, stop, location or place ids); not awaited by callers that need not wait. */
-  async ensureForIds(ids: readonly string[]): Promise<string[]> {
-    const want = regionsOfIds(await this.regions(), ids);
-    if (want.length) await this.ask(want);
-    return want;
+  /** Ask now for the pinned regions and those of the last view (boot). */
+  refresh(): Promise<{ loaded: string[] }> {
+    return this.ask();
   }
 
   /**
-   * Ask for the regions owning these ids and wait, at most `waitMs`, until the catalog in use has the ones that loaded: then a deep
-   * link to them resolves. Resolves either way (a region that did not load leaves the link unresolved, as an unknown id).
+   * Ask, with the rest, for the regions serving these ids (a deep link), and wait at most `waitMs` until the catalog in use has the ones
+   * that loaded: then the link resolves. Resolves either way (a region that did not load leaves the link unresolved, as an unknown id).
    */
   async ensureForLink(ids: readonly string[], waitMs = REGION_LINK_WAIT_MS): Promise<void> {
-    let timer: Cancel | null = null;
+    let settled = false;
     let stop: Cancel | null = null;
+    let timer: Cancel | null = null;
     const deadline = new Promise<void>(resolve => (timer = this.d.scheduler.after(waitMs, resolve)));
     const ready = (async () => {
-      const want = regionsOfIds(await this.regions(), ids);
-      if (!want.length) return;
+      const want = regionsOfIds(await this.regions(), ids, this.d.laid());
+      if (!want.length || settled) return;
       const { loaded } = await this.ask(want);
-      const laid = () => loaded.every(id => this.d.laid().includes(id));
-      if (laid()) return;
-      await new Promise<void>(resolve => (stop = this.d.onCatalog(() => laid() && resolve())));
+      const linked = loaded.filter(id => want.includes(id));
+      const laid = () => linked.every(id => this.d.laid().includes(id));
+      if (settled || laid()) return;
+      await new Promise<void>(resolve => {
+        stop = this.d.onCatalog(() => laid() && resolve());
+      });
     })().catch(() => {});
     await Promise.race([ready, deadline]);
+    settled = true; // a `ready` still running subscribes no more
     (timer as Cancel | null)?.();
     (stop as Cancel | null)?.();
   }
 
-  /** The catalog in use changed: if it lacks a region the last call asked for (the worker restarted), ask again. */
+  /** The catalog in use changed: if it lacks a region the last ask named (the worker restarted), ask again. */
   catalogChanged(): void {
     if (this.asking || !this.wanted.length) return;
     const laid = this.d.laid();
-    if (this.wanted.some(id => !laid.includes(id))) void this.ask(this.wanted, true);
+    if (this.wanted.some(id => !laid.includes(id))) void this.send(this.wanted);
   }
 
-  private async ask(ids: string[], again = false): Promise<{ loaded: string[] }> {
+  /** The pinned regions, `extra` and the view's, the view's capped so all of them stay within MAX_REGIONS (at least one for the view). */
+  private async ask(extra: readonly string[] = []): Promise<{ loaded: string[] }> {
+    const rs = await this.regions();
+    const pinned = [...new Set([...extra, ...regionsOfIds(rs, this.d.pinnedIds(), this.d.laid())])];
+    const room = Math.max(1, Math.min(REGION_VIEW_MAX, MAX_REGIONS - pinned.length));
+    const inView = this.view ? regionsInView(rs.regions, this.view.bounds, this.view.zoom, room) : [];
+    const ids = [...new Set([...pinned, ...inView])];
     if (!ids.length) return { loaded: [] };
-    const p = this.d.ensure(ids).catch(e => {
-      this.d.log.line('regions not loaded', undefined, { regions: ids.join(','), err: String(e).slice(0, 80) });
-      return { loaded: [] as string[] };
-    });
-    this.asking = p;
+    this.wanted = ids;
+    return this.send(ids);
+  }
+
+  private async send(ids: string[]): Promise<{ loaded: string[] }> {
+    this.asking++;
     try {
-      const got = await p;
-      if (!again) this.wanted = got.loaded;
-      return got;
+      return await this.d.ensure(ids);
+    } catch (e) {
+      this.d.log.line('regions not loaded', undefined, { regions: ids.join(','), err: String(e).slice(0, 80) });
+      return { loaded: [] };
     } finally {
-      if (this.asking === p) this.asking = null;
+      this.asking--;
     }
   }
 
