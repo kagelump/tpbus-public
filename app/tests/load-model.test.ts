@@ -53,15 +53,15 @@ describe('etaPollInterval', () => {
   it('learns a 60 s source clock and asks about once per update instead of on the 30 s target', () => {
     const learned = etaPollInterval({ sourcePeriodS: 60, lagS: 0, c }),
       fast = etaPollInterval({ sourcePeriodS: 5, lagS: 0, c });
-    expect(learned.pollsPerHour).toBeLessThan(75); // 60 updates/h, plus a re-check when the learned period expires
-    expect(learned.unchangedShare).toBeLessThan(0.2);
-    expect(learned.pollsPerHour).toBeLessThan(0.7 * fast.pollsPerHour);
+    expect(learned.pollsPerHour).toBeLessThan(90); // 60 updates/h, plus re-learning when the period expires
+    expect(learned.unchangedShare).toBeLessThan(0.3);
+    expect(learned.pollsPerHour).toBeLessThan(0.8 * fast.pollsPerHour);
   });
-  it('backs off to about a minute on a feed that barely moves', () => {
+  it('asks a feed that barely moves less often than the target: 15 s retries while it is late, then once a minute', () => {
     const r = etaPollInterval({ sourcePeriodS: 600, lagS: 0, c });
     expect(r.unchangedShare).toBeGreaterThan(0.85);
-    expect(r.intervalS).toBeGreaterThan(55);
-    expect(r.intervalS).toBeLessThan(70);
+    expect(r.intervalS).toBeGreaterThan(40);
+    expect(r.intervalS).toBeLessThan(60);
   });
 });
 

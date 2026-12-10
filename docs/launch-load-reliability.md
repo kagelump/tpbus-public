@@ -207,7 +207,7 @@ From [`app/scripts/load-assumptions.json`](../app/scripts/load-assumptions.json)
 | Share of bus-on time polling stop events (`a2Share`) | 15 % | route view with a bus within 3 stops / 1.5 km of the selected stop: ~35 % of route-view time (10 min headway, 3–4 min approach), route view ~40 % of bus-on time |
 | HTTP overhead per response | 600 B (304: 400 B) | headers; uplink ignored |
 
-The client constants in the same file (`MIN_DELAY_MS`, `POLL_PERIOD_MS`, `PUBLISH_MARGIN_MS`, `MAX_SOURCE_PERIOD_MS`, `UNCHANGED_RETRY_MS`, `MAX_UNCHANGED_RETRY_MS`, `REUSE_MS`, bus 15 s, `A2_POLL_MS`,
+The client constants in the same file (`MIN_DELAY_MS`, `POLL_PERIOD_MS`, `PUBLISH_MARGIN_MS`, `MAX_SOURCE_PERIOD_MS`, `UNCHANGED_RETRY_MS`, `STALLED_RETRY_MS`, `REUSE_MS`, bus 15 s, `A2_POLL_MS`,
 `TTL_MS`, `CHECK_EVERY_MS`) are asserted equal to the app's exports by `app/tests/load-model.test.ts`, so a cadence change fails the test until the
 model is updated.
 

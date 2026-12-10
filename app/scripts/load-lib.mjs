@@ -153,9 +153,10 @@ export function rng(seed = 1) {
 
 /**
  * Mean ETA poll interval (s) of `data/poller.ts nextDelay` against a source whose clock steps every `sourcePeriodS` and becomes visible
- * `lagS` later. Like the poller (`FeedCadence`) it learns the period only from clock steps that span an unchanged poll (the smallest
- * among the last 8 steps), polls every POLL_PERIOD_MS but never before the next expected clock plus PUBLISH_MARGIN_MS, and doubles the
- * retries an unchanged clock after UNCHANGED_RETRY_MS (STALLED_RETRY_MS once it is older than MAX_SOURCE_PERIOD_MS).
+ * `lagS` later. Like the poller (`FeedCadence`) it learns a period only from clock steps that span an unchanged poll and are no longer
+ * than MAX_SOURCE_PERIOD_MS, needs two such steps among the last 8 (the period is the smallest), polls every POLL_PERIOD_MS but never
+ * before the next expected clock plus PUBLISH_MARGIN_MS, and retries an unchanged clock after UNCHANGED_RETRY_MS (STALLED_RETRY_MS once
+ * it is older than MAX_SOURCE_PERIOD_MS, or than its period plus margin and a retry).
  * Simulated over `polls` polls with jitter; returns {intervalS, pollsPerHour, unchangedShare}.
  */
 export function etaPollInterval({ sourcePeriodS, lagS, c }, polls = 4000, seed = 7) {
@@ -169,24 +170,28 @@ export function etaPollInterval({ sourcePeriodS, lagS, c }, polls = 4000, seed =
     still = false;
   const steps = [],
     t0 = t;
+  const period = () => {
+    const slow = steps.filter(x => x !== null);
+    return slow.length >= 2 ? Math.min(...slow) : null;
+  };
   for (let i = 0; i < polls; i++) {
     const clk = clockAt(t),
       j = rand();
     let delay;
     if (prev !== null && clk === prev) {
       still = true;
-      delay = (t - clk < c.MAX_SOURCE_PERIOD_MS ? c.UNCHANGED_RETRY_MS : c.STALLED_RETRY_MS) + j * 5_000;
+      const stalledAfter = Math.max(c.MAX_SOURCE_PERIOD_MS, (period() ?? 0) + c.PUBLISH_MARGIN_MS + c.UNCHANGED_RETRY_MS);
+      delay = (t - clk < stalledAfter ? c.UNCHANGED_RETRY_MS : c.STALLED_RETRY_MS) + j * 5_000;
       unchanged++;
     } else {
       if (prev !== null) {
-        steps.push(still ? clk - prev : null);
+        steps.push(still && clk - prev <= c.MAX_SOURCE_PERIOD_MS ? clk - prev : null);
         if (steps.length > 8) steps.shift();
       }
       still = false;
-      const slow = steps.filter(x => x !== null),
-        period = slow.length ? Math.min(c.MAX_SOURCE_PERIOD_MS, ...slow) : null,
-        nextPublish = period === null ? -Infinity : clk + period + c.PUBLISH_MARGIN_MS;
-      delay = Math.max(c.POLL_PERIOD_MS, nextPublish - t) + j * 5_000;
+      const p = period(),
+        untilPublish = p === null ? 0 : Math.min(p + c.PUBLISH_MARGIN_MS, clk + p + c.PUBLISH_MARGIN_MS - t);
+      delay = Math.max(c.POLL_PERIOD_MS, untilPublish) + j * 5_000;
     }
     prev = clk;
     t += delay;
