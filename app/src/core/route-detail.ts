@@ -90,6 +90,9 @@ export interface RouteDetail {
   nameZh: string;
   nameEn: string | null;
   operator: string | null;
+  operatorPhone: string | null;
+  fare: Route['fare'] | null;
+  tpass: boolean;
   /** Chinese source path variants; `variantsEn` is parallel by index. */
   variants: string[];
   variantsEn: string[];
@@ -259,6 +262,9 @@ export function buildRouteDetail(index: StaticIndex, routeId: Id, lang: Lang = D
     nameZh: text(route.name) ?? tr(lang, '未命名路線', 'Unnamed route'),
     nameEn: text(route.nameEn),
     operator: text(route.operator),
+    operatorPhone: text(route.operatorPhone),
+    fare: route.fare ?? null,
+    tpass: route.tpass === true,
     variants,
     variantsEn,
     servicePathCount: countServicePaths(index, routeId),

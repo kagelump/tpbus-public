@@ -54,6 +54,12 @@ export interface Route {
   variantsEn?: string[];
   /** Exact eBus page IDs for the parent and all live-feed service paths. Missing on old indexes. */
   servicePaths?: RouteServicePaths;
+  /** Adult (全票) one-way fare range in NT$ over the route's published fare table; `{min: 0, max: 0}` is a free bus. Absent when the source has none. */
+  fare?: { min: number; max: number };
+  /** The source lists this route as TPASS (月票) eligible. Only ever `true`: absence means not listed, not ineligible. */
+  tpass?: true;
+  /** Operator customer-service phone, as the source prints it. */
+  operatorPhone?: string;
 }
 export interface RouteServicePaths {
   parentPageId: string;

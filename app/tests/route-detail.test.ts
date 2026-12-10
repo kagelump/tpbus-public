@@ -11,7 +11,7 @@ import {
 } from '../src/core/route-detail';
 import { routeMapFeatures } from '../src/core/route-map';
 import { buildSearchIndex, search } from '../src/core/search';
-import { renderRouteDetailHtml, renderRouteSheetHtml } from '../src/ui/route-detail';
+import { fareText, renderRouteDetailHtml, renderRouteSheetHtml } from '../src/ui/route-detail';
 import { HomeStore } from '../src/core/home-store';
 import { groupPlaces } from '../src/core/group';
 import type { Route, RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
@@ -284,6 +284,21 @@ describe('route detail model (issue #5)', () => {
     const single = buildRouteDetail(index({ routes: { 'tpe:R1': lineRoute({ firstLast: '0500–2300' }) } }), 'tpe:R1')!.directions[0]
       .service;
     expect(single.first).toBe('05:00');
+  });
+
+  it('shows fare, TPASS and operator phone only when the source gives them', () => {
+    const seq = { 'tpe:R1:0': [visit(1, 'tpe:L1', '甲'), visit(2, 'tpe:L2', '乙')] };
+    const bare = renderRouteDetailHtml(buildRouteDetail(index({ sequences: seq }), 'tpe:R1')!, 0);
+    expect(bare).not.toContain('全票票價');
+    expect(bare).not.toContain('TPASS');
+    expect(bare).not.toContain('客服電話');
+    const full = lineRoute({ fare: { min: 15, max: 83 }, tpass: true, operatorPhone: '0800-000-000' });
+    const html = renderRouteDetailHtml(buildRouteDetail(index({ sequences: seq, routes: { 'tpe:R1': full } }), 'tpe:R1')!, 0);
+    expect(html).toContain('NT$15–83（依搭乘距離）');
+    expect(html).toContain('TPASS');
+    expect(html).toContain('0800-000-000');
+    expect(fareText({ min: 30, max: 30 }, 'en')).toBe('NT$30');
+    expect(fareText({ min: 0, max: 0 }, 'en')).toBe('Free');
   });
 });
 
