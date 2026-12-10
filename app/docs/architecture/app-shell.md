@@ -356,6 +356,7 @@ One owner per event, the module that commits the action ([analytics-and-observab
 | `favorite_added` / `favorite_removed` | the prefs service's favourites store, on a real membership change | no-op writes, startup hydration |
 | `bus_watch_*`, `arrival_tracking_*`, `journey_*`, `reminder_*` | `features/follow`, the candidate service, `JourneyController`'s runtime and `ReminderSession` ([active-journey.md](active-journey.md#measurement-the-three-lifecycles-and-the-reminder)) | camera pause and resume, snapshot replays, native echoes |
 | `low_power_changed` | `features/settings`, when the user commits the change | hydration, automatic OS changes |
+| `ui_stall`, `search_tap_unresponsive` | `measurement/responsiveness`, started by bootstrap where the app has telemetry; the search tap watch reads `SearchController.engaged` | a hidden page (timers are throttled), taps while search is already in use |
 
 Observability follows the same rule for runtime owners: the data core and feed sources report outage transitions and feed age (no URLs), the renderer host reports bounded bridge aggregates from the existing `BridgeMeter` counters, and `ReminderSession` classifies a bridge failure once at the operation boundary.
 

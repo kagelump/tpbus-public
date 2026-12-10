@@ -33,7 +33,16 @@ export interface TelemetryQaInputs {
   identity?: Pick<InstallationIdentity, 'current' | 'onReset'>;
 }
 
-const searchEvents = new Set(['search_started', 'search_results_shown', 'search_no_results', 'search_abandoned', 'search_unavailable']);
+// The events the app sends: search outcomes, and the responsiveness signals (measurement/responsiveness.ts).
+const sentEvents = new Set([
+  'search_started',
+  'search_results_shown',
+  'search_no_results',
+  'search_abandoned',
+  'search_unavailable',
+  'ui_stall',
+  'search_tap_unresponsive',
+]);
 
 export type TelemetryQaState = Readonly<Record<TelemetrySignal, { configured: boolean; on: boolean }>>;
 
@@ -99,7 +108,7 @@ export function createTelemetryQa(inputs: TelemetryQaInputs) {
 
   const analytics: Analytics = {
     track(event) {
-      if (on.analytics && searchEvents.has(event.name)) posthog?.analytics.track(event);
+      if (on.analytics && sentEvents.has(event.name)) posthog?.analytics.track(event);
     },
   };
 

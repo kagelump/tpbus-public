@@ -66,6 +66,7 @@ import { afterGesture, fabLook, followsYou, locateTap, userCamera, type MapMode 
 import { BOOT_EFFECTS, settingEffects, SettingsController, SettingsMenu, SettingsView, type SettingEffect } from '../features/settings';
 import { createTelemetryPreview, renderTelemetryPreview, renderTelemetryQa } from '../ui/telemetry-preview';
 import { createTelemetryQa } from './telemetry-qa';
+import { watchSearchTaps, watchStalls } from '../measurement/responsiveness';
 import { RideReminderUi } from '../features/journey/reminder-ui';
 import { nativeRideReminder } from '../platform/ride-reminder';
 import { journeyAlert } from '../ui/journey-variants';
@@ -2543,6 +2544,25 @@ export function bootstrap(env: AppEnv): void {
     res = searchScreen.res,
     keypad = searchScreen.keypad,
     searchCtl = searchScreen.searchCtl;
+  // Stalls and unanswered search taps, where the app has telemetry (its switch still decides what is sent).
+  const responsivenessAnalytics = postHogSearchQa?.analytics ?? telemetry?.analytics;
+  if (responsivenessAnalytics) {
+    watchStalls({
+      analytics: responsivenessAnalytics,
+      now: () => performance.now(),
+      setInterval: (fn, ms) => setInterval(fn, ms),
+      clearInterval: handle => clearInterval(handle as ReturnType<typeof setInterval>),
+      visible: () => document.visibilityState === 'visible',
+      onVisibilityChange: fn => document.addEventListener('visibilitychange', fn),
+    });
+    watchSearchTaps({
+      analytics: responsivenessAnalytics,
+      input: qi,
+      now: () => performance.now(),
+      setTimeout: (fn, ms) => setTimeout(fn, ms),
+      engaged: () => searchCtl.engaged,
+    });
+  }
   // What each Back press closes (shell/back-handlers): registered once search exists; the page's Escape is bound above.
   installBackHandlers(backChain, {
     openDialog: () => document.querySelector<HTMLDialogElement>('dialog[open]'),

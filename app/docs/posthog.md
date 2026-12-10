@@ -33,6 +33,8 @@ There is no separate approval list: the [rollout policy](../src/measurement/roll
 
 Every event carries `bundle_version`, the running web bundle, and, from the native shell, `app_version` and `app_build`: the installed store binary. Telemetry starts only once the shell has reported them. An OTA install shows as a `bundle_version` newer than its `app_version`, so `bundle_version` splits events by OTA bundle and `app_build` by store build. Events from 1.2.0 (1020001) and earlier carry `bundle_version` only.
 
+Besides the search outcomes, the app sends two responsiveness events: `ui_stall` (the WebView's main thread was blocked for 200 ms or more) and `search_tap_unresponsive` (a tap on the search box that was answered late or did not open search). Both carry only a bucketed duration or symptom and the app's phase ([catalog](architecture/analytics-and-observability.md#product-catalog-v1)). Native main-thread hangs of 2 s or more go to Sentry.
+
 Before shipping a build set up for PostHog, finish the project settings below and the open items in the [privacy release gate](../../docs/privacy/release-gate.md): the published privacy policy, the App Privacy and Data safety answers, and distribution limited to Taiwan.
 
 ## Project setup (2026-12-07)
