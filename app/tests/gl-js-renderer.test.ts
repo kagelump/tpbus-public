@@ -4,7 +4,7 @@ import { GlJsRenderer } from '../src/renderers/gl-js-renderer';
 import { ScenePresenter } from '../src/renderer-host/scene-presenter';
 import { createMockGlDriver } from './support/mock-gl-driver';
 import { runRendererConformanceSuite } from './fixtures/renderer/conformance';
-import { BASE_EPOCH_MS, emptyScene, taipeiCamera, taipeiFleet } from './fixtures/renderer/scenes';
+import { BASE_EPOCH_MS, emptyScene, offRouteTrack, taipeiCamera, taipeiFleet } from './fixtures/renderer/scenes';
 
 runRendererConformanceSuite('GlJsRenderer', async (opts = {}) => {
   const mock = createMockGlDriver(taipeiCamera);
@@ -150,30 +150,74 @@ describe('GlJsRenderer under ScenePresenter: signal heads it draws itself', () =
   });
 });
 
-describe('GlJsRenderer framing watches on the driver-drawn fleet', () => {
-  it("watches a vehicle with no track at the driver's position, and reports its crossings on map and fleet frames", async () => {
+describe('GlJsRenderer fleet: the driver draws the committed tracks', () => {
+  it('hands the driver every committed track with its path, again on each fleet update', async () => {
+    const mock = createMockGlDriver(taipeiCamera);
+    const renderer = new GlJsRenderer(mock.driver, { initialEpochMs: BASE_EPOCH_MS });
+    await renderer.initialize({ generation: 1, initialCamera: taipeiCamera, initialScene: emptyScene });
+    expect(mock.fleets).toEqual([[]]);
+    const fleet = taipeiFleet(1);
+    renderer.update({ generation: 1, revision: 1, replace: { fleet } });
+    expect(mock.fleets.at(-1)).toEqual([{ track: fleet.tracks[0], path: fleet.paths[0] }]);
+    const off = offRouteTrack();
+    renderer.update({ generation: 1, revision: 2, replace: { fleet: { tracks: [...fleet.tracks, off] } } }); // the path is cached
+    expect(mock.fleets.at(-1)).toEqual([
+      { track: fleet.tracks[0], path: fleet.paths[0] },
+      { track: off, path: null },
+    ]);
+    renderer.update({ generation: 1, revision: 3, replace: { viewport: emptyScene.viewport } }); // no fleet in it: not handed again
+    expect(mock.fleets).toHaveLength(3);
+    // a track whose path is missing is rejected whole: the driver keeps the fleet it has
+    renderer.update({ generation: 1, revision: 4, replace: { fleet: { tracks: taipeiFleet(1, { pathId: 'tpe:R688:0~9' }).tracks } } });
+    expect(mock.fleets).toHaveLength(3);
+    await renderer.dispose();
+  });
+
+  it('reports the tracks as the GL map can draw them (livery and report trails)', async () => {
+    const mock = createMockGlDriver(taipeiCamera);
+    const caps = await new GlJsRenderer(mock.driver).initialize({ generation: 1, initialCamera: taipeiCamera, initialScene: emptyScene });
+    expect(caps.vehicleDetail).toBe(true);
+  });
+});
+
+describe('GlJsRenderer framing watches on the fleet', () => {
+  it("watches a vehicle at its track's position, and reports its crossings on map and fleet frames", async () => {
     const mock = createMockGlDriver(taipeiCamera);
     const renderer = new GlJsRenderer(mock.driver, { initialEpochMs: BASE_EPOCH_MS });
     const events: RendererEvent[] = [];
     renderer.subscribe(e => events.push(e));
     await renderer.initialize({ generation: 1, initialCamera: taipeiCamera, initialScene: emptyScene });
     const watches: FramingWatch[] = [{ id: 'ride', target: { kind: 'vehicle', id: 'tpe:bus' }, marginPt: 16 }];
-    mock.vehicles.set('tpe:bus', taipeiCamera.center);
-    renderer.update({ generation: 1, revision: 1, replace: { watches } });
+    const at = (coordinate: readonly [number, number]) => ({
+      tracks: [{ ...offRouteTrack('tpe:bus'), pointPosition: { coordinate: [coordinate[0], coordinate[1]] as const, headingDeg: 0 } }],
+    });
+    renderer.update({ generation: 1, revision: 1, replace: { watches, fleet: at(taipeiCamera.center) } });
     const crossings = () => events.filter(e => e.kind === 'framingWatchChanged');
     mock.frame();
     expect(crossings().map(e => e.kind === 'framingWatchChanged' && e.watch)).toEqual([{ id: 'ride', inside: true }]);
     mock.frame(); // no crossing, no event
     expect(crossings()).toHaveLength(1);
-    mock.vehicles.delete('tpe:bus'); // not drawn now (faded, its layer paused): the last verdict stands, never "out of the band"
+    renderer.update({ generation: 1, revision: 2, replace: { fleet: { tracks: [] } } }); // no track now: the last verdict stands
     mock.frame();
     expect(crossings()).toHaveLength(1);
-    mock.vehicles.set('tpe:bus', [taipeiCamera.center[0] + 0.05, taipeiCamera.center[1]]); // far off screen
-    mock.fleetFrame(); // the bus moved on its own canvas while the map rests
+    renderer.update({ generation: 1, revision: 3, replace: { fleet: at([taipeiCamera.center[0] + 0.05, taipeiCamera.center[1]]) } });
+    mock.fleetFrame(); // the bus moved on the bus layer's canvas while the map rests
     expect(crossings().map(e => e.kind === 'framingWatchChanged' && e.watch)).toEqual([
       { id: 'ride', inside: true },
       { id: 'ride', inside: false },
     ]);
+    await renderer.dispose();
+  });
+
+  it('runs on the device clock it is given: a track expires when that clock passes its validity', async () => {
+    let now = BASE_EPOCH_MS;
+    const mock = createMockGlDriver(taipeiCamera);
+    const renderer = new GlJsRenderer(mock.driver, { now: () => now });
+    await renderer.initialize({ generation: 1, initialCamera: taipeiCamera, initialScene: emptyScene });
+    renderer.update({ generation: 1, revision: 1, replace: { fleet: { tracks: [offRouteTrack('tpe:bus', BASE_EPOCH_MS + 1000)] } } });
+    expect(renderer.activeVehicles().map(v => v.id)).toEqual(['tpe:bus']);
+    now += 1000;
+    expect(renderer.activeVehicles()).toEqual([]);
     await renderer.dispose();
   });
 });

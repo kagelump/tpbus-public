@@ -95,6 +95,10 @@ export class ScenePresenter {
   private pendingReplace: Omit<SceneTransaction['replace'], 'context' | 'fleet'> = {};
   /** What the current renderer reported at initialize; null until it has. */
   private capabilities: RendererCapabilities | null = null;
+  /** What the current renderer said it can do at `initialize` (the previous one's during a recovery), or null before it answered. */
+  get rendererCapabilities(): RendererCapabilities | null {
+    return this.capabilities;
+  }
 
   constructor(opts: {
     renderer: TPBusRenderer & Partial<RendererDiagnostics>;

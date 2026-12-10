@@ -25,7 +25,7 @@ const bus = (vehicle: string): DrawnBus =>
     fade: 1,
   }) as unknown as DrawnBus;
 
-function setup(opts: { dev?: boolean } = {}) {
+function setup(opts: { dev?: boolean; detail?: boolean } = {}) {
   vi.useFakeTimers({ now: 1_000_000, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
   Object.assign(window, { setTimeout, clearTimeout, setInterval, clearInterval });
   const pushes: (readonly VehicleTrack[])[] = [];
@@ -37,9 +37,14 @@ function setup(opts: { dev?: boolean } = {}) {
     setPowerAndVisibility: () => {},
     syncProfile: () => {},
   };
-  const fleet = new NativeFleetCoordinator(host, { deviceNow: () => Date.now(), dev: opts.dev ?? false });
+  const fleet = new NativeFleetCoordinator(host, {
+    deviceNow: () => Date.now(),
+    dev: opts.dev ?? false,
+    ...(opts.detail ? { detail: () => true } : {}),
+  });
   const view = {
     frame: () => [bus('tpe:A')],
+    dots: () => [{ lon: 121.49, lat: 25.05, ageS: 20 }],
     approachingSides: null,
     shapeFor: () => null,
     along: () => null,
@@ -120,5 +125,15 @@ describe('NativeFleetCoordinator', () => {
     expect(pinned).toEqual(['tpe:Q', 'tpe:Q']);
     fleet.setRide(null);
     expect(pinned).toEqual(['tpe:Q', 'tpe:Q', null]);
+  });
+
+  it("sends each track's GPS reports only to a renderer that draws them (GL's vehicleDetail)", () => {
+    const plain = setup();
+    plain.fleet.attach(plain.view, r => r);
+    expect(plain.pushes[0]![0]).not.toHaveProperty('reports');
+    vi.useRealTimers();
+    const gl = setup({ detail: true });
+    gl.fleet.attach(gl.view, r => r);
+    expect(gl.pushes[0]![0]!.reports).toEqual([{ coordinate: [121.49, 25.05], atEpochMs: 1_000_000 - 20_000 }]);
   });
 });

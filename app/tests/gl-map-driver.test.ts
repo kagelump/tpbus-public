@@ -405,13 +405,20 @@ describe('MapLibreDriver: projection, sources, the base map, frames', () => {
       setLocation: l => void parts.push(['location', l]),
       setBasemap: b => void parts.push(['basemap', b]),
       setProfile: p => void parts.push(['profile', p]),
+      setFleet: f => void parts.push(['fleet', f]),
+      setFollowing: on => void parts.push(['following', on]),
     };
     driver.drawContext(context);
     const location: LocationPresentation = { source: 'device', visibility: 'hidden' };
     driver.setLocation(location);
+    driver.setFleet([]);
+    // the interaction policy's anchorGesturesToCenter: a bus is followed (the bus layer's ride look)
+    driver.setInteraction({ pan: true, zoom: true, rotate: true, pitch: false, doubleTapZoom: true, anchorGesturesToCenter: true });
     expect(parts).toEqual([
       ['context', context],
       ['location', location],
+      ['fleet', []],
+      ['following', true],
     ]);
   });
 

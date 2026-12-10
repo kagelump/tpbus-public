@@ -2,15 +2,14 @@
 //  - `native`: the installed TPBusRenderer (iOS; Android only in builds with VITE_ANDROID_NATIVE_RENDERER=1) behind RendererMapHost,
 //    with no maplibre-gl loaded;
 //  - `gl`: GlJsRenderer over MapLibre (backends/gl-js/gl-map-driver.ts) behind the same host: web and Android since step 3.6d. It draws
-//    the scene with the GL drawing (backends/gl-js/gl-scene.ts, step 3.6b), and keeps that drawing's bus and signal layers as its own
-//    (owner decision 2026-12-08). MapAdapter, the GL JS map before it, was deleted in step 3.7.
+//    the scene with the GL drawing (backends/gl-js/gl-scene.ts, step 3.6b): its buses from the scene's tracks, as native (#617), and its
+//    signal layer as its own (owner decision 2026-12-08). MapAdapter, the GL JS map before it, was deleted in step 3.7.
 // The default: native where a native renderer is installed, else gl (also on a page reloaded after the native renderer failed). `?map=`,
 // then the Debug tab's choice (local storage), then VITE_MAP_BACKEND pick another; a perf build forcing GL JS (VITE_PERF_MAP `gl` or
 // `none`: perf-ios, and ui/perf-nomap, which `glMapHost` applies) runs gl. `native` asked for where none is installed runs the default.
 import { Capacitor } from '@capacitor/core';
 import type { Camera } from '../core/scene';
 import type { Place } from '../core/types';
-import type { VehicleKey } from '../core/prediction/types';
 import type { ViewThemes } from '../core/theme';
 import { realNow } from '../perf-clock';
 import { installRenderProbe, perfFlag, perfOn, tlog } from '../perf';
@@ -219,9 +218,9 @@ export interface GlBackend {
 
 /**
  * The GL host: GlJsRenderer over a MapLibreDriver, its map built at `init` from the base map (`offline`: `?fixture`'s), the scene drawn by
- * GlScene through a GlSceneFeed, its stop layer from the app's place list (the renderer's stop catalog, `stopCatalog`). GlScene's bus,
- * signal and side label layers are what bootstrap.ts drives as the host's `buses`, `signals` and `labels`; a tap on a signal head opens its
- * card. `backend` reads the GL objects for the diagnostics.
+ * GlScene through a GlSceneFeed, its stop layer from the app's place list (the renderer's stop catalog, `stopCatalog`). Its buses are the
+ * scene's tracks, from the host's fleet coordinator as on native; GlScene's signal and side label layers are what bootstrap.ts drives as
+ * the host's `signals` and `labels`; a tap on a signal head opens its card. `backend` reads the GL objects for the diagnostics.
  */
 export function glMapHost(opts: { offline: boolean }): { host: RendererMapHost; backend: GlBackend } {
   let driver: MapLibreDriver | null = null,
@@ -278,14 +277,10 @@ export function glMapHost(opts: { offline: boolean }): { host: RendererMapHost; 
     });
     feed = new GlSceneFeed(scene, driver);
     const buses = scene.buses;
-    // the ride's framing watches on the followed bus, where the bus layer draws it (the fleet is not the contract's tracks on GL)
-    own.vehicleAt = id => {
-      const p = buses.displayPosition(id as VehicleKey);
-      return p ? [p.lon, p.lat] : null;
-    };
-    buses.onFrameDrawn = () => own.fleetFrame(); // and their band crossings while the camera rests (the buses move on their canvas)
-    scene.buses.onSolidChange = () => host.syncProfile(); // the profile's detail follows the 3D buses setting
-    return new GlJsRenderer(driver);
+    buses.now = realNow; // the device clock the fleet coordinator's tracks are on
+    // the framing watches' band crossings while the camera rests: the buses move on their canvas, not in a map frame
+    buses.onFrameDrawn = () => own.fleetFrame();
+    return new GlJsRenderer(driver, { now: realNow });
   };
   const host = new RendererMapHost({
     kind: 'gl',
@@ -296,11 +291,10 @@ export function glMapHost(opts: { offline: boolean }): { host: RendererMapHost; 
       const s = scene;
       return s
         ? {
-            buses: s.buses,
             signals: s.signals,
+            busCanvas: s.buses,
             labels: s.labels,
             stops: s.stops,
-            routePillLids: () => s.routeFocus.lids(),
             setMarchPaused: v => s.setMarchPaused(v),
           }
         : null;

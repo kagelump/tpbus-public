@@ -34,8 +34,8 @@
 //   bus and signal layers) through `view.gl` and `__tpbus.diagnostics.gl()` (app/gl-diagnostics.ts): style-rebuild,
 //   empty-overlay-sources (with bus-sources-idle's empty bus sources folded in), launch-grid, camera-settle (the signal and stop layers acting once
 //   per settle), marker-subpixel (the side label pills, which GL keeps as DOM markers), and ride-off-route's one marked check (the bus
-//   layer's per-frame ride input). Retired with MapAdapter in step 3.7 (dispositions approved in the GL JS retirement, 2026-12-04):
-//   bus-canvas-sync (its guarantee is BusLayer's unit check, tests/controller-buses.test.ts "draws a camera move with the map paint that
+//   layer's drawn ridden bus). Retired with MapAdapter in step 3.7 (dispositions approved in the GL JS retirement, 2026-12-04):
+//   bus-canvas-sync (its guarantee is BusLayer's unit check, tests/bus-layer.test.ts "draws a camera move with the map paint that
 //   shows it"), bus-sources-idle (folded into empty-overlay-sources) and scene-paint-clock (the stop view's stylisation, dropped in 3.6d).
 //   launch-grid, retired then too, came back with the grid on gl (backends/gl-js/launch-grid.ts), its checks through `diagnostics.gl()`.
 import { spawn } from 'node:child_process';

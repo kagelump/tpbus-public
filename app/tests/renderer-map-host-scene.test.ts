@@ -260,13 +260,13 @@ describe('RendererMapHost options (step 3.6c)', () => {
 
   it("on gl, drives the GL backend's own layers (`overlays`): built once, the sheet's hold and the profile's detail", async () => {
     const mock = createMockGlDriver(toAxes(start));
-    // GL's bus layer has no `hold`: it draws every frame from the FleetView.
-    const buses = { cameraSettled: vi.fn(), solidEnabled: false },
+    // GL's bus canvas draws the tracks the fleet coordinator pushes: the host's `buses` is that coordinator, on gl as on native.
+    const busCanvas = {},
       signals = {},
       labels = { schedule: vi.fn() },
       stops = { setContext: vi.fn(), schedule: vi.fn() };
     const setMarchPaused = vi.fn(),
-      overlays = vi.fn(() => ({ buses, signals, labels, stops, routePillLids: () => ['L1'], setMarchPaused }));
+      overlays = vi.fn(() => ({ busCanvas, signals, labels, stops, setMarchPaused }));
     const host = new RendererMapHost({
       kind: 'gl',
       makeRenderer: () => new GlJsRenderer(mock.driver),
@@ -275,7 +275,8 @@ describe('RendererMapHost options (step 3.6c)', () => {
       stopCatalog: () => {},
     });
     await host.init('box', [], start);
-    expect(host.buses).toBe(buses);
+    expect(host.busCanvas).toBe(busCanvas);
+    expect(host.buses).toBeTruthy();
     expect(host.signals).toBe(signals);
     expect(host.labels).toBe(labels);
     expect(overlays).toHaveBeenCalledOnce();
@@ -286,7 +287,6 @@ describe('RendererMapHost options (step 3.6c)', () => {
     host.setMarchPaused(true); // the sheet moving holds the chevron march
     host.setMarchPaused(false);
     expect(setMarchPaused.mock.calls).toEqual([[true], [false]]);
-    expect([...host.routePillLids()]).toEqual(['L1']); // the follow view's approach marks leave the pills' stops out
     expect(host.mapReady()).toBe(false); // no MapLibre map in this test
     expect(() => host.onMapEvent('moveend', () => {})).toThrow(/mapReady/);
     host.stops.setContext({ search: ['a'] }); // the search and nearby marks reach GL's stop layer
@@ -294,10 +294,10 @@ describe('RendererMapHost options (step 3.6c)', () => {
     expect(stops.setContext).toHaveBeenCalledWith({ search: ['a'] });
     expect(stops.schedule).toHaveBeenCalledWith(150);
     const profiles = () => mock.draws.filter(([part]) => part === 'profile').map(([, p]) => (p as { detail: string }).detail);
-    host.syncProfile();
+    host.buses.setSolid(false); // the 3D-bus setting (bootstrap sets it from the settings)
     await new Promise(r => setTimeout(r, 0));
-    buses.solidEnabled = true;
-    host.syncProfile();
+    host.buses.setSolid(true);
+
     await new Promise(r => setTimeout(r, 0));
     expect(profiles().at(-1)).toBe('adaptive');
     expect(profiles()).toContain('simplified');

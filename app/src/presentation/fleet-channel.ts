@@ -9,7 +9,7 @@ import type { RouteShape } from '../core/geometry/route-shape';
 import type { Livery } from '../core/buscolor';
 import type { DrawnBus, FleetView } from '../core/prediction/contract';
 import type { VehicleKey } from '../core/prediction/types';
-import type { MotionKnot, PathGeometrySource, PathRef, VehicleTrack } from '../renderer-api';
+import type { MotionKnot, PathGeometrySource, PathRef, VehicleReport, VehicleTrack } from '../renderer-api';
 import { TOKENS } from './tokens';
 
 /**
@@ -124,6 +124,37 @@ export function trackTimes(
     validUntilEpochMs = Math.round(pinned ? realMs + PINNED_TRACK_VALID_MS : lastReport + b.hideAfterS * 1000);
   if (!(validUntilEpochMs > realMs)) return null;
   return dev ? { validUntilEpochMs, lastReportEpochMs: Math.round(lastReport) } : { validUntilEpochMs };
+}
+
+/** Recent reports are sent for at most this many buses (each costs the view a few predictions): a dense fleet draws no trails. */
+export const REPORTS_MAX_BUSES = 120;
+
+/** What a `vehicleDetail` renderer (the web map) draws besides the native look: the bus's own livery and its recent reports. */
+export type TrackDetail = Pick<VehicleTrack, 'bodyHex' | 'stripeHex' | 'reports'>;
+
+/**
+ * The detail fields of a bus's track: its livery's body colour where the track's colour is the focus colour, its stripe, and, with
+ * `dots`, its recent reports on the device clock (`realMs` now; a report's age is on the source clock, as the view gives it).
+ */
+export function trackDetail(
+  b: Pick<DrawnBus, 'pattern'>,
+  look: Pick<BusLook, 'colorHex'>,
+  f: Pick<FleetScreen, 'liveryOf'>,
+  dots: readonly { lon: number; lat: number; ageS: number }[] | null,
+  realMs: number,
+): TrackDetail {
+  const routeId = busRouteId(b),
+    livery = routeId ? f.liveryOf(routeId) : null,
+    body = busBodyHex(routeId, f.liveryOf),
+    stripe = livery?.[1];
+  const reports: VehicleReport[] | undefined = dots?.length
+    ? dots.map(d => ({ coordinate: [d.lon, d.lat] as const, atEpochMs: Math.round(realMs - d.ageS * 1000) }))
+    : undefined;
+  return {
+    ...(body !== look.colorHex ? { bodyHex: body } : {}),
+    ...(stripe ? { stripeHex: stripe } : {}),
+    ...(reports ? { reports } : {}),
+  };
 }
 
 /** A sampled, thinned track as knots on the device clock. */

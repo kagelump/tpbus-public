@@ -19,7 +19,9 @@ import {
   pathGeometry,
   pathTrack,
   pointTrack,
+  REPORTS_MAX_BUSES,
   sampleBus,
+  trackDetail,
   trackTimes,
   type FleetScreen,
 } from '../presentation/fleet-channel';
@@ -36,6 +38,8 @@ export interface CoordinatorDeps {
   deviceNow: () => number;
   /** A dev build: each track carries its bus's last report time (a debug native shows its age). */
   dev: boolean;
+  /** The renderer draws the web map's bus detail (`RendererCapabilities.vehicleDetail`): each track carries its livery and reports. */
+  detail?: () => boolean;
 }
 
 /** The part of the map host the fleet coordinator drives. */
@@ -56,6 +60,7 @@ export class NativeFleetCoordinator {
   private pushTimer = 0;
   private resendTimer = 0;
   private rideTimer = 0;
+  private rideKick = 0;
   /** Pushes again once the next bus is expected to pass the start of its `nextBus` line, so the line never trails behind it. */
   private passTimer = 0;
   private lastPush = 0;
@@ -95,7 +100,7 @@ export class NativeFleetCoordinator {
     if (this.rideVehicle) view.pin(this.rideVehicle); // a new view during a ride keeps the ridden bus too
     this.labelOf = labelOf;
     this.liveryOf = liveryOf;
-    // A new view starts unfiltered, as GL's BusLayer.attach (via detach) does: a route's direction filter or focused bus must not
+    // A new view starts unfiltered, as GL's BusLayer did when it read the FleetView: a route's direction filter or focused bus must not
     // outlive the screen that set it (re-shoot: 35 buses fell to 1 on returning home after a ride).
     this.direction = undefined;
     this.passedS = undefined;
@@ -239,10 +244,16 @@ export class NativeFleetCoordinator {
       clearInterval(this.rideTimer);
       this.rideTimer = 0;
     }
+    if (this.rideKick) {
+      clearTimeout(this.rideKick);
+      this.rideKick = 0;
+    }
     this.host.setJourneyPresentation(vehicle ? 'remoteFollow' : 'browsing', !!vehicle);
     if (vehicle) {
-      this.tickRide();
+      // The first step on the next turn, not inside this call: the follow view sets the rest of the ride up after it (the sheet's drop to
+      // peek, the banner's band), and a step now would fit the camera before that, for the sheet's own camera to replace.
       this.rideTimer = window.setInterval(() => this.tickRide(), NATIVE_SMART_POLL_MS);
+      this.rideKick = window.setTimeout(() => ((this.rideKick = 0), this.tickRide()), 0);
     }
     this.wake();
   }
@@ -285,6 +296,7 @@ export class NativeFleetCoordinator {
     if (this.pushTimer) clearTimeout(this.pushTimer);
     if (this.resendTimer) clearInterval(this.resendTimer);
     if (this.rideTimer) clearInterval(this.rideTimer);
+    if (this.rideKick) clearTimeout(this.rideKick);
     if (this.passTimer) clearTimeout(this.passTimer);
     clearTimeout(this.holdTimer);
     this.passTimer = 0;
@@ -293,6 +305,7 @@ export class NativeFleetCoordinator {
     this.pushTimer = 0;
     this.resendTimer = 0;
     this.rideTimer = 0;
+    this.rideKick = 0;
   }
 
   private tickRide(): void {
@@ -326,12 +339,15 @@ export class NativeFleetCoordinator {
       labelOf: this.labelOf,
       liveryOf: this.liveryOf,
     };
-    for (const b of drawn) {
-      if (!fleetShows(b, screen)) continue;
+    const shown = drawn.filter(b => fleetShows(b, screen));
+    const detail = !!this.deps.detail?.(),
+      reports = detail && shown.length <= REPORTS_MAX_BUSES;
+    for (const b of shown) {
       // Dev builds only: a debug native shows the age beside each bus (the field costs bytes on every push otherwise).
       const times = trackTimes(b, real, this.deps.dev, b.vehicle === this.rideVehicle);
       if (!times) continue; // past its hide limit
       const look = busLook(b, screen);
+      const extra = detail ? trackDetail(b, look, screen, reports ? this.view.dots(b.vehicle) : null, real) : null;
       const approachTo = look.isFocused ? this.nextBusStart(b) : undefined;
       if (approachTo !== undefined) nextBusFrom = approachTo;
 
@@ -353,14 +369,16 @@ export class NativeFleetCoordinator {
           // One immutable path per shape: geometry is built once, when the shape is first seen (review P1: path identity churn).
           const pathRef = this.host.pathRefFor(shapeKey, () => pathGeometry(shape));
           if (pathRef) {
-            tracks.push(pathTrack(b, look, screen, times, { pathRef, knots: motionKnots(sampled, real), approachTo }));
+            const track = pathTrack(b, look, screen, times, { pathRef, knots: motionKnots(sampled, real), approachTo });
+            tracks.push(extra ? { ...track, ...extra } : track);
             continue;
           }
         }
       }
 
       // Off-route / unmatched vehicle: rendered via pointPosition, never silently dropped
-      tracks.push(pointTrack(b, look, screen, times));
+      const track = pointTrack(b, look, screen, times);
+      tracks.push(extra ? { ...track, ...extra } : track);
     }
 
     this.setNextBusFrom(nextBusFrom);

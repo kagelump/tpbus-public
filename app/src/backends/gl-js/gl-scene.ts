@@ -59,9 +59,8 @@ import type { HitTarget, Viewport } from '../../renderer-api';
 
 const EMPTY = { type: 'FeatureCollection', features: [] } as GeoJSON.FeatureCollection;
 /** Our overlay sources, written through `SourceWriter`: their layers are hidden while they are empty. */
-const OVERLAYS = 'arrows locs route route-approx route-casing route-stops islands zebra lanes bays chevs ride-ahead you-cone you-acc'.split(
-  ' ',
-);
+const OVERLAYS =
+  'arrows locs route route-approx route-casing route-stops next-bus islands zebra lanes bays chevs ride-ahead you-cone you-acc'.split(' ');
 
 const MARCH_MS = 50;
 /** The selected route stop's colour (its `rt-selected` marker), which its dot and the route's pills take. */
@@ -176,6 +175,7 @@ export class GlScene {
     m.addSource('route-approx', { type: 'geojson', data: EMPTY });
     m.addSource('route-casing', { type: 'geojson', data: EMPTY });
     m.addSource('route-stops', { type: 'geojson', data: EMPTY });
+    m.addSource('next-bus', { type: 'geojson', data: EMPTY });
     m.addSource('islands', { type: 'geojson', data: EMPTY });
     m.addSource('zebra', { type: 'geojson', data: EMPTY });
     m.addSource('lanes', { type: 'geojson', data: EMPTY, lineMetrics: true });
@@ -403,6 +403,23 @@ export class GlScene {
         'icon-ignore-placement': true,
       },
       paint: { 'icon-opacity': ['get', 'op'] },
+    });
+    // The route view's next bus: its road from the first stop ahead of it to the selected stop (the scene's `nextBus` line), bold in the
+    // approach colour on a white casing over the route line and under its stop dots, as the native maps draw it. The bus layer draws the
+    // moving rest, from the bus to that first stop (bus-layer.ts `drawApproach`).
+    m.addLayer({
+      id: 'next-bus-casing',
+      type: 'line',
+      source: 'next-bus',
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': '#ffffff', 'line-width': 9 },
+    });
+    m.addLayer({
+      id: 'next-bus',
+      type: 'line',
+      source: 'next-bus',
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': TOKENS.bus.approachHex, 'line-width': 6 },
     });
     m.addLayer({
       id: 'rt-stop',
@@ -661,8 +678,8 @@ export class GlScene {
   /**
    * Draw the scene's context channels (presentation/scene-channels.ts), as the native host draws them: the place stops channel's sides
    * as the stop layer's dot contexts, the lanes and bay, the islands, the crossings, the boarding-side pills, the ride's road ahead and
-   * the route (its lines, stops and pills: `drawRoute`). Each channel is redrawn only when it is a new object (the builders keep an
-   * unchanged channel's identity). The next-bus line is the bus layer's own (drawn from the moving bus).
+   * the route (its lines, stops and pills: `drawRoute`) and its next bus's line. Each channel is redrawn only when it is a new object (the
+   * builders keep an unchanged channel's identity). The next bus's road from the bus to that line is the bus layer's (it moves with the bus).
    */
   drawContext(ch: SceneChannels, extras: ContextExtras) {
     const was = this.drawn;
@@ -678,6 +695,15 @@ export class GlScene {
       else this.labels.clear();
     }
     if (ch.rideAhead !== was?.rideAhead) this.drawRideAhead(ch.rideAhead);
+    if (ch.nextBus !== was?.nextBus)
+      this.sources.write('next-bus', {
+        type: 'FeatureCollection',
+        features: ch.nextBus.map(h => ({
+          type: 'Feature' as const,
+          properties: {},
+          geometry: { type: 'LineString' as const, coordinates: h.points.map(p => [p[0], p[1]]) },
+        })),
+      });
     if (ch.route !== was?.route) this.drawRoute(ch);
     // The route's pills come from the callouts too: they change with the route and with the focus (hidden: the ride destination's only).
     if (ch.route && (ch.route !== was?.route || ch.callouts !== was?.callouts || ch.hiddenFocus !== was?.hiddenFocus))
