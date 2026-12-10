@@ -1019,7 +1019,7 @@ export function bootstrap(env: AppEnv): void {
       : undefined;
   if (telemetryPreview) $('aboutbody').addEventListener('change', telemetryPreview.change);
   // Native telemetry QA: only a `vite build --mode telemetry-qa` bundle in the iOS/Android app; production builds drop this code.
-  let telemetryQaAppVersion: string | undefined;
+  let telemetryRelease: { app_version?: string; app_build?: number } | undefined;
   let telemetryQaStatus = '';
   const qaBuild = import.meta.env.MODE === 'telemetry-qa';
   // A QA build sends to the QA projects; a release build to the PostHog project its build settings name (none in a stock build).
@@ -1029,7 +1029,7 @@ export function bootstrap(env: AppEnv): void {
           environment: qaBuild ? 'beta' : 'production',
           platform: isNativeApp() ? Capacitor.getPlatform() : 'web',
           bundleVersion: __APP_VERSION__,
-          appVersion: () => telemetryQaAppVersion,
+          release: () => telemetryRelease,
           posthog: qaBuild
             ? { projectToken: import.meta.env.VITE_POSTHOG_QA_PROJECT_TOKEN, region: import.meta.env.VITE_POSTHOG_QA_REGION }
             : { projectToken: import.meta.env.VITE_POSTHOG_PROJECT_TOKEN, region: import.meta.env.VITE_POSTHOG_REGION },
@@ -1087,14 +1087,24 @@ export function bootstrap(env: AppEnv): void {
     }
   });
   if (telemetry) {
-    void nativeVersion(OTA?.updater ?? capacitorUpdater).then(v => (telemetryQaAppVersion = v ?? undefined)); // the web too (the plugin's web version)
     window.addEventListener('pagehide', telemetry.stop);
     const syncTelemetry = () =>
       void Promise.all((['analytics', 'diagnostics'] as const).map(signal => telemetry.set(signal, sharing.allows(signal)))).then(() =>
         refreshAbout(),
       );
-    sharing.subscribe(syncTelemetry);
-    syncTelemetry();
+    // Sessions read the native version and build when they start, so start them once the shell has reported both (an OTA
+    // install's events then carry the store build it runs on). The integrity plugin gives both; the updater only the version.
+    const release = async () => {
+      const info = await reportReleaseInfo().catch(() => undefined);
+      if (info) return { app_version: info.app_version, app_build: info.app_build };
+      const version = await nativeVersion(OTA?.updater ?? capacitorUpdater);
+      return version ? { app_version: version } : undefined;
+    };
+    void release().then(info => {
+      telemetryRelease = info;
+      sharing.subscribe(syncTelemetry);
+      syncTelemetry();
+    });
   }
   if (telemetryQa) {
     const report = (zh: string, en: string) => {

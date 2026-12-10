@@ -18,8 +18,11 @@ export interface TelemetryQaInputs {
   environment: 'beta' | 'production' | undefined;
   platform: string;
   bundleVersion: string;
-  /** The installed binary's version, when the native shell reports one. */
-  appVersion?: () => string | undefined;
+  /**
+   * The installed binary's version and build number, when the native shell reports them. With `bundleVersion` (the running
+   * web bundle, OTA or not) they tell an OTA install from the store build it runs on.
+   */
+  release?: () => { app_version?: string; app_build?: number } | undefined;
   posthog: { projectToken: string | undefined; region: string | undefined };
   sentryDsn: string | undefined;
   /** Loads the Sentry adapter on first use, so the SDK is fetched only once diagnostics are switched on. */
@@ -43,12 +46,13 @@ export function createTelemetryQa(inputs: TelemetryQaInputs) {
   const startedAt = inputs.now();
 
   const context = (): MeasurementContext => {
-    const appVersion = inputs.appVersion?.();
+    const { app_version, app_build } = inputs.release?.() ?? {};
     return {
       environment,
       platform,
       bundle_version: inputs.bundleVersion,
-      ...(appVersion ? { app_version: appVersion } : {}),
+      ...(app_version ? { app_version } : {}),
+      ...(app_build ? { app_build } : {}),
     };
   };
 

@@ -31,6 +31,8 @@ A production-mode build sends the search events to the PostHog project named by 
 
 There is no separate approval list: the [rollout policy](../src/measurement/rollout-policy.ts) allows a signal whenever the build is set up for it, unless the person turned **Share usage and diagnostics** off. No saved choice counts as on; an unreadable or out-of-date choice counts as off. Turning it off stops the session synchronously and aborts in-flight requests, as in the QA build. Feedback linkage (the installation ID on a report) and native crash reporting follow the same switch.
 
+Every event carries `bundle_version`, the running web bundle, and, from the native shell, `app_version` and `app_build`: the installed store binary. Telemetry starts only once the shell has reported them. An OTA install shows as a `bundle_version` newer than its `app_version`, so `bundle_version` splits events by OTA bundle and `app_build` by store build. Events from 1.2.0 (1020001) and earlier carry `bundle_version` only.
+
 Before shipping a build set up for PostHog, finish the project settings below and the open items in the [privacy release gate](../../docs/privacy/release-gate.md): the published privacy policy, the App Privacy and Data safety answers, and distribution limited to Taiwan.
 
 ## Project setup (2026-12-07)

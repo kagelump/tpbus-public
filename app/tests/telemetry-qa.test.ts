@@ -15,7 +15,7 @@ function setup(overrides: Partial<TelemetryQaInputs> = {}) {
     environment: 'beta',
     platform: 'ios',
     bundleVersion: '1.2.3',
-    appVersion: () => '1.1.4',
+    release: () => ({ app_version: '1.1.4', app_build: 1010400 }),
     posthog: { projectToken: 'phc_ExampleQaFixture99', region: 'us' },
     sentryDsn: dsn,
     loadSentry,
@@ -46,6 +46,24 @@ describe('native telemetry QA', () => {
     expect(loadSentry).not.toHaveBeenCalled();
   });
 
+  it('leaves the native version and build out until the shell reports them', async () => {
+    let reported: { app_version?: string; app_build?: number } | undefined = undefined;
+    const { qa, posthogCalls } = setup({ release: () => reported });
+    expect(await qa!.set('analytics', true)).toBe(true);
+    qa!.analytics.track(result);
+    await settle();
+    const first = JSON.parse(String(posthogCalls()[0]![1]!.body)).properties;
+    expect(first).not.toHaveProperty('app_version');
+    expect(first).not.toHaveProperty('app_build');
+
+    reported = { app_version: '1.2.0', app_build: 1020001 };
+    expect(await qa!.set('analytics', false)).toBe(false);
+    expect(await qa!.set('analytics', true)).toBe(true); // a new session reads the context again
+    qa!.analytics.track(result);
+    await settle();
+    expect(JSON.parse(String(posthogCalls().at(-1)![1]!.body)).properties).toMatchObject({ app_version: '1.2.0', app_build: 1020001 });
+  });
+
   it('sends only sanitized search events with the native platform, and stops on withdrawal', async () => {
     const { qa, posthogCalls } = setup();
     expect(await qa!.set('analytics', true)).toBe(true);
@@ -56,7 +74,8 @@ describe('native telemetry QA', () => {
     const body = JSON.parse(String(posthogCalls()[0]![1]!.body));
     expect(body).toMatchObject({
       event: 'search_results_shown',
-      properties: { environment: 'beta', platform: 'ios', bundle_version: '1.2.3', app_version: '1.1.4', mode: 'text' },
+      // An OTA install: the 1.2.3 web bundle runs on the 1.1.4 (1010400) store binary
+      properties: { environment: 'beta', platform: 'ios', bundle_version: '1.2.3', app_version: '1.1.4', app_build: 1010400, mode: 'text' },
     });
     expect(JSON.stringify(body)).not.toContain('do not transmit');
 
