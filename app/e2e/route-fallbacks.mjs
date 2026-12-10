@@ -70,6 +70,9 @@ try {
       }),
     );
     // Boot still moves the map to its launch camera while the route waits for the index; take the camera once that has settled.
+    // The map comes up after the sheet shows its loading state, and only then takes its launch camera: wait for it, or the loop below
+    // can settle on the camera from before it and the drag then sees the launch camera arrive.
+    await page.waitForFunction(() => window.__tpbus?.view != null, null, { timeout: 30_000 });
     const navCamera = () => page.evaluate(() => JSON.stringify(window.__tpbus.navigation.current.camera));
     let loadingCamera = await navCamera();
     for (let settled = false; !settled;) {
