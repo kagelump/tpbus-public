@@ -53,8 +53,21 @@ function intercityVisits(idx: StaticIndex, locationIds: readonly Id[], scope?: A
 }
 
 /**
- * The best live row at one stop among the paths serving it: the soonest countdown, else a scheduled time, else a status; a row from a
- * fresh or aging path before one from a stale path, so a stale path never hides a live time.
+ * A Keelung eBus "not departed" row's own scheduled time ("07:05"), while it can still be the next departure. The site keeps showing
+ * a trip's time after it has gone (seen at a first stop more than an hour on, with that trip's bus already counting down at the next
+ * stop), and polling never moves it on, so a time more than PAST_CLOCK_MS gone is no departure: the row reads as "not departed", and
+ * the timetable's next trip stands in. The same grace as core/status's 更新中 for a timetable time.
+ */
+export const PAST_CLOCK_MS = 120_000;
+function liveClockAt(r: IntercityLiveRow, now: number): number | null {
+  if (r.code !== -1) return null;
+  const at = clockTimeNear(r.info, now);
+  return at !== null && at >= now - PAST_CLOCK_MS ? at : null;
+}
+
+/**
+ * The best live row at one stop among the paths serving it: the soonest countdown, else a scheduled time still to come, else a status;
+ * a row from a fresh or aging path before one from a stale path, so a stale path never hides a live time.
  */
 function bestRow(rows: (IntercityLiveRow | undefined)[], now: number): IntercityLiveRow | undefined {
   const usable = (r: IntercityLiveRow) => ['fresh', 'aging'].includes(freshness(r.clock, now));
@@ -63,7 +76,7 @@ function bestRow(rows: (IntercityLiveRow | undefined)[], now: number): Intercity
   const counting = present.filter(r => r.code !== null && r.code >= 0).sort((a, b) => a.code! - b.code!);
   if (counting.length) return counting[0];
   const rank = (r: IntercityLiveRow) =>
-    r.code === -1 ? (/^\d{1,2}:\d{2}$/.test(r.info) ? 0 : 1) : r.code === -4 ? 2 : r.code === -3 ? 3 : 4;
+    r.code === -1 ? (liveClockAt(r, now) !== null ? 0 : 1) : r.code === -4 ? 2 : r.code === -3 ? 3 : 4;
   return present.sort((a, b) => rank(a) - rank(b))[0];
 }
 
@@ -111,7 +124,7 @@ export function intercityArrivals(
           out.push({ ...base, status: 'eta', etaSeconds: row.code, sourceUpdatedAt: row.clock, tier: 'mid' });
           continue;
         }
-        const at = row.code === -1 ? clockTimeNear(row.info, now) : null;
+        const at = liveClockAt(row, now);
         if (at !== null) {
           out.push({ ...base, status: 'eta', etaSeconds: null, tier: 'scheduled', scheduledAt: at, fallback: 'none' });
           continue;
