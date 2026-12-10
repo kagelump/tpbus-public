@@ -89,6 +89,7 @@ class HostIndex {
   /** This session's first index download (kept-tile upkeep reads it, and never asks again). */
   private first: Promise<string> | null = null;
   private failedAt: number | null = null;
+  private probing: Promise<string> | null = null;
   constructor(
     readonly host: TileHost,
     private key: string,
@@ -129,6 +130,20 @@ class HostIndex {
     });
     return live;
   }
+  /** A new index download, never an answer kept from earlier, shared while in flight: whether this host answers now. */
+  probe(): Promise<string> {
+    if (this.probing) return this.probing;
+    const p = (this.probing = this.download());
+    void p
+      .then(
+        t => void (this.current = Promise.resolve(t)),
+        () => {},
+      )
+      .finally(() => {
+        if (this.probing === p) this.probing = null;
+      });
+    return p;
+  }
   template(): Promise<string> {
     if (this.current) return this.current;
     const kept = this.saved(),
@@ -151,7 +166,7 @@ class HostIndex {
   repair(): Promise<string> {
     if (this.repaired) return this.repaired;
     const before = this.template(); // offline: keep what we had
-    this.repaired = (this.live ?? this.download()).catch(() => before); // this launch's own index download is already current
+    this.repaired = this.fresh().catch(() => before); // this launch's own index download is already current; a failed one is asked again
     this.current = this.repaired;
     return this.repaired;
   }
@@ -183,7 +198,8 @@ export function startHost(hosts: TileHost[] = tileHosts(), kv: KV | null = safeS
  * downloads in a row failed; then one index download from the next host decides. If that fails too the device is most likely offline:
  * the client stays and tries no other host for FAILOVER_COOLDOWN_MS. So a dead host costs each tile at most one extra request (to the
  * next host), and an offline device asks no host more than the failed-tile retries (planTileRetry) already do. The move is remembered
- * for FAILOVER_HOLD_MS, so launches meanwhile go straight to the host that works; the next host after the last is the first again.
+ * for FAILOVER_HOLD_MS, so launches meanwhile go straight to the host that works; past the hold, a session on the fallback tries the
+ * primary again (one index download) and moves back if it answers. The next host after the last is the first again.
  */
 export class TileIndex {
   private hosts: HostIndex[];
@@ -191,6 +207,8 @@ export class TileIndex {
   private fails = 0;
   private quietUntil = -Infinity;
   private moving: Promise<string | null> | null = null;
+  /** On a fallback host: when to try the primary again. */
+  private holdUntil = Infinity;
   constructor(
     fetchFn: Fetch = (u, i) => fetch(u, i),
     private kv: KV | null = safeStorage(),
@@ -200,6 +218,7 @@ export class TileIndex {
     // The primary keeps the index key it always had, so an update keeps the index a device saved before it.
     this.hosts = hosts.map((h, i) => new HostIndex(h, i === 0 ? INDEX_KEY : `${INDEX_KEY}:${h.id}`, fetchFn, kv, now));
     this.active = startHost(hosts, kv, now());
+    if (this.active > 0) this.holdUntil = JSON.parse(kv!.getItem(HOST_KEY)!).until;
   }
 
   /** The host tiles come from now. */
@@ -230,13 +249,18 @@ export class TileIndex {
    *  download from the current host, and a failover if it fails. Its failed tiles are not seen here, so this is its only signal. */
   async check(): Promise<void> {
     const from = this.active;
-    await this.hosts[from]!.fresh().catch(async () => {
+    await this.hosts[from]!.probe().catch(async () => {
       if (this.active === from && this.hosts.length > 1 && this.now() >= this.quietUntil) await this.failover();
     });
   }
   /** A tile downloaded from the current host. */
   succeeded(): void {
     this.fails = 0;
+    // On a fallback past its hold: back to the primary if it answers now, else another hold on the fallback.
+    if (this.active > 0 && this.now() >= this.holdUntil && !this.moving) {
+      this.holdUntil = this.now() + FAILOVER_HOLD_MS;
+      void this.moveTo(0);
+    }
   }
   /** A tile failed with template `used` (after its repair). The template to try it once more with if the map has moved to another host
    *  (by this failure, or meanwhile), else null. */
@@ -250,17 +274,22 @@ export class TileIndex {
   private other(t: string | null, used: string) {
     return t !== null && t !== used ? t : null;
   }
-  /** Tries the next host's index; moves there if it answers. One at a time: every failure meanwhile waits for this one. */
+  /** Tries the next host's index; moves there if it answers. */
   private failover(): Promise<string | null> {
+    return this.moving ?? this.moveTo((this.active + 1) % this.hosts.length);
+  }
+  /** Moves to host `next` if a new download of its index answers (an index kept from earlier proves nothing: the device may be offline
+   *  now); otherwise stays, and tries no move for FAILOVER_COOLDOWN_MS. One at a time: every failure meanwhile waits for this one. */
+  private moveTo(next: number): Promise<string | null> {
     if (this.moving) return this.moving;
-    const next = (this.active + 1) % this.hosts.length;
-    const moving = (this.moving = this.hosts[next]!.fresh().then(
+    const moving = (this.moving = this.hosts[next]!.probe().then(
       t => {
         this.active = next;
         this.fails = 0;
+        this.holdUntil = next === 0 ? Infinity : this.now() + FAILOVER_HOLD_MS;
         try {
           if (next === 0) this.kv?.setItem(HOST_KEY, 'null');
-          else this.kv?.setItem(HOST_KEY, JSON.stringify({ id: this.hosts[next]!.host.id, until: this.now() + FAILOVER_HOLD_MS }));
+          else this.kv?.setItem(HOST_KEY, JSON.stringify({ id: this.hosts[next]!.host.id, until: this.holdUntil }));
         } catch {
           /* not kept: the next launch starts on the primary again */
         }
@@ -476,7 +505,7 @@ export function makeTileLoader(
   /** A tile for the map: from the current host, or once from the next host when the index moves there (TileIndex.failed). `release`:
    *  kept-tile upkeep, which asks that template only and never counts towards moving hosts. */
   const download = async (t: TileKey, signal?: AbortSignal, release?: string): Promise<{ data: ArrayBuffer; v: string }> => {
-    if (release) return fetchTile(t, release, signal);
+    if (release) return fetchTile(t, release, signal, false); // upkeep never spends the session's repair (it may belong to another host now)
     const v = await index.template();
     try {
       const d = await fetchTile(t, v, signal);

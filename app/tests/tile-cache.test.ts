@@ -389,7 +389,8 @@ describe('tile host failover', () => {
       if (u === BACKUP.index) return json({ tiles: [B] });
       return bytes(host);
     });
-    const count = (prefix: string) => log.filter(u => u.startsWith(prefix)).length;
+    /** Requests to an index (exact) or under a prefix. */
+    const count = (prefix: string) => log.filter(u => (prefix.endsWith('/planet') ? u === prefix : u.startsWith(prefix))).length;
     return { fetchFn, log, count };
   }
   const setup = (up: { p: boolean; b: boolean }, store = kv(), clock = { t: NOW }) => {
@@ -456,6 +457,80 @@ describe('tile host failover', () => {
     expect(text((await s.load(tile(9))).data)).toBe('p');
     expect(s.index.host().id).toBe('primary');
     expect(startHost([PRIMARY, BACKUP], store, NOW)).toBe(0);
+  });
+
+  it('stays on the fallback when the device goes offline after the move (an index kept from earlier proves nothing)', async () => {
+    const s = setup({ p: true, b: true });
+    await s.index.template();
+    s.up.p = false;
+    for (let i = 0; i < FAILOVER_AFTER; i++) await s.load(tile(i)).catch(() => {});
+    expect(s.index.host().id).toBe('backup');
+    s.up.b = false;
+    const before = s.count('https://p/planet/r1/');
+    for (let i = 0; i < 4 * FAILOVER_AFTER; i++) await expect(s.load(tile(50 + i))).rejects.toThrow();
+    expect(s.index.host().id).toBe('backup');
+    expect(s.count('https://p/planet/r1/')).toBe(before); // no tile is sent to the primary
+    expect(s.count(PRIMARY.index)).toBe(2); // the launch's, and one probe in the cooldown
+    expect(JSON.parse(s.store.m.get(HOST_KEY)!).id).toBe('backup');
+  });
+
+  it('goes back to the primary within a session once the hold is over, if it answers', async () => {
+    const store = kv({ [HOST_KEY]: JSON.stringify({ id: 'backup', until: NOW + 1000 }) });
+    const s = setup({ p: false, b: true }, store);
+    expect(text((await s.load(tile(0))).data)).toBe('b');
+    s.clock.t += 1000;
+    expect(text((await s.load(tile(1))).data)).toBe('b'); // past the hold: the primary is asked, and does not answer
+    await new Promise(r => setTimeout(r, 0));
+    expect(s.index.host().id).toBe('backup');
+    expect(s.count(PRIMARY.index)).toBe(1);
+    await s.load(tile(2));
+    expect(s.count(PRIMARY.index)).toBe(1); // held again before the next try
+    s.up.p = true;
+    s.clock.t += FAILOVER_HOLD_MS;
+    await s.load(tile(3));
+    await new Promise(r => setTimeout(r, 0));
+    expect(s.index.host().id).toBe('primary');
+    expect(text((await s.load(tile(4))).data)).toBe('p');
+  });
+
+  it("keeps kept-tile upkeep from spending the fallback's repair", async () => {
+    const n = net({ p: true, b: true });
+    const index = new TileIndex(n.fetchFn, kv(), () => NOW, [PRIMARY, BACKUP]);
+    const repair = vi.spyOn(index, 'repair');
+    let release!: () => void;
+    const quiet = new Promise<void>(r => (release = r));
+    const tiles = memStore([{ k: '14/13722/7013', v: 'https://p/planet/r0/{z}/{x}/{y}.pbf', at: NOW, data: new ArrayBuffer(1) }]);
+    const load = makeTileLoader(index, tiles, undefined, n.fetchFn, () => NOW, quiet);
+    await load(URL_14); // upkeep waits for quiet with the primary's template
+    n.fetchFn.mockImplementation((u: string) =>
+      u.startsWith('https://p/') ? Promise.reject(new TypeError('down')) : u === BACKUP.index ? json({ tiles: [B] }) : bytes('b'),
+    );
+    for (let i = 0; i < FAILOVER_AFTER; i++) await load(tile(i)).catch(() => {});
+    expect(index.host().id).toBe('backup');
+    repair.mockClear();
+    release();
+    await new Promise(r => setTimeout(r, 0));
+    expect(repair).not.toHaveBeenCalled();
+  });
+
+  it('asks the network again on repair after a launch offline with a stale index', async () => {
+    const store = kv({ [INDEX_KEY]: JSON.stringify({ template: OLD, at: NOW - 2 * INDEX_MAX_AGE_MS }) });
+    const up = { on: false };
+    const fetchFn = vi.fn((u: string) =>
+      !up.on
+        ? Promise.reject(new TypeError('offline'))
+        : u === INDEX_URL
+          ? json({ tiles: [NEW] })
+          : u.includes('/old/')
+            ? bytes('', 404)
+            : bytes('new'),
+    );
+    const clock = { t: NOW };
+    const load = makeTileLoader(new TileIndex(fetchFn, store, () => clock.t), null, undefined, fetchFn, () => clock.t);
+    await expect(load(URL_14)).rejects.toThrow();
+    up.on = true;
+    clock.t += RETRY_FIRST_MS;
+    expect(text((await load(URL_14)).data)).toBe('new');
   });
 
   it('does not count a tile the map cancelled', async () => {
