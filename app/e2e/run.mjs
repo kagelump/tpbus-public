@@ -29,8 +29,7 @@
 // - Flows that read the camera through `view` and check GL JS drawing through `view.gl` (layer ids, sources, feature state, MapLibre's
 //   tiles): zero-state-sheet, stop-reveal, double-tap-hold, stop-data-memory, stop-open-memory (its heaps over raw CDP), ride-reminder,
 //   failed-tile-retry. map-card-chooser reads only `view`; locate-fab and nearby-journey ask `__tpbus.diagnostics.cameraAnimating()`
-//   for AppCamera's own tweens, and
-//   tsdm-signal-heads asks `diagnostics.signalFeatures()` and `diagnostics.actions.dropSignalDirections()` for the signal layer's heads.
+//   for AppCamera's own tweens, and tsdm-signal-heads asks `diagnostics.signalFeatures()` and `diagnostics.actions.dropSignalDirections()` for the signal layer's heads.
 // - GL mechanics flows, GL-specific throughout: they read the GL JS backend's own objects (the MapLibre map, GlScene's stop, side label,
 //   bus and signal layers) through `view.gl` and `__tpbus.diagnostics.gl()` (app/gl-diagnostics.ts): style-rebuild,
 //   empty-overlay-sources (with bus-sources-idle's empty bus sources folded in), launch-grid, camera-settle (the signal and stop layers acting once

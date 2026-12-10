@@ -54,6 +54,12 @@ async function devtools() {
       pending.set(id, m => (m.error ? reject(new Error(`${method}: ${m.error.message}`)) : resolve(m.result)));
       ws.send(JSON.stringify({ id, method, params, sessionId }));
     });
+  const fail = () => {
+    for (const settle of pending.values()) settle({ error: { message: 'DevTools connection closed' } });
+    pending.clear();
+  };
+  ws.addEventListener('close', fail);
+  ws.addEventListener('error', fail);
   ws.addEventListener('message', ev => {
     const m = JSON.parse(ev.data);
     if (m.id && pending.has(m.id)) {
@@ -68,14 +74,16 @@ async function devtools() {
   return { ws, send, targets };
 }
 
+let cdp;
 try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));
   await page.route('http**://**/*', r => (new URL(r.request().url()).origin === url.origin ? r.continue() : r.abort()));
-  const cdp = await devtools();
+  cdp = await devtools();
   const { targetInfos } = await cdp.send('Target.getTargets');
   const pageTarget = targetInfos.find(t => t.type === 'page' && t.url === 'about:blank');
+  assert.ok(pageTarget, 'found the page among the DevTools targets');
   await cdp.send('Target.attachToTarget', { targetId: pageTarget.targetId, flatten: true });
   await page.goto(url.href);
   await page.waitForFunction(
@@ -100,7 +108,7 @@ try {
     const heaps = {};
     for (const [sid, t] of cdp.targets) {
       const r = await cdp.send('Runtime.getHeapUsage', {}, sid).catch(() => null);
-      if (r) heaps[t.type === 'page' ? 'page' : t.url.split('/').pop().split('?')[0] || t.type] = r.usedSize / 1e6;
+      if (r) heaps[`${t.type === 'page' ? 'page' : t.url.split('/').pop().split('?')[0] || t.type}#${sid.slice(0, 6)}`] = r.usedSize / 1e6;
     }
     const { nodes, jsEventListeners } = await cdp.send('Memory.getDOMCounters', {}, pageSession);
     // GL JS only (marked): the style's sources and layers.
@@ -136,7 +144,15 @@ try {
   }
 
   for (let i = 0; i < WARM; i++) await cycle();
-  const base = await measure();
+  // Late boot work on a slow machine could still add nodes or listeners: take the baseline once two readings agree.
+  let base = await measure();
+  for (let i = 0; i < 5; i++) {
+    await page.waitForTimeout(500);
+    const again = await measure();
+    const same = again.nodes === base.nodes && again.jsEventListeners === base.jsEventListeners;
+    base = again;
+    if (same) break;
+  }
   const after = [];
   for (let i = 0; i < CYCLES; i++) {
     await cycle();
@@ -150,7 +166,12 @@ try {
   );
   console.log(`after ${CYCLES} more: ${line(last)}; heap ${grew >= 0 ? '+' : ''}${grew.toFixed(2)} MB`);
 
-  assert.ok(Object.keys(base.heaps).length >= 2, `measured the page and its workers (${Object.keys(base.heaps).join(', ')})`);
+  const measured = Object.keys(base.heaps).join(', ');
+  for (const want of [/^page#/, /^worker[^#]*#/, /^maplibre[^#]*#/])
+    assert.ok(
+      Object.keys(base.heaps).some(k => want.test(k)),
+      `measured the page, the data worker and MapLibre's worker (${measured})`,
+    );
   for (const [i, m] of after.entries()) {
     assert.equal(m.jsEventListeners, base.jsEventListeners, `cycle ${i + 1}: every JS event listener the stop added is removed on close`);
     assert.ok(
@@ -165,7 +186,7 @@ try {
   );
   assert.deepEqual(errors, []);
   console.log(`ok: ${CYCLES} open/close cycles of ${stop.id} (${stop.visits} route visits) release their DOM, listeners and map state`);
-  cdp.ws.close();
 } finally {
+  cdp?.ws.close();
   await browser.close();
 }
