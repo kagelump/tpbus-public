@@ -280,9 +280,10 @@ export class Poller {
       console.error('[tpbus] poller result callback failed', callbackError);
     }
     if (!this.inFlight && this.active && g === this.gen)
-      // the route cadence floor does not apply to a half-arrived result: the missing feed is already on its way
+      // the route cadence floor does not apply to a half-arrived result: the missing feed (a city's, or an intercity direction's first
+      // Keelung eBus download) is already on its way
       this.sched(
-        r.sourcePending
+        r.sourcePending || r.intercityPending
           ? nextDelay(r, previousClocks, this.now(), Math.random(), this.city)
           : Math.max(this.minimumDelayMs, nextDelay(r, previousClocks, this.now(), Math.random(), this.city)),
       );
