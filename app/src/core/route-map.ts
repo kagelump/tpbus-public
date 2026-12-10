@@ -7,6 +7,7 @@ import { fitStopCamera } from './fit';
 import { distM } from './geo';
 import { occurrenceAfterContext } from './route-sync';
 import { decodePattern, hashIds, routeShapeToken, type EncodedPattern } from './geometry/roadshapes';
+import { isIntercityId } from './intercity';
 
 export const ROUTE_DIRECTION_COLOURS: readonly [string, string] = ['#146d50', '#2f5f9e'];
 export const ROUTE_SELECTION_COLOUR = '#c7703a';
@@ -17,6 +18,11 @@ export const ROUTE_LONG_EXTENT_M = 25_000;
 export const ROUTE_LONG_PREFIX_STOPS = 12;
 export const ROUTE_FIT_MAX_ZOOM = 16.5;
 export const ROUTE_FIT_MIN_ZOOM = 11;
+/** An intercity coach can cross the island (Taipei–Kaohsiung is about 300 km): its whole route may frame down to this zoom. */
+export const INTERCITY_FIT_MIN_ZOOM = 6.5;
+/** The lowest zoom a frame of these stops may take: an intercity route's (its stop ids are `kl:`) is lower than a city route's. */
+export const routeFitMinZoom = (stops: readonly Pick<RouteMapStop, 'stopId'>[]): number =>
+  stops.some(s => isIntercityId(s.stopId)) ? INTERCITY_FIT_MIN_ZOOM : ROUTE_FIT_MIN_ZOOM;
 export const ROUTE_FIT_DURATION_MS = 450;
 export const ROUTE_SELECTED_ZOOM_FLOOR = 15.5;
 export const ROUTE_SELECTED_VISIBLE_MARGIN_PX = 48;
@@ -514,7 +520,7 @@ export function fitRouteCamera(
       {
         pitch: 0,
         bearing: 0,
-        minZoom: options.minZoom ?? ROUTE_FIT_MIN_ZOOM,
+        minZoom: options.minZoom ?? routeFitMinZoom(stops),
         maxZoom: options.maxZoom ?? ROUTE_FIT_MAX_ZOOM,
         fill: 1,
         marginX: p.left,

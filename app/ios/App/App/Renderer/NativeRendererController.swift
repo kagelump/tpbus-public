@@ -167,7 +167,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
    * The app's road shapes, read from the same files the page loads (`public/geo/route-shapes*.json` in the app bundle). The plugin reports
    * `routeShapes` when they are there, so route lines can arrive as shape references (contract §17). Nil until loaded off the main thread.
    */
-  static let routeShapeBases = ["route-shapes", "route-shapes-ntpc"].compactMap { Bundle.main.url(forResource: $0, withExtension: "json", subdirectory: "public/geo") }
+  static let routeShapeBases = ["route-shapes", "route-shapes-ntpc", "route-shapes-kl"].compactMap { Bundle.main.url(forResource: $0, withExtension: "json", subdirectory: "public/geo") }
   static let routeShapeOverlays = ["route-shapes-learned", "route-shapes-learned-ntpc"].compactMap { Bundle.main.url(forResource: $0, withExtension: "json", subdirectory: "public/geo") }
   private var routeShapes: RouteShapeStore? {
     didSet { commitPendingShapePaths() }

@@ -76,6 +76,9 @@ export interface RouteVisit {
   name: string;
   /** This occurrence's own GetStop.nameEn. Kept separately from the location name, even when they differ. */
   nameEn?: string;
+  /** Riders may only get off here (an intercity coach's set-down stop, TDX `StopBoarding` -1): the visit stays in its route's sequence,
+   *  but the stop's own list of departures leaves it out (core/intercity.ts `withIntercity`). Absent on city routes. */
+  alightOnly?: true;
 }
 
 /** Marks an index built by the bilingual parser. Missing on indexes cached before issue #9. */

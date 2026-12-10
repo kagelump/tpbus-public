@@ -48,10 +48,10 @@ exports[`route sheet UI state > keeps a stable snapshot for one deterministic ro
       
       
       <p class="rd-note info-approx">有道路資料時，路線沿道路繪製；缺少資料的路段以站點連線表示。</p>
-      <p class="rd-note info-scope">站序依目前臺北市、新北市公車資料來源呈現；來源站序可能不完整，部分跨縣市服務也可能未收錄。</p>
+      <p class="rd-note info-scope">站序依目前臺北市、新北市公車及公路客運資料來源呈現；來源站序可能不完整，部分跨縣市服務也可能未收錄。</p>
     </div>
   </details></div></div>
-  <p class="rd-truth"><span class="rd-note approx scope compact-scope rd-truth-combined">部分路段為示意；站序／跨市可能不完整。</span><span class="rd-note approx rd-truth-approx">路線依道路繪製，部分路段為近似示意。</span><span class="rd-note scope rd-truth-scope">站序依目前臺北市、新北市公車資料來源呈現；來源站序可能不完整，部分跨縣市服務也可能未收錄。</span></p>
+  <p class="rd-truth"><span class="rd-note approx scope compact-scope rd-truth-combined">部分路段為示意；站序／跨市可能不完整。</span><span class="rd-note approx rd-truth-approx">路線依道路繪製，部分路段為近似示意。</span><span class="rd-note scope rd-truth-scope">站序依目前臺北市、新北市公車及公路客運資料來源呈現；來源站序可能不完整，部分跨縣市服務也可能未收錄。</span></p>
   <div class="rd-detents sr-only" role="group" aria-label="調整路線面板高度">
   <button type="button" class="rd-detent" data-detent-target="full" data-focus-key="rd:detent:full">展開路線面板至全螢幕</button>
   <button type="button" class="rd-detent" data-detent-target="half" data-focus-key="rd:detent:half">將路線面板設為半高</button>
