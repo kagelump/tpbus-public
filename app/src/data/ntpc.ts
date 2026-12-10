@@ -202,8 +202,8 @@ export function headingVerdict(nv: Legs[] | undefined, tv: Legs[] | undefined): 
   if (agree === nv.length || (agree * 2 > nv.length && !opposed)) return 'agree';
   return 'unclear';
 }
-/** The number of a namespaced location id (`tpe:L18071` -> `18071`). */
-const locNumber = (id: string): string => id.slice(id.indexOf(':') + 1);
+/** The published location number of a namespaced id (`tpe:L18071` -> `18071`); null for a synthetic one (`LS<stop id>`), which is no shared identity. */
+const locNumber = (id: string): string | null => /:L(\d+)$/.exec(id)?.[1] ?? null;
 /**
  * The two feeds both publish some boarding sides (a Taipei stop served by New Taipei routes). Listed twice they would show as two
  * tabs for one kerb. A New Taipei location within 20 m of a Taipei one is the same kerb when:
@@ -236,7 +236,7 @@ export function foldDuplicateLocations(a: StaticIndex, b: StaticIndex): number {
       for (let j = -1; j <= 1; j++)
         for (const id of grid.get(`${cy + i}:${cx + j}`) ?? []) {
           const t = a.locations[id]!,
-            sameNo = locNumber(id) === locNumber(loc.id),
+            sameNo = locNumber(id) !== null && locNumber(id) === locNumber(loc.id),
             sameName = t.name === loc.name;
           if (!sameNo && !sameName) continue;
           const d = distM(loc.lat, loc.lon, t.lat, t.lon);

@@ -279,6 +279,7 @@ describe('favourites follow folded location ids', () => {
     expect(remapFavorites(d, { 'ntpc:L7': 'tpe:L9' }, () => true)).toBe(d);
     expect(remapFavorites(d, undefined, () => false)).toBe(d);
     expect(remapFavorites(d, { 'ntpc:L8': 'tpe:L9' }, () => false)).toBe(d);
+    expect(remapFavorites(d, { 'ntpc:L7': 'tpe:L9' }, listedExcept('ntpc:L7', 'tpe:L9'))).toBe(d); // the target is not listed either
   });
   it('persists the move once, through the store', () => {
     const storage = memory();

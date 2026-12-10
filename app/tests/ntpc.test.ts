@@ -519,12 +519,10 @@ describe('folding by place number and travel heading (#306, #287)', () => {
   const west = { id: 'tpe:L1', name: '西站', k: 0 },
     east = { id: 'tpe:L3', name: '東站', k: 2 };
   /** Taipei: one eastbound route through `mid` (stop 1). */
-  const tpe = (mid: Partial<Loc> = {}) =>
-    index(
-      'tpe',
-      [west, { id: 'tpe:L18071', name: '滬尾藝文園區', k: 1, bearing: 'E', ...mid }, east],
-      [['tpe:L1', 'tpe:L18071', 'tpe:L3']],
-    );
+  const tpe = (mid: Partial<Loc> = {}) => {
+    const m = { id: 'tpe:L18071', name: '滬尾藝文園區', k: 1, bearing: 'E', ...mid };
+    return index('tpe', [west, m, east], [['tpe:L1', m.id, 'tpe:L3']]);
+  };
   const nw = { id: 'ntpc:L1', name: '西站', k: 0 },
     ne = { id: 'ntpc:L3', name: '東站', k: 2 };
   /** New Taipei: one route through `mid`, eastbound or westbound. */
@@ -553,6 +551,8 @@ describe('folding by place number and travel heading (#306, #287)', () => {
   it('does not fold an equal number that is farther than 20 m away, or a different number with a different name', () => {
     expect(folded(tpe(), ntpc({ name: '淡水藝文中心', dLat: 0.0004 }))).toBe(false); // ~44 m
     expect(folded(tpe(), ntpc({ id: 'ntpc:L5', name: '淡水藝文中心' }), 'ntpc:L5')).toBe(false);
+    // Synthetic ids (from a stop id, `LS<n>`) are no shared identity, even when equal.
+    expect(folded(tpe({ id: 'tpe:LS7', name: '甲' }), ntpc({ id: 'ntpc:LS7', name: '乙' }), 'ntpc:LS7')).toBe(false);
   });
   it('never folds onto the opposite kerb, even with the same name, number and declared side', () => {
     expect(folded(tpe(), ntpc({}, false))).toBe(false);

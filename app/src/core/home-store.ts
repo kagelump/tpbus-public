@@ -157,13 +157,14 @@ export function removeFavoriteStop(data: HomeStoreData, id: Id): HomeStoreData {
  * Favourites saved under a location id the index no longer lists, moved to the id it was folded into (`StaticIndex.locationAliases`:
  * a New Taipei boarding side that is now shown as the Taipei one of the same kerb). The saved place in the order, its time and its
  * pinned/hidden choices are kept; when the target is saved too, the two merge into the target's entry. An id the index still lists is
- * never moved. Returns `data` itself when nothing changes.
+ * never moved, nor moved to an id the index does not list. A move is not undone if a later index splits the sides again: the favourite
+ * stays on the Taipei side, which still exists. Returns `data` itself when nothing changes.
  */
 export function remapFavorites(data: HomeStoreData, aliases: Record<Id, Id> | undefined, listed: (id: Id) => boolean): HomeStoreData {
   if (!aliases) return data;
   const to = (id: Id): Id | null => {
     const t = Object.hasOwn(aliases, id) ? safeId(aliases[id]) : null;
-    return t && t !== id && !listed(id) ? t : null;
+    return t && t !== id && !listed(id) && listed(t) ? t : null;
   };
   if (!data.order.some(id => to(id))) return data;
   const stops: Record<Id, HomeSavedStop> = {},
