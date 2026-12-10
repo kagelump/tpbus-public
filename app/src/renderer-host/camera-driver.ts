@@ -81,6 +81,11 @@ export class CameraDriver {
 
   constructor(private d: CameraDriverDeps) {}
 
+  /** A gesture or an animated command is moving the camera (read by responsiveness telemetry). */
+  get moving(): boolean {
+    return this.gestureActive || this.animating !== null;
+  }
+
   camera(): Camera {
     return toCamera(this.d.presenter()?.currentCamera ?? FALLBACK_AXES);
   }

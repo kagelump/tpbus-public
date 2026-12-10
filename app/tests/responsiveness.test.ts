@@ -77,7 +77,7 @@ describe('stall watch', () => {
     c.run(TICK_MS + 700);
     for (let i = 0; i <= STARTUP_MS / TICK_MS; i++) c.run(TICK_MS); // into the running phase, without stalls
     c.run(TICK_MS + 1500);
-    expect(c.tracked).toEqual([
+    expect(c.tracked).toMatchObject([
       { name: 'ui_stall', properties: { duration: '500ms_1s', phase: 'startup' } },
       { name: 'ui_stall', properties: { duration: '1s_plus', phase: 'running' } },
     ]);
@@ -166,14 +166,14 @@ describe('search tap watch', () => {
   it('reports a tap the page handled late', () => {
     const s = setup();
     s.tap(2000, 2400);
-    expect(s.tracked).toEqual([{ name: 'search_tap_unresponsive', properties: { symptom: 'late', phase: 'startup' } }]);
+    expect(s.tracked).toEqual([{ name: 'search_tap_unresponsive', properties: { symptom: 'late', phase: 'startup', work: 'none' } }]);
     expect(cleanEvent(s.tracked[0]!)).not.toBeNull();
   });
 
   it('reports a tap that did not open search', () => {
     const s = setup(false);
     s.tap(STARTUP_MS + 1, STARTUP_MS + 20);
-    expect(s.tracked).toEqual([{ name: 'search_tap_unresponsive', properties: { symptom: 'no_focus', phase: 'running' } }]);
+    expect(s.tracked).toEqual([{ name: 'search_tap_unresponsive', properties: { symptom: 'no_focus', phase: 'running', work: 'none' } }]);
   });
 
   it('does not trust a timestamp on another clock', () => {
@@ -204,7 +204,18 @@ describe('search tap watch', () => {
 it('the analytics port tracks the new events', () => {
   const track = vi.fn();
   watchSearchTaps({ analytics: { track }, input: document.createElement('input'), now: () => 0, setTimeout: () => 0, engaged: () => true });
-  expect(cleanEvent({ name: 'ui_stall', properties: { duration: '1s_plus', phase: 'running' } })).not.toBeNull();
-  expect(cleanEvent({ name: 'search_tap_unresponsive', properties: { symptom: 'no_focus', phase: 'startup' } })).not.toBeNull();
+  const stall = {
+    duration: '1s_plus',
+    phase: 'running',
+    work: 'none',
+    screen: 'map',
+    riding: 'no',
+    camera_moving: 'no',
+    catalog: 'ready',
+  } as const;
+  expect(cleanEvent({ name: 'ui_stall', properties: stall })).not.toBeNull();
+  expect(
+    cleanEvent({ name: 'search_tap_unresponsive', properties: { symptom: 'no_focus', phase: 'startup', work: 'none' } }),
+  ).not.toBeNull();
   expect(track).not.toHaveBeenCalled();
 });

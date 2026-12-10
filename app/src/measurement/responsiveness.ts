@@ -2,6 +2,7 @@
 // late or not at all. Native hang reporting (Sentry, 2 s or more on the native main thread) cannot see either: the page runs in the
 // WebView's own process. Both send bucketed timings and the app's phase only, through the ordinary analytics port and its switch.
 import type { Analytics } from '../analytics';
+import { workDuring, type WorkKind } from './work';
 
 /** The first seconds after the page loaded, when the map, the catalog and the native renderer start up. */
 export const STARTUP_MS = 10_000;
@@ -26,7 +27,30 @@ export interface StallWatchDeps {
   visible: () => boolean;
   /** Subscribes to visibility changes; returns the unsubscribe. */
   onVisibilityChange: (fn: () => void) => () => void;
+  /** What the app was showing and doing when a stall was found: synchronous reads only. */
+  context?: () => Partial<StallContext>;
 }
+
+/** Cheap app state carried by `ui_stall`, all fixed values. */
+export interface StallContext {
+  screen: 'map' | 'search' | 'stop' | 'route' | 'unknown';
+  riding: 'yes' | 'no' | 'unknown';
+  camera_moving: 'yes' | 'no' | 'unknown';
+  catalog: 'loading' | 'ready' | 'failed' | 'unknown';
+}
+
+const UNKNOWN_CONTEXT: StallContext = { screen: 'unknown', riding: 'unknown', camera_moving: 'unknown', catalog: 'unknown' };
+
+function readContext(read: StallWatchDeps['context']): StallContext {
+  try {
+    return { ...UNKNOWN_CONTEXT, ...read?.() };
+  } catch {
+    return UNKNOWN_CONTEXT;
+  }
+}
+
+/** The heavy work (measurement/work.ts) that overlapped the window the most. */
+const workIn = (from: number, to: number): WorkKind | 'none' => workDuring(from, to) ?? 'none';
 
 /** A gap this long is a suspended page (an iOS WebView can be frozen while still `visible`), not a stall. */
 export const SUSPENDED_MS = 10_000;
@@ -63,7 +87,13 @@ export function watchStalls(d: StallWatchDeps) {
     if (previous === undefined || sent >= MAX_STALLS) return;
     const late = now - previous - TICK_MS;
     if (late < STALL_MS || late >= SUSPENDED_MS) return;
-    if (send(d.analytics, { name: 'ui_stall', properties: { duration: stallBucket(late), phase: phaseAt(previous) } })) sent++;
+    const properties = {
+      duration: stallBucket(late),
+      phase: phaseAt(previous),
+      work: workIn(previous, now),
+      ...readContext(d.context),
+    } as const;
+    if (send(d.analytics, { name: 'ui_stall', properties })) sent++;
   };
   const start = () => {
     if (handle !== undefined || !d.visible()) return;
@@ -102,9 +132,10 @@ export interface SearchTapDeps {
 export function watchSearchTaps(d: SearchTapDeps) {
   let sent = 0;
   let stopped = false;
-  const report = (symptom: 'late' | 'no_focus', at: number) => {
+  const report = (symptom: 'late' | 'no_focus', at: number, until: number) => {
     if (stopped || sent >= MAX_TAPS) return;
-    if (send(d.analytics, { name: 'search_tap_unresponsive', properties: { symptom, phase: phaseAt(at) } })) sent++;
+    const properties = { symptom, phase: phaseAt(at), work: workIn(at, until) } as const;
+    if (send(d.analytics, { name: 'search_tap_unresponsive', properties })) sent++;
   };
   const onUp = (event: PointerEvent) => {
     try {
@@ -112,10 +143,10 @@ export function watchSearchTaps(d: SearchTapDeps) {
       const handled = d.now();
       // event.timeStamp shares performance.now's clock in current WebViews; any other clock (epoch, skew) is not trusted
       const delay = handled - event.timeStamp;
-      if (delay >= TAP_MS && delay < SUSPENDED_MS) return report('late', event.timeStamp);
+      if (delay >= TAP_MS && delay < SUSPENDED_MS) return report('late', event.timeStamp, handled);
       d.setTimeout(() => {
         try {
-          if (!d.engaged()) report('no_focus', handled);
+          if (!d.engaged()) report('no_focus', handled, d.now());
         } catch {
           // telemetry only
         }

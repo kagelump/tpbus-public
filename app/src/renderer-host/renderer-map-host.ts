@@ -863,6 +863,11 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     return this.cam.gestureActive;
   }
 
+  /** Any gesture or animated camera command is in progress. */
+  isCameraBusy(): boolean {
+    return this.cam.moving;
+  }
+
   hasDrawableRoute(): boolean {
     return this.channels.routes(this.scene).length > 0;
   }

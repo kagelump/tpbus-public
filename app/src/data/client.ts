@@ -1,5 +1,6 @@
 import type { StaticIndex, ArrivalsResult, ArrivalScope } from '../core/types';
 import { tlog, perfOn } from '../perf';
+import { work } from '../measurement/work';
 import { asset } from './asset';
 import type { Clock, DataWorkerPort, Scheduler, WorkerHost } from '../ports';
 import { liveClock, liveScheduler } from '../platform/clock';
@@ -166,40 +167,42 @@ export class DataClient {
       console.error('[tpbus] ' + error.message);
       this.rejectPending(error);
     };
-    w.onmessage = e => {
-      if (w !== this.w) return; // a replaced worker's late message
-      const m = e.data;
-      if (m.event === 'log') {
-        console.info(m.line);
-        return;
-      }
-      if (typeof m.sentAt === 'number')
-        tlog(`ipc worker->main ${m.event ?? 'reply'}`, undefined, { delayMs: this.ports.clock.now() - m.sentAt });
-      if (m.event === 'index') {
-        if (this.refreshProblem) {
-          this.refreshProblem = null;
-          this.onRefreshProblem();
+    // Reading e.data deserializes the whole reply on the main thread (an index is large): one span covers it and its handling.
+    w.onmessage = e =>
+      work('worker_message', () => {
+        if (w !== this.w) return; // a replaced worker's late message
+        const m = e.data;
+        if (m.event === 'log') {
+          console.info(m.line);
+          return;
         }
-        if (this.indexHandler && !this.heldIndex) this.indexHandler(m.index, m.source, m.packs);
-        else this.heldIndex = { index: m.index, source: m.source, packs: m.packs }; // not handed over yet (a held one is superseded)
-        return;
-      }
-      if (m.event === 'refresh-failed' || m.event === 'refresh-rejected') {
-        console.warn(`[tpbus] stop data ${m.event}: ${m.reason} (the worker will try again)`); // the app keeps the index it has
-        const kind = m.event === 'refresh-failed' ? 'failed' : 'rejected';
-        if (this.refreshProblem?.kind === kind) return;
-        this.refreshProblem = { kind, at: this.ports.clock.now() };
-        this.onRefreshProblem();
-        return;
-      }
-      if (m.event) return;
-      const p = this.pending.get(m.id);
-      if (!p) return;
-      this.pending.delete(m.id);
-      m.error
-        ? p.rej(Object.assign(new Error(m.error), typeof m.retryAfterMs === 'number' ? { retryAfterMs: m.retryAfterMs } : {}))
-        : p.res(m.ok);
-    };
+        if (typeof m.sentAt === 'number')
+          tlog(`ipc worker->main ${m.event ?? 'reply'}`, undefined, { delayMs: this.ports.clock.now() - m.sentAt });
+        if (m.event === 'index') {
+          if (this.refreshProblem) {
+            this.refreshProblem = null;
+            this.onRefreshProblem();
+          }
+          if (this.indexHandler && !this.heldIndex) this.indexHandler(m.index, m.source, m.packs);
+          else this.heldIndex = { index: m.index, source: m.source, packs: m.packs }; // not handed over yet (a held one is superseded)
+          return;
+        }
+        if (m.event === 'refresh-failed' || m.event === 'refresh-rejected') {
+          console.warn(`[tpbus] stop data ${m.event}: ${m.reason} (the worker will try again)`); // the app keeps the index it has
+          const kind = m.event === 'refresh-failed' ? 'failed' : 'rejected';
+          if (this.refreshProblem?.kind === kind) return;
+          this.refreshProblem = { kind, at: this.ports.clock.now() };
+          this.onRefreshProblem();
+          return;
+        }
+        if (m.event) return;
+        const p = this.pending.get(m.id);
+        if (!p) return;
+        this.pending.delete(m.id);
+        m.error
+          ? p.rej(Object.assign(new Error(m.error), typeof m.retryAfterMs === 'number' ? { retryAfterMs: m.retryAfterMs } : {}))
+          : p.res(m.ok);
+      });
   }
   private rejectPending(error: Error) {
     const waiting = [...this.pending.values()];
