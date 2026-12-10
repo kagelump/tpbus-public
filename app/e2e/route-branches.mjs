@@ -184,18 +184,29 @@ try {
       const { x, y } = view.project(at);
       if (!view.routeFocusVisible() || !document.elementFromPoint(x, y)?.closest('#map')) return false;
       if (view.gl) {
-        // GL JS: the tap target is there. (The renderer contract does not say which marker is a circular route's shared end, so
-        // GlJsRenderer draws the terminal's own marker, not a square.)
+        // GL JS: the tap target is there, and the shared end is drawn as one square (the contract's `isLoop`), not as round markers.
         const hit = view.gl.queryRenderedFeatures([x, y], { layers: ['rt-hit'] });
         if (!hit.some(f => f.properties.loc === location)) return false;
+        const square = view.gl.queryRenderedFeatures([x, y], { layers: ['rt-loop'] });
+        if (!square.some(f => f.properties.loc === location)) return false;
       }
       return { x, y };
     },
     location,
     { timeout: 10000 },
   );
-  if ((await page.evaluate(() => window.__tpbus.view.backend)) === 'gl')
-    console.log("not-run: the loop's square marker (the renderer contract has no circular route's shared end)");
+  if (await page.evaluate(() => !!window.__tpbus.view.gl)) {
+    // GL JS: the round marker layers leave the shared end out (they filter `loop` 0), so its only marker is the square
+    const round = await page.evaluate(
+      ({ x, y, location }) =>
+        window.__tpbus.view.gl
+          .queryRenderedFeatures([x, y], { layers: ['rt-stop', 'rt-context', 'rt-selected'] })
+          .filter(f => f.properties.loc === location).length,
+      { ...(await point.jsonValue()), location },
+    );
+    assert.equal(round, 0, "the loop's shared end has no round marker");
+    console.log("#637 the loop's shared end is drawn as one square on gl");
+  }
   const before = await page.evaluate(() => window.__tpbus.view.camera());
   const { x, y } = await point.jsonValue();
   await page.touchscreen.tap(x, y);

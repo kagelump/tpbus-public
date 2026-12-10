@@ -4,16 +4,18 @@ import { CameraDriver, type CameraPresenter } from '../src/renderer-host/camera-
 import type { CameraAxes, CameraOutcome, Insets } from '../src/renderer-api';
 import type { Camera, SceneFrame } from '../src/core/scene';
 
-function setup() {
+function setup(o: { continuous?: boolean } = {}) {
   const sent: string[] = [];
   let seq = 0;
   let current: CameraAxes = { center: [121.5, 25], zoom: 15, bearingDeg: 0, tilt: 'flat' };
   /** A renderer that reports each command's end inside the send (the bridge answering synchronously). */
   let inside: CameraOutcome | null = null;
   const presenter = {
-    moveCamera: (axes: Partial<CameraAxes>, o: { source: string; durationMs?: number; framingInsets?: Insets }) => {
+    moveCamera: (axes: Partial<CameraAxes>, m: { source: string; durationMs?: number; framingInsets?: Insets; continues?: boolean }) => {
       const id = `m${++seq}`;
-      sent.push(`${id} move z=${axes.zoom} ${o.source} ${o.durationMs ?? '-'}ms top=${o.framingInsets?.top}`);
+      sent.push(
+        `${id} move z=${axes.zoom} ${o.continuous ? `b=${axes.bearingDeg} ` : ''}${m.source} ${m.durationMs ?? '-'}ms top=${m.framingInsets?.top}${m.continues ? ' continues' : ''}`,
+      );
       if (inside) cam.commandEnded(id, inside);
       return id;
     },
@@ -26,6 +28,7 @@ function setup() {
     get currentCamera() {
       return current;
     },
+    continuousCamera: !!o.continuous,
   } as unknown as CameraPresenter;
   let insets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
   const insetLog: number[] = [];
@@ -126,6 +129,25 @@ describe('CameraDriver', () => {
     tick(250 + 501);
     cam.easeChained('compass', { bearing: 40 }, 300);
     expect(sent).toHaveLength(3);
+  });
+
+  it('a renderer that carries on its camera gets every link at once, as a continuing command; each ends with its own outcome (#637 item 5)', async () => {
+    const { cam, sent } = setup({ continuous: true });
+    const outcomes: string[] = [];
+    const turn = (b: number) => cam.easeChained('h', { bearing: b }, 150, o => outcomes.push(`${b}:${o}`));
+    turn(10);
+    turn(20);
+    turn(30);
+    expect(sent).toEqual([
+      'm1 move z=15 b=10 selection 150ms top=0 continues',
+      'm2 move z=15 b=20 selection 150ms top=0 continues',
+      'm3 move z=15 b=30 selection 150ms top=0 continues',
+    ]);
+    cam.commandEnded('m1', 'superseded');
+    cam.commandEnded('m2', 'superseded');
+    cam.commandEnded('m3');
+    await Promise.resolve();
+    expect(outcomes).toEqual(['10:superseded', '20:superseded', '30:completed']);
   });
 
   it('ends every pending command when the renderer is replaced', () => {

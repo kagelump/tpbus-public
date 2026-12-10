@@ -168,7 +168,7 @@ export interface RenderProfile {
 
 ### Capabilities and optional diagnostics
 
-`RendererCapabilities` reports only properties that affect product/presentation choices — never GL JS method presence, raw projection matrices, or `fovDeg` (the renderer owns projection-dependent fitting locally; see §4). Examples: native close-up 2.5D vehicle support, supported tilt levels, persistent offline storage support, whether the renderer draws the city's stops from its own catalog (`stopCatalog`, §17), whether it holds the app's road shapes (`routeShapes`, §17), and whether it draws the signal heads from its own signal data rather than the scene's (`ownSignalHeads`: GL JS until the signals move to the scene; a signal hit may then name a head the scene does not carry). Mandatory native capabilities cannot be silently disabled by a capability flag; any permanent feature downgrade requires explicit PM sign-off.
+`RendererCapabilities` reports only properties that affect product/presentation choices — never GL JS method presence, raw projection matrices, or `fovDeg` (the renderer owns projection-dependent fitting locally; see §4). Examples: native close-up 2.5D vehicle support, supported tilt levels, persistent offline storage support, whether the renderer draws the city's stops from its own catalog (`stopCatalog`, §17), whether it holds the app's road shapes (`routeShapes`, §17), whether it draws the signal heads from its own signal data rather than the scene's (`ownSignalHeads`: GL JS until the signals move to the scene; a signal hit may then name a head the scene does not carry), and whether it carries on its camera's movement for a continuing camera command (`continuousCamera`: GL JS). Mandatory native capabilities cannot be silently disabled by a capability flag; any permanent feature downgrade requires explicit PM sign-off.
 
 Performance and E2E instrumentation (redraw attribution, presented frame intervals, overlay anchor probes, presented revision, effective clamped rendering preferences, map source writes per source as `transitSourceWrites` and `transitSourceFeatures`) lives on a separate optional `RendererDiagnostics` interface outside the mandatory product `TPBusRenderer` surface so `npm run perf:ios` and `app/e2e` can inspect execution without leaking internal machinery into application code.
 
@@ -214,9 +214,11 @@ export interface CameraCommand {
   target: { kind: 'axes'; axes: Partial<CameraAxes> } | { kind: 'fit'; targets: readonly FitTarget[]; constraints: FitConstraints };
   /** Optional target insets animated atomically with the camera for coordinated sheet transitions. */
   framingInsets?: Insets;
-  transition: { kind: 'instant' } | { kind: 'animate'; durationMs: number };
+  transition: { kind: 'instant' } | { kind: 'animate'; durationMs: number; continues?: boolean };
 }
 ```
+
+`continues` (only to a renderer that reports `continuousCamera`): the command carries on a continuing command still in flight, superseding it without stopping the camera, at a constant speed, so a stream of them (the compass heading, many a second) is one movement (GL JS: MapLibre's `easeId`). A renderer without the capability gets such a stream one ease at a time from the host (`CameraDriver.easeChained`).
 
 ### Precedence rules (approved: bounded automatic zoom with axis-specific ownership)
 

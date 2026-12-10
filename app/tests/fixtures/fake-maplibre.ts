@@ -297,16 +297,24 @@ export function fakeMapLibre(
     camera: () => cam,
     padding: () => padding,
     finish,
+    /** A frame of the running animation: the camera moves part of the way (`at`). */
+    frame(at: Partial<Camera>) {
+      if (!running) return;
+      land(at as Ev);
+      fire('move', running.eventData);
+    },
     fire,
     render: () => fire('render'),
     setSourceLoaded: (v: boolean) => void (sourceLoaded = v),
     /** A gesture by hand: its events carry the input event, the camera lands on `next`; `inertia`: the end waits for `endGesture`. */
     gesture(axes: readonly ('center' | 'zoom' | 'bearing' | 'tilt')[], next: Partial<Camera>, o: { inertia?: boolean } = {}) {
       const e = { originalEvent: { type: 'touchmove' } };
+      // As MapLibre's handler manager: the input stops an animation, and the gesture's first frame lands before its first event fires.
+      if (running) map.stop();
+      land(next as Ev);
       fire('movestart', e);
       const starts = { center: 'dragstart', zoom: 'zoomstart', bearing: 'rotatestart', tilt: 'pitchstart' } as const;
       for (const a of axes) fire(starts[a], e);
-      land(next as Ev);
       fire('move', e);
       if (!o.inertia) fire('moveend', e);
       else running = { target: next as Ev, eventData: e };
