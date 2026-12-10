@@ -35,7 +35,7 @@ Every event carries `bundle_version`, the running web bundle, and, from the nati
 
 Besides the search outcomes, the app sends two responsiveness events: `ui_stall` (the WebView's main thread was blocked for 200 ms or more) and `search_tap_unresponsive` (a tap on the search box that was answered late or did not open search). Both carry only a bucketed duration or symptom, the app's phase and the heavy job that overlapped it; a stall also carries the screen and whether a ride, a camera move or a catalog load was under way, all as fixed values ([catalog](architecture/analytics-and-observability.md#product-catalog-v1)). Native main-thread hangs of 2 s or more go to Sentry.
 
-Before shipping a build set up for PostHog, finish the project settings below and the open items in the [privacy release gate](../../docs/privacy/release-gate.md): the published privacy policy, the App Privacy and Data safety answers, and distribution limited to Taiwan.
+Before shipping a build set up for PostHog, finish the project settings below and the open items in the [privacy release gate](../../docs/privacy/release-gate.md): the published privacy policy and the App Privacy and Data safety answers.
 
 ## Project setup (2026-12-07)
 
