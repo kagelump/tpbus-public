@@ -106,8 +106,9 @@ describe('Taipei near-term history', () => {
   });
 
   // #284: a far-term value repeated for minutes is a bus that is not moving (held at a stop or terminal), not a frozen prediction. On the
-  // real 敦化幹線 capture (2026-11-25 08:00-09:00, every far-term run held 4 min or more: 31), holding the repeated value was closer to the
-  // bus's actual arrival (A2) than counting it down from its first sighting in 31 of 31, median error 251 s vs 566 s. Each poll re-dates it.
+  // real 敦化幹線 capture (2026-11-25 08:00-09:00: 31 far-term runs held 4 min or more, from about 4 dwell episodes of 3 buses), holding the
+  // repeated value was closer to the bus's actual arrival (A2) than counting it down from its first sighting in 31 of 31, median error 251 s
+  // vs 566 s. Each poll re-dates it.
   it('re-dates a repeated far-term value by each feed clock instead of counting it down from its first sighting', () => {
     const h = new TaipeiEtaSnapshots();
     const polls = ['08:00:00', '08:02:00', '08:04:00', '08:06:00'].map(t => feed(t, row(2, 21, '300')));
