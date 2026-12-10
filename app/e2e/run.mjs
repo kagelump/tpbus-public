@@ -27,8 +27,9 @@
 //   (view.routeScene, view.camera), map-colours (view.mapThemes), and with marked `view.gl` drawing checks tsdm-signal-heads
 //   (view.signalsLoaded, view.jumpTo, view.project) and cjk-label-fonts (the glyphs GL JS loaded).
 // - Flows that read the camera through `view` and check GL JS drawing through `view.gl` (layer ids, sources, feature state, MapLibre's
-//   tiles): zero-state-sheet, stop-reveal, double-tap-hold, stop-data-memory, ride-reminder, failed-tile-retry. map-card-chooser reads
-//   only `view`; locate-fab and nearby-journey ask `__tpbus.diagnostics.cameraAnimating()` for AppCamera's own tweens, and
+//   tiles): zero-state-sheet, stop-reveal, double-tap-hold, stop-data-memory, stop-open-memory (its heaps over raw CDP), ride-reminder,
+//   failed-tile-retry. map-card-chooser reads only `view`; locate-fab and nearby-journey ask `__tpbus.diagnostics.cameraAnimating()`
+//   for AppCamera's own tweens, and
 //   tsdm-signal-heads asks `diagnostics.signalFeatures()` and `diagnostics.actions.dropSignalDirections()` for the signal layer's heads.
 // - GL mechanics flows, GL-specific throughout: they read the GL JS backend's own objects (the MapLibre map, GlScene's stop, side label,
 //   bus and signal layers) through `view.gl` and `__tpbus.diagnostics.gl()` (app/gl-diagnostics.ts): style-rebuild,
@@ -73,6 +74,7 @@ const FLOWS = [
   ['stop-reveal', 'e2e/stop-reveal.mjs', '/'], // an off-screen stop reveals the map at the stop
   ['double-tap-hold', 'e2e/double-tap-hold.mjs', '/'], // the second touch of a double tap is kept from iOS's gestures
   ['stop-data-memory', 'e2e/stop-data-memory.mjs', '/'], // lanes from shard files; a refresh releases the old stop data
+  ['stop-open-memory', 'e2e/stop-open-memory.mjs', '/'], // #167: ten stop open/close cycles give back their DOM, listeners, map style and JS heap (page + workers)
   ['ride-off-route', 'e2e/ride-off-route.mjs', '/'], // a followed bus off its route keeps the route (muted) and your stop
   ['smart-follow', 'e2e/smart-follow.mjs', '/'],
   ['low-power-ride', 'e2e/low-power-ride.mjs', '/'], // low-power follow: flat top-down ride, context loss, pinch, lost GPS, normal ride unchanged
