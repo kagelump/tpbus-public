@@ -29,6 +29,15 @@ describe('work spans', () => {
     expect(workDuring(1000, 2000)).toBeUndefined();
   });
 
+  it('keeps the heavy job when many short ones run after it, and drops spans too short to matter', () => {
+    recordWork(true, () => t);
+    t = 0;
+    work('catalog_build', () => busy(600));
+    for (let i = 0; i < 40; i++) work('native_event', () => busy(1)); // queued behind the stall, run before the timer check
+    expect(workDuring(0, 640)).toBe('catalog_build');
+    expect(workDuring(600, 640)).toBeUndefined();
+  });
+
   it('keeps the span when the work throws, and rethrows', () => {
     recordWork(true, () => t);
     t = 0;

@@ -20,6 +20,11 @@ export const WORK_KINDS = [
 export type WorkKind = (typeof WORK_KINDS)[number];
 
 const RING = 32;
+/**
+ * Shorter spans are not kept: per-frame work (native events, renderer transactions) queued behind a stall runs before the timer
+ * check that finds it, and would otherwise push the job that caused it out of the ring.
+ */
+export const MIN_SPAN_MS = 16;
 const spans: { kind: WorkKind; start: number; end: number }[] = [];
 let recording = false;
 let depth = 0;
@@ -41,8 +46,9 @@ export function work<T>(kind: WorkKind, fn: () => T): T {
     return fn();
   } finally {
     depth--;
-    if (depth === 0) {
-      spans.push({ kind, start, end: clock() });
+    const end = clock();
+    if (depth === 0 && end - start >= MIN_SPAN_MS) {
+      spans.push({ kind, start, end });
       if (spans.length > RING) spans.shift();
     }
   }
@@ -67,7 +73,10 @@ export function instrumentMethod(proto: object, method: string, kind: WorkKind):
   const target = proto as Record<string, unknown>;
   const original = target[method];
   if (typeof original !== 'function') return;
+  const call = original as (...a: unknown[]) => unknown;
   target[method] = function (this: unknown, ...args: unknown[]) {
-    return work(kind, () => (original as (...a: unknown[]) => unknown).apply(this, args));
+    // While recording is off (most of the time for many people), a plain call with no extra closure on these hot paths.
+    if (!recording) return call.apply(this, args);
+    return work(kind, () => call.apply(this, args));
   };
 }

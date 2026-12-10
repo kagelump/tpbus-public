@@ -2573,7 +2573,7 @@ export function bootstrap(env: AppEnv): void {
             return {
               screen: router.mounted,
               riding: follow.riding || stage === 'onboard' || stage === 'approaching' ? 'yes' : 'no',
-              camera_moving: ctl.isCameraMoving() || adapter.isRouteGestureActive() ? 'yes' : 'no',
+              camera_moving: ctl.isCameraMoving() || adapter.isCameraBusy() ? 'yes' : 'no',
               catalog: staticCatalog.state.get().status,
             };
           },
