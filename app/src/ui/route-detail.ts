@@ -4,7 +4,7 @@ import type { RouteArrival, RouteArrivals } from '../core/route-arrivals';
 import type { ArrivalStatus, Direction, EtaTier } from '../core/types';
 import { etaLabel, etaUnconfirmed, freshness, remainingSeconds, tierOf, tierSuffix, unconfirmedEtaText } from '../core/status';
 import { tierMark } from './icons';
-import type { DeviceClockEstimate } from '../core/device-clock';
+import { deviceClockAhead, type DeviceClockEstimate } from '../core/device-clock';
 import { deviceClockAheadText } from '../core/source';
 import {
   ROUTE_SOURCE_NOTE_LABEL,
@@ -220,7 +220,9 @@ const arrivalNotice = (arrivals: RouteSheetArrivals, now: number, lang: Lang, cl
     if (f === 'unknown' && freshness(source, now) === 'stale') clockFast = true;
     else if (f === 'unknown')
       return tr(lang, '到站時間暫無法確認（更新時間未知）', 'Arrival times unavailable (source update time unknown)');
-    if (f === 'stale' && source !== null) minutes = Math.max(minutes, Math.floor((now - source) / 60_000));
+    // The age by the youngest the evidence allows: a measured fast clock is not counted as minutes the data went without updating.
+    const fastBy = deviceClockAhead(clock) ? clock.offsetMs - clock.errorMs : 0;
+    if (f === 'stale' && source !== null) minutes = Math.max(minutes, Math.floor((now - fastBy - source) / 60_000));
   }
   if (minutes) return tr(lang, `到站時間已 ${minutes} 分鐘未更新`, `Arrival times haven’t updated in ${minutes} min`);
   const fast = clockFast ? deviceClockAheadText(clock, lang) : null;

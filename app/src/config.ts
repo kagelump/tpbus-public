@@ -17,11 +17,12 @@ export const SITE_ORIGIN = 'https://tpbus.hinoka.org';
 /**
  * The trusted clock the device clock is checked against when a feed reads stale (#263, data/trusted-time.ts): the New Taipei proxy's
  * `GET /ntpc/time` (`{"now": ms}`, CORS-open, never cached). The dev server answers the same path itself (vite.config.ts), so dev builds
- * ask their own origin; a native-e2e replay build asks its replay server.
+ * ask their own origin, as do the test builds that carry `?fixture` (`__FIXTURES__`: `?fixture` asks no other host, and a test build
+ * never spends the production Worker's quota); a native-e2e replay build asks its replay server.
  */
 export const TRUSTED_TIME_URL: string = NATIVE_E2E_REPLAY
   ? `${NATIVE_E2E_REPLAY}/ntpc/time`
-  : import.meta.env.DEV
+  : import.meta.env.DEV || __FIXTURES__
     ? '/ntpc/time'
     : `${SITE_ORIGIN}/ntpc/time`;
 

@@ -4,13 +4,15 @@
 // data reads fresh, asks at most once per SAMPLE_INTERVAL_MS while it reads stale, and keeps no timer of its own.
 //
 // The estimate only ever changes the wording of data that is already hidden (core/status `freshness`): it never makes data read fresher.
-import { estimateDeviceClock, sampleFromResponse, type DeviceClockEstimate, type TimeSample } from '../core/device-clock';
+import { deviceClockAhead, estimateDeviceClock, sampleFromResponse, type DeviceClockEstimate, type TimeSample } from '../core/device-clock';
 import { freshness } from '../core/status';
 import type { ArrivalsResult } from '../core/types';
 
 /** At most one sample per this long (monotonic time). A sample stays usable for CLOCK_SAMPLE_MAX_AGE_MS (15 min), so this keeps one
  *  estimate alive while the data stays stale, and a failure (the proxy down, offline) waits as long before the next try. */
 export const SAMPLE_INTERVAL_MS = 10 * 60_000;
+/** Once a sample shows the device clock is right, the data really is stale (an outage every open app sees at once): wait this long. */
+export const CLOCK_OK_INTERVAL_MS = 30 * 60_000;
 /** A trusted-time request that has not answered by then says too little (core/device-clock CLOCK_SAMPLE_MAX_RTT_MS) and is dropped. */
 export const SAMPLE_TIMEOUT_MS = 10_000;
 /** Samples kept: the estimate intersects them, newest first. */
@@ -22,7 +24,8 @@ export interface TrustedTimeDeps {
   fetchTime(signal: AbortSignal): Promise<{ body: unknown; date: string | null }>;
   /** The device's wall clock (ms): the clock being checked. */
   now(): number;
-  /** A monotonic clock (ms) for the rate limit, so a clock the person changes cannot hold the check back or let it run on. */
+  /** A monotonic clock (ms) for the rate limit, so a clock the person changes cannot hold the check back or let it run on. On iOS
+   *  `performance.now()` stops while the device sleeps, so the wait can run longer in wall time: fewer requests, never more. */
   monotonic(): number;
   /** The estimate changed: repaint what shows freshness. */
   onChange(): void;
@@ -69,7 +72,9 @@ export function createDeviceClockMonitor(d: TrustedTimeDeps): DeviceClockMonitor
   return {
     estimate,
     observe(clocks) {
-      if (inFlight || d.monotonic() - lastTry < SAMPLE_INTERVAL_MS) return;
+      const e = estimate(),
+        wait = e && !deviceClockAhead(e) ? CLOCK_OK_INTERVAL_MS : SAMPLE_INTERVAL_MS;
+      if (inFlight || d.monotonic() - lastTry < wait) return;
       const now = d.now();
       for (const c of clocks)
         if (typeof c === 'number' && freshness(c, now) === 'stale') {

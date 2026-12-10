@@ -753,7 +753,7 @@ describe('route sheet freshness note with a fast device clock (#263)', () => {
   });
   it('arrivals stale even by trusted time stay stale', () => {
     const stuck = { ...fast, sourceUpdatedAt: t0 - 20 * MIN };
-    expect(notice(renderRouteSheetHtml(d(), { direction: 0, deviceClock: clock }, stuck, 'zh-Hant'))).toBe('到站時間已 32 分鐘未更新');
+    expect(notice(renderRouteSheetHtml(d(), { direction: 0, deviceClock: clock }, stuck, 'zh-Hant'))).toBe('到站時間已 20 分鐘未更新'); // by trusted time, not the fast clock's 32
   });
 });
 

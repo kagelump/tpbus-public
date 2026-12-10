@@ -1,5 +1,12 @@
 import { describe, it, expect, vi } from 'vitest';
-import { createDeviceClockMonitor, resultClocks, SAMPLE_INTERVAL_MS, type TrustedTimeDeps } from '../src/data/trusted-time';
+import {
+  CLOCK_OK_INTERVAL_MS,
+  createDeviceClockMonitor,
+  fetchTrustedTime,
+  resultClocks,
+  SAMPLE_INTERVAL_MS,
+  type TrustedTimeDeps,
+} from '../src/data/trusted-time';
 import { STALE_MS } from '../src/core/status';
 import type { Arrival, ArrivalsResult } from '../src/core/types';
 
@@ -38,9 +45,9 @@ describe('device clock monitor (#263)', () => {
     expect(Math.abs(e.offsetMs - 12 * MIN)).toBeLessThanOrEqual(e.errorMs + 1);
   });
 
-  it('asks at most once per interval while the data stays stale, on the monotonic clock', async () => {
-    const { m, fetchTime, advance } = setup(0);
-    const stuck = T - STALE_MS - MIN;
+  it('asks at most once per interval while the clock reads fast and the data stays stale, on the monotonic clock', async () => {
+    const { m, fetchTime, advance } = setup(12 * MIN);
+    const stuck = T - 20_000;
     m.observe([stuck]);
     await flush();
     advance(SAMPLE_INTERVAL_MS - 1);
@@ -70,6 +77,46 @@ describe('device clock monitor (#263)', () => {
     m.observe([T - 20_000]);
     await flush();
     expect(m.estimate()!.errorMs).toBeGreaterThanOrEqual(500);
+  });
+  it('once the clock is shown right (a real outage), waits the longer interval', async () => {
+    const { m, fetchTime, advance } = setup(0);
+    const stuck = T - STALE_MS - MIN;
+    m.observe([stuck]);
+    await flush();
+    advance(SAMPLE_INTERVAL_MS);
+    m.observe([stuck]);
+    expect(fetchTime).toHaveBeenCalledTimes(1);
+    advance(CLOCK_OK_INTERVAL_MS - SAMPLE_INTERVAL_MS);
+    m.observe([stuck]);
+    expect(fetchTime).toHaveBeenCalledTimes(2);
+  });
+
+  it('a sample taken before the person set the clock back no longer counts', async () => {
+    let offset = 12 * MIN;
+    const fetchTime = vi.fn(async () => ({ body: { now: T }, date: null }));
+    const m = createDeviceClockMonitor({ fetchTime, now: () => T + offset, monotonic: () => 0, onChange: () => {} });
+    m.observe([T - 20_000]);
+    await flush();
+    expect(m.estimate()).not.toBeNull();
+    offset = 0; // fixed: the sample's device times are now in the future
+    expect(m.estimate()).toBeNull();
+  });
+});
+
+describe('fetchTrustedTime', () => {
+  it('rejects a non-OK answer and reads a non-JSON body as null with its Date header', async () => {
+    const real = globalThis.fetch;
+    try {
+      globalThis.fetch = vi.fn(async () => new Response('nope', { status: 404 })) as typeof fetch;
+      await expect(fetchTrustedTime('/ntpc/time')(new AbortController().signal)).rejects.toThrow('HTTP 404');
+      globalThis.fetch = vi.fn(async () => new Response('<html>', { headers: { date: 'Thu, 10 Dec 2026 02:00:00 GMT' } })) as typeof fetch;
+      expect(await fetchTrustedTime('/ntpc/time')(new AbortController().signal)).toEqual({
+        body: null,
+        date: 'Thu, 10 Dec 2026 02:00:00 GMT',
+      });
+    } finally {
+      globalThis.fetch = real;
+    }
   });
 });
 
