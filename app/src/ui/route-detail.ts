@@ -342,6 +342,25 @@ const pinnedCard = (dir: RouteDirectionDetail, state: ResolvedState, arrivals: R
   </div>`;
 };
 
+/** One-way adult fare: a single price, a range that depends on how far you ride, or free. */
+export const fareText = (fare: { min: number; max: number }, lang: Lang): string =>
+  fare.max <= 0
+    ? tr(lang, '免費', 'Free')
+    : fare.min === fare.max
+      ? `NT$${fare.max}`
+      : tr(lang, `NT$${fare.min}–${fare.max}（依搭乘距離）`, `NT$${fare.min}–${fare.max} (by distance)`);
+
+/** Optional source facts (phone, fare, TPASS), each shown only when the source gives it; none adds no markup. */
+const tradeRows = (detail: RouteDetail, lang: Lang): string =>
+  [
+    detail.operatorPhone && [tr(lang, '客服電話', 'Phone'), detail.operatorPhone],
+    detail.fare && [tr(lang, '全票票價', 'Adult fare'), fareText(detail.fare, lang)],
+    detail.tpass && ['TPASS', tr(lang, '適用（範圍依各方案）', 'Eligible (coverage depends on the plan)')],
+  ]
+    .filter((row): row is [string, string] => Array.isArray(row))
+    .map(([dt, dd]) => `<div><dt>${esc(dt)}</dt><dd>${esc(dd)}</dd></div>`)
+    .join('');
+
 const routeInfo = (detail: RouteDetail, dir: RouteDirectionDetail, lang: Lang) => {
   const variants =
     detail.variants.length > 0
@@ -351,7 +370,7 @@ const routeInfo = (detail: RouteDetail, dir: RouteDirectionDetail, lang: Lang) =
     <summary data-focus-key="rd:info">${tr(lang, '路線資訊', 'Route info')}</summary>
     <div class="rd-info-body">
       <dl class="rd-service">
-        <div><dt>${tr(lang, '營運業者', 'Operator')}</dt><dd>${esc(detail.operator ?? tr(lang, '未提供', 'Not provided'))}</dd></div>
+        <div><dt>${tr(lang, '營運業者', 'Operator')}</dt><dd>${esc(detail.operator ?? tr(lang, '未提供', 'Not provided'))}</dd></div>${tradeRows(detail, lang)}
         <div><dt>${tr(lang, '服務時間', 'Service hours')}</dt><dd>${esc(windowText(dir, lang))}</dd></div>
         <div><dt>${tr(lang, '班距', 'Headway')}</dt><dd>${esc(dir.service.frequency ?? (dir.service.frequencyVaries ? tr(lang, '各分支不同，未顯示', 'Varies by branch; not shown') : tr(lang, '未提供', 'Not provided')))}</dd></div>
         <div><dt>${tr(lang, '來源代碼', 'Source code')}</dt><dd>${esc(codeOf(detail.routeId))}</dd></div>
