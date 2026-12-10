@@ -5,6 +5,7 @@ import { asset } from './asset';
 import type { Clock, DataWorkerPort, Scheduler, WorkerHost } from '../ports';
 import { liveClock, liveScheduler } from '../platform/clock';
 import type { PackRef } from '../core/packs';
+import type { EnsureRegionsResult } from './data-core';
 type Pending = { res: (v: any) => void; rej: (e: Error) => void };
 /**
  * Longest an arrivals call may wait for the worker: above Taipei's and New Taipei's 20 s transport timeouts plus the
@@ -277,6 +278,13 @@ export class DataClient {
   /** Rejects after ARRIVALS_TIMEOUT_MS. (init has no timeout: the seed is local and the live fallback has its own fetch timeouts.) */
   arrivals(locationIds: string[], scope?: ArrivalScope) {
     return this.call<ArrivalsResult>({ op: 'arrivals', locationIds, scope }, ARRIVALS_TIMEOUT_MS);
+  }
+  /**
+   * Load these scheduled regions (core/sched-regions.ts) in the worker, if not loaded yet. The index with them laid arrives as an `index`
+   * event (`region`) before this resolves. Rejects after ARRIVALS_TIMEOUT_MS.
+   */
+  ensureRegions(ids: string[]) {
+    return this.call<EnsureRegionsResult>({ op: 'ensure-regions', ids }, ARRIVALS_TIMEOUT_MS);
   }
   /** The device came back online: clear the worker's ETA failure backoff so the pollers' retryNow() can download at once. */
   connectionRestored() {

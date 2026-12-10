@@ -1,7 +1,18 @@
 // The Taipei–Keelung intercity layer: the bundle overlay, the timetable at a stop, Keelung eBus rows and their change clock, the merge of
 // live and timetable into rows with a tier, and the labels those rows get.
 import { describe, expect, it } from 'vitest';
-import { intercityBundle, isCityRow, withIntercity, type IntercityBundle, type IntercityTimetable } from '../src/core/intercity';
+import {
+  intercityBundle,
+  isCityRow,
+  isScheduledId,
+  regionBundle,
+  sourceOfId,
+  withIntercity,
+  withScheduled,
+  type IntercityBundle,
+  type IntercityTimetable,
+} from '../src/core/intercity';
+import { aaaBundle, bbbBundle, cityIndex as twoCities, klBundle } from './fixtures/sched-regions';
 import { clockTimeNear, scheduledAt, taipeiClock, taipeiDay } from '../src/core/intercity-schedule';
 import { KlSnapshots, parseKlDirection } from '../src/core/kl-eta';
 import { intercityArrivals, type IntercityLive } from '../src/core/intercity-arrivals';
@@ -256,5 +267,67 @@ describe('labels by tier', () => {
     const r = { provider: 'tpe' as const, simulated: false, arrivals: [], sourceUpdatedAt: now - 10_000, fetchedAt: now };
     expect(nextDelay({ ...r, intercityPending: true }, null, now, 0)).toBe(PENDING_RETRY_MS);
     expect(nextDelay(r, null, now, 0)).toBeGreaterThan(PENDING_RETRY_MS * 5);
+  });
+});
+
+describe('the scheduled layer: ids and region bundles', () => {
+  const cityIndex = twoCities;
+  it('a scheduled id is any source that is not a city feed', () => {
+    expect(isScheduledId('aaa:R1')).toBe(true);
+    expect(isScheduledId('thb:L5')).toBe(true);
+    expect(isScheduledId('kl:R1813')).toBe(true);
+    expect(isScheduledId('tpe:R1')).toBe(false);
+    expect(isScheduledId('ntpc:L1')).toBe(false);
+    expect(isScheduledId('12345')).toBe(false); // no namespace: an old Taipei-only id
+    expect(isCityRow({ routeId: 'aaa:R1' })).toBe(false);
+    expect(isCityRow({ routeId: 'ntpc:R1' })).toBe(true);
+    expect(sourceOfId('kee:L5')).toBe('kee');
+  });
+
+  it('a region file must name the region the manifest lists it as', () => {
+    expect(regionBundle(aaaBundle(), 'aaa')).not.toBeNull();
+    expect(regionBundle(aaaBundle(), 'bbb')).toBeNull();
+    expect(regionBundle(klBundle(), 'aaa')).toBeNull(); // no `region`
+    expect(regionBundle({ ...aaaBundle(), format: 'intercity/0' }, 'aaa')).toBeNull();
+    expect(intercityBundle({ ...aaaBundle(), region: 5 })).toBeNull();
+  });
+
+  it('lays N bundles: routes, sequences, visits, location copies, merged timetables and sources', () => {
+    const base = cityIndex();
+    const before = structuredClone(base);
+    const idx = withScheduled(base, [klBundle(), aaaBundle(), bbbBundle()]);
+    expect(base).toEqual(before); // pure
+    expect(idx.intercity?.regions).toEqual(['kl', 'aaa', 'bbb']);
+    expect(idx.intercity?.builds.bbb?.builtAt).toBe('2026-12-11T00:00:00Z');
+    expect(Object.keys(idx.routes).sort()).toEqual(['aaa:R1', 'bbb:R1', 'kl:R1813', 'thb:R9', 'tpe:R1']);
+    expect(idx.sources).toEqual(['tpe', 'ntpc', 'kl', 'aaa', 'thb', 'bbb']);
+    expect(Object.keys(idx.intercity!.live)).toEqual(['kl:R1813:0']);
+    expect(Object.keys(idx.intercity!.timetable).sort()).toEqual(['aaa:R1:0', 'thb:R9:0']);
+    // The shared kerb aaa:L1: aaa's own route, bbb's route through the copied record, and the coach both carry, listed once.
+    expect(idx.visitsByLocation['aaa:L1']!.map(v => v.routeId)).toEqual(['aaa:R1', 'thb:R9', 'bbb:R1']);
+    expect(idx.visitsByLocation['bbb:L1']!.map(v => v.routeId)).toEqual(['thb:R9', 'bbb:R1']);
+    expect(idx.visitsByLocation['tpe:L1']!.map(v => v.routeId)).toEqual(['tpe:R1', 'kl:R1813']);
+    expect(idx.locations['aaa:L1']).toEqual(aaaBundle().locations['aaa:L1']);
+  });
+
+  it('is idempotent per region and lays a new region over an overlaid index', () => {
+    const one = withScheduled(cityIndex(), [klBundle(), aaaBundle()]);
+    expect(withScheduled(one, [aaaBundle(), klBundle()])).toBe(one);
+    const two = withScheduled(one, [aaaBundle(), bbbBundle()]);
+    expect(two.intercity?.regions).toEqual(['kl', 'aaa', 'bbb']);
+    expect(two.visitsByLocation['aaa:L1']!.filter(v => v.routeId === 'thb:R9')).toHaveLength(1);
+    expect(withScheduled(cityIndex(), [aaaBundle(), aaaBundle()]).visitsByLocation['aaa:L1']).toHaveLength(2);
+  });
+
+  it('laid again from the bare index without a region, that region is gone and the shared coach stays once', () => {
+    const all = withScheduled(cityIndex(), [klBundle(), aaaBundle(), bbbBundle()]);
+    const dropped = withScheduled(cityIndex(), [klBundle(), bbbBundle()]);
+    expect(all.routes['aaa:R1']).toBeDefined();
+    expect(dropped.routes['aaa:R1']).toBeUndefined();
+    expect(dropped.sequences['aaa:R1:0']).toBeUndefined();
+    expect(dropped.visitsByLocation['aaa:L2']).toBeUndefined();
+    expect(dropped.intercity!.timetable['aaa:R1:0']).toBeUndefined();
+    expect(dropped.visitsByLocation['aaa:L1']!.map(v => v.routeId)).toEqual(['bbb:R1', 'thb:R9']);
+    expect(dropped.intercity?.regions).toEqual(['kl', 'bbb']);
   });
 });

@@ -42,6 +42,10 @@ describe('reminderNeeds', () => {
     expect(reminderNeeds(detail, 0, patterns, false)).toEqual({ orders: false });
     expect(reminderNeeds(detail, 0, undefined, true)).toEqual({ orders: false });
   });
+
+  it('never asks for a scheduled-layer road (a region bus or coach is not a city feed)', () => {
+    expect(reminderNeeds({ ...detail, routeId: 'aaa:R1' }, 0, undefined, false)).toEqual({ orders: false });
+  });
 });
 
 describe('planReminder and reminderOutcome', () => {

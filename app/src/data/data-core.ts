@@ -12,7 +12,8 @@ import { StaticPacks, type LoadedPack, type PackPublisher } from '../services/st
 import { TaipeiProvider, FixtureProvider } from './providers';
 import { fixtureFeeds, liveFeeds, type TransitFeeds } from './transit-feeds';
 import { fetchJsonGz } from './gunzip';
-import { intercityBundle, withIntercity, type IntercityBundle } from '../core/intercity';
+import { intercityBundle, regionBundle, withScheduled, type IntercityBundle } from '../core/intercity';
+import { regionManifest, REGIONS_MANIFEST, touchRegions, type SchedRegion } from '../core/sched-regions';
 import { EtaGate } from './eta-gate';
 import { failedSources, isPending } from './eta-sources';
 import {
@@ -41,7 +42,7 @@ export interface InitResult {
 }
 /** What the core tells the page between replies: a refreshed index, or a refresh that failed or was rejected (the page keeps its index). */
 export type DataCoreEvent =
-  | { event: 'index'; index: StaticIndex; source: 'refresh' | 'pack' | 'baseline' | 'intercity'; packs: PackRef[] }
+  | { event: 'index'; index: StaticIndex; source: 'refresh' | 'pack' | 'baseline' | 'intercity' | 'region'; packs: PackRef[] }
   | { event: 'refresh-failed'; reason: string }
   | { event: 'refresh-rejected'; reason: string };
 
@@ -71,12 +72,34 @@ export interface DataCoreDeps {
    * stores). Absent (the default): none. `downloadIntercity` reads `geo/intercity.json.gz`; a build without the file has no intercity routes.
    */
   intercity?: (seedUrl: string) => Promise<IntercityBundle | null>;
+  /**
+   * The scheduled regions' manifest next to the seed (core/sched-regions.ts): none when the build has no manifest. Rejects only when it
+   * could not be read (then it is asked again at the next `ensureRegions`). Absent (the default): no regions.
+   */
+  regionsManifest?: (seedUrl: string) => Promise<SchedRegion[]>;
+  /** One region's bundle, raw (checked here with `regionBundle`). Rejects or gives null when it cannot be read. Absent: no regions. */
+  regionFile?: (seedUrl: string, region: SchedRegion) => Promise<unknown>;
+}
+/** What `ensureRegions` answers: the regions asked for that are loaded now. */
+export interface EnsureRegionsResult {
+  loaded: string[];
 }
 /** The bundled intercity data next to the seed, or null when the build has none (a 404, or the dev server's index.html). */
 export const downloadIntercity = async (seedUrl: string): Promise<IntercityBundle | null> => {
   const url = new URL('geo/intercity.json.gz', seedUrl).href;
   const raw = await fetchJsonGz<unknown>(url).catch(() => fetchJsonGz<unknown>(url.replace(/\.gz$/, '')).catch(() => null));
   return intercityBundle(raw);
+};
+/** The region manifest next to the seed; none for a missing file (a 404, or the dev server's index.html). A network failure rejects. */
+export const downloadRegionsManifest = async (seedUrl: string): Promise<SchedRegion[]> => {
+  const r = await fetch(new URL(REGIONS_MANIFEST, seedUrl));
+  if (!r.ok) return [];
+  return regionManifest(await r.json().catch(() => null));
+};
+/** A region's bundle, gzip or (Android's asset merger inflates *.gz) plain. */
+export const downloadRegionFile = (seedUrl: string, region: SchedRegion): Promise<unknown> => {
+  const url = new URL(region.file, seedUrl).href;
+  return fetchJsonGz<unknown>(url).catch(() => fetchJsonGz<unknown>(url.replace(/\.gz$/, '')));
 };
 const downloadLongFixture = async (seedUrl: string) =>
   (await (await fetch(new URL('fixtures/long-route-index.json', seedUrl))).json()) as StaticIndex;
@@ -131,6 +154,12 @@ export class DataCore {
   }
   private seedUrl: string | null = null;
   private intercity: Promise<IntercityBundle | null> | null = null;
+  /** The loaded region bundles, by region id; `regionOrder` is their order of last `ensureRegions`, oldest first. */
+  private readonly regions = new Map<string, IntercityBundle>();
+  private regionOrder: string[] = [];
+  /** Region downloads in flight: a second call for one shares it. Removed when settled, so a failed one is tried again. */
+  private readonly regionLoads = new Map<string, Promise<IntercityBundle | null>>();
+  private manifest: Promise<SchedRegion[]> | null = null;
   /** Each index posted (init or event): a late intercity overlay goes out only if no newer index did. */
   private posted = 0;
   /** The intercity bundle, read once; a failed read (not a missing file) is tried again at the next index. */
@@ -150,19 +179,89 @@ export class DataCore {
   private async out(index: StaticIndex, packs: PackRef[]): Promise<StaticIndex> {
     const generation = ++this.posted;
     const pending = this.bundle();
-    if (!pending) return index;
+    if (!pending) return this.lay(index, null);
     let timer: Cancel | null = null;
     const waited = await Promise.race([
       pending,
       new Promise<undefined>(resolve => (timer = this.deps.scheduler.after(INTERCITY_WAIT_MS, () => resolve(undefined)))),
     ]);
     (timer as Cancel | null)?.();
-    if (waited !== undefined) return withIntercity(index, waited);
+    if (waited !== undefined) return this.lay(index, waited);
     void pending.then(b => {
       if (b && !this.disposed && generation === this.posted)
-        this.emit({ event: 'index', index: withIntercity(index, b), source: 'intercity', packs });
+        this.emit({ event: 'index', index: this.lay(index, b), source: 'intercity', packs });
     });
-    return index;
+    return this.lay(index, null);
+  }
+  /**
+   * The bare index with the boot bundle and every loaded region laid over it. Always from the bare index (`this.index` is never an
+   * overlaid one), so a region dropped since the last post is gone from this one.
+   */
+  private lay(index: StaticIndex, boot: IntercityBundle | null): StaticIndex {
+    const regions = this.regionOrder.map(id => this.regions.get(id)).filter((b): b is IntercityBundle => !!b);
+    return withScheduled(index, boot ? [boot, ...regions] : regions);
+  }
+
+  /**
+   * Load the named regions (core/sched-regions.ts) not loaded yet, mark all of them as the most recently asked for, drop the least
+   * recently asked beyond MAX_REGIONS (never one named here), and post an `index` event (`region`) when that changed what is laid.
+   * Unknown ids are ignored; a region that fails to load is left out (asked again by a later call). Never rejects.
+   */
+  async ensureRegions(ids: readonly string[]): Promise<EnsureRegionsResult> {
+    const { regionFile } = this.deps;
+    const seedUrl = this.seedUrl;
+    if (!regionFile || !seedUrl || this.disposed) return { loaded: [] };
+    const manifest = await this.regionsManifest(seedUrl);
+    const rows = [...new Set(ids)].map(id => manifest.find(r => r.id === id)).filter((r): r is SchedRegion => !!r);
+    const got = await Promise.all(rows.map(r => this.loadRegion(seedUrl, r)));
+    if (this.disposed) return { loaded: [] };
+    let changed = false;
+    rows.forEach((r, i) => {
+      const b = got[i];
+      if (b && !this.regions.has(r.id)) {
+        this.regions.set(r.id, b);
+        this.regionOrder.push(r.id);
+        changed = true;
+      }
+    });
+    const loaded = rows.filter(r => this.regions.has(r.id)).map(r => r.id);
+    const { order, evicted } = touchRegions(this.regionOrder, loaded);
+    this.regionOrder = order;
+    for (const id of evicted) this.regions.delete(id);
+    if (evicted.length) this.deps.log.line('regions dropped', undefined, { regions: evicted.join(',') });
+    if ((changed || evicted.length) && this.index)
+      await this.emitIndex({ event: 'index', index: this.index, source: 'region', packs: this.packRefs() });
+    return { loaded };
+  }
+  private regionsManifest(seedUrl: string): Promise<SchedRegion[]> {
+    const load = this.deps.regionsManifest;
+    if (!load) return Promise.resolve([]);
+    return (this.manifest ??= load(seedUrl).catch(e => {
+      this.deps.log.line('regions manifest unavailable', undefined, { err: String(e).slice(0, 80) });
+      this.manifest = null;
+      return [];
+    }));
+  }
+  private loadRegion(seedUrl: string, region: SchedRegion): Promise<IntercityBundle | null> {
+    const have = this.regions.get(region.id);
+    if (have) return Promise.resolve(have);
+    const inflight = this.regionLoads.get(region.id);
+    if (inflight) return inflight;
+    const t = this.deps.log.mark();
+    const p = Promise.resolve()
+      .then(() => this.deps.regionFile!(seedUrl, region))
+      .then(raw => {
+        const b = regionBundle(raw, region.id);
+        this.deps.log.line(b ? 'region loaded' : 'region file rejected', t, { region: region.id });
+        return b;
+      })
+      .catch(e => {
+        this.deps.log.line('region load failed', t, { region: region.id, err: String(e).slice(0, 80) });
+        return null;
+      })
+      .finally(() => this.regionLoads.delete(region.id));
+    this.regionLoads.set(region.id, p);
+    return p;
   }
   private async emitIndex(e: Extract<DataCoreEvent, { event: 'index' }>) {
     const index = await this.out(e.index, e.packs);

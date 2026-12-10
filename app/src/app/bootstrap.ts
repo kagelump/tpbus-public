@@ -158,6 +158,9 @@ import type { StaticIndex, Place, Direction, StopLocation, City } from '../core/
 import { GeoBundles } from '../services/geo-bundles';
 import { liveLog } from '../platform/log';
 import { liveGeoFetch } from '../platform/assets';
+import { SchedRegions } from '../services/sched-regions';
+import { isScheduledId } from '../core/intercity';
+import { REGIONS_MANIFEST } from '../core/sched-regions';
 import { liveKv, liveSyncKv } from '../platform/kv';
 import { liveRideServiceDownloads } from '../platform/ride-service-orders';
 import { RideServiceOrders } from '../services/ride-service-orders';
@@ -305,6 +308,18 @@ export function bootstrap(env: AppEnv): void {
       loop: (fetch, onResult, onError, onState, minimumDelayMs, city) =>
         new Poller(fetch, onResult, onError, onState, minimumDelayMs, LIVE_POLLER_PORTS, city),
       routeFloorMs: MIN_DELAY_MS,
+      log: liveLog,
+    }),
+    /**
+     * The scheduled regions (services/sched-regions): the regions in view and those owning a favourite or a deep link are loaded in the
+     * data worker, whose index with them laid comes through the catalog adoption gate like a refresh.
+     */
+    schedRegions = new SchedRegions({
+      manifest: () => liveGeoFetch(`/${REGIONS_MANIFEST}`, { timeoutMs: 20_000 }).then(r => (r.ok ? r.json().catch(() => null) : null)),
+      ensure: ids => data.ensureRegions(ids),
+      laid: () => staticCatalog.current?.index.intercity?.regions ?? [],
+      onCatalog: fn => staticCatalog.state.subscribe(() => fn()),
+      scheduler: liveScheduler,
       log: liveLog,
     }),
     /** The map backend (src/app/platform.ts): native or gl (GlJsRenderer), both behind the renderer host, and why. */
@@ -1638,6 +1653,7 @@ export function bootstrap(env: AppEnv): void {
       home.refresh();
       // with buses off, startBuses never reaches ensurePredictor: hand the predictor the new index now so it stops pinning the old one
       fleet.syncIndex();
+      schedRegions.catalogChanged(); // a restarted worker lost its regions: ask again
     };
     // A refreshed index waits until the router is idle (no stop open, no card motion, no close finishing): ids and places must not change
     // under the sheet. The adoption gate (src/app/catalog-adoption.ts) adopts it then; router.settle() is where the screens say it may be.
@@ -1674,6 +1690,20 @@ export function bootstrap(env: AppEnv): void {
       if (matchMedia('(pointer: coarse)').matches) routeKeyCatalog(); // and the first tap on the search box (the keypad's catalog)
     }, 1500);
     reveal();
+    // The scheduled regions: those owning the favourites and the map's view now (not awaited), and a deep link's, which the link waits
+    // for (bounded) before it is resolved: an id of a region not loaded yet would otherwise open the plain map.
+    if (!fixture) {
+      const favs = homeStore.favorites().filter(isScheduledId);
+      if (favs.length) void schedRegions.ensureForIds(favs);
+      if (adapter.mapReady()) schedRegions.viewChanged(adapter.visibleBounds(), adapter.liveCamera().zoom);
+      const linkId =
+        routeLink && !catIndex().routes[routeLink.routeId]
+          ? routeLink.routeId
+          : stopLink && !placeOf(stopLink.placeId)
+            ? stopLink.placeId
+            : null;
+      if (linkId && isScheduledId(linkId.replace(/^place:/, ''))) await schedRegions.ensureForLink([linkId]);
+    }
     const pending = routeScreen.pendingEntry;
     routeScreen.dismissLoading();
     if (pending && routeScreen.open(pending.routeId, pending.requested, pending.entry)) launch.stop();
@@ -3947,6 +3977,7 @@ export function bootstrap(env: AppEnv): void {
     adapter.onMapEvent('moveend', () => {
       const m = adapter.liveCamera();
       home.mapZoom(m.zoom); // zoomed out to a district: no highlight for the card in view
+      if (dataLoaded) schedRegions.viewChanged(adapter.visibleBounds(), m.zoom); // the scheduled regions in view (debounced)
       if (!userMovedMap) return;
       userMovedMap = false;
       const [lon, lat] = m.center,

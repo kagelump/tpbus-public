@@ -9,7 +9,7 @@
 // The transport is taken by shape: platform/kl-transport (native: CapacitorHttp; the dev server: its proxy), a replayed session, or none
 // (a web build: the timetable only, which the stop says).
 import { intercityArrivals, type IntercityLive, type IntercityLiveRow, type IntercityMode } from '../core/intercity-arrivals';
-import { isIntercityId, patternKey } from '../core/intercity';
+import { isScheduledId, patternKey } from '../core/intercity';
 import { KlSnapshots, parseKlDirection } from '../core/kl-eta';
 import type { ArrivalScope, ArrivalsResult, Id, StaticIndex } from '../core/types';
 import type { Clock, Log } from '../ports';
@@ -55,10 +55,10 @@ export class IntercityService {
     if (!live) return [];
     const keys = new Set<string>();
     if (scope) {
-      if (isIntercityId(scope.routeId)) keys.add(patternKey(scope.routeId, scope.direction));
+      if (isScheduledId(scope.routeId)) keys.add(patternKey(scope.routeId, scope.direction));
     } else
       for (const lid of locationIds)
-        for (const v of index.visitsByLocation[lid] ?? []) if (isIntercityId(v.routeId)) keys.add(patternKey(v.routeId, v.direction));
+        for (const v of index.visitsByLocation[lid] ?? []) if (isScheduledId(v.routeId)) keys.add(patternKey(v.routeId, v.direction));
     return [...new Set([...keys].flatMap(k => (live[k] ?? []).map(p => p.path)))];
   }
 
@@ -142,8 +142,8 @@ export class IntercityService {
     const mode = this.d.mode();
     const paths = mode === 'schedule' ? [] : this.pathsFor(index, locationIds, scope);
     const hasVisits = scope
-      ? isIntercityId(scope.routeId)
-      : locationIds.some(id => (index.visitsByLocation[id] ?? []).some(v => isIntercityId(v.routeId)));
+      ? isScheduledId(scope.routeId)
+      : locationIds.some(id => (index.visitsByLocation[id] ?? []).some(v => isScheduledId(v.routeId)));
     if (!hasVisits) return result;
     // Started, not awaited: each download records itself as it lands (`download` never rejects), for the next poll to use.
     if (paths.length) {

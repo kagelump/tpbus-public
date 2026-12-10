@@ -10,7 +10,7 @@
 //                    device track rides the simulated reminder (src/app/dev-ride-reminder.ts).
 //   ?record          the live feeds, recorded from the first download; the Debug tab's "Save session" downloads the recording.
 // Keelung eBus goes the same way: replayed from the session's `kl` entries, or recorded from the live transport.
-import { downloadIntercity, type DataCoreDeps } from '../data/data-core';
+import { downloadIntercity, downloadRegionFile, downloadRegionsManifest, type DataCoreDeps } from '../data/data-core';
 import { liveKlTransport } from '../platform/kl-transport';
 import type { KlTransport } from '../services/intercity';
 import { InProcessWorker } from '../data/in-process-worker';
@@ -74,6 +74,8 @@ const inPageHost = (feeds: TransitFeeds, seed: DataCoreDeps['seed']): WorkerHost
       feeds,
       seed,
       intercity: downloadIntercity,
+      regionsManifest: downloadRegionsManifest,
+      regionFile: downloadRegionFile,
     }),
 });
 /** No bundled seed: the index is built from the feeds' static download, so it is in the recording, or comes from the session. */

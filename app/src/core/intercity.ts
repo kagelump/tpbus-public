@@ -1,17 +1,35 @@
-// The Highway Bureau's intercity buses (source `kl`): their static data and timetable come as one bundle built by a pipeline
-// (`geo/intercity.json.gz`, not in this repository), which the data core lays over the index it posts (`withIntercity`), and their road
-// shapes as `geo/route-shapes-kl.json`. The Taipei–Keelung families have live times from Keelung eBus, one request per route direction
-// (services/intercity.ts); every other direction has no `live` path and shows its timetable only. The timetable is the labelled fallback
-// (core/intercity-schedule.ts, core/intercity-arrivals.ts). Ids carry the `kl:` namespace and never join city ids by number; a stop
-// shared with Taipei or New Taipei is the city's own location id, so the intercity routes appear at the existing boarding side.
+// The scheduled layer: every bus that is not on a city ETA feed (Taipei, New Taipei). Its static data and timetable come as bundles built
+// by a pipeline (not in this repository), which the data core lays over the index it posts (`withScheduled`): the boot bundle
+// `geo/intercity.json.gz` (the Highway Bureau's Taipei–Keelung coaches, source `kl`, always loaded) and the region bundles listed in
+// `geo/sched/regions.json` (core/sched-regions.ts), loaded on demand, each a county's city buses plus a copy of every Highway Bureau
+// route (`thb:`) that stops there. Road shapes are `geo/route-shapes-<source>.json`. The Taipei–Keelung families have live times from
+// Keelung eBus, one request per route direction (services/intercity.ts); every other direction has no `live` path and shows its
+// timetable only. The timetable is the labelled fallback (core/intercity-schedule.ts, core/intercity-arrivals.ts). Ids carry their
+// source's namespace (`kl:`, `kee:`, `thb:` …) and never join city ids by number; a stop shared with another source is that source's
+// own location id (the bundle carries a copy of its record), so the scheduled routes appear at the existing boarding side.
 import type { Direction, Id, Route, RouteVisit, StaticIndex, StopLocation } from './types';
 
 export const INTERCITY_SOURCE = 'kl';
 export const INTERCITY_FORMAT = 'intercity/1';
-/** An intercity id (route, stop, location). */
-export const isIntercityId = (id: string): boolean => id.startsWith('kl:');
-/** A row from a city ETA feed (Taipei, New Taipei); intercity rows carry their own clock and tier and stay out of the city clocks. */
-export const isCityRow = (a: { routeId: Id }): boolean => !isIntercityId(a.routeId);
+/** The sources with a city ETA feed. Every other source is the scheduled layer. */
+export const CITY_SOURCES: readonly string[] = ['tpe', 'ntpc'];
+/** The source namespace of an id: the text before its first ':' (`kee:R1` → `kee`), or '' when it has none. */
+export const sourceOfId = (id: string): string => {
+  const i = id.indexOf(':');
+  return i > 0 ? id.slice(0, i) : '';
+};
+/** A source with a city ETA feed (`tpe`, `ntpc`). Active Journey, reminders and the ride preflight serve only these. */
+export const isCitySource = (source: string): boolean => CITY_SOURCES.includes(source);
+/**
+ * An id (route, stop, location) of the scheduled layer: its source is not a city feed (`kl:`, `kee:`, `thb:` …). An id with no
+ * namespace is a city id (an old Taipei-only cache).
+ */
+export const isScheduledId = (id: string): boolean => {
+  const source = sourceOfId(id);
+  return source !== '' && !isCitySource(source);
+};
+/** A row from a city ETA feed (Taipei, New Taipei); scheduled rows carry their own clock and tier and stay out of the city clocks. */
+export const isCityRow = (a: { routeId: Id }): boolean => !isScheduledId(a.routeId);
 /** `${routeId}:${direction}`, as StaticIndex.sequences. */
 export const patternKey = (routeId: Id, direction: Direction): string => `${routeId}:${direction}`;
 
@@ -49,65 +67,110 @@ export interface IntercityTimetable {
   /** Taipei dates (`YYYY-MM-DD`) with no service at all. */
   noService: string[];
 }
-/** The pipeline's output. */
+/** The pipeline's output: the boot bundle, or a region bundle (`region` set). */
 export interface IntercityBundle {
   format: typeof INTERCITY_FORMAT;
+  /** The region this bundle is (core/sched-regions.ts); required in a file the region manifest lists, absent in the boot bundle. */
+  region?: string;
   builtAt: string;
   timetableUpdatedAt: string | null;
-  /** Every location the sequences use: new `kl:` ones, and copies of the shared city ones (added only where the index lacks them). */
+  /** Every location the sequences use: its own source's, and copies of other sources' shared ones (added only where the index lacks them). */
   locations: Record<Id, StopLocation>;
   routes: Record<Id, Route>;
   sequences: Record<string, RouteVisit[]>;
   live: Record<string, IntercityLivePath[]>;
   timetable: Record<string, IntercityTimetable>;
 }
-/** What the page needs beyond the index: the live paths and the timetable, by pattern key. */
-export interface IntercityExtras {
+/** When one laid bundle was built. */
+export interface ScheduledBuild {
   builtAt: string;
   timetableUpdatedAt: string | null;
+}
+/** What the page needs beyond the index: the live paths and the timetable of every laid bundle, by pattern key. */
+export interface IntercityExtras {
+  /** The bundles laid over this index, by region (`kl` for the boot bundle), in the order laid. */
+  regions: string[];
+  /** Each laid bundle's build times, by region. */
+  builds: Record<string, ScheduledBuild>;
   live: Record<string, IntercityLivePath[]>;
   timetable: Record<string, IntercityTimetable>;
 }
+/** The region a bundle stands for: its `region`, or `kl` for the boot bundle. */
+export const bundleRegion = (b: Pick<IntercityBundle, 'region'>): string => b.region ?? INTERCITY_SOURCE;
 
 /** A bundle that has the shape this app reads, or null (a missing file, an old or foreign format). */
 export function intercityBundle(raw: unknown): IntercityBundle | null {
   const b = raw as Partial<IntercityBundle> | null;
   if (!b || typeof b !== 'object' || b.format !== INTERCITY_FORMAT) return null;
   for (const k of ['locations', 'routes', 'sequences', 'live', 'timetable'] as const) if (!b[k] || typeof b[k] !== 'object') return null;
+  if (b.region !== undefined && typeof b.region !== 'string') return null;
   return b as IntercityBundle;
 }
 
+/** A region file the manifest lists as `region`: an `intercity/1` bundle that names that region, else null (a mislabelled or old file). */
+export function regionBundle(raw: unknown, region: string): IntercityBundle | null {
+  const b = intercityBundle(raw);
+  return b && b.region === region ? b : null;
+}
+
+/** The boot bundle alone laid over the index (`withScheduled`). */
+export const withIntercity = (index: StaticIndex, bundle: IntercityBundle | null): StaticIndex =>
+  withScheduled(index, bundle ? [bundle] : []);
+
 /**
- * The index with the intercity routes laid over it: their routes and sequences, their visits at each boarding location (a shared kerb is
- * the city's own location, so the intercity rows join that side), the locations the index lacks, and the live paths and timetable. A
- * visit whose location is in neither, or where riders may only get off (`alightOnly`), is left out of its location's list (its sequence
- * keeps it), so a stop never offers a coach nobody can board there. Pure; the input is not changed.
+ * The index with the scheduled bundles laid over it: their routes and sequences, their visits at each boarding location (a shared kerb
+ * is the other source's own location, so the scheduled rows join that side), the locations the index lacks, and the live paths and
+ * timetables. A visit whose location is in neither, or where riders may only get off (`alightOnly`), is left out of its location's list
+ * (its sequence keeps it), so a stop never offers a coach nobody can board there. A route or pattern several bundles carry (a `thb:`
+ * coach in every county it serves) is laid once, from the first bundle that has it, so no visit is listed twice. A bundle whose region
+ * is already laid over `index` is skipped. Laying cannot be undone: the data core lays the bundles it holds over the bare index each
+ * time it posts one, so a dropped region is simply not laid. Pure; the input is not changed.
  */
-export function withIntercity(index: StaticIndex, bundle: IntercityBundle | null): StaticIndex {
-  if (!bundle || index.sources?.includes(INTERCITY_SOURCE)) return index;
+export function withScheduled(index: StaticIndex, bundles: readonly IntercityBundle[]): StaticIndex {
+  const laid = new Set(index.intercity?.regions ?? []);
+  const fresh: IntercityBundle[] = [];
+  for (const b of bundles) {
+    const region = bundleRegion(b);
+    if (laid.has(region)) continue;
+    laid.add(region);
+    fresh.push(b);
+  }
+  if (!fresh.length) return index;
   const locations = { ...index.locations };
-  for (const [id, l] of Object.entries(bundle.locations)) locations[id] ??= l;
   const visitsByLocation = { ...index.visitsByLocation };
   const sequences = { ...index.sequences };
   const routes = { ...index.routes };
-  for (const [key, seq] of Object.entries(bundle.sequences)) {
-    const routeId = seq[0]?.routeId;
-    if (!routeId || !bundle.routes[routeId]) continue;
-    sequences[key] = seq;
-    for (const v of seq) {
-      if (!locations[v.locationId] || v.alightOnly) continue;
-      const at = visitsByLocation[v.locationId];
-      visitsByLocation[v.locationId] = at ? [...at, v] : [v];
-    }
-  }
-  for (const [id, r] of Object.entries(bundle.routes)) routes[id] = r;
-  return {
-    ...index,
-    sources: [...(index.sources ?? ['tpe']), INTERCITY_SOURCE],
-    locations,
-    routes,
-    sequences,
-    visitsByLocation,
-    intercity: { builtAt: bundle.builtAt, timetableUpdatedAt: bundle.timetableUpdatedAt, live: bundle.live, timetable: bundle.timetable },
+  const sources = new Set(index.sources ?? ['tpe']);
+  const prev = index.intercity;
+  const extras: IntercityExtras = {
+    regions: [...(prev?.regions ?? [])],
+    builds: { ...prev?.builds },
+    live: { ...prev?.live },
+    timetable: { ...prev?.timetable },
   };
+  for (const bundle of fresh) {
+    const region = bundleRegion(bundle);
+    for (const [id, l] of Object.entries(bundle.locations)) locations[id] ??= l;
+    for (const [key, seq] of Object.entries(bundle.sequences)) {
+      const routeId = seq[0]?.routeId;
+      if (!routeId || !bundle.routes[routeId] || sequences[key]) continue; // a pattern another bundle already laid
+      sequences[key] = seq;
+      for (const v of seq) {
+        if (!locations[v.locationId] || v.alightOnly) continue;
+        const at = visitsByLocation[v.locationId];
+        visitsByLocation[v.locationId] = at ? [...at, v] : [v];
+      }
+    }
+    for (const [id, r] of Object.entries(bundle.routes)) {
+      routes[id] ??= r;
+      const source = sourceOfId(id);
+      if (source) sources.add(source);
+    }
+    if (!bundle.region) sources.add(INTERCITY_SOURCE);
+    for (const [key, l] of Object.entries(bundle.live)) extras.live[key] ??= l;
+    for (const [key, t] of Object.entries(bundle.timetable)) extras.timetable[key] ??= t;
+    extras.regions.push(region);
+    extras.builds[region] = { builtAt: bundle.builtAt, timetableUpdatedAt: bundle.timetableUpdatedAt };
+  }
+  return { ...index, sources: [...sources], locations, routes, sequences, visitsByLocation, intercity: extras };
 }

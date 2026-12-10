@@ -46,7 +46,7 @@ export interface SearchOptions {
 }
 
 /** Human-readable but stable part of a namespaced id, for telling same-name routes apart. */
-const idCode = (id: string) => id.replace(/^(?:tpe|ntpc):R/, '');
+const idCode = (id: string) => id.replace(/^[a-z]+:R/, '');
 const english = (s: string | undefined | null) => (s ?? '').trim();
 
 export function buildSearchIndex(index: StaticIndex, places: readonly Place[]): SearchIndex {

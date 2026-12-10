@@ -173,6 +173,20 @@ describe('ride service preflight tiers', () => {
     expect((await preflightRideService(route(), 0, fake)).result).toEqual({ reason: 'service-incomplete', detail: 'missing-page-id' });
     expect(fetched).toBe(0);
   });
+
+  it('abstains on a scheduled-layer route (not a city feed) without fetching', async () => {
+    const fake = io({ live: { [parent]: page, [regular]: page, [outbound]: outboundPage } });
+    let fetched = 0;
+    fake.livePaths = async () => {
+      fetched++;
+      return { at: NOW, paths: {} };
+    };
+    expect((await preflightRideService({ ...route(), routeId: 'aaa:R1' }, 0, fake)).result).toEqual({
+      reason: 'service-incomplete',
+      detail: 'missing-page-id',
+    });
+    expect(fetched).toBe(0);
+  });
 });
 
 describe('service page ids and snapshots', () => {
