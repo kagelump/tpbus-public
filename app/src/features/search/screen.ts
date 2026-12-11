@@ -31,6 +31,7 @@ import type { LocationState } from '../../ports/location';
 import type { Router } from '../../shell/router';
 import type { UserFix } from '../../core/user-fix';
 import { SearchController } from './controller';
+import { wantsPlaces, type PlaceRow, type PlaceState } from './places';
 import { RouteKeypad } from './keypad';
 
 /** bootstrap.ts's objects and free functions, under the names the moved bodies use. */
@@ -82,6 +83,15 @@ export interface SearchScreenDeps {
   /** features/stop's screen and sheet, by shape: a stop hit opens its stop on its nearest side. */
   stopScreen: { selectPlace(placeId: string): void };
   stopView: { focusStopSide(): void };
+  /** Place search (app/place-source.ts, by shape): absent, search shows buses only. */
+  places?: {
+    readonly state: PlaceState | 'idle';
+    ensure(): Promise<void>;
+    search(q: string, lang: Lang, from: { lat: number; lon: number } | null): PlaceRow[];
+    refine(q: string): Promise<boolean>;
+  };
+  /** A place row was chosen (search has closed): plan to it, or show it when it is outside the planning area. */
+  choosePlace?(row: PlaceRow): void;
 }
 
 export class SearchScreenController {
@@ -152,6 +162,17 @@ export class SearchScreenController {
       options: () => ({ routesFirst: keypad.mode === 'keys', routeBoost: id => nearbyBoost(keypad.ctx.distM.get(id)) }),
       onClose: () => keypad.collapse(),
       walkMinutes: h => this.walkMinutes(h),
+      places: d.places && {
+        wants: q => wantsPlaces(q, d.routeKeyCatalog()?.prefixSet ?? null),
+        state: () => d.places!.state,
+        ensure: () => void d.places!.ensure(),
+        rows: q => {
+          const f = d.userFix();
+          return d.places!.search(q, d.uiLang(), f ? { lat: f.lat, lon: f.lon } : null);
+        },
+        refine: q => d.places!.refine(q),
+        choose: row => this.choosePlace(row),
+      },
       focusScope: [$('searchbox'), $('routekeys')],
       clearButton: $<HTMLButtonElement>('q-clear'),
       backButton: $<HTMLButtonElement>('q-back'),
@@ -312,6 +333,17 @@ export class SearchScreenController {
       resultsScrollLeft: res.scrollLeft,
       focusKey: d.focusKeyIn(res) ?? 'q',
     };
+  }
+  /** A place row: search closes as for a stop, and the planner opens to it (Ryan, 2026-12-11). */
+  choosePlace(row: PlaceRow) {
+    const { d, qi } = this;
+    this.keypad.collapse();
+    if (d.follow.riding) d.follow.suspend();
+    d.syncCurrentFrame(); // capture query + result scroll before hiding the list
+    this.searchCtl.setOpen(false);
+    qi.blur();
+    d.setText(d.$('searchstatus'), '');
+    d.choosePlace?.(row);
   }
   chooseHit(h: SearchHit) {
     const { d, qi } = this;

@@ -75,6 +75,8 @@ export interface GlMapDriver extends GlSceneDrawing {
     onEnd: (axes: CameraAxis[], cam: CameraAxes) => void;
   }): () => void;
   onTap(cb: (point: { x: number; y: number }, coord: [number, number], hits: HitTarget[]) => void): () => void;
+  /** A long press (optional: a test driver need not have one). */
+  onLongPress?(cb: (point: { x: number; y: number }, coord: [number, number], hits: HitTarget[]) => void): () => void;
   onBasemapUsable(cb: () => void): () => void;
   onFrame(cb: () => void): () => void;
   /** Screen point (logical pt from the map's top-left) of a coordinate under the current camera (MapLibre `project`). */
@@ -232,6 +234,17 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
           });
         },
       }),
+      this.driver.onLongPress?.((point, coord, hits) => {
+        if (!this.scene || this.status.phase !== 'ready') return;
+        this.emit({
+          kind: 'longPress',
+          generation: this.status.generation,
+          contextEpoch: this.scene.contextEpoch,
+          coordinate: coord,
+          point,
+          candidates: sortHitCandidates([...hits, { kind: 'map', coordinate: coord }]),
+        });
+      }) ?? (() => {}),
       this.driver.onTap((_pt, coord, hits) => {
         if (!this.scene || this.status.phase !== 'ready') return;
         const candidates = sortHitCandidates([...hits, { kind: 'map', coordinate: coord }]);

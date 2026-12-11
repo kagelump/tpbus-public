@@ -423,6 +423,37 @@ describe('ScenePresenter over TPBusRenderer', () => {
     await presenter.dispose();
   });
 
+  it('passes a long press on, with the stop under it when there is one, and ignores an old generation', async () => {
+    const r = new FakeRenderer();
+    const presses: unknown[] = [];
+    const presenter = new ScenePresenter({
+      renderer: r,
+      generation: 1,
+      initialCamera: taipeiCamera,
+      initialScene: {
+        ...emptyScene,
+        context: {
+          ...emptyScene.context,
+          stops: [{ placeId: 'p1', locationId: 'l1', coordinate: [121.5171, 25.0478], label: 'Xinyi', role: 'relevant' }],
+        },
+      },
+      callbacks: { onLongPress: (c, pt, stop) => presses.push([c, pt, stop]) },
+    });
+    await presenter.start();
+    const press = (generation: number, candidates: TapEvent['candidates']) =>
+      r['emit']({ kind: 'longPress', generation, contextEpoch: 1, coordinate: [121.5, 25.04], point: { x: 10, y: 20 }, candidates });
+    press(1, [
+      { kind: 'stop', placeId: 'p1', locationId: 'l1', screenDistancePt: 3 },
+      { kind: 'map', coordinate: [121.5, 25.04] },
+    ]);
+    press(1, [{ kind: 'map', coordinate: [121.5, 25.04] }]);
+    press(0, [{ kind: 'map', coordinate: [121.5, 25.04] }]);
+    expect(presses).toEqual([
+      [[121.5, 25.04], { x: 10, y: 20 }, { placeId: 'p1', locationId: 'l1' }],
+      [[121.5, 25.04], { x: 10, y: 20 }, null],
+    ]);
+  });
+
   it('does not let a vehicle nobody acts on swallow a tap on the stop beneath it', async () => {
     const r = new FakeRenderer();
     const stopTaps: string[] = [];

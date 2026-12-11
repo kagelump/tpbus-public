@@ -8,8 +8,8 @@ import { fetchPlaceFile as fetchFile } from './places-fetch';
 export interface PlacesWorkerRequest {
   /** URL prefix of the files. */
   base: string;
-  /** Fetch `<name>.br` and decompress it in the WebView (DecompressionStream 'brotli'). */
-  brotli: boolean;
+  /** true: fetch `<name>.br` and decompress it in the WebView (DecompressionStream 'brotli'); 'gzip': `<name>.gz` (the app's copy). */
+  brotli: boolean | 'gzip';
   /** The address files to read (`<layer>.<region>.addresses.tar`), in order. */
   sources: { layer: AddressLayer; region: string }[];
   /** The POI files to read (`osm.<region>.pois.tar`): ['TPE', 'NWT'] for v1, ['TW'] for all of Taiwan. */
