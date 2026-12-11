@@ -348,9 +348,10 @@ describe('renderer bridge at production scale', () => {
     it('commits the context at most once per stop open, switch or close, and no channel when the same stop opens again', () => {
       const over = STOP_ACTIONS.map(k => native.m[k]!).filter(x => x.contextCommits > 1);
       expect(over.map(x => [x.label, x.contextCommits])).toEqual([]);
-      // Opening the open stop again changes nothing but the context epoch (setRoute(null) advances it): an epoch-only transaction.
+      // Opening the open stop again changes nothing, not even the context epoch: "no route" written again over no route is the same
+      // interaction context (routeContextKey), so nothing is sent (it was an epoch-only transaction, which ended native's camera command).
       const again = native.m['stop open again (no-op)']!;
-      expect([again.messages, again.contextCommits, Object.keys(again.channels)]).toEqual([1, 0, []]);
+      expect([again.messages, again.contextCommits, Object.keys(again.channels)]).toEqual([0, 0, []]);
     });
 
     it('keeps a selection within 5 KiB: a side switch in all, and the selection channels (stops, callouts) of every stop action', () => {

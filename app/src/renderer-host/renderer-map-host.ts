@@ -54,7 +54,7 @@ import { locationNeedsSend } from '../presentation/location-channel';
 import { absorbedByHiddenFocus, routeStopTap } from '../presentation/tap-policy';
 
 export { nativeSignalHeads, parseRealHead } from '../presentation/signal-channel';
-import { pillVisit, type RouteMapRenderInput } from '../presentation/context-channels';
+import { pillVisit, routeContextKey, type RouteMapRenderInput } from '../presentation/context-channels';
 import {
   HIGHLIGHT_PART,
   NO_MARKS,
@@ -254,6 +254,8 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   private framingInsets: Insets;
   /** Whether the ride hides the route overlay's lines (`hideLayers`). */
   private routeLinesHidden = false;
+  /** The route's interaction context as last written (`routeContextKey`): only a change of it advances the context epoch. */
+  private routeContext = '';
   /** The context's highlights as last sent: each part in the order it was last set (scene-channels' `replaceHighlights`). */
   private highlights: SemanticHighlight[] = [];
   private deviceFix: DeviceGpsFix | null = null;
@@ -884,8 +886,12 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     // Another place (or none): `applySceneWrite` clears the previous place's islands and crossings, and they go in this same transaction
     // (contract §19 C5), not when the new place's own arrive. A side switch or a language change keeps the place's sides, and its
     // islands and crossings.
-    if (this.applyWrite({ sides }).crossings !== this.scene.crossings)
-      this.highlights = replaceHighlights(this.highlights, HIGHLIGHT_PART.crossings, []);
+    // `applySceneWrite` gives another place new (empty) crossings, and only another place: that is how the host sees the place change.
+    const placeChanged = this.applyWrite({ sides }).crossings !== this.scene.crossings;
+    if (placeChanged) this.highlights = replaceHighlights(this.highlights, HIGHLIGHT_PART.crossings, []);
+    // Another place (a stop opened, switched to another place or closed) is another interaction context (contract §6, C5's examples); a
+    // side switch inside the place, or the same place written again, is not. The advance joins this task's one transaction.
+    if (placeChanged) this.presenter?.advanceContextEpoch();
     this.syncStops();
     // Lanes and boarding-side pills belong to the selected place's locations (GL draws lanes from its last locations too): clearing the
     // locations clears them (re-shoot: stale lanes on the home map).
@@ -940,12 +946,20 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     // No route: the focus shows again (`applySceneWrite`), as on the web map.
     this.applyWrite({ route: input });
     const routes = this.channels.routes(this.scene);
+    // The epoch advances only when what a tap or a camera command means changed (another route, direction, visit set or selection), not
+    // on a redraw of the same route or a "no route" written again over no route: a native renderer ends its running camera command on
+    // every advance (renderer contract, Ordering), which cut a route fit or the launch camera short at a random point (#136, #621).
+    const context = routeContextKey(input);
+    const advance = context !== this.routeContext;
+    // Remembered only once a presenter has it: a route written before init is in no scene the renderer saw (its initial scene has no
+    // route), so the next write of it still advances.
+    if (this.presenter) this.routeContext = context;
     this.presenter?.updateContextPart(
       {
         routes: this.routeLinesHidden ? [] : routes,
         stops: [...this.channels.placeStops(this.scene), ...this.channels.routeStops(this.scene)],
       },
-      true,
+      advance,
     );
     this.syncCallouts();
     this.onRouteOverlayChange();
