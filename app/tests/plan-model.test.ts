@@ -1,6 +1,22 @@
 // features/plan/model: the planner sheet's option rows and map lines, from a hand-built plan.
 import { describe, expect, it } from 'vitest';
-import { optionLines, optionRow, optionSteps, presentPlan, type PlanStep } from '../src/features/plan/model';
+import {
+  clampLeaveAt,
+  dayChip,
+  defaultLeaveAt,
+  endpointName,
+  fareRowText,
+  fareSummaryText,
+  leaveAtFrom,
+  leaveAtParts,
+  leaveAtText,
+  mapsWalkUrl,
+  optionLines,
+  optionRow,
+  optionSteps,
+  presentPlan,
+  type PlanStep,
+} from '../src/features/plan/model';
 import type { BusLeg, Itinerary, WalkLeg } from '../src/core/planner/router';
 import type { EncodedPattern } from '../src/core/geometry/roadshapes';
 import { hashIds } from '../src/core/geometry/roadshapes';
@@ -79,7 +95,8 @@ describe('optionRow', () => {
       durationText: '約 24 分',
       arriveText: '10:24 到',
       chips: [{ label: '信義幹線', colorIndex: 0, kind: 'bus' }],
-      detailText: '直達 · 不用轉車 · 共步行約 400 公尺',
+      detailText: '直達 · 不用轉車 · 步行約 8 分',
+      fareText: null,
       firstBusText: '信義幹線 6 分後到站 · A站',
       firstBusLive: true,
       guessText: null,
@@ -142,7 +159,7 @@ const INDEX2 = {
 
 describe('optionSteps', () => {
   it('lays a trip out as places, walks, rides and a change block, approximate after the first guessed wait', () => {
-    const steps = optionSteps(change(), INDEX2, 'zh-Hant', true, '目的地');
+    const steps = optionSteps(change(), INDEX2, 'zh-Hant', { origin: '你的位置', originYou: true, destination: '目的地' });
     expect(steps.map(s => s.kind)).toEqual([
       'place',
       'walk',
@@ -209,5 +226,53 @@ describe('optionLines', () => {
       [121.51, 25],
       [121.52, 25],
     ]);
+  });
+});
+
+describe('trip setup helpers', () => {
+  const NOW = Date.UTC(2026, 11, 9, 2, 3); // Wednesday 10:03 in Taipei
+  it('words fares for the row and the timeline, with nothing on rows without fare data', () => {
+    expect(fareRowText(null, 'zh-Hant')).toBeNull();
+    expect(fareRowText({ kind: 'known', total: 30 }, 'zh-Hant')).toBe('$30');
+    expect(fareRowText({ kind: 'range', min: 15, max: 30 }, 'en')).toBe('NT$15–30');
+    expect(fareRowText({ kind: 'partial', min: 15, unknownRides: 1 }, 'zh-Hant')).toBe('$15 起');
+    expect(fareRowText({ kind: 'unknown' }, 'zh-Hant')).toBe('票價未知');
+    expect(fareSummaryText(null, 'zh-Hant')).toBe('票價　未知');
+    expect(fareSummaryText({ kind: 'known', total: 30 }, 'zh-Hant')).toBe('票價　全票 $30（電子票證）');
+    expect(fareSummaryText({ kind: 'partial', min: 15, unknownRides: 1 }, 'zh-Hant')).toBe('票價　至少 $15（1 段車資未知）');
+  });
+  it('builds walking links with both ends, or only the end when the start is the rider', () => {
+    const w = { from: { lat: 25.1, lon: 121.5 }, to: { lat: 25.2, lon: 121.6 }, fromName: 'A', toName: 'B' };
+    expect(mapsWalkUrl(w, 'apple')).toBe('https://maps.apple.com/?saddr=25.100000,121.500000&daddr=25.200000,121.600000&dirflg=w');
+    expect(mapsWalkUrl({ ...w, from: null }, 'google')).toBe(
+      'https://www.google.com/maps/dir/?api=1&destination=25.200000,121.600000&travelmode=walking',
+    );
+  });
+  it('reads leave-at times in Taipei time, whatever the device zone', () => {
+    expect(defaultLeaveAt(NOW)).toBe(Date.UTC(2026, 11, 9, 2, 20));
+    const t = leaveAtFrom(1, '08:30', NOW)!;
+    expect(t).toBe(Date.UTC(2026, 11, 10, 0, 30));
+    expect(leaveAtParts(t, NOW)).toEqual({ dayOffset: 1, hhmm: '08:30' });
+    expect(leaveAtFrom(0, '25:00', NOW)).toBeNull();
+    expect(leaveAtText(null, NOW, 'zh-Hant')).toBe('現在出發');
+    expect(leaveAtText(t, NOW, 'zh-Hant')).toBe('明天 週四 08:30 出發');
+    expect(leaveAtText(leaveAtFrom(0, '18:40', NOW), NOW, 'en')).toBe('Leave today 18:40');
+    expect(dayChip(2, NOW, 'zh-Hant')).toEqual({ text: '週五', label: '星期五，12 月 11 日' });
+    expect(clampLeaveAt(NOW - 1000, NOW)).toBe(NOW);
+    expect(clampLeaveAt(NOW + 30 * 86_400_000, NOW)).toBe(Date.UTC(2026, 11, 15, 15, 59));
+  });
+  it('names trip ends, marking an estimated point', () => {
+    expect(endpointName({ kind: 'you' }, 'en')).toBe('Your location');
+    expect(endpointName({ kind: 'pin', name: '', lat: 0, lon: 0 }, 'zh-Hant')).toBe('地圖上的位置');
+    expect(endpointName({ kind: 'place', name: '忠孝東路四段122號', lat: 0, lon: 0, approx: true }, 'zh-Hant')).toBe(
+      '約略位置 · 忠孝東路四段122號',
+    );
+  });
+  it('says walks in minutes on rows, and every metre figure as straight-line', () => {
+    const steps = optionSteps(trip('live'), INDEX, 'zh-Hant', { origin: '你的位置', originYou: true, destination: '目的地' });
+    const walks = steps.filter((s): s is Extract<PlanStep, { kind: 'walk' }> => s.kind === 'walk');
+    expect(walks.every(w => /直線 \d+ 公尺/.test(w.text))).toBe(true);
+    // The final walk offers the maps app; the first (short) one does not.
+    expect(walks.map(w => !!w.maps)).toEqual([false, true]);
   });
 });

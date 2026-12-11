@@ -10,15 +10,24 @@ import { nameFor, tr, type Lang } from '../../core/i18n';
 import type { BusLeg, Itinerary, Leg, Plan, WalkLeg } from '../../core/planner/router';
 import { UNKNOWN_HEADWAY_MIN } from '../../core/planner/timing';
 import type { StaticIndex } from '../../core/types';
+import type { PlanEndpoint } from '../../core/navigation';
 import { PLAN_WALK_COLOR, type LonLat, type SemanticHighlight } from '../../renderer-api';
 
-/** Where the rider is going: a place from search (place search's `poiId` and name), or a point. */
+/** Where the rider is going: a place from search (place search's `poiId` and name), or a point. The old entry shape of `openPlan`. */
 export interface PlanDestination {
   name: string;
   lat: number;
   lon: number;
   /** Place search's stable POI id (e.g. "n3495094870"); absent for a dropped pin. */
   poiId?: string;
+}
+
+/** A trip end's name as its row and the timeline show it: 你的位置, or the place's own name (約略位置 · for an estimated point). */
+export function endpointName(e: PlanEndpoint | null, lang: Lang): string {
+  if (!e) return '';
+  if (e.kind === 'you') return tr(lang, '你的位置', 'Your location');
+  if (e.kind === 'pin' && !e.name) return tr(lang, '地圖上的位置', 'Point on map');
+  return e.approx ? tr(lang, `約略位置 · ${e.name}`, `Approximate · ${e.name}`) : e.name;
 }
 
 export interface OptionChip {
@@ -45,14 +54,16 @@ export interface OptionRow {
   /** "18:16 到" / "Arrive 18:16". */
   arriveText: string;
   chips: OptionChip[];
-  /** "轉乘 1 次 · 共步行約 640 公尺" / "1 change · about 640 m walk", or "直達 · 不用轉車". */
+  /** "轉乘 1 次 · 步行約 9 分" / "1 change · about 9 min walk": walks in minutes, since a straight-line metre sum is not a distance. */
   detailText: string;
+  /** The fare slot: "$30", "$15–30", "$15 起", "票價未知"; null while the app has no fare data (rows then show nothing). */
+  fareText: string | null;
   /** The first bus: "667 2 分後到站 · 新北板橋公車站" (live), "… 約每 8 分一班 · …" (headway); null for a walk. */
   firstBusText: string | null;
   firstBusLive: boolean;
   /** Set when a wait is a guess (a route with no published frequency): "1 段班距未公布，候車為估計". */
   guessText: string | null;
-  /** Set when one walk is long: "最後要走 903 公尺" / "903 m final walk". */
+  /** Set when one walk is long: "最後要走約 12 分（直線 900 公尺）" / "About 12 min final walk (900 m in a straight line)". */
   longWalkText: string | null;
 }
 
@@ -77,6 +88,7 @@ function legKey(l: Leg): string {
 const busesOf = (it: Itinerary) => it.legs.filter((l): l is BusLeg => l.kind === 'bus');
 const walksOf = (it: Itinerary) => it.legs.filter((l): l is WalkLeg => l.kind === 'walk');
 const walkM = (it: Itinerary) => walksOf(it).reduce((m, w) => m + w.straightM, 0);
+const walkS = (it: Itinerary) => walksOf(it).reduce((s, w) => s + (w.arriveAt - w.departAt) / 1000, 0);
 const guesses = (it: Itinerary) => busesOf(it).filter(b => b.wait === 'unknown').length;
 const roundM = (m: number) => (m < 100 ? Math.max(10, Math.round(m / 10) * 10) : Math.round(m / 50) * 50);
 const routeName = (index: Pick<StaticIndex, 'routes'>, id: string, lang: Lang) => {
@@ -105,7 +117,16 @@ export interface PresentedPlan {
   hidden: number;
 }
 
-export function presentPlan(plan: Plan, index: Pick<StaticIndex, 'routes' | 'locations'>, lang: Lang, showAll = false): PresentedPlan {
+/** An option's fare, when fare data exists (the fares workstream; none ships yet): null leaves the row's fare slot empty. */
+export type FareOf = (it: Itinerary) => FareQuote | null;
+
+export function presentPlan(
+  plan: Plan,
+  index: Pick<StaticIndex, 'routes' | 'locations'>,
+  lang: Lang,
+  showAll = false,
+  fareOf: FareOf = () => null,
+): PresentedPlan {
   const all = plan.itineraries;
   // Keep the better of two near-duplicates: fewer changes, then fewer guessed waits, then sooner.
   const byQuality = [...all].sort(
@@ -125,7 +146,7 @@ export function presentPlan(plan: Plan, index: Pick<StaticIndex, 'routes' | 'loc
   const shown = showAll ? kept : kept.slice(0, MAX_OPTIONS);
   const labels = optionLabels(shown);
   return {
-    options: shown.map((it, i) => ({ row: optionRow(it, index, lang, labels[i] ?? null), itinerary: it })),
+    options: shown.map((it, i) => ({ row: optionRow(it, index, lang, labels[i] ?? null, fareOf(it)), itinerary: it })),
     hidden: all.length - shown.length,
   };
 }
@@ -160,6 +181,7 @@ export function optionRow(
   index: Pick<StaticIndex, 'routes' | 'locations'>,
   lang: Lang,
   label: OptionLabel | null = null,
+  fare: FareQuote | null = null,
 ): OptionRow {
   const minutes = minutesOf((it.arriveAt - it.departAt) / 1000);
   const buses = busesOf(it);
@@ -171,15 +193,19 @@ export function optionRow(
       chips.push({ label: `🚶${minutesOf((l.arriveAt - l.departAt) / 1000)}`, colorIndex: WALK_COLOR, kind: 'walk' });
   });
   if (!buses.length) chips.push({ label: tr(lang, '步行', 'Walk'), colorIndex: WALK_COLOR, kind: 'walk' });
-  const m = roundM(walkM(it));
+  const walkMin = minutesOf(walkS(it));
   const detailText = !buses.length
-    ? tr(lang, `步行約 ${m} 公尺`, `about ${m} m walk`)
+    ? tr(
+        lang,
+        `步行約 ${walkMin} 分（直線 ${roundM(walkM(it))} 公尺）`,
+        `About ${walkMin} min walk (${roundM(walkM(it))} m in a straight line)`,
+      )
     : buses.length === 1
-      ? tr(lang, `直達 · 不用轉車 · 共步行約 ${m} 公尺`, `Direct · no changes · about ${m} m walk`)
+      ? tr(lang, `直達 · 不用轉車 · 步行約 ${walkMin} 分`, `Direct · no changes · about ${walkMin} min walk`)
       : tr(
           lang,
-          `轉乘 ${it.transfers} 次 · 共步行約 ${m} 公尺`,
-          `${it.transfers === 1 ? '1 change' : `${it.transfers} changes`} · about ${m} m walk`,
+          `轉乘 ${it.transfers} 次 · 步行約 ${walkMin} 分`,
+          `${it.transfers === 1 ? '1 change' : `${it.transfers} changes`} · about ${walkMin} min walk`,
         );
   const first = buses[0];
   let firstBusText: string | null = null;
@@ -193,12 +219,15 @@ export function optionRow(
   }
   const g = guesses(it);
   const longest = walksOf(it).reduce<WalkLeg | null>((a, w) => (!a || w.straightM > a.straightM ? w : a), null);
-  const longWalkText =
-    buses.length && longest && longest.straightM > LONG_WALK_M
-      ? longest.to.kind === 'destination'
-        ? tr(lang, `最後要走 ${roundM(longest.straightM)} 公尺`, `${roundM(longest.straightM)} m final walk`)
-        : tr(lang, `其中一段要走 ${roundM(longest.straightM)} 公尺`, `one ${roundM(longest.straightM)} m walk`)
-      : null;
+  let longWalkText: string | null = null;
+  if (buses.length && longest && longest.straightM > LONG_WALK_M) {
+    const min = minutesOf((longest.arriveAt - longest.departAt) / 1000);
+    const m = roundM(longest.straightM);
+    longWalkText =
+      longest.to.kind === 'destination'
+        ? tr(lang, `最後要走約 ${min} 分（直線 ${m} 公尺）`, `About ${min} min final walk (${m} m in a straight line)`)
+        : tr(lang, `其中一段要走約 ${min} 分（直線 ${m} 公尺）`, `One walk of about ${min} min (${m} m in a straight line)`);
+  }
   return {
     key: it.legs.map(legKey).join('|'),
     label,
@@ -208,6 +237,7 @@ export function optionRow(
     arriveText: tr(lang, `${taipeiClock(it.arriveAt)} 到`, `Arrive ${taipeiClock(it.arriveAt)}`),
     chips,
     detailText,
+    fareText: fareRowText(fare, lang),
     firstBusText,
     firstBusLive: first?.wait === 'live',
     guessText: g
@@ -223,10 +253,61 @@ export function optionRow(
   };
 }
 
+/**
+ * An option's adult e-ticket fare in whole NT dollars (trip setup design 2.5). `known`: every ride priced; `range`: a ride's sections
+ * depend on a buffer zone; `partial`: some rides have no fare (`min` sums the known ones); `unknown`: none priced. A tariff, not an
+ * estimate, so it is never "約".
+ */
+export type FareQuote =
+  | { kind: 'known'; total: number }
+  | { kind: 'range'; min: number; max: number }
+  | { kind: 'partial'; min: number; unknownRides: number }
+  | { kind: 'unknown' };
+
+/** The option row's fare slot; null for no fare data (the slot stays empty rather than say 票價未知 on every row). */
+export function fareRowText(q: FareQuote | null, lang: Lang): string | null {
+  if (!q) return null;
+  switch (q.kind) {
+    case 'known':
+      return tr(lang, `$${q.total}`, `NT$${q.total}`);
+    case 'range':
+      return tr(lang, `$${q.min}–${q.max}`, `NT$${q.min}–${q.max}`);
+    case 'partial':
+      return tr(lang, `$${q.min} 起`, `from NT$${q.min}`);
+    case 'unknown':
+      return tr(lang, '票價未知', 'Fare unknown');
+  }
+}
+
+/** The timeline's fare line: always there for a trip with a bus, "票價　未知" without fare data. */
+export function fareSummaryText(q: FareQuote | null, lang: Lang): string {
+  if (!q || q.kind === 'unknown') return tr(lang, '票價　未知', 'Fare: unknown');
+  switch (q.kind) {
+    case 'known':
+      return tr(lang, `票價　全票 $${q.total}（電子票證）`, `Fare: NT$${q.total} adult, with card`);
+    case 'range':
+      return tr(lang, `票價　全票 $${q.min}–${q.max}（電子票證）`, `Fare: NT$${q.min}–${q.max} adult, with card`);
+    case 'partial':
+      return tr(
+        lang,
+        `票價　至少 $${q.min}（${q.unknownRides} 段車資未知）`,
+        `Fare: at least NT$${q.min} (${q.unknownRides} ${q.unknownRides === 1 ? 'ride' : 'rides'} unknown)`,
+      );
+  }
+}
+
 /** One step of the selected option's timeline. Times after the first wait that is not live are approximate (`approx`). */
 export type PlanStep =
   | { kind: 'place'; time: string; approx: boolean; name: string; role: 'origin' | 'board' | 'alight' | 'destination' }
-  | { kind: 'walk'; text: string }
+  | {
+      kind: 'walk';
+      /** "步行約 5 分 · 直線 300 公尺". */
+      text: string;
+      /** A second line for a walk over WALK_NOTE_M: the straight line is an estimate. */
+      note: string | null;
+      /** "Open in Maps" for this walk (the final walk, a long first walk, a walk-only trip); null: none. */
+      maps: MapsWalk | null;
+    }
   | {
       kind: 'ride';
       chip: OptionChip;
@@ -240,31 +321,58 @@ export type PlanStep =
     }
   | { kind: 'change'; title: string; lines: string[] };
 
-export function optionSteps(
-  it: Itinerary,
-  index: Pick<StaticIndex, 'routes' | 'locations'>,
-  lang: Lang,
-  originYou: boolean,
-  destName: string,
-): PlanStep[] {
+/** A walk to hand to the OS maps app: both ends, except a start at the rider's own location, which the maps app knows better. */
+export interface MapsWalk {
+  from: { lat: number; lon: number } | null;
+  to: { lat: number; lon: number };
+  /** Names for the spoken label. */
+  fromName: string;
+  toName: string;
+}
+
+/** A walk longer than this (straight-line metres) says its line is an estimate; a first walk this long gets "Open in Maps". */
+export const WALK_NOTE_M = 300;
+
+export interface StepNames {
+  /** The start's name (你的位置, a place, a stop, 地圖上的位置). */
+  origin: string;
+  /** The start is the rider's live location (its walk hands no start to the maps app). */
+  originYou: boolean;
+  destination: string;
+  /** A leave-at plan: no time is live, so every time reads 約. */
+  leaveAt?: boolean;
+}
+
+export function optionSteps(it: Itinerary, index: Pick<StaticIndex, 'routes' | 'locations'>, lang: Lang, names: StepNames): PlanStep[] {
   const out: PlanStep[] = [];
-  let approx = false;
+  let approx = !!names.leaveAt;
   const clock = (ms: number) => (approx ? tr(lang, `約 ${taipeiClock(ms)}`, `~${taipeiClock(ms)}`) : taipeiClock(ms));
-  const walkText = (w: WalkLeg) => {
+  const walkStep = (w: WalkLeg, i: number): PlanStep => {
     const min = minutesOf((w.arriveAt - w.departAt) / 1000);
-    return tr(
-      lang,
-      `步行約 ${min} 分（直線 ${roundM(w.straightM)} 公尺）`,
-      `Walk about ${min} min (${roundM(w.straightM)} m straight-line)`,
-    );
+    const m = roundM(w.straightM);
+    const only = it.legs.length === 1;
+    const last = i === it.legs.length - 1;
+    const first = i === 0;
+    const endName = (e: WalkLeg['from']) =>
+      e.kind === 'stop' ? stopName(index, e.locationId, lang) : e.kind === 'origin' ? names.origin : names.destination;
+    const maps: MapsWalk | null =
+      only || last || (first && w.straightM > WALK_NOTE_M)
+        ? {
+            from: w.from.kind === 'origin' && names.originYou ? null : { lat: w.from.lat, lon: w.from.lon },
+            to: { lat: w.to.lat, lon: w.to.lon },
+            fromName: endName(w.from),
+            toName: endName(w.to),
+          }
+        : null;
+    return {
+      kind: 'walk',
+      text: tr(lang, `步行約 ${min} 分 · 直線 ${m} 公尺`, `Walk about ${min} min · ${m} m in a straight line`),
+      note:
+        w.straightM > WALK_NOTE_M ? tr(lang, '直線估算，實際路線可能較長', 'Straight-line estimate; the real walk may be longer') : null,
+      maps,
+    };
   };
-  out.push({
-    kind: 'place',
-    time: clock(it.departAt),
-    approx,
-    name: originYou ? tr(lang, '你的位置', 'Your location') : tr(lang, '地圖中心', 'Map centre'),
-    role: 'origin',
-  });
+  out.push({ kind: 'place', time: clock(it.departAt), approx, name: names.origin, role: 'origin' });
   let bi = 0;
   it.legs.forEach((l, i) => {
     const prev = it.legs[i - 1];
@@ -272,7 +380,7 @@ export function optionSteps(
       const next = it.legs[i + 1];
       // A walk between two buses is part of the change block that follows.
       if (prev?.kind === 'bus' && next?.kind === 'bus') return;
-      out.push({ kind: 'walk', text: walkText(l) });
+      out.push(walkStep(l, i));
       return;
     }
     const name = routeName(index, l.routeId, lang);
@@ -332,7 +440,7 @@ export function optionSteps(
     });
     out.push({ kind: 'place', time: clock(l.arriveAt), approx, name: stopName(index, l.to.locationId, lang), role: 'alight' });
   });
-  out.push({ kind: 'place', time: clock(it.arriveAt), approx, name: destName, role: 'destination' });
+  out.push({ kind: 'place', time: clock(it.arriveAt), approx, name: names.destination, role: 'destination' });
   return out;
 }
 
@@ -401,4 +509,85 @@ function busPoints(l: BusLeg, index: Pick<StaticIndex, 'sequences' | 'locations'
     if (loc) out.push([loc.lon, loc.lat]);
   }
   return out;
+}
+
+/** Which maps app "Open in Maps" hands a walk to: Apple Maps on iOS, Google Maps elsewhere. */
+export type MapsTarget = 'apple' | 'google';
+
+/** The walking-directions link for `w` (coordinates only; nothing about the rider). */
+export function mapsWalkUrl(w: MapsWalk, target: MapsTarget): string {
+  const ll = (p: { lat: number; lon: number }) => `${p.lat.toFixed(6)},${p.lon.toFixed(6)}`;
+  if (target === 'apple') return `https://maps.apple.com/?${w.from ? `saddr=${ll(w.from)}&` : ''}daddr=${ll(w.to)}&dirflg=w`;
+  return `https://www.google.com/maps/dir/?api=1${w.from ? `&origin=${ll(w.from)}` : ''}&destination=${ll(w.to)}&travelmode=walking`;
+}
+
+// ── Leave-at time (design 2.3): Taipei wall-clock (UTC+8, no daylight saving), whatever the device's zone ──
+const TPE_MS = 8 * 3600_000;
+const DAY_MS = 86_400_000;
+/** How far ahead a leave-at time may be. */
+export const LEAVE_AT_DAYS = 7;
+/** Weekdays, Sunday first: short and long, Chinese and English. */
+const WEEKDAYS: readonly (readonly [string, string, string, string])[] = [
+  ['週日', 'Sun', '星期日', 'Sunday'],
+  ['週一', 'Mon', '星期一', 'Monday'],
+  ['週二', 'Tue', '星期二', 'Tuesday'],
+  ['週三', 'Wed', '星期三', 'Wednesday'],
+  ['週四', 'Thu', '星期四', 'Thursday'],
+  ['週五', 'Fri', '星期五', 'Friday'],
+  ['週六', 'Sat', '星期六', 'Saturday'],
+];
+
+/** Midnight (epoch ms) of the Taipei day `ms` falls in. */
+export const taipeiMidnight = (ms: number): number => Math.floor((ms + TPE_MS) / DAY_MS) * DAY_MS - TPE_MS;
+
+/** The default chosen time: now rounded up to the next 5 minutes, plus 15. */
+export function defaultLeaveAt(now: number): number {
+  const five = 5 * 60_000;
+  return Math.ceil(now / five) * five + 15 * 60_000;
+}
+
+/** The epoch ms of `hhmm` ("08:30") on the Taipei day `dayOffset` days after today; null for a bad time. */
+export function leaveAtFrom(dayOffset: number, hhmm: string, now: number): number | null {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm);
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return null;
+  return taipeiMidnight(now) + dayOffset * DAY_MS + (Number(m[1]) * 60 + Number(m[2])) * 60_000;
+}
+
+/** A leave-at time split for the panel: which day (0 today) and the "HH:MM". */
+export function leaveAtParts(ms: number, now: number): { dayOffset: number; hhmm: string } {
+  return { dayOffset: Math.round((taipeiMidnight(ms) - taipeiMidnight(now)) / DAY_MS), hhmm: taipeiClock(ms) };
+}
+
+/** Keep a chosen time between now and LEAVE_AT_DAYS ahead. */
+export function clampLeaveAt(ms: number, now: number): number {
+  return Math.min(Math.max(ms, now), taipeiMidnight(now) + LEAVE_AT_DAYS * DAY_MS - 60_000);
+}
+
+/** A day chip: 今天 / 明天 週六 / 週日, with its spoken label. */
+export function dayChip(dayOffset: number, now: number, lang: Lang): { text: string; label: string } {
+  const d = new Date(taipeiMidnight(now) + dayOffset * DAY_MS + TPE_MS);
+  const [wdZh, wdEn, wdLongZh, wdLongEn] = WEEKDAYS[d.getUTCDay()]!;
+  const date = tr(
+    lang,
+    `${d.getUTCMonth() + 1} 月 ${d.getUTCDate()} 日`,
+    `${d.getUTCDate()} ${d.toLocaleString('en', { month: 'short', timeZone: 'UTC' })}`,
+  );
+  if (dayOffset === 0) return { text: tr(lang, '今天', 'Today'), label: tr(lang, `今天，${date}`, `Today, ${date}`) };
+  if (dayOffset === 1)
+    return {
+      text: tr(lang, `明天 ${wdZh}`, `Tomorrow ${wdEn}`),
+      label: tr(lang, `明天，${wdLongZh}，${date}`, `Tomorrow, ${wdLongEn}, ${date}`),
+    };
+  return {
+    text: tr(lang, wdZh, wdEn),
+    label: tr(lang, `${wdLongZh}，${date}`, `${wdLongEn}, ${date}`),
+  };
+}
+
+/** The time chip: 現在出發, or 明天 週六 08:30 出發. */
+export function leaveAtText(departAt: number | null, now: number, lang: Lang): string {
+  if (departAt === null) return tr(lang, '現在出發', 'Leave now');
+  const { dayOffset, hhmm } = leaveAtParts(departAt, now);
+  const day = dayChip(dayOffset, now, lang).text;
+  return tr(lang, `${day} ${hhmm} 出發`, `Leave ${dayOffset === 0 ? 'today' : day} ${hhmm}`);
 }

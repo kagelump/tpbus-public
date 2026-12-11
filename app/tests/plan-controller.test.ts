@@ -1,8 +1,9 @@
-// features/plan/controller and view: the planner sheet's session (headway plan first, then the live pass) and its HTML.
+// features/plan/controller and view: the planner sheet's session (trip setup, headway plan first, then the live pass) and its HTML.
 import { describe, expect, it } from 'vitest';
-import { PlanController, type PlanView } from '../src/features/plan/controller';
-import { planSheetHtml } from '../src/features/plan/view';
+import { PlanController, type Here, type PlanControllerDeps, type PlanTrip, type PlanView } from '../src/features/plan/controller';
+import { planSheetHtml, type PlanSheetUi } from '../src/features/plan/view';
 import type { OptionRow } from '../src/features/plan/model';
+import type { PlanEndpoint } from '../src/core/navigation';
 import type { ArrivalsResult, RouteService, RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
 
 const T0 = Date.UTC(2026, 11, 9, 2, 0); // Wednesday 10:00 in Taipei
@@ -34,12 +35,30 @@ function index(): StaticIndex {
   };
 }
 
-const DEST = { name: '目的地', ...at(1850) };
-const ORIGIN = { ...at(-50), kind: 'you' as const };
+const DEST: PlanEndpoint = { kind: 'place', name: '目的地', poiId: 'n1', ...at(1850) };
+const YOU_AT = at(-50);
+const TRIP: PlanTrip = { from: { kind: 'you' }, to: DEST, departAt: null };
+const FRESH: Here = { kind: 'fresh', ...YOU_AT };
+const liveOk = async (): Promise<ArrivalsResult> =>
+  ({
+    provider: 'test',
+    simulated: true,
+    sourceUpdatedAt: T0,
+    arrivals: [{ routeId: 'tpe:R', stopId: 'tpe:R:0', status: 'eta', etaSeconds: 240 } as never],
+  }) as unknown as ArrivalsResult;
 
-function controller(arrivals: (ids: string[]) => Promise<ArrivalsResult>) {
+function controller(over: Partial<PlanControllerDeps> = {}, clock = { now: T0 }) {
   const idx = index();
-  return new PlanController({ index: () => idx, lang: () => 'zh-Hant', now: () => T0, arrivals });
+  return new PlanController({
+    index: () => idx,
+    lang: () => 'zh-Hant',
+    now: () => clock.now,
+    arrivals: liveOk,
+    here: () => FRESH,
+    waitForFix: async () => FRESH,
+    online: () => true,
+    ...over,
+  });
 }
 
 describe('PlanController', () => {
@@ -47,49 +66,181 @@ describe('PlanController', () => {
     let asked: string[] = [];
     let release!: () => void;
     const gate = new Promise<void>(r => (release = r));
-    const c = controller(async ids => {
-      asked = ids;
-      await gate;
-      return {
-        provider: 'test',
-        simulated: true,
-        sourceUpdatedAt: T0,
-        arrivals: [{ routeId: 'tpe:R', stopId: 'tpe:R:0', status: 'eta', etaSeconds: 240 } as never],
-      } as unknown as ArrivalsResult;
+    const c = controller({
+      arrivals: async ids => {
+        asked = ids;
+        await gate;
+        return liveOk();
+      },
     });
-    const done = c.start(DEST, ORIGIN);
+    const done = c.start(TRIP);
     const first = c.view.get();
     expect(first.status).toBe('ready');
+    expect(first.liveNote).toBe('updating');
     expect(first.rows[0]!.firstBusLive).toBe(false);
+    expect(first.from?.name).toBe('你的位置');
     expect(asked).toEqual(['tpe:A', 'tpe:B']);
     release();
     await done;
     const v = c.view.get();
     expect(v.status).toBe('live');
+    expect(v.liveNote).toBe('updated');
     expect(v.rows[0]!.firstBusText).toBe('綠1 4 分後到站 · A站');
     expect(v.steps.some(s => s.kind === 'ride')).toBe(true);
     expect(v.selectedKey).toBe(v.rows[0]!.key);
+    expect(v.fareSummary).toBe('票價　未知');
+    expect(v.rows[0]!.fareText).toBeNull();
   });
 
-  it('keeps the headway plan when the live arrivals fail', async () => {
-    const c = controller(() => Promise.reject(new Error('offline')));
-    await c.start(DEST, ORIGIN);
+  it('keeps the headway plan when the live arrivals fail, and says so', async () => {
+    const c = controller({ arrivals: () => Promise.reject(new Error('offline')) });
+    await c.start(TRIP);
     expect(c.view.get().status).toBe('ready');
+    expect(c.view.get().liveNote).toBe('failed');
     expect(c.view.get().rows.length).toBeGreaterThan(0);
+  });
+
+  it('plans offline from frequencies without asking for live arrivals', async () => {
+    let asked = false;
+    const c = controller({
+      online: () => false,
+      arrivals: async () => {
+        asked = true;
+        return liveOk();
+      },
+    });
+    await c.start(TRIP);
+    expect(asked).toBe(false);
+    expect(c.view.get().liveNote).toBe('offline');
   });
 
   it('drops a superseded run, and forgets everything on release', async () => {
     let release!: () => void;
     const gate = new Promise<void>(r => (release = r));
-    const c = controller(async () => {
-      await gate;
-      return { provider: 't', simulated: true, sourceUpdatedAt: T0, arrivals: [] } as unknown as ArrivalsResult;
+    const c = controller({
+      arrivals: async () => {
+        await gate;
+        return liveOk();
+      },
     });
-    const run = c.start(DEST, ORIGIN);
+    const run = c.start(TRIP);
     c.release();
     release();
     await run;
     expect(c.view.get().status).toBe('idle');
+  });
+
+  it('never plans from nowhere: no fix asks for a start, a denied one says so', async () => {
+    const c = controller({ here: () => ({ kind: 'none', denied: false }) });
+    await c.start(TRIP);
+    expect(c.view.get()).toMatchObject({ status: 'blocked', problem: 'noLocation', rows: [] });
+    const d = controller({ here: () => ({ kind: 'none', denied: true }) });
+    await d.start(TRIP);
+    expect(d.view.get().problem).toBe('locationDenied');
+  });
+
+  it('waits for a fix on its way, then plans', async () => {
+    let resolve!: (h: Here) => void;
+    const c = controller({ here: () => ({ kind: 'locating' }), waitForFix: () => new Promise(r => (resolve = r)) });
+    const run = c.start(TRIP);
+    expect(c.view.get().status).toBe('locating');
+    resolve(FRESH);
+    await run;
+    expect(c.view.get().status).toBe('live');
+  });
+
+  it('uses an older fix, labelled with its time', async () => {
+    const c = controller({ here: () => ({ kind: 'last', ...YOU_AT, at: T0 - 20 * 60_000 }) });
+    await c.start(TRIP);
+    const v = c.view.get();
+    expect(v.from?.name).toBe('你上次的位置（09:40）');
+    expect(v.notice).toEqual({ kind: 'lastFix', at: '09:40' });
+    expect(v.rows.length).toBeGreaterThan(0);
+    // Too old: not used.
+    const d = controller({ here: () => ({ kind: 'last', ...YOU_AT, at: T0 - 31 * 60_000 }) });
+    await d.start(TRIP);
+    expect(d.view.get().problem).toBe('noLocation');
+  });
+
+  it('asks for a missing end, and refuses the same place twice', async () => {
+    const c = controller();
+    await c.start({ ...TRIP, to: null });
+    expect(c.view.get().problem).toBe('noDestination');
+    await c.start({ ...TRIP, from: null });
+    expect(c.view.get().problem).toBe('noOrigin');
+    await c.start({ from: DEST, to: { ...DEST, name: '別名' }, departAt: null });
+    expect(c.view.get().problem).toBe('same');
+    await c.start({ from: { kind: 'pin', name: '', ...at(1840) }, to: DEST, departAt: null });
+    expect(c.view.get().problem).toBe('same');
+  });
+
+  it('calls a very close trip a walk, keeping only what beats it', async () => {
+    const c = controller();
+    await c.start({ from: { kind: 'pin', name: '', ...at(1700) }, to: DEST, departAt: null });
+    const v = c.view.get();
+    expect(v.close).toEqual({ minutes: 3, metres: 150 });
+    expect(v.rows.every(r => r.chips.every(ch => ch.kind === 'walk'))).toBe(true);
+  });
+
+  it('plans a leave-at trip from frequencies only, every time approximate', async () => {
+    let asked = false;
+    const c = controller({
+      arrivals: async () => {
+        asked = true;
+        return liveOk();
+      },
+    });
+    const departAt = T0 + 3 * 3600_000;
+    await c.start({ ...TRIP, departAt });
+    const v = c.view.get();
+    expect(asked).toBe(false);
+    expect(v.trip.departAt).toBe(departAt);
+    expect(v.liveNote).toBeNull();
+    expect(v.rows[0]!.firstBusLive).toBe(false);
+    const times = v.steps.filter(s => s.kind === 'place').map(s => (s as { time: string }).time);
+    expect(times[0]).toBe('約 13:00');
+    expect(times.every(t => t.startsWith('約'))).toBe(true);
+  });
+
+  it('turns a chosen time that is near or past into now, saying so when it passed', async () => {
+    const c = controller();
+    await c.start({ ...TRIP, departAt: T0 + 2 * 60_000 });
+    expect(c.view.get().trip.departAt).toBeNull();
+    expect(c.view.get().notice).toBeNull();
+    await c.start({ ...TRIP, departAt: T0 - 60_000 });
+    expect(c.view.get().trip.departAt).toBeNull();
+    expect(c.view.get().notice).toEqual({ kind: 'timePassed' });
+  });
+
+  it('swaps the ends, pinning an older fix so it never poses as live', async () => {
+    const c = controller();
+    await c.start(TRIP);
+    expect(c.swapped()).toEqual({ from: DEST, to: { kind: 'you' }, departAt: null });
+    const d = controller({ here: () => ({ kind: 'last', ...YOU_AT, at: T0 - 60_000 }) });
+    await d.start(TRIP);
+    expect(d.swapped()).toEqual({ from: DEST, to: { kind: 'pin', name: '', ...YOU_AT }, departAt: null });
+    await d.start({ ...TRIP, to: null });
+    expect(d.swapped()).toBeNull();
+  });
+
+  it('notices the rider moving away from a plan from their location', async () => {
+    const c = controller();
+    await c.start(TRIP);
+    expect(c.movedFrom(at(50))).toBe(false);
+    expect(c.movedFrom(at(400))).toBe(true);
+  });
+
+  it('refreshes an old depart-now plan on return, keeping the option shown', async () => {
+    const clock = { now: T0 };
+    const c = controller({}, clock);
+    await c.start(TRIP);
+    const key = c.view.get().selectedKey;
+    clock.now = T0 + 30_000;
+    expect(await c.refresh()).toBe(false);
+    clock.now = T0 + 2 * 60_000;
+    expect(await c.refresh()).toBe(true);
+    expect(c.view.get().selectedKey).toBe(key);
+    expect(c.view.get().notice).toBeNull();
   });
 });
 
@@ -102,17 +253,26 @@ const ROW: OptionRow = {
   arriveText: '10:10 到',
   chips: [],
   detailText: '',
+  fareText: null,
   firstBusText: null,
   firstBusLive: false,
   guessText: null,
   longWalkText: null,
 };
 
+const UI: PlanSheetUi = { timePanel: null, maps: { target: 'apple', named: true }, now: T0 };
+
 describe('planSheetHtml', () => {
   const base: PlanView = {
-    destination: DEST,
-    origin: ORIGIN,
+    trip: TRIP,
+    from: { ...YOU_AT, name: '你的位置', you: true },
+    to: { lat: 25, lon: 121.52, name: '目的地', you: false },
     status: 'loading',
+    problem: null,
+    notice: null,
+    liveNote: null,
+    close: null,
+    plannedAt: T0,
     plan: null,
     rows: [],
     itineraries: [],
@@ -120,34 +280,91 @@ describe('planSheetHtml', () => {
     showAll: false,
     selectedKey: null,
     steps: [],
+    fareSummary: null,
   };
-  it('says where the plan starts from and that it is planning', () => {
-    const html = planSheetHtml(base, 'zh-Hant');
-    expect(html).toContain('目的地');
-    expect(html).toContain('從你的位置出發');
+  it('shows the from / to box, swap and the time chip, and that it is planning', () => {
+    const html = planSheetHtml(base, 'zh-Hant', UI);
+    expect(html).toMatch(/data-end="from"[^>]*aria-label="出發地：你的位置，按兩下更改"/);
+    expect(html).toMatch(/data-end="to"[^>]*aria-label="目的地：目的地，按兩下更改"/);
+    expect(html).toContain('對調出發地和目的地');
+    expect(html).toContain('現在出發 ▾');
     expect(html).toContain('規劃路線中');
-    expect(planSheetHtml({ ...base, origin: { ...ORIGIN, kind: 'map' } }, 'en')).toContain('From the map centre');
+    expect(html).toContain('到 目的地 的路線');
+  });
+  it('disables swap with an empty end, and asks for it', () => {
+    const v: PlanView = { ...base, trip: { ...TRIP, to: null }, to: null, status: 'blocked', problem: 'noDestination' };
+    const html = planSheetHtml(v, 'zh-Hant', UI);
+    expect(html).toContain('aria-disabled="true"');
+    expect(html).toContain('要去哪裡？');
+    expect(html).toContain('data-act="pick-to"');
+  });
+  it('asks for a start when there is no location, offering settings when denied', () => {
+    const v: PlanView = { ...base, from: null, status: 'blocked', problem: 'locationDenied' };
+    const html = planSheetHtml(v, 'zh-Hant', UI);
+    expect(html).toContain('不知道你的位置');
+    expect(html).toContain('到系統設定開啟定位');
+    expect(html).toMatch(/data-end="from"[^>]*>.*選擇出發地/s);
+    expect(planSheetHtml({ ...v, problem: 'noLocation' }, 'en', UI)).toContain('Turn on location');
   });
   it('explains an empty plan, and marks the shown option', async () => {
-    expect(planSheetHtml({ ...base, status: 'ready', plan: { itineraries: [], empty: 'noStopsNearDestination' } }, 'en')).toContain(
-      'No bus stops near this place.',
+    expect(planSheetHtml({ ...base, status: 'ready', plan: { itineraries: [], empty: 'noStopsNearDestination' } }, 'en', UI)).toContain(
+      'No bus stops within 1 km of this place',
     );
-    const c = controller(() => Promise.reject(new Error('x')));
-    await c.start(DEST, ORIGIN);
-    const html = planSheetHtml(c.view.get(), 'zh-Hant');
+    expect(planSheetHtml({ ...base, status: 'ready', plan: { itineraries: [], empty: 'noRoute' } }, 'zh-Hant', UI)).toContain(
+      '搭巴啦沒有捷運資料',
+    );
+    const c = controller({ arrivals: () => Promise.reject(new Error('x')) });
+    await c.start(TRIP);
+    const html = planSheetHtml(c.view.get(), 'zh-Hant', UI);
     expect(html).toContain('aria-pressed="true"');
     expect(html).toContain('綠1');
     expect(html).toContain('時間皆為估計');
+    expect(html).toContain('目前沒有即時到站，候車依班距估計');
+    expect(html).toContain('票價　未知');
     // The selected option's timeline and its Start hand-off.
     expect(html).toContain('class="pl-steps"');
     expect(html).toMatch(/class="pl-start"[^>]*>開始 · 在A站等 綠1</);
+    // The final walk hands both ends to Apple Maps; the first, short one does not.
+    expect(html.match(/class="pl-maps"/g)).toHaveLength(1);
+    expect(html).toContain('https://maps.apple.com/?saddr=25.000000,121.517839&amp;daddr=25.000000,121.518335&amp;dirflg=w');
+    expect(html).toContain('在 Apple 地圖看步行路線 ↗');
+  });
+  it('hides Start for a leave-at trip and says its waits are frequencies', async () => {
+    const c = controller();
+    await c.start({ ...TRIP, departAt: T0 + 86_400_000 });
+    const html = planSheetHtml(c.view.get(), 'zh-Hant', UI);
+    expect(html).not.toContain('class="pl-start"');
+    expect(html).toContain('依班距估計 · 明天 週四 10:00 出發');
+    expect(html).toContain('pl-time-chip is-set');
+    expect(html).toContain('國定假日的班次可能不同');
+  });
+  it('opens the time panel with seven day chips and a native time field', () => {
+    const html = planSheetHtml(base, 'zh-Hant', { ...UI, timePanel: { departAt: T0 + 86_400_000 + 30 * 60_000 } });
+    expect(html.match(/class="pl-day"/g)).toHaveLength(7);
+    expect(html).toMatch(/data-day="1" aria-checked="true" aria-label="明天，星期四，12 月 10 日"/);
+    expect(html).toContain('type="time" class="pl-time-input" value="10:30"');
+    expect(planSheetHtml(base, 'en', { ...UI, timePanel: { departAt: null } })).not.toContain('pl-day');
+  });
+  it('shows notices and a very close trip', () => {
+    expect(planSheetHtml({ ...base, notice: { kind: 'lastFix', at: '09:40' } }, 'zh-Hant', UI)).toContain(
+      '用的是 09:40 的位置，可能已經不準。',
+    );
+    expect(planSheetHtml({ ...base, notice: { kind: 'moved' } }, 'zh-Hant', UI)).toContain('data-act="replan"');
+    const v = { ...base, status: 'ready' as const, plan: { itineraries: [] }, rows: [ROW], close: { minutes: 3, metres: 180 } };
+    expect(planSheetHtml(v, 'zh-Hant', UI)).toContain('很近，走路約 3 分就到');
+  });
+  it('shows a fare when there is one', () => {
+    const v = { ...base, status: 'ready' as const, plan: { itineraries: [] }, rows: [{ ...ROW, fareText: '$30' }] };
+    expect(planSheetHtml(v, 'zh-Hant', UI)).toContain('<span class="pl-fare">$30</span>');
+    const u = { ...v, rows: [{ ...ROW, fareText: '票價未知' }] };
+    expect(planSheetHtml(u, 'zh-Hant', UI)).toContain('pl-fare is-unknown');
   });
   it('offers the similar options it hid', () => {
     const v = { ...base, status: 'ready' as const, plan: { itineraries: [] }, rows: [ROW], hidden: 2 };
-    expect(planSheetHtml(v, 'zh-Hant')).toContain('另有 2 個相近選項');
-    expect(planSheetHtml({ ...v, showAll: true }, 'zh-Hant')).not.toContain('相近選項');
+    expect(planSheetHtml(v, 'zh-Hant', UI)).toContain('另有 2 個相近選項');
+    expect(planSheetHtml({ ...v, showAll: true }, 'zh-Hant', UI)).not.toContain('相近選項');
   });
   it('escapes the place name', () => {
-    expect(planSheetHtml({ ...base, destination: { ...DEST, name: '<b>x</b>' } }, 'en')).toContain('&lt;b&gt;x&lt;/b&gt;');
+    expect(planSheetHtml({ ...base, to: { ...base.to!, name: '<b>x</b>' } }, 'en', UI)).toContain('&lt;b&gt;x&lt;/b&gt;');
   });
 });
