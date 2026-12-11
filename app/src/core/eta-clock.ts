@@ -6,10 +6,31 @@
 // What each city does with a clock it cannot vouch for is the ingest policy below, one table: both cities show such a feed with 時間未知
 // and never build history on it (docs/data-failure-scenarios.md, U4), so a bad stamp reads as an honest unknown, not a city failure.
 import type { Arrival, ArrivalsResult, City, Id, StaticIndex } from './types';
+import { deviceClockBehind, type DeviceClockEstimate } from './device-clock';
 import { isCityRow, isScheduledId } from './intercity';
 
 /** How far a source clock may run ahead of the device before it is unverifiable (latency jitter, a slightly slow device clock). */
 export const SKEW_TOLERANCE_MS = 30_000;
+
+/**
+ * Why a source clock reads `ahead` of the device, when a trusted-time estimate (core/device-clock) can tell (#264):
+ * - `source`: the stamp is ahead of trusted time too, beyond SKEW_TOLERANCE_MS even at the estimate's far end: the feed's clock is wrong,
+ *   and the device clock is not to blame;
+ * - `device`: the device clock is clearly behind (core/device-clock `deviceClockBehind`) and the stamp agrees with trusted time;
+ * - null: no estimate, or it cannot settle it; the notice then keeps its device-clock advice, as without one.
+ * It only chooses the advice: the clock stays `ahead` (時間未知, no history) whatever the cause, since the estimate never makes data fresher.
+ */
+export type AheadClockCause = 'source' | 'device';
+export function aheadClockCause(
+  sourceUpdatedAt: number | null | undefined,
+  now: number,
+  clock: DeviceClockEstimate | null | undefined,
+): AheadClockCause | null {
+  if (!clock || judgeFeedClock(sourceUpdatedAt, now) !== 'ahead') return null;
+  const trustedLatest = now - (clock.offsetMs - clock.errorMs); // the latest trusted time the estimate allows at device time `now`
+  if (sourceUpdatedAt! > trustedLatest + SKEW_TOLERANCE_MS) return 'source';
+  return deviceClockBehind(clock) ? 'device' : null;
+}
 
 /** `ok`: usable; `missing`: the source gave no readable clock; `ahead`: more than SKEW_TOLERANCE_MS ahead of the device time `at`. */
 export type FeedClockVerdict = 'ok' | 'missing' | 'ahead';

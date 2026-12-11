@@ -133,10 +133,24 @@ describe('route ETA presentation', () => {
     const stale = view({ ...ready, now: t0 + STALE_MS + 1 });
     expect(stale).not.toContain('rd-eta');
     expect(stale).toContain('Arrival times haven’t updated in 5 min');
-    for (const sourceUpdatedAt of [null, t0 + SKEW_TOLERANCE_MS + 1]) {
+    // No clock says so; a clock ahead of the device gets the device-clock advice, as the stop sheet's notice does (#264).
+    for (const [sourceUpdatedAt, text] of [
+      [null, 'source update time unknown'],
+      [t0 + SKEW_TOLERANCE_MS + 1, 'Arrival times unavailable (check the device clock)'],
+    ] as const) {
       const unknown = view({ ...ready, byOccurrence: { 0: { status: 'eta', etaSeconds: 420, sourceUpdatedAt } } });
       expect(unknown).not.toContain('rd-eta');
-      expect(unknown).toContain('source update time unknown');
+      expect(unknown).toContain(text);
+    }
+    // A side mixing a missing clock and an ahead one reads the same whichever row comes first.
+    for (const order of [
+      [null, t0 + SKEW_TOLERANCE_MS + 1],
+      [t0 + SKEW_TOLERANCE_MS + 1, null],
+    ]) {
+      const byOccurrence = Object.fromEntries(
+        order.map((sourceUpdatedAt, i) => [i, { status: 'eta' as const, etaSeconds: 420, sourceUpdatedAt }]),
+      );
+      expect(view({ ...ready, byOccurrence })).toContain('source update time unknown');
     }
     expect(view(null)).not.toContain('rd-arrivals-stale'); // no response yet
   });

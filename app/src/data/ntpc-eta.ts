@@ -27,14 +27,15 @@ export class NtpcEtaSnapshots {
 
   /**
    * Null (the gate's failed download) for a clock the ingest policy rejects, an older snapshot, or one with no usable row. A missing or
-   * future clock is the policy's `display-only`: the rows come back undated (they read 時間未知) and touch no history.
+   * future clock is the policy's `display-only`: the rows keep that clock (null when missing), read 時間未知 with the same notice as
+   * Taipei's, and touch no history.
    */
   ingest(feed: Feed<RawEta>, receivedAt: number): NtpcEtaSnapshot | null {
     const t = nowMs(),
       source = parseTaipeiTime(feed?.EssentialInfo?.UpdateTime);
     const action = feedClockAction('ntpc', source, receivedAt);
     if (action === 'reject') return null; // no row of the policy table rejects today; kept so a policy change needs no code here
-    if (action === 'display-only') return displayOnlySnapshot(ntpcRows(feed));
+    if (action === 'display-only') return displayOnlySnapshot(ntpcRows(feed), source);
     return this.history.ingest(
       source,
       () => ntpcRows(feed),

@@ -755,6 +755,16 @@ describe('route sheet freshness note with a fast device clock (#263)', () => {
     const stuck = { ...fast, sourceUpdatedAt: t0 - 20 * MIN };
     expect(notice(renderRouteSheetHtml(d(), { direction: 0, deviceClock: clock }, stuck, 'zh-Hant'))).toBe('到站時間已 20 分鐘未更新'); // by trusted time, not the fast clock's 32
   });
+  it('a source clock ahead of the device: the same advice as the stop sheet, naming the cause when trusted time can tell (#264)', () => {
+    const now = t0 + 12 * MIN;
+    const ahead = { ...fast, sourceUpdatedAt: now + 5 * MIN };
+    const at = (deviceClock: typeof clock | null) => notice(renderRouteSheetHtml(d(), { direction: 0, deviceClock }, ahead, 'zh-Hant'));
+    expect(at(null)).toBe('到站時間暫無法確認（請檢查裝置時間）');
+    expect(at({ offsetMs: 0, errorMs: 300, at: now })).toBe('到站時間暫無法確認（來源資料時間超前實際時間，非裝置問題）');
+    expect(at({ offsetMs: -5 * MIN, errorMs: 300, at: now })).toBe('到站時間暫無法確認（裝置時間慢了約 5 分鐘，請檢查裝置時間）');
+    expect(at({ offsetMs: 10 * MIN, errorMs: 300, at: now })).toBe('到站時間暫無法確認（裝置時間快了約 10 分鐘，請檢查裝置時間）');
+    expect(renderRouteSheetHtml(d(), { direction: 0, deviceClock: null }, ahead, 'zh-Hant')).not.toContain('rd-eta');
+  });
 });
 
 describe('route sheet failure note', () => {
