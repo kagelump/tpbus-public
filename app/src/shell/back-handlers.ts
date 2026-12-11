@@ -1,21 +1,20 @@
-// shell/back-handlers: what each Back press closes, in order (step 6.3): the app's table for shell/back-chain. Moved from main.ts's
-// global Escape block, its `consumeSystemBack` and `hasSystemBackTarget`, and the search box's Escape callback, with each step and its
-// order unchanged. Escape and system Back were never one list and still are not: each handler says which presses it answers.
+// shell/back-handlers: what each Back press closes, in order: the app's table for shell/back-chain. Moved from main.ts's global Escape
+// block, its `consumeSystemBack` and `hasSystemBackTarget`, and the search box's Escape callback (step 6.3). One order for every source,
+// topmost layer first (#639): an open dialog is above everything, so every Back reaches it first; Android's Back and the browser's are
+// the same press. What still differs by source is which layers a press answers (the dashes below), not their order.
 //
 //   priority  handler          Escape (page)            Escape (search box)   system (Android) and browser Back
-//   100       dialog-escape    open dialog: left to it  —                     —
+//   100       dialog           open dialog: left to it  —                     closes the report sheet or the open dialog
 //    95       card-route       cancels the card entry   —                     —
 //    90       route-loading    dismisses its loading    —                     —
 //    85       map-card         closes it (quietly)      —                     —
-//    80       keypad           closes 幹線/更多          closes 幹線/更多       closes 幹線/更多, else puts the keys away (no open dialog)
-//    75       report           —                        —                     closes the report sheet
+//    80       keypad           closes 幹線/更多          closes 幹線/更多       closes 幹線/更多, else puts the keys away
 //    70       ride-search      closes it                closes it             closes it
-//    65       dialog           —                        —                     closes the open dialog
 //    60       menu             —                        —                     closes the ⋯ menu
 //    50       search           leaves search            leaves search         leaves search (the full-screen panel)
 //    40       search-results   closes the dropdown      closes the dropdown   —
 //    10       home-raised      —                        —                     lowers the zero-state sheet to peek
-//     0       router           goBack on search/route/  goBack on search/      goBack while not at the root (system); always (browser)
+//     0       router           goBack on search/route/  goBack on search/      goBack while not at the root
 //                              stop                     route/stop
 //
 // bootstrap.ts's objects and functions come in through `BackHandlerDeps` under their old names; read lazily, so the table can be installed
@@ -53,14 +52,12 @@ export interface BackHandlerDeps {
 }
 
 export const BACK_PRIORITY = {
-  dialogEscape: 100,
+  dialog: 100,
   cardRoute: 95,
   routeLoading: 90,
   mapCard: 85,
   keypad: 80,
-  report: 75,
   rideSearch: 70,
-  dialog: 65,
   menu: 60,
   search: 50,
   searchResults: 40,
@@ -76,8 +73,20 @@ const systemBack = (p: BackPress) => p.source !== 'escape';
 /** Register the app's Back handlers on `chain`. Returns a function that removes them. */
 export function installBackHandlers(chain: BackChain, d: BackHandlerDeps): () => void {
   const handlers: BackHandler[] = [
-    // A native <dialog> (favourites, About, the report sheet) handles its own Escape: the page leaves the key alone.
-    { id: 'dialog-escape', priority: BACK_PRIORITY.dialogEscape, active: p => pageEscape(p) && !!d.openDialog(), handle: () => 'quiet' },
+    // An open native <dialog> (favourites, About, the report sheet) is modal, so it is the topmost layer for every press. It handles its
+    // own Escape (the page leaves the key alone); Android's and the browser's Back close it, the report sheet through its own close.
+    {
+      id: 'dialog',
+      priority: BACK_PRIORITY.dialog,
+      active: p => !p.search && !!d.openDialog(),
+      handle: p => {
+        if (p.source === 'escape') return 'quiet';
+        const report = d.reportSheet();
+        if (report?.isOpen) report.close();
+        else d.openDialog()?.close();
+        return true;
+      },
+    },
     {
       id: 'card-route',
       priority: BACK_PRIORITY.cardRoute,
@@ -98,22 +107,16 @@ export function installBackHandlers(chain: BackChain, d: BackHandlerDeps): () =>
       handle: () => (d.mapCard()?.close(), 'quiet'),
     },
     // Escape closes the 幹線 picker or 更多 only (a hardware Escape never put a system keyboard away first); system Back closes them,
-    // then puts the keypad away, as Back does a system keyboard, but never over an open dialog. (The panel is open only over the keys.)
+    // then puts the keypad away, as Back does a system keyboard. (The panel is open only over the keys; an open dialog is above both.)
     {
       id: 'keypad',
       priority: BACK_PRIORITY.keypad,
-      active: p => (p.source === 'escape' ? d.keypad.panelOpen : !d.openDialog() && d.keypad.visible),
+      active: p => (p.source === 'escape' ? d.keypad.panelOpen : d.keypad.visible),
       handle: () => {
         if (d.keypad.panelOpen) d.keypad.closePanel();
         else d.keypad.collapse();
         return true;
       },
-    },
-    {
-      id: 'report',
-      priority: BACK_PRIORITY.report,
-      active: p => systemBack(p) && !!d.reportSheet()?.isOpen,
-      handle: () => (d.reportSheet()?.close(), true),
     },
     // Search while riding: not a history frame, so Back, Escape and Cancel close it before anything else under it.
     {
@@ -121,12 +124,6 @@ export function installBackHandlers(chain: BackChain, d: BackHandlerDeps): () =>
       priority: BACK_PRIORITY.rideSearch,
       active: () => d.rideSearchActive(),
       handle: () => (d.closeRideSearch(), true),
-    },
-    {
-      id: 'dialog',
-      priority: BACK_PRIORITY.dialog,
-      active: p => systemBack(p) && !!d.openDialog(),
-      handle: () => (d.openDialog()?.close(), true),
     },
     {
       id: 'menu',
@@ -151,15 +148,14 @@ export function installBackHandlers(chain: BackChain, d: BackHandlerDeps): () =>
       active: p => systemBack(p) && d.homeRaised(),
       handle: () => (d.home.settle(1), true),
     },
-    // One destination back. Escape only on a destination; Android only while there is one to go back to (else it leaves the app); a
-    // browser Back that reached the page always runs it.
+    // One destination back. Escape only on a destination; Android's and the browser's Back only while there is one to go back to (else
+    // the press leaves the app or the page: shell/back-chain passes an unowned browser Back on).
     {
       id: 'router',
       priority: BACK_PRIORITY.router,
       active: p => {
         const screen = d.router.mounted;
         if (p.source === 'escape') return screen === 'search' || screen === 'route' || screen === 'stop';
-        if (p.source === 'browser') return true;
         return systemBackConsumable({ screen, stackDepth: d.router.nav.stack.length });
       },
       handle: () => (d.goBack(), true),

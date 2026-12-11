@@ -733,6 +733,7 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
         lang,
         departures: stopSession.arrivals.departures,
         city: cityOfLocations(index(), [stopSession.selLoc]),
+        index: index(),
       });
       const sourceClock = stopSession.arrivals.result ? sourceClockText(view.sourceUpdatedAt, now) : null;
       return {

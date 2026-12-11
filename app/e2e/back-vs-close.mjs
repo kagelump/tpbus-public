@@ -2,7 +2,7 @@
 // exploration history; ✕ (and ⋯ → 收藏站牌) leaves to the map and clears it. Covers: map → stop → route → Back → Back to the same map
 // camera; Search → stop → ‹ back to the query and the hit; Stop → Stop ‹ (names the previous stop, restores its frame) vs ✕; a stop
 // reached from a route row: ✕ clears the route too; ⋯ → 收藏站牌 over an open stop; and system Back walking the history and then
-// releasing at the map root. Asserts through window.__tpbus state and the DOM only.
+// releasing at the map root, also in one press after ✕ (#639). Asserts through window.__tpbus state and the DOM only.
 //   npm run dev -- --host 127.0.0.1 --port 5199
 //   node e2e/back-vs-close.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
@@ -220,6 +220,21 @@ async function systemBackReleasesAtRoot() {
   }
 }
 
+// #639: ✕ leaves the spare history entry armed (nothing disarms it). The browser Back that spends it has nothing in the app to close, so
+// the app passes it on: one press leaves the page, never a swallowed no-op goBack first.
+async function browserBackAfterCloseLeavesInOnePress() {
+  const { context, page } = await open(browser, errors);
+  try {
+    await openStop(page);
+    await closeWithX(page);
+    assert.deepEqual(await stack(page), []);
+    await page.evaluate(() => history.back());
+    await page.waitForURL(u => u.href === 'about:blank', { timeout: 5000 });
+  } finally {
+    await context.close();
+  }
+}
+
 try {
   await mapStopRouteBackBack();
   console.log('map → stop → route → Back → Back restores the map camera: passed');
@@ -235,6 +250,8 @@ try {
   console.log('route at peek → search → another route → Back restores the first route with the search overlay: passed');
   await systemBackReleasesAtRoot();
   console.log('system Back walks the history and releases at the root: passed');
+  await browserBackAfterCloseLeavesInOnePress();
+  console.log('browser Back after ✕ leaves in one press (#639): passed');
   assert.deepEqual(errors, []);
   assert.deepEqual(offHostRequests, [], 'a fixture flow requested a live data host');
 } finally {

@@ -13,6 +13,7 @@ import {
   favoriteIds,
   isFavorite,
   homeAlreadyOpen,
+  remapFavorites,
   type StorageLike,
 } from '../src/core/home-store';
 
@@ -237,3 +238,56 @@ function memoryWith(raw: string) {
   m.raw.set(HOME_STORAGE_KEY, raw);
   return m;
 }
+
+describe('favourites follow folded location ids', () => {
+  const saved = () => {
+    let d = addFavoriteStop(emptyHomeStore(), 'tpe:L1', 1);
+    d = addFavoriteStop(d, 'ntpc:L7', 2);
+    d = addFavoriteStop(d, 'tpe:L2', 3);
+    return d;
+  };
+  const listedExcept =
+    (...gone: string[]) =>
+    (id: string) =>
+      !gone.includes(id);
+  it('moves a favourite whose id was folded to the id it was folded into, in the same place in the order', () => {
+    const d = {
+      ...saved(),
+      stops: { ...saved().stops, 'ntpc:L7': { id: 'ntpc:L7', addedAt: 2, pinned: ['ntpc:R1:0'], hidden: ['ntpc:R2:1'] } },
+    };
+    const next = remapFavorites(d, { 'ntpc:L7': 'tpe:L9' }, listedExcept('ntpc:L7'));
+    expect(next.order).toEqual(['tpe:L1', 'tpe:L9', 'tpe:L2']);
+    expect(next.stops['tpe:L9']).toEqual({ id: 'tpe:L9', addedAt: 2, pinned: ['ntpc:R1:0'], hidden: ['ntpc:R2:1'] });
+    expect(next.stops['ntpc:L7']).toBeUndefined();
+  });
+  it('merges into the target when both are saved, keeping the earlier place and both sets of choices', () => {
+    let d = saved();
+    d = {
+      ...d,
+      stops: {
+        ...d.stops,
+        'tpe:L1': { ...d.stops['tpe:L1']!, pinned: ['tpe:R1:0'] },
+        'ntpc:L7': { ...d.stops['ntpc:L7']!, pinned: ['ntpc:R1:0'], hidden: ['tpe:R1:0'] },
+      },
+    };
+    const next = remapFavorites(d, { 'ntpc:L7': 'tpe:L1' }, listedExcept('ntpc:L7'));
+    expect(next.order).toEqual(['tpe:L1', 'tpe:L2']);
+    expect(next.stops['tpe:L1']).toEqual({ id: 'tpe:L1', addedAt: 1, pinned: ['ntpc:R1:0'], hidden: ['tpe:R1:0'] });
+  });
+  it('leaves an id the index still lists, and returns the same object when nothing moves', () => {
+    const d = saved();
+    expect(remapFavorites(d, { 'ntpc:L7': 'tpe:L9' }, () => true)).toBe(d);
+    expect(remapFavorites(d, undefined, () => false)).toBe(d);
+    expect(remapFavorites(d, { 'ntpc:L8': 'tpe:L9' }, () => false)).toBe(d);
+    expect(remapFavorites(d, { 'ntpc:L7': 'tpe:L9' }, listedExcept('ntpc:L7', 'tpe:L9'))).toBe(d); // the target is not listed either
+  });
+  it('persists the move once, through the store', () => {
+    const storage = memory();
+    const store = new HomeStore(storage, () => 0);
+    store.addFavorite('ntpc:L7');
+    store.followAliases({ 'ntpc:L7': 'tpe:L9' }, id => id !== 'ntpc:L7');
+    expect(store.favorites()).toEqual(['tpe:L9']);
+    expect(JSON.parse(storage.raw.get(HOME_STORAGE_KEY)!).order).toEqual(['tpe:L9']);
+    expect(new HomeStore(storage).favorites()).toEqual(['tpe:L9']);
+  });
+});
