@@ -190,7 +190,10 @@ export class PlanController {
     const load = this.d.walks;
     if (!load || this.walkPrep === index) return;
     this.walkPrep = index;
-    this.walkLoad ??= load().catch(() => null);
+    this.walkLoad ??= load().catch(err => {
+      console.warn('[tpbus] walking map failed to load; walks stay straight-line estimates', err);
+      return null;
+    });
     const pause = this.d.pause ?? (() => new Promise<void>(r => setTimeout(r, 0)));
     void (async () => {
       const provider = await this.walkLoad;
@@ -204,11 +207,16 @@ export class PlanController {
         to: served,
       });
       if (this.net?.index !== index) return;
-      this.net.walked = { net: withWalkTransfers(net, t), walks: { provider, targets } };
-      this.replanWithWalks();
-    })().catch(() => {
-      if (this.walkPrep === index) this.walkPrep = null;
-    });
+      const net0 = this.net;
+      net0.walked = { net: withWalkTransfers(net, t), walks: { provider, targets } };
+      try {
+        this.replanWithWalks();
+      } catch (err) {
+        // Planning with walks failed: back to straight-line walks for this index, for good (walkPrep stays set).
+        net0.walked = null;
+        throw err;
+      }
+    })().catch(err => console.warn('[tpbus] walking map not used for planning', err));
   }
 
   /** Walks are ready: the plan on screen again, with them, keeping its status, note and the option shown. */

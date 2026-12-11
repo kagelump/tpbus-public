@@ -464,4 +464,38 @@ describe('PlanController with the walking map', () => {
     await settle();
     expect(c.view.get().status).toBe('idle');
   });
+
+  it('does not replan an older trip onto a newer one that is blocked', async () => {
+    let give!: (p: ReturnType<typeof walkway>) => void;
+    const c = controller({ online: () => false, walks: () => new Promise(r => (give = r)), pause: () => Promise.resolve() });
+    await c.start(TRIP);
+    await c.start({ ...TRIP, to: null });
+    give(walkway());
+    await settle();
+    expect(c.view.get().status).toBe('blocked');
+    expect(c.view.get().rows).toEqual([]);
+  });
+
+  it('plans with live arrivals and the walking map when the map lands during the live pass', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(r => (release = r));
+    const c = controller({
+      arrivals: async () => {
+        await gate;
+        return liveOk();
+      },
+      walks: async () => walkway(),
+      pause: () => Promise.resolve(),
+    });
+    const done = c.start(TRIP);
+    await settle();
+    // The map is in while the arrivals are pending: walks along the map, the live note still "updating".
+    expect(c.view.get().liveNote).toBe('updating');
+    expect(c.view.get().steps.find(s => s.kind === 'walk')?.aria).toContain('依步道地圖');
+    release();
+    await done;
+    const v = c.view.get();
+    expect(v.status).toBe('live');
+    expect(v.steps.find(s => s.kind === 'walk')?.aria).toContain('依步道地圖');
+  });
 });
