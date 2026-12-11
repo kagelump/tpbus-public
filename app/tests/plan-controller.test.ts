@@ -5,6 +5,9 @@ import { planSheetHtml, type PlanSheetUi } from '../src/features/plan/view';
 import { optionShape, type OptionRow } from '../src/features/plan/model';
 import type { PlanEndpoint } from '../src/core/navigation';
 import type { ArrivalsResult, RouteService, RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
+import { WalkGraph } from '../src/core/walking/graph';
+import { WalkKind, encodeWalkPack, readWalkPack } from '../src/core/walking/pack';
+import { routedWalks } from '../src/core/walking/provider';
 
 const T0 = Date.UTC(2026, 11, 9, 2, 0); // Wednesday 10:00 in Taipei
 const ALL_DAY: RouteService = { first: '05:30', last: '23:00', peakHeadway: '0408', offPeakHeadway: '1020', note: null };
@@ -403,5 +406,62 @@ describe('planSheetHtml', () => {
   });
   it('escapes the place name', () => {
     expect(planSheetHtml({ ...base, to: { ...base.to!, name: '<b>x</b>' } }, 'en', UI)).toContain('&lt;b&gt;x&lt;/b&gt;');
+  });
+});
+
+describe('PlanController with the walking map', () => {
+  /** A footway along the route's street, from behind the rider to past the destination. */
+  const walkway = () => {
+    const xs = [-300, 0, 600, 1200, 1800, 2400];
+    const nodes = xs.map(x => [at(x).lat, at(x).lon] as [number, number]);
+    const edges = xs.slice(1).map((_, i) => ({ u: i, v: i + 1, flags: WalkKind.Footway }));
+    return routedWalks(new WalkGraph(readWalkPack(encodeWalkPack({ nodes, edges })), { minComponentNodes: 2 }));
+  };
+  const settle = async () => {
+    for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 0));
+  };
+
+  it('plans with straight walks first, then again along the walking map once it is in', async () => {
+    let loads = 0;
+    const c = controller({
+      online: () => false,
+      walks: async () => {
+        loads++;
+        return walkway();
+      },
+      pause: () => Promise.resolve(),
+    });
+    await c.start(TRIP);
+    expect(c.view.get().steps.find(s => s.kind === 'walk')?.aria).toContain('直線');
+    await settle();
+    const v = c.view.get();
+    expect(v.status).toBe('ready');
+    expect(v.liveNote).toBe('offline');
+    const walks = v.steps.filter(s => s.kind === 'walk');
+    expect(walks.length).toBeGreaterThan(0);
+    expect(walks.every(w => w.aria.includes('依步道地圖') && !w.aria.includes('直線'))).toBe(true);
+    // A second plan uses the map at once, without loading it again.
+    await c.start({ ...TRIP, departAt: null });
+    expect(c.view.get().steps.find(s => s.kind === 'walk')?.aria).toContain('依步道地圖');
+    expect(loads).toBe(1);
+  });
+
+  it('keeps straight walks when the walking map fails to load', async () => {
+    const c = controller({ online: () => false, walks: () => Promise.reject(new Error('404')), pause: () => Promise.resolve() });
+    await c.start(TRIP);
+    await settle();
+    const v = c.view.get();
+    expect(v.status).toBe('ready');
+    expect(v.steps.find(s => s.kind === 'walk')?.aria).toContain('直線');
+  });
+
+  it('does not replan a released session when the map arrives', async () => {
+    let give!: (p: ReturnType<typeof walkway>) => void;
+    const c = controller({ online: () => false, walks: () => new Promise(r => (give = r)), pause: () => Promise.resolve() });
+    await c.start(TRIP);
+    c.release();
+    give(walkway());
+    await settle();
+    expect(c.view.get().status).toBe('idle');
   });
 });

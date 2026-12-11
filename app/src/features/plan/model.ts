@@ -103,7 +103,8 @@ function legKey(l: Leg): string {
 }
 const busesOf = (it: Itinerary) => it.legs.filter((l): l is BusLeg => l.kind === 'bus');
 const walksOf = (it: Itinerary) => it.legs.filter((l): l is WalkLeg => l.kind === 'walk');
-const walkM = (it: Itinerary) => walksOf(it).reduce((m, w) => m + w.straightM, 0);
+/** Metres on foot: along the walking map where a walk used it, else the straight line. */
+const walkM = (it: Itinerary) => walksOf(it).reduce((m, w) => m + (w.walk?.m ?? w.straightM), 0);
 const guesses = (it: Itinerary) => busesOf(it).filter(b => b.wait === 'unknown').length;
 const roundM = (m: number) => (m < 100 ? Math.max(10, Math.round(m / 10) * 10) : Math.round(m / 50) * 50);
 const routeName = (index: Pick<StaticIndex, 'routes'>, id: string, lang: Lang) => {
@@ -161,9 +162,16 @@ export function rideSpoken(r: Ride, lang: Lang): string {
   return tr(lang, `搭 ${who}${when}`, `Take ${who}${when}`);
 }
 
-/** A walk in words: "步行約 10 分（直線約 600 公尺，為估計）". */
-export function walkSpoken(min: number, straightM: number, lang: Lang): string {
-  const m = roundM(straightM);
+/**
+ * A walk in words. A straight-line estimate says so: "步行約 10 分（直線約 600 公尺，為估計）". A walk by the walking map gives its
+ * length along it: "步行約 10 分（約 750 公尺，依步道地圖）". Both stay approximate.
+ */
+export function walkSpoken(min: number, w: Pick<WalkLeg, 'straightM' | 'walk'>, lang: Lang): string {
+  if (w.walk?.source === 'routed') {
+    const m = roundM(w.walk.m);
+    return tr(lang, `步行約 ${min} 分（約 ${m} 公尺，依步道地圖）`, `Walk about ${min} min (about ${m} m along mapped walkways)`);
+  }
+  const m = roundM(w.straightM);
   return tr(lang, `步行約 ${min} 分（直線約 ${m} 公尺，為估計）`, `Walk about ${min} min (about ${m} m in a straight line, estimated)`);
 }
 
@@ -250,7 +258,7 @@ export function optionRow(
   it.legs.forEach(l => {
     if (l.kind === 'walk') {
       const min = minutesOf((l.arriveAt - l.departAt) / 1000);
-      spoken.push(walkSpoken(min, l.straightM, lang));
+      spoken.push(walkSpoken(min, l, lang));
       if (!buses.length || (l.arriveAt - l.departAt) / 1000 >= SEQ_WALK_MIN_S) seq.push({ kind: 'walk', min });
       return;
     }
@@ -343,7 +351,7 @@ export type PlanStep =
     }
   | {
       kind: 'walk';
-      /** Whole minutes; always shown as approximate (a straight-line estimate). */
+      /** Whole minutes; always shown as approximate (a straight-line estimate, or a walk along the walking map). */
       min: number;
       /** "Open in Maps" for this walk (the final walk, a long first walk, a walk-only trip); null: none. */
       maps: MapsWalk | null;
@@ -402,7 +410,7 @@ export function optionSteps(it: Itinerary, index: Pick<StaticIndex, 'routes' | '
             toName: endName(w.to),
           }
         : null;
-    return { kind: 'walk', min, maps, aria: walkSpoken(min, w.straightM, lang) };
+    return { kind: 'walk', min, maps, aria: walkSpoken(min, w, lang) };
   };
   out.push({ kind: 'place', name: names.origin, role: 'origin', time: null, aria: names.origin });
   let bi = 0;
@@ -437,7 +445,7 @@ export function optionSteps(it: Itinerary, index: Pick<StaticIndex, 'routes' | '
       const wmin = walk ? minutesOf((walk.arriveAt - walk.departAt) / 1000) : 0;
       change = {
         alightName,
-        walk: walk ? { min: wmin, aria: walkSpoken(wmin, walk.straightM, lang) } : null,
+        walk: walk ? { min: wmin, aria: walkSpoken(wmin, walk, lang) } : null,
         fromColor: busColor(bi - 1),
       };
       changeWords = walk

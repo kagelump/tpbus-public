@@ -48,3 +48,8 @@ export const PACKS_BASE: string = '';
 export const PLACES_RELEASE = 'v2-20261211';
 /** Where place search reads that data: the app's own copy (Ryan, 2026-12-11: ship it inside the app). `VITE_PLACES_BASE` overrides it. */
 export const PLACES_BASE: string = String(import.meta.env.VITE_PLACES_BASE ?? '') || 'places/';
+
+/** The tpbus-geodata walking-graph release the planner's walks come from (scripts/build-walk.mjs copies it into public/walk/). */
+export const WALK_RELEASE = 'walk-20261211';
+/** Where the planner reads the walking graph: the app's own copy, like the place data. `VITE_WALK_BASE` overrides it. */
+export const WALK_BASE: string = String(import.meta.env.VITE_WALK_BASE ?? '') || 'walk/';
