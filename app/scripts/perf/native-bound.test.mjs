@@ -97,8 +97,8 @@ test('run plans: native buses only on a native map, off unless asked', () => {
 });
 
 test("the native app's glyph URL is the web app's remote one", () => {
-  const src = readFileSync(new URL('../../src/data/base-style.ts', import.meta.url), 'utf8');
-  assert.equal(/export const REMOTE_GLYPHS = '([^']+)'/.exec(src)?.[1], REMOTE_GLYPHS);
+  const src = readFileSync(new URL('../../src/data/tile-hosts.ts', import.meta.url), 'utf8');
+  assert.equal(/export const OPENFREEMAP: TileHost = \{[^}]*glyphs: '([^']+)'/.exec(src)?.[1], REMOTE_GLYPHS); // the primary host's
 });
 
 test("the native fleet is the perf builds' fleet: 40 lines of the fixture index, 3 buses each, moving as fleetRows moves them", async () => {

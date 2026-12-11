@@ -283,8 +283,8 @@ Read from code on 2026-11-30 (`app/src`); unit-tested where noted.
 | Workers quota hit (1027) or route failing open | Cloudflare analytics; New Taipei static and OTA failing at once | upgrade to Paid (F2); both paths fail safe (static keeps the old index, OTA skips the update) | dashboard |
 | Worker CPU errors (1102) | Worker logs (C3) | stream or trim the upstream body; or move off the proxy (F1) | deploy |
 | Azure throttling (403/429/503) on the blob | feed_health `http_error`; probe | contact the city; consider the cached mirror (F3); the client honours retry hints | infra (F3) |
-| OpenFreeMap outage or release withdrawn | user reports; map blank beyond the tile cache | the app refetches the index once; wait or switch tiles (F5) | OTA (F5) |
-| OpenFreeMap shut down | their X/Bluesky announcement | switch to the fallback tile source (F5) | OTA for GL JS; check the native path |
+| OpenFreeMap outage or release withdrawn | user reports; map blank beyond the tile cache | the app refetches the index once; with a fallback host configured (`app/src/data/tile-hosts.ts`), GL JS moves to it after 3 failed tiles in a row and the native renderers at their next style compile after a failed index download (F5) | automatic once a fallback is set by OTA (F5) |
+| OpenFreeMap shut down | their X/Bluesky announcement | make the fallback host primary in `tile-hosts.ts` (F5) | OTA, GL JS and native (the native style names the host from the web bundle); bundled glyph interception on iOS needs a store build |
 
 ## Residual risks
 

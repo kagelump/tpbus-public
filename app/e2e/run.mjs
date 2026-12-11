@@ -28,7 +28,7 @@
 //   (view.signalsLoaded, view.jumpTo, view.project) and cjk-label-fonts (the glyphs GL JS loaded).
 // - Flows that read the camera through `view` and check GL JS drawing through `view.gl` (layer ids, sources, feature state, MapLibre's
 //   tiles): zero-state-sheet, stop-reveal, double-tap-hold, stop-data-memory, stop-open-memory (its heaps over raw CDP), ride-reminder,
-//   failed-tile-retry. map-card-chooser reads only `view`; locate-fab and nearby-journey ask `__tpbus.diagnostics.cameraAnimating()`
+//   failed-tile-retry, tile-fallback. map-card-chooser reads only `view`; locate-fab and nearby-journey ask `__tpbus.diagnostics.cameraAnimating()`
 //   for AppCamera's own tweens, and tsdm-signal-heads asks `diagnostics.signalFeatures()` and `diagnostics.actions.dropSignalDirections()` for the signal layer's heads.
 // - GL mechanics flows, GL-specific throughout: they read the GL JS backend's own objects (the MapLibre map, GlScene's stop, side label,
 //   bus and signal layers) through `view.gl` and `__tpbus.diagnostics.gl()` (app/gl-diagnostics.ts): style-rebuild,
@@ -99,6 +99,7 @@ const FLOWS = [
   ['nearby-journey', 'e2e/nearby-journey.mjs', '/'], // ◎ nearby with a fake device: ranking, centring, dot, nearest side, failure hints, launch fix
   ['locate-fab', 'e2e/locate-fab.mjs', '/'], // ◎ cycle free → centred → 3D → 2D with a fix and compass; ◎ in a route moves the map, stays in the route
   ['failed-tile-retry', 'e2e/failed-tile-retry.mjs', '/'], // base tiles that failed to download come back with the network
+  ['tile-fallback', 'e2e/tile-fallback.mjs', '/'], // the primary tile host down: the map draws from the fallback host, with few requests
   ['camera-settle', 'e2e/camera-settle.mjs', '/'], // stop labels and signals act once when the app's camera animation settles, not per frame
   ['empty-overlay-sources', 'e2e/empty-overlay-sources.mjs', '/'], // empty overlay and bus sources load no tiles; a stop and a route still draw
   ['tsdm-signal-heads', 'e2e/tsdm-signal-heads.mjs', '/?fixture'], // TSDM heads drawn per approach from z15.5 (none below), chevrons at z18, realistic at z19, approach and junction cards, no page errors
