@@ -103,15 +103,34 @@ describe('HomeDrawer pointer drags', () => {
     expect(drawer.detent).toBe(0); // 450 is nearest the middle stop
   });
 
-  it('never drags below peek or above full', () => {
+  it('never drags above full, and down past peek to nothing (#465)', () => {
     drawer.settle(1, false);
     ptr(handle, 'pointerdown', 100, 700);
     ptr(handle, 'pointermove', 100, 5000); // dragged far down
-    expect(drawer.height()).toBe(SIZES.peek);
+    expect(drawer.height()).toBe(0);
+    expect(drawer.p).toBe(2);
     ptr(handle, 'pointermove', 100, -5000); // and far up
     expect(drawer.height()).toBe(SIZES.full);
     ptr(handle, 'pointerup', 100, -5000);
     expect(drawer.detent).toBe(-1);
+  });
+
+  it('a drag from peek most of its height down puts the sheet away; a short one comes back to peek (#465)', () => {
+    drawer.settle(1, false);
+    ptr(handle, 'pointerdown', 100, 700);
+    ptr(handle, 'pointermove', 100, 730); // 30 px: a fifth of peek, short of a flick's quarter
+    expect(Math.round(drawer.height())).toBe(120);
+    ptr(handle, 'pointerup', 100, 730);
+    expect(drawer.detent).toBe(1);
+
+    drawer.settle(1, false);
+    ptr(handle, 'pointerdown', 100, 700);
+    ptr(handle, 'pointermove', 100, 800); // 100 px: two thirds
+    ptr(handle, 'pointerup', 100, 800);
+    expect(drawer.detent).toBe(2);
+    drawer.settle(2, false);
+    expect(drawer.height()).toBe(0);
+    expect(el.style.transform).toBe('translate3d(0, 800px, 0)'); // the whole sheet below the bottom edge
   });
 
   it('a horizontal swipe on the carousel track passes through and does not drag the sheet', () => {

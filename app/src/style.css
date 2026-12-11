@@ -4162,6 +4162,10 @@ body.jb-bottom #home {
     width: 400px;
   }
 }
+/* Put away below the screen's edge (#465): its shadow would still show along the bottom, and nothing in it takes a touch or focus. */
+#home.is-put-away {
+  visibility: hidden;
+}
 #home.is-entering {
   animation: home-enter 0.32s cubic-bezier(0.2, 0.9, 0.25, 1) both;
 }

@@ -1,7 +1,8 @@
 // Zero-state sheet on the fixture: launch with a location lands on the map with the sheet at peek, ranked from you; swiping the
 // carousel to a card whose stop is in view leaves the map alone, and to one under the sheet or off-screen brings that stop into the open
 // band; the map is the sheet's context: a pan of your own (150 m or more) ranks it from the map centre, the carousel's own pans never
-// do, and ◎ ranks from you again; the sheet's heights and tabs work, and Back lowers a raised sheet.
+// do, and ◎ ranks from you again; the sheet's heights and tabs work, Back lowers a raised sheet, and a drag past peek puts the sheet away
+// until the Nearby FAB or Back brings it back (#465).
 //   node e2e/zero-state-sheet.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -176,6 +177,69 @@ try {
   await page.waitForFunction(() => window.__tpbus.homeState.detent === 1, null, { timeout: 5000 });
   assert.equal(await page.evaluate(() => window.__tpbus.screen), 'map');
 
+  // Put away (#465): a drag down from peek past half its height puts the sheet below the screen's edge; the Nearby FAB brings it back at
+  // peek without moving the map or ranking from a new fix, and Back does the same. The FAB shows only while the sheet is away.
+  const putAway = async () => {
+    await page.waitForTimeout(400); // the sheet at rest at peek
+    const hb = await page.locator('#home-handle').boundingBox();
+    await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+    await page.mouse.down();
+    for (let k = 1; k <= 12; k++) await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2 + k * 20, { steps: 2 });
+    await page.mouse.up();
+    await page.waitForFunction(() => window.__tpbus.homeState.detent === 2, null, { timeout: 5000 });
+    await page.locator('#home-fab').waitFor({ state: 'visible', timeout: 5000 });
+  };
+  const mapNow = () =>
+    page.evaluate(() => {
+      const c = window.__tpbus.view.camera();
+      return { center: c.center.map(v => v.toFixed(6)), zoom: c.zoom.toFixed(3), origin: JSON.stringify(window.__tpbus.homeState.origin) };
+    });
+  assert.equal(await page.locator('#home-fab').isVisible(), false, 'no Nearby FAB while the sheet shows');
+  const before = await mapNow();
+  await putAway();
+  s = await state();
+  assert.equal(s.polling, '', 'no live times for a sheet off the screen');
+  assert.equal(s.marks.active, null, 'the card in view is not marked once the carousel is gone');
+  assert.equal(await page.locator('#home').isVisible(), false);
+  assert.equal(await page.evaluate(() => document.getElementById('home').inert), true);
+  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--home-h').trim()), '0px');
+  assert.equal(await page.locator('#home-fab').getAttribute('aria-label'), 'Bring back the stops panel');
+  assert.notEqual(
+    await page.locator('#home-fab').getAttribute('aria-label'),
+    await page.locator('#locate').getAttribute('aria-label'),
+    'the Nearby FAB is not ◎',
+  );
+  const boxes = await page.evaluate(() =>
+    ['home-fab', 'locate']
+      .map(id => document.getElementById(id).getBoundingClientRect().toJSON())
+      .concat(
+        [...document.querySelectorAll('.maplibregl-ctrl-attrib, .maplibregl-ctrl-bottom-right, .maplibregl-ctrl-bottom-left')]
+          .map(e => e.getBoundingClientRect().toJSON())
+          .filter(r => r.width && r.height),
+      ),
+  );
+  const overlap = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  for (const r of boxes.slice(0, 2)) assert.ok(r.width >= 44 && r.height >= 44, `a 44 px target: ${JSON.stringify(r)}`);
+  // Each FAB against the other and the map's attribution (whose own boxes nest inside one another).
+  for (const [i, r] of boxes.slice(0, 2).entries())
+    for (const o of boxes.slice(i + 1)) assert.ok(!overlap(r, o), `the FABs and attribution keep clear: ${JSON.stringify([r, o])}`);
+  assert.ok(boxes[0].bottom <= 780 && boxes[0].top >= 0, 'the Nearby FAB is on screen');
+  await page.goBack(); // Back brings a put-away sheet back to peek before it would leave the app
+  await page.waitForFunction(() => window.__tpbus.homeState.detent === 1, null, { timeout: 5000 });
+  await page.locator('#home-fab').waitFor({ state: 'hidden', timeout: 5000 });
+  assert.equal(await page.evaluate(() => window.__tpbus.screen), 'map');
+  await putAway();
+  await page.locator('#home-fab').focus();
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => window.__tpbus.homeState.detent === 1 && window.__tpbus.homeState.polling !== '', null, {
+    timeout: 5000,
+  });
+  await page.locator('#home-fab').waitFor({ state: 'hidden', timeout: 5000 });
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'home-handle', 'focus follows the sheet back');
+  assert.equal(await page.evaluate(() => document.getElementById('home').inert), false);
+  await page.waitForTimeout(400); // the settle
+  assert.deepEqual(await mapNow(), before, 'putting the sheet away and back never moves the map or re-ranks it');
+
   // Stop view has no peek (docs/stop-sheet-peek-design.md): dragging a stop below mid closes it, flat over the stop, and the sheet ranks
   // around the side left, pinned as card 0, until ◎. A stop ~2 km away, not a card here.
   const farId = await page.evaluate(
@@ -217,7 +281,7 @@ try {
 
   assert.deepEqual(errors, []);
   console.log(
-    'zero-state sheet: launch ranking, carousel pans only when hidden, search-this-area offer, heights, tabs, Back, and a stop closing into card 0',
+    'zero-state sheet: launch ranking, carousel pans only when hidden, search-this-area offer, heights, tabs, Back, put away and back, and a stop closing into card 0',
   );
 } finally {
   await browser.close();

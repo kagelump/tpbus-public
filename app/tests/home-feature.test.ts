@@ -275,13 +275,16 @@ describe('HomeChrome', () => {
   });
 });
 
+const HOME_DOM =
+  '<div id="fabs"><button id="home-fab" hidden></button></div>' +
+  '<div id="home" hidden><button id="home-handle"></button><div id="home-glance"></div><div id="home-tabs" inert>' +
+  '<div id="home-tabbar"></div><div id="home-panel"></div></div></div>';
+
 describe('HomePanel live times', () => {
   const visit = [{ routeId: 'ntpc:1' }];
   const NTPC_INDEX = { ...INDEX, visitsByLocation: { [L1.id]: visit, [L2.id]: visit, [FAR.id]: visit } } as unknown as StaticIndex;
   it('watches the sides it shows with a home watch on their city while shown, and stops it when hidden', () => {
-    document.body.innerHTML =
-      '<div id="home" hidden><button id="home-handle"></button><div id="home-glance"></div><div id="home-tabs" inert>' +
-      '<div id="home-tabbar"></div><div id="home-panel"></div></div></div>';
+    document.body.innerHTML = HOME_DOM;
     const watches: { request: Parameters<HomePanelDeps['watch']>[0]; log: string[]; h: Parameters<HomePanelDeps['watch']>[1] }[] = [];
     const panel = new HomePanel({
       watch: (request, h) => {
@@ -331,5 +334,105 @@ describe('HomePanel live times', () => {
     expect(watches).toHaveLength(1); // the same sides keep the same watch
     panel.hide();
     expect(watches[0]!.log).toEqual(['start', 'stop']);
+  });
+
+  it('put away (#465): hidden and inert, its live times paused and the Nearby FAB up; the FAB brings it back at peek', () => {
+    document.body.innerHTML = HOME_DOM;
+    const log: string[] = [];
+    const heights: number[] = [];
+    let marks = NO_MARKS;
+    const panel = new HomePanel({
+      watch: () => ({ start: () => void log.push('start'), stop: () => void log.push('stop') }),
+      data: () => ({
+        index: INDEX,
+        places: PLACES,
+        locToPlace: new Map(PLACES.flatMap(p => p.locations.map(l => [l.id, p] as const))),
+      }),
+      favorites: () => [L1.id],
+      recents: new RecentsStore(memoryKv() as never),
+      lang: () => 'en',
+      native: () => false,
+      topPx: () => 60,
+      openSide: () => {},
+      openRoute: () => {},
+      unstar: () => {},
+      locate: () => void log.push('locate'),
+      openSettings: () => {},
+      onHeight: h => void heights.push(h),
+      onActiveCard: () => {},
+      latestFix: () => null,
+      announce: () => {},
+      onMarks: m => void (marks = m),
+    });
+    const home = document.getElementById('home')!,
+      fab = document.getElementById('home-fab') as HTMLButtonElement;
+    panel.show(1);
+    expect(log).toEqual(['start']);
+    expect(fab.hidden).toBe(true); // no second way back while the sheet shows
+    expect(marks.starred).toEqual([L1.id]);
+
+    panel.settle(2); // happy-dom has no reduced motion: settle the animation's frames
+    return new Promise<void>(done => {
+      const wait = () => {
+        if (panel.detent !== 2 || fab.hidden) return void requestAnimationFrame(wait);
+        expect(heights.at(-1)).toBe(0);
+        expect(panel.visibleHeight()).toBe(0);
+        expect(home.classList.contains('is-put-away')).toBe(true);
+        expect(home.hasAttribute('inert')).toBe(true);
+        expect(log).toEqual(['start', 'stop']); // no live times for a sheet off the screen
+        expect(fab.getAttribute('aria-label')).toBe('Bring back the stops panel');
+        expect(marks.active).toBeNull(); // the card in view is not on screen; the stars stay
+        expect(marks.starred).toEqual([L1.id]);
+
+        fab.focus();
+        fab.click();
+        expect(panel.detent).toBe(1);
+        expect(home.hasAttribute('inert')).toBe(false);
+        expect(home.classList.contains('is-put-away')).toBe(false);
+        expect(fab.hidden).toBe(true);
+        expect(document.activeElement?.id).toBe('home-handle'); // focus follows the sheet back
+        expect(log).toEqual(['start', 'stop', 'start']); // live times again; never ◎'s locate
+        done();
+      };
+      wait();
+    });
+  });
+
+  it('hidden while put away (a stop opens), it comes back at peek with its live times', () => {
+    document.body.innerHTML = HOME_DOM;
+    const log: string[] = [];
+    const panel = new HomePanel({
+      watch: () => ({ start: () => void log.push('start'), stop: () => void log.push('stop') }),
+      data: () => ({
+        index: INDEX,
+        places: PLACES,
+        locToPlace: new Map(PLACES.flatMap(p => p.locations.map(l => [l.id, p] as const))),
+      }),
+      favorites: () => [L1.id],
+      recents: new RecentsStore(memoryKv() as never),
+      lang: () => 'zh-Hant',
+      native: () => false,
+      topPx: () => 60,
+      openSide: () => {},
+      openRoute: () => {},
+      unstar: () => {},
+      locate: () => {},
+      openSettings: () => {},
+      onHeight: () => {},
+      onActiveCard: () => {},
+      latestFix: () => null,
+      announce: () => {},
+    });
+    const fab = document.getElementById('home-fab') as HTMLButtonElement;
+    panel.show(1);
+    (panel as unknown as { drawer: { settle(s: number, a: boolean): void } }).drawer.settle(2, false);
+    expect(fab.hidden).toBe(false);
+    expect(fab.getAttribute('aria-label')).toBe('拉回站牌面板');
+    panel.hide();
+    expect(fab.hidden).toBe(true);
+    expect(panel.detent).toBe(1);
+    panel.show(panel.detent);
+    expect(document.getElementById('home')!.hasAttribute('inert')).toBe(false);
+    expect(log).toEqual(['start', 'stop', 'start']);
   });
 });

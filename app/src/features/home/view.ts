@@ -8,7 +8,7 @@ import type { DeviceClockEstimate } from '../../core/device-clock';
 import type { ArrivalsResult, City, Id, Place, StaticIndex } from '../../core/types';
 import type { Lang } from '../../core/i18n';
 import { tr } from '../../core/i18n';
-import type { DrawerSizes, DrawerStop } from '../../core/drawer';
+import { HOME_AWAY, type DrawerSizes, type HomeStop } from '../../core/drawer';
 import type { RecentsStore } from '../../core/recents';
 import {
   homeModel,
@@ -98,6 +98,10 @@ export class HomePanel {
   private tabBar: HTMLElement;
   private panel: HTMLElement;
   private handle: HTMLButtonElement;
+  /** The Nearby FAB (in #fabs): shown only while the sheet is put away, it brings the sheet back at peek (#465). */
+  private reopenFab: HTMLButtonElement;
+  /** The sheet rests put away below the screen (HOME_AWAY): out of the accessibility tree, its live times paused, the Nearby FAB up. */
+  private putAway = false;
   private drawer: HomeDrawer;
   private input: { isDragging(): boolean; cancel(): void };
   private poller: HomeArrivalsWatch | null = null;
@@ -130,6 +134,7 @@ export class HomePanel {
     this.tabsBox = this.el.querySelector<HTMLElement>('#home-tabs')!;
     this.tabBar = this.el.querySelector<HTMLElement>('#home-tabbar')!;
     this.panel = this.el.querySelector<HTMLElement>('#home-panel')!;
+    this.reopenFab = document.getElementById('home-fab') as HTMLButtonElement;
     this.drawer = new HomeDrawer(this.el, {
       sizes: () => this.sizes(),
       scroller: () => (this.drawer.p <= -0.5 ? this.panel : this.glance),
@@ -143,6 +148,7 @@ export class HomePanel {
     });
     this.tabBar.addEventListener('keydown', e => this.tabKey(e));
     this.handle.addEventListener('click', () => this.cycle());
+    this.reopenFab.addEventListener('click', () => this.reopen());
     this.glance.addEventListener('scroll', () => this.heldBriefly(), { passive: true });
   }
 
@@ -158,7 +164,7 @@ export class HomePanel {
   visibleHeight(): number {
     return this.shown ? Math.round(this.drawer.height()) : 0;
   }
-  get detent(): DrawerStop {
+  get detent(): HomeStop {
     return this.drawer.detent;
   }
   get isShown(): boolean {
@@ -202,6 +208,9 @@ export class HomePanel {
       this.handle.setAttribute('aria-label', this.handleLabel());
     }
     this.deps.onHeight(this.shown ? h : 0, p, settled);
+    // Put away only once it rests there; any frame on the way back (a settle to peek) brings it back at once. Last: coming back paints,
+    // which can re-lay the drawer out (measurePeek), and that inner frame's height must be the one left standing.
+    this.setPutAway(this.shown && (settled ? p >= 2 : this.putAway && p >= 2));
   }
   private handleLabel() {
     const lang = this.deps.lang(),
@@ -212,6 +221,43 @@ export class HomePanel {
         ? tr(lang, '全開附近站牌面板', 'Open the nearby stops panel fully')
         : tr(lang, '收合附近站牌面板', 'Collapse the nearby stops panel');
   }
+  /**
+   * The sheet comes to rest put away, or leaves it. Put away it is hidden and inert (no touch area on a native map, nothing for a screen
+   * reader), its live times stop and the card in view is no longer marked on the map (the starred sides still are); the Nearby FAB shows
+   * in its place. Coming back paints it, which restarts the live times.
+   */
+  private setPutAway(away: boolean) {
+    if (away === this.putAway) return;
+    this.putAway = away;
+    this.el.classList.toggle('is-put-away', away);
+    this.el.toggleAttribute('inert', away);
+    this.syncReopenFab();
+    if (away) {
+      // Focus inside a sheet that leaves (a swipe by a screen-reader user) goes to the control that brings it back.
+      if (this.el.contains(document.activeElement)) focusControl(this.reopenFab, false);
+      this.poller?.stop();
+      this.poller = null;
+      this.pollIds = '';
+      this.syncMarks();
+    } else this.paint();
+  }
+  private syncReopenFab() {
+    const lang = this.deps.lang(),
+      label = tr(lang, '拉回站牌面板', 'Bring back the stops panel');
+    this.reopenFab.hidden = !(this.shown && this.putAway);
+    if (this.reopenFab.getAttribute('aria-label') !== label) {
+      this.reopenFab.setAttribute('aria-label', label);
+      this.reopenFab.title = label;
+    }
+  }
+  /** The Nearby FAB: the sheet back at peek as it was, with its starred and nearby sides. It never moves the map or asks for a fix. */
+  private reopen() {
+    if (!this.shown) return;
+    const hadFocus = document.activeElement === this.reopenFab;
+    this.drawer.settle(1);
+    this.setPutAway(false); // at once (after the settle starts, so a re-layout reads it as moving), so the handle can take focus now
+    if (hadFocus) focusControl(this.handle, false);
+  }
   private cycle() {
     if (this.input.isDragging()) return;
     const d = this.drawer.detent;
@@ -219,7 +265,7 @@ export class HomePanel {
   }
 
   // ---- visibility
-  show(stop: DrawerStop = 1) {
+  show(stop: HomeStop = 1) {
     if (!this.shown) {
       this.shown = true;
       this.el.hidden = false;
@@ -227,7 +273,10 @@ export class HomePanel {
       this.drawer.layout();
       this.drawer.settle(stop, false); // paint() above started the live-times poll
       this.tick = window.setInterval(() => this.paint(), TICK_MS);
-    } else if (stop !== this.drawer.detent) this.drawer.settle(stop);
+    } else if (stop !== this.drawer.detent) {
+      this.drawer.settle(stop);
+      if (stop !== HOME_AWAY) this.setPutAway(false); // at once, as HomePanel.settle does (openTab focuses the tab bar next)
+    }
   }
   /**
    * Come back at peek as a stop sheet leaves (closing a stop): the sheet rises into place under the leaving one, in the same movement,
@@ -248,6 +297,16 @@ export class HomePanel {
     this.drawer.cancel();
     this.pendingPan = null;
     this.el.hidden = true;
+    // It comes back at peek (features/home/controller syncHome), never put away: leave that rest now, so showing it again never passes
+    // through it (a layout at the old rest would pause the live times it has just started). Cleared here, not through setPutAway, which
+    // would paint a sheet that is gone.
+    if (this.putAway) {
+      this.putAway = false;
+      this.el.classList.remove('is-put-away');
+      this.el.removeAttribute('inert');
+      this.syncReopenFab();
+    }
+    if (this.drawer.detent === HOME_AWAY) this.drawer.settle(1, false);
     this.poller?.stop();
     this.poller = null;
     this.pollIds = '';
@@ -375,6 +434,7 @@ export class HomePanel {
   }
   /** Poll every side the sheet shows; a new set of sides starts a new poller (the old result still covers the sides it was fetched for). */
   private startPolling(view: HomeView) {
+    if (this.putAway) return; // no live times until it comes back (setPutAway stopped them)
     const ids = homeLocationIds(view.model, view.recents);
     const key = ids.join(',');
     if (key === this.pollIds && this.poller) return;
@@ -459,6 +519,7 @@ export class HomePanel {
   /** Re-render. `reranked`: the order may have changed, so the carousel goes back to its first card. */
   paint(reranked = false) {
     if (!this.shown) return;
+    if (this.putAway) return this.syncReopenFab(); // nobody sees it: painted when it comes back (setPutAway); the FAB follows the language
     if (this.holding && !reranked) {
       this.paintPending = true;
       return;
@@ -503,6 +564,7 @@ export class HomePanel {
     this.syncMarks(); // the stars and the card in view (also with no carousel)
     this.measurePeek();
     this.handle.setAttribute('aria-label', this.handleLabel());
+    this.syncReopenFab(); // its label follows the language
     if (v) this.startPolling(v);
   }
   /** The scroll offset that brings card `k` to the start of the track. */
@@ -548,7 +610,8 @@ export class HomePanel {
   }
   /** Tell the map which stops to highlight, when that changes. */
   private syncMarks() {
-    const m = mapMarks(this.model, this.active, this.shown, this.el.classList.contains('is-full'), this.detail);
+    // The card in view is marked only while the carousel shows: not at full, nor put away.
+    const m = mapMarks(this.model, this.active, this.shown, this.putAway || this.el.classList.contains('is-full'), this.detail);
     if (sameMarks(m, this.marks)) return;
     this.marks = m;
     this.deps.onMarks?.(m);
@@ -628,7 +691,8 @@ export class HomePanel {
       polling: this.pollIds,
     };
   }
-  settle(stop: DrawerStop) {
+  settle(stop: HomeStop) {
     this.drawer.settle(stop);
+    if (stop !== HOME_AWAY) this.setPutAway(false);
   }
 }
