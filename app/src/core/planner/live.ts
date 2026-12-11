@@ -19,6 +19,9 @@ export type LiveArrival = Pick<
 export const liveArrivals = (res: Pick<ArrivalsResult, 'arrivals' | 'sourceUpdatedAt'>): LiveArrival[] =>
   res.arrivals.map(a => (a.sourceUpdatedAt == null && res.sourceUpdatedAt != null ? { ...a, sourceUpdatedAt: res.sourceUpdatedAt } : a));
 
+/** Reaching the stop less than this before a live bus is a close call: walks are straight-line guesses and ETAs drift. */
+export const CATCH_MARGIN_S = 90;
+
 const NOT_HERE: ReadonlySet<Arrival['status']> = new Set(['last_bus_gone', 'not_in_service', 'skipped']);
 
 /**
@@ -43,9 +46,19 @@ export function liveWait(arrivals: readonly LiveArrival[], now: number, fallback
     )
       return fallback(pattern, pos, readyAt);
     const busAt = clock + a.etaSeconds * 1000;
-    // The rider gets there after the next bus: the feed says nothing about the one after it.
-    if (busAt < readyAt) return fallback(pattern, pos, readyAt);
-    return { waitS: (busAt - readyAt) / 1000, source: 'live' };
+    if (busAt < readyAt) {
+      // The rider gets there after the next bus. The feed says nothing about the one after it, but where the route publishes a
+      // headway, that bus is about one headway behind: wait for it (as a headway estimate, never as live) rather than half a headway
+      // from now, which would assume the bus just missed is still to come.
+      const h = fallback(pattern, pos, readyAt);
+      if (!h || h.source !== 'headway' || h.headwayS === undefined) return h;
+      const following = busAt + h.headwayS * 1000;
+      if (following < readyAt) return h;
+      const waitS = (following - readyAt) / 1000;
+      return { ...h, waitS, maxS: Math.max(h.maxS ?? 0, waitS) };
+    }
+    const waitS = (busAt - readyAt) / 1000;
+    return { waitS, source: 'live', ...(waitS < CATCH_MARGIN_S ? { tight: true } : {}) };
   };
 }
 

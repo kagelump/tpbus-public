@@ -14,6 +14,8 @@ export interface WaitEstimate {
   maxS?: number;
   /** The published mean headway in seconds (a headway wait's frequency), when known. */
   headwayS?: number;
+  /** A live bus the rider reaches with under CATCH_MARGIN_S to spare: they may miss it. */
+  tight?: boolean;
   source: WaitSource;
 }
 
