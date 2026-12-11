@@ -7,8 +7,9 @@
 //
 // A row's ceiling is a margin above the larger of the two cities' measures (the table's comments), so a regression (a citywide part
 // on a selection, a part resent unchanged, a second commit) trips it. A bundle rebuild moves the bundled city's numbers: most rows have
-// wide margins, but the route and ride rows grow with the longest route, and a rebuild that lengthens it is meant to trip them. Never raise a ceiling to
-// get green without saying why in the audit doc. A new interaction in the drive needs a row here (the first test checks it).
+// wide margins, but the route and ride rows grow with the longest route, and a rebuild that lengthens it is meant to trip them.
+// Never raise a ceiling to get green without saying why in the audit doc. A new interaction in the drive needs a row here (the first
+// test checks it).
 //
 // What the bridge measures are: UTF-8 bytes of every message posted, scene transactions that replaced the context (`ctx`), messages, and
 // the channels carried. Not measured here (device or Simulator only): native decode and apply, source writes, frame gaps.
