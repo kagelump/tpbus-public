@@ -6,16 +6,31 @@ import { RENDERER_PROTOCOL_VERSION, type SemanticHighlight } from '../src/render
 import { NativeRendererClient, type NativeRendererBridge } from '../src/renderers/native-renderer-client';
 import { emptyScene, taipeiCamera } from './fixtures/renderer/scenes';
 
-async function sentKinds(platform: string, planLegs: boolean | undefined): Promise<string[]> {
+const leg = (kind: SemanticHighlight['kind']): SemanticHighlight => ({
+  id: kind,
+  kind,
+  points: [
+    [121.5, 25],
+    [121.51, 25.01],
+  ],
+  colorIndex: 0,
+  selected: true,
+});
+
+async function sentKinds(platform: string, planLegs: boolean | undefined): Promise<{ init: string[]; update: string[] }> {
   const posts: string[] = [];
+  let init = '';
   const bridge: NativeRendererBridge = {
-    initialize: async () => ({
-      protocolVersion: RENDERER_PROTOCOL_VERSION,
-      closeUpVehicleQuads: true,
-      tiltLevels: ['flat'],
-      persistentOfflineBasemap: true,
-      ...(planLegs === undefined ? {} : { planLegs }),
-    }),
+    initialize: async ({ payload }) => (
+      (init = payload),
+      {
+        protocolVersion: RENDERER_PROTOCOL_VERSION,
+        closeUpVehicleQuads: true,
+        tiltLevels: ['flat'],
+        persistentOfflineBasemap: true,
+        ...(planLegs === undefined ? {} : { planLegs }),
+      }
+    ),
     suspend: async () => {},
     resume: async () => {},
     dispose: async () => {},
@@ -28,32 +43,29 @@ async function sentKinds(platform: string, planLegs: boolean | undefined): Promi
     subscribeDirect: () => () => {},
   };
   const client = new NativeRendererClient(bridge, { loadBaseStyleJson: async () => undefined, trace: null, platform: () => platform });
-  await client.initialize({ generation: 1, initialCamera: taipeiCamera, initialScene: emptyScene });
-  const leg = (kind: SemanticHighlight['kind']): SemanticHighlight => ({
-    id: kind,
-    kind,
-    points: [
-      [121.5, 25],
-      [121.51, 25.01],
-    ],
-    colorIndex: 0,
-    selected: true,
-  });
+  // A renderer recreated over an open plan: its initial scene already holds the legs.
+  const initialScene = { ...emptyScene, context: { ...emptyScene.context, highlights: [leg('planLeg')] } };
+  await client.initialize({ generation: 1, initialCamera: taipeiCamera, initialScene });
   client.update({
     generation: 1,
     revision: 1,
     replace: { context: { routes: [], stops: [], highlights: [leg('planLeg'), leg('approach')] } },
   });
   const sent = JSON.parse(posts.at(-1)!) as { transaction: { replace: { context: { highlights: SemanticHighlight[] } } } };
-  return sent.transaction.replace.context.highlights.map(h => h.kind);
+  const sentInit = JSON.parse(init) as { initialScene: { context: { highlights: SemanticHighlight[] } } };
+  return {
+    init: sentInit.initialScene.context.highlights.map(h => h.kind),
+    update: sent.transaction.replace.context.highlights.map(h => h.kind),
+  };
 }
 
 describe('planLeg highlights on the native renderers', () => {
   it('cross as lanes to an Android binary that does not know them', async () => {
-    expect(await sentKinds('android', undefined)).toEqual(['lane', 'approach']);
+    expect(await sentKinds('android', undefined)).toEqual({ init: ['lane'], update: ['lane', 'approach'] });
   });
   it('cross as they are where the native knows them, or draws any kind', async () => {
-    expect(await sentKinds('android', true)).toEqual(['planLeg', 'approach']);
-    expect(await sentKinds('ios', undefined)).toEqual(['planLeg', 'approach']);
+    // The initial scene goes before the capabilities are known: on Android it always carries lanes (drawn alike).
+    expect(await sentKinds('android', true)).toEqual({ init: ['lane'], update: ['planLeg', 'approach'] });
+    expect(await sentKinds('ios', undefined)).toEqual({ init: ['planLeg'], update: ['planLeg', 'approach'] });
   });
 });

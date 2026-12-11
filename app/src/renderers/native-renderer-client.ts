@@ -13,6 +13,7 @@ import {
   type RendererDiagnosticsSnapshot,
   type RendererEvent,
   type RendererStyleConfig,
+  type SemanticHighlight,
   type SceneReplay,
   type SceneSnapshot,
   type SceneTransaction,
@@ -194,7 +195,9 @@ export class NativeRendererClient implements TPBusRenderer, RendererDiagnostics 
       protocolVersion: RENDERER_PROTOCOL_VERSION,
       generation: config.generation,
       initialCamera: config.initialCamera,
-      initialScene: config.initialScene,
+      // Capabilities come back from this call, so on Android the initial scene (a renderer recreated over an open plan) always sends
+      // planner legs as lanes: a new binary draws the two alike.
+      initialScene: this.platform() === 'android' ? planLegsToLanes(config.initialScene) : config.initialScene,
       ...(config.styleConfig ? { styleConfig: config.styleConfig } : {}),
       ...(baseStyleJSON ? { baseStyleJSON } : {}),
     });
@@ -268,11 +271,7 @@ export class NativeRendererClient implements TPBusRenderer, RendererDiagnostics 
       );
       replace = { ...replace, fleet: { ...replace.fleet!, paths: wirePaths } };
     }
-    if (this.planLegsAsLanes && context?.highlights?.some(h => h.kind === 'planLeg')) {
-      const c = replace.context!;
-      const highlights = c.highlights!.map(h => (h.kind === 'planLeg' ? { ...h, kind: 'lane' as const } : h));
-      replace = { ...replace, context: { ...c, highlights } };
-    }
+    if (this.planLegsAsLanes && context) replace = planLegsToLanes(replace);
     if (this.compactMotion && replace.fleet?.tracks.length) {
       // Wire-only shape from here on: the transaction is serialised, never read back as a scene.
       const tracks = replace.fleet.tracks.map(compactTrack) as unknown as VehicleTrack[];
@@ -449,3 +448,10 @@ export function compactTrack(track: VehicleTrack): VehicleTrack | WireCompactTra
 export type WireCompactTrack = Omit<Extract<VehicleTrack, { knots: unknown }>, 'knots'> & {
   motion: { at: number; t: number[]; s: number[]; v: number[]; brk?: number[] };
 };
+
+/** The scene part with its planner legs as 'lane' highlights (the same object when it has none). */
+function planLegsToLanes<T extends { context?: { highlights?: readonly SemanticHighlight[] } }>(part: T): T {
+  const c = part.context;
+  if (!c?.highlights?.some(h => h.kind === 'planLeg')) return part;
+  return { ...part, context: { ...c, highlights: c.highlights.map(h => (h.kind === 'planLeg' ? { ...h, kind: 'lane' as const } : h)) } };
+}
