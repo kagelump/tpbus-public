@@ -1,4 +1,4 @@
-// core/trip (#370, Ryan's v2 active-trip design of 2026-12-11): the stages a started trip moves through from the rider's fixes and the
+// core/trip (Ryan's v2 active-trip design of 2026-12-11): the stages a started trip moves through from the rider's fixes and the
 // bus feed, the buses a waiting rider can take, and which bus the rider got on.
 import { describe, expect, it } from 'vitest';
 import { buildTransitNetwork } from '../src/core/planner/network';

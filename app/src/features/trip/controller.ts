@@ -1,4 +1,4 @@
-// features/trip/controller: the active trip's session, headless (#370; Ryan's v2 design of 2026-12-11). It holds core/trip's state and
+// features/trip/controller: the active trip's session, headless (Ryan's v2 design of 2026-12-11). It holds core/trip's state and
 // feeds it: the rider's fixes, the live arrivals at the stop the rider is walking to or waiting at (every ARRIVALS_POLL_MS), and the bus
 // feed while the rider may have boarded (core/trip/boarding). Before boarding it re-plans quietly on each arrivals refresh: the same stop
 // updates its times, and another way takes over only when it arrives TRIP.replanGainMs sooner and no listed bus is pulling in. No DOM.

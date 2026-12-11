@@ -1,4 +1,4 @@
-// The active trip (#370, Ryan's v2 design of 2026-12-11): after Start on a planned option, the app follows the rider through it, one
+// The active trip (Ryan's v2 design of 2026-12-11): after Start on a planned option, the app follows the rider through it, one
 // "now" at a time: walk to the stop, wait, ride, get off, (change: walk, wait, ride), final walk, arrived. Pure: no DOM, no map, no
 // clock; the caller feeds the rider's fixes, the boarding detector's answers (core/trip/boarding) and the time.
 //
