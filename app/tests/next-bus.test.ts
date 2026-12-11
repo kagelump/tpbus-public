@@ -102,6 +102,9 @@ describe('pickNextBus (the shared next-bus policy)', () => {
     const ev = evidence([{ vehicle: 'a', pattern: 'tpe:R1:0', s: 1100 }]);
     expect(pickNextBus(ev, 'tpe:R1:0', 4, null)).toMatchObject({ next: null, held: 'no-eta' });
     expect(pickNextBus(ev, 'tpe:R1:0', 4, eta(60, 181))).toMatchObject({ next: null, held: 'no-eta' });
+    // Stamped in the future (shown as 時間未知, #264): no evidence either; a stamp within the skew tolerance still counts.
+    expect(pickNextBus(ev, 'tpe:R1:0', 4, eta(60, -31))).toMatchObject({ next: null, held: 'no-eta' });
+    expect(pickNextBus(ev, 'tpe:R1:0', 4, eta(60, -29)).next).toMatchObject({ vehicle: 'a' });
   });
 
   it('holds a bus too far away to make the estimate (too-far-for-eta)', () => {

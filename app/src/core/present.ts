@@ -15,7 +15,7 @@ import { failedFetchAgeText } from './refresh';
 import { feedClocksOf, judgeFeedClock } from './eta-clock';
 import { isCityRow } from './intercity';
 import type { DeviceClockEstimate } from './device-clock';
-import { aheadClockAdvice, deviceClockAheadText } from './source';
+import { aheadClockAdvice } from './source';
 import { repeatVisitHints, visitKey, visitHintText } from './repeat-visits';
 
 export interface PresentRow {
@@ -205,12 +205,9 @@ export function presentLocation(input: {
             ? tr(lang, '部分資料來源未提供更新時間，無法顯示其到站時間', 'Some sources gave no update time; those arrival times are hidden')
             : tr(lang, '來源未提供更新時間，暫不顯示到站時間', 'The source gave no update time; arrival times are hidden'),
       });
-    // A fast device clock (stale only by it) wins the advice: it also explains any clock that still reads ahead of a fast device. Else
-    // the ahead clocks' advice, the same for both cities (#264).
-    const why =
-      ahead > aheadClocks.length && deviceClockAheadText(input.deviceClock, lang)
-        ? deviceClockAheadText(input.deviceClock, lang)!
-        : aheadClockAdvice(aheadClocks, input.now, input.deviceClock, lang);
+    // One advice for both causes, the same for both cities (#264): a device clock measured fast (the data stale only by it) or slow, else
+    // the ahead clocks' cause when trusted time can tell.
+    const why = aheadClockAdvice(aheadClocks, input.now, input.deviceClock, lang);
     if (ahead)
       notices.push({
         kind: 'unknown',

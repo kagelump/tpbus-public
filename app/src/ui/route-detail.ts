@@ -229,13 +229,14 @@ const arrivalNotice = (arrivals: RouteSheetArrivals, now: number, lang: Lang, cl
   }
   // One fixed order, whatever order the rows come in: no clock, then a clock ahead of the device, then stale data, then a fast device.
   if (noClock) return tr(lang, '到站時間暫無法確認（更新時間未知）', 'Arrival times unavailable (source update time unknown)');
-  const fast = clockFast ? deviceClockAheadText(clock, lang) : null;
-  // A clock ahead of the device gets the same advice as the stop sheet's (core/present, #264): a measured fast device wins, since it
-  // explains the stale rows and rules out "not your device".
-  const why = ahead.length ? (fast ?? aheadClockAdvice(ahead, now, clock, lang)) : fast;
-  if (ahead.length) return tr(lang, `到站時間暫無法確認（${why}）`, `Arrival times unavailable (${why})`);
+  // A clock ahead of the device gets the same advice as the stop sheet's (core/present `aheadClockAdvice`, #264).
+  if (ahead.length) {
+    const why = aheadClockAdvice(ahead, now, clock, lang);
+    return tr(lang, `到站時間暫無法確認（${why}）`, `Arrival times unavailable (${why})`);
+  }
   if (minutes) return tr(lang, `到站時間已 ${minutes} 分鐘未更新`, `Arrival times haven’t updated in ${minutes} min`);
-  return why ? tr(lang, `到站時間暫無法確認（${why}）`, `Arrival times unavailable (${why})`) : null;
+  const fast = clockFast ? deviceClockAheadText(clock, lang) : null;
+  return fast ? tr(lang, `到站時間暫無法確認（${fast}）`, `Arrival times unavailable (${fast})`) : null;
 };
 
 const stopRow = (

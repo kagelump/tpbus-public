@@ -58,7 +58,10 @@ export function pickNextBus(
     now = ev.sourceNow(pattern.split(':', 1)[0] as SourceId);
   const age = eta ? (now - eta.sourceUpdatedAt) / 1000 : Infinity;
   const remaining =
-    eta && age <= NEXT_BUS.etaMaxAgeS && (eta.predictionExpiresAt === undefined || now < eta.predictionExpiresAt)
+    eta &&
+    age <= NEXT_BUS.etaMaxAgeS &&
+    age >= -NEXT_BUS.etaMaxAheadS &&
+    (eta.predictionExpiresAt === undefined || now < eta.predictionExpiresAt)
       ? Math.max(0, eta.etaSeconds - age)
       : null;
   /** An earlier leg ends `gapM` from this leg's first stop; `beyondStops` stops on from its end to the stop. */

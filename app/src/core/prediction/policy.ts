@@ -30,4 +30,7 @@ export const NEXT_BUS = {
   slackM: 400,
   slackS: 60,
   etaMaxAgeS: 180,
+  /** An estimate stamped further ahead of the source's own clock than this is no evidence: its stamp is wrong, and the app shows it
+   *  as 時間未知 (core/eta-clock SKEW_TOLERANCE_MS, #264). */
+  etaMaxAheadS: 30,
 };
