@@ -1,4 +1,4 @@
-import type { StaticIndex, ArrivalsResult, ArrivalScope } from '../core/types';
+import type { StaticIndex, ArrivalsResult, ArrivalScope, Place } from '../core/types';
 import { tlog, perfOn } from '../perf';
 import { work } from '../measurement/work';
 import { asset } from './asset';
@@ -6,6 +6,7 @@ import type { Clock, DataWorkerPort, Scheduler, WorkerHost } from '../ports';
 import { liveClock, liveScheduler } from '../platform/clock';
 import type { PackRef } from '../core/packs';
 import type { EnsureRegionsResult } from './data-core';
+import { IndexAssembler, isIndexPart, type IndexHead } from './index-transfer';
 type Pending = { res: (v: any) => void; rej: (e: Error) => void };
 /**
  * Longest an arrivals call may wait for the worker: above Taipei's and New Taipei's 20 s transport timeouts plus the
@@ -92,10 +93,13 @@ export function deferredWorkerHost(host: Promise<WorkerHost>): WorkerHost {
     },
   };
 }
-/** The worker's init reply: the index, where it came from, and the packs it was built from (step 4.4a). */
-type InitReply = { index: StaticIndex; source: string; packs?: PackRef[] };
-/** A refreshed index's handler; `packs` is absent when a browser flow stands in for a refresh. */
-type IndexHandler = (i: StaticIndex, source: string, packs?: PackRef[]) => void;
+/**
+ * The worker's init reply: the index, where it came from, the packs it was built from (step 4.4a), and its places as the worker grouped
+ * them (data/worker-protocol.ts `serveDataCore`; absent from a port that does not group).
+ */
+type InitReply = { index: StaticIndex; source: string; packs?: PackRef[]; places?: Place[] };
+/** A refreshed index's handler; `packs` and `places` are absent when a browser flow stands in for a refresh. */
+type IndexHandler = (i: StaticIndex, source: string, packs?: PackRef[], places?: Place[]) => void;
 /** The time, timers and seed URL a client runs on: the page's by default, a VirtualClock's in the L3 kernel (step 4.8). */
 export interface DataClientPorts {
   /** Dates a refresh problem. */
@@ -116,7 +120,7 @@ export class DataClient {
   private pending = new Map<number, Pending>();
   private indexHandler: IndexHandler | null = null;
   /** A refreshed index that arrived before the app installed its handler (the newest one only; an older one is superseded). */
-  private heldIndex: { index: StaticIndex; source: string; packs?: PackRef[] } | null = null;
+  private heldIndex: { index: StaticIndex; source: string; packs?: PackRef[]; places?: Place[] } | null = null;
   /**
    * The last stop-data refresh failed (a download cut off, corrupt, the host down) or was rejected by validation, and none has
    * succeeded since: the app is on the data it had, which the UI says. Null until then, and again after a refresh lands.
@@ -142,7 +146,7 @@ export class DataClient {
     queueMicrotask(() => {
       const held = this.heldIndex;
       this.heldIndex = null;
-      if (held && this.indexHandler) this.indexHandler(held.index, held.source, held.packs);
+      if (held && this.indexHandler) this.indexHandler(held.index, held.source, held.packs, held.places);
     });
   }
   /**
@@ -173,11 +177,22 @@ export class DataClient {
       console.error('[tpbus] ' + error.message);
       this.rejectPending(error);
     };
-    // Reading e.data deserializes the whole reply on the main thread (an index is large): one span covers it and its handling.
+    // An index comes in parts (data/index-transfer.ts), each its own message: they are kept until the message that carries the index.
+    const assembler = new IndexAssembler();
+    // Reading e.data deserializes the message on the main thread: one span covers it and its handling.
     w.onmessage = e =>
       work('worker_message', () => {
         if (w !== this.w) return; // a replaced worker's late message
-        const m = e.data;
+        let m = e.data;
+        if (isIndexPart(m)) return assembler.add(m);
+        try {
+          if (m.head) m = this.assemble(assembler, m);
+          else if (m.ok?.head) m = { ...m, ok: this.assemble(assembler, m.ok) };
+        } catch (error) {
+          console.error(`[tpbus] ${String(error)}`);
+          if (m.event) return; // a refresh that did not arrive whole is dropped: the app keeps its index, and the next one comes whole
+          m = { id: m.id, error: String(error) };
+        }
         if (m.event === 'log') {
           console.info(m.line);
           return;
@@ -189,8 +204,8 @@ export class DataClient {
             this.refreshProblem = null;
             this.onRefreshProblem();
           }
-          if (this.indexHandler && !this.heldIndex) this.indexHandler(m.index, m.source, m.packs);
-          else this.heldIndex = { index: m.index, source: m.source, packs: m.packs }; // not handed over yet (a held one is superseded)
+          if (this.indexHandler && !this.heldIndex) this.indexHandler(m.index, m.source, m.packs, m.places);
+          else this.heldIndex = { index: m.index, source: m.source, packs: m.packs, places: m.places }; // not handed over yet (a held one is superseded)
           return;
         }
         if (m.event === 'refresh-failed' || m.event === 'refresh-rejected') {
@@ -209,6 +224,14 @@ export class DataClient {
           ? p.rej(Object.assign(new Error(m.error), typeof m.retryAfterMs === 'number' ? { retryAfterMs: m.retryAfterMs } : {}))
           : p.res(m.ok);
       });
+  }
+  /** A message with an index head, with the index (and its places) built from it and the parts before it in place of the head. */
+  private assemble<M extends { head: IndexHead }>(assembler: IndexAssembler, m: M) {
+    const t = performance.now();
+    const { head, ...rest } = m;
+    const out = { ...rest, ...assembler.finish(head) };
+    tlog('ipc index assembled', t, { parts: head.parts });
+    return out;
   }
   private rejectPending(error: Error) {
     const waiting = [...this.pending.values()];

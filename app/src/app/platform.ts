@@ -12,22 +12,18 @@ import type { Camera } from '../core/scene';
 import type { Place } from '../core/types';
 import type { ViewThemes } from '../core/theme';
 import { realNow } from '../perf-clock';
-import { installRenderProbe, perfFlag, perfOn, tlog } from '../perf';
+import { perfFlag, perfOn } from '../perf';
 import { TileLoadStats, type TileSummary } from '../data/tile-cache';
 import { RendererMapHost, type HostRenderer, type RecoveryPolicy } from '../renderer-host/renderer-map-host';
 import { NativeAndroidRenderer } from '../renderers/native-android-renderer';
 import { NativeIOSRenderer } from '../renderers/native-ios-renderer';
-import { GlJsRenderer } from '../renderers/gl-js-renderer';
 import { effectiveLabelsAvoidBusPaths, onNativeExperimentsChange } from '../renderers/native-experiments';
-import { LAUNCH_TILE_CAP_MS, installTileRetry, prepareBaseMap } from '../backends/gl-js/base-map';
-import { MapLibreDriver, baseSettled, createGlMap } from '../backends/gl-js/gl-map-driver';
-import { LaunchGrid } from '../backends/gl-js/launch-grid';
-import { GlScene, blankImageResolver } from '../backends/gl-js/gl-scene';
-import type { Map as MapLibreMap, MapSourceDataEvent } from 'maplibre-gl';
+import type { MapLibreDriver } from '../backends/gl-js/gl-map-driver';
+import type { LaunchGrid } from '../backends/gl-js/launch-grid';
+import type { GlScene } from '../backends/gl-js/gl-scene';
+import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { NoMap } from '../ui/perf-nomap';
-import { GlSceneFeed } from '../backends/gl-js/gl-scene-feed';
-import { DEFAULT_LANG } from '../core/i18n';
-import { styleWritable } from '../backends/gl-js/map-rebuild';
+import type { GlSceneFeed } from '../backends/gl-js/gl-scene-feed';
 
 export type MapKind = 'native' | 'gl';
 export const MAP_KINDS: readonly MapKind[] = ['native', 'gl'];
@@ -223,6 +219,20 @@ export interface GlBackend {
  * the host's `signals` and `labels`; a tap on a signal head opens its card. `backend` reads the GL objects for the diagnostics.
  */
 export function glMapHost(opts: { offline: boolean }): { host: RendererMapHost; backend: GlBackend } {
+  // The GL backend's code (GlScene, its layers, the driver; app/gl-renderer.ts) and MapLibre itself are loaded from here, never by the
+  // page's own bundle: iOS on its native map never fetches or parses them (tpbus#150). Both start now, while the app is still being wired,
+  // and in parallel, so the renderer's first `init` rarely waits on either.
+  // A chunk that failed to load is asked for again at the next init (the host's recovery), not held as a rejection; meanwhile its
+  // failure is the init's to report.
+  const loadGlCode = () => {
+    const p = import('./gl-renderer');
+    p.catch(() => {
+      if (glCode === p) glCode = null;
+    });
+    return p;
+  };
+  let glCode: ReturnType<typeof loadGlCode> | null = loadGlCode();
+  void import('../backends/gl-js/map-gl').catch(() => {}); // only warms the module cache: base-map.ts imports it and reports its failure
   let driver: MapLibreDriver | null = null,
     scene: GlScene | null = null,
     feed: GlSceneFeed | null = null,
@@ -230,57 +240,27 @@ export function glMapHost(opts: { offline: boolean }): { host: RendererMapHost; 
     grid: LaunchGrid | null = null,
     // The app's place list as the host last handed it over (at `init`, before the scene exists): the renderer's stop catalog.
     catalog: { places: readonly Place[]; weightOf: (p: Place) => number } | null = null;
-  const tileLoads = perfOn() ? new TileLoadStats() : undefined;
-  const makeRenderer = async ({ container, start, themes }: { container: string; start: Camera; themes: ViewThemes }) => {
-    const t0 = performance.now();
-    // Kept-tile upkeep (a newer release's copy, a last-used time) waits until the base source settles, or LAUNCH_TILE_CAP_MS: it never
-    // competes with the launch's own tile loads.
-    let finishLaunch!: () => void;
-    const quiet = new Promise<void>(resolve => (finishLaunch = resolve));
-    const launchCap = setTimeout(finishLaunch, LAUNCH_TILE_CAP_MS);
-    void quiet.then(() => {
-      clearTimeout(launchCap);
-      grid?.dismiss();
-    });
-    const { gl, style } = await prepareBaseMap({ offline: opts.offline, container, start, themes, tileLoads, quiet });
-    const off = PERF_NO_MAP ? await import('../ui/perf-nomap') : null;
-    if (off) off.hideAllLayers(style);
-    const map = await createGlMap(gl, {
-      container,
-      style,
-      start,
-      onBuilt: m => {
-        if (off) noMap = off.stopMapDrawing(m);
-        m.setMissingStyleImageResolver(blankImageResolver(m));
-        if (tileLoads) perfProbes(m, style, tileLoads, () => host.whenBaseShown(30_000), t0);
+  // Perf builds: the launch tiles' timings. Made with the renderer, at boot, once perf logging is on (bootstrap.ts enablePerf), not when
+  // the host is built before it.
+  let tileLoads: TileLoadStats | undefined;
+  const makeRenderer = async (at: { container: string; start: Camera; themes: ViewThemes }) => {
+    tileLoads ??= perfOn() ? new TileLoadStats() : undefined;
+    const { makeGlRenderer } = await (glCode ??= loadGlCode());
+    return makeGlRenderer(at, {
+      offline: opts.offline,
+      noMap: PERF_NO_MAP,
+      tileLoads,
+      host,
+      catalog: () => catalog,
+      built: parts => {
+        driver = parts.driver ?? driver;
+        grid = parts.grid ?? grid;
+        scene = parts.scene ?? scene;
+        feed = parts.feed ?? feed;
       },
+      noMapReady: n => (noMap = n),
+      feed: () => feed,
     });
-    installTileRetry(map);
-    const own = (driver = new MapLibreDriver(map, styleWritable));
-    grid = new LaunchGrid(map, {
-      writable: styleWritable,
-      settled: () => baseSettled(map, styleWritable),
-      deadline: t0 + LAUNCH_TILE_CAP_MS,
-    });
-    own.onBasemapUsable(finishLaunch);
-    scene = new GlScene(map, {
-      Marker: gl.Marker,
-      style,
-      themes,
-      appCamera: host.appCamera,
-      places: catalog?.places ?? [],
-      weightOf: catalog?.weightOf ?? (p => p.locations.length),
-      lang: DEFAULT_LANG,
-      laneStrength: () => 1,
-      isRouteGestureActive: () => false,
-      onRouteDropped: () => feed?.routeDropped(),
-    });
-    feed = new GlSceneFeed(scene, driver);
-    const buses = scene.buses;
-    buses.now = realNow; // the device clock the fleet coordinator's tracks are on
-    // the framing watches' band crossings while the camera rests: the buses move on their canvas, not in a map frame
-    buses.onFrameDrawn = () => own.fleetFrame();
-    return new GlJsRenderer(driver, { now: realNow });
   };
   const host = new RendererMapHost({
     kind: 'gl',
@@ -318,27 +298,6 @@ export function glMapHost(opts: { offline: boolean }): { host: RendererMapHost; 
       showLaunchGrid: splashGone => grid?.show(splashGone),
     },
   };
-}
-
-/** Perf builds: the base tiles' launch timings until the base map shows (or 30 s), and MapLibre's frame cost (perf.ts). */
-function perfProbes(
-  map: MapLibreMap,
-  style: { sources: Record<string, { maxzoom?: number }> },
-  tiles: TileLoadStats,
-  shown: () => Promise<boolean>,
-  t0: number,
-) {
-  const maxZoom = style.sources.openmaptiles?.maxzoom ?? 14;
-  const onSourceData = ({ sourceId, coord }: MapSourceDataEvent) => {
-    if (sourceId === 'openmaptiles' && coord) tiles.sourceReady(coord.canonical, maxZoom);
-  };
-  map.on('sourcedata', onSourceData);
-  installRenderProbe(map);
-  void shown().then(settled => {
-    map.off('sourcedata', onSourceData);
-    tiles.stop();
-    tlog(settled ? 'map: base source settled' : 'map: base source still pending after 30 s', t0, { ...tiles.summary() });
-  });
 }
 
 /** The map backend for `kind`: the renderer host, and on `gl` the GL JS backend's own objects (`gl`, for the diagnostics). */

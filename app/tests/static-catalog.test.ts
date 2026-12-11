@@ -2,7 +2,10 @@
 // `latest` until adopted, and the data worker's restart. The worker client is a fake by shape; the adoption gate over the router
 // (src/app/catalog-adoption.ts) is tested with a real Router.
 import { describe, expect, it } from 'vitest';
-import type { StaticIndex, StopLocation } from '../src/core/types';
+import type { Place, StaticIndex, StopLocation } from '../src/core/types';
+import type { PackRef } from '../src/core/packs';
+import { buildCatalog } from '../src/core/catalog';
+import { groupPlaces } from '../src/core/group';
 import type { MapFrame, StopFrame } from '../src/core/navigation';
 import { MAX_RESTARTS, RESTART_MIN_INTERVAL_MS, StaticCatalog } from '../src/services/static-catalog';
 import { installCatalogAdoption } from '../src/app/catalog-adoption';
@@ -19,6 +22,7 @@ const idx = (builtAt: number, ids = ['a1', 'b1']): StaticIndex =>
   }) as unknown as StaticIndex;
 
 type Init = { index: StaticIndex; source: string };
+const placesOf = (i: StaticIndex) => groupPlaces(Object.values(i.locations));
 function deferred<T>() {
   let resolve!: (v: T) => void, reject!: (e: unknown) => void;
   const promise = new Promise<T>((res, rej) => ((resolve = res), (reject = rej)));
@@ -114,6 +118,35 @@ describe('StaticCatalog', () => {
     expect(catalog.latest.get()).toBeNull();
     expect(catalog.state.get()).toMatchObject({ status: 'ready', source: 'refresh' });
     expect(catalog.state.get().generation).toBeGreaterThan(snap.generation); // only grows, even for a snapshot offered during boot
+  });
+
+  it("builds each catalog from the places the worker grouped: the first load's, a refresh's when adopted, a restart's", async () => {
+    const clock = new VirtualClock(0);
+    const built: (readonly Place[] | undefined)[] = [];
+    let push!: (i: StaticIndex, s: string, packs?: readonly PackRef[], places?: readonly Place[]) => void;
+    const restarted = deferred<(Init & { places?: Place[] }) | null>();
+    const catalog = new StaticCatalog({
+      init: () => Promise.resolve({ index: idx(1), source: 'cache', places: placesOf(idx(1)) }),
+      onIndex: fn => (push = fn),
+      restartWorker: () => restarted.promise,
+      build: (index, places) => {
+        built.push(places);
+        return buildCatalog(index, undefined, places);
+      },
+      clock,
+      log: new MemoryLog(clock),
+    });
+    await catalog.load();
+    expect(built[0]).toEqual(placesOf(idx(1)));
+    const refreshed = placesOf(idx(2, ['a1', 'b1', 'c1']));
+    push(idx(2, ['a1', 'b1', 'c1']), 'refresh', [], refreshed);
+    expect(catalog.adopt(catalog.latest.get()!.generation)!.places).toEqual(refreshed);
+    expect(built[1]).toBe(refreshed);
+    catalog.restart('test');
+    const again = placesOf(idx(3));
+    restarted.resolve({ index: idx(3), source: 'cache', places: again });
+    await flushMicrotasks();
+    expect(catalog.latest.get()?.places).toBe(again);
   });
 
   describe('restart', () => {

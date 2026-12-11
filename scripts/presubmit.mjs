@@ -41,6 +41,8 @@ export function presubmitSteps() {
     { name: 'typecheck (app, reference predictor)', ...npx(app, 'tsc', '--noEmit', '-p', 'tsconfig.reference.json') },
     { name: 'vitest (app)', ...npx(app, 'vitest', 'run') },
     { name: 'perf scripts (app)', cwd: app, cmd: ['npm', 'run', '--silent', 'test:perf'] },
+    // what the page parses before boot (app/scripts/perf/launch-budget.json): a fresh production build's entry script and stylesheet
+    { name: 'launch bundle budget (app)', cwd: app, cmd: ['node', 'scripts/launch-budget.mjs', '--build'] },
     { name: 'versions (app)', cwd: app, cmd: ['node', 'scripts/release.mjs', '--check'] },
     swift
       ? { name: 'swift (BusOverlay)', cwd: join(app, 'native/BusOverlay'), cmd: ['swift', 'test', '--quiet'] }

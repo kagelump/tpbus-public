@@ -322,7 +322,7 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
     init: () => data.init(!replay),
     onIndex: fn => (data.onIndex = fn),
     restartWorker: reason => data.restart(reason),
-    build: i => buildCatalog(i),
+    build: (i, places) => buildCatalog(i, undefined, places),
     clock,
     log,
   });
