@@ -12,7 +12,7 @@
 //    70       ride-search      search while riding
 //    60       menu             the ⋯ menu
 //    50       search           the full-screen search panel
-//    40       search-results   the results dropdown (a wide screen's)
+//    40       search-results   the results dropdown's pending debounce (Escape only; an open list is engaged search, above)
 //    10       home-raised      lowers the zero-state sheet to peek
 //     0       router           goBack: Escape on search/route/stop; Back while not at the root
 //
@@ -24,7 +24,7 @@
 // - Escape on the free map does nothing, even with history (#639 item 3): on the web, Escape leaving the page's history is unexpected.
 //   Back goes back there, and at the root leaves the app or the page.
 // - Escape always reaches the dropdown's step: with no list up it still drops the input's pending debounce and ends the search attempt,
-//   then passes the press on. Back answers it only while the list is up, so `peek` stays exact for system presses.
+//   then passes the press on. Back has no debounce to drop, so `peek` stays exact for system presses.
 //
 // bootstrap.ts's objects and functions come in through `BackHandlerDeps` under their old names; read lazily, so the table can be installed
 // before the objects it reads exist.
@@ -51,7 +51,7 @@ export interface BackHandlerDeps {
   settingsMenu: { readonly isOpen: boolean };
   setMenu(open: false, focusBtn: true): void;
   /** features/search's search box controller, by shape. */
-  searchCtl: { readonly engaged: boolean; readonly isOpen: boolean; dismiss(focusInput?: boolean): boolean };
+  searchCtl: { readonly engaged: boolean; dismiss(focusInput?: boolean): boolean };
   exitSearch(): void;
   /** The zero-state sheet is above peek on the free map, and lowering it. */
   homeRaised(): boolean;
@@ -141,11 +141,12 @@ export function installBackHandlers(chain: BackChain, d: BackHandlerDeps): () =>
     },
     // Back and Escape leave the full-screen panel, as ‹ does.
     { id: 'search', priority: BACK_PRIORITY.search, active: () => d.searchCtl.engaged, handle: () => (d.exitSearch(), true) },
-    // The results dropdown (a wide screen's, not engaged). Escape always runs it (see the notes above); Back only while the list is up.
+    // The results dropdown. Escape always runs this step (see the notes above). Back never needs it: search is engaged while the list is
+    // up, so the search step above closes it first (for Escape too, as before).
     {
       id: 'search-results',
       priority: BACK_PRIORITY.searchResults,
-      active: p => p.source === 'escape' || d.searchCtl.isOpen,
+      active: p => p.source === 'escape',
       handle: p => d.searchCtl.dismiss(p.search?.focusInput ?? false),
     },
     // Back and Escape lower the zero-state sheet to peek before anything goes back or leaves.

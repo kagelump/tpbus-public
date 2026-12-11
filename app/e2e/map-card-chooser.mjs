@@ -81,14 +81,16 @@ try {
   assert.equal(await card.isHidden(), true);
   assert.equal(await page.evaluate(() => window.__tpbus.place ?? null), null);
 
-  // #639: browser Back and Escape close it too, as ✕ does, and open nothing. The tap that opened it re-armed the spare history entry
-  // (spent here by nothing yet, or by a Back at the root), so the Back lands in the app and the page stays.
-  await tapPair();
-  await page.evaluate(() => history.back());
-  await page.waitForFunction(() => document.getElementById('mapcard').hidden, null, { timeout: 5000 });
-  await page.waitForTimeout(300);
-  assert.equal(new URL(page.url()).origin, url.origin, 'Back over the map card left the page');
-  assert.equal(await page.evaluate(() => window.__tpbus.place ?? null), null);
+  // #639: browser Back and Escape close it too, as ✕ does, and open nothing. The first Back spends the spare history entry (at the root,
+  // with the card gone, it is not re-armed); the tap that opens the card again must re-arm it, or the second Back would leave the page.
+  for (const round of [1, 2]) {
+    await tapPair();
+    await page.evaluate(() => history.back());
+    await page.waitForFunction(() => document.getElementById('mapcard').hidden, null, { timeout: 5000 });
+    await page.waitForTimeout(300);
+    assert.equal(new URL(page.url()).origin, url.origin, `Back ${round} over the map card left the page`);
+    assert.equal(await page.evaluate(() => window.__tpbus.place ?? null), null);
+  }
   await tapPair();
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => document.getElementById('mapcard').hidden, null, { timeout: 5000 });

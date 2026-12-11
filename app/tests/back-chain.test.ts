@@ -22,7 +22,7 @@ interface State {
   rideSearch: boolean;
   menu: boolean;
   engaged: boolean; // the full-screen search panel
-  results: boolean; // the results list is shown (dismiss closes it)
+  results: boolean; // the results list is shown (engaged search, as in SearchController)
   homeRaised: boolean;
   mounted: Screen;
   stack: number;
@@ -90,11 +90,9 @@ function world(s: State) {
     },
     setMenu: (open, focusBtn) => calls.push(`setMenu(${open}, ${focusBtn})`),
     searchCtl: {
+      // As SearchController's: an open list is engaged search.
       get engaged() {
-        return s.engaged;
-      },
-      get isOpen() {
-        return s.results;
+        return s.engaged || s.results;
       },
       dismiss,
     },
@@ -129,8 +127,8 @@ const spec = {
     if (w.keypadEscape()) return true;
     if (s.rideSearch) return (w.deps.closeRideSearch(), true);
     if (s.menu) return (w.deps.setMenu(false, true), true);
-    if (s.engaged) return (w.deps.exitSearch(), true);
-    if (w.dismiss()) return true;
+    if (s.engaged || s.results) return (w.deps.exitSearch(), true);
+    w.dismiss(); // no list up (that is engaged search): drops the debounce and passes on
     if (s.homeRaised) return (w.deps.home.settle(1), true);
     if (s.mounted === 'search' || s.mounted === 'route' || s.mounted === 'stop') return (w.deps.goBack(), true);
     return false;
@@ -139,8 +137,8 @@ const spec = {
   searchEscape(s: State, w: ReturnType<typeof world>, focusInput: boolean) {
     if (w.keypadEscape()) return;
     if (s.rideSearch) return w.deps.closeRideSearch();
-    if (s.engaged) return w.deps.exitSearch();
-    if (w.dismiss(focusInput)) return;
+    if (s.engaged || s.results) return w.deps.exitSearch();
+    w.dismiss(focusInput);
     if (s.mounted === 'search' || s.mounted === 'route' || s.mounted === 'stop') w.deps.goBack();
   },
   /** Whether Android's or the browser's Back has something in the app to close. */
@@ -169,8 +167,7 @@ const spec = {
     if (w.keypadBack()) return;
     if (s.rideSearch) return w.deps.closeRideSearch();
     if (s.menu) return w.deps.setMenu(false, true);
-    if (s.engaged) return w.deps.exitSearch();
-    if (s.results) return void w.dismiss();
+    if (s.engaged || s.results) return w.deps.exitSearch();
     if (s.homeRaised) return w.deps.home.settle(1);
     w.deps.goBack();
   },
@@ -335,7 +332,7 @@ const ROWS: [string, Partial<State>, Press, string[], { prevented?: boolean; can
   ['Escape never puts the keys away', { keypad: true, engaged: true }, 'escape', ['exitSearch']],
   ['Escape closes search while riding', { rideSearch: true, engaged: true, mounted: 'route' }, 'escape', ['closeRideSearch']],
   ['Escape leaves the full-screen search panel', { engaged: true, mounted: 'search', stack: 1 }, 'escape', ['exitSearch']],
-  ['Escape closes the results dropdown', { results: true, mounted: 'stop' }, 'escape', ['searchCtl.dismiss(false)']],
+  ['Escape closes the results dropdown (engaged search)', { results: true, mounted: 'stop' }, 'escape', ['exitSearch']],
   ['Escape on a stop goes back', { mounted: 'stop', stack: 1 }, 'escape', ['searchCtl.dismiss(false)', 'goBack']],
   ['Escape on a route goes back', { mounted: 'route' }, 'escape', ['searchCtl.dismiss(false)', 'goBack']],
   ['Escape on the search destination goes back', { mounted: 'search' }, 'escape', ['searchCtl.dismiss(false)', 'goBack']],
@@ -357,7 +354,13 @@ const ROWS: [string, Partial<State>, Press, string[], { prevented?: boolean; can
     'search-input',
     ['exitSearch'],
   ],
-  ['in the results: dismiss refocuses the box', { results: true }, 'search-results', ['searchCtl.dismiss(true)']],
+  ['in the results: leaves search', { results: true }, 'search-results', ['exitSearch']],
+  [
+    'in the box with no list: drops the debounce, refocusing from the list',
+    { mounted: 'map' },
+    'search-results',
+    ['searchCtl.dismiss(true)'],
+  ],
   ['in the box on a route with nothing open: back', { mounted: 'route', stack: 1 }, 'search-input', ['searchCtl.dismiss(false)', 'goBack']],
   // Android's Back
   ['Android: 幹線/更多 first', { panel: true, keypad: true, engaged: true }, 'android', ['keypad.closePanel'], { cancelled: true }],
@@ -412,14 +415,14 @@ const ROWS: [string, Partial<State>, Press, string[], { prevented?: boolean; can
     ['mapCard.close'],
     { cancelled: true },
   ],
-  ['Android: the results dropdown', { results: true, homeRaised: true }, 'android', ['searchCtl.dismiss(false)'], { cancelled: true }],
+  ['Android: the results dropdown (engaged search)', { results: true, homeRaised: true }, 'android', ['exitSearch'], { cancelled: true }],
   // the browser's Back
   ['browser: the root passes the press on (#639)', {}, 'browser', []],
   ['browser: a raised home sheet goes to peek', { homeRaised: true }, 'browser', ['home.settle(1)']],
   ['browser: a card → route entry', { cardRoute: true, mounted: 'stop' }, 'browser', ['cancelCardRouteEntry']],
   ["browser: a route's loading", { routeLoading: true }, 'browser', ['routeScreen.dismissLoading']],
   ['browser: the map card', { mapCard: true }, 'browser', ['mapCard.close']],
-  ['browser: the results dropdown', { results: true }, 'browser', ['searchCtl.dismiss(false)']],
+  ['browser: the results dropdown (engaged search)', { results: true }, 'browser', ['exitSearch']],
   [
     'browser: a dialog over ride search closes first (#639)',
     { dialog: true, rideSearch: true, mounted: 'route' },
@@ -541,13 +544,13 @@ describe('#639: one order for every Back', () => {
     for (const s of allStates()) {
       if (s.mounted === 'map' && !spec.hasSystemBackTarget({ ...s, stack: 0 })) continue; // item 3: Escape stays a no-op there
       if (s.dialog) continue; // a dialog closes on its own Escape
+      if (s.keypad && !s.panel && !s.cardRoute && !s.routeLoading && !s.mapCard) continue; // Back puts the keys away; Escape never does
       const escape = app(s);
       escape.page.fire('keydown', { key: 'Escape' });
       const back = app(s);
       back.page.fire('tpbus:android-back');
-      // Escape's dropdown step records even with no list up, and Escape leaves the keys up where Back puts them away.
+      // Escape passes through the dropdown's step (a debounce drop, no list up) on its way down; Back has no such step.
       const strip = (c: string[]) => c.filter(x => x !== 'searchCtl.dismiss(false)');
-      if (s.keypad && !s.panel) continue;
       expect(strip(escape.w.calls), label(s)).toEqual(strip(back.w.calls));
     }
   });
