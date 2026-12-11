@@ -170,7 +170,11 @@ import { loadWithRetry } from '../ui/startup-error';
 import { RecentsStore } from '../core/recents';
 import { visibleCentre } from '../core/zero-state';
 import { MapIntentStore } from '../presentation/map-intent';
-import { CameraDirector, EVERY_AXIS, sceneAnchor, sceneFit } from '../presentation/camera-director';
+import { CameraDirector, EVERY_AXIS, sceneAnchor, sceneFit, sceneOpen } from '../presentation/camera-director';
+import { PlanController, type PlanOrigin } from '../features/plan/controller';
+import type { PlanDestination } from '../features/plan/model';
+import { PlanScreen } from '../features/plan/screen';
+import { PlanSheetView } from '../features/plan/view';
 import {
   focusControl,
   focusQuietly,
@@ -573,6 +577,14 @@ export function bootstrap(env: AppEnv): void {
       unmount: () => {
         clearRouteMapChrome();
         routeList.clearParked();
+      },
+    },
+    plan: {
+      kind: 'plan',
+      mount: frame => planScreen.apply(frame),
+      unmount: () => {
+        planScreen.release();
+        $('sheet').classList.remove('is-plan');
       },
     },
   });
@@ -1088,6 +1100,9 @@ export function bootstrap(env: AppEnv): void {
   language.subscribe(lang => writeLang(homeStorage, lang));
   language.subscribe(() => localizeStatic());
   language.subscribe(() => reportSheet?.localize());
+  language.subscribe(() => {
+    if (router.mounted === 'plan') planScreen.relabel();
+  });
   language.subscribe(() => rideReminder?.refreshLanguage());
   language.subscribe(() => {
     if (routeScreen.pendingEntry) routeScreen.renderLoading();
@@ -1858,8 +1873,88 @@ export function bootstrap(env: AppEnv): void {
             focusKey: routeFocusIntent(focusKeyIn($('route-sheet')), f.focusKey),
           };
         }
+        case 'plan':
+          return { ...f, camera: snapshotCamera(), detent: detentOf(ctl.p) };
       }
     });
+  }
+
+  // ── The journey planner (features/plan): a place's route options, the sheet at half (Ryan, 2026-12-11) ──
+  const planController = new PlanController({
+    index: () => catIndex(),
+    lang: () => uiLang(),
+    now: () => Date.now(),
+    arrivals: ids => data.arrivals(ids),
+  });
+  const planScreen = new PlanScreen({
+    controller: planController,
+    view: new PlanSheetView($('plan-sheet'), {
+      select: key => planScreen.select(key),
+      close: () => goBack(),
+      showAll: () => planController.showAll(),
+      // Start, or a tapped ride: the route at its boarding stop, so its live arrivals there show; Back returns to the plan.
+      openRide: s => void routeScreen.open(s.routeId, s.direction, { contextLocationId: s.fromLocationId }),
+    }),
+    lang: () => uiLang(),
+    index: () => catIndex(),
+    origin: (): PlanOrigin => {
+      const f = userFix();
+      if (userFixUsable(f, Date.now())) return { lat: f.lat, lon: f.lon, kind: 'you' };
+      const c = snapshotCamera();
+      return { lat: c.center[1], lon: c.center[0], kind: 'map' };
+    },
+    shapes: source => geo.cityShapes(source),
+    writeLegs: legs => mapIntent.writePlan({ legs }),
+    showSheet: detent => showPlanSheet(detent),
+    frame: (points, detent) => {
+      const stops = points.map(
+        ([lon, lat], i) => ({ stopId: `plan:${i}`, location: { lon, lat } }) as unknown as routeMapCore.RouteMapStop,
+      );
+      const cam = routeMapCore.fitRouteCamera(stops, routeFitViewport(detent), { allowSingle: true, minZoom: 10 });
+      // After the sheet's opening move: a fit requested during it would be cut short by it.
+      if (cam)
+        void planOpening.then(() => {
+          if (router.mounted === 'plan')
+            void cameraDirector.request(sceneFit('route', snapshotCamera(), cam, routeMap.ROUTE_FIT_DURATION_MS));
+        });
+    },
+    updateFrame: fn => router.update(f => (f.kind === 'plan' ? fn(f) : f)),
+    detent: () => detentOf(ctl.p),
+    back: () => goBack(),
+  });
+  /** The planner sheet's opening camera move, while it runs. */
+  let planOpening: Promise<unknown> = Promise.resolve();
+  /** The planner's sheet: the shared sheet in its route geometry, with the planner's panel in place of the stop or route content. */
+  function showPlanSheet(detent: Detent) {
+    sheetInput.cancel();
+    flushPendingClose();
+    clearStopLayers();
+    mapIntent.writeRoute({ overlay: null });
+    router.mount('plan');
+    searchCtl.closeTransient();
+    layoutModel.configureSheet('route');
+    $('sheet').hidden = false;
+    $('sheet').classList.add('is-route', 'is-plan');
+    $('route-sheet').hidden = true;
+    applyRouteMapPadding();
+    if (!ctl.hasPlace) {
+      const here = snapshotCamera();
+      const flat = { ...here, pitch: 0, bearing: 0 };
+      planOpening = cameraDirector.request(sceneOpen('route', flat, flat)).catch(() => undefined);
+      if (detent !== 'half') ctl.settle(progressOf(detent), 240);
+    } else {
+      ctl.setP(progressOf(detent));
+      ctl.render();
+    }
+    startBuses(null);
+    updateNavControls();
+  }
+  /** Open the planner to a place (place search's tap calls this; `window.__tpbus.openPlan` in dev builds). */
+  function openPlan(destination: PlanDestination) {
+    if (follow.riding) return;
+    syncCurrentFrame();
+    router.push({ kind: 'plan', destination, selectedKey: null, detent: 'half', camera: snapshotCamera() });
+    applyNavigationFrame(router.nav.current, 'navigate');
   }
   function syncScreenState() {
     router.mount(router.nav.current.kind);
@@ -3967,6 +4062,10 @@ export function bootstrap(env: AppEnv): void {
         ctl,
         selectPlace: (id: string, locId?: string) => stopScreen.selectPlace(id, locId),
         closePlace: () => stopScreen.closePlace(),
+        openPlan,
+        get planView() {
+          return planController.view.get();
+        },
         locateNearby,
         openFavorite,
         home,

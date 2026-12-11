@@ -16,6 +16,7 @@ import type { RideProfile } from '../core/ride-power';
 import type { VehicleKey } from '../core/prediction/types';
 import type { LaneBranchInput, RouteMapRenderInput } from './context-channels';
 import type { SceneWrite } from './scene-channels';
+import type { SemanticHighlight } from '../renderer-api';
 
 /** Lanes by boarding side (services/geo-bundles' `lanesFor`, from core/lane-shards' shards). */
 export type LaneMap = Map<string, LaneBranchInput[]>;
@@ -58,6 +59,11 @@ export interface JourneyMapIntent {
   profile: RideProfile | null;
 }
 
+/** The journey planner's options. Writer: features/plan (the options' lines; empty: none). */
+export interface PlanMapIntent {
+  legs: readonly SemanticHighlight[];
+}
+
 /** The open route. Writer: the route screen (overlay, focus visibility). */
 export interface RouteMapIntent {
   /** What the route draws (null: no route on the map). */
@@ -82,6 +88,7 @@ export interface MapIntent {
   location: Partial<LocationMapIntent>;
   journey: Partial<JourneyMapIntent>;
   route: Partial<RouteMapIntent>;
+  plan: Partial<PlanMapIntent>;
   viewport: Partial<ViewportMapIntent>;
 }
 
@@ -105,7 +112,7 @@ export interface MapHost {
  * fixed field order (the order the sections called the map in). Fields not named are neither recorded nor handed on.
  */
 export class MapIntentStore {
-  private state: MapIntent = { base: {}, stop: {}, home: {}, location: {}, journey: {}, route: {}, viewport: {} };
+  private state: MapIntent = { base: {}, stop: {}, home: {}, location: {}, journey: {}, route: {}, plan: {}, viewport: {} };
 
   constructor(private host: MapHost) {}
 
@@ -164,6 +171,12 @@ export class MapIntentStore {
     this.state = { ...this.state, route: { ...this.state.route, ...p } };
     if (p.overlay !== undefined) this.host.updateScene({ route: p.overlay });
     if (p.focusVisible !== undefined) this.host.updateScene({ routeFocusVisible: p.focusVisible });
+  }
+
+  /** The planner's lines. */
+  writePlan(p: Partial<PlanMapIntent>): void {
+    this.state = { ...this.state, plan: { ...this.state.plan, ...p } };
+    if (p.legs !== undefined) this.host.updateScene({ planLegs: p.legs });
   }
 
   /** The top padding. */

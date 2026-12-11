@@ -1,0 +1,213 @@
+// features/plan/model: the planner sheet's option rows and map lines, from a hand-built plan.
+import { describe, expect, it } from 'vitest';
+import { optionLines, optionRow, optionSteps, presentPlan, type PlanStep } from '../src/features/plan/model';
+import type { BusLeg, Itinerary, WalkLeg } from '../src/core/planner/router';
+import type { EncodedPattern } from '../src/core/geometry/roadshapes';
+import { hashIds } from '../src/core/geometry/roadshapes';
+import type { RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
+
+const T0 = Date.UTC(2026, 11, 9, 2, 0); // 10:00 in Taipei
+const loc = (id: string, lon: number): StopLocation => ({
+  id,
+  name: `${id}站`,
+  nameEn: `${id} Stop`,
+  address: '',
+  bearing: '',
+  lat: 25,
+  lon,
+});
+const LOCS = { A: loc('A', 121.5), B: loc('B', 121.51), C: loc('C', 121.52) };
+const visit = (locationId: string, i: number): RouteVisit => ({
+  routeId: 'tpe:R1',
+  direction: 0,
+  stopId: `s${i}`,
+  seq: i,
+  locationId,
+  name: '',
+});
+const INDEX: Pick<StaticIndex, 'routes' | 'locations' | 'sequences'> = {
+  routes: { 'tpe:R1': { id: 'tpe:R1', name: '信義幹線', nameEn: 'Xinyi Main Line', departure: '', destination: '', operator: '' } },
+  locations: LOCS,
+  sequences: { 'tpe:R1:0': [visit('A', 0), visit('B', 1), visit('C', 2)] },
+};
+const end = (l: StopLocation) => ({ kind: 'stop' as const, locationId: l.id, lat: l.lat, lon: l.lon });
+const walk = (from: WalkLeg['from'], to: WalkLeg['to'], a: number, b: number): WalkLeg => ({
+  kind: 'walk',
+  from,
+  to,
+  straightM: 200,
+  departAt: T0 + a * 60_000,
+  arriveAt: T0 + b * 60_000,
+});
+function trip(wait: BusLeg['wait']): Itinerary {
+  const bus: BusLeg = {
+    kind: 'bus',
+    routeId: 'tpe:R1',
+    direction: 0,
+    boarding: 0,
+    alighting: 2,
+    from: end(LOCS.A),
+    to: end(LOCS.C),
+    readyAt: T0 + 4 * 60_000,
+    departAt: T0 + 6 * 60_000,
+    arriveAt: T0 + 20 * 60_000,
+    wait,
+    ...(wait === 'headway' ? { maxWaitS: 600, headwayS: 600 } : {}),
+  };
+  return {
+    departAt: T0,
+    arriveAt: T0 + 24 * 60_000,
+    legs: [
+      walk({ kind: 'origin', lat: 25, lon: 121.499 }, end(LOCS.A), 0, 4),
+      bus,
+      walk(end(LOCS.C), { kind: 'destination', lat: 25, lon: 121.521 }, 20, 24),
+    ],
+    transfers: 0,
+    walkS: 480,
+    waitS: 120,
+    rideS: 840,
+  };
+}
+
+describe('optionRow', () => {
+  it('says what the rider does, in Chinese by default, with the live bus as a countdown', () => {
+    expect(optionRow(trip('live'), INDEX, 'zh-Hant', 'fastest')).toEqual({
+      key: 'w|tpe:R1:0:0-2|w',
+      label: 'fastest',
+      labelText: '最快',
+      minutes: 24,
+      durationText: '約 24 分',
+      arriveText: '10:24 到',
+      chips: [{ label: '信義幹線', colorIndex: 0, kind: 'bus' }],
+      detailText: '直達 · 不用轉車 · 共步行約 400 公尺',
+      firstBusText: '信義幹線 6 分後到站 · A站',
+      firstBusLive: true,
+      guessText: null,
+      longWalkText: null,
+    });
+  });
+  it('gives a headway wait as a frequency, never a countdown, and flags a guessed one', () => {
+    const row = optionRow(trip('headway'), INDEX, 'en');
+    expect(row.firstBusText).toBe('Xinyi Main Line about every 10 min · A Stop');
+    expect(row.firstBusLive).toBe(false);
+    expect(row.chips[0]!.label).toBe('Xinyi Main Line');
+    const guess = optionRow(trip('unknown'), INDEX, 'zh-Hant');
+    expect(guess.firstBusText).toBe('信義幹線 班距未公布 · A站');
+    expect(guess.guessText).toBe('1 段班距未公布，候車為估計');
+  });
+});
+
+/** Two buses, changing at B by walking 300 m to C (on a second route), then a short walk. */
+function change(): Itinerary {
+  const t = (m: number) => T0 + m * 60_000;
+  const legs: Itinerary['legs'] = [
+    walk({ kind: 'origin', lat: 25, lon: 121.499 }, end(LOCS.A), 0, 3),
+    {
+      kind: 'bus',
+      routeId: 'tpe:R1',
+      direction: 0,
+      boarding: 0,
+      alighting: 1,
+      from: end(LOCS.A),
+      to: end(LOCS.B),
+      readyAt: t(3),
+      departAt: t(5),
+      arriveAt: t(12),
+      wait: 'live',
+    },
+    { ...walk(end(LOCS.B), end(LOCS.C), 12, 17), straightM: 300 },
+    {
+      kind: 'bus',
+      routeId: 'tpe:R2',
+      direction: 1,
+      boarding: 4,
+      alighting: 9,
+      from: end(LOCS.C),
+      to: end(LOCS.A),
+      readyAt: t(17),
+      departAt: t(21),
+      arriveAt: t(35),
+      wait: 'headway',
+      maxWaitS: 480,
+      headwayS: 480,
+    },
+    walk(end(LOCS.A), { kind: 'destination', lat: 25, lon: 121.501 }, 35, 37),
+  ];
+  return { departAt: t(0), arriveAt: t(37), legs, transfers: 1, walkS: 600, waitS: 360, rideS: 1260 };
+}
+const INDEX2 = {
+  ...INDEX,
+  routes: { ...INDEX.routes, 'tpe:R2': { id: 'tpe:R2', name: '307', nameEn: '307', departure: '', destination: '', operator: '' } },
+};
+
+describe('optionSteps', () => {
+  it('lays a trip out as places, walks, rides and a change block, approximate after the first guessed wait', () => {
+    const steps = optionSteps(change(), INDEX2, 'zh-Hant', true, '目的地');
+    expect(steps.map(s => s.kind)).toEqual([
+      'place',
+      'walk',
+      'place',
+      'ride',
+      'place',
+      'change',
+      'place',
+      'ride',
+      'place',
+      'walk',
+      'place',
+    ]);
+    const ch = steps[5] as Extract<PlanStep, { kind: 'change' }>;
+    expect(ch.title).toBe('轉乘 · 走到另一站');
+    expect(ch.lines).toEqual([
+      '步行約 5 分到 C站',
+      '（直線 300 公尺，實際路線可能較長）',
+      '等 307 · 約每 8 分一班',
+      '預估等 4 分，最多 8 分',
+    ]);
+    const places = steps.filter((s): s is Extract<PlanStep, { kind: 'place' }> => s.kind === 'place');
+    expect(places.map(p => p.time)).toEqual(['10:00', '10:03', '10:12', '10:17', '約 10:35', '約 10:37']);
+    const ride = steps[3] as Extract<PlanStep, { kind: 'ride' }>;
+    expect([ride.routeId, ride.fromLocationId, ride.liveText]).toEqual(['tpe:R1', 'A', '5 分後到站']);
+  });
+});
+
+describe('presentPlan', () => {
+  it('labels what each option is best at and hides a near-duplicate', () => {
+    const direct = trip('live'); // arrives 10:24, no change
+    const slower = { ...change() }; // 10:37, one change
+    const twin = { ...trip('headway'), arriveAt: direct.arriveAt + 60_000 }; // a minute later, same shape: hidden
+    const p = presentPlan({ itineraries: [slower, twin, direct] }, INDEX2, 'zh-Hant');
+    expect(p.options.map(o => [o.row.minutes, o.row.label])).toEqual([
+      [24, 'fastest'],
+      [37, null],
+    ]);
+    expect(p.hidden).toBe(1);
+    expect(presentPlan({ itineraries: [slower, twin, direct] }, INDEX2, 'zh-Hant', true).options).toHaveLength(3);
+  });
+});
+
+describe('optionLines', () => {
+  it('draws a bus leg along its road shape between its stops, and walks as straight lines', () => {
+    // Shape points: A, a bend, B, C (1e-5 degree deltas); stops at vertices 0, 2, 3.
+    const shape: EncodedPattern = {
+      h: hashIds(['A', 'B', 'C']),
+      p: [12150000, 2500000, 500, 10, 500, -10, 1000, 0],
+      s: [0, 2, 1],
+    };
+    const lines = optionLines(trip('live'), INDEX, k => (k === 'tpe:R1:0' ? shape : undefined));
+    expect(lines.map(l => [l.kind, l.colorIndex, l.points.length])).toEqual([
+      ['planLeg', 4, 2],
+      ['planLeg', 0, 4],
+      ['planLeg', 4, 2],
+    ]);
+    expect(lines[1]!.points[1]).toEqual([121.505, 25.0001]);
+  });
+  it('falls back to stop to stop when no shape matches the route', () => {
+    const lines = optionLines(trip('live'), INDEX, () => ({ h: 1, p: [0, 0, 1, 1], s: [0, 1, 0] }));
+    expect(lines[1]!.points).toEqual([
+      [121.5, 25],
+      [121.51, 25],
+      [121.52, 25],
+    ]);
+  });
+});

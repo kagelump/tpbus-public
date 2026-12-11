@@ -197,13 +197,19 @@ export interface StopPresentation {
   glow?: boolean;
 }
 
+/** The palette slot of a journey-planner walk leg (`planLeg`): a backend with its own style draws it as a walk (dashed). */
+export const PLAN_WALK_COLOR = 4;
+
 export interface SemanticHighlight {
   id: string;
   /**
    * `nextBus`: the route view's road from the first stop ahead of the next bus to the selected stop (the bold line the web map drew from the
    * bus); the backend draws the rest, from the bus to `points[0]`, from the track's `approachToMetres`.
+   *
+   * `planLeg`: one leg of a journey-planner option (features/plan): a bus leg along its road, or a walk as a straight line, in palette slot
+   * `colorIndex`. A backend without its own style draws it as a generic highlight line (the iOS renderer's fallthrough does).
    */
-  kind: 'boardingArea' | 'approach' | 'lane' | 'bay' | 'island' | 'crossing' | 'nextBus';
+  kind: 'boardingArea' | 'approach' | 'lane' | 'bay' | 'island' | 'crossing' | 'nextBus' | 'planLeg';
   points: readonly LonLat[];
   polygon?: readonly LonLat[];
   colorIndex?: number;

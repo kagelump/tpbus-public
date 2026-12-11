@@ -56,7 +56,8 @@ export interface Screen<K extends ScreenKind = ScreenKind> {
   /** Release everything this screen's session started. Called only when a different kind is shown; must be idempotent. */
   unmount?(next: NavigationFrame, ctx: ShowContext): void;
 }
-type Screens = { [K in ScreenKind]: Screen<K> };
+/** Every host shows the four core destinations; the journey planner (`plan`) only where it is wired (the page, not the L3 kernel). */
+type Screens = { [K in Exclude<ScreenKind, 'plan'>]: Screen<K> } & { plan?: Screen<'plan'> };
 
 export interface RouterState {
   nav: NavigationState;
@@ -147,7 +148,9 @@ export class Router {
     if (!this.screens) throw new Error('router: no screens registered');
     const epoch = this.bumpEpoch();
     const from = this.shown,
-      leaving = this.screens[from] as Screen;
+      leaving = this.screens[from] as Screen,
+      entering = this.screens[frame.kind] as Screen | undefined;
+    if (!entering) throw new Error(`router: no '${frame.kind}' screen registered`);
     const ctx: ShowContext = { epoch, from, left: leaving.capture ? leaving.capture() : this.active?.left };
     if (from !== frame.kind) leaving.unmount?.(frame, ctx);
     // Set before mount, so a redirect from inside it unmounts the half-mounted screen. Every path flushes a pending close before showing,
@@ -156,7 +159,7 @@ export class Router {
     const outer = this.active;
     this.active = ctx;
     try {
-      (this.screens[frame.kind] as Screen).mount(frame as never, reason, opts, ctx);
+      entering.mount(frame as never, reason, opts, ctx);
     } finally {
       this.active = outer;
     }

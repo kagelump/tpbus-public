@@ -10,7 +10,7 @@ import type { NavigationState } from '../core/navigation';
 import type { RefreshState } from '../core/refresh';
 import type { ViewHook } from '../ui/view-hook';
 
-export type MountedScreen = 'map' | 'search' | 'stop' | 'route';
+export type MountedScreen = 'map' | 'search' | 'stop' | 'route' | 'plan';
 
 /** The open stop: the place, the side selected (null: all sides), and the arrivals refresh as the sheet shows it. */
 export interface StopDiag {

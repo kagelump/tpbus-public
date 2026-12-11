@@ -7,7 +7,7 @@ const searchModes = ['text', 'route_keypad'] as const;
 const phases = ['startup', 'running'] as const;
 const stallDurations = ['200_500ms', '500ms_1s', '1s_plus'] as const;
 const stallWork = [...WORK_KINDS, 'none'] as const;
-const screens = ['map', 'search', 'stop', 'route', 'unknown'] as const;
+const screens = ['map', 'search', 'stop', 'route', 'plan', 'unknown'] as const;
 const yesNo = ['yes', 'no', 'unknown'] as const;
 const catalogStates = ['loading', 'ready', 'failed', 'unknown'] as const;
 // End and failure values are exhaustive on purpose: every way an owner's session can end, or a request can fail, has a value, so a
