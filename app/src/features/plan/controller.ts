@@ -17,7 +17,16 @@ import { accessLocations, liveArrivals, liveWait } from '../../core/planner/live
 import { buildTransitNetwork, walkSeconds, type TransitNetwork } from '../../core/planner/network';
 import { ACCESS_MAX_M, plan, type Itinerary, type Plan } from '../../core/planner/router';
 import type { ArrivalsResult, StaticIndex } from '../../core/types';
-import { endpointName, fareSummaryText, optionSteps, presentPlan, type FareOf, type OptionRow, type PlanStep } from './model';
+import {
+  endpointName,
+  fareSummaryText,
+  type FareQuote,
+  optionSteps,
+  presentPlan,
+  type FareOf,
+  type OptionRow,
+  type PlanStep,
+} from './model';
 
 /** Where the rider is, as the planner may use it. */
 export type Here =
@@ -265,7 +274,7 @@ export class PlanController {
         })
       : [];
     const hasBus = !!it?.legs.some(l => l.kind === 'bus');
-    this.s.set({ ...v, steps, fareSummary: it && hasBus ? fareSummaryText(this.d.fareOf?.(it) ?? null, lang) : null });
+    this.s.set({ ...v, steps, fareSummary: it && hasBus ? fareLine(this.d.fareOf?.(it) ?? null, lang) : null });
   }
 
   select(key: string): void {
@@ -358,4 +367,9 @@ function lastFixName(at: number, lang: Lang): string {
 
 function sameTrip(a: PlanTrip, b: PlanTrip): boolean {
   return endpointKey(a.from) === endpointKey(b.from) && endpointKey(a.to) === endpointKey(b.to) && a.departAt === b.departAt;
+}
+
+/** The fare line under the timeline: hidden until the app knows something about the fare. */
+function fareLine(q: FareQuote | null, lang: Lang): string | null {
+  return q && q.kind !== 'unknown' ? fareSummaryText(q, lang) : null;
 }

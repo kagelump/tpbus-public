@@ -8,7 +8,6 @@ import { decodePattern, hashIds, type EncodedPattern } from '../../core/geometry
 import { taipeiClock } from '../../core/intercity-schedule';
 import { nameFor, tr, type Lang } from '../../core/i18n';
 import type { BusLeg, Itinerary, Leg, Plan, WalkLeg } from '../../core/planner/router';
-import { UNKNOWN_HEADWAY_MIN } from '../../core/planner/timing';
 import type { StaticIndex } from '../../core/types';
 import type { PlanEndpoint } from '../../core/navigation';
 import { PLAN_WALK_COLOR, type LonLat, type SemanticHighlight } from '../../renderer-api';
@@ -61,6 +60,8 @@ export interface OptionRow {
   /** The first bus: "667 2 分後到站 · 新北板橋公車站" (live), "… 約每 8 分一班 · …" (headway); null for a walk. */
   firstBusText: string | null;
   firstBusLive: boolean;
+  /** Total walking, whole minutes (0 for none); the card shows it as 🚶N. */
+  walkMinutes: number;
   /** Set when a wait is a guess (a route with no published frequency): "1 段班距未公布，候車為估計". */
   guessText: string | null;
   /** Set when one walk is long: "最後要走約 12 分（直線 900 公尺）" / "About 12 min final walk (900 m in a straight line)". */
@@ -214,7 +215,11 @@ export function optionRow(
     const stop = stopName(index, first.from.locationId, lang);
     const busIn = Math.max(0, Math.round((first.departAt - it.departAt) / 60_000));
     const timing =
-      first.wait === 'live' ? tr(lang, `${name} ${busIn} 分後到站`, `${name} in ${busIn} min`) : `${name} ${frequencyText(first, lang)}`;
+      first.wait === 'live'
+        ? tr(lang, `${name} ${busIn} 分後到站`, `${name} in ${busIn} min`)
+        : first.wait === 'headway'
+          ? `${name} ${frequencyText(first, lang)}`
+          : name;
     firstBusText = stop ? `${timing} · ${stop}` : timing;
   }
   const g = guesses(it);
@@ -240,6 +245,7 @@ export function optionRow(
     fareText: fareRowText(fare, lang),
     firstBusText,
     firstBusLive: first?.wait === 'live',
+    walkMinutes: walksOf(it).length ? walkMin : 0,
     guessText: g
       ? tr(
           lang,
@@ -396,21 +402,21 @@ export function optionSteps(it: Itinerary, index: Pick<StaticIndex, 'routes' | '
       if (walk)
         lines.push(
           sameName
-            ? tr(lang, `步行約 ${min} 分到另一個「${from}」站牌`, `Walk about ${min} min to the other ${from} stop`)
-            : tr(lang, `步行約 ${min} 分到 ${from}`, `Walk about ${min} min to ${from}`),
-          tr(
-            lang,
-            `（直線 ${roundM(walk.straightM)} 公尺，實際路線可能較長）`,
-            `(${roundM(walk.straightM)} m straight-line; the real walk may be longer)`,
-          ),
+            ? tr(
+                lang,
+                `步行約 ${min} 分到另一個「${from}」站牌 · 直線 ${roundM(walk.straightM)} 公尺`,
+                `About ${min} min walk to the other ${from} stop · ${roundM(walk.straightM)} m straight-line`,
+              )
+            : tr(
+                lang,
+                `步行約 ${min} 分到 ${from} · 直線 ${roundM(walk.straightM)} 公尺`,
+                `About ${min} min walk to ${from} · ${roundM(walk.straightM)} m straight-line`,
+              ),
         );
-      lines.push(`${tr(lang, '等', 'Wait for')} ${name} · ${l.wait === 'live' ? tr(lang, '即時', 'live') : frequencyText(l, lang)}`);
-      lines.push(waitText(l, lang));
+      if (l.wait === 'live') lines.push(waitText(l, lang));
       out.push({
         kind: 'change',
-        title: walk
-          ? tr(lang, '轉乘 · 走到另一站', 'Change · walk to another stop')
-          : tr(lang, '轉乘 · 同站換車', 'Change at the same stop'),
+        title: walk ? tr(lang, `轉乘 ${name}`, `Change to ${name}`) : tr(lang, `同站轉乘 ${name}`, `Change to ${name} here`),
         lines,
       });
     }
@@ -429,9 +435,7 @@ export function optionSteps(it: Itinerary, index: Pick<StaticIndex, 'routes' | '
               `${Math.max(0, Math.round((l.departAt - it.departAt) / 60_000))} 分後到站`,
               `in ${Math.max(0, Math.round((l.departAt - it.departAt) / 60_000))} min`,
             )
-          : !changing
-            ? waitText(l, lang)
-            : null,
+          : null,
       routeId: l.routeId,
       direction: l.direction,
       boarding: l.boarding,
@@ -446,15 +450,7 @@ export function optionSteps(it: Itinerary, index: Pick<StaticIndex, 'routes' | '
 
 function waitText(l: BusLeg, lang: Lang): string {
   const expect = Math.max(0, Math.round((l.departAt - l.readyAt) / 60_000));
-  if (l.wait === 'live') return tr(lang, `預估等 ${expect} 分`, `Expect about ${expect} min`);
-  if (l.wait === 'headway' && l.maxWaitS !== undefined)
-    return tr(
-      lang,
-      `預估等 ${expect} 分，最多 ${Math.round(l.maxWaitS / 60)} 分`,
-      `Expect about ${expect} min, up to ${Math.round(l.maxWaitS / 60)}`,
-    );
-  if (l.wait === 'headway') return tr(lang, `預估等 ${expect} 分`, `Expect about ${expect} min`);
-  return tr(lang, `以 ${UNKNOWN_HEADWAY_MIN} 分一班估計，可能等更久`, `Assuming every ${UNKNOWN_HEADWAY_MIN} min; could be longer`);
+  return tr(lang, `等約 ${expect} 分`, `Wait about ${expect} min`);
 }
 
 /** A route direction's road shape, if the app has one: `RoadBundle.patterns["routeId:direction"]`. */

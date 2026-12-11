@@ -88,7 +88,8 @@ describe('PlanController', () => {
     expect(v.rows[0]!.firstBusText).toBe('綠1 4 分後到站 · A站');
     expect(v.steps.some(s => s.kind === 'ride')).toBe(true);
     expect(v.selectedKey).toBe(v.rows[0]!.key);
-    expect(v.fareSummary).toBe('票價　未知');
+    // No fare data: the fare line stays hidden.
+    expect(v.fareSummary).toBeNull();
     expect(v.rows[0]!.fareText).toBeNull();
   });
 
@@ -258,6 +259,7 @@ const ROW: OptionRow = {
   firstBusLive: false,
   guessText: null,
   longWalkText: null,
+  walkMinutes: 0,
 };
 
 const UI: PlanSheetUi = { timePanel: null, maps: { target: 'apple', named: true }, now: T0 };
@@ -318,25 +320,24 @@ describe('planSheetHtml', () => {
     const html = planSheetHtml(c.view.get(), 'zh-Hant', UI);
     expect(html).toContain('aria-pressed="true"');
     expect(html).toContain('綠1');
-    expect(html).toContain('時間皆為估計');
-    expect(html).toContain('目前沒有即時到站，候車依班距估計');
-    expect(html).toContain('票價　未知');
+    expect(html).toContain('沒有即時到站');
+    expect(html).not.toContain('票價');
     // The selected option's timeline and its Start hand-off.
     expect(html).toContain('class="pl-steps"');
-    expect(html).toMatch(/class="pl-start"[^>]*>開始 · 在A站等 綠1</);
+    expect(html).toMatch(/class="pl-start"[^>]*>開始 · 等 綠1</);
     // The final walk hands both ends to Apple Maps; the first, short one does not.
     expect(html.match(/class="pl-maps"/g)).toHaveLength(1);
     expect(html).toContain('https://maps.apple.com/?saddr=25.000000,121.517839&amp;daddr=25.000000,121.518335&amp;dirflg=w');
-    expect(html).toContain('在 Apple 地圖看步行路線 ↗');
+    expect(html).toContain('地圖 ↗');
+    expect(html).toContain('在 Apple 地圖開啟從');
   });
   it('hides Start for a leave-at trip and says its waits are frequencies', async () => {
     const c = controller();
     await c.start({ ...TRIP, departAt: T0 + 86_400_000 });
     const html = planSheetHtml(c.view.get(), 'zh-Hant', UI);
     expect(html).not.toContain('class="pl-start"');
-    expect(html).toContain('依班距估計 · 明天 週四 10:00 出發');
+    expect(html).toContain('明天 週四 10:00 出發');
     expect(html).toContain('pl-time-chip is-set');
-    expect(html).toContain('國定假日的班次可能不同');
   });
   it('opens the time panel with seven day chips and a native time field', () => {
     const html = planSheetHtml(base, 'zh-Hant', { ...UI, timePanel: { departAt: T0 + 86_400_000 + 30 * 60_000 } });

@@ -2014,6 +2014,23 @@ button.bus.soon:focus-visible {
 #plan-sheet .pl-first.is-live {
   color: #146d50;
 }
+/* A live arrival shows a dot instead of saying "live". */
+#plan-sheet .pl-first.is-live::before,
+#plan-sheet .pl-wait::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: #1f9d6c;
+  vertical-align: 1px;
+}
+#plan-sheet .pl-walk-total {
+  margin-left: 4px;
+  font-size: 13px;
+  color: var(--muted, #5b6670);
+}
 #plan-sheet .pl-chips {
   display: flex;
   flex-wrap: wrap;

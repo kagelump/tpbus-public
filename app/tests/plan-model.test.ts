@@ -101,6 +101,7 @@ describe('optionRow', () => {
       firstBusLive: true,
       guessText: null,
       longWalkText: null,
+      walkMinutes: 8,
     });
   });
   it('gives a headway wait as a frequency, never a countdown, and flags a guessed one', () => {
@@ -109,7 +110,7 @@ describe('optionRow', () => {
     expect(row.firstBusLive).toBe(false);
     expect(row.chips[0]!.label).toBe('Xinyi Main Line');
     const guess = optionRow(trip('unknown'), INDEX, 'zh-Hant');
-    expect(guess.firstBusText).toBe('信義幹線 班距未公布 · A站');
+    expect(guess.firstBusText).toBe('信義幹線 · A站');
     expect(guess.guessText).toBe('1 段班距未公布，候車為估計');
   });
 });
@@ -174,13 +175,9 @@ describe('optionSteps', () => {
       'place',
     ]);
     const ch = steps[5] as Extract<PlanStep, { kind: 'change' }>;
-    expect(ch.title).toBe('轉乘 · 走到另一站');
-    expect(ch.lines).toEqual([
-      '步行約 5 分到 C站',
-      '（直線 300 公尺，實際路線可能較長）',
-      '等 307 · 約每 8 分一班',
-      '預估等 4 分，最多 8 分',
-    ]);
+    expect(ch.title).toBe('轉乘 307');
+    // A frequency-based wait is not spelled out; the 約 on the times says it.
+    expect(ch.lines).toEqual(['步行約 5 分到 C站 · 直線 300 公尺']);
     const places = steps.filter((s): s is Extract<PlanStep, { kind: 'place' }> => s.kind === 'place');
     expect(places.map(p => p.time)).toEqual(['10:00', '10:03', '10:12', '10:17', '約 10:35', '約 10:37']);
     const ride = steps[3] as Extract<PlanStep, { kind: 'ride' }>;

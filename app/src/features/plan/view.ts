@@ -44,23 +44,25 @@ function optionHtml(r: OptionRow, selected: boolean): string {
     r.labelText ? `<span class="pl-label">${esc(r.labelText)}</span>` : ''
   }</span>
 <span class="pl-chips">${r.chips.map(chip).join('<span class="pl-then" aria-hidden="true">›</span>')}${
+    r.walkMinutes && r.chips.some(c => c.kind === 'bus') ? `<span class="pl-walk-total" aria-hidden="true">🚶${r.walkMinutes}</span>` : ''
+  }${
     r.fareText
       ? `<span class="pl-fare${r.fareText.startsWith('$') || r.fareText.startsWith('NT') ? '' : ' is-unknown'}">${esc(r.fareText)}</span>`
       : ''
   }</span>
-<span class="pl-detail">${esc(r.detailText)}</span>${
-    r.firstBusText ? `<span class="pl-first${r.firstBusLive ? ' is-live' : ''}">${esc(r.firstBusText)}</span>` : ''
-  }${r.guessText ? `<span class="pl-warn">${esc(r.guessText)}</span>` : ''}${
-    r.longWalkText ? `<span class="pl-warn">${esc(r.longWalkText)}</span>` : ''
-  }</button></li>`;
+${
+  r.firstBusText ? `<span class="pl-first${r.firstBusLive ? ' is-live' : ''}">${esc(r.firstBusText)}</span>` : ''
+}<span class="pl-sr">${esc(r.detailText)}</span></button></li>`;
 }
 
 /** "Open in Maps": a real link (long-press and copy work on the web), always a tap, never automatic. */
 export function mapsLinkHtml(w: MapsWalk, ui: PlanSheetUi, lang: Lang, primary = false): string {
   const app = !ui.maps.named ? null : ui.maps.target === 'apple' ? ['Apple 地圖', 'Apple Maps'] : ['Google 地圖', 'Google Maps'];
-  const text = app
-    ? tr(lang, `在 ${app[0]}看步行路線 ↗`, `Walking directions in ${app[1]} ↗`)
-    : tr(lang, '在地圖 App 看步行路線 ↗', 'Walking directions in a maps app ↗');
+  const text = primary
+    ? app
+      ? tr(lang, `在 ${app[0]}看步行路線 ↗`, `Walking directions in ${app[1]} ↗`)
+      : tr(lang, '在地圖 App 看步行路線 ↗', 'Walking directions in a maps app ↗')
+    : tr(lang, '地圖 ↗', 'Maps ↗');
   const from = w.fromName || tr(lang, '你的位置', 'your location');
   const label = app
     ? tr(
@@ -81,9 +83,7 @@ function stepHtml(s: PlanStep, i: number, lang: Lang, ui: PlanSheetUi, walkOnly:
     case 'place':
       return `<li class="pl-step is-place is-${s.role}"><span class="pl-time">${esc(s.time)}</span><span class="pl-name">${esc(s.name)}</span></li>`;
     case 'walk':
-      return `<li class="pl-step is-walk"><span class="pl-time"></span><span class="pl-walk"><span>${esc(s.text)}</span>${
-        s.note ? `<span class="pl-walk-note">${esc(s.note)}</span>` : ''
-      }${s.maps && !walkOnly ? mapsLinkHtml(s.maps, ui, lang) : ''}</span></li>`;
+      return `<li class="pl-step is-walk"><span class="pl-time"></span><span class="pl-walk"><span>${esc(s.text)}</span>${s.maps && !walkOnly ? mapsLinkHtml(s.maps, ui, lang) : ''}</span></li>`;
     case 'ride':
       return `<li class="pl-step is-ride" style="--pl-c:${TOKENS.palette[s.chip.colorIndex % TOKENS.palette.length]}"><span class="pl-time"></span>
 <button type="button" class="pl-ride" data-step="${i}" aria-label="${esc(tr(lang, `查看 ${s.chip.label} 路線`, `Open route ${s.chip.label}`))}">${chip(s.chip)}<span>${esc(s.text)}</span>${
@@ -104,11 +104,7 @@ function detailHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
   const leaveAt = v.trip.departAt !== null;
   let action = '';
   if (first && !leaveAt) {
-    const start = tr(
-      lang,
-      `開始 · 在${first.fromStopName}等 ${first.chip.label}`,
-      `Start · wait for ${first.chip.label} at ${first.fromStopName}`,
-    );
+    const start = tr(lang, `開始 · 等 ${first.chip.label}`, `Start · wait for ${first.chip.label}`);
     action = `<button type="button" class="pl-start" data-step="${v.steps.indexOf(first)}">${esc(start)}</button>`;
   } else if (walkOnly) {
     const walk = v.steps.find(s => s.kind === 'walk');
@@ -149,13 +145,11 @@ function endRowHtml(end: 'from' | 'to', v: PlanView, lang: Lang): string {
 function liveNoteText(v: PlanView, lang: Lang): string {
   switch (v.liveNote) {
     case 'offline':
-      return tr(lang, '離線中 · 沒有即時到站，候車依班距估計', 'Offline · no live arrivals; waits from frequencies');
+      return tr(lang, '離線中', 'Offline');
     case 'failed':
-      return tr(lang, '目前沒有即時到站，候車依班距估計', 'No live arrivals right now; waits from frequencies');
+      return tr(lang, '沒有即時到站', 'No live arrivals');
     case 'updating':
-      return tr(lang, '正在取得即時到站…', 'Getting live arrivals…');
-    case 'updated':
-      return tr(lang, '即時到站已更新', 'Live arrivals updated');
+      return tr(lang, '更新中…', 'Updating…');
     default:
       return '';
   }
@@ -169,15 +163,14 @@ function timePanelHtml(draft: number | null, lang: Lang, ui: PlanSheetUi): strin
         const d = dayChip(i, ui.now, lang);
         return `<button type="button" role="radio" class="pl-day" data-day="${i}" aria-checked="${parts!.dayOffset === i}" aria-label="${esc(d.label)}">${esc(d.text)}</button>`;
       }).join('')}</div>
-<div class="pl-clock"><input type="time" class="pl-time-input" value="${parts!.hhmm}" aria-label="${tr(lang, '出發時間', 'Departure time')}"><button type="button" class="pl-step-btn" data-shift="-15">${tr(lang, '−15 分', '−15 min')}</button><button type="button" class="pl-step-btn" data-shift="15">${tr(lang, '＋15 分', '+15 min')}</button></div>
-<p class="pl-time-note">${tr(lang, '指定時間的候車依班距估計，不是即時到站時間。', 'For a chosen time, waits come from published frequencies, not live arrivals.')}</p>`
+<div class="pl-clock"><input type="time" class="pl-time-input" value="${parts!.hhmm}" aria-label="${tr(lang, '出發時間', 'Departure time')}"><button type="button" class="pl-step-btn" data-shift="-15">${tr(lang, '−15 分', '−15 min')}</button><button type="button" class="pl-step-btn" data-shift="15">${tr(lang, '＋15 分', '+15 min')}</button></div>`
     : '';
   return `<div class="pl-time-panel" role="group" aria-label="${tr(lang, '出發時間', 'Departure time')}">
 <div class="pl-seg" role="radiogroup"><button type="button" role="radio" class="pl-seg-btn" data-mode="now" aria-checked="${!chosen}">${tr(lang, '現在出發', 'Now')}</button><button type="button" role="radio" class="pl-seg-btn" data-mode="at" aria-checked="${chosen}">${tr(lang, '指定時間', 'Choose a time')}</button></div>
 ${days}<button type="button" class="pl-time-done">${tr(lang, '完成', 'Done')}</button></div>`;
 }
 
-function noticeHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
+function noticeHtml(v: PlanView, lang: Lang): string {
   const n = v.notice;
   const parts: string[] = [];
   if (n?.kind === 'lastFix')
@@ -195,10 +188,6 @@ function noticeHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
   else if (n?.kind === 'optionGone')
     parts.push(
       `<p class="pl-notice">${tr(lang, '路線已更新，原本的選項現在不適用了。', "Routes updated; the option you had doesn't work now.")}</p>`,
-    );
-  if (v.trip.departAt !== null)
-    parts.push(
-      `<p class="pl-notice is-leave-at">${esc(tr(lang, '依班距估計', 'Frequency-based'))} · ${esc(leaveAtText(v.trip.departAt, ui.now, lang))}<button type="button" class="pl-link" data-act="now">${tr(lang, '改回現在', 'Back to now')}</button></p>`,
     );
   return parts.join('');
 }
@@ -286,26 +275,14 @@ export function planSheetHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string 
   const destName = v.to?.name ?? (v.trip.to && v.trip.to.kind !== 'you' ? v.trip.to.name : '');
   const canSwap = !!v.trip.from && !!v.trip.to;
   const leaveAt = v.trip.departAt !== null;
-  const footnote = leaveAt
-    ? tr(
-        lang,
-        '時間皆為估計：候車依公告班距，步行以直線距離估算。國定假日的班次可能不同。',
-        'All times are estimates: waits from published frequencies, walks from straight-line distance. Holiday service may differ.',
-      )
-    : tr(
-        lang,
-        '時間皆為估計：步行以直線距離估算，乘車時間依站距推估；標示「分後到站」的是即時到站資料。',
-        'All times are estimates: walks from straight-line distance, rides from stop spacing. "Bus in" times are live arrivals.',
-      );
   return `<div class="pl-panel">
 <h2 id="pl-title" class="pl-sr">${esc(destName ? tr(lang, `到 ${destName} 的路線`, `Routes to ${destName}`) : tr(lang, '規劃路線', 'Plan a trip'))}</h2>
 <div class="pl-head"><div class="pl-ends">${endRowHtml('from', v, lang)}${endRowHtml('to', v, lang)}</div>
 <div class="pl-head-btns"><button type="button" class="pl-close" aria-label="${tr(lang, '關閉路線規劃', 'Close route planning')}">✕</button><button type="button" class="pl-swap" aria-label="${tr(lang, '對調出發地和目的地', 'Swap start and destination')}"${canSwap ? '' : ' aria-disabled="true"'}>⇅</button></div></div>
 <div class="pl-when"><button type="button" class="pl-time-chip${leaveAt ? ' is-set' : ''}" aria-expanded="${!!ui.timePanel}">${esc(leaveAtText(v.trip.departAt, ui.now, lang))} ▾</button><span class="pl-live-note" aria-live="polite">${esc(liveNoteText(v, lang))}</span></div>
 ${ui.timePanel ? timePanelHtml(ui.timePanel.departAt, lang, ui) : ''}
-${noticeHtml(v, lang, ui)}
+${noticeHtml(v, lang)}
 ${bodyHtml(v, lang, ui)}
-<p class="pl-note">${footnote}</p>
 </div>`;
 }
 
