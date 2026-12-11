@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { districtAt, parseGazetteer, regionAt, regionOf } from '../src/core/places/gazetteer';
-import { aliasesOf, parsePois } from '../src/core/places/pois';
+import { aliasesOf, parsePois, poiId } from '../src/core/places/pois';
+import { joinColumn, rowAt, textAt } from '../src/core/places/text-column';
 import { readTar } from '../src/core/places/tar';
 
 const dir = join(__dirname, 'fixtures/places');
@@ -23,15 +24,28 @@ describe('readTar', () => {
   });
 });
 
+describe('TextColumn', () => {
+  it('joins values and maps an offset back to its row', () => {
+    const c = joinColumn(['台北車站', '', '松山']);
+    expect([0, 1, 2].map(i => textAt(c, i))).toEqual(['台北車站', '', '松山']);
+    expect(rowAt(c, c.text.indexOf('車站'))).toBe(0);
+    expect(rowAt(c, c.text.indexOf('松山'))).toBe(2);
+    expect(joinColumn([]).text).toBe('');
+    expect(() => joinColumn(['a\nb'])).toThrow(/newline/);
+  });
+});
+
 describe('parsePois', () => {
   const f = tar('osm.LIE.pois.tar');
   const t = parsePois(text(f.get('pois.tsv')), text(f.get('cats.tsv')));
 
   it('reads every POI with its category and point', () => {
-    expect(t.id).toHaveLength(40);
-    for (let i = 0; i < t.id.length; i++) {
-      expect(t.id[i]).toMatch(/^[nwa]\d+$/);
-      expect(t.name[i]).not.toBe('');
+    expect(t.count).toBe(40);
+    const tsv = text(f.get('pois.tsv')).split('\n');
+    for (let i = 0; i < t.count; i++) {
+      const row = tsv[i]!.split('\t');
+      expect([poiId(t, i), textAt(t.name, i), textAt(t.nameEn, i), textAt(t.address, i)]).toEqual([row[0], row[1], row[2], row[6]]);
+      expect(textAt(t.name, i)).not.toBe('');
       expect(t.categories[t.category[i]!]).toMatch(/^[a-z_:]+=/);
       // Lienchiang (Matsu) lies around 26°N 120°E
       expect(t.lat[i]! / 1e5).toBeGreaterThan(25.9);
@@ -42,8 +56,9 @@ describe('parsePois', () => {
   });
 
   it('splits aliases, Chinese first', () => {
-    const i = t.id.findIndex((_, k) => t.aliases[k] !== '' && t.aliasesEn[k] !== '');
-    const want = [...t.aliases[i]!.split(';'), ...t.aliasesEn[i]!.split(';')];
+    let i = 0;
+    while (i < t.count && !(textAt(t.aliases, i) && textAt(t.aliasesEn, i))) i++;
+    const want = [...textAt(t.aliases, i).split(';'), ...textAt(t.aliasesEn, i).split(';')];
     expect(i).toBeGreaterThanOrEqual(0);
     expect(aliasesOf(t, i)).toEqual(want);
   });
@@ -51,6 +66,7 @@ describe('parsePois', () => {
   it('rejects a malformed line', () => {
     expect(() => parsePois('n1\tx\n', 'amenity=cafe\n')).toThrow(/fields/);
     expect(() => parsePois('n1\tx\t\t3\t1\t1\t\t\t\n', 'amenity=cafe\n')).toThrow(/category/);
+    expect(() => parsePois('r1\tx\t\t0\t1\t1\t\t\t\n', 'amenity=cafe\n')).toThrow(/id r1/);
   });
 });
 

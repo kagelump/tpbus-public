@@ -42,8 +42,8 @@ describe('addrpack reader', () => {
     expect(streetAt(t, 1)).toEqual({ city: '臺北市', district: '中正區', street: '重慶南路一段10巷' });
     expect(streetAt(t, 2)).toEqual({ city: '新北市', district: '板橋區', street: '文化路一段' });
     expect(t.areas).toHaveLength(2);
-    expect(streetAtOffset(t, t.names.indexOf('10巷'))).toBe(1);
-    expect(streetAtOffset(t, t.names.indexOf('文化'))).toBe(2);
+    expect(streetAtOffset(t, t.names.text.indexOf('10巷'))).toBe(1);
+    expect(streetAtOffset(t, t.names.text.indexOf('文化'))).toBe(2);
     expect(() => parseStreets('臺北市\t中正區\n')).toThrow(/bad streets/);
   });
 

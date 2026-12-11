@@ -10,6 +10,8 @@
 // the index holds the 22 MB file plus about 7 MB, and the streets table about 3 MB. A number that is not in the file can be estimated from its group's neighbours
 // (locateDoor); that is always labelled approximate, never claimed as an existing address.
 
+import { joinColumn, rowAt, textAt, type TextColumn } from './text-column';
+
 const MAGIC = [0x54, 0x50, 0x41, 0x44]; // "TPAD"
 export const ADDRPACK_SCHEMA = 1;
 /** The house-number prefixes, by their index in the file: none, 臨 (temporary) and 建 (under construction). */
@@ -35,14 +37,12 @@ export interface Street {
 }
 
 /**
- * streets.tsv, compactly: the street names joined into one string (so a name search is one indexOf over it), and each street's
- * (city, district) as an index into a small table. All of Taiwan's 199k streets take about 3.5 MB this way, against about 23 MB as
+ * streets.tsv, compactly: the street names as one TextColumn (so a name search is one indexOf over it), and each street's
+ * (city, district) as an index into a small table. All of Taiwan's 199k streets take about 3 MB this way, against about 23 MB as
  * one object per street.
  */
 export interface StreetTable {
-  /** The street names, each followed by '\n'. Street i is `names.slice(start[i], start[i + 1] - 1)`. */
-  names: string;
-  start: Uint32Array;
+  names: TextColumn;
   /** Per street, an index into `areas`. */
   area: Uint16Array;
   /** The distinct (city, district) pairs. */
@@ -53,20 +53,11 @@ export const streetCount = (t: StreetTable): number => t.area.length;
 
 export function streetAt(t: StreetTable, i: number): Street {
   const a = t.areas[t.area[i]!]!;
-  return { city: a.city, district: a.district, street: t.names.slice(t.start[i]!, t.start[i + 1]! - 1) };
+  return { city: a.city, district: a.district, street: textAt(t.names, i) };
 }
 
-/** The street whose name covers a position in `names` (e.g. an indexOf hit). */
-export function streetAtOffset(t: StreetTable, offset: number): number {
-  let lo = 0;
-  let hi = t.area.length - 1;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >>> 1;
-    if (t.start[mid]! <= offset) lo = mid;
-    else hi = mid - 1;
-  }
-  return lo;
-}
+/** The street whose name covers a position in `names.text` (e.g. an indexOf hit). */
+export const streetAtOffset = (t: StreetTable, offset: number): number => rowAt(t.names, offset);
 
 export interface AddrPack {
   header: AddrPackHeader;
@@ -137,9 +128,7 @@ export function parseStreets(tsv: string): StreetTable {
     area.push(id);
     names.push(line.slice(b + 1));
   }
-  const start = new Uint32Array(names.length + 1);
-  for (let i = 0; i < names.length; i++) start[i + 1] = start[i]! + names[i]!.length + 1;
-  return { names: names.join('\n') + (names.length ? '\n' : ''), start, area: Uint16Array.from(area), areas };
+  return { names: joinColumn(names), area: Uint16Array.from(area), areas };
 }
 
 class Reader {
