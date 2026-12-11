@@ -178,23 +178,19 @@ const tapBox = (pt: { x: number; y: number }): [[number, number], [number, numbe
 
 /**
  * The route's stop markers under a tap (`rt-hit`, a 44 px target at every zoom): the nearest one that is hit-testable at the tap's zoom
- * (core/route-map `routeStopHitTestable`) and not hidden (`isHidden`: the hidden focus stops), with its distance; and whether a hidden
- * one is there (`absorbed`: it keeps its hit area as an inert absorber, so the tap must not fall through to what lies behind it).
+ * (core/route-map `routeStopHitTestable`), with its distance.
  */
-export function routeStopsAt(map: MapLibreMap, point: { x: number; y: number }, isHidden: (p: GeoJSON.GeoJsonProperties) => boolean) {
+export function routeStopsAt(map: MapLibreMap, point: { x: number; y: number }) {
   const zoom = map.getZoom();
   const raw = map.queryRenderedFeatures(tapBox(point), { layers: ['rt-hit'] });
-  // Hidden features are filtered before the nearest is chosen, so they cannot swallow a visible marker or label: hidden ordinary stops
-  // stay gated below z13, and a suppressed focus band un-taps its context/selected markers along with their paint.
+  // Untappable features are filtered before the nearest is chosen, so they cannot swallow a visible marker or label: hidden ordinary
+  // stops stay gated below z13.
   const nearest = nearestPoint(
     map,
-    raw.filter(f => routeStopHitTestable(f.properties, zoom, true) && !isHidden(f.properties)),
+    raw.filter(f => routeStopHitTestable(f.properties, zoom, true)),
     point,
   );
-  return {
-    nearest: nearest && { properties: nearest.f.properties, distance: nearest.distance },
-    absorbed: raw.some(f => isHidden(f.properties)),
-  };
+  return { nearest: nearest && { properties: nearest.f.properties, distance: nearest.distance } };
 }
 
 // ---- The driver ----

@@ -199,8 +199,33 @@ describe('GlSceneFeed: each scene part drawn by GlScene', () => {
       inputExclusionRects: [{ x: 300, y: 20, width: 60, height: 40 }],
     });
     const o = scene.stops.getObstacles();
-    expect(o.rects).toContainEqual({ x0: 300, y0: 20, x1: 360, y1: 60 });
+    expect(o.rects).toContainEqual({ x0: 292, y0: 12, x1: 368, y1: 68 }); // with the labels' 8 px margin
     expect(o.band).toEqual({ x0: 18, y0: 100, x1: 357, y1: 512 });
+  });
+
+  it('the viewport: the stop labels keep clear of the "you" dot, placed again when it comes or moves (#637 item 10)', () => {
+    const { scene, feed, fake } = setup();
+    const map = fake.map;
+    feed.setViewport({
+      widthPt: 375,
+      heightPt: 812,
+      framingInsets: { top: 100, right: 10, bottom: 300, left: 10 },
+      inputExclusionRects: [],
+    });
+    expect(scene.stops.getObstacles().rects).toEqual([]);
+    const schedule = vi.spyOn(scene.stops, 'schedule');
+    const at = (coordinate: [number, number]) => feed.setLocation({ source: 'device', visibility: 'visible', coordinate });
+    at([121.5, 25.05]);
+    const q = map.project([121.5, 25.05]);
+    expect(scene.stops.getObstacles().rects).toEqual([{ x0: q.x - 19, y0: q.y - 19, x1: q.x + 19, y1: q.y + 19 }]);
+    expect(schedule).toHaveBeenCalledTimes(1);
+    at([121.5 + 1e-7, 25.05]); // GPS jitter: no new placement
+    expect(schedule).toHaveBeenCalledTimes(1);
+    at([121.501, 25.05]);
+    expect(schedule).toHaveBeenCalledTimes(2);
+    feed.setLocation({ source: 'device', visibility: 'hidden' });
+    expect(scene.stops.getObstacles().rects).toEqual([]);
+    expect(schedule).toHaveBeenCalledTimes(3);
   });
 
   it('the location: the "you" dot with its accuracy ring and heading cone, hidden as asked', () => {

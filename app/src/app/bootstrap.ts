@@ -1,16 +1,15 @@
 import { ICON_LOCATE } from '../ui/icons';
 import { setButtonName } from '../ui/button-name';
 import { createPredictor } from './predictor';
+import { busFeeds } from './bus-feeds';
+import { startPerfScenarios } from './perf-scenarios';
+import { wireTelemetry } from './telemetry-wiring';
 import { MapCard } from '../ui/map-card';
 import { DataClient, deferredWorkerHost } from '../data/client';
 import type { DevData } from './dev-data';
 import { LIVE_POLLER_PORTS, MIN_DELAY_MS, Poller } from '../data/poller';
-import { fetchTpeBatch, toBatch as tpeToBatch } from '../data/busfeeds/tpe';
-import { fleetLines, fleetRows, type FleetLine } from '../core/synthetic-fleet';
-import { fetchNtpcBatch } from '../data/busfeeds/ntpc';
 import { missingPathSources } from '../core/routepaths';
 import { BusFeedPoller } from '../data/busfeeds/poller';
-import { gpsBatch } from '../data/busfeeds/parse';
 import { eventBatch, fetchEventBatch } from '../data/busfeeds/events';
 import { asset } from '../data/asset';
 import { tune } from '../ui/tune';
@@ -25,7 +24,6 @@ import { StaticCatalog } from '../services/static-catalog';
 import { installCatalogAdoption } from './catalog-adoption';
 import { connectionChanged as connectionChangedFor } from './connectivity';
 import { store } from '../core/store';
-import { placeVisitWeight } from '../core/stop-catalog';
 import { palOf } from '../core/theme';
 import { buildSearchIndex, search, type SearchIndex } from '../core/search';
 import {
@@ -43,12 +41,7 @@ import {
 import { ReportSheet } from '../ui/report-sheet';
 import { createInstallationRevokeClient, createReportClient, createReportHandoffClient } from '../data/report-client';
 import { createFeedbackLink } from '../measurement/feedback-link';
-import { allowsProductionTelemetry } from '../measurement/rollout-policy';
-import { readTelemetryChoice, TELEMETRY_DISCLOSURE_REVISION } from '../measurement/choices';
-import { createSharingChoice } from '../measurement/sharing';
-import { createNativeDiagnostics } from '../adapters/native-diagnostics';
 import { nativeOwnsBack } from '../adapters/system-back';
-import { renderSharingChoice } from '../ui/sharing-choice';
 import {
   assertReportChannel,
   reportIntegrityToken,
@@ -64,8 +57,6 @@ import { LaunchView, NearbyController, NearbyHintView, youDot } from '../feature
 import { FollowController, NO_SUSPEND, RideSearchPanel, suspendSummary } from '../features/follow';
 import { afterGesture, fabLook, followsYou, locateTap, userCamera, type MapMode } from '../core/location/locate-cycle';
 import { BOOT_EFFECTS, settingEffects, SettingsController, SettingsMenu, SettingsView, type SettingEffect } from '../features/settings';
-import { createTelemetryPreview, renderTelemetryPreview, renderTelemetryQa } from '../ui/telemetry-preview';
-import { createTelemetryQa } from './telemetry-qa';
 import { watchSearchTaps, watchStalls } from '../measurement/responsiveness';
 import { recordWork, work } from '../measurement/work';
 import './work-instrumentation';
@@ -102,14 +93,12 @@ import {
   type NativeUpdate,
   type OtaRuntime,
   type OtaProblem,
-  capacitorUpdater,
 } from '../ota';
 import { parseDeepLink } from '../core/deeplink';
 import { armHeadingOnGesture } from '../data/heading';
 import { nextBusText } from '../core/next-bus';
 // the ride's pointer kind (FollowDeps.coarsePointer), as the GL bus layer reads it
 import { COARSE_POINTER } from '../platform/pointer';
-import type { VehicleKey } from '../core/prediction/types';
 import { directionName } from '../core/compass';
 import { mountCompassDial } from '../ui/compass-dial';
 import { readSavedView, VIEW_KEY } from '../core/launch-view';
@@ -154,7 +143,7 @@ import { StopSheetView } from '../features/stop/view';
 import { NO_STOP_LAYERS, StopScreenController } from '../features/stop/screen';
 import { liveClock, liveScheduler } from '../platform/clock';
 import { occurrenceAfterContext, routeSync, type RouteSyncResult } from '../core/route-sync';
-import type { StaticIndex, Place, Direction, StopLocation, City, ArrivalsResult } from '../core/types';
+import type { StaticIndex, Place, Direction, StopLocation, ArrivalsResult } from '../core/types';
 import { createDeviceClockMonitor, fetchTrustedTime, resultClocks } from '../data/trusted-time';
 import { TRUSTED_TIME_URL } from '../config';
 import { GeoBundles } from '../services/geo-bundles';
@@ -673,20 +662,7 @@ export function bootstrap(env: AppEnv): void {
     restoreDialogFocus: (opener, key) => restoreDialogFocus(opener, key),
     syncBrowserBackArmed: () => syncBrowserBackArmed(),
     toggleLanguage: () => toggleLanguage(),
-    aboutExtras: body => {
-      if (telemetryPreview)
-        body.querySelector('.about-links')?.insertAdjacentHTML('afterend', renderTelemetryPreview(uiLang(), telemetryPreview.choices));
-      const offered = sharing.offered.filter(signal => signal !== 'feedback_link' || reportSheet);
-      if (offered.length && installationIdentity.current())
-        body.querySelector('.about-links')?.insertAdjacentHTML('afterend', renderSharingChoice(uiLang(), sharing.on, offered));
-      if (telemetryQa)
-        body
-          .querySelector('.about-links')
-          ?.insertAdjacentHTML(
-            'afterend',
-            renderTelemetryQa(uiLang(), telemetryQa.state, telemetryQaStatus, nativeCrash.configured ? nativeCrash : undefined),
-          );
-    },
+    aboutExtras: body => aboutExtras(body, !!reportSheet),
   });
   /** Stops and routes opened lately, for the zero-state sheet's 最近 tab (on the device only). */
   const recents = new RecentsStore(homeStorage);
@@ -1090,127 +1066,18 @@ export function bootstrap(env: AppEnv): void {
     updateCompass();
     home.refresh();
   }
-  const telemetryPreview =
-    import.meta.env.DEV &&
-    !isNativeApp() &&
-    ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) &&
-    Q.has('fixture') &&
-    Q.has('privacy-preview')
-      ? createTelemetryPreview(homeStorage)
-      : undefined;
-  if (telemetryPreview) $('aboutbody').addEventListener('change', telemetryPreview.change);
-  // Native telemetry QA: only a `vite build --mode telemetry-qa` bundle in the iOS/Android app; production builds drop this code.
-  let telemetryRelease: { app_version?: string; app_build?: number } | undefined;
   /** Starts or stops the responsiveness watches to match analytics (set once the search box exists). */
   let syncResponsiveness = () => {};
-  let telemetryQaStatus = '';
-  const qaBuild = import.meta.env.MODE === 'telemetry-qa';
-  // A QA build sends to the QA projects; a release build to the PostHog project its build settings name (none in a stock build).
-  const telemetry =
-    qaBuild || import.meta.env.PROD
-      ? createTelemetryQa({
-          environment: qaBuild ? 'beta' : 'production',
-          platform: isNativeApp() ? Capacitor.getPlatform() : 'web',
-          bundleVersion: __APP_VERSION__,
-          release: () => telemetryRelease,
-          posthog: qaBuild
-            ? { projectToken: import.meta.env.VITE_POSTHOG_QA_PROJECT_TOKEN, region: import.meta.env.VITE_POSTHOG_QA_REGION }
-            : { projectToken: import.meta.env.VITE_POSTHOG_PROJECT_TOKEN, region: import.meta.env.VITE_POSTHOG_REGION },
-          sentryDsn: qaBuild ? import.meta.env.VITE_SENTRY_QA_DSN : undefined,
-          loadSentry: () => import('../adapters/sentry'),
-          now: () => performance.now(),
-          identity: installationIdentity,
-        })
-      : undefined;
-  /** The QA build's test controls in About: never in a release build. */
-  const telemetryQa = qaBuild ? telemetry : undefined;
-  /**
-   * The one "Share usage and diagnostics" switch. A QA build sends a signal only after an explicit grant, and only to its QA
-   * projects; a release build sends what it was built with unless the person turned the switch off (the rollout policy).
-   */
-  /** Native crash reporting: known once the binary answers; a stock binary has no DSN and stays unconfigured. */
-  const nativeDiagnostics = createNativeDiagnostics();
-  const nativeCrash = { configured: false, on: false };
-  const sharing = createSharingChoice({
+  /** The sharing switch, the release or QA build's telemetry, native crash reporting and About's parts for them (app/telemetry-wiring). */
+  const { telemetry, sharing, aboutExtras } = wireTelemetry({
+    query: Q,
     storage: homeStorage,
-    allows: (signal, savedChoices) => {
-      if (qaBuild) {
-        const configured =
-          signal === 'feedback_link'
-            ? import.meta.env.VITE_REPORT_CHANNEL === 'qa'
-            : !!telemetry && (telemetry.state[signal].configured || (signal === 'diagnostics' && nativeCrash.configured));
-        return configured && readTelemetryChoice(savedChoices ?? null, TELEMETRY_DISCLOSURE_REVISION) === 'granted';
-      }
-      return allowsProductionTelemetry(signal, {
-        environment: import.meta.env.PROD ? 'production' : 'development',
-        platform: supportPlatform(),
-        // The WebView's Sentry is QA-only: diagnostics in a release build means native crash reporting.
-        ready: { analytics: !!telemetry?.state.analytics.configured, diagnostics: nativeCrash.configured, feedback_link: true },
-        savedChoices,
-      });
-    },
+    aboutBody: $('aboutbody'),
+    ota: OTA,
+    uiLang: () => uiLang(),
+    refreshAbout: () => refreshAbout(),
+    syncResponsiveness: () => syncResponsiveness(),
   });
-  // Only once the binary has answered: an early "off" would close native reporting started at launch and drop its queued crashes.
-  void nativeDiagnostics.status().then(status => {
-    if (!status?.configured) return;
-    nativeCrash.configured = true;
-    const sync = () =>
-      void nativeDiagnostics.setEnabled(sharing.allows('diagnostics')).then(running => {
-        nativeCrash.on = running;
-        refreshAbout();
-      });
-    sharing.subscribe(sync);
-    sync();
-  });
-  $('aboutbody').addEventListener('change', event => {
-    const input = event.target;
-    if (input instanceof HTMLInputElement && input.dataset.sharingChoice === 'collection') {
-      sharing.set(input.checked);
-      refreshAbout();
-    }
-  });
-  if (telemetry) {
-    window.addEventListener('pagehide', telemetry.stop);
-    const syncTelemetry = () =>
-      void Promise.all((['analytics', 'diagnostics'] as const).map(signal => telemetry.set(signal, sharing.allows(signal)))).then(() => {
-        refreshAbout();
-        syncResponsiveness();
-      });
-    // Sessions read the native version and build when they start, so start them once the shell has reported both (an OTA
-    // install's events then carry the store build it runs on). The integrity plugin gives both; the updater only the version.
-    const release = async () => {
-      // A shell that never answers must not keep telemetry off: after 3 s, start without the native fields.
-      const timeout = new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), 3000));
-      const info = await Promise.race([reportReleaseInfo().catch(() => undefined), timeout]);
-      if (info) return { app_version: info.app_version, app_build: info.app_build };
-      const version = await nativeVersion(OTA?.updater ?? capacitorUpdater);
-      return version ? { app_version: version } : undefined;
-    };
-    void release().then(info => {
-      telemetryRelease = info;
-      sharing.subscribe(syncTelemetry);
-      syncTelemetry();
-    });
-  }
-  if (telemetryQa) {
-    const report = (zh: string, en: string) => {
-      telemetryQaStatus = tr(uiLang(), zh, en);
-      refreshAbout();
-    };
-    $('aboutbody').addEventListener('click', event => {
-      const action = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-telemetry-qa-action]')?.dataset.telemetryQaAction;
-      if (action === 'crash') {
-        void nativeDiagnostics.testCrash().then(ok => ok || report('原生當機回報未開啟', 'Native crash reporting is off'));
-        return;
-      }
-      if (action !== 'error' && action !== 'timing') return;
-      const sent = action === 'error' ? telemetryQa.testError() : telemetryQa.testTiming();
-      if (!sent) report('診斷資料未開啟', 'Diagnostics are off');
-      else if (action === 'error') report('已傳送測試錯誤', 'Test error sent');
-      else report('已傳送測試計時', 'Test timing sent');
-    });
-  }
-
   const refreshAbout = () => settingsView.refreshAbout();
   function setLanguage(next: Lang) {
     if (!isLang(next)) return;
@@ -1253,12 +1120,6 @@ export function bootstrap(env: AppEnv): void {
   });
   const toggleLanguage = () => setLanguage(uiLang() === 'en' ? 'zh-Hant' : 'en');
   /**
-   * Collision priority of a place's pill: the number of route visits across its sides (a busy intersection outranks a single-side stop).
-   * It reads the current index, so the map's place list is written again with every index change (setIndex): the map's channel builders
-   * rebuild the place stops only on a new places write (presentation/scene-channels.ts).
-   */
-  const placeWeight = (p: Place): number => placeVisitWeight(catIndex(), p);
-  /**
    * The place a map tap names. The iOS map draws stops from the catalog built into the app (renderer contract §17), whose place ids can
    * differ from the live data's when a place's sides changed since: the tapped side then finds its place by location id.
    */
@@ -1274,7 +1135,9 @@ export function bootstrap(env: AppEnv): void {
     tlog('  setIndex: places', undefined, { places: catPlaces().length });
     // The map's places with the new index's weights, in the same task: the only catalog writer, so no index change goes without one.
     const tMap = nowMs();
-    mapIntent.writeBase({ places: { list: catPlaces(), weight: placeWeight } });
+    // Each catalog's own weight (`CatalogState.weightOf`, over its index): the map keeps a list it was given with the same weight function.
+    const c = catalog.get();
+    mapIntent.writeBase({ places: c ? { list: c.places, weight: c.weightOf } : { list: NO_PLACES, weight: () => 0 } });
     tlog('  setIndex: map places', tMap);
   }
 
@@ -1428,7 +1291,7 @@ export function bootstrap(env: AppEnv): void {
     const startCamera = fixture ? FIXTURE_VIEW : (savedView?.camera ?? TAIPEI_VIEW);
     if (savedView) launch.startFrom({ lat: startCamera.center[1], lon: startCamera.center[0] });
     const tMap = nowMs(),
-      mapReady = mapHost.init('map', [], startCamera, placeWeight);
+      mapReady = mapHost.init('map', [], startCamera);
     mapReady.catch(() => {}); // awaited below; this only keeps an early failure from being reported as unhandled meanwhile
     dataChoice = fixtureParam === 'long' ? 'long' : fixture;
     const dataInit = data.init(dataChoice);
@@ -1442,7 +1305,10 @@ export function bootstrap(env: AppEnv): void {
     tlog('map init', tMap);
     // Keeps that copy current: written a few seconds after new stop data, or at once if the app is hidden or closed first.
     const quickKeeper = fixture || devData ? null : new QuickStopsKeeper();
-    const keepQuick = () => quickKeeper?.offer(catPlaces(), placeWeight);
+    const keepQuick = () => {
+      const c = catalog.get();
+      if (c) quickKeeper?.offer(c.places, c.weightOf);
+    };
     if (quickKeeper) {
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') void quickKeeper.flush();
@@ -1720,7 +1586,23 @@ export function bootstrap(env: AppEnv): void {
     keypad.refresh(); // the keypad can come up from now on
     home.refresh();
     if (ALL_BUSES && settings.get().showBuses) startBuses(stopSession.place);
-    if (PERF_SCENARIO) void startPerfScenarios();
+    if (PERF_SCENARIO)
+      void startPerfScenarios({
+        mapHost,
+        gl: glBackend,
+        mapKind,
+        home: FIXTURE_VIEW,
+        index: () => catIndex(),
+        places: () => catPlaces(),
+        fleet: () => perfFleetFor!(catIndex()).lines,
+        follow,
+        routeMounted: () => router.mounted === 'route',
+        nextBus: () => route && currentNextBus(route),
+        selectPlace: id => stopScreen.selectPlace(id),
+        openRoute: (id, dir, loc) => void routeScreen.open(id, dir, { contextLocationId: loc }),
+        closeToMap: closeEverythingToMap,
+        scenario: PERF_SCENARIO,
+      });
     routeScreen.entryReady = true;
     // Pre-warm the search index so the first keystroke is not slow, and on a touch screen the keypad's catalog so the first tap on the
     // search box is not either: each on its own task, a moment apart, so neither stacks onto the other and a tap can land between them
@@ -1984,7 +1866,6 @@ export function bootstrap(env: AppEnv): void {
     homeCtl.syncHome(); // typing a search pushes its frame without applying one: the zero-state sheet must still leave
   }
   // Route mode shows its own buses. The experimental setting adds buses to the map and stop views.
-  type BusSource = City;
   let roadShapeSet: RoadShapeSet | null = null;
   let routeRoadBundle: RoadBundle | null = null;
   let rideReminder: RideReminderUi | undefined;
@@ -2051,39 +1932,13 @@ export function bootstrap(env: AppEnv): void {
     );
     $('lowpowerbtn').setAttribute('aria-checked', String(settings.get().lowPowerRide));
   }
-  const BUS_FEEDS: Record<BusSource, (idx: StaticIndex, signal: AbortSignal) => ReturnType<typeof fetchTpeBatch>> = {
-    tpe: (idx, s) => fetchTpeBatch(idx, s),
-    ntpc: (idx, s) => fetchNtpcBatch(idx, s),
-  };
-  /** Perf scenario builds: the synthetic fleet (core/synthetic-fleet) instead of the live feeds, the same buses every run. */
-  let perfFleet: { index: StaticIndex; lines: FleetLine[]; startMs: number } | null = null;
-  function perfFleetFor(idx: StaticIndex) {
-    if (perfFleet?.index !== idx)
-      perfFleet = { index: idx, lines: fleetLines(idx, { max: 40 }), startMs: perfFleet?.startMs ?? Date.now() };
-    return perfFleet;
-  }
-  if (FIXTURE_OFFLINE) {
-    BUS_FEEDS.tpe = (idx, s) => fetchTpeBatch(idx, s, FIXTURE_FEEDS.tpe);
-    BUS_FEEDS.ntpc = (idx, s) => fetchNtpcBatch(idx, s, FIXTURE_FEEDS.ntpc);
-  }
-  if (devData) {
-    // The session's or the recorded live GPS (a source without one has no buses).
-    const gps = (src: BusSource) => async (idx: StaticIndex, s: AbortSignal) => {
-      const feed = (await devData).feeds.get(src)?.gps;
-      if (!feed) return { source: src, publishedAt: null, receivedAt: Date.now(), fixes: [], dropped: {} };
-      return gpsBatch(src, feed, idx, s);
-    };
-    BUS_FEEDS.tpe = gps('tpe');
-    BUS_FEEDS.ntpc = gps('ntpc');
-  }
-  if (PERF_SCENARIO) {
-    BUS_FEEDS.tpe = async idx => {
-      const f = perfFleetFor(idx),
-        now = Date.now();
-      return tpeToBatch({ BusInfo: fleetRows(f.lines, f.startMs, now, { perLine: 3 }) }, now, idx);
-    };
-    BUS_FEEDS.ntpc = async () => ({ source: 'ntpc', publishedAt: null, receivedAt: Date.now(), fixes: [], dropped: {} });
-  }
+  /** The live buses' GPS feeds for this environment (app/bus-feeds): live, `?fixture`, `?replay=`/`?record` or the perf fleet. */
+  const { feeds: BUS_FEEDS, perfFleetFor } = busFeeds({
+    fixtureOffline: FIXTURE_OFFLINE,
+    fixtureFeeds: FIXTURE_FEEDS,
+    devData,
+    perfScenario: PERF_SCENARIO,
+  });
   /**
    * Live buses' mechanics (services/fleet, step 2.2a): the predictor and its models, the cities' GPS pollers, the View the map draws and
    * its subscription. `startBuses` below still decides what to show and attaches the view to the map's bus layer.
@@ -3688,8 +3543,8 @@ export function bootstrap(env: AppEnv): void {
             return {
               lid: o.lid,
               pid: o.pid,
-              name: p ? (uiLang() === 'en' ? (p.nameEn ?? p.name) : p.name) : (l?.name ?? ''),
-              sub: l ? (uiLang() === 'en' ? (l.nameEn ?? l.address) : l.address) || undefined : undefined,
+              name: p ? nameFor(uiLang(), p.name, p.nameEn) : l ? nameFor(uiLang(), l.name, l.nameEn) : '',
+              sub: l ? nameFor(uiLang(), l.address, l.nameEn) || undefined : undefined,
               colour: palOf(ci).c,
             };
           }),
@@ -4060,61 +3915,6 @@ export function bootstrap(env: AppEnv): void {
     }, 100);
   }
 
-  /** Perf scenario builds: the bus nearest the selected stop among those approaching it on the open route, estimate or not. */
-  function perfRideCandidate(): VehicleKey | undefined {
-    if (!route) return undefined;
-    return currentNextBus(route)
-      ?.candidates.filter(c => c.reason === 'approaching' && c.distanceM !== null)
-      .sort((a, b) => a.distanceM! - b.distanceM!)[0]?.vehicle;
-  }
-  /** Perf scenario builds: once the map has settled after boot, play the scenarios (ui/perf-runner). */
-  /** Perf builds run gl (app/platform.ts): the raw MapLibre map the perf hooks measure. */
-  function glMapOf(gl: typeof glBackend) {
-    const m = gl?.map();
-    if (!m) throw new Error('perf scenarios need the GL map');
-    return m;
-  }
-  async function startPerfScenarios() {
-    await mapHost.whenIdle(10_000);
-    await new Promise(r => setTimeout(r, 3000));
-    const { runPerfScenarios } = await import('../ui/perf-runner');
-    await runPerfScenarios(
-      {
-        // The dev perf hooks drive the map directly: the one listed exception to the camera director (eslint.config.js). Perf builds run
-        // gl (app/platform.ts), so they measure MapLibre's own call.
-        // eslint-disable-next-line no-restricted-syntax -- perf scenarios measure the raw map call
-        jumpTo: c => void glMapOf(glBackend).jumpTo(c),
-        // eslint-disable-next-line no-restricted-syntax -- perf scenarios measure the raw map call
-        easeTo: (c, ms) => void glMapOf(glBackend).easeTo({ ...c, duration: ms }),
-        frames: () => mapHost.frames(),
-        phaseExtras: async () => ({
-          ...(await mapHost.phaseExtras()),
-          cdShown: mapHost.signals?.takeCountdownsShown() ?? -1,
-          smart: follow.riding ? 1 : 0,
-        }),
-        buses: 'on' as const,
-        home: { ...FIXTURE_VIEW, center: [FIXTURE_VIEW.center[0], FIXTURE_VIEW.center[1]] },
-        index: () => catIndex(),
-        places: () => catPlaces(),
-        fleet: () => perfFleetFor(catIndex()).lines,
-        selectPlace: id => stopScreen.selectPlace(id),
-        openRoute: (id, dir, loc) => void routeScreen.open(id, dir, { contextLocationId: loc }),
-        rideReady: () => router.mounted === 'route' && !follow.riding && !!(follow.fabVehicle ?? perfRideCandidate()),
-        riding: () => follow.riding,
-        startRide: () => {
-          const via = follow.fabVehicle ? 'button' : 'nearest-approaching';
-          follow.fabVehicle ??= perfRideCandidate();
-          follow.start();
-          return via;
-        },
-        closeToMap: closeEverythingToMap,
-        mapMode: mapKind === 'native' ? 'native' : import.meta.env.VITE_PERF_MAP === 'none' ? 'none' : 'gl',
-        glCalls: glBackend ? () => glBackend.glCalls() ?? 0 : undefined,
-      },
-      PERF_SCENARIO,
-      String(import.meta.env.VITE_PERF_BUILD_ID ?? 'unset'),
-    );
-  }
   if (debugEnabled()) {
     mountDebug(
       $('labs-debug'),

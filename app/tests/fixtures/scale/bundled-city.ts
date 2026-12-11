@@ -21,13 +21,29 @@ const read = (rel: string) => readFileSync(fileURLToPath(new URL(`../../../publi
 
 let memo: BundledCity | null = null;
 
+/**
+ * The index's Taipei part: its Taipei locations, their visits of Taipei routes and the Taipei route directions. The public seed is Taipei
+ * only, so this changes nothing there; a build whose seed carries more cities (the production superproject's two-city seed) measures the
+ * same Taipei city, and the 12,000-side synthetic city stays the gate at two-city scale.
+ */
+function taipeiOnly(index: StaticIndex): StaticIndex {
+  const tpe = (id: string) => id.startsWith('tpe:');
+  const pick = <T>(o: Record<string, T>) => Object.fromEntries(Object.entries(o).filter(([k]) => tpe(k)));
+  const visitsByLocation = Object.fromEntries(
+    Object.entries(index.visitsByLocation)
+      .filter(([k]) => tpe(k))
+      .map(([k, vs]) => [k, vs.filter(v => tpe(v.routeId))]),
+  );
+  return { ...index, locations: pick(index.locations), visitsByLocation, sequences: pick(index.sequences) };
+}
+
 /** The bundled city, and how many of its routes drew their bundled road shape (the rest fall back to the chord). */
 export type BundledCity = ScaleCity & { roadShaped: number };
 
 /** The bundled Taipei city (memoised). */
 export function bundledCity(): BundledCity {
   if (memo) return memo;
-  const index = JSON.parse(gunzipSync(read('seed-static.json.gz')).toString('utf8')) as StaticIndex;
+  const index = taipeiOnly(JSON.parse(gunzipSync(read('seed-static.json.gz')).toString('utf8')) as StaticIndex);
   const shapes = JSON.parse(read('geo/route-shapes.json').toString('utf8')) as RoadBundle;
   const places = groupPlaces(Object.values(index.locations));
   const routes: ScaleRoute[] = [];

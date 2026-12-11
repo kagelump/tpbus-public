@@ -1,12 +1,12 @@
 // The web map's drawing of the route channels (step 3.4h): pure conversions from presentation/scene-channels.ts' route channel and
 // callouts to what MapAdapter writes to its GL JS route sources, its stop layer's route context and its DOM pills and dots. The policy
 // (which stretches are drawn and how certain they are, which stops are the context, selected, terminals or loop markers, which stops get
-// a pill and which occurrence it opens, which hidden focus stops absorb a tap) is the channels' (presentation/context-channels.ts
-// `routeChannels`, `callouts`, `hiddenFocusStops`), as the native host draws it (step 3.4i); this file only turns them into the feature
-// properties the `rt-*` layers and the tap handler read (core/route-map.ts names them).
+// a pill) is the channels' (presentation/context-channels.ts `routeChannels`, `callouts`), as the native host draws it (step 3.4i); this
+// file only turns them into the feature properties the `rt-*` layers and the tap handler read (core/route-map.ts names them). Since 3.6d
+// only the wire reaches it (wire-context.ts), as on native: what a tap means where the wire is silent (the visit a pill opens, a tap on a
+// hidden focus stop) is the host's (renderer-host/renderer-map-host.ts), for every renderer (#637 item 6).
 import type { Direction } from '../../core/types';
 import type { RouteChannel } from '../../presentation/scene-channels';
-import { pillVisit } from '../../presentation/context-channels';
 import { routeStopKey, routeStopTap, type RouteStopTap } from '../../presentation/tap-policy';
 import type { MapCallout, RouteGeometry, StopPresentation } from '../../renderer-api';
 
@@ -14,12 +14,13 @@ type Point = [number, number];
 type Lines = GeoJSON.FeatureCollection<GeoJSON.LineString>;
 
 /**
- * A route pill: a `selectedStop` callout (the selected stop's or the ride destination's), the occurrence a tap on it opens, where it
- * stands, and whether its stop is square.
+ * A route pill: a `selectedStop` callout (the selected stop's or the ride destination's), its marker's occurrence, where it stands, and
+ * whether its stop is square.
  */
 export interface RoutePill {
   /** Its callout's id. */
   calloutId: string;
+  /** The callout's target: its marker's visit. A tap on the pill is reported as the callout, and the host opens the visit it stands for. */
   occurrence: number;
   locationId: string;
   name: string;
@@ -123,8 +124,7 @@ export function routeStopFeatures(route: RouteChannel): GeoJSON.FeatureCollectio
 
 /**
  * The route's pills: one per `selectedStop` callout, the selected stop's and the ride destination's, as the native map draws them (step
- * 3.4i: the context stop has a dot and no pill). Each opens the visit it is drawn for (`pillVisit`: the selected or ride-destination
- * visit, which for a stop visited twice need not be its marker's, the callout's target). With the focus hidden the callouts keep only the
+ * 3.4i: the context stop has a dot and no pill), at its marker (the callout's target). With the focus hidden the callouts keep only the
  * ride destination's. `routeStops`: the route stops channel.
  */
 export function routePills(
@@ -143,7 +143,7 @@ export function routePills(
     const selected = !!s.routeOccurrence?.isSelected;
     pills.push({
       calloutId: c.id,
-      occurrence: pillVisit(route, t, selected),
+      occurrence: t.occurrence,
       locationId: t.locationId,
       name: c.text,
       role: selected ? 'selected' : 'destination',
@@ -171,17 +171,10 @@ export function routeDots(route: RouteChannel): RouteDot[] {
   });
 }
 
-/**
- * The stops whose names the stop layer leaves to the route: the pills' (they name them), and the hidden focus stops' (shown again with
- * the focus). The context stop is named by the stop layer, as on the native map.
- */
-export function routeNamedLids(pills: readonly RoutePill[], hiddenFocus: readonly StopPresentation[]): Set<string> {
-  return new Set([...pills.map(p => p.locationId), ...hiddenFocus.map(s => s.locationId)]);
-}
-
-/** The keys (`routeStopKey`) of the hidden focus stops, whose hit areas absorb a tap (presentation/tap-policy.ts). */
-export function hiddenFocusKeys(hiddenFocus: readonly StopPresentation[]): Set<string> {
-  return new Set(hiddenFocus.map(keyOf));
+/** The stops whose names the stop layer leaves to the route: the pills' (they name them). The context stop is named by the stop layer,
+ *  as on the native map. */
+export function routeNamedLids(pills: readonly RoutePill[]): Set<string> {
+  return new Set(pills.map(p => p.locationId));
 }
 
 /**

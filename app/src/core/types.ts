@@ -220,8 +220,6 @@ export interface ArrivalsResult {
 export interface TransitProvider {
   readonly id: string;
   readonly simulated: boolean;
-  readonly coverage: string;
-  readonly attribution: string;
   loadStatic(signal?: AbortSignal): Promise<StaticIndex>;
   fetchArrivals(index: StaticIndex, locationIds: Id[], signal?: AbortSignal): Promise<ArrivalsResult>;
   /** Split form of fetchArrivals so one downloaded ETA feed can serve several location sets (see data/eta-gate.ts). */

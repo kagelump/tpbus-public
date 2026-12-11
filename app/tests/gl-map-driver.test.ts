@@ -363,7 +363,7 @@ describe('MapLibreDriver: double taps and taps', () => {
 });
 
 describe('MapLibreDriver: the route-stop picker', () => {
-  it('routeStopsAt: the nearest testable, visible route stop; a hidden one absorbs', () => {
+  it('routeStopsAt: the nearest testable route stop', () => {
     const { map, features } = make({ camera: { center: [121.5, 25], zoom: 16, pitch: 0, bearing: 0 } });
     const at: [number, number] = [121.5, 25];
     features.push(
@@ -371,9 +371,7 @@ describe('MapLibreDriver: the route-stop picker', () => {
       { layer: 'rt-hit', coordinates: [121.50005, 25], properties: { loc: 'L2', dir: 0, occ: 4, ctx: 0, sel: 0 } },
     );
     const p = map.project(at);
-    expect(routeStopsAt(map, p, () => false)).toMatchObject({ nearest: { properties: { loc: 'L1' }, distance: 0 }, absorbed: false });
-    const hideL1 = (props: GeoJSON.GeoJsonProperties) => props?.loc === 'L1';
-    expect(routeStopsAt(map, p, hideL1)).toMatchObject({ nearest: { properties: { loc: 'L2' } }, absorbed: true });
+    expect(routeStopsAt(map, p)).toMatchObject({ nearest: { properties: { loc: 'L1' }, distance: 0 } });
   });
 });
 
