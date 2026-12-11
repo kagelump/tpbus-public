@@ -4,6 +4,8 @@ import type { RouteArrival, RouteArrivals } from '../core/route-arrivals';
 import type { ArrivalStatus, Direction, EtaTier } from '../core/types';
 import { etaLabel, etaUnconfirmed, freshness, remainingSeconds, tierOf, tierSuffix, unconfirmedEtaText } from '../core/status';
 import { tierMark } from './icons';
+import { deviceClockAhead, type DeviceClockEstimate } from '../core/device-clock';
+import { deviceClockAheadText } from '../core/source';
 import {
   ROUTE_SOURCE_NOTE_LABEL,
   ROUTE_SOURCE_NOTE_LABEL_EN,
@@ -85,6 +87,8 @@ export interface RouteSheetState extends RouteSheetSelection {
   homeLocationId?: string | null;
   /** Current saved boarding sides in the app's multi-favorite store. When present, the row toggles a favorite. */
   favoriteLocationIds?: readonly string[];
+  /** The device clock's offset from trusted time (core/device-clock), when measured: arrivals stale only by a fast device clock say so. */
+  deviceClock?: DeviceClockEstimate | null;
 }
 /** Each estimate belongs to one stop occurrence. A missing occurrence has no ETA text. */
 export interface RouteSheetArrivals extends Partial<RouteArrivals> {
@@ -102,6 +106,7 @@ type ResolvedState = Required<Pick<RouteSheetState, 'direction'>> &
     | 'retryAt'
     | 'nextBus'
     | 'reportEnabled'
+    | 'deviceClock'
   >;
 
 /** Says when the other direction boards somewhere else: spoken on an explicit switch, and `short` labels the peek card. No banner. */
@@ -202,18 +207,26 @@ const arrivalHtml = (a: ArrivalView) =>
 /** A row's time as its accessible name says it: a time from Keelung eBus or the timetable says so (core/status tierSuffix). */
 const arrivalSpoken = (a: ArrivalView, lang: Lang) =>
   `${a.text}${a.kind === 'arriving' || a.kind === 'minutes' ? tierSuffix(a.tier, lang, a.pending) : ''}`;
-const arrivalNotice = (arrivals: RouteSheetArrivals, now: number, lang: Lang): string | null => {
+const arrivalNotice = (arrivals: RouteSheetArrivals, now: number, lang: Lang, clock?: DeviceClockEstimate | null): string | null => {
   const all = Object.values(arrivals.byOccurrence ?? {}),
     rows = all.filter(a => a.tier !== 'scheduled'); // a timetable row has no feed clock
   if (all.length && !rows.length) return null;
   const clocks = rows.length ? rows.map(a => arrivalClock(a, arrivals)) : [arrivalClock(undefined, arrivals)];
-  let minutes = 0;
+  let minutes = 0,
+    clockFast = false;
   for (const source of new Set(clocks)) {
-    const f = freshness(source, now);
-    if (f === 'unknown') return tr(lang, '到站時間暫無法確認（更新時間未知）', 'Arrival times unavailable (source update time unknown)');
-    if (f === 'stale' && source !== null) minutes = Math.max(minutes, Math.floor((now - source) / 60_000));
+    const f = freshness(source, now, clock);
+    // Stale on the device clock alone, unknown with the trusted-time estimate: the device clock is fast, not the data old (#263).
+    if (f === 'unknown' && freshness(source, now) === 'stale') clockFast = true;
+    else if (f === 'unknown')
+      return tr(lang, '到站時間暫無法確認（更新時間未知）', 'Arrival times unavailable (source update time unknown)');
+    // Take off the least the clock is measured fast by (the oldest age the evidence allows: it never reads fresher than it may be).
+    const fastBy = deviceClockAhead(clock) ? clock.offsetMs - clock.errorMs : 0;
+    if (f === 'stale' && source !== null) minutes = Math.max(minutes, Math.floor((now - fastBy - source) / 60_000));
   }
-  return minutes ? tr(lang, `到站時間已 ${minutes} 分鐘未更新`, `Arrival times haven’t updated in ${minutes} min`) : null;
+  if (minutes) return tr(lang, `到站時間已 ${minutes} 分鐘未更新`, `Arrival times haven’t updated in ${minutes} min`);
+  const fast = clockFast ? deviceClockAheadText(clock, lang) : null;
+  return fast ? tr(lang, `到站時間暫無法確認（${fast}）`, `Arrival times unavailable (${fast})`) : null;
 };
 
 const stopRow = (
@@ -454,7 +467,7 @@ function render(detail: RouteDetail, state: ResolvedState, arrivals: RouteSheetA
       ? tr(lang, '到站時間載入中…', 'Loading arrival times…')
       : `${tr(lang, `${dir.stops.length} 站`, `${dir.stops.length} stop${dir.stops.length === 1 ? '' : 's'}`)} · ${windowText(dir, lang)}`;
   const now = Number.isFinite(arrivals?.now) ? arrivals!.now! : Date.now();
-  const stale = dir.available && arrivals && !state.arrivalPhase ? arrivalNotice(arrivals, now, lang) : null;
+  const stale = dir.available && arrivals && !state.arrivalPhase ? arrivalNotice(arrivals, now, lang, state.deviceClock) : null;
   const etaNotice = dir.available ? arrivalFallback(state.arrivalPhase, arrivals, state.retryAt, now, lang) : '';
   const loopNotice = dir.available && !state.arrivalPhase ? loopFailureNotice(dir, arrivals, now, lang) : '';
   const hasGeometry = dir.stops.filter(s => s.location && Number.isFinite(s.location.lat) && Number.isFinite(s.location.lon)).length >= 2;

@@ -48,6 +48,13 @@ const deviceLog = () => ({
         res.end();
       });
     });
+    // The trusted clock (#263) on the dev server: the New Taipei proxy's `GET /ntpc/time` stand-in (src/config.ts TRUSTED_TIME_URL), so
+    // `?fixture` asks no other host and a browser flow can fake a fast page clock against this machine's.
+    server.middlewares.use('/ntpc/time', (_req: any, res: any) => {
+      res.setHeader('content-type', 'application/json');
+      res.setHeader('cache-control', 'no-store');
+      res.end(JSON.stringify({ now: Date.now() }));
+    });
   },
 });
 /** Dev only: route the Vite client's automatic reloads through globalThis.__tpbusHoldReload, so the app on a phone can show a

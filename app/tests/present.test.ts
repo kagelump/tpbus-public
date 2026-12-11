@@ -110,7 +110,7 @@ describe('presentation model (issue #8)', () => {
     const deviceClock = { offsetMs: 600_000, errorMs: 500, at: t0 };
     const p = presentLocation({ result: res([a({ etaSeconds: 600 })]), locationId: 'L1', now: t0 + 630_000, deviceClock });
     expect(p.timed).toEqual([]);
-    expect(p.statuses.map(x => x.label.text)).toEqual(['時間未知']);
+    expect(p.statuses.map(x => x.label.text)).toEqual(['請檢查裝置時間']);
     expect(p.notices).toEqual([{ kind: 'unknown', text: '無法確認資料時間，暫不顯示到站時間（裝置時間快了約 10 分鐘，請檢查裝置時間）' }]);
     // Without the measurement the same data reads stale, as before.
     expect(run(res([a({ etaSeconds: 600 })]), t0 + 630_000).notices).toEqual([{ kind: 'stale', text: '資料已過舊，暫不顯示到站時間' }]);
@@ -126,7 +126,7 @@ describe('presentation model (issue #8)', () => {
     });
     expect(p.statuses.map(x => [x.arrival.routeName, x.label.text])).toEqual([
       ['12', 'Data too old'],
-      ['299', 'Time unknown'],
+      ['299', 'Check device clock'],
     ]);
     expect(p.notices).toEqual([
       { kind: 'stale', text: 'Some data is too old; its arrival times are hidden' },
