@@ -35,7 +35,7 @@ const PEAKS: readonly [number, number][] = [
 ];
 
 /** Local Taipei clock for an epoch-ms time: minutes since midnight and the weekday (0 = Sunday). */
-export function taipeiClock(ms: number): { minute: number; weekday: number } {
+export function taipeiLocal(ms: number): { minute: number; weekday: number } {
   const local = Math.floor(ms / 1000) + TAIPEI_OFFSET_S;
   const days = Math.floor(local / 86400);
   return { minute: Math.floor((local - days * 86400) / 60), weekday: (days + 4) % 7 }; // 1970-01-01 was a Thursday
@@ -75,7 +75,7 @@ function clockMinute(hhmm: string | null | undefined): number | null {
  */
 export const headwayWait: WaitProvider = (pattern, pos, readyAt) => {
   const svc = pattern.service;
-  const { minute, weekday } = taipeiClock(readyAt);
+  const { minute, weekday } = taipeiLocal(readyAt);
   if (notRunning(svc?.note, weekday)) return null;
   // When the bus now at `pos` left its first stop.
   const fromStartMin = pattern.at[pos]! / 60;

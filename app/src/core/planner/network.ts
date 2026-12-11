@@ -28,6 +28,8 @@ export interface Pattern {
   direction: Direction;
   /** Stop index of each position (occurrence). */
   stops: Int32Array;
+  /** The source stop id of each position: the ETA feeds' join key. */
+  stopIds: Id[];
   /** Estimated seconds from the first position to each position. */
   at: Float64Array;
   /** 0 where riders may only get off (an intercity set-down stop). */
@@ -134,7 +136,7 @@ export function buildTransitNetwork(index: StaticIndex): TransitNetwork {
     }
     const service = route.service?.[direction] ?? null;
     const legacyHeadway = !service && (route.variants?.length ?? 0) <= 1 ? (route.headway ?? null) : null;
-    patterns.push({ routeId, direction, stops, at, boardable, service, legacyHeadway });
+    patterns.push({ routeId, direction, stops, stopIds: visits.map(v => v.stopId), at, boardable, service, legacyHeadway });
   }
   // Deterministic order whatever the index's key order: route id, then direction.
   patterns.sort((a, b) => (a.routeId < b.routeId ? -1 : a.routeId > b.routeId ? 1 : a.direction - b.direction));

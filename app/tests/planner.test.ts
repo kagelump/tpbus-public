@@ -3,9 +3,10 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
+import { accessLocations, liveArrivals, liveWait, type LiveArrival } from '../src/core/planner/live';
 import { buildTransitNetwork, stopsNear } from '../src/core/planner/network';
 import { candidateKey, plan, type BusLeg } from '../src/core/planner/router';
-import { headwayWait, parseHeadway, taipeiClock, type WaitProvider } from '../src/core/planner/timing';
+import { headwayWait, parseHeadway, taipeiLocal, type WaitProvider } from '../src/core/planner/timing';
 import type { RouteService, RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
 
 const LAT0 = 25,
@@ -168,7 +169,7 @@ describe('plan', () => {
 describe('headwayWait', () => {
   const pattern = NET.patterns.find(p => p.routeId === 'tpe:H')!;
   it('reads Taipei local time', () => {
-    expect(taipeiClock(WED_10)).toEqual({ minute: 600, weekday: 3 });
+    expect(taipeiLocal(WED_10)).toEqual({ minute: 600, weekday: 3 });
     expect(parseHeadway('0408')).toEqual([4, 8]);
     expect(parseHeadway('依時刻表')).toBeNull();
   });
@@ -197,6 +198,52 @@ describe('headwayWait', () => {
   it('marks a route with no published headway as unknown', () => {
     const none = { ...pattern, service: { ...ALL_DAY, peakHeadway: null, offPeakHeadway: null } };
     expect(headwayWait(none, 0, WED_10)).toEqual({ waitS: 450, maxS: 900, source: 'unknown' });
+  });
+});
+
+describe('liveWait', () => {
+  const h = NET.patterns.find(p => p.routeId === 'tpe:H')!;
+  const row = (o: Partial<LiveArrival>): LiveArrival => ({
+    routeId: 'tpe:H',
+    stopId: 'tpe:H:0',
+    status: 'eta',
+    etaSeconds: 300,
+    sourceUpdatedAt: WED_10 - 20_000,
+    ...o,
+  });
+  const wait = (o: Partial<LiveArrival>, readyAt = WED_10 + 60_000) => liveWait([row(o)], WED_10)(h, 0, readyAt);
+
+  it('waits for the live bus when the rider gets there first', () => {
+    // The bus is due 300 s after a clock 20 s ago; the rider is there in 60 s: 220 s to wait.
+    expect(wait({})).toEqual({ waitS: 220, source: 'live' });
+  });
+  it('falls back to the headway, and says so, when the row cannot be planned with', () => {
+    const headway = { waitS: 450, maxS: 1200, source: 'headway' };
+    expect(wait({}, WED_10 + 600_000)?.source).toBe('headway'); // the bus will have gone
+    expect(wait({ sourceUpdatedAt: WED_10 - 10 * 60_000 })).toEqual(headway); // stale
+    expect(wait({ status: 'not_departed', etaSeconds: null })).toEqual(headway);
+    expect(wait({ predictionExpiresAt: WED_10 - 1 })).toEqual(headway); // overdue held estimate
+    expect(wait({ tier: 'scheduled' })).toEqual(headway);
+    expect(wait({ stopId: 'tpe:H:1' })).toEqual(headway); // no row for this stop
+  });
+  it('takes the stop out when the route does not run there now', () => {
+    expect(wait({ status: 'last_bus_gone', etaSeconds: null })).toBeNull();
+    expect(wait({ status: 'not_in_service', etaSeconds: null })).toBeNull();
+  });
+  it('plans with it end to end, and fills a missing row clock from the result', () => {
+    const rows = liveArrivals({
+      sourceUpdatedAt: WED_10,
+      arrivals: [{ ...row({ routeId: 'tpe:D', stopId: 'tpe:D:0', etaSeconds: 400 }), sourceUpdatedAt: null } as never],
+    });
+    expect(rows[0]!.sourceUpdatedAt).toBe(WED_10);
+    const r = plan(NET, { from: FROM, to: TO, departAt: WED_10 }, { wait: liveWait(rows, WED_10) });
+    const d = r.itineraries.find(i => buses(i.legs).some(b => b.routeId === 'tpe:D'))!;
+    const leg = buses(d.legs)[0]!;
+    expect(leg.wait).toBe('live');
+    expect(leg.departAt).toBe(WED_10 + 400_000);
+  });
+  it('lists the boarding sides near the origin to fetch first', () => {
+    expect(accessLocations(NET, FROM, 200)).toEqual(['tpe:H0', 'tpe:D0']);
   });
 });
 
