@@ -1951,6 +1951,8 @@ export function bootstrap(env: AppEnv): void {
             const timer = setTimeout(finish, ms);
           }),
         online: () => navigator.onLine,
+        // Fares: both cities' fare feeds, loaded with the first plan (a failed load leaves fares unknown and is tried again next plan).
+        loadFares: () => import('./plan-fares').then(m => m.loadPlanFares(catIndex())),
       });
       const planScreen = new PlanScreen({
         controller: planController,
