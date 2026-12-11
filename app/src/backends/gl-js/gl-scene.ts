@@ -106,6 +106,12 @@ export interface GlSceneOptions {
   onRouteDropped(): void;
 }
 
+/** The stop labels' margin round what they avoid on the page (the controls, the "you" dot), in px. */
+const LABEL_CHROME_PAD = 8;
+/** The "you" dot's drawn size (style.css `.you-dot`: 16 px and a 3 px border). */
+const YOU_DOT_PX = 22;
+const padRect = (r: Rect, pad: number): Rect => ({ x0: r.x0 - pad, y0: r.y0 - pad, x1: r.x1 + pad, y1: r.y1 + pad });
+
 /** The overlays GL JS draws over its base map, and their state (see the file comment). */
 export class GlScene {
   readonly buses: BusLayer;
@@ -1073,6 +1079,13 @@ export class GlScene {
   setYou(lonLat: [number, number] | null, opts: { accuracyM?: number | null; stale?: boolean } = {}) {
     this.labels.setAvoid(lonLat); // pills keep clear of the dot
     this.youPos = lonLat;
+    // The stop labels keep clear of it too: placed again when it comes, goes, or has moved more than its radius since (not for GPS jitter).
+    const was = this.youLabelled,
+      now = this.youObstacle();
+    if (!was !== !now || (was && now && Math.hypot(now.x0 - was.x0, now.y0 - was.y0) > YOU_DOT_PX / 2)) {
+      this.youLabelled = now;
+      this.stops.schedule();
+    }
     this.youAccuracy = lonLat ? (opts.accuracyM ?? null) : null;
     this.paintYouAccuracy();
     if (!lonLat) {
@@ -1093,6 +1106,15 @@ export class GlScene {
     } else this.youMarker.setLngLat(lonLat);
     this.youMarker.getElement().classList.toggle('stale', !!opts.stale);
     this.paintYouCone();
+  }
+  /** The "you" dot's obstacle when the stop labels were last asked to avoid it (`setYou`). */
+  private youLabelled: Rect | null = null;
+  /** Where the "you" dot is on screen, with the labels' margin round it; null with no dot. */
+  private youObstacle(): Rect | null {
+    if (!this.youPos) return null;
+    const q = this.map.project(this.youPos),
+      r = YOU_DOT_PX / 2 + LABEL_CHROME_PAD;
+    return { x0: q.x - r, y0: q.y - r, x1: q.x + r, y1: q.y + r };
   }
   private youAccuracy: number | null = null;
   private accKey = '';
@@ -1159,10 +1181,14 @@ export class GlScene {
     if (this.viewportRoom && sameData(this.viewportRoom, { band, rects })) return; // the labels' room is unchanged: no new placement
     this.viewportRoom = { band, rects };
     this.routeFocus.setChrome({ band, rects });
+    // The stop labels keep a margin round the controls, and clear of the "you" dot (a marker over the map, which the viewport, measuring
+    // the page's chrome, leaves out): the room the page gave the labels before the renderer contract (#637 item 10).
+    const chrome = rects.map(r => padRect(r, LABEL_CHROME_PAD));
     this.stops.getObstacles = () => {
-      const route = this.routeOverlayObstacles();
+      const route = this.routeOverlayObstacles(),
+        you = this.youObstacle();
       return {
-        rects: [...rects, ...this.signals.obstacleRects(), ...route.rects],
+        rects: [...chrome, ...(you ? [you] : []), ...this.signals.obstacleRects(), ...route.rects],
         segs: route.segs,
         band: { ...band, x0: band.x0 + 8, x1: band.x1 - 8 },
       };
