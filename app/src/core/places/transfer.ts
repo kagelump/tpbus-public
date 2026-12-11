@@ -9,7 +9,7 @@ import { buildAddressBook, type AddressBook, type SourceFile } from './address-b
 import type { Gazetteer } from './gazetteer';
 import type { KeyColumn } from './key-column';
 import { buildPlaceIndex, type PlaceIndex } from './place-search';
-import { parsePois, type PoiTable } from './pois';
+import { PoiBuilder, type PoiTable } from './pois';
 import type { RegionIndex } from './region';
 import { buildRegionIndex } from './region';
 import { parseGazetteer } from './gazetteer';
@@ -25,8 +25,8 @@ export interface Places {
 
 /** Where buildPlaces gets the release's uncompressed tar files. */
 export interface PlaceFiles {
-  /** `osm.TW.pois.tar`. */
-  pois: () => Promise<Uint8Array> | Uint8Array;
+  /** The POI files (`osm.<region>.pois.tar`), one at a time: v1 reads Taipei's and New Taipei's, `osm.TW.pois.tar` is all of Taiwan. */
+  pois: AsyncIterable<Uint8Array> | Iterable<Uint8Array>;
   /** `osm.TW.admin.tar`. */
   admin: () => Promise<Uint8Array> | Uint8Array;
   /** Every `<layer>.<region>.addresses.tar`, one at a time. */
@@ -40,16 +40,22 @@ export interface PlaceFiles {
 export async function buildPlaces(files: PlaceFiles, maxPacks?: number): Promise<Places> {
   // each step reads its file in its own function, so the raw bytes are unreachable once the step returns, not kept by this frame
   const book = await buildAddressBook(files.addresses, maxPacks);
-  const pois = readPois(await files.pois());
+  const pois = await readPois(files.pois);
   const gazetteer = readAdmin(await files.admin());
   return { index: buildPlaceIndex(pois, book), region: buildRegionIndex(gazetteer, book), gazetteer };
 }
 
 const utf8 = new TextDecoder();
 
-function readPois(tar: Uint8Array): PoiTable {
+async function readPois(files: AsyncIterable<Uint8Array> | Iterable<Uint8Array>): Promise<PoiTable> {
+  const b = new PoiBuilder();
+  for await (const tar of files) addPois(b, tar);
+  return b.finish();
+}
+
+function addPois(b: PoiBuilder, tar: Uint8Array): void {
   const f = readTar(tar);
-  return parsePois(utf8.decode(f.get('pois.tsv')), utf8.decode(f.get('cats.tsv')));
+  b.add(utf8.decode(f.get('pois.tsv')), utf8.decode(f.get('cats.tsv')));
 }
 
 function readAdmin(tar: Uint8Array): Gazetteer {

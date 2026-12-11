@@ -14,7 +14,7 @@ const build = () =>
       { layer: 'osm', region: 'LIE', tar: file('osm.LIE.addresses.tar') },
       { layer: 'gov', region: 'TPE', tar: file('synthetic-gov.addresses.tar') },
     ],
-    pois: () => file('osm.LIE.pois.tar'),
+    pois: [file('osm.LIE.pois.tar')],
     admin: () => file('osm.admin.tar'),
   });
 

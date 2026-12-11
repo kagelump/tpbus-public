@@ -49,10 +49,24 @@ describe('searchPlaces', () => {
     expect(names('台北車站', { lat: 2263000, lon: 12030000 })).toEqual(['n2', 'n1', 'w23641610']);
   });
 
-  it('finds streets, with a point to pin', () => {
+  it('leaves streets out unless asked', () => {
+    expect(names('重慶南路')).toEqual(['n4']);
+    expect(searchPlaces(ix, '文化路一段')).toEqual([]);
+  });
+
+  it('finds streets when asked, with a point to pin', () => {
     // all three start with the query; with no location, shorter names first
-    expect(names('重慶南路')).toEqual(['n4', 'street:重慶南路一段', 'street:重慶南路一段10巷']);
-    expect(searchPlaces(ix, '文化路一段')[0]).toMatchObject({ kind: 'street', city: '新北市', district: '板橋區', match: Match.Exact });
+    expect(searchPlaces(ix, '重慶南路', { streets: true }).map(h => (h.kind === 'street' ? `street:${h.name}` : h.kind))).toEqual([
+      'poi',
+      'street:重慶南路一段',
+      'street:重慶南路一段10巷',
+    ]);
+    expect(searchPlaces(ix, '文化路一段', { streets: true })[0]).toMatchObject({
+      kind: 'street',
+      city: '新北市',
+      district: '板橋區',
+      match: Match.Exact,
+    });
     expect(streetPoint(readSource(OSM), 0)).toEqual({ lat: 2504000, lon: 12151200 }); // 122, the middle of 110 120 122 124
     expect([addresses.streetLat[0], addresses.streetLon[0]]).toEqual([2504000, 12151200]);
   });
@@ -116,6 +130,16 @@ describe('house numbers by county, on demand', () => {
     expect(searchAddress(lazy, '重慶南路一段122號')[0]).toMatchObject({ location: { precision: 'exact' }, pending: false });
   });
 
+  it('keeps a street-only address while its county loads, and drops it once loaded unless streets are asked for', async () => {
+    const book = await buildAddressBook([{ layer: 'osm', region: 'TPE', tar: OSM }]);
+    const lazy = buildPlaceIndex(pois, book);
+    const kinds = () => searchPlaces(lazy, '重慶南路一段130號').map(h => h.kind);
+    expect(kinds()).toEqual(['address']);
+    addPack(book, 0, readSource(OSM));
+    expect(kinds()).toEqual([]);
+    expect(searchPlaces(lazy, '重慶南路一段130號', { streets: true })[0]).toMatchObject({ location: { precision: 'street' } });
+  });
+
   it('keeps the most recently used packs only', async () => {
     const book = await buildAddressBook(
       [
@@ -146,7 +170,9 @@ describe('house numbers by county, on demand', () => {
     // only OSM has 124
     expect(hit('重慶南路一段124號')).toEqual([['osm', 'exact', 2504030]]);
     // a street search shows the street once
-    expect(searchPlaces(both, '重慶南路一段').filter(h => h.kind === 'street' && h.name === '重慶南路一段')).toHaveLength(1);
+    expect(
+      searchPlaces(both, '重慶南路一段', { streets: true }).filter(h => h.kind === 'street' && h.name === '重慶南路一段'),
+    ).toHaveLength(1);
   });
 
   it('marks a street answer pending while a source that could place it better is not loaded', async () => {

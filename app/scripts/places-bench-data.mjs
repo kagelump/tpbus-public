@@ -13,9 +13,12 @@ await mkdir(dir, { recursive: true });
 const manifestBytes = Buffer.from(await (await fetch(base + 'manifest.json')).arrayBuffer());
 await writeFile(new URL('manifest.json', dir), manifestBytes);
 const manifest = JSON.parse(manifestBytes.toString('utf8'));
-// the bench reads the all-Taiwan POIs and gazetteer, and every county's address files (both layers), raw and Brotli
+// the bench reads the gazetteer, Taipei's and New Taipei's POIs (v1), the all-Taiwan POIs (?places=all), and every county's address
+// files (both layers), raw and Brotli
+const V1 = new Set(['TPE', 'NWT']);
+const wanted = f => (f.region === 'TW' ? f.kind !== 'addresses' : f.kind === 'addresses' || (f.kind === 'pois' && V1.has(f.region)));
 const files = Object.entries(manifest.files)
-  .filter(([, f]) => (f.region === 'TW' ? f.kind !== 'addresses' : f.kind === 'addresses') && f.encoding !== 'zst')
+  .filter(([, f]) => wanted(f) && f.encoding !== 'zst')
   .map(([name]) => name);
 for (const name of files) {
   const res = await fetch(base + name);

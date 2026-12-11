@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { districtAt, parseGazetteer, regionAt, regionOf } from '../src/core/places/gazetteer';
-import { aliasesOf, parsePois, poiId } from '../src/core/places/pois';
+import { aliasesOf, parsePois, PoiBuilder, poiId, poiName } from '../src/core/places/pois';
 import { joinColumn, rowAt, textAt } from '../src/core/places/text-column';
 import { readTar } from '../src/core/places/tar';
 
@@ -67,6 +67,18 @@ describe('parsePois', () => {
     expect(() => parsePois('n1\tx\n', 'amenity=cafe\n')).toThrow(/fields/);
     expect(() => parsePois('n1\tx\t\t3\t1\t1\t\t\t\n', 'amenity=cafe\n')).toThrow(/category/);
     expect(() => parsePois('r1\tx\t\t0\t1\t1\t\t\t\n', 'amenity=cafe\n')).toThrow(/id r1/);
+  });
+
+  it("joins several files, mapping each file's categories onto one list", () => {
+    const b = new PoiBuilder();
+    b.add('n1\t台北車站\tTaipei Main Station\t1\t2504700\t12151700\t\t\t\n', 'amenity=cafe\nrailway=station\n');
+    b.add('n2\t板橋車站\t\t0\t2501400\t12146300\t\t\t\n', 'railway=station\n');
+    const j = b.finish();
+    expect(j.count).toBe(2);
+    expect([...j.category].map(c => j.categories[c])).toEqual(['railway=station', 'railway=station']);
+    expect([poiId(j, 1), j.lat[1]]).toEqual(['n2', 2501400]);
+    // English mode shows the English name when there is one, else the Chinese name
+    expect([poiName(j, 0, 'en'), poiName(j, 1, 'en'), poiName(j, 0, 'zh-Hant')]).toEqual(['Taipei Main Station', '板橋車站', '台北車站']);
   });
 });
 

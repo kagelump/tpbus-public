@@ -12,6 +12,8 @@ export interface PlacesWorkerRequest {
   brotli: boolean;
   /** The address files to read (`<layer>.<region>.addresses.tar`), in order. */
   sources: { layer: AddressLayer; region: string }[];
+  /** The POI files to read (`osm.<region>.pois.tar`): ['TPE', 'NWT'] for v1, ['TW'] for all of Taiwan. */
+  poiRegions: string[];
 }
 
 export interface PlacesWorkerTimings {
@@ -22,7 +24,7 @@ export interface PlacesWorkerTimings {
 
 self.onmessage = async (e: MessageEvent<PlacesWorkerRequest>) => {
   try {
-    const { base, brotli, sources } = e.data;
+    const { base, brotli, sources, poiRegions } = e.data;
     const t0 = performance.now();
     let fetchMs = 0;
     const timed = async (name: string) => {
@@ -34,9 +36,12 @@ self.onmessage = async (e: MessageEvent<PlacesWorkerRequest>) => {
     async function* addresses(): AsyncGenerator<SourceFile> {
       for (const s of sources) yield { ...s, tar: await timed(`${s.layer}.${s.region}.addresses.tar`) };
     }
+    async function* pois(): AsyncGenerator<Uint8Array> {
+      for (const r of poiRegions) yield await timed(`osm.${r}.pois.tar`);
+    }
     const places = await buildPlaces({
       addresses: addresses(),
-      pois: () => timed('osm.TW.pois.tar'),
+      pois: pois(),
       admin: () => timed('osm.TW.admin.tar'),
     });
     const t2 = performance.now();

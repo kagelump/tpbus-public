@@ -108,6 +108,11 @@ export interface PlaceSearchOptions {
   limit?: number;
   /** Most raw matches to consider per kind before ranking, so a one-character query stays cheap (default 5000). */
   maxCandidates?: number;
+  /**
+   * Also answer with whole streets (default false): street-name hits, and a house number placed only at its street's middle. A street
+   * is not a place to go, so journey search leaves them out; an address whose county is still loading is kept (`pending`).
+   */
+  streets?: boolean;
 }
 
 /** Squared distance in scaled degrees, with longitude shrunk for Taiwan's latitude: enough to order by distance. */
@@ -179,7 +184,7 @@ const PRECISION_RANK = { exact: 0, approximate: 1, street: 2 } as const;
  * street): where both layers have the street, the better placed number wins, the county's own data on a tie. Returns nothing for a
  * query without a number.
  */
-export function searchAddress(ix: PlaceIndex, query: string, limit = 20): AddressHit[] {
+export function searchAddress(ix: PlaceIndex, query: string, limit = 20, streets = true): AddressHit[] {
   const a = addressStreets(ix, query, limit);
   if (!a) return [];
   const book = ix.addresses;
@@ -218,7 +223,7 @@ export function searchAddress(ix: PlaceIndex, query: string, limit = 20): Addres
     // still worth loading the other source while the kept one is not exact
     best.set(key, { ...keep, pending: keep.location.precision !== 'exact' && (hit.pending || prev.pending) });
   }
-  return [...best.values()].slice(0, limit);
+  return [...best.values()].filter(h => streets || h.pending || h.location.precision !== 'street').slice(0, limit);
 }
 
 /** Whether the text before a street names its city and/or district (or is empty). Short forms such as 台北 for 台北市 count. */
@@ -241,7 +246,7 @@ export function searchPlaces(ix: PlaceIndex, query: string, opts: PlaceSearchOpt
   const max = opts.maxCandidates ?? 5000;
   const q = fold(query);
   if (!q) return [];
-  const addresses = searchAddress(ix, query, limit);
+  const addresses = searchAddress(ix, query, limit, opts.streets ?? false);
 
   type Ranked = { hit: PoiHit | StreetHit; match: Match; alias: boolean; d: number; len: number; order: number };
   const ranked: Ranked[] = [];
@@ -264,7 +269,7 @@ export function searchPlaces(ix: PlaceIndex, query: string, opts: PlaceSearchOpt
   }
   const book = ix.addresses;
   const seen = new Set<string>();
-  for (const [street, { match }] of scanKeys(ix.streetKeys, q, max)) {
+  for (const [street, { match }] of opts.streets ? scanKeys(ix.streetKeys, q, max) : []) {
     const lat = book.streetLat[street]!;
     const lon = book.streetLon[street]!;
     if (!lat) continue;

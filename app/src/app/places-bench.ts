@@ -57,13 +57,21 @@ function median(xs: number[]): number {
   return s[s.length >> 1]!;
 }
 
-/** The address files the release has, from its manifest. */
+/**
+ * Place search v1 covers the counties with bus data, Taipei and New Taipei (both layers); `?places=all` loads all of Taiwan, the v2
+ * scope.
+ */
+const V1_REGIONS = ['TPE', 'NWT'];
+const allTaiwan = () => new URLSearchParams(location.search).get('places') === 'all';
+
+/** The address files to load, from the release manifest. */
 async function addressSourcesOf(base: string): Promise<{ layer: AddressLayer; region: string }[]> {
   const m = (await (await fetch(base + 'manifest.json')).json()) as {
     files: Record<string, { layer: AddressLayer; region: string; kind: string; encoding: string }>;
   };
   return Object.values(m.files)
     .filter(f => f.kind === 'addresses' && f.encoding === 'none' && f.region !== 'TW')
+    .filter(f => allTaiwan() || V1_REGIONS.includes(f.region))
     .map(f => ({ layer: f.layer, region: f.region }));
 }
 
@@ -75,13 +83,14 @@ async function loadInWorker(base: string, brotli: boolean): Promise<Places> {
   const msg = await new Promise<{ wire?: WirePlaces; timings?: PlacesWorkerTimings; error?: string }>((res, rej) => {
     worker.onmessage = e => res(e.data);
     worker.onerror = e => rej(new Error(e.message));
-    worker.postMessage({ base, brotli, sources });
+    worker.postMessage({ base, brotli, sources, poiRegions: allTaiwan() ? ['TW'] : V1_REGIONS });
   });
   worker.terminate();
   if (!msg.wire) throw new Error(msg.error ?? 'no data');
   const t1 = performance.now();
   const places = unpackPlaces(msg.wire);
   log('worker', {
+    scope: allTaiwan() ? 'TW' : V1_REGIONS.join('+'),
     brotli: brotli ? 'yes' : 'no',
     sources: sources.length,
     streets: places.index.addresses.streetSource.length,
