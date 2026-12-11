@@ -4,7 +4,7 @@
 // inputs, the presenter transaction and which channels each write sends.
 import { lineHead } from '../core/geo';
 import type { PlatformFeature } from '../core/islands';
-import type { Lang } from '../core/i18n';
+import { nameFor, type Lang } from '../core/i18n';
 import { routeMapFeatures, type RouteMapInput } from '../core/route-map';
 import type { Direction, Place, StopLocation } from '../core/types';
 import { routeStopKey } from './tap-policy';
@@ -80,7 +80,7 @@ export function placeStops(i: PlaceStopsInput, counters: PlaceScanCounters): Sto
     const open = !onlyOpen || p.locations.some(l => onlyOpen.has(l.id));
     if (!open && !p.locations.some(l => marks?.has(l.id))) continue;
     const w = i.weightOf(p);
-    const label = i.lang === 'en' && p.nameEn ? p.nameEn : p.name;
+    const label = nameFor(i.lang, p.name, p.nameEn);
     for (const l of p.locations) {
       const isSel = l.id === i.selectedLocId;
       const side = i.selectedLocs.findIndex(sl => sl.id === l.id);

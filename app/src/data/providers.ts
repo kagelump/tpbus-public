@@ -24,9 +24,6 @@ export class TaipeiProvider implements TransitProvider {
   readonly id = 'taipei-open-data';
   /** False on the live feeds; a recorded session's (`?replay=`, step 4.7) is simulated, and every result built from it says so. */
   readonly simulated: boolean;
-  readonly coverage = '臺北市、新北市';
-  readonly attribution =
-    '資料來源：臺北市政府資料開放平臺（臺北市公車動態資訊）、臺北市公車動態資訊中心所發布之新北市公車路線、站位與預估到站時間資料（新北市政府交通局）；非官方應用';
   private readonly tpe: SourceFeeds;
   private readonly ntpc: SourceFeeds | undefined;
   private readonly ntpcSnapshots = new NtpcEtaSnapshots();
@@ -180,8 +177,6 @@ interface FixtureEta {
 export class FixtureProvider implements TransitProvider {
   readonly id = 'fixture';
   readonly simulated = true;
-  readonly coverage = '信義敦化周邊（模擬資料）';
-  readonly attribution = '模擬資料，非即時';
   private readonly feeds: SourceFeeds;
   /** `now`: the clock arrivals are judged on (DataCore's; the device's by default). */
   constructor(

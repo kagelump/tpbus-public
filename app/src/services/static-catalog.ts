@@ -12,7 +12,7 @@
 
 import { buildCatalog, type CatalogState } from '../core/catalog';
 import { store, type ReadStore, type Store } from '../core/store';
-import type { StaticIndex } from '../core/types';
+import type { Place, StaticIndex } from '../core/types';
 import type { PackRef } from '../core/packs';
 import type { Clock, Log } from '../ports';
 
@@ -41,21 +41,23 @@ export interface CatalogSnapshot {
   index: StaticIndex;
   source: string;
   packs: readonly PackRef[];
+  /** Its places as the data worker grouped them; absent when the index came without (a browser flow's). */
+  places?: readonly Place[];
 }
-type Loaded = { index: StaticIndex; source: string; packs?: readonly PackRef[] };
+type Loaded = { index: StaticIndex; source: string; packs?: readonly PackRef[]; places?: readonly Place[] };
 
 export interface StaticCatalogDeps {
   /** Load the index (the worker client's init with the page's choice of data): cache, else seed, else live. Rejects when none loads. */
   init(): Promise<Loaded>;
   /** Install the handler for indexes the worker pushes after init (refreshes; browser flows call it too). */
-  onIndex(fn: (index: StaticIndex, source: string, packs?: readonly PackRef[]) => void): void;
+  onIndex(fn: (index: StaticIndex, source: string, packs?: readonly PackRef[], places?: readonly Place[]) => void): void;
   /**
    * Replace the data worker with a fresh one and load its index again (the worker client's `restart`): resolves with that index, or
    * null when no load had answered yet. Waiting calls are rejected by the client.
    */
   restartWorker(reason: string): Promise<Loaded | null>;
-  /** Build a catalog (default core/catalog's `buildCatalog`; the page times its parts). */
-  build?(index: StaticIndex): CatalogState;
+  /** Build a catalog (default core/catalog's `buildCatalog`; the page times its parts), from the worker's grouped places where it sent them. */
+  build?(index: StaticIndex, places?: readonly Place[]): CatalogState;
   clock: Clock;
   log: Log;
 }
@@ -80,7 +82,7 @@ export class StaticCatalog {
     this.l = store<CatalogSnapshot | null>(null);
     this.state = { get: this.s.get, subscribe: this.s.subscribe };
     this.latest = { get: this.l.get, subscribe: this.l.subscribe };
-    deps.onIndex((index, source, packs) => this.offer(index, source, packs));
+    deps.onIndex((index, source, packs, places) => this.offer(index, source, packs, places));
   }
 
   /** The catalog in use, or null before the first load. */
@@ -105,8 +107,8 @@ export class StaticCatalog {
       attempt = Promise.reject(e);
     }
     const loading = attempt
-      .then(({ index, source, packs = [] }) => {
-        const catalog = this.build(index);
+      .then(({ index, source, packs = [], places }) => {
+        const catalog = this.build(index, places);
         this.loading = null;
         this.s.set({ status: 'ready', generation: ++this.generations, catalog, source, packs, error: null });
         return catalog;
@@ -130,8 +132,8 @@ export class StaticCatalog {
    * A refreshed index from the worker: kept as `latest` (a newer one supersedes it) until the app adopts it. Its generation names it
    * while it waits; adopting it gives the catalog a new one, so the catalog's generation only grows (a refresh can arrive during boot).
    */
-  offer(index: StaticIndex, source: string, packs: readonly PackRef[] = []): CatalogSnapshot {
-    const snapshot: CatalogSnapshot = { generation: ++this.generations, index, source, packs };
+  offer(index: StaticIndex, source: string, packs: readonly PackRef[] = [], places?: readonly Place[]): CatalogSnapshot {
+    const snapshot: CatalogSnapshot = { generation: ++this.generations, index, source, packs, ...(places ? { places } : {}) };
     this.l.set(snapshot);
     return snapshot;
   }
@@ -143,7 +145,7 @@ export class StaticCatalog {
   adopt(generation: number): CatalogState | null {
     const snapshot = this.l.get();
     if (!snapshot || snapshot.generation !== generation || this.s.get().status !== 'ready') return null;
-    const catalog = this.build(snapshot.index);
+    const catalog = this.build(snapshot.index, snapshot.places);
     this.l.set(null);
     this.s.set({ status: 'ready', generation: ++this.generations, catalog, source: snapshot.source, packs: snapshot.packs, error: null });
     return catalog;
@@ -173,7 +175,7 @@ export class StaticCatalog {
         got => {
           if (!got) return;
           const newest = Math.max(this.s.get().catalog?.index.builtAt ?? -Infinity, this.l.get()?.index.builtAt ?? -Infinity);
-          if (got.index.builtAt > newest) this.offer(got.index, got.source, got.packs);
+          if (got.index.builtAt > newest) this.offer(got.index, got.source, got.packs, got.places);
         },
         e => this.deps.log.line('data worker restart failed', undefined, { err: String(e).slice(0, 80) }),
       )
@@ -181,7 +183,7 @@ export class StaticCatalog {
     return true;
   }
 
-  private build(index: StaticIndex): CatalogState {
-    return (this.deps.build ?? buildCatalog)(index);
+  private build(index: StaticIndex, places?: readonly Place[]): CatalogState {
+    return this.deps.build ? this.deps.build(index, places) : buildCatalog(index, undefined, places);
   }
 }

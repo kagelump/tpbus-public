@@ -75,6 +75,20 @@ All experiments require `--scenario open` and imply `--instrument`. Use `--instr
 
 `--freeze-global-state` is an alias for `--experiment theme-frozen`. Deferred/restored work occurs before the observation tail, so it is included in measurements. The opening controller and final close/reset continue to run normally.
 
+## Launch benchmark (`npm run perf:launch`)
+
+`scripts/perf-launch.mjs` measures launch on a production build (tpbus#148, #150, #159, tpbus-public#84): each run is a fresh profile's cold launch, then a reload of the same profile (the warm launch: stop data, quick stops and launch tiles from IndexedDB). It runs the live data path on the bundled seed; every other host is refused and the base tiles come from a one-polygon fixture tile, so it measures this thread's scheduling, not the network or tile size. It reads the `[tpbus:t]` timing lines, so build with `VITE_PERF=1`:
+
+```sh
+VITE_PERF=1 npm run build
+npm run perf:launch -- --runs 7 --cpu 4 --output perf-results/launch
+npm run perf:launch -- --budget      # fail when the warm medians are over launch-budget.json's `warm`
+```
+
+It prints medians (ms since navigation): `mapShown`, `dataReady` (the stop data in), `dataApplied` (the catalog built and on the map), `firstTileAsked`, `baseSettled` (the launch's base tiles loaded), and the main thread's long tasks: `blockedMs` (total blocking time before the stop data is applied), `longestTaskMs`, and over the first 4 s `blockedFirst4sMs` and `longestFirst4sMs`, which include the stop data's later work and the search pre-warm: what an early tap can wait behind. Raw lines and long tasks per launch are in `launch.json`. Headless Linux renders the map in software (swiftshader), whose frame commits are a large share of the long tasks after the map shows; compare runs of this harness with each other, and confirm on a phone.
+
+The structure of launch has a budget that is not timing: `node scripts/launch-budget.mjs --build` (a presubmit step) builds the app and fails when the launch's entry script or stylesheet grows past `launch-budget.json`'s `bundle`, or when a chunk launch must not load (MapLibre, the GL map code) becomes a static import of the entry.
+
 ## Follow-a-bus benchmark (`npm run perf:ride`)
 
 `scripts/perf-ride.mjs` rides one bus through the production bundle and measures each part of the ride: the opening flight, plain following (split into seconds when the bus moves and seconds when it stands at a stop), following at zoom 14, and a look-around drag with its return. Every run is the same ride:

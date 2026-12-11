@@ -322,7 +322,7 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
     init: () => data.init(!replay),
     onIndex: fn => (data.onIndex = fn),
     restartWorker: reason => data.restart(reason),
-    build: i => buildCatalog(i),
+    build: (i, places) => buildCatalog(i, undefined, places),
     clock,
     log,
   });
@@ -734,6 +734,7 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
         departures: stopSession.arrivals.departures,
         city: cityOfLocations(index(), [stopSession.selLoc]),
         index: index(),
+        busNearby: a => fleet.busNearStop(a),
       });
       const sourceClock = stopSession.arrivals.result ? sourceClockText(view.sourceUpdatedAt, now) : null;
       return {
