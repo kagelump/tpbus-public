@@ -2,13 +2,14 @@
 // Without stop data the app has nothing to show, so instead of a lasting splash or an empty map it says so, with a retry that runs
 // the data worker's init again (cache → seed → live). The rider can also just reconnect: going online retries on its own.
 import { tr, type Lang } from '../core/i18n';
+import { mascotSvg } from './mascot';
 
 /** The panel's HTML; `busy` while a retry is running (the button is disabled and says so). */
 export function renderStartupError(lang: Lang, busy: boolean): string {
   const msg = tr(lang, '無法載入站牌資料，請連線後重試', "Couldn't load stop data; connect and try again");
   const btn = busy ? tr(lang, '重試中…', 'Retrying…') : tr(lang, '重試', 'Retry');
   return (
-    `<div class="startup-error-card"><p id="startup-error-msg">${msg}</p>` +
+    `<div class="startup-error-card">${mascotSvg('sorry')}<p id="startup-error-msg">${msg}</p>` +
     `<button type="button" data-startup-retry${busy ? ' disabled aria-busy="true"' : ''}>${btn}</button></div>`
   );
 }

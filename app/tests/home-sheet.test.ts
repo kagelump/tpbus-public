@@ -280,10 +280,12 @@ describe('zero-state sheet tabs', () => {
 
   it('explains how to star when there are no stars', () => {
     expect(renderHomePanel(view({ tab: 'starred' }))).toContain('還沒有收藏的站牌');
+    expect(renderHomePanel(view({ tab: 'starred' }))).toMatch(/class="mascot-note"><svg class="mascot mascot-default"/);
   });
 
   it('lists recent stops and routes with a clear button, or says what will appear', () => {
     expect(renderHomePanel(view({ tab: 'recent' }))).toContain('你開啟過的站牌和路線會出現在這裡');
+    expect(renderHomePanel(view({ tab: 'recent' }))).toContain('class="mascot-note"');
     const html = renderHomePanel(
       view({
         tab: 'recent',

@@ -13,6 +13,7 @@ import {
 import { tr, type Lang } from '../core/i18n';
 import { ReportSendError } from '../data/report-client';
 import { ICON_CLOSE } from './icons';
+import { mascotSvg } from './mascot';
 
 export interface ReportSheetDeps {
   lang(): Lang;
@@ -83,6 +84,9 @@ export class ReportSheet {
     const header = add(this.dialog, 'header');
     const heading = add(header, 'div');
     heading.className = 'report-header';
+    const mascot = add(heading, 'span');
+    mascot.className = 'report-mascot';
+    mascot.innerHTML = mascotSvg('default', { bubble: 'dots' });
     const title = add(heading, 'h2');
     title.id = 'report-title';
     title.tabIndex = -1; // focused after a send, so a screen reader reads the thank-you
@@ -409,6 +413,12 @@ export class ReportSheet {
   }
   private setTitle(done: boolean) {
     const title = this.dialog.querySelector<HTMLElement>('#report-title')!;
+    const mascot = this.dialog.querySelector<HTMLElement>('.report-mascot');
+    if (mascot && mascot.dataset.done !== String(done)) {
+      // The bus buddy beams and sends a heart once the report is saved.
+      mascot.dataset.done = String(done);
+      mascot.innerHTML = done ? mascotSvg('happy', { bubble: 'heart' }) : mascotSvg('default', { bubble: 'dots' });
+    }
     if (done) {
       title.dataset.reportZh = '謝謝你的回饋！';
       title.dataset.reportEn = 'Thank you for your feedback!';

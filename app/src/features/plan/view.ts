@@ -20,6 +20,7 @@ import {
   type OptionRow,
   type PlanStep,
 } from './model';
+import { mascotSvg } from '../../ui/mascot';
 import { ICON, paletteColor, rideCompactHtml, routeChipHtml, walkMarkHtml, whenHtml } from './ride-view';
 
 /** Sheet-local state the session does not hold: the leave-at panel while it is open. */
@@ -206,8 +207,8 @@ function noticeHtml(v: PlanView, lang: Lang): string {
 }
 
 /** A setup state: headline, one line, at most two buttons (design 2.8). */
-function stateHtml(head: string, line: string, buttons: [string, string][]): string {
-  return `<div class="pl-state" role="status"><p class="pl-state-head">${esc(head)}</p>${line ? `<p class="pl-state-line">${esc(line)}</p>` : ''}${
+function stateHtml(head: string, line: string, buttons: [string, string][], mascot = false): string {
+  return `<div class="pl-state${mascot ? ' has-mascot' : ''}" role="status">${mascot ? mascotSvg('puzzled') : ''}<p class="pl-state-head">${esc(head)}</p>${line ? `<p class="pl-state-line">${esc(line)}</p>` : ''}${
     buttons.length
       ? `<p class="pl-state-actions">${buttons.map(([act, text]) => `<button type="button" class="pl-state-btn" data-act="${act}">${esc(text)}</button>`).join('')}</p>`
       : ''
@@ -260,6 +261,7 @@ function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
             ['time', tr(lang, '改出發時間', 'Change time')],
             ['now', tr(lang, '改回現在', 'Back to now')],
           ],
+          true,
         )
       : stateHtml(
           tr(lang, '現在找不到可搭的公車路線', 'No bus route found right now'),
@@ -269,6 +271,7 @@ function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
             'Service may have ended, or it takes 3+ changes (Dabala has no MRT data).',
           ),
           [['time', tr(lang, '改出發時間', 'Change time')]],
+          true,
         );
   }
   const close = v.close
