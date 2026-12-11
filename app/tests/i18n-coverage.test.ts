@@ -63,6 +63,28 @@ const DATA: Record<string, { reason: string; texts?: readonly string[] }> = {
       '幹線',
     ],
   },
+  'app/places-bench.ts': {
+    reason: 'place-search bench builds only (VITE_PLACES_BENCH): sample queries timed on a device, logged, never shown',
+    texts: [
+      '中山',
+      '中正路',
+      '北車',
+      '台北市大安區羅斯福路四段1號',
+      '台北車站',
+      '台南市永康區中正路100號',
+      '台南火車站',
+      '台大',
+      '墾丁大街',
+      '新竹',
+      '松菸',
+      '桃園中壢中正路',
+      '礁溪德陽路',
+      '羅東夜市',
+      '逢甲大學附近',
+      '重慶南路一段122號',
+      '鼎泰豐',
+    ],
+  },
   'app/bootstrap.ts': { reason: 'dev-only `__demo` hook selects a stop by its source name', texts: ['信義敦化路口'] },
 };
 

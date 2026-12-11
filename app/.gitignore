@@ -26,3 +26,6 @@ __pycache__/
 
 # `?replay=` sessions recorded with `?record` (fixtures/README.md): real feed downloads, both cities, kept local
 /fixtures/sessions/*.tpsession.json*
+
+# scripts/places-bench-data.mjs: the place-search bench build's data (~60 MB), never shipped
+/public/places-bench/

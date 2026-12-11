@@ -63,3 +63,6 @@ bootstrap({
   perfScenario: PERF_SCENARIO,
   nativeE2e: NATIVE_E2E,
 });
+
+// Place-search bench builds (`VITE_PLACES_BENCH=1`, see app/places-bench.ts): time the all-Taiwan place data after launch.
+if (import.meta.env.VITE_PLACES_BENCH === '1') void import('./app/places-bench').then(m => m.runPlacesBench());
