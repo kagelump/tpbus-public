@@ -56,6 +56,9 @@ export interface Route {
   servicePaths?: RouteServicePaths;
   /** Adult (全票) one-way fare range in NT$ over the route's published fare table; `{min: 0, max: 0}` is a free bus. Absent when the source has none. */
   fare?: { min: number; max: number };
+  /** The city route's fare in words, one per distinct branch value (GetRoute ticketPriceDescriptionZh: 一段票, 兩段票, 免費, 依里程計費…).
+   *  The fare engine checks the fare feed against it (core/fares/greater-taipei.ts). Absent on older indexes and when the source has none. */
+  fareNotes?: string[];
   /** The source lists this route as TPASS (月票) eligible. Only ever `true`: absence means not listed, not ineligible. */
   tpass?: true;
   /** Operator customer-service phone, as the source prints it. */
