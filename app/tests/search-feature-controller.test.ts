@@ -63,6 +63,18 @@ describe('SearchController', () => {
     expect(d.status.textContent).not.toBe('');
   });
 
+  it('searches the committed text when an input method ends its composition (no input event follows compositionend)', () => {
+    const { ctl, d } = setup();
+    d.input.value = '信義敦化';
+    d.input.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }));
+    vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+    expect(ctl.isOpen).toBe(false); // mid-composition: nothing yet
+    d.input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '信義敦化' }));
+    vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+    expect(ctl.isOpen).toBe(true);
+    expect(ctl.hits[0]!.label).toContain('信義敦化');
+  });
+
   it('Enter chooses the first hit; a click chooses the hit clicked', () => {
     const { ctl, d, calls } = setup();
     type(d.input, '信義');

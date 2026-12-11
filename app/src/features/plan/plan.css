@@ -397,6 +397,8 @@
   outline-offset: -1px;
 }
 #plan-sheet .pl-rchip {
+  flex: none;
+  white-space: nowrap;
   display: inline-flex;
   border-radius: 6px;
   overflow: hidden;
@@ -416,7 +418,7 @@
   background: rgba(255, 255, 255, 0.18);
 }
 /* WHEN: live (dot, bold green number) and estimate (grey, ↻, 每) share nothing. */
-#plan-sheet .pl-when {
+#plan-sheet .pl-rwhen {
   display: inline-flex;
   align-items: center;
   gap: 3px;
@@ -424,10 +426,10 @@
   font-size: 13px;
   white-space: nowrap;
 }
-#plan-sheet .pl-when b {
+#plan-sheet .pl-rwhen b {
   font-size: 15px;
 }
-#plan-sheet .pl-when.is-live {
+#plan-sheet .pl-rwhen.is-live {
   color: #0b7a4b;
 }
 #plan-sheet .pl-dot {
@@ -437,14 +439,14 @@
   border-radius: 50%;
   background: #1f9d6c;
 }
-#plan-sheet .pl-when.is-tight {
+#plan-sheet .pl-rwhen.is-tight {
   color: #8a4b00;
 }
 #plan-sheet .pl-tight-word {
   margin-left: 6px;
   font-size: 12px;
 }
-#plan-sheet .pl-when.is-est {
+#plan-sheet .pl-rwhen.is-est {
   color: var(--muted, #5b6670);
   font-weight: 400;
 }
@@ -527,6 +529,7 @@
   margin-top: 6px;
 }
 #plan-sheet .pl-rbody {
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -539,6 +542,8 @@
 }
 #plan-sheet .pl-rline {
   display: flex;
+  flex-wrap: wrap;
+  row-gap: 2px;
   align-items: center;
   gap: 4px;
 }

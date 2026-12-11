@@ -20,6 +20,7 @@ import type { ArrivalsResult, StaticIndex } from '../../core/types';
 import {
   endpointName,
   fareSummaryText,
+  optionShape,
   type FareQuote,
   optionSteps,
   presentPlan,
@@ -247,7 +248,13 @@ export class PlanController {
       if (walk) shown = { ...shown, options: shown.options.filter(o => o === walk || o.itinerary.arriveAt < walk.itinerary.arriveAt) };
     }
     const rows = shown.options.map(o => o.row);
-    const selectedKey = v.selectedKey && rows.some(r => r.key === v.selectedKey) ? v.selectedKey : (rows[0]?.key ?? null);
+    // The shown option by its key, else by its shape (the live pass moved a boarding), else the first.
+    const shape = v.selectedKey ? optionShape(v.selectedKey) : null;
+    const selectedKey =
+      (v.selectedKey && rows.find(r => r.key === v.selectedKey)?.key) ??
+      (shape !== null ? rows.find(r => optionShape(r.key) === shape)?.key : undefined) ??
+      rows[0]?.key ??
+      null;
     this.put({
       ...v,
       status,
@@ -270,7 +277,6 @@ export class PlanController {
           origin: v.from?.name ?? '',
           originYou: !!v.from?.you && v.from.lastAt === undefined,
           destination: v.to?.name ?? '',
-          leaveAt: v.trip.departAt !== null,
         })
       : [];
     const hasBus = !!it?.legs.some(l => l.kind === 'bus');
@@ -333,7 +339,10 @@ export class PlanController {
     const stale = v.trip.departAt === null && this.d.now() - v.plannedAt > RESUME_REPLAN_MS;
     if (!passed && !stale) return false;
     const key = v.selectedKey;
+    const run = this.run + 1; // the run start() is about to begin
     await this.start(v.trip, key, v.notice?.kind === 'lastFix' ? null : v.notice);
+    // A newer trip (an end changed, a swap) started meanwhile: this refresh's verdict is not about it.
+    if (this.run !== run) return true;
     const after = this.s.get();
     if (key && after.selectedKey !== key && after.rows.length && !after.notice) this.notify({ kind: 'optionGone' });
     return true;

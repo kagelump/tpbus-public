@@ -29,14 +29,6 @@ export function endpointName(e: PlanEndpoint | null, lang: Lang): string {
   return e.approx ? tr(lang, `約略位置 · ${e.name}`, `Approximate · ${e.name}`) : e.name;
 }
 
-export interface OptionChip {
-  /** The route's short name (e.g. 信義幹線), a walk ("🚶 5"), or 步行 / Walk for a walk-only option. */
-  label: string;
-  /** The palette slot its line is drawn in (0–4). */
-  colorIndex: number;
-  kind: 'bus' | 'walk';
-}
-
 /**
  * When a ride's bus comes (the ride primitive's WHEN). Two families that share nothing, so a frequency never reads as a countdown:
  * live (a bare number, shown with a dot; `tight`: the rider may miss it) and estimate (`every` N min, `first` bus not out yet,
@@ -75,24 +67,12 @@ export interface OptionRow {
   durationText: string;
   /** "18:16 到" / "Arrive 18:16". */
   arriveText: string;
-  chips: OptionChip[];
-  /** "轉乘 1 次 · 步行約 9 分" / "1 change · about 9 min walk": walks in minutes, since a straight-line metre sum is not a distance. */
-  detailText: string;
-  /** The fare slot: "$30", "$15–30", "$15 起", "票價未知"; null while the app has no fare data (rows then show nothing). */
+  /** The fare slot: "$30", "$15–30", "$15 起"; null with no fare data or an unknown fare (the row then shows nothing). */
   fareText: string | null;
-  /** The first bus: "667 2 分後到站 · 新北板橋公車站" (live), "… 約每 8 分一班 · …" (headway); null for a walk. */
-  firstBusText: string | null;
-  firstBusLive: boolean;
-  /** Total walking, whole minutes (0 for none). */
-  walkMinutes: number;
   /** The trip as the row shows it: walks and rides, the first ride with its WHEN. */
   seq: SeqItem[];
   /** The whole row as one sentence, for screen readers (the row itself is icons and numbers). */
   aria: string;
-  /** Set when a wait is a guess (a route with no published frequency): "1 段班距未公布，候車為估計". */
-  guessText: string | null;
-  /** Set when one walk is long: "最後要走約 12 分（直線 900 公尺）" / "About 12 min final walk (900 m in a straight line)". */
-  longWalkText: string | null;
 }
 
 /** Bus lines take palette slots in leg order; walks are drawn in the neutral slot. */
@@ -100,15 +80,23 @@ const WALK_COLOR = PLAN_WALK_COLOR;
 const busColor = (i: number) => i % 4;
 
 const minutesOf = (s: number) => Math.max(1, Math.round(s / 60));
-/** A walk this long (seconds) between buses gets its own chip. */
-const WALK_CHIP_S = 4 * 60;
-/** One walk longer than this (straight-line metres) is called out. */
-export const LONG_WALK_M = 700;
 /** Two options within this many seconds of each other are near-duplicates when the later one changes no less and walks barely more. */
 export const SIMILAR_S = 5 * 60;
 const SIMILAR_WALK_M = 200;
 /** At most this many options are shown. */
 export const MAX_OPTIONS = 3;
+
+/**
+ * An option's shape: its buses in order (route and direction), without where on the route they are boarded. The live pass can move a
+ * boarding by a stop, which changes the option's key but not the option the rider chose.
+ */
+export function optionShape(key: string): string {
+  return key
+    .split('|')
+    .filter(p => p !== 'w')
+    .map(p => p.replace(/:\d+-\d+$/, ''))
+    .join('|');
+}
 
 function legKey(l: Leg): string {
   return l.kind === 'walk' ? 'w' : `${l.routeId}:${l.direction}:${l.boarding}-${l.alighting}`;
@@ -116,7 +104,6 @@ function legKey(l: Leg): string {
 const busesOf = (it: Itinerary) => it.legs.filter((l): l is BusLeg => l.kind === 'bus');
 const walksOf = (it: Itinerary) => it.legs.filter((l): l is WalkLeg => l.kind === 'walk');
 const walkM = (it: Itinerary) => walksOf(it).reduce((m, w) => m + w.straightM, 0);
-const walkS = (it: Itinerary) => walksOf(it).reduce((s, w) => s + (w.arriveAt - w.departAt) / 1000, 0);
 const guesses = (it: Itinerary) => busesOf(it).filter(b => b.wait === 'unknown').length;
 const roundM = (m: number) => (m < 100 ? Math.max(10, Math.round(m / 10) * 10) : Math.round(m / 50) * 50);
 const routeName = (index: Pick<StaticIndex, 'routes'>, id: string, lang: Lang) => {
@@ -181,14 +168,6 @@ export function walkSpoken(min: number, straightM: number, lang: Lang): string {
 }
 
 /** A headway wait reads as a frequency, never as a countdown or a promise. */
-function frequencyText(b: BusLeg, lang: Lang): string {
-  if (b.wait === 'headway' && b.headwayS !== undefined) {
-    const n = Math.max(1, Math.round(b.headwayS / 60));
-    return tr(lang, `約每 ${n} 分一班`, `about every ${n} min`);
-  }
-  if (b.wait === 'headway') return tr(lang, '等首班車', 'waiting for the first bus');
-  return tr(lang, '班距未公布', 'frequency not published');
-}
 
 /** The options a plan shows: near-duplicates hidden, at most MAX_OPTIONS, each with what it is best at. */
 export interface PresentedPlan {
@@ -265,53 +244,6 @@ export function optionRow(
 ): OptionRow {
   const minutes = minutesOf((it.arriveAt - it.departAt) / 1000);
   const buses = busesOf(it);
-  const chips: OptionChip[] = [];
-  let bi = 0;
-  it.legs.forEach((l, i) => {
-    if (l.kind === 'bus') chips.push({ label: routeName(index, l.routeId, lang), colorIndex: busColor(bi++), kind: 'bus' });
-    else if (i > 0 && i < it.legs.length - 1 && (l.arriveAt - l.departAt) / 1000 >= WALK_CHIP_S)
-      chips.push({ label: `🚶${minutesOf((l.arriveAt - l.departAt) / 1000)}`, colorIndex: WALK_COLOR, kind: 'walk' });
-  });
-  if (!buses.length) chips.push({ label: tr(lang, '步行', 'Walk'), colorIndex: WALK_COLOR, kind: 'walk' });
-  const walkMin = minutesOf(walkS(it));
-  const detailText = !buses.length
-    ? tr(
-        lang,
-        `步行約 ${walkMin} 分（直線 ${roundM(walkM(it))} 公尺）`,
-        `About ${walkMin} min walk (${roundM(walkM(it))} m in a straight line)`,
-      )
-    : buses.length === 1
-      ? tr(lang, `直達 · 不用轉車 · 步行約 ${walkMin} 分`, `Direct · no changes · about ${walkMin} min walk`)
-      : tr(
-          lang,
-          `轉乘 ${it.transfers} 次 · 步行約 ${walkMin} 分`,
-          `${it.transfers === 1 ? '1 change' : `${it.transfers} changes`} · about ${walkMin} min walk`,
-        );
-  const first = buses[0];
-  let firstBusText: string | null = null;
-  if (first) {
-    const name = routeName(index, first.routeId, lang);
-    const stop = stopName(index, first.from.locationId, lang);
-    const busIn = Math.max(0, Math.round((first.departAt - it.departAt) / 60_000));
-    const timing =
-      first.wait === 'live'
-        ? tr(lang, `${name} ${busIn} 分後到站`, `${name} in ${busIn} min`)
-        : first.wait === 'headway'
-          ? `${name} ${frequencyText(first, lang)}`
-          : name;
-    firstBusText = stop ? `${timing} · ${stop}` : timing;
-  }
-  const g = guesses(it);
-  const longest = walksOf(it).reduce<WalkLeg | null>((a, w) => (!a || w.straightM > a.straightM ? w : a), null);
-  let longWalkText: string | null = null;
-  if (buses.length && longest && longest.straightM > LONG_WALK_M) {
-    const min = minutesOf((longest.arriveAt - longest.departAt) / 1000);
-    const m = roundM(longest.straightM);
-    longWalkText =
-      longest.to.kind === 'destination'
-        ? tr(lang, `最後要走約 ${min} 分（直線 ${m} 公尺）`, `About ${min} min final walk (${m} m in a straight line)`)
-        : tr(lang, `其中一段要走約 ${min} 分（直線 ${m} 公尺）`, `One walk of about ${min} min (${m} m in a straight line)`);
-  }
   const seq: SeqItem[] = [];
   const spoken: string[] = [];
   let ri = 0;
@@ -345,24 +277,9 @@ export function optionRow(
     minutes,
     durationText: tr(lang, `約 ${minutes} 分`, `About ${minutes} min`),
     arriveText: tr(lang, `${taipeiClock(it.arriveAt)} 到`, `Arrive ${taipeiClock(it.arriveAt)}`),
-    chips,
-    detailText,
     fareText: fareRowText(fare, lang),
-    firstBusText,
-    firstBusLive: first?.wait === 'live',
-    walkMinutes: walksOf(it).length ? walkMin : 0,
     seq,
     aria,
-    guessText: g
-      ? tr(
-          lang,
-          `${g} 段班距未公布，候車為估計`,
-          g === 1
-            ? '1 leg has no published frequency; its wait is a guess'
-            : `${g} legs have no published frequency; their waits are guesses`,
-        )
-      : null,
-    longWalkText,
   };
 }
 
@@ -388,7 +305,7 @@ export function fareRowText(q: FareQuote | null, lang: Lang): string | null {
     case 'partial':
       return tr(lang, `$${q.min} 起`, `from NT$${q.min}`);
     case 'unknown':
-      return tr(lang, '票價未知', 'Fare unknown');
+      return null;
   }
 }
 
@@ -465,8 +382,6 @@ export interface StepNames {
   /** The start is the rider's live location (its walk hands no start to the maps app). */
   originYou: boolean;
   destination: string;
-  /** A leave-at plan: no time is live, so every time reads 約. */
-  leaveAt?: boolean;
 }
 
 export function optionSteps(it: Itinerary, index: Pick<StaticIndex, 'routes' | 'locations'>, lang: Lang, names: StepNames): PlanStep[] {

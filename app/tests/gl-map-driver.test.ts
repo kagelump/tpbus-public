@@ -5,7 +5,14 @@
 // the contract's policy), gestures with their provenance, double taps, taps to hit targets, the route-stop picker,
 // projection, and the renderer conformance suite over GlJsRenderer and this driver.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CAMERA_MOVE_TAG, MapLibreDriver, isGestureEvent, routeStopsAt } from '../src/backends/gl-js/gl-map-driver';
+import {
+  CAMERA_MOVE_TAG,
+  LONG_PRESS_MS,
+  LONG_PRESS_SLOP_PX,
+  MapLibreDriver,
+  isGestureEvent,
+  routeStopsAt,
+} from '../src/backends/gl-js/gl-map-driver';
 import type { CameraAxis, HitTarget, InteractionPolicy, LocationPresentation, RendererEvent, TransitContext } from '../src/renderer-api';
 import { GlJsRenderer } from '../src/renderers/gl-js-renderer';
 import { TAP_WAIT_MS } from '../src/core/single-tap';
@@ -529,4 +536,64 @@ runRendererConformanceSuite('GlJsRenderer over MapLibreDriver', async (opts = {}
     actualCamera: () => driver.getCamera(),
     maxCachedPaths: opts.maxCachedPaths,
   };
+});
+
+describe('MapLibreDriver: long press (trip setup design 2.4b)', () => {
+  const ptr = (el: HTMLElement, type: string, o: Partial<PointerEventInit> = {}) =>
+    el.dispatchEvent(
+      new PointerEvent(type, { bubbles: true, pointerId: 1, pointerType: 'touch', isPrimary: true, clientX: 50, clientY: 60, ...o }),
+    );
+  function press() {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const s = make();
+    const got: { x: number; y: number }[] = [];
+    s.driver.onLongPress(p => got.push(p));
+    return { ...s, el: s.canvasContainer, got };
+  }
+  it('fires once a finger is held still for LONG_PRESS_MS', () => {
+    const { el, got } = press();
+    ptr(el, 'pointerdown');
+    vi.advanceTimersByTime(LONG_PRESS_MS - 1);
+    expect(got).toHaveLength(0);
+    vi.advanceTimersByTime(1);
+    expect(got).toHaveLength(1);
+    ptr(el, 'pointerup');
+  });
+  it('a drag past the slop, a second finger, a release or a map move is not a press', () => {
+    const { el, got, map } = press();
+    ptr(el, 'pointerdown');
+    ptr(el, 'pointermove', { clientX: 50 + LONG_PRESS_SLOP_PX + 1 });
+    vi.advanceTimersByTime(LONG_PRESS_MS);
+    ptr(el, 'pointerup');
+    vi.advanceTimersByTime(400);
+    ptr(el, 'pointerdown');
+    ptr(el, 'pointerdown', { pointerId: 2, isPrimary: false });
+    vi.advanceTimersByTime(LONG_PRESS_MS);
+    ptr(el, 'pointerup');
+    vi.advanceTimersByTime(400);
+    ptr(el, 'pointerdown');
+    (map as unknown as { fire?: (t: string) => void }).fire?.('movestart');
+    map.jumpTo({ center: [121.51, 25.04] });
+    vi.advanceTimersByTime(LONG_PRESS_MS);
+    expect(got).toHaveLength(0);
+  });
+  it('a press right after a release (the second tap of a double-tap zoom) is not a press', () => {
+    const { el, got } = press();
+    ptr(el, 'pointerdown');
+    ptr(el, 'pointerup');
+    vi.advanceTimersByTime(100);
+    ptr(el, 'pointerdown');
+    vi.advanceTimersByTime(LONG_PRESS_MS);
+    expect(got).toHaveLength(0);
+  });
+  it("a mouse's right-click is one; a touch's own menu is left to the timer", () => {
+    const { el, got } = press();
+    el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 20 }));
+    expect(got).toHaveLength(1);
+    ptr(el, 'pointerdown');
+    vi.advanceTimersByTime(LONG_PRESS_MS);
+    // An older WebView's menu for the same touch, with no pointerType: not a second press.
+    el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 50, clientY: 60 }));
+    expect(got).toHaveLength(2);
+  });
 });

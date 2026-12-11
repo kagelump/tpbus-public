@@ -7,7 +7,7 @@ import type { Detent, PlanEndpoint, PlanFrame } from '../../core/navigation';
 import type { StaticIndex } from '../../core/types';
 import type { SemanticHighlight } from '../../renderer-api';
 import type { PlanController, PlanTrip, PlanView } from './controller';
-import { optionLines } from './model';
+import { optionLines, optionShape } from './model';
 import type { PlanSheetView } from './view';
 
 export interface PlanScreenDeps {
@@ -33,6 +33,7 @@ export class PlanScreen {
   private unsub: (() => void) | null = null;
   private shapes = new Map<string, RoadBundle | null>();
   private loading = new Set<string>();
+  /** The shape (optionShape) of the option the map was last framed on. */
   private framedKey: string | null = null;
 
   constructor(private readonly d: PlanScreenDeps) {}
@@ -132,8 +133,8 @@ export class PlanScreen {
     });
     d.writeLegs(legs);
     // Frame the shown option once per option (not on the live pass's redraw, which would move the map under the rider's thumb).
-    if (v.selectedKey && v.selectedKey !== this.framedKey && v.from && v.to) {
-      this.framedKey = v.selectedKey;
+    if (v.selectedKey && optionShape(v.selectedKey) !== this.framedKey && v.from && v.to) {
+      this.framedKey = optionShape(v.selectedKey);
       d.frame([...selectedPoints, [v.from.lon, v.from.lat], [v.to.lon, v.to.lat]], d.detent());
     }
   }

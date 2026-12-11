@@ -39,7 +39,7 @@ function optionHtml(r: OptionRow, selected: boolean, lang: Lang): string {
     .join('<span class="pl-then" aria-hidden="true">›</span>');
   return `<li><button type="button" class="pl-option" data-key="${esc(r.key)}" aria-pressed="${selected}" aria-label="${esc(r.aria)}">
 <span class="pl-top" aria-hidden="true"><b class="pl-dur">${esc(r.durationText)}</b><span class="pl-arrive">${esc(r.arriveText)}</span>${
-    r.fareText && r.fareText !== tr(lang, '票價未知', 'Fare unknown') ? `<span class="pl-fare">${esc(r.fareText)}</span>` : ''
+    r.fareText ? `<span class="pl-fare">${esc(r.fareText)}</span>` : ''
   }${r.labelText ? `<span class="pl-label">${esc(r.labelText)}</span>` : ''}</span>
 <span class="pl-seq" aria-hidden="true">${seq}</span></button></li>`;
 }
@@ -66,13 +66,13 @@ export function mapsLinkHtml(w: MapsWalk, ui: PlanSheetUi, lang: Lang, primary =
 function rideRowHtml(s: Extract<PlanStep, { kind: 'ride' }>, i: number, lang: Lang): string {
   return `<button type="button" class="pl-ride" data-step="${i}" aria-label="${esc(s.aria)}"><span class="pl-node" aria-hidden="true"></span><span class="pl-rbody" aria-hidden="true"><b class="pl-stop">${esc(
     s.fromStopName,
-  )}</b><span class="pl-rline">${routeChipHtml(s.ride, 4)}${s.ride.when ? whenHtml(s.ride.when, lang, 'row') : ''}</span></span><span class="pl-stops" aria-hidden="true">${esc(
+  )}</b><span class="pl-rline">${routeChipHtml(s.ride, 3)}${s.ride.when ? whenHtml(s.ride.when, lang, 'row') : ''}</span></span><span class="pl-stops" aria-hidden="true">${esc(
     tr(lang, `${s.stops} 站`, `${s.stops} ${s.stops === 1 ? 'stop' : 'stops'}`),
   )} ›</span></button>`;
 }
 
 function walkRowHtml(min: number, aria: string, lang: Lang, maps: string): string {
-  return `<div class="pl-wrow" role="text" aria-label="${esc(aria)}"><span aria-hidden="true">${walkMarkHtml(min, lang, 'row')}</span>${maps}</div>`;
+  return `<div class="pl-wrow"><span class="pl-sr">${esc(aria)}</span><span aria-hidden="true">${walkMarkHtml(min, lang, 'row')}</span>${maps}</div>`;
 }
 
 function stepHtml(s: PlanStep, i: number, lang: Lang, ui: PlanSheetUi, walkOnly: boolean): string {
@@ -80,7 +80,7 @@ function stepHtml(s: PlanStep, i: number, lang: Lang, ui: PlanSheetUi, walkOnly:
     case 'place':
       return `<li class="pl-step is-place is-${s.role}"${
         s.colorIndex !== undefined ? ` style="--pl-c:${paletteColor(s.colorIndex)}"` : ''
-      } aria-label="${esc(s.aria)}"><span class="pl-node" aria-hidden="true"></span><span class="pl-name" aria-hidden="true">${esc(
+      }><span class="pl-sr">${esc(s.aria)}</span><span class="pl-node" aria-hidden="true"></span><span class="pl-name" aria-hidden="true">${esc(
         s.name,
       )}</span>${s.time ? `<span class="pl-at" aria-hidden="true">${esc(s.time)}</span>` : ''}</li>`;
     case 'walk':
@@ -329,12 +329,18 @@ export class PlanSheetView {
   private v: PlanView | null = null;
   private lang: Lang = 'zh-Hant';
   private timePanel: { departAt: number | null } | null = null;
+  /** A render was skipped while the time field had focus. */
+  private held = false;
   constructor(
     private readonly el: HTMLElement,
     private readonly a: PlanSheetActions,
     private readonly env: { maps(): PlanSheetUi['maps']; now(): number },
   ) {
     el.addEventListener('click', e => this.onClick(e));
+    // A render held while the rider edits the time field (rebuilding it would close the native picker) runs when they leave it.
+    el.addEventListener('focusout', e => {
+      if (this.held && (e.target as HTMLElement).classList.contains('pl-time-input')) queueMicrotask(() => this.rerender());
+    });
     el.addEventListener('change', e => {
       const t = e.target as HTMLInputElement;
       if (!t.classList.contains('pl-time-input') || !this.timePanel || this.timePanel.departAt === null) return;
@@ -409,7 +415,8 @@ export class PlanSheetView {
   }
 
   private focus(sel: string) {
-    this.el.querySelector<HTMLElement>(sel)?.focus();
+    const maps = /^@maps:(\d+)$/.exec(sel);
+    (maps ? this.el.querySelectorAll<HTMLElement>('.pl-maps')[Number(maps[1])] : this.el.querySelector<HTMLElement>(sel))?.focus();
   }
 
   private rerender() {
@@ -419,10 +426,27 @@ export class PlanSheetView {
   render(v: PlanView, lang: Lang): void {
     this.v = v;
     this.lang = lang;
+    const active = document.activeElement as HTMLElement | null;
+    const inside = !!active && this.el.contains(active);
+    if (inside && active.classList.contains('pl-time-input')) {
+      this.held = true;
+      return;
+    }
+    this.held = false;
     this.steps = v.steps;
-    const active = document.activeElement;
-    const restore = active && this.el.contains(active) ? focusKeyOf(active as HTMLElement) : null;
+    const restore = inside ? focusKeyOf(active, this.el) : null;
+    // The live note is a live region: keep its node so screen readers announce changes to it, not a new region each render.
+    const liveNote = this.el.querySelector<HTMLElement>('.pl-live-note');
+    const scroll = this.el.querySelector<HTMLElement>('.pl-panel')?.scrollTop ?? 0;
     this.el.innerHTML = planSheetHtml(v, lang, { timePanel: this.timePanel, maps: this.env.maps(), now: this.env.now() });
+    const fresh = this.el.querySelector<HTMLElement>('.pl-live-note');
+    if (liveNote && fresh) {
+      if (liveNote.textContent !== fresh.textContent) liveNote.textContent = fresh.textContent;
+      fresh.replaceWith(liveNote);
+    }
+    // The rider's place in the list survives the live pass and a tap on an option.
+    const panel = this.el.querySelector<HTMLElement>('.pl-panel');
+    if (panel && scroll) panel.scrollTop = scroll;
     if (restore) this.focus(restore);
   }
 
@@ -437,12 +461,21 @@ export class PlanSheetView {
 }
 
 /** A selector that finds the same control after a re-render, so focus survives the live pass. */
-function focusKeyOf(el: HTMLElement): string | null {
+function focusKeyOf(el: HTMLElement, root: HTMLElement): string | null {
   if (el.dataset.end) return `.pl-end[data-end="${el.dataset.end}"]`;
   if (el.dataset.key) return `.pl-option[data-key="${CSS.escape(el.dataset.key)}"]`;
   if (el.dataset.day) return `.pl-day[data-day="${el.dataset.day}"]`;
   if (el.dataset.shift) return `.pl-step-btn[data-shift="${el.dataset.shift}"]`;
   if (el.dataset.mode) return `.pl-seg-btn[data-mode="${el.dataset.mode}"]`;
-  for (const c of ['pl-swap', 'pl-close', 'pl-time-chip', 'pl-time-input', 'pl-time-done']) if (el.classList.contains(c)) return `.${c}`;
+  if (el.dataset.act) return `[data-act="${CSS.escape(el.dataset.act)}"]`;
+  if (el.classList.contains('pl-start')) return '.pl-start';
+  if (el.dataset.step) return `.pl-ride[data-step="${el.dataset.step}"]`;
+  // Maps links have no key of their own: the nth one (the same walk while the option is unchanged).
+  if (el.classList.contains('pl-maps')) {
+    const i = [...root.querySelectorAll('.pl-maps')].indexOf(el);
+    return i >= 0 ? `@maps:${i}` : null;
+  }
+  for (const c of ['pl-swap', 'pl-close', 'pl-time-chip', 'pl-time-input', 'pl-time-done', 'pl-more'])
+    if (el.classList.contains(c)) return `.${c}`;
   return null;
 }

@@ -103,7 +103,7 @@ import { directionName } from '../core/compass';
 import { mountCompassDial } from '../ui/compass-dial';
 import { readSavedView, VIEW_KEY } from '../core/launch-view';
 import { loadQuickStops, QuickStopsKeeper } from '../data/quick-stops';
-import { LAST_FIX_MAX_MS, userFixUsable, type UserFix } from '../core/user-fix';
+import { LAST_FIX_MAX_MS, USER_FIX_MAX_ACCURACY_M, userFixUsable, type UserFix } from '../core/user-fix';
 import { esc } from '../ui/cards';
 import { installationIdentity } from '../adapters/installation-identity';
 import { createMeasurement } from './measurement';
@@ -192,6 +192,7 @@ import {
 } from '../ui/focus';
 import {
   firstAvailableDirection,
+  frameKey,
   routeFocusIntent,
   searchOverlayForBack,
   type CameraSnapshot,
@@ -596,13 +597,21 @@ export function bootstrap(env: AppEnv): void {
         if (plan) return plan.screen.apply(frame);
         // The first plan: its chunk loads, then the frame mounts unless the rider has gone elsewhere meanwhile.
         const epoch = router.epoch;
-        void loadPlan().then(p => {
-          const f = router.nav.current;
-          if (router.isCurrent(epoch) && f.kind === 'plan') p.screen.apply(f);
-        });
+        loadPlan().then(
+          p => {
+            const f = router.nav.current;
+            if (router.isCurrent(epoch) && f.kind === 'plan') p.screen.apply(f);
+          },
+          () => {
+            // The chunk did not load (offline web, a broken update): say so and leave the empty plan; the next try loads again.
+            planLoading = null;
+            toast(tr(uiLang(), '目前無法開啟路線規劃，請稍後再試', "Can't open trip planning right now. Try again later"));
+            if (router.isCurrent(epoch) && router.nav.current.kind === 'plan') goBack();
+          },
+        );
       },
       unmount: () => {
-        plan?.picker.hide();
+        plan?.picker.hide(true);
         $('plan-picker').hidden = true;
         plan?.screen.release();
         $('sheet').classList.remove('is-plan');
@@ -1908,7 +1917,9 @@ export function bootstrap(env: AppEnv): void {
     const now = Date.now();
     if (userFixUsable(f, now)) return { kind: 'fresh', lat: f.lat, lon: f.lon };
     const old = userFix(); // the type guard above narrows `f` to null on this side, but an old or coarse fix is still a fix
-    if (old && now - old.at <= LAST_FIX_MAX_MS) return { kind: 'last', lat: old.lat, lon: old.lon, at: old.at };
+    // An older fix may stand in, with its time; a coarse one may not (it could be blocks away, and "from HH:MM" would not say why).
+    const precise = !!old && (old.accuracy === null || (Number.isFinite(old.accuracy) && old.accuracy <= USER_FIX_MAX_ACCURACY_M));
+    if (old && precise && now - old.at <= LAST_FIX_MAX_MS) return { kind: 'last', lat: old.lat, lon: old.lon, at: old.at };
     const st = locationService.state.get();
     if (locationSupported() && st.watching) return { kind: 'locating' };
     return { kind: 'none', denied: st.permission === 'denied' || !locationSupported() };
@@ -1950,7 +1961,15 @@ export function bootstrap(env: AppEnv): void {
             close: () => goBack(),
             showAll: () => planController.showAll(),
             // Start, or a tapped ride: the route at its boarding stop, so its live arrivals there show; Back returns to the plan.
-            openRide: s => void routeScreen.open(s.routeId, s.direction, { contextLocationId: s.fromLocationId }),
+            // The boarding occurrence's own stop id: on a loop route the same location can come twice.
+            openRide: s => {
+              const visit = catIndex().sequences[`${s.routeId}:${s.direction}`]?.[s.boarding];
+              void routeScreen.open(s.routeId, s.direction, {
+                contextLocationId: s.fromLocationId,
+                // Undefined (any visit of the location) unless the occurrence checks out: a null stop id would match nothing.
+                ...(visit?.locationId === s.fromLocationId ? { contextStopId: visit.stopId } : {}),
+              });
+            },
             pick: end => openPlanPicker(end),
             swap: () => planScreen.swap(),
             setDepartAt: ms => planScreen.setDepartAt(ms),
@@ -2061,7 +2080,8 @@ export function bootstrap(env: AppEnv): void {
     startBuses(null);
     updateNavControls();
   }
-  /** Open the planner to a place (place search's tap calls this; `window.__tpbus.openPlan` in dev builds). */
+  /** Open the planner to a place or point: place search results, the trip-end picker, the dropped pin, the 規劃路線 menu item
+   *  (`window.__tpbus.openPlan` in dev builds). */
   function openPlan(destination: PlanDestination | PlanEndpoint | null, origin: PlanEndpoint | null = { kind: 'you' }) {
     pinCard.hide();
     if (follow.riding) {
@@ -2087,9 +2107,12 @@ export function bootstrap(env: AppEnv): void {
   /** Back to the plan sheet from the picker (or its map pick), at half height. */
   function closePlanPicker() {
     if (!plan?.picker.open) return false;
+    const end = plan.picker.which;
     plan.picker.hide();
     $('plan-sheet').hidden = router.mounted !== 'plan';
     ctl.settle(progressOf('half'), 240);
+    // Back to the 從 / 到 row that opened the picker.
+    $('plan-sheet').querySelector<HTMLElement>(`.pl-end[data-end="${end}"]`)?.focus({ preventScroll: true });
     return true;
   }
   // ── Long press on the map (trip setup design 2.4b): a dropped pin with 到這裡的路線 / 從這裡出發. On the free map and a stop only: not while
@@ -2103,7 +2126,16 @@ export function bootstrap(env: AppEnv): void {
       openPlan(null, p);
       void loadPlan().then(() => openPlanPicker('to'));
     },
+  }); // The card belongs to the screen it was dropped on: any navigation (a stop tapped, a ride started, the plan) takes it away.
+  let pinFrameKey = `${router.nav.current.kind}:${frameKey(router.nav.current)}`;
+  router.state.subscribe(st => {
+    const k = `${st.nav.current.kind}:${frameKey(st.nav.current)}`;
+    if (k !== pinFrameKey) {
+      pinFrameKey = k;
+      pinCard.hide();
+    }
   });
+
   mapEvents.longPress.on((coordinate, point, stop) => {
     if (follow.riding || (router.mounted !== 'map' && router.mounted !== 'stop') || searchScreen.searchCtl.engaged) return;
     const [lon, lat] = coordinate;
@@ -2111,14 +2143,14 @@ export function bootstrap(env: AppEnv): void {
     const named = place ? { name: nameFor(uiLang(), place.name, place.nameEn), sub: tr(uiLang(), '站牌', 'Stop') } : pointName(lat, lon);
     const at: PlanPoint = place
       ? { kind: 'stop', name: named.name, lat: place.lat, lon: place.lon, locationId: place.id }
-      : { kind: 'pin', name: named.name === tr(uiLang(), '地圖上的位置', 'Point on map') ? '' : named.name, lat, lon };
+      : { kind: 'pin', name: named.name, lat, lon };
     const r = $('map').getBoundingClientRect();
     pinCard.show(at, { x: r.left + point.x, y: r.top + point.y }, named.sub, matchMedia('(prefers-reduced-motion: reduce)').matches);
   });
   mapEvents.freeMove.on((_c, userInitiated = false) => {
     if (userInitiated) pinCard.mapMoved();
   });
-  /** A map point's name for the planner: the nearest stop within 300 m ("… 附近"), else 地圖上的位置. */
+  /** A map point's name for the planner: the nearest stop within 300 m ("… 附近"), else '' (shown as 地圖上的位置). */
   function pointName(lat: number, lon: number): { name: string; sub: string } {
     let best: { d: number; name: string } | null = null;
     for (const p of catPlaces()) {
@@ -2127,7 +2159,7 @@ export function bootstrap(env: AppEnv): void {
     }
     return best
       ? { name: tr(uiLang(), `${best.name}附近`, `Near ${best.name}`), sub: tr(uiLang(), '地圖上的位置', 'Point on map') }
-      : { name: tr(uiLang(), '地圖上的位置', 'Point on map'), sub: '' };
+      : { name: '', sub: '' };
   }
   function syncScreenState() {
     router.mount(router.nav.current.kind);
@@ -2491,7 +2523,8 @@ export function bootstrap(env: AppEnv): void {
         stopScreen.closePlace();
         return;
       }
-      if (router.mounted === 'search') {
+      // A plan opened with nothing before it (the first screen, or a deep link): Back closes it to the map, like search.
+      if (router.mounted === 'search' || router.mounted === 'plan') {
         const camera = snapshotCamera();
         router.closeToMap(camera);
         router.show(router.nav.current, 'back');
@@ -3225,7 +3258,7 @@ export function bootstrap(env: AppEnv): void {
     } else if (previous?.kind === 'stop') {
       const item = placeOf(previous.placeId);
       target = nameFor(uiLang(), item?.name ?? tr(uiLang(), '站牌', 'Stop'), item?.nameEn);
-    }
+    } else if (previous?.kind === 'plan') target = tr(uiLang(), '路線規劃', 'Trip plan');
     const label = tr(uiLang(), `返回 ${target}`, `Back to ${target}`);
     button.setAttribute('aria-label', label);
     button.title = label;

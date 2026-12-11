@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { PlanController, type Here, type PlanControllerDeps, type PlanTrip, type PlanView } from '../src/features/plan/controller';
 import { planSheetHtml, type PlanSheetUi } from '../src/features/plan/view';
-import type { OptionRow } from '../src/features/plan/model';
+import { optionShape, type OptionRow } from '../src/features/plan/model';
 import type { PlanEndpoint } from '../src/core/navigation';
 import type { ArrivalsResult, RouteService, RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
 
@@ -77,7 +77,7 @@ describe('PlanController', () => {
     const first = c.view.get();
     expect(first.status).toBe('ready');
     expect(first.liveNote).toBe('updating');
-    expect(first.rows[0]!.firstBusLive).toBe(false);
+    expect(first.rows[0]!.seq.find(i => i.kind === 'ride')).toMatchObject({ ride: { when: { kind: 'every' } } });
     expect(first.from?.name).toBe('你的位置');
     expect(asked).toEqual(['tpe:A', 'tpe:B']);
     release();
@@ -85,7 +85,8 @@ describe('PlanController', () => {
     const v = c.view.get();
     expect(v.status).toBe('live');
     expect(v.liveNote).toBe('updated');
-    expect(v.rows[0]!.firstBusText).toBe('綠1 4 分後到站 · A站');
+    expect(v.rows[0]!.seq.find(i => i.kind === 'ride')).toMatchObject({ ride: { routes: ['綠1'], when: { kind: 'live', min: 4 } } });
+    expect(v.rows[0]!.aria).toContain('搭 綠1，4 分後到站（即時），在 A站 上車');
     expect(v.steps.some(s => s.kind === 'ride')).toBe(true);
     expect(v.selectedKey).toBe(v.rows[0]!.key);
     // No fare data: the fare line stays hidden.
@@ -180,7 +181,7 @@ describe('PlanController', () => {
     await c.start({ from: { kind: 'pin', name: '', ...at(1700) }, to: DEST, departAt: null });
     const v = c.view.get();
     expect(v.close).toEqual({ minutes: 3, metres: 150 });
-    expect(v.rows.every(r => r.chips.every(ch => ch.kind === 'walk'))).toBe(true);
+    expect(v.rows.every(r => r.seq.every(i => i.kind === 'walk'))).toBe(true);
   });
 
   it('plans a leave-at trip from frequencies only, every time approximate', async () => {
@@ -197,7 +198,7 @@ describe('PlanController', () => {
     expect(asked).toBe(false);
     expect(v.trip.departAt).toBe(departAt);
     expect(v.liveNote).toBeNull();
-    expect(v.rows[0]!.firstBusLive).toBe(false);
+    expect(v.rows[0]!.seq.some(i => i.kind === 'ride' && i.ride.when?.kind === 'live')).toBe(false);
     // No ride reads as live, and the one clock time (the destination) is approximate.
     const rides = v.steps.filter(s => s.kind === 'ride');
     expect(rides.length).toBeGreaterThan(0);
@@ -247,6 +248,41 @@ describe('PlanController', () => {
     expect(c.view.get().selectedKey).toBe(key);
     expect(c.view.get().notice).toBeNull();
   });
+
+  it('keeps no verdict from a refresh that a newer trip overtook', async () => {
+    const clock = { now: T0 };
+    let release!: () => void;
+    const gate = new Promise<void>(r => (release = r));
+    let gateNext = false;
+    const c = controller(
+      {
+        arrivals: async () => {
+          if (gateNext) {
+            gateNext = false;
+            await gate;
+          }
+          return liveOk();
+        },
+      },
+      clock,
+    );
+    await c.start(TRIP, 'gone-option');
+    clock.now = T0 + 2 * 60_000;
+    gateNext = true;
+    const refreshing = c.refresh();
+    await new Promise(r => setTimeout(r, 0));
+    // The rider picks another destination while the refresh's live pass is out: that is the trip now.
+    await c.start({ ...TRIP, to: { kind: 'place', name: '別處', poiId: 'n2', ...at(1150) } });
+    release();
+    await refreshing;
+    expect(c.view.get().trip.to).toMatchObject({ poiId: 'n2' });
+    expect(c.view.get().notice).toBeNull();
+  });
+
+  it('keeps the shown option when the live pass moves its boarding by a stop', () => {
+    expect(optionShape('w|tpe:R:0:3-9|w|ntpc:9:1:0-4|w')).toBe('tpe:R:0|ntpc:9:1');
+    expect(optionShape('w|tpe:R:0:4-9|w|ntpc:9:1:0-4')).toBe(optionShape('w|tpe:R:0:3-9|w|ntpc:9:1:0-4|w'));
+  });
 });
 
 const ROW: OptionRow = {
@@ -256,14 +292,7 @@ const ROW: OptionRow = {
   minutes: 10,
   durationText: '約 10 分',
   arriveText: '10:10 到',
-  chips: [],
-  detailText: '',
   fareText: null,
-  firstBusText: null,
-  firstBusLive: false,
-  guessText: null,
-  longWalkText: null,
-  walkMinutes: 0,
   seq: [],
   aria: '',
 };
@@ -363,8 +392,8 @@ describe('planSheetHtml', () => {
   it('shows a fare when there is one', () => {
     const v = { ...base, status: 'ready' as const, plan: { itineraries: [] }, rows: [{ ...ROW, fareText: '$30' }] };
     expect(planSheetHtml(v, 'zh-Hant', UI)).toContain('<span class="pl-fare">$30</span>');
-    const u = { ...v, rows: [{ ...ROW, fareText: '票價未知' }] };
-    // An unknown fare shows nothing on the row.
+    const u = { ...v, rows: [{ ...ROW, fareText: null }] };
+    // No fare (or an unknown one: fareRowText gives null) shows nothing on the row.
     expect(planSheetHtml(u, 'zh-Hant', UI)).not.toContain('pl-fare');
   });
   it('offers the similar options it hid', () => {

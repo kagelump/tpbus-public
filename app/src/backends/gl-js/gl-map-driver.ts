@@ -158,11 +158,12 @@ interface MoveOptions {
 /** What a hit source finds at a tap: its targets, nearest first by `screenDistancePt` (the renderer sorts across sources). */
 export type HitSource = (point: { x: number; y: number }) => readonly HitTarget[];
 
-/** The point feature nearest a tap (the first of equals), measured in the tap's own screen coordinates. */
 /** A long press: held this long (ms), moving at most this far (CSS px); and not starting this soon after a release (a double tap). */
 export const LONG_PRESS_MS = 500;
 export const LONG_PRESS_SLOP_PX = 10;
 const DOUBLE_TAP_GUARD_MS = 300;
+
+/** The point feature nearest a tap (the first of equals), measured in the tap's own screen coordinates. */
 
 function nearestPoint(map: MapLibreMap, features: readonly maplibregl.MapGeoJSONFeature[], point: { x: number; y: number }) {
   let best: { f: maplibregl.MapGeoJSONFeature; distance: number } | undefined;
@@ -611,7 +612,7 @@ export class MapLibreDriver implements GlMapDriver {
   onLongPress(cb: (point: { x: number; y: number }, coord: [number, number], hits: HitTarget[]) => void): () => void {
     const el = this.map.getCanvasContainer();
     let start: { id: number; x: number; y: number; timer: ReturnType<typeof setTimeout> } | null = null;
-    let lastUp = 0;
+    let lastUp = -Infinity;
     const cancel = () => {
       if (start) clearTimeout(start.timer);
       start = null;
@@ -639,6 +640,8 @@ export class MapLibreDriver implements GlMapDriver {
     const menu = (e: MouseEvent) => {
       e.preventDefault();
       if ((e as PointerEvent).pointerType && (e as PointerEvent).pointerType !== 'mouse') return; // a touch's own menu: the timer has it
+      // A WebView that sends a touch's menu without a pointerType: the touch timer has it (pending, or just fired).
+      if (start || performance.now() < this.longPressedUntil) return;
       fire(e.clientX, e.clientY);
     };
     el.addEventListener('pointerdown', down);

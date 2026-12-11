@@ -94,14 +94,7 @@ describe('optionRow', () => {
       minutes: 24,
       durationText: '約 24 分',
       arriveText: '10:24 到',
-      chips: [{ label: '信義幹線', colorIndex: 0, kind: 'bus' }],
-      detailText: '直達 · 不用轉車 · 步行約 8 分',
       fareText: null,
-      firstBusText: '信義幹線 6 分後到站 · A站',
-      firstBusLive: true,
-      guessText: null,
-      longWalkText: null,
-      walkMinutes: 8,
       seq: [
         { kind: 'walk', min: 4 },
         { kind: 'ride', ride: { routes: ['信義幹線'], colorIndex: 0, when: { kind: 'live', min: 6, tight: false } } },
@@ -112,12 +105,12 @@ describe('optionRow', () => {
   });
   it('gives a headway wait as a frequency, never a countdown, and flags a guessed one', () => {
     const row = optionRow(trip('headway'), INDEX, 'en');
-    expect(row.firstBusText).toBe('Xinyi Main Line about every 10 min · A Stop');
-    expect(row.firstBusLive).toBe(false);
-    expect(row.chips[0]!.label).toBe('Xinyi Main Line');
+    const ride = row.seq.find(i => i.kind === 'ride');
+    expect(ride).toEqual({ kind: 'ride', ride: { routes: ['Xinyi Main Line'], colorIndex: 0, when: { kind: 'every', min: 10 } } });
+    expect(row.aria).toContain('about every 10 min (not a live time)');
     const guess = optionRow(trip('unknown'), INDEX, 'zh-Hant');
-    expect(guess.firstBusText).toBe('信義幹線 · A站');
-    expect(guess.guessText).toBe('1 段班距未公布，候車為估計');
+    expect(guess.seq.find(i => i.kind === 'ride')).toMatchObject({ ride: { when: { kind: 'unknown' } } });
+    expect(guess.aria).toContain('班距未公布，候車時間為估計');
   });
 });
 
@@ -249,7 +242,7 @@ describe('trip setup helpers', () => {
     expect(fareRowText({ kind: 'known', total: 30 }, 'zh-Hant')).toBe('$30');
     expect(fareRowText({ kind: 'range', min: 15, max: 30 }, 'en')).toBe('NT$15–30');
     expect(fareRowText({ kind: 'partial', min: 15, unknownRides: 1 }, 'zh-Hant')).toBe('$15 起');
-    expect(fareRowText({ kind: 'unknown' }, 'zh-Hant')).toBe('票價未知');
+    expect(fareRowText({ kind: 'unknown' }, 'zh-Hant')).toBeNull();
     expect(fareSummaryText(null, 'zh-Hant')).toBe('票價　未知');
     expect(fareSummaryText({ kind: 'known', total: 30 }, 'zh-Hant')).toBe('票價　全票 $30（電子票證）');
     expect(fareSummaryText({ kind: 'partial', min: 15, unknownRides: 1 }, 'zh-Hant')).toBe('票價　至少 $15（1 段車資未知）');
