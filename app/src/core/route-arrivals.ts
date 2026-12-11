@@ -10,7 +10,7 @@ export interface RouteArrivalRequest {
 
 export type RouteArrival = Pick<
   Arrival,
-  'status' | 'etaSeconds' | 'sourceUpdatedAt' | 'predictionExpiresAt' | 'tier' | 'scheduledAt' | 'headway' | 'fallback'
+  'status' | 'etaSeconds' | 'sourceUpdatedAt' | 'predictionExpiresAt' | 'tier' | 'scheduledAt' | 'headway' | 'fallback' | 'routeServedToday'
 >;
 export interface RouteArrivals {
   sourceUpdatedAt: number | null;
@@ -85,6 +85,7 @@ export function matchRouteArrivals(request: RouteArrivalRequest, result: Arrival
       ...(a.scheduledAt !== undefined ? { scheduledAt: a.scheduledAt } : {}),
       ...(a.headway !== undefined ? { headway: a.headway } : {}),
       ...(a.fallback !== undefined ? { fallback: a.fallback } : {}),
+      ...(a.routeServedToday ? { routeServedToday: true as const } : {}),
     };
   }
   return { sourceUpdatedAt: result.sourceUpdatedAt, simulated: result.simulated, fetchedAt: result.fetchedAt, byOccurrence };

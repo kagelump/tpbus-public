@@ -9,6 +9,7 @@ import type {
   Arrival,
   ArrivalsResult,
   ArrivalScope,
+  ArrivalStatus,
   Id,
   City,
 } from '../core/types';
@@ -323,6 +324,8 @@ function visitKeysOf(idx: StaticIndex): Set<string> {
   }
   return s;
 }
+/** Feed statuses that show a route direction runs today (a -4 elsewhere on it is then that stop's alone). */
+const RUNNING: ReadonlySet<ArrivalStatus> = new Set<ArrivalStatus>(['eta', 'not_departed', 'skipped', 'last_bus_gone']);
 /** Strict integer parse: blank and garbage must not become 0 (arriving now). */
 export function parseEtaInteger(v: unknown): number | undefined {
   const n = typeof v === 'number' ? v : typeof v === 'string' && /^-?\d+$/.test(v.trim()) ? Number(v) : NaN;
@@ -353,16 +356,11 @@ export function parseArrivals(
     const n = parseEtaInteger(e.EstimateTime);
     if (n !== undefined) byKey.set(`${routeId}|${stopIdOf(e.StopID)}`, n);
   }
-  const arrivals: Arrival[] = [];
-  const append = (v: RouteVisit, lid: Id, next: RouteVisit | undefined) => {
-    const r = idx.routes[v.routeId]!;
-    const destination = v.direction === 0 ? r.destination : r.departure,
-      destinationEn = v.direction === 0 ? r.destinationEn : r.departureEn;
-    const nextStopEn = next?.nameEn ?? (next?.locationId ? idx.locations[next.locationId]?.nameEn : undefined) ?? null;
+  /** One visit's status by its city's rules. A held Taipei estimate applies only to the very value this feed carries; a missing row stays "no data". */
+  const resolve = (v: RouteVisit) => {
     const newTaipei = v.routeId.startsWith('ntpc:');
     const key = ntpcEtaKey(v.routeId, v.stopId);
     const tpeValue = newTaipei ? undefined : byKey.get(key);
-    // A held Taipei estimate applies only to the very value this feed carries; a missing row stays "no data".
     const held = newTaipei ? undefined : tpeHistory?.repeated.get(key);
     const estimate = newTaipei ? ntpc?.estimates.get(key) : held && held.seconds === tpeValue ? held : undefined;
     const status = newTaipei
@@ -372,6 +370,31 @@ export function parseArrivals(
       : estimate?.expiresAt !== undefined && fetchedAt >= estimate.expiresAt
         ? { status: 'unconfirmed' as const, etaSeconds: null }
         : statusFromEstimate(tpeValue);
+    return { status, estimate };
+  };
+  /**
+   * Whether the feed shows this visit's route direction in service today: some stop of the same sequence carries a running code (a time,
+   * not departed, skipped, last bus gone). A -4 at such a stop means only this stop has no service today (a branch stop, #285). With
+   * no such evidence (every stop -4, unconfirmed or missing) the answer is no, and the stop keeps the feed's verbatim "not operating".
+   */
+  const servedToday = new Map<string, boolean>();
+  const routeServedToday = (v: RouteVisit): boolean => {
+    const k = `${v.routeId}:${v.direction}`;
+    let served = servedToday.get(k);
+    if (served === undefined) {
+      served = (idx.sequences[k] ?? []).some(x => RUNNING.has(resolve(x).status.status));
+      servedToday.set(k, served);
+    }
+    return served;
+  };
+  const arrivals: Arrival[] = [];
+  const append = (v: RouteVisit, lid: Id, next: RouteVisit | undefined) => {
+    const r = idx.routes[v.routeId]!;
+    const destination = v.direction === 0 ? r.destination : r.departure,
+      destinationEn = v.direction === 0 ? r.destinationEn : r.departureEn;
+    const nextStopEn = next?.nameEn ?? (next?.locationId ? idx.locations[next.locationId]?.nameEn : undefined) ?? null;
+    const newTaipei = v.routeId.startsWith('ntpc:');
+    const { status, estimate } = resolve(v);
     arrivals.push({
       key: `${provider}|${v.routeId}|${v.stopId}`,
       routeId: v.routeId,
@@ -385,6 +408,7 @@ export function parseArrivals(
       locationId: lid,
       direction: v.direction,
       ...status,
+      ...(status.status === 'not_in_service' && routeServedToday(v) ? { routeServedToday: true as const } : {}),
       ...(newTaipei
         ? { sourceUpdatedAt: estimate?.sourceUpdatedAt ?? ntpc?.sourceUpdatedAt ?? null }
         : estimate
