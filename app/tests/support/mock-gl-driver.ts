@@ -2,6 +2,7 @@
 // tests (gl-js-renderer.test.ts) and the renderer host's on the gl kind (renderer-map-host-scene, renderer-scale).
 import type { CameraAxes, CameraAxis, HitTarget } from '../../src/renderer-api';
 import type { GlMapDriver } from '../../src/renderers/gl-js-renderer';
+import type { FleetTrack } from '../../src/core/fleet-motion';
 
 export function createMockGlDriver(initial: CameraAxes) {
   let camera: CameraAxes = { ...initial, center: [initial.center[0], initial.center[1]] };
@@ -23,8 +24,8 @@ export function createMockGlDriver(initial: CameraAxes) {
   let tapCb: ((pt: { x: number; y: number }, coord: [number, number], hits: HitTarget[]) => void) | null = null;
   /** Each scene part handed over, in order. */
   const draws: [part: 'context' | 'viewport' | 'location' | 'basemap' | 'profile', value: unknown][] = [];
-  /** Where the driver's own fleet drawing has each vehicle (the GL bus layer's positions, for watches on vehicles with no track). */
-  const vehicles = new Map<string, readonly [number, number]>();
+  /** Each committed fleet handed over, in order (the bus layer draws the last). */
+  const fleets: (readonly FleetTrack[])[] = [];
 
   const driver: GlMapDriver = {
     getCamera: () => ({ ...camera, center: [camera.center[0], camera.center[1]] }),
@@ -80,7 +81,7 @@ export function createMockGlDriver(initial: CameraAxes) {
         north = -x * Math.sin(b) + y * Math.cos(b);
       return [camera.center[0] + (east * mPerPt()) / (111_320 * cosLat()), camera.center[1] + (north * mPerPt()) / 111_320];
     },
-    vehiclePosition: id => vehicles.get(id) ?? null,
+    setFleet: f => void fleets.push(f),
     onFleetFrame: cb => {
       fleetFrameCb = cb;
       return () => {
@@ -95,7 +96,7 @@ export function createMockGlDriver(initial: CameraAxes) {
     draws,
     /** The contexts handed over, in order. */
     contexts: () => draws.filter(d => d[0] === 'context').map(d => d[1]),
-    vehicles,
+    fleets,
     /** One map frame (MapLibre's render event). */
     frame: () => frameCb?.(),
     /** One frame of the driver's own bus drawing (no map frame). */

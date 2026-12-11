@@ -2,10 +2,10 @@
 // GlMapDriver over MapLibre (backends/gl-js/gl-map-driver.ts, step 3.6a) on a fake MapLibre map (fixtures/fake-maplibre): the camera
 // moved from the GL camera port (every move tagged as the app's own, never an `originalEvent`, but for the compass on a route; outcomes;
 // chains), setCamera in contract axes, the interaction policy (MapAdapter's interactivity and the ride's gestures, moved as they were;
-// the contract's policy), gestures with their provenance, double taps, taps to hit targets, the pickers MapAdapter's click reads,
+// the contract's policy), gestures with their provenance, double taps, taps to hit targets, the route-stop picker,
 // projection, and the renderer conformance suite over GlJsRenderer and this driver.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CAMERA_MOVE_TAG, MapLibreDriver, isGestureEvent, routeStopsAt, sideAt } from '../src/backends/gl-js/gl-map-driver';
+import { CAMERA_MOVE_TAG, MapLibreDriver, isGestureEvent, routeStopsAt } from '../src/backends/gl-js/gl-map-driver';
 import type { CameraAxis, HitTarget, InteractionPolicy, LocationPresentation, RendererEvent, TransitContext } from '../src/renderer-api';
 import { GlJsRenderer } from '../src/renderers/gl-js-renderer';
 import { TAP_WAIT_MS } from '../src/core/single-tap';
@@ -76,7 +76,7 @@ describe('MapLibreDriver: the camera (moved from the GL camera port)', () => {
     expect(calls[0]!.eventData?.originalEvent).toEqual({ type: 'compass' });
   });
 
-  it('outcomes: completed on the target, interrupted by a stop or another move; a chain’s links end with it; others’ moveends ignored', async () => {
+  it('outcomes: completed on the target, interrupted by a stop or another move; a chain’s link ends when the next carries it on, the last with the chain; others’ moveends ignored', async () => {
     const { driver, finish, fire, listenerCount } = make();
     const base = listenerCount('moveend');
     const jump = driver.move({ source: 'selection', target: { zoom: 17 }, durationMs: null, byUser: false });
@@ -96,8 +96,8 @@ describe('MapLibreDriver: the camera (moved from the GL camera port)', () => {
     const h1 = driver.move({ source: 'heading', target: { bearing: 10 }, durationMs: 150, chain: 'h', byUser: false });
     const h2 = driver.move({ source: 'heading', target: { bearing: 20 }, durationMs: 150, chain: 'h', byUser: false });
     finish();
-    // One moveend for the whole chain: every link resolves with it (the director has already superseded the earlier ones).
-    expect(await Promise.all([h1, h2])).toEqual(['interrupted', 'completed']);
+    // One moveend for the whole chain: an earlier link resolves superseded when the next carries it on, the last with the chain's end.
+    expect(await Promise.all([h1, h2])).toEqual(['superseded', 'completed']);
     expect(listenerCount('moveend')).toBe(base); // no listener left behind
   });
 
@@ -230,14 +230,26 @@ describe('MapLibreDriver: gestures and their provenance', () => {
     return seen;
   }
 
-  it('a gesture by hand starts with the axes it takes and ends at its own moveend', () => {
+  it('a gesture by hand starts with the axes it takes, from the camera before its first frame, and ends at its own moveend', () => {
     const { driver, gesture } = make();
     const seen = watch(driver);
     gesture(['center', 'zoom'], { zoom: 16 });
+    gesture(['zoom'], { zoom: 16.5 });
     expect(seen).toEqual([
-      ['start', ['center', 'zoom'], 16],
+      ['start', ['center', 'zoom'], 15],
       ['end', ['center', 'zoom'], 16],
+      ['start', ['zoom'], 16],
+      ['end', ['zoom'], 16.5],
     ]);
+  });
+
+  it('a gesture that cuts an ease short starts from where the ease stopped, not after its own first frame (#637 item 15)', () => {
+    const { driver, gesture, frame } = make();
+    const seen = watch(driver);
+    driver.setCamera({ center: [121, 25], zoom: 17, bearingDeg: 0, tilt: 'flat' }, { top: 0, right: 0, bottom: 0, left: 0 }, 400);
+    frame({ zoom: 15.6 });
+    gesture(['zoom'], { zoom: 15.65 }); // a pinch's first step
+    expect(seen[0]).toEqual(['start', ['zoom'], 15.6]);
   });
 
   it('the app’s own moves are never gestures, even one that runs while a gesture’s inertia does; the compass’s byUser move is one', async () => {
@@ -350,27 +362,7 @@ describe('MapLibreDriver: double taps and taps', () => {
   });
 });
 
-describe('MapLibreDriver: the pickers MapAdapter’s click reads', () => {
-  it('sideAt: the nearest side whose pin or arrow is under the tap, measured to the side’s own location', () => {
-    const { map, features } = make({ camera: { center: [121.5, 25], zoom: 18, pitch: 0, bearing: 0 } });
-    const a: [number, number] = [121.5, 25],
-      b: [number, number] = [121.5001, 25];
-    features.push(
-      { layer: 'st-pin', coordinates: a, properties: { lid: 'A' } },
-      { layer: 'st-arrow', coordinates: b, properties: { lid: 'B' } },
-      { layer: 'stop-dot', coordinates: a, properties: { lid: 'X' } },
-    );
-    const locs = new Map([
-      ['A', a],
-      ['B', b],
-    ]);
-    const pa = map.project(a),
-      pb = map.project(b);
-    expect(sideAt(map, { x: pb.x - 1, y: pb.y }, locs)?.lid).toBe('B');
-    expect(sideAt(map, { x: pa.x + 1, y: pa.y }, locs)?.lid).toBe('A');
-    expect(sideAt(map, { x: pa.x, y: pa.y }, new Map())).toBeUndefined();
-  });
-
+describe('MapLibreDriver: the route-stop picker', () => {
   it('routeStopsAt: the nearest testable, visible route stop; a hidden one absorbs', () => {
     const { map, features } = make({ camera: { center: [121.5, 25], zoom: 16, pitch: 0, bearing: 0 } });
     const at: [number, number] = [121.5, 25];
@@ -405,13 +397,20 @@ describe('MapLibreDriver: projection, sources, the base map, frames', () => {
       setLocation: l => void parts.push(['location', l]),
       setBasemap: b => void parts.push(['basemap', b]),
       setProfile: p => void parts.push(['profile', p]),
+      setFleet: f => void parts.push(['fleet', f]),
+      setFollowing: on => void parts.push(['following', on]),
     };
     driver.drawContext(context);
     const location: LocationPresentation = { source: 'device', visibility: 'hidden' };
     driver.setLocation(location);
+    driver.setFleet([]);
+    // the interaction policy's anchorGesturesToCenter: a bus is followed (the bus layer's ride look)
+    driver.setInteraction({ pan: true, zoom: true, rotate: true, pitch: false, doubleTapZoom: true, anchorGesturesToCenter: true });
     expect(parts).toEqual([
       ['context', context],
       ['location', location],
+      ['fleet', []],
+      ['following', true],
     ]);
   });
 
@@ -458,6 +457,52 @@ describe('MapLibreDriver: projection, sources, the base map, frames', () => {
 
 // The renderer's conformance suite over GlJsRenderer and this driver on the fake map (an ease lands at once and ends at `finish`, as the
 // renderer tests' mock driver does).
+describe('GlJsRenderer over MapLibreDriver: continuing camera commands (#637 item 5)', () => {
+  it('a continuing command carries on the one running: no stop, one easeId, constant speed; the one before ends superseded', async () => {
+    const fake = fakeMapLibre({ camera: toCamera(taipeiCamera) });
+    const driver = new MapLibreDriver(fake.map, writable);
+    drivers.push(driver);
+    const renderer = new GlJsRenderer(driver, { initialEpochMs: BASE_EPOCH_MS });
+    const events: RendererEvent[] = [];
+    renderer.subscribe(e => events.push(e));
+    const caps = await renderer.initialize({ generation: 1, initialCamera: taipeiCamera, initialScene: emptyScene });
+    expect(caps.continuousCamera).toBe(true);
+    const ends = () => events.flatMap(e => (e.kind === 'cameraCommandEnded' ? [[e.commandId, e.outcome]] : []));
+    const turn = (id: string, bearingDeg: number, continues = true) =>
+      renderer.requestCamera({
+        id,
+        generation: 1,
+        contextEpoch: emptyScene.contextEpoch,
+        source: 'selection',
+        target: { kind: 'axes', axes: { ...taipeiCamera, bearingDeg } },
+        transition: { kind: 'animate', durationMs: 150, ...(continues ? { continues: true } : {}) },
+      });
+    fake.calls.length = 0;
+    const baseline = fake.listenerCount('moveend');
+    turn('a', 10);
+    turn('b', 20);
+    turn('c', 30);
+    expect(fake.calls.map(c => c.kind)).toEqual(['easeTo', 'easeTo', 'easeTo']); // never a stop between them
+    expect(fake.calls.map(c => c.options!.easeId)).toEqual(['tpbus-continuing', 'tpbus-continuing', 'tpbus-continuing']);
+    expect((fake.calls[2]!.options!.easing as (t: number) => number)(0.25)).toBe(0.25);
+    expect(ends()).toEqual([
+      ['a', 'superseded'],
+      ['b', 'superseded'],
+    ]);
+    for (let i = 0; i < 50; i++) turn(`x${i}`, 30); // a long turn keeps one moveend listener for the chain, not one per link
+    expect(fake.listenerCount('moveend')).toBeLessThanOrEqual(baseline + 1);
+    fake.finish();
+    await Promise.resolve();
+    expect(ends().at(-1)).toEqual(['x49', 'completed']);
+    // A command that does not continue stops the camera first, as before.
+    turn('d', 40);
+    turn('e', 50, false);
+    expect(fake.calls.slice(53).map(c => c.kind)).toEqual(['easeTo', 'stop', 'easeTo']);
+    expect(fake.calls.at(-1)!.options!.easeId).toBeUndefined();
+    await renderer.dispose();
+  });
+});
+
 runRendererConformanceSuite('GlJsRenderer over MapLibreDriver', async (opts = {}) => {
   const fake = fakeMapLibre({ camera: toCamera(taipeiCamera), landAtStart: true });
   const driver = new MapLibreDriver(fake.map, writable);

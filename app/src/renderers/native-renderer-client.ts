@@ -20,7 +20,9 @@ import {
   type VehicleTrack,
 } from '../renderer-api';
 import { defaultBridgeTrace, type BridgeRecord, type BridgeTrace } from './bridge-trace';
-import { loadBaseStyle, REMOTE_GLYPHS, withoutLocalCjk } from '../data/base-style';
+import { loadBaseStyle, withoutLocalCjk } from '../data/base-style';
+import { tileIndex } from '../data/tile-cache';
+import type { TileHost } from '../data/tile-hosts';
 import { isThemeId, themeStyle, THEMES } from '../core/theme';
 
 export interface NativeRendererBridge {
@@ -68,6 +70,7 @@ export function compileNativeBaseStyle(
   theme: string,
   stopTheme?: string,
   language?: BasemapState['language'],
+  host: TileHost = tileIndex().host(),
 ): string {
   const themed = themeStyle(rawStyle as never, { map: theme as never, stop: (stopTheme ?? theme) as never }) as unknown as Record<
     string,
@@ -94,7 +97,10 @@ export function compileNativeBaseStyle(
   const { state: _drop, ...rest } = themed;
   const compiled = walk(rest) as Record<string, unknown>;
   if (compiled.sprite !== undefined) compiled.sprite = 'asset://public/map/sprite/ofm'; // the public stand-in style has no icon sheet
-  compiled.glyphs = REMOTE_GLYPHS;
+  // The map host (data/tile-hosts.ts) this device draws from now; MapLibre Native reads its index and glyphs itself.
+  compiled.glyphs = host.glyphs;
+  const sources = compiled.sources as Record<string, { type?: string; url?: string }> | undefined;
+  if (sources?.openmaptiles?.type === 'vector') sources.openmaptiles = { type: 'vector', url: host.index };
   if (isThemeId(theme)) {
     const metadata = compiled.metadata && typeof compiled.metadata === 'object' ? (compiled.metadata as Record<string, unknown>) : {};
     compiled.metadata = { ...metadata, [NATIVE_ZEBRA_METADATA]: THEMES[theme].marks.zebra };
@@ -152,6 +158,7 @@ export class NativeRendererClient implements TPBusRenderer, RendererDiagnostics 
       opts.loadBaseStyleJson ??
       (async (theme, stopTheme) => {
         try {
+          void tileIndex().check(); // a failover takes effect on the next style compile (resume, relaunch)
           const base = await loadBaseStyle(fetch);
           return compileNativeBaseStyle(base as unknown as Record<string, unknown>, theme, stopTheme);
         } catch {

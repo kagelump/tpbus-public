@@ -9,6 +9,7 @@ import {
   type StoredRidePage,
 } from '../src/core/ride-service-preflight';
 import { buildRouteDetail } from '../src/core/route-detail';
+import type { RouteServicePaths } from '../src/core/types';
 import { RideServiceOrders, type RideServiceOrdersDeps } from '../src/services/ride-service-orders';
 import { MemoryKv, VirtualClock } from '../src/sim';
 import { parseStatic, routeServicePaths, type Feed, type RawLoc, type RawRoute, type RawStop } from '../src/data/taipei-parse';
@@ -309,6 +310,39 @@ describe('RideServiceOrders (services/ride-service-orders)', () => {
     expect(asked()).toBe(2 * first.outbound);
     expect(calls.bundle).toBe(2 * first.bundle);
     expect(calls.pages.filter(id => id === regular)).toHaveLength(1);
+  });
+
+  it('asks GetRoute again at once after a failure, and keeps a good answer', async () => {
+    const { service: s, deps, calls } = orders();
+    const answer = deps.routePaths;
+    let fail = true;
+    deps.routePaths = (source, signal) => (fail ? (calls.paths++, Promise.reject(new Error('offline'))) : answer(source, signal));
+    expect(await s.resolve(route(), 0)).toEqual({ reason: 'service-unavailable', detail: 'paths' });
+    expect(calls.paths).toBe(1);
+    fail = false;
+    expect(await s.resolve(route(), 0)).toMatchObject({ evidence: { tier: 'live' } });
+    expect(calls.paths).toBe(2);
+    await s.resolve(route(), 0);
+    expect(calls.paths).toBe(2);
+  });
+
+  it('remembers at most 96 service pages, forgetting the oldest first', async () => {
+    const { service: s, deps, calls } = orders();
+    // GetRoute's answer is remembered for ten minutes, so each preflight changes the route's page ids inside that remembered answer.
+    const answer: Record<string, RouteServicePaths> = {};
+    deps.routePaths = async () => answer;
+    deps.page = async id => (calls.pages.push(id), { status: 200, data: pageHtml(id, page) });
+    const ids = (n: number) => ({
+      parentPageId: `A${String(n).padStart(9, '0')}`,
+      paths: { 'tpe:P11834': `B${String(n).padStart(9, '0')}` },
+    });
+    const preflight = (n: number) => ((answer[routeId] = ids(n)), s.resolve(route(), 0));
+    for (let n = 0; n < 49; n++) await preflight(n); // 98 pages
+    expect(calls.pages).toHaveLength(98);
+    await preflight(48);
+    expect(calls.pages).toHaveLength(98);
+    await preflight(0);
+    expect(calls.pages.slice(98).sort()).toEqual([ids(0).parentPageId, ids(0).paths['tpe:P11834']].sort());
   });
 
   it('gives up on GetRoute after ten seconds', async () => {

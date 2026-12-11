@@ -7,17 +7,17 @@
 // the stop labels' and route pills' room. Taps: GlScene's hit targets, and a boarding side's pill (a DOM button) as a tap on its callout.
 //
 // GL draws like the native renderers here: no stop-view crossfade (the extras, the side pills and the lanes always at full strength,
-// the base map in its map view's colours), no peek marker. Its bus and signal layers stay its own (the host's `overlays`).
+// the base map in its map view's colours), no peek marker. The fleet is the scene's tracks (`setFleet`, drawn by GlScene's bus layer as
+// the native maps draw them); the signal layer stays its own (the host's `overlays`).
 import { rideProfile } from '../../core/ride-power';
 import type { BasemapState, LocationPresentation, RenderProfile, TransitContext, Viewport } from '../../renderer-api';
+import type { FleetTrack } from '../../core/fleet-motion';
 import type { MapLibreDriver, SceneSink } from './gl-map-driver';
 import type { GlScene } from './gl-scene';
 import { WireContext } from './wire-context';
 
 export class GlSceneFeed implements SceneSink {
   private readonly wire = new WireContext();
-  /** The side the bus layer was last told is selected. */
-  private selected: string | null = null;
 
   constructor(
     readonly scene: GlScene,
@@ -39,12 +39,9 @@ export class GlSceneFeed implements SceneSink {
 
   drawContext(context: TransitContext): void {
     const { channels, extras } = this.wire.channels(context);
-    const selected = extras.selectedSide;
-    if (selected !== this.selected) {
-      this.selected = selected;
-      this.scene.buses.setSelected(selected, 0); // the selected side's buses stand out (the colour comes from the bus's own channel)
-    }
     this.scene.drawContext(channels, extras);
+    // the route view's look for the buses (rectangles, the next bus's approach), and the next-bus line they keep clear of for the labels
+    this.scene.buses.setContext(context.routes.length > 0, channels.nextBus[0]?.points ?? null);
   }
 
   /** A route GlScene could not draw was cleared: forget it, so it draws again only when the host sends its lines again. */
@@ -68,8 +65,19 @@ export class GlSceneFeed implements SceneSink {
     this.scene.setLanguage(b.language);
   }
 
-  /** Low power: the low-power ride's map side (flat buildings, tile detail, pixel ratio, fewer symbols). */
+  /** Low power: the low-power ride's map side (flat buildings, tile detail, pixel ratio, fewer symbols); the buses' detail and visibility. */
   setProfile(p: RenderProfile): void {
     this.scene.setMapProfile(p.power === 'low' ? rideProfile(true) : null);
+    this.scene.buses.setProfile(p);
+  }
+
+  /** The committed fleet: the bus layer moves and draws it. */
+  setFleet(fleet: readonly FleetTrack[]): void {
+    this.scene.buses.setFleet(fleet);
+  }
+
+  /** A bus is followed (the ride): the bus layer draws the ride's look and cadence. */
+  setFollowing(on: boolean): void {
+    this.scene.buses.setFollowing(on);
   }
 }

@@ -54,7 +54,7 @@ import { locationNeedsSend } from '../presentation/location-channel';
 import { absorbedByHiddenFocus, routeStopTap } from '../presentation/tap-policy';
 
 export { nativeSignalHeads, parseRealHead } from '../presentation/signal-channel';
-import { pillVisit, type RouteMapRenderInput } from '../presentation/context-channels';
+import { pillVisit, routeContextKey, type RouteMapRenderInput } from '../presentation/context-channels';
 import {
   HIGHLIGHT_PART,
   NO_MARKS,
@@ -106,20 +106,19 @@ interface RendererMapHostCommon {
   /** Dev builds: the fleet coordinator's dev checks. */
   readonly dev?: boolean;
   /**
-   * `gl`: the GL backend's own bus and signal layers and its stop view's side labels (backends/gl-js/gl-scene.ts), which bootstrap.ts drives
-   * through `buses`, `signals` and `labels` in place of the fleet and signal coordinators and the native stub (null until `init` has
-   * built them). GL keeps drawing the buses and signals from the FleetView and the signal bundles until they move to the contract's
-   * tracks and signal heads.
+   * `gl`: the GL backend's own signal layer and its stop view's side labels (backends/gl-js/gl-scene.ts), which bootstrap.ts drives through
+   * `signals` and `labels` in place of the signal coordinator and the native stub (null until `init` has built them). GL keeps drawing the
+   * signals from the signal bundles until they move to the scene's signal heads. Its buses are the scene's tracks, as on native (the fleet
+   * coordinator); `busCanvas` is only what the view hook reads of their drawing.
    */
   readonly overlays?: () => {
-    buses: unknown;
     signals: unknown;
+    /** The GL bus layer's canvas and draw state, for the view hook (ui/view-hook.ts): never driven by the app. */
+    busCanvas?: unknown;
     /** GL's label layer: placed again after a camera change (`labels.schedule`). */
     labels: { schedule(ms?: number, why?: string): void };
     /** The chevron march: held while the sheet is dragged or settling (`GlScene.setMarchPaused`). */
     setMarchPaused?(paused: boolean): void;
-    /** The stops the route view's pills name (GL's route focus): the follow view's approach marks leave them out. */
-    routePillLids?: () => Iterable<string>;
     /** GL's stop layer: the search and nearby marks (`stops.setContext`) reach it. */
     stops?: {
       setContext(ctx: { nearby?: readonly string[] | null; search?: readonly string[] | null }): void;
@@ -173,12 +172,9 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   private readonly fleet: NativeFleetCoordinator;
   private offExperiments: () => void;
   private readonly signalFeed: NativeSignalCoordinator;
-  /**
-   * What bootstrap.ts draws the live buses with: the fleet coordinator, or on `gl` the GL backend's bus layer (`overlays`; typed as the
-   * coordinator, whose calls it answers, until the fleet moves to contract tracks).
-   */
-  get buses(): NativeFleetCoordinator | null {
-    return (this.opts.overlays ? (this.overlay()?.buses ?? null) : this.fleet) as NativeFleetCoordinator | null;
+  /** What bootstrap.ts draws the live buses with: the fleet coordinator, which sends the renderer its tracks (native and `gl`). */
+  get buses(): NativeFleetCoordinator {
+    return this.fleet;
   }
   /** What bootstrap.ts draws the signals with: the signal coordinator, or on `gl` the GL backend's signal layer (`overlays`). */
   get signals(): NativeSignalCoordinator | null {
@@ -192,18 +188,15 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   private overlay() {
     return (this.overlayLayers ??= this.opts.overlays?.() ?? null);
   }
-  /**
-   * What draws the buses, for the host's own calls: the fleet coordinator, or on `gl` GL's bus layer, which draws every frame from the
-   * FleetView and follows the map's camera itself, so it has no push to hold or to send again on a settle.
-   */
-  private get busDrawer(): { hold?(on: boolean): void; cameraSettled?(): void; readonly solidEnabled?: boolean } | null {
-    return this.opts.overlays ? (this.overlay()?.buses as { readonly solidEnabled?: boolean } | null) : this.fleet;
-  }
   /** The search and nearby marks: on `gl`, GL's stop layer (`overlays`) draws them (its label room comes from the viewport, not here). */
   readonly stops = {
     setContext: (ctx: { nearby?: readonly string[] | null; search?: readonly string[] | null }) => this.overlay()?.stops?.setContext(ctx),
     schedule: (ms?: number) => this.overlay()?.stops?.schedule(ms),
   };
+  /** `gl`: the GL bus layer's canvas and draw state, for the view hook only (`overlays.busCanvas`); null elsewhere. */
+  get busCanvas(): unknown {
+    return this.overlay()?.busCanvas ?? null;
+  }
   /** The stop view's side labels, to place again: on `gl` the GL backend's label layer (`overlays`); native renderers place their own. */
   get labels(): { schedule(ms?: number, why?: string): void } | null {
     return this.opts.overlays ? (this.overlay()?.labels ?? null) : null;
@@ -254,6 +247,8 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   private framingInsets: Insets;
   /** Whether the ride hides the route overlay's lines (`hideLayers`). */
   private routeLinesHidden = false;
+  /** The route's interaction context as last written (`routeContextKey`): only a change of it advances the context epoch. */
+  private routeContext = '';
   /** The context's highlights as last sent: each part in the order it was last set (scene-channels' `replaceHighlights`). */
   private highlights: SemanticHighlight[] = [];
   private deviceFix: DeviceGpsFix | null = null;
@@ -318,7 +313,11 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     this.renderer = opts.renderer ?? null;
     const deviceNow = opts.deviceNow ?? Date.now;
     this.channels = new SceneChannelBuilder(this.perfCounters);
-    this.fleet = new NativeFleetCoordinator(this, { deviceNow, dev: !!opts.dev });
+    this.fleet = new NativeFleetCoordinator(this, {
+      deviceNow,
+      dev: !!opts.dev,
+      detail: () => !!this.presenter?.rendererCapabilities?.vehicleDetail,
+    });
     this.offExperiments = opts.labelsAvoidBusPaths?.onChange(() => this.syncProfile()) ?? (() => {}); // a Debug tab switch applies at once
     this.signalFeed = new NativeSignalCoordinator(this, { deviceNow });
     this.baseUsablePromise = new Promise<void>(resolve => {
@@ -332,10 +331,6 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   }
   private glReads(): GlMapReads | undefined {
     return this.glMap() as GlMapReads | undefined;
-  }
-  /** The stops the route view's pills name, which have dots of their own: GL's route focus; a native renderer draws its own (none here). */
-  routePillLids(): Iterable<string> {
-    return this.overlay()?.routePillLids?.() ?? [];
   }
   /** Whether the map is there to read and listen to: native at once, `gl` once `init` built its MapLibre map. */
   mapReady(): boolean {
@@ -481,7 +476,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
             if (!this.scene.routeMode) this.onFreeMove(c, false);
             return;
           }
-          this.busDrawer?.cameraSettled?.(); // a gesture, not the app's own camera steps (a ride's Smart Follow ends one every step)
+          this.fleet.cameraSettled(); // a gesture, not the app's own camera steps (a ride's Smart Follow ends one every step)
           if (this.scene.routeMode) this.onRouteGestureMove(c);
           else this.onFreeMove(c, true);
         },
@@ -708,14 +703,14 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   sheetMotion(moving: boolean, maxSheetPx = 0): void {
     if (moving) this.viewportObserver?.holdForSheet(maxSheetPx);
     else this.viewportObserver?.release();
-    this.busDrawer?.hold?.(moving);
+    this.fleet.hold(moving);
   }
   /**
-   * Hold the bus pushes until the sheet's motion ends (a stop opening from the map: features/stop). The native fleet coordinator holds;
-   * GL's bus layer draws every frame from the FleetView, so there is nothing to hold there.
+   * Hold the bus pushes until the sheet's motion ends (a stop opening from the map: features/stop); the buses keep moving on the tracks
+   * already sent.
    */
   holdBuses(): void {
-    this.busDrawer?.hold?.(true);
+    this.fleet.hold(true);
   }
 
   /**
@@ -884,9 +879,16 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     // Another place (or none): `applySceneWrite` clears the previous place's islands and crossings, and they go in this same transaction
     // (contract §19 C5), not when the new place's own arrive. A side switch or a language change keeps the place's sides, and its
     // islands and crossings.
-    if (this.applyWrite({ sides }).crossings !== this.scene.crossings)
-      this.highlights = replaceHighlights(this.highlights, HIGHLIGHT_PART.crossings, []);
+    // `applySceneWrite` gives another place new (empty) crossings, and only another place: that is how the host sees the place change.
+    const placeChanged = this.applyWrite({ sides }).crossings !== this.scene.crossings;
+    if (placeChanged) this.highlights = replaceHighlights(this.highlights, HIGHLIGHT_PART.crossings, []);
+    // Another place (a stop opened, switched to another place or closed) is another interaction context (contract §6, C5's examples); a
+    // side switch inside the place, or the same place written again, is not. The advance joins this task's one transaction.
+    if (placeChanged) this.presenter?.advanceContextEpoch();
     this.syncStops();
+    // The fleet channel's side rule (presentation/fleet-channel.ts `fleetShows`): the open place's selected side's buses, and those with none.
+    const open = this.scene.sides;
+    this.fleet.setSelected(open.locs.length ? open.selectedId : null, 0);
     // Lanes and boarding-side pills belong to the selected place's locations (GL draws lanes from its last locations too): clearing the
     // locations clears them (re-shoot: stale lanes on the home map).
     this.syncLanes();
@@ -940,12 +942,20 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     // No route: the focus shows again (`applySceneWrite`), as on the web map.
     this.applyWrite({ route: input });
     const routes = this.channels.routes(this.scene);
+    // The epoch advances only when what a tap or a camera command means changed (another route, direction, visit set or selection), not
+    // on a redraw of the same route or a "no route" written again over no route: a native renderer ends its running camera command on
+    // every advance (renderer contract, Ordering), which cut a route fit or the launch camera short at a random point (#136, #621).
+    const context = routeContextKey(input);
+    const advance = context !== this.routeContext;
+    // Remembered only once a presenter has it: a route written before init is in no scene the renderer saw (its initial scene has no
+    // route), so the next write of it still advances.
+    if (this.presenter) this.routeContext = context;
     this.presenter?.updateContextPart(
       {
         routes: this.routeLinesHidden ? [] : routes,
         stops: [...this.channels.placeStops(this.scene), ...this.channels.routeStops(this.scene)],
       },
-      true,
+      advance,
     );
     this.syncCallouts();
     this.onRouteOverlayChange();
@@ -1011,8 +1021,8 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     return {
       power: this.lowPower ? 'low' : 'normal',
       visibility: this.obscured ? 'obscured' : 'visible',
-      // A ride draws solid buses whatever the 3D-bus setting (as GL JS's ride does, backends/gl-js/bus-layer.ts); Low Power Mode draws them flat.
-      detail: this.lowPower || (!this.busDrawer?.solidEnabled && !this.rideSolid) ? 'simplified' : 'adaptive',
+      // A ride draws solid buses whatever the 3D-bus setting (backends/gl-js/bus-layer.ts draws them so too); Low Power Mode draws them flat.
+      detail: this.lowPower || (!this.fleet.solidEnabled && !this.rideSolid) ? 'simplified' : 'adaptive',
       motion: this.reducedMotion ? 'reduced' : 'standard',
       ...(avoid !== 'off' ? { labelsAvoidBusPaths: avoid } : {}),
     };
@@ -1031,6 +1041,10 @@ export class RendererMapHost implements MapHost, CameraHostPort {
 
   pushFleetTracks(tracks: readonly VehicleTrack[]): void {
     this.presenter?.updateFleet(tracks);
+  }
+
+  fleetKicked(): void {
+    (this.busCanvas as { kick?(): void } | null)?.kick?.();
   }
 
   pushSignals(heads: readonly SignalHead[]): void {

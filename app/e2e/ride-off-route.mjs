@@ -241,12 +241,6 @@ try {
   assert.equal(quiet.muted, true, 'and its route stays drawn muted');
   // Past its hide limit and the 90 s stale threshold: the ridden bus is never hidden, but the banner says it stopped reporting. What the
   // ride step is handed each frame is the View's own output: the bus must still be in it, not only in the ride's last copy.
-  // GL-specific: the GL bus layer's per-frame ride input, through the GL backend's diagnostics.
-  await page.evaluate(() => {
-    const layer = window.__tpbus.diagnostics.gl().buses,
-      step = layer.onRideFrame;
-    layer.onRideFrame = b => ((window.__rideInput = b ? { vehicle: b.vehicle, fade: b.fade } : null), step(b));
-  });
   await playAt(off.newest + 95_000);
   await waitForRide('silent off route', () => {
     const l = window.__ride186();
@@ -254,8 +248,12 @@ try {
   });
   const silent = await rideLine();
   console.log('silent off route:', JSON.stringify(silent));
-  const input = await page.evaluate(() => window.__rideInput);
-  assert.ok(input && input.vehicle === VEHICLE && input.fade > 0, `the View still draws the ridden bus: ${JSON.stringify(input)}`);
+  // GL-specific: the GL bus layer draws the ridden bus from its track, which the fleet coordinator still sends (pinned, contract §7).
+  const input = await page.evaluate(
+    vehicle => window.__tpbus.diagnostics.gl().buses.lastBuses?.find(b => b.id === vehicle && b.fade > 0)?.id ?? null,
+    VEHICLE,
+  );
+  assert.equal(input, VEHICLE, 'the map still draws the ridden bus');
   assert.equal(silent.title, '未依路線行駛', 'and keeps its off-route title');
   assert.equal(silent.muted, true, 'and its route stays drawn muted');
 

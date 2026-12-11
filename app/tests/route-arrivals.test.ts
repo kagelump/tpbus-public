@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildRouteDetail } from '../src/core/route-detail';
 import { matchRouteArrivals, routeArrivalRequest } from '../src/core/route-arrivals';
-import { FRESH_MS, STALE_MS, SKEW_TOLERANCE_MS } from '../src/core/status';
+import { FRESH_MS, STALE_MS, SKEW_TOLERANCE_MS, etaLabel } from '../src/core/status';
 import type { Arrival, ArrivalsResult, Direction, RouteVisit, StaticIndex } from '../src/core/types';
 import { parseArrivals, type Feed, type RawEta } from '../src/data/taipei-parse';
 import { renderRouteSheetHtml, type RouteSheetArrivals } from '../src/ui/route-detail';
@@ -133,10 +133,24 @@ describe('route ETA presentation', () => {
     const stale = view({ ...ready, now: t0 + STALE_MS + 1 });
     expect(stale).not.toContain('rd-eta');
     expect(stale).toContain('Arrival times haven’t updated in 5 min');
-    for (const sourceUpdatedAt of [null, t0 + SKEW_TOLERANCE_MS + 1]) {
+    // No clock says so; a clock ahead of the device gets the device-clock advice, as the stop sheet's notice does (#264).
+    for (const [sourceUpdatedAt, text] of [
+      [null, 'source update time unknown'],
+      [t0 + SKEW_TOLERANCE_MS + 1, 'Arrival times unavailable (check the device clock)'],
+    ] as const) {
       const unknown = view({ ...ready, byOccurrence: { 0: { status: 'eta', etaSeconds: 420, sourceUpdatedAt } } });
       expect(unknown).not.toContain('rd-eta');
-      expect(unknown).toContain('source update time unknown');
+      expect(unknown).toContain(text);
+    }
+    // A side mixing a missing clock and an ahead one reads the same whichever row comes first.
+    for (const order of [
+      [null, t0 + SKEW_TOLERANCE_MS + 1],
+      [t0 + SKEW_TOLERANCE_MS + 1, null],
+    ]) {
+      const byOccurrence = Object.fromEntries(
+        order.map((sourceUpdatedAt, i) => [i, { status: 'eta' as const, etaSeconds: 420, sourceUpdatedAt }]),
+      );
+      expect(view({ ...ready, byOccurrence })).toContain('source update time unknown');
     }
     expect(view(null)).not.toContain('rd-arrivals-stale'); // no response yet
   });
@@ -246,5 +260,119 @@ describe('one batched worker poll', () => {
       expect.arrayContaining([expect.objectContaining({ routeId: ntpcId, etaSeconds: 500, sourceUpdatedAt: t0 })]),
     );
     expect(requests.map(u => u.pathname + u.search)).toEqual(['/blobbus/GetEstimateTime.gz', '/ntpcbus/GetEstimateTime.gz']);
+  });
+});
+
+describe('-4 at a stop the route does not serve today (#285)', () => {
+  const stops = Array.from({ length: 4 }, (_, i) => visit(i, i + 1));
+  const back = visit(0, 9, 9, 1);
+  const index = indexOf([...stops, back]);
+  const locations = stops.map(v => v.locationId);
+  const tpe = (codes: (number | null)[], backCode?: number) =>
+    parseArrivals(
+      index,
+      [...locations, back.locationId],
+      feedOf([
+        ...stops.flatMap((v, i) => (codes[i] === null ? [] : [{ ...row(v), EstimateTime: codes[i]! }])),
+        ...(backCode === undefined ? [] : [{ ...row(back), EstimateTime: backCode }]),
+      ]),
+      'p',
+      false,
+      t0,
+    );
+  const labels = (res: ArrivalsResult, lang: 'en' | 'zh-Hant' = 'zh-Hant') =>
+    res.arrivals.filter(a => a.direction === 0).map(a => etaLabel(a, res.sourceUpdatedAt, t0, lang).text);
+
+  it('says the stop has no service when the same route direction runs today, in both languages', () => {
+    const res = tpe([300, -4, -1, -3]);
+    expect(res.arrivals.find(a => a.stopId === stops[1]!.stopId)).toMatchObject({ status: 'not_in_service', routeServedToday: true });
+    const at = (r: ArrivalsResult) =>
+      etaLabel(
+        r.arrivals.find(a => a.stopId === stops[1]!.stopId)!,
+        r.sourceUpdatedAt,
+        r.fetchedAt,
+        'en',
+      );
+    expect(labels(res).slice(1)).toEqual(['本站今日無班次', '未發車', '末班已過']);
+    expect(at(res).text).toBe('No service at this stop today');
+  });
+
+  it('keeps the verbatim 今日未營運 when no stop of the route direction shows it running', () => {
+    for (const codes of [
+      [-4, -4, -4, -4],
+      [-4, -4, null, -4], // a missing row is not evidence of service
+    ]) {
+      const res = tpe(codes, 300); // the other direction runs: not this direction's evidence
+      const ours = res.arrivals.filter(a => a.direction === 0 && a.status === 'not_in_service');
+      expect(ours.length).toBeGreaterThan(0);
+      expect(ours.every(a => a.routeServedToday === undefined)).toBe(true);
+      expect(labels(res, 'en').filter(t => t !== 'No data')).toEqual(ours.map(() => 'Not operating today'));
+    }
+  });
+
+  it('does not change -1 or any other code', () => {
+    const res = tpe([-1, -2, -3, 30]);
+    expect(res.arrivals.every(a => a.routeServedToday === undefined)).toBe(true);
+    expect(labels(res)).toEqual(['未發車', '交管不停靠', '末班已過', '進站中']);
+  });
+
+  it('decides from the whole sequence when the request is scoped to the route', () => {
+    const res = parseArrivals(
+      index,
+      [stops[2]!.locationId],
+      feedOf(stops.map((v, i) => ({ ...row(v), EstimateTime: [120, -1, -4, -4][i]! }))),
+      'p',
+      false,
+      t0,
+      undefined,
+      { routeId, direction: 0 },
+    );
+    expect(res.arrivals).toHaveLength(1);
+    expect(res.arrivals[0]).toMatchObject({ status: 'not_in_service', routeServedToday: true });
+  });
+
+  it('reads New Taipei rows the same way, counting only confirmed estimates', () => {
+    const ntpcStops = Array.from({ length: 3 }, (_, i) => visit(i, i + 1, 20 + i, 0, ntpcId));
+    const ntpcIndex = indexOf(ntpcStops);
+    const snapshot = (seconds: number[], expiresAt?: number) => ({
+      sourceUpdatedAt: t0,
+      estimates: new Map(
+        ntpcStops.map((v, i) => [
+          `${v.routeId}|${v.stopId}`,
+          { seconds: seconds[i]!, sourceUpdatedAt: t0, ...(i === 0 && expiresAt ? { expiresAt } : {}) },
+        ]),
+      ),
+    });
+    const at = (snap: ReturnType<typeof snapshot>) =>
+      parseArrivals(ntpcIndex, [ntpcStops[1]!.locationId], null, 'p', false, t0, snap).arrivals[0]!;
+    expect(at(snapshot([600, -4, -4]))).toMatchObject({ status: 'not_in_service', routeServedToday: true });
+    expect(at(snapshot([600, -4, -4], t0 - 1)).routeServedToday).toBeUndefined(); // the only running row has expired: unconfirmed
+  });
+
+  it('carries the flag to the route sheet, which shows the softer copy', () => {
+    const detail = buildRouteDetail(indexOf(Array.from({ length: 3 }, (_, i) => visit(i, i))), routeId)!;
+    const html = (lang: 'en' | 'zh-Hant', routeServedToday?: true) =>
+      renderRouteSheetHtml(
+        detail,
+        { direction: 0, contextOccurrence: 0, selectedOccurrence: 1, selectedExpanded: true },
+        {
+          now: t0,
+          sourceUpdatedAt: t0,
+          byOccurrence: {
+            0: { status: 'eta', etaSeconds: 420 },
+            1: { status: 'not_in_service', etaSeconds: null, ...(routeServedToday ? { routeServedToday } : {}) },
+          },
+        },
+        lang,
+      );
+    expect(html('zh-Hant', true)).toContain('>本站今日無班次<');
+    expect(html('en', true)).toContain('>No service at this stop today<');
+    expect(html('en')).toContain('>Not operating today<');
+    const request = routeArrivalRequest(detail, 0)!;
+    const matched = matchRouteArrivals(
+      request,
+      result([arrival(visit(1, 1), 0, { status: 'not_in_service', etaSeconds: null, routeServedToday: true })]),
+    );
+    expect(matched.byOccurrence[1]).toMatchObject({ status: 'not_in_service', routeServedToday: true });
   });
 });

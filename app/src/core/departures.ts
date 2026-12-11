@@ -9,6 +9,7 @@
 import type { Arrival, ArrivalStatus, ArrivalsResult, Direction, Id } from './types';
 import { etaUnconfirmed, freshness, remainingSeconds } from './status';
 import { isCityRow } from './intercity';
+import { judgeFeedClock } from './eta-clock';
 
 export const DEPARTED_WINDOW_MS = 60_000;
 export const DEPARTURE_MAX_GAP_S = 120;
@@ -52,12 +53,15 @@ export interface DepartureLog {
 export const emptyDepartureLog = (): DepartureLog => ({ last: new Map(), departed: new Map() });
 
 const isNtpc = (a: Pick<Arrival, 'routeId'>) => a.routeId.startsWith('ntpc:');
-const clockOrNull = (c: number | null | undefined): number | null => (c !== null && c !== undefined && Number.isFinite(c) ? c : null);
+/** A clock that can date evidence at receipt `at`, else null: a missing one, or one ahead of the device (core/eta-clock), which is never
+ *  remembered, so one future stamp cannot hold back the real feeds after it (it would read as newer than all of them; #264). */
+const usableClock = (c: number | null | undefined, at: number): number | null =>
+  c !== null && c !== undefined && judgeFeedClock(c, at) === 'ok' ? c : null;
 
 function observe(a: Arrival, r: ArrivalsResult): DepartureObservation {
   const ntpc = isNtpc(a);
-  const feedClock = clockOrNull(ntpc && r.ntpcSourceUpdatedAt !== undefined ? r.ntpcSourceUpdatedAt : r.sourceUpdatedAt);
-  const arrivalClock = clockOrNull(a.sourceUpdatedAt !== undefined ? a.sourceUpdatedAt : r.sourceUpdatedAt);
+  const feedClock = usableClock(ntpc && r.ntpcSourceUpdatedAt !== undefined ? r.ntpcSourceUpdatedAt : r.sourceUpdatedAt, r.fetchedAt);
+  const arrivalClock = usableClock(a.sourceUpdatedAt !== undefined ? a.sourceUpdatedAt : r.sourceUpdatedAt, r.fetchedAt);
   const usable =
     !r.fromReuse &&
     !(ntpc && r.sourcePending) &&

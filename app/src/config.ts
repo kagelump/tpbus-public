@@ -14,6 +14,18 @@ export const NTPC_BLOB = NATIVE_E2E_REPLAY ? `${NATIVE_E2E_REPLAY}/ntpcbus` : 'h
 /** Static site (../site) hosting the privacy policy, support page and ODbL data downloads. The About page and the store listings link here. */
 export const SITE_ORIGIN = 'https://tpbus.hinoka.org';
 
+/**
+ * The trusted clock the device clock is checked against when a feed reads stale (#263, data/trusted-time.ts): the New Taipei proxy's
+ * `GET /ntpc/time` (`{"now": ms}`, CORS-open, never cached). The dev server answers the same path itself (vite.config.ts), so dev builds
+ * ask their own origin, as do the test builds that carry `?fixture` (`__FIXTURES__`: `?fixture` asks no other host, and a test build
+ * never spends the production Worker's quota); a native-e2e replay build asks its replay server.
+ */
+export const TRUSTED_TIME_URL: string = NATIVE_E2E_REPLAY
+  ? `${NATIVE_E2E_REPLAY}/ntpc/time`
+  : import.meta.env.DEV || __FIXTURES__
+    ? '/ntpc/time'
+    : `${SITE_ORIGIN}/ntpc/time`;
+
 /** Over-the-air web-bundle updates (see docs/release.md): the official builds and a native-e2e replay build only (vite.config.ts `otaIn`). */
 export const OTA_ENABLED: boolean = __OTA__ || !!NATIVE_E2E_REPLAY;
 export const OTA_BASE = NATIVE_E2E_REPLAY ? `${NATIVE_E2E_REPLAY}/ota` : `${SITE_ORIGIN}/ota`;

@@ -25,7 +25,7 @@ const bus = (vehicle: string): DrawnBus =>
     fade: 1,
   }) as unknown as DrawnBus;
 
-function setup(opts: { dev?: boolean } = {}) {
+function setup(opts: { dev?: boolean; detail?: boolean } = {}) {
   vi.useFakeTimers({ now: 1_000_000, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
   Object.assign(window, { setTimeout, clearTimeout, setInterval, clearInterval });
   const pushes: (readonly VehicleTrack[])[] = [];
@@ -37,16 +37,21 @@ function setup(opts: { dev?: boolean } = {}) {
     setPowerAndVisibility: () => {},
     syncProfile: () => {},
   };
-  const fleet = new NativeFleetCoordinator(host, { deviceNow: () => Date.now(), dev: opts.dev ?? false });
+  const fleet = new NativeFleetCoordinator(host, {
+    deviceNow: () => Date.now(),
+    dev: opts.dev ?? false,
+    ...(opts.detail ? { detail: () => true } : {}),
+  });
   const view = {
     frame: () => [bus('tpe:A')],
+    dots: () => [{ lon: 121.49, lat: 25.05, ageS: 20 }],
     approachingSides: null,
     shapeFor: () => null,
     along: () => null,
     invalidateScope: () => {},
     dispose: () => {},
   } as unknown as FleetView;
-  return { fleet, view, pushes };
+  return { fleet, view, pushes, host };
 }
 
 describe('NativeFleetCoordinator', () => {
@@ -120,5 +125,69 @@ describe('NativeFleetCoordinator', () => {
     expect(pinned).toEqual(['tpe:Q', 'tpe:Q']);
     fleet.setRide(null);
     expect(pinned).toEqual(['tpe:Q', 'tpe:Q', null]);
+  });
+
+  it("sends each track's GPS reports only to a renderer that draws them (GL's vehicleDetail)", () => {
+    const plain = setup();
+    plain.fleet.attach(plain.view, r => r);
+    expect(plain.pushes[0]![0]).not.toHaveProperty('reports');
+    vi.useRealTimers();
+    const gl = setup({ detail: true });
+    gl.fleet.attach(gl.view, r => r);
+    expect(gl.pushes[0]![0]!.reports).toEqual([{ coordinate: [121.49, 25.05], atEpochMs: 1_000_000 - 20_000 }]);
+  });
+
+  it("sends only the open stop's selected side and buses with no side, plus the focused bus (the fleet channel's rule)", () => {
+    const { fleet, view, pushes } = setup();
+    const at = (vehicle: string, locationId: string) => ({ ...bus(vehicle), locationId }) as DrawnBus;
+    Object.assign(view, { frame: () => [at('tpe:H', 'S1'), at('tpe:T', 'S2'), at('tpe:F', '')] });
+    fleet.attach(view, r => r);
+    fleet.setSelected('S1', 0);
+    vi.advanceTimersByTime(1000);
+    expect(pushes.at(-1)!.map(t => t.id)).toEqual(['tpe:H', 'tpe:F']);
+    expect(fleet.displayPosition('tpe:T' as never)).toBeNull();
+    expect(fleet.displayPosition('tpe:H' as never)).toMatchObject({ lon: 121.5 });
+    fleet.focusVehicle('tpe:T' as never);
+    vi.advanceTimersByTime(1000);
+    expect(pushes.at(-1)!.map(t => t.id)).toEqual(['tpe:H', 'tpe:T', 'tpe:F']);
+  });
+
+  it('answers displayPosition from a fresh sample, and not while the map is covered', () => {
+    const { fleet, view } = setup();
+    let lon = 121.5;
+    Object.assign(view, { frame: () => [{ ...bus('tpe:A'), displayLon: lon }] });
+    fleet.attach(view, r => r);
+    lon = 121.6;
+    expect(fleet.displayPosition('tpe:A' as never)).toMatchObject({ lon: 121.5 });
+    vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 2500);
+    expect(fleet.displayPosition('tpe:A' as never)).toMatchObject({ lon: 121.6 });
+    fleet.setObscured(true);
+    expect(fleet.displayPosition('tpe:A' as never)).toBeNull();
+  });
+
+  it("runs a ride's first step on the next turn, and none for a ride ended in the same one", () => {
+    const { fleet, view } = setup();
+    const steps = vi.fn();
+    fleet.onRideFrame = steps;
+    Object.assign(view, { pin: () => {} });
+    fleet.attach(view, r => r);
+    fleet.setRide('tpe:A' as never);
+    expect(steps).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(0);
+    expect(steps).toHaveBeenCalledTimes(1);
+    fleet.setRide(null);
+    fleet.setRide('tpe:A' as never);
+    fleet.setRide(null);
+    vi.advanceTimersByTime(1000);
+    expect(steps).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks the host to draw now on a kick', () => {
+    const { fleet, view, host } = setup();
+    const kicked = vi.fn();
+    host.fleetKicked = kicked;
+    fleet.attach(view, r => r);
+    fleet.kick();
+    expect(kicked).toHaveBeenCalledOnce();
   });
 });

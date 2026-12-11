@@ -4,7 +4,8 @@
 // - Every arrival with a usable ETA (進站中 / N 分) is a normal card, however far out it is; there is no
 //   30-minute cut and no collapsed "30分以上" summary.
 // - Arrivals without a usable ETA keep their per-route source status verbatim (未發車 / 交管不停靠 /
-//   末班已過 / 今日未營運 / 無資料, or 資料過舊 / 時間未知 when the feed clock is stale/unreadable).
+//   末班已過 / 今日未營運 / 無資料, or 資料過舊 / 時間未知 when the feed clock is stale/unreadable). A -4 at a stop
+//   whose route runs today reads 本站今日無班次 (core/status notInServiceText).
 // - Empty states say only what the evidence supports: no rows → "no data for this location"; never a
 //   claim like "no buses within 30 minutes".
 import type { Arrival, ArrivalsResult, City, Id, StaticIndex } from './types';
@@ -12,10 +13,10 @@ import { etaLabel, freshness, type EtaLabel } from './status';
 import { type Lang, tr, DEFAULT_LANG } from './i18n';
 import { activeDeparture, type DepartedEntry, type DepartureLog } from './departures';
 import { failedFetchAgeText } from './refresh';
-import { feedClocksOf } from './eta-clock';
+import { feedClocksOf, judgeFeedClock } from './eta-clock';
 import { isCityRow } from './intercity';
 import type { DeviceClockEstimate } from './device-clock';
-import { deviceClockAheadText } from './source';
+import { aheadClockAdvice } from './source';
 import { repeatVisitHints, visitKey, visitHintText } from './repeat-visits';
 
 export interface PresentRow {
@@ -184,8 +185,10 @@ export function presentLocation(input: {
     const total = rows.length ? rows.length : 1;
     const fresh = clocks.map(c => freshness(c, input.now, input.deviceClock));
     const stale = fresh.filter(f => f === 'stale').length;
-    // 'unknown' has two causes that need different advice: the source gave no clock at all, or its clock is ahead of the device.
+    // 'unknown' has three causes that need different advice: the source gave no clock at all, its clock is ahead of the device, or (with
+    // a trusted-time estimate) the data is stale only by a fast device clock.
     const noClock = clocks.filter(missing).length;
+    const aheadClocks = clocks.filter(c => judgeFeedClock(c, input.now) === 'ahead');
     const ahead = fresh.filter((f, i) => f === 'unknown' && !missing(clocks[i]!)).length;
     if (stale)
       notices.push({
@@ -203,29 +206,20 @@ export function presentLocation(input: {
             ? tr(lang, '部分資料來源未提供更新時間，無法顯示其到站時間', 'Some sources gave no update time; those arrival times are hidden')
             : tr(lang, '來源未提供更新時間，暫不顯示到站時間', 'The source gave no update time; arrival times are hidden'),
       });
-    const fast = deviceClockAheadText(input.deviceClock, lang);
+    // One advice for both causes, the same for both cities (#264): a device clock measured fast (the data stale only by it) or slow, else
+    // the ahead clocks' cause when trusted time can tell.
+    const why = aheadClockAdvice(aheadClocks, input.now, input.deviceClock, lang);
     if (ahead)
       notices.push({
         kind: 'unknown',
-        text: fast
-          ? ahead < total
+        text:
+          ahead < total
             ? tr(
                 lang,
-                `部分資料時間無法確認，無法顯示其到站時間（${fast}）`,
-                `Can't verify some data times; those arrival times are hidden (${fast})`,
+                `部分資料時間無法確認，無法顯示其到站時間（${why}）`,
+                `Can't verify some data times; those arrival times are hidden (${why})`,
               )
-            : tr(lang, `無法確認資料時間，暫不顯示到站時間（${fast}）`, `Can't verify the data time; arrival times are hidden (${fast})`)
-          : ahead < total
-            ? tr(
-                lang,
-                '部分資料時間無法確認，無法顯示其到站時間（請檢查裝置時間）',
-                "Can't verify some data times; those arrival times are hidden (check the device clock)",
-              )
-            : tr(
-                lang,
-                '無法確認資料時間，暫不顯示到站時間（請檢查裝置時間）',
-                "Can't verify the data time; arrival times are hidden (check the device clock)",
-              ),
+            : tr(lang, `無法確認資料時間，暫不顯示到站時間（${why}）`, `Can't verify the data time; arrival times are hidden (${why})`),
       });
     if (input.unchanged)
       notices.push({

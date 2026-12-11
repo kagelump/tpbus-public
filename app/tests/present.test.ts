@@ -106,11 +106,39 @@ describe('presentation model (issue #8)', () => {
     expect(p.statuses.map(x => x.label.text)).toEqual(['時間未知']);
     expect(p.notices).toEqual([{ kind: 'unknown', text: '無法確認資料時間，暫不顯示到站時間（請檢查裝置時間）' }]);
   });
+  it('a source clock ahead of the device: trusted time names the cause, without making the data fresher (#264)', () => {
+    const r = res([a({ etaSeconds: 60 })]),
+      now = t0 - 5 * 60_000; // the source clock reads 5 min ahead of the device
+    const at = (deviceClock: { offsetMs: number; errorMs: number; at: number } | null) =>
+      presentLocation({ result: r, locationId: 'L1', now, lastError: null, deviceClock });
+    // The device clock is right: the feed's stamp is wrong, so no device-clock advice.
+    const source = at({ offsetMs: 0, errorMs: 300, at: now });
+    expect(source.statuses.map(x => x.label.text)).toEqual(['時間未知']);
+    expect(source.notices).toEqual([
+      { kind: 'unknown', text: '無法確認資料時間，暫不顯示到站時間（來源資料時間超前實際時間，非裝置問題）' },
+    ]);
+    // The device clock is 5 min slow: say how slow.
+    const slow = at({ offsetMs: -5 * 60_000, errorMs: 300, at: now });
+    expect(slow.statuses.map(x => x.label.text)).toEqual(['時間未知']);
+    expect(slow.notices).toEqual([
+      { kind: 'unknown', text: '無法確認資料時間，暫不顯示到站時間（裝置時間慢了約 5 分鐘，請檢查裝置時間）' },
+    ]);
+    // Slow and the stamp ahead of trusted time too: the slow clock is still named, never "not your device".
+    expect(at({ offsetMs: -60_000 - 1_000, errorMs: 300, at: now }).notices).toEqual([
+      { kind: 'unknown', text: '無法確認資料時間，暫不顯示到站時間（裝置時間慢了約 1 分鐘，請檢查裝置時間）' },
+    ]);
+    // The device clock is measured fast: that is the advice, never "not your device".
+    expect(at({ offsetMs: 10 * 60_000, errorMs: 300, at: now }).notices).toEqual([
+      { kind: 'unknown', text: '無法確認資料時間，暫不顯示到站時間（裝置時間快了約 10 分鐘，請檢查裝置時間）' },
+    ]);
+    // No estimate: the device-clock advice, as before.
+    expect(at(null).notices).toEqual([{ kind: 'unknown', text: '無法確認資料時間，暫不顯示到站時間（請檢查裝置時間）' }]);
+  });
   it('device clock measured ahead (#263): fresh data reads unverifiable with the clock named, not 資料過舊', () => {
     const deviceClock = { offsetMs: 600_000, errorMs: 500, at: t0 };
     const p = presentLocation({ result: res([a({ etaSeconds: 600 })]), locationId: 'L1', now: t0 + 630_000, deviceClock });
     expect(p.timed).toEqual([]);
-    expect(p.statuses.map(x => x.label.text)).toEqual(['時間未知']);
+    expect(p.statuses.map(x => x.label.text)).toEqual(['請檢查裝置時間']);
     expect(p.notices).toEqual([{ kind: 'unknown', text: '無法確認資料時間，暫不顯示到站時間（裝置時間快了約 10 分鐘，請檢查裝置時間）' }]);
     // Without the measurement the same data reads stale, as before.
     expect(run(res([a({ etaSeconds: 600 })]), t0 + 630_000).notices).toEqual([{ kind: 'stale', text: '資料已過舊，暫不顯示到站時間' }]);
@@ -126,7 +154,7 @@ describe('presentation model (issue #8)', () => {
     });
     expect(p.statuses.map(x => [x.arrival.routeName, x.label.text])).toEqual([
       ['12', 'Data too old'],
-      ['299', 'Time unknown'],
+      ['299', 'Check device clock'],
     ]);
     expect(p.notices).toEqual([
       { kind: 'stale', text: 'Some data is too old; its arrival times are hidden' },

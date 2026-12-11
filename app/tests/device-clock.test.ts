@@ -4,6 +4,7 @@ import {
   CLOCK_SAMPLE_MAX_AGE_MS,
   CLOCK_SAMPLE_MAX_RTT_MS,
   deviceClockAhead,
+  deviceClockBehind,
   estimateDeviceClock,
   sampleFromResponse,
   type DeviceClockEstimate,
@@ -107,12 +108,31 @@ describe('device clock ahead: unverifiable, not too old (#263)', () => {
     const c = est(10 * MIN);
     expect(freshness(fresh, ahead10, c)).toBe('unknown');
     const label = etaLabel(eta, fresh, ahead10, 'zh-Hant', c);
-    expect(label).toMatchObject({ kind: 'stale', text: '時間未知' });
+    expect(label).toMatchObject({ kind: 'stale', text: '請檢查裝置時間' });
+    expect(etaLabel(eta, fresh, ahead10, 'en', c).text).toBe('Check device clock');
     expect(ageLabel(fresh, ahead10, 'zh-Hant', c)).toEqual({ text: '', stale: false });
     expect(sourceTimeText(fresh, ahead10, 'zh-Hant', c)).toBe('資料時間 09:59:40（無法確認：裝置時間快了約 10 分鐘，請檢查裝置時間）');
     expect(sourceTimeText(fresh, ahead10, 'en', c)).toBe(
       'Source time 09:59:40 (unverified: the device clock is about 10 min fast; check the device clock)',
     );
+  });
+  it('a feed clock ahead of the device still reads 時間未知, not a fast-clock hint', () => {
+    expect(etaLabel(eta, T + 5 * MIN, T, 'zh-Hant', est(10 * MIN)).text).toBe('時間未知');
+  });
+  it('a feed clock ahead of the device: the source text names the cause when trusted time can tell (#264)', () => {
+    const slow5 = T - 5 * MIN; // the device clock reads 5 min slow
+    expect(deviceClockBehind(est(-5 * MIN))).toBe(true);
+    expect(deviceClockBehind(est(-CLOCK_AHEAD_MS + 100))).toBe(false);
+    expect(deviceClockBehind(est(5 * MIN))).toBe(false);
+    expect(sourceTimeText(fresh, slow5, 'zh-Hant', est(-5 * MIN))).toBe(
+      '資料時間 09:59:40（無法確認：裝置時間慢了約 5 分鐘，請檢查裝置時間）',
+    );
+    expect(sourceTimeText(fresh, slow5, 'en', est(-5 * MIN))).toBe(
+      'Source time 09:59:40 (unverified: the device clock is about 5 min slow; check the device clock)',
+    );
+    // The device is right and the feed is 5 min in the future: the source is to blame.
+    expect(sourceTimeText(T + 5 * MIN, T, 'zh-Hant', est(0))).toBe('資料時間 10:05:00（無法確認：來源資料時間超前實際時間，非裝置問題）');
+    expect(sourceTimeText(T + 5 * MIN, T, 'zh-Hant', null)).toBe('資料時間 10:05:00（無法確認：請檢查裝置時間）');
   });
   it('data stale even by trusted time stays stale: a stuck feed is not blamed on the clock', () => {
     const c = est(10 * MIN);

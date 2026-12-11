@@ -16,6 +16,11 @@ describe('a style without bundled icons and fonts', () => {
     if (__BUNDLED_GLYPHS__) expect(src).toMatch(/\/map\/fonts\/Noto%20Sans%20Regular\/0-255\.pbf$/);
     else expect(src).toBe('https://tiles.openfreemap.org/fonts/Noto%20Sans%20Regular/0-255.pbf');
   });
+  it("asks the map host's glyphs for a range not bundled", () => {
+    expect(
+      glyphSource('tpbus-glyphs://Noto%20Sans%20Regular/0-255', { remote: true, glyphs: 'https://b/fonts/{fontstack}/{range}.pbf' }),
+    ).toBe('https://b/fonts/Noto%20Sans%20Regular/0-255.pbf');
+  });
   it('can answer a bundled font range from OpenFreeMap instead', () => {
     expect(glyphSource('tpbus-glyphs://Noto%20Sans%20Regular/0-255', { remote: true })).toBe(
       'https://tiles.openfreemap.org/fonts/Noto%20Sans%20Regular/0-255.pbf',

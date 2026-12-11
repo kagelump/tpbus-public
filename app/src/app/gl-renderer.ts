@@ -3,9 +3,9 @@
 // carries none of the GL backend: iOS on its native map never loads it, and the web and Android load it alongside MapLibre.
 import type { Camera } from '../core/scene';
 import type { Place } from '../core/types';
-import type { VehicleKey } from '../core/prediction/types';
 import type { ViewThemes } from '../core/theme';
 import { installRenderProbe, tlog } from '../perf';
+import { realNow } from '../perf-clock';
 import type { TileLoadStats } from '../data/tile-cache';
 import type { RendererMapHost } from '../renderer-host/renderer-map-host';
 import { GlJsRenderer } from '../renderers/gl-js-renderer';
@@ -92,14 +92,10 @@ export async function makeGlRenderer(
   const feed = new GlSceneFeed(scene, driver);
   ctx.built({ scene, feed });
   const buses = scene.buses;
-  // the ride's framing watches on the followed bus, where the bus layer draws it (the fleet is not the contract's tracks on GL)
-  driver.vehicleAt = id => {
-    const p = buses.displayPosition(id as VehicleKey);
-    return p ? [p.lon, p.lat] : null;
-  };
-  buses.onFrameDrawn = () => driver.fleetFrame(); // and their band crossings while the camera rests (the buses move on their canvas)
-  scene.buses.onSolidChange = () => host.syncProfile(); // the profile's detail follows the 3D buses setting
-  return new GlJsRenderer(driver);
+  buses.now = realNow; // the device clock the fleet coordinator's tracks are on
+  // the framing watches' band crossings while the camera rests: the buses move on their canvas, not in a map frame
+  buses.onFrameDrawn = () => driver.fleetFrame();
+  return new GlJsRenderer(driver, { now: realNow });
 }
 
 /** Perf builds: the base tiles' launch timings until the base map shows (or 30 s), and MapLibre's frame cost (perf.ts). */

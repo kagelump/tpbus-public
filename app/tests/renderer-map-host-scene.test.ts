@@ -11,6 +11,7 @@ import { GlJsRenderer } from '../src/renderers/gl-js-renderer';
 import { toAxes } from '../src/renderer-host/camera-driver';
 import { createMockGlDriver } from './support/mock-gl-driver';
 import { HANDLE_PX } from '../src/core/scene';
+import { routeLoopInput } from './fixtures/route-loop-input';
 
 const start = { center: [121.55, 25.03] as [number, number], zoom: 15, pitch: 0, bearing: 0 };
 
@@ -109,6 +110,81 @@ describe.each(HOST_KINDS)('RendererMapHost (%s)', kind => {
       spy.mockClear();
       host.updateScene({ laneFocus: { loc: card, ci: 3 } });
       expect(spy).not.toHaveBeenCalled();
+      await host.dispose();
+    });
+  });
+
+  describe('the route and the context epoch (#136, #621)', () => {
+    it('advances the epoch only when what a tap or a camera command means changed, not on a redraw of the same route', async () => {
+      const host = makeHost();
+      await host.init('map', [], start);
+      const presenter = (host as unknown as { presenter: { currentScene: { contextEpoch: number } } }).presenter;
+      const epoch = () => presenter.currentScene.contextEpoch;
+      const e0 = epoch();
+      // "No route" written again over no route (the map frame does it on every show): the same context.
+      host.setRoute(null);
+      host.setRoute(null);
+      expect(epoch()).toBe(e0);
+      // A route drawn: a new context.
+      const route = (selected?: number) => ({ ...routeLoopInput({ selected }), roadPatternKey: '22:0' });
+      host.setRoute(route());
+      const e1 = epoch();
+      expect(e1).toBe(e0 + 1);
+      // The same route redrawn, as a new object and with a branch hint: the same context, so a running route fit is not cut short on a
+      // native renderer.
+      host.setRoute(route());
+      host.setRoute({ ...route(), sequenceMayMixBranches: true });
+      expect(epoch()).toBe(e1);
+      // Another direction of the route: a new context.
+      host.setRoute({ ...route(), direction: 1, roadPatternKey: '22:1' });
+      expect(epoch()).toBe(e1 + 1);
+      host.setRoute(route());
+      const e1b = epoch();
+      // A stop selected: the selection is part of the interaction context, as the contract lists it.
+      host.setRoute(route(1));
+      const e2 = epoch();
+      expect(e2).toBe(e1b + 1);
+      // The route closed: a new context; closed again: none.
+      host.setRoute(null);
+      expect(epoch()).toBe(e2 + 1);
+      host.setRoute(null);
+      expect(epoch()).toBe(e2 + 1);
+      await host.dispose();
+    });
+    it('advances the epoch when a stop opens, opens another place or closes, not on a side switch or the same place again', async () => {
+      const host = makeHost();
+      await host.init('map', [], start);
+      const presenter = (host as unknown as { presenter: { currentScene: { contextEpoch: number } } }).presenter;
+      const epoch = () => presenter.currentScene.contextEpoch;
+      const a1 = loc('a1', 121.5),
+        a2 = loc('a2', 121.501),
+        b1 = loc('b1', 121.51);
+      const e0 = epoch();
+      // A stop opens, as the stop screen writes it: its sides and "no route".
+      host.updateScene({ sides: { locs: [a1, a2], selectedId: 'a1', labels: [] }, route: null });
+      expect(epoch()).toBe(e0 + 1);
+      // A side switch inside the place, and the same place written again: the same context.
+      host.updateScene({ sides: { locs: [a1, a2], selectedId: 'a2', labels: [] }, route: null });
+      host.updateScene({ sides: { locs: [a1, a2], selectedId: 'a2', labels: [] } });
+      expect(epoch()).toBe(e0 + 1);
+      // Another place, then closed to the map: each a new context; the map shown again: none.
+      host.updateScene({ sides: { locs: [b1], selectedId: 'b1', labels: [] }, route: null });
+      expect(epoch()).toBe(e0 + 2);
+      host.updateScene({ sides: { locs: [], selectedId: null, labels: [] }, route: null });
+      expect(epoch()).toBe(e0 + 3);
+      host.updateScene({ sides: { locs: [], selectedId: null, labels: [] }, route: null });
+      expect(epoch()).toBe(e0 + 3);
+      await host.dispose();
+    });
+    it('remembers a route written before init as unseen: its first write to the renderer still advances', async () => {
+      const host = makeHost();
+      const route = { ...routeLoopInput(), roadPatternKey: '22:0' };
+      host.setRoute(route);
+      await host.init('map', [], start);
+      const presenter = (host as unknown as { presenter: { currentScene: { contextEpoch: number } } }).presenter;
+      const e0 = presenter.currentScene.contextEpoch;
+      host.setRoute(route);
+      expect(presenter.currentScene.contextEpoch).toBe(e0 + 1);
       await host.dispose();
     });
   });
@@ -227,12 +303,15 @@ describe('RendererMapHost options (step 3.6c)', () => {
     host.setPlaces(places, weight);
     host.setPlaces(places, weight);
     expect(stopCatalog).toHaveBeenCalledTimes(4);
+    const side = vi.spyOn(host.buses, 'setSelected'); // the fleet channel's side rule follows the open place's selected side
     host.setLocations(a.locations, 'a1');
+    expect(side).toHaveBeenLastCalledWith('a1', 0);
     await new Promise(r => setTimeout(r, 0));
     const sent = () =>
       (mock.draws.filter(([part]) => part === 'context').at(-1)![1] as { stops: { locationId: string }[] }).stops.map(s => s.locationId);
     expect(sent()).toEqual(['a1', 'a2']);
     host.setLocations([], null);
+    expect(side).toHaveBeenLastCalledWith(null, 0);
     await new Promise(r => setTimeout(r, 0));
     expect(sent()).toEqual([]);
     await host.dispose();
@@ -260,13 +339,13 @@ describe('RendererMapHost options (step 3.6c)', () => {
 
   it("on gl, drives the GL backend's own layers (`overlays`): built once, the sheet's hold and the profile's detail", async () => {
     const mock = createMockGlDriver(toAxes(start));
-    // GL's bus layer has no `hold`: it draws every frame from the FleetView.
-    const buses = { cameraSettled: vi.fn(), solidEnabled: false },
+    // GL's bus canvas draws the tracks the fleet coordinator pushes: the host's `buses` is that coordinator, on gl as on native.
+    const busCanvas = {},
       signals = {},
       labels = { schedule: vi.fn() },
       stops = { setContext: vi.fn(), schedule: vi.fn() };
     const setMarchPaused = vi.fn(),
-      overlays = vi.fn(() => ({ buses, signals, labels, stops, routePillLids: () => ['L1'], setMarchPaused }));
+      overlays = vi.fn(() => ({ busCanvas, signals, labels, stops, setMarchPaused }));
     const host = new RendererMapHost({
       kind: 'gl',
       makeRenderer: () => new GlJsRenderer(mock.driver),
@@ -275,7 +354,8 @@ describe('RendererMapHost options (step 3.6c)', () => {
       stopCatalog: () => {},
     });
     await host.init('box', [], start);
-    expect(host.buses).toBe(buses);
+    expect(host.busCanvas).toBe(busCanvas);
+    expect(host.buses).toBeTruthy();
     expect(host.signals).toBe(signals);
     expect(host.labels).toBe(labels);
     expect(overlays).toHaveBeenCalledOnce();
@@ -286,7 +366,6 @@ describe('RendererMapHost options (step 3.6c)', () => {
     host.setMarchPaused(true); // the sheet moving holds the chevron march
     host.setMarchPaused(false);
     expect(setMarchPaused.mock.calls).toEqual([[true], [false]]);
-    expect([...host.routePillLids()]).toEqual(['L1']); // the follow view's approach marks leave the pills' stops out
     expect(host.mapReady()).toBe(false); // no MapLibre map in this test
     expect(() => host.onMapEvent('moveend', () => {})).toThrow(/mapReady/);
     host.stops.setContext({ search: ['a'] }); // the search and nearby marks reach GL's stop layer
@@ -294,10 +373,10 @@ describe('RendererMapHost options (step 3.6c)', () => {
     expect(stops.setContext).toHaveBeenCalledWith({ search: ['a'] });
     expect(stops.schedule).toHaveBeenCalledWith(150);
     const profiles = () => mock.draws.filter(([part]) => part === 'profile').map(([, p]) => (p as { detail: string }).detail);
-    host.syncProfile();
+    host.buses.setSolid(false); // the 3D-bus setting (bootstrap sets it from the settings)
     await new Promise(r => setTimeout(r, 0));
-    buses.solidEnabled = true;
-    host.syncProfile();
+    host.buses.setSolid(true);
+
     await new Promise(r => setTimeout(r, 0));
     expect(profiles().at(-1)).toBe('adaptive');
     expect(profiles()).toContain('simplified');

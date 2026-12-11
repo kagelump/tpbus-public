@@ -52,6 +52,15 @@ describe('compileNativeBaseStyle', () => {
     expect(raw.metadata).toEqual({ kept: 1 }); // the page's copy is left alone
   });
 
+  it('points the base tiles and glyphs at the map host this device draws from (data/tile-hosts.ts)', () => {
+    const host = { id: 'backup', index: 'https://b/planet', glyphs: 'https://b/fonts/{fontstack}/{range}.pbf' };
+    const style = { version: 8, sources: { openmaptiles: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' } }, layers: [] };
+    const compiled = JSON.parse(compileNativeBaseStyle(style, 'sage', 'sage', undefined, host));
+    expect(compiled.sources.openmaptiles).toEqual({ type: 'vector', url: 'https://b/planet' });
+    expect(compiled.glyphs).toBe(host.glyphs);
+    expect(JSON.parse(compileNativeBaseStyle(style, 'sage')).sources.openmaptiles.url).toBe('https://tiles.openfreemap.org/planet');
+  });
+
   it('names none for a theme it does not know', () => {
     expect(JSON.parse(compileNativeBaseStyle({ version: 8, sources: {}, layers: [] }, 'nope')).metadata).toBeUndefined();
   });
