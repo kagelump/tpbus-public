@@ -7,6 +7,7 @@
 
 import { buildAddressBook, type AddressBook, type SourceFile } from './address-book';
 import type { Gazetteer } from './gazetteer';
+import type { KeyColumn } from './key-column';
 import { buildPlaceIndex, type PlaceIndex } from './place-search';
 import { parsePois, type PoiTable } from './pois';
 import type { RegionIndex } from './region';
@@ -69,8 +70,9 @@ export interface WirePlaces {
   };
   pois: Omit<PoiTable, 'name' | 'nameEn' | 'address' | 'aliases' | 'aliasesEn'> &
     Record<'name' | 'nameEn' | 'address' | 'aliases' | 'aliasesEn', WireColumn>;
-  poiKeys: WireColumn;
-  streetKeys: WireColumn;
+  /** Key columns without their raw column, which is the POI or street column of the same name. */
+  poiKeys: Record<keyof PlaceIndex['poiKeys'], WireKeys>;
+  streetKeys: WireKeys;
   areaKeys: PlaceIndex['areaKeys'];
   region: {
     regions: string[];
@@ -87,6 +89,18 @@ function packColumn(c: TextColumn, transfer: ArrayBuffer[]): WireColumn {
   transfer.push(u16.buffer, c.start.buffer as ArrayBuffer);
   return { u16, start: c.start };
 }
+
+interface WireKeys {
+  rows: Uint32Array;
+  keys: WireColumn;
+}
+
+function packKeys(k: KeyColumn, transfer: ArrayBuffer[]): WireKeys {
+  transfer.push(k.rows.buffer as ArrayBuffer);
+  return { rows: k.rows, keys: packColumn(k.keys, transfer) };
+}
+
+const unpackKeys = (w: WireKeys, raw: TextColumn): KeyColumn => ({ raw, rows: w.rows, keys: unpackColumn(w.keys) });
 
 const utf16 = new TextDecoder('utf-16le');
 const unpackColumn = (w: WireColumn): TextColumn => ({ text: utf16.decode(w.u16), start: w.start });
@@ -137,8 +151,13 @@ export function packPlaces(p: Places): { wire: WirePlaces; transfer: ArrayBuffer
       lon: own(pois.lon),
       categories: pois.categories,
     },
-    poiKeys: packColumn(p.index.poiKeys, t),
-    streetKeys: packColumn(p.index.streetKeys, t),
+    poiKeys: {
+      name: packKeys(p.index.poiKeys.name, t),
+      nameEn: packKeys(p.index.poiKeys.nameEn, t),
+      aliases: packKeys(p.index.poiKeys.aliases, t),
+      aliasesEn: packKeys(p.index.poiKeys.aliasesEn, t),
+    },
+    streetKeys: packKeys(p.index.streetKeys, t),
     areaKeys: p.index.areaKeys,
     region: {
       regions: p.region.regions,
@@ -186,7 +205,18 @@ export function unpackPlaces(w: WirePlaces): Places {
   };
   const gazetteer: Gazetteer = { ...w.gazetteer, byId: new Map(w.gazetteer.areas.map(a => [a.id, a])) };
   return {
-    index: { pois, addresses, poiKeys: unpackColumn(w.poiKeys), streetKeys: unpackColumn(w.streetKeys), areaKeys: w.areaKeys },
+    index: {
+      pois,
+      addresses,
+      poiKeys: {
+        name: unpackKeys(w.poiKeys.name, pois.name),
+        nameEn: unpackKeys(w.poiKeys.nameEn, pois.nameEn),
+        aliases: unpackKeys(w.poiKeys.aliases, pois.aliases),
+        aliasesEn: unpackKeys(w.poiKeys.aliasesEn, pois.aliasesEn),
+      },
+      streetKeys: unpackKeys(w.streetKeys, addresses.streets.names),
+      areaKeys: w.areaKeys,
+    },
     region,
     gazetteer,
   };

@@ -24,11 +24,44 @@ export function rowAt(c: TextColumn, offset: number): number {
 }
 
 export function joinColumn(values: readonly string[]): TextColumn {
-  const start = new Uint32Array(values.length + 1);
-  for (let i = 0; i < values.length; i++) {
-    const v = values[i]!;
+  const b = new ColumnBuilder();
+  for (const v of values) b.push(v);
+  return b.finish();
+}
+
+/**
+ * Builds a TextColumn one value at a time without holding a string per row: values are joined into chunks as they come, so building
+ * a column of hundreds of thousands of rows needs little more than the column itself.
+ */
+export class ColumnBuilder {
+  private parts: string[] = [];
+  private chunks: string[] = [];
+  private start = new Uint32Array(1024);
+  private rows = 0;
+  private length = 0;
+
+  push(v: string): void {
     if (v.includes('\n')) throw new Error('places: a value holds a newline');
-    start[i + 1] = start[i]! + v.length + 1;
+    this.parts.push(v);
+    this.length += v.length + 1;
+    if (++this.rows + 1 > this.start.length) {
+      const grown = new Uint32Array(this.start.length * 2);
+      grown.set(this.start);
+      this.start = grown;
+    }
+    this.start[this.rows] = this.length;
+    if (this.parts.length >= 4096) this.flush();
   }
-  return { text: values.length ? values.join('\n') + '\n' : '', start };
+
+  private flush(): void {
+    if (this.parts.length) this.chunks.push(this.parts.join('\n') + '\n');
+    this.parts = [];
+  }
+
+  finish(): TextColumn {
+    this.flush();
+    const text = this.chunks.join('');
+    this.chunks = [];
+    return { text, start: this.start.slice(0, this.rows + 1) };
+  }
 }

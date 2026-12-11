@@ -8,7 +8,7 @@
 // Each text field is one joined string with offsets (TextColumn), not a string per POI, which takes far less memory for all of
 // Taiwan's 238k POIs, and a column can be searched with one indexOf.
 
-import { joinColumn, textAt, type TextColumn } from './text-column';
+import { ColumnBuilder, textAt, type TextColumn } from './text-column';
 
 export interface PoiTable {
   count: number;
@@ -35,51 +35,71 @@ export const poiId = (t: PoiTable, i: number): string => String.fromCharCode(t.i
 
 export function parsePois(poisTsv: string, catsTsv: string): PoiTable {
   const categories = catsTsv.split('\n').filter(l => l !== '');
-  const cols: [string[], string[], string[], string[], string[]] = [[], [], [], [], []];
-  const idType: number[] = [];
-  const idNum: number[] = [];
-  const category: number[] = [];
-  const lat: number[] = [];
-  const lon: number[] = [];
+  // rows are at most the line count, so the numeric columns can be typed arrays from the start
+  let lines = 0;
+  for (let at = poisTsv.indexOf('\n'); at >= 0; at = poisTsv.indexOf('\n', at + 1)) lines++;
+  if (poisTsv && !poisTsv.endsWith('\n')) lines++;
+  const idType = new Uint8Array(lines);
+  const idNum = new Float64Array(lines);
+  const category = new Uint16Array(lines);
+  const lat = new Int32Array(lines);
+  const lon = new Int32Array(lines);
+  const name = new ColumnBuilder();
+  const nameEn = new ColumnBuilder();
+  const address = new ColumnBuilder();
+  const aliases = new ColumnBuilder();
+  const aliasesEn = new ColumnBuilder();
+  const f = new Array<string>(9);
+  let i = 0;
   let at = 0;
   while (at < poisTsv.length) {
     let end = poisTsv.indexOf('\n', at);
     if (end < 0) end = poisTsv.length;
-    const line = poisTsv.slice(at, end);
+    if (end === at) {
+      at++;
+      continue;
+    }
+    // the fields of one line, without splitting it into an array per line
+    let n = 0;
+    for (let from = at; ; n++) {
+      let tab = poisTsv.indexOf('\t', from);
+      if (tab < 0 || tab > end) tab = end;
+      if (n < 9) f[n] = poisTsv.slice(from, tab);
+      if (tab === end) break;
+      from = tab + 1;
+    }
+    if (++n !== 9) throw new Error(`pois: line ${i} has ${n} fields, want 9`);
     at = end + 1;
-    if (!line) continue;
-    const i = idType.length;
-    const f = line.split('\t');
-    if (f.length !== 9) throw new Error(`pois: line ${i} has ${f.length} fields, want 9`);
     const cat = Number(f[3]);
     if (!(cat >= 0 && cat < categories.length)) throw new Error(`pois: line ${i} has category ${f[3]}`);
     const id = f[0]!;
     const num = Number(id.slice(1));
     if (!/^[nwa]$/.test(id[0] ?? '') || !Number.isSafeInteger(num) || String(num) !== id.slice(1))
       throw new Error(`pois: line ${i} has id ${id}`);
-    idType.push(id.charCodeAt(0));
-    idNum.push(num);
-    cols[0].push(f[1]!);
-    cols[1].push(f[2]!);
-    cols[2].push(f[6]!);
-    cols[3].push(f[7]!);
-    cols[4].push(f[8]!);
-    category.push(cat);
-    lat.push(Number(f[4]));
-    lon.push(Number(f[5]));
+    idType[i] = id.charCodeAt(0);
+    idNum[i] = num;
+    name.push(f[1]!);
+    nameEn.push(f[2]!);
+    address.push(f[6]!);
+    aliases.push(f[7]!);
+    aliasesEn.push(f[8]!);
+    category[i] = cat;
+    lat[i] = Number(f[4]);
+    lon[i] = Number(f[5]);
+    i++;
   }
   return {
-    count: idType.length,
-    idType: Uint8Array.from(idType),
-    idNum: Float64Array.from(idNum),
-    name: joinColumn(cols[0]),
-    nameEn: joinColumn(cols[1]),
-    address: joinColumn(cols[2]),
-    aliases: joinColumn(cols[3]),
-    aliasesEn: joinColumn(cols[4]),
-    category: Uint16Array.from(category),
-    lat: Int32Array.from(lat),
-    lon: Int32Array.from(lon),
+    count: i,
+    idType: idType.slice(0, i),
+    idNum: idNum.slice(0, i),
+    name: name.finish(),
+    nameEn: nameEn.finish(),
+    address: address.finish(),
+    aliases: aliases.finish(),
+    aliasesEn: aliasesEn.finish(),
+    category: category.slice(0, i),
+    lat: lat.slice(0, i),
+    lon: lon.slice(0, i),
     categories,
   };
 }

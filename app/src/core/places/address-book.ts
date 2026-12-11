@@ -21,7 +21,7 @@ import {
   type StreetTable,
 } from './addrpack';
 import { readTar } from './tar';
-import { joinColumn, textAt } from './text-column';
+import { ColumnBuilder, textAt } from './text-column';
 
 /** `osm` is ODbL (© OpenStreetMap contributors); `gov` is OGDL-Taiwan-1.0 with each county's own attribution. Show both. */
 export type AddressLayer = 'osm' | 'gov';
@@ -86,7 +86,8 @@ export function streetPoint(pack: AddrPack, street: number): { lat: number; lon:
  */
 export async function buildAddressBook(next: AsyncIterable<SourceFile> | Iterable<SourceFile>, maxPacks = 3): Promise<AddressBook> {
   const sources: AddressSource[] = [];
-  const names: string[] = [];
+  const names = new ColumnBuilder();
+  let count = 0;
   const areaIds = new Map<string, number>();
   const areas: { city: string; district: string }[] = [];
   const area: number[] = [];
@@ -98,7 +99,7 @@ export async function buildAddressBook(next: AsyncIterable<SourceFile> | Iterabl
     const n = streetCount(pack.streets);
     const s = sources.length;
     if (s > 0xffff) throw new Error('addresses: too many sources');
-    sources.push({ layer: file.layer, region: file.region, first: names.length, count: n });
+    sources.push({ layer: file.layer, region: file.region, first: count, count: n });
     for (let i = 0; i < n; i++) {
       const a = pack.streets.areas[pack.streets.area[i]!]!;
       const key = a.city + '\t' + a.district;
@@ -108,6 +109,7 @@ export async function buildAddressBook(next: AsyncIterable<SourceFile> | Iterabl
         areas.push(a);
       }
       names.push(textAt(pack.streets.names, i));
+      count++;
       area.push(id);
       source.push(s);
       const p = streetPoint(pack, i);
@@ -118,7 +120,7 @@ export async function buildAddressBook(next: AsyncIterable<SourceFile> | Iterabl
   if (areas.length > 0xffff) throw new Error('addresses: too many districts');
   return {
     sources,
-    streets: { names: joinColumn(names), area: Uint16Array.from(area), areas },
+    streets: { names: names.finish(), area: Uint16Array.from(area), areas },
     streetSource: Uint16Array.from(source),
     streetLat: Int32Array.from(lat),
     streetLon: Int32Array.from(lon),

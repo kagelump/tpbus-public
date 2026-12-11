@@ -2,24 +2,20 @@
 // numbers on a street. Pure and synchronous; the caller owns debounce, region intent (#700) and how hits mix with bus results (#368).
 //
 // Text is folded with core/search's `norm` (NFKC, 臺 → 台, no spaces or punctuation, lower case) after dropping accents, so 臺大
-// finds 台大, "Taipei Main" finds "Taipei main station" and "guoli taiwan" finds the pinyin alias "Guólì Táiwān". Each searchable name is one line of a key column; a query is a few indexOf scans over it
-// (see TextColumn), so there is no per-name index to hold in memory.
+// finds 台大, "Taipei Main" finds "Taipei main station" and "guoli taiwan" finds the pinyin alias "Guólì Táiwān". Names are searched in place, with indexOf over their columns: a name that is its own
+// folded key needs no copy, and only the rest have a folded copy (see KeyColumn), so there is no per-name index to hold in memory.
 //
 // House numbers come from the AddressBook, which holds only the counties in use: an address query whose county is not loaded answers
 // with the street's point (precision `street`, `pending`), and addressSources says which sources to load before asking again.
 
 import { norm } from '../search';
-import { canonicalNumber, numberText, streetAt, streetCount } from './addrpack';
+import { canonicalNumber, numberText, streetAt } from './addrpack';
 import { locate, type AddressBook, type AddressLayer } from './address-book';
 import { aliasesOf, poiId, type PoiTable } from './pois';
-import { joinColumn, rowAt, textAt, type TextColumn } from './text-column';
+import { buildKeyColumn, exactRows, Match, scanKeys, type KeyColumn, type KeyMatch } from './key-column';
+import { textAt } from './text-column';
 
-/** How well a name matched, best first. */
-export const enum Match {
-  Exact = 0,
-  Prefix = 1,
-  Substring = 2,
-}
+export { Match };
 
 export interface PoiHit {
   kind: 'poi';
@@ -78,10 +74,10 @@ export type PlaceHit = PoiHit | StreetHit | AddressHit;
 export interface PlaceIndex {
   pois: PoiTable;
   addresses: AddressBook;
-  /** Per POI, its folded name then aliases, joined with '\t' (one line per POI). */
-  poiKeys: TextColumn;
-  /** Per street, its folded name. */
-  streetKeys: TextColumn;
+  /** Keys of the POI columns name, nameEn, aliases and aliasesEn (the alias lists stay ';'-joined). */
+  poiKeys: { name: KeyColumn; nameEn: KeyColumn; aliases: KeyColumn; aliasesEn: KeyColumn };
+  /** Keys of the street names. */
+  streetKeys: KeyColumn;
   /** Per area of `addresses.streets.areas`, its folded city and district. */
   areaKeys: { city: string; district: string }[];
 }
@@ -91,20 +87,16 @@ export const fold = (s: string): string => norm(s.normalize('NFD').replace(/\p{M
 
 /** Builds the search keys. Run once per loaded bundle. */
 export function buildPlaceIndex(pois: PoiTable, addresses: AddressBook): PlaceIndex {
-  const pk = new Array<string>(pois.count);
-  for (let i = 0; i < pois.count; i++) {
-    const names = [textAt(pois.name, i), textAt(pois.nameEn, i), ...aliasesOf(pois, i)];
-    // empty keys stay, so a key's position is its position in `names` (0 name, 1 English name, then aliases)
-    pk[i] = names.map(fold).join('\t');
-  }
-  const n = streetCount(addresses.streets);
-  const sk = new Array<string>(n);
-  for (let i = 0; i < n; i++) sk[i] = fold(textAt(addresses.streets.names, i));
   return {
     pois,
     addresses,
-    poiKeys: joinColumn(pk),
-    streetKeys: joinColumn(sk),
+    poiKeys: {
+      name: buildKeyColumn(pois.name, fold),
+      nameEn: buildKeyColumn(pois.nameEn, fold),
+      aliases: buildKeyColumn(pois.aliases, fold, ';'),
+      aliasesEn: buildKeyColumn(pois.aliasesEn, fold, ';'),
+    },
+    streetKeys: buildKeyColumn(addresses.streets.names, fold),
     areaKeys: addresses.streets.areas.map(a => ({ city: fold(a.city), district: fold(a.district) })),
   };
 }
@@ -125,25 +117,25 @@ function dist2(aLat: number, aLon: number, bLat: number, bLon: number): number {
   return dx * dx + dy * dy;
 }
 
-/** Every row of a key column holding `q`, with the best match quality among its '\t'-separated keys. */
-function scan(col: TextColumn, q: string, max: number): Map<number, { match: Match; key: number }> {
-  const out = new Map<number, { match: Match; key: number }>();
-  const text = col.text;
-  let at = text.indexOf(q);
-  while (at >= 0 && out.size < max) {
-    const row = rowAt(col, at);
-    // which key of the row, and where it starts
-    let keyStart = at;
-    while (keyStart > col.start[row]! && text[keyStart - 1] !== '\t') keyStart--;
-    let keyEnd = at + q.length;
-    while (text[keyEnd] !== '\t' && text[keyEnd] !== '\n') keyEnd++;
-    let key = 0;
-    for (let i = col.start[row]!; i < keyStart; i++) if (text[i] === '\t') key++;
-    const match = keyStart === at ? (keyEnd === at + q.length ? Match.Exact : Match.Prefix) : Match.Substring;
-    const prev = out.get(row);
-    if (!prev || match < prev.match) out.set(row, { match, key });
-    at = text.indexOf(q, at + 1);
-  }
+/** POIs holding `q` in a name or alias. `key` counts as in aliasesOf's list after name (0) and English name (1). */
+function scanPois(ix: PlaceIndex, q: string, max: number): Map<number, KeyMatch> {
+  const k = ix.poiKeys;
+  const out = scanKeys(k.name, q, max);
+  // one budget for all four columns, so a one-character query costs about what it did with one key column
+  const add = (col: KeyColumn, sep: string | undefined, keyOf: (poi: number, key: number) => number) => {
+    if (out.size >= max) return;
+    for (const [poi, m] of scanKeys(col, q, max - out.size, sep)) {
+      const key = keyOf(poi, m.key);
+      const prev = out.get(poi);
+      if (!prev || m.match < prev.match || (m.match === prev.match && key < prev.key)) out.set(poi, { match: m.match, key });
+    }
+  };
+  add(k.nameEn, undefined, () => 1);
+  add(k.aliases, ';', (_, key) => 2 + key);
+  add(k.aliasesEn, ';', (poi, key) => {
+    const zh = textAt(ix.pois.aliases, poi);
+    return 2 + (zh ? zh.split(';').length : 0) + key;
+  });
   return out;
 }
 
@@ -159,14 +151,13 @@ function addressStreets(ix: PlaceIndex, query: string, limit: number): { streets
   if (!number) return null;
   const head = fold(m[1]);
   const streets: number[] = [];
-  const text = ix.streetKeys.text;
   // every suffix of the head that is a whole street name, longest first; stop at the first length that names any
   for (let cut = 0; cut < head.length - 1 && !streets.length; cut++) {
     const key = head.slice(cut);
     const lead = head.slice(0, cut);
-    for (let at = text.indexOf(key + '\n'); at >= 0 && streets.length < limit * 4; at = text.indexOf(key + '\n', at + 1)) {
-      const street = rowAt(ix.streetKeys, at);
-      if (ix.streetKeys.start[street] === at && leadFits(ix, street, lead)) streets.push(street);
+    for (const street of exactRows(ix.streetKeys, key, Infinity)) {
+      if (streets.length >= limit * 4) break;
+      if (leadFits(ix, street, lead)) streets.push(street);
     }
   }
   return { streets, typed: m[2]!, number: numberText(...number) };
@@ -252,10 +243,10 @@ export function searchPlaces(ix: PlaceIndex, query: string, opts: PlaceSearchOpt
   if (!q) return [];
   const addresses = searchAddress(ix, query, limit);
 
-  type Ranked = { hit: PoiHit | StreetHit; match: Match; alias: boolean; d: number; len: number };
+  type Ranked = { hit: PoiHit | StreetHit; match: Match; alias: boolean; d: number; len: number; order: number };
   const ranked: Ranked[] = [];
   const near = opts.near;
-  for (const [poi, { match, key }] of scan(ix.poiKeys, q, max)) {
+  for (const [poi, { match, key }] of scanPois(ix, q, max)) {
     const t = ix.pois;
     const names = [textAt(t.name, poi), textAt(t.nameEn, poi), ...aliasesOf(t, poi)];
     const matched = names[key] ?? textAt(t.name, poi);
@@ -268,11 +259,12 @@ export function searchPlaces(ix: PlaceIndex, query: string, opts: PlaceSearchOpt
       alias,
       d: near ? dist2(lat, lon, near.lat, near.lon) : 0,
       len: matched.length,
+      order: poi,
     });
   }
   const book = ix.addresses;
   const seen = new Set<string>();
-  for (const [street, { match }] of scan(ix.streetKeys, q, max)) {
+  for (const [street, { match }] of scanKeys(ix.streetKeys, q, max)) {
     const lat = book.streetLat[street]!;
     const lon = book.streetLon[street]!;
     if (!lat) continue;
@@ -289,8 +281,9 @@ export function searchPlaces(ix: PlaceIndex, query: string, opts: PlaceSearchOpt
       alias: false,
       d: near ? dist2(p.lat, p.lon, near.lat, near.lon) : 0,
       len: s.street.length,
+      order: ix.pois.count + street,
     });
   }
-  ranked.sort((a, b) => a.match - b.match || Number(a.alias) - Number(b.alias) || a.d - b.d || a.len - b.len);
+  ranked.sort((a, b) => a.match - b.match || Number(a.alias) - Number(b.alias) || a.d - b.d || a.len - b.len || a.order - b.order);
   return [...addresses, ...ranked.map(r => r.hit)].slice(0, limit);
 }
