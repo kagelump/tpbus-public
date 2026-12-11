@@ -82,6 +82,7 @@ const DATA: Record<string, { reason: string; texts?: readonly string[] }> = {
       '羅東夜市',
       '逢甲大學附近',
       '重慶南路一段122號',
+      '新北市板橋區文化路一段188號',
       '鼎泰豐',
     ],
   },

@@ -5,13 +5,12 @@
 // The page turns each text buffer back into one string (TextDecoder), so it holds a few large flat strings and typed arrays, and the
 // garbage dies with the worker.
 
-import type { AddrPack } from './addrpack';
+import { buildAddressBook, type AddressBook, type SourceFile } from './address-book';
 import type { Gazetteer } from './gazetteer';
 import { buildPlaceIndex, type PlaceIndex } from './place-search';
 import { parsePois, type PoiTable } from './pois';
 import type { RegionIndex } from './region';
 import { buildRegionIndex } from './region';
-import { indexAddrPack, parseStreets } from './addrpack';
 import { parseGazetteer } from './gazetteer';
 import { readTar } from './tar';
 import { joinColumn, textAt, type TextColumn } from './text-column';
@@ -23,29 +22,29 @@ export interface Places {
   gazetteer: Gazetteer;
 }
 
-/** The release's uncompressed tar files: `osm.TW.<kind>.tar`. */
-export type PlaceFile = 'addresses' | 'pois' | 'admin';
+/** Where buildPlaces gets the release's uncompressed tar files. */
+export interface PlaceFiles {
+  /** `osm.TW.pois.tar`. */
+  pois: () => Promise<Uint8Array> | Uint8Array;
+  /** `osm.TW.admin.tar`. */
+  admin: () => Promise<Uint8Array> | Uint8Array;
+  /** Every `<layer>.<region>.addresses.tar`, one at a time. */
+  addresses: AsyncIterable<SourceFile> | Iterable<SourceFile>;
+}
 
 /**
- * Builds Places from the release files, reading one file at a time so each raw file can be freed before the next arrives. Meant for a
- * worker: it allocates freely.
+ * Builds Places from the release files, one file at a time so each raw file can be freed before the next arrives. The address book
+ * comes back with no house numbers loaded. Meant for a worker: it allocates freely.
  */
-export async function buildPlaces(read: (kind: PlaceFile) => Promise<Uint8Array> | Uint8Array): Promise<Places> {
+export async function buildPlaces(files: PlaceFiles, maxPacks?: number): Promise<Places> {
   // each step reads its file in its own function, so the raw bytes are unreachable once the step returns, not kept by this frame
-  const { streets, addresses } = readAddresses(await read('addresses'));
-  const pois = readPois(await read('pois'));
-  const gazetteer = readAdmin(await read('admin'));
-  return { index: buildPlaceIndex(pois, addresses), region: buildRegionIndex(gazetteer, streets), gazetteer };
+  const book = await buildAddressBook(files.addresses, maxPacks);
+  const pois = readPois(await files.pois());
+  const gazetteer = readAdmin(await files.admin());
+  return { index: buildPlaceIndex(pois, book), region: buildRegionIndex(gazetteer, book), gazetteer };
 }
 
 const utf8 = new TextDecoder();
-
-function readAddresses(tar: Uint8Array) {
-  const f = readTar(tar);
-  const streets = parseStreets(utf8.decode(f.get('streets.tsv')));
-  // its own buffer, so it can be transferred without the rest of the tar
-  return { streets, addresses: indexAddrPack(f.get('addresses.bin')!.slice(), streets) };
-}
 
 function readPois(tar: Uint8Array): PoiTable {
   const f = readTar(tar);
@@ -65,9 +64,8 @@ interface WireColumn {
 
 /** Places on the wire: plain data and typed arrays, with the buffers to transfer. */
 export interface WirePlaces {
-  addresses: Omit<AddrPack, 'streets' | 'irregularText'> & {
-    streets: { names: WireColumn; area: Uint16Array; areas: AddrPack['streets']['areas'] };
-    irregularText: WireColumn;
+  addresses: Omit<AddressBook, 'streets' | 'packs'> & {
+    streets: { names: WireColumn; area: Uint16Array; areas: AddressBook['streets']['areas'] };
   };
   pois: Omit<PoiTable, 'name' | 'nameEn' | 'address' | 'aliases' | 'aliasesEn'> &
     Record<'name' | 'nameEn' | 'address' | 'aliases' | 'aliasesEn', WireColumn>;
@@ -107,7 +105,7 @@ function unpackMap(w: { keys: WireColumn; masks: Int32Array }): Map<string, numb
   return m;
 }
 
-/** Turns Places into wire data and the list of buffers to transfer with it. Places must not be used afterwards. */
+/** Turns Places into wire data and the list of buffers to transfer with it. Places must not be used afterwards; loaded packs stay behind. */
 export function packPlaces(p: Places): { wire: WirePlaces; transfer: ArrayBuffer[] } {
   const t: ArrayBuffer[] = [];
   const a = p.index.addresses;
@@ -118,19 +116,12 @@ export function packPlaces(p: Places): { wire: WirePlaces; transfer: ArrayBuffer
   };
   const wire: WirePlaces = {
     addresses: {
-      header: a.header,
+      sources: a.sources,
+      maxPacks: a.maxPacks,
       streets: { names: packColumn(a.streets.names, t), area: own(a.streets.area), areas: a.streets.areas },
-      bin: own(a.bin),
-      groupStreet: own(a.groupStreet),
-      groupKey: own(a.groupKey),
-      groupCount: own(a.groupCount),
-      groupOffset: own(a.groupOffset),
-      groupLat: own(a.groupLat),
-      groupLon: own(a.groupLon),
-      irregularStreet: own(a.irregularStreet),
-      irregularText: packColumn(joinColumn(a.irregularText), t),
-      irregularLat: own(a.irregularLat),
-      irregularLon: own(a.irregularLon),
+      streetSource: own(a.streetSource),
+      streetLat: own(a.streetLat),
+      streetLon: own(a.streetLon),
     },
     pois: {
       count: pois.count,
@@ -169,11 +160,10 @@ export function packPlaces(p: Places): { wire: WirePlaces; transfer: ArrayBuffer
 /** Rebuilds Places from wire data, on the page. */
 export function unpackPlaces(w: WirePlaces): Places {
   const wa = w.addresses;
-  const irregular = unpackColumn(wa.irregularText);
-  const addresses: AddrPack = {
+  const addresses: AddressBook = {
     ...wa,
     streets: { names: unpackColumn(wa.streets.names), area: wa.streets.area, areas: wa.streets.areas },
-    irregularText: Array.from({ length: wa.irregularStreet.length }, (_, i) => textAt(irregular, i)),
+    packs: new Map(),
   };
   const wp = w.pois;
   const pois: PoiTable = {

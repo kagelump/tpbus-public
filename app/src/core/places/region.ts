@@ -15,7 +15,8 @@
 import { fold } from './place-search';
 import type { Gazetteer } from './gazetteer';
 import { regionOf } from './gazetteer';
-import { streetCount, type StreetTable } from './addrpack';
+import { streetCount } from './addrpack';
+import type { AddressBook } from './address-book';
 import { textAt } from './text-column';
 
 export type RegionReason = 'county-prefix' | 'county' | 'district' | 'street' | 'village' | 'place' | 'nearby';
@@ -63,7 +64,7 @@ const shortEn = (name: string): string => fold(name.replace(/\s+(county|city|dis
 /** 中正路514巷3弄 → 中正路. */
 const baseStreet = (name: string): string => name.replace(/\d+巷.*$/, '');
 
-export function buildRegionIndex(gaz: Gazetteer, streets: StreetTable): RegionIndex {
+export function buildRegionIndex(gaz: Gazetteer, book: AddressBook): RegionIndex {
   const regions = [...new Set(gaz.areas.filter(a => a.level === 4 && a.region).map(a => a.region))].sort();
   if (regions.length > 31) throw new Error('region index: more than 31 counties');
   const bit = new Map(regions.map((r, i) => [r, 1 << i]));
@@ -76,7 +77,6 @@ export function buildRegionIndex(gaz: Gazetteer, streets: StreetTable): RegionIn
   const districts = new Map<string, number>();
   const villages = new Map<string, number>();
   const fullNames = new Set<string>();
-  const byCityName = new Map<string, string>();
   for (const a of gaz.areas) {
     if (a.level === 4) {
       for (const n of [a.name, a.altName, a.shortName]) {
@@ -86,7 +86,6 @@ export function buildRegionIndex(gaz: Gazetteer, streets: StreetTable): RegionIn
       }
       add(counties, fold(a.nameEn), a.region);
       add(counties, shortEn(a.nameEn), a.region);
-      byCityName.set(fold(a.name), a.region);
     } else {
       const region = regionOf(gaz, a);
       const m = a.level === 9 ? villages : districts;
@@ -99,11 +98,12 @@ export function buildRegionIndex(gaz: Gazetteer, streets: StreetTable): RegionIn
     }
   }
   const streetMap = new Map<string, number>();
-  const areaRegion = streets.areas.map(a => byCityName.get(fold(a.city)) ?? '');
-  for (let i = 0; i < streetCount(streets); i++) {
-    const key = fold(baseStreet(textAt(streets.names, i)));
+  // a street's county is its source file's, which the release assigns by where its doors are (not by the city it is tagged with)
+  const sourceRegion = book.sources.map(s => s.region);
+  for (let i = 0; i < streetCount(book.streets); i++) {
+    const key = fold(baseStreet(textAt(book.streets.names, i)));
     // a street must say more than a bare suffix: 路, 一路 and the like are not names
-    if (key.length >= 3) add(streetMap, key, areaRegion[streets.area[i]!]!);
+    if (key.length >= 3) add(streetMap, key, sourceRegion[book.streetSource[i]!]!);
   }
   return { regions, counties, districts, streets: streetMap, villages, fullNames, regionCount: Math.max(2, regions.length) };
 }

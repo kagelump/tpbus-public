@@ -1,16 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { indexAddrPack, parseStreets } from '../src/core/places/addrpack';
-import { buildPlaceIndex, Match, searchAddress, searchPlaces, streetPoint } from '../src/core/places/place-search';
+import { addPack, buildAddressBook, readSource, streetPoint } from '../src/core/places/address-book';
+import { addressSources, buildPlaceIndex, Match, searchAddress, searchPlaces } from '../src/core/places/place-search';
 import { parsePois } from '../src/core/places/pois';
-import { readTar } from '../src/core/places/tar';
 
 const dir = join(__dirname, 'fixtures/places');
-const tar = (name: string) => readTar(new Uint8Array(readFileSync(join(dir, name))));
-const text = (b: Uint8Array | undefined) => new TextDecoder().decode(b);
-const a = tar('synthetic.addresses.tar');
-const addresses = indexAddrPack(a.get('addresses.bin')!, parseStreets(text(a.get('streets.tsv'))));
+const file = (name: string) => new Uint8Array(readFileSync(join(dir, name)));
+const OSM = file('synthetic.addresses.tar');
+const GOV = file('synthetic-gov.addresses.tar');
+// one county's OSM addresses, its house numbers loaded
+const addresses = await buildAddressBook([{ layer: 'osm', region: 'TPE', tar: OSM }]);
+addPack(addresses, 0, readSource(OSM));
 const tsv = (rows: string[][]) => rows.map(r => r.join('\t')).join('\n') + '\n';
 // id name name_en cat lat lon address aliases aliases_en
 const pois = parsePois(
@@ -52,7 +53,8 @@ describe('searchPlaces', () => {
     // all three start with the query; with no location, shorter names first
     expect(names('重慶南路')).toEqual(['n4', 'street:重慶南路一段', 'street:重慶南路一段10巷']);
     expect(searchPlaces(ix, '文化路一段')[0]).toMatchObject({ kind: 'street', city: '新北市', district: '板橋區', match: Match.Exact });
-    expect(streetPoint(addresses, 0)).toEqual({ lat: 2504000, lon: 12151200 }); // 122, the middle of 110 120 122 124
+    expect(streetPoint(readSource(OSM), 0)).toEqual({ lat: 2504000, lon: 12151200 }); // 122, the middle of 110 120 122 124
+    expect([addresses.streetLat[0], addresses.streetLon[0]]).toEqual([2504000, 12151200]);
   });
 
   it('puts a house-number answer first', () => {
@@ -88,10 +90,77 @@ describe('searchAddress', () => {
     expect(one('板橋區文化路一段188號')).toEqual([['新北市板橋區文化路一段188', 'exact']]);
   });
 
-  it('labels an estimated number approximate, and gives none it cannot place', () => {
+  it('labels an estimated number approximate, and falls back to the street for one it cannot place', () => {
     expect(one('重慶南路一段116號')).toEqual([['臺北市中正區重慶南路一段116', 'approximate']]);
-    expect(one('重慶南路一段130號')).toEqual([]);
+    // past the last known number: never extrapolated, the street's own point instead
+    expect(searchAddress(ix, '重慶南路一段130號')).toEqual([
+      expect.objectContaining({ number: '130', location: { lat: 2504000, lon: 12151200, precision: 'street' }, pending: false }),
+    ]);
     expect(one('重慶南路一段')).toEqual([]);
     expect(one('不存在路5號')).toEqual([]);
+  });
+});
+
+describe('house numbers by county, on demand', () => {
+  it('answers with the street until the county is loaded, then refines', async () => {
+    const book = await buildAddressBook([{ layer: 'osm', region: 'TPE', tar: OSM }]);
+    const lazy = buildPlaceIndex(pois, book);
+    expect(book.packs.size).toBe(0);
+    expect(searchAddress(lazy, '重慶南路一段122號')).toEqual([
+      expect.objectContaining({ layer: 'osm', location: { lat: 2504000, lon: 12151200, precision: 'street' }, pending: true }),
+    ]);
+    expect(addressSources(lazy, '重慶南路一段122號')).toEqual([0]);
+    expect(addressSources(lazy, '台北車站')).toEqual([]);
+    addPack(book, 0, readSource(OSM));
+    expect(addressSources(lazy, '重慶南路一段122號')).toEqual([]);
+    expect(searchAddress(lazy, '重慶南路一段122號')[0]).toMatchObject({ location: { precision: 'exact' }, pending: false });
+  });
+
+  it('keeps the most recently used packs only', async () => {
+    const book = await buildAddressBook(
+      [
+        { layer: 'osm', region: 'TPE', tar: OSM },
+        { layer: 'gov', region: 'TPE', tar: GOV },
+      ],
+      1,
+    );
+    addPack(book, 0, readSource(OSM));
+    addPack(book, 1, readSource(GOV));
+    expect([...book.packs.keys()]).toEqual([1]);
+    expect(() => addPack(book, 0, readSource(GOV))).toThrow(/another street list/);
+  });
+
+  it('joins the two layers: one hit per street, the better placed number, the county data on a tie', async () => {
+    const book = await buildAddressBook([
+      { layer: 'osm', region: 'TPE', tar: OSM },
+      { layer: 'gov', region: 'TPE', tar: GOV },
+    ]);
+    addPack(book, 0, readSource(OSM));
+    addPack(book, 1, readSource(GOV));
+    const both = buildPlaceIndex(pois, book);
+    const hit = (q: string) => searchAddress(both, q).map(h => [h.layer, h.location.precision, h.location.lat]);
+    // both have 122: the county's own point
+    expect(hit('重慶南路一段122號')).toEqual([['gov', 'exact', 2504002]]);
+    // only the county data has 116 (OSM would estimate it)
+    expect(hit('重慶南路一段116號')).toEqual([['gov', 'exact', 2503970]]);
+    // only OSM has 124
+    expect(hit('重慶南路一段124號')).toEqual([['osm', 'exact', 2504030]]);
+    // a street search shows the street once
+    expect(searchPlaces(both, '重慶南路一段').filter(h => h.kind === 'street' && h.name === '重慶南路一段')).toHaveLength(1);
+  });
+
+  it('marks a street answer pending while a source that could place it better is not loaded', async () => {
+    const book = await buildAddressBook([
+      { layer: 'osm', region: 'TPE', tar: OSM },
+      { layer: 'gov', region: 'TPE', tar: GOV },
+    ]);
+    addPack(book, 0, readSource(OSM));
+    const ix2 = buildPlaceIndex(pois, book);
+    expect(searchAddress(ix2, '重慶南路一段116號')[0]).toMatchObject({
+      layer: 'osm',
+      location: { precision: 'approximate' },
+      pending: true,
+    });
+    expect(addressSources(ix2, '重慶南路一段116號')).toEqual([1]);
   });
 });

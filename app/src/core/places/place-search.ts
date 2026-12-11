@@ -4,19 +4,13 @@
 // Text is folded with core/search's `norm` (NFKC, 臺 → 台, no spaces or punctuation, lower case) after dropping accents, so 臺大
 // finds 台大, "Taipei Main" finds "Taipei main station" and "guoli taiwan" finds the pinyin alias "Guólì Táiwān". Each searchable name is one line of a key column; a query is a few indexOf scans over it
 // (see TextColumn), so there is no per-name index to hold in memory.
+//
+// House numbers come from the AddressBook, which holds only the counties in use: an address query whose county is not loaded answers
+// with the street's point (precision `street`, `pending`), and addressSources says which sources to load before asking again.
 
 import { norm } from '../search';
-import {
-  canonicalNumber,
-  findGroup,
-  locateDoor,
-  numberText,
-  readGroup,
-  streetAt,
-  streetCount,
-  type AddrPack,
-  type DoorLocation,
-} from './addrpack';
+import { canonicalNumber, numberText, streetAt, streetCount } from './addrpack';
+import { locate, type AddressBook, type AddressLayer } from './address-book';
 import { aliasesOf, poiId, type PoiTable } from './pois';
 import { joinColumn, rowAt, textAt, type TextColumn } from './text-column';
 
@@ -43,32 +37,47 @@ export interface PoiHit {
 export interface StreetHit {
   kind: 'street';
   street: number;
+  layer: AddressLayer;
   city: string;
   district: string;
   name: string;
   match: Match;
-  /** A door near the middle of the street's first side: where to put a pin for the street as a whole. */
+  /** A door near the middle of the street: where to put a pin for the street as a whole. */
   lat: number;
   lon: number;
+}
+
+export interface AddressLocation {
+  /** Degrees × 100,000. */
+  lat: number;
+  lon: number;
+  /**
+   * `exact`: the data has this number. `approximate`: estimated from its neighbours (show it as 約略位置). `street`: only the street is
+   * known, because the number can't be placed or its county's house numbers are not loaded (`pending`).
+   */
+  precision: 'exact' | 'approximate' | 'street';
 }
 
 export interface AddressHit {
   kind: 'address';
   street: number;
+  /** The source of the location: credit © OpenStreetMap contributors (osm) or the county's open data (gov). */
+  layer: AddressLayer;
   city: string;
   district: string;
   name: string;
   /** The house number as asked, canonical (e.g. 84之1). */
   number: string;
-  /** Exact when the bundle has the number; approximate when estimated from its neighbours (show it as 約略位置). */
-  location: DoorLocation;
+  location: AddressLocation;
+  /** A source that could place this number better is not loaded yet; load it (addressSources) and search again. */
+  pending: boolean;
 }
 
 export type PlaceHit = PoiHit | StreetHit | AddressHit;
 
 export interface PlaceIndex {
   pois: PoiTable;
-  addresses: AddrPack;
+  addresses: AddressBook;
   /** Per POI, its folded name then aliases, joined with '\t' (one line per POI). */
   poiKeys: TextColumn;
   /** Per street, its folded name. */
@@ -81,7 +90,7 @@ export interface PlaceIndex {
 export const fold = (s: string): string => norm(s.normalize('NFD').replace(/\p{M}/gu, ''));
 
 /** Builds the search keys. Run once per loaded bundle. */
-export function buildPlaceIndex(pois: PoiTable, addresses: AddrPack): PlaceIndex {
+export function buildPlaceIndex(pois: PoiTable, addresses: AddressBook): PlaceIndex {
   const pk = new Array<string>(pois.count);
   for (let i = 0; i < pois.count; i++) {
     const names = [textAt(pois.name, i), textAt(pois.nameEn, i), ...aliasesOf(pois, i)];
@@ -138,63 +147,87 @@ function scan(col: TextColumn, q: string, max: number): Map<number, { match: Mat
   return out;
 }
 
-/** A door near the middle of a street's first side, or null for a street with only irregular numbers. */
-export function streetPoint(pack: AddrPack, street: number): { lat: number; lon: number } | null {
-  for (let parity = 0; parity < 2; parity++) {
-    const g = findGroup(pack, street, 0, parity);
-    if (g < 0) continue;
-    const d = readGroup(pack, g);
-    const mid = d.base.length >> 1;
-    return { lat: d.lat[mid]!, lon: d.lon[mid]! };
-  }
-  for (let i = 0; i < pack.irregularStreet.length; i++)
-    if (pack.irregularStreet[i] === street) return { lat: pack.irregularLat[i]!, lon: pack.irregularLon[i]! };
-  return null;
-}
-
 // A house number at the end of a query: 122, 122號, 5之2, 5-2, 臨7, with an optional trailing 號 and floor (3樓) dropped.
 const ADDRESS_TAIL = /^(.*?)((?:臨|建)?\d+(?:號)?(?:(?:之|-)\d+)?號?)(?:\d+樓.*)?$/;
 
-/**
- * Street-and-number queries: 重慶南路一段122號, 台北市中正區重慶南路一段122號, 中正區重慶南路一段5之2. The street must end the
- * text before the number; whatever comes before it must name that street's city, district or both. Returns nothing for a query
- * without a number.
- */
-export function searchAddress(ix: PlaceIndex, query: string, limit = 20): AddressHit[] {
+/** The streets an address query could mean, and its house number as typed and canonical; null for a query without a number. */
+function addressStreets(ix: PlaceIndex, query: string, limit: number): { streets: number[]; typed: string; number: string } | null {
   const raw = query.normalize('NFKC').replace(/\s+/g, '');
   const m = ADDRESS_TAIL.exec(raw);
-  if (!m || !m[1]) return [];
+  if (!m || !m[1]) return null;
   const number = canonicalNumber(m[2]!);
-  if (!number) return [];
+  if (!number) return null;
   const head = fold(m[1]);
-  const out: AddressHit[] = [];
+  const streets: number[] = [];
   const text = ix.streetKeys.text;
-  // every suffix of the head that is a whole street name, longest first
-  for (let cut = 0; cut < head.length - 1 && out.length < limit; cut++) {
+  // every suffix of the head that is a whole street name, longest first; stop at the first length that names any
+  for (let cut = 0; cut < head.length - 1 && !streets.length; cut++) {
     const key = head.slice(cut);
     const lead = head.slice(0, cut);
-    let at = text.indexOf(key + '\n');
-    while (at >= 0 && out.length < limit) {
+    for (let at = text.indexOf(key + '\n'); at >= 0 && streets.length < limit * 4; at = text.indexOf(key + '\n', at + 1)) {
       const street = rowAt(ix.streetKeys, at);
-      if (ix.streetKeys.start[street] === at && leadFits(ix, street, lead)) {
-        const s = streetAt(ix.addresses.streets, street);
-        const location = locateDoor(ix.addresses, street, m[2]!);
-        if (location)
-          out.push({
-            kind: 'address',
-            street,
-            city: s.city,
-            district: s.district,
-            name: s.street,
-            number: numberText(...number),
-            location,
-          });
-      }
-      at = text.indexOf(key + '\n', at + 1);
+      if (ix.streetKeys.start[street] === at && leadFits(ix, street, lead)) streets.push(street);
     }
-    if (out.length) break;
   }
-  return out;
+  return { streets, typed: m[2]!, number: numberText(...number) };
+}
+
+/** The sources whose house numbers an address query needs and that are not loaded: load them (addPack), then search again. */
+export function addressSources(ix: PlaceIndex, query: string, limit = 20): number[] {
+  const a = addressStreets(ix, query, limit);
+  if (!a) return [];
+  const book = ix.addresses;
+  return [...new Set(a.streets.map(s => book.streetSource[s]!))].filter(src => !book.packs.has(src));
+}
+
+const PRECISION_RANK = { exact: 0, approximate: 1, street: 2 } as const;
+
+/**
+ * Street-and-number queries: 重慶南路一段122號, 台北市中正區重慶南路一段122號, 中正區重慶南路一段5之2. The street must end the
+ * text before the number; whatever comes before it must name that street's city, district or both. One hit per (city, district,
+ * street): where both layers have the street, the better placed number wins, the county's own data on a tie. Returns nothing for a
+ * query without a number.
+ */
+export function searchAddress(ix: PlaceIndex, query: string, limit = 20): AddressHit[] {
+  const a = addressStreets(ix, query, limit);
+  if (!a) return [];
+  const book = ix.addresses;
+  const best = new Map<string, AddressHit>();
+  for (const street of a.streets) {
+    const s = streetAt(book.streets, street);
+    const layer = book.sources[book.streetSource[street]!]!.layer;
+    const found = locate(book, street, a.typed);
+    const pending = found === 'not-loaded';
+    let location: AddressLocation | null = found && found !== 'not-loaded' ? found : null;
+    if (!location) {
+      if (!book.streetLat[street]) continue;
+      location = { lat: book.streetLat[street]!, lon: book.streetLon[street]!, precision: 'street' };
+    }
+    const hit: AddressHit = {
+      kind: 'address',
+      street,
+      layer,
+      city: s.city,
+      district: s.district,
+      name: s.street,
+      number: a.number,
+      location,
+      pending,
+    };
+    const key = `${s.city}\t${s.district}\t${s.street}`;
+    const prev = best.get(key);
+    if (!prev) {
+      best.set(key, hit);
+      continue;
+    }
+    const better =
+      PRECISION_RANK[hit.location.precision] - PRECISION_RANK[prev.location.precision] ||
+      (hit.layer === 'gov' ? -1 : 0) - (prev.layer === 'gov' ? -1 : 0);
+    const keep = better < 0 ? hit : prev;
+    // still worth loading the other source while the kept one is not exact
+    best.set(key, { ...keep, pending: keep.location.precision !== 'exact' && (hit.pending || prev.pending) });
+  }
+  return [...best.values()].slice(0, limit);
 }
 
 /** Whether the text before a street names its city and/or district (or is empty). Short forms such as 台北 for 台北市 count. */
@@ -237,12 +270,21 @@ export function searchPlaces(ix: PlaceIndex, query: string, opts: PlaceSearchOpt
       len: matched.length,
     });
   }
+  const book = ix.addresses;
+  const seen = new Set<string>();
   for (const [street, { match }] of scan(ix.streetKeys, q, max)) {
-    const p = streetPoint(ix.addresses, street);
-    if (!p) continue;
-    const s = streetAt(ix.addresses.streets, street);
+    const lat = book.streetLat[street]!;
+    const lon = book.streetLon[street]!;
+    if (!lat) continue;
+    const s = streetAt(book.streets, street);
+    // the same street in both layers is one result
+    const key = `${s.city}\t${s.district}\t${s.street}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const layer = book.sources[book.streetSource[street]!]!.layer;
+    const p = { lat, lon };
     ranked.push({
-      hit: { kind: 'street', street, city: s.city, district: s.district, name: s.street, match, ...p },
+      hit: { kind: 'street', street, layer, city: s.city, district: s.district, name: s.street, match, ...p },
       match,
       alias: false,
       d: near ? dist2(p.lat, p.lon, near.lat, near.lon) : 0,

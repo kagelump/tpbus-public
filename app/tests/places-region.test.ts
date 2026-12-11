@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseStreets } from '../src/core/places/addrpack';
+import type { AddressBook } from '../src/core/places/address-book';
 import { parseGazetteer } from '../src/core/places/gazetteer';
 import { buildRegionIndex, resolveRegion } from '../src/core/places/region';
 
@@ -28,20 +29,24 @@ const gaz = parseGazetteer(
     row(73, 9, '', 21, '東門里', 'Dongmen Village'),
   ].join('\n') + '\n',
 );
-const streets = parseStreets(
-  [
-    '臺北市\t中正區\t中正路',
-    '臺北市\t大安區\t永康街',
-    '臺北市\t大安區\t羅斯福路四段',
-    '臺南市\t永康區\t中正路',
-    '臺南市\t永康區\t中正路514巷',
-    '宜蘭縣\t礁溪鄉\t德陽路',
-    '宜蘭縣\t礁溪鄉\t中正路',
-    '桃園市\t中壢區\t中正路',
-    '桃園市\t中壢區\t中央西路二段',
-  ].join('\n') + '\n',
-);
-const ix = buildRegionIndex(gaz, streets);
+// streets by county, as the release's per-county address files list them (only their names matter here)
+const byRegion: Record<string, string[]> = {
+  TPE: ['臺北市\t中正區\t中正路', '臺北市\t大安區\t永康街', '臺北市\t大安區\t羅斯福路四段'],
+  TNN: ['臺南市\t永康區\t中正路', '臺南市\t永康區\t中正路514巷'],
+  ILA: ['宜蘭縣\t礁溪鄉\t德陽路', '宜蘭縣\t礁溪鄉\t中正路'],
+  TAO: ['桃園市\t中壢區\t中正路', '桃園市\t中壢區\t中央西路二段'],
+};
+const regions = Object.keys(byRegion);
+const book: AddressBook = {
+  sources: regions.map((region, i) => ({ layer: 'osm', region, first: i, count: byRegion[region]!.length })),
+  streets: parseStreets(regions.flatMap(r => byRegion[r]!).join('\n') + '\n'),
+  streetSource: Uint16Array.from(regions.flatMap((r, i) => byRegion[r]!.map(() => i))),
+  streetLat: new Int32Array(9),
+  streetLon: new Int32Array(9),
+  packs: new Map(),
+  maxPacks: 1,
+};
+const ix = buildRegionIndex(gaz, book);
 const top = (q: string, opts = {}) => resolveRegion(ix, q, opts).map(c => c.region);
 
 describe('resolveRegion', () => {

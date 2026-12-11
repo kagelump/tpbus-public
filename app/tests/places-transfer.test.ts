@@ -8,8 +8,15 @@ import { buildPlaces, packPlaces, unpackPlaces } from '../src/core/places/transf
 
 const dir = join(__dirname, 'fixtures/places');
 const file = (name: string) => new Uint8Array(readFileSync(join(dir, name)));
-const files = { addresses: 'osm.LIE.addresses.tar', pois: 'osm.LIE.pois.tar', admin: 'osm.admin.tar' } as const;
-const build = () => buildPlaces(kind => file(files[kind]));
+const build = () =>
+  buildPlaces({
+    addresses: [
+      { layer: 'osm', region: 'LIE', tar: file('osm.LIE.addresses.tar') },
+      { layer: 'gov', region: 'TPE', tar: file('synthetic-gov.addresses.tar') },
+    ],
+    pois: () => file('osm.LIE.pois.tar'),
+    admin: () => file('osm.admin.tar'),
+  });
 
 describe('places across a worker boundary', () => {
   it('rebuilds the same tables from transferred buffers', async () => {
@@ -21,8 +28,7 @@ describe('places across a worker boundary', () => {
     expect(after.index.pois.name).toEqual(before.index.pois.name);
     expect(after.index.poiKeys).toEqual(before.index.poiKeys);
     expect(after.index.addresses.streets).toEqual(before.index.addresses.streets);
-    expect(after.index.addresses.irregularText).toEqual(before.index.addresses.irregularText);
-    expect([...after.index.addresses.bin]).toEqual([...before.index.addresses.bin]);
+    expect(after.index.addresses).toEqual(before.index.addresses);
     expect(after.region).toEqual(before.region);
     expect(after.gazetteer).toEqual(before.gazetteer);
   });
