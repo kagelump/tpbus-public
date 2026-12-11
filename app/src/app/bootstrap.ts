@@ -4174,7 +4174,7 @@ export function bootstrap(env: AppEnv): void {
   function syncBrowserBackArmed() {
     systemBack?.sync();
   }
-  /** The zero-state sheet is above peek on the free map: Back lowers it first. */
+  /** The zero-state sheet is off its peek rest on the free map (raised, or put away, #465): Back brings it to peek first. */
   function homeRaised() {
     return home.isShown && home.detent !== 1 && router.mounted === 'map';
   }

@@ -1,7 +1,7 @@
 // Drag and settle for the zero-state sheet. It never moves the camera: the sheet only slides over the map, so it is a plain
 // element translated down from its full height (no per-frame height or layout). Progress uses core/drawer's convention: -1 full,
-// 0 mid, 1 peek. Horizontal swipes on the carousel and scrolls of a list that can still scroll stay native.
-import { drawerHeight, drawerProgress, drawerTarget, type DrawerSizes, type DrawerStop } from '../core/drawer';
+// 0 mid, 1 peek, and carries on to 2, put away below the screen's edge (#465, `HomeStop`). Horizontal swipes on the carousel and scrolls of a list that can still scroll stay native.
+import { homeDrawerHeight, homeDrawerProgress, homeDrawerTarget, type DrawerSizes, type HomeStop } from '../core/drawer';
 
 export interface HomeDrawerHooks {
   sizes(): DrawerSizes;
@@ -19,7 +19,7 @@ const ease = (t: number) => 1 - Math.pow(1 - t, 3);
 export class HomeDrawer {
   p = 1;
   private anim = 0;
-  private settleTo: DrawerStop = 1;
+  private settleTo: HomeStop = 1;
   readonly reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   constructor(
     private el: HTMLElement,
@@ -27,11 +27,11 @@ export class HomeDrawer {
   ) {}
 
   /** The detent it rests at (or is settling to). */
-  get detent(): DrawerStop {
+  get detent(): HomeStop {
     return this.settleTo;
   }
   height(): number {
-    return drawerHeight(this.p, this.hooks.sizes());
+    return homeDrawerHeight(this.p, this.hooks.sizes());
   }
   /** Lay out for the current sizes (call after a resize or a content change that alters the peek height). */
   layout() {
@@ -41,7 +41,7 @@ export class HomeDrawer {
   }
   private apply(settled: boolean) {
     const s = this.hooks.sizes(),
-      h = drawerHeight(this.p, s);
+      h = homeDrawerHeight(this.p, s);
     this.el.style.transform = `translate3d(0, ${Math.round(s.full - h)}px, 0)`;
     this.hooks.onMove(h, this.p, settled);
   }
@@ -49,7 +49,7 @@ export class HomeDrawer {
     if (this.anim) cancelAnimationFrame(this.anim);
     this.anim = 0;
   }
-  settle(stop: DrawerStop, animate = true) {
+  settle(stop: HomeStop, animate = true) {
     this.cancel();
     this.settleTo = stop;
     const from = this.p,
@@ -127,7 +127,7 @@ export class HomeDrawer {
       }
       if (!drag.on) return false;
       const s = this.hooks.sizes();
-      this.p = drawerProgress(Math.max(s.peek * 0.6, Math.min(s.full, drag.h - dy)), s);
+      this.p = homeDrawerProgress(Math.max(0, Math.min(s.full, drag.h - dy)), s); // down to nothing: below peek it puts the sheet away
       this.apply(false);
       const dt = Math.max(1, t - drag.lastT);
       drag.v = 0.7 * drag.v + 0.3 * (((y - drag.lastY) / dt) * 1000);
@@ -139,7 +139,7 @@ export class HomeDrawer {
       const was = drag;
       drag = null;
       this.hooks.onHold(false);
-      if (was?.on) this.settle(drawerTarget(Math.max(-1, Math.min(1, this.p)), v));
+      if (was?.on) this.settle(homeDrawerTarget(Math.max(-1, Math.min(2, this.p)), v));
       if (suppressClick) setTimeout(() => (suppressClick = false), 0);
     };
     this.el.addEventListener(

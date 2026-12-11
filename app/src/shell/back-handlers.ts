@@ -13,7 +13,7 @@
 //    60       menu             the ⋯ menu
 //    50       search           the full-screen search panel
 //    40       search-results   the results dropdown's pending debounce (Escape only; an open list is engaged search, above)
-//    10       home-raised      lowers the zero-state sheet to peek
+//    10       home-raised      lowers the zero-state sheet to peek, or brings it back to peek from put away (#465)
 //     0       router           goBack: Escape on search/route/stop; Back while not at the root
 //
 // Where sources differ:
@@ -53,7 +53,7 @@ export interface BackHandlerDeps {
   /** features/search's search box controller, by shape. */
   searchCtl: { readonly engaged: boolean; dismiss(focusInput?: boolean): boolean };
   exitSearch(): void;
-  /** The zero-state sheet is above peek on the free map, and lowering it. */
+  /** The zero-state sheet is off peek on the free map (raised, or put away below it), and bringing it to peek. */
   homeRaised(): boolean;
   home: { settle(stop: 1): void };
   router: { readonly mounted: NavigationFrame['kind']; readonly nav: { readonly stack: { readonly length: number } } };
@@ -149,7 +149,8 @@ export function installBackHandlers(chain: BackChain, d: BackHandlerDeps): () =>
       active: p => p.source === 'escape',
       handle: p => d.searchCtl.dismiss(p.search?.focusInput ?? false),
     },
-    // Back and Escape lower the zero-state sheet to peek before anything goes back or leaves.
+    // Back and Escape bring the zero-state sheet to peek before anything goes back or leaves: lower a raised one, and bring a put-away one
+    // back (#465), so the next Back from the root leaves with the sheet where the app starts.
     {
       id: 'home-raised',
       priority: BACK_PRIORITY.homeRaised,
