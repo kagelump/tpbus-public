@@ -1,6 +1,6 @@
 // The map card's stop chooser. A tap where two different stops overlap opens "Choose a stop" in #mapcard
-// (bootstrap.ts's onStopChoose); ✕ closes it without opening a stop; a tap on a map spot with nothing there closes it (onEmptyTap); choosing
-// an option opens that stop (onChoose) and closes the card. The map is only used to find the pixel to tap; everything asserted is the
+// (bootstrap.ts's onStopChoose); ✕ closes it without opening a stop, and so do browser Back and Escape (#639); a tap on a map spot with
+// nothing there closes it (onEmptyTap); choosing an option opens that stop (onChoose) and closes the card. The map is only used to find the pixel to tap; everything asserted is the
 // card's DOM and window.__tpbus state. (The countdown's expiry callback is unit-tested in tests/map-card-callbacks.test.ts.)
 //   node e2e/map-card-chooser.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
@@ -79,6 +79,21 @@ try {
   // ✕ closes it and opens nothing.
   await page.locator('#mapcard .mc-close').click();
   assert.equal(await card.isHidden(), true);
+  assert.equal(await page.evaluate(() => window.__tpbus.place ?? null), null);
+
+  // #639: browser Back and Escape close it too, as ✕ does, and open nothing. The first Back spends the spare history entry (at the root,
+  // with the card gone, it is not re-armed); the tap that opens the card again must re-arm it, or the second Back would leave the page.
+  for (const round of [1, 2]) {
+    await tapPair();
+    await page.evaluate(() => history.back());
+    await page.waitForFunction(() => document.getElementById('mapcard').hidden, null, { timeout: 5000 });
+    await page.waitForTimeout(300);
+    assert.equal(new URL(page.url()).origin, url.origin, `Back ${round} over the map card left the page`);
+    assert.equal(await page.evaluate(() => window.__tpbus.place ?? null), null);
+  }
+  await tapPair();
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.getElementById('mapcard').hidden, null, { timeout: 5000 });
   assert.equal(await page.evaluate(() => window.__tpbus.place ?? null), null);
 
   // A tap on bare map closes it too (and is not also a map tap).

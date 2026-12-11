@@ -11,12 +11,20 @@ export interface CatalogState {
   readonly locToPlace: ReadonlyMap<string, Place>;
 }
 
-/** The catalog of `index`. The state is frozen; the index itself is not (deep-freezing it would cost boot time). */
-export function buildCatalog(index: StaticIndex, time: (label: string, fn: () => void) => void = (_l, fn) => fn()): CatalogState {
-  let places: Place[] = [];
+/**
+ * The catalog of `index`. The state is frozen; the index itself is not (deep-freezing it would cost boot time). `grouped` is the index's
+ * places as the data worker already grouped them (data/worker-protocol.ts `serveDataCore`), whose locations are the index's own objects: given,
+ * the page skips grouping, the longest part of building a catalog. Absent (an index a browser flow hands over), they are grouped here.
+ */
+export function buildCatalog(
+  index: StaticIndex,
+  time: (label: string, fn: () => void) => void = (_l, fn) => fn(),
+  grouped?: readonly Place[],
+): CatalogState {
+  let places: Place[] = grouped ? [...grouped] : [];
   let placeById = new Map<string, Place>();
   let locToPlace = new Map<string, Place>();
-  time('groupPlaces', () => (places = groupPlaces(Object.values(index.locations))));
+  if (!grouped) time('groupPlaces', () => (places = groupPlaces(Object.values(index.locations))));
   time('maps', () => {
     placeById = new Map(places.map(p => [p.id, p]));
     locToPlace = new Map(places.flatMap(p => p.locations.map(l => [l.id, p] as const)));

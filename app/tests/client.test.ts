@@ -4,6 +4,15 @@ import { ARRIVALS_TIMEOUT_MS, DataClient, DataWorkerRestartedError, DataWorkerTi
 import { Poller } from '../src/data/poller';
 import type { ArrivalsResult, StaticIndex } from '../src/core/types';
 import { VirtualClock } from '../src/sim';
+import { splitIndex } from '../src/data/index-transfer';
+import { groupPlaces } from '../src/core/group';
+import { sampleIndex } from './support/index-sample';
+
+/** An index as data/worker-protocol.ts posts it: its parts, then `message(head)`. */
+const posted = (index: StaticIndex, message: (head: unknown) => unknown) => {
+  const { parts, head } = splitIndex(index, groupPlaces(Object.values(index.locations)), 10);
+  return [...parts, message(head)].map(m => structuredClone(m));
+};
 
 class FakeWorker {
   static last: FakeWorker;
@@ -277,5 +286,48 @@ describe('DataClient', () => {
     expect(lost).toEqual(['arrivals timed out']); // reported on a later timer, after the rejection
     w.reply({ event: 'refresh-failed', reason: 'x' });
     expect(c.refreshProblem).toEqual({ kind: 'failed', at: Date.UTC(2026, 10, 20) + ARRIVALS_TIMEOUT_MS });
+  });
+
+  describe('an index in parts (data/index-transfer.ts)', () => {
+    it('answers init with the index and its places built from the parts before the reply', async () => {
+      const c = new DataClient(undefined, { seedUrl: () => 'http://x/seed-static.json.gz' }),
+        w = FakeWorker.last;
+      const p = c.init(false);
+      const { id } = w.posted[0];
+      const index = sampleIndex();
+      for (const m of posted(index, head => ({ id, ok: { source: 'seed', packs: [], head } }))) w.reply(m);
+      const r = await p;
+      expect(r.index).toEqual(index);
+      expect(r.source).toBe('seed');
+      expect(r.places).toEqual(groupPlaces(Object.values(index.locations)));
+      for (const place of r.places!) for (const l of place.locations) expect(l).toBe(r.index.locations[l.id]);
+    });
+
+    it('hands a refreshed index to onIndex whole, and drops one whose parts did not all arrive', () => {
+      const c = new DataClient(),
+        w = FakeWorker.last;
+      const got: [number, number | undefined][] = [];
+      c.onIndex = (i, _s, _p, places) => got.push([i.builtAt, places?.length]);
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const broken = posted({ ...sampleIndex(), builtAt: 5 }, head => ({ event: 'index', source: 'refresh', packs: [], head }));
+      for (const m of broken.slice(1)) w.reply(m); // the first part lost
+      expect(got).toEqual([]);
+      expect(error).toHaveBeenCalled();
+      for (const m of posted({ ...sampleIndex(), builtAt: 6 }, head => ({ event: 'index', source: 'refresh', packs: [], head })))
+        w.reply(m);
+      expect(got).toEqual([[6, groupPlaces(Object.values(sampleIndex().locations)).length]]);
+      error.mockRestore();
+    });
+
+    it('fails an init whose parts did not all arrive', async () => {
+      const c = new DataClient(undefined, { seedUrl: () => 'http://x/seed-static.json.gz' }),
+        w = FakeWorker.last;
+      const p = c.init(false);
+      const { id } = w.posted[0];
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      for (const m of posted(sampleIndex(), head => ({ id, ok: { source: 'seed', head } })).slice(1)) w.reply(m);
+      await expect(p).rejects.toThrow(/parts/);
+      error.mockRestore();
+    });
   });
 });

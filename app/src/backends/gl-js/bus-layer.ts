@@ -30,13 +30,13 @@ import { FleetMotion, pathPoint, type FleetTrack, type MovedVehicle } from '../.
 import { altProjector } from './alt-projector';
 import { nowMs, perfOn, perfFlag, tlog } from '../../perf';
 import { startLoadHud, type LoadHud } from '../../ui/load-hud';
+import { COARSE_POINTER } from '../../platform/pointer';
 
 const EMPTY = { type: 'FeatureCollection', features: [] } as GeoJSON.FeatureCollection;
 /** The map's own bus sources and their layers (same ids): only the `?nooverlay` path draws through them; the canvas draws everything else. */
 const MAP_IDS = ['bus-fix', 'bus-trail', 'bus-pt', 'bus-label'];
 const HIDDEN = { visibility: 'none' } as const;
 /** A coarse pointer (a phone): the ride steps slower than on a desktop, since the pitched repaint is the cost (core/ride-power.ts). */
-export const COARSE_POINTER = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 const FRAME_MS = 1000 / 15,
   OVERLAY_MS = 1000 / 12,
   FIX_MAX = 120,
