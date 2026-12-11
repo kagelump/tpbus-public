@@ -41,18 +41,19 @@ export function whenHtml(w: RideWhen, lang: Lang, size: 'compact' | 'row'): stri
   switch (w.kind) {
     case 'live':
       return w.tight
-        ? `<span class="pl-when is-tight">${ICON.run}<b>${w.min}</b>${esc(tr(lang, ' 分', ' min'))}${
+        ? `<span class="pl-rwhen is-tight">${ICON.run}<b>${w.min}</b>${esc(tr(lang, ' 分', ' min'))}${
             size === 'row' ? `<span class="pl-tight-word">${esc(tr(lang, '可能趕不上', 'might miss it'))}</span>` : ''
           }</span>`
-        : `<span class="pl-when is-live"><i class="pl-dot"></i><b>${w.min}</b>${esc(tr(lang, ' 分', ' min'))}</span>`;
+        : `<span class="pl-rwhen is-live"><i class="pl-dot"></i><b>${w.min}</b>${esc(tr(lang, ' 分', ' min'))}</span>`;
     case 'every':
-      return `<span class="pl-when is-est">${ICON.every}${esc(tr(lang, `每 ${w.min} 分`, `every ${w.min} min`))}</span>`;
+      return `<span class="pl-rwhen is-est">${ICON.every}${esc(tr(lang, `每 ${w.min} 分`, `every ${w.min} min`))}</span>`;
     case 'first':
-      return `<span class="pl-when is-est">${ICON.every}${esc(tr(lang, '等首班', 'first bus'))}</span>`;
+      return `<span class="pl-rwhen is-est">${ICON.every}${esc(tr(lang, '等首班', 'first bus'))}</span>`;
     case 'unknown':
-      return `<span class="pl-when is-est">${ICON.every}?</span>`;
+      // Compact: "?"; the timeline row says it in words, so a sighted rider learns the wait is a guess.
+      return `<span class="pl-rwhen is-est">${ICON.every}${size === 'row' ? esc(tr(lang, '班距未公布', 'no timetable')) : '?'}</span>`;
     case 'at':
-      return `<span class="pl-when is-est is-at">${esc(tr(lang, `約 ${w.clock}`, `~${w.clock}`))}</span>`;
+      return `<span class="pl-rwhen is-est is-at">${esc(tr(lang, `約 ${w.clock}`, `~${w.clock}`))}</span>`;
   }
 }
 

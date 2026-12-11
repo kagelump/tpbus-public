@@ -101,6 +101,16 @@ describe('the trip end picker', () => {
     expect(r.map(e => e.name)).toEqual(['p3', 'p6', 'p5', 'p4', 'p2']);
     m.set('tpbus.plan.recents', 'not json');
     expect(readRecents(st)).toEqual([]);
+    // Old or damaged entries are dropped, not shown (a non-string name would break the list).
+    m.set(
+      'tpbus.plan.recents',
+      JSON.stringify([
+        { kind: 'pin', name: 5, lat: 25, lon: 121.5 },
+        { kind: 'you', lat: 25, lon: 121.5 },
+        { kind: 'stop', name: 'B', lat: 25, lon: 121.5 },
+      ]),
+    );
+    expect(readRecents(st).map(e => e.name)).toEqual(['B']);
   });
 });
 

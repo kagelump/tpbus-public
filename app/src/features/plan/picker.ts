@@ -100,7 +100,16 @@ export function readRecents(storage: Pick<Storage, 'getItem'> | null): PlanPoint
     const v = JSON.parse(storage?.getItem(RECENTS_KEY) ?? '[]') as unknown;
     return Array.isArray(v)
       ? v
-          .filter((e): e is PlanPoint => !!e && typeof e === 'object' && Number.isFinite(e.lat) && Number.isFinite(e.lon))
+          // Stored data can be old or damaged: keep only entries the picker can show.
+          .filter(
+            (e): e is PlanPoint =>
+              !!e &&
+              typeof e === 'object' &&
+              (e.kind === 'place' || e.kind === 'stop' || e.kind === 'pin') &&
+              typeof e.name === 'string' &&
+              Number.isFinite(e.lat) &&
+              Number.isFinite(e.lon),
+          )
           .slice(0, MAX_RECENTS)
       : [];
   } catch {
@@ -143,6 +152,10 @@ export interface PlanPickerDeps {
 
 export class PlanPicker {
   private end: 'from' | 'to' = 'from';
+  /** The trip end being chosen. */
+  get which(): 'from' | 'to' {
+    return this.end;
+  }
   private offerYou = true;
   private rows: PickRow[] = [];
   private input!: HTMLInputElement;
@@ -176,6 +189,8 @@ export class PlanPicker {
     el.addEventListener('keydown', e => {
       if (e.key === 'Escape') {
         e.preventDefault();
+        // Handled here: the app's Escape (goBack) must not also run and leave the planner.
+        e.stopPropagation();
         if (this.mapOpen) this.closeMap();
         else d.cancel();
       }
@@ -202,16 +217,24 @@ export class PlanPicker {
       clearTimeout(this.tm);
       this.tm = setTimeout(() => !this.composing && this.render(), 90);
     });
+    // No input event follows compositionend in Chrome / Android WebView: the committed text searches here.
+    this.input.addEventListener('compositionend', () => {
+      this.composing = false;
+      clearTimeout(this.tm);
+      this.tm = setTimeout(() => this.render(), 90);
+    });
     this.el.hidden = false;
     this.render();
     this.input.focus();
   }
 
-  hide(): void {
+  /** `silent`: the plan is leaving (unmount), so the sheet is the next screen's and map mode is not undone on it. */
+  hide(silent = false): void {
     clearTimeout(this.tm);
     if (this.mapOpen) {
       this.stopPoll();
-      this.d.mapMode(false);
+      this.mapOpen = false;
+      if (!silent) this.d.mapMode(false);
     }
     this.el.hidden = true;
     this.el.innerHTML = '';
@@ -253,7 +276,7 @@ export class PlanPicker {
       const n = this.d.nameAt(c.lat, c.lon);
       this.mapAt = { ...c, name: n.name };
       const line = this.el.querySelector('.mp-name');
-      if (line) line.textContent = [n.name, n.sub].filter(Boolean).join(' · ');
+      if (line) line.textContent = [n.name || tr(this.d.lang(), '地圖上的位置', 'Point on map'), n.sub].filter(Boolean).join(' · ');
     };
     tick();
     this.poll = setInterval(tick, 250);

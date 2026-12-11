@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   back,
+  cloneFrame,
   closeToMap,
+  endpointKey,
   firstAvailableDirection,
   frameKey,
   initialNavigation,
@@ -18,6 +20,7 @@ import {
   updateCurrent,
   updateCurrentIf,
   type CameraSnapshot,
+  type PlanFrame,
   type MapFrame,
   type RouteFrame,
   type SearchFrame,
@@ -297,5 +300,36 @@ describe('system Back re-arming at the map root (PR 59 review)', () => {
     expect(step.state.stack).toEqual([]);
     expect(systemBackConsumable({ screen: 'map', stackDepth: step.state.stack.length })).toBe(false);
     expect(back(step.state).changed).toBe(false); // nothing internal left: the browser/WebView takes Back
+  });
+});
+
+describe('plan frames', () => {
+  const plan = (over: Partial<PlanFrame> = {}): PlanFrame => ({
+    kind: 'plan',
+    origin: { kind: 'you' },
+    destination: { kind: 'place', name: '台北101', lat: 25.034, lon: 121.5645, poiId: 'n1' },
+    departAt: null,
+    selectedKey: null,
+    detent: 'half',
+    camera: cam(),
+    ...over,
+  });
+  it('keys a trip by its ends: a place by its POI, a stop by its location, else its point', () => {
+    expect(endpointKey(null)).toBe('');
+    expect(endpointKey({ kind: 'you' })).toBe('you');
+    expect(endpointKey({ kind: 'stop', name: 'A', lat: 25, lon: 121.5, locationId: 'tpe:1' })).toBe('tpe:1');
+    expect(endpointKey({ kind: 'pin', name: '', lat: 25.0000049, lon: 121.5 })).toBe('25.00000,121.50000');
+    expect(frameKey(plan())).toBe('plan:you>n1');
+    expect(frameKey(plan({ origin: null }))).toBe('plan:>n1');
+    // The time and the option shown are not the trip: changing them is the same frame.
+    expect(frameKey(plan({ departAt: 1, selectedKey: 'k' }))).toBe(frameKey(plan()));
+  });
+  it('clones its ends and camera, empty ends included', () => {
+    const f = plan({ origin: null });
+    const c = cloneFrame(f) as PlanFrame;
+    expect(c).toEqual(f);
+    expect(c.destination).not.toBe(f.destination);
+    expect(c.camera).not.toBe(f.camera);
+    expect(c.origin).toBeNull();
   });
 });

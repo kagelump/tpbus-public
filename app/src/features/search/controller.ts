@@ -7,7 +7,7 @@ import { search, type SearchHit, type SearchIndex, type SearchOptions } from '..
 import { type Lang, tr } from '../../core/i18n';
 import { renderSearchResultsHtml, searchResultsStatus, type WalkMinutesFor } from '../../ui/search';
 import { focusControl, snapshotFocus, restoreFocus, isImeKey } from '../../ui/focus';
-import { placeSectionHtml, type PlaceRow, type PlaceState } from './places';
+import { MAX_PLACE_ROWS, placeSectionHtml, type PlaceRow, type PlaceState } from './places';
 
 /** Place search inside the search box (features/search/places): which queries it answers, its rows, and choosing one. */
 export interface SearchPlacesDeps {
@@ -88,6 +88,13 @@ export class SearchController {
       clearTimeout(this.tm);
       this.tm = setTimeout(() => this.show(), SEARCH_INPUT_DEBOUNCE_MS);
       this.syncEngaged();
+    });
+    // The committed character: Chrome and Android WebView send no input event after compositionend, so search here.
+    input.addEventListener('compositionend', () => {
+      this.composing = false;
+      this.queryEdited('text');
+      clearTimeout(this.tm);
+      this.tm = setTimeout(() => this.show(), SEARCH_INPUT_DEBOUNCE_MS);
     });
     // Engagement follows focus: wait for it to land (a key that re-renders under focus moves it within the keypad).
     document.addEventListener('focusin', () => this.syncEngaged());
@@ -285,7 +292,7 @@ export class SearchController {
         : renderSearchResultsHtml(this.hits, lang, this.d.walkMinutes);
     results.innerHTML = busHtml + placeHtml;
     this.d.setMapContext(this.hits.flatMap(h => (h.kind === 'place' ? [h.placeId] : [])));
-    setText(status, searchResultsStatus(this.hits, lang, placeState === 'ready' ? Math.min(this.placeRows.length, 5) : 0));
+    setText(status, searchResultsStatus(this.hits, lang, placeState === 'ready' ? Math.min(this.placeRows.length, MAX_PLACE_ROWS) : 0));
     if (snap) restoreFocus(results, snap, () => results.querySelector<HTMLElement>('.search-hit'), true);
   }
   /** The place data arrived or failed: redraw an open list. */

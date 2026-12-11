@@ -53,10 +53,15 @@ export class PinCard {
     card.addEventListener('keydown', e => {
       if (e.key === 'Escape') {
         e.preventDefault();
+        // Handled here: the app's Escape (goBack) must not also run and leave the stop or map screen.
+        e.stopPropagation();
         this.hide();
       }
     });
   }
+
+  /** What had focus before the card took it. */
+  private opener: HTMLElement | null = null;
 
   get open(): boolean {
     return !this.card.hidden;
@@ -66,6 +71,8 @@ export class PinCard {
   show(point: PlanPoint, screen: { x: number; y: number }, sub: string, reducedMotion: boolean): void {
     const lang = this.d.lang();
     this.point = point;
+    const prev = document.activeElement;
+    if (this.card.hidden) this.opener = prev instanceof HTMLElement && !this.card.contains(prev) ? prev : null;
     const name = point.name || tr(lang, '地圖上的位置', 'Point on map');
     this.card.innerHTML = pinCardHtml({ name, sub }, lang);
     this.card.hidden = false;
@@ -85,9 +92,13 @@ export class PinCard {
 
   hide(): boolean {
     if (this.card.hidden) return false;
+    const hadFocus = this.card.contains(document.activeElement);
     this.card.hidden = true;
     this.pin.hidden = true;
     this.point = null;
+    // Focus goes back where it was before the card took it (the map), not to the page body.
+    if (hadFocus && this.opener?.isConnected) this.opener.focus({ preventScroll: true });
+    this.opener = null;
     return true;
   }
 }
