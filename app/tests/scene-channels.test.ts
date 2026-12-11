@@ -51,6 +51,7 @@ const lane = (lon: number): { k: 'in' | 'out'; coords: [number, number][] }[] =>
 
 function inputs(c: PlaceScanCounters, o: Partial<SceneInputs> = {}): SceneInputs {
   return {
+    planLegs: [],
     catalog: sceneCatalog(places, p => p.locations.length, c),
     lang: 'zh-Hant',
     rendererStopCatalog: false,
@@ -220,6 +221,21 @@ describe('the catalog and the marks', () => {
 });
 
 describe('applySceneWrite (both map hosts)', () => {
+  it("keeps the planner's lines as written, and drops them with an empty write", () => {
+    const c = counters();
+    const leg = {
+      id: 'plan-0',
+      kind: 'planLeg' as const,
+      points: [
+        [121.5, 25],
+        [121.51, 25],
+      ] as const,
+      colorIndex: 0,
+    };
+    const on = applySceneWrite(inputs(c), { planLegs: [leg] }, c);
+    expect(new SceneChannelBuilder(c).build(on).planLegs).toEqual([leg]);
+    expect(applySceneWrite(on, { planLegs: [] }, c).planLegs).toEqual([]);
+  });
   const sides = (ids: string[], selectedId: string | null = ids[0] ?? null) => ({ locs: ids.map(l => loc(l)), selectedId, labels: [] });
   const island = { coords: strip, locs: ['a'], closed: false } as never;
 

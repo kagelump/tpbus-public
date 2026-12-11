@@ -154,6 +154,10 @@ export class WireContext {
         was?.nextBus,
         part(h => h.id === 'next-bus'),
       ),
+      planLegs: keep(
+        was?.planLegs,
+        part(h => h.kind === 'planLeg'),
+      ),
     };
     this.last = channels;
     const selectedSide = placeStops.find(s => s.selected)?.locationId ?? null;

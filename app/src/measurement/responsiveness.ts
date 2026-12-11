@@ -33,7 +33,7 @@ export interface StallWatchDeps {
 
 /** Cheap app state carried by `ui_stall`, all fixed values. */
 export interface StallContext {
-  screen: 'map' | 'search' | 'stop' | 'route' | 'unknown';
+  screen: 'map' | 'search' | 'stop' | 'route' | 'plan' | 'unknown';
   riding: 'yes' | 'no' | 'unknown';
   camera_moving: 'yes' | 'no' | 'unknown';
   catalog: 'loading' | 'ready' | 'failed' | 'unknown';
