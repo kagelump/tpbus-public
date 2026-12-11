@@ -757,7 +757,8 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   private writePlaces(places: SceneWrite['places']): void {
     const was = this.applyWrite({ places }).catalog,
       now = this.scene.catalog;
-    // The same list written again (a base write) is not a new catalog: the stop layer would rebuild the city's stops for nothing.
+    // The same list written again with the same weight function is not a new catalog (a weight function stands for fixed weights,
+    // `SceneWrite.places`): the stop layer would rebuild the city's stops for nothing.
     if (!this.handedCatalog || was.places !== now.places || was.weightOf !== now.weightOf)
       this.opts.stopCatalog?.(now.places, now.weightOf);
     this.handedCatalog = true;

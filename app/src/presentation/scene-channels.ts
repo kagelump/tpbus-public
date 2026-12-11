@@ -32,8 +32,8 @@ import { placeChanged, sameMarks, sceneCatalog, sceneMarks } from './scene-input
 
 /**
  * The place list, its index by location id and the weight that orders the labels: one object per write of the places. The place stops
- * are memoised on this object, so a weight that reads changing data (bootstrap.ts `placeWeight` reads the static index) is only read again
- * on the next places write: whoever changes that data writes the places again in the same task (bootstrap.ts `setIndex` does).
+ * are memoised on this object, so the weight is read again only on the next places write. A weight function stands for fixed weights
+ * (`SceneWrite.places`): new weights come as a new function (bootstrap.ts writes each catalog's own, `CatalogState.weightOf`).
  */
 export interface SceneCatalog {
   places: readonly Place[];
@@ -124,7 +124,10 @@ function frozenMap<K, V>(): ReadonlyMap<K, V> {
  * `applySceneWrite` turns one into the next inputs; each host then draws the channels that changed.
  */
 export interface SceneWrite {
-  /** The place list, and the weight that orders its labels (kept when not given). */
+  /**
+   * The place list, and the weight that orders its labels (kept when not given). A weight function stands for fixed weights: the same list
+   * with the same function is the same catalog (the gl host hands it on only when either changes), so new weights need a new function.
+   */
   places: { list: readonly Place[]; weight?: (p: Place) => number };
   lang: Lang;
   sides: SceneSides;

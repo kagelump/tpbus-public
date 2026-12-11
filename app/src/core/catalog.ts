@@ -1,6 +1,7 @@
 // The stop catalog: the static index and the places grouped from it, as one frozen value (refactor Phase 1 step 1.1,
 // docs/architecture/migration-plan.md). bootstrap.ts holds it in a store whose only writer is setIndex; readers take catalog.get().
 import { groupPlaces } from './group';
+import { placeVisitWeight } from './stop-catalog';
 import type { Id, Place, StaticIndex } from './types';
 
 export interface CatalogState {
@@ -9,6 +10,11 @@ export interface CatalogState {
   readonly placeById: ReadonlyMap<string, Place>;
   /** Boarding location id -> the place it belongs to. */
   readonly locToPlace: ReadonlyMap<string, Place>;
+  /**
+   * A place's label priority in this catalog (`placeVisitWeight` over this index). One function per catalog, so a map that keeps a place
+   * list while its list and weight function are the same keeps the right weights: new visits come with a new index, so a new catalog.
+   */
+  readonly weightOf: (p: Place) => number;
 }
 
 /** The catalog of `index`. The state is frozen; the index itself is not (deep-freezing it would cost boot time). */
@@ -21,7 +27,8 @@ export function buildCatalog(index: StaticIndex, time: (label: string, fn: () =>
     placeById = new Map(places.map(p => [p.id, p]));
     locToPlace = new Map(places.flatMap(p => p.locations.map(l => [l.id, p] as const)));
   });
-  return Object.freeze({ index, places: Object.freeze(places), placeById, locToPlace });
+  const weightOf = (p: Place) => placeVisitWeight(index, p);
+  return Object.freeze({ index, places: Object.freeze(places), placeById, locToPlace, weightOf });
 }
 
 /**
