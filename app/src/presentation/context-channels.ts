@@ -7,7 +7,7 @@ import type { PlatformFeature } from '../core/islands';
 import { nameFor, type Lang } from '../core/i18n';
 import { routeMapFeatures, type RouteMapInput } from '../core/route-map';
 import type { Direction, Place, StopLocation } from '../core/types';
-import { routeStopKey } from './tap-policy';
+import { routeStopKey, routeStopTap, type RouteStopTap } from './tap-policy';
 import type { MapCallout, RouteGeometry, RouteShapeRef, SemanticHighlight, StopPresentation } from '../renderer-api';
 import { TOKENS } from './tokens';
 
@@ -431,6 +431,31 @@ export function pillVisit(
 ): number {
   const v = route.pillVisits.get(routeStopKey(at.direction, at.occurrence, at.locationId));
   return (selected ? v?.selected : v?.destination) ?? at.occurrence;
+}
+
+/**
+ * What a renderer's route-stop tap opens, on every renderer (#637 item 6: the wire carries neither the visit a pill opens nor the hidden
+ * focus stops, so the host resolves both). `hit`: the marker as the renderer reports it (for a pill, its callout's target); `viaCallout`:
+ * the tap was on its pill, which opens the visit it is drawn for (`pillVisit`). A loop marker opens its own direction (`routeStopTap`).
+ */
+export function resolveRouteStopTap(
+  route: { pillVisits: ReadonlyMap<string, PillVisits>; loops: ReadonlySet<string> } | null,
+  routeStops: readonly StopPresentation[],
+  hit: { direction: Direction; occurrence: number; locationId: string },
+  viaCallout = false,
+): RouteStopTap {
+  let occurrence = hit.occurrence;
+  if (viaCallout && route) {
+    const selected = routeStops.some(
+      s =>
+        s.locationId === hit.locationId &&
+        s.routeOccurrence?.direction === hit.direction &&
+        s.routeOccurrence.occurrence === hit.occurrence &&
+        !!s.routeOccurrence.isSelected,
+    );
+    occurrence = pillVisit(route, hit, selected);
+  }
+  return routeStopTap(route?.loops ?? new Set(), { ...hit, occurrence });
 }
 
 const isFocus = (s: StopPresentation) => !!(s.routeOccurrence?.isContext || s.routeOccurrence?.isSelected);
