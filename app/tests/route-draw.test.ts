@@ -3,6 +3,7 @@ import { hashIds } from '../src/core/geometry/roadshapes';
 import { routeMapFeatures, type RouteMapInput } from '../src/core/route-map';
 import type { StopLocation } from '../src/core/types';
 import { callouts, hiddenFocusStops, routeChannels, visibleRouteStops } from '../src/presentation/context-channels';
+import { routeStopKey } from '../src/presentation/tap-policy';
 import {
   hiddenFocusKeys,
   routeDots,
@@ -197,14 +198,20 @@ describe('routeDraw', () => {
     expect(routePills(ch, routeCallouts(ch))).toEqual([]);
   });
 
-  it("carries the contract's branch flag on the lines that may mix branches, but no terminal or shared end on the wire", () => {
+  it("carries the contract's branch flag on the lines that may mix branches and its shared end (`isLoop`), but no terminal on the wire", () => {
     const ch = routeChannels(route(['a', 'b', 'c', 'a'], { sequenceMayMixBranches: true }));
     expect(ch.branches.size).toBeGreaterThan(0);
     expect([ch.terminals.size, ch.sharedEnds.size]).toEqual([1, 1]);
     expect(ch.routes.filter(r => r.branch).map(r => r.id)).toEqual([...ch.branches]); // GL draws no casing under them (step 3.6d)
     expect(ch.routes.every(r => !r.branch || r.approximate)).toBe(true); // a branch stretch is dashed on every renderer already
     expect(ch.routes.some(r => 'branch' in r && !r.branch)).toBe(false);
-    expect(ch.stops.some(s => s.routeOccurrence && ('isTerminal' in s.routeOccurrence || 'isLoop' in s.routeOccurrence))).toBe(false);
+    expect(ch.stops.some(s => s.routeOccurrence && 'isTerminal' in s.routeOccurrence)).toBe(false);
+    // the shared end is on the wire, so GlJsRenderer draws it square as the channel does (kagelump/tpbus#637 item 7)
+    const looped = ch.stops.filter(s => s.routeOccurrence?.isLoop);
+    expect(looped.map(s => routeStopKey(s.routeOccurrence!.direction, s.routeOccurrence!.occurrence, s.locationId))).toEqual([
+      ...ch.sharedEnds,
+    ]);
+    expect(ch.stops.some(s => s.routeOccurrence && 'isLoop' in s.routeOccurrence && !s.routeOccurrence.isLoop)).toBe(false);
   });
 
   it('opens a tapped feature as its own properties say, even one of the route drawn before (a stale source)', () => {
