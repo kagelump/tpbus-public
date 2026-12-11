@@ -78,6 +78,8 @@ export interface SceneInputs {
   rideAhead: { points: readonly (readonly [number, number])[]; muted: boolean } | null;
   /** The route view's next-bus line (null: none). */
   nextBus: readonly (readonly [number, number])[] | null;
+  /** The journey planner's option lines (features/plan `optionLines`); empty: none. */
+  planLegs: readonly SemanticHighlight[];
 }
 
 /** The route's lines, all its stops, whether any stretch is approximate, and its loop markers (context-channels' `routeChannels`). */
@@ -103,6 +105,8 @@ export interface SceneChannels {
   rideAhead: readonly SemanticHighlight[];
   /** The route view's next-bus line: none or one highlight. */
   nextBus: readonly SemanticHighlight[];
+  /** The journey planner's option lines, as written. */
+  planLegs: readonly SemanticHighlight[];
 }
 
 /** No place open. Frozen: shared by every host and test. */
@@ -142,6 +146,7 @@ export interface SceneWrite {
   rideAhead: SceneInputs['rideAhead'];
   route: RouteMapRenderInput | null;
   routeFocusVisible: boolean;
+  planLegs: SceneInputs['planLegs'];
 }
 
 /**
@@ -172,6 +177,7 @@ export function applySceneWrite(i: SceneInputs, w: Partial<SceneWrite>, counters
   }
   if (w.lanes !== undefined) s = { ...s, lanes: w.lanes };
   if (w.rideAhead !== undefined) s = { ...s, rideAhead: w.rideAhead };
+  if (w.planLegs !== undefined) s = { ...s, planLegs: w.planLegs };
   if (w.route !== undefined) s = { ...s, route: w.route, ...(w.route ? {} : { routeFocusVisible: true }) };
   if (w.routeFocusVisible !== undefined && w.routeFocusVisible !== s.routeFocusVisible)
     s = { ...s, routeFocusVisible: w.routeFocusVisible };
@@ -197,6 +203,7 @@ export const HIGHLIGHT_PART = {
   crossings: (h: SemanticHighlight) => h.kind === 'crossing',
   rideAhead: (h: SemanticHighlight) => h.id === 'ride-ahead',
   nextBus: (h: SemanticHighlight) => h.id === 'next-bus',
+  planLegs: (h: SemanticHighlight) => h.kind === 'planLeg',
 } as const;
 
 /** The last result of `fn`, while each argument is the same (`Object.is`) as last time. */
@@ -315,6 +322,9 @@ export class SceneChannelBuilder {
   nextBus(i: SceneInputs): readonly SemanticHighlight[] {
     return this.nextBusOf(i.nextBus);
   }
+  planLegs(i: SceneInputs): readonly SemanticHighlight[] {
+    return i.planLegs;
+  }
 
   /** Every channel. */
   build(i: SceneInputs): SceneChannels {
@@ -329,6 +339,7 @@ export class SceneChannelBuilder {
       callouts: this.callouts(i),
       rideAhead: this.rideAhead(i),
       nextBus: this.nextBus(i),
+      planLegs: this.planLegs(i),
     };
   }
 }

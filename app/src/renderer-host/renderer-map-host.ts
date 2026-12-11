@@ -236,6 +236,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     routeFocusVisible: true,
     rideAhead: null,
     nextBus: null,
+    planLegs: [],
   };
   private readonly channels: SceneChannelBuilder;
   private themes: ViewThemes = { ...DEFAULT_THEMES };
@@ -750,6 +751,10 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     if (w.rideAhead !== undefined) {
       this.applyWrite({ rideAhead: w.rideAhead });
       this.syncHighlights('rideAhead');
+    }
+    if (w.planLegs !== undefined) {
+      this.applyWrite({ planLegs: w.planLegs });
+      this.syncHighlights('planLegs');
     }
     if (w.route !== undefined) this.writeRoute(w.route);
     if (w.routeFocusVisible !== undefined) this.writeRouteFocusVisible(w.routeFocusVisible);

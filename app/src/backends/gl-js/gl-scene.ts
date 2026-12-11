@@ -39,6 +39,7 @@ import type { Lang } from '../../core/i18n';
 import { perfFlag, tlog } from '../../perf';
 import { ROUTE_SELECTION_INK, routeDirectionColour } from '../../core/route-map';
 import { TOKENS } from '../../presentation/tokens';
+import { PLAN_WALK_COLOR } from '../../renderer-api';
 import { SourceWriter } from './source-writer';
 import { routeStopsAt } from './gl-map-driver';
 import type { SceneChannels } from '../../presentation/scene-channels';
@@ -58,9 +59,8 @@ import type { HitTarget, Viewport } from '../../renderer-api';
 
 const EMPTY = { type: 'FeatureCollection', features: [] } as GeoJSON.FeatureCollection;
 /** Our overlay sources, written through `SourceWriter`: their layers are hidden while they are empty. */
-const OVERLAYS = 'route route-approx route-casing route-stops next-bus islands zebra lanes bays chevs ride-ahead you-cone you-acc'.split(
-  ' ',
-);
+const OVERLAYS =
+  'route route-approx route-casing route-stops next-bus islands zebra lanes bays chevs ride-ahead plan-legs you-cone you-acc'.split(' ');
 
 const MARCH_MS = 50;
 /** The selected route stop's colour (its `rt-selected` marker), which its dot and the route's pills take. */
@@ -495,6 +495,7 @@ export class GlScene {
       source: 'route-stops',
       paint: { 'circle-radius': 22, 'circle-color': '#000000', 'circle-opacity': 0, 'circle-stroke-width': 0 },
     });
+    this.addPlanLegs();
     this.addRideAhead();
     // The "you" view cone is a ground wedge in map space, so the map's own pitch, bearing and perspective foreshorten it. It goes just above the
     // base map's 3D buildings (they would otherwise hide it) and below the base map's symbols, so labels stay legible, and below every TPBUS overlay.
@@ -565,6 +566,56 @@ export class GlScene {
    * while the bus is off its route, the whole route muted (thin and faint, so it reads as where the bus is meant to go, not where it is).
    * Moved from main.ts (step 3.6b): drawn from the ride-ahead channel on both feeders.
    */
+  /** The journey planner's option lines (features/plan), under the 3D buildings like the ride's line. */
+  private addPlanLegs() {
+    const m = this.map;
+    m.addSource('plan-legs', { type: 'geojson', data: EMPTY });
+    const below = this.buildingLayerId(),
+      walk = ['boolean', ['get', 'walk'], false],
+      sel = ['boolean', ['get', 'sel'], true];
+    m.addLayer(
+      {
+        id: 'plan-legs-casing',
+        type: 'line',
+        source: 'plan-legs',
+        filter: ['!', walk] as any,
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': '#ffffff',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 12, 6, 17, 12] as any,
+          'line-opacity': ['case', sel, 1, 0.5] as any,
+        },
+      },
+      below,
+    );
+    m.addLayer(
+      {
+        id: 'plan-legs',
+        type: 'line',
+        source: 'plan-legs',
+        filter: ['!', walk] as any,
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': ['get', 'color'] as any,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 12, 3.5, 17, 7] as any,
+          'line-opacity': ['case', sel, 1, 0.45] as any,
+        },
+      },
+      below,
+    );
+    m.addLayer(
+      {
+        id: 'plan-legs-walk',
+        type: 'line',
+        source: 'plan-legs',
+        filter: walk as any,
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#5b6670', 'line-width': 3, 'line-dasharray': [0.5, 2], 'line-opacity': ['case', sel, 0.9, 0.4] as any },
+      },
+      below,
+    );
+  }
+
   private addRideAhead() {
     const m = this.map;
     m.addSource('ride-ahead', { type: 'geojson', data: EMPTY });
@@ -678,6 +729,7 @@ export class GlScene {
       else this.labels.clear();
     }
     if (ch.rideAhead !== was?.rideAhead) this.drawRideAhead(ch.rideAhead);
+    if (ch.planLegs !== was?.planLegs) this.drawPlanLegs(ch.planLegs);
     if (ch.nextBus !== was?.nextBus)
       this.sources.write('next-bus', {
         type: 'FeatureCollection',
@@ -690,6 +742,22 @@ export class GlScene {
     if (ch.route !== was?.route) this.drawRoute(ch);
     // The route's pills come from the callouts too: they change with the route and with the focus (hidden: the ride destination's only).
     if (ch.route && (ch.route !== was?.route || ch.callouts !== was?.callouts)) this.drawRoutePills(ch);
+  }
+  /** The journey planner's option lines: each leg in its palette colour; walks (the neutral slot) dashed. */
+  private drawPlanLegs(legs: SceneChannels['planLegs']) {
+    const pal = TOKENS.palette;
+    this.sources.write('plan-legs', {
+      type: 'FeatureCollection',
+      features: legs.map(h => ({
+        type: 'Feature' as const,
+        properties: {
+          color: pal[(((h.colorIndex ?? 0) % pal.length) + pal.length) % pal.length],
+          walk: h.colorIndex === PLAN_WALK_COLOR,
+          sel: h.selected !== false,
+        },
+        geometry: { type: 'LineString' as const, coordinates: h.points.map(p => [p[0], p[1]]) },
+      })),
+    });
   }
   /** The ride-ahead channel: the road ahead of the followed bus, or the whole route muted. */
   private drawRideAhead(ahead: SceneChannels['rideAhead']) {

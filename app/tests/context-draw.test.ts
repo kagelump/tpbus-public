@@ -52,6 +52,7 @@ const sides = (selectedId: string | null, labels: string[] = ['往東', '往西'
 
 function inputs(o: Partial<SceneInputs> = {}): SceneInputs {
   return {
+    planLegs: [],
     catalog: sceneCatalog(places, p => p.locations.length, counters()),
     lang: 'zh-Hant',
     rendererStopCatalog: true,
