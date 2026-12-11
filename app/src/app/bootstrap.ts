@@ -24,7 +24,6 @@ import { StaticCatalog } from '../services/static-catalog';
 import { installCatalogAdoption } from './catalog-adoption';
 import { connectionChanged as connectionChangedFor } from './connectivity';
 import { store } from '../core/store';
-import { placeVisitWeight } from '../core/stop-catalog';
 import { palOf } from '../core/theme';
 import { buildSearchIndex, search, type SearchIndex } from '../core/search';
 import {
@@ -1121,12 +1120,6 @@ export function bootstrap(env: AppEnv): void {
   });
   const toggleLanguage = () => setLanguage(uiLang() === 'en' ? 'zh-Hant' : 'en');
   /**
-   * Collision priority of a place's pill: the number of route visits across its sides (a busy intersection outranks a single-side stop).
-   * It reads the current index, so the map's place list is written again with every index change (setIndex): the map's channel builders
-   * rebuild the place stops only on a new places write (presentation/scene-channels.ts).
-   */
-  const placeWeight = (p: Place): number => placeVisitWeight(catIndex(), p);
-  /**
    * The place a map tap names. The iOS map draws stops from the catalog built into the app (renderer contract §17), whose place ids can
    * differ from the live data's when a place's sides changed since: the tapped side then finds its place by location id.
    */
@@ -1142,7 +1135,9 @@ export function bootstrap(env: AppEnv): void {
     tlog('  setIndex: places', undefined, { places: catPlaces().length });
     // The map's places with the new index's weights, in the same task: the only catalog writer, so no index change goes without one.
     const tMap = nowMs();
-    mapIntent.writeBase({ places: { list: catPlaces(), weight: placeWeight } });
+    // Each catalog's own weight (`CatalogState.weightOf`, over its index): the map keeps a list it was given with the same weight function.
+    const c = catalog.get();
+    mapIntent.writeBase({ places: c ? { list: c.places, weight: c.weightOf } : { list: NO_PLACES, weight: () => 0 } });
     tlog('  setIndex: map places', tMap);
   }
 
@@ -1296,7 +1291,7 @@ export function bootstrap(env: AppEnv): void {
     const startCamera = fixture ? FIXTURE_VIEW : (savedView?.camera ?? TAIPEI_VIEW);
     if (savedView) launch.startFrom({ lat: startCamera.center[1], lon: startCamera.center[0] });
     const tMap = nowMs(),
-      mapReady = mapHost.init('map', [], startCamera, placeWeight);
+      mapReady = mapHost.init('map', [], startCamera);
     mapReady.catch(() => {}); // awaited below; this only keeps an early failure from being reported as unhandled meanwhile
     dataChoice = fixtureParam === 'long' ? 'long' : fixture;
     const dataInit = data.init(dataChoice);
@@ -1310,7 +1305,10 @@ export function bootstrap(env: AppEnv): void {
     tlog('map init', tMap);
     // Keeps that copy current: written a few seconds after new stop data, or at once if the app is hidden or closed first.
     const quickKeeper = fixture || devData ? null : new QuickStopsKeeper();
-    const keepQuick = () => quickKeeper?.offer(catPlaces(), placeWeight);
+    const keepQuick = () => {
+      const c = catalog.get();
+      if (c) quickKeeper?.offer(c.places, c.weightOf);
+    };
     if (quickKeeper) {
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') void quickKeeper.flush();
@@ -1686,6 +1684,7 @@ export function bootstrap(env: AppEnv): void {
     uiLang: () => uiLang(),
     observeSourceClock: (sourceUpdatedAt, now) => mapHost.signals?.observeSourceClock(sourceUpdatedAt, now),
     deviceClock: () => deviceClock.estimate(),
+    busNearStop: a => fleet.busNearStop(a),
     paintCardRouteLoading: () => paintCardRouteLoading(),
     setText: (el, text) => setText(el, text),
     announce: text => announce(text),
@@ -3516,7 +3515,11 @@ export function bootstrap(env: AppEnv): void {
     };
     if (mapHost.signals) mapHost.signals.onPick = p => mc.showSignal(p, uiLang());
     mc.onChoose = o => mapHost.selectDot(o.lid, o.pid);
-    mc.onChange = () => mapHost.stops?.schedule(0);
+    mc.onChange = () => {
+      mapHost.stops?.schedule(0);
+      // The card can open with no page input (a native map tap, the chooser replayed after the data): Back must still know it (#639).
+      syncBrowserBackArmed();
+    };
     mapEvents.emptyTap.on(() => {
       const open = mc.isOpen();
       mc.close();
@@ -3540,8 +3543,8 @@ export function bootstrap(env: AppEnv): void {
             return {
               lid: o.lid,
               pid: o.pid,
-              name: p ? (uiLang() === 'en' ? (p.nameEn ?? p.name) : p.name) : (l?.name ?? ''),
-              sub: l ? (uiLang() === 'en' ? (l.nameEn ?? l.address) : l.address) || undefined : undefined,
+              name: p ? nameFor(uiLang(), p.name, p.nameEn) : l ? nameFor(uiLang(), l.name, l.nameEn) : '',
+              sub: l ? nameFor(uiLang(), l.address, l.nameEn) || undefined : undefined,
               colour: palOf(ci).c,
             };
           }),

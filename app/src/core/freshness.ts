@@ -35,6 +35,8 @@ export interface FreshnessPolicy {
   readonly savedFixMs: number;
   /** No fix older than this is believed, from any source. `core/fix-policy.ts`. */
   readonly anyFixMs: number;
+  /** Stop card: an overdue held estimate reads 公車在附近 only while a GPS report this fresh puts a bus of it just before the stop. `core/bus-nearby.ts`. */
+  readonly busNearbyMs: number;
   /** The rider estimate, by purpose (`core/rider-estimate.ts`). */
   readonly estimate: Readonly<Record<EstimatePurpose, EstimateFreshness>>;
 }
@@ -48,6 +50,7 @@ export const FRESHNESS: FreshnessPolicy = {
   originFixMs: 10 * 60_000,
   savedFixMs: 2 * 3600_000,
   anyFixMs: 6 * 3600_000,
+  busNearbyMs: 45_000,
   estimate: {
     // The journey bar and the map: the reminder's 15 s rule (the Live Activity's), and a bus as fresh as the banner allows.
     display: { reminderMs: 15_000, busMs: 60_000, busCorroboratedMs: 60_000, deviceMs: 15_000 },

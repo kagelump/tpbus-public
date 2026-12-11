@@ -33,6 +33,11 @@ export interface BusCandidate {
   stopsAway: number | null;
   /** `reported-past` only: record time (source clock) of the stop event that says so. */
   at?: number;
+  /**
+   * `approaching` only, when the bus's newest GPS report is itself matched to this direction: that report's time (source clock) and how
+   * far along the route it puts the bus before the stop (negative past it). Unlike `distanceM`, never a guess past the report.
+   */
+  report?: { t: number; toStopM: number };
 }
 export interface NextBus extends BusCandidate {
   distanceM: number;

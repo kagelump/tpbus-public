@@ -98,7 +98,8 @@ export interface SystemBack {
 }
 
 /** Inputs after which what Back would close may have changed: a tap, a key, a dialog's close (it does not bubble, so it is captured) and
- *  the end of an animated close. Each schedules one `peek` for the native shell. */
+ *  the end of an animated close. Each schedules one `sync`: the spare entry is re-armed for a layer the input opened (the map card, a
+ *  pending card entry, a loading route) and the native shell is told. */
 const CHANGE_EVENTS = ['click', 'pointerup', 'keyup', 'close', 'transitionend'] as const;
 
 /**
@@ -109,8 +110,9 @@ const CHANGE_EVENTS = ['click', 'pointerup', 'keyup', 'close', 'transitionend'] 
  * such as ✕) owns nothing, so it is passed on to the browser: one press leaves, never a swallowed no-op. Android's Back asks the page
  * first (MainActivity's `tpbus:android-back`): the event is cancelled only when the chain takes it, and an uncancelled one leaves the app.
  * `nativeOwnsBack`, when the shell has one, is told whether the chain has anything to close, so the platform's own Back (Android's
- * predictive Back) is taken by the app only then and otherwise previews and performs going home. It is told after a transition (`sync`),
- * a Back, or an input that may have closed something; a layer that opens without an input must call `sync`. Arms the entry now.
+ * predictive Back) is taken by the app only then and otherwise previews and performs going home. Both are brought up to date after a
+ * transition (`sync`), a Back, or an input that may have opened or closed something; a layer that opens without an input must call
+ * `sync`. Arms the entry now.
  */
 export function installSystemBack(
   win: BackWindow,
@@ -141,21 +143,21 @@ export function installSystemBack(
       if (published === owns) published = undefined;
     });
   };
-  let pending: ReturnType<typeof setTimeout> | undefined;
-  const publishSoon = () => {
-    if (!nativeOwnsBack || pending !== undefined) return;
-    pending = setTimeout(() => {
-      pending = undefined;
-      publish();
-    }, 0);
-  };
   const sync = () => {
     if (chain.peek(system)) ensureArmed();
     publish();
   };
+  let pending: ReturnType<typeof setTimeout> | undefined;
+  const syncSoon = () => {
+    if (pending !== undefined) return;
+    pending = setTimeout(() => {
+      pending = undefined;
+      sync();
+    }, 0);
+  };
   ensureArmed();
   publish();
-  if (nativeOwnsBack) for (const type of CHANGE_EVENTS) win.addEventListener(type, publishSoon, true);
+  for (const type of CHANGE_EVENTS) win.addEventListener(type, syncSoon, true);
   win.addEventListener('popstate', () => {
     // A Back always leaves the spare entry. Arriving while it was already spent (or onto an entry still marked as it) is a Forward
     // onto it: it is in place again, and this was no Back. The marker alone cannot tell, as the app's own replaceState calls drop it.

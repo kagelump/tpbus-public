@@ -303,6 +303,11 @@ describe('RendererMapHost options (step 3.6c)', () => {
     host.setPlaces(places, weight);
     host.setPlaces(places, weight);
     expect(stopCatalog).toHaveBeenCalledTimes(4);
+    // New weights come as a new function (a weight function stands for fixed weights): the same list is handed on again with them.
+    const reweighed = (p: Place) => p.locations.length;
+    host.setPlaces(places, reweighed);
+    expect(stopCatalog).toHaveBeenCalledTimes(5);
+    expect(stopCatalog).toHaveBeenLastCalledWith(places, reweighed);
     const side = vi.spyOn(host.buses, 'setSelected'); // the fleet channel's side rule follows the open place's selected side
     host.setLocations(a.locations, 'a1');
     expect(side).toHaveBeenLastCalledWith('a1', 0);

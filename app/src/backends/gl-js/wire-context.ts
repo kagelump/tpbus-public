@@ -7,7 +7,9 @@
 // contract's `branch` flag, the stretches that may mix branches and get no casing, is sent (step 3.6d), and `isLoop`, a circular route's
 // shared end, drawn square): the casing's route order, the loop markers (the host resolves a tap on one), the hidden focus stops (the
 // host absorbs a tap on one), and the visits a pill opens (the host resolves them). Here a route's terminals are its direction's first and
-// last markers, its loop markers the ones in the other direction, its casing in the routes' order; the rest are empty.
+// last markers, its loop markers the ones in the other direction, its casing in the routes' order. The last two stay empty and GlScene
+// reads neither: what a tap means there is the host's on every renderer (presentation/context-channels.ts `resolveRouteStopTap`), so the
+// GL map draws and reports exactly what the native maps do (#637 item 6).
 import { palOf } from '../../core/theme';
 import { sameData } from '../../core/same-data';
 import { memoLast, type RouteChannel, type SceneChannels } from '../../presentation/scene-channels';

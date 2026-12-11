@@ -734,6 +734,7 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
         departures: stopSession.arrivals.departures,
         city: cityOfLocations(index(), [stopSession.selLoc]),
         index: index(),
+        busNearby: a => fleet.busNearStop(a),
       });
       const sourceClock = stopSession.arrivals.result ? sourceClockText(view.sourceUpdatedAt, now) : null;
       return {
