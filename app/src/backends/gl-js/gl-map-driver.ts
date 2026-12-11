@@ -25,6 +25,7 @@ import type {
   Insets,
   LocationPresentation,
   RenderProfile,
+  SignalHead,
   TransitContext,
   Viewport,
 } from '../../renderer-api';
@@ -653,6 +654,9 @@ export class MapLibreDriver implements GlMapDriver {
   }
   setFleet(fleet: readonly FleetTrack[]): void {
     this.scene?.setFleet(fleet);
+  }
+  setSignals(heads: readonly SignalHead[]): void {
+    this.scene?.setSignals(heads);
   }
 
   /** Whether the map shows at all (the scene profile's visibility). */

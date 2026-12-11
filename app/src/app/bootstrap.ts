@@ -4308,7 +4308,7 @@ export function bootstrap(env: AppEnv): void {
         lang: () => uiLang(),
         cameraAnimating: () => mapHost.appCamera.moving,
         // The GL JS backend's own objects (app/gl-diagnostics.ts): null on a native renderer.
-        ...glDiagnosticReads(glBackend),
+        ...glDiagnosticReads(glBackend, mapHost.signals),
         otaChecked: () => otaChecked,
         journey: () => (journey ? journeyDiag(journey.state.get()) : null),
         openStop: (placeId, locId) => stopScreen.selectPlace(placeId, locId),

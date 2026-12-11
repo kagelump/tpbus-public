@@ -21,14 +21,29 @@ import {
   type RouteUse,
 } from '../core/signals/heads';
 import { clockBoundS, DEFAULT_CLOCK_U_S, type SignalStateBundle } from '../core/signals/state';
-import { nativeSignalHeads, signalFeatures, signalRefreshDelayMs } from '../presentation/signal-channel';
+import { nativeSignalHeads, signalFeatures, signalLookKey, signalRefreshDelayMs } from '../presentation/signal-channel';
 import type { CoordinatorDeps } from './fleet-coordinator';
+
+/** What the signals coordinator needs besides the host: the device clock, and what the renderer and the build ask for. */
+export interface SignalDeps extends Pick<CoordinatorDeps, 'deviceNow'> {
+  /**
+   * The renderer draws the web map's signal look (`RendererCapabilities.signalDetail`): each head carries its look, unknown heads are sent,
+   * and the heads are evaluated every second while any is drawn (or a card is open), sent only when what they show changed.
+   */
+  detail?: () => boolean;
+  /** The heads show off the route view too (debug builds on the web map, which always drew them there). Default: the route view only. */
+  everywhere?: boolean;
+}
+/** How often a `detail` renderer's heads are evaluated while any is drawn (the web map's own clock always ran this often). */
+const DETAIL_TICK_MS = 1000;
 
 /** The part of the map host the signals coordinator drives and reads. */
 export interface SignalHost {
   pushSignals(heads: readonly SignalHead[]): void;
   camera(): Pick<Camera, 'zoom'>;
   visibleBounds(): GeoBounds | null;
+  /** Where the gate looks for controllers, when not the framing band (`visibleBounds`): the web map's whole view. */
+  signalBounds?(): GeoBounds | null;
 }
 
 /**
@@ -85,10 +100,14 @@ export class NativeSignalCoordinator {
   private onRefresh: (() => void) | null = null;
   /** While a card is open: re-describe it every second (its stages and countdowns), as the GL map does, without resending the heads. */
   private cardTimer: ReturnType<typeof setInterval> | undefined;
+  /** What the last heads sent show (`signalLookKey`), for a `detail` renderer: equal heads are not sent again. */
+  private lookKey = '';
+  /** The head whose card is open (its id as sent), or null: `onSelected` hears each change (the web map rings it). */
+  onSelected: ((headId: string | null) => void) | null = null;
 
   constructor(
     private host: SignalHost,
-    private deps: Pick<CoordinatorDeps, 'deviceNow'>,
+    private deps: SignalDeps,
   ) {}
 
   setBundle(_b: SignalStateBundle | null): void {
@@ -110,12 +129,13 @@ export class NativeSignalCoordinator {
 
   setEnabled(on: boolean): void {
     this.isRequested = on;
-    const active = on && this.routeContext;
+    const active = on && (this.routeContext || !!this.deps.everywhere);
     this.enabled = active;
     if (!active) {
       clearTimeout(this.timer);
       this.heads = [];
       this.sources.clear();
+      this.lookKey = '';
       this.host.pushSignals([]);
       this.dropCard();
     } else {
@@ -173,8 +193,31 @@ export class NativeSignalCoordinator {
     this.refresh();
   }
 
-  obstacleRects(): never[] {
-    return [];
+  /**
+   * The camera came to rest: the heads in view are picked again (off a ride; a ride's heads follow the bus's progress instead, and a ride
+   * without its route's shape picks them in view too).
+   */
+  cameraSettled(): void {
+    if (!this.enabled || !this.dir || (this.ride && this.rideRoute)) return;
+    this.refresh();
+  }
+
+  /** The head features the signals channel picks now (the diagnostics' `signalFeatures`), at the camera as it is. */
+  features(nowMs = Date.now()): DirFeature[] | null {
+    if (!this.dir) return null;
+    return signalFeatures({
+      dir: this.dir,
+      ride: this.ride,
+      rideRoute: this.rideRoute,
+      rideAhead: this.rideAhead,
+      dirById: this.dirById,
+      dirCs: this.dirCs,
+      uses: this.uses,
+      zoom: () => this.host.camera().zoom,
+      bounds: () => this.host.signalBounds?.() ?? this.host.visibleBounds(),
+      nowMs,
+      clockUncertaintyS: this.clockUncertaintyS,
+    });
   }
   /**
    * A tap on a head (its id as sent; `HitTarget` kind `signal`): open its card through `onPick`. A head no longer sent opens nothing. The
@@ -185,6 +228,7 @@ export class NativeSignalCoordinator {
     const p = f && this.describe(f);
     if (!f || !p) return;
     this.picked = f;
+    this.onSelected?.(headId);
     this.onPick?.(p);
     clearInterval(this.cardTimer);
     this.cardTimer = setInterval(() => this.onRefresh?.(), 1000);
@@ -195,6 +239,7 @@ export class NativeSignalCoordinator {
   }
   /** No card open: stop describing its head. */
   private forget(): void {
+    if (this.picked) this.onSelected?.(null);
     this.picked = null;
     clearInterval(this.cardTimer);
   }
@@ -262,25 +307,15 @@ export class NativeSignalCoordinator {
       if (this.heads.length) {
         this.heads = [];
         this.sources.clear();
+        this.lookKey = '';
         this.host.pushSignals([]);
       }
       this.dropCard();
       return;
     }
     const now = Date.now();
-    const features = signalFeatures({
-      dir: this.dir,
-      ride: this.ride,
-      rideRoute: this.rideRoute,
-      rideAhead: this.rideAhead,
-      dirById: this.dirById,
-      dirCs: this.dirCs,
-      uses: this.uses,
-      zoom: () => this.host.camera().zoom,
-      bounds: () => this.host.visibleBounds(),
-      nowMs: now,
-      clockUncertaintyS: this.clockUncertaintyS,
-    });
+    const features = this.features(now) ?? [];
+    const detail = !!this.deps.detail?.();
 
     // The signal model runs on the app clock (`Date.now`, pinned in perf scenario builds); the renderer's epochs are the device's own clock
     // (Contract §7, clock anchoring), as the fleet's knots are. Without this a pinned clock in the past sends windows that have already ended.
@@ -292,12 +327,22 @@ export class NativeSignalCoordinator {
       nowMs: now,
       deviceNowMs: this.deps.deviceNow(),
       ride: this.ride,
+      detail,
     });
     this.heads = heads;
     this.sources = sources;
-    this.host.pushSignals(heads);
+    if (detail) {
+      // the web map's look changes at any boundary (an amber, an unknown edge), not only at a countdown's: evaluated every second, as its
+      // own clock did, and sent only when it shows something new (the countdown's seconds are the renderer's to tick)
+      const key = signalLookKey(heads);
+      if (key !== this.lookKey) {
+        this.lookKey = key;
+        this.host.pushSignals(heads);
+      }
+    } else this.host.pushSignals(heads);
     this.onRefresh?.(); // an open card follows the model at every reconcile too
 
-    this.timer = setTimeout(() => this.refresh(), signalRefreshDelayMs(nextFlip, now));
+    const delay = detail && (heads.length || this.picked) ? DETAIL_TICK_MS : signalRefreshDelayMs(nextFlip, now);
+    this.timer = setTimeout(() => this.refresh(), delay);
   }
 }

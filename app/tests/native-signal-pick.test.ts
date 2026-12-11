@@ -45,7 +45,7 @@ const bundle: DirBundle = {
   ],
 };
 
-function setup() {
+function setup(deps: { detail?: () => boolean; everywhere?: boolean } = {}, routeContext = true) {
   vi.useFakeTimers({
     now: Date.parse('2026-12-02T10:00:07+08:00'),
     toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
@@ -56,9 +56,9 @@ function setup() {
     camera: () => ({ zoom: 17 }),
     visibleBounds: () => ({ west: junction[0] - 0.003, south: junction[1] - 0.003, east: junction[0] + 0.003, north: junction[1] + 0.003 }),
   };
-  const signals = new NativeSignalCoordinator(host, { deviceNow: () => Date.now() });
+  const signals = new NativeSignalCoordinator(host, { deviceNow: () => Date.now(), ...deps });
   signals.setDirBundle(bundle);
-  signals.setRouteContext(true);
+  signals.setRouteContext(routeContext);
   signals.setEnabled(true);
   const picks: NativeSignalPick[] = [];
   signals.onPick = p => picks.push(p);
@@ -119,6 +119,59 @@ describe('NativeSignalCoordinator signal cards', () => {
     signals.open(pushes.at(-1)![0]!.id);
     signals.setRouteContext(false); // leaving the route view
     expect(refreshed.at(-1)).toBeNull(); // bootstrap.ts closes a card whose repick is null
+    signals.dispose();
+  });
+});
+
+describe('NativeSignalCoordinator for a signalDetail renderer (the web map)', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('sends each head with its look, and sends them again only when what they show changes', () => {
+    const { signals, pushes } = setup({ detail: () => true });
+    const heads = pushes.at(-1)!;
+    expect(heads.length).toBe(4); // every approach, the red ones too
+    for (const h of heads) expect(h.look?.ball.state).toMatch(/red|amber|green|unknown/);
+    const sent = pushes.length;
+    vi.advanceTimersByTime(3000); // evaluated every second; at 10:00:07 the first stage stays green until 10:00:40
+    expect(pushes).toHaveLength(sent);
+    vi.advanceTimersByTime(35_000); // past the change to amber
+    expect(pushes.length).toBeGreaterThan(sent);
+    signals.dispose();
+  });
+
+  it('a native renderer gets no look, and its heads are resent at each reconcile', () => {
+    const { signals, pushes } = setup();
+    expect(pushes.at(-1)!.every(h => h.look === undefined)).toBe(true);
+    signals.dispose();
+  });
+
+  it('shows the heads off the route view only when asked to (debug builds on the web map)', () => {
+    const off = setup({ detail: () => true }, false);
+    expect(off.pushes.at(-1) ?? []).toEqual([]);
+    off.signals.dispose();
+    vi.useRealTimers();
+    const on = setup({ detail: () => true, everywhere: true }, false);
+    expect(on.pushes.at(-1)!.length).toBeGreaterThan(0);
+    on.signals.dispose();
+  });
+
+  it('tells which head has its card open (the web map rings it)', () => {
+    const { signals, pushes } = setup({ detail: () => true });
+    const selected: (string | null)[] = [];
+    signals.onSelected = id => selected.push(id);
+    const id = pushes.at(-1)![0]!.id;
+    signals.open(id);
+    signals.select(null);
+    expect(selected).toEqual([id, null]);
+    signals.dispose();
+  });
+
+  it('picks the heads in view again when the camera settles, not during a ride on a route', () => {
+    const { signals, pushes } = setup();
+    const n = pushes.length;
+    signals.cameraSettled();
+    expect(pushes.length).toBe(n + 1);
+    expect(signals.features()!.filter(f => f.k === 'h').length).toBe(4);
     signals.dispose();
   });
 });

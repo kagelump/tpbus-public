@@ -76,7 +76,7 @@ buses ahead, the followed bus last with a heavier outline.
 
 ### Countdowns on the canvas
 
-In low power `SignalLayer.setCountdownsOnCanvas(true)` hides `sig-cd` and hands the badges (position, image key, tall, approximate) to the
+While a bus is followed (any ride profile; GlSceneFeed `setFollowing`) `SignalLayer.setCountdownsOnCanvas(true)` hides `sig-cd` and hands the badges (position, image key, tall, approximate) to the
 bus layer, which draws the same badge images at the same anchor and offset as the symbol layer. A tick redraws the 2D canvas only. The badge
 itself is no longer a tap target in this mode; its head still is.
 

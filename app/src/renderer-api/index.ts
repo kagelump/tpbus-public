@@ -373,6 +373,27 @@ export interface SignalHead {
   emphasisMove?: SignalMove;
   /** 'kerbPost' stands the head on a post at its left edge so it never covers the road (follow view). Default 'junction'. */
   placement?: 'junction' | 'kerbPost';
+  /** `signalDetail` renderers only: the web map's look of the head (its chevrons, unknown lights and route dimming). */
+  look?: SignalHeadLook;
+}
+
+/** A light as the web map draws it: a state the model may not know, steady or flashing. */
+export interface SignalLight {
+  state: 'red' | 'amber' | 'green' | 'unknown';
+  flashing?: boolean;
+}
+
+/**
+ * The web map's look of a head (`RendererCapabilities.signalDetail`): what it shows now. A `signalDetail` renderer draws the latest look it
+ * was sent (the host sends a head again whenever its look changes), and reads only the countdown from the windows.
+ */
+export interface SignalHeadLook {
+  /** The balls as the head shows them now (unknown: all unlit). `phases` keep the countdown's state (the route's movement). */
+  ball: SignalLight;
+  /** Every movement the approach has, in L S R order, with its light now: the zoomed-out chevron head (one arrow per movement). */
+  movements: readonly (SignalLight & { move: SignalMove })[];
+  /** A route is selected: whether it goes through this head (drawn in full, else dimmed). Absent: no route. */
+  routeUse?: boolean;
 }
 
 export interface SignalState {
@@ -563,10 +584,10 @@ export interface RendererCapabilities {
    */
   routeShapes: boolean;
   /**
-   * The renderer draws the signal heads from its own signal data, not `SceneSnapshot.signals` (GL JS, until the signals move to the
-   * scene): a signal hit may name a head the scene does not carry. Absent: false.
+   * The renderer draws the web map's signal look (`SignalHead.look`). The sender then adds each head's look, also sends heads whose state
+   * is unknown (with no `phases`), and sends a head again whenever its look changes, not only when a window ends. Absent: false.
    */
-  ownSignalHeads?: boolean;
+  signalDetail?: boolean;
   /**
    * The renderer draws the web map's bus detail: each track's own livery (`VehicleTrack.bodyHex`, `stripeHex`) and its recent GPS reports
    * (`reports`, a faint trail behind the bus). The sender adds those fields only for a renderer that reports this. Absent: false.

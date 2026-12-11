@@ -1,7 +1,7 @@
 // The diagnostics reads of the GL JS backend's own objects (app/platform.ts `GlBackend`: the MapLibre map and GlScene's layers), for the
 // browser flows that check how GL JS draws (marked GL-specific; a native renderer has none of them). Pulled out of bootstrap.ts so that
-// tests/gl-diagnostics.test.ts can run them on a real GlScene: `signalFeatures` reads a private method at runtime, and a rename there
-// would make it silently null.
+// tests/gl-diagnostics.test.ts can run them on a real GlScene. `signals` is the host's signal coordinator, which picks the heads every
+// backend draws (camera-settle reads its refreshes and timer).
 import type { GlBackend } from './platform';
 import type { GlBackendDiag, SignalFeatureDiag } from './diagnostics';
 
@@ -10,20 +10,18 @@ export interface GlDiagnosticReads {
   gl(): GlBackendDiag | null;
 }
 
-/** The signal layer's private reads (backends/gl-js/signal-layer.ts). */
-interface SignalParts {
-  dirLive?: (t: number) => { features: SignalFeatureDiag[] };
-  now(): number;
+/** What the diagnostics read of the signal coordinator (renderer-host/signal-coordinator.ts). */
+export interface SignalFeatureSource {
+  features(): readonly SignalFeatureDiag[] | null;
 }
 
-/** `backend` is the GL JS backend (null on a native renderer); its parts are read on every call (they exist once the map is built). */
-export function glDiagnosticReads(backend: GlBackend | null): GlDiagnosticReads {
-  const signals = () => (backend?.scene()?.signals ?? null) as SignalParts | null;
+/**
+ * `backend` is the GL JS backend (null on a native renderer); its parts are read on every call (they exist once the map is built).
+ * `signals`: the host's signal coordinator, whose heads the GL map draws.
+ */
+export function glDiagnosticReads(backend: GlBackend | null, signals: SignalFeatureSource | null): GlDiagnosticReads {
   return {
-    signalFeatures: () => {
-      const s = signals();
-      return s?.dirLive ? s.dirLive(s.now()).features.map(f => ({ k: f.k, id: f.id })) : null;
-    },
+    signalFeatures: () => (backend ? (signals?.features()?.map(f => ({ k: f.k, id: f.id })) ?? null) : null),
     gl: () => {
       const map = backend?.map(),
         scene = backend?.scene();
@@ -33,7 +31,7 @@ export function glDiagnosticReads(backend: GlBackend | null): GlDiagnosticReads 
         stops: scene.stops,
         labels: scene.labels,
         buses: scene.buses,
-        signals: scene.signals,
+        signals,
         scene,
         tileSummary: () => backend.tileSummary(),
       };

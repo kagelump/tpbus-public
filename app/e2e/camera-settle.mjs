@@ -26,6 +26,9 @@ const errors = [];
 try {
   const page = await browser.newPage({ viewport: { width: 390, height: 780 } });
   page.on('pageerror', e => errors.push(String(e)));
+  // The heads need their junction in its modelled state, which the wall clock decides: pinned (it keeps running) to the mid-plan weekday
+  // tsdm-signal-heads uses, Wed 2026-12-02 10:30 Taipei.
+  await page.clock.install({ time: new Date('2026-12-02T02:30:00Z') });
   await page.goto(url.href);
   await page.waitForFunction(() => window.__tpbus?.diagnostics?.gl()?.stops && !document.getElementById('loading'), null, {
     timeout: 90000,
@@ -111,10 +114,11 @@ try {
       { timeout: 30000 },
     );
 
-  // A TSDM controller and the stop nearest it.
+  // A TSDM controller with modelled heads (信義路五段 / 松智路, as tsdm-signal-heads) and the stop nearest it.
   const where = await page.evaluate(() => {
     const t = window.__tpbus,
-      c = t.diagnostics.gl().signals.dirCs[0],
+      cs = t.diagnostics.gl().signals.dirCs,
+      c = cs.find(x => x.id === 'SHJRJ10') ?? cs[0],
       at = [+c.lo, +c.la],
       p = [...t.places].sort((a, b) => Math.hypot(a.lon - at[0], a.lat - at[1]) - Math.hypot(b.lon - at[0], b.lat - at[1]))[0];
     t.view.jumpTo({ center: at, zoom: 13, pitch: 0, bearing: 0 });
@@ -191,11 +195,17 @@ try {
   console.log('at rest, 10 feature-state repaints:', JSON.stringify(rest));
   assert.ok(rest.place <= 1, `repaints do not place the labels again (${rest.place})`);
 
-  // 3. A zoom with MapLibre's own ease from z13 to z17 (one moveend at the end): the lights are drawn after it.
+  // 3. A zoom with the host's ease (one animated camera command, which MapLibre eases) from z13 to z17: the lights are drawn after it,
+  // once the host's signal coordinator picks the heads where the camera came to rest. The stop is closed first, and the device clock
+  // trusted again: the fixture feed's stamps are the real clock's, which the pinned clock above makes unknowable (every head unknown).
+  await page.evaluate(() => window.__tpbus.diagnostics.actions.closeToMap());
+  await settled();
+  await page.evaluate(() => window.__tpbus.diagnostics.gl().signals.observeSourceClock(Date.now(), Date.now()));
   await page.evaluate(at => window.__tpbus.view.jumpTo({ center: at, zoom: 13 }), where.at);
   await page.waitForTimeout(2000);
   await page.evaluate(() => window.__take());
-  await page.evaluate(() => new Promise(res => window.__tpbus.view.gl.easeTo({ zoom: 17, duration: 1200 }).once('moveend', res)));
+  await page.evaluate(() => window.__tpbus.view.easeTo({ zoom: 17 }, 1200));
+  await settled();
   await page.waitForFunction(() => window.__tpbus.view.gl.queryRenderedFeatures({ layers: ['sig-live'] }).length > 0, null, {
     timeout: 5000,
   });

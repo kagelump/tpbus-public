@@ -1,6 +1,6 @@
 // A GlMapDriver in memory for GlJsRenderer (its camera, the scene parts it is handed, taps, gestures and frames), with a flat projection: the renderer's
 // tests (gl-js-renderer.test.ts) and the renderer host's on the gl kind (renderer-map-host-scene, renderer-scale).
-import type { CameraAxes, CameraAxis, HitTarget } from '../../src/renderer-api';
+import type { CameraAxes, CameraAxis, HitTarget, SignalHead } from '../../src/renderer-api';
 import type { GlMapDriver } from '../../src/renderers/gl-js-renderer';
 import type { FleetTrack } from '../../src/core/fleet-motion';
 
@@ -26,6 +26,8 @@ export function createMockGlDriver(initial: CameraAxes) {
   const draws: [part: 'context' | 'viewport' | 'location' | 'basemap' | 'profile', value: unknown][] = [];
   /** Each committed fleet handed over, in order (the bus layer draws the last). */
   const fleets: (readonly FleetTrack[])[] = [];
+  /** Each set of signal heads handed over, in order (the signal layer draws the last). */
+  const signals: (readonly SignalHead[])[] = [];
 
   const driver: GlMapDriver = {
     getCamera: () => ({ ...camera, center: [camera.center[0], camera.center[1]] }),
@@ -82,6 +84,7 @@ export function createMockGlDriver(initial: CameraAxes) {
       return [camera.center[0] + (east * mPerPt()) / (111_320 * cosLat()), camera.center[1] + (north * mPerPt()) / 111_320];
     },
     setFleet: f => void fleets.push(f),
+    setSignals: h => void signals.push(h),
     onFleetFrame: cb => {
       fleetFrameCb = cb;
       return () => {
@@ -97,6 +100,7 @@ export function createMockGlDriver(initial: CameraAxes) {
     /** The contexts handed over, in order. */
     contexts: () => draws.filter(d => d[0] === 'context').map(d => d[1]),
     fleets,
+    signals,
     /** One map frame (MapLibre's render event). */
     frame: () => frameCb?.(),
     /** One frame of the driver's own bus drawing (no map frame). */

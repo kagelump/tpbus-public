@@ -5,7 +5,7 @@
 // (backends/gl-js/wire-context.ts turns the wire into the channels); its hit targets (`hitsAt`) and viewport (`setViewport`) are its own.
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { AppMarker, MarkerCtor } from './map-kit';
-import { SignalLayer, type PickedLight } from './signal-layer';
+import { SignalLayer } from './signal-layer';
 import type * as maplibregl from 'maplibre-gl';
 import { StopLayer } from './stop-layer';
 import type { AppCamera } from '../../presentation/app-camera';
@@ -84,9 +84,6 @@ export interface ContextExtras {
   laneHeadings(): Map<string, [[number, number], [number, number]]>;
 }
 
-/** How many lights `hitsAt` keeps for `openSignal`: enough for the hit tests run while a tap waits out a double tap. */
-const PICKED_LIGHTS_KEPT = 8;
-
 export interface GlSceneOptions {
   /** The marker class of the map in use. */
   Marker: MarkerCtor;
@@ -137,8 +134,6 @@ export class GlScene {
   /** The ride profile's map side (backends/gl-js/ride-map-profile.ts). */
   private rideMap: RideMapProfile;
   private readonly Marker: MarkerCtor;
-  /** Signal lights picked by `hitsAt`, by hit id, for `openSignal` (the latest `PICKED_LIGHTS_KEPT`). */
-  private pickedLights = new Map<string, PickedLight>();
 
   /** The options but the first place list, which is the stop layer's (kept here it would hold a replaced index alive). */
   private readonly opts: Omit<GlSceneOptions, 'places' | 'weightOf'>;
@@ -521,8 +516,7 @@ export class GlScene {
       layersOf = (id: string) => order.filter(l => m.getLayer(l)?.source === id);
     for (const id of OVERLAYS) this.sources.track(id, layersOf(id));
     this.signals = new SignalLayer(m, blankImageResolver(m), opts.appCamera); // above the lane highlights and the base map; stop dots and labels (added later) sit above it
-    this.signals.lang = opts.lang;
-    this.buses = new BusLayer(m, 'sig-foot-s'); // the report dots paint BELOW the lights; the bus dots and labels live on the canvas, above the map
+    this.buses = new BusLayer(m, 'sig-foot-l'); // the report dots paint BELOW the lights; the bus dots and labels live on the canvas, above the map
     {
       // Smart Follow countdown badges are drawn on the bus canvas (SignalLayer.setCountdownsOnCanvas)
       const sig = this.signals,
@@ -647,9 +641,8 @@ export class GlScene {
     m.once('render', restore);
   }
 
-  /** The stop and signal layers' language. */
+  /** The stop layer's language. */
   setLanguage(lang: Lang) {
-    this.signals.lang = lang;
     this.stops.setLanguage(lang);
   }
 
@@ -1133,11 +1126,10 @@ export class GlScene {
 
   /**
    * The follow-a-bus ride's profile (core/ride-power.ts), or null when the ride ends: the map side (flat buildings, tile level of detail,
-   * pixel ratio, hidden symbols; restored after a style rebuild) and the signals' countdowns.
+   * pixel ratio, hidden symbols; restored after a style rebuild).
    */
   setRideProfile(p: RideProfile | null) {
     this.rideMap.set(p);
-    this.signals.setCountdownsOnCanvas(!!p);
   }
   /** The ride profile's map side only (the gl feeder: its render profile's power). */
   setMapProfile(p: RideProfile | null) {
@@ -1205,23 +1197,13 @@ export class GlScene {
     const label = this.stops.labelAt(point.x, point.y);
     if (label && !hits.some(h => h.kind === 'stop' && h.locationId === label.lid))
       hits.push({ kind: 'stop', placeId: label.pid, locationId: label.lid, screenDistancePt: 0 });
-    const light = this.signals.pick(pt);
-    if (light) {
-      // Kept by id until a tap acts on it (the presenter waits out a double tap, and another hit test may run meanwhile): the latest few.
-      const id = `${light.lon},${light.lat}`;
-      this.pickedLights.delete(id);
-      this.pickedLights.set(id, light);
-      if (this.pickedLights.size > PICKED_LIGHTS_KEPT) this.pickedLights.delete(this.pickedLights.keys().next().value!);
-      const at = this.map.project([light.lon, light.lat]);
-      hits.push({ kind: 'signal', id, screenDistancePt: Math.hypot(at.x - point.x, at.y - point.y) });
+    const head = this.signals.pick(pt);
+    if (head) {
+      // the scene's own head id: the presenter checks it against the scene and hands it to `onSignalTap`
+      const at = this.map.project([head.lon, head.lat]);
+      hits.push({ kind: 'signal', id: head.id, screenDistancePt: Math.hypot(at.x - point.x, at.y - point.y) });
     }
     return hits;
-  }
-
-  /** Open the light a tap picked (`hitsAt`): its ring and its card (`SignalLayer.onPick`). */
-  openSignal(id: string) {
-    const light = this.pickedLights.get(id);
-    if (light) this.signals.open(light);
   }
 
   // ---- After MapLibre rebuilds its style (a lost WebGL context, restarted workers: backends/gl-js/map-rebuild.ts) ----

@@ -40,6 +40,7 @@ export function validSignalHead(h: SignalHead): boolean {
     if (!['L', 'S', 'R'].includes(lamp.move) || seen.has(lamp.move) || !ascendingWindows(lamp.windows)) return false;
     seen.add(lamp.move);
   }
+  if (h.look && !h.look.movements.every(m => ['L', 'S', 'R'].includes(m.move))) return false;
   return h.emphasisMove === undefined || ['L', 'S', 'R'].includes(h.emphasisMove);
 }
 

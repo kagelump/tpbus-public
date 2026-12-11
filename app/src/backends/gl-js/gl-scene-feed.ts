@@ -8,9 +8,9 @@
 //
 // GL draws like the native renderers here: no stop-view crossfade (the extras, the side pills and the lanes always at full strength,
 // the base map in its map view's colours), no peek marker. The fleet is the scene's tracks (`setFleet`, drawn by GlScene's bus layer as
-// the native maps draw them); the signal layer stays its own (the host's `overlays`).
+// the native maps draw them); the signal heads are the scene's too (`setSignals`, drawn by GlScene's signal layer with the web map's look).
 import { rideProfile } from '../../core/ride-power';
-import type { BasemapState, LocationPresentation, RenderProfile, TransitContext, Viewport } from '../../renderer-api';
+import type { BasemapState, LocationPresentation, RenderProfile, SignalHead, TransitContext, Viewport } from '../../renderer-api';
 import type { FleetTrack } from '../../core/fleet-motion';
 import type { MapLibreDriver, SceneSink } from './gl-map-driver';
 import type { GlScene } from './gl-scene';
@@ -76,8 +76,14 @@ export class GlSceneFeed implements SceneSink {
     this.scene.buses.setFleet(fleet);
   }
 
-  /** A bus is followed (the ride): the bus layer draws the ride's look and cadence. */
+  /** The scene's signal heads: the signal layer draws them and ticks their countdowns. */
+  setSignals(heads: readonly SignalHead[]): void {
+    this.scene.signals.setHeads(heads);
+  }
+
+  /** A bus is followed (the ride): the bus layer draws the ride's look and cadence, and the signals' countdowns go on its canvas. */
   setFollowing(on: boolean): void {
     this.scene.buses.setFollowing(on);
+    this.scene.signals.setCountdownsOnCanvas(on);
   }
 }

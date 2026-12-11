@@ -20,7 +20,7 @@
 import type { Router } from '../../shell/router';
 import type { SceneController } from '../../ui/controller';
 import type { NativeFleetCoordinator } from '../../renderer-host/fleet-coordinator';
-import type { SignalLayer } from '../../backends/gl-js/signal-layer';
+import type { NativeSignalCoordinator } from '../../renderer-host/signal-coordinator';
 import { noteRideAhead } from '../../ui/view-hook';
 import type { MapIntentStore } from '../../presentation/map-intent';
 import { SETTLE_MS } from '../../presentation/app-camera';
@@ -117,7 +117,7 @@ export interface FollowMap {
     NativeFleetCoordinator,
     'onRideFrame' | 'setRide' | 'setRideProfile' | 'kick' | 'showDirection' | 'focusVehicle' | 'displayPosition'
   > | null;
-  readonly signals: Pick<SignalLayer, 'setRide' | 'setRideProgress'> | null;
+  readonly signals: Pick<NativeSignalCoordinator, 'setRide' | 'setRideProgress'> | null;
   readonly appCamera: { settleMs: number };
   camera(): Camera;
   hideLayers(layerIds: string[], on: boolean): void;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type FramingWatch, type RendererEvent, type StopPresentation, type TransitContext } from '../src/renderer-api';
+import { type FramingWatch, type RendererEvent, type SignalHead, type StopPresentation, type TransitContext } from '../src/renderer-api';
 import { GlJsRenderer } from '../src/renderers/gl-js-renderer';
 import { ScenePresenter } from '../src/renderer-host/scene-presenter';
 import { createMockGlDriver } from './support/mock-gl-driver';
@@ -123,8 +123,28 @@ describe('GlJsRenderer hands the driver the scene parts that changed', () => {
   });
 });
 
-describe('GlJsRenderer under ScenePresenter: signal heads it draws itself', () => {
-  it('a tap on a head the scene does not carry reaches onSignalTap (the GL backend draws them from its own data)', async () => {
+describe('GlJsRenderer signal heads: the scene heads, with their web map look', () => {
+  const head = (id: string): SignalHead => ({
+    id,
+    coordinate: [121.5, 25.05],
+    bearingDeg: 90,
+    phases: [],
+    look: { ball: { state: 'unknown' }, movements: [{ move: 'S', state: 'unknown' }] },
+  });
+
+  it('hands the driver the heads at start and whenever a transaction replaces them, and asks for their look', async () => {
+    const mock = createMockGlDriver(taipeiCamera);
+    const renderer = new GlJsRenderer(mock.driver);
+    const caps = await renderer.initialize({ generation: 1, initialCamera: taipeiCamera, initialScene: emptyScene });
+    expect(caps.signalDetail).toBe(true);
+    expect(mock.signals).toEqual([[]]);
+    renderer.update({ generation: 1, revision: 1, replace: { signals: { heads: [head('d:A:90')] } } });
+    expect(mock.signals.at(-1)).toEqual([head('d:A:90')]);
+    renderer.update({ generation: 1, revision: 2, replace: { location: emptyScene.location } });
+    expect(mock.signals).toHaveLength(2);
+  });
+
+  it('a tap reaches onSignalTap only for a head the scene carries', async () => {
     const mock = createMockGlDriver(taipeiCamera);
     const renderer = new GlJsRenderer(mock.driver, { initialEpochMs: BASE_EPOCH_MS });
     const signalTaps: string[] = [];
@@ -136,16 +156,22 @@ describe('GlJsRenderer under ScenePresenter: signal heads it draws itself', () =
       callbacks: { onSignalTap: id => signalTaps.push(id) },
     });
     await presenter.start();
-    expect(emptyScene.signals.heads).toEqual([]);
-    mock.emitTap(
-      [121.5, 25.05],
-      [
-        { kind: 'signal', id: '121.5,25.05', screenDistancePt: 2 },
-        { kind: 'map', coordinate: [121.5, 25.05] },
-      ],
-    );
+    const tap = async (id: string) => {
+      mock.emitTap(
+        [121.5, 25.05],
+        [
+          { kind: 'signal', id, screenDistancePt: 2 },
+          { kind: 'map', coordinate: [121.5, 25.05] },
+        ],
+      );
+      await new Promise(r => setTimeout(r, 0));
+    };
+    await tap('d:A:90');
+    expect(signalTaps).toEqual([]);
+    presenter.updateSignals([head('d:A:90')]);
     await new Promise(r => setTimeout(r, 0));
-    expect(signalTaps).toEqual(['121.5,25.05']);
+    await tap('d:A:90');
+    expect(signalTaps).toEqual(['d:A:90']);
     await presenter.dispose();
   });
 });

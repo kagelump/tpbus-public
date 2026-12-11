@@ -29,7 +29,7 @@
 // - Flows that read the camera through `view` and check GL JS drawing through `view.gl` (layer ids, sources, feature state, MapLibre's
 //   tiles): zero-state-sheet, stop-reveal, double-tap-hold, stop-data-memory, stop-open-memory (its heaps over raw CDP), ride-reminder,
 //   failed-tile-retry, tile-fallback. map-card-chooser reads only `view`; locate-fab and nearby-journey ask `__tpbus.diagnostics.cameraAnimating()`
-//   for AppCamera's own tweens, and tsdm-signal-heads asks `diagnostics.signalFeatures()` and `diagnostics.actions.dropSignalDirections()` for the signal layer's heads.
+//   for AppCamera's own tweens, and tsdm-signal-heads asks `diagnostics.signalFeatures()` and `diagnostics.actions.dropSignalDirections()` for the signal coordinator's heads.
 // - GL mechanics flows, GL-specific throughout: they read the GL JS backend's own objects (the MapLibre map, GlScene's stop, side label,
 //   bus and signal layers) through `view.gl` and `__tpbus.diagnostics.gl()` (app/gl-diagnostics.ts): style-rebuild,
 //   empty-overlay-sources (with bus-sources-idle's empty bus sources folded in), launch-grid, camera-settle (the signal and stop layers acting once
@@ -102,7 +102,7 @@ const FLOWS = [
   ['tile-fallback', 'e2e/tile-fallback.mjs', '/'], // the primary tile host down: the map draws from the fallback host, with few requests
   ['camera-settle', 'e2e/camera-settle.mjs', '/'], // stop labels and signals act once when the app's camera animation settles, not per frame
   ['empty-overlay-sources', 'e2e/empty-overlay-sources.mjs', '/'], // empty overlay and bus sources load no tiles; a stop and a route still draw
-  ['tsdm-signal-heads', 'e2e/tsdm-signal-heads.mjs', '/?fixture'], // TSDM heads drawn per approach from z15.5 (none below), chevrons at z18, realistic at z19, approach and junction cards, no page errors
+  ['tsdm-signal-heads', 'e2e/tsdm-signal-heads.mjs', '/?fixture'], // TSDM heads drawn per approach from z15.5 (none below), chevrons at z18, realistic at z19, the approach card and its ring, no page errors
   ['launch-grid', 'e2e/launch-grid.mjs', '/'], // a slow launch's grid under the base map, gone when tiles load, on the first move or at the tile cap; never during the splash fade
   ['marker-subpixel', 'e2e/marker-subpixel.mjs', '/'], // drawer movement preserves map framing until release; side pills stay on the map
 ];

@@ -337,15 +337,32 @@ describe('RendererMapHost options (step 3.6c)', () => {
     await host.dispose();
   });
 
+  it('gates the signal heads on the whole map view on gl, and on the framing band on native', () => {
+    const map = { getBounds: () => ({ getWest: () => 121.5, getSouth: () => 25, getEast: () => 121.6, getNorth: () => 25.1 }) };
+    const gl = new RendererMapHost({
+      kind: 'gl',
+      makeRenderer: () => new GlJsRenderer(createMockGlDriver(toAxes(start)).driver),
+      recovery: { maxReplacements: 0, fallBack: () => false },
+      glMap: () => map,
+      stopCatalog: () => {},
+    });
+    expect(gl.signalBounds()).toEqual({ west: 121.5, south: 25, east: 121.6, north: 25.1 });
+    const native = new RendererMapHost({
+      kind: 'native',
+      makeRenderer: () => new GlJsRenderer(createMockGlDriver(toAxes(start)).driver),
+      recovery: { maxReplacements: 0, fallBack: () => false },
+    });
+    expect(native.signalBounds()).toBe(native.visibleBounds()); // null before the first checkpoint
+  });
+
   it("on gl, drives the GL backend's own layers (`overlays`): built once, the sheet's hold and the profile's detail", async () => {
     const mock = createMockGlDriver(toAxes(start));
     // GL's bus canvas draws the tracks the fleet coordinator pushes: the host's `buses` is that coordinator, on gl as on native.
     const busCanvas = {},
-      signals = {},
       labels = { schedule: vi.fn() },
       stops = { setContext: vi.fn(), schedule: vi.fn() };
     const setMarchPaused = vi.fn(),
-      overlays = vi.fn(() => ({ busCanvas, signals, labels, stops, setMarchPaused }));
+      overlays = vi.fn(() => ({ busCanvas, labels, stops, setMarchPaused }));
     const host = new RendererMapHost({
       kind: 'gl',
       makeRenderer: () => new GlJsRenderer(mock.driver),
@@ -356,7 +373,7 @@ describe('RendererMapHost options (step 3.6c)', () => {
     await host.init('box', [], start);
     expect(host.busCanvas).toBe(busCanvas);
     expect(host.buses).toBeTruthy();
-    expect(host.signals).toBe(signals);
+    expect(host.signals).toBeTruthy(); // the signal coordinator, on gl as on native: GL draws the scene's heads
     expect(host.labels).toBe(labels);
     expect(overlays).toHaveBeenCalledOnce();
     expect(() => {
