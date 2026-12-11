@@ -93,8 +93,8 @@ Sizes are compressed bytes as served (the blob serves gzip files without `Conten
 
 - Every rewrite carried a new `EssentialInfo.UpdateTime` and new content. `If-None-Match` does return **304** (verified), but because the
   file changes every ~5 s, a client polling every 15 s or more never gets one: **every poll is a full download**.
-- Each bus reports its position only about every **20 s** (#293): the age of a bus's newest fix at publish time runs evenly from ~2 s
-  to ~20 s (p10 / p50 / p90 / p95 = 2 / 8 / 18 / 19 s on the 2026-11-18 Taipei capture, every hour from 06:00 to 24:00 Taipei; the same on
+- Buses report their position only about every **20 s** (#293): the age of a bus's newest fix at publish time runs from ~2 s to ~20 s,
+  a little denser at the young end (some buses report faster) (p10 / p50 / p90 / p95 = 2 / 8 / 18 / 19 s on the 2026-11-18 Taipei capture, every hour from 06:00 to 24:00 Taipei; the same on
   the New Taipei fixture). The file is rewritten every 5 s, but a 15 s poll found no new position for a quarter of the buses.
 - The ETA poller's "each feed updates about once a minute" assumption is out of date: the clock moves every 5 s, so `nextDelay` always
   sees a moved clock and settles at **~62 s** between polls (65 s after the clock, minus the ~3 s lag and half a step, plus mean jitter).

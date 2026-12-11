@@ -150,7 +150,8 @@ export class FleetService {
 
   /**
    * The journey bar's plate (core/journey-vehicle): the GPS of the city `FleetDeps.journey` names (core/live-demand `journeyGps`), at its
-   * period. A poller already running for the map's buses at that period or faster is shared instead. bootstrap.ts calls this when the need
+   * period. A poller already running for the map's buses with the same or a shorter base period is shared instead (both follow the same
+   * learned cadence, core/feed-cadence `GpsCadence`). bootstrap.ts calls this when the need
    * changes; every change to the map's pollers calls it too, so the choice follows them (a shared poller that stops hands over).
    */
   syncJourney(): void {

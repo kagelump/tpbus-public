@@ -50,6 +50,18 @@ describe('reportPeriodMs: how often the buses report, from the spread of their f
     expect(reportPeriodMs(snapshot(T0, { periodS: 10 }))).toBe(10_000);
     expect(reportPeriodMs(snapshot(T0, { periodS: 40 }))).toBe(40_000);
   });
+  it('in a mixed fleet follows the slower buses, and a fleet that reports all at once reads ~0 (the cadence clamps both)', () => {
+    const fast = snapshot(T0, { n: 280, periodS: 10 }),
+      slow = snapshot(T0, { n: 120, periodS: 30 });
+    const mixed = reportPeriodMs({ publishedAt: T0, fixes: [...fast.fixes, ...slow.fixes] })!;
+    expect(mixed).toBeGreaterThanOrEqual(20_000);
+    expect(mixed).toBeLessThanOrEqual(30_000);
+    const together = { publishedAt: T0, fixes: Array.from({ length: 50 }, (_, i) => fix(i, T0 - 3_000)) };
+    expect(reportPeriodMs(together)).toBe(0);
+    const c = new GpsCadence(20_000);
+    c.observe({ ...snapshot(T0), fixes: together.fixes }, T0);
+    expect(c.delayMs(T0)).toBe(GPS_MIN_POLL_MS);
+  });
   it('is not moved by parked buses or a few silent ones', () => {
     expect(reportPeriodMs(snapshot(T0, { stale: 200 }))).toBe(20_000);
   });

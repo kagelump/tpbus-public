@@ -1,8 +1,9 @@
 // How often to poll the cities' live feeds: the retry rules the ETA and GPS pollers share, and the GPS feed's own cadence, at the rate
 // its buses report, which the feed shows itself (#293). Pure: the pollers (data/poller.ts, data/busfeeds/poller.ts) pass the time in.
 //
-// The blob is rewritten every ~5 s, but each bus sends a position only about every 20 s (2026-11-18 Taipei day and the New Taipei
-// fixture: the age of a bus's newest fix when the snapshot is published runs evenly from ~2 s to ~20 s). Polling faster than the buses
+// The blob is rewritten every ~5 s, but buses send a position only about every 20 s (2026-11-18 Taipei day and the New Taipei
+// fixture: the age of a bus's newest fix when the snapshot is published runs from ~2 s to ~20 s, a little denser at the young end, so
+// some buses report faster; p10/p50/p90 = 2/8/18 s). Polling faster than the buses
 // report downloads the whole ~50 KB file again for few new positions; slower skips positions. So the poller learns that report period
 // from each snapshot and polls at it, within [GPS_MIN_POLL_MS, GPS_MAX_POLL_MS].
 //
@@ -26,8 +27,8 @@ export const /** Never poll a city's GPS more often than this, whatever its buse
 const MIN_FIXES = 20,
   /** A fix older than this at publish time is a parked or lost bus, not one between two reports. */
   MAX_AGE_MS = 120_000,
-  /** Recent estimates kept; the period is their median, so one odd snapshot moves nothing. */
-  WINDOW = 8;
+  /** Recent estimates kept (odd, so the median is one of them); the period is their median, so one odd snapshot moves nothing. */
+  WINDOW = 7;
 
 const quantile = (sorted: number[], p: number) => sorted[Math.floor(p * (sorted.length - 1))]!;
 
@@ -35,7 +36,8 @@ const quantile = (sorted: number[], p: number) => sorted[Math.floor(p * (sorted.
  * The buses' report period in one snapshot, or null when it has too few fixes. A bus that reports every R seconds is, at any instant,
  * between 0 and R since its last report, plus the feed's lag; across many buses the age of their newest fix at publish time is spread
  * evenly over [lag, lag + R]. The spread between its 10th and 90th percentiles is then 0.8 R, whatever the lag, and a few long-silent
- * buses (the top 10 %) do not move it.
+ * buses (the top 10 %) do not move it. In a mixed fleet the spread follows the slower buses (a 10 s / 30 s mix reads about 30 s), which
+ * the 15-30 s clamp bounds; a fleet that reports all at once has no spread and is polled at the 15 s floor.
  */
 export function reportPeriodMs(b: Pick<Batch, 'publishedAt' | 'fixes'>): number | null {
   if (b.publishedAt === null) return null;
