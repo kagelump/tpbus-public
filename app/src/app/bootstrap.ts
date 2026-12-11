@@ -1,16 +1,13 @@
 import { ICON_LOCATE } from '../ui/icons';
 import { setButtonName } from '../ui/button-name';
 import { createPredictor } from './predictor';
+import { busFeeds } from './bus-feeds';
 import { MapCard } from '../ui/map-card';
 import { DataClient, deferredWorkerHost } from '../data/client';
 import type { DevData } from './dev-data';
 import { LIVE_POLLER_PORTS, MIN_DELAY_MS, Poller } from '../data/poller';
-import { fetchTpeBatch, toBatch as tpeToBatch } from '../data/busfeeds/tpe';
-import { fleetLines, fleetRows, type FleetLine } from '../core/synthetic-fleet';
-import { fetchNtpcBatch } from '../data/busfeeds/ntpc';
 import { missingPathSources } from '../core/routepaths';
 import { BusFeedPoller } from '../data/busfeeds/poller';
-import { gpsBatch } from '../data/busfeeds/parse';
 import { eventBatch, fetchEventBatch } from '../data/busfeeds/events';
 import { asset } from '../data/asset';
 import { tune } from '../ui/tune';
@@ -154,7 +151,7 @@ import { StopSheetView } from '../features/stop/view';
 import { NO_STOP_LAYERS, StopScreenController } from '../features/stop/screen';
 import { liveClock, liveScheduler } from '../platform/clock';
 import { occurrenceAfterContext, routeSync, type RouteSyncResult } from '../core/route-sync';
-import type { StaticIndex, Place, Direction, StopLocation, City, ArrivalsResult } from '../core/types';
+import type { StaticIndex, Place, Direction, StopLocation, ArrivalsResult } from '../core/types';
 import { createDeviceClockMonitor, fetchTrustedTime, resultClocks } from '../data/trusted-time';
 import { TRUSTED_TIME_URL } from '../config';
 import { GeoBundles } from '../services/geo-bundles';
@@ -1983,7 +1980,6 @@ export function bootstrap(env: AppEnv): void {
     homeCtl.syncHome(); // typing a search pushes its frame without applying one: the zero-state sheet must still leave
   }
   // Route mode shows its own buses. The experimental setting adds buses to the map and stop views.
-  type BusSource = City;
   let roadShapeSet: RoadShapeSet | null = null;
   let routeRoadBundle: RoadBundle | null = null;
   let rideReminder: RideReminderUi | undefined;
@@ -2050,39 +2046,13 @@ export function bootstrap(env: AppEnv): void {
     );
     $('lowpowerbtn').setAttribute('aria-checked', String(settings.get().lowPowerRide));
   }
-  const BUS_FEEDS: Record<BusSource, (idx: StaticIndex, signal: AbortSignal) => ReturnType<typeof fetchTpeBatch>> = {
-    tpe: (idx, s) => fetchTpeBatch(idx, s),
-    ntpc: (idx, s) => fetchNtpcBatch(idx, s),
-  };
-  /** Perf scenario builds: the synthetic fleet (core/synthetic-fleet) instead of the live feeds, the same buses every run. */
-  let perfFleet: { index: StaticIndex; lines: FleetLine[]; startMs: number } | null = null;
-  function perfFleetFor(idx: StaticIndex) {
-    if (perfFleet?.index !== idx)
-      perfFleet = { index: idx, lines: fleetLines(idx, { max: 40 }), startMs: perfFleet?.startMs ?? Date.now() };
-    return perfFleet;
-  }
-  if (FIXTURE_OFFLINE) {
-    BUS_FEEDS.tpe = (idx, s) => fetchTpeBatch(idx, s, FIXTURE_FEEDS.tpe);
-    BUS_FEEDS.ntpc = (idx, s) => fetchNtpcBatch(idx, s, FIXTURE_FEEDS.ntpc);
-  }
-  if (devData) {
-    // The session's or the recorded live GPS (a source without one has no buses).
-    const gps = (src: BusSource) => async (idx: StaticIndex, s: AbortSignal) => {
-      const feed = (await devData).feeds.get(src)?.gps;
-      if (!feed) return { source: src, publishedAt: null, receivedAt: Date.now(), fixes: [], dropped: {} };
-      return gpsBatch(src, feed, idx, s);
-    };
-    BUS_FEEDS.tpe = gps('tpe');
-    BUS_FEEDS.ntpc = gps('ntpc');
-  }
-  if (PERF_SCENARIO) {
-    BUS_FEEDS.tpe = async idx => {
-      const f = perfFleetFor(idx),
-        now = Date.now();
-      return tpeToBatch({ BusInfo: fleetRows(f.lines, f.startMs, now, { perLine: 3 }) }, now, idx);
-    };
-    BUS_FEEDS.ntpc = async () => ({ source: 'ntpc', publishedAt: null, receivedAt: Date.now(), fixes: [], dropped: {} });
-  }
+  /** The live buses' GPS feeds for this environment (app/bus-feeds): live, `?fixture`, `?replay=`/`?record` or the perf fleet. */
+  const { feeds: BUS_FEEDS, perfFleetFor } = busFeeds({
+    fixtureOffline: FIXTURE_OFFLINE,
+    fixtureFeeds: FIXTURE_FEEDS,
+    devData,
+    perfScenario: PERF_SCENARIO,
+  });
   /**
    * Live buses' mechanics (services/fleet, step 2.2a): the predictor and its models, the cities' GPS pollers, the View the map draws and
    * its subscription. `startBuses` below still decides what to show and attaches the view to the map's bus layer.
@@ -4091,7 +4061,7 @@ export function bootstrap(env: AppEnv): void {
         home: { ...FIXTURE_VIEW, center: [FIXTURE_VIEW.center[0], FIXTURE_VIEW.center[1]] },
         index: () => catIndex(),
         places: () => catPlaces(),
-        fleet: () => perfFleetFor(catIndex()).lines,
+        fleet: () => perfFleetFor!(catIndex()).lines,
         selectPlace: id => stopScreen.selectPlace(id),
         openRoute: (id, dir, loc) => void routeScreen.open(id, dir, { contextLocationId: loc }),
         rideReady: () => router.mounted === 'route' && !follow.riding && !!(follow.fabVehicle ?? perfRideCandidate()),
