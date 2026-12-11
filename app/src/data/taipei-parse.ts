@@ -62,6 +62,8 @@ export interface RawRoute {
   offPeakHeadway?: string;
   headwayDesc?: string;
   goFirstBusTime?: string;
+  /** The branch's fare in words: 一段票, 兩段票, 免費, 依里程計費, 一段票乘以一點五倍, 詳票價表… */
+  ticketPriceDescriptionZh?: string;
   goLastBusTime?: string;
   backFirstBusTime?: string;
   backLastBusTime?: string;
@@ -220,6 +222,8 @@ export function parseStatic(
     entry.nameEn ??= clean(r.nameEn) ?? undefined;
     entry.departureEn ??= clean(r.departureEn) ?? undefined;
     entry.destinationEn ??= clean(r.destinationEn) ?? undefined;
+    const fareNote = clean(r.ticketPriceDescriptionZh);
+    if (fareNote && !entry.fareNotes?.includes(fareNote)) (entry.fareNotes ??= []).push(fareNote);
     for (const dir of [0, 1] as const) {
       const svc = serviceFor(r, dir);
       if (!svc) continue;
