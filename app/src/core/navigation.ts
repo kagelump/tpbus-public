@@ -90,9 +90,22 @@ export interface RouteFrame {
   focusKey?: string;
 }
 
+/**
+ * The journey planner's options to a place (features/plan; Ryan's design 2026-12-11: tapping a place opens its options with the sheet
+ * at about half height). The options themselves are recomputed on show: they depend on the time and live arrivals, never on history.
+ */
+export interface PlanFrame {
+  kind: 'plan';
+  destination: { name: string; lat: number; lon: number; poiId?: string };
+  /** The option shown, by its key (features/plan `OptionRow.key`); null: the first. */
+  selectedKey: string | null;
+  detent: Detent;
+  camera: CameraSnapshot;
+}
+
 /** Route entry origins. The origin keeps the full snapshot needed to restore it exactly. */
 export type RouteOrigin = MapFrame | SearchFrame | StopFrame;
-export type NavigationFrame = MapFrame | SearchFrame | StopFrame | RouteFrame;
+export type NavigationFrame = MapFrame | SearchFrame | StopFrame | RouteFrame | PlanFrame;
 
 export interface NavigationState {
   current: NavigationFrame;
@@ -121,6 +134,8 @@ export function cloneFrame(frame: NavigationFrame): NavigationFrame {
       return { ...frame, camera: copyCamera(frame.camera), freeCamera: copyCamera(frame.freeCamera) };
     case 'route':
       return { ...frame, origin: cloneFrame(frame.origin) as RouteOrigin, camera: copyCamera(frame.camera) };
+    case 'plan':
+      return { ...frame, destination: { ...frame.destination }, camera: copyCamera(frame.camera) };
   }
 }
 
@@ -135,6 +150,8 @@ export function frameKey(frame: NavigationFrame): string {
       return `stop:${frame.placeId}:${frame.locationId ?? ''}`;
     case 'route':
       return `route:${frame.routeId}`;
+    case 'plan':
+      return `plan:${frame.destination.poiId ?? `${frame.destination.lat.toFixed(5)},${frame.destination.lon.toFixed(5)}`}`;
   }
 }
 

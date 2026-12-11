@@ -1639,6 +1639,123 @@ button.bus.soon:focus-visible {
 #route-sheet[hidden] {
   display: none;
 }
+/* The journey planner's options (features/plan). */
+#plan-sheet {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+#plan-sheet[hidden] {
+  display: none;
+}
+#plan-sheet .pl-panel {
+  padding: 2px 14px calc(6px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+#plan-sheet .pl-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+#plan-sheet .pl-titles {
+  flex: 1;
+  min-width: 0;
+}
+#plan-sheet h2 {
+  margin: 0;
+  font-size: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#plan-sheet .pl-from {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--muted, #5b6670);
+}
+#plan-sheet .pl-close {
+  border: 0;
+  background: transparent;
+  font-size: 18px;
+  min-width: 44px;
+  min-height: 44px;
+  color: inherit;
+}
+#plan-sheet .pl-status {
+  margin: 8px 0;
+  color: var(--muted, #5b6670);
+}
+#plan-sheet .pl-options {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#plan-sheet .pl-option {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  background: var(--card, #fff);
+  color: inherit;
+  font: inherit;
+}
+#plan-sheet .pl-option[aria-pressed='true'] {
+  border-color: #146d50;
+  box-shadow: 0 0 0 2px rgba(20, 109, 80, 0.25);
+}
+#plan-sheet .pl-top {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+#plan-sheet .pl-dur {
+  font-size: 17px;
+}
+#plan-sheet .pl-arrive,
+#plan-sheet .pl-detail,
+#plan-sheet .pl-first {
+  font-size: 13px;
+  color: var(--muted, #5b6670);
+}
+#plan-sheet .pl-first.is-live {
+  color: #146d50;
+}
+#plan-sheet .pl-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+#plan-sheet .pl-chip {
+  padding: 1px 8px;
+  border-radius: 6px;
+  background: var(--pl-c);
+  color: #fff;
+  font-weight: 600;
+  font-size: 14px;
+}
+#plan-sheet .pl-then {
+  color: var(--muted, #5b6670);
+}
+#plan-sheet .pl-note {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--muted, #5b6670);
+}
 #route-sheet .rd-panel {
   position: relative;
   padding: 2px 14px calc(6px + env(safe-area-inset-bottom));
