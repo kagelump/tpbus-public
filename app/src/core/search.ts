@@ -56,6 +56,8 @@ const english = (s: string | undefined | null) => (s ?? '').trim();
  *  汐止-台北101, 湯泉-十四張-大坪林). Not a departure-time variant (F151-0605), whose second part is a time, and not a dash inside a
  *  bracketed note (小9(台灣好行-北投竹子湖)). */
 const HAN = /\p{Script=Han}/u;
+/** Hyphen-minus, hyphen, non-breaking hyphen, en and em dash (NFKC already folds the full-width －). */
+const DASHES = new Set(['-', '‐', '‑', '–', '—']);
 function ends(name: string): string[] {
   const parts: string[] = [];
   let depth = 0,
@@ -63,7 +65,7 @@ function ends(name: string): string[] {
   for (const c of name.normalize('NFKC')) {
     if (c === '(') depth++;
     else if (c === ')') depth = Math.max(0, depth - 1);
-    if (depth === 0 && (c === '-' || c === '–' || c === '—')) {
+    if (depth === 0 && DASHES.has(c)) {
       parts.push(cur);
       cur = '';
     } else cur += c;
@@ -163,8 +165,11 @@ const numberInsideTime = (parts: LabelParts[], q: string) =>
  *  林口-臺北車站(承德). Both are normalised keys. The query's characters appear in the key in order, starting with its first
  *  character; a run of digits in the query matches a whole number in the key (內科1 is not 內科通勤專車17, 內科17 is not
  *  內科通勤專車170). Returns how many key characters were skipped up to the last match, or -1 for no match. */
-export function abbreviationGap(k: string, q: string): number {
-  if (!q || k[0] !== q[0]) return -1;
+export function abbreviationGap(key: string, query: string): number {
+  // Code points, not UTF-16 units: a rarer character outside the BMP is one character, matched whole.
+  const k = [...key],
+    q = [...query];
+  if (!q.length || k[0] !== q[0]) return -1;
   const isDigit = (c: string | undefined) => c !== undefined && c >= '0' && c <= '9';
   let i = 0,
     j = 0;
@@ -172,16 +177,16 @@ export function abbreviationGap(k: string, q: string): number {
     if (isDigit(q[j])) {
       let e = j;
       while (isDigit(q[e])) e++;
-      const num = q.slice(j, e);
       // The next whole number in the key equal to the query's.
       let at = -1;
-      for (let s = k.indexOf(num, i); s >= 0; s = k.indexOf(num, s + 1))
-        if (!isDigit(k[s - 1]) && !isDigit(k[s + num.length])) {
-          at = s;
-          break;
-        }
+      for (let s = i; s + e - j <= k.length && at < 0; s++) {
+        if (isDigit(k[s - 1]) || isDigit(k[s + e - j])) continue;
+        let n = 0;
+        while (n < e - j && k[s + n] === q[j + n]) n++;
+        if (n === e - j) at = s;
+      }
       if (at < 0) return -1;
-      i = at + num.length;
+      i = at + e - j;
       j = e;
     } else {
       const at = k.indexOf(q[j]!, i);
@@ -192,8 +197,8 @@ export function abbreviationGap(k: string, q: string): number {
   }
   return i - q.length;
 }
-/** Abbreviations rank below a name that starts with the query (60+) and just above one that only contains it (50), fewer skipped
- *  characters first. Three query characters at least and four skipped at most: looser matches too much by accident (建國路 is
+/** Abbreviations score 54–56, fewer skipped characters first: below a name that starts with the query (60+) and above one that
+ *  only contains it (50), with room for the nearby boost (0–3) inside the tier, so a boost never lifts a match over a better one. Three query characters at least and four skipped at most: looser matches too much by accident (建國路 is
  *  not 中原中平路口-建國中學). The longest family name, 內科通勤專車, still abbreviates to 內科17. */
 const ABBREVIATION_MIN = 3,
   ABBREVIATION_MAX_GAP = 4;
@@ -201,7 +206,7 @@ const abbreviationScore = (keys: readonly string[], q: string) => {
   let best = 0;
   for (const k of keys) {
     const gap = abbreviationGap(k, q);
-    if (gap >= 0 && gap <= ABBREVIATION_MAX_GAP) best = Math.max(best, 58 - gap);
+    if (gap >= 0 && gap <= ABBREVIATION_MAX_GAP) best = Math.max(best, 56 - gap / 2);
   }
   return best;
 };

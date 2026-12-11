@@ -21,6 +21,7 @@ const LABELS = [
   '內科通勤專車1',
   '內科通勤專車17',
   '內科通勤專車170',
+  '內科通勤專車2',
   '內科快線1',
   '內科快線2',
   '懷恩專車S31',
@@ -95,7 +96,7 @@ describe('route search by the names riders use', () => {
 
   it('matches a number whole, never part of a longer one', () => {
     expect(top('內科17', 5)).toEqual(['內科通勤專車17']); // not 內科通勤專車170
-    expect(all('內科2')).toEqual(['內科快線2']); // not 內科通勤專車17
+    expect(all('內科2')).toEqual(['內科快線2', '內科通勤專車2']); // not 內科通勤專車17
     expect(all('605')).not.toContain('F151-0605'); // a departure time is not a route number
     expect(all('內科1')).toEqual(['內科快線1', '內科通勤專車1']);
     expect(all('8')).toContain('市民小巴8');
@@ -116,6 +117,31 @@ describe('route search by the names riders use', () => {
   });
 });
 
+describe('abbreviations with the nearby boost and routes first', () => {
+  it('a boosted abbreviation stays below an unboosted prefix and a boosted substring below an abbreviation', () => {
+    const s2 = buildSearchIndex(
+      {
+        routes: {
+          a: { id: 'a', name: '南軟通勤專車中和線', departure: '', destination: '', operator: '' },
+          b: { id: 'b', name: '南軟中和XXXXXXXXXXXXXXXXXXXXXX', departure: '', destination: '', operator: '' },
+          c: { id: 'c', name: '甲南軟中和', departure: '', destination: '', operator: '' },
+        },
+        visitsByLocation: {},
+      } as unknown as StaticIndex,
+      [place('p', '南軟中和站')],
+    );
+    const boostAll = { routeBoost: () => 3 };
+    expect(search(s2, '南軟中和', 20, 'zh-Hant', { routeBoost: id => (id === 'b' ? 0 : 3) }).map(h => h.label)).toEqual([
+      '南軟中和站', // the place's prefix
+      '南軟中和XXXXXXXXXXXXXXXXXXXXXX', // the longest prefix, unboosted
+      '南軟通勤專車中和線', // abbreviation, boosted
+      '甲南軟中和', // substring, boosted
+    ]);
+    const first = search(s2, '南軟中和', 20, 'zh-Hant', { ...boostAll, routesFirst: true });
+    expect(first.map(h => h.kind)).toEqual(['route', 'route', 'route', 'place']);
+  });
+});
+
 describe('abbreviationGap', () => {
   it('counts the key characters skipped, or -1', () => {
     expect(abbreviationGap('內科通勤專車17', '內科17')).toBe(4);
@@ -124,5 +150,7 @@ describe('abbreviationGap', () => {
     expect(abbreviationGap('懷恩專車s31', '懷恩31')).toBe(3);
     expect(abbreviationGap('林口內湖科技園區', '林口內科')).toBe(1);
     expect(abbreviationGap('abc', '')).toBe(-1);
+    expect(abbreviationGap('𠀋𠀌x', '𠀋x')).toBe(1); // a character outside the BMP counts once
+    expect(abbreviationGap('\ud840\udc0bx', '\ud840x')).toBe(-1); // never half of one
   });
 });
