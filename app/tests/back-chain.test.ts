@@ -1,11 +1,10 @@
-// shell/back-chain and shell/back-handlers (step 6.3): every Back press in every state the old blocks handled. `old` below is
-// main.ts's global Escape block, the search box's Escape callback, `consumeSystemBack` and `hasSystemBackTarget` as they were before
-// the chain, transcribed step by step over the same recorded state, with the two order fixes of #639 applied: an open dialog is closed
-// before anything else (it was below the keypad, the report sheet and ride search), and the browser's Back is Android's (it ran goBack
-// at the root, a swallowed press, where it now passes the press on). The chain, its handler table and its bindings (the page's Escape,
-// popstate and Android's `tpbus:android-back`) must do exactly that: the same calls in the same order, the same preventDefault, the same
-// cancelled Android event and the same spare history entry, in every combination of the overlays and screens.
-// The browser flows are route-keypad, back-vs-close, back-restore, stop-route-back and keyboard-journey.
+// shell/back-chain and shell/back-handlers: every Back press in every state. `spec` below is the rule written out step by step over the
+// same recorded state: one stack for every source, topmost layer first (#639), so the page's Escape, Android's Back and the browser's
+// Back close the same layer. The chain, its handler table and its bindings (the page's Escape, popstate and Android's
+// `tpbus:android-back`) must do exactly that: the same calls in the same order, the same preventDefault, the same cancelled Android
+// event and the same spare history entry, in every combination of the overlays and screens. The deliberate differences by source are
+// the ones shell/back-handlers lists (the search box's own Escape, the keys, Escape on the free map, the dropdown's debounce).
+// The browser flows are route-keypad, back-vs-close, back-restore, stop-route-back, keyboard-journey and back-escape-parity.
 import { describe, expect, it } from 'vitest';
 import { bindEscape, createBackChain, installSystemBack, type BackChain, type BackWindow } from '../src/shell/back-chain';
 import { BACK_PRIORITY, installBackHandlers, type BackHandlerDeps } from '../src/shell/back-handlers';
@@ -48,7 +47,7 @@ const ROOT: State = {
 /** The page's side effects, in order. `dismiss` always records (it drops the input debounce even with no list to close). */
 function world(s: State) {
   const calls: string[] = [];
-  // bootstrap.ts's keypadEscape and keypadBack, for the old blocks (the keypad handler does their steps now)
+  // bootstrap.ts's keypadEscape and keypadBack, for the rule (the keypad handler does their steps)
   const keypadEscape = () => {
     if (!s.panel) return false;
     calls.push('keypad.closePanel');
@@ -94,6 +93,9 @@ function world(s: State) {
       get engaged() {
         return s.engaged;
       },
+      get isOpen() {
+        return s.results;
+      },
       dismiss,
     },
     exitSearch: () => calls.push('exitSearch'),
@@ -116,40 +118,24 @@ function world(s: State) {
   return { calls, deps, keypadEscape, keypadBack, dismiss };
 }
 
-/** The blocks the chain replaced, transcribed from main.ts with the page's objects read from `s`. */
-const old = {
+/** The rule, step by step: what each press closes in state `s`. */
+const spec = {
   /** The page's keydown listener. Returns whether it called preventDefault. */
   pageEscape(s: State, w: ReturnType<typeof world>): boolean {
     if (s.dialog) return false; // native <dialog> (favorites, about) handles its own Escape
-    if (s.cardRoute) {
-      w.deps.cancelCardRouteEntry();
-      return true;
-    }
-    if (s.routeLoading) {
-      w.deps.dismissRouteLoading();
-      return true;
-    }
-    if (s.mapCard) {
-      w.deps.mapCard()!.close();
-      return false;
-    }
+    if (s.cardRoute) return (w.deps.cancelCardRouteEntry(), true);
+    if (s.routeLoading) return (w.deps.dismissRouteLoading(), true);
+    if (s.mapCard) return (w.deps.mapCard()!.close(), false);
     if (w.keypadEscape()) return true;
-    if (s.rideSearch) {
-      w.deps.closeRideSearch();
-      return true;
-    }
-    if (s.engaged) {
-      w.deps.exitSearch();
-      return true;
-    }
+    if (s.rideSearch) return (w.deps.closeRideSearch(), true);
+    if (s.menu) return (w.deps.setMenu(false, true), true);
+    if (s.engaged) return (w.deps.exitSearch(), true);
     if (w.dismiss()) return true;
-    if (s.mounted === 'search' || s.mounted === 'route' || s.mounted === 'stop') {
-      w.deps.goBack();
-      return true;
-    }
+    if (s.homeRaised) return (w.deps.home.settle(1), true);
+    if (s.mounted === 'search' || s.mounted === 'route' || s.mounted === 'stop') return (w.deps.goBack(), true);
     return false;
   },
-  /** SearchController's `escape` dep (its own listener already called preventDefault and stopPropagation). */
+  /** SearchController's `escape` dep (its own listener already called preventDefault and stopPropagation): the search layers only. */
   searchEscape(s: State, w: ReturnType<typeof world>, focusInput: boolean) {
     if (w.keypadEscape()) return;
     if (s.rideSearch) return w.deps.closeRideSearch();
@@ -157,28 +143,36 @@ const old = {
     if (w.dismiss(focusInput)) return;
     if (s.mounted === 'search' || s.mounted === 'route' || s.mounted === 'stop') w.deps.goBack();
   },
+  /** Whether Android's or the browser's Back has something in the app to close. */
   hasSystemBackTarget(s: State): boolean {
-    if (s.homeRaised) return true;
-    return systemBackConsumable({
-      screen: s.mounted,
-      stackDepth: s.stack,
-      dialog: s.dialog,
-      menu: s.menu,
-      searchOverlay: s.engaged || s.rideSearch,
-      keypad: s.keypad,
-    });
+    return (
+      s.dialog ||
+      s.cardRoute ||
+      s.routeLoading ||
+      s.mapCard ||
+      s.keypad ||
+      s.rideSearch ||
+      s.menu ||
+      s.engaged ||
+      s.results ||
+      s.homeRaised ||
+      systemBackConsumable({ screen: s.mounted, stackDepth: s.stack })
+    );
   },
-  /** #639: the open dialog first (the report sheet is one), then the old order. */
-  consumeSystemBack(s: State, w: ReturnType<typeof world>) {
-    const openDialog = w.deps.openDialog();
+  /** Android's or the browser's Back, once it has a target: the page's Escape's order, and the keys go away. */
+  systemBack(s: State, w: ReturnType<typeof world>) {
     if (s.report) return w.deps.reportSheet()!.close();
-    if (openDialog) return openDialog.close();
+    if (s.dialog) return w.deps.openDialog()!.close();
+    if (s.cardRoute) return w.deps.cancelCardRouteEntry();
+    if (s.routeLoading) return w.deps.dismissRouteLoading();
+    if (s.mapCard) return w.deps.mapCard()!.close();
     if (w.keypadBack()) return;
-    if (s.rideSearch) w.deps.closeRideSearch();
-    else if (s.menu) w.deps.setMenu(false, true);
-    else if (s.engaged) w.deps.exitSearch();
-    else if (s.homeRaised) w.deps.home.settle(1);
-    else w.deps.goBack();
+    if (s.rideSearch) return w.deps.closeRideSearch();
+    if (s.menu) return w.deps.setMenu(false, true);
+    if (s.engaged) return w.deps.exitSearch();
+    if (s.results) return void w.dismiss();
+    if (s.homeRaised) return w.deps.home.settle(1);
+    w.deps.goBack();
   },
 };
 
@@ -258,12 +252,12 @@ function* allStates(): Generator<State> {
 }
 const label = (s: State) => `${s.mounted}/${s.stack} ${FLAGS.filter(f => s[f]).join('+') || 'nothing open'}`;
 
-describe('the Back chain matches the old Escape and system-Back blocks in every state', () => {
+describe('the Back chain follows the rule in every state', () => {
   it('the page Escape: the same calls and preventDefault', () => {
     let n = 0;
     for (const s of allStates()) {
       const was = world(s);
-      const wasPrevented = old.pageEscape(s, was);
+      const wasPrevented = spec.pageEscape(s, was);
       const now = app(s);
       const prevented = now.page.fire('keydown', { key: 'Escape' });
       expect([now.w.calls, prevented], label(s)).toEqual([was.calls, wasPrevented]);
@@ -275,7 +269,7 @@ describe('the Back chain matches the old Escape and system-Back blocks in every 
     for (const s of allStates())
       for (const focusInput of [false, true]) {
         const was = world(s);
-        old.searchEscape(s, was, focusInput);
+        spec.searchEscape(s, was, focusInput);
         const now = app(s);
         now.chain.back({ source: 'escape', search: { focusInput } });
         expect(now.w.calls, `${label(s)} focusInput=${focusInput}`).toEqual(was.calls);
@@ -284,8 +278,8 @@ describe('the Back chain matches the old Escape and system-Back blocks in every 
   it("Android's Back: cancelled exactly when the page owned it, with the same calls", () => {
     for (const s of allStates()) {
       const was = world(s);
-      const owned = old.hasSystemBackTarget(s);
-      if (owned) old.consumeSystemBack(s, was);
+      const owned = spec.hasSystemBackTarget(s);
+      if (owned) spec.systemBack(s, was);
       const now = app(s);
       const cancelled = now.page.fire('tpbus:android-back');
       expect([now.w.calls, cancelled], label(s)).toEqual([was.calls, owned]);
@@ -294,14 +288,14 @@ describe('the Back chain matches the old Escape and system-Back blocks in every 
   it("the browser's Back (popstate): Android's calls, the hash dropped, re-armed while Back has a target, else passed on", () => {
     for (const s of allStates()) {
       const was = world(s);
-      const owned = old.hasSystemBackTarget(s);
-      if (owned) old.consumeSystemBack(s, was);
+      const owned = spec.hasSystemBackTarget(s);
+      if (owned) spec.systemBack(s, was);
       const now = app(s);
       const pushes = now.page.history.pushes;
       now.page.fire('popstate');
       expect(now.w.calls, label(s)).toEqual(was.calls);
       expect(now.page.history.replaced, label(s)).toEqual(['/?a=1']);
-      // The re-arm reads the state after the press; the recorded state does not change, so it is the old target check.
+      // The re-arm reads the state after the press; the recorded state does not change, so it is the target check before the press.
       expect([now.page.history.pushes - pushes, now.system.armed, now.page.history.backs], label(s)).toEqual(
         owned ? [1, true, 0] : [0, false, 1],
       );
@@ -316,14 +310,14 @@ describe('the Back chain matches the old Escape and system-Back blocks in every 
       expect([now.page.history.pushes, now.system.armed]).toEqual([1, false]);
       Object.assign(s, target);
       now.system.sync();
-      expect([now.page.history.pushes, now.system.armed], label(s)).toEqual(old.hasSystemBackTarget(s) ? [2, true] : [1, false]);
+      expect([now.page.history.pushes, now.system.armed], label(s)).toEqual(spec.hasSystemBackTarget(s) ? [2, true] : [1, false]);
       now.system.sync(); // armed: never a second entry
-      expect(now.page.history.pushes, label(s)).toBe(old.hasSystemBackTarget(s) ? 2 : 1);
+      expect(now.page.history.pushes, label(s)).toBe(spec.hasSystemBackTarget(s) ? 2 : 1);
     }
   });
 });
 
-/** The readable table: one row per step of the old blocks, with the press that reaches it and what it does. */
+/** The readable table: one row per step, with the press that reaches it and what it does. */
 type Press = 'escape' | 'search-input' | 'search-results' | 'android' | 'browser';
 const ROWS: [string, Partial<State>, Press, string[], { prevented?: boolean; cancelled?: boolean }?][] = [
   // the page's Escape
@@ -352,13 +346,9 @@ const ROWS: [string, Partial<State>, Press, string[], { prevented?: boolean; can
     ['searchCtl.dismiss(false)'],
     { prevented: false },
   ],
-  [
-    'Escape ignores a raised home sheet and the menu',
-    { homeRaised: true, menu: true },
-    'escape',
-    ['searchCtl.dismiss(false)'],
-    { prevented: false },
-  ],
+  // #639 item 2: the layers Back closed and Escape ignored
+  ['Escape closes the ⋯ menu', { menu: true, engaged: true, homeRaised: true }, 'escape', ['setMenu(false, true)']],
+  ['Escape lowers a raised home sheet', { homeRaised: true, stack: 2 }, 'escape', ['searchCtl.dismiss(false)', 'home.settle(1)']],
   // the search box's Escape
   ['in the box: 幹線/更多 first', { panel: true, keypad: true, cardRoute: true }, 'search-input', ['keypad.closePanel']],
   [
@@ -400,16 +390,36 @@ const ROWS: [string, Partial<State>, Press, string[], { prevented?: boolean; can
   ['Android: a stop goes back', { mounted: 'stop' }, 'android', ['goBack'], { cancelled: true }],
   ['Android: the free map with history goes back', { stack: 2 }, 'android', ['goBack'], { cancelled: true }],
   ['Android: the root leaves the app', {}, 'android', [], { cancelled: false }],
+  // #639 item 1: the layers Escape closed and Back ignored
   [
-    'Android: ignores a card entry, a loading route, the map card and the dropdown',
-    { cardRoute: true, routeLoading: true, mapCard: true, results: true },
+    'Android: a card → route entry first',
+    { cardRoute: true, routeLoading: true, mapCard: true, mounted: 'stop' },
     'android',
-    [],
-    { cancelled: false },
+    ['cancelCardRouteEntry'],
+    { cancelled: true },
   ],
+  [
+    "Android: a route's loading",
+    { routeLoading: true, mapCard: true, engaged: true },
+    'android',
+    ['routeScreen.dismissLoading'],
+    { cancelled: true },
+  ],
+  [
+    'Android: the map card, before the keys',
+    { mapCard: true, panel: true, keypad: true },
+    'android',
+    ['mapCard.close'],
+    { cancelled: true },
+  ],
+  ['Android: the results dropdown', { results: true, homeRaised: true }, 'android', ['searchCtl.dismiss(false)'], { cancelled: true }],
   // the browser's Back
   ['browser: the root passes the press on (#639)', {}, 'browser', []],
   ['browser: a raised home sheet goes to peek', { homeRaised: true }, 'browser', ['home.settle(1)']],
+  ['browser: a card → route entry', { cardRoute: true, mounted: 'stop' }, 'browser', ['cancelCardRouteEntry']],
+  ["browser: a route's loading", { routeLoading: true }, 'browser', ['routeScreen.dismissLoading']],
+  ['browser: the map card', { mapCard: true }, 'browser', ['mapCard.close']],
+  ['browser: the results dropdown', { results: true }, 'browser', ['searchCtl.dismiss(false)']],
   [
     'browser: a dialog over ride search closes first (#639)',
     { dialog: true, rideSearch: true, mounted: 'route' },
@@ -514,6 +524,32 @@ describe('#639: one order for every Back', () => {
     now.page.fire('popstate');
     expect(now.w.calls).toEqual([]); // no no-op goBack
     expect([now.page.history.backs, now.system.armed]).toEqual([1, false]); // passed on to the browser: the page is left
+  });
+  it('a tap that opens a layer (the map card) re-arms the spent entry, so the next browser Back closes it', async () => {
+    const s: State = { ...ROOT };
+    const now = app(s, null);
+    now.page.fire('popstate'); // at the root: spent, passed on
+    expect(now.system.armed).toBe(false);
+    s.mapCard = true; // the tap's own handler opened the card
+    now.page.fire('click');
+    await new Promise(r => setTimeout(r, 0));
+    expect(now.system.armed).toBe(true);
+    now.page.fire('popstate');
+    expect(now.w.calls).toEqual(['mapCard.close']);
+  });
+  it('Escape, Android Back and browser Back close the same layer in every state (Escape on the free map aside)', () => {
+    for (const s of allStates()) {
+      if (s.mounted === 'map' && !spec.hasSystemBackTarget({ ...s, stack: 0 })) continue; // item 3: Escape stays a no-op there
+      if (s.dialog) continue; // a dialog closes on its own Escape
+      const escape = app(s);
+      escape.page.fire('keydown', { key: 'Escape' });
+      const back = app(s);
+      back.page.fire('tpbus:android-back');
+      // Escape's dropdown step records even with no list up, and Escape leaves the keys up where Back puts them away.
+      const strip = (c: string[]) => c.filter(x => x !== 'searchCtl.dismiss(false)');
+      if (s.keypad && !s.panel) continue;
+      expect(strip(escape.w.calls), label(s)).toEqual(strip(back.w.calls));
+    }
   });
   it('Forward onto a spare entry whose marker the app replaced is no Back either', () => {
     const s: State = { ...ROOT, mounted: 'stop' };
