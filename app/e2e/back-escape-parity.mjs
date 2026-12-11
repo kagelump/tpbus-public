@@ -1,0 +1,112 @@
+// #639 items 1–3: Escape, the browser's Back and Android's Back walk one stack, topmost layer first (shell/back-handlers). Covers the
+// layers that only Escape closed (a route's loading, the results dropdown; the map card is in map-card-chooser) now closing on browser
+// Back too, without leaving the page; the layers only Back closed (the ⋯ menu, a raised home sheet) now closing on Escape; and Escape on
+// the free map staying a no-op on the web (item 3). Android's Back runs the same handlers as the browser's (tests/back-chain.test.ts).
+// Asserts through window.__tpbus state and the DOM only.
+//   npm run dev -- --host 127.0.0.1 --port 5199
+//   node e2e/back-escape-parity.mjs http://127.0.0.1:5199
+import assert from 'node:assert/strict';
+import { baseUrl, launch, open, stubLiveFeeds, offHostRequests } from './stop-journey-lib.mjs';
+
+const browser = await launch();
+const errors = [];
+const appUrl = new URL(baseUrl());
+/** The page is still the app: a Back the app owned never reaches the browser. */
+const stillInApp = async page => {
+  await page.waitForTimeout(300);
+  assert.equal(new URL(page.url()).origin, appUrl.origin, 'the Back left the page');
+};
+
+// Item 1: browser Back dismisses a route's loading (a deep link while the route index is held) and stays in the app.
+async function routeLoadingBack() {
+  const context = await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, locale: 'en-US' });
+  await stubLiveFeeds(context);
+  let release;
+  const held = new Promise(r => (release = r));
+  await context.route('**/fixtures/GetRoute.json', async route => {
+    await held;
+    await route.continue();
+  });
+  const page = await context.newPage();
+  page.on('pageerror', e => errors.push(String(e)));
+  try {
+    const deep = new URL(appUrl);
+    deep.hash = '#/route/' + encodeURIComponent('tpe:R11411') + '/0';
+    await page.goto(deep.href);
+    await page.waitForFunction(() => document.getElementById('sheet')?.classList.contains('is-route-loading'), null, { timeout: 60000 });
+    await page.waitForFunction(() => window.__tpbus != null, null, { timeout: 60000 });
+    await page.evaluate(() => history.back());
+    await page.waitForFunction(() => document.getElementById('sheet').hidden, null, { timeout: 5000 });
+    await stillInApp(page);
+    release();
+    await page.waitForFunction(() => !document.getElementById('loading'), null, { timeout: 60000 });
+    await page.waitForTimeout(500);
+    assert.equal(await page.evaluate(() => window.__tpbus.screen), 'map', 'the dismissed route does not open once the data is in');
+  } finally {
+    release();
+    await context.close();
+  }
+}
+
+// Item 1: browser Back closes a wide screen's results dropdown and stays in the app.
+async function dropdownBack() {
+  const { context, page } = await open(browser, errors, { width: 1280, height: 800 }, { isMobile: false, hasTouch: false });
+  try {
+    await page.locator('#q').fill('信義敦化');
+    await page.locator('#results .search-hit').first().waitFor();
+    await page.evaluate(() => history.back());
+    await page.waitForFunction(() => document.getElementById('results').hidden, null, { timeout: 5000 });
+    await stillInApp(page);
+    assert.equal(await page.evaluate(() => window.__tpbus.screen), 'map');
+  } finally {
+    await context.close();
+  }
+}
+
+// Item 2: Escape closes the ⋯ menu with focus on ⋯ (outside the menu's own key handling) and does not also go back.
+async function menuEscape() {
+  const { context, page } = await open(browser, errors);
+  try {
+    await page.locator('#menubtn').click();
+    await page.locator('#menu').waitFor({ state: 'visible' });
+    await page.locator('#menubtn').focus();
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => document.getElementById('menu').hidden, null, { timeout: 5000 });
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'menubtn', 'focus returns to ⋯');
+    assert.equal(await page.evaluate(() => window.__tpbus.screen), 'map');
+  } finally {
+    await context.close();
+  }
+}
+
+// Item 2: Escape lowers a raised home sheet to peek. Item 3: Escape on the free map then does nothing (it never leaves the page).
+async function homeEscapeThenRoot() {
+  const { context, page } = await open(browser, errors);
+  try {
+    await page.locator('#home-handle').click();
+    await page.waitForFunction(() => window.__tpbus.homeState.detent === 0, null, { timeout: 5000 });
+    await page.locator('#home-handle').focus();
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => window.__tpbus.homeState.detent === 1, null, { timeout: 5000 });
+    await page.keyboard.press('Escape');
+    await stillInApp(page);
+    assert.deepEqual(await page.evaluate(() => [window.__tpbus.screen, window.__tpbus.homeState.detent]), ['map', 1]);
+  } finally {
+    await context.close();
+  }
+}
+
+try {
+  await routeLoadingBack();
+  console.log("browser Back dismisses a route's loading and stays in the app: passed");
+  await dropdownBack();
+  console.log('browser Back closes the results dropdown: passed');
+  await menuEscape();
+  console.log('Escape closes the ⋯ menu: passed');
+  await homeEscapeThenRoot();
+  console.log('Escape lowers a raised home sheet, then does nothing on the free map: passed');
+  assert.deepEqual(errors, []);
+  assert.deepEqual(offHostRequests, [], 'a fixture flow requested a live data host');
+} finally {
+  await browser.close();
+}

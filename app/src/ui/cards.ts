@@ -55,14 +55,14 @@ const destLine = (a: Arrival, lang: Lang, visit?: string): string => {
 // card (ui/button-name), with the card's visible parts aria-hidden, and it contains every word the card shows (WCAG 2.5.3).
 const rowTimeText = (e: PresentRow['label'], lang: Lang): string =>
   e.kind === 'now'
-    ? `${tr(lang, '進站中', 'Due now')}${tierSuffix(e.tier, lang, e.pending)}` // the card shows 進站 / Due (timeHtml)
+    ? `${e.nearby ? e.text : tr(lang, '進站中', 'Due now')}${tierSuffix(e.tier, lang, e.pending)}` // shown: 進站 / Due, 附近 / Near (timeHtml)
     : e.kind === 'minutes'
       ? `${e.text}${tierSuffix(e.tier, lang, e.pending)}`
       : e.text;
 
 /** A timed label's big value and small unit, with its tier's mark (minutes, a scheduled clock time, a headway). */
 export const timeHtml = (e: EtaLabel, lang: Lang): string => {
-  if (e.kind === 'now') return `${esc(tr(lang, '進站', 'Due'))}${tierMark(e.tier, e.pending)}`;
+  if (e.kind === 'now') return `${esc(e.nearby ? tr(lang, '附近', 'Near') : tr(lang, '進站', 'Due'))}${tierMark(e.tier, e.pending)}`;
   const p = e.parts ?? { value: e.text, unit: '' };
   return `${p.prefix ? `<small>${esc(p.prefix)}</small>` : ''}${esc(p.value)}${p.unit ? `<small>${esc(p.unit)}</small>` : ''}${tierMark(e.tier, e.pending)}`;
 };
@@ -102,7 +102,7 @@ function nextLine({ arrival: a, label: e }: PresentRow, lang: Lang): string {
     return e.tier === 'scheduled'
       ? tr(lang, `下一班 ${e.text}（時刻表）`, `Next ${e.text} (timetable)`)
       : tr(lang, `下一班 ${e.text}`, `Next in ${e.text}`);
-  if (e.kind === 'now') return tr(lang, '下一班進站中', 'Next arriving');
+  if (e.kind === 'now') return e.nearby ? tr(lang, '下一班在附近', 'Next bus nearby') : tr(lang, '下一班進站中', 'Next arriving');
   if (a.status === 'not_departed' && e.kind === 'status') return tr(lang, '下一班未發車', 'Next not departed yet');
   if (a.status === 'last_bus_gone' && e.kind === 'status') return tr(lang, '末班已過', 'Last bus gone');
   return tr(lang, `下一班：${e.text}`, `Next: ${e.text}`);

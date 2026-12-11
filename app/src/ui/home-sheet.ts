@@ -91,7 +91,7 @@ const spoken = (s: HomeSide, etas: HomeEta[] | null, c: EtaContext, failed = fal
         ? tr(c.lang, '暫時無法取得到站時間', 'Arrivals unavailable for now')
         : tr(c.lang, '到站時間載入中', 'Loading arrivals')
       : etas.length
-        ? etas.map(e => etaText(e, c.lang)).join('、')
+        ? etas.map(e => etaText(e, c.lang)).join(tr(c.lang, '、', ', '))
         : tr(c.lang, '無預估', 'No estimate'),
   ]
     .filter(Boolean)

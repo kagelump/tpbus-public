@@ -43,8 +43,7 @@ import { SourceWriter } from './source-writer';
 import { routeStopsAt } from './gl-map-driver';
 import type { SceneChannels } from '../../presentation/scene-channels';
 import { LANE_FADE_M } from '../../presentation/context-channels';
-import { hiddenFocusKeys, routeDraw, routeNamedLids, routePills } from './route-draw';
-import { routeStopKey } from '../../presentation/tap-policy';
+import { routeDraw, routeNamedLids, routePills } from './route-draw';
 import {
   bayFeatures,
   crossingFeatures,
@@ -105,6 +104,12 @@ export interface GlSceneOptions {
   /** A route that failed to draw was cleared: the owner forgets it too, so the same route draws again. */
   onRouteDropped(): void;
 }
+
+/** The stop labels' margin round what they avoid on the page (the controls, the "you" dot), in px. */
+const LABEL_CHROME_PAD = 8;
+/** The "you" dot's drawn size (style.css `.you-dot`: 16 px and a 3 px border). */
+const YOU_DOT_PX = 22;
+const padRect = (r: Rect, pad: number): Rect => ({ x0: r.x0 - pad, y0: r.y0 - pad, x1: r.x1 + pad, y1: r.y1 + pad });
 
 /** The overlays GL JS draws over its base map, and their state (see the file comment). */
 export class GlScene {
@@ -691,8 +696,7 @@ export class GlScene {
       });
     if (ch.route !== was?.route) this.drawRoute(ch);
     // The route's pills come from the callouts too: they change with the route and with the focus (hidden: the ride destination's only).
-    if (ch.route && (ch.route !== was?.route || ch.callouts !== was?.callouts || ch.hiddenFocus !== was?.hiddenFocus))
-      this.drawRoutePills(ch);
+    if (ch.route && (ch.route !== was?.route || ch.callouts !== was?.callouts)) this.drawRoutePills(ch);
   }
   /** The ride-ahead channel: the road ahead of the followed bus, or the whole route muted. */
   private drawRideAhead(ahead: SceneChannels['rideAhead']) {
@@ -850,13 +854,13 @@ export class GlScene {
   }
   /**
    * The route's pills, from the callouts channel (backends/gl-js/route-draw.ts `routePills`): the selected stop's and the ride destination's, as on
-   * the native map. The stop layer leaves their names, and the hidden focus stops', to the route.
+   * the native map. The stop layer leaves their names to them.
    */
   private drawRoutePills(ch: SceneChannels) {
     if (!ch.route || this.drawn?.route !== ch.route) return; // no route, or its drawing failed (`dropRoute`)
     try {
       const pills = routePills(ch.route, ch.callouts, ch.routeStops);
-      this.stops.setContext({ pillLids: routeNamedLids(pills, ch.hiddenFocus) });
+      this.stops.setContext({ pillLids: routeNamedLids(pills) });
       for (const marker of this.routePillMarkers) marker.remove();
       this.routePillMarkers = [];
       const focus: FocusPill[] = [];
@@ -1073,6 +1077,10 @@ export class GlScene {
   setYou(lonLat: [number, number] | null, opts: { accuracyM?: number | null; stale?: boolean } = {}) {
     this.labels.setAvoid(lonLat); // pills keep clear of the dot
     this.youPos = lonLat;
+    // The stop labels keep clear of it too: placed again when it comes, goes, or has moved more than its radius since (not for GPS jitter).
+    const was = this.youLabelled,
+      now = this.youObstacle();
+    if (!was !== !now || (was && now && Math.hypot(now.x0 - was.x0, now.y0 - was.y0) > YOU_DOT_PX / 2)) this.stops.schedule();
     this.youAccuracy = lonLat ? (opts.accuracyM ?? null) : null;
     this.paintYouAccuracy();
     if (!lonLat) {
@@ -1093,6 +1101,15 @@ export class GlScene {
     } else this.youMarker.setLngLat(lonLat);
     this.youMarker.getElement().classList.toggle('stale', !!opts.stale);
     this.paintYouCone();
+  }
+  /** The "you" dot's obstacle as the stop labels last read it (their placement, at its camera). */
+  private youLabelled: Rect | null = null;
+  /** Where the "you" dot is on screen, with the labels' margin round it; null with no dot. */
+  private youObstacle(): Rect | null {
+    if (!this.youPos) return null;
+    const q = this.map.project(this.youPos),
+      r = YOU_DOT_PX / 2 + LABEL_CHROME_PAD;
+    return { x0: q.x - r, y0: q.y - r, x1: q.x + r, y1: q.y + r };
   }
   private youAccuracy: number | null = null;
   private accKey = '';
@@ -1159,10 +1176,14 @@ export class GlScene {
     if (this.viewportRoom && sameData(this.viewportRoom, { band, rects })) return; // the labels' room is unchanged: no new placement
     this.viewportRoom = { band, rects };
     this.routeFocus.setChrome({ band, rects });
+    // The stop labels keep a margin round the controls, and clear of the "you" dot (a marker over the map, which the viewport, measuring
+    // the page's chrome, leaves out): the room the page gave the labels before the renderer contract (#637 item 10).
+    const chrome = rects.map(r => padRect(r, LABEL_CHROME_PAD));
     this.stops.getObstacles = () => {
-      const route = this.routeOverlayObstacles();
+      const route = this.routeOverlayObstacles(),
+        you = (this.youLabelled = this.youObstacle());
       return {
-        rects: [...rects, ...this.signals.obstacleRects(), ...route.rects],
+        rects: [...chrome, ...(you ? [you] : []), ...this.signals.obstacleRects(), ...route.rects],
         segs: route.segs,
         band: { ...band, x0: band.x0 + 8, x1: band.x1 - 8 },
       };
@@ -1172,18 +1193,14 @@ export class GlScene {
 
   /**
    * The scene's targets at a screen point (the gl feeder's hit source, contract §7): the route's and the boarding sides' pills
-   * (callouts, by their ids), the route's stops (the hidden focus stops left out: the host absorbs a tap on them), the stop dots and
+   * (callouts, by their ids), the route's stops as the wire draws them (the host absorbs a tap where it hides a focus stop), the stop dots and
    * names, and a signal light. The presenter ranks them; the stop dots are all given, so it can offer a chooser.
    */
   hitsAt(point: { x: number; y: number }): HitTarget[] {
     const hits: HitTarget[] = [];
     const pill = this.routeFocus.pillAt(point);
     if (pill) hits.push({ kind: 'callout', id: pill.calloutId, screenDistancePt: 0 });
-    const hidden = hiddenFocusKeys(this.drawn?.hiddenFocus ?? []),
-      isHidden = (p: GeoJSON.GeoJsonProperties) =>
-        !!p && hidden.has(routeStopKey(Number(p.dir) === 1 ? 1 : 0, Number(p.occ), String(p.loc)));
-    const pt = point as maplibregl.Point;
-    const near = routeStopsAt(this.map, pt, isHidden).nearest;
+    const near = routeStopsAt(this.map, point).nearest;
     if (near?.properties?.loc) {
       const p = near.properties,
         direction = Number(p.dir) === 1 ? 1 : 0,
@@ -1205,7 +1222,7 @@ export class GlScene {
     const label = this.stops.labelAt(point.x, point.y);
     if (label && !hits.some(h => h.kind === 'stop' && h.locationId === label.lid))
       hits.push({ kind: 'stop', placeId: label.pid, locationId: label.lid, screenDistancePt: 0 });
-    const light = this.signals.pick(pt);
+    const light = this.signals.pick(point as maplibregl.Point);
     if (light) {
       // Kept by id until a tap acts on it (the presenter waits out a double tap, and another hit test may run meanwhile): the latest few.
       const id = `${light.lon},${light.lat}`;

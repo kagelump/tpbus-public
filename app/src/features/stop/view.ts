@@ -20,7 +20,7 @@ import { INLINE_PHASES, refreshStatusText } from '../../core/refresh';
 import { cityOfLocations } from '../../core/eta-clock';
 import { palOf } from '../../core/theme';
 import { drawerHeight, type DrawerSizes } from '../../core/drawer';
-import type { StaticIndex } from '../../core/types';
+import type { Arrival, StaticIndex } from '../../core/types';
 import { renderCardsHtml, esc } from '../../ui/cards';
 import { renderTabsHtml } from '../../ui/tabs';
 import { byFocusKey, firstVisible, focusControl, restoreFocus, snapshotFocus } from '../../ui/focus';
@@ -46,6 +46,8 @@ export interface StopSheetViewDeps {
   observeSourceClock(sourceUpdatedAt: number, now: number): void;
   /** The device clock's offset from trusted time (data/trusted-time), when measured: data stale only by a fast device clock says so. */
   deviceClock(): DeviceClockEstimate | null;
+  /** Whether live GPS puts a bus of this row just before its stop (services/fleet `busNearStop`): an overdue estimate then reads 公車在附近. */
+  busNearStop(a: Arrival): boolean;
   /** The arrival card whose route is loading keeps its spinner (bootstrap.ts's card → route entry). */
   paintCardRouteLoading(): void;
   setText(el: HTMLElement, text: string): void;
@@ -309,6 +311,7 @@ export class StopSheetView {
       city: cityOfLocations(d.catIndex(), [selLoc]),
       deviceClock: d.deviceClock(),
       index: d.catIndex(),
+      busNearby: a => d.busNearStop(a),
     });
     // 'unchanged' is reported on the single freshness line below, so it never also takes a banner row.
     const notices = view.notices.filter(n => n.kind !== 'unchanged');

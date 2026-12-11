@@ -59,6 +59,7 @@ const FLOWS = [
   ['a11y-axe', 'e2e/a11y-axe.mjs', '/?fixture'], // #10: axe-core (no serious/critical) on home, search, stop, route, ⋯, favourites, About, reminder in both languages; keyboard walk with focus rings
   ['stop-route-back', 'e2e/stop-route-back.mjs', '/'], // #52: Stop → Route → Stop → Back → Back restores route and stop as left
   ['back-vs-close', 'e2e/back-vs-close.mjs', '/'], // #52: Back keeps history, ✕ / ⋯ 收藏站牌 clear it; system Back releases at the root
+  ['back-escape-parity', 'e2e/back-escape-parity.mjs', '/'], // #639: Escape and system Back close the same layer (route loading, dropdown, ⋯ menu, home sheet); Escape on the free map is a no-op
   ['back-restore', 'e2e/back-restore.mjs', '/'], // #52: camera, detent, card/list scroll and focus restored by Back
   ['route-entry-exit', 'e2e/route-entry-exit.mjs', '/'], // a #/route link with no stop of yours, Back out of it to the root; every route exit clears the route's map chrome
   ['route-detents', 'e2e/route-detents.mjs', '/'], // route sheet detents on phone, compact and landscape in both languages: content, pinned ETA honesty, drags, keys, 44 px targets

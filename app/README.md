@@ -75,7 +75,8 @@ src/
                    router is idle, src/app/catalog-adoption.ts; restarts a dead data worker), static-packs.ts (the regional packs
                    the index is built from: last-good fallback, the once-a-day check; run by the data worker)
   data/            feeds and caching
-    worker.ts        Web Worker shim: one DataCore on the live ports, served through worker-protocol.ts
+    worker.ts        Web Worker shim: one DataCore on the live ports, served through worker-protocol.ts; an index reaches the page
+                     in parts with its places grouped (index-transfer.ts), so no single message blocks the page's thread
     data-core.ts     DataCore: the static index (the region's pack: active → previous → seed baseline; live refresh) and ETA arrivals, over ports;
                      in-process-worker.ts runs one in tests; pack-publisher.ts reads published packs (off until config.ts PACKS_BASE names a host)
     transit-feeds.ts the feeds registry: each city's static, ETA, bus GPS and stop-event downloads (live, ?fixture, a recorded

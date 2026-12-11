@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { presentLocation } from '../src/core/present';
 import { renderCardsHtml } from '../src/ui/cards';
 import type { DepartedEntry, DepartureLog } from '../src/core/departures';
+import { labelNotInName } from './label-in-name';
 import type { Arrival, ArrivalsResult } from '../src/core/types';
 
 const t0 = 1_000_000_000;
@@ -468,5 +469,45 @@ describe('data failures at one boarding side', () => {
     expect(resumed.timed).toEqual([]);
     expect(resumed.statuses[0]!.label.text).toBe('資料過舊');
     expect(resumed.notices).toEqual([{ kind: 'stale', text: '資料已過舊，暫不顯示到站時間' }]);
+  });
+});
+
+describe('公車在附近 on an overdue held estimate (#290)', () => {
+  // A 30 s estimate first seen at t0, held: due at t0 + 30 s, overdue (到站時間未確認) from t0 + 75 s.
+  const held = (over: Partial<Arrival> = {}) =>
+    a({ key: 'h', routeName: '307', etaSeconds: 30, sourceUpdatedAt: t0, predictionExpiresAt: t0 + 75_000, ...over });
+  const at = (rows: Arrival[], now: number, busNearby?: (x: Arrival) => boolean) =>
+    presentLocation({ result: res([a({ key: 'f', routeName: '299', etaSeconds: 600 }), ...rows]), locationId: 'L1', now, busNearby });
+
+  it('reads 公車在附近 as a due card, ahead of later buses, when live GPS puts the bus just before the stop', () => {
+    const asked: string[] = [];
+    const p = at([held()], t0 + 80_000, x => (asked.push(x.key), true));
+    expect(asked).toEqual(['h']); // only the overdue row is asked about
+    expect(p.timed.map(x => [x.arrival.routeName, x.label.text, x.label.kind, x.label.nearby])).toEqual([
+      ['307', '公車在附近', 'now', true],
+      ['299', '8 分', 'minutes', undefined],
+    ]);
+    expect(p.statuses).toEqual([]);
+    const html = renderCardsHtml(p);
+    expect(html).toContain('附近');
+    expect(html).toContain('公車在附近'); // the accessible name says it in full
+    for (const card of labelNotInName(html)) expect(card.missing, card.name).toEqual([]); // and every word the card shows (附近)
+    expect(html).not.toContain('到站時間未確認');
+    const en = presentLocation({ result: res([held()]), locationId: 'L1', now: t0 + 80_000, busNearby: () => true, lang: 'en' });
+    expect(en.timed[0]!.label.text).toBe('Bus nearby');
+    expect(renderCardsHtml(en, 'en')).toContain('Near');
+  });
+
+  it('keeps 到站時間未確認 without that GPS evidence, and never asks for a row that is not an overdue estimate', () => {
+    const asked: string[] = [];
+    const ask = (x: Arrival) => (asked.push(x.key), false);
+    expect(at([held()], t0 + 80_000, ask).statuses.map(x => x.label.text)).toEqual(['到站時間未確認']);
+    expect(at([held()], t0 + 80_000).statuses.map(x => x.label.text)).toEqual(['到站時間未確認']); // no live buses at all
+    // Not overdue yet: still 進站中, whatever the GPS says.
+    expect(at([held()], t0 + 20_000, () => true).timed.map(x => x.label.text)).toEqual(['進站中', '9 分']);
+    // A row the feed itself left out (status unconfirmed) is not a held estimate: it keeps its status.
+    const missing = a({ key: 'm', routeName: '843', status: 'unconfirmed', etaSeconds: null });
+    expect(at([missing], t0 + 80_000, ask).statuses.map(x => x.label.text)).toEqual(['到站時間未確認']);
+    expect(asked).toEqual(['h']);
   });
 });

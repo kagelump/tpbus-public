@@ -59,6 +59,8 @@ async function provenance() {
   for (const path of [
     'src/main.ts',
     'src/app/bootstrap.ts',
+    'src/app/bus-feeds.ts',
+    'src/app/perf-scenarios.ts',
     'src/core/scene.ts',
     'src/core/theme.ts',
     'src/ui/controller.ts',

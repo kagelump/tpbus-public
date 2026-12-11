@@ -105,6 +105,10 @@ try {
     });
   const toggle = id => page.evaluate(id => document.getElementById(id).click(), id);
   await startRide();
+  // kagelump/tpbus#637 item 13: the replay below stands in for the ridden bus, whichever it is, so the flow must ride its own: the fixture's
+  // bus feed is stubbed empty (above), and the follow button picks the one bus the predictor has, the flow's. Said here, so a fixture or
+  // predictor change that presents another bus fails at its cause rather than in a camera check further on.
+  assert.equal(await page.evaluate(() => window.__tpbus.ride().vehicle), 'tpe:E2E-SMART', "the ride follows the flow's own bus");
   await page.evaluate(start => {
     const t = window.__tpbus,
       bus = t.ride().lastBus,

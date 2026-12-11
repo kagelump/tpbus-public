@@ -16,6 +16,7 @@ import type {
   DrawnPosition,
   FleetView,
   FleetViewOptions,
+  NextBusOpts,
   NextBusResult,
   Predictor,
   PredictorFactory,
@@ -34,7 +35,8 @@ import {
   type StopEventBatch,
   type StopEventLog,
 } from '../core/stop-events';
-import type { StaticIndex } from '../core/types';
+import type { Arrival, StaticIndex } from '../core/types';
+import { busNearby, nearbyQuery } from '../core/bus-nearby';
 import type { City, Clock } from '../ports';
 
 /** A city's live bus positions, parsed against `idx`. */
@@ -223,20 +225,40 @@ export class FleetService {
   }): NextBusResult | null {
     const pr = this.ready ? this.pr! : null;
     if (!pr) return null;
-    const { pattern, occurrence } = q,
-      src = pattern.split(':', 1)[0] as SourceId,
-      stopS = pr.shapeFor(pattern)?.stopS[occurrence],
-      log = this.stopEvents;
-    const past =
-      log && stopS !== undefined && Number.isFinite(stopS) && pr.clockStatus(src).offsetMs !== null
-        ? (vehicle: VehicleKey, gps: { t: number; s: number } | undefined) =>
-            reportedPast(log, vehicle, pattern, occurrence, { now: pr.sourceNow(src), stopS, gps })
-        : undefined;
-    return pr.nextBusToStop(pattern, occurrence, q.eta, pr.sourceNow() - q.delayMs, {
+    return pr.nextBusToStop(q.pattern, q.occurrence, q.eta, pr.sourceNow() - q.delayMs, {
       horizonMs: q.horizonMs,
       drawn: q.drawn,
-      reportedPast: past,
+      reportedPast: this.reportedPastFor(pr, q.pattern, q.occurrence),
     });
+  }
+  /**
+   * Whether a fresh GPS report of the arrival row's route direction puts a bus just before its stop, right now on the city's source clock
+   * (core/bus-nearby). A bus its own stop events say already left the stop does not count (they are polled only for the route view's
+   * selected stop, so on the stop sheet this veto seldom has events to judge by). False with no predictor on the current index or
+   * before any GPS of that city was heard; once its GPS stops (buses off), the report soon gets too old (FRESHNESS.busNearbyMs).
+   */
+  busNearStop(a: Pick<Arrival, 'routeId' | 'direction' | 'stopId'>): boolean {
+    const pr = this.ready ? this.pr! : null;
+    const q = pr && nearbyQuery(pr.index, a);
+    if (!pr || !q) return false;
+    const src = q.pattern.split(':', 1)[0] as SourceId;
+    if (pr.clockStatus(src).offsetMs === null) return false; // no GPS heard from this city yet
+    const now = pr.sourceNow(src);
+    return busNearby(
+      pr.nextBusToStop(q.pattern, q.occurrence, null, now, { reportedPast: this.reportedPastFor(pr, q.pattern, q.occurrence) }),
+      now,
+    );
+  }
+  /** The stop events' verdict that a bus already left stop occurrence `occurrence` of `pattern`, judged on the city's source clock; undefined
+   *  with no events, or no GPS heard from the city yet (no clock to judge them on). */
+  private reportedPastFor(pr: BusPositionSource, pattern: PatternKey, occurrence: number): NextBusOpts['reportedPast'] {
+    const src = pattern.split(':', 1)[0] as SourceId,
+      stopS = pr.shapeFor(pattern)?.stopS[occurrence],
+      log = this.stopEvents;
+    return log && stopS !== undefined && Number.isFinite(stopS) && pr.clockStatus(src).offsetMs !== null
+      ? (vehicle: VehicleKey, gps: { t: number; s: number } | undefined) =>
+          reportedPast(log, vehicle, pattern, occurrence, { now: pr.sourceNow(src), stopS, gps })
+      : undefined;
   }
   /** The View the map draws (null while buses are off). */
   get view(): FleetView | null {

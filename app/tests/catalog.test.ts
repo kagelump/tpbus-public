@@ -47,6 +47,21 @@ describe('buildCatalog', () => {
     expect([...next.locToPlace.values()].some(p => first.places.includes(p))).toBe(false);
   });
 
+  it("weighs a place by its own index's visits, one weight function per catalog (#637 item 11)", () => {
+    const busy = index({ visitsByLocation: { a1: [{}, {}], a2: [{}], b1: [{}] } } as unknown as Partial<StaticIndex>);
+    const c = buildCatalog(busy);
+    const weights = new Map(c.places.map(p => [p.id, c.weightOf(p)]));
+    expect([...weights.values()].sort()).toEqual([1, 3]); // 市政府's two sides add up
+    expect(c.weightOf).toBe(c.weightOf);
+    // New visits come with a new index, so a new catalog and a new function: a map that keeps a list while its list and weight
+    // function are the same (renderer-map-host.ts writePlaces) is handed the new weights.
+    const next = buildCatalog(index({ visitsByLocation: { a1: [{}], a2: [], b1: [{}, {}, {}, {}] } } as unknown as Partial<StaticIndex>));
+    expect(next.weightOf).not.toBe(c.weightOf);
+    expect(next.places.map(p => next.weightOf(p)).sort()).toEqual([1, 4]);
+    // The weights read the index they were built from, not whichever is current.
+    expect(c.places.map(p => c.weightOf(p)).sort()).toEqual([1, 3]);
+  });
+
   it('times each phase through the hook it is given', () => {
     const labels: string[] = [];
     buildCatalog(index(), (label, fn) => (labels.push(label), fn()));
@@ -69,5 +84,22 @@ describe('adoptRouteIdByPath', () => {
     const c = buildCatalog(index());
     adoptRouteIdByPath(c, { 'ntpc:P9': 'ntpc:r9' });
     expect(c.index.routeIdByPath).toEqual({ 'ntpc:P9': 'ntpc:r9' });
+  });
+
+  it("takes the worker's grouped places as given, without grouping again", () => {
+    const i = index();
+    const grouped = groupPlaces(Object.values(i.locations));
+    const labels: string[] = [];
+    const c = buildCatalog(
+      i,
+      (label, fn) => {
+        labels.push(label);
+        fn();
+      },
+      grouped,
+    );
+    expect(labels).not.toContain('groupPlaces');
+    expect(c.places).toEqual(grouped);
+    for (const p of grouped) expect(c.placeById.get(p.id)).toBe(p);
   });
 });

@@ -51,10 +51,10 @@ import type { TapDot } from '../core/maptap';
 import { AppCamera } from '../presentation/app-camera';
 
 import { locationNeedsSend } from '../presentation/location-channel';
-import { absorbedByHiddenFocus, routeStopTap } from '../presentation/tap-policy';
+import { absorbedByHiddenFocus } from '../presentation/tap-policy';
 
 export { nativeSignalHeads, parseRealHead } from '../presentation/signal-channel';
-import { pillVisit, routeContextKey, type RouteMapRenderInput } from '../presentation/context-channels';
+import { resolveRouteStopTap, routeContextKey, type RouteMapRenderInput } from '../presentation/context-channels';
 import {
   HIGHLIGHT_PART,
   NO_MARKS,
@@ -411,22 +411,14 @@ export class RendererMapHost implements MapHost, CameraHostPort {
         },
         onStopChoose: options => this.onStopChoose(options.map(o => ({ lid: o.locationId, pid: o.placeId, x: 0, y: 0, r: 8 }))),
         onRouteStopTap: (_routeId, direction, occurrence, locationId, viaCallout) => {
-          const route = this.channels.route(this.scene);
           // A pill opens the visit it is drawn for, which for a stop visited twice need not be its marker's (the callout's target, which
-          // the renderer's labels key on): the web map's rule (backends/gl-js/route-draw.ts `routePills`).
-          if (viaCallout && route) {
-            const selected = this.channels
-              .routeStops(this.scene)
-              .some(
-                s =>
-                  s.locationId === locationId &&
-                  s.routeOccurrence?.direction === direction &&
-                  s.routeOccurrence.occurrence === occurrence &&
-                  !!s.routeOccurrence.isSelected,
-              );
-            occurrence = pillVisit(route, { direction, occurrence, locationId }, selected);
-          }
-          const tap = routeStopTap(route?.loops ?? new Set(), { direction, occurrence, locationId });
+          // the renderer's labels key on): resolved here for every renderer, as the wire carries no visit.
+          const tap = resolveRouteStopTap(
+            this.channels.route(this.scene),
+            this.channels.routeStops(this.scene),
+            { direction, occurrence, locationId },
+            viaCallout,
+          );
           if (tap.kind === 'loop') this.onRouteLoopStopTap(tap.direction, tap.occurrence);
           else this.onRouteStopTap(tap.occurrence, tap.locationId);
         },
@@ -757,7 +749,8 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   private writePlaces(places: SceneWrite['places']): void {
     const was = this.applyWrite({ places }).catalog,
       now = this.scene.catalog;
-    // The same list written again (a base write) is not a new catalog: the stop layer would rebuild the city's stops for nothing.
+    // The same list written again with the same weight function is not a new catalog (a weight function stands for fixed weights,
+    // `SceneWrite.places`): the stop layer would rebuild the city's stops for nothing.
     if (!this.handedCatalog || was.places !== now.places || was.weightOf !== now.weightOf)
       this.opts.stopCatalog?.(now.places, now.weightOf);
     this.handedCatalog = true;

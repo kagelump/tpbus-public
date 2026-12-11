@@ -9,6 +9,29 @@ import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
 
+/** Chinese a person can see or hear in the page now, outside `skip`: `selector: text` for each text node and aria-label/title/placeholder/alt. */
+const chineseLeft = (page, skip) =>
+  page.evaluate(skip => {
+    const cjk = /[㐀-鿿！-｠　-〿]/;
+    // Hidden parts are re-rendered when shown; what a person can see or hear now is what counts.
+    const skipped = el => skip.some(s => el.closest(s)) || !el.checkVisibility();
+    const where = el =>
+      el.id
+        ? `#${el.id}`
+        : `${el.tagName.toLowerCase()}${el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : ''}`;
+    const out = [];
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const el = n.parentElement;
+      if (el && !skipped(el) && !el.closest('script,style,template') && cjk.test(n.textContent))
+        out.push(`${where(el)}: ${n.textContent.trim()}`);
+    }
+    for (const el of document.body.querySelectorAll('[aria-label],[title],[placeholder],[alt]'))
+      for (const a of ['aria-label', 'title', 'placeholder', 'alt'])
+        if (!skipped(el) && cjk.test(el.getAttribute(a) ?? '')) out.push(`${where(el)}[${a}]: ${el.getAttribute(a)}`);
+    return out;
+  }, skip);
+
 const url = new URL(process.argv[2] || 'http://127.0.0.1:5199/');
 url.searchParams.set('fixture', '');
 const cached = path.join(os.homedir(), '.cache/ms-playwright/chromium-1228/chrome-linux64/chrome');
@@ -61,15 +84,21 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.lang), 'en');
   assert.match(await attr('#q', 'placeholder'), /Search stops or routes/);
   assert.equal((await page.locator('#menubtn .sr-only').textContent())?.trim(), 'Menu');
+  await page.waitForFunction(() => document.getElementById('routekeys').hidden); // the Chinese search's keypad has slid away
   await page.locator('#menubtn').click();
   assert.equal(await text('#menulang'), '繁體中文');
   assert.equal(await text('#aboutbtn'), 'About');
+  // No Chinese copy left anywhere in the English app shell, menu open: text, and the names and hints people hear or hover. Feed names
+  // (stops, routes) are source data, but every fixture stop and route has its English name; the language item names Chinese on purpose.
+  assert.deepEqual(await chineseLeft(page, ['#menulang', '.maplibregl-map']), [], 'Chinese UI text in English');
   await page.keyboard.press('Escape');
 
   // Search is bilingual: the English name, and still the Chinese one, find the stop; results show the English name.
   await search(stopName.en);
   assert.match(await text('#results .search-hit'), /Xinyi & Dunhua/);
   assert.match(await text('#searchstatus'), /\d+ results? found/);
+  // The results and the bus keypad under them, in English too.
+  assert.deepEqual(await chineseLeft(page, ['.maplibregl-map']), [], 'Chinese UI text in English search');
   await page.keyboard.press('Escape');
   await search('信義敦化');
   assert.match(await text('#results .search-hit'), /Xinyi & Dunhua/, 'a Chinese query lists the English name in English');
@@ -82,6 +111,7 @@ try {
   assert.match(await text('#pname'), /Xinyi & Dunhua/);
   assert.match(await attr('#closeplace', 'aria-label'), /Close stop/);
   assert.match(await page.locator('#stoprefresh > .sr-only').textContent(), /Refresh arrival times/); // its name, as hidden text
+  assert.deepEqual(await chineseLeft(page, ['.maplibregl-map']), [], 'Chinese UI text in the English stop sheet');
 
   await page.locator('#closeplace').click();
   await page.waitForFunction(() => !window.__tpbus.place);
@@ -89,6 +119,7 @@ try {
   // A route sheet in English, then Chinese through the same switch.
   await page.evaluate(() => window.__tpbus.openRouteDetail('tpe:R11411'));
   await page.waitForFunction(() => window.__tpbus.route?.routeId === 'tpe:R11411' && !window.__tpbus.ctl.isSettling());
+  assert.deepEqual(await chineseLeft(page, ['.maplibregl-map']), [], 'Chinese UI text in the English route sheet');
   const enRoute = await text('#route-sheet');
   assert.match(enRoute, /Route|Direction|stops?/i);
   assert.doesNotMatch(enRoute, /往|站牌|公車/, 'the English route sheet has no Chinese UI text');
