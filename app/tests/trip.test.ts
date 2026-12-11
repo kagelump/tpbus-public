@@ -176,7 +176,7 @@ describe('trip stages', () => {
     for (const x of [500, 1000]) s = tripFix(s, fix(x, (t += 60_000)), NET);
     s = tripFix(s, fix(1390, (t += 60_000)), NET); // 110 m short of S3
     expect([s.stage, stopsLeft(s)]).toEqual(['ride', 2]);
-    s = tripFix(s, fix(1530, (t += 20_000)), NET); // past S3
+    s = tripFix(s, fix(1530, t + 20_000), NET); // past S3
     expect([s.stage, stopsLeft(s)]).toEqual(['getOff', 1]);
   });
 
@@ -187,7 +187,7 @@ describe('trip stages', () => {
     s = tripFix(s, fix(-70, (t += 30_000)), NET);
     expect(s.stage).toBe('walk');
     s = tripFix(s, fix(100, (t += 25_000)), NET);
-    s = tripFix(s, fix(200, (t += 10_000)), NET);
+    s = tripFix(s, fix(200, t + 10_000), NET);
     expect(s.stage).toBe('ride');
   });
 
