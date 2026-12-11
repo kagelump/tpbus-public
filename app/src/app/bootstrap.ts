@@ -175,6 +175,7 @@ import { CameraDirector, EVERY_AXIS, sceneAnchor, sceneFit, sceneOpen } from '..
 import type { Here, PlanController } from '../features/plan/controller';
 import type { PlanDestination } from '../features/plan/model';
 import type { PlanScreen } from '../features/plan/screen';
+import type { TripController } from '../features/trip/controller';
 import type { PlanPicker } from '../features/plan/picker';
 import { PinCard } from '../features/plan/pin-card';
 import { placeEndpoint } from '../features/search/places';
@@ -1925,10 +1926,12 @@ export function bootstrap(env: AppEnv): void {
     return { kind: 'none', denied: st.permission === 'denied' || !locationSupported() };
   }
   /** The planner, loaded on its first use (features/plan/feature): its classes, the router and the network stay out of the launch bundle. */
-  let plan: { controller: PlanController; screen: PlanScreen; picker: PlanPicker } | null = null;
-  let planLoading: Promise<{ controller: PlanController; screen: PlanScreen; picker: PlanPicker }> | null = null;
-  function loadPlan(): Promise<{ controller: PlanController; screen: PlanScreen; picker: PlanPicker }> {
-    return (planLoading ??= import('../features/plan/feature').then(({ PlanController, PlanScreen, PlanSheetView, PlanPicker }) => {
+  type LoadedPlan = { controller: PlanController; screen: PlanScreen; picker: PlanPicker; trip: TripController };
+  let plan: LoadedPlan | null = null;
+  let planLoading: Promise<LoadedPlan> | null = null;
+  function loadPlan(): Promise<LoadedPlan> {
+    return (planLoading ??= import('../features/plan/feature').then(feature => {
+      const { PlanController, PlanScreen, PlanSheetView, PlanPicker, TripController, TripSheetView } = feature;
       const planController = new PlanController({
         index: () => catIndex(),
         lang: () => uiLang(),
@@ -1954,24 +1957,52 @@ export function bootstrap(env: AppEnv): void {
         // Fares: both cities' fare feeds, loaded with the first plan (a failed load leaves fares unknown and is tried again next plan).
         loadFares: () => import('./plan-fares').then(m => m.loadPlanFares(catIndex())),
       });
+      // A tapped ride (or Start of a plan from elsewhere or for later): the route at its boarding stop, so its live arrivals there show;
+      // Back returns to the plan. The boarding occurrence's own stop id: on a loop route the same location can come twice.
+      const openPlanRide = (s: { routeId: string; direction: Direction; boarding: number; fromLocationId: string }) => {
+        const visit = catIndex().sequences[`${s.routeId}:${s.direction}`]?.[s.boarding];
+        void routeScreen.open(s.routeId, s.direction, {
+          contextLocationId: s.fromLocationId,
+          // Undefined (any visit of the location) unless the occurrence checks out: a null stop id would match nothing.
+          ...(visit?.locationId === s.fromLocationId ? { contextStopId: visit.stopId } : {}),
+        });
+      };
+      // ── The active trip (features/trip): after Start, the sheet follows the rider (Ryan's v2 design, 2026-12-11) ──
+      const tripController = new TripController({
+        index: () => catIndex(),
+        network: () => planController.network(),
+        lang: () => uiLang(),
+        now: () => Date.now(),
+        arrivals: ids => data.arrivals(ids),
+        fix: () => {
+          const f = locationService.state.get().fix;
+          return f && { lat: f.lat, lon: f.lon, at: f.takenAt, accuracy: f.accuracyM };
+        },
+        onFix: fn =>
+          locationService.state.subscribe((now, prev) => {
+            const f = now.fix;
+            if (f && f !== prev.fix) fn({ lat: f.lat, lon: f.lon, at: f.takenAt, accuracy: f.accuracyM });
+          }),
+        after: (ms, fn) => {
+          const t = setTimeout(fn, ms);
+          return () => clearTimeout(t);
+        },
+        feedsChanged: () => syncJourneyFeed(),
+        ended: () => {
+          if (router.mounted === 'plan') plan?.screen.endTrip();
+        },
+      });
       const planScreen = new PlanScreen({
         controller: planController,
+        trip: tripController,
+        tripView: new TripSheetView($('trip-sheet'), $('trip-pill'), { end: () => planScreen.endTrip() }),
         view: new PlanSheetView(
           $('plan-sheet'),
           {
             select: key => planScreen.select(key),
             close: () => goBack(),
             showAll: () => planController.showAll(),
-            // Start, or a tapped ride: the route at its boarding stop, so its live arrivals there show; Back returns to the plan.
-            // The boarding occurrence's own stop id: on a loop route the same location can come twice.
-            openRide: s => {
-              const visit = catIndex().sequences[`${s.routeId}:${s.direction}`]?.[s.boarding];
-              void routeScreen.open(s.routeId, s.direction, {
-                contextLocationId: s.fromLocationId,
-                // Undefined (any visit of the location) unless the occurrence checks out: a null stop id would match nothing.
-                ...(visit?.locationId === s.fromLocationId ? { contextStopId: visit.stopId } : {}),
-              });
-            },
+            openRide: s => openPlanRide(s),
             pick: end => openPlanPicker(end),
             swap: () => planScreen.swap(),
             setDepartAt: ms => planScreen.setDepartAt(ms),
@@ -1985,6 +2016,10 @@ export function bootstrap(env: AppEnv): void {
               location.href = 'app-settings:'; // as the nearby hint does: Capacitor hands it to iOS, which opens this app's Settings
             },
             replan: () => planScreen.replan(),
+            // Start from the rider's location now: the active trip. A plan from elsewhere or for later: the first ride's route, as before.
+            start: s => {
+              if (!planScreen.startTrip()) openPlanRide(s);
+            },
           },
           {
             maps: () => {
@@ -2051,7 +2086,7 @@ export function bootstrap(env: AppEnv): void {
         },
         nameAt: (lat, lon) => pointName(lat, lon),
       });
-      plan = { controller: planController, screen: planScreen, picker };
+      plan = { controller: planController, screen: planScreen, picker, trip: tripController };
       return plan;
     }));
   }
@@ -2260,7 +2295,10 @@ export function bootstrap(env: AppEnv): void {
       : (src, idx, signal) => fetchEventBatch(src, idx, signal, FIXTURE_OFFLINE ? FIXTURE_FEEDS : undefined),
     loaders: { busColors: loadBusColors },
     predictor: createPredictor({ simEnabled: Q.get('sim') !== '0', log: (msg, fields) => tlog(msg, undefined, fields), geo }),
-    onBatch: batch => journey?.vehicleReports(batch),
+    onBatch: batch => {
+      journey?.vehicleReports(batch);
+      plan?.trip.vehicleReports(batch);
+    },
     onChange: () => {
       mapHost.buses?.wake();
       refreshRouteBusHighlight();
@@ -2277,7 +2315,12 @@ export function bootstrap(env: AppEnv): void {
       routeCamera.updateArrival();
       if (route && routeNextBusText(route) !== shownNextBusText) repaintRouteArrivals();
     },
-    journey: () => journeyGps({ journeyCity: journey?.vehicleFeed() ?? null, feeds: Object.keys(BUS_FEEDS), index: catalog.get()?.index }),
+    journey: () =>
+      journeyGps({
+        journeyCity: journey?.vehicleFeed() ?? plan?.trip.feeds()[0] ?? null,
+        feeds: Object.keys(BUS_FEEDS),
+        index: catalog.get()?.index,
+      }),
     initialShapes: () => (routeRoadBundle && roadShapeSet ? { bundle: routeRoadBundle, cities: roadShapeSet.loaded } : null),
     log: (msg, fields) => tlog(msg, undefined, fields),
     layer: () => {
@@ -4301,6 +4344,12 @@ export function bootstrap(env: AppEnv): void {
         selectPlace: (id: string, locId?: string) => stopScreen.selectPlace(id, locId),
         closePlace: () => stopScreen.closePlace(),
         openPlan,
+        get tripState() {
+          return plan?.trip.trip ?? null;
+        },
+        get tripView() {
+          return plan?.trip.view.get() ?? null;
+        },
         get planView() {
           return plan?.controller.view.get() ?? null;
         },

@@ -1,0 +1,103 @@
+// The buses a waiting rider can take (the active trip's waiting sheet, Ryan's v2 design of 2026-12-11): every route direction that
+// stops at the boarding stop and later at the same get-off stop, soonest first, each as a route badge and one time. Any of them works,
+// so the rider takes whichever comes first and the app follows (core/trip/boarding). Pure.
+//
+// Honesty (AGENTS.md): a time is a live number only when the city feed's row is fresh and confirmed; a bus at the stop reads 進站;
+// without a live row the time is the published frequency, drawn muted with "~"; a route that publishes none has no time at all.
+import { FRESHNESS } from '../freshness';
+import { etaUnconfirmed } from '../status';
+import type { LiveArrival } from '../planner/live';
+import type { TransitNetwork } from '../planner/network';
+import { headwayWait } from '../planner/timing';
+import type { Direction, Id } from '../types';
+
+/** A route direction from the boarding stop to the get-off stop, by its displayed occurrences. */
+export interface TripCandidate {
+  routeId: Id;
+  direction: Direction;
+  boarding: number;
+  alighting: number;
+  /** Pattern index in the network. */
+  pattern: number;
+}
+
+/** Every route direction from location `from` to location `to` (first boardable visit of `from`, next visit of `to` after it). */
+export function tripCandidates(net: TransitNetwork, from: Id, to: Id): TripCandidate[] {
+  const a = net.indexOf.get(from),
+    b = net.indexOf.get(to);
+  if (a === undefined || b === undefined) return [];
+  const out: TripCandidate[] = [];
+  const seen = new Set<string>();
+  for (let e = net.patternsAt[a]!; e < net.patternsAt[a + 1]!; e++) {
+    const p = net.patternOf[e]!,
+      pos = net.positionOf[e]!;
+    const pat = net.patterns[p]!;
+    const key = `${pat.routeId}:${pat.direction}`;
+    if (seen.has(key) || !pat.boardable[pos]) continue;
+    for (let q = pos + 1; q < pat.stops.length; q++) {
+      if (pat.stops[q] !== b) continue;
+      seen.add(key);
+      out.push({ routeId: pat.routeId, direction: pat.direction, boarding: pos, alighting: q, pattern: p });
+      break;
+    }
+  }
+  return out;
+}
+
+/** A row's time: at the stop, a live number of minutes, a published frequency, or nothing known. */
+export type BusTime = { kind: 'arriving' } | { kind: 'live'; min: number } | { kind: 'every'; min: number } | { kind: 'none' };
+
+export interface BusRow {
+  routeId: Id;
+  direction: Direction;
+  boarding: number;
+  alighting: number;
+  time: BusTime;
+}
+
+/** A live ETA at or under this reads 進站 (the bus is pulling in). */
+export const ARRIVING_S = 60;
+
+const NOT_HERE: ReadonlySet<LiveArrival['status']> = new Set(['last_bus_gone', 'not_in_service', 'skipped']);
+
+/**
+ * The rows for a stop: candidates with their times, soonest first (at the stop, then live minutes, then expected waits from
+ * frequency, then unknown). A route the feed says does not run here now, or whose service has ended, is left out.
+ */
+export function busRows(net: TransitNetwork, cands: readonly TripCandidate[], arrivals: readonly LiveArrival[], now: number): BusRow[] {
+  const byKey = new Map<string, LiveArrival>();
+  for (const a of arrivals) byKey.set(`${a.routeId}|${a.stopId}`, a);
+  const rows: { row: BusRow; sort: number }[] = [];
+  for (const c of cands) {
+    const pat = net.patterns[c.pattern]!;
+    const base = { routeId: c.routeId, direction: c.direction, boarding: c.boarding, alighting: c.alighting };
+    const a = byKey.get(`${c.routeId}|${pat.stopIds[c.boarding]}`);
+    const clock = a?.sourceUpdatedAt;
+    // "Not running here now" only from a fresh row: last night's 末班已過 says nothing this morning.
+    const current = clock != null && Math.abs(now - clock) <= FRESHNESS.planEtaMs;
+    if (a && a.tier !== 'scheduled' && current && NOT_HERE.has(a.status)) continue;
+    const fresh =
+      a &&
+      a.tier !== 'scheduled' &&
+      a.status === 'eta' &&
+      a.etaSeconds != null &&
+      clock != null &&
+      Math.abs(now - clock) <= FRESHNESS.planEtaMs &&
+      !etaUnconfirmed(a, now);
+    if (fresh) {
+      const s = a.etaSeconds! - (now - clock!) / 1000;
+      // A bus whose time ran out with no newer row may have left: fall back to the frequency rather than show 0.
+      if (s >= -30) {
+        rows.push({ row: { ...base, time: s <= ARRIVING_S ? { kind: 'arriving' } : { kind: 'live', min: Math.round(s / 60) } }, sort: s });
+        continue;
+      }
+    }
+    const w = headwayWait(pat, c.boarding, now);
+    if (!w) continue; // not running now
+    if (w.source === 'headway' && w.headwayS) {
+      rows.push({ row: { ...base, time: { kind: 'every', min: Math.max(1, Math.round(w.headwayS / 60)) } }, sort: w.waitS });
+    } else rows.push({ row: { ...base, time: { kind: 'none' } }, sort: 1e9 + w.waitS });
+  }
+  rows.sort((x, y) => x.sort - y.sort);
+  return rows.map(r => r.row);
+}
