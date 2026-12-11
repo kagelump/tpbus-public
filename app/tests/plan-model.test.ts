@@ -16,6 +16,7 @@ import {
   optionRow,
   optionSteps,
   presentPlan,
+  walkSpoken,
   type PlanStep,
 } from '../src/features/plan/model';
 import type { BusLeg, Itinerary, WalkLeg } from '../src/core/planner/router';
@@ -306,5 +307,16 @@ describe('trip setup helpers', () => {
     expect(walks.every(w => /直線約 \d+ 公尺，為估計/.test(w.aria))).toBe(true);
     // The final walk offers the maps app; the first (short) one does not.
     expect(walks.map(w => !!w.maps)).toEqual([false, true]);
+  });
+});
+
+describe('walkSpoken', () => {
+  it('calls a straight-line walk an estimate, and a mapped walk by its length along the walkways', () => {
+    expect(walkSpoken(5, { straightM: 300 }, 'zh-Hant')).toBe('步行約 5 分（直線約 300 公尺，為估計）');
+    const routed = { straightM: 300, walk: { s: 380, m: 450, source: 'routed' as const, uncertaintyS: 60 } };
+    expect(walkSpoken(6, routed, 'zh-Hant')).toBe('步行約 6 分（約 450 公尺，依步道地圖）');
+    expect(walkSpoken(6, routed, 'en')).toBe('Walk about 6 min (about 450 m along mapped walkways)');
+    // A walk the map could not route stays a straight-line estimate.
+    expect(walkSpoken(6, { ...routed, walk: { ...routed.walk, source: 'straight' } }, 'zh-Hant')).toContain('直線');
   });
 });

@@ -54,6 +54,8 @@ export interface TransitNetwork {
   transfersAt: Int32Array;
   transferTo: Int32Array;
   transferS: Float32Array;
+  /** With the walking graph's transfers (withWalkTransfers): each transfer's metres on foot, and 1 where it was routed along the map. */
+  transferWalk?: { m: Float32Array; routed: Uint8Array };
   grid: StopGrid;
 }
 
@@ -203,18 +205,20 @@ export function buildTransitNetwork(index: StaticIndex): TransitNetwork {
 
 /**
  * The network with its walking transfers replaced by the walking graph's (core/walking buildTransfers, computed once in the data
- * worker after the walking pack loads, over this network's stops in order). Times only: a transfer leg's distance stays straight-line.
- * Ends no pattern serves are dropped, as the straight-line build drops them.
+ * worker after the walking pack loads, over this network's stops in order). With `m` and `straight`, a transfer leg also says how far
+ * it walks and whether along the map (`transferWalk`). Ends no pattern serves are dropped, as the straight-line build drops them.
  */
 export function withWalkTransfers(
   net: TransitNetwork,
-  t: { at: ArrayLike<number>; to: ArrayLike<number>; s: ArrayLike<number> },
+  t: { at: ArrayLike<number>; to: ArrayLike<number>; s: ArrayLike<number>; m?: ArrayLike<number>; straight?: ArrayLike<number> },
 ): TransitNetwork {
   const n = net.ids.length;
   const served = (s: number) => net.patternsAt[s + 1]! > net.patternsAt[s]!;
   const transfersAt = new Int32Array(n + 1);
   const to: number[] = [],
-    secs: number[] = [];
+    secs: number[] = [],
+    metres: number[] = [],
+    routed: number[] = [];
   for (let s = 0; s < n; s++) {
     transfersAt[s] = to.length;
     if (!served(s)) continue;
@@ -223,8 +227,15 @@ export function withWalkTransfers(
       if (j === s || !served(j)) continue;
       to.push(j);
       secs.push(t.s[e]!);
+      if (t.m) {
+        metres.push(t.m[e]!);
+        routed.push(t.straight?.[e] ? 0 : 1);
+      }
     }
   }
   transfersAt[n] = to.length;
-  return { ...net, transfersAt, transferTo: Int32Array.from(to), transferS: Float32Array.from(secs) };
+  const out: TransitNetwork = { ...net, transfersAt, transferTo: Int32Array.from(to), transferS: Float32Array.from(secs) };
+  if (t.m) out.transferWalk = { m: Float32Array.from(metres), routed: Uint8Array.from(routed) };
+  else delete out.transferWalk;
+  return out;
 }

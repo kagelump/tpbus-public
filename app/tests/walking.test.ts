@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { WalkGraph, WALK_M_PER_S } from '../src/core/walking/graph';
 import { F_ONEWAY, WalkKind, encodeWalkPack, metres, readWalkPack, type WalkPackInput } from '../src/core/walking/pack';
-import { routedWalks, slice, straightWalk, straightWalks, type WalkProvider } from '../src/core/walking/provider';
-import { buildTransfers } from '../src/core/walking/transfers';
+import { inSlices, routedWalks, slice, straightWalk, straightWalks, type WalkProvider } from '../src/core/walking/provider';
+import { buildTransfers, buildTransfersInSlices } from '../src/core/walking/transfers';
 
 // A road about 22 m wide with a mapped sidewalk on each side, 400 m long, and a crossing at each end: signals in the west, a
 // zebra in the east. A rider on the south side by the middle wants the north side by the middle: about 30 m in a straight line,
@@ -282,5 +282,35 @@ describe('slice', () => {
     const back = slice(line, Infinity, step / 2);
     expect(back[0]).toEqual(line[2]);
     expect(back[back.length - 1]![0]).toBeCloseTo(LON + 0.0005, 6);
+  });
+});
+
+describe('slices', () => {
+  it('runs every step in order, pausing between slices', async () => {
+    const seen: number[] = [];
+    let pauses = 0;
+    await inSlices(
+      50,
+      i => seen.push(i),
+      async () => void pauses++,
+      0,
+    );
+    expect(seen).toEqual([...Array(50).keys()]);
+    expect(pauses).toBeGreaterThan(0);
+  });
+
+  it('prepares targets and transfers in slices exactly as at once', async () => {
+    const walks = routedWalks(graphOf(ladder()));
+    const lat = [south.lat, north.lat, LAT, LAT + 0.0002],
+      lon = [south.lon, north.lon, LON + 0.004, LON + 0.004];
+    const pause = () => Promise.resolve();
+    const sliced = await walks.targetsInSlices(lat, lon, pause, 0);
+    const whole = walks.targets(lat, lon);
+    const a = buildTransfers(walks, whole, 900, 1200);
+    const b = await buildTransfersInSlices(walks, sliced, 900, 1200, pause, { sliceMs: 0 });
+    expect(Array.from(b.at)).toEqual(Array.from(a.at));
+    expect(Array.from(b.to)).toEqual(Array.from(a.to));
+    expect(Array.from(b.s)).toEqual(Array.from(a.s));
+    expect(a.to.length).toBeGreaterThan(0);
   });
 });

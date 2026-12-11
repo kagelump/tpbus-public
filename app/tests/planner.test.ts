@@ -226,6 +226,46 @@ describe('walks by the walking graph', () => {
     expect(Array.from(net.transferTo)).toEqual([v1]);
     expect(Array.from(net.transferS)).toEqual([123]);
     expect(net.transfersAt[x + 1]! - net.transfersAt[x]!).toBe(1);
+    expect(net.transferWalk).toBeUndefined();
+  });
+  it("puts the graph's metres on a change's walk", () => {
+    // Route A runs east, route B north from a stop across the street from A's last: the change is a short walk.
+    const NET2 = buildTransitNetwork(
+      index(
+        { A0: [0, 0], A1: [600, 0], A2: [1200, 0], B0: [1260, 80], B1: [1260, 700], B2: [1260, 1300] },
+        {
+          A: { stops: ['A0', 'A1', 'A2'] },
+          B: { stops: ['B0', 'B1', 'B2'] },
+        },
+      ),
+    );
+    // Every served stop to every other served stop within 600 m, routed, at 1.5x the straight line.
+    const n = NET2.ids.length;
+    const at0 = new Int32Array(n + 1),
+      to: number[] = [],
+      s: number[] = [],
+      m: number[] = [];
+    for (let a = 0; a < n; a++) {
+      at0[a] = to.length;
+      for (const { stop, m: d } of stopsNear(NET2, NET2.lat[a]!, NET2.lon[a]!, 600)) {
+        if (stop === a) continue;
+        to.push(stop);
+        m.push(d * 1.5);
+        s.push(walkSeconds(d) + 30);
+      }
+    }
+    at0[n] = to.length;
+    const net = withWalkTransfers(NET2, { at: at0, to, s, m, straight: new Uint8Array(to.length) });
+    expect(net.transferWalk?.m.length).toBe(net.transferTo.length);
+    const changes = plan(net, { from: at(-20, 0), to: at(1260, 1320), departAt: WED_10 }).itineraries.flatMap(
+      i => i.legs.filter((l, k) => l.kind === 'walk' && k > 0 && k < i.legs.length - 1) as WalkLeg[],
+    );
+    expect(changes.length).toBeGreaterThan(0);
+    for (const w of changes) {
+      expect(w.walk?.source).toBe('routed');
+      expect(w.walk!.m).toBeCloseTo(w.straightM * 1.5, 0);
+      expect((w.arriveAt - w.departAt) / 1000).toBeCloseTo(w.walk!.s, 0);
+    }
   });
 });
 

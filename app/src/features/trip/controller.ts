@@ -6,7 +6,7 @@ import { store, type ReadStore } from '../../core/store';
 import type { Lang } from '../../core/i18n';
 import { liveArrivals, liveWait, type LiveArrival } from '../../core/planner/live';
 import type { TransitNetwork } from '../../core/planner/network';
-import { plan, type BusLeg, type Itinerary } from '../../core/planner/router';
+import { plan, type BusLeg, type Itinerary, type PlannerWalks } from '../../core/planner/router';
 import type { Batch, SourceId } from '../../core/prediction/types';
 import { BoardingDetector } from '../../core/trip/boarding';
 import { busRows, tripCandidates, type BusRow } from '../../core/trip/buses';
@@ -18,6 +18,8 @@ import { tripView, type TripView } from './model';
 export interface TripControllerDeps {
   index(): StaticIndex;
   network(): TransitNetwork;
+  /** The walking map for the router, once the planner has it ready (undefined: straight-line walks). */
+  walks?(): PlannerWalks | undefined;
   lang(): Lang;
   /** The trusted current time (epoch ms). */
   now(): number;
@@ -220,7 +222,14 @@ export class TripController {
     const now = this.d.now();
     // Only from a fix good enough to say where the rider is (as tripFix takes them).
     if ((here.accuracy ?? 0) > TRIP.maxAccuracyM || now - here.at > REPLAN_FIX_MAX_AGE_MS) return;
-    const p = plan(this.d.network(), { from: here, to: s.destination, departAt: now }, { wait: liveWait(liveArrivals(res), now) });
+    const p = plan(
+      this.d.network(),
+      { from: here, to: s.destination, departAt: now },
+      {
+        wait: liveWait(liveArrivals(res), now),
+        walks: this.d.walks?.(),
+      },
+    );
     const first = (it: Itinerary) => it.legs.find((l): l is BusLeg => l.kind === 'bus');
     const same = p.itineraries.filter(it => {
       const b = first(it);

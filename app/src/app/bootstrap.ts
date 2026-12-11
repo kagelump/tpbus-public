@@ -145,7 +145,7 @@ import { liveClock, liveScheduler } from '../platform/clock';
 import { occurrenceAfterContext, routeSync, type RouteSyncResult } from '../core/route-sync';
 import type { StaticIndex, Place, Direction, StopLocation, ArrivalsResult } from '../core/types';
 import { createDeviceClockMonitor, fetchTrustedTime, resultClocks } from '../data/trusted-time';
-import { PLACES_BASE, TRUSTED_TIME_URL } from '../config';
+import { PLACES_BASE, TRUSTED_TIME_URL, WALK_BASE } from '../config';
 import { distM } from '../core/geo';
 import { GeoBundles } from '../services/geo-bundles';
 import { liveLog } from '../platform/log';
@@ -1954,6 +1954,8 @@ export function bootstrap(env: AppEnv): void {
             const timer = setTimeout(finish, ms);
           }),
         online: () => navigator.onLine,
+        // The walking map (about 6.4 MB gzipped, shipped in the app) loads on the first plan, in its own chunk.
+        walks: () => import('./walk-load').then(m => m.loadWalkProvider(WALK_BASE, 'gzip')),
         // Fares: both cities' fare feeds, loaded with the first plan (a failed load leaves fares unknown and is tried again next plan).
         loadFares: () => import('./plan-fares').then(m => m.loadPlanFares(catIndex())),
       });
@@ -1971,6 +1973,7 @@ export function bootstrap(env: AppEnv): void {
       const tripController = new TripController({
         index: () => catIndex(),
         network: () => planController.network(),
+        walks: () => planController.walks(),
         lang: () => uiLang(),
         now: () => Date.now(),
         arrivals: ids => data.arrivals(ids),

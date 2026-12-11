@@ -1,0 +1,14 @@
+{
+  "release": "walk-20261211",
+  "source": "https://github.com/kagelump/tpbus-geodata/releases/download/walk-20261211/",
+  "attribution": "© OpenStreetMap contributors",
+  "license": "ODbL-1.0",
+  "osmTimestamp": "2026-11-14T21:20:41Z",
+  "files": {
+    "osm.TPE-NWT.walk.bin": {
+      "sha256": "36af7325ed3118ab3f7f2e15bfd95dae5a48e9f8d0cde3b5bf07ffa0a075038d",
+      "bytes": 12069040,
+      "gzBytes": 6755134
+    }
+  }
+}

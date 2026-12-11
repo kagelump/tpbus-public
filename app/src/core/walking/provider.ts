@@ -1,7 +1,7 @@
-// Walking times and paths for the journey planner and the map (#362, #40): the WalkProvider contract and its two providers.
+// Walking times and paths for the journey planner and the map: the WalkProvider contract and its two providers.
 //
 // - `straightWalks()` is today's estimate (core/walk.ts): straight-line metres stretched by WALK_DETOUR. Always available; every
-//   walk it gives says `source: 'straight'` and has a wide uncertainty, and the UI must label it approximate (#40: never present a
+//   walk it gives says `source: 'straight'` and has a wide uncertainty, and the UI must label it approximate (never present a
 //   straight connector as walking directions).
 // - `routedWalks(graph)` walks the OSM pedestrian graph (graph.ts): real streets, sidewalks, crossings, stairs. Where a point is
 //   off the graph (more than SNAP_MAX_M from any walkable way, islands of it not counted: WalkGraph.minComponentNodes), that one
@@ -68,6 +68,8 @@ export interface WalkProvider {
   readonly source: WalkSource;
   /** Prepares points to walk to, in a fixed order: results name them by index. */
   targets(lat: ArrayLike<number>, lon: ArrayLike<number>): WalkTargets;
+  /** targets(), a slice at a time: awaits `pause()` whenever a slice has run `sliceMs`, so a page stays responsive (~0.3 s in all). */
+  targetsInSlices(lat: ArrayLike<number>, lon: ArrayLike<number>, pause: () => Promise<void>, sliceMs?: number): Promise<WalkTargets>;
   /** Every target within maxS seconds on foot of `point` (or to it, with `toPoint`), unordered. */
   reach(point: WalkPoint, targets: WalkTargets, maxS: number, opts?: ReachOptions): { target: number; walk: Walk }[];
   /** reach() as typed arrays. */
@@ -150,6 +152,7 @@ export function straightWalks(): WalkProvider {
   return {
     source: 'straight',
     targets: (lat, lon) => new PlainTargets(lat, lon),
+    targetsInSlices: async (lat, lon) => new PlainTargets(lat, lon),
     reachTimes(point, targets, maxS, opts) {
       const capM = Math.min(opts?.maxM ?? Infinity, maxS * WALK_M_PER_S);
       const out = new ReachBuilder();
@@ -184,16 +187,37 @@ class SnappedTargets extends PlainTargets {
   readonly snaps: (Snap | null)[];
   /** Targets on each edge. */
   readonly onEdge = new Map<number, number[]>();
-  constructor(lat: ArrayLike<number>, lon: ArrayLike<number>, graph: WalkGraph) {
+  constructor(
+    lat: ArrayLike<number>,
+    lon: ArrayLike<number>,
+    private readonly graph: WalkGraph,
+    now = true,
+  ) {
     super(lat, lon);
     this.snaps = [];
-    for (let i = 0; i < lat.length; i++) {
-      const s = graph.snap(lat[i]!, lon[i]!);
+    if (now) this.snapUpTo(lat.length);
+  }
+  /** Snaps the targets up to `end` (exclusive) not snapped yet. */
+  snapUpTo(end: number) {
+    for (let i = this.snaps.length; i < Math.min(end, this.lat.length); i++) {
+      const s = this.graph.snap(this.lat[i]!, this.lon[i]!);
       this.snaps.push(s);
       if (!s) continue;
       const list = this.onEdge.get(s.edge);
       if (list) list.push(i);
       else this.onEdge.set(s.edge, [i]);
+    }
+  }
+}
+
+/** Runs `step(i)` for i in [0, n), awaiting `pause()` whenever a slice has taken `sliceMs`. */
+export async function inSlices(n: number, step: (i: number) => void, pause: () => Promise<void>, sliceMs = 8): Promise<void> {
+  let t = performance.now();
+  for (let i = 0; i < n; i++) {
+    step(i);
+    if (performance.now() - t >= sliceMs) {
+      await pause();
+      t = performance.now();
     }
   }
 }
@@ -306,6 +330,11 @@ export function routedWalks(graph: WalkGraph): WalkProvider {
   const provider: WalkProvider = {
     source: 'routed',
     targets: (lat, lon) => new SnappedTargets(lat, lon, graph),
+    async targetsInSlices(lat, lon, pause, sliceMs = 8) {
+      const t = new SnappedTargets(lat, lon, graph, false);
+      await inSlices(lat.length, i => t.snapUpTo(i + 1), pause, sliceMs);
+      return t;
+    },
     reachTimes(point, given, maxS, opts) {
       const origin = graph.snap(point.lat, point.lon);
       if (!origin) return straight.reachTimes(point, given, maxS, opts);

@@ -14,16 +14,19 @@ import { taipeiClock } from '../../core/intercity-schedule';
 import { LAST_FIX_MAX_MS } from '../../core/user-fix';
 import { endpointKey, type PlanEndpoint } from '../../core/navigation';
 import { accessLocations, liveArrivals, liveWait } from '../../core/planner/live';
-import { buildTransitNetwork, walkSeconds, type TransitNetwork } from '../../core/planner/network';
+import { buildTransitNetwork, TRANSFER_MAX_M, walkSeconds, withWalkTransfers, type TransitNetwork } from '../../core/planner/network';
+import { ACCESS_MAX_M, plan, type Itinerary, type Plan, type PlannerWalks, type PlanRequest } from '../../core/planner/router';
+import type { WaitProvider } from '../../core/planner/timing';
 import { itineraryFare } from '../../core/planner/fares';
 import { DEFAULT_RIDER } from '../../core/fares/types';
 import type { FareRegistry } from '../../core/fares/engine';
-import { ACCESS_MAX_M, plan, type Itinerary, type Plan } from '../../core/planner/router';
+import type { WalkProvider } from '../../core/walking/provider';
+import { buildTransfersInSlices } from '../../core/walking/transfers';
 import type { ArrivalsResult, StaticIndex } from '../../core/types';
 import {
   endpointName,
-  fareQuote,
   fareSummaryText,
+  fareQuote,
   optionShape,
   type FareQuote,
   optionSteps,
@@ -129,7 +132,18 @@ export interface PlanControllerDeps {
   fareOf?: FareOf;
   /** Load the fare registry (both cities' fare feeds). Rejects when a feed fails: fares stay unknown and the next plan tries again. */
   loadFares?: () => Promise<FareRegistry>;
+  /**
+   * The walking map (core/walking, loaded on the first plan). Until it is in, or if it fails, walks are straight-line estimates and
+   * say so; once it is in, the plan shown is worked out again with walks along it.
+   */
+  walks?: () => Promise<WalkProvider>;
+  /** Yields to the page between slices of preparing the walking map (default: a macrotask). */
+  pause?: () => Promise<void>;
 }
+
+/** Walking transfers by the walking map: the straight-line limit's time plus a minute, and a detour's worth of metres. */
+const WALK_TRANSFER_MAX_S = walkSeconds(TRANSFER_MAX_M) + 60;
+const WALK_TRANSFER_MAX_M = TRANSFER_MAX_M * 1.3;
 
 const IDLE: PlanView = {
   trip: { from: null, to: null, departAt: null },
@@ -154,19 +168,29 @@ const IDLE: PlanView = {
 export class PlanController {
   private readonly s = store<PlanView>(IDLE);
   readonly view: ReadStore<PlanView> = this.s;
-  private net: { index: StaticIndex; net: TransitNetwork } | null = null;
+  private net: { index: StaticIndex; net: TransitNetwork; walked: { net: TransitNetwork; walks: PlannerWalks } | null } | null = null;
   private run = 0;
+  /** The walking map: loading, loaded, or failed (null: not asked for yet). */
+  private walkLoad: Promise<WalkProvider | null> | null = null;
+  /** The index whose walking transfers are being prepared. */
+  private walkPrep: StaticIndex | null = null;
+  /** The last plan's request and live waits, to plan again once walks are ready. */
+  private last: { run: number; req: PlanRequest; wait?: WaitProvider } | null = null;
+
   /** The fare registry for an index, once loaded; a failed load is not kept, so the next plan tries again. */
   private fares: { index: StaticIndex; reg: FareRegistry } | null = null;
   private faresLoading = false;
 
   constructor(private readonly d: PlanControllerDeps) {}
 
-  /** The network for the current index, built once per index (about 0.1 s and 3 MB for Taipei and New Taipei). */
+  /** The network for the current index, with the walking map's transfers once they are ready. */
   network(): TransitNetwork {
-    const index = this.d.index();
-    if (this.net?.index !== index) this.net = { index, net: buildTransitNetwork(index) };
-    return this.net.net;
+    return this.planning().net;
+  }
+
+  /** The walking map as the router takes it, once ready for the current index (undefined: straight-line walks). */
+  walks(): PlannerWalks | undefined {
+    return this.planning().walks;
   }
 
   /** An option's fare: the given pricer (tests), else the loaded registry for an adult paying by card; null until fares load. */
@@ -194,6 +218,64 @@ export class PlanController {
         this.faresLoading = false;
       },
     );
+  }
+
+  /**
+   * The network for the current index, built once per index (about 0.1 s and 3 MB for Taipei and New Taipei), and the walking map
+   * once it is ready for it (asking for it starts preparing it).
+   */
+  private planning(): { net: TransitNetwork; walks?: PlannerWalks } {
+    const index = this.d.index();
+    if (this.net?.index !== index) this.net = { index, net: buildTransitNetwork(index), walked: null };
+    if (this.net.walked) return this.net.walked;
+    this.prepareWalks(index, this.net.net);
+    return { net: this.net.net };
+  }
+
+  /**
+   * Loads the walking map once, then prepares this network's stops and walking transfers a slice at a time (about 1.5 s of work for
+   * Taipei and New Taipei) and plans the trip shown again. Any failure leaves straight-line walks in place.
+   */
+  private prepareWalks(index: StaticIndex, net: TransitNetwork): void {
+    const load = this.d.walks;
+    if (!load || this.walkPrep === index) return;
+    this.walkPrep = index;
+    this.walkLoad ??= load().catch(err => {
+      console.warn('[tpbus] walking map failed to load; walks stay straight-line estimates', err);
+      return null;
+    });
+    const pause = this.d.pause ?? (() => new Promise<void>(r => setTimeout(r, 0)));
+    void (async () => {
+      const provider = await this.walkLoad;
+      if (!provider || this.net?.index !== index) return;
+      const targets = await provider.targetsInSlices(net.lat, net.lon, pause);
+      const n = net.ids.length;
+      const served = new Uint8Array(n);
+      for (let s = 0; s < n; s++) served[s] = net.patternsAt[s + 1]! > net.patternsAt[s]! ? 1 : 0;
+      const t = await buildTransfersInSlices(provider, targets, WALK_TRANSFER_MAX_S, WALK_TRANSFER_MAX_M, pause, {
+        from: served,
+        to: served,
+      });
+      if (this.net?.index !== index) return;
+      const net0 = this.net;
+      net0.walked = { net: withWalkTransfers(net, t), walks: { provider, targets } };
+      try {
+        this.replanWithWalks();
+      } catch (err) {
+        // Planning with walks failed: back to straight-line walks for this index, for good (walkPrep stays set).
+        net0.walked = null;
+        throw err;
+      }
+    })().catch(err => console.warn('[tpbus] walking map not used for planning', err));
+  }
+
+  /** Walks are ready: the plan on screen again, with them, keeping its status, note and the option shown. */
+  private replanWithWalks(): void {
+    const v = this.s.get();
+    const last = this.last;
+    if (!last || last.run !== this.run || (v.status !== 'ready' && v.status !== 'live')) return;
+    const { net, walks } = this.planning();
+    this.apply(plan(net, last.req, { wait: last.wait, walks }), v.status, v.liveNote);
   }
 
   /** "Your location" now, without waiting. */
@@ -258,13 +340,14 @@ export class PlanController {
     // The stop catalog is still loading: stay on "planning" rather than throw.
     if (!d.index()) return this.s.set({ ...resolved, status: 'loading', close });
     this.ensureFares();
-    const net = this.network();
+    const { net, walks } = this.planning();
     const now = d.now();
-    const req = { from: { lat: from.lat, lon: from.lon }, to: { lat: to.lat, lon: to.lon }, departAt: departAt ?? now };
+    const req: PlanRequest = { from: { lat: from.lat, lon: from.lon }, to: { lat: to.lat, lon: to.lon }, departAt: departAt ?? now };
     const leaveAt = departAt !== null;
     const online = d.online();
     this.s.set({ ...resolved, status: 'loading', close, plannedAt: now });
-    this.apply(plan(net, req), 'ready', leaveAt || !online ? (leaveAt ? null : 'offline') : 'updating');
+    this.last = { run, req };
+    this.apply(plan(net, req, { walks }), 'ready', leaveAt || !online ? (leaveAt ? null : 'offline') : 'updating');
     if (leaveAt || !online) return;
     let live: ArrivalsResult;
     try {
@@ -275,7 +358,12 @@ export class PlanController {
     }
     if (run !== this.run) return;
     const at = d.now();
-    this.apply(plan(net, { ...req, departAt: at }, { wait: liveWait(liveArrivals(live), at) }), 'live', 'updated');
+    const liveReq = { ...req, departAt: at };
+    const wait = liveWait(liveArrivals(live), at);
+    this.last = { run, req: liveReq, wait };
+    // The walking map may have come in while the arrivals were on their way.
+    const now2 = this.planning();
+    this.apply(plan(now2.net, liveReq, { wait, walks: now2.walks }), 'live', 'updated');
   }
 
   private apply(p: Plan, status: PlanView['status'], liveNote: LiveNote) {
