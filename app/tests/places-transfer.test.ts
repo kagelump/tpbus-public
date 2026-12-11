@@ -5,6 +5,7 @@ import { searchPlaces } from '../src/core/places/place-search';
 import { resolveRegion } from '../src/core/places/region';
 import { regionAt } from '../src/core/places/gazetteer';
 import { buildPlaces, packPlaces, unpackPlaces } from '../src/core/places/transfer';
+import { PoiBuilder } from '../src/core/places/pois';
 
 const dir = join(__dirname, 'fixtures/places');
 const file = (name: string) => new Uint8Array(readFileSync(join(dir, name)));
@@ -48,5 +49,16 @@ describe('places across a worker boundary', () => {
   it('transfers each buffer once', async () => {
     const { transfer } = packPlaces(await build());
     expect(new Set(transfer).size).toBe(transfer.length);
+  });
+
+  it('keeps a leading U+FEFF in a column', async () => {
+    const p = await build();
+    const b = new PoiBuilder();
+    b.add('n1\t\ufeff台北\t\t0\t2504700\t12151700\t\t\t\nn2\t中山\t\t0\t2505200\t12152000\t\t\t\n', 'amenity=cafe\n');
+    p.index.pois = b.finish();
+    const before = p.index.pois.name.text;
+    const { wire, transfer } = packPlaces(p);
+    const after = unpackPlaces(structuredClone(wire, { transfer }));
+    expect(after.index.pois.name.text).toBe(before);
   });
 });

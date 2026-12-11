@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { districtAt, parseGazetteer, regionAt, regionOf } from '../src/core/places/gazetteer';
 import { aliasesOf, parsePois, PoiBuilder, poiId, poiName } from '../src/core/places/pois';
 import { joinColumn, rowAt, textAt } from '../src/core/places/text-column';
-import { readTar } from '../src/core/places/tar';
+import { readTar, member } from '../src/core/places/tar';
 
 const dir = join(__dirname, 'fixtures/places');
 const tar = (name: string) => readTar(new Uint8Array(readFileSync(join(dir, name))));
@@ -21,6 +21,11 @@ describe('readTar', () => {
     bad[0] = bad[0]! ^ 1;
     expect(() => readTar(bad)).toThrow(/checksum/);
     expect(() => readTar(buf.subarray(0, 1024))).toThrow(/truncated/);
+  });
+
+  it('says which file is missing instead of reading it as empty', () => {
+    expect(() => member(tar('osm.admin.tar'), 'pois.tsv')).toThrow(/no pois.tsv/);
+    expect(member(tar('osm.admin.tar'), 'gazetteer.tsv').length).toBeGreaterThan(0);
   });
 });
 

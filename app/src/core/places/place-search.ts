@@ -10,7 +10,7 @@
 
 import { norm } from '../search';
 import { canonicalNumber, numberText, streetAt } from './addrpack';
-import { locate, type AddressBook, type AddressLayer } from './address-book';
+import { locate, touchPack, type AddressBook, type AddressLayer } from './address-book';
 import { aliasesOf, poiId, type PoiTable } from './pois';
 import { buildKeyColumn, exactRows, Match, scanKeys, type KeyColumn, type KeyMatch } from './key-column';
 import { textAt } from './text-column';
@@ -168,12 +168,26 @@ function addressStreets(ix: PlaceIndex, query: string, limit: number): { streets
   return { streets, typed: m[2]!, number: numberText(...number) };
 }
 
-/** The sources whose house numbers an address query needs and that are not loaded: load them (addPack), then search again. */
+/**
+ * The sources whose house numbers a query uses: those of its streets, in street order, at most `maxPacks` so that loading them all
+ * never evicts one of them (more would load and evict in turn forever).
+ */
+function neededSources(ix: PlaceIndex, streets: number[]): number[] {
+  const book = ix.addresses;
+  return [...new Set(streets.map(s => book.streetSource[s]!))].slice(0, book.maxPacks);
+}
+
+/**
+ * The sources whose house numbers an address query needs and that are not loaded: load them (addPack), then search again. Settles:
+ * after they are loaded this returns []. Marks the needed packs that are loaded as just used, so loading the rest keeps them.
+ */
 export function addressSources(ix: PlaceIndex, query: string, limit = 20): number[] {
   const a = addressStreets(ix, query, limit);
   if (!a) return [];
   const book = ix.addresses;
-  return [...new Set(a.streets.map(s => book.streetSource[s]!))].filter(src => !book.packs.has(src));
+  const needed = neededSources(ix, a.streets);
+  for (const src of needed) touchPack(book, src);
+  return needed.filter(src => !book.packs.has(src));
 }
 
 const PRECISION_RANK = { exact: 0, approximate: 1, street: 2 } as const;
@@ -184,16 +198,24 @@ const PRECISION_RANK = { exact: 0, approximate: 1, street: 2 } as const;
  * street): where both layers have the street, the better placed number wins, the county's own data on a tie. Returns nothing for a
  * query without a number.
  */
-export function searchAddress(ix: PlaceIndex, query: string, limit = 20, streets = true): AddressHit[] {
+export function searchAddress(
+  ix: PlaceIndex,
+  query: string,
+  limit = 20,
+  streets = true,
+  near?: { lat: number; lon: number },
+): AddressHit[] {
   const a = addressStreets(ix, query, limit);
   if (!a) return [];
   const book = ix.addresses;
+  const needed = new Set(neededSources(ix, a.streets));
   const best = new Map<string, AddressHit>();
   for (const street of a.streets) {
     const s = streetAt(book.streets, street);
     const layer = book.sources[book.streetSource[street]!]!.layer;
     const found = locate(book, street, a.typed);
-    const pending = found === 'not-loaded';
+    // a source past the load budget is never loaded for this query, so its hit is not waiting for anything
+    const pending = found === 'not-loaded' && needed.has(book.streetSource[street]!);
     let location: AddressLocation | null = found && found !== 'not-loaded' ? found : null;
     if (!location) {
       if (!book.streetLat[street]) continue;
@@ -223,7 +245,14 @@ export function searchAddress(ix: PlaceIndex, query: string, limit = 20, streets
     // still worth loading the other source while the kept one is not exact
     best.set(key, { ...keep, pending: keep.location.precision !== 'exact' && (hit.pending || prev.pending) });
   }
-  return [...best.values()].filter(h => streets || h.pending || h.location.precision !== 'street').slice(0, limit);
+  const d = (h: AddressHit) => (near ? dist2(h.location.lat, h.location.lon, near.lat, near.lon) : 0);
+  return [...best.values()]
+    .filter(h => streets || h.pending || h.location.precision !== 'street')
+    .sort(
+      (x, y) =>
+        PRECISION_RANK[x.location.precision] - PRECISION_RANK[y.location.precision] || Number(x.pending) - Number(y.pending) || d(x) - d(y),
+    )
+    .slice(0, limit);
 }
 
 /** Whether the text before a street names its city and/or district (or is empty). Short forms such as 台北 for 台北市 count. */
@@ -246,7 +275,8 @@ export function searchPlaces(ix: PlaceIndex, query: string, opts: PlaceSearchOpt
   const max = opts.maxCandidates ?? 5000;
   const q = fold(query);
   if (!q) return [];
-  const addresses = searchAddress(ix, query, limit, opts.streets ?? false);
+  // a common street name (中正路100號) is in many districts: addresses take at most half the list, so places still show
+  const addresses = searchAddress(ix, query, Math.ceil(limit / 2), opts.streets ?? false, opts.near);
 
   type Ranked = { hit: PoiHit | StreetHit; match: Match; alias: boolean; d: number; len: number; order: number };
   const ranked: Ranked[] = [];

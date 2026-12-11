@@ -41,3 +41,10 @@ export function readTar(buf: Uint8Array): Map<string, Uint8Array> {
   }
   return files;
 }
+
+/** A file of the archive; throws when it is missing (a missing file must not read as an empty one). */
+export function member(files: Map<string, Uint8Array>, name: string): Uint8Array {
+  const f = files.get(name);
+  if (!f) throw new Error(`tar: no ${name}`);
+  return f;
+}

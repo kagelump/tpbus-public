@@ -189,4 +189,42 @@ describe('house numbers by county, on demand', () => {
     });
     expect(addressSources(ix2, '重慶南路一段116號')).toEqual([1]);
   });
+
+  it('settles when a query needs more sources than the book keeps', async () => {
+    const book = await buildAddressBook(
+      [
+        { layer: 'osm', region: 'TPE', tar: OSM },
+        { layer: 'gov', region: 'TPE', tar: GOV },
+      ],
+      1,
+    );
+    const ix2 = buildPlaceIndex(pois, book);
+    const q = '重慶南路一段116號';
+    let rounds = 0;
+    for (let need = addressSources(ix2, q); need.length; need = addressSources(ix2, q)) {
+      for (const src of need) addPack(book, src, readSource(src === 0 ? OSM : GOV));
+      expect(++rounds).toBeLessThan(3);
+    }
+    expect(rounds).toBe(1);
+    // the source past the budget is not waiting for anything
+    expect(searchAddress(ix2, q).every(h => !h.pending)).toBe(true);
+  });
+
+  it('refuses a pack for another source', async () => {
+    const book = await buildAddressBook([{ layer: 'osm', region: 'TPE', tar: OSM }]);
+    const gov = readSource(GOV);
+    if (gov.header.layer) expect(() => addPack(book, 0, { ...gov, streets: readSource(OSM).streets })).toThrow(/was given/);
+  });
+
+  it('ranks address hits by how well they are placed', async () => {
+    const book = await buildAddressBook([
+      { layer: 'osm', region: 'TPE', tar: OSM },
+      { layer: 'gov', region: 'TPE', tar: GOV },
+    ]);
+    addPack(book, 0, readSource(OSM));
+    addPack(book, 1, readSource(GOV));
+    const all = searchAddress(buildPlaceIndex(pois, book), '重慶南路一段116號');
+    const rank = { exact: 0, approximate: 1, street: 2 };
+    expect(all.map(h => rank[h.location.precision])).toEqual([...all.map(h => rank[h.location.precision])].sort());
+  });
 });

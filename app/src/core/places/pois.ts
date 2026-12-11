@@ -110,8 +110,11 @@ export class PoiBuilder {
       this.aliases.push(f[7]!);
       this.aliasesEn.push(f[8]!);
       category[i] = remap[cat]!;
-      lat[i] = Number(f[4]);
-      lon[i] = Number(f[5]);
+      const la = Number(f[4]);
+      const lo = Number(f[5]);
+      if (!f[4] || !f[5] || !Number.isInteger(la) || !Number.isInteger(lo)) throw new Error(`pois: line ${i} has point ${f[4]},${f[5]}`);
+      lat[i] = la;
+      lon[i] = lo;
       i++;
     }
     this.count += i;

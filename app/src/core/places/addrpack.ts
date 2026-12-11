@@ -167,6 +167,8 @@ export function indexAddrPack(bin: Uint8Array, streets: StreetTable): AddrPack {
   const header = JSON.parse(new TextDecoder().decode(bin.subarray(9, 9 + hlen))) as AddrPackHeader;
   if (header.schema !== ADDRPACK_SCHEMA) throw new Error(`addrpack: header schema ${header.schema}`);
   if (header.streets !== streetCount(streets)) throw new Error(`addrpack: ${streetCount(streets)} streets, header says ${header.streets}`);
+  // points everywhere in core/places are degrees × 100,000 (street points are mixed with door points)
+  if (header.coordScale !== 100000) throw new Error(`addrpack: coordScale ${header.coordScale}, want 100000`);
 
   const r = new Reader(bin, 9 + hlen);
   const ng = header.groups;
@@ -183,7 +185,9 @@ export function indexAddrPack(bin: Uint8Array, streets: StreetTable): AddrPack {
   for (let g = 0; g < ng; g++) {
     s += r.varint();
     groupStreet[g] = s;
-    groupKey[g] = r.varint();
+    const key = r.varint();
+    if (key >> 1 >= PREFIXES.length) throw new Error(`addrpack: group ${g} has key ${key}`);
+    groupKey[g] = key;
     const count = r.varint();
     groupCount[g] = count;
     groupOffset[g] = r.pos;

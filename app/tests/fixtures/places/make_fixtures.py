@@ -64,14 +64,14 @@ doors = [
     (2, '200', 2501500, 12146400),
     (2, '65之10之1號', 2501300, 12146200),
 ]
-blob, _ = addrpack.encode(doors, len(streets), {'layer': 'test', 'region': 'TST'})
+blob, _ = addrpack.encode(doors, len(streets), {'layer': 'osm', 'region': 'TPE'})
 write_tar(here / 'synthetic.addresses.tar', {'streets.tsv': ('\n'.join(streets) + '\n').encode(), 'addresses.bin': blob})
 (here / 'synthetic.addresses.json').write_text(json.dumps(expected(blob), ensure_ascii=False) + '\n')
 
 # 2b. The same street from a county's own data (the gov layer): 116 exists here, and 122 has another point.
 gov_streets = ['臺北市\t中正區\t重慶南路一段']
 gov_doors = [(0, '116', 2503970, 12151225), (0, '122', 2504002, 12151203), (0, '110', 2503901, 12151291)]
-blob, _ = addrpack.encode(gov_doors, len(gov_streets), {'layer': 'gov', 'region': 'TST'})
+blob, _ = addrpack.encode(gov_doors, len(gov_streets), {'layer': 'gov', 'region': 'TPE'})
 write_tar(here / 'synthetic-gov.addresses.tar', {'streets.tsv': ('\n'.join(gov_streets) + '\n').encode(), 'addresses.bin': blob})
 
 # 3. 40 POIs of Lienchiang (the first 30, and 10 with both Chinese and English aliases), with all categories.

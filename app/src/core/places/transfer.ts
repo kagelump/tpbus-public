@@ -13,7 +13,7 @@ import { PoiBuilder, type PoiTable } from './pois';
 import type { RegionIndex } from './region';
 import { buildRegionIndex } from './region';
 import { parseGazetteer } from './gazetteer';
-import { readTar } from './tar';
+import { member, readTar } from './tar';
 import { joinColumn, textAt, type TextColumn } from './text-column';
 
 /** Everything place search needs: the search index (POIs, addresses, keys), the region resolver and the gazetteer. */
@@ -55,12 +55,12 @@ async function readPois(files: AsyncIterable<Uint8Array> | Iterable<Uint8Array>)
 
 function addPois(b: PoiBuilder, tar: Uint8Array): void {
   const f = readTar(tar);
-  b.add(utf8.decode(f.get('pois.tsv')), utf8.decode(f.get('cats.tsv')));
+  b.add(utf8.decode(member(f, 'pois.tsv')), utf8.decode(member(f, 'cats.tsv')));
 }
 
 function readAdmin(tar: Uint8Array): Gazetteer {
   const f = readTar(tar);
-  return parseGazetteer(utf8.decode(f.get('gazetteer.tsv')), utf8.decode(f.get('polygons-100m.txt')));
+  return parseGazetteer(utf8.decode(member(f, 'gazetteer.tsv')), utf8.decode(member(f, 'polygons-100m.txt')));
 }
 
 /** A TextColumn on the wire. */
@@ -108,7 +108,8 @@ function packKeys(k: KeyColumn, transfer: ArrayBuffer[]): WireKeys {
 
 const unpackKeys = (w: WireKeys, raw: TextColumn): KeyColumn => ({ raw, rows: w.rows, keys: unpackColumn(w.keys) });
 
-const utf16 = new TextDecoder('utf-16le');
+// ignoreBOM: a column whose first value starts with U+FEFF must keep it, or every offset after it shifts
+const utf16 = new TextDecoder('utf-16le', { ignoreBOM: true });
 const unpackColumn = (w: WireColumn): TextColumn => ({ text: utf16.decode(w.u16), start: w.start });
 
 function packMap(m: Map<string, number>, transfer: ArrayBuffer[]): { keys: WireColumn; masks: Int32Array } {
