@@ -3,6 +3,7 @@ import { setButtonName } from '../ui/button-name';
 import { createPredictor } from './predictor';
 import { busFeeds } from './bus-feeds';
 import { startPerfScenarios } from './perf-scenarios';
+import { wireTelemetry } from './telemetry-wiring';
 import { MapCard } from '../ui/map-card';
 import { DataClient, deferredWorkerHost } from '../data/client';
 import type { DevData } from './dev-data';
@@ -41,12 +42,7 @@ import {
 import { ReportSheet } from '../ui/report-sheet';
 import { createInstallationRevokeClient, createReportClient, createReportHandoffClient } from '../data/report-client';
 import { createFeedbackLink } from '../measurement/feedback-link';
-import { allowsProductionTelemetry } from '../measurement/rollout-policy';
-import { readTelemetryChoice, TELEMETRY_DISCLOSURE_REVISION } from '../measurement/choices';
-import { createSharingChoice } from '../measurement/sharing';
-import { createNativeDiagnostics } from '../adapters/native-diagnostics';
 import { nativeOwnsBack } from '../adapters/system-back';
-import { renderSharingChoice } from '../ui/sharing-choice';
 import {
   assertReportChannel,
   reportIntegrityToken,
@@ -62,8 +58,6 @@ import { LaunchView, NearbyController, NearbyHintView, youDot } from '../feature
 import { FollowController, NO_SUSPEND, RideSearchPanel, suspendSummary } from '../features/follow';
 import { afterGesture, fabLook, followsYou, locateTap, userCamera, type MapMode } from '../core/location/locate-cycle';
 import { BOOT_EFFECTS, settingEffects, SettingsController, SettingsMenu, SettingsView, type SettingEffect } from '../features/settings';
-import { createTelemetryPreview, renderTelemetryPreview, renderTelemetryQa } from '../ui/telemetry-preview';
-import { createTelemetryQa } from './telemetry-qa';
 import { watchSearchTaps, watchStalls } from '../measurement/responsiveness';
 import { recordWork, work } from '../measurement/work';
 import './work-instrumentation';
@@ -100,7 +94,6 @@ import {
   type NativeUpdate,
   type OtaRuntime,
   type OtaProblem,
-  capacitorUpdater,
 } from '../ota';
 import { parseDeepLink } from '../core/deeplink';
 import { armHeadingOnGesture } from '../data/heading';
@@ -670,20 +663,7 @@ export function bootstrap(env: AppEnv): void {
     restoreDialogFocus: (opener, key) => restoreDialogFocus(opener, key),
     syncBrowserBackArmed: () => syncBrowserBackArmed(),
     toggleLanguage: () => toggleLanguage(),
-    aboutExtras: body => {
-      if (telemetryPreview)
-        body.querySelector('.about-links')?.insertAdjacentHTML('afterend', renderTelemetryPreview(uiLang(), telemetryPreview.choices));
-      const offered = sharing.offered.filter(signal => signal !== 'feedback_link' || reportSheet);
-      if (offered.length && installationIdentity.current())
-        body.querySelector('.about-links')?.insertAdjacentHTML('afterend', renderSharingChoice(uiLang(), sharing.on, offered));
-      if (telemetryQa)
-        body
-          .querySelector('.about-links')
-          ?.insertAdjacentHTML(
-            'afterend',
-            renderTelemetryQa(uiLang(), telemetryQa.state, telemetryQaStatus, nativeCrash.configured ? nativeCrash : undefined),
-          );
-    },
+    aboutExtras: body => aboutExtras(body, !!reportSheet),
   });
   /** Stops and routes opened lately, for the zero-state sheet's 最近 tab (on the device only). */
   const recents = new RecentsStore(homeStorage);
@@ -1087,127 +1067,18 @@ export function bootstrap(env: AppEnv): void {
     updateCompass();
     home.refresh();
   }
-  const telemetryPreview =
-    import.meta.env.DEV &&
-    !isNativeApp() &&
-    ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) &&
-    Q.has('fixture') &&
-    Q.has('privacy-preview')
-      ? createTelemetryPreview(homeStorage)
-      : undefined;
-  if (telemetryPreview) $('aboutbody').addEventListener('change', telemetryPreview.change);
-  // Native telemetry QA: only a `vite build --mode telemetry-qa` bundle in the iOS/Android app; production builds drop this code.
-  let telemetryRelease: { app_version?: string; app_build?: number } | undefined;
   /** Starts or stops the responsiveness watches to match analytics (set once the search box exists). */
   let syncResponsiveness = () => {};
-  let telemetryQaStatus = '';
-  const qaBuild = import.meta.env.MODE === 'telemetry-qa';
-  // A QA build sends to the QA projects; a release build to the PostHog project its build settings name (none in a stock build).
-  const telemetry =
-    qaBuild || import.meta.env.PROD
-      ? createTelemetryQa({
-          environment: qaBuild ? 'beta' : 'production',
-          platform: isNativeApp() ? Capacitor.getPlatform() : 'web',
-          bundleVersion: __APP_VERSION__,
-          release: () => telemetryRelease,
-          posthog: qaBuild
-            ? { projectToken: import.meta.env.VITE_POSTHOG_QA_PROJECT_TOKEN, region: import.meta.env.VITE_POSTHOG_QA_REGION }
-            : { projectToken: import.meta.env.VITE_POSTHOG_PROJECT_TOKEN, region: import.meta.env.VITE_POSTHOG_REGION },
-          sentryDsn: qaBuild ? import.meta.env.VITE_SENTRY_QA_DSN : undefined,
-          loadSentry: () => import('../adapters/sentry'),
-          now: () => performance.now(),
-          identity: installationIdentity,
-        })
-      : undefined;
-  /** The QA build's test controls in About: never in a release build. */
-  const telemetryQa = qaBuild ? telemetry : undefined;
-  /**
-   * The one "Share usage and diagnostics" switch. A QA build sends a signal only after an explicit grant, and only to its QA
-   * projects; a release build sends what it was built with unless the person turned the switch off (the rollout policy).
-   */
-  /** Native crash reporting: known once the binary answers; a stock binary has no DSN and stays unconfigured. */
-  const nativeDiagnostics = createNativeDiagnostics();
-  const nativeCrash = { configured: false, on: false };
-  const sharing = createSharingChoice({
+  /** The sharing switch, the release or QA build's telemetry, native crash reporting and About's parts for them (app/telemetry-wiring). */
+  const { telemetry, sharing, aboutExtras } = wireTelemetry({
+    query: Q,
     storage: homeStorage,
-    allows: (signal, savedChoices) => {
-      if (qaBuild) {
-        const configured =
-          signal === 'feedback_link'
-            ? import.meta.env.VITE_REPORT_CHANNEL === 'qa'
-            : !!telemetry && (telemetry.state[signal].configured || (signal === 'diagnostics' && nativeCrash.configured));
-        return configured && readTelemetryChoice(savedChoices ?? null, TELEMETRY_DISCLOSURE_REVISION) === 'granted';
-      }
-      return allowsProductionTelemetry(signal, {
-        environment: import.meta.env.PROD ? 'production' : 'development',
-        platform: supportPlatform(),
-        // The WebView's Sentry is QA-only: diagnostics in a release build means native crash reporting.
-        ready: { analytics: !!telemetry?.state.analytics.configured, diagnostics: nativeCrash.configured, feedback_link: true },
-        savedChoices,
-      });
-    },
+    aboutBody: $('aboutbody'),
+    ota: OTA,
+    uiLang: () => uiLang(),
+    refreshAbout: () => refreshAbout(),
+    syncResponsiveness: () => syncResponsiveness(),
   });
-  // Only once the binary has answered: an early "off" would close native reporting started at launch and drop its queued crashes.
-  void nativeDiagnostics.status().then(status => {
-    if (!status?.configured) return;
-    nativeCrash.configured = true;
-    const sync = () =>
-      void nativeDiagnostics.setEnabled(sharing.allows('diagnostics')).then(running => {
-        nativeCrash.on = running;
-        refreshAbout();
-      });
-    sharing.subscribe(sync);
-    sync();
-  });
-  $('aboutbody').addEventListener('change', event => {
-    const input = event.target;
-    if (input instanceof HTMLInputElement && input.dataset.sharingChoice === 'collection') {
-      sharing.set(input.checked);
-      refreshAbout();
-    }
-  });
-  if (telemetry) {
-    window.addEventListener('pagehide', telemetry.stop);
-    const syncTelemetry = () =>
-      void Promise.all((['analytics', 'diagnostics'] as const).map(signal => telemetry.set(signal, sharing.allows(signal)))).then(() => {
-        refreshAbout();
-        syncResponsiveness();
-      });
-    // Sessions read the native version and build when they start, so start them once the shell has reported both (an OTA
-    // install's events then carry the store build it runs on). The integrity plugin gives both; the updater only the version.
-    const release = async () => {
-      // A shell that never answers must not keep telemetry off: after 3 s, start without the native fields.
-      const timeout = new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), 3000));
-      const info = await Promise.race([reportReleaseInfo().catch(() => undefined), timeout]);
-      if (info) return { app_version: info.app_version, app_build: info.app_build };
-      const version = await nativeVersion(OTA?.updater ?? capacitorUpdater);
-      return version ? { app_version: version } : undefined;
-    };
-    void release().then(info => {
-      telemetryRelease = info;
-      sharing.subscribe(syncTelemetry);
-      syncTelemetry();
-    });
-  }
-  if (telemetryQa) {
-    const report = (zh: string, en: string) => {
-      telemetryQaStatus = tr(uiLang(), zh, en);
-      refreshAbout();
-    };
-    $('aboutbody').addEventListener('click', event => {
-      const action = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-telemetry-qa-action]')?.dataset.telemetryQaAction;
-      if (action === 'crash') {
-        void nativeDiagnostics.testCrash().then(ok => ok || report('原生當機回報未開啟', 'Native crash reporting is off'));
-        return;
-      }
-      if (action !== 'error' && action !== 'timing') return;
-      const sent = action === 'error' ? telemetryQa.testError() : telemetryQa.testTiming();
-      if (!sent) report('診斷資料未開啟', 'Diagnostics are off');
-      else if (action === 'error') report('已傳送測試錯誤', 'Test error sent');
-      else report('已傳送測試計時', 'Test timing sent');
-    });
-  }
-
   const refreshAbout = () => settingsView.refreshAbout();
   function setLanguage(next: Lang) {
     if (!isLang(next)) return;
