@@ -54,7 +54,8 @@ describe('SearchController', () => {
     expect(d.results.hidden).toBe(true);
     vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
     expect(ctl.isOpen).toBe(true);
-    expect(d.input.getAttribute('aria-expanded')).toBe('true');
+    // No aria-expanded: a search box (role searchbox) may not carry it (axe aria-allowed-attr); the polite status says the count.
+    expect(d.input.hasAttribute('aria-expanded')).toBe(false);
     expect(d.results.querySelectorAll('.search-hit').length).toBe(ctl.hits.length);
     expect(ctl.hits[0]!.label).toContain('信義敦化');
     expect(calls.marks.at(-1)!.length).toBeGreaterThan(0);

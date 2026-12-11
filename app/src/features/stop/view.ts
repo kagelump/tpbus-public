@@ -12,6 +12,7 @@
 import type { DeviceClockEstimate } from '../../core/device-clock';
 import type { Lang } from '../../core/i18n';
 import { tr } from '../../core/i18n';
+import { setButtonName } from '../../ui/button-name';
 import { nextStopLabel, directionPhrase } from '../../core/label';
 import { presentLocation } from '../../core/present';
 import { sourceClockText, ageLabel } from '../../core/source';
@@ -336,7 +337,11 @@ export class StopSheetView {
       stopRefresh?.phase === 'loading'
         ? tr(d.uiLang(), '正在更新到站時間', 'Updating arrival times')
         : tr(d.uiLang(), '重新整理到站時間', 'Refresh arrival times');
-    refreshButton.setAttribute('aria-label', age.text ? `${refreshLabel}（${age.text}）` : refreshLabel);
+    // Named by hidden text inside it, which also says the age it shows (ui/button-name; WCAG 2.5.3).
+    setButtonName(
+      refreshButton,
+      age.text ? tr(d.uiLang(), `${refreshLabel}（${age.text}）`, `${refreshLabel} (${age.text})`) : refreshLabel,
+    );
     if (!result)
       content.innerHTML = `<div class="empty">${lastError ? '' : esc(tr(d.uiLang(), '載入到站時間…', 'Loading arrival times…'))}</div>`;
     else {

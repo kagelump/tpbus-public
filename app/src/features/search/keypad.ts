@@ -138,8 +138,11 @@ export class RouteKeypad {
   }
   /** For the app's own blur handlers: this blur is the keypad keeping or moving focus, not the user leaving search. */
   holdsFocus(e: FocusEvent): boolean {
-    const t = e.relatedTarget as Node | null;
-    return this.switching || (!!t && (this.d.root.contains(t) || t === this.d.toggle));
+    return this.holds(e.relatedTarget as Node | null);
+  }
+  /** Focus on `node` is still the search's: the keypad, its switch, or a switch in progress. */
+  holds(node: Node | null): boolean {
+    return this.switching || (!!node && (this.d.root.contains(node) || node === this.d.toggle));
   }
   /** The keypad replaces the system keyboard only once it can be shown (the route data is in). */
   private wantsNone(): boolean {

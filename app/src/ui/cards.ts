@@ -11,6 +11,7 @@ import { type Lang, tr, nameFor, DEFAULT_LANG } from '../core/i18n';
 import { type ShortName, shortRouteName, fitsThreeColumns, plainLabel } from '../core/short-name';
 import { tierSuffix, type EtaLabel } from '../core/status';
 import { tierMark } from './icons';
+import { buttonNameHtml } from './button-name';
 
 export const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 /** Short route text for places that show a bare name (tabs, summaries); postfix qualifiers are kept so look-alikes stay distinct. */
@@ -50,9 +51,14 @@ const destLine = (a: Arrival, lang: Lang, visit?: string): string => {
 };
 
 // Each card is a real button: tapping/Enter/Space opens the exact route + direction it came from.
-// The accessible name includes the same ETA/source status the card shows, not just route + destination.
+// The accessible name includes the same ETA/source status the card shows, not just route + destination. It is hidden text inside the
+// card (ui/button-name), with the card's visible parts aria-hidden, and it contains every word the card shows (WCAG 2.5.3).
 const rowTimeText = (e: PresentRow['label'], lang: Lang): string =>
-  e.kind === 'now' || e.kind === 'minutes' ? `${e.text}${tierSuffix(e.tier, lang, e.pending)}` : e.text;
+  e.kind === 'now'
+    ? `${tr(lang, '進站中', 'Due now')}${tierSuffix(e.tier, lang, e.pending)}` // the card shows 進站 / Due (timeHtml)
+    : e.kind === 'minutes'
+      ? `${e.text}${tierSuffix(e.tier, lang, e.pending)}`
+      : e.text;
 
 /** A timed label's big value and small unit, with its tier's mark (minutes, a scheduled clock time, a headway). */
 export const timeHtml = (e: EtaLabel, lang: Lang): string => {
@@ -61,19 +67,23 @@ export const timeHtml = (e: EtaLabel, lang: Lang): string => {
   return `${p.prefix ? `<small>${esc(p.prefix)}</small>` : ''}${esc(p.value)}${p.unit ? `<small>${esc(p.unit)}</small>` : ''}${tierMark(e.tier, e.pending)}`;
 };
 
-const cardAttrs = (a: Arrival, lang: Lang, timeText: string, visit?: string) => {
-  const route = esc(routeNameFor(a, lang)),
-    destination = esc(short(destinationFor(a, lang)));
+/** A card's data attributes and its name, the hidden first child (ui/button-name). */
+const cardParts = (a: Arrival, lang: Lang, timeText: string, visit?: string) => {
+  const route = routeNameFor(a, lang),
+    destination = short(destinationFor(a, lang));
   // A repeat-visit hint (core/repeat-visits) is part of the name: two visits of one route are otherwise announced alike.
-  const direction = [destination && tr(lang, `往 ${destination}`, `to ${destination}`), visit && esc(visit)].filter(Boolean).join(' · ');
-  const aria = tr(
+  const direction = [destination && tr(lang, `往 ${destination}`, `to ${destination}`), visit].filter(Boolean).join(' · ');
+  const name = tr(
     lang,
     `開啟 ${route}${direction ? ` ${direction}` : ''} 的路線詳情，${timeText}`,
     `Open route details for ${route}${direction ? ` ${direction}` : ''}, ${timeText}`,
   );
   // The source stopId distinguishes repeated visits/opposite sides that share one physical location.
   const focusKey = `card:${a.locationId}:${a.routeId}:${a.direction}:${a.stopId}`;
-  return ` data-route-id="${esc(a.routeId)}" data-direction="${a.direction}" data-location-id="${esc(a.locationId)}" data-stop-id="${esc(a.stopId)}" data-focus-key="${esc(focusKey)}" aria-label="${esc(aria)}"`;
+  return {
+    attrs: ` data-route-id="${esc(a.routeId)}" data-direction="${a.direction}" data-location-id="${esc(a.locationId)}" data-stop-id="${esc(a.stopId)}" data-focus-key="${esc(focusKey)}"`,
+    name: buttonNameHtml(name),
+  };
 };
 const timedCard = ({ arrival: a, label: e, departed, visit }: PresentRow, lang: Lang) => {
   const n = nameHtml(a, lang);
@@ -82,7 +92,8 @@ const timedCard = ({ arrival: a, label: e, departed, visit }: PresentRow, lang: 
   const timeText = departed
     ? `${rowTimeText(e, lang)}${tr(lang, '，', ', ')}${tr(lang, '前一班剛離站', 'previous bus just left')}`
     : rowTimeText(e, lang);
-  return `<button type="button" class="bus ${e.sortKey <= 180 ? 'soon' : ''}" data-bus-arrival${n.threeCol && !visit ? ' data-compact' : ''}${cardAttrs(a, lang, timeText, visit)}><span class="who">${n.html}${destLine(a, lang, visit)}${departed ? `<span class="prev">${esc(prevNote)}</span>` : ''}</span><span class="time ${e.kind === 'now' ? 'dueNow' : ''}${e.parts && !e.parts.unit ? ' clock' : ''}">${timeHtml(e, lang)}</span></button>`;
+  const c = cardParts(a, lang, timeText, visit);
+  return `<button type="button" class="bus ${e.sortKey <= 180 ? 'soon' : ''}" data-bus-arrival${n.threeCol && !visit ? ' data-compact' : ''}${c.attrs}>${c.name}<span class="who" aria-hidden="true">${n.html}${destLine(a, lang, visit)}${departed ? `<span class="prev">${esc(prevNote)}</span>` : ''}</span><span class="time ${e.kind === 'now' ? 'dueNow' : ''}${e.parts && !e.parts.unit ? ' clock' : ''}" aria-hidden="true">${timeHtml(e, lang)}</span></button>`;
 };
 
 /** The next-bus line of a departed card: always the truthful label of the row, never a fabricated time. */
@@ -108,13 +119,15 @@ const departedCard = (row: PresentRow, lang: Lang) => {
     `剛離站（依到站預估推斷），${next}`,
     `Just left (inferred from arrival estimates), ${next.charAt(0).toLowerCase()}${next.slice(1)}`,
   );
-  return `<button type="button" class="bus departed" data-departed${cardAttrs(a, lang, timeText, row.visit)}><span class="who">${n.html}${destLine(a, lang, row.visit)}</span><span class="time"><b>${esc(left)}</b><span class="next">${esc(next)}</span></span></button>`;
+  const c = cardParts(a, lang, timeText, row.visit);
+  return `<button type="button" class="bus departed" data-departed${c.attrs}>${c.name}<span class="who" aria-hidden="true">${n.html}${destLine(a, lang, row.visit)}</span><span class="time" aria-hidden="true"><b>${esc(left)}</b><span class="next">${esc(next)}</span></span></button>`;
 };
 
 /** A route without a usable ETA, shown with its own source status as the "time". */
 const statusCard = ({ arrival: a, label: e, visit }: PresentRow, lang: Lang) => {
   const n = nameHtml(a, lang); // status text is wide, so status cards never request the three-column grid
-  return `<button type="button" class="bus status"${cardAttrs(a, lang, e.text, visit)}><span class="who">${n.html}${destLine(a, lang, visit)}</span><span class="time">${esc(e.text)}</span></button>`;
+  const c = cardParts(a, lang, e.text, visit);
+  return `<button type="button" class="bus status"${c.attrs}>${c.name}<span class="who" aria-hidden="true">${n.html}${destLine(a, lang, visit)}</span><span class="time" aria-hidden="true">${esc(e.text)}</span></button>`;
 };
 
 const groupHtml = (g: Presentation['statusGroups'], lang: Lang) =>

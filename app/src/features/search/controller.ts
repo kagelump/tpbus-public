@@ -199,7 +199,6 @@ export class SearchController {
       this.abandonAttempt();
       this.d.setMapContext(null);
     }
-    this.d.input.setAttribute('aria-expanded', String(open));
     if (open) this.d.onOpen();
     this.syncEngaged();
   }

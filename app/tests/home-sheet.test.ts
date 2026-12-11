@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { labelNotInName } from './label-in-name';
 import type { Arrival, ArrivalsResult } from '../src/core/types';
 import type { HomeModel, HomeSide } from '../src/core/zero-state';
 import {
@@ -118,14 +119,21 @@ describe('zero-state sheet markup', () => {
     expect(html).toContain('data-loc="L1"');
     expect(html).toContain('class="hc starred"');
     expect(html).toContain('A&amp;B &lt;x&gt;');
-    expect(html).toMatch(/aria-label="已收藏，A&amp;B &lt;x&gt;，往 麟光，步行約 2 分鐘，52 5 分"/);
+    expect(html).toMatch(/<span class="sr-only">已收藏，A&amp;B &lt;x&gt;，往 麟光，步行約 2 分鐘，52 5 分<\/span>/);
     expect(html).toContain('<b>5</b>');
+    // The hidden name says every word the card and its list row show (WCAG 2.5.3).
+    for (const lang of ['zh-Hant', 'en'] as const) {
+      const c = { result: result([a({ routeName: '52', etaSeconds: 300 })]), now: t0, lang };
+      for (const b of labelNotInName(homeCard(side({ starred: true }), c) + homeRow(side({ starred: true }), c)))
+        expect(b.missing, b.name).toEqual([]);
+    }
   });
 
   it('wears the map marker (hidden from screen readers) and truncates the name in its own span, so the pin is never clipped', () => {
     const html = homeCard(side({ starred: true, name: 'A' }), { result: null, now: t0, lang: 'en' });
-    expect(html).toMatch(/<span class="hc-name"><span class="hc-pin" aria-hidden="true"><svg [^>]*focusable="false"/);
-    expect(html).toContain('<span class="hc-title"><span class="star" aria-hidden="true">★</span>A</span>');
+    // The card's visible parts are hidden together; its name is the hidden text first in it (ui/button-name).
+    expect(html).toMatch(/<span class="hc-name" aria-hidden="true"><span class="hc-pin"><svg [^>]*focusable="false"/);
+    expect(html).toContain('<span class="hc-title"><span class="star">★</span>A</span>');
   });
 
   it('says times are loading rather than showing an empty card, and says so when they could not be loaded', () => {

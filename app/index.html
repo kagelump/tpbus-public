@@ -40,7 +40,6 @@
           enterkeyhint="search"
           aria-label="搜尋站牌或路線"
           aria-controls="results"
-          aria-expanded="false"
         />
         <span id="q-caret" aria-hidden="true" hidden></span>
         <button id="q-keys" type="button" aria-pressed="false" title="改用公車鍵盤">
@@ -97,7 +96,8 @@
       <button class="report-entry" data-report-entry="settings" type="button" role="menuitem"></button>
     </div>
     <div id="mapcard" role="dialog" aria-modal="false" aria-labelledby="mc-title" hidden></div>
-    <button id="compass" class="fab" type="button" aria-label="指北：點一下回到正北朝上" title="回到正北朝上" hidden>
+    <button id="compass" class="fab" type="button" title="點一下回到正北朝上" hidden>
+      <span class="sr-only">指北：點一下回到正北朝上</span>
       <svg class="needle" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
         <path d="M12 2 17 13H7z" fill="#d1344f" />
         <path d="M12 22 7 13h10z" fill="#9aa8a0" />
@@ -183,8 +183,9 @@
       <div id="title">
         <div class="titletext"><b id="pname"></b><span id="direction"></span></div>
         <button id="stopback" type="button" aria-label="返回" hidden>‹</button
-        ><button id="stoprefresh" type="button" aria-label="重新整理到站時間" aria-busy="false" title="重新整理到站時間">
-          <span class="refresh-icon" aria-hidden="true">↻</span><small id="refreshage" aria-hidden="true"></small></button
+        ><button id="stoprefresh" type="button" aria-busy="false" title="重新整理到站時間">
+          <span class="sr-only">重新整理到站時間</span><span class="refresh-icon" aria-hidden="true">↻</span
+          ><small id="refreshage" aria-hidden="true"></small></button
         ><button id="savestop" type="button" aria-pressed="false" title="加入收藏">
           <span class="sr-only">加入收藏</span><span class="star" aria-hidden="true">☆</span></button
         ><button id="peek-switch" type="button" hidden>

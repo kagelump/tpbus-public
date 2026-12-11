@@ -3818,11 +3818,12 @@ export function bootstrap(env: AppEnv): void {
     const label = free
       ? tr(uiLang(), '指北：點一下回到正北朝上', 'Compass: tap to point north')
       : tr(uiLang(), `指北：畫面上方朝${directionName(b, 'zh-Hant')}`, `Compass: Top of the map is ${directionName(b, 'en')}`);
-    if (compass.getAttribute('aria-label') !== label) {
-      compass.setAttribute('aria-label', label);
+    if (compass.title !== label.replace(tr(uiLang(), '指北：', 'Compass: '), '')) {
+      // Hidden text, not aria-label: the dial's N/E/S/W letters are drawing, and the name says what they mean (ui/button-name).
+      setButtonName(compass, label);
       compass.title = label.replace(tr(uiLang(), '指北：', 'Compass: '), '');
     }
-    (compass.firstElementChild as SVGElement).style.transform = `rotate(${-b}deg)`;
+    compass.querySelector<SVGElement>('.needle')!.style.transform = `rotate(${-b}deg)`;
     if (was !== compass.hidden || wasDial !== dial) {
       placeCompass();
       mapHost.labels?.schedule(60, 'compass');
@@ -4028,9 +4029,11 @@ export function bootstrap(env: AppEnv): void {
       );
     });
   });
-  // Typing a search: the zero-state sheet steps aside for the keyboard and the results.
-  qi.addEventListener('focus', () => home.setAway(true));
-  qi.addEventListener('blur', e => !keypad.holdsFocus(e) && home.setAway(false));
+  // Typing a search: the zero-state sheet steps aside for the keyboard and the results while focus is the search's (the box, its keypad
+  // switch or the keypad), and comes back wherever focus goes next: a Tab from the switch to ⋯ must not leave it hidden (tpbus#10).
+  const syncHomeAway = () => home.setAway(document.activeElement === qi || keypad.holds(document.activeElement));
+  document.addEventListener('focusin', syncHomeAway);
+  document.addEventListener('focusout', () => queueMicrotask(syncHomeAway)); // focus has landed (or left the page) by then
   void whenMap(() => {
     mapHost.onMapEvent('rotate', () => {
       const n = $('locate').firstElementChild as SVGElement | null;

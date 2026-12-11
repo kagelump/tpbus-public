@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { freshJourneyProgress, inferredBoarding, journeyBusFraction, journeyView } from '../src/core/journey';
+import { journeyBarMarkup } from '../src/ui/journey-bar';
+import { labelNotInName } from './label-in-name';
 import type { RideRouteSnapshot, RideStatus } from '../src/core/ride-reminder';
 
 const NOW = 1_800_000_000_000;
@@ -39,6 +41,16 @@ const tracking = (extra: Partial<RideStatus> = {}): RideStatus => ({
 });
 
 describe('journeyView', () => {
+  it('names the bar with every word it shows, in each state (WCAG 2.5.3)', () => {
+    const states: Array<Partial<RideStatus>> = [{}, { state: 'acquiring' }, { state: 'alerted' }, { state: 'missed' }];
+    for (const lang of ['zh-Hant', 'en'] as const)
+      for (const extra of states) {
+        const view = journeyView(tracking(extra), snapshot, NOW, lang, 'EAL-2092')!;
+        const [bar] = labelNotInName(journeyBarMarkup(view, lang));
+        expect(bar!.missing, bar!.name).toEqual([]);
+      }
+  });
+
   it('shows fresh progress as the stops left, large, with the rough minutes small and a line with the bus between stops', () => {
     const view = journeyView(tracking(), snapshot, NOW, 'en')!;
     expect(view.phase).toBe('progress');
@@ -49,7 +61,7 @@ describe('journeyView', () => {
     expect(view.nextStop).toBe('Huashan Cultural and Creative Industries Park');
     expect(view.line).toEqual({ passed: true, ahead: 2, hidden: 0, bus: 0.5 });
     expect(view.label).toBe(
-      'Zhongxiao Elementary School. 2 stops left. About 2 min. Next stop: Huashan Cultural and Creative Industries Park.',
+      'Zhongxiao Elementary School. Route 299. 2 stops left. About 2 min. Next stop: Huashan Cultural and Creative Industries Park.',
     );
     const zh = journeyView(tracking(), snapshot, NOW, 'zh-Hant')!;
     expect(zh.headline).toBe('2 站');
@@ -61,7 +73,7 @@ describe('journeyView', () => {
     const view = journeyView(tracking(), snapshot, NOW, 'en', 'EAL-2092')!;
     expect(view.vehicle).toBe('EAL-2092');
     expect(view.label).toBe(
-      'Zhongxiao Elementary School. 2 stops left. About 2 min. Next stop: Huashan Cultural and Creative Industries Park. Bus EAL-2092.',
+      'Zhongxiao Elementary School. Route 299. 2 stops left. About 2 min. Next stop: Huashan Cultural and Creative Industries Park. Bus EAL-2092.',
     );
     expect(journeyView(tracking({ lastFixAtMs: NOW - 16_000 }), snapshot, NOW, 'en', 'EAL-2092')!.vehicle).toBeUndefined();
     expect(journeyView(tracking({ state: 'alerted' }), snapshot, NOW, 'en', 'EAL-2092')!.vehicle).toBeUndefined();
@@ -83,7 +95,9 @@ describe('journeyView', () => {
     expect(view.headline).toBe('2 stops');
     expect(view.eta).toBeUndefined();
     expect(view.line.bus).toBe(0);
-    expect(view.label).toBe('Zhongxiao Elementary School. 2 stops left. Next stop: Huashan Cultural and Creative Industries Park.');
+    expect(view.label).toBe(
+      'Zhongxiao Elementary School. Route 299. 2 stops left. Next stop: Huashan Cultural and Creative Industries Park.',
+    );
   });
 
   it('compresses a long ride to the next two stops, a gap and the get-off stop', () => {

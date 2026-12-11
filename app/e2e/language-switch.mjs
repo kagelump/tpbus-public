@@ -81,7 +81,7 @@ try {
   assert.equal(await page.evaluate(() => window.__tpbus.screen), 'stop');
   assert.match(await text('#pname'), /Xinyi & Dunhua/);
   assert.match(await attr('#closeplace', 'aria-label'), /Close stop/);
-  assert.match(await attr('#stoprefresh', 'aria-label'), /Refresh arrival times/);
+  assert.match(await page.locator('#stoprefresh > .sr-only').textContent(), /Refresh arrival times/); // its name, as hidden text
 
   await page.locator('#closeplace').click();
   await page.waitForFunction(() => !window.__tpbus.place);

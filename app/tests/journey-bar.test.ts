@@ -21,14 +21,14 @@ describe('journeyBarMarkup', () => {
   it('shows the bell, the stop, the stops left large, the line, the minutes small and End while tracking; the next stop only spoken', () => {
     const html = journeyBarMarkup(view(), 'en');
     expect(html).toContain(
-      `<span class="jb-top"><span class="jb-bell">${bellIcon(true)}</span><span class="jb-dest">Zhongxiao &lt;Elementary&gt;</span>`,
+      `<span class="jb-top" aria-hidden="true"><span class="jb-bell">${bellIcon(true)}</span><span class="jb-dest">Zhongxiao &lt;Elementary&gt;</span>`,
     );
     expect(html).toContain('<span class="jb-head big">2 stops</span>');
-    expect(html).toContain('<span class="jb-row jb-meta"><span class="jb-eta">~2 min</span></span>');
+    expect(html).toContain('<span class="jb-row jb-meta" aria-hidden="true"><span class="jb-eta">~2 min</span></span>');
     expect(html).not.toContain('jb-next');
     expect(html).not.toContain('jb-plate');
     expect(html).not.toContain('jb-route');
-    expect(html).toContain('aria-label="Zhongxiao Elementary. 2 stops left. About 2 min. Next stop: Huashan."');
+    expect(html).toContain('<span class="sr-only">Zhongxiao Elementary. 2 stops left. About 2 min. Next stop: Huashan.</span>');
     expect(html).toContain('data-journey="end"');
     expect(html).toContain('>End</button>');
     expect(html).not.toContain('data-journey="dismiss"');
@@ -37,10 +37,10 @@ describe('journeyBarMarkup', () => {
 
   it('shows the matched bus plate before the minutes, and keeps the small row empty with neither so the bar keeps its height', () => {
     expect(journeyBarMarkup(view({ vehicle: 'EAL-2092' }), 'en')).toContain(
-      '<span class="jb-row jb-meta"><span class="jb-plate">EAL-2092</span><span class="jb-eta">~2 min</span></span>',
+      '<span class="jb-row jb-meta" aria-hidden="true"><span class="jb-plate">EAL-2092</span><span class="jb-eta">~2 min</span></span>',
     );
     expect(journeyBarMarkup(view({ vehicle: '<b>', eta: undefined }), 'en')).toContain('<span class="jb-plate">&lt;b&gt;</span></span>');
-    expect(journeyBarMarkup(view({ eta: undefined }), 'en')).toContain('<span class="jb-row jb-meta"></span>');
+    expect(journeyBarMarkup(view({ eta: undefined }), 'en')).toContain('<span class="jb-row jb-meta" aria-hidden="true"></span>');
   });
 
   it('offers dismiss instead of End for a final state, with the alert in words under the stop and the ring doubled', () => {
@@ -58,7 +58,7 @@ describe('journeyBarMarkup', () => {
     expect(html).toContain('data-journey="dismiss"');
     expect(html).toContain('aria-label="Dismiss"');
     expect(html).not.toContain('data-journey="end"');
-    expect(html).toContain('<span class="jb-row"><span class="jb-head jb-state jb-alert">Get off next</span></span>');
+    expect(html).toContain('<span class="jb-row" aria-hidden="true"><span class="jb-head jb-state jb-alert">Get off next</span></span>');
     expect(html).toContain('jb-bell');
     expect(html).not.toContain('jb-route'); // the bus on the line carries it
     expect(html).toContain('jl-pulse');
@@ -76,10 +76,10 @@ describe('journeyBarMarkup', () => {
       'en',
     );
     expect(html).toContain(
-      `<span class="jb-top"><span class="jb-bell">${bellIcon(true)}</span><span class="jb-dest">Zhongxiao &lt;Elementary&gt;</span></span>`,
+      `<span class="jb-top" aria-hidden="true"><span class="jb-bell">${bellIcon(true)}</span><span class="jb-dest">Zhongxiao &lt;Elementary&gt;</span></span>`,
     );
     expect(html).toContain(
-      '<span class="jb-row"><span class="jb-route">299</span><span class="jb-head jb-state">Finding your position</span></span>',
+      '<span class="jb-row" aria-hidden="true"><span class="jb-route">299</span><span class="jb-head jb-state">Finding your position</span></span>',
     );
     expect(html).not.toContain('jb-meta');
     expect(html).not.toContain('class="jl"'); // no stop line

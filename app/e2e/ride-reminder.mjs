@@ -121,11 +121,14 @@ try {
   assert.equal(await bar.locator('.jb-bell svg').count(), 1, 'the bell says what the bar is');
   assert.equal(await bar.locator('.jb-next').count(), 0, 'the next stop is marked in the list, not repeated in the bar');
   assert.equal(await bar.locator('.jl-bus text').textContent(), 'Test route', 'the bus carries the route number');
-  assert.match(await bar.locator('.jb-main').getAttribute('aria-label'), /^Original stop\. 2 stops left\. Next stop: Middle\.$/);
+  assert.match(
+    await bar.locator('.jb-main > .sr-only').textContent(),
+    /^Original stop\. Route Test route\. 2 stops left\. Next stop: Middle\.$/,
+  );
   assert.ok(await page.evaluate(() => document.body.classList.contains('jb-top')), 'the bar is at the top by default');
   const topInset = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--jt')));
   assert.ok(topInset > 40, `the top inset makes room for the bar (--jt ${topInset})`);
-  await sheet.locator('.rd-stop[data-occurrence="1"]').getByText('Next stop').waitFor();
+  await sheet.locator('.rd-stop[data-occurrence="1"]').locator('.rr-mark').getByText('Next stop').waitFor(); // the visible tag (the name says it too)
   const config = await sim(() => window.__tpbusRideSim.starts.at(-1));
   assert.equal(config.alertVia, undefined, 'the decided alert path sends no override');
   // GL-specific: the route stops as GL JS draws them (`view.gl` is the raw GL JS map).
