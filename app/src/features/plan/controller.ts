@@ -153,7 +153,7 @@ export class PlanController {
   constructor(private readonly d: PlanControllerDeps) {}
 
   /** The network for the current index, built once per index (about 0.1 s and 3 MB for Taipei and New Taipei). */
-  private network(): TransitNetwork {
+  network(): TransitNetwork {
     const index = this.d.index();
     if (this.net?.index !== index) this.net = { index, net: buildTransitNetwork(index) };
     return this.net.net;

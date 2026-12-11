@@ -1,0 +1,242 @@
+// core/trip (#370, Ryan's v2 active-trip design of 2026-12-11): the stages a started trip moves through from the rider's fixes and the
+// bus feed, the buses a waiting rider can take, and which bus the rider got on.
+import { describe, expect, it } from 'vitest';
+import { buildTransitNetwork } from '../src/core/planner/network';
+import { plan, type BusLeg, type Itinerary } from '../src/core/planner/router';
+import type { LiveArrival } from '../src/core/planner/live';
+import type { Batch, BusFix, VehicleKey } from '../src/core/prediction/types';
+import { BoardingDetector } from '../src/core/trip/boarding';
+import { ARRIVING_S, busRows, tripCandidates } from '../src/core/trip/buses';
+import {
+  currentBus,
+  remainingLegs,
+  startTrip,
+  stopsLeft,
+  tripBoarded,
+  tripFix,
+  tripReplan,
+  TRIP,
+  type TripFix,
+  type TripState,
+} from '../src/core/trip/trip';
+import type { RouteService, RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
+
+const LAT0 = 25,
+  LON0 = 121.5;
+/** Metres east and north of (LAT0, LON0) to lat/lon. */
+const at = (x: number, y = 0) => ({ lat: LAT0 + y / 111_195, lon: LON0 + x / (111_195 * Math.cos((LAT0 * Math.PI) / 180)) });
+const SVC: RouteService = { first: '00:00', last: '23:59', peakHeadway: '0810', offPeakHeadway: '0810', note: null };
+
+function index(stops: Record<string, number>, routes: Record<string, string[]>, service: Record<string, RouteService | null> = {}) {
+  const locations: Record<string, StopLocation> = {};
+  for (const [id, x] of Object.entries(stops)) locations[`tpe:${id}`] = { id: `tpe:${id}`, name: id, address: '', bearing: '', ...at(x) };
+  const sequences: Record<string, RouteVisit[]> = {};
+  const visitsByLocation: Record<string, RouteVisit[]> = {};
+  for (const [id, list] of Object.entries(routes)) {
+    const routeId = `tpe:${id}`;
+    sequences[`${routeId}:0`] = list.map((s, i) => {
+      const v: RouteVisit = { routeId, direction: 0, stopId: `${routeId}:${i}`, seq: i + 1, locationId: `tpe:${s}`, name: s };
+      (visitsByLocation[v.locationId] ??= []).push(v);
+      return v;
+    });
+  }
+  const idx: StaticIndex = {
+    version: 1,
+    builtAt: 0,
+    sourceUpdatedAt: '',
+    locations,
+    routes: Object.fromEntries(
+      Object.keys(routes).map(id => [
+        `tpe:${id}`,
+        {
+          id: `tpe:${id}`,
+          name: id,
+          departure: '',
+          destination: '',
+          operator: '',
+          ...(service[id] === null ? {} : { service: { 0: service[id] ?? SVC } }),
+        },
+      ]),
+    ),
+    sequences,
+    visitsByLocation,
+    stats: { visits: 0, droppedVisits: 0, syntheticLocations: 0 },
+  };
+  return idx;
+}
+
+// One street, west to east. Routes A and B both run S0 → S4 (B skips S2); C turns off before S4.
+const STOPS = { S0: 0, S1: 500, S2: 1000, S3: 1500, S4: 2000, S5: 2500 };
+const NET = buildTransitNetwork(
+  index(STOPS, { A: ['S0', 'S1', 'S2', 'S3', 'S4', 'S5'], B: ['S0', 'S1', 'S3', 'S4'], C: ['S0', 'S1', 'S2'] }, { B: null }),
+);
+const T0 = Date.UTC(2026, 11, 11, 3, 0); // 11:00 Taipei, a Friday: off-peak
+
+const fix = (x: number, t: number, accuracy = 8): TripFix => ({ ...at(x), at: t, accuracy });
+
+function tripTo(destX: number, fromX = -200): TripState {
+  const p = plan(NET, { from: at(fromX), to: at(destX), departAt: T0 });
+  const it = p.itineraries.find(i => i.legs.some(l => l.kind === 'bus'));
+  if (!it) throw new Error('no bus option');
+  return startTrip({ name: 'Place', ...at(destX) }, it, null);
+}
+
+describe('tripCandidates and busRows', () => {
+  const cands = tripCandidates(NET, 'tpe:S0', 'tpe:S4');
+  it('lists every route direction from the stop to the same get-off stop, by occurrence', () => {
+    expect(cands.map(c => [c.routeId, c.boarding, c.alighting])).toEqual(
+      expect.arrayContaining([
+        ['tpe:A', 0, 4],
+        ['tpe:B', 0, 3],
+      ]),
+    );
+    expect(cands.some(c => c.routeId === 'tpe:C')).toBe(false);
+  });
+
+  const row = (routeId: string, etaSeconds: number | null, extra: Partial<LiveArrival> = {}): LiveArrival => ({
+    routeId,
+    stopId: `${routeId}:0`,
+    status: 'eta',
+    etaSeconds,
+    sourceUpdatedAt: T0,
+    ...extra,
+  });
+
+  it('puts live minutes first, then frequency, then unknown', () => {
+    const rows = busRows(NET, cands, [row('tpe:A', 360)], T0);
+    expect(rows.map(r => [r.routeId, r.time])).toEqual([
+      ['tpe:A', { kind: 'live', min: 6 }],
+      ['tpe:B', { kind: 'none' }], // B publishes no frequency
+    ]);
+    const rowsNoLive = busRows(NET, cands, [], T0);
+    expect(rowsNoLive[0]).toMatchObject({ routeId: 'tpe:A', time: { kind: 'every', min: 9 } });
+  });
+
+  it('reads 進站 for a bus about to arrive, counting the row age', () => {
+    const rows = busRows(NET, cands, [row('tpe:A', ARRIVING_S + 30)], T0 + 40_000);
+    expect(rows[0]!.time).toEqual({ kind: 'arriving' });
+  });
+
+  it('never shows a stale live time as live', () => {
+    const rows = busRows(NET, cands, [row('tpe:A', 300, { sourceUpdatedAt: T0 - 10 * 60_000 })], T0);
+    expect(rows[0]!.time.kind).toBe('every');
+  });
+
+  it('leaves out a route the feed says has stopped for the day', () => {
+    const rows = busRows(NET, cands, [row('tpe:A', null, { status: 'last_bus_gone' })], T0);
+    expect(rows.map(r => r.routeId)).toEqual(['tpe:B']);
+  });
+});
+
+describe('trip stages', () => {
+  it('walks to the stop, waits, rides, warns before the get-off stop, walks on and arrives', () => {
+    let s = tripTo(2150);
+    expect(s.stage).toBe('walk');
+    const leg = currentBus(s)!;
+    expect(leg.from.locationId).toBe('tpe:S0');
+    const getOffX = STOPS[leg.to.locationId.slice(4) as keyof typeof STOPS];
+    let t = T0;
+    s = tripFix(s, fix(-100, (t += 60_000)), NET);
+    expect(s.stage).toBe('walk');
+    s = tripFix(s, fix(-10, (t += 60_000)), NET);
+    expect(s.stage).toBe('wait');
+    // Leaves the stop at bus speed: riding, the route not known yet.
+    s = tripFix(s, fix(100, (t += 120_000)), NET);
+    s = tripFix(s, fix(200, (t += 10_000)), NET);
+    expect(s.stage).toBe('ride');
+    expect(s.onBus?.routeId).toBeNull();
+    expect(stopsLeft(s)).toBeNull();
+    // The feed names the bus: route A.
+    s = tripBoarded(s, { routeId: 'tpe:A', direction: 0, boarding: 0, alighting: 4, vehicle: 'tpe:X-1' });
+    expect(s.onBus?.routeId).toBe('tpe:A');
+    expect(stopsLeft(s)).toBe(4);
+    for (const x of [500, 1000]) s = tripFix(s, fix(x, (t += 60_000)), NET);
+    expect(s.stage).toBe('ride');
+    expect(stopsLeft(s)).toBe(2);
+    s = tripFix(s, fix(1500, (t += 60_000)), NET);
+    expect(s.stage).toBe('getOff');
+    expect(getOffX).toBe(2000);
+    s = tripFix(s, fix(2000, (t += 60_000)), NET);
+    s = tripFix(s, fix(2030, (t += 20_000)), NET); // walking pace
+    expect(s.stage).toBe('finalWalk');
+    s = tripFix(s, fix(2140, t + 60_000), NET);
+    expect(s.stage).toBe('arrived');
+    expect(remainingLegs(s)).toEqual([]);
+  });
+
+  it('does not take a bus from a traffic stop or a slow drift away from the stop', () => {
+    let s = tripFix(tripTo(2150, -5), fix(-5, T0), NET);
+    expect(s.stage).toBe('wait');
+    // A bus-speed jump that stays near the stop (a GPS jitter or pulling forward at the light).
+    s = tripFix(s, fix(60, T0 + 10_000), NET);
+    expect(s.stage).toBe('wait');
+    // Walking away, 1.5 m/s, past the stop's reach.
+    for (let i = 1; i <= 20; i++) s = tripFix(s, fix(60 + i * 15, T0 + 10_000 + i * 10_000), NET);
+    expect(s.stage).toBe('wait');
+  });
+
+  it('ignores inaccurate and out-of-order fixes', () => {
+    let s = tripTo(2150);
+    s = tripFix(s, fix(0, T0 + 60_000, TRIP.maxAccuracyM + 1), NET);
+    expect(s.stage).toBe('walk');
+    s = tripFix(s, fix(-50, T0 + 60_000), NET);
+    const before = s;
+    expect(tripFix(s, fix(0, T0 + 30_000), NET)).toBe(before);
+  });
+
+  it('switches the leg to the route the rider actually took, keeping the get-off stop', () => {
+    let s = tripFix(tripTo(2150, -5), fix(-5, T0), NET);
+    s = tripBoarded(s, { routeId: 'tpe:B', direction: 0, boarding: 0, alighting: 3, vehicle: null });
+    const leg = currentBus(s) as BusLeg;
+    expect([leg.routeId, leg.alighting, leg.to.locationId]).toEqual(['tpe:B', 3, 'tpe:S4']);
+    expect(s.stage).toBe('ride');
+    expect(stopsLeft(s)).toBe(3);
+  });
+
+  it('re-plans silently only before boarding', () => {
+    const s = tripFix(tripTo(2150, -5), fix(-5, T0), NET);
+    const other: Itinerary = { ...s.itinerary, arriveAt: s.itinerary.arriveAt - 10 * 60_000 };
+    expect(tripReplan(s, other).itinerary).toBe(other);
+    const riding = tripBoarded(s, { routeId: 'tpe:A', direction: 0, boarding: 0, alighting: 4, vehicle: null });
+    expect(tripReplan(riding, other)).toBe(riding);
+  });
+});
+
+describe('BoardingDetector', () => {
+  const cands = tripCandidates(NET, 'tpe:S0', 'tpe:S4');
+  const report = (vehicle: VehicleKey, routeId: string, x: number, t: number): BusFix => ({
+    vehicle,
+    source: 'tpe',
+    routeId,
+    pathId: null,
+    dir: 0,
+    ...at(x),
+    speedMps: 8,
+    azDeg: 90,
+    t,
+    status: 'normal',
+  });
+  const poll = (fixes: BusFix[], receivedAt: number): Batch => ({ source: 'tpe', publishedAt: receivedAt, receivedAt, fixes, dropped: {} });
+
+  it('names the route whose bus moves with the rider, not another candidate', () => {
+    const d = new BoardingDetector(cands);
+    for (let s = 0; s <= 60; s++) d.rider({ ...at(s * 8), at: T0 + s * 1000, accuracy: 8 });
+    expect(d.wantsFeeds(T0 + 60_000)).toEqual(['tpe']);
+    let m = null;
+    for (const s of [0, 20, 40])
+      m = d.batch(
+        poll([report('tpe:B-1', 'tpe:B', s * 8, T0 + s * 1000), report('tpe:A-1', 'tpe:A', 1500, T0 + s * 1000)], T0 + (s + 15) * 1000),
+      );
+    expect(m?.candidate.routeId).toBe('tpe:B');
+    expect(m?.vehicle).toBe('tpe:B-1');
+    expect(d.wantsFeeds(T0 + 70_000)).toEqual([]);
+  });
+
+  it('names nothing while the rider stands at the stop', () => {
+    const d = new BoardingDetector(cands);
+    for (let s = 0; s <= 60; s++) d.rider({ ...at(0), at: T0 + s * 1000, accuracy: 8 });
+    expect(d.wantsFeeds(T0 + 60_000)).toEqual([]);
+    for (const s of [0, 20, 40]) d.batch(poll([report('tpe:A-1', 'tpe:A', 0, T0 + s * 1000)], T0 + (s + 15) * 1000));
+    expect(d.match).toBeNull();
+  });
+});
