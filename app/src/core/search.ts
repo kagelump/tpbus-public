@@ -33,6 +33,9 @@ export interface SearchIndex {
     kEn: string;
     /** Other names the route is found by: a trunk's former number in both languages (core/former-routes). */
     alt: string[];
+    /** Keys read as abbreviations (abbreviationScore): the Chinese name, and for a route named by its two ends (林口-臺北車站) the
+     *  ends swapped too, since riders name either end first. */
+    short: string[];
     sub: string;
     subEn: string;
     parts: LabelParts[];
@@ -48,6 +51,33 @@ export interface SearchOptions {
 /** Human-readable but stable part of a namespaced id, for telling same-name routes apart. */
 const idCode = (id: string) => id.replace(/^[a-z]+:R/, '');
 const english = (s: string | undefined | null) => (s ?? '').trim();
+
+/** A label named by its ends: two or more parts joined by a dash outside brackets, each with a Chinese character (林口-臺北車站,
+ *  汐止-台北101, 湯泉-十四張-大坪林). Not a departure-time variant (F151-0605), whose second part is a time, and not a dash inside a
+ *  bracketed note (小9(台灣好行-北投竹子湖)). */
+const HAN = /\p{Script=Han}/u;
+function ends(name: string): string[] {
+  const parts: string[] = [];
+  let depth = 0,
+    cur = '';
+  for (const c of name.normalize('NFKC')) {
+    if (c === '(') depth++;
+    else if (c === ')') depth = Math.max(0, depth - 1);
+    if (depth === 0 && (c === '-' || c === '–' || c === '—')) {
+      parts.push(cur);
+      cur = '';
+    } else cur += c;
+  }
+  parts.push(cur);
+  return parts;
+}
+function shortKeys(name: string): string[] {
+  const k = norm(name);
+  const e = ends(name);
+  if (e.length < 2 || !e.every(p => HAN.test(p))) return [k];
+  const swapped = norm([...e].reverse().join(''));
+  return swapped === k ? [k] : [k, swapped];
+}
 
 export function buildSearchIndex(index: StaticIndex, places: readonly Place[]): SearchIndex {
   // One route result per exact source id. Same-name routes from different operators/branches are never folded together.
@@ -101,6 +131,7 @@ export function buildSearchIndex(index: StaticIndex, places: readonly Place[]): 
         k: norm(r.name),
         kEn: norm(nameEn),
         alt: former ? [...new Set([norm(former.zh), norm(former.en)])] : [],
+        short: shortKeys(r.name),
         sub: parts.join(' · '),
         subEn: partsEn.join(' · '),
         parts: labels.map(labelParts),
@@ -127,6 +158,54 @@ const TIME_SUFFIX = /^\s*[-–]\s*\d/u;
 const numberInsideTime = (parts: LabelParts[], q: string) =>
   parts.every(p => TIME_SUFFIX.test(p.suffix) && !norm(p.head + p.stem).includes(q));
 
+/** A query read as an abbreviation of a route name, the way riders shorten the long family names: 內科17 for 內科通勤專車17, 市民8
+ *  for 市民小巴8, 懷恩31 for 懷恩專車S31, 南軟中和 for 南軟通勤專車中和線, 汐止101 for 汐止-台北101, 台北車站林口 for
+ *  林口-臺北車站(承德). Both are normalised keys. The query's characters appear in the key in order, starting with its first
+ *  character; a run of digits in the query matches a whole number in the key (內科1 is not 內科通勤專車17, 內科17 is not
+ *  內科通勤專車170). Returns how many key characters were skipped up to the last match, or -1 for no match. */
+export function abbreviationGap(k: string, q: string): number {
+  if (!q || k[0] !== q[0]) return -1;
+  const isDigit = (c: string | undefined) => c !== undefined && c >= '0' && c <= '9';
+  let i = 0,
+    j = 0;
+  while (j < q.length) {
+    if (isDigit(q[j])) {
+      let e = j;
+      while (isDigit(q[e])) e++;
+      const num = q.slice(j, e);
+      // The next whole number in the key equal to the query's.
+      let at = -1;
+      for (let s = k.indexOf(num, i); s >= 0; s = k.indexOf(num, s + 1))
+        if (!isDigit(k[s - 1]) && !isDigit(k[s + num.length])) {
+          at = s;
+          break;
+        }
+      if (at < 0) return -1;
+      i = at + num.length;
+      j = e;
+    } else {
+      const at = k.indexOf(q[j]!, i);
+      if (at < 0) return -1;
+      i = at + 1;
+      j++;
+    }
+  }
+  return i - q.length;
+}
+/** Abbreviations rank below a name that starts with the query (60+) and just above one that only contains it (50), fewer skipped
+ *  characters first. Three query characters at least and four skipped at most: looser matches too much by accident (建國路 is
+ *  not 中原中平路口-建國中學). The longest family name, 內科通勤專車, still abbreviates to 內科17. */
+const ABBREVIATION_MIN = 3,
+  ABBREVIATION_MAX_GAP = 4;
+const abbreviationScore = (keys: readonly string[], q: string) => {
+  let best = 0;
+  for (const k of keys) {
+    const gap = abbreviationGap(k, q);
+    if (gap >= 0 && gap <= ABBREVIATION_MAX_GAP) best = Math.max(best, 58 - gap);
+  }
+  return best;
+};
+
 export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = DEFAULT_LANG, opts: SearchOptions = {}): SearchHit[] {
   const q = norm(query);
   if (!q) return [];
@@ -138,6 +217,7 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
     let s = Math.max(bestScore(r.k, r.kEn, q), ...r.alt.map(k => score(k, q)));
     if (s === 50 && bareNumber && numberInsideTime(r.parts, q)) s = 0;
     for (const p of r.parts) s = Math.max(s, numberScore(p, qp, qHead));
+    if (s < 51 && !bareNumber && count(q) >= ABBREVIATION_MIN) s = Math.max(s, abbreviationScore(r.short, q));
     if (s)
       hits.push({
         kind: 'route',
