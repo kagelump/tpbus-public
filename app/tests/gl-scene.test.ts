@@ -61,7 +61,14 @@ describe('wire-context: the transit context as GlScene channels', () => {
     expect([...r.branches]).toEqual(['b']);
     expect(r.routeOrder).toEqual(['a', 'b']);
     expect(r.approximate).toBe(true);
+    expect([...r.sharedEnds]).toEqual([]);
     expect(wireRoute([], [])).toBeNull();
+  });
+
+  it("a circular route's shared end is the marker the wire flags `isLoop` (drawn square)", () => {
+    const end = routeStop('l1', 0, 4);
+    const stops = [{ ...end, routeOccurrence: { ...end.routeOccurrence!, isLoop: true } }, routeStop('l2', 0, 1), routeStop('l3', 0, 2)];
+    expect([...wireRoute([line('a')], stops)!.sharedEnds]).toEqual(['0:4:l1']);
   });
 
   it('dot contexts: the open place with a side selected, else the sheet’s highlights (the card in view glows)', () => {

@@ -1,8 +1,10 @@
 // shell/back-chain and shell/back-handlers (step 6.3): every Back press in every state the old blocks handled. `old` below is
 // main.ts's global Escape block, the search box's Escape callback, `consumeSystemBack` and `hasSystemBackTarget` as they were before
-// the chain, transcribed step by step over the same recorded state. The chain, its handler table and its bindings (the page's Escape,
-// popstate and Android's `tpbus:android-back`) must do exactly what they did: the same calls in the same order, the same
-// preventDefault, the same cancelled Android event and the same spare history entry, in every combination of the overlays and screens.
+// the chain, transcribed step by step over the same recorded state, with the two order fixes of #639 applied: an open dialog is closed
+// before anything else (it was below the keypad, the report sheet and ride search), and the browser's Back is Android's (it ran goBack
+// at the root, a swallowed press, where it now passes the press on). The chain, its handler table and its bindings (the page's Escape,
+// popstate and Android's `tpbus:android-back`) must do exactly that: the same calls in the same order, the same preventDefault, the same
+// cancelled Android event and the same spare history entry, in every combination of the overlays and screens.
 // The browser flows are route-keypad, back-vs-close, back-restore, stop-route-back and keyboard-journey.
 import { describe, expect, it } from 'vitest';
 import { bindEscape, createBackChain, installSystemBack, type BackChain, type BackWindow } from '../src/shell/back-chain';
@@ -166,12 +168,13 @@ const old = {
       keypad: s.keypad,
     });
   },
+  /** #639: the open dialog first (the report sheet is one), then the old order. */
   consumeSystemBack(s: State, w: ReturnType<typeof world>) {
     const openDialog = w.deps.openDialog();
-    if (!openDialog && w.keypadBack()) return;
-    if (s.report) w.deps.reportSheet()!.close();
-    else if (s.rideSearch) w.deps.closeRideSearch();
-    else if (openDialog) openDialog.close();
+    if (s.report) return w.deps.reportSheet()!.close();
+    if (openDialog) return openDialog.close();
+    if (w.keypadBack()) return;
+    if (s.rideSearch) w.deps.closeRideSearch();
     else if (s.menu) w.deps.setMenu(false, true);
     else if (s.engaged) w.deps.exitSearch();
     else if (s.homeRaised) w.deps.home.settle(1);
@@ -185,6 +188,7 @@ function fakeWindow(state: unknown = null) {
   const history = {
     state,
     pushes: 0,
+    backs: 0,
     replaced: [] as string[],
     refuse: false,
     pushState(st: unknown) {
@@ -196,6 +200,9 @@ function fakeWindow(state: unknown = null) {
       this.state = st;
       this.replaced.push(url);
     },
+    back() {
+      this.backs++;
+    },
   };
   const win = {
     history,
@@ -203,6 +210,8 @@ function fakeWindow(state: unknown = null) {
     addEventListener: (type: string, fn: (e: never) => void) => listeners.set(type, [...(listeners.get(type) ?? []), fn]),
   };
   const fire = (type: string, extra: object = {}) => {
+    if (type === 'popstate' && !('forward' in extra)) history.state = null; // a Back has left the spare entry for the one under it
+    if (type === 'popstate' && 'forward' in extra) history.state = { tpbusBack: true };
     let prevented = false;
     const e = { ...extra, preventDefault: () => (prevented = true) };
     for (const fn of listeners.get(type) ?? []) fn(e as never);
@@ -212,13 +221,13 @@ function fakeWindow(state: unknown = null) {
 }
 
 /** The chain as bootstrap.ts builds it, over state `s`: the handler table, the page's Escape and system Back. */
-function app(s: State, historyState: unknown = { tpbusBack: true }) {
+function app(s: State, historyState: unknown = { tpbusBack: true }, nativeOwnsBack?: (owns: boolean) => void) {
   const w = world(s);
   const chain = createBackChain();
   installBackHandlers(chain, w.deps);
   const page = fakeWindow(historyState);
   bindEscape(page.win as unknown as Document, chain, e => e.isComposing === true);
-  const system = installSystemBack(page.win, chain);
+  const system = installSystemBack(page.win, chain, nativeOwnsBack);
   return { w, chain, page, system };
 }
 
@@ -282,17 +291,20 @@ describe('the Back chain matches the old Escape and system-Back blocks in every 
       expect([now.w.calls, cancelled], label(s)).toEqual([was.calls, owned]);
     }
   });
-  it("the browser's Back (popstate): the same calls, the hash dropped, the entry re-armed only while Back has a target", () => {
+  it("the browser's Back (popstate): Android's calls, the hash dropped, re-armed while Back has a target, else passed on", () => {
     for (const s of allStates()) {
       const was = world(s);
-      old.consumeSystemBack(s, was);
+      const owned = old.hasSystemBackTarget(s);
+      if (owned) old.consumeSystemBack(s, was);
       const now = app(s);
       const pushes = now.page.history.pushes;
       now.page.fire('popstate');
       expect(now.w.calls, label(s)).toEqual(was.calls);
       expect(now.page.history.replaced, label(s)).toEqual(['/?a=1']);
       // The re-arm reads the state after the press; the recorded state does not change, so it is the old target check.
-      expect([now.page.history.pushes - pushes, now.system.armed], label(s)).toEqual(old.hasSystemBackTarget(s) ? [1, true] : [0, false]);
+      expect([now.page.history.pushes - pushes, now.system.armed, now.page.history.backs], label(s)).toEqual(
+        owned ? [1, true, 0] : [0, false, 1],
+      );
     }
   });
   it('syncBrowserBackArmed (a transition) re-arms a spent entry only while Back has a target', () => {
@@ -368,10 +380,17 @@ const ROWS: [string, Partial<State>, Press, string[], { prevented?: boolean; can
     { cancelled: true },
   ],
   [
-    'Android: ride search closes before a dialog',
+    'Android: a dialog over ride search closes first (#639)',
     { dialog: true, rideSearch: true, mounted: 'route' },
     'android',
-    ['closeRideSearch'],
+    ['dialog.close'],
+    { cancelled: true },
+  ],
+  [
+    'Android: a dialog over 幹線/更多 closes first',
+    { dialog: true, panel: true, keypad: true },
+    'android',
+    ['dialog.close'],
     { cancelled: true },
   ],
   ['Android: a dialog', { dialog: true, menu: true }, 'android', ['dialog.close'], { cancelled: true }],
@@ -389,8 +408,14 @@ const ROWS: [string, Partial<State>, Press, string[], { prevented?: boolean; can
     { cancelled: false },
   ],
   // the browser's Back
-  ['browser: the root still runs goBack', {}, 'browser', ['goBack']],
+  ['browser: the root passes the press on (#639)', {}, 'browser', []],
   ['browser: a raised home sheet goes to peek', { homeRaised: true }, 'browser', ['home.settle(1)']],
+  [
+    'browser: a dialog over ride search closes first (#639)',
+    { dialog: true, rideSearch: true, mounted: 'route' },
+    'browser',
+    ['dialog.close'],
+  ],
 ];
 
 describe('the Back table', () => {
@@ -460,5 +485,101 @@ describe('the bindings', () => {
     refusing.history.refuse = true;
     const system = installSystemBack(refusing.win, createBackChain());
     expect(system.armed).toBe(false);
+  });
+});
+
+describe('#639: one order for every Back', () => {
+  it('a dialog over ride search: every source reaches the dialog first, and the next system Back closes ride search', () => {
+    const s = { ...ROOT, dialog: true, rideSearch: true, mounted: 'route' as Screen };
+    const escape = app(s);
+    expect(escape.page.fire('keydown', { key: 'Escape' })).toBe(false); // left to the dialog, which closes on its own Escape
+    expect(escape.w.calls).toEqual([]);
+    for (const press of ['android', 'browser'] as const) {
+      const now = app({ ...s });
+      if (press === 'android') now.page.fire('tpbus:android-back');
+      else now.page.fire('popstate');
+      expect(now.w.calls, press).toEqual(['dialog.close']);
+    }
+    const after = app({ ...s, dialog: false });
+    after.page.fire('tpbus:android-back');
+    expect(after.w.calls).toEqual(['closeRideSearch']);
+  });
+  it('browser Back after ✕ leaves in one press: the entry armed for the stop owns nothing once the stop is closed', () => {
+    const s: State = { ...ROOT, mounted: 'stop', stack: 0 };
+    const now = app(s, null);
+    expect(now.system.armed).toBe(true);
+    Object.assign(s, { mounted: 'map' }); // ✕: no Back press, so the entry stays armed
+    now.system.sync(); // a transition never disarms
+    expect(now.system.armed).toBe(true);
+    now.page.fire('popstate');
+    expect(now.w.calls).toEqual([]); // no no-op goBack
+    expect([now.page.history.backs, now.system.armed]).toEqual([1, false]); // passed on to the browser: the page is left
+  });
+  it('Forward onto a spare entry whose marker the app replaced is no Back either', () => {
+    const s: State = { ...ROOT, mounted: 'stop' };
+    const now = app(s, null);
+    now.w.deps.goBack = () => (now.w.calls.push('goBack'), Object.assign(s, { mounted: 'map' }));
+    now.page.fire('popstate'); // Back: spent, the stop goes, and at the root the entry is not re-armed
+    expect([now.w.calls, now.system.armed]).toEqual([['goBack'], false]);
+    now.page.fire('popstate'); // Forward onto the old spare entry, its state replaced with null by the stop screen
+    expect(now.w.calls).toEqual(['goBack']);
+    expect([now.system.armed, now.page.history.backs]).toEqual([true, 0]);
+  });
+  it('Forward onto the spare entry is no Back: nothing runs and the entry counts as armed again', () => {
+    const now = app({ ...ROOT, mounted: 'stop' }, null);
+    now.page.fire('popstate');
+    expect(now.w.calls).toEqual(['goBack']);
+    const pushes = now.page.history.pushes;
+    now.page.fire('popstate', { forward: true });
+    expect(now.w.calls).toEqual(['goBack']);
+    expect([now.system.armed, now.page.history.pushes, now.page.history.backs]).toEqual([true, pushes, 0]);
+  });
+});
+
+describe("the native shell's Back (#639)", () => {
+  it('is told on install, on a transition and after each Android Back, only when the answer changes', () => {
+    const told: boolean[] = [];
+    const s: State = { ...ROOT };
+    const now = app(s, null, owns => told.push(owns));
+    expect(told).toEqual([false]); // the root: Android's predictive Back may preview going home
+    now.system.sync();
+    expect(told).toEqual([false]);
+    Object.assign(s, { mounted: 'stop' });
+    now.system.sync();
+    expect(told).toEqual([false, true]);
+    // The Back takes the stop; the recorded state is the page's, so model goBack's effect before the listener asks again.
+    now.w.deps.goBack = () => Object.assign(s, { mounted: 'map' });
+    expect(now.page.fire('tpbus:android-back')).toBe(true);
+    expect(told).toEqual([false, true, false]);
+  });
+  it('is told after an input that closed something some other way (a tap on ✕, a dialog closing), once per burst', async () => {
+    const told: boolean[] = [];
+    const s: State = { ...ROOT, dialog: true };
+    const now = app(s, null, owns => told.push(owns));
+    expect(told).toEqual([true]);
+    s.dialog = false;
+    now.page.fire('close');
+    now.page.fire('click');
+    now.page.fire('pointerup');
+    expect(told).toEqual([true]); // not yet: after the input's own handlers have run
+    await new Promise(r => setTimeout(r, 0));
+    expect(told).toEqual([true, false]);
+  });
+  it('is asked again after a failed call', async () => {
+    const told: boolean[] = [];
+    const s: State = { ...ROOT };
+    let fail = true;
+    const now = app(s, null, owns => (told.push(owns), fail ? Promise.reject(new Error('no')) : Promise.resolve()));
+    await Promise.resolve();
+    await Promise.resolve();
+    fail = false;
+    now.system.sync();
+    expect(told).toEqual([false, false]);
+    now.system.sync();
+    expect(told).toEqual([false, false]);
+  });
+  it('is never told without a native shell', () => {
+    const now = app({ ...ROOT });
+    expect(() => now.page.fire('click')).not.toThrow();
   });
 });

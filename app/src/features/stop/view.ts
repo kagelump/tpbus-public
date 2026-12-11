@@ -303,6 +303,7 @@ export class StopSheetView {
       lang: d.uiLang(),
       departures: d.stopSession.arrivals.departures,
       city: cityOfLocations(d.catIndex(), [selLoc]),
+      index: d.catIndex(),
     });
     // 'unchanged' is reported on the single freshness line below, so it never also takes a banner row.
     const notices = view.notices.filter(n => n.kind !== 'unchanged');

@@ -309,7 +309,7 @@ export function parseStatic(
   };
 }
 
-/** Every `routeId|stopId` the index knows, for counting ETA rows that match nothing. About 62k keys, so built once per index, not per poll. */
+/** Every `routeId|stopId` the index knows (both cities), for counting ETA rows that match nothing. About 62k keys, so built once per index, not per poll. */
 const visitKeyCache = new WeakMap<StaticIndex, Set<string>>();
 function visitKeysOf(idx: StaticIndex): Set<string> {
   let s = visitKeyCache.get(idx);
@@ -423,6 +423,7 @@ export function parseArrivals(
   const allVisitKeys = visitKeysOf(idx);
   let unmatched = 0;
   for (const k of byKey.keys()) if (!allVisitKeys.has(k)) unmatched++;
+  for (const k of ntpc?.estimates.keys() ?? []) if (!allVisitKeys.has(k)) unmatched++;
   const clock = arrivals.length && arrivals.every(a => a.routeId.startsWith('ntpc:')) ? (ntpc?.sourceUpdatedAt ?? null) : sourceUpdatedAt;
   return {
     provider,

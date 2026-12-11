@@ -30,7 +30,7 @@ Measured 2026-11-30 against `main` at `aac5059b`, from one vantage point (a home
 
 | What | URL | Called from | Cadence | Timeout / backoff |
 | --- | --- | --- | --- | --- |
-| Taipei ETA | `tcgbusfs.blob.core.windows.net/blobbus/GetEstimateTime.gz` | `data/providers.ts` via `EtaGate` | `data/poller.ts nextDelay`: ~65 s after the source clock, ≥ 20 s, 15–20 s if no clock moved, 2 s while a feed is pending; paused when hidden | 20 s (`data/gunzip.ts`); gate reuse 12 s, coalescing, shared backoff 10 s × 2ⁿ ≤ 5 min |
+| Taipei ETA | `tcgbusfs.blob.core.windows.net/blobbus/GetEstimateTime.gz` | `data/providers.ts` via `EtaGate` | `data/poller.ts nextDelay`: every 30 s (`POLL_PERIOD_MS`), never before a slower feed's next expected clock + 5 s (`FeedCadence`); 15–20 s if no clock moved, once a minute once the clock is over 2 minutes old (stalled); 2 s while a feed is pending; paused when hidden | 20 s (`data/gunzip.ts`); gate reuse 12 s, coalescing, shared backoff 10 s × 2ⁿ ≤ 5 min |
 | New Taipei ETA | `…/ntpcbus/GetEstimateTime.gz` | same, only for stops/routes New Taipei serves | same | same |
 | Bus GPS (each city) | `…/{blobbus,ntpcbus}/GetBusData.gz` | `data/busfeeds/poller.ts` (`main.ts startBusPoller`) | every 15 s per serving city while buses are shown; stops when hidden | 20 s; backoff 15 s × 2ⁿ ≤ 120 s |
 | Bus stop events (A2, route's city) | `…/{blobbus,ntpcbus}/GetBusEvent.gz` | `data/busfeeds/events.ts` (`StopEventFeed`, `features/follow` `FollowController.highlight`) | route view with a selected stop only, the route's city only, every 15 s (`A2_POLL_MS`) while a bus is within 3 stops or 1.5 km of the stop (held 60 s after); not while riding; stops when hidden | same as GPS |
@@ -156,6 +156,11 @@ module requests are excluded (in the native app they are local files).
 Inputs: feed_health (14 d), probe (10 min) and the session above. Source clock 5 s, lag 2.2 s → ETA poll every **62.8 s** (57.4/h); no
 304s (the blob is always newer than the last poll).
 
+**Since the poll-target change** the ETA poller targets 30 s instead of ~65 s after the clock: on the default inputs the model gives an ETA poll every
+**32.5 s** (111/h; Taipei-only stop 111 requests / 17.2 MB per hour, two-city stop 222 / 37.4 MB), per DAU per day 73 requests / 8.8 MB,
+and at 50k DAU ~211 GB/day Taipei and ~78 GB/day New Taipei blob egress, ~94 peak blob requests/s. Worker requests are unchanged (both ETA
+feeds are read from the blob directly). The tables below are the M7 run before that change.
+
 | Foreground hour | requests/h | MB/h | radio wakes/h |
 | --- | ---: | ---: | ---: |
 | Stop or route, Taipei only (ETA) | 57 | 8.9 | 57 |
@@ -202,7 +207,7 @@ From [`app/scripts/load-assumptions.json`](../app/scripts/load-assumptions.json)
 | Share of bus-on time polling stop events (`a2Share`) | 15 % | route view with a bus within 3 stops / 1.5 km of the selected stop: ~35 % of route-view time (10 min headway, 3–4 min approach), route view ~40 % of bus-on time |
 | HTTP overhead per response | 600 B (304: 400 B) | headers; uplink ignored |
 
-The client constants in the same file (`MIN_DELAY_MS`, `SOURCE_PERIOD_MS`, `UNCHANGED_RETRY_MS`, `REUSE_MS`, bus 15 s, `A2_POLL_MS`,
+The client constants in the same file (`MIN_DELAY_MS`, `POLL_PERIOD_MS`, `PUBLISH_MARGIN_MS`, `MAX_SOURCE_PERIOD_MS`, `UNCHANGED_RETRY_MS`, `STALLED_RETRY_MS`, `REUSE_MS`, bus 15 s, `A2_POLL_MS`,
 `TTL_MS`, `CHECK_EVERY_MS`) are asserted equal to the app's exports by `app/tests/load-model.test.ts`, so a cadence change fails the test until the
 model is updated.
 

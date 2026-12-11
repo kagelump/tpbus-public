@@ -188,6 +188,73 @@ try {
       { ms, position, speed },
     );
 
+  // kagelump/tpbus#637 item 15: a pinch or wheel that cuts a fit short keeps exactly the zoom it made, measured from where the fit
+  // stopped: the gesture's start camera is the camera before its first frame (MapLibre moves the map, then fires the gesture's first
+  // event), so the rider's sticky zoom does not drift by that first step. GL JS only (`view.gl`): the gesture's own end, and the zoom
+  // where the pinch stopped the fit.
+  if (await page.evaluate(() => !!window.__tpbus.view.gl)) {
+    await replay(start);
+    await settled();
+    const { cutBefore, legEnd } = await page.evaluate(() => ({
+      cutBefore: window.__tpbus.ride().smart.lastCut,
+      legEnd: window.__tpbus.ride().smart.leg.end,
+    }));
+    await replay(legEnd + 5); // just past the leg's end: a new leg is fitted with an ease, the bus still in the band
+    await wait(cut => {
+      const r = window.__tpbus.ride();
+      return r.smart.lastCut !== cut && r.fitting && window.__tpbus.view.moving();
+    }, cutBefore);
+    const box = await page.locator('#map').boundingBox();
+    const offsetBefore = await page.evaluate(() => {
+      const t = window.__tpbus,
+        m = t.view.gl;
+      window.__pinchAt = null;
+      window.__gestureEnd = null;
+      // The camera at the pinch's first move, before MapLibre reads it (and stops the fit)
+      addEventListener('touchmove', () => (window.__pinchAt ??= m.getZoom()), { capture: true });
+      // The gesture's own end (its moveend carries the input event)
+      const end = e => {
+        if (!e.originalEvent) return;
+        window.__gestureEnd = m.getZoom();
+        m.off('moveend', end);
+      };
+      m.on('moveend', end);
+      return t.diagnostics.follow().zoomOffset;
+    });
+    // A two-finger pinch in, about the map's centre
+    const cdp = await context.newCDPSession(page);
+    const cx = box.x + box.width / 2,
+      cy = box.y + box.height / 3;
+    const fingers = gap => [
+      { x: cx - gap, y: cy, id: 1 },
+      { x: cx + gap, y: cy, id: 2 },
+    ];
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: fingers(80) });
+    for (let gap = 76; gap >= 56; gap -= 4) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: fingers(gap) });
+      await page.waitForTimeout(30);
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    // the follow view keeps the pinch's zoom once it has judged the gesture
+    await wait(before => window.__gestureEnd !== null && window.__tpbus.diagnostics.follow().zoomOffset !== before, offsetBefore);
+    const sticky = await page.evaluate(
+      offsetBefore => ({
+        offset: window.__tpbus.diagnostics.follow().zoomOffset - offsetBefore,
+        gesture: window.__gestureEnd - window.__pinchAt,
+      }),
+      offsetBefore,
+    );
+    console.log(`sticky zoom after a pinch mid-fit: ${JSON.stringify(sticky)}`);
+    assert.ok(sticky.gesture < -0.05, `the pinch should zoom out (${JSON.stringify(sticky)})`);
+    assert.ok(
+      Math.abs(sticky.offset - sticky.gesture) < 0.002,
+      `the sticky zoom should keep the gesture's zoom (${JSON.stringify(sticky)})`,
+    );
+    // a fresh ride for the checks below, at its own zoom
+    await page.evaluate(() => window.__tpbus.stopRide(false));
+    await startRide();
+  }
+
   const metrics = {};
   for (const mode of ['smart', 'low']) {
     if (mode === 'low') {
@@ -292,6 +359,19 @@ try {
   assert.equal(rideKeys.active, 'q');
   assert.ok(rideKeys.resultsBottom <= rideKeys.keysTop + 1, JSON.stringify(rideKeys));
   await page.screenshot({ path: 'e2e/out/smart-follow-ride-search-keypad.png' });
+  // #639: a dialog over search while riding is the topmost layer: Android's Back and the browser's close it, and ride search stays up.
+  const rideSearchUp = () => page.evaluate(() => document.body.classList.contains('ride-search'));
+  for (const press of ['android', 'browser']) {
+    await page.evaluate(() => document.getElementById('about').showModal());
+    if (press === 'android') {
+      const taken = await page.evaluate(() => !dispatchEvent(new Event('tpbus:android-back', { cancelable: true })));
+      assert.ok(taken, 'the page took Android Back over the dialog');
+    } else {
+      await page.evaluate(() => history.back());
+    }
+    await wait(() => !document.querySelector('dialog[open]'));
+    assert.ok(await rideSearchUp(), `${press} Back closed ride search before the dialog over it`);
+  }
   await replay(boundary + 35, 0, { offRoute: true });
   await page.keyboard.press('Escape');
   await wait(() => !window.__tpbus.view.fleetObscured() && window.__tpbus.ride().offRoute);

@@ -1,10 +1,13 @@
 {
   "_doc": "Launch-load model inputs for scripts/load-model.mjs (#18). Explained in docs/launch-load-reliability.md. 'client' mirrors the app's constants and tests/load-model.test.ts fails if they drift; everything else is an assumption to revisit with real usage data.",
   "client": {
-    "_doc": "data/poller.ts MIN_DELAY_MS, SOURCE_PERIOD_MS, UNCHANGED_RETRY_MS; data/eta-gate.ts REUSE_MS; data/busfeeds/poller.ts DEFAULT_PERIOD_MS (main.ts passes 15 s); core/stop-events.ts A2_POLL_MS; data/cache.ts TTL_MS; ota.ts CHECK_EVERY_MS.",
+    "_doc": "data/poller.ts MIN_DELAY_MS, POLL_PERIOD_MS, PUBLISH_MARGIN_MS, MAX_SOURCE_PERIOD_MS, UNCHANGED_RETRY_MS, STALLED_RETRY_MS; data/eta-gate.ts REUSE_MS; data/busfeeds/poller.ts DEFAULT_PERIOD_MS (main.ts passes 15 s); core/stop-events.ts A2_POLL_MS; data/cache.ts TTL_MS; ota.ts CHECK_EVERY_MS.",
     "MIN_DELAY_MS": 20000,
-    "SOURCE_PERIOD_MS": 65000,
+    "POLL_PERIOD_MS": 30000,
+    "PUBLISH_MARGIN_MS": 5000,
+    "MAX_SOURCE_PERIOD_MS": 120000,
     "UNCHANGED_RETRY_MS": 15000,
+    "STALLED_RETRY_MS": 60000,
     "REUSE_MS": 12000,
     "BUS_POLL_MS": 15000,
     "A2_POLL_MS": 15000,

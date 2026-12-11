@@ -48,6 +48,7 @@ import { allowsProductionTelemetry } from '../measurement/rollout-policy';
 import { readTelemetryChoice, TELEMETRY_DISCLOSURE_REVISION } from '../measurement/choices';
 import { createSharingChoice } from '../measurement/sharing';
 import { createNativeDiagnostics } from '../adapters/native-diagnostics';
+import { nativeOwnsBack } from '../adapters/system-back';
 import { renderSharingChoice } from '../ui/sharing-choice';
 import {
   assertReportChannel,
@@ -331,14 +332,14 @@ export function bootstrap(env: AppEnv): void {
     mapChoice = pageMapKind(),
     mapKind = mapChoice.kind,
     /**
-     * `adapter`: the renderer host (renderer-host/renderer-map-host.ts) on every backend (the name is the old MapAdapter's; step 3.7
-     * deleted MapAdapter and the cast); what only a native renderer does is guarded with `mapKind`. `glBackend`: the GL JS backend's own
+     * `mapHost`: the renderer host (renderer-host/renderer-map-host.ts) on every backend; what only a native renderer does is guarded
+     * with `mapKind`. `glBackend`: the GL JS backend's own
      * objects on gl (null on native), for the dev diagnostics and the perf build only.
      */
-    { host: adapter, gl: glBackend } = buildMap(mapKind, { offline: FIXTURE_MAP_OFFLINE }),
+    { host: mapHost, gl: glBackend } = buildMap(mapKind, { offline: FIXTURE_MAP_OFFLINE }),
     /**
      * The app's camera moves (steps 3.5b, 3.5c) and whether the map takes gestures (3.5d): intents and `interactive` through the camera
-     * port below, never `adapter.jumpTo/easeTo/stopCamera`, the controller's eases, `adapter.stopRouteMotion` or `adapter.setInteractive`
+     * port below, never `mapHost.jumpTo/easeTo/stopCamera`, the controller's eases, `mapHost.stopRouteMotion` or `mapHost.setInteractive`
      * (lint).
      */
     cameraDirector = new CameraDirector({
@@ -365,16 +366,16 @@ export function bootstrap(env: AppEnv): void {
       tabsPaddingBottomPx: () => parseFloat(getComputedStyle($('tabs')).paddingBottom),
       homeSheetPx: () => home.visibleHeight(),
     }),
-    ctl = new SceneController(adapter, layoutModel.sheetCell, cameraDirector),
+    ctl = new SceneController(mapHost, layoutModel.sheetCell, cameraDirector),
     /** The director's port (ui/scene-camera-port, step 3.5c): the host's for a map move, the controller (its animator) for a scene move. */
     cameraPort = new SceneCameraPort({
-      host: adapter,
+      host: mapHost,
       scene: ctl,
-      routeMotion: adapter,
+      routeMotion: mapHost,
     });
   /**
    * The map's and the sheet's inbound events (shell/events, step 1.8). Each renderer-host and controller slot is bound here, once, to its
-   * channel; the app subscribes to the channels instead of assigning the slots (lint: no `adapter.on*` or `ctl.on*` assignments).
+   * channel; the app subscribes to the channels instead of assigning the slots (lint: no `mapHost.on*` or `ctl.on*` assignments).
    */
   const mapEvents = {
     placeWarm: new Channel<[placeId: string, locationId: string]>(),
@@ -398,7 +399,7 @@ export function bootstrap(env: AppEnv): void {
     /** A release towards peek: a subscriber that handles it (the stop closes) claims it, and the controller does not settle. */
     releaseToPeek: new ClaimChannel<[]>(),
   };
-  bindSlots(adapter, {
+  bindSlots(mapHost, {
     onPlaceWarm: mapEvents.placeWarm,
     onPlaceTap: mapEvents.placeTap,
     onRouteStopTap: mapEvents.routeStopTap,
@@ -444,7 +445,7 @@ export function bootstrap(env: AppEnv): void {
   if (PERF_SCENARIO && !perfFlag('nobuses')) settings.set('showBuses', true); // `nobuses`: the run without predicted buses, to cost them
   const viewThemes = (s: Settings): ViewThemes => ({ map: s.mapTheme, stop: s.stopTheme });
   /** What the map shows (steps 3.3a, 3.3b, 3.4i): sections write its slots, which the map host builds its scene from; camera commands stay direct until 3.5. */
-  const mapIntent = new MapIntentStore(adapter);
+  const mapIntent = new MapIntentStore(mapHost);
   mapIntent.writeBase({ themes: viewThemes(settings.get()) }); // before the map's style is built, so it starts in the chosen colours
   /** The UI language (prefs). setLanguage is its only writer; what re-renders on a change subscribes below setLanguage, in order. */
   const language = store<Lang>(resolveLang(readLang(homeStorage), [navigator.language, ...(navigator.languages ?? [])]));
@@ -603,7 +604,7 @@ export function bootstrap(env: AppEnv): void {
         applyUserCamera(700);
       } // the user prefers 3D: the nearby view resumes it
       else {
-        const zoom = Math.max(adapter.liveCamera().zoom, 16);
+        const zoom = Math.max(mapHost.liveCamera().zoom, 16);
         void cameraDirector.request({
           source: 'recenter',
           owns: EVERY_AXIS,
@@ -616,7 +617,7 @@ export function bootstrap(env: AppEnv): void {
     },
     routeLocated: fix => locatedInRoute(fix),
     paintYou: () => paintYou(),
-    clearStopsContext: () => adapter.stops?.setContext({ nearby: null }),
+    clearStopsContext: () => mapHost.stops?.setContext({ nearby: null }),
     syncHome: () => syncHomeLocation(),
     forceHomeOrigin: o => home.forceOrigin(o),
     announce: t => announce(t),
@@ -707,7 +708,7 @@ export function bootstrap(env: AppEnv): void {
     },
     announce: text => announce(text),
     // The native map measures the page's touch areas: hold them over the sheet's path while it moves, as the stop sheet does.
-    motion: (moving, maxPx) => (adapter as { sheetMotion?: (moving: boolean, maxSheetPx?: number) => void }).sheetMotion?.(moving, maxPx),
+    motion: (moving, maxPx) => (mapHost as { sheetMotion?: (moving: boolean, maxSheetPx?: number) => void }).sheetMotion?.(moving, maxPx),
     onMarks: marks => homeCtl.marks(marks),
   });
   /** The sheet's session on the free map: its visibility, the card in view and its lanes, a card's reveal, 最近 (features/home/controller). */
@@ -722,8 +723,8 @@ export function bootstrap(env: AppEnv): void {
     mapIntent,
     geo,
     cameraDirector,
-    camera: () => adapter.camera(),
-    framing: () => adapter.framing(), // the host's band: on gl, MapLibre's padding is zero until a camera command
+    camera: () => mapHost.camera(),
+    framing: () => mapHost.framing(), // the host's band: on gl, MapLibre's padding is zero until a camera command
     viewport: () => ({ w: innerWidth, h: innerHeight }),
     topBarPx: () => topBarPx(),
     journeyBottomPx: () => journeyBottomPx(),
@@ -756,7 +757,7 @@ export function bootstrap(env: AppEnv): void {
     settling: () => ctl.isSettling(),
     hasIndex: () => !!catIndex(),
     detail: frame => buildRouteDetail(catIndex(), frame.routeId, uiLang()),
-    drawable: () => adapter.hasDrawableRoute(),
+    drawable: () => mapHost.hasDrawableRoute(),
     detent: () => detentOf(ctl.p),
     arrivalPlan: (frame, detail, detent) => arrivalCameraPlan(frame, detail, detent),
     showArrivalFocus: (frame, detail, camera, detent) => showArrivalFocus(frame, detail, camera, detent),
@@ -773,7 +774,7 @@ export function bootstrap(env: AppEnv): void {
     replace: frame => router.replace(frame),
     patch: update => router.patch('route', update),
     install: result => installRouteSync(result),
-    liveCamera: () => cameraSnapshot(adapter.camera()),
+    liveCamera: () => cameraSnapshot(mapHost.camera()),
     camera: cameraDirector,
     updateCaption: () => updateRouteCaption(ctl.p),
     updateRecenter: () => updateRouteRecenter(),
@@ -803,7 +804,7 @@ export function bootstrap(env: AppEnv): void {
     router,
     frame: () => route,
     ctl,
-    adapter,
+    adapter: mapHost,
     mapIntent,
     get fleet() {
       return fleet;
@@ -885,8 +886,8 @@ export function bootstrap(env: AppEnv): void {
     frame: () => route,
     ctl,
     camera: cameraDirector,
-    adapter,
-    rideCamera: adapter,
+    adapter: mapHost,
+    rideCamera: mapHost,
     mapIntent,
     get fleet() {
       return fleet;
@@ -922,7 +923,7 @@ export function bootstrap(env: AppEnv): void {
     get res() {
       return res;
     },
-    buses: () => adapter.buses,
+    buses: () => mapHost.buses,
     get searchCtl() {
       return searchCtl;
     },
@@ -1199,7 +1200,7 @@ export function bootstrap(env: AppEnv): void {
   language.subscribe(lang => {
     if (!routeScreen.entryReady) return;
     mapIntent.writeBase({ lang });
-    adapter.buses?.refreshLabels();
+    mapHost.buses?.refreshLabels();
     paintBusesBtn();
     syncSaveButton();
     if (stopSession.place) {
@@ -1239,6 +1240,9 @@ export function bootstrap(env: AppEnv): void {
   function catalogChanged() {
     siFor = null; // it holds the index it was built from: rebuild on the next search rather than keep a stale copy alive
     rkFor = null;
+    // Favourites saved under a New Taipei side that this index folds into the Taipei side of the same kerb follow it.
+    const ix = catIndex();
+    if (ix) homeStore.followAliases(ix.locationAliases, id => Object.hasOwn(ix.locations, id));
     tlog('  setIndex: places', undefined, { places: catPlaces().length });
     // The map's places with the new index's weights, in the same task: the only catalog writer, so no index change goes without one.
     const tMap = nowMs();
@@ -1396,7 +1400,7 @@ export function bootstrap(env: AppEnv): void {
     const startCamera = fixture ? FIXTURE_VIEW : (savedView?.camera ?? TAIPEI_VIEW);
     if (savedView) launch.startFrom({ lat: startCamera.center[1], lon: startCamera.center[0] });
     const tMap = nowMs(),
-      mapReady = adapter.init('map', [], startCamera, placeWeight);
+      mapReady = mapHost.init('map', [], startCamera, placeWeight);
     mapReady.catch(() => {}); // awaited below; this only keeps an early failure from being reported as unhandled meanwhile
     dataChoice = fixtureParam === 'long' ? 'long' : fixture;
     const dataInit = data.init(dataChoice);
@@ -1405,7 +1409,7 @@ export function bootstrap(env: AppEnv): void {
     // Not under ?replay or ?record either: their index is not the device's, and neither reads or writes the device's copy.
     const quick = fixture || devData ? Promise.resolve(null) : loadQuickStops();
     if (!(await mapReady)) return; // the native map failed and the page is reloading with the fallback map
-    if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1') viewHook = installViewHook(adapter);
+    if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1') viewHook = installViewHook(mapHost);
     mapIntent.writeBase({ lang: uiLang() });
     tlog('map init', tMap);
     // Keeps that copy current: written a few seconds after new stop data, or at once if the app is hidden or closed first.
@@ -1531,7 +1535,7 @@ export function bootstrap(env: AppEnv): void {
         follow.gestureEnd();
         return;
       }
-      // After Close the adapter can still report stop-stylized movement until the map repaints.
+      // After Close the mapHost can still report stop-stylized movement until the map repaints.
       if (!ctl.hasPlace) {
         rememberFreeCamera(c);
         return;
@@ -1563,7 +1567,7 @@ export function bootstrap(env: AppEnv): void {
     });
     mapEvents.routeOverlayChange.on(() => {
       if (router.mounted !== 'route') return;
-      if (!adapter.hasDrawableRoute()) {
+      if (!mapHost.hasDrawableRoute()) {
         routeCamera.clearFlags();
         updateRouteRecenter();
       }
@@ -1573,9 +1577,9 @@ export function bootstrap(env: AppEnv): void {
     layout();
     const tIdle = nowMs();
     // The base source gets a short grace before reveal. The stop data loads in parallel.
-    await adapter.whenBaseShown();
+    await mapHost.whenBaseShown();
     tlog('map shown', tIdle);
-    if (perfOn()) void adapter.whenIdle(10_000).then(() => tlog('map idle (diagnostic)', tIdle));
+    if (perfOn()) void mapHost.whenIdle(10_000).then(() => tlog('map idle (diagnostic)', tIdle));
     router.reset({ kind: 'map', camera: snapshotCamera() }); // the root map frame's camera is the live map, not the boot placeholder
     let revealed = false;
     const reveal = () => {
@@ -1599,7 +1603,7 @@ export function bootstrap(env: AppEnv): void {
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
         syncSignals(settings.get().showBuses);
-        adapter.buses?.setSolid(settings.get().showBuses && settings.get().bus3d);
+        mapHost.buses?.setSolid(settings.get().showBuses && settings.get().bus3d);
         if (ALL_BUSES && settings.get().showBuses) startBuses(stopSession.place);
       }),
     );
@@ -1698,7 +1702,7 @@ export function bootstrap(env: AppEnv): void {
     // The scheduled regions: those serving the favourites and the map's view now (not awaited), and a deep link's, which the link waits
     // for (bounded) before it is resolved: an id of a region not loaded yet would otherwise open the plain map.
     if (!fixture) {
-      if (adapter.mapReady()) schedRegions.viewChanged(adapter.visibleBounds(), adapter.liveCamera().zoom);
+      if (mapHost.mapReady()) schedRegions.viewChanged(mapHost.visibleBounds(), mapHost.liveCamera().zoom);
       else void schedRegions.refresh();
       const linkId =
         routeLink && !catIndex().routes[routeLink.routeId]
@@ -1735,7 +1739,7 @@ export function bootstrap(env: AppEnv): void {
     if (document.activeElement === $('q') && router.mounted !== 'route') return;
     // Every screen but the route sizes the controller for the stop sheet here, as it always did.
     const sheet = layoutModel.configureSheet(router.mounted === 'route' ? 'route' : 'stop');
-    if (adapter.mapReady() && router.mounted !== 'route') mapIntent.writeViewport({ topPadding: sheet.topPx });
+    if (mapHost.mapReady() && router.mounted !== 'route') mapIntent.writeViewport({ topPadding: sheet.topPx });
     applyRouteMapPadding();
     follow.layoutChanged();
     ctl.schedule();
@@ -1765,7 +1769,7 @@ export function bootstrap(env: AppEnv): void {
     layoutModel,
     catIndex: () => catIndex(),
     uiLang: () => uiLang(),
-    observeSourceClock: (sourceUpdatedAt, now) => adapter.signals?.observeSourceClock(sourceUpdatedAt, now),
+    observeSourceClock: (sourceUpdatedAt, now) => mapHost.signals?.observeSourceClock(sourceUpdatedAt, now),
     paintCardRouteLoading: () => paintCardRouteLoading(),
     setText: (el, text) => setText(el, text),
     announce: text => announce(text),
@@ -1787,7 +1791,7 @@ export function bootstrap(env: AppEnv): void {
     startBuses: p => startBuses(p),
     stopBuses: () => stopBuses(),
     allBuses: () => ALL_BUSES,
-    holdBuses: () => adapter.holdBuses(),
+    holdBuses: () => mapHost.holdBuses(),
     riding: () => follow.riding,
     suspendRide: () => follow.suspend(),
     closeMapCard: () => mapCard?.close(),
@@ -1826,7 +1830,7 @@ export function bootstrap(env: AppEnv): void {
   const topBarPx = () => layoutModel.topBarPx();
   /** Whether a point is in the drawn map below the top bar. Callers run with no stop sheet open, so the whole canvas is map. */
   function onMapScreen(lon: number, lat: number): boolean {
-    const b = adapter.visibleBounds(); // the framing band as the renderer projects it
+    const b = mapHost.visibleBounds(); // the framing band as the renderer projects it
     return !!b && lon >= b.west && lon <= b.east && lat >= b.south && lat <= b.north;
   }
   /** Camera that shows the whole intersection above the sheet; if the sides are too far apart, fall back to the selected side + nearest neighbour. */
@@ -1847,7 +1851,7 @@ export function bootstrap(env: AppEnv): void {
     return { center: [c.center[0], c.center[1]], zoom: c.zoom, pitch: c.pitch, bearing: c.bearing };
   }
   function snapshotCamera(): CameraSnapshot {
-    return cameraSnapshot(adapter.camera());
+    return cameraSnapshot(mapHost.camera());
   }
   /**
    * A late programmatic Stop move may arrive after the Route ease has finished. The state write is already
@@ -1858,7 +1862,7 @@ export function bootstrap(env: AppEnv): void {
     // The guard recognizes only the captured Stop cameras, not a distinct user pan. Reassert the saved
     // Route camera even in manual-follow mode so the live map cannot remain pitched behind truthful state.
     if (router.mounted !== 'route' || router.nav.current.kind !== 'route' || !route) return false;
-    const live = cameraSnapshot(adapter.camera());
+    const live = cameraSnapshot(mapHost.camera());
     if (!sameCameraValue(live, route.camera)) {
       void cameraDirector.request(sceneFit('restore', live, route.camera, 0));
     }
@@ -1896,7 +1900,7 @@ export function bootstrap(env: AppEnv): void {
   }
   /** Keep the remembered destination current without ever growing history for a pan, drag, scroll or refresh. */
   function syncCurrentFrame() {
-    if (!adapter.mapReady()) return;
+    if (!mapHost.mapReady()) return;
     router.update(f => {
       switch (f.kind) {
         case 'map':
@@ -2068,7 +2072,7 @@ export function bootstrap(env: AppEnv): void {
     predictor: createPredictor({ simEnabled: Q.get('sim') !== '0', log: (msg, fields) => tlog(msg, undefined, fields), geo }),
     onBatch: batch => journey?.vehicleReports(batch),
     onChange: () => {
-      adapter.buses?.wake();
+      mapHost.buses?.wake();
       refreshRouteBusHighlight();
       routeCamera.updateArrival();
       if (route && routeNextBusText(route) !== shownNextBusText) repaintRouteArrivals();
@@ -2087,7 +2091,7 @@ export function bootstrap(env: AppEnv): void {
     initialShapes: () => (routeRoadBundle && roadShapeSet ? { bundle: routeRoadBundle, cities: roadShapeSet.loaded } : null),
     log: (msg, fields) => tlog(msg, undefined, fields),
     layer: () => {
-      const layer = adapter.buses;
+      const layer = mapHost.buses;
       return (
         layer && {
           attach: (view, scope) =>
@@ -2114,7 +2118,7 @@ export function bootstrap(env: AppEnv): void {
               kind: 'bbox',
               bounds: viewportBounds,
               limit: () => {
-                const [lon, lat] = adapter.liveCamera().center;
+                const [lon, lat] = mapHost.liveCamera().center;
                 return { max: tune.busMax!, lat, lon };
               },
             }
@@ -2129,15 +2133,15 @@ export function bootstrap(env: AppEnv): void {
   function viewportBounds() {
     // The renderer's own projection of the framing band (reported at each camera checkpoint). Before the first checkpoint, a ~1 km box
     // around the camera centre (no projection) scopes the first prediction.
-    const nb = adapter.visibleBounds();
-    const c = adapter.camera().center;
+    const nb = mapHost.visibleBounds();
+    const c = mapHost.camera().center;
     const b = nb ?? { west: c[0] - 0.01, east: c[0] + 0.01, south: c[1] - 0.01, north: c[1] + 0.01 };
     const dx = (b.east - b.west) * 0.15,
       dy = (b.north - b.south) * 0.15;
     return { south: b.south - dy, west: b.west - dx, north: b.north + dy, east: b.east + dx };
   }
   function startBuses(p: Place | null) {
-    const layer = adapter.buses;
+    const layer = mapHost.buses;
     if (!layer || !catIndex() || routeScreen.cardMotionEpoch !== null) return;
     if (routeRoadShapesPending) {
       routeRoadShapesPending = false;
@@ -2172,7 +2176,7 @@ export function bootstrap(env: AppEnv): void {
   /** Fetch a route's buses while its entry motion is still running; drawing them waits for `startBuses`. */
   function primeRouteFeed(routeId: string) {
     const src = routeId.split(':', 1)[0]!;
-    if (!adapter.buses || !fleet.hasFeed(src) || missingPathSources(catIndex()).includes(src)) return;
+    if (!mapHost.buses || !fleet.hasFeed(src) || missingPathSources(catIndex()).includes(src)) return;
     fleet.prime(src);
   }
   // The operators' liveries (services/fleet memoises them per route); the map redraws once they load.
@@ -2382,12 +2386,12 @@ export function bootstrap(env: AppEnv): void {
   }
   function updateRouteCaption(p: number) {
     const caption = $('routecaption');
-    const drawable = adapter.hasDrawableRoute();
+    const drawable = mapHost.hasDrawableRoute();
     if (!drawable || (route && route.follow === 'user')) routeCamera.partial = false;
     // Approximate-geometry text follows drawable route geometry, not only the route screen. Partial framing stays
     // visible above a full sheet too, because it is a live truthfulness status for the chosen frame. Short-landscape
     // keeps the map column visible at full, so the approximation caption stays there too.
-    const approximate = adapter.hasApproximateRouteGeometry() && tr(uiLang(), '部分路線為近似示意', 'Some route segments are approximate');
+    const approximate = mapHost.hasApproximateRouteGeometry() && tr(uiLang(), '部分路線為近似示意', 'Some route segments are approximate');
     const show = router.mounted === 'route' && drawable && (routeCamera.partial || (!!approximate && (p > -0.995 || routeSideLandscape())));
     caption.hidden = !show || follow.riding; // the ride view carries no standing notes
     if (!show || follow.riding) return;
@@ -2415,7 +2419,7 @@ export function bootstrap(env: AppEnv): void {
       follow.riding ||
       router.mounted !== 'route' ||
       !away ||
-      !adapter.hasDrawableRoute() ||
+      !mapHost.hasDrawableRoute() ||
       innerHeight - journeyBottomPx() - height < ROUTE_RECENTER_MIN_MAP_PX;
     follow.placeFab(height, side, !button.hidden);
     if (button.hidden) return;
@@ -2543,7 +2547,7 @@ export function bootstrap(env: AppEnv): void {
     }
   });
   const sheetInput = bindSheet($('sheet'), ctl, $('cards'), {
-    mapActive: () => !!routeScreen.pendingEntry || adapter.isRouteGestureActive(),
+    mapActive: () => !!routeScreen.pendingEntry || mapHost.isRouteGestureActive(),
     onClaim: () => {
       cancelCardRouteEntry();
       interruptRouteEase();
@@ -2603,7 +2607,7 @@ export function bootstrap(env: AppEnv): void {
     focusKeyIn,
     setText,
     ctl,
-    adapter,
+    adapter: mapHost,
     homeCtl,
     stopSession,
     routeScreen,
@@ -2636,7 +2640,7 @@ export function bootstrap(env: AppEnv): void {
             return {
               screen: router.mounted,
               riding: follow.riding || stage === 'onboard' || stage === 'approaching' ? 'yes' : 'no',
-              camera_moving: ctl.isCameraMoving() || adapter.isCameraBusy() ? 'yes' : 'no',
+              camera_moving: ctl.isCameraMoving() || mapHost.isCameraBusy() ? 'yes' : 'no',
               catalog: staticCatalog.state.get().status,
             };
           },
@@ -2777,7 +2781,7 @@ export function bootstrap(env: AppEnv): void {
       eta: currentArrivalEvidence(frame)?.eta ?? null,
       delayMs: tune.busDelay! * 1000,
       horizonMs: LIVE_VIEW.guessAheadMs,
-      drawn: vehicle => adapter.buses?.displayPosition(vehicle) ?? null,
+      drawn: vehicle => mapHost.buses?.displayPosition(vehicle) ?? null,
     });
   }
   function routeNextBusText(frame: RouteFrame) {
@@ -2888,7 +2892,7 @@ export function bootstrap(env: AppEnv): void {
     );
   }
   function routeInputActive() {
-    return adapter.isRouteGestureActive() || sheetInput.isDragging();
+    return mapHost.isRouteGestureActive() || sheetInput.isDragging();
   }
   function installRouteSync(result: RouteSyncResult, reason = 'route input') {
     if (route?.cameraIntent === 'arrival' && result.state.cameraIntent !== 'arrival') routeCamera.endArrival(reason);
@@ -3220,7 +3224,7 @@ export function bootstrap(env: AppEnv): void {
   function drawRoute(detail: RouteDetail, direction: Direction, frame: RouteFrame | null = route) {
     const d = detail.directions[direction];
     // Clear first when the selected direction has no sequence: an old line must never survive a direction change.
-    // Route mode owns its camera, so the adapter only draws the occurrence-aware overlay here.
+    // Route mode owns its camera, so the mapHost only draws the occurrence-aware overlay here.
     const overlay = d.available ? routeOverlayInput(detail, direction, frame) : null;
     mapReminderDestination = overlay?.rideDestinationOccurrence;
     mapIntent.writeRoute({ overlay });
@@ -3232,7 +3236,7 @@ export function bootstrap(env: AppEnv): void {
   }
   /** Signal heads emphasise the approaches along the route's road-following shape. */
   function syncSignalRoute(routeId: string, direction: Direction) {
-    const layer = adapter.signals;
+    const layer = mapHost.signals;
     if (!layer?.isRequested) return;
     const key = `${routeId}:${direction}`;
     if (!catIndex()?.sequences[key]?.length) {
@@ -3309,7 +3313,7 @@ export function bootstrap(env: AppEnv): void {
       if (btn.classList.contains('rd-back')) routeScreen.dismissLoading();
       return;
     }
-    if (adapter.isRouteGestureActive() && e.detail !== 0) return;
+    if (mapHost.isRouteGestureActive() && e.detail !== 0) return;
     if (btn.classList.contains('rd-back')) {
       goBack();
       return;
@@ -3365,7 +3369,7 @@ export function bootstrap(env: AppEnv): void {
       if (!Number.isFinite(occurrence)) return;
       const detail = buildRouteDetail(catIndex(), route.routeId, uiLang());
       const stop = detail?.directions[route.direction].stops.find(s => s.occurrence === occurrence);
-      if (!detail || !stop || adapter.isRouteGestureActive()) return;
+      if (!detail || !stop || mapHost.isRouteGestureActive()) return;
       clearRoutePlacePrompt();
       routeList.cancelPending(true);
       interruptRouteEase();
@@ -3409,7 +3413,7 @@ export function bootstrap(env: AppEnv): void {
         if (target?.closest('.rd-stops')) {
           routeArrivals.noteListActivity();
           routeList.cancelPending();
-          if (type === 'wheel' && !adapter.isRouteGestureActive()) interruptRouteEase();
+          if (type === 'wheel' && !mapHost.isRouteGestureActive()) interruptRouteEase();
         }
       },
       { capture: true, passive: true },
@@ -3615,22 +3619,22 @@ export function bootstrap(env: AppEnv): void {
   function ensureMapCard(): MapCard {
     if (mapCard) return mapCard;
     const mc = (mapCard = new MapCard($('mapcard')));
-    mc.onClose = () => adapter.signals?.select(null);
+    mc.onClose = () => mapHost.signals?.select(null);
     mc.onExpire = () => {
-      const p = adapter.signals?.repick();
+      const p = mapHost.signals?.repick();
       if (p) mc.showSignal(p, uiLang());
     };
-    if (adapter.signals) adapter.signals.onPick = p => mc.showSignal(p, uiLang());
-    mc.onChoose = o => adapter.selectDot(o.lid, o.pid);
-    mc.onChange = () => adapter.stops?.schedule(0);
+    if (mapHost.signals) mapHost.signals.onPick = p => mc.showSignal(p, uiLang());
+    mc.onChoose = o => mapHost.selectDot(o.lid, o.pid);
+    mc.onChange = () => mapHost.stops?.schedule(0);
     mapEvents.emptyTap.on(() => {
       const open = mc.isOpen();
       mc.close();
       return open;
     });
-    adapter.signals?.setOnRefresh(() => {
+    mapHost.signals?.setOnRefresh(() => {
       if (mc.isOpen() && mc.kind === 'signal') {
-        const p = adapter.signals?.repick();
+        const p = mapHost.signals?.repick();
         if (p) mc.showSignal(p, uiLang());
         else mc.close();
       }
@@ -3657,7 +3661,7 @@ export function bootstrap(env: AppEnv): void {
     return mc;
   }
   function syncSignals(on: boolean) {
-    const layer = adapter.signals;
+    const layer = mapHost.signals;
     if (!layer) return; // the map is not up yet; bootstrap re-applies the settings
     const mc = ensureMapCard();
     layer.setEnabled(on);
@@ -3699,7 +3703,7 @@ export function bootstrap(env: AppEnv): void {
   /** The Experiments switches and the buses' 3D models (live buses and 3D both decide it). */
   function applyBusLook() {
     paintBusesBtn();
-    adapter.buses?.setSolid(settings.get().showBuses && settings.get().bus3d);
+    mapHost.buses?.setSolid(settings.get().showBuses && settings.get().bus3d);
   }
   function applyLiveBuses() {
     const buses = settings.get().showBuses;
@@ -3763,7 +3767,7 @@ export function bootstrap(env: AppEnv): void {
     const h = e!.target.getBoundingClientRect().height; // 0 while the sheet is hidden
     if ((!h || sheetLeaving()) && home.isShown) return homeChrome.height(home.visibleHeight(), home.detent); // the zero-state sheet owns them on the free map
     document.documentElement.style.setProperty('--sheet-h', `${Math.round(h)}px`);
-    adapter.stops?.schedule(150);
+    mapHost.stops?.schedule(150);
     // Linear with the drag: fully visible at peek (or no sheet), fully gone at the stop-detail height and above.
     const t = Math.min(1, Math.max(0, (h - layoutModel.sheet.peekPx) / Math.max(1, layoutModel.sheet.sheetPx - layoutModel.sheet.peekPx)));
     const fabs = $('fabs');
@@ -3773,8 +3777,8 @@ export function bootstrap(env: AppEnv): void {
   const compass = $<HTMLButtonElement>('compass'),
     poseCompassDial = mountCompassDial(compass);
   function updateCompass() {
-    if (!adapter.mapReady()) return;
-    const { bearing: b, pitch } = adapter.liveCamera(),
+    if (!mapHost.mapReady()) return;
+    const { bearing: b, pitch } = mapHost.liveCamera(),
       free = !ctl.hasPlace || ctl.p > 0.98;
     const dial = !free && router.mounted === 'stop';
     const show = free ? Math.abs(((b + 540) % 360) - 180) > 1.5 : dial;
@@ -3794,7 +3798,7 @@ export function bootstrap(env: AppEnv): void {
     (compass.firstElementChild as SVGElement).style.transform = `rotate(${-b}deg)`;
     if (was !== compass.hidden || wasDial !== dial) {
       placeCompass();
-      adapter.labels?.schedule(60, 'compass');
+      mapHost.labels?.schedule(60, 'compass');
     } // pills re-place around the compass
   }
   /** Keep the compass clear of the search bar, an open route bar and an error hint. */
@@ -3803,7 +3807,7 @@ export function bootstrap(env: AppEnv): void {
     const hint = $('maphint');
     if (!hint.hidden) top = Math.max(top, hint.getBoundingClientRect().bottom + 8);
     document.documentElement.style.setProperty('--compass-top', `${Math.round(top)}px`);
-    adapter.labels?.schedule(120);
+    mapHost.labels?.schedule(120);
   }
   compass.addEventListener('click', () => {
     if (compass.dataset.mode === 'info') {
@@ -3832,7 +3836,7 @@ export function bootstrap(env: AppEnv): void {
   const launch = new LaunchView({
     busy: () => !!(stopSession.place || route),
     view: () => {
-      const { center, zoom } = adapter.liveCamera();
+      const { center, zoom } = mapHost.liveCamera();
       return { lat: center[1], lon: center[0], zoom };
     },
     inCoverage: at => inCoverage(at.lat, at.lon),
@@ -3927,7 +3931,7 @@ export function bootstrap(env: AppEnv): void {
     b.title = look.label;
     if (look.icon === 'compass') {
       b.innerHTML = FAB_COMPASS;
-      (b.firstElementChild as SVGElement).style.transform = `rotate(${-adapter.liveCamera().bearing}deg)`;
+      (b.firstElementChild as SVGElement).style.transform = `rotate(${-mapHost.liveCamera().bearing}deg)`;
     } else if (!b.classList.contains('busy')) b.innerHTML = ICON_LOCATE;
   }
   /** Put the map (or, with a stop open, the peek's free camera) on you: 2D north-up, or tilted and facing your heading in 3D. */
@@ -3937,7 +3941,7 @@ export function bootstrap(env: AppEnv): void {
     const cam = userCamera({
       fix: f,
       mode: mapMode,
-      current: adapter.camera(),
+      current: mapHost.camera(),
       heading: userHeading(),
       showBuses: settings.get().showBuses,
     });
@@ -3952,7 +3956,7 @@ export function bootstrap(env: AppEnv): void {
   const HEADING_EASE = 'tpbus-heading';
   function followHeading(h: number) {
     if (ctl.hasPlace) {
-      ctl.free = { ...(ctl.free ?? adapter.camera()), bearing: h };
+      ctl.free = { ...(ctl.free ?? mapHost.camera()), bearing: h };
       ctl.schedule();
     } else
       void cameraDirector.request({
@@ -3970,22 +3974,22 @@ export function bootstrap(env: AppEnv): void {
   let userMovedMap = false;
   void whenMap(() => {
     for (const ev of ['dragstart', 'rotatestart', 'pitchstart'] as const)
-      adapter.onMapEvent(ev, e => {
+      mapHost.onMapEvent(ev, e => {
         if (e.originalEvent) userMovedMap = true;
         const m = afterGesture(mapMode, !!e.originalEvent);
         if (m !== mapMode) setMapMode(m);
       });
-    adapter.onMapEvent('zoomstart', e => {
+    mapHost.onMapEvent('zoomstart', e => {
       if (e.originalEvent) userMovedMap = true;
     });
-    adapter.onMapEvent('moveend', () => {
-      const m = adapter.liveCamera();
+    mapHost.onMapEvent('moveend', () => {
+      const m = mapHost.liveCamera();
       home.mapZoom(m.zoom); // zoomed out to a district: no highlight for the card in view
-      if (dataLoaded) schedRegions.viewChanged(adapter.visibleBounds(), m.zoom); // the scheduled regions in view (debounced)
+      if (dataLoaded) schedRegions.viewChanged(mapHost.visibleBounds(), m.zoom); // the scheduled regions in view (debounced)
       if (!userMovedMap) return;
       userMovedMap = false;
       const [lon, lat] = m.center,
-        pad = adapter.framing();
+        pad = mapHost.framing();
       // The middle of the map the person sees, between the search bar and the sheet (the camera's band can sit a little off it).
       home.mapMoved(
         visibleCentre(
@@ -4001,17 +4005,17 @@ export function bootstrap(env: AppEnv): void {
   qi.addEventListener('focus', () => home.setAway(true));
   qi.addEventListener('blur', e => !keypad.holdsFocus(e) && home.setAway(false));
   void whenMap(() => {
-    adapter.onMapEvent('rotate', () => {
+    mapHost.onMapEvent('rotate', () => {
       const n = $('locate').firstElementChild as SVGElement | null;
-      if (mapMode === '3d' && n) n.style.transform = `rotate(${-adapter.liveCamera().bearing}deg)`;
+      if (mapMode === '3d' && n) n.style.transform = `rotate(${-mapHost.liveCamera().bearing}deg)`;
     });
-    adapter.onMapEvent('rotate', updateCompass);
-    adapter.onMapEvent('pitch', updateCompass);
-    adapter.onMapEvent('moveend', updateCompass);
+    mapHost.onMapEvent('rotate', updateCompass);
+    mapHost.onMapEvent('pitch', updateCompass);
+    mapHost.onMapEvent('moveend', updateCompass);
   });
   function whenMap(f: () => void) {
     const t = setInterval(() => {
-      if (adapter.mapReady()) {
+      if (mapHost.mapReady()) {
         clearInterval(t);
         f();
       }
@@ -4033,7 +4037,7 @@ export function bootstrap(env: AppEnv): void {
     return m;
   }
   async function startPerfScenarios() {
-    await adapter.whenIdle(10_000);
+    await mapHost.whenIdle(10_000);
     await new Promise(r => setTimeout(r, 3000));
     const { runPerfScenarios } = await import('../ui/perf-runner');
     await runPerfScenarios(
@@ -4044,10 +4048,10 @@ export function bootstrap(env: AppEnv): void {
         jumpTo: c => void glMapOf(glBackend).jumpTo(c),
         // eslint-disable-next-line no-restricted-syntax -- perf scenarios measure the raw map call
         easeTo: (c, ms) => void glMapOf(glBackend).easeTo({ ...c, duration: ms }),
-        frames: () => adapter.frames(),
+        frames: () => mapHost.frames(),
         phaseExtras: async () => ({
-          ...(await adapter.phaseExtras()),
-          cdShown: adapter.signals?.takeCountdownsShown() ?? -1,
+          ...(await mapHost.phaseExtras()),
+          cdShown: mapHost.signals?.takeCountdownsShown() ?? -1,
           smart: follow.riding ? 1 : 0,
         }),
         buses: 'on' as const,
@@ -4113,7 +4117,7 @@ export function bootstrap(env: AppEnv): void {
           return viewHook;
         },
         /** Native-map builds: the last messages across the renderer bridge (renderers/bridge-trace.ts). */
-        bridgeTrace: () => adapter.bridgeRecords(),
+        bridgeTrace: () => mapHost.bridgeRecords(),
         fit: { fitStopCamera, projectOffset, rotate },
         routeMap,
         routeOverlayInput: () =>
@@ -4273,9 +4277,9 @@ export function bootstrap(env: AppEnv): void {
         },
         followSuspended: () => suspendSummary(follow.suspended),
         view: () => viewHook,
-        bridge: () => [...adapter.bridgeRecords()],
+        bridge: () => [...mapHost.bridgeRecords()],
         lang: () => uiLang(),
-        cameraAnimating: () => adapter.appCamera.moving,
+        cameraAnimating: () => mapHost.appCamera.moving,
         // The GL JS backend's own objects (app/gl-diagnostics.ts): null on a native renderer.
         ...glDiagnosticReads(glBackend),
         otaChecked: () => otaChecked,
@@ -4285,7 +4289,7 @@ export function bootstrap(env: AppEnv): void {
         back: goBack,
         closeToMap: closeEverythingToMap,
         setLanguage,
-        dropSignalDirections: () => adapter.signals?.setDirBundle(null),
+        dropSignalDirections: () => mapHost.signals?.setDirBundle(null),
         planJourney: (from, to) => {
           const index = catalog.get()?.index;
           if (index) journey?.plan(journeyCandidates(index, from, to, uiLang()));
@@ -4323,7 +4327,7 @@ export function bootstrap(env: AppEnv): void {
     });
 
   // ---- system Back: the spare browser history entry and Android's Back, into the Back chain (shell/back-chain)
-  systemBack = installSystemBack(window, backChain);
+  systemBack = installSystemBack(window, backChain, nativeOwnsBack());
   /** Keep a spare browser history entry while Back can dismiss an overlay or destination. */
   function syncBrowserBackArmed() {
     systemBack?.sync();

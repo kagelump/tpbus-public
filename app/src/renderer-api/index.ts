@@ -69,7 +69,18 @@ export interface CameraCommand {
   target: { kind: 'axes'; axes: Partial<CameraAxes> } | { kind: 'fit'; targets: readonly FitTarget[]; constraints: FitConstraints };
   /** Optional target insets animated atomically with the camera for coordinated sheet transitions. */
   framingInsets?: Insets;
-  transition: { kind: 'instant' } | { kind: 'animate'; durationMs: number };
+  transition:
+    | { kind: 'instant' }
+    | {
+        kind: 'animate';
+        durationMs: number;
+        /**
+         * Carry on the camera's movement instead of starting anew: the command supersedes a continuing command still in flight without
+         * stopping the camera, and moves at a constant speed, so a stream of them (the compass heading, many a second) reads as one
+         * movement. Sent only to a renderer that reports `continuousCamera`; the host chains the rest itself.
+         */
+        continues?: boolean;
+      };
 }
 
 export type CameraOutcome = 'completed' | 'interrupted' | 'superseded' | 'rejected';
@@ -159,6 +170,7 @@ export interface RouteStopOccurrence {
   occurrence: number;
   isContext?: boolean;
   isSelected?: boolean;
+  /** A circular route's start and end, one marker for both visits (the web map draws it square). */
   isLoop?: boolean;
   isTerminal?: boolean;
   isRideDestination?: boolean;
@@ -541,6 +553,8 @@ export interface RendererCapabilities {
    * scene): a signal hit may name a head the scene does not carry. Absent: false.
    */
   ownSignalHeads?: boolean;
+  /** The renderer carries on its camera's movement for an animated command marked `continues` (CameraCommand). Absent: false. */
+  continuousCamera?: boolean;
 }
 
 export interface RendererDiagnosticsSnapshot {

@@ -11,6 +11,16 @@ import org.hinoka.tpbus.renderer.TPBusRendererPlugin;
 
 public class MainActivity extends BridgeActivity {
     private Predicate<MotionEvent> rendererTouchRouter;
+    /** Back goes to the page first. Enabled until the page says otherwise (an older web bundle never does), and kept enabled only while
+     *  the page's Back chain has something to close (SystemBackPlugin), so Android's predictive Back previews going home at the root. */
+    private OnBackPressedCallback pageBack;
+    private boolean pageHandlesBack = true;
+
+    /** The page's Back chain has (or no longer has) something for Back to close. Main thread. */
+    void setPageHandlesBack(boolean handles) {
+        pageHandlesBack = handles;
+        if (pageBack != null) pageBack.setEnabled(handles);
+    }
 
     public void setRendererTouchRouter(Predicate<MotionEvent> router) {
         rendererTouchRouter = router;
@@ -27,8 +37,9 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(NativeDiagnosticsPlugin.class);
         registerPlugin(LocationServicePlugin.class);
         registerPlugin(TPBusRendererPlugin.class);
+        registerPlugin(SystemBackPlugin.class);
         super.onCreate(state);
-        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+        pageBack = new OnBackPressedCallback(pageHandlesBack) {
             @Override
             public void handleOnBackPressed() {
                 WebView webView = bridge == null ? null : bridge.getWebView();
@@ -43,15 +54,16 @@ public class MainActivity extends BridgeActivity {
             }
 
             private void backToAndroid() {
-                // At the app root, let Android perform its normal Back action.
+                // No page, or it had nothing to close after all (its last word was stale): let Android perform its normal Back action.
                 setEnabled(false);
                 try {
                     getOnBackPressedDispatcher().onBackPressed();
                 } finally {
-                    setEnabled(true);
+                    setEnabled(pageHandlesBack);
                 }
             }
-        });
+        };
+        getOnBackPressedDispatcher().addCallback(this, pageBack);
     }
 
     @Override protected void onNewIntent(Intent intent) {

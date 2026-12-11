@@ -144,7 +144,9 @@ describe('ArrivalsService', () => {
     const count = () => s.calls.map(c => c.ids[0]).join('');
     await flushMicrotasks();
     expect(count()).toBe('RS');
-    await s.clock.advanceAsync(20_000); // both: 20 s after a first result whose clock is a minute old
+    await s.clock.advanceAsync(29_999);
+    expect(count()).toBe('RS');
+    await s.clock.advanceAsync(1); // both: on the 30 s poll target after a first result whose clock is a minute old
     expect(count()).toBe('RSRS');
     await s.clock.advanceAsync(15_000); // unchanged: the stop asks again after 15 s, the route not before 20 s
     expect(count()).toBe('RSRSS');
@@ -205,8 +207,9 @@ describe('ArrivalsService', () => {
     const w = s.service.watch({ purpose: 'stop', locationIds: ['S'], city: 'ntpc' }, { onResult: (_r, m) => seen.push(m.unchanged) });
     w.start();
     await flushMicrotasks();
-    // New Taipei's clock is 40 s old: the next poll is 65 s after it (25–30 s from now), not 65 s after Taipei's (60–65 s).
-    await s.clock.advance(31_000);
+    // The result is dated by New Taipei's clock: the next poll (on the 30 s target, no period learned yet) finds it unchanged even
+    // though Taipei's moved.
+    await s.clock.advance(35_000); // the 30 s target plus at most 5 s of jitter
     await flushMicrotasks();
     expect(s.calls).toHaveLength(2);
     expect(seen).toEqual([false, true]);
@@ -225,7 +228,7 @@ describe('ArrivalsService', () => {
     const w = s.service.watch({ purpose: 'stop', locationIds: ['S'], city: 'ntpc' }, { onResult: (_r, m) => seen.push(m.unchanged) });
     w.start();
     await flushMicrotasks();
-    await s.clock.advance(30_000); // no known clock: 30 s; on Taipei's fresh clock it would be 65 s
+    await s.clock.advance(30_000); // no known clock: the 30 s poll target
     await flushMicrotasks();
     expect(s.calls).toHaveLength(2);
     expect(seen).toEqual([false, false]); // an unknown clock is never "unchanged"
