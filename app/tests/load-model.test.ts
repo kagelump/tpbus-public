@@ -3,7 +3,14 @@ import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs script, no types
 import { etaPollInterval, feedsFrom, loadModel, perClientHour, sizesFrom } from '../scripts/load-lib.mjs';
 import assumptions from '../scripts/load-assumptions.json';
-import { MIN_DELAY_MS, SOURCE_PERIOD_MS, UNCHANGED_RETRY_MS } from '../src/data/poller';
+import {
+  MAX_SOURCE_PERIOD_MS,
+  MIN_DELAY_MS,
+  POLL_PERIOD_MS,
+  PUBLISH_MARGIN_MS,
+  STALLED_RETRY_MS,
+  UNCHANGED_RETRY_MS,
+} from '../src/data/poller';
 import { REUSE_MS } from '../src/data/eta-gate';
 import { TTL_MS } from '../src/data/cache';
 import { CHECK_EVERY_MS } from '../src/ota';
@@ -16,8 +23,11 @@ const c = assumptions.client;
 describe('client constants parity', () => {
   it('mirrors the app’s polling constants, so the model cannot drift from the code', () => {
     expect(c.MIN_DELAY_MS).toBe(MIN_DELAY_MS);
-    expect(c.SOURCE_PERIOD_MS).toBe(SOURCE_PERIOD_MS);
+    expect(c.POLL_PERIOD_MS).toBe(POLL_PERIOD_MS);
+    expect(c.PUBLISH_MARGIN_MS).toBe(PUBLISH_MARGIN_MS);
+    expect(c.MAX_SOURCE_PERIOD_MS).toBe(MAX_SOURCE_PERIOD_MS);
     expect(c.UNCHANGED_RETRY_MS).toBe(UNCHANGED_RETRY_MS);
+    expect(c.STALLED_RETRY_MS).toBe(STALLED_RETRY_MS);
     expect(c.REUSE_MS).toBe(REUSE_MS);
     expect(c.TTL_MS).toBe(TTL_MS);
     expect(c.CHECK_EVERY_MS).toBe(CHECK_EVERY_MS);
@@ -35,20 +45,23 @@ describe('client constants parity', () => {
 });
 
 describe('etaPollInterval', () => {
-  it('follows the source clock: ~65 s after it, plus mean jitter, minus lag and half a source step', () => {
+  it('polls a feed faster than its target every POLL_PERIOD_MS plus mean jitter, and never finds it unchanged', () => {
     const r = etaPollInterval({ sourcePeriodS: 5, lagS: 3, c });
-    expect(r.intervalS).toBeCloseTo(65 + 2.5 - 3 - 2.5, 0);
+    expect(r.intervalS).toBeCloseTo(30 + 2.5, 0);
     expect(r.unchangedShare).toBe(0);
   });
-  it('locks onto a 60 s source clock', () => {
-    const r = etaPollInterval({ sourcePeriodS: 60, lagS: 0, c });
-    expect(r.intervalS).toBeCloseTo(60, 0);
-    expect(r.pollsPerHour).toBeCloseTo(60, 0);
+  it('learns a 60 s source clock and asks about once per update instead of on the 30 s target', () => {
+    const learned = etaPollInterval({ sourcePeriodS: 60, lagS: 0, c }),
+      fast = etaPollInterval({ sourcePeriodS: 5, lagS: 0, c });
+    expect(learned.pollsPerHour).toBeLessThan(90); // 60 updates/h, plus re-learning when the period expires
+    expect(learned.unchangedShare).toBeLessThan(0.3);
+    expect(learned.pollsPerHour).toBeLessThan(0.8 * fast.pollsPerHour);
   });
-  it('retries on the unchanged cadence when the source is slower than 65 s', () => {
-    const r = etaPollInterval({ sourcePeriodS: 120, lagS: 0, c });
-    expect(r.unchangedShare).toBeGreaterThan(0.5);
-    expect(r.intervalS).toBeLessThan(65);
+  it('asks a feed that barely moves less often than the target: 15 s retries while it is late, then once a minute', () => {
+    const r = etaPollInterval({ sourcePeriodS: 600, lagS: 0, c });
+    expect(r.unchangedShare).toBeGreaterThan(0.85);
+    expect(r.intervalS).toBeGreaterThan(40);
+    expect(r.intervalS).toBeLessThan(60);
   });
 });
 
@@ -89,8 +102,8 @@ const sizes = {
 
 describe('loadModel', () => {
   it('hand-computed case: one 6-minute Taipei-only session a day', () => {
-    const m = loadModel(sizes, tiny, c);
-    // 60 s source clock -> one poll a minute: the opening poll + 6 more.
+    // A 57.5 s target plus the 2.5 s mean jitter on a 5 s source clock -> one poll a minute: the opening poll + 6 more.
+    const m = loadModel(sizes, { ...tiny, feeds: { ...tiny.feeds, etaSourcePeriodS: 5 } }, { ...c, POLL_PERIOD_MS: 57_500 });
     expect(m.perDau.etaPolls).toBeCloseTo(7, 1);
     expect(m.perDau.tpeBlob.requests).toBeCloseTo(7 + 3, 1); // + GetStop, GetStopLocation, GetRoute
     expect(m.perDau.tpeBlob.bytes).toBeCloseTo(7 * 1000 + 3000, -1);
