@@ -83,11 +83,23 @@ async function journey(locale, lang) {
           cs.boxShadow !== 'none' ||
           el.matches('input, textarea, [contenteditable]');
         return {
-          key: el.id || el.dataset.focusKey || `${el.tagName}.${el.className}`,
+          key:
+            el.id ||
+            el.dataset.focusKey ||
+            (el.dataset.a11yWalk ??= `${el.tagName}.${el.className}#${Math.random().toString(36).slice(2, 8)}`),
           visible: r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && r.bottom > 0 && r.top < innerHeight,
           hidden: !!el.closest('[aria-hidden="true"], [inert]'),
           ring,
-          named: !!(el.getAttribute('aria-label') || el.textContent?.trim() || el.getAttribute('title') || el.getAttribute('placeholder')),
+          // A name from aria-label, a label or text that is not aria-hidden (hidden text in .sr-only counts).
+          named: !!(
+            el.getAttribute('aria-label') ||
+            el.labels?.length ||
+            el.getAttribute('title') ||
+            el.getAttribute('placeholder') ||
+            [...el.querySelectorAll('*'), el].some(
+              n => !n.closest('[aria-hidden="true"]') && [...n.childNodes].some(c => c.nodeType === 3 && c.textContent.trim()),
+            )
+          ),
           inside: within ? !!el.closest(within) : true,
         };
       }, within);
@@ -115,7 +127,14 @@ async function journey(locale, lang) {
     // Home: the map with the zero-state sheet. Tab from the top of the page walks the search bar, ⋯, the FABs and the sheet.
     await scan('home');
     await page.evaluate(() => document.activeElement?.blur());
-    await tabWalk('home');
+    const homeWalk = await tabWalk('home');
+    // Tab passes through the search box and its keypad switch on to ⋯: the zero-state sheet, which steps aside for search, is back.
+    assert.ok(homeWalk.includes('home-handle'), `${lang} home: Tab reaches the zero-state sheet (${homeWalk.join(', ')})`);
+    assert.equal(
+      await page.locator('#home').evaluate(el => el.classList.contains('away')),
+      false,
+      `${lang} home: the sheet is not left aside`,
+    );
 
     // Search results: typed from the keyboard; Escape closes them and leaves focus on a control, not <body>.
     await page.locator('#q').focus();

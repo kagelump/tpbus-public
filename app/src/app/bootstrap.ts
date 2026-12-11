@@ -1067,7 +1067,7 @@ export function bootstrap(env: AppEnv): void {
     $('abouttitle').textContent = tr(l, '關於搭巴啦！', 'About Dabala!');
     $('results').setAttribute('aria-label', tr(l, '搜尋結果', 'Search results'));
     $('handle').setAttribute('aria-label', sheetHandleLabel(l));
-    $('stoprefresh').setAttribute('aria-label', tr(l, '重新整理到站時間', 'Refresh arrival times'));
+    setButtonName($('stoprefresh'), tr(l, '重新整理到站時間', 'Refresh arrival times')); // the stop view adds the age on its next render
     $('stoprefresh').title = tr(l, '重新整理到站時間', 'Refresh arrival times');
     $('closeplace').setAttribute('aria-label', tr(l, '關閉站牌，回到地圖', 'Close stop and return to the map'));
     $('stopback').setAttribute('aria-label', tr(l, '返回上一個畫面', 'Back to the previous view'));
@@ -4033,7 +4033,8 @@ export function bootstrap(env: AppEnv): void {
   // switch or the keypad), and comes back wherever focus goes next: a Tab from the switch to ⋯ must not leave it hidden (tpbus#10).
   const syncHomeAway = () => home.setAway(document.activeElement === qi || keypad.holds(document.activeElement));
   document.addEventListener('focusin', syncHomeAway);
-  document.addEventListener('focusout', () => queueMicrotask(syncHomeAway)); // focus has landed (or left the page) by then
+  // Focus leaving for nowhere (a tap on the map, the page losing focus) has no focusin to follow: check once it has gone.
+  document.addEventListener('focusout', e => !e.relatedTarget && queueMicrotask(syncHomeAway));
   void whenMap(() => {
     mapHost.onMapEvent('rotate', () => {
       const n = $('locate').firstElementChild as SVGElement | null;

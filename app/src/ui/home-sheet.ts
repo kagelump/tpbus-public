@@ -138,14 +138,14 @@ export function homeRow(s: HomeSide, c: EtaContext, unstar = false): string {
     first = etas?.[0];
   const eta =
     etas === null
-      ? `<span class="hr-eta wait">${failed ? '–' : '…'}</span>`
+      ? `<span class="hr-eta wait" aria-hidden="true">${failed ? '–' : '…'}</span>`
       : first
-        ? `<span class="hr-eta">${etaChip(first)}</span>`
-        : '<span class="hr-eta wait">–</span>';
+        ? `<span class="hr-eta" aria-hidden="true">${etaChip(first)}</span>`
+        : '<span class="hr-eta wait" aria-hidden="true">–</span>';
   const remove = unstar
     ? `<button type="button" class="hr-unstar" data-unstar="${esc(s.locationId)}" data-focus-key="home:unstar:${esc(s.locationId)}" aria-label="${esc(tr(lang, `移除收藏：${s.name} ${s.direction}`, `Remove from favorites: ${s.name} ${s.direction}`))}">★</button>`
     : '';
-  return `<li class="hr-item"><button type="button" class="hr" data-loc="${esc(s.locationId)}" data-focus-key="home:row:${esc(s.locationId)}">${buttonNameHtml(spoken(s, etas, c, failed))}${s.starred && !unstar ? '<span class="star" aria-hidden="true">★</span>' : ''}<span class="hr-text" aria-hidden="true"><b>${esc(s.name)}</b><small>${subLine(s, c)}</small></span><span aria-hidden="true">${eta}</span></button>${remove}</li>`;
+  return `<li class="hr-item"><button type="button" class="hr" data-loc="${esc(s.locationId)}" data-focus-key="home:row:${esc(s.locationId)}">${buttonNameHtml(spoken(s, etas, c, failed))}${s.starred && !unstar ? '<span class="star" aria-hidden="true">★</span>' : ''}<span class="hr-text" aria-hidden="true"><b>${esc(s.name)}</b><small>${subLine(s, c)}</small></span>${eta}</button>${remove}</li>`;
 }
 
 function routeRow(r: Extract<HomeRecent, { kind: 'route' }>, lang: Lang): string {
