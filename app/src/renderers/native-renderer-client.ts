@@ -1,5 +1,5 @@
 // Shared generation-scoped client; platform transport and style compilation details are injected.
-import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import {
   FleetPathSync,
   RENDERER_PROTOCOL_VERSION,
@@ -37,6 +37,8 @@ export interface NativeRendererBridge {
     routeShapes?: boolean;
     /** The native reads a track's knots as columns (`motion`). Absent: knot objects only (Android today). A wire detail, not a capability. */
     compactMotion?: boolean;
+    /** The native knows the journey planner's 'planLeg' highlight kind. Absent: an Android binary that refuses it (iOS draws any kind). */
+    planLegs?: boolean;
   }>;
   suspend(): Promise<void>;
   resume(opts: { payload: string }): Promise<void>;
@@ -136,6 +138,9 @@ export class NativeRendererClient implements TPBusRenderer, RendererDiagnostics 
   private routeShapes = false;
   /** The native reads knots as columns (`compactMotion` at initialize). */
   private compactMotion = false;
+  /** An Android binary from before the planner refuses a whole transaction with a 'planLeg' highlight: send those as 'lane'. */
+  private planLegsAsLanes = false;
+  private readonly platform: () => string;
   /** Shape keys this generation's renderer could not resolve (`missingRouteShape`): their lines go with their points. */
   private unresolvedShapes = new Set<string>();
   private latestSnapshot: SceneSnapshot | null = null;
@@ -150,9 +155,12 @@ export class NativeRendererClient implements TPBusRenderer, RendererDiagnostics 
     opts: {
       loadBaseStyleJson?: (theme: string, stopTheme?: string) => Promise<string | undefined>;
       trace?: BridgeTrace | null;
+      /** The native platform (tests pass one); default Capacitor's. */
+      platform?: () => string;
     } = {},
   ) {
     this.bridge = bridge;
+    this.platform = opts.platform ?? (() => Capacitor.getPlatform());
     this.trace = opts.trace === undefined ? defaultBridgeTrace() : opts.trace;
     this.styleLoader =
       opts.loadBaseStyleJson ??
@@ -200,6 +208,7 @@ export class NativeRendererClient implements TPBusRenderer, RendererDiagnostics 
     }
     this.routeShapes = caps.routeShapes === true;
     this.compactMotion = caps.compactMotion === true;
+    this.planLegsAsLanes = this.platform() === 'android' && caps.planLegs !== true;
     return {
       closeUpVehicleQuads: caps.closeUpVehicleQuads,
       tiltLevels: caps.tiltLevels,
@@ -258,6 +267,11 @@ export class NativeRendererClient implements TPBusRenderer, RendererDiagnostics 
         p.shape && !this.unresolvedShapes.has(p.shape.key) ? { ref: p.ref, shape: p.shape, points: [], cumulativeMetres: [] } : p,
       );
       replace = { ...replace, fleet: { ...replace.fleet!, paths: wirePaths } };
+    }
+    if (this.planLegsAsLanes && context?.highlights?.some(h => h.kind === 'planLeg')) {
+      const c = replace.context!;
+      const highlights = c.highlights!.map(h => (h.kind === 'planLeg' ? { ...h, kind: 'lane' as const } : h));
+      replace = { ...replace, context: { ...c, highlights } };
     }
     if (this.compactMotion && replace.fleet?.tracks.length) {
       // Wire-only shape from here on: the transaction is serialised, never read back as a scene.
