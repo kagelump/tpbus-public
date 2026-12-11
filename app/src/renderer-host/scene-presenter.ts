@@ -53,6 +53,12 @@ export interface ScenePresenterCallbacks {
   onVehicleTap?: (vehicleId: VehicleKey) => void;
   onSignalTap?: (signalId: Id) => void;
   onEmptyMapTap?: (coordinate: readonly [number, number]) => void;
+  /** A long press (renderers that send it): where, in the map view, and the stop under it, if one is. */
+  onLongPress?: (
+    coordinate: readonly [number, number],
+    point: { x: number; y: number },
+    stop: { placeId: Id; locationId: Id } | null,
+  ) => void;
   onGestureStarted?: (axes: readonly ('center' | 'zoom' | 'bearing' | 'tilt')[], camera: CameraAxes) => void;
   onGestureEnded?: (axes: readonly ('center' | 'zoom' | 'bearing' | 'tilt')[], camera: CameraAxes) => void;
   onCameraSettled?: (camera: CameraAxes, userInitiated: boolean) => void;
@@ -530,6 +536,12 @@ export class ScenePresenter {
       case 'tap':
         this.handleTap(event);
         return;
+      case 'longPress': {
+        if (event.generation !== this.generation) return;
+        const stop = event.candidates.find((t): t is Extract<HitTarget, { kind: 'stop' }> => t.kind === 'stop' && this.isTargetPresent(t));
+        this.callbacks.onLongPress?.(event.coordinate, event.point, stop ? { placeId: stop.placeId, locationId: stop.locationId } : null);
+        return;
+      }
     }
   }
 

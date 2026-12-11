@@ -321,6 +321,21 @@ export interface TapEvent {
   coordinate: LonLat;
   candidates: readonly HitTarget[];
 }
+
+/**
+ * Optional (2026-12-11, the journey planner's dropped pin): one finger held ~0.5 s within ~10 pt, or a right-click. A renderer that
+ * does not recognise long presses never sends it; the GL JS renderer does, the native renderers do not yet (next store release:
+ * UILongPressGestureRecognizer at 0.5 s / 10 pt, Android GestureDetector.onLongPress). The release of a long press is not a tap.
+ */
+export interface LongPressEvent {
+  kind: 'longPress';
+  generation: number;
+  contextEpoch: number;
+  coordinate: LonLat;
+  /** Where it landed in the map view, in CSS px / pt from its top left. */
+  point: { x: number; y: number };
+  candidates: readonly HitTarget[];
+}
 ```
 
 ### `contextEpoch` vs. `generation` vs. `sceneRevision`
@@ -432,6 +447,7 @@ export interface RendererStatus {
 export type RendererEvent =
   | CameraEvent
   | TapEvent
+  | LongPressEvent
   | { kind: 'status'; status: RendererStatus }
   | { kind: 'sceneApplied'; generation: number; revision: number }
   | {

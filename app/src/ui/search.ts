@@ -16,8 +16,14 @@ export function searchHitLabel(h: SearchHit, lang: Lang = DEFAULT_LANG, walkMin:
   return [kind, h.label, h.sub, walkMin === null ? '' : walkWords(walkMin, lang)].filter(Boolean).join(tr(lang, '，', ', '));
 }
 
-export function searchResultsStatus(hits: readonly SearchHit[], lang: Lang = DEFAULT_LANG): string {
-  if (!hits.length) return tr(lang, '目前資料來源中沒有符合的站牌或路線', 'No matching stops or routes in the current source');
+export function searchResultsStatus(hits: readonly SearchHit[], lang: Lang = DEFAULT_LANG, places = 0): string {
+  if (!hits.length && !places) return tr(lang, '目前資料來源中沒有符合的站牌或路線', 'No matching stops or routes in the current source');
+  if (places)
+    return tr(
+      lang,
+      `找到 ${hits.length} 個公車結果、${places} 個地點`,
+      `${hits.length} bus result${hits.length === 1 ? '' : 's'} and ${places} place${places === 1 ? '' : 's'} found`,
+    );
   return tr(lang, `找到 ${hits.length} 個結果`, `${hits.length} result${hits.length === 1 ? '' : 's'} found`);
 }
 

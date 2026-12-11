@@ -3,3 +3,4 @@
 export { PlanController } from './controller';
 export { PlanScreen } from './screen';
 export { PlanSheetView } from './view';
+export { PlanPicker } from './picker';

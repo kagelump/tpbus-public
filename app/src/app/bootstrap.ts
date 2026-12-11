@@ -145,7 +145,8 @@ import { liveClock, liveScheduler } from '../platform/clock';
 import { occurrenceAfterContext, routeSync, type RouteSyncResult } from '../core/route-sync';
 import type { StaticIndex, Place, Direction, StopLocation, ArrivalsResult } from '../core/types';
 import { createDeviceClockMonitor, fetchTrustedTime, resultClocks } from '../data/trusted-time';
-import { TRUSTED_TIME_URL } from '../config';
+import { PLACES_BASE, TRUSTED_TIME_URL } from '../config';
+import { distM } from '../core/geo';
 import { GeoBundles } from '../services/geo-bundles';
 import { liveLog } from '../platform/log';
 import { liveGeoFetch } from '../platform/assets';
@@ -174,6 +175,10 @@ import { CameraDirector, EVERY_AXIS, sceneAnchor, sceneFit, sceneOpen } from '..
 import type { Here, PlanController } from '../features/plan/controller';
 import type { PlanDestination } from '../features/plan/model';
 import type { PlanScreen } from '../features/plan/screen';
+import type { PlanPicker } from '../features/plan/picker';
+import { PinCard } from '../features/plan/pin-card';
+import { placeEndpoint } from '../features/search/places';
+import { PlaceSource } from './place-source';
 import {
   focusControl,
   focusQuietly,
@@ -194,6 +199,7 @@ import {
   type MapFrame,
   type NavigationFrame,
   type PlanEndpoint,
+  type PlanPoint,
   type RouteFrame,
   type SearchFrame,
 } from '../core/navigation';
@@ -413,6 +419,10 @@ export function bootstrap(env: AppEnv): void {
     stopChoose: new Channel<[options: TapDot[]]>(),
     /** A tap on bare map: a subscriber that closes a card claims it (the host then skips its own empty-map handling). */
     emptyTap: new ClaimChannel<[]>(),
+    /** A long press on the map (the GL JS renderer): the planner's dropped pin. */
+    longPress: new Channel<
+      [coordinate: readonly [number, number], point: { x: number; y: number }, stop: { placeId: string; locationId: string } | null]
+    >(),
   };
   const sheetEvents = {
     frame: new Channel<[f: SceneFrame, p: number]>(),
@@ -434,6 +444,7 @@ export function bootstrap(env: AppEnv): void {
     onLocationTap: mapEvents.locationTap,
     onStopChoose: mapEvents.stopChoose,
     onEmptyTap: mapEvents.emptyTap,
+    onLongPress: mapEvents.longPress,
   });
   bindSlots(ctl, { onFrame: sheetEvents.frame, onReleaseToPeek: sheetEvents.releaseToPeek });
   /** `window.__tpbus.view` (dev and VITE_DEBUG builds), once the map is up: the browser flows' renderer-neutral view of the map. */
@@ -591,6 +602,8 @@ export function bootstrap(env: AppEnv): void {
         });
       },
       unmount: () => {
+        plan?.picker.hide();
+        $('plan-picker').hidden = true;
         plan?.screen.release();
         $('sheet').classList.remove('is-plan');
       },
@@ -1035,6 +1048,7 @@ export function bootstrap(env: AppEnv): void {
       button.textContent = reportButtonLabel(l);
     });
     $('aboutbtn').textContent = tr(l, '關於', 'About');
+    $('planbtn').textContent = tr(l, '規劃路線', 'Plan a trip');
     $('favbtn').textContent = tr(l, '收藏站牌', 'Favorite stops');
     $('themebtn').textContent = tr(l, '地圖配色', 'Map colours');
     syncKeypadSideButton(l);
@@ -1900,10 +1914,10 @@ export function bootstrap(env: AppEnv): void {
     return { kind: 'none', denied: st.permission === 'denied' || !locationSupported() };
   }
   /** The planner, loaded on its first use (features/plan/feature): its classes, the router and the network stay out of the launch bundle. */
-  let plan: { controller: PlanController; screen: PlanScreen } | null = null;
-  let planLoading: Promise<{ controller: PlanController; screen: PlanScreen }> | null = null;
-  function loadPlan() {
-    return (planLoading ??= import('../features/plan/feature').then(({ PlanController, PlanScreen, PlanSheetView }) => {
+  let plan: { controller: PlanController; screen: PlanScreen; picker: PlanPicker } | null = null;
+  let planLoading: Promise<{ controller: PlanController; screen: PlanScreen; picker: PlanPicker }> | null = null;
+  function loadPlan(): Promise<{ controller: PlanController; screen: PlanScreen; picker: PlanPicker }> {
+    return (planLoading ??= import('../features/plan/feature').then(({ PlanController, PlanScreen, PlanSheetView, PlanPicker }) => {
       const planController = new PlanController({
         index: () => catIndex(),
         lang: () => uiLang(),
@@ -1981,7 +1995,42 @@ export function bootstrap(env: AppEnv): void {
         detent: () => detentOf(ctl.p),
         back: () => goBack(),
       });
-      plan = { controller: planController, screen: planScreen };
+      const picker = new PlanPicker($('plan-picker'), {
+        lang: () => uiLang(),
+        stops: q =>
+          search(searchIndex(), q, 20, uiLang())
+            .flatMap(h => (h.kind === 'place' ? [placeOf(h.placeId)] : []))
+            .flatMap(p =>
+              p ? [{ kind: 'stop' as const, name: nameFor(uiLang(), p.name, p.nameEn), lat: p.lat, lon: p.lon, locationId: p.id }] : [],
+            ),
+        places: {
+          get state() {
+            return placeSource.state;
+          },
+          ensure: () => placeSource.ensure(),
+          rows: q => {
+            const f = userFix();
+            return placeSource.search(q, uiLang(), f ? { lat: f.lat, lon: f.lon } : null);
+          },
+          refine: q => placeSource.refine(q),
+        },
+        storage: homeStorage,
+        pick: (end, e) => {
+          closePlanPicker();
+          planScreen.setEnd(end, e);
+        },
+        mapMode: on => {
+          $('plan-sheet').hidden = true;
+          ctl.settle(progressOf(on ? 'peek' : 'full'), 240);
+        },
+        cancel: () => void closePlanPicker(),
+        center: () => {
+          const c = snapshotCamera().center;
+          return { lat: c[1], lon: c[0] };
+        },
+        nameAt: (lat, lon) => pointName(lat, lon),
+      });
+      plan = { controller: planController, screen: planScreen, picker };
       return plan;
     }));
   }
@@ -2014,6 +2063,7 @@ export function bootstrap(env: AppEnv): void {
   }
   /** Open the planner to a place (place search's tap calls this; `window.__tpbus.openPlan` in dev builds). */
   function openPlan(destination: PlanDestination | PlanEndpoint | null, origin: PlanEndpoint | null = { kind: 'you' }) {
+    pinCard.hide();
     if (follow.riding) {
       const msg = tr(uiLang(), '搭車中，下車後再規劃新路線。', "You're on a bus. Plan a new trip after you get off.");
       announce(msg);
@@ -2025,9 +2075,59 @@ export function bootstrap(env: AppEnv): void {
     router.push({ kind: 'plan', origin, destination: to, departAt: null, selectedKey: null, detent: 'half', camera: snapshotCamera() });
     applyNavigationFrame(router.nav.current, 'navigate');
   }
-  /** Choose one end of the planner's trip. (The pick-mode search lands in a later step; until then, the rider's location.) */
+  /** Choose one end of the planner's trip: the picker over the plan sheet, at full height. */
   function openPlanPicker(end: 'from' | 'to') {
-    if (end === 'from') plan?.screen.setEnd('from', { kind: 'you' });
+    if (!plan || router.mounted !== 'plan') return;
+    const trip = plan.controller.view.get().trip;
+    const other = end === 'from' ? trip.to : trip.from;
+    $('plan-sheet').hidden = true;
+    plan.picker.show(end, other?.kind !== 'you');
+    ctl.settle(progressOf('full'), 240);
+  }
+  /** Back to the plan sheet from the picker (or its map pick), at half height. */
+  function closePlanPicker() {
+    if (!plan?.picker.open) return false;
+    plan.picker.hide();
+    $('plan-sheet').hidden = router.mounted !== 'plan';
+    ctl.settle(progressOf('half'), 240);
+    return true;
+  }
+  // ── Long press on the map (trip setup design 2.4b): a dropped pin with 到這裡的路線 / 從這裡出發. On the free map and a stop only: not while
+  // riding, searching or planning (the planner's own map pick is 在地圖上選擇). The GL JS map sends it; the native maps do not yet.
+  const pinCard = new PinCard($('pin-card'), $('drop-pin'), {
+    lang: () => uiLang(),
+    haptic: () => haptic(),
+    announce: t => announce(t),
+    routesTo: p => openPlan(p),
+    startFrom: p => {
+      openPlan(null, p);
+      void loadPlan().then(() => openPlanPicker('to'));
+    },
+  });
+  mapEvents.longPress.on((coordinate, point, stop) => {
+    if (follow.riding || (router.mounted !== 'map' && router.mounted !== 'stop') || searchScreen.searchCtl.engaged) return;
+    const [lon, lat] = coordinate;
+    const place = stop ? placeOf(stop.placeId) : undefined;
+    const named = place ? { name: nameFor(uiLang(), place.name, place.nameEn), sub: tr(uiLang(), '站牌', 'Stop') } : pointName(lat, lon);
+    const at: PlanPoint = place
+      ? { kind: 'stop', name: named.name, lat: place.lat, lon: place.lon, locationId: place.id }
+      : { kind: 'pin', name: named.name === tr(uiLang(), '地圖上的位置', 'Point on map') ? '' : named.name, lat, lon };
+    const r = $('map').getBoundingClientRect();
+    pinCard.show(at, { x: r.left + point.x, y: r.top + point.y }, named.sub, matchMedia('(prefers-reduced-motion: reduce)').matches);
+  });
+  mapEvents.freeMove.on((_c, userInitiated = false) => {
+    if (userInitiated) pinCard.mapMoved();
+  });
+  /** A map point's name for the planner: the nearest stop within 300 m ("… 附近"), else 地圖上的位置. */
+  function pointName(lat: number, lon: number): { name: string; sub: string } {
+    let best: { d: number; name: string } | null = null;
+    for (const p of catPlaces()) {
+      const d = distM(lat, lon, p.lat, p.lon);
+      if (d <= 300 && (!best || d < best.d)) best = { d, name: nameFor(uiLang(), p.name, p.nameEn) };
+    }
+    return best
+      ? { name: tr(uiLang(), `${best.name}附近`, `Near ${best.name}`), sub: tr(uiLang(), '地圖上的位置', 'Point on map') }
+      : { name: tr(uiLang(), '地圖上的位置', 'Point on map'), sub: '' };
   }
   function syncScreenState() {
     router.mount(router.nav.current.kind);
@@ -2366,6 +2466,8 @@ export function bootstrap(env: AppEnv): void {
   /** Back reverses exactly one meaningful destination transition (‹ chip, Esc, Android/browser Back). */
   function goBack() {
     if (document.querySelector('dialog[open]')) return; // a modal dialog (favorites, about) consumes its own Back/Escape
+    if (router.mounted === 'plan' && closePlanPicker()) return; // the planner's picker (or its map pick) is a Back target of its own
+    if (pinCard.hide()) return; // the dropped pin's card
     if (follow.riding) {
       follow.end(true); // Back leaves the ride first: the one transition the user made
       return;
@@ -2636,6 +2738,8 @@ export function bootstrap(env: AppEnv): void {
       })
     : undefined;
   if (postHogSearchQa) window.addEventListener('pagehide', postHogSearchQa.controls.stop);
+  /** Place search's data, shipped in the app and loaded on the first place search (app/place-source.ts). */
+  const placeSource = new PlaceSource({ base: PLACES_BASE, changed: () => searchScreen.searchCtl.placesChanged() });
   const searchScreen = new SearchScreenController({
     $,
     analytics: postHogSearchQa?.analytics ?? telemetry?.analytics ?? measurement.analytics,
@@ -2673,6 +2777,17 @@ export function bootstrap(env: AppEnv): void {
     routeScreen,
     stopScreen,
     stopView,
+    places: placeSource,
+    choosePlace: row => {
+      if (row.inArea) return openPlan(placeEndpoint(row));
+      // Outside Taipei and New Taipei: no planner (v1), the map goes to the place.
+      const live = snapshotCamera();
+      const target: CameraSnapshot = { ...live, center: [row.lon, row.lat], zoom: Math.max(live.zoom, 15) };
+      void cameraDirector.request(sceneFit('recenter', live, target, routeMap.ROUTE_FIT_DURATION_MS));
+      announce(
+        tr(uiLang(), `${row.name}不在規劃範圍，已移到地圖上的位置`, `${row.name} is outside the planning area; the map moved there`),
+      );
+    },
   });
   const qi = searchScreen.qi,
     res = searchScreen.res,
@@ -3670,6 +3785,15 @@ export function bootstrap(env: AppEnv): void {
     searchScreen.closeSearchForAction();
     home.openTab('starred');
   });
+  // 規劃路線: the planner with no destination, its picker open (the way in that needs no long-press: trip setup design 2.4c).
+  $('planbtn').addEventListener('click', () => {
+    if (afterData(() => $('planbtn').click())) return;
+    setMenu(false);
+    flushPendingClose();
+    searchScreen.closeSearchForAction();
+    openPlan(null);
+    void loadPlan().then(() => openPlanPicker('to'));
+  });
   $('menulang').addEventListener('click', toggleLanguage);
   let busesWanted = false;
   /** Predicted signal dots (experimental) ride along with the live-bus visualiser: the bundle loads only once it is switched on, independently of the bus ETA predictor. */
@@ -3692,6 +3816,7 @@ export function bootstrap(env: AppEnv): void {
       // The card can open with no page input (a native map tap, the chooser replayed after the data): Back must still know it (#639).
       syncBrowserBackArmed();
     };
+    mapEvents.emptyTap.on(() => pinCard.hide());
     mapEvents.emptyTap.on(() => {
       const open = mc.isOpen();
       mc.close();

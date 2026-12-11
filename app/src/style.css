@@ -378,6 +378,33 @@ body.riding.ride-search #q-back {
   color: #526b5e;
   background: #f5faf6;
 }
+/* Place results (features/search/places): their own 地點 section after the bus results. */
+#results .search-section {
+  padding: 10px 14px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sub);
+  border-top: 1px solid var(--line);
+}
+#results li.p em {
+  background: #e3e8f4;
+  color: #2f5f9e;
+}
+#results .place-trail {
+  flex: none;
+  align-self: center;
+  margin-left: auto;
+  padding-left: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  white-space: nowrap;
+}
+#results .place-trail.is-out,
+#results .place-trail.is-pending {
+  font-weight: 400;
+  color: var(--sub);
+}
 #results .scope-label {
   padding: 7px 14px;
   font-size: 10px;
@@ -5725,4 +5752,239 @@ html:not([data-reporting='on']) .report-entry {
 .he i.tier.tier-scheduled,
 .he i.tier.tier-loading {
   color: var(--tier-sched);
+}
+/* The planner's picker (features/plan/picker): one end of the trip, over the plan sheet; and 在地圖上選擇's fixed pin and bar. */
+#plan-picker {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 2px 14px calc(6px + env(safe-area-inset-bottom));
+  gap: 8px;
+  overflow-y: auto;
+}
+#plan-picker[hidden] {
+  display: none;
+}
+#plan-picker .pk-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#plan-picker .pk-back {
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  font-size: 22px;
+  color: inherit;
+}
+#plan-picker .pk-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  border-radius: 12px;
+  background: var(--card, #fff);
+  font: inherit;
+  font-size: 16px;
+}
+#plan-picker .pk-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+#plan-picker .pk-row {
+  width: 100%;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 4px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+}
+#plan-picker .pk-row[aria-disabled='true'] {
+  opacity: 0.5;
+}
+#plan-picker .pk-row em {
+  flex: none;
+  font-style: normal;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: #d5ebdb;
+  color: #146d50;
+}
+#plan-picker .pk-text small {
+  display: block;
+  font-size: 12px;
+  color: var(--sub);
+}
+#plan-picker .pk-icon {
+  flex: none;
+  width: 22px;
+  text-align: center;
+  color: #146d50;
+}
+#plan-picker .pk-icon.is-you::before {
+  content: '';
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #2a7de1;
+  box-shadow:
+    0 0 0 2px #fff,
+    0 0 0 3.5px #2a7de1;
+}
+#plan-picker .pk-note {
+  padding: 12px 4px;
+  font-size: 13px;
+  color: var(--sub);
+}
+#plan-picker .mp-pin {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 22px;
+  height: 22px;
+  margin: -22px 0 0 -11px;
+  border-radius: 50% 50% 50% 0;
+  background: #c9372c;
+  transform: rotate(-45deg);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+  pointer-events: none;
+  z-index: 5;
+}
+#plan-picker .mp-prompt,
+#plan-picker .mp-name {
+  margin: 0;
+}
+#plan-picker .mp-name {
+  font-size: 14px;
+  font-weight: 600;
+  min-height: 1.4em;
+}
+#plan-picker .mp-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+#plan-picker .mp-set {
+  flex: 1;
+  min-height: 44px;
+  border: 0;
+  border-radius: 12px;
+  background: #146d50;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+}
+#plan-picker .mp-cancel {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  border-radius: 12px;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+}
+/* The dropped pin and its card (features/plan/pin-card): a long press on the map. */
+#drop-pin {
+  position: fixed;
+  width: 24px;
+  height: 24px;
+  margin: -26px 0 0 -12px;
+  border-radius: 50% 50% 50% 0;
+  background: #c9372c;
+  border: 2px solid #fff;
+  transform: rotate(-45deg);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  z-index: 40;
+  animation: drop-pin 150ms ease-out;
+}
+#drop-pin.is-still {
+  animation: none;
+}
+#drop-pin[hidden],
+#pin-card[hidden] {
+  display: none;
+}
+@keyframes drop-pin {
+  from {
+    translate: 0 -12px;
+    opacity: 0.4;
+  }
+}
+#pin-card {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--card, #fff);
+  color: var(--ink);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.22);
+  z-index: 41;
+}
+#pin-card .pc-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+#pin-card .pc-titles {
+  flex: 1;
+  min-width: 0;
+}
+#pin-card .pc-name {
+  margin: 0;
+  font-weight: 600;
+  font-size: 16px;
+}
+#pin-card .pc-sub {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--sub);
+}
+#pin-card .pc-close {
+  min-width: 44px;
+  min-height: 44px;
+  margin: -8px -8px 0 0;
+  border: 0;
+  background: transparent;
+  font-size: 18px;
+  color: inherit;
+}
+#pin-card .pc-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+#pin-card .pc-to,
+#pin-card .pc-from {
+  flex: 1;
+  min-height: 44px;
+  border-radius: 12px;
+  font: inherit;
+  font-weight: 600;
+}
+#pin-card .pc-to {
+  border: 0;
+  background: #146d50;
+  color: #fff;
+}
+#pin-card .pc-from {
+  border: 1px solid #146d50;
+  background: transparent;
+  color: #146d50;
 }

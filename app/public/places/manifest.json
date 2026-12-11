@@ -1,0 +1,62 @@
+{
+  "release": "v2-20261211",
+  "source": "https://github.com/kagelump/tpbus-geodata/releases/download/v2-20261211/",
+  "files": {
+    "gov.NWT.addresses.tar": {
+      "layer": "gov",
+      "region": "NWT",
+      "kind": "addresses",
+      "encoding": "none",
+      "sha256": "fc1467909755c28c82d68a46c282181373e97a3efcd4b2c1d22321d297a120df",
+      "gzBytes": 1099082
+    },
+    "gov.TPE.addresses.tar": {
+      "layer": "gov",
+      "region": "TPE",
+      "kind": "addresses",
+      "encoding": "none",
+      "sha256": "4e5c0fe2a631fc4d98e1c5e476040d73d0f02ce74e9a868dc66a4247b07a698b",
+      "gzBytes": 576428
+    },
+    "osm.NWT.addresses.tar": {
+      "layer": "osm",
+      "region": "NWT",
+      "kind": "addresses",
+      "encoding": "none",
+      "sha256": "9439072ad36e4c56aa4cf2060acb66f0b3f09a3a204e679bbdce8fbd9e5f7f22",
+      "gzBytes": 1069916
+    },
+    "osm.NWT.pois.tar": {
+      "layer": "osm",
+      "region": "NWT",
+      "kind": "pois",
+      "encoding": "none",
+      "sha256": "8268f64d319839f1befd1f22e5158bbbdea46976e6c12dc06c91f78de47d6fca",
+      "gzBytes": 942564
+    },
+    "osm.TPE.addresses.tar": {
+      "layer": "osm",
+      "region": "TPE",
+      "kind": "addresses",
+      "encoding": "none",
+      "sha256": "79638245060895a06c19d60551162cd19ff8904f247c0a3e63a3477a2363c6c4",
+      "gzBytes": 594291
+    },
+    "osm.TPE.pois.tar": {
+      "layer": "osm",
+      "region": "TPE",
+      "kind": "pois",
+      "encoding": "none",
+      "sha256": "6828a508af1cf17f8d24514552caa10dbe2cdf3e7d6600cb5f6e0a94f3acc06e",
+      "gzBytes": 1200956
+    },
+    "osm.TW.admin.tar": {
+      "layer": "osm",
+      "region": "TW",
+      "kind": "admin",
+      "encoding": "none",
+      "sha256": "97379394fcf644b3fb972d74fd353b98e83a98ee46b7efb7f52bc6c0973fbeea",
+      "gzBytes": 438532
+    }
+  }
+}

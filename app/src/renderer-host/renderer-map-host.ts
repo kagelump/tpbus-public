@@ -288,6 +288,12 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   onLocationTap: (locationId: string) => void = () => {};
   onStopChoose: (options: TapDot[]) => void = () => {};
   onEmptyTap: () => boolean = () => false;
+  /** A long press on the map (the GL JS renderer only, for now): the planner's dropped pin. */
+  onLongPress: (
+    coordinate: readonly [number, number],
+    point: { x: number; y: number },
+    stop: { placeId: string; locationId: string } | null,
+  ) => void = () => {};
   onRouteOverlayChange: () => void = () => {};
   private signalTap: ((signalId: string) => void) | null = null;
   /**
@@ -427,6 +433,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
           if (tap.kind === 'loop') this.onRouteLoopStopTap(tap.direction, tap.occurrence);
           else this.onRouteStopTap(tap.occurrence, tap.locationId);
         },
+        onLongPress: (coordinate, point, stop) => this.onLongPress(coordinate, point, stop),
         onEmptyMapTap: coordinate => {
           const hidden = this.hiddenFocus().map(s => s.coordinate);
           if (hidden.length && coordinate && absorbedByHiddenFocus(hidden, [coordinate[0], coordinate[1]], this.camera().zoom)) return;

@@ -531,6 +531,21 @@ export interface TapEvent {
   candidates: readonly HitTarget[];
 }
 
+/**
+ * A long press on the map (one finger held ~0.5 s without moving, or a right-click): the journey planner's dropped pin (trip setup
+ * design 2.4b). Optional: a renderer that does not recognise it never sends it (the GL JS map does; the native maps come later), and
+ * the planner stays reachable without it (its picker's 在地圖上選擇).
+ */
+export interface LongPressEvent {
+  kind: 'longPress';
+  generation: number;
+  contextEpoch: number;
+  coordinate: LonLat;
+  /** Where it landed in the map view (CSS px from its top left), for the pin. */
+  point: { x: number; y: number };
+  candidates: readonly HitTarget[];
+}
+
 export interface RendererStatus {
   generation: number;
   phase: 'initializing' | 'ready' | 'suspended' | 'recovering' | 'failed' | 'disposed';
@@ -542,6 +557,7 @@ export type SceneRejectionReason = 'missingPath' | 'missingRouteShape' | 'invali
 export type RendererEvent =
   | CameraEvent
   | TapEvent
+  | LongPressEvent
   | { kind: 'status'; status: RendererStatus }
   | { kind: 'sceneApplied'; generation: number; revision: number }
   | {

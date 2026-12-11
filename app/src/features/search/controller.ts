@@ -7,6 +7,20 @@ import { search, type SearchHit, type SearchIndex, type SearchOptions } from '..
 import { type Lang, tr } from '../../core/i18n';
 import { renderSearchResultsHtml, searchResultsStatus, type WalkMinutesFor } from '../../ui/search';
 import { focusControl, snapshotFocus, restoreFocus, isImeKey } from '../../ui/focus';
+import { placeSectionHtml, type PlaceRow, type PlaceState } from './places';
+
+/** Place search inside the search box (features/search/places): which queries it answers, its rows, and choosing one. */
+export interface SearchPlacesDeps {
+  /** Whether this query searches places too (not route-shaped, long enough). */
+  wants(q: string): boolean;
+  state(): PlaceState | 'idle';
+  /** Start loading the place data (the first place search). */
+  ensure(): void;
+  rows(q: string): PlaceRow[];
+  /** Load house numbers the query is waiting for; true when any loaded. */
+  refine(q: string): Promise<boolean>;
+  choose(row: PlaceRow): void;
+}
 
 /** Typing settles for this long before the results are rebuilt. */
 export const SEARCH_INPUT_DEBOUNCE_MS = 90;
@@ -53,12 +67,15 @@ export interface SearchControllerDeps {
   exit?(): void;
   /** ✕ emptied the query. */
   onCleared?(): void;
+  /** Places as their own section after the bus results; absent: buses only. */
+  places?: SearchPlacesDeps;
   /** Search became engaged or idle, or the box gained or lost its text: the caller lays out the full-screen panel, ⋯/✕ and the keypad. */
   onEngagedChange?(engaged: boolean, hasText: boolean): void;
 }
 
 export class SearchController {
   hits: SearchHit[] = [];
+  placeRows: PlaceRow[] = [];
   private tm: ReturnType<typeof setTimeout> | undefined;
   private attempt: { mode: AttemptMode; reported: Set<ResultEvent> } | undefined;
   private composing = false;
@@ -129,6 +146,14 @@ export class SearchController {
     results.addEventListener('click', e => {
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('.search-hit');
       if (!btn) return;
+      if (btn.dataset.p !== undefined) {
+        const r = this.placeRows[+btn.dataset.p];
+        if (r && !r.pending) {
+          this.attempt = undefined;
+          d.places?.choose(r);
+        }
+        return;
+      }
       const h = btn.dataset.i !== undefined ? this.hits[+btn.dataset.i] : undefined;
       if (h) this.choose(h);
     });
@@ -236,10 +261,36 @@ export class SearchController {
     const snap = snapshotFocus(results);
     this.hits = search(this.d.index(), q, 20, lang, this.d.options?.());
     this.setOpen(true);
-    results.innerHTML = renderSearchResultsHtml(this.hits, lang, this.d.walkMinutes);
+    // Places: their own section after the bus results, loaded on the first place search; bus results never wait for them.
+    const places = this.d.places?.wants(q) ? this.d.places : undefined;
+    let placeState: PlaceState | null = null;
+    this.placeRows = [];
+    if (places) {
+      if (places.state() === 'idle') places.ensure();
+      const st = places.state();
+      placeState = st === 'idle' ? 'loading' : st;
+      if (st === 'ready') {
+        this.placeRows = places.rows(q);
+        if (this.placeRows.some(r => r.pending))
+          void places.refine(q).then(loaded => {
+            if (loaded && this.d.input.value.trim() === q) this.render();
+          });
+      }
+    }
+    const placeHtml = placeState ? placeSectionHtml(this.placeRows, placeState, lang) : '';
+    // No bus result: show the places alone (or their loading line) rather than "no match".
+    const busHtml =
+      !this.hits.length && (this.placeRows.length || placeState === 'loading')
+        ? ''
+        : renderSearchResultsHtml(this.hits, lang, this.d.walkMinutes);
+    results.innerHTML = busHtml + placeHtml;
     this.d.setMapContext(this.hits.flatMap(h => (h.kind === 'place' ? [h.placeId] : [])));
-    setText(status, searchResultsStatus(this.hits, lang));
+    setText(status, searchResultsStatus(this.hits, lang, placeState === 'ready' ? Math.min(this.placeRows.length, 5) : 0));
     if (snap) restoreFocus(results, snap, () => results.querySelector<HTMLElement>('.search-hit'), true);
+  }
+  /** The place data arrived or failed: redraw an open list. */
+  placesChanged() {
+    if (!this.d.results.hidden && this.d.input.value.trim()) this.render();
   }
   /** Render the query and, when it has hits to show, enter Search as a destination. */
   show() {
@@ -256,6 +307,8 @@ export class SearchController {
       return;
     }
     if (!this.d.dataLoaded()) return;
+    // Mid-character (Zhuyin, Pinyin, handwriting): keep the last results; the committed character searches.
+    if (this.composing) return;
     this.render();
     const attempt = this.attempt;
     if (attempt && !this.composing) {

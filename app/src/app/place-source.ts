@@ -1,0 +1,101 @@
+// The place data for search, shipped inside the app (public/places/, scripts/build-places.mjs; Ryan, 2026-12-11) and loaded on demand (Ryan, 2026-12-11: at the first place search, not at launch; a short loading line is
+// fine). It is built in a throwaway worker (places-worker.ts) and unpacked here; a county's house numbers load when an address query
+// needs them (addressSources, then addPack and search again). v1 reads Taipei's and New Taipei's files only.
+import type { Lang } from '../core/i18n';
+import { addPack, readSource, type AddressLayer } from '../core/places/address-book';
+import { addressSources, searchPlaces } from '../core/places/place-search';
+import { unpackPlaces, type Places, type WirePlaces } from '../core/places/transfer';
+import { placeRows, type PlaceRow, type PlaceState } from '../features/search/places';
+import { fetchPlaceFile } from './places-fetch';
+
+/** The counties whose place files v1 loads (where the bus data is). */
+const V1_REGIONS = ['TPE', 'NWT'];
+
+export class PlaceSource {
+  private places: Places | null = null;
+  private loading: Promise<void> | null = null;
+  private failed = false;
+  private refining = new Set<number>();
+
+  constructor(
+    private readonly d: {
+      /** Where the release files are (config PLACES_BASE). */
+      base: string;
+      /** The data arrived or failed: show the section again. */
+      changed(): void;
+    },
+  ) {}
+
+  get state(): PlaceState | 'idle' {
+    return this.places ? 'ready' : this.failed ? 'failed' : this.loading ? 'loading' : 'idle';
+  }
+
+  /** Start loading, once. */
+  ensure(): Promise<void> {
+    return (this.loading ??= this.load().then(
+      p => {
+        this.places = p;
+        this.d.changed();
+      },
+      err => {
+        this.failed = true;
+        console.warn('[tpbus] place data failed to load', err);
+        this.d.changed();
+      },
+    ));
+  }
+
+  private async load(): Promise<Places> {
+    const base = new URL(this.d.base, location.href).href;
+    const m = (await (await fetch(base + 'manifest.json')).json()) as {
+      files: Record<string, { layer: AddressLayer; region: string; kind: string; encoding: string }>;
+    };
+    const sources = Object.values(m.files)
+      .filter(f => f.kind === 'addresses' && f.encoding === 'none' && V1_REGIONS.includes(f.region))
+      .map(f => ({ layer: f.layer, region: f.region }));
+    const worker = new Worker(new URL('./places-worker.ts', import.meta.url), { type: 'module' });
+    try {
+      const msg = await new Promise<{ wire?: WirePlaces; error?: string }>((res, rej) => {
+        worker.onmessage = e => res(e.data);
+        worker.onerror = e => rej(new Error(e.message));
+        worker.postMessage({ base, brotli: 'gzip', sources, poiRegions: V1_REGIONS });
+      });
+      if (!msg.wire) throw new Error(msg.error ?? 'no place data');
+      return unpackPlaces(msg.wire);
+    } finally {
+      worker.terminate();
+    }
+  }
+
+  /** Place rows for `q` (none until the data is in). `from`: the rider, to rank nearer places first and show distances. */
+  search(q: string, lang: Lang, from: { lat: number; lon: number } | null, limit = 8): PlaceRow[] {
+    const p = this.places;
+    if (!p) return [];
+    const near = from ? { lat: Math.round(from.lat * 1e5), lon: Math.round(from.lon * 1e5) } : undefined;
+    return placeRows(p, searchPlaces(p.index, q, { near, limit }), lang, from);
+  }
+
+  /** Load the house numbers an address query needs; resolves true when any loaded (search again for the refined rows). */
+  async refine(q: string): Promise<boolean> {
+    const p = this.places;
+    if (!p) return false;
+    const book = p.index.addresses;
+    const base = new URL(this.d.base, location.href).href;
+    let loaded = false;
+    for (const src of addressSources(p.index, q)) {
+      if (this.refining.has(src) || book.packs.has(src)) continue;
+      const s = book.sources[src]!;
+      this.refining.add(src);
+      try {
+        const tar = await fetchPlaceFile(base, `${s.layer}.${s.region}.addresses.tar`, 'gzip');
+        addPack(book, src, readSource(tar));
+        loaded = true;
+      } catch (err) {
+        console.warn('[tpbus] house numbers failed to load', s.layer, s.region, err);
+      } finally {
+        this.refining.delete(src);
+      }
+    }
+    return loaded;
+  }
+}

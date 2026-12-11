@@ -88,7 +88,7 @@
       </svg>
     </button>
     <div id="menu" role="menu" aria-label="選單" hidden>
-      <button id="favbtn" type="button" role="menuitem">收藏站牌</button
+      <button id="planbtn" type="button" role="menuitem">規劃路線</button><button id="favbtn" type="button" role="menuitem">收藏站牌</button
       ><button id="themebtn" type="button" role="menuitem">地圖配色</button
       ><button id="keysidebtn" type="button" role="menuitem">數字鍵盤位置：右</button
       ><button id="labsbtn" type="button" role="menuitem">實驗功能</button
@@ -187,6 +187,7 @@
       </div>
       <div id="route-sheet" hidden></div>
       <div id="plan-sheet" hidden></div>
+      <div id="plan-picker" hidden></div>
       <div id="title">
         <div class="titletext"><b id="pname"></b><span id="direction"></span></div>
         <button id="stopback" type="button" aria-label="返回" hidden>‹</button
@@ -251,6 +252,8 @@
     </div>
     <section id="journey-bar" aria-label="目前行程" hidden></section>
     <div id="toast" role="status" aria-live="polite" hidden></div>
+    <div id="drop-pin" aria-hidden="true" hidden></div>
+    <div id="pin-card" role="dialog" aria-label="地圖上的位置" hidden></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
