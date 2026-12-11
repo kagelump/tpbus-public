@@ -95,7 +95,7 @@ export function deferredWorkerHost(host: Promise<WorkerHost>): WorkerHost {
 }
 /**
  * The worker's init reply: the index, where it came from, the packs it was built from (step 4.4a), and its places as the worker grouped
- * them (data/worker-protocol.ts `forPage`; absent from a port that does not group).
+ * them (data/worker-protocol.ts `serveDataCore`; absent from a port that does not group).
  */
 type InitReply = { index: StaticIndex; source: string; packs?: PackRef[]; places?: Place[] };
 /** A refreshed index's handler; `packs` and `places` are absent when a browser flow stands in for a refresh. */

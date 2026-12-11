@@ -18,12 +18,14 @@ const dist = build
   ? mkdtempSync(join(tmpdir(), 'tpbus-launch-'))
   : process.argv.find((a, i) => i > 1 && !a.startsWith('--')) || join(app, 'dist');
 if (build) {
+  process.on('exit', () => rmSync(dist, { recursive: true, force: true }));
+  // the build the app ships: no perf, debug or test flags from the shell
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('VITE_')));
   execFileSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--outDir', dist, '--emptyOutDir', '--logLevel', 'error'], {
     cwd: app,
     stdio: 'inherit',
-    env: { ...process.env, TPBUS_PREDICTOR: 'reference', VITE_OTA: '0' },
+    env: { ...env, TPBUS_PREDICTOR: 'reference', VITE_OTA: '0' },
   });
-  process.on('exit', () => rmSync(dist, { recursive: true, force: true }));
 }
 const budget = JSON.parse(readFileSync(new URL('./perf/launch-budget.json', import.meta.url), 'utf8')).bundle;
 const files = launchFiles(readFileSync(join(dist, 'index.html'), 'utf8'));

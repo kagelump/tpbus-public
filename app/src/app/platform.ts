@@ -222,7 +222,16 @@ export function glMapHost(opts: { offline: boolean }): { host: RendererMapHost; 
   // The GL backend's code (GlScene, its layers, the driver; app/gl-renderer.ts) and MapLibre itself are loaded from here, never by the
   // page's own bundle: iOS on its native map never fetches or parses them (tpbus#150). Both start now, while the app is still being wired,
   // and in parallel, so the renderer's first `init` rarely waits on either.
-  const glCode = import('./gl-renderer');
+  // A chunk that failed to load is asked for again at the next init (the host's recovery), not held as a rejection; meanwhile its
+  // failure is the init's to report.
+  const loadGlCode = () => {
+    const p = import('./gl-renderer');
+    p.catch(() => {
+      if (glCode === p) glCode = null;
+    });
+    return p;
+  };
+  let glCode: ReturnType<typeof loadGlCode> | null = loadGlCode();
   void import('../backends/gl-js/map-gl').catch(() => {}); // only warms the module cache: base-map.ts imports it and reports its failure
   let driver: MapLibreDriver | null = null,
     scene: GlScene | null = null,
@@ -236,14 +245,19 @@ export function glMapHost(opts: { offline: boolean }): { host: RendererMapHost; 
   let tileLoads: TileLoadStats | undefined;
   const makeRenderer = async (at: { container: string; start: Camera; themes: ViewThemes }) => {
     tileLoads ??= perfOn() ? new TileLoadStats() : undefined;
-    const { makeGlRenderer } = await glCode;
+    const { makeGlRenderer } = await (glCode ??= loadGlCode());
     return makeGlRenderer(at, {
       offline: opts.offline,
       noMap: PERF_NO_MAP,
       tileLoads,
       host,
       catalog: () => catalog,
-      built: parts => ({ driver, scene, feed, grid } = parts),
+      built: parts => {
+        driver = parts.driver ?? driver;
+        grid = parts.grid ?? grid;
+        scene = parts.scene ?? scene;
+        feed = parts.feed ?? feed;
+      },
       noMapReady: n => (noMap = n),
       feed: () => feed,
     });

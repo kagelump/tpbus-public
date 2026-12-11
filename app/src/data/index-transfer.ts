@@ -69,7 +69,7 @@ export function splitIndex(index: StaticIndex, places: Place[], partVisits = PAR
       inPart = 0;
     }
   }
-  if (inPart) parts.push({ event: 'index-part', visits });
+  if (Object.keys(visits).length) parts.push({ event: 'index-part', visits });
   const refs: IndexHead['sequences'] = {};
   for (const [key, list] of Object.entries(sequences)) refs[key] = list.map(v => position.get(v) ?? v);
   const placeRefs = places.map(p => ({ ...p, locations: p.locations.map(l => l.id) }));

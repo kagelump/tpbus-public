@@ -30,8 +30,9 @@ export interface GlRendererContext {
   host: RendererMapHost;
   /** The app's place list as the host last handed it over: the renderer's stop catalog. */
   catalog(): { places: readonly Place[]; weightOf: (p: Place) => number } | null;
-  /** The renderer's parts, once made; the launch grid as soon as there is one. */
-  built(parts: { driver: MapLibreDriver; scene: GlScene; feed: GlSceneFeed; grid: LaunchGrid }): void;
+  /** The renderer's parts as each is made: the driver and the launch grid first (so a scene that fails to build leaves them to the host,
+   *  as before), then the scene and its feed. */
+  built(parts: { driver?: MapLibreDriver; grid?: LaunchGrid; scene?: GlScene; feed?: GlSceneFeed }): void;
   noMapReady(noMap: NoMap): void;
   /** The feed in use (the scene's dropped route goes to it). */
   feed(): GlSceneFeed | null;
@@ -74,6 +75,7 @@ export async function makeGlRenderer(
     deadline: t0 + LAUNCH_TILE_CAP_MS,
   });
   driver.onBasemapUsable(finishLaunch);
+  ctx.built({ driver, grid });
   const catalog = ctx.catalog();
   const scene = new GlScene(map, {
     Marker: gl.Marker,
@@ -88,7 +90,7 @@ export async function makeGlRenderer(
     onRouteDropped: () => ctx.feed()?.routeDropped(),
   });
   const feed = new GlSceneFeed(scene, driver);
-  ctx.built({ driver, scene, feed, grid });
+  ctx.built({ scene, feed });
   const buses = scene.buses;
   // the ride's framing watches on the followed bus, where the bus layer draws it (the fleet is not the contract's tracks on GL)
   driver.vehicleAt = id => {

@@ -13,7 +13,7 @@ export interface CatalogState {
 
 /**
  * The catalog of `index`. The state is frozen; the index itself is not (deep-freezing it would cost boot time). `grouped` is the index's
- * places as the data worker already grouped them (data/worker-protocol.ts `forPage`), whose locations are the index's own objects: given,
+ * places as the data worker already grouped them (data/worker-protocol.ts `serveDataCore`), whose locations are the index's own objects: given,
  * the page skips grouping, the longest part of building a catalog. Absent (an index a browser flow hands over), they are grouped here.
  */
 export function buildCatalog(
