@@ -15,10 +15,14 @@ import { LAST_FIX_MAX_MS } from '../../core/user-fix';
 import { endpointKey, type PlanEndpoint } from '../../core/navigation';
 import { accessLocations, liveArrivals, liveWait } from '../../core/planner/live';
 import { buildTransitNetwork, walkSeconds, type TransitNetwork } from '../../core/planner/network';
+import { itineraryFare } from '../../core/planner/fares';
+import { DEFAULT_RIDER } from '../../core/fares/types';
+import type { FareRegistry } from '../../core/fares/engine';
 import { ACCESS_MAX_M, plan, type Itinerary, type Plan } from '../../core/planner/router';
 import type { ArrivalsResult, StaticIndex } from '../../core/types';
 import {
   endpointName,
+  fareQuote,
   fareSummaryText,
   optionShape,
   type FareQuote,
@@ -123,6 +127,8 @@ export interface PlanControllerDeps {
   online(): boolean;
   /** Fares, once fare data ships. */
   fareOf?: FareOf;
+  /** Load the fare registry (both cities' fare feeds). Rejects when a feed fails: fares stay unknown and the next plan tries again. */
+  loadFares?: () => Promise<FareRegistry>;
 }
 
 const IDLE: PlanView = {
@@ -150,6 +156,9 @@ export class PlanController {
   readonly view: ReadStore<PlanView> = this.s;
   private net: { index: StaticIndex; net: TransitNetwork } | null = null;
   private run = 0;
+  /** The fare registry for an index, once loaded; a failed load is not kept, so the next plan tries again. */
+  private fares: { index: StaticIndex; reg: FareRegistry } | null = null;
+  private faresLoading = false;
 
   constructor(private readonly d: PlanControllerDeps) {}
 
@@ -158,6 +167,33 @@ export class PlanController {
     const index = this.d.index();
     if (this.net?.index !== index) this.net = { index, net: buildTransitNetwork(index) };
     return this.net.net;
+  }
+
+  /** An option's fare: the given pricer (tests), else the loaded registry for an adult paying by card; null until fares load. */
+  private readonly fareOf: FareOf = it => {
+    if (this.d.fareOf) return this.d.fareOf(it);
+    const f = this.fares;
+    if (!f || f.index !== this.d.index()) return null;
+    return fareQuote(itineraryFare(f.reg, this.network(), it, DEFAULT_RIDER));
+  };
+
+  /** Start loading fares if they are not in for this index; when they arrive, the shown plan is priced. */
+  private ensureFares(): void {
+    const load = this.d.loadFares;
+    const index = this.d.index();
+    if (!load || this.faresLoading || this.fares?.index === index) return;
+    this.faresLoading = true;
+    load().then(
+      reg => {
+        this.faresLoading = false;
+        this.fares = { index, reg };
+        const v = this.s.get();
+        if (v.plan && index === this.d.index()) this.apply(v.plan, v.status, v.liveNote);
+      },
+      () => {
+        this.faresLoading = false;
+      },
+    );
   }
 
   /** "Your location" now, without waiting. */
@@ -221,6 +257,7 @@ export class PlanController {
 
     // The stop catalog is still loading: stay on "planning" rather than throw.
     if (!d.index()) return this.s.set({ ...resolved, status: 'loading', close });
+    this.ensureFares();
     const net = this.network();
     const now = d.now();
     const req = { from: { lat: from.lat, lon: from.lon }, to: { lat: to.lat, lon: to.lon }, departAt: departAt ?? now };
@@ -243,7 +280,7 @@ export class PlanController {
 
   private apply(p: Plan, status: PlanView['status'], liveNote: LiveNote) {
     const v = this.s.get();
-    let shown = presentPlan(p, this.d.index(), this.d.lang(), v.showAll, this.d.fareOf);
+    let shown = presentPlan(p, this.d.index(), this.d.lang(), v.showAll, this.fareOf);
     // Very close: the walk, and only what beats it.
     if (v.close) {
       const walk = shown.options.find(o => o.itinerary.legs.every(l => l.kind === 'walk'));
@@ -282,7 +319,7 @@ export class PlanController {
         })
       : [];
     const hasBus = !!it?.legs.some(l => l.kind === 'bus');
-    this.s.set({ ...v, steps, fareSummary: it && hasBus ? fareLine(this.d.fareOf?.(it) ?? null, lang) : null });
+    this.s.set({ ...v, steps, fareSummary: it && hasBus ? fareLine(this.fareOf(it), lang) : null });
   }
 
   select(key: string): void {

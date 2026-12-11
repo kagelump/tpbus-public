@@ -6,6 +6,7 @@ import {
   defaultLeaveAt,
   endpointName,
   fareRowText,
+  fareQuote,
   fareSummaryText,
   leaveAtFrom,
   leaveAtParts,
@@ -18,6 +19,7 @@ import {
   type PlanStep,
 } from '../src/features/plan/model';
 import type { BusLeg, Itinerary, WalkLeg } from '../src/core/planner/router';
+import type { TripFare } from '../src/core/fares/types';
 import type { EncodedPattern } from '../src/core/geometry/roadshapes';
 import { hashIds } from '../src/core/geometry/roadshapes';
 import type { RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
@@ -243,9 +245,33 @@ describe('trip setup helpers', () => {
     expect(fareRowText({ kind: 'range', min: 15, max: 30 }, 'en')).toBe('NT$15–30');
     expect(fareRowText({ kind: 'partial', min: 15, unknownRides: 1 }, 'zh-Hant')).toBe('$15 起');
     expect(fareRowText({ kind: 'unknown' }, 'zh-Hant')).toBeNull();
-    expect(fareSummaryText(null, 'zh-Hant')).toBe('票價　未知');
-    expect(fareSummaryText({ kind: 'known', total: 30 }, 'zh-Hant')).toBe('票價　全票 $30（電子票證）');
-    expect(fareSummaryText({ kind: 'partial', min: 15, unknownRides: 1 }, 'zh-Hant')).toBe('票價　至少 $15（1 段車資未知）');
+    expect(fareSummaryText(null, 'zh-Hant')).toBe('票價未知');
+    expect(fareSummaryText({ kind: 'known', total: 30 }, 'zh-Hant')).toBe('$30 · 全票・電子票證');
+    expect(fareSummaryText({ kind: 'range', min: 15, max: 30, maybeLess: true }, 'zh-Hant')).toBe(
+      '$15–30 · 全票・電子票證 · 可能有轉乘優惠',
+    );
+    expect(fareSummaryText({ kind: 'partial', min: 15, unknownRides: 1 }, 'en')).toBe('At least NT$15 · 1 ride unknown');
+  });
+  it("reads the fare engine's answer as one figure, a range, a floor or nothing", () => {
+    const t = (total: TripFare['total'], possible: TripFare['possible'] = []): TripFare =>
+      ({ rider: { fareClass: 'adult', payment: 'card' }, legs: [], total, applied: [], possible }) as TripFare;
+    expect(fareQuote(t({ status: 'exact', amount: { min: 30, max: 30 }, known: { min: 30, max: 30 }, unknownLegs: 0 }))).toEqual({
+      kind: 'known',
+      total: 30,
+    });
+    expect(fareQuote(t({ status: 'estimated', amount: { min: 15, max: 30 }, known: { min: 15, max: 30 }, unknownLegs: 0 }))).toEqual({
+      kind: 'range',
+      min: 15,
+      max: 30,
+    });
+    expect(
+      fareQuote(
+        t({ status: 'partial', known: { min: 15, max: 15 }, unknownLegs: 1 }, [
+          { kind: 'transfer', leg: 1, rule: 'x' } as TripFare['possible'][0],
+        ]),
+      ),
+    ).toEqual({ kind: 'partial', min: 15, unknownRides: 1, maybeLess: true });
+    expect(fareQuote(t({ status: 'unknown', known: { min: 0, max: 0 }, unknownLegs: 2 }))).toEqual({ kind: 'unknown' });
   });
   it('builds walking links with both ends, or only the end when the start is the rider', () => {
     const w = { from: { lat: 25.1, lon: 121.5 }, to: { lat: 25.2, lon: 121.6 }, fromName: 'A', toName: 'B' };
