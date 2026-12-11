@@ -1,5 +1,5 @@
-// Offline place search over the baked tpbus-geodata bundle (#698, #361): POIs by name and alias, streets by name, and house
-// numbers on a street. Pure and synchronous; the caller owns debounce, region intent (#700) and how hits mix with bus results (#368).
+// Offline place search over the baked tpbus-geodata bundle: POIs by name and alias, streets by name, and house
+// numbers on a street. Pure and synchronous; the caller owns debounce, region intent and how hits mix with bus results.
 //
 // Text is folded with core/search's `norm` (NFKC, 臺 → 台, no spaces or punctuation, lower case) after dropping accents, so 臺大
 // finds 台大, "Taipei Main" finds "Taipei main station" and "guoli taiwan" finds the pinyin alias "Guólì Táiwān". Names are searched in place, with indexOf over their columns: a name that is its own

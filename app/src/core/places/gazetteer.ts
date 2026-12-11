@@ -1,5 +1,5 @@
 // The admin gazetteer of tpbus-geodata (`osm.TW.admin.tar`): Taiwan's 22 counties and cities, their districts and townships, and
-// villages (村里), with county and district outlines simplified to 100 m. It answers "which county is this?" for #700's region
+// villages (村里), with county and district outlines simplified to 100 m. It answers "which county is this?" for the region
 // resolver: by name (the names and aliases here) and by point (regionAt, e.g. for the user's location or the map's centre).
 //
 // All coordinates are integers: degrees × 100,000.

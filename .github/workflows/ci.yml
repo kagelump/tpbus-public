@@ -21,11 +21,21 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # the private issue reference check reads the PR's commits
       - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: '**/package-lock.json'
+      # This repo is public: no issue numbers from the private tracker in what a PR adds (scripts/check-issue-refs.mjs)
+      - name: private issue references
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_TEXT: ${{ github.event.pull_request.title }}
+            ${{ github.event.pull_request.body }}
+        run: node scripts/check-issue-refs.mjs ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'

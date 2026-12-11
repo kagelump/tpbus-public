@@ -1,4 +1,4 @@
-// The journey planner's view of the bus network (#359, #364): the static index flattened into typed arrays that a round-based
+// The journey planner's view of the bus network: the static index flattened into typed arrays that a round-based
 // router can scan quickly. Built once per static index on the device (the owner's decision of 2026-12-11: plan on the phone, over the
 // data the app already holds), with no data of its own. Pure: no DOM, no map, no network.
 //
@@ -95,7 +95,7 @@ export function stopsNear(net: TransitNetwork, lat: number, lon: number, radiusM
 
 /**
  * Routes the planner never offers: sightseeing buses (臺北觀光巴士: a hop-on day ticket, not a ride on a card fare), which would
- * otherwise beat the ordinary bus on the same road (the #373 test set: Shilin MRT to the Palace Museum offered 觀光巴士藍線, not 小18).
+ * otherwise beat the ordinary bus on the same road (the planner test set: Shilin MRT to the Palace Museum offered 觀光巴士藍線, not 小18).
  * Commuter shuttles (通勤專車) stay: their service window already limits them to the hours they run.
  */
 export function plannerSkipsRoute(name: string | undefined): boolean {

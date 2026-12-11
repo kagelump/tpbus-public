@@ -1,4 +1,4 @@
-// core/planner (#364): the on-device bus journey planner. A small synthetic network checks the router's choices and the legs it
+// core/planner: the on-device bus journey planner. A small synthetic network checks the router's choices and the legs it
 // returns; the bundled Taipei seed checks it plans real trips in reasonable time.
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';

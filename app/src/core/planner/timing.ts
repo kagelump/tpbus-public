@@ -1,4 +1,4 @@
-// How long the planner expects a rider to wait for a bus, and whether the bus runs then (#364, #366). The default estimates from what
+// How long the planner expects a rider to wait for a bus, and whether the bus runs then. The default estimates from what
 // every route publishes: its service window (first and last departure, by direction) and its peak and off-peak headways. A live
 // timing source (the citywide ETA feeds the app already downloads) plugs in through `WaitProvider` and wins where it has a row;
 // every wait says where it came from, so a headway guess is never shown as a live time.

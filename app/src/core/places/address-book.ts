@@ -1,4 +1,4 @@
-// Every street in Taiwan, with the house numbers of only the counties in use (#698).
+// Every street in Taiwan, with the house numbers of only the counties in use.
 //
 // The release has one address file per (layer, county): `osm.<region>.addresses.tar` from OpenStreetMap for all 22 counties, and
 // `gov.<region>.addresses.tar` from the county's own 門牌 data where it is open (Taipei, New Taipei, Nantou). All of them are baked
