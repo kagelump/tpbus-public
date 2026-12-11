@@ -1,6 +1,6 @@
 // A quick walking-time estimate for search results: straight-line metres to the stop, stretched for the street grid, at an unhurried
 // pace. It is an estimate, not a walking route (no streets, crossings or stairs), so the UI always shows it as approximate (約 / ~) and
-// says so. Pure: no DOM, no map. Real walking routes over the OSM pedestrian graph are in core/walking/ (#362, #40), whose
+// says so. Pure: no DOM, no map. Real walking routes over the OSM pedestrian graph are in core/walking/, whose
 // straightWalks() provider is this estimate behind the same contract.
 
 /** An unhurried adult pace: 4.5 km/h. */

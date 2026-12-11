@@ -1,5 +1,5 @@
-// Which county or city a place query means (#700): a local, deterministic resolver over the admin gazetteer and the street table.
-// It returns ranked candidates with reasons, never one forced answer; the download policy (#698) decides what to do with them.
+// Which county or city a place query means: a local, deterministic resolver over the admin gazetteer and the street table.
+// It returns ranked candidates with reasons, never one forced answer; the download policy decides what to do with them.
 //
 // Evidence, strongest first:
 //   - an explicit county or city name at the start of the query (台南市, 台南, 臺南, Tainan; 新竹 means both 新竹市 and 新竹縣);
@@ -10,7 +10,7 @@
 //   - the counties of places whose name matches the whole query, when the caller passes them. Then the query is a place name and
 //     the names inside it say nothing: 台南擔仔麵, a Taipei restaurant, is not read as Tainan, nor 永康牛肉麵 as Tainan's 永康區;
 //   - the user's or the map's current county, a weak prior that only breaks ties.
-// The weights are first guesses, to be tuned against a labelled query corpus as #700 asks; nothing here is a fixed threshold.
+// The weights are first guesses, to be tuned against a labelled query corpus as the region work asks; nothing here is a fixed threshold.
 
 import { fold } from './place-search';
 import type { Gazetteer } from './gazetteer';

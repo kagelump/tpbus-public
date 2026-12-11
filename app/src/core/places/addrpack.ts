@@ -300,7 +300,7 @@ export interface EstimateLimits {
 }
 
 /**
- * Not measured yet; deliberately tight. #698 asks for explicit error budgets, so tune these from the leave-one-out error the bundle
+ * Not measured yet; deliberately tight. The download policy asks for explicit error budgets, so tune these from the leave-one-out error the bundle
  * investigation measured (median 1–3 m, p95 22–60 m in cities, far worse on sparse rural roads).
  */
 export const DEFAULT_ESTIMATE_LIMITS: EstimateLimits = { maxGap: 40, maxSpanM: 400 };

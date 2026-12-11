@@ -1,4 +1,4 @@
-// The journey planner's router (#364): from a point to a point, by bus and on foot, on the phone (owner decision 2026-12-11).
+// The journey planner's router: from a point to a point, by bus and on foot, on the phone (owner decision 2026-12-11).
 //
 // It is round-based (RAPTOR, Delling et al. 2012): round k finds the earliest arrival at every stop with k rides, so the rounds give
 // the trade-off between arriving sooner and changing buses less, at no extra cost. Taipei's buses run to headways, not timetables,
@@ -33,7 +33,7 @@ export interface PlanRequest {
 
 export interface PlanOptions {
   wait?: WaitProvider;
-  /** Walks by the walking graph (#362); without it, straight lines × WALK_DETOUR (core/walk.ts). */
+  /** Walks by the walking graph; without it, straight lines × WALK_DETOUR (core/walk.ts). */
   walks?: PlannerWalks;
 }
 

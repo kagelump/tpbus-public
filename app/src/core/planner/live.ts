@@ -1,4 +1,4 @@
-// Live waits for the journey planner (#366, step 2): the city ETA feeds the app already downloads say when the next bus of a route
+// Live waits for the journey planner (step 2): the city ETA feeds the app already downloads say when the next bus of a route
 // reaches a stop, so where a row is fresh the planner waits for that bus instead of guessing from the headway. Where the row is missing,
 // stale, unconfirmed or the bus will have gone before the rider gets there, the published headway answers instead, and the leg says so
 // (`wait: 'headway' | 'unknown'`): a guessed wait is never shown as a live one. A row saying the route does not run here now

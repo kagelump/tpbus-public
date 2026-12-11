@@ -55,6 +55,7 @@ Presubmit is the gate: run it and make it pass before committing. If you cannot 
 - **Releases and OTA:** use `npm run release` (see [docs/release.md](docs/release.md)). Never edit version numbers by hand. Anything that changes the native fingerprint (Capacitor packages or config, `app/ios`, `app/android`) needs a store release, not OTA.
 - **Secrets:** none in the repo. Signing keys (Apple team, Android keystore) are your own and stay outside it.
 - **Docs:** [docs/product-north-star.md](docs/product-north-star.md) is the canonical product direction. If you change behaviour described in `app/README.md`, `app/DESIGN.md` or a living doc listed in [docs/README.md](docs/README.md), update it in the same commit. Do not put one-off investigation write-ups next to living docs. Do not add new HANDOFF files; update the living docs instead.
+- **Public repo, no private issue numbers:** code, comments, commit messages and PR text here never cite the private tracker (`kagelump/tpbus#N`, or a bare `#N` above this repo's highest issue or PR). Describe the work instead. CI's `private issue references` step (`scripts/check-issue-refs.mjs`) fails a pull request that adds one.
 - **Commits:** small and focused. Do not commit scratch screenshots, logs or exploration scripts (`app/e2e/out/` and `perf-results/` are git-ignored for that).
 
 ## Gotchas
