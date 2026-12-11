@@ -27,6 +27,23 @@ const dropFixtures = (keep: boolean) => {
     },
   };
 };
+/**
+ * scripts/places-bench-data.mjs puts ~80 MB of place data in public/places-bench/ for bench builds (VITE_PLACES_BENCH=1); Vite copies
+ * public/ into every build, so any other build drops it.
+ */
+const dropPlacesBench = (keep: boolean) => {
+  let outDir = '';
+  return {
+    name: 'tpbus-drop-places-bench',
+    apply: (_: unknown, env: { command: string }) => env.command === 'build' && !keep,
+    configResolved(config: any) {
+      outDir = resolve(config.root, config.build.outDir);
+    },
+    closeBundle() {
+      rmSync(resolve(outDir, 'places-bench'), { recursive: true, force: true });
+    },
+  };
+};
 /** Dev only: the app POSTs its console output here (src/ui/devlog.ts) so logs from a phone appear in this terminal. */
 const deviceLog = () => ({
   name: 'tpbus-device-log',
@@ -109,7 +126,7 @@ export default defineConfig(({ command, mode }) => {
       __BUNDLED_GLYPHS__: JSON.stringify(existsSync(new URL('./public/map/fonts', import.meta.url))),
       __OTA__: JSON.stringify(otaIn(env)),
     },
-    plugins: [deviceLog(), holdReload(), dropFixtures(fixtures)],
+    plugins: [deviceLog(), holdReload(), dropFixtures(fixtures), dropPlacesBench(env.VITE_PLACES_BENCH === '1')],
     // The predictor this build has (predictorModule): production where present, else the public reference; any module with the same
     // `createPredictor` (src/app/predictor.ts is its one importer). tsconfig.json's `paths` must name the same default.
     resolve: {
