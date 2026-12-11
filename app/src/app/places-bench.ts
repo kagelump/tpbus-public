@@ -9,6 +9,8 @@ import { buildPlaceIndex, searchPlaces } from '../core/places/place-search';
 import { parsePois } from '../core/places/pois';
 import { buildRegionIndex, resolveRegion } from '../core/places/region';
 import { readTar } from '../core/places/tar';
+import { unpackPlaces, type Places, type WirePlaces } from '../core/places/transfer';
+import type { PlacesWorkerTimings } from './places-worker';
 
 const BASE = 'places-bench/';
 const QUERIES = [
@@ -76,7 +78,82 @@ function median(xs: number[]): number {
 
 const held: unknown[] = [];
 
+async function runWorkerBench(): Promise<void> {
+  await sleep(15_000);
+  log('baseline', { t: performance.now(), mode: 'worker' });
+  await sleep(10_000);
+  log('start', { t: performance.now(), ua: navigator.userAgent.replace(/\s+/g, '_').slice(0, 120) });
+  try {
+    let places: Places;
+    try {
+      places = await loadInWorker(true);
+    } catch (e) {
+      log('brotli', {
+        supported: 'no',
+        error: String((e as Error)?.message ?? e)
+          .replace(/\s+/g, '_')
+          .slice(0, 80),
+      });
+      places = await loadInWorker(false);
+    }
+    held.push(places);
+    log('loaded', { t: performance.now() });
+    queries(places.index, places.region);
+    for (let t = 0; t < HOLD_MS; t += 5_000) {
+      log('holding', { t: performance.now() });
+      await sleep(5_000);
+    }
+  } catch (e) {
+    log('error', { message: String((e as Error)?.message ?? e).replace(/\s+/g, '_') });
+  }
+  held.length = 0;
+  log('done', { t: performance.now() });
+}
+
+function queries(ix: Places['index'], rix: Places['region']): void {
+  const near = { lat: 2504700, lon: 12151700 };
+  for (const q of QUERIES) {
+    const ms: number[] = [];
+    let hits = searchPlaces(ix, q, { near, limit: 10 });
+    for (let i = 0; i < 5; i++) ms.push(time(() => (hits = searchPlaces(ix, q, { near, limit: 10 })))[1]);
+    log('search', {
+      q: q.replace(/\s+/g, '_'),
+      medianMs: median(ms),
+      maxMs: Math.max(...ms),
+      hits: hits.length,
+      first: hits[0]?.kind ?? '-',
+    });
+  }
+  for (const q of REGION_QUERIES) {
+    const ms: number[] = [];
+    let c = resolveRegion(rix, q);
+    for (let i = 0; i < 5; i++) ms.push(time(() => (c = resolveRegion(rix, q)))[1]);
+    log('region', { q: q.replace(/\s+/g, '_'), medianMs: median(ms), top: c[0] ? `${c[0].region}:${c[0].confidence.toFixed(2)}` : '-' });
+  }
+}
+
+/** Builds the data in a throwaway worker (the way the app will) and unpacks it on the page. */
+async function loadInWorker(brotli: boolean): Promise<Places> {
+  const t0 = performance.now();
+  const worker = new Worker(new URL('./places-worker.ts', import.meta.url), { type: 'module' });
+  const msg = await new Promise<{ wire?: WirePlaces; timings?: PlacesWorkerTimings; error?: string }>((res, rej) => {
+    worker.onmessage = e => res(e.data);
+    worker.onerror = e => rej(new Error(e.message));
+    worker.postMessage({ base: new URL(BASE, location.href).href, brotli });
+  });
+  worker.terminate();
+  if (!msg.wire) throw new Error(msg.error ?? 'no data');
+  const t1 = performance.now();
+  const places = unpackPlaces(msg.wire);
+  log('worker', { brotli: brotli ? 'yes' : 'no', ...msg.timings!, unpackMs: performance.now() - t1, totalMs: performance.now() - t0 });
+  return places;
+}
+
+/** `VITE_PLACES_BENCH_MODE`: `worker` (default) builds in a throwaway worker; `page` builds on the page, as the first bench did. */
+const MODE = import.meta.env.VITE_PLACES_BENCH_MODE === 'page' ? 'page' : 'worker';
+
 export async function runPlacesBench(): Promise<void> {
+  if (MODE === 'worker') return runWorkerBench();
   // let launch settle, so the baseline sample is the app alone
   await sleep(15_000);
   log('baseline', { t: performance.now() });

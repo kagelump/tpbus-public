@@ -28,27 +28,33 @@ export interface RegionCandidate {
   reasons: { reason: RegionReason; text: string }[];
 }
 
+/**
+ * The name dictionaries map a folded name to the counties it is in, as a bit mask over `regions` (bit i = regions[i]): a number per
+ * name rather than a Set, which keeps the 28k street names to a few MB.
+ */
 export interface RegionIndex {
-  /** Folded county names and short forms → counties. */
-  counties: Map<string, Set<string>>;
-  /** Folded district and township names and short forms → counties. */
-  districts: Map<string, Set<string>>;
-  /** Folded street names, lanes and alleys dropped → counties. */
-  streets: Map<string, Set<string>>;
-  /** Folded village (村里) names and short forms → counties. */
-  villages: Map<string, Set<string>>;
+  /** County codes, by bit. */
+  regions: string[];
+  /** Folded county names and short forms. */
+  counties: Map<string, number>;
+  /** Folded district and township names and short forms. */
+  districts: Map<string, number>;
+  /** Folded street names, lanes and alleys dropped. */
+  streets: Map<string, number>;
+  /** Folded village (村里) names and short forms. */
+  villages: Map<string, number>;
   /** The district and village keys that are full names (永康區), not short forms (永康). */
   fullNames: Set<string>;
   /** Number of counties, for the inverse-frequency weight. */
   regionCount: number;
 }
 
-const add = (m: Map<string, Set<string>>, key: string, region: string) => {
-  if (key.length < 2 || !region) return;
-  let s = m.get(key);
-  if (!s) m.set(key, (s = new Set()));
-  s.add(region);
-};
+/** The counties in a mask. */
+function regionsIn(ix: RegionIndex, mask: number): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < ix.regions.length; i++) if (mask & (1 << i)) out.push(ix.regions[i]!);
+  return out;
+}
 
 /** 台南市 → 台南, 永康區 → 永康, 礁溪鄉 → 礁溪; a two-character name keeps its suffix (東區 stays 東區). */
 const shortForm = (name: string): string => (name.length > 2 && /[市縣區鄉鎮村里]$/.test(name) ? name.slice(0, -1) : name);
@@ -58,9 +64,17 @@ const shortEn = (name: string): string => fold(name.replace(/\s+(county|city|dis
 const baseStreet = (name: string): string => name.replace(/\d+巷.*$/, '');
 
 export function buildRegionIndex(gaz: Gazetteer, streets: StreetTable): RegionIndex {
-  const counties = new Map<string, Set<string>>();
-  const districts = new Map<string, Set<string>>();
-  const villages = new Map<string, Set<string>>();
+  const regions = [...new Set(gaz.areas.filter(a => a.level === 4 && a.region).map(a => a.region))].sort();
+  if (regions.length > 31) throw new Error('region index: more than 31 counties');
+  const bit = new Map(regions.map((r, i) => [r, 1 << i]));
+  const add = (m: Map<string, number>, key: string, region: string) => {
+    const b = bit.get(region);
+    if (key.length < 2 || !b) return;
+    m.set(key, (m.get(key) ?? 0) | b);
+  };
+  const counties = new Map<string, number>();
+  const districts = new Map<string, number>();
+  const villages = new Map<string, number>();
   const fullNames = new Set<string>();
   const byCityName = new Map<string, string>();
   for (const a of gaz.areas) {
@@ -84,15 +98,14 @@ export function buildRegionIndex(gaz: Gazetteer, streets: StreetTable): RegionIn
       }
     }
   }
-  const streetMap = new Map<string, Set<string>>();
+  const streetMap = new Map<string, number>();
   const areaRegion = streets.areas.map(a => byCityName.get(fold(a.city)) ?? '');
   for (let i = 0; i < streetCount(streets); i++) {
     const key = fold(baseStreet(textAt(streets.names, i)));
     // a street must say more than a bare suffix: 路, 一路 and the like are not names
     if (key.length >= 3) add(streetMap, key, areaRegion[streets.area[i]!]!);
   }
-  const regionCount = new Set(gaz.areas.filter(a => a.level === 4).map(a => a.region)).size;
-  return { counties, districts, streets: streetMap, villages, fullNames, regionCount: Math.max(2, regionCount) };
+  return { regions, counties, districts, streets: streetMap, villages, fullNames, regionCount: Math.max(2, regions.length) };
 }
 
 export interface ResolveOptions {
@@ -110,7 +123,7 @@ type Kind = 'county' | 'district' | 'street' | 'village';
  * Taipei's street, not Tainan's 永康.
  */
 function findNames(ix: RegionIndex, q: string): { kind: Kind; key: string; at: number }[] {
-  const dicts: [Kind, Map<string, Set<string>>][] = [
+  const dicts: [Kind, Map<string, number>][] = [
     ['county', ix.counties],
     ['district', ix.districts],
     ['street', ix.streets],
@@ -154,13 +167,13 @@ export function resolveRegion(ix: RegionIndex, query: string, opts: ResolveOptio
   if (q && !places.length) {
     for (const { kind, key, at } of findNames(ix, q)) {
       if (kind === 'county') {
-        const regions = ix.counties.get(key)!;
+        const regions = regionsIn(ix, ix.counties.get(key)!);
         const reason = at === 0 ? 'county-prefix' : 'county';
-        for (const r of regions) credit(r, (at === 0 ? W.countyPrefix : W.county) / regions.size, reason, key);
+        for (const r of regions) credit(r, (at === 0 ? W.countyPrefix : W.county) / regions.length, reason, key);
       } else {
-        const regions = (kind === 'district' ? ix.districts : kind === 'street' ? ix.streets : ix.villages).get(key)!;
+        const regions = regionsIn(ix, (kind === 'district' ? ix.districts : kind === 'street' ? ix.streets : ix.villages).get(key)!);
         const short = kind !== 'street' && !ix.fullNames.has(key) ? W.shortForm : 1;
-        for (const r of regions) credit(r, W[kind] * idf(regions.size) * short, kind, key);
+        for (const r of regions) credit(r, W[kind] * idf(regions.length) * short, kind, key);
       }
     }
   }

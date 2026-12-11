@@ -8,7 +8,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 const tag = process.argv[2] ?? 'v2-20261211';
 const base = `https://github.com/kagelump/tpbus-geodata/releases/download/${tag}/`;
 const dir = new URL('../public/places-bench/', import.meta.url);
-const files = ['osm.TW.addresses.tar', 'osm.TW.addresses.tar.br', 'osm.TW.pois.tar', 'osm.TW.admin.tar'];
+const files = ['addresses', 'pois', 'admin'].flatMap(k => [`osm.TW.${k}.tar`, `osm.TW.${k}.tar.br`]);
 
 await mkdir(dir, { recursive: true });
 const manifest = await (await fetch(base + 'manifest.json')).json();
