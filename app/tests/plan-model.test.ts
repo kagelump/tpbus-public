@@ -102,6 +102,12 @@ describe('optionRow', () => {
       guessText: null,
       longWalkText: null,
       walkMinutes: 8,
+      seq: [
+        { kind: 'walk', min: 4 },
+        { kind: 'ride', ride: { routes: ['信義幹線'], colorIndex: 0, when: { kind: 'live', min: 6, tight: false } } },
+        { kind: 'walk', min: 4 },
+      ],
+      aria: '最快，約 24 分，10:24 到。步行約 4 分（直線約 200 公尺，為估計）；搭 信義幹線，6 分後到站（即時），在 A站 上車；步行約 4 分（直線約 200 公尺，為估計）',
     });
   });
   it('gives a headway wait as a frequency, never a countdown, and flags a guessed one', () => {
@@ -159,29 +165,39 @@ const INDEX2 = {
 };
 
 describe('optionSteps', () => {
-  it('lays a trip out as places, walks, rides and a change block, approximate after the first guessed wait', () => {
+  it('lays a trip out as a rail of places, walks and rides, with the change folded into the ride it leads to', () => {
     const steps = optionSteps(change(), INDEX2, 'zh-Hant', { origin: '你的位置', originYou: true, destination: '目的地' });
-    expect(steps.map(s => s.kind)).toEqual([
-      'place',
-      'walk',
-      'place',
-      'ride',
-      'place',
-      'change',
-      'place',
-      'ride',
-      'place',
-      'walk',
-      'place',
+    expect(steps.map(s => s.kind)).toEqual(['place', 'walk', 'ride', 'ride', 'place', 'walk', 'place']);
+    const [first, second] = steps.filter((s): s is Extract<PlanStep, { kind: 'ride' }> => s.kind === 'ride');
+    expect([first!.routeId, first!.fromLocationId, first!.ride.when, first!.change]).toEqual([
+      'tpe:R1',
+      'A',
+      { kind: 'live', min: 5, tight: false },
+      null,
     ]);
-    const ch = steps[5] as Extract<PlanStep, { kind: 'change' }>;
-    expect(ch.title).toBe('轉乘 307');
-    // A frequency-based wait is not spelled out; the 約 on the times says it.
-    expect(ch.lines).toEqual(['步行約 5 分到 C站 · 直線 300 公尺']);
+    // The change: get off at B, walk about 5 min to C, then 307 every 8 min (a frequency, never a countdown).
+    expect(second!.change).toEqual({ alightName: 'B站', walk: { min: 5, aria: '步行約 5 分（直線約 300 公尺，為估計）' }, fromColor: 0 });
+    expect(second!.ride).toEqual({ routes: ['307'], colorIndex: 1, when: { kind: 'every', min: 8 } });
+    expect(second!.aria).toContain('約每 8 分一班（不是即時到站時間）');
+    // Only the destination carries a time, and it is approximate.
     const places = steps.filter((s): s is Extract<PlanStep, { kind: 'place' }> => s.kind === 'place');
-    expect(places.map(p => p.time)).toEqual(['10:00', '10:03', '10:12', '10:17', '約 10:35', '約 10:37']);
-    const ride = steps[3] as Extract<PlanStep, { kind: 'ride' }>;
-    expect([ride.routeId, ride.fromLocationId, ride.liveText]).toEqual(['tpe:R1', 'A', '5 分後到站']);
+    expect(places.map(p => [p.role, p.time])).toEqual([
+      ['origin', null],
+      ['alight', null],
+      ['destination', '約 10:37'],
+    ]);
+  });
+  it('shows interchangeable routes, a tight live bus, and a later live bus as an estimated clock time', () => {
+    const it0 = change();
+    const [b1, , b2] = [it0.legs[1], it0.legs[2], it0.legs[3]] as [BusLeg, unknown, BusLeg];
+    const legs = [...it0.legs];
+    legs[1] = { ...b1, tight: true, alsoRoutes: ['tpe:R2'] };
+    legs[3] = { ...b2, wait: 'live' };
+    const steps = optionSteps({ ...it0, legs }, INDEX2, 'zh-Hant', { origin: '你的位置', originYou: true, destination: '目的地' });
+    const rides = steps.filter((s): s is Extract<PlanStep, { kind: 'ride' }> => s.kind === 'ride');
+    expect(rides[0]!.ride).toEqual({ routes: ['信義幹線', '307'], colorIndex: 0, when: { kind: 'live', min: 5, tight: true } });
+    expect(rides[0]!.aria).toContain('搭 信義幹線 或 307，5 分後到站（即時），可能趕不上');
+    expect(rides[1]!.ride.when).toEqual({ kind: 'at', clock: '10:21' });
   });
 });
 
@@ -265,10 +281,10 @@ describe('trip setup helpers', () => {
       '約略位置 · 忠孝東路四段122號',
     );
   });
-  it('says walks in minutes on rows, and every metre figure as straight-line', () => {
+  it('shows walks as minutes, and says every metre figure as straight-line to screen readers', () => {
     const steps = optionSteps(trip('live'), INDEX, 'zh-Hant', { origin: '你的位置', originYou: true, destination: '目的地' });
     const walks = steps.filter((s): s is Extract<PlanStep, { kind: 'walk' }> => s.kind === 'walk');
-    expect(walks.every(w => /直線 \d+ 公尺/.test(w.text))).toBe(true);
+    expect(walks.every(w => /直線約 \d+ 公尺，為估計/.test(w.aria))).toBe(true);
     // The final walk offers the maps app; the first (short) one does not.
     expect(walks.map(w => !!w.maps)).toEqual([false, true]);
   });

@@ -1,0 +1,731 @@
+/* The journey planner's sheet and trip-end picker. Loaded with the planner's lazy chunk (features/plan/feature.ts), not at launch. */
+/* The journey planner's options (features/plan). */
+#plan-sheet {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+#plan-sheet .pl-panel {
+  padding: 2px 14px calc(6px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+/* Trip setup (design of 2026-12-11): a 從 / 到 box, swap, and one 出發時間 chip. */
+#plan-sheet .pl-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+#plan-sheet .pl-head {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+#plan-sheet .pl-ends {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 12px;
+  background: var(--card, #fff);
+  overflow: hidden;
+}
+#plan-sheet .pl-end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 16px;
+  color: inherit;
+  text-align: left;
+}
+#plan-sheet .pl-end + .pl-end {
+  border-top: 1px solid rgba(0, 0, 0, 0.08);
+}
+#plan-sheet .pl-end.is-empty .pl-end-name {
+  color: var(--muted, #5b6670);
+}
+#plan-sheet .pl-end-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#plan-sheet .pl-end-word {
+  font-size: 13px;
+  color: var(--muted, #5b6670);
+}
+#plan-sheet .pl-end-icon {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid #8a949c;
+}
+#plan-sheet .pl-end-icon.is-you {
+  border-color: #fff;
+  background: #2a7de1;
+  box-shadow: 0 0 0 1.5px #2a7de1;
+}
+#plan-sheet .pl-end-icon.is-dest {
+  border: 0;
+  background: #c9372c;
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+}
+#plan-sheet .pl-head-btns {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+#plan-sheet .pl-close,
+#plan-sheet .pl-swap {
+  border: 0;
+  background: transparent;
+  font-size: 18px;
+  min-width: 44px;
+  min-height: 44px;
+  color: inherit;
+}
+#plan-sheet .pl-swap {
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 10px;
+  background: var(--card, #fff);
+}
+#plan-sheet .pl-swap[aria-disabled='true'] {
+  opacity: 0.4;
+}
+#plan-sheet .pl-when {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#plan-sheet .pl-time-chip {
+  flex: none;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  border-radius: 999px;
+  background: var(--card, #fff);
+  font: inherit;
+  font-size: 14px;
+  color: inherit;
+}
+#plan-sheet .pl-time-chip.is-set {
+  border-color: #146d50;
+  background: #146d50;
+  color: #fff;
+}
+#plan-sheet .pl-live-note {
+  font-size: 12px;
+  color: var(--muted, #5b6670);
+  text-align: right;
+}
+#plan-sheet .pl-time-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--card, #fff);
+  border: 1px solid rgba(0, 0, 0, 0.12);
+}
+#plan-sheet .pl-seg {
+  display: flex;
+  border: 1px solid #146d50;
+  border-radius: 10px;
+  overflow: hidden;
+}
+#plan-sheet .pl-seg-btn {
+  flex: 1;
+  min-height: 40px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  color: #146d50;
+}
+#plan-sheet .pl-seg-btn[aria-checked='true'] {
+  background: #146d50;
+  color: #fff;
+}
+#plan-sheet .pl-days {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+}
+#plan-sheet .pl-day,
+#plan-sheet .pl-step-btn {
+  flex: none;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  border-radius: 999px;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+}
+#plan-sheet .pl-day[aria-checked='true'] {
+  border-color: #146d50;
+  background: rgba(20, 109, 80, 0.12);
+  color: #146d50;
+  font-weight: 600;
+}
+#plan-sheet .pl-clock {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#plan-sheet .pl-time-input {
+  min-height: 36px;
+  font: inherit;
+  font-size: 16px;
+}
+#plan-sheet .pl-time-done {
+  align-self: flex-end;
+  min-height: 40px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 10px;
+  background: #146d50;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+}
+#plan-sheet .pl-notice {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 13px;
+  color: #8a5a00;
+}
+#plan-sheet .pl-notice.is-leave-at {
+  color: var(--muted, #5b6670);
+}
+#plan-sheet .pl-link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  min-height: 32px;
+  font: inherit;
+  color: #146d50;
+  font-weight: 600;
+}
+#plan-sheet .pl-state {
+  margin: 4px 0;
+}
+#plan-sheet .pl-state-head {
+  margin: 0;
+  font-weight: 600;
+}
+#plan-sheet .pl-state-line {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--muted, #5b6670);
+}
+#plan-sheet .pl-state-actions {
+  margin: 8px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#plan-sheet .pl-state-btn {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid #146d50;
+  border-radius: 10px;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  color: #146d50;
+}
+#plan-sheet .pl-fare {
+  margin-left: auto;
+  font-size: 14px;
+  font-weight: 600;
+}
+#plan-sheet .pl-fare-line {
+  margin: 6px 0 0;
+  font-size: 13px;
+}
+#plan-sheet .pl-ic {
+  width: 1.1em;
+  height: 1.1em;
+  fill: currentColor;
+  flex: none;
+}
+/* Open in Maps: a round icon on a walk row (44 px hit area); the walk-only trip's primary button keeps its words. */
+#plan-sheet .pl-maps {
+  margin-left: auto;
+  width: 44px;
+  height: 44px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #146d50;
+  text-decoration: none;
+}
+#plan-sheet .pl-maps .pl-ic {
+  width: 36px;
+  height: 36px;
+  padding: 8px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: rgba(20, 109, 80, 0.12);
+}
+#plan-sheet .pl-maps.is-primary {
+  margin: 8px 0 0;
+  width: 100%;
+  height: auto;
+  min-height: 48px;
+  border-radius: 12px;
+  background: #146d50;
+  color: #fff;
+  font-weight: 600;
+}
+#plan-sheet .pl-status {
+  margin: 8px 0;
+  color: var(--muted, #5b6670);
+}
+#plan-sheet .pl-options {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#plan-sheet .pl-option {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  background: var(--card, #fff);
+  color: inherit;
+  font: inherit;
+}
+#plan-sheet .pl-option[aria-pressed='true'] {
+  border-color: #146d50;
+  box-shadow: 0 0 0 2px rgba(20, 109, 80, 0.25);
+}
+#plan-sheet .pl-top {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+#plan-sheet .pl-dur {
+  font-size: 17px;
+}
+#plan-sheet .pl-arrive {
+  font-size: 13px;
+  color: var(--muted, #5b6670);
+}
+#plan-sheet .pl-label {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(20, 109, 80, 0.12);
+  color: #146d50;
+  font-size: 12px;
+  font-weight: 600;
+}
+#plan-sheet .pl-top .pl-label {
+  margin-left: auto;
+}
+#plan-sheet .pl-top .pl-fare + .pl-label {
+  margin-left: 0;
+}
+#plan-sheet .pl-seq {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+#plan-sheet .pl-then {
+  color: #9aa3ab;
+  font-size: 13px;
+}
+/* The walk mark: walker + minutes, always approximate. */
+#plan-sheet .pl-wk {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--muted, #5b6670);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+#plan-sheet .pl-wk.is-row {
+  font-size: 14px;
+  gap: 4px;
+}
+/* The ride primitive. WHO: one chip, interchangeable routes as segments. */
+#plan-sheet .pl-rp {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 8px;
+}
+#plan-sheet .pl-rp.is-live {
+  background: #e2f3ea;
+}
+#plan-sheet .pl-rp.is-tight {
+  background: #fdeccf;
+}
+#plan-sheet .pl-rp.is-est {
+  outline: 1px dashed #9aa3ab;
+  outline-offset: -1px;
+}
+#plan-sheet .pl-rchip {
+  display: inline-flex;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--pl-c);
+  color: #fff;
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 22px;
+}
+#plan-sheet .pl-rseg {
+  padding: 0 7px;
+}
+#plan-sheet .pl-rseg + .pl-rseg {
+  box-shadow: inset 1px 0 rgba(255, 255, 255, 0.55);
+}
+#plan-sheet .pl-rseg.is-more {
+  background: rgba(255, 255, 255, 0.18);
+}
+/* WHEN: live (dot, bold green number) and estimate (grey, ↻, 每) share nothing. */
+#plan-sheet .pl-when {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 7px 0 6px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+#plan-sheet .pl-when b {
+  font-size: 15px;
+}
+#plan-sheet .pl-when.is-live {
+  color: #0b7a4b;
+}
+#plan-sheet .pl-dot {
+  width: 7px;
+  height: 7px;
+  margin-right: 2px;
+  border-radius: 50%;
+  background: #1f9d6c;
+}
+#plan-sheet .pl-when.is-tight {
+  color: #8a4b00;
+}
+#plan-sheet .pl-tight-word {
+  margin-left: 6px;
+  font-size: 12px;
+}
+#plan-sheet .pl-when.is-est {
+  color: var(--muted, #5b6670);
+  font-weight: 400;
+}
+#plan-sheet .pl-more {
+  align-self: flex-start;
+  border: 0;
+  background: transparent;
+  color: #146d50;
+  font: inherit;
+  font-size: 14px;
+  min-height: 44px;
+  padding: 0 4px;
+}
+/* The steps: a rail. Nodes sit on a 3 px line; walks are dotted; a change sits in an amber block. */
+#plan-sheet .pl-steps {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+#plan-sheet .pl-step {
+  position: relative;
+  font-size: 15px;
+}
+#plan-sheet .pl-step.is-place {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 32px;
+}
+#plan-sheet .pl-node {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin-left: 4px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 3px solid var(--pl-c, #5b6670);
+  background: var(--card, #fff);
+}
+#plan-sheet .pl-step.is-origin .pl-node {
+  border-color: #2a7de1;
+  background: #2a7de1;
+  box-shadow: 0 0 0 3px #fff inset;
+}
+#plan-sheet .pl-step.is-destination .pl-node {
+  border-color: #d93a2b;
+  background: #d93a2b;
+}
+#plan-sheet .pl-step.is-alight .pl-name {
+  color: var(--muted, #5b6670);
+}
+#plan-sheet .pl-at {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--muted, #5b6670);
+}
+#plan-sheet .pl-wrow {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin-left: 9px;
+  padding-left: 19px;
+  border-left: 2px dotted #9aa3ab;
+}
+#plan-sheet .pl-ride {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  border: 0;
+  background: linear-gradient(var(--pl-c), var(--pl-c)) 9px 50% / 3px 100% no-repeat;
+  padding: 6px 0;
+  min-height: 56px;
+  font: inherit;
+  color: inherit;
+}
+#plan-sheet .pl-ride .pl-node {
+  align-self: flex-start;
+  margin-top: 6px;
+}
+#plan-sheet .pl-rbody {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+#plan-sheet .pl-stop {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#plan-sheet .pl-rline {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+#plan-sheet .pl-stops {
+  margin-left: auto;
+  flex: none;
+  font-size: 13px;
+  color: var(--muted, #5b6670);
+}
+#plan-sheet .pl-step.is-change {
+  margin: 4px -8px;
+  padding: 2px 8px;
+  border-radius: 12px;
+  background: #f8efdc;
+}
+#plan-sheet .pl-step.is-change .is-alight .pl-node {
+  border-color: var(--pl-c0);
+}
+/* The same stop: one node, half the old bus's colour, half the new one's. */
+#plan-sheet .pl-step.is-change.is-same .pl-ride .pl-node {
+  border-color: var(--pl-c0) var(--pl-c) var(--pl-c) var(--pl-c0);
+  transform: rotate(-45deg);
+}
+#plan-sheet .pl-start {
+  position: sticky;
+  bottom: 0;
+  margin-top: 10px;
+  width: 100%;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 14px;
+  background: #146d50;
+  color: #fff;
+  font: inherit;
+  font-size: 17px;
+  font-weight: 600;
+}
+#plan-sheet .pl-start .pl-rp {
+  background: #fff;
+  border-radius: 9px;
+  padding: 2px;
+}
+#plan-sheet .pl-state.is-close {
+  display: flex;
+  align-items: center;
+  padding: 10px 12px;
+}
+/* The planner's picker (features/plan/picker): one end of the trip, over the plan sheet; and 在地圖上選擇's fixed pin and bar. */
+#plan-picker {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 2px 14px calc(6px + env(safe-area-inset-bottom));
+  gap: 8px;
+  overflow-y: auto;
+}
+#plan-picker .pk-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#plan-picker .pk-back {
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  font-size: 22px;
+  color: inherit;
+}
+#plan-picker .pk-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  border-radius: 12px;
+  background: var(--card, #fff);
+  font: inherit;
+  font-size: 16px;
+}
+#plan-picker .pk-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+#plan-picker .pk-row {
+  width: 100%;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 4px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+}
+#plan-picker .pk-row[aria-disabled='true'] {
+  opacity: 0.5;
+}
+#plan-picker .pk-row em {
+  flex: none;
+  font-style: normal;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: #d5ebdb;
+  color: #146d50;
+}
+#plan-picker .pk-text small {
+  display: block;
+  font-size: 12px;
+  color: var(--sub);
+}
+#plan-picker .pk-icon {
+  flex: none;
+  width: 22px;
+  text-align: center;
+  color: #146d50;
+}
+#plan-picker .pk-icon.is-you::before {
+  content: '';
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #2a7de1;
+  box-shadow:
+    0 0 0 2px #fff,
+    0 0 0 3.5px #2a7de1;
+}
+#plan-picker .pk-note {
+  padding: 12px 4px;
+  font-size: 13px;
+  color: var(--sub);
+}
+#plan-picker .mp-pin {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 22px;
+  height: 22px;
+  margin: -22px 0 0 -11px;
+  border-radius: 50% 50% 50% 0;
+  background: #c9372c;
+  transform: rotate(-45deg);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+  pointer-events: none;
+  z-index: 5;
+}
+#plan-picker .mp-prompt,
+#plan-picker .mp-name {
+  margin: 0;
+}
+#plan-picker .mp-name {
+  font-size: 14px;
+  font-weight: 600;
+  min-height: 1.4em;
+}
+#plan-picker .mp-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+#plan-picker .mp-set {
+  flex: 1;
+  min-height: 44px;
+  border: 0;
+  border-radius: 12px;
+  background: #146d50;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+}
+#plan-picker .mp-cancel {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  border-radius: 12px;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+}

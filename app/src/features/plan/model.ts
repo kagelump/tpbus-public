@@ -37,6 +37,29 @@ export interface OptionChip {
   kind: 'bus' | 'walk';
 }
 
+/**
+ * When a ride's bus comes (the ride primitive's WHEN). Two families that share nothing, so a frequency never reads as a countdown:
+ * live (a bare number, shown with a dot; `tight`: the rider may miss it) and estimate (`every` N min, `first` bus not out yet,
+ * `unknown` frequency, or `at` an estimated clock time for a later bus whose prediction is live).
+ */
+export type RideWhen =
+  | { kind: 'live'; min: number; tight: boolean }
+  | { kind: 'every'; min: number }
+  | { kind: 'first' }
+  | { kind: 'unknown' }
+  | { kind: 'at'; clock: string };
+
+/** The ride primitive: which buses (the planned route first, then interchangeable ones), their colour, and when. */
+export interface Ride {
+  routes: string[];
+  colorIndex: number;
+  /** Null: not shown here (a later ride in an option row). */
+  when: RideWhen | null;
+}
+
+/** An option row's trip as a sequence: walk marks (minutes, always approximate) and rides. */
+export type SeqItem = { kind: 'walk'; min: number } | { kind: 'ride'; ride: Ride };
+
 /** What an option is best at (the design review of 2026-12-11): each shown option carries at most one. */
 export type OptionLabel = 'fastest' | 'fewestChanges' | 'direct' | 'leastWalking';
 
@@ -60,8 +83,12 @@ export interface OptionRow {
   /** The first bus: "667 2 分後到站 · 新北板橋公車站" (live), "… 約每 8 分一班 · …" (headway); null for a walk. */
   firstBusText: string | null;
   firstBusLive: boolean;
-  /** Total walking, whole minutes (0 for none); the card shows it as 🚶N. */
+  /** Total walking, whole minutes (0 for none). */
   walkMinutes: number;
+  /** The trip as the row shows it: walks and rides, the first ride with its WHEN. */
+  seq: SeqItem[];
+  /** The whole row as one sentence, for screen readers (the row itself is icons and numbers). */
+  aria: string;
   /** Set when a wait is a guess (a route with no published frequency): "1 段班距未公布，候車為估計". */
   guessText: string | null;
   /** Set when one walk is long: "最後要走約 12 分（直線 900 公尺）" / "About 12 min final walk (900 m in a straight line)". */
@@ -100,6 +127,58 @@ const stopName = (index: Pick<StaticIndex, 'locations'>, id: string, lang: Lang)
   const l = index.locations[id];
   return l ? nameFor(lang, l.name, l.nameEn) : '';
 };
+
+/** A walk this short (seconds) is left out of an option row's sequence. */
+const SEQ_WALK_MIN_S = 2 * 60;
+
+/** The ride primitive for a bus leg. `first`: the trip's first ride (a live wait is a countdown from the trip's start). */
+export function rideOf(
+  l: BusLeg,
+  index: Pick<StaticIndex, 'routes'>,
+  lang: Lang,
+  colorIndex: number,
+  first: boolean,
+  tripDepartAt: number,
+): Ride {
+  const routes = [l.routeId, ...(l.alsoRoutes ?? [])].map(id => routeName(index, id, lang));
+  let when: RideWhen;
+  if (l.wait === 'live')
+    when = first
+      ? { kind: 'live', min: Math.max(0, Math.round((l.departAt - tripDepartAt) / 60_000)), tight: !!l.tight }
+      : { kind: 'at', clock: taipeiClock(l.departAt) };
+  else if (l.wait === 'headway')
+    when = l.headwayS !== undefined ? { kind: 'every', min: Math.max(1, Math.round(l.headwayS / 60)) } : { kind: 'first' };
+  else when = { kind: 'unknown' };
+  return { routes, colorIndex, when };
+}
+
+/** The ride in words: "搭 903 或 212，3 分後到站（即時）". */
+export function rideSpoken(r: Ride, lang: Lang): string {
+  const who = r.routes.join(tr(lang, ' 或 ', ' or '));
+  const w = r.when;
+  const when = !w
+    ? ''
+    : w.kind === 'live'
+      ? tr(
+          lang,
+          `，${w.min} 分後到站（即時）${w.tight ? '，可能趕不上' : ''}`,
+          `, in ${w.min} min (live)${w.tight ? ', you might miss it' : ''}`,
+        )
+      : w.kind === 'every'
+        ? tr(lang, `，約每 ${w.min} 分一班（不是即時到站時間）`, `, about every ${w.min} min (not a live time)`)
+        : w.kind === 'first'
+          ? tr(lang, '，等首班車', ', waiting for the first bus')
+          : w.kind === 'unknown'
+            ? tr(lang, '，班距未公布，候車時間為估計', ', frequency not published; the wait is a guess')
+            : tr(lang, `，預計約 ${w.clock} 上車`, `, boarding about ${w.clock}`);
+  return tr(lang, `搭 ${who}${when}`, `Take ${who}${when}`);
+}
+
+/** A walk in words: "步行約 10 分（直線約 600 公尺，為估計）". */
+export function walkSpoken(min: number, straightM: number, lang: Lang): string {
+  const m = roundM(straightM);
+  return tr(lang, `步行約 ${min} 分（直線約 ${m} 公尺，為估計）`, `Walk about ${min} min (about ${m} m in a straight line, estimated)`);
+}
 
 /** A headway wait reads as a frequency, never as a countdown or a promise. */
 function frequencyText(b: BusLeg, lang: Lang): string {
@@ -233,6 +312,32 @@ export function optionRow(
         ? tr(lang, `最後要走約 ${min} 分（直線 ${m} 公尺）`, `About ${min} min final walk (${m} m in a straight line)`)
         : tr(lang, `其中一段要走約 ${min} 分（直線 ${m} 公尺）`, `One walk of about ${min} min (${m} m in a straight line)`);
   }
+  const seq: SeqItem[] = [];
+  const spoken: string[] = [];
+  let ri = 0;
+  it.legs.forEach(l => {
+    if (l.kind === 'walk') {
+      const min = minutesOf((l.arriveAt - l.departAt) / 1000);
+      spoken.push(walkSpoken(min, l.straightM, lang));
+      if (!buses.length || (l.arriveAt - l.departAt) / 1000 >= SEQ_WALK_MIN_S) seq.push({ kind: 'walk', min });
+      return;
+    }
+    const ride = rideOf(l, index, lang, busColor(ri), ri === 0, it.departAt);
+    seq.push({ kind: 'ride', ride: ri === 0 ? ride : { ...ride, when: null } });
+    const stop = stopName(index, l.from.locationId, lang);
+    spoken.push(rideSpoken(ride, lang) + (stop ? tr(lang, `，在 ${stop} 上車`, `, board at ${stop}`) : ''));
+    ri++;
+  });
+  const fareWords = fareRowText(fare, lang);
+  const aria = [
+    label ? tr(lang, ...LABEL_TEXT[label]) : '',
+    tr(lang, `約 ${minutes} 分`, `about ${minutes} min`),
+    tr(lang, `${taipeiClock(it.arriveAt)} 到`, `arrive ${taipeiClock(it.arriveAt)}`),
+    fareWords ? tr(lang, `票價 ${fareWords}`, `fare ${fareWords}`) : '',
+  ]
+    .filter(Boolean)
+    .join(tr(lang, '，', ', '))
+    .concat(tr(lang, '。', '. '), spoken.join(tr(lang, '；', '; ')));
   return {
     key: it.legs.map(legKey).join('|'),
     label,
@@ -246,6 +351,8 @@ export function optionRow(
     firstBusText,
     firstBusLive: first?.wait === 'live',
     walkMinutes: walksOf(it).length ? walkMin : 0,
+    seq,
+    aria,
     guessText: g
       ? tr(
           lang,
@@ -302,30 +409,43 @@ export function fareSummaryText(q: FareQuote | null, lang: Lang): string {
   }
 }
 
-/** One step of the selected option's timeline. Times after the first wait that is not live are approximate (`approx`). */
+/**
+ * One step of the selected option's timeline: a rail of places, walks and rides with no sentences (Ryan, 2026-12-11: "show, don't
+ * tell"). A change of bus is part of the ride it leads to (`change`). The words live in `aria`.
+ */
 export type PlanStep =
-  | { kind: 'place'; time: string; approx: boolean; name: string; role: 'origin' | 'board' | 'alight' | 'destination' }
+  | {
+      kind: 'place';
+      name: string;
+      role: 'origin' | 'alight' | 'destination';
+      /** "約 20:30" at the destination only. */
+      time: string | null;
+      /** An alighting stop: the palette slot of the bus left there. */
+      colorIndex?: number;
+      aria: string;
+    }
   | {
       kind: 'walk';
-      /** "步行約 5 分 · 直線 300 公尺". */
-      text: string;
-      /** A second line for a walk over WALK_NOTE_M: the straight line is an estimate. */
-      note: string | null;
+      /** Whole minutes; always shown as approximate (a straight-line estimate). */
+      min: number;
       /** "Open in Maps" for this walk (the final walk, a long first walk, a walk-only trip); null: none. */
       maps: MapsWalk | null;
+      aria: string;
     }
   | {
       kind: 'ride';
-      chip: OptionChip;
-      text: string;
-      liveText: string | null;
+      ride: Ride;
+      /** Stops ridden. */
+      stops: number;
+      /** A change of bus before this ride: where the last bus is left, the walk to this stop (null: same stop), the last bus's colour. */
+      change: { alightName: string; walk: { min: number; aria: string } | null; fromColor: number } | null;
       routeId: string;
       direction: 0 | 1;
       boarding: number;
       fromLocationId: string;
       fromStopName: string;
-    }
-  | { kind: 'change'; title: string; lines: string[] };
+      aria: string;
+    };
 
 /** A walk to hand to the OS maps app: both ends, except a start at the rider's own location, which the maps app knows better. */
 export interface MapsWalk {
@@ -351,16 +471,13 @@ export interface StepNames {
 
 export function optionSteps(it: Itinerary, index: Pick<StaticIndex, 'routes' | 'locations'>, lang: Lang, names: StepNames): PlanStep[] {
   const out: PlanStep[] = [];
-  let approx = !!names.leaveAt;
-  const clock = (ms: number) => (approx ? tr(lang, `約 ${taipeiClock(ms)}`, `~${taipeiClock(ms)}`) : taipeiClock(ms));
+  const endName = (e: WalkLeg['from']) =>
+    e.kind === 'stop' ? stopName(index, e.locationId, lang) : e.kind === 'origin' ? names.origin : names.destination;
   const walkStep = (w: WalkLeg, i: number): PlanStep => {
     const min = minutesOf((w.arriveAt - w.departAt) / 1000);
-    const m = roundM(w.straightM);
     const only = it.legs.length === 1;
     const last = i === it.legs.length - 1;
     const first = i === 0;
-    const endName = (e: WalkLeg['from']) =>
-      e.kind === 'stop' ? stopName(index, e.locationId, lang) : e.kind === 'origin' ? names.origin : names.destination;
     const maps: MapsWalk | null =
       only || last || (first && w.straightM > WALK_NOTE_M)
         ? {
@@ -370,87 +487,96 @@ export function optionSteps(it: Itinerary, index: Pick<StaticIndex, 'routes' | '
             toName: endName(w.to),
           }
         : null;
-    return {
-      kind: 'walk',
-      text: tr(lang, `步行約 ${min} 分 · 直線 ${m} 公尺`, `Walk about ${min} min · ${m} m in a straight line`),
-      note:
-        w.straightM > WALK_NOTE_M ? tr(lang, '直線估算，實際路線可能較長', 'Straight-line estimate; the real walk may be longer') : null,
-      maps,
-    };
+    return { kind: 'walk', min, maps, aria: walkSpoken(min, w.straightM, lang) };
   };
-  out.push({ kind: 'place', time: clock(it.departAt), approx, name: names.origin, role: 'origin' });
+  out.push({ kind: 'place', name: names.origin, role: 'origin', time: null, aria: names.origin });
   let bi = 0;
+  let lastBus: BusLeg | null = null;
   it.legs.forEach((l, i) => {
     const prev = it.legs[i - 1];
     if (l.kind === 'walk') {
       const next = it.legs[i + 1];
-      // A walk between two buses is part of the change block that follows.
+      // A walk between two buses is part of the change that follows.
       if (prev?.kind === 'bus' && next?.kind === 'bus') return;
+      if (prev?.kind === 'bus') {
+        const name = stopName(index, prev.to.locationId, lang);
+        out.push({
+          kind: 'place',
+          name,
+          role: 'alight',
+          time: null,
+          colorIndex: busColor(bi - 1),
+          aria: tr(lang, `在 ${name} 下車`, `Get off at ${name}`),
+        });
+      }
       out.push(walkStep(l, i));
       return;
     }
-    const name = routeName(index, l.routeId, lang);
     const from = stopName(index, l.from.locationId, lang);
-    const lead = i > 0 ? it.legs[i - 1] : undefined;
-    const changing = bi > 0;
-    if (changing) {
-      const walk = lead?.kind === 'walk' ? lead : null;
-      const lines: string[] = [];
-      // Same name, other stop (usually across the road): say so, or "walk to 信義敦化路口" reads as staying put.
-      const sameName = walk?.from.kind === 'stop' && stopName(index, walk.from.locationId, lang) === from;
-      const min = walk ? minutesOf((walk.arriveAt - walk.departAt) / 1000) : 0;
-      if (walk)
-        lines.push(
-          sameName
-            ? tr(
-                lang,
-                `步行約 ${min} 分到另一個「${from}」站牌 · 直線 ${roundM(walk.straightM)} 公尺`,
-                `About ${min} min walk to the other ${from} stop · ${roundM(walk.straightM)} m straight-line`,
-              )
-            : tr(
-                lang,
-                `步行約 ${min} 分到 ${from} · 直線 ${roundM(walk.straightM)} 公尺`,
-                `About ${min} min walk to ${from} · ${roundM(walk.straightM)} m straight-line`,
-              ),
-        );
-      if (l.wait === 'live') lines.push(waitText(l, lang));
-      out.push({
-        kind: 'change',
-        title: walk ? tr(lang, `轉乘 ${name}`, `Change to ${name}`) : tr(lang, `同站轉乘 ${name}`, `Change to ${name} here`),
-        lines,
-      });
+    const ride = rideOf(l, index, lang, busColor(bi), bi === 0, it.departAt);
+    let change: Extract<PlanStep, { kind: 'ride' }>['change'] = null;
+    let changeWords = '';
+    if (lastBus) {
+      const walk = prev?.kind === 'walk' ? prev : null;
+      const alightName = stopName(index, lastBus.to.locationId, lang);
+      const wmin = walk ? minutesOf((walk.arriveAt - walk.departAt) / 1000) : 0;
+      change = {
+        alightName,
+        walk: walk ? { min: wmin, aria: walkSpoken(wmin, walk.straightM, lang) } : null,
+        fromColor: busColor(bi - 1),
+      };
+      changeWords = walk
+        ? tr(
+            lang,
+            `換車：在 ${alightName} 下車，步行約 ${wmin} 分到 ${from}。`,
+            `Change: get off at ${alightName}, walk about ${wmin} min to ${from}. `,
+          )
+        : tr(lang, `同站換車：${from}。`, `Change at ${from}. `);
     }
-    out.push({ kind: 'place', time: clock(l.readyAt), approx, name: from, role: 'board' });
-    if (l.wait !== 'live') approx = true;
     const stops = l.alighting - l.boarding;
-    const rideMin = minutesOf((l.arriveAt - l.departAt) / 1000);
     out.push({
       kind: 'ride',
-      chip: { label: name, colorIndex: busColor(bi++), kind: 'bus' },
-      text: tr(lang, `搭 ${stops} 站 · 約 ${rideMin} 分`, `${stops} ${stops === 1 ? 'stop' : 'stops'} · about ${rideMin} min`),
-      liveText:
-        !changing && l.wait === 'live'
-          ? tr(
-              lang,
-              `${Math.max(0, Math.round((l.departAt - it.departAt) / 60_000))} 分後到站`,
-              `in ${Math.max(0, Math.round((l.departAt - it.departAt) / 60_000))} min`,
-            )
-          : null,
+      ride,
+      stops,
+      change,
       routeId: l.routeId,
       direction: l.direction,
       boarding: l.boarding,
       fromLocationId: l.from.locationId,
       fromStopName: from,
+      aria:
+        changeWords +
+        rideSpoken(ride, lang) +
+        tr(
+          lang,
+          `，在 ${from} 上車，搭 ${stops} 站。查看路線`,
+          `, board at ${from}, ${stops} ${stops === 1 ? 'stop' : 'stops'}. Open the route`,
+        ),
     });
-    out.push({ kind: 'place', time: clock(l.arriveAt), approx, name: stopName(index, l.to.locationId, lang), role: 'alight' });
+    lastBus = l;
+    bi++;
   });
-  out.push({ kind: 'place', time: clock(it.arriveAt), approx, name: names.destination, role: 'destination' });
+  const last = it.legs[it.legs.length - 1];
+  if (last?.kind === 'bus') {
+    const name = stopName(index, last.to.locationId, lang);
+    out.push({
+      kind: 'place',
+      name,
+      role: 'alight',
+      time: null,
+      colorIndex: busColor(bi - 1),
+      aria: tr(lang, `在 ${name} 下車`, `Get off at ${name}`),
+    });
+  }
+  const at = taipeiClock(it.arriveAt);
+  out.push({
+    kind: 'place',
+    name: names.destination,
+    role: 'destination',
+    time: tr(lang, `約 ${at}`, `~${at}`),
+    aria: tr(lang, `${names.destination}，預計約 ${at} 抵達`, `${names.destination}, arriving about ${at}`),
+  });
   return out;
-}
-
-function waitText(l: BusLeg, lang: Lang): string {
-  const expect = Math.max(0, Math.round((l.departAt - l.readyAt) / 60_000));
-  return tr(lang, `等約 ${expect} 分`, `Wait about ${expect} min`);
 }
 
 /** A route direction's road shape, if the app has one: `RoadBundle.patterns["routeId:direction"]`. */

@@ -198,9 +198,13 @@ describe('PlanController', () => {
     expect(v.trip.departAt).toBe(departAt);
     expect(v.liveNote).toBeNull();
     expect(v.rows[0]!.firstBusLive).toBe(false);
-    const times = v.steps.filter(s => s.kind === 'place').map(s => (s as { time: string }).time);
-    expect(times[0]).toBe('約 13:00');
-    expect(times.every(t => t.startsWith('約'))).toBe(true);
+    // No ride reads as live, and the one clock time (the destination) is approximate.
+    const rides = v.steps.filter(s => s.kind === 'ride');
+    expect(rides.length).toBeGreaterThan(0);
+    expect(rides.every(s => s.kind === 'ride' && s.ride.when?.kind !== 'live')).toBe(true);
+    const times = v.steps.flatMap(s => (s.kind === 'place' && s.time ? [s.time] : []));
+    expect(times).toHaveLength(1);
+    expect(times[0]!.startsWith('約')).toBe(true);
   });
 
   it('turns a chosen time that is near or past into now, saying so when it passed', async () => {
@@ -260,6 +264,8 @@ const ROW: OptionRow = {
   guessText: null,
   longWalkText: null,
   walkMinutes: 0,
+  seq: [],
+  aria: '',
 };
 
 const UI: PlanSheetUi = { timePanel: null, maps: { target: 'apple', named: true }, now: T0 };
@@ -324,11 +330,11 @@ describe('planSheetHtml', () => {
     expect(html).not.toContain('票價');
     // The selected option's timeline and its Start hand-off.
     expect(html).toContain('class="pl-steps"');
-    expect(html).toMatch(/class="pl-start"[^>]*>開始 · 等 綠1</);
+    expect(html).toMatch(/class="pl-start"[^>]*aria-label="開始，搭 綠1，[^"]*">.*<span>開始<\/span>.*綠1/s);
     // The final walk hands both ends to Apple Maps; the first, short one does not.
     expect(html.match(/class="pl-maps"/g)).toHaveLength(1);
     expect(html).toContain('https://maps.apple.com/?saddr=25.000000,121.517839&amp;daddr=25.000000,121.518335&amp;dirflg=w');
-    expect(html).toContain('地圖 ↗');
+    expect(html).toContain('class="pl-ic is-turn"');
     expect(html).toContain('在 Apple 地圖開啟從');
   });
   it('hides Start for a leave-at trip and says its waits are frequencies', async () => {
@@ -358,7 +364,8 @@ describe('planSheetHtml', () => {
     const v = { ...base, status: 'ready' as const, plan: { itineraries: [] }, rows: [{ ...ROW, fareText: '$30' }] };
     expect(planSheetHtml(v, 'zh-Hant', UI)).toContain('<span class="pl-fare">$30</span>');
     const u = { ...v, rows: [{ ...ROW, fareText: '票價未知' }] };
-    expect(planSheetHtml(u, 'zh-Hant', UI)).toContain('pl-fare is-unknown');
+    // An unknown fare shows nothing on the row.
+    expect(planSheetHtml(u, 'zh-Hant', UI)).not.toContain('pl-fare');
   });
   it('offers the similar options it hid', () => {
     const v = { ...base, status: 'ready' as const, plan: { itineraries: [] }, rows: [ROW], hidden: 2 };

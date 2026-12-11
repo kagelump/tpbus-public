@@ -4,7 +4,6 @@
 // Trip setup (design of 2026-12-11): the head is a 從 / 到 box with a swap button and one 出發時間 chip; the leave-at panel opens inside
 // the sheet; setup problems (no start, same place, nowhere to go) replace the options while the box stays usable.
 import { tr, type Lang } from '../../core/i18n';
-import { TOKENS } from '../../presentation/tokens';
 import { esc } from '../../ui/cards';
 import type { PlanView } from './controller';
 import {
@@ -18,10 +17,10 @@ import {
   mapsWalkUrl,
   type MapsTarget,
   type MapsWalk,
-  type OptionChip,
   type OptionRow,
   type PlanStep,
 } from './model';
+import { ICON, paletteColor, rideCompactHtml, routeChipHtml, walkMarkHtml, whenHtml } from './ride-view';
 
 /** Sheet-local state the session does not hold: the leave-at panel while it is open. */
 export interface PlanSheetUi {
@@ -33,36 +32,22 @@ export interface PlanSheetUi {
   now: number;
 }
 
-const chip = (c: OptionChip) =>
-  c.kind === 'walk'
-    ? `<span class="pl-chip is-walk">${esc(c.label)}</span>`
-    : `<span class="pl-chip" style="--pl-c:${TOKENS.palette[c.colorIndex % TOKENS.palette.length]}">${esc(c.label)}</span>`;
-
-function optionHtml(r: OptionRow, selected: boolean): string {
-  return `<li><button type="button" class="pl-option" data-key="${esc(r.key)}" aria-pressed="${selected}">
-<span class="pl-top"><b class="pl-dur">${esc(r.durationText)}</b><span class="pl-arrive">${esc(r.arriveText)}</span>${
-    r.labelText ? `<span class="pl-label">${esc(r.labelText)}</span>` : ''
-  }</span>
-<span class="pl-chips">${r.chips.map(chip).join('<span class="pl-then" aria-hidden="true">›</span>')}${
-    r.walkMinutes && r.chips.some(c => c.kind === 'bus') ? `<span class="pl-walk-total" aria-hidden="true">🚶${r.walkMinutes}</span>` : ''
-  }${
-    r.fareText
-      ? `<span class="pl-fare${r.fareText.startsWith('$') || r.fareText.startsWith('NT') ? '' : ' is-unknown'}">${esc(r.fareText)}</span>`
-      : ''
-  }</span>
-${
-  r.firstBusText ? `<span class="pl-first${r.firstBusLive ? ' is-live' : ''}">${esc(r.firstBusText)}</span>` : ''
-}<span class="pl-sr">${esc(r.detailText)}</span></button></li>`;
+/** An option row: line 1 the time, arrival, fare and label; line 2 the trip as walk marks and rides (design 2026-12-11). */
+function optionHtml(r: OptionRow, selected: boolean, lang: Lang): string {
+  const seq = r.seq
+    .map(i => (i.kind === 'walk' ? walkMarkHtml(i.min, lang, 'compact') : rideCompactHtml(i.ride, lang)))
+    .join('<span class="pl-then" aria-hidden="true">›</span>');
+  return `<li><button type="button" class="pl-option" data-key="${esc(r.key)}" aria-pressed="${selected}" aria-label="${esc(r.aria)}">
+<span class="pl-top" aria-hidden="true"><b class="pl-dur">${esc(r.durationText)}</b><span class="pl-arrive">${esc(r.arriveText)}</span>${
+    r.fareText && r.fareText !== tr(lang, '票價未知', 'Fare unknown') ? `<span class="pl-fare">${esc(r.fareText)}</span>` : ''
+  }${r.labelText ? `<span class="pl-label">${esc(r.labelText)}</span>` : ''}</span>
+<span class="pl-seq" aria-hidden="true">${seq}</span></button></li>`;
 }
 
 /** "Open in Maps": a real link (long-press and copy work on the web), always a tap, never automatic. */
 export function mapsLinkHtml(w: MapsWalk, ui: PlanSheetUi, lang: Lang, primary = false): string {
   const app = !ui.maps.named ? null : ui.maps.target === 'apple' ? ['Apple 地圖', 'Apple Maps'] : ['Google 地圖', 'Google Maps'];
-  const text = primary
-    ? app
-      ? tr(lang, `在 ${app[0]}看步行路線 ↗`, `Walking directions in ${app[1]} ↗`)
-      : tr(lang, '在地圖 App 看步行路線 ↗', 'Walking directions in a maps app ↗')
-    : tr(lang, '地圖 ↗', 'Maps ↗');
+  const text = primary ? esc(tr(lang, '步行路線', 'Walking route')) : ICON.turn;
   const from = w.fromName || tr(lang, '你的位置', 'your location');
   const label = app
     ? tr(
@@ -75,37 +60,65 @@ export function mapsLinkHtml(w: MapsWalk, ui: PlanSheetUi, lang: Lang, primary =
         `在地圖 App 開啟從 ${from} 到 ${w.toName} 的步行路線，會離開搭巴啦`,
         `Opens walking directions from ${from} to ${w.toName} in a maps app. Leaves Dabala.`,
       );
-  return `<a class="${primary ? 'pl-maps is-primary' : 'pl-maps'}" href="${esc(mapsWalkUrl(w, ui.maps.target))}" target="_blank" rel="noopener" aria-label="${esc(label)}">${esc(text)}</a>`;
+  return `<a class="${primary ? 'pl-maps is-primary' : 'pl-maps'}" href="${esc(mapsWalkUrl(w, ui.maps.target))}" target="_blank" rel="noopener" aria-label="${esc(label)}">${text}</a>`;
+}
+
+function rideRowHtml(s: Extract<PlanStep, { kind: 'ride' }>, i: number, lang: Lang): string {
+  return `<button type="button" class="pl-ride" data-step="${i}" aria-label="${esc(s.aria)}"><span class="pl-node" aria-hidden="true"></span><span class="pl-rbody" aria-hidden="true"><b class="pl-stop">${esc(
+    s.fromStopName,
+  )}</b><span class="pl-rline">${routeChipHtml(s.ride, 4)}${s.ride.when ? whenHtml(s.ride.when, lang, 'row') : ''}</span></span><span class="pl-stops" aria-hidden="true">${esc(
+    tr(lang, `${s.stops} 站`, `${s.stops} ${s.stops === 1 ? 'stop' : 'stops'}`),
+  )} ›</span></button>`;
+}
+
+function walkRowHtml(min: number, aria: string, lang: Lang, maps: string): string {
+  return `<div class="pl-wrow" role="text" aria-label="${esc(aria)}"><span aria-hidden="true">${walkMarkHtml(min, lang, 'row')}</span>${maps}</div>`;
 }
 
 function stepHtml(s: PlanStep, i: number, lang: Lang, ui: PlanSheetUi, walkOnly: boolean): string {
   switch (s.kind) {
     case 'place':
-      return `<li class="pl-step is-place is-${s.role}"><span class="pl-time">${esc(s.time)}</span><span class="pl-name">${esc(s.name)}</span></li>`;
+      return `<li class="pl-step is-place is-${s.role}"${
+        s.colorIndex !== undefined ? ` style="--pl-c:${paletteColor(s.colorIndex)}"` : ''
+      } aria-label="${esc(s.aria)}"><span class="pl-node" aria-hidden="true"></span><span class="pl-name" aria-hidden="true">${esc(
+        s.name,
+      )}</span>${s.time ? `<span class="pl-at" aria-hidden="true">${esc(s.time)}</span>` : ''}</li>`;
     case 'walk':
-      return `<li class="pl-step is-walk"><span class="pl-time"></span><span class="pl-walk"><span>${esc(s.text)}</span>${s.maps && !walkOnly ? mapsLinkHtml(s.maps, ui, lang) : ''}</span></li>`;
-    case 'ride':
-      return `<li class="pl-step is-ride" style="--pl-c:${TOKENS.palette[s.chip.colorIndex % TOKENS.palette.length]}"><span class="pl-time"></span>
-<button type="button" class="pl-ride" data-step="${i}" aria-label="${esc(tr(lang, `查看 ${s.chip.label} 路線`, `Open route ${s.chip.label}`))}">${chip(s.chip)}<span>${esc(s.text)}</span>${
-        s.liveText ? `<span class="pl-wait">${esc(s.liveText)}</span>` : ''
-      }</button></li>`;
-    case 'change':
-      return `<li class="pl-step is-change"><span class="pl-time"></span><div class="pl-change"><b>${esc(s.title)}</b>${s.lines
-        .map(l => `<span>${esc(l)}</span>`)
-        .join('')}</div></li>`;
+      return `<li class="pl-step is-walk">${walkRowHtml(s.min, s.aria, lang, s.maps && !walkOnly ? mapsLinkHtml(s.maps, ui, lang) : '')}</li>`;
+    case 'ride': {
+      const c = s.change;
+      const style = `--pl-c:${paletteColor(s.ride.colorIndex)}`;
+      if (!c) return `<li class="pl-step is-ride" style="${style}">${rideRowHtml(s, i, lang)}</li>`;
+      // A change: the get-off stop, the walk to the next stop (another stop) or one two-colour node (the same stop), then the ride.
+      const from = `--pl-c0:${paletteColor(c.fromColor)}`;
+      return `<li class="pl-step is-change${c.walk ? '' : ' is-same'}" style="${style};${from}">${
+        c.walk
+          ? `<div class="pl-step is-place is-alight"><span class="pl-node" aria-hidden="true"></span><span class="pl-name" aria-hidden="true">${esc(c.alightName)}</span></div>${walkRowHtml(
+              c.walk.min,
+              c.walk.aria,
+              lang,
+              '',
+            )}`
+          : ''
+      }${rideRowHtml(s, i, lang)}</li>`;
+    }
   }
 }
 
-/** The selected option's timeline, its fare line and its Start button (a walk-only trip: Open in Maps instead). */
+/** The selected option's steps and its Start button (a walk-only trip: Open in Maps instead). */
 function detailHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
   if (!v.steps.length) return '';
-  const first = v.steps.find(s => s.kind === 'ride');
+  const first = v.steps.find((s): s is Extract<PlanStep, { kind: 'ride' }> => s.kind === 'ride');
   const walkOnly = !first;
   const leaveAt = v.trip.departAt !== null;
   let action = '';
   if (first && !leaveAt) {
-    const start = tr(lang, `開始 · 等 ${first.chip.label}`, `Start · wait for ${first.chip.label}`);
-    action = `<button type="button" class="pl-start" data-step="${v.steps.indexOf(first)}">${esc(start)}</button>`;
+    const label = tr(lang, `開始，${first.aria}`, `Start. ${first.aria}`);
+    action = `<button type="button" class="pl-start" data-step="${v.steps.indexOf(first)}" aria-label="${esc(label)}">${ICON.play}<span>${tr(
+      lang,
+      '開始',
+      'Start',
+    )}</span>${rideCompactHtml(first.ride, lang, 2)}</button>`;
   } else if (walkOnly) {
     const walk = v.steps.find(s => s.kind === 'walk');
     if (walk?.kind === 'walk' && walk.maps) action = mapsLinkHtml(walk.maps, ui, lang, true);
@@ -259,10 +272,16 @@ function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
         );
   }
   const close = v.close
-    ? `<div class="pl-state is-close" role="status"><p class="pl-state-head">${esc(tr(lang, `很近，走路約 ${v.close.minutes} 分就到`, `It's close: about ${v.close.minutes} min on foot`))}</p><p class="pl-state-line">${esc(tr(lang, `直線 ${v.close.metres} 公尺。`, `${v.close.metres} m in a straight line.`))}</p></div>`
+    ? `<div class="pl-state is-close" role="status" aria-label="${esc(
+        tr(
+          lang,
+          `很近，走路約 ${v.close.minutes} 分就到（直線約 ${v.close.metres} 公尺）`,
+          `It's close: about ${v.close.minutes} min on foot (about ${v.close.metres} m in a straight line)`,
+        ),
+      )}"><span aria-hidden="true">${walkMarkHtml(v.close.minutes, lang, 'row')}</span></div>`
     : '';
   return `${close}<ol class="pl-options" aria-label="${tr(lang, '路線選項', 'Route options')}">${v.rows
-    .map(r => optionHtml(r, r.key === v.selectedKey))
+    .map(r => optionHtml(r, r.key === v.selectedKey, lang))
     .join('')}</ol>${
     v.hidden && !v.showAll
       ? `<button type="button" class="pl-more">${tr(lang, `另有 ${v.hidden} 個相近選項`, `${v.hidden} similar ${v.hidden === 1 ? 'option' : 'options'}`)}</button>`
