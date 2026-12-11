@@ -197,8 +197,6 @@ export class HomePanel {
       this.deps.motion?.(false, 0);
     }
     const full = p <= -0.5;
-    // Put away only once it rests there; any frame on the way back (a settle to peek) brings it back at once.
-    this.setPutAway(this.shown && (settled ? p >= 2 : this.putAway && p >= 2));
     this.el.classList.toggle('is-full', full);
     this.syncMarks(); // the card in view is highlighted only while the carousel shows
     this.glance.toggleAttribute('inert', full);
@@ -210,6 +208,9 @@ export class HomePanel {
       this.handle.setAttribute('aria-label', this.handleLabel());
     }
     this.deps.onHeight(this.shown ? h : 0, p, settled);
+    // Put away only once it rests there; any frame on the way back (a settle to peek) brings it back at once. Last: coming back paints,
+    // which can re-lay the drawer out (measurePeek), and that inner frame's height must be the one left standing.
+    this.setPutAway(this.shown && (settled ? p >= 2 : this.putAway && p >= 2));
   }
   private handleLabel() {
     const lang = this.deps.lang(),
@@ -272,7 +273,10 @@ export class HomePanel {
       this.drawer.layout();
       this.drawer.settle(stop, false); // paint() above started the live-times poll
       this.tick = window.setInterval(() => this.paint(), TICK_MS);
-    } else if (stop !== this.drawer.detent) this.drawer.settle(stop);
+    } else if (stop !== this.drawer.detent) {
+      this.drawer.settle(stop);
+      if (stop !== HOME_AWAY) this.setPutAway(false); // at once, as HomePanel.settle does (openTab focuses the tab bar next)
+    }
   }
   /**
    * Come back at peek as a stop sheet leaves (closing a stop): the sheet rises into place under the leaving one, in the same movement,
@@ -294,7 +298,14 @@ export class HomePanel {
     this.pendingPan = null;
     this.el.hidden = true;
     // It comes back at peek (features/home/controller syncHome), never put away: leave that rest now, so showing it again never passes
-    // through it (a layout at the old rest would pause the live times it has just started).
+    // through it (a layout at the old rest would pause the live times it has just started). Cleared here, not through setPutAway, which
+    // would paint a sheet that is gone.
+    if (this.putAway) {
+      this.putAway = false;
+      this.el.classList.remove('is-put-away');
+      this.el.removeAttribute('inert');
+      this.syncReopenFab();
+    }
     if (this.drawer.detent === HOME_AWAY) this.drawer.settle(1, false);
     this.poller?.stop();
     this.poller = null;
@@ -423,6 +434,7 @@ export class HomePanel {
   }
   /** Poll every side the sheet shows; a new set of sides starts a new poller (the old result still covers the sides it was fetched for). */
   private startPolling(view: HomeView) {
+    if (this.putAway) return; // no live times until it comes back (setPutAway stopped them)
     const ids = homeLocationIds(view.model, view.recents);
     const key = ids.join(',');
     if (key === this.pollIds && this.poller) return;
@@ -430,7 +442,7 @@ export class HomePanel {
     this.poller?.stop();
     this.poller = null;
     this.failed = false;
-    if (!ids.length || !this.shown || this.putAway) return; // put away: no live times until it comes back
+    if (!ids.length || !this.shown) return;
     let answered = false;
     // Sides all served by one city's routes: an empty result is polled on that city's clock (data/poller), not Taipei's.
     const city = this.modelIndex ? cityOfLocations(this.modelIndex, ids) : undefined;
@@ -507,6 +519,7 @@ export class HomePanel {
   /** Re-render. `reranked`: the order may have changed, so the carousel goes back to its first card. */
   paint(reranked = false) {
     if (!this.shown) return;
+    if (this.putAway) return this.syncReopenFab(); // nobody sees it: painted when it comes back (setPutAway); the FAB follows the language
     if (this.holding && !reranked) {
       this.paintPending = true;
       return;
