@@ -98,7 +98,7 @@ export function nativeTimeline(scenarios, home) {
   }));
 }
 
-/** The synthetic fleet of perf scenario builds (src/app/bootstrap.ts perfFleetFor and its BUS_FEEDS.tpe): 40 lines, 3 buses each, default plan. */
+/** The synthetic fleet of perf scenario builds (src/app/bus-feeds.ts perfFleetFor and its feeds.tpe): 40 lines, 3 buses each, default plan. */
 export const FLEET = { lines: 40, perLine: 3, cruise: 9, dwellMs: 15_000 };
 /** How often the native app hands the overlay a new tracks message (as JS would, a few times a minute), and how far ahead each reaches. */
 export const FEED_EVERY_MS = 15_000,

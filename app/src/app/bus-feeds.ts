@@ -41,6 +41,7 @@ export function busFeeds(env: BusFeedEnv): BusFeeds {
     tpe: (idx, s) => fetchTpeBatch(idx, s),
     ntpc: (idx, s) => fetchNtpcBatch(idx, s),
   };
+  // The __FIXTURES__ checks repeat bootstrap's on purpose: this module drops the fixture and replay paths by itself.
   if (__FIXTURES__ && env.fixtureOffline) {
     const fixtureFeeds = env.fixtureFeeds;
     feeds.tpe = (idx, s) => fetchTpeBatch(idx, s, fixtureFeeds.tpe);

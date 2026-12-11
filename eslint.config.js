@@ -137,7 +137,7 @@ const FOLLOW_FEATURES_PATTERN = {
  * refused on any object, so an alias of the map, a cast or a computed key does not get past it; `stopCamera` and `animateCamera` are
  * refused on the map host (`mapHost`, step 3.7); `stop`, a common name (`launch.stop()`, `poller?.stop()`), is refused on `*.map` (bare, behind `!` or a cast, or computed) and on an object named `m` or `map`, the names an
  * alias of the map takes. The one listed exception: the app root's dev perf hooks (startPerfScenarios, src/app/perf-scenarios.ts, which the
- * app root's block below covers too), which measure the raw map call and say so with an eslint-disable comment. The scene camera's moves (step 3.5c) are refused below, follow included since step 3.6d (its ride
+ * app root's block below covers, with the other parts moved out of it), which measure the raw map call and say so with an eslint-disable comment. The scene camera's moves (step 3.5c) are refused below, follow included since step 3.6d (its ride
  * camera is the renderer's fit per leg, `FollowRideCamera.fitRide`). `setInteractive` (step 3.5d) is refused on any object.
  */
 const CAMERA_MOVE_METHODS =
@@ -482,32 +482,35 @@ export default tseslint.config(
   }),
   // The app root (src/app/bootstrap.ts, main.ts until step 6.4) subscribes to shell/events' channels: the map host's and the sheet
   // controller's hook slots are bound once (step 1.8), and an assignment would silently take a slot from its channel.
-  // src/app/perf-scenarios.ts, the root's perf hooks moved out (#137), keeps the root's rules.
-  appSrcBlock(['app/src/app/bootstrap.ts', 'app/src/app/perf-scenarios.ts'], {
-    syntax: [
-      {
-        // The object bare, or behind a non-null assertion or a cast (`rendererHost!.onX`, `(mapHost as T).onX`).
-        selector:
-          "AssignmentExpression[left.type='MemberExpression'][left.property.name=/^on[A-Z]/]:matches([left.object.name=/^(?:mapHost|ctl|rendererHost)$/], [left.object.expression.name=/^(?:mapHost|ctl|rendererHost)$/])",
-        message: 'Subscribe to the mapEvents/sheetEvents channel (shell/events) instead of assigning the hook slot.',
-      },
-      {
-        // The sheet geometry has one copy, in shell/layout (step 1.7b): the controller frames with it, the page reads it there. The
-        // object bare or behind `!` or a cast, and a destructuring of `ctl`.
-        selector:
-          "MemberExpression[property.name=/^(?:topPx|padRight|fullPx|sheetPx|peekPx|sizes)$/]:matches([object.name='ctl'], [object.expression.name='ctl']), VariableDeclarator[init.name='ctl'] > ObjectPattern > Property[key.name=/^(?:topPx|padRight|fullPx|sheetPx|peekPx|sizes)$/]",
-        message: 'Read or configure the sheet geometry through layoutModel (shell/layout), not the controller.',
-      },
-      {
-        // What the map shows goes through the map intent (steps 3.3a, 3.3b): one writer per slot, and from step 3.4 the channels build from it.
-        selector:
-          "CallExpression[callee.type='MemberExpression'][callee.property.name=/^(?:setThemes|setLanguage|setLocations|setIslands|setCrossings|setLanes|setLaneFocus|setYou|setHeading|setRideProfile|setStopMarks|setRideAhead|setRideWatches|setPlaces|setRoute|setRouteFocusVisible|setTopPadding)$/]:matches([callee.object.name=/^(?:mapHost|rendererHost)$/], [callee.object.expression.name=/^(?:mapHost|rendererHost)$/])",
-        message: 'Write the map intent (mapIntent.write*, presentation/map-intent) instead of calling the map backend.',
-      },
-      ...NO_DIRECT_SCENE_CAMERA,
-      GL_BACKEND_VALUES,
-    ],
-  }),
+  // The parts moved out of the root (#137: bus feeds, perf hooks, telemetry wiring) keep the root's rules.
+  appSrcBlock(
+    ['app/src/app/bootstrap.ts', 'app/src/app/bus-feeds.ts', 'app/src/app/perf-scenarios.ts', 'app/src/app/telemetry-wiring.ts'],
+    {
+      syntax: [
+        {
+          // The object bare, or behind a non-null assertion or a cast (`rendererHost!.onX`, `(mapHost as T).onX`).
+          selector:
+            "AssignmentExpression[left.type='MemberExpression'][left.property.name=/^on[A-Z]/]:matches([left.object.name=/^(?:mapHost|ctl|rendererHost)$/], [left.object.expression.name=/^(?:mapHost|ctl|rendererHost)$/])",
+          message: 'Subscribe to the mapEvents/sheetEvents channel (shell/events) instead of assigning the hook slot.',
+        },
+        {
+          // The sheet geometry has one copy, in shell/layout (step 1.7b): the controller frames with it, the page reads it there. The
+          // object bare or behind `!` or a cast, and a destructuring of `ctl`.
+          selector:
+            "MemberExpression[property.name=/^(?:topPx|padRight|fullPx|sheetPx|peekPx|sizes)$/]:matches([object.name='ctl'], [object.expression.name='ctl']), VariableDeclarator[init.name='ctl'] > ObjectPattern > Property[key.name=/^(?:topPx|padRight|fullPx|sheetPx|peekPx|sizes)$/]",
+          message: 'Read or configure the sheet geometry through layoutModel (shell/layout), not the controller.',
+        },
+        {
+          // What the map shows goes through the map intent (steps 3.3a, 3.3b): one writer per slot, and from step 3.4 the channels build from it.
+          selector:
+            "CallExpression[callee.type='MemberExpression'][callee.property.name=/^(?:setThemes|setLanguage|setLocations|setIslands|setCrossings|setLanes|setLaneFocus|setYou|setHeading|setRideProfile|setStopMarks|setRideAhead|setRideWatches|setPlaces|setRoute|setRouteFocusVisible|setTopPadding)$/]:matches([callee.object.name=/^(?:mapHost|rendererHost)$/], [callee.object.expression.name=/^(?:mapHost|rendererHost)$/])",
+          message: 'Write the map intent (mapIntent.write*, presentation/map-intent) instead of calling the map backend.',
+        },
+        ...NO_DIRECT_SCENE_CAMERA,
+        GL_BACKEND_VALUES,
+      ],
+    },
+  ),
   appSrcBlock(['app/src/ui/**/*.ts'], {
     ignores: RESTRICTED_DIRS,
     patterns: [

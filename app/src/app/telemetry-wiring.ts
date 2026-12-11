@@ -67,13 +67,13 @@ export function wireTelemetry(d: TelemetryWiringDeps) {
       : undefined;
   /** The QA build's test controls in About: never in a release build. */
   const telemetryQa = qaBuild ? telemetry : undefined;
+  /** Native crash reporting: known once the binary answers; a stock binary has no DSN and stays unconfigured. */
+  const nativeDiagnostics = createNativeDiagnostics();
+  const nativeCrash = { configured: false, on: false };
   /**
    * The one "Share usage and diagnostics" switch. A QA build sends a signal only after an explicit grant, and only to its QA
    * projects; a release build sends what it was built with unless the person turned the switch off (the rollout policy).
    */
-  /** Native crash reporting: known once the binary answers; a stock binary has no DSN and stays unconfigured. */
-  const nativeDiagnostics = createNativeDiagnostics();
-  const nativeCrash = { configured: false, on: false };
   const sharing = createSharingChoice({
     storage: homeStorage,
     allows: (signal, savedChoices) => {
