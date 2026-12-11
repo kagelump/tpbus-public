@@ -24,7 +24,7 @@
     "e2e": "node e2e/run.mjs",
     "native-e2e": "node native-e2e/run.mjs",
     "perf:ride": "node scripts/perf-ride.mjs",
-    "perf:bridge": "RENDERER_SCALE_REPORT=1 vitest run tests/renderer-scale.test.ts --reporter=verbose",
+    "perf:bridge": "RENDERER_SCALE_REPORT=1 vitest run tests/renderer-scale.test.ts tests/renderer-budget.test.ts --reporter=verbose",
     "e2e:coverage": "node e2e/run.mjs --coverage"
   },
   "dependencies": {
