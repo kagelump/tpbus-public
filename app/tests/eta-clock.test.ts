@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   FEED_CLOCK_POLICY,
   SKEW_TOLERANCE_MS,
+  aheadClockCause,
   cityOfLocations,
   feedClockAction,
   feedClocksOf,
@@ -113,5 +114,28 @@ describe('cityOfLocations', () => {
     expect(cityOfLocations(index, ['C'])).toBe('tpe');
     expect(cityOfLocations(index, ['A', 'C'])).toBeUndefined();
     expect(cityOfLocations(index, ['X'])).toBeUndefined();
+  });
+});
+
+describe('aheadClockCause (#264): device skew or a feed error, when trusted time can tell', () => {
+  const NOW = Date.UTC(2026, 11, 10, 2, 0, 0); // device time
+  const est = (offsetMs: number, errorMs = 200) => ({ offsetMs, errorMs, at: NOW });
+  it('says nothing for a clock that is not ahead, or without an estimate', () => {
+    expect(aheadClockCause(NOW, NOW, est(0))).toBeNull();
+    expect(aheadClockCause(null, NOW, est(0))).toBeNull();
+    expect(aheadClockCause(NOW + 5 * 60_000, NOW, null)).toBeNull();
+  });
+  it('blames the source when its clock is ahead of trusted time too (the device clock is right)', () => {
+    expect(aheadClockCause(NOW + 5 * 60_000, NOW, est(0))).toBe('source');
+    // A fast device makes it worse, not better: still the source.
+    expect(aheadClockCause(NOW + 60_000, NOW, est(10 * 60_000))).toBe('source');
+  });
+  it('blames the device when it is clearly slow and the stamp agrees with trusted time', () => {
+    expect(aheadClockCause(NOW + 5 * 60_000, NOW, est(-5 * 60_000))).toBe('device');
+    expect(aheadClockCause(NOW + 5 * 60_000 + 20_000, NOW, est(-5 * 60_000))).toBe('device'); // within the skew tolerance of trusted time
+  });
+  it('cannot tell when the estimate is too loose, or the device only slightly slow', () => {
+    expect(aheadClockCause(NOW + 5 * 60_000, NOW, est(0, 5 * 60_000))).toBeNull();
+    expect(aheadClockCause(NOW + 40_000, NOW, est(-40_000))).toBeNull();
   });
 });

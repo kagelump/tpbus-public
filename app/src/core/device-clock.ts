@@ -29,7 +29,7 @@ export interface DeviceClockEstimate {
 export const CLOCK_SAMPLE_MAX_AGE_MS = 15 * 60_000;
 /** A round trip longer than this says too little to be worth keeping. */
 export const CLOCK_SAMPLE_MAX_RTT_MS = 10_000;
-/** The device clock is "clearly ahead" only when even the smallest offset the evidence allows is past this. */
+/** The device clock is "clearly ahead" (or "clearly behind") only when even the smallest offset the evidence allows is past this. */
 export const CLOCK_AHEAD_MS = 60_000;
 /** An HTTP `Date` header has one-second resolution (RFC 9110 IMF-fixdate). */
 export const DATE_HEADER_RESOLUTION_MS = 1000;
@@ -81,3 +81,8 @@ export function sampleFromResponse(sentAt: number, receivedAt: number, body: unk
 /** The device clock is ahead of trusted time beyond doubt (by more than CLOCK_AHEAD_MS even at the low end of the estimate). */
 export const deviceClockAhead = (c: DeviceClockEstimate | null | undefined): c is DeviceClockEstimate =>
   !!c && c.offsetMs - c.errorMs > CLOCK_AHEAD_MS;
+
+/** The device clock is behind trusted time beyond doubt (by more than CLOCK_AHEAD_MS even at the low end of the estimate). A slow clock
+ *  makes a correct source clock look ahead of the device (core/eta-clock `aheadClockCause`, #264). */
+export const deviceClockBehind = (c: DeviceClockEstimate | null | undefined): c is DeviceClockEstimate =>
+  !!c && -c.offsetMs - c.errorMs > CLOCK_AHEAD_MS;

@@ -79,15 +79,16 @@ export interface NtpcEstimate {
   sourceUpdatedAt: number;
   expiresAt?: number;
 }
-/** A New Taipei estimate read from a feed whose clock the ingest policy would not accept: no clock to date it by, and no expiry. */
+/** A New Taipei estimate read from a feed whose clock the ingest policy only lets be displayed: dated by that feed's own clock (null when
+ *  it gave none, or a future one that reads 時間未知 with the device-clock notice, as Taipei's does), and no expiry. */
 export interface DisplayOnlyEstimate {
   seconds: number;
   sourceUpdatedAt: number | null;
   expiresAt?: number;
 }
 /**
- * New Taipei's rows by `ntpcEtaKey`. `sourceUpdatedAt` is null for a `display-only` feed (its clock missing or ahead of the device): its
- * rows read 時間未知 and are never remembered (`NtpcEstimateHistory.ingest` is not given it).
+ * New Taipei's rows by `ntpcEtaKey`. For a `display-only` feed (its clock missing or ahead of the device) `sourceUpdatedAt` is the feed's
+ * own clock, null when it gave none: its rows read 時間未知 and are never remembered (`NtpcEstimateHistory.ingest` is not given it).
  */
 export interface NtpcEtaSnapshot {
   sourceUpdatedAt: number | null;
@@ -123,12 +124,15 @@ function collectEstimates<E>(
 }
 
 /**
- * A snapshot for a feed whose clock the ingest policy only lets be displayed (`display-only`): its rows, undated and without expiry, so
- * they read 時間未知. Pure: no history is read or written, so one bad stamp cannot hide the feeds after it. Null when no row is usable.
+ * A snapshot for a feed whose clock the ingest policy only lets be displayed (`display-only`): its rows, without expiry, dated by the feed's
+ * own clock (`clock`; null when it gave none) so they read 時間未知 for the same reason as Taipei's: a missing clock says the source gave
+ * none, a future one gets the device-clock notice (core/eta-clock `judgeFeedClock`, #264). Pure: no history is read or written, so one bad
+ * stamp cannot hide the feeds after it. Null when no row is usable.
  */
-export function displayOnlySnapshot(rows: Iterable<EtaRow>): NtpcEtaSnapshot | null {
-  const { estimates } = collectEstimates<DisplayOnlyEstimate>(rows, seconds => ({ seconds, sourceUpdatedAt: null }));
-  return estimates.size ? { sourceUpdatedAt: null, estimates } : null;
+export function displayOnlySnapshot(rows: Iterable<EtaRow>, clock: number | null): NtpcEtaSnapshot | null {
+  const sourceUpdatedAt = clock !== null && Number.isFinite(clock) ? clock : null;
+  const { estimates } = collectEstimates<DisplayOnlyEstimate>(rows, seconds => ({ seconds, sourceUpdatedAt }));
+  return estimates.size ? { sourceUpdatedAt, estimates } : null;
 }
 
 /** New Taipei's history: the citywide source clock and prediction history, independent of the stops on screen. */

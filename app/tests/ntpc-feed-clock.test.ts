@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { SKEW_TOLERANCE_MS } from '../src/core/eta-clock';
 import { etaLabel } from '../src/core/status';
+import { presentLocation } from '../src/core/present';
 import { NtpcEtaSnapshots } from '../src/data/ntpc-eta';
 import { parseNtpcStatic } from '../src/data/ntpc';
 import { parseArrivals, parseTaipeiTime, type Feed, type RawEta, type RawRoute, type RawStop } from '../src/data/taipei-parse';
@@ -43,14 +44,27 @@ const label = (snapshot: ReturnType<NtpcEtaSnapshots['ingest']>, now: number) =>
 };
 
 describe('NtpcEtaSnapshots with a clock the device cannot vouch for', () => {
-  it('reads a future clock as an undated snapshot (時間未知), not a failed download', () => {
+  it('reads a future clock as a display-only snapshot that keeps the clock (時間未知), not a failed download', () => {
     const s = new NtpcEtaSnapshots().ingest(FUTURE, RECEIVED);
     expect(s).not.toBeNull();
-    expect(s!.sourceUpdatedAt).toBeNull();
+    const future = parseTaipeiTime('2026/11/25 08:05:00');
+    expect(s!.sourceUpdatedAt).toBe(future); // kept, so it reads as ahead of the device (not as a missing clock), as Taipei's does
     const { arrival, label: l, result } = label(s, RECEIVED);
     expect(arrival.etaSeconds).toBe(90); // the row is kept...
     expect(l.text).toBe('時間未知'); // ...but never read as a time
-    expect(result.ntpcSourceUpdatedAt).toBeNull();
+    expect(result.ntpcSourceUpdatedAt).toBe(future);
+    expect(arrival.predictionExpiresAt).toBeUndefined(); // no history: no held estimate, no expiry
+  });
+
+  it('gives the same notice as a Taipei feed with the same clock (#264): device-clock advice when ahead, none when missing', () => {
+    const notices = (s: ReturnType<NtpcEtaSnapshots['ingest']>) =>
+      presentLocation({ result: label(s, RECEIVED).result, locationId, now: RECEIVED, lastError: null }).notices;
+    expect(notices(new NtpcEtaSnapshots().ingest(FUTURE, RECEIVED))).toEqual([
+      { kind: 'unknown', text: '無法確認資料時間，暫不顯示到站時間（請檢查裝置時間）' },
+    ]);
+    expect(notices(new NtpcEtaSnapshots().ingest(NO_CLOCK, RECEIVED))).toEqual([
+      { kind: 'unknown', text: '來源未提供更新時間，暫不顯示到站時間' },
+    ]);
   });
 
   it('reads a missing clock the same way', () => {

@@ -5,7 +5,8 @@ import type { ArrivalStatus, Direction, EtaTier } from '../core/types';
 import { etaLabel, etaUnconfirmed, freshness, remainingSeconds, tierOf, tierSuffix, unconfirmedEtaText } from '../core/status';
 import { tierMark } from './icons';
 import { deviceClockAhead, type DeviceClockEstimate } from '../core/device-clock';
-import { deviceClockAheadText } from '../core/source';
+import { aheadClockAdvice, deviceClockAheadText } from '../core/source';
+import { judgeFeedClock } from '../core/eta-clock';
 import {
   ROUTE_SOURCE_NOTE_LABEL,
   ROUTE_SOURCE_NOTE_LABEL_EN,
@@ -218,7 +219,16 @@ const arrivalNotice = (arrivals: RouteSheetArrivals, now: number, lang: Lang, cl
     const f = freshness(source, now, clock);
     // Stale on the device clock alone, unknown with the trusted-time estimate: the device clock is fast, not the data old (#263).
     if (f === 'unknown' && freshness(source, now) === 'stale') clockFast = true;
-    else if (f === 'unknown')
+    else if (f === 'unknown' && judgeFeedClock(source, now) === 'ahead') {
+      // Ahead of the device: the same advice for both cities, naming the cause when trusted time can tell (#264).
+      const why = aheadClockAdvice(
+        [...new Set(clocks)].filter(c => judgeFeedClock(c, now) === 'ahead'),
+        now,
+        clock,
+        lang,
+      );
+      return tr(lang, `到站時間暫無法確認（${why}）`, `Arrival times unavailable (${why})`);
+    } else if (f === 'unknown')
       return tr(lang, '到站時間暫無法確認（更新時間未知）', 'Arrival times unavailable (source update time unknown)');
     // Take off the least the clock is measured fast by (the oldest age the evidence allows: it never reads fresher than it may be).
     const fastBy = deviceClockAhead(clock) ? clock.offsetMs - clock.errorMs : 0;

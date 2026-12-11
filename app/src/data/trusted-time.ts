@@ -1,10 +1,19 @@
 // The device clock check (#263): when a feed reads stale on the device clock, ask a trusted clock once so the app can tell "the data is
-// old" from "the device clock is fast" (core/device-clock). The trusted clock is the New Taipei proxy's `GET /ntpc/time` (config
+// old" from "the device clock is fast" (core/device-clock); and when a feed's clock reads ahead of the device, so it can tell "the device
+// clock is slow" from "the feed's clock is wrong" (core/eta-clock `aheadClockCause`, #264). The trusted clock is the New Taipei proxy's `GET /ntpc/time` (config
 // TRUSTED_TIME_URL), a Worker on the Workers Free plan whose 100,000 requests a day every Worker shares: so the app never asks while its
-// data reads fresh, asks at most once per SAMPLE_INTERVAL_MS while it reads stale, and keeps no timer of its own.
+// data reads fresh, asks at most once per SAMPLE_INTERVAL_MS while it reads stale or ahead, and keeps no timer of its own.
 //
 // The estimate only ever changes the wording of data that is already hidden (core/status `freshness`): it never makes data read fresher.
-import { deviceClockAhead, estimateDeviceClock, sampleFromResponse, type DeviceClockEstimate, type TimeSample } from '../core/device-clock';
+import {
+  deviceClockAhead,
+  deviceClockBehind,
+  estimateDeviceClock,
+  sampleFromResponse,
+  type DeviceClockEstimate,
+  type TimeSample,
+} from '../core/device-clock';
+import { judgeFeedClock } from '../core/eta-clock';
 import { freshness } from '../core/status';
 import type { ArrivalsResult } from '../core/types';
 
@@ -34,7 +43,8 @@ export interface TrustedTimeDeps {
 export interface DeviceClockMonitor {
   /** The current estimate (null without a recent sample). */
   estimate(): DeviceClockEstimate | null;
-  /** Feed clocks just shown to the person: samples the trusted clock when one reads stale on the device clock and the rate limit allows. */
+  /** Feed clocks just shown to the person: samples the trusted clock when one reads stale or ahead on the device clock and the rate limit
+   *  allows. */
   observe(clocks: Iterable<number | null | undefined>): void;
 }
 
@@ -42,7 +52,8 @@ export function createDeviceClockMonitor(d: TrustedTimeDeps): DeviceClockMonitor
   let samples: TimeSample[] = [];
   let lastTry = -Infinity,
     inFlight = false,
-    /** The last answered sample showed the device clock right: the wait is CLOCK_OK_INTERVAL_MS. Kept past the estimate's 15 min. */
+    /** The last answered sample showed the device clock right (neither clearly ahead nor behind): the wait is CLOCK_OK_INTERVAL_MS. Kept
+     *  past the estimate's 15 min. */
     clockOk = false,
     shown: DeviceClockEstimate | null = null;
 
@@ -65,7 +76,7 @@ export function createDeviceClockMonitor(d: TrustedTimeDeps): DeviceClockMonitor
       inFlight = false;
     }
     const next = estimate();
-    clockOk = !!next && !deviceClockAhead(next);
+    clockOk = !!next && !deviceClockAhead(next) && !deviceClockBehind(next);
     if (next?.offsetMs !== shown?.offsetMs || next?.errorMs !== shown?.errorMs) {
       shown = next;
       d.onChange();
@@ -79,7 +90,7 @@ export function createDeviceClockMonitor(d: TrustedTimeDeps): DeviceClockMonitor
       if (inFlight || d.monotonic() - lastTry < wait) return;
       const now = d.now();
       for (const c of clocks)
-        if (typeof c === 'number' && freshness(c, now) === 'stale') {
+        if (typeof c === 'number' && (freshness(c, now) === 'stale' || judgeFeedClock(c, now) === 'ahead')) {
           void sample();
           return;
         }
