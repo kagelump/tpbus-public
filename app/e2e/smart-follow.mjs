@@ -150,18 +150,19 @@ try {
     );
     if (extra.missing || extra.offRoute) return;
     // GL: the bus canvas glides a bus onto a correction and never runs it backwards (core/fleet-motion.ts, as the native maps): a replay
-    // that rewinds the bus re-places it once the new track is drawn, as a predictor's re-placed bus would be.
-    await page.evaluate(async s => {
+    // that rewinds the bus re-places it once the new track is drawn, as a predictor's re-placed bus would be. In the page and not awaited,
+    // so the flow's own timing (a fit's ease it waits to see) is as without it.
+    await page.evaluate(s => {
       const layer = window.__tpbus.diagnostics.gl?.()?.buses,
         vehicle = window.__rideReplay.template.vehicle,
         until = performance.now() + 3000;
       if (!layer) return;
-      while (performance.now() < until) {
+      const look = () => {
         const k = layer.lastBuses?.find(b => b.id === vehicle)?.track.knots?.[0];
-        if (k && Math.abs(k.distanceMetres - s) < 3) break;
-        await new Promise(r => setTimeout(r, 50));
-      }
-      layer.reanchor();
+        if ((k && Math.abs(k.distanceMetres - s) < 3) || performance.now() > until) layer.reanchor();
+        else setTimeout(look, 50);
+      };
+      look();
     }, s);
   };
 
