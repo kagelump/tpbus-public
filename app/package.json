@@ -15,6 +15,7 @@
     "perf": "node scripts/perf.mjs",
     "perf:buses": "node scripts/perf-buses.mjs",
     "perf:drag": "node scripts/perf-drag.mjs",
+    "perf:launch": "node scripts/perf-launch.mjs",
     "perf:ios": "node scripts/perf-ios.mjs",
     "perf:report": "node scripts/perf-report.mjs",
     "test:perf": "node --test scripts/perf/*.test.mjs",

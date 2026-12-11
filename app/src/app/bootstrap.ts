@@ -2,7 +2,6 @@ import { ICON_LOCATE } from '../ui/icons';
 import { setButtonName } from '../ui/button-name';
 import { createPredictor } from './predictor';
 import { MapCard } from '../ui/map-card';
-import 'maplibre-gl/dist/maplibre-gl.css';
 import { DataClient, deferredWorkerHost } from '../data/client';
 import type { DevData } from './dev-data';
 import { LIVE_POLLER_PORTS, MIN_DELAY_MS, Poller } from '../data/poller';
@@ -107,8 +106,8 @@ import {
 import { parseDeepLink } from '../core/deeplink';
 import { armHeadingOnGesture } from '../data/heading';
 import { nextBusText } from '../core/next-bus';
-// eslint-disable-next-line no-restricted-syntax -- the ride's pointer kind (FollowDeps.coarsePointer), as the GL bus layer reads it
-import { COARSE_POINTER } from '../backends/gl-js/bus-layer';
+// the ride's pointer kind (FollowDeps.coarsePointer), as the GL bus layer reads it
+import { COARSE_POINTER } from '../platform/pointer';
 import type { VehicleKey } from '../core/prediction/types';
 import { directionName } from '../core/compass';
 import { mountCompassDial } from '../ui/compass-dial';
@@ -281,12 +280,16 @@ export function bootstrap(env: AppEnv): void {
       init: () => data.init(dataChoice),
       onIndex: fn => (data.onIndex = fn),
       restartWorker: reason => data.restart(reason),
-      build: i =>
-        buildCatalog(i, (label, fn) => {
-          const t = nowMs();
-          fn();
-          tlog(`  setIndex: ${label}`, t);
-        }),
+      build: (i, places) =>
+        buildCatalog(
+          i,
+          (label, fn) => {
+            const t = nowMs();
+            fn();
+            tlog(`  setIndex: ${label}`, t);
+          },
+          places,
+        ),
       clock: liveClock,
       log: liveLog,
     }),
@@ -1693,9 +1696,12 @@ export function bootstrap(env: AppEnv): void {
     if (ALL_BUSES && settings.get().showBuses) startBuses(stopSession.place);
     if (PERF_SCENARIO) void startPerfScenarios();
     routeScreen.entryReady = true;
+    // Pre-warm the search index so the first keystroke is not slow, and on a touch screen the keypad's catalog so the first tap on the
+    // search box is not either: each on its own task, a moment apart, so neither stacks onto the other and a tap can land between them
+    // (tpbus-public#84: an early tap waited ~0.3 s behind both on a 4× slowed CPU).
     setTimeout(() => {
-      searchIndex(); // pre-warm so the first keystroke is not slow
-      if (matchMedia('(pointer: coarse)').matches) routeKeyCatalog(); // and the first tap on the search box (the keypad's catalog)
+      searchIndex();
+      if (COARSE_POINTER) setTimeout(() => routeKeyCatalog(), 250);
     }, 1500);
     reveal();
     // The scheduled regions: those serving the favourites and the map's view now (not awaited), and a deep link's, which the link waits
