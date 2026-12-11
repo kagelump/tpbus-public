@@ -213,7 +213,8 @@ describe('house numbers by county, on demand', () => {
   it('refuses a pack for another source', async () => {
     const book = await buildAddressBook([{ layer: 'osm', region: 'TPE', tar: OSM }]);
     const gov = readSource(GOV);
-    if (gov.header.layer) expect(() => addPack(book, 0, { ...gov, streets: readSource(OSM).streets })).toThrow(/was given/);
+    expect(gov.header.layer).toBe('gov');
+    expect(() => addPack(book, 0, { ...gov, streets: readSource(OSM).streets })).toThrow(/was given/);
   });
 
   it('ranks address hits by how well they are placed', async () => {

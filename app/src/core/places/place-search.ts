@@ -275,8 +275,8 @@ export function searchPlaces(ix: PlaceIndex, query: string, opts: PlaceSearchOpt
   const max = opts.maxCandidates ?? 5000;
   const q = fold(query);
   if (!q) return [];
-  // a common street name (中正路100號) is in many districts: addresses take at most half the list, so places still show
-  const addresses = searchAddress(ix, query, Math.ceil(limit / 2), opts.streets ?? false, opts.near);
+  // a common street name (中正路100號) is in many districts: addresses take at most half the list while places match, so they still show
+  const addresses = searchAddress(ix, query, limit, opts.streets ?? false, opts.near);
 
   type Ranked = { hit: PoiHit | StreetHit; match: Match; alias: boolean; d: number; len: number; order: number };
   const ranked: Ranked[] = [];
@@ -320,5 +320,6 @@ export function searchPlaces(ix: PlaceIndex, query: string, opts: PlaceSearchOpt
     });
   }
   ranked.sort((a, b) => a.match - b.match || Number(a.alias) - Number(b.alias) || a.d - b.d || a.len - b.len || a.order - b.order);
-  return [...addresses, ...ranked.map(r => r.hit)].slice(0, limit);
+  const shown = addresses.slice(0, Math.max(Math.ceil(limit / 2), limit - ranked.length));
+  return [...shown, ...ranked.map(r => r.hit)].slice(0, limit);
 }
