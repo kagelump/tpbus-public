@@ -123,6 +123,10 @@ describe('presentation model (issue #8)', () => {
     expect(slow.notices).toEqual([
       { kind: 'unknown', text: '無法確認資料時間，暫不顯示到站時間（裝置時間慢了約 5 分鐘，請檢查裝置時間）' },
     ]);
+    // The device clock is measured fast: that is the advice, never "not your device".
+    expect(at({ offsetMs: 10 * 60_000, errorMs: 300, at: now }).notices).toEqual([
+      { kind: 'unknown', text: '無法確認資料時間，暫不顯示到站時間（裝置時間快了約 10 分鐘，請檢查裝置時間）' },
+    ]);
     // No estimate: the device-clock advice, as before.
     expect(at(null).notices).toEqual([{ kind: 'unknown', text: '無法確認資料時間，暫不顯示到站時間（請檢查裝置時間）' }]);
   });

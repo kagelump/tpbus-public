@@ -76,8 +76,8 @@ function offsetAmount(ms: number): [string, string] {
 
 /**
  * The advice for source clocks that read ahead of the device (core/eta-clock `judgeFeedClock` 'ahead'), the same for both cities (#264).
- * With a trusted-time estimate that settles it, it names the cause: every such clock is ahead of trusted time too ("the source's clock
- * is ahead", no device advice), or the device clock is clearly slow (how slow, from the estimate's low end). Otherwise, as without an
+ * With a trusted-time estimate that settles it, it names the cause: the device clock is clearly fast (that advice, as for stale data),
+ * every such clock is ahead of trusted time too ("the source's clock is ahead", no device advice), or the device clock is clearly slow (how slow, from the estimate's low end). Otherwise, as without an
  * estimate, "請檢查裝置時間": a clock ahead of the device is most often the device's.
  */
 export function aheadClockAdvice(
@@ -86,6 +86,9 @@ export function aheadClockAdvice(
   deviceClock: DeviceClockEstimate | null | undefined,
   lang: Lang = DEFAULT_LANG,
 ): string {
+  // A device measured fast is wrong too: say so rather than "not your device" (a stamp ahead of a fast device is ahead of trusted time).
+  const fast = deviceClockAheadText(deviceClock, lang);
+  if (fast) return fast;
   const causes = clocks.map(c => aheadClockCause(c, now, deviceClock));
   if (causes.length && causes.every(c => c === 'source'))
     return tr(lang, '來源資料時間超前實際時間，非裝置問題', "the source's clock is ahead of the real time, not your device's");

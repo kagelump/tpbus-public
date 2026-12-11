@@ -142,6 +142,16 @@ describe('route ETA presentation', () => {
       expect(unknown).not.toContain('rd-eta');
       expect(unknown).toContain(text);
     }
+    // A side mixing a missing clock and an ahead one reads the same whichever row comes first.
+    for (const order of [
+      [null, t0 + SKEW_TOLERANCE_MS + 1],
+      [t0 + SKEW_TOLERANCE_MS + 1, null],
+    ]) {
+      const byOccurrence = Object.fromEntries(
+        order.map((sourceUpdatedAt, i) => [i, { status: 'eta' as const, etaSeconds: 420, sourceUpdatedAt }]),
+      );
+      expect(view({ ...ready, byOccurrence })).toContain('source update time unknown');
+    }
     expect(view(null)).not.toContain('rd-arrivals-stale'); // no response yet
   });
 });
