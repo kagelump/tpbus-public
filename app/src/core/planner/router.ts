@@ -11,6 +11,7 @@
 import type { CandidateKey } from '../journey-controller';
 import { distM } from '../geo';
 import type { Direction, Id } from '../types';
+import { WALK_DETOUR } from '../walk';
 import { stopsNear, walkSeconds, type TransitNetwork } from './network';
 import { headwayWait, type WaitProvider, type WaitSource } from './timing';
 
@@ -32,6 +33,38 @@ export interface PlanRequest {
 
 export interface PlanOptions {
   wait?: WaitProvider;
+  /** Walks by the walking graph (#362); without it, straight lines × WALK_DETOUR (core/walk.ts). */
+  walks?: PlannerWalks;
+}
+
+/** One walk's numbers, as core/walking reports them. */
+export interface WalkInfo {
+  s: number;
+  m: number;
+  source: 'routed' | 'straight';
+  /** How many seconds `s` may be off either way. */
+  uncertaintyS: number;
+}
+
+/**
+ * The walking graph as the planner uses it: core/walking's WalkProvider, with the targets it prepared for this network's stops
+ * (`provider.targets(net.lat, net.lon)`, so target k is stop k). Structural, so core/planner does not depend on core/walking.
+ */
+export interface PlannerWalks {
+  targets: unknown;
+  provider: {
+    reachTimes(
+      point: LatLon,
+      targets: never,
+      maxS: number,
+      opts?: { toPoint?: boolean; maxM?: number },
+    ): {
+      target: ArrayLike<number>;
+      s: ArrayLike<number>;
+      walkOf(k: number): WalkInfo;
+    };
+    walk(from: LatLon, to: LatLon, maxS?: number): WalkInfo | null;
+  };
 }
 
 /** A leg's end: the request's origin or destination, or a stop (a location id). */
@@ -42,10 +75,12 @@ export interface WalkLeg {
   kind: 'walk';
   from: LegEnd;
   to: LegEnd;
-  /** Straight-line metres; the time assumes a detour (core/walk.ts). Not a walking route. */
+  /** Straight-line metres between the ends, whatever the walk's source. */
   straightM: number;
   departAt: number;
   arriveAt: number;
+  /** The walk by the walking graph, when one was used for this leg (absent: straight-line estimate, core/walk.ts). */
+  walk?: WalkInfo;
 }
 
 export interface BusLeg {
@@ -125,6 +160,33 @@ interface ReadyParent {
   round: number; // -1: walked from the origin
   stop: number; // the stop the ride arrived at (round ≥ 0), or the stop itself for the origin
   walkM: number;
+  walk?: () => WalkInfo;
+}
+
+/** A stop within walking reach of the origin (or of the destination, walking from it). */
+interface EndStop {
+  stop: number;
+  s: number;
+  straightM: number;
+  walk?: () => WalkInfo;
+}
+
+const served = (net: TransitNetwork, s: number) => net.patternsAt[s + 1]! > net.patternsAt[s]!;
+
+/** Stops a walk of at most `accessM` straight-line metres (or its walking time, by the graph) from `p`, or to it. */
+function endStops(net: TransitNetwork, p: LatLon, accessM: number, walks: PlannerWalks | undefined, toPoint: boolean): EndStop[] {
+  if (!walks)
+    return stopsNear(net, p.lat, p.lon, accessM)
+      .filter(a => served(net, a.stop))
+      .map(a => ({ stop: a.stop, s: walkSeconds(a.m), straightM: a.m }));
+  const r = walks.provider.reachTimes(p, walks.targets as never, walkSeconds(accessM), { toPoint, maxM: accessM * WALK_DETOUR });
+  const out: EndStop[] = [];
+  for (let k = 0; k < r.target.length; k++) {
+    const stop = r.target[k]!;
+    if (!served(net, stop)) continue;
+    out.push({ stop, s: r.s[k]!, straightM: distM(p.lat, p.lon, net.lat[stop]!, net.lon[stop]!), walk: () => r.walkOf(k) });
+  }
+  return out;
 }
 
 /**
@@ -142,22 +204,31 @@ export function plan(net: TransitNetwork, req: PlanRequest, opts: PlanOptions = 
   const t0 = req.departAt / 1000;
   const itineraries: Itinerary[] = [];
   const directM = distM(req.from.lat, req.from.lon, req.to.lat, req.to.lon);
-  const walkOnly = walkSeconds(directM);
+  const routed = opts.walks?.provider.walk(req.from, req.to, WALK_ONLY_MAX_S) ?? null;
+  const walkOnly = routed ? routed.s : walkSeconds(directM);
   const origin: LegEnd = { kind: 'origin', ...pick(req.from) };
   const destination: LegEnd = { kind: 'destination', ...pick(req.to) };
   if (walkOnly <= WALK_ONLY_MAX_S) {
     itineraries.push(
       summarise([
-        { kind: 'walk', from: origin, to: destination, straightM: directM, departAt: req.departAt, arriveAt: (t0 + walkOnly) * 1000 },
+        {
+          kind: 'walk',
+          from: origin,
+          to: destination,
+          straightM: directM,
+          departAt: req.departAt,
+          arriveAt: (t0 + walkOnly) * 1000,
+          ...(routed ? { walk: routed } : {}),
+        },
       ]),
     );
   }
-  const first = raptor(net, req, wait, accessM, itineraries.length ? t0 + walkOnly : INF);
+  const first = raptor(net, req, wait, accessM, itineraries.length ? t0 + walkOnly : INF, opts.walks);
   if (first.empty) return { itineraries, empty: itineraries.length ? undefined : first.empty };
   const rides = [...first.itineraries];
   const leastWalk = Math.min(...rides.map(it => it.walkS));
   if (accessM > SHORT_ACCESS_M && leastWalk > walkSeconds(SHORT_ACCESS_M) / 2) {
-    const second = raptor(net, req, wait, SHORT_ACCESS_M, INF);
+    const second = raptor(net, req, wait, SHORT_ACCESS_M, INF, opts.walks);
     rides.push(...second.itineraries);
   }
   itineraries.push(...paretoFront(rides));
@@ -192,6 +263,7 @@ function raptor(
   wait: WaitProvider,
   accessM: number,
   beat: number,
+  walks: PlannerWalks | undefined,
 ): { itineraries: Itinerary[]; empty?: Plan['empty'] } {
   const rounds = Math.max(1, Math.min(5, (req.maxTransfers ?? 2) + 1));
   const n = net.ids.length;
@@ -200,20 +272,24 @@ function raptor(
   const origin: LegEnd = { kind: 'origin', ...pick(req.from) };
   const destination: LegEnd = { kind: 'destination', ...pick(req.to) };
 
-  const access = stopsNear(net, req.from.lat, req.from.lon, accessM).filter(a => net.patternsAt[a.stop + 1]! > net.patternsAt[a.stop]!);
-  const egress = stopsNear(net, req.to.lat, req.to.lon, accessM).filter(a => net.patternsAt[a.stop + 1]! > net.patternsAt[a.stop]!);
+  const access = endStops(net, req.from, accessM, walks, false);
+  const egress = endStops(net, req.to, accessM, walks, true);
   if (!access.length) return { itineraries, empty: 'noStopsNearOrigin' };
   if (!egress.length) return { itineraries, empty: 'noStopsNearDestination' };
   const egressS = new Map<number, number>();
-  for (const e of egress) egressS.set(e.stop, walkSeconds(e.m));
+  const egressBy = new Map<number, EndStop>();
+  for (const e of egress) {
+    egressS.set(e.stop, e.s);
+    egressBy.set(e.stop, e);
+  }
 
   // ready[k][s]: earliest time at s, ready to board a (k+1)-th ride. ready[0] is the walk from the origin.
   const ready: Float64Array[] = [new Float64Array(n).fill(INF)];
   const readyFrom: (ReadyParent | undefined)[][] = [[]];
   const marked = new Uint8Array(n);
   for (const a of access) {
-    ready[0]![a.stop] = t0 + walkSeconds(a.m);
-    readyFrom[0]![a.stop] = { round: -1, stop: a.stop, walkM: a.m };
+    ready[0]![a.stop] = t0 + a.s;
+    readyFrom[0]![a.stop] = { round: -1, stop: a.stop, walkM: a.straightM, ...(a.walk ? { walk: a.walk } : {}) };
     marked[a.stop] = 1;
   }
   const bestArrive = new Float64Array(n).fill(INF);
@@ -319,7 +395,7 @@ function raptor(
   }
 
   for (const res of results) {
-    const legs = rebuild(net, req, res, rideFrom, readyFrom, egressS, origin, destination);
+    const legs = rebuild(net, req, res, rideFrom, readyFrom, egressBy, origin, destination);
     if (legs) itineraries.push(summarise(legs));
   }
   return { itineraries, empty: itineraries.length ? undefined : 'noRoute' };
@@ -356,19 +432,21 @@ function rebuild(
   res: { round: number; stop: number; at: number },
   rideFrom: (RideParent | undefined)[][],
   readyFrom: (ReadyParent | undefined)[][],
-  egressS: Map<number, number>,
+  egressBy: Map<number, EndStop>,
   origin: LegEnd,
   destination: LegEnd,
 ): Leg[] | null {
   const legs: Leg[] = [];
   const last = stopEnd(net, res.stop);
+  const out = egressBy.get(res.stop)!;
   legs.push({
     kind: 'walk',
     from: last,
     to: destination,
     straightM: distM(last.lat, last.lon, destination.lat, destination.lon),
-    departAt: (res.at - egressS.get(res.stop)!) * 1000,
+    departAt: (res.at - out.s) * 1000,
     arriveAt: res.at * 1000,
+    ...(out.walk ? { walk: out.walk() } : {}),
   });
   let round = res.round;
   let stop = res.stop;
@@ -400,7 +478,15 @@ function rebuild(
     });
     if (how.round < 0) {
       const to = stopEnd(net, boardStop);
-      legs.push({ kind: 'walk', from: origin, to, straightM: how.walkM, departAt: req.departAt, arriveAt: ride.ready * 1000 });
+      legs.push({
+        kind: 'walk',
+        from: origin,
+        to,
+        straightM: how.walkM,
+        departAt: req.departAt,
+        arriveAt: ride.ready * 1000,
+        ...(how.walk ? { walk: how.walk() } : {}),
+      });
       break;
     }
     if (how.stop !== boardStop) {

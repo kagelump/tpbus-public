@@ -3,9 +3,10 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
+import { distM } from '../src/core/geo';
 import { accessLocations, liveArrivals, liveWait, type LiveArrival } from '../src/core/planner/live';
-import { buildTransitNetwork, stopsNear } from '../src/core/planner/network';
-import { candidateKey, plan, type BusLeg } from '../src/core/planner/router';
+import { buildTransitNetwork, stopsNear, walkSeconds, withWalkTransfers } from '../src/core/planner/network';
+import { candidateKey, plan, type BusLeg, type PlannerWalks, type WalkLeg } from '../src/core/planner/router';
 import { headwayWait, parseHeadway, taipeiLocal, type WaitProvider } from '../src/core/planner/timing';
 import type { RouteService, RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
 
@@ -185,6 +186,46 @@ describe('which routes and options', () => {
       ['tpe:H', ['tpe:H2']],
       ['tpe:V', undefined],
     ]);
+  });
+});
+
+describe('walks by the walking graph', () => {
+  // A stand-in for core/walking's provider: every walk takes twice the straight-line estimate, and is "routed".
+  const slow = (m: number) => ({ s: 2 * walkSeconds(m), m: m * 1.3, source: 'routed' as const, uncertaintyS: 30 });
+  const walks: PlannerWalks = {
+    targets: null,
+    provider: {
+      reachTimes(p, _t, maxS, o) {
+        const hits = stopsNear(NET, p.lat, p.lon, 2000)
+          .map(h => ({ ...h, w: slow(h.m) }))
+          .filter(h => h.w.s <= maxS && (!o?.maxM || h.w.m <= o.maxM));
+        return { target: hits.map(h => h.stop), s: hits.map(h => h.w.s), walkOf: k => hits[k]!.w };
+      },
+      walk: (a, b, maxS) => {
+        const w = slow(distM(a.lat, a.lon, b.lat, b.lon));
+        return maxS !== undefined && w.s > maxS ? null : w;
+      },
+    },
+  };
+  it('times the first and last walks by the graph, and puts its numbers on the leg', () => {
+    const plain = plan(NET, { from: FROM, to: TO, departAt: WED_10 }).itineraries[0]!;
+    const routed = plan(NET, { from: FROM, to: TO, departAt: WED_10 }, { walks }).itineraries[0]!;
+    const first = routed.legs[0] as WalkLeg;
+    expect(first.walk?.source).toBe('routed');
+    expect((first.arriveAt - first.departAt) / 1000).toBeCloseTo(first.walk!.s, 0);
+    expect(first.straightM).toBeCloseTo((plain.legs[0] as WalkLeg).straightM, 0);
+    expect(routed.walkS).toBeGreaterThan(plain.walkS * 1.5);
+  });
+  it("replaces the straight-line transfers with the graph's, keeping only served stops", () => {
+    const s = NET.ids.length;
+    const x = NET.indexOf.get('tpe:X')!,
+      v1 = NET.indexOf.get('tpe:V1')!;
+    const at = new Int32Array(s + 1).fill(0);
+    for (let i = x + 1; i <= s; i++) at[i] = 1;
+    const net = withWalkTransfers(NET, { at, to: [v1], s: [123] });
+    expect(Array.from(net.transferTo)).toEqual([v1]);
+    expect(Array.from(net.transferS)).toEqual([123]);
+    expect(net.transfersAt[x + 1]! - net.transfersAt[x]!).toBe(1);
   });
 });
 
