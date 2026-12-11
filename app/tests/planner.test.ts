@@ -1,0 +1,215 @@
+// core/planner (#364): the on-device bus journey planner. A small synthetic network checks the router's choices and the legs it
+// returns; the bundled Taipei seed checks it plans real trips in reasonable time.
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+import { describe, expect, it } from 'vitest';
+import { buildTransitNetwork, stopsNear } from '../src/core/planner/network';
+import { candidateKey, plan, type BusLeg } from '../src/core/planner/router';
+import { headwayWait, parseHeadway, taipeiClock, type WaitProvider } from '../src/core/planner/timing';
+import type { RouteService, RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
+
+const LAT0 = 25,
+  LON0 = 121.5;
+/** Metres east and north of (LAT0, LON0) to lat/lon. */
+const at = (x: number, y: number) => ({ lat: LAT0 + y / 111_195, lon: LON0 + x / (111_195 * Math.cos((LAT0 * Math.PI) / 180)) });
+
+const ALL_DAY: RouteService = { first: '05:30', last: '23:00', peakHeadway: '0408', offPeakHeadway: '1020', note: null };
+
+interface RouteDef {
+  stops: string[];
+  service?: RouteService;
+  alightOnly?: string[];
+}
+function index(stops: Record<string, [number, number]>, routes: Record<string, RouteDef>): StaticIndex {
+  const locations: Record<string, StopLocation> = {};
+  for (const [id, [x, y]] of Object.entries(stops))
+    locations[`tpe:${id}`] = { id: `tpe:${id}`, name: id, address: '', bearing: '', ...at(x, y) };
+  const sequences: Record<string, RouteVisit[]> = {};
+  const visitsByLocation: Record<string, RouteVisit[]> = {};
+  for (const [id, def] of Object.entries(routes)) {
+    const routeId = `tpe:${id}`;
+    sequences[`${routeId}:0`] = def.stops.map((s, i) => {
+      const v: RouteVisit = { routeId, direction: 0, stopId: `${routeId}:${i}`, seq: i + 1, locationId: `tpe:${s}`, name: s };
+      if (def.alightOnly?.includes(s)) v.alightOnly = true;
+      (visitsByLocation[v.locationId] ??= []).push(v);
+      return v;
+    });
+  }
+  return {
+    version: 1,
+    builtAt: 0,
+    sourceUpdatedAt: '',
+    locations,
+    routes: Object.fromEntries(
+      Object.entries(routes).map(([id, def]) => [
+        `tpe:${id}`,
+        { id: `tpe:${id}`, name: id, departure: '', destination: '', operator: '', service: { 0: def.service ?? ALL_DAY } },
+      ]),
+    ),
+    sequences,
+    visitsByLocation,
+    stats: { visits: 0, droppedVisits: 0, syntheticLocations: 0 },
+  };
+}
+
+// An L: route H runs east along y = 0 to X, route V runs north from X. Route D also goes from near H0 to near the top of V, the long
+// way round (west, north, then east), with no change.
+const STOPS: Record<string, [number, number]> = {
+  H0: [0, 0],
+  H1: [600, 0],
+  H2: [1200, 0],
+  H3: [1800, 0],
+  X: [2400, 0],
+  V1: [2400, 600],
+  V2: [2400, 1200],
+  V3: [2400, 1800],
+  V4: [2400, 2400],
+  D0: [-50, 50],
+  D1: [-900, 600],
+  D2: [-900, 1800],
+  D3: [-900, 3000],
+  D4: [600, 3600],
+  D5: [2400, 3600],
+  D6: [2450, 2450],
+};
+const NET = buildTransitNetwork(
+  index(STOPS, {
+    H: { stops: ['H0', 'H1', 'H2', 'H3', 'X'] },
+    V: { stops: ['X', 'V1', 'V2', 'V3', 'V4'] },
+    D: { stops: ['D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6'] },
+  }),
+);
+/** Wednesday 2026-12-09, 10:00 in Taipei (off-peak). */
+const WED_10 = Date.UTC(2026, 11, 9, 2, 0);
+const FROM = at(-100, -100);
+const TO = at(2400, 2450);
+
+const buses = (legs: { kind: string }[]) => legs.filter((l): l is BusLeg => l.kind === 'bus');
+
+describe('buildTransitNetwork', () => {
+  it('keeps each route direction as a pattern, with positions as displayed occurrences', () => {
+    const v = NET.patterns.find(p => p.routeId === 'tpe:V')!;
+    expect(Array.from(v.stops, s => NET.ids[s])).toEqual(['tpe:X', 'tpe:V1', 'tpe:V2', 'tpe:V3', 'tpe:V4']);
+    expect(v.at[0]).toBe(0);
+    expect(v.at[4]).toBeGreaterThan(v.at[1]! * 3);
+  });
+  it('links stops a short walk apart as transfers, and only those', () => {
+    const s = NET.indexOf.get('tpe:V4')!;
+    const to = Array.from(NET.transferTo.subarray(NET.transfersAt[s], NET.transfersAt[s + 1]), t => NET.ids[t]);
+    expect(to).toEqual(['tpe:D6']);
+    expect(stopsNear(NET, FROM.lat, FROM.lon, 200).map(n => NET.ids[n.stop])).toEqual(['tpe:H0', 'tpe:D0']);
+  });
+});
+
+describe('plan', () => {
+  const result = plan(NET, { from: FROM, to: TO, departAt: WED_10 });
+
+  it('finds the change at X, and the slower ride with no change, sooner first', () => {
+    expect(result.empty).toBeUndefined();
+    expect(result.itineraries.map(i => [i.transfers, buses(i.legs).map(b => b.routeId)])).toEqual([
+      [1, ['tpe:H', 'tpe:V']],
+      [0, ['tpe:D']],
+    ]);
+    const [fast, direct] = result.itineraries;
+    expect(fast!.arriveAt).toBeLessThan(direct!.arriveAt);
+  });
+
+  it('returns legs in order, end to end, keyed for the journey controller', () => {
+    const it0 = result.itineraries[0]!;
+    expect(it0.legs.map(l => l.kind)).toEqual(['walk', 'bus', 'bus', 'walk']);
+    for (let i = 1; i < it0.legs.length; i++) expect(it0.legs[i]!.departAt).toBeGreaterThanOrEqual(it0.legs[i - 1]!.arriveAt);
+    const [h, v] = buses(it0.legs);
+    expect(candidateKey(h!)).toEqual({ routeId: 'tpe:H', direction: 0, boarding: 0, alighting: 4 });
+    expect(candidateKey(v!)).toEqual({ routeId: 'tpe:V', direction: 0, boarding: 0, alighting: 4 });
+    expect(h!.wait).toBe('headway');
+    // Off-peak 10–20 minutes: half of 15 on average, at most 20.
+    expect((h!.departAt - h!.readyAt) / 1000).toBe(450);
+    expect(h!.maxWaitS).toBe(1200);
+    // The change at X carries the transfer buffer as waiting time.
+    expect((v!.departAt - v!.readyAt) / 1000).toBe(60 + 450);
+    expect(it0.departAt).toBe(WED_10);
+    expect(it0.walkS + it0.waitS + it0.rideS).toBeCloseTo((it0.arriveAt - it0.departAt) / 1000, 6);
+  });
+
+  it('uses a live wait where the provider has one, and says so', () => {
+    const live: WaitProvider = (p, pos, readyAt) => (p.routeId === 'tpe:D' ? { waitS: 30, source: 'live' } : headwayWait(p, pos, readyAt));
+    const r = plan(NET, { from: FROM, to: TO, departAt: WED_10 }, { wait: live });
+    const d = r.itineraries.find(i => buses(i.legs).some(b => b.routeId === 'tpe:D'))!;
+    expect(buses(d.legs)[0]!.wait).toBe('live');
+  });
+
+  it('respects maxTransfers', () => {
+    const r = plan(NET, { from: FROM, to: TO, departAt: WED_10, maxTransfers: 0 });
+    expect(r.itineraries.map(i => i.transfers)).toEqual([0]);
+  });
+
+  it('plans nothing when no bus runs, and says why', () => {
+    const threeAm = Date.UTC(2026, 11, 8, 19, 0); // 03:00 Wednesday in Taipei
+    expect(plan(NET, { from: FROM, to: TO, departAt: threeAm })).toEqual({ itineraries: [], empty: 'noRoute' });
+    expect(plan(NET, { from: at(-5000, -5000), to: TO, departAt: WED_10 }).empty).toBe('noStopsNearOrigin');
+  });
+
+  it('offers a walk for a short trip, and drops rides that would not beat it', () => {
+    const r = plan(NET, { from: at(0, 0), to: at(400, 0), departAt: WED_10 });
+    expect(r.itineraries.map(i => i.legs.map(l => l.kind))).toEqual([['walk']]);
+  });
+
+  it('never boards at a set-down-only stop', () => {
+    const net = buildTransitNetwork(
+      index(STOPS, { H: { stops: ['H0', 'H1', 'H2', 'H3', 'X'], alightOnly: ['H0'] }, V: { stops: ['X', 'V1', 'V2', 'V3', 'V4'] } }),
+    );
+    const r = plan(net, { from: at(0, 0), to: TO, departAt: WED_10 });
+    const boarded = r.itineraries.flatMap(i => buses(i.legs).map(b => `${b.routeId}@${b.from.locationId}`));
+    expect(boarded.length).toBeGreaterThan(0);
+    expect(boarded).not.toContain('tpe:H@tpe:H0');
+  });
+});
+
+describe('headwayWait', () => {
+  const pattern = NET.patterns.find(p => p.routeId === 'tpe:H')!;
+  it('reads Taipei local time', () => {
+    expect(taipeiClock(WED_10)).toEqual({ minute: 600, weekday: 3 });
+    expect(parseHeadway('0408')).toEqual([4, 8]);
+    expect(parseHeadway('依時刻表')).toBeNull();
+  });
+  it('uses the peak headway at weekday peaks, off-peak otherwise', () => {
+    const peak = Date.UTC(2026, 11, 9, 0, 0); // 08:00 Wednesday
+    const sat = Date.UTC(2026, 11, 12, 0, 0); // 08:00 Saturday
+    expect(headwayWait(pattern, 0, peak)).toEqual({ waitS: 180, maxS: 480, source: 'headway' });
+    expect(headwayWait(pattern, 0, sat)).toEqual({ waitS: 450, maxS: 1200, source: 'headway' });
+  });
+  it('waits for the first bus when it is close, and gives up when it is not', () => {
+    const t0510 = Date.UTC(2026, 11, 8, 21, 10); // 05:10
+    expect(headwayWait(pattern, 0, t0510)).toEqual({ waitS: 20 * 60, source: 'headway' });
+    expect(headwayWait(pattern, 0, Date.UTC(2026, 11, 8, 19, 0))).toBeNull(); // 03:00
+    expect(headwayWait(pattern, 0, Date.UTC(2026, 11, 9, 15, 30))).toBeNull(); // 23:30, last bus gone
+  });
+  it('keeps running past midnight when the last bus is after it', () => {
+    const late = { ...pattern, service: { ...ALL_DAY, first: '06:00', last: '01:00' } };
+    expect(headwayWait(late, 0, Date.UTC(2026, 11, 9, 16, 30))?.source).toBe('headway'); // 00:30
+    expect(headwayWait(late, 0, Date.UTC(2026, 11, 9, 17, 30))).toBeNull(); // 01:30
+  });
+  it('skips weekend-only routes on weekdays, by their note', () => {
+    const weekendOnly = { ...pattern, service: { first: null, last: null, peakHeadway: null, offPeakHeadway: null, note: '平常日停駛' } };
+    expect(headwayWait(weekendOnly, 0, WED_10)).toBeNull();
+    expect(headwayWait(weekendOnly, 0, Date.UTC(2026, 11, 12, 2, 0))?.source).toBe('unknown'); // Saturday
+  });
+  it('marks a route with no published headway as unknown', () => {
+    const none = { ...pattern, service: { ...ALL_DAY, peakHeadway: null, offPeakHeadway: null } };
+    expect(headwayWait(none, 0, WED_10)).toEqual({ waitS: 450, maxS: 900, source: 'unknown' });
+  });
+});
+
+describe('the bundled Taipei seed', () => {
+  const seed = JSON.parse(gunzipSync(readFileSync(new URL('../public/seed-static.json.gz', import.meta.url))).toString()) as StaticIndex;
+  const net = buildTransitNetwork(seed);
+  it('plans Taipei Main Station to Taipei 101 by bus', () => {
+    const r = plan(net, { from: { lat: 25.0478, lon: 121.517 }, to: { lat: 25.034, lon: 121.5645 }, departAt: WED_10 });
+    expect(r.itineraries.length).toBeGreaterThan(0);
+    const best = r.itineraries[0]!;
+    expect(buses(best.legs).length).toBeGreaterThan(0);
+    const minutes = (best.arriveAt - best.departAt) / 60_000;
+    expect(minutes).toBeGreaterThan(15);
+    expect(minutes).toBeLessThan(75);
+  });
+});
