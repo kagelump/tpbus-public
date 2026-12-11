@@ -48,6 +48,7 @@ import { allowsProductionTelemetry } from '../measurement/rollout-policy';
 import { readTelemetryChoice, TELEMETRY_DISCLOSURE_REVISION } from '../measurement/choices';
 import { createSharingChoice } from '../measurement/sharing';
 import { createNativeDiagnostics } from '../adapters/native-diagnostics';
+import { nativeOwnsBack } from '../adapters/system-back';
 import { renderSharingChoice } from '../ui/sharing-choice';
 import {
   assertReportChannel,
@@ -154,7 +155,9 @@ import { StopSheetView } from '../features/stop/view';
 import { NO_STOP_LAYERS, StopScreenController } from '../features/stop/screen';
 import { liveClock, liveScheduler } from '../platform/clock';
 import { occurrenceAfterContext, routeSync, type RouteSyncResult } from '../core/route-sync';
-import type { StaticIndex, Place, Direction, StopLocation, City } from '../core/types';
+import type { StaticIndex, Place, Direction, StopLocation, City, ArrivalsResult } from '../core/types';
+import { createDeviceClockMonitor, fetchTrustedTime, resultClocks } from '../data/trusted-time';
+import { TRUSTED_TIME_URL } from '../config';
 import { GeoBundles } from '../services/geo-bundles';
 import { liveLog } from '../platform/log';
 import { liveGeoFetch } from '../platform/assets';
@@ -272,6 +275,22 @@ export function bootstrap(env: AppEnv): void {
     mode: intercityMode,
     log: liveLog,
   });
+  /**
+   * The device clock check (#263, data/trusted-time): an arrivals answer that reads stale on the device clock asks the trusted clock (rate
+   * limited), so a fast device clock reads as a clock problem rather than as old data. Not under `?replay=`, whose page clock is the
+   * session's on purpose.
+   */
+  const deviceClock = createDeviceClockMonitor({
+    fetchTime: fetchTrustedTime(TRUSTED_TIME_URL),
+    now: () => Date.now(),
+    monotonic: () => performance.now(),
+    onChange: () => {
+      if (stopSession.place) stopView.renderCards();
+      repaintRouteArrivals();
+      home.refresh();
+    },
+  });
+  const observeClocks = __FIXTURES__ && Q.has('replay') ? () => {} : (r: ArrivalsResult) => deviceClock.observe(resultClocks(r));
   /** The data worker's choice of data at boot (`?fixture`, `?fixture=long`); a Retry loads the same. */
   let dataChoice: boolean | 'long' = false;
   const data = new DataClient(devData ? deferredWorkerHost(devData.then(d => d.worker)) : undefined),
@@ -298,10 +317,16 @@ export function bootstrap(env: AppEnv): void {
       fetch: (locationIds, scope) =>
         data.arrivals(locationIds, scope).then(r =>
           // The intercity layer never takes the city rows down: if it throws, the answer goes on without it.
-          intercity.augment(r, staticCatalog.current?.index, locationIds, scope).catch(e => {
-            liveLog.line('intercity arrivals failed', undefined, { err: String(e).slice(0, 120) });
-            return r;
-          }),
+          intercity
+            .augment(r, staticCatalog.current?.index, locationIds, scope)
+            .catch(e => {
+              liveLog.line('intercity arrivals failed', undefined, { err: String(e).slice(0, 120) });
+              return r;
+            })
+            .then(a => {
+              observeClocks(a);
+              return a;
+            }),
         ),
       prefetch: locationIds => data.prefetch(locationIds),
       connectionRestored: () => data.connectionRestored(),
@@ -675,6 +700,7 @@ export function bootstrap(env: AppEnv): void {
     favorites: () => homeStore.favorites(),
     recents,
     lang: () => uiLang(),
+    deviceClock: () => deviceClock.estimate(),
     native: () => isNativeApp(),
     staleData: () => (dataLoaded && data.refreshProblem ? { builtAt: catIndex().builtAt } : null),
     nativeUpdate: () => {
@@ -1769,6 +1795,7 @@ export function bootstrap(env: AppEnv): void {
     catIndex: () => catIndex(),
     uiLang: () => uiLang(),
     observeSourceClock: (sourceUpdatedAt, now) => mapHost.signals?.observeSourceClock(sourceUpdatedAt, now),
+    deviceClock: () => deviceClock.estimate(),
     paintCardRouteLoading: () => paintCardRouteLoading(),
     setText: (el, text) => setText(el, text),
     announce: text => announce(text),
@@ -3112,6 +3139,7 @@ export function bootstrap(env: AppEnv): void {
         favoriteLocationIds: homeStore.favorites(),
         arrivalPhase: navigator.onLine ? (arrivals?.phase ?? (routeScreen.cardMotionEpoch !== null ? 'loading' : undefined)) : 'offline',
         retryAt: arrivals?.retryAt,
+        deviceClock: deviceClock.estimate(),
       },
       arrivals?.arrivals ?? null,
       uiLang(),
@@ -4326,7 +4354,7 @@ export function bootstrap(env: AppEnv): void {
     });
 
   // ---- system Back: the spare browser history entry and Android's Back, into the Back chain (shell/back-chain)
-  systemBack = installSystemBack(window, backChain);
+  systemBack = installSystemBack(window, backChain, nativeOwnsBack());
   /** Keep a spare browser history entry while Back can dismiss an overlay or destination. */
   function syncBrowserBackArmed() {
     systemBack?.sync();

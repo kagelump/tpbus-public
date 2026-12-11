@@ -9,6 +9,7 @@
 // scroll (`pendingStopFocus`, `pendingStopScroll`) and the slide's animation (`sheetSlide`) are DOM work in flight, kept here as 2.5c
 // kept the route list's.
 
+import type { DeviceClockEstimate } from '../../core/device-clock';
 import type { Lang } from '../../core/i18n';
 import { tr } from '../../core/i18n';
 import { nextStopLabel, directionPhrase } from '../../core/label';
@@ -42,6 +43,8 @@ export interface StopSheetViewDeps {
   uiLang(): Lang;
   /** A feed stamp ahead of this device proves the device clock is behind (the signal layer's `observeSourceClock`, when it has one). */
   observeSourceClock(sourceUpdatedAt: number, now: number): void;
+  /** The device clock's offset from trusted time (data/trusted-time), when measured: data stale only by a fast device clock says so. */
+  deviceClock(): DeviceClockEstimate | null;
   /** The arrival card whose route is loading keeps its spinner (bootstrap.ts's card → route entry). */
   paintCardRouteLoading(): void;
   setText(el: HTMLElement, text: string): void;
@@ -303,6 +306,7 @@ export class StopSheetView {
       lang: d.uiLang(),
       departures: d.stopSession.arrivals.departures,
       city: cityOfLocations(d.catIndex(), [selLoc]),
+      deviceClock: d.deviceClock(),
       index: d.catIndex(),
     });
     // 'unchanged' is reported on the single freshness line below, so it never also takes a banner row.
@@ -315,7 +319,7 @@ export class StopSheetView {
     // This side's own clock: on a stop served by both cities, a fresh Taipei feed must not label New Taipei arrivals as fresh.
     const clock = result ? sourceClockText(view.sourceUpdatedAt, now) : null;
     // The only freshness cue is a small label under the refresh button ("1分前"), measured from the source clock. Failures and pauses still get a status row below.
-    const age = result ? ageLabel(view.sourceUpdatedAt, now, d.uiLang()) : { text: '', stale: false },
+    const age = result ? ageLabel(view.sourceUpdatedAt, now, d.uiLang(), d.deviceClock()) : { text: '', stale: false },
       ageEl = $('refreshage');
     d.setText(ageEl, age.text);
     if (age.stale) ageEl.dataset.stale = '';

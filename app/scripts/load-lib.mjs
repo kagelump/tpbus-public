@@ -153,7 +153,11 @@ export function rng(seed = 1) {
 
 /**
  * Mean ETA poll interval (s) of `data/poller.ts nextDelay` against a source whose clock steps every `sourcePeriodS` and becomes visible
- * `lagS` later. Simulated over `polls` polls with jitter; returns {intervalS, pollsPerHour, unchangedShare}.
+ * `lagS` later. Like the poller (`FeedCadence`) it learns a period only from clock steps that span an unchanged poll and are no longer
+ * than MAX_SOURCE_PERIOD_MS, needs two such steps among the last 8 (the period is the smallest), polls every POLL_PERIOD_MS but never
+ * before the next expected clock plus PUBLISH_MARGIN_MS, and retries an unchanged clock after UNCHANGED_RETRY_MS (STALLED_RETRY_MS once
+ * it is older than both MAX_SOURCE_PERIOD_MS and its period plus margin and one retry).
+ * Simulated over `polls` polls with jitter; returns {intervalS, pollsPerHour, unchangedShare}.
  */
 export function etaPollInterval({ sourcePeriodS, lagS, c }, polls = 4000, seed = 7) {
   const rand = rng(seed),
@@ -162,16 +166,33 @@ export function etaPollInterval({ sourcePeriodS, lagS, c }, polls = 4000, seed =
   const clockAt = t => Math.floor((t - L) / P) * P;
   let t = 1_000_000 + rand() * P,
     prev = null,
-    unchanged = 0;
-  const t0 = t;
+    unchanged = 0,
+    still = false;
+  const steps = [],
+    t0 = t;
+  const period = () => {
+    const slow = steps.filter(x => x !== null);
+    return slow.length >= 2 ? Math.min(...slow) : null;
+  };
   for (let i = 0; i < polls; i++) {
     const clk = clockAt(t),
       j = rand();
     let delay;
     if (prev !== null && clk === prev) {
-      delay = c.UNCHANGED_RETRY_MS + j * 5_000;
+      still = true;
+      const stalledAfter = Math.max(c.MAX_SOURCE_PERIOD_MS, (period() ?? 0) + c.PUBLISH_MARGIN_MS + c.UNCHANGED_RETRY_MS);
+      delay = (t - clk < stalledAfter ? c.UNCHANGED_RETRY_MS : c.STALLED_RETRY_MS) + j * 5_000;
       unchanged++;
-    } else delay = Math.max(c.MIN_DELAY_MS, clk + c.SOURCE_PERIOD_MS - t) + j * 5_000;
+    } else {
+      if (prev !== null) {
+        steps.push(still && clk - prev <= c.MAX_SOURCE_PERIOD_MS ? clk - prev : null);
+        if (steps.length > 8) steps.shift();
+      }
+      still = false;
+      const p = period(),
+        untilPublish = p === null ? 0 : Math.min(p + c.PUBLISH_MARGIN_MS, clk + p + c.PUBLISH_MARGIN_MS - t);
+      delay = Math.max(c.POLL_PERIOD_MS, untilPublish) + j * 5_000;
+    }
     prev = clk;
     t += delay;
   }
@@ -185,6 +206,16 @@ export const notModifiedShare = (pollS, sourcePeriodS) => (sourcePeriodS > pollS
 const MB = 1024 * 1024;
 
 /**
+ * Seconds between GPS polls (core/feed-cadence `GpsCadence`): the buses' report period, kept within [GPS_MIN_POLL_MS, GPS_MAX_POLL_MS];
+ * BUS_POLL_MS (the period before a snapshot shows one) when the report period is unknown. The feed's clock always moves within a poll
+ * (it steps every 5 s), so the unchanged and stalled retries never fire in normal operation.
+ */
+export function gpsPollInterval(reportPeriodS, c) {
+  const ms = reportPeriodS ? reportPeriodS * 1000 : c.BUS_POLL_MS;
+  return Math.min(c.GPS_MAX_POLL_MS, Math.max(c.GPS_MIN_POLL_MS, ms)) / 1000;
+}
+
+/**
  * Per-client cost of one foreground hour in each view, from feed sizes (`sizes`, gz bytes per poll) and cadence.
  *   sizes: { tpeEta, ntpcEta, tpeGps, ntpcGps, tpeA2 } (bytes on the wire per changed fetch, compressed)
  *   a: assumptions (see load-assumptions.json), c: client constants
@@ -192,8 +223,9 @@ const MB = 1024 * 1024;
  */
 export function perClientHour(sizes, a, c) {
   const eta = etaPollInterval({ sourcePeriodS: a.feeds.etaSourcePeriodS, lagS: a.feeds.serverLagS, c });
-  const busPerH = 3600_000 / c.BUS_POLL_MS,
-    busNm = notModifiedShare(c.BUS_POLL_MS / 1000, a.feeds.gpsSourcePeriodS),
+  const busS = gpsPollInterval(a.feeds.gpsReportPeriodS, c),
+    busPerH = 3600 / busS,
+    busNm = notModifiedShare(busS, a.feeds.gpsSourcePeriodS),
     a2PerH = 3600_000 / c.A2_POLL_MS,
     a2Nm = notModifiedShare(c.A2_POLL_MS / 1000, a.feeds.gpsSourcePeriodS),
     oh = a.http.overheadBytes,
@@ -209,7 +241,7 @@ export function perClientHour(sizes, a, c) {
     },
     busesTpe: { requests: busPerH, bytes: gpsBytes(sizes.tpeGps), wakes: busPerH },
     busesBoth: { requests: 2 * busPerH, bytes: gpsBytes(sizes.tpeGps) + gpsBytes(sizes.ntpcGps), wakes: busPerH },
-    routeA2: { requests: a2PerH, bytes: a2PerH * ((1 - a2Nm) * (sizes.tpeA2 + oh) + a2Nm * nm), wakes: 0 }, // same tick as the GPS poll
+    routeA2: { requests: a2PerH, bytes: a2PerH * ((1 - a2Nm) * (sizes.tpeA2 + oh) + a2Nm * nm), wakes: a2PerH }, // its own 15 s timer, not the GPS poll's
   };
   for (const v of Object.values(views)) v.mbPerHour = v.bytes / MB;
   return { eta, busNotModifiedShare: busNm, views };
@@ -230,7 +262,7 @@ export function loadModel(sizes, a, c) {
   const sessionS = u.foregroundMinutesPerSession * 60,
     fgHours = (u.sessionsPerDay * sessionS) / 3600;
   const etaPolls = u.sessionsPerDay * (1 + sessionS / hour.eta.intervalS),
-    busPolls = u.sessionsPerDay * (1 + sessionS / (c.BUS_POLL_MS / 1000)),
+    busPolls = u.sessionsPerDay * (1 + sessionS / gpsPollInterval(a.feeds.gpsReportPeriodS, c)),
     busNm = hour.busNotModifiedShare;
   const gpsCost = gz => (1 - busNm) * (gz + oh) + busNm * nm;
   const a2Nm = notModifiedShare(c.A2_POLL_MS / 1000, a.feeds.gpsSourcePeriodS),

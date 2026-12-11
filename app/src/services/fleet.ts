@@ -23,6 +23,7 @@ import type {
 import type { PatternKey, SourceId, TimedArrivalEvidence, VehicleKey } from '../core/prediction/types';
 import type { RouteShape } from '../core/geometry/route-shape';
 import { busColorOf, type BusColors, type Livery } from '../core/buscolor';
+import { GpsCadence, type PollCadence } from '../core/feed-cadence';
 import { GPS_POLL_MS, type FleetDemand, type FleetScope, type GpsNeed } from '../core/live-demand';
 import {
   A2_POLL_MS,
@@ -66,11 +67,11 @@ export interface FleetDeps {
   clock: Clock;
   /** The cities' bus feeds (a perf build's synthetic fleet replaces them). */
   feeds: Partial<Record<City, FleetFeed>>;
-  /** A poll loop over `fetch`, every `periodMs`. */
+  /** A poll loop over `fetch`, every `periodMs`, or as its `cadence` says after each batch (a GPS feed: core/feed-cadence `GpsCadence`). */
   poller<T>(
     fetch: (signal: AbortSignal) => Promise<T>,
     onBatch: (b: T) => void,
-    o: { periodMs: number; onError(e: unknown): void },
+    o: { periodMs: number; onError(e: unknown): void; cadence?: PollCadence<T> },
   ): FleetPoller;
   /** A city's live stop events (A2), parsed against `idx`. */
   events(city: City, idx: StaticIndex, signal: AbortSignal): Promise<StopEventBatch>;
@@ -149,7 +150,8 @@ export class FleetService {
 
   /**
    * The journey bar's plate (core/journey-vehicle): the GPS of the city `FleetDeps.journey` names (core/live-demand `journeyGps`), at its
-   * period. A poller already running for the map's buses at that period or faster is shared instead. bootstrap.ts calls this when the need
+   * period. A poller already running for the map's buses with the same or a shorter base period is shared instead (both follow the same
+   * learned cadence, core/feed-cadence `GpsCadence`). bootstrap.ts calls this when the need
    * changes; every change to the map's pollers calls it too, so the choice follows them (a shared poller that stops hands over).
    */
   syncJourney(): void {
@@ -169,7 +171,7 @@ export class FleetService {
         deps.onBatch(batch);
         this.syncJourney();
       },
-      { periodMs: want.periodMs, onError: e => deps.onFeedError(want.city, e, 'journey') },
+      { periodMs: want.periodMs, onError: e => deps.onFeedError(want.city, e, 'journey'), cadence: new GpsCadence(want.periodMs) },
     );
     this.journey = { src: want.city, periodMs: want.periodMs, poller };
     poller.start();
@@ -353,7 +355,7 @@ export class FleetService {
         pr.ingest(batch);
         this.deps.onBatch(batch);
       },
-      { periodMs, onError: e => this.deps.onFeedError(src, e, 'buses') },
+      { periodMs, onError: e => this.deps.onFeedError(src, e, 'buses'), cadence: new GpsCadence(periodMs) },
     );
     this.pollers.set(src, { poller: bp, periodMs });
     bp.start();

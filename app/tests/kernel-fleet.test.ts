@@ -272,21 +272,22 @@ describe('L3: the fleet on a recorded session', () => {
         entry(0, 'static', { loc: fx.GetStopLocation, stop: fx.GetStop, route: fx.GetRoute }),
         entry(0, 'eta', fx.GetEstimateTime),
         entry(0, 'gps', busFeed(r.branch, r.at, start - 5_000)),
-        entry(20_000, 'gps', busFeed(r.branch, r.at, start + 15_000)),
+        entry(30_000, 'gps', busFeed(r.branch, r.at, start + 25_000)),
       ],
-      failures: [{ t: 40_000, city: 'tpe', feed: 'gps', kind: 'error', message: 'replay: gps 503' }],
+      failures: [{ t: 50_000, city: 'tpe', feed: 'gps', kind: 'error', message: 'replay: gps 503' }],
     };
     const k = await createKernel({ session });
     k.actions.openRoute(r.routeId, { source: 'search' });
     await k.settle();
     expect(k.fleet.viewKey).toBe(`route:${r.routeId}`);
-    await k.advance(GPS_POLL_MS.route + 10_000); // 25 s: the second poll (15 s) answers with the download at 0 s, ...
-    await k.advance(GPS_POLL_MS.route); // ... the third (30 s) with the one at 20 s
+    // One bus is too few to learn a report period from, so the poller keeps the route purpose's period.
+    await k.advance(GPS_POLL_MS.route + 10_000); // 30 s: the second poll (20 s) answers with the download at 0 s, its clock unchanged, ...
+    await k.advance(10_000); // ... so the third comes 15 s later (35 s) and answers with the one at 30 s
     const gps = k.replay!.fetches.filter(f => f.feed === 'gps').map(f => f.answered);
-    expect(gps.slice(0, 3)).toEqual([0, 0, 20_000]);
+    expect(gps.slice(0, 3)).toEqual([0, 0, 30_000]);
     expect(k.buses.batches.at(-1)).toMatchObject({ fixes: [{ vehicle: 'tpe:KERNEL-001', routeId: r.routeId }] });
 
-    await k.advance(GPS_POLL_MS.route); // 45 s: the recorded failure
+    await k.advance(GPS_POLL_MS.route); // 55 s: the recorded failure
     expect(k.buses.errors.at(-1)).toMatchObject({ city: 'tpe', feed: 'buses', error: expect.stringMatching(/gps 503/) });
     // a city the session has no GPS of has no buses rather than a failure
     expect(k.buses.errors.every(e => e.city === 'tpe')).toBe(true);

@@ -6,6 +6,7 @@ import {
   crossingHighlights,
   hiddenFocusStops,
   routeChannels,
+  routeContextKey,
   visibleRouteStops,
   indexPlaces,
   islandHighlights,
@@ -282,5 +283,21 @@ describe('route loops and focus visibility', () => {
     const c = visibleRouteStops(stops, false).find(s => s.locationId === 'C')!;
     expect(c.routeOccurrence).toMatchObject({ isSelected: false, isContext: false, isRideDestination: true });
     expect(hiddenFocusStops(stops, false).map(s => s.locationId)).toEqual(['A']);
+  });
+});
+
+describe('routeContextKey', () => {
+  const route = (o: { selected?: number } = {}) => ({ ...routeLoopInput(o), roadPatternKey: '22:0' });
+  it('is the same for a redraw that changes only the look, and differs for what a tap or a camera command means', () => {
+    const key = routeContextKey(route());
+    expect(routeContextKey(null)).toBe('');
+    expect(routeContextKey(route())).toBe(key);
+    expect(routeContextKey({ ...route(), sequenceMayMixBranches: true, locations: {} })).toBe(key);
+    expect(routeContextKey(route({ selected: 1 }))).not.toBe(key);
+    expect(routeContextKey({ ...route(), roadPatternKey: '307:0' })).not.toBe(key);
+    expect(routeContextKey({ ...route(), contextOccurrence: null })).not.toBe(key);
+    expect(routeContextKey({ ...route(), rideDestinationOccurrence: 2 })).not.toBe(key);
+    expect(routeContextKey({ ...route(), sequence: route().sequence.slice(1) })).not.toBe(key);
+    expect(routeContextKey({ ...route(), loop: null })).not.toBe(key);
   });
 });

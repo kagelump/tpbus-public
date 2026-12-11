@@ -96,6 +96,16 @@ describe('zero-state sheet times', () => {
     expect(e[0]!.minutes).toBeNull();
     expect(e[0]!.text).toBe('資料過舊');
   });
+
+  it('says to check the device clock when trusted time shows the data is only stale because the device clock is fast (#263)', () => {
+    const r = { ...result([a({ etaSeconds: 600 })]), sourceUpdatedAt: t0 - 20_000 };
+    const now = t0 + 15 * 60_000,
+      clock = { offsetMs: 15 * 60_000, errorMs: 300, at: now };
+    expect(homeEtas('L1', r, now, 'zh-Hant')![0]!.text).toBe('資料過舊');
+    const e = homeEtas('L1', r, now, 'zh-Hant', 3, null, clock)!;
+    expect(e[0]!.minutes).toBeNull();
+    expect(e[0]!.text).toBe('請檢查裝置時間');
+  });
 });
 
 describe('zero-state sheet markup', () => {

@@ -384,6 +384,19 @@ try {
   assert.equal(rideKeys.active, 'q');
   assert.ok(rideKeys.resultsBottom <= rideKeys.keysTop + 1, JSON.stringify(rideKeys));
   await page.screenshot({ path: 'e2e/out/smart-follow-ride-search-keypad.png' });
+  // #639: a dialog over search while riding is the topmost layer: Android's Back and the browser's close it, and ride search stays up.
+  const rideSearchUp = () => page.evaluate(() => document.body.classList.contains('ride-search'));
+  for (const press of ['android', 'browser']) {
+    await page.evaluate(() => document.getElementById('about').showModal());
+    if (press === 'android') {
+      const taken = await page.evaluate(() => !dispatchEvent(new Event('tpbus:android-back', { cancelable: true })));
+      assert.ok(taken, 'the page took Android Back over the dialog');
+    } else {
+      await page.evaluate(() => history.back());
+    }
+    await wait(() => !document.querySelector('dialog[open]'));
+    assert.ok(await rideSearchUp(), `${press} Back closed ride search before the dialog over it`);
+  }
   await replay(boundary + 35, 0, { offRoute: true });
   await page.keyboard.press('Escape');
   await wait(() => !window.__tpbus.view.fleetObscured() && window.__tpbus.ride().offRoute);

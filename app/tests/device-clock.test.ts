@@ -107,12 +107,16 @@ describe('device clock ahead: unverifiable, not too old (#263)', () => {
     const c = est(10 * MIN);
     expect(freshness(fresh, ahead10, c)).toBe('unknown');
     const label = etaLabel(eta, fresh, ahead10, 'zh-Hant', c);
-    expect(label).toMatchObject({ kind: 'stale', text: '時間未知' });
+    expect(label).toMatchObject({ kind: 'stale', text: '請檢查裝置時間' });
+    expect(etaLabel(eta, fresh, ahead10, 'en', c).text).toBe('Check device clock');
     expect(ageLabel(fresh, ahead10, 'zh-Hant', c)).toEqual({ text: '', stale: false });
     expect(sourceTimeText(fresh, ahead10, 'zh-Hant', c)).toBe('資料時間 09:59:40（無法確認：裝置時間快了約 10 分鐘，請檢查裝置時間）');
     expect(sourceTimeText(fresh, ahead10, 'en', c)).toBe(
       'Source time 09:59:40 (unverified: the device clock is about 10 min fast; check the device clock)',
     );
+  });
+  it('a feed clock ahead of the device still reads 時間未知, not a fast-clock hint', () => {
+    expect(etaLabel(eta, T + 5 * MIN, T, 'zh-Hant', est(10 * MIN)).text).toBe('時間未知');
   });
   it('data stale even by trusted time stays stale: a stuck feed is not blamed on the clock', () => {
     const c = est(10 * MIN);

@@ -170,6 +170,12 @@ export interface Arrival {
   headway?: { min: number; max: number };
   /** `scheduled` intercity rows: why the timetable is shown instead of a live time. */
   fallback?: ScheduleFallback;
+  /**
+   * A `not_in_service` (-4) row whose route direction the same feed shows running today: only this stop has no service today, as at a
+   * branch stop not served by today's pattern (#285). It reads 本站今日無班次 / "No service at this stop today" (core/status
+   * notInServiceText). Absent: no such evidence, and the row keeps the feed's verbatim 今日未營運.
+   */
+  routeServedToday?: true;
 }
 /** 'unknown': source clock missing/implausible or device clock skewed; treated like stale, never fresh. */
 export type Freshness = 'fresh' | 'aging' | 'stale' | 'unknown';

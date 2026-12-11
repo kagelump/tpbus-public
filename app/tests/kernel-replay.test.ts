@@ -1,7 +1,7 @@
 // L3 kernel on a recorded session (steps 4.7 and 4.8): the stop's arrivals follow the session's downloads on the virtual clock, a
 // recorded failure shows as one, and the next download recovers it. The session is cut from the `?fixture` files: the static tables
 // once, the ETA feed three times with its source clock moving, and a failure between them.
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createKernel, type Kernel } from '../src/app/kernel';
 import { sessionStart, type TpSession } from '../src/sim';
 import type { Place } from '../src/core/types';
@@ -37,7 +37,9 @@ const busiest = (k: Kernel): Place => {
 };
 
 describe('L3: a recorded session', () => {
+  afterEach(() => vi.restoreAllMocks());
   it('builds the index from the session, and the stop follows its downloads, its failure and its recovery', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5); // fixed poll jitter (2.5 s): the polls land at fixed times
     const s = session();
     const k = await createKernel({ session: s });
     expect(k.clock.now()).toBe(sessionStart(s));
@@ -49,7 +51,7 @@ describe('L3: a recorded session', () => {
     expect(first.result).toMatchObject({ simulated: true }); // replayed data is never presented as live
     expect(first.status).toMatch(/資料時間 10:58/);
 
-    // The next poll (about 65 s after the source clock) answers with the download recorded at 60 s.
+    // The polls on the 30 s target reach the download recorded at 60 s.
     await k.advance(90_000);
     expect(k.stop()!.status).toMatch(/資料時間 10:59/);
     expect(k.stop()!.refresh).toEqual({ phase: 'ok' });
@@ -61,8 +63,8 @@ describe('L3: a recorded session', () => {
     expect(k.stop()!.status).toMatch(/^更新失敗/);
     expect(k.stop()!.result).not.toBeNull();
 
-    // The download at 200 s recovers it on the watch's own retry.
-    await k.advance(120_000);
+    // The download at 200 s recovers it on the watch's own retry (failures at 135, 155 and 195 s, then 10 s × 2ⁿ backoff: 275 s).
+    await k.advance(130_000);
     expect(k.stop()!.refresh).toEqual({ phase: 'ok' });
     expect(k.stop()!.status).toMatch(/資料時間 11:01/);
     const answered = k.replay!.fetches.filter(f => f.feed === 'eta').map(f => f.answered);

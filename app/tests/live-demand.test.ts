@@ -88,8 +88,8 @@ describe('fleetDemand (startBuses rules)', () => {
 });
 
 describe('GPS cadence by purpose', () => {
-  it("keeps today's 15 s for every purpose", () => {
-    expect(GPS_POLL_MS).toEqual({ route: 15_000, stop: 15_000, map: 15_000, journey: 15_000 });
+  it('polls every purpose at the measured 20 s report period until the feed shows its own', () => {
+    expect(GPS_POLL_MS).toEqual({ route: 20_000, stop: 20_000, map: 20_000, journey: 20_000 });
   });
 });
 

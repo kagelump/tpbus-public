@@ -292,16 +292,17 @@ describe('lifecycle simulation: real pollers over the shared gate', () => {
       () => {},
     );
     p.start();
-    net.calls[0]!.resolve({ clock: 5_000_000 });
+    const stamp = Date.now(); // a recent clock: unchanged reads as late, not stalled
+    net.calls[0]!.resolve({ clock: stamp });
     await flush();
-    vi.advanceTimersByTime(30_000);
+    vi.advanceTimersByTime(35_000); // the 30 s poll target plus jitter
     await flush();
-    net.calls[1]!.resolve({ clock: 5_000_000 });
+    net.calls[1]!.resolve({ clock: stamp });
     await flush(); // new bytes, same source clock
     expect(flags).toEqual([false, true]);
     vi.advanceTimersByTime(21_000);
     await flush();
-    expect(net.calls).toHaveLength(3); // unchanged → retry in ~15–20 s, not 65 s
+    expect(net.calls).toHaveLength(3); // unchanged → retry in ~15–20 s, not on the 30 s target
     p.stop();
   });
   it('background and resume: nothing is requested while hidden, one request on return, and the return does not stack on an in-flight one', async () => {

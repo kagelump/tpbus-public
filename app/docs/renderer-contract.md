@@ -810,7 +810,7 @@ export interface SceneTransaction {
 
 **C5. An epoch advance replaces everything from the previous context.**
 
-- The epoch advances when the meaning of a tap or a camera command changes. Today that is `advanceContextEpoch`, `updateContextPart(…, true)` and `setRouteMode`.
+- The epoch advances when the meaning of a tap or a camera command changes. Today that is `advanceContextEpoch`, `updateContextPart(…, true)` and `setRouteMode`. A route write (`RendererMapHost.writeRoute`) advances it only when its `routeContextKey` changes (another route, direction, visit set, your stop, the selection or the ride's destination): a redraw of the same route, or "no route" written again over no route, sends no advance. A sides write (`writeSides`) advances it when the open place changes (a stop opened, another place, a stop closed), not on a side switch inside the place or the same place written again. Both native renderers end their running camera command on every advance, so a spurious advance cut a route fit or the launch camera short at a random point (#136, #621). `setRouteMode` advances on its own, so a route open or close (route mode and the route key changing in one task) moves the epoch by 2 in its one transaction; tests should not assert +1 there.
 - The transaction that advances the epoch must leave nothing from the previous context behind. It includes every context-scoped part (`stops`, `routeStops`, `routes`, `highlights`, `callouts`) whose new value differs from what was sent.
 - So the host sets or clears all of those parts **in the same task** as the epoch advance, not later. This holds since the presenter work:
   - `setLocations` (`renderer-map-host.ts`) re-derives lanes and callouts in the same task.
