@@ -176,8 +176,8 @@ describe('headwayWait', () => {
   it('uses the peak headway at weekday peaks, off-peak otherwise', () => {
     const peak = Date.UTC(2026, 11, 9, 0, 0); // 08:00 Wednesday
     const sat = Date.UTC(2026, 11, 12, 0, 0); // 08:00 Saturday
-    expect(headwayWait(pattern, 0, peak)).toEqual({ waitS: 180, maxS: 480, source: 'headway' });
-    expect(headwayWait(pattern, 0, sat)).toEqual({ waitS: 450, maxS: 1200, source: 'headway' });
+    expect(headwayWait(pattern, 0, peak)).toEqual({ waitS: 180, maxS: 480, headwayS: 360, source: 'headway' });
+    expect(headwayWait(pattern, 0, sat)).toEqual({ waitS: 450, maxS: 1200, headwayS: 900, source: 'headway' });
   });
   it('waits for the first bus when it is close, and gives up when it is not', () => {
     const t0510 = Date.UTC(2026, 11, 8, 21, 10); // 05:10
@@ -218,7 +218,7 @@ describe('liveWait', () => {
     expect(wait({})).toEqual({ waitS: 220, source: 'live' });
   });
   it('falls back to the headway, and says so, when the row cannot be planned with', () => {
-    const headway = { waitS: 450, maxS: 1200, source: 'headway' };
+    const headway = { waitS: 450, maxS: 1200, headwayS: 900, source: 'headway' };
     expect(wait({}, WED_10 + 600_000)?.source).toBe('headway'); // the bus will have gone
     expect(wait({ sourceUpdatedAt: WED_10 - 10 * 60_000 })).toEqual(headway); // stale
     expect(wait({ status: 'not_departed', etaSeconds: null })).toEqual(headway);

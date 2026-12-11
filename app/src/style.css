@@ -1751,6 +1751,100 @@ button.bus.soon:focus-visible {
 #plan-sheet .pl-then {
   color: var(--muted, #5b6670);
 }
+#plan-sheet .pl-chip.is-walk {
+  background: transparent;
+  color: var(--muted, #5b6670);
+  border: 1px dashed currentColor;
+  font-weight: 400;
+}
+#plan-sheet .pl-label {
+  margin-left: auto;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(20, 109, 80, 0.12);
+  color: #146d50;
+  font-size: 12px;
+  font-weight: 600;
+}
+#plan-sheet .pl-warn {
+  font-size: 13px;
+  color: #8a5a00;
+}
+#plan-sheet .pl-more {
+  align-self: flex-start;
+  border: 0;
+  background: transparent;
+  color: #146d50;
+  font: inherit;
+  font-size: 14px;
+  min-height: 44px;
+  padding: 0 4px;
+}
+#plan-sheet .pl-steps {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+}
+#plan-sheet .pl-step {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: 8px;
+  align-items: start;
+  padding: 3px 0;
+  font-size: 14px;
+}
+#plan-sheet .pl-step.is-place .pl-name {
+  font-weight: 600;
+}
+#plan-sheet .pl-time {
+  color: var(--muted, #5b6670);
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+#plan-sheet .pl-step.is-walk span:last-child {
+  color: var(--muted, #5b6670);
+  border-left: 3px dotted #9aa3ab;
+  padding-left: 10px;
+}
+#plan-sheet .pl-ride {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
+  border: 0;
+  border-left: 4px solid var(--pl-c);
+  background: transparent;
+  padding: 6px 0 6px 10px;
+  min-height: 44px;
+  font: inherit;
+  color: inherit;
+}
+#plan-sheet .pl-wait {
+  width: 100%;
+  font-size: 13px;
+  color: var(--muted, #5b6670);
+}
+#plan-sheet .pl-change {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(138, 90, 0, 0.08);
+  font-size: 13px;
+}
+#plan-sheet .pl-start {
+  margin-top: 8px;
+  width: 100%;
+  min-height: 48px;
+  border: 0;
+  border-radius: 12px;
+  background: #146d50;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+}
 #plan-sheet .pl-note {
   margin: 4px 0 0;
   font-size: 12px;

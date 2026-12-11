@@ -82,7 +82,7 @@ export class PlanScreen {
     };
     const legs: SemanticHighlight[] = [];
     let selectedPoints: (readonly [number, number])[] = [];
-    v.plan.itineraries.forEach((it, i) => {
+    v.itineraries.forEach((it, i) => {
       const selected = v.rows[i]?.key === v.selectedKey;
       const lines = optionLines(it, index, lookup, selected).map(h => ({ ...h, id: `plan-${i}-${h.id}` }));
       if (selected) selectedPoints = lines.flatMap(l => l.points);

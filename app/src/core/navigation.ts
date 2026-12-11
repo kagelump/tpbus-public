@@ -104,7 +104,7 @@ export interface PlanFrame {
 }
 
 /** Route entry origins. The origin keeps the full snapshot needed to restore it exactly. */
-export type RouteOrigin = MapFrame | SearchFrame | StopFrame;
+export type RouteOrigin = MapFrame | SearchFrame | StopFrame | PlanFrame;
 export type NavigationFrame = MapFrame | SearchFrame | StopFrame | RouteFrame | PlanFrame;
 
 export interface NavigationState {

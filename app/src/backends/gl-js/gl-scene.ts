@@ -583,7 +583,7 @@ export class GlScene {
         paint: {
           'line-color': '#ffffff',
           'line-width': ['interpolate', ['linear'], ['zoom'], 12, 6, 17, 12] as any,
-          'line-opacity': ['case', sel, 1, 0.5] as any,
+          'line-opacity': ['case', sel, 1, 0] as any,
         },
       },
       below,
@@ -596,9 +596,10 @@ export class GlScene {
         filter: ['!', walk] as any,
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
-          'line-color': ['get', 'color'] as any,
-          'line-width': ['interpolate', ['linear'], ['zoom'], 12, 3.5, 17, 7] as any,
-          'line-opacity': ['case', sel, 1, 0.45] as any,
+          // Options not chosen are thin and grey (design review 2026-12-11): colour belongs to the one being read.
+          'line-color': ['case', sel, ['get', 'color'], '#9aa3ab'] as any,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 12, ['case', sel, 3.5, 2], 17, ['case', sel, 7, 4]] as any,
+          'line-opacity': ['case', sel, 1, 0.6] as any,
         },
       },
       below,

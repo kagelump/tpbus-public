@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { PlanController, type PlanView } from '../src/features/plan/controller';
 import { planSheetHtml } from '../src/features/plan/view';
+import type { OptionRow } from '../src/features/plan/model';
 import type { ArrivalsResult, RouteService, RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
 
 const T0 = Date.UTC(2026, 11, 9, 2, 0); // Wednesday 10:00 in Taipei
@@ -65,7 +66,8 @@ describe('PlanController', () => {
     await done;
     const v = c.view.get();
     expect(v.status).toBe('live');
-    expect(v.rows[0]!.firstBusText).toBe('A站 · 公車 4 分後到站');
+    expect(v.rows[0]!.firstBusText).toBe('綠1 4 分後到站 · A站');
+    expect(v.steps.some(s => s.kind === 'ride')).toBe(true);
     expect(v.selectedKey).toBe(v.rows[0]!.key);
   });
 
@@ -91,8 +93,34 @@ describe('PlanController', () => {
   });
 });
 
+const ROW: OptionRow = {
+  key: 'k',
+  label: null,
+  labelText: '',
+  minutes: 10,
+  durationText: '約 10 分',
+  arriveText: '10:10 到',
+  chips: [],
+  detailText: '',
+  firstBusText: null,
+  firstBusLive: false,
+  guessText: null,
+  longWalkText: null,
+};
+
 describe('planSheetHtml', () => {
-  const base: PlanView = { destination: DEST, origin: ORIGIN, status: 'loading', plan: null, rows: [], selectedKey: null };
+  const base: PlanView = {
+    destination: DEST,
+    origin: ORIGIN,
+    status: 'loading',
+    plan: null,
+    rows: [],
+    itineraries: [],
+    hidden: 0,
+    showAll: false,
+    selectedKey: null,
+    steps: [],
+  };
   it('says where the plan starts from and that it is planning', () => {
     const html = planSheetHtml(base, 'zh-Hant');
     expect(html).toContain('目的地');
@@ -110,6 +138,14 @@ describe('planSheetHtml', () => {
     expect(html).toContain('aria-pressed="true"');
     expect(html).toContain('綠1');
     expect(html).toContain('時間皆為估計');
+    // The selected option's timeline and its Start hand-off.
+    expect(html).toContain('class="pl-steps"');
+    expect(html).toMatch(/class="pl-start"[^>]*>開始 · 在A站等 綠1</);
+  });
+  it('offers the similar options it hid', () => {
+    const v = { ...base, status: 'ready' as const, plan: { itineraries: [] }, rows: [ROW], hidden: 2 };
+    expect(planSheetHtml(v, 'zh-Hant')).toContain('另有 2 個相近選項');
+    expect(planSheetHtml({ ...v, showAll: true }, 'zh-Hant')).not.toContain('相近選項');
   });
   it('escapes the place name', () => {
     expect(planSheetHtml({ ...base, destination: { ...DEST, name: '<b>x</b>' } }, 'en')).toContain('&lt;b&gt;x&lt;/b&gt;');

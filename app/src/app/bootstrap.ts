@@ -1888,7 +1888,13 @@ export function bootstrap(env: AppEnv): void {
   });
   const planScreen = new PlanScreen({
     controller: planController,
-    view: new PlanSheetView($('plan-sheet'), { select: key => planScreen.select(key), close: () => goBack() }),
+    view: new PlanSheetView($('plan-sheet'), {
+      select: key => planScreen.select(key),
+      close: () => goBack(),
+      showAll: () => planController.showAll(),
+      // Start, or a tapped ride: the route at its boarding stop, so its live arrivals there show; Back returns to the plan.
+      openRide: s => void routeScreen.open(s.routeId, s.direction, { contextLocationId: s.fromLocationId }),
+    }),
     lang: () => uiLang(),
     index: () => catIndex(),
     origin: (): PlanOrigin => {

@@ -64,6 +64,8 @@ export interface BusLeg {
   wait: WaitSource;
   /** Upper bound of the wait in seconds, when the source gives one. */
   maxWaitS?: number;
+  /** The route's published mean headway in seconds, when the wait came from it. */
+  headwayS?: number;
 }
 
 export type Leg = WalkLeg | BusLeg;
@@ -111,6 +113,7 @@ interface RideParent {
   depart: number;
   wait: WaitSource;
   maxWaitS?: number;
+  headwayS?: number;
 }
 /** How a stop became ready to board in a round: from the origin on foot, or from the round's ride arrival at `stop` (then a walk). */
 interface ReadyParent {
@@ -202,7 +205,16 @@ export function plan(net: TransitNetwork, req: PlanRequest, opts: PlanOptions = 
         if (board < 0 || dep < boardDepart + (p.at[pos]! - p.at[board]!)) {
           board = pos;
           boardDepart = dep;
-          boardInfo = { pattern: pi, boardPos: pos, alightPos: pos, ready: r, depart: dep, wait: w.source, maxWaitS: w.maxS };
+          boardInfo = {
+            pattern: pi,
+            boardPos: pos,
+            alightPos: pos,
+            ready: r,
+            depart: dep,
+            wait: w.source,
+            maxWaitS: w.maxS,
+            headwayS: w.headwayS,
+          };
         }
       }
     }
@@ -305,6 +317,7 @@ function rebuild(
       arriveAt: (ride.depart + (p.at[ride.alightPos]! - p.at[ride.boardPos]!)) * 1000,
       wait: ride.wait,
       ...(ride.maxWaitS !== undefined ? { maxWaitS: ride.maxWaitS } : {}),
+      ...(ride.headwayS !== undefined ? { headwayS: ride.headwayS } : {}),
     });
     if (how.round < 0) {
       const to = stopEnd(net, boardStop);

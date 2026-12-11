@@ -12,6 +12,8 @@ export interface WaitEstimate {
   waitS: number;
   /** The longest the wait could be, when known (a headway's upper bound). */
   maxS?: number;
+  /** The published mean headway in seconds (a headway wait's frequency), when known. */
+  headwayS?: number;
   source: WaitSource;
 }
 
@@ -101,5 +103,5 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt) => {
   // Waiting for a first bus already includes its arrival; a random arrival only applies once the route runs.
   if (firstWaitS > 0) return { waitS: firstWaitS, source: h ? 'headway' : 'unknown' };
   if (!h) return { waitS: (UNKNOWN_HEADWAY_MIN * 60) / 2, maxS: UNKNOWN_HEADWAY_MIN * 60, source: 'unknown' };
-  return { waitS: ((h[0] + h[1]) / 2) * 30, maxS: h[1] * 60, source: 'headway' };
+  return { waitS: ((h[0] + h[1]) / 2) * 30, maxS: h[1] * 60, headwayS: ((h[0] + h[1]) / 2) * 60, source: 'headway' };
 };
