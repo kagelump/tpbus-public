@@ -48,6 +48,8 @@ export class BoardingDetector {
     for (const x of this.matchers) {
       // Only the candidate's own city: another city's poll would use up its poll budget for nothing.
       if (x.candidate.routeId.split(':', 1)[0] !== b.source) continue;
+      // Nor while the rider stands still (the map's own polls while waiting would use up the budget before boarding).
+      if (!x.m.wantsReports(b.receivedAt)) continue;
       x.m.batch(b);
       const v = x.m.vehicle;
       if (v) {

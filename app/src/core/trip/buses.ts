@@ -72,8 +72,10 @@ export function busRows(net: TransitNetwork, cands: readonly TripCandidate[], ar
     const pat = net.patterns[c.pattern]!;
     const base = { routeId: c.routeId, direction: c.direction, boarding: c.boarding, alighting: c.alighting };
     const a = byKey.get(`${c.routeId}|${pat.stopIds[c.boarding]}`);
-    if (a && a.tier !== 'scheduled' && NOT_HERE.has(a.status)) continue;
     const clock = a?.sourceUpdatedAt;
+    // "Not running here now" only from a fresh row: last night's 末班已過 says nothing this morning.
+    const current = clock != null && Math.abs(now - clock) <= FRESHNESS.planEtaMs;
+    if (a && a.tier !== 'scheduled' && current && NOT_HERE.has(a.status)) continue;
     const fresh =
       a &&
       a.tier !== 'scheduled' &&

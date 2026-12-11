@@ -58,6 +58,7 @@ const base: TripState = {
   stage: 'wait',
   onBus: null,
   reached: null,
+  nearBoard: false,
   atGetOff: false,
   atPole: false,
   slow: null,

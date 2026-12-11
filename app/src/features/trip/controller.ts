@@ -102,9 +102,13 @@ export class TripController {
     return this.detector?.wantsFeeds(this.d.now(), currentBus(s)?.routeId) ?? [];
   }
 
-  /** The feed can name the bus: waiting (the rider may board at any moment) or riding with no bus named yet. */
+  /** The feed can name the bus: waiting or near the stop (the rider may board at any moment), or riding with no bus named yet. */
   private boarding(s: TripState): boolean {
-    return s.stage === 'wait' || ((s.stage === 'ride' || s.stage === 'getOff') && s.onBus?.vehicle == null);
+    return (
+      s.stage === 'wait' ||
+      (s.stage === 'walk' && s.nearBoard) ||
+      ((s.stage === 'ride' || s.stage === 'getOff') && s.onBus?.vehicle == null)
+    );
   }
 
   /** One poll of a city's live bus positions. */
@@ -122,8 +126,8 @@ export class TripController {
   private onFix(f: TripFix): void {
     const s = this.state;
     if (!s) return;
-    this.detector?.rider(f);
     const before = this.feeds().join();
+    this.detector?.rider(f);
     this.set(tripFix(s, f, this.d.network()));
     if (this.feeds().join() !== before) this.d.feedsChanged?.();
   }
@@ -187,10 +191,13 @@ export class TripController {
       if (s && s.stage !== 'arrived') this.cancelPoll = this.d.after(ARRIVALS_POLL_MS, () => void this.poll(run));
       return;
     }
+    const asked = this.stopKey;
     try {
       const res = await this.d.arrivals([leg.from.locationId]);
-      if (run !== this.run) return;
+      // A new leg started meanwhile (it polls its own stop): this answer is for the old one.
+      if (run !== this.run || this.stopKey !== asked) return;
       this.arrivals = liveArrivals(res);
+      this.refreshRows(); // "a bus is pulling in" from these times, not the last poll's
       const key = this.stopKey;
       this.replan(res);
       // A quiet re-plan moved the trip to another stop: its times now, not in a poll's time.

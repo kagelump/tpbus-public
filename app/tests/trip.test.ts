@@ -122,6 +122,11 @@ describe('tripCandidates and busRows', () => {
     expect(rows[0]!.time.kind).toBe('every');
   });
 
+  it('keeps a route whose "last bus gone" row is old (last night\'s)', () => {
+    const rows = busRows(NET, cands, [row('tpe:A', null, { status: 'last_bus_gone', sourceUpdatedAt: T0 - 10 * 3600_000 })], T0);
+    expect(rows.map(r => r.routeId)).toContain('tpe:A');
+  });
+
   it('leaves out a route the feed says has stopped for the day', () => {
     const rows = busRows(NET, cands, [row('tpe:A', null, { status: 'last_bus_gone' })], T0);
     expect(rows.map(r => r.routeId)).toEqual(['tpe:B']);
@@ -162,6 +167,28 @@ describe('trip stages', () => {
     s = tripFix(s, fix(2140, t + 60_000), NET);
     expect(s.stage).toBe('arrived');
     expect(remainingLegs(s)).toEqual([]);
+  });
+
+  it('approaching a stop is not reaching it: no early "get off next"', () => {
+    let s = tripFix(tripTo(2150, -5), fix(-5, T0), NET);
+    s = tripBoarded(s, { routeId: 'tpe:A', direction: 0, boarding: 0, alighting: 4, vehicle: null });
+    let t = T0;
+    for (const x of [500, 1000]) s = tripFix(s, fix(x, (t += 60_000)), NET);
+    s = tripFix(s, fix(1390, (t += 60_000)), NET); // 110 m short of S3
+    expect([s.stage, stopsLeft(s)]).toEqual(['ride', 2]);
+    s = tripFix(s, fix(1530, (t += 20_000)), NET); // past S3
+    expect([s.stage, stopsLeft(s)]).toEqual(['getOff', 1]);
+  });
+
+  it('boards from the walk when GPS never placed the rider at the stop', () => {
+    let s = tripTo(2150);
+    let t = T0;
+    s = tripFix(s, fix(-100, (t += 10_000)), NET); // 100 m from the stop: near, not at
+    s = tripFix(s, fix(-70, (t += 30_000)), NET);
+    expect(s.stage).toBe('walk');
+    s = tripFix(s, fix(100, (t += 25_000)), NET);
+    s = tripFix(s, fix(200, (t += 10_000)), NET);
+    expect(s.stage).toBe('ride');
   });
 
   it('stays on the bus while it is held at a light short of the get-off stop', () => {

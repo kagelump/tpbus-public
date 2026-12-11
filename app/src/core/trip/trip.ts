@@ -46,6 +46,8 @@ export interface TripState {
   onBus: OnBus | null;
   /** Riding on a known route: the furthest displayed occurrence the rider has reached. */
   reached: number | null;
+  /** Walking: the rider has come close to the boarding stop (so leaving it at bus speed means boarding). */
+  nearBoard: boolean;
   /** The rider has been near the get-off stop on this ride, and right at it (where the bus stops). */
   atGetOff: boolean;
   atPole: boolean;
@@ -66,7 +68,8 @@ export const TRIP = {
   arrivedM: 50,
   /** At the get-off stop (a bus stops a little before or after the pole). */
   getOffM: 80,
-  /** A stop counts as reached when the rider passes this close to it. */
+  /** A stop counts as reached right at it, or once past it having come this close (nearer the next stop than it is). */
+  atStopPassM: 30,
   passedM: 120,
   /** Faster than this is a vehicle, not a walk (m/s; ~14 km/h). */
   vehicleMps: 4,
@@ -111,6 +114,7 @@ export function startTrip(destination: TripState['destination'], itinerary: Itin
     stage: bus < 0 ? 'finalWalk' : 'walk',
     onBus: null,
     reached: null,
+    nearBoard: false,
     atGetOff: false,
     atPole: false,
     slow: null,
@@ -147,21 +151,25 @@ export function patternOf(net: TransitNetwork, routeId: Id, direction: Direction
   return i < 0 ? null : i;
 }
 
-/** The rider's progress on the known route: the furthest position in (reached, alighting] passed within TRIP.passedM. */
+/**
+ * The rider's progress on the known route: the furthest position in (reached, alighting] the rider is at (TRIP.atStopPassM) or has
+ * passed (within TRIP.passedM and nearer the following stop than that stop is). Approaching a stop is not reaching it.
+ */
 function progress(net: TransitNetwork | null, bus: OnBus, reached: number | null, f: TripFix): number | null {
   if (!net || bus.routeId === null || bus.direction === null || bus.boarding === null || bus.alighting === null) return reached;
   const p = patternOf(net, bus.routeId, bus.direction);
   if (p === null) return reached;
   const pat = net.patterns[p]!;
   let best = reached ?? bus.boarding;
-  let bestM = Infinity;
   for (let pos = (reached ?? bus.boarding) + 1; pos <= bus.alighting && pos < pat.stops.length; pos++) {
     const s = pat.stops[pos]!;
     const m = distM(f.lat, f.lon, net.lat[s]!, net.lon[s]!);
-    if (m <= TRIP.passedM && m < bestM) {
-      best = pos;
-      bestM = m;
-    }
+    if (m > TRIP.passedM) continue;
+    const next = pat.stops[pos + 1];
+    const past =
+      next !== undefined &&
+      distM(f.lat, f.lon, net.lat[next]!, net.lon[next]!) < distM(net.lat[s]!, net.lon[s]!, net.lat[next]!, net.lon[next]!) - 10;
+    if (m <= TRIP.atStopPassM || past) best = pos;
   }
   return best;
 }
@@ -181,6 +189,7 @@ function alight(s: TripState, f: TripFix): TripState {
     bus,
     onBus: null,
     reached: null,
+    nearBoard: false,
     atGetOff: false,
     atPole: false,
     slow: null,
@@ -209,7 +218,13 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
   let n: TripState = { ...s, last: f };
   const b = currentBus(n);
   switch (n.stage) {
-    case 'walk':
+    case 'walk': {
+      if (b && near(f, b.from, TRIP.passedM)) n = { ...n, nearBoard: true };
+      // Never placed at the stop (its point off the pole, poor fixes), but left its area at bus speed: on a bus.
+      if (b && n.nearBoard && v !== null && v >= TRIP.vehicleMps && !near(f, b.from, TRIP.leftStopM))
+        return ride(n, { routeId: null, direction: null, boarding: null, alighting: null, vehicle: null });
+      return arriveChecks(n, f);
+    }
     case 'finalWalk':
       return arriveChecks(n, f);
     case 'wait': {
