@@ -309,7 +309,7 @@ export interface PlanSheetActions {
   select(key: string): void;
   close(): void;
   showAll(): void;
-  /** Open a ride step's route at its boarding stop (Start, or a tapped ride). */
+  /** Open a ride step's route at its boarding stop (a tapped ride). */
   openRide(step: Extract<PlanStep, { kind: 'ride' }>): void;
   /** Choose a trip end (the picker). */
   pick(end: 'from' | 'to'): void;
@@ -322,6 +322,8 @@ export interface PlanSheetActions {
   settings(): void;
   /** Plan the same trip again (重新規劃). */
   replan(): void;
+  /** Start: follow the shown option as the active trip (`step`: its first ride). */
+  start(step: Extract<PlanStep, { kind: 'ride' }>): void;
 }
 
 export class PlanSheetView {
@@ -392,7 +394,13 @@ export class PlanSheetView {
       if (act === 'now') return a.setDepartAt(null);
       if (act === 'time') return this.toggleTime(true);
     }
-    const ride = t.closest<HTMLElement>('.pl-ride, .pl-start');
+    const start = t.closest<HTMLElement>('.pl-start');
+    if (start?.dataset.step) {
+      const s = this.steps[Number(start.dataset.step)];
+      if (s?.kind === 'ride') a.start(s);
+      return;
+    }
+    const ride = t.closest<HTMLElement>('.pl-ride');
     if (ride?.dataset.step) {
       const s = this.steps[Number(ride.dataset.step)];
       if (s?.kind === 'ride') a.openRide(s);

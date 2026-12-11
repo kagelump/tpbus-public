@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { PlanController, type Here, type PlanControllerDeps, type PlanTrip, type PlanView } from '../src/features/plan/controller';
 import { planSheetHtml, type PlanSheetUi } from '../src/features/plan/view';
 import { optionShape, type OptionRow } from '../src/features/plan/model';
+import { fareRegistry } from '../src/core/fares/engine';
 import type { PlanEndpoint } from '../src/core/navigation';
 import type { ArrivalsResult, RouteService, RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
 import { WalkGraph } from '../src/core/walking/graph';
@@ -280,6 +281,30 @@ describe('PlanController', () => {
     await refreshing;
     expect(c.view.get().trip.to).toMatchObject({ poiId: 'n2' });
     expect(c.view.get().notice).toBeNull();
+  });
+
+  it('prices the plan once fares load, and tries again after a failed load', async () => {
+    let calls = 0;
+    let fail = true;
+    const reg = fareRegistry([]); // no scheme: every ride is unknown, which the sheet shows as nothing
+    const c = controller({
+      loadFares: async () => {
+        calls++;
+        if (fail) throw new Error('feed down');
+        return reg;
+      },
+    });
+    await c.start(TRIP);
+    await Promise.resolve();
+    expect(calls).toBe(1);
+    expect(c.view.get().fareSummary).toBeNull();
+    fail = false;
+    await c.start(TRIP);
+    await new Promise(r => setTimeout(r, 0));
+    expect(calls).toBe(2);
+    await c.start(TRIP);
+    expect(calls).toBe(2); // loaded once for this index
+    expect(c.view.get().rows[0]!.fareText).toBeNull();
   });
 
   it('keeps the shown option when the live pass moves its boarding by a stop', () => {

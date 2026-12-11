@@ -1,0 +1,288 @@
+/* The active trip (features/trip; Ryan's v2 design, 2026-12-11): a destination pill over the map, and only "now" in the sheet. */
+#trip-sheet {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+#trip-sheet[hidden],
+#trip-pill[hidden] {
+  display: none;
+}
+#trip-pill {
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + 8px);
+  left: calc(env(safe-area-inset-left) + 10px);
+  right: calc(env(safe-area-inset-right) + 10px);
+  z-index: 65;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+#trip-pill > * {
+  pointer-events: auto;
+}
+#trip-pill .tp-dest {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 2px 10px #0002;
+  font-size: 15px;
+}
+#trip-pill .tp-dest b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#trip-pill .tp-eta {
+  color: var(--muted, #5b6670);
+  white-space: nowrap;
+}
+#trip-pill .tp-flag {
+  color: #1d6b4f;
+}
+#trip-pill .tp-end {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 10px #0002;
+  font-size: 17px;
+  color: #2b3238;
+}
+#trip-sheet .tp-panel {
+  padding: 4px 18px calc(10px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+#trip-sheet .tp-panel.is-getOff {
+  background: #fbeccb;
+  border-radius: 16px 16px 0 0;
+}
+#trip-sheet .tp-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#trip-sheet .tp-head > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+#trip-sheet .tp-walk,
+#trip-sheet .tp-flag {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 50%;
+  background: #e1efe8;
+  font-size: 22px;
+}
+#trip-sheet .tp-next .tp-walk {
+  width: auto;
+  height: auto;
+  background: none;
+  font-size: 14px;
+}
+#trip-sheet .tp-big {
+  font-size: 34px;
+  line-height: 1.1;
+  font-weight: 700;
+}
+#trip-sheet .tp-title {
+  font-size: 30px;
+  line-height: 1.15;
+  font-weight: 800;
+  color: #a2520f;
+}
+#trip-sheet .tp-place,
+#trip-sheet .tp-stop {
+  font-size: 15px;
+  color: var(--muted, #5b6670);
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#trip-sheet .tp-pin::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: #8a949c;
+}
+#trip-sheet .tp-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+#trip-sheet .tp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid #0000000f;
+}
+#trip-sheet .tp-row:first-child {
+  border-top: 0;
+}
+#trip-sheet .tp-badge {
+  display: inline-block;
+  max-width: 60%;
+  padding: 3px 10px;
+  border-radius: 8px;
+  background: #66717a;
+  color: #fff;
+  font-weight: 700;
+  font-size: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#trip-sheet .tp-badge.is-main {
+  background: var(--tp-c, #1d6b4f);
+}
+#trip-sheet .tp-badge.is-big {
+  font-size: 22px;
+  padding: 5px 14px;
+}
+#trip-sheet .tp-badge.is-small {
+  font-size: 12px;
+  padding: 2px 7px;
+  background: #4b4f9c;
+}
+#trip-sheet .tp-time {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#trip-sheet .tp-time b {
+  font-size: 24px;
+}
+#trip-sheet .tp-row.is-first .tp-time b {
+  font-size: 38px;
+}
+#trip-sheet .tp-time small {
+  font-size: 14px;
+}
+#trip-sheet .tp-time.is-muted {
+  color: #8a949c;
+  font-weight: 400;
+}
+#trip-sheet .tp-time.is-muted b {
+  font-weight: 500;
+}
+#trip-sheet .tp-live {
+  width: 12px;
+  height: 12px;
+  align-self: center;
+  border: 3px solid #2e9e63;
+  border-color: #2e9e63 #2e9e63 transparent transparent;
+  border-radius: 0 100% 0 0;
+}
+#trip-sheet .tp-ridehead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+}
+#trip-sheet .tp-next {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #8a949c;
+  font-size: 13px;
+}
+#trip-sheet .tp-getoff {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+#trip-sheet .tp-bell {
+  margin-right: 6px;
+  font-size: 15px;
+}
+#trip-sheet .tp-strip {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: relative;
+}
+#trip-sheet .tp-strip::before {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: 50%;
+  height: 4px;
+  margin-top: -2px;
+  background: #1d6b4f;
+  border-radius: 2px;
+}
+#trip-sheet .is-getOff .tp-strip::before {
+  background: #c7703a;
+}
+#trip-sheet .tp-strip li {
+  position: relative;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #1d6b4f;
+}
+#trip-sheet .is-getOff .tp-strip li {
+  background: #c7703a;
+}
+#trip-sheet .tp-strip li.is-ahead {
+  background: #fff;
+  border: 3px solid #b9c3c9;
+}
+#trip-sheet .tp-strip li.is-here {
+  width: 22px;
+  height: 22px;
+  border: 4px solid #fff;
+  box-shadow: 0 0 0 2px #1d6b4f;
+}
+#trip-sheet .tp-strip li.is-getOff {
+  width: 20px;
+  height: 20px;
+  background: #fff;
+  border: 4px solid #1d6b4f;
+}
+#trip-sheet .is-getOff .tp-strip li.is-getOff,
+#trip-sheet .is-getOff .tp-strip li.is-here {
+  border-color: #c7703a;
+  box-shadow: none;
+}
+body.is-trip #top {
+  visibility: hidden;
+}
+body.is-trip #menubtn {
+  visibility: hidden;
+}
+#trip-sheet .tp-panel > * {
+  flex: none;
+}
