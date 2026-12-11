@@ -233,7 +233,8 @@ export class FleetService {
   }
   /**
    * Whether a fresh GPS report of the arrival row's route direction puts a bus just before its stop, right now on the city's source clock
-   * (core/bus-nearby). A bus its own stop events say already left the stop does not count. False with no predictor on the current index or
+   * (core/bus-nearby). A bus its own stop events say already left the stop does not count (they are polled only for the route view's
+   * selected stop, so on the stop sheet this veto seldom has events to judge by). False with no predictor on the current index or
    * before any GPS of that city was heard; once its GPS stops (buses off), the report soon gets too old (FRESHNESS.busNearbyMs).
    */
   busNearStop(a: Pick<Arrival, 'routeId' | 'direction' | 'stopId'>): boolean {
