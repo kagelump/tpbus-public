@@ -1,8 +1,8 @@
 // The signals channel (step 3.1b, moved out of the native map host (renderer-host/renderer-map-host.ts)): which head features a map draws (a ride's heads ahead, else
 // the ones in view from zoom 15.5, at most 60: `signalGate`, the TOKENS.signal gate both maps use since step 3.4f), the wire heads from
-// them (binary: an unknown head is left out) and when to reconcile next. Pure; the native host's NativeSignalCoordinator and the GL JS
-// map's backends/gl-js/signal-layer.ts keep the state, the timer and the drawing.
-import type { GeoBounds, SignalHead } from '../renderer-api';
+// them (binary: an unknown head is left out; with the web map's look for a `signalDetail` renderer) and when to reconcile next. Pure;
+// the host's NativeSignalCoordinator keeps the state and the timer, the renderers the drawing.
+import type { GeoBounds, SignalHead, SignalHeadLook, SignalLight, SignalMove } from '../renderer-api';
 import type { DirBundle, DirController } from '../core/signals/direction';
 import { dirHeadFeatures, exitPlace, usesById, type DirFeature, type RouteUse } from '../core/signals/heads';
 import type { LocalFrame, RouteAnchor } from '../core/route-anchor';
@@ -106,17 +106,61 @@ export function parseRealHead(key: string | undefined): {
   return { ball, lamps, ...(m[3] ? { emphasis: m[3] as 'L' | 'S' | 'R' } : {}) };
 }
 
+/** A light code of the head keys (core/signals/heads.ts LIGHT_CODE) as a wire light, or null for none ('-'). */
+function lightOf(code: string): SignalLight | null {
+  switch (code) {
+    case 'g':
+      return { state: 'green' };
+    case 'y':
+      return { state: 'amber' };
+    case 'r':
+      return { state: 'red' };
+    case 'f':
+      return { state: 'amber', flashing: true };
+    case 'F':
+      return { state: 'red', flashing: true };
+    case 'u':
+      return { state: 'unknown' };
+    default:
+      return null;
+  }
+}
+
+/**
+ * The web map's look of a head (`SignalHead.look`) from its feature: the balls and arrow lamps of its realistic key, every movement's
+ * light from its chevron key (`dc-<tier>-<L S R codes>[-m<move>]`), and whether the selected route uses it. Null for a key it cannot read.
+ */
+export function headLook(f: DirFeature): SignalHeadLook | null {
+  const c = /^dc-[vwux]-([gyrfFu-]{3})/.exec(f.icon),
+    h = f.icon2 ? /^dh-[vwux]-[Ao-]{3}-([gyrfFu])/.exec(f.icon2) : null;
+  if (!c || !h) return null;
+  const ball = lightOf(h[1]!)!;
+  const movements = (['L', 'S', 'R'] as const).flatMap((move, i) => {
+    const l = lightOf(c[1]![i]!);
+    return l ? [{ move, ...l }] : [];
+  });
+  return { ball, movements, ...(f.ru === undefined ? {} : { routeUse: f.ru === 1 }) };
+}
+
+/** The arrow lamps of a realistic head key (`dh-<tier>-<lamps LSR: A lit, o dark, - none>-...`), whatever its ball. */
+function lampsOf(key: string | undefined): { move: SignalMove; on: boolean }[] {
+  const m = key ? /^dh-[vwux]-([Ao-]{3})-/.exec(key) : null;
+  if (!m) return [];
+  return (['L', 'S', 'R'] as const).flatMap((move, i) => (m[1]![i] === '-' ? [] : [{ move, on: m[1]![i] === 'A' }]));
+}
+
 /**
  * Wire signal heads from the direction model's head features (binary: a head whose state is unknown is left out). `nowMs` is the app
  * clock the features were computed on and `deviceNowMs` the device's clock at the same moment: windows are sent on the device clock.
  * `nextFlipMs` (app clock) is when the earliest window ends, for the next reconcile. `sources` maps each head's id to the feature it was drawn from (a
- * tapped head's card reads it).
+ * tapped head's card reads it). `detail` (a `signalDetail` renderer, the web map): each head also carries its look, a head whose ball is
+ * unknown is sent too (with no phases), and a ride's heads all stand on kerb posts, as the web map has always drawn a ride's heads.
  */
 export function nativeSignalHeads(
   features: readonly DirFeature[],
-  opts: { nowMs: number; deviceNowMs: number; ride: boolean },
+  opts: { nowMs: number; deviceNowMs: number; ride: boolean; detail?: boolean },
 ): { heads: SignalHead[]; sources: Map<string, DirFeature>; nextFlipMs: number } {
-  const { nowMs: now, ride } = opts;
+  const { nowMs: now, ride, detail } = opts;
   const toDevice = opts.deviceNowMs - now;
   const heads: SignalHead[] = [];
   const sources = new Map<string, DirFeature>();
@@ -124,24 +168,48 @@ export function nativeSignalHeads(
   for (let idx = 0; idx < features.length; idx++) {
     const f = features[idx]!;
     if (ride && f.ru !== 1) continue; // riding shows only the heads the route's own movements use, as GL JS's ride filter does
-    const look = parseRealHead(f.icon2);
+    const look = parseRealHead(f.icon2),
+      web = detail ? headLook(f) : null;
     const ball = f.cd ? (f.cd.go ? { state: 'green' as const } : { state: 'red' as const }) : look?.ball;
-    if (!ball) continue; // Binary display: omit uncertain/unknown heads rather than showing uncertainty UI
+    if (!ball && !web) continue; // Binary display: omit uncertain/unknown heads rather than showing uncertainty UI
     const until = f.cd ? f.cd.atMs : now + 30_000;
     if (until > now) nextFlipMs = Math.min(nextFlipMs, until + 250);
     const validUntilEpochMs = until + toDevice;
     const id = `${f.id}:${Math.round(f.tr ?? idx)}`;
+    const lamps = web ? lampsOf(f.icon2) : (look?.lamps ?? []);
+    const emphasis = look?.emphasis ?? (web ? (/-m([LSR])$/.exec(f.icon2 ?? '')?.[1] as SignalMove | undefined) : undefined);
     heads.push({
       id,
       coordinate: [f.lon, f.lat],
       bearingDeg: f.hd,
-      phases: [{ ...ball, validUntilEpochMs }],
+      phases: ball ? [{ ...ball, validUntilEpochMs }] : [],
       showCountdown: ride && !!f.cd,
-      ...(look?.lamps.length ? { arrowLamps: look.lamps.map(l => ({ move: l.move, windows: [{ on: l.on, validUntilEpochMs }] })) } : {}),
-      ...(look?.emphasis ? { emphasisMove: look.emphasis } : {}),
-      ...(ride && f.s !== undefined ? { placement: 'kerbPost' as const } : {}),
+      ...(lamps.length ? { arrowLamps: lamps.map(l => ({ move: l.move, windows: [{ on: l.on, validUntilEpochMs }] })) } : {}),
+      ...(emphasis ? { emphasisMove: emphasis } : {}),
+      ...((ride && f.s !== undefined) || (web && ride) ? { placement: 'kerbPost' as const } : {}),
+      ...(web ? { look: web } : {}),
     });
     sources.set(id, f);
   }
   return { heads, sources, nextFlipMs };
+}
+
+/**
+ * What a `signalDetail` renderer draws of the heads: everything but the windows' ends, except a countdown's (whose seconds the renderer
+ * ticks). Equal keys draw the same, so the host sends the heads again only when this changes.
+ */
+export function signalLookKey(heads: readonly SignalHead[]): string {
+  return JSON.stringify(
+    heads.map(h => [
+      h.id,
+      h.coordinate,
+      h.bearingDeg,
+      h.phases.map(p => [p.state, p.flashing ?? false]),
+      h.showCountdown ? (h.phases[0]?.validUntilEpochMs ?? 0) : 0,
+      (h.arrowLamps ?? []).map(l => [l.move, l.windows[0]?.on ?? false]),
+      h.emphasisMove ?? '',
+      h.placement ?? '',
+      h.look ?? null,
+    ]),
+  );
 }

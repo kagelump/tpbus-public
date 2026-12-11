@@ -284,6 +284,7 @@ export function installViewHook(host: ViewHookHost): ViewHook {
       quietSince?: number;
       overlay?: HTMLCanvasElement | null;
       clearOverlay?: () => void;
+      badges?: { list(): readonly { lon: number; lat: number }[] } | null;
     } | null;
   return {
     backend: host.kind,
@@ -351,9 +352,9 @@ export function installViewHook(host: ViewHookHost): ViewHook {
     refreshFleetLabels: () => fleet()?.refreshLabels?.(),
     stopLabels: () => (host.kind !== 'native' ? (host.labels ?? null) : null),
     signalsLoaded: () => {
-      // GL's SignalLayer keeps both bundles; NativeSignalCoordinator keeps only the directional one and passes live state through.
-      const s = host.signals as { dir?: unknown; bundle?: unknown } | null | undefined;
-      return !!s?.dir && (!('bundle' in s) || !!s.bundle);
+      // The signal coordinator (every backend) keeps only the directional bundle (its private `dir`, read at runtime).
+      const s = host.signals as { dir?: unknown } | null | undefined;
+      return !!s?.dir;
     },
     mapThemes: () => {
       // Both hosts keep the themes setThemes last handed them in a `themes` field (private in TypeScript, read at runtime).
@@ -361,7 +362,7 @@ export function installViewHook(host: ViewHookHost): ViewHook {
       return typeof t?.map === 'string' && typeof t.stop === 'string' ? { map: t.map, stop: t.stop } : null;
     },
     signalBadges: () =>
-      ((host.signals as { canvasBadges?: { lon: number; lat: number }[] } | null | undefined)?.canvasBadges ?? []).map(b => ({
+      (canvas()?.badges?.list() ?? []).map(b => ({
         lon: b.lon,
         lat: b.lat,
       })),

@@ -105,14 +105,14 @@ interface RendererMapHostCommon {
   readonly deviceNow?: () => number;
   /** Dev builds: the fleet coordinator's dev checks. */
   readonly dev?: boolean;
+  /** The signal heads show off the route view too (debug builds on `gl`, whose map always drew them there): the coordinator's `everywhere`. */
+  readonly signalsEverywhere?: boolean;
   /**
-   * `gl`: the GL backend's own signal layer and its stop view's side labels (backends/gl-js/gl-scene.ts), which bootstrap.ts drives through
-   * `signals` and `labels` in place of the signal coordinator and the native stub (null until `init` has built them). GL keeps drawing the
-   * signals from the signal bundles until they move to the scene's signal heads. Its buses are the scene's tracks, as on native (the fleet
-   * coordinator); `busCanvas` is only what the view hook reads of their drawing.
+   * `gl`: the GL backend's stop view's side labels (backends/gl-js/gl-scene.ts), which bootstrap.ts drives through `labels` in place of the
+   * native stub (null until `init` has built them). Its buses and signal heads are the scene's tracks and heads, as on native (the fleet
+   * and signal coordinators); `busCanvas` is only what the view hook reads of the buses' drawing.
    */
   readonly overlays?: () => {
-    signals: unknown;
     /** The GL bus layer's canvas and draw state, for the view hook (ui/view-hook.ts): never driven by the app. */
     busCanvas?: unknown;
     /** GL's label layer: placed again after a camera change (`labels.schedule`). */
@@ -176,9 +176,9 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   get buses(): NativeFleetCoordinator {
     return this.fleet;
   }
-  /** What bootstrap.ts draws the signals with: the signal coordinator, or on `gl` the GL backend's signal layer (`overlays`). */
-  get signals(): NativeSignalCoordinator | null {
-    return (this.opts.overlays ? (this.overlay()?.signals ?? null) : this.signalFeed) as NativeSignalCoordinator | null;
+  /** What bootstrap.ts draws the signals with: the signal coordinator, on every backend (the scene's signal heads). */
+  get signals(): NativeSignalCoordinator {
+    return this.signalFeed;
   }
   /**
    * `gl`: the GL backend's layers (`overlays`), kept once they exist (the getters above are read on hot paths). The GL host makes its
@@ -319,7 +319,11 @@ export class RendererMapHost implements MapHost, CameraHostPort {
       detail: () => !!this.presenter?.rendererCapabilities?.vehicleDetail,
     });
     this.offExperiments = opts.labelsAvoidBusPaths?.onChange(() => this.syncProfile()) ?? (() => {}); // a Debug tab switch applies at once
-    this.signalFeed = new NativeSignalCoordinator(this, { deviceNow });
+    this.signalFeed = new NativeSignalCoordinator(this, {
+      deviceNow,
+      detail: () => !!this.presenter?.rendererCapabilities?.signalDetail,
+      everywhere: !!opts.signalsEverywhere,
+    });
     this.baseUsablePromise = new Promise<void>(resolve => {
       this.baseUsableResolve = resolve;
     });
@@ -461,6 +465,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
           this.fire('rotate', {});
           this.fire('pitch', {});
           this.fire('moveend', {});
+          this.signalFeed.cameraSettled(); // the heads in view, picked again where the camera rests
           const c = toCamera(cam);
           if (!userInitiated) {
             // The app's own move (◎, a compass turn, the launch's centring) on the free map: where the map now rests, for the next
@@ -517,6 +522,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   }
 
   private noteCapabilities(caps: RendererCapabilities): void {
+    if (caps.signalDetail) this.signalFeed.refresh(); // heads sent before the capabilities came went without their look
     if (caps.stopCatalog === this.scene.rendererStopCatalog) return;
     this.scene = { ...this.scene, rendererStopCatalog: caps.stopCatalog };
     this.syncStops();
@@ -590,6 +596,17 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   /** Ground visible in the framing band at the latest native checkpoint (native projection), or null before the first one. */
   visibleBounds(): GeoBounds | null {
     return this.presenter?.visibleBounds ?? null;
+  }
+
+  /**
+   * Where the signal gate looks for controllers: the framing band (`visibleBounds`) on native, and on `gl` the whole map view, as the web
+   * map has always gated its heads (a junction under the sheet's edge or the top bar still gets its heads).
+   */
+  signalBounds(): GeoBounds | null {
+    const m = this.glMap() as { getBounds(): { getWest(): number; getSouth(): number; getEast(): number; getNorth(): number } } | undefined;
+    if (!m) return this.visibleBounds();
+    const b = m.getBounds();
+    return { west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() };
   }
 
   camera(): Camera {
@@ -777,7 +794,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
 
   private writeLang(lang: Lang): void {
     this.applyWrite({ lang });
-    this.signalFeed.lang = lang; // the gl signal layer's comes with the basemap
+    this.signalFeed.lang = lang;
     this.presenter?.updateBasemap({
       theme: this.themes.map,
       stopTheme: this.themes.stop,
@@ -826,8 +843,6 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     this.lowPower = !!p?.lowPower;
     this.rideSolid = p?.buses === 'solid';
     this.syncProfile();
-    // `gl`: during a ride, the GL backend's own signal layer draws its countdowns on the bus canvas (as MapAdapter's ride profile does)
-    if (this.opts.overlays) (this.signals as { setCountdownsOnCanvas?(on: boolean): void } | null)?.setCountdownsOnCanvas?.(!!p);
   }
 
   setRouteMode(on: boolean): void {

@@ -3565,17 +3565,17 @@ export function bootstrap(env: AppEnv): void {
     if (router.mounted === 'route' && route) syncSignalRoute(route.routeId, route.direction);
     if (signalsLoading || signalDirectionsLoaded) return;
     signalsLoading = true;
-    // The TSDM heads need only their own bundle; the older two-axis one feeds the debug pins and cards. Load both, neither waits for the other.
-    void Promise.all([
-      geo.signalState().then(b => layer.setBundle(b)),
-      geo.signalDirections().then(directions => {
+    // The TSDM heads need only their own bundle (the older two-axis one fed the GL map's debug pins, gone with its own bundles).
+    void geo
+      .signalDirections()
+      .then(directions => {
         if (!layer.isRequested) return;
         layer.setDirBundle(directions);
         signalDirectionsLoaded = !!directions;
-      }),
-    ]).finally(() => {
-      signalsLoading = false;
-    });
+      })
+      .finally(() => {
+        signalsLoading = false;
+      });
   }
   /** ⋯ → 數字鍵盤位置: which side of the bus route keypad the digits are on. */
   function syncKeypadSideButton(l: Lang = uiLang()) {
@@ -4119,7 +4119,7 @@ export function bootstrap(env: AppEnv): void {
         lang: () => uiLang(),
         cameraAnimating: () => mapHost.appCamera.moving,
         // The GL JS backend's own objects (app/gl-diagnostics.ts): null on a native renderer.
-        ...glDiagnosticReads(glBackend),
+        ...glDiagnosticReads(glBackend, mapHost.signals),
         otaChecked: () => otaChecked,
         journey: () => (journey ? journeyDiag(journey.state.get()) : null),
         openStop: (placeId, locId) => stopScreen.selectPlace(placeId, locId),

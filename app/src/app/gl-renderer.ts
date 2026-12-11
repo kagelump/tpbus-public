@@ -95,6 +95,7 @@ export async function makeGlRenderer(
   buses.now = realNow; // the device clock the fleet coordinator's tracks are on
   // the framing watches' band crossings while the camera rests: the buses move on their canvas, not in a map frame
   buses.onFrameDrawn = () => driver.fleetFrame();
+  scene.signals.now = realNow; // the device clock the signal coordinator's windows are on
   return new GlJsRenderer(driver, { now: realNow });
 }
 

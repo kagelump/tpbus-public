@@ -215,8 +215,9 @@ export interface GlBackend {
 /**
  * The GL host: GlJsRenderer over a MapLibreDriver, its map built at `init` from the base map (`offline`: `?fixture`'s), the scene drawn by
  * GlScene through a GlSceneFeed, its stop layer from the app's place list (the renderer's stop catalog, `stopCatalog`). Its buses are the
- * scene's tracks, from the host's fleet coordinator as on native; GlScene's signal and side label layers are what bootstrap.ts drives as
- * the host's `signals` and `labels`; a tap on a signal head opens its card. `backend` reads the GL objects for the diagnostics.
+ * scene's tracks and its signal heads the scene's heads, from the host's fleet and signal coordinators as on native; GlScene's side label
+ * layer is what bootstrap.ts drives as the host's `labels`; where cards are shown, a tap on a signal head opens its card (ringed on the
+ * map). `backend` reads the GL objects for the diagnostics.
  */
 export function glMapHost(opts: { offline: boolean }): { host: RendererMapHost; backend: GlBackend } {
   // The GL backend's code (GlScene, its layers, the driver; app/gl-renderer.ts) and MapLibre itself are loaded from here, never by the
@@ -271,7 +272,6 @@ export function glMapHost(opts: { offline: boolean }): { host: RendererMapHost; 
       const s = scene;
       return s
         ? {
-            signals: s.signals,
             busCanvas: s.buses,
             labels: s.labels,
             stops: s.stops,
@@ -286,8 +286,10 @@ export function glMapHost(opts: { offline: boolean }): { host: RendererMapHost; 
     labelsAvoidBusPaths: LABELS_AVOID,
     deviceNow: realNow,
     dev: import.meta.env.DEV,
+    signalsEverywhere: signalCardsShown(), // debug builds: the web map has always drawn the heads off the route view too
   });
-  host.onSignalTap = id => scene?.openSignal(id);
+  withSignalCards(host);
+  host.signals.onSelected = id => scene?.signals.select(id); // the open card's head is ringed
   return {
     host,
     backend: {

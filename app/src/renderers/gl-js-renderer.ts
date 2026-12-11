@@ -30,6 +30,7 @@ import {
   type SceneReplay,
   type SceneSnapshot,
   type SceneTransaction,
+  type SignalHead,
   type TransitContext,
   type TPBusRenderer,
   type BasemapState,
@@ -54,6 +55,8 @@ export interface GlSceneDrawing {
    * the native renderers' motion) and draws it; sent again whenever the tracks change.
    */
   setFleet(fleet: readonly FleetTrack[]): void;
+  /** The scene's signal heads (contract §7), with their web map look (`signalDetail`); the backend ticks their countdowns itself. */
+  setSignals(heads: readonly SignalHead[]): void;
 }
 
 /** An animated command that carries on the camera's movement (CameraCommand `continues`). */
@@ -175,8 +178,8 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
         persistentOfflineBasemap: true,
         stopCatalog: true,
         routeShapes: false,
-        ownSignalHeads: true,
         vehicleDetail: true,
+        signalDetail: true,
       };
     }
 
@@ -253,8 +256,8 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
       // host sends only the open place's sides (contract §17).
       stopCatalog: true,
       routeShapes: false,
-      ownSignalHeads: true, // the GL backend's signal layer draws them from the signal bundles (backends/gl-js/gl-scene.ts)
       vehicleDetail: true, // its bus layer draws each bus's livery and report trail (backends/gl-js/bus-layer.ts)
+      signalDetail: true, // its signal layer draws the web map's look of each head (backends/gl-js/signal-layer.ts)
       continuousCamera: true, // MapLibre's `easeId` (gl-map-driver.ts `setCamera`)
     };
   }
@@ -599,6 +602,7 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
     if (next.viewport !== previous?.viewport) this.driver.setViewport(next.viewport);
     if (next.context !== previous?.context) this.driver.drawContext(next.context);
     if (next.location !== previous?.location) this.driver.setLocation(next.location);
+    if (next.signals !== previous?.signals) this.driver.setSignals(next.signals.heads);
   }
 
   private resolveTarget(command: CameraCommand): CameraAxes {

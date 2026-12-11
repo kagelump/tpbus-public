@@ -33,7 +33,14 @@ function fakeHost(kind: 'gl' | 'native' = 'gl') {
   const fire = (ev: string, e: { originalEvent?: unknown } = {}) => listeners.get(ev)?.forEach(fn => fn(e));
   const map = kind === 'gl' ? fakeGlMap(calls, o => (cam = { ...cam, ...o })) : undefined;
   const buses = { view: { playTime: 42 }, kick: vi.fn(), refreshLabels: vi.fn() },
-    busCanvas = { lastBuses: [{}, {}], obscured: true, quietSince: 0, wake: vi.fn() };
+    busCanvas = {
+      lastBuses: [{}, {}],
+      obscured: true,
+      quietSince: 0,
+      wake: vi.fn(),
+      // the signal countdowns Smart Follow draws on the bus canvas
+      badges: { list: () => [{ lon: 1, lat: 2, key: 'k', tall: false }] },
+    };
   const host: ViewHookHost & { calls: string[]; fire: typeof fire; map: typeof map } = {
     kind,
     calls,
@@ -48,7 +55,7 @@ function fakeHost(kind: 'gl' | 'native' = 'gl') {
     setYou: lonLat => void calls.push(`you:${JSON.stringify(lonLat)}`),
     buses,
     busCanvas,
-    signals: { canvasBadges: [{ lon: 1, lat: 2, key: 'k', tall: false }] },
+    signals: null,
     labels: { items: [] },
     framing: () => ({ top: 10, bottom: 34, left: 0, right: 0 }),
     jumpTo: c => {
@@ -210,16 +217,13 @@ describe('view hook', () => {
     expect(host.calls).toEqual(['you:[121.5,25]', 'idle']);
   });
 
-  it('says when the signal data has reached the map, on either backend', () => {
+  it('says when the signal data has reached the map, on either backend (the signal coordinator: its directional bundle)', () => {
     const gl = fakeHost(),
       view = installViewHook(gl);
-    gl.signals = { bundle: null, dir: null };
+    gl.signals = { dir: null };
     expect(view.signalsLoaded()).toBe(false);
-    gl.signals = { bundle: {}, dir: null };
-    expect(view.signalsLoaded()).toBe(false);
-    gl.signals = { bundle: {}, dir: {} };
+    gl.signals = { dir: {} };
     expect(view.signalsLoaded()).toBe(true);
-    // The native coordinator keeps no live bundle of its own: the directional data is enough.
     const native = fakeHost('native'),
       nativeView = installViewHook(native);
     native.signals = { dir: null };

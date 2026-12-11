@@ -33,6 +33,18 @@ function ascendingWindows(ws: readonly { validUntilEpochMs: number }[]): boolean
   return true;
 }
 
+const LIGHT_STATES = ['red', 'amber', 'green', 'unknown'];
+/** A head's web map look: known light states, each movement once, in L S R. */
+function validLook(look: NonNullable<SignalHead['look']>): boolean {
+  if (!LIGHT_STATES.includes(look.ball.state)) return false;
+  const seen = new Set<string>();
+  for (const m of look.movements) {
+    if (!['L', 'S', 'R'].includes(m.move) || seen.has(m.move) || !LIGHT_STATES.includes(m.state)) return false;
+    seen.add(m.move);
+  }
+  return true;
+}
+
 export function validSignalHead(h: SignalHead): boolean {
   if (!h.id || !validLonLat(h.coordinate) || !Number.isFinite(h.bearingDeg) || !ascendingWindows(h.phases)) return false;
   const seen = new Set<string>();
@@ -40,6 +52,7 @@ export function validSignalHead(h: SignalHead): boolean {
     if (!['L', 'S', 'R'].includes(lamp.move) || seen.has(lamp.move) || !ascendingWindows(lamp.windows)) return false;
     seen.add(lamp.move);
   }
+  if (h.look && !validLook(h.look)) return false;
   return h.emphasisMove === undefined || ['L', 'S', 'R'].includes(h.emphasisMove);
 }
 

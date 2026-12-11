@@ -308,17 +308,11 @@ describe('GlSceneFeed: each scene part drawn by GlScene', () => {
     expect(draw.mock.calls.at(-1)![0].route).not.toBeNull();
   });
 
-  it('opens the light a hit named, though another light was hit since', () => {
+  it('a signal hit names the scene head under the tap', () => {
     const { scene } = setup();
-    const light = (lon: number) => ({ id: `s${lon}`, kind: 'a' as const, ax: 0 as const, heading: 0, lon, lat: 25.05, details: [] });
-    const pick = vi.spyOn(scene.signals, 'pick'),
-      open = vi.spyOn(scene.signals, 'open').mockImplementation(() => {});
-    pick.mockReturnValueOnce(light(121.5));
-    const first = scene.hitsAt({ x: 10, y: 10 }).find(h => h.kind === 'signal')!;
-    pick.mockReturnValueOnce(light(121.6));
-    scene.hitsAt({ x: 20, y: 20 });
-    scene.openSignal((first as { id: string }).id);
-    expect(open).toHaveBeenCalledWith(expect.objectContaining({ lon: 121.5 }));
+    vi.spyOn(scene.signals, 'pick').mockReturnValueOnce({ id: 'd:A:90', lon: 121.5, lat: 25.05 });
+    const hit = scene.hitsAt({ x: 10, y: 10 }).find(h => h.kind === 'signal');
+    expect(hit).toMatchObject({ kind: 'signal', id: 'd:A:90' });
   });
 
   it('places the labels again only when the viewport’s room for them changed', () => {

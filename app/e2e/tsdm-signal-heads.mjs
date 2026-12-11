@@ -1,7 +1,7 @@
 // TSDM signal heads (docs/signal-heads-design.md): at the 信義路五段 / 松智路 junction (SHJRJ10) the map draws a head for each approach
 // from the signal gate's zoom 15.5 (TOKENS.signal, none below it; chevrons at z18, realistic heads at z19+), tapping a head opens the
-// approach card (heading, movements, confidence, plan, source and the "model estimate" note), tapping the junction mark (debug builds,
-// drawn with the heads) at z16.5 opens the junction card (four headings, plan, source), and nothing throws. Card text is asserted structurally, not by its countdown or the plan in force, which change with the clock.
+// approach card (heading, movements, confidence, plan, source and the "model estimate" note) and rings it, and nothing throws. The heads
+// are the scene's (the host's signal coordinator picks them; the GL map draws them with their look, `signalDetail`). Card text is asserted structurally, not by its countdown or the plan in force, which change with the clock.
 // Uses ?fixture bus data and the bundled signal data; base map tiles are not needed. Optional second argument: a directory for
 // a screenshot of each step (default: none). The route-aware dimming (BL5 at SHJRJ10) needs a live route and is not asserted here.
 //   npm run dev -- --host 127.0.0.1 --port 5191 --strictPort
@@ -113,6 +113,17 @@ try {
     await page.waitForFunction(() => !!document.getElementById('mapcard')?.innerText?.trim(), null, { timeout: 10000 });
     if (shots) await page.screenshot({ path: `${shots}/${shot}.png` });
     const text = (await page.evaluate(() => document.getElementById('mapcard').innerText)).replace(/\s+/g, ' ');
+    // the open card's head is ringed (GL-specific, as headCount)
+    for (
+      let i = 0;
+      i < 20 && !(await page.evaluate(() => window.__tpbus.view.gl.queryRenderedFeatures({ layers: ['sig-sel'] }).length));
+      i++
+    )
+      await page.waitForTimeout(250);
+    assert.ok(
+      await page.evaluate(() => window.__tpbus.view.gl.queryRenderedFeatures({ layers: ['sig-sel'] }).length),
+      'the head is ringed',
+    );
     await page.evaluate(() => document.querySelector('#mapcard .mc-close')?.click());
     await page.waitForTimeout(500);
     return text;
@@ -126,12 +137,6 @@ try {
   assert.match(approach, /Plan in force #\d+ · cycle \d+ s/);
   assert.match(approach, /Source Taipei published plan/);
   assert.match(approach, /A model estimate, not live signal data/, 'approach card says it is an estimate');
-
-  const junction = await tap('j', 16.5, '5-junction-card');
-  assert.match(junction, /^Junction signals/, `junction card: ${junction}`);
-  for (const h of ['east', 'south', 'west', 'north']) assert.ok(junction.includes(`Heading ${h}`), `junction card has heading ${h}`);
-  assert.match(junction, /Plan in force #\d+ · cycle \d+ s/);
-  assert.match(junction, /A model estimate, not live signal data/, 'junction card says it is an estimate');
 
   // The bundle going away takes its heads off the map. GL-specific, as headCount.
   await page.evaluate(() => window.__tpbus.view.jumpTo({ zoom: 18.2 }));
