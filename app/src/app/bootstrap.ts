@@ -48,6 +48,7 @@ import { allowsProductionTelemetry } from '../measurement/rollout-policy';
 import { readTelemetryChoice, TELEMETRY_DISCLOSURE_REVISION } from '../measurement/choices';
 import { createSharingChoice } from '../measurement/sharing';
 import { createNativeDiagnostics } from '../adapters/native-diagnostics';
+import { nativeOwnsBack } from '../adapters/system-back';
 import { renderSharingChoice } from '../ui/sharing-choice';
 import {
   assertReportChannel,
@@ -4326,7 +4327,7 @@ export function bootstrap(env: AppEnv): void {
     });
 
   // ---- system Back: the spare browser history entry and Android's Back, into the Back chain (shell/back-chain)
-  systemBack = installSystemBack(window, backChain);
+  systemBack = installSystemBack(window, backChain, nativeOwnsBack());
   /** Keep a spare browser history entry while Back can dismiss an overlay or destination. */
   function syncBrowserBackArmed() {
     systemBack?.sync();
