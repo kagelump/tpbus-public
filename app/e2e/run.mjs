@@ -113,8 +113,8 @@ const FLOWS = [
  */
 const NEEDS = {
   'cache-upgrade': 'tests/fixtures/two-city', // New Taipei rows
-  'tsdm-signal-heads': 'public/geo/signal-state.json',
-  'camera-settle': 'public/geo/signal-state.json',
+  'tsdm-signal-heads': 'public/geo/signal-direction.json',
+  'camera-settle': 'public/geo/signal-direction.json',
   'cjk-label-fonts': 'public/map', // only base-map styling: the full style's label font stacks and its bundled glyph files
 };
 const PORT = Number(process.env.E2E_PORT || 5299);

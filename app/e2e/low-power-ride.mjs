@@ -31,7 +31,7 @@ const POI = fs.existsSync(new URL('../public/map', import.meta.url));
 // The countdowns need the bundled signal data (a checkout without it reports the lost-GPS check not run) and a modelled plan in force,
 // which the wall clock decides: the clock is pinned (it keeps running) to the mid-plan weekday tsdm-signal-heads uses, Wed 2026-12-02
 // 10:30 Taipei. Re-pick the date if the bundle's calendar moves past it.
-const SIGNALS = fs.existsSync(new URL('../public/geo/signal-state.json', import.meta.url));
+const SIGNALS = fs.existsSync(new URL('../public/geo/signal-direction.json', import.meta.url));
 const poiHidden = POI ? 'none' : 'absent',
   poiShown = POI ? 'visible' : 'absent';
 fs.mkdirSync('e2e/out', { recursive: true });
@@ -286,7 +286,7 @@ try {
     });
     await page.locator('#ride-fab').click();
     await page.waitForTimeout(1000);
-  } else console.log('not-run: the lost-GPS countdown check needs app/public/geo/signal-state.json, which this checkout does not have');
+  } else console.log('not-run: the lost-GPS countdown check needs app/public/geo/signal-direction.json, which this checkout does not have');
 
   // ---- a context loss during the ride: the rebuilt style is low-power again
   await loseContext();
