@@ -70,4 +70,21 @@ describe('adoptRouteIdByPath', () => {
     adoptRouteIdByPath(c, { 'ntpc:P9': 'ntpc:r9' });
     expect(c.index.routeIdByPath).toEqual({ 'ntpc:P9': 'ntpc:r9' });
   });
+
+  it("takes the worker's grouped places as given, without grouping again", () => {
+    const i = index();
+    const grouped = groupPlaces(Object.values(i.locations));
+    const labels: string[] = [];
+    const c = buildCatalog(
+      i,
+      (label, fn) => {
+        labels.push(label);
+        fn();
+      },
+      grouped,
+    );
+    expect(labels).not.toContain('groupPlaces');
+    expect(c.places).toEqual(grouped);
+    for (const p of grouped) expect(c.placeById.get(p.id)).toBe(p);
+  });
 });

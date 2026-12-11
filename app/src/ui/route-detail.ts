@@ -14,7 +14,8 @@ import {
 } from '../core/status';
 import { tierMark } from './icons';
 import { deviceClockAhead, type DeviceClockEstimate } from '../core/device-clock';
-import { deviceClockAheadText } from '../core/source';
+import { aheadClockAdvice, deviceClockAheadText } from '../core/source';
+import { judgeFeedClock } from '../core/eta-clock';
 import {
   ROUTE_SOURCE_NOTE_LABEL,
   ROUTE_SOURCE_NOTE_LABEL_EN,
@@ -222,16 +223,25 @@ const arrivalNotice = (arrivals: RouteSheetArrivals, now: number, lang: Lang, cl
   if (all.length && !rows.length) return null;
   const clocks = rows.length ? rows.map(a => arrivalClock(a, arrivals)) : [arrivalClock(undefined, arrivals)];
   let minutes = 0,
-    clockFast = false;
+    clockFast = false,
+    noClock = false;
+  const ahead: number[] = [];
   for (const source of new Set(clocks)) {
     const f = freshness(source, now, clock);
     // Stale on the device clock alone, unknown with the trusted-time estimate: the device clock is fast, not the data old (#263).
     if (f === 'unknown' && freshness(source, now) === 'stale') clockFast = true;
-    else if (f === 'unknown')
-      return tr(lang, '到站時間暫無法確認（更新時間未知）', 'Arrival times unavailable (source update time unknown)');
+    else if (f === 'unknown' && source !== null && judgeFeedClock(source, now) === 'ahead') ahead.push(source);
+    else if (f === 'unknown') noClock = true;
     // Take off the least the clock is measured fast by (the oldest age the evidence allows: it never reads fresher than it may be).
     const fastBy = deviceClockAhead(clock) ? clock.offsetMs - clock.errorMs : 0;
     if (f === 'stale' && source !== null) minutes = Math.max(minutes, Math.floor((now - fastBy - source) / 60_000));
+  }
+  // One fixed order, whatever order the rows come in: no clock, then a clock ahead of the device, then stale data, then a fast device.
+  if (noClock) return tr(lang, '到站時間暫無法確認（更新時間未知）', 'Arrival times unavailable (source update time unknown)');
+  // A clock ahead of the device gets the same advice as the stop sheet's (core/present `aheadClockAdvice`, #264).
+  if (ahead.length) {
+    const why = aheadClockAdvice(ahead, now, clock, lang);
+    return tr(lang, `到站時間暫無法確認（${why}）`, `Arrival times unavailable (${why})`);
   }
   if (minutes) return tr(lang, `到站時間已 ${minutes} 分鐘未更新`, `Arrival times haven’t updated in ${minutes} min`);
   const fast = clockFast ? deviceClockAheadText(clock, lang) : null;

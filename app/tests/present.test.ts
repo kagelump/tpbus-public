@@ -106,6 +106,34 @@ describe('presentation model (issue #8)', () => {
     expect(p.statuses.map(x => x.label.text)).toEqual(['時間未知']);
     expect(p.notices).toEqual([{ kind: 'unknown', text: '無法確認資料時間，暫不顯示到站時間（請檢查裝置時間）' }]);
   });
+  it('a source clock ahead of the device: trusted time names the cause, without making the data fresher (#264)', () => {
+    const r = res([a({ etaSeconds: 60 })]),
+      now = t0 - 5 * 60_000; // the source clock reads 5 min ahead of the device
+    const at = (deviceClock: { offsetMs: number; errorMs: number; at: number } | null) =>
+      presentLocation({ result: r, locationId: 'L1', now, lastError: null, deviceClock });
+    // The device clock is right: the feed's stamp is wrong, so no device-clock advice.
+    const source = at({ offsetMs: 0, errorMs: 300, at: now });
+    expect(source.statuses.map(x => x.label.text)).toEqual(['時間未知']);
+    expect(source.notices).toEqual([
+      { kind: 'unknown', text: '無法確認資料時間，暫不顯示到站時間（來源資料時間超前實際時間，非裝置問題）' },
+    ]);
+    // The device clock is 5 min slow: say how slow.
+    const slow = at({ offsetMs: -5 * 60_000, errorMs: 300, at: now });
+    expect(slow.statuses.map(x => x.label.text)).toEqual(['時間未知']);
+    expect(slow.notices).toEqual([
+      { kind: 'unknown', text: '無法確認資料時間，暫不顯示到站時間（裝置時間慢了約 5 分鐘，請檢查裝置時間）' },
+    ]);
+    // Slow and the stamp ahead of trusted time too: the slow clock is still named, never "not your device".
+    expect(at({ offsetMs: -60_000 - 1_000, errorMs: 300, at: now }).notices).toEqual([
+      { kind: 'unknown', text: '無法確認資料時間，暫不顯示到站時間（裝置時間慢了約 1 分鐘，請檢查裝置時間）' },
+    ]);
+    // The device clock is measured fast: that is the advice, never "not your device".
+    expect(at({ offsetMs: 10 * 60_000, errorMs: 300, at: now }).notices).toEqual([
+      { kind: 'unknown', text: '無法確認資料時間，暫不顯示到站時間（裝置時間快了約 10 分鐘，請檢查裝置時間）' },
+    ]);
+    // No estimate: the device-clock advice, as before.
+    expect(at(null).notices).toEqual([{ kind: 'unknown', text: '無法確認資料時間，暫不顯示到站時間（請檢查裝置時間）' }]);
+  });
   it('device clock measured ahead (#263): fresh data reads unverifiable with the clock named, not 資料過舊', () => {
     const deviceClock = { offsetMs: 600_000, errorMs: 500, at: t0 };
     const p = presentLocation({ result: res([a({ etaSeconds: 600 })]), locationId: 'L1', now: t0 + 630_000, deviceClock });
@@ -440,5 +468,44 @@ describe('data failures at one boarding side', () => {
     expect(resumed.timed).toEqual([]);
     expect(resumed.statuses[0]!.label.text).toBe('資料過舊');
     expect(resumed.notices).toEqual([{ kind: 'stale', text: '資料已過舊，暫不顯示到站時間' }]);
+  });
+});
+
+describe('公車在附近 on an overdue held estimate (#290)', () => {
+  // A 30 s estimate first seen at t0, held: due at t0 + 30 s, overdue (到站時間未確認) from t0 + 75 s.
+  const held = (over: Partial<Arrival> = {}) =>
+    a({ key: 'h', routeName: '307', etaSeconds: 30, sourceUpdatedAt: t0, predictionExpiresAt: t0 + 75_000, ...over });
+  const at = (rows: Arrival[], now: number, busNearby?: (x: Arrival) => boolean) =>
+    presentLocation({ result: res([a({ key: 'f', routeName: '299', etaSeconds: 600 }), ...rows]), locationId: 'L1', now, busNearby });
+
+  it('reads 公車在附近 as a due card, ahead of later buses, when live GPS puts the bus just before the stop', () => {
+    const asked: string[] = [];
+    const p = at([held()], t0 + 80_000, x => (asked.push(x.key), true));
+    expect(asked).toEqual(['h']); // only the overdue row is asked about
+    expect(p.timed.map(x => [x.arrival.routeName, x.label.text, x.label.kind, x.label.nearby])).toEqual([
+      ['307', '公車在附近', 'now', true],
+      ['299', '8 分', 'minutes', undefined],
+    ]);
+    expect(p.statuses).toEqual([]);
+    const html = renderCardsHtml(p);
+    expect(html).toContain('附近');
+    expect(html).toContain('公車在附近'); // the accessible name says it in full
+    expect(html).not.toContain('到站時間未確認');
+    const en = presentLocation({ result: res([held()]), locationId: 'L1', now: t0 + 80_000, busNearby: () => true, lang: 'en' });
+    expect(en.timed[0]!.label.text).toBe('Bus nearby');
+    expect(renderCardsHtml(en, 'en')).toContain('Near');
+  });
+
+  it('keeps 到站時間未確認 without that GPS evidence, and never asks for a row that is not an overdue estimate', () => {
+    const asked: string[] = [];
+    const ask = (x: Arrival) => (asked.push(x.key), false);
+    expect(at([held()], t0 + 80_000, ask).statuses.map(x => x.label.text)).toEqual(['到站時間未確認']);
+    expect(at([held()], t0 + 80_000).statuses.map(x => x.label.text)).toEqual(['到站時間未確認']); // no live buses at all
+    // Not overdue yet: still 進站中, whatever the GPS says.
+    expect(at([held()], t0 + 20_000, () => true).timed.map(x => x.label.text)).toEqual(['進站中', '9 分']);
+    // A row the feed itself left out (status unconfirmed) is not a held estimate: it keeps its status.
+    const missing = a({ key: 'm', routeName: '843', status: 'unconfirmed', etaSeconds: null });
+    expect(at([missing], t0 + 80_000, ask).statuses.map(x => x.label.text)).toEqual(['到站時間未確認']);
+    expect(asked).toEqual(['h']);
   });
 });

@@ -308,7 +308,22 @@ export function buildProductionScaleCity(seed: number, minSides: number): ScaleC
       for (const l of seq) visits.set(l.id, (visits.get(l.id) ?? 0) + 1);
     }
   }
-  const weights = new Map(places.map(p => [p.id, p.locations.reduce((s, l) => s + (visits.get(l.id) ?? 0), 0)] as const));
+  return assembleCity(seed, places, locations, routes, p => p.locations.reduce((s, l) => s + (visits.get(l.id) ?? 0), 0));
+}
+
+/**
+ * A city from its places and routes: the label weight, and the per-place extras bootstrap.ts hands the map (side pills, lanes, islands,
+ * crossings), a route's render input and bus knots. Shared by the synthetic city and the bundled Taipei catalog (bundled-city.ts).
+ */
+export function assembleCity(
+  seed: number,
+  places: Place[],
+  locations: Record<string, StopLocation>,
+  routes: ScaleRoute[],
+  weightOf: (p: Place) => number,
+): ScaleCity {
+  const weights = new Map(places.map(p => [p.id, weightOf(p)] as const));
+  const sides = places.reduce((s, p) => s + p.locations.length, 0);
   const routesAt = new Map<string, ScaleRoute[]>();
   for (const r of routes) for (const l of r.stops) (routesAt.get(l.id) ?? routesAt.set(l.id, []).get(l.id)!).push(r);
 

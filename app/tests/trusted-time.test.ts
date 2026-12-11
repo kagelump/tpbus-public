@@ -34,6 +34,14 @@ describe('device clock monitor (#263)', () => {
     expect(m.estimate()).toBeNull();
   });
 
+  it('asks when a feed clock reads ahead of the device (#264), and once the slow clock is measured, says so', async () => {
+    const { m, fetchTime } = setup(-5 * MIN);
+    m.observe([T - 10_000]); // a correct source clock, 4m50s ahead of a device 5 min slow
+    expect(fetchTime).toHaveBeenCalledTimes(1);
+    await flush();
+    expect(m.estimate()!.offsetMs).toBeCloseTo(-5 * MIN, -2);
+  });
+
   it('asks once when a feed reads stale, and measures a fast device clock', async () => {
     const { m, fetchTime, onChange } = setup(12 * MIN);
     m.observe([T - 20_000]); // 20 s old by trusted time, 12 min old on the device
