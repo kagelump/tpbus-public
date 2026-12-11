@@ -530,6 +530,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   }
 
   private noteCapabilities(caps: RendererCapabilities): void {
+    if (caps.signalDetail) this.signalFeed.refresh(); // heads sent before the capabilities came went without their look
     if (caps.stopCatalog === this.scene.rendererStopCatalog) return;
     this.scene = { ...this.scene, rendererStopCatalog: caps.stopCatalog };
     this.syncStops();

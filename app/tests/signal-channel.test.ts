@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { headLook, nativeSignalHeads, signalLookKey } from '../src/presentation/signal-channel';
 import type { DirFeature } from '../src/core/signals/heads';
+import { validSignalHead } from '../src/renderer-api/scene-validation';
 
 const NOW = 1_000_000;
 const feature = (over: Partial<DirFeature> = {}): DirFeature => ({
@@ -91,5 +92,16 @@ describe('signalLookKey', () => {
     expect(signalLookKey(heads(NOW, NOW + 9000))).not.toBe(signalLookKey(heads(NOW, NOW + 19_000)));
     const green = nativeSignalHeads([feature({ icon2: 'dh-v-AAA-g-mS' })], { nowMs: NOW, deviceNowMs: NOW, ride: false, detail: true });
     expect(signalLookKey(green.heads)).not.toBe(signalLookKey(heads(NOW)));
+  });
+});
+
+describe('validSignalHead with a look', () => {
+  const head = nativeSignalHeads([feature()], { nowMs: NOW, deviceNowMs: NOW, ride: false, detail: true }).heads[0]!;
+  it('takes a look with known states, each movement once', () => {
+    expect(validSignalHead(head)).toBe(true);
+    const look = head.look!;
+    expect(validSignalHead({ ...head, look: { ...look, movements: [...look.movements, { move: 'L', state: 'red' }] } })).toBe(false);
+    expect(validSignalHead({ ...head, look: { ...look, ball: { state: 'blue' as never } } })).toBe(false);
+    expect(validSignalHead({ ...head, look: { ...look, movements: [{ move: 'U' as never, state: 'red' }] } })).toBe(false);
   });
 });

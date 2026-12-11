@@ -1,6 +1,7 @@
-// The signals coordinator (step 3.2b), moved out of the native map host (renderer-host/renderer-map-host.ts) as it was: the switch and route context, the ride's
-// controllers ahead, and the reconcile timer (the next modelled phase boundary, 3..30 s). Which heads it sends is
-// presentation/signal-channel.ts. The host is the native map host (a narrow interface here); the device clock comes in as a dep.
+// The signals coordinator (step 3.2b), moved out of the native map host (renderer-host/renderer-map-host.ts): the switch and route context, the ride's
+// controllers ahead, and the reconcile timer (the next modelled phase boundary, 3..30 s; every second for a `signalDetail` renderer while
+// heads are drawn). Which heads it sends is presentation/signal-channel.ts. The host is the renderer map host on every backend (a narrow
+// interface here); the device clock comes in as a dep. A hidden page stops the timer, and showing it again reconciles at once.
 import type { GeoBounds, SignalHead } from '../renderer-api';
 import type { Camera } from '../core/scene';
 import { DEFAULT_LANG, type Lang } from '../core/i18n';
@@ -35,7 +36,11 @@ export interface SignalDeps extends Pick<CoordinatorDeps, 'deviceNow'> {
   everywhere?: boolean;
 }
 /** How often a `detail` renderer's heads are evaluated while any is drawn (the web map's own clock always ran this often). */
-const DETAIL_TICK_MS = 1000;
+const DETAIL_TICK_MS = 1000,
+  /** The soonest a detail reconcile runs again (a countdown ending now). */
+  MIN_TICK_MS = 50,
+  /** How far the device-to-app clock offset may move before a detail renderer's windows move with it, ms. */
+  OFFSET_SLACK_MS = 50;
 
 /** The part of the map host the signals coordinator drives and reads. */
 export interface SignalHost {
@@ -104,11 +109,22 @@ export class NativeSignalCoordinator {
   private lookKey = '';
   /** The head whose card is open (its id as sent), or null: `onSelected` hears each change (the web map rings it). */
   onSelected: ((headId: string | null) => void) | null = null;
+  /**
+   * Device clock minus app clock, as last sent (`detail`): kept while it holds within `OFFSET_SLACK_MS`, so reading the two clocks a few
+   * ms apart does not move a countdown's end and resend the heads.
+   */
+  private deviceOffset: number | null = null;
 
   constructor(
     private host: SignalHost,
     private deps: SignalDeps,
-  ) {}
+  ) {
+    if (typeof document !== 'undefined') document.addEventListener?.('visibilitychange', this.onVis); // (a test's stub document may have none)
+  }
+  /** Hidden: no reconcile (the timer stops at its next run). Shown again: reconcile now. */
+  private onVis = () => {
+    if (typeof document !== 'undefined' && !document.hidden && this.enabled) this.refresh();
+  };
 
   setBundle(_b: SignalStateBundle | null): void {
     this.refresh();
@@ -231,7 +247,9 @@ export class NativeSignalCoordinator {
     this.onSelected?.(headId);
     this.onPick?.(p);
     clearInterval(this.cardTimer);
-    this.cardTimer = setInterval(() => this.onRefresh?.(), 1000);
+    // a `detail` renderer's heads are evaluated every second while a card is open, and each reconcile re-describes it already
+    if (!this.deps.detail?.()) this.cardTimer = setInterval(() => this.onRefresh?.(), 1000);
+    else this.refresh();
   }
   /** The card closed (null): its head is no longer described. The native map draws no ring round the selected head. */
   select(p: unknown): void {
@@ -264,6 +282,7 @@ export class NativeSignalCoordinator {
   dispose(): void {
     clearTimeout(this.timer);
     this.forget();
+    if (typeof document !== 'undefined') document.removeEventListener?.('visibilitychange', this.onVis);
   }
 
   /**
@@ -316,6 +335,12 @@ export class NativeSignalCoordinator {
     const now = Date.now();
     const features = this.features(now) ?? [];
     const detail = !!this.deps.detail?.();
+    let deviceNow = this.deps.deviceNow();
+    if (detail) {
+      const off = deviceNow - now;
+      if (this.deviceOffset === null || Math.abs(off - this.deviceOffset) > OFFSET_SLACK_MS) this.deviceOffset = off;
+      deviceNow = now + this.deviceOffset;
+    }
 
     // The signal model runs on the app clock (`Date.now`, pinned in perf scenario builds); the renderer's epochs are the device's own clock
     // (Contract §7, clock anchoring), as the fleet's knots are. Without this a pinned clock in the past sends windows that have already ended.
@@ -325,7 +350,7 @@ export class NativeSignalCoordinator {
       nextFlipMs: nextFlip,
     } = nativeSignalHeads(features, {
       nowMs: now,
-      deviceNowMs: this.deps.deviceNow(),
+      deviceNowMs: deviceNow,
       ride: this.ride,
       detail,
     });
@@ -342,7 +367,12 @@ export class NativeSignalCoordinator {
     } else this.host.pushSignals(heads);
     this.onRefresh?.(); // an open card follows the model at every reconcile too
 
-    const delay = detail && (heads.length || this.picked) ? DETAIL_TICK_MS : signalRefreshDelayMs(nextFlip, now);
+    if (typeof document !== 'undefined' && document.hidden) return; // a hidden page: `onVis` reconciles when it shows again
+    // a detail renderer: every second, and at a countdown's end (`nextFlip` is just past it), so a light changes on its boundary
+    const delay =
+      detail && (heads.length || this.picked)
+        ? Math.min(DETAIL_TICK_MS, Math.max(MIN_TICK_MS, nextFlip - now))
+        : signalRefreshDelayMs(nextFlip, now);
     this.timer = setTimeout(() => this.refresh(), delay);
   }
 }

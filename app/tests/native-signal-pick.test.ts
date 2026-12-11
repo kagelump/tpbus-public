@@ -1,8 +1,11 @@
+// @vitest-environment happy-dom
 // A tapped signal head on the native map opens its card: NativeSignalCoordinator's `open`, `repick` and `select`
 // (renderer-host/signal-coordinator.ts) on a made-up two-stage controller, and the app's binding of the host's `onSignalTap` (app/platform.ts).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NativeSignalCoordinator, type NativeSignalPick, type SignalHost } from '../src/renderer-host/signal-coordinator';
 import type { DirBundle } from '../src/core/signals/direction';
+import { Frame } from '../src/core/geometry/frame';
+import { PolylinePath, RouteAnchor } from '../src/core/route-anchor';
 import type { SignalHead } from '../src/renderer-api';
 import type { PickedLight } from '../src/backends/gl-js/signal-layer';
 import { withSignalCards } from '../src/app/platform';
@@ -139,9 +142,29 @@ describe('NativeSignalCoordinator for a signalDetail renderer (the web map)', ()
     signals.dispose();
   });
 
-  it('a native renderer gets no look, and its heads are resent at each reconcile', () => {
+  it('a native renderer gets no look, and its heads are resent at each reconcile (3..30 s)', () => {
     const { signals, pushes } = setup();
     expect(pushes.at(-1)!.every(h => h.look === undefined)).toBe(true);
+    const n = pushes.length;
+    vi.advanceTimersByTime(30_000);
+    expect(pushes.length).toBeGreaterThan(n);
+    signals.dispose();
+  });
+
+  it('keeps no timer while the page is hidden, and reconciles when it shows again', () => {
+    const { signals } = setup({ detail: () => true });
+    const refresh = vi.spyOn(signals, 'refresh');
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    vi.advanceTimersByTime(1000); // the tick armed before hiding runs once, and arms no other
+    const n = refresh.mock.calls.length;
+    vi.advanceTimersByTime(60_000);
+    expect(refresh.mock.calls.length).toBe(n);
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(refresh.mock.calls.length).toBe(n + 1);
+    vi.advanceTimersByTime(1000);
+    expect(refresh.mock.calls.length).toBe(n + 2); // ticking again
+    hidden.mockRestore();
     signals.dispose();
   });
 
@@ -172,6 +195,15 @@ describe('NativeSignalCoordinator for a signalDetail renderer (the web map)', ()
     signals.cameraSettled();
     expect(pushes.length).toBe(n + 1);
     expect(signals.features()!.filter(f => f.k === 'h').length).toBe(4);
+    const frame = new Frame(junction[1], junction[0]);
+    const path = new PolylinePath([
+      { x: 0, y: -200 },
+      { x: 0, y: 200 },
+    ]);
+    signals.setRide(true, { anchor: new RouteAnchor(path), frame });
+    const riding = pushes.length;
+    signals.cameraSettled(); // the ride's heads follow the bus, not the camera
+    expect(pushes.length).toBe(riding);
     signals.dispose();
   });
 });

@@ -234,7 +234,8 @@ const rideState = () => {
     zoom: (t.diagnostics?.gl?.() ?? t.adapter).map.getZoom(),
     passes: sig?.rideRoute?.passes?.length ?? 0,
     headsAhead: sig?.rideAhead?.length ?? 0,
-    countdowns: sig?.cdSig ? sig.cdSig.split('|').length : 0,
+    // the badges: the GL signal layer's (since the signals moved to the scene, `signals` is the host's coordinator, without them)
+    countdowns: (s => (s ? s.split('|').length : 0))(sig?.cdSig ?? t.diagnostics?.gl?.()?.scene?.signals?.cdSig),
     buses: (t.diagnostics?.gl?.() ?? t.adapter).buses?.lastBuses?.length ?? null,
   };
 };
@@ -405,8 +406,9 @@ async function oneRun(run, outDir, url, tag) {
   if (o.screenshot) await page.screenshot({ path: join(outDir, `${tag}run${run}-ride.png`) });
   result.scene.heads = await page.evaluate(() => {
     const sig = (window.__tpbus.diagnostics?.gl?.() ?? window.__tpbus.adapter).signals,
-      d = sig?.dirLive?.(Date.now());
-    return (d?.features ?? []).filter(f => f.k === 'h').map(f => ({ id: f.id, tier: f.tier, cd: f.cd ?? null, ru: f.ru }));
+      // the host's signal coordinator (`features`, a ride's drawn heads are those the route uses), or an older build's GL layer (`dirLive`)
+      fs = sig?.features ? (sig.features() ?? []).filter(f => !sig.ride || f.ru === 1) : (sig?.dirLive?.(Date.now())?.features ?? []);
+    return fs.filter(f => f.k === 'h').map(f => ({ id: f.id, tier: f.tier, cd: f.cd ?? null, ru: f.ru }));
   });
   if (!scene.riding || !scene.hasBus) throw Error(`the ride did not start: ${JSON.stringify(scene)}`);
   if (!scene.passes) console.warn(`  ! no signal junctions on this ride: stoplights and countdowns are not exercised`);

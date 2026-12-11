@@ -106,5 +106,9 @@ describe('SignalLayer', () => {
     expect((fake.sources.get('sig-sel')!.data as GeoJSON.FeatureCollection).features).toHaveLength(1);
     scene.signals.setHeads([]); // its head went: the ring goes
     expect((fake.sources.get('sig-sel')!.data as GeoJSON.FeatureCollection).features).toHaveLength(0);
+    scene.signals.setHeads([head()]); // back while its card is still open: ringed again
+    expect((fake.sources.get('sig-sel')!.data as GeoJSON.FeatureCollection).features).toHaveLength(1);
+    scene.signals.select(null);
+    expect((fake.sources.get('sig-sel')!.data as GeoJSON.FeatureCollection).features).toHaveLength(0);
   });
 });

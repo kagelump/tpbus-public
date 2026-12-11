@@ -214,7 +214,7 @@ export class SignalLayer {
   setHeads(heads: readonly SignalHead[]) {
     this.heads = heads;
     if (!this.ready) return;
-    if (this.selected && !heads.some(h => h.id === this.selected)) this.select(null);
+    this.drawRing(); // the open card's head, while it is drawn (it rings again if it comes back while the card is open)
     this.writeLive();
     this.updateCountdowns();
   }
@@ -332,7 +332,7 @@ export class SignalLayer {
     this.writeLive();
     this.cdSig = '';
     this.updateCountdowns();
-    this.select(this.selected);
+    this.drawRing();
   }
   /** Head images are drawn on first use from their keys (too many state combinations to prerender). */
   private resolveHeadImage = (id: string) => {
@@ -348,8 +348,9 @@ export class SignalLayer {
   }
   /**
    * Chevrons or realistic heads, by what fits at this zoom and pitch (hysteresis in realisticMode): only a flip touches the layer. Heads
-   * that came below the gate's zoom are written once the map reaches it, at once during a gesture (so they fade in with the zoom), at the
-   * settle during the app's own camera animation.
+   * that came below the gate's zoom (a ride's: off a ride the gate sends none there) are written once the map reaches it, at the settle
+   * during the app's own camera animation. Off a ride, zooming in past the gate shows the heads when the camera settles (the coordinator
+   * picks them then), not during the gesture.
    */
   private onCamera = () => {
     if (!this.ready || !styleWritable(this.map)) return; // restoreMapState writes the layers once MapLibre has rebuilt its style
@@ -387,8 +388,12 @@ export class SignalLayer {
   /** Ring the head whose card is open (null clears it); a kerb head has no ring. */
   select(headId: string | null) {
     this.selected = headId;
+    this.drawRing();
+  }
+  private drawRing() {
     if (!this.ready || !styleWritable(this.map)) return;
-    const h = headId ? this.heads.find(x => x.id === headId && x.placement !== 'kerbPost') : undefined;
+    const id = this.selected,
+      h = id ? this.heads.find(x => x.id === id && x.placement !== 'kerbPost') : undefined;
     (this.map.getSource('sig-sel') as maplibregl.GeoJSONSource | undefined)?.setData(
       h
         ? {
