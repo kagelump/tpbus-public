@@ -93,6 +93,15 @@ export function stopsNear(net: TransitNetwork, lat: number, lon: number, radiusM
   return out.sort((a, b) => a.m - b.m || a.stop - b.stop);
 }
 
+/**
+ * Routes the planner never offers: sightseeing buses (臺北觀光巴士: a hop-on day ticket, not a ride on a card fare), which would
+ * otherwise beat the ordinary bus on the same road (the #373 test set: Shilin MRT to the Palace Museum offered 觀光巴士藍線, not 小18).
+ * Commuter shuttles (通勤專車) stay: their service window already limits them to the hours they run.
+ */
+export function plannerSkipsRoute(name: string | undefined): boolean {
+  return !!name && /^臺北觀光巴士/.test(name);
+}
+
 /** Flatten a static index into the planner's network. */
 export function buildTransitNetwork(index: StaticIndex): TransitNetwork {
   const ids: Id[] = [];
@@ -118,6 +127,7 @@ export function buildTransitNetwork(index: StaticIndex): TransitNetwork {
     const sep = key.lastIndexOf(':');
     const routeId = key.slice(0, sep);
     const direction = Number(key.slice(sep + 1)) === 1 ? 1 : 0;
+    if (plannerSkipsRoute(index.routes[routeId]?.name)) continue;
     const route = index.routes[routeId];
     if (!route || visits.length < 2) continue;
     const stops = new Int32Array(visits.length);

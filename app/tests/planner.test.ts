@@ -166,6 +166,28 @@ describe('plan', () => {
   });
 });
 
+describe('which routes and options', () => {
+  it('leaves sightseeing buses out of the network', () => {
+    const idx = index({ A: [0, 0], B: [600, 0] }, { T: { stops: ['A', 'B'] }, R: { stops: ['A', 'B'] } });
+    idx.routes['tpe:T']!.name = '臺北觀光巴士藍線';
+    expect(buildTransitNetwork(idx).patterns.map(p => p.routeId)).toEqual(['tpe:R']);
+  });
+  it('names the other routes between the same two stops', () => {
+    const net = buildTransitNetwork(
+      index(STOPS, {
+        H: { stops: ['H0', 'H1', 'H2', 'H3', 'X'] },
+        H2: { stops: ['H0', 'H1', 'H2', 'H3', 'X'] },
+        V: { stops: ['X', 'V1', 'V2', 'V3', 'V4'] },
+      }),
+    );
+    const legs = buses(plan(net, { from: FROM, to: TO, departAt: WED_10 }).itineraries[0]!.legs);
+    expect(legs.map(l => [l.routeId, l.alsoRoutes])).toEqual([
+      ['tpe:H', ['tpe:H2']],
+      ['tpe:V', undefined],
+    ]);
+  });
+});
+
 describe('headwayWait', () => {
   const pattern = NET.patterns.find(p => p.routeId === 'tpe:H')!;
   it('reads Taipei local time', () => {
@@ -225,6 +247,12 @@ describe('liveWait', () => {
     expect(wait({ predictionExpiresAt: WED_10 - 1 })).toEqual(headway); // overdue held estimate
     expect(wait({ tier: 'scheduled' })).toEqual(headway);
     expect(wait({ stopId: 'tpe:H:1' })).toEqual(headway); // no row for this stop
+  });
+  it('waits for the bus after a missed live one, one headway behind it, and flags a close call', () => {
+    // The live bus is due at +280 s; the rider is there at +600 s: the next is about one headway (900 s) behind, at +1180 s.
+    expect(wait({}, WED_10 + 600_000)).toEqual({ waitS: 580, maxS: 1200, headwayS: 900, source: 'headway' });
+    // There 30 s before the bus: a live wait, but tight.
+    expect(wait({}, WED_10 + 250_000)).toEqual({ waitS: 30, source: 'live', tight: true });
   });
   it('takes the stop out when the route does not run there now', () => {
     expect(wait({ status: 'last_bus_gone', etaSeconds: null })).toBeNull();

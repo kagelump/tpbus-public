@@ -66,6 +66,10 @@ export interface BusLeg {
   maxWaitS?: number;
   /** The route's published mean headway in seconds, when the wait came from it. */
   headwayS?: number;
+  /** A live bus reached with little time to spare (live.ts CATCH_MARGIN_S): the rider may miss it. */
+  tight?: boolean;
+  /** Other routes from the same boarding stop to the same get-off stop ("也可搭"), by route id; absent when there are none. */
+  alsoRoutes?: Id[];
 }
 
 export type Leg = WalkLeg | BusLeg;
@@ -82,7 +86,7 @@ export interface Itinerary {
 }
 
 export interface Plan {
-  /** Pareto-optimal on (arrival, transfers), sooner first; a walk-only option when it is short enough. */
+  /** Pareto-optimal on (arrival, transfers, walking), sooner first; a walk-only option when it is short enough. */
   itineraries: Itinerary[];
   /** Why there is nothing, when there is nothing. */
   empty?: 'noStopsNearOrigin' | 'noStopsNearDestination' | 'noRoute';
@@ -114,6 +118,7 @@ interface RideParent {
   wait: WaitSource;
   maxWaitS?: number;
   headwayS?: number;
+  tight?: boolean;
 }
 /** How a stop became ready to board in a round: from the origin on foot, or from the round's ride arrival at `stop` (then a walk). */
 interface ReadyParent {
@@ -122,13 +127,19 @@ interface ReadyParent {
   walkM: number;
 }
 
+/**
+ * The second, shorter-walk search: RAPTOR proper optimises arrival and rides only, so walking is a third criterion by a second pass
+ * that may only walk this far to the first stop and from the last. Its options join the first pass's where nothing beats them on all
+ * three (arrival, changes, walking); about doubles the planning time (still tens of ms on the full two-city network).
+ */
+export const SHORT_ACCESS_M = 350;
+/** Walking within this many seconds counts as equal when comparing options (straight-line walks are rough). */
+const WALK_SAME_S = 60;
+
 export function plan(net: TransitNetwork, req: PlanRequest, opts: PlanOptions = {}): Plan {
   const wait = opts.wait ?? headwayWait;
-  const rounds = Math.max(1, Math.min(5, (req.maxTransfers ?? 2) + 1));
   const accessM = req.accessM ?? ACCESS_MAX_M;
-  const n = net.ids.length;
-  const t0 = req.departAt / 1000; // seconds; internal times are epoch seconds
-
+  const t0 = req.departAt / 1000;
   const itineraries: Itinerary[] = [];
   const directM = distM(req.from.lat, req.from.lon, req.to.lat, req.to.lon);
   const walkOnly = walkSeconds(directM);
@@ -141,11 +152,58 @@ export function plan(net: TransitNetwork, req: PlanRequest, opts: PlanOptions = 
       ]),
     );
   }
+  const first = raptor(net, req, wait, accessM, itineraries.length ? t0 + walkOnly : INF);
+  if (first.empty) return { itineraries, empty: itineraries.length ? undefined : first.empty };
+  const rides = [...first.itineraries];
+  const leastWalk = Math.min(...rides.map(it => it.walkS));
+  if (accessM > SHORT_ACCESS_M && leastWalk > walkSeconds(SHORT_ACCESS_M) / 2) {
+    const second = raptor(net, req, wait, SHORT_ACCESS_M, INF);
+    rides.push(...second.itineraries);
+  }
+  itineraries.push(...paretoFront(rides));
+  itineraries.sort((a, b) => a.arriveAt - b.arriveAt || a.transfers - b.transfers || a.walkS - b.walkS);
+  return { itineraries, empty: itineraries.length ? undefined : 'noRoute' };
+}
+
+const itineraryKey = (it: Itinerary) =>
+  it.legs.map(l => (l.kind === 'bus' ? `${l.routeId}:${l.direction}:${l.boarding}-${l.alighting}` : 'w')).join('|');
+
+/** Options no other beats on arrival, changes and walking at once; duplicates dropped. */
+function paretoFront(its: Itinerary[]): Itinerary[] {
+  const seen = new Set<string>();
+  const unique = its.filter(it => {
+    const k = itineraryKey(it);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+  const beats = (a: Itinerary, b: Itinerary) =>
+    a.arriveAt <= b.arriveAt &&
+    a.transfers <= b.transfers &&
+    a.walkS <= b.walkS + WALK_SAME_S &&
+    (a.arriveAt < b.arriveAt || a.transfers < b.transfers || a.walkS + WALK_SAME_S < b.walkS);
+  return unique.filter(b => !unique.some(a => a !== b && beats(a, b)));
+}
+
+/** One RAPTOR search: the earliest arrival for each number of rides, walking at most `accessM` at either end. Bus options only. */
+function raptor(
+  net: TransitNetwork,
+  req: PlanRequest,
+  wait: WaitProvider,
+  accessM: number,
+  beat: number,
+): { itineraries: Itinerary[]; empty?: Plan['empty'] } {
+  const rounds = Math.max(1, Math.min(5, (req.maxTransfers ?? 2) + 1));
+  const n = net.ids.length;
+  const t0 = req.departAt / 1000; // seconds; internal times are epoch seconds
+  const itineraries: Itinerary[] = [];
+  const origin: LegEnd = { kind: 'origin', ...pick(req.from) };
+  const destination: LegEnd = { kind: 'destination', ...pick(req.to) };
 
   const access = stopsNear(net, req.from.lat, req.from.lon, accessM).filter(a => net.patternsAt[a.stop + 1]! > net.patternsAt[a.stop]!);
   const egress = stopsNear(net, req.to.lat, req.to.lon, accessM).filter(a => net.patternsAt[a.stop + 1]! > net.patternsAt[a.stop]!);
-  if (!access.length) return { itineraries, empty: itineraries.length ? undefined : 'noStopsNearOrigin' };
-  if (!egress.length) return { itineraries, empty: itineraries.length ? undefined : 'noStopsNearDestination' };
+  if (!access.length) return { itineraries, empty: 'noStopsNearOrigin' };
+  if (!egress.length) return { itineraries, empty: 'noStopsNearDestination' };
   const egressS = new Map<number, number>();
   for (const e of egress) egressS.set(e.stop, walkSeconds(e.m));
 
@@ -161,7 +219,7 @@ export function plan(net: TransitNetwork, req: PlanRequest, opts: PlanOptions = 
   const bestArrive = new Float64Array(n).fill(INF);
   const rideFrom: (RideParent | undefined)[][] = [];
   const arriveAt: Float64Array[] = [];
-  let bestTarget = Math.min(INF, itineraries.length ? t0 + walkOnly : INF);
+  let bestTarget = beat;
   const results: { round: number; stop: number; at: number }[] = [];
 
   for (let k = 0; k < rounds; k++) {
@@ -214,6 +272,7 @@ export function plan(net: TransitNetwork, req: PlanRequest, opts: PlanOptions = 
             wait: w.source,
             maxWaitS: w.maxS,
             headwayS: w.headwayS,
+            tight: w.tight,
           };
         }
       }
@@ -263,8 +322,26 @@ export function plan(net: TransitNetwork, req: PlanRequest, opts: PlanOptions = 
     const legs = rebuild(net, req, res, rideFrom, readyFrom, egressS, origin, destination);
     if (legs) itineraries.push(summarise(legs));
   }
-  itineraries.sort((a, b) => a.arriveAt - b.arriveAt || a.transfers - b.transfers);
   return { itineraries, empty: itineraries.length ? undefined : 'noRoute' };
+}
+
+/** Other routes that board at `board` and later reach `alight` (one per route; the ridden pattern excluded). */
+function alsoRoutes(net: TransitNetwork, ridden: number, board: number, alight: number): { alsoRoutes?: Id[] } {
+  const own = net.patterns[ridden]!.routeId;
+  const out: Id[] = [];
+  for (let e = net.patternsAt[board]!; e < net.patternsAt[board + 1]!; e++) {
+    const pi = net.patternOf[e]!;
+    if (pi === ridden) continue;
+    const p = net.patterns[pi]!;
+    const pos = net.positionOf[e]!;
+    if (p.routeId === own || out.includes(p.routeId) || !p.boardable[pos]) continue;
+    for (let q = pos + 1; q < p.stops.length; q++)
+      if (p.stops[q] === alight) {
+        out.push(p.routeId);
+        break;
+      }
+  }
+  return out.length ? { alsoRoutes: out } : {};
 }
 
 const pick = (p: LatLon) => ({ lat: p.lat, lon: p.lon });
@@ -318,6 +395,8 @@ function rebuild(
       wait: ride.wait,
       ...(ride.maxWaitS !== undefined ? { maxWaitS: ride.maxWaitS } : {}),
       ...(ride.headwayS !== undefined ? { headwayS: ride.headwayS } : {}),
+      ...(ride.tight ? { tight: true } : {}),
+      ...alsoRoutes(net, ride.pattern, boardStop, stop),
     });
     if (how.round < 0) {
       const to = stopEnd(net, boardStop);
