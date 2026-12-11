@@ -1,4 +1,4 @@
-// features/plan/model: the journey planner sheet's pure parts (#368, #369): the options a plan shows, in the rider's words, and the lines
+// features/plan/model: the journey planner sheet's pure parts: the options a plan shows, in the rider's words, and the lines
 // each option draws on the map. Ryan's design of 2026-12-11: tapping a place opens its route options, with the sheet at about half
 // height, the options in the sheet and their route lines on the map. Pure: no DOM, no map, no clock (times come from the plan).
 //
