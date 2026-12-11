@@ -3659,7 +3659,11 @@ export function bootstrap(env: AppEnv): void {
     };
     if (mapHost.signals) mapHost.signals.onPick = p => mc.showSignal(p, uiLang());
     mc.onChoose = o => mapHost.selectDot(o.lid, o.pid);
-    mc.onChange = () => mapHost.stops?.schedule(0);
+    mc.onChange = () => {
+      mapHost.stops?.schedule(0);
+      // The card can open with no page input (a native map tap, the chooser replayed after the data): Back must still know it (#639).
+      syncBrowserBackArmed();
+    };
     mapEvents.emptyTap.on(() => {
       const open = mc.isOpen();
       mc.close();
