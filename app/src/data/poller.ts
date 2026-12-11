@@ -5,18 +5,15 @@ import type { Cancel, Clock, Presence, Scheduler } from '../ports';
 import { liveClock, liveScheduler } from '../platform/clock';
 import { livePresence } from '../platform/presence';
 import { work } from '../measurement/work';
+import { MAX_SOURCE_PERIOD_MS, STALLED_RETRY_MS, UNCHANGED_RETRY_MS } from '../core/feed-cadence';
+/** The retry rules shared with the GPS poller (core/feed-cadence). */
+export { MAX_SOURCE_PERIOD_MS, STALLED_RETRY_MS, UNCHANGED_RETRY_MS };
 export const MIN_DELAY_MS = 20_000,
   /** How often to poll while the feed keeps publishing: the freshness target. Shown data is at most about this old plus the
    *  feed's publish lag. A data and request-volume choice: 30 s is about 2x the requests of the old fixed ~62 s. */
   POLL_PERIOD_MS = 30_000,
   /** Wait this long past the feed's next expected clock: it appears in the blob ~2-3 s after its UpdateTime (launch-load-reliability.md M3). */
   PUBLISH_MARGIN_MS = 5_000,
-  /** A learned source period is capped here, so a feed that once published slowly is still checked at least this often. */
-  MAX_SOURCE_PERIOD_MS = 120_000,
-  /** Retry when no clock moved: the feed is a little late. */
-  UNCHANGED_RETRY_MS = 15_000,
-  /** Retry when no clock moved and the newest is older than MAX_SOURCE_PERIOD_MS: the feed has stalled, so ask about once a minute. */
-  STALLED_RETRY_MS = 60_000,
   /** After a result built while a feed was still downloading. The gates share that download and reuse the other feed, so asking again costs no request. */
   PENDING_RETRY_MS = 2_000;
 /** Clock steps FeedCadence remembers per city, and how many of them must show a slow feed before it believes a period. */

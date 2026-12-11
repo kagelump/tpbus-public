@@ -32,7 +32,7 @@ Measured 2026-11-30 against `main` at `aac5059b`, from one vantage point (a home
 | --- | --- | --- | --- | --- |
 | Taipei ETA | `tcgbusfs.blob.core.windows.net/blobbus/GetEstimateTime.gz` | `data/providers.ts` via `EtaGate` | `data/poller.ts nextDelay`: every 30 s (`POLL_PERIOD_MS`), never before a slower feed's next expected clock + 5 s (`FeedCadence`); 15–20 s if no clock moved, once a minute once the clock is over 2 minutes old (stalled); 2 s while a feed is pending; paused when hidden | 20 s (`data/gunzip.ts`); gate reuse 12 s, coalescing, shared backoff 10 s × 2ⁿ ≤ 5 min |
 | New Taipei ETA | `…/ntpcbus/GetEstimateTime.gz` | same, only for stops/routes New Taipei serves | same | same |
-| Bus GPS (each city) | `…/{blobbus,ntpcbus}/GetBusData.gz` | `data/busfeeds/poller.ts` (`main.ts startBusPoller`) | every 15 s per serving city while buses are shown; stops when hidden | 20 s; backoff 15 s × 2ⁿ ≤ 120 s |
+| Bus GPS (each city) | `…/{blobbus,ntpcbus}/GetBusData.gz` | `data/busfeeds/poller.ts` (`services/fleet.ts`, cadence `core/feed-cadence.ts` `GpsCadence`) | per serving city while buses are shown, at the rate its buses report (learned from each snapshot, ~20 s; within 15–30 s; 20 s until learned); 15 s retry when the clock did not move, once a minute once it has stood still 2 min; stops when hidden | 20 s; backoff 20 s × 2ⁿ ≤ 120 s |
 | Bus stop events (A2, route's city) | `…/{blobbus,ntpcbus}/GetBusEvent.gz` | `data/busfeeds/events.ts` (`StopEventFeed`, `features/follow` `FollowController.highlight`) | route view with a selected stop only, the route's city only, every 15 s (`A2_POLL_MS`) while a bus is within 3 stops or 1.5 km of the stop (held 60 s after); not while riding; stops when hidden | same as GPS |
 | Taipei static | `blobbus/GetStop.gz`, `GetStopLocation.gz`, `GetRoute.gz` | data worker `loadStatic` | IndexedDB index, 24 h TTL, stale-while-revalidate; failed refresh 1 min doubling ≤ 1 h; rejected refresh 6 h; seed on first launch | 2 min (`REFRESH_TIMEOUT_MS`) |
 | New Taipei static | `ntpcbus/GetRoute.gz`, `GetStop.gz` (since the blob switch; the `tpbus.hinoka.org/ntpc` proxy serves older builds only) | `data/transit-feeds.ts`, `data/ntpc.ts` | with the static refresh | 2 min; 5xx/429 → retry hint 30 s |
@@ -93,6 +93,9 @@ Sizes are compressed bytes as served (the blob serves gzip files without `Conten
 
 - Every rewrite carried a new `EssentialInfo.UpdateTime` and new content. `If-None-Match` does return **304** (verified), but because the
   file changes every ~5 s, a client polling every 15 s or more never gets one: **every poll is a full download**.
+- Buses report their position only about every **20 s** (#293): the age of a bus's newest fix at publish time runs from ~2 s to ~20 s,
+  a little denser at the young end (some buses report faster) (p10 / p50 / p90 / p95 = 2 / 8 / 18 / 19 s on the 2026-11-18 Taipei capture, every hour from 06:00 to 24:00 Taipei; the same on
+  the New Taipei fixture). The file is rewritten every 5 s, but a 15 s poll found no new position for a quarter of the buses.
 - The ETA poller's "each feed updates about once a minute" assumption is out of date: the clock moves every 5 s, so `nextDelay` always
   sees a moved clock and settles at **~62 s** between polls (65 s after the clock, minus the ~3 s lag and half a step, plus mean jitter).
   The 15 s "unchanged" retry never fires in normal operation. This is a fine cadence for ETAs (minutes-resolution), not a defect.
@@ -175,6 +178,12 @@ blob (+~900 requests/day per 1,000 DAU on each; peak blob requests at 50k DAU ~7
 
 So a two-city stop with live buses on costs ~42 MB and ~300 radio wake-ups per foreground hour.
 
+**Since the GPS cadence change (#293)** the GPS poller polls at the buses' ~20 s report period instead of every 15 s (`gpsReportPeriodS`):
+live buses cost 180 requests / 9.3 MB per city-hour in Taipei (was 240 / 12.4), 360 / 17.2 MB for both cities (was 480 / 23.0). With the
+30 s ETA target, per DAU per day: 68 requests / 8.6 MB (was 73 / 8.8); at 50k DAU ~204 GB/day Taipei and ~75 GB/day New Taipei blob egress
+(was 211 / 78), ~84 peak blob requests/s (was 94). Worker requests are unchanged: both GPS feeds are read from the blob. Stop events keep
+their own 15 s timer, so the model now counts their radio wakes (240/h) instead of folding them into the GPS tick.
+
 Per DAU per day (2 sessions × 3 min, 50 % two-city, 50 % buses on, 80 % warm tiles): **~50 requests, ~7 MB** (Taipei blob 3.5 MB / 24
 requests, New Taipei blob 1.1 MB / 11, Worker 4 requests / 0.17 MB, tiles 2.4 MB / 11).
 
@@ -207,7 +216,7 @@ From [`app/scripts/load-assumptions.json`](../app/scripts/load-assumptions.json)
 | Share of bus-on time polling stop events (`a2Share`) | 15 % | route view with a bus within 3 stops / 1.5 km of the selected stop: ~35 % of route-view time (10 min headway, 3–4 min approach), route view ~40 % of bus-on time |
 | HTTP overhead per response | 600 B (304: 400 B) | headers; uplink ignored |
 
-The client constants in the same file (`MIN_DELAY_MS`, `POLL_PERIOD_MS`, `PUBLISH_MARGIN_MS`, `MAX_SOURCE_PERIOD_MS`, `UNCHANGED_RETRY_MS`, `STALLED_RETRY_MS`, `REUSE_MS`, bus 15 s, `A2_POLL_MS`,
+The client constants in the same file (`MIN_DELAY_MS`, `POLL_PERIOD_MS`, `PUBLISH_MARGIN_MS`, `MAX_SOURCE_PERIOD_MS`, `UNCHANGED_RETRY_MS`, `STALLED_RETRY_MS`, `REUSE_MS`, `BUS_POLL_MS`, `GPS_MIN_POLL_MS`, `GPS_MAX_POLL_MS`, `A2_POLL_MS`,
 `TTL_MS`, `CHECK_EVERY_MS`) are asserted equal to the app's exports by `app/tests/load-model.test.ts`, so a cadence change fails the test until the
 model is updated.
 
@@ -239,7 +248,7 @@ Read from code on 2026-11-30 (`app/src`); unit-tested where noted.
   (`REFRESH_TIMEOUT_MS`).
 - **Coalescing and backoff:** one `EtaGate` per city in the data worker: concurrent callers share one download, results reused 12 s, one
   shared failure backoff 10 s × 2ⁿ ≤ 5 min honouring transport hints (`tests/eta-gate.test.ts`). The poller backs off with the gate and
-  pauses when the page is hidden or the sheet collapsed (`tests/poller.test.ts`; static refresh in `tests/cache.test.ts`). Bus pollers back off 15 s × 2ⁿ ≤ 120 s and stop when
+  pauses when the page is hidden or the sheet collapsed (`tests/poller.test.ts`; static refresh in `tests/cache.test.ts`). Bus pollers back off their period × 2ⁿ ≤ 120 s and stop when
   hidden. The worker call itself times out after 60 s (`ARRIVALS_TIMEOUT_MS`), and the `online` event clears the gate and poller backoff deadlines for one immediate request per applicable city (failure counts kept, so a still-down feed backs off longer; `tests/client.test.ts`).
 - **Static refresh:** stale-while-revalidate from IndexedDB or the shipped seed; a refresh replaces the index only if `validateRefresh`
   accepts it (counts within ±20 %, no source lost); failures retry 1 min doubling ≤ 1 h, rejections after 6 h. Verified live: today's
@@ -300,7 +309,7 @@ Read from code on 2026-11-30 (`app/src`); unit-tested where noted.
 - **F1** Read New Taipei static data from the `ntpcbus` blob instead of data.ntpc.gov.tw. This also covers persisting the 6 h refresh-rejection time, so launches stop re-downloading ~1.75 MB of Taipei static files (M6).
 - **F2** Cloudflare plan, route fail modes and deploying the #18 Worker changes.
 - **F3** Upstream load on the cities' Azure blob at scale (cached mirror, notify data owners).
-- **F4** Bus GPS poll period vs the measured 5 s source cadence.
+- **F4** Bus GPS poll period vs the measured 5 s source cadence. Done (#293): polled at the buses' learned ~20 s report period.
 - **F5** OpenFreeMap fallback before launch (self-hosted or PMTiles on R2, OTA-switchable; contact OFM).
 - **F6** Mobile data budget / low-data mode.
 - **F7** Physical-device battery and data measurement.
