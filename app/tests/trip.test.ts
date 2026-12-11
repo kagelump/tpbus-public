@@ -156,12 +156,38 @@ describe('trip stages', () => {
     s = tripFix(s, fix(1500, (t += 60_000)), NET);
     expect(s.stage).toBe('getOff');
     expect(getOffX).toBe(2000);
-    s = tripFix(s, fix(2000, (t += 60_000)), NET);
-    s = tripFix(s, fix(2030, (t += 20_000)), NET); // walking pace
+    s = tripFix(s, fix(2000, (t += 60_000)), NET); // the bus at the stop
+    for (let i = 1; i <= 5; i++) s = tripFix(s, fix(2000 + i * 12, (t += 10_000)), NET); // off, walking on
     expect(s.stage).toBe('finalWalk');
     s = tripFix(s, fix(2140, t + 60_000), NET);
     expect(s.stage).toBe('arrived');
     expect(remainingLegs(s)).toEqual([]);
+  });
+
+  it('stays on the bus while it is held at a light short of the get-off stop', () => {
+    let s = tripFix(tripTo(2150, -5), fix(-5, T0), NET);
+    s = tripBoarded(s, { routeId: 'tpe:A', direction: 0, boarding: 0, alighting: 4, vehicle: null });
+    let t = T0;
+    for (const x of [500, 1000, 1500, 1900]) s = tripFix(s, fix(x, (t += 60_000)), NET);
+    // 50 m short of the stop, barely moving, for two minutes.
+    for (let i = 0; i < 12; i++) s = tripFix(s, fix(1950 + i, (t += 10_000)), NET);
+    expect(s.stage).toBe('getOff');
+  });
+
+  it('moves on when the rider got off somewhere else and walks away', () => {
+    let s = tripFix(tripTo(2150, -5), fix(-5, T0), NET);
+    s = tripBoarded(s, { routeId: 'tpe:A', direction: 0, boarding: 0, alighting: 4, vehicle: null });
+    let t = T0;
+    for (const x of [500, 1000]) s = tripFix(s, fix(x, (t += 60_000)), NET);
+    // Off at S2, walking north (away from the route) for two minutes.
+    for (let i = 1; i <= 12; i++) s = tripFix(s, { ...at(1000, i * 13), at: (t += 10_000), accuracy: 8 }, NET);
+    expect(s.stage).toBe('finalWalk');
+  });
+
+  it('a quiet re-plan at the same stop keeps the rider waiting through GPS drift', () => {
+    let s = tripFix(tripTo(2150, -5), fix(-5, T0), NET);
+    s = { ...s, last: fix(-45, T0 + 1000) }; // drifted outside the at-stop radius
+    expect(tripReplan(s, s.itinerary).stage).toBe('wait');
   });
 
   it('does not take a bus from a traffic stop or a slow drift away from the stop', () => {
@@ -230,6 +256,14 @@ describe('BoardingDetector', () => {
     expect(m?.candidate.routeId).toBe('tpe:B');
     expect(m?.vehicle).toBe('tpe:B-1');
     expect(d.wantsFeeds(T0 + 70_000)).toEqual([]);
+  });
+
+  it("ignores another city's poll (it would use up the poll budget)", () => {
+    const d = new BoardingDetector(cands);
+    for (let s = 0; s <= 60; s++) d.rider({ ...at(s * 8), at: T0 + s * 1000, accuracy: 8 });
+    const ntpc = (t: number): Batch => ({ source: 'ntpc', publishedAt: t, receivedAt: t, fixes: [], dropped: {} });
+    for (let i = 0; i < 40; i++) d.batch(ntpc(T0 + i * 1000));
+    expect(d.wantsFeeds(T0 + 60_000)).toEqual(['tpe']);
   });
 
   it('names nothing while the rider stands at the stop', () => {

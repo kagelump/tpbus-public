@@ -114,10 +114,20 @@ export class PlanScreen {
     return true;
   }
 
-  /** The trip ended by itself (arrived) or by ✕: back out of the planner. */
+  /**
+   * The trip ended by itself (arrived) or by ✕: the planner's sheet comes back (in case Back only closes something on top, such as a
+   * card), then Back leaves the planner.
+   */
   endTrip(): void {
-    this.d.trip.end();
-    this.d.back();
+    const d = this.d;
+    d.trip.end();
+    d.updateFrame(f => ({ ...f, trip: false }));
+    this.unsub?.();
+    d.tripView.hidden = true;
+    d.view.hidden = false;
+    this.unsub = d.controller.view.subscribe(v => this.render(v));
+    this.render(d.controller.view.get());
+    d.back();
   }
 
   private showTrip(detent: Detent): void {

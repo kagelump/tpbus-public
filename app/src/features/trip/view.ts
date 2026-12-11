@@ -75,6 +75,8 @@ export function tripPillHtml(v: TripView, lang: Lang): string {
 }
 
 export class TripSheetView {
+  private sheetHtml = '';
+  private pillHtml = '';
   constructor(
     private readonly sheet: HTMLElement,
     private readonly pill: HTMLElement,
@@ -86,12 +88,15 @@ export class TripSheetView {
   }
   render(v: TripView | null, lang: Lang): void {
     if (!v) {
-      this.sheet.innerHTML = '';
-      this.pill.innerHTML = '';
+      this.sheet.innerHTML = this.sheetHtml = '';
+      this.pill.innerHTML = this.pillHtml = '';
       return;
     }
-    this.sheet.innerHTML = tripSheetHtml(v, lang);
-    this.pill.innerHTML = tripPillHtml(v, lang);
+    // Only what changed: most fixes change nothing shown, and rebuilding would drop a screen reader's focus on ✕.
+    const sheet = tripSheetHtml(v, lang),
+      pill = tripPillHtml(v, lang);
+    if (sheet !== this.sheetHtml) this.sheet.innerHTML = this.sheetHtml = sheet;
+    if (pill !== this.pillHtml) this.pill.innerHTML = this.pillHtml = pill;
   }
   set hidden(h: boolean) {
     this.sheet.hidden = h;

@@ -28,10 +28,13 @@ export class BoardingDetector {
     for (const x of this.matchers) x.m.rider(fix);
   }
 
-  /** The cities whose GPS feed is worth polling now (the rider is moving and no bus is named yet). */
-  wantsFeeds(now: number): SourceId[] {
+  /** The cities whose GPS feed is worth polling now (the rider is moving and no bus is named yet), `first`'s city first. */
+  wantsFeeds(now: number, first?: string): SourceId[] {
     if (this.found) return [];
     const cities = new Set<SourceId>();
+    const lead = first?.split(':', 1)[0];
+    if (lead === 'tpe' || lead === 'ntpc')
+      if (this.matchers.some(x => x.candidate.routeId.startsWith(`${lead}:`) && x.m.wantsReports(now))) cities.add(lead);
     for (const x of this.matchers) {
       const source = x.candidate.routeId.split(':', 1)[0];
       if (x.m.wantsReports(now) && (source === 'tpe' || source === 'ntpc')) cities.add(source);
@@ -43,6 +46,8 @@ export class BoardingDetector {
   batch(b: Batch): BoardingMatch | null {
     if (this.found) return null;
     for (const x of this.matchers) {
+      // Only the candidate's own city: another city's poll would use up its poll budget for nothing.
+      if (x.candidate.routeId.split(':', 1)[0] !== b.source) continue;
       x.m.batch(b);
       const v = x.m.vehicle;
       if (v) {

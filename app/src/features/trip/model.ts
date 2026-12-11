@@ -61,8 +61,8 @@ const stopName = (index: Pick<StaticIndex, 'locations'>, id: string, lang: Lang)
 };
 /** "~90 m", "~1.2 km": a straight-line distance, so always approximate. */
 export function distanceText(m: number): string {
-  if (m >= 1000) return `~${(Math.round(m / 100) / 10).toFixed(1)} km`;
-  return `~${m < 100 ? Math.max(10, Math.round(m / 10) * 10) : Math.round(m / 50) * 50} m`;
+  const r = m < 100 ? Math.max(10, Math.round(m / 10) * 10) : Math.round(m / 50) * 50;
+  return r >= 1000 ? `~${(Math.round(m / 100) / 10).toFixed(1)} km` : `~${r} m`;
 }
 
 export function timeText(t: BusTime, lang: Lang): string {
@@ -140,7 +140,7 @@ export function tripView(s: TripState, rows: readonly BusRow[], index: Pick<Stat
           next:
             afterLeg?.kind === 'bus'
               ? { kind: 'bus', label: routeName(index, afterLeg.routeId, lang) }
-              : after < 0
+              : after < 0 && s.itinerary.legs.at(-1)?.kind === 'walk' && s.itinerary.legs.at(-1) !== leg
                 ? { kind: 'walk' }
                 : null,
         },

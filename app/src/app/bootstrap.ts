@@ -1966,7 +1966,7 @@ export function bootstrap(env: AppEnv): void {
         },
         feedsChanged: () => syncJourneyFeed(),
         ended: () => {
-          if (router.mounted === 'plan') goBack();
+          if (router.mounted === 'plan') plan?.screen.endTrip();
         },
       });
       const planScreen = new PlanScreen({

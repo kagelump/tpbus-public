@@ -59,6 +59,8 @@ const base: TripState = {
   onBus: null,
   reached: null,
   atGetOff: false,
+  atPole: false,
+  slow: null,
   last: null,
   arrivedAt: null,
 };
@@ -116,7 +118,7 @@ describe('tripView', () => {
   });
 
   it('distances are approximate', () => {
-    expect([distanceText(87), distanceText(312), distanceText(1234)]).toEqual(['~90 m', '~300 m', '~1.2 km']);
+    expect([distanceText(87), distanceText(312), distanceText(980), distanceText(1234)]).toEqual(['~90 m', '~300 m', '~1.0 km', '~1.2 km']);
   });
 });
 

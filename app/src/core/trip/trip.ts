@@ -46,8 +46,11 @@ export interface TripState {
   onBus: OnBus | null;
   /** Riding on a known route: the furthest displayed occurrence the rider has reached. */
   reached: number | null;
-  /** The rider has been at the get-off stop on this ride. */
+  /** The rider has been near the get-off stop on this ride, and right at it (where the bus stops). */
   atGetOff: boolean;
+  atPole: boolean;
+  /** Riding: since when, and from where, every fix has been at walking pace or slower (null: moving faster now). */
+  slow: { since: number; from: TripFix } | null;
   /** The last usable fix, for speed. */
   last: TripFix | null;
   /** When the rider arrived. */
@@ -75,6 +78,15 @@ export const TRIP = {
   maxAccuracyM: 75,
   /** Speed needs two fixes at most this far apart. */
   speedWindowMs: 30_000,
+  /** Right at the get-off stop: where the bus pulls in. */
+  poleM: 25,
+  /** Off the bus: at walking pace or slower for this long at the get-off stop (a bus at a light starts again sooner)... */
+  offSlowMs: 45_000,
+  /** ...and either was right at the stop, or walked this far meanwhile (not a bus crawling in traffic). */
+  offWalkedM: 40,
+  /** Off the bus anywhere else (a stop early or late, or poor fixes at the stop): walking this long and this far. */
+  strayMs: 90_000,
+  strayM: 60,
   /** Without a known route, the get-off warning comes this close to the stop. */
   getOffUnknownM: 500,
   /** Silent re-plan bar: another way must arrive at least this much sooner. */
@@ -100,6 +112,8 @@ export function startTrip(destination: TripState['destination'], itinerary: Itin
     onBus: null,
     reached: null,
     atGetOff: false,
+    atPole: false,
+    slow: null,
     last: null,
     arrivedAt: null,
   };
@@ -162,7 +176,16 @@ export function stopsLeft(s: TripState): number | null {
 /** On to the next leg after getting off: walk to the next stop, or to the place. */
 function alight(s: TripState, f: TripFix): TripState {
   const bus = nextBus(s.itinerary, s.bus + 1);
-  const next: TripState = { ...s, bus, onBus: null, reached: null, atGetOff: false, stage: bus < 0 ? 'finalWalk' : 'walk' };
+  const next: TripState = {
+    ...s,
+    bus,
+    onBus: null,
+    reached: null,
+    atGetOff: false,
+    atPole: false,
+    slow: null,
+    stage: bus < 0 ? 'finalWalk' : 'walk',
+  };
   return arriveChecks(next, f);
 }
 
@@ -201,8 +224,18 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
       const reached = n.onBus ? progress(net, n.onBus, n.reached, f) : n.reached;
       n = { ...n, reached };
       if (near(f, b.to, TRIP.getOffM)) n = { ...n, atGetOff: true };
-      // Off the bus: was at the get-off stop and now walks.
-      if (n.atGetOff && v !== null && v <= TRIP.walkMps && !near(f, b.to, 15)) return alight(n, f);
+      if (near(f, b.to, TRIP.poleM)) n = { ...n, atPole: true };
+      // Walking pace or slower since when (a faster fix, or none to tell, starts it again).
+      const slow = v !== null && v <= TRIP.walkMps ? (n.slow ?? { since: s.last!.at, from: s.last! }) : null;
+      n = { ...n, slow };
+      if (slow) {
+        const span = f.at - slow.since;
+        const walked = distM(slow.from.lat, slow.from.lon, f.lat, f.lon);
+        // Off the bus at the stop: slow for a while, having been where the bus stops or having walked on (a bus held at a light
+        // short of the stop is neither). Or off somewhere else: walking for longer, well away from where it slowed.
+        if (n.atGetOff && span >= TRIP.offSlowMs && (n.atPole || walked >= TRIP.offWalkedM)) return alight(n, f);
+        if (span >= TRIP.strayMs && walked >= TRIP.strayM) return alight(n, f);
+      }
       const left = stopsLeft(n);
       const soon = left !== null ? left <= 1 : near(f, b.to, TRIP.getOffUnknownM);
       if (soon && n.stage === 'ride') n = { ...n, stage: 'getOff' };
@@ -213,7 +246,7 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
 }
 
 function ride(s: TripState, bus: OnBus): TripState {
-  return { ...s, stage: 'ride', onBus: bus, reached: bus.boarding, atGetOff: false };
+  return { ...s, stage: 'ride', onBus: bus, reached: bus.boarding, atGetOff: false, atPole: false, slow: null };
 }
 
 /**
@@ -240,6 +273,10 @@ export function tripBoarded(
 export function tripReplan(s: TripState, itinerary: Itinerary): TripState {
   if (s.stage !== 'walk' && s.stage !== 'wait') return s;
   const fresh = startTrip(s.destination, itinerary, null);
+  // Still waiting at the same stop: GPS drift must not send the rider back to "walk".
+  const was = currentBus(s),
+    now = currentBus(fresh);
+  if (s.stage === 'wait' && was && now && was.from.locationId === now.from.locationId) return { ...fresh, stage: 'wait', last: s.last };
   return s.last ? arriveChecks({ ...fresh, last: s.last }, s.last) : fresh;
 }
 

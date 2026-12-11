@@ -36,6 +36,8 @@ export interface TripControllerDeps {
 
 /** How often the stop's arrivals are read while walking or waiting. */
 export const ARRIVALS_POLL_MS = 20_000;
+/** A quiet re-plan starts only from a fix this fresh. */
+export const REPLAN_FIX_MAX_AGE_MS = 60_000;
 /** How long "到了" stays before the trip closes itself. */
 export const ARRIVED_CLOSE_MS = 60_000;
 
@@ -95,13 +97,20 @@ export class TripController {
 
   /** The cities whose live bus GPS the trip wants now. */
   feeds(): SourceId[] {
-    return this.detector?.wantsFeeds(this.d.now()) ?? [];
+    const s = this.state;
+    if (!s || !this.boarding(s)) return [];
+    return this.detector?.wantsFeeds(this.d.now(), currentBus(s)?.routeId) ?? [];
+  }
+
+  /** The feed can name the bus: waiting (the rider may board at any moment) or riding with no bus named yet. */
+  private boarding(s: TripState): boolean {
+    return s.stage === 'wait' || ((s.stage === 'ride' || s.stage === 'getOff') && s.onBus?.vehicle == null);
   }
 
   /** One poll of a city's live bus positions. */
   vehicleReports(b: Batch): void {
     const s = this.state;
-    if (!s || !this.detector) return;
+    if (!s || !this.detector || !this.boarding(s)) return;
     const m = this.detector.batch(b);
     if (!m) return;
     const c = m.candidate;
@@ -114,9 +123,9 @@ export class TripController {
     const s = this.state;
     if (!s) return;
     this.detector?.rider(f);
-    const before = this.detector?.wantsFeeds(this.d.now()).join() ?? '';
+    const before = this.feeds().join();
     this.set(tripFix(s, f, this.d.network()));
-    if ((this.detector?.wantsFeeds(this.d.now()).join() ?? '') !== before) this.d.feedsChanged?.();
+    if (this.feeds().join() !== before) this.d.feedsChanged?.();
   }
 
   private set(next: TripState): void {
@@ -202,6 +211,8 @@ export class TripController {
     const leg = s && currentBus(s);
     if (!s || !here || !leg || !(s.stage === 'walk' || s.stage === 'wait')) return;
     const now = this.d.now();
+    // Only from a fix good enough to say where the rider is (as tripFix takes them).
+    if ((here.accuracy ?? 0) > TRIP.maxAccuracyM || now - here.at > REPLAN_FIX_MAX_AGE_MS) return;
     const p = plan(this.d.network(), { from: here, to: s.destination, departAt: now }, { wait: liveWait(liveArrivals(res), now) });
     const first = (it: Itinerary) => it.legs.find((l): l is BusLeg => l.kind === 'bus');
     const same = p.itineraries.filter(it => {
@@ -212,7 +223,9 @@ export class TripController {
     const best = soonest(p.itineraries.filter(it => first(it)));
     const keep = soonest(same);
     const pulling = this.rows.some(r => r.time.kind === 'arriving');
-    if (best && (!keep || (best.arriveAt < keep.arriveAt - TRIP.replanGainMs && !pulling))) this.state = tripReplan(s, best);
+    // Another way only when clearly sooner than staying (the fresh estimate from this stop, else the trip's own) and no bus is pulling in.
+    const stay = keep?.arriveAt ?? s.itinerary.arriveAt;
+    if (best && best !== keep && best.arriveAt < stay - TRIP.replanGainMs && !pulling) this.state = tripReplan(s, best);
     else if (keep) this.state = tripReplan(s, keep);
     this.sync();
   }
