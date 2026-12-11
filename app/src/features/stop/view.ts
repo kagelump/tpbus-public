@@ -339,7 +339,10 @@ export class StopSheetView {
       stopRefresh?.phase === 'loading'
         ? tr(d.uiLang(), '正在更新到站時間', 'Updating arrival times')
         : tr(d.uiLang(), '重新整理到站時間', 'Refresh arrival times');
-    refreshButton.setAttribute('aria-label', age.text ? `${refreshLabel}（${age.text}）` : refreshLabel);
+    refreshButton.setAttribute(
+      'aria-label',
+      age.text ? tr(d.uiLang(), `${refreshLabel}（${age.text}）`, `${refreshLabel} (${age.text})`) : refreshLabel,
+    );
     if (!result)
       content.innerHTML = `<div class="empty">${lastError ? '' : esc(tr(d.uiLang(), '載入到站時間…', 'Loading arrival times…'))}</div>`;
     else {

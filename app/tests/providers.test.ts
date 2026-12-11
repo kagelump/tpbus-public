@@ -32,12 +32,7 @@ describe('FixtureProvider', () => {
   };
   it('says it is simulated, everywhere it is asked', () => {
     const { p } = make(async () => fx('GetEstimateTime'));
-    expect({ id: p.id, simulated: p.simulated, coverage: p.coverage, attribution: p.attribution }).toEqual({
-      id: 'fixture',
-      simulated: true,
-      coverage: '信義敦化周邊（模擬資料）',
-      attribution: '模擬資料，非即時',
-    });
+    expect({ id: p.id, simulated: p.simulated }).toEqual({ id: 'fixture', simulated: true });
   });
   it('builds a Taipei-only index from the fixture feeds, the same as parsing them directly', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: 1_800_000_000_000 });

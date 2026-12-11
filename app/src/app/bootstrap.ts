@@ -3688,8 +3688,8 @@ export function bootstrap(env: AppEnv): void {
             return {
               lid: o.lid,
               pid: o.pid,
-              name: p ? (uiLang() === 'en' ? (p.nameEn ?? p.name) : p.name) : (l?.name ?? ''),
-              sub: l ? (uiLang() === 'en' ? (l.nameEn ?? l.address) : l.address) || undefined : undefined,
+              name: p ? nameFor(uiLang(), p.name, p.nameEn) : l ? nameFor(uiLang(), l.name, l.nameEn) : '',
+              sub: l ? nameFor(uiLang(), l.address, l.nameEn) || undefined : undefined,
               colour: palOf(ci).c,
             };
           }),
