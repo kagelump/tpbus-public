@@ -109,7 +109,12 @@ const hasCjk = (n: Node): boolean => {
 
 /** The values an expression can take: through non-language conditionals and `||` / `??` / `&&`. */
 function branches(n: Node, src: string): Node[] {
-  if (n.type === 'ConditionalExpression' && !LANG_TEST.test(src.slice((n.test as Node).start, (n.test as Node).end)))
+  // A language conditional is a zh/en pair unless neither side has Chinese (`isEn ? 'Open' : 'Closed'`): then both are English-only.
+  if (
+    n.type === 'ConditionalExpression' &&
+    (!LANG_TEST.test(src.slice((n.test as Node).start, (n.test as Node).end)) ||
+      !(hasCjk(n.consequent as Node) || hasCjk(n.alternate as Node)))
+  )
     return [...branches(unwrap(n.consequent as Node), src), ...branches(unwrap(n.alternate as Node), src)];
   if (n.type === 'LogicalExpression') return [...branches(unwrap(n.left as Node), src), ...branches(unwrap(n.right as Node), src)];
   return [n];
@@ -256,7 +261,7 @@ function scan(): { findings: Finding[]; unusedData: string[] } {
         const a = attr && texts(attr)?.join('');
         if (a && VISIBLE_ATTRS.has(a)) [target, value] = [a, v];
       }
-      // Through `a ? 'Open' : 'Closed'` and `x || 'Close'` too; a language conditional is a pair, checked above.
+      // Through `a ? 'Open' : 'Closed'` and `x || 'Close'` too; a language conditional with Chinese on a side is a pair, checked above.
       for (const leaf of value ? branches(unwrap(value), src) : []) {
         const vt = texts(leaf);
         if (target && vt && /[A-Za-z]{2}/.test(vt.join('')) && !vt.some(s => CJK.test(s))) add(n, vt.join('…'), `English-only ${target}`);
