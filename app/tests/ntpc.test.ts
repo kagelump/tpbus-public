@@ -7,6 +7,8 @@ import {
   inferBearings,
   foldDuplicateLocations,
   DUPLICATE_RADIUS_M,
+  headingVerdict,
+  travelLegs,
   parseNtpcStatic,
   mergeIndexes,
 } from '../src/data/ntpc';
@@ -15,7 +17,8 @@ import { liveFeeds } from '../src/data/transit-feeds';
 import { parseStatic, type Feed, type RawLoc, type RawRoute, type RawStop } from '../src/data/taipei-parse';
 import { validateRefresh, missingSources } from '../src/data/cache';
 import { groupPlaces } from '../src/core/group';
-import type { StaticIndex } from '../src/core/types';
+import type { RouteVisit, StaticIndex } from '../src/core/types';
+import { remapFavorites, addFavoriteStop, emptyHomeStore } from '../src/core/home-store';
 
 // Rows modelled on the real 967 data (route 18119 = 967; 18128 = 967直 shares the physical stops).
 // The rows are the ntpcbus blob's RawRoute/RawStop shapes (numeric ids).
@@ -470,5 +473,159 @@ describe('folding duplicate boarding sides across sources', () => {
     const t = tpeIndex('E'),
       n = structuredClone(ntpcIx());
     expect(foldDuplicateLocations(t, n)).toBe(1);
+  });
+});
+
+describe('folding by place number and travel heading (#306, #287)', () => {
+  // A straight east-west road: stops every ~100 m along latitude 25.05. `at(k)` is the k-th stop's position from the west.
+  const LAT = 25.05,
+    at = (k: number) => ({ lat: LAT, lon: 121.55 + 0.001 * k });
+  type Loc = { id: string; name: string; k: number; bearing?: string; dLat?: number };
+  /** An index in namespace `ns` with the given locations and one route per entry of `runs` (location ids in travel order). */
+  const index = (ns: string, locs: Loc[], runs: string[][]): StaticIndex => {
+    const ix: StaticIndex = {
+      version: 1,
+      builtAt: 0,
+      sourceUpdatedAt: 'x',
+      sources: [ns],
+      locations: {},
+      routes: {},
+      visitsByLocation: {},
+      sequences: {},
+      stats: { visits: 0, droppedVisits: 0, syntheticLocations: 0 },
+    };
+    for (const l of locs) {
+      const p = at(l.k);
+      ix.locations[l.id] = { id: l.id, name: l.name, address: '', lat: p.lat + (l.dLat ?? 0), lon: p.lon, bearing: l.bearing ?? '' };
+    }
+    runs.forEach((run, r) => {
+      const routeId = `${ns}:R${r + 1}`;
+      ix.routes[routeId] = { id: routeId, name: String(r + 1), departure: 'a', destination: 'b', operator: 'p' };
+      ix.sequences[`${routeId}:0`] = run.map((locationId, seq): RouteVisit => {
+        const v = {
+          routeId,
+          stopId: `${ns}:S${r + 1}${seq}`,
+          direction: 0 as const,
+          seq,
+          locationId,
+          name: ix.locations[locationId]!.name,
+        };
+        (ix.visitsByLocation[locationId] ??= []).push(v);
+        return v;
+      });
+    });
+    return ix;
+  };
+  const west = { id: 'tpe:L1', name: '西站', k: 0 },
+    east = { id: 'tpe:L3', name: '東站', k: 2 };
+  /** Taipei: one eastbound route through `mid` (stop 1). */
+  const tpe = (mid: Partial<Loc> = {}) => {
+    const m = { id: 'tpe:L18071', name: '滬尾藝文園區', k: 1, bearing: 'E', ...mid };
+    return index('tpe', [west, m, east], [['tpe:L1', m.id, 'tpe:L3']]);
+  };
+  const nw = { id: 'ntpc:L1', name: '西站', k: 0 },
+    ne = { id: 'ntpc:L3', name: '東站', k: 2 };
+  /** New Taipei: one route through `mid`, eastbound or westbound. */
+  const ntpc = (mid: Partial<Loc> = {}, eastbound = true) => {
+    const m = { id: 'ntpc:L18071', name: '滬尾藝文園區', k: 1, bearing: 'E', ...mid };
+    const run = ['ntpc:L1', m.id, 'ntpc:L3'];
+    return index('ntpc', [nw, m, ne], [eastbound ? run : run.reverse()]);
+  };
+  const folded = (a: StaticIndex, b: StaticIndex, id = 'ntpc:L18071') => mergeIndexes(a, b).locations[id] === undefined;
+
+  it("reads each interior visit's legs in and out from the stops around it, and leaves the terminals out", () => {
+    const h = travelLegs(tpe());
+    expect(h.get('tpe:L18071')!.map(l => [Math.round(l.in!), Math.round(l.out!)])).toEqual([[90, 90]]);
+    expect(h.has('tpe:L1')).toBe(false);
+    expect(h.has('tpe:L3')).toBe(false);
+  });
+  it('folds a renamed side that keeps its number, as long as it is within 20 m and the buses go the same way', () => {
+    const m = mergeIndexes(tpe(), ntpc({ name: '淡水藝文中心' }));
+    expect(m.locations['ntpc:L18071']).toBeUndefined();
+    expect(m.visitsByLocation['tpe:L18071']!.map(v => v.routeId).sort()).toEqual(['ntpc:R1', 'tpe:R1']);
+    expect(m.locationAliases?.['ntpc:L18071']).toBe('tpe:L18071');
+  });
+  it('folds an equal number even when the declared sides disagree, if the buses go the same way', () => {
+    expect(folded(tpe({ bearing: 'N' }), ntpc({ bearing: 'S' }))).toBe(true);
+  });
+  it('does not fold an equal number that is farther than 20 m away, or a different number with a different name', () => {
+    expect(folded(tpe(), ntpc({ name: '淡水藝文中心', dLat: 0.0004 }))).toBe(false); // ~44 m
+    expect(folded(tpe(), ntpc({ id: 'ntpc:L5', name: '淡水藝文中心' }), 'ntpc:L5')).toBe(false);
+    // Synthetic ids (from a stop id, `LS<n>`) are no shared identity, even when equal.
+    expect(folded(tpe({ id: 'tpe:LS7', name: '甲' }), ntpc({ id: 'ntpc:LS7', name: '乙' }), 'ntpc:LS7')).toBe(false);
+  });
+  it('never folds onto the opposite kerb, even with the same name, number and declared side', () => {
+    expect(folded(tpe(), ntpc({}, false))).toBe(false);
+    expect(folded(tpe(), ntpc({ id: 'ntpc:L5' }, false), 'ntpc:L5')).toBe(false);
+  });
+  it('falls back to the name and declared side when traffic cannot tell', () => {
+    // Taipei's only visit at the side is a terminal: no legs.
+    const term = index('tpe', [west, { id: 'tpe:L18071', name: '滬尾藝文園區', k: 1, bearing: 'E' }], [['tpe:L1', 'tpe:L18071']]);
+    expect(folded(term, ntpc({ id: 'ntpc:L5' }), 'ntpc:L5')).toBe(true);
+    expect(folded(term, ntpc({ id: 'ntpc:L5', bearing: 'W' }), 'ntpc:L5')).toBe(false);
+    expect(folded(term, ntpc({ name: '淡水藝文中心', bearing: 'W' }))).toBe(true); // equal number with no legs on one side
+  });
+  it('folds onto an island stop served both ways', () => {
+    const island = index(
+      'tpe',
+      [west, { id: 'tpe:L18071', name: '滬尾藝文園區', k: 1, bearing: 'E' }, east],
+      [
+        ['tpe:L1', 'tpe:L18071', 'tpe:L3'],
+        ['tpe:L3', 'tpe:L18071', 'tpe:L1'],
+      ],
+    );
+    expect(folded(island, ntpc({ bearing: 'W' }))).toBe(true);
+  });
+  it('does not split a side because one route turns off at the stop', () => {
+    // New Taipei: two routes run east like Taipei's; a third comes in the other way and turns north at the stop.
+    const north = { id: 'ntpc:L4', name: '北站', k: 1, dLat: 0.001 };
+    const b = index(
+      'ntpc',
+      [nw, { id: 'ntpc:L18071', name: '滬尾藝文園區', k: 1 }, ne, north],
+      [
+        ['ntpc:L1', 'ntpc:L18071', 'ntpc:L3'],
+        ['ntpc:L1', 'ntpc:L18071', 'ntpc:L3'],
+        ['ntpc:L3', 'ntpc:L18071', 'ntpc:L4'],
+      ],
+    );
+    expect(folded(tpe(), b)).toBe(true);
+  });
+  it('prefers the side with the equal number over a nearer one with the same name', () => {
+    const a = index(
+      'tpe',
+      [west, { id: 'tpe:L18071', name: '滬尾藝文園區', k: 1, dLat: 0.0001 }, { id: 'tpe:L9', name: '滬尾藝文園區', k: 1 }, east],
+      [
+        ['tpe:L1', 'tpe:L18071', 'tpe:L3'],
+        ['tpe:L1', 'tpe:L9', 'tpe:L3'],
+      ],
+    );
+    expect(mergeIndexes(a, ntpc()).locationAliases?.['ntpc:L18071']).toBe('tpe:L18071');
+  });
+  it('compares leg in with leg in and leg out with leg out', () => {
+    const L = (i: number | null, o: number | null) => ({ in: i, out: o });
+    expect(headingVerdict([L(90, 90)], [L(80, 100)])).toBe('agree');
+    expect(headingVerdict([L(90, 0)], [L(90, 90)])).toBe('agree'); // turns at the stop: the way in matches
+    expect(headingVerdict([L(270, 270)], [L(90, 90)])).toBe('opposed');
+    expect(headingVerdict([L(90, 90), L(270, 270)], [L(90, 90)])).toBe('opposed'); // half the visits go the other way
+    expect(headingVerdict([L(90, 90), L(90, 90), L(270, 270)], [L(90, 90)])).toBe('unclear'); // an opposed visit blocks a majority
+    expect(headingVerdict([L(0, 0)], [L(90, 90)])).toBe('unclear'); // the cross street
+    expect(headingVerdict([L(null, 90)], [L(90, null)])).toBe('unclear'); // no comparable leg
+    expect(headingVerdict([], [L(90, 90)])).toBe('unknown');
+    expect(headingVerdict(undefined, [L(90, 90)])).toBe('unknown');
+    expect(headingVerdict([L(350, 350)], [L(10, 10)])).toBe('agree'); // across north
+  });
+  it('keeps a favourite saved under a New Taipei side that now folds into the Taipei one', () => {
+    // Before: the renamed side did not fold, so the user saved its New Taipei id.
+    const before = { a: tpe(), b: ntpc({ name: '淡水藝文中心' }, false) };
+    const old = mergeIndexes(before.a, before.b);
+    expect(old.locations['ntpc:L18071']).toBeDefined();
+    let fav = addFavoriteStop(emptyHomeStore(), 'ntpc:L18071', 1);
+    fav = addFavoriteStop(fav, 'tpe:L1', 2);
+    // After: this build folds it, and the favourite follows to the Taipei id, in the same place in the order.
+    const m = mergeIndexes(tpe(), ntpc({ name: '淡水藝文中心' }));
+    const next = remapFavorites(fav, m.locationAliases, id => Object.hasOwn(m.locations, id));
+    expect(next.order).toEqual(['tpe:L18071', 'tpe:L1']);
+    expect(next.order.every(id => m.locations[id])).toBe(true);
+    expect(next.stops['tpe:L18071']!.addedAt).toBe(1);
   });
 });
