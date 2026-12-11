@@ -31,6 +31,7 @@ const DATA: Record<string, { reason: string; texts?: readonly string[] }> = {
     texts: ['紅32', '232副', '綠16', '棕9', '綠1'],
   },
   'core/search.ts': { reason: 'search folds 臺 to 台 before matching', texts: ['台'] },
+  'core/places/addrpack.ts': { reason: 'house-number prefixes and 之 as written in address data', texts: ['臨', '建', '之'] },
   'core/route-keys.ts': {
     reason: 'keypad families match the feed’s Chinese route-name prefixes and corridor names (shown as source names)',
     texts: [
