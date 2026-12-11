@@ -2,6 +2,7 @@ import { ICON_LOCATE } from '../ui/icons';
 import { setButtonName } from '../ui/button-name';
 import { createPredictor } from './predictor';
 import { busFeeds } from './bus-feeds';
+import { startPerfScenarios } from './perf-scenarios';
 import { MapCard } from '../ui/map-card';
 import { DataClient, deferredWorkerHost } from '../data/client';
 import type { DevData } from './dev-data';
@@ -106,7 +107,6 @@ import { armHeadingOnGesture } from '../data/heading';
 import { nextBusText } from '../core/next-bus';
 // the ride's pointer kind (FollowDeps.coarsePointer), as the GL bus layer reads it
 import { COARSE_POINTER } from '../platform/pointer';
-import type { VehicleKey } from '../core/prediction/types';
 import { directionName } from '../core/compass';
 import { mountCompassDial } from '../ui/compass-dial';
 import { readSavedView, VIEW_KEY } from '../core/launch-view';
@@ -1717,7 +1717,23 @@ export function bootstrap(env: AppEnv): void {
     keypad.refresh(); // the keypad can come up from now on
     home.refresh();
     if (ALL_BUSES && settings.get().showBuses) startBuses(stopSession.place);
-    if (PERF_SCENARIO) void startPerfScenarios();
+    if (PERF_SCENARIO)
+      void startPerfScenarios({
+        mapHost,
+        gl: glBackend,
+        mapKind,
+        home: FIXTURE_VIEW,
+        index: () => catIndex(),
+        places: () => catPlaces(),
+        fleet: () => perfFleetFor!(catIndex()).lines,
+        follow,
+        routeMounted: () => router.mounted === 'route',
+        nextBus: () => route && currentNextBus(route),
+        selectPlace: id => stopScreen.selectPlace(id),
+        openRoute: (id, dir, loc) => void routeScreen.open(id, dir, { contextLocationId: loc }),
+        closeToMap: closeEverythingToMap,
+        scenario: PERF_SCENARIO,
+      });
     routeScreen.entryReady = true;
     // Pre-warm the search index so the first keystroke is not slow, and on a touch screen the keypad's catalog so the first tap on the
     // search box is not either: each on its own task, a moment apart, so neither stacks onto the other and a tap can land between them
@@ -4025,61 +4041,6 @@ export function bootstrap(env: AppEnv): void {
     }, 100);
   }
 
-  /** Perf scenario builds: the bus nearest the selected stop among those approaching it on the open route, estimate or not. */
-  function perfRideCandidate(): VehicleKey | undefined {
-    if (!route) return undefined;
-    return currentNextBus(route)
-      ?.candidates.filter(c => c.reason === 'approaching' && c.distanceM !== null)
-      .sort((a, b) => a.distanceM! - b.distanceM!)[0]?.vehicle;
-  }
-  /** Perf scenario builds: once the map has settled after boot, play the scenarios (ui/perf-runner). */
-  /** Perf builds run gl (app/platform.ts): the raw MapLibre map the perf hooks measure. */
-  function glMapOf(gl: typeof glBackend) {
-    const m = gl?.map();
-    if (!m) throw new Error('perf scenarios need the GL map');
-    return m;
-  }
-  async function startPerfScenarios() {
-    await mapHost.whenIdle(10_000);
-    await new Promise(r => setTimeout(r, 3000));
-    const { runPerfScenarios } = await import('../ui/perf-runner');
-    await runPerfScenarios(
-      {
-        // The dev perf hooks drive the map directly: the one listed exception to the camera director (eslint.config.js). Perf builds run
-        // gl (app/platform.ts), so they measure MapLibre's own call.
-        // eslint-disable-next-line no-restricted-syntax -- perf scenarios measure the raw map call
-        jumpTo: c => void glMapOf(glBackend).jumpTo(c),
-        // eslint-disable-next-line no-restricted-syntax -- perf scenarios measure the raw map call
-        easeTo: (c, ms) => void glMapOf(glBackend).easeTo({ ...c, duration: ms }),
-        frames: () => mapHost.frames(),
-        phaseExtras: async () => ({
-          ...(await mapHost.phaseExtras()),
-          cdShown: mapHost.signals?.takeCountdownsShown() ?? -1,
-          smart: follow.riding ? 1 : 0,
-        }),
-        buses: 'on' as const,
-        home: { ...FIXTURE_VIEW, center: [FIXTURE_VIEW.center[0], FIXTURE_VIEW.center[1]] },
-        index: () => catIndex(),
-        places: () => catPlaces(),
-        fleet: () => perfFleetFor!(catIndex()).lines,
-        selectPlace: id => stopScreen.selectPlace(id),
-        openRoute: (id, dir, loc) => void routeScreen.open(id, dir, { contextLocationId: loc }),
-        rideReady: () => router.mounted === 'route' && !follow.riding && !!(follow.fabVehicle ?? perfRideCandidate()),
-        riding: () => follow.riding,
-        startRide: () => {
-          const via = follow.fabVehicle ? 'button' : 'nearest-approaching';
-          follow.fabVehicle ??= perfRideCandidate();
-          follow.start();
-          return via;
-        },
-        closeToMap: closeEverythingToMap,
-        mapMode: mapKind === 'native' ? 'native' : import.meta.env.VITE_PERF_MAP === 'none' ? 'none' : 'gl',
-        glCalls: glBackend ? () => glBackend.glCalls() ?? 0 : undefined,
-      },
-      PERF_SCENARIO,
-      String(import.meta.env.VITE_PERF_BUILD_ID ?? 'unset'),
-    );
-  }
   if (debugEnabled()) {
     mountDebug(
       $('labs-debug'),

@@ -136,8 +136,8 @@ const FOLLOW_FEATURES_PATTERN = {
  * 3.5b): `cameraDirector.request` with an intent, `cameraDirector.stop`, never the map's own camera calls. The move methods (`jumpTo`, `easeTo`, `flyTo`, `panTo`, …) are
  * refused on any object, so an alias of the map, a cast or a computed key does not get past it; `stopCamera` and `animateCamera` are
  * refused on the map host (`mapHost`, step 3.7); `stop`, a common name (`launch.stop()`, `poller?.stop()`), is refused on `*.map` (bare, behind `!` or a cast, or computed) and on an object named `m` or `map`, the names an
- * alias of the map takes. The one listed exception: the app root's dev perf hooks (startPerfScenarios), which measure the raw map call and say
- * so with an eslint-disable comment. The scene camera's moves (step 3.5c) are refused below, follow included since step 3.6d (its ride
+ * alias of the map takes. The one listed exception: the app root's dev perf hooks (startPerfScenarios, src/app/perf-scenarios.ts, which the
+ * app root's block below covers too), which measure the raw map call and say so with an eslint-disable comment. The scene camera's moves (step 3.5c) are refused below, follow included since step 3.6d (its ride
  * camera is the renderer's fit per leg, `FollowRideCamera.fitRide`). `setInteractive` (step 3.5d) is refused on any object.
  */
 const CAMERA_MOVE_METHODS =
@@ -482,7 +482,8 @@ export default tseslint.config(
   }),
   // The app root (src/app/bootstrap.ts, main.ts until step 6.4) subscribes to shell/events' channels: the map host's and the sheet
   // controller's hook slots are bound once (step 1.8), and an assignment would silently take a slot from its channel.
-  appSrcBlock(['app/src/app/bootstrap.ts'], {
+  // src/app/perf-scenarios.ts, the root's perf hooks moved out (#137), keeps the root's rules.
+  appSrcBlock(['app/src/app/bootstrap.ts', 'app/src/app/perf-scenarios.ts'], {
     syntax: [
       {
         // The object bare, or behind a non-null assertion or a cast (`rendererHost!.onX`, `(mapHost as T).onX`).
