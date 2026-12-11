@@ -72,7 +72,7 @@ function evidence(buses: Bus[]): NextBusEvidence {
       const b = buses.find(x => x.vehicle === v);
       return b
         ? {
-            newest: { ...pos(b), azDeg: null, speedMps: null },
+            newest: { t: NOW, ...pos(b), azDeg: null, speedMps: null },
             pattern: b.pattern,
             lastMatch: b.s !== null ? { t: NOW, s: b.s } : undefined,
           }
@@ -180,6 +180,28 @@ describe('pickNextBus (the shared next-bus policy)', () => {
     } finally {
       delete route.variants;
     }
+  });
+
+  it("carries an approaching bus's newest report when that report is matched to this direction, never a guess (#290)", () => {
+    const ev = evidence([{ vehicle: 'a', pattern: 'tpe:R1:0', s: 1900 }]);
+    const r = pickNextBus(ev, 'tpe:R1:0', 4, null);
+    expect(r.candidates[0]).toMatchObject({ reason: 'approaching', report: { t: NOW } });
+    expect(r.candidates[0]!.report!.toStopM).toBeCloseTo(100, 6);
+    // Drawn elsewhere: the report still says where the bus reported, not where it is drawn.
+    const drawn: NextBusOpts['drawn'] = () => ({ ...at(0, 1990), s: 1990 });
+    expect(pickNextBus(ev, 'tpe:R1:0', 4, null, undefined, { drawn }).candidates[0]!.report!.toStopM).toBeCloseTo(100, 6);
+    // A newer report not matched to the route (it may have left it): no report.
+    const newer: NextBusEvidence = {
+      ...ev,
+      reports: v => {
+        const x = ev.reports(v)!;
+        return { ...x, newest: { ...x.newest, t: NOW + 20_000 } };
+      },
+    };
+    expect(pickNextBus(newer, 'tpe:R1:0', 4, null).candidates[0]!.report).toBeUndefined();
+    // A bus on the earlier leg of the trip is not before this stop on this direction.
+    const leg = pickNextBus(evidence([{ vehicle: 'b', pattern: 'tpe:R1:0', s: 1950 }]), 'tpe:R1:1', 1, eta(240));
+    expect(leg.next!.report).toBeUndefined();
   });
 
   it('a predictor with no report of a listed bus does not throw: the bus is judged off route', () => {

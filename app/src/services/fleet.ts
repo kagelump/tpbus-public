@@ -34,7 +34,8 @@ import {
   type StopEventBatch,
   type StopEventLog,
 } from '../core/stop-events';
-import type { StaticIndex } from '../core/types';
+import type { Arrival, StaticIndex } from '../core/types';
+import { busNearby, nearbyQuery } from '../core/bus-nearby';
 import type { City, Clock } from '../ports';
 
 /** A city's live bus positions, parsed against `idx`. */
@@ -237,6 +238,19 @@ export class FleetService {
       drawn: q.drawn,
       reportedPast: past,
     });
+  }
+  /**
+   * Whether a fresh GPS report of the arrival row's route direction puts a bus just before its stop, right now on the city's source clock
+   * (core/bus-nearby). False with no predictor on the current index, or while no GPS is polled for that city (the stop sheet's buses off).
+   */
+  busNearStop(a: Pick<Arrival, 'routeId' | 'direction' | 'stopId'>): boolean {
+    const pr = this.ready ? this.pr! : null;
+    const q = pr && nearbyQuery(pr.index, a);
+    if (!pr || !q) return false;
+    const src = q.pattern.split(':', 1)[0] as SourceId;
+    if (pr.clockStatus(src).offsetMs === null) return false; // no GPS heard from this city yet
+    const now = pr.sourceNow(src);
+    return busNearby(pr.nextBusToStop(q.pattern, q.occurrence, null, now), now);
   }
   /** The View the map draws (null while buses are off). */
   get view(): FleetView | null {

@@ -56,6 +56,8 @@ export interface EtaLabel {
   parts?: { value: string; unit: string; prefix?: string };
   /** A stand-in while an intercity direction's first live download is on its way (Arrival.fallback `loading`): its mark is a spinner. */
   pending?: true;
+  /** A `now` label that says 公車在附近 rather than 進站中: an overdue estimate whose bus live GPS puts just before the stop (core/bus-nearby). */
+  nearby?: true;
 }
 /** The tier of an arrival; a row without one is a city feed's. */
 export const tierOf = (a: Pick<Arrival, 'tier'>): EtaTier => a.tier ?? 'high';
@@ -109,6 +111,20 @@ export const OVERDUE_S = 45;
 export const etaUnconfirmed = (a: Pick<Arrival, 'status' | 'predictionExpiresAt'>, now: number): boolean =>
   a.status === 'unconfirmed' || (a.predictionExpiresAt !== undefined && now >= a.predictionExpiresAt);
 export const unconfirmedEtaText = (lang: Lang): string => tr(lang, '到站時間未確認', 'Arrival time unconfirmed');
+/** A held near-term estimate past its deadline (core/eta-history): the source's own prediction is overdue. Not a row the feed left out. */
+export const heldEstimateOverdue = (a: Pick<Arrival, 'status' | 'predictionExpiresAt'>, now: number): boolean =>
+  a.status === 'eta' && a.predictionExpiresAt !== undefined && now >= a.predictionExpiresAt;
+/**
+ * What an overdue held estimate reads instead of 到站時間未確認 while live GPS puts its bus just before the stop (core/bus-nearby, #290):
+ * a due card with no time, sorted after the real 進站中 rows and before 1 分.
+ */
+export const busNearbyLabel = (tier: EtaTier, lang: Lang): EtaLabel => ({
+  kind: 'now',
+  text: tr(lang, '公車在附近', 'Bus nearby'),
+  sortKey: 59.5,
+  tier,
+  nearby: true,
+});
 
 /** What a label is made from: an arrival, or the route sheet's trimmed row (core/route-arrivals RouteArrival). */
 export type EtaInput = Pick<

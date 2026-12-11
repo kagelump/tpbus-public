@@ -25,7 +25,7 @@ export interface NextBusEvidence {
    */
   reports(vehicle: VehicleKey):
     | {
-        newest: { lat: number; lon: number; azDeg: number | null; speedMps: number | null };
+        newest: { t: number; lat: number; lon: number; azDeg: number | null; speedMps: number | null };
         pattern: PatternKey | null;
         lastMatch: { t: number; s: number } | undefined;
       }
@@ -96,11 +96,13 @@ export function pickNextBus(
       const sh = ev.shapeFor(key)!,
         from = sh.stopIndexAt(found.s),
         last = leg ? sh.stopS.length - 1 : occurrence;
+      const report = leg ? undefined : newestReportOn(ev, bus.vehicle, key);
       return {
         ...base,
         reason: leg ? 'previous-leg' : 'approaching',
         distanceM: Math.max(0, along + (leg ? leg.gapM + toStop : 0)),
         stopsAway: !leg && along <= NEXT_BUS.atStopM ? 0 : Math.max(0, last - from) + (leg?.beyondStops ?? 0),
+        ...(report ? { report: { t: report.t, toStopM: endS - report.s } } : {}),
       };
     });
   let candidates = judge(pattern, stopS);
@@ -132,6 +134,12 @@ export function pickNextBus(
 function newestMatchOn(ev: NextBusEvidence, vehicle: VehicleKey, pattern: PatternKey): { t: number; s: number } | undefined {
   const r = ev.reports(vehicle);
   return r?.pattern === pattern ? r.lastMatch : undefined;
+}
+
+/** A bus's newest report, when that report itself is matched to `pattern` (a newer unmatched one may mean it left the route). */
+function newestReportOn(ev: NextBusEvidence, vehicle: VehicleKey, pattern: PatternKey): { t: number; s: number } | undefined {
+  const r = ev.reports(vehicle);
+  return r?.pattern === pattern && r.lastMatch && r.lastMatch.t === r.newest.t ? r.lastMatch : undefined;
 }
 
 /** Where a bus is on its way to `stopS`, or why it is not on its way there. */
