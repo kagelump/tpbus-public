@@ -74,6 +74,7 @@ export class PlanController {
   async start(destination: PlanDestination, origin: PlanOrigin, selectedKey: string | null = null): Promise<void> {
     const run = ++this.run;
     this.s.set({ ...IDLE, destination, origin, status: 'loading', selectedKey });
+    if (!this.d.index()) return; // the stop catalog is still loading: stay on "planning" rather than throw
     const net = this.network();
     const departAt = this.d.now();
     const req = { from: { lat: origin.lat, lon: origin.lon }, to: { lat: destination.lat, lon: destination.lon }, departAt };

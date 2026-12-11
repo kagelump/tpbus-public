@@ -34,17 +34,11 @@ export function liveWait(arrivals: readonly LiveArrival[], now: number, fallback
   return (pattern, pos, readyAt) => {
     const a = byKey.get(`${pattern.routeId}|${pattern.stopIds[pos]}`);
     if (!a || a.tier === 'scheduled') return fallback(pattern, pos, readyAt);
-    if (NOT_HERE.has(a.status)) return null;
     const clock = a.sourceUpdatedAt;
-    if (
-      a.status !== 'eta' ||
-      a.etaSeconds == null ||
-      clock == null ||
-      now - clock > FRESHNESS.planEtaMs ||
-      clock - now > FRESHNESS.planEtaMs ||
-      etaUnconfirmed(a, now)
-    )
-      return fallback(pattern, pos, readyAt);
+    // A row too old (or from a skewed clock) says nothing, not even "not running": last night's 末班已過 must not empty a morning plan.
+    if (clock == null || now - clock > FRESHNESS.planEtaMs || clock - now > FRESHNESS.planEtaMs) return fallback(pattern, pos, readyAt);
+    if (NOT_HERE.has(a.status)) return null;
+    if (a.status !== 'eta' || a.etaSeconds == null || etaUnconfirmed(a, now)) return fallback(pattern, pos, readyAt);
     const busAt = clock + a.etaSeconds * 1000;
     if (busAt < readyAt) {
       // The rider gets there after the next bus. The feed says nothing about the one after it, but where the route publishes a

@@ -228,7 +228,7 @@ export function plan(net: TransitNetwork, req: PlanRequest, opts: PlanOptions = 
   const rides = [...first.itineraries];
   const leastWalk = Math.min(...rides.map(it => it.walkS));
   if (accessM > SHORT_ACCESS_M && leastWalk > walkSeconds(SHORT_ACCESS_M) / 2) {
-    const second = raptor(net, req, wait, SHORT_ACCESS_M, INF, opts.walks);
+    const second = raptor(net, req, wait, SHORT_ACCESS_M, itineraries.length ? t0 + walkOnly : INF, opts.walks);
     rides.push(...second.itineraries);
   }
   itineraries.push(...paretoFront(rides));
@@ -396,7 +396,7 @@ function raptor(
 
   for (const res of results) {
     const legs = rebuild(net, req, res, rideFrom, readyFrom, egressBy, origin, destination);
-    if (legs) itineraries.push(summarise(legs));
+    if (legs) itineraries.push(summarise(legs, req.departAt));
   }
   return { itineraries, empty: itineraries.length ? undefined : 'noRoute' };
 }
@@ -515,7 +515,7 @@ function rideArrival(net: TransitNetwork, ride: RideParent): number {
   return ride.depart + (p.at[ride.alightPos]! - p.at[ride.boardPos]!);
 }
 
-function summarise(legs: Leg[]): Itinerary {
+function summarise(legs: Leg[], departAt = legs[0]!.departAt): Itinerary {
   let walkS = 0,
     waitS = 0,
     rideS = 0,
@@ -529,7 +529,7 @@ function summarise(legs: Leg[]): Itinerary {
     }
   }
   return {
-    departAt: legs[0]!.departAt,
+    departAt,
     arriveAt: legs[legs.length - 1]!.arriveAt,
     legs,
     transfers: Math.max(0, rides - 1),

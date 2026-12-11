@@ -298,6 +298,8 @@ describe('liveWait', () => {
   it('takes the stop out when the route does not run there now', () => {
     expect(wait({ status: 'last_bus_gone', etaSeconds: null })).toBeNull();
     expect(wait({ status: 'not_in_service', etaSeconds: null })).toBeNull();
+    // Last night's row, read in the morning, says nothing.
+    expect(wait({ status: 'last_bus_gone', etaSeconds: null, sourceUpdatedAt: WED_10 - 8 * 3600_000 })?.source).toBe('headway');
   });
   it('plans with it end to end, and fills a missing row clock from the result', () => {
     const rows = liveArrivals({
