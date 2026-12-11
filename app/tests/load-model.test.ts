@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs script, no types
-import { etaPollInterval, feedsFrom, loadModel, perClientHour, sizesFrom } from '../scripts/load-lib.mjs';
+import { etaPollInterval, feedsFrom, gpsPollInterval, loadModel, perClientHour, sizesFrom } from '../scripts/load-lib.mjs';
 import assumptions from '../scripts/load-assumptions.json';
 import {
   MAX_SOURCE_PERIOD_MS,
@@ -17,6 +17,7 @@ import { CHECK_EVERY_MS } from '../src/ota';
 import { DEFAULT_PERIOD_MS } from '../src/data/busfeeds/poller';
 import { A2_POLL_MS } from '../src/core/stop-events';
 import { GPS_POLL_MS } from '../src/core/live-demand';
+import { GPS_MAX_POLL_MS, GPS_MIN_POLL_MS } from '../src/core/feed-cadence';
 
 const c = assumptions.client;
 
@@ -32,7 +33,10 @@ describe('client constants parity', () => {
     expect(c.TTL_MS).toBe(TTL_MS);
     expect(c.CHECK_EVERY_MS).toBe(CHECK_EVERY_MS);
     expect(c.BUS_POLL_MS).toBe(DEFAULT_PERIOD_MS);
-    // services/fleet polls GPS at the period core/live-demand gives each purpose: the load model assumes the same 15 s for all.
+    expect(c.GPS_MIN_POLL_MS).toBe(GPS_MIN_POLL_MS);
+    expect(c.GPS_MAX_POLL_MS).toBe(GPS_MAX_POLL_MS);
+    // services/fleet polls GPS at the period core/live-demand gives each purpose until a snapshot shows the buses' report period: the
+    // load model assumes the same 20 s for all.
     for (const ms of Object.values(GPS_POLL_MS)) expect(ms).toBe(c.BUS_POLL_MS);
     const fleet = readFileSync(new URL('../src/services/fleet.ts', import.meta.url), 'utf8');
     const periods = [...fleet.matchAll(/{ periodMs(?:: ([\w.]+))?, onError/g)].map(m => m[1] ?? 'periodMs');
@@ -41,6 +45,15 @@ describe('client constants parity', () => {
     expect(fleet.match(/GPS_POLL_MS\.\w+/g)).toEqual(['GPS_POLL_MS.route']);
     // The stop-event poller passes A2_POLL_MS.
     expect(c.A2_POLL_MS).toBe(A2_POLL_MS);
+  });
+});
+
+describe('gpsPollInterval', () => {
+  it('polls at the buses’ report period, within 15-30 s, and at BUS_POLL_MS when it is unknown', () => {
+    expect(gpsPollInterval(20, c)).toBe(20);
+    expect(gpsPollInterval(5, c)).toBe(15); // the old fixed period: never more requests than before
+    expect(gpsPollInterval(90, c)).toBe(30);
+    expect(gpsPollInterval(undefined, c)).toBe(c.BUS_POLL_MS / 1000);
   });
 });
 
@@ -118,13 +131,13 @@ describe('loadModel', () => {
     const m = loadModel(sizes, { ...tiny, usage: { ...tiny.usage, sessionsPerDay: 10, staticRefreshesPerDay: 5 } }, c);
     expect(m.perDau.worker.requests).toBe(2 * 1 + 4);
   });
-  it('per-client hour: a two-city stop doubles requests but not radio wakes; buses at 15 s are 240 polls/h per city', () => {
+  it('per-client hour: a two-city stop doubles requests but not radio wakes; buses at 20 s are 180 polls/h per city', () => {
     const h = perClientHour(sizes, tiny, c);
     expect(h.views.stopBoth.requests).toBeCloseTo(2 * h.views.stopTpe.requests, 6);
     expect(h.views.stopBoth.wakes).toBe(h.views.stopTpe.wakes);
-    expect(h.views.busesTpe.requests).toBe(240);
-    expect(h.views.busesBoth.requests).toBe(480);
-    expect(h.views.routeA2).toMatchObject({ requests: 240, bytes: 240 * 50, wakes: 0 });
+    expect(h.views.busesTpe.requests).toBe(180);
+    expect(h.views.busesBoth.requests).toBe(360);
+    expect(h.views.routeA2).toMatchObject({ requests: 240, bytes: 240 * 50, wakes: 240 });
   });
   it('stop events: polled for a2Share of the bus-on time, from the route’s city (New Taipei for twoCityShare of it)', () => {
     const off = loadModel(sizes, { ...tiny, usage: { ...tiny.usage, busesOnShare: 1, a2Share: 0 } }, c);

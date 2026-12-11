@@ -22,10 +22,12 @@ import type { City, StaticIndex } from './types';
 export type GpsPurpose = 'route' | 'stop' | 'map' | 'journey';
 
 /**
- * How often a city's GPS feed is polled, by purpose. Today every purpose polls at the feeds' own 15 s (data/busfeeds/poller
- * DEFAULT_PERIOD_MS, the load model's BUS_POLL_MS); a purpose that needs less (a low-data mode) changes its row here.
+ * How often a city's GPS feed is polled, by purpose, until its snapshots show how often its buses report (core/feed-cadence
+ * `GpsCadence`, which then polls at that rate, 15-30 s). 20 s is the report period measured in both cities (#293; data/busfeeds/poller
+ * DEFAULT_PERIOD_MS, the load model's BUS_POLL_MS). Every purpose polls the same today; a purpose that needs less (a low-data mode)
+ * changes its row here.
  */
-export const GPS_POLL_MS: Readonly<Record<GpsPurpose, number>> = { route: 15_000, stop: 15_000, map: 15_000, journey: 15_000 };
+export const GPS_POLL_MS: Readonly<Record<GpsPurpose, number>> = { route: 20_000, stop: 20_000, map: 20_000, journey: 20_000 };
 
 /** The sheet progress above which a peeked stop sheet stops polling its arrivals (the drawer's peek detent starts here). */
 export const STOP_PEEK_PAUSE = 0.72;

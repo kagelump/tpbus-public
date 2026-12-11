@@ -1,7 +1,7 @@
 {
   "_doc": "Launch-load model inputs for scripts/load-model.mjs (#18). Explained in docs/launch-load-reliability.md. 'client' mirrors the app's constants and tests/load-model.test.ts fails if they drift; everything else is an assumption to revisit with real usage data.",
   "client": {
-    "_doc": "data/poller.ts MIN_DELAY_MS, POLL_PERIOD_MS, PUBLISH_MARGIN_MS, MAX_SOURCE_PERIOD_MS, UNCHANGED_RETRY_MS, STALLED_RETRY_MS; data/eta-gate.ts REUSE_MS; data/busfeeds/poller.ts DEFAULT_PERIOD_MS (main.ts passes 15 s); core/stop-events.ts A2_POLL_MS; data/cache.ts TTL_MS; ota.ts CHECK_EVERY_MS.",
+    "_doc": "data/poller.ts MIN_DELAY_MS, POLL_PERIOD_MS, PUBLISH_MARGIN_MS, MAX_SOURCE_PERIOD_MS, UNCHANGED_RETRY_MS, STALLED_RETRY_MS; data/eta-gate.ts REUSE_MS; data/busfeeds/poller.ts DEFAULT_PERIOD_MS (= core/live-demand GPS_POLL_MS, the GPS period before a snapshot shows its report period); core/feed-cadence.ts GPS_MIN_POLL_MS, GPS_MAX_POLL_MS; core/stop-events.ts A2_POLL_MS; data/cache.ts TTL_MS; ota.ts CHECK_EVERY_MS.",
     "MIN_DELAY_MS": 20000,
     "POLL_PERIOD_MS": 30000,
     "PUBLISH_MARGIN_MS": 5000,
@@ -9,15 +9,18 @@
     "UNCHANGED_RETRY_MS": 15000,
     "STALLED_RETRY_MS": 60000,
     "REUSE_MS": 12000,
-    "BUS_POLL_MS": 15000,
+    "BUS_POLL_MS": 20000,
+    "GPS_MIN_POLL_MS": 15000,
+    "GPS_MAX_POLL_MS": 30000,
     "A2_POLL_MS": 15000,
     "TTL_MS": 86400000,
     "CHECK_EVERY_MS": 21600000
   },
   "feeds": {
-    "_doc": "Measured: probe-feeds.mjs 2026-11-30 (blob rewritten every 4-6 s, EssentialInfo.UpdateTime steps 5 s, server lag ~2-3 s; overridden by --probe).",
+    "_doc": "Measured: probe-feeds.mjs 2026-11-30 (blob rewritten every 4-6 s, EssentialInfo.UpdateTime steps 5 s, server lag ~2-3 s; overridden by --probe). gpsReportPeriodS: how often each bus reports its position, from the spread of fix ages at publish time (core/feed-cadence reportPeriodMs) over the 2026-11-18 Taipei capture and the New Taipei fixture (#293).",
     "etaSourcePeriodS": 5,
     "gpsSourcePeriodS": 5,
+    "gpsReportPeriodS": 20,
     "serverLagS": 3
   },
   "sizes": {
