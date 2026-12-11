@@ -21,7 +21,8 @@ export interface NextBusEvidence {
   routeBuses(pattern: PatternKey, t?: number, o?: PredictOpts): Prediction[];
   /**
    * A bus's newest report, and its newest report matched to the pattern it is on (source clock, metres along); a copy, not the predictor's
-   * own record. Undefined for a bus it has no report of (judged off route).
+   * own record. Undefined for a bus it has no report of (judged off route). When the newest report is the one matched, `lastMatch.t` equals
+   * `newest.t` exactly: that is how a candidate's `report` knows its position is not a guess (#290).
    */
   reports(vehicle: VehicleKey):
     | {
