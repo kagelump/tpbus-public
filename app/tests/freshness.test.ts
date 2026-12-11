@@ -17,6 +17,7 @@ describe('FRESHNESS', () => {
       originFixMs: 600_000,
       savedFixMs: 7_200_000,
       anyFixMs: 21_600_000,
+      busNearbyMs: 45_000,
       estimate: {
         display: { reminderMs: 15_000, busMs: 60_000, busCorroboratedMs: 60_000, deviceMs: 15_000 },
         alert: { reminderMs: 15_000, busMs: 15_000, busCorroboratedMs: 15_000, deviceMs: 15_000 },

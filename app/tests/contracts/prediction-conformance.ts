@@ -4,6 +4,8 @@
  * ingest gates, honest freshness, well-formed view output, scopes and the next-bus answer's shape.
  */
 import { describe, expect, it } from 'vitest';
+import { BUS_NEARBY_M, busNearby } from '../../src/core/bus-nearby';
+import { FRESHNESS } from '../../src/core/freshness';
 import { Frame } from '../../src/core/geometry/frame';
 import type { Predictor, PredictorFactory } from '../../src/core/prediction/contract';
 import type { Batch, BusFix, PatternKey, VehicleKey } from '../../src/core/prediction/types';
@@ -319,6 +321,26 @@ export function describePredictorConformance(name: string, factory: PredictorFac
         const r = pr.nextBusToStop(P0, 5, { etaSeconds: 180, sourceUpdatedAt: pr.sourceNow('tpe') });
         expect(r.next).toMatchObject({ vehicle: 'tpe:A', reason: 'approaching' });
         expect(r.next!.stopsAway).toBeGreaterThan(0);
+      });
+
+      it("an approaching bus carries its newest report's distance before the stop, so 公車在附近 rests on a report (#290)", () => {
+        const { pr, clock, sourceT } = driving(factory, { reports: 4 }); // newest report 200 m before stop 2 (y = 800 of 1000)
+        const view = pr.view({ delay: 0, scope: { kind: 'route', routeId: 'tpe:R1' } });
+        view.frame(clock.t);
+        const mine = () => pr.nextBusToStop(P0, 2, null).candidates.find(c => c.vehicle === 'tpe:A')!;
+        expect(mine().report!.t).toBe(sourceT());
+        expect(mine().report!.toStopM).toBeGreaterThan(BUS_NEARBY_M);
+        expect(busNearby(pr.nextBusToStop(P0, 2, null), pr.sourceNow('tpe'))).toBe(false);
+        const t = sourceT() + 20_000;
+        clock.t = t + 1500;
+        pr.ingest(batch([fix('A', t, 0, 900, { speedMps: 5, azDeg: 0 })], t, clock.t));
+        view.frame(clock.t);
+        expect(mine().report!.t).toBe(t);
+        expect(mine().report!.toStopM).toBeGreaterThan(50);
+        expect(mine().report!.toStopM).toBeLessThan(150);
+        expect(busNearby(pr.nextBusToStop(P0, 2, null), pr.sourceNow('tpe'))).toBe(true);
+        clock.t += FRESHNESS.busNearbyMs + 5000; // no newer report: too old to say so any more
+        expect(busNearby(pr.nextBusToStop(P0, 2, null), pr.sourceNow('tpe'))).toBe(false);
       });
 
       it('a stop it cannot place answers none-approaching', () => {

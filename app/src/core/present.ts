@@ -9,7 +9,7 @@
 // - Empty states say only what the evidence supports: no rows → "no data for this location"; never a
 //   claim like "no buses within 30 minutes".
 import type { Arrival, ArrivalsResult, City, Id, StaticIndex } from './types';
-import { etaLabel, freshness, type EtaLabel } from './status';
+import { busNearbyLabel, etaLabel, freshness, heldEstimateOverdue, tierOf, type EtaLabel } from './status';
 import { type Lang, tr, DEFAULT_LANG } from './i18n';
 import { activeDeparture, type DepartedEntry, type DepartureLog } from './departures';
 import { failedFetchAgeText } from './refresh';
@@ -99,6 +99,9 @@ export function presentLocation(input: {
   deviceClock?: DeviceClockEstimate | null;
   /** The static index, to tell apart two visits of one route direction at the location (core/repeat-visits). Omitted: no visit hints. */
   index?: Pick<StaticIndex, 'sequences' | 'locations'>;
+  /** Whether live GPS puts a bus of this row just before the stop (core/bus-nearby): an overdue held estimate then reads 公車在附近
+   *  instead of 到站時間未確認. Asked only for such rows. Omitted: never (no live buses). */
+  busNearby?: (a: Arrival) => boolean;
 }): Presentation {
   const lang = input.lang ?? DEFAULT_LANG;
   const r = input.result;
@@ -106,7 +109,11 @@ export function presentLocation(input: {
   const hints = input.index ? repeatVisitHints(input.index, here) : null;
   const rows = here
     .map((a): PresentRow => {
-      const row: PresentRow = { arrival: a, label: etaLabel(a, r?.sourceUpdatedAt ?? null, input.now, lang, input.deviceClock) };
+      const nearby = isCityRow(a) && heldEstimateOverdue(a, input.now) && !!input.busNearby?.(a);
+      const row: PresentRow = {
+        arrival: a,
+        label: nearby ? busNearbyLabel(tierOf(a), lang) : etaLabel(a, r?.sourceUpdatedAt ?? null, input.now, lang, input.deviceClock),
+      };
       const h = hints?.get(visitKey(a));
       if (h) row.visit = visitHintText(h, lang);
       return row;

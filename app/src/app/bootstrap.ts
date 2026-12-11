@@ -1802,6 +1802,7 @@ export function bootstrap(env: AppEnv): void {
     uiLang: () => uiLang(),
     observeSourceClock: (sourceUpdatedAt, now) => mapHost.signals?.observeSourceClock(sourceUpdatedAt, now),
     deviceClock: () => deviceClock.estimate(),
+    busNearStop: a => fleet.busNearStop(a),
     paintCardRouteLoading: () => paintCardRouteLoading(),
     setText: (el, text) => setText(el, text),
     announce: text => announce(text),
