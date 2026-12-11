@@ -13,3 +13,11 @@ export function setButtonName(b: HTMLElement, name: string) {
   if (s.textContent !== name) s.textContent = name;
   b.removeAttribute('aria-label');
 }
+
+/**
+ * The same, for a renderer's HTML: a button's name as its first child, visually hidden. The button's visible content goes next to it
+ * with aria-hidden="true", so the name is read once, and that name must contain every word the button shows (WCAG 2.5.3, label in
+ * name: a voice-control user says what they see). tests/a11y.test.ts checks the renderers with `visibleTextInName`.
+ */
+export const buttonNameHtml = (name: string) =>
+  `<span class="sr-only">${name.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!)}</span>`;

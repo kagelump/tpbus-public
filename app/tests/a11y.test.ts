@@ -4,6 +4,7 @@ import { presentLocation } from '../src/core/present';
 import { renderCardsHtml } from '../src/ui/cards';
 import { renderSearchResultsHtml, searchResultsStatus } from '../src/ui/search';
 import { renderTabsHtml } from '../src/ui/tabs';
+import { labelNotInName } from './label-in-name';
 import type { Arrival, ArrivalsResult, Place, Route, RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
 
 const t0 = Date.UTC(2026, 10, 15, 2, 58, 25);
@@ -99,13 +100,19 @@ describe('accessibility contracts', () => {
 
   it('includes ETA or source status in each arrival card accessible name', () => {
     const zh = renderCardsHtml(present('zh-Hant'), 'zh-Hant');
-    expect(zh).toContain('aria-label="開啟 299 往 東園 的路線詳情，4 分"');
+    // The name is hidden text in the card (ui/button-name), which says every word the card shows (WCAG 2.5.3).
+    expect(zh).toContain('<span class="sr-only">開啟 299 往 東園 的路線詳情，4 分</span>');
+    expect(zh).not.toContain('aria-label');
     expect(zh).toContain('data-stop-id="tpe:S1"');
     expect(zh).toContain('data-focus-key="card:tpe:L1:tpe:R1:0:tpe:S1"');
     const en = renderCardsHtml(present('en'), 'en');
-    expect(en).toContain('aria-label="Open route details for 299 to Dongyuan, 4 min"');
+    expect(en).toContain('<span class="sr-only">Open route details for 299 to Dongyuan, 4 min</span>');
     const status = renderCardsHtml(present('en', { status: 'not_departed', etaSeconds: null }), 'en');
-    expect(status).toContain('aria-label="Open route details for 299 to Dongyuan, Not departed"');
+    expect(status).toContain('<span class="sr-only">Open route details for 299 to Dongyuan, Not departed</span>');
+    const due = renderCardsHtml(present('en', { etaSeconds: 30 }), 'en');
+    expect(due).toContain('Due now');
+    for (const html of [zh, en, status, due, renderCardsHtml(present('zh-Hant', { etaSeconds: 30 }), 'zh-Hant')])
+      for (const card of labelNotInName(html)) expect(card.missing, card.name).toEqual([]);
     expect(renderCardsHtml(present('zh-Hant', { status: 'not_departed', etaSeconds: null }), 'zh-Hant')).toContain('未發車');
   });
 
@@ -138,7 +145,9 @@ describe('accessibility contracts', () => {
     const html = renderSearchResultsHtml(hits, 'zh-Hant');
     expect(html).toContain('<button type="button" class="search-hit"');
     expect(html).toContain('data-focus-key="search:place:tpe:L1:0"');
-    expect(html).toContain('aria-label="站牌，甲，1 個站位 · N"');
+    expect(html).toContain('<span class="sr-only">站牌，甲，1 個站位 · N</span>');
+    for (const lang of ['zh-Hant', 'en'] as const)
+      for (const hit of labelNotInName(renderSearchResultsHtml(hits, lang, () => 4))) expect(hit.missing, hit.name).toEqual([]);
     expect(html).not.toContain('cursor');
     expect(html.indexOf('class="search-hit"')).toBeLessThan(html.indexOf('class="scope-label"'));
     expect(renderSearchResultsHtml([], 'en')).toContain('No matching stops or routes in the current source');

@@ -111,16 +111,18 @@ async function journey(locale, lang) {
     await page.waitForFunction(() => Math.abs(window.__tpbus.ctl.p) < 0.01 && !window.__tpbus.ctl.isSettling());
     assert.equal(await page.evaluate(() => window.__tpbus.screen), 'stop', 'ArrowDown from full rests at mid, the stop stays open');
 
-    // Arrival cards are buttons whose accessible names carry the ETA or an honest status.
+    // Arrival cards are buttons whose accessible names (hidden text in them, ui/button-name) carry the ETA or an honest status.
     await page.waitForFunction(() => document.querySelectorAll('#card-content .bus').length > 0, null, { timeout: 30000 });
-    const labels = await page.locator('#card-content .bus').evaluateAll(els => els.map(e => e.getAttribute('aria-label') || ''));
+    const labels = await page
+      .locator('#card-content .bus')
+      .evaluateAll(els => els.map(e => e.querySelector(':scope > .sr-only')?.textContent || ''));
     assert.ok(labels.length > 0);
     assert.ok(
       labels.every(l => (en ? l.startsWith('Open route details for ') : l.startsWith('開啟 '))),
       labels[0],
     );
     const timePattern = en
-      ? /(min|Arriving|Not departed|Skipped|Last bus gone|Not operating today|No data|Data too old|Time unknown|Updating)/
+      ? /(min|Due now|Arriving|Not departed|Skipped|Last bus gone|Not operating today|No data|Data too old|Time unknown|Updating)/
       : /(分|進站中|未發車|交管不停靠|末班已過|今日未營運|無資料|資料過舊|時間未知|更新中)/;
     assert.ok(
       labels.some(l => timePattern.test(l)),

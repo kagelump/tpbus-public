@@ -81,7 +81,7 @@ describe('source scope in search', () => {
     };
     const zh = renderSearchResultsHtml([route, place], 'zh-Hant', h => (h.kind === 'route' ? 4 : null));
     expect(zh.match(/class="walk search-walk"/g)?.length).toBe(1);
-    expect(zh).toContain('aria-label="路線，307，步行約 4 分鐘"');
+    expect(zh).toContain('<span class="sr-only">路線，307，步行約 4 分鐘</span>');
     expect(zh).toContain('class="walk-feet"'); // two footprints and the bare minutes: the footer and the spoken label say it is an estimate
     expect(zh).toContain('</svg>4分</span>');
     expect(zh).toContain('步行時間依直線距離估算，非步行路線');

@@ -37,7 +37,7 @@ import type { Rect, Seg } from '../../core/stoplabels';
 import { coneBands, coneLengthM } from '../../core/cone';
 import type { Lang } from '../../core/i18n';
 import { perfFlag, tlog } from '../../perf';
-import { routeDirectionColour } from '../../core/route-map';
+import { ROUTE_SELECTION_INK, routeDirectionColour } from '../../core/route-map';
 import { TOKENS } from '../../presentation/tokens';
 import { SourceWriter } from './source-writer';
 import { routeStopsAt } from './gl-map-driver';
@@ -867,7 +867,7 @@ export class GlScene {
         pill.dataset.locationId = label.locationId;
         pill.dataset.role = label.role;
         pill.textContent = label.name;
-        pill.style.setProperty('--p', SELECTED_STOP_HEX);
+        pill.style.setProperty('--p', ROUTE_SELECTION_INK); // white name text at >= 4.5:1; the dot keeps SELECTED_STOP_HEX
         anchor.appendChild(pill);
         this.routePillMarkers.push(
           new this.Marker({ element: anchor, anchor: 'center', subpixelPositioning: true }).setLngLat(label.lngLat).addTo(this.map),

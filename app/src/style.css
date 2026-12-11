@@ -5,7 +5,8 @@
   --safe-top: calc(env(safe-area-inset-top, 0px) + var(--jt));
   --sh: 58vh;
   --ink: #183d33;
-  --sub: #6e877a;
+  /* Secondary text: >= 4.5:1 on white, the sheets (#edf7ef) and the tab tints (#dfeee2) (tests/route-sheet-contrast.test.ts). */
+  --sub: #526b5f;
   --c: #146d50;
   --tint: #d5ebdb;
   --line: #e0eee1;
@@ -38,7 +39,7 @@ body {
   overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
 }
-:where(button, input, summary, [tabindex]):focus-visible {
+:where(a, button, input, summary, [tabindex]):focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
 }
@@ -454,7 +455,7 @@ body.riding.ride-search #q-back {
   font-size: 13px;
   line-height: 1.25;
   font-weight: 600;
-  color: #75877d;
+  color: var(--sub);
   overflow: hidden;
   text-overflow: ellipsis;
   min-width: 0;
@@ -1020,7 +1021,6 @@ body.riding.ride-search #q-back {
   height: 24px;
   overflow: hidden;
   overflow-wrap: anywhere;
-  opacity: 0.9;
   padding: 0 3px;
 }
 .tab .t {
@@ -1041,7 +1041,6 @@ body.riding.ride-search #q-back {
   display: block;
   font-size: 11px;
   font-weight: 600;
-  opacity: 0.9;
   padding: 0 3px;
   overflow: hidden;
   text-overflow: ellipsis;

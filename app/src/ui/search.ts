@@ -6,6 +6,7 @@ import { type Lang, tr, DEFAULT_LANG } from '../core/i18n';
 import { searchScopeNote, resultSourceLabel } from '../core/scope';
 import { esc } from './cards';
 import { walkHtml, walkNote, walkWords } from './walk-label';
+import { buttonNameHtml } from './button-name';
 
 /** Minutes on foot to a hit (core/walk), or null to show none. */
 export type WalkMinutesFor = (h: SearchHit) => number | null;
@@ -30,7 +31,7 @@ export function renderSearchResultsHtml(hits: readonly SearchHit[], lang: Lang =
       const kind = h.kind === 'route' ? tr(lang, '路線', 'Route') : tr(lang, '站牌', 'Stop');
       const w = walkMin?.(h) ?? null;
       walked ||= w !== null;
-      return `<li${h.kind === 'route' ? ' class="r"' : ''}><button type="button" class="search-hit${h.kind === 'route' ? ' r' : ''}" data-i="${i}" data-focus-key="search:${esc(h.kind === 'place' ? h.placeId : h.routeId)}:${i}" aria-label="${esc(searchHitLabel(h, lang, w))}"><em aria-hidden="true">${esc(kind)}</em><span class="search-hit-text">${esc(h.label)}<small>${esc(h.sub)}</small></span>${w === null ? '' : walkHtml(w, lang, 'search-walk')}</button></li>`;
+      return `<li${h.kind === 'route' ? ' class="r"' : ''}><button type="button" class="search-hit${h.kind === 'route' ? ' r' : ''}" data-i="${i}" data-focus-key="search:${esc(h.kind === 'place' ? h.placeId : h.routeId)}:${i}">${buttonNameHtml(searchHitLabel(h, lang, w))}<em aria-hidden="true">${esc(kind)}</em><span class="search-hit-text" aria-hidden="true">${esc(h.label)}<small>${esc(h.sub)}</small></span>${w === null ? '' : walkHtml(w, lang, 'search-walk')}</button></li>`;
     })
     .join('');
   const note = walked ? tr(lang, '。', '. ') + walkNote(lang) : '';

@@ -27,7 +27,7 @@ const sheet = () =>
     status: document.getElementById('refreshstatus').textContent,
     statusHidden: document.getElementById('refreshstatus').hidden,
     age: document.getElementById('refreshage').textContent,
-    label: document.getElementById('stoprefresh').getAttribute('aria-label'),
+    label: document.querySelector('#stoprefresh > .sr-only')?.textContent, // its name (ui/button-name)
     busy: document.getElementById('stoprefresh').getAttribute('aria-busy'),
     rows: document.querySelectorAll('#card-content .bus').length,
     focus: document.activeElement?.id ?? '',

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { presentLocation } from '../src/core/present';
 import { renderCardsHtml } from '../src/ui/cards';
 import type { DepartedEntry, DepartureLog } from '../src/core/departures';
+import { labelNotInName } from './label-in-name';
 import type { Arrival, ArrivalsResult } from '../src/core/types';
 
 const t0 = 1_000_000_000;
@@ -490,6 +491,7 @@ describe('公車在附近 on an overdue held estimate (#290)', () => {
     const html = renderCardsHtml(p);
     expect(html).toContain('附近');
     expect(html).toContain('公車在附近'); // the accessible name says it in full
+    for (const card of labelNotInName(html)) expect(card.missing, card.name).toEqual([]); // and every word the card shows (附近)
     expect(html).not.toContain('到站時間未確認');
     const en = presentLocation({ result: res([held()]), locationId: 'L1', now: t0 + 80_000, busNearby: () => true, lang: 'en' });
     expect(en.timed[0]!.label.text).toBe('Bus nearby');

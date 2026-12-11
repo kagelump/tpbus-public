@@ -8,12 +8,13 @@ export interface Pal {
   line: string;
   bg: string;
 }
+/** Per-side accents. `c` is text on `tint` (a boarding-side button) and carries white text: both at >= 4.5:1 (tests/route-sheet-contrast.test.ts). */
 export const PALS: Pal[] = [
   { c: '#146d50', tint: '#d5ebdb', line: '#e0eee1', bg: '#edf7ef' },
   { c: '#4c5f9b', tint: '#dce3f4', line: '#e0e5f2', bg: '#eef1f9' },
   { c: '#8a5a12', tint: '#f3e3c3', line: '#efe6d2', bg: '#f9f4e8' },
   { c: '#9b3d5e', tint: '#f3d9e2', line: '#f0e0e6', bg: '#faf0f3' },
-  { c: '#1f6f8b', tint: '#d3e8ef', line: '#dcebf0', bg: '#ecf5f8' },
+  { c: '#1f6f8b', tint: '#d9ecf2', line: '#dcebf0', bg: '#ecf5f8' },
 ];
 export const palOf = (i: number) => PALS[((i % PALS.length) + PALS.length) % PALS.length]!;
 export const INK = '#183d33',

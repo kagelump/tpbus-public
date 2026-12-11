@@ -13,6 +13,7 @@ import {
   unconfirmedEtaText,
 } from '../core/status';
 import { tierMark } from './icons';
+import { buttonNameHtml } from './button-name';
 import { deviceClockAhead, type DeviceClockEstimate } from '../core/device-clock';
 import { aheadClockAdvice, deviceClockAheadText } from '../core/source';
 import { judgeFeedClock } from '../core/eta-clock';
@@ -321,10 +322,10 @@ const stopRow = (
     : '';
 
   return `<li class="rd-li${context ? ' ctx' : ''}${selected ? ' sel' : ''}${before ? ' before' : ''}${hasLocation ? '' : ' no-location'}${arrival?.kind === 'skipped' ? ' skipped' : ''}" data-occurrence="${s.occurrence}">
-    <button type="button" class="rd-stop" data-stop-id="${esc(s.stopId)}" data-occurrence="${s.occurrence}" data-focus-key="rd:stop:${esc(s.stopId)}:${s.occurrence}"${stateAttrs} aria-label="${esc(aria)}">
+    <button type="button" class="rd-stop" data-stop-id="${esc(s.stopId)}" data-occurrence="${s.occurrence}" data-focus-key="rd:stop:${esc(s.stopId)}:${s.occurrence}"${stateAttrs}>${buttonNameHtml(aria)}
       <span class="rd-rail${first || last ? ' terminal' : ''}${hasLocation ? '' : ' missing'}" aria-hidden="true"></span>
-      <span class="rd-main"><span class="rd-name">${esc(s.name)}</span>${nextBus ? `<span class="rd-next-bus">${esc(nextBus)}</span>` : ''}${tags.length ? `<span class="rd-tags">${tags.join('')}</span>` : ''}</span>
-      <span class="rd-trail">${trail}</span>
+      <span class="rd-main" aria-hidden="true"><span class="rd-name">${esc(s.name)}</span>${nextBus ? `<span class="rd-next-bus">${esc(nextBus)}</span>` : ''}${tags.length ? `<span class="rd-tags">${tags.join('')}</span>` : ''}</span>
+      <span class="rd-trail" aria-hidden="true">${trail}</span>
     </button>${expand}</li>`;
 };
 
@@ -339,10 +340,10 @@ const loopRow = (s: RouteStopVisit, loopDir: Direction, position: number, arriva
   const aria = tr(lang, `第 ${position} 站，${s.name}，${extras}`, `Stop ${position}, ${s.name}, ${extras}`);
   const trail = arrival ? `<span class="rd-eta ${arrival.kind}${arrival.aging ? ' aging' : ''}">${arrivalHtml(arrival)}</span>` : '';
   return `<li class="rd-li loop${arrival?.kind === 'skipped' ? ' skipped' : ''}" data-loop-dir="${loopDir}" data-loop-occ="${s.occurrence}">
-    <button type="button" class="rd-stop rd-loop-stop" data-loop-dir="${loopDir}" data-loop-occ="${s.occurrence}" data-focus-key="rd:loop:${esc(s.stopId)}:${s.occurrence}"${hasLocation ? ` data-location-id="${esc(s.locationId!)}"` : ' data-no-location="true"'} aria-label="${esc(aria)}">
+    <button type="button" class="rd-stop rd-loop-stop" data-loop-dir="${loopDir}" data-loop-occ="${s.occurrence}" data-focus-key="rd:loop:${esc(s.stopId)}:${s.occurrence}"${hasLocation ? ` data-location-id="${esc(s.locationId!)}"` : ' data-no-location="true"'}>${buttonNameHtml(aria)}
       <span class="rd-rail dir-${loopDir}${hasLocation ? '' : ' missing'}" aria-hidden="true"></span>
-      <span class="rd-main"><span class="rd-name">${esc(s.name)}</span></span>
-      <span class="rd-trail">${trail}</span>
+      <span class="rd-main" aria-hidden="true"><span class="rd-name">${esc(s.name)}</span></span>
+      <span class="rd-trail" aria-hidden="true">${trail}</span>
     </button></li>`;
 };
 

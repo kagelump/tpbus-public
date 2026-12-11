@@ -187,7 +187,7 @@ try {
     const replacement = sequence.map((stop, i) => (i === 0 ? { ...stop, nameEn: 'Updated first stop' } : stop));
     t.data.onIndex({ ...t.index, sequences: { ...t.index.sequences, [key]: replacement } }, 'test');
   }, routeId);
-  assert.match(await rows.first().getAttribute('aria-label'), /Updated first stop/);
+  assert.match(await rows.first().locator(':scope > .sr-only').textContent(), /Updated first stop/); // the row's name
   assert.deepEqual(await selection(), selected);
   assert.ok((await routeOverlay()).lines > 0);
 

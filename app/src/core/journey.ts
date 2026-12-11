@@ -129,7 +129,8 @@ export function journeyView(
     headline,
     big: false,
     line,
-    label: `${status.destinationName}. ${headline}.`,
+    // Says every word the bar shows (WCAG 2.5.3): the stop, the route the small row shows, the state.
+    label: `${status.destinationName}. ${tr(lang, `路線 ${status.routeName}`, `Route ${status.routeName}`)}. ${headline}.`,
     ...extra,
   });
   switch (status.state) {
@@ -170,6 +171,7 @@ export function journeyView(
   };
   const label = [
     status.destinationName,
+    tr(lang, `路線 ${status.routeName}`, `Route ${status.routeName}`), // the bus on the line carries it
     tr(lang, `剩 ${left} 站`, `${left} ${left === 1 ? 'stop' : 'stops'} left`),
     min !== undefined ? tr(lang, `約 ${min} 分鐘`, `About ${min} min`) : undefined,
     nextStop ? tr(lang, `下一站 ${nextStop}`, `Next stop: ${nextStop}`) : undefined,

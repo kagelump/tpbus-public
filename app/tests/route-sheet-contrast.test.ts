@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { appCss, compactCss } from './css';
 import { ROUTE_DIRECTION_COLOURS, ROUTE_SELECTION_COLOUR, ROUTE_TEXT_COLOURS } from '../src/ui/route-detail';
+import { ROUTE_SELECTION_INK } from '../src/core/route-map';
+import { PALS } from '../src/core/theme';
 
 /** WCAG 2.x relative luminance and contrast ratio for opaque sRGB hex colours. */
 const luminance = (hex: string): number => {
@@ -32,7 +34,30 @@ const pairs: Array<[string, string, string]> = [
   ['ctx+sel cream row', ROUTE_TEXT_COLOURS.ink, '#fff6ec'],
   ['missing tag text', '#6b5b54', '#efe9e7'],
   ['service metadata', ROUTE_TEXT_COLOURS.sub, '#f5faf6'],
+  ['selected stop pill on the map', '#ffffff', ROUTE_SELECTION_INK],
 ];
+
+/** The app's secondary text colour (--sub) on every surface axe found it on (e2e/a11y-axe.mjs). */
+const sub = /--sub:\s*(#[0-9a-f]{6})/i.exec(appCss())![1]!;
+const subSurfaces: Array<[string, string]> = [
+  ['white card or search row', '#ffffff'],
+  ['stop sheet (rose tint)', '#faf0f3'],
+  ['zero-state sheet', '#edf7ef'],
+  ['home tab strip', '#dfeee2'],
+];
+
+describe('secondary text contrast', () => {
+  it.each(subSurfaces)('--sub on %s is at least 4.5:1', (_label, bg) => {
+    expect(contrast(sub, bg)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe('boarding-side palette contrast', () => {
+  it.each(PALS.map(p => [p.c, p.tint]))('%s text on its tint %s, and white on it, are at least 4.5:1', (c, tint) => {
+    expect(contrast(c, tint)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast('#ffffff', c)).toBeGreaterThanOrEqual(4.5);
+  });
+});
 
 describe('route sheet text contrast', () => {
   it('keeps every text/background pair at or above WCAG AA 4.5:1', () => {

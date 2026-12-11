@@ -11,6 +11,7 @@ import { type Lang, tr } from '../core/i18n';
 import { accuracyWarning, nearbyHint } from './nearby';
 import { howFarHtml, howFarWords } from './walk-label';
 import { disp, esc, mins, routeNameFor } from './cards';
+import { buttonNameHtml } from './button-name';
 
 export type HomeTab = 'nearby' | 'starred' | 'recent';
 export const HOME_TABS: readonly HomeTab[] = ['nearby', 'starred', 'recent'];
@@ -127,7 +128,7 @@ const BUS_LOGO =
 export function homeCard(s: HomeSide, c: EtaContext): string {
   const { lang, failed = false } = c,
     etas = homeEtas(s.locationId, c.result, c.now, lang, 3, c.covered, c.deviceClock);
-  return `<button type="button" class="hc${s.starred ? ' starred' : ''}" data-loc="${esc(s.locationId)}" data-focus-key="home:card:${esc(s.locationId)}" aria-label="${esc(spoken(s, etas, c, failed))}"><span class="hc-name"><span class="hc-pin" aria-hidden="true">${BUS_LOGO}</span><span class="hc-title">${s.starred ? '<span class="star" aria-hidden="true">★</span>' : ''}${esc(s.name)}</span></span><span class="hc-sub">${subLine(s, c)}</span><span class="hc-etas" aria-hidden="true">${etaStrip(etas, lang, failed)}</span></button>`;
+  return `<button type="button" class="hc${s.starred ? ' starred' : ''}" data-loc="${esc(s.locationId)}" data-focus-key="home:card:${esc(s.locationId)}">${buttonNameHtml(spoken(s, etas, c, failed))}<span class="hc-name" aria-hidden="true"><span class="hc-pin">${BUS_LOGO}</span><span class="hc-title">${s.starred ? '<span class="star">★</span>' : ''}${esc(s.name)}</span></span><span class="hc-sub" aria-hidden="true">${subLine(s, c)}</span><span class="hc-etas" aria-hidden="true">${etaStrip(etas, lang, failed)}</span></button>`;
 }
 
 /** One list row: name, direction and distance, and the next bus. `unstar` adds a ★ button that removes the favourite. */
@@ -137,20 +138,20 @@ export function homeRow(s: HomeSide, c: EtaContext, unstar = false): string {
     first = etas?.[0];
   const eta =
     etas === null
-      ? `<span class="hr-eta wait">${failed ? '–' : '…'}</span>`
+      ? `<span class="hr-eta wait" aria-hidden="true">${failed ? '–' : '…'}</span>`
       : first
-        ? `<span class="hr-eta">${etaChip(first)}</span>`
-        : '<span class="hr-eta wait">–</span>';
+        ? `<span class="hr-eta" aria-hidden="true">${etaChip(first)}</span>`
+        : '<span class="hr-eta wait" aria-hidden="true">–</span>';
   const remove = unstar
     ? `<button type="button" class="hr-unstar" data-unstar="${esc(s.locationId)}" data-focus-key="home:unstar:${esc(s.locationId)}" aria-label="${esc(tr(lang, `移除收藏：${s.name} ${s.direction}`, `Remove from favorites: ${s.name} ${s.direction}`))}">★</button>`
     : '';
-  return `<li class="hr-item"><button type="button" class="hr" data-loc="${esc(s.locationId)}" data-focus-key="home:row:${esc(s.locationId)}" aria-label="${esc(spoken(s, etas, c, failed))}">${s.starred && !unstar ? '<span class="star" aria-hidden="true">★</span>' : ''}<span class="hr-text"><b>${esc(s.name)}</b><small>${subLine(s, c)}</small></span>${eta}</button>${remove}</li>`;
+  return `<li class="hr-item"><button type="button" class="hr" data-loc="${esc(s.locationId)}" data-focus-key="home:row:${esc(s.locationId)}">${buttonNameHtml(spoken(s, etas, c, failed))}${s.starred && !unstar ? '<span class="star" aria-hidden="true">★</span>' : ''}<span class="hr-text" aria-hidden="true"><b>${esc(s.name)}</b><small>${subLine(s, c)}</small></span>${eta}</button>${remove}</li>`;
 }
 
 function routeRow(r: Extract<HomeRecent, { kind: 'route' }>, lang: Lang): string {
   const name = disp(r.name),
     to = tr(lang, `往 ${r.toward}`, `to ${r.toward}`);
-  return `<li class="hr-item"><button type="button" class="hr route" data-route="${esc(r.routeId)}" data-dir="${r.direction}" data-focus-key="home:route:${esc(r.routeId)}" aria-label="${esc(tr(lang, `路線 ${name}，${to}`, `Route ${name}, ${to}`))}"><span class="hr-badge">${esc(name)}</span><span class="hr-text"><b>${esc(to)}</b><small>${tr(lang, '路線', 'Route')}</small></span></button></li>`;
+  return `<li class="hr-item"><button type="button" class="hr route" data-route="${esc(r.routeId)}" data-dir="${r.direction}" data-focus-key="home:route:${esc(r.routeId)}">${buttonNameHtml(tr(lang, `路線 ${name}，${to}`, `Route ${name}, ${to}`))}<span class="hr-badge" aria-hidden="true">${esc(name)}</span><span class="hr-text" aria-hidden="true"><b>${esc(to)}</b><small>${tr(lang, '路線', 'Route')}</small></span></button></li>`;
 }
 
 /** The note above the carousel, if any: location off or denied (with its button), a stop the person left, or a coarse fix. */

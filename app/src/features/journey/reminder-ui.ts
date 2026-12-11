@@ -8,6 +8,7 @@ import type { RouteDetail } from '../../core/route-detail';
 import type { Direction } from '../../core/types';
 import type { JourneyRuntime, RouteTarget } from '../../services/journey';
 import { esc } from '../../ui/cards';
+import { setButtonName } from '../../ui/button-name';
 import { bellIcon, journeyBarMarkup } from '../../ui/journey-bar';
 import { journeyBar, journeyBell, onJourneyVariantChange } from '../../ui/journey-variants';
 import { serviceSelectionMarkup } from '../../ui/ride-service-select';
@@ -335,11 +336,12 @@ export class RideReminderUi {
         if (tag.innerHTML !== mark) tag.innerHTML = mark;
         if (!mark) tag.remove();
       }
-      const base = row.dataset.rideBaseLabel ?? row.getAttribute('aria-label') ?? '';
+      // The row's name is hidden text inside it (ui/route-detail, ui/button-name): the ride's words are added there, so the name
+      // still says what the row shows ("Next stop", "Passed").
+      const base = row.dataset.rideBaseLabel ?? row.querySelector(':scope > .sr-only')?.textContent ?? '';
       row.dataset.rideBaseLabel = base;
       const spoken = on ? tr(lang, '下車站，已開啟到站通知', 'get-off stop, alert on') : mark;
-      const aria = spoken ? `${base}, ${spoken}` : base;
-      if (row.getAttribute('aria-label') !== aria) row.setAttribute('aria-label', aria);
+      setButtonName(row, spoken ? `${base}${tr(lang, '，', ', ')}${spoken}` : base);
       li.classList.toggle('rr-destination', on);
     }
     const shift = anchor?.isConnected ? anchor.getBoundingClientRect().top - anchorTop : 0;

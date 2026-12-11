@@ -15,6 +15,7 @@ import { fareText, renderRouteDetailHtml, renderRouteSheetHtml } from '../src/ui
 import { HomeStore } from '../src/core/home-store';
 import { groupPlaces } from '../src/core/group';
 import type { Route, RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
+import { labelNotInName } from './label-in-name';
 
 const loc = (id: string, name: string, lat = 25, lon = 121.5): StopLocation => ({ id, name, address: '', lat, lon, bearing: '' });
 const visit = (seq: number, locationId: string, name: string, direction: 0 | 1 = 0): RouteVisit => ({
@@ -170,7 +171,7 @@ describe('route detail model (issue #5)', () => {
     expect(stops.map(s => s.duplicateSequence)).toEqual([false, true, true, false, false]);
     const html = renderRouteDetailHtml(d, 0);
     expect(html.match(/class="rd-tag branch-tag">分支/g)).toHaveLength(2);
-    expect(html.match(/aria-label="[^"]*分支站序不確定/g)).toHaveLength(2);
+    expect(html.match(/<span class="sr-only">[^<]*分支站序不確定/g)).toHaveLength(2);
     const map = routeMapFeatures({ sequence: stops, locations, direction: 0 });
     expect(map.approx.features.map(f => f.properties?.branch)).toEqual([1, 1, 1]);
     expect(map.line.features.map(f => f.properties?.branch)).toEqual([0]);
@@ -535,6 +536,18 @@ describe('route sheet UI state', () => {
       'zh-Hant',
     );
     expect(html).toMatchSnapshot();
+    // Each stop row's hidden name says every word the row shows (WCAG 2.5.3; ui/button-name).
+    const en = renderRouteSheetHtml(
+      detail(),
+      { direction: 0, contextOccurrence: 1, selectedOccurrence: 2, selectedExpanded: true, nextBus: '4 min' },
+      { sourceUpdatedAt: 1000, now: 1300, byOccurrence: { 1: { status: 'eta', etaSeconds: 240 }, 2: { status: 'eta', etaSeconds: 45 } } },
+      'en',
+    );
+    for (const sheet of [html, en]) {
+      const rows = sheet.match(/<button type="button" class="rd-stop[\s\S]*?<\/button>/g)!;
+      expect(rows.length).toBeGreaterThan(2);
+      for (const row of labelNotInName(rows.join(''))) expect(row.missing, row.name).toEqual([]);
+    }
     expect(html).not.toContain('data-report-entry');
     // Feedback is a text link at the end of the scroll region, not a header action.
     const reporting = renderRouteSheetHtml(detail(), { direction: 0, reportEnabled: true }, null, 'en');

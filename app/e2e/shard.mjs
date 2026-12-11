@@ -25,6 +25,7 @@ export const FLOW_COST_S = {
   'route-rows': 25,
   'ota-hold-back': 25,
   'route-keypad': 24,
+  'a11y-axe': 20,
 };
 const DEFAULT_COST_S = 10;
 

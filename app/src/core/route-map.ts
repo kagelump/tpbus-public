@@ -11,6 +11,8 @@ import { isScheduledId } from './intercity';
 
 export const ROUTE_DIRECTION_COLOURS: readonly [string, string] = ['#146d50', '#2f5f9e'];
 export const ROUTE_SELECTION_COLOUR = '#c7703a';
+/** The selection colour darkened to carry white text at >= 4.5:1 (WCAG AA): the selected stop's name pill on the map. */
+export const ROUTE_SELECTION_INK = '#ad5f2c';
 export const ROUTE_PASSED_OPACITY = 0.45;
 /** A consecutive stop pair longer than this is much more likely to be a bad straight line than a short one. */
 export const ROUTE_APPROX_GAP_M = 1200;

@@ -3,6 +3,7 @@ import { ICON_CLOSE } from './icons';
 import { tr, type Lang } from '../core/i18n';
 import type { JourneyLine, JourneyView } from '../core/journey';
 import { esc } from './cards';
+import { buttonNameHtml } from './button-name';
 
 const BELL_PATH = 'M5 17h14l-1.6-2.3V10a5.4 5.4 0 0 0-10.8 0v4.7z';
 /** The bell: an outline when off, filled when on. Decorative; the button carries the name and aria-pressed. */
@@ -77,13 +78,13 @@ export function journeyBarMarkup(view: JourneyView, lang: Lang): string {
   const route = view.big || view.line.alert ? '' : `<span class="jb-route">${esc(view.route)}</span>`;
   const state = view.big
     ? ''
-    : `<span class="jb-row">${route}<span class="jb-head jb-state${view.phase === 'alerted' ? ' jb-alert' : ''}">${esc(view.headline)}</span></span>`;
+    : `<span class="jb-row" aria-hidden="true">${route}<span class="jb-head jb-state${view.phase === 'alerted' ? ' jb-alert' : ''}">${esc(view.headline)}</span></span>`;
   // The small row stays while the ride is in progress, empty when there is neither plate nor minutes, so the bar keeps its height when
   // the rough minutes come and go between fixes.
   const meta = view.big
-    ? `<span class="jb-row jb-meta">${view.vehicle ? `<span class="jb-plate">${esc(view.vehicle)}</span>` : ''}${
+    ? `<span class="jb-row jb-meta" aria-hidden="true">${view.vehicle ? `<span class="jb-plate">${esc(view.vehicle)}</span>` : ''}${
         view.eta ? `<span class="jb-eta">${esc(view.eta)}</span>` : ''
       }</span>`
     : '';
-  return `<button type="button" class="jb-main" data-journey="open" data-focus-key="jb:open" aria-label="${esc(view.label)}"><span class="jb-top">${bell}<span class="jb-dest">${esc(view.destination)}</span>${head}</span>${line}${state}${meta}</button>${control}`;
+  return `<button type="button" class="jb-main" data-journey="open" data-focus-key="jb:open">${buttonNameHtml(view.label)}<span class="jb-top" aria-hidden="true">${bell}<span class="jb-dest">${esc(view.destination)}</span>${head}</span>${line}${state}${meta}</button>${control}`;
 }
