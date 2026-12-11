@@ -43,7 +43,10 @@ function sameAxes(a: CameraAxes, b: CameraAxes): boolean {
 const FALLBACK_AXES: CameraAxes = { center: [121.5487, 25.0335], zoom: 15, bearingDeg: 0, tilt: 'flat' };
 
 /** The presenter's camera commands the driver uses. */
-export type CameraPresenter = Pick<ScenePresenter, 'moveCamera' | 'fitCamera' | 'cancelActiveCamera' | 'currentCamera'>;
+export type CameraPresenter = Pick<
+  ScenePresenter,
+  'moveCamera' | 'fitCamera' | 'cancelActiveCamera' | 'currentCamera' | 'continuousCamera'
+>;
 
 export interface CameraDriverDeps {
   /** The presenter, once the renderer is up (null before). */
@@ -157,39 +160,38 @@ export class CameraDriver {
     for (const chain of waiting) chain.nextEnd?.('interrupted');
   }
 
+  /** A partial camera's axes, each axis it leaves out the current one. */
+  private axesFrom(c: Partial<Camera>): CameraAxes {
+    const cur = this.camera();
+    return toAxes({
+      center: c.center ?? cur.center,
+      zoom: c.zoom ?? cur.zoom,
+      pitch: c.pitch ?? cur.pitch,
+      bearing: c.bearing ?? cur.bearing,
+    });
+  }
+
   jumpTo(c: Partial<Camera>): string | undefined {
     this.lastSent = null;
-    const cur = this.camera();
-    return this.d.presenter()?.moveCamera(
-      toAxes({
-        center: c.center ?? cur.center,
-        zoom: c.zoom ?? cur.zoom,
-        pitch: c.pitch ?? cur.pitch,
-        bearing: c.bearing ?? cur.bearing,
-      }),
-      { source: 'selection', durationMs: 0, framingInsets: this.d.insets() },
-    );
+    return this.d.presenter()?.moveCamera(this.axesFrom(c), { source: 'selection', durationMs: 0, framingInsets: this.d.insets() });
   }
 
   easeTo(c: Partial<Camera>, durationMs = 550): string | undefined {
     this.lastSent = null;
-    const cur = this.camera();
-    return this.d.presenter()?.moveCamera(
-      toAxes({
-        center: c.center ?? cur.center,
-        zoom: c.zoom ?? cur.zoom,
-        pitch: c.pitch ?? cur.pitch,
-        bearing: c.bearing ?? cur.bearing,
-      }),
-      { source: 'selection', durationMs, framingInsets: this.d.insets() },
-    );
+    return this.d.presenter()?.moveCamera(this.axesFrom(c), { source: 'selection', durationMs, framingInsets: this.d.insets() });
   }
 
   /**
    * GL JS's `easeId`: eases sharing an id carry on one another instead of each starting its own animation. A compass reports every couple
-   * of degrees, many times a second; sent one by one, each was a separate animated native command that cancelled the last, so the map
-   * re-planned its camera continuously and the bridge queued behind them. Here one ease runs at a time and, when it ends, the latest
-   * target waiting behind it is sent (earlier ones are dropped).
+   * of degrees, many times a second.
+   *
+   * A renderer that carries on its camera's movement (`continuousCamera`: GL JS) gets each link at once, as a continuing command: the
+   * camera's movement is retargeted, never stopped, so the turn is one continuous movement. Each link ends `superseded` when the next
+   * one arrives.
+   *
+   * Otherwise (native), sent one by one, each was a separate animated native command that cancelled the last, so the map re-planned its
+   * camera continuously and the bridge queued behind them. There one ease runs at a time and, when it ends, the latest target waiting
+   * behind it is sent (earlier ones are dropped).
    *
    * The chain carries on only from an ease that completed: one interrupted (a gesture, `stopCamera`) or rejected ends the chain, and the
    * target waiting behind it is dropped, as MapLibre's `stop` ends an `easeId` chain.
@@ -199,6 +201,18 @@ export class CameraDriver {
    * superseded it).
    */
   easeChained(key: string, c: Partial<Camera>, durationMs: number, onEnd?: (outcome: CameraOutcome) => void): void {
+    const presenter = this.d.presenter();
+    if (presenter?.continuousCamera) {
+      this.lastSent = null;
+      const id = presenter.moveCamera(this.axesFrom(c), {
+        source: 'selection',
+        durationMs,
+        framingInsets: this.d.insets(),
+        continues: true,
+      });
+      void this.whenEnded(id).then(outcome => onEnd?.(outcome));
+      return;
+    }
     const chain = this.easeChains.get(key);
     // A command whose end never arrives (renderer restarted) must not hold the chain: give up on it after its duration plus a margin.
     if (chain && this.d.now() < chain.until) {

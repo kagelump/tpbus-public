@@ -330,7 +330,10 @@ export class ScenePresenter {
   }
 
   /** Request a one-shot camera move by explicit axes. Returns the command ID. */
-  moveCamera(axes: Partial<CameraAxes>, opts: { source: CameraCommand['source']; durationMs?: number; framingInsets?: Insets }): string {
+  moveCamera(
+    axes: Partial<CameraAxes>,
+    opts: { source: CameraCommand['source']; durationMs?: number; framingInsets?: Insets; continues?: boolean },
+  ): string {
     this.flushContext(); // the renderer must know the context (and epoch) the command is stamped with
     const id = `cam-${this.generation}-${++this.commandSeq}`;
     this.activeCommandId = id;
@@ -342,7 +345,7 @@ export class ScenePresenter {
       source: opts.source,
       target: { kind: 'axes', axes },
       ...(opts.framingInsets ? { framingInsets: opts.framingInsets } : {}),
-      transition: ms > 0 ? { kind: 'animate', durationMs: ms } : { kind: 'instant' },
+      transition: ms > 0 ? { kind: 'animate', durationMs: ms, ...(opts.continues ? { continues: true } : {}) } : { kind: 'instant' },
     };
     this.renderer.requestCamera(cmd);
     return id;
@@ -369,6 +372,11 @@ export class ScenePresenter {
     };
     this.renderer.requestCamera(cmd);
     return id;
+  }
+
+  /** Whether the renderer carries on its camera's movement for a continuing command (its `continuousCamera`). */
+  get continuousCamera(): boolean {
+    return !!this.capabilities?.continuousCamera;
   }
 
   cancelActiveCamera(): void {

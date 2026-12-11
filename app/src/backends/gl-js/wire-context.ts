@@ -3,11 +3,11 @@
 // This turns the one into the other, keeping a part's identity while it is unchanged (GlScene redraws a channel only when it is a new
 // object), and derives the extras GlScene reads beside them: the stop layer's dot contexts, the selected side, the lanes' headings.
 //
-// The wire leaves out some facts MapAdapter draws from (step 3.4h kept them off it, so the native payload is unchanged; the contract's
-// `branch` flag, the stretches that may mix branches and get no casing, is sent since step 3.6d): the casing's route order, which markers are a circular route's shared end (drawn
-// square), the loop markers (the host resolves a tap on one), the hidden focus stops (the host absorbs a tap on one), and the visits a
-// pill opens (the host resolves them). Here a route's terminals are its direction's first and last markers, its loop markers the ones in
-// the other direction, its casing in the routes' order; the rest are empty.
+// The wire leaves out some facts MapAdapter drew from (step 3.4h kept them off it, so the native payload was unchanged; since then the
+// contract's `branch` flag, the stretches that may mix branches and get no casing, is sent (step 3.6d), and `isLoop`, a circular route's
+// shared end, drawn square): the casing's route order, the loop markers (the host resolves a tap on one), the hidden focus stops (the
+// host absorbs a tap on one), and the visits a pill opens (the host resolves them). Here a route's terminals are its direction's first and
+// last markers, its loop markers the ones in the other direction, its casing in the routes' order; the rest are empty.
 import { palOf } from '../../core/theme';
 import { sameData } from '../../core/same-data';
 import { memoLast, type RouteChannel, type SceneChannels } from '../../presentation/scene-channels';
@@ -34,7 +34,7 @@ export function wireRoute(routes: readonly RouteGeometry[], stops: readonly Stop
     approximate: routes.some(r => r.approximate),
     loops: new Set(stops.filter(s => s.routeOccurrence?.direction !== main).map(keyOf)),
     terminals: new Set(ends),
-    sharedEnds: new Set<string>(),
+    sharedEnds: new Set(stops.filter(s => s.routeOccurrence?.isLoop).map(keyOf)),
     branches: new Set(routes.filter(r => r.branch).map(r => r.id)),
     routeOrder: routes.map(r => r.id),
     pillVisits: new Map<string, PillVisits>(),

@@ -59,8 +59,9 @@ import type { HitTarget, Viewport } from '../../renderer-api';
 
 const EMPTY = { type: 'FeatureCollection', features: [] } as GeoJSON.FeatureCollection;
 /** Our overlay sources, written through `SourceWriter`: their layers are hidden while they are empty. */
-const OVERLAYS =
-  'arrows locs route route-approx route-casing route-stops next-bus islands zebra lanes bays chevs ride-ahead you-cone you-acc'.split(' ');
+const OVERLAYS = 'route route-approx route-casing route-stops next-bus islands zebra lanes bays chevs ride-ahead you-cone you-acc'.split(
+  ' ',
+);
 
 const MARCH_MS = 50;
 /** The selected route stop's colour (its `rt-selected` marker), which its dot and the route's pills take. */
@@ -169,8 +170,6 @@ export class GlScene {
       getLayer: id => m.getLayer(id),
       setLayoutProperty: (id, name, value) => m.setLayoutProperty(id, name, value),
     });
-    m.addSource('arrows', { type: 'geojson', data: EMPTY });
-    m.addSource('locs', { type: 'geojson', data: EMPTY });
     m.addSource('route', { type: 'geojson', data: EMPTY });
     m.addSource('route-approx', { type: 'geojson', data: EMPTY });
     m.addSource('route-casing', { type: 'geojson', data: EMPTY });
@@ -330,20 +329,6 @@ export class GlScene {
         'line-color': ['match', ['get', 'ci'], ...[0, 1, 2, 3, 4].flatMap(i => [i, islandFill(palOf(i).c)]), islandFill(palOf(0).c)] as any,
         'line-width': wPx(4.8),
         'line-opacity': 0,
-      },
-    });
-    m.addLayer({ id: 'st-arrow', type: 'fill', source: 'arrows', paint: { 'fill-color': cc, 'fill-opacity': 0 } });
-    m.addLayer({
-      id: 'st-pin',
-      type: 'circle',
-      source: 'locs',
-      paint: {
-        'circle-radius': ['case', ['get', 'sel'], 8, 5],
-        'circle-color': cc,
-        'circle-stroke-color': '#fff',
-        'circle-stroke-width': 2,
-        'circle-opacity': 0,
-        'circle-stroke-opacity': 0,
       },
     });
     // For uncertain branches even the white casing must not bridge the dashes.
@@ -749,14 +734,8 @@ export class GlScene {
     this.paintLaneOpacity();
     m.setPaintProperty('isl-shadow', 'line-opacity', ['*', ['get', 'dim'], 0.95 * v]);
     m.setPaintProperty('isl-top', 'line-opacity', ['*', ['get', 'dim'], v]);
-    m.setPaintProperty('isl-edge', 'line-opacity', [
-      '*',
-      ['get', 'dim'],
-      v,
-    ]); /* st-pin stays invisible: it is only a tap target; the lane highlight + arrow mark the stop */
-    /* the big arrow is retired: st-arrow stays as an invisible tap target; chevrons on the lanes show direction */ this.labels.setStylized(
-      v,
-    );
+    m.setPaintProperty('isl-edge', 'line-opacity', ['*', ['get', 'dim'], v]);
+    this.labels.setStylized(v);
     this.startMarch();
   }
 

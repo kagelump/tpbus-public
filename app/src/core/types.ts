@@ -105,6 +105,11 @@ export interface StaticIndex {
   stats: { visits: number; droppedVisits: number; syntheticLocations: number };
   sequences: Record<string, RouteVisit[]>; // key `${routeId}:${direction}`, ordered by seq
   /**
+   * A location id that is not in `locations` because it was folded into another source's location of the same kerb -> that location's
+   * id (data/ntpc.ts foldDuplicateLocations). Saved favourites follow it (core/home-store.ts remapFavorites). Absent when nothing folded.
+   */
+  locationAliases?: Record<Id, Id>;
+  /**
    * The intercity layer's live paths and timetable (core/intercity.ts), present when the intercity bundle was merged in. Never persisted:
    * the data core lays it over the index it posts.
    */
@@ -197,6 +202,12 @@ export interface ArrivalsResult {
    * download (with its own, older source clock) or, with none, read as unavailable. Absent when every applicable city updated.
    */
   failedSources?: City[];
+  /**
+   * Distinct usable `routeId|stopId` keys, both cities, in the feeds this result read (New Taipei: its snapshot, so conflicting keys and
+   * invalid codes are already gone) that are no visit in the index, any status, live or not. Diagnostic only: such a row names a stop the
+   * city's own stop list lacks and carries no position, name or sequence to place it by, so it is not shown (kagelump/tpbus#288). Absent
+   * for a route-scoped result.
+   */
   unmatchedEtaRows?: number;
 }
 

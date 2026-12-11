@@ -37,8 +37,17 @@ function nameHtml(a: Arrival, lang: Lang): { html: string; threeCol: boolean } {
   if (s.layout === 'wrap') return { html: `<span class="route wrap">${esc(s.lines![0])}<br>${esc(s.lines![1])}</span>`, threeCol };
   return { html: `<span class="route s${s.size}">${esc(s.text)}</span>`, threeCol };
 }
-const destLine = (a: Arrival, lang: Lang): string =>
-  `<span class="dest">${esc(tr(lang, '往 ', 'to '))}${esc(short(destinationFor(a, lang)))}</span>`;
+/**
+ * The destination line. A route that passes this stop twice in this direction adds which visit the card is (core/repeat-visits) on the
+ * same line, so the card keeps its height: the destination gives way (ellipsis) before the hint does, and a peeked sheet, which hides
+ * destinations, still shows the hint.
+ */
+const destLine = (a: Arrival, lang: Lang, visit?: string): string => {
+  const to = `${esc(tr(lang, '往 ', 'to '))}${esc(short(destinationFor(a, lang)))}`;
+  return visit
+    ? `<span class="dest has-visit"><span class="to">${to}</span><span class="visit">${esc(visit)}</span></span>`
+    : `<span class="dest">${to}</span>`;
+};
 
 // Each card is a real button: tapping/Enter/Space opens the exact route + direction it came from.
 // The accessible name includes the same ETA/source status the card shows, not just route + destination.
@@ -52,10 +61,11 @@ export const timeHtml = (e: EtaLabel, lang: Lang): string => {
   return `${p.prefix ? `<small>${esc(p.prefix)}</small>` : ''}${esc(p.value)}${p.unit ? `<small>${esc(p.unit)}</small>` : ''}${tierMark(e.tier, e.pending)}`;
 };
 
-const cardAttrs = (a: Arrival, lang: Lang, timeText: string) => {
+const cardAttrs = (a: Arrival, lang: Lang, timeText: string, visit?: string) => {
   const route = esc(routeNameFor(a, lang)),
     destination = esc(short(destinationFor(a, lang)));
-  const direction = destination ? tr(lang, `往 ${destination}`, `to ${destination}`) : '';
+  // A repeat-visit hint (core/repeat-visits) is part of the name: two visits of one route are otherwise announced alike.
+  const direction = [destination && tr(lang, `往 ${destination}`, `to ${destination}`), visit && esc(visit)].filter(Boolean).join(' · ');
   const aria = tr(
     lang,
     `開啟 ${route}${direction ? ` ${direction}` : ''} 的路線詳情，${timeText}`,
@@ -65,14 +75,14 @@ const cardAttrs = (a: Arrival, lang: Lang, timeText: string) => {
   const focusKey = `card:${a.locationId}:${a.routeId}:${a.direction}:${a.stopId}`;
   return ` data-route-id="${esc(a.routeId)}" data-direction="${a.direction}" data-location-id="${esc(a.locationId)}" data-stop-id="${esc(a.stopId)}" data-focus-key="${esc(focusKey)}" aria-label="${esc(aria)}"`;
 };
-const timedCard = ({ arrival: a, label: e, departed }: PresentRow, lang: Lang) => {
+const timedCard = ({ arrival: a, label: e, departed, visit }: PresentRow, lang: Lang) => {
   const n = nameHtml(a, lang);
   // The previous bus on this row just left while the next one is imminent: the card stays the live ETA, with a small note.
   const prevNote = departed ? tr(lang, '前一班剛離站', 'Previous bus just left') : '';
   const timeText = departed
     ? `${rowTimeText(e, lang)}${tr(lang, '，', ', ')}${tr(lang, '前一班剛離站', 'previous bus just left')}`
     : rowTimeText(e, lang);
-  return `<button type="button" class="bus ${e.sortKey <= 180 ? 'soon' : ''}" data-bus-arrival${n.threeCol ? ' data-compact' : ''}${cardAttrs(a, lang, timeText)}><span class="who">${n.html}${destLine(a, lang)}${departed ? `<span class="prev">${esc(prevNote)}</span>` : ''}</span><span class="time ${e.kind === 'now' ? 'dueNow' : ''}${e.parts && !e.parts.unit ? ' clock' : ''}">${timeHtml(e, lang)}</span></button>`;
+  return `<button type="button" class="bus ${e.sortKey <= 180 ? 'soon' : ''}" data-bus-arrival${n.threeCol && !visit ? ' data-compact' : ''}${cardAttrs(a, lang, timeText, visit)}><span class="who">${n.html}${destLine(a, lang, visit)}${departed ? `<span class="prev">${esc(prevNote)}</span>` : ''}</span><span class="time ${e.kind === 'now' ? 'dueNow' : ''}${e.parts && !e.parts.unit ? ' clock' : ''}">${timeHtml(e, lang)}</span></button>`;
 };
 
 /** The next-bus line of a departed card: always the truthful label of the row, never a fabricated time. */
@@ -98,13 +108,13 @@ const departedCard = (row: PresentRow, lang: Lang) => {
     `剛離站（依到站預估推斷），${next}`,
     `Just left (inferred from arrival estimates), ${next.charAt(0).toLowerCase()}${next.slice(1)}`,
   );
-  return `<button type="button" class="bus departed" data-departed${cardAttrs(a, lang, timeText)}><span class="who">${n.html}${destLine(a, lang)}</span><span class="time"><b>${esc(left)}</b><span class="next">${esc(next)}</span></span></button>`;
+  return `<button type="button" class="bus departed" data-departed${cardAttrs(a, lang, timeText, row.visit)}><span class="who">${n.html}${destLine(a, lang, row.visit)}</span><span class="time"><b>${esc(left)}</b><span class="next">${esc(next)}</span></span></button>`;
 };
 
 /** A route without a usable ETA, shown with its own source status as the "time". */
-const statusCard = ({ arrival: a, label: e }: PresentRow, lang: Lang) => {
+const statusCard = ({ arrival: a, label: e, visit }: PresentRow, lang: Lang) => {
   const n = nameHtml(a, lang); // status text is wide, so status cards never request the three-column grid
-  return `<button type="button" class="bus status"${cardAttrs(a, lang, e.text)}><span class="who">${n.html}${destLine(a, lang)}</span><span class="time">${esc(e.text)}</span></button>`;
+  return `<button type="button" class="bus status"${cardAttrs(a, lang, e.text, visit)}><span class="who">${n.html}${destLine(a, lang, visit)}</span><span class="time">${esc(e.text)}</span></button>`;
 };
 
 const groupHtml = (g: Presentation['statusGroups'], lang: Lang) =>

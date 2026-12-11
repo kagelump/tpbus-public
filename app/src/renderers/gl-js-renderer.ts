@@ -56,10 +56,14 @@ export interface GlSceneDrawing {
   setFleet(fleet: readonly FleetTrack[]): void;
 }
 
+/** An animated command that carries on the camera's movement (CameraCommand `continues`). */
+const isContinuing = (c: CameraCommand) => c.transition.kind === 'animate' && c.transition.continues === true;
+
 /** Minimal MapLibre GL JS surface driven by GlJsRenderer (injectable for deterministic tests). */
 export interface GlMapDriver extends GlSceneDrawing {
   getCamera(): CameraAxes;
-  setCamera(axes: CameraAxes, insets: Insets, durationMs: number, onEnd?: () => void): void;
+  /** `continues`: carry on a continuing move still running instead of stopping it, at a constant speed (CameraCommand `continues`). */
+  setCamera(axes: CameraAxes, insets: Insets, durationMs: number, onEnd?: () => void, continues?: boolean): void;
   stopCamera(): void;
   setInteraction(policy: { pan: boolean; zoom: boolean; rotate: boolean; pitch: boolean; doubleTapZoom: boolean }): void;
   setVisible(visible: boolean): void;
@@ -251,6 +255,7 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
       routeShapes: false,
       ownSignalHeads: true, // the GL backend's signal layer draws them from the signal bundles (backends/gl-js/gl-scene.ts)
       vehicleDetail: true, // its bus layer draws each bus's livery and report trail (backends/gl-js/bus-layer.ts)
+      continuousCamera: true, // MapLibre's `easeId` (gl-map-driver.ts `setCamera`)
     };
   }
 
@@ -322,19 +327,28 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
       this.endCamera(command, 'rejected');
       return;
     }
+    const instant = command.transition.kind === 'instant' || this.scene.profile.motion === 'reduced';
+    const continues = !instant && isContinuing(command);
     if (this.pending) {
-      this.driver.stopCamera();
+      // A continuing command carries on the continuing one in flight: the camera keeps moving, only its target changes. (One whose end
+      // MapLibre has fired but the driver has not yet reported ends `superseded` here, and the new one starts afresh: harmless.)
+      if (!continues || !isContinuing(this.pending)) this.driver.stopCamera();
       this.finishCamera('superseded');
     }
     this.pending = command;
     const targetAxes = this.resolveTarget(command);
     const insets = command.framingInsets ?? this.scene.viewport.framingInsets;
-    const instant = command.transition.kind === 'instant' || this.scene.profile.motion === 'reduced';
     const ms = command.transition.kind === 'instant' || this.scene.profile.motion === 'reduced' ? 0 : command.transition.durationMs;
     const cmdId = command.id;
-    this.driver.setCamera(targetAxes, insets, ms, () => {
-      if (this.pending?.id === cmdId) this.finishCamera('completed');
-    });
+    this.driver.setCamera(
+      targetAxes,
+      insets,
+      ms,
+      () => {
+        if (this.pending?.id === cmdId) this.finishCamera('completed');
+      },
+      continues,
+    );
     if (instant && this.pending?.id === cmdId) this.finishCamera('completed');
   }
 

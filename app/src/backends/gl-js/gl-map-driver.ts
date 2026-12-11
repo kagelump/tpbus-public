@@ -1,18 +1,15 @@
-// GlMapDriver over MapLibre GL JS (step 3.6a): the map's own mechanics that GlJsRenderer (renderers/gl-js-renderer.ts) drives, and that
-// MapAdapter, until step 3.7 deletes it, calls for the same jobs, so each has one copy:
+// GlMapDriver over MapLibre GL JS (step 3.6a): the map's own mechanics that GlJsRenderer (renderers/gl-js-renderer.ts) drives:
 //  - map creation (`createGlMap`: the map's options, its field of view, the error log) and whether the base map shows (`baseSettled`);
-//  - the camera: every move tagged as the app's own (moved from the GL camera port, step 3.5b), chained eases (`easeId`), stop,
+//  - the camera: every move tagged as the app's own (moved from the GL camera port, step 3.5b), continuing moves (`easeId`), stop,
 //    `setCamera` in contract axes;
-//  - the interaction policy: MapAdapter's interactivity and the ride's gesture policy (steps 3.5d, 3.5e, moved as they were), and the
-//    contract's `InteractionPolicy`;
-//  - gestures with their provenance: only an `originalEvent` marks a gesture (`isGestureEvent`; the compass's `byUser` move carries one);
-//  - double taps: the second touch of a double tap kept from the system's own gestures, and a finger's tap waiting out a double tap
-//    (moved from MapAdapter);
-//  - taps to hit targets (`onTap`, with the hit sources the drawing registers; MapAdapter's click dispatch reads the same pickers:
-//    `sideAt`, `routeStopsAt`), and project/unproject.
-// Drawing (the scene's sources and layers) is step 3.6b's; this file only writes a source's data and the map's visibility.
-// The framing band (MapLibre's padding): on the gl host (step 3.6c) the renderer host owns it, sent with each `setCamera` as its viewport's
-// insets; MapAdapter keeps writing its own map's padding until step 3.7 deletes it.
+//  - the interaction policy: the map's interactivity, the ride's gesture policy (steps 3.5d, 3.5e) and the contract's `InteractionPolicy`;
+//  - gestures with their provenance: only an `originalEvent` marks a gesture (`isGestureEvent`; the compass's `byUser` move carries one),
+//    each starting from the camera before its first frame;
+//  - double taps: the second touch of a double tap kept from the system's own gestures, and a finger's tap waiting out a double tap;
+//  - taps to hit targets (`onTap`, with the hit sources the drawing registers; the route-stop picker `routeStopsAt`), and
+//    project/unproject.
+// Drawing (the scene's sources and layers) is GlScene's; this file only writes a source's data and the map's visibility.
+// The framing band (MapLibre's padding): the renderer host owns it, sent with each `setCamera` as its viewport's insets.
 import { angleDelta } from '../../core/heading';
 import { secondTapGuard, singleTap } from '../../core/single-tap';
 import { FOV_DEG } from '../../core/fit';
@@ -97,6 +94,9 @@ export function baseSettled(map: MapLibreMap, writable: Writable): boolean {
 
 // ---- The camera: the app's own moves ----
 
+/** The `easeId` of GlJsRenderer's continuing camera commands (CameraCommand `continues`). */
+const CONTINUING = 'tpbus-continuing';
+
 /** The tag on a move's event data (and so on each of its events). */
 export const CAMERA_MOVE_TAG = 'tpbusCameraMove';
 
@@ -176,23 +176,6 @@ const tapBox = (pt: { x: number; y: number }): [[number, number], [number, numbe
 ];
 
 /**
- * The open place's side under a tap: the nearest side whose pin or arrow (`st-pin`, `st-arrow`) the 44 px box hits, measured to the
- * side's own location (`locations`), since a hidden (opacity 0) feature is still returned. The caller gates on whether they show.
- */
-export function sideAt(map: MapLibreMap, point: { x: number; y: number }, locations: ReadonlyMap<string, [number, number]>) {
-  let best: { lid: string; distance: number } | undefined;
-  for (const h of map.queryRenderedFeatures(tapBox(point), { layers: ['st-pin', 'st-arrow'] })) {
-    const lid = h.properties?.lid as string | undefined,
-      ll = lid ? locations.get(lid) : undefined;
-    if (!lid || !ll) continue;
-    const q = map.project(ll),
-      distance = Math.hypot(q.x - point.x, q.y - point.y);
-    if (!best || distance < best.distance) best = { lid, distance };
-  }
-  return best;
-}
-
-/**
  * The route's stop markers under a tap (`rt-hit`, a 44 px target at every zoom): the nearest one that is hit-testable at the tap's zoom
  * (core/route-map `routeStopHitTestable`) and not hidden (`isHidden`: the hidden focus stops), with its distance; and whether a hidden
  * one is there (`absorbed`: it keeps its hit area as an inert absorber, so the tap must not fall through to what lies behind it).
@@ -233,6 +216,8 @@ const ALL_ON: InteractionPolicy = { pan: true, zoom: true, rotate: true, pitch: 
 const ALL_OFF: InteractionPolicy = { pan: false, zoom: false, rotate: false, pitch: false, doubleTapZoom: false };
 export class MapLibreDriver implements GlMapDriver {
   private seq = 0;
+  /** Each chain's link still waiting for its end: a link carried on by the next one ends `superseded` (one listener per chain). */
+  private chainLinks = new Map<string, (outcome: CameraOutcome) => void>();
   private gestures: GestureState = { policy: ALL_ON, touchPitch: true, ride: false };
   /** The zoom handlers' `around` as last enabled, and the pinch's twist as last set (MapLibre does not report either). */
   private zoomAround: 'center' | undefined = undefined;
@@ -285,7 +270,8 @@ export class MapLibreDriver implements GlMapDriver {
    * gesture, but for a move marked as the person's own (`byUser`). Resolves with the move's own end, and nothing else: its `moveend`
    * (MapLibre fires it at the end, and when a gesture, `stop` or another move interrupts it) is `completed` when the camera stands on the
    * target, else `interrupted`; `rejected` when the call throws. The links of a chain share one tag, since MapLibre fires one `moveend`
-   * for the whole chain: each resolves with it. Supersession is the caller's.
+   * for the whole chain: a link resolves `superseded` when the next one carries it on (so a long chain, a compass turn, keeps one
+   * listener), the last with the chain's end. Other supersession is the caller's.
    */
   private run(target: Partial<Camera>, o: MoveOptions): Promise<CameraOutcome> {
     const map = this.map as unknown as CameraMap;
@@ -297,8 +283,13 @@ export class MapLibreDriver implements GlMapDriver {
     return new Promise<CameraOutcome>(resolve => {
       const end = (outcome: CameraOutcome) => {
         map.off('moveend', onEnd);
+        if (o.chain && this.chainLinks.get(o.chain) === end) this.chainLinks.delete(o.chain);
         resolve(outcome);
       };
+      if (o.chain) {
+        this.chainLinks.get(o.chain)?.('superseded');
+        this.chainLinks.set(o.chain, end);
+      }
       // Listening before the call: a jump, or a 0 ms ease, fires its moveend inside it.
       const onEnd = (e: MoveEvent) => {
         if (e?.[CAMERA_MOVE_TAG] === tag) end(reached(map, target) ? 'completed' : 'interrupted');
@@ -333,8 +324,12 @@ export class MapLibreDriver implements GlMapDriver {
    * what reaches it is a move that completed, or one that ended short of its target otherwise (a target MapLibre clamped), which must not
    * leave the command pending.
    */
-  setCamera(axes: CameraAxes, insets: Insets, durationMs: number, onEnd?: () => void): void {
-    void this.run(toCamera(axes), { durationMs: durationMs > 0 ? durationMs : null, padding: insets }).then(() => onEnd?.());
+  setCamera(axes: CameraAxes, insets: Insets, durationMs: number, onEnd?: () => void, continues = false): void {
+    const move: MoveOptions = { durationMs: durationMs > 0 ? durationMs : null, padding: insets };
+    // A continuing move carries on the one running (MapLibre's `easeId`: no stop, no moveend and movestart between them), at a
+    // constant speed: an ease in and out per link would slow the camera at every join.
+    if (continues && move.durationMs !== null) Object.assign(move, { chain: CONTINUING, easing: 'linear' });
+    void this.run(toCamera(axes), move).then(() => onEnd?.());
   }
 
   /** End a camera animation (or inertia) where it is. */
@@ -437,11 +432,15 @@ export class MapLibreDriver implements GlMapDriver {
    */
   onGesture(callbacks: { onStart: (axes: CameraAxis[], cam: CameraAxes) => void; onEnd: (axes: CameraAxis[], cam: CameraAxes) => void }) {
     let active: { axes: Set<CameraAxis>; started: boolean } | null = null;
+    // Where the camera stood before the gesture: MapLibre applies a gesture's first frame before it fires the gesture's first event, so
+    // the camera read then has already moved (a pinch's first step, up to 0.05 zoom). The camera is kept as each move that is not a
+    // gesture leaves it (an ease's frames, and the frame a gesture stopped it on), so the gesture starts from where the camera was.
+    let before = this.getCamera();
     const axesOf = (a: Set<CameraAxis>): CameraAxis[] => (a.size ? [...a] : ['center', 'zoom', 'bearing', 'tilt']);
     const start = () => {
       if (!active || active.started) return;
       active.started = true;
-      callbacks.onStart(axesOf(active.axes), this.getCamera());
+      callbacks.onStart(axesOf(active.axes), before);
     };
     const offs: (() => void)[] = [];
     const on = (type: string, fn: (e: unknown) => void) => this.listen(type, fn, offs);
@@ -454,13 +453,16 @@ export class MapLibreDriver implements GlMapDriver {
       });
     on('move', e => {
       if (isGestureEvent(e)) start();
+      else if (!active) before = this.getCamera();
     });
     on('moveend', e => {
+      if (!active && !isGestureEvent(e)) before = this.getCamera();
       if (!active || (!isGestureEvent(e) && this.map.isMoving())) return;
       start();
       const axes = axesOf(active.axes);
       active = null;
-      callbacks.onEnd(axes, this.getCamera());
+      before = this.getCamera();
+      callbacks.onEnd(axes, before);
     });
     return () => offs.forEach(off => off());
   }

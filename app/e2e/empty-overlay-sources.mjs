@@ -25,8 +25,6 @@ const browser = await chromium.launch({
 });
 const errors = [];
 const SOURCES = [
-  'arrows',
-  'locs',
   'route',
   'route-approx',
   'route-casing',

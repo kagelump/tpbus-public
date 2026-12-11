@@ -372,6 +372,7 @@ export function routeChannels(input: RouteMapRenderInput): {
         isContext,
         isSelected,
         isRideDestination: isRideDest,
+        ...(sharedEnds.has(key) ? { isLoop: true } : {}),
       },
     };
   });
