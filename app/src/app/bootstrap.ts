@@ -1266,7 +1266,7 @@ export function bootstrap(env: AppEnv): void {
     const tMap = nowMs();
     // Each catalog's own weight (`CatalogState.weightOf`, over its index): the map keeps a list it was given with the same weight function.
     const c = catalog.get();
-    if (c) mapIntent.writeBase({ places: { list: c.places, weight: c.weightOf } });
+    mapIntent.writeBase({ places: c ? { list: c.places, weight: c.weightOf } : { list: NO_PLACES, weight: () => 0 } });
     tlog('  setIndex: map places', tMap);
   }
 

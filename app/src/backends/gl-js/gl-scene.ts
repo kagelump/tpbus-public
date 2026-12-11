@@ -1080,10 +1080,7 @@ export class GlScene {
     // The stop labels keep clear of it too: placed again when it comes, goes, or has moved more than its radius since (not for GPS jitter).
     const was = this.youLabelled,
       now = this.youObstacle();
-    if (!was !== !now || (was && now && Math.hypot(now.x0 - was.x0, now.y0 - was.y0) > YOU_DOT_PX / 2)) {
-      this.youLabelled = now;
-      this.stops.schedule();
-    }
+    if (!was !== !now || (was && now && Math.hypot(now.x0 - was.x0, now.y0 - was.y0) > YOU_DOT_PX / 2)) this.stops.schedule();
     this.youAccuracy = lonLat ? (opts.accuracyM ?? null) : null;
     this.paintYouAccuracy();
     if (!lonLat) {
@@ -1105,7 +1102,7 @@ export class GlScene {
     this.youMarker.getElement().classList.toggle('stale', !!opts.stale);
     this.paintYouCone();
   }
-  /** The "you" dot's obstacle when the stop labels were last asked to avoid it (`setYou`). */
+  /** The "you" dot's obstacle as the stop labels last read it (their placement, at its camera). */
   private youLabelled: Rect | null = null;
   /** Where the "you" dot is on screen, with the labels' margin round it; null with no dot. */
   private youObstacle(): Rect | null {
@@ -1184,7 +1181,7 @@ export class GlScene {
     const chrome = rects.map(r => padRect(r, LABEL_CHROME_PAD));
     this.stops.getObstacles = () => {
       const route = this.routeOverlayObstacles(),
-        you = this.youObstacle();
+        you = (this.youLabelled = this.youObstacle());
       return {
         rects: [...chrome, ...(you ? [you] : []), ...this.signals.obstacleRects(), ...route.rects],
         segs: route.segs,
