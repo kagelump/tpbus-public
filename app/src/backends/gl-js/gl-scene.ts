@@ -43,8 +43,7 @@ import { SourceWriter } from './source-writer';
 import { routeStopsAt } from './gl-map-driver';
 import type { SceneChannels } from '../../presentation/scene-channels';
 import { LANE_FADE_M } from '../../presentation/context-channels';
-import { hiddenFocusKeys, routeDraw, routeNamedLids, routePills } from './route-draw';
-import { routeStopKey } from '../../presentation/tap-policy';
+import { routeDraw, routeNamedLids, routePills } from './route-draw';
 import {
   bayFeatures,
   crossingFeatures,
@@ -697,8 +696,7 @@ export class GlScene {
       });
     if (ch.route !== was?.route) this.drawRoute(ch);
     // The route's pills come from the callouts too: they change with the route and with the focus (hidden: the ride destination's only).
-    if (ch.route && (ch.route !== was?.route || ch.callouts !== was?.callouts || ch.hiddenFocus !== was?.hiddenFocus))
-      this.drawRoutePills(ch);
+    if (ch.route && (ch.route !== was?.route || ch.callouts !== was?.callouts)) this.drawRoutePills(ch);
   }
   /** The ride-ahead channel: the road ahead of the followed bus, or the whole route muted. */
   private drawRideAhead(ahead: SceneChannels['rideAhead']) {
@@ -856,13 +854,13 @@ export class GlScene {
   }
   /**
    * The route's pills, from the callouts channel (backends/gl-js/route-draw.ts `routePills`): the selected stop's and the ride destination's, as on
-   * the native map. The stop layer leaves their names, and the hidden focus stops', to the route.
+   * the native map. The stop layer leaves their names to them.
    */
   private drawRoutePills(ch: SceneChannels) {
     if (!ch.route || this.drawn?.route !== ch.route) return; // no route, or its drawing failed (`dropRoute`)
     try {
       const pills = routePills(ch.route, ch.callouts, ch.routeStops);
-      this.stops.setContext({ pillLids: routeNamedLids(pills, ch.hiddenFocus) });
+      this.stops.setContext({ pillLids: routeNamedLids(pills) });
       for (const marker of this.routePillMarkers) marker.remove();
       this.routePillMarkers = [];
       const focus: FocusPill[] = [];
@@ -1198,18 +1196,14 @@ export class GlScene {
 
   /**
    * The scene's targets at a screen point (the gl feeder's hit source, contract §7): the route's and the boarding sides' pills
-   * (callouts, by their ids), the route's stops (the hidden focus stops left out: the host absorbs a tap on them), the stop dots and
+   * (callouts, by their ids), the route's stops as the wire draws them (the host absorbs a tap where it hides a focus stop), the stop dots and
    * names, and a signal light. The presenter ranks them; the stop dots are all given, so it can offer a chooser.
    */
   hitsAt(point: { x: number; y: number }): HitTarget[] {
     const hits: HitTarget[] = [];
     const pill = this.routeFocus.pillAt(point);
     if (pill) hits.push({ kind: 'callout', id: pill.calloutId, screenDistancePt: 0 });
-    const hidden = hiddenFocusKeys(this.drawn?.hiddenFocus ?? []),
-      isHidden = (p: GeoJSON.GeoJsonProperties) =>
-        !!p && hidden.has(routeStopKey(Number(p.dir) === 1 ? 1 : 0, Number(p.occ), String(p.loc)));
-    const pt = point as maplibregl.Point;
-    const near = routeStopsAt(this.map, pt, isHidden).nearest;
+    const near = routeStopsAt(this.map, point).nearest;
     if (near?.properties?.loc) {
       const p = near.properties,
         direction = Number(p.dir) === 1 ? 1 : 0,
@@ -1231,7 +1225,7 @@ export class GlScene {
     const label = this.stops.labelAt(point.x, point.y);
     if (label && !hits.some(h => h.kind === 'stop' && h.locationId === label.lid))
       hits.push({ kind: 'stop', placeId: label.pid, locationId: label.lid, screenDistancePt: 0 });
-    const light = this.signals.pick(pt);
+    const light = this.signals.pick(point as maplibregl.Point);
     if (light) {
       // Kept by id until a tap acts on it (the presenter waits out a double tap, and another hit test may run meanwhile): the latest few.
       const id = `${light.lon},${light.lat}`;

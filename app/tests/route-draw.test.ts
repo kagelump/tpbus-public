@@ -2,10 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { hashIds } from '../src/core/geometry/roadshapes';
 import { routeMapFeatures, type RouteMapInput } from '../src/core/route-map';
 import type { StopLocation } from '../src/core/types';
-import { callouts, hiddenFocusStops, routeChannels, visibleRouteStops } from '../src/presentation/context-channels';
+import { callouts, hiddenFocusStops, resolveRouteStopTap, routeChannels, visibleRouteStops } from '../src/presentation/context-channels';
 import { routeStopKey } from '../src/presentation/tap-policy';
 import {
-  hiddenFocusKeys,
   routeDots,
   routeDraw,
   routeLineFeatures,
@@ -96,14 +95,21 @@ describe('routeDraw', () => {
         ch = routeChannels({ ...input, direction: input.direction });
       const marker = (loc: string) => f.stops.features.find(s => s.properties?.loc === loc)!;
       const pills = routePills(ch, routeCallouts(ch));
-      // One pill per marker that is selected or the ride's destination (the context stop has none), opening the selected visit (the
-      // ride destination's when not selected), which on a circular route's shared end is not the marker's own occurrence.
+      // One pill per marker that is selected or the ride's destination (the context stop has none), at its marker. A tap on it opens the
+      // selected visit (the ride destination's when not selected), which on a circular route's shared end is not the marker's own
+      // occurrence: the host resolves it (`resolveRouteStopTap`), as for every renderer.
       const selectedVisit = f.labels.find(l => l.role === 'selected')?.occurrence;
-      const want = f.stops.features
-        .map(s => s.properties!)
-        .filter(p => (p.sel === 1 || p.rideDestination === 1) && !!p.name)
-        .map(p => [p.sel === 1 ? selectedVisit : input.rideDestinationOccurrence, p.loc, p.name, p.sel === 1 ? 'selected' : 'destination']);
-      expect(pills.map(p => [p.occurrence, p.locationId, p.name, p.role])).toEqual(want);
+      const drawn = f.stops.features.map(s => s.properties!).filter(p => (p.sel === 1 || p.rideDestination === 1) && !!p.name);
+      expect(pills.map(p => [p.occurrence, p.locationId, p.name, p.role])).toEqual(
+        drawn.map(p => [p.occ, p.loc, p.name, p.sel === 1 ? 'selected' : 'destination']),
+      );
+      expect(
+        pills.map(p =>
+          resolveRouteStopTap(ch, ch.stops, { direction: input.direction, occurrence: p.occurrence, locationId: p.locationId }, true),
+        ),
+      ).toEqual(
+        drawn.map(p => ({ kind: 'stop', occurrence: p.sel === 1 ? selectedVisit : input.rideDestinationOccurrence, locationId: p.loc })),
+      );
       for (const p of pills) {
         expect(p.lngLat).toEqual(marker(p.locationId).geometry.coordinates);
         expect(p.sharedEnd).toBe(marker(p.locationId).properties?.loop === 1);
@@ -133,18 +139,23 @@ describe('routeDraw', () => {
     expect(d.approximate).toBe(f.hasApproximateGeometry);
   });
 
-  it('pills a stop visited twice at its marker, opening the selected visit (a tap on the marker opens its own)', () => {
+  it('pills a stop visited twice at its marker; the host opens the selected visit from the pill, the marker its own (#637 item 6)', () => {
     const input = route(['a', 'b', 'c', 'a'], { selectedOccurrence: 3 });
     const ch = routeChannels(input),
       start = ch.stops.find(s => s.locationId === 'a')!;
     expect(start.routeOccurrence).toMatchObject({ occurrence: 0, isSelected: true });
-    // the callout targets the marker (the iOS renderer's labels key on it); the pill opens the selected visit
+    // the callout targets the marker (the renderers' labels key on it), and the GL pill stands there; the pill opens the selected visit,
+    // which the host resolves for every renderer (the wire carries no visit)
     expect(routeCallouts(ch).map(c => c.target)).toMatchObject([{ kind: 'routeStop', occurrence: 0, locationId: 'a' }]);
-    expect(routePills(ch, routeCallouts(ch)).map(p => [p.role, p.occurrence])).toEqual([['selected', 3]]);
+    expect(routePills(ch, routeCallouts(ch)).map(p => [p.role, p.occurrence])).toEqual([['selected', 0]]);
     expect(ch.pillVisits).toEqual(new Map([['0:0:a', { selected: 3 }]]));
+    const marker = { direction: 0 as const, occurrence: 0, locationId: 'a' };
+    expect(resolveRouteStopTap(ch, ch.stops, marker, true)).toEqual({ kind: 'stop', occurrence: 3, locationId: 'a' });
+    expect(resolveRouteStopTap(ch, ch.stops, marker, false)).toEqual({ kind: 'stop', occurrence: 0, locationId: 'a' });
     // the ride destination's pill likewise opens the destination visit
     const ride = routeChannels(route(['a', 'b', 'c', 'a'], { rideDestinationOccurrence: 3 }));
-    expect(routePills(ride, routeCallouts(ride)).map(p => [p.role, p.occurrence])).toEqual([['destination', 3]]);
+    expect(routePills(ride, routeCallouts(ride)).map(p => [p.role, p.occurrence])).toEqual([['destination', 0]]);
+    expect(resolveRouteStopTap(ride, ride.stops, marker, true)).toEqual({ kind: 'stop', occurrence: 3, locationId: 'a' });
     // selected at the first visit, the ride's destination at the second: with the focus hidden the pill is the destination's, and opens it
     const both = routeChannels(route(['a', 'b', 'c', 'a'], { selectedOccurrence: 0, rideDestinationOccurrence: 3 }));
     const shown = visibleRouteStops(both.stops, false);
@@ -153,7 +164,8 @@ describe('routeDraw', () => {
       callouts({ routeMode: true, placeId: undefined, selectedLocs: [], selectedLocId: null, locLabels: [], routeStops: shown }),
       shown,
     );
-    expect(hiddenPills.map(p => [p.role, p.occurrence])).toEqual([['destination', 3]]);
+    expect(hiddenPills.map(p => [p.role, p.occurrence])).toEqual([['destination', 0]]);
+    expect(resolveRouteStopTap(both, shown, { direction: 0, occurrence: 0, locationId: 'a' }, true).occurrence).toBe(3);
   });
 
   it("pills the ride destination, and no context stop, as the native map's callouts do", () => {
@@ -163,7 +175,7 @@ describe('routeDraw', () => {
     expect(routePills(ch, cs).map(p => [p.role, p.locationId, p.occurrence])).toEqual([['destination', 'c', 2]]);
   });
 
-  it('with the focus hidden: pills only the ride destination, names the hidden stops from the route, and absorbs taps on them alone', () => {
+  it('with the focus hidden: pills only the ride destination, which the stop layer leaves to its pill', () => {
     const ch = routeChannels(route(['a', 'b', 'c', 'd'], { contextOccurrence: 0, selectedOccurrence: 1, rideDestinationOccurrence: 3 }));
     const hidden = hiddenFocusStops(ch.stops, false),
       shownStops = visibleRouteStops(ch.stops, false);
@@ -173,8 +185,8 @@ describe('routeDraw', () => {
       shownStops,
     );
     expect(pills.map(p => [p.role, p.locationId])).toEqual([['destination', 'd']]);
-    expect([...routeNamedLids(pills, hidden)].sort()).toEqual(['a', 'b', 'd']);
-    expect([...hiddenFocusKeys(hidden)].sort()).toEqual(['0:0:a', '0:1:b']);
+    expect([...routeNamedLids(pills)]).toEqual(['d']);
+    expect(hidden.map(s => s.locationId)).toEqual(['a', 'b']); // the host absorbs a tap on these (renderer-map-host.ts)
     // The ride destination that is also the selected stop stays: pilled and tappable while the focus is hidden.
     const both = routeChannels(route(['a', 'b', 'c'], { selectedOccurrence: 2, rideDestinationOccurrence: 2 }));
     expect(hiddenFocusStops(both.stops, false)).toEqual([]);
