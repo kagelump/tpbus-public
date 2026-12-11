@@ -219,6 +219,8 @@ export class PlanController {
     if (apart < SAME_PLACE_M || sameKey) return this.s.set({ ...resolved, status: 'blocked', problem: 'same' });
     const close = apart < VERY_CLOSE_M ? { minutes: Math.max(1, Math.round(walkSeconds(apart) / 60)), metres: roundClose(apart) } : null;
 
+    // The stop catalog is still loading: stay on "planning" rather than throw.
+    if (!d.index()) return this.s.set({ ...resolved, status: 'loading', close });
     const net = this.network();
     const now = d.now();
     const req = { from: { lat: from.lat, lon: from.lon }, to: { lat: to.lat, lon: to.lon }, departAt: departAt ?? now };

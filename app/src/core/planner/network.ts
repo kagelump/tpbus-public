@@ -200,3 +200,31 @@ export function buildTransitNetwork(index: StaticIndex): TransitNetwork {
   net.transferS = Float32Array.from(secs);
   return net;
 }
+
+/**
+ * The network with its walking transfers replaced by the walking graph's (core/walking buildTransfers, computed once in the data
+ * worker after the walking pack loads, over this network's stops in order). Times only: a transfer leg's distance stays straight-line.
+ * Ends no pattern serves are dropped, as the straight-line build drops them.
+ */
+export function withWalkTransfers(
+  net: TransitNetwork,
+  t: { at: ArrayLike<number>; to: ArrayLike<number>; s: ArrayLike<number> },
+): TransitNetwork {
+  const n = net.ids.length;
+  const served = (s: number) => net.patternsAt[s + 1]! > net.patternsAt[s]!;
+  const transfersAt = new Int32Array(n + 1);
+  const to: number[] = [],
+    secs: number[] = [];
+  for (let s = 0; s < n; s++) {
+    transfersAt[s] = to.length;
+    if (!served(s)) continue;
+    for (let e = t.at[s]!; e < t.at[s + 1]!; e++) {
+      const j = t.to[e]!;
+      if (j === s || !served(j)) continue;
+      to.push(j);
+      secs.push(t.s[e]!);
+    }
+  }
+  transfersAt[n] = to.length;
+  return { ...net, transfersAt, transferTo: Int32Array.from(to), transferS: Float32Array.from(secs) };
+}
