@@ -5,8 +5,9 @@
 // - `bundled Taipei`: tests/fixtures/scale/bundled-city.ts, the real bundled catalog and route shapes, read as shipped (never rebuilt).
 // The audit behind the numbers (each channel's cardinality, cadence and invalidation) is app/docs/renderer-channel-audit.md.
 //
-// A row's ceiling is a margin above the larger of the two cities' measures (the table's comments), so a rebuild of the bundles stays
-// green while a regression (a citywide part on a selection, a part resent unchanged, a second commit) trips it. Never raise a ceiling to
+// A row's ceiling is a margin above the larger of the two cities' measures (the table's comments), so a regression (a citywide part
+// on a selection, a part resent unchanged, a second commit) trips it. A bundle rebuild moves the bundled city's numbers: most rows have
+// wide margins, but the route and ride rows grow with the longest route, and a rebuild that lengthens it is meant to trip them. Never raise a ceiling to
 // get green without saying why in the audit doc. A new interaction in the drive needs a row here (the first test checks it).
 //
 // What the bridge measures are: UTF-8 bytes of every message posted, scene transactions that replaced the context (`ctx`), messages, and
@@ -144,6 +145,18 @@ describe.each(CITIES)('renderer bridge budget: %s', (_name, cityOf) => {
   it('on gl, walks the place list only at launch, as the native catalog does', () => {
     const walks = Object.values(gl.m).filter(x => x.label !== 'launch' && (x.counters.placesScanned ?? 0) > 0);
     expect(walks.map(x => [x.label, x.counters.placesScanned])).toEqual([]);
+  });
+});
+
+describe('bundled Taipei fixture', () => {
+  it('is the shipped catalog: real sides, places and route directions, nearly all on their bundled road shapes', () => {
+    const city = bundledCity();
+    expect(city.sides).toBeGreaterThan(5000);
+    expect(city.places.length).toBeGreaterThan(2500);
+    expect(city.routes.length).toBeGreaterThan(800);
+    // A rebuild that stops matching the shapes would silently draw chords: the route rows would no longer measure real shapes.
+    expect(city.roadShaped / city.routes.length).toBeGreaterThan(0.95);
+    expect(city.places.every(p => p.locations.every(l => /^tpe:L\d+$/.test(l.id)))).toBe(true);
   });
 });
 
