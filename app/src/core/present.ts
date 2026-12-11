@@ -7,7 +7,7 @@
 //   末班已過 / 今日未營運 / 無資料, or 資料過舊 / 時間未知 when the feed clock is stale/unreadable).
 // - Empty states say only what the evidence supports: no rows → "no data for this location"; never a
 //   claim like "no buses within 30 minutes".
-import type { Arrival, ArrivalsResult, City, Id } from './types';
+import type { Arrival, ArrivalsResult, City, Id, StaticIndex } from './types';
 import { etaLabel, freshness, type EtaLabel } from './status';
 import { type Lang, tr, DEFAULT_LANG } from './i18n';
 import { activeDeparture, type DepartedEntry, type DepartureLog } from './departures';
@@ -16,12 +16,15 @@ import { feedClocksOf } from './eta-clock';
 import { isCityRow } from './intercity';
 import type { DeviceClockEstimate } from './device-clock';
 import { deviceClockAheadText } from './source';
+import { repeatVisitHints, visitKey, visitHintText } from './repeat-visits';
 
 export interface PresentRow {
   arrival: Arrival;
   label: EtaLabel;
   /** An active inferred departure of the previous bus on this row. */
   departed?: DepartedEntry;
+  /** The route passes this location more than once in this direction: which visit this row is (core/repeat-visits), as the card shows it. */
+  visit?: string;
 }
 export interface PresentNotice {
   kind: 'sim' | 'err' | 'stale' | 'unknown' | 'unchanged' | '';
@@ -93,12 +96,20 @@ export function presentLocation(input: {
   /** The device clock's offset from trusted time (core/device-clock), when measured: data that only reads stale because the device
    *  clock is ahead is then explained as a clock problem, not as old data (#263). Omitted: the device clock alone. */
   deviceClock?: DeviceClockEstimate | null;
+  /** The static index, to tell apart two visits of one route direction at the location (core/repeat-visits). Omitted: no visit hints. */
+  index?: Pick<StaticIndex, 'sequences' | 'locations'>;
 }): Presentation {
   const lang = input.lang ?? DEFAULT_LANG;
   const r = input.result;
-  const rows = (r?.arrivals ?? [])
-    .filter(a => a.locationId === input.locationId)
-    .map(a => ({ arrival: a, label: etaLabel(a, r?.sourceUpdatedAt ?? null, input.now, lang, input.deviceClock) }))
+  const here = (r?.arrivals ?? []).filter(a => a.locationId === input.locationId);
+  const hints = input.index ? repeatVisitHints(input.index, here) : null;
+  const rows = here
+    .map((a): PresentRow => {
+      const row: PresentRow = { arrival: a, label: etaLabel(a, r?.sourceUpdatedAt ?? null, input.now, lang, input.deviceClock) };
+      const h = hints?.get(visitKey(a));
+      if (h) row.visit = visitHintText(h, lang);
+      return row;
+    })
     .sort(sortRows);
   // An active departure is never shown on a row whose own label is stale/unknown: no note decorates data we refuse to show.
   const recent: PresentRow[] = [];
