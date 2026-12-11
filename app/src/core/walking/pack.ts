@@ -3,7 +3,7 @@
 // over the bytes: nothing is decoded or copied.
 //
 // - Nodes are junctions and way ends, in Hilbert order (neighbours sit together), as integer micro-degrees.
-// - Edges are undirected (unless flagged one-way, then u → v only) with a length in decimetres and a kind (road, footway, steps,
+// - Edges join two different nodes (closed loops are split by the builder) and are undirected (unless flagged one-way, then u → v only) with a length in decimetres and a kind (road, footway, steps,
 //   crossing...). Chains of plain points between junctions are an edge's shape, stored as int16 deltas from the edge's u end.
 // Pure: no DOM, no network.
 
@@ -154,7 +154,10 @@ export function encodeWalkPack(input: WalkPackInput): ArrayBuffer {
     const pts = [input.nodes[e.u]!, ...(e.shape ?? []), input.nodes[e.v]!];
     let m = 0;
     for (let i = 1; i < pts.length; i++) m += metres(pts[i - 1]![0], pts[i - 1]![1], pts[i]![0], pts[i]![1]);
-    return Math.max(1, Math.min(65535, Math.round((e.m ?? m) * 10)));
+    const dm = Math.round((e.m ?? m) * 10);
+    if (dm > 65535) throw new Error('walkpack edge longer than 6.5 km: split it');
+    if (e.u === e.v) throw new Error('walkpack edges join two different nodes');
+    return Math.max(1, dm);
   });
   put((o, n) => new Uint16Array(buf, o, n), lenDm, 2);
   put(
@@ -168,7 +171,10 @@ export function encodeWalkPack(input: WalkPackInput): ArrayBuffer {
     let prev = [q(input.nodes[e.u]![0]), q(input.nodes[e.u]![1])];
     for (const p of e.shape ?? []) {
       const cur = [q(p[0]), q(p[1])];
-      shape.push(cur[0]! - prev[0]!, cur[1]! - prev[1]!);
+      const dLat = cur[0]! - prev[0]!,
+        dLon = cur[1]! - prev[1]!;
+      if (Math.abs(dLat) > 32767 || Math.abs(dLon) > 32767) throw new Error('walkpack shape step too long for int16');
+      shape.push(dLat, dLon);
       prev = cur;
     }
     shapeAt.push(shape.length / 2);

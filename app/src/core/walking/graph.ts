@@ -31,7 +31,7 @@ const KIND_COST: Record<number, [factor: number, extraS: number, spreadS: number
 };
 /** The wait to cross a major road at a junction, for a walk between its two sides (signals are the norm on such roads). */
 export const SIDE_SWITCH_S = 30;
-const isCrossing = (k: number) => k >= WalkKind.Crossing && k <= WalkKind.CrossingUnmarked;
+export const isCrossing = (k: number) => k >= WalkKind.Crossing && k <= WalkKind.CrossingUnmarked;
 
 /** Where a point meets the graph: on `edge`, `along` metres from its u end, `offM` from the point itself. */
 export interface Snap {
@@ -69,10 +69,9 @@ export class WalkGraph {
   private readonly metresAt: Float32Array;
   private readonly done: Int32Array;
   private readonly heap = new Heap();
-  private seedEdge = -1;
 
-  /** 1 for nodes on an island: a connected piece with fewer than minComponentNodes nodes. */
-  readonly island: Uint8Array;
+  /** The connected piece of each node (pieces smaller than minComponentNodes are -1: islands). */
+  readonly component: Int32Array;
   /** Edges in pieces with fewer nodes than this are never snapped to: an island (a campus whose gates are not mapped) would trap a walk. */
   readonly minComponentNodes: number;
 
@@ -101,7 +100,6 @@ export class WalkGraph {
     }
 
     // Connected pieces (one-way edges count both ways here); small ones are islands.
-    this.island = new Uint8Array(N);
     {
       const comp = new Int32Array(N).fill(-1);
       const sizes: number[] = [];
@@ -126,7 +124,8 @@ export class WalkGraph {
         }
         sizes.push(size);
       }
-      for (let x = 0; x < N; x++) this.island[x] = sizes[comp[x]!]! < this.minComponentNodes ? 1 : 0;
+      for (let x = 0; x < N; x++) if (sizes[comp[x]!]! < this.minComponentNodes) comp[x] = -1;
+      this.component = comp;
     }
 
     // Grid of edges by the cells their shape passes through.
@@ -180,7 +179,7 @@ export class WalkGraph {
       this.via,
       this.metresAt,
       this.done,
-      this.island,
+      this.component,
     ]
       .map(a => a.byteLength)
       .reduce((x, y) => x + y, 0);
@@ -238,7 +237,7 @@ export class WalkGraph {
           const e = this.cellEdges[k]!;
           if (seen.has(e)) continue;
           seen.add(e);
-          if (this.island[this.pack.edgeU[e]!]) continue;
+          if (this.component[this.pack.edgeU[e]!] === -1) continue;
           const d2 = this.edgeDist2(e, lat, lon, kx, ky);
           if (d2 < bestD2) {
             bestD2 = d2;
@@ -337,6 +336,7 @@ export class WalkGraph {
     reverse: boolean,
     onSettle: (node: number, s: number) => boolean | void,
     heuristic?: (node: number) => number,
+    maxM = Infinity,
   ): number {
     if (++this.stampNo === 0x7fffffff) {
       this.stamp.fill(0);
@@ -350,9 +350,8 @@ export class WalkGraph {
     const frac = from.edgeM > 0 ? Math.min(1, from.along / from.edgeM) : 0;
     const e0 = from.edge;
     const h = heuristic ?? (() => 0);
-    this.seedEdge = e0;
     const reach = (node: number, s: number, via: number, m: number) => {
-      if (s > maxS) return;
+      if (s > maxS || m > maxM) return;
       if (this.stamp[node] === this.stampNo && (this.best[node]! <= s || this.done[node] === this.stampNo)) return;
       this.stamp[node] = this.stampNo;
       this.best[node] = s;
@@ -393,20 +392,20 @@ export class WalkGraph {
     return (KIND_COST[f & 15]?.[2] ?? 0) + (f & F_BUSY ? this.pack.edgeLen[e]! / 10 / WALK_M_PER_S / 10 : 0);
   }
 
-  /** After a search: the spread, crossings and stairs on the way to a node, its seed edge included (walks the search tree). */
-  detailsTo(node: number): { spreadS: number; crossings: number; steps: boolean } {
+  /** After a search: the spread, crossings and stairs of the whole edges on the way to a node (not its seed edge). */
+  detailsTo(node: number): { spreadS: number; crossings: number; steps: boolean; seed: number } {
     let spreadS = 0,
       crossings = 0,
       steps = false;
-    const add = (e: number) => {
+    const path = this.pathTo(node);
+    for (const a of path.edges) {
+      const e = a >> 1;
       const k = this.pack.edgeFlags[e]! & 15;
       spreadS += this.spreadOf(e);
       if (isCrossing(k)) crossings++;
       if (k === WalkKind.Steps) steps = true;
-    };
-    for (const a of this.pathTo(node).edges) add(a >> 1);
-    if (this.seedEdge >= 0) add(this.seedEdge);
-    return { spreadS, crossings, steps };
+    }
+    return { spreadS, crossings, steps, seed: path.seed };
   }
 
   /** After a search: metres walked to a node from the search's point (its snap distance included). */

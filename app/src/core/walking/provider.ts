@@ -116,6 +116,12 @@ class PlainTargets implements WalkTargets {
     const dLat = maxM / 111_195,
       dLon = maxM / (111_195 * Math.cos((p.lat * Math.PI) / 180));
     const out: number[] = [];
+    const cellsAcross = ((2 * dLat) / TARGET_CELL_DEG + 1) * ((2 * dLon) / TARGET_CELL_DEG + 1);
+    if (!(cellsAcross < this.cells.size)) {
+      // a radius as wide as the data (or infinite): scan every target instead of every cell
+      for (let i = 0; i < this.size; i++) if (metres(p.lat, p.lon, this.lat[i]!, this.lon[i]!) <= maxM) out.push(i);
+      return out;
+    }
     for (let y = Math.floor((p.lat - dLat) / TARGET_CELL_DEG); y <= Math.floor((p.lat + dLat) / TARGET_CELL_DEG); y++) {
       for (let x = Math.floor((p.lon - dLon) / TARGET_CELL_DEG); x <= Math.floor((p.lon + dLon) / TARGET_CELL_DEG); x++) {
         for (const i of this.cells.get(this.key(y, x)) ?? []) {
@@ -236,7 +242,10 @@ export function routedWalks(graph: WalkGraph): WalkProvider {
     if (oneway(e) && atU === reverse) return Infinity;
     return (atU ? frac(target) : 1 - frac(target)) * graph.cost[e]! + target.offM / WALK_M_PER_S;
   };
-  /** Two snaps on opposite sides of the same major road: the walk must cross at a junction, not mid-block. */
+  /**
+   * Two snaps on opposite sides of the same major road: the walk must cross at a junction, not mid-block. Only the same edge is
+   * known: a walk that leaves a centreline road at a junction may change sides there unseen (no wait or crossing counted).
+   */
   const opposite = (a: Snap, b: Snap) => a.edge === b.edge && kindOf(a.edge) === WalkKind.MajorRoad && a.side * b.side < 0;
   /** Seconds between two snaps on the same edge without leaving it, or Infinity. */
   const direct = (a: Snap, b: Snap, reverse: boolean): number => {
@@ -251,32 +260,56 @@ export function routedWalks(graph: WalkGraph): WalkProvider {
    * node is -1) in `s` seconds. Call before the next search.
    */
   const finish = (origin: Snap, target: Snap, node: number, s: number, from: WalkPoint, to: WalkPoint, reverse: boolean): Walk => {
-    const et = target.edge;
-    let m: number, spreadS: number, crossings: number, steps: boolean;
+    let m: number,
+      spreadS = 0,
+      crossings = 0,
+      steps = false;
+    /** Part of edge e walked (0..1): its spread scales, and a crossing or stairs count once half of it is walked. */
+    const partial = (e: number, part: number) => {
+      const k = kindOf(e);
+      spreadS += graph.spreadOf(e) * part;
+      if (part >= 0.5 && isCrossingKind(k)) crossings++;
+      if (part >= 0.5 && k === WalkKind.Steps) steps = true;
+    };
     if (node < 0) {
-      m = origin.offM + Math.abs(frac(origin) - frac(target)) * len(et) + target.offM;
-      spreadS = graph.spreadOf(et);
-      crossings = isCrossingKind(kindOf(et)) ? 1 : 0;
-      steps = kindOf(et) === WalkKind.Steps;
+      const part = Math.abs(frac(origin) - frac(target));
+      m = origin.offM + part * len(target.edge) + target.offM;
+      partial(target.edge, part);
     } else {
       const d = graph.detailsTo(node);
-      m = graph.metresTo(node) + (node === p.edgeU[et] ? frac(target) : 1 - frac(target)) * len(et) + target.offM;
-      spreadS = d.spreadS + graph.spreadOf(et);
-      crossings = d.crossings + (isCrossingKind(kindOf(et)) || opposite(origin, target) ? 1 : 0);
-      steps = d.steps || kindOf(et) === WalkKind.Steps;
+      const et = target.edge;
+      const tail = node === p.edgeU[et] ? frac(target) : 1 - frac(target);
+      m = graph.metresTo(node) + tail * len(et) + target.offM;
+      spreadS = d.spreadS;
+      crossings = d.crossings;
+      steps = d.steps;
+      partial(origin.edge, d.seed === p.edgeU[origin.edge] ? frac(origin) : 1 - frac(origin));
+      partial(et, tail);
+      if (opposite(origin, target)) crossings++;
     }
     const offS = (origin.offM + target.offM) / WALK_M_PER_S;
     const uncertaintyS = spreadS + s * PACE_SPREAD + offS * 0.5;
     const ends = reverse ? { from: to, to: from } : { from, to };
     return { s, m, source: 'routed', uncertaintyS, crossings, steps, ...ends };
   };
+  /** Two snaps on pieces of the graph that do not join (unmapped gates, a missing bridge): only the straight estimate can say. */
+  const apart = (a: Snap, b: Snap) => graph.component[p.edgeU[a.edge]!] !== graph.component[p.edgeU[b.edge]!];
+  /** Routed targets need their snaps: prepare them for targets another provider made (the straight one, before the pack loaded). */
+  const snapped = new WeakMap<WalkTargets, SnappedTargets>();
+  const own = (t: WalkTargets): SnappedTargets => {
+    if (t instanceof SnappedTargets) return t;
+    let st = snapped.get(t);
+    if (!st) snapped.set(t, (st = new SnappedTargets(t.lat, t.lon, graph)));
+    return st;
+  };
 
   const provider: WalkProvider = {
     source: 'routed',
     targets: (lat, lon) => new SnappedTargets(lat, lon, graph),
-    reachTimes(point, targets, maxS, opts) {
+    reachTimes(point, given, maxS, opts) {
       const origin = graph.snap(point.lat, point.lon);
-      if (!(targets instanceof SnappedTargets) || !origin) return straight.reachTimes(point, targets, maxS, opts);
+      if (!origin) return straight.reachTimes(point, given, maxS, opts);
+      const targets = own(given);
       const reverse = !!opts?.toPoint;
       const capM = opts?.maxM ?? Infinity;
       const near = nearTargets(targets, point, Math.min(capM, maxS * WALK_M_PER_S));
@@ -291,38 +324,44 @@ export function routedWalks(graph: WalkGraph): WalkProvider {
           bestNode.set(i, -1);
         }
       }
-      // with a metre cap, stop the search once nodes are that far on foot (times may still be lower than maxS)
-      graph.search(origin, maxS, reverse, (node, s) => {
-        if (graph.metresTo(node) > capM) return false;
-        for (let k = graph.adjAt[node]!; k < graph.adjAt[node + 1]!; k++) {
-          const e = graph.adj[k]! >> 1;
-          const list = targets.onEdge.get(e);
-          if (!list) continue;
-          for (const i of list) {
-            if (!nearMark.has(i)) continue;
-            const snap = targets.snaps[i]!;
-            const c = s + along(node, e, snap, reverse) + (opposite(origin, snap) ? SIDE_SWITCH_S : 0);
-            if (c <= maxS && c < (bestS.get(i) ?? Infinity)) {
-              bestS.set(i, c);
-              bestNode.set(i, node);
+      graph.search(
+        origin,
+        maxS,
+        reverse,
+        (node, s) => {
+          for (let k = graph.adjAt[node]!; k < graph.adjAt[node + 1]!; k++) {
+            const e = graph.adj[k]! >> 1;
+            const list = targets.onEdge.get(e);
+            if (!list) continue;
+            for (const i of list) {
+              if (!nearMark.has(i)) continue;
+              const snap = targets.snaps[i]!;
+              const c = s + along(node, e, snap, reverse) + (opposite(origin, snap) ? SIDE_SWITCH_S : 0);
+              if (c <= maxS && c < (bestS.get(i) ?? Infinity)) {
+                bestS.set(i, c);
+                bestNode.set(i, node);
+              }
             }
           }
-        }
-        return false;
-      });
+          return false;
+        },
+        undefined,
+        capM,
+      );
       const out = new ReachBuilder();
       for (const i of near) {
         const snap = targets.snaps[i];
         const t = { lat: targets.lat[i]!, lon: targets.lon[i]! };
-        if (!snap) {
+        const s = snap ? bestS.get(i) : undefined;
+        if (s === undefined) {
+          // off the graph, or on a piece of it the origin's piece does not join: the straight estimate, labelled
+          if (snap && !apart(origin, snap)) continue; // simply too far
           const w = reverse ? straightWalk(t, point) : straightWalk(point, t);
           if (w.s <= maxS && w.m <= capM) out.add(i, w.s, w.m, true, () => w);
           continue;
         }
-        const s = bestS.get(i);
-        if (s === undefined) continue;
         // details are read off the search now: the next search overwrites its state
-        const walk = finish(origin, snap, bestNode.get(i)!, s, point, t, reverse);
+        const walk = finish(origin, snap!, bestNode.get(i)!, s, point, t, reverse);
         if (walk.m <= capM) out.add(i, s, walk.m, false, () => walk);
       }
       return out.done();
@@ -358,7 +397,7 @@ export function routedWalks(graph: WalkGraph): WalkProvider {
         },
         h,
       );
-      if (bestNode === -2 || best > maxS) return null;
+      if (bestNode === -2 || best > maxS) return apart(a, b) ? straight.path(from, to, maxS) : null;
       const walk = finish(a, b, bestNode, best, from, to, false);
       return { walk, line: lineOf(graph, a, b, bestNode, from, to) };
     },
@@ -418,8 +457,5 @@ export function slice(line: [number, number][], fromM: number, toM: number): [nu
   pts.push(at(hi));
   return a <= b ? pts : pts.reverse();
 }
-
-/** Walking seconds a provider's walk would show as whole minutes, rounded up, at least 1. */
-export const walkMinutesOf = (w: Walk): number => Math.max(1, Math.ceil(w.s / 60));
 
 export { SNAP_MAX_M };

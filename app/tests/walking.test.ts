@@ -46,6 +46,18 @@ describe('walkpack', () => {
     expect(pack.edgeLen[0]! / 10).toBeCloseTo(metres(LAT, LON, LAT, LON + 0.002), 0);
     expect(pack.bbox.maxLat).toBeCloseTo(LAT + 0.01, 6);
   });
+  it('refuses to encode what the format cannot hold', () => {
+    expect(() => encodeWalkPack({ nodes: [[LAT, LON]], edges: [{ u: 0, v: 0 }] })).toThrow('two different nodes');
+    expect(() =>
+      encodeWalkPack({
+        nodes: [
+          [LAT, LON],
+          [LAT, LON + 0.1],
+        ],
+        edges: [{ u: 0, v: 1, shape: [[LAT + 0.05, LON]] }],
+      }),
+    ).toThrow();
+  });
   it('rejects other files', () => {
     expect(() => readWalkPack(new ArrayBuffer(64))).toThrow('not a walkpack');
     expect(() => readWalkPack(encodeWalkPack(ladder()).slice(0, 100))).toThrow('truncated');
@@ -175,6 +187,39 @@ describe('routedWalks', () => {
     const w = walks.walk(far, { lat: LAT + 0.051, lon: LON })!;
     expect(w.source).toBe('straight');
     expect(w.s).toBeCloseTo(straightWalk(far, { lat: LAT + 0.051, lon: LON }).s, 6);
+  });
+
+  it('counts a crossing only when the walk uses it, not for touching its end', () => {
+    const nearZebraStart = { lat: LAT + 0.00001, lon: LON + 0.00402 }; // by the south end of the zebra
+    const w = walks.walk(south, nearZebraStart)!;
+    expect(w.crossings).toBe(0);
+    expect(walks.walk(south, north)!.crossings).toBe(1);
+  });
+
+  it('falls back to the straight estimate between pieces of the graph that do not join', () => {
+    const input = ladder();
+    // a second, separate piece of three nodes 300 m north: no mapped way joins it to the ladder
+    const base = input.nodes.length;
+    input.nodes.push([LAT + 0.003, LON], [LAT + 0.003, LON + 0.001], [LAT + 0.003, LON + 0.002]);
+    input.edges.push({ u: base, v: base + 1, flags: WalkKind.Footway }, { u: base + 1, v: base + 2, flags: WalkKind.Footway });
+    const w = routedWalks(graphOf(input));
+    const there = { lat: LAT + 0.00302, lon: LON + 0.001 };
+    expect(w.walk(south, there)?.source).toBe('straight');
+    const t = w.targets([there.lat, north.lat], [there.lon, north.lon]);
+    const got = new Map(w.reach(south, t, 900).map(r => [r.target, r.walk.source]));
+    expect(got.get(0)).toBe('straight');
+    expect(got.get(1)).toBe('routed');
+  });
+
+  it('routes targets prepared by the straight provider', () => {
+    const t = straightWalks().targets([north.lat], [north.lon]);
+    expect(walks.reach(south, t, 900)[0]!.walk.source).toBe('routed');
+  });
+
+  it('handles an unbounded reach', () => {
+    const t = walks.targets([north.lat], [north.lon]);
+    expect(walks.reach(south, t, Infinity)).toHaveLength(1);
+    expect(straightWalks().reach(south, t, Infinity)).toHaveLength(1);
   });
 
   it('never snaps to an island of the graph', () => {
