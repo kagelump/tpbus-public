@@ -3,7 +3,8 @@
 // parses every source file and fails on (1) Chinese text with no English beside it, (2) Chinese inside the English side of `tr`, an
 // empty side of `tr`, and (3) English-only text written straight into a visible or spoken DOM property. Source data (stop and route
 // names, feed text the app matches on) is not UI copy: it is listed in `DATA` below, each with its reason, so a new hard-coded string
-// cannot hide in a file that already has some.
+// cannot hide in a file that already has some. Known hole: a Chinese literal beside any Latin literal reads as a pair, so
+// `toast('已複製', 'info')` passes (telling 'info' from 'north' needs more than syntax).
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -106,6 +107,14 @@ const hasCjk = (n: Node): boolean => {
   return found;
 };
 
+/** The values an expression can take: through non-language conditionals and `||` / `??` / `&&`. */
+function branches(n: Node, src: string): Node[] {
+  if (n.type === 'ConditionalExpression' && !LANG_TEST.test(src.slice((n.test as Node).start, (n.test as Node).end)))
+    return [...branches(unwrap(n.consequent as Node), src), ...branches(unwrap(n.alternate as Node), src)];
+  if (n.type === 'LogicalExpression') return [...branches(unwrap(n.left as Node), src), ...branches(unwrap(n.right as Node), src)];
+  return [n];
+}
+
 function walk(n: Node, stack: Node[], visit: (n: Node, stack: Node[]) => void): void {
   visit(n, stack);
   stack.push(n);
@@ -117,18 +126,32 @@ function walk(n: Node, stack: Node[], visit: (n: Node, stack: Node[]) => void): 
   stack.pop();
 }
 
-const LANG_TEST = /\blang\b|\bLang\b|uiLang\(\)|'en'|'zh-Hant'|\bisEn\b|\ben\b/;
+const SCOPES = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression', 'ClassBody', 'Program']);
+/** A test that picks a language: `lang === 'en'`, `uiLang() !== 'zh-Hant'`, `isEn`. */
+const LANG_TEST = /'en'|'zh-Hant'|\bisEn\b/;
 const isTr = (n: Node) => n.type === 'CallExpression' && nameOf(n.callee as Node) === 'tr';
 
 /** Whether a Chinese literal (or, with `englishSide`, an English one) is one side of a zh/en pair. */
-function localized(lit: Node, stack: readonly Node[], src: string, identifiers: ReadonlySet<string>, englishSide = false): boolean {
+function localized(
+  lit: Node,
+  stack: readonly Node[],
+  src: string,
+  identifiers: ReadonlyMap<string, number[]>,
+  englishSide = false,
+): boolean {
   let child = lit;
   for (let i = stack.length - 1; i >= 0; i--) {
     const p = stack[i]!;
     // tr(lang, zh, en): the Chinese side (or, for English text, the English side).
     if (isTr(p) && (p.arguments as Node[])[englishSide ? 2 : 1] === child) return true;
     // lang === 'en' ? en : zh
-    if (p.type === 'ConditionalExpression' && child !== p.test && LANG_TEST.test(src.slice((p.test as Node).start, (p.test as Node).end)))
+    // …with Chinese on one side only, so a Chinese word cannot hide in the English branch.
+    if (
+      p.type === 'ConditionalExpression' &&
+      child !== p.test &&
+      LANG_TEST.test(src.slice((p.test as Node).start, (p.test as Node).end)) &&
+      !(hasCjk(p.consequent as Node) && hasCjk(p.alternate as Node))
+    )
       return true;
     // A zh/en pair side by side: f('中文', 'English'), ['中文', 'English'].
     const list =
@@ -137,7 +160,8 @@ function localized(lit: Node, stack: readonly Node[], src: string, identifiers: 
         : p.type === 'ArrayExpression'
           ? (p.elements as Node[])
           : null;
-    if (list) {
+    // Only the literal's own slot: a wrapper call's later argument does not vouch for Chinese nested deeper inside.
+    if (list && unwrap(child) === lit) {
       const at = list.indexOf(child);
       if (at >= 0 && (englishSide ? at > 0 && !!list[at - 1] && hasCjk(list[at - 1]!) : english(list[at + 1]))) return true;
     }
@@ -156,7 +180,10 @@ function localized(lit: Node, stack: readonly Node[], src: string, identifiers: 
     if (p.type === 'CallExpression' && (p.callee as Node).type === 'MemberExpression')
       bound = nameOf(((p.callee as Node).object as Node) ?? undefined);
     if (bound && englishSide && /(En|_EN)$/.test(bound)) return true;
-    if (bound && [`${bound}En`, `${bound}_EN`, bound.replace(/Zh$/, 'En')].some(b => b !== bound && identifiers.has(b))) return true;
+    // The partner must be in the same function (or class, or module top level), not anywhere in the file.
+    const scope = [...stack].reverse().find(a => SCOPES.has(a.type)) ?? stack[0]!;
+    const near = (b: string) => (identifiers.get(b) ?? []).some(at => at >= scope.start && at < scope.end);
+    if (bound && [`${bound}En`, `${bound}_EN`, bound.replace(/Zh$/, 'En')].some(b => b !== bound && near(b))) return true;
     child = p;
   }
   return false;
@@ -186,9 +213,9 @@ function scan(): { findings: Finding[]; unusedData: string[] } {
     const file = relative(SRC, path).split('\\').join('/');
     const src = readFileSync(path, 'utf8');
     const ast = parseAst(src, { lang: 'ts' }) as unknown as Node;
-    const identifiers = new Set<string>();
+    const identifiers = new Map<string, number[]>();
     walk(ast, [], n => {
-      if (n.type === 'Identifier') identifiers.add(n.name as string);
+      if (n.type === 'Identifier') identifiers.set(n.name as string, [...(identifiers.get(n.name as string) ?? []), n.start]);
     });
     const lineOf = (pos: number) => src.slice(0, pos).split('\n').length;
     const data = DATA[file];
@@ -229,8 +256,11 @@ function scan(): { findings: Finding[]; unusedData: string[] } {
         const a = attr && texts(attr)?.join('');
         if (a && VISIBLE_ATTRS.has(a)) [target, value] = [a, v];
       }
-      const vt = value && texts(unwrap(value));
-      if (target && vt && /[A-Za-z]{2}/.test(vt.join('')) && !vt.some(s => CJK.test(s))) add(n, vt.join('…'), `English-only ${target}`);
+      // Through `a ? 'Open' : 'Closed'` and `x || 'Close'` too; a language conditional is a pair, checked above.
+      for (const leaf of value ? branches(unwrap(value), src) : []) {
+        const vt = texts(leaf);
+        if (target && vt && /[A-Za-z]{2}/.test(vt.join('')) && !vt.some(s => CJK.test(s))) add(n, vt.join('…'), `English-only ${target}`);
+      }
       // …and into an HTML template: aria-label="Close", <b>Close</b>. The English side of a pair is fine; so are proper names.
       if (t && !HTML_CREDITS.has(file) && !t.some(s => CJK.test(s)) && !localized(n, stack, src, identifiers, true)) {
         for (const s of t) {
