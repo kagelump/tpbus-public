@@ -1,0 +1,73 @@
+// features/plan/ride-view: the ride primitive and the walk mark as HTML (design of 2026-12-11, /mnt/project-files/journey-planner/
+// ride-primitive/). A ride is WHO (the route chip; interchangeable routes are segments of one chip) · WHEN (live: a dot and a bare
+// number; estimate: grey, ↻ and 每, never a bare number) · WHERE (the boarding stop, shown by the caller). Pure: string in, string out.
+// Icons are aria-hidden; the caller labels the whole unit.
+import { tr, type Lang } from '../../core/i18n';
+import { TOKENS } from '../../presentation/tokens';
+import { esc } from '../../ui/cards';
+import type { Ride, RideWhen } from './model';
+
+const svg = (d: string, cls: string) =>
+  `<svg class="pl-ic ${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${d}"/></svg>`;
+
+/** Material Symbols paths (Apache 2.0). */
+export const ICON = {
+  walk: svg(
+    'M13.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM9.8 8.9 7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7',
+    'is-walk',
+  ),
+  run: svg(
+    'M13.49 5.48c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm-3.6 13.9 1-4.4 2.1 2v6h2v-7.5l-2.1-2 .6-3c1.3 1.5 3.3 2.5 5.5 2.5v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1l-5.2 2.2v4.7h2v-3.4l1.8-.7-1.6 8.1-4.9-1-.4 2 7 1.4z',
+    'is-run',
+  ),
+  every: svg('M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z', 'is-every'),
+  turn: svg(
+    'M21.71 11.29l-9-9a.996.996 0 0 0-1.41 0l-9 9a.996.996 0 0 0 0 1.41l9 9c.39.39 1.02.39 1.41 0l9-9a.996.996 0 0 0 0-1.41zM14 14.5V12h-4v3H8v-4c0-.55.45-1 1-1h5V7.5l3.5 3.5-3.5 3.5z',
+    'is-turn',
+  ),
+  play: svg('M8 5v14l11-7z', 'is-play'),
+};
+
+export const paletteColor = (i: number) => TOKENS.palette[i % TOKENS.palette.length];
+
+/** A walk: the walker and its minutes, always approximate (a straight-line estimate). Compact: "~8"; row: "約 8 分". */
+export function walkMarkHtml(min: number, lang: Lang, size: 'compact' | 'row'): string {
+  const text = size === 'compact' ? `~${min}` : tr(lang, `約 ${min} 分`, `~${min} min`);
+  return `<span class="pl-wk is-${size}">${ICON.walk}<span>${esc(text)}</span></span>`;
+}
+
+/** WHEN: live and estimate are separate families (colour, weight, icon, the word 每), so a frequency never reads as a countdown. */
+export function whenHtml(w: RideWhen, lang: Lang, size: 'compact' | 'row'): string {
+  switch (w.kind) {
+    case 'live':
+      return w.tight
+        ? `<span class="pl-rwhen is-tight">${ICON.run}<b>${w.min}</b>${esc(tr(lang, ' 分', ' min'))}${
+            size === 'row' ? `<span class="pl-tight-word">${esc(tr(lang, '可能趕不上', 'might miss it'))}</span>` : ''
+          }</span>`
+        : `<span class="pl-rwhen is-live"><i class="pl-dot"></i><b>${w.min}</b>${esc(tr(lang, ' 分', ' min'))}</span>`;
+    case 'every':
+      return `<span class="pl-rwhen is-est">${ICON.every}${esc(tr(lang, `每 ${w.min} 分`, `every ${w.min} min`))}</span>`;
+    case 'first':
+      return `<span class="pl-rwhen is-est">${ICON.every}${esc(tr(lang, '等首班', 'first bus'))}</span>`;
+    case 'unknown':
+      // Compact: "?"; the timeline row says it in words, so a sighted rider learns the wait is a guess.
+      return `<span class="pl-rwhen is-est">${ICON.every}${size === 'row' ? esc(tr(lang, '班距未公布', 'no timetable')) : '?'}</span>`;
+    case 'at':
+      return `<span class="pl-rwhen is-est is-at">${esc(tr(lang, `約 ${w.clock}`, `~${w.clock}`))}</span>`;
+  }
+}
+
+/** WHO: one chip, the planned route first, interchangeable routes as segments, then "+n". */
+export function routeChipHtml(r: Ride, max: number): string {
+  const shown = r.routes.slice(0, max);
+  const more = r.routes.length - shown.length;
+  return `<span class="pl-rchip" style="--pl-c:${paletteColor(r.colorIndex)}">${shown
+    .map(n => `<span class="pl-rseg">${esc(n)}</span>`)
+    .join('')}${more > 0 ? `<span class="pl-rseg is-more">+${more}</span>` : ''}</span>`;
+}
+
+/** The ride at compact size (an option row, the Start button): chip and WHEN as one unit. */
+export function rideCompactHtml(r: Ride, lang: Lang, max = 1): string {
+  const fam = !r.when ? '' : r.when.kind === 'live' ? (r.when.tight ? ' is-tight' : ' is-live') : ' is-est';
+  return `<span class="pl-rp${fam}">${routeChipHtml(r, max)}${r.when ? whenHtml(r.when, lang, 'compact') : ''}</span>`;
+}

@@ -401,6 +401,29 @@ function raptor(
   return { itineraries, empty: itineraries.length ? undefined : 'noRoute' };
 }
 
+/** A routed transfer's share of its time that may be off either way (core/walking's pace spread); a straight one's. */
+const ROUTED_TRANSFER_SPREAD = 0.15;
+const STRAIGHT_TRANSFER_SPREAD = 0.4;
+
+/** The walking graph's numbers for the transfer from stop `a` to stop `b`, when the network has them (withWalkTransfers). */
+function transferWalkInfo(net: TransitNetwork, a: number, b: number): { walk?: WalkInfo } {
+  if (!net.transferWalk) return {};
+  for (let e = net.transfersAt[a]!; e < net.transfersAt[a + 1]!; e++) {
+    if (net.transferTo[e] !== b) continue;
+    const s = net.transferS[e]!;
+    const routed = net.transferWalk.routed[e] === 1;
+    return {
+      walk: {
+        s,
+        m: net.transferWalk.m[e]!,
+        source: routed ? 'routed' : 'straight',
+        uncertaintyS: s * (routed ? ROUTED_TRANSFER_SPREAD : STRAIGHT_TRANSFER_SPREAD),
+      },
+    };
+  }
+  return {};
+}
+
 /** Other routes that board at `board` and later reach `alight` (one per route; the ridden pattern excluded). */
 function alsoRoutes(net: TransitNetwork, ridden: number, board: number, alight: number): { alsoRoutes?: Id[] } {
   const own = net.patterns[ridden]!.routeId;
@@ -500,6 +523,7 @@ function rebuild(
         straightM: distM(from.lat, from.lon, to.lat, to.lon),
         departAt: arrived * 1000,
         arriveAt: reached * 1000,
+        ...transferWalkInfo(net, how.stop, boardStop),
       });
     }
     round = how.round;

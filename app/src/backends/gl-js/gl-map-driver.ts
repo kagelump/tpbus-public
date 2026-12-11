@@ -158,7 +158,13 @@ interface MoveOptions {
 /** What a hit source finds at a tap: its targets, nearest first by `screenDistancePt` (the renderer sorts across sources). */
 export type HitSource = (point: { x: number; y: number }) => readonly HitTarget[];
 
+/** A long press: held this long (ms), moving at most this far (CSS px); and not starting this soon after a release (a double tap). */
+export const LONG_PRESS_MS = 500;
+export const LONG_PRESS_SLOP_PX = 10;
+const DOUBLE_TAP_GUARD_MS = 300;
+
 /** The point feature nearest a tap (the first of equals), measured in the tap's own screen coordinates. */
+
 function nearestPoint(map: MapLibreMap, features: readonly maplibregl.MapGeoJSONFeature[], point: { x: number; y: number }) {
   let best: { f: maplibregl.MapGeoJSONFeature; distance: number } | undefined;
   for (const f of features) {
@@ -558,6 +564,7 @@ export class MapLibreDriver implements GlMapDriver {
    */
   onTap(cb: (point: { x: number; y: number }, coord: [number, number], hits: HitTarget[]) => void): () => void {
     const onClick = (e: maplibregl.MapMouseEvent) => {
+      if (performance.now() < this.longPressedUntil) return; // the release of a long press is not a tap
       this.waitingTap.cancel(); // any later tap replaces a waiting one
       const point = { x: e.point.x, y: e.point.y },
         coord: [number, number] = [e.lngLat.lng, e.lngLat.lat],
@@ -592,6 +599,66 @@ export class MapLibreDriver implements GlMapDriver {
   tapAt(point: { x: number; y: number }, hits: HitTarget[]): void {
     const coord = this.unproject(point);
     for (const cb of [...this.taps]) cb(point, coord, hits);
+  }
+
+  /** A long press just fired: the click its release makes is swallowed until then (performance.now ms). */
+  private longPressedUntil = 0;
+
+  /**
+   * A long press (trip setup design 2.4b): one finger (or pen) held LONG_PRESS_MS within LONG_PRESS_SLOP_PX, with no second finger and
+   * not on a control over the map; or a mouse's right-click. MapLibre has no such event and iOS Safari sends no contextmenu for touch, so
+   * it is timed here on pointer events.
+   */
+  onLongPress(cb: (point: { x: number; y: number }, coord: [number, number], hits: HitTarget[]) => void): () => void {
+    const el = this.map.getCanvasContainer();
+    let start: { id: number; x: number; y: number; timer: ReturnType<typeof setTimeout> } | null = null;
+    let lastUp = -Infinity;
+    const cancel = () => {
+      if (start) clearTimeout(start.timer);
+      start = null;
+    };
+    const fire = (clientX: number, clientY: number) => {
+      const r = el.getBoundingClientRect();
+      const point = { x: clientX - r.left, y: clientY - r.top };
+      this.longPressedUntil = performance.now() + 800;
+      cb(point, this.unproject(point), this.hitsAt(point));
+    };
+    const down = (e: PointerEvent) => {
+      if (start) return cancel(); // a second finger: a pinch, not a press
+      if (e.pointerType === 'mouse' || !e.isPrimary) return;
+      if (performance.now() - lastUp < DOUBLE_TAP_GUARD_MS) return; // the second tap of a double-tap-drag zoom
+      const { pointerId: id, clientX: x, clientY: y } = e;
+      start = { id, x, y, timer: setTimeout(() => ((start = null), fire(x, y)), LONG_PRESS_MS) };
+    };
+    const move = (e: PointerEvent) => {
+      if (start && e.pointerId === start.id && Math.hypot(e.clientX - start.x, e.clientY - start.y) > LONG_PRESS_SLOP_PX) cancel();
+    };
+    const up = () => {
+      lastUp = performance.now();
+      cancel();
+    };
+    const menu = (e: MouseEvent) => {
+      e.preventDefault();
+      if ((e as PointerEvent).pointerType && (e as PointerEvent).pointerType !== 'mouse') return; // a touch's own menu: the timer has it
+      // A WebView that sends a touch's menu without a pointerType: the touch timer has it (pending, or just fired).
+      if (start || performance.now() < this.longPressedUntil) return;
+      fire(e.clientX, e.clientY);
+    };
+    el.addEventListener('pointerdown', down);
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', cancel);
+    el.addEventListener('contextmenu', menu);
+    this.map.on('movestart', cancel);
+    return () => {
+      cancel();
+      el.removeEventListener('pointerdown', down);
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', cancel);
+      el.removeEventListener('contextmenu', menu);
+      this.map.off('movestart', cancel);
+    };
   }
 
   // -- the base map and frames --

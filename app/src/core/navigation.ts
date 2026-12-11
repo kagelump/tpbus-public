@@ -91,14 +91,40 @@ export interface RouteFrame {
 }
 
 /**
- * The journey planner's options to a place (features/plan; Ryan's design 2026-12-11: tapping a place opens its options with the sheet
- * at about half height). The options themselves are recomputed on show: they depend on the time and live arrivals, never on history.
+ * One end of a planned trip (features/plan, trip setup design of 2026-12-11): the rider's own location (resolved when planning, so it
+ * follows the fix), or a fixed point: a place from place search, a stop, or a point on the map.
+ */
+export type PlanEndpoint =
+  | { kind: 'you' }
+  | {
+      kind: 'place' | 'stop' | 'pin';
+      name: string;
+      lat: number;
+      lon: number;
+      /** Place search's stable POI id (e.g. "n3495094870"). */
+      poiId?: string;
+      /** A stop's location id. */
+      locationId?: string;
+      /** The point is an estimate (an interpolated house number): its name reads 約略位置. */
+      approx?: boolean;
+    };
+export type PlanPoint = Exclude<PlanEndpoint, { kind: 'you' }>;
+
+/**
+ * The journey planner's options between two ends (features/plan; Ryan's design 2026-12-11: tapping a place opens its options with the
+ * sheet at about half height). The options themselves are recomputed on show: they depend on the time and live arrivals, never on
+ * history. Either end may be empty while the rider is choosing it.
  */
 export interface PlanFrame {
   kind: 'plan';
-  destination: { name: string; lat: number; lon: number; poiId?: string };
+  origin: PlanEndpoint | null;
+  destination: PlanEndpoint | null;
+  /** Leave at this time (epoch ms); null: now. */
+  departAt: number | null;
   /** The option shown, by its key (features/plan `OptionRow.key`); null: the first. */
   selectedKey: string | null;
+  /** The rider started the trip (features/trip): the sheet follows it instead of listing options. */
+  trip?: boolean;
   detent: Detent;
   camera: CameraSnapshot;
 }
@@ -135,7 +161,12 @@ export function cloneFrame(frame: NavigationFrame): NavigationFrame {
     case 'route':
       return { ...frame, origin: cloneFrame(frame.origin) as RouteOrigin, camera: copyCamera(frame.camera) };
     case 'plan':
-      return { ...frame, destination: { ...frame.destination }, camera: copyCamera(frame.camera) };
+      return {
+        ...frame,
+        origin: frame.origin && { ...frame.origin },
+        destination: frame.destination && { ...frame.destination },
+        camera: copyCamera(frame.camera),
+      };
   }
 }
 
@@ -151,8 +182,15 @@ export function frameKey(frame: NavigationFrame): string {
     case 'route':
       return `route:${frame.routeId}`;
     case 'plan':
-      return `plan:${frame.destination.poiId ?? `${frame.destination.lat.toFixed(5)},${frame.destination.lon.toFixed(5)}`}`;
+      return `plan:${endpointKey(frame.origin)}>${endpointKey(frame.destination)}`;
   }
+}
+
+/** A trip end's identity: a place by its POI id, a stop by its location, else its point. */
+export function endpointKey(e: PlanEndpoint | null): string {
+  if (!e) return '';
+  if (e.kind === 'you') return 'you';
+  return e.poiId ?? e.locationId ?? `${e.lat.toFixed(5)},${e.lon.toFixed(5)}`;
 }
 
 export function initialNavigation(frame: NavigationFrame): NavigationState {

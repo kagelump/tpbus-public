@@ -1,0 +1,679 @@
+{
+ "version": 1,
+ "region": "Taipei and New Taipei",
+ "builtFrom": "Taipei and New Taipei GetStop, GetRoute and GetBusRouteFareList as of 2026-12-11",
+ "departDay": "Wednesday 2026-12-16 (a weekday)",
+ "cases": [
+  {
+   "id": "tpe-dunhua-cross-zone",
+   "categories": [
+    "direct",
+    "fareBuffer"
+   ],
+   "title": "Dunhua Metro Bus across its buffer zone: two sections",
+   "from": {
+    "name": "捷運忠孝敦化站",
+    "lat": 25.043013,
+    "lon": 121.549174
+   },
+   "to": {
+    "name": "天母棒球場(忠誠)",
+    "lat": 25.11328,
+    "lon": 121.53189
+   },
+   "departAt": "2026-12-16T10:00:00+08:00",
+   "expect": {
+    "feasible": true,
+    "maxTransfers": 0,
+    "reference": {
+     "routeId": "tpe:R810",
+     "routeName": "敦化幹線",
+     "direction": 0,
+     "boardStopId": "tpe:S18121",
+     "alightStopId": "tpe:S18169"
+    },
+    "fare": {
+     "status": "exact",
+     "amount": 30,
+     "sections": 2
+    }
+   },
+   "source": "GetStop tpe: route 敦化幹線 direction 0 serves 捷運忠孝敦化站 (position 10) then 天母棒球場(忠誠) (position 34); fare note 兩段票; buffer zones → sections [2]"
+  },
+  {
+   "id": "tpe-dunhua-alight-in-zone",
+   "categories": [
+    "direct",
+    "fareBuffer"
+   ],
+   "title": "Dunhua Metro Bus, getting off inside the buffer zone: one section",
+   "from": {
+    "name": "捷運忠孝敦化站",
+    "lat": 25.043013,
+    "lon": 121.549174
+   },
+   "to": {
+    "name": "劍潭",
+    "lat": 25.080766,
+    "lon": 121.524399
+   },
+   "departAt": "2026-12-16T10:00:00+08:00",
+   "expect": {
+    "feasible": true,
+    "maxTransfers": 0,
+    "reference": {
+     "routeId": "tpe:R810",
+     "routeName": "敦化幹線",
+     "direction": 0,
+     "boardStopId": "tpe:S18121",
+     "alightStopId": "tpe:S18151"
+    },
+    "fare": {
+     "status": "exact",
+     "amount": 15,
+     "sections": 1
+    }
+   },
+   "source": "GetStop tpe: route 敦化幹線 direction 0 serves 捷運忠孝敦化站 (position 10) then 劍潭 (position 25); fare note 兩段票; buffer zones → sections [1]"
+  },
+  {
+   "id": "tpe-dunhua-board-in-zone",
+   "categories": [
+    "direct",
+    "fareBuffer"
+   ],
+   "title": "Dunhua Metro Bus, boarding inside the buffer zone: one section",
+   "from": {
+    "name": "民權吉林路口",
+    "lat": 25.062636,
+    "lon": 121.529148
+   },
+   "to": {
+    "name": "榮總一",
+    "lat": 25.118825,
+    "lon": 121.520552
+   },
+   "departAt": "2026-12-16T10:00:00+08:00",
+   "expect": {
+    "feasible": true,
+    "maxTransfers": 0,
+    "reference": {
+     "routeId": "tpe:R810",
+     "routeName": "敦化幹線",
+     "direction": 0,
+     "boardStopId": "tpe:S18143",
+     "alightStopId": "tpe:S18177"
+    },
+    "fare": {
+     "status": "exact",
+     "amount": 15,
+     "sections": 1
+    }
+   },
+   "source": "GetStop tpe: route 敦化幹線 direction 0 serves 民權吉林路口 (position 21) then 榮總一 (position 39); fare note 兩段票; buffer zones → sections [1]"
+  },
+  {
+   "id": "tpe-307-short",
+   "categories": [
+    "direct"
+   ],
+   "title": "307: Taipei Main Station to Ximen, two stops",
+   "from": {
+    "name": "臺北車站(忠孝)",
+    "lat": 25.046541,
+    "lon": 121.516722
+   },
+   "to": {
+    "name": "捷運西門站",
+    "lat": 25.042517,
+    "lon": 121.508267
+   },
+   "departAt": "2026-12-16T10:00:00+08:00",
+   "expect": {
+    "feasible": true,
+    "maxTransfers": 0,
+    "reference": {
+     "routeId": "tpe:R16111",
+     "routeName": "307",
+     "direction": 1,
+     "boardStopId": "tpe:S15315",
+     "alightStopId": "tpe:S15317"
+    },
+    "fare": {
+     "status": "exact",
+     "amount": 15,
+     "sections": 1
+    }
+   },
+   "source": "GetStop tpe: route 307 direction 1 serves 臺北車站(忠孝) (position 19) then 捷運西門站 (position 21); fare note 兩段票; buffer zones → sections [1]"
+  },
+  {
+   "id": "tpe-307-cross-city",
+   "categories": [
+    "direct",
+    "crossCity",
+    "fareBuffer"
+   ],
+   "title": "307 from Banqiao (New Taipei) into Taipei: its branches have different boundaries",
+   "from": {
+    "name": "臺北客運板橋前站(藝文)",
+    "lat": 25.022559,
+    "lon": 121.452109
+   },
+   "to": {
+    "name": "行政院",
+    "lat": 25.044831,
+    "lon": 121.521508
+   },
+   "departAt": "2026-12-16T10:00:00+08:00",
+   "expect": {
+    "feasible": true,
+    "maxTransfers": 0,
+    "reference": {
+     "routeId": "tpe:R16111",
+     "routeName": "307",
+     "direction": 0,
+     "boardStopId": "tpe:S194687",
+     "alightStopId": "tpe:S15252"
+    },
+    "fare": {
+     "status": "estimated",
+     "min": 15,
+     "max": 30
+    }
+   },
+   "source": "GetStop tpe: route 307 direction 0 serves 臺北客運板橋前站(藝文) (position 0) then 行政院 (position 45); fare note 兩段票; buffer zones → sections [1, 2]"
+  },
+  {
+   "id": "tpe-912-shenkeng",
+   "categories": [
+    "direct",
+    "headway"
+   ],
+   "title": "912: Shenkeng to Taipei City Hall MRT",
+   "from": {
+    "name": "深坑",
+    "lat": 25.001241,
+    "lon": 121.612075
+   },
+   "to": {
+    "name": "捷運市政府站",
+    "lat": 25.04101,
+    "lon": 121.566835
+   },
+   "departAt": "2026-12-16T10:00:00+08:00",
+   "expect": {
+    "feasible": true,
+    "maxTransfers": 0,
+    "reference": {
+     "routeId": "tpe:R15173",
+     "routeName": "912",
+     "direction": 0,
+     "boardStopId": "tpe:S44516",
+     "alightStopId": "tpe:S44531"
+    },
+    "fare": {
+     "status": "exact",
+     "amount": 15,
+     "sections": 1
+    }
+   },
+   "source": "GetStop tpe: route 912 direction 0 serves 深坑 (position 12) then 捷運市政府站 (position 29); fare note 一段票; buffer zones → sections [1]"
+  },
+  {
+   "id": "ntpc-99-xinzhuang-banqiao",
+   "categories": [
+    "direct",
+    "fareBuffer"
+   ],
+   "title": "99 (New Taipei): Fu Jen University MRT to Xinpu MRT",
+   "from": {
+    "name": "捷運輔大站",
+    "lat": 25.032612,
+    "lon": 121.435466
+   },
+   "to": {
+    "name": "捷運新埔站",
+    "lat": 25.023861,
+    "lon": 121.467161
+   },
+   "departAt": "2026-12-16T10:00:00+08:00",
+   "expect": {
+    "feasible": true,
+    "maxTransfers": 0,
+    "reference": {
+     "routeId": "ntpc:R17517",
+     "routeName": "99",
+     "direction": 0,
+     "boardStopId": "ntpc:S178603",
+     "alightStopId": "ntpc:S178622"
+    },
+    "fare": {
+     "status": "exact",
+     "amount": 15,
+     "sections": 1
+    }
+   },
+   "source": "GetStop ntpc: route 99 direction 0 serves 捷運輔大站 (position 9) then 捷運新埔站 (position 28); fare note 二段票; buffer zones → sections [1]"
+  },
+  {
+   "id": "ntpc-f923-free",
+   "categories": [
+    "direct",
+    "freeBus",
+    "headway"
+   ],
+   "title": "F923 free bus: Wanli to Yehliu Geopark",
+   "from": {
+    "name": "萬里國小",
+    "lat": 25.176222,
+    "lon": 121.6882
+   },
+   "to": {
+    "name": "野柳地質公園",
+    "lat": 25.204679,
+    "lon": 121.690176
+   },
+   "departAt": "2026-12-16T09:30:00+08:00",
+   "expect": {
+    "feasible": true,
+    "maxTransfers": 0,
+    "reference": {
+     "routeId": "ntpc:R16676",
+     "routeName": "F923",
+     "direction": 0,
+     "boardStopId": "ntpc:S213993",
+     "alightStopId": "ntpc:S224422"
+    },
+    "fare": {
+     "status": "exact",
+     "amount": 0
+    }
+   },
+   "source": "GetStop ntpc: route F923 direction 0 serves 萬里國小 (position 5) then 野柳地質公園 (position 16); fare note 免費; buffer zones → sections [1]"
+  },
+  {
+   "id": "tpe-1717-distance",
+   "categories": [
+    "direct",
+    "fareUnknown",
+    "headway"
+   ],
+   "title": "1717 Yangmingshan bus, priced by distance",
+   "from": {
+    "name": "捷運劍潭站(北藝中心)",
+    "lat": 25.084952,
+    "lon": 121.525031
+   },
+   "to": {
+    "name": "陽明山國小",
+    "lat": 25.117876,
+    "lon": 121.552149
+   },
+   "departAt": "2026-12-16T10:00:00+08:00",
+   "expect": {
+    "feasible": true,
+    "maxTransfers": 0,
+    "reference": {
+     "routeId": "tpe:R16746",
+     "routeName": "1717",
+     "direction": 0,
+     "boardStopId": "tpe:S174578",
+     "alightStopId": "tpe:S155293"
+    },
+    "fare": {
+     "status": "unknown"
+    }
+   },
+   "source": "GetStop tpe: route 1717 direction 0 serves 捷運劍潭站(北藝中心) (position 9) then 陽明山國小 (position 25); fare note 依里程計費; buffer zones → sections [1]"
+  },
+  {
+   "id": "tpe-s18-palace-museum",
+   "categories": [
+    "direct",
+    "headway"
+   ],
+   "title": "S18 (小18): Shilin MRT to the Palace Museum",
+   "from": {
+    "name": "捷運士林站(中正)",
+    "lat": 25.095504,
+    "lon": 121.527044
+   },
+   "to": {
+    "name": "故宮博物院",
+    "lat": 25.10021,
+    "lon": 121.550461
+   },
+   "departAt": "2026-12-16T10:00:00+08:00",
+   "expect": {
+    "feasible": true,
+    "maxTransfers": 0,
+    "reference": {
+     "routeId": "tpe:R11211",
+     "routeName": "小18",
+     "direction": 0,
+     "boardStopId": "tpe:S26628",
+     "alightStopId": "tpe:S26637"
+    },
+    "fare": {
+     "status": "exact",
+     "amount": 15,
+     "sections": 1
+    }
+   },
+   "source": "GetStop tpe: route 小18 direction 0 serves 捷運士林站(中正) (position 4) then 故宮博物院 (position 12); fare note 一段票; buffer zones → sections [1]"
+  },
+  {
+   "id": "tpe-212-night",
+   "categories": [
+    "direct",
+    "night",
+    "fareUnknown"
+   ],
+   "title": "212 night bus after midnight: City Hall to Zhongxiao Dunhua",
+   "from": {
+    "name": "捷運市政府站",
+    "lat": 25.04124,
+    "lon": 121.56629
+   },
+   "to": {
+    "name": "捷運忠孝敦化站",
+    "lat": 25.041633,
+    "lon": 121.550179
+   },
+   "departAt": "2026-12-16T23:40:00+08:00",
+   "expect": {
+    "feasible": true,
+    "maxTransfers": 0,
+    "reference": {
+     "routeId": "tpe:R16132",
+     "routeName": "212夜",
+     "direction": 0,
+     "boardStopId": "tpe:S125323",
+     "alightStopId": "tpe:S125328"
+    },
+    "fare": {
+     "status": "unknown"
+    }
+   },
+   "source": "GetStop tpe: route 212夜 direction 0 serves 捷運市政府站 (position 23) then 捷運忠孝敦化站 (position 28); fare note 一段票乘以一點五倍; buffer zones → sections [1]"
+  },
+  {
+   "id": "tpe-dunhua-southbound-side",
+   "categories": [
+    "sameNameStops",
+    "dividedRoad"
+   ],
+   "title": "Same-name stop: Minquan/Dunhua southbound must board the southbound side",
+   "from": {
+    "name": "民權敦化路口 (between the two sides)",
+    "lat": 25.062029,
+    "lon": 121.547956
+   },
+   "to": {
+    "name": "信義敦化路口",
+    "lat": 25.033775,
+    "lon": 121.548726
+   },
+   "departAt": "2026-12-16T10:00:00+08:00",
+   "expect": {
+    "feasible": true,
+    "maxTransfers": 0,
+    "reference": {
+     "routeId": "tpe:R810",
+     "routeName": "敦化幹線",
+     "direction": 1,
+     "boardStopId": "tpe:S18227",
+     "alightStopId": "tpe:S18245"
+    }
+   },
+   "source": "GetStop tpe: route 敦化幹線 direction 1 serves 民權敦化路口 (position 26) then 信義敦化路口 (position 35); fare note 兩段票; buffer zones → sections [1]; origin midway between the two 民權敦化路口 stops (tpe:S18133 and tpe:S18227), so only the direction decides the side"
+  },
+  {
+   "id": "tpe-dunhua-northbound-side",
+   "categories": [
+    "sameNameStops",
+    "dividedRoad"
+   ],
+   "title": "Same-name stop: Xinyi/Dunhua northbound must board the northbound side",
+   "from": {
+    "name": "信義敦化路口 (between the two sides)",
+    "lat": 25.032868,
+    "lon": 121.548893
+   },
+   "to": {
+    "name": "民權敦化路口",
+    "lat": 25.062036,
+    "lon": 121.548287
+   },
+   "departAt": "2026-12-16T10:00:00+08:00",
+   "expect": {
+    "feasible": true,
+    "maxTransfers": 0,
+    "reference": {
+     "routeId": "tpe:R810",
+     "routeName": "敦化幹線",
+     "direction": 0,
+     "boardStopId": "tpe:S18115",
+     "alightStopId": "tpe:S18133"
+    }
+   },
+   "source": "GetStop tpe: route 敦化幹線 direction 0 serves 信義敦化路口 (position 7) then 民權敦化路口 (position 16); fare note 兩段票; buffer zones → sections [1]; origin midway between the two 信義敦化路口 stops (tpe:S18115 and tpe:S18245), so only the direction decides the side"
+  },
+  {
+   "id": "tpe-912-after-last-bus",
+   "categories": [
+    "lastBus"
+   ],
+   "title": "912 after its last bus: not offered",
+   "from": {
+    "name": "深坑",
+    "lat": 25.001241,
+    "lon": 121.612075
+   },
+   "to": {
+    "name": "捷運市政府站",
+    "lat": 25.04101,
+    "lon": 121.566835
+   },
+   "departAt": "2026-12-16T23:30:00+08:00",
+   "expect": {
+    "notRoutes": [
+     "tpe:R15173"
+    ]
+   },
+   "source": "GetStop tpe: route 912 direction 0 serves 深坑 (position 12) then 捷運市政府站 (position 29); fare note 一段票; buffer zones → sections [1]"
+  },
+  {
+   "id": "shenkeng-to-jiantan",
+   "categories": [
+    "busBus"
+   ],
+   "title": "Shenkeng to Jiantan MRT: no single route, one or two changes",
+   "from": {
+    "name": "深坑",
+    "lat": 25.001241,
+    "lon": 121.612075
+   },
+   "to": {
+    "name": "捷運劍潭站(北藝中心)",
+    "lat": 25.084952,
+    "lon": 121.525031
+   },
+   "departAt": "2026-12-16T10:00:00+08:00",
+   "expect": {
+    "feasible": true,
+    "maxTransfers": 2,
+    "noDirect": true
+   },
+   "source": "GetStop: no route serves both 深坑 and 捷運劍潭站 (checked over both cities)"
+  },
+  {
+   "id": "xinzhuang-to-palace-museum",
+   "categories": [
+    "busBus",
+    "crossCity"
+   ],
+   "title": "Xinzhuang Stadium (New Taipei) to the Palace Museum (Taipei)",
+   "from": {
+    "name": "新莊體育場(立功里)",
+    "lat": 25.042457,
+    "lon": 121.447989
+   },
+   "to": {
+    "name": "故宮博物院",
+    "lat": 25.10021,
+    "lon": 121.550461
+   },
+   "departAt": "2026-12-16T10:00:00+08:00",
+   "expect": {
+    "feasible": true,
+    "maxTransfers": 2,
+    "noDirect": true
+   },
+   "source": "GetStop: no route serves both 新莊體育場(立功里) and 故宮博物院"
+  },
+  {
+   "id": "zhongxiao-short-walk",
+   "categories": [
+    "walkOnly"
+   ],
+   "title": "Two blocks along Zhongxiao East Road: walking is an option",
+   "from": {
+    "name": "捷運忠孝敦化站",
+    "lat": 25.041633,
+    "lon": 121.550179
+   },
+   "to": {
+    "name": "頂好市場",
+    "lat": 25.041695,
+    "lon": 121.546694
+   },
+   "departAt": "2026-12-16T10:00:00+08:00",
+   "expect": {
+    "feasible": true,
+    "walkOnly": true
+   },
+   "source": "Adjacent stops on Zhongxiao East Road (GetStop): a short straight line, under the router’s 25-minute walk-only limit"
+  },
+  {
+   "id": "origin-at-sea",
+   "categories": [
+    "noService"
+   ],
+   "title": "Origin in the Taiwan Strait off Tamsui: no stops near the origin",
+   "from": {
+    "name": "Taiwan Strait",
+    "lat": 25.25,
+    "lon": 121.3
+   },
+   "to": {
+    "name": "臺北車站",
+    "lat": 25.046,
+    "lon": 121.517
+   },
+   "departAt": "2026-12-16T10:00:00+08:00",
+   "expect": {
+    "feasible": false,
+    "empty": "noStopsNearOrigin"
+   },
+   "source": "No bus stop within 1 km of open sea"
+  },
+  {
+   "id": "destination-at-sea",
+   "categories": [
+    "noService"
+   ],
+   "title": "Destination off the north coast: no stops near the destination",
+   "from": {
+    "name": "臺北車站",
+    "lat": 25.046,
+    "lon": 121.517
+   },
+   "to": {
+    "name": "East China Sea",
+    "lat": 25.35,
+    "lon": 121.65
+   },
+   "departAt": "2026-12-16T10:00:00+08:00",
+   "expect": {
+    "feasible": false,
+    "empty": "noStopsNearDestination"
+   },
+   "source": "No bus stop within 1 km of open sea"
+  },
+  {
+   "id": "tamsui-to-xiangshan-metro",
+   "categories": [
+    "busMetro"
+   ],
+   "title": "Tamsui MRT to Xiangshan MRT: the Red line end to end",
+   "from": {
+    "name": "捷運淡水站",
+    "lat": 25.167818,
+    "lon": 121.445561
+   },
+   "to": {
+    "name": "捷運象山站",
+    "lat": 25.032729,
+    "lon": 121.569072
+   },
+   "departAt": "2026-12-16T10:00:00+08:00",
+   "expect": {
+    "requires": [
+     "metro"
+    ],
+    "feasible": true,
+    "maxTransfers": 0
+   },
+   "source": "Taipei Metro route map: Tamsui–Xinyi line (R) serves both stations; the planner has no metro data yet"
+  },
+  {
+   "id": "bus-to-mrt-transfer-fare",
+   "categories": [
+    "busMetro",
+    "fareTransfer"
+   ],
+   "title": "Shenkeng by 912 to City Hall, then the Blue line west: MRT transfer discount",
+   "from": {
+    "name": "深坑",
+    "lat": 25.001241,
+    "lon": 121.612075
+   },
+   "to": {
+    "name": "捷運西門站",
+    "lat": 25.042044,
+    "lon": 121.508252
+   },
+   "departAt": "2026-12-16T10:00:00+08:00",
+   "expect": {
+    "requires": [
+     "metro"
+    ],
+    "feasible": true,
+    "maxTransfers": 1
+   },
+   "source": "pto.gov.taipei: bus↔MRT within 60 min on a card, NT$8 off (student NT$6)"
+  }
+ ],
+ "manual": [
+  {
+   "id": "offline",
+   "title": "Plan with no network",
+   "steps": "Turn on airplane mode after the static index has loaded; open a place and plan.",
+   "expect": "Options from the cached network with waits marked as estimates (no live waits); fares unknown if the fare feeds were never loaded; no spinner forever."
+  },
+  {
+   "id": "location-denied",
+   "title": "Plan with location permission denied",
+   "steps": "Deny location; open a place from search.",
+   "expect": "The planner asks for a start point or uses the map centre, never a stale location; no crash."
+  },
+  {
+   "id": "missed-transfer",
+   "title": "Missed transfer",
+   "steps": "Start a two-bus trip; let the first bus arrive late so the planned second bus has left.",
+   "expect": "The trip offers a replan rather than keeping the old second bus."
+  }
+ ]
+}

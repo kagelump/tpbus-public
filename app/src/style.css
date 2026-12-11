@@ -378,6 +378,33 @@ body.riding.ride-search #q-back {
   color: #526b5e;
   background: #f5faf6;
 }
+/* Place results (features/search/places): their own 地點 section after the bus results. */
+#results .search-section {
+  padding: 10px 14px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sub);
+  border-top: 1px solid var(--line);
+}
+#results li.p em {
+  background: #e3e8f4;
+  color: #2f5f9e;
+}
+#results .place-trail {
+  flex: none;
+  align-self: center;
+  margin-left: auto;
+  padding-left: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  white-space: nowrap;
+}
+#results .place-trail.is-out,
+#results .place-trail.is-pending {
+  font-weight: 400;
+  color: var(--sub);
+}
 #results .scope-label {
   padding: 7px 14px;
   font-size: 10px;
@@ -1640,217 +1667,6 @@ button.bus.soon:focus-visible {
 }
 #route-sheet[hidden] {
   display: none;
-}
-/* The journey planner's options (features/plan). */
-#plan-sheet {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-#plan-sheet[hidden] {
-  display: none;
-}
-#plan-sheet .pl-panel {
-  padding: 2px 14px calc(6px + env(safe-area-inset-bottom));
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-}
-#plan-sheet .pl-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-}
-#plan-sheet .pl-titles {
-  flex: 1;
-  min-width: 0;
-}
-#plan-sheet h2 {
-  margin: 0;
-  font-size: 18px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-#plan-sheet .pl-from {
-  margin: 2px 0 0;
-  font-size: 13px;
-  color: var(--muted, #5b6670);
-}
-#plan-sheet .pl-close {
-  border: 0;
-  background: transparent;
-  font-size: 18px;
-  min-width: 44px;
-  min-height: 44px;
-  color: inherit;
-}
-#plan-sheet .pl-status {
-  margin: 8px 0;
-  color: var(--muted, #5b6670);
-}
-#plan-sheet .pl-options {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-#plan-sheet .pl-option {
-  width: 100%;
-  text-align: left;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  border: 1px solid rgba(0, 0, 0, 0.12);
-  background: var(--card, #fff);
-  color: inherit;
-  font: inherit;
-}
-#plan-sheet .pl-option[aria-pressed='true'] {
-  border-color: #146d50;
-  box-shadow: 0 0 0 2px rgba(20, 109, 80, 0.25);
-}
-#plan-sheet .pl-top {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-#plan-sheet .pl-dur {
-  font-size: 17px;
-}
-#plan-sheet .pl-arrive,
-#plan-sheet .pl-detail,
-#plan-sheet .pl-first {
-  font-size: 13px;
-  color: var(--muted, #5b6670);
-}
-#plan-sheet .pl-first.is-live {
-  color: #146d50;
-}
-#plan-sheet .pl-chips {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-}
-#plan-sheet .pl-chip {
-  padding: 1px 8px;
-  border-radius: 6px;
-  background: var(--pl-c);
-  color: #fff;
-  font-weight: 600;
-  font-size: 14px;
-}
-#plan-sheet .pl-then {
-  color: var(--muted, #5b6670);
-}
-#plan-sheet .pl-chip.is-walk {
-  background: transparent;
-  color: var(--muted, #5b6670);
-  border: 1px dashed currentColor;
-  font-weight: 400;
-}
-#plan-sheet .pl-label {
-  margin-left: auto;
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: rgba(20, 109, 80, 0.12);
-  color: #146d50;
-  font-size: 12px;
-  font-weight: 600;
-}
-#plan-sheet .pl-warn {
-  font-size: 13px;
-  color: #8a5a00;
-}
-#plan-sheet .pl-more {
-  align-self: flex-start;
-  border: 0;
-  background: transparent;
-  color: #146d50;
-  font: inherit;
-  font-size: 14px;
-  min-height: 44px;
-  padding: 0 4px;
-}
-#plan-sheet .pl-steps {
-  list-style: none;
-  margin: 4px 0 0;
-  padding: 0;
-}
-#plan-sheet .pl-step {
-  display: grid;
-  grid-template-columns: 64px 1fr;
-  gap: 8px;
-  align-items: start;
-  padding: 3px 0;
-  font-size: 14px;
-}
-#plan-sheet .pl-step.is-place .pl-name {
-  font-weight: 600;
-}
-#plan-sheet .pl-time {
-  color: var(--muted, #5b6670);
-  font-variant-numeric: tabular-nums;
-  font-size: 13px;
-}
-#plan-sheet .pl-step.is-walk span:last-child {
-  color: var(--muted, #5b6670);
-  border-left: 3px dotted #9aa3ab;
-  padding-left: 10px;
-}
-#plan-sheet .pl-ride {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  text-align: left;
-  border: 0;
-  border-left: 4px solid var(--pl-c);
-  background: transparent;
-  padding: 6px 0 6px 10px;
-  min-height: 44px;
-  font: inherit;
-  color: inherit;
-}
-#plan-sheet .pl-wait {
-  width: 100%;
-  font-size: 13px;
-  color: var(--muted, #5b6670);
-}
-#plan-sheet .pl-change {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: rgba(138, 90, 0, 0.08);
-  font-size: 13px;
-}
-#plan-sheet .pl-start {
-  margin-top: 8px;
-  width: 100%;
-  min-height: 48px;
-  border: 0;
-  border-radius: 12px;
-  background: #146d50;
-  color: #fff;
-  font: inherit;
-  font-weight: 600;
-}
-#plan-sheet .pl-note {
-  margin: 4px 0 0;
-  font-size: 12px;
-  color: var(--muted, #5b6670);
 }
 #route-sheet .rd-panel {
   position: relative;
@@ -5471,4 +5287,104 @@ html:not([data-reporting='on']) .report-entry {
 .he i.tier.tier-scheduled,
 .he i.tier.tier-loading {
   color: var(--tier-sched);
+}
+/* The dropped pin and its card (features/plan/pin-card): a long press on the map. */
+#drop-pin {
+  position: fixed;
+  width: 24px;
+  height: 24px;
+  margin: -26px 0 0 -12px;
+  border-radius: 50% 50% 50% 0;
+  background: #c9372c;
+  border: 2px solid #fff;
+  transform: rotate(-45deg);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  z-index: 40;
+  animation: drop-pin 150ms ease-out;
+}
+#drop-pin.is-still {
+  animation: none;
+}
+#drop-pin[hidden],
+#pin-card[hidden] {
+  display: none;
+}
+@keyframes drop-pin {
+  from {
+    translate: 0 -12px;
+    opacity: 0.4;
+  }
+}
+#pin-card {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--card, #fff);
+  color: var(--ink);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.22);
+  z-index: 41;
+}
+#pin-card .pc-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+#pin-card .pc-titles {
+  flex: 1;
+  min-width: 0;
+}
+#pin-card .pc-name {
+  margin: 0;
+  font-weight: 600;
+  font-size: 16px;
+}
+#pin-card .pc-sub {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--sub);
+}
+#pin-card .pc-close {
+  min-width: 44px;
+  min-height: 44px;
+  margin: -8px -8px 0 0;
+  border: 0;
+  background: transparent;
+  font-size: 18px;
+  color: inherit;
+}
+#pin-card .pc-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+#pin-card .pc-to,
+#pin-card .pc-from {
+  flex: 1;
+  min-height: 44px;
+  border-radius: 12px;
+  font: inherit;
+  font-weight: 600;
+}
+#pin-card .pc-to {
+  border: 0;
+  background: #146d50;
+  color: #fff;
+}
+#pin-card .pc-from {
+  border: 1px solid #146d50;
+  background: transparent;
+  color: #146d50;
+}
+/* The planner's own styles load with its chunk (features/plan/plan.css); these keep its empty hosts hidden until then. */
+#plan-sheet[hidden] {
+  display: none;
+}
+#plan-picker[hidden] {
+  display: none;
 }

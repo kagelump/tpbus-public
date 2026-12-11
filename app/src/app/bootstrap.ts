@@ -103,7 +103,7 @@ import { directionName } from '../core/compass';
 import { mountCompassDial } from '../ui/compass-dial';
 import { readSavedView, VIEW_KEY } from '../core/launch-view';
 import { loadQuickStops, QuickStopsKeeper } from '../data/quick-stops';
-import { userFixUsable, type UserFix } from '../core/user-fix';
+import { LAST_FIX_MAX_MS, USER_FIX_MAX_ACCURACY_M, userFixUsable, type UserFix } from '../core/user-fix';
 import { esc } from '../ui/cards';
 import { installationIdentity } from '../adapters/installation-identity';
 import { createMeasurement } from './measurement';
@@ -145,7 +145,8 @@ import { liveClock, liveScheduler } from '../platform/clock';
 import { occurrenceAfterContext, routeSync, type RouteSyncResult } from '../core/route-sync';
 import type { StaticIndex, Place, Direction, StopLocation, ArrivalsResult } from '../core/types';
 import { createDeviceClockMonitor, fetchTrustedTime, resultClocks } from '../data/trusted-time';
-import { TRUSTED_TIME_URL } from '../config';
+import { PLACES_BASE, TRUSTED_TIME_URL, WALK_BASE } from '../config';
+import { distM } from '../core/geo';
 import { GeoBundles } from '../services/geo-bundles';
 import { liveLog } from '../platform/log';
 import { liveGeoFetch } from '../platform/assets';
@@ -171,10 +172,14 @@ import { RecentsStore } from '../core/recents';
 import { visibleCentre } from '../core/zero-state';
 import { MapIntentStore } from '../presentation/map-intent';
 import { CameraDirector, EVERY_AXIS, sceneAnchor, sceneFit, sceneOpen } from '../presentation/camera-director';
-import { PlanController, type PlanOrigin } from '../features/plan/controller';
+import type { Here, PlanController } from '../features/plan/controller';
 import type { PlanDestination } from '../features/plan/model';
-import { PlanScreen } from '../features/plan/screen';
-import { PlanSheetView } from '../features/plan/view';
+import type { PlanScreen } from '../features/plan/screen';
+import type { TripController } from '../features/trip/controller';
+import type { PlanPicker } from '../features/plan/picker';
+import { PinCard } from '../features/plan/pin-card';
+import { placeEndpoint } from '../features/search/places';
+import { PlaceSource } from './place-source';
 import {
   focusControl,
   focusQuietly,
@@ -188,12 +193,15 @@ import {
 } from '../ui/focus';
 import {
   firstAvailableDirection,
+  frameKey,
   routeFocusIntent,
   searchOverlayForBack,
   type CameraSnapshot,
   type Detent,
   type MapFrame,
   type NavigationFrame,
+  type PlanEndpoint,
+  type PlanPoint,
   type RouteFrame,
   type SearchFrame,
 } from '../core/navigation';
@@ -413,6 +421,10 @@ export function bootstrap(env: AppEnv): void {
     stopChoose: new Channel<[options: TapDot[]]>(),
     /** A tap on bare map: a subscriber that closes a card claims it (the host then skips its own empty-map handling). */
     emptyTap: new ClaimChannel<[]>(),
+    /** A long press on the map (the GL JS renderer): the planner's dropped pin. */
+    longPress: new Channel<
+      [coordinate: readonly [number, number], point: { x: number; y: number }, stop: { placeId: string; locationId: string } | null]
+    >(),
   };
   const sheetEvents = {
     frame: new Channel<[f: SceneFrame, p: number]>(),
@@ -434,6 +446,7 @@ export function bootstrap(env: AppEnv): void {
     onLocationTap: mapEvents.locationTap,
     onStopChoose: mapEvents.stopChoose,
     onEmptyTap: mapEvents.emptyTap,
+    onLongPress: mapEvents.longPress,
   });
   bindSlots(ctl, { onFrame: sheetEvents.frame, onReleaseToPeek: sheetEvents.releaseToPeek });
   /** `window.__tpbus.view` (dev and VITE_DEBUG builds), once the map is up: the browser flows' renderer-neutral view of the map. */
@@ -581,9 +594,27 @@ export function bootstrap(env: AppEnv): void {
     },
     plan: {
       kind: 'plan',
-      mount: frame => planScreen.apply(frame),
+      mount: frame => {
+        if (plan) return plan.screen.apply(frame);
+        // The first plan: its chunk loads, then the frame mounts unless the rider has gone elsewhere meanwhile.
+        const epoch = router.epoch;
+        loadPlan().then(
+          p => {
+            const f = router.nav.current;
+            if (router.isCurrent(epoch) && f.kind === 'plan') p.screen.apply(f);
+          },
+          () => {
+            // The chunk did not load (offline web, a broken update): say so and leave the empty plan; the next try loads again.
+            planLoading = null;
+            toast(tr(uiLang(), '目前無法開啟路線規劃，請稍後再試', "Can't open trip planning right now. Try again later"));
+            if (router.isCurrent(epoch) && router.nav.current.kind === 'plan') goBack();
+          },
+        );
+      },
       unmount: () => {
-        planScreen.release();
+        plan?.picker.hide(true);
+        $('plan-picker').hidden = true;
+        plan?.screen.release();
         $('sheet').classList.remove('is-plan');
       },
     },
@@ -1027,6 +1058,7 @@ export function bootstrap(env: AppEnv): void {
       button.textContent = reportButtonLabel(l);
     });
     $('aboutbtn').textContent = tr(l, '關於', 'About');
+    $('planbtn').textContent = tr(l, '規劃路線', 'Plan a trip');
     $('favbtn').textContent = tr(l, '收藏站牌', 'Favorite stops');
     $('themebtn').textContent = tr(l, '地圖配色', 'Map colours');
     syncKeypadSideButton(l);
@@ -1101,7 +1133,7 @@ export function bootstrap(env: AppEnv): void {
   language.subscribe(() => localizeStatic());
   language.subscribe(() => reportSheet?.localize());
   language.subscribe(() => {
-    if (router.mounted === 'plan') planScreen.relabel();
+    if (router.mounted === 'plan') plan?.screen.relabel();
   });
   language.subscribe(() => rideReminder?.refreshLanguage());
   language.subscribe(() => {
@@ -1880,48 +1912,187 @@ export function bootstrap(env: AppEnv): void {
   }
 
   // ── The journey planner (features/plan): a place's route options, the sheet at half (Ryan, 2026-12-11) ──
-  const planController = new PlanController({
-    index: () => catIndex(),
-    lang: () => uiLang(),
-    now: () => Date.now(),
-    arrivals: ids => data.arrivals(ids),
-  });
-  const planScreen = new PlanScreen({
-    controller: planController,
-    view: new PlanSheetView($('plan-sheet'), {
-      select: key => planScreen.select(key),
-      close: () => goBack(),
-      showAll: () => planController.showAll(),
-      // Start, or a tapped ride: the route at its boarding stop, so its live arrivals there show; Back returns to the plan.
-      openRide: s => void routeScreen.open(s.routeId, s.direction, { contextLocationId: s.fromLocationId }),
-    }),
-    lang: () => uiLang(),
-    index: () => catIndex(),
-    origin: (): PlanOrigin => {
-      const f = userFix();
-      if (userFixUsable(f, Date.now())) return { lat: f.lat, lon: f.lon, kind: 'you' };
-      const c = snapshotCamera();
-      return { lat: c.center[1], lon: c.center[0], kind: 'map' };
-    },
-    shapes: source => geo.cityShapes(source),
-    writeLegs: legs => mapIntent.writePlan({ legs }),
-    showSheet: detent => showPlanSheet(detent),
-    frame: (points, detent) => {
-      const stops = points.map(
-        ([lon, lat], i) => ({ stopId: `plan:${i}`, location: { lon, lat } }) as unknown as routeMapCore.RouteMapStop,
-      );
-      const cam = routeMapCore.fitRouteCamera(stops, routeFitViewport(detent), { allowSingle: true, minZoom: 10 });
-      // After the sheet's opening move: a fit requested during it would be cut short by it.
-      if (cam)
-        void planOpening.then(() => {
-          if (router.mounted === 'plan')
-            void cameraDirector.request(sceneFit('route', snapshotCamera(), cam, routeMap.ROUTE_FIT_DURATION_MS));
+  /** Where the rider is, for the planner: a fresh fix, an older one it may use with its time, a fix on its way, or none. */
+  function planHere(): Here {
+    const f = userFix();
+    const now = Date.now();
+    if (userFixUsable(f, now)) return { kind: 'fresh', lat: f.lat, lon: f.lon };
+    const old = userFix(); // the type guard above narrows `f` to null on this side, but an old or coarse fix is still a fix
+    // An older fix may stand in, with its time; a coarse one may not (it could be blocks away, and "from HH:MM" would not say why).
+    const precise = !!old && (old.accuracy === null || (Number.isFinite(old.accuracy) && old.accuracy <= USER_FIX_MAX_ACCURACY_M));
+    if (old && precise && now - old.at <= LAST_FIX_MAX_MS) return { kind: 'last', lat: old.lat, lon: old.lon, at: old.at };
+    const st = locationService.state.get();
+    if (locationSupported() && st.watching) return { kind: 'locating' };
+    return { kind: 'none', denied: st.permission === 'denied' || !locationSupported() };
+  }
+  /** The planner, loaded on its first use (features/plan/feature): its classes, the router and the network stay out of the launch bundle. */
+  type LoadedPlan = { controller: PlanController; screen: PlanScreen; picker: PlanPicker; trip: TripController };
+  let plan: LoadedPlan | null = null;
+  let planLoading: Promise<LoadedPlan> | null = null;
+  function loadPlan(): Promise<LoadedPlan> {
+    return (planLoading ??= import('../features/plan/feature').then(feature => {
+      const { PlanController, PlanScreen, PlanSheetView, PlanPicker, TripController, TripSheetView } = feature;
+      const planController = new PlanController({
+        index: () => catIndex(),
+        lang: () => uiLang(),
+        now: () => Date.now(),
+        arrivals: ids => data.arrivals(ids),
+        here: planHere,
+        waitForFix: ms =>
+          new Promise<Here>(resolve => {
+            let done = false;
+            const finish = () => {
+              if (done) return;
+              done = true;
+              off();
+              clearTimeout(timer);
+              resolve(planHere());
+            };
+            const off = locationService.state.subscribe((now, prev) => {
+              if (now.fix !== prev.fix) finish();
+            });
+            const timer = setTimeout(finish, ms);
+          }),
+        online: () => navigator.onLine,
+        // The walking map (about 6.4 MB gzipped, shipped in the app) loads on the first plan, in its own chunk.
+        walks: () => import('./walk-load').then(m => m.loadWalkProvider(WALK_BASE, 'gzip')),
+        // Fares: both cities' fare feeds, loaded with the first plan (a failed load leaves fares unknown and is tried again next plan).
+        loadFares: () => import('./plan-fares').then(m => m.loadPlanFares(catIndex())),
+      });
+      // A tapped ride (or Start of a plan from elsewhere or for later): the route at its boarding stop, so its live arrivals there show;
+      // Back returns to the plan. The boarding occurrence's own stop id: on a loop route the same location can come twice.
+      const openPlanRide = (s: { routeId: string; direction: Direction; boarding: number; fromLocationId: string }) => {
+        const visit = catIndex().sequences[`${s.routeId}:${s.direction}`]?.[s.boarding];
+        void routeScreen.open(s.routeId, s.direction, {
+          contextLocationId: s.fromLocationId,
+          // Undefined (any visit of the location) unless the occurrence checks out: a null stop id would match nothing.
+          ...(visit?.locationId === s.fromLocationId ? { contextStopId: visit.stopId } : {}),
         });
-    },
-    updateFrame: fn => router.update(f => (f.kind === 'plan' ? fn(f) : f)),
-    detent: () => detentOf(ctl.p),
-    back: () => goBack(),
-  });
+      };
+      // ── The active trip (features/trip): after Start, the sheet follows the rider (Ryan's v2 design, 2026-12-11) ──
+      const tripController = new TripController({
+        index: () => catIndex(),
+        network: () => planController.network(),
+        walks: () => planController.walks(),
+        lang: () => uiLang(),
+        now: () => Date.now(),
+        arrivals: ids => data.arrivals(ids),
+        fix: () => {
+          const f = locationService.state.get().fix;
+          return f && { lat: f.lat, lon: f.lon, at: f.takenAt, accuracy: f.accuracyM };
+        },
+        onFix: fn =>
+          locationService.state.subscribe((now, prev) => {
+            const f = now.fix;
+            if (f && f !== prev.fix) fn({ lat: f.lat, lon: f.lon, at: f.takenAt, accuracy: f.accuracyM });
+          }),
+        after: (ms, fn) => {
+          const t = setTimeout(fn, ms);
+          return () => clearTimeout(t);
+        },
+        feedsChanged: () => syncJourneyFeed(),
+        ended: () => {
+          if (router.mounted === 'plan') plan?.screen.endTrip();
+        },
+      });
+      const planScreen = new PlanScreen({
+        controller: planController,
+        trip: tripController,
+        tripView: new TripSheetView($('trip-sheet'), $('trip-pill'), { end: () => planScreen.endTrip() }),
+        view: new PlanSheetView(
+          $('plan-sheet'),
+          {
+            select: key => planScreen.select(key),
+            close: () => goBack(),
+            showAll: () => planController.showAll(),
+            openRide: s => openPlanRide(s),
+            pick: end => openPlanPicker(end),
+            swap: () => planScreen.swap(),
+            setDepartAt: ms => planScreen.setDepartAt(ms),
+            locate: () => {
+              void locationService.request({ ...LOCATE_NOW, purpose: 'locate' }).then(
+                () => planScreen.replan(),
+                () => planScreen.replan(),
+              );
+            },
+            settings: () => {
+              location.href = 'app-settings:'; // as the nearby hint does: Capacitor hands it to iOS, which opens this app's Settings
+            },
+            replan: () => planScreen.replan(),
+            // Start from the rider's location now: the active trip. A plan from elsewhere or for later: the first ride's route, as before.
+            start: s => {
+              if (!planScreen.startTrip()) openPlanRide(s);
+            },
+          },
+          {
+            maps: () => {
+              const p = Capacitor.getPlatform();
+              const apple = p === 'ios' || /iPhone|iPad|Macintosh/.test(navigator.userAgent);
+              return { target: apple ? 'apple' : 'google', named: p !== 'web' };
+            },
+            now: () => Date.now(),
+          },
+        ),
+        lang: () => uiLang(),
+        index: () => catIndex(),
+        shapes: source => geo.cityShapes(source),
+        writeLegs: legs => mapIntent.writePlan({ legs }),
+        showSheet: detent => showPlanSheet(detent),
+        frame: (points, detent) => {
+          const stops = points.map(
+            ([lon, lat], i) => ({ stopId: `plan:${i}`, location: { lon, lat } }) as unknown as routeMapCore.RouteMapStop,
+          );
+          const cam = routeMapCore.fitRouteCamera(stops, routeFitViewport(detent), { allowSingle: true, minZoom: 10 });
+          // After the sheet's opening move: a fit requested during it would be cut short by it.
+          if (cam)
+            void planOpening.then(() => {
+              if (router.mounted === 'plan')
+                void cameraDirector.request(sceneFit('route', snapshotCamera(), cam, routeMap.ROUTE_FIT_DURATION_MS));
+            });
+        },
+        updateFrame: fn => router.update(f => (f.kind === 'plan' ? fn(f) : f)),
+        detent: () => detentOf(ctl.p),
+        back: () => goBack(),
+      });
+      const picker = new PlanPicker($('plan-picker'), {
+        lang: () => uiLang(),
+        stops: q =>
+          search(searchIndex(), q, 20, uiLang())
+            .flatMap(h => (h.kind === 'place' ? [placeOf(h.placeId)] : []))
+            .flatMap(p =>
+              p ? [{ kind: 'stop' as const, name: nameFor(uiLang(), p.name, p.nameEn), lat: p.lat, lon: p.lon, locationId: p.id }] : [],
+            ),
+        places: {
+          get state() {
+            return placeSource.state;
+          },
+          ensure: () => placeSource.ensure(),
+          rows: q => {
+            const f = userFix();
+            return placeSource.search(q, uiLang(), f ? { lat: f.lat, lon: f.lon } : null);
+          },
+          refine: q => placeSource.refine(q),
+        },
+        storage: homeStorage,
+        pick: (end, e) => {
+          closePlanPicker();
+          planScreen.setEnd(end, e);
+        },
+        mapMode: on => {
+          $('plan-sheet').hidden = true;
+          ctl.settle(progressOf(on ? 'peek' : 'full'), 240);
+        },
+        cancel: () => void closePlanPicker(),
+        center: () => {
+          const c = snapshotCamera().center;
+          return { lat: c[1], lon: c[0] };
+        },
+        nameAt: (lat, lon) => pointName(lat, lon),
+      });
+      plan = { controller: planController, screen: planScreen, picker, trip: tripController };
+      return plan;
+    }));
+  }
   /** The planner sheet's opening camera move, while it runs. */
   let planOpening: Promise<unknown> = Promise.resolve();
   /** The planner's sheet: the shared sheet in its route geometry, with the planner's panel in place of the stop or route content. */
@@ -1949,12 +2120,86 @@ export function bootstrap(env: AppEnv): void {
     startBuses(null);
     updateNavControls();
   }
-  /** Open the planner to a place (place search's tap calls this; `window.__tpbus.openPlan` in dev builds). */
-  function openPlan(destination: PlanDestination) {
-    if (follow.riding) return;
+  /** Open the planner to a place or point: place search results, the trip-end picker, the dropped pin, the 規劃路線 menu item
+   *  (`window.__tpbus.openPlan` in dev builds). */
+  function openPlan(destination: PlanDestination | PlanEndpoint | null, origin: PlanEndpoint | null = { kind: 'you' }) {
+    pinCard.hide();
+    if (follow.riding) {
+      const msg = tr(uiLang(), '搭車中，下車後再規劃新路線。', "You're on a bus. Plan a new trip after you get off.");
+      announce(msg);
+      toast(msg);
+      return;
+    }
+    const to: PlanEndpoint | null = !destination ? null : 'kind' in destination ? destination : { kind: 'place', ...destination };
     syncCurrentFrame();
-    router.push({ kind: 'plan', destination, selectedKey: null, detent: 'half', camera: snapshotCamera() });
+    router.push({ kind: 'plan', origin, destination: to, departAt: null, selectedKey: null, detent: 'half', camera: snapshotCamera() });
     applyNavigationFrame(router.nav.current, 'navigate');
+  }
+  /** Choose one end of the planner's trip: the picker over the plan sheet, at full height. */
+  function openPlanPicker(end: 'from' | 'to') {
+    if (!plan || router.mounted !== 'plan') return;
+    const trip = plan.controller.view.get().trip;
+    const other = end === 'from' ? trip.to : trip.from;
+    $('plan-sheet').hidden = true;
+    plan.picker.show(end, other?.kind !== 'you');
+    ctl.settle(progressOf('full'), 240);
+  }
+  /** Back to the plan sheet from the picker (or its map pick), at half height. */
+  function closePlanPicker() {
+    if (!plan?.picker.open) return false;
+    const end = plan.picker.which;
+    plan.picker.hide();
+    $('plan-sheet').hidden = router.mounted !== 'plan';
+    ctl.settle(progressOf('half'), 240);
+    // Back to the 從 / 到 row that opened the picker.
+    $('plan-sheet').querySelector<HTMLElement>(`.pl-end[data-end="${end}"]`)?.focus({ preventScroll: true });
+    return true;
+  }
+  // ── Long press on the map (trip setup design 2.4b): a dropped pin with 到這裡的路線 / 從這裡出發. On the free map and a stop only: not while
+  // riding, searching or planning (the planner's own map pick is 在地圖上選擇). The GL JS map sends it; the native maps do not yet.
+  const pinCard = new PinCard($('pin-card'), $('drop-pin'), {
+    lang: () => uiLang(),
+    haptic: () => haptic(),
+    announce: t => announce(t),
+    routesTo: p => openPlan(p),
+    startFrom: p => {
+      openPlan(null, p);
+      void loadPlan().then(() => openPlanPicker('to'));
+    },
+  }); // The card belongs to the screen it was dropped on: any navigation (a stop tapped, a ride started, the plan) takes it away.
+  let pinFrameKey = `${router.nav.current.kind}:${frameKey(router.nav.current)}`;
+  router.state.subscribe(st => {
+    const k = `${st.nav.current.kind}:${frameKey(st.nav.current)}`;
+    if (k !== pinFrameKey) {
+      pinFrameKey = k;
+      pinCard.hide();
+    }
+  });
+
+  mapEvents.longPress.on((coordinate, point, stop) => {
+    if (follow.riding || (router.mounted !== 'map' && router.mounted !== 'stop') || searchScreen.searchCtl.engaged) return;
+    const [lon, lat] = coordinate;
+    const place = stop ? placeOf(stop.placeId) : undefined;
+    const named = place ? { name: nameFor(uiLang(), place.name, place.nameEn), sub: tr(uiLang(), '站牌', 'Stop') } : pointName(lat, lon);
+    const at: PlanPoint = place
+      ? { kind: 'stop', name: named.name, lat: place.lat, lon: place.lon, locationId: place.id }
+      : { kind: 'pin', name: named.name, lat, lon };
+    const r = $('map').getBoundingClientRect();
+    pinCard.show(at, { x: r.left + point.x, y: r.top + point.y }, named.sub, matchMedia('(prefers-reduced-motion: reduce)').matches);
+  });
+  mapEvents.freeMove.on((_c, userInitiated = false) => {
+    if (userInitiated) pinCard.mapMoved();
+  });
+  /** A map point's name for the planner: the nearest stop within 300 m ("… 附近"), else '' (shown as 地圖上的位置). */
+  function pointName(lat: number, lon: number): { name: string; sub: string } {
+    let best: { d: number; name: string } | null = null;
+    for (const p of catPlaces()) {
+      const d = distM(lat, lon, p.lat, p.lon);
+      if (d <= 300 && (!best || d < best.d)) best = { d, name: nameFor(uiLang(), p.name, p.nameEn) };
+    }
+    return best
+      ? { name: tr(uiLang(), `${best.name}附近`, `Near ${best.name}`), sub: tr(uiLang(), '地圖上的位置', 'Point on map') }
+      : { name: '', sub: '' };
   }
   function syncScreenState() {
     router.mount(router.nav.current.kind);
@@ -2053,7 +2298,10 @@ export function bootstrap(env: AppEnv): void {
       : (src, idx, signal) => fetchEventBatch(src, idx, signal, FIXTURE_OFFLINE ? FIXTURE_FEEDS : undefined),
     loaders: { busColors: loadBusColors },
     predictor: createPredictor({ simEnabled: Q.get('sim') !== '0', log: (msg, fields) => tlog(msg, undefined, fields), geo }),
-    onBatch: batch => journey?.vehicleReports(batch),
+    onBatch: batch => {
+      journey?.vehicleReports(batch);
+      plan?.trip.vehicleReports(batch);
+    },
     onChange: () => {
       mapHost.buses?.wake();
       refreshRouteBusHighlight();
@@ -2070,7 +2318,12 @@ export function bootstrap(env: AppEnv): void {
       routeCamera.updateArrival();
       if (route && routeNextBusText(route) !== shownNextBusText) repaintRouteArrivals();
     },
-    journey: () => journeyGps({ journeyCity: journey?.vehicleFeed() ?? null, feeds: Object.keys(BUS_FEEDS), index: catalog.get()?.index }),
+    journey: () =>
+      journeyGps({
+        journeyCity: journey?.vehicleFeed() ?? plan?.trip.feeds()[0] ?? null,
+        feeds: Object.keys(BUS_FEEDS),
+        index: catalog.get()?.index,
+      }),
     initialShapes: () => (routeRoadBundle && roadShapeSet ? { bundle: routeRoadBundle, cities: roadShapeSet.loaded } : null),
     log: (msg, fields) => tlog(msg, undefined, fields),
     layer: () => {
@@ -2293,6 +2546,8 @@ export function bootstrap(env: AppEnv): void {
   /** Back reverses exactly one meaningful destination transition (‹ chip, Esc, Android/browser Back). */
   function goBack() {
     if (document.querySelector('dialog[open]')) return; // a modal dialog (favorites, about) consumes its own Back/Escape
+    if (router.mounted === 'plan' && closePlanPicker()) return; // the planner's picker (or its map pick) is a Back target of its own
+    if (pinCard.hide()) return; // the dropped pin's card
     if (follow.riding) {
       follow.end(true); // Back leaves the ride first: the one transition the user made
       return;
@@ -2316,7 +2571,8 @@ export function bootstrap(env: AppEnv): void {
         stopScreen.closePlace();
         return;
       }
-      if (router.mounted === 'search') {
+      // A plan opened with nothing before it (the first screen, or a deep link): Back closes it to the map, like search.
+      if (router.mounted === 'search' || router.mounted === 'plan') {
         const camera = snapshotCamera();
         router.closeToMap(camera);
         router.show(router.nav.current, 'back');
@@ -2361,6 +2617,10 @@ export function bootstrap(env: AppEnv): void {
     { stop: () => stopView.renderCards(), route: repaintRouteArrivals },
   );
   document.addEventListener('visibilitychange', repaintRouteArrivals);
+  // Back from the maps app (or anywhere): an old depart-now plan is planned again, keeping the option shown.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && router.mounted === 'plan') plan?.screen.resume();
+  });
 
   /** Map-corner approximation caption: visible above the live sheet edge, retired at the full detent. */
   const partialFrameText = () => tr(uiLang(), '已達最小縮放，部分站點在畫面外', 'Minimum zoom; some stops are outside the view');
@@ -2559,6 +2819,8 @@ export function bootstrap(env: AppEnv): void {
       })
     : undefined;
   if (postHogSearchQa) window.addEventListener('pagehide', postHogSearchQa.controls.stop);
+  /** Place search's data, shipped in the app and loaded on the first place search (app/place-source.ts). */
+  const placeSource = new PlaceSource({ base: PLACES_BASE, changed: () => searchScreen.searchCtl.placesChanged() });
   const searchScreen = new SearchScreenController({
     $,
     analytics: postHogSearchQa?.analytics ?? telemetry?.analytics ?? measurement.analytics,
@@ -2596,6 +2858,17 @@ export function bootstrap(env: AppEnv): void {
     routeScreen,
     stopScreen,
     stopView,
+    places: placeSource,
+    choosePlace: row => {
+      if (row.inArea) return openPlan(placeEndpoint(row));
+      // Outside Taipei and New Taipei: no planner (v1), the map goes to the place.
+      const live = snapshotCamera();
+      const target: CameraSnapshot = { ...live, center: [row.lon, row.lat], zoom: Math.max(live.zoom, 15) };
+      void cameraDirector.request(sceneFit('recenter', live, target, routeMap.ROUTE_FIT_DURATION_MS));
+      announce(
+        tr(uiLang(), `${row.name}不在規劃範圍，已移到地圖上的位置`, `${row.name} is outside the planning area; the map moved there`),
+      );
+    },
   });
   const qi = searchScreen.qi,
     res = searchScreen.res,
@@ -3033,7 +3306,7 @@ export function bootstrap(env: AppEnv): void {
     } else if (previous?.kind === 'stop') {
       const item = placeOf(previous.placeId);
       target = nameFor(uiLang(), item?.name ?? tr(uiLang(), '站牌', 'Stop'), item?.nameEn);
-    }
+    } else if (previous?.kind === 'plan') target = tr(uiLang(), '路線規劃', 'Trip plan');
     const label = tr(uiLang(), `返回 ${target}`, `Back to ${target}`);
     button.setAttribute('aria-label', label);
     button.title = label;
@@ -3593,6 +3866,15 @@ export function bootstrap(env: AppEnv): void {
     searchScreen.closeSearchForAction();
     home.openTab('starred');
   });
+  // 規劃路線: the planner with no destination, its picker open (the way in that needs no long-press: trip setup design 2.4c).
+  $('planbtn').addEventListener('click', () => {
+    if (afterData(() => $('planbtn').click())) return;
+    setMenu(false);
+    flushPendingClose();
+    searchScreen.closeSearchForAction();
+    openPlan(null);
+    void loadPlan().then(() => openPlanPicker('to'));
+  });
   $('menulang').addEventListener('click', toggleLanguage);
   let busesWanted = false;
   /** Predicted signal dots (experimental) ride along with the live-bus visualiser: the bundle loads only once it is switched on, independently of the bus ETA predictor. */
@@ -3615,6 +3897,7 @@ export function bootstrap(env: AppEnv): void {
       // The card can open with no page input (a native map tap, the chooser replayed after the data): Back must still know it (#639).
       syncBrowserBackArmed();
     };
+    mapEvents.emptyTap.on(() => pinCard.hide());
     mapEvents.emptyTap.on(() => {
       const open = mc.isOpen();
       mc.close();
@@ -3884,6 +4167,7 @@ export function bootstrap(env: AppEnv): void {
     syncHomeLocation();
     home.offerFix({ lat: f.lat, lon: f.lon, accuracy: f.accuracyM });
     if (launch.pending) launch.fix({ lat: f.lat, lon: f.lon, accuracy: f.accuracyM, takenAt: f.takenAt });
+    if (router.mounted === 'plan' && f.source !== 'saved') plan?.screen.fixChanged(f);
   }
   /** Launch: the saved fix (if recent and permission is still granted) shows at once and the watch starts; without permission, ask once.
    *  Denied or unavailable: no dot, the map stays, ◎ still explains and retries. */
@@ -4063,8 +4347,14 @@ export function bootstrap(env: AppEnv): void {
         selectPlace: (id: string, locId?: string) => stopScreen.selectPlace(id, locId),
         closePlace: () => stopScreen.closePlace(),
         openPlan,
+        get tripState() {
+          return plan?.trip.trip ?? null;
+        },
+        get tripView() {
+          return plan?.trip.view.get() ?? null;
+        },
         get planView() {
-          return planController.view.get();
+          return plan?.controller.view.get() ?? null;
         },
         locateNearby,
         openFavorite,

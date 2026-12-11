@@ -1,26 +1,106 @@
-// features/plan/controller: the journey planner sheet's session, headless (D7): where the rider is going, from where, the plan and the
-// option shown. It plans at once from the published headways, then again once the live arrivals at the stops near the origin are in, so
-// the first bus's wait is the feed's where it has one. No DOM, no map, no navigation: the screen shows what `view` holds.
+// features/plan/controller: the journey planner sheet's session, headless (D7): the trip (from, to, when), the plan and the option
+// shown. It plans at once from the published headways, then again once the live arrivals at the stops near the start are in, so the
+// first bus's wait is the feed's where it has one. A leave-at trip skips the live pass: its waits are frequency estimates and say so.
+// No DOM, no map, no navigation: the screen shows what `view` holds.
+//
+// Trip setup (design of 2026-12-11, /mnt/project-files/journey-planner/trip-setup-design.md): either end is the rider's location, a
+// place, a stop or a point on the map; the rider can swap them and choose when to leave. "Your location" is resolved here when
+// planning: a fresh fix, else a recent one labelled with its time, else no plan until the rider chooses a start (never a silent plan
+// from the map's centre).
 import { store, type ReadStore } from '../../core/store';
-import type { Lang } from '../../core/i18n';
+import { distM } from '../../core/geo';
+import { tr, type Lang } from '../../core/i18n';
+import { taipeiClock } from '../../core/intercity-schedule';
+import { LAST_FIX_MAX_MS } from '../../core/user-fix';
+import { endpointKey, type PlanEndpoint } from '../../core/navigation';
 import { accessLocations, liveArrivals, liveWait } from '../../core/planner/live';
-import { buildTransitNetwork, type TransitNetwork } from '../../core/planner/network';
-import { ACCESS_MAX_M, plan, type Itinerary, type Plan } from '../../core/planner/router';
+import { buildTransitNetwork, TRANSFER_MAX_M, walkSeconds, withWalkTransfers, type TransitNetwork } from '../../core/planner/network';
+import { ACCESS_MAX_M, plan, type Itinerary, type Plan, type PlannerWalks, type PlanRequest } from '../../core/planner/router';
+import type { WaitProvider } from '../../core/planner/timing';
+import { itineraryFare } from '../../core/planner/fares';
+import { DEFAULT_RIDER } from '../../core/fares/types';
+import type { FareRegistry } from '../../core/fares/engine';
+import type { WalkProvider } from '../../core/walking/provider';
+import { buildTransfersInSlices } from '../../core/walking/transfers';
 import type { ArrivalsResult, StaticIndex } from '../../core/types';
-import { optionSteps, presentPlan, type OptionRow, type PlanDestination, type PlanStep } from './model';
+import {
+  endpointName,
+  fareSummaryText,
+  fareQuote,
+  optionShape,
+  type FareQuote,
+  optionSteps,
+  presentPlan,
+  type FareOf,
+  type OptionRow,
+  type PlanStep,
+} from './model';
 
-/** Where the plan starts: the rider's own fix, or the map's centre when there is none fresh enough. */
-export interface PlanOrigin {
-  lat: number;
-  lon: number;
-  kind: 'you' | 'map';
+/** Where the rider is, as the planner may use it. */
+export type Here =
+  | { kind: 'fresh'; lat: number; lon: number }
+  /** An older fix (up to LAST_FIX_MAX_MS): usable, but said with its time. */
+  | { kind: 'last'; lat: number; lon: number; at: number }
+  /** Permission is granted and a fix is on its way. */
+  | { kind: 'locating' }
+  | { kind: 'none'; denied: boolean };
+
+/** How long to wait for a fix before asking for a start instead (design 2.1 rule 2). */
+export const LOCATE_WAIT_MS = 3000;
+/** Ends closer than this are the same place. */
+export const SAME_PLACE_M = 30;
+/** Ends closer than this are "just walk": only the walk and faster options show. */
+export const VERY_CLOSE_M = 250;
+/** A chosen time closer than this to now is "now". */
+export const LEAVE_NOW_SNAP_MS = 5 * 60_000;
+/** The rider has moved this far from where "your location" was planned. */
+export const MOVED_M = 150;
+/** On return to the app, a depart-now plan older than this is planned again. */
+export const RESUME_REPLAN_MS = 60_000;
+
+export interface PlanTrip {
+  from: PlanEndpoint | null;
+  to: PlanEndpoint | null;
+  /** Leave at (epoch ms); null: now. */
+  departAt: number | null;
 }
 
+/** A trip end resolved to a point, with its name. */
+export interface ResolvedEnd {
+  lat: number;
+  lon: number;
+  name: string;
+  /** The rider's own location. */
+  you: boolean;
+  /** Set when "your location" is an older fix: when it was taken. */
+  lastAt?: number;
+}
+
+/** Why there is no plan to show: an end is missing or the ends are the same. */
+export type PlanProblem = 'noOrigin' | 'noDestination' | 'noLocation' | 'locationDenied' | 'same';
+
+/** The one-line notice above the options. */
+export type PlanNotice = { kind: 'lastFix'; at: string } | { kind: 'timePassed' } | { kind: 'moved' } | { kind: 'optionGone' };
+
+/** The status slot beside the time chip. */
+export type LiveNote = 'updating' | 'updated' | 'failed' | 'offline' | null;
+
 export interface PlanView {
-  destination: PlanDestination | null;
-  origin: PlanOrigin | null;
-  /** `loading`: no plan yet; `ready`: options (maybe none, see `plan.empty`); `live`: refined with live arrivals. */
-  status: 'idle' | 'loading' | 'ready' | 'live';
+  trip: PlanTrip;
+  from: ResolvedEnd | null;
+  to: ResolvedEnd | null;
+  /**
+   * `locating`: waiting for a fix; `blocked`: no plan, see `problem`; `loading`: no plan yet; `ready`: options (maybe none, see
+   * `plan.empty`); `live`: refined with live arrivals.
+   */
+  status: 'idle' | 'locating' | 'blocked' | 'loading' | 'ready' | 'live';
+  problem: PlanProblem | null;
+  notice: PlanNotice | null;
+  liveNote: LiveNote;
+  /** The ends are within VERY_CLOSE_M: the walk's minutes and straight-line metres. */
+  close: { minutes: number; metres: number } | null;
+  /** When the plan was made (epoch ms). */
+  plannedAt: number;
   plan: Plan | null;
   /** The options shown (near-duplicates hidden unless `showAll`), and their itineraries, index for index. */
   rows: OptionRow[];
@@ -31,6 +111,8 @@ export interface PlanView {
   selectedKey: string | null;
   /** The selected option's timeline: walks, rides and the changes between them. */
   steps: PlanStep[];
+  /** The selected option's fare line ("票價　未知" without fare data); null for a walk. */
+  fareSummary: string | null;
 }
 
 export interface PlanControllerDeps {
@@ -40,12 +122,39 @@ export interface PlanControllerDeps {
   now(): number;
   /** Live arrivals at these boarding sides (the data worker's `arrivals`). */
   arrivals(locationIds: string[]): Promise<ArrivalsResult>;
+  /** Where the rider is now. */
+  here(): Here;
+  /** Resolves with a fix once one arrives, or with `here()` after `ms`. */
+  waitForFix(ms: number): Promise<Here>;
+  /** The network is reachable (false: plan from frequencies and say so). */
+  online(): boolean;
+  /** Fares, once fare data ships. */
+  fareOf?: FareOf;
+  /** Load the fare registry (both cities' fare feeds). Rejects when a feed fails: fares stay unknown and the next plan tries again. */
+  loadFares?: () => Promise<FareRegistry>;
+  /**
+   * The walking map (core/walking, loaded on the first plan). Until it is in, or if it fails, walks are straight-line estimates and
+   * say so; once it is in, the plan shown is worked out again with walks along it.
+   */
+  walks?: () => Promise<WalkProvider>;
+  /** Yields to the page between slices of preparing the walking map (default: a macrotask). */
+  pause?: () => Promise<void>;
 }
 
+/** Walking transfers by the walking map: the straight-line limit's time plus a minute, and a detour's worth of metres. */
+const WALK_TRANSFER_MAX_S = walkSeconds(TRANSFER_MAX_M) + 60;
+const WALK_TRANSFER_MAX_M = TRANSFER_MAX_M * 1.3;
+
 const IDLE: PlanView = {
-  destination: null,
-  origin: null,
+  trip: { from: null, to: null, departAt: null },
+  from: null,
+  to: null,
   status: 'idle',
+  problem: null,
+  notice: null,
+  liveNote: null,
+  close: null,
+  plannedAt: 0,
   plan: null,
   rows: [],
   itineraries: [],
@@ -53,57 +162,252 @@ const IDLE: PlanView = {
   showAll: false,
   selectedKey: null,
   steps: [],
+  fareSummary: null,
 };
 
 export class PlanController {
   private readonly s = store<PlanView>(IDLE);
   readonly view: ReadStore<PlanView> = this.s;
-  private net: { index: StaticIndex; net: TransitNetwork } | null = null;
+  private net: { index: StaticIndex; net: TransitNetwork; walked: { net: TransitNetwork; walks: PlannerWalks } | null } | null = null;
   private run = 0;
+  /** The walking map: loading, loaded, or failed (null: not asked for yet). */
+  private walkLoad: Promise<WalkProvider | null> | null = null;
+  /** The index whose walking transfers are being prepared. */
+  private walkPrep: StaticIndex | null = null;
+  /** The last plan's request and live waits, to plan again once walks are ready. */
+  private last: { run: number; req: PlanRequest; wait?: WaitProvider } | null = null;
+
+  /** The fare registry for an index, once loaded; a failed load is not kept, so the next plan tries again. */
+  private fares: { index: StaticIndex; reg: FareRegistry } | null = null;
+  private faresLoading = false;
 
   constructor(private readonly d: PlanControllerDeps) {}
 
-  /** The network for the current index, built once per index (about 0.1 s and 3 MB for Taipei and New Taipei). */
-  private network(): TransitNetwork {
-    const index = this.d.index();
-    if (this.net?.index !== index) this.net = { index, net: buildTransitNetwork(index) };
-    return this.net.net;
+  /** The network for the current index, with the walking map's transfers once they are ready. */
+  network(): TransitNetwork {
+    return this.planning().net;
   }
 
-  /** Plan to `destination` from `origin`; `selectedKey` keeps an option shown before (Back). Resolves when the live pass is done. */
-  async start(destination: PlanDestination, origin: PlanOrigin, selectedKey: string | null = null): Promise<void> {
+  /** The walking map as the router takes it, once ready for the current index (undefined: straight-line walks). */
+  walks(): PlannerWalks | undefined {
+    return this.planning().walks;
+  }
+
+  /** An option's fare: the given pricer (tests), else the loaded registry for an adult paying by card; null until fares load. */
+  private readonly fareOf: FareOf = it => {
+    if (this.d.fareOf) return this.d.fareOf(it);
+    const f = this.fares;
+    if (!f || f.index !== this.d.index()) return null;
+    return fareQuote(itineraryFare(f.reg, this.network(), it, DEFAULT_RIDER));
+  };
+
+  /** Start loading fares if they are not in for this index; when they arrive, the shown plan is priced. */
+  private ensureFares(): void {
+    const load = this.d.loadFares;
+    const index = this.d.index();
+    if (!load || this.faresLoading || this.fares?.index === index) return;
+    this.faresLoading = true;
+    load().then(
+      reg => {
+        this.faresLoading = false;
+        this.fares = { index, reg };
+        const v = this.s.get();
+        if (v.plan && index === this.d.index()) this.apply(v.plan, v.status, v.liveNote);
+      },
+      () => {
+        this.faresLoading = false;
+      },
+    );
+  }
+
+  /**
+   * The network for the current index, built once per index (about 0.1 s and 3 MB for Taipei and New Taipei), and the walking map
+   * once it is ready for it (asking for it starts preparing it).
+   */
+  private planning(): { net: TransitNetwork; walks?: PlannerWalks } {
+    const index = this.d.index();
+    if (this.net?.index !== index) this.net = { index, net: buildTransitNetwork(index), walked: null };
+    if (this.net.walked) return this.net.walked;
+    this.prepareWalks(index, this.net.net);
+    return { net: this.net.net };
+  }
+
+  /**
+   * Loads the walking map once, then prepares this network's stops and walking transfers a slice at a time (about 1.5 s of work for
+   * Taipei and New Taipei) and plans the trip shown again. Any failure leaves straight-line walks in place.
+   */
+  private prepareWalks(index: StaticIndex, net: TransitNetwork): void {
+    const load = this.d.walks;
+    if (!load || this.walkPrep === index) return;
+    this.walkPrep = index;
+    this.walkLoad ??= load().catch(err => {
+      console.warn('[tpbus] walking map failed to load; walks stay straight-line estimates', err);
+      return null;
+    });
+    const pause = this.d.pause ?? (() => new Promise<void>(r => setTimeout(r, 0)));
+    void (async () => {
+      const provider = await this.walkLoad;
+      if (!provider || this.net?.index !== index) return;
+      const targets = await provider.targetsInSlices(net.lat, net.lon, pause);
+      const n = net.ids.length;
+      const served = new Uint8Array(n);
+      for (let s = 0; s < n; s++) served[s] = net.patternsAt[s + 1]! > net.patternsAt[s]! ? 1 : 0;
+      const t = await buildTransfersInSlices(provider, targets, WALK_TRANSFER_MAX_S, WALK_TRANSFER_MAX_M, pause, {
+        from: served,
+        to: served,
+      });
+      if (this.net?.index !== index) return;
+      const net0 = this.net;
+      net0.walked = { net: withWalkTransfers(net, t), walks: { provider, targets } };
+      try {
+        this.replanWithWalks();
+      } catch (err) {
+        // Planning with walks failed: back to straight-line walks for this index, for good (walkPrep stays set).
+        net0.walked = null;
+        throw err;
+      }
+    })().catch(err => console.warn('[tpbus] walking map not used for planning', err));
+  }
+
+  /** Walks are ready: the plan on screen again, with them, keeping its status, note and the option shown. */
+  private replanWithWalks(): void {
+    const v = this.s.get();
+    const last = this.last;
+    if (!last || last.run !== this.run || (v.status !== 'ready' && v.status !== 'live')) return;
+    const { net, walks } = this.planning();
+    this.apply(plan(net, last.req, { wait: last.wait, walks }), v.status, v.liveNote);
+  }
+
+  /** "Your location" now, without waiting. */
+  private resolveYou(here: Here, lang: Lang): ResolvedEnd | Here {
+    const name = endpointName({ kind: 'you' }, lang);
+    if (here.kind === 'fresh') return { lat: here.lat, lon: here.lon, name, you: true };
+    if (here.kind === 'last' && this.d.now() - here.at <= LAST_FIX_MAX_MS)
+      return { lat: here.lat, lon: here.lon, name: lastFixName(here.at, lang), you: true, lastAt: here.at };
+    return here;
+  }
+
+  private resolve(e: PlanEndpoint, here: Here, lang: Lang): ResolvedEnd | Here {
+    if (e.kind === 'you') return this.resolveYou(here, lang);
+    return { lat: e.lat, lon: e.lon, name: endpointName(e, lang), you: false };
+  }
+
+  /**
+   * Plan `trip`; `selectedKey` keeps an option shown before (Back, a refresh). Resolves when the live pass is done. `notice` carries a
+   * notice to show with the new plan (a refresh's "option gone").
+   */
+  async start(trip: PlanTrip, selectedKey: string | null = null, notice: PlanNotice | null = null): Promise<void> {
     const run = ++this.run;
-    this.s.set({ ...IDLE, destination, origin, status: 'loading', selectedKey });
-    if (!this.d.index()) return; // the stop catalog is still loading: stay on "planning" rather than throw
-    const net = this.network();
-    const departAt = this.d.now();
-    const req = { from: { lat: origin.lat, lon: origin.lon }, to: { lat: destination.lat, lon: destination.lon }, departAt };
-    this.apply(plan(net, req), 'ready');
+    const d = this.d;
+    const lang = d.lang();
+    const showAll = this.s.get().showAll && sameTrip(this.s.get().trip, trip);
+    // A chosen time that has passed (the app was away) becomes now, once said.
+    let departAt = trip.departAt;
+    if (departAt !== null && departAt - d.now() < LEAVE_NOW_SNAP_MS) {
+      if (departAt < d.now()) notice = { kind: 'timePassed' };
+      departAt = null;
+    }
+    trip = { ...trip, departAt };
+    const base: PlanView = { ...IDLE, trip, showAll, selectedKey, notice };
+    if (!trip.from) return this.s.set({ ...base, status: 'blocked', problem: 'noOrigin' });
+    if (!trip.to) return this.s.set({ ...base, status: 'blocked', problem: 'noDestination' });
+
+    const usesYou = trip.from.kind === 'you' || trip.to.kind === 'you';
+    let here: Here = usesYou ? d.here() : { kind: 'none', denied: false };
+    let from = this.resolve(trip.from, here, lang);
+    let to = this.resolve(trip.to, here, lang);
+    if (usesYou && here.kind === 'locating' && (!isEnd(from) || !isEnd(to))) {
+      this.s.set({ ...base, status: 'locating' });
+      here = await d.waitForFix(LOCATE_WAIT_MS);
+      if (run !== this.run) return;
+      from = this.resolve(trip.from, here, lang);
+      to = this.resolve(trip.to, here, lang);
+    }
+    if (!isEnd(from) || !isEnd(to)) {
+      const h = (isEnd(from) ? to : from) as Here;
+      const denied = h.kind === 'none' && h.denied;
+      return this.s.set({ ...base, status: 'blocked', problem: denied ? 'locationDenied' : 'noLocation' });
+    }
+    const lastAt = from.lastAt ?? to.lastAt;
+    if (lastAt !== undefined && !notice) notice = { kind: 'lastFix', at: taipeiClock(lastAt) };
+    const resolved: PlanView = { ...base, notice, from, to };
+
+    const apart = distM(from.lat, from.lon, to.lat, to.lon);
+    const sameKey = trip.from.kind !== 'you' && trip.to.kind !== 'you' && endpointKey(trip.from) === endpointKey(trip.to);
+    if (apart < SAME_PLACE_M || sameKey) return this.s.set({ ...resolved, status: 'blocked', problem: 'same' });
+    const close = apart < VERY_CLOSE_M ? { minutes: Math.max(1, Math.round(walkSeconds(apart) / 60)), metres: roundClose(apart) } : null;
+
+    // The stop catalog is still loading: stay on "planning" rather than throw.
+    if (!d.index()) return this.s.set({ ...resolved, status: 'loading', close });
+    this.ensureFares();
+    const { net, walks } = this.planning();
+    const now = d.now();
+    const req: PlanRequest = { from: { lat: from.lat, lon: from.lon }, to: { lat: to.lat, lon: to.lon }, departAt: departAt ?? now };
+    const leaveAt = departAt !== null;
+    const online = d.online();
+    this.s.set({ ...resolved, status: 'loading', close, plannedAt: now });
+    this.last = { run, req };
+    this.apply(plan(net, req, { walks }), 'ready', leaveAt || !online ? (leaveAt ? null : 'offline') : 'updating');
+    if (leaveAt || !online) return;
     let live: ArrivalsResult;
     try {
-      live = await this.d.arrivals(accessLocations(net, req.from, ACCESS_MAX_M));
+      live = await d.arrivals(accessLocations(net, req.from, ACCESS_MAX_M));
     } catch {
+      if (run === this.run) this.s.set({ ...this.s.get(), liveNote: 'failed' });
       return; // the headway plan stands, each wait labelled as such
     }
     if (run !== this.run) return;
-    const now = this.d.now();
-    this.apply(plan(net, { ...req, departAt: now }, { wait: liveWait(liveArrivals(live), now) }), 'live');
+    const at = d.now();
+    const liveReq = { ...req, departAt: at };
+    const wait = liveWait(liveArrivals(live), at);
+    this.last = { run, req: liveReq, wait };
+    // The walking map may have come in while the arrivals were on their way.
+    const now2 = this.planning();
+    this.apply(plan(now2.net, liveReq, { wait, walks: now2.walks }), 'live', 'updated');
   }
 
-  private apply(p: Plan, status: PlanView['status']) {
+  private apply(p: Plan, status: PlanView['status'], liveNote: LiveNote) {
     const v = this.s.get();
-    const shown = presentPlan(p, this.d.index(), this.d.lang(), v.showAll);
+    let shown = presentPlan(p, this.d.index(), this.d.lang(), v.showAll, this.fareOf);
+    // Very close: the walk, and only what beats it.
+    if (v.close) {
+      const walk = shown.options.find(o => o.itinerary.legs.every(l => l.kind === 'walk'));
+      if (walk) shown = { ...shown, options: shown.options.filter(o => o === walk || o.itinerary.arriveAt < walk.itinerary.arriveAt) };
+    }
     const rows = shown.options.map(o => o.row);
-    const selectedKey = v.selectedKey && rows.some(r => r.key === v.selectedKey) ? v.selectedKey : (rows[0]?.key ?? null);
-    this.put({ ...v, status, plan: p, rows, itineraries: shown.options.map(o => o.itinerary), hidden: shown.hidden, selectedKey });
+    // The shown option by its key, else by its shape (the live pass moved a boarding), else the first.
+    const shape = v.selectedKey ? optionShape(v.selectedKey) : null;
+    const selectedKey =
+      (v.selectedKey && rows.find(r => r.key === v.selectedKey)?.key) ??
+      (shape !== null ? rows.find(r => optionShape(r.key) === shape)?.key : undefined) ??
+      rows[0]?.key ??
+      null;
+    this.put({
+      ...v,
+      status,
+      liveNote,
+      plan: p,
+      rows,
+      itineraries: shown.options.map(o => o.itinerary),
+      hidden: shown.hidden,
+      selectedKey,
+    });
   }
 
   /** Set the view, with the selected option's timeline worked out. */
   private put(v: PlanView) {
     const i = v.rows.findIndex(r => r.key === v.selectedKey);
     const it = i >= 0 ? v.itineraries[i] : undefined;
-    const steps = it ? optionSteps(it, this.d.index(), this.d.lang(), v.origin?.kind === 'you', v.destination?.name ?? '') : [];
-    this.s.set({ ...v, steps });
+    const lang = this.d.lang();
+    const steps = it
+      ? optionSteps(it, this.d.index(), lang, {
+          origin: v.from?.name ?? '',
+          originYou: !!v.from?.you && v.from.lastAt === undefined,
+          destination: v.to?.name ?? '',
+        })
+      : [];
+    const hasBus = !!it?.legs.some(l => l.kind === 'bus');
+    this.s.set({ ...v, steps, fareSummary: it && hasBus ? fareLine(this.fareOf(it), lang) : null });
   }
 
   select(key: string): void {
@@ -123,17 +427,85 @@ export class PlanController {
     const v = this.s.get();
     if (v.showAll) return;
     this.s.set({ ...v, showAll: true });
-    if (v.plan) this.apply(v.plan, v.status);
+    if (v.plan) this.apply(v.plan, v.status, v.liveNote);
+  }
+
+  /**
+   * The trip with its ends exchanged. "Your location" stays live wherever it lands, except an older fix, which becomes a fixed point so
+   * a stale fix never poses as a live destination (design 2.2). Null when an end is empty.
+   */
+  swapped(): PlanTrip | null {
+    const v = this.s.get();
+    const { from, to, departAt } = v.trip;
+    if (!from || !to) return null;
+    const pin = (e: PlanEndpoint, r: ResolvedEnd | null): PlanEndpoint =>
+      e.kind === 'you' && r?.lastAt !== undefined ? { kind: 'pin', name: '', lat: r.lat, lon: r.lon } : e;
+    return { from: pin(to, v.to), to: pin(from, v.from), departAt };
+  }
+
+  /** Whether the rider, planned from "your location", is now far from where the plan started. */
+  movedFrom(fix: { lat: number; lon: number }): boolean {
+    const v = this.s.get();
+    return !!v.from?.you && v.from.lastAt === undefined && distM(v.from.lat, v.from.lon, fix.lat, fix.lon) > MOVED_M;
+  }
+
+  /** Show a notice without planning again ("you have moved"). */
+  notify(notice: PlanNotice | null): void {
+    const v = this.s.get();
+    if (v.status !== 'idle') this.s.set({ ...v, notice });
+  }
+
+  /**
+   * The app came back (from the maps app, say): plan a depart-now trip again when its plan is old, keeping the option shown; if that
+   * option is gone, say so once (design 2.6). Resolves false when nothing needed doing.
+   */
+  async refresh(): Promise<boolean> {
+    const v = this.s.get();
+    if (v.status === 'idle' || v.status === 'locating') return false;
+    const passed = v.trip.departAt !== null && v.trip.departAt < this.d.now();
+    const stale = v.trip.departAt === null && this.d.now() - v.plannedAt > RESUME_REPLAN_MS;
+    if (!passed && !stale) return false;
+    const key = v.selectedKey;
+    const run = this.run + 1; // the run start() is about to begin
+    await this.start(v.trip, key, v.notice?.kind === 'lastFix' ? null : v.notice);
+    // A newer trip (an end changed, a swap) started meanwhile: this refresh's verdict is not about it.
+    if (this.run !== run) return true;
+    const after = this.s.get();
+    if (key && after.selectedKey !== key && after.rows.length && !after.notice) this.notify({ kind: 'optionGone' });
+    return true;
   }
 
   /** The language changed: the same plan, reworded. */
   relabel(): void {
     const v = this.s.get();
-    if (v.plan) this.apply(v.plan, v.status);
+    if (v.status === 'idle') return;
+    const lang = this.d.lang();
+    const rename = (e: ResolvedEnd | null, t: PlanEndpoint | null): ResolvedEnd | null =>
+      e && t ? { ...e, name: e.lastAt !== undefined ? lastFixName(e.lastAt, lang) : endpointName(t, lang) } : e;
+    const next = { ...v, from: rename(v.from, v.trip.from), to: rename(v.to, v.trip.to) };
+    this.s.set(next);
+    if (v.plan) this.apply(v.plan, v.status, v.liveNote);
   }
 
   release(): void {
     this.run++;
     this.s.set(IDLE);
   }
+}
+
+const isEnd = (x: ResolvedEnd | Here): x is ResolvedEnd => 'name' in x;
+const roundClose = (m: number) => Math.max(10, Math.round(m / 10) * 10);
+
+function lastFixName(at: number, lang: Lang): string {
+  const t = taipeiClock(at);
+  return tr(lang, `你上次的位置（${t}）`, `Your last location (${t})`);
+}
+
+function sameTrip(a: PlanTrip, b: PlanTrip): boolean {
+  return endpointKey(a.from) === endpointKey(b.from) && endpointKey(a.to) === endpointKey(b.to) && a.departAt === b.departAt;
+}
+
+/** The fare line under the timeline: hidden until the app knows something about the fare. */
+function fareLine(q: FareQuote | null, lang: Lang): string | null {
+  return q && q.kind !== 'unknown' ? fareSummaryText(q, lang) : null;
 }
