@@ -291,6 +291,12 @@ export interface OffRouteMotion {
   pointPosition: { coordinate: LonLat; headingDeg?: number };
 }
 
+/** One GPS report of a bus: where, and when it was reported (device clock, epoch ms). */
+export interface VehicleReport {
+  coordinate: LonLat;
+  atEpochMs: number;
+}
+
 export type VehicleTrack = {
   id: VehicleKey;
   label: string;
@@ -315,6 +321,14 @@ export type VehicleTrack = {
   lastReportEpochMs?: number;
   /** City feed source for independent freshness isolation. */
   feedId?: CityFeedId;
+  /**
+   * `vehicleDetail` renderers only: the bus's own livery colour where it differs from `colorHex` (a focused bus, drawn in the focus colour
+   * on native), and its livery's stripe colour when it has one (the web map's 3D bus).
+   */
+  bodyHex?: string;
+  stripeHex?: string;
+  /** `vehicleDetail` renderers only: the bus's recent GPS reports, oldest first (a faint trail behind the bus). */
+  reports?: readonly VehicleReport[];
   validUntilEpochMs: number;
   correction: 'continuous' | 'snap';
 } & (RouteMatchedMotion | OffRouteMotion);
@@ -553,6 +567,11 @@ export interface RendererCapabilities {
    * scene): a signal hit may name a head the scene does not carry. Absent: false.
    */
   ownSignalHeads?: boolean;
+  /**
+   * The renderer draws the web map's bus detail: each track's own livery (`VehicleTrack.bodyHex`, `stripeHex`) and its recent GPS reports
+   * (`reports`, a faint trail behind the bus). The sender adds those fields only for a renderer that reports this. Absent: false.
+   */
+  vehicleDetail?: boolean;
   /** The renderer carries on its camera's movement for an animated command marked `continues` (CameraCommand). Absent: false. */
   continuousCamera?: boolean;
 }

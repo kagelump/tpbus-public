@@ -32,7 +32,8 @@ function fakeHost(kind: 'gl' | 'native' = 'gl') {
   let cam: Camera = { center: [121.5, 25], zoom: 15, pitch: 0, bearing: 0 };
   const fire = (ev: string, e: { originalEvent?: unknown } = {}) => listeners.get(ev)?.forEach(fn => fn(e));
   const map = kind === 'gl' ? fakeGlMap(calls, o => (cam = { ...cam, ...o })) : undefined;
-  const buses = { view: { playTime: 42 }, lastBuses: [{}, {}], obscured: true, quietSince: 0, kick: vi.fn(), refreshLabels: vi.fn() };
+  const buses = { view: { playTime: 42 }, kick: vi.fn(), refreshLabels: vi.fn() },
+    busCanvas = { lastBuses: [{}, {}], obscured: true, quietSince: 0, wake: vi.fn() };
   const host: ViewHookHost & { calls: string[]; fire: typeof fire; map: typeof map } = {
     kind,
     calls,
@@ -46,6 +47,7 @@ function fakeHost(kind: 'gl' | 'native' = 'gl') {
     updateScene: w => void calls.push(w.route === undefined ? 'scene' : `route:${w.route ? 'set' : 'clear'}`),
     setYou: lonLat => void calls.push(`you:${JSON.stringify(lonLat)}`),
     buses,
+    busCanvas,
     signals: { canvasBadges: [{ lon: 1, lat: 2, key: 'k', tall: false }] },
     labels: { items: [] },
     framing: () => ({ top: 10, bottom: 34, left: 0, right: 0 }),
@@ -198,6 +200,7 @@ describe('view hook', () => {
     view.kickFleet();
     view.refreshFleetLabels();
     expect((host.buses as { kick: () => void }).kick).toHaveBeenCalledOnce();
+    expect((host.busCanvas as { wake: () => void }).wake).toHaveBeenCalledOnce();
     view.setYou([121.5, 25]);
     await view.whenIdle(10); // not loaded yet: waits for the host
     expect(host.calls).toEqual(['you:[121.5,25]', 'idle']);

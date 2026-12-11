@@ -19,7 +19,7 @@
 
 import type { Router } from '../../shell/router';
 import type { SceneController } from '../../ui/controller';
-import type { BusLayer } from '../../backends/gl-js/bus-layer';
+import type { NativeFleetCoordinator } from '../../renderer-host/fleet-coordinator';
 import type { SignalLayer } from '../../backends/gl-js/signal-layer';
 import { noteRideAhead } from '../../ui/view-hook';
 import type { MapIntentStore } from '../../presentation/map-intent';
@@ -114,7 +114,7 @@ export interface RideState {
 /** The map adapter, by the shape the follow view uses (on the native map, the native host behind the same handle). */
 export interface FollowMap {
   readonly buses: Pick<
-    BusLayer,
+    NativeFleetCoordinator,
     'onRideFrame' | 'setRide' | 'setRideProfile' | 'kick' | 'showDirection' | 'focusVehicle' | 'displayPosition'
   > | null;
   readonly signals: Pick<SignalLayer, 'setRide' | 'setRideProgress'> | null;
@@ -123,7 +123,6 @@ export interface FollowMap {
   hideLayers(layerIds: string[], on: boolean): void;
   isRouteGestureActive(): boolean;
   stopRouteGesture(): void;
-  routePillLids(): Iterable<string>;
 }
 
 /** The ride's camera, by the shape the ride step uses: framing watches on the followed bus and one renderer fit per leg (RendererMapHost). */
@@ -167,7 +166,7 @@ export interface FollowDeps {
     shapeFor(pattern: PatternKey): RouteShape | null;
   };
   settings: { get(): { lowPowerRide: boolean } };
-  routeMap: { ROUTE_FIT_DURATION_MS: number; routeDirectionColour(direction: Direction): string };
+  routeMap: { ROUTE_FIT_DURATION_MS: number };
   layoutModel: { readonly sheet: { readonly peekPx: number; readonly sheetPx: number } };
   /** The pointer is coarse (a touch screen): a low-power ride's camera settle time depends on it. */
   coarsePointer: boolean;
@@ -269,18 +268,9 @@ export class FollowController {
     const next = ride ? { vehicle: ride.vehicle, reason: found?.vehicle === ride.vehicle ? found.reason : 'approaching' } : found;
     // The approach path follows this direction's shape; a bus still on the earlier leg is not on it.
     const shape = next?.reason === 'approaching' ? d.fleet.shapeFor(pattern) : null;
-    // Stops along the approach, to redraw over the path; the pills' own stops have dots of their own.
-    const named = new Set(d.adapter.routePillLids());
-    const marks = shape
-      ? (d.catIndex().sequences[pattern] ?? []).flatMap((visit, i) => {
-          const s = shape.stopS[i],
-            at = visit.locationId ? d.catIndex().locations[visit.locationId] : undefined;
-          return at && s !== undefined && Number.isFinite(s) && !named.has(visit.locationId!) ? [{ s, lon: at.lon, lat: at.lat }] : [];
-        })
-      : [];
     layer.focusVehicle(
       next?.vehicle,
-      shape && stopS !== undefined ? { shape, stopS, marks, colour: d.routeMap.routeDirectionColour(route.direction) } : undefined,
+      shape && stopS !== undefined ? { shape, stopS } : undefined,
       found && !ride ? nextBusText(found, d.uiLang()) : '',
     );
   }

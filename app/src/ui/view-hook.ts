@@ -82,6 +82,8 @@ export interface ViewHookHost {
   updateScene(w: { route?: RouteMapInput | null }): void;
   setYou(lonLat: [number, number] | null, opts?: { accuracyM?: number | null; stale?: boolean }): void;
   buses?: unknown;
+  /** `gl`: the bus layer that draws the fleet's tracks on the page's canvas (renderer-map-host.ts `busCanvas`). */
+  busCanvas?: unknown;
   signals?: unknown;
   labels?: unknown;
   /**
@@ -267,21 +269,22 @@ export function installViewHook(host: ViewHookHost): ViewHook {
     return updateScene.call(this, w);
   };
 
-  // The bus layer's own state (BusLayer on GL JS, NativeFleetCoordinator on native), read here so the flows do not.
+  // The fleet's state, read here so the flows do not: the coordinator that sends the tracks (NativeFleetCoordinator, every backend), and
+  // on GL JS the bus layer that draws them on the page's canvas (BusLayer).
   const fleet = () =>
     host.buses as
-      | {
-          view?: FleetView | null;
-          lastBuses?: readonly unknown[] | null;
-          obscured?: boolean;
-          kick?: () => void;
-          quietSince?: number;
-          overlay?: HTMLCanvasElement | null;
-          clearOverlay?: () => void;
-          refreshLabels?: () => void;
-        }
+      | { view?: FleetView | null; obscured?: boolean; rideCovered?: boolean; kick?: () => void; refreshLabels?: () => void }
       | null
       | undefined;
+  const canvas = () =>
+    (host.busCanvas ?? null) as {
+      lastBuses?: readonly unknown[] | null;
+      obscured?: boolean;
+      wake?: () => void;
+      quietSince?: number;
+      overlay?: HTMLCanvasElement | null;
+      clearOverlay?: () => void;
+    } | null;
   return {
     backend: host.kind,
     gl,
@@ -330,15 +333,21 @@ export function installViewHook(host: ViewHookHost): ViewHook {
     routeFocusVisible: () => host.isRouteFocusVisible?.() ?? true,
     rideAhead: () => rideAheadRecord,
     fleetView: () => fleet()?.view ?? null,
-    fleetShown: () => fleet()?.lastBuses?.length ?? null,
-    fleetObscured: () => !!fleet()?.obscured,
-    kickFleet: () => fleet()?.kick?.(),
+    fleetShown: () => canvas()?.lastBuses?.length ?? null,
+    fleetObscured: () => {
+      const c = canvas();
+      return c ? !!c.obscured : !!(fleet()?.obscured || fleet()?.rideCovered);
+    },
+    kickFleet: () => {
+      fleet()?.kick?.();
+      canvas()?.wake?.();
+    },
     fleetQuietMs: () => {
-      const q = fleet()?.quietSince;
+      const q = canvas()?.quietSince;
       return typeof q === 'number' ? performance.now() - q : null;
     },
-    fleetCanvas: () => fleet()?.overlay ?? null,
-    clearFleetCanvas: () => fleet()?.clearOverlay?.(),
+    fleetCanvas: () => canvas()?.overlay ?? null,
+    clearFleetCanvas: () => canvas()?.clearOverlay?.(),
     refreshFleetLabels: () => fleet()?.refreshLabels?.(),
     stopLabels: () => (host.kind !== 'native' ? (host.labels ?? null) : null),
     signalsLoaded: () => {

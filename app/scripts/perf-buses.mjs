@@ -116,9 +116,9 @@ const startSteps = () => {
       map = window.__tpbus.diagnostics.gl().map,
       next = new Map();
     for (const b of bl.lastBuses || []) {
-      const p = map.project([b.displayLon, b.displayLat]);
-      next.set(b.vehicle, p);
-      const q = st.prev.get(b.vehicle);
+      const p = map.project([b.lon, b.lat]);
+      next.set(b.id, p);
+      const q = st.prev.get(b.id);
       if (!q) continue;
       const d = Math.hypot(p.x - q.x, p.y - q.y);
       if (d > 0.05) st.steps.push(d);
@@ -146,7 +146,7 @@ const sampleDots = () => {
   const g = c.getContext('2d'),
     dpr = c.width / c.clientWidth,
     lb = bl.lastBuses || [];
-  const pts = lb.map(b => map.project([b.displayLon, b.displayLat]));
+  const pts = lb.map(b => map.project([b.lon, b.lat]));
   let checked = 0,
     missing = 0,
     fading = 0,

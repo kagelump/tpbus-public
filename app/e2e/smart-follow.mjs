@@ -130,15 +130,41 @@ try {
         },
       ];
     };
+    // The tracks the map draws are sampled ahead from `along` (presentation/fleet-channel.ts sampleBus, at source time from the bus's
+    // `t`): the replayed bus runs on there too, or the canvas would draw the predictor's own bus.
+    const along = viewPrototype.along;
+    viewPrototype.along = function (vehicle, t, ...rest) {
+      if (!t || vehicle !== replay.template.vehicle || !window.__tpbus.ride() || replay.off) return along.call(this, vehicle, t, ...rest);
+      if (replay.missing || replay.offRoute) return null;
+      const s = replay.start + (replay.speed * (performance.now() - replay.at + (t - replay.template.t))) / 1000;
+      return { s, v: replay.speed, pattern: replay.template.pattern };
+    };
   }, start);
-  const replay = (s, speed = 0, extra = {}) =>
-    page.evaluate(
+  const replay = async (s, speed = 0, extra = {}) => {
+    await page.evaluate(
       ({ s, speed, extra }) => {
         Object.assign(window.__rideReplay, { start: s, speed, at: performance.now(), missing: false, offRoute: false, ...extra });
         window.__tpbus.view.kickFleet();
       },
       { s, speed, extra },
     );
+    if (extra.missing || extra.offRoute) return;
+    // GL: the bus canvas glides a bus onto a correction and never runs it backwards (core/fleet-motion.ts, as the native maps): a replay
+    // that rewinds the bus re-places it once the new track is drawn, as a predictor's re-placed bus would be. In the page and not awaited,
+    // so the flow's own timing (a fit's ease it waits to see) is as without it.
+    await page.evaluate(s => {
+      const layer = window.__tpbus.diagnostics.gl?.()?.buses,
+        vehicle = window.__rideReplay.template.vehicle,
+        until = performance.now() + 3000;
+      if (!layer) return;
+      const look = () => {
+        const k = layer.lastBuses?.find(b => b.id === vehicle)?.track.knots?.[0];
+        if ((k && Math.abs(k.distanceMetres - s) < 3) || performance.now() > until) layer.reanchor();
+        else setTimeout(look, 50);
+      };
+      look();
+    }, s);
+  };
 
   const measure = (ms, position, speed) =>
     page.evaluate(

@@ -31,9 +31,13 @@ import type {
 // The contract's discrete tilt as MapLibre's pitch, both ways: the native host's own conversion, so both hosts agree.
 import { toAxes, toCamera } from '../../renderer-host/camera-driver';
 import type { GlMapDriver, GlSceneDrawing } from '../../renderers/gl-js-renderer';
+import type { FleetTrack } from '../../core/fleet-motion';
 
 /** What draws the scene's parts on the driver's map. */
-export type SceneSink = GlSceneDrawing;
+export interface SceneSink extends GlSceneDrawing {
+  /** A bus is followed (the ride: the interaction policy's `anchorGesturesToCenter`, contract §7): the bus layer draws the ride's look. */
+  setFollowing(on: boolean): void;
+}
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { MarkerCtor } from './map-kit';
 import type * as maplibregl from 'maplibre-gl';
@@ -380,6 +384,7 @@ export class MapLibreDriver implements GlMapDriver {
   setInteraction(policy: InteractionPolicy): void {
     this.gestures = { ...this.gestures, policy: { ...policy } };
     this.applyGestures(true);
+    this.scene?.setFollowing(!!policy.anchorGesturesToCenter);
   }
 
   /**
@@ -646,6 +651,9 @@ export class MapLibreDriver implements GlMapDriver {
   setProfile(profile: RenderProfile): void {
     this.scene?.setProfile(profile);
   }
+  setFleet(fleet: readonly FleetTrack[]): void {
+    this.scene?.setFleet(fleet);
+  }
 
   /** Whether the map shows at all (the scene profile's visibility). */
   setVisible(visible: boolean): void {
@@ -664,14 +672,6 @@ export class MapLibreDriver implements GlMapDriver {
   unproject(point: { x: number; y: number }): [number, number] {
     const ll = this.map.unproject([point.x, point.y]);
     return [ll.lng, ll.lat];
-  }
-
-  /** Where the backend's bus layer last drew a vehicle (set by the GL host's builder, src/app/platform.ts, once the scene exists). */
-  vehicleAt: ((id: string) => readonly [number, number] | null) | null = null;
-
-  /** A framing watch's vehicle where the bus layer drew it (GlMapDriver.vehiclePosition): GL's fleet is not the contract's tracks. */
-  vehiclePosition(id: string): readonly [number, number] | null {
-    return this.vehicleAt?.(id) ?? null;
   }
 
   private readonly fleetFrames = new Set<() => void>();

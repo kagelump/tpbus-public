@@ -139,7 +139,4 @@ export class RouteFocus {
     });
     return hit ? { occurrence: hit.occurrence, lid: hit.lid, calloutId: hit.calloutId } : null;
   }
-  lids(): string[] {
-    return this.pills.map(p => p.lid);
-  }
 }

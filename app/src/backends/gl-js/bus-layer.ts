@@ -1,17 +1,17 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
-// Live buses on the map: one flat dot per bus, drawn on a canvas overlay above the map, plus a route label and its fading GPS report dots.
-// Everything it draws comes from a FleetView (core/prediction/contract); this file only turns drawn buses into points.
+// Live buses on the map: the renderer contract's vehicle tracks (contract §7), moved along their paths on this layer's own clock
+// (core/fleet-motion.ts, the native renderers' motion) and drawn on a canvas overlay above the map: one flat dot per bus, a route
+// label and its fading GPS report dots; rectangles in the route view and the ride, 3D buses close in. What a bus looks like (role,
+// colour, label, muted, passed, chip) comes with its track (presentation/fleet-channel.ts), so the web and native maps draw the same
+// fleet from the same data: the fleet coordinator (renderer-host/fleet-coordinator.ts) sends it on both.
 import type * as maplibregl from 'maplibre-gl';
-import type { DrawnBus, FleetView } from '../../core/prediction/contract';
-import type { PatternKey, VehicleKey } from '../../core/prediction/types';
+import type { LonLat, MotionPath, RenderProfile, VehicleTrack } from '../../renderer-api';
 import { TOKENS } from '../../presentation/tokens';
-import type { RouteShape } from '../../core/geometry/route-shape';
 import { BUS_HALF, squareAt, type Size } from '../../core/focusplace';
 import type { Rect, Seg } from '../../core/stoplabels';
 import type { FocusBus } from './route-focus';
 import { withLocalCjk } from '../../data/base-style';
-import type { Livery } from '../../core/buscolor';
-import { tune, onTune } from '../../ui/tune';
+import { onTune } from '../../ui/tune';
 import { busMode, dotInterval, busSolid, BUS_SCALE } from './bus-bands';
 import { busFootprint, busParts, partCorners, partFaces, shadeHex, type BusPaint, type BusFace } from '../../core/bus-box';
 import { CD_OFFSET, CD_OFFSET_TALL, HEAD_IMAGE_SCALE, type CanvasBadge } from './signal-layer';
@@ -26,7 +26,7 @@ import {
 } from '../../core/ride-power';
 import type { ProjectAlt } from '../../core/prism';
 import { MUTED_BUS_ALPHA, mutedHex } from '../../core/stop-buses';
-import { busBodyHex, busLook, busRouteId, fleetShows, type BusLook, type FleetScreen } from '../../presentation/fleet-channel';
+import { FleetMotion, pathPoint, type FleetTrack, type MovedVehicle } from '../../core/fleet-motion';
 import { altProjector } from './alt-projector';
 import { nowMs, perfOn, perfFlag, tlog } from '../../perf';
 import { startLoadHud, type LoadHud } from '../../ui/load-hud';
@@ -39,14 +39,12 @@ const HIDDEN = { visibility: 'none' } as const;
 export const COARSE_POINTER = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 const FRAME_MS = 1000 / 15,
   OVERLAY_MS = 1000 / 12,
-  SLOW_MS = 500,
-  DRAWN_FRESH_MS = 2000,
   FIX_MAX = 120,
   FALLBACK_HEX = TOKENS.bus.fallbackHex,
   TAU = Math.PI * 2;
 const APPROACH_COLOUR = TOKENS.bus.approachHex;
-/** Stops on the approach path are redrawn over it from this zoom: a step before the map's own dots (13), as a phone often frames an approach just below it. */
-const STOP_MARK_ZOOM = 12;
+/** The route stop dot's outer radius (gl-scene.ts `rt-stop`: 5 px plus its 2.5 px ring): the approach stops this far short of it. */
+const STOP_DOT_R = 7.5;
 /** The chip's height, and its offset below the bus when nothing places it. */
 const CHIP_H = 22,
   CHIP_BELOW = 29;
@@ -54,13 +52,6 @@ const CHIP_H = 22,
 const PATH_LABEL_R = 3;
 /** How far the next bus and its chip may move before the stop labels are placed again. */
 const LABEL_SLACK_PX = 10;
-/** The path to the selected stop. `marks` are the stops along it, `colour` their route colour. */
-export interface Approach {
-  shape: RouteShape;
-  stopS: number;
-  marks?: { s: number; lon: number; lat: number }[];
-  colour?: string;
-}
 const contains = (outer: Rect, r: Rect) => r.x0 >= outer.x0 && r.y0 >= outer.y0 && r.x1 <= outer.x1 && r.y1 <= outer.y1;
 /** How a bus already past the selected stop is drawn: the rider cannot board it. */
 const PASSED_ALPHA = 0.5,
@@ -78,9 +69,9 @@ const rectScale = (z: number) => 0.6 + 0.4 * clamp01((z - 12) / 3);
 const ageAlpha = (ageS: number) =>
   ageS <= 0 ? 1 : ageS >= 180 ? 0.08 : ageS >= 90 ? 0.45 - (0.37 * (ageS - 90)) / 90 : 1 - (0.55 * ageS) / 90;
 /**
- * How opaque a bus dot (and its label) is drawn: the predictor's own 0..1 fade, which eases a bus in over 600 ms when it enters the view
- * and out again when it leaves, and drops to 0 when a correction is too large to glide. Without it a corrected bus would teleport at full
- * size and a bus leaving the scope would vanish between frames.
+ * How opaque a bus dot (and its label) is drawn: the fleet motion's 0..1 fade, which eases a bus in over 600 ms when it enters and out
+ * again when it leaves, and drops to 0 when a correction is too large to glide. Without it a corrected bus would teleport at full size
+ * and a bus leaving the fleet would vanish between frames.
  */
 const fadeAlpha = (fade: number) => clamp01(fade);
 /** A hex colour at an alpha, for the trail's gradient (the livery and palette colours are all `#rrggbb`). */
@@ -88,84 +79,128 @@ const rgbaOf = (hex: string, a: number) => {
   const n = parseInt((/^#[0-9a-f]{6}$/i.test(hex) ? hex : FALLBACK_HEX).slice(1), 16);
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a.toFixed(3)})`;
 };
-/** A bus on screen, with how the fleet channel says it looks (role, muted, passed). */
-type Pt = { b: DrawnBus; look: BusLook; x: number; y: number; top?: number };
-/** The fleet channel's label is the native map's; this layer draws its own (`labelOf`), so it asks for none. */
-const NO_LABEL = () => '';
+/** How a bus looks, from its track. */
+interface Look {
+  role: VehicleTrack['role'];
+  colorHex: string;
+  muted: boolean;
+  passed: boolean;
+}
+/** A bus as this step draws it: where the fleet motion put it, and its track. */
+export interface Bus {
+  id: string;
+  lon: number;
+  lat: number;
+  heading: number;
+  /** Metres along its track's path; null for a point track. */
+  s: number | null;
+  fade: number;
+  track: VehicleTrack;
+  look: Look;
+}
+/** A bus on screen. */
+type Pt = { b: Bus; look: Look; x: number; y: number; top?: number };
 const SKIRT = '#2d333b',
   GLASS = '#232b34',
   ROOF = '#e9ecef';
-type Report = { lon: number; lat: number; ageS: number; newest: boolean };
+type Report = { lon: number; lat: number; atEpochMs: number; newest: boolean };
 /** One bus's reports, oldest first, plus the colour its trail and dots are drawn in. */
-type Trail = { veh: DrawnBus['vehicle']; col: string; pts: Report[] };
+type Trail = { veh: string; col: string; pts: Report[] };
 type Box = { x0: number; y0: number; x1: number; y1: number };
 /** The label above a bus: just the route; the report age only in debug builds (it crowds the map and means little to a rider). */
 const AGE_LABELS = import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1';
 
-/** Native buses during a still Smart Follow scene: how often the ride steps (the camera holds; the native overlay moves the buses). */
+const lookOf = (t: VehicleTrack): Look => ({
+  role: t.role,
+  colorHex: t.colorHex ?? FALLBACK_HEX,
+  muted: !!t.muted,
+  passed: !!t.passed,
+});
+const busOf = (v: MovedVehicle): Bus => ({
+  id: v.track.id,
+  lon: v.lon,
+  lat: v.lat,
+  heading: v.headingDeg,
+  s: v.s,
+  fade: v.fade,
+  track: v.track,
+  look: lookOf(v.track),
+});
+/** `pts` with its far end pulled back `px` along the line (dropping whole segments shorter than what is left to cut). */
+function shortenEnd(pts: readonly { x: number; y: number }[], px: number): { x: number; y: number }[] {
+  const out = pts.slice();
+  let left = px;
+  while (out.length >= 2 && left > 0) {
+    const b = out[out.length - 1]!,
+      a = out[out.length - 2]!,
+      len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len > left) {
+      const k = (len - left) / len;
+      out[out.length - 1] = { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
+      return out;
+    }
+    left -= len;
+    out.pop();
+  }
+  return out;
+}
+
 export class BusLayer {
-  private view: FleetView | null = null;
+  /** The device clock the tracks are on (the GL host sets the app's: perf builds pin `Date.now`, not this). */
+  now: () => number = () => Date.now();
+  private motion = new FleetMotion();
+  /** Each track's path (null: a point track), by vehicle id, as last committed. */
+  private paths = new Map<string, MotionPath | null>();
+  private trackCount = 0;
   private raf = 0;
   private last = 0;
-  private slowAt = 0;
-  private slowRev = -1;
-  private selected: string | null = null;
+  /** The scene has a route open (its lines): the route view's look, rectangles that show which way each bus heads. */
+  private routeScene = false;
+  /** A bus is followed (the ride: the interaction policy's `anchorGesturesToCenter`). */
+  private following = false;
+  /** The scene's `nextBus` line (the route view's road from the first stop ahead of the next bus to the selected stop), or null. */
+  private nextBusLine: readonly LonLat[] | null = null;
+  private nextBusProjected: { line: readonly LonLat[]; camera: string; points: { x: number; y: number }[] } | undefined;
+  /** Rectangles and the route view's focus (the route view and the ride), else dots: `routeScene || following`. */
   private rectangles = false;
-  /** The bus the follow view rides behind (docs/bus-follow-view-design.md); pinned, unlike the focused bus, which changes with the next bus. */
-  private rideVehicle: VehicleKey | null = null;
-  /**
-   * Called once per ride step with the followed bus as this step will draw it (null when the FleetView no longer has it), before anything is
-   * projected: the ride moves the camera here, so the camera and the bus come from the same tick and the bus does not shake on screen.
-   */
-  onRideFrame: ((bus: DrawnBus | null) => DrawnBus | null | void) | null = null;
-  /** After each frame this layer draws (the GL renderer's framing watches read the drawn buses: backends/gl-js/gl-map-driver.ts). */
-  onFrameDrawn: (() => void) | null = null;
-  private focusedVehicle: VehicleKey | undefined;
+  /** The free map and the stop view: their whole fleet in view, hidden far out (bus-bands.ts `busMode`). */
+  private get fleet(): boolean {
+    return !this.rectangles;
+  }
+  /** The focused track's bus (the route view's next bus, or the ridden bus), its chip text, and the ridden bus while following. */
+  private focusedVehicle: string | undefined;
   private focusedLabel = '';
-  private direction: PatternKey | undefined;
-  private passedS: number | undefined;
-  private approach: Approach | undefined;
-  private approachPath:
-    | {
-        shape: RouteShape;
-        stopS: number;
-        segmentStart: number;
-        camera: string;
-        path: Path2D;
-        points: maplibregl.Point[];
-        marks: { s: number; x: number; y: number }[];
-      }
-    | undefined;
+  private rideVehicle: string | null = null;
+  /** A bus is followed (the ride's cadence, canvas and countdown badges), whether or not its track is in the fleet right now. */
+  private riding = false;
+  private approachPath: { path: MotionPath; to: number; segment: number; camera: string; points: { x: number; y: number }[] } | undefined;
   /** Places the stop pills and the chip each frame, and says where the chip goes. */
   focusLayout: ((bus: FocusBus | null, chip: Size | null) => Rect | null) | null = null;
   /** The next bus or its path is no longer where the stop labels were told it was. */
   onObstaclesStale: (() => void) | null = null;
+  /** After each frame this layer draws (the GL renderer's framing watches: backends/gl-js/gl-map-driver.ts `fleetFrame`). */
+  onFrameDrawn: (() => void) | null = null;
   /** The next bus (with its chip) and its path as last drawn, and the area the labels were last told to leave for them. */
   private focusBox: Rect | undefined;
   private pathSegs: Seg[] = [];
   private reserve: Rect | undefined;
   private staleSent = false;
   private chipW: { text: string; w: number } | undefined;
-  /** What is drawn changed (3D buses, a direction, the ride) between predictions: redraw from the buses already predicted on the next frame. */
+  /** What is drawn changed (3D buses, a direction, the ride) between steps: redraw from the buses already stepped on the next frame. */
   private camDirty = false;
   /**
    * The camera changed since the map last painted. The map paints that camera on one of its own frames (a gesture is only applied there),
    * so the dots are drawn from the map's `render` event, in the same frame and with the same camera, not from this layer's frame.
    */
   private camMoved = false;
-  /** Inside `frame()`: a paint it causes itself (the ride step's camera) is followed by the frame's own draw, with that camera. */
-  private inFrame = false;
   /** Time spent drawing from the map's paints since the last frame, counted into that frame's cost for the HUD and `measure`. */
   private paintMs = 0;
   /** How long the last frame wanted to wait before the next one (ms): the delay the far-zoom timer is set to. */
   private next = 1000;
-  private nameOf: (routeId: string) => string = r => r;
-  private liveryOf: (routeId: string) => Livery | null = () => null;
-  private fleet = false;
   private timer = 0;
   private lodNow = false;
   private shown = false;
-  private obscured = false;
+  obscured = false;
   private fixShown = false;
   private labelsShown = false;
   /** The bus sources that hold features: emptying an empty one would still cost a worker round trip and a reload of its tiles. */
@@ -173,42 +208,28 @@ export class BusLayer {
   /** Whether the bus map layers are visible. Hidden, an empty source loads no tiles (a visible one loads one per view tile on every move). */
   private mapLayersOn = false;
   /** The dots live on a 2D canvas above the map, not in a GeoJSON source: moving a source every frame makes MapLibre rebuild its tile and repaint the whole map, which is what dominated the iOS main-thread profile. */
-  private overlay: HTMLCanvasElement | null = null;
+  overlay: HTMLCanvasElement | null = null;
   private octx: CanvasRenderingContext2D | null = null;
-  private overlayOn = false;
+  overlayOn = false;
   private overlayOff = perfFlag('nooverlay'); // A/B and rollback switch
-  /** The buses of the last frame, so a camera move can move the dots without running the predictor again. */
-  private lastBuses: DrawnBus[] | null = null;
-  private lastBusesAt = -Infinity;
-  /** Benchmark only: how many synthetic buses to draw instead of the predicted fleet, the route ids their labels borrow, and their reports. */
+  /** The buses of the last step, so a camera move can move the dots without stepping the fleet again. */
+  lastBuses: Bus[] | null = null;
+  /** Benchmark only: how many synthetic buses to draw instead of the fleet, the labels and colours they borrow, and their reports. */
   private fakeN = 0;
-  private fakeIds: string[] = [];
+  private fakeLooks: { label: string; colorHex: string }[] = [];
   private fakeDots = new Map<string, Report[]>();
   /** Label widths by text: `measureText` per bus per frame is the most expensive part of a dense label pass, and route names repeat. */
   private labelW = new Map<string, number>();
-  /** Each bus's recent GPS reports (oldest first), read from the predictor when data arrives and drawn straight onto the canvas: they never touch a map source. */
+  /** Each bus's recent GPS reports (oldest first), from its track, drawn straight onto the canvas: they never touch a map source. */
   private trails: Trail[] = [];
-  /** Debug builds: the FPS and busy % readout, while a fleet is attached. */
+  /** Debug builds: the FPS and busy % readout, while the free map's fleet is drawn. */
   private hud: LoadHud | null = null;
   /** Buses in the last frame; read by `npm run perf:buses`. */
-  private counts = { drawn: 0, inView: 0 };
+  counts = { drawn: 0, inView: 0 };
   /** 3D bus drawing cost, for measuring. */
   solidStats = { frames: 0, buses: 0, ms: 0, maxMs: 0, sumMs: 0 };
-  /** The experimental 3D buses (a setting): off, every zoom draws dots. */
+  /** The experimental 3D buses (the render profile's `detail: 'adaptive'`): off, every zoom draws dots. */
   private solid = false;
-  /** The 3D buses setting changed (the gl host's render profile follows it). */
-  onSolidChange: (() => void) | null = null;
-  setSolid(on: boolean) {
-    if (on === this.solid) return;
-    this.solid = on;
-    this.camDirty = true;
-    this.rideSig = null;
-    this.wake();
-    this.onSolidChange?.();
-  }
-  get solidEnabled(): boolean {
-    return this.solid;
-  }
   private probe = { n: 0, sum: 0, max: 0, buses: 0, at: 0 };
   constructor(
     private map: MapLibreMap,
@@ -285,33 +306,22 @@ export class BusLayer {
       paint: { 'text-color': '#1b2430', 'text-opacity': ['get', 'op'], 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 2 },
     });
     onTune(k => {
-      if (k === 'busDelay' || k === '*') this.view?.setDelay(tune.busDelay! * 1000);
-      if (k === 'busMax' || k === 'busMidZoom' || k === 'busMinZoom' || k === '*') {
-        this.slowRev = -1;
-        this.view?.invalidateScope();
-        this.wake();
-      } else if (k === 'busDelay') this.wake();
+      if (k === 'busMax' || k === 'busMidZoom' || k === 'busMinZoom' || k === '*') this.wake();
     });
+    // An empty or hidden layer stops its loop: a camera change may bring buses into view.
     const camera = () => {
-      if (this.rideVehicle) return; // the ride moves the camera every step; a route scope does not depend on it
-      this.view?.invalidateScope();
-      this.preempt();
+      if (!this.riding) this.preempt(); // the ride moves the camera every step: its loop runs anyway
     };
     m.on('moveend', camera);
-    m.on('zoomend', camera); // an empty or hidden view stops its loop: a camera change may bring buses into it
-    // A gesture leaves the far-zoom dot timer for display frames, so the buses are predicted at display rate while the camera moves.
-    // Not for the ride's own camera step (applied inside this layer's frame): its frame goes on, and a preempt there would queue a second
-    // wakeup per step.
-    for (const ev of ['movestart', 'zoomstart'])
-      m.on(ev as 'movestart', () => {
-        if (!this.inFrame) this.preempt();
-      });
+    m.on('zoomend', camera);
+    // A gesture leaves the far-zoom dot timer for display frames, so the buses are stepped at display rate while the camera moves.
+    for (const ev of ['movestart', 'zoomstart']) m.on(ev as 'movestart', () => this.preempt());
     // The dots follow the camera from the map's own paint. A gesture changes the camera only inside the map's render (MapLibre queues the
     // change from the pointer event to its next frame), after this layer's frame has run, so a canvas drawn in that frame would be one
     // camera behind the map throughout a drag or a flick.
     const projectionChanged = () => {
       this.camMoved = true;
-      if (this.rideVehicle) {
+      if (this.riding) {
         this.rideSig = null;
         this.smartSample = null;
       }
@@ -321,7 +331,7 @@ export class BusLayer {
     m.on('render', () => this.onMapPaint());
     m.on('webglcontextlost', () => {
       this.contextLost = true;
-      if (this.rideVehicle) {
+      if (this.riding) {
         this.pause();
         this.clearOverlay();
       }
@@ -329,59 +339,129 @@ export class BusLayer {
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.pause();
       else {
-        if (this.rideVehicle) {
-          this.last = -Infinity;
-          this.smartSample = null;
-          this.rideSig = null;
-        }
-        this.wake();
+        this.reanchor(); // a long pause: each bus is placed where its track has it now, not glided there
       }
     });
   }
-  /** The label above a bus: its route's name (`busRouteId`: the pattern's route; none for a bus on no pattern yet). */
-  private labelOf(b: DrawnBus): string {
-    const id = busRouteId(b),
-      n = id ? this.nameOf(id) : '';
-    return AGE_LABELS ? `${n} · ${Math.max(0, Math.round(b.liveAgeS))}s` : n;
-  }
+
+  // ---- The scene (GlSceneFeed hands each part over when it changed) ----
+
   /**
-   * A bus's body colour (the fleet channel's `busBodyHex`): the livery of its pattern's route (`busRouteId`), else the channel's
-   * fallback, as on the native map; never a stale grey. The focused bus's highlight is `busLook`'s.
+   * The committed fleet (GlJsRenderer, after validating its paths): a full replacement. New buses fade in, missing ones fade out where
+   * they are, the rest glide onto their new tracks (fleet-motion.ts). Report trails and the focus are rebuilt from it.
    */
-  private colour(b: DrawnBus): string {
-    return busBodyHex(busRouteId(b), this.liveryOf);
-  }
-  /** What the fleet channel needs to know about this screen: the open stop's side, the route view's pattern, the focused and ridden bus. */
-  private screen(): FleetScreen {
-    return {
-      selectedLoc: this.selected,
-      direction: this.direction,
-      focusedVehicle: this.focusedVehicle,
-      focusedLabel: this.focusedLabel,
-      rideVehicle: this.rideVehicle,
-      sides: this.view?.approachingSides ?? null,
-      passedS: this.passedS,
-      labelOf: NO_LABEL,
-      liveryOf: this.liveryOf,
-    };
-  }
-  /** The buses the fleet channel shows on this screen (`fleetShows`). */
-  private shownOf(drawn: readonly DrawnBus[]): DrawnBus[] {
-    const f = this.screen();
-    return drawn.filter(b => fleetShows(b, f));
-  }
-  /** Ride behind one bus (or stop with null): it is drawn as a 3D bus, unhidden by buildings, and `onRideFrame` runs every step. */
-  setRide(vehicle: VehicleKey | null) {
-    if (vehicle === this.rideVehicle) return;
-    this.rideVehicle = vehicle;
-    this.view?.pin(vehicle); // the ridden bus is never hidden for its silence
-    if (vehicle) this.next = 1000 / this.profile.maxOverlayHz;
-    this.smartSample = null;
-    this.rideSig = null;
-    this.quietSince = nowMs();
-    this.last = -Infinity;
+  setFleet(fleet: readonly FleetTrack[]) {
+    this.motion.commit(fleet);
+    this.paths = new Map(fleet.map(f => [f.track.id, f.path]));
+    this.trackCount = fleet.length;
+    const focus = fleet.find(f => f.track.role === 'focused')?.track;
+    if (focus?.id !== this.focusedVehicle || (focus?.approachToMetres ?? null) !== this.focusTo) {
+      this.reserve = undefined;
+      this.staleSent = false; // the next frame reports the new place
+      this.approachPath = undefined;
+      if (!focus) {
+        this.focusBox = undefined;
+        this.pathSegs = [];
+        this.onObstaclesStale?.();
+      }
+    }
+    this.focusedVehicle = focus?.id;
+    this.focusTo = focus?.approachToMetres ?? null;
+    this.focusedLabel = focus?.chipText ?? '';
+    this.syncRide();
+    this.buildTrails(fleet);
+    if (fleet.length && !this.hud && this.fleet && (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1'))
+      this.hud = startLoadHud(this.map);
+    if (!fleet.length) {
+      this.hud?.stop();
+      this.hud = null;
+    }
     this.camDirty = true;
     this.wake();
+  }
+  private focusTo: number | null = null;
+  /** The scene's route lines (the route view's look) and its `nextBus` line (gl-scene-feed.ts, from the transit context). */
+  setContext(routeScene: boolean, nextBus: readonly LonLat[] | null) {
+    this.nextBusLine = nextBus;
+    if (routeScene === this.routeScene) return;
+    this.routeScene = routeScene;
+    this.syncRide();
+  }
+  /** A bus is followed (the ride): the focused bus is the ridden one, drawn as a 3D bus, and the ride's cadence applies. */
+  setFollowing(on: boolean) {
+    if (on === this.following) return;
+    this.following = on;
+    this.syncRide();
+  }
+  /**
+   * The render profile: `detail: 'adaptive'` draws 3D buses close in (the 3D-bus setting, or a ride); low power the low-power ride's
+   * flat buses and slower steps (core/ride-power.ts); obscured stops drawing until the map is back.
+   */
+  setProfile(p: RenderProfile) {
+    const solid = p.detail === 'adaptive',
+      profile = p.power === 'low' ? rideProfile(true) : rideProfile(false);
+    if (solid !== this.solid || profile.lowPower !== this.profile.lowPower) {
+      this.solid = solid;
+      this.profile = profile;
+      this.smartSample = null;
+      this.rideSig = null;
+      this.quietSince = nowMs();
+      this.camDirty = true;
+      this.preempt();
+    }
+    this.setObscured(p.visibility === 'obscured');
+  }
+  /** The ride's state from the scene: who is ridden (the focused bus while following), and the look (rectangles while riding). */
+  private syncRide() {
+    const rectangles = this.routeScene || this.following,
+      riding = this.following,
+      ride = riding ? (this.focusedVehicle ?? null) : null;
+    if (rectangles === this.rectangles && riding === this.riding && ride === this.rideVehicle) return;
+    if (riding !== this.riding) {
+      if (riding) this.next = 1000 / this.profile.maxOverlayHz;
+      this.smartSample = null;
+      this.quietSince = nowMs();
+      this.last = -Infinity;
+    }
+    this.rectangles = rectangles;
+    this.riding = riding;
+    this.rideVehicle = ride;
+    this.rideSig = null;
+    this.camDirty = true;
+    this.wake();
+  }
+  /** Each bus's reports as trails (rebuilt when a push brings new ones; each report's age is taken when it is drawn). */
+  private buildTrails(fleet: readonly FleetTrack[]) {
+    this.trails = [];
+    if (fleet.length > FIX_MAX) return; // a report and its dot cost a projection each: only while the set is small
+    for (const { track } of fleet) {
+      const r = track.reports;
+      if (!r?.length) continue;
+      this.trails.push({
+        veh: track.id,
+        col: track.bodyHex ?? track.colorHex ?? FALLBACK_HEX,
+        pts: r.map((p, i) => ({
+          lon: p.coordinate[0],
+          lat: p.coordinate[1],
+          atEpochMs: p.atEpochMs,
+          newest: i === r.length - 1,
+        })),
+      });
+    }
+    this.slowDirty = true;
+  }
+  /** The trails changed since the map layers (`?nooverlay`) were last written. */
+  private slowDirty = false;
+
+  /** The label above a bus: its track's (its pattern's route; none for a bus on no pattern yet), and in debug builds its report age. */
+  private labelOf(b: Bus): string {
+    const n = b.track.label,
+      at = b.track.lastReportEpochMs;
+    return AGE_LABELS && at !== undefined ? `${n} · ${Math.max(0, Math.round((this.now() - at) / 1000))}s` : n;
+  }
+  /** A bus's body colour: its livery (the track's `bodyHex` where its colour is the focus colour), never a stale grey. */
+  private colour(b: Bus): string {
+    return b.track.bodyHex ?? b.look.colorHex;
   }
   /** The ride's profile (core/ride-power.ts): the low-power ride draws flat buses, steps slower and sleeps while nothing moves. */
   private profile: RideProfile = rideProfile(false);
@@ -390,91 +470,15 @@ export class BusLayer {
   /** The same for the countdown badges, kept apart: a badge tick redraws, but does not keep the layer from sleeping. */
   private badgeSig: string | null = null;
   /** When the ride last drew a visible change (nowMs); after `idleSleep.afterMs` of none the loop sleeps between steps. */
-  private quietSince = 0;
+  quietSince = 0;
   private smartSample: { sig: Map<string, number[]>; at: number } | null = null;
   private contextLost = false;
-  setRideProfile(p: RideProfile) {
-    if (p === this.profile) return;
-    this.profile = p;
-    this.smartSample = null;
-    this.rideSig = null;
-    this.quietSince = nowMs();
-    this.camDirty = true;
-    this.kick();
-  }
   /** The signal countdown badges Smart Follow draws on this canvas (backends/gl-js/signal-layer.ts `setCountdownsOnCanvas`). */
   badges: { list: () => readonly CanvasBadge[]; image: (key: string) => HTMLCanvasElement | null } | null = null;
-  /** The badges changed (a count ticked): redraw from the buses already predicted, now. */
+  /** The badges changed (a count ticked): redraw from the buses already stepped, now. */
   badgesChanged() {
     this.camDirty = true;
     this.preempt();
-  }
-  /** Step now, out of a ride's idle sleep (a gesture ended, the ride resumed): the view must not wait for the next idle poll. */
-  kick() {
-    this.quietSince = nowMs();
-    this.preempt();
-  }
-  get riding() {
-    return this.rideVehicle !== null;
-  }
-  /** Draw the buses of this view. `nameOf` turns a route id into the label above a bus. */
-  attach(
-    view: FleetView,
-    nameOf: (routeId: string) => string,
-    fleet = false,
-    liveryOf: (routeId: string) => Livery | null = () => null,
-    rectangles = false,
-  ) {
-    this.detach();
-    this.fleet = fleet;
-    this.view = view;
-    if (this.rideVehicle) view.pin(this.rideVehicle); // a new view during a ride keeps the ridden bus too
-    this.nameOf = nameOf;
-    this.liveryOf = liveryOf;
-    this.rectangles = rectangles;
-    this.last = -Infinity;
-    if (fleet && (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1')) this.hud = startLoadHud(this.map);
-    this.wake();
-  }
-  focusVehicle(vehicle?: VehicleKey, approach?: Approach, label = '') {
-    if (vehicle !== this.focusedVehicle || approach?.stopS !== this.approach?.stopS) {
-      this.reserve = undefined;
-      this.staleSent = false; // the next frame reports the new place
-      this.approachPath = undefined;
-      if (vehicle === undefined) {
-        this.focusBox = undefined;
-        this.pathSegs = [];
-        this.onObstaclesStale?.();
-      }
-    }
-    this.focusedVehicle = vehicle;
-    this.focusedLabel = label;
-    this.approach = approach;
-    this.wake();
-  }
-  /**
-   * Route view: draw only the buses going this way (the fleet channel's `fleetShows`); the focused bus (which may still be on its way to
-   * the turnaround) and the ridden bus are exempt. With the selected stop's distance along the route, buses already past it are drawn
-   * small and faint (`busLook`'s `passed`).
-   */
-  showDirection(pattern: PatternKey, stopS?: number) {
-    if (this.direction === pattern && this.passedS === stopS) return;
-    this.direction = pattern;
-    this.passedS = stopS;
-    this.camDirty = true;
-    this.rideSig = null;
-    this.wake();
-  }
-  /**
-   * Where a bus is drawn right now. Null once the picture is old (the layer paused behind the sheet or in the background). Outside the
-   * route view, null for a bus the fleet channel does not show; the route view answers for every bus in the frame, since the next-bus pick
-   * asks about a bus still on the earlier leg, which is not shown until it is focused.
-   */
-  displayPosition(vehicle: VehicleKey) {
-    if (performance.now() - this.lastBusesAt > DRAWN_FRESH_MS) return null;
-    const bus = this.lastBuses?.find(bus => bus.vehicle === vehicle && bus.fade > 0);
-    if (!bus || (!this.direction && !fleetShows(bus, this.screen()))) return null;
-    return { lat: bus.displayLat, lon: bus.displayLon, s: bus.displayS };
   }
   /** What the stop labels must keep clear of: an area around the next bus and its chip, and the approach path. */
   labelObstacles(): { rects: Rect[]; segs: Seg[] } {
@@ -483,26 +487,23 @@ export class BusLayer {
     this.staleSent = false;
     return { rects: this.reserve ? [this.reserve] : [], segs: this.pathSegs };
   }
-  /** Rebuild the labels now (the UI language changed). */
-  refreshLabels() {
-    this.slowRev = -1;
-    this.wake();
-  }
   /**
-   * Benchmark only (perf builds): draw N synthetic buses spread over the camera instead of the predicted fleet, so a worst-case fleet
-   * (the 600-bus cap) can be panned in a place that does not happen to have 600 real buses. `npm run perf:buses` drives it.
+   * Benchmark only (perf builds): draw N synthetic buses spread over the camera instead of the fleet, so a worst-case fleet (the 600-bus
+   * cap) can be panned in a place that does not happen to have 600 real buses. `npm run perf:buses` drives it.
    */
   setFakeFleet(n: number) {
     if (!perfOn()) return;
     this.fakeN = Math.max(0, Math.round(n));
-    // Real route ids, so the labels and colours cost what they cost with a real fleet (an empty name would skip most of the text work).
-    this.fakeIds = [...new Set((this.lastBuses ?? []).map(busRouteId).filter(Boolean))];
-    this.slowRev = -1;
+    // Real labels and colours, so they cost what they cost with a real fleet (an empty name would skip most of the text work).
+    const seen = new Set<string>();
+    this.fakeLooks = (this.lastBuses ?? []).flatMap(b =>
+      b.track.label && !seen.has(b.track.label) ? (seen.add(b.track.label), [{ label: b.track.label, colorHex: this.colour(b) }]) : [],
+    );
     this.shown = false;
     this.wake();
   }
   /** N buses on a grid over the visible map box, each drifting along its own heading, so a pan shows the worst case: N dots on screen. */
-  private fakeFleet(now: number): DrawnBus[] {
+  private fakeFleet(now: number): Bus[] {
     const n = this.fakeN,
       b = this.map.getBounds(),
       w = b.getWest(),
@@ -512,11 +513,12 @@ export class BusLayer {
     const cols = Math.ceil(Math.sqrt(n)),
       rows = Math.ceil(n / cols),
       t = now / 1000,
-      out: DrawnBus[] = [];
+      out: Bus[] = [];
     const c = this.map.getCenter(),
       kx = 1 / (111320 * Math.cos((c.lat * Math.PI) / 180)),
       ky = 1 / 111320; // degrees per metre
     this.fakeDots.clear();
+    this.trails = [];
     for (let k = 0; k < n; k++) {
       const fx = ((k % cols) + 0.5) / cols,
         fy = (Math.floor(k / cols) + 0.5) / rows; // a cell centre, inset from the edge
@@ -525,51 +527,36 @@ export class BusLayer {
         drift = (12 * Math.sin(t * 0.12 + k * 1.7)) / 111320; // ~12 m of drift
       const lon = w + (e - w) * fx + Math.sin(a) * drift,
         lat = s + (nn - s) * fy + Math.cos(a) * drift,
-        veh = `fake-${k}`,
-        id = this.fakeIds[k % (this.fakeIds.length || 1)] ?? '';
-      out.push({
-        displayLon: lon,
-        displayLat: lat,
-        displayHeading: hdg,
-        fade: 1,
-        liveAgeS: 3,
-        hideAfterS: 90,
-        quality: 'interpolated',
-        routeId: id,
-        pattern: id ? `${id}:0` : null, // labelled and coloured by its pattern's route, as a real bus (busRouteId)
-        locationId: '',
-        vehicle: veh,
-      } as unknown as DrawnBus);
+        id = `tpe:fake-${k}` as const,
+        look = this.fakeLooks[k % (this.fakeLooks.length || 1)] ?? { label: '', colorHex: FALLBACK_HEX };
+      const track: VehicleTrack = {
+        id,
+        label: look.label,
+        role: 'context',
+        colorHex: look.colorHex,
+        lastReportEpochMs: now - 3000,
+        validUntilEpochMs: now + 90_000,
+        correction: 'snap',
+        pointPosition: { coordinate: [lon, lat], headingDeg: hdg },
+      };
+      out.push({ id, lon, lat, heading: hdg, s: null, fade: 1, track, look: lookOf(track) });
       // Three reports behind it, oldest first, so the trail and its dots are part of the benchmark too.
-      this.fakeDots.set(
-        veh,
-        [
-          { d: 90, ageS: 128 },
-          { d: 45, ageS: 68 },
-          { d: 0, ageS: 8 },
-        ].map(({ d, ageS }, i, arr) => ({
-          lon: lon - Math.sin(a) * d * kx,
-          lat: lat - Math.cos(a) * d * ky,
-          ageS,
-          newest: i === arr.length - 1,
-        })),
-      );
+      const pts = [
+        { d: 90, ageS: 128 },
+        { d: 45, ageS: 68 },
+        { d: 0, ageS: 8 },
+      ].map(({ d, ageS }, i, arr) => ({
+        lon: lon - Math.sin(a) * d * kx,
+        lat: lat - Math.cos(a) * d * ky,
+        atEpochMs: now - ageS * 1000,
+        newest: i === arr.length - 1,
+      }));
+      this.fakeDots.set(id, pts);
+      if (n <= FIX_MAX) this.trails.push({ veh: id, col: look.colorHex, pts });
     }
     return out;
   }
-  /** The bottom sheet covers the map: stop animating and rebuilding geometry until it is back. */
-  private sheetCovered = false;
-  private rideCovered = false;
-  setObscured(v: boolean) {
-    this.sheetCovered = v;
-    this.syncObscured();
-  }
-  setRideCovered(v: boolean) {
-    this.rideCovered = v;
-    this.syncObscured();
-  }
-  private syncObscured() {
-    const v = this.sheetCovered || this.rideCovered;
+  private setObscured(v: boolean) {
     if (v === this.obscured) return;
     this.obscured = v;
     if (v) this.pause();
@@ -577,39 +564,43 @@ export class BusLayer {
       this.last = -Infinity; // draw current positions on the first frame after uncovering the map
       this.smartSample = null;
       this.rideSig = null;
-      this.slowRev = -1;
       this.wake();
     }
   }
-  detach() {
+  /**
+   * Place every bus where its track has it now, without gliding there or holding a correction back (a page that was hidden; a flow that
+   * rewinds a replayed bus, which the motion would otherwise hold where it was: it never runs a bus backwards).
+   */
+  reanchor() {
+    this.motion.reanchor();
+    if (this.riding) {
+      this.last = -Infinity;
+      this.smartSample = null;
+      this.rideSig = null;
+    }
+    this.camDirty = true;
+    this.wake();
+  }
+  /** Draw now, not at the next scheduled step, and leave a ride's idle sleep (a gesture's end, a resumed ride: the fleet coordinator's `kick`). */
+  kick() {
+    this.quietSince = nowMs();
+    this.camDirty = true;
+    this.preempt();
+  }
+  /** Stop drawing and forget the fleet (the map is being torn down). */
+  destroy() {
     this.pause();
     this.hud?.stop();
     this.hud = null;
-    this.view?.dispose();
-    this.view = null;
-    this.focusedVehicle = undefined;
-    this.focusedLabel = '';
-    this.direction = undefined;
-    this.passedS = undefined;
-    this.approach = undefined;
-    this.approachPath = undefined;
-    this.dropFocus();
-    this.overlayOn = false;
+    this.motion.clear();
     this.overlay?.remove();
     this.overlay = null;
     this.octx = null;
-    this.clear();
   }
-  /** The open stop's selected side. Its palette colour (`_ci`) no longer colours a bus without a livery (the channel's fallback does). */
-  setSelected(locationId: string | null, _ci: number) {
-    this.selected = locationId;
-    this.slowRev = -1;
-    this.wake();
-  }
-  /** New data may have arrived: make sure the animation is running. What is drawn changed (`camDirty`): draw on the next frame, not when the cadence timer fires. */
+  /** Something to draw may have changed: make sure the animation is running. What is drawn changed (`camDirty`): draw on the next frame, not when the cadence timer fires. */
   wake() {
-    if (!this.view || document.hidden || this.obscured) return;
-    if (this.contextLost && this.rideVehicle) return;
+    if ((!this.motion.size && !this.fakeN && !this.shown && !this.riding) || document.hidden || this.obscured) return;
+    if (this.contextLost && this.riding) return;
     if (this.camDirty && this.timer) {
       clearTimeout(this.timer);
       this.timer = 0;
@@ -632,20 +623,11 @@ export class BusLayer {
     this.timer = 0;
     this.wake();
   }
-  /** The map painted: if the camera moved, draw the dots it painted under, from the buses already predicted. */
+  /** The map painted: if the camera moved, draw the dots it painted under, from the buses already stepped. */
   private onMapPaint() {
     if (!this.camMoved) return;
     this.camMoved = false;
-    if (
-      this.inFrame ||
-      !this.overlayOn ||
-      !this.lastBuses ||
-      !this.view ||
-      this.obscured ||
-      document.hidden ||
-      (this.contextLost && this.rideVehicle)
-    )
-      return;
+    if (!this.overlayOn || !this.lastBuses || this.obscured || document.hidden || (this.contextLost && this.riding)) return;
     const z = this.map.getZoom(),
       m = busMode(z, this.fleet, this.overlayOff && !this.rectangles);
     if (!m.show || !m.overlay) return; // the next frame clears the canvas or hands the buses to the map
@@ -666,7 +648,6 @@ export class BusLayer {
     this.dropFocus();
     this.shown = false;
     this.lastBuses = null;
-    this.trails = [];
     this.camDirty = false;
     this.clearOverlay();
     this.fixShown = this.labelsShown = false;
@@ -682,7 +663,7 @@ export class BusLayer {
     for (const id of ['bus-fix', 'bus-trail', 'bus-label', 'bus-pt']) this.set(id, []);
     this.fixShown = this.labelsShown = false;
     this.rideSig = this.badgeSig = this.smartSample = null;
-    this.slowRev = -1;
+    this.slowDirty = true;
     this.last = -Infinity;
     this.wake();
   }
@@ -701,13 +682,13 @@ export class BusLayer {
           // A still map, no ride: nothing on the canvas changes before the next draw, so sleep until it is due rather than take every
           // display frame. An idle animation-frame loop keeps WebKit's rendering cycle running (iOS: the stop view's CPU). Camera moves
           // still draw at once, from the map's paint (onMapPaint); a ride keeps every frame, its camera moves with the bus.
-          if (!this.rideVehicle && !this.map.isMoving()) {
+          if (!this.riding && !this.map.isMoving()) {
             const due = this.lodNow ? this.next : Math.max(0, this.next - (nowMs() - this.last));
             this.timer = window.setTimeout(() => {
               this.timer = 0;
               this.schedule();
             }, due);
-          } else if (this.rideVehicle && this.profile.timerSteps && !this.map.isMoving()) {
+          } else if (this.riding && this.profile.timerSteps && !this.map.isMoving()) {
             // Smart Follow waits until the next projected motion step. A still scene polls slowly so GPS and banner changes stay current.
             const p = this.profile,
               now = nowMs(),
@@ -760,11 +741,11 @@ export class BusLayer {
     this.mapLayersOn = on;
     for (const id of MAP_IDS) if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
   }
-  private point(b: DrawnBus): GeoJSON.Feature {
+  private point(b: Bus): GeoJSON.Feature {
     return {
       type: 'Feature',
       properties: { col: this.colour(b), op: fadeAlpha(b.fade) },
-      geometry: { type: 'Point', coordinates: [b.displayLon, b.displayLat] },
+      geometry: { type: 'Point', coordinates: [b.lon, b.lat] },
     };
   }
   /**
@@ -817,11 +798,11 @@ export class BusLayer {
   }
   /**
    * Draw the fleet: a faint dot per GPS report, one bright dot per bus, and (close in) a collision-checked route label above it. `drawn` is
-   * the view's frame; which of its buses show, and how each looks, is the fleet channel's (`fleetShows`, `busLook`): in the stop view a
-   * bus that does not head for the open stop is drawn faint and without its label; in the route view a bus past the selected stop is
-   * drawn small and faint.
+   * this step's buses; how each looks is its track's (presentation/fleet-channel.ts `busLook`): in the stop view a bus that does not head
+   * for the open stop is drawn faint and without its label (`muted`); in the route view a bus past the selected stop is drawn small and
+   * faint (`passed`).
    */
-  private drawOverlay(drawn: DrawnBus[], z: number, labels: boolean, sampleMotion = false) {
+  private drawOverlay(drawn: readonly Bus[], z: number, labels: boolean, sampleMotion = false) {
     const map = this.map,
       cv = map.getCanvas(),
       W = cv.clientWidth,
@@ -831,7 +812,7 @@ export class BusLayer {
       g = this.octx;
     if (!g) return;
     // 1.5x is sharp enough for dots and labels and much cheaper to composite every frame than the map's 3x (a low-power ride: 1x)
-    const dpr = Math.min(this.rideVehicle ? this.profile.overlayDpr : 1.5, cv.width / cv.clientWidth),
+    const dpr = Math.min(this.riding ? this.profile.overlayDpr : 1.5, cv.width / cv.clientWidth),
       pw = Math.round(W * dpr),
       ph = Math.round(H * dpr);
     let resized = false;
@@ -841,15 +822,13 @@ export class BusLayer {
       resized = true;
     }
     const r = dotRadius(z),
-      f = this.screen(),
       all: Pt[] = [];
     for (const b of drawn) {
-      if (!fleetShows(b, f)) continue;
-      const p = map.project([b.displayLon, b.displayLat]);
-      all.push({ b, look: busLook(b, f), x: p.x, y: p.y });
+      const p = map.project([b.lon, b.lat]);
+      all.push({ b, look: b.look, x: p.x, y: p.y });
     }
-    const flatRide = this.rectangles && !!this.rideVehicle && this.profile.buses === 'flat';
-    const smartRide = !!this.rideVehicle;
+    const flatRide = this.rectangles && this.riding && this.profile.buses === 'flat';
+    const smartRide = this.riding;
     if (smartRide) {
       // A fixed scene draws only when something on the canvas would visibly change: a bus moved half a pixel, turned on screen, faded,
       // went grey or passed the stop. The canvas keeps the last drawing otherwise.
@@ -859,10 +838,10 @@ export class BusLayer {
           all
             .filter(({ b, x, y }) => b.fade > 0 && x >= -40 && x <= W + 40 && y >= -40 && y <= H + 40)
             .map(({ b, look, x, y }) => ({
-              key: b.vehicle,
+              key: b.id,
               x,
               y,
-              heading: b.displayHeading,
+              heading: b.heading,
               alpha: fadeAlpha(b.fade),
               passed: look.passed,
             })),
@@ -885,17 +864,18 @@ export class BusLayer {
         this.smartSample = { sig, at: now };
       }
       const moved = !this.rideSig || resized || screenMoved(this.rideSig, sig);
+      // A bus its track still moves is not quiet, even while it crawls under half a pixel a step (a far-out low-power ride).
+      if (moved || this.motion.animating(this.now())) this.quietSince = now;
       if (!moved && this.badgeSig === badgeSig) return;
       this.rideSig = sig;
       this.badgeSig = badgeSig;
-      if (moved) this.quietSince = nowMs();
     }
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, W, H);
     if (this.rectangles) {
-      const focus = all.find(p => p.b.vehicle === this.focusedVehicle);
+      const focus = all.find(p => p.b.id === this.focusedVehicle);
       this.pathSegs = [];
-      if (focus && !this.rideVehicle) this.drawApproach(g, focus, z); // riding: the route ahead is a map layer under the buildings
+      if (focus && !this.riding) this.drawApproach(g, focus); // riding: the route ahead is a map layer under the buildings
       const others = all.filter(p => p !== focus);
       if (flatRide) {
         const project = altProjector(map);
@@ -911,7 +891,7 @@ export class BusLayer {
           if (point.look.passed === passed)
             this.drawRectangle(g, point, W, H, rectScale(z) * (passed ? PASSED_SCALE : 1), passed ? PASSED_ALPHA : AHEAD_ALPHA);
         }
-      if (this.rideVehicle) {
+      if (this.riding) {
         // Pitched: flat rectangles would lie on the screen, not the road. This direction's buses as 3D buses; the canvas chip is replaced by the ride banner.
         const solid = others.filter(p => !p.look.passed);
         if (focus) solid.push(focus);
@@ -927,9 +907,10 @@ export class BusLayer {
       return;
     }
     const headAt = new Map<string, Pt>();
-    for (const it of all) headAt.set(it.b.vehicle, it);
+    for (const it of all) headAt.set(it.b.id, it);
     if (this.trails.length) {
       // Project every report once, then use it for both the line and the dots.
+      const now = this.now();
       const laid = this.trails.map(t => ({ t, h: headAt.get(t.veh), pts: t.pts.map(f => map.project([f.lon, f.lat])) }));
       // The trail first, under everything: a faint dotted line from the oldest report to the bus itself, so the last few minutes of a bus
       // read as a path. A gradient fades the old end out instead of stopping the line at a dot that has already faded away.
@@ -969,7 +950,7 @@ export class BusLayer {
             f = t.pts[i];
           if (!p || !f) continue;
           if (p.x < -8 || p.y < -8 || p.x > W + 8 || p.y > H + 8) continue;
-          g.globalAlpha = ageAlpha(f.ageS) * fade;
+          g.globalAlpha = ageAlpha((now - f.atEpochMs) / 1000) * fade;
           g.beginPath();
           g.arc(p.x, p.y, f.newest ? 3.2 : 2, 0, TAU);
           g.fillStyle = t.col;
@@ -1008,7 +989,7 @@ export class BusLayer {
     g.textBaseline = 'bottom';
     g.lineJoin = 'round';
     const boxes: Box[] = [];
-    for (const { b, look, x, y, top } of items.sort((a, b) => a.b.liveAgeS - b.b.liveAgeS)) {
+    for (const { b, look, x, y, top } of items.sort((a, b) => this.ageOf(a.b) - this.ageOf(b.b))) {
       // oldest first: the newest bus yields its label when two overlap; a muted bus has none
       if (x < 0 || y < 0 || x > W || y > H || b.fade <= 0 || look.muted) continue;
       const text = this.labelOf(b);
@@ -1042,7 +1023,7 @@ export class BusLayer {
       order: { p: Pt; d: number }[] = [];
     for (const p of all) {
       if (p.x < -60 || p.y < -60 || p.x > W + 60 || p.y > H + 60 || p.b.fade <= 0) continue;
-      if (!project(p.b.displayLon, p.b.displayLat, 0, pt)) continue;
+      if (!project(p.b.lon, p.b.lat, 0, pt)) continue;
       order.push({ p, d: pt[2] });
     }
     order.sort((a, b) => b.d - a.d);
@@ -1051,14 +1032,13 @@ export class BusLayer {
         // Rounded, so a fading-in bus reuses a few cached part sets instead of a new one every frame.
         s = Math.round(BUS_SCALE * (0.4 + 0.6 * clamp01(b.fade)) * 20) / 20,
         col = this.colour(b),
-        rid = busRouteId(b),
-        stripe = !rid ? null : (this.liveryOf(rid)?.[1] ?? null),
+        stripe = b.track.stripeHex ?? null,
         paintOf: Record<BusPaint, string> = { body: col, skirt: SKIRT, stripe: stripe ?? col, glass: GLASS, roof: ROOF };
       // Project every part before painting any: a bus with a corner behind the camera is skipped whole, not drawn in pieces.
       const faces: BusFace[] = [];
       let ok = true;
       for (const part of busParts(s, !!stripe)) {
-        const f = partFaces(partCorners(b.displayLon, b.displayLat, b.displayHeading, part), part, b.displayHeading, project, bearing);
+        const f = partFaces(partCorners(b.lon, b.lat, b.heading, part), part, b.heading, project, bearing);
         if (!f) {
           ok = false;
           break;
@@ -1091,15 +1071,66 @@ export class BusLayer {
     st.maxMs = Math.max(st.maxMs, ms);
     st.sumMs += ms;
   }
-  private drawApproach(g: CanvasRenderingContext2D, { b, x, y }: Pt, z: number) {
-    if (!this.approach || b.displayS === null) return;
-    const { shape, stopS, marks = [], colour = APPROACH_COLOUR } = this.approach;
-    if (b.displayS >= stopS) return;
-    const segmentStart = shape.segmentStart(b.displayS);
-    const center = this.map.getCenter();
-    const canvas = this.map.getCanvas();
-    const padding = this.map.getPadding();
-    const camera = [
+  /**
+   * The route view's next bus: its road from the bus to the first stop ahead of it (`approachToMetres`, along its track's path), bold in
+   * the approach colour, moving with the bus. The rest of the way to the selected stop is the scene's `nextBus` line, a map layer under
+   * the route's stop dots (gl-scene.ts), as the native maps draw it; this part stops short of that first stop, so its dot stays clear.
+   */
+  private drawApproach(g: CanvasRenderingContext2D, { b, x, y }: Pt) {
+    const to = b.track.approachToMetres,
+      path = this.paths.get(b.id);
+    if (to === undefined || b.s === null || !path || b.s >= to) return;
+    const m = path.cumulativeMetres;
+    let segment = 0;
+    while (segment < m.length - 1 && m[segment + 1]! <= b.s) segment++;
+    const camera = this.cameraKey();
+    let cached = this.approachPath;
+    if (!cached || cached.path !== path || cached.to !== to || cached.segment !== segment || cached.camera !== camera) {
+      // The bus moves within this segment: only its link to the next vertex changes from frame to frame.
+      const points: { x: number; y: number }[] = [];
+      for (let i = segment + 1; i < m.length && m[i]! < to; i++) points.push(this.map.project([path.points[i]![0], path.points[i]![1]]));
+      const end = pathPoint(path, to).at;
+      points.push(this.map.project([end[0], end[1]]));
+      cached = this.approachPath = { path, to, segment, camera, points };
+    }
+    // Stop short of the first stop ahead by its dot's radius, so the map's stop dot there is not covered.
+    const pts = [{ x, y }, ...cached.points],
+      out = shortenEnd(pts, STOP_DOT_R);
+    if (out.length < 2) return;
+    g.save();
+    g.globalAlpha = fadeAlpha(b.fade);
+    g.lineJoin = 'round';
+    g.lineCap = 'butt';
+    const line = new Path2D();
+    line.moveTo(out[0]!.x, out[0]!.y);
+    for (const p of out.slice(1)) line.lineTo(p.x, p.y);
+    g.strokeStyle = '#fff';
+    g.lineWidth = 9;
+    g.stroke(line);
+    g.strokeStyle = APPROACH_COLOUR;
+    g.lineWidth = 6;
+    g.stroke(line);
+    g.restore();
+    let from = pts[0]!;
+    for (const to of [...pts.slice(1), ...this.nextBusPoints(camera)]) {
+      this.pathSegs.push({ x0: from.x, y0: from.y, x1: to.x, y1: to.y, r: PATH_LABEL_R });
+      from = to;
+    }
+  }
+  /** The scene's `nextBus` line on screen under `camera` (projected once per camera), for the stop labels to keep clear of. */
+  private nextBusPoints(camera: string): readonly { x: number; y: number }[] {
+    const line = this.nextBusLine;
+    if (!line) return [];
+    if (this.nextBusProjected?.line !== line || this.nextBusProjected.camera !== camera)
+      this.nextBusProjected = { line, camera, points: line.map(p => this.map.project([p[0], p[1]])) };
+    return this.nextBusProjected.points;
+  }
+  /** The camera as one string: a projection cached under it is reused until any part of it changes. */
+  private cameraKey(): string {
+    const center = this.map.getCenter(),
+      canvas = this.map.getCanvas(),
+      padding = this.map.getPadding();
+    return [
       center.lng,
       center.lat,
       this.map.getZoom(),
@@ -1112,60 +1143,6 @@ export class BusLayer {
       padding.bottom,
       padding.left,
     ].join('/');
-    let cached = this.approachPath;
-    if (!cached || cached.shape !== shape || cached.stopS !== stopS || cached.segmentStart !== segmentStart || cached.camera !== camera) {
-      // The marker moves within this segment. Only its link to the next vertex needs updating.
-      const points = shape
-        .lineBetween(segmentStart, stopS)
-        .slice(1)
-        .map(point => this.map.project(point));
-      const first = points[0];
-      if (!first) return;
-      const path = new Path2D();
-      path.moveTo(first.x, first.y);
-      for (const point of points.slice(1)) path.lineTo(point.x, point.y);
-      const projected = marks.map(m => {
-        const p = this.map.project([m.lon, m.lat]);
-        return { s: m.s, x: p.x, y: p.y };
-      });
-      cached = this.approachPath = { shape, stopS, segmentStart, camera, points, path, marks: projected };
-    }
-    const first = cached.points[0]!;
-    g.save();
-    g.globalAlpha = fadeAlpha(b.fade);
-    g.lineCap = g.lineJoin = 'round';
-    const path = new Path2D();
-    path.moveTo(x, y);
-    path.lineTo(first.x, first.y);
-    path.addPath(cached.path);
-    g.strokeStyle = '#fff';
-    g.lineWidth = 9;
-    g.stroke(path);
-    g.strokeStyle = APPROACH_COLOUR;
-    g.lineWidth = 6;
-    g.stroke(path);
-    // The stops still to come, over the path: the same ring as the map's own stop dots underneath.
-    if (z >= STOP_MARK_ZOOM) {
-      g.globalAlpha = 1;
-      for (const mark of cached.marks) {
-        if (mark.s <= b.displayS || mark.s >= stopS) continue;
-        for (const [radius, fill] of [
-          [7.5, colour],
-          [5, '#fff'],
-        ] as const) {
-          g.beginPath();
-          g.arc(mark.x, mark.y, radius, 0, TAU);
-          g.fillStyle = fill;
-          g.fill();
-        }
-      }
-    }
-    g.restore();
-    let from: { x: number; y: number } = { x, y };
-    for (const to of cached.points) {
-      this.pathSegs.push({ x0: from.x, y0: from.y, x1: to.x, y1: to.y, r: PATH_LABEL_R });
-      from = to;
-    }
   }
   /** Place the pills and the chip around the next bus, draw the chip, and note when the stop labels' idea of them is out of date. */
   private drawFocus(g: CanvasRenderingContext2D, focus: Pt | undefined, width: number, height: number) {
@@ -1176,7 +1153,7 @@ export class BusLayer {
       if (this.chipW?.text !== this.focusedLabel) this.chipW = { text: this.focusedLabel, w: g.measureText(this.focusedLabel).width + 14 };
       size = { w: this.chipW.w, h: CHIP_H };
     }
-    const placed = this.focusLayout?.(seen ? { x: seen.x, y: seen.y, lngLat: [seen.b.displayLon, seen.b.displayLat] } : null, size) ?? null;
+    const placed = this.focusLayout?.(seen ? { x: seen.x, y: seen.y, lngLat: [seen.b.lon, seen.b.lat] } : null, size) ?? null;
     if (!seen) {
       this.focusBox = undefined;
       return;
@@ -1228,7 +1205,7 @@ export class BusLayer {
     if (x < -20 || y < -20 || x > width + 20 || y > height + 20 || b.fade <= 0) return;
     g.save();
     g.translate(x, y);
-    g.rotate(((b.displayHeading - this.map.getBearing()) * Math.PI) / 180);
+    g.rotate(((b.heading - this.map.getBearing()) * Math.PI) / 180);
     g.scale(scale, scale);
     g.globalAlpha = fadeAlpha(b.fade) * alpha;
     const halfW = focused ? 7 : 5,
@@ -1273,8 +1250,8 @@ export class BusLayer {
    */
   private drawFlat(g: CanvasRenderingContext2D, pts: Pt[], W: number, H: number, project: ProjectAlt, z: number) {
     const p = this.profile,
-      ride = pts.find(q => q.b.vehicle === this.rideVehicle)?.b,
-      rank = (q: Pt) => (q.b.vehicle === this.rideVehicle ? 2 : q.look.passed ? 0 : 1),
+      ride = pts.find(q => q.b.id === this.rideVehicle)?.b,
+      rank = (q: Pt) => (q.b.id === this.rideVehicle ? 2 : q.look.passed ? 0 : 1),
       order = [...pts].sort((a, b) => rank(a) - rank(b)),
       out: [number, number, number] = [0, 0, 0],
       r = dotRadius(z),
@@ -1297,14 +1274,13 @@ export class BusLayer {
     for (const q of order) {
       const b = q.b;
       if (q.x < -40 || q.y < -40 || q.x > W + 40 || q.y > H + 40 || b.fade <= 0) continue;
-      const followed = b.vehicle === this.rideVehicle,
+      const followed = b.id === this.rideVehicle,
         passed = !followed && q.look.passed,
         col = this.colour(b);
       g.globalAlpha = fadeAlpha(b.fade) * (followed ? 1 : passed ? PASSED_ALPHA : AHEAD_ALPHA);
-      const farM =
-        ride && !followed ? Math.hypot((b.displayLon - ride.displayLon) * 101_000, (b.displayLat - ride.displayLat) * 111_000) : 0;
+      const farM = ride && !followed ? Math.hypot((b.lon - ride.lon) * 101_000, (b.lat - ride.lat) * 111_000) : 0;
       const s = BUS_SCALE * (passed ? PASSED_SCALE : 1) * (Math.round((0.4 + 0.6 * clamp01(b.fade)) * 20) / 20),
-        fp = farM > p.farBusM ? null : busFootprint(b.displayLon, b.displayLat, b.displayHeading, s);
+        fp = farM > p.farBusM ? null : busFootprint(b.lon, b.lat, b.heading, s);
       const shape = fp && ring(fp.body) && Math.hypot(xy[2]! - xy[0]!, xy[3]! - xy[1]!) >= p.minBusPx;
       g.fillStyle = col;
       g.strokeStyle = '#fff';
@@ -1335,26 +1311,8 @@ export class BusLayer {
       ? this.next
       : rideStepMs(this.profile, COARSE_POINTER) - 4; /* a display frame a little early is not skipped */
   }
-  /**
-   * One ride step, the camera only: the ride (`onRideFrame`) moves its camera for the followed bus in `all`, and may return that bus
-   * pinned to its smoothed path, which replaces it in `all` (drawn, and reported by displayPosition, where the camera put it). Drawing is
-   * the caller's, so a renderer that draws the buses somewhere else can step the ride's camera without this layer's canvas.
-   */
-  private stepRide(all: DrawnBus[]) {
-    const i = all.findIndex(b => b.vehicle === this.rideVehicle);
-    this.inFrame = true;
-    let pinned: DrawnBus | null | void;
-    try {
-      pinned = this.onRideFrame?.(i >= 0 ? all[i]! : null);
-    } finally {
-      this.inFrame = false;
-    }
-    if (pinned && i >= 0) all[i] = pinned;
-  }
-  /** One animation frame. Returns whether to keep animating (false once nothing is on the map: the next batch of data wakes it). */
+  /** One animation frame. Returns whether to keep animating (false once nothing is on the map: the next push wakes it). */
   private frame(ts: number): boolean {
-    const view = this.view;
-    if (!view) return false;
     const z = this.map.getZoom(),
       m = busMode(z, this.fleet, this.overlayOff && !this.rectangles);
     this.lodNow = m.far;
@@ -1368,10 +1326,10 @@ export class BusLayer {
     // One style at every zoom; only the cadence changes with distance, because a bus farther out moves fewer pixels per second. The far
     // interval comes from the zoom (how far a fast bus travels on screen), so the boundary at `busMidZoom` is a small step, not 12 fps -> 1.
     const near = !m.far,
-      wait = this.rideVehicle ? this.rideWait() : near ? (m.overlay ? OVERLAY_MS : FRAME_MS) : dotInterval(z, this.map.getCenter().lat);
+      wait = this.riding ? this.rideWait() : near ? (m.overlay ? OVERLAY_MS : FRAME_MS) : dotInterval(z, this.map.getCenter().lat);
     this.next = wait;
     if (ts - this.last < wait) {
-      // Between predictions: a camera move is drawn from the map's paint (`onMapPaint`); here only a change to what is drawn redraws.
+      // Between steps: a camera move is drawn from the map's paint (`onMapPaint`); here only a change to what is drawn redraws.
       if (this.camMoved) return true; // the map has yet to paint the new camera: the dots wait for it, and are redrawn then
       if (this.overlayOn && this.lastBuses && this.camDirty) this.drawOverlay(this.lastBuses, z, near);
       this.camDirty = false;
@@ -1379,42 +1337,27 @@ export class BusLayer {
     }
     this.camDirty = false;
     this.last = ts;
-    // The whole frame is kept (`lastBuses`): `displayPosition` answers for any bus in it, and a redraw between predictions (a new direction,
-    // the ride) asks the fleet channel again which of them show. The cap (busMax) is applied in the scope, before prediction.
-    const now = Date.now(),
-      all = this.fakeN && !this.rectangles ? this.fakeFleet(now) : view.frame(now);
-    if (this.rideVehicle) this.stepRide(all); // the ride's camera for this bus (a leg's fit animates on the map's own frames)
-    const drawn = this.shownOf(all);
+    const now = this.now(),
+      drawn = this.fakeN && !this.rectangles ? this.fakeFleet(now) : this.motion.step(now).map(busOf);
     this.probe.buses = drawn.length;
-    this.counts = { drawn: drawn.length, inView: this.fakeN ? drawn.length : this.fleet ? view.inBox : drawn.length };
-    if (!drawn.length && m.overlay && this.rideVehicle) {
-      // Keep the banner and countdowns current and poll for a bus reappearing, even when the canvas is empty.
+    this.counts = { drawn: drawn.length, inView: this.fakeN ? drawn.length : this.trackCount };
+    if (!drawn.length && m.overlay && this.riding) {
+      // Keep the countdowns current and look for the bus reappearing, even when the canvas is empty.
       this.shown = true;
-      this.lastBuses = all;
-      this.lastBusesAt = performance.now();
+      this.lastBuses = drawn;
       this.counts = { drawn: 0, inView: 0 };
-      if (!this.camMoved) this.drawOverlay(all, this.map.getZoom(), near, true);
+      if (!this.camMoved) this.drawOverlay(drawn, this.map.getZoom(), near, true);
       return true;
     }
-    // The route view goes on while the frame has any bus, shown or not, as it did before the fleet channel: bootstrap.ts asks for the drawn
-    // position of a bus still on the earlier leg (`displayPosition`) when it picks the next bus.
-    if (!drawn.length && !(this.direction && all.length)) {
+    if (!drawn.length) {
       this.clear();
-      // Nothing to draw, but the box has buses: the first frame after attach can land before the predictor has a clock, and the next
-      // ingest that would wake us is a poll away. Look again shortly instead of stopping dead (a rider sees no buses until they pan).
-      if (view.inBox > 0)
-        this.timer = window.setTimeout(() => {
-          this.timer = 0;
-          this.schedule();
-        }, 1000);
-      return false;
+      return false; // the next push wakes the loop
     }
     this.shown = true;
-    this.lastBuses = all;
-    this.lastBusesAt = performance.now();
+    this.lastBuses = drawn;
     // A camera the map has yet to paint: these buses are drawn from that paint (`onMapPaint`), so the canvas does not run a frame ahead.
     if (m.overlay) {
-      if (!this.camMoved) this.drawOverlay(all, this.map.getZoom(), near, true);
+      if (!this.camMoved) this.drawOverlay(drawn, this.map.getZoom(), near, true);
     } else {
       this.showMapLayers(true);
       this.set(
@@ -1422,25 +1365,15 @@ export class BusLayer {
         drawn.map(b => this.point(b)),
       );
     }
-    if (!this.rectangles) this.slow(view, drawn, ts, near);
+    if (!this.rectangles) this.slow(drawn, near);
     return true;
   }
   /** The data-driven part: GPS reports (and the trail through them), and route labels when the map draws them (`?nooverlay`). Both change when data arrives, not per frame. */
-  private slow(view: FleetView, drawn: DrawnBus[], ts: number, near: boolean) {
+  private slow(drawn: readonly Bus[], near: boolean) {
     if (!near) {
       this.clearSlow();
       return;
     } // a report dot and a label are both under a pixel out there
-    if (view.revision === this.slowRev && ts - this.slowAt < SLOW_MS) return;
-    this.slowRev = view.revision;
-    this.slowAt = ts;
-    this.trails = [];
-    if (drawn.length <= FIX_MAX)
-      for (const b of drawn) {
-        // a report costs ~60 predictions per bus: only while the set is small
-        const pts = this.fakeN ? (this.fakeDots.get(b.vehicle) ?? []) : view.dots(b.vehicle);
-        if (pts.length) this.trails.push({ veh: b.vehicle, col: this.colour(b), pts });
-      }
     // On the canvas the reports are drawn with the buses, so the map is never touched between camera moves.
     if (this.overlayOn) {
       if (this.fixShown) {
@@ -1454,6 +1387,9 @@ export class BusLayer {
       }
       return;
     }
+    if (!this.slowDirty && this.fixShown) return;
+    this.slowDirty = false;
+    const now = this.now();
     this.set(
       'bus-fix',
       this.trails.flatMap(t =>
@@ -1461,7 +1397,7 @@ export class BusLayer {
           p =>
             ({
               type: 'Feature',
-              properties: { col: t.col, age: p.ageS, last: p.newest },
+              properties: { col: t.col, age: (now - p.atEpochMs) / 1000, last: p.newest },
               geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
             }) as GeoJSON.Feature,
         ),
@@ -1469,14 +1405,14 @@ export class BusLayer {
     );
     this.fixShown = true;
     // The trail runs through the reports and ends on the bus itself, so the last ping and the predicted dot are one path.
-    const head = new Map<DrawnBus['vehicle'], DrawnBus>(drawn.map(b => [b.vehicle, b]));
+    const head = new Map<string, Bus>(drawn.map(b => [b.id, b]));
     this.set(
       'bus-trail',
       this.trails
         .map(t => {
           const coords: [number, number][] = t.pts.map(p => [p.lon, p.lat]),
             b = head.get(t.veh);
-          if (b) coords.push([b.displayLon, b.displayLat]);
+          if (b) coords.push([b.lon, b.lat]);
           return { type: 'Feature', properties: { col: t.col }, geometry: { type: 'LineString', coordinates: coords } } as GeoJSON.Feature;
         })
         .filter(f => (f.geometry as GeoJSON.LineString).coordinates.length > 1),
@@ -1487,15 +1423,19 @@ export class BusLayer {
         b =>
           ({
             type: 'Feature',
-            properties: { name: this.labelOf(b), prio: b.liveAgeS, op: fadeAlpha(b.fade) },
-            geometry: { type: 'Point', coordinates: [b.displayLon, b.displayLat] },
+            properties: { name: this.labelOf(b), prio: this.ageOf(b), op: fadeAlpha(b.fade) },
+            geometry: { type: 'Point', coordinates: [b.lon, b.lat] },
           }) as GeoJSON.Feature,
       ),
     );
     this.labelsShown = true;
   }
+  /** How long ago a bus last reported (s): newer buses keep their labels when two collide. Unknown (no report time sent): 0. */
+  private ageOf(b: Bus): number {
+    const at = b.track.lastReportEpochMs;
+    return at === undefined ? 0 : (this.now() - at) / 1000;
+  }
   private clearSlow() {
-    this.trails = [];
     if (this.fixShown) {
       this.set('bus-fix', []);
       this.set('bus-trail', []);

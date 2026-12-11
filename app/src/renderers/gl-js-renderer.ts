@@ -38,7 +38,7 @@ import {
   type Viewport,
   type VehicleTrack,
 } from '../renderer-api';
-import { trackAt } from '../core/bus-track';
+import { trackPosition, type FleetTrack } from '../core/fleet-motion';
 import { fitCamera } from './camera-fit';
 import { sameData } from '../core/same-data';
 
@@ -49,6 +49,11 @@ export interface GlSceneDrawing {
   setLocation(location: LocationPresentation): void;
   setBasemap(basemap: BasemapState): void;
   setProfile(profile: RenderProfile): void;
+  /**
+   * The committed fleet: every track with its path (contract §7). The backend moves each bus along it on its own clock (fleet-motion.ts,
+   * the native renderers' motion) and draws it; sent again whenever the tracks change.
+   */
+  setFleet(fleet: readonly FleetTrack[]): void;
 }
 
 /** An animated command that carries on the camera's movement (CameraCommand `continues`). */
@@ -73,12 +78,7 @@ export interface GlMapDriver extends GlSceneDrawing {
   project(lonLat: readonly [number, number]): { x: number; y: number };
   /** Coordinate under a screen point (MapLibre `unproject`). */
   unproject(point: { x: number; y: number }): [number, number];
-  /**
-   * Where the backend's own bus layer last drew a vehicle, for a framing watch on a vehicle the scene's fleet has no track of: the GL
-   * backend draws its fleet from the FleetView (backends/gl-js/bus-layer.ts), not the contract's tracks (owner decision 2026-12-08).
-   */
-  vehiclePosition?(id: string): readonly [number, number] | null;
-  /** Each frame the backend's own bus layer draws (its canvas, not a map frame): its vehicles moved while the camera may rest. */
+  /** Each frame the backend's bus layer draws (its canvas, not a map frame): its vehicles moved while the camera may rest. */
   onFleetFrame?(cb: () => void): () => void;
   dispose(): void;
 }
@@ -90,24 +90,6 @@ function pathGeomEqual(a: MotionPath, b: MotionPath): boolean {
     if (a.cumulativeMetres[i] !== b.cumulativeMetres[i]) return false;
   }
   return true;
-}
-
-function evaluatePathPoint(path: MotionPath, s: number): [number, number] {
-  const n = path.cumulativeMetres.length;
-  if (n === 0) return [0, 0];
-  const clamped = Math.max(0, Math.min(path.cumulativeMetres[n - 1]!, s));
-  let lo = 0;
-  let hi = n - 1;
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1;
-    if (path.cumulativeMetres[mid]! <= clamped) lo = mid;
-    else hi = mid;
-  }
-  const len = path.cumulativeMetres[hi]! - path.cumulativeMetres[lo]!;
-  const u = len > 0 ? (clamped - path.cumulativeMetres[lo]!) / len : 0;
-  const a = path.points[lo]!;
-  const b = path.points[hi]!;
-  return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
 }
 
 // GL JS advertises no road-shape store, so all lines must still have valid inline geometry.
@@ -135,7 +117,8 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
   private gestureSeq = 0;
   private tapSeq = 0;
   private activeGestureId: string | null = null;
-  private nowFn: () => number;
+  /** The device clock the tracks' epochs are on, when the renderer runs live (platform.ts: `now`); else a clock stepped by `stepOverlay`. */
+  private liveClock: (() => number) | null;
   private epochAnchorMs: number;
   private monoOffsetMs = 0;
   private lastWatch = new Map<string, boolean>();
@@ -143,13 +126,17 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
 
   constructor(
     private driver: GlMapDriver,
-    /** `fovDeg`: the map's vertical field of view, for camera fits (camera-fit.ts; FOV_DEG, the app's GL JS map, by default). */
+    /**
+     * `fovDeg`: the map's vertical field of view, for camera fits (camera-fit.ts; FOV_DEG, the app's GL JS map, by default). `now`: the
+     * device clock the tracks are on (the app passes it); without it the renderer's clock starts at `initialEpochMs` and moves only by
+     * `stepOverlay` (the conformance tests' deterministic clock).
+     */
     opts: { maxCachedPaths?: number; now?: () => number; initialEpochMs?: number; fovDeg?: number } = {},
   ) {
     this.fovDeg = opts.fovDeg;
     this.maxCachedPaths = opts.maxCachedPaths ?? DEFAULT_STYLE_CONFIG.preferences.maxCachedPaths;
-    this.nowFn = opts.now ?? (() => Date.now());
-    this.epochAnchorMs = opts.initialEpochMs ?? this.nowFn();
+    this.liveClock = opts.now ?? null;
+    this.epochAnchorMs = opts.initialEpochMs ?? (opts.now ?? Date.now)();
   }
 
   async initialize(config: RendererConfig): Promise<RendererCapabilities> {
@@ -189,11 +176,13 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
         stopCatalog: true,
         routeShapes: false,
         ownSignalHeads: true,
+        vehicleDetail: true,
       };
     }
 
     this.commitPaths(check.staged, config.initialScene.fleet.tracks);
     this.scene = { ...config.initialScene, fleet: { tracks: config.initialScene.fleet.tracks } };
+    this.driver.setFleet(this.fleetTracks(this.scene.fleet.tracks));
     this.driver.setCamera(config.initialCamera, config.initialScene.viewport.framingInsets, 0);
     this.driver.setInteraction(config.initialScene.interaction);
     this.driver.setVisible(config.initialScene.profile.visibility === 'visible');
@@ -265,6 +254,7 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
       stopCatalog: true,
       routeShapes: false,
       ownSignalHeads: true, // the GL backend's signal layer draws them from the signal bundles (backends/gl-js/gl-scene.ts)
+      vehicleDetail: true, // its bus layer draws each bus's livery and report trail (backends/gl-js/bus-layer.ts)
       continuousCamera: true, // MapLibre's `easeId` (gl-map-driver.ts `setCamera`)
     };
   }
@@ -320,6 +310,7 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
       this.driver.setVisible(replace.profile.visibility === 'visible');
     }
     this.drawScene(this.scene, previous);
+    if (replace.fleet) this.driver.setFleet(this.fleetTracks(this.scene.fleet.tracks));
 
     if (contextChanged && this.pending && this.pending.contextEpoch !== nextEpoch) {
       this.driver.stopCamera();
@@ -402,6 +393,7 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
         this.revision = revision;
         this.scene = { ...snapshot, fleet: { tracks: snapshot.fleet.tracks } };
         this.drawScene(this.scene, previous);
+        this.driver.setFleet(this.fleetTracks(this.scene.fleet.tracks));
         if (!sameData(previous.interaction, snapshot.interaction)) this.driver.setInteraction(snapshot.interaction);
       }
     }
@@ -465,7 +457,7 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
     }
     const drawn = active.flatMap(tr => {
       const coordinate = this.positionOf(tr, now);
-      return coordinate ? [{ id: tr.id, coordinate }] : [];
+      return coordinate ? [{ id: tr.id, coordinate: [coordinate[0], coordinate[1]] as [number, number] }] : [];
     });
     this.reportWatchCrossings();
     return drawn;
@@ -481,17 +473,14 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
     }
   }
 
-  private positionOf(tr: VehicleTrack, now: number): [number, number] | null {
-    if ('pointPosition' in tr) return [tr.pointPosition.coordinate[0], tr.pointPosition.coordinate[1]];
-    const path = this.paths.get(tr.pathRef.id);
-    if (!path || tr.knots.length === 0) return null;
-    const at = tr.knots[0]!.atEpochMs;
-    const t = tr.knots.map(k => k.atEpochMs - at);
-    const s = tr.knots.map(k => k.distanceMetres);
-    const v = tr.knots.map(k => k.speedMetresPerSecond);
-    const brk = tr.knots.flatMap((k, i) => (k.breakBefore ? [i] : []));
-    const ev = trackAt({ t, s, v, brk }, at, now);
-    return evaluatePathPoint(path, ev.s);
+  /** Where a track's curve puts its bus at `now` (fleet-motion.ts, the curve the bus layer draws the bus on). */
+  private positionOf(tr: VehicleTrack, now: number): readonly [number, number] | null {
+    return trackPosition({ track: tr, path: 'pathRef' in tr ? (this.paths.get(tr.pathRef.id) ?? null) : null }, now);
+  }
+
+  /** The tracks with their committed paths, for the driver (every matched track's path is in the cache: validateFleet checked it). */
+  private fleetTracks(tracks: readonly VehicleTrack[]): FleetTrack[] {
+    return tracks.map(track => ({ track, path: 'pathRef' in track ? (this.paths.get(track.pathRef.id) ?? null) : null }));
   }
 
   /** Every framing watch of the applied scene, under the driver's projection. */
@@ -502,12 +491,9 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
     return (this.scene.watches ?? []).map(w => {
       const target = w.target;
       const tr = target.kind === 'vehicle' ? this.activeVehicles().find(t => t.id === target.id) : undefined;
-      if (target.kind === 'vehicle' && !tr && this.driver.vehiclePosition) {
-        // the bus layer's vehicle: where it is not drawn now (faded, not yet drawn, its layer paused) the last verdict stands, so an unknown
-        // position never reads as the bus leaving the band
-        const drawn = this.driver.vehiclePosition(target.id);
-        const inside = drawn ? insideFramingBand(this.driver.project(drawn), vp, w.marginPt) : (this.lastWatch.get(w.id) ?? true);
-        return { id: w.id, inside };
+      if (target.kind === 'vehicle' && !tr) {
+        // no valid track (not sent yet, or expired): the last verdict stands, so an unknown position never reads as the bus leaving the band
+        return { id: w.id, inside: this.lastWatch.get(w.id) ?? true };
       }
       const at = target.kind === 'point' ? target.coordinate : tr ? this.positionOf(tr, now) : null;
       return { id: w.id, inside: !!at && insideFramingBand(this.driver.project(at), vp, w.marginPt) };
@@ -524,7 +510,7 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
 
   reanchorWallClock(newEpochMs: number): void {
     this.epochAnchorMs = newEpochMs;
-    this.monoOffsetMs = 0;
+    this.monoOffsetMs = this.liveClock ? newEpochMs - this.liveClock() : 0;
   }
 
   activeVehicles(): readonly VehicleTrack[] {
@@ -537,7 +523,7 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
   }
 
   private currentEpochMs(): number {
-    return this.epochAnchorMs + this.monoOffsetMs;
+    return (this.liveClock ? this.liveClock() : this.epochAnchorMs) + this.monoOffsetMs;
   }
 
   private validateScene(generation: number, scene: SceneSnapshot): ReturnType<GlJsRenderer['validateFleet']> {

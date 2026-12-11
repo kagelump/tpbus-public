@@ -120,7 +120,6 @@ function harness(o: { next?: VehicleKey | null } = {}) {
     hideLayers: (ids: string[], on: boolean) => w.hidden.push([ids, on]),
     isRouteGestureActive: () => w.gesture,
     stopRouteGesture: () => w.calls.push('stopRouteGesture'),
-    routePillLids: () => [],
   };
   const rideCamera = {
     rideBusInBand: () => w.inBand,
