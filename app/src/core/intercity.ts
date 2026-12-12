@@ -33,15 +33,30 @@ export const isCityRow = (a: { routeId: Id }): boolean => !isScheduledId(a.route
 /** `${routeId}:${direction}`, as StaticIndex.sequences. */
 export const patternKey = (routeId: Id, direction: Direction): string => `${routeId}:${direction}`;
 
-/** One Keelung eBus direction serving a pattern. */
+/**
+ * One live direction serving a pattern: a Keelung eBus path (no `feed`), or a direction of another site on the same vendor API
+ * (`feed`), such as Tainan's bus site (`tn`, 2384.tainan.gov.tw), asked by route id and `goback`.
+ */
 export interface IntercityLivePath {
-  /** The Keelung eBus path id. */
+  /** The Keelung eBus path id; with `feed`, that site's route id (Tainan: the TDX RouteID, e.g. 2105). */
   path: number;
-  /** The Highway Bureau sub-route it is, e.g. `181302`. */
+  /** The Highway Bureau sub-route it is, e.g. `181302`; with `feed`, the first of `subs`. */
   subRoute: string;
-  /** For each Keelung eBus row `seq` (0-based), the index into the pattern's sequence, or -1 when no visit matches it. */
+  /** For each Keelung eBus row `seq` (0-based), the index into the pattern's sequence, or -1 when no visit matches it. Empty with `feed`:
+   *  those rows are mapped by stop id (services/intercity). */
   seq: number[];
+  /** Another site on the Keelung eBus vendor API. */
+  feed?: LiveFeed;
+  /** With `feed`: which way along the route (0 or 1; a loop answers on 0). */
+  goback?: 0 | 1;
+  /** With `feed`: the sub-routes (TDX SubRouteID) whose rows belong to this pattern. */
+  subs?: string[];
 }
+/** Sites on the Keelung eBus vendor API other than Keelung eBus itself: `tn` is Tainan's (2384.tainan.gov.tw). */
+export type LiveFeed = 'tn';
+/** The key a live direction's download and rows are held under: the Keelung eBus path id, or `<feed>:<route>:<goback>`. */
+export const liveKey = (p: Pick<IntercityLivePath, 'path' | 'feed' | 'goback'>): string =>
+  p.feed ? `${p.feed}:${p.path}:${p.goback ?? 0}` : String(p.path);
 /** One published trip. */
 export interface IntercityTrip {
   /** The weekdays it runs (Taipei): bit d set for weekday d, Sunday = 0 … Saturday = 6. */

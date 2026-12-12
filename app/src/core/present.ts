@@ -168,17 +168,25 @@ export function presentLocation(input: {
       });
     }
     // An intercity direction whose live feed failed, froze or is out of reach shows the timetable: the notice says so.
-    const fallbacks = new Set(rows.map(x => x.arrival.fallback));
-    if (fallbacks.has('failed') || fallbacks.has('stale'))
+    // Named for the site whose rows fell back: Tainan's bus site for Tainan's city buses (`tnn:`), else Keelung eBus.
+    const fellBack = (f: (a: Arrival) => boolean) => rows.filter(x => f(x.arrival));
+    const siteOf = (xs: { arrival: Arrival }[]): [string, string] =>
+      xs.length && xs.every(x => x.arrival.routeId.startsWith('tnn:')) ? ['臺南市公車', 'Tainan bus'] : ['基隆客運', 'Keelung eBus'];
+    const stopped = fellBack(a => a.fallback === 'failed' || a.fallback === 'stale');
+    const away = fellBack(a => a.fallback === 'unavailable');
+    if (stopped.length) {
+      const [zh, en] = siteOf(stopped);
       notices.push({
         kind: 'stale',
-        text: tr(lang, '基隆客運即時資料暫停更新，顯示時刻表', 'Keelung eBus live times are not updating; showing the timetable'),
+        text: tr(lang, `${zh}即時資料暫停更新，顯示時刻表`, `${en} live times are not updating; showing the timetable`),
       });
-    else if (fallbacks.has('unavailable'))
+    } else if (away.length) {
+      const [zh, en] = siteOf(away);
       notices.push({
         kind: 'unknown',
-        text: tr(lang, '此版本無基隆客運即時資料，顯示時刻表', 'No Keelung eBus live times in this version; showing the timetable'),
+        text: tr(lang, `此版本無${zh}即時資料，顯示時刻表`, `No ${en} live times in this version; showing the timetable`),
       });
+    }
     const clockOf = (a: Arrival) => (a.sourceUpdatedAt !== undefined ? a.sourceUpdatedAt : r.sourceUpdatedAt);
     const missing = (c: number | null) => c === null || !Number.isFinite(c);
     // A failed city's clock-less rows are explained by the notice above, not by a clock notice.

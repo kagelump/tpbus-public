@@ -8,8 +8,11 @@
 //
 // The transport is taken by shape: platform/kl-transport (native: CapacitorHttp; the dev server: its proxy), a replayed session, or none
 // (a web build: the timetable only, which the stop says).
+//
+// Tainan's bus site (2384.tainan.gov.tw, `feed` 'tn') runs the same vendor API: its directions are asked by route id and `goback`
+// (`fetchFeed`), and its rows, which name TDX's SubRouteID and StopID, are mapped onto the pattern by stop id rather than by `seq`.
 import { intercityArrivals, type IntercityLive, type IntercityLiveRow, type IntercityMode } from '../core/intercity-arrivals';
-import { isScheduledId, patternKey } from '../core/intercity';
+import { isScheduledId, liveKey, patternKey, type IntercityLivePath, type LiveFeed } from '../core/intercity';
 import { KlSnapshots, parseKlDirection } from '../core/kl-eta';
 import type { ArrivalScope, ArrivalsResult, Id, StaticIndex } from '../core/types';
 import type { Clock, Log } from '../ports';
@@ -17,6 +20,8 @@ import type { Clock, Log } from '../ports';
 /** One Keelung eBus direction's download: the body (JSON text or parsed) and the device time it arrived. */
 export interface KlTransport {
   fetchPath(path: number, signal?: AbortSignal): Promise<{ body: unknown; receivedAt: number }>;
+  /** One direction of another site on the same vendor API (Tainan: `tn`); absent where that site cannot be reached. */
+  fetchFeed?(feed: LiveFeed, route: number, goback: 0 | 1, signal?: AbortSignal): Promise<{ body: unknown; receivedAt: number }>;
 }
 export interface IntercityDeps {
   /** Null: this platform cannot reach the live feed. */
@@ -46,11 +51,11 @@ interface PathState {
 
 export class IntercityService {
   private readonly snaps = new KlSnapshots();
-  private readonly paths = new Map<number, PathState>();
+  private readonly paths = new Map<string, PathState>();
   constructor(private readonly d: IntercityDeps) {}
 
-  /** The paths serving the intercity visits a request covers. */
-  private pathsFor(index: StaticIndex, locationIds: readonly Id[], scope?: ArrivalScope): number[] {
+  /** The live directions serving the intercity visits a request covers, once each. */
+  private pathsFor(index: StaticIndex, locationIds: readonly Id[], scope?: ArrivalScope): IntercityLivePath[] {
     const live = index.intercity?.live;
     if (!live) return [];
     const keys = new Set<string>();
@@ -59,27 +64,36 @@ export class IntercityService {
     } else
       for (const lid of locationIds)
         for (const v of index.visitsByLocation[lid] ?? []) if (isScheduledId(v.routeId)) keys.add(patternKey(v.routeId, v.direction));
-    return [...new Set([...keys].flatMap(k => (live[k] ?? []).map(p => p.path)))];
+    const out = new Map<string, IntercityLivePath>();
+    for (const k of keys) for (const p of live[k] ?? []) if (!out.has(liveKey(p))) out.set(liveKey(p), p);
+    return [...out.values()];
   }
 
-  private state(path: number): PathState {
-    let s = this.paths.get(path);
-    if (!s) this.paths.set(path, (s = { fetchedAt: null, inflight: null, fails: 0, retryAt: 0, failed: false }));
+  private state(key: string): PathState {
+    let s = this.paths.get(key);
+    if (!s) this.paths.set(key, (s = { fetchedAt: null, inflight: null, fails: 0, retryAt: 0, failed: false }));
     return s;
   }
 
-  private download(path: number, t: KlTransport): Promise<void> {
-    const s = this.state(path),
+  /** Whether `t` can ask for this direction at all (a feed's site needs `fetchFeed`). */
+  private static reaches(t: KlTransport | null, p: IntercityLivePath): boolean {
+    return !!t && (!p.feed || !!t.fetchFeed);
+  }
+
+  private download(p: IntercityLivePath, t: KlTransport): Promise<void> {
+    const key = liveKey(p),
+      path = p.path;
+    const s = this.state(key),
       now = this.d.clock.now();
     if (s.inflight) return s.inflight;
     if (s.fetchedAt !== null && now - s.fetchedAt < REUSE_MS && !s.failed) return Promise.resolve();
     if (s.failed && now < s.retryAt) return Promise.resolve();
-    s.inflight = t
-      .fetchPath(path)
+    const ask = p.feed ? t.fetchFeed!(p.feed, path, p.goback ?? 0) : t.fetchPath(path);
+    s.inflight = ask
       .then(({ body, receivedAt }) => {
         const dir = parseKlDirection(body, path);
-        if (!dir) throw new Error(`Keelung eBus ${path}: unusable answer`);
-        this.snaps.ingest(dir, receivedAt);
+        if (!dir) throw new Error(`${p.feed ?? 'Keelung eBus'} ${key}: unusable answer`);
+        this.snaps.ingest(dir, receivedAt, key);
         s.fetchedAt = receivedAt;
         s.fails = 0;
         s.failed = false;
@@ -88,7 +102,7 @@ export class IntercityService {
         s.fails++;
         s.failed = true;
         s.retryAt = this.d.clock.now() + Math.min(FAIL_BACKOFF_MAX_MS, FAIL_BACKOFF_MS * 2 ** (s.fails - 1));
-        this.d.log?.line('kl eta failed', undefined, { path, err: String(e).slice(0, 80) });
+        this.d.log?.line(p.feed ? `${p.feed} eta failed` : 'kl eta failed', undefined, { path: key, err: String(e).slice(0, 80) });
       })
       .finally(() => {
         s.inflight = null;
@@ -96,10 +110,10 @@ export class IntercityService {
     return s.inflight;
   }
 
-  private async refresh(paths: number[]): Promise<void> {
+  private async refresh(paths: IntercityLivePath[]): Promise<void> {
     const t = this.d.transport;
     if (!t || !paths.length) return;
-    const queue = [...paths];
+    const queue = paths.filter(p => IntercityService.reaches(t, p));
     const worker = async () => {
       for (let p = queue.shift(); p !== undefined; p = queue.shift()) await this.download(p, t);
     };
@@ -110,21 +124,22 @@ export class IntercityService {
   private live(index: StaticIndex, key: string): IntercityLive {
     const paths = index.intercity?.live[key] ?? [];
     if (!paths.length) return { state: 'none' };
-    if (!this.d.transport) return { state: 'unavailable' };
+    if (!paths.some(p => IntercityService.reaches(this.d.transport, p))) return { state: 'unavailable' };
     const rows: (IntercityLiveRow | undefined)[][] = [];
     let any = false;
     for (const p of paths) {
-      const snap = this.snaps.get(p.path);
+      const snap = this.snaps.get(liveKey(p));
       if (!snap) continue;
       any = true;
-      for (const r of snap.direction.rows) {
-        const i = p.seq[r.seq];
-        if (i === undefined || i < 0) continue;
+      const at = p.feed ? byStop(index.sequences[key] ?? [], p, snap.direction.rows) : snap.direction.rows.map(r => p.seq[r.seq]);
+      snap.direction.rows.forEach((r, j) => {
+        const i = at[j];
+        if (i === undefined || i < 0) return;
         (rows[i] ??= []).push({ code: r.code, info: r.info, plate: r.plate, clock: snap.clock });
-      }
+      });
     }
     if (!any) {
-      const states = paths.map(p => this.paths.get(p.path));
+      const states = paths.map(p => this.paths.get(liveKey(p)));
       if (states.some(s => s?.failed)) return { state: 'failed' };
       // Never downloaded yet (asked now, or queued behind MAX_PARALLEL): its first download is on its way.
       return states.some(s => s && s.fetchedAt === null) ? { state: 'loading' } : { state: 'none' };
@@ -147,7 +162,7 @@ export class IntercityService {
     if (!hasVisits) return result;
     // Started, not awaited: each download records itself as it lands (`download` never rejects), for the next poll to use.
     if (paths.length) {
-      for (const p of paths) this.state(p);
+      for (const p of paths) if (IntercityService.reaches(this.d.transport, p)) this.state(liveKey(p));
       void this.refresh(paths);
     }
     const rows = intercityArrivals(index, locationIds, key => this.live(index, key), this.d.clock.now(), { mode, scope });
@@ -155,4 +170,42 @@ export class IntercityService {
     const pending = rows.some(a => a.fallback === 'loading');
     return { ...result, arrivals: [...result.arrivals, ...rows], ...(pending ? { intercityPending: true } : {}) };
   }
+}
+
+/** The stop id a scheduled stop id names: `tnn:S34845.0` → `34845`. */
+const tdxStopId = (stopId: Id): string => {
+  const i = stopId.indexOf(':');
+  const rest = stopId.slice(i + 2);
+  const dot = rest.lastIndexOf('.');
+  return dot > 0 ? rest.slice(0, dot) : rest;
+};
+
+/**
+ * For each of a feed direction's rows (in `seq` order), the index into the pattern's sequence it stands for, or -1: rows of the
+ * pattern's sub-routes, matched by stop id, each to the first visit at that stop after the one its sub-route's row before took (a loop
+ * passes a stop twice).
+ */
+export function byStop(
+  visits: readonly { stopId: Id }[],
+  p: IntercityLivePath,
+  rows: readonly { stopId: string; subRoute: string | null }[],
+) {
+  const subs = new Set(p.subs ?? [p.subRoute]);
+  const at = new Map<string, number[]>();
+  visits.forEach((v, i) => {
+    const sid = tdxStopId(v.stopId);
+    const l = at.get(sid);
+    if (l) l.push(i);
+    else at.set(sid, [i]);
+  });
+  const last = new Map<string | null, number>(); // per sub-route: a pattern can merge several, each in its own run of rows
+  return rows.map(r => {
+    if (r.subRoute !== null && !subs.has(r.subRoute)) return -1;
+    const cands = at.get(r.stopId);
+    if (!cands) return -1;
+    const after = last.get(r.subRoute) ?? -1;
+    const i = cands.find(c => c > after) ?? -1;
+    if (i >= 0) last.set(r.subRoute, i);
+    return i;
+  });
 }

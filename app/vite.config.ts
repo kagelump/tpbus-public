@@ -140,6 +140,7 @@ export default defineConfig(({ command, mode }) => {
       // the native app asks it directly, and a web build does not ask it at all.
       proxy: {
         '/__kl': { target: 'https://ebus.klcba.gov.tw', changeOrigin: true, rewrite: (p: string) => p.replace(/^\/__kl/, '') },
+        '/__tn': { target: 'https://2384.tainan.gov.tw', changeOrigin: true, rewrite: (p: string) => p.replace(/^\/__tn/, '') },
       },
     },
     build: { target: 'es2022' },
