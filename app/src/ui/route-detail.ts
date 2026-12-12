@@ -100,6 +100,9 @@ export interface RouteSheetState extends RouteSheetSelection {
   favoriteLocationIds?: readonly string[];
   /** The device clock's offset from trusted time (core/device-clock), when measured: arrivals stale only by a fast device clock say so. */
   deviceClock?: DeviceClockEstimate | null;
+  /** The active service notices on the shown direction, ready to show (app/service-alerts `onRoute`): the block's markup, shown under
+   *  the notices, and the stop ids a stop notice names, each tagged. */
+  alerts?: { html: string; stops: ReadonlySet<string> };
 }
 /** Each estimate belongs to one stop occurrence. A missing occurrence has no ETA text. */
 export interface RouteSheetArrivals extends Partial<RouteArrivals> {
@@ -118,6 +121,7 @@ type ResolvedState = Required<Pick<RouteSheetState, 'direction'>> &
     | 'nextBus'
     | 'reportEnabled'
     | 'deviceClock'
+    | 'alerts'
   >;
 
 /** Says when the other direction boards somewhere else: spoken on an explicit switch, and `short` labels the peek card. No banner. */
@@ -269,6 +273,7 @@ const stopRow = (
   const repeat = s.repeated ? repeatVisitLabel(s.visitNumber, lang) : null;
   const nextBus = selected && state.nextBus ? tr(lang, `下一班公車：${state.nextBus}`, `Next bus: ${state.nextBus}`) : null;
   const hasLocation = !!(s.location && s.locationId);
+  const alerted = !!state.alerts?.stops.has(s.stopId);
 
   const tags: string[] = [];
   if (context) tags.push(`<span class="rd-tag ctx-tag">${tr(lang, '你的站牌', 'Your stop')}</span>`);
@@ -278,6 +283,7 @@ const stopRow = (
   if (first) tags.push(`<span class="rd-tag terminal-tag">${tr(lang, '首站', 'First stop')}</span>`);
   if (last) tags.push(`<span class="rd-tag terminal-tag">${tr(lang, '末站', 'Last stop')}</span>`);
   if (!hasLocation) tags.push(`<span class="rd-tag missing">${tr(lang, '位置未提供', 'No location')}</span>`);
+  if (alerted) tags.push(`<span class="rd-tag alert-tag">${tr(lang, '異動', 'Notice')}</span>`);
 
   const trail = arrival
     ? `<span class="rd-eta ${arrival.kind}${eta && (context || selected) ? ' major' : ''}${arrival.aging ? ' aging' : ''}">${arrivalHtml(arrival)}</span>`
@@ -291,6 +297,7 @@ const stopRow = (
     repeat,
     s.duplicateSequence ? tr(lang, '分支站序不確定', 'branch order uncertain') : null,
     !hasLocation ? tr(lang, '位置未提供', 'no location') : null,
+    alerted ? tr(lang, '有公車異動', 'service notice') : null,
     first ? tr(lang, '首站', 'first stop') : null,
     last ? tr(lang, '末站', 'last stop') : null,
     arrival ? arrivalSpoken(arrival, lang) : null,
@@ -498,6 +505,7 @@ function render(detail: RouteDetail, state: ResolvedState, arrivals: RouteSheetA
   const freshnessNotice = stale ? `<p class="rd-note rd-arrivals-stale">${esc(stale)}</p>` : '';
   const notices = freshnessNotice + geometryNotice + etaNotice + loopNotice;
   const notice = notices ? `<div class="rd-notices">${notices}</div>` : '';
+  const alertsBlock = dir.available ? (state.alerts?.html ?? '') : '';
   const arrivalsCaption =
     arrivals && dir.available && !stale && !state.arrivalPhase
       ? `<span class="rd-arrival-caption">${arrivals.simulated ? tr(lang, '模擬到站時間', 'Simulated arrivals') : tr(lang, '各站下一班', 'Next arrivals by stop')}</span>`
@@ -519,7 +527,7 @@ function render(detail: RouteDetail, state: ResolvedState, arrivals: RouteSheetA
     <div class="rd-titles"><h2 id="rd-title" tabindex="-1">${esc(title)}</h2><p class="rd-sub"${state.arrivalPhase === 'loading' ? ' role="status"' : ''}>${esc(subtitle)}</p></div>
     <div class="rd-actions"><div class="rd-dirs" role="group" aria-label="${esc(tr(lang, '選擇行駛方向', 'Choose travel direction'))}">${directionButton(other, lang)}</div></div>
   </header>
-  ${notice}
+  ${notice}${alertsBlock}
   ${dir.available ? pinnedCard(dir, state, arrivals, now, lang) : noSequence(other, lang)}
   <h3 class="rd-stops-head">${esc(dir.available ? tr(lang, `站序（${dir.stops.length} 站）`, `Stop sequence (${dir.stops.length} stop${dir.stops.length === 1 ? '' : 's'})`) : tr(lang, '站序', 'Stop sequence'))}${arrivalsCaption}</h3>
   ${stops}

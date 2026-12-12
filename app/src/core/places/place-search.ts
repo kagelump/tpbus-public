@@ -12,7 +12,7 @@ import { norm } from '../search';
 import { canonicalNumber, numberText, streetAt } from './addrpack';
 import { locate, touchPack, type AddressBook, type AddressLayer } from './address-book';
 import { aliasesOf, poiId, type PoiTable } from './pois';
-import { buildKeyColumn, exactRows, Match, scanKeys, type KeyColumn, type KeyMatch } from './key-column';
+import { buildKeyColumn, Candidates, exactRows, Match, scanInto, scanKeys, type KeyColumn, type KeyMatch } from './key-column';
 import { textAt } from './text-column';
 
 export { Match };
@@ -106,7 +106,10 @@ export interface PlaceSearchOptions {
   near?: { lat: number; lon: number };
   /** Most hits to return (default 20). */
   limit?: number;
-  /** Most raw matches to consider per kind before ranking, so a one-character query stays cheap (default 5000). */
+  /**
+   * About how many matches to rank per kind, so a one-character query stays cheap (default 5000). Whole-name matches are always
+   * ranked, and prefixes fill the budget before names that only contain the query.
+   */
   maxCandidates?: number;
   /**
    * Also answer with whole streets (default false): street-name hits, and a house number placed only at its street's middle. A street
@@ -122,50 +125,85 @@ function dist2(aLat: number, aLon: number, bLat: number, bLon: number): number {
   return dx * dx + dy * dy;
 }
 
-/** POIs holding `q` in a name or alias. `key` counts as in aliasesOf's list after name (0) and English name (1). */
+/**
+ * POIs holding `q` in a name or alias: every whole-name match and about `max` others, prefixes first (Candidates). `key` counts as in
+ * aliasesOf's list after name (0) and English name (1).
+ */
 function scanPois(ix: PlaceIndex, q: string, max: number): Map<number, KeyMatch> {
   const k = ix.poiKeys;
-  const out = scanKeys(k.name, q, max);
-  // one budget for all four columns, so a one-character query costs about what it did with one key column
-  const add = (col: KeyColumn, sep: string | undefined, keyOf: (poi: number, key: number) => number) => {
-    if (out.size >= max) return;
-    for (const [poi, m] of scanKeys(col, q, max - out.size, sep)) {
-      const key = keyOf(poi, m.key);
-      const prev = out.get(poi);
-      if (!prev || m.match < prev.match || (m.match === prev.match && key < prev.key)) out.set(poi, { match: m.match, key });
-    }
-  };
-  add(k.nameEn, undefined, () => 1);
-  add(k.aliases, ';', (_, key) => 2 + key);
-  add(k.aliasesEn, ';', (poi, key) => {
+  // one budget for all four columns, so a one-character query costs about what it does with one key column
+  const c = new Candidates(max);
+  scanInto(k.name, q, c);
+  scanInto(k.nameEn, q, c, undefined, () => 1);
+  scanInto(k.aliases, q, c, ';', (_, key) => 2 + key);
+  scanInto(k.aliasesEn, q, c, ';', (poi, key) => {
     const zh = textAt(ix.pois.aliases, poi);
     return 2 + (zh ? zh.split(';').length : 0) + key;
   });
-  return out;
+  return c.result();
 }
 
-// A house number at the end of a query: 122, 122號, 5之2, 5-2, 臨7, with an optional trailing 號 and floor (3樓) dropped.
-const ADDRESS_TAIL = /^(.*?)((?:臨|建)?\d+(?:號)?(?:(?:之|-)\d+)?號?)(?:\d+樓.*)?$/;
+// A house number at the end of a query: 122, 122號, 5之2, 5-2, 臨7, with an optional trailing 號, and a floor dropped (3樓, 3F, B1).
+const ADDRESS_TAIL = /^(.*?)((?:臨|建)?\d+(?:號)?(?:(?:之|-)\d+)?號?)(?:(?:\d+樓|\d*[Ff]|[Bb]\d+[Ff]?|地下\d*樓?).*)?$/;
+// What a full postal address puts before the city: the country and a 3-, 5- or 6-digit postcode, in either order.
+// The country only where a postcode or a city or county follows, so 台灣大道 (a street in Taichung) keeps its name.
+const COUNTRY = /^(?:中華民國|[臺台]灣省?)(?=\d|\p{Script=Han}{2}[市縣])/u;
+const POSTCODE = /^\d{3}(?:\d{2,3})?(?=[^\d號之樓Ff-])/;
+const NUMERALS = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
 
-/** The streets an address query could mean, and its house number as typed and canonical; null for a query without a number. */
-function addressStreets(ix: PlaceIndex, query: string, limit: number): { streets: number[]; typed: string; number: string } | null {
-  const raw = query.normalize('NFKC').replace(/\s+/g, '');
+/** A section number as the street names write it: 1 → 一, 10 → 十, 12 → 十二. */
+function sectionNumeral(n: number): string {
+  if (n <= 10) return NUMERALS[n]!;
+  return (n >= 20 ? NUMERALS[Math.floor(n / 10)]! : '') + '十' + NUMERALS[n % 10]!;
+}
+
+/**
+ * Splits an address query into the text before the house number and the number as typed: drops spaces, the country and postcode in
+ * front and a floor after, and writes Arabic section numbers as the street names do (重慶南路1段 → 重慶南路一段).
+ */
+function splitAddress(query: string): { head: string; typed: string } | null {
+  // a space between two numbers ends the house number (5-2 4F is 5之2, floor 4), other spaces go
+  let raw = query
+    .normalize('NFKC')
+    .replace(/(\d)\s+(?=\d)/g, '$1號')
+    .replace(/\s+/g, '');
+  for (let i = 0; i < 2; i++) raw = raw.replace(COUNTRY, '').replace(POSTCODE, '');
+  raw = raw.replace(/(?<!\d)(\d{1,2})段/g, (_, n: string) => (Number(n) >= 1 && Number(n) <= 99 ? sectionNumeral(Number(n)) : n) + '段');
   const m = ADDRESS_TAIL.exec(raw);
-  if (!m || !m[1]) return null;
-  const number = canonicalNumber(m[2]!);
+  return m && m[1] ? { head: m[1], typed: m[2]! } : null;
+}
+
+/**
+ * The streets an address query could mean, and its house number as typed and canonical; null for a query without a number. With
+ * `near`, a street name in more districts than fit keeps the nearest ones.
+ */
+function addressStreets(
+  ix: PlaceIndex,
+  query: string,
+  limit: number,
+  near?: { lat: number; lon: number },
+): { streets: number[]; typed: string; number: string } | null {
+  const split = splitAddress(query);
+  if (!split) return null;
+  const number = canonicalNumber(split.typed);
   if (!number) return null;
-  const head = fold(m[1]);
-  const streets: number[] = [];
+  const head = fold(split.head);
+  let streets: number[] = [];
   // every suffix of the head that is a whole street name, longest first; stop at the first length that names any
   for (let cut = 0; cut < head.length - 1 && !streets.length; cut++) {
     const key = head.slice(cut);
     const lead = head.slice(0, cut);
-    for (const street of exactRows(ix.streetKeys, key, Infinity)) {
-      if (streets.length >= limit * 4) break;
-      if (leadFits(ix, street, lead)) streets.push(street);
-    }
+    for (const street of exactRows(ix.streetKeys, key, Infinity)) if (leadFits(ix, street, lead)) streets.push(street);
   }
-  return { streets, typed: m[2]!, number: numberText(...number) };
+  const cap = limit * 4;
+  if (streets.length > cap) {
+    const book = ix.addresses;
+    // streets without a point (none in practice) go last; with no location, table order
+    const d = (s: number) =>
+      !book.streetLat[s] ? Number.MAX_VALUE : near ? dist2(book.streetLat[s]!, book.streetLon[s]!, near.lat, near.lon) : 0;
+    streets = streets.sort((x, y) => d(x) - d(y) || x - y).slice(0, cap);
+  }
+  return { streets, typed: split.typed, number: numberText(...number) };
 }
 
 /**
@@ -181,8 +219,8 @@ function neededSources(ix: PlaceIndex, streets: number[]): number[] {
  * The sources whose house numbers an address query needs and that are not loaded: load them (addPack), then search again. Settles:
  * after they are loaded this returns []. Marks the needed packs that are loaded as just used, so loading the rest keeps them.
  */
-export function addressSources(ix: PlaceIndex, query: string, limit = 20): number[] {
-  const a = addressStreets(ix, query, limit);
+export function addressSources(ix: PlaceIndex, query: string, limit = 20, near?: { lat: number; lon: number }): number[] {
+  const a = addressStreets(ix, query, limit, near);
   if (!a) return [];
   const book = ix.addresses;
   const needed = neededSources(ix, a.streets);
@@ -205,7 +243,7 @@ export function searchAddress(
   streets = true,
   near?: { lat: number; lon: number },
 ): AddressHit[] {
-  const a = addressStreets(ix, query, limit);
+  const a = addressStreets(ix, query, limit, near);
   if (!a) return [];
   const book = ix.addresses;
   const needed = new Set(neededSources(ix, a.streets));
@@ -255,13 +293,23 @@ export function searchAddress(
     .slice(0, limit);
 }
 
-/** Whether the text before a street names its city and/or district (or is empty). Short forms such as 台北 for 台北市 count. */
+// A village (里, or 村 outside the cities) and neighbourhood (鄰) between the district and the street: 黎明里, 黎明里5鄰, 5鄰.
+// The village holds no district or city mark, so 台中市北區光大里 does not fit a street in 中區 (北區 is not a village).
+const VILLAGE = /^(?:(?:(?![區鄉鎮市])\p{Script=Han}){1,4}?[里村])?(?:[\d一二三四五六七八九十]+鄰)?$/u;
+
+/**
+ * Whether the text before a street names its city and/or district (or is empty), optionally followed by a village and
+ * neighbourhood. Short forms such as 台北 for 台北市 count.
+ */
 function leadFits(ix: PlaceIndex, street: number, lead: string): boolean {
   if (!lead) return true;
   const a = ix.areaKeys[ix.addresses.streets.area[street]!]!;
   const short = (s: string) => (s.length > 2 ? s.slice(0, -1) : s); // 台北市 → 台北, 中正區 → 中正
   for (const c of ['', a.city, short(a.city)])
-    for (const d of ['', a.district, short(a.district)]) if ((c || d) && c + d === lead) return true;
+    for (const d of ['', a.district, short(a.district)]) {
+      const area = c + d;
+      if (area && lead.startsWith(area) && VILLAGE.test(lead.slice(area.length))) return true;
+    }
   return false;
 }
 

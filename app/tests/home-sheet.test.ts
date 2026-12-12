@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { labelNotInName } from './label-in-name';
 import type { Arrival, ArrivalsResult } from '../src/core/types';
 import type { HomeModel, HomeSide } from '../src/core/zero-state';
+import type { Lang } from '../src/core/i18n';
 import {
   homeCard,
   homeEtas,
@@ -13,6 +14,7 @@ import {
   renderHomeTabBar,
   staleDataNote,
   nativeUpdateNote,
+  type HomeLocation,
   type HomeView,
 } from '../src/ui/home-sheet';
 
@@ -162,25 +164,42 @@ describe('zero-state sheet markup', () => {
     expect(html).toContain('移除收藏：信義敦化路口 往 麟光');
   });
 
-  it('asks to turn location on, or explains a denial, when there is no origin', () => {
+  it('has no location-off note: only locating is said, while a fix is on its way', () => {
     const m = model({ origin: null });
-    expect(homeNote(m, 'off', 'zh-Hant')).toContain('data-home-action="locate"');
-    expect(homeNote(m, 'off', 'zh-Hant')).toContain('定位未開啟');
-    expect(homeNote(m, 'denied', 'en', true)).toContain('data-home-action="settings"');
+    for (const loc of ['off', 'denied', 'unsupported'] as const) {
+      expect(homeNote(m, loc, 'zh-Hant')).toBe('');
+      expect(homeNote(m, loc, 'en')).toBe('');
+    }
     expect(homeNote(m, 'locating', 'en')).toContain('Getting your location');
-    expect(homeNote(m, 'unsupported', 'en')).not.toContain('<button');
   });
 
   it('shows no note when it ranks from the map centre: the map is the context', () => {
-    expect(homeNote(model({ origin: { lat: 25, lon: 121.5, accuracyM: null, source: 'area' } }), 'ok', 'zh-Hant')).toBe('');
+    const m = model({ origin: { lat: 25, lon: 121.5, accuracyM: null, source: 'area' } });
+    for (const loc of ['ok', 'off', 'denied'] as const) expect(homeNote(m, loc, 'zh-Hant')).toBe('');
   });
 
-  it('keeps the way to turn location on when ◎ cannot help (location off or denied)', () => {
-    const m = model({ origin: { lat: 25, lon: 121.5, accuracyM: null, source: 'area' } });
-    expect(homeNote(m, 'denied', 'en', true)).toContain('data-home-action="settings"');
-    expect(homeNote(m, 'off', 'zh-Hant')).toContain('data-home-action="locate"');
-    expect(homeNote(m, 'off', 'zh-Hant')).toContain('定位未開啟');
-    expect(homeNote(m, 'off', 'zh-Hant')).not.toContain('地圖中心');
+  it('says quietly how to fill an empty sheet without location: a line, no note and no button', () => {
+    const v = (location: HomeLocation, lang: Lang) =>
+      renderHomeGlance({ model: model({ origin: null }), location, tab: 'nearby', recents: [], result: null, now: t0, lang });
+    for (const loc of ['off', 'denied'] as const) {
+      const zh = v(loc, 'zh-Hant');
+      expect(zh).toContain('移動地圖或按');
+      expect(zh).toContain('aria-label="定位按鈕"');
+      expect(zh).not.toContain('home-note');
+      expect(zh).not.toContain('<button');
+      expect(v(loc, 'en')).toContain('Move the map or tap');
+    }
+    expect(v('unsupported', 'en')).toContain('search above');
+    expect(v('locating', 'en')).not.toContain('Move the map');
+  });
+
+  it('a stop left for the map keeps its note, with no turn-on button when location is off', () => {
+    const pinned = side({ locationId: 'L9', name: '民權敦化路口' });
+    const m = model({ origin: { lat: 25, lon: 121.5, accuracyM: null, source: 'stop', pin: 'L9' }, nearby: [pinned], carousel: [pinned] });
+    const html = homeNote(m, 'denied', 'en');
+    expect(html).toContain('Near 民權敦化路口');
+    expect(html).not.toContain('<button');
+    expect(html).not.toContain('location is off');
   });
 
   it('names the stop it ranks around after one was left, and points to ◎ for you', () => {

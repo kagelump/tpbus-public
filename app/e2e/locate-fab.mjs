@@ -256,6 +256,24 @@ try {
   assert.equal(await page.locator('#route-recenter').isHidden(), false, 'the recenter button offers the route back');
   await page.close();
 
+  // ---- Location not allowed yet: no "Location is off" note on the sheet; ◎ is slashed and says so, a fix on its way is
+  // not shown as off, and the fix puts ◎ back.
+  const off = await makePage('prompt');
+  await off.waitForFunction(() => document.getElementById('locate').classList.contains('off'), null, { timeout: 15000 });
+  assert.match(await off.locator('#locate').getAttribute('aria-label'), /定位未開啟|Location off/);
+  assert.equal(await off.locator('#locate').getAttribute('data-icon'), 'locate-off');
+  assert.equal(await off.locator('#home .home-note').count(), 0, 'no location-off note on the sheet');
+  assert.equal(await off.locator('#home [data-home-action="locate"], #home [data-home-action="settings"]').count(), 0);
+  await off.locator('#locate').click();
+  await off.waitForFunction(() => window.__geo.st.onces.length === 1);
+  assert.doesNotMatch(await off.locator('#locate').getAttribute('class'), /\boff\b/, 'a fix on its way is not location off');
+  await off.evaluate(() => (window.__geo.st.perm = 'granted'));
+  await geo(off, 'resolve', F);
+  await off.waitForFunction(() => window.__tpbus.location.fix !== null);
+  assert.equal(await off.locator('#locate').getAttribute('data-icon'), 'locate');
+  assert.doesNotMatch(await off.locator('#locate').getAttribute('aria-label'), /定位未開啟|Location off/);
+  await off.close();
+
   // ---- ◎ in a route without permission: the OS prompt is asked; a refusal is a short toast and the route stays.
   const denied = await makePage('prompt');
   await denied.evaluate(() => window.__tpbus.openRouteDetail('tpe:R810', 0));
@@ -275,7 +293,7 @@ try {
   await denied.close();
 
   assert.deepEqual(errors, []);
-  console.log('ok: ◎ cycle free → centred → 3D → 2D, drag to free, remembered 3D, ◎ in a route');
+  console.log('ok: ◎ cycle free → centred → 3D → 2D, drag to free, remembered 3D, slashed ◎ without location, ◎ in a route');
 } catch (e) {
   console.error(e);
   process.exitCode = 1;

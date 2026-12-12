@@ -71,3 +71,21 @@ export async function fetchJsonGzTimed<T>(
   });
   return { json, receivedAt };
 }
+
+/** A gzip blob file (no Content-Encoding, like the JSON feeds) as text: the XML feeds (fares, service alerts). */
+export async function fetchGzText(url: string, signal?: AbortSignal, timeoutMs = FETCH_TIMEOUT_MS): Promise<string> {
+  const timeout = timeoutSignal(timeoutMs),
+    { signal: sig, dispose } = signal ? anySignal([signal, timeout]) : { signal: timeout, dispose: () => {} };
+  let buf: Uint8Array<ArrayBuffer>;
+  try {
+    const res = await fetch(url, { signal: sig, cache: 'no-cache' });
+    if (!res.ok) throw new Error(`HTTP ${res.status} ${url}`);
+    buf = new Uint8Array(await res.arrayBuffer());
+  } finally {
+    dispose();
+  }
+  const isGz = buf[0] === 0x1f && buf[1] === 0x8b;
+  return isGz
+    ? await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text()
+    : new TextDecoder().decode(buf);
+}
