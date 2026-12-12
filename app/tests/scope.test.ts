@@ -137,7 +137,7 @@ describe('source scope in map-first nearby hints and empty states', () => {
       for (const r of [none, outside]) {
         const h = nearbyHint({ kind: 'results', result: r }, lang);
         expect(h.action?.id).toBe('search');
-        // One short line about the source (no long caveat paragraph: Ryan asked for the big explanatory box to go).
+        // One short line about the source (no long caveat paragraph: a miss is one short line).
         expect(h.text).toContain(lang === 'en' ? 'current source' : '目前資料來源');
         expect(h.text.length).toBeLessThan(lang === 'en' ? 140 : 60);
         expect(h.announce).toBe(h.text);

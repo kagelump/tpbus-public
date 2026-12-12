@@ -15,7 +15,7 @@ const CLOSE = '<path d="M6 6 18 18M18 6 6 18" fill="none" stroke="currentColor" 
 
 /** ◎ (show where you are): the arrow on iOS, the crosshair elsewhere. */
 export const ICON_LOCATE = svg(LOCATE);
-/** ◎ struck through (Apple's location.slash, Google's location_disabled): location is off, not allowed or missing. The slash's wide stroke in the button's background cuts the rings so the
+/** ◎ struck through (Apple's location.slash, Google's location_disabled): location is off, not allowed or missing. The slash's wide stroke in the button's background cuts the arrow or crosshair so the
  *  strike reads at 24 px without relying on colour. */
 export const ICON_LOCATE_OFF = svg(
   `${LOCATE}<path d="M4.5 4.5 19.5 19.5" fill="none" stroke="var(--fab-bg, #fff)" stroke-width="5" stroke-linecap="round"/><path d="M4.5 4.5 19.5 19.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,

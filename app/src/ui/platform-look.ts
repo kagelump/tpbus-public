@@ -1,4 +1,4 @@
-// ui/platform-look: which platform's icon and colour language the app speaks. iOS (the app, and Safari on Apple devices) gets Apple
+// ui/platform-look: which platform's icon and colour language the app speaks. iOS (the app, and any browser on an Apple device, Macs included) gets Apple
 // Maps' look: an arrow for "show where I am" and system blue for the you-are-here dot. Android and every other browser get Google
 // Maps' look: the crosshair and Google blue. The root sets `data-icons` on <html> once at start (main.ts); CSS and the map read it.
 
