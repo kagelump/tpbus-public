@@ -136,8 +136,8 @@ describe('renderer bridge at production scale', () => {
       expect(missing).toEqual([]);
     });
 
-    // Met (was deferred by step 3.8, reopened on the ride-ahead measurements): a renderer that reports `contextParts` gets only the context
-    // parts that changed (`replace.contextParts`), so no unchanged part crosses. Baseline: every stop open, switch and close resent the
+    // Met (was deferred by step 3.8, reopened on the ride-ahead measurements): protocol 2 (contract §19) sends only the context parts that
+    // changed in `replace.context`, so no unchanged part crosses. Baseline: every stop open, switch and close resent the
     // empty `routes`, a route open or close the same highlights, and every ride-ahead step the route's stops and callouts (18.3 KiB on
     // the longest synthetic route, 24.9 on the longest bundled Taipei one).
     it('sends no channel the renderer already holds (dirty channels, not the whole context)', () => {

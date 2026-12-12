@@ -69,7 +69,7 @@ const BUDGET: Record<string, Budget> = {
   'route open': row(48, ROUTE_STATE),
   'ride route open (longest)': row(48, ROUTE_STATE),
   'route close': row(5, ROUTE_STATE),
-  // A ride's road ahead, every ~6-9 s: the changed parts only (`contextParts`), the ride-ahead highlight and, at the start, the hidden
+  // A ride's road ahead, every ~6-9 s: the changed parts only (protocol 2), the ride-ahead highlight and, at the start, the hidden
   // route line. 0.5 / 0.5 and 0.4 / 0.4 (were 18.3 / 24.9 each: the whole context, the route's stops riding along unchanged).
   'ride start': row(1, ['context.routes', 'context.highlights'], 1, 1),
   'ride-ahead step': row(1, ['context.highlights'], 1, 1),

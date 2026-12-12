@@ -121,6 +121,25 @@ describe('GlJsRenderer hands the driver the scene parts that changed', () => {
     expect(mock.contexts()).toEqual([context]);
     expect(events.at(-1)).toMatchObject({ kind: 'sceneApplied', revision: 3 });
   });
+
+  it('merges a transaction’s context parts over the ones it holds, and refuses a part sent as null (contract §19 C1)', async () => {
+    const mock = createMockGlDriver(taipeiCamera);
+    const renderer = new GlJsRenderer(mock.driver);
+    const events: RendererEvent[] = [];
+    renderer.subscribe(e => events.push(e));
+    await renderer.initialize({
+      generation: 1,
+      initialCamera: taipeiCamera,
+      initialScene: { ...emptyScene, context: { ...emptyScene.context, routes: [route] } },
+    });
+    mock.draws.length = 0;
+    const ahead = { id: 'ride-ahead', kind: 'approach' as const, points: route.points };
+    renderer.update({ generation: 1, revision: 1, replace: { context: { highlights: [ahead] } } });
+    expect(mock.contexts()).toEqual([{ ...emptyScene.context, routes: [route], highlights: [ahead] }]);
+    renderer.update({ generation: 1, revision: 2, replace: { context: { stops: null as never } } });
+    expect(events.at(-1)).toMatchObject({ kind: 'sceneRejected', reason: 'invalidPayload', recoverable: false });
+    expect(mock.contexts()).toHaveLength(1);
+  });
 });
 
 describe('GlJsRenderer signal heads: the scene heads, with their web map look', () => {

@@ -484,8 +484,9 @@ export class ScenePresenter {
         this.noteWatch(event.watch);
         return;
       case 'sceneRejected':
-        // A rejected transaction changed nothing, and later ones merged over an older context: every part counts as unsent (§19 C3).
-        this.sentParts = null;
+        // A rejected transaction changed nothing, and later ones merged over an older context: every part counts as unsent (§19 C3). A
+        // missing path rejects a fleet update, which never carries the context (commit sends it on its own).
+        if (event.reason !== 'missingPath') this.sentParts = null;
         if (event.reason === 'missingPath' && event.recoverable && event.missingPaths?.length && this.resyncBudget > 0) {
           this.resyncBudget -= 1;
           this.fleetSync.markMissing(event.missingPaths);

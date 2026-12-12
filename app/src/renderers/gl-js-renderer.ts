@@ -293,7 +293,8 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
     // The context parts it carries over the ones held (contract §19 C1), validated as the merged result (C7).
     const context = mergeContext(this.scene.context, replace.context);
     const routes = replace.context?.routes;
-    if (invalidSceneParts({ ...replace, context }) || (routes !== this.scene.context.routes && invalidRoutes(routes))) {
+    const nullPart = replace.context && Object.values(replace.context).some(v => v === null); // clear a part with [], never null (C1)
+    if (nullPart || invalidSceneParts({ ...replace, context }) || (routes !== this.scene.context.routes && invalidRoutes(routes))) {
       this.emit({ kind: 'sceneRejected', generation, revision, reason: 'invalidPayload', recoverable: false });
       return;
     }
