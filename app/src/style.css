@@ -882,6 +882,17 @@ body.riding.ride-search #q-back {
 .bus.soon .route.pf .q {
   color: #fff;
 }
+/* A region route's variant tag (ui/cards nameHtml): on the name's line, cut short before the name is. */
+.bus .route.pf.rq {
+  flex-wrap: nowrap;
+}
+.bus .route.pf.rq .q {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .bus .route.wrap {
   white-space: normal;
   font-size: 12.5px;

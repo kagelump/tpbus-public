@@ -50,7 +50,7 @@ export function homeEtas(
   const timed = rows.filter(x => x.e.kind === 'now' || x.e.kind === 'minutes').sort((x, y) => x.e.sortKey - y.e.sortKey);
   if (timed.length)
     return timed.slice(0, n).map(({ a, e }) => ({
-      route: disp(routeNameFor(a, lang)),
+      route: disp(routeNameFor(a, lang), a.routeId),
       minutes: e.kind === 'minutes' && e.parts?.unit && !e.parts.prefix ? mins(e.sortKey) : null,
       text: e.kind === 'now' ? tr(lang, '進站中', 'Arriving') : e.kind === 'minutes' && !(e.parts?.unit && !e.parts.prefix) ? e.text : null,
       label: e,
@@ -58,7 +58,7 @@ export function homeEtas(
   return rows
     .sort((x, y) => x.e.sortKey - y.e.sortKey)
     .slice(0, n)
-    .map(({ a, e }) => ({ route: disp(routeNameFor(a, lang)), minutes: null, text: e.text }));
+    .map(({ a, e }) => ({ route: disp(routeNameFor(a, lang), a.routeId), minutes: null, text: e.text }));
 }
 
 const etaChip = (e: HomeEta) => {
@@ -150,7 +150,7 @@ export function homeRow(s: HomeSide, c: EtaContext, unstar = false): string {
 }
 
 function routeRow(r: Extract<HomeRecent, { kind: 'route' }>, lang: Lang): string {
-  const name = disp(r.name),
+  const name = disp(r.name, r.routeId),
     to = tr(lang, `往 ${r.toward}`, `to ${r.toward}`);
   return `<li class="hr-item"><button type="button" class="hr route" data-route="${esc(r.routeId)}" data-dir="${r.direction}" data-focus-key="home:route:${esc(r.routeId)}">${buttonNameHtml(tr(lang, `路線 ${name}，${to}`, `Route ${name}, ${to}`))}<span class="hr-badge" aria-hidden="true">${esc(name)}</span><span class="hr-text" aria-hidden="true"><b>${esc(to)}</b><small>${tr(lang, '路線', 'Route')}</small></span></button></li>`;
 }

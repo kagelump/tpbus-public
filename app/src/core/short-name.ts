@@ -14,13 +14,16 @@
 //   via              265經中央路 → 265中央
 //   drop-qualifier   a trailing "(…)" of 3+ characters is dropped: 小9(台灣好行-北投竹子湖) → 小9.
 //                    Short marks such as (快) are kept because they change what the bus is.
+//                    Routes from region timetables keep it (keepQualifier): there the builder writes it only to tell apart
+//                    variants that would otherwise look alike, 14 and 14(9人小巴), 12 and 12(延駛飛機路).
 //   as-is            everything else
 //
 // Layout of the result:
 //   split    a leading number plus a short qualifier: big "304", small "承德" (also 262區, 606通勤)
 //   postfix  a name plus a small qualifier, for routes that would otherwise look identical:
 //            貓空左線(動物園) and 貓空左線(指南宮) → "貓空左線" + "動物園" / "指南宮". POSTFIX_QUALIFIER lists them;
-//            a test checks the list stays complete against the route catalogue.
+//            a test checks the list stays complete against the route catalogue. A region route with a short name
+//            (4 characters or less) keeps its qualifier the same way; a longer one wraps, the qualifier on the second line.
 //   wrap     8+ characters: two lines.
 //   plain    everything else, sized by length (`size`: ≤4 → 4 … 7 → 7, one step smaller each).
 
@@ -88,12 +91,19 @@ function wrapLines(text: string): [string, string] {
   return [cs.slice(0, mid).join(''), cs.slice(mid).join('')];
 }
 
-/** Short display name and layout for one route name. */
-export function shortRouteName(name: string): ShortName {
+/**
+ * Short display name and layout for one route name. `keepQualifier` (region timetable routes) never drops a trailing "(…)": it is
+ * shown small after a short name, or wrapped under a long one.
+ */
+export function shortRouteName(name: string, keepQualifier = false): ShortName {
   const { text, rule, droppedQualifier } = shortenText(name);
   const base = { text, rule, ...(droppedQualifier ? { droppedQualifier } : {}) };
-  if (droppedQualifier && POSTFIX_QUALIFIER.has(name.trim()))
+  if (droppedQualifier && (POSTFIX_QUALIFIER.has(name.trim()) || (keepQualifier && chars(text) <= 4)))
     return { ...base, layout: 'postfix', size: sizeFor(chars(text)), qualifier: droppedQualifier };
+  if (droppedQualifier && keepQualifier) {
+    const full = name.trim();
+    return { text: full, rule: 'as-is', layout: 'wrap', size: 7, lines: [text, `(${droppedQualifier})`] };
+  }
   const split = splitNumber(text);
   if (split) return { ...base, layout: 'split', size: 4, ...split };
   const len = chars(text);
@@ -137,8 +147,8 @@ export const unpostfixedCollisions = (cat: Map<string, CatalogEntry>): CatalogEn
   [...cat.values()].filter(e => e.sharedWith.length > 0 && e.droppedQualifier && e.layout !== 'postfix');
 
 /** A name for text lists (no room constraints): the short name, with a postfix qualifier kept so look-alikes stay distinct. */
-export function plainLabel(name: string): string {
-  const s = shortRouteName(name);
+export function plainLabel(name: string, keepQualifier = false): string {
+  const s = shortRouteName(name, keepQualifier);
   return s.layout === 'postfix' ? `${s.text}(${s.qualifier})` : s.text;
 }
 

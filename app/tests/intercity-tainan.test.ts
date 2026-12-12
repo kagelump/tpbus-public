@@ -7,6 +7,8 @@ import { parseKlDirection } from '../src/core/kl-eta';
 import { byStop, IntercityService, type KlTransport } from '../src/services/intercity';
 import type { Arrival, ArrivalsResult, StaticIndex } from '../src/core/types';
 import { presentLocation } from '../src/core/present';
+import { plainLabel, shortRouteName } from '../src/core/short-name';
+import { disp } from '../src/ui/cards';
 
 const T0 = Date.UTC(2026, 11, 12, 2, 0); // 10:00 Taipei, a Saturday
 
@@ -177,5 +179,22 @@ describe('the fallback notice', () => {
     const both = notices([row('tnn:R105', 'stale'), row('kl:R1813', 'stale')]);
     expect(both).toContain('Tainan bus live times are not updating; showing the timetable');
     expect(both).toContain('Keelung eBus live times are not updating; showing the timetable');
+  });
+});
+
+describe('region route names keep their variant tag', () => {
+  it('shows the tag small after a short name, and wraps it under a long one', () => {
+    expect(shortRouteName('14(9人小巴)', true)).toMatchObject({ layout: 'postfix', text: '14', qualifier: '9人小巴' });
+    expect(shortRouteName('黃7區間(不經枋子林)', true)).toMatchObject({ layout: 'postfix', text: '黃7區間', qualifier: '不經枋子林' });
+    expect(shortRouteName('台灣好行北竿戰爭和平公園線(上午線)', true)).toMatchObject({
+      layout: 'wrap',
+      lines: ['台灣好行北竿戰爭和平公園線', '(上午線)'],
+    });
+    expect(plainLabel('14(9人小巴)', true)).toBe('14(9人小巴)');
+  });
+  it('leaves Taipei names as they were', () => {
+    expect(shortRouteName('小9(台灣好行-北投竹子湖)')).toMatchObject({ layout: 'plain', text: '小9' });
+    expect(disp('小9(台灣好行-北投竹子湖)', 'tpe:R10')).toBe('小9');
+    expect(disp('14(9人小巴)', 'tnn:R14路 9人小巴 台南二中→慈濟高中')).toBe('14(9人小巴)');
   });
 });

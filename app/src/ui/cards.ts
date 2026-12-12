@@ -10,12 +10,16 @@ import type { Arrival } from '../core/types';
 import { type Lang, tr, nameFor, DEFAULT_LANG } from '../core/i18n';
 import { type ShortName, shortRouteName, fitsThreeColumns, plainLabel } from '../core/short-name';
 import { tierSuffix, type EtaLabel } from '../core/status';
+import { isScheduledId } from '../core/intercity';
 import { tierMark } from './icons';
 import { buttonNameHtml } from './button-name';
 
 export const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-/** Short route text for places that show a bare name (tabs, summaries); postfix qualifiers are kept so look-alikes stay distinct. */
-export const disp = (n: string) => plainLabel(n);
+/**
+ * Short route text for places that show a bare name (tabs, summaries); postfix qualifiers are kept so look-alikes stay distinct. Pass
+ * the route id: a region route keeps its "(…)" (core/short-name keepQualifier).
+ */
+export const disp = (n: string, routeId?: string) => plainLabel(n, routeId !== undefined && isScheduledId(routeId));
 const nameSize = (len: number): ShortName['size'] => (len <= 4 ? 4 : len === 5 ? 5 : len === 6 ? 6 : 7);
 export const short = (s: string | null | undefined) => (s ?? '').replace(/\(.*?\)/g, '').trim();
 export const mins = (s: number) => Math.floor(s / 60);
@@ -25,16 +29,27 @@ export const destinationFor = (a: Pick<Arrival, 'destination' | 'destinationEn'>
 
 /** The route name block of a card: plain text sized by length, a split "304 承德", or two wrapped lines. English uses the source name as is. */
 function nameHtml(a: Arrival, lang: Lang): { html: string; threeCol: boolean } {
+  const region = isScheduledId(a.routeId);
   if (lang === 'en') {
     const n = routeNameFor(a, lang);
+    // A region route's variant tags, "Y7(short trip)(No Via Fangzihlin)", go small after the number and give way before it does.
+    const m = region ? /^([^(]{1,6}?)\((.+)\)$/.exec(n) : null;
+    if (m)
+      return {
+        html: `<span class="route pf rq s4">${esc(m[1]!)}<span class="q">${esc(m[2]!.split(')(').join(' · '))}</span></span>`,
+        threeCol: false,
+      };
     return { html: `<span class="route s${nameSize([...n].length)}">${esc(n)}</span>`, threeCol: [...n].length <= 4 };
   }
-  const s = shortRouteName(a.routeName),
+  const s = shortRouteName(a.routeName, region),
     threeCol = fitsThreeColumns(s);
   if (s.layout === 'split')
     return { html: `<span class="route sp"><b>${esc(s.id!)}</b><span class="q">${esc(s.qualifier!)}</span></span>`, threeCol };
   if (s.layout === 'postfix')
-    return { html: `<span class="route pf s${s.size}">${esc(s.text)}<span class="q">${esc(s.qualifier!)}</span></span>`, threeCol };
+    return {
+      html: `<span class="route pf${region ? ' rq' : ''} s${s.size}">${esc(s.text)}<span class="q">${esc(s.qualifier!)}</span></span>`,
+      threeCol,
+    };
   if (s.layout === 'wrap') return { html: `<span class="route wrap">${esc(s.lines![0])}<br>${esc(s.lines![1])}</span>`, threeCol };
   return { html: `<span class="route s${s.size}">${esc(s.text)}</span>`, threeCol };
 }
@@ -131,7 +146,9 @@ const statusCard = ({ arrival: a, label: e, visit }: PresentRow, lang: Lang) => 
 };
 
 /** Each route name once: two patterns of one route (a short trip, a branch) read the same here. */
-const namesOnce = (rows: readonly PresentRow[], lang: Lang) => [...new Set(rows.map(x => disp(routeNameFor(x.arrival, lang))))];
+const namesOnce = (rows: readonly PresentRow[], lang: Lang) => [
+  ...new Set(rows.map(x => disp(routeNameFor(x.arrival, lang), x.arrival.routeId))),
+];
 const groupHtml = (g: Presentation['statusGroups'], lang: Lang) =>
   `<div class="group none"><strong>${esc(tr(lang, '無預估', 'No estimate'))}</strong><span>${g
     .map(
