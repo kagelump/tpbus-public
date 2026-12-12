@@ -197,8 +197,10 @@ async function journey(locale, lang) {
     await page.locator('#menubtn').focus();
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => !document.getElementById('menu').hidden);
-    assert.equal((await active(page)).id, 'favbtn', 'the menu focuses its first item on open');
+    assert.equal((await active(page)).id, 'planbtn', 'the menu focuses its first item (規劃路線) on open');
     assert.equal(await page.locator('#menubtn').getAttribute('aria-expanded'), 'true');
+    await page.keyboard.press('ArrowDown');
+    assert.equal((await active(page)).id, 'favbtn');
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => window.__tpbus.homeState.tab === 'starred' && window.__tpbus.homeState.detent === -1);
     // The starred list is interactive once the sheet has settled at full (it is inert while it moves).
@@ -219,7 +221,7 @@ async function journey(locale, lang) {
     await page.keyboard.press('ArrowUp'); // wraps to the last item
     assert.equal((await active(page)).id, 'aboutbtn', 'ArrowUp from the first item wraps to About');
     await page.keyboard.press('ArrowDown');
-    assert.equal((await active(page)).id, 'favbtn', 'ArrowDown from the last item wraps to the first');
+    assert.equal((await active(page)).id, 'planbtn', 'ArrowDown from the last item wraps to the first');
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => document.getElementById('menu').hidden);
     assert.equal((await active(page)).id, 'menubtn', 'Escape returns to the menu trigger');

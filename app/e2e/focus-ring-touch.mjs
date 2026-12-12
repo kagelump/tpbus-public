@@ -1,0 +1,82 @@
+// Focus rings after a touch (the ⋯ ring left behind on iOS, owner 2026-12-12): a phone context taps ⋯ and a menu item, types in the
+// search box and leaves the app, and no control shows a focus ring; then Tab brings rings back for keyboard users. Checked through the
+// computed outline of document.activeElement, the way a person sees it.
+//   node e2e/focus-ring-touch.mjs http://127.0.0.1:5199
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { chromium } from 'playwright-core';
+
+const url = new URL(process.argv[2] || 'http://127.0.0.1:5199/');
+url.searchParams.set('fixture', '');
+const cached = path.join(os.homedir(), '.cache/ms-playwright/chromium-1228/chrome-linux64/chrome');
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME || (fs.existsSync(cached) ? cached : undefined),
+  headless: true,
+  args: ['--no-sandbox', '--use-angle=swiftshader'],
+});
+try {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, locale: 'zh-TW' });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  await page.goto(url.href);
+  await page.waitForFunction(() => window.__tpbus && !document.getElementById('loading'), null, { timeout: 90000 });
+
+  /** The focused control's id and whether it draws a ring (an outline 2 px or wider). */
+  const focus = () =>
+    page.evaluate(() => {
+      const el = document.activeElement;
+      const cs = el ? getComputedStyle(el) : null;
+      return {
+        id: el?.id || el?.tagName || '',
+        ring: !!cs && cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) >= 2,
+        visible: !!el?.matches(':focus-visible'),
+      };
+    });
+
+  // ---- Tap ⋯: the menu opens on its first item (for screen readers), with no ring.
+  await page.locator('#menubtn').tap();
+  await page.locator('#menu:not([hidden])').waitFor();
+  let f = await focus();
+  assert.equal(f.id, 'planbtn', 'opening the menu focuses its first item');
+  assert.equal(f.ring, false, `a tap opened the menu with a ring on ${f.id}`);
+
+  // ---- Tap English: the menu closes, focus goes back to ⋯ (not the hidden item), still with no ring.
+  await page.locator('#menulang').tap();
+  await page.locator('#menu[hidden]').waitFor({ state: 'attached' });
+  await page.waitForFunction(() => document.activeElement?.id === 'menubtn');
+  f = await focus();
+  assert.equal(f.ring, false, 'a ring stayed on ⋯ after the menu closed');
+
+  // ---- Leaving the app and coming back (App Store, notification): blur and refocus must not bring the ring back.
+  await page.evaluate(() => {
+    const el = document.activeElement;
+    el.blur();
+    el.focus();
+  });
+  f = await focus();
+  assert.equal(f.id, 'menubtn');
+  assert.equal(f.ring, false, 'refocusing ⋯ after leaving the app drew a ring');
+
+  // ---- Typing in the search box: the on-screen keyboard sends keydown per letter, which must not count as keyboard navigation.
+  await page.locator('#q').tap();
+  await page.keyboard.type('307');
+  await page.keyboard.press('Enter');
+  await page.locator('#menubtn').tap(); // open the menu again after typing: still no ring
+  await page.locator('#menu:not([hidden])').waitFor();
+  f = await focus();
+  assert.equal(f.ring, false, `after typing in search, the menu opened with a ring on ${f.id}`);
+
+  // ---- A hardware keyboard: Tab brings rings back.
+  await page.keyboard.press('Tab');
+  f = await focus();
+  assert.ok(f.visible, `Tab focus ${f.id} is not :focus-visible`);
+  assert.equal(f.ring, true, `after Tab, ${f.id} shows no ring`);
+
+  assert.deepEqual(errors, [], 'page errors');
+  console.log('ok: no focus ring after taps, menu close, refocus or typing; Tab brings rings back');
+} finally {
+  await browser.close();
+}

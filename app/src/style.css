@@ -49,6 +49,10 @@ body {
 #q:focus-visible {
   outline: none;
 }
+/* After a touch or a click no control shows a focus ring until a key moves focus (ui/focus.ts trackInputModality). */
+:root.no-focus-ring :focus-visible {
+  outline: none !important;
+}
 html.native-map,
 html.native-map body,
 html.native-map #map {
@@ -2967,10 +2971,6 @@ html.native-map #fabs {
 }
 #compass svg {
   transition: transform 0.08s linear;
-}
-/* A focus move after a touch (focus.ts focusQuietly): no ring until a key is pressed. */
-.quiet-focus:focus-visible {
-  outline: none !important;
 }
 #menubtn:focus-visible,
 .fab:focus-visible,

@@ -4124,7 +4124,7 @@ export function bootstrap(env: AppEnv): void {
   });
   const stopLaunchOnTouch = () => launch.stop();
   document.addEventListener('pointerdown', stopLaunchOnTouch, { capture: true, once: true }); // someone is already using the map: never yank it away
-  trackInputModality(); // focusQuietly: no focus ring on a focus move after a touch
+  trackInputModality(); // no focus rings after a touch or click until a key moves focus
   /** The "you" dot to show (features/location's `youDot`: the live fix wins over the nearby search's origin); null for no dot. */
   function youView() {
     return youDot({
