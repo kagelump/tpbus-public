@@ -202,6 +202,13 @@ describe('zero-state sheet model', () => {
     expect(m.nearby).toEqual([]);
   });
 
+  it('offers the stars too when nothing is within reach but the index is not far enough to be "outside"', () => {
+    const w = world([...near, far]);
+    const m = homeModel({ ...w, favorites: ['tpe:L3'], origin: you(24.96, 121.5), lang: 'zh-Hant' }); // ~4.4 km from the nearest
+    expect(m.nearbyStatus).toBe('none');
+    expect(m.carousel.map(s => s.locationId)).toEqual(['tpe:L3']);
+  });
+
   it('names the boarding direction from the real index', () => {
     const f = <T>(n: string) => JSON.parse(readFileSync(new URL(`../fixtures/${n}.json`, import.meta.url), 'utf8')) as Feed<T>;
     const index = parseStatic(f<RawLoc>('GetStopLocation'), f<RawStop>('GetStop'), f<RawRoute>('GetRoute'), 0);

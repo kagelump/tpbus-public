@@ -175,8 +175,8 @@ export function homeModel(input: {
     // A fourth card only for a star the three left out: one you saved is worth keeping in reach.
     const star = ranked.slice(HOME_CAROUSEL_USUAL).find(s => s.starred);
     if (star && !carousel.some(s => s.starred)) carousel.push(star);
-    // Far from every indexed stop (a visitor, or App Review's test phone): nothing is near, so the stars are the useful start, in saved order.
-    if (!carousel.length && result.status === 'outside') carousel = starred.slice(0, HOME_CAROUSEL_MAX);
+    // Nothing in reach (a visitor, or App Review's test phone far from every indexed stop): the stars are the useful start, in saved order.
+    if (!carousel.length && !nearby.length) carousel = starred.slice(0, HOME_CAROUSEL_MAX);
   } else carousel = starred.slice(0, HOME_CAROUSEL_MAX);
   const inCarousel = new Set(carousel.map(s => s.locationId));
 
