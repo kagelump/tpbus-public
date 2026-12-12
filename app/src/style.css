@@ -122,7 +122,7 @@ html.native-map #map {
   inset: 0;
   background: var(--bg);
   z-index: 90;
-  transition: opacity 0.3s;
+  transition: opacity var(--dur-m) var(--ease-settle);
   line-height: 1.6;
   text-align: center;
   color: var(--ink);
@@ -520,7 +520,7 @@ body.riding.ride-search #q-back {
   background: var(--bg);
   border-radius: 20px 20px 0 0;
   box-shadow: 0 -6px 24px #183d3333;
-  transition: background-color 0.2s;
+  transition: background-color var(--dur-s) var(--ease-settle);
   z-index: 40;
   display: flex;
   flex-direction: column;
@@ -534,7 +534,7 @@ body.riding.ride-search #q-back {
   opacity: 0;
   pointer-events: none;
   transition:
-    background-color 0.2s,
+    background-color var(--dur-s) var(--ease-settle),
     opacity var(--dur-s) var(--ease-settle) 60ms; /* the sink leads, the fade follows: gone before the sink (EXIT_SPRING) ends */
 }
 #handle {
@@ -855,11 +855,19 @@ body.riding.ride-search #q-back {
   color: #a15c00;
 }
 #stoprefresh[aria-busy='true'] {
-  animation: pulse 1s ease-in-out infinite;
+  animation: busy-pulse 2s ease-in-out infinite;
 }
-@keyframes pulse {
+/* Busy (refreshing, locating): one calm pulse for both. Under reduced motion it holds at its dim half instead. */
+@keyframes busy-pulse {
   50% {
     opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #stoprefresh[aria-busy='true'],
+  #locate.busy {
+    animation: none;
+    opacity: 0.6;
   }
 }
 #stoprefresh:focus-visible {
@@ -1305,11 +1313,8 @@ body.riding.ride-search #q-back {
 .maplibregl-ctrl-bottom-right {
   margin-bottom: var(--home-h, 0px); /* the attribution stays above the zero-state sheet */
 }
-@media (prefers-reduced-motion: reduce) {
-  * {
-    transition: none !important;
-  }
-}
+/* Reduced motion: the tokens above (--m 0, --fade 1, every duration --dur-xs) turn slides into short fades; loops stop where they are
+   declared. Nothing here blanket-disables transitions, which would also drop those fades. */
 [hidden] {
   display: none !important;
 }
@@ -1326,7 +1331,6 @@ body.riding.ride-search #q-back {
   font: inherit;
   position: relative;
   opacity: var(--st, 1);
-  transition: opacity 0.12s;
   font-weight: 800;
   font-size: 13px;
   line-height: 1.15;
@@ -1623,7 +1627,7 @@ body.riding.ride-search #q-back {
   height: 26px;
   border-radius: 13px;
   background: radial-gradient(circle 11px at 13px 50%, #fff 10px, #0000 11px) #c9cfcb;
-  transition: background-position 0.15s;
+  transition: background-position var(--dur-xs) var(--ease-settle);
 }
 .app-page .lab[aria-checked='true']::after {
   background: radial-gradient(circle 11px at 31px 50%, #fff 10px, #0000 11px) var(--accent);
@@ -3185,12 +3189,7 @@ svg.icon {
   color: var(--sub);
 }
 #locate.busy {
-  animation: youpulse 1s ease-in-out infinite;
-}
-@keyframes youpulse {
-  50% {
-    opacity: 0.35;
-  }
+  animation: busy-pulse 2s ease-in-out infinite;
 }
 .you-dot {
   width: 16px;
@@ -3848,10 +3847,10 @@ html.native-map #fabs {
   opacity: 0;
 }
 .tag {
-  transition: opacity 0.22s;
+  transition: opacity var(--dur-xs) var(--ease-settle);
 }
 .tagwrap .lead {
-  transition: opacity 0.22s;
+  transition: opacity var(--dur-xs) var(--ease-settle);
 }
 
 /* "You" dot. The compass view cone is a map-space layer (`you-cone`), not DOM. */
@@ -4020,6 +4019,11 @@ html.native-map #fabs {
 @keyframes mc-pulse {
   50% {
     opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #mapcard .mc-edge {
+    animation: none; /* its "on" frame */
   }
 }
 #mapcard .mc-mv {

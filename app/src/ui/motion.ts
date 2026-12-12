@@ -17,9 +17,8 @@ export function settleEasingCss(): string {
 }
 
 let mq: MediaQueryList | null = null;
-/** Reduced motion now (the system setting, or the Android shell's animator scale 0 as `html.reduce-motion`). Read it as a motion starts. */
+/** Reduced motion now (the system setting). Read it as a motion starts. */
 export function reduced(): boolean {
-  if (typeof document !== 'undefined' && document.documentElement.classList.contains('reduce-motion')) return true;
   if (typeof matchMedia !== 'function') return false;
   mq ??= matchMedia('(prefers-reduced-motion: reduce)');
   return mq.matches;

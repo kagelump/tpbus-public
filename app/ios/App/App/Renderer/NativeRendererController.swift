@@ -9,6 +9,9 @@ import os
 import UIKit
 
 final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRecognizerDelegate {
+  /// The app's one camera curve (src/core/spring SETTLE_BEZIER): critically damped, no overshoot. The web UI's sheets settle on the
+  /// same curve, so a sheet and the camera paired with it arrive together.
+  static let settleCurve = CAMediaTimingFunction(controlPoints: 0.25, 0.26, 0.12, 1)
   let generation: Int
   let mapView: MLNMapView
   private weak var webView: PassthroughWebView?
@@ -899,7 +902,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       mapView.setCamera(
         cam,
         withDuration: durationSec,
-        animationTimingFunction: CAMediaTimingFunction(name: .easeInEaseOut),
+        animationTimingFunction: NativeRendererController.settleCurve,
         edgePadding: paddingBeyondContentInset(uiInsets),
         completionHandler: { [weak self] in
           if let self, self.mapView.contentInset != uiInsets {
@@ -2390,7 +2393,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     cam.pitch = level
     // Programmatic: MapLibre reports the change it interrupts synchronously, which must not read as the end of another gesture.
     applyingProgrammaticCamera = true
-    mapView.setCamera(cam, withDuration: 0.25, animationTimingFunction: CAMediaTimingFunction(name: .easeOut))
+    mapView.setCamera(cam, withDuration: 0.26, animationTimingFunction: NativeRendererController.settleCurve)
     applyingProgrammaticCamera = false
   }
 

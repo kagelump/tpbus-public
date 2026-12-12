@@ -262,7 +262,14 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   private lowPower = false;
   private rideSolid = false;
   private obscured = false;
-  private reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  private get reducedMotion(): boolean {
+    return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches; // read live, as ui/motion does
+  }
+  /** Reduced motion is followed live: the renderers hear of a change in the setting while the app is open. */
+  private readonly motionWatch =
+    typeof matchMedia === 'function'
+      ? matchMedia('(prefers-reduced-motion: reduce)').addEventListener?.('change', () => this.syncProfile())
+      : undefined;
   /** Native: the `onMapEvent` listeners, fired from the renderer's callbacks. */
   private mapListeners = new Map<string, Set<MapEventListener>>();
   /** The camera half (step 3.2c): frames to commands, the animation in flight, chained eases, Smart Follow fits. */
