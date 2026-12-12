@@ -433,16 +433,16 @@ export class SceneController implements SceneAnimator {
   /**
    * Interruption-safe settle; a new drag or settle cancels the previous one. The sheet's height rides a critically damped spring
    * (core/spring: SHEET_SPRING, EXIT_SPRING for a close) from where it is, carrying `v0`, the finger's release speed (px/s, positive
-   * growing the sheet), over; at full or its lowest detent it stops rather than passing it. `instant`: no motion.
+   * growing the sheet), over; at full or its lowest detent it stops rather than passing it. `instant`: no motion. `fromPx`: the height
+   * it is at on screen, when the detents changed under it (a close lowers the peek to the handle).
    */
-  settle(target: DrawerStop, o: { spring?: Spring; v0?: number; instant?: boolean } = {}) {
+  settle(target: DrawerStop, o: { spring?: Spring; v0?: number; instant?: boolean; fromPx?: number } = {}) {
     this.cancel();
-    const from = this.p;
     const sizes = this.sizes(),
-      hFrom = drawerHeight(from, sizes),
+      hFrom = o.fromPx ?? drawerHeight(this.p, sizes),
       hTo = drawerHeight(target, sizes);
     const run = springRun(hFrom, hTo, o.v0 ?? 0, o.spring ?? SHEET_SPRING, target !== 0);
-    if (o.instant || this.reduced || from === target || run.ms === 0) {
+    if (o.instant || this.reduced || hFrom === hTo || run.ms === 0) {
       this.setP(target);
       this.a.setMarchPaused(this.dragging);
       return;
@@ -577,8 +577,8 @@ export class SceneController implements SceneAnimator {
    * band came as a second movement after it. Returns the movement's length (ms): the caller leaves the stop when it ends.
    */
   closeTo(): number {
-    const sizes = this.sizes();
-    const dur = this.reduced ? 0 : springRun(drawerHeight(this.p, sizes), HANDLE_PX, 0, EXIT_SPRING, true).ms;
+    const fromPx = drawerHeight(this.p, this.sizes()); // where it is on screen, before the peek drops to the handle
+    const dur = this.reduced ? 0 : springRun(fromPx, HANDLE_PX, 0, EXIT_SPRING, true).ms;
     const rideTop = this.ride?.top(); // one read for both compared frames
     const before = this.sceneFrame(rideTop);
     this.peekPx = HANDLE_PX;
@@ -588,7 +588,7 @@ export class SceneController implements SceneAnimator {
     // With reduced motion nothing animates: the free camera is put in place at once.
     if (this.hasPlace && !sameFraming(before, this.sceneFrame(rideTop)) && !this.animateOnHost(dur) && this.free)
       this.easeCameraFrom(this.a.camera(), this.free, 0);
-    this.settle(1, { spring: EXIT_SPRING });
+    this.settle(1, { spring: EXIT_SPRING, fromPx });
     return dur;
   }
   /** Leave stop view back to the free map exactly where the free camera is. */

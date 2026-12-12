@@ -53,7 +53,7 @@ export function playLeave(el: HTMLElement, done: () => void): void {
     el.classList.remove('is-leaving');
   });
 }
-/** Stop a leave (the element is shown again): it stays, from where the leave had got to. */
+/** Stop a leave (the element is shown again): it stays, and its entrance plays again. */
 export function cancelLeave(el: Element): void {
   leaving.get(el)?.();
 }
@@ -74,14 +74,13 @@ export function animateDialog(dialog: HTMLDialogElement): void {
     playLeave(this, () => nativeClose.call(this, rv));
   };
   dialog.showModal = function (this: HTMLDialogElement) {
-    if (isLeaving(this)) {
-      cancelLeave(this);
-      return;
-    }
-    nativeShow.call(this);
+    cancelLeave(this);
+    if (!this.open) nativeShow.call(this);
   };
   dialog.addEventListener('cancel', e => {
+    if (!e.cancelable) return; // the browser closes it now whatever we do (Chrome's close-watcher rule): no leaving to play
     e.preventDefault(); // Escape: the same leaving as Back
     dialog.close();
   });
+  dialog.addEventListener('close', () => cancelLeave(dialog)); // closed by any other way mid-leave: nothing left to play
 }

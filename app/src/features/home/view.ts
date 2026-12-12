@@ -294,6 +294,7 @@ export class HomePanel {
     this.input.cancel();
     this.drawer.cancel();
     this.pendingPan = null;
+    const wasAway = this.putAway;
     // It comes back at peek (features/home/controller syncHome), never put away: leave that rest now, so showing it again never passes
     // through it (a layout at the old rest would pause the live times it has just started). Cleared here, not through setPutAway, which
     // would paint a sheet that is gone.
@@ -304,9 +305,13 @@ export class HomePanel {
       this.syncReopenFab();
     }
     // It sinks away under what opens over it (style.css #home.is-leaving), then leaves the page; nothing in it takes a touch meanwhile.
-    this.el.classList.add('is-leaving');
-    this.el.setAttribute('inert', '');
-    this.leaveTm = window.setTimeout(() => this.endLeaving(), DUR.s);
+    // Put away, it was off the screen already: it goes at once (the settle to peek below must not flash it up first).
+    if (wasAway) this.el.hidden = true;
+    else {
+      this.el.classList.add('is-leaving');
+      this.el.setAttribute('inert', '');
+      this.leaveTm = window.setTimeout(() => this.endLeaving(), DUR.s);
+    }
     if (this.drawer.detent === HOME_AWAY) this.drawer.settle(1, false);
     this.poller?.stop();
     this.poller = null;

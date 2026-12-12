@@ -73,7 +73,7 @@ export class PinCard {
     const lang = this.d.lang();
     this.point = point;
     const prev = document.activeElement;
-    if (this.card.hidden) this.opener = prev instanceof HTMLElement && !this.card.contains(prev) ? prev : null;
+    if (!this.open) this.opener = prev instanceof HTMLElement && !this.card.contains(prev) ? prev : null;
     const name = point.name || tr(lang, '地圖上的位置', 'Point on map');
     cancelLeave(this.card);
     cancelLeave(this.pin);

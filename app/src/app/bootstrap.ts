@@ -3010,7 +3010,7 @@ export function bootstrap(env: AppEnv): void {
   // What each Back press closes (shell/back-handlers): registered once search exists; the page's Escape is bound above.
   installBackHandlers(backChain, {
     // The last open one is the topmost (Developer options opens over Settings).
-    openDialog: () => [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].pop() ?? null,
+    openDialog: () => [...document.querySelectorAll<HTMLDialogElement>('dialog[open]:not(.is-leaving)')].pop() ?? null, // a leaving page is already closing
     pendingCardRoute: () => !!pendingCardRoute,
     cancelCardRouteEntry,
     routeLoading: () => !!routeScreen.pendingEntry,

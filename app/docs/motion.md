@@ -11,7 +11,8 @@ duration or curve of its own.
 3. **Surfaces come from the edge they live on and leave the way they came.** An exit is the enter reversed, one duration step shorter.
 4. **One spring family.** Arrivals use a light spring (1.5% overshoot); settling and leaving are critically damped (no overshoot). The map
    camera uses the same critically damped curve, so a sheet and the map moved with it arrive together.
-5. **Interruptible.** A touch grabs a moving sheet; showing something again while it leaves keeps it from where the leave had got to.
+5. **Interruptible.** A touch grabs a moving sheet and the search panel reverses in place if the box is tapped mid-exit. An overlay
+   (menu, page, toast, card) shown again while it leaves stays, and plays its entrance again rather than reversing.
 
 ## Tokens
 

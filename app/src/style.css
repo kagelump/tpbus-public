@@ -342,7 +342,8 @@ body.riding.ride-search #q-back {
   body.search-leaving:not(.ride-search) #searchbox {
     pointer-events: auto; /* a tap on the box while the panel fades out opens search again */
   }
-  body.search-full:not(.ride-search) :is(#results, .results-ghost) {
+  body.search-full:not(.ride-search) :is(#results, .results-ghost),
+  body.search-leaving:not(.ride-search) .results-ghost {
     margin-top: 8px;
     box-shadow: 0 1px 3px #0001;
     overscroll-behavior: contain;
@@ -5132,8 +5133,9 @@ body.keys-up #q-keys {
   #routekeys {
     transform: none; /* no slide: the keys fade (opacity below) */
   }
-  #routekeys:not(.is-up) {
+  #routekeys:not(.is-up):not(.is-docked) {
     opacity: 0;
+    pointer-events: none; /* faded out in place, not slid off: it must not catch taps while it goes */
   }
   #routekeys.is-docked {
     opacity: 1;
@@ -5917,4 +5919,12 @@ html:not([data-reporting='on']) .report-entry {
 }
 .app-dialog.is-leaving::backdrop {
   animation: fade-out var(--dur-m) var(--ease-settle) both;
+}
+/* Reduced motion, last so it wins: what turns or slides with no token for its travel just changes. */
+@media (prefers-reduced-motion: reduce) {
+  #compass svg,
+  #load-hud,
+  .app-page .lab::after {
+    transition: none;
+  }
 }
