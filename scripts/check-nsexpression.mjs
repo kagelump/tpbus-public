@@ -3,7 +3,8 @@
 // Foundation's format parser has to find MapLibre's mgl_/MLN_ functions by name. On the simulator and on customers' phones it
 // only logs a fault when it can't; on App Review's iPhone (iOS 26.5) it threw, and the build crashed at map load with
 // "Unable to parse function name 'mgl_interpolate:…' into supported selector". A predicate format string goes through the same
-// parser, so NSPredicate(format:) is checked too. The native e2e flows fail on that fault in the app's log (native-e2e/run.mjs). Build such expressions from style JSON instead,
+// parser, so NSPredicate(format:) is checked too. Neither a Debug nor a Release simulator build shows the
+// fault in the app's log, so no simulator flow catches it: this check is the guard. Build such expressions from style JSON instead,
 // `NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"], …])`, or with the MapLibre initialisers
 // (`NSExpression(forMLNInterpolating:…)`). Foundation's own format functions (TERNARY, CAST, arithmetic) are fine.
 //   node scripts/check-nsexpression.mjs

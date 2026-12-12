@@ -323,10 +323,7 @@ async function runFlow(platform, driver, dev, flow, attempt) {
   let log;
   try {
     const r = await attemptFlow(platform, driver, dev, flow, dir, l => (log = l));
-    await log?.stop();
-    log = undefined;
-    const fault = r.ok ? expressionFault(join(dir, 'app.log')) : undefined;
-    return { ...r, ...(fault && { ok: false, reason: fault }), dir, ms: Date.now() - t0 };
+    return { ...r, dir, ms: Date.now() - t0 };
   } catch (e) {
     try {
       driver.screenshot(dev, join(dir, 'failure.png'));
@@ -472,22 +469,6 @@ function run(cmd, args, opts) {
     child.on('error', e => resolve({ status: null, stdout, stderr: `${stderr}${e.message}\n` }));
     child.on('close', status => resolve({ status, stdout, stderr }));
   });
-}
-
-/**
- * A map expression Foundation refused, from the app's log: on the iOS simulator it only logs that it couldn't find a MapLibre
- * function by name (`Unable to parse function name 'mgl_interpolate:…' into supported selector`); App Review's iPhone threw the
- * same error and the app crashed at map load (scripts/check-nsexpression.mjs). Undefined when the log has none (or there is no log).
- */
-function expressionFault(appLog) {
-  let text;
-  try {
-    text = readFileSync(appLog, 'utf8');
-  } catch {
-    return undefined;
-  }
-  const line = text.split('\n').find(l => /Unable to parse function name|into supported selector/.test(l));
-  return line && `the app logged a refused map expression: ${line.trim().slice(0, 300)}`;
 }
 
 /**
