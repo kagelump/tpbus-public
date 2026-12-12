@@ -1,5 +1,5 @@
-// ⋯ → Map colours. Opens the dialog, shows the saved choice for the map and for the stop view, picks a
-// preset for each, and checks the choice was applied (the radios, the saved setting, the dialog staying open for a live preview) and
+// ⋯ → Settings → Map colours. Opens Settings, shows the saved choice for the map and for the stop view, picks a
+// preset for each, and checks the choice was applied (the radios, the saved setting, the page staying open) and
 // saved (reopening, reload), in both languages, with a stop open and closed under the new colours. The paint itself is the map's: tiles
 // are blank in this sandbox, so this flow asserts the app's state and DOM, which is what the refactor moves.
 //   node e2e/map-colours.mjs http://127.0.0.1:5199
@@ -33,18 +33,18 @@ try {
   const expectApplied = async (map, stop, why) => assert.deepEqual(await applied(), { map, stop }, `applied themes: ${why}`);
   const openDialog = async () => {
     await page.locator('#menubtn').click();
-    await page.locator('#themebtn').click();
-    await page.locator('#themes[open]').waitFor();
+    await page.locator('#settingsbtn').click();
+    await page.locator('#settings[open]').waitFor();
   };
   const closeDialog = async () => {
     await page.keyboard.press('Escape');
-    await page.waitForFunction(() => !document.getElementById('themes').open);
+    await page.waitForFunction(() => !document.getElementById('settings').open);
   };
   await boot();
 
   // Opens on the defaults, titled and focused, with the three presets in each group.
   await openDialog();
-  assert.equal(await page.evaluate(() => document.activeElement?.id), 'themestitle');
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'settingstitle');
   assert.match(await page.locator('#themestitle').innerText(), /Map colours/);
   assert.match(await page.locator('#themesnote').innerText(), /map and for stop details separately/);
   assert.match(await page.locator('#maptheme legend').innerText(), /Map and routes/);
@@ -54,11 +54,11 @@ try {
   await expectApplied('sage', 'sage', 'defaults');
   assert.equal((await saved()).mapTheme, undefined, 'nothing is saved until a choice is made');
 
-  // A preset for the map: applied at once (the dialog stays up for the preview) and saved; the stop group is untouched.
+  // A preset for the map: applied at once (Settings stays up) and saved; the stop group is untouched.
   await page.locator('#themes label.theme-opt', { hasText: 'Grey' }).first().click();
   assert.equal(await picked('maptheme'), 'grey');
   assert.equal(await picked('stoptheme'), 'sage');
-  assert.equal(await page.locator('#themes[open]').count(), 1, 'the dialog stays open while previewing');
+  assert.equal(await page.locator('#settings[open]').count(), 1, 'Settings stays open after a choice');
   let s = await saved();
   assert.deepEqual([s.mapTheme, s.stopTheme], ['grey', 'sage']);
   await expectApplied('grey', 'sage', 'map preset applied at once');
@@ -85,7 +85,7 @@ try {
   await page.waitForFunction(() => !window.__tpbus.place);
   await expectApplied('grey', 'classic', 'after a stop opened and closed');
 
-  // Saved across a reload, and the dialog speaks the current language with the same choice checked.
+  // Saved across a reload, and Settings speaks the current language with the same choice checked.
   await boot();
   assert.deepEqual(await page.evaluate(() => [window.__tpbus.lang]), ['en']);
   await expectApplied('grey', 'classic', 'the saved choice is applied at boot');

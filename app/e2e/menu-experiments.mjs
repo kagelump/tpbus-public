@@ -1,8 +1,8 @@
-// The ⋯ menu, Experiments and About, driven as a person would (keyboard and taps) and checked through the
+// The ⋯ menu, Settings and About, driven as a person would (keyboard and taps) and checked through the
 // DOM, window.__tpbus.screen/lang and the saved settings, not through the map. Covers: menu keyboard (open, ArrowDown/ArrowUp wrap, Escape
-// back to ⋯); Experiments (opens on Features, tab row and ArrowLeft/ArrowRight in dev builds, a switch changes the dialog, ⋯ and the
-// saved setting, the 3D switch waits for live buses, Escape returns focus to ⋯, saved across reload); About's hidden version taps (the
-// beta channel) and its language button.
+// back to ⋯); Settings (title focused, the switches change the page, ⋯ and the saved setting, the 3D switch waits for live buses, the
+// language and keypad choices, Developer options over Settings in dev builds and Back from it, Escape returns focus to ⋯, saved across
+// reload); About (Back at the top, no language button, the hidden version taps that switch to the beta channel).
 //   node e2e/menu-experiments.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -43,7 +43,7 @@ try {
   const items = await page.evaluate(() =>
     [...document.querySelectorAll('#menu button')].filter(b => b.getClientRects().length).map(b => b.id),
   );
-  assert.ok(items.length >= 4 && items.includes('labsbtn') && items.includes('aboutbtn'), `menu items: ${items}`);
+  assert.ok(items.length >= 4 && items.includes('settingsbtn') && items.includes('aboutbtn'), `menu items: ${items}`);
   assert.equal(await activeId(), items[0], 'opening the menu focuses its first item');
   await page.keyboard.press('ArrowDown');
   assert.equal(await activeId(), items[1]);
@@ -62,38 +62,32 @@ try {
   await page.mouse.click(200, 400);
   await page.locator('#menu[hidden]').waitFor({ state: 'attached' });
 
-  // ---- Experiments: opens on Features with its title focused; the tab row (dev builds) follows the tablist arrow keys.
+  // ---- Settings: a full-screen page with its title focused; dev builds add the Developer options row.
   assert.deepEqual(await saved(), {}, 'a fresh profile has saved no settings');
   await menuBtn.click();
-  await page.locator('#labsbtn').click();
-  await page.locator('#labs[open]').waitFor();
-  assert.equal(await activeId(), 'labstitle');
-  assert.equal(await page.locator('#menu').isHidden(), true, 'the menu closes as the dialog opens');
+  await page.locator('#settingsbtn').click();
+  await page.locator('#settings[open]').waitFor();
+  assert.equal(await activeId(), 'settingstitle');
+  assert.equal(await page.locator('#menu').isHidden(), true, 'the menu closes as the page opens');
+  const box = await page.locator('#settings').boundingBox();
+  assert.ok(box && box.width >= 389 && box.height >= 779, `Settings fills the screen: ${JSON.stringify(box)}`);
   assert.match(await page.locator('#labsnote').innerText(), /Features still being tried out/);
-  assert.equal(await page.locator('#labstabs').isHidden(), false, 'dev builds show the Features / Debug tabs');
-  const tab = which => page.locator(`#labstab-${which}`).getAttribute('aria-selected');
-  assert.equal(await tab('features'), 'true');
-  assert.equal(await page.locator('#labs-features').isVisible(), true);
-  assert.equal(await page.locator('#labs-debug').isHidden(), true);
-  await page.locator('#labstab-features').focus();
-  await page.keyboard.press('ArrowRight');
-  assert.equal(await tab('debug'), 'true');
-  assert.equal(await tab('features'), 'false');
-  assert.equal(await activeId(), 'labstab-debug', 'the arrow key moves focus to the newly selected tab');
-  assert.equal(await page.locator('#labs-debug').isVisible(), true);
-  assert.equal(await page.locator('#labs-features').isHidden(), true);
-  assert.equal(await page.locator('#labstab-debug').getAttribute('tabindex'), '0');
-  assert.equal(await page.locator('#labstab-features').getAttribute('tabindex'), '-1');
-  await page.keyboard.press('ArrowLeft');
-  assert.equal(await tab('features'), 'true');
-  assert.equal(await activeId(), 'labstab-features');
-  await page.keyboard.press('ArrowLeft'); // two tabs: it wraps
-  assert.equal(await tab('debug'), 'true');
-  await page.locator('#labstab-features').click();
-  assert.equal(await tab('features'), 'true');
-  await page.locator('#labstab-debug').click();
-  assert.equal(await tab('debug'), 'true');
-  await page.locator('#labstab-features').click();
+  assert.equal(await page.locator('#settings-dev').isVisible(), true, 'dev builds offer Developer options');
+  await page.locator('#devbtn').click();
+  await page.locator('#devtools[open]').waitFor();
+  assert.equal(await activeId(), 'devtitle');
+  assert.ok((await page.locator('#labs-debug').innerText()).length > 0, 'the debug controls are on the Developer page');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.getElementById('devtools').open);
+  assert.equal(await page.evaluate(() => document.getElementById('settings').open), true, 'Back from Developer options lands on Settings');
+  assert.equal(await activeId(), 'devbtn');
+  // The keypad side is a radio choice now (it was a menu item whose label showed the state).
+  const side = v => page.locator(`#keysidechoice input[value="${v}"]`);
+  assert.equal(await side('right').isChecked(), true);
+  await page.locator('#keysidechoice label', { hasText: 'Left' }).click();
+  assert.equal((await saved()).keypadSide, 'left');
+  await page.locator('#keysidechoice label', { hasText: 'Right' }).click();
+  assert.equal((await saved()).keypadSide, 'right');
 
   // ---- Switches: the 3D switch is greyed out until live buses are on; a switch flips its state, ⋯ and the saved setting.
   assert.equal(await checked('busesbtn'), 'false');
@@ -109,7 +103,7 @@ try {
   await page.locator('#busesbtn').click();
   assert.equal(await checked('busesbtn'), 'true');
   assert.equal((await saved()).showBuses, true);
-  assert.equal(await page.locator('#menubtn.live').count(), 1, 'live buses on lights ⋯ (visible behind the dialog)');
+  assert.equal(await page.locator('#menubtn.live').count(), 1, 'live buses on lights ⋯');
   assert.equal(await page.locator('#bus3dbtn').getAttribute('aria-disabled'), 'false', 'the 3D switch is available once buses are on');
   assert.match(await page.locator('#bus3dbtn .lab-desc').innerText(), /Draw buses as 3D models/);
   await page.locator('#bus3dbtn').click();
@@ -123,27 +117,36 @@ try {
   await page.keyboard.press('Space');
   assert.equal(await checked('lowpowerbtn'), 'true');
 
-  // Escape closes the dialog and returns focus to ⋯.
+  // Escape closes the page and returns focus to ⋯.
   await page.keyboard.press('Escape');
-  await page.waitForFunction(() => !document.getElementById('labs').open);
+  await page.waitForFunction(() => !document.getElementById('settings').open);
   await page.waitForFunction(() => document.activeElement?.id === 'menubtn', null, { timeout: 5000 }); // focus returns to the control that opened it
 
-  // Saved across a reload: reopen on Features (even after leaving it on Debug) and see the same switches.
+  // Saved across a reload: reopen Settings and see the same switches.
   await boot();
   assert.equal(await page.locator('#menubtn.live').count(), 1, 'live buses stay on after a reload');
   await menuBtn.click();
-  await page.locator('#labsbtn').click();
-  await page.locator('#labs[open]').waitFor();
+  await page.locator('#settingsbtn').click();
+  await page.locator('#settings[open]').waitFor();
   assert.deepEqual([await checked('busesbtn'), await checked('bus3dbtn'), await checked('lowpowerbtn')], ['true', 'true', 'true']);
   // Turn live buses off again: ⋯ goes dark and the 3D switch is greyed out again, though its saved choice stays.
   await page.locator('#busesbtn').click();
   assert.equal(await checked('busesbtn'), 'false');
   assert.equal(await page.locator('#menubtn.live').count(), 0);
   assert.equal(await page.locator('#bus3dbtn').getAttribute('aria-disabled'), 'true');
-  await page.keyboard.press('Escape');
-  await page.waitForFunction(() => !document.getElementById('labs').open);
+  // Language: a radio pair, each name in its own language; the page re-labels in place and the choice keeps focus.
+  assert.equal(await page.locator('#langchoice input[value="en"]').isChecked(), true);
+  await page.locator('#langchoice label[lang="zh-Hant"]').click();
+  await page.waitForFunction(() => window.__tpbus.lang === 'zh-Hant');
+  assert.equal(await page.locator('#settingstitle').innerText(), '設定');
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('value')), 'zh-Hant');
+  await page.locator('#langchoice label[lang="en"]').click();
+  await page.waitForFunction(() => window.__tpbus.lang === 'en');
+  // Back at the top closes it.
+  await page.locator('#settingsclose').click();
+  await page.waitForFunction(() => !document.getElementById('settings').open);
 
-  // ---- About: the hidden version line switches the update channel after seven quick taps; the language button switches language.
+  // ---- About: the hidden version line switches the update channel after seven quick taps; no language button (it is in Settings).
   await menuBtn.click();
   await page.locator('#aboutbtn').click();
   await page.locator('#about[open]').waitFor();
@@ -156,22 +159,18 @@ try {
   await page.waitForFunction(() => /beta channel/.test(document.querySelector('#about .about-ver')?.textContent ?? ''));
   for (let i = 0; i < 7; i++) await page.locator('#about .about-ver').click();
   await page.waitForFunction(() => !/beta/.test(document.querySelector('#about .about-ver')?.textContent ?? ''));
-  const aboutLang = page.locator('#about .about-lang');
-  assert.equal(await aboutLang.innerText(), '中文', 'the button names the language it switches to');
-  await aboutLang.click();
-  await page.waitForFunction(() => window.__tpbus.lang === 'zh-Hant');
-  assert.match(await page.locator('#abouttitle').innerText(), /關於搭巴啦/);
-  assert.equal(await page.locator('#about .about-lang').innerText(), 'EN');
-  assert.match(await page.locator('#about .about-ver').innerText(), /^版本 /);
-  assert.equal(await page.evaluate(() => document.documentElement.lang), 'zh-Hant');
-  await page.locator('#about .about-lang').click();
-  await page.waitForFunction(() => window.__tpbus.lang === 'en');
-  assert.match(await page.locator('#abouttitle').innerText(), /About Dabala/);
+  assert.equal(await page.locator('#about .about-lang').count(), 0, 'the language choice lives in Settings');
+  await page.locator('#aboutclose').click();
+  await page.waitForFunction(() => !document.getElementById('about').open);
+  await page.waitForFunction(() => document.activeElement?.id === 'menubtn', null, { timeout: 5000 });
+  await menuBtn.click();
+  await page.locator('#aboutbtn').click();
+  await page.locator('#about[open]').waitFor();
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.getElementById('about').open);
 
   assert.deepEqual(errors, [], 'page errors');
-  console.log('menu keyboard, Experiments switches and tabs, About version/language handlers work');
+  console.log('menu keyboard, Settings switches and choices, Developer options, About Back and version handlers work');
 } finally {
   await browser.close();
 }

@@ -62,7 +62,7 @@ Presubmit is the gate: run it and make it pass before committing. If you cannot 
 
 - Taipei feeds are gzip bytes served **without** `Content-Encoding`; the client inflates them (`data/gunzip.ts`, `DecompressionStream`, hence iOS 16.4+).
 - Map tiles come from `tiles.openfreemap.org`. In a network-restricted sandbox the map is blank but the app, tests and e2e flows still run (`?fixture` asks no other host: no live feeds, no tiles).
-- `window.__tpbus`, the Debug tab (⋯ → Experiments → Debug) and perf hooks exist only in dev builds or with `VITE_DEBUG=1` / `VITE_PERF=1`. The e2e flows rely on `window.__tpbus`, so they run against the dev server.
+- `window.__tpbus`, Developer options (⋯ → Settings → Developer options) and perf hooks exist only in dev builds or with `VITE_DEBUG=1` / `VITE_PERF=1`. The e2e flows rely on `window.__tpbus`, so they run against the dev server.
 - CocoaPods (`npx cap sync ios`, `pod install`) fails with `Unicode Normalization not appropriate for ASCII-8BIT` unless the shell's locale is UTF-8, as in agent shells. Run `export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8` first; the same goes for `xcodebuild`.
 - `git blame` ignores the bulk reformat commits only if `blame.ignoreRevsFile` is set (`npm run setup` sets it).
 

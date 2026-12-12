@@ -25,7 +25,7 @@ about extruded buildings.
 
 ## What the user sees
 
-- A switch in ⋯ → Experiments: **省電跟車 / Low-power follow**, off by default, stored as `Settings.lowPowerRide`.
+- A switch in ⋯ → Settings → 跟車 / Following a bus: **省電模式 / Low power mode** (was 省電跟車 / Low-power follow), off by default, stored as `Settings.lowPowerRide`.
 - It applies to the ride only; the stop view and the plain map are unchanged. A ride takes the setting when it starts (⋯ is hidden while
   riding, so it cannot change mid-ride).
 - The camera looks straight down (top down, still heading-up and centred on the bus low in the view, instead of a 60° chase camera); buildings are flat footprints; buses are flat footprints on the road (the followed bus

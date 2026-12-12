@@ -240,18 +240,23 @@ async function journey(locale, lang) {
     await waitFocus(page, () => !document.querySelector('#about').open && document.activeElement?.id === 'menubtn', undefined, 5000);
     assert.equal(await page.evaluate(() => window.__tpbus.screen), 'stop', 'Escape in About does not also close the stop');
 
-    // ⋯ → language switches in place and back; the stop stays open and its title follows the language.
+    // ⋯ → Settings → language switches in place and back; the stop stays open behind the page and its title follows the language.
     for (const want of [en ? 'zh-Hant' : 'en', lang]) {
       await page.locator('#menubtn').focus();
       await page.keyboard.press('Enter');
       await page.waitForFunction(() => !document.getElementById('menu').hidden);
-      await page.locator('#menulang').focus();
+      await page.locator('#settingsbtn').focus();
       await page.keyboard.press('Enter');
+      await page.locator('#settings[open]').waitFor();
+      await waitFocus(page, () => document.activeElement?.id === 'settingstitle');
+      await page.locator('#langchoice input:checked').focus();
+      await page.keyboard.press(want === 'en' ? 'ArrowRight' : 'ArrowLeft'); // a radio group: the arrow keys choose
       await page.waitForFunction(w => window.__tpbus.lang === w, want);
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('value')), want, 'the choice keeps focus');
+      await page.keyboard.press('Escape');
+      await waitFocus(page, () => !document.querySelector('#settings').open && document.activeElement?.id === 'menubtn', undefined, 5000);
       assert.equal(await page.evaluate(() => window.__tpbus.screen), 'stop');
       assert.match(await page.locator('#pname').innerText(), want === 'en' ? /Xinyi|[A-Za-z]/ : /[一-鿿]/);
-      // The language item opens nothing: focus goes back to ⋯ (never <body> with the hidden menu).
-      await waitFocus(page, () => document.activeElement?.id === 'menubtn', undefined, 5000);
     }
 
     // Back from the keyboard (Escape) unwinds the stop opened from the favourites row to the map.

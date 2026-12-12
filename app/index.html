@@ -88,11 +88,10 @@
       </svg>
     </button>
     <div id="menu" role="menu" aria-label="選單" hidden>
-      <button id="planbtn" type="button" role="menuitem">規劃路線</button><button id="favbtn" type="button" role="menuitem">收藏站牌</button
-      ><button id="themebtn" type="button" role="menuitem">地圖配色</button
-      ><button id="keysidebtn" type="button" role="menuitem">數字鍵盤位置：右</button
-      ><button id="labsbtn" type="button" role="menuitem">實驗功能</button
-      ><button id="menulang" type="button" role="menuitem">English</button><button id="aboutbtn" type="button" role="menuitem">關於</button>
+      <button id="planbtn" type="button" role="menuitem">規劃路線</button
+      ><button id="favbtn" type="button" role="menuitem">收藏站牌</button>
+      <div class="menu-sep" role="separator"></div>
+      <button id="settingsbtn" type="button" role="menuitem">設定</button><button id="aboutbtn" type="button" role="menuitem">關於</button>
       <button class="report-entry" data-report-entry="settings" type="button" role="menuitem"></button>
     </div>
     <div id="mapcard" role="dialog" aria-modal="false" aria-labelledby="mc-title" hidden></div>
@@ -218,35 +217,87 @@
       </div>
       <div id="tabs" role="group" aria-label="選擇站位"></div>
     </div>
-    <dialog class="app-dialog" id="about" aria-labelledby="abouttitle">
-      <h2 id="abouttitle" tabindex="-1">關於搭巴啦！</h2>
-      <div id="aboutbody"></div>
-    </dialog>
-    <dialog class="app-dialog" id="labs" aria-labelledby="labstitle">
-      <h2 id="labstitle" tabindex="-1">實驗功能</h2>
-      <div id="labstabs" role="tablist" hidden>
-        <button id="labstab-features" type="button" role="tab" aria-selected="true" aria-controls="labs-features">功能</button
-        ><button id="labstab-debug" type="button" role="tab" aria-selected="false" aria-controls="labs-debug" tabindex="-1">Debug</button>
-      </div>
-      <div id="labs-features" role="tabpanel" aria-labelledby="labstab-features">
-        <p id="labsnote"></p>
-        <button id="busesbtn" class="lab" type="button" role="switch" aria-checked="false" aria-describedby="busesdesc">
-          <span class="lab-name"></span><small id="busesdesc" class="lab-desc"></small></button
-        ><button id="bus3dbtn" class="lab" type="button" role="switch" aria-checked="false" aria-describedby="bus3ddesc">
-          <span class="lab-name"></span><small id="bus3ddesc" class="lab-desc"></small></button
-        ><button id="lowpowerbtn" class="lab" type="button" role="switch" aria-checked="false" aria-describedby="lowpowerdesc">
-          <span class="lab-name"></span><small id="lowpowerdesc" class="lab-desc"></small>
+    <dialog class="app-dialog app-page" id="about" aria-labelledby="abouttitle" tabindex="-1">
+      <div class="page-bar">
+        <button id="aboutclose" class="page-back" type="button" aria-label="返回">
+          <svg class="icon" viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" focusable="false">
+            <path class="page-back-ios" d="M15 5l-7 7 7 7" />
+            <path class="page-back-android" d="M20 12H5m6-7-7 7 7 7" />
+          </svg>
         </button>
+        <h2 id="abouttitle" tabindex="-1">關於搭巴啦！</h2>
       </div>
-      <div id="labs-debug" role="tabpanel" aria-labelledby="labstab-debug" hidden></div>
-      <form method="dialog"><button id="labsclose" class="app-dialog-button">關閉</button></form>
+      <div id="aboutbody" class="page-body"></div>
     </dialog>
-    <dialog class="app-dialog" id="themes" aria-labelledby="themestitle">
-      <h2 id="themestitle" tabindex="-1">地圖配色</h2>
-      <p id="themesnote"></p>
-      <fieldset id="maptheme" class="theme-set"><legend></legend></fieldset>
-      <fieldset id="stoptheme" class="theme-set"><legend></legend></fieldset>
-      <form method="dialog"><button id="themesclose" class="app-dialog-button">關閉</button></form>
+    <dialog class="app-dialog app-page" id="settings" aria-labelledby="settingstitle" tabindex="-1">
+      <div class="page-bar">
+        <button id="settingsclose" class="page-back" type="button" aria-label="返回">
+          <svg class="icon" viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" focusable="false">
+            <path class="page-back-ios" d="M15 5l-7 7 7 7" />
+            <path class="page-back-android" d="M20 12H5m6-7-7 7 7 7" />
+          </svg>
+        </button>
+        <h2 id="settingstitle" tabindex="-1">設定</h2>
+      </div>
+      <div class="page-body">
+        <h3 class="page-sec" id="set-general">一般</h3>
+        <div class="page-card">
+          <div class="page-row page-choice">
+            <span class="page-label" id="langlabel">語言</span>
+            <div id="langchoice" class="seg" role="radiogroup" aria-labelledby="langlabel">
+              <label lang="zh-Hant"><input type="radio" name="lang" value="zh-Hant" data-focus-key="settings:lang-zh" />繁體中文</label
+              ><label lang="en"><input type="radio" name="lang" value="en" data-focus-key="settings:lang-en" />English</label>
+            </div>
+          </div>
+          <div class="page-row page-choice">
+            <span class="page-label"
+              ><span id="keysidelabel">公車鍵盤數字位置</span><small id="keysidedesc" class="page-desc"></small
+            ></span>
+            <div id="keysidechoice" class="seg" role="radiogroup" aria-labelledby="keysidelabel" aria-describedby="keysidedesc">
+              <label><input type="radio" name="keypadside" value="left" /><span id="keysideleft">左</span></label
+              ><label><input type="radio" name="keypadside" value="right" /><span id="keysideright">右</span></label>
+            </div>
+          </div>
+        </div>
+        <h3 class="page-sec" id="themestitle">地圖配色</h3>
+        <div class="page-card page-card--pad" id="themes">
+          <p id="themesnote" class="page-desc"></p>
+          <fieldset id="maptheme" class="theme-set"><legend></legend></fieldset>
+          <fieldset id="stoptheme" class="theme-set"><legend></legend></fieldset>
+        </div>
+        <h3 class="page-sec" id="ridetitle">跟車</h3>
+        <div class="page-card">
+          <button id="lowpowerbtn" class="lab" type="button" role="switch" aria-checked="false" aria-describedby="lowpowerdesc">
+            <span class="lab-name"></span><small id="lowpowerdesc" class="lab-desc"></small>
+          </button>
+        </div>
+        <h3 class="page-sec" id="labstitle">實驗功能</h3>
+        <div class="page-card" id="labs">
+          <button id="busesbtn" class="lab" type="button" role="switch" aria-checked="false" aria-describedby="busesdesc">
+            <span class="lab-name"></span><small id="busesdesc" class="lab-desc"></small></button
+          ><button id="bus3dbtn" class="lab lab--sub" type="button" role="switch" aria-checked="false" aria-describedby="bus3ddesc">
+            <span class="lab-name"></span><small id="bus3ddesc" class="lab-desc"></small>
+          </button>
+        </div>
+        <p id="labsnote" class="page-foot"></p>
+        <div id="settings-privacy"></div>
+        <div id="settings-dev" hidden>
+          <h3 class="page-sec" id="devhead">開發者</h3>
+          <div class="page-card"><button id="devbtn" class="page-link" type="button">開發者選項</button></div>
+        </div>
+      </div>
+    </dialog>
+    <dialog class="app-dialog app-page" id="devtools" aria-labelledby="devtitle" tabindex="-1">
+      <div class="page-bar">
+        <button id="devclose" class="page-back" type="button" aria-label="返回">
+          <svg class="icon" viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" focusable="false">
+            <path class="page-back-ios" d="M15 5l-7 7 7 7" />
+            <path class="page-back-android" d="M20 12H5m6-7-7 7 7 7" />
+          </svg>
+        </button>
+        <h2 id="devtitle" tabindex="-1">開發者選項</h2>
+      </div>
+      <div id="labs-debug" class="page-body"></div>
     </dialog>
     <div id="a11ystatus" class="sr-only" role="status" aria-live="polite"></div>
     <div id="route-place-toast" hidden>

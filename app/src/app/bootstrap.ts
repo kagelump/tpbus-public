@@ -30,18 +30,7 @@ import { connectionChanged as connectionChangedFor } from './connectivity';
 import { store } from '../core/store';
 import { palOf } from '../core/theme';
 import { buildSearchIndex, search, type SearchIndex } from '../core/search';
-import {
-  type Lang,
-  isLang,
-  resolveLang,
-  readLang,
-  writeLang,
-  tr,
-  nameFor,
-  langButtonAria,
-  htmlLang,
-  reportButtonLabel,
-} from '../core/i18n';
+import { type Lang, isLang, resolveLang, readLang, writeLang, tr, nameFor, htmlLang, reportButtonLabel } from '../core/i18n';
 import { ReportSheet } from '../ui/report-sheet';
 import { createInstallationRevokeClient, createReportClient, createReportHandoffClient } from '../data/report-client';
 import { createFeedbackLink } from '../measurement/feedback-link';
@@ -273,7 +262,7 @@ export function bootstrap(env: AppEnv): void {
    *  check runs, after boot starts. */
   const reportOta = (cause: OtaProblem) => measurement.observability.error('ota_failed', cause);
   const OTA: OtaRuntime | null = ota(reportOta);
-  /** The dev data once started: the diagnostics surface and the Debug tab read the replay and the recording from it. */
+  /** The dev data once started: the diagnostics surface and the Developer options page read the replay and the recording from it. */
   let devDataReady: DevData | null = null;
   devData?.then(
     d => (devDataReady = d),
@@ -722,7 +711,9 @@ export function bootstrap(env: AppEnv): void {
     },
   });
   const aboutDialog = $<HTMLDialogElement>('about');
-  /** The ⋯ menu's dialogs, Experiments, Map colours and About (features/settings, step 2.1a); `mount` adds their listeners below. */
+  // The pages' Back glyph follows the platform: ← on Android, ‹ on iOS and the web (style.css `.page-back`).
+  document.documentElement.dataset.platform = Capacitor.getPlatform();
+  /** The ⋯ menu's pages, Settings, Developer options and About (features/settings); `mount` adds their listeners below. */
   const settingsDialogs = new SettingsController({
     loadPlatforms: () => geo.platforms(),
     nativeVersion: () => nativeVersion(OTA?.updater),
@@ -737,10 +728,12 @@ export function bootstrap(env: AppEnv): void {
     settings: () => settings.get(),
     appVersion: __APP_VERSION__,
     paintLabSwitches: () => paintBusesBtn(),
+    paintPrivacy: () => paintPrivacy(!!reportSheet),
+    telemetryOffered: () => telemetryOffered(!!reportSheet),
     restoreDialogFocus: (opener, key) => restoreDialogFocus(opener, key),
     syncBrowserBackArmed: () => syncBrowserBackArmed(),
-    toggleLanguage: () => toggleLanguage(),
-    aboutExtras: body => aboutExtras(body, !!reportSheet),
+    setLanguage: l => setLanguage(l),
+    setKeypadSide: side => settings.set('keypadSide', side),
   });
   /** Stops and routes opened lately, for the zero-state sheet's 最近 tab (on the device only). */
   const recents = new RecentsStore(homeStorage);
@@ -1089,34 +1082,43 @@ export function bootstrap(env: AppEnv): void {
     });
     $('aboutbtn').textContent = tr(l, '關於', 'About');
     $('planbtn').textContent = tr(l, '規劃路線', 'Plan a trip');
-    $('favbtn').textContent = tr(l, '收藏站牌', 'Favorite stops');
-    $('themebtn').textContent = tr(l, '地圖配色', 'Map colours');
-    syncKeypadSideButton(l);
+    $('favbtn').textContent = tr(l, '收藏站牌', 'Starred stops');
+    $('settingsbtn').textContent = tr(l, '設定', 'Settings');
+    $('settingstitle').textContent = tr(l, '設定', 'Settings');
+    for (const id of ['settingsclose', 'aboutclose', 'devclose']) $(id).setAttribute('aria-label', tr(l, '返回', 'Back'));
+    $('set-general').textContent = tr(l, '一般', 'General');
+    $('langlabel').textContent = tr(l, '語言', 'Language');
+    $('keysidelabel').textContent = tr(l, '公車鍵盤數字位置', 'Bus keypad digits');
+    $('keysidedesc').textContent = tr(
+      l,
+      '用公車鍵盤搜尋路線時，數字鍵在哪一邊。',
+      'Which side the number keys are on when you search routes with the bus keypad.',
+    );
+    $('keysideleft').textContent = tr(l, '左', 'Left');
+    $('keysideright').textContent = tr(l, '右', 'Right');
+    $('ridetitle').textContent = tr(l, '跟車', 'Following a bus');
+    $('devhead').textContent = tr(l, '開發者', 'Developer');
+    $('devbtn').textContent = tr(l, '開發者選項', 'Developer options');
+    $('devtitle').textContent = tr(l, '開發者選項', 'Developer options');
+    settingsView.paintChoices();
     $('themestitle').textContent = tr(l, '地圖配色', 'Map colours');
     $('themesnote').textContent = tr(
       l,
       '地圖與站牌詳細畫面可以分別選擇配色。',
       'Choose colours for the map and for stop details separately.',
     );
-    $('themesclose').textContent = tr(l, '關閉', 'Close');
     settingsView.paintThemePicker();
-    $('labsbtn').textContent = tr(l, '實驗功能', 'Experiments');
     $('labstitle').textContent = tr(l, '實驗功能', 'Experiments');
     $('labsnote').textContent = tr(
       l,
       '仍在試驗中的功能，可能不準確或較耗電。',
       'Features still being tried out. They may be inaccurate or use more battery.',
     );
-    $('labsclose').textContent = tr(l, '關閉', 'Close');
-    $('labstab-features').textContent = tr(l, '功能', 'Features');
-    $('labstab-debug').textContent = tr(l, '除錯', 'Debug');
     paintBusesBtn();
+    if ($<HTMLDialogElement>('settings').open) paintPrivacy(!!reportSheet);
     $('home-tabbar').setAttribute('aria-label', tr(l, '附近、收藏、最近', 'Nearby, starred, recent'));
     $('maphintclose').setAttribute('aria-label', tr(l, '關閉提示', 'Close hint'));
     $('maphint').setAttribute('aria-label', tr(l, '附近站牌提示', 'Nearby stops hint'));
-    const lang = $<HTMLButtonElement>('menulang');
-    lang.textContent = l === 'en' ? '繁體中文' : 'English';
-    lang.setAttribute('aria-label', langButtonAria(l));
     $('abouttitle').textContent = tr(l, '關於搭巴啦！', 'About Dabala!');
     $('results').setAttribute('aria-label', tr(l, '搜尋結果', 'Search results'));
     $('handle').setAttribute('aria-label', sheetHandleLabel(l));
@@ -1142,17 +1144,20 @@ export function bootstrap(env: AppEnv): void {
   }
   /** Starts or stops the responsiveness watches to match analytics (set once the search box exists). */
   let syncResponsiveness = () => {};
-  /** The sharing switch, the release or QA build's telemetry, native crash reporting and About's parts for them (app/telemetry-wiring). */
-  const { telemetry, sharing, aboutExtras } = wireTelemetry({
+  /** The sharing switch, the release or QA build's telemetry, native crash reporting and Settings → Privacy (app/telemetry-wiring). */
+  const { telemetry, sharing, paintPrivacy, telemetryOffered } = wireTelemetry({
     query: Q,
     storage: homeStorage,
-    aboutBody: $('aboutbody'),
+    privacyHost: $('settings-privacy'),
     ota: OTA,
     uiLang: () => uiLang(),
     refreshAbout: () => refreshAbout(),
     syncResponsiveness: () => syncResponsiveness(),
   });
-  const refreshAbout = () => settingsView.refreshAbout();
+  const refreshAbout = () => {
+    settingsView.refreshAbout();
+    if ($<HTMLDialogElement>('settings').open) paintPrivacy(!!reportSheet);
+  };
   function setLanguage(next: Lang) {
     if (!isLang(next)) return;
     language.set(next); // a no-op when it is already the language
@@ -2346,8 +2351,8 @@ export function bootstrap(env: AppEnv): void {
     b3.setAttribute('aria-checked', String(settings.get().bus3d));
     set(
       'lowpowerbtn',
-      tr(l, '省電跟車', 'Low-power follow'),
-      tr(l, '使用平面的智慧跟車場景與公車，並降低動畫更新頻率。', 'Use flat Smart Follow scenes and buses with fewer animation updates.'),
+      tr(l, '省電模式', 'Low power mode'),
+      tr(l, '跟車時畫面較簡單，比較省電。', 'A simpler view while following a bus, to save battery.'),
     );
     $('lowpowerbtn').setAttribute('aria-checked', String(settings.get().lowPowerRide));
   }
@@ -2999,7 +3004,8 @@ export function bootstrap(env: AppEnv): void {
   }
   // What each Back press closes (shell/back-handlers): registered once search exists; the page's Escape is bound above.
   installBackHandlers(backChain, {
-    openDialog: () => document.querySelector<HTMLDialogElement>('dialog[open]'),
+    // The last open one is the topmost (Developer options opens over Settings).
+    openDialog: () => [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].pop() ?? null,
     pendingCardRoute: () => !!pendingCardRoute,
     cancelCardRouteEntry,
     routeLoading: () => !!routeScreen.pendingEntry,
@@ -3870,7 +3876,7 @@ export function bootstrap(env: AppEnv): void {
     announce(tr(uiLang(), ...tap.announce));
   });
 
-  // ---- ⋯ menu on the search bar (About, and Experiments with its Debug tab)
+  // ---- ⋯ menu on the search bar (Settings with its Developer options, and About)
   const menuBtn = $<HTMLButtonElement>('menubtn');
   /** The ⋯ menu and its switches (features/settings, step 2.1c); `mountMenu` and `mountToggles` add their listeners below. */
   const settingsMenu = new SettingsMenu({
@@ -3980,7 +3986,6 @@ export function bootstrap(env: AppEnv): void {
     openPlan(null);
     void loadPlan().then(() => openPlanPicker('to'));
   });
-  $('menulang').addEventListener('click', toggleLanguage);
   let busesWanted = false;
   /** Predicted signal dots (experimental) ride along with the live-bus visualiser: the bundle loads only once it is switched on, independently of the bus ETA predictor. */
   let signalsLoading = false;
@@ -4060,15 +4065,10 @@ export function bootstrap(env: AppEnv): void {
         signalsLoading = false;
       });
   }
-  /** ⋯ → 數字鍵盤位置: which side of the bus route keypad the digits are on. */
-  function syncKeypadSideButton(l: Lang = uiLang()) {
-    const right = settings.get().keypadSide === 'right';
-    $('keysidebtn').textContent = tr(l, `數字鍵盤位置：${right ? '右' : '左'}`, `Keypad digits: ${right ? 'right' : 'left'}`);
-  }
   // What the menu toggles' settings drive (step 2.1b), one function per effect of features/settings' `SettingEffect`. Boot runs them all
   // once in `BOOT_EFFECTS` order; afterwards a change runs only `settingEffects(now, prev)`, in the same order.
   function applyKeypadSide() {
-    syncKeypadSideButton();
+    settingsView.paintChoices();
     keypad.refresh();
   }
   function applyBusesButtons() {
@@ -4412,7 +4412,10 @@ export function bootstrap(env: AppEnv): void {
   if (debugEnabled()) {
     mountDebug(
       $('labs-debug'),
-      () => $<HTMLDialogElement>('labs').close(),
+      () => {
+        $<HTMLDialogElement>('devtools').close();
+        $<HTMLDialogElement>('settings').close();
+      },
       { labelsAvoidBusPaths, setLabelsAvoidBusPaths },
       {
         ...mapChoice,
@@ -4430,7 +4433,7 @@ export function bootstrap(env: AppEnv): void {
           }
         : undefined,
     );
-    $('labstabs').hidden = false;
+    $('settings-dev').hidden = false;
   }
   /** End a ride, close a route and close a stop: back to the bare map (the perf hooks and the diagnostics surface). */
   function closeEverythingToMap() {

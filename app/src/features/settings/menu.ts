@@ -1,6 +1,6 @@
 // features/settings/menu: the ⋯ menu on the search bar (Phase 2 step 2.1c): opening and closing it, its keyboard, an outside tap, and
-// its switches (keypad side, live buses, low-power follow, 3D buses). The items that open something elsewhere (收藏站牌,
-// the language, the dialogs) have their own listeners; the menu only closes as they act. Listeners are added by `mount`, which bootstrap.ts
+// the Settings page's switches (live buses, 3D buses, low-power follow). The items that open something elsewhere (規劃路線, 收藏站牌,
+// Settings, About, the report sheet) have their own listeners; the menu only closes as they act. Listeners are added by `mount`, which bootstrap.ts
 // calls where they were registered before. The DOM binding holds no state: the menu's open state is its `hidden` attribute.
 
 import type { Settings } from '../../core/settings';
@@ -25,7 +25,6 @@ export interface SettingsMenuDeps {
 
 /** The switch buttons and the setting each flips. */
 const TOGGLES: readonly [string, MenuToggle][] = [
-  ['keysidebtn', 'keypadSide'],
   ['busesbtn', 'showBuses'],
   ['lowpowerbtn', 'lowPowerRide'],
   ['bus3dbtn', 'bus3d'],
@@ -60,7 +59,7 @@ export class SettingsMenu {
   toggle(key: MenuToggle): void {
     const s = this.deps.settings;
     const next = toggledSetting(key, s.get());
-    if (next !== undefined) s.set(key, next as never);
+    if (next !== undefined) s.set(key, next);
   }
 
   /** The menu's own listeners. */
@@ -73,8 +72,8 @@ export class SettingsMenu {
     menu.addEventListener('click', e => {
       if (!(e.target as HTMLElement).closest('button')) return;
       this.set(false);
-      // When the item moved focus nowhere (language, the toggles; 收藏站牌 after a tap), focus must not stay on the hidden item, i.e. <body>:
-      // it goes back to ⋯, as Escape does. An item that put focus somewhere (a dialog, the 收藏 tab) keeps it there.
+      // When the item moved focus nowhere (收藏站牌 after a tap), focus must not stay on the hidden item, i.e. <body>:
+      // it goes back to ⋯, as Escape does. An item that put focus somewhere (a page, the 收藏 tab) keeps it there.
       this.deps.frame(() => {
         const a = doc.activeElement;
         if (!a || a === doc.body || menu.contains(a)) this.deps.focusQuietly(btn);

@@ -1,4 +1,4 @@
-// Journey mode design variants (review v2), switched in the Debug tab (⋯ → Experiments, dev and VITE_DEBUG builds only) so the
+// Journey mode design variants (review v2), switched in the Developer options page (⋯ → Settings, dev and VITE_DEBUG builds only) so the
 // review can compare them on a device. Saved in localStorage; a release build always uses the decided default.
 const debugEnabled = () => import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1'; // as ui/debug.ts
 

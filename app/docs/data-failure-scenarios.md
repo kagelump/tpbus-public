@@ -119,7 +119,7 @@ Route sheets request one route, so one city: a partial failure cannot happen the
 
 ## Device QA checklist
 
-Cannot be run in CI or a sandbox. Device: a physical iPhone on the oldest supported iOS available (ideally 16.4–17.3) and a current iOS; one Android phone. Build: the store/TestFlight build, plus a `VITE_DEBUG=1` build for the Debug tab log (⋯ → Experiments → Debug). Record device, OS, build, date, steps, screenshots or screen recording, Debug-tab log excerpt, outcome and defects in the table below.
+Cannot be run in CI or a sandbox. Device: a physical iPhone on the oldest supported iOS available (ideally 16.4–17.3) and a current iOS; one Android phone. Build: the store/TestFlight build, plus a `VITE_DEBUG=1` build for the Developer options page log (⋯ → Settings → Developer options). Record device, OS, build, date, steps, screenshots or screen recording, Debug-tab log excerpt, outcome and defects in the table below.
 
 1. Static refresh on iOS < 17.4: fresh install, open with network, wait for "refresh done (index posted)" in the Debug log; there must be no `refresh-failed … AbortSignal.any`.
 2. Background/resume short: open a stop, background 30 s, return; one request, rows never shown as fresher than their clock.

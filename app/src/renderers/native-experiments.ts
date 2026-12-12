@@ -1,4 +1,4 @@
-// Native map experiments switched at runtime from the Debug tab (⋯ → Experiments, dev and VITE_DEBUG builds): saved in localStorage and
+// Native map experiments switched at runtime from the Developer options page (⋯ → Settings, dev and VITE_DEBUG builds): saved in localStorage and
 // sent to the native renderer in the render profile, so a switch applies at once, without a relaunch.
 
 /** Labels avoid bus paths (iOS prototype, renderer contract §7): off, the roads of the buses that matter here (focused, the route's, those heading for the open stop), or every bus's
