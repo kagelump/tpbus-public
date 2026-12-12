@@ -160,9 +160,9 @@ export function placeRowLabel(r: PlaceRow, lang: Lang): string {
  */
 export function placeSectionHtml(rows: readonly PlaceRow[], state: PlaceState, lang: Lang): string {
   if (state === 'failed') return '';
-  const head = `<li class="search-section" role="presentation">${tr(lang, '地點', 'Places')}</li>`;
+  const head = `<li class="search-section">${tr(lang, '地點', 'Places')}</li>`;
   if (state === 'loading')
-    return `${head}<li class="search-loading place-loading" role="status">${tr(lang, '地點資料載入中…', 'Loading places…')}</li>`;
+    return `${head}<li class="search-loading place-loading"><span role="status">${tr(lang, '地點資料載入中…', 'Loading places…')}</span></li>`;
   if (!rows.length) return '';
   const items = rows
     .slice(0, MAX_PLACE_ROWS)
