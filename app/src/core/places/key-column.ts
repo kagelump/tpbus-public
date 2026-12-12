@@ -65,59 +65,120 @@ export interface KeyMatch {
   key: number;
 }
 
-/** Hits of `q` in one column of keys, best per row; `skip` says which rows of this column to ignore. */
+/**
+ * Candidate rows for one query, capped so that a one-character query stays cheap without losing its best matches: every whole-key
+ * match is kept (there are few), prefixes up to twice `max`, and substrings only while the total is under `max`. (All of Taiwan with
+ * a 5000 budget: 大, 台, s and t have over 5000 prefix matches, and capping those at 5000 changed their top 5; twice is enough.) A plain cap would stop in
+ * column order, so a one-letter query could fill it with names that merely contain the letter before reaching one that starts with it.
+ */
+export class Candidates {
+  /** Whole-key and prefix matches. */
+  private starts = new Map<number, KeyMatch>();
+  private subs = new Map<number, KeyMatch>();
+  private prefixes = 0;
+
+  constructor(private readonly max: number) {}
+
+  /** Whether a match this good could still be kept: checked before the costlier work of finding its row. */
+  wants(match: Match): boolean {
+    if (match === Match.Exact) return true;
+    if (match === Match.Prefix) return this.prefixes < 2 * this.max;
+    return this.starts.size + this.subs.size < this.max;
+  }
+
+  /** Keeps the better match per row: the better kind, then the lower key. */
+  add(row: number, match: Match, key: number): void {
+    const better = (prev: KeyMatch | undefined) => !prev || match < prev.match || (match === prev.match && key < prev.key);
+    if (match === Match.Substring) {
+      if (this.starts.has(row) || !better(this.subs.get(row))) return;
+      this.subs.set(row, { match, key });
+      return;
+    }
+    const prev = this.starts.get(row);
+    if (!better(prev)) return;
+    if (!prev && match === Match.Prefix) this.prefixes++;
+    this.starts.set(row, { match, key });
+    this.subs.delete(row);
+  }
+
+  /** The kept rows with their best match: substrings only in what the whole keys and prefixes leave of `max`. */
+  result(): Map<number, KeyMatch> {
+    const out = new Map(this.starts);
+    let room = this.max - this.starts.size;
+    for (const [row, m] of this.subs) {
+      if (room-- <= 0) break;
+      out.set(row, m);
+    }
+    return out;
+  }
+}
+
+/** Hits of `q` in one column of keys into `c`; `skip` says which rows of this column to ignore. */
 function scanText(
   col: TextColumn,
   q: string,
   sep: string | undefined,
-  max: number,
+  c: Candidates,
   rowOf: (r: number) => number,
+  keyOf: (row: number, key: number) => number,
   skip: (r: number) => boolean,
-  out: Map<number, KeyMatch>,
 ): void {
   const text = col.text;
-  const isEnd = (c: string | undefined) => c === '\n' || c === undefined || (sep !== undefined && c === sep);
-  for (let at = text.indexOf(q); at >= 0 && out.size < max; at = text.indexOf(q, at + 1)) {
+  const isEnd = (ch: string | undefined) => ch === '\n' || ch === undefined || (sep !== undefined && ch === sep);
+  // every hit must be visited (a whole-key match may be anywhere), so the kind of match is read from its neighbours first and the
+  // row is only looked up for a hit that is kept
+  for (let at = text.indexOf(q); at >= 0; at = text.indexOf(q, at + 1)) {
+    const match = at === 0 || isEnd(text[at - 1]) ? (isEnd(text[at + q.length]) ? Match.Exact : Match.Prefix) : Match.Substring;
+    if (!c.wants(match)) continue;
     const r = rowAt(col, at);
     if (skip(r)) continue;
-    const rowStart = col.start[r]!;
-    let keyStart = at;
-    while (keyStart > rowStart && !(sep !== undefined && text[keyStart - 1] === sep)) keyStart--;
     let key = 0;
-    if (sep !== undefined) for (let i = rowStart; i < keyStart; i++) if (text[i] === sep) key++;
-    const match = keyStart === at ? (isEnd(text[at + q.length]) ? Match.Exact : Match.Prefix) : Match.Substring;
+    if (sep !== undefined) for (let i = col.start[r]!; i < at; i++) if (text[i] === sep) key++;
     const row = rowOf(r);
-    const prev = out.get(row);
-    if (!prev || match < prev.match || (match === prev.match && key < prev.key)) out.set(row, { match, key });
+    c.add(row, match, keyOf(row, key));
   }
 }
 
 /**
- * Every row whose key (or, with `sep`, one of its keys) holds `q`, with the best match and which key; `q` must be folded. Stops
- * after `max` rows.
+ * Adds every row whose key (or, with `sep`, one of its keys) holds `q` to `c`, with the kind of match and which key (mapped by
+ * `keyOf`); `q` must be folded.
  */
-export function scanKeys(kc: KeyColumn, q: string, max: number, sep?: string): Map<number, KeyMatch> {
-  const out = new Map<number, KeyMatch>();
-  if (!q) return out;
+export function scanInto(
+  kc: KeyColumn,
+  q: string,
+  c: Candidates,
+  sep?: string,
+  keyOf: (row: number, key: number) => number = (_, key) => key,
+): void {
+  if (!q) return;
   scanText(
     kc.raw,
     q,
     sep,
-    max,
+    c,
     r => r,
+    keyOf,
     r => exceptionOf(kc, r) >= 0,
-    out,
   );
   scanText(
     kc.keys,
     q,
     sep,
-    max,
+    c,
     e => kc.rows[e]!,
+    keyOf,
     () => false,
-    out,
   );
-  return out;
+}
+
+/**
+ * Rows whose key (or, with `sep`, one of its keys) holds `q`, with the best match and which key; `q` must be folded. Keeps every
+ * whole-key match and about `max` others, prefixes first (Candidates).
+ */
+export function scanKeys(kc: KeyColumn, q: string, max: number, sep?: string): Map<number, KeyMatch> {
+  const c = new Candidates(max);
+  scanInto(kc, q, c, sep);
+  return c.result();
 }
 
 /** Rows whose whole key is `key`, at most `max`. */

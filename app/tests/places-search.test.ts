@@ -83,6 +83,29 @@ describe('searchPlaces', () => {
   it('caps the results', () => {
     expect(searchPlaces(ix, '車', { limit: 2 })).toHaveLength(2);
   });
+
+  it('ranks the best matches even when a short query has more than the candidate budget', () => {
+    // names that only contain "t" come first in every column; the place called "T" (an English alias) and the one starting with it
+    // come last, past a budget of 2
+    const many = parsePois(
+      tsv([
+        ['n1', '飯店甲', 'Hotel A', '0', '2504000', '12151000', '', '', ''],
+        ['n2', '飯店乙', 'Hotel B', '0', '2504000', '12151000', '', '', ''],
+        ['n3', '飯店丙', 'Hotel C', '0', '2504000', '12151000', '', '', ''],
+        ['n4', '塔', 'Tower', '0', '2504000', '12151000', '', '', ''],
+        ['n5', '信義站', 'Xinyi Station', '0', '2504000', '12151000', '', '', 'T'],
+      ]),
+      'railway=station\n',
+    );
+    const small = buildPlaceIndex(many, addresses);
+    const hits = searchPlaces(small, 't', { maxCandidates: 2 });
+    expect(hits.slice(0, 2)).toMatchObject([
+      { id: 'n5', match: Match.Exact, alias: true },
+      { id: 'n4', match: Match.Prefix, alias: false },
+    ]);
+    // with room to spare, the names that only contain it follow
+    expect(searchPlaces(small, 't', { maxCandidates: 10 }).map(h => (h as { id: string }).id)).toEqual(['n5', 'n4', 'n1', 'n2', 'n3']);
+  });
 });
 
 describe('searchAddress', () => {
@@ -102,6 +125,30 @@ describe('searchAddress', () => {
     expect(one('台北中正重慶南路一段122號')).toHaveLength(1);
     expect(one('新北市重慶南路一段122號')).toEqual([]);
     expect(one('板橋區文化路一段188號')).toEqual([['新北市板橋區文化路一段188', 'exact']]);
+  });
+
+  it('reads full postal addresses: Arabic sections, postcode, country, village and neighbourhood, floors', () => {
+    const at = [['臺北市中正區重慶南路一段122', 'exact']];
+    expect(one('重慶南路1段122號')).toEqual(at);
+    expect(one('100台北市中正區重慶南路一段122號')).toEqual(at);
+    expect(one('10058 台北市中正區重慶南路一段122號')).toEqual(at);
+    expect(one('臺灣台北市中正區重慶南路一段122號')).toEqual(at);
+    expect(one('中華民國100臺北市中正區重慶南路1段122號')).toEqual(at);
+    expect(one('台灣100台北市中正區重慶南路一段122號')).toEqual(at);
+    expect(one('台北市中正區黎明里重慶南路一段122號')).toEqual(at);
+    expect(one('台北市中正區黎明里5鄰重慶南路一段122號')).toEqual(at);
+    expect(one('中正區5鄰重慶南路一段122號')).toEqual(at);
+    expect(one('重慶南路一段122F')).toEqual(at);
+    expect(one('重慶南路一段122號3F')).toEqual(at);
+    expect(one('重慶南路一段122號B1')).toEqual(at);
+    expect(one('重慶南路一段5-2 4F')).toEqual([['臺北市中正區重慶南路一段5之2', 'exact']]);
+    // the village must follow the street's own city or district, and only a village or neighbourhood may
+    expect(one('新北市黎明里重慶南路一段122號')).toEqual([]);
+    expect(one('黎明里重慶南路一段122號')).toEqual([]);
+    expect(one('台北市中正區黎明重慶南路一段122號')).toEqual([]);
+    // a number alone, or a postcode with no street, is still not an address
+    expect(one('100')).toEqual([]);
+    expect(one('100台北市')).toEqual([]);
   });
 
   it('labels an estimated number approximate, and falls back to the street for one it cannot place', () => {
