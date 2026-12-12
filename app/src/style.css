@@ -1321,18 +1321,175 @@ body.riding.ride-search #q-back {
 #about {
   line-height: 1.55;
 }
-#about h2 {
-  margin-bottom: 8px;
+#about .page-body {
+  font-size: 14px;
 }
-#labs,
-#themes {
-  width: min(92vw, 420px);
+/* Full-screen pages (Settings, About, Developer options): a top bar with Back, then grouped rows. Changes apply at once. */
+.app-dialog.app-page {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border-radius: 0;
+  background: #f3f5f4;
+  box-shadow: none;
+  font-size: 15px;
+  line-height: 1.45;
 }
-#labsnote {
-  margin: 0 0 10px;
+.app-page .page-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 52px;
+  padding: var(--safe-top) 8px 0;
+  background: #f3f5f4;
+  border-bottom: 1px solid #0000000f;
+}
+.app-page .page-bar h2 {
+  margin: 0;
+  font-size: 17px;
+}
+.app-page .page-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border: 0;
+  border-radius: 24px;
+  background: none;
+  color: var(--accent);
+  font-size: 24px;
+}
+.app-page .page-back path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.page-back-android,
+:root[data-platform='android'] .page-back-ios {
+  display: none;
+}
+:root[data-platform='android'] .page-back-android {
+  display: inline;
+}
+.app-page .page-body {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 4px 16px calc(32px + env(safe-area-inset-bottom, 0px));
+}
+.app-page .page-sec,
+#about .page-body .page-sec {
+  margin: 20px 4px 6px;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--sub);
 }
-#labs .lab {
+.app-page .page-card {
+  background: #fff;
+  border-radius: 14px;
+  overflow: hidden;
+}
+.app-page .page-card--pad {
+  padding: 10px 14px 4px;
+}
+.app-page .page-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-height: 52px;
+  padding: 10px 14px;
+}
+.app-page .page-row + .page-row,
+.app-page .page-card > .lab + .lab {
+  border-top: 1px solid #0000000f;
+}
+.app-page .page-label {
+  flex: 1 1 8em;
+  font-weight: 600;
+}
+.app-page .page-desc,
+.app-page .page-foot {
+  display: block;
+  margin: 2px 0 0;
+  color: var(--sub);
+  font-size: 12.5px;
+  font-weight: 400;
+}
+.app-page .page-foot {
+  margin: 6px 4px 0;
+}
+/* A two- or three-way choice: native radios drawn as a segmented control. It drops below its label when both don't fit. */
+.app-page .seg {
+  display: flex;
+  flex: 0 1 auto;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 10px;
+  background: #eef1ef;
+}
+.app-page .seg label {
+  position: relative;
+  flex: 1;
+  min-width: 52px;
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 12px;
+  border-radius: 8px;
+  font-weight: 600;
+  color: #46524c;
+  text-align: center;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.app-page .seg input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.app-page .seg label:has(input:checked) {
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 1px 3px #0002;
+}
+.app-page .seg label:has(input:focus-visible) {
+  outline: 3px solid var(--ink);
+  outline-offset: 1px;
+}
+.app-page .page-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 52px;
+  padding: 10px 14px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--ink);
+  text-align: left;
+}
+.app-page .page-link::after {
+  content: '›';
+  color: #8c9893;
+  font-size: 22px;
+  font-weight: 400;
+}
+.app-page .lab {
   display: grid;
   grid-template-columns: 1fr auto;
   column-gap: 12px;
@@ -1340,24 +1497,26 @@ body.riding.ride-search #q-back {
   width: 100%;
   min-height: 56px;
   border: 0;
-  border-top: 1px solid #0000001a;
   background: none;
-  padding: 10px 2px;
+  padding: 10px 14px;
   font: inherit;
   color: var(--ink);
   text-align: left;
 }
-#labs .lab-name {
+.app-page .lab--sub {
+  padding-left: 32px;
+}
+.app-page .lab-name {
   font-size: 15px;
   font-weight: 600;
 }
-#labs .lab-desc {
+.app-page .lab-desc {
   grid-column: 1;
   color: var(--sub);
-  font-size: 12px;
+  font-size: 12.5px;
 }
 /* The switch: a track and knob drawn on the right, spanning both text rows. */
-#labs .lab::after {
+.app-page .lab::after {
   content: '';
   grid-column: 2;
   grid-row: 1 / span 2;
@@ -1367,48 +1526,30 @@ body.riding.ride-search #q-back {
   background: radial-gradient(circle 11px at 13px 50%, #fff 10px, #0000 11px) #c9cfcb;
   transition: background-position 0.15s;
 }
-#labs .lab[aria-checked='true']::after {
+.app-page .lab[aria-checked='true']::after {
   background: radial-gradient(circle 11px at 31px 50%, #fff 10px, #0000 11px) var(--accent);
 }
-#labstabs {
-  display: flex;
-  gap: 4px;
-  margin: 0 0 10px;
-  padding: 3px;
-  border-radius: 10px;
-  background: #eef1ef;
+#labs-debug {
+  padding-top: 8px;
 }
-#labstabs[hidden] {
-  display: none;
+#labs-debug .lab {
+  padding-left: 2px;
+  padding-right: 2px;
+  border-top: 1px solid #0000001a;
 }
-#labstabs [role='tab'] {
-  flex: 1;
-  min-height: 44px;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  font: inherit;
-  font-weight: 600;
-  color: var(--sub);
-}
-#labstabs [role='tab'][aria-selected='true'] {
-  background: #fff;
-  color: var(--ink);
-  box-shadow: 0 1px 3px #0002;
-}
-#labs .dbg-section {
+#labs-debug .dbg-section {
   margin: 14px 0 2px;
   font-size: 12px;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--accent);
 }
-#labs .dbg-note {
+#labs-debug .dbg-note {
   margin: 2px 0 4px;
   color: var(--sub);
   font-size: 12px;
 }
-#labs .dbg-action {
+#labs-debug .dbg-action {
   min-height: 40px;
   margin: 6px 0;
   padding: 6px 14px;
@@ -1419,13 +1560,15 @@ body.riding.ride-search #q-back {
   font-weight: 600;
   color: var(--ink);
 }
-#labs .dbg-action[hidden] {
+#labs-debug .dbg-action[hidden] {
   display: none;
 }
-#labs .lab[aria-disabled='true'] {
+.app-page .lab[aria-disabled='true'] {
   opacity: 0.45;
 }
-#labs .lab:focus-visible,
+.app-page .lab:focus-visible,
+.app-page .page-link:focus-visible,
+.app-page .page-back:focus-visible,
 .app-dialog-button:focus-visible,
 #themes .theme-opt:has(input:focus-visible) {
   outline: 3px solid var(--ink);
@@ -1453,12 +1596,8 @@ body.riding.ride-search #q-back {
 .app-dialog-button:disabled {
   opacity: 0.55;
 }
-:is(#labs, #themes) .app-dialog-button {
-  margin-top: 12px;
-}
 #themesnote {
   margin: 0 0 10px;
-  color: var(--sub);
 }
 #themes .theme-set {
   margin: 0 0 12px;
@@ -2867,12 +3006,6 @@ button.bus.soon:focus-visible {
   cursor: pointer;
   flex: none;
 }
-#about form {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  justify-content: flex-end;
-}
 /* Inline SVG icons (ui/icons.ts) sit on the text's centre line, as the glyphs they replace did. */
 svg.icon {
   vertical-align: -0.125em;
@@ -3028,7 +3161,15 @@ svg.icon {
   padding: 8px 14px;
   border-radius: 10px;
   color: var(--ink);
-  white-space: nowrap;
+  max-width: min(18em, calc(100vw - 28px));
+}
+:root[data-platform='android'] #menu button {
+  min-height: 48px;
+}
+#menu .menu-sep {
+  height: 1px;
+  margin: 4px 8px;
+  background: #0000001a;
 }
 #menu button:active,
 #menu button:hover {

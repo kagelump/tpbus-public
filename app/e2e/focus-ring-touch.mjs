@@ -43,9 +43,14 @@ try {
   assert.equal(f.id, 'planbtn', 'opening the menu focuses its first item');
   assert.equal(f.ring, false, `a tap opened the menu with a ring on ${f.id}`);
 
-  // ---- Tap English: the menu closes, focus goes back to ⋯ (not the hidden item), still with no ring.
-  await page.locator('#menulang').tap();
-  await page.locator('#menu[hidden]').waitFor({ state: 'attached' });
+  // ---- Tap Settings, then its Back: the menu closed as the page opened, and focus goes back to ⋯, still with no ring.
+  await page.locator('#settingsbtn').tap();
+  await page.locator('#settings[open]').waitFor();
+  assert.equal(await page.locator('#menu').isHidden(), true);
+  f = await focus();
+  assert.equal(f.ring, false, `opening Settings by a tap put a ring on ${f.id}`);
+  await page.locator('#settingsclose').tap();
+  await page.waitForFunction(() => !document.getElementById('settings').open);
   await page.waitForFunction(() => document.activeElement?.id === 'menubtn');
   f = await focus();
   assert.equal(f.ring, false, 'a ring stayed on ⋯ after the menu closed');

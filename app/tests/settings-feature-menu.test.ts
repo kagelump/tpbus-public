@@ -8,9 +8,9 @@ function menu(hasReport = false) {
   document.body.innerHTML = `
     <button id="menubtn" aria-expanded="false"></button>
     <div id="menu" hidden>
-      <button id="a">A</button><button id="keysidebtn"></button><button class="report-entry" id="report"></button>
-      <button id="busesbtn"></button><button id="lowpowerbtn"></button><button id="bus3dbtn"></button>
+      <button id="a">A</button><div role="separator"></div><button id="settingsbtn"></button><button class="report-entry" id="report"></button>
     </div>
+    <dialog id="settings"><button id="busesbtn"></button><button id="lowpowerbtn"></button><button id="bus3dbtn"></button></dialog>
     <button id="outside"></button>`;
   let s: Settings = { ...DEFAULT_SETTINGS, keypadSide: 'right', showBuses: false, bus3d: false };
   const frames: (() => void)[] = [];
@@ -47,9 +47,9 @@ describe('SettingsMenu', () => {
     m.set(true);
     const key = (k: string) => $('menu').dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
     key('ArrowDown');
-    expect(document.activeElement).toBe($('keysidebtn'));
+    expect(document.activeElement).toBe($('settingsbtn')); // over the separator
     key('ArrowDown');
-    expect(document.activeElement).toBe($('busesbtn')); // not the report entry
+    expect(document.activeElement).toBe($('a')); // wraps: not the report entry
     key('Escape');
     expect(m.isOpen).toBe(false);
     expect(document.activeElement).toBe($('menubtn'));
@@ -58,7 +58,7 @@ describe('SettingsMenu', () => {
   it('with a report sheet the arrows reach its item', () => {
     const { m, $ } = menu(true);
     m.set(true);
-    $('keysidebtn').focus();
+    $('settingsbtn').focus();
     $('menu').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
     expect(document.activeElement).toBe($('report'));
   });
@@ -82,10 +82,8 @@ describe('SettingsMenu', () => {
     expect(m.isOpen).toBe(false);
   });
 
-  it('the switches flip their settings; 3D buses wait for live buses', () => {
+  it('the Settings page switches flip their settings; 3D buses wait for live buses', () => {
     const { $, settings } = menu();
-    $('keysidebtn').click();
-    expect(settings().keypadSide).toBe('left');
     $('bus3dbtn').click();
     expect(settings().bus3d).toBe(false); // greyed out
     $('busesbtn').click();

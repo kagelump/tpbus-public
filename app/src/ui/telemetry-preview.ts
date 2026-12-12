@@ -33,7 +33,7 @@ export function createTelemetryPreview(storage: PreviewStorage | null) {
 
 export function renderTelemetryPreview(lang: Lang, choices: TelemetryChoices): string {
   return `<section aria-labelledby="telemetry-preview-title">
-  <h3 id="telemetry-preview-title">${tr(lang, '隱私選項預覽', 'Privacy choices preview')}</h3>
+  <h3 class="page-sec" id="telemetry-preview-title">${tr(lang, '隱私選項預覽', 'Privacy choices preview')}</h3>
   <p>${tr(lang, '這是測試畫面。變更下列選項不會傳送資料，也不影響公車功能。', 'This is a test screen. These choices send no data and do not affect bus features.')}</p>
   <p><label><input type="checkbox" data-telemetry-preview="collection" data-focus-key="privacy:collection" aria-describedby="telemetry-preview-detail"${choices.collection === 'granted' ? ' checked' : ''}> ${tr(lang, '分享使用與診斷資料', 'Share usage and diagnostics')}</label><br><span id="telemetry-preview-detail">${tr(lang, '未來若啟用，搭巴啦會使用同一個安裝識別碼連結 PostHog 的使用資料、Sentry 的診斷資料，以及你主動送出的回報。關閉後仍可回報問題。', 'If enabled in a future release, Dabala will use one installation ID to link usage in PostHog, diagnostics in Sentry, and feedback you choose to send. You can still send feedback with sharing off.')}</span></p>
   </section>`;
@@ -58,7 +58,7 @@ export function renderTelemetryQa(
   };
   const diagnosticsOn = state.diagnostics.on ? '' : ' disabled';
   return `<section aria-labelledby="telemetry-qa-title">
-  <h3 id="telemetry-qa-title">${tr(lang, '遙測測試版', 'Telemetry QA build')}</h3>
+  <h3 class="page-sec" id="telemetry-qa-title">${tr(lang, '遙測測試版', 'Telemetry QA build')}</h3>
   <p>${tr(lang, '此為測試版本，僅將資料傳送至獨立的測試專案。以「分享使用情況與診斷資料」開關控制。', 'This is a test build. It sends data only to isolated QA projects. The Share usage and diagnostics switch controls it.')}</p>
   <ul>${line('analytics', tr(lang, 'PostHog 測試專案（搜尋結果）', 'PostHog QA project (search outcomes)'))}${line('diagnostics', tr(lang, 'Sentry 測試專案（診斷資料）', 'Sentry QA project (diagnostics)'))}${native ? line('native', tr(lang, 'Sentry 原生當機回報', 'Sentry native crash reporting')) : ''}</ul>
   <p><button type="button" class="app-dialog-button" data-telemetry-qa-action="error" data-focus-key="telemetry-qa:error"${diagnosticsOn}>${tr(lang, '傳送測試錯誤', 'Send test error')}</button>

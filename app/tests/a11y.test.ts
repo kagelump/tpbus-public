@@ -90,12 +90,14 @@ describe('accessibility contracts', () => {
     expect(html).toContain('id="maphint"');
     expect(html).toContain('id="fabs"');
     expect(/<div id="tabs" role="group"/.test(html)).toBe(true);
-    // The boarding sides are a pressed-button group. The tablists are the Experiments dialog's complete Features/Debug pair and the
-    // zero-state sheet's 附近 | 收藏 | 最近, whose tabs ui/home-sheet renders complete (home-sheet.test.ts).
-    expect(html.match(/role="tablist"/g) ?? []).toHaveLength(2);
-    expect(/<div id="labstabs" role="tablist"/.test(html)).toBe(true);
+    // The boarding sides are a pressed-button group. The one tablist is the zero-state sheet's 附近 | 收藏 | 最近, whose tabs
+    // ui/home-sheet renders complete (home-sheet.test.ts). Settings' two- and three-way choices are radio groups of native radios.
+    expect(html.match(/role="tablist"/g) ?? []).toHaveLength(1);
     expect(/<div id="home-tabbar" role="tablist"/.test(html)).toBe(true);
-    expect((html.match(/role="tab"/g) ?? []).length).toBe(2);
+    expect(html).not.toContain('role="tab"');
+    expect(/<div id="langchoice" class="seg" role="radiogroup" aria-labelledby="langlabel"/.test(html)).toBe(true);
+    expect(/<label lang="zh-Hant"><input type="radio" name="lang"/.test(html)).toBe(true);
+    expect(/<label lang="en"><input type="radio" name="lang"/.test(html)).toBe(true);
   });
 
   it('includes ETA or source status in each arrival card accessible name', () => {

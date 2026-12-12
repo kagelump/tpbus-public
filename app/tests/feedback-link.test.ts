@@ -95,9 +95,11 @@ describe('feedback link', () => {
   it('renders the bilingual switch, describing only what this build sends', () => {
     const all = ['analytics', 'diagnostics', 'feedback_link'] as const;
     expect(renderSharingChoice('zh-Hant', true, all)).toContain('分享使用情況與診斷資料');
-    expect(renderSharingChoice('zh-Hant', true, all)).toContain(' checked');
+    expect(renderSharingChoice('zh-Hant', true, all)).toContain('role="switch" aria-checked="true"');
     expect(renderSharingChoice('zh-Hant', true, all)).toContain('不包含 GPS 位置或搜尋內容');
-    expect(renderSharingChoice('en', false, all)).not.toContain(' checked');
+    expect(renderSharingChoice('en', false, all)).toContain('role="switch" aria-checked="false"');
+    expect(renderSharingChoice('en', false, all)).toContain('https://tpbus.hinoka.org/privacy/"');
+    expect(renderSharingChoice('zh-Hant', false, all)).toContain('/privacy/zh-Hant/"');
     const reportsOnly = renderSharingChoice('en', false, ['feedback_link']);
     expect(reportsOnly).toContain('LINE support');
     expect(reportsOnly).not.toContain('GPS');

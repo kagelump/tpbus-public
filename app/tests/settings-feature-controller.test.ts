@@ -5,7 +5,6 @@ import {
   menuStep,
   toggledSetting,
   otherChannel,
-  otherLabsTab,
   SettingsController,
   themeChoice,
   versionTap,
@@ -31,11 +30,9 @@ describe('settings model', () => {
     expect(r).toEqual({ taps: [200, 300, 400, 500, 4100], switchChannel: false });
   });
 
-  it('channels, tabs, theme choices and the native line', () => {
+  it('channels, theme choices and the native line', () => {
     expect(otherChannel('beta')).toBe('production');
     expect(otherChannel('production')).toBe('beta');
-    expect(otherLabsTab('features')).toBe('debug');
-    expect(otherLabsTab('debug')).toBe('features');
     expect(themeChoice('maptheme', 'radio', 'grey')).toEqual({ key: 'mapTheme', value: 'grey' });
     expect(themeChoice('stoptheme', 'radio', 'classic')).toEqual({ key: 'stopTheme', value: 'classic' });
     expect(themeChoice('maptheme', 'checkbox', 'grey')).toBeNull();
@@ -107,9 +104,7 @@ describe('menu rules', () => {
   });
 
   it('switches flip their setting; 3D buses wait for live buses', () => {
-    const s = { ...DEFAULT_SETTINGS, keypadSide: 'right' as const, showBuses: false, bus3d: false };
-    expect(toggledSetting('keypadSide', s)).toBe('left');
-    expect(toggledSetting('keypadSide', { ...s, keypadSide: 'left' })).toBe('right');
+    const s = { ...DEFAULT_SETTINGS, showBuses: false, bus3d: false };
     expect(toggledSetting('showBuses', s)).toBe(true);
     expect(toggledSetting('lowPowerRide', s)).toBe(!s.lowPowerRide);
     expect(toggledSetting('bus3d', s)).toBeUndefined();

@@ -1,6 +1,6 @@
 // The app root's telemetry wiring, moved out of bootstrap.ts unchanged (#137): the one "Share usage and diagnostics" switch
 // (measurement/sharing), the release build's or QA build's PostHog and Sentry (app/telemetry-qa), native crash reporting, the local
-// privacy preview, and the About sheet's parts for them. Build flags are read here as they were in bootstrap.ts, so a build folds them
+// privacy preview, and Settings → Privacy's parts for them. Build flags are read here as they were in bootstrap.ts, so a build folds them
 // to constants and drops what they guard (the preview outside dev builds, the QA controls outside `--mode telemetry-qa`).
 import { Capacitor } from '@capacitor/core';
 import { tr, type Lang } from '../core/i18n';
@@ -21,19 +21,19 @@ export interface TelemetryWiringDeps {
   query: URLSearchParams;
   /** Where the choices are kept (null: none). */
   storage: Pick<Storage, 'getItem' | 'setItem'> | null;
-  /** The About sheet's body, whose sharing switch and QA buttons this listens to. */
-  aboutBody: HTMLElement;
+  /** Settings → Privacy: where the sharing switch, the QA buttons and the local preview are painted and listened to. */
+  privacyHost: HTMLElement;
   /** The OTA runtime, whose updater reports the native version when the integrity plugin does not. */
   ota: OtaRuntime | null;
   uiLang(): Lang;
-  /** Repaint About. */
+  /** Repaint Settings → Privacy and About (whose privacy wording follows what this build offers). */
   refreshAbout(): void;
   /** Start or stop the responsiveness watches to match analytics. */
   syncResponsiveness(): void;
 }
 
 export function wireTelemetry(d: TelemetryWiringDeps) {
-  const { query: Q, storage: homeStorage, aboutBody, ota: OTA, uiLang } = d;
+  const { query: Q, storage: homeStorage, privacyHost, ota: OTA, uiLang } = d;
   const refreshAbout = () => d.refreshAbout();
   const telemetryPreview =
     import.meta.env.DEV &&
@@ -43,7 +43,7 @@ export function wireTelemetry(d: TelemetryWiringDeps) {
     Q.has('privacy-preview')
       ? createTelemetryPreview(homeStorage)
       : undefined;
-  if (telemetryPreview) aboutBody.addEventListener('change', telemetryPreview.change);
+  if (telemetryPreview) privacyHost.addEventListener('change', telemetryPreview.change);
   // Native telemetry QA: only a `vite build --mode telemetry-qa` bundle in the iOS/Android app; production builds drop this code.
   let telemetryRelease: { app_version?: string; app_build?: number } | undefined;
   let telemetryQaStatus = '';
@@ -105,12 +105,10 @@ export function wireTelemetry(d: TelemetryWiringDeps) {
     sharing.subscribe(sync);
     sync();
   });
-  aboutBody.addEventListener('change', event => {
-    const input = event.target;
-    if (input instanceof HTMLInputElement && input.dataset.sharingChoice === 'collection') {
-      sharing.set(input.checked);
-      refreshAbout();
-    }
+  privacyHost.addEventListener('click', event => {
+    if (!(event.target as HTMLElement | null)?.closest('[data-sharing-choice="collection"]')) return;
+    sharing.set(!sharing.on);
+    refreshAbout();
   });
   if (telemetry) {
     window.addEventListener('pagehide', telemetry.stop);
@@ -140,7 +138,7 @@ export function wireTelemetry(d: TelemetryWiringDeps) {
       telemetryQaStatus = tr(uiLang(), zh, en);
       refreshAbout();
     };
-    aboutBody.addEventListener('click', event => {
+    privacyHost.addEventListener('click', event => {
       const action = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-telemetry-qa-action]')?.dataset.telemetryQaAction;
       if (action === 'crash') {
         void nativeDiagnostics.testCrash().then(ok => ok || report('原生當機回報未開啟', 'Native crash reporting is off'));
@@ -153,23 +151,24 @@ export function wireTelemetry(d: TelemetryWiringDeps) {
       else report('已傳送測試計時', 'Test timing sent');
     });
   }
+  /** The switch is offered only with an installation ID, and the feedback link only with a report sheet. */
+  const offeredNow = (hasReportSheet: boolean) =>
+    installationIdentity.current() ? sharing.offered.filter(signal => signal !== 'feedback_link' || hasReportSheet) : [];
+  /** Whether About's privacy wording should name the switch: it is offered here for usage or diagnostic data. */
+  const telemetryOffered = (hasReportSheet: boolean) =>
+    offeredNow(hasReportSheet).some(signal => signal === 'analytics' || signal === 'diagnostics');
   /**
-   * About's sharing parts, after its links: the local preview, the sharing switch (offered only with an installation ID; the feedback
-   * link only with a report sheet) and the QA build's test controls.
+   * Settings → Privacy: the sharing switch, the QA build's test controls and the local preview. Empty (and the section with it) where the
+   * build offers none of them.
    */
-  const aboutExtras = (body: HTMLElement, hasReportSheet: boolean) => {
-    if (telemetryPreview)
-      body.querySelector('.about-links')?.insertAdjacentHTML('afterend', renderTelemetryPreview(uiLang(), telemetryPreview.choices));
-    const offered = sharing.offered.filter(signal => signal !== 'feedback_link' || hasReportSheet);
-    if (offered.length && installationIdentity.current())
-      body.querySelector('.about-links')?.insertAdjacentHTML('afterend', renderSharingChoice(uiLang(), sharing.on, offered));
-    if (telemetryQa)
-      body
-        .querySelector('.about-links')
-        ?.insertAdjacentHTML(
-          'afterend',
-          renderTelemetryQa(uiLang(), telemetryQa.state, telemetryQaStatus, nativeCrash.configured ? nativeCrash : undefined),
-        );
+  const paintPrivacy = (hasReportSheet: boolean) => {
+    const offered = offeredNow(hasReportSheet);
+    privacyHost.innerHTML =
+      (offered.length ? renderSharingChoice(uiLang(), sharing.on, offered) : '') +
+      (telemetryQa
+        ? renderTelemetryQa(uiLang(), telemetryQa.state, telemetryQaStatus, nativeCrash.configured ? nativeCrash : undefined)
+        : '') +
+      (telemetryPreview ? renderTelemetryPreview(uiLang(), telemetryPreview.choices) : '');
   };
-  return { telemetry, sharing, aboutExtras };
+  return { telemetry, sharing, paintPrivacy, telemetryOffered };
 }

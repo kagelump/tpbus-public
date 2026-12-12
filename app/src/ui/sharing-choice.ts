@@ -1,8 +1,9 @@
 import { tr, type Lang } from '../core/i18n';
+import { SITE_ORIGIN } from '../config';
 import type { CollectionSignal } from '../measurement/choices';
 
 /**
- * The real "Share usage and diagnostics" switch in About. Rendered only where turning it on has an effect, and it
+ * The real "Share usage and diagnostics" switch in Settings → Privacy. Rendered only where turning it on has an effect, and it
  * describes only the signals this build would send (`offered`).
  */
 export function renderSharingChoice(lang: Lang, on: boolean, offered: readonly CollectionSignal[]): string {
@@ -29,8 +30,9 @@ export function renderSharingChoice(lang: Lang, on: boolean, offered: readonly C
   ]
     .filter(Boolean)
     .join(' ');
+  const privacy = `${SITE_ORIGIN}${lang === 'en' ? '/privacy/' : '/privacy/zh-Hant/'}`;
   return `<section aria-labelledby="sharing-choice-title">
-  <h3 id="sharing-choice-title">${tr(lang, '隱私權', 'Privacy')}</h3>
-  <p><label><input type="checkbox" data-sharing-choice="collection" data-focus-key="privacy:sharing" aria-describedby="sharing-choice-detail"${on ? ' checked' : ''}> ${tr(lang, '分享使用情況與診斷資料', 'Share usage and diagnostics')}</label><br><span id="sharing-choice-detail">${detail}</span></p>
+  <h3 class="page-sec" id="sharing-choice-title">${tr(lang, '隱私權', 'Privacy')}</h3>
+  <div class="page-card"><button type="button" class="lab" role="switch" aria-checked="${on}" data-sharing-choice="collection" data-focus-key="privacy:sharing" aria-describedby="sharing-choice-detail"><span class="lab-name">${tr(lang, '分享使用情況與診斷資料', 'Share usage and diagnostics')}</span><small id="sharing-choice-detail" class="lab-desc">${detail}</small></button><a class="page-link" href="${privacy}" target="_blank" rel="noopener">${tr(lang, '隱私權政策', 'Privacy policy')}</a></div>
   </section>`;
 }

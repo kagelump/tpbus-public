@@ -184,13 +184,16 @@ try {
   assert.deepEqual(errors, []);
   await ctx.close();
 
-  // ---- Side setting (⋯), persisted; no location: empty-query keys are never called nearby.
+  // ---- Side setting (⋯ → Settings), persisted; no location: empty-query keys are never called nearby.
   const ctx2 = await browser.newContext(touch);
   let o = await open(ctx2);
   await o.page.tap('#menubtn');
-  await o.page.tap('#keysidebtn');
-  assert.match(await o.page.textContent('#keysidebtn'), /左/);
-  await o.page.keyboard.press('Escape');
+  await o.page.tap('#settingsbtn');
+  await o.page.locator('#settings[open]').waitFor();
+  await o.page.tap('#keysidechoice label:has(input[value="left"])');
+  assert.equal(await o.page.locator('#keysidechoice input[value="left"]').isChecked(), true);
+  await o.page.tap('#settingsclose');
+  await o.page.waitForFunction(() => !document.getElementById('settings').open);
   await o.page.tap('#q');
   s = await state(o.page);
   assert.equal(s.up, true);
