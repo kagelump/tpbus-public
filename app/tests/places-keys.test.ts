@@ -36,7 +36,24 @@ describe('KeyColumn', () => {
     expect(exactRows(plain, '中山路', 10)).toEqual([4]);
   });
 
-  it('stops at the row budget', () => {
-    expect(scanKeys(plain, '台北車站', 1).size).toBe(1);
+  it('keeps every whole-key match past the row budget, then prefixes before substrings', () => {
+    // rows 0 and 1 are whole matches, row 3 only holds the query: a budget of 1 keeps the whole matches and drops the substring
+    expect([...scanKeys(plain, '台北車站', 1).keys()].sort()).toEqual([0, 1]);
+    // the substrings come first in the column, the prefix and the whole key last: a budget of 2 still keeps the last two
+    const col = buildKeyColumn(joinColumn(['xa', 'ya', 'za', 'ab', 'a']), fold);
+    expect(scanKeys(col, 'a', 2)).toEqual(
+      new Map([
+        [3, { match: Match.Prefix, key: 0 }],
+        [4, { match: Match.Exact, key: 0 }],
+      ]),
+    );
+    // room left after the prefixes goes to substrings
+    expect([...scanKeys(col, 'a', 3).keys()].sort()).toEqual([0, 3, 4]);
+    // with the prefixes full (twice the budget) only whole keys are looked for, and still found; lists too
+    expect([...scanKeys(buildKeyColumn(joinColumn(['ab', 'ac', 'xa', 'ad', 'a']), fold), 'a', 1).keys()].sort()).toEqual([0, 1, 4]);
+    expect(scanKeys(buildKeyColumn(joinColumn(['ab', 'ac', 'ad;a', 'x']), fold, ';'), 'a', 1, ';').get(2)).toEqual({
+      match: Match.Exact,
+      key: 1,
+    });
   });
 });
