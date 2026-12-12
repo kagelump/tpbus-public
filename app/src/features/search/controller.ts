@@ -306,7 +306,7 @@ export class SearchController {
     if (!this.d.dataLoaded() && input.value.trim()) {
       // Typed before the stop data arrived: say so, and search as soon as it is in.
       this.setOpen(true);
-      results.innerHTML = `<li class="search-loading" role="status">${tr(lang, '載入站牌資料中…', 'Loading stops…')}</li>`;
+      results.innerHTML = `<li class="search-loading"><span role="status">${tr(lang, '載入站牌資料中…', 'Loading stops…')}</span></li>`;
       setText(status, tr(lang, '載入站牌資料中', 'Loading stops'));
       void this.d.dataReady.then(() => {
         if (input.value.trim()) this.show();

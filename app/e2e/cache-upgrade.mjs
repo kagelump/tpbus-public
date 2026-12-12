@@ -152,24 +152,45 @@ async function waitLog(from, text, ms = 30000) {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 100))) if (logged(from, text)) return;
   throw new Error(`no "${text}" in the console within ${ms} ms`);
 }
-/** English names present in the app's current index, and the ids the bilingual search and the Chinese search find. */
+/**
+ * The app's state after a launch: the stored index (IndexedDB `static-v1`) for its sources and English names, and the posted index
+ * (`__tpbus.index`) for search and names on screen. The two differ in a build with the scheduled layer (geo/intercity.json.gz, the
+ * Keelung coaches `kl`): the data core lays it over every index it posts, with its own English and copies of shared kerbs from cities
+ * the index lacks, but never over the one it stores (core/intercity.ts). `stored` is null until the store holds an index that passes
+ * `ready` (the migration and the refresh write it back after posting).
+ */
 const snapshot = () =>
-  page.evaluate(() => {
+  page.evaluate(async () => {
     const t = window.__tpbus,
       idx = t.index;
+    const stored = await new Promise((resolve, reject) => {
+      const req = indexedDB.open('tpbus', 1);
+      req.onsuccess = () => {
+        const get = req.result.transaction('kv').objectStore('kv').get('static-v1');
+        get.onsuccess = () => resolve(get.result ?? null);
+        get.onerror = () => reject(get.error);
+      };
+      req.onerror = () => reject(req.error);
+    });
     const place = q => t.search(q).find(h => h.kind === 'place')?.placeId ?? null;
     const route = q => t.search(q).find(h => h.kind === 'route')?.routeId ?? null;
     return {
       lang: t.lang,
       i18nVersion: idx.i18nVersion,
-      sources: idx.sources ?? ['tpe'],
-      english: {
-        locations: Object.values(idx.locations).filter(l => !!l.nameEn?.trim()).length,
-        routes: Object.values(idx.routes).filter(r => !!r.nameEn?.trim()).length,
-        visits: Object.values(idx.sequences)
-          .flat()
-          .filter(v => !!v.nameEn?.trim()).length,
+      stored: stored && {
+        i18nVersion: stored.i18nVersion,
+        sources: stored.sources ?? ['tpe'],
+        layered: 'intercity' in stored,
+        english: {
+          locations: Object.values(stored.locations).filter(l => !!l.nameEn?.trim()).length,
+          routes: Object.values(stored.routes).filter(r => !!r.nameEn?.trim()).length,
+          visits: Object.values(stored.sequences)
+            .flat()
+            .filter(v => !!v.nameEn?.trim()).length,
+        },
       },
+      /** The posted index's city sources (a build with the scheduled layer adds its own, e.g. `kl`). */
+      citySources: (idx.sources ?? ['tpe']).filter(s => s === 'tpe' || s === 'ntpc'),
       place: { zh: place('信義敦化'), en: place('Xinyi & Dunhua') },
       route: { zh: route('信義幹線'), en: route('Xinyi Metro Bus') },
       l2286: idx.locations['tpe:L2286'] ?? null,
@@ -177,6 +198,15 @@ const snapshot = () =>
       ntpcBlue50: idx.routes['ntpc:R99001'] ? { name: idx.routes['ntpc:R99001'].name, nameEn: idx.routes['ntpc:R99001'].nameEn } : null,
     };
   });
+/** A snapshot once the stored index passes `ready` (polled: the write-back follows the post). */
+async function settled(ready, what, ms = 30000) {
+  for (const end = Date.now() + ms; ; await new Promise(r => setTimeout(r, 200))) {
+    const s = await snapshot();
+    if (s.stored && ready(s.stored)) return s;
+    if (Date.now() > end)
+      throw new Error(`the stored index never ${what}: ${JSON.stringify(s.stored && { ...s.stored, english: undefined })}`);
+  }
+}
 const openPlace = async placeId => {
   await page.evaluate(id => window.__tpbus.selectPlace(id), placeId);
   await page.waitForFunction(id => window.__tpbus.place?.id === id && window.__tpbus.selLoc, placeId, { timeout: 30000 });
@@ -212,11 +242,13 @@ try {
   await waitLog(from, 'stop data refresh-failed'); // the upgrade refresh starts with init, fails, and will be retried
   assert.deepEqual(sourcesLogged(from), ['cache-migrated'], 'the old cache is migrated in place');
   assert.ok(blockedStatic >= 3, `expected the upgrade refresh to ask for the static feeds, saw ${blockedStatic}`);
-  const before = await snapshot();
+  const before = await settled(i => i.i18nVersion === 1, 'took the bilingual marker');
   assert.equal(before.lang, 'en');
   assert.equal(before.i18nVersion, 1);
-  assert.deepEqual(before.sources, ['tpe']);
-  assert.deepEqual(before.english, { locations: 0, routes: 0, visits: 0 }, 'no English invented locally');
+  assert.deepEqual(before.stored.sources, ['tpe'], 'the migrated cache stays Taipei-only');
+  assert.equal(before.stored.layered, false, 'the scheduled layer is never stored');
+  assert.deepEqual(before.citySources, ['tpe']);
+  assert.deepEqual(before.stored.english, { locations: 0, routes: 0, visits: 0 }, 'no English invented locally');
   assert.equal(before.place.en, null, 'a Chinese-only cache must not invent an English place hit');
   assert.equal(before.route.en, null, 'a Chinese-only cache must not invent an English route hit');
   assert.ok(before.place.zh, 'Chinese search still finds the physical place');
@@ -234,13 +266,15 @@ try {
   await waitReady();
   assert.equal(sourcesLogged(from)[0], 'cache', 'the persisted (marked) cache is the starting point, not migrated again');
   await page.waitForFunction(() => window.__tpbus.index.locations['tpe:L2286']?.nameEn, null, { timeout: 60000 });
-  const after = await snapshot();
+  const after = await settled(i => i.sources.includes('ntpc'), 'took the refresh');
   assert.equal(servedStatic, 5, 'one download of each static feed (3 Taipei, 2 New Taipei)');
   assert.ok(!logged(from, 'refresh-rejected') && !logged(from, 'refresh-failed'), 'the refresh was accepted');
-  assert.deepEqual(after.sources, ['tpe', 'ntpc'], 'the refresh added New Taipei');
+  assert.deepEqual(after.stored.sources, ['tpe', 'ntpc'], 'the refresh added New Taipei');
+  assert.equal(after.stored.layered, false, 'the scheduled layer is never stored');
+  assert.deepEqual(after.citySources, ['tpe', 'ntpc']);
   assert.ok(
-    after.english.locations > 5000 && after.english.routes > 400 && after.english.visits > 25000,
-    `bilingual refresh looks incomplete: ${JSON.stringify(after.english)}`,
+    after.stored.english.locations > 5000 && after.stored.english.routes > 400 && after.stored.english.visits > 25000,
+    `bilingual refresh looks incomplete: ${JSON.stringify(after.stored.english)}`,
   );
   assert.equal(after.place.en, before.place.zh, 'English search finds the same physical place');
   assert.equal(after.place.zh, before.place.zh);
@@ -253,7 +287,9 @@ try {
   const onlinePlace = await openPlace(after.place.en);
   assert.equal(onlinePlace.name, 'Xinyi & Dunhua Intersection');
   assert.deepEqual(onlinePlace.locationIds, offlinePlace.locationIds, 'the boarding sides survive the upgrade');
-  console.log(`2. refreshed from ${servedStatic} static downloads: ${JSON.stringify(after.english)} English names, sources tpe+ntpc`);
+  console.log(
+    `2. refreshed from ${servedStatic} static downloads: ${JSON.stringify(after.stored.english)} English names, sources tpe+ntpc`,
+  );
 
   // 3. Feeds down again: the refreshed bilingual index was persisted and serves the next launch; it is fresh, so no refresh.
   feedsDown = true;
@@ -264,7 +300,9 @@ try {
   await page.waitForFunction(() => window.__tpbus.index.locations['tpe:L2286']?.nameEn, null, { timeout: 30000 });
   assert.deepEqual(sourcesLogged(from), ['cache'], 'an offline relaunch starts from the cache, unmigrated');
   const offlineAgain = await snapshot();
-  assert.deepEqual(offlineAgain.sources, ['tpe', 'ntpc']);
+  assert.deepEqual(offlineAgain.stored.sources, ['tpe', 'ntpc']);
+  assert.equal(offlineAgain.stored.layered, false, 'the scheduled layer is never stored');
+  assert.deepEqual(offlineAgain.citySources, ['tpe', 'ntpc']);
   assert.equal(offlineAgain.l2286?.nameEn, 'Xinyi & Dunhua Intersection');
   assert.equal(offlineAgain.place.en, before.place.zh);
   assert.equal(offlineAgain.route.en, 'tpe:R15708');

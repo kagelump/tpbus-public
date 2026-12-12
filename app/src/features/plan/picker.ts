@@ -88,9 +88,9 @@ export function pickerRowsHtml(rows: readonly PickRow[], i: PickerInput, lang: L
   });
   const q = i.query.trim();
   if (q && i.placeState === 'loading')
-    items.push(`<li class="pk-note" role="status">${tr(lang, '地點資料載入中…', 'Loading places…')}</li>`);
+    items.push(`<li class="pk-note"><span role="status">${tr(lang, '地點資料載入中…', 'Loading places…')}</span></li>`);
   else if (q && !rows.length)
-    items.push(`<li class="pk-note" role="status">${esc(tr(lang, `找不到「${q}」`, `Nothing found for “${q}”`))}</li>`);
+    items.push(`<li class="pk-note"><span role="status">${esc(tr(lang, `找不到「${q}」`, `Nothing found for “${q}”`))}</span></li>`);
   return items.join('');
 }
 
