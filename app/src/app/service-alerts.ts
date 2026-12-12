@@ -48,7 +48,7 @@ export function createAlertScreens(o: { onChange(): void; clock: Clock; log?: Lo
     onRoute(routeId, direction, stopIds, now, lang) {
       const on = alertsOnRoute(service.book(), routeId, direction, stopIds, now);
       if (!on.alerts.length) return NO_ROUTE_ALERTS_VIEW;
-      return { html: renderRouteAlertsHtml(on, stopIds, now, lang), stops: on.stops };
+      return { html: renderRouteAlertsHtml(on, now, lang), stops: on.stops };
     },
   };
 }

@@ -81,6 +81,7 @@ export class StopSheetView {
 
   /** The notice strip's markup as last written (renderAlerts). */
   private alertsHtml = '';
+  private alertsLocation: string | null = null;
 
   constructor(private readonly d: StopSheetViewDeps) {}
 
@@ -325,7 +326,7 @@ export class StopSheetView {
     banner.className = notices[0]?.kind ?? '';
     d.setText(banner, notices.map(n => n.text).join(' · '));
     const alerts = d.serviceAlertsAt(selLoc, now);
-    this.renderAlerts(alerts.html);
+    this.renderAlerts(alerts.html, selLoc);
     if (result && result.sourceUpdatedAt !== null && Number.isFinite(result.sourceUpdatedAt))
       d.observeSourceClock(result.sourceUpdatedAt, now); // a feed stamp AHEAD of this device proves the device clock is behind
     // This side's own clock: on a stop served by both cities, a fresh Taipei feed must not label New Taipei arrivals as fresh.
@@ -397,14 +398,19 @@ export class StopSheetView {
     this.focusPendingStop();
   }
   /** The side's service notices (app/service-alerts). Rewritten only when they change, so an open disclosure stays open and focused. */
-  private renderAlerts(html: string): void {
+  private renderAlerts(html: string, locationId: string): void {
     const el = $('stopalerts');
-    if (this.alertsHtml !== html) {
-      const wasOpen = !!el.querySelector<HTMLDetailsElement>('details')?.open;
+    if (this.alertsHtml !== html || this.alertsLocation !== locationId) {
+      // Kept open only on the same side (another stop's strip starts closed), and focus kept on it when it had it.
+      const sameSide = this.alertsLocation === locationId,
+        wasOpen = sameSide && !!el.querySelector<HTMLDetailsElement>('details')?.open,
+        hadFocus = sameSide && el.contains(document.activeElement);
       el.innerHTML = html;
       this.alertsHtml = html;
+      this.alertsLocation = locationId;
       const details = el.querySelector<HTMLDetailsElement>('details');
       if (details && wasOpen) details.open = true;
+      if (hadFocus) details?.querySelector<HTMLElement>('summary')?.focus({ preventScroll: true });
     }
     el.hidden = !html;
   }

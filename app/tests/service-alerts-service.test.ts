@@ -51,6 +51,8 @@ describe('ServiceAlerts', () => {
     r.advance(ALERTS_FRESH_MS);
     r.s.want();
     expect(r.calls).toHaveLength(4);
+    await flush();
+    expect(r.changes()).toBe(2); // the same notices again: no repaint
   });
   it('keeps a city’s last good alerts through a failure and retries after the backoff', async () => {
     const r = rig();

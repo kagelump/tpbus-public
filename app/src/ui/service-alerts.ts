@@ -64,11 +64,10 @@ export function renderStopAlertsHtml(at: LocationAlerts, routeName: (id: Id) => 
 }
 
 /** The route sheet's block for the shown direction; '' when no notice applies to it now. */
-export function renderRouteAlertsHtml(on: RouteAlerts, stopIds: readonly Id[], now: number, lang: Lang): string {
+export function renderRouteAlertsHtml(on: RouteAlerts, now: number, lang: Lang): string {
   if (!on.alerts.length) return '';
   const items = on.alerts
-    .map(({ alert, wholeRoute }) => {
-      const here = wholeRoute ? 0 : stopIds.filter(s => alert.stopIds.includes(s)).length;
+    .map(({ alert, wholeRoute, stopCount: here }) => {
       const reach = wholeRoute
         ? tr(lang, '全線', 'Whole route')
         : tr(lang, `影響 ${here} 站`, `${here} stop${here === 1 ? '' : 's'} affected`);

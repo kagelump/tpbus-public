@@ -1737,10 +1737,8 @@ export function bootstrap(env: AppEnv): void {
           alertScreens = m.createAlertScreens({
             onChange: () => {
               if (router.mounted === 'stop' && stopSession.place) stopView.renderCards();
-              if (router.mounted === 'route' && route) {
-                const detail = buildRouteDetail(catIndex(), route.routeId, uiLang());
-                if (detail) renderRouteSheet(route, detail, true);
-              }
+              // Through the arrivals' repaint, so it waits for a scroll or drag to end and skips the open-card motion.
+              if (router.mounted === 'route' && route) routeArrivals.repaint();
             },
             clock: liveClock,
             log: { mark: nowMs, line: (label, since, extra) => tlog(label, since, extra) },

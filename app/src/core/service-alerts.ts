@@ -85,10 +85,15 @@ export const coversVisit = (a: ServiceAlert, v: Pick<RouteVisit, 'routeId' | 'st
 
 /** Newest first (by start), then by source id, so the order is stable between refreshes. */
 const order = (a: ServiceAlert, b: ServiceAlert) => (b.start ?? 0) - (a.start ?? 0) || a.sourceId.localeCompare(b.sourceId);
-/** Two alerts with the same text read as one notice: keep the first (newest). */
-const distinctText = (list: ServiceAlert[]): ServiceAlert[] => {
-  const seen = new Set<string>();
-  return list.filter(a => (seen.has(a.title) ? false : (seen.add(a.title), true)));
+/** Two alerts with the same text read as one notice: grouped under the first (newest), the rest's reach added to it by the caller. */
+const byText = (list: ServiceAlert[]): ServiceAlert[][] => {
+  const groups = new Map<string, ServiceAlert[]>();
+  for (const a of list) {
+    const g = groups.get(a.title);
+    if (g) g.push(a);
+    else groups.set(a.title, [a]);
+  }
+  return [...groups.values()];
 };
 
 /** One alert at a boarding place, with the routes there it touches. */
@@ -119,7 +124,10 @@ export function alertsAtLocation(book: AlertBook, visits: readonly RouteVisit[] 
     }
   }
   if (!routesOf.size) return NO_LOCATION_ALERTS;
-  const alerts = distinctText([...routesOf.keys()].sort(order)).map(alert => ({ alert, routeIds: routesOf.get(alert)! }));
+  const alerts = byText([...routesOf.keys()].sort(order)).map(group => ({
+    alert: group[0]!,
+    routeIds: [...new Set(group.flatMap(a => routesOf.get(a)!))],
+  }));
   return { alerts, visits: covered };
 }
 
@@ -127,6 +135,8 @@ export function alertsAtLocation(book: AlertBook, visits: readonly RouteVisit[] 
 export interface RouteAlert {
   alert: ServiceAlert;
   wholeRoute: boolean;
+  /** How many of this direction's stops it names (0 for a whole-route notice). */
+  stopCount: number;
 }
 export interface RouteAlerts {
   alerts: RouteAlert[];
@@ -139,7 +149,8 @@ export const NO_ROUTE_ALERTS: RouteAlerts = { alerts: [], stops: new Set() };
 export function alertsOnRoute(book: AlertBook, routeId: Id, direction: Direction, stopIds: readonly Id[], now: number): RouteAlerts {
   if (!book.alerts.length) return NO_ROUTE_ALERTS;
   const found = new Map<ServiceAlert, boolean>(),
-    stops = new Set<Id>();
+    stops = new Set<Id>(),
+    named = new Map<ServiceAlert, Set<Id>>();
   for (const a of book.byRoute.get(routeId) ?? [])
     if (isActive(a, now) && a.routes.some(r => r.routeId === routeId && (r.direction === null || r.direction === direction)))
       found.set(a, true);
@@ -148,9 +159,16 @@ export function alertsOnRoute(book: AlertBook, routeId: Id, direction: Direction
       if (!isActive(a, now)) continue;
       stops.add(s);
       if (!found.has(a)) found.set(a, false);
+      const n = named.get(a) ?? new Set<Id>();
+      named.set(a, n.add(s));
     }
   if (!found.size) return NO_ROUTE_ALERTS;
   // A whole-route notice first: it says more about this ride than a closed stop somewhere along it.
-  const list = distinctText([...found.keys()].sort((a, b) => Number(found.get(b)) - Number(found.get(a)) || order(a, b)));
-  return { alerts: list.map(alert => ({ alert, wholeRoute: found.get(alert)! })), stops };
+  const groups = byText([...found.keys()].sort((a, b) => Number(found.get(b)) - Number(found.get(a)) || order(a, b)));
+  const alerts = groups.map(group => {
+    const wholeRoute = group.some(a => found.get(a));
+    const stopCount = wholeRoute ? 0 : new Set(group.flatMap(a => [...(named.get(a) ?? [])])).size;
+    return { alert: group[0]!, wholeRoute, stopCount };
+  });
+  return { alerts, stops };
 }

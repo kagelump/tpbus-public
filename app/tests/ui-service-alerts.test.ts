@@ -58,12 +58,11 @@ describe('renderRouteAlertsHtml', () => {
     const html = renderRouteAlertsHtml(
       {
         alerts: [
-          { alert: a({ sourceId: '9', title: '停駛' }), wholeRoute: true },
-          { alert: a({}), wholeRoute: false },
+          { alert: a({ sourceId: '9', title: '停駛' }), wholeRoute: true, stopCount: 0 },
+          { alert: a({}), wholeRoute: false, stopCount: 1 },
         ],
         stops: new Set(['tpe:S1']),
       },
-      ['tpe:S1', 'tpe:S3'],
       NOW,
       'en',
     );
@@ -132,8 +131,7 @@ describe('alert marks on arrival cards and route stops', () => {
         direction: 0,
         alerts: {
           html: renderRouteAlertsHtml(
-            { alerts: [{ alert: a({}), wholeRoute: false }], stops: new Set(['tpe:S1']) },
-            ['tpe:S0', 'tpe:S1'],
+            { alerts: [{ alert: a({}), wholeRoute: false, stopCount: 1 }], stops: new Set(['tpe:S1']) },
             NOW,
             'en',
           ),

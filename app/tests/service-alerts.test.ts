@@ -80,12 +80,15 @@ describe('alertsAtLocation', () => {
     expect(alertsAtLocation(book, [visit('tpe:R1', 'tpe:S11')], T0)).toBe(NO_LOCATION_ALERTS);
     expect(alertsAtLocation(book, [visit('ntpc:R1', 'ntpc:S11')], T0).alerts).toHaveLength(1);
   });
-  it('shows one notice when two alerts carry the same text', () => {
+  it('shows one notice when two alerts carry the same text, with the routes of both', () => {
     const twin = alertBook([
       alert({ sourceId: '1', title: '同文', stopIds: ['tpe:S1'] }),
-      alert({ sourceId: '2', title: '同文', stopIds: ['tpe:S1'] }),
+      alert({ sourceId: '2', title: '同文', stopIds: ['tpe:S2'] }),
     ]);
-    expect(alertsAtLocation(twin, [visit('tpe:R1', 'tpe:S1')], T0).alerts).toHaveLength(1);
+    const at = alertsAtLocation(twin, [visit('tpe:R1', 'tpe:S1'), visit('tpe:R2', 'tpe:S2')], T0);
+    expect(at.alerts.map(x => x.routeIds)).toEqual([['tpe:R1', 'tpe:R2']]);
+    const on = alertsOnRoute(twin, 'tpe:R1', 0, ['tpe:S1', 'tpe:S2', 'tpe:S3'], T0);
+    expect(on.alerts.map(x => x.stopCount)).toEqual([2]);
   });
   it('is empty without visits or alerts', () => {
     expect(alertsAtLocation(book, undefined, T0)).toBe(NO_LOCATION_ALERTS);
@@ -101,9 +104,9 @@ describe('alertsOnRoute', () => {
   ]);
   it('puts whole-route notices first and marks the stops a stop notice names', () => {
     const on = alertsOnRoute(book, 'tpe:R7', 0, ['tpe:S10', 'tpe:S11', 'tpe:S12'], T0);
-    expect(on.alerts.map(x => [x.alert.sourceId, x.wholeRoute])).toEqual([
-      ['2', true],
-      ['1', false],
+    expect(on.alerts.map(x => [x.alert.sourceId, x.wholeRoute, x.stopCount])).toEqual([
+      ['2', true, 0],
+      ['1', false, 1],
     ]);
     expect([...on.stops]).toEqual(['tpe:S10']);
   });

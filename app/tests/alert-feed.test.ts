@@ -57,6 +57,13 @@ describe('parseAlertFeed', () => {
     expect(alerts.map(a => a.sourceId)).toEqual(['4']);
     expect(alerts[0]).toMatchObject({ start: null, end: null });
   });
+  it('reads ids as numbers, like the rest of the app', () => {
+    const [a] = parseAlertFeed(
+      feed(alert(5, '改道', '<Stops><Stop><StopID>010014</StopID></Stop><Stop><StopID></StopID></Stop></Stops>')),
+      'tpe',
+    );
+    expect(a!.stopIds).toEqual(['tpe:S10014']);
+  });
   it('rejects a body that is not an alert list', () => {
     expect(() => parseAlertFeed('<html></html>', 'tpe')).toThrow(/BusAlertList/);
   });

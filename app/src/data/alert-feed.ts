@@ -75,13 +75,13 @@ export function parseAlertFeed(xml: string, ns: City): ServiceAlert[] {
     const scope = [...blocks(a, 'Scope')][0] ?? '';
     const stopIds: Id[] = [];
     for (const s of blocks(scope, 'Stop')) {
-      const sid = text(s, 'StopID');
-      if (sid) stopIds.push(`${ns}:S${sid}`);
+      const sid = Number(text(s, 'StopID') || NaN); // numbers, like every other id the app builds (`010014` is stop 10014)
+      if (Number.isFinite(sid)) stopIds.push(`${ns}:S${sid}`);
     }
     const routes: ServiceAlert['routes'] = [];
     for (const r of blocks(scope, 'Route')) {
-      const rid = text(r, 'RouteID');
-      if (!rid) continue;
+      const rid = Number(text(r, 'RouteID') || NaN);
+      if (!Number.isFinite(rid)) continue;
       // PTX Direction: 0 outbound, 1 inbound, 2 loop, 255 unknown. Only 0 and 1 narrow an alert to one direction.
       const d = text(r, 'Direction');
       routes.push({ routeId: `${ns}:R${rid}`, direction: d === '0' || d === '1' ? (Number(d) as Direction) : null });

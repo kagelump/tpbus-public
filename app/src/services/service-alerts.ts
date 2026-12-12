@@ -32,6 +32,8 @@ interface CityState {
 export class ServiceAlerts {
   private readonly cities = new Map<City, CityState>();
   private current: AlertBook = EMPTY_ALERT_BOOK;
+  /** The merged alerts as last published, to tell a real change from a refresh that brought the same notices. */
+  private signature = '[]';
 
   constructor(private readonly d: ServiceAlertsDeps) {
     for (const c of d.cities) this.cities.set(c, { alerts: null, at: -Infinity, failed: false, inFlight: false });
@@ -67,7 +69,11 @@ export class ServiceAlerts {
 
   private rebuild(): void {
     const lists = [...this.cities.values()].flatMap(s => (s.alerts ? [s.alerts] : []));
-    this.current = alertBook(mergeAlerts(lists));
+    const merged = mergeAlerts(lists),
+      signature = JSON.stringify(merged);
+    if (signature === this.signature) return; // same notices: no repaint, so an open strip keeps its state and focus
+    this.signature = signature;
+    this.current = alertBook(merged);
     this.d.onChange();
   }
 }
