@@ -1048,11 +1048,9 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
 
   /** A lane's road width in points by zoom: its feature's `w` metres (the lane width unless the road carries its own) times `factor`. */
   private static func metresWide(_ factor: Double) -> NSExpression {
-    var stops: [NSNumber: NSExpression] = [:]
-    for z in [14.0, 16, 17, 18, 19, 20, 22] {
-      stops[NSNumber(value: z)] = NSExpression(format: "w * %@", NSNumber(value: factor * LaneStyle.metresToPt(1, zoom: z)))
-    }
-    return NSExpression(format: "mgl_interpolate:withCurveType:parameters:stops:($zoomLevel, 'linear', nil, %@)", stops)
+    NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"]] + [14.0, 16, 17, 18, 19, 20, 22].flatMap { z -> [Any] in
+      [z, ["*", ["get", "w"], factor * LaneStyle.metresToPt(1, zoom: z)]]
+    })
   }
 
   /** A lane's colour faded along `line-progress` (its distance from the stop) by LaneStyle.fade, its alphas times `scale`. */
@@ -1060,9 +1058,10 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     let c = UIColor(hexString: hex)
     var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1
     c.getRed(&r, green: &g, blue: &b, alpha: &a)
-    var stops: [NSNumber: UIColor] = [:]
-    for k in LaneStyle.fade { stops[NSNumber(value: k.at)] = UIColor(red: r, green: g, blue: b, alpha: CGFloat(min(1, k.alpha * scale))) }
-    return NSExpression(format: "mgl_interpolate:withCurveType:parameters:stops:($lineProgress, 'linear', nil, %@)", stops)
+    return NSExpression(mglJSONObject: ["interpolate", ["linear"], ["line-progress"]] + LaneStyle.fade.sorted { $0.at < $1.at }.flatMap { k -> [Any] in
+      // A CSS colour string: the style's colour parser reads it, with no NSExpression colour function in between.
+      [k.at, String(format: "rgba(%.0f, %.0f, %.0f, %.3f)", Double(r) * 255, Double(g) * 255, Double(b) * 255, min(1, k.alpha * scale))]
+    })
   }
 
   /** `a` moved `t` of the way to `b` (the web map's `mix`). */
@@ -1180,17 +1179,14 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     // travel, fading along the lane, from zoom 15.5, under the selected side's wash. The selected side's march in LaneChevronView.
     registerChevronImages(in: style)
     let still = MLNSymbolStyleLayer(identifier: Layer.laneChevStill, source: emptySource(Src.laneChevrons))
-    still.iconImageName = NSExpression(format: "mgl_join({'tpbus-chev', CAST(ci, 'NSString')})")
+    still.iconImageName = NSExpression(mglJSONObject: ["concat", "tpbus-chev", ["to-string", ["get", "ci"]]])
     still.iconRotation = NSExpression(forKeyPath: "rot")
     still.iconRotationAlignment = NSExpression(forConstantValue: "map")
     still.iconPitchAlignment = NSExpression(forConstantValue: "map")
     still.iconAllowsOverlap = NSExpression(forConstantValue: true)
     still.iconIgnoresPlacement = NSExpression(forConstantValue: true)
     still.iconScale = Self.byZoom([15: LaneStyle.scale(zoom: 15), 17: LaneStyle.scale(zoom: 17), 19: LaneStyle.scale(zoom: 19)])
-    still.iconOpacity = NSExpression(
-      format: "mgl_interpolate:withCurveType:parameters:stops:($zoomLevel, 'linear', nil, %@)",
-      [15.5: NSExpression(forConstantValue: 0), 16.5: NSExpression(format: "f * %@", NSNumber(value: LaneStyle.stillOpacity))]
-    )
+    still.iconOpacity = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"], 15.5, 0, 16.5, ["*", ["get", "f"], LaneStyle.stillOpacity]])
     addLane(still)
     for k in 0 ..< 5 {
       let wash = MLNLineStyleLayer(identifier: Layer.laneWash(k), source: laneSrc)
