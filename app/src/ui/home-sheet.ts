@@ -182,6 +182,19 @@ export function homeNote(model: HomeModel, location: HomeLocation, lang: Lang): 
   return '';
 }
 
+/**
+ * Far from every indexed stop with nothing to show (no stars): the bus buddy and one short line; the search box above is the way on.
+ * It says the data has no stop near here, never that the place is outside a service area or jurisdiction (core/scope). ◎'s toast
+ * keeps the full source caveat.
+ */
+export function outsideNote(model: HomeModel, lang: Lang): string {
+  const text =
+    model.origin?.source === 'you'
+      ? tr(lang, '附近沒有收錄的站牌', 'No stops near you in our data')
+      : tr(lang, '這一帶沒有收錄的站牌', 'No stops here in our data');
+  return `<div class="mascot-note home-outside">${mascotSvg('puzzled')}<p class="home-empty">${esc(text)}</p></div>`;
+}
+
 /** Nothing to rank from and no location coming: one quiet line in place of the empty list (not a note, no button: ◎ is the way). */
 function noOriginHint(model: HomeModel, location: HomeLocation, lang: Lang): string {
   if (model.origin || location === 'ok' || location === 'locating') return '';
@@ -198,6 +211,7 @@ function noOriginHint(model: HomeModel, location: HomeLocation, lang: Lang): str
 /** Why the nearby list is empty, in the same words ◎ uses (a radius miss or a distant index is not proof that nothing is there). */
 function emptyNearby(model: HomeModel, lang: Lang): string {
   if (!model.origin) return '';
+  if (model.nearbyStatus === 'outside') return outsideNote(model, lang);
   const h = nearbyHint(
     {
       kind: 'results',
