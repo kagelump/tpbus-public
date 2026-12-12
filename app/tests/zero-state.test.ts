@@ -193,6 +193,15 @@ describe('zero-state sheet model', () => {
     expect(m.nearestIndexedM).toBeGreaterThan(100_000);
   });
 
+  it('far from every stop, offers the starred sides in saved order, and no nearby rows', () => {
+    const w = world([...near, far]);
+    const m = homeModel({ ...w, favorites: ['tpe:FAR', 'tpe:L3'], origin: you(22.99, 120.2), lang: 'zh-Hant' });
+    expect(m.nearbyStatus).toBe('outside');
+    expect(m.carousel.map(s => s.locationId)).toEqual(['tpe:FAR', 'tpe:L3']);
+    expect(m.more).toEqual([]);
+    expect(m.nearby).toEqual([]);
+  });
+
   it('names the boarding direction from the real index', () => {
     const f = <T>(n: string) => JSON.parse(readFileSync(new URL(`../fixtures/${n}.json`, import.meta.url), 'utf8')) as Feed<T>;
     const index = parseStatic(f<RawLoc>('GetStopLocation'), f<RawStop>('GetStop'), f<RawRoute>('GetRoute'), 0);

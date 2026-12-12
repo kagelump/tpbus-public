@@ -76,6 +76,8 @@ export interface HomePanelDeps {
   /** ◎'s job: a fresh fix, then forceOrigin. */
   locate(): void;
   openSettings(): void;
+  /** Put the person in the search field (the out-of-area note's button). */
+  openSearch?(): void;
   /** The sheet's visible height changed (every frame of a drag or settle). */
   onHeight(px: number, p: number, settled: boolean): void;
   /** The carousel came to rest on a card. */
@@ -645,6 +647,9 @@ export class HomePanel {
         break;
       case 'settings':
         this.deps.openSettings();
+        break;
+      case 'search':
+        this.deps.openSearch?.();
         break;
       case 'dismiss-update':
         this.deps.dismissNativeUpdate?.();
