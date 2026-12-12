@@ -43,7 +43,7 @@ describe('chevron march pause', () => {
   it('holds while a settle runs and resumes when it finishes', () => {
     const { ctl, last } = setup();
     ctl.p = 0;
-    ctl.settle(1, 300);
+    ctl.settle(1);
     expect(last()).toBe(true);
     runFrames(performance.now() + 5000);
     expect(ctl.p).toBe(1);
@@ -63,7 +63,7 @@ describe('chevron march pause', () => {
   it('closing the stop mid-settle releases the pause (the settle never completes)', () => {
     const { ctl, paused, last } = setup();
     ctl.p = -1;
-    ctl.settle(1, 300); // closePlace(): ~600 ms settle from full height
+    ctl.settle(1); // closePlace(): ~600 ms settle from full height
     expect(last()).toBe(true);
     ctl.exitStop(); // its 340 ms timer fires first and cancels the animation
     expect(last()).toBe(false);
@@ -136,7 +136,7 @@ describe('native camera over a settle', () => {
     const stop = { center: [121.517, 25.046] as [number, number], zoom: 16.7, pitch: 60, bearing: -21 };
     ctl.enterStop(stop, { center: [121.51, 25.04], zoom: 16, pitch: 0, bearing: 0 });
     expect(animations).toHaveLength(1);
-    expect(animations[0]).toMatchObject({ camera: stop, paddingBottom: 480, ms: 520 });
+    expect(animations[0]).toMatchObject({ camera: stop, paddingBottom: 480, ms: 380 }); // the sheet spring's own length (core/spring)
     runFrames(performance.now() + 5000);
     expect(ctl.p).toBe(0);
     expect(animations).toHaveLength(1); // nothing more at the end of the settle
@@ -158,8 +158,8 @@ describe('native camera over a settle', () => {
     ctl.enterStop({ center: [121.517, 25.046], zoom: 16.7, pitch: 60, bearing: -21 }, free);
     runFrames(performance.now() + 5000);
     const before = animations.length;
-    expect(ctl.closeTo(300)).toBe(300);
-    expect(animations.slice(before)).toEqual([{ camera: free, paddingBottom: 34, ms: 300 }]); // the plain map's band, not the stop peek's 150
+    expect(ctl.closeTo()).toBe(264); // EXIT_SPRING's length (core/spring)
+    expect(animations.slice(before)).toEqual([{ camera: free, paddingBottom: 34, ms: 264 }]); // the plain map's band, not the stop peek's 150
     runFrames(performance.now() + 5000);
     ctl.exitStop();
     ctl.showFreeMap(free);
@@ -169,24 +169,24 @@ describe('native camera over a settle', () => {
     expect(stops).toHaveLength(0);
   });
 
-  it('closes from the lowest detent with one animation of the band alone, and from full in the longer settle', () => {
+  it('closes from the lowest detent with one animation of the band alone, and from full in the same spring', () => {
     const free = { center: [121.51, 25.04] as [number, number], zoom: 16, pitch: 0, bearing: 0 };
     const lowest = native();
     lowest.ctl.enterStop({ center: [121.517, 25.046], zoom: 16.7, pitch: 60, bearing: -21 }, free);
     runFrames(performance.now() + 5000);
-    lowest.ctl.settle(1, 300);
+    lowest.ctl.settle(1);
     runFrames(performance.now() + 5000);
     const at = lowest.animations.length;
-    expect(lowest.ctl.closeTo(300)).toBe(105);
-    expect(lowest.animations.slice(at)).toEqual([{ camera: free, paddingBottom: 34, ms: 105 }]);
+    expect(lowest.ctl.closeTo()).toBe(264); // a spring takes as long over a short way as a long one
+    expect(lowest.animations.slice(at)).toEqual([{ camera: free, paddingBottom: 34, ms: 264 }]);
 
     const full = native();
     full.ctl.enterStop({ center: [121.517, 25.046], zoom: 16.7, pitch: 60, bearing: -21 }, free);
     runFrames(performance.now() + 5000);
-    full.ctl.settle(-1, 300);
+    full.ctl.settle(-1);
     runFrames(performance.now() + 5000);
-    expect(full.ctl.closeTo(300)).toBe(600);
-    expect(full.animations.at(-1)).toMatchObject({ paddingBottom: 34, ms: 600 });
+    expect(full.ctl.closeTo()).toBe(264);
+    expect(full.animations.at(-1)).toMatchObject({ paddingBottom: 34, ms: 264 });
   });
 
   it('keeps the framing through a settle within the same detent (main to full leaves the map fixed)', () => {
@@ -196,13 +196,13 @@ describe('native camera over a settle', () => {
       { center: [121.51, 25.04], zoom: 16, pitch: 0, bearing: 0 },
     );
     runFrames(performance.now() + 5000);
-    ctl.settle(-1, 300);
+    ctl.settle(-1);
     runFrames(performance.now() + 5000);
-    ctl.settle(0, 300);
+    ctl.settle(0);
     runFrames(performance.now() + 5000);
     expect(animations).toHaveLength(1); // only the open
     // Down to the map view is a new framing again: one animation back to the free camera.
-    ctl.settle(1, 300);
+    ctl.settle(1);
     expect(animations).toHaveLength(2);
     expect(animations[1]).toMatchObject({ paddingBottom: 150, camera: { zoom: 16, pitch: 0 } });
   });
@@ -225,7 +225,7 @@ describe('sheet motion reports', () => {
     ctl.peekPx = 150;
     ctl.fullPx = 800;
     ctl.p = 1;
-    ctl.settle(0, 300);
+    ctl.settle(0);
     runFrames(performance.now() + 5000);
     expect(motion).toEqual(['move 480', 'rest']);
     // A drag reports the full height (it can go anywhere), and its release settle rests at the end.
@@ -243,8 +243,8 @@ describe('settle frames', () => {
     const shown: number[] = [];
     ctl.onFrame = (_f, p) => shown.push(p);
     ctl.p = 1;
-    ctl.settle(0, 520);
-    expect(ctl.settleMotion()).toEqual({ to: 0, ms: 520 });
+    ctl.settle(0);
+    expect(ctl.settleMotion()).toEqual({ to: 0, ms: 380 });
     const t0 = performance.now();
     runFrames(t0 + 100);
     expect(ctl.p).toBeLessThan(1);

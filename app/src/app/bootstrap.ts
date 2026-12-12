@@ -1,3 +1,5 @@
+import { cancelLeave, playLeave } from '../ui/motion';
+import { CAMERA_MS } from '../core/spring';
 import { ICON_LOCATE, ICON_LOCATE_OFF } from '../ui/icons';
 import { setButtonName } from '../ui/button-name';
 import { createPredictor } from './predictor';
@@ -684,7 +686,7 @@ export function bootstrap(env: AppEnv): void {
     centre: origin => {
       if (settings.get().map3d) {
         setMapMode('3d');
-        applyUserCamera(700);
+        applyUserCamera(CAMERA_MS.standard);
       } // the user prefers 3D: the nearby view resumes it
       else {
         const zoom = Math.max(mapHost.liveCamera().zoom, 16);
@@ -693,7 +695,7 @@ export function bootstrap(env: AppEnv): void {
           owns: EVERY_AXIS,
           target: { center: [origin.lon, origin.lat], zoom, pitch: 0, bearing: 0 },
           animation: 'ease',
-          durationMs: 700,
+          durationMs: CAMERA_MS.standard,
         });
         setMapMode('centered');
       }
@@ -1035,11 +1037,14 @@ export function bootstrap(env: AppEnv): void {
     focusControl(currentScreenFocus(), false);
   }
 
+  let toastTm = 0;
   function toast(msg: string, ms = 2500) {
     const t = $('toast');
+    cancelLeave(t); // a new message replaces the one showing (or leaving) in place
     t.textContent = msg;
     t.hidden = false;
-    setTimeout(() => (t.hidden = true), ms);
+    clearTimeout(toastTm);
+    toastTm = window.setTimeout(() => playLeave(t, () => (t.hidden = true)), ms);
   }
 
   // ---- language (issue #9): visible selector, saved choice, browser-language default. Switching rerenders
@@ -2164,7 +2169,7 @@ export function bootstrap(env: AppEnv): void {
         },
         mapMode: on => {
           $('plan-sheet').hidden = true;
-          ctl.settle(progressOf(on ? 'peek' : 'full'), 240);
+          ctl.settle(progressOf(on ? 'peek' : 'full'));
         },
         cancel: () => void closePlanPicker(),
         center: () => {
@@ -2196,7 +2201,7 @@ export function bootstrap(env: AppEnv): void {
       const here = snapshotCamera();
       const flat = { ...here, pitch: 0, bearing: 0 };
       planOpening = cameraDirector.request(sceneOpen('route', flat, flat)).catch(() => undefined);
-      if (detent !== 'half') ctl.settle(progressOf(detent), 240);
+      if (detent !== 'half') ctl.settle(progressOf(detent));
     } else {
       ctl.setP(progressOf(detent));
       ctl.render();
@@ -2226,7 +2231,7 @@ export function bootstrap(env: AppEnv): void {
     const other = end === 'from' ? trip.to : trip.from;
     $('plan-sheet').hidden = true;
     plan.picker.show(end, other?.kind !== 'you');
-    ctl.settle(progressOf('full'), 240);
+    ctl.settle(progressOf('full'));
   }
   /** Back to the plan sheet from the picker (or its map pick), at half height. */
   function closePlanPicker() {
@@ -2234,7 +2239,7 @@ export function bootstrap(env: AppEnv): void {
     const end = plan.picker.which;
     plan.picker.hide();
     $('plan-sheet').hidden = router.mounted !== 'plan';
-    ctl.settle(progressOf('half'), 240);
+    ctl.settle(progressOf('half'));
     // Back to the 從 / 到 row that opened the picker.
     $('plan-sheet').querySelector<HTMLElement>(`.pl-end[data-end="${end}"]`)?.focus({ preventScroll: true });
     return true;
@@ -3005,7 +3010,7 @@ export function bootstrap(env: AppEnv): void {
   // What each Back press closes (shell/back-handlers): registered once search exists; the page's Escape is bound above.
   installBackHandlers(backChain, {
     // The last open one is the topmost (Developer options opens over Settings).
-    openDialog: () => [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].pop() ?? null,
+    openDialog: () => [...document.querySelectorAll<HTMLDialogElement>('dialog[open]:not(.is-leaving)')].pop() ?? null, // a leaving page is already closing
     pendingCardRoute: () => !!pendingCardRoute,
     cancelCardRouteEntry,
     routeLoading: () => !!routeScreen.pendingEntry,
@@ -3317,7 +3322,8 @@ export function bootstrap(env: AppEnv): void {
   function clearRoutePlacePrompt() {
     clearTimeout(routePlacePromptTimer);
     routePlacePrompt = null;
-    $('route-place-toast').hidden = true;
+    const t = $('route-place-toast');
+    if (!t.hidden) playLeave(t, () => (t.hidden = !routePlacePrompt));
   }
   function updateRoutePlacePrompt() {
     if (!route || !routePlacePrompt) return;
@@ -3329,6 +3335,7 @@ export function bootstrap(env: AppEnv): void {
   function showRoutePlacePrompt(id: string) {
     clearRoutePlacePrompt();
     routePlacePrompt = id;
+    cancelLeave($('route-place-toast'));
     $('route-place-toast').hidden = false;
     updateRoutePlacePrompt();
     routePlacePromptTimer = window.setTimeout(clearRoutePlacePrompt, 6000);
@@ -3872,7 +3879,7 @@ export function bootstrap(env: AppEnv): void {
     }
     settings.set('map3d', tap.map3d);
     setMapMode(tap.mode);
-    applyUserCamera(600);
+    applyUserCamera(CAMERA_MS.standard);
     announce(tr(uiLang(), ...tap.announce));
   });
 
@@ -4197,7 +4204,7 @@ export function bootstrap(env: AppEnv): void {
       owns: ['bearing'],
       target: { bearing: 0 },
       animation: 'ease',
-      durationMs: 300,
+      durationMs: CAMERA_MS.nudge,
       byUser: router.mounted === 'route',
     });
   });
@@ -4223,7 +4230,7 @@ export function bootstrap(env: AppEnv): void {
         owns: EVERY_AXIS,
         target: { center: [at.lon, at.lat], zoom: 15.5, pitch: 0, bearing: 0 },
         animation: 'ease',
-        durationMs: 900,
+        durationMs: CAMERA_MS.far,
       }),
     now: () => Date.now(),
   });
@@ -4267,7 +4274,7 @@ export function bootstrap(env: AppEnv): void {
       journey?.riderSample(fix);
       syncJourneyFeed();
     }
-    if (followsYou(mapMode)) applyUserCamera(400); // 3D keeps you centred as you move
+    if (followsYou(mapMode)) applyUserCamera(CAMERA_MS.standard); // 3D keeps you centred as you move
     paintYou();
     syncHomeLocation();
     home.offerFix({ lat: f.lat, lon: f.lon, accuracy: f.accuracyM });

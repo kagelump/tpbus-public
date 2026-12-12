@@ -9,6 +9,7 @@
 //
 // It slides up and down like the system keyboard. Put away (⌄, a results drag, Back) while search is still in use, it leaves a bar at the
 // bottom that brings it back. In keypad mode the caret is drawn (a thick blinking bar): the cursor is always at the end of the query there.
+import { DUR } from '../../ui/motion';
 import type { Lang } from '../../core/i18n';
 import { tr } from '../../core/i18n';
 import {
@@ -27,8 +28,8 @@ import { setButtonName } from '../../ui/button-name';
 export type KeypadMode = 'keys' | 'os';
 /** Where the keypad is: up, put away to its bar at the bottom, or off the screen. */
 export type KeypadState = 'up' | 'docked' | 'off';
-/** The slide's length (style.css #routekeys); the keypad settles after it even when no transitionend comes (reduced motion). */
-const SLIDE_MS = 280;
+/** The longest slide (style.css #routekeys: up is --dur-l, down --dur-m); the keypad settles after it even when no transitionend comes. */
+const SLIDE_MS = DUR.l;
 
 export interface RouteKeypadDeps {
   input: HTMLInputElement;

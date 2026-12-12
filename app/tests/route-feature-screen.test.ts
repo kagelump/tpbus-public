@@ -258,7 +258,7 @@ describe('features/route/screen: opening a route', () => {
         target: f.camera,
         scene: { kind: 'open', free: f.camera },
         animation: 'ease',
-        durationMs: 520,
+        durationMs: 380,
       },
       {
         source: 'route',

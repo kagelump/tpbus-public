@@ -9,6 +9,7 @@
 // scroll (`pendingStopFocus`, `pendingStopScroll`) and the slide's animation (`sheetSlide`) are DOM work in flight, kept here as 2.5c
 // kept the route list's.
 
+import { settleEasingCss } from '../../ui/motion';
 import type { DeviceClockEstimate } from '../../core/device-clock';
 import type { Lang } from '../../core/i18n';
 import { tr } from '../../core/i18n';
@@ -431,7 +432,7 @@ export class StopSheetView {
     this.sheetSlide =
       !d.ctl.reduced && typeof $('sheet').animate === 'function' && fromPx > 0 && fromPx < toPx - 8 ? { fromPx, toPx, anim: null } : null;
   }
-  /** Once the open's settle has started: run the slide over the same time and curve (ease-out cubic). */
+  /** Once the open's settle has started: run the slide over the same time and curve (the sheet spring from rest: the settle curve). */
   startSheetSlide(): void {
     const s = this.sheetSlide,
       m = this.d.ctl.settleMotion();
@@ -439,7 +440,7 @@ export class StopSheetView {
     if (!m || m.to !== 0 || this.d.ctl.dragging) return this.endSheetSlide();
     const anim = $('sheet').animate([{ transform: `translateY(${s.toPx - s.fromPx}px)` }, { transform: 'none' }], {
       duration: m.ms,
-      easing: 'cubic-bezier(0.33, 1, 0.68, 1)',
+      easing: settleEasingCss(),
     });
     s.anim = anim;
     anim.onfinish = () => {

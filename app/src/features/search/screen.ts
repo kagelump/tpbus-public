@@ -33,6 +33,7 @@ import type { UserFix } from '../../core/user-fix';
 import { SearchController } from './controller';
 import { wantsPlaces, type PlaceRow, type PlaceState } from './places';
 import { RouteKeypad } from './keypad';
+import { DUR } from '../../ui/motion';
 
 /** bootstrap.ts's objects and free functions, under the names the moved bodies use. */
 export interface SearchScreenDeps {
@@ -103,6 +104,9 @@ export class SearchScreenController {
    *  taller screen keeps the results as a dropdown. */
   readonly searchCoversMap = matchMedia('(max-width: 699px), (orientation: landscape) and (max-height: 500px)');
   private mapSearchCtx: { layer: unknown; key: string } | null = null;
+  /** Leaving the full-screen panel: the copy of the last results that rises away, and the timer that ends the leaving. */
+  private ghost: HTMLElement | null = null;
+  private leaveTm = 0;
 
   constructor(private readonly d: SearchScreenDeps) {
     const { $ } = d;
@@ -183,6 +187,8 @@ export class SearchScreenController {
       },
       onEngagedChange: (engaged, hasText) => {
         // The full-screen panel (style.css), ✕ in place of ⋯ while there is text, the keypad's bar, and Back's target.
+        // A tap on the box while the panel fades out: it comes back from where the fade is.
+        if (engaged && !document.body.classList.contains('search-full')) this.endLeaving();
         document.body.classList.toggle('search-full', engaged);
         document.body.classList.toggle('search-text', engaged && hasText);
         d.homeCtl.syncCardLanes();
@@ -270,17 +276,50 @@ export class SearchScreenController {
   exitSearch() {
     const { d, qi, searchCtl } = this;
     if (d.rideSearchActive()) return d.closeRideSearch();
-    this.keypad.collapse();
+    // The full-screen panel leaves the way it came: the results and keys go first, then its ground fades off the map (style.css
+    // body.search-leaving). Everything below happens now; only the picture lags.
+    if (document.body.classList.contains('search-full') && this.searchCoversMap.matches) this.startLeaving();
     searchCtl.cancelPending();
     const wasDestination = d.router.mounted === 'search';
+    // The results close and focus leaves before the box is emptied, so the keys slide straight off the screen instead of stopping at
+    // their bar on the way (search would still be in use when the emptied box syncs them).
+    document.body.classList.remove('search-full'); // what the keypad reads as search in use; syncEngaged below settles the rest
     searchCtl.closeTransient();
+    const a = document.activeElement as HTMLElement | null;
+    if (a && (a === qi || a.closest('#searchbox, #routekeys'))) a.blur();
+    this.keypad.collapse();
     qi.value = '';
     qi.dispatchEvent(new Event('input')); // the keypad and the caret follow the emptied box
     searchCtl.cancelPending();
-    const a = document.activeElement as HTMLElement | null;
-    if (a && (a === qi || a.closest('#searchbox, #routekeys'))) a.blur();
     if (wasDestination) d.goBack();
     searchCtl.syncEngaged();
+  }
+  private startLeaving() {
+    const res = this.res;
+    this.ghost?.remove();
+    this.ghost = null;
+    if (!res.hidden && res.childElementCount) {
+      const g = res.cloneNode(true) as HTMLElement;
+      g.removeAttribute('id');
+      for (const el of g.querySelectorAll('[id]')) el.removeAttribute('id');
+      g.classList.add('results-ghost');
+      g.removeAttribute('role');
+      g.setAttribute('aria-hidden', 'true');
+      g.inert = true;
+      g.style.maxHeight = res.style.maxHeight;
+      res.after(g);
+      g.scrollTop = res.scrollTop;
+      this.ghost = g;
+    }
+    document.body.classList.add('search-leaving');
+    clearTimeout(this.leaveTm);
+    this.leaveTm = window.setTimeout(() => this.endLeaving(), DUR.s + 40 + 40); // the ground's fade (style.css) and its 40 ms delay
+  }
+  private endLeaving() {
+    clearTimeout(this.leaveTm);
+    this.ghost?.remove();
+    this.ghost = null;
+    document.body.classList.remove('search-leaving');
   }
   /** Home/Locate leave Search entirely; menu only dismisses the transient results overlay. */
   closeSearchForAction() {

@@ -315,6 +315,15 @@ async function journey(locale, lang) {
     assert.deepEqual(await smallTargets(), [], 'controls under 44 px at 320 px (stop)');
     await page.locator('#menubtn').click();
     await page.waitForFunction(() => !document.getElementById('menu').hidden);
+    // Measured at rest: the menu grows out of ⋯ as it opens (docs/motion.md).
+    await page.evaluate(() =>
+      Promise.all(
+        document
+          .getElementById('menu')
+          .getAnimations()
+          .map(a => a.finished),
+      ),
+    );
     assert.deepEqual(await smallTargets(), [], 'controls under 44 px at 320 px (⋯ menu)');
     await page.keyboard.press('Escape');
 

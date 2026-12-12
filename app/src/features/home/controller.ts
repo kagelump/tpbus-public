@@ -8,6 +8,7 @@
 // names, so each body reads as before with `d.` in front. Its DOM reads (the search results, the stop sheet's `hidden`, the viewport)
 // and its map reads (the camera, the host's framing) stay in bootstrap.ts as callbacks.
 
+import { CAMERA_MS } from '../../core/spring';
 import type { Camera } from '../../core/scene';
 import type { NavigationFrame } from '../../core/navigation';
 import type { RecentsStore } from '../../core/recents';
@@ -139,7 +140,7 @@ export class HomeController {
       owns: ['center'],
       target: { center: [c.lon, c.lat] },
       animation: 'ease',
-      durationMs: 450,
+      durationMs: CAMERA_MS.standard,
     });
   }
 

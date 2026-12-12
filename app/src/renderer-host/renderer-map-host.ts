@@ -2,6 +2,7 @@
 // coordinators and the scene channels, over the renderer the composition root hands it (src/app/platform.ts: the native TPBusRenderer
 // on iOS, or GlJsRenderer over MapLibre behind `?map=gl`). It never constructs a renderer: `makeRenderer` and the recovery policy are its
 // options, and so is what only the native page does (its CSS class).
+import { CAMERA_MS } from '../core/spring';
 import {
   type GeoBounds,
   type Insets,
@@ -261,7 +262,13 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   private lowPower = false;
   private rideSolid = false;
   private obscured = false;
-  private reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  private get reducedMotion(): boolean {
+    return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches; // read live, as ui/motion does
+  }
+  /** Reduced motion is followed live: the renderers hear of a change in the setting while the app is open. */
+  private readonly motionQuery = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+  private readonly onMotionChange = () => this.syncProfile();
+  private readonly motionWatch = this.motionQuery?.addEventListener?.('change', this.onMotionChange);
   /** Native: the `onMapEvent` listeners, fired from the renderer's callbacks. */
   private mapListeners = new Map<string, Set<MapEventListener>>();
   /** The camera half (step 3.2c): frames to commands, the animation in flight, chained eases, Smart Follow fits. */
@@ -625,7 +632,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     this.cam.jumpTo(c);
   }
 
-  easeTo(c: Partial<Camera>, durationMs = 550): string | undefined {
+  easeTo(c: Partial<Camera>, durationMs: number = CAMERA_MS.standard): string | undefined {
     return this.cam.easeTo(c, durationMs);
   }
 
@@ -1103,6 +1110,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   }
 
   async dispose(): Promise<void> {
+    this.motionQuery?.removeEventListener?.('change', this.onMotionChange);
     this.offExperiments();
     this.fleet.detach();
     this.signalFeed.dispose();

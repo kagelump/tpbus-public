@@ -12,6 +12,60 @@
   --line: #e0eee1;
   --bg: #edf7ef;
   --accent: #146d50;
+  /* Motion tokens (docs/motion.md; src/ui/motion.ts mirrors them for script-driven motion). Four durations: an exit is one step shorter
+     than its enter. Two curves: --ease-spring for things arriving (a light spring, 1.5% overshoot), --ease-settle for settling, leaving
+     and fading (critically damped, no overshoot; also the map camera's curve). --m scales every travel distance (0 = reduced motion). */
+  --dur-xs: 120ms;
+  --dur-s: 180ms;
+  --dur-m: 260ms;
+  --dur-l: 360ms;
+  --ease-spring: cubic-bezier(0.42, 0.8, 0.02, 1);
+  --ease-settle: cubic-bezier(0.25, 0.26, 0.12, 1);
+  --m: 1;
+  --fade: 0; /* 1 under reduced motion: what would have moved fades instead */
+}
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --ease-spring: linear(
+      0,
+      0.047,
+      0.158,
+      0.295,
+      0.436,
+      0.568,
+      0.682,
+      0.776,
+      0.851,
+      0.907,
+      0.948,
+      0.976,
+      0.995,
+      1.006,
+      1.012,
+      1.015,
+      1.015,
+      1.014,
+      1.012,
+      1.01,
+      1.008,
+      1.006,
+      1.004,
+      1.003,
+      1
+    );
+    --ease-settle: linear(0, 0.08, 0.239, 0.408, 0.557, 0.677, 0.77, 0.839, 0.889, 0.925, 0.95, 0.968, 0.98, 0.988, 0.994, 0.997, 1);
+  }
+}
+/* Reduced motion: nothing travels or springs; what moved fades in a short crossfade instead (--m 0, every duration --dur-xs). */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --m: 0;
+    --fade: 1;
+    --dur-s: var(--dur-xs);
+    --dur-m: var(--dur-xs);
+    --dur-l: var(--dur-xs);
+    --ease-spring: var(--ease-settle);
+  }
 }
 * {
   box-sizing: border-box;
@@ -68,7 +122,7 @@ html.native-map #map {
   inset: 0;
   background: var(--bg);
   z-index: 90;
-  transition: opacity 0.3s;
+  transition: opacity var(--dur-m) var(--ease-settle);
   line-height: 1.6;
   text-align: center;
   color: var(--ink);
@@ -262,18 +316,34 @@ body.riding.ride-search #q-back {
 /* Search in use on a phone-sized screen: an opaque full-screen panel over the map (as ride search is), the results reaching down to the
    keypad or the keyboard. ‹, Escape and Back leave it; a stray tap on its background does not. A phone on its side counts too (any
    short landscape screen: there is no room for the map, the results and the keys at once). Keep in step with bootstrap.ts SEARCH_COVERS_MAP. */
+/* The panel's ground fades in under the box as search opens and out after the results and keys have gone as it closes
+   (body.search-leaving keeps the panel's layout while it does; features/search/screen.ts). The box itself never moves. */
+#top {
+  background-color: transparent;
+}
 @media (max-width: 699px), (orientation: landscape) and (max-height: 500px) {
-  body.search-full:not(.ride-search) #top {
+  body.search-full:not(.ride-search) #top,
+  body.search-leaving:not(.ride-search) #top {
     inset: 0;
     padding: calc(8px + var(--safe-top)) max(10px, env(safe-area-inset-right)) 0 max(10px, env(safe-area-inset-left));
-    background: var(--bg);
     transform: none !important;
     opacity: 1 !important;
     visibility: visible;
-    pointer-events: auto;
-    animation: search-panel-in 0.18s ease-out;
   }
-  body.search-full:not(.ride-search) #results {
+  body.search-full:not(.ride-search) #top {
+    background-color: var(--bg);
+    pointer-events: auto;
+    transition: background-color var(--dur-m) var(--ease-settle);
+  }
+  body.search-leaving:not(.ride-search) #top {
+    pointer-events: none;
+    transition: background-color var(--dur-s) var(--ease-settle) 40ms;
+  }
+  body.search-leaving:not(.ride-search) #searchbox {
+    pointer-events: auto; /* a tap on the box while the panel fades out opens search again */
+  }
+  body.search-full:not(.ride-search) :is(#results, .results-ghost),
+  body.search-leaving:not(.ride-search) .results-ghost {
     margin-top: 8px;
     box-shadow: 0 1px 3px #0001;
     overscroll-behavior: contain;
@@ -282,20 +352,39 @@ body.riding.ride-search #q-back {
     display: none;
   }
 }
-@keyframes search-panel-in {
+/* The results drop out of the box as they open, and a copy of the last list rises back into it as search closes (the list itself is
+   emptied at once). */
+#results:not([hidden]) {
+  animation:
+    results-in var(--dur-l) var(--ease-spring) 40ms both,
+    results-fade-in var(--dur-s) var(--ease-settle) 40ms both;
+}
+@keyframes results-in {
   from {
-    background-color: transparent;
+    translate: 0 calc(var(--m) * -10px);
+  }
+}
+@keyframes results-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+.results-ghost {
+  pointer-events: none;
+  animation: results-out var(--dur-s) var(--ease-settle) both;
+}
+@keyframes results-out {
+  to {
+    translate: 0 calc(var(--m) * -6px);
+    opacity: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   #q-caret.is-blinking {
     animation: none;
   }
-  body.search-full:not(.ride-search) #top {
-    animation: none;
-  }
 }
-#results {
+:is(#results, .results-ghost) {
   list-style: none;
   margin: 6px 0 0;
   padding: 4px 0;
@@ -305,11 +394,11 @@ body.riding.ride-search #q-back {
   max-height: 52vh;
   overflow: auto;
 }
-#results li {
+:is(#results, .results-ghost) li {
   padding: 0;
   border-bottom: 1px solid var(--line);
 }
-#results li:last-child {
+:is(#results, .results-ghost) li:last-child {
   border: 0;
 }
 .search-hit {
@@ -358,7 +447,7 @@ body.riding.ride-search #q-back {
   vertical-align: -0.17em;
   margin-right: 1px;
 }
-#results em {
+:is(#results, .results-ghost) em {
   font-style: normal;
   font-size: 11px;
   padding: 1px 6px;
@@ -367,22 +456,22 @@ body.riding.ride-search #q-back {
   color: #146d50;
   flex: none;
 }
-#results li.r em {
+:is(#results, .results-ghost) li.r em {
   background: #f3d9e2;
   color: #9b3d5e;
 }
-#results small {
+:is(#results, .results-ghost) small {
   color: var(--sub);
   display: block;
   font-size: 12px;
 }
-#results .none {
+:is(#results, .results-ghost) .none {
   color: var(--sub);
   cursor: default;
   padding: 10px 14px;
   min-height: 44px;
 }
-#results .scope-note {
+:is(#results, .results-ghost) .scope-note {
   padding: 8px 14px;
   font-size: 11px;
   line-height: 1.45;
@@ -390,18 +479,18 @@ body.riding.ride-search #q-back {
   background: #f5faf6;
 }
 /* Place results (features/search/places): their own 地點 section after the bus results. */
-#results .search-section {
+:is(#results, .results-ghost) .search-section {
   padding: 10px 14px 4px;
   font-size: 12px;
   font-weight: 600;
   color: var(--sub);
   border-top: 1px solid var(--line);
 }
-#results li.p em {
+:is(#results, .results-ghost) li.p em {
   background: #e3e8f4;
   color: #2f5f9e;
 }
-#results .place-trail {
+:is(#results, .results-ghost) .place-trail {
   flex: none;
   align-self: center;
   margin-left: auto;
@@ -411,12 +500,12 @@ body.riding.ride-search #q-back {
   color: var(--accent);
   white-space: nowrap;
 }
-#results .place-trail.is-out,
-#results .place-trail.is-pending {
+:is(#results, .results-ghost) .place-trail.is-out,
+:is(#results, .results-ghost) .place-trail.is-pending {
   font-weight: 400;
   color: var(--sub);
 }
-#results .scope-label {
+:is(#results, .results-ghost) .scope-label {
   padding: 7px 14px;
   font-size: 10px;
   line-height: 1.4;
@@ -432,7 +521,7 @@ body.riding.ride-search #q-back {
   background: var(--bg);
   border-radius: 20px 20px 0 0;
   box-shadow: 0 -6px 24px #183d3333;
-  transition: background-color 0.2s;
+  transition: background-color var(--dur-s) var(--ease-settle);
   z-index: 40;
   display: flex;
   flex-direction: column;
@@ -446,8 +535,8 @@ body.riding.ride-search #q-back {
   opacity: 0;
   pointer-events: none;
   transition:
-    background-color 0.2s,
-    opacity var(--leave-ms, 300ms) cubic-bezier(0.5, 0, 0.75, 0.4);
+    background-color var(--dur-s) var(--ease-settle),
+    opacity var(--dur-s) var(--ease-settle) 60ms; /* the sink leads, the fade follows: gone before the sink (EXIT_SPRING) ends */
 }
 #handle {
   height: calc(34px + var(--handle-extra, 0px));
@@ -767,11 +856,19 @@ body.riding.ride-search #q-back {
   color: #a15c00;
 }
 #stoprefresh[aria-busy='true'] {
-  animation: pulse 1s ease-in-out infinite;
+  animation: busy-pulse 2s ease-in-out infinite;
 }
-@keyframes pulse {
+/* Busy (refreshing, locating): one calm pulse for both. Under reduced motion it holds at its dim half instead. */
+@keyframes busy-pulse {
   50% {
     opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #stoprefresh[aria-busy='true'],
+  #locate.busy {
+    animation: none;
+    opacity: 0.6;
   }
 }
 #stoprefresh:focus-visible {
@@ -1217,11 +1314,8 @@ body.riding.ride-search #q-back {
 .maplibregl-ctrl-bottom-right {
   margin-bottom: var(--home-h, 0px); /* the attribution stays above the zero-state sheet */
 }
-@media (prefers-reduced-motion: reduce) {
-  * {
-    transition: none !important;
-  }
-}
+/* Reduced motion: the tokens above (--m 0, --fade 1, every duration --dur-xs) turn slides into short fades; loops stop where they are
+   declared. Nothing here blanket-disables transitions, which would also drop those fades. */
 [hidden] {
   display: none !important;
 }
@@ -1238,7 +1332,6 @@ body.riding.ride-search #q-back {
   font: inherit;
   position: relative;
   opacity: var(--st, 1);
-  transition: opacity 0.12s;
   font-weight: 800;
   font-size: 13px;
   line-height: 1.15;
@@ -1535,7 +1628,7 @@ body.riding.ride-search #q-back {
   height: 26px;
   border-radius: 13px;
   background: radial-gradient(circle 11px at 13px 50%, #fff 10px, #0000 11px) #c9cfcb;
-  transition: background-position 0.15s;
+  transition: background-position var(--dur-xs) var(--ease-settle);
 }
 .app-page .lab[aria-checked='true']::after {
   background: radial-gradient(circle 11px at 31px 50%, #fff 10px, #0000 11px) var(--accent);
@@ -3097,12 +3190,7 @@ svg.icon {
   color: var(--sub);
 }
 #locate.busy {
-  animation: youpulse 1s ease-in-out infinite;
-}
-@keyframes youpulse {
-  50% {
-    opacity: 0.35;
-  }
+  animation: busy-pulse 2s ease-in-out infinite;
 }
 .you-dot {
   width: 16px;
@@ -3760,10 +3848,10 @@ html.native-map #fabs {
   opacity: 0;
 }
 .tag {
-  transition: opacity 0.22s;
+  transition: opacity var(--dur-xs) var(--ease-settle);
 }
 .tagwrap .lead {
-  transition: opacity 0.22s;
+  transition: opacity var(--dur-xs) var(--ease-settle);
 }
 
 /* "You" dot. The compass view cone is a map-space layer (`you-cone`), not DOM. */
@@ -3932,6 +4020,11 @@ html.native-map #fabs {
 @keyframes mc-pulse {
   50% {
     opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #mapcard .mc-edge {
+    animation: none; /* its "on" frame */
   }
 }
 #mapcard .mc-mv {
@@ -4150,7 +4243,7 @@ body.riding.ride-search #ride-search-cancel {
   font-size: 16px;
   font-weight: 600;
 }
-body.riding.ride-search #results {
+body.riding.ride-search :is(#results, .results-ghost) {
   margin-top: 8px;
   box-shadow: none;
   overscroll-behavior: contain;
@@ -4473,18 +4566,31 @@ body.jb-bottom #home {
 #home.is-put-away {
   visibility: hidden;
 }
+/* Rising into its peek as a stop sheet sinks in front of it (a little after the sink starts), and sinking away as a stop opens over it
+   (features/home/view.ts enter/hide). */
 #home.is-entering {
-  animation: home-enter 0.32s cubic-bezier(0.2, 0.9, 0.25, 1) both;
+  animation:
+    home-enter var(--dur-l) var(--ease-spring) 60ms both,
+    home-fade-in var(--dur-s) var(--ease-settle) 60ms both;
 }
 @keyframes home-enter {
   from {
-    translate: 0 40px;
+    translate: 0 calc(var(--m) * 24px);
+  }
+}
+@keyframes home-fade-in {
+  from {
     opacity: 0;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  #home.is-entering {
-    animation: none;
+#home.is-leaving {
+  pointer-events: none;
+  animation: home-leave var(--dur-s) var(--ease-settle) both;
+}
+@keyframes home-leave {
+  to {
+    translate: 0 calc(var(--m) * 24px);
+    opacity: 0;
   }
 }
 #home-handle {
@@ -4857,6 +4963,7 @@ body.jb-bottom #home {
 }
 #home.away {
   visibility: hidden;
+  transition: visibility 0s linear var(--dur-m); /* hidden once the search panel's ground covers it, not before it has faded in */
 }
 /* The card in view: the map's stop marker in small, in the colour its stop is highlighted (and glows) in on the map (MARK_ACTIVE_HEX), so
    card and stop read as one. The glow itself is on the map, not here. */
@@ -4927,11 +5034,12 @@ body.keys-up #q-keys {
      hides it once it has slid off. */
   --rk-dock-h: calc(50px + env(safe-area-inset-bottom));
   transform: translateY(100%);
-  transition: transform 0.28s cubic-bezier(0.2, 0.9, 0.25, 1);
+  transition: transform var(--dur-m) var(--ease-settle); /* down (off or to its bar): the exit, one step quicker than the way up */
   will-change: transform;
 }
 #routekeys.is-up {
   transform: none;
+  transition: transform var(--dur-l) var(--ease-spring);
 }
 #routekeys.is-docked {
   transform: translateY(calc(100% - var(--rk-dock-h)));
@@ -4949,7 +5057,7 @@ body.keys-up #q-keys {
   background: var(--bg);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.2s;
+  transition: opacity var(--dur-xs) var(--ease-settle);
 }
 #routekeys.is-docked .rk-dock {
   opacity: 1;
@@ -5022,9 +5130,20 @@ body.keys-up #q-keys {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  #routekeys {
+    transform: none; /* no slide: the keys fade (opacity below) */
+  }
+  #routekeys:not(.is-up):not(.is-docked) {
+    opacity: 0;
+    pointer-events: none; /* faded out in place, not slid off: it must not catch taps while it goes */
+  }
+  #routekeys.is-docked {
+    opacity: 1;
+    transform: translateY(calc(100% - var(--rk-dock-h)));
+  }
   #routekeys,
-  .rk-dock {
-    transition: none;
+  #routekeys.is-up {
+    transition: opacity var(--dur-xs) var(--ease-settle);
   }
 }
 .rk-body {
@@ -5606,7 +5725,7 @@ html:not([data-reporting='on']) .report-entry {
   box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
   pointer-events: none;
   z-index: 40;
-  animation: drop-pin 150ms ease-out;
+  animation: drop-pin var(--dur-m) var(--ease-spring);
 }
 #drop-pin.is-still {
   animation: none;
@@ -5617,7 +5736,7 @@ html:not([data-reporting='on']) .report-entry {
 }
 @keyframes drop-pin {
   from {
-    translate: 0 -12px;
+    translate: 0 calc(var(--m) * -12px);
     opacity: 0.4;
   }
 }
@@ -5692,4 +5811,120 @@ html:not([data-reporting='on']) .report-entry {
 }
 #plan-picker[hidden] {
   display: none;
+}
+
+/* Overlays come from where they live and leave the way they came (docs/motion.md). The ⋯ menu grows from ⋯; the full-screen pages push
+   in from the trailing edge; toasts and the map's cards rise from below. Leaving is `.is-leaving` for the element's --leave-ms
+   (ui/motion playLeave / animateDialog), then it is hidden. Under reduced motion nothing travels (--m 0): they fade (--fade 1). */
+@keyframes grow-in {
+  from {
+    scale: calc(1 - var(--m) * 0.06);
+  }
+}
+@keyframes grow-out {
+  to {
+    scale: calc(1 - var(--m) * 0.03);
+    opacity: 0;
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes rise-in {
+  from {
+    translate: 0 calc(var(--m) * 16px);
+  }
+}
+@keyframes sink-out {
+  to {
+    translate: 0 calc(var(--m) * 8px);
+    opacity: 0;
+  }
+}
+@keyframes page-in {
+  from {
+    translate: calc(var(--m) * 100%) 0;
+    opacity: calc(1 - var(--fade));
+  }
+}
+@keyframes page-out {
+  to {
+    translate: calc(var(--m) * 100%) 0;
+    opacity: calc(1 - var(--fade));
+  }
+}
+#menu {
+  --leave-ms: var(--dur-s);
+  transform-origin: top right;
+}
+#menu:not([hidden]) {
+  animation:
+    grow-in var(--dur-m) var(--ease-spring),
+    fade-in var(--dur-s) var(--ease-settle);
+}
+#menu.is-leaving {
+  pointer-events: none;
+  animation: grow-out var(--dur-s) var(--ease-settle) both;
+}
+.app-dialog.app-page {
+  --leave-ms: var(--dur-m);
+}
+.app-dialog.app-page[open] {
+  animation: page-in var(--dur-l) var(--ease-spring);
+}
+.app-dialog.app-page.is-leaving {
+  pointer-events: none;
+  animation: page-out var(--dur-m) var(--ease-settle) both;
+}
+#toast,
+#route-place-toast,
+#mapcard,
+#pin-card {
+  --leave-ms: var(--dur-s);
+}
+#toast:not([hidden]),
+#route-place-toast:not([hidden]),
+#mapcard:not([hidden]),
+#pin-card:not([hidden]) {
+  animation:
+    rise-in var(--dur-m) var(--ease-spring),
+    fade-in var(--dur-s) var(--ease-settle);
+}
+:is(#toast, #route-place-toast, #mapcard, #pin-card).is-leaving {
+  pointer-events: none;
+  animation: sink-out var(--dur-s) var(--ease-settle) both;
+}
+#drop-pin {
+  --leave-ms: var(--dur-xs);
+  transform-origin: 0 100%; /* the tip (the box is turned -45deg: its bottom-left corner) */
+}
+#drop-pin.is-leaving {
+  animation: pin-out var(--dur-xs) var(--ease-settle) both;
+}
+@keyframes pin-out {
+  to {
+    scale: calc(1 - var(--m) * 0.4);
+    opacity: 0;
+  }
+}
+.app-dialog[open]::backdrop {
+  animation: fade-in var(--dur-m) var(--ease-settle);
+}
+.app-dialog.is-leaving::backdrop {
+  animation: fade-out var(--dur-m) var(--ease-settle) both;
+}
+/* Reduced motion, last so it wins: what turns or slides with no token for its travel just changes. */
+@media (prefers-reduced-motion: reduce) {
+  #compass svg,
+  #load-hud,
+  .app-page .lab::after {
+    transition: none;
+  }
 }

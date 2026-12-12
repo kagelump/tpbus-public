@@ -352,7 +352,7 @@ export class RouteScreenController {
     if (!d.ctl.hasPlace) {
       // Seed peek/map from the route camera; opening the place must not replace it with the pre-route map.
       void d.camera.request(sceneOpen('route', frame.camera, frame.camera));
-      if (frame.detent !== 'half') d.ctl.settle(progressOf(frame.detent), 240);
+      if (frame.detent !== 'half') d.ctl.settle(progressOf(frame.detent));
     } else {
       // Peek shows ctl.free. From a mounted stop that still held the pre-stop map, so use the route
       // camera here; the suspended StopFrame keeps its own freeCamera for Back.

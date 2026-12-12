@@ -9,6 +9,8 @@ import {
   type SheetGeometry,
 } from '../core/drawer';
 export type { SheetGeometry } from '../core/drawer';
+import { EXIT_SPRING, SHEET_SPRING, springRun, type Spring } from '../core/spring';
+import { reduced as reducedMotion } from './motion';
 import { framing, type FramingMode, type RouteBand } from '../core/framing';
 import type { Detent } from '../core/navigation';
 import { routeGestureOwner } from '../core/route-sync';
@@ -234,7 +236,10 @@ export class SceneController implements SceneAnimator {
   private cameraMoving = false;
   private threshold = true;
   onFrame: (f: SceneFrame, p: number) => void = () => {};
-  readonly reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  /** Reduced motion, read as each motion starts (ui/motion). */
+  get reduced(): boolean {
+    return reducedMotion();
+  }
   constructor(
     private a: SceneMapHost,
     private readonly geometry: SheetGeometryCell = geometryCell(),
@@ -425,23 +430,31 @@ export class SceneController implements SceneAnimator {
     cancelAnimationFrame(this.anchorAnim);
     this.endAnchor('interrupted');
   }
-  /** Interruption-safe settle; a new drag or settle cancels the previous one. */
-  settle(target: DrawerStop, ms = 260) {
+  /**
+   * Interruption-safe settle; a new drag or settle cancels the previous one. The sheet's height rides a critically damped spring
+   * (core/spring: SHEET_SPRING, EXIT_SPRING for a close) from where it is, carrying `v0`, the finger's release speed (px/s, positive
+   * growing the sheet), over; at full or its lowest detent it stops rather than passing it. `instant`: no motion. `fromPx`: the height
+   * it is at on screen, when the detents changed under it (a close lowers the peek to the handle).
+   */
+  settle(target: DrawerStop, o: { spring?: Spring; v0?: number; instant?: boolean; fromPx?: number } = {}) {
     this.cancel();
-    const from = this.p;
-    if (this.reduced || from === target) {
+    const sizes = this.sizes(),
+      hFrom = o.fromPx ?? drawerHeight(this.p, sizes),
+      hTo = drawerHeight(target, sizes);
+    const run = springRun(hFrom, hTo, o.v0 ?? 0, o.spring ?? SHEET_SPRING, target !== 0);
+    if (o.instant || this.reduced || hFrom === hTo || run.ms === 0) {
       this.setP(target);
       this.a.setMarchPaused(this.dragging);
       return;
     }
     this.settling = true;
-    this.sheetMotion(true, Math.max(drawerHeight(from, this.sizes()), drawerHeight(target, this.sizes())));
+    this.sheetMotion(true, Math.max(hFrom, hTo));
     this.a.setMarchPaused(true); // the chevron march redraws its canvas overlay every 50 ms (a map source with ?nochevoverlay); hold it while the sheet moves
     const t0 = performance.now(),
-      dur = ms * Math.max(0.35, Math.abs(target - from));
+      dur = run.ms;
     // The map holds still while the sheet moves (no per-frame camera over the bridge), so a settle into another detent's framing (the map
-    // view to the stop view on open, or back) is one host camera animation over the settle, started with it. Without it the new
-    // framing landed as one instant jump when the sheet stopped (tilt, bearing and zoom at once).
+    // view to the stop view on open, or back) is one host camera animation over the settle, started with it, on the settle curve over the
+    // spring's own length: the two arrive together. Without it the new framing landed as one instant jump when the sheet stopped.
     const nextDetent = detentFor(target);
     if (this.hasPlace && nextDetent !== this.mapDetent) {
       const rideTop = this.ride?.top(); // one read for both compared frames
@@ -454,9 +467,9 @@ export class SceneController implements SceneAnimator {
     // Each step renders in its own frame: through setP's schedule() the frame showed the previous step's p, and one late frame on a phone
     // (the opening stop's first paint) then drew a p that was already ~150 ms old.
     const step = (t: number) => {
-      const k = Math.min(1, (t - t0) / dur);
-      if (k < 1) {
-        this.p = from + (target - from) * (1 - (1 - k) ** 3);
+      const { x, done } = run.at(t - t0);
+      if (!done) {
+        this.p = Math.max(-1, Math.min(1, drawerProgress(x, sizes)));
         this.anim = requestAnimationFrame(step);
       } else {
         this.settling = false;
@@ -471,7 +484,7 @@ export class SceneController implements SceneAnimator {
   }
   private settleTo: DrawerStop = 0;
   private settleMs = 0;
-  /** The settle running now: where it goes and how long it takes in all (ms, ease-out cubic), or null when none runs. */
+  /** The settle running now: where it goes and how long it takes in all (ms; from rest its curve is ui/motion settleEase), or null. */
   settleMotion(): { to: DrawerStop; ms: number } | null {
     return this.settling ? { to: this.settleTo, ms: this.settleMs } : null;
   }
@@ -481,7 +494,7 @@ export class SceneController implements SceneAnimator {
       if (this.dragFromP < -0.5) target = 0;
       else if (this.onReleaseToPeek()) return;
     }
-    this.settle(target);
+    this.settle(target, { v0: -v }); // v: the finger's speed down the screen; the sheet grows upward
   }
   sizes(): DrawerSizes {
     return { peek: this.peekPx, main: this.sheetPx, full: this.fullPx };
@@ -555,7 +568,7 @@ export class SceneController implements SceneAnimator {
     // The map goes from where it is to the stop view in the settle's one animation, band included. Applying the map view's frame
     // first re-framed the map into the band above the coming sheet: an instant jump of a quarter screen before the sheet appeared.
     this.render(this.reduced);
-    this.settle(0, ms);
+    this.settle(0, { instant: ms <= 0 });
   }
   /**
    * Close the open place in one movement: the sheet settles away to its handle while the map animates once to the plain map's framing
@@ -563,8 +576,9 @@ export class SceneController implements SceneAnimator {
    * camera and band, sends nothing more. Settling to the stop's own map detent first left the band at the stop's peek, and the plain map's
    * band came as a second movement after it. Returns the movement's length (ms): the caller leaves the stop when it ends.
    */
-  closeTo(ms = 300): number {
-    const dur = this.reduced ? 0 : ms * Math.max(0.35, Math.abs(1 - this.p));
+  closeTo(): number {
+    const fromPx = drawerHeight(this.p, this.sizes()); // where it is on screen, before the peek drops to the handle
+    const dur = this.reduced ? 0 : springRun(fromPx, HANDLE_PX, 0, EXIT_SPRING, true).ms;
     const rideTop = this.ride?.top(); // one read for both compared frames
     const before = this.sceneFrame(rideTop);
     this.peekPx = HANDLE_PX;
@@ -574,7 +588,7 @@ export class SceneController implements SceneAnimator {
     // With reduced motion nothing animates: the free camera is put in place at once.
     if (this.hasPlace && !sameFraming(before, this.sceneFrame(rideTop)) && !this.animateOnHost(dur) && this.free)
       this.easeCameraFrom(this.a.camera(), this.free, 0);
-    this.settle(1, ms);
+    this.settle(1, { spring: EXIT_SPRING, fromPx });
     return dur;
   }
   /** Leave stop view back to the free map exactly where the free camera is. */
