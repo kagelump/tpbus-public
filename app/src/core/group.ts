@@ -9,18 +9,23 @@ export const LINK_RADIUS_M = 150,
 /**
  * Cluster same-named boarding places into an intersection: components linked at LINK_RADIUS_M, then any component whose
  * diameter exceeds MAX_DIAMETER_M is split deterministically (greedy, seeded by lowest id) so long roads/large stations don't chain.
- * Place id = `place:` + smallest member location id. Ordered by compass bearing; unknown bearings last.
+ * Place id = `place:` + smallest member location id. Ordered by compass bearing; unknown bearings last. Drop-off-only kerbs
+ * (StopLocation.dropOffOnly) group only with each other, into places marked `dropOffOnly`: a stop riders can board at never shows
+ * a side where nobody can, and the map can leave the drop-off places out (`mapPlaces`).
  */
 export function groupPlaces(locations: StopLocation[]): Place[] {
   const byName = new Map<string, StopLocation[]>();
   for (const l of locations) {
-    const a = byName.get(l.name);
+    const key = l.dropOffOnly ? `${l.name}\u0000drop-off` : l.name;
+    const a = byName.get(key);
     if (a) a.push(l);
-    else byName.set(l.name, [l]);
+    else byName.set(key, [l]);
   }
   const places: Place[] = [];
   const idKey = (l: StopLocation) => l.id;
-  for (const [name, all] of byName) {
+  for (const all of byName.values()) {
+    const name = all[0]!.name,
+      dropOffOnly = !!all[0]!.dropOffOnly;
     const ls = [...all].sort((a, b) => cmpId(idKey(a), idKey(b)));
     const parent = ls.map((_, i) => i);
     const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
@@ -46,10 +51,15 @@ export function groupPlaces(locations: StopLocation[]): Place[] {
           lat: m.reduce((s, x) => s + x.lat, 0) / m.length,
           lon: m.reduce((s, x) => s + x.lon, 0) / m.length,
           locations: m,
+          ...(dropOffOnly ? { dropOffOnly: true as const } : {}),
         });
       }
   }
   return places.sort((a, b) => cmpId(a.id, b.id));
+}
+/** The places the map draws: every place but the drop-off-only ones (Place.dropOffOnly). The same list when there are none. */
+export function mapPlaces(places: readonly Place[]): readonly Place[] {
+  return places.some(p => p.dropOffOnly) ? places.filter(p => !p.dropOffOnly) : places;
 }
 /** One deterministic English label for a place, without changing its Chinese-keyed grouping. */
 function majorityEnglish(locations: StopLocation[]): string | undefined {

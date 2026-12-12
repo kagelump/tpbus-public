@@ -521,6 +521,8 @@ export function bootstrap(env: AppEnv): void {
   const catIndex = (): StaticIndex => catalog.get()?.index as StaticIndex;
   const NO_PLACES: readonly Place[] = Object.freeze([]);
   const catPlaces = (): readonly Place[] => catalog.get()?.places ?? NO_PLACES;
+  /** The places on the map and in nearby lists: no drop-off-only stops (CatalogState.mapPlaces). */
+  const catMapPlaces = (): readonly Place[] => catalog.get()?.mapPlaces ?? NO_PLACES;
   const placeOf = (placeId: string): Place | undefined => catalog.get()?.placeById.get(placeId);
   const placeAt = (locationId: string): Place | undefined => catalog.get()?.locToPlace.get(locationId);
   /** Built on first use (and pre-warmed when idle after boot), not in setIndex: it is only needed once someone types, and it cost ~100 ms of boot. */
@@ -668,7 +670,7 @@ export function bootstrap(env: AppEnv): void {
     native: () => isNativeApp(),
     supported: () => locationSupported(),
     request: purpose => locationService.request({ ...LOCATE_NOW, purpose }),
-    find: (origin, radiusM) => findNearby({ index: catIndex(), places: catPlaces(), origin, radiusM, lang: uiLang() }),
+    find: (origin, radiusM) => findNearby({ index: catIndex(), places: catMapPlaces(), origin, radiusM, lang: uiLang() }),
     afterData: retry => afterData(retry),
     inRoute: () => router.mounted === 'route',
     leave: () => {
@@ -746,7 +748,7 @@ export function bootstrap(env: AppEnv): void {
     // A request per poll as before (no round-trip line in the timing log: the sheet polls more than any screen).
     watch: ({ locationIds, city }, handlers) =>
       arrivalsService.watch({ purpose: 'home', fetch: () => arrivalsService.fetch(locationIds), city }, handlers),
-    data: () => (dataLoaded ? { index: catIndex(), places: catPlaces(), locToPlace: catalog.get()!.locToPlace } : null),
+    data: () => (dataLoaded ? { index: catIndex(), places: catMapPlaces(), locToPlace: catalog.get()!.locToPlace } : null),
     favorites: () => homeStore.favorites(),
     recents,
     lang: () => uiLang(),
@@ -1219,7 +1221,7 @@ export function bootstrap(env: AppEnv): void {
     const tMap = nowMs();
     // Each catalog's own weight (`CatalogState.weightOf`, over its index): the map keeps a list it was given with the same weight function.
     const c = catalog.get();
-    mapIntent.writeBase({ places: c ? { list: c.places, weight: c.weightOf } : { list: NO_PLACES, weight: () => 0 } });
+    mapIntent.writeBase({ places: c ? { list: c.mapPlaces, weight: c.weightOf } : { list: NO_PLACES, weight: () => 0 } });
     tlog('  setIndex: map places', tMap);
   }
 
@@ -1403,7 +1405,7 @@ export function bootstrap(env: AppEnv): void {
     const quickKeeper = fixture || devData ? null : new QuickStopsKeeper();
     const keepQuick = () => {
       const c = catalog.get();
-      if (c) quickKeeper?.offer(c.places, c.weightOf);
+      if (c) quickKeeper?.offer(c.mapPlaces, c.weightOf);
     };
     if (quickKeeper) {
       document.addEventListener('visibilitychange', () => {
@@ -1820,6 +1822,7 @@ export function bootstrap(env: AppEnv): void {
     setText: (el, text) => setText(el, text),
     announce: text => announce(text),
     tlog: (label, since, extra) => tlog(label, since, extra),
+    mapPlaces: () => catMapPlaces(),
   });
   /** The stop screen: its mount, opening, side, ↻ and closes (features/stop/screen). */
   const stopScreen = new StopScreenController({
@@ -2277,7 +2280,7 @@ export function bootstrap(env: AppEnv): void {
   /** A map point's name for the planner: the nearest stop within 300 m ("… 附近"), else '' (shown as 地圖上的位置). */
   function pointName(lat: number, lon: number): { name: string; sub: string } {
     let best: { d: number; name: string } | null = null;
-    for (const p of catPlaces()) {
+    for (const p of catMapPlaces()) {
       const d = distM(lat, lon, p.lat, p.lon);
       if (d <= 300 && (!best || d < best.d)) best = { d, name: nameFor(uiLang(), p.name, p.nameEn) };
     }
@@ -2683,6 +2686,7 @@ export function bootstrap(env: AppEnv): void {
   // The stop sheet's listeners (side tabs, ⇄, the cards' scroll, ↻, ✕), registered where the side tabs' was.
   stopView.mount({
     selectLocation: id => stopScreen.selectLocation(id),
+    openPlace: id => stopScreen.selectPlace(id),
     refreshStop: () => stopScreen.refreshStop(),
     closePlace: () => stopScreen.closePlace(),
   });

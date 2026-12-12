@@ -20,7 +20,7 @@ import { INLINE_PHASES, refreshStatusText } from '../../core/refresh';
 import { cityOfLocations } from '../../core/eta-clock';
 import { palOf } from '../../core/theme';
 import { drawerHeight, type DrawerSizes } from '../../core/drawer';
-import type { Arrival, StaticIndex } from '../../core/types';
+import type { Arrival, Place, StaticIndex } from '../../core/types';
 import { renderCardsHtml, esc } from '../../ui/cards';
 import { renderTabsHtml } from '../../ui/tabs';
 import { byFocusKey, firstVisible, focusControl, restoreFocus, snapshotFocus } from '../../ui/focus';
@@ -56,11 +56,15 @@ export interface StopSheetViewDeps {
   setText(el: HTMLElement, text: string): void;
   announce(text: string): void;
   tlog(label: string, since?: number, extra?: Record<string, unknown>): void;
+  /** The places the map draws (CatalogState.mapPlaces): where a drop-off-only stop looks for the nearest stop to board. */
+  mapPlaces(): readonly Place[];
 }
 
 /** The sheet's controls, as actions of the stop screen. */
 export interface StopSheetActions {
   selectLocation(id: string): void;
+  /** Open another stop (a drop-off-only stop's "nearest stop to board"). */
+  openPlace(id: string): void;
   refreshStop(): void;
   closePlace(): void;
 }
@@ -98,6 +102,10 @@ export class StopSheetView {
       a.selectLocation(d.stopSession.place.locations[(i + 1) % d.stopSession.place.locations.length]!.id);
     });
     $('cards').addEventListener('scroll', () => this.updatePeekHint(), { passive: true });
+    $('card-content').addEventListener('click', e => {
+      const id = (e.target as HTMLElement).closest<HTMLElement>('[data-board-place]')?.dataset.boardPlace;
+      if (id) a.openPlace(id);
+    });
     $('stoprefresh').addEventListener('click', () => a.refreshStop());
     $('closeplace').addEventListener('click', () => a.closePlace());
   }
@@ -229,6 +237,8 @@ export class StopSheetView {
     const scope = $('tabs'),
       snap = snapshotFocus(scope),
       now = Date.now();
+    // A one-side drop-off-only stop has no arrivals for a side tab to sum up: its notice is the whole sheet.
+    scope.hidden = !!d.stopSession.place.dropOffOnly && d.stopSession.place.locations.length < 2;
     scope.innerHTML = renderTabsHtml(
       d.stopSession.place,
       d.stopSession.selLoc,
@@ -307,6 +317,32 @@ export class StopSheetView {
         `${direction}, side ${side + 1} of ${place.locations.length}. Switch to the next boarding side`,
       ),
     );
+    const dropOff = !!place.dropOffOnly;
+    $('stoprefresh').hidden = dropOff;
+    $('refreshage').hidden = dropOff;
+    if (dropOff) {
+      // Nobody boards here: no arrivals to wait for, so the body says so and where to board instead (core/drop-off).
+      banner.hidden = true;
+      $('refreshstatus').hidden = true;
+      this.renderAlerts('', selLoc);
+      this.renderTabs();
+      // Static, so painted once per side and language: a repaint (the display refresh) leaves it and its button's focus alone.
+      const key = `${selLoc}|${d.uiLang()}`;
+      if (content.querySelector<HTMLElement>('.dropoff-notice')?.dataset.for === key) return;
+      content.innerHTML = '';
+      const same = () => d.stopSession.place === place && d.stopSession.selLoc === selLoc; // not another stop or side by now
+      // Loaded on first use (a chunk of its own), so a rare stop costs the launch bundle nothing; offline without it, the tag alone.
+      void import('../../ui/drop-off').then(
+        m => {
+          if (same()) content.innerHTML = m.dropOffNotice(d.catIndex(), d.mapPlaces(), place, selLoc, d.uiLang());
+        },
+        () => {
+          if (same())
+            content.innerHTML = `<div class="dropoff-notice"><p>${esc(tr(d.uiLang(), '此站只能下車，不能上車。', 'Buses stop here only to let riders off.'))}</p></div>`;
+        },
+      );
+      return;
+    }
     const view = presentLocation({
       result: d.stopSession.arrivals.result,
       locationId: selLoc,
