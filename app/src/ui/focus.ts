@@ -47,9 +47,14 @@ export function focusControl(el: HTMLElement | null | undefined, preventScroll =
  * So after a touch or a click the root carries `no-focus-ring` (style.css hides every :focus-visible outline under it) until a key that
  * moves or acts on focus is pressed. Typing into a text field does not count: the iOS on-screen keyboard sends keydown for each letter,
  * which used to turn rings back on for the next focus move. Screen readers draw their own focus, so they are not affected.
+ *
+ * Every page starts with rings off, not only a touch-only one (owner 2026-12-12, the route title ring): before any input there is no
+ * keyboard user to show them to, and a laptop, an iPad with a trackpad or a phone with a stylus otherwise lit a ring on whatever the app
+ * focused first (a route opened from a link or a restored state). The first Tab turns them on before focus moves, so a keyboard user
+ * never misses one.
  */
 export const RING_OFF_CLASS = 'no-focus-ring';
-let pointerInput = false;
+let pointerInput = true; // rings start off (index.html's <html> carries the class too, before this module runs)
 type KeyLike = { key?: string; isComposing?: boolean; keyCode?: number; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean };
 /** Keys that move or act on focus. Anything else (volume and media keys, shortcuts, letters) leaves the rings as they are. */
 const NAV_KEYS = new Set([
@@ -93,7 +98,7 @@ export function keyShowsRing(e: KeyLike, inTextEntry: boolean, touchOnlyDevice =
   return FIELD_NAV_KEYS.has(key) || (key === 'Enter' && !touchOnlyDevice);
 }
 
-/** A phone or tablet with no mouse or trackpad starts with rings off; anything else starts with them on, as browsers do. */
+/** A phone or tablet with no mouse or trackpad, where Enter in a text field is the on-screen keyboard's Search/Go key. */
 const touchOnly = (): boolean =>
   typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
 
@@ -106,7 +111,7 @@ export function trackInputModality(
     pointerInput = pointer;
     root.classList.toggle(RING_OFF_CLASS, pointer);
   };
-  set(touchOnlyDevice);
+  set(true);
   target.addEventListener('pointerdown', () => set(true), { capture: true, passive: true });
   target.addEventListener(
     'keydown',
