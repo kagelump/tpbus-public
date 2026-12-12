@@ -59,7 +59,6 @@ export interface HomePanelDeps {
   lang(): Lang;
   /** The device clock's offset from trusted time (data/trusted-time), when measured. Omitted: the device clock alone. */
   deviceClock?(): DeviceClockEstimate | null;
-  native(): boolean;
   /** The stop data could not be updated (the last refresh failed or was rejected): when the data in use was built. Null otherwise. */
   staleData?(): { builtAt: number } | null;
   /** A newer version needs an app update from the store, or null. */
@@ -73,9 +72,6 @@ export interface HomePanelDeps {
   openSide(locationId: Id): void;
   openRoute(routeId: Id, direction: 0 | 1): void;
   unstar(locationId: Id): void;
-  /** ◎'s job: a fresh fix, then forceOrigin. */
-  locate(): void;
-  openSettings(): void;
   /** The sheet's visible height changed (every frame of a drag or settle). */
   onHeight(px: number, p: number, settled: boolean): void;
   /** The carousel came to rest on a card. */
@@ -503,7 +499,6 @@ export class HomePanel {
       location: this.location,
       tab: this.tab,
       recents,
-      native: this.deps.native(),
       failed: this.failed,
       covered: this.covered,
       // Walk times are always from the person (not the stop or map centre the sheet may rank from); none without a fix.
@@ -640,12 +635,6 @@ export class HomePanel {
       return;
     }
     switch (btn.dataset.homeAction) {
-      case 'locate':
-        this.deps.locate();
-        break;
-      case 'settings':
-        this.deps.openSettings();
-        break;
       case 'dismiss-update':
         this.deps.dismissNativeUpdate?.();
         this.paint();

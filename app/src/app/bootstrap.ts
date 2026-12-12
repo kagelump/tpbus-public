@@ -1,4 +1,4 @@
-import { ICON_LOCATE } from '../ui/icons';
+import { ICON_LOCATE, ICON_LOCATE_OFF } from '../ui/icons';
 import { setButtonName } from '../ui/button-name';
 import { createPredictor } from './predictor';
 import { busFeeds } from './bus-feeds';
@@ -55,7 +55,15 @@ import { FleetService } from '../services/fleet';
 import { fleetDemand, journeyGps, stopEtaNeed } from '../core/live-demand';
 import { LaunchView, NearbyController, NearbyHintView, youDot } from '../features/location';
 import { FollowController, NO_SUSPEND, RideSearchPanel, suspendSummary } from '../features/follow';
-import { afterGesture, fabLook, followsYou, locateTap, userCamera, type MapMode } from '../core/location/locate-cycle';
+import {
+  afterGesture,
+  fabLook,
+  followsYou,
+  locateTap,
+  userCamera,
+  type LocateAvailability,
+  type MapMode,
+} from '../core/location/locate-cycle';
 import { BOOT_EFFECTS, settingEffects, SettingsController, SettingsMenu, SettingsView, type SettingEffect } from '../features/settings';
 import { watchSearchTaps, watchStalls } from '../measurement/responsiveness';
 import { recordWork, work } from '../measurement/work';
@@ -631,6 +639,8 @@ export function bootstrap(env: AppEnv): void {
   /** The heading the 3D camera faces: a GPS course while moving, else the compass (services/location holds it). */
   const userHeading = () => locationService.state.get().heading;
   let mapMode: MapMode = 'free'; // locate-FAB state (see setMapMode)
+  /** Set once launch's location start has settled: before then ◎ looks normal (the watch may still be starting). */
+  let locationSettled = false;
   /** Map-first nearby: ◎'s fix, the coarse origin of its search (in memory only) and the hint card (features/location, step 2.6a). */
   const nearby = new NearbyController({
     view: new NearbyHintView({
@@ -723,7 +733,6 @@ export function bootstrap(env: AppEnv): void {
     recents,
     lang: () => uiLang(),
     deviceClock: () => deviceClock.estimate(),
-    native: () => isNativeApp(),
     staleData: () => (dataLoaded && data.refreshProblem ? { builtAt: catIndex().builtAt } : null),
     nativeUpdate: () => {
       return nativeUpdate && OTA ? storeUpdateLink(OTA.platform) : null;
@@ -742,10 +751,6 @@ export function bootstrap(env: AppEnv): void {
       homeStore.removeFavorite(locId);
       syncSaveButton();
       home.refresh();
-    },
-    locate: () => locateNearby(),
-    openSettings: () => {
-      location.href = 'app-settings:'; // Capacitor hands this to iOS, which opens this app's Settings page
     },
     onHeight: (h, p, settled) => homeChrome.height(h, p, settled),
     onActiveCard: side => homeCtl.revealCard(side.locationId),
@@ -1266,7 +1271,20 @@ export function bootstrap(env: AppEnv): void {
     if (nearby.pending || (locationStartedAt && Date.now() - locationStartedAt < HOME_LOCATING_MS)) return 'locating';
     return 'off';
   }
-  const syncHomeLocation = () => home.setLocation(homeLocationState());
+  /** What ◎ shows: off when permission is denied, or launch settled without a watch or a fix (not allowed yet, so a tap asks).
+   *  A fix on its way (the watch, or ◎'s own request) is not off. */
+  function locateAvailability(): LocateAvailability {
+    if (!locationSupported()) return 'unsupported';
+    if (userFix() || nearby.pending) return 'ok';
+    const st = locationService.state.get();
+    if (st.permission === 'denied' || nearby.lastFailure === 'denied') return 'off';
+    return locationSettled && !st.watching ? 'off' : 'ok';
+  }
+  /** The sheet's location state and ◎'s look follow every location change together. */
+  const syncHomeLocation = () => {
+    home.setLocation(homeLocationState());
+    setMapMode(mapMode);
+  };
 
   // ---- map-first nearby: the map is the nearby surface. ◎ ranks stops locally, frames the nearest ones and shows
   // one hint card; there is no modal and no list. The coarse origin never leaves this variable.
@@ -3752,6 +3770,8 @@ export function bootstrap(env: AppEnv): void {
   $('locate').addEventListener('click', () => {
     if (router.mounted === 'search') goBack(); // what a tap outside the search bar does (the pointerdown handler leaves ◎ to do it here)
     const onRoute = router.mounted === 'route';
+    // Location gone while centred or in 3D (revoked): there is nothing to follow, so the tap asks for it again like a free ◎.
+    if (mapMode !== 'free' && locateAvailability() !== 'ok') setMapMode('free');
     const tap = locateTap(mapMode, onRoute); // core/location/locate-cycle
     if (tap.kind === 'nearby') {
       // On a route the tap hands the camera to you like a pan: leave centred/3D follow so the next fix does not pull it back.
@@ -4180,13 +4200,17 @@ export function bootstrap(env: AppEnv): void {
     syncHomeLocation();
     setTimeout(syncHomeLocation, HOME_LOCATING_MS + 50);
     locationService.state.subscribe((now, prev) => {
-      if (now.fix !== prev.fix) onLocationFix(now.fix); // not on a heading, permission or watch change
+      if (now.fix !== prev.fix)
+        onLocationFix(now.fix); // not on a heading, permission or watch change
+      // Permission granted or revoked (also on return from Settings: the tracker checks again on resume), or the watch started or stopped.
+      else if (now.permission !== prev.permission || now.watching !== prev.watching) syncHomeLocation();
     });
     const known = locationService.state.get().fix;
     if (known) onLocationFix(known); // as the tracker did for a late subscriber
     void locationService.start().then(() => {
       // Not allowed yet: launch asks nothing, so the sheet doesn't claim to be locating; it offers ◎ instead.
       if (!locationService.state.get().watching && !userFix()) locationStartedAt = 0;
+      locationSettled = true;
       syncHomeLocation();
     });
   }
@@ -4197,15 +4221,17 @@ export function bootstrap(env: AppEnv): void {
   function setMapMode(m: MapMode) {
     mapMode = m;
     const b = $('locate'),
-      look = fabLook(m, uiLang());
+      look = fabLook(m, uiLang(), locateAvailability());
     b.classList.toggle('centered', look.centered);
     b.classList.toggle('mode3d', look.mode3d);
+    b.classList.toggle('off', look.icon === 'locate-off');
     b.setAttribute('aria-label', look.label);
     b.title = look.label;
     if (look.icon === 'compass') {
       b.innerHTML = FAB_COMPASS;
       (b.firstElementChild as SVGElement).style.transform = `rotate(${-mapHost.liveCamera().bearing}deg)`;
-    } else if (!b.classList.contains('busy')) b.innerHTML = ICON_LOCATE;
+    } else if (b.dataset.icon !== look.icon) b.innerHTML = look.icon === 'locate-off' ? ICON_LOCATE_OFF : ICON_LOCATE;
+    b.dataset.icon = look.icon;
   }
   /** Put the map (or, with a stop open, the peek's free camera) on you: 2D north-up, or tilted and facing your heading in 3D. */
   function applyUserCamera(duration: number) {

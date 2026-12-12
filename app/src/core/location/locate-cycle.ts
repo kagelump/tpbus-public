@@ -33,14 +33,30 @@ export function afterGesture(mode: MapMode, own: boolean): MapMode {
 /** In 3D the camera follows you: each fix re-centres it and each heading turns it. */
 export const followsYou = (mode: MapMode) => mode === '3d';
 
-/** How ◎ looks in a mode: the blue ring off free, the compass in 3D, and its label (what the next tap does). */
+/** Whether ◎ can find you: `off` when location is off or not allowed (a tap asks again or explains how to turn it on), `unsupported` when
+ *  the device has none. A fix still on its way is `ok`: waiting is not location being off. */
+export type LocateAvailability = 'ok' | 'off' | 'unsupported';
+
+/** How ◎ looks in a mode: the blue ring off free, the compass in 3D, and its label (what the next tap does). Without location it is the
+ *  slashed ◎ in any mode (a shape, not only a colour), and its label says so before what a tap does. This replaced the sheet's
+ *  "Location is off" note. */
 export interface FabLook {
   centered: boolean;
   mode3d: boolean;
-  icon: 'locate' | 'compass';
+  icon: 'locate' | 'locate-off' | 'compass';
   label: string;
 }
-export function fabLook(mode: MapMode, lang: Lang): FabLook {
+export function fabLook(mode: MapMode, lang: Lang, availability: LocateAvailability = 'ok'): FabLook {
+  if (availability !== 'ok')
+    return {
+      centered: false,
+      mode3d: false,
+      icon: 'locate-off',
+      label:
+        availability === 'off'
+          ? tr(lang, '定位未開啟，顯示附近站牌', 'Location off. Show nearby stops')
+          : tr(lang, '此裝置無法定位', 'Location unavailable on this device'),
+    };
   const label =
     mode === 'free'
       ? tr(lang, '顯示附近站牌', 'Show nearby stops')

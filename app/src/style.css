@@ -2841,6 +2841,10 @@ svg.icon {
   background: #fff;
   border-color: #2a7fff;
 }
+/* Location off or not allowed: the slashed ◎ in a muted colour; the slash, not the colour, carries the meaning. */
+#locate.off {
+  color: var(--sub);
+}
 #locate.busy {
   animation: youpulse 1s ease-in-out infinite;
 }
