@@ -38,42 +38,94 @@ export function focusControl(el: HTMLElement | null | undefined, preventScroll =
 }
 
 /**
- * Whether the last input was a touch or a mouse rather than a key (trackInputModality). WebKit draws :focus-visible on a programmatic focus
- * after a tap, so moving focus for keyboard and screen reader users lit up the ⋯ button after a stop was dragged closed (owner, 2026-12-02).
+ * Focus rings follow the last input, for the whole page (#menubtn ring, owner 2026-12-02 and 2026-12-12). WebKit draws :focus-visible on
+ * any programmatic focus when nothing was focused by a key before, and an iOS tap never focuses the button it hits, so every focus move
+ * the app makes for keyboard and screen reader users (opening ⋯ focuses its first item; closing a sheet hands focus back to ⋯; a
+ * rerender restores the focused row) lit a thick ring for touch users. A per-element class was not enough: it was dropped on blur, and
+ * leaving the app (to the App Store, say) blurs the focused control, so coming back the restored focus showed its ring.
+ *
+ * So after a touch or a click the root carries `no-focus-ring` (style.css hides every :focus-visible outline under it) until a key that
+ * moves or acts on focus is pressed. Typing into a text field does not count: the iOS on-screen keyboard sends keydown for each letter,
+ * which used to turn rings back on for the next focus move. Screen readers draw their own focus, so they are not affected.
  */
+export const RING_OFF_CLASS = 'no-focus-ring';
 let pointerInput = false;
-const quiet = new Set<HTMLElement>();
-const QUIET_CLASS = 'quiet-focus';
-export function trackInputModality(target: Pick<EventTarget, 'addEventListener'> = document): void {
-  target.addEventListener('pointerdown', () => (pointerInput = true), { capture: true, passive: true });
+type KeyLike = { key?: string; isComposing?: boolean; keyCode?: number; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean };
+/** Keys that move or act on focus. Anything else (volume and media keys, shortcuts, letters) leaves the rings as they are. */
+const NAV_KEYS = new Set([
+  'Tab',
+  'Escape',
+  'Enter',
+  ' ',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Home',
+  'End',
+  'PageUp',
+  'PageDown',
+  'F6',
+]);
+/** In a text field only keys that leave it or move through results count: the on-screen keyboard never sends them. */
+const FIELD_NAV_KEYS = new Set(['Tab', 'Escape', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'F6']);
+
+/** Whether the focused element takes typed text (where the on-screen keyboard sends a keydown per letter). */
+export function isTextEntry(el: EventTarget | null): boolean {
+  const e = el as (HTMLElement & { type?: string }) | null;
+  if (!e || typeof e.tagName !== 'string') return false;
+  if (e.isContentEditable) return true;
+  const tag = e.tagName.toLowerCase();
+  if (tag === 'textarea') return true;
+  if (tag !== 'input') return false;
+  return !['button', 'checkbox', 'radio', 'range', 'color', 'file', 'image', 'reset', 'submit'].includes((e.type ?? 'text').toLowerCase());
+}
+
+/**
+ * Whether a key press means someone is using a keyboard to get around, so focus rings should show again. Enter in a text field counts
+ * only on a device with a mouse or trackpad: on a touch-only one it is the on-screen keyboard's Search/Go key.
+ */
+export function keyShowsRing(e: KeyLike, inTextEntry: boolean, touchOnlyDevice = false): boolean {
+  if (isImeKey(e)) return false;
+  const key = e.key ?? '';
+  if (key !== 'Tab' && (e.ctrlKey || e.metaKey || e.altKey)) return false; // a shortcut (Cmd+C, Ctrl+F), not navigation
+  if (!inTextEntry) return NAV_KEYS.has(key);
+  return FIELD_NAV_KEYS.has(key) || (key === 'Enter' && !touchOnlyDevice);
+}
+
+/** A phone or tablet with no mouse or trackpad starts with rings off; anything else starts with them on, as browsers do. */
+const touchOnly = (): boolean =>
+  typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
+
+export function trackInputModality(
+  target: Pick<EventTarget, 'addEventListener'> = document,
+  root: { classList: Pick<DOMTokenList, 'toggle'> } = document.documentElement,
+  touchOnlyDevice = touchOnly(),
+): void {
+  const set = (pointer: boolean) => {
+    pointerInput = pointer;
+    root.classList.toggle(RING_OFF_CLASS, pointer);
+  };
+  set(touchOnlyDevice);
+  target.addEventListener('pointerdown', () => set(true), { capture: true, passive: true });
   target.addEventListener(
     'keydown',
-    () => {
-      pointerInput = false;
-      for (const el of quiet) el.classList.remove(QUIET_CLASS); // the ring is back for the key that comes next
-      quiet.clear();
+    e => {
+      const k = e as KeyboardEvent;
+      if (keyShowsRing(k, isTextEntry(k.target), touchOnlyDevice)) set(false);
     },
     { capture: true },
   );
 }
+
 /**
- * focusControl for a focus move the user did not ask for (the control a closed sheet hands focus to): after a touch or a click it lands
- * without a ring (`.quiet-focus` until it blurs or a key is pressed); after a key it shows one as usual. Screen readers draw their own.
+ * focusControl for a focus move the user did not ask for (the control a closed sheet hands focus to). The page-wide `no-focus-ring`
+ * already hides the ring after a touch; `focusVisible: false` tells engines that take it not to draw one either.
  */
 export function focusQuietly(el: HTMLElement | null | undefined, preventScroll = true): boolean {
   if (!pointerInput) return focusControl(el, preventScroll);
   if (!isVisible(el)) return false;
-  el.classList.add(QUIET_CLASS);
-  quiet.add(el);
-  el.addEventListener(
-    'blur',
-    () => {
-      el.classList.remove(QUIET_CLASS);
-      quiet.delete(el);
-    },
-    { once: true },
-  );
-  el.focus({ preventScroll, focusVisible: false } as FocusOptions); // focusVisible where the engine takes it; the class covers the rest
+  el.focus({ preventScroll, focusVisible: false } as FocusOptions);
   return document.activeElement === el;
 }
 

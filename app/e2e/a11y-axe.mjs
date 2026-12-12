@@ -182,7 +182,7 @@ async function journey(locale, lang) {
     await page.locator('#menubtn').focus();
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => !document.getElementById('menu').hidden);
-    assert.equal(await activeId(), 'favbtn');
+    assert.equal(await activeId(), 'planbtn'); // 規劃路線 is first, then 收藏站牌
     await scan('⋯ menu');
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => document.getElementById('menu').hidden);
@@ -191,6 +191,8 @@ async function journey(locale, lang) {
     // Favourites (⋯ → 收藏站牌): the sheet at full on its starred tab, with the saved row.
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => !document.getElementById('menu').hidden);
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await activeId(), 'favbtn');
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => window.__tpbus.homeState.tab === 'starred' && window.__tpbus.homeState.detent === -1);
     await page.waitForFunction(() => !document.getElementById('home-tabs').inert && !!document.querySelector('#home-panel .hr'));
