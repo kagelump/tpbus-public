@@ -30,6 +30,7 @@ describe('renderStartupError', () => {
     expect(renderStartupError('zh-Hant', false)).toContain('>重試</button>');
     expect(renderStartupError('en', false)).toContain("Couldn't load stop data; connect and try again");
     expect(renderStartupError('en', false)).toContain('>Retry</button>');
+    expect(renderStartupError('en', false)).toContain('mascot-sorry');
   });
   it('disables the button while a retry runs', () => {
     expect(renderStartupError('en', true)).toMatch(/<button[^>]* disabled aria-busy="true">Retrying…<\/button>/);

@@ -233,6 +233,13 @@
 #plan-sheet .pl-state {
   margin: 4px 0;
 }
+/* No bus found: the puzzled bus buddy above the message. */
+#plan-sheet .pl-state.has-mascot .mascot {
+  display: block;
+  width: 72px;
+  height: auto;
+  margin: 4px 0 8px;
+}
 #plan-sheet .pl-state-head {
   margin: 0;
   font-weight: 600;

@@ -57,6 +57,7 @@ describe('the quick report sheet', () => {
     sheet.open('stop'); // retain the original entry and snapshot until submitted
     c.send();
     await vi.waitFor(() => expect(c.dlg.querySelector('h2')?.textContent).toBe('Thank you for your feedback!'));
+    expect(c.dlg.querySelector('.report-mascot svg')?.getAttribute('class')).toBe('mascot mascot-happy'); // the bus buddy beams
     expect(c.dlg.textContent).not.toContain(reply.reportId);
     expect(submit.mock.calls[1]).toEqual(submit.mock.calls[0]);
     expect(submit.mock.calls[0]?.[0]).toEqual({

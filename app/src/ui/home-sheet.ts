@@ -12,6 +12,7 @@ import { accuracyWarning, nearbyHint } from './nearby';
 import { howFarHtml, howFarWords } from './walk-label';
 import { disp, esc, mins, routeNameFor } from './cards';
 import { buttonNameHtml } from './button-name';
+import { mascotSvg } from './mascot';
 
 export type HomeTab = 'nearby' | 'starred' | 'recent';
 export const HOME_TABS: readonly HomeTab[] = ['nearby', 'starred', 'recent'];
@@ -243,6 +244,8 @@ function emptyNearby(model: HomeModel, lang: Lang): string {
   );
   return `<p class="home-empty">${esc(h.text)}</p>`;
 }
+/** An empty favorites or recents tab: the bus buddy beside the hint (decorative; the text carries the meaning). */
+const mascotNote = (text: string) => `<div class="mascot-note">${mascotSvg()}<p class="home-empty">${text}</p></div>`;
 const straightNote = (lang: Lang) =>
   `<p class="home-foot">${tr(lang, '步行時間與距離依直線距離估算，非步行路線。', 'Walking times and distances are from straight-line distance, not walking routes.')}</p>`;
 
@@ -329,12 +332,17 @@ export function renderHomePanel(v: HomeView): string {
       )
       .join('');
     if (!model.starred.length && !missing)
-      return `<p class="home-empty">${tr(lang, '還沒有收藏的站牌。開啟任一站牌後，點右上角的 ☆ 就能加入收藏。', 'No favorite stops yet. Open a stop and tap the ☆ in its header to save it.')}</p>`;
+      return mascotNote(
+        tr(
+          lang,
+          '還沒有收藏的站牌。開啟任一站牌後，點右上角的 ☆ 就能加入收藏。',
+          'No favorite stops yet. Open a stop and tap the ☆ in its header to save it.',
+        ),
+      );
     return `<ul class="hr-list">${model.starred.map(s => homeRow(s, v, true)).join('')}${missing}</ul>${model.origin ? straightNote(lang) : ''}`;
   }
   if (v.tab === 'recent') {
-    if (!v.recents.length)
-      return `<p class="home-empty">${tr(lang, '你開啟過的站牌和路線會出現在這裡。', 'Stops and routes you open appear here.')}</p>`;
+    if (!v.recents.length) return mascotNote(tr(lang, '你開啟過的站牌和路線會出現在這裡。', 'Stops and routes you open appear here.'));
     const rows = v.recents.map(r => (r.kind === 'stop' ? homeRow(r.side, v) : routeRow(r, lang))).join('');
     return `<ul class="hr-list">${rows}</ul><div class="home-clear"><button type="button" class="hn-btn" data-home-action="clear-recents" data-focus-key="home:action:clear-recents">${tr(lang, '清除最近紀錄', 'Clear recents')}</button></div>`;
   }

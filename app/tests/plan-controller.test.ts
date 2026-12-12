@@ -378,6 +378,11 @@ describe('planSheetHtml', () => {
     expect(planSheetHtml({ ...base, status: 'ready', plan: { itineraries: [], empty: 'noRoute' } }, 'zh-Hant', UI)).toContain(
       '搭巴啦沒有捷運資料',
     );
+    // The puzzled bus buddy shows only when no bus was found, not when a stop is too far.
+    expect(planSheetHtml({ ...base, status: 'ready', plan: { itineraries: [], empty: 'noRoute' } }, 'en', UI)).toContain('mascot-puzzled');
+    expect(planSheetHtml({ ...base, status: 'ready', plan: { itineraries: [], empty: 'noStopsNearDestination' } }, 'en', UI)).not.toContain(
+      'mascot',
+    );
     const c = controller({ arrivals: () => Promise.reject(new Error('x')) });
     await c.start(TRIP);
     const html = planSheetHtml(c.view.get(), 'zh-Hant', UI);

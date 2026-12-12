@@ -3,6 +3,7 @@ import { esc } from './cards';
 import { type Lang, tr, langButtonText, langButtonAria, DEFAULT_LANG } from '../core/i18n';
 import { aboutScopeNote } from '../core/scope';
 import { SITE_ORIGIN } from '../config';
+import { mascotSvg } from './mascot';
 
 export interface AboutPlatforms {
   snapshot: string;
@@ -30,7 +31,7 @@ export function renderAboutHtml(
       ? `${nativeName} ${esc(native.version)} / OTA ${esc(version)}`
       : `${tr(lang, '版本', 'Version')} ${esc(version)}`
     : '';
-  return `<section class="about-app"><p class="about-name"><b>${tr(lang, '搭巴啦！', 'Dabala!')}</b>${version ? ` <span class="about-ver" data-about-action="ver">${verText}${channel === 'beta' ? tr(lang, ' · 測試通道', ' · beta channel') : ''}</span>` : ''}</p>
+  return `<section class="about-app">${mascotSvg('default', { bubble: 'dots', className: 'about-mascot' })}<p class="about-name"><b>${tr(lang, '搭巴啦！', 'Dabala!')}</b>${version ? ` <span class="about-ver" data-about-action="ver">${verText}${channel === 'beta' ? tr(lang, ' · 測試通道', ' · beta channel') : ''}</span>` : ''}</p>
   <p>${tr(
     lang,
     '<b>非官方應用。</b>本應用與臺北市政府、新北市政府及任何公車業者無隸屬關係，到站時間可能與實際不符。',
