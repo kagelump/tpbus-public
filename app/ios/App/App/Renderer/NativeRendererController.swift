@@ -364,8 +364,11 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       return
     }
 
+    // The context parts it carries over the ones held (contract §19 C1): what the renderer holds if it applies.
+    let context = tx.replace.context?.merged(over: scene.context)
+
     // Route lines sent by shape reference must resolve against this renderer's road shapes; otherwise the page resends them with points.
-    if let ctx = tx.replace.context, case let missing = unresolvedRouteShapes(ctx), !missing.isEmpty {
+    if let ctx = context, tx.replace.context?.routes != nil, case let missing = unresolvedRouteShapes(ctx), !missing.isEmpty {
       revision = tx.revision
       send(.missingRouteShapes(generation: generation, revision: tx.revision, keys: missing))
       return
@@ -405,7 +408,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       contextEpoch: nextEpoch,
       viewport: tx.replace.viewport ?? prev.viewport,
       basemap: tx.replace.basemap ?? prev.basemap,
-      context: tx.replace.context ?? prev.context,
+      context: context ?? prev.context,
       fleet: tx.replace.fleet ?? prev.fleet,
       signals: tx.replace.signals ?? prev.signals,
       location: tx.replace.location ?? prev.location,
@@ -1565,7 +1568,9 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     let ctx = scene.context
     let highlightsChanged = previous?.highlights != ctx.highlights
     let routesChanged = previous?.routes != ctx.routes
-    let stopsChanged = previous?.stops != ctx.stops
+    // The stop state and the route's stops are separate parts on the wire (contract §19 C2); the layers below read them together.
+    let stopsChanged = previous?.stops != ctx.stops || previous?.routeStops != ctx.routeStops
+    let allStops = ctx.allStops
     let calloutsChanged = previous?.callouts != ctx.callouts
     // A full sync (style load, resume) writes every source: they may be new and empty.
     if previous == nil { sourceInputs.reset() }
@@ -1694,7 +1699,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     if stopsChanged || calloutsChanged {
       let namedByCallout = StopLabels.routeStopsNamed(by: ctx.callouts ?? [])
       var routeStopFeatures: [MLNShape] = []
-      for s in ctx.stops where s.coordinate.count == 2 {
+      for s in allStops where s.coordinate.count == 2 {
         guard let occ = s.routeOccurrence else { continue }
         let f = MLNPointFeature()
         f.coordinate = CLLocationCoordinate2D(latitude: s.coordinate[1], longitude: s.coordinate[0])
@@ -1717,7 +1722,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
         routeStopFeatures.append(f)
       }
       // Built from the stops with a route occurrence and the names callouts take: rewritten only when those change.
-      let inputs = RouteStopInputs(stops: ctx.stops.filter { $0.routeOccurrence != nil && $0.coordinate.count == 2 }, named: namedByCallout)
+      let inputs = RouteStopInputs(stops: allStops.filter { $0.routeOccurrence != nil && $0.coordinate.count == 2 }, named: namedByCallout)
       if sourceInputs.changed(Src.routeStops, inputs) { writeSource(style, Src.routeStops, routeStopFeatures) }
     }
 
@@ -1725,17 +1730,17 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     if stopsChanged {
       // With a catalog the base layer is the catalog's (syncCatalogStops); the context then holds only the active sides.
       if !ownsStopCatalog {
-        let base = StopSplit.base(ctx.stops)
+        let base = StopSplit.base(allStops)
         if base != shownBaseStops {
           shownBaseStops = base
           writeSource(style, Src.stops, base.map(Self.baseStopFeature))
         }
       }
       // One name per cluster of a place's sides (StopLabels); with a stop open, the other places recede (as the web map dims them).
-      let labelled = StopLabels.labelled(ctx.stops)
-      let anyOpen = StopSplit.anyOpen(ctx.stops)
+      let labelled = StopLabels.labelled(allStops)
+      let anyOpen = StopSplit.anyOpen(allStops)
       var activeFeatures: [MLNShape] = []
-      for (index, s) in ctx.stops.enumerated() where s.coordinate.count == 2 && StopSplit.isActive(s) {
+      for (index, s) in allStops.enumerated() where s.coordinate.count == 2 && StopSplit.isActive(s) {
         let f = MLNPointFeature()
         f.coordinate = CLLocationCoordinate2D(latitude: s.coordinate[1], longitude: s.coordinate[0])
         let roleBonus = s.role == .focused ? -1000.0 : (s.role == .relevant ? -500.0 : 0.0)
@@ -1756,7 +1761,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       }
       writeSource(style, Src.stopsActive, activeFeatures)
       // The base layers leave the active sides to the active layers, and recede while a stop is open: layer properties, no re-tiling.
-      let activeIds = StopSplit.activeLocationIds(ctx.stops)
+      let activeIds = StopSplit.activeLocationIds(allStops)
       let activeIdsChanged = activeIds != shownActiveIds
       if activeIdsChanged {
         shownActiveIds = activeIds

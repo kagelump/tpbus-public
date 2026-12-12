@@ -1,4 +1,5 @@
 import {
+  mergeContext,
   DEFAULT_STYLE_CONFIG,
   StyleConfigStore,
   type CameraAxis,
@@ -202,6 +203,7 @@ export class FakeRenderer implements TPBusRenderer, RendererDiagnostics {
     this.scene = {
       ...this.scene,
       ...replace,
+      context: mergeContext(this.scene.context, replace.context),
       fleet: { tracks: nextFleet.tracks },
       contextEpoch,
     };

@@ -6,6 +6,9 @@ import XCTest
 /// the same Codable types and checks the plugin and controller use (TPBusRendererPlugin's JSONDecoder, SceneValidation). A payload change
 /// this decoder does not understand fails here. The Android JVM test (RendererWireFixtureTest.kt) reads the same files.
 final class WireFixtureTests: XCTestCase {
+  /// A renderer that holds no context, to merge a transaction's parts over.
+  private static let empty = WireTransitContext(routes: [], stops: [], highlights: [])
+
   private struct Decoded {
     var initialize: WireInitializeRequest?
     var updates: [String: WireSceneTransaction] = [:]
@@ -68,7 +71,7 @@ final class WireFixtureTests: XCTestCase {
     for platform in ["ios", "android"] {
       let d = try decode(platform)
       XCTAssertNotNil(d.initialize?.styleConfig, platform)
-      XCTAssertEqual(d.updates.count, 7, platform)
+      XCTAssertEqual(d.updates.count, 8, platform)
       XCTAssertEqual(d.cameras.count, 2, platform)
       XCTAssertEqual(d.cancels["cancelCamera"], "cam-2", platform)
       XCTAssertEqual(d.resume?.snapshot.contextEpoch, 3, platform)
@@ -77,7 +80,7 @@ final class WireFixtureTests: XCTestCase {
 
   func testIosWireCarriesShapeReferencesAndKnotColumns() throws {
     let d = try decode("ios")
-    let route = try XCTUnwrap(d.updates["update.context.stopOpen"]?.replace.context?.routes.first)
+    let route = try XCTUnwrap(d.updates["update.context.stopOpen"]?.replace.context?.routes?.first)
     XCTAssertTrue(route.points.isEmpty)
     XCTAssertEqual(route.shape, WireRouteShapeRef(key: "tpe:R307:0", token: "a1b2c3d4", fromVertex: 3, toVertex: 5))
     let fleet = try XCTUnwrap(d.updates["update.fleet"]?.replace.fleet)
@@ -98,7 +101,7 @@ final class WireFixtureTests: XCTestCase {
     let d = try decode("ios")
     let open = try XCTUnwrap(d.updates["update.context.stopOpen"])
     XCTAssertEqual(open.contextEpoch, 2)
-    let ctx = try XCTUnwrap(open.replace.context)
+    let ctx = try XCTUnwrap(open.replace.context).merged(over: Self.empty)
     XCTAssertEqual(ctx.stops.map(\.role), [.focused, .relevant, .context])
     XCTAssertEqual(ctx.stops.map { $0.selected ?? false }, [true, false, false])
     XCTAssertEqual(ctx.stops.map(\.colorIndex), [0, 1, nil])
@@ -114,22 +117,24 @@ final class WireFixtureTests: XCTestCase {
 
     let switched = try XCTUnwrap(d.updates["update.context.sideSwitch"])
     XCTAssertNil(switched.contextEpoch) // emphasis moves within the same context epoch
-    XCTAssertEqual(switched.replace.context?.stops.map { $0.selected ?? false }, [false, true, false])
+    XCTAssertEqual(switched.replace.context?.stops?.map { $0.selected ?? false }, [false, true, false])
     XCTAssertEqual(switched.replace.context?.callouts?.map(\.emphasis), ["normal", "selected", "muted"])
     XCTAssertEqual(switched.replace.partNames, ["context"])
 
     let closed = try XCTUnwrap(d.updates["update.context.close"])
     XCTAssertEqual(closed.contextEpoch, 4)
-    XCTAssertEqual(closed.replace.context?.stops.isEmpty, true)
-    XCTAssertNil(closed.replace.context?.callouts)
+    XCTAssertEqual(closed.replace.context?.stops?.isEmpty, true)
+    XCTAssertEqual(closed.replace.context?.routeStops?.isEmpty, true)
+    XCTAssertEqual(closed.replace.context?.callouts, []) // protocol 2: cleared with an empty list, never left out
   }
 
   func testRouteOccurrences() throws {
     let route = try XCTUnwrap(try decode("ios").updates["update.context.route"])
     XCTAssertEqual(route.contextEpoch, 3)
-    let ctx = try XCTUnwrap(route.replace.context)
+    let ctx = try XCTUnwrap(route.replace.context).merged(over: Self.empty)
     XCTAssertEqual(ctx.routes.map { $0.branch ?? false }, [false, true])
-    let occ = ctx.stops.compactMap(\.routeOccurrence)
+    XCTAssertEqual(ctx.stops, [])
+    let occ = (ctx.routeStops ?? []).compactMap(\.routeOccurrence)
     XCTAssertEqual(occ.map(\.occurrence), [0, 1, 2])
     XCTAssertEqual(occ.map { $0.isSelected ?? false }, [true, false, false])
     XCTAssertEqual(occ.map { $0.isContext ?? false }, [false, true, false])
@@ -141,6 +146,16 @@ final class WireFixtureTests: XCTestCase {
     XCTAssertEqual(callouts.map { $0.target?.occurrence }, [1, 2])
     XCTAssertEqual(callouts[1].target?.routeId, "tpe:R307")
     XCTAssertEqual(ctx.highlights.map(\.kind), ["nextBus"])
+  }
+
+  func testRideAheadCarriesItsHighlightAlone() throws {
+    // Protocol 2 (contract §19 C1): the route's stops and pills are left out, so the renderer keeps the ones it holds.
+    let ahead = try XCTUnwrap(try decode("ios").updates["update.context.rideAhead"])
+    let parts = try XCTUnwrap(ahead.replace.context)
+    XCTAssertEqual(parts.highlights?.map(\.kind), ["approach"])
+    XCTAssertEqual([parts.routes == nil, parts.stops == nil, parts.routeStops == nil, parts.callouts == nil], [true, true, true, true])
+    let route = try XCTUnwrap(try decode("ios").updates["update.context.route"]?.replace.context).merged(over: Self.empty)
+    XCTAssertEqual(parts.merged(over: route).routeStops, route.routeStops)
   }
 
   func testFleetSignalsChromeAndCamera() throws {

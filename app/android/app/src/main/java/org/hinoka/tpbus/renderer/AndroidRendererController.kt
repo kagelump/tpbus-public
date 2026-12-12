@@ -378,9 +378,9 @@ internal class AndroidRendererController(
         }
     }
 
-    private fun applyScene(parts: JSONObject, epoch: Long, rev: Long, rawStyle: String?) {
+    private fun applyScene(parts: JSONObject, epoch: Long, rev: Long, rawStyle: String?, whole: Boolean = false) {
         require(epoch >= scene.context)
-        val parsed = Scene.read(parts, epoch, scene)
+        val parsed = Scene.read(parts, epoch, scene, whole)
         val baseStyle = rawStyle?.let(::validateBaseStyle)
         val resolution = ShapeResolution(assets.shapes)
         val next = if (parsed.transit === scene.transit) parsed else parsed.copy(transit = resolution.transit(parsed.transit))
@@ -428,7 +428,7 @@ internal class AndroidRendererController(
             val snap = o.obj("snapshot")
             seenRevision = maxOf(seenRevision, rev)
             try {
-                applyScene(snap, snap.sequence("contextEpoch"), rev, o.string("baseStyleJSON"))
+                applyScene(snap, snap.sequence("contextEpoch"), rev, o.string("baseStyleJSON"), whole = true)
             } catch (missing: MissingRouteShapes) {
                 reject(generation, rev, "missingRouteShape", missingRouteShapes = missing.keys)
             } catch (missing: MissingPaths) {

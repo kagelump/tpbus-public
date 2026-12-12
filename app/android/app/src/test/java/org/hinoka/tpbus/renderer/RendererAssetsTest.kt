@@ -124,9 +124,9 @@ class RendererAssetsTest {
         assertEquals(listOf("Park", "", "公園", "Hospital"), base.map { it.en })
         val selected = Stop("a", "tpe:1", base[0].position, "Park", null, Role.FOCUSED, 5.0, null, 0, true, null)
         val neutral = selected.copy(id = "tpe:2", selected = false, role = Role.CONTEXT, palette = null)
-        val browse = Transit(emptyList(), listOf(selected, neutral), emptyList(), emptyList())
+        val browse = Transit(emptyList(), listOf(selected, neutral), emptyList(), emptyList(), emptyList())
         assertEquals(StopLayers(listOf(selected), listOf("tpe:1"), true, false), StopLayers.from(browse))
         val occurrence = neutral.copy(occurrence = StopOccurrence("tpe:R1", 0, 0, true, false, false, false))
-        assertEquals(StopLayers(listOf(selected, occurrence), emptyList(), false, true), StopLayers.from(browse.copy(stops = listOf(selected, occurrence))))
+        assertEquals(StopLayers(listOf(selected, occurrence), emptyList(), false, true), StopLayers.from(browse.copy(placeStops = listOf(selected), routeStops = listOf(occurrence))))
     }
 }

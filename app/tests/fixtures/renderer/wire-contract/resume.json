@@ -1,5 +1,5 @@
 {
-  "revision": 8,
+  "revision": 9,
   "snapshot": {
     "contextEpoch": 4,
     "viewport": {
@@ -43,7 +43,8 @@
           }
         }
       ],
-      "stops": [
+      "stops": [],
+      "routeStops": [
         {
           "placeId": "tpe:place-1001",
           "locationId": "tpe:loc-2001",

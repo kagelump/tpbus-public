@@ -81,9 +81,10 @@ describe('native wire contract fixtures', async () => {
     });
     expect(fleetUpdate.tracks[0].knots).toBeUndefined();
     expect(fleetUpdate.tracks[0].motion.brk).toEqual([2]);
-    expect(
-      by('update-context-route').transaction.replace.context.stops.every((s: { routeOccurrence?: unknown }) => s.routeOccurrence),
-    ).toBe(true);
+    const route = by('update-context-route').transaction.replace.context;
+    expect(route.stops).toEqual([]); // protocol 2: route stop occurrences are their own part
+    expect(route.routeStops.length).toBeGreaterThan(0);
+    expect(route.routeStops.every((s: { routeOccurrence?: unknown }) => s.routeOccurrence)).toBe(true);
     expect(by('initialize').baseStyleJSON).toBeTypeOf('string');
   });
 

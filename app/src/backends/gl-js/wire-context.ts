@@ -123,7 +123,7 @@ export class WireContext {
       keep = <T>(prev: T | undefined, next: T): T => (prev !== undefined && sameData(prev, next) ? prev : next),
       part = (f: (h: SemanticHighlight) => boolean) => ctx.highlights.filter(f);
     const placeStops = this.baseOf(ctx.stops),
-      routeStops = keep(was?.routeStops, this.routeStopsOf(ctx.stops));
+      routeStops = keep(was?.routeStops, this.routeStopsOf(ctx.routeStops ?? []));
     if (this.dropped !== ctx.routes) this.dropped = null;
     const route = this.dropped
       ? null

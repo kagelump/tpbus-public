@@ -5,7 +5,8 @@ import org.json.JSONObject
 import kotlin.math.cos
 import kotlin.math.roundToInt
 
-internal const val PROTOCOL_VERSION = 1
+/** 2 (contract §19): a transaction's context carries only the parts it replaces, and route stop occurrences are their own part. */
+internal const val PROTOCOL_VERSION = 2
 internal const val METRES_PER_DEGREE = 111_320.0
 internal fun json(vararg fields: Pair<String, Any?>) = JSONObject().also { out ->
     fields.forEach { (key, value) -> if (value != null) out.put(key, value) }
@@ -164,38 +165,62 @@ internal data class Route(val id: String, val direction: Int, val points: List<G
 internal data class Highlight(val lines: List<Geo>, val polygon: List<Geo>, val color: Int?, val selected: Boolean, val kind: String)
 internal data class Callout(val id: String, val kind: String, val position: Geo, val text: String, val secondary: String?,
     val color: Int?, val emphasis: String, val priority: Double, val leader: Boolean, val actionable: Boolean)
-internal data class Transit(val routes: List<Route>, val stops: List<Stop>, val highlights: List<Highlight>, val callouts: List<Callout>) {
+/**
+ * The transit context, kept as its wire parts (`stops`: stop state; `routeStops`: route stop occurrences, contract §19 C2) so a transaction
+ * can replace any of them. [stops] is both, what the layers draw.
+ */
+internal data class Transit(val routes: List<Route>, val placeStops: List<Stop>, val routeStops: List<Stop>, val highlights: List<Highlight>,
+    val callouts: List<Callout>) {
+    val stops: List<Stop> = if (routeStops.isEmpty()) placeStops else placeStops + routeStops
+
     companion object {
-        fun read(o: JSONObject) = Transit(
-            o.items("routes") {
-                it.id("routeId")
-                Route(it.id("id"), it.direction(), it.points("points"), it.bool("approximate") || it.flag("branch"),
-                    it.number("opacity") ?: 1.0, it.optional("shape")?.let(RouteShapeRef::read))
-            },
-            o.items("stops") {
-                Stop(it.id("placeId"), it.id("locationId"), it.geo("coordinate"), it.text("label"), it.string("secondaryLabel"),
-                    it.role(), it.number("weight") ?: 0.0, it.number("bearingDeg"), it.palette(), it.flag("selected"),
-                    it.optional("routeOccurrence")?.let(StopOccurrence::read))
-            },
-            o.items("highlights") {
-                it.id("id")
-                Highlight(it.points("points"), if (it.has("polygon")) it.points("polygon") else emptyList(), it.palette(), it.flag("selected"),
-                    it.choice("kind", "boardingArea", "approach", "lane", "bay", "island", "crossing", "nextBus", "planLeg"))
-            },
-            o.optionalItems("callouts") {
-                val target = it.optional("target")
-                target?.let { t ->
-                    when (t.choice("kind", "stop", "routeStop")) {
-                        "stop" -> t.id("placeId")
-                        else -> { t.id("routeId"); t.direction(); require(t.int("occurrence") >= 0) }
-                    }
-                    t.id("locationId")
-                }
-                Callout(it.id("id"), it.choice("kind", "boardingSide", "selectedStop", "routeStop", "terminus"), it.geo("anchor"),
-                    it.id("text"), it.string("secondaryText"), it.palette(), it.choice("emphasis", "selected", "normal", "muted"),
-                    it.num("priority"), it.bool("leader"), target != null)
-            }.unique { it.id },
+        /** A snapshot's context: every required part (`routeStops` and `callouts` absent are none). */
+        fun read(o: JSONObject) = Transit(routes(o), stops(o, "stops"), if (o.has("routeStops")) stops(o, "routeStops") else emptyList(),
+            highlights(o), if (o.has("callouts")) callouts(o) else emptyList())
+
+        /**
+         * A transaction's context (§19 C1): a part present replaces that part whole (an empty list clears it), one left out is [previous]'s.
+         * A part sent as null fails to read, so the transaction is refused.
+         */
+        fun replace(o: JSONObject, previous: Transit) = Transit(
+            if (o.has("routes")) routes(o) else previous.routes,
+            if (o.has("stops")) stops(o, "stops") else previous.placeStops,
+            if (o.has("routeStops")) stops(o, "routeStops") else previous.routeStops,
+            if (o.has("highlights")) highlights(o) else previous.highlights,
+            if (o.has("callouts")) callouts(o) else previous.callouts,
         )
+
+        private fun routes(o: JSONObject) = o.items("routes") {
+            it.id("routeId")
+            Route(it.id("id"), it.direction(), it.points("points"), it.bool("approximate") || it.flag("branch"),
+                it.number("opacity") ?: 1.0, it.optional("shape")?.let(RouteShapeRef::read))
+        }
+
+        private fun stops(o: JSONObject, key: String) = o.items(key) {
+            Stop(it.id("placeId"), it.id("locationId"), it.geo("coordinate"), it.text("label"), it.string("secondaryLabel"),
+                it.role(), it.number("weight") ?: 0.0, it.number("bearingDeg"), it.palette(), it.flag("selected"),
+                it.optional("routeOccurrence")?.let(StopOccurrence::read))
+        }
+
+        private fun highlights(o: JSONObject) = o.items("highlights") {
+            it.id("id")
+            Highlight(it.points("points"), if (it.has("polygon")) it.points("polygon") else emptyList(), it.palette(), it.flag("selected"),
+                it.choice("kind", "boardingArea", "approach", "lane", "bay", "island", "crossing", "nextBus", "planLeg"))
+        }
+
+        private fun callouts(o: JSONObject) = o.items("callouts") {
+            val target = it.optional("target")
+            target?.let { t ->
+                when (t.choice("kind", "stop", "routeStop")) {
+                    "stop" -> t.id("placeId")
+                    else -> { t.id("routeId"); t.direction(); require(t.int("occurrence") >= 0) }
+                }
+                t.id("locationId")
+            }
+            Callout(it.id("id"), it.choice("kind", "boardingSide", "selectedStop", "routeStop", "terminus"), it.geo("anchor"),
+                it.id("text"), it.string("secondaryText"), it.palette(), it.choice("emphasis", "selected", "normal", "muted"),
+                it.num("priority"), it.bool("leader"), target != null)
+        }.unique { it.id }
     }
 }
 internal data class Phase(val state: String, val until: Double, val flashing: Boolean)
@@ -287,10 +312,12 @@ internal data class FleetDelta(val paths: List<MotionPath>, val tracks: List<Veh
 internal data class Scene(val context: Long, val viewport: Viewport, val basemap: Basemap, val transit: Transit,
     val signals: List<Signal>, val rider: Rider, val interaction: Interaction, val profile: Profile, val watches: List<Watch>) {
     companion object {
-        fun read(o: JSONObject, context: Long, previous: Scene? = null) = Scene(
+        /** A snapshot ([whole]: initialize, resume) or a transaction's parts over [previous] (§19 C1: a context part left out is unchanged). */
+        fun read(o: JSONObject, context: Long, previous: Scene? = null, whole: Boolean = previous == null) = Scene(
             context, o.optional("viewport")?.let(Viewport::read) ?: requireNotNull(previous).viewport,
             o.optional("basemap")?.let(Basemap::read) ?: requireNotNull(previous).basemap,
-            o.optional("context")?.let(Transit::read) ?: requireNotNull(previous).transit,
+            o.optional("context")?.let { if (whole) Transit.read(it) else Transit.replace(it, requireNotNull(previous).transit) }
+                ?: requireNotNull(previous).transit,
             o.optional("signals")?.items("heads", Signal::read)?.unique { it.id } ?: previous?.signals ?: emptyList(),
             o.optional("location")?.let(Rider::read) ?: requireNotNull(previous).rider,
             o.optional("interaction")?.let(Interaction::read) ?: requireNotNull(previous).interaction,

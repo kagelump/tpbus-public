@@ -3,6 +3,7 @@
 import {
   DEFAULT_STYLE_CONFIG,
   RENDERER_PROTOCOL_VERSION,
+  mergeContext,
   StyleConfigStore,
   sortHitCandidates,
   framingBandCorners,
@@ -289,8 +290,11 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
       this.emit({ kind: 'sceneRejected', generation, revision, reason: 'invalidPayload', recoverable: false });
       return;
     }
+    // The context parts it carries over the ones held (contract §19 C1), validated as the merged result (C7).
+    const context = mergeContext(this.scene.context, replace.context);
     const routes = replace.context?.routes;
-    if (invalidSceneParts(replace) || (routes !== this.scene.context.routes && invalidRoutes(routes))) {
+    const nullPart = replace.context && Object.values(replace.context).some(v => v === null); // clear a part with [], never null (C1)
+    if (nullPart || invalidSceneParts({ ...replace, context }) || (routes !== this.scene.context.routes && invalidRoutes(routes))) {
       this.emit({ kind: 'sceneRejected', generation, revision, reason: 'invalidPayload', recoverable: false });
       return;
     }
@@ -317,6 +321,7 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
     this.scene = {
       ...this.scene,
       ...replace,
+      context: replace.context ? context : previous.context,
       fleet: { tracks: replace.fleet?.tracks ?? this.scene.fleet.tracks },
       contextEpoch: nextEpoch,
     };

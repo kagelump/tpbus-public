@@ -181,7 +181,10 @@ const sideSwitchContext: TransitContext = {
   })),
 };
 
-/** A route open: its line, route-stop occurrences (context, selected, loop, terminal, ride destination) and next-bus line (contextEpoch 3). */
+/**
+ * A route open: its line, route-stop occurrences in their own part (context, selected, loop, terminal, ride destination) and next-bus line
+ * (contextEpoch 3).
+ */
 const routeContext: TransitContext = {
   routes: [
     { ...stopContext.routes[0]!, id: 'route-307-0-main', opacity: 1 },
@@ -197,7 +200,8 @@ const routeContext: TransitContext = {
       branch: true,
     },
   ],
-  stops: [
+  stops: [],
+  routeStops: [
     {
       placeId: 'tpe:P100',
       locationId: 'tpe:L100',
@@ -462,7 +466,10 @@ async function encode(caps: Caps): Promise<WireFixtureMessage[]> {
   client.requestCamera(cameraFit);
   next = 'cancelCamera';
   client.cancelCamera('cam-2');
-  update('update.context.close', { context: { routes: [], stops: [], highlights: [] } }, 4);
+  update('update.context.rideAhead', {
+    context: { highlights: [{ id: 'ride-ahead', kind: 'approach', points: routeContext.highlights[0]!.points }] },
+  });
+  update('update.context.close', { context: { routes: [], stops: [], routeStops: [], highlights: [], callouts: [] } }, 4);
   await client.resume({
     revision: revision + 1,
     snapshot: { ...emptyScene, contextEpoch: 3, context: routeContext, fleet, signals },
