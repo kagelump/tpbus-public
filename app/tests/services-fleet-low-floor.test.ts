@@ -72,12 +72,13 @@ function setup() {
   const fleet = new FleetService(deps);
   fleet.ensurePredictor();
   fleet.prime('tpe'); // starts the map's Taipei poller
-  const ask = () =>
-    fleet.nextBusToStop({ pattern: 'tpe:R:0', occurrence: 1, eta: null, delayMs: 0, horizonMs: 0, drawn: () => null })!.next;
+  const result = () => fleet.nextBusToStop({ pattern: 'tpe:R:0', occurrence: 1, eta: null, delayMs: 0, horizonMs: 0, drawn: () => null });
+  const ask = () => result()!.next;
   return {
     feed: (b: Batch) => onBatch.forEach(cb => cb(b)),
     pickNext: (v: VehicleKey | null) => void (next = v ? pick(v) : null),
     ask,
+    result,
   };
 }
 
@@ -87,6 +88,8 @@ describe('FleetService.nextBusToStop: the picked bus’s vehicle kind', () => {
     s.feed(batch(fix('tpe:A', true), fix('tpe:B', false), fix('tpe:C')));
     s.pickNext('tpe:A');
     expect(s.ask()).toMatchObject({ vehicle: 'tpe:A', lowFloor: true, stopsAway: 2 });
+    const r = s.result()!;
+    expect(r.candidates[0]).toBe(r.next); // the pick's candidate entry is the same object, kind included
     s.pickNext('tpe:B');
     expect(s.ask()).toMatchObject({ vehicle: 'tpe:B', lowFloor: false });
     s.pickNext('tpe:C');

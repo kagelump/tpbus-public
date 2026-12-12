@@ -129,8 +129,10 @@ export function rideBanner(i: RideBannerInput): RideBanner {
     }
     if (sel !== null && sel >= n && sel < names.length) {
       const nb = i.nextBus();
-      sub = nb
-        ? tr(lang, `你的站 ${names[sel]}：${nextBusText(nb, lang)}`, `Your stop ${names[sel]}: ${nextBusText(nb, lang)}`)
+      // the rider is on a bus already: its distance to the stop, not what kind of bus it is
+      const far = nb && nextBusText({ stopsAway: nb.stopsAway, distanceM: nb.distanceM }, lang);
+      sub = far
+        ? tr(lang, `你的站 ${names[sel]}：${far}`, `Your stop ${names[sel]}: ${far}`)
         : tr(lang, `你的站 ${names[sel]}：還有 ${sel - n + 1} 站`, `Your stop ${names[sel]}: ${sel - n + 1} more`);
     }
   } else if (b) {

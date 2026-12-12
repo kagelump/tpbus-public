@@ -234,7 +234,10 @@ export class FleetService {
       reportedPast: this.reportedPastFor(pr, q.pattern, q.occurrence),
     });
     const lowFloor = result.next ? this.lowFloor.get(result.next.vehicle) : undefined;
-    return lowFloor === undefined ? result : { ...result, next: { ...result.next!, lowFloor } };
+    if (lowFloor === undefined) return result;
+    const next = { ...result.next!, lowFloor };
+    // the candidate that is the pick gets the same copy, so `next` and its entry in `candidates` stay one object
+    return { ...result, next, candidates: result.candidates.map(c => (c === result.next ? next : c)) };
   }
   /** What a GPS batch says about each bus itself (its vehicle kind); a report that does not say keeps the last one heard. */
   private noteVehicles(batch: Batch): void {

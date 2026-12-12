@@ -96,6 +96,11 @@ describe('rideBanner on the route', () => {
     expect(banner({ bus, selected: 2, nextBus }).sub).toBe('你的站 C 站：2 站 · 700 m');
     expect(banner({ bus, selected: 2, nextBus, lang: 'en' }).sub).toBe('Your stop C 站: 2 stops · 700 m');
   });
+  it('leaves out the vehicle kind: the rider is already on the bus', () => {
+    const bus = onRoute(100),
+      nextBus = () => ({ stopsAway: 2, distanceM: 700, lowFloor: true });
+    expect(banner({ bus, selected: 2, nextBus, lang: 'en' }).sub).toBe('Your stop C 站: 2 stops · 700 m');
+  });
   it('drops a selected stop the bus has passed, and reads no next bus for it', () => {
     let asked = 0;
     const b = banner({ bus: onRoute(500), selected: 0, nextBus: () => (asked++, null) });
