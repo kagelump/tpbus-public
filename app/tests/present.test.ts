@@ -81,6 +81,18 @@ describe('presentation model (issue #8)', () => {
     expect(p.statusGroups).toEqual([{ text: '未發車', rows: expect.any(Array) }]);
     expect(p.statusGroups[0]!.rows.map(x => x.arrival.routeName)).toEqual(['12', '270']);
   });
+  it('the 無預估 summary names a route once when two of its patterns share a status (a branch, a short trip)', () => {
+    const p = run(
+      res([
+        a({ key: '1', routeName: '299', etaSeconds: 600 }),
+        a({ key: '2', routeId: 'tnn:R藍24 a', routeName: '藍24', status: 'no_data', etaSeconds: null }),
+        a({ key: '3', routeId: 'tnn:R藍24 b', routeName: '藍24', status: 'no_data', etaSeconds: null }),
+        a({ key: '4', routeName: '7', status: 'no_data', etaSeconds: null }),
+      ]),
+    );
+    expect(p.statusGroups[0]!.rows).toHaveLength(3);
+    expect(renderCardsHtml(p)).toContain('<em>無資料</em> 7、藍24</span>');
+  });
   it('stale feed: no ETAs shown, per-route 資料過舊 cards and a stale banner', () => {
     const p = run(
       res([a({ routeName: '299', etaSeconds: 600 }), a({ routeName: '12', status: 'not_in_service', etaSeconds: null })]),

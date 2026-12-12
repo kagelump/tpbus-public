@@ -130,8 +130,17 @@ const statusCard = ({ arrival: a, label: e, visit }: PresentRow, lang: Lang) => 
   return `<button type="button" class="bus status"${c.attrs}>${c.name}<span class="who" aria-hidden="true">${n.html}${destLine(a, lang, visit)}</span><span class="time" aria-hidden="true">${esc(e.text)}</span></button>`;
 };
 
+/** Each route name once: two patterns of one route (a short trip, a branch) read the same here. */
+const namesOnce = (rows: readonly PresentRow[], lang: Lang) => [...new Set(rows.map(x => disp(routeNameFor(x.arrival, lang))))];
 const groupHtml = (g: Presentation['statusGroups'], lang: Lang) =>
-  `<div class="group none"><strong>${esc(tr(lang, '無預估', 'No estimate'))}</strong><span>${g.map(({ text, rows }) => `<em>${esc(text)}</em> ${rows.map(x => esc(disp(routeNameFor(x.arrival, lang)))).join(tr(lang, '、', ', '))}`).join(' · ')}</span></div>`;
+  `<div class="group none"><strong>${esc(tr(lang, '無預估', 'No estimate'))}</strong><span>${g
+    .map(
+      ({ text, rows }) =>
+        `<em>${esc(text)}</em> ${namesOnce(rows, lang)
+          .map(esc)
+          .join(tr(lang, '、', ', '))}`,
+    )
+    .join(' · ')}</span></div>`;
 
 export function renderCardsHtml(p: Presentation, lang: Lang = DEFAULT_LANG): string {
   // Order: due-now cards, then recently departed, then the remaining timed cards; with no timed cards, departed then the status cards.
