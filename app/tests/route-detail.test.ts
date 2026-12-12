@@ -78,7 +78,11 @@ describe('route detail model (issue #5)', () => {
   it('tags a run of stops riders may only get off at once, where it starts', () => {
     const ix = index({
       sequences: {
-        'tpe:R1:0': [visit(0, 'tpe:L1', '甲'), { ...visit(1, 'tpe:L2', '乙'), alightOnly: true }, { ...visit(2, 'tpe:L3', '丙'), alightOnly: true }],
+        'tpe:R1:0': [
+          visit(0, 'tpe:L1', '甲'),
+          { ...visit(1, 'tpe:L2', '乙'), alightOnly: true },
+          { ...visit(2, 'tpe:L3', '丙'), alightOnly: true },
+        ],
       },
     });
     const html = renderRouteSheetHtml(buildRouteDetail(ix, 'tpe:R1')!, { direction: 0 });

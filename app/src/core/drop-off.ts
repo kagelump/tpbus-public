@@ -36,7 +36,8 @@ export function nearestBoardingPlace(
     if (!any || d < any.distM) any = { place: p, distM: d, routes: [] };
     if (nameOf.size && (!serving || d < serving.distM)) {
       const here = new Set<string>();
-      for (const l of p.locations) for (const v of visitsByLocation[l.id] ?? []) if (nameOf.has(v.routeId)) here.add(nameOf.get(v.routeId)!);
+      for (const l of p.locations)
+        for (const v of visitsByLocation[l.id] ?? []) if (nameOf.has(v.routeId)) here.add(nameOf.get(v.routeId)!);
       if (here.size) serving = { place: p, distM: d, routes: [...here].sort((a, b) => a.localeCompare(b, 'zh-Hant', { numeric: true })) };
     }
   }

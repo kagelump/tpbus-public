@@ -64,12 +64,22 @@ describe('the nearest stop to board', () => {
     const far = loc('tpe:L3', '北門', 25.0493 + 0.004, 121.5173); // ~450 m north, where 2011 boards
     const ps = groupPlaces([lone, near, far]);
     const visits = { 'tpe:L3': [{ ...visit('kl:R2011', 'tpe:L3', '北門', 0), direction: 1 as const }] };
-    const got = nearestBoardingPlace(ps, ps.find(p => p.dropOffOnly)!, visits, [{ routeId: 'kl:R2011', name: '2011' }])!;
+    const got = nearestBoardingPlace(
+      ps,
+      ps.find(p => p.dropOffOnly)!,
+      visits,
+      [{ routeId: 'kl:R2011', name: '2011' }],
+    )!;
     expect(got.place.name).toBe('北門');
     expect(got.routes).toEqual(['2011']);
-    expect(nearestBoardingPlace(ps, ps.find(p => p.dropOffOnly)!, visits, [{ routeId: 'kl:R9', name: '9' }])!.place.name).toBe(
-      '臺北車站(承德)',
-    );
+    expect(
+      nearestBoardingPlace(
+        ps,
+        ps.find(p => p.dropOffOnly)!,
+        visits,
+        [{ routeId: 'kl:R9', name: '9' }],
+      )!.place.name,
+    ).toBe('臺北車站(承德)');
     expect(dropOffNoticeHtml({ routes: [], nearest: { ...got, distM: 450 }, lang: 'en' })).toContain('2011 boards here · 450 m');
   });
 
