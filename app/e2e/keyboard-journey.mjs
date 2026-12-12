@@ -7,7 +7,7 @@
 //   node e2e/keyboard-journey.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
-import { offHostRequests, stubLiveFeeds } from './stop-journey-lib.mjs';
+import { offHostRequests, RESULTS_STATUS, stubLiveFeeds } from './stop-journey-lib.mjs';
 
 const exe = process.env.CHROME || `${process.env.HOME}/.cache/ms-playwright/chromium-1228/chrome-linux64/chrome`;
 const browser = await chromium.launch({ executablePath: exe, headless: true, args: ['--no-sandbox', '--use-angle=swiftshader'] });
@@ -61,7 +61,7 @@ async function journey(locale, lang) {
     await page.locator('#q').focus();
     await page.keyboard.type(en ? 'Xinyi & Dunhua' : '信義敦化路口');
     await page.waitForFunction(() => !document.querySelector('#results').hidden && document.querySelectorAll('.search-hit').length > 0);
-    assert.match(await page.locator('#searchstatus').innerText(), en ? /\d+ results? found/ : /找到 \d+ 個結果/);
+    assert.match(await page.locator('#searchstatus').innerText(), RESULTS_STATUS[en ? 'en' : 'zh']);
     assert.ok((await page.locator('#results button.search-hit').count()) > 0, 'search hits are buttons');
     await page.keyboard.press('ArrowDown');
     assert.match((await active(page)).cls, /search-hit/, 'ArrowDown moves into the results');

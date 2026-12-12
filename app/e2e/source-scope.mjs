@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
+import { RESULTS_STATUS } from './stop-journey-lib.mjs';
 
 const url = new URL(process.argv[2] || 'http://127.0.0.1:5199/');
 url.searchParams.set('fixture', '');
@@ -86,7 +87,7 @@ async function journey(locale, lang) {
       await page.locator('#results .scope-label').evaluate(el => !!el.previousElementSibling?.querySelector('.search-hit')),
       'the source label follows the results',
     );
-    assert.match(await text('#searchstatus'), en ? /\d+ results? found/ : /找到 \d+ 個結果/);
+    assert.match(await text('#searchstatus'), RESULTS_STATUS[en ? 'en' : 'zh']);
     await page.keyboard.press('ArrowDown');
     assert.match(await page.evaluate(() => document.activeElement?.className || ''), /search-hit/);
     await page.keyboard.press('Enter');

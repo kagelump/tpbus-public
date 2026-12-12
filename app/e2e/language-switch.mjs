@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
+import { RESULTS_STATUS } from './stop-journey-lib.mjs';
 
 /** Chinese a person can see or hear in the page now, outside `skip`: `selector: text` for each text node and aria-label/title/placeholder/alt. */
 const chineseLeft = (page, skip) =>
@@ -70,7 +71,7 @@ try {
   await search('信義敦化');
   const zhFirst = await text('#results .search-hit');
   assert.match(zhFirst, /信義敦化路口/, 'Chinese search finds the stop by its Chinese name');
-  assert.match(await text('#searchstatus'), /找到 \d+ 個結果/);
+  assert.match(await text('#searchstatus'), RESULTS_STATUS.zh);
   await page.keyboard.press('Escape');
 
   // The menu's language item names the other language; choosing it switches everything at once and is saved.
@@ -96,7 +97,7 @@ try {
   // Search is bilingual: the English name, and still the Chinese one, find the stop; results show the English name.
   await search(stopName.en);
   assert.match(await text('#results .search-hit'), /Xinyi & Dunhua/);
-  assert.match(await text('#searchstatus'), /\d+ results? found/);
+  assert.match(await text('#searchstatus'), RESULTS_STATUS.en);
   // The results and the bus keypad under them, in English too.
   assert.deepEqual(await chineseLeft(page, ['.maplibregl-map']), [], 'Chinese UI text in English search');
   await page.keyboard.press('Escape');

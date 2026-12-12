@@ -8,6 +8,14 @@ import { chromium } from 'playwright-core';
 export const STOP_A = '信義敦化路口';
 export const STOP_BUSY = '市民敦化路口'; // overflows its card list even at full
 export const ROUTE = 'tpe:R11411'; // a route through STOP_A in the fixture index
+/**
+ * The search status after results (ui/search.ts searchResultsStatus): bus hits alone, or bus hits and places once the place results
+ * (loaded in the background) are in. Either may be showing when a flow reads it, so a flow accepts both.
+ */
+export const RESULTS_STATUS = {
+  en: /^\d+ (?:results? found|bus results? and \d+ places? found)$/,
+  zh: /^找到 \d+ 個(?:結果|公車結果、\d+ 個地點)$/,
+};
 
 export async function launch() {
   const exe = process.env.CHROME || `${process.env.HOME}/.cache/ms-playwright/chromium-1228/chrome-linux64/chrome`;
