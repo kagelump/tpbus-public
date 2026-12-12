@@ -37,7 +37,9 @@ describe('ScenePresenter over TPBusRenderer', () => {
     await presenter.start();
     const sent: string[] = [];
     vi.spyOn(r, 'update').mockImplementation(tx => {
-      sent.push(`update epoch=${tx.contextEpoch ?? '-'} context=${tx.replace.context ? tx.replace.context.highlights.length : '-'}`);
+      sent.push(
+        `update epoch=${tx.contextEpoch ?? '-'} context=${tx.replace.context ? (tx.replace.context.highlights?.length ?? 'same') : '-'}`,
+      );
     });
     vi.spyOn(r, 'requestCamera').mockImplementation(cmd => {
       sent.push(`camera epoch=${cmd.contextEpoch}`);
@@ -82,8 +84,9 @@ describe('ScenePresenter over TPBusRenderer', () => {
     const r = new FakeRenderer();
     const presenter = new ScenePresenter({ renderer: r, generation: 1, initialCamera: taipeiCamera, initialScene: emptyScene });
     await presenter.start();
-    const sent: number[] = [];
-    vi.spyOn(r, 'update').mockImplementation(tx => void sent.push(tx.replace.context ? tx.replace.context.highlights.length : -1));
+    // The parts each transaction carries (contract §19 C1: only those that changed).
+    const sent: string[] = [];
+    vi.spyOn(r, 'update').mockImplementation(tx => void sent.push(Object.keys(tx.replace.context ?? {}).join('+')));
     let reads = 0;
     const side = (n: number) => ({
       placeId: `p${n}`,
@@ -103,20 +106,20 @@ describe('ScenePresenter over TPBusRenderer', () => {
       });
     presenter.updateContextPart({ stops: watched(Array.from({ length: 500 }, (_, n) => side(n))) });
     await Promise.resolve();
-    expect(sent).toEqual([0]);
+    expect(sent).toEqual(['stops']);
     reads = 0;
     const lane = { id: 'a', kind: 'lane' as const, points: [[121.5, 25] as const, [121.51, 25] as const] };
     presenter.updateContextPart({ highlights: [lane] });
     presenter.updateContextPart({ callouts: [] });
     await Promise.resolve();
-    expect(sent).toEqual([0, 1]);
+    expect(sent).toEqual(['stops', 'highlights']);
     presenter.updateContextPart({ highlights: [{ ...lane }] }); // equal, rebuilt: compared, not sent
     await Promise.resolve();
-    expect(sent).toEqual([0, 1]);
+    expect(sent).toEqual(['stops', 'highlights']);
     expect(reads).toBe(0);
     presenter.updateContextPart({ stops: Array.from({ length: 500 }, (_, n) => side(n)) });
     await Promise.resolve();
-    expect(sent).toEqual([0, 1]);
+    expect(sent).toEqual(['stops', 'highlights']);
     expect(reads).toBe(500);
     await presenter.dispose();
   });
@@ -204,7 +207,7 @@ describe('ScenePresenter over TPBusRenderer', () => {
       presenter.advanceContextEpoch();
       presenter.updateInteraction({ ...emptyScene.interaction, pan: false });
       presenter.updateBasemap({ ...emptyScene.basemap, landmarkPriority: 'subdued' });
-      presenter.updateContextPart({ highlights: [] }, true);
+      presenter.updateContextPart({ highlights: [lane('a')] }, true);
       await Promise.resolve();
       expect(sent).toEqual(['update epoch=3 basemap,context,interaction']);
       // The renderer rejects all of it (an OTA bundle's road shape it does not have) and changes nothing.

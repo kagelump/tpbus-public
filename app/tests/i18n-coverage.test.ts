@@ -32,6 +32,10 @@ const DATA: Record<string, { reason: string; texts?: readonly string[] }> = {
   },
   'core/search.ts': { reason: 'search folds 臺 to 台 before matching', texts: ['台'] },
   'core/places/addrpack.ts': { reason: 'house-number prefixes and 之 as written in address data', texts: ['臨', '建', '之'] },
+  'core/places/place-search.ts': {
+    reason: 'address queries: section numerals and 段, 號 as street names and house numbers write them',
+    texts: ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '$1號', '段'],
+  },
   'core/route-keys.ts': {
     reason: 'keypad families match the feed’s Chinese route-name prefixes and corridor names (shown as source names)',
     texts: [

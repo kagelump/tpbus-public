@@ -50,7 +50,7 @@ export function homeEtas(
   const timed = rows.filter(x => x.e.kind === 'now' || x.e.kind === 'minutes').sort((x, y) => x.e.sortKey - y.e.sortKey);
   if (timed.length)
     return timed.slice(0, n).map(({ a, e }) => ({
-      route: disp(routeNameFor(a, lang)),
+      route: disp(routeNameFor(a, lang), a.routeId),
       minutes: e.kind === 'minutes' && e.parts?.unit && !e.parts.prefix ? mins(e.sortKey) : null,
       text: e.kind === 'now' ? tr(lang, '進站中', 'Arriving') : e.kind === 'minutes' && !(e.parts?.unit && !e.parts.prefix) ? e.text : null,
       label: e,
@@ -58,7 +58,7 @@ export function homeEtas(
   return rows
     .sort((x, y) => x.e.sortKey - y.e.sortKey)
     .slice(0, n)
-    .map(({ a, e }) => ({ route: disp(routeNameFor(a, lang)), minutes: null, text: e.text }));
+    .map(({ a, e }) => ({ route: disp(routeNameFor(a, lang), a.routeId), minutes: null, text: e.text }));
 }
 
 const etaChip = (e: HomeEta) => {
@@ -150,74 +150,31 @@ export function homeRow(s: HomeSide, c: EtaContext, unstar = false): string {
 }
 
 function routeRow(r: Extract<HomeRecent, { kind: 'route' }>, lang: Lang): string {
-  const name = disp(r.name),
+  const name = disp(r.name, r.routeId),
     to = tr(lang, `往 ${r.toward}`, `to ${r.toward}`);
   return `<li class="hr-item"><button type="button" class="hr route" data-route="${esc(r.routeId)}" data-dir="${r.direction}" data-focus-key="home:route:${esc(r.routeId)}">${buttonNameHtml(tr(lang, `路線 ${name}，${to}`, `Route ${name}, ${to}`))}<span class="hr-badge" aria-hidden="true">${esc(name)}</span><span class="hr-text" aria-hidden="true"><b>${esc(to)}</b><small>${tr(lang, '路線', 'Route')}</small></span></button></li>`;
 }
 
-/** The note above the carousel, if any: location off or denied (with its button), a stop the person left, or a coarse fix. */
-export function homeNote(model: HomeModel, location: HomeLocation, lang: Lang, native = false): string {
-  const note = (title: string, sub: string, action?: { id: string; label: string }) =>
-    `<div class="home-note" role="note"><span class="hn-text"><b>${esc(title)}</b>${sub ? `<small>${esc(sub).replace('◎', inlineLocateIcon(esc(tr(lang, '定位按鈕', 'the locate button'))))}</small>` : ''}</span>${action ? `<button type="button" class="hn-btn" data-home-action="${action.id}" data-focus-key="home:action:${action.id}">${esc(action.label)}</button>` : ''}</div>`;
-  // Ranked around a stop they left: ◎ on the map ranks from them again. With location off or denied, ◎ cannot (it cannot open
-  // Settings): the note keeps the way to turn it on instead.
-  const turnOn =
-    location === 'denied'
-      ? native
-        ? { id: 'settings', label: tr(lang, '開啟設定', 'Open Settings') }
-        : { id: 'locate', label: tr(lang, '再試一次', 'Try again') }
-      : location === 'off'
-        ? { id: 'locate', label: tr(lang, '開啟定位', 'Turn on') }
-        : undefined;
-  const youHint = (ranked: string, rankedEn: string) =>
-    turnOn
-      ? tr(lang, `${ranked}，定位未開啟`, `${rankedEn}; location is off`)
-      : tr(lang, `${ranked}，按 ◎ 改回你的位置`, `${rankedEn}; ◎ ranks from you`);
-  // A map-centre origin needs no note: the map above is the context. Only location off or denied still says so, with its button.
-  const area = model.origin?.source === 'area';
-  if (area && !turnOn) return '';
+/** The note above the carousel, if any: locating, a stop the person left, or a coarse fix. Location off, denied or missing has no note
+ * : ◎ shows it (slashed) and a tap explains or asks; an empty sheet says so quietly (`noOriginHint`). */
+export function homeNote(model: HomeModel, location: HomeLocation, lang: Lang): string {
+  const note = (title: string, sub: string) =>
+    `<div class="home-note" role="note"><span class="hn-text"><b>${esc(title)}</b>${sub ? `<small>${esc(sub).replace('◎', inlineLocateIcon(esc(tr(lang, '定位按鈕', 'the locate button'))))}</small>` : ''}</span></div>`;
   if (model.origin?.source === 'stop') {
-    // The stop the person left (docs/stop-sheet-peek-design.md): its neighbourhood until ◎ or a pan.
+    // The stop the person left (docs/stop-sheet-peek-design.md): its neighbourhood until ◎ or a pan. ◎ ranks from them again, or, with
+    // location off, asks for it.
     const pin = model.nearby.find(s => s.locationId === model.origin!.pin)?.name;
     return note(
       pin ? tr(lang, `${pin}附近`, `Near ${pin}`) : tr(lang, '這個站牌附近', 'Near this stop'),
-      youHint('依這個站牌排序', 'Ranked around this stop'),
-      turnOn,
+      tr(lang, '依這個站牌排序，按 ◎ 改回你的位置', 'Ranked around this stop; ◎ ranks from you'),
     );
   }
-  if (!model.origin || area)
-    switch (location) {
-      case 'locating':
-        return note(tr(lang, '正在取得位置…', 'Getting your location…'), tr(lang, '取得後會列出附近站牌', 'Nearby stops will appear here'));
-      case 'unsupported':
-        return note(
-          tr(lang, '此裝置無法定位', 'This device cannot provide location'),
-          tr(lang, '可以用上方搜尋找站牌', 'Search for stops above'),
-        );
-      case 'denied':
-        return native
-          ? note(
-              tr(lang, '定位已關閉', 'Location is off'),
-              tr(lang, '到「設定」允許「使用 App 期間」即可看到附近站牌', 'Allow While Using the App in Settings to see stops near you'),
-              {
-                id: 'settings',
-                label: tr(lang, '開啟設定', 'Open Settings'),
-              },
-            )
-          : note(
-              tr(lang, '定位未允許', 'Location not allowed'),
-              tr(lang, '可在瀏覽器設定中開啟，或用上方搜尋', 'Enable it in browser settings, or search above'),
-              {
-                id: 'locate',
-                label: tr(lang, '再試一次', 'Try again'),
-              },
-            );
-      default:
-        return note(tr(lang, '定位未開啟', 'Location is off'), tr(lang, '開啟後會列出附近站牌', 'Turn it on to see stops near you'), {
-          id: 'locate',
-          label: tr(lang, '開啟定位', 'Turn on'),
-        });
-    }
+  // A map-centre origin needs no note: the map above is the context.
+  if (model.origin?.source === 'area') return '';
+  if (!model.origin)
+    return location === 'locating'
+      ? note(tr(lang, '正在取得位置…', 'Getting your location…'), tr(lang, '取得後會列出附近站牌', 'Nearby stops will appear here'))
+      : '';
   if (originIsCoarse(model.origin)) {
     const w = accuracyWarning(model.origin.accuracyM, model.radiusM, lang);
     if (w) return `<div class="home-note coarse" role="note"><span class="hn-text"><small>${esc(w)}</small></span></div>`;
@@ -236,6 +193,19 @@ export function outsideNote(model: HomeModel, lang: Lang): string {
       ? tr(lang, '附近沒有收錄的站牌', 'No stops near you in our data')
       : tr(lang, '這一帶沒有收錄的站牌', 'No stops here in our data');
   return `<div class="mascot-note home-outside">${mascotSvg('puzzled')}<p class="home-empty">${esc(text)}</p></div>`;
+}
+
+/** Nothing to rank from and no location coming: one quiet line in place of the empty list (not a note, no button: ◎ is the way). */
+function noOriginHint(model: HomeModel, location: HomeLocation, lang: Lang): string {
+  if (model.origin || location === 'ok' || location === 'locating') return '';
+  const text =
+    location === 'unsupported'
+      ? esc(tr(lang, '移動地圖或用上方搜尋找站牌', 'Move the map or search above to find stops'))
+      : esc(tr(lang, '移動地圖或按 ◎ 查看附近站牌', 'Move the map or tap ◎ to see stops nearby')).replace(
+          '◎',
+          inlineLocateIcon(esc(tr(lang, '定位按鈕', 'the locate button'))),
+        );
+  return `<p class="home-empty">${text}</p>`;
 }
 
 /** Why the nearby list is empty, in the same words ◎ uses (a radius miss or a distant index is not proof that nothing is there). */
@@ -268,7 +238,6 @@ export interface HomeView extends EtaContext {
   location: HomeLocation;
   tab: HomeTab;
   recents: HomeRecent[];
-  native?: boolean;
   /** The stop data could not be updated: when the data in use was built. */
   staleData?: { builtAt: number } | null;
   /** A newer version needs an app update from the store: which store, and its page. */
@@ -312,13 +281,13 @@ export function renderHomeGlance(v: HomeView): string {
     ? `<div class="hc-track" role="list" aria-label="${esc(tr(lang, '收藏與最近的站位', 'Starred and nearest boarding sides'))}">${slots}</div>${dots}`
     : model.origin
       ? emptyNearby(model, lang)
-      : '';
+      : noOriginHint(model, v.location, lang);
   const more = model.more.length
     ? `<h3 class="home-h">${tr(lang, '附近', 'Nearby')}</h3><ul class="hr-list">${model.more.map(s => homeRow(s, v)).join('')}</ul>${straightNote(lang)}`
     : model.carousel.some(s => s.distanceM !== null)
       ? straightNote(lang)
       : '';
-  return `${nativeUpdateNote(v.nativeUpdate, lang)}${staleDataNote(v.staleData, lang)}${homeNote(model, v.location, lang, v.native)}${carousel}<div class="home-peek-end"></div>${starHint}${more}`;
+  return `${nativeUpdateNote(v.nativeUpdate, lang)}${staleDataNote(v.staleData, lang)}${homeNote(model, v.location, lang)}${carousel}<div class="home-peek-end"></div>${starHint}${more}`;
 }
 
 const TAB_LABEL: Record<HomeTab, [string, string]> = {
@@ -360,8 +329,8 @@ export function renderHomePanel(v: HomeView): string {
     const rows = v.recents.map(r => (r.kind === 'stop' ? homeRow(r.side, v) : routeRow(r, lang))).join('');
     return `<ul class="hr-list">${rows}</ul><div class="home-clear"><button type="button" class="hn-btn" data-home-action="clear-recents" data-focus-key="home:action:clear-recents">${tr(lang, '清除最近紀錄', 'Clear recents')}</button></div>`;
   }
-  const note = homeNote(model, v.location, lang, v.native);
-  if (!model.nearby.length) return `${note}${emptyNearby(model, lang)}`;
+  const note = homeNote(model, v.location, lang);
+  if (!model.nearby.length) return `${note}${model.origin ? emptyNearby(model, lang) : noOriginHint(model, v.location, lang)}`;
   return `${note}<ul class="hr-list">${model.nearby.map(s => homeRow(s, v)).join('')}</ul>${straightNote(lang)}`;
 }
 

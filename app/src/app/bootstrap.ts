@@ -1,4 +1,4 @@
-import { ICON_LOCATE } from '../ui/icons';
+import { ICON_LOCATE, ICON_LOCATE_OFF } from '../ui/icons';
 import { setButtonName } from '../ui/button-name';
 import { createPredictor } from './predictor';
 import { busFeeds } from './bus-feeds';
@@ -11,6 +11,10 @@ import { LIVE_POLLER_PORTS, MIN_DELAY_MS, Poller } from '../data/poller';
 import { missingPathSources } from '../core/routepaths';
 import { BusFeedPoller } from '../data/busfeeds/poller';
 import { eventBatch, fetchEventBatch } from '../data/busfeeds/events';
+import { fetchCrowding } from '../data/crowding';
+import { crowdingNeed, crowdingOf, crowdingText } from '../core/crowding';
+import { CrowdingWatch } from '../services/crowding';
+import type { SourceId } from '../core/prediction/types';
 import { asset } from '../data/asset';
 import { tune } from '../ui/tune';
 import { LIVE_VIEW } from '../core/prediction/policy';
@@ -55,7 +59,15 @@ import { FleetService } from '../services/fleet';
 import { fleetDemand, journeyGps, stopEtaNeed } from '../core/live-demand';
 import { LaunchView, NearbyController, NearbyHintView, youDot } from '../features/location';
 import { FollowController, NO_SUSPEND, RideSearchPanel, suspendSummary } from '../features/follow';
-import { afterGesture, fabLook, followsYou, locateTap, userCamera, type MapMode } from '../core/location/locate-cycle';
+import {
+  afterGesture,
+  fabLook,
+  followsYou,
+  locateTap,
+  userCamera,
+  type LocateAvailability,
+  type MapMode,
+} from '../core/location/locate-cycle';
 import { BOOT_EFFECTS, settingEffects, SettingsController, SettingsMenu, SettingsView, type SettingEffect } from '../features/settings';
 import { watchSearchTaps, watchStalls } from '../measurement/responsiveness';
 import { recordWork, work } from '../measurement/work';
@@ -116,6 +128,7 @@ import { bindEscape, createBackChain, installSystemBack, type SystemBack } from 
 import { installBackHandlers } from '../shell/back-handlers';
 import { buildRouteKeyCatalog, type RouteKeyCatalog } from '../core/route-keys';
 import { buildRouteDetail, type RouteDetail } from '../core/route-detail';
+import type { AlertScreens } from './service-alerts';
 import { haptic } from '../ui/haptics';
 import { timedArrivalEvidence } from '../core/route-arrivals';
 import { formatDestination, renderRouteBackButton, renderRouteSheetHtml } from '../ui/route-detail';
@@ -243,6 +256,19 @@ export function bootstrap(env: AppEnv): void {
   /** The geo bundles under public/geo (lanes, road shapes, crossings, platforms, signals): one instance for the page (services/geo-bundles, step 4.1). */
   const geo = new GeoBundles({ fetch: liveGeoFetch, log: liveLog });
   const FIXTURE_FEEDS = { tpe: asset('/fixtures/blobbus'), ntpc: asset('/fixtures/ntpcbus') };
+  /** The route view's reported crowding (services/crowding): live feeds only, never `?fixture`, a replay, the perf fleet or native e2e. */
+  const crowding =
+    FIXTURE_OFFLINE || devData || PERF_SCENARIO || NATIVE_E2E
+      ? null
+      : new CrowdingWatch({
+          index: () => catIndex(), // the callbacks run only once polling starts, after boot
+          fetch: (city, idx, signal) => fetchCrowding(city, idx, signal),
+          poller: (fetch, onBatch, o) => new BusFeedPoller(fetch, onBatch, o),
+          onChange: () => {
+            if (route && routeNextBusText(route) !== shownNextBusText) repaintRouteArrivals();
+          },
+          onError: (city, e) => console.warn(`[tpbus] ${city} crowding feed unavailable:`, String(e)),
+        });
   /** A bundle held back for a reason the person cannot be told is reported (`ota_failed`); `measurement` is read only once the OTA
    *  check runs, after boot starts. */
   const reportOta = (cause: OtaProblem) => measurement.observability.error('ota_failed', cause);
@@ -267,6 +293,13 @@ export function bootstrap(env: AppEnv): void {
     ? {
         fetchPath: (path, signal) =>
           devData.then(d => (d.intercity ? d.intercity.fetchPath(path, signal) : Promise.reject(new Error('no Keelung eBus here')))),
+        // Tainan's site is not recorded or replayed: under ?record it is asked live (when this platform can), under ?replay not at all.
+        fetchFeed: (feed, route, goback, signal) =>
+          devData.then(d =>
+            d.mode.kind === 'record' && liveKlTransport()?.fetchFeed
+              ? liveKlTransport()!.fetchFeed!(feed, route, goback, signal)
+              : Promise.reject(new Error(`no ${feed} here`)),
+          ),
       }
     : liveKlTransport();
   const intercity = new IntercityService({
@@ -631,6 +664,8 @@ export function bootstrap(env: AppEnv): void {
   /** The heading the 3D camera faces: a GPS course while moving, else the compass (services/location holds it). */
   const userHeading = () => locationService.state.get().heading;
   let mapMode: MapMode = 'free'; // locate-FAB state (see setMapMode)
+  /** Set once launch's location start has settled: before then ◎ looks normal (the watch may still be starting). */
+  let locationSettled = false;
   /** Map-first nearby: ◎'s fix, the coarse origin of its search (in memory only) and the hint card (features/location, step 2.6a). */
   const nearby = new NearbyController({
     view: new NearbyHintView({
@@ -723,7 +758,6 @@ export function bootstrap(env: AppEnv): void {
     recents,
     lang: () => uiLang(),
     deviceClock: () => deviceClock.estimate(),
-    native: () => isNativeApp(),
     staleData: () => (dataLoaded && data.refreshProblem ? { builtAt: catIndex().builtAt } : null),
     nativeUpdate: () => {
       return nativeUpdate && OTA ? storeUpdateLink(OTA.platform) : null;
@@ -742,10 +776,6 @@ export function bootstrap(env: AppEnv): void {
       homeStore.removeFavorite(locId);
       syncSaveButton();
       home.refresh();
-    },
-    locate: () => locateNearby(),
-    openSettings: () => {
-      location.href = 'app-settings:'; // Capacitor hands this to iOS, which opens this app's Settings page
     },
     onHeight: (h, p, settled) => homeChrome.height(h, p, settled),
     onActiveCard: side => homeCtl.revealCard(side.locationId),
@@ -1266,7 +1296,21 @@ export function bootstrap(env: AppEnv): void {
     if (nearby.pending || (locationStartedAt && Date.now() - locationStartedAt < HOME_LOCATING_MS)) return 'locating';
     return 'off';
   }
-  const syncHomeLocation = () => home.setLocation(homeLocationState());
+  /** What ◎ shows: off when permission is denied, or launch settled without a watch or a fix (not allowed yet, so a tap asks).
+   *  A fix on its way (the watch, or ◎'s own request) is not off. */
+  function locateAvailability(): LocateAvailability {
+    if (!locationSupported()) return 'unsupported';
+    const st = locationService.state.get();
+    // Granted or watching wins over an old ◎ refusal: back from Settings with location allowed, the first fix may still be on its way.
+    if (userFix() || nearby.pending || st.watching || st.permission === 'granted') return 'ok';
+    if (st.permission === 'denied' || nearby.lastFailure === 'denied') return 'denied';
+    return locationSettled ? 'off' : 'ok';
+  }
+  /** The sheet's location state and ◎'s look follow every location change together. */
+  const syncHomeLocation = () => {
+    home.setLocation(homeLocationState());
+    setMapMode(mapMode);
+  };
 
   // ---- map-first nearby: the map is the nearby surface. ◎ ranks stops locally, frames the nearest ones and shows
   // one hint card; there is no modal and no list. The coarse origin never leaves this variable.
@@ -1719,6 +1763,40 @@ export function bootstrap(env: AppEnv): void {
   addEventListener('resize', layout, true);
   addEventListener('orientationchange', layout, true);
 
+  /**
+   * The cities' service notices (app/service-alerts, its own chunk): loaded with the first stop or route sheet, which then asks for the
+   * feeds; fetched again when 15 minutes old. Off for `?fixture`, `?replay=` and the native regression build, which ask no live host
+   * for them (their recordings have no alert feed).
+   */
+  let alertScreens: AlertScreens | null = null,
+    alertScreensLoading = false;
+  const alertsOn = !(FIXTURE_OFFLINE || devData || NATIVE_E2E);
+  function wantAlerts(): AlertScreens | null {
+    if (alertScreens) alertScreens.want();
+    else if (alertsOn && !alertScreensLoading) {
+      alertScreensLoading = true;
+      import('./service-alerts').then(
+        m => {
+          alertScreens = m.createAlertScreens({
+            onChange: () => {
+              if (router.mounted === 'stop' && stopSession.place) stopView.renderCards();
+              // Through the arrivals' repaint, so it waits for a scroll or drag to end and skips the open-card motion.
+              if (router.mounted === 'route' && route) routeArrivals.repaint();
+            },
+            clock: liveClock,
+            log: { mark: nowMs, line: (label, since, extra) => tlog(label, since, extra) },
+          });
+          alertScreens.want();
+        },
+        (e: unknown) => {
+          alertScreensLoading = false; // a failed chunk load (offline) is asked again by the next sheet
+          tlog('alerts chunk failed', undefined, { error: String(e) });
+        },
+      );
+    }
+    return alertScreens;
+  }
+  const NO_ALERTS = { html: '', visits: new Set<string>(), stops: new Set<string>() };
   // ---- stop view: features/stop (step 6.1). The session is `stopSession`; the sheet's DOM is the view; the destination, opening, side,
   // ↻ and close are the screen. The camera framing, the live buses, the bus hold and navigation stay here and reach them through Deps.
   /** The stop sheet's DOM: tabs, cards, peek hint, the open's slide, and Back's pending focus and scroll (features/stop/view). */
@@ -1732,6 +1810,7 @@ export function bootstrap(env: AppEnv): void {
     observeSourceClock: (sourceUpdatedAt, now) => mapHost.signals?.observeSourceClock(sourceUpdatedAt, now),
     deviceClock: () => deviceClock.estimate(),
     busNearStop: a => fleet.busNearStop(a),
+    serviceAlertsAt: (locationId, now) => wantAlerts()?.atStop(catIndex(), locationId, now, uiLang()) ?? NO_ALERTS,
     paintCardRouteLoading: () => paintCardRouteLoading(),
     setText: (el, text) => setText(el, text),
     announce: text => announce(text),
@@ -2685,6 +2764,7 @@ export function bootstrap(env: AppEnv): void {
   /** Remove every route-only map artifact before a direct map/stop/search destination swap. */
   function clearRouteMapChrome() {
     follow.suspend();
+    crowding?.want(null);
     routeScreen.cardMotionEpoch = null;
     routeCamera.forgetFit();
     shownNextBusText = '';
@@ -3042,11 +3122,22 @@ export function bootstrap(env: AppEnv): void {
   }
   function routeNextBusText(frame: RouteFrame) {
     const next = currentNextBus(frame)?.next;
-    return next ? nextBusText(next, uiLang()) : '';
+    if (!next) return '';
+    const src = frame.routeId.split(':', 1)[0] as SourceId,
+      pr = fleet.predictor;
+    const crowd = crowdingOf(
+      crowding?.snapshot ?? null,
+      { vehicle: next.vehicle, routeId: frame.routeId, direction: frame.direction },
+      Date.now(),
+      pr && pr.clockStatus(src).offsetMs !== null ? pr.sourceNow(src) : null,
+    );
+    return [nextBusText(next, uiLang()), crowd && crowdingText(crowd, uiLang())].filter(Boolean).join(' · ');
   }
   /** Highlight the next bus to the selected stop and say how far off it is (features/follow; it also decides a suspended ride's resume). */
   function refreshRouteBusHighlight() {
     follow.highlight();
+    // Reported crowding (Taipei): polled only while the route view is open, at core/crowding's period.
+    crowding?.want(crowdingNeed({ route: router.mounted === 'route' ? route : null, riding: follow.riding, fleetReady: fleet.ready }));
   }
 
   // ---- follow-a-bus view: features/follow (step 2.4b) owns the ride, the follow FAB's bus and a ride suspended by leaving its route. Here:
@@ -3354,6 +3445,15 @@ export function bootstrap(env: AppEnv): void {
     // previous route and offset. Only an in-place rerender of the mounted route may keep the live scroll.
     const liveScroll = preserveLiveScroll && sameRoute ? routeList.liveScroll() : undefined;
     const keepInfoOpen = preserveLiveScroll && sameRoute && scope.querySelector<HTMLDetailsElement>('[data-route-info]')?.open;
+    const keepAlertsOpen = preserveLiveScroll && sameRoute && scope.querySelector<HTMLDetailsElement>('.rd-alerts')?.open;
+    const alerts =
+      wantAlerts()?.onRoute(
+        frame.routeId,
+        frame.direction,
+        (detail.directions[frame.direction]?.stops ?? []).map(s => s.stopId),
+        Date.now(),
+        uiLang(),
+      ) ?? NO_ALERTS;
     const match = routeContextMatch(frame, detail, frame.direction);
     const arrivals = routeArrivals.current(frame);
     scope.innerHTML = renderRouteSheetHtml(
@@ -3370,6 +3470,7 @@ export function bootstrap(env: AppEnv): void {
         arrivalPhase: navigator.onLine ? (arrivals?.phase ?? (routeScreen.cardMotionEpoch !== null ? 'loading' : undefined)) : 'offline',
         retryAt: arrivals?.retryAt,
         deviceClock: deviceClock.estimate(),
+        alerts,
       },
       arrivals?.arrivals ?? null,
       uiLang(),
@@ -3377,6 +3478,8 @@ export function bootstrap(env: AppEnv): void {
     presentRideRoute(frame, detail);
     const info = scope.querySelector<HTMLDetailsElement>('[data-route-info]');
     if (keepInfoOpen && info) info.open = true;
+    const alertsBlock = scope.querySelector<HTMLDetailsElement>('.rd-alerts');
+    if (keepAlertsOpen && alertsBlock) alertsBlock.open = true;
     if (frame === route) updateRouteRecenter();
     updateRouteLabels();
     updateRouteBackLabel();
@@ -3752,6 +3855,8 @@ export function bootstrap(env: AppEnv): void {
   $('locate').addEventListener('click', () => {
     if (router.mounted === 'search') goBack(); // what a tap outside the search bar does (the pointerdown handler leaves ◎ to do it here)
     const onRoute = router.mounted === 'route';
+    // Location gone while centred or in 3D (revoked): there is nothing to follow, so the tap asks for it again like a free ◎.
+    if (mapMode !== 'free' && locateAvailability() !== 'ok') setMapMode('free');
     const tap = locateTap(mapMode, onRoute); // core/location/locate-cycle
     if (tap.kind === 'nearby') {
       // On a route the tap hands the camera to you like a pan: leave centred/3D follow so the next fix does not pull it back.
@@ -4180,13 +4285,17 @@ export function bootstrap(env: AppEnv): void {
     syncHomeLocation();
     setTimeout(syncHomeLocation, HOME_LOCATING_MS + 50);
     locationService.state.subscribe((now, prev) => {
-      if (now.fix !== prev.fix) onLocationFix(now.fix); // not on a heading, permission or watch change
+      if (now.fix !== prev.fix)
+        onLocationFix(now.fix); // not on a heading, permission or watch change
+      // Permission granted or revoked (also on return from Settings: the tracker checks again on resume), or the watch started or stopped.
+      else if (now.permission !== prev.permission || now.watching !== prev.watching) syncHomeLocation();
     });
     const known = locationService.state.get().fix;
     if (known) onLocationFix(known); // as the tracker did for a late subscriber
     void locationService.start().then(() => {
       // Not allowed yet: launch asks nothing, so the sheet doesn't claim to be locating; it offers ◎ instead.
       if (!locationService.state.get().watching && !userFix()) locationStartedAt = 0;
+      locationSettled = true;
       syncHomeLocation();
     });
   }
@@ -4197,15 +4306,17 @@ export function bootstrap(env: AppEnv): void {
   function setMapMode(m: MapMode) {
     mapMode = m;
     const b = $('locate'),
-      look = fabLook(m, uiLang());
+      look = fabLook(m, uiLang(), locateAvailability());
     b.classList.toggle('centered', look.centered);
     b.classList.toggle('mode3d', look.mode3d);
+    b.classList.toggle('off', look.icon === 'locate-off');
     b.setAttribute('aria-label', look.label);
     b.title = look.label;
-    if (look.icon === 'compass') {
-      b.innerHTML = FAB_COMPASS;
-      (b.firstElementChild as SVGElement).style.transform = `rotate(${-mapHost.liveCamera().bearing}deg)`;
-    } else if (!b.classList.contains('busy')) b.innerHTML = ICON_LOCATE;
+    // Only a change of icon rebuilds it: this runs on every fix, and the rotate handler turns the compass in place.
+    if (b.dataset.icon !== look.icon)
+      b.innerHTML = look.icon === 'compass' ? FAB_COMPASS : look.icon === 'locate-off' ? ICON_LOCATE_OFF : ICON_LOCATE;
+    if (look.icon === 'compass') (b.firstElementChild as SVGElement).style.transform = `rotate(${-mapHost.liveCamera().bearing}deg)`;
+    b.dataset.icon = look.icon;
   }
   /** Put the map (or, with a stop open, the peek's free camera) on you: 2D north-up, or tilted and facing your heading in 3D. */
   function applyUserCamera(duration: number) {

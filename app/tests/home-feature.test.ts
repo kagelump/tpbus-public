@@ -300,13 +300,10 @@ describe('HomePanel live times', () => {
       favorites: () => [L1.id],
       recents: new RecentsStore(memoryKv() as never),
       lang: () => 'zh-Hant',
-      native: () => false,
       topPx: () => 60,
       openSide: () => {},
       openRoute: () => {},
       unstar: () => {},
-      locate: () => {},
-      openSettings: () => {},
       onHeight: () => {},
       onActiveCard: () => {},
       latestFix: () => null,
@@ -351,13 +348,10 @@ describe('HomePanel live times', () => {
       favorites: () => [L1.id],
       recents: new RecentsStore(memoryKv() as never),
       lang: () => 'en',
-      native: () => false,
       topPx: () => 60,
       openSide: () => {},
       openRoute: () => {},
       unstar: () => {},
-      locate: () => void log.push('locate'),
-      openSettings: () => {},
       onHeight: h => void heights.push(h),
       onActiveCard: () => {},
       latestFix: () => null,
@@ -391,7 +385,7 @@ describe('HomePanel live times', () => {
         expect(home.classList.contains('is-put-away')).toBe(false);
         expect(fab.hidden).toBe(true);
         expect(document.activeElement?.id).toBe('home-handle'); // focus follows the sheet back
-        expect(log).toEqual(['start', 'stop', 'start']); // live times again; never ◎'s locate
+        expect(log).toEqual(['start', 'stop', 'start']); // live times again
         done();
       };
       wait();
@@ -411,13 +405,10 @@ describe('HomePanel live times', () => {
       favorites: () => [L1.id],
       recents: new RecentsStore(memoryKv() as never),
       lang: () => 'zh-Hant',
-      native: () => false,
       topPx: () => 60,
       openSide: () => {},
       openRoute: () => {},
       unstar: () => {},
-      locate: () => {},
-      openSettings: () => {},
       onHeight: () => {},
       onActiveCard: () => {},
       latestFix: () => null,

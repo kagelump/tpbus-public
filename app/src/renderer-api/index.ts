@@ -3,7 +3,11 @@
 import type { City, Direction, Id } from '../core/types';
 import type { VehicleKey } from '../core/prediction/types';
 
-export const RENDERER_PROTOCOL_VERSION = 1 as const;
+/**
+ * 2 (contract §19): a transaction's `replace.context` carries only the parts it replaces, and route stop occurrences are their own part
+ * (`routeStops`). A native binary reports the version it decodes; the client refuses any other.
+ */
+export const RENDERER_PROTOCOL_VERSION = 2 as const;
 
 export type LonLat = readonly [longitudeDeg: number, latitudeDeg: number];
 export type TiltLevel = 'flat' | 'tilted';
@@ -252,10 +256,46 @@ export interface MapCallout {
 
 export interface TransitContext {
   routes: readonly RouteGeometry[];
+  /** Stop state: the sides whose look depends on what is open (every side for a backend without `stopCatalog`). No `routeOccurrence`. */
   stops: readonly StopPresentation[];
+  /** Route stop occurrences, each with `routeOccurrence` (contract §19 C2). Omitted in a snapshot means none. */
+  routeStops?: readonly StopPresentation[];
   highlights: readonly SemanticHighlight[];
-  /** Map-anchored callouts for this context. Omitted means none. */
+  /** Map-anchored callouts for this context. Omitted in a snapshot means none. */
   callouts?: readonly MapCallout[];
+}
+
+/** The context's parts, in the order a renderer merges them. */
+export const CONTEXT_PARTS = ['routes', 'stops', 'routeStops', 'highlights', 'callouts'] as const;
+export type ContextPart = (typeof CONTEXT_PARTS)[number];
+
+/**
+ * A transaction's context (contract §19 C1): a part present replaces that part whole, a part left out is unchanged, an empty array clears
+ * it. A snapshot's context is always whole.
+ */
+export type ContextReplace = Partial<TransitContext>;
+
+/** `ctx` with the parts of `replace` over it: what a renderer holds after a transaction. An optional part absent from both stays absent (none). */
+export function mergeContext(ctx: TransitContext, replace: ContextReplace | undefined): TransitContext {
+  if (!replace) return ctx;
+  // A whole context (every part the held one has) is kept as it is: a renderer that redraws on a new object redraws nothing more.
+  if (
+    replace.routes &&
+    replace.stops &&
+    replace.highlights &&
+    (replace.routeStops || !ctx.routeStops) &&
+    (replace.callouts || !ctx.callouts)
+  )
+    return replace as TransitContext;
+  const routeStops = replace.routeStops ?? ctx.routeStops;
+  const callouts = replace.callouts ?? ctx.callouts;
+  return {
+    routes: replace.routes ?? ctx.routes,
+    stops: replace.stops ?? ctx.stops,
+    ...(routeStops ? { routeStops } : {}),
+    highlights: replace.highlights ?? ctx.highlights,
+    ...(callouts ? { callouts } : {}),
+  };
 }
 
 export interface PathRef {
@@ -510,7 +550,7 @@ export interface SceneTransaction {
   generation: number;
   revision: number;
   contextEpoch?: number;
-  replace: Partial<Omit<SceneSnapshot, 'contextEpoch'>>;
+  replace: Partial<Omit<SceneSnapshot, 'contextEpoch' | 'context'>> & { context?: ContextReplace };
 }
 
 export type HitTarget =

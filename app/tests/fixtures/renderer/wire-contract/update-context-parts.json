@@ -1,0 +1,29 @@
+{
+  "protocolVersion": 2,
+  "kind": "update",
+  "generation": 3,
+  "transaction": {
+    "generation": 3,
+    "revision": 3,
+    "replace": {
+      "context": {
+        "highlights": [
+          {
+            "id": "next-bus",
+            "kind": "nextBus",
+            "points": [
+              [
+                121.5178,
+                25.0478
+              ],
+              [
+                121.5172,
+                25.0477
+              ]
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

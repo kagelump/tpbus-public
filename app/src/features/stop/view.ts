@@ -48,6 +48,9 @@ export interface StopSheetViewDeps {
   deviceClock(): DeviceClockEstimate | null;
   /** Whether live GPS puts a bus of this row just before its stop (services/fleet `busNearStop`): an overdue estimate then reads 公車在附近. */
   busNearStop(a: Arrival): boolean;
+  /** The active service notices at this boarding side, ready to show (app/service-alerts `atStop`): the strip's markup ('' for none)
+   *  and the visits whose cards carry a mark (`routeId|stopId`). */
+  serviceAlertsAt(locationId: string, now: number): { html: string; visits: ReadonlySet<string> };
   /** The arrival card whose route is loading keeps its spinner (bootstrap.ts's card → route entry). */
   paintCardRouteLoading(): void;
   setText(el: HTMLElement, text: string): void;
@@ -75,6 +78,10 @@ export class StopSheetView {
    * ends the slide.
    */
   private sheetSlide: { fromPx: number; toPx: number; anim: Animation | null; behind?: boolean } | null = null;
+
+  /** The notice strip's markup as last written (renderAlerts). */
+  private alertsHtml = '';
+  private alertsLocation: string | null = null;
 
   constructor(private readonly d: StopSheetViewDeps) {}
 
@@ -318,6 +325,8 @@ export class StopSheetView {
     banner.hidden = notices.length === 0;
     banner.className = notices[0]?.kind ?? '';
     d.setText(banner, notices.map(n => n.text).join(' · '));
+    const alerts = d.serviceAlertsAt(selLoc, now);
+    this.renderAlerts(alerts.html, selLoc);
     if (result && result.sourceUpdatedAt !== null && Number.isFinite(result.sourceUpdatedAt))
       d.observeSourceClock(result.sourceUpdatedAt, now); // a feed stamp AHEAD of this device proves the device clock is behind
     // This side's own clock: on a stop served by both cities, a fresh Taipei feed must not label New Taipei arrivals as fresh.
@@ -348,7 +357,7 @@ export class StopSheetView {
     if (!result)
       content.innerHTML = `<div class="empty">${lastError ? '' : esc(tr(d.uiLang(), '載入到站時間…', 'Loading arrival times…'))}</div>`;
     else {
-      content.innerHTML = renderCardsHtml(view, d.uiLang());
+      content.innerHTML = renderCardsHtml(view, d.uiLang(), alerts.visits);
       this.renderTabs();
     }
     d.paintCardRouteLoading();
@@ -387,6 +396,23 @@ export class StopSheetView {
     this.restorePendingStopScroll();
     this.updatePeekHint();
     this.focusPendingStop();
+  }
+  /** The side's service notices (app/service-alerts). Rewritten only when they change, so an open disclosure stays open and focused. */
+  private renderAlerts(html: string, locationId: string): void {
+    const el = $('stopalerts');
+    if (this.alertsHtml !== html || this.alertsLocation !== locationId) {
+      // Kept open only on the same side (another stop's strip starts closed), and focus kept on it when it had it.
+      const sameSide = this.alertsLocation === locationId,
+        wasOpen = sameSide && !!el.querySelector<HTMLDetailsElement>('details')?.open,
+        hadFocus = sameSide && el.contains(document.activeElement);
+      el.innerHTML = html;
+      this.alertsHtml = html;
+      this.alertsLocation = locationId;
+      const details = el.querySelector<HTMLDetailsElement>('details');
+      if (details && wasOpen) details.open = true;
+      if (hadFocus) details?.querySelector<HTMLElement>('summary')?.focus({ preventScroll: true });
+    }
+    el.hidden = !html;
   }
   updatePeekHint(): void {
     const cards = $('cards');

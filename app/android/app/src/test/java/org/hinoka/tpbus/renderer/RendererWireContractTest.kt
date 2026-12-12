@@ -22,7 +22,7 @@ class RendererWireContractTest {
      */
     private val ignored = mapOf(
         "scene.context.stops[].glow" to "no selected-stop glow",
-        "scene.context.stops[].routeOccurrence.isLoop" to "no loop marker on route stops",
+        "scene.context.routeStops[].routeOccurrence.isLoop" to "no loop marker on route stops",
         "scene.context.highlights[].towardStart" to "no lane chevrons",
         "scene.context.highlights[].widthMetres" to "lanes and bays draw at one width",
         "scene.fleet.tracks[].approachToMetres" to "no next-bus road moving with the bus",
@@ -81,7 +81,7 @@ class RendererWireContractTest {
     private fun read(entry: String, o: JSONObject, seen: MutableSet<String>): Boolean = runCatching {
         when (entry) {
             "initialize" -> {
-                require(o.int("protocolVersion") == 1)
+                require(o.int("protocolVersion") == PROTOCOL_VERSION)
                 o.sequence("generation")
                 val snapshot = o.obj("initialScene")
                 Scene.read(snapshot, snapshot.sequence("contextEpoch"))
@@ -93,7 +93,7 @@ class RendererWireContractTest {
             }
             "submit" -> {
                 o.sequence("generation")
-                require(o.int("protocolVersion") == 1)
+                require(o.int("protocolVersion") == PROTOCOL_VERSION)
                 when (o.choice("kind", "update", "requestCamera", "cancelCamera")) {
                     "update" -> {
                         val tx = o.obj("transaction")
@@ -112,7 +112,7 @@ class RendererWireContractTest {
             "resume" -> {
                 o.sequence("revision")
                 val snap = o.obj("snapshot")
-                Scene.read(snap, snap.sequence("contextEpoch"), initial)
+                Scene.read(snap, snap.sequence("contextEpoch"), initial, whole = true)
                 snap.optional("fleet")?.let(FleetDelta::read)
                 o.string("baseStyleJSON")
             }

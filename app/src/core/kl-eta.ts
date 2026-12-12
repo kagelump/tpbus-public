@@ -15,12 +15,25 @@ export interface KlRow {
   info: string;
   /** The plate, only when it looks like one (the site sends other text in `carNo`). */
   plate: string | null;
+  /** The sub-route the row is for (`subRouteId`; Tainan's are TDX SubRouteIDs), or null when missing. */
+  subRoute: string | null;
+}
+/** A running bus the site places on the direction (`busData`; Tainan sends every running bus, Keelung eBus none for its coaches). */
+export interface KlBus {
+  plate: string;
+  lat: number;
+  lon: number;
+  /** The stop it is at or last passed, and that stop's `seq`. */
+  stopId: string;
+  seq: number | null;
+  subRoute: string | null;
 }
 export interface KlDirection {
   path: number;
   /** The site's clock (`time`, ms epoch), or null when missing. */
   serverTime: number | null;
   rows: KlRow[];
+  buses: KlBus[];
 }
 
 const num = (v: unknown): number | null => {
@@ -38,7 +51,7 @@ export function parseKlDirection(body: unknown, path: number): KlDirection | nul
       return null;
     }
   }
-  const o = b as { result?: unknown; data?: unknown; time?: unknown } | null;
+  const o = b as { result?: unknown; data?: unknown; time?: unknown; busData?: unknown } | null;
   if (!o || typeof o !== 'object' || o.result === false || !Array.isArray(o.data)) return null;
   const rows: KlRow[] = [];
   for (const r of o.data as Record<string, unknown>[]) {
@@ -46,11 +59,26 @@ export function parseKlDirection(body: unknown, path: number): KlDirection | nul
     if (seq === null || seq < 0) continue;
     const code = num(r.infoId);
     const plate = typeof r.carNo === 'string' && r.carNo.includes('-') ? r.carNo.trim() : null;
-    rows.push({ seq, stopId: String(r.id ?? ''), code, info: typeof r.stopInfo === 'string' ? r.stopInfo.trim() : '', plate });
+    const subRoute = r.subRouteId === undefined || r.subRouteId === null ? null : String(r.subRouteId);
+    rows.push({ seq, stopId: String(r.id ?? ''), code, info: typeof r.stopInfo === 'string' ? r.stopInfo.trim() : '', plate, subRoute });
   }
   if (!rows.length) return null;
   rows.sort((a, b) => a.seq - b.seq);
-  return { path, serverTime: num(o.time), rows };
+  const buses: KlBus[] = [];
+  for (const v of Array.isArray(o.busData) ? (o.busData as Record<string, unknown>[]) : []) {
+    const lat = num(v?.lat),
+      lon = num(v?.lon);
+    if (lat === null || lon === null || !lat || !lon) continue;
+    buses.push({
+      plate: typeof v.carNo === 'string' ? v.carNo.trim() : '',
+      lat,
+      lon,
+      stopId: String(v.stopId ?? ''),
+      seq: num(v.seq),
+      subRoute: typeof v.locId === 'string' && v.locId ? (v.locId.split('_')[0] ?? null) : null,
+    });
+  }
+  return { path, serverTime: num(o.time), rows, buses };
 }
 
 /** A direction as last seen, with the clock its rows are judged on. */
@@ -66,19 +94,20 @@ const signature = (d: KlDirection) => d.rows.map(r => `${r.seq}:${r.code}:${r.pl
 
 /** Each direction's latest rows and their change clock. An answer older than the one held is ignored (it is not newer data). */
 export class KlSnapshots {
-  private readonly held = new Map<number, { snap: KlSnapshot; sig: string }>();
-  ingest(d: KlDirection, receivedAt: number): KlSnapshot {
-    const prev = this.held.get(d.path);
+  private readonly held = new Map<string, { snap: KlSnapshot; sig: string }>();
+  /** `key`: what the direction is held under (core/intercity liveKey); the path id by default. */
+  ingest(d: KlDirection, receivedAt: number, key: string = String(d.path)): KlSnapshot {
+    const prev = this.held.get(key);
     if (prev && d.serverTime !== null && prev.snap.direction.serverTime !== null && d.serverTime < prev.snap.direction.serverTime)
       return prev.snap;
     const sig = signature(d),
       counting = d.rows.some(r => r.code !== null && r.code >= 0);
     const clock = !counting || !prev || prev.sig !== sig || prev.snap.clock === null ? d.serverTime : prev.snap.clock;
     const snap: KlSnapshot = { direction: d, clock, receivedAt };
-    this.held.set(d.path, { snap, sig });
+    this.held.set(key, { snap, sig });
     return snap;
   }
-  get(path: number): KlSnapshot | undefined {
-    return this.held.get(path)?.snap;
+  get(key: number | string): KlSnapshot | undefined {
+    return this.held.get(String(key))?.snap;
   }
 }

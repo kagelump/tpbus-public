@@ -2,7 +2,8 @@
 // Zero untyped string/unknown[] operations. Protocol mismatches fail explicitly.
 import Foundation
 
-public let rendererProtocolVersion = 1
+/** 2 (contract §19): a transaction's context carries only the parts it replaces, and route stop occurrences are their own part. */
+public let rendererProtocolVersion = 2
 
 public enum WireTiltLevel: String, Codable, Equatable {
   case flat
@@ -271,11 +272,72 @@ public struct WireMapCallout: Codable, Equatable {
   public var target: WireCalloutTarget? = nil
 }
 
+/** A whole context (a snapshot's, or the one a renderer holds). `routeStops` and `callouts` absent mean none. */
 public struct WireTransitContext: Codable, Equatable {
   public let routes: [WireRouteGeometry]
+  /** Stop state: the sides whose look depends on what is open. No route occurrences (contract §19 C2). */
   public let stops: [WireStopPresentation]
+  /** Route stop occurrences, each with `routeOccurrence`. */
+  public var routeStops: [WireStopPresentation]? = nil
   public let highlights: [WireSemanticHighlight]
   public var callouts: [WireMapCallout]? = nil
+
+  /** Every stop the map draws: the stop state, then the route's stops. */
+  public var allStops: [WireStopPresentation] {
+    guard let r = routeStops, !r.isEmpty else { return stops }
+    return stops + r
+  }
+}
+
+/**
+ * A transaction's context (contract §19 C1): a part present replaces that part whole, a part left out is unchanged, an empty array clears
+ * it. A part sent as null is refused (one way to clear).
+ */
+public struct WireContextReplace: Codable, Equatable {
+  public var routes: [WireRouteGeometry]? = nil
+  public var stops: [WireStopPresentation]? = nil
+  public var routeStops: [WireStopPresentation]? = nil
+  public var highlights: [WireSemanticHighlight]? = nil
+  public var callouts: [WireMapCallout]? = nil
+
+  enum CodingKeys: String, CodingKey { case routes, stops, routeStops, highlights, callouts }
+
+  public init(
+    routes: [WireRouteGeometry]? = nil, stops: [WireStopPresentation]? = nil, routeStops: [WireStopPresentation]? = nil,
+    highlights: [WireSemanticHighlight]? = nil, callouts: [WireMapCallout]? = nil
+  ) {
+    self.routes = routes
+    self.stops = stops
+    self.routeStops = routeStops
+    self.highlights = highlights
+    self.callouts = callouts
+  }
+
+  public init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    for key in c.allKeys {
+      if try c.decodeNil(forKey: key) {
+        throw DecodingError.valueNotFound(
+          Array<Any>.self, .init(codingPath: c.codingPath + [key], debugDescription: "a context part is null; clear it with []"))
+      }
+    }
+    routes = try c.decodeIfPresent([WireRouteGeometry].self, forKey: .routes)
+    stops = try c.decodeIfPresent([WireStopPresentation].self, forKey: .stops)
+    routeStops = try c.decodeIfPresent([WireStopPresentation].self, forKey: .routeStops)
+    highlights = try c.decodeIfPresent([WireSemanticHighlight].self, forKey: .highlights)
+    callouts = try c.decodeIfPresent([WireMapCallout].self, forKey: .callouts)
+  }
+
+  /** The context a renderer holds after this replace is applied over `held`. */
+  public func merged(over held: WireTransitContext) -> WireTransitContext {
+    WireTransitContext(
+      routes: routes ?? held.routes,
+      stops: stops ?? held.stops,
+      routeStops: routeStops ?? held.routeStops,
+      highlights: highlights ?? held.highlights,
+      callouts: callouts ?? held.callouts
+    )
+  }
 }
 
 public struct WirePathRef: Codable, Equatable, Hashable {
@@ -554,7 +616,8 @@ public struct WireSceneSnapshot: Codable, Equatable {
 public struct WireSceneReplace: Codable, Equatable {
   public let viewport: WireViewport?
   public let basemap: WireBasemapState?
-  public let context: WireTransitContext?
+  /** Only the context parts this transaction replaces (WireContextReplace). */
+  public let context: WireContextReplace?
   public let fleet: WireFleetState?
   public let signals: WireSignalState?
   public let location: WireLocationPresentation?

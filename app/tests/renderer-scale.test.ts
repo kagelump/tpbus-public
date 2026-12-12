@@ -136,25 +136,22 @@ describe('renderer bridge at production scale', () => {
       expect(missing).toEqual([]);
     });
 
-    // Deferred by step 3.8 (decided 2026-12-09: no protocol change now). What fails this on the stop actions is only the empty
-    // `routes: []` resent as `[]`, which both native renderers compare as equal and skip writing (0 bytes of source work). Measured in
-    // bytes, only a route open or close, a ride and the route view's next-bus line carry unchanged parts: those are held by the
-    // 'ride-ahead step' ceiling below. Reopen the split (§19 C1-C3) on the thresholds in the migration plan's 3.8 row.
-    // Baseline: every stop open, switch and close resends the empty `routes`; a route open or close resends the same highlights. Needs the
-    // per-part context of contract §19 C1–C3 (pending ratification): the v1 wire replaces the context whole.
-    it.fails('sends no channel the renderer already holds (dirty channels, not the whole context)', () => {
+    // Met (was deferred by step 3.8, reopened on the ride-ahead measurements): protocol 2 (contract §19) sends only the context parts that
+    // changed in `replace.context`, so no unchanged part crosses. Baseline: every stop open, switch and close resent the
+    // empty `routes`, a route open or close the same highlights, and every ride-ahead step the route's stops and callouts (18.3 KiB on
+    // the longest synthetic route, 24.9 on the longest bundled Taipei one).
+    it('sends no channel the renderer already holds (dirty channels, not the whole context)', () => {
       const same = measured(ACTIONS).filter(x => x.unchangedEmissions > 0);
       expect(same.map(x => [x.label, x.unchangedEmissions])).toEqual([]);
     });
 
-    // Step 3.8's byte ceiling (the wire stays whole, §19's split deferred): a ride-ahead step resends the route's stops and callouts
-    // unchanged, about 17.9 KiB on the longest fixture route today, every ~6-9 s. 24 KiB is a margin above that, so a
-    // regression (a new unchanged part, a fatter occurrence) trips it; the reopen line is about 30 KiB every 10 s.
-    it('step 3.8: a ride-ahead step resends at most 24 KiB of unchanged context parts, on the longest route', () => {
+    // The ride's road ahead, every ~6-9 s: its highlights only (was the route's stops and callouts again, 17.9 KiB unchanged).
+    it('sends a ride-ahead step as its highlights alone, with nothing unchanged, on the longest route', () => {
       const step = native.m['ride-ahead step']!;
       expect(step.contextCommits).toBe(1);
-      expect(step.unchangedBytes).toBeGreaterThan(0);
-      expect(step.unchangedBytes).toBeLessThanOrEqual(24 * KIB);
+      expect(step.unchangedBytes).toBe(0);
+      expect(Object.keys(step.channels)).toEqual(['context.highlights']);
+      expect(step.bytes).toBeLessThan(1 * KIB);
     });
 
     // Met (was two walks of every place in the city per stop open, one per side switch or close): the host indexes the places

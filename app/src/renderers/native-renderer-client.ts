@@ -3,6 +3,7 @@ import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor
 import {
   FleetPathSync,
   RENDERER_PROTOCOL_VERSION,
+  mergeContext,
   type BasemapState,
   type CameraCommand,
   type FleetState,
@@ -230,6 +231,7 @@ export class NativeRendererClient implements TPBusRenderer, RendererDiagnostics 
         this.latestSnapshot = {
           ...this.latestSnapshot,
           ...transaction.replace,
+          context: mergeContext(this.latestSnapshot.context, transaction.replace.context),
           contextEpoch: transaction.contextEpoch ?? this.latestSnapshot.contextEpoch,
         };
       }

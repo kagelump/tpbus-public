@@ -2,6 +2,10 @@
 // Pure TypeScript: zero MapLibre, Capacitor, or DOM imports (enforced by ESLint).
 import { sameData } from '../core/same-data';
 import {
+  CONTEXT_PARTS,
+  mergeContext,
+  type ContextPart,
+  type ContextReplace,
   CameraStateTracker,
   FleetPathSync,
   currentTapCandidates,
@@ -20,7 +24,6 @@ import {
   type Insets,
   type InteractionPolicy,
   type LocationPresentation,
-  type MapCallout,
   type PathGeometrySource,
   type PathRef,
   type RenderProfile,
@@ -29,12 +32,9 @@ import {
   type RendererEvent,
   type RendererStatus,
   type RendererStyleConfig,
-  type RouteGeometry,
   type SceneSnapshot,
   type SceneTransaction,
-  type SemanticHighlight,
   type SignalHead,
-  type StopPresentation,
   type TPBusRenderer,
   type TapEvent,
   type TransitContext,
@@ -88,8 +88,11 @@ export class ScenePresenter {
   private shapeResyncBudget = 3;
   private lastVisibleBounds: GeoBounds | null = null;
   private watchStates = new Map<string, boolean>();
-  /** The context the renderer was last sent (snapshot or transaction), and whether the desired one changed since (updateTransitContext). */
-  private sentContext: TransitContext | null = null;
+  /**
+   * Each context part as this generation's renderer was last sent it (snapshot or transaction), or null when it may hold anything (after
+   * a rejection): contract §19 C3. A flush sends only the parts that differ. `contextDirty`: the desired context changed since.
+   */
+  private sentParts: Partial<Record<ContextPart, unknown>> | null = null;
   private contextDirty = false;
   private flushQueued = false;
   /** An epoch advance requested with a context change that is not sent yet. */
@@ -267,7 +270,7 @@ export class ScenePresenter {
    */
   flushContext(): void {
     if (!this.flushPending) return;
-    const changed = this.contextDirty && !sameData(this.sentContext, this.scene.context);
+    const changed = this.contextDirty ? this.dirtyParts() : undefined;
     const epoch = this.pendingEpoch;
     const parts = this.pendingReplace;
     this.contextDirty = false;
@@ -276,29 +279,28 @@ export class ScenePresenter {
     if (!changed && epoch === undefined && Object.keys(parts).length === 0) return;
     this.sendTransaction({
       ...(epoch !== undefined ? { contextEpoch: epoch } : {}),
-      replace: { ...(changed ? { context: this.scene.context } : {}), ...parts },
+      replace: { ...(changed ? { context: changed } : {}), ...parts },
     });
   }
 
-  updateContextPart(
-    part: {
-      routes?: readonly RouteGeometry[];
-      stops?: readonly StopPresentation[];
-      highlights?: readonly SemanticHighlight[];
-      callouts?: readonly MapCallout[];
-    },
-    advanceEpoch = false,
-  ): void {
-    // The renderer always receives a whole TransitContext: this merge of the presenter's own desired state is the only partial update.
-    this.updateTransitContext(
-      {
-        routes: part.routes ?? this.scene.context.routes,
-        stops: part.stops ?? this.scene.context.stops,
-        highlights: part.highlights ?? this.scene.context.highlights,
-        callouts: part.callouts ?? this.scene.context.callouts ?? [],
-      },
-      advanceEpoch,
-    );
+  /**
+   * The desired context's parts the renderer does not hold (contract §19 C3, C4: a part that has not changed is never sent), or undefined
+   * when it holds them all. An optional part left out of the desired context (`routeStops`, `callouts`) is none, sent as `[]`.
+   */
+  private dirtyParts(): ContextReplace | undefined {
+    const sent = this.sentParts;
+    const out: Record<string, unknown> = {};
+    for (const part of CONTEXT_PARTS) {
+      const value = this.scene.context[part] ?? [];
+      if (sent && part in sent && (sent[part] === value || sameData(sent[part], value))) continue;
+      out[part] = value;
+    }
+    return Object.keys(out).length ? (out as ContextReplace) : undefined;
+  }
+
+  updateContextPart(part: ContextReplace, advanceEpoch = false): void {
+    // The desired context stays whole; the flush sends the renderer only the parts that changed.
+    this.updateTransitContext(mergeContext(this.scene.context, part), advanceEpoch);
   }
 
   /** The immutable generation-scoped PathRef for a route shape, keyed by a stable shape key (pattern plus shape version). */
@@ -411,7 +413,8 @@ export class ScenePresenter {
     this.contextDirty = false;
     this.pendingEpoch = undefined;
     this.pendingReplace = {};
-    this.sentContext = this.scene.context;
+    const c = this.scene.context;
+    this.sentParts = Object.fromEntries(CONTEXT_PARTS.map(part => [part, c[part] ?? []]));
   }
 
   async dispose(): Promise<void> {
@@ -433,7 +436,7 @@ export class ScenePresenter {
     if (this.flushPending && !replace.fleet && !replace.context) {
       if (Object.keys(replace).length === 0) return;
       Object.assign(this.pendingReplace, replace);
-      this.scene = { ...this.scene, ...replace };
+      this.scene = { ...this.scene, ...replace, context: this.scene.context };
       return;
     }
     this.flushContext();
@@ -453,10 +456,14 @@ export class ScenePresenter {
     this.scene = {
       ...this.scene,
       ...input.replace,
+      context: mergeContext(this.scene.context, input.replace.context),
       contextEpoch: nextEpoch,
       fleet: input.replace.fleet ? { tracks: input.replace.fleet.tracks } : this.scene.fleet,
     };
-    if (input.replace.context) this.sentContext = input.replace.context;
+    if (input.replace.context) {
+      const sent = (this.sentParts ??= {});
+      for (const part of CONTEXT_PARTS) if (input.replace.context[part] !== undefined) sent[part] = input.replace.context[part];
+    }
     this.renderer.update(tx);
   }
 
@@ -477,6 +484,9 @@ export class ScenePresenter {
         this.noteWatch(event.watch);
         return;
       case 'sceneRejected':
+        // A rejected transaction changed nothing, and later ones merged over an older context: every part counts as unsent (§19 C3). A
+        // missing path rejects a fleet update, which never carries the context (commit sends it on its own).
+        if (event.reason !== 'missingPath') this.sentParts = null;
         if (event.reason === 'missingPath' && event.recoverable && event.missingPaths?.length && this.resyncBudget > 0) {
           this.resyncBudget -= 1;
           this.fleetSync.markMissing(event.missingPaths);
@@ -637,7 +647,7 @@ export class ScenePresenter {
           this.scene.context.stops.some(s => s.placeId === target.placeId && s.locationId === target.locationId)
         );
       case 'routeStop':
-        return this.scene.context.stops.some(
+        return (this.scene.context.routeStops ?? []).some(
           s =>
             s.routeOccurrence?.routeId === target.routeId &&
             s.routeOccurrence.direction === target.direction &&

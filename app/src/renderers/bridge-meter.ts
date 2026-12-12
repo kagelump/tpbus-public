@@ -31,7 +31,7 @@ export interface InteractionMeasure {
   updates: number;
   contextCommits: number;
   cameraMessages: number;
-  /** By channel: `viewport`, `basemap`, …, `context.stops`, `context.routes`, `context.highlights`, `context.callouts`, `fleet.tracks`, `fleet.paths`. */
+  /** By channel: `viewport`, `basemap`, …, `context.stops`, `context.routeStops`, `context.routes`, `context.highlights`, `context.callouts`, `fleet.tracks`, `fleet.paths`. */
   channels: Record<string, ChannelMeasure>;
   /** Sides that look neutral (the catalog draws them: no role but `context`, no colour, selection, glow or route occurrence). */
   catalogSides: number;
@@ -49,7 +49,7 @@ export interface InteractionMeasure {
   counters: Record<string, number>;
 }
 
-const CONTEXT_PARTS = ['stops', 'routes', 'highlights', 'callouts'] as const;
+const CONTEXT_PARTS = ['stops', 'routeStops', 'routes', 'highlights', 'callouts'] as const;
 
 function emptyChannel(): ChannelMeasure {
   return { commits: 0, bytes: 0, items: 0, unchanged: 0, unchangedBytes: 0 };
@@ -161,7 +161,7 @@ export class BridgeMeter {
     return m;
   }
 
-  private message(json: string, kind: string, replace: Partial<SceneSnapshot> | undefined): void {
+  private message(json: string, kind: string, replace: SceneTransaction['replace'] | undefined): void {
     const m = this.current;
     const bytes = utf8Bytes(json);
     if (m) {
@@ -176,9 +176,10 @@ export class BridgeMeter {
     for (const [part, value] of Object.entries(replace)) {
       if (value === undefined || part === 'contextEpoch') continue;
       if (part === 'context') {
-        const ctx = value as TransitContext;
-        for (const sub of CONTEXT_PARTS) this.channel(`context.${sub}`, ctx[sub] ?? [], m);
-        for (const s of ctx.stops)
+        // A snapshot's context is whole (an optional part absent is none); a transaction's carries only the parts it replaces (§19 C1).
+        const ctx = value as Partial<TransitContext>;
+        for (const sub of CONTEXT_PARTS) if (kind !== 'update' || ctx[sub]) this.channel(`context.${sub}`, ctx[sub] ?? [], m);
+        for (const s of ctx.stops ?? [])
           if (isCatalogSide(s) && m) {
             m.catalogSides++;
             m.catalogBytes += utf8Bytes(JSON.stringify(s)) + 1;
@@ -204,7 +205,7 @@ export class BridgeMeter {
     c.commits++;
     c.bytes += bytes;
     c.items += Array.isArray(value) ? value.length : 1;
-    if (name === 'context.stops' || name === 'context.callouts') m.selectionBytes += bytes;
+    if (name === 'context.stops' || name === 'context.routeStops' || name === 'context.callouts') m.selectionBytes += bytes;
     if (name === 'context.routes' || name === 'context.highlights') m.geometryBytes += bytes;
     if (same) {
       c.unchanged++;

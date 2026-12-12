@@ -189,7 +189,10 @@ export const stopContext: TransitContext = {
   ],
 };
 
-/** The route view: route stop occurrences (loop, terminal, ride destination), the next-bus road and stop and terminus callouts. */
+/**
+ * The route view: route stop occurrences (loop, terminal, ride destination) in their own part (protocol 2), the next-bus road and stop
+ * and terminus callouts.
+ */
 export const routeContext: TransitContext = {
   routes: [
     {
@@ -204,7 +207,8 @@ export const routeContext: TransitContext = {
       shape: { ...SHAPE, fromVertex: 0, toVertex: 1 },
     },
   ],
-  stops: [
+  stops: [],
+  routeStops: [
     {
       placeId: 'tpe:place-1001',
       locationId: 'tpe:loc-2001',
@@ -471,8 +475,12 @@ export async function buildWireFixtures(): Promise<WireFixture[]> {
   take('update-context-stop', 'stop open: a boarding side selected (routes by shape reference, stops, highlights, callouts)');
   update({ context: routeContext }, 6);
   take('update-context-route', 'route view: route stop occurrences, next-bus road, route stop and terminus callouts');
-  update({ context: { routes: [], stops: [], highlights: [] } }, 7);
-  take('update-context-close', 'close: an empty context, callouts omitted');
+  update({
+    context: { highlights: [{ ...routeContext.highlights[0]!, points: [[121.5178, 25.0478], routeContext.highlights[0]!.points[1]!] }] },
+  });
+  take('update-context-parts', 'one part alone (a next-bus or ride-ahead redraw): the parts it leaves out are unchanged');
+  update({ context: { routes: [], stops: [], routeStops: [], highlights: [], callouts: [] } }, 7);
+  take('update-context-close', 'close: every part cleared with an empty list');
   update({ fleet });
   take('update-fleet', 'fleet: a path by road shape reference, a path with points, compact route-matched and off-route tracks');
   update({ fleet: { tracks: [] } });
@@ -547,10 +555,17 @@ export function buildRejectFixtures(valid: readonly WireFixture[]): WireRejectFi
       ['android'],
     ),
     broken(by('update-context-route'), 'reject-occurrence-missing', 'a route stop occurrence without its index', o => {
-      delete replace(o).context.stops[0].routeOccurrence.occurrence;
+      delete replace(o).context.routeStops[0].routeOccurrence.occurrence;
     }),
-    broken(by('update-context-stop'), 'reject-stops-missing', 'a context without its stops', o => {
-      delete replace(o).context.stops;
+    // A transaction may leave a context part out (unchanged), a snapshot may not: it is always whole (contract §19 C1).
+    broken(by('initialize'), 'reject-stops-missing', 'a snapshot context without its stops', o => {
+      delete (o as Json).initialScene.context.stops;
+    }),
+    broken(by('update-context-stop'), 'reject-context-part-null', 'a context part sent as null (clear one with an empty list)', o => {
+      replace(o).context.stops = null;
+    }),
+    broken(by('update-context-stop'), 'reject-protocol-1', 'a protocol 1 message (whole contexts only): an older bundle', o => {
+      (o as Json).protocolVersion = 1;
     }),
     broken(by('update-fleet'), 'reject-track-role', 'a track with an unknown role', o => {
       replace(o).fleet.tracks[0].role = 'ghost';

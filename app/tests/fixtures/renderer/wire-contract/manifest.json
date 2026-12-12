@@ -1,5 +1,5 @@
 {
-  "protocolVersion": 1,
+  "protocolVersion": 2,
   "fixtures": [
     {
       "file": "initialize.json",
@@ -22,7 +22,17 @@
       "file": "update-context-route.json",
       "entry": "submit",
       "about": "route view: route stop occurrences, next-bus road, route stop and terminus callouts",
-      "bytes": 1533,
+      "bytes": 1549,
+      "parts": [
+        "context"
+      ],
+      "expect": "accept"
+    },
+    {
+      "file": "update-context-parts.json",
+      "entry": "submit",
+      "about": "one part alone (a next-bus or ride-ahead redraw): the parts it leaves out are unchanged",
+      "bytes": 219,
       "parts": [
         "context"
       ],
@@ -31,8 +41,8 @@
     {
       "file": "update-context-close.json",
       "entry": "submit",
-      "about": "close: an empty context, callouts omitted",
-      "bytes": 176,
+      "about": "close: every part cleared with an empty list",
+      "bytes": 206,
       "parts": [
         "context"
       ],
@@ -108,7 +118,7 @@
       "file": "resume.json",
       "entry": "resume",
       "about": "resume: a whole scene replay (route lines by shape reference)",
-      "bytes": 4113,
+      "bytes": 4129,
       "expect": "accept"
     },
     {
@@ -158,7 +168,7 @@
       "file": "reject-occurrence-missing.json",
       "entry": "submit",
       "about": "a route stop occurrence without its index",
-      "bytes": 1518,
+      "bytes": 1534,
       "parts": [
         "context"
       ],
@@ -166,9 +176,26 @@
     },
     {
       "file": "reject-stops-missing.json",
+      "entry": "initialize",
+      "about": "a snapshot context without its stops",
+      "bytes": 4642,
+      "expect": "reject"
+    },
+    {
+      "file": "reject-context-part-null.json",
       "entry": "submit",
-      "about": "a context without its stops",
-      "bytes": 1301,
+      "about": "a context part sent as null (clear one with an empty list)",
+      "bytes": 1314,
+      "parts": [
+        "context"
+      ],
+      "expect": "reject"
+    },
+    {
+      "file": "reject-protocol-1.json",
+      "entry": "submit",
+      "about": "a protocol 1 message (whole contexts only): an older bundle",
+      "bytes": 1845,
       "parts": [
         "context"
       ],

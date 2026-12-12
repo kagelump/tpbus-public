@@ -18,7 +18,7 @@ import { bundledCity } from './fixtures/scale/bundled-city';
 import { productionScaleCity, type ScaleCity } from './fixtures/scale/production-city';
 import { KIB, drive, report, stubBrowser, type Run } from './support/renderer-scale';
 
-const CONTEXT = ['context.stops', 'context.routes', 'context.highlights', 'context.callouts'] as const;
+const CONTEXT = ['context.stops', 'context.routeStops', 'context.routes', 'context.highlights', 'context.callouts'] as const;
 const ROUTE_STATE = [...CONTEXT, 'interaction', 'basemap'] as const;
 const ALL = ['viewport', 'basemap', ...CONTEXT, 'fleet.tracks', 'fleet.paths', 'signals', 'location', 'interaction', 'profile'] as const;
 type Channel = (typeof ALL)[number];
@@ -65,14 +65,14 @@ const BUDGET: Record<string, Budget> = {
   'stop close with buses': row(1, CONTEXT),
   'stop close (en)': row(1, CONTEXT),
   // The route by reference (the renderer has its road shape) and its stop occurrences, one transaction with its interaction policy and
-  // basemap. A typical route 29.8 / 32.3; the longest (70 / 92 stops) 29.9 / 40.5: the stops grow with the route's length.
+  // basemap. A typical route 27.0 / 29.5; the longest (70 / 92 stops) 29.9 / 40.5: the route stops grow with the route's length.
   'route open': row(48, ROUTE_STATE),
   'ride route open (longest)': row(48, ROUTE_STATE),
   'route close': row(5, ROUTE_STATE),
-  // A ride's road ahead, every ~6-9 s: the whole context again (v1 wire), so the route's stops ride along unchanged. 18.3 / 24.9 on the
-  // longest route. Step 3.8's reopen line (the migration plan) is about 30 KiB; this ceiling sits under it.
-  'ride start': row(28, CONTEXT),
-  'ride-ahead step': row(28, CONTEXT),
+  // A ride's road ahead, every ~6-9 s: the changed parts only (protocol 2), the ride-ahead highlight and, at the start, the hidden
+  // route line. 0.5 / 0.5 and 0.4 / 0.4 (were 18.3 / 24.9 each: the whole context, the route's stops riding along unchanged).
+  'ride start': row(1, ['context.routes', 'context.highlights'], 1, 1),
+  'ride-ahead step': row(1, ['context.highlights'], 1, 1),
   'ride end': row(1, ROUTE_STATE),
   // 120 buses: tracks and their paths by reference, then tracks only. 41.8 / 42.2 and 36.7 / 36.9 (about 310 B a track).
   'buses on': row(48, ['fleet.tracks', 'fleet.paths']),

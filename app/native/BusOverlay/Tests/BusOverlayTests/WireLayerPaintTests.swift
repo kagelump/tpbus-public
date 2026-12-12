@@ -7,19 +7,19 @@ final class WireLayerPaintTests: XCTestCase {
   }
 
   func testDecodesBasemapPaints() throws {
-    let msg = try decode(#"{"protocolVersion":1,"kind":"basemapPaints","paints":[["background","background-color",0.5,0.25,1,0.45]]}"#)
+    let msg = try decode(#"{"protocolVersion":2,"kind":"basemapPaints","paints":[["background","background-color",0.5,0.25,1,0.45]]}"#)
     XCTAssertEqual(msg.kind, "basemapPaints")
     XCTAssertEqual(msg.paints, [WireLayerPaint(layer: "background", prop: "background-color", rgba: [0.5, 0.25, 1, 0.45])])
     XCTAssertEqual(msg.paints?.first?.keyPath, "backgroundColor")
   }
 
   func testOtherMessagesCarryNoPaints() throws {
-    XCTAssertNil(try decode(#"{"protocolVersion":1,"kind":"cancelCamera","cancelCommandId":"c1"}"#).paints)
+    XCTAssertNil(try decode(#"{"protocolVersion":2,"kind":"cancelCamera","cancelCommandId":"c1"}"#).paints)
   }
 
   func testRejectsOutOfRangeOrShortColours() {
-    XCTAssertThrowsError(try decode(#"{"protocolVersion":1,"kind":"basemapPaints","paints":[["a","line-color",2,0,0,1]]}"#))
-    XCTAssertThrowsError(try decode(#"{"protocolVersion":1,"kind":"basemapPaints","paints":[["a","line-color",0,0,1]]}"#))
+    XCTAssertThrowsError(try decode(#"{"protocolVersion":2,"kind":"basemapPaints","paints":[["a","line-color",2,0,0,1]]}"#))
+    XCTAssertThrowsError(try decode(#"{"protocolVersion":2,"kind":"basemapPaints","paints":[["a","line-color",0,0,1]]}"#))
   }
 
   func testKeyPathsOfThemedProperties() {

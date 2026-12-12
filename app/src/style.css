@@ -597,6 +597,100 @@ body.riding.ride-search #q-back {
   background: #f6ecd0;
   color: #7a5b00;
 }
+/* Service notices (ui/service-alerts): the stop sheet's strip and the route sheet's block, a disclosure with the newest notice. */
+#stopalerts {
+  margin: 0 12px 4px;
+  flex: none;
+}
+.svc-alerts {
+  border-radius: 8px;
+  background: #fbeee0;
+  color: #6b3412;
+  font-size: 12px;
+  line-height: 1.35;
+}
+.svc-alerts > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-height: 24px;
+  padding: 5px 10px;
+  cursor: pointer;
+  list-style: none;
+}
+.svc-alerts > summary::-webkit-details-marker {
+  display: none;
+}
+.svc-alerts > summary > :last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.svc-alerts[open] > summary > :last-child {
+  display: none;
+}
+.svc-icon,
+.alert-mark {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #b4561a;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1;
+  align-self: center;
+}
+.svc-label {
+  flex: none;
+  font-weight: 800;
+}
+.svc-alerts ul {
+  list-style: none;
+  margin: 0;
+  padding: 0 10px 6px 30px;
+  display: grid;
+  gap: 5px;
+}
+.svc-alerts li > b,
+.svc-alerts li > span {
+  display: block;
+}
+.svc-desc {
+  white-space: pre-line;
+}
+.svc-meta,
+.svc-source {
+  font-size: 11px;
+  color: #8a5a35;
+}
+.svc-source {
+  margin: 0;
+  padding: 0 10px 6px 30px;
+}
+.bus[data-alert] {
+  position: relative;
+}
+.bus .alert-mark {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 12px;
+  height: 12px;
+  font-size: 9px;
+}
+.rd-alerts {
+  flex: none;
+  margin: 2px 0 6px;
+}
+.rd-tag.alert-tag {
+  background: #fbeee0;
+  color: #6b3412;
+}
 #refreshstatus.sr {
   position: absolute;
   width: 1px;
@@ -708,6 +802,7 @@ body.riding.ride-search #q-back {
 } /* --handle-extra (set per frame in bootstrap.ts) grows the handle by however much the sheet's top edge has risen into the top safe area, so the content below never jumps */
 #sheet.is-peek #direction,
 #sheet.is-peek #banner,
+#sheet.is-peek #stopalerts,
 #sheet.is-peek #tabs,
 #sheet.is-peek .group {
   display: none;
@@ -881,6 +976,17 @@ body.riding.ride-search #q-back {
 }
 .bus.soon .route.pf .q {
   color: #fff;
+}
+/* A region route's variant tag (ui/cards nameHtml): on the name's line, cut short before the name is. */
+.bus .route.pf.rq {
+  flex-wrap: nowrap;
+}
+.bus .route.pf.rq .q {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .bus .route.wrap {
   white-space: normal;
@@ -1707,6 +1813,7 @@ button.bus.soon:focus-visible {
 #sheet.is-route > #sourcestatus,
 #sheet.is-route > #refreshstatus,
 #sheet.is-route > #banner,
+#sheet.is-route > #stopalerts,
 #sheet.is-route > #card-area,
 #sheet.is-route > #lanenote,
 #sheet.is-route > #tabs {
@@ -2841,6 +2948,10 @@ svg.icon {
   background: #fff;
   border-color: #2a7fff;
 }
+/* Location off or not allowed: the slashed ◎ in a muted colour; the slash, not the colour, carries the meaning. */
+#locate.off {
+  color: var(--sub);
+}
 #locate.busy {
   animation: youpulse 1s ease-in-out infinite;
 }
@@ -2967,7 +3078,6 @@ html.native-map #fabs {
   height: 48px;
   border-radius: 24px;
   border: 1px solid #0000001a;
-  background: #fff;
   color: var(--accent);
   font-size: 24px;
   line-height: 1;
@@ -2975,9 +3085,12 @@ html.native-map #fabs {
   display: grid;
   place-items: center;
   box-shadow: 0 2px 10px #0003;
+  /* the slashed ◎'s gap (ui/icons ICON_LOCATE_OFF) is drawn in the button's own background */
+  --fab-bg: #fff;
+  background: var(--fab-bg);
 }
 .fab:active {
-  background: #edf7ef;
+  --fab-bg: #edf7ef;
 }
 .fab[hidden] {
   display: none;

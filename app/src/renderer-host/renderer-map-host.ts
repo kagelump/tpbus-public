@@ -973,7 +973,8 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     this.presenter?.updateContextPart(
       {
         routes: this.routeLinesHidden ? [] : routes,
-        stops: [...this.channels.placeStops(this.scene), ...this.channels.routeStops(this.scene)],
+        stops: this.channels.placeStops(this.scene),
+        routeStops: this.channels.routeStops(this.scene),
       },
       advance,
     );
@@ -1119,9 +1120,9 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     this.updateScene({ marks: { ...marks, colors } });
   }
 
-  /** The place stops and the route's visible stops (the `placeStops` and `routeStops` channels). */
+  /** The place stops and the route's visible stops (the `placeStops` and `routeStops` channels), two context parts (contract §19 C2). */
   private syncStops(): void {
-    this.presenter?.updateContextPart({ stops: [...this.channels.placeStops(this.scene), ...this.channels.routeStops(this.scene)] });
+    this.presenter?.updateContextPart({ stops: this.channels.placeStops(this.scene), routeStops: this.channels.routeStops(this.scene) });
   }
 
   private syncLocation(): void {
