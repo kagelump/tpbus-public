@@ -537,6 +537,21 @@ export function bootstrap(env: AppEnv): void {
     }
     return siFor.v;
   };
+  /**
+   * Pre-warm the search index so the first keystroke is not slow, and on a touch screen the keypad's catalog so the first tap on the
+   * search box is not either: each on its own task, a moment apart, so neither stacks onto the other and a tap can land between them
+   * (tpbus-public#84: an early tap waited ~0.3 s behind both on a 4× slowed CPU). Again after every adopted catalog: catalogChanged drops
+   * both, and a refresh adopted after boot left the first tap to build the keypad's catalog inside its focus task, where the keypad's
+   * slide-in starts.
+   */
+  let warmTm: ReturnType<typeof setTimeout> | undefined;
+  const prewarmSearch = (delayMs: number) => {
+    clearTimeout(warmTm);
+    warmTm = setTimeout(() => {
+      searchIndex();
+      if (COARSE_POINTER) warmTm = setTimeout(() => routeKeyCatalog(), 250);
+    }, delayMs);
+  };
   /** The bus route keypad's catalog, in the UI language. Built on first use; null until the route data is in. */
   let rkFor: { i: StaticIndex; lang: Lang; v: RouteKeyCatalog } | null = null;
   const routeKeyCatalog = (): RouteKeyCatalog | null => {
@@ -1179,6 +1194,9 @@ export function bootstrap(env: AppEnv): void {
   });
   language.subscribe(() => rideReminder?.refreshLanguage());
   language.subscribe(() => {
+    if (dataLoaded) prewarmSearch(500); // the keypad's catalog is in the UI language
+  });
+  language.subscribe(() => {
     if (routeScreen.pendingEntry) routeScreen.renderLoading();
   });
   language.subscribe(lang => {
@@ -1660,6 +1678,7 @@ export function bootstrap(env: AppEnv): void {
       // with buses off, startBuses never reaches ensurePredictor: hand the predictor the new index now so it stops pinning the old one
       fleet.syncIndex();
       schedRegions.catalogChanged(); // a restarted worker lost its regions: ask again
+      prewarmSearch(500);
     };
     // A refreshed index waits until the router is idle (no stop open, no card motion, no close finishing): ids and places must not change
     // under the sheet. The adoption gate (src/app/catalog-adoption.ts) adopts it then; router.settle() is where the screens say it may be.
@@ -1707,13 +1726,7 @@ export function bootstrap(env: AppEnv): void {
         scenario: PERF_SCENARIO,
       });
     routeScreen.entryReady = true;
-    // Pre-warm the search index so the first keystroke is not slow, and on a touch screen the keypad's catalog so the first tap on the
-    // search box is not either: each on its own task, a moment apart, so neither stacks onto the other and a tap can land between them
-    // (tpbus-public#84: an early tap waited ~0.3 s behind both on a 4× slowed CPU).
-    setTimeout(() => {
-      searchIndex();
-      if (COARSE_POINTER) setTimeout(() => routeKeyCatalog(), 250);
-    }, 1500);
+    prewarmSearch(1500);
     reveal();
     // The scheduled regions: those serving the favourites and the map's view now (not awaited), and a deep link's, which the link waits
     // for (bounded) before it is resolved: an id of a region not loaded yet would otherwise open the plain map.
