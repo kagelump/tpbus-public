@@ -2841,6 +2841,10 @@ svg.icon {
   background: #fff;
   border-color: #2a7fff;
 }
+/* Location off or not allowed: the slashed ◎ in a muted colour; the slash, not the colour, carries the meaning. */
+#locate.off {
+  color: var(--sub);
+}
 #locate.busy {
   animation: youpulse 1s ease-in-out infinite;
 }
@@ -2967,7 +2971,6 @@ html.native-map #fabs {
   height: 48px;
   border-radius: 24px;
   border: 1px solid #0000001a;
-  background: #fff;
   color: var(--accent);
   font-size: 24px;
   line-height: 1;
@@ -2975,9 +2978,12 @@ html.native-map #fabs {
   display: grid;
   place-items: center;
   box-shadow: 0 2px 10px #0003;
+  /* the slashed ◎'s gap (ui/icons ICON_LOCATE_OFF) is drawn in the button's own background */
+  --fab-bg: #fff;
+  background: var(--fab-bg);
 }
 .fab:active {
-  background: #edf7ef;
+  --fab-bg: #edf7ef;
 }
 .fab[hidden] {
   display: none;

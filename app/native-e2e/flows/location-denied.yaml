@@ -1,4 +1,5 @@
-# Location denied: the app still opens on a drawn map, says location is off, and asking for nearby stops answers instead of hanging.
+# Location denied: the app still opens on a drawn map with no "Location is off" note; ◎ says location is not allowed, and on iOS a
+# tap on it explains the way back (Settings) instead of hanging.
 appId: org.hinoka.tpbus
 name: location-denied
 ---
@@ -6,19 +7,20 @@ name: location-denied
     file: common/launch.yaml
     env:
       LOCATION: denied
+# Maestro matches the accessibility label as a regex: denied reads "not allowed"; a platform that reports no answer yet reads "off".
 - extendedWaitUntil:
-    visible: 'Location is off'
+    visible: 'Location (not allowed|off)\..*'
     timeout: 90000
-# iOS will not ask again once denied, so the app sends the rider to Settings; Android can still ask, so it offers to.
+- assertNotVisible: 'Location is off'
+# iOS will not ask again once denied, so ◎ sends the rider to Settings. Android can still ask: a tap there would show the OS prompt,
+# which this flow does not drive.
 - runFlow:
     when:
       platform: iOS
     commands:
-      - assertVisible: 'Open Settings'
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - assertVisible: 'Turn on'
+      - tapOn: 'Location (not allowed|off)\..*'
+      - extendedWaitUntil:
+          visible: 'Open Settings'
+          timeout: 15000
 - runFlow: common/map-drawn.yaml
 - takeScreenshot: map-denied

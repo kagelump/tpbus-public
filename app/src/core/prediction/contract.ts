@@ -42,6 +42,8 @@ export interface BusCandidate {
 export interface NextBus extends BusCandidate {
   distanceM: number;
   stopsAway: number;
+  /** Whether the bus's GPS reports say it is low-floor (`BusFix.lowFloor`). A predictor leaves it out: services/fleet adds it to its pick. */
+  lowFloor?: boolean;
 }
 export interface NextBusResult {
   next: NextBus | null;

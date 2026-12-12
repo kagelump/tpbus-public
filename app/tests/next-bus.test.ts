@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { pickNextBus, type NextBusEvidence } from '../src/core/prediction/next-bus';
+import { nextBusText } from '../src/core/next-bus';
 import type { NextBusOpts } from '../src/core/prediction/contract';
 import { Frame } from '../src/core/geometry/frame';
 import { RouteShape } from '../src/core/geometry/route-shape';
@@ -207,5 +208,19 @@ describe('pickNextBus (the shared next-bus policy)', () => {
   it('a predictor with no report of a listed bus does not throw: the bus is judged off route', () => {
     const ev = { ...evidence([{ vehicle: 'a', pattern: 'tpe:R1:0', s: null, x: 0, y: 800 }]), reports: () => undefined };
     expect(pickNextBus(ev, 'tpe:R1:0', 4, eta(120)).candidates[0]!.reason).toBe('off-route');
+  });
+});
+
+describe('nextBusText (core/next-bus)', () => {
+  it('says how far off the bus is, in both languages', () => {
+    expect(nextBusText({ stopsAway: 3, distanceM: 1234 }, 'en')).toBe('3 stops · 1.2 km');
+    expect(nextBusText({ stopsAway: 1, distanceM: 84 }, 'zh-Hant')).toBe('1 站 · 80 m');
+    expect(nextBusText({ stopsAway: 0, distanceM: 5 }, 'en')).toBe('At the stop');
+  });
+  it('adds low-floor only when the bus reports it; an ordinary or unreported bus adds nothing', () => {
+    expect(nextBusText({ stopsAway: 3, distanceM: 1234, lowFloor: true }, 'en')).toBe('3 stops · 1.2 km · Low-floor');
+    expect(nextBusText({ stopsAway: 3, distanceM: 1234, lowFloor: true }, 'zh-Hant')).toBe('3 站 · 1.2 km · 低地板');
+    expect(nextBusText({ stopsAway: 0, distanceM: 5, lowFloor: true }, 'en')).toBe('At the stop · Low-floor');
+    expect(nextBusText({ stopsAway: 3, distanceM: 1234, lowFloor: false }, 'en')).toBe('3 stops · 1.2 km');
   });
 });
