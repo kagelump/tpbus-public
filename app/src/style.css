@@ -597,6 +597,100 @@ body.riding.ride-search #q-back {
   background: #f6ecd0;
   color: #7a5b00;
 }
+/* Service notices (ui/service-alerts): the stop sheet's strip and the route sheet's block, a disclosure with the newest notice. */
+#stopalerts {
+  margin: 0 12px 4px;
+  flex: none;
+}
+.svc-alerts {
+  border-radius: 8px;
+  background: #fbeee0;
+  color: #6b3412;
+  font-size: 12px;
+  line-height: 1.35;
+}
+.svc-alerts > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-height: 24px;
+  padding: 5px 10px;
+  cursor: pointer;
+  list-style: none;
+}
+.svc-alerts > summary::-webkit-details-marker {
+  display: none;
+}
+.svc-alerts > summary > :last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.svc-alerts[open] > summary > :last-child {
+  display: none;
+}
+.svc-icon,
+.alert-mark {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #b4561a;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1;
+  align-self: center;
+}
+.svc-label {
+  flex: none;
+  font-weight: 800;
+}
+.svc-alerts ul {
+  list-style: none;
+  margin: 0;
+  padding: 0 10px 6px 30px;
+  display: grid;
+  gap: 5px;
+}
+.svc-alerts li > b,
+.svc-alerts li > span {
+  display: block;
+}
+.svc-desc {
+  white-space: pre-line;
+}
+.svc-meta,
+.svc-source {
+  font-size: 11px;
+  color: #8a5a35;
+}
+.svc-source {
+  margin: 0;
+  padding: 0 10px 6px 30px;
+}
+.bus[data-alert] {
+  position: relative;
+}
+.bus .alert-mark {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 12px;
+  height: 12px;
+  font-size: 9px;
+}
+.rd-alerts {
+  flex: none;
+  margin: 2px 0 6px;
+}
+.rd-tag.alert-tag {
+  background: #fbeee0;
+  color: #6b3412;
+}
 #refreshstatus.sr {
   position: absolute;
   width: 1px;
@@ -708,6 +802,7 @@ body.riding.ride-search #q-back {
 } /* --handle-extra (set per frame in bootstrap.ts) grows the handle by however much the sheet's top edge has risen into the top safe area, so the content below never jumps */
 #sheet.is-peek #direction,
 #sheet.is-peek #banner,
+#sheet.is-peek #stopalerts,
 #sheet.is-peek #tabs,
 #sheet.is-peek .group {
   display: none;
@@ -1707,6 +1802,7 @@ button.bus.soon:focus-visible {
 #sheet.is-route > #sourcestatus,
 #sheet.is-route > #refreshstatus,
 #sheet.is-route > #banner,
+#sheet.is-route > #stopalerts,
 #sheet.is-route > #card-area,
 #sheet.is-route > #lanenote,
 #sheet.is-route > #tabs {
