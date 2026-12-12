@@ -181,9 +181,10 @@ const tdxStopId = (stopId: Id): string => {
 };
 
 /**
- * For each of a feed direction's rows (in `seq` order), the index into the pattern's sequence it stands for, or -1: rows of the
- * pattern's sub-routes, matched by stop id, each to the first visit at that stop after the one its sub-route's row before took (a loop
- * passes a stop twice).
+ * For each of a feed direction's rows (in `seq` order), the index into the pattern's sequence it stands for, or -1. Only rows naming one
+ * of the pattern's sub-routes count (one answer holds every sub-route of the route, and branches share stops). A stop the pattern visits
+ * once takes that visit, whatever order the rows come in; a stop it visits twice (a loop) takes the first such visit after the one its
+ * sub-route's row before took.
  */
 export function byStop(
   visits: readonly { stopId: Id }[],
@@ -198,13 +199,13 @@ export function byStop(
     if (l) l.push(i);
     else at.set(sid, [i]);
   });
-  const last = new Map<string | null, number>(); // per sub-route: a pattern can merge several, each in its own run of rows
+  const last = new Map<string, number>(); // per sub-route: a pattern can merge several, each in its own run of rows
   return rows.map(r => {
-    if (r.subRoute !== null && !subs.has(r.subRoute)) return -1;
+    if (r.subRoute === null || !subs.has(r.subRoute)) return -1;
     const cands = at.get(r.stopId);
     if (!cands) return -1;
     const after = last.get(r.subRoute) ?? -1;
-    const i = cands.find(c => c > after) ?? -1;
+    const i = cands.length === 1 ? cands[0]! : (cands.find(c => c > after) ?? -1);
     if (i >= 0) last.set(r.subRoute, i);
     return i;
   });

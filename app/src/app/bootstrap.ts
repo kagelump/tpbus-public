@@ -267,6 +267,13 @@ export function bootstrap(env: AppEnv): void {
     ? {
         fetchPath: (path, signal) =>
           devData.then(d => (d.intercity ? d.intercity.fetchPath(path, signal) : Promise.reject(new Error('no Keelung eBus here')))),
+        // Tainan's site is not recorded or replayed: under ?record it is asked live (when this platform can), under ?replay not at all.
+        fetchFeed: (feed, route, goback, signal) =>
+          devData.then(d =>
+            d.mode.kind === 'record' && liveKlTransport()?.fetchFeed
+              ? liveKlTransport()!.fetchFeed!(feed, route, goback, signal)
+              : Promise.reject(new Error(`no ${feed} here`)),
+          ),
       }
     : liveKlTransport();
   const intercity = new IntercityService({

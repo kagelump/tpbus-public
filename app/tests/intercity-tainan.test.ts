@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { liveKey, withScheduled, type IntercityBundle, type IntercityLivePath } from '../src/core/intercity';
 import { parseKlDirection } from '../src/core/kl-eta';
 import { byStop, IntercityService, type KlTransport } from '../src/services/intercity';
-import type { ArrivalsResult, StaticIndex } from '../src/core/types';
+import type { Arrival, ArrivalsResult, StaticIndex } from '../src/core/types';
+import { presentLocation } from '../src/core/present';
 
 const T0 = Date.UTC(2026, 11, 12, 2, 0); // 10:00 Taipei, a Saturday
 
@@ -61,6 +62,14 @@ describe('2384 rows', () => {
       { stopId: '99999', subRoute: '210502' }, // a stop the pattern lacks
     ];
     expect(byStop(visits, path, rows)).toEqual([0, 2, -1, -1]);
+    // a row naming no sub-route could be another branch's: not shown; a stop out of order still maps
+    expect(byStop(visits, path, [{ stopId: '34846', subRoute: null }])).toEqual([-1]);
+    expect(
+      byStop(visits, path, [
+        { stopId: '34858', subRoute: '210502' },
+        { stopId: '34846', subRoute: '210502' },
+      ]),
+    ).toEqual([2, 1]);
     const loop = [...visits, { ...visits[0]!, seq: 3 }];
     expect(
       byStop(loop, path, [
@@ -142,5 +151,31 @@ describe('IntercityService with a Tainan direction', () => {
     const svc = new IntercityService({ transport, clock: { now: () => T0 }, mode: () => 'auto' });
     const r = await svc.augment(empty(), index(), ['tnn:L2']);
     expect(r.arrivals[0]).toMatchObject({ tier: 'scheduled', fallback: 'unavailable' });
+  });
+});
+
+describe('the fallback notice', () => {
+  const row = (routeId: string, fallback: 'stale' | 'unavailable'): Arrival => ({
+    key: routeId,
+    routeId,
+    stopId: `${routeId}:S`,
+    routeName: '105',
+    destination: '乙',
+    nextStop: null,
+    locationId: 'L',
+    direction: 0,
+    status: 'eta',
+    etaSeconds: null,
+    tier: 'scheduled',
+    fallback,
+  });
+  const notices = (arrivals: Arrival[]) =>
+    presentLocation({ result: { ...empty(), arrivals }, locationId: 'L', now: T0, lang: 'en' }).notices.map(n => n.text);
+
+  it("names Tainan's site for Tainan rows, and each site once when both fell back", () => {
+    expect(notices([row('tnn:R105', 'unavailable')])).toContain('No Tainan bus live times in this version; showing the timetable');
+    const both = notices([row('tnn:R105', 'stale'), row('kl:R1813', 'stale')]);
+    expect(both).toContain('Tainan bus live times are not updating; showing the timetable');
+    expect(both).toContain('Keelung eBus live times are not updating; showing the timetable');
   });
 });
