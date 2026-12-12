@@ -129,7 +129,7 @@ describe('NearbyController', () => {
     expect([ctl.pending, ctl.origin, ctl.accuracy]).toEqual([false, { lat: 25.04, lon: 121.51 }, 30]);
   });
 
-  it('a miss gets a toast and no recentre; a stale answer is dropped', async () => {
+  it('a miss gets no toast (the sheet says it) and no recentre; a stale answer is dropped', async () => {
     const { ctl, calls, answer } = setup({ find: () => res({ status: 'none' }) });
     ctl.locate();
     const first = answer();
@@ -143,7 +143,8 @@ describe('NearbyController', () => {
     answer().ok(fix());
     await flush();
     expect(calls.some(c => c.startsWith('centre'))).toBe(false);
-    expect(calls.filter(c => c.startsWith('toast'))).toHaveLength(1);
+    expect(calls.filter(c => c.startsWith('toast'))).toHaveLength(0);
+    expect(calls.filter(c => c.startsWith('say'))).toHaveLength(1);
   });
 
   it('failures: the hint, its repeat count, focus on a retry from the hint, the watchdog', async () => {

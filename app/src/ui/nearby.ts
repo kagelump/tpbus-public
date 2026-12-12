@@ -2,7 +2,7 @@
 // only counts, straight-line distance and names. bootstrap.ts paints the result into #maphint.
 import type { NearbyResult } from '../core/nearby';
 import { type Lang, tr, DEFAULT_LANG } from '../core/i18n';
-import { nearbyEmptyScopeNote, resultSourceLabel } from '../core/scope';
+import { resultSourceLabel } from '../core/scope';
 
 export type NearbyFailure = 'denied' | 'unavailable' | 'timeout' | 'unsupported' | 'invalid';
 export type HintView =
@@ -145,7 +145,7 @@ export function nearbyHint(view: HintView, lang: Lang = DEFAULT_LANG): Hint {
               `${nearbyRadiusText(r.radiusM, lang)}內沒有目前資料來源收錄的站位。${nearest}`,
               `No boarding sides from the current source within ${nearbyRadiusText(r.radiusM, lang)}. ${nearest}`,
             );
-      return hint(`${empty}${nearbyEmptyScopeNote(lang)}`, { action: search });
+      return hint(empty.trim(), { action: search });
     }
   }
 }

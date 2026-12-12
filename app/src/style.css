@@ -1,3 +1,15 @@
+/* The platform's icon language (ui/platform-look): `data-icons` on <html> is 'ios' (Apple Maps' arrow, systemBlue) or 'material'
+   (Google Maps' crosshair and blue). Each two-shape icon holds both; the other one is hidden. */
+:root {
+  --you: #1a73e8;
+}
+:root[data-icons='ios'] {
+  --you: #007aff;
+}
+:root[data-icons='ios'] .ic-md,
+:root:not([data-icons='ios']) .ic-ios {
+  display: none;
+}
 :root {
   /* Journey bar: its height when it sits at the top (--jt) or the bottom (--jb); the top inset everything else keeps clear of. */
   --jt: 0px;
@@ -3244,14 +3256,23 @@ svg.icon {
   font-size: 16px;
   color: var(--sub);
 }
+/* On you: the platform's own "following" look, a blue filled arrow (iOS) or a blue crosshair with its centre dot (Google), on white. */
 #locate.centered {
-  color: #fff;
-  background: #2a7fff;
-  border-color: #2a7fff;
+  color: var(--you);
 }
 #locate.mode3d {
   background: #fff;
-  border-color: #2a7fff;
+  border-color: var(--you);
+}
+/* Off you (and inside running text) the crosshair has no centre dot, as Google's location_searching. */
+.loc-dot {
+  display: none;
+}
+#locate.centered .loc-dot {
+  display: inline;
+}
+#locate.centered .loc-arrow {
+  fill: currentColor;
 }
 /* Location off or not allowed: the slashed ◎ in a muted colour; the slash, not the colour, carries the meaning. */
 #locate.off {
@@ -3260,15 +3281,14 @@ svg.icon {
 #locate.busy {
   animation: busy-pulse 2s ease-in-out infinite;
 }
+/* The platform's you-are-here dot: its maps' blue (ui/platform-look YOU_BLUE), a white ring and a soft shadow. */
 .you-dot {
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: #2a7fff;
+  background: var(--you);
   border: 3px solid #fff;
-  box-shadow:
-    0 0 0 2px #2a7fff66,
-    0 1px 5px #0006;
+  box-shadow: 0 1px 4px #0006;
 }
 
 /* Menu (⋯): one button at the top right. It sits inside the search bar and is chromeless there; as the bar slides away on the way to the stop detail view it fades into a round floating button (--bar-hide: 0 = bar showing, 1 = bar gone, set from bootstrap.ts). */
@@ -3934,9 +3954,7 @@ html.native-map #fabs {
 /* An old or saved fix (until a fresh one arrives): grey, so it does not claim to be live. */
 .you.stale .you-dot {
   background: #8a9aa8;
-  box-shadow:
-    0 0 0 2px #8a9aa866,
-    0 1px 5px #0004;
+  box-shadow: 0 1px 4px #0004;
 }
 
 /* Map card (bottom): tapped traffic light detail, stop chooser */

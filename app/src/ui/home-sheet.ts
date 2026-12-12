@@ -184,8 +184,8 @@ export function homeNote(model: HomeModel, location: HomeLocation, lang: Lang): 
 
 /**
  * Far from every indexed stop with nothing to show (no stars): the bus buddy and one short line; the search box above is the way on.
- * It says the data has no stop near here, never that the place is outside a service area or jurisdiction (core/scope). ◎'s toast
- * keeps the full source caveat.
+ * It says the data has no stop near here, never that the place is outside a service area or jurisdiction (core/scope). ◎ shows no
+ * toast of its own: this line is the answer.
  */
 export function outsideNote(model: HomeModel, lang: Lang): string {
   const text =

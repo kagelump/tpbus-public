@@ -123,7 +123,7 @@ export class NearbyController {
     if (focusHintAction) this.deps.view.focusAction();
   }
 
-  /** Rank around the origin and recentre on it; success needs no card (the dot and the sheet are the answer), a miss gets a toast. */
+  /** Rank around the origin and recentre on it; no card and no toast: the dot and the sheet are the answer. */
   paint(): void {
     const origin = this.originNow;
     if (!origin) return;
@@ -136,13 +136,11 @@ export class NearbyController {
     this.deps.paintYou();
     // ◎ recentres on you: the zero-state sheet lists the nearby stops, so the map no longer frames or dims them.
     if (result.status === 'ok') this.deps.centre(origin);
+    // No card and no toast either way: the dot and the home sheet are the answer (the sheet says when nothing is near). Screen readers
+    // hear the same short line.
     const h = nearbyHint({ kind: 'results', result, accuracyM: this.accuracyNow }, this.deps.lang());
     this.showHint(null);
-    if (result.status === 'ok') this.deps.announce(h.announce);
-    else {
-      this.deps.toast(h.text, 5000); // a radius miss or a distant index is not absence or a jurisdiction boundary
-      this.deps.announce(h.announce);
-    }
+    this.deps.announce(h.announce);
   }
 
   /** Relocalize a successful nearby announcement without moving the map or requesting another fix. */
