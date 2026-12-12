@@ -1,4 +1,5 @@
 import './perf-clock'; // first: perf scenario builds pin the clock before anything reads it
+import './first-tap-probe'; // scratch probe
 import { bootstrap, type AppEnv } from './app/bootstrap';
 import { Capacitor } from '@capacitor/core';
 import { asset } from './data/asset';

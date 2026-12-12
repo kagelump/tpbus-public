@@ -196,6 +196,14 @@ export const FLOWS = [
     at: XINYI_DUNHUA,
   },
   {
+    name: 'first-tap',
+    file: 'first-tap.yaml',
+    covers: 'scratch: first-tap search focus timings',
+    platforms: ['ios'],
+    permissions: { location: 'granted' },
+    at: XINYI_DUNHUA,
+  },
+  {
     name: 'menus',
     file: 'menus.yaml',
     covers: 'the ⋯ menu: map colours (style rebuild, map redrawn in the new colours), language to Chinese and back, About with the version',

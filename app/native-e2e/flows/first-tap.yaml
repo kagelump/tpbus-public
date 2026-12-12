@@ -1,0 +1,27 @@
+# Scratch: tap the search box three times (leaving search in between) and photograph the probe's timings.
+appId: org.hinoka.tpbus
+name: first-tap
+---
+- runFlow:
+    file: common/launch.yaml
+    env:
+      LOCATION: granted
+- extendedWaitUntil:
+    visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
+    timeout: 90000
+- runFlow: common/map-drawn.yaml
+- tapOn: 'Search stops or routes.*'
+- extendedWaitUntil:
+    visible: 'tap1:.*'
+    timeout: 15000
+- takeScreenshot: tap1
+- pressKey: back
+- tapOn:
+    text: 'Back'
+    optional: true
+- waitForAnimationToEnd
+- tapOn: 'Search stops or routes.*'
+- extendedWaitUntil:
+    visible: '(?s).*tap2:.*'
+    timeout: 15000
+- takeScreenshot: tap2
