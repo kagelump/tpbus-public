@@ -15,6 +15,7 @@ import { capacitorUpdater, nativeVersion, type OtaRuntime } from '../ota';
 import { renderSharingChoice } from '../ui/sharing-choice';
 import { createTelemetryPreview, renderTelemetryPreview, renderTelemetryQa } from '../ui/telemetry-preview';
 import { createTelemetryQa } from './telemetry-qa';
+import { restoreFocus, snapshotFocus } from '../ui/focus';
 
 export interface TelemetryWiringDeps {
   /** The page's query: `?fixture&privacy-preview` turns on the local preview in a dev build. */
@@ -162,13 +163,15 @@ export function wireTelemetry(d: TelemetryWiringDeps) {
    * build offers none of them.
    */
   const paintPrivacy = (hasReportSheet: boolean) => {
-    const offered = offeredNow(hasReportSheet);
+    const offered = offeredNow(hasReportSheet),
+      snap = snapshotFocus(privacyHost); // a repaint (the switch, a QA button, a late native answer) keeps the focused control
     privacyHost.innerHTML =
       (offered.length ? renderSharingChoice(uiLang(), sharing.on, offered) : '') +
       (telemetryQa
         ? renderTelemetryQa(uiLang(), telemetryQa.state, telemetryQaStatus, nativeCrash.configured ? nativeCrash : undefined)
         : '') +
       (telemetryPreview ? renderTelemetryPreview(uiLang(), telemetryPreview.choices) : '');
+    if (snap) restoreFocus(privacyHost, snap, () => privacyHost.querySelector<HTMLElement>('[data-focus-key]'));
   };
   return { telemetry, sharing, paintPrivacy, telemetryOffered };
 }

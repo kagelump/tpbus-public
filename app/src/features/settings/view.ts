@@ -140,6 +140,7 @@ export class SettingsView {
     this.refreshAbout();
     if (!this.aboutDialog.open) {
       this.aboutDialog.showModal();
+      this.aboutDialog.scrollTop = 0;
       focusControl(this.deps.el('abouttitle'), true);
       this.deps.syncBrowserBackArmed(); // PR 59 review: the open dialog is a consumable Back target
     }

@@ -1441,7 +1441,7 @@ body.riding.ride-search #q-back {
   position: relative;
   flex: 1;
   min-width: 52px;
-  min-height: 38px;
+  min-height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1482,6 +1482,17 @@ body.riding.ride-search #q-back {
   font-weight: 600;
   color: var(--ink);
   text-align: left;
+}
+.app-page .page-link {
+  text-decoration: none;
+  border-top: 1px solid #0000000f;
+}
+.app-page .page-link:first-child {
+  border-top: 0;
+}
+.app-page a.page-link::after {
+  content: '↗';
+  font-size: 17px;
 }
 .app-page .page-link::after {
   content: '›';
@@ -3163,7 +3174,8 @@ svg.icon {
   color: var(--ink);
   max-width: min(18em, calc(100vw - 28px));
 }
-:root[data-platform='android'] #menu button {
+:root[data-platform='android'] #menu button,
+:root[data-platform='android'] .app-page .seg label {
   min-height: 48px;
 }
 #menu .menu-sep {
