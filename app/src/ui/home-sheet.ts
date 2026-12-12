@@ -9,7 +9,7 @@ import { originIsCoarse } from '../core/zero-state';
 import { etaLabel, tierSuffix, type EtaLabel } from '../core/status';
 import { type Lang, tr } from '../core/i18n';
 import { accuracyWarning, nearbyHint } from './nearby';
-import { farText, howFarHtml, howFarWords } from './walk-label';
+import { howFarHtml, howFarWords } from './walk-label';
 import { disp, esc, mins, routeNameFor } from './cards';
 import { buttonNameHtml } from './button-name';
 import { mascotSvg } from './mascot';
@@ -226,19 +226,16 @@ export function homeNote(model: HomeModel, location: HomeLocation, lang: Lang, n
 }
 
 /**
- * Far from every indexed stop: one short note with a way to search, not the full source caveat (◎'s toast keeps that). It says
- * the data has no stop near here, never that the place is outside a service area or jurisdiction (core/scope).
+ * Far from every indexed stop with nothing to show (no stars): the bus buddy and one short line; the search box above is the way on.
+ * It says the data has no stop near here, never that the place is outside a service area or jurisdiction (core/scope). ◎'s toast
+ * keeps the full source caveat.
  */
 export function outsideNote(model: HomeModel, lang: Lang): string {
-  const here = model.origin?.source === 'you';
-  const title = here
-    ? tr(lang, '附近沒有收錄的站牌', 'No stops near you in our data')
-    : tr(lang, '這一帶沒有收錄的站牌', 'No stops here in our data');
-  const far = model.nearestIndexedM === null ? '' : farText(model.nearestIndexedM, lang);
-  const sub = far
-    ? tr(lang, `最近的在約 ${far}外，可以搜尋路線或站牌`, `The nearest is about ${far} away. Search for a route or stop.`)
-    : tr(lang, '可以搜尋路線或站牌', 'Search for a route or stop.');
-  return `<div class="home-note home-outside" role="note"><span class="hn-text"><b>${esc(title)}</b><small>${esc(sub)}</small></span><button type="button" class="hn-btn" data-home-action="search" data-focus-key="home:action:search">${esc(tr(lang, '搜尋', 'Search'))}</button></div>`;
+  const text =
+    model.origin?.source === 'you'
+      ? tr(lang, '附近沒有收錄的站牌', 'No stops near you in our data')
+      : tr(lang, '這一帶沒有收錄的站牌', 'No stops here in our data');
+  return `<div class="mascot-note home-outside">${mascotSvg('puzzled')}<p class="home-empty">${esc(text)}</p></div>`;
 }
 
 /** Why the nearby list is empty, in the same words ◎ uses (a radius miss or a distant index is not proof that nothing is there). */
@@ -321,8 +318,7 @@ export function renderHomeGlance(v: HomeView): string {
     : model.carousel.some(s => s.distanceM !== null)
       ? straightNote(lang)
       : '';
-  const outside = slots && model.nearbyStatus === 'outside' && model.origin ? outsideNote(model, lang) : '';
-  return `${nativeUpdateNote(v.nativeUpdate, lang)}${staleDataNote(v.staleData, lang)}${homeNote(model, v.location, lang, v.native)}${outside}${carousel}<div class="home-peek-end"></div>${starHint}${more}`;
+  return `${nativeUpdateNote(v.nativeUpdate, lang)}${staleDataNote(v.staleData, lang)}${homeNote(model, v.location, lang, v.native)}${carousel}<div class="home-peek-end"></div>${starHint}${more}`;
 }
 
 const TAB_LABEL: Record<HomeTab, [string, string]> = {

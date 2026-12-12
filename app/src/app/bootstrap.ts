@@ -747,7 +747,6 @@ export function bootstrap(env: AppEnv): void {
     openSettings: () => {
       location.href = 'app-settings:'; // Capacitor hands this to iOS, which opens this app's Settings page
     },
-    openSearch: () => $<HTMLInputElement>('q').focus(),
     onHeight: (h, p, settled) => homeChrome.height(h, p, settled),
     onActiveCard: side => homeCtl.revealCard(side.locationId),
     latestFix: () => {

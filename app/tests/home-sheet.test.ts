@@ -258,17 +258,15 @@ describe('zero-state sheet markup', () => {
     expect(html).toContain('內沒有目前資料來源收錄的站位');
   });
 
-  it('far from every stop, says so in one short note with a search button, not the full caveat', () => {
+  it('far from every stop with nothing to show, shows the bus buddy and one short line, no caveat and no button', () => {
     const outside = model({ nearbyStatus: 'outside', nearestIndexedM: 320_000 });
     const zh = renderHomeGlance(view({ model: outside }));
+    expect(zh).toContain('mascot-note home-outside');
     expect(zh).toContain('附近沒有收錄的站牌');
-    expect(zh).toContain('最近的在約 320 公里外，可以搜尋路線或站牌');
-    expect(zh).toContain('data-home-action="search"');
+    expect(zh).not.toContain('data-home-action');
     expect(zh).not.toContain('不代表附近一定沒有站牌');
     expect(zh).not.toMatch(/服務範圍|行政區/);
-    const en = renderHomeGlance(view({ model: outside, lang: 'en' }));
-    expect(en).toContain('No stops near you in our data');
-    expect(en).toContain('The nearest is about 320 km away. Search for a route or stop.');
+    expect(renderHomeGlance(view({ model: outside, lang: 'en' }))).toContain('No stops near you in our data');
     // The 附近 tab says the same, and a map-centre origin speaks of the place, not of you.
     expect(renderHomePanel(view({ model: outside }))).toContain('附近沒有收錄的站牌');
     const area = model({
@@ -279,13 +277,14 @@ describe('zero-state sheet markup', () => {
     expect(renderHomeGlance(view({ model: area, lang: 'en' }))).toContain('No stops here in our data');
   });
 
-  it('far from every stop with stars, keeps the note above the starred cards', () => {
+  it('far from every stop with stars, shows just the starred cards', () => {
     const star = side({ starred: true, distanceM: 320_000 });
     const html = renderHomeGlance(
       view({ model: model({ nearbyStatus: 'outside', nearestIndexedM: 320_000, carousel: [star], starred: [star] }) }),
     );
-    expect(html.indexOf('home-outside')).toBeGreaterThan(-1);
-    expect(html.indexOf('home-outside')).toBeLessThan(html.indexOf('hc-track'));
+    expect(html).toContain('hc-track');
+    expect(html).not.toContain('home-outside');
+    expect(html).not.toContain('home-note');
   });
 });
 
