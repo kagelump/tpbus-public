@@ -5,7 +5,7 @@
 //    the scene with the GL drawing (backends/gl-js/gl-scene.ts, step 3.6b): its buses from the scene's tracks, as native (#617), and its
 //    signal layer as its own (owner decision 2026-12-08). MapAdapter, the GL JS map before it, was deleted in step 3.7.
 // The default: native where a native renderer is installed, else gl (also on a page reloaded after the native renderer failed). `?map=`,
-// then the Debug tab's choice (local storage), then VITE_MAP_BACKEND pick another; a perf build forcing GL JS (VITE_PERF_MAP `gl` or
+// then the Developer options page's choice (local storage), then VITE_MAP_BACKEND pick another; a perf build forcing GL JS (VITE_PERF_MAP `gl` or
 // `none`: perf-ios, and ui/perf-nomap, which `glMapHost` applies) runs gl. `native` asked for where none is installed runs the default.
 import { Capacitor } from '@capacitor/core';
 import type { Camera } from '../core/scene';
@@ -27,10 +27,10 @@ import type { GlSceneFeed } from '../backends/gl-js/gl-scene-feed';
 
 export type MapKind = 'native' | 'gl';
 export const MAP_KINDS: readonly MapKind[] = ['native', 'gl'];
-/** Where the choice came from (the Debug tab shows it). */
+/** Where the choice came from (the Developer options page shows it). */
 export type MapKindSource = 'url' | 'storage' | 'env' | 'perf' | 'recovery' | 'default';
 
-/** The Debug tab's choice, kept across launches (dev and VITE_DEBUG builds). */
+/** The Developer options page's choice, kept across launches (dev and VITE_DEBUG builds). */
 export const MAP_KIND_KEY = 'tpbus.debug.map';
 const MAP_RECOVERY_KEY = 'tpbus.nativeRenderer.recovery';
 
@@ -38,7 +38,7 @@ const MAP_RECOVERY_KEY = 'tpbus.nativeRenderer.recovery';
 export interface MapKindInputs {
   /** `?map=` */
   url: string | null;
-  /** The Debug tab's choice (`MAP_KIND_KEY`). */
+  /** The Developer options page's choice (`MAP_KIND_KEY`). */
   stored: string | null;
   /** VITE_MAP_BACKEND */
   env: string | undefined;
@@ -79,7 +79,7 @@ function read(storage: () => Storage, key: string): string | null {
   }
 }
 
-/** The page's choice: `?map=` and the Debug tab's only in dev and VITE_DEBUG builds, so a release ignores them. */
+/** The page's choice: `?map=` and the Developer options page's only in dev and VITE_DEBUG builds, so a release ignores them. */
 export function pageMapKind(): { kind: MapKind; source: MapKindSource } {
   let nativeAvailable: boolean;
   try {
@@ -97,12 +97,12 @@ export function pageMapKind(): { kind: MapKind; source: MapKindSource } {
   });
 }
 
-/** The Debug tab's kept choice, as stored. */
+/** The Developer options page's kept choice, as stored. */
 export function storedMapKind(): string | null {
   return read(() => localStorage, MAP_KIND_KEY);
 }
 
-/** The Debug tab: keep a choice for the next launches (null: the default again). Applies on reload. */
+/** The Developer options page: keep a choice for the next launches (null: the default again). Applies on reload. */
 export function storeMapKind(kind: MapKind | null): void {
   try {
     if (kind) localStorage.setItem(MAP_KIND_KEY, kind);
@@ -145,7 +145,7 @@ export function isNativeAndroidRendererAvailable(): boolean {
   }
 }
 
-/** The Debug tab's labels-avoid-bus-paths experiment, read only in dev and VITE_DEBUG builds (a saved value must not reach a release). */
+/** The Developer options page's labels-avoid-bus-paths experiment, read only in dev and VITE_DEBUG builds (a saved value must not reach a release). */
 const LABELS_AVOID = {
   mode: () => (debugBuild() ? effectiveLabelsAvoidBusPaths() : 'off'),
   onChange: onNativeExperimentsChange,

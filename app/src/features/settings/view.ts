@@ -28,8 +28,8 @@ export interface SettingsViewDeps {
   paintLabSwitches(): void;
   /** Settings → Privacy: the sharing switch and, in dev and QA builds, the preview and test controls (app/telemetry-wiring). */
   paintPrivacy(): void;
-  /** Whether this build offers the sharing switch for usage or diagnostic data: About's privacy wording then names it. */
-  telemetryOffered(): boolean;
+  /** What the sharing switch sends in this build (null: neither usage nor diagnostic data): About's privacy wording names it. */
+  telemetryOffered(): { analytics: boolean; diagnostics: boolean } | null;
   /** Return focus to a dialog's opener when it closes (or to the screen's best control). */
   restoreDialogFocus(opener: HTMLElement | null, key?: string): void;
   /** An open dialog is a Back target: keep the spare browser history entry. */
@@ -175,13 +175,18 @@ export class SettingsView {
       const input = e.target as HTMLInputElement;
       this.ctl.chooseTheme(input.name, input.type, input.value);
     });
+    let closingWithSettings = false;
     settings.addEventListener('close', () => {
-      if (dev.open) dev.close();
+      if (dev.open) {
+        closingWithSettings = true; // its own close handler must not move focus after Settings hands it back
+        dev.close();
+      }
       this.deps.restoreDialogFocus(this.settingsOpener);
       this.settingsOpener = null;
     });
     dev.addEventListener('close', () => {
-      if (settings.open) focusControl(el('devbtn'), false);
+      if (closingWithSettings) closingWithSettings = false;
+      else if (settings.open) focusControl(el('devbtn'), false);
       else this.deps.restoreDialogFocus(null);
     });
     // ---- About. Hidden: seven taps on the version line switch between the production and beta update channels (kept on this device

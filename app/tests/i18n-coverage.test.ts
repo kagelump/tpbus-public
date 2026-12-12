@@ -229,7 +229,7 @@ const VISIBLE_ATTRS = new Set(['aria-label', 'title', 'placeholder', 'alt', 'ari
 const PROPER_NAMES = new Set(['OpenStreetMap contributors', 'OpenFreeMap']);
 /** The map's tile-credit line, kept verbatim as the tile provider's index gives it (licence attribution, not app copy). */
 const HTML_CREDITS = new Set(['data/base-style.ts']);
-/** Dev-only screens (Debug tab, perf, simulation) are English by design. */
+/** Dev-only screens (Developer options page, perf, simulation) are English by design. */
 const DEV_ONLY = [/^ui\/debug\.ts$/, /^ui\/dev-reload\.ts$/, /^ui\/load-hud\.ts$/, /^sim\//, /^perf/, /^measurement\//];
 
 interface Finding {

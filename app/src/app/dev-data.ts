@@ -8,7 +8,7 @@
 //                    start (src/app/replay-clock.ts). `speed` is 0.1–100, default 1. Everything shown is labelled simulated.
 //                    `?replay=journey` is the Active Journey scenario (sim/journey-scenario.ts), built in the page; with `&ridesim` its
 //                    device track rides the simulated reminder (src/app/dev-ride-reminder.ts).
-//   ?record          the live feeds, recorded from the first download; the Debug tab's "Save session" downloads the recording.
+//   ?record          the live feeds, recorded from the first download; the Developer options page's "Save session" downloads the recording.
 // Keelung eBus goes the same way: replayed from the session's `kl` entries, or recorded from the live transport.
 import { downloadIntercity, downloadRegionFile, downloadRegionsManifest, type DataCoreDeps } from '../data/data-core';
 import { liveKlTransport } from '../platform/kl-transport';
@@ -102,7 +102,7 @@ export async function startDevData(mode: DevDataMode, sessionsUrl: string): Prom
         return r;
       },
     };
-    console.info('[tpbus] recording every feed download (Debug tab: Save session)');
+    console.info('[tpbus] recording every feed download (Developer options page: Save session)');
     return { mode, feeds, worker: inPageHost(feeds, noSeed), replay: null, recorder, intercity, session: () => recorder.session() };
   }
   const session = await loadSession(sessionsUrl, mode.name);

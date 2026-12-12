@@ -155,9 +155,13 @@ export function wireTelemetry(d: TelemetryWiringDeps) {
   /** The switch is offered only with an installation ID, and the feedback link only with a report sheet. */
   const offeredNow = (hasReportSheet: boolean) =>
     installationIdentity.current() ? sharing.offered.filter(signal => signal !== 'feedback_link' || hasReportSheet) : [];
-  /** Whether About's privacy wording should name the switch: it is offered here for usage or diagnostic data. */
-  const telemetryOffered = (hasReportSheet: boolean) =>
-    offeredNow(hasReportSheet).some(signal => signal === 'analytics' || signal === 'diagnostics');
+  /** What the switch sends in this build, for About's privacy wording; null where it sends neither usage nor diagnostic data. */
+  const telemetryOffered = (hasReportSheet: boolean) => {
+    const offered = offeredNow(hasReportSheet),
+      analytics = offered.includes('analytics'),
+      diagnostics = offered.includes('diagnostics');
+    return analytics || diagnostics ? { analytics, diagnostics } : null;
+  };
   /**
    * Settings → Privacy: the sharing switch, the QA build's test controls and the local preview. Empty (and the section with it) where the
    * build offers none of them.

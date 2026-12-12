@@ -5,12 +5,12 @@ import { journeyAlert, journeyBar, journeyBell, setJourneyAlert, setJourneyBar, 
 import { intercityMode, setIntercityMode } from './intercity-mode';
 import type { IntercityMode } from '../core/intercity-arrivals';
 /**
- * Debug tools, in the Debug tab of ⋯ → Experiments (dev and VITE_DEBUG builds only), grouped: tuning (a floating panel of sliders for
+ * Debug tools, in the Developer options page (⋯ → Settings) (dev and VITE_DEBUG builds only), grouped: tuning (a floating panel of sliders for
  * the presentation parameters in ui/tune.ts, kept beside the map so changes are visible; values persist in localStorage and "Copy"
  * puts them on the clipboard as JSON), map overlays, and the perf A/B flags (perf.ts; saved here, applied on reload).
  */
 export const debugEnabled = () => import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1'; // not reachable from a release build (no ?debug)
-/** The native map experiments the Debug tab switches; bootstrap.ts passes renderers/native-experiments.ts (ui/ does not import renderers/). */
+/** The native map experiments the Developer options page switches; bootstrap.ts passes renderers/native-experiments.ts (ui/ does not import renderers/). */
 export interface NativeExperimentSwitches {
   labelsAvoidBusPaths(): 'off' | 'near' | 'all';
   setLabelsAvoidBusPaths(mode: 'off' | 'near' | 'all'): void;
@@ -116,7 +116,7 @@ export function mountDebug(
   });
   close.addEventListener('click', () => (panel.hidden = true));
 
-  // The Debug tab: one section per kind of tool.
+  // The Developer options page: one section per kind of tool.
   const section = (title: string) => {
     const h = document.createElement('h3');
     h.className = 'dbg-section';

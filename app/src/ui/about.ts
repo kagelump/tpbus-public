@@ -15,9 +15,17 @@ export function renderAboutHtml(
   version?: string,
   channel: 'production' | 'beta' = 'production',
   native?: { platform: 'ios' | 'android'; version: string } | null,
-  /** This build offers the "Share usage and diagnostics" switch for usage or diagnostic data (Settings → Privacy). */
-  telemetryOffered = false,
+  /** What the "Share usage and diagnostics" switch (Settings → Privacy) sends in this build; null where it sends neither. */
+  telemetry: { analytics: boolean; diagnostics: boolean } | null = null,
 ): string {
+  const sent =
+    telemetry?.analytics && telemetry.diagnostics
+      ? tr(lang, '使用情況與診斷資料', 'usage and diagnostic data')
+      : telemetry?.analytics
+        ? tr(lang, '使用情況資料', 'usage data')
+        : telemetry?.diagnostics
+          ? tr(lang, '診斷資料', 'diagnostic data')
+          : '';
   const link = (path: string, zh: string, en: string) =>
     `<a href="${SITE_ORIGIN}${path}" target="_blank" rel="noopener">${tr(lang, zh, en)}</a>`;
   const coverage = b
@@ -71,11 +79,11 @@ export function renderAboutHtml(
   <p>${tr(lang, '衍生資料依 ODbL 提供下載：', 'The derived data is available to download under the ODbL: ')}${link('/data/', '資料與授權頁面', 'data and licences page')}${tr(lang, '。', '.')}</p>
   <h3>${tr(lang, '隱私與支援', 'Privacy and support')}</h3>
   <p>${
-    telemetryOffered
+    sent
       ? tr(
           lang,
-          '本應用沒有帳號或廣告。您的 GPS 座標只在裝置上使用，不會傳送；但載入的地圖圖磚會讓地圖服務得知您檢視的大致區域。「設定 → 隱私權」中的「分享使用情況與診斷資料」開啟時，App 會傳送使用情況與診斷資料，不含 GPS 位置或搜尋內容，並附上這支 App 的安裝識別碼；您可以隨時關閉。',
-          'No accounts or ads. Your GPS coordinates stay on your device and are never transmitted; the map tiles you load tell the map provider roughly which area you are viewing. While “Share usage and diagnostics” (Settings → Privacy) is on, the app sends usage and diagnostic data, without your GPS location or search text, together with this app’s installation ID. You can turn it off at any time.',
+          `本應用沒有帳號或廣告。您的 GPS 座標只在裝置上使用，不會傳送；但載入的地圖圖磚會讓地圖服務得知您檢視的大致區域。「設定 → 隱私權」中的「分享使用情況與診斷資料」開啟時，App 會傳送${sent}，不含 GPS 位置或搜尋內容，並附上這支 App 的安裝識別碼；您可以隨時關閉。`,
+          `No accounts or ads. Your GPS coordinates stay on your device and are never transmitted; the map tiles you load tell the map provider roughly which area you are viewing. While “Share usage and diagnostics” (Settings → Privacy) is on, the app sends ${sent}, without your GPS location or search text, together with this app’s installation ID. You can turn it off at any time.`,
         )
       : tr(
           lang,

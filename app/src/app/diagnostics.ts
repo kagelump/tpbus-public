@@ -1,4 +1,4 @@
-// The typed diagnostics surface for browser flows and the Debug tab (docs/architecture/app-shell.md#diagnostics-surface-replaces-windowtpbus).
+// The typed diagnostics surface for browser flows and the Developer options page (docs/architecture/app-shell.md#diagnostics-surface-replaces-windowtpbus).
 // Refactor Phase 0 step 0.5. Dev builds and VITE_DEBUG=1 only, never observability. It is built from getters that exist today; the
 // spec's epoch() and scene() come with the renderer host; journey() reads services/journey (step 5.4). `window.__tpbus` keeps every old key for the flows not yet ported, and gains
 // `diagnostics` (this surface) and `legacy` (the old keys again, the name they keep once the typed surface takes over __tpbus). New flows

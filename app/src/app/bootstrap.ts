@@ -262,7 +262,7 @@ export function bootstrap(env: AppEnv): void {
    *  check runs, after boot starts. */
   const reportOta = (cause: OtaProblem) => measurement.observability.error('ota_failed', cause);
   const OTA: OtaRuntime | null = ota(reportOta);
-  /** The dev data once started: the diagnostics surface and the Debug tab read the replay and the recording from it. */
+  /** The dev data once started: the diagnostics surface and the Developer options page read the replay and the recording from it. */
   let devDataReady: DevData | null = null;
   devData?.then(
     d => (devDataReady = d),
@@ -3876,7 +3876,7 @@ export function bootstrap(env: AppEnv): void {
     announce(tr(uiLang(), ...tap.announce));
   });
 
-  // ---- ⋯ menu on the search bar (About, and Experiments with its Debug tab)
+  // ---- ⋯ menu on the search bar (Settings with its Developer options, and About)
   const menuBtn = $<HTMLButtonElement>('menubtn');
   /** The ⋯ menu and its switches (features/settings, step 2.1c); `mountMenu` and `mountToggles` add their listeners below. */
   const settingsMenu = new SettingsMenu({
@@ -4065,7 +4065,6 @@ export function bootstrap(env: AppEnv): void {
         signalsLoading = false;
       });
   }
-  /** ⋯ → 數字鍵盤位置: which side of the bus route keypad the digits are on. */
   // What the menu toggles' settings drive (step 2.1b), one function per effect of features/settings' `SettingEffect`. Boot runs them all
   // once in `BOOT_EFFECTS` order; afterwards a change runs only `settingEffects(now, prev)`, in the same order.
   function applyKeypadSide() {

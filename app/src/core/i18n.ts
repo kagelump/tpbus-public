@@ -71,8 +71,6 @@ export function formatTaipeiDate(ms: number, lang: Lang): string {
     day = d.getUTCDate();
   return tr(lang, `${year}年${month + 1}月${day}日`, `${day} ${MONTHS_EN[month]} ${year}`);
 }
-export const langButtonText = (lang: Lang): string => (lang === 'en' ? '中文' : 'EN');
-export const langButtonAria = (lang: Lang): string => (lang === 'en' ? '切換至繁體中文' : 'Switch to English');
 export const htmlLang = (lang: Lang): string => (lang === 'en' ? 'en' : 'zh-Hant');
 
 export const reportButtonLabel = (lang: Lang) => tr(lang, '回報問題', 'Report a problem');

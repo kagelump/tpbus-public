@@ -34,7 +34,7 @@ const MARKUP = `
     <button id="devbtn"></button></dialog>
   <dialog id="devtools"><button id="devclose"></button><h2 id="devtitle" tabindex="-1"></h2><div id="labs-debug"></div></dialog>`;
 
-function view(lang: Lang = 'en', telemetryOffered = false) {
+function view(lang: Lang = 'en', telemetry: { analytics: boolean; diagnostics: boolean } | null = null) {
   document.body.innerHTML = MARKUP;
   const s: Settings = { ...DEFAULT_SETTINGS, mapTheme: 'grey', keypadSide: 'left' };
   const { ctl, calls, tick } = controller();
@@ -51,7 +51,7 @@ function view(lang: Lang = 'en', telemetryOffered = false) {
     lang: () => lang,
     settings: () => s,
     appVersion: '1.1.3+42',
-    telemetryOffered: () => telemetryOffered,
+    telemetryOffered: () => telemetry,
     ...spies,
   });
   v.mount();
@@ -104,7 +104,7 @@ describe('SettingsView', () => {
   });
 
   it('Developer options opens over Settings and hands focus back to its row; closing Settings closes it too', () => {
-    const { $ } = view();
+    const { $, spies } = view();
     $('settingsbtn').click();
     $('devbtn').click();
     expect(($('devtools') as HTMLDialogElement).open).toBe(true);
@@ -114,6 +114,7 @@ describe('SettingsView', () => {
     $('devbtn').click();
     ($('settings') as HTMLDialogElement).close();
     expect(($('devtools') as HTMLDialogElement).open).toBe(false);
+    expect(spies.restoreDialogFocus).toHaveBeenCalledTimes(1); // Settings' own hand-back only: Developer options does not move focus after it
   });
 
   it('About loads, renders and opens; version taps switch the channel; Back at the top closes it', async () => {
@@ -137,10 +138,18 @@ describe('SettingsView', () => {
   });
 
   it('About names the sharing switch where this build offers it', async () => {
-    const { v, $ } = view('zh-Hant', true);
+    const { v, $ } = view('zh-Hant', { analytics: true, diagnostics: true });
     await v.showAbout();
     expect($('aboutbody').textContent).toContain('本應用沒有帳號或廣告');
     expect($('aboutbody').textContent).toContain('「設定 → 隱私權」');
+    expect($('aboutbody').textContent).toContain('App 會傳送使用情況與診斷資料，');
     expect($('aboutbody').textContent).not.toContain('分析');
+  });
+
+  it("About names only what this build's switch sends", async () => {
+    const { v, $ } = view('en', { analytics: false, diagnostics: true });
+    await v.showAbout();
+    expect($('aboutbody').textContent).toContain('the app sends diagnostic data, without');
+    expect($('aboutbody').textContent).not.toContain('usage data');
   });
 });

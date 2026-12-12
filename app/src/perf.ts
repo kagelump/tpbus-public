@@ -240,7 +240,7 @@ export async function timed<T>(label: string, fn: () => Promise<T>, extra?: (r: 
 /**
  * Diagnostic switches for drag profiling, each on by any of: `?name` in the URL, localStorage `perf.name` = 1, or the build env
  * `VITE_PERF_FLAGS=name1,name2` (the way to turn one on in a simulator/device build, which has no URL bar). Dev and debug builds can
- * also switch them in ⋯ → Experiments → Debug (stored in localStorage; they take effect on reload). PERF_FLAGS lists them.
+ * also switch them in ⋯ → Settings → Developer options (stored in localStorage; they take effect on reload). PERF_FLAGS lists them.
  */
 export const PERF_FLAGS: readonly { name: string; desc: string }[] = [
   {
