@@ -215,7 +215,7 @@ describe('route camera framing', () => {
     expect(routeCameraPadding(0, 390)).toEqual({ top: 60, bottom: 414, left: 24, right: 24 });
     expect(routeCameraPadding(47, 307)).toEqual({ top: 107, bottom: 331, left: 24, right: 24 });
     expect(routeViewport(390, 780, 0, 390).padding.bottom).toBe(414);
-    expect(ROUTE_FIT_DURATION_MS).toBe(450);
+    expect(ROUTE_FIT_DURATION_MS).toBe(400); // CAMERA_MS.standard
     // A shorter visible band (half sheet) cannot zoom in as far as peek for the same stops.
     const { locations, sequence } = route([0, 500, 1000, 1500].map((n, i) => location(`L${i}`, n)));
     const stops = routeMapStops(sequence, locations);

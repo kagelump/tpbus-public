@@ -6,16 +6,14 @@ export const DUR = { xs: 120, s: 180, m: 260, l: 360 } as const;
 /** Every duration under reduced motion: what would have moved fades in this instead. */
 export const REDUCED_MS = DUR.xs;
 
-/** The settle curve as cubic-bezier control points: critically damped, no overshoot. The map camera uses it on every backend. */
-export const SETTLE_BEZIER = [0.25, 0.26, 0.12, 1] as const;
+export { SETTLE_BEZIER, settleEase } from '../core/spring';
 
-const W = 7.43; // ωT of the critically damped settle, normalised to reach 1 at the end of its window
-const NORM = 1 - (1 + W) * Math.exp(-W);
-/** The settle curve, exact: a critically damped spring over [0, 1] (what --ease-settle's linear() samples). */
-export function settleEase(u: number): number {
-  if (u <= 0) return 0;
-  if (u >= 1) return 1;
-  return (1 - (1 + W * u) * Math.exp(-W * u)) / NORM;
+const SETTLE_LINEAR = 'linear(0, 0.08, 0.239, 0.408, 0.557, 0.677, 0.77, 0.839, 0.889, 0.925, 0.95, 0.968, 0.98, 0.988, 0.994, 0.997, 1)';
+/** The settle curve as a CSS easing for script animations (Element.animate), as style.css's --ease-settle: linear() where supported. */
+export function settleEasingCss(): string {
+  const linear =
+    typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('transition-timing-function', 'linear(0, 1)');
+  return linear ? SETTLE_LINEAR : 'cubic-bezier(0.25, 0.26, 0.12, 1)';
 }
 
 let mq: MediaQueryList | null = null;

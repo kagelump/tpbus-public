@@ -2,6 +2,7 @@
 // coordinators and the scene channels, over the renderer the composition root hands it (src/app/platform.ts: the native TPBusRenderer
 // on iOS, or GlJsRenderer over MapLibre behind `?map=gl`). It never constructs a renderer: `makeRenderer` and the recovery policy are its
 // options, and so is what only the native page does (its CSS class).
+import { CAMERA_MS } from '../core/spring';
 import {
   type GeoBounds,
   type Insets,
@@ -625,7 +626,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     this.cam.jumpTo(c);
   }
 
-  easeTo(c: Partial<Camera>, durationMs = 550): string | undefined {
+  easeTo(c: Partial<Camera>, durationMs: number = CAMERA_MS.standard): string | undefined {
     return this.cam.easeTo(c, durationMs);
   }
 

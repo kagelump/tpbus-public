@@ -2,6 +2,7 @@
 // commands (sent only when the camera or its band changed, never while a gesture owns the camera), one animated command at a time with
 // the latest frame deferred behind it, chained eases (GL JS's `easeId`), Smart Follow fits, and what a gesture or a lost renderer
 // clears. The host keeps the framing insets and the viewport (it measures the page); the presenter runs the commands.
+import { CAMERA_MS } from '../core/spring';
 import type { CameraAxes, CameraOutcome, FitConstraints, FitTarget, Insets } from '../renderer-api';
 import type { Camera, SceneFrame } from '../core/scene';
 import type { ScenePresenter } from './scene-presenter';
@@ -176,7 +177,7 @@ export class CameraDriver {
     return this.d.presenter()?.moveCamera(this.axesFrom(c), { source: 'selection', durationMs: 0, framingInsets: this.d.insets() });
   }
 
-  easeTo(c: Partial<Camera>, durationMs = 550): string | undefined {
+  easeTo(c: Partial<Camera>, durationMs: number = CAMERA_MS.standard): string | undefined {
     this.lastSent = null;
     return this.d.presenter()?.moveCamera(this.axesFrom(c), { source: 'selection', durationMs, framingInsets: this.d.insets() });
   }

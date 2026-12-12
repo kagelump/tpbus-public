@@ -217,7 +217,7 @@ describe('HomeController', () => {
     h.c.revealCard(FAR.id);
     expect(h.log).toContain('setMapMode:free');
     expect(h.intents).toHaveLength(1);
-    expect(h.intents[0]).toMatchObject({ source: 'reveal', owns: ['center'], animation: 'ease', durationMs: 450 });
+    expect(h.intents[0]).toMatchObject({ source: 'reveal', owns: ['center'], animation: 'ease', durationMs: 400 });
     h.s.mode = '3d';
     h.c.revealCard(FAR.id);
     h.s.mode = 'free';
