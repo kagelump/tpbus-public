@@ -221,7 +221,7 @@ export interface ArrivalsResult {
   /**
    * Distinct usable `routeId|stopId` keys, both cities, in the feeds this result read (New Taipei: its snapshot, so conflicting keys and
    * invalid codes are already gone) that are no visit in the index, any status, live or not. Diagnostic only: such a row names a stop the
-   * city's own stop list lacks and carries no position, name or sequence to place it by, so it is not shown (kagelump/tpbus#288). Absent
+   * city's own stop list lacks and carries no position, name or sequence to place it by, so it is not shown. Absent
    * for a route-scoped result.
    */
   unmatchedEtaRows?: number;
