@@ -14,6 +14,7 @@ import { eventBatch, fetchEventBatch } from '../data/busfeeds/events';
 import { fetchCrowding } from '../data/crowding';
 import { crowdingNeed, crowdingOf, crowdingText } from '../core/crowding';
 import { CrowdingWatch } from '../services/crowding';
+import type { SourceId } from '../core/prediction/types';
 import { asset } from '../data/asset';
 import { tune } from '../ui/tune';
 import { LIVE_VIEW } from '../core/prediction/policy';
@@ -3060,10 +3061,13 @@ export function bootstrap(env: AppEnv): void {
   function routeNextBusText(frame: RouteFrame) {
     const next = currentNextBus(frame)?.next;
     if (!next) return '';
+    const src = frame.routeId.split(':', 1)[0] as SourceId,
+      pr = fleet.predictor;
     const crowd = crowdingOf(
       crowding?.snapshot ?? null,
       { vehicle: next.vehicle, routeId: frame.routeId, direction: frame.direction },
       Date.now(),
+      pr && pr.clockStatus(src).offsetMs !== null ? pr.sourceNow(src) : null,
     );
     return [nextBusText(next, uiLang()), crowd && crowdingText(crowd, uiLang())].filter(Boolean).join(' · ');
   }

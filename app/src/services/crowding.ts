@@ -46,7 +46,9 @@ export class CrowdingWatch {
       },
       s => {
         if (this.city !== city) return;
-        this.snap = s;
+        // An unchanged UpdateTime is the same snapshot downloaded again: keep its first arrival, so a frozen feed's reports age.
+        const was = this.snap?.snap;
+        this.snap = was && was.publishedAt === s.snap.publishedAt ? { ...s, snap: { ...s.snap, receivedAt: was.receivedAt } } : s;
         deps.onChange();
       },
       { periodMs: CROWDING.pollMs, onError: e => deps.onError(city, e) },

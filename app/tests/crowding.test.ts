@@ -40,7 +40,7 @@ describe('toCrowdSnapshot', () => {
         row({ BusID: 'C', GoBack: '2' }),
         row({ BusID: 'D', RouteID: '999' }),
         row({ BusID: 'E' }),
-        row({ BusID: 'E' }),
+        row({ BusID: 'E', Level: 1 }),
         row({ BusID: 'F', DataTime: '2026-12-12 22:25:00' }),
         row({ BusID: 'G', BusStatus: '99' }),
       ),
@@ -49,6 +49,11 @@ describe('toCrowdSnapshot', () => {
     );
     expect(s.reports.size).toBe(0);
     expect(s.dropped).toEqual({ level: 2, direction: 1, unmappedRoute: 1, duplicateVehicle: 2, future: 1, status: 1 });
+  });
+  it('keeps a bus whose second row is invalid', () => {
+    const s = toCrowdSnapshot('tpe', feed(row(), row({ Level: undefined })), 0, index);
+    expect(s.reports.get(BUS)).toMatchObject({ level: 2 });
+    expect(s.dropped).toEqual({ level: 1 });
   });
   it('throws without the feed clock', () => {
     expect(() => toCrowdSnapshot('tpe', { BusInfo: [] }, 0, index)).toThrow(/unexpected payload/);
@@ -65,6 +70,11 @@ describe('crowdingOf', () => {
     expect(crowdingOf(snap(), q, 10_000 + CROWDING.freshMs - 5_000)).not.toBeNull();
     expect(crowdingOf(snap(), q, 10_000 + CROWDING.freshMs)).toBeNull();
   });
+  it('hides a report the city source clock says is stale, even when the feed was just downloaded', () => {
+    const t = snap().reports.get(BUS)!.t;
+    expect(crowdingOf(snap(), q, 10_000, t + 30_000)).toEqual({ level: 2, ageMs: 30_000 });
+    expect(crowdingOf(snap(), q, 10_000, t + CROWDING.freshMs + 1)).toBeNull();
+  });
   it('hides a missing or mismatched report, so a label never carries to another bus', () => {
     expect(crowdingOf(null, q, 0)).toBeNull();
     expect(crowdingOf(snap(), { ...q, vehicle: 'tpe:848-U3' }, 10_000)).toBeNull();
@@ -75,20 +85,21 @@ describe('crowdingOf', () => {
 
 describe('crowdingText', () => {
   it('names the level and a coarse age in both languages', () => {
-    expect(crowdingText({ level: 0, ageMs: 5_000 }, 'en')).toBe('Comfortable · <1 min ago');
-    expect(crowdingText({ level: 1, ageMs: 70_000 }, 'en')).toBe('Moderate · ~1 min ago');
-    expect(crowdingText({ level: 2, ageMs: 5_000 }, 'zh-Hant')).toBe('擁擠 · 1 分鐘內');
+    expect(crowdingText({ level: 0, ageMs: 5_000 }, 'en')).toBe('Comfortable (reported <1 min ago)');
+    expect(crowdingText({ level: 1, ageMs: 70_000 }, 'en')).toBe('Moderate (reported ~1 min ago)');
+    expect(crowdingText({ level: 2, ageMs: 5_000 }, 'zh-Hant')).toBe('擁擠（1 分鐘內回報）');
   });
 });
 
 describe('crowdingNeed', () => {
-  it('polls Taipei only, only with the route view open, the fleet ready and no ride', () => {
-    const route = { routeId: 'tpe:R1' };
+  it('polls Taipei only, only with the route view open on a selected stop, the fleet ready and no ride', () => {
+    const route = { routeId: 'tpe:R1', selectedOccurrence: 3 };
     expect(crowdingNeed({ route, riding: false, fleetReady: true })).toBe('tpe');
     expect(crowdingNeed({ route: null, riding: false, fleetReady: true })).toBeNull();
     expect(crowdingNeed({ route, riding: true, fleetReady: true })).toBeNull();
     expect(crowdingNeed({ route, riding: false, fleetReady: false })).toBeNull();
-    expect(crowdingNeed({ route: { routeId: 'ntpc:R1' }, riding: false, fleetReady: true })).toBeNull();
+    expect(crowdingNeed({ route: { routeId: 'ntpc:R1', selectedOccurrence: 3 }, riding: false, fleetReady: true })).toBeNull();
+    expect(crowdingNeed({ route: { ...route, selectedOccurrence: null }, riding: false, fleetReady: true })).toBeNull();
   });
 });
 
@@ -129,6 +140,15 @@ describe('CrowdingWatch', () => {
     expect(pollers[0]!.running).toBe(false);
     expect(w.snapshot).toBeNull();
     expect(w.polling).toBeNull();
+  });
+  it('keeps the first arrival of an unchanged UpdateTime, so a frozen feed ages', () => {
+    const { w, idx, pollers } = setup();
+    w.want('tpe');
+    pollers[0]!.deliver({ snap: { publishedAt: 5, receivedAt: 100 } as CrowdSnapshot, index: idx });
+    pollers[0]!.deliver({ snap: { publishedAt: 5, receivedAt: 30_100 } as CrowdSnapshot, index: idx });
+    expect(w.snapshot?.receivedAt).toBe(100);
+    pollers[0]!.deliver({ snap: { publishedAt: 9, receivedAt: 60_100 } as CrowdSnapshot, index: idx });
+    expect(w.snapshot?.receivedAt).toBe(60_100);
   });
   it('ignores a snapshot parsed against an older index', () => {
     const { w, pollers } = setup();
