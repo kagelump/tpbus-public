@@ -36,6 +36,7 @@ export function presubmitSteps() {
     { name: 'lint (eslint)', ...npx(ROOT, 'eslint', '--quiet', '.') },
     pyStep('lint (ruff)', ROOT, '-m', 'ruff', 'check', '.'),
     { name: 'doc links', cwd: ROOT, cmd: ['node', 'scripts/check-doc-links.mjs'] },
+    { name: 'native map expressions', cwd: ROOT, cmd: ['node', 'scripts/check-nsexpression.mjs'] },
     { name: 'typecheck (app)', ...npx(app, 'tsc', '--noEmit') },
     // the app on the public reference predictor: what the public repo builds
     { name: 'typecheck (app, reference predictor)', ...npx(app, 'tsc', '--noEmit', '-p', 'tsconfig.reference.json') },
