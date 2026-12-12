@@ -45,10 +45,12 @@ describe('locate cycle', () => {
     ['3d', 'zh-Hant', { centered: true, mode3d: true, icon: 'compass', label: '回到 2D 視角' }],
   ])('◎ in %s (%s)', (mode, lang, want) => expect(fabLook(mode, lang)).toEqual(want));
 
-  it.each<[MapMode, Lang, 'off' | 'unsupported', string]>([
+  it.each<[MapMode, Lang, 'off' | 'denied' | 'unsupported', string]>([
     ['free', 'en', 'off', 'Location off. Show nearby stops'],
     ['centered', 'zh-Hant', 'off', '定位未開啟，顯示附近站牌'],
     ['3d', 'en', 'off', 'Location off. Show nearby stops'],
+    ['free', 'en', 'denied', 'Location not allowed. How to turn it on'],
+    ['free', 'zh-Hant', 'denied', '定位未允許，查看開啟方式'],
     ['free', 'en', 'unsupported', 'Location unavailable on this device'],
   ])('◎ without location in %s (%s, %s): slashed in any mode, and the label says so', (mode, lang, a, label) =>
     expect(fabLook(mode, lang, a)).toEqual({ centered: false, mode3d: false, icon: 'locate-off', label }),

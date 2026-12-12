@@ -1275,10 +1275,11 @@ export function bootstrap(env: AppEnv): void {
    *  A fix on its way (the watch, or ◎'s own request) is not off. */
   function locateAvailability(): LocateAvailability {
     if (!locationSupported()) return 'unsupported';
-    if (userFix() || nearby.pending) return 'ok';
     const st = locationService.state.get();
-    if (st.permission === 'denied' || nearby.lastFailure === 'denied') return 'off';
-    return locationSettled && !st.watching ? 'off' : 'ok';
+    // Granted or watching wins over an old ◎ refusal: back from Settings with location allowed, the first fix may still be on its way.
+    if (userFix() || nearby.pending || st.watching || st.permission === 'granted') return 'ok';
+    if (st.permission === 'denied' || nearby.lastFailure === 'denied') return 'denied';
+    return locationSettled ? 'off' : 'ok';
   }
   /** The sheet's location state and ◎'s look follow every location change together. */
   const syncHomeLocation = () => {
@@ -4227,10 +4228,10 @@ export function bootstrap(env: AppEnv): void {
     b.classList.toggle('off', look.icon === 'locate-off');
     b.setAttribute('aria-label', look.label);
     b.title = look.label;
-    if (look.icon === 'compass') {
-      b.innerHTML = FAB_COMPASS;
-      (b.firstElementChild as SVGElement).style.transform = `rotate(${-mapHost.liveCamera().bearing}deg)`;
-    } else if (b.dataset.icon !== look.icon) b.innerHTML = look.icon === 'locate-off' ? ICON_LOCATE_OFF : ICON_LOCATE;
+    // Only a change of icon rebuilds it: this runs on every fix, and the rotate handler turns the compass in place.
+    if (b.dataset.icon !== look.icon)
+      b.innerHTML = look.icon === 'compass' ? FAB_COMPASS : look.icon === 'locate-off' ? ICON_LOCATE_OFF : ICON_LOCATE;
+    if (look.icon === 'compass') (b.firstElementChild as SVGElement).style.transform = `rotate(${-mapHost.liveCamera().bearing}deg)`;
     b.dataset.icon = look.icon;
   }
   /** Put the map (or, with a stop open, the peek's free camera) on you: 2D north-up, or tilted and facing your heading in 3D. */
