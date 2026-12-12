@@ -2,6 +2,7 @@
 // Route lines use a matching road shape when available and otherwise join the located stops.
 // Everything here is renderer-agnostic so the segment split, dashed-approximation choice, marker identity
 // and camera framing can be unit-tested without MapLibre or the DOM.
+import { CAMERA_MS } from './spring';
 import type { Direction, Id, RouteVisit, StopLocation } from './types';
 import { fitStopCamera } from './fit';
 import { distM } from './geo';
@@ -25,7 +26,7 @@ export const INTERCITY_FIT_MIN_ZOOM = 6.5;
 /** The lowest zoom a frame of these stops may take: a scheduled-layer route's (core/intercity.ts `isScheduledId`) is lower than a city route's. */
 export const routeFitMinZoom = (stops: readonly Pick<RouteMapStop, 'stopId'>[]): number =>
   stops.some(s => isScheduledId(s.stopId)) ? INTERCITY_FIT_MIN_ZOOM : ROUTE_FIT_MIN_ZOOM;
-export const ROUTE_FIT_DURATION_MS = 450;
+export const ROUTE_FIT_DURATION_MS: number = CAMERA_MS.standard;
 export const ROUTE_SELECTED_ZOOM_FLOOR = 15.5;
 export const ROUTE_SELECTED_VISIBLE_MARGIN_PX = 48;
 /** Visual space the selected/context map pill occupies above its anchor point (26 px pill + 16 px offset + gap). */

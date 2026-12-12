@@ -2,6 +2,8 @@
 // element translated down from its full height (no per-frame height or layout). Progress uses core/drawer's convention: -1 full,
 // 0 mid, 1 peek, and carries on to 2, put away below the screen's edge (#465, `HomeStop`). Horizontal swipes on the carousel and scrolls of a list that can still scroll stay native.
 import { homeDrawerHeight, homeDrawerProgress, homeDrawerTarget, type DrawerSizes, type HomeStop } from '../core/drawer';
+import { EXIT_SPRING, SHEET_SPRING, springRun } from '../core/spring';
+import { reduced } from './motion';
 
 export interface HomeDrawerHooks {
   sizes(): DrawerSizes;
@@ -13,14 +15,14 @@ export interface HomeDrawerHooks {
   onHold(holding: boolean): void;
 }
 
-const SETTLE_MS = 280;
-const ease = (t: number) => 1 - Math.pow(1 - t, 3);
-
 export class HomeDrawer {
   p = 1;
   private anim = 0;
   private settleTo: HomeStop = 1;
-  readonly reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  /** Reduced motion, read as each settle starts (ui/motion). */
+  get reduced(): boolean {
+    return reduced();
+  }
   constructor(
     private el: HTMLElement,
     private hooks: HomeDrawerHooks,
@@ -49,26 +51,38 @@ export class HomeDrawer {
     if (this.anim) cancelAnimationFrame(this.anim);
     this.anim = 0;
   }
-  settle(stop: HomeStop, animate = true) {
+  /**
+   * Settle to `stop` on the sheet spring (core/spring, as the stop sheet), carrying `v0` over: the finger's release speed (px/s,
+   * positive growing the sheet). Put away is a leaving: the quicker exit spring. It stops at full and at put away rather than passing.
+   */
+  settle(stop: HomeStop, animate = true, v0 = 0) {
     this.cancel();
     this.settleTo = stop;
     const from = this.p,
       to = stop as number;
-    if (!animate || this.reduced || from === to) {
+    const s = this.hooks.sizes();
+    const run = springRun(
+      homeDrawerHeight(from, s),
+      homeDrawerHeight(to, s),
+      v0,
+      stop === 2 ? EXIT_SPRING : SHEET_SPRING,
+      to !== 0 && to !== 1,
+    );
+    if (!animate || this.reduced || from === to || run.ms === 0) {
       this.p = to;
       this.apply(true);
       return;
     }
     const t0 = performance.now();
     const step = (t: number) => {
-      const k = Math.min(1, (t - t0) / SETTLE_MS);
-      this.p = from + (to - from) * ease(k);
-      if (k >= 1) {
+      const { x, done } = run.at(t - t0);
+      if (done) {
         this.anim = 0;
         this.p = to;
         this.apply(true);
         return;
       }
+      this.p = Math.max(-1, Math.min(2, homeDrawerProgress(x, s)));
       this.apply(false);
       this.anim = requestAnimationFrame(step);
     };
@@ -139,7 +153,7 @@ export class HomeDrawer {
       const was = drag;
       drag = null;
       this.hooks.onHold(false);
-      if (was?.on) this.settle(homeDrawerTarget(Math.max(-1, Math.min(2, this.p)), v));
+      if (was?.on) this.settle(homeDrawerTarget(Math.max(-1, Math.min(2, this.p)), v), true, -v); // v: down the screen; the sheet grows up
       if (suppressClick) setTimeout(() => (suppressClick = false), 0);
     };
     this.el.addEventListener(

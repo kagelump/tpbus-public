@@ -1,11 +1,13 @@
+import { CAMERA_MS } from './spring';
+
 export const RIDE = {
   zoom: 17.5,
   /** The range a pinch can take the ride to: out to a neighbourhood overview, in to the street. */
   minZoom: 14,
   maxZoom: 19,
 
-  flightMs: 900,
-  look: { holdMs: 2500, returnMs: 450 },
+  flightMs: CAMERA_MS.far,
+  look: { holdMs: 2500, returnMs: CAMERA_MS.standard },
 };
 
 /** Signed shortest turn from `a` to `b`, in degrees [-180, 180). */

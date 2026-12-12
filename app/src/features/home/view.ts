@@ -4,6 +4,7 @@
 //
 // Moved from ui/home-panel.ts (step 6.2) with the bodies unchanged but for the live times: a `home` watch of services/arrivals (`watch`
 // in the Deps) in place of its own data/poller loop over `arrivals`, the same loop with the same ports and city.
+import { DUR } from '../../ui/motion';
 import type { DeviceClockEstimate } from '../../core/device-clock';
 import type { ArrivalsResult, City, Id, Place, StaticIndex } from '../../core/types';
 import type { Lang } from '../../core/i18n';
@@ -140,7 +141,7 @@ export class HomePanel {
     this.input = this.drawer.bind(this.handle, () => this.track());
     this.el.addEventListener('click', e => this.click(e));
     this.el.addEventListener('animationend', e => {
-      if (e.target === this.el) this.el.classList.remove('is-entering');
+      if (e.target === this.el && e.animationName === 'home-enter') this.el.classList.remove('is-entering');
     });
     this.tabBar.addEventListener('keydown', e => this.tabKey(e));
     this.handle.addEventListener('click', () => this.cycle());
@@ -264,6 +265,7 @@ export class HomePanel {
   show(stop: HomeStop = 1) {
     if (!this.shown) {
       this.shown = true;
+      this.endLeaving();
       this.el.hidden = false;
       this.paint();
       this.drawer.layout();
@@ -292,7 +294,7 @@ export class HomePanel {
     this.input.cancel();
     this.drawer.cancel();
     this.pendingPan = null;
-    this.el.hidden = true;
+    const wasAway = this.putAway;
     // It comes back at peek (features/home/controller syncHome), never put away: leave that rest now, so showing it again never passes
     // through it (a layout at the old rest would pause the live times it has just started). Cleared here, not through setPutAway, which
     // would paint a sheet that is gone.
@@ -301,6 +303,14 @@ export class HomePanel {
       this.el.classList.remove('is-put-away');
       this.el.removeAttribute('inert');
       this.syncReopenFab();
+    }
+    // It sinks away under what opens over it (style.css #home.is-leaving), then leaves the page; nothing in it takes a touch meanwhile.
+    // Put away, it was off the screen already: it goes at once (the settle to peek below must not flash it up first).
+    if (wasAway) this.el.hidden = true;
+    else {
+      this.el.classList.add('is-leaving');
+      this.el.setAttribute('inert', '');
+      this.leaveTm = window.setTimeout(() => this.endLeaving(), DUR.s);
     }
     if (this.drawer.detent === HOME_AWAY) this.drawer.settle(1, false);
     this.poller?.stop();
@@ -313,6 +323,14 @@ export class HomePanel {
     }
     this.deps.onHeight(0, 1, true);
     this.syncMarks();
+  }
+  private leaveTm = 0;
+  private endLeaving() {
+    clearTimeout(this.leaveTm);
+    if (!this.el.classList.contains('is-leaving')) return;
+    this.el.classList.remove('is-leaving');
+    if (!this.putAway) this.el.removeAttribute('inert');
+    if (!this.shown) this.el.hidden = true;
   }
   /** Step aside while the search box has focus (the keyboard and the results need the room); back when it loses it. */
   setAway(away: boolean) {

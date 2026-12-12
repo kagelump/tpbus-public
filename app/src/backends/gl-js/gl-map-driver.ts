@@ -10,6 +10,7 @@
 //    project/unproject.
 // Drawing (the scene's sources and layers) is GlScene's; this file only writes a source's data and the map's visibility.
 // The framing band (MapLibre's padding): the renderer host owns it, sent with each `setCamera` as its viewport's insets.
+import { settleEase } from '../../core/spring';
 import { angleDelta } from '../../core/heading';
 import { secondTapGuard, singleTap } from '../../core/single-tap';
 import { FOV_DEG } from '../../core/fit';
@@ -305,7 +306,7 @@ export class MapLibreDriver implements GlMapDriver {
             {
               ...options,
               duration: o.durationMs,
-              ...(o.easing === 'linear' ? { easing: linear } : {}),
+              easing: o.easing === 'linear' ? linear : settleEase, // the app's one camera curve (ui/motion): a sheet settles on it too
               ...(o.chain ? { easeId: o.chain } : {}),
             },
             eventData,

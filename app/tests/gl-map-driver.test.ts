@@ -4,6 +4,7 @@
 // chains), setCamera in contract axes, the interaction policy (MapAdapter's interactivity and the ride's gestures, moved as they were;
 // the contract's policy), gestures with their provenance, double taps, taps to hit targets, the route-stop picker,
 // projection, and the renderer conformance suite over GlJsRenderer and this driver.
+import { settleEase } from '../src/core/spring';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CAMERA_MOVE_TAG,
@@ -57,8 +58,8 @@ describe('MapLibreDriver: the camera (moved from the GL camera port)', () => {
     void driver.move({ source: 'heading', target: { bearing: 10 }, durationMs: 150, easing: 'linear', chain: 'h', byUser: false });
     expect(calls.map(c => [c.kind, c.options])).toEqual([
       ['jumpTo', { center: [121.5, 25], zoom: 16, pitch: 0, bearing: 0 }],
-      ['easeTo', { center: [121.6, 25], duration: 450 }],
-      ['easeTo', { zoom: 16, duration: 0 }],
+      ['easeTo', { center: [121.6, 25], duration: 450, easing: settleEase }], // the app's one camera curve
+      ['easeTo', { zoom: 16, duration: 0, easing: settleEase }],
       ['easeTo', { bearing: 10, duration: 150, easing: expect.any(Function), easeId: 'h' }],
     ]);
     expect((calls[3]!.options!.easing as (t: number) => number)(0.25)).toBe(0.25);

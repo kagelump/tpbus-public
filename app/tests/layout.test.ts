@@ -179,7 +179,7 @@ describe('Layout', () => {
     layout.configureSheet('stop', 80);
     expect([ctl.topPx, ctl.sheetPx, ctl.peekPx, ctl.fullPx]).toEqual([80, 468, 182, 780]); // the controller sees the layout's write
     ctl.padRight = 40; // the route's side column writes its right pad on the controller
-    ctl.closeTo(0); // on the way to the map: the handle peek and no right pad, written into the layout
+    ctl.closeTo(); // on the way to the map: the handle peek and no right pad, written into the layout
     expect(layout.sheet).toMatchObject({ peekPx: HANDLE_PX, padRight: 0, sheetPx: 468 });
     expect(ctl.sizes()).toEqual(layout.sizes());
   });

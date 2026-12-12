@@ -9,6 +9,7 @@
 // keep its own. Everything else it shows comes from the controller and the injected getters. `mount` has no `unmount`: the pages live
 // as long as the page (recorded in the migration plan, with the controller's methods in place of `dispatch`).
 
+import { animateDialog } from '../../ui/motion';
 import { isLang, type Lang } from '../../core/i18n';
 import { tr } from '../../core/i18n';
 import type { Settings } from '../../core/settings';
@@ -152,6 +153,7 @@ export class SettingsView {
       settings = this.settingsPage,
       dev = this.devPage,
       about = this.aboutDialog;
+    for (const page of [settings, dev, about]) animateDialog(page); // they push in from the trailing edge and leave the same way
     el('aboutbtn').addEventListener('click', () => void this.showAbout());
     el('settingsbtn').addEventListener('click', () => this.showSettings());
     el('devbtn').addEventListener('click', () => this.showDeveloper());

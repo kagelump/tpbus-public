@@ -191,7 +191,7 @@ describe('SceneController frames with framing', () => {
     ctl.ride = { top: () => (reads++, 230) };
     ctl.setP(0);
     reads = 0;
-    ctl.settle(1, 300);
+    ctl.settle(1);
     expect(animated).toHaveLength(1); // the detent's framing changed: one native animation
     expect(reads).toBe(2); // one for the two compared frames, one for the animated frame
   });

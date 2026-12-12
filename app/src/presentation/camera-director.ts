@@ -13,6 +13,7 @@
 // app's numeric pitch (`Camera`), not the contract's discrete tilt, so a move frames exactly as the direct call it replaced. The sheet's
 // per-frame scrub (SceneController's `apply`) is not an intent yet, nor is the follow view's camera (the renderer's leg fits,
 // features/follow; one loop since step 3.6d), which reads the sticky zoom from here.
+import { CAMERA_MS } from '../core/spring';
 import { RIDE, rideZoomOffset } from '../core/ride';
 import type { Camera } from '../core/scene';
 import type { CameraAxis, CameraOutcome } from '../renderer-api';
@@ -46,9 +47,10 @@ export type CameraIntentSource =
  */
 export type SceneMove = { kind: 'fit'; from: Camera } | { kind: 'anchor' } | { kind: 'open'; free?: Camera };
 
-/** How long a place takes to open (the sheet's settle into the stop view) and a stop anchor's tween, by default. */
-export const SCENE_OPEN_MS = 520;
-export const SCENE_ANCHOR_MS = 320;
+/** A place opening (the sheet's settle into the stop view: the sheet spring sets its real length; 0 means at once) and a stop anchor's
+ *  tween, by default. */
+export const SCENE_OPEN_MS = 380;
+export const SCENE_ANCHOR_MS: number = CAMERA_MS.nudge;
 
 /**
  * What `stop` ends. `map`: the map's own animation (an ease the port started, a gesture's inertia). `gesture`: the same, and a route

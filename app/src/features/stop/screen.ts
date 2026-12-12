@@ -190,7 +190,7 @@ export class StopScreenController {
       else d.stopView.endSheetSlide();
       void d.cameraDirector.request(sceneOpen('selection', target));
       d.ctl.free = { ...frame.freeCamera };
-      if (stopDetent(frame.detent) !== 'half') d.ctl.settle(d.progressOf(stopDetent(frame.detent)), 240);
+      if (stopDetent(frame.detent) !== 'half') d.ctl.settle(d.progressOf(stopDetent(frame.detent)));
       d.stopView.startSheetSlide();
     } else {
       d.ctl.free = { ...frame.freeCamera };
@@ -284,12 +284,11 @@ export class StopScreenController {
     const camera = d.ctl.free ? d.cameraSnapshot(d.ctl.free) : d.snapshotCamera();
     if (!d.allBuses()) d.stopBuses();
     d.stopSession.leave();
-    const closeMs = d.ctl.closeTo(300); // the sheet and the map in one movement; the stop is left when it ends
+    const closeMs = d.ctl.closeTo(); // the sheet and the map in one movement; the stop is left when it ends
     history.replaceState(null, '', location.pathname + location.search);
     const sheet = $('sheet');
     const finish = () => {
       sheet.classList.remove('is-leaving');
-      sheet.style.removeProperty('--leave-ms');
       if (d.stopSession.place) return d.syncHome(); // a stop opened inside the window: the zero-state sheet leaves again
       d.router.settle();
       d.ctl.exitStop();
@@ -308,7 +307,6 @@ export class StopScreenController {
       return () => clearTimeout(timer);
     });
     // One movement: the stop sheet sinks and fades in front while the zero-state sheet rises into its peek behind it, and the map flattens.
-    sheet.style.setProperty('--leave-ms', `${Math.round(closeMs)}ms`);
     sheet.classList.add('is-leaving');
     if (left) d.home.showStop(left.id, left);
     d.home.enter();

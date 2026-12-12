@@ -46,7 +46,7 @@ try {
   // ---- Tap Settings, then its Back: the menu closed as the page opened, and focus goes back to ⋯, still with no ring.
   await page.locator('#settingsbtn').tap();
   await page.locator('#settings[open]').waitFor();
-  assert.equal(await page.locator('#menu').isHidden(), true);
+  await page.locator('#menu').waitFor({ state: 'hidden' }); // it shrinks back into ⋯ as the page opens (docs/motion.md)
   f = await focus();
   assert.equal(f.ring, false, `opening Settings by a tap put a ring on ${f.id}`);
   await page.locator('#settingsclose').tap();

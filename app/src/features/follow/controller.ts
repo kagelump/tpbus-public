@@ -17,6 +17,7 @@
 // ride's gesture policy (zoom about the bus, no rotation) is the director's too (`rideGestures`), and so are the ride end's camera (a
 // `restore` scene fit back to the route camera) and the route motion a ride's start ends (`stop('gesture')`).
 
+import { CAMERA_MS } from '../../core/spring';
 import type { Router } from '../../shell/router';
 import type { SceneController } from '../../ui/controller';
 import type { NativeFleetCoordinator } from '../../renderer-host/fleet-coordinator';
@@ -428,7 +429,7 @@ export class FollowController {
     // native: the backend reports whether the bus is in the band (gesture verdict: 16 pt, recovery: 28 pt), so the ride never projects in JS
     d.mapIntent.writeJourney({ watches: { vehicle: ride.vehicle, marginsPt: RIDE_WATCH_MARGINS } });
     this.setRideChrome(true);
-    if (ctl.p < 0.98) ctl.settle(1, 300); // the sheet drops to peek: the map is the view now
+    if (ctl.p < 0.98) ctl.settle(1); // the sheet drops to peek: the map is the view now
     const banner = $('ride-banner');
     banner.hidden = false;
     // the band starts under a two-line banner, so a banner that grows by a line never moves the bus
@@ -512,7 +513,7 @@ export class FollowController {
       void d.camera.request(
         sceneFit('restore', d.cameraSnapshot(adapter.camera()), route.camera, restore ? d.routeMap.ROUTE_FIT_DURATION_MS : 0),
       );
-      if (restore && r.detent !== 'peek') ctl.settle(d.progressOf(r.detent), 300);
+      if (restore && r.detent !== 'peek') ctl.settle(d.progressOf(r.detent));
     }
     d.updateRouteCaption(ctl.p);
     this.highlight();
@@ -626,7 +627,7 @@ export class FollowController {
         tilted: r.profile.pitch > 15,
         zoomRange: { min: Math.max(RIDE.minZoom, maxZoom - 1.15), max: maxZoom },
         marginPt: 58,
-        durationMs: ctl.reduced ? 0 : first ? RIDE.flightMs : 650,
+        durationMs: ctl.reduced ? 0 : first ? RIDE.flightMs : CAMERA_MS.standard,
         preferred: stretch ?? undefined,
       },
       camera => {

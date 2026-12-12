@@ -112,7 +112,7 @@ describe('SceneController interactivity through the director', () => {
     }
     expect(interactive).toEqual([false]);
     ctl.setDragging(false);
-    ctl.settle(0, 200);
+    ctl.settle(0);
     settleAll();
     expect(ctl.p).toBe(0);
     expect(interactive).toEqual([false, true]);

@@ -78,7 +78,7 @@ try {
 
   // ✕ closes it and opens nothing.
   await page.locator('#mapcard .mc-close').click();
-  assert.equal(await card.isHidden(), true);
+  await card.waitFor({ state: 'hidden', timeout: 2000 }); // it sinks away first (docs/motion.md)
   assert.equal(await page.evaluate(() => window.__tpbus.place ?? null), null);
 
   // #639: browser Back and Escape close it too, as ✕ does, and open nothing. The first Back spends the spare history entry (at the root,
@@ -116,7 +116,7 @@ try {
   const second = page.locator('#mapcard .mc-opt').nth(1);
   const name = (await second.locator('b').innerText()).trim();
   await second.click();
-  assert.equal(await card.isHidden(), true, 'choosing closes the card');
+  await card.waitFor({ state: 'hidden', timeout: 2000 }); // choosing closes the card (it sinks away first)
   await page.waitForFunction(() => window.__tpbus.place && window.__tpbus.selLoc, null, { timeout: 15000 });
   assert.equal(await page.evaluate(() => window.__tpbus.screen), 'stop');
   const opened = await page.evaluate(() => ({

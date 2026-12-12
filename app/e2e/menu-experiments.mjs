@@ -68,7 +68,7 @@ try {
   await page.locator('#settingsbtn').click();
   await page.locator('#settings[open]').waitFor();
   assert.equal(await activeId(), 'settingstitle');
-  assert.equal(await page.locator('#menu').isHidden(), true, 'the menu closes as the page opens');
+  await page.locator('#menu').waitFor({ state: 'hidden', timeout: 2000 }); // the menu closes as the page opens, shrinking back into ⋯
   const box = await page.locator('#settings').boundingBox();
   assert.ok(box && box.width >= 389 && box.height >= 779, `Settings fills the screen: ${JSON.stringify(box)}`);
   assert.match(await page.locator('#labsnote').innerText(), /Features still being tried out/);
