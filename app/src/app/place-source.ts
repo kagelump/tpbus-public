@@ -16,8 +16,8 @@ export class PlaceSource {
   private loading: Promise<void> | null = null;
   private failed = false;
   private refining = new Set<number>();
-  /** Where the last search ranked from, so refine loads the house numbers of the streets that search showed. */
-  private near: { lat: number; lon: number } | undefined;
+  /** Where each recent query ranked from, so refine loads the house numbers of the streets that search showed. */
+  private nearOf = new Map<string, { lat: number; lon: number } | undefined>();
 
   constructor(
     private readonly d: {
@@ -74,7 +74,10 @@ export class PlaceSource {
     const p = this.places;
     if (!p) return [];
     const near = from ? { lat: Math.round(from.lat * 1e5), lon: Math.round(from.lon * 1e5) } : undefined;
-    this.near = near;
+    // the search screen and the trip picker share this source, each with its own point
+    this.nearOf.delete(q);
+    this.nearOf.set(q, near);
+    if (this.nearOf.size > 8) this.nearOf.delete(this.nearOf.keys().next().value!);
     return placeRows(p, searchPlaces(p.index, q, { near, limit }), lang, from);
   }
 
@@ -85,7 +88,7 @@ export class PlaceSource {
     const book = p.index.addresses;
     const base = new URL(this.d.base, location.href).href;
     let loaded = false;
-    for (const src of addressSources(p.index, q, undefined, this.near)) {
+    for (const src of addressSources(p.index, q, undefined, this.nearOf.get(q))) {
       if (this.refining.has(src) || book.packs.has(src)) continue;
       const s = book.sources[src]!;
       this.refining.add(src);

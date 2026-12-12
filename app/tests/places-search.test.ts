@@ -146,6 +146,10 @@ describe('searchAddress', () => {
     expect(one('新北市黎明里重慶南路一段122號')).toEqual([]);
     expect(one('黎明里重慶南路一段122號')).toEqual([]);
     expect(one('台北市中正區黎明重慶南路一段122號')).toEqual([]);
+    // a district is not a village: 北區黎明里 is the wrong district, not a village of 台北市
+    expect(one('台北市北區黎明里重慶南路一段122號')).toEqual([]);
+    // the country goes only before a postcode or a city, so a street that starts with 台灣 (台灣大道) keeps its name
+    expect(one('台灣重慶南路一段122號')).toEqual([]);
     // a number alone, or a postcode with no street, is still not an address
     expect(one('100')).toEqual([]);
     expect(one('100台北市')).toEqual([]);

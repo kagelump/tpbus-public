@@ -49,5 +49,11 @@ describe('KeyColumn', () => {
     );
     // room left after the prefixes goes to substrings
     expect([...scanKeys(col, 'a', 3).keys()].sort()).toEqual([0, 3, 4]);
+    // with the prefixes full (twice the budget) only whole keys are looked for, and still found; lists too
+    expect([...scanKeys(buildKeyColumn(joinColumn(['ab', 'ac', 'xa', 'ad', 'a']), fold), 'a', 1).keys()].sort()).toEqual([0, 1, 4]);
+    expect(scanKeys(buildKeyColumn(joinColumn(['ab', 'ac', 'ad;a', 'x']), fold, ';'), 'a', 1, ';').get(2)).toEqual({
+      match: Match.Exact,
+      key: 1,
+    });
   });
 });

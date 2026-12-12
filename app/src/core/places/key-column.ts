@@ -68,8 +68,10 @@ export interface KeyMatch {
 /**
  * Candidate rows for one query, capped so that a one-character query stays cheap without losing its best matches: every whole-key
  * match is kept (there are few), prefixes up to twice `max`, and substrings only while the total is under `max`. (All of Taiwan with
- * a 5000 budget: 大, 台, s and t have over 5000 prefix matches, and capping those at 5000 changed their top 5; twice is enough.) A plain cap would stop in
- * column order, so a one-letter query could fill it with names that merely contain the letter before reaching one that starts with it.
+ * a 5000 budget: 大, 台, s and t have over 5000 prefix matches, and capping those at 5000 changed their top 5; twice is enough.) A
+ * plain cap would stop in column order, so a one-letter query could fill it with names that merely contain the letter before
+ * reaching one that starts with it. Once the prefixes are full, a row kept as a substring stays one even if a later key of it starts
+ * with the query: the price of not looking up the row of every later prefix.
  */
 export class Candidates {
   /** Whole-key and prefix matches. */
@@ -78,6 +80,11 @@ export class Candidates {
   private prefixes = 0;
 
   constructor(private readonly max: number) {}
+
+  /** Only whole keys can still be kept: the rest of a scan need only look for those. */
+  get full(): boolean {
+    return !this.wants(Match.Prefix) && !this.wants(Match.Substring);
+  }
 
   /** Whether a match this good could still be kept: checked before the costlier work of finding its row. */
   wants(match: Match): boolean {
@@ -125,17 +132,27 @@ function scanText(
 ): void {
   const text = col.text;
   const isEnd = (ch: string | undefined) => ch === '\n' || ch === undefined || (sep !== undefined && ch === sep);
-  // every hit must be visited (a whole-key match may be anywhere), so the kind of match is read from its neighbours first and the
-  // row is only looked up for a hit that is kept
-  for (let at = text.indexOf(q); at >= 0; at = text.indexOf(q, at + 1)) {
-    const match = at === 0 || isEnd(text[at - 1]) ? (isEnd(text[at + q.length]) ? Match.Exact : Match.Prefix) : Match.Substring;
-    if (!c.wants(match)) continue;
+  const record = (at: number, match: Match) => {
     const r = rowAt(col, at);
-    if (skip(r)) continue;
+    if (skip(r)) return;
     let key = 0;
     if (sep !== undefined) for (let i = col.start[r]!; i < at; i++) if (text[i] === sep) key++;
     const row = rowOf(r);
     c.add(row, match, keyOf(row, key));
+  };
+  // a whole-key match may be anywhere, so every hit is visited; the kind of match is read from its neighbours first, and the row is
+  // only looked up for a hit that is kept
+  let at = text.indexOf(q);
+  for (; at >= 0 && !c.full; at = text.indexOf(q, at + 1)) {
+    const match = at === 0 || isEnd(text[at - 1]) ? (isEnd(text[at + q.length]) ? Match.Exact : Match.Prefix) : Match.Substring;
+    if (c.wants(match)) record(at, match);
+  }
+  if (at < 0) return;
+  // budget spent: only whole keys are left, and indexOf can find those itself (the query with the end of a key after it)
+  for (const end of sep === undefined ? ['\n'] : ['\n', sep]) {
+    const needle = q + end;
+    for (let e = text.indexOf(needle, at); e >= 0; e = text.indexOf(needle, e + 1))
+      if (e === 0 || isEnd(text[e - 1])) record(e, Match.Exact);
   }
 }
 

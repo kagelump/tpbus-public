@@ -146,7 +146,8 @@ function scanPois(ix: PlaceIndex, q: string, max: number): Map<number, KeyMatch>
 // A house number at the end of a query: 122, 122號, 5之2, 5-2, 臨7, with an optional trailing 號, and a floor dropped (3樓, 3F, B1).
 const ADDRESS_TAIL = /^(.*?)((?:臨|建)?\d+(?:號)?(?:(?:之|-)\d+)?號?)(?:(?:\d+樓|\d*[Ff]|[Bb]\d+[Ff]?|地下\d*樓?).*)?$/;
 // What a full postal address puts before the city: the country and a 3-, 5- or 6-digit postcode, in either order.
-const COUNTRY = /^(?:中華民國|[臺台]灣省?)/;
+// The country only where a postcode or a city or county follows, so 台灣大道 (a street in Taichung) keeps its name.
+const COUNTRY = /^(?:中華民國|[臺台]灣省?)(?=\d|\p{Script=Han}{2}[市縣])/u;
 const POSTCODE = /^\d{3}(?:\d{2,3})?(?=[^\d號之樓Ff-])/;
 const NUMERALS = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
 
@@ -167,7 +168,7 @@ function splitAddress(query: string): { head: string; typed: string } | null {
     .replace(/(\d)\s+(?=\d)/g, '$1號')
     .replace(/\s+/g, '');
   for (let i = 0; i < 2; i++) raw = raw.replace(COUNTRY, '').replace(POSTCODE, '');
-  raw = raw.replace(/(\d{1,2})段/g, (_, n: string) => (Number(n) >= 1 && Number(n) <= 99 ? sectionNumeral(Number(n)) : n) + '段');
+  raw = raw.replace(/(?<!\d)(\d{1,2})段/g, (_, n: string) => (Number(n) >= 1 && Number(n) <= 99 ? sectionNumeral(Number(n)) : n) + '段');
   const m = ADDRESS_TAIL.exec(raw);
   return m && m[1] ? { head: m[1], typed: m[2]! } : null;
 }
@@ -293,7 +294,8 @@ export function searchAddress(
 }
 
 // A village (里, or 村 outside the cities) and neighbourhood (鄰) between the district and the street: 黎明里, 黎明里5鄰, 5鄰.
-const VILLAGE = /^(?:\p{Script=Han}{1,4}?[里村])?(?:[\d一二三四五六七八九十]+鄰)?$/u;
+// The village holds no district or city mark, so 台中市北區光大里 does not fit a street in 中區 (北區 is not a village).
+const VILLAGE = /^(?:(?:(?![區鄉鎮市])\p{Script=Han}){1,4}?[里村])?(?:[\d一二三四五六七八九十]+鄰)?$/u;
 
 /**
  * Whether the text before a street names its city and/or district (or is empty), optionally followed by a village and
