@@ -1,3 +1,4 @@
+import { cancelLeave, isLeaving, playLeave } from './motion';
 import { ICON_CLOSE } from './icons';
 // The bottom card of the map view: the tapped traffic light's detail, and (for overlapping stops) a stop chooser. One DOM element, same visual language as the stop sheet, with a 44 px close target.
 import { tr, type Lang } from '../core/i18n';
@@ -155,9 +156,10 @@ export class MapCard {
     });
   }
   isOpen() {
-    return !this.el.hidden;
+    return !this.el.hidden && !isLeaving(this.el);
   }
   private open(html: string, kind: 'signal' | 'chooser') {
+    cancelLeave(this.el);
     this.el.innerHTML = html;
     this.el.hidden = false;
     this.kind = kind;
@@ -228,10 +230,13 @@ export class MapCard {
     this.open(renderChooserHtml(opts, lang), 'chooser');
   }
   close() {
-    if (this.el.hidden) return;
+    if (!this.isOpen()) return;
     clearInterval(this.tick);
-    this.el.hidden = true;
-    this.el.innerHTML = '';
+    // It sinks away (style.css), its content still in it; then it goes.
+    playLeave(this.el, () => {
+      this.el.hidden = true;
+      this.el.innerHTML = '';
+    });
     this.kind = null;
     this.onClose?.();
     this.onChange?.();

@@ -24,3 +24,65 @@ export function reduced(): boolean {
   mq ??= matchMedia('(prefers-reduced-motion: reduce)');
   return mq.matches;
 }
+
+const leaving = new WeakMap<Element, () => void>();
+/** An element's leave time: its CSS `--leave-ms` (a duration token), 0 when it has none (no stylesheet, as in unit tests). */
+function leaveMs(el: Element): number {
+  if (typeof getComputedStyle !== 'function') return 0;
+  const v = getComputedStyle(el).getPropertyValue('--leave-ms').trim();
+  const n = parseFloat(v);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return /[^m]s$/.test(v) ? n * 1000 : n;
+}
+/**
+ * Play an element's leaving, then run `done` (which hides it): the class `is-leaving` for its `--leave-ms` (style.css animates it).
+ * With no leave time, `done` runs at once. A leave already running carries on (`done` is not run twice).
+ */
+export function playLeave(el: HTMLElement, done: () => void): void {
+  if (leaving.has(el)) return;
+  const ms = leaveMs(el);
+  if (!ms) return done();
+  el.classList.add('is-leaving');
+  const t = setTimeout(() => {
+    leaving.delete(el);
+    el.classList.remove('is-leaving');
+    done();
+  }, ms);
+  leaving.set(el, () => {
+    clearTimeout(t);
+    leaving.delete(el);
+    el.classList.remove('is-leaving');
+  });
+}
+/** Stop a leave (the element is shown again): it stays, from where the leave had got to. */
+export function cancelLeave(el: Element): void {
+  leaving.get(el)?.();
+}
+/** True while the element plays its leaving. */
+export function isLeaving(el: Element): boolean {
+  return leaving.has(el);
+}
+
+/**
+ * Give a <dialog> its leaving: every `close()` (Back, ✕, Escape) plays it first, then closes it. It stays `open` meanwhile, so the
+ * dialog's own close listeners (focus back to the opener) run once it has gone. Opening it again cancels the leave.
+ */
+export function animateDialog(dialog: HTMLDialogElement): void {
+  const nativeClose = HTMLDialogElement.prototype.close;
+  const nativeShow = HTMLDialogElement.prototype.showModal;
+  dialog.close = function (this: HTMLDialogElement, rv?: string) {
+    if (!this.open) return;
+    playLeave(this, () => nativeClose.call(this, rv));
+  };
+  dialog.showModal = function (this: HTMLDialogElement) {
+    if (isLeaving(this)) {
+      cancelLeave(this);
+      return;
+    }
+    nativeShow.call(this);
+  };
+  dialog.addEventListener('cancel', e => {
+    e.preventDefault(); // Escape: the same leaving as Back
+    dialog.close();
+  });
+}

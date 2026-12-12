@@ -1,6 +1,7 @@
 // features/plan/pin-card: the dropped pin's card (trip setup design 2.4b): a long press on the map drops a pin, and its card offers
 // 到這裡的路線 (plan to it) and 從這裡出發 (plan from it, then choose where to). `pinCardHtml` is pure; `PinCard` owns #pin-card and the
 // pin drawn at the press. The card is transient: it adds no history until the rider picks an action.
+import { cancelLeave, isLeaving, playLeave } from '../../ui/motion';
 import { tr, type Lang } from '../../core/i18n';
 import type { PlanPoint } from '../../core/navigation';
 import { esc } from '../../ui/cards';
@@ -64,7 +65,7 @@ export class PinCard {
   private opener: HTMLElement | null = null;
 
   get open(): boolean {
-    return !this.card.hidden;
+    return !this.card.hidden && !isLeaving(this.card);
   }
 
   /** Drop the pin at `screen` (page CSS px) for `point`, named `name` · `sub`. */
@@ -74,6 +75,8 @@ export class PinCard {
     const prev = document.activeElement;
     if (this.card.hidden) this.opener = prev instanceof HTMLElement && !this.card.contains(prev) ? prev : null;
     const name = point.name || tr(lang, '地圖上的位置', 'Point on map');
+    cancelLeave(this.card);
+    cancelLeave(this.pin);
     this.card.innerHTML = pinCardHtml({ name, sub }, lang);
     this.card.hidden = false;
     this.pin.style.left = `${screen.x}px`;
@@ -91,10 +94,11 @@ export class PinCard {
   }
 
   hide(): boolean {
-    if (this.card.hidden) return false;
+    if (!this.open) return false;
     const hadFocus = this.card.contains(document.activeElement);
-    this.card.hidden = true;
-    this.pin.hidden = true;
+    // The card sinks away and the pin shrinks into its tip (style.css), then they go.
+    playLeave(this.card, () => (this.card.hidden = true));
+    if (!this.pin.hidden) playLeave(this.pin, () => (this.pin.hidden = true));
     this.point = null;
     // Focus goes back where it was before the card took it (the map), not to the page body.
     if (hadFocus && this.opener?.isConnected) this.opener.focus({ preventScroll: true });

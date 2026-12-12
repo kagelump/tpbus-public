@@ -3,6 +3,7 @@
 // Settings, About, the report sheet) have their own listeners; the menu only closes as they act. Listeners are added by `mount`, which bootstrap.ts
 // calls where they were registered before. The DOM binding holds no state: the menu's open state is its `hidden` attribute.
 
+import { cancelLeave, isLeaving, playLeave } from '../../ui/motion';
 import type { Settings } from '../../core/settings';
 import { menuStep, toggledSetting, type MenuToggle } from './model';
 
@@ -41,12 +42,16 @@ export class SettingsMenu {
   }
 
   get isOpen(): boolean {
-    return !this.menu.hidden;
+    return !this.menu.hidden && !isLeaving(this.menu);
   }
 
   /** Open or close the menu; closing with `focusButton` (Escape, Back) returns focus to ⋯. */
   set(open: boolean, focusButton = false): void {
-    this.menu.hidden = !open;
+    // It grows out of ⋯ as it opens and shrinks back as it closes (style.css #menu); closing, it takes no taps while it goes.
+    if (open) {
+      cancelLeave(this.menu);
+      this.menu.hidden = false;
+    } else if (this.isOpen) playLeave(this.menu, () => (this.menu.hidden = true));
     this.button.setAttribute('aria-expanded', String(open));
     if (open) {
       this.deps.closeTransient();
@@ -67,7 +72,7 @@ export class SettingsMenu {
     const { doc } = this.deps,
       menu = this.menu,
       btn = this.button;
-    btn.addEventListener('click', () => this.set(menu.hidden === true));
+    btn.addEventListener('click', () => this.set(!this.isOpen));
     menu.addEventListener('menuclose', () => this.set(false));
     menu.addEventListener('click', e => {
       if (!(e.target as HTMLElement).closest('button')) return;
@@ -94,7 +99,7 @@ export class SettingsMenu {
       items[next]?.focus();
     });
     doc.addEventListener('pointerdown', e => {
-      if (!menu.hidden && !(e.target as HTMLElement).closest('#menu, #menubtn')) this.set(false);
+      if (this.isOpen && !(e.target as HTMLElement).closest('#menu, #menubtn')) this.set(false);
     });
   }
 

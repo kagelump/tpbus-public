@@ -22,6 +22,7 @@
   --ease-spring: cubic-bezier(0.42, 0.8, 0.02, 1);
   --ease-settle: cubic-bezier(0.25, 0.26, 0.12, 1);
   --m: 1;
+  --fade: 0; /* 1 under reduced motion: what would have moved fades instead */
 }
 @supports (transition-timing-function: linear(0, 1)) {
   :root {
@@ -59,6 +60,7 @@
 @media (prefers-reduced-motion: reduce) {
   :root {
     --m: 0;
+    --fade: 1;
     --dur-s: var(--dur-xs);
     --dur-m: var(--dur-xs);
     --dur-l: var(--dur-xs);
@@ -5717,7 +5719,7 @@ html:not([data-reporting='on']) .report-entry {
   box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
   pointer-events: none;
   z-index: 40;
-  animation: drop-pin 150ms ease-out;
+  animation: drop-pin var(--dur-m) var(--ease-spring);
 }
 #drop-pin.is-still {
   animation: none;
@@ -5728,7 +5730,7 @@ html:not([data-reporting='on']) .report-entry {
 }
 @keyframes drop-pin {
   from {
-    translate: 0 -12px;
+    translate: 0 calc(var(--m) * -12px);
     opacity: 0.4;
   }
 }
@@ -5803,4 +5805,112 @@ html:not([data-reporting='on']) .report-entry {
 }
 #plan-picker[hidden] {
   display: none;
+}
+
+/* Overlays come from where they live and leave the way they came (docs/motion.md). The ⋯ menu grows from ⋯; the full-screen pages push
+   in from the trailing edge; toasts and the map's cards rise from below. Leaving is `.is-leaving` for the element's --leave-ms
+   (ui/motion playLeave / animateDialog), then it is hidden. Under reduced motion nothing travels (--m 0): they fade (--fade 1). */
+@keyframes grow-in {
+  from {
+    scale: calc(1 - var(--m) * 0.06);
+  }
+}
+@keyframes grow-out {
+  to {
+    scale: calc(1 - var(--m) * 0.03);
+    opacity: 0;
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes rise-in {
+  from {
+    translate: 0 calc(var(--m) * 16px);
+  }
+}
+@keyframes sink-out {
+  to {
+    translate: 0 calc(var(--m) * 8px);
+    opacity: 0;
+  }
+}
+@keyframes page-in {
+  from {
+    translate: calc(var(--m) * 100%) 0;
+    opacity: calc(1 - var(--fade));
+  }
+}
+@keyframes page-out {
+  to {
+    translate: calc(var(--m) * 100%) 0;
+    opacity: calc(1 - var(--fade));
+  }
+}
+#menu {
+  --leave-ms: var(--dur-s);
+  transform-origin: top right;
+}
+#menu:not([hidden]) {
+  animation:
+    grow-in var(--dur-m) var(--ease-spring),
+    fade-in var(--dur-s) var(--ease-settle);
+}
+#menu.is-leaving {
+  pointer-events: none;
+  animation: grow-out var(--dur-s) var(--ease-settle) both;
+}
+.app-dialog.app-page {
+  --leave-ms: var(--dur-m);
+}
+.app-dialog.app-page[open] {
+  animation: page-in var(--dur-l) var(--ease-spring);
+}
+.app-dialog.app-page.is-leaving {
+  pointer-events: none;
+  animation: page-out var(--dur-m) var(--ease-settle) both;
+}
+#toast,
+#route-place-toast,
+#mapcard,
+#pin-card {
+  --leave-ms: var(--dur-s);
+}
+#toast:not([hidden]),
+#route-place-toast:not([hidden]),
+#mapcard:not([hidden]),
+#pin-card:not([hidden]) {
+  animation:
+    rise-in var(--dur-m) var(--ease-spring),
+    fade-in var(--dur-s) var(--ease-settle);
+}
+:is(#toast, #route-place-toast, #mapcard, #pin-card).is-leaving {
+  pointer-events: none;
+  animation: sink-out var(--dur-s) var(--ease-settle) both;
+}
+#drop-pin {
+  --leave-ms: var(--dur-xs);
+  transform-origin: 0 100%; /* the tip (the box is turned -45deg: its bottom-left corner) */
+}
+#drop-pin.is-leaving {
+  animation: pin-out var(--dur-xs) var(--ease-settle) both;
+}
+@keyframes pin-out {
+  to {
+    scale: calc(1 - var(--m) * 0.4);
+    opacity: 0;
+  }
+}
+.app-dialog[open]::backdrop {
+  animation: fade-in var(--dur-m) var(--ease-settle);
+}
+.app-dialog.is-leaving::backdrop {
+  animation: fade-out var(--dur-m) var(--ease-settle) both;
 }

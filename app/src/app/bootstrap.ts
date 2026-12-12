@@ -1,3 +1,4 @@
+import { cancelLeave, playLeave } from '../ui/motion';
 import { CAMERA_MS } from '../core/spring';
 import { ICON_LOCATE, ICON_LOCATE_OFF } from '../ui/icons';
 import { setButtonName } from '../ui/button-name';
@@ -1036,11 +1037,14 @@ export function bootstrap(env: AppEnv): void {
     focusControl(currentScreenFocus(), false);
   }
 
+  let toastTm = 0;
   function toast(msg: string, ms = 2500) {
     const t = $('toast');
+    cancelLeave(t); // a new message replaces the one showing (or leaving) in place
     t.textContent = msg;
     t.hidden = false;
-    setTimeout(() => (t.hidden = true), ms);
+    clearTimeout(toastTm);
+    toastTm = window.setTimeout(() => playLeave(t, () => (t.hidden = true)), ms);
   }
 
   // ---- language (issue #9): visible selector, saved choice, browser-language default. Switching rerenders
@@ -3318,7 +3322,8 @@ export function bootstrap(env: AppEnv): void {
   function clearRoutePlacePrompt() {
     clearTimeout(routePlacePromptTimer);
     routePlacePrompt = null;
-    $('route-place-toast').hidden = true;
+    const t = $('route-place-toast');
+    if (!t.hidden) playLeave(t, () => (t.hidden = !routePlacePrompt));
   }
   function updateRoutePlacePrompt() {
     if (!route || !routePlacePrompt) return;
@@ -3330,6 +3335,7 @@ export function bootstrap(env: AppEnv): void {
   function showRoutePlacePrompt(id: string) {
     clearRoutePlacePrompt();
     routePlacePrompt = id;
+    cancelLeave($('route-place-toast'));
     $('route-place-toast').hidden = false;
     updateRoutePlacePrompt();
     routePlacePromptTimer = window.setTimeout(clearRoutePlacePrompt, 6000);
