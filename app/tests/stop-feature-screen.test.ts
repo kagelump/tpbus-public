@@ -3,7 +3,7 @@
 // Back restore, on happy-dom with the real Router, the real session (features/stop/controller) over a scripted watch, and recorded
 // Deps. The session over the real data core is tests/kernel-stop.test.ts; the browser flows are stop-route-back, back-restore and
 // stop-reveal.
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StopScreenController, type StopScreenDeps } from '../src/features/stop/screen';
 import { StopSheetView, type StopSheetViewDeps } from '../src/features/stop/view';
 import { StopController, type StopControllerDeps } from '../src/features/stop/controller';
@@ -26,6 +26,8 @@ const loc = (id: string, eastM: number): StopLocation => ({
 const PLACES: Place[] = [
   { id: 'A', name: '甲站', lat: 25, lon: 121.5, locations: [loc('a1', 0), loc('a2', 20)] },
   { id: 'B', name: '乙站', lat: 25, lon: 121.51, locations: [loc('b1', 1000)] },
+  // A coach's set-down stop, 300 m east of 甲站: nobody boards there (core/drop-off).
+  { id: 'C', name: '丙站', lat: 25, lon: 121.5 + 300 / 100_779, dropOffOnly: true, locations: [{ ...loc('c1', 300), dropOffOnly: true }] },
 ] as unknown as Place[];
 const INDEX = {
   locations: Object.fromEntries(PLACES.flatMap(p => p.locations).map(l => [l.id, l])),
@@ -121,6 +123,7 @@ function harness(over: Partial<StopScreenDeps> = {}) {
     paintCardRouteLoading: () => {},
     setText: (el, text) => void (el.textContent = text),
     announce: text => void log.push(`announce:${text}`),
+    mapPlaces: () => PLACES.filter(p => !p.dropOffOnly),
     tlog: () => {},
   };
   const view = new StopSheetView(viewDeps);
@@ -199,6 +202,7 @@ function harness(over: Partial<StopScreenDeps> = {}) {
   });
   view.mount({
     selectLocation: id => screen.selectLocation(id),
+    openPlace: id => screen.selectPlace(id),
     refreshStop: () => screen.refreshStop(),
     closePlace: () => screen.closePlace(),
   });
@@ -247,6 +251,27 @@ describe('StopScreenController', () => {
     expect(h.watches[0]!.log).toEqual(['start']);
     answer(h.watches[0]!);
     expect($('card-content').textContent).not.toContain('載入');
+  });
+
+  it('at a drop-off-only stop, says nobody boards here and opens the nearest stop to board', async () => {
+    const h = harness();
+    h.screen.selectPlace('C');
+    await vi.waitFor(() => expect($('card-content').textContent).toContain('僅下車'));
+    expect($('card-content').textContent).toContain('不能上車');
+    expect($('stoprefresh').hidden).toBe(true);
+    expect($('tabs').hidden).toBe(true);
+    const go = $('card-content').querySelector<HTMLButtonElement>('[data-board-place]')!;
+    expect(go.dataset.boardPlace).toBe('A');
+    expect(go.textContent).toContain('甲站');
+    expect(h.watches).toHaveLength(0); // nothing to poll where nobody boards
+    const painted = $('card-content').firstElementChild;
+    h.view.renderCards(); // a repaint (the display refresh) keeps the notice, and its button's focus
+    expect($('card-content').firstElementChild).toBe(painted);
+    go.click();
+    expect(h.stopSession.place?.id).toBe('A');
+    expect($('stoprefresh').hidden).toBe(false);
+    expect($('tabs').hidden).toBe(false);
+    expect($('card-content').textContent).toBe('載入到站時間…');
   });
 
   it('sends a frame whose stop is gone to the map', () => {

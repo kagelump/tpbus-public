@@ -85,8 +85,9 @@ export class StopArrivalsController {
     return this.pollerPlaceId;
   }
 
-  /** Watch `p`'s arrivals; a watch already running for `p` carries on. */
-  start(p: Pick<Place, 'id' | 'locations'>): void {
+  /** Watch `p`'s arrivals; a watch already running for `p` carries on. A drop-off-only stop has none to watch (nobody boards there). */
+  start(p: Pick<Place, 'id' | 'locations' | 'dropOffOnly'>): void {
+    if (p.dropOffOnly) return this.release();
     if (this.poller && this.pollerPlaceId === p.id) return;
     this._departures = emptyDepartureLog();
     this.poller?.stop();
