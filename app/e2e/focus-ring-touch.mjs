@@ -108,21 +108,32 @@ try {
   await dp.waitForFunction(() => document.activeElement?.id === 'rd-title');
   f = await deskFocus();
   assert.equal(f.ring, false, 'opening a route with no input drew a ring on its title');
-  await dp.evaluate(() => document.getElementById('menubtn').focus());
+  // A control the app focuses (a probe of our own, so nothing covers or refocuses it): still no ring before a key.
+  await dp.evaluate(() => {
+    const probe = Object.assign(document.createElement('button'), { id: 'ring-probe', textContent: 'probe' });
+    probe.style.cssText = 'position:fixed;left:0;top:0;z-index:99999';
+    document.body.append(probe);
+    probe.focus();
+  });
   f = await deskFocus();
+  assert.equal(f.id, 'ring-probe');
   assert.equal(f.ring, false, 'before any key, a control the app focused drew a ring');
-  // A keyboard user: Tab turns rings on for controls, but a title the app focuses (tabindex -1, nothing to act on) still gets none.
+  await dp.evaluate(() => {
+    document.getElementById('ring-probe').remove();
+    document.getElementById('rd-title').focus();
+  });
+  // A keyboard user: Tab turns rings on, and a focus move the app makes for them (the route title) shows where focus went.
   await dp.keyboard.press('Tab');
   f = await deskFocus();
   assert.equal(f.ring, true, `after Tab, ${f.id} shows no ring`);
   await dp.evaluate(() => document.getElementById('rd-title').focus());
   f = await deskFocus();
   assert.equal(f.id, 'rd-title');
-  assert.equal(f.ring, false, 'the route title drew a ring for a keyboard user');
+  assert.equal(f.ring, true, 'after a key, the route title the app focused shows no ring');
   await desk.close();
 
   assert.deepEqual(errors, [], 'page errors');
-  console.log('ok: no focus ring after taps, menu close, refocus or typing, or before any input; Tab brings rings back to controls only');
+  console.log('ok: no focus ring after taps, menu close, refocus or typing, or before any input; Tab brings rings back');
 } finally {
   await browser.close();
 }

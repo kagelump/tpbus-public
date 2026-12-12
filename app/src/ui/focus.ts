@@ -54,7 +54,7 @@ export function focusControl(el: HTMLElement | null | undefined, preventScroll =
  * never misses one.
  */
 export const RING_OFF_CLASS = 'no-focus-ring';
-let pointerInput = false;
+let pointerInput = true; // rings start off (index.html's <html> carries the class too, before this module runs)
 type KeyLike = { key?: string; isComposing?: boolean; keyCode?: number; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean };
 /** Keys that move or act on focus. Anything else (volume and media keys, shortcuts, letters) leaves the rings as they are. */
 const NAV_KEYS = new Set([
