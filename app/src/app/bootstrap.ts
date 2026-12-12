@@ -2351,8 +2351,8 @@ export function bootstrap(env: AppEnv): void {
     b3.setAttribute('aria-checked', String(settings.get().bus3d));
     set(
       'lowpowerbtn',
-      tr(l, '省電跟車', 'Low-power follow'),
-      tr(l, '使用平面的智慧跟車場景與公車，並降低動畫更新頻率。', 'Use flat Smart Follow scenes and buses with fewer animation updates.'),
+      tr(l, '省電模式', 'Low power mode'),
+      tr(l, '跟車時畫面較簡單，比較省電。', 'A simpler view while following a bus, to save battery.'),
     );
     $('lowpowerbtn').setAttribute('aria-checked', String(settings.get().lowPowerRide));
   }
