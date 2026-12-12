@@ -280,7 +280,13 @@ const stopRow = (
   if (selected) tags.push(`<span class="rd-tag sel-tag">${tr(lang, '已選取', 'Selected')}</span>`);
   if (repeat) tags.push(`<span class="rd-tag repeat-tag">${repeat}</span>`);
   if (s.duplicateSequence) tags.push(`<span class="rd-tag branch-tag">${tr(lang, '分支', 'Branch')}</span>`);
-  if (s.dropOffOnly) tags.push(`<span class="rd-tag dropoff-tag">${tr(lang, '僅下車', 'Drop-off only')}</span>`);
+  // A run of set-down stops (a coach's far end) is tagged once, where it starts; each row keeps the smaller dot, muted name and spoken label.
+  if (s.dropOffOnly && !dir.stops[s.occurrence - 1]?.dropOffOnly) {
+    const run = !!dir.stops[s.occurrence + 1]?.dropOffOnly;
+    tags.push(
+      `<span class="rd-tag dropoff-tag">${run ? tr(lang, '以下僅下車', 'Drop-off only from here') : tr(lang, '僅下車', 'Drop-off only')}</span>`,
+    );
+  }
   if (first) tags.push(`<span class="rd-tag terminal-tag">${tr(lang, '首站', 'First stop')}</span>`);
   if (last) tags.push(`<span class="rd-tag terminal-tag">${tr(lang, '末站', 'Last stop')}</span>`);
   if (!hasLocation) tags.push(`<span class="rd-tag missing">${tr(lang, '位置未提供', 'No location')}</span>`);

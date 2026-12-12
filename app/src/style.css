@@ -1163,21 +1163,34 @@ body.riding.ride-search #q-back {
   font-size: 13px;
 }
 .dropoff-nearest {
-  display: block;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  column-gap: 8px;
   width: 100%;
   min-height: 44px;
   padding: 10px 12px;
-  border: 1px solid var(--line);
+  border: 1.5px solid var(--accent);
   border-radius: 12px;
   background: #fff;
   font: inherit;
-  color: var(--ink);
+  color: var(--accent);
   text-align: left;
   cursor: pointer;
 }
+.dropoff-go {
+  font-weight: 700;
+}
 .dropoff-dist {
+  grid-column: 1;
   color: var(--sub);
   font-size: 13px;
+}
+.dropoff-chevron {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  font-size: 22px;
+  line-height: 1;
 }
 #tabs {
   touch-action: none;

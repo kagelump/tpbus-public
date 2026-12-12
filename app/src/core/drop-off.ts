@@ -8,19 +8,39 @@ import type { Id, Place, StaticIndex } from './types';
 /** How far the nearest boarding stop may be before the stop view stops suggesting one. */
 export const NEAREST_BOARDING_M = 1000;
 
-/** The nearest place with a bus to board (not drop-off only) within `maxM` of `from`, and how far it is; null when there is none. */
+/** A stop to board at instead: the place, how far it is, and which of the asked routes board there (their names, possibly none). */
+export interface BoardingSuggestion {
+  place: Place;
+  distM: number;
+  routes: string[];
+}
+
+/**
+ * Where to board instead of drop-off-only `from`: the nearest place within `maxM` where one of `routes` (the ones that set riders down
+ * at `from`) boards, so a rider set down by a coach finds the way back; else the nearest place with any bus to board. Null when none.
+ */
 export function nearestBoardingPlace(
   places: readonly Place[],
   from: Pick<Place, 'id' | 'lat' | 'lon'>,
+  visitsByLocation: StaticIndex['visitsByLocation'] = {},
+  routes: readonly Pick<DropOffRoute, 'routeId' | 'name'>[] = [],
   maxM = NEAREST_BOARDING_M,
-): { place: Place; distM: number } | null {
-  let best: { place: Place; distM: number } | null = null;
+): BoardingSuggestion | null {
+  const nameOf = new Map(routes.map(r => [r.routeId, r.name]));
+  let any: BoardingSuggestion | null = null,
+    serving: BoardingSuggestion | null = null;
   for (const p of places) {
     if (p.dropOffOnly || p.id === from.id) continue;
     const d = distM(from.lat, from.lon, p.lat, p.lon);
-    if (d <= maxM && (!best || d < best.distM)) best = { place: p, distM: d };
+    if (d > maxM) continue;
+    if (!any || d < any.distM) any = { place: p, distM: d, routes: [] };
+    if (nameOf.size && (!serving || d < serving.distM)) {
+      const here = new Set<string>();
+      for (const l of p.locations) for (const v of visitsByLocation[l.id] ?? []) if (nameOf.has(v.routeId)) here.add(nameOf.get(v.routeId)!);
+      if (here.size) serving = { place: p, distM: d, routes: [...here].sort((a, b) => a.localeCompare(b, 'zh-Hant', { numeric: true })) };
+    }
   }
-  return best;
+  return serving ?? any;
 }
 
 /** One route that sets riders down at a stop: its name and where it is heading (the pattern's last stop), in `lang`. */

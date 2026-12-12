@@ -257,7 +257,7 @@ describe('StopScreenController', () => {
     const h = harness();
     h.screen.selectPlace('C');
     await vi.waitFor(() => expect($('card-content').textContent).toContain('僅下車'));
-    expect($('card-content').textContent).toContain('無法在此上車');
+    expect($('card-content').textContent).toContain('不能上車');
     expect($('stoprefresh').hidden).toBe(true);
     expect($('tabs').hidden).toBe(true);
     const go = $('card-content').querySelector<HTMLButtonElement>('[data-board-place]')!;

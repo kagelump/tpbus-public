@@ -60,6 +60,19 @@ describe('the nearest stop to board', () => {
     expect(got.distM).toBeLessThan(50);
   });
 
+  it('prefers the nearest place where a route that set riders down boards, and names it', () => {
+    const far = loc('tpe:L3', '北門', 25.0493 + 0.004, 121.5173); // ~450 m north, where 2011 boards
+    const ps = groupPlaces([lone, near, far]);
+    const visits = { 'tpe:L3': [{ ...visit('kl:R2011', 'tpe:L3', '北門', 0), direction: 1 as const }] };
+    const got = nearestBoardingPlace(ps, ps.find(p => p.dropOffOnly)!, visits, [{ routeId: 'kl:R2011', name: '2011' }])!;
+    expect(got.place.name).toBe('北門');
+    expect(got.routes).toEqual(['2011']);
+    expect(nearestBoardingPlace(ps, ps.find(p => p.dropOffOnly)!, visits, [{ routeId: 'kl:R9', name: '9' }])!.place.name).toBe(
+      '臺北車站(承德)',
+    );
+    expect(dropOffNoticeHtml({ routes: [], nearest: { ...got, distM: 450 }, lang: 'en' })).toContain('2011 boards here · 450 m');
+  });
+
   it('is none when nothing to board is near', () => {
     expect(nearestBoardingPlace(places, { id: 'x', lat: 24, lon: 121 })).toBeNull();
   });
@@ -105,20 +118,21 @@ describe('the stop view at a drop-off-only stop', () => {
   it('says nobody boards here, which buses drop off, and offers the nearest stop to board', () => {
     const html = dropOffNoticeHtml({ routes: [{ routeId: 'kl:R2011', name: '2011', toward: '臺北' }], nearest, lang: 'zh-Hant' });
     expect(html).toContain('僅下車');
-    expect(html).toContain('無法在此上車');
+    expect(html).toContain('此站只能下車，不能上車');
     expect(html).toContain('2011 往臺北');
+    expect(html).toContain('到 臺北車站(承德) 上車');
     expect(html).toContain('data-board-place="place:tpe:L2"');
     expect(html).toContain('40 公尺');
   });
 
   it('reads in English, and leaves out what it does not know', () => {
     expect(dropOffNoticeHtml({ routes: [{ routeId: 'kl:R2011', name: '2011', toward: '' }], nearest: null, lang: 'en' })).toContain(
-      'Drops off here: 2011</p>',
+      'Routes that set down here: 2011</p>',
     );
     const html = dropOffNoticeHtml({ routes: [], nearest: null, lang: 'en' });
     expect(html).toContain('Drop-off only');
-    expect(html).toContain('can’t board here');
-    expect(html).not.toContain('Drops off here');
+    expect(html).toContain('only to let riders off');
+    expect(html).not.toContain('Routes that set down here');
     expect(html).not.toContain('data-board-place');
     expect(dropOffTag('en')).toBe('Drop-off only');
   });
