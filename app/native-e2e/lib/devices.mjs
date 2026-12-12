@@ -87,7 +87,9 @@ export const ios = {
       .replace(/^iOS\./, 'iOS ');
     return { id: sim.udid, name: sim.name, os };
   },
+  /** `TPBUS_E2E_IOS_CONFIG=Release` builds what the store ships (optimised Swift), for crashes a Debug build hides. */
   build({ derived }) {
+    const config = process.env.TPBUS_E2E_IOS_CONFIG || 'Debug';
     sh(
       'xcodebuild',
       [
@@ -96,7 +98,7 @@ export const ios = {
         '-scheme',
         'App',
         '-configuration',
-        'Debug',
+        config,
         '-sdk',
         'iphonesimulator',
         '-derivedDataPath',
@@ -106,7 +108,7 @@ export const ios = {
       ],
       { stdio: ['ignore', 'inherit', 'inherit'] },
     );
-    return join(derived, 'Build/Products/Debug-iphonesimulator/App.app');
+    return join(derived, `Build/Products/${config}-iphonesimulator/App.app`);
   },
   /** Uninstalled first, so each flow starts from a clean store, no saved journey and permissions not yet asked. */
   install(dev, app) {
