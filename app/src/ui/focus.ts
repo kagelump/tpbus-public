@@ -50,22 +50,24 @@ export function focusControl(el: HTMLElement | null | undefined, preventScroll =
  */
 export const RING_OFF_CLASS = 'no-focus-ring';
 let pointerInput = false;
-type KeyLike = { key?: string; isComposing?: boolean; keyCode?: number };
-const MODIFIER_KEYS = new Set([
-  'Shift',
-  'Control',
-  'Alt',
-  'Meta',
-  'CapsLock',
-  'Fn',
-  'FnLock',
-  'Hyper',
-  'Super',
-  'OS',
-  'Dead',
-  'Unidentified',
+type KeyLike = { key?: string; isComposing?: boolean; keyCode?: number; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean };
+/** Keys that move or act on focus. Anything else (volume and media keys, shortcuts, letters) leaves the rings as they are. */
+const NAV_KEYS = new Set([
+  'Tab',
+  'Escape',
+  'Enter',
+  ' ',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Home',
+  'End',
+  'PageUp',
+  'PageDown',
+  'F6',
 ]);
-/** Keys that move focus or leave a text field: a hardware keyboard, never the on-screen one. */
+/** In a text field only keys that leave it or move through results count: the on-screen keyboard never sends them. */
 const FIELD_NAV_KEYS = new Set(['Tab', 'Escape', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'F6']);
 
 /** Whether the focused element takes typed text (where the on-screen keyboard sends a keydown per letter). */
@@ -79,13 +81,16 @@ export function isTextEntry(el: EventTarget | null): boolean {
   return !['button', 'checkbox', 'radio', 'range', 'color', 'file', 'image', 'reset', 'submit'].includes((e.type ?? 'text').toLowerCase());
 }
 
-/** Whether a key press means someone is using a keyboard to get around, so focus rings should show again. */
-export function keyShowsRing(e: KeyLike, inTextEntry: boolean): boolean {
+/**
+ * Whether a key press means someone is using a keyboard to get around, so focus rings should show again. Enter in a text field counts
+ * only on a device with a mouse or trackpad: on a touch-only one it is the on-screen keyboard's Search/Go key.
+ */
+export function keyShowsRing(e: KeyLike, inTextEntry: boolean, touchOnlyDevice = false): boolean {
   if (isImeKey(e)) return false;
   const key = e.key ?? '';
-  if (!key || MODIFIER_KEYS.has(key)) return false;
-  if (!inTextEntry) return true;
-  return FIELD_NAV_KEYS.has(key);
+  if (key !== 'Tab' && (e.ctrlKey || e.metaKey || e.altKey)) return false; // a shortcut (Cmd+C, Ctrl+F), not navigation
+  if (!inTextEntry) return NAV_KEYS.has(key);
+  return FIELD_NAV_KEYS.has(key) || (key === 'Enter' && !touchOnlyDevice);
 }
 
 /** A phone or tablet with no mouse or trackpad starts with rings off; anything else starts with them on, as browsers do. */
@@ -95,19 +100,19 @@ const touchOnly = (): boolean =>
 export function trackInputModality(
   target: Pick<EventTarget, 'addEventListener'> = document,
   root: { classList: Pick<DOMTokenList, 'toggle'> } = document.documentElement,
-  startWithPointer = touchOnly(),
+  touchOnlyDevice = touchOnly(),
 ): void {
   const set = (pointer: boolean) => {
     pointerInput = pointer;
     root.classList.toggle(RING_OFF_CLASS, pointer);
   };
-  set(startWithPointer);
+  set(touchOnlyDevice);
   target.addEventListener('pointerdown', () => set(true), { capture: true, passive: true });
   target.addEventListener(
     'keydown',
     e => {
       const k = e as KeyboardEvent;
-      if (keyShowsRing(k, isTextEntry(k.target))) set(false);
+      if (keyShowsRing(k, isTextEntry(k.target), touchOnlyDevice)) set(false);
     },
     { capture: true },
   );

@@ -102,7 +102,8 @@ describe('focus rings follow the last input (the ⋯ ring after a menu or sheet 
 
   it('ignores the on-screen keyboard typing into a field', () => {
     expect(keyShowsRing({ key: 'a' }, true)).toBe(false);
-    expect(keyShowsRing({ key: 'Enter' }, true)).toBe(false); // iOS 搜尋/Go key
+    expect(keyShowsRing({ key: 'Enter' }, true, true)).toBe(false); // iOS 搜尋/Go key on a phone
+    expect(keyShowsRing({ key: 'Enter' }, true, false)).toBe(true); // a laptop's Enter in search
     expect(keyShowsRing({ key: 'Backspace' }, true)).toBe(false);
     expect(keyShowsRing({ key: 'Process', keyCode: 229 }, true)).toBe(false); // Zhuyin candidate
     expect(keyShowsRing({ key: 'Tab' }, true)).toBe(true);
@@ -111,6 +112,12 @@ describe('focus rings follow the last input (the ⋯ ring after a menu or sheet 
     expect(keyShowsRing({ key: 'Enter' }, false)).toBe(true); // a hardware key on a button
     expect(keyShowsRing({ key: 'Shift' }, false)).toBe(false);
     expect(keyShowsRing({ key: 'Meta' }, false)).toBe(false);
+    expect(keyShowsRing({ key: 'AudioVolumeDown' }, false)).toBe(false); // Android volume rocker
+    expect(keyShowsRing({ key: 'MediaPlayPause' }, false)).toBe(false); // headset button
+    expect(keyShowsRing({ key: 'c', metaKey: true }, false)).toBe(false); // Cmd+C
+    expect(keyShowsRing({ key: 'Tab', ctrlKey: true }, false)).toBe(true);
+    expect(keyShowsRing({ key: ' ' }, false)).toBe(true);
+    expect(keyShowsRing({ key: 'ArrowLeft' }, false)).toBe(true);
   });
 
   it('knows which controls take typed text', () => {
@@ -124,7 +131,7 @@ describe('focus rings follow the last input (the ⋯ ring after a menu or sheet 
   it('keeps rings off while typing in the search box after a touch, and turns them on for Tab', () => {
     const searchBox = Object.assign(new EventTarget(), field); // the keydown's target is the field itself
     const { cls, root } = rootStub();
-    trackInputModality(searchBox, root as never, false);
+    trackInputModality(searchBox, root as never, true); // a phone: Enter is the on-screen Search key;
     searchBox.dispatchEvent(new Event('pointerdown'));
     for (const k of ['2', '0', '7', 'Enter']) searchBox.dispatchEvent(key(k));
     expect(cls.has(RING_OFF_CLASS)).toBe(true);

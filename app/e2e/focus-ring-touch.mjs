@@ -66,10 +66,17 @@ try {
   await page.keyboard.press('Enter');
   // No tap since the typing: a focus move the app makes now must still draw no ring.
   assert.equal(await page.evaluate(() => document.documentElement.classList.contains('no-focus-ring')), true, 'typing turned rings on');
-  await page.evaluate(() => document.getElementById('menubtn').focus());
+  // Enter opens a result and the app moves focus on its own, so probe with a control of our own that nothing else refocuses.
+  await page.evaluate(() => {
+    const probe = Object.assign(document.createElement('button'), { id: 'ring-probe', textContent: 'probe' });
+    probe.style.cssText = 'position:fixed;left:0;top:0;z-index:99999';
+    document.body.append(probe);
+    probe.focus();
+  });
   f = await focus();
-  assert.equal(f.id, 'menubtn');
+  assert.equal(f.id, 'ring-probe');
   assert.equal(f.ring, false, 'after typing in search, a focus move drew a ring');
+  await page.evaluate(() => document.getElementById('ring-probe').remove());
 
   // ---- A hardware keyboard: Tab brings rings back.
   await page.keyboard.press('Tab');
