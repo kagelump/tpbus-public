@@ -10,7 +10,6 @@ import { renderRouteDetailHtml } from '../src/ui/route-detail';
 import { renderAboutHtml } from '../src/ui/about';
 import {
   aboutScopeNote,
-  nearbyEmptyScopeNote,
   nearbyResultsScopeNote,
   resultSourceLabel,
   routeSequenceScopeNote,
@@ -131,20 +130,17 @@ describe('source scope in map-first nearby hints and empty states', () => {
     }
   });
 
-  it('does not turn a radius miss or a distant index into a jurisdiction or absence claim', () => {
+  it('keeps a radius miss or a distant index to one short line about the source, with no jurisdiction or absence claim', () => {
     const none = result('none', { nearestIndexedM: 1200 });
     const outside = result('outside', { nearestIndexedM: 9000 });
     for (const lang of langs)
       for (const r of [none, outside]) {
         const h = nearbyHint({ kind: 'results', result: r }, lang);
         expect(h.action?.id).toBe('search');
-        expect(h.text).toContain(nearbyEmptyScopeNote(lang));
-        expect(h.announce).toContain(nearbyEmptyScopeNote(lang));
-        expect(h.text).toContain(lang === 'en' ? 'Taipei City and New Taipei City bus feeds' : '臺北市與新北市公車開放資料');
-        expect(h.text).toContain(lang === 'en' ? 'other cities or counties' : '跨縣市');
+        // One short line about the source (no long caveat paragraph: Ryan asked for the big explanatory box to go).
         expect(h.text).toContain(lang === 'en' ? 'current source' : '目前資料來源');
-        expect(h.text).toContain(lang === 'en' ? 'does not prove' : '不代表');
-        expect(h.text).toContain(lang === 'en' ? 'jurisdiction' : '行政區');
+        expect(h.text.length).toBeLessThan(lang === 'en' ? 140 : 60);
+        expect(h.announce).toBe(h.text);
         expect(h.text).not.toContain('outside Taipei City');
         expect(h.text).not.toContain('不在臺北市');
       }

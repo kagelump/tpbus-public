@@ -63,9 +63,8 @@ async function journey(locale, lang) {
   await page.addInitScript(fakeGeolocation);
   const scope = en ? /current sources?|New Taipei/i : /目前資料來源|新北市/;
   const source = en ? /Source: Taipei City and New Taipei City bus open data/ : /資料來源：臺北市、新北市公車開放資料/;
-  // "not a geographic location or jurisdiction boundary" (About: "geographic clip"); nearby says it cannot place you in a jurisdiction.
+  // "not a geographic location or jurisdiction boundary" (About: "geographic clip").
   const boundary = en ? /not a geographic (?:location|clip) or jurisdiction boundary/ : /不是地理(?:位置|裁切)或行政區界線/;
-  const noJurisdiction = en ? /cannot establish which jurisdiction/ : /不能證明這裡屬於或超出任何行政區/;
   const notProof = en ? /does not prove|not that no service exists/ : /不代表/;
   const text = selector => page.locator(selector).innerText();
 
@@ -157,7 +156,7 @@ async function journey(locale, lang) {
     assert.match(announced, en ? /nearby boarding sides; nearest/ : /附近 \d+ 個站位，最近/);
     assert.doesNotMatch(announced, notProof, 'success carries only the short source label, not the empty-state caveat');
 
-    // A radius miss and a distant index: the toast and announcement explain the source limit, not "nothing nearby".
+    // A radius miss and a distant index: one short announcement about the source, not "nothing nearby", and no toast.
     const probes = [
       {
         at: { latitude: 24.92, longitude: 121.52 },
@@ -177,21 +176,14 @@ async function journey(locale, lang) {
       await page.mouse.up();
       await page.locator('#locate:not(.centered)').waitFor();
       await page.locator('#locate').click();
-      await page.waitForFunction(
-        re => !document.getElementById('toast').hidden && new RegExp(re).test(document.getElementById('toast').textContent),
-        probe.says.source,
-        {
-          timeout: 30000,
-        },
-      );
-      const toast = await text('#toast');
-      assert.match(toast, scope);
-      assert.match(toast, notProof);
-      assert.match(toast, noJurisdiction);
-      // The announcement is this probe's own message, not the previous one's.
-      await page.waitForFunction(re => new RegExp(re).test(document.getElementById('a11ystatus').textContent), probe.says.source);
+      // The announcement is this probe's own message, not the previous one's; no toast or card spells out a long caveat (the sheet says it).
+      await page.waitForFunction(re => new RegExp(re).test(document.getElementById('a11ystatus').textContent), probe.says.source, {
+        timeout: 30000,
+      });
       const announcement = await text('#a11ystatus');
-      assert.match(announcement, notProof);
+      assert.match(announcement, scope);
+      assert.doesNotMatch(announcement, notProof);
+      assert.equal(await page.locator('#toast').isHidden(), true, 'a miss needs no toast');
       assert.equal(await page.locator('#maphint').isHidden(), true);
     }
 

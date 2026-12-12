@@ -35,14 +35,6 @@ export const nearbyResultsScopeNote = (lang: Lang): string =>
     "Results cover only boarding sides included in the current sources, the Taipei City and New Taipei City bus feeds and the timetables of other cities' buses and intercity coaches; some stops in other cities or counties may be missing.",
   );
 
-/** Nearby no-result and distant-index states: these cannot prove absence or jurisdiction. */
-export const nearbyEmptyScopeNote = (lang: Lang): string =>
-  tr(
-    lang,
-    '這只表示指定半徑內沒有目前資料來源（臺北市與新北市公車開放資料、其他縣市公車與公路客運時刻表）收錄的站位；部分跨縣市服務可能未收錄。不代表附近一定沒有站牌，也不能證明這裡屬於或超出任何行政區或服務範圍。',
-    "This only means no boarding side from the current sources (the Taipei City and New Taipei City bus feeds and the timetables of other cities' buses and intercity coaches) is within the radius. Some services in other cities or counties may be missing. It does not prove there are no stops nearby, and it cannot establish which jurisdiction or service area this location is in.",
-  );
-
 /** Route detail: show the source sequence without asserting that it is complete or clipped. */
 export const routeSequenceScopeNote = (lang: Lang): string =>
   tr(

@@ -5,13 +5,17 @@
 const svg = (body: string, label?: string) =>
   `<svg class="icon" viewBox="0 0 24 24" width="1em" height="1em" ${label ? `role="img" aria-label="${label}"` : 'aria-hidden="true"'} focusable="false">${body}</svg>`;
 
+// "Show where I am" in each platform's own shape (ui/platform-look, `data-icons` on <html> picks one; style.css hides the other):
+// Apple Maps' arrow on iOS, Google Maps' crosshair elsewhere. Off you, the arrow is an outline and the crosshair has no centre dot;
+// on you (`#locate.centered`) the arrow fills and the dot shows, as in both platforms' maps.
 const LOCATE =
-  '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/>';
+  '<g class="ic-ios"><path class="loc-arrow" d="M20.2 3.8 4.3 10.5c-.7.3-.6 1.2.1 1.4l7 1.7 1.7 7c.2.7 1.1.8 1.4.1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></g>' +
+  '<g class="ic-md"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle class="loc-dot" cx="12" cy="12" r="3.2" fill="currentColor"/></g>';
 const CLOSE = '<path d="M6 6 18 18M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>';
 
-/** ◎ (show where you are). */
+/** ◎ (show where you are): the arrow on iOS, the crosshair elsewhere. */
 export const ICON_LOCATE = svg(LOCATE);
-/** ◎ struck through: location is off, not allowed or missing. The slash's wide stroke in the button's background cuts the rings so the
+/** ◎ struck through (Apple's location.slash, Google's location_disabled): location is off, not allowed or missing. The slash's wide stroke in the button's background cuts the rings so the
  *  strike reads at 24 px without relying on colour. */
 export const ICON_LOCATE_OFF = svg(
   `${LOCATE}<path d="M4.5 4.5 19.5 19.5" fill="none" stroke="var(--fab-bg, #fff)" stroke-width="5" stroke-linecap="round"/><path d="M4.5 4.5 19.5 19.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,

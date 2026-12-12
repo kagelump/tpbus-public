@@ -6,10 +6,13 @@ import { isNativeApp } from './data/location';
 import { deviceOta } from './ota';
 import { NATIVE_E2E_REPLAY } from './config';
 import { devOta } from './app/dev-ota';
+import { iconStyleFor } from './ui/platform-look';
 
 // The environment choice (refactor step 6.4): which data, which OTA runtime and which scripted build this page runs, from the build's
 // flags and the page's query. Everything else is the root's (src/app/bootstrap.ts).
 
+// The icon and colour language (ui/platform-look): set before anything draws, so the map's you-are-here layers and ◎ start right.
+document.documentElement.dataset.icons = iconStyleFor(Capacitor.getPlatform(), navigator.userAgent);
 if (import.meta.env.DEV) void import('./ui/devlog'); // dev builds forward console output to the vite terminal
 if (import.meta.env.DEV) void import('./ui/dev-reload'); // on a phone, a Refresh button instead of Vite's automatic reloads
 if (import.meta.env.DEV) void import('./ui/dev-lifecycle'); // on a phone, log when this page replaced one that never unloaded

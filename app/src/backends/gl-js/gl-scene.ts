@@ -12,6 +12,7 @@ import type { AppCamera } from '../../presentation/app-camera';
 import type { Place } from '../../core/types';
 import { pointAlong } from '../../core/geo';
 import { tune, onTune, fadeStops } from '../../ui/tune';
+import { iconStyle, YOU_BLUE } from '../../ui/platform-look';
 import {
   palOf,
   metresToPx,
@@ -499,13 +500,14 @@ export class GlScene {
     this.addRideAhead();
     // The "you" view cone is a ground wedge in map space, so the map's own pitch, bearing and perspective foreshorten it. It goes just above the
     // base map's 3D buildings (they would otherwise hide it) and below the base map's symbols, so labels stay legible, and below every TPBUS overlay.
+    const you = YOU_BLUE[iconStyle()]; // the platform's you-are-here blue, as the DOM dot (style.css --you)
     m.addSource('you-cone', { type: 'geojson', data: EMPTY });
     m.addSource('you-acc', { type: 'geojson', data: EMPTY });
     const baseLayers = m.getStyle().layers;
     let lastExtrusion = -1;
     for (let i = 0; i < baseLayers.length; i++) if (baseLayers[i]!.type === 'fill-extrusion') lastExtrusion = i;
     m.addLayer(
-      { id: 'you-cone', type: 'fill', source: 'you-cone', paint: { 'fill-color': '#2a7fff', 'fill-opacity': ['get', 'a'] as any } },
+      { id: 'you-cone', type: 'fill', source: 'you-cone', paint: { 'fill-color': you, 'fill-opacity': ['get', 'a'] as any } },
       baseLayers[lastExtrusion + 1]?.id,
     );
     m.addLayer(
@@ -513,7 +515,7 @@ export class GlScene {
         id: 'you-acc',
         type: 'fill',
         source: 'you-acc',
-        paint: { 'fill-color': '#2a7fff', 'fill-opacity': 0.1, 'fill-outline-color': '#2a7fff55' },
+        paint: { 'fill-color': you, 'fill-opacity': 0.1, 'fill-outline-color': `${you}55` },
       },
       'you-cone',
     );

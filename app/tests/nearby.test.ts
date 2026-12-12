@@ -185,15 +185,15 @@ describe('map hint (no modal, no list)', () => {
       kind: 'results',
       result: { status: 'none', radiusM: 800, limit: 12, items: [], nearestM: null, nearestIndexedM: 900 },
     });
-    expect(none.text).toContain('不代表附近一定沒有站牌');
+    expect(none.text).toContain('800 公尺內沒有目前資料來源收錄的站位');
+    expect(none.text).not.toContain('不代表附近一定沒有站牌'); // the long caveat is gone (short lines only)
     expect(none.action?.id).toBe('search');
-    expect(none.announce).toContain('不能證明這裡屬於或超出任何行政區或服務範圍');
     const far = nearbyHint({
       kind: 'results',
       result: { status: 'outside', radiusM: 800, limit: 12, items: [], nearestM: null, nearestIndexedM: 90000 },
     });
-    expect(far.text).toContain('不能證明這裡屬於或超出任何行政區或服務範圍');
     expect(far.text).toContain('離目前資料來源收錄的站位很遠');
+    expect(far.text).not.toMatch(/行政區|服務範圍/);
   });
   it('denied / retry feedback: native denial offers Settings and says when retry changed nothing; web offers search', () => {
     const first = nearbyHint({ kind: 'error', reason: 'denied', repeat: 0, native: true });
