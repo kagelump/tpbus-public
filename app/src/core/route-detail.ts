@@ -37,6 +37,8 @@ export interface RouteStopVisit {
   repeated: boolean;
   /** Occurrence index of the earlier visit to the same physical location, if any. */
   repeatOf: number | null;
+  /** Riders may only get off here (the visit's `alightOnly`: a coach's set-down stop), so the route view tags it 僅下車. */
+  dropOffOnly: boolean;
 }
 export interface RouteServiceInfo {
   first: string | null;
@@ -193,6 +195,7 @@ function directionDetail(index: StaticIndex, route: Route, direction: Direction,
       visitNumber: (earlier?.count ?? 0) + 1,
       repeated: earlier !== undefined,
       repeatOf: earlier?.occurrence ?? null,
+      dropOffOnly: !!v.alightOnly,
     };
     if (sameSeq) {
       sameSeq.duplicateSequence = true;

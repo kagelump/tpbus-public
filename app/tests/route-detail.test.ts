@@ -75,6 +75,36 @@ describe('route detail model (issue #5)', () => {
     expect(stops[2]!.repeatOf).toBe(0);
   });
 
+  it('tags a run of stops riders may only get off at once, where it starts', () => {
+    const ix = index({
+      sequences: {
+        'tpe:R1:0': [
+          visit(0, 'tpe:L1', '甲'),
+          { ...visit(1, 'tpe:L2', '乙'), alightOnly: true },
+          { ...visit(2, 'tpe:L3', '丙'), alightOnly: true },
+        ],
+      },
+    });
+    const html = renderRouteSheetHtml(buildRouteDetail(ix, 'tpe:R1')!, { direction: 0 });
+    expect(html.match(/rd-tag dropoff-tag/g)).toHaveLength(1);
+    expect(html).toContain('>以下僅下車<');
+    expect(html.match(/僅下車，無法在此上車/g)).toHaveLength(2); // every row still says so to a screen reader
+  });
+
+  it('tags a stop riders may only get off at, in words and the screen reader name', () => {
+    const ix = index({ sequences: { 'tpe:R1:0': [visit(0, 'tpe:L1', '甲'), { ...visit(1, 'tpe:L2', '乙'), alightOnly: true }] } });
+    const d = buildRouteDetail(ix, 'tpe:R1')!;
+    expect(d.directions[0].stops.map(s => s.dropOffOnly)).toEqual([false, true]);
+    const zh = renderRouteSheetHtml(d, { direction: 0 });
+    expect(zh.match(/rd-tag dropoff-tag/g)).toHaveLength(1);
+    expect(zh).toContain('>僅下車<');
+    expect(zh).toContain('僅下車，無法在此上車');
+    expect(zh).toMatch(/class="rd-li[^"]* dropoff[^"]*" data-occurrence="1"/);
+    const en = renderRouteSheetHtml(buildRouteDetail(ix, 'tpe:R1', 'en')!, { direction: 0 }, null, 'en');
+    expect(en).toContain('>Drop-off only<');
+    expect(en).toContain('drop-off only, no boarding here');
+  });
+
   it('marks missing/empty directions unavailable instead of inventing a sequence', () => {
     const d = buildRouteDetail(index({ sequences: { 'tpe:R1:0': [visit(0, 'tpe:L1', '甲')] } }), 'tpe:R1')!;
     expect(d.directions[0].available).toBe(true);
