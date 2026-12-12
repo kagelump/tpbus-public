@@ -57,7 +57,7 @@ const SHEET_HTML = `
     <div id="handle"></div><h2 id="pname"></h2><div id="direction"></div>
     <button id="peek-switch"><span id="peek-switch-label"></span><span id="peek-switch-count"></span></button>
     <button id="stoprefresh"></button><span id="refreshage"></span><div id="refreshstatus"></div><button id="closeplace"></button>
-    <div id="tabs"></div><div id="banner"></div>
+    <div id="tabs"></div><div id="banner"></div><div id="stopalerts" hidden></div>
     <div id="cards"><div id="card-content"></div></div><div id="peek-scroll-hint"></div>
   </div>
   <div id="route-sheet"></div>`;
@@ -117,6 +117,7 @@ function harness(over: Partial<StopScreenDeps> = {}) {
     observeSourceClock: () => {},
     deviceClock: () => null,
     busNearStop: () => false,
+    serviceAlertsAt: () => ({ html: '', visits: new Set() }),
     paintCardRouteLoading: () => {},
     setText: (el, text) => void (el.textContent = text),
     announce: text => void log.push(`announce:${text}`),

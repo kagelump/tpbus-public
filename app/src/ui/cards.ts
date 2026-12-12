@@ -67,32 +67,34 @@ export const timeHtml = (e: EtaLabel, lang: Lang): string => {
   return `${p.prefix ? `<small>${esc(p.prefix)}</small>` : ''}${esc(p.value)}${p.unit ? `<small>${esc(p.unit)}</small>` : ''}${tierMark(e.tier, e.pending)}`;
 };
 
+/** The mark on a card whose route and stop a service alert covers; its words are in the card's name. */
+const ALERT_MARK = '<span class="alert-mark" aria-hidden="true">!</span>';
 /** A card's data attributes and its name, the hidden first child (ui/button-name). */
-const cardParts = (a: Arrival, lang: Lang, timeText: string, visit?: string) => {
+const cardParts = (a: Arrival, lang: Lang, timeText: string, visit?: string, alert = false) => {
   const route = routeNameFor(a, lang),
     destination = short(destinationFor(a, lang));
   // A repeat-visit hint (core/repeat-visits) is part of the name: two visits of one route are otherwise announced alike.
   const direction = [destination && tr(lang, `往 ${destination}`, `to ${destination}`), visit].filter(Boolean).join(' · ');
   const name = tr(
     lang,
-    `開啟 ${route}${direction ? ` ${direction}` : ''} 的路線詳情，${timeText}`,
-    `Open route details for ${route}${direction ? ` ${direction}` : ''}, ${timeText}`,
+    `開啟 ${route}${direction ? ` ${direction}` : ''} 的路線詳情，${timeText}${alert ? '，有公車異動' : ''}`,
+    `Open route details for ${route}${direction ? ` ${direction}` : ''}, ${timeText}${alert ? ', service notice' : ''}`,
   );
   // The source stopId distinguishes repeated visits/opposite sides that share one physical location.
   const focusKey = `card:${a.locationId}:${a.routeId}:${a.direction}:${a.stopId}`;
   return {
-    attrs: ` data-route-id="${esc(a.routeId)}" data-direction="${a.direction}" data-location-id="${esc(a.locationId)}" data-stop-id="${esc(a.stopId)}" data-focus-key="${esc(focusKey)}"`,
-    name: buttonNameHtml(name),
+    attrs: `${alert ? ' data-alert' : ''} data-route-id="${esc(a.routeId)}" data-direction="${a.direction}" data-location-id="${esc(a.locationId)}" data-stop-id="${esc(a.stopId)}" data-focus-key="${esc(focusKey)}"`,
+    name: buttonNameHtml(name) + (alert ? ALERT_MARK : ''),
   };
 };
-const timedCard = ({ arrival: a, label: e, departed, visit }: PresentRow, lang: Lang) => {
+const timedCard = ({ arrival: a, label: e, departed, visit }: PresentRow, lang: Lang, alert = false) => {
   const n = nameHtml(a, lang);
   // The previous bus on this row just left while the next one is imminent: the card stays the live ETA, with a small note.
   const prevNote = departed ? tr(lang, '前一班剛離站', 'Previous bus just left') : '';
   const timeText = departed
     ? `${rowTimeText(e, lang)}${tr(lang, '，', ', ')}${tr(lang, '前一班剛離站', 'previous bus just left')}`
     : rowTimeText(e, lang);
-  const c = cardParts(a, lang, timeText, visit);
+  const c = cardParts(a, lang, timeText, visit, alert);
   return `<button type="button" class="bus ${e.sortKey <= 180 ? 'soon' : ''}" data-bus-arrival${n.threeCol && !visit ? ' data-compact' : ''}${c.attrs}>${c.name}<span class="who" aria-hidden="true">${n.html}${destLine(a, lang, visit)}${departed ? `<span class="prev">${esc(prevNote)}</span>` : ''}</span><span class="time ${e.kind === 'now' ? 'dueNow' : ''}${e.parts && !e.parts.unit ? ' clock' : ''}" aria-hidden="true">${timeHtml(e, lang)}</span></button>`;
 };
 
@@ -109,7 +111,7 @@ function nextLine({ arrival: a, label: e }: PresentRow, lang: Lang): string {
 }
 
 /** Inferred departure: neutral styling, no seconds, no countdown. The accessible name says it is inferred. */
-const departedCard = (row: PresentRow, lang: Lang) => {
+const departedCard = (row: PresentRow, lang: Lang, alert = false) => {
   const a = row.arrival,
     n = nameHtml(a, lang),
     next = nextLine(row, lang),
@@ -119,29 +121,34 @@ const departedCard = (row: PresentRow, lang: Lang) => {
     `剛離站（依到站預估推斷），${next}`,
     `Just left (inferred from arrival estimates), ${next.charAt(0).toLowerCase()}${next.slice(1)}`,
   );
-  const c = cardParts(a, lang, timeText, row.visit);
+  const c = cardParts(a, lang, timeText, row.visit, alert);
   return `<button type="button" class="bus departed" data-departed${c.attrs}>${c.name}<span class="who" aria-hidden="true">${n.html}${destLine(a, lang, row.visit)}</span><span class="time" aria-hidden="true"><b>${esc(left)}</b><span class="next">${esc(next)}</span></span></button>`;
 };
 
 /** A route without a usable ETA, shown with its own source status as the "time". */
-const statusCard = ({ arrival: a, label: e, visit }: PresentRow, lang: Lang) => {
+const statusCard = ({ arrival: a, label: e, visit }: PresentRow, lang: Lang, alert = false) => {
   const n = nameHtml(a, lang); // status text is wide, so status cards never request the three-column grid
-  const c = cardParts(a, lang, e.text, visit);
+  const c = cardParts(a, lang, e.text, visit, alert);
   return `<button type="button" class="bus status"${c.attrs}>${c.name}<span class="who" aria-hidden="true">${n.html}${destLine(a, lang, visit)}</span><span class="time" aria-hidden="true">${esc(e.text)}</span></button>`;
 };
 
 const groupHtml = (g: Presentation['statusGroups'], lang: Lang) =>
   `<div class="group none"><strong>${esc(tr(lang, '無預估', 'No estimate'))}</strong><span>${g.map(({ text, rows }) => `<em>${esc(text)}</em> ${rows.map(x => esc(disp(routeNameFor(x.arrival, lang)))).join(tr(lang, '、', ', '))}`).join(' · ')}</span></div>`;
 
-export function renderCardsHtml(p: Presentation, lang: Lang = DEFAULT_LANG): string {
+/**
+ * `alerted`: the visits an active service alert covers, as `routeId|stopId` (core/service-alerts `LocationAlerts.visits`); their cards
+ * carry a small mark, and their names say so. The notice itself is the stop sheet's strip (ui/service-alerts).
+ */
+export function renderCardsHtml(p: Presentation, lang: Lang = DEFAULT_LANG, alerted?: ReadonlySet<string>): string {
+  const al = (row: PresentRow) => !!alerted?.has(`${row.arrival.routeId}|${row.arrival.stopId}`);
   // Order: due-now cards, then recently departed, then the remaining timed cards; with no timed cards, departed then the status cards.
   const due = p.timed.filter(r => r.label.kind === 'now'),
     later = p.timed.filter(r => r.label.kind !== 'now');
-  const recent = p.recent.map(row => departedCard(row, lang));
+  const recent = p.recent.map(row => departedCard(row, lang, al(row)));
   const strip = p.timed.length
-    ? [...due.map(row => timedCard(row, lang)), ...recent, ...later.map(row => timedCard(row, lang))].join('')
+    ? [...due.map(row => timedCard(row, lang, al(row))), ...recent, ...later.map(row => timedCard(row, lang, al(row)))].join('')
     : recent.length || p.statuses.length
-      ? [...recent, ...p.statuses.map(row => statusCard(row, lang))].join('')
+      ? [...recent, ...p.statuses.map(row => statusCard(row, lang, al(row)))].join('')
       : `<span class="empty">${esc(p.emptyText ?? '')}</span>`;
   // The 無預估 summary only adds information when the strip is showing ETAs; once the statuses are
   // cards themselves it would say the same thing twice.

@@ -9,8 +9,7 @@ import type { FareClass, Payment } from '../core/fares/types';
 import { fareRegistry, type FareRegistry } from '../core/fares/engine';
 import { greaterTaipeiScheme } from '../core/fares/greater-taipei';
 import type { City, Direction, Id, StaticIndex } from '../core/types';
-import { timeoutSignal } from '../platform/timeout-signal';
-import { anySignal, FETCH_TIMEOUT_MS } from './gunzip';
+import { FETCH_TIMEOUT_MS, fetchGzText } from './gunzip';
 
 /** PTX FareClass codes the city feeds use. 9 is not in the PTX code list; the feeds price it like a student card (NT$15 cash, NT$12
  *  card), matching the 學生/軍警 card fare, so it is read as military/police. Unknown codes are skipped. */
@@ -97,21 +96,7 @@ export function parseFareFeed(xml: string, ns: City, url?: string): SectionFareD
 /** Downloads and parses one city's fare feed from its blob container (`FEED_HOSTS[ns]`). */
 export async function fetchFareFeed(host: string, ns: City, signal?: AbortSignal, timeoutMs = FETCH_TIMEOUT_MS): Promise<SectionFareData> {
   const url = `${host}/${FARE_FEED_NAME}`;
-  const timeout = timeoutSignal(timeoutMs),
-    { signal: sig, dispose } = signal ? anySignal([signal, timeout]) : { signal: timeout, dispose: () => {} };
-  let buf: Uint8Array<ArrayBuffer>;
-  try {
-    const res = await fetch(url, { signal: sig, cache: 'no-cache' });
-    if (!res.ok) throw new Error(`HTTP ${res.status} ${url}`);
-    buf = new Uint8Array(await res.arrayBuffer());
-  } finally {
-    dispose();
-  }
-  // Like the other blob files: gzip bytes without Content-Encoding (data/gunzip.ts).
-  const isGz = buf[0] === 0x1f && buf[1] === 0x8b;
-  const xml = isGz
-    ? await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text()
-    : new TextDecoder().decode(buf);
+  const xml = await fetchGzText(url, signal, timeoutMs);
   return parseFareFeed(xml, ns, url);
 }
 

@@ -124,6 +124,7 @@ import { bindEscape, createBackChain, installSystemBack, type SystemBack } from 
 import { installBackHandlers } from '../shell/back-handlers';
 import { buildRouteKeyCatalog, type RouteKeyCatalog } from '../core/route-keys';
 import { buildRouteDetail, type RouteDetail } from '../core/route-detail';
+import type { AlertScreens } from './service-alerts';
 import { haptic } from '../ui/haptics';
 import { timedArrivalEvidence } from '../core/route-arrivals';
 import { formatDestination, renderRouteBackButton, renderRouteSheetHtml } from '../ui/route-detail';
@@ -1738,6 +1739,40 @@ export function bootstrap(env: AppEnv): void {
   addEventListener('resize', layout, true);
   addEventListener('orientationchange', layout, true);
 
+  /**
+   * The cities' service notices (app/service-alerts, its own chunk): loaded with the first stop or route sheet, which then asks for the
+   * feeds; fetched again when 15 minutes old. Off for `?fixture`, `?replay=` and the native regression build, which ask no live host
+   * for them (their recordings have no alert feed).
+   */
+  let alertScreens: AlertScreens | null = null,
+    alertScreensLoading = false;
+  const alertsOn = !(FIXTURE_OFFLINE || devData || NATIVE_E2E);
+  function wantAlerts(): AlertScreens | null {
+    if (alertScreens) alertScreens.want();
+    else if (alertsOn && !alertScreensLoading) {
+      alertScreensLoading = true;
+      import('./service-alerts').then(
+        m => {
+          alertScreens = m.createAlertScreens({
+            onChange: () => {
+              if (router.mounted === 'stop' && stopSession.place) stopView.renderCards();
+              // Through the arrivals' repaint, so it waits for a scroll or drag to end and skips the open-card motion.
+              if (router.mounted === 'route' && route) routeArrivals.repaint();
+            },
+            clock: liveClock,
+            log: { mark: nowMs, line: (label, since, extra) => tlog(label, since, extra) },
+          });
+          alertScreens.want();
+        },
+        (e: unknown) => {
+          alertScreensLoading = false; // a failed chunk load (offline) is asked again by the next sheet
+          tlog('alerts chunk failed', undefined, { error: String(e) });
+        },
+      );
+    }
+    return alertScreens;
+  }
+  const NO_ALERTS = { html: '', visits: new Set<string>(), stops: new Set<string>() };
   // ---- stop view: features/stop (step 6.1). The session is `stopSession`; the sheet's DOM is the view; the destination, opening, side,
   // ↻ and close are the screen. The camera framing, the live buses, the bus hold and navigation stay here and reach them through Deps.
   /** The stop sheet's DOM: tabs, cards, peek hint, the open's slide, and Back's pending focus and scroll (features/stop/view). */
@@ -1751,6 +1786,7 @@ export function bootstrap(env: AppEnv): void {
     observeSourceClock: (sourceUpdatedAt, now) => mapHost.signals?.observeSourceClock(sourceUpdatedAt, now),
     deviceClock: () => deviceClock.estimate(),
     busNearStop: a => fleet.busNearStop(a),
+    serviceAlertsAt: (locationId, now) => wantAlerts()?.atStop(catIndex(), locationId, now, uiLang()) ?? NO_ALERTS,
     paintCardRouteLoading: () => paintCardRouteLoading(),
     setText: (el, text) => setText(el, text),
     announce: text => announce(text),
@@ -3373,6 +3409,15 @@ export function bootstrap(env: AppEnv): void {
     // previous route and offset. Only an in-place rerender of the mounted route may keep the live scroll.
     const liveScroll = preserveLiveScroll && sameRoute ? routeList.liveScroll() : undefined;
     const keepInfoOpen = preserveLiveScroll && sameRoute && scope.querySelector<HTMLDetailsElement>('[data-route-info]')?.open;
+    const keepAlertsOpen = preserveLiveScroll && sameRoute && scope.querySelector<HTMLDetailsElement>('.rd-alerts')?.open;
+    const alerts =
+      wantAlerts()?.onRoute(
+        frame.routeId,
+        frame.direction,
+        (detail.directions[frame.direction]?.stops ?? []).map(s => s.stopId),
+        Date.now(),
+        uiLang(),
+      ) ?? NO_ALERTS;
     const match = routeContextMatch(frame, detail, frame.direction);
     const arrivals = routeArrivals.current(frame);
     scope.innerHTML = renderRouteSheetHtml(
@@ -3389,6 +3434,7 @@ export function bootstrap(env: AppEnv): void {
         arrivalPhase: navigator.onLine ? (arrivals?.phase ?? (routeScreen.cardMotionEpoch !== null ? 'loading' : undefined)) : 'offline',
         retryAt: arrivals?.retryAt,
         deviceClock: deviceClock.estimate(),
+        alerts,
       },
       arrivals?.arrivals ?? null,
       uiLang(),
@@ -3396,6 +3442,8 @@ export function bootstrap(env: AppEnv): void {
     presentRideRoute(frame, detail);
     const info = scope.querySelector<HTMLDetailsElement>('[data-route-info]');
     if (keepInfoOpen && info) info.open = true;
+    const alertsBlock = scope.querySelector<HTMLDetailsElement>('.rd-alerts');
+    if (keepAlertsOpen && alertsBlock) alertsBlock.open = true;
     if (frame === route) updateRouteRecenter();
     updateRouteLabels();
     updateRouteBackLabel();
