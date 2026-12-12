@@ -24,6 +24,8 @@ export interface BusFix {
   azDeg: number | null;
   t: number;
   status: 'normal' | 'event' | 'endingDuty';
+  /** The feed's vehicle kind: true a low-floor bus, false an ordinary one, absent when the feed does not say. Display only: no predictor reads it. */
+  lowFloor?: boolean;
 }
 /** One poll of one source. */
 export interface Batch {

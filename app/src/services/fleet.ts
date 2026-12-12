@@ -117,6 +117,8 @@ export class FleetService {
   private journey: { src: City; periodMs: number; poller: FleetPoller } | null = null;
   private colors: BusColors | null = null;
   private readonly liveries = new Map<string, Livery | null>();
+  /** Each bus's newest reported vehicle kind (`BusFix.lowFloor`), for the next-bus pick's label. A few thousand plates at most. */
+  private readonly lowFloor = new Map<VehicleKey, boolean>();
 
   constructor(private readonly deps: FleetDeps) {
     this.eventFeed = new StopEventFeed(src =>
@@ -170,6 +172,7 @@ export class FleetService {
     const poller = deps.poller(
       signal => feed(deps.index(), signal),
       batch => {
+        this.noteVehicles(batch);
         deps.onBatch(batch);
         this.syncJourney();
       },
@@ -225,11 +228,20 @@ export class FleetService {
   }): NextBusResult | null {
     const pr = this.ready ? this.pr! : null;
     if (!pr) return null;
-    return pr.nextBusToStop(q.pattern, q.occurrence, q.eta, pr.sourceNow() - q.delayMs, {
+    const result = pr.nextBusToStop(q.pattern, q.occurrence, q.eta, pr.sourceNow() - q.delayMs, {
       horizonMs: q.horizonMs,
       drawn: q.drawn,
       reportedPast: this.reportedPastFor(pr, q.pattern, q.occurrence),
     });
+    const lowFloor = result.next ? this.lowFloor.get(result.next.vehicle) : undefined;
+    if (lowFloor === undefined) return result;
+    const next = { ...result.next!, lowFloor };
+    // the candidate that is the pick gets the same copy, so `next` and its entry in `candidates` stay one object
+    return { ...result, next, candidates: result.candidates.map(c => (c === result.next ? next : c)) };
+  }
+  /** What a GPS batch says about each bus itself (its vehicle kind); a report that does not say keeps the last one heard. */
+  private noteVehicles(batch: Batch): void {
+    for (const f of batch.fixes) if (f.lowFloor !== undefined) this.lowFloor.set(f.vehicle, f.lowFloor);
   }
   /**
    * Whether a fresh GPS report of the arrival row's route direction puts a bus just before its stop, right now on the city's source clock
@@ -375,6 +387,7 @@ export class FleetService {
       signal => feed(pr.index, signal),
       batch => {
         pr.ingest(batch);
+        this.noteVehicles(batch);
         this.deps.onBatch(batch);
       },
       { periodMs, onError: e => this.deps.onFeedError(src, e, 'buses'), cadence: new GpsCadence(periodMs) },

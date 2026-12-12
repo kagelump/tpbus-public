@@ -168,7 +168,7 @@ export const FLOWS = [
   {
     name: 'location-denied',
     file: 'location-denied.yaml',
-    covers: 'location permission denied: a drawn map, "Location is off", and the way to turn it on each OS allows',
+    covers: 'location permission denied: a drawn map, no location-off note, ◎ says location is off, and on iOS its tap offers Settings',
     platforms: ['ios', 'android'],
     permissions: { location: 'denied' },
   },
