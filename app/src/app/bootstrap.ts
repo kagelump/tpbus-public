@@ -11,6 +11,9 @@ import { LIVE_POLLER_PORTS, MIN_DELAY_MS, Poller } from '../data/poller';
 import { missingPathSources } from '../core/routepaths';
 import { BusFeedPoller } from '../data/busfeeds/poller';
 import { eventBatch, fetchEventBatch } from '../data/busfeeds/events';
+import { fetchCrowding } from '../data/crowding';
+import { crowdingNeed, crowdingOf, crowdingText } from '../core/crowding';
+import { CrowdingWatch } from '../services/crowding';
 import { asset } from '../data/asset';
 import { tune } from '../ui/tune';
 import { LIVE_VIEW } from '../core/prediction/policy';
@@ -243,6 +246,19 @@ export function bootstrap(env: AppEnv): void {
   /** The geo bundles under public/geo (lanes, road shapes, crossings, platforms, signals): one instance for the page (services/geo-bundles, step 4.1). */
   const geo = new GeoBundles({ fetch: liveGeoFetch, log: liveLog });
   const FIXTURE_FEEDS = { tpe: asset('/fixtures/blobbus'), ntpc: asset('/fixtures/ntpcbus') };
+  /** The route view's reported crowding (services/crowding): live feeds only, never `?fixture`, a replay, the perf fleet or native e2e. */
+  const crowding =
+    FIXTURE_OFFLINE || devData || PERF_SCENARIO || NATIVE_E2E
+      ? null
+      : new CrowdingWatch({
+          index: () => catIndex(), // the callbacks run only once polling starts, after boot
+          fetch: (city, idx, signal) => fetchCrowding(city, idx, signal),
+          poller: (fetch, onBatch, o) => new BusFeedPoller(fetch, onBatch, o),
+          onChange: () => {
+            if (route && routeNextBusText(route) !== shownNextBusText) repaintRouteArrivals();
+          },
+          onError: (city, e) => console.warn(`[tpbus] ${city} crowding feed unavailable:`, String(e)),
+        });
   /** A bundle held back for a reason the person cannot be told is reported (`ota_failed`); `measurement` is read only once the OTA
    *  check runs, after boot starts. */
   const reportOta = (cause: OtaProblem) => measurement.observability.error('ota_failed', cause);
@@ -2685,6 +2701,7 @@ export function bootstrap(env: AppEnv): void {
   /** Remove every route-only map artifact before a direct map/stop/search destination swap. */
   function clearRouteMapChrome() {
     follow.suspend();
+    crowding?.want(null);
     routeScreen.cardMotionEpoch = null;
     routeCamera.forgetFit();
     shownNextBusText = '';
@@ -3042,11 +3059,19 @@ export function bootstrap(env: AppEnv): void {
   }
   function routeNextBusText(frame: RouteFrame) {
     const next = currentNextBus(frame)?.next;
-    return next ? nextBusText(next, uiLang()) : '';
+    if (!next) return '';
+    const crowd = crowdingOf(
+      crowding?.snapshot ?? null,
+      { vehicle: next.vehicle, routeId: frame.routeId, direction: frame.direction },
+      Date.now(),
+    );
+    return [nextBusText(next, uiLang()), crowd && crowdingText(crowd, uiLang())].filter(Boolean).join(' · ');
   }
   /** Highlight the next bus to the selected stop and say how far off it is (features/follow; it also decides a suspended ride's resume). */
   function refreshRouteBusHighlight() {
     follow.highlight();
+    // Reported crowding (Taipei): polled only while the route view is open, at core/crowding's period.
+    crowding?.want(crowdingNeed({ route: router.mounted === 'route' ? route : null, riding: follow.riding, fleetReady: fleet.ready }));
   }
 
   // ---- follow-a-bus view: features/follow (step 2.4b) owns the ride, the follow FAB's bus and a ride suspended by leaving its route. Here:
