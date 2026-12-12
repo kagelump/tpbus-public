@@ -62,6 +62,22 @@ describe('route identity (the feed keys buses by branch id, not route id)', () =
 });
 
 describe('toBatch', () => {
+  it("reads the vehicle kind from CarType's documented codes only (low-floor 1, ordinary 0), else leaves it unknown", () => {
+    const b = toBatch(
+      {
+        BusInfo: [
+          row({ BusID: 'a', CarType: '1' }),
+          row({ BusID: 'b', CarType: '0' }),
+          row({ BusID: 'c', CarType: '6' }),
+          row({ BusID: 'd' }),
+        ],
+      },
+      0,
+      index,
+    );
+    expect(b.fixes.map(f => f.lowFloor)).toEqual([true, false, undefined, undefined]);
+    expect(b.fixes.map(f => 'lowFloor' in f)).toEqual([true, true, false, false]);
+  });
   it('reads a row: Taipei local clock to UTC, km/h to m/s, namespaced ids, and the snapshot time', () => {
     const b = toBatch({ EssentialInfo: { UpdateTime: '2026/11/19 14:42:30' }, BusInfo: [row()] }, 5, index),
       f = b.fixes[0]!;

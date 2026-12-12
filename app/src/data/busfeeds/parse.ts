@@ -19,6 +19,8 @@ export interface RawBus {
   DataTime: string;
   DutyStatus?: string;
   BusStatus?: string;
+  /** Vehicle kind: '0' ordinary, '1' low-floor (the API manual's documented values; other codes are not read). */
+  CarType?: string;
 }
 export interface BusFeed {
   EssentialInfo?: { UpdateTime?: string };
@@ -38,6 +40,12 @@ export function resolveRoute(source: SourceId, index: Pick<StaticIndex, 'routeId
   if (index.routeIdByPath && Object.keys(index.routeIdByPath).some(k => k.startsWith(`${source}:P`))) return null; // this source has a map and the branch is not in it
   const guess = idsFor(source).route(rid);
   return index.routes[guess] ? guess : null; // index predating the map
+}
+
+/** `CarType` as `BusFix.lowFloor`: only the two documented codes say anything; any other code or none leaves it unknown. */
+function lowFloorOf(carType: string | undefined): { lowFloor?: boolean } {
+  const c = String(carType ?? '').trim();
+  return c === '1' ? { lowFloor: true } : c === '0' ? { lowFloor: false } : {};
 }
 
 export function toBatch(source: SourceId, feed: BusFeed, receivedAt: number, index: Pick<StaticIndex, 'routeIdByPath' | 'routes'>): Batch {
@@ -96,6 +104,7 @@ export function toBatch(source: SourceId, feed: BusFeed, receivedAt: number, ind
       azDeg: speedMps === 0 || !Number.isFinite(az) ? null : ((az % 360) + 360) % 360, // a stopped bus's azimuth is meaningless
       t,
       status: duty === 2 ? 'endingDuty' : status >= 1 && status <= 5 ? 'event' : 'normal',
+      ...lowFloorOf(r.CarType),
     });
   }
   const upd = feed.EssentialInfo?.UpdateTime,
