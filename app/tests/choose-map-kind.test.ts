@@ -1,4 +1,4 @@
-// The map backend choice (src/app/platform.ts, step 3.6c): native or gl from `?map=`, the Debug tab's kept choice and VITE_MAP_BACKEND,
+// The map backend choice (src/app/platform.ts, step 3.6c): native or gl from `?map=`, the Developer options page's kept choice and VITE_MAP_BACKEND,
 // in that order; the default is native where installed, else gl (step 3.6d). `gl-legacy` (MapAdapter) is gone since step 3.7: a kept or
 // asked `gl-legacy` names no backend.
 import { describe, expect, it } from 'vitest';
@@ -25,7 +25,7 @@ describe('chooseMapKind', () => {
     expect(choose({ url: 'webgl', stored: '', env: 'gl' })).toEqual({ kind: 'gl', source: 'env' });
     expect(choose({ url: 'native' })).toEqual({ kind: 'gl', source: 'default' });
     expect(choose({ nativeAvailable: true, url: 'native' })).toEqual({ kind: 'native', source: 'url' });
-    // the deleted MapAdapter backend, kept by the Debug tab before step 3.7: the default
+    // the deleted MapAdapter backend, kept by the Developer options page before step 3.7: the default
     expect(choose({ stored: 'gl-legacy' })).toEqual({ kind: 'gl', source: 'default' });
     expect(choose({ nativeAvailable: true, url: 'gl-legacy' })).toEqual({ kind: 'native', source: 'default' });
   });

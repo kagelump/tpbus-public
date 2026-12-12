@@ -84,7 +84,7 @@ export interface RecoveryPolicy {
   fallBack(): boolean;
 }
 
-/** Labels avoid bus paths (renderer contract §7): the Debug tab's experiment, read into the render profile, applied at once on a change. */
+/** Labels avoid bus paths (renderer contract §7): the Developer options page's experiment, read into the render profile, applied at once on a change. */
 export interface LabelsAvoidExperiment {
   mode(): 'off' | 'near' | 'all';
   onChange(fn: () => void): () => void;
@@ -325,7 +325,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
       dev: !!opts.dev,
       detail: () => !!this.presenter?.rendererCapabilities?.vehicleDetail,
     });
-    this.offExperiments = opts.labelsAvoidBusPaths?.onChange(() => this.syncProfile()) ?? (() => {}); // a Debug tab switch applies at once
+    this.offExperiments = opts.labelsAvoidBusPaths?.onChange(() => this.syncProfile()) ?? (() => {}); // a Developer options page switch applies at once
     this.signalFeed = new NativeSignalCoordinator(this, {
       deviceNow,
       detail: () => !!this.presenter?.rendererCapabilities?.signalDetail,

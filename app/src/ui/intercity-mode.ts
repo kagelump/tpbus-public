@@ -1,4 +1,4 @@
-// The Keelung eBus provider switch (the Taipei–Keelung intercity buses), in the Debug tab (⋯ → Experiments, dev and VITE_DEBUG builds only): use both sources
+// The Keelung eBus provider switch (the Taipei–Keelung intercity buses), in the Developer options page (⋯ → Settings, dev and VITE_DEBUG builds only): use both sources
 // (the default), force the live feed, or force the timetable, to see each state on a device. Saved in localStorage; a release build
 // always uses `auto`. Read at each arrivals request (services/intercity.ts), so a change shows at the next refresh.
 import type { IntercityMode } from '../core/intercity-arrivals';

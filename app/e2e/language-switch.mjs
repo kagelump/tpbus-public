@@ -1,6 +1,6 @@
-// Issue #9 language journey, restored: a person whose browser is Traditional Chinese switches to English from
-// the ⋯ menu; the choice shows at once in the chrome, search and the stop and route sheets, is saved and wins over the browser language
-// after a reload, and switches back from About's language button. Bilingual names come from the feeds (Chinese name, English where the
+// Issue #9 language journey, restored: a person whose browser is Traditional Chinese switches to English in
+// ⋯ → Settings; the choice shows at once in the chrome, search and the stop and route sheets, is saved and wins over the browser language
+// after a reload, and switches back the same way. Bilingual names come from the feeds (Chinese name, English where the
 // feed supplies it); nothing is invented.
 //   node e2e/language-switch.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
@@ -74,24 +74,39 @@ try {
   assert.match(await text('#searchstatus'), RESULTS_STATUS.zh);
   await page.keyboard.press('Escape');
 
-  // The menu's language item names the other language; choosing it switches everything at once and is saved.
-  await page.locator('#menubtn').click();
-  assert.equal(await text('#menulang'), 'English');
-  assert.equal(await attr('#menulang', 'aria-label'), 'Switch to English');
-  await page.locator('#menulang').click();
+  // Settings' language choice names each language in itself; choosing English switches everything at once and is saved.
+  const openSettings = async () => {
+    await page.locator('#menubtn').click();
+    await page.locator('#settingsbtn').click();
+    await page.locator('#settings[open]').waitFor();
+  };
+  const closeSettings = async () => {
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.getElementById('settings').open);
+  };
+  await openSettings();
+  assert.equal(await text('#langchoice label[lang="en"]'), 'English');
+  assert.equal(await text('#langchoice label[lang="zh-Hant"]'), '繁體中文');
+  assert.equal(await page.locator('#langchoice input[value="zh-Hant"]').isChecked(), true);
+  await page.locator('#langchoice label[lang="en"]').click();
   await page.waitForFunction(() => window.__tpbus.lang === 'en');
   assert.equal(await stored(), 'en');
-  assert.equal(await page.locator('#menu').isHidden(), true, 'choosing a language closes the menu');
+  assert.equal(await page.evaluate(() => document.getElementById('settings').open), true, 'Settings stays open, re-labelled');
+  assert.equal(await text('#settingstitle'), 'Settings');
   assert.equal(await page.evaluate(() => document.documentElement.lang), 'en');
+  // No Chinese copy left in English Settings: the language choice names Chinese on purpose. The Chinese search's keypad is still
+  // sliding away behind the page (checked below, once it has).
+  assert.deepEqual(await chineseLeft(page, ['#langchoice', '#routekeys', '.maplibregl-map']), [], 'Chinese UI text in English Settings');
+  await closeSettings();
   assert.match(await attr('#q', 'placeholder'), /Search stops or routes/);
   assert.equal((await page.locator('#menubtn .sr-only').textContent())?.trim(), 'Menu');
   await page.waitForFunction(() => document.getElementById('routekeys').hidden); // the Chinese search's keypad has slid away
   await page.locator('#menubtn').click();
-  assert.equal(await text('#menulang'), '繁體中文');
+  assert.equal(await text('#settingsbtn'), 'Settings');
   assert.equal(await text('#aboutbtn'), 'About');
   // No Chinese copy left anywhere in the English app shell, menu open: text, and the names and hints people hear or hover. Feed names
-  // (stops, routes) are source data, but every fixture stop and route has its English name; the language item names Chinese on purpose.
-  assert.deepEqual(await chineseLeft(page, ['#menulang', '.maplibregl-map']), [], 'Chinese UI text in English');
+  // (stops, routes) are source data, but every fixture stop and route has its English name.
+  assert.deepEqual(await chineseLeft(page, ['.maplibregl-map']), [], 'Chinese UI text in English');
   await page.keyboard.press('Escape');
 
   // Search is bilingual: the English name, and still the Chinese one, find the stop; results show the English name.
@@ -156,17 +171,13 @@ try {
   assert.match(await text('#results .search-hit'), /Xinyi & Dunhua/);
   await page.keyboard.press('Escape');
 
-  // About's language button switches back to Chinese, and that is saved too.
-  await page.locator('#menubtn').click();
-  await page.locator('#aboutbtn').click();
-  await page.locator('#about[open]').waitFor();
-  assert.match(await text('#abouttitle'), /About Dabala/);
-  await page.locator('#about .about-lang').click();
+  // Settings switches back to Chinese, and that is saved too.
+  await openSettings();
+  await page.locator('#langchoice label[lang="zh-Hant"]').click();
   await page.waitForFunction(() => window.__tpbus.lang === 'zh-Hant');
   assert.equal(await stored(), 'zh-Hant');
-  assert.match(await text('#abouttitle'), /關於搭巴啦/);
-  await page.keyboard.press('Escape');
-  await page.waitForFunction(() => !document.getElementById('about').open);
+  assert.equal(await text('#settingstitle'), '設定');
+  await closeSettings();
   assert.match(await attr('#q', 'placeholder'), /搜尋站牌或路線/);
   await boot();
   assert.equal(await lang(), 'zh-Hant');
@@ -174,7 +185,7 @@ try {
   assert.match(await text('#results .search-hit'), /信義敦化路口/);
 
   assert.deepEqual(errors, [], 'page errors');
-  console.log('#9 language journey: menu switch, bilingual search and sheets, saved across reload, About button');
+  console.log('#9 language journey: Settings switch, bilingual search and sheets, saved across reload, switched back');
 } finally {
   await browser.close();
 }

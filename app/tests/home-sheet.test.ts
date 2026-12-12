@@ -276,6 +276,35 @@ describe('zero-state sheet markup', () => {
     const html = renderHomeGlance(view({ model: model({ nearbyStatus: 'none', nearestIndexedM: 4000 }) }));
     expect(html).toContain('內沒有目前資料來源收錄的站位');
   });
+
+  it('far from every stop with nothing to show, shows the bus buddy and one short line, no caveat and no button', () => {
+    const outside = model({ nearbyStatus: 'outside', nearestIndexedM: 320_000 });
+    const zh = renderHomeGlance(view({ model: outside }));
+    expect(zh).toContain('mascot-note home-outside');
+    expect(zh).toContain('附近沒有收錄的站牌');
+    expect(zh).not.toContain('data-home-action');
+    expect(zh).not.toContain('不代表附近一定沒有站牌');
+    expect(zh).not.toMatch(/服務範圍|行政區/);
+    expect(renderHomeGlance(view({ model: outside, lang: 'en' }))).toContain('No stops near you in our data');
+    // The 附近 tab says the same, and a map-centre origin speaks of the place, not of you.
+    expect(renderHomePanel(view({ model: outside }))).toContain('附近沒有收錄的站牌');
+    const area = model({
+      nearbyStatus: 'outside',
+      nearestIndexedM: 320_000,
+      origin: { lat: 23, lon: 120.2, accuracyM: null, source: 'area' },
+    });
+    expect(renderHomeGlance(view({ model: area, lang: 'en' }))).toContain('No stops here in our data');
+  });
+
+  it('far from every stop with stars, shows just the starred cards', () => {
+    const star = side({ starred: true, distanceM: 320_000 });
+    const html = renderHomeGlance(
+      view({ model: model({ nearbyStatus: 'outside', nearestIndexedM: 320_000, carousel: [star], starred: [star] }) }),
+    );
+    expect(html).toContain('hc-track');
+    expect(html).not.toContain('home-outside');
+    expect(html).not.toContain('home-note');
+  });
 });
 
 describe('zero-state sheet tabs', () => {

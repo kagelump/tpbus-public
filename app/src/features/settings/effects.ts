@@ -5,7 +5,7 @@
 import type { Settings } from '../../core/settings';
 
 export type SettingEffect =
-  /** The keypad side button's label and the route keypad. */
+  /** The keypad side choice in Settings and the route keypad. */
   | 'keypadSide'
   /** The basemap themes for the map and stop views. */
   | 'themes'

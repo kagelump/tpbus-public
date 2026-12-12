@@ -200,7 +200,7 @@ async function journey(locale, lang) {
     await page.locator('#home-tab-starred').focus();
     await tabWalk('favourites');
 
-    // About: a modal dialog. Focus on its heading; Tab stays inside it; its close button hands focus back to ⋯.
+    // About: a full-screen modal page. Focus on its heading; Tab stays inside it; Back at the top hands focus back to ⋯.
     await page.locator('#menubtn').focus();
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => !document.getElementById('menu').hidden);
@@ -210,12 +210,28 @@ async function journey(locale, lang) {
     await page.waitForFunction(() => document.activeElement?.id === 'abouttitle');
     await scan('About');
     await tabWalk('About', 40, '#about');
-    const close = page.locator('#about [data-close], #about .app-dialog-close, #about button[value="close"]').first();
+    const close = page.locator('#aboutclose').first();
     if (await close.count()) {
       await close.focus();
       await page.keyboard.press('Enter');
     } else await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.getElementById('about').open && document.activeElement?.id === 'menubtn', null, {
+      timeout: 5000,
+    });
+
+    // Settings: a full-screen modal page. Focus on its heading; Tab stays inside it; Back at the top hands focus back to ⋯.
+    await page.locator('#menubtn').focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => !document.getElementById('menu').hidden);
+    await page.locator('#settingsbtn').focus();
+    await page.keyboard.press('Enter');
+    await page.locator('#settings[open]').waitFor();
+    await page.waitForFunction(() => document.activeElement?.id === 'settingstitle');
+    await scan('Settings');
+    await tabWalk('Settings', 40, '#settings');
+    await page.locator('#settingsclose').focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => !document.getElementById('settings').open && document.activeElement?.id === 'menubtn', null, {
       timeout: 5000,
     });
 

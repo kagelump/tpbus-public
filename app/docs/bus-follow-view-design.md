@@ -2,7 +2,7 @@
 
 > **Superseded (2026-11-29):** The 60° 3D chase camera, building occlusion, and standing uncertainty-caption rules in this document are **slated for removal** under [docs/product-north-star.md](../../docs/product-north-star.md) and [renderer-contract.md](renderer-contract.md). Bus following standardizes on [Smart Follow](smart-follow-design.md) as part of the unified `Start` → `Stop` Active Journey CUJ. This doc remains while the legacy chase code is still in `app/src/`.
 
-A variant of route mode in which the camera rides behind one live bus, tilted like a car navigation screen, with the road and stops ahead of it. Status: **draft design, 2026-11-26, revised after review** (see [Review](#review)). **A prototype of slice 1 is on branch `feat/bus-follow-view`** (see [Prototype](#prototype)). It depends on live buses, which are still an experiment (⋯ → Experiments), so the whole view ships behind that switch.
+A variant of route mode in which the camera rides behind one live bus, tilted like a car navigation screen, with the road and stops ahead of it. Status: **draft design, 2026-11-26, revised after review** (see [Review](#review)). **A prototype of slice 1 is on branch `feat/bus-follow-view`** (see [Prototype](#prototype)). It depends on live buses, which are still an experiment (⋯ → Settings), so the whole view ships behind that switch.
 
 ## What it is for
 

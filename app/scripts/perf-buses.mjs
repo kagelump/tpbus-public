@@ -254,9 +254,9 @@ async function open() {
   await page.waitForFunction(() => window.__tpbus?.places?.length && !document.querySelector('#loading'), null, { timeout: 90000 });
   if ((await page.getAttribute('#busesbtn', 'aria-checked')) !== 'true') {
     await page.click('#menubtn');
-    await page.click('#labsbtn'); // the switch lives in the Experiments dialog
+    await page.click('#settingsbtn'); // the switch lives in Settings → Experiments
     await page.click('#busesbtn');
-    await page.click('#labsclose');
+    await page.click('#settingsclose');
   }
   const metrics = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m => [m.name, m.value]));
   return { page, cdp, context, metrics, errors, busFrames };

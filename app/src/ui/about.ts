@@ -1,6 +1,6 @@
 // About page (opened from the ⋯ menu): what the app is, data sources and licences, map/derived-data attribution (ODbL), privacy and support links. Pure enough to unit-test.
 import { esc } from './cards';
-import { type Lang, tr, langButtonText, langButtonAria, DEFAULT_LANG } from '../core/i18n';
+import { type Lang, tr, DEFAULT_LANG } from '../core/i18n';
 import { aboutScopeNote } from '../core/scope';
 import { SITE_ORIGIN } from '../config';
 import { mascotSvg } from './mascot';
@@ -15,7 +15,17 @@ export function renderAboutHtml(
   version?: string,
   channel: 'production' | 'beta' = 'production',
   native?: { platform: 'ios' | 'android'; version: string } | null,
+  /** What the "Share usage and diagnostics" switch (Settings → Privacy) sends in this build; null where it sends neither. */
+  telemetry: { analytics: boolean; diagnostics: boolean } | null = null,
 ): string {
+  const sent =
+    telemetry?.analytics && telemetry.diagnostics
+      ? tr(lang, '使用情況與診斷資料', 'usage and diagnostic data')
+      : telemetry?.analytics
+        ? tr(lang, '使用情況資料', 'usage data')
+        : telemetry?.diagnostics
+          ? tr(lang, '診斷資料', 'diagnostic data')
+          : '';
   const link = (path: string, zh: string, en: string) =>
     `<a href="${SITE_ORIGIN}${path}" target="_blank" rel="noopener">${tr(lang, zh, en)}</a>`;
   const coverage = b
@@ -66,13 +76,20 @@ export function renderAboutHtml(
     '<b>剛離站為推斷</b>：官方資料沒有車輛離站狀態，本應用在某站預估由進站中改為下一班（或未發車／末班已過）時，推斷前一班剛離站，約顯示一分鐘；之後若又出現即將進站的預估即撤回，可能有誤。',
     '<b>"Just left" is inferred</b>: the official data has no departure status, so when a stop\'s estimate rolls over from a due bus to the next one (or to not departed / last bus gone) the app infers the previous bus just left and shows it for about a minute; it is withdrawn if a due estimate reappears, and can be wrong.',
   )}</p>
-  <p>${tr(lang, '衍生資料依 ODbL 提供下載：', 'The derived data is available to download under the ODbL: ')}${link('/data/', '資料與授權頁面', 'data and licences page')}.</p>
+  <p>${tr(lang, '衍生資料依 ODbL 提供下載：', 'The derived data is available to download under the ODbL: ')}${link('/data/', '資料與授權頁面', 'data and licences page')}${tr(lang, '。', '.')}</p>
   <h3>${tr(lang, '隱私與支援', 'Privacy and support')}</h3>
-  <p>${tr(
-    lang,
-    '本應用沒有帳號、分析或廣告。您的 GPS 座標只在裝置上使用，不會傳送；但載入的地圖圖磚會讓地圖服務得知您檢視的大致區域。',
-    'No accounts, analytics or ads. Your GPS coordinates stay on your device and are never transmitted; the map tiles you load do tell the map provider roughly which area you are viewing.',
-  )}</p>
-  <ul class="about-links"><li>${link(lang === 'en' ? '/privacy/' : '/privacy/zh-Hant/', '隱私權政策', 'Privacy policy')}</li><li>${link('/support/', '支援與聯絡', 'Support and contact')}</li></ul>
-  <form method="dialog"><button type="button" class="about-lang app-dialog-button app-dialog-button--quiet" data-about-action="lang" data-focus-key="about:lang" aria-label="${esc(langButtonAria(lang))}">${esc(langButtonText(lang))}</button><button class="app-dialog-button" data-focus-key="about:close">${tr(lang, '關閉', 'Close')}</button></form>`;
+  <p>${
+    sent
+      ? tr(
+          lang,
+          `本應用沒有帳號或廣告。您的 GPS 座標只在裝置上使用，不會傳送；但載入的地圖圖磚會讓地圖服務得知您檢視的大致區域。「設定 → 隱私權」中的「分享使用情況與診斷資料」開啟時，App 會傳送${sent}，不含 GPS 位置或搜尋內容，並附上這支 App 的安裝識別碼；您可以隨時關閉。`,
+          `No accounts or ads. Your GPS coordinates stay on your device and are never transmitted; the map tiles you load tell the map provider roughly which area you are viewing. While “Share usage and diagnostics” (Settings → Privacy) is on, the app sends ${sent}, without your GPS location or search text, together with this app’s installation ID. You can turn it off at any time.`,
+        )
+      : tr(
+          lang,
+          '本應用沒有帳號、分析或廣告。您的 GPS 座標只在裝置上使用，不會傳送；但載入的地圖圖磚會讓地圖服務得知您檢視的大致區域。',
+          'No accounts, analytics or ads. Your GPS coordinates stay on your device and are never transmitted; the map tiles you load do tell the map provider roughly which area you are viewing.',
+        )
+  }</p>
+  <ul class="about-links"><li>${link(lang === 'en' ? '/privacy/' : '/privacy/zh-Hant/', '隱私權政策', 'Privacy policy')}</li><li>${link('/support/', '支援與聯絡', 'Support and contact')}</li></ul>`;
 }
