@@ -64,10 +64,12 @@ try {
   await page.locator('#q').tap();
   await page.keyboard.type('307');
   await page.keyboard.press('Enter');
-  await page.locator('#menubtn').tap(); // open the menu again after typing: still no ring
-  await page.locator('#menu:not([hidden])').waitFor();
+  // No tap since the typing: a focus move the app makes now must still draw no ring.
+  assert.equal(await page.evaluate(() => document.documentElement.classList.contains('no-focus-ring')), true, 'typing turned rings on');
+  await page.evaluate(() => document.getElementById('menubtn').focus());
   f = await focus();
-  assert.equal(f.ring, false, `after typing in search, the menu opened with a ring on ${f.id}`);
+  assert.equal(f.id, 'menubtn');
+  assert.equal(f.ring, false, 'after typing in search, a focus move drew a ring');
 
   // ---- A hardware keyboard: Tab brings rings back.
   await page.keyboard.press('Tab');

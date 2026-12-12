@@ -50,7 +50,8 @@ body {
   outline: none;
 }
 /* After a touch or a click no control shows a focus ring until a key moves focus (ui/focus.ts trackInputModality). */
-:root.no-focus-ring :focus-visible {
+:root.no-focus-ring :focus-visible,
+:root.no-focus-ring #themes .theme-opt:has(input:focus-visible) {
   outline: none !important;
 }
 html.native-map,

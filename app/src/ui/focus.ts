@@ -113,9 +113,6 @@ export function trackInputModality(
   );
 }
 
-/** Whether focus rings are off because the last input was a touch or a click. */
-export const ringsOff = (): boolean => pointerInput;
-
 /**
  * focusControl for a focus move the user did not ask for (the control a closed sheet hands focus to). The page-wide `no-focus-ring`
  * already hides the ring after a touch; `focusVisible: false` tells engines that take it not to draw one either.
