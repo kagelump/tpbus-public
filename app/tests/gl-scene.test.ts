@@ -105,8 +105,8 @@ describe('wire-context: the transit context as GlScene channels', () => {
     const wire = new WireContext();
     const lanes = [lane('lane:a:0')];
     const routes = [line('a')];
-    const a = wire.channels(context({ routes, stops: [routeStop('l1', 0, 1)], highlights: lanes }));
-    const b = wire.channels(context({ routes, stops: [routeStop('l1', 0, 1)], highlights: [...lanes] }));
+    const a = wire.channels(context({ routes, routeStops: [routeStop('l1', 0, 1)], highlights: lanes }));
+    const b = wire.channels(context({ routes, routeStops: [routeStop('l1', 0, 1)], highlights: [...lanes] }));
     expect(b.channels.route).toBe(a.channels.route);
     expect(b.channels.lanes).toBe(a.channels.lanes);
     expect(b.channels.routeStops).toBe(a.channels.routeStops);
@@ -156,7 +156,7 @@ describe('GlSceneFeed: each scene part drawn by GlScene', () => {
 
   it('the route: its lines and its stops’ markers', () => {
     const { feed, data } = setup();
-    feed.drawContext(context({ routes: [line('a')], stops: [routeStop('l1', 0, 1), routeStop('l2', 0, 2)] }));
+    feed.drawContext(context({ routes: [line('a')], routeStops: [routeStop('l1', 0, 1), routeStop('l2', 0, 2)] }));
     expect(data('route').features.length).toBeGreaterThan(0);
     expect(data('route-stops').features.length).toBe(2);
     feed.drawContext(context());

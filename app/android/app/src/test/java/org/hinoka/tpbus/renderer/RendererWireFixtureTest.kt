@@ -62,7 +62,7 @@ class RendererWireFixtureTest {
                     "resume" -> {
                         o.sequence("revision")
                         val snapshot = o.obj("snapshot")
-                        out[name] = Scene.read(snapshot, snapshot.sequence("contextEpoch"), scene)
+                        out[name] = Scene.read(snapshot, snapshot.sequence("contextEpoch"), scene, whole = true)
                         out["$name.fleet"] = FleetDelta.read(snapshot.obj("fleet"))
                     }
                     else -> throw AssertionError("unknown channel $channel")
@@ -125,7 +125,12 @@ class RendererWireFixtureTest {
     }
 
     @Test fun routeContextOccurrences() {
-        val route = (decodeAll("android")["update.context.route"] as Scene)
+        val all = decodeAll("android")
+        val route = (all["update.context.route"] as Scene)
+        // A ride-ahead step carries its highlight alone: the route's stops and pills are the ones held (contract §19 C1).
+        val ahead = all["update.context.rideAhead"] as Scene
+        assertTrue(ahead.transit.routeStops === route.transit.routeStops && ahead.transit.callouts === route.transit.callouts)
+        assertEquals(listOf("approach"), ahead.transit.highlights.map { it.kind })
         assertEquals(3L, route.context)
         assertEquals(listOf(false, true), route.transit.routes.map { it.dashed }) // the approximate branch is dashed
         val occ = route.transit.stops.map { requireNotNull(it.occurrence) }

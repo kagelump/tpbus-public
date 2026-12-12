@@ -12,6 +12,9 @@ final class WireContractTests: XCTestCase {
   /// Keys the iOS renderer receives and deliberately does not decode (path with `[]` for array items).
   private static let ignored: [String: String] = [:]
 
+  /// A renderer that holds no context, to merge a transaction's parts over.
+  private static let empty = WireTransitContext(routes: [], stops: [], highlights: [])
+
   private struct Manifest: Decodable {
     struct Entry: Decodable {
       let file: String
@@ -56,9 +59,10 @@ final class WireContractTests: XCTestCase {
     switch entry {
     case "initialize":
       guard let v = try? decoder.decode(WireInitializeRequest.self, from: data) else { return nil }
+      if let pv = v.protocolVersion, pv != rendererProtocolVersion { return nil }
       return try? encoder.encode(v)
     case "submit":
-      guard let v = try? decoder.decode(WireBridgeMessage.self, from: data) else { return nil }
+      guard let v = try? decoder.decode(WireBridgeMessage.self, from: data), v.protocolVersion == rendererProtocolVersion else { return nil }
       if v.kind == "update" {
         guard let tx = v.transaction, !SceneValidation.invalidParts(tx.replace) else { return nil }
         if let fleet = tx.replace.fleet, !fleetCommits(fleet) { return nil }
@@ -98,7 +102,7 @@ final class WireContractTests: XCTestCase {
 
   func testTheFixturesAreThere() throws {
     let m = try manifest()
-    XCTAssertEqual(m.protocolVersion, 1)
+    XCTAssertEqual(m.protocolVersion, rendererProtocolVersion)
     XCTAssertGreaterThan(m.fixtures.filter { $0.expect == "accept" }.count, 10)
   }
 
@@ -132,7 +136,7 @@ final class WireContractTests: XCTestCase {
   func testDecodedValuesPerChannel() throws {
     let decoder = JSONDecoder()
     let stop = try decoder.decode(WireBridgeMessage.self, from: data("update-context-stop.json"))
-    let context = try XCTUnwrap(stop.transaction?.replace.context)
+    let context = try XCTUnwrap(stop.transaction?.replace.context).merged(over: Self.empty)
     XCTAssertEqual(stop.kind, "update")
     XCTAssertEqual(stop.transaction?.contextEpoch, 5)
     XCTAssertEqual(context.routes[0].points, [])
@@ -146,14 +150,23 @@ final class WireContractTests: XCTestCase {
     XCTAssertEqual(context.callouts?[0].target?.kind, "stop")
 
     let route = try decoder.decode(WireBridgeMessage.self, from: data("update-context-route.json"))
-    let occurrences = try XCTUnwrap(route.transaction?.replace.context?.stops.compactMap(\.routeOccurrence))
+    XCTAssertEqual(route.transaction?.replace.context?.stops, [])
+    let occurrences = try XCTUnwrap(route.transaction?.replace.context?.routeStops?.compactMap(\.routeOccurrence))
     XCTAssertEqual(occurrences.map(\.occurrence), [0, 1, 2])
     XCTAssertEqual(occurrences[1].isLoop, true)
     XCTAssertEqual(occurrences[1].isRideDestination, true)
 
     let close = try decoder.decode(WireBridgeMessage.self, from: data("update-context-close.json"))
-    XCTAssertNil(close.transaction?.replace.context?.callouts)
-    XCTAssertEqual(close.transaction?.replace.context?.stops, [])
+    // Protocol 2 clears a part with an empty list; one left out is unchanged (contract §19 C1).
+    let closed = try XCTUnwrap(close.transaction?.replace.context)
+    XCTAssertEqual([closed.stops, closed.routeStops].map { $0?.count }, [0, 0])
+    XCTAssertEqual(closed.callouts, [])
+    let held = try XCTUnwrap(route.transaction?.replace.context).merged(over: context)
+    let parts = try decoder.decode(WireBridgeMessage.self, from: data("update-context-parts.json"))
+    let after = try XCTUnwrap(parts.transaction?.replace.context).merged(over: held)
+    XCTAssertEqual(after.routeStops, held.routeStops)
+    XCTAssertEqual(after.callouts, held.callouts)
+    XCTAssertNotEqual(after.highlights, held.highlights)
 
     let fleet = try XCTUnwrap(try decoder.decode(WireBridgeMessage.self, from: data("update-fleet.json")).transaction?.replace.fleet)
     XCTAssertEqual(fleet.paths?[1].points, [])
