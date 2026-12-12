@@ -13,6 +13,11 @@ on:
         description: Flows to run, comma-separated (app/native-e2e/flows.mjs names); empty for the default set
         type: string
         default: ''
+      configuration:
+        description: Xcode configuration to build (Debug, or Release for what the store ships)
+        type: choice
+        options: [Debug, Release]
+        default: Debug
 permissions:
   contents: read
 concurrency:
@@ -92,6 +97,7 @@ jobs:
         working-directory: app
         env:
           FLOWS: ${{ inputs.flows || 'launch,stop-journey,map-tap,location-denied,menus,route-camera,route-stop-back' }}
+          TPBUS_E2E_IOS_CONFIG: ${{ inputs.configuration || 'Debug' }}
       - if: always() && steps.spm.outputs.cache-hit != 'true' # a missing folder (the build never got that far) is only a warning
         uses: actions/cache/save@v4
         with:
