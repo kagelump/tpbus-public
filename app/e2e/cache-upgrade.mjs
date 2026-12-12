@@ -157,18 +157,29 @@ const snapshot = () =>
   page.evaluate(() => {
     const t = window.__tpbus,
       idx = t.index;
+    // The city sources the index carries (the cache's, then the refresh's). A build with the scheduled layer (geo/intercity.json.gz,
+    // the Keelung coaches `kl`) lays it over every index the data core posts but never over the one it stores (core/intercity.ts): its
+    // own sources, and its copies of shared kerbs from a city the index lacks (New Taipei, before the refresh), are not the cache's.
+    const cities = (idx.sources ?? ['tpe']).filter(s => s === 'tpe' || s === 'ntpc');
+    /** An id of one of those cities (or with no namespace: an old Taipei-only cache). */
+    const city = id => !id.includes(':') || cities.includes(id.slice(0, id.indexOf(':')));
     const place = q => t.search(q).find(h => h.kind === 'place')?.placeId ?? null;
     const route = q => t.search(q).find(h => h.kind === 'route')?.routeId ?? null;
     return {
       lang: t.lang,
       i18nVersion: idx.i18nVersion,
-      sources: idx.sources ?? ['tpe'],
+      sources: cities,
+      scheduled: {
+        sources: (idx.sources ?? ['tpe']).filter(s => s !== 'tpe' && s !== 'ntpc'),
+        regions: idx.intercity?.regions ?? [],
+      },
+      // English on those cities' records only: the scheduled layer's records carry their own English from its bundle.
       english: {
-        locations: Object.values(idx.locations).filter(l => !!l.nameEn?.trim()).length,
-        routes: Object.values(idx.routes).filter(r => !!r.nameEn?.trim()).length,
+        locations: Object.entries(idx.locations).filter(([id, l]) => city(id) && !!l.nameEn?.trim()).length,
+        routes: Object.entries(idx.routes).filter(([id, r]) => city(id) && !!r.nameEn?.trim()).length,
         visits: Object.values(idx.sequences)
           .flat()
-          .filter(v => !!v.nameEn?.trim()).length,
+          .filter(v => city(v.routeId) && !!v.nameEn?.trim()).length,
       },
       place: { zh: place('信義敦化'), en: place('Xinyi & Dunhua') },
       route: { zh: route('信義幹線'), en: route('Xinyi Metro Bus') },
@@ -213,6 +224,10 @@ try {
   assert.deepEqual(sourcesLogged(from), ['cache-migrated'], 'the old cache is migrated in place');
   assert.ok(blockedStatic >= 3, `expected the upgrade refresh to ask for the static feeds, saw ${blockedStatic}`);
   const before = await snapshot();
+  assert.ok(
+    !before.scheduled.sources.length || before.scheduled.regions.length,
+    `non-city sources without the scheduled layer: ${before.scheduled.sources}`,
+  );
   assert.equal(before.lang, 'en');
   assert.equal(before.i18nVersion, 1);
   assert.deepEqual(before.sources, ['tpe']);
@@ -235,6 +250,10 @@ try {
   assert.equal(sourcesLogged(from)[0], 'cache', 'the persisted (marked) cache is the starting point, not migrated again');
   await page.waitForFunction(() => window.__tpbus.index.locations['tpe:L2286']?.nameEn, null, { timeout: 60000 });
   const after = await snapshot();
+  assert.ok(
+    !after.scheduled.sources.length || after.scheduled.regions.length,
+    `non-city sources without the scheduled layer: ${after.scheduled.sources}`,
+  );
   assert.equal(servedStatic, 5, 'one download of each static feed (3 Taipei, 2 New Taipei)');
   assert.ok(!logged(from, 'refresh-rejected') && !logged(from, 'refresh-failed'), 'the refresh was accepted');
   assert.deepEqual(after.sources, ['tpe', 'ntpc'], 'the refresh added New Taipei');
@@ -264,6 +283,10 @@ try {
   await page.waitForFunction(() => window.__tpbus.index.locations['tpe:L2286']?.nameEn, null, { timeout: 30000 });
   assert.deepEqual(sourcesLogged(from), ['cache'], 'an offline relaunch starts from the cache, unmigrated');
   const offlineAgain = await snapshot();
+  assert.ok(
+    !offlineAgain.scheduled.sources.length || offlineAgain.scheduled.regions.length,
+    `non-city sources without the scheduled layer: ${offlineAgain.scheduled.sources}`,
+  );
   assert.deepEqual(offlineAgain.sources, ['tpe', 'ntpc']);
   assert.equal(offlineAgain.l2286?.nameEn, 'Xinyi & Dunhua Intersection');
   assert.equal(offlineAgain.place.en, before.place.zh);
