@@ -10,7 +10,7 @@ export const norm = (s: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, '')
     .toLowerCase();
 export type SearchHit =
-  | { kind: 'place'; placeId: string; label: string; labelEn: string; sub: string; subEn: string; score: number }
+  | { kind: 'place'; placeId: string; label: string; labelEn: string; sub: string; subEn: string; score: number; dropOffOnly?: true }
   | {
       kind: 'route';
       routeId: string;
@@ -242,8 +242,12 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
     if (!s && q.length >= 2 && e.a.includes(q)) s = 20;
     if (!s) continue;
     const bearings = [...new Set(e.p.locations.map(l => l.bearing).filter(Boolean))].join(' ') || e.p.locations[0]?.address || '';
-    const sub = `${e.p.locations.length} 個站位 · ${bearings}`;
-    const subEn = `${e.p.locations.length} boarding side${e.p.locations.length === 1 ? '' : 's'} · ${bearings}`;
+    // A drop-off-only stop (Place.dropOffOnly) is still found, said so first, and ranked just under a same-named stop you can board at.
+    const dropOff = !!e.p.dropOffOnly;
+    const sub = dropOff ? ['僅下車', bearings].filter(Boolean).join(' · ') : `${e.p.locations.length} 個站位 · ${bearings}`;
+    const subEn = dropOff
+      ? ['Drop-off only', bearings].filter(Boolean).join(' · ')
+      : `${e.p.locations.length} boarding side${e.p.locations.length === 1 ? '' : 's'} · ${bearings}`;
     hits.push({
       kind: 'place',
       placeId: e.p.id,
@@ -251,7 +255,8 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
       labelEn: nameFor('en', e.p.name, e.p.nameEn),
       sub: lang === 'en' ? subEn : sub,
       subEn,
-      score: s + Math.min(4, e.p.locations.length) * 0.1,
+      score: s + Math.min(4, e.p.locations.length) * 0.1 - (dropOff ? 0.5 : 0),
+      ...(dropOff ? { dropOffOnly: true as const } : {}),
     });
   }
   const first = (h: SearchHit) => (opts.routesFirst && h.kind === 'place' ? 1 : 0);

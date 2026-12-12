@@ -337,6 +337,10 @@ body.riding.ride-search #q-back {
   min-width: 0;
   flex: 1;
 }
+/* A drop-off-only stop (nobody boards there) is still found, greyed: its sub line says 僅下車. */
+.search-hit.dropoff .search-hit-text {
+  color: var(--sub);
+}
 /* Walking time on a result: an estimate (core/walk); the list's footer says how it is worked out. */
 .search-walk {
   flex: none;
@@ -1135,6 +1139,45 @@ body.riding.ride-search #q-back {
   font-size: 13px;
   color: #667c6d;
   padding: 10px 2px;
+}
+/* The stop view at a drop-off-only stop (ui/drop-off.ts): why nobody boards here, and the nearest stop to board. */
+.dropoff {
+  padding: 8px 2px 4px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.dropoff p {
+  margin: 0 0 8px;
+}
+.dropoff-tag {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #e4e9e6;
+  color: #3f554b;
+}
+.dropoff-routes {
+  color: var(--sub);
+  font-size: 13px;
+}
+.dropoff-nearest {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  font: inherit;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.dropoff-dist {
+  color: var(--sub);
+  font-size: 13px;
 }
 #tabs {
   touch-action: none;
@@ -2230,6 +2273,18 @@ button.bus.soon:focus-visible {
 .rd-tag.missing {
   background: #efe9e7;
   color: #6b5b54;
+}
+/* A coach's set-down stop (僅下車): its tag, its name in secondary text and a smaller dot, so it never relies on colour alone. */
+.rd-tag.dropoff-tag {
+  background: #e4e9e6;
+  color: #3f554b;
+}
+.rd-li.dropoff .rd-name {
+  color: var(--sub);
+}
+.rd-li.dropoff .rd-rail::before {
+  width: 7px;
+  height: 7px;
 }
 .rd-tag.ctx-tag {
   background: var(--rd-dir-tint, #dcefe5);

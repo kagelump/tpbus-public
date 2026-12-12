@@ -163,6 +163,7 @@ export function withScheduled(index: StaticIndex, bundles: readonly IntercityBun
     live: { ...prev?.live },
     timetable: { ...prev?.timetable },
   };
+  const touched = new Set<Id>(); // locations a fresh pattern stops at
   for (const bundle of fresh) {
     const region = bundleRegion(bundle);
     for (const [id, l] of Object.entries(bundle.locations)) locations[id] ??= l;
@@ -171,6 +172,7 @@ export function withScheduled(index: StaticIndex, bundles: readonly IntercityBun
       if (!routeId || !bundle.routes[routeId] || sequences[key]) continue; // a pattern another bundle already laid
       sequences[key] = seq;
       for (const v of seq) {
+        if (locations[v.locationId]) touched.add(v.locationId);
         if (!locations[v.locationId] || v.alightOnly) continue;
         const at = visitsByLocation[v.locationId];
         visitsByLocation[v.locationId] = at ? [...at, v] : [v];
@@ -187,5 +189,23 @@ export function withScheduled(index: StaticIndex, bundles: readonly IntercityBun
     extras.regions.push(region);
     extras.builds[region] = { builtAt: bundle.builtAt, timetableUpdatedAt: bundle.timetableUpdatedAt };
   }
+  markDropOffOnly(locations, touched, visitsByLocation);
   return { ...index, sources: [...sources], locations, routes, sequences, visitsByLocation, intercity: extras };
+}
+
+/**
+ * Flag (`dropOffOnly`) each of `ids` that buses stop at but nobody can board at (no visit in its list: only set-down visits reached
+ * it), and clear the flag where a later bundle added a boarding visit. A changed location is a copy, so the bundles stay unchanged.
+ */
+function markDropOffOnly(locations: Record<Id, StopLocation>, ids: Iterable<Id>, visitsByLocation: Record<Id, RouteVisit[]>): void {
+  for (const id of ids) {
+    const l = locations[id]!,
+      dropOff = !visitsByLocation[id]?.length;
+    if (dropOff === !!l.dropOffOnly) continue;
+    if (dropOff) locations[id] = { ...l, dropOffOnly: true };
+    else {
+      const { dropOffOnly: _was, ...rest } = l;
+      locations[id] = rest;
+    }
+  }
 }

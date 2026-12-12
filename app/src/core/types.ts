@@ -18,6 +18,11 @@ export interface StopLocation {
   bearing: string;
   /** English name joined from GetStop by the exact stopLocationId (GetStopLocation has none). Optional for old caches. */
   nameEn?: string;
+  /**
+   * Every bus that stops here only lets riders off (a coach's set-down stop): nobody can board here. Set on the laid index by
+   * core/intercity `withScheduled`, never stored. Such a kerb is a place of its own, kept off the map (core/group.ts).
+   */
+  dropOffOnly?: true;
 }
 
 /** Service window published for ONE direction. Absent fields mean the source did not provide them. */
@@ -127,6 +132,8 @@ export interface Place {
   lat: number;
   lon: number;
   locations: StopLocation[];
+  /** Its kerbs are all drop-off only (StopLocation.dropOffOnly): findable in search and route view, not drawn on the map. */
+  dropOffOnly?: true;
 }
 
 export type ArrivalStatus = 'eta' | 'not_departed' | 'skipped' | 'last_bus_gone' | 'not_in_service' | 'no_data' | 'unconfirmed';

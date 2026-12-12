@@ -99,6 +99,36 @@ describe('the intercity bundle', () => {
     expect(idx.visitsByLocation['kl:L2']).toBeUndefined();
     expect(idx.visitsByLocation['tpe:L1']!.map(v => v.routeId)).toEqual(['tpe:R1', 'kl:R1813']);
   });
+
+  it('marks a stop where buses only set riders down as drop-off only, without changing the bundle', () => {
+    const b = bundle();
+    b.sequences['kl:R1813:0']![1] = { ...b.sequences['kl:R1813:0']![1]!, alightOnly: true };
+    const idx = withIntercity(cityIndex(), b);
+    expect(idx.locations['kl:L2']?.dropOffOnly).toBe(true);
+    expect(idx.locations['tpe:L1']?.dropOffOnly).toBeUndefined(); // city buses board there
+    expect(b.locations['kl:L2']?.dropOffOnly).toBeUndefined();
+  });
+
+  it('clears the mark when a later bundle boards riders at that stop', () => {
+    const a = bundle();
+    a.sequences['kl:R1813:0']![1] = { ...a.sequences['kl:R1813:0']![1]!, alightOnly: true };
+    const later: IntercityBundle = {
+      ...bundle(),
+      region: 'kee',
+      routes: { 'kl:R1815': { id: 'kl:R1815', name: '1815', departure: '基隆', destination: '台北', operator: '國光客運' } },
+      sequences: {
+        'kl:R1815:1': [
+          { routeId: 'kl:R1815', stopId: 'kl:S9', direction: 1, seq: 0, locationId: 'kl:L2', name: '基隆' },
+          { routeId: 'kl:R1815', stopId: 'kl:S8', direction: 1, seq: 1, locationId: 'tpe:L1', name: '市府' },
+        ],
+      },
+    };
+    const once = withIntercity(cityIndex(), a);
+    expect(once.locations['kl:L2']?.dropOffOnly).toBe(true);
+    const both = withScheduled(once, [later]);
+    expect(both.locations['kl:L2']?.dropOffOnly).toBeUndefined();
+    expect(both.locations['kl:L2']?.name).toBe('基隆');
+  });
 });
 
 describe('the timetable at a stop', () => {

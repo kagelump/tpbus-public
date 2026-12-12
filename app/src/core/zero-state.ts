@@ -3,7 +3,7 @@
 // held in memory by the caller only; it is never stored or sent.
 import { distM } from './geo';
 import { nextStopLabel, directionPhrase } from './label';
-import { type Lang, nameFor } from './i18n';
+import { type Lang, nameFor, tr } from './i18n';
 import type { Id, Place, StaticIndex } from './types';
 import { findNearby, isValidCoordinate, NEARBY_MAX_RADIUS_M, NEARBY_RADIUS_M, type LatLon, type NearbyStatus } from './nearby';
 
@@ -83,6 +83,8 @@ export interface HomeModel {
 
 /** The sheet's line under a stop name: the boarding direction as the stop view's side buttons word it. */
 export function sideDirection(index: StaticIndex, locationId: Id, lang: Lang): string {
+  // A saved drop-off-only stop (nobody boards there, core/drop-off) says so where a boarding side says where its buses go.
+  if (index.locations[locationId]?.dropOffOnly) return tr(lang, '僅下車', 'Drop-off only');
   const lab = nextStopLabel(index, locationId);
   const short = lang === 'en' ? (lab.shortEn ?? lab.short) : lab.short;
   return directionPhrase(short, lab, lang, index.locations[locationId]?.bearing);

@@ -280,6 +280,7 @@ const stopRow = (
   if (selected) tags.push(`<span class="rd-tag sel-tag">${tr(lang, '已選取', 'Selected')}</span>`);
   if (repeat) tags.push(`<span class="rd-tag repeat-tag">${repeat}</span>`);
   if (s.duplicateSequence) tags.push(`<span class="rd-tag branch-tag">${tr(lang, '分支', 'Branch')}</span>`);
+  if (s.dropOffOnly) tags.push(`<span class="rd-tag dropoff-tag">${tr(lang, '僅下車', 'Drop-off only')}</span>`);
   if (first) tags.push(`<span class="rd-tag terminal-tag">${tr(lang, '首站', 'First stop')}</span>`);
   if (last) tags.push(`<span class="rd-tag terminal-tag">${tr(lang, '末站', 'Last stop')}</span>`);
   if (!hasLocation) tags.push(`<span class="rd-tag missing">${tr(lang, '位置未提供', 'No location')}</span>`);
@@ -296,6 +297,7 @@ const stopRow = (
     before ? tr(lang, '在你的站牌之前', 'before your stop') : null,
     repeat,
     s.duplicateSequence ? tr(lang, '分支站序不確定', 'branch order uncertain') : null,
+    s.dropOffOnly ? tr(lang, '僅下車，無法在此上車', 'drop-off only, no boarding here') : null,
     !hasLocation ? tr(lang, '位置未提供', 'no location') : null,
     alerted ? tr(lang, '有公車異動', 'service notice') : null,
     first ? tr(lang, '首站', 'first stop') : null,
@@ -328,7 +330,7 @@ const stopRow = (
     </div>`
     : '';
 
-  return `<li class="rd-li${context ? ' ctx' : ''}${selected ? ' sel' : ''}${before ? ' before' : ''}${hasLocation ? '' : ' no-location'}${arrival?.kind === 'skipped' ? ' skipped' : ''}" data-occurrence="${s.occurrence}">
+  return `<li class="rd-li${context ? ' ctx' : ''}${selected ? ' sel' : ''}${before ? ' before' : ''}${hasLocation ? '' : ' no-location'}${s.dropOffOnly ? ' dropoff' : ''}${arrival?.kind === 'skipped' ? ' skipped' : ''}" data-occurrence="${s.occurrence}">
     <button type="button" class="rd-stop" data-stop-id="${esc(s.stopId)}" data-occurrence="${s.occurrence}" data-focus-key="rd:stop:${esc(s.stopId)}:${s.occurrence}"${stateAttrs}>${buttonNameHtml(aria)}
       <span class="rd-rail${first || last ? ' terminal' : ''}${hasLocation ? '' : ' missing'}" aria-hidden="true"></span>
       <span class="rd-main" aria-hidden="true"><span class="rd-name">${esc(s.name)}</span>${nextBus ? `<span class="rd-next-bus">${esc(nextBus)}</span>` : ''}${tags.length ? `<span class="rd-tags">${tags.join('')}</span>` : ''}</span>

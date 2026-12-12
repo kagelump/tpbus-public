@@ -1,12 +1,14 @@
 // The stop catalog: the static index and the places grouped from it, as one frozen value (refactor Phase 1 step 1.1,
 // docs/architecture/migration-plan.md). bootstrap.ts holds it in a store whose only writer is setIndex; readers take catalog.get().
-import { groupPlaces } from './group';
+import { groupPlaces, mapPlaces } from './group';
 import { placeVisitWeight } from './stop-catalog';
 import type { Id, Place, StaticIndex } from './types';
 
 export interface CatalogState {
   readonly index: StaticIndex;
   readonly places: readonly Place[];
+  /** The places the map draws and nearby lists offer: `places` without the drop-off-only ones (core/group `mapPlaces`). */
+  readonly mapPlaces: readonly Place[];
   readonly placeById: ReadonlyMap<string, Place>;
   /** Boarding location id -> the place it belongs to. */
   readonly locToPlace: ReadonlyMap<string, Place>;
@@ -36,7 +38,8 @@ export function buildCatalog(
     locToPlace = new Map(places.flatMap(p => p.locations.map(l => [l.id, p] as const)));
   });
   const weightOf = (p: Place) => placeVisitWeight(index, p);
-  return Object.freeze({ index, places: Object.freeze(places), placeById, locToPlace, weightOf });
+  const frozen = Object.freeze(places);
+  return Object.freeze({ index, places: frozen, mapPlaces: Object.freeze(mapPlaces(frozen)), placeById, locToPlace, weightOf });
 }
 
 /**
