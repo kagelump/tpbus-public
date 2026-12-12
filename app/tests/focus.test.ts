@@ -80,6 +80,7 @@ describe('focus rings follow the last input (the ⋯ ring after a menu or sheet 
     const input = new EventTarget();
     const { cls, root } = rootStub();
     trackInputModality(input, root as never, false);
+    input.dispatchEvent(key('Tab'));
     expect(cls.has(RING_OFF_CLASS)).toBe(false);
     input.dispatchEvent(new Event('pointerdown'));
     expect(cls.has(RING_OFF_CLASS)).toBe(true);
@@ -94,10 +95,17 @@ describe('focus rings follow the last input (the ⋯ ring after a menu or sheet 
     expect(b.el.opts).toEqual({ preventScroll: true });
   });
 
-  it('starts with rings off on a touch-only device', () => {
-    const { cls, root } = rootStub();
-    trackInputModality(new EventTarget(), root as never, true);
-    expect(cls.has(RING_OFF_CLASS)).toBe(true);
+  it('starts with rings off on every device, until a key moves focus', () => {
+    for (const touchOnlyDevice of [true, false]) {
+      const input = new EventTarget();
+      const { cls, root } = rootStub();
+      trackInputModality(input, root as never, touchOnlyDevice);
+      expect(cls.has(RING_OFF_CLASS)).toBe(true); // a laptop or an iPad with a trackpad too: no keyboard user yet
+      input.dispatchEvent(key('a'));
+      expect(cls.has(RING_OFF_CLASS)).toBe(true);
+      input.dispatchEvent(key('Tab'));
+      expect(cls.has(RING_OFF_CLASS)).toBe(false);
+    }
   });
 
   it('ignores the on-screen keyboard typing into a field', () => {

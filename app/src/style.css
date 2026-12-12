@@ -41,9 +41,15 @@ body {
   overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
 }
-:where(a, button, input, summary, [tabindex]):focus-visible {
+/* Rings are for controls a key can reach. A `tabindex="-1"` element that is not a control (a sheet or page title, a dialog, a tab panel)
+   takes focus only from the app, so a screen reader starts reading there; a ring on it is a box around a heading that nothing can act on
+   (the route title, owner 2026-12-12). Browsers draw their own ring there too, so it is turned off, not just left out. */
+:where(a, button, input, summary, [tabindex]:not([tabindex='-1'])):focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
+}
+:where([tabindex='-1']:not(a, button, input, select, textarea, summary)):focus {
+  outline: none;
 }
 /* The search box shows focus with its caret, not a ring: a thick drawn one in keypad mode (#q-caret), the system one tinted otherwise. */
 #q:focus-visible {

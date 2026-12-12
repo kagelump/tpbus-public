@@ -89,8 +89,40 @@ try {
   assert.ok(f.visible, `Tab focus ${f.id} is not :focus-visible`);
   assert.equal(f.ring, true, `after Tab, ${f.id} shows no ring`);
 
+  // ---- A laptop or an iPad with a trackpad (not touch-only), before any input: a route the app opens on its own (a link, a restored
+  // state) focuses its title, and no ring may show there, or on a control the app focuses (owner 2026-12-12, the route title ring).
+  const desk = await browser.newContext({ viewport: { width: 390, height: 780 }, locale: 'zh-TW' });
+  const dp = await desk.newPage();
+  dp.on('pageerror', e => errors.push(String(e)));
+  await dp.goto(url.href);
+  await dp.waitForFunction(() => window.__tpbus && !document.getElementById('loading'), null, { timeout: 90000 });
+  const deskFocus = () =>
+    dp.evaluate(() => {
+      const el = document.activeElement;
+      const cs = el ? getComputedStyle(el) : null;
+      return { id: el?.id || el?.tagName || '', ring: !!cs && cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) >= 2 };
+    });
+  const routeId = await dp.evaluate(() => Object.keys(window.__tpbus.index.routes)[0]);
+  await dp.evaluate(id => window.__tpbus.diagnostics.actions.openRoute(id), routeId);
+  await dp.locator('#route-sheet .rd-panel').waitFor();
+  await dp.waitForFunction(() => document.activeElement?.id === 'rd-title');
+  f = await deskFocus();
+  assert.equal(f.ring, false, 'opening a route with no input drew a ring on its title');
+  await dp.evaluate(() => document.getElementById('menubtn').focus());
+  f = await deskFocus();
+  assert.equal(f.ring, false, 'before any key, a control the app focused drew a ring');
+  // A keyboard user: Tab turns rings on for controls, but a title the app focuses (tabindex -1, nothing to act on) still gets none.
+  await dp.keyboard.press('Tab');
+  f = await deskFocus();
+  assert.equal(f.ring, true, `after Tab, ${f.id} shows no ring`);
+  await dp.evaluate(() => document.getElementById('rd-title').focus());
+  f = await deskFocus();
+  assert.equal(f.id, 'rd-title');
+  assert.equal(f.ring, false, 'the route title drew a ring for a keyboard user');
+  await desk.close();
+
   assert.deepEqual(errors, [], 'page errors');
-  console.log('ok: no focus ring after taps, menu close, refocus or typing; Tab brings rings back');
+  console.log('ok: no focus ring after taps, menu close, refocus or typing, or before any input; Tab brings rings back to controls only');
 } finally {
   await browser.close();
 }
