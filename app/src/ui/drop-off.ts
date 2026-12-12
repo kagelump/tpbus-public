@@ -11,7 +11,7 @@ export interface DropOffNotice {
   lang: Lang;
 }
 
-export function dropOffNoticeHtml({ routes, nearest, lang }: DropOffNotice): string {
+export function dropOffNoticeHtml({ routes, nearest, lang }: DropOffNotice, key = ''): string {
   // The tag is the visible cue; the sentence says the same to a screen reader, once.
   const head = `<p class="dropoff-head"><span class="dropoff-tag" aria-hidden="true">${esc(dropOffTag(lang))}</span> ${esc(
     tr(lang, '此站只能下車，不能上車。', 'Buses stop here only to let riders off.'),
@@ -30,11 +30,14 @@ export function dropOffNoticeHtml({ routes, nearest, lang }: DropOffNotice): str
         [via && tr(lang, `${via} 在此上車`, `${via} boards here`), distanceText(nearest.distM, lang)].filter(Boolean).join(' · '),
       )}</span><span class="dropoff-chevron" aria-hidden="true">›</span></button>`
     : '';
-  return `<div class="dropoff">${head}${list}${go}</div>`;
+  return `<div class="dropoff-notice" data-for="${esc(key)}">${head}${list}${go}</div>`;
 }
 
 /** The notice for side `locationId` of the drop-off-only `place`: its routes from `index`, the nearest of `mapPlaces` to board at. */
 export function dropOffNotice(index: StaticIndex, mapPlaces: readonly Place[], place: Place, locationId: Id, lang: Lang): string {
   const routes = dropOffRoutes(index, [locationId], lang);
-  return dropOffNoticeHtml({ routes, nearest: nearestBoardingPlace(mapPlaces, place, index.visitsByLocation, routes), lang });
+  return dropOffNoticeHtml(
+    { routes, nearest: nearestBoardingPlace(mapPlaces, place, index.visitsByLocation, routes), lang },
+    `${locationId}|${lang}`, // the stop view leaves a notice painted for the same side and language
+  );
 }

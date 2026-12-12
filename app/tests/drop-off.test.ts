@@ -52,9 +52,10 @@ describe('grouping drop-off-only stops', () => {
 describe('the nearest stop to board', () => {
   const places = groupPlaces([board, across, lone, near]);
   const terminal = places.find(p => p.name === '臺北轉運站')!;
+  const served = { 'tpe:L1': [visit('tpe:R1', 'tpe:L1', '公館', 0)], 'tpe:L2': [visit('tpe:R2', 'tpe:L2', '臺北車站(承德)', 0)] };
 
   it('is the closest place that is not drop-off only, within a kilometre', () => {
-    const got = nearestBoardingPlace(places, terminal)!;
+    const got = nearestBoardingPlace(places, terminal, served)!;
     expect(got.place.name).toBe('臺北車站(承德)');
     expect(got.distM).toBeGreaterThan(20);
     expect(got.distM).toBeLessThan(50);
@@ -63,7 +64,7 @@ describe('the nearest stop to board', () => {
   it('prefers the nearest place where a route that set riders down boards, and names it', () => {
     const far = loc('tpe:L3', '北門', 25.0493 + 0.004, 121.5173); // ~450 m north, where 2011 boards
     const ps = groupPlaces([lone, near, far]);
-    const visits = { 'tpe:L3': [{ ...visit('kl:R2011', 'tpe:L3', '北門', 0), direction: 1 as const }] };
+    const visits = { ...served, 'tpe:L3': [{ ...visit('kl:R2011', 'tpe:L3', '北門', 0), direction: 1 as const }] };
     const got = nearestBoardingPlace(
       ps,
       ps.find(p => p.dropOffOnly)!,
@@ -81,6 +82,11 @@ describe('the nearest stop to board', () => {
       )!.place.name,
     ).toBe('臺北車站(承德)');
     expect(dropOffNoticeHtml({ routes: [], nearest: { ...got, distM: 450 }, lang: 'en' })).toContain('2011 boards here · 450 m');
+  });
+
+  it('is never a stop no bus serves', () => {
+    expect(nearestBoardingPlace(places, terminal, { 'tpe:L1': served['tpe:L1'] })).toBeNull(); // 公館 is served, but 4 km off
+    expect(nearestBoardingPlace(places, terminal)).toBeNull(); // 臺北車站(承德) is 30 m off, but no bus serves it
   });
 
   it('is none when nothing to board is near', () => {

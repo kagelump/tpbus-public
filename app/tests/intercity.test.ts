@@ -109,6 +109,14 @@ describe('the intercity bundle', () => {
     expect(b.locations['kl:L2']?.dropOffOnly).toBeUndefined();
   });
 
+  it('leaves a city stop unmarked even when only set-down visits reach it here', () => {
+    const b = bundle();
+    b.sequences['kl:R1813:0']![0] = { ...b.sequences['kl:R1813:0']![0]!, alightOnly: true };
+    const city = cityIndex();
+    city.visitsByLocation = {}; // its city visits not in this index
+    expect(withIntercity(city, b).locations['tpe:L1']?.dropOffOnly).toBeUndefined();
+  });
+
   it('clears the mark when a later bundle boards riders at that stop', () => {
     const a = bundle();
     a.sequences['kl:R1813:0']![1] = { ...a.sequences['kl:R1813:0']![1]!, alightOnly: true };

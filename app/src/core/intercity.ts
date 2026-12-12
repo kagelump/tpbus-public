@@ -189,18 +189,26 @@ export function withScheduled(index: StaticIndex, bundles: readonly IntercityBun
     extras.regions.push(region);
     extras.builds[region] = { builtAt: bundle.builtAt, timetableUpdatedAt: bundle.timetableUpdatedAt };
   }
-  markDropOffOnly(locations, touched, visitsByLocation);
+  markDropOffOnly(locations, touched, visitsByLocation, index.locations);
   return { ...index, sources: [...sources], locations, routes, sequences, visitsByLocation, intercity: extras };
 }
 
 /**
  * Flag (`dropOffOnly`) each of `ids` that buses stop at but nobody can board at (no visit in its list: only set-down visits reached
- * it), and clear the flag where a later bundle added a boarding visit. A changed location is a copy, so the bundles stay unchanged.
+ * it), and clear the flag where a later bundle added a boarding visit. Only the bundles' own kerbs are flagged: a city stop that
+ * `before` (the index laid over) already had is left as it is, its city visits being the city feed's to give. A changed location is
+ * a copy, so the bundles stay unchanged.
  */
-function markDropOffOnly(locations: Record<Id, StopLocation>, ids: Iterable<Id>, visitsByLocation: Record<Id, RouteVisit[]>): void {
+function markDropOffOnly(
+  locations: Record<Id, StopLocation>,
+  ids: Iterable<Id>,
+  visitsByLocation: Record<Id, RouteVisit[]>,
+  before: Record<Id, StopLocation>,
+): void {
   for (const id of ids) {
     const l = locations[id]!,
-      dropOff = !visitsByLocation[id]?.length;
+      had = before[id],
+      dropOff = !visitsByLocation[id]?.length && (!had || !!had.dropOffOnly);
     if (dropOff === !!l.dropOffOnly) continue;
     if (dropOff) locations[id] = { ...l, dropOffOnly: true };
     else {

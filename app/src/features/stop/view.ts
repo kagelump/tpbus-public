@@ -325,13 +325,22 @@ export class StopSheetView {
       banner.hidden = true;
       $('refreshstatus').hidden = true;
       this.renderAlerts('', selLoc);
-      // Loaded on first use (a chunk of its own), so a rare stop costs the launch bundle nothing.
-      content.innerHTML = '';
       this.renderTabs();
-      void import('../../ui/drop-off').then(m => {
-        if (d.stopSession.place !== place || d.stopSession.selLoc !== selLoc) return; // another stop or side by now
-        content.innerHTML = m.dropOffNotice(d.catIndex(), d.mapPlaces(), place, selLoc, d.uiLang());
-      });
+      // Static, so painted once per side and language: a repaint (the display refresh) leaves it and its button's focus alone.
+      const key = `${selLoc}|${d.uiLang()}`;
+      if (content.querySelector<HTMLElement>('.dropoff-notice')?.dataset.for === key) return;
+      content.innerHTML = '';
+      const same = () => d.stopSession.place === place && d.stopSession.selLoc === selLoc; // not another stop or side by now
+      // Loaded on first use (a chunk of its own), so a rare stop costs the launch bundle nothing; offline without it, the tag alone.
+      void import('../../ui/drop-off').then(
+        m => {
+          if (same()) content.innerHTML = m.dropOffNotice(d.catIndex(), d.mapPlaces(), place, selLoc, d.uiLang());
+        },
+        () => {
+          if (same())
+            content.innerHTML = `<div class="dropoff-notice"><p>${esc(tr(d.uiLang(), '此站只能下車，不能上車。', 'Buses stop here only to let riders off.'))}</p></div>`;
+        },
+      );
       return;
     }
     const view = presentLocation({

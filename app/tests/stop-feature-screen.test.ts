@@ -263,6 +263,10 @@ describe('StopScreenController', () => {
     const go = $('card-content').querySelector<HTMLButtonElement>('[data-board-place]')!;
     expect(go.dataset.boardPlace).toBe('A');
     expect(go.textContent).toContain('甲站');
+    expect(h.watches).toHaveLength(0); // nothing to poll where nobody boards
+    const painted = $('card-content').firstElementChild;
+    h.view.renderCards(); // a repaint (the display refresh) keeps the notice, and its button's focus
+    expect($('card-content').firstElementChild).toBe(painted);
     go.click();
     expect(h.stopSession.place?.id).toBe('A');
     expect($('stoprefresh').hidden).toBe(false);

@@ -1141,12 +1141,12 @@ body.riding.ride-search #q-back {
   padding: 10px 2px;
 }
 /* The stop view at a drop-off-only stop (ui/drop-off.ts): why nobody boards here, and the nearest stop to board. */
-.dropoff {
+.dropoff-notice {
   padding: 8px 2px 4px;
   font-size: 14px;
   line-height: 1.45;
 }
-.dropoff p {
+.dropoff-notice p {
   margin: 0 0 8px;
 }
 .dropoff-tag {

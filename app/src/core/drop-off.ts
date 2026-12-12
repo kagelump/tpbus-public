@@ -33,6 +33,7 @@ export function nearestBoardingPlace(
     if (p.dropOffOnly || p.id === from.id) continue;
     const d = distM(from.lat, from.lon, p.lat, p.lon);
     if (d > maxM) continue;
+    if (!p.locations.some(l => visitsByLocation[l.id]?.length)) continue; // a stop no bus serves now is no place to board
     if (!any || d < any.distM) any = { place: p, distM: d, routes: [] };
     if (nameOf.size && (!serving || d < serving.distM)) {
       const here = new Set<string>();
