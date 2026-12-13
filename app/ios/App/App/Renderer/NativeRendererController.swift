@@ -1985,8 +1985,9 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       DispatchQueue.main.async {
         guard let self else { return }
         self.shapeSourcesLoading.subtract(new)
-        // A read that found nothing (an I/O error, memory pressure) is not remembered, so the next reference or settle tries again.
-        if batch.count == 0 || data.contains(where: { $0 == nil }) { self.shapeSourcesRequested.subtract(new) }
+        // A read that found nothing stays requested and is not tried again this session: retrying here would loop (the commit below
+        // asks for it again). Its lines and bus paths go back to the page and come with their points, as before this source was read.
+        if batch.count == 0 || data.contains(where: { $0 == nil }) { NSLog("[tpbus] route shapes: %@ read found nothing usable", new.joined(separator: ",")) }
         guard let store = self.routeShapes else { return } // the launch read landed first (serial queue); nil only if it found nothing
         store.add(batch)
         NSLog("[tpbus] route shapes: %@ added, %d patterns, off main in %d ms", new.joined(separator: ","), batch.count, ms)

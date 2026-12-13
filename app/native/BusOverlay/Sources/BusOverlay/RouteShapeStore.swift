@@ -71,7 +71,7 @@ public final class RouteShapeStore {
     }
     guard name.hasPrefix(prefix) else { return nil }
     let s = String(name.dropFirst(prefix.count))
-    return s.isEmpty || s.contains("-") ? nil : (s, false)
+    return s.isEmpty || s.contains("-") || s == "report" ? nil : (s, false)
   }
 
   /** The source of a pattern key (`txg:R100:0` → `txg`): every key starts with its source, which names its file. */

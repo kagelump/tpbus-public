@@ -78,6 +78,7 @@ final class RouteShapeStoreTests: XCTestCase {
     XCTAssertEqual(RouteShapeStore.source(ofFile: "route-shapes-txg")?.source, "txg")
     XCTAssertEqual(RouteShapeStore.source(ofFile: "route-shapes-thb")?.learned, false)
     XCTAssertNil(RouteShapeStore.source(ofFile: "route-shapes-report-txg"))
+    XCTAssertNil(RouteShapeStore.source(ofFile: "route-shapes-report"))
     XCTAssertNil(RouteShapeStore.source(ofFile: "route-shapes-"))
     XCTAssertNil(RouteShapeStore.source(ofFile: "crossings"))
     XCTAssertEqual(RouteShapeStore.source(ofKey: "txg:R100:0"), "txg")
