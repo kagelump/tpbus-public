@@ -1,12 +1,15 @@
 // Replays the journey planner against a day of observed buses (scripts/planner-replay.ts says what is measured and how). Plans every
 // pair of tests/fixtures/planner-od/replay-od.json at each of its clock times on the passes' day, with the phone's default headway waits
-// and, for comparison, with waits a perfect live board would give (the next observed bus), and prints the summary and the worst cases.
+// and, for comparison, with two tuned variants (see modes) and with waits a perfect live board would give (the next observed bus), and
+// prints the summary and the worst cases.
 // Read-only; never commit its output. The passes file comes from the observatory's GPS archive (observatory: obs/planner_passes.py in
 // the private repo); its static feeds should be from the same week (--dir, or the live feeds).
 //   npx vite-node scripts/score-planner-replay.ts -- --passes passes-2026-12-10.csv.gz [--dir /tmp/feeds] [--json out.json] [--times 07:45,17:45]
 import { readFileSync, writeFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
+import type { TransitNetwork } from '../src/core/planner/network';
 import { plan } from '../src/core/planner/router';
+import { headwayWait, type WaitProvider } from '../src/core/planner/timing';
 import { loadPlannerFeeds } from './planner-feeds';
 import {
   buildTrips,
@@ -66,14 +69,28 @@ const hops = hopStats(net, trips);
 console.log('\nRide times, observed ÷ planner estimate (rides of 2+ estimated minutes):', hops.all);
 for (const h of hops.byHour) console.log(`  ${String(h.hour).padStart(2, '0')}h  n=${h.n}  p10 ${h.p10}  p50 ${h.p50}  p90 ${h.p90}`);
 
-const modes = { headway: undefined, observed: observedWait(net, tripIndex) } as const;
+// Experiments, planned on the same network (only the planner's numbers change; the replay is the same):
+// - unknown60: routes that publish no headway are assumed to run hourly (the default assumes every UNKNOWN_HEADWAY_MIN minutes).
+// - tuned: unknown60, and ride times scaled by RIDE_SCALE (observed rides take about 0.8 of the planner's estimate).
+const RIDE_SCALE = Number(arg('--ride-scale') ?? 0.8);
+const unknown60: WaitProvider = (pattern, pos, readyAt) => {
+  const w = headwayWait(pattern, pos, readyAt);
+  return w && w.source === 'unknown' ? { ...w, waitS: 30 * 60, maxS: 60 * 60 } : w;
+};
+const tunedNet: TransitNetwork = { ...net, patterns: net.patterns.map(p => ({ ...p, at: p.at.map(x => x * RIDE_SCALE) })) };
+const modes: Record<string, { wait?: WaitProvider; net: TransitNetwork }> = {
+  headway: { net },
+  unknown60: { wait: unknown60, net },
+  tuned: { wait: unknown60, net: tunedNet },
+  observed: { wait: observedWait(net, tripIndex), net },
+};
 const report: Record<string, unknown> = { day, passes: passes.length, trips: trips.length, patternsObserved, hops };
-for (const [mode, wait] of Object.entries(modes)) {
+for (const [mode, { wait, net: planNet }] of Object.entries(modes)) {
   const results: (ReplayResult & { time: string; band: string })[] = [];
   for (const time of od.times)
     for (const c of od.cases) {
       const departAt = Date.parse(`${day}T${time}:00+08:00`);
-      const p = plan(net, { from: c.from, to: c.to, departAt }, { wait });
+      const p = plan(planNet, { from: c.from, to: c.to, departAt }, { wait });
       results.push({ ...replayCase(net, tripIndex, oracle, { id: c.id, departAt, plan: p }, c), time, band: c.band });
     }
   const all = summarize(results);

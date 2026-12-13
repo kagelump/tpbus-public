@@ -46,6 +46,16 @@ const TRIP_GAP_S = 20 * 60;
  * made a "trip" that covered a dozen stops in seconds, and every stop between was filled in.
  */
 export const MAX_PLAUSIBLE_M_PER_S = 25;
+/** Nor faster than this share of the planner's estimate over two or more stops (observed rides run about 0.8 of it, p10 about 0.4). */
+export const MIN_PLAUSIBLE_RATIO = 0.3;
+/** Only where stops average under this spacing: a freeway stretch with stops kilometres apart really runs at a fraction of the
+ *  planner's 20 km/h estimate. */
+const URBAN_SPACING_M = 1000;
+/**
+ * Buses waiting at a terminal often leave no closest-approach pass there. A trip first seen this many positions in is extended back to
+ * the first stop by the planner's estimated ride times, so a rider boarding at the first stop can be matched.
+ */
+const BACKFILL_POSITIONS = 2;
 /** A trip needs at least this many observed positions to count. */
 const MIN_OBSERVED = 3;
 /** The rider waits at most this long for a bus before the replay gives up on the option. */
@@ -80,6 +90,15 @@ export function buildTrips(net: TransitNetwork, passes: Pass[]): { trips: Trip[]
       along[i] = along[i - 1]! + (prev >= 0 && s >= 0 ? distM(net.lat[prev]!, net.lon[prev]!, net.lat[s]!, net.lon[s]!) : 0);
       if (s >= 0) prev = s;
     }
+    // Too fast: over MAX_PLAUSIBLE_M_PER_S, or (between closely spaced stops) skipping a stop or more in under MIN_PLAUSIBLE_RATIO of
+    // the planner's own estimate.
+    const tooFast = (a: number, ta: number, b: number, tb: number) => {
+      const dt = Math.max(1, tb - ta);
+      return (
+        along[b]! - along[a]! > MAX_PLAUSIBLE_M_PER_S * dt ||
+        (b - a >= 2 && along[b]! - along[a]! < URBAN_SPACING_M * (b - a) && dt < MIN_PLAUSIBLE_RATIO * (pat.at[b]! - pat.at[a]!))
+      );
+    };
     const positions = new Map<Id, number[]>();
     pat.stopIds.forEach((id, i) => {
       let l = positions.get(id);
@@ -101,12 +120,7 @@ export function buildTrips(net: TransitNetwork, passes: Pass[]): { trips: Trip[]
       const last = cur[cur.length - 1];
       // A stop a pattern visits twice (a loop): take the first occurrence after the trip's last position.
       const pos = last ? (cands.find(c => c > last.pos) ?? cands[0]!) : cands[0]!;
-      if (
-        last &&
-        pos > last.pos &&
-        p.t - last.t <= TRIP_GAP_S &&
-        along[pos]! - along[last.pos]! > MAX_PLAUSIBLE_M_PER_S * Math.max(1, p.t - last.t)
-      ) {
+      if (last && pos > last.pos && p.t - last.t <= TRIP_GAP_S && tooFast(last.pos, last.t, pos, p.t)) {
         implausible++;
         continue;
       }
@@ -132,7 +146,12 @@ function fillTrip(net: TransitNetwork, pi: number, busId: string, obs: { pos: nu
     for (let i = a.pos + 1; i < b.pos; i++)
       at[i] = a.t + (span > 0 ? ((pat.at[i]! - pat.at[a.pos]!) / span) * (b.t - a.t) : ((i - a.pos) / (b.pos - a.pos)) * (b.t - a.t));
   }
-  return { pattern: pi, busId, first: obs[0]!.pos, last: obs[obs.length - 1]!.pos, at, observed: obs.length };
+  let first = obs[0]!.pos;
+  if (first <= BACKFILL_POSITIONS) {
+    for (let i = first - 1; i >= 0; i--) at[i] = at[first]! - (pat.at[first]! - pat.at[i]!);
+    first = 0;
+  }
+  return { pattern: pi, busId, first, last: obs[obs.length - 1]!.pos, at, observed: obs.length };
 }
 
 /** Trips of each pattern, sorted by their time at each position on demand. */

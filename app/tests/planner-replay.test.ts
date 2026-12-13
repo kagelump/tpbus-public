@@ -17,7 +17,8 @@ import {
   type Pass,
 } from '../scripts/planner-replay';
 
-// Route 1 runs east A→E (1.6 km apart, so walking between stops is not an option); route 2 runs north from E to G.
+// Route 1 runs east A→E (1.6 km apart, so walking between stops is not an option); route 2 runs north from E to G. Route 3 is a
+// town-spaced copy of route 1 (500 m between stops) for the speed checks.
 const locations: Record<string, StopLocation> = {};
 const loc = (id: string, x: number, y: number) => {
   locations[id] = { id, name: id, address: '', bearing: '', lat: 25 + y / 111_195, lon: 121.5 + x / 100_900 };
@@ -39,6 +40,13 @@ const r2 = route('2', [
   ['F', 6400, 1600],
   ['G', 6400, 3200],
 ]);
+const r3 = route('3', [
+  ['P', 0, -2000],
+  ['Q', 500, -2000],
+  ['R', 1000, -2000],
+  ['S', 1500, -2000],
+  ['T', 2000, -2000],
+]);
 const INDEX: StaticIndex = {
   version: 1,
   builtAt: 0,
@@ -47,8 +55,9 @@ const INDEX: StaticIndex = {
   routes: {
     'tpe:R1': { id: 'tpe:R1', name: '1', departure: 'A', destination: 'E', operator: '', headway: '1010' },
     'tpe:R2': { id: 'tpe:R2', name: '2', departure: 'E', destination: 'G', operator: '', headway: '1010' },
+    'tpe:R3': { id: 'tpe:R3', name: '3', departure: 'P', destination: 'T', operator: '', headway: '1010' },
   } as unknown as StaticIndex['routes'],
-  sequences: { 'tpe:R1:0': r1, 'tpe:R2:0': r2 },
+  sequences: { 'tpe:R1:0': r1, 'tpe:R2:0': r2, 'tpe:R3:0': r3 },
   visitsByLocation: {},
   stats: { visits: 0, droppedVisits: 0, syntheticLocations: 0 },
 };
@@ -79,6 +88,24 @@ describe('buildTrips', () => {
     expect(trips).toHaveLength(1);
     expect(trips[0]!.at[4]).toBe(T0 + 25 * 60);
     expect(trips[0]!.observed).toBe(5);
+  });
+  it('extends a trip first seen at the second stop back to the first', () => {
+    const { trips } = buildTrips(NET, run('1', 'b1', 'BCDE', [10, 15, 20, 25]));
+    expect(trips[0]!.first).toBe(0);
+    expect(trips[0]!.at[0]).toBeCloseTo(T0 + 10 * 60 - (NET.patterns[0]!.at[1]! - NET.patterns[0]!.at[0]!), 3);
+    expect(buildTrips(NET, run('1', 'b2', 'DE', [20, 25])).trips).toHaveLength(0); // too few passes either way
+  });
+  it('drops a pass two town stops on in far less time than the planner estimates', () => {
+    // Q at 10:02, S 40 s later (1 km: under 25 m/s, but far under the estimate), then R, S, T as normal.
+    const passes = [...run('3', 'b1', 'PQ', [0, 2]), ...run('3', 'b1', 'S', [2 + 40 / 60]), ...run('3', 'b1', 'RST', [4, 6, 8])];
+    const { trips, implausible } = buildTrips(NET, passes);
+    expect(implausible).toBe(1);
+    expect(trips).toHaveLength(1);
+  });
+  it('keeps a fast run between widely spaced stops (a freeway)', () => {
+    // B to D, 3.2 km in 2.5 min (21 m/s): a quarter of the town estimate, but plausible with stops 1.6 km apart.
+    const { implausible } = buildTrips(NET, [...run('1', 'b1', 'AB', [5, 10]), ...run('1', 'b1', 'DE', [12.5, 15])]);
+    expect(implausible).toBe(0);
   });
   it('counts passes on routes the network does not know', () => {
     expect(buildTrips(NET, [{ routeId: 'tpe:R9', direction: 0, stopId: 'tpe:S9A', busId: 'x', t: T0 }]).unmatched).toBe(1);
