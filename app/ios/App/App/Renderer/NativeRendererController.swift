@@ -1653,13 +1653,13 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
 
     // Names by RouteStopLOD: your stop, the selected one and the route's ends at every zoom, the busiest stops (spread along the route)
     // from their tier's zoom, the rest from RouteStopLOD.allZoom. Least important layer first, so the most important one is on top and
-    // placed first; each fades in over a third of a zoom.
+    // placed first; each fades in over the third of a zoom before its own, so it is fully shown from it.
     for (z, id) in zip(RouteStopLOD.nameLayerZooms, Layer.routeStopLabels).reversed() {
       let rsLabel = MLNSymbolStyleLayer(identifier: id, source: rtStopSrc)
       rsLabel.predicate = NSPredicate(format: "nameZoom == %@", NSNumber(value: z))
       if z > RouteStopLOD.alwaysZoom {
-        rsLabel.minimumZoomLevel = Float(z)
-        rsLabel.textOpacity = Self.byZoom([z: 0, z + 0.3: 1])
+        rsLabel.minimumZoomLevel = Float(z - 0.3)
+        rsLabel.textOpacity = Self.byZoom([z - 0.3: 0, z: 1])
       }
       rsLabel.text = NSExpression(forKeyPath: "label")
       rsLabel.textFontNames = NSExpression(forConstantValue: ["Noto Sans Regular"])
