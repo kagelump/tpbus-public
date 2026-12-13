@@ -65,6 +65,8 @@ describe('routeLive rows', () => {
   it('reads the site clock as Taipei time unless it carries an offset', () => {
     expect(tyServerTime(SERVER)).toBe(T0);
     expect(tyServerTime('2026-12-13T09:24:30Z')).toBe(T0);
+    expect(tyServerTime(T0 / 1000)).toBe(T0);
+    expect(tyServerTime(T0)).toBe(T0);
     expect(tyServerTime('')).toBeNull();
     expect(tyServerTime('soon')).toBeNull();
   });
@@ -93,6 +95,17 @@ describe('routeLive rows', () => {
 
   it('reads a return direction under `back`, and refuses an error or an answer with no stops', () => {
     expect(parseTyDirection(body([['9782', '3分']], { key: 'back' }), 1682, '168')!.rows).toHaveLength(1);
+    // an empty `go` beside the stops under `back`: the stops are read, and only `back`'s buses
+    const both = {
+      ...body([['9782', '3分']], { key: 'back', vehicles: [{ plate: 'B-1', lat: 25, lon: 121, posAgeS: 5, afterIdx: 1 }] }),
+      go: [],
+    };
+    (both.vehicles as Record<string, unknown>).go = [{ plate: 'G-1', lat: 25, lon: 121, posAgeS: 5, afterIdx: 1 }];
+    const d = parseTyDirection(both, 1682, '168')!;
+    expect(d.rows).toHaveLength(1);
+    expect(d.buses.map(b => b.plate)).toEqual(['B-1']);
+    // a fix of unknown age is hidden
+    expect(parseTyDirection(body([['9782', '3分']], { vehicles: [{ plate: 'X', lat: 25, lon: 121 }] }), 1881, '188')!.buses).toEqual([]);
     expect(parseTyDirection({ error: 'busy' }, 1881, '188')).toBeNull();
     expect(parseTyDirection({ go: [] }, 1881, '188')).toBeNull();
     expect(parseTyDirection('<html>', 1881, '188')).toBeNull();

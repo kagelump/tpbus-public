@@ -4,7 +4,8 @@
 //
 // A stop row's `time` is a pair (Chinese, English) that is one of: a live countdown ("7分"), an arrival status ("進站中", "即將進站"), a
 // clock time ("18:40": the next scheduled departure where no bus is placed yet), or a status ("尚未發車", "末班已過", "今日未營運",
-// "暫時失聯", "路線偏離"). They become the Taipei EstimateTime codes the intercity rows use: seconds for a countdown, -1 not departed
+// "暫時失聯", "路線偏離"). A clock time is that stop's own time (route 188 on 2026-12-13: 18:40, 18:42, 18:43 … down the stops ahead
+// of any bus). They become the Taipei EstimateTime codes the intercity rows use: seconds for a countdown, -1 not departed
 // (with the clock time in `info` when there is one), -3 service over, -4 not today, null where the site has lost the bus. Rows are in
 // the site's stop order (`idx`, from 1); a loop lists its shared stop twice. Each row's stop id is TDX's StopID (all 674 directions
 // matched on 2026-12-13), so the service maps them onto the pattern by stop (services/intercity byStop), under the direction's own
@@ -44,7 +45,7 @@ const num = (v: unknown): number | null => {
 
 /** The site's clock (`server_time`, Taipei local time when it carries no offset) in ms epoch, or null. */
 export function tyServerTime(v: unknown): number | null {
-  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v === 'number') return Number.isFinite(v) && v > 0 ? (v < 1e12 ? v * 1000 : v) : null; // epoch seconds or ms
   if (typeof v !== 'string' || !v.trim()) return null;
   let s = v.trim().replace(' ', 'T');
   if (!/(Z|[+-]\d{2}:?\d{2})$/.test(s)) s += '+08:00';
@@ -68,9 +69,10 @@ export function parseTyDirection(body: unknown, path: number, subRoute: string):
   if (!b || typeof b !== 'object' || Array.isArray(b)) return null;
   const o = b as Record<string, unknown>;
   if (typeof o.error === 'string') return null;
-  // One direction per id: its stops are under `go` or `back`.
-  const stops = [o.go, o.back].find(Array.isArray) as Record<string, unknown>[] | undefined;
-  if (!stops) return null;
+  // One direction per id: its stops are under `go` or `back` (the first that has any), and its buses under the same key.
+  const side = (['go', 'back'] as const).find(k => Array.isArray(o[k]) && (o[k] as unknown[]).length > 0);
+  if (!side) return null;
+  const stops = o[side] as Record<string, unknown>[];
   const rows: KlRow[] = [];
   for (const s of stops) {
     const idx = num(s?.idx);
@@ -84,12 +86,14 @@ export function parseTyDirection(body: unknown, path: number, subRoute: string):
   rows.sort((a, b) => a.seq - b.seq);
   const buses: KlBus[] = [];
   const v = o.vehicles && typeof o.vehicles === 'object' ? (o.vehicles as Record<string, unknown>) : {};
-  for (const list of [v.go, v.back])
+  {
+    const list = v[side];
     for (const x of Array.isArray(list) ? (list as Record<string, unknown>[]) : []) {
       const lat = num(x?.lat),
         lon = num(x?.lon),
         age = num(x?.posAgeS);
-      if (lat === null || lon === null || !lat || !lon || (age !== null && age > TY_GPS_MAX_AGE_S)) continue;
+      // a fix of unknown age counts as stale (a stale bus is hidden)
+      if (lat === null || lon === null || !lat || !lon || age === null || age < 0 || age > TY_GPS_MAX_AGE_S) continue;
       const after = num(x.afterIdx);
       const at = after === null ? undefined : rows.find(r => r.seq === after - 1);
       buses.push({
@@ -101,5 +105,6 @@ export function parseTyDirection(body: unknown, path: number, subRoute: string):
         subRoute,
       });
     }
+  }
   return { path, serverTime: tyServerTime(o.server_time), rows, buses };
 }
