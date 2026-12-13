@@ -101,7 +101,13 @@ export function placeRows(places: Places, hits: readonly PlaceHit[], lang: Lang,
           ? area
           : precision === 'approximate'
             ? tr(lang, `約略位置 · ${area}`, `Approximate · ${area}`)
-            : tr(lang, `找不到 ${h.number} 號，顯示整條路 · ${area}`, `No. ${h.number} not found; showing the street · ${area}`);
+            : h.nearest
+              ? tr(
+                  lang,
+                  `找不到 ${h.number} 號，顯示最近的 ${h.nearest} 號 · ${area}`,
+                  `No. ${h.number} not found; showing No. ${h.nearest} · ${area}`,
+                )
+              : tr(lang, `找不到 ${h.number} 號，顯示整條路 · ${area}`, `No. ${h.number} not found; showing the street · ${area}`);
       out.push({
         key: `addr:${h.street}:${h.number}`,
         kind: 'address',
