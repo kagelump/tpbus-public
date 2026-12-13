@@ -5160,10 +5160,12 @@ body.keys-up #q-keys {
   color: var(--accent);
   background: #fff;
 }
+.rk-dock-key svg {
+  width: 20px;
+  height: 20px;
+}
 .rk-dock-chev {
-  font-size: 18px;
-  line-height: 1;
-  margin-top: 6px;
+  display: flex; /* the chevron's box, not a text line, so its centre is the bar's centre */
 }
 /* A phone on its side (short landscape): there is no room for the keys under the search box, so they stand in a full-height column on
    the side their digits are on, and the search box and results take the rest of the width. Neither covers the other (the controller's
@@ -5371,16 +5373,42 @@ body.keys-up #q-keys {
 }
 .rk-foot-key {
   flex: 0 0 auto;
+  min-width: 44px;
   min-height: 44px;
   padding: 0 12px;
   background: transparent;
   box-shadow: none;
   color: var(--sub);
   font-size: 15px;
-  gap: 6px;
+  gap: 8px;
+}
+/* Drawn marks (ui/route-keypad.ts), their ink centred in the box: the keyboard at the label's cap height and a little over, and ⌄ in
+   a square key whose mark sits as far in from the right edge as the keyboard's does from the left. ⌄ and the bar's ⌃ share a size. */
+.rk-foot-key svg.icon {
+  width: 22px;
+  height: 22px;
+}
+.rk-ic {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.rk-kbd {
+  stroke-width: 1.8;
+}
+:root:not([data-icons='ios']) .rk-ic {
+  stroke-linecap: square;
+  stroke-linejoin: miter;
 }
 .rk-hide {
-  font-size: 22px;
+  padding: 0;
+  width: 44px;
+}
+.rk-hide svg.icon {
+  width: 20px;
+  height: 20px;
 }
 .rk-panel-head {
   display: flex;

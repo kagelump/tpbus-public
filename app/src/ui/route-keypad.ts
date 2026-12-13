@@ -22,6 +22,7 @@ import {
 } from '../core/route-keys';
 import type { KeypadSide } from '../core/settings';
 import { esc } from './cards';
+import { svg } from './icons';
 
 export type KeypadPanel = 'keys' | 'trunks' | 'more';
 export interface KeypadRenderInput {
@@ -143,6 +144,18 @@ function morePanel(i: KeypadRenderInput): string {
 const KEYS_ICON =
   '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="currentColor"><rect x="3" y="4" width="5" height="4" rx="1"/><rect x="9.5" y="4" width="5" height="4" rx="1"/><rect x="16" y="4" width="5" height="4" rx="1"/><rect x="3" y="10" width="5" height="4" rx="1"/><rect x="9.5" y="10" width="5" height="4" rx="1"/><rect x="16" y="10" width="5" height="4" rx="1"/><rect x="3" y="16" width="5" height="4" rx="1"/><rect x="9.5" y="16" width="5" height="4" rx="1"/><rect x="16" y="16" width="5" height="4" rx="1"/></svg>';
 
+// The corner keys' and the bar's marks are drawn, not typed: ⌨︎ ⌄ ⌃ are font glyphs whose ink sits off the middle of the line (the
+// chevrons ride low and high in their em box, and each platform's font draws them at its own size and weight), so they never centred
+// in their keys. Each mark here has its ink centred on (12, 12). One outline for both platforms; style.css strokes it and gives it the platform's
+// ends (`.rk-ic`, ui/platform-look): round, as SF Symbols' keyboard and chevron, on iOS; square, as Material's, elsewhere. The
+// keyboard's keys are zero-length dashes, so the line caps draw them as dots or squares. Hide (⌄) and show (⌃) are one chevron, turned.
+const KEYBOARD = svg(
+  '<g class="rk-ic rk-kbd"><rect x="2.4" y="5.4" width="19.2" height="13.2" rx="2.4"/><path d="M6 9.4h12M6 12.2h12" stroke-dasharray="0 3"/><path d="M8.5 15h7"/></g>',
+);
+const chevron = (d: string) => svg(`<path class="rk-ic" d="${d}"/>`);
+const CHEVRON_DOWN = chevron('M6 9l6 6 6-6');
+const CHEVRON_UP = chevron('M6 15l6-6 6 6');
+
 /** The keys (with the standard-keyboard and hide keys in the bottom corners, either side of the home indicator) and the bar a put-away
  *  keypad leaves at the bottom of the screen. The controller shows one or the other. */
 export function renderRouteKeypadHtml(i: KeypadRenderInput): string {
@@ -150,13 +163,13 @@ export function renderRouteKeypadHtml(i: KeypadRenderInput): string {
   const foot =
     key(
       'os',
-      `<span aria-hidden="true">⌨︎</span> ${esc(tr(i.lang, '一般鍵盤', 'Keyboard'))}`,
+      `${KEYBOARD}<span>${esc(tr(i.lang, '一般鍵盤', 'Keyboard'))}</span>`,
       tr(i.lang, '改用一般鍵盤', 'Use the standard keyboard'),
       'rk-foot-key',
-    ) + key('hide', `<span aria-hidden="true">⌄</span>`, tr(i.lang, '收起公車鍵盤', 'Hide the bus keypad'), 'rk-foot-key rk-hide');
+    ) + key('hide', CHEVRON_DOWN, tr(i.lang, '收起公車鍵盤', 'Hide the bus keypad'), 'rk-foot-key rk-hide');
   const bar = key(
     'show',
-    `${KEYS_ICON}<span>${esc(tr(i.lang, '公車鍵盤', 'Bus keypad'))}</span><span class="rk-dock-chev" aria-hidden="true">⌃</span>`,
+    `${KEYS_ICON}<span>${esc(tr(i.lang, '公車鍵盤', 'Bus keypad'))}</span><span class="rk-dock-chev">${CHEVRON_UP}</span>`,
     tr(i.lang, '顯示公車鍵盤', 'Show the bus keypad'),
     'rk-dock-key',
   );
