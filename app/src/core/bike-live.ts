@@ -17,8 +17,11 @@ export type BikeLiveTable = ReadonlyMap<string, BikeLiveCount>;
 /** renderer-api `BikeTone` (a type-only import keeps the contract module out of this one). */
 const TONE = { normal: 0, empty: 1, off: 2 } as const;
 
-/** A count older than this is not shown: the badge goes back to plain, which never means live. */
-export const BIKE_LIVE_MAX_AGE_MS = 5 * 60_000;
+/**
+ * A count older than this is not shown: the badge goes back to plain, which never means live. Longer than the direct feed's fallback
+ * interval (5 min) plus the feed's own lag (1-2 min), so counts do not blink out while the proxy is down; the label says how old.
+ */
+export const BIKE_LIVE_MAX_AGE_MS = 8 * 60_000;
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(999, Math.round(v))) : 0);
 

@@ -159,7 +159,7 @@ export class BikeLayer {
         filter: ['==', ['get', 'id'], ''],
         layout: { visibility: 'none' },
         paint: {
-          'circle-radius': ['interpolate', ['linear'], ['zoom'], BIKE_MIN_ZOOM, 13, BIKE_COUNT_ZOOM, 16, 18, 24], // round a count's pill too
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], BIKE_MIN_ZOOM, 13, BIKE_COUNT_ZOOM, 26, 18, 30], // round a count's pill too
           'circle-color': 'rgba(0,0,0,0)',
           'circle-stroke-color': BIKE_BLUE,
           'circle-stroke-width': 2.5,

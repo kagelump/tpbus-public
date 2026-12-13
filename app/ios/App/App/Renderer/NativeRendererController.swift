@@ -1423,7 +1423,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     let bikeRing = MLNCircleStyleLayer(identifier: Layer.bikeRing, source: bikeSrc)
     bikeRing.minimumZoomLevel = Float(Self.bikeMinZoom)
     bikeRing.predicate = NSPredicate(format: "id == %@", "")
-    bikeRing.circleRadius = Self.byZoom([Self.bikeMinZoom: 13, Self.bikeCountZoom: 16, 18: 24]) // round a count's pill too
+    bikeRing.circleRadius = Self.byZoom([Self.bikeMinZoom: 13, Self.bikeCountZoom: 26, 18: 30]) // round a count's pill too
     bikeRing.circleColor = NSExpression(forConstantValue: UIColor.clear)
     bikeRing.circleStrokeColor = NSExpression(forConstantValue: UIColor(hexString: Self.bikeHex))
     bikeRing.circleStrokeWidth = NSExpression(forConstantValue: 2.5)

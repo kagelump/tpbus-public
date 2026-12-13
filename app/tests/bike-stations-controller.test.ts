@@ -21,6 +21,8 @@ function make(allowed = true, drawn = true, countsDrawn = true) {
   const counts: BikeCountsState[] = [];
   const handed: (readonly BikeStation[])[] = [];
   const spoken: string[] = [];
+  const eased: [number, number][] = [];
+  let bounds = { west: 121.49, south: 24.99, east: 121.51, north: 25.01 };
   let feed: ((t: BikeLiveTable) => void) | null = null;
   let tick: (() => void) | null = null;
   let now = NOW;
@@ -30,7 +32,13 @@ function make(allowed = true, drawn = true, countsDrawn = true) {
     load: vi.fn(async () => catalog),
     drawn: () => drawn,
     countsDrawn: () => countsDrawn,
-    map: { setBikes: s => states.push(s), setBikeCatalog: s => handed.push(s), setBikeCounts: c => counts.push(c) },
+    map: {
+      setBikes: s => states.push(s),
+      setBikeCatalog: s => handed.push(s),
+      setBikeCounts: c => counts.push(c),
+      signalBounds: () => bounds,
+      easeTo: c => eased.push(c.center),
+    },
     live: vi.fn((onData, onTick) => {
       feed = onData;
       tick = onTick;
@@ -48,6 +56,8 @@ function make(allowed = true, drawn = true, countsDrawn = true) {
     counts,
     handed,
     spoken,
+    eased,
+    setBounds: (b: typeof bounds) => (bounds = b),
     source,
     feed: (t: BikeLiveTable) => feed!(t),
     tick: (ms: number) => {
@@ -93,6 +103,19 @@ describe('BikeStationsController', () => {
     expect(t.states).toHaveLength(3);
   });
 
+  it('brings a station near the edge across so its label fits, and leaves a central one alone', async () => {
+    const t = make();
+    t.c.moved(16, HERE);
+    await flush();
+    t.c.tap('TPE1'); // at the centre
+    expect(t.eased).toEqual([]);
+    t.c.clear();
+    t.setBounds({ west: 121.483, south: 24.99, east: 121.503, north: 25.01 }); // the station now sits near the right edge
+    t.c.moved(16, [121.493, 25.0]);
+    t.c.tap('TPE1');
+    expect(t.eased).toEqual([[121.5, 25.0]]);
+  });
+
   it('clears the label on a second tap on the same station', async () => {
     const t = make();
     t.c.moved(16, HERE);
@@ -133,7 +156,7 @@ describe('BikeStationsController live counts', () => {
     const t = make();
     t.c.moved(16, HERE);
     await flush();
-    t.feed(table(NOW - 6 * 60_000));
+    t.feed(table(NOW - 9 * 60_000));
     expect(t.counts.at(-1)).toEqual({ ids: [], n: [], tone: [] });
     t.feed(table(NOW, 0));
     expect(t.counts.at(-1)!.tone).toEqual([1]);
@@ -163,7 +186,7 @@ describe('BikeStationsController live counts', () => {
     expect(t.states.at(-1)!.label).toBe('A\n7 bikes · 3 free docks · just now');
     t.tick(3 * 60_000);
     expect(t.states.at(-1)!.label).toBe('A\n7 bikes · 3 free docks · 3 min ago');
-    t.tick(3 * 60_000);
+    t.tick(6 * 60_000);
     expect(t.counts.at(-1)).toEqual({ ids: [], n: [], tone: [] });
     expect(t.states.at(-1)!.label).toBe('A\nYouBike 2.0 · 10 docks');
   });

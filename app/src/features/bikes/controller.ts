@@ -12,6 +12,8 @@ import type { BikeCountsState, BikeStationsState } from '../../renderer-api';
 export const COUNTS_RADIUS_M = 3000;
 /** The camera moving this far from where counts were last sent sends them again. */
 const COUNTS_RESEND_M = 1000;
+/** A tapped station this close to the left or right edge (a share of the map's width) is brought across, so its label is not cut off. */
+const EDGE_FRACTION = 0.28;
 /** A tap on a station whose count is older than this asks for a fresh one. */
 const FORCE_AFTER_MS = 2 * 60_000;
 
@@ -33,6 +35,9 @@ export interface BikeStationsDeps {
     setBikeCatalog(stations: readonly BikeStation[]): void;
     setBikes(state: BikeStationsState): void;
     setBikeCounts(counts: BikeCountsState): void;
+    /** The ground the map shows (null before it knows). */
+    signalBounds(): { west: number; south: number; east: number; north: number } | null;
+    easeTo(c: { center: [number, number] }): unknown;
   };
   /** The live counts' poller: `onData` with new counts, `onTick` after every poll (counts and the label age between them). */
   live(onData: (t: BikeLiveTable) => void, onTick: () => void): BikeLiveSource;
@@ -112,9 +117,20 @@ export class BikeStationsController {
     }
     this.selected = s;
     this.push();
+    this.keepLabelOnScreen(s);
     this.deps.announce(this.spoken(s));
     const c = this.live?.get(s.id);
     if (this.deps.countsDrawn() && (!c || this.deps.now() - c.at > FORCE_AFTER_MS)) this.source?.force();
+  }
+
+  /** The label sits centred under the badge: a station near the left or right edge brings the map across so its label fits. */
+  private keepLabelOnScreen(s: BikeStation): void {
+    const b = this.deps.map.signalBounds();
+    if (!b || !this.center) return;
+    const w = b.east - b.west,
+      edge = w * EDGE_FRACTION;
+    if (s.lon > b.west + edge && s.lon < b.east - edge) return;
+    this.deps.map.easeTo({ center: [s.lon, this.center[1]] });
   }
 
   /** A tap anywhere else (bare map, a stop, a light) or a card opened: drop the label. True when there was one. */
