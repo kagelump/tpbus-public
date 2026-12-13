@@ -13,7 +13,6 @@ export function installInstrumentation(mode) {
     suppressed: 0,
     startTime: 0,
     pendingPaint: new Map(),
-    pendingGlobal: undefined,
     flushed: false,
     capabilities: [],
   });
@@ -34,27 +33,17 @@ export function installInstrumentation(mode) {
   };
   const global = map.setGlobalStateProperty.bind(map);
   map.setGlobalStateProperty = function (key, value) {
-    if (!state.enabled) return global(key, value);
-    if (!state.flushed && key === 'stylized') {
-      if (mode === 'theme-frozen') {
-        state.suppressed++;
-        state.pendingGlobal = value;
-        return map;
-      }
-      if (mode === 'theme-before') value = 1;
-    }
-    return time('global', global, [key, value]);
+    return state.enabled ? time('global', global, [key, value]) : global(key, value);
   };
+  // `overlays-after`: the stop view's extras (GlScene.setExtras, paintLaneOpacity): the lanes, bays, chevrons, islands and crossings.
+  const EXTRAS = /^(st-(lane|edge|ghost)[0-4]|st-bay|st-chev|st-chev-dim|isl-area|isl-shadow|isl-top|isl-edge|zebra)$/;
   const paint = map.setPaintProperty.bind(map);
   map.setPaintProperty = function (id, property, value, ...rest) {
     if (!state.enabled) return paint(id, property, value, ...rest);
-    if (!state.flushed && property.endsWith('opacity')) {
-      if (mode === 'overlays-after' && /^(st-lane[0-4]|st-chev|isl-area|isl-shadow|isl-top|isl-edge|zebra)$/.test(id)) {
-        state.suppressed++;
-        state.pendingPaint.set(id + '.' + property, [id, property, value, ...rest]);
-        return map;
-      }
-      if (mode === 'symbols-before' && /^pl-/.test(id)) value = 0;
+    if (!state.flushed && mode === 'overlays-after' && property.endsWith('opacity') && EXTRAS.test(id)) {
+      state.suppressed++;
+      state.pendingPaint.set(id + '.' + property, [id, property, value, ...rest]);
+      return map;
     }
     return time('paint', paint, [id, property, value, ...rest]);
   };
@@ -115,7 +104,6 @@ export function installInstrumentation(mode) {
     state.diagnostics = [];
     state.suppressed = 0;
     state.pendingPaint.clear();
-    state.pendingGlobal = undefined;
     state.flushed = false;
     state.enabled = true;
   };
@@ -124,9 +112,7 @@ export function installInstrumentation(mode) {
     state.flushed = true;
     const start = performance.now();
     for (const args of state.pendingPaint.values()) paint(...args);
-    if (state.pendingGlobal !== undefined) global('stylized', state.pendingGlobal);
     state.pendingPaint.clear();
-    state.pendingGlobal = undefined;
     record('flushDeferred', start);
   };
   state.finish = () => {

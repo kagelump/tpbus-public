@@ -53,6 +53,19 @@ describe('route keypad renderer', () => {
     expect(h).toMatch(/<div class="rk-dock"><button type="button" class="rk-key rk-dock-key" data-k="show" aria-label="顯示公車鍵盤">/);
     expect(html({ lang: 'en' })).toContain('aria-label="Show the bus keypad"');
   });
+  it("draws the corner keys' and the bar's marks as centred icons in both platform shapes, not font glyphs", () => {
+    const h = html({ q: '605' });
+    expect(h).not.toMatch(/[⌨⌄⌃]/);
+    const btn = (k: string) => h.match(new RegExp(`<button[^>]*data-k="${k}"[^>]*>(.*?)</button>`))?.[1] ?? '';
+    for (const k of ['os', 'hide', 'show']) {
+      const b = btn(k);
+      expect(b).toMatch(/<svg [^>]*aria-hidden="true"/);
+      expect(b).toMatch(/class="rk-ic[ "]/); // style.css strokes it with the platform's line ends
+    }
+    // ⌄ (hide) and ⌃ (the bar's show) are the one chevron, turned.
+    expect(btn('hide')).toContain('<path class="rk-ic" d="M6 9l6 6 6-6"/>');
+    expect(btn('show')).toContain('<path class="rk-ic" d="M6 15l6-6 6 6"/>');
+  });
   it('mirrors only the two lower blocks for digits on the left', () => {
     const k = keys(html({ q: '605', side: 'left' }));
     expect(k.slice(0, 7)).toEqual(['h:紅', 'h:藍', 'h:綠', 'h:棕', 'h:橘', 'h:小', 'h:F']);

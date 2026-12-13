@@ -264,7 +264,7 @@ describe('features/route/screen: opening a route', () => {
         source: 'route',
         owns: ['center', 'zoom', 'bearing', 'tilt'],
         target: f.camera,
-        scene: { kind: 'fit', from: { ...live, pitch: f.camera.pitch, bearing: f.camera.bearing } },
+        scene: { kind: 'fit' },
         animation: 'ease',
         durationMs: 450,
       },

@@ -1,6 +1,5 @@
-import type { Map as MapLibreMap } from 'maplibre-gl';
+import type { PaddingOptions, Map as MapLibreMap } from 'maplibre-gl';
 import type { AppMarker, MarkerCtor } from './map-kit';
-import type * as maplibregl from 'maplibre-gl';
 import { palOf } from '../../core/theme';
 import type { SidePill } from './context-draw';
 import {
@@ -49,7 +48,7 @@ interface CameraGeometry {
   zoom: number;
   pitch: number;
   bearing: number;
-  padding: maplibregl.PaddingOptions;
+  padding: PaddingOptions;
   width: number;
   height: number;
 }

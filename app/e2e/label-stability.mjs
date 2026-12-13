@@ -6,8 +6,9 @@
 // - Every label stays on screen, above the sheet, tappable, clear of the others, with its leader matching its offset:
 //   portrait, after a side change in English, iPhone landscape and a landscape detent round trip.
 // The solver itself is unit-tested in tests/labelplace.test.ts.
-// Renderer-neutral: the map is read through window.__tpbus.view (ui/view-hook.ts), not AppMap; the labels through the page's own
-// label overlay (`view.stopLabels()`, backends/gl-js/labels.ts), which places them over a GL JS map.
+// The map is read through window.__tpbus.view (ui/view-hook.ts). The labels are GL JS's own overlay (`view.stopLabels()`,
+// backends/gl-js/labels.ts) on purpose: this flow checks that overlay's solver and its idle behaviour, which has no renderer-neutral
+// read (a native renderer places its pills itself).
 //   npm run dev -- --host 127.0.0.1 --port 5180 --strictPort
 //   node e2e/label-stability.mjs http://127.0.0.1:5180
 import assert from 'node:assert/strict';
