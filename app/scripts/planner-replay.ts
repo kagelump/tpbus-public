@@ -31,6 +31,8 @@ export interface Trip {
   pattern: number;
   busId: string;
   first: number;
+  /** The first position with a pass of its own (`first` may be earlier: a terminal back-filled by estimate). */
+  firstObserved: number;
   last: number;
   at: Float64Array;
   /** Positions with a pass of their own (the rest are filled in). */
@@ -111,18 +113,30 @@ export function buildTrips(net: TransitNetwork, passes: Pass[]): { trips: Trip[]
       if (cur.length >= MIN_OBSERVED) trips.push(fillTrip(net, pi, list[0]!.busId, cur));
       cur = [];
     };
-    for (const p of list) {
+    // A stop a pattern visits twice (a loop): take the first occurrence after the trip's last position.
+    const posAfter = (cands: number[], last: { pos: number } | undefined) =>
+      last ? (cands.find(c => c > last.pos) ?? cands[0]!) : cands[0]!;
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i]!;
       const cands = positions.get(p.stopId);
       if (!cands) {
         unmatched++;
         continue;
       }
       const last = cur[cur.length - 1];
-      // A stop a pattern visits twice (a loop): take the first occurrence after the trip's last position.
-      const pos = last ? (cands.find(c => c > last.pos) ?? cands[0]!) : cands[0]!;
+      const pos = posAfter(cands, last);
       if (last && pos > last.pos && p.t - last.t <= TRIP_GAP_S && tooFast(last.pos, last.t, pos, p.t)) {
         implausible++;
         continue;
+      }
+      if (last && pos < last.pos - BACKTRACK_POSITIONS && p.t - last.t <= TRIP_GAP_S) {
+        // Behind the bus: a new trip, unless the bus's next pass carries on from where it was (then this one was a stray).
+        const next = list.slice(i + 1).find(q => positions.has(q.stopId));
+        const nextPos = next ? posAfter(positions.get(next.stopId)!, last) : -1;
+        if (next && nextPos > last.pos && next.t - last.t <= TRIP_GAP_S && !tooFast(last.pos, last.t, nextPos, next.t)) {
+          implausible++;
+          continue;
+        }
       }
       if (last && (pos < last.pos - BACKTRACK_POSITIONS || p.t - last.t > TRIP_GAP_S)) flush();
       const prev = cur[cur.length - 1];
@@ -147,11 +161,12 @@ function fillTrip(net: TransitNetwork, pi: number, busId: string, obs: { pos: nu
       at[i] = a.t + (span > 0 ? ((pat.at[i]! - pat.at[a.pos]!) / span) * (b.t - a.t) : ((i - a.pos) / (b.pos - a.pos)) * (b.t - a.t));
   }
   let first = obs[0]!.pos;
+  const firstObserved = first;
   if (first <= BACKFILL_POSITIONS) {
     for (let i = first - 1; i >= 0; i--) at[i] = at[first]! - (pat.at[first]! - pat.at[i]!);
     first = 0;
   }
-  return { pattern: pi, busId, first, last: obs[obs.length - 1]!.pos, at, observed: obs.length };
+  return { pattern: pi, busId, first, firstObserved, last: obs[obs.length - 1]!.pos, at, observed: obs.length };
 }
 
 /** Trips of each pattern, sorted by their time at each position on demand. */
@@ -185,7 +200,9 @@ export function observedWait(net: TransitNetwork, trips: TripIndex): WaitProvide
   return (pattern, pos, readyAt) => {
     const i = pi.get(pattern);
     if (i === undefined) return null;
-    const trip = trips.next(i, pos, readyAt / 1000);
+    // The next bus seen leaving this stop and for a few stops after it (the planner does not say where the rider gets off, so the
+    // replay may still need a later bus when this one's observation ends before the get-off stop).
+    const trip = trips.next(i, pos, readyAt / 1000, Math.min(pos + 3, pattern.stops.length - 1));
     if (!trip) return null;
     const w = trip.at[pos]! - readyAt / 1000;
     return w > REPLAY_MAX_WAIT_S ? null : { waitS: w, source: 'live' };
@@ -208,7 +225,8 @@ export function realize(net: TransitNetwork, trips: TripIndex, it: Itinerary): R
   let t = it.departAt / 1000;
   let plannedEnd = it.departAt / 1000;
   let waitErrS = 0,
-    rideErrS = 0;
+    rideErrS = 0,
+    rides = 0;
   for (const l of it.legs) {
     if (l.kind === 'walk') {
       t += (l.arriveAt - l.departAt) / 1000;
@@ -217,11 +235,14 @@ export function realize(net: TransitNetwork, trips: TripIndex, it: Itinerary): R
     }
     const pi = patternOf.get(`${l.routeId}:${l.direction}`);
     if (pi === undefined || !trips.has(pi)) return { failed: 'unobserved', waitErrS, rideErrS };
-    // Keep the planner's own slack between the previous leg and this bus (its change buffer).
-    const ready = t + Math.max(0, l.readyAt / 1000 - plannedEnd);
+    // Keep the planner's own slack between the previous leg and this bus. At a change the router's readyAt is the arrival at the stop,
+    // before its TRANSFER_BUFFER_S, which the rider needs here too (the oracle applies it as well).
+    const arrived = t + Math.max(0, l.readyAt / 1000 - plannedEnd);
+    const ready = arrived + (rides > 0 ? TRANSFER_BUFFER_S : 0);
     const trip = trips.next(pi, l.boarding, ready, l.alighting);
     if (!trip || trip.at[l.boarding]! - ready > REPLAY_MAX_WAIT_S) return { failed: 'noBus', waitErrS, rideErrS };
-    waitErrS += trip.at[l.boarding]! - ready - (l.departAt - l.readyAt) / 1000;
+    waitErrS += trip.at[l.boarding]! - arrived - (l.departAt - l.readyAt) / 1000;
+    rides++;
     rideErrS += trip.at[l.alighting]! - trip.at[l.boarding]! - (l.arriveAt - l.departAt) / 1000;
     t = trip.at[l.alighting]!;
     plannedEnd = l.arriveAt / 1000;
@@ -241,7 +262,7 @@ export interface Oracle {
 }
 
 export class OracleSearch {
-  private readonly c: { trip: number; from: number; to: number; dep: number; arr: number; fromPos: number }[] = [];
+  private readonly c: { trip: number; from: number; to: number; dep: number; arr: number; boardable: boolean }[] = [];
   constructor(
     private readonly net: TransitNetwork,
     private readonly trips: Trip[],
@@ -252,7 +273,7 @@ export class OracleSearch {
         const u = pat.stops[i]!,
           v = pat.stops[i + 1]!;
         if (u < 0 || v < 0) continue;
-        this.c.push({ trip: ti, from: u, to: v, dep: trip.at[i]!, arr: trip.at[i + 1]!, fromPos: i });
+        this.c.push({ trip: ti, from: u, to: v, dep: trip.at[i]!, arr: trip.at[i + 1]!, boardable: pat.boardable[i] !== 0 });
       }
     });
     this.c.sort((a, b) => a.dep - b.dep);
@@ -268,7 +289,7 @@ export class OracleSearch {
     const t0 = departAt / 1000;
     const walkOnly = walkSeconds(distM(from.lat, from.lon, to.lat, to.lon));
     let best = walkOnly <= WALK_ONLY_MAX_S ? t0 + walkOnly : Infinity;
-    let bestTrace: { rides: number; trip: number; via: number } | undefined;
+    let bestTrace: { rides: number; routes: Id[] } | undefined;
     // ready[k][s]: earliest time at s, ready to board ride k+1.
     const ready = Array.from({ length: maxRides }, () => new Float64Array(n).fill(Infinity));
     for (const a of stopsNear(net, from.lat, from.lon, ACCESS_MAX_M)) ready[0]![a.stop] = t0 + walkSeconds(a.m);
@@ -291,7 +312,7 @@ export class OracleSearch {
       const c = this.c[ci]!;
       if (c.dep >= best || c.dep > pruneAt) break;
       let r = tripRound[c.trip]!;
-      if (r < 0 || r > 0) {
+      if (c.boardable && (r < 0 || r > 0)) {
         // Board here if this stop is ready at a lower round than the trip already has.
         for (let k = 0; k < (r < 0 ? maxRides : r); k++)
           if (ready[k]![c.from]! <= c.dep) {
@@ -305,7 +326,11 @@ export class OracleSearch {
       const e = egress.get(c.to);
       if (e !== undefined && c.arr + e < best) {
         best = c.arr + e;
-        bestTrace = { rides: r + 1, trip: c.trip, via: c.to };
+        // The chain of trips as it stands now (a later connection may re-board one of them at a lower round).
+        const routes: Id[] = [];
+        for (let tr = c.trip, guard = 0; tr >= 0 && guard < maxRides; tr = tripFrom[tr]!, guard++)
+          routes.unshift(net.patterns[this.trips[tr]!.pattern]!.routeId);
+        bestTrace = { rides: r + 1, routes };
       }
       if (r + 1 >= maxRides) continue;
       const nextReady = ready[r + 1]!;
@@ -325,10 +350,7 @@ export class OracleSearch {
     }
     if (best === Infinity) return { rides: 0, routes: [] };
     if (!bestTrace) return { arriveAt: best * 1000, rides: 0, routes: [] };
-    const routes: Id[] = [];
-    for (let tr = bestTrace.trip, guard = 0; tr >= 0 && guard < maxRides; tr = tripFrom[tr]!, guard++)
-      routes.unshift(net.patterns[this.trips[tr]!.pattern]!.routeId);
-    return { arriveAt: best * 1000, rides: bestTrace.rides, routes };
+    return { arriveAt: best * 1000, rides: bestTrace.rides, routes: bestTrace.routes };
   }
 }
 
@@ -344,7 +366,7 @@ export function hopStats(net: TransitNetwork, trips: Trip[], minEstimateS = 120)
   for (const trip of trips) {
     const pat = net.patterns[trip.pattern]!;
     // Rides of at least minEstimateS (several stops): single hops are dominated by GPS timing noise.
-    let a = trip.first;
+    let a = trip.firstObserved;
     for (let b = a + 1; b <= trip.last; b++) {
       const est = pat.at[b]! - pat.at[a]!;
       if (est < minEstimateS) continue;
@@ -421,6 +443,8 @@ export interface ReplaySummary {
   regretWithin10: number;
   /** Same, for the best of the offered options. */
   bestOfferedRegretMin: { p50: number; p90: number };
+  /** Cases whose followed option beat the best possible by over a minute: should be 0 (the replay and the oracle share their rules). */
+  beatBest: number;
   /** Cases the buses could serve (the best possible used a bus) but the planner offered no bus option. */
   missed: number;
   waitErrMin: { p50: number; p90: number };
@@ -438,10 +462,11 @@ export function summarize(results: ReplayResult[]): ReplaySummary {
   const done = results.filter(r => r.realized?.arriveAt !== undefined);
   const promise = done.map(r => (r.realized!.arriveAt! - r.planned!.arriveAt) / 60_000);
   const withOracle = done.filter(r => r.oracle.arriveAt !== undefined);
-  const regret = withOracle.map(r => Math.max(0, (r.realized!.arriveAt! - r.oracle.arriveAt!) / 60_000));
+  // Not clamped at 0: an option that beats the best possible would mean the replay and the oracle disagree on the rules.
+  const regret = withOracle.map(r => (r.realized!.arriveAt! - r.oracle.arriveAt!) / 60_000);
   const bestOffered = results
     .filter(r => r.bestOfferedAt !== undefined && r.oracle.arriveAt !== undefined)
-    .map(r => Math.max(0, (r.bestOfferedAt! - r.oracle.arriveAt!) / 60_000));
+    .map(r => (r.bestOfferedAt! - r.oracle.arriveAt!) / 60_000);
   const waits = done.filter(r => r.planned!.busLegs > 0).map(r => r.realized!.waitErrS / 60);
   const rides = done.filter(r => r.planned!.busLegs > 0).map(r => r.realized!.rideErrS / 60);
   return {
@@ -457,6 +482,7 @@ export function summarize(results: ReplayResult[]): ReplaySummary {
     regretWithin5: share(regret, x => x <= 5),
     regretWithin10: share(regret, x => x <= 10),
     bestOfferedRegretMin: { p50: pct(bestOffered, 0.5), p90: pct(bestOffered, 0.9) },
+    beatBest: regret.filter(x => x < -1).length,
     missed: results.filter(r => r.oracle.rides > 0 && !(r.planned && r.planned.busLegs > 0)).length,
     waitErrMin: { p50: pct(waits, 0.5), p90: pct(waits, 0.9) },
     rideErrMin: { p50: pct(rides, 0.5), p90: pct(rides, 0.9) },
@@ -465,7 +491,7 @@ export function summarize(results: ReplayResult[]): ReplaySummary {
 
 /** Parse the passes file: CSV with a header `route,dir,stop,bus,t` (ids as the app spells them, t in epoch seconds). */
 export function parsePasses(csv: string): Pass[] {
-  const lines = csv.split('\n');
+  const lines = csv.replace(/^\uFEFF/, '').split('\n');
   const head = lines[0]!.trim().split(',');
   const ix = (k: string) => {
     const i = head.indexOf(k);
@@ -478,6 +504,7 @@ export function parsePasses(csv: string): Pass[] {
     const line = lines[i]!;
     if (!line) continue;
     const f = line.split(',');
+    if (!Number.isFinite(Number.parseFloat(f[t] ?? ''))) continue;
     out.push({ routeId: f[r]!, direction: f[d] === '1' ? 1 : 0, stopId: f[s]!, busId: f[b]!, t: Number(f[t]) });
   }
   return out;

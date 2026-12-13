@@ -107,6 +107,14 @@ describe('buildTrips', () => {
     const { implausible } = buildTrips(NET, [...run('1', 'b1', 'AB', [5, 10]), ...run('1', 'b1', 'DE', [12.5, 15])]);
     expect(implausible).toBe(0);
   });
+  it('drops a stray pass behind the bus when its next pass carries on', () => {
+    // At D at 10:20, a stray match at A at 10:21, then E at 10:25: one trip A–E, the stray counted.
+    const passes = [...run('1', 'b1', 'ABCD', [5, 10, 15, 20]), ...run('1', 'b1', 'A', [21]), ...run('1', 'b1', 'E', [25])];
+    const { trips, implausible } = buildTrips(NET, passes);
+    expect(implausible).toBe(1);
+    expect(trips).toHaveLength(1);
+    expect(trips[0]!.last).toBe(4);
+  });
   it('counts passes on routes the network does not know', () => {
     expect(buildTrips(NET, [{ routeId: 'tpe:R9', direction: 0, stopId: 'tpe:S9A', busId: 'x', t: T0 }]).unmatched).toBe(1);
   });
@@ -140,6 +148,18 @@ describe('realize and the oracle', () => {
     expect(realize(NET, idx, p.itineraries[0]!).failed).toBe('noBus');
     const none = new TripIndex([]);
     expect(realize(NET, none, p.itineraries[0]!).failed).toBe('unobserved');
+  });
+  it('needs the change buffer at a change, as the oracle does', () => {
+    // Route 1 reaches E at 10:21; a route 2 bus leaves E 30 s later (too soon to change), the next at 10:55.
+    const tight = buildTrips(NET, [
+      ...run('1', 'r1', 'ABCDE', [1, 6, 11, 16, 21]),
+      ...run('2', 'n0', 'EFG', [21.5, 26.5, 31.5]),
+      ...run('2', 'n1', 'EFG', [55, 60, 65]),
+    ]);
+    const ti = new TripIndex(tight.trips);
+    const it = plan(NET, { from: P('A'), to: P('G'), departAt: T0 * 1000 }).itineraries.find(i => i.transfers === 1)!;
+    expect(realize(NET, ti, it).arriveAt).toBe((T0 + 65 * 60) * 1000);
+    expect(new OracleSearch(NET, tight.trips).search(P('A'), P('G'), T0 * 1000).arriveAt).toBe((T0 + 65 * 60) * 1000);
   });
   it('limits the oracle to the rides the planner allows', () => {
     expect(oracle.search(P('A'), P('G'), T0 * 1000, 1).arriveAt).toBeUndefined();
@@ -179,6 +199,9 @@ describe('hopStats', () => {
 });
 
 describe('parsePasses', () => {
+  it('skips rows with no time and a byte-order mark', () => {
+    expect(parsePasses('\uFEFFroute,dir,stop,bus,t\ntpe:R1,0,tpe:S1A,b,1765850400\ntpe:R1,0,tpe:S1B,b,\n')).toHaveLength(1);
+  });
   it('reads the observatory export', () => {
     expect(parsePasses('route,dir,stop,bus,t\ntpe:R1,0,tpe:S1A,tp:123-AB,1765850400\n')).toEqual([
       { routeId: 'tpe:R1', direction: 0, stopId: 'tpe:S1A', busId: 'tp:123-AB', t: 1765850400 },

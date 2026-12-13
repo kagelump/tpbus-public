@@ -31,11 +31,13 @@ const rand = () => {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
 
-// Stops weighted by the route directions through them.
+// Stops weighted by the route directions through them (a loop that passes a stop twice counts once).
 const weights: number[] = [];
 let total = 0;
 for (let s = 0; s < net.ids.length; s++) {
-  const w = net.patternsAt[s + 1]! - net.patternsAt[s]!;
+  const through = new Set<number>();
+  for (let e = net.patternsAt[s]!; e < net.patternsAt[s + 1]!; e++) through.add(net.patternOf[e]!);
+  const w = through.size;
   total += w;
   weights.push(total);
 }

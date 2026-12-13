@@ -50,6 +50,7 @@ if (TIMES) od.times = TIMES.split(',');
 const { index, net, dataTime } = await loadPlannerFeeds(arg('--dir'));
 const buf = readFileSync(PASSES);
 const passes = parsePasses((buf[0] === 0x1f && buf[1] === 0x8b ? gunzipSync(buf) : buf).toString('utf8'));
+if (!passes.length) throw new Error(`${PASSES}: no passes`);
 const { trips, unmatched, implausible } = buildTrips(net, passes);
 const tripIndex = new TripIndex(trips);
 const t0 = performance.now();
