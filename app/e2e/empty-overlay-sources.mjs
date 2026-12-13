@@ -107,14 +107,15 @@ try {
     return takeLoads();
   };
   /**
-   * The zero-state carousel's card in view draws its side's lanes and bay on the plain map (docs/stop-sheet-peek-design.md: a closed stop
-   * stays as card 0): those two sources hold data then, so they load tiles; every other overlay source must still load none.
+   * The zero-state carousel's card in view draws its side's lanes and bay, its bus platforms and the crossings near it on the plain map
+   * (docs/stop-sheet-peek-design.md: a closed stop stays as card 0): those sources hold data then, so they load tiles; every other overlay
+   * source must still load none.
    */
   const plainMapLoads = async () => {
     const loads = await moveAbout();
     const cardLanes = await page.evaluate(() => window.__tpbus.diagnostics.gl().scene.laneDraw.length > 0);
     if (!cardLanes) return loads;
-    const { lanes: _l, bays: _b, ...rest } = loads;
+    const { lanes: _l, bays: _b, islands: _i, zebra: _z, ...rest } = loads;
     return rest;
   };
   const rendered = layers =>

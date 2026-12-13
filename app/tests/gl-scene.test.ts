@@ -133,10 +133,19 @@ describe('GlSceneFeed: each scene part drawn by GlScene', () => {
     return { fake, scene, driver, feed, data };
   };
 
-  it('takes the driver’s scene and draws the stop view’s extras at full strength (no crossfade on gl)', () => {
+  it('takes the driver’s scene and draws the stop view’s extras at full strength from z16 (no crossfade on gl)', () => {
     const { fake, driver, feed } = setup();
     expect(driver.scene).toBe(feed);
-    expect(fake.layers.find(l => l.id === 'zebra')?.paint?.['line-opacity']).toBeCloseTo(0.92);
+    // Faded in over z15–16, below the stop view's least zoom: whole in the stop view, no specks on the free map zoomed out.
+    expect(fake.layers.find(l => l.id === 'zebra')?.paint?.['line-opacity']).toEqual([
+      'interpolate',
+      ['linear'],
+      ['zoom'],
+      15,
+      0,
+      16,
+      0.92,
+    ]);
     expect(fake.globalState.get('stylized')).toBe(0);
   });
 

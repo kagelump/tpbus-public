@@ -36,7 +36,7 @@ export interface HomeControllerDeps {
   homeHeight(h: number, p: number): void;
   /** What the map shows (presentation/map-intent): the home slot's marks, lane focus and lanes. */
   mapIntent: Pick<MapIntentStore, 'writeHome'>;
-  geo: Pick<GeoBundles, 'lanesFor'>;
+  geo: Pick<GeoBundles, 'lanesFor' | 'platformsFor' | 'crossingsNear'>;
   /** The camera director (step 3.5c): a card at rest eases the map's centre through it. */
   cameraDirector: Pick<CameraDirector, 'request'>;
   /** The map's camera now (the map adapter's `camera()`). */
@@ -95,7 +95,7 @@ export class HomeController {
 
   /**
    * The card in view's side gets its lanes and marching chevrons on the free map, as the stop view draws a selected side, in its highlight
-   * colour: which way buses there go, before the stop is opened. Only on the plain map (no stop, route or search, and not while a stop closes).
+   * colour: which way buses there go, before the stop is opened, with its bus platforms and the zebra crossings near it. Only on the plain map (no stop, route or search, and not while a stop closes).
    */
   syncCardLanes(): void {
     const d = this.d;
@@ -112,10 +112,20 @@ export class HomeController {
     this._cardLanes = id;
     const l = id ? d.catIndex()?.locations[id] : null;
     d.mapIntent.writeHome({ laneFocus: { location: l ?? null, colorIndex: MARK_ACTIVE_COLOR } });
-    if (l)
-      void d.geo.lanesFor([l.id]).then(m => {
-        if (this._cardLanes === l.id && !d.stopSession.place) d.mapIntent.writeHome({ lanes: m });
-      });
+    // Its bus platforms and the marked crossings around it too, as an open stop draws them. Cleared when no card has lanes, but not
+    // under an open stop: opening one already cleared them (another place's sides), and its own may be in by now.
+    if (!l && !d.stopSession.place) d.mapIntent.writeHome({ islands: [], crossings: [] });
+    if (!l) return;
+    const mine = () => this._cardLanes === l.id && !d.stopSession.place;
+    void d.geo.lanesFor([l.id]).then(m => {
+      if (mine()) d.mapIntent.writeHome({ lanes: m });
+    });
+    void d.geo.platformsFor([l.id]).then(fs => {
+      if (mine()) d.mapIntent.writeHome({ islands: fs });
+    });
+    void d.geo.crossingsNear([l]).then(fs => {
+      if (mine()) d.mapIntent.writeHome({ crossings: fs });
+    });
   }
 
   /** The carousel came to rest on a card: move the map only if that stop is off-screen or under the sheet. */
