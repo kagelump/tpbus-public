@@ -212,25 +212,16 @@ describe('GeoBundles: crossings and bus platforms', () => {
 });
 
 describe('GeoBundles: signals', () => {
-  const state = { v: 2, intersections: [] };
   const directions = { v: 1, eps: 0, controllers: [] };
 
   it('caches a success: one fetch each, shared by concurrent callers', async () => {
-    const { geo, assets } = fromAssets({ '/geo/signal-state.json': state, '/geo/signal-direction.json': directions });
-    const [a, b] = await Promise.all([geo.signalState(), geo.signalState()]);
-    expect(a).toMatchObject({ v: 2 });
+    const { geo, assets } = fromAssets({ '/geo/signal-direction.json': directions });
+    const [a, b] = await Promise.all([geo.signalDirections(), geo.signalDirections()]);
+    expect(a).toMatchObject({ v: 1, controllers: [] });
     expect(b).toBe(a);
-    await Promise.all([geo.signalDirections(), geo.signalDirections()]);
-    expect(await geo.signalDirections()).toMatchObject({ v: 1, controllers: [] });
-    expect(assets.requests).toEqual(['/geo/signal-state.json', '/geo/signal-direction.json']);
+    expect(assets.requests).toEqual(['/geo/signal-direction.json']);
   });
   it('forgets a failure (HTTP error, network error, a body that does not validate) so the next call retries', async () => {
-    const answers: Answer[] = [notFound, 'throw', ok({ v: 9 }), ok(state)];
-    let calls = 0;
-    const { geo } = make(() => answers[calls++]!);
-    for (let i = 0; i < 3; i++) expect(await geo.signalState()).toBeNull();
-    expect(await geo.signalState()).toMatchObject({ v: 2 });
-    expect(calls).toBe(4);
     const dirAnswers: Answer[] = [notFound, 'throw', ok({ v: 1 }), ok(directions)];
     let dirCalls = 0;
     const d = make(() => dirAnswers[dirCalls++]!).geo;
@@ -260,7 +251,6 @@ describe('GeoBundles: a failure before the first await', () => {
   // forget a failure must forget this one too, instead of caching the null for the session.
   const table = {
     '/geo/route-shapes.json': { v: 1, patterns: {} },
-    '/geo/signal-state.json': { v: 2, intersections: [] },
     '/geo/signal-direction.json': { v: 1, eps: 0, controllers: [] },
   };
 
@@ -269,12 +259,6 @@ describe('GeoBundles: a failure before the first await', () => {
     throwNext();
     expect(await geo.cityShapes('tpe')).toBeNull();
     expect(await geo.cityShapes('tpe')).toMatchObject({ v: 1 });
-  });
-  it('signal state retries on the next call', async () => {
-    const { geo, throwNext } = fromAssets(table);
-    throwNext();
-    expect(await geo.signalState()).toBeNull();
-    expect(await geo.signalState()).toMatchObject({ v: 2 });
   });
   it('signal directions retry on the next call', async () => {
     const { geo, throwNext } = fromAssets(table);
@@ -335,7 +319,6 @@ describe('GeoBundles: timeouts', () => {
     await geo.learnedOverlay('tpe');
     await geo.crossings();
     await geo.platforms();
-    await geo.signalState();
     await geo.signalDirections();
     expect(asked).toEqual([
       ['/geo/lanes/N.json', 15_000],
@@ -343,7 +326,6 @@ describe('GeoBundles: timeouts', () => {
       ['/geo/route-shapes-learned.json', 20_000],
       ['/geo/crossings.json', 15_000],
       ['/geo/bus-platforms.json', 15_000],
-      ['/geo/signal-state.json', 20_000],
       ['/geo/signal-direction.json', 30_000],
     ]);
   });
