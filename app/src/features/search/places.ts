@@ -118,7 +118,7 @@ export function placeRows(places: Places, hits: readonly PlaceHit[], lang: Lang,
         lat,
         lon,
         // the closest number is a real door, but far from the asked one it is only a guess at where the rider means
-        approx: precision !== 'exact' && !(h.nearest && closeDoor(h.number, h.nearest)),
+        approx: precision !== 'exact' && !(h.nearest && !h.pending && closeDoor(h.number, h.nearest)),
         pending: h.pending,
         inArea: PLAN_REGIONS.has(w.region),
         distM: d,

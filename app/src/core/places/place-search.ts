@@ -58,8 +58,9 @@ export interface AddressLocation {
   lat: number;
   lon: number;
   /**
-   * `exact`: the data has this number. `approximate`: estimated from its neighbours (show it as 約略位置). `street`: only the street is
-   * known, because the number can't be placed or its county's house numbers are not loaded (`pending`).
+   * `exact`: the data has this number. `approximate`: estimated from its neighbours (show it as 約略位置). `street`: this number isn't
+   * placed, because the street doesn't have it or its county's house numbers are not loaded (`pending`); the point is then the
+   * closest number the street has (AddressHit.nearest) or, without one, the street's middle.
    */
   precision: 'exact' | 'approximate' | 'street';
 }
@@ -200,7 +201,7 @@ const sectionsAsNamed = (s: string): string =>
 interface AddressSplit {
   head: string;
   typed: string;
-  /** Number-first with no space after the number: only a bare street counts (100台北市… is a postcode). */
+  /** Number-first without 號, 之 or 臨 to mark it a door: only a bare street counts (100 台北市… is a postcode). */
   bare: boolean;
 }
 
@@ -218,8 +219,9 @@ function splitAddress(query: string): AddressSplit[] {
   const out: AddressSplit[] = [];
   // a floor after the street (689 民族東路 3樓, 5F, B1) goes; a 5- or 6-digit lead is always a postcode
   const f = /^\d{5,6}\D/.test(raw) ? null : NUMBER_FIRST.exec(sectionsAsNamed(raw.replace(FLOOR_END, '')));
-  // with a space after it the number is the door even before a city (689 台北市民族東路); without, only before a bare street
-  if (f) out.push({ head: f[2]!, typed: f[1]!, bare: !/^(?:中華民國|[臺台]灣省?)?\s*[臨建]?\d+號?(?:之\d+)?號?\s/u.test(nfkc) });
+  // before a city or district, 3 digits are a postcode (100 台北市…) unless 號, 之 or 臨 says they are the door (689號 台北市民族東路); before a
+  // bare street they are the door either way
+  if (f) out.push({ head: f[2]!, typed: f[1]!, bare: !/號|之|^[臨建]/.test(f[1]!) });
   let tail = raw;
   for (let i = 0; i < 2; i++) tail = tail.replace(POSTCODE, '').replace(COUNTRY, '');
   const m = ADDRESS_TAIL.exec(sectionsAsNamed(tail));
@@ -344,9 +346,9 @@ const PRECISION_RANK = { exact: 0, approximate: 1, street: 2 } as const;
  * query without a number.
  *
  * Ranking: a placed door (exact or approximate) first, then a street answer waiting for its county's house numbers (pending: a load
- * that fails leaves it so, and it must not sit above real doors), then a street-only answer; within each, preferred county
- * (`regions`), then distance to `near`, since for a street name in many places the rider almost always means the one nearby, even if
- * only estimated there; then exact before approximate, then loaded before pending.
+ * that fails leaves it so, and it must not sit above real doors), then streets without the number (at their closest number); within
+ * the first two, preferred county (`regions`), then distance to `near`, since for a street name in many places the rider almost
+ * always means the one nearby, even if only estimated there; within the last, nearest district first, then closest numbers.
  */
 export function searchAddress(ix: PlaceIndex, query: string, limit = 20, streets = true, rank: AddressRank = {}): AddressHit[] {
   const { near, regions } = rank;
@@ -513,7 +515,8 @@ export function searchPlaces(ix: PlaceIndex, query: string, opts: PlaceSearchOpt
   }
   ranked.sort((a, b) => a.match - b.match || Number(a.alias) - Number(b.alias) || a.d - b.d || a.len - b.len || a.order - b.order);
   // a door that is (or will be) where asked comes first; a stand-in (closest number, or a street) only after every place that matches
-  const standIn = (h: AddressHit) => h.location.precision === 'street' && !h.pending;
+  // (a closest number shown while the county's own data loads is a stand-in too)
+  const standIn = (h: AddressHit) => h.location.precision === 'street' && (!h.pending || !!h.nearest);
   const shown = addresses.filter(h => !standIn(h)).slice(0, Math.max(Math.ceil(limit / 2), limit - ranked.length));
   return [...shown, ...ranked.map(r => r.hit), ...addresses.filter(standIn)].slice(0, limit);
 }
