@@ -114,11 +114,11 @@ try {
   const plainMapLoads = async () => {
     const streetRest = (await page.evaluate(() => window.__tpbus.view.camera().zoom)) + 2;
     const loads = await moveAbout();
-    const cardLanes = await page.evaluate(() => window.__tpbus.diagnostics.gl().scene.laneDraw.length > 0);
-    if (!cardLanes) return loads;
+    // The card in view (homeState.marks.active): its lanes and bay at any zoom it is highlighted, and its platforms and crossings only
+    // once the map rests at street zoom (features/home/controller.ts CARD_STREET_MIN_ZOOM), which the zoom in two levels reached from z14.
+    const card = await page.evaluate(() => !!window.__tpbus.homeState.marks.active);
+    if (!card) return loads;
     const { lanes: _l, bays: _b, ...rest } = loads;
-    // Its platforms and crossings only once the map rests at street zoom (features/home/controller.ts CARD_STREET_MIN_ZOOM): the zoom
-    // in two levels reached it from z14.
     if (!(streetRest >= 16)) return rest;
     const { islands: _i, zebra: _z, ...off } = rest;
     return off;
