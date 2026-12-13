@@ -11,16 +11,20 @@
 //
 // Tainan's bus site (2384.tainan.gov.tw, `feed` 'tn') runs the same vendor API: its directions are asked by route id and `goback`
 // (`fetchFeed`), and its rows, which name TDX's SubRouteID and StopID, are mapped onto the pattern by stop id rather than by `seq`.
+// Taoyuan's bus site (tao.ibus.lhy.com.tw, `feed` 'ty') has its own JSON API (core/ty-eta), one route id per direction; its rows name
+// TDX's StopID and are mapped the same way, under the direction's own sub-route.
 import { intercityArrivals, type IntercityLive, type IntercityLiveRow, type IntercityMode } from '../core/intercity-arrivals';
 import { isScheduledId, liveKey, patternKey, type IntercityLivePath, type LiveFeed } from '../core/intercity';
 import { KlSnapshots, parseKlDirection } from '../core/kl-eta';
+import { parseTyDirection } from '../core/ty-eta';
 import type { ArrivalScope, ArrivalsResult, Id, StaticIndex } from '../core/types';
 import type { Clock, Log } from '../ports';
 
 /** One Keelung eBus direction's download: the body (JSON text or parsed) and the device time it arrived. */
 export interface KlTransport {
   fetchPath(path: number, signal?: AbortSignal): Promise<{ body: unknown; receivedAt: number }>;
-  /** One direction of another site on the same vendor API (Tainan: `tn`); absent where that site cannot be reached. */
+  /** One direction of another live site (Tainan: `tn`, by route and goback; Taoyuan: `ty`, by route alone); absent where that site
+   *  cannot be reached. */
   fetchFeed?(feed: LiveFeed, route: number, goback: 0 | 1, signal?: AbortSignal): Promise<{ body: unknown; receivedAt: number }>;
 }
 export interface IntercityDeps {
@@ -91,7 +95,7 @@ export class IntercityService {
     const ask = p.feed ? t.fetchFeed!(p.feed, path, p.goback ?? 0) : t.fetchPath(path);
     s.inflight = ask
       .then(({ body, receivedAt }) => {
-        const dir = parseKlDirection(body, path);
+        const dir = p.feed === 'ty' ? parseTyDirection(body, path, p.subRoute) : parseKlDirection(body, path);
         if (!dir) throw new Error(`${p.feed ?? 'Keelung eBus'} ${key}: unusable answer`);
         this.snaps.ingest(dir, receivedAt, key);
         s.fetchedAt = receivedAt;
