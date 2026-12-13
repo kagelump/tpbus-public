@@ -39,6 +39,9 @@ export interface NativeRendererBridge {
     routeShapes?: boolean;
     /** The native reads a track's knots as columns (`motion`). Absent: knot objects only (Android today). A wire detail, not a capability. */
     compactMotion?: boolean;
+    /** The native draws the YouBike stations from the app's catalog (contract §20). Absent: older binaries and Android. */
+    bikeStations?: boolean;
+    bikeCounts?: boolean;
     /** The native knows the journey planner's 'planLeg' highlight kind. Absent: an Android binary that refuses it (iOS draws any kind). */
     planLegs?: boolean;
   }>;
@@ -219,6 +222,8 @@ export class NativeRendererClient implements TPBusRenderer, RendererDiagnostics 
       persistentOfflineBasemap: caps.persistentOfflineBasemap,
       stopCatalog: caps.stopCatalog === true,
       routeShapes: this.routeShapes,
+      bikeStations: caps.bikeStations === true,
+      bikeCounts: caps.bikeCounts === true,
     };
   }
 

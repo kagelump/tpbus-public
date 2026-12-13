@@ -7,6 +7,8 @@ import { busFeeds } from './bus-feeds';
 import { startPerfScenarios } from './perf-scenarios';
 import { wireTelemetry } from './telemetry-wiring';
 import { MapCard } from '../ui/map-card';
+import type { BikeStationsController } from '../features/bikes/controller';
+import { BIKE_LOAD_ZOOM } from '../core/bike-zoom';
 import { DataClient, deferredWorkerHost } from '../data/client';
 import type { DevData } from './dev-data';
 import { LIVE_POLLER_PORTS, MIN_DELAY_MS, Poller } from '../data/poller';
@@ -233,6 +235,7 @@ export interface AppEnv {
 }
 
 /** The app root: builds and wires everything for the environment `env` and starts the boot. */
+
 export function bootstrap(env: AppEnv): void {
   // The environment under main.ts's old names. Each field that only a dev, test, perf or native regression build sets is read behind
   // that build's flag, so a build without it still folds the field to a constant and drops the code it guards (the perf runner, the
@@ -443,6 +446,8 @@ export function bootstrap(env: AppEnv): void {
     routeOverlayChange: new Channel<[]>(),
     locationTap: new Channel<[locationId: string]>(),
     stopChoose: new Channel<[options: TapDot[]]>(),
+    /** A tap on a YouBike station (contract §20). */
+    bikeTap: new Channel<[stationId: string]>(),
     /** A tap on bare map: a subscriber that closes a card claims it (the host then skips its own empty-map handling). */
     emptyTap: new ClaimChannel<[]>(),
     /** A long press on the map (the GL JS renderer): the planner's dropped pin. */
@@ -469,6 +474,7 @@ export function bootstrap(env: AppEnv): void {
     onRouteOverlayChange: mapEvents.routeOverlayChange,
     onLocationTap: mapEvents.locationTap,
     onStopChoose: mapEvents.stopChoose,
+    onBikeStationTap: mapEvents.bikeTap,
     onEmptyTap: mapEvents.emptyTap,
     onLongPress: mapEvents.longPress,
   });
@@ -1443,6 +1449,21 @@ export function bootstrap(env: AppEnv): void {
       tlog('stops drawn from the quick copy', tBoot, { places: q.places.length });
     });
     ensureMapCard();
+    bikeMove(mapHost.camera());
+    mapEvents.freeMove.on(bikeMove);
+    mapEvents.stopMove.on(bikeMove);
+    mapEvents.routeGestureMove.on(bikeMove);
+    mapEvents.bikeTap.on(id => {
+      mapCard?.close(); // the label replaces any open card
+      bikes(b => b.tap(id));
+    });
+    // A tap on bare map first drops the bike label (and does nothing else, as when it closes a card); any other tap on the map drops it too.
+    mapEvents.emptyTap.on(() => bikeCtl?.clear() ?? false);
+    const dropBikeLabel = () => void bikeCtl?.clear();
+    mapEvents.placeTap.on(dropBikeLabel);
+    mapEvents.routeStopTap.on(dropBikeLabel);
+    mapEvents.locationTap.on(dropBikeLabel);
+    language.subscribe(() => bikeCtl?.relabel());
     console.info('[tpbus] boot: map loaded');
     // A finger's tap on a stop waits out a possible double tap before it opens. Start the stop's arrivals download now, so the cards
     // fill as the sheet comes up. A double tap leaves it unused: the download expires from the ETA gate's short reuse window.
@@ -4015,6 +4036,35 @@ export function bootstrap(env: AppEnv): void {
   let signalsLoading = false;
   let signalDirectionsLoaded = false;
   let mapCard: MapCard | null = null;
+  /** The YouBike stations (features/bikes, its own chunk): loaded the first time the map nears their zoom; from the store build that ships
+   *  them on (`BIKE_MIN_NATIVE`), and always on the web. */
+  let bikeStations: Promise<BikeStationsController | null> | null = null;
+  /** The controller once its chunk is in (a tap elsewhere clears its label synchronously). */
+  let bikeCtl: BikeStationsController | null = null;
+  const bikes = (then: (b: BikeStationsController) => void) => void bikeStations?.then(b => b && then(b));
+  function bikeMove({ zoom, center }: Camera) {
+    if (!bikeStations && zoom >= BIKE_LOAD_ZOOM)
+      bikeStations = import('../features/bikes')
+        .then(m =>
+          m.startBikeStations({
+            native: isNativeApp(),
+            nativeVersion: () => nativeVersion(OTA?.updater),
+            fetch: liveGeoFetch,
+            map: mapHost,
+            camera: cameraDirector,
+            drawn: () => !!mapHost.caps?.bikeStations,
+            countsDrawn: () => !!mapHost.caps?.bikeCounts,
+            announce,
+            lang: () => uiLang(),
+          }),
+        )
+        .then(b => (bikeCtl = b))
+        .catch(() => {
+          bikeStations = null; // a chunk that failed to load is asked for again on the next move
+          return null;
+        });
+    bikes(b => b.moved(zoom, center));
+  }
   /** The bottom card (a tapped light, or the chooser for overlapping stops); created once the map is up. */
   function ensureMapCard(): MapCard {
     if (mapCard) return mapCard;
@@ -4028,6 +4078,7 @@ export function bootstrap(env: AppEnv): void {
     mc.onChoose = o => mapHost.selectDot(o.lid, o.pid);
     mc.onChange = () => {
       mapHost.stops?.schedule(0);
+      if (mc.isOpen()) bikeCtl?.clear(); // a light's card or the stop chooser: the bike label goes
       // The card can open with no page input (a native map tap, the chooser replayed after the data): Back must still know it (#639).
       syncBrowserBackArmed();
     };

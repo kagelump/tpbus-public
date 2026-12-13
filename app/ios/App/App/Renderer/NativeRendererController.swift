@@ -78,6 +78,8 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     static let stops = "tpbus-stops"
     static let stopsActive = "tpbus-stops-active"
     static let signals = "tpbus-signals"
+    static let bikes = "tpbus-bikes"
+    static let bikeCounts = "tpbus-bike-counts"
     static let callouts = "tpbus-callouts"
     static let riderAccuracy = "tpbus-rider-acc"
     static let riderCone = "tpbus-rider-cone"
@@ -111,6 +113,11 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     static let routeStop = "tpbus-route-stop"
     static let routeDest = "tpbus-route-dest"
     static let routeStopLabel = "tpbus-route-stop-label"
+    static let bikeRing = "tpbus-bike-ring"
+    static let bikeIcon = "tpbus-bike-icon"
+    static let bikeLabel = "tpbus-bike-label"
+    static let bikeCountDot = "tpbus-bike-count-dot"
+    static let bikeCount = "tpbus-bike-count"
     static let stopDot = "tpbus-stop-dot"
     static let stopGlyph = "tpbus-stop-glyph"
     static let callout = CalloutStyle.calloutLayer
@@ -189,6 +196,28 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
   private var shapeSourcesRequested = Set<String>()
   /** One road-shape read at a time, in order, so a later source never lands before the launch read it adds to. */
   private let shapeQueue = DispatchQueue(label: "org.hinoka.tpbus.route-shapes", qos: .utility)
+  /**
+   * The YouBike stations (contract §20), read from the same file the page loads (`public/geo/youbike.json` in the app bundle, outside the
+   * native fingerprint). The plugin reports `bikeStations` when it is there. Read off the main thread the first time the scene shows them.
+   */
+  static let bikeCatalogURL = Bundle.main.url(forResource: "youbike", withExtension: "json", subdirectory: "public/geo")
+  /** The stations as map features; nil until read. */
+  private var bikeFeatures: [MLNShape]?
+  /** The stations' positions by id (live counts are placed on them). */
+  private var bikeCoordinates: [String: CLLocationCoordinate2D] = [:]
+  /** Whether this style's counts source holds the scene's `bikeCounts`. */
+  private var bikeCountsWritten = false
+  /** From this zoom a counted badge is a pill with its number (bike-layer.ts BIKE_COUNT_ZOOM). */
+  private static let bikeCountZoom = 16.0
+  private var bikeCatalogLoading = false
+  /** Whether this style's bike source holds the stations (written once per style, when first shown). */
+  private var bikeSourceFilled = false
+  /** Zoom the stations show from, and how far above it they fade in (core/bike-zoom.ts). */
+  private static let bikeMinZoom = 15.0
+  private static let bikeFadeZoom = 0.3
+  private static let bikeHex = "#1f6fc4"
+  /** The tapped station's label colour (ui/bike-glyph.ts BIKE_INK). */
+  private static let bikeInkHex = "#174f8c"
   /** Bus paths sent by road-shape reference before the road shapes finished loading, by path id: committed once they load (§18). */
   private var pendingShapePaths: [String: WireMotionPath] = [:]
   private var gestureSinceTiltSettle = false
@@ -431,7 +460,9 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       location: tx.replace.location ?? prev.location,
       interaction: tx.replace.interaction ?? prev.interaction,
       profile: tx.replace.profile ?? prev.profile,
-      watches: tx.replace.watches ?? prev.watches
+      watches: tx.replace.watches ?? prev.watches,
+      bikes: tx.replace.bikes ?? prev.bikes,
+      bikeCounts: tx.replace.bikeCounts ?? prev.bikeCounts
     )
     if tx.replace.watches != nil {
       let ids = Set((scene.watches ?? []).map(\.id))
@@ -457,6 +488,10 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     if let sig = tx.replace.signals {
       overlay.setSignals(sig.heads)
       if styleLoaded { syncSignalsLayer() }
+    }
+    if (tx.replace.bikes != nil || tx.replace.bikeCounts != nil) && styleLoaded {
+      if tx.replace.bikeCounts != nil { bikeCountsWritten = false }
+      syncBikeLayer()
     }
     if tx.replace.context != nil && styleLoaded { syncTransitContextLayers(previous: prev.context) }
     if tx.replace.basemap != nil && styleLoaded { syncBasemapPresentation() }
@@ -545,6 +580,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
         if styleLoaded {
           syncTransitContextLayers()
           syncSignalsLayer()
+          syncBikeLayer()
           syncBasemapPresentation()
           syncRiderLayer()
         }
@@ -1393,6 +1429,60 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     headLayer.iconIgnoresPlacement = NSExpression(forConstantValue: true)
     addBelowCallouts(headLayer)
 
+    // 4b. YouBike stations (contract §20): a generic bicycle badge (not the operator's logo) from bikeMinZoom up while the scene shows
+    // them, below the stops (added next), so a stop wins where both sit; the open card's station ringed.
+    registerBikeImage(in: style)
+    let bikeSrc = emptySource(Src.bikes)
+    bikeSourceFilled = false
+    let bikeRing = MLNCircleStyleLayer(identifier: Layer.bikeRing, source: bikeSrc)
+    bikeRing.minimumZoomLevel = Float(Self.bikeMinZoom)
+    bikeRing.predicate = NSPredicate(format: "id == %@", "")
+    bikeRing.circleRadius = Self.byZoom([Self.bikeMinZoom: 13, Self.bikeCountZoom: 26, 18: 30]) // round a count's pill too
+    bikeRing.circleColor = NSExpression(forConstantValue: UIColor.clear)
+    bikeRing.circleStrokeColor = NSExpression(forConstantValue: UIColor(hexString: Self.bikeHex))
+    bikeRing.circleStrokeWidth = NSExpression(forConstantValue: 2.5)
+    bikeRing.isVisible = false
+    addBelowCallouts(bikeRing)
+    let bikeIcon = MLNSymbolStyleLayer(identifier: Layer.bikeIcon, source: bikeSrc)
+    bikeIcon.minimumZoomLevel = Float(Self.bikeMinZoom)
+    bikeIcon.iconImageName = NSExpression(forConstantValue: "tpbus-bike")
+    bikeIcon.iconScale = Self.byZoom([Self.bikeMinZoom: 0.7, 18: 1])
+    bikeIcon.iconOpacity = Self.byZoom([Self.bikeMinZoom: 0, Self.bikeMinZoom + Self.bikeFadeZoom: 1])
+    bikeIcon.iconAllowsOverlap = NSExpression(forConstantValue: true)
+    bikeIcon.iconIgnoresPlacement = NSExpression(forConstantValue: true)
+    bikeIcon.isVisible = false
+    addBelowCallouts(bikeIcon)
+    // Live counts (§20 `bikeCounts`) over the plain badges of the stations they name: below bikeCountZoom a disc in the count's tone
+    // (normal adds nothing there), from it a pill with the number. Image and text are per-feature attributes (`dot`, `img`, `t`, `ink`).
+    let countSrc = emptySource(Src.bikeCounts)
+    bikeCountsWritten = false
+    let countDot = MLNSymbolStyleLayer(identifier: Layer.bikeCountDot, source: countSrc)
+    countDot.minimumZoomLevel = Float(Self.bikeMinZoom)
+    countDot.maximumZoomLevel = Float(Self.bikeCountZoom)
+    countDot.predicate = NSPredicate(format: "tone != 0")
+    countDot.iconImageName = NSExpression(forKeyPath: "dot")
+    countDot.iconScale = Self.byZoom([Self.bikeMinZoom: 0.7, 18: 1])
+    countDot.iconOpacity = Self.byZoom([Self.bikeMinZoom: 0, Self.bikeMinZoom + Self.bikeFadeZoom: 1])
+    countDot.iconAllowsOverlap = NSExpression(forConstantValue: true)
+    countDot.iconIgnoresPlacement = NSExpression(forConstantValue: true)
+    countDot.isVisible = false
+    addBelowCallouts(countDot)
+    let count = MLNSymbolStyleLayer(identifier: Layer.bikeCount, source: countSrc)
+    count.minimumZoomLevel = Float(Self.bikeCountZoom)
+    count.iconImageName = NSExpression(forKeyPath: "img")
+    count.iconScale = Self.byZoom([Self.bikeCountZoom: 0.85, 18: 1])
+    count.iconAllowsOverlap = NSExpression(forConstantValue: true)
+    count.iconIgnoresPlacement = NSExpression(forConstantValue: true)
+    count.text = NSExpression(forKeyPath: "t")
+    count.textFontNames = NSExpression(forConstantValue: ["Noto Sans Bold"])
+    count.textFontSize = Self.byZoom([Self.bikeCountZoom: 11.5, 18: 13.5])
+    count.textOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: Self.bikePill.textDx / 13.5, dy: 0)))
+    count.textColor = NSExpression(format: "CAST(ink, 'UIColor')") // a hex string attribute, as the highlights' `color`
+    count.textAllowsOverlap = NSExpression(forConstantValue: true)
+    count.textIgnoresPlacement = NSExpression(forConstantValue: true)
+    count.isVisible = false
+    addBelowCallouts(count)
+
     // 5. Boarding stops & built-in MapLibre C++ symbol collision for bilingual stop labels
     // Stop markers as the web map draws them (backends/gl-js/stop-layer.ts): a rounded square, tinted per stop (a template image is an SDF icon, so
     // its colour is data-driven and it gets a real halo), with a white bus on it from zoom 13.5. Sized by zoom only, as there.
@@ -1565,6 +1655,28 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       obstacles.iconOpacity = NSExpression(forConstantValue: Self.pathObstaclesVisible ? 0.45 : 0)
       obstacles.minimumZoomLevel = 12 // where buses first show (appearance.minFleetZoom)
       if Self.pathPills { style.addLayer(obstacles) } else { addBelowCallouts(obstacles) }
+    }
+
+    // 6d. The tapped YouBike station's label (contract §20): the page's text (name, then "YouBike 2.0 · N docks"), above the stop labels so
+    // it always shows once tapped, as the web map's `bike-label`.
+    do {
+      let l = MLNSymbolStyleLayer(identifier: Layer.bikeLabel, source: emptySource(Src.bikes))
+      l.minimumZoomLevel = Float(Self.bikeMinZoom)
+      l.predicate = NSPredicate(format: "id == %@", "")
+      l.text = NSExpression(forConstantValue: "")
+      l.textFontNames = NSExpression(forConstantValue: ["Noto Sans Bold"])
+      l.textFontSize = Self.byZoom([Self.bikeMinZoom: 13, 18: 14])
+      l.textLineHeight = NSExpression(forConstantValue: 1.25)
+      l.maximumTextWidth = NSExpression(forConstantValue: 24)
+      // Centred under the badge (or pill): to one side it ran off the screen's edge and covered the neighbours' pills.
+      l.textAnchor = NSExpression(forConstantValue: "top")
+      l.textOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: 1.15)))
+      l.textAllowsOverlap = NSExpression(forConstantValue: true)
+      l.textColor = NSExpression(forConstantValue: UIColor(hexString: Self.bikeInkHex))
+      l.textHaloColor = NSExpression(forConstantValue: UIColor.white)
+      l.textHaloWidth = NSExpression(forConstantValue: 2)
+      l.isVisible = false
+      addBelowCallouts(l)
     }
 
     // 7. Rider GPS / estimatedJourney dot
@@ -2113,6 +2225,164 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     )
   }
 
+  // MARK: - YouBike stations (contract §20)
+
+  /** Shows or hides the stations, rings the tapped one and labels it; reads the catalog the first time they are shown. */
+  private func syncBikeLayer() {
+    guard styleLoaded, let style = mapView.style else { return }
+    let state = scene.bikes ?? WireBikeStationsState(visible: false)
+    if state.visible, bikeFeatures == nil { loadBikeCatalog() }
+    let shapes = bikeFeatures ?? []
+    let on = state.visible && !shapes.isEmpty
+    if on, !bikeSourceFilled {
+      writeSource(style, Src.bikes, shapes)
+      bikeSourceFilled = true
+    }
+    style.layer(withIdentifier: Layer.bikeIcon)?.isVisible = on
+    if on, !bikeCountsWritten {
+      writeSource(style, Src.bikeCounts, bikeCountShapes())
+      bikeCountsWritten = true
+    }
+    style.layer(withIdentifier: Layer.bikeCountDot)?.isVisible = on
+    style.layer(withIdentifier: Layer.bikeCount)?.isVisible = on
+    if let ring = style.layer(withIdentifier: Layer.bikeRing) as? MLNCircleStyleLayer {
+      ring.isVisible = on
+      ring.predicate = NSPredicate(format: "id == %@", state.selectedId ?? "")
+    }
+    if let label = style.layer(withIdentifier: Layer.bikeLabel) as? MLNSymbolStyleLayer {
+      let text = state.selectedId != nil ? (state.label ?? "") : ""
+      label.isVisible = on && !text.isEmpty
+      label.predicate = NSPredicate(format: "id == %@", state.selectedId ?? "")
+      label.text = NSExpression(forConstantValue: text)
+    }
+  }
+
+  /** The scene's live counts as features on the stations they name (a station this catalog lacks is skipped). */
+  private func bikeCountShapes() -> [MLNShape] {
+    guard let c = scene.bikeCounts else { return [] }
+    var out: [MLNShape] = []
+    out.reserveCapacity(c.ids.count)
+    for (i, id) in c.ids.enumerated() {
+      guard let at = bikeCoordinates[id], i < c.n.count, i < c.tone.count else { continue }
+      let tone = WireBikeCountsState.tone(c.tone[i])
+      let f = MLNPointFeature()
+      f.coordinate = at
+      f.attributes = [
+        "id": id, "tone": tone, "t": WireBikeCountsState.text(c.n[i]),
+        "dot": "tpbus-bike-dot\(tone)", "img": "tpbus-bike-pill\(tone)", "ink": Self.bikeToneLooks[tone].ink,
+      ]
+      out.append(f)
+    }
+    return out
+  }
+
+  /** `public/geo/youbike.json`'s stations as point features (`id` only: the page has the names and draws the card), off the main thread. */
+  private func loadBikeCatalog() {
+    guard let url = Self.bikeCatalogURL, !bikeCatalogLoading else { return }
+    bikeCatalogLoading = true
+    DispatchQueue.global(qos: .utility).async { [weak self] in
+      let t0 = CFAbsoluteTimeGetCurrent()
+      var shapes: [MLNShape] = []
+      if let data = try? Data(contentsOf: url),
+         let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+         let rows = obj["stations"] as? [[Any]]
+      {
+        shapes.reserveCapacity(rows.count)
+        for r in rows {
+          guard r.count >= 3, let id = r[0] as? String, let lon = (r[1] as? NSNumber)?.doubleValue, let lat = (r[2] as? NSNumber)?.doubleValue else { continue }
+          let f = MLNPointFeature()
+          f.coordinate = CLLocationCoordinate2D(latitude: lat, longitude: lon)
+          f.attributes = ["id": id]
+          shapes.append(f)
+        }
+      } else {
+        NSLog("[tpbus] bike stations: unreadable; none are drawn")
+      }
+      let ms = Int((CFAbsoluteTimeGetCurrent() - t0) * 1000)
+      DispatchQueue.main.async {
+        guard let self else { return }
+        NSLog("[tpbus] bike stations: %d read off main in %d ms", shapes.count, ms)
+        self.bikeCatalogLoading = false
+        if shapes.isEmpty { return } // unreadable: nothing drawn; the next scene update tries again
+        self.bikeFeatures = shapes
+        self.bikeCoordinates = Dictionary(
+          shapes.compactMap { s in (s as? MLNPointFeature).flatMap { f in (f.attributes["id"] as? String).map { ($0, f.coordinate) } } },
+          uniquingKeysWith: { a, _ in a }
+        )
+        self.bikeCountsWritten = false
+        self.syncBikeLayer()
+      }
+    }
+  }
+
+  /** A badge's look by tone (renderer-api `BikeTone`; backends/gl-js/bike-layer.ts BIKE_TONE_LOOKS): fill, ring, bicycle and text. */
+  private static let bikeToneLooks: [(fill: String, ring: String, ink: String)] = [
+    (bikeHex, "#ffffff", "#ffffff"), // normal
+    ("#ffffff", bikeHex, bikeHex), // empty: hollow
+    ("#6b717a", "#ffffff", "#ffffff"), // out of service: grey
+    (bikeHex, "#e8a33d", "#ffffff"), // warn (reserved)
+  ]
+  /** A count's pill (pt, without the shadow margin), and how far right of its centre the number sits (bike-layer.ts BIKE_PILL). */
+  private static let bikePill = (w: CGFloat(48), h: CGFloat(24), margin: CGFloat(3), textDx: 9.0)
+
+  /** A rounded badge (a disc when w = h) with a soft shadow and a ring, and the bicycle at `bikeAt` (`bikeSize` across). */
+  private static func bikeBadgeImage(canvas: CGSize, w: CGFloat, h: CGFloat, bikeAt: CGPoint, bikeSize: CGFloat, look: (fill: String, ring: String, ink: String)) -> UIImage {
+    UIGraphicsImageRenderer(size: canvas).image { ctx in
+      let body = UIBezierPath(roundedRect: CGRect(x: (canvas.width - w) / 2, y: (canvas.height - h) / 2, width: w, height: h), cornerRadius: h / 2)
+      ctx.cgContext.saveGState()
+      ctx.cgContext.setShadow(offset: CGSize(width: 0, height: 1), blur: 3, color: UIColor(white: 0, alpha: 0.28).cgColor)
+      UIColor(hexString: look.fill).setFill()
+      body.fill()
+      ctx.cgContext.restoreGState()
+      UIColor(hexString: look.ring).setStroke()
+      body.lineWidth = 2
+      body.stroke()
+      // The bicycle, in a 24-unit box.
+      let u = bikeSize / 24
+      func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: bikeAt.x + (x - 12) * u, y: bikeAt.y + (y - 12) * u) }
+      let bike = UIBezierPath()
+      bike.append(UIBezierPath(arcCenter: p(5.5, 16), radius: 4 * u, startAngle: 0, endAngle: .pi * 2, clockwise: true)) // back wheel
+      bike.append(UIBezierPath(arcCenter: p(18.5, 16), radius: 4 * u, startAngle: 0, endAngle: .pi * 2, clockwise: true)) // front wheel
+      bike.move(to: p(5.5, 16)) // frame: rear hub → crank → head → seat → rear hub
+      bike.addLine(to: p(11, 16))
+      bike.addLine(to: p(16, 8.5))
+      bike.addLine(to: p(9, 8.5))
+      bike.addLine(to: p(5.5, 16))
+      bike.move(to: p(11, 16))
+      bike.addLine(to: p(8, 6.5)) // seat tube up to the saddle
+      bike.move(to: p(6.5, 6.5))
+      bike.addLine(to: p(10, 6.5)) // saddle
+      bike.move(to: p(18.5, 16))
+      bike.addLine(to: p(15.5, 6)) // fork up to the bars
+      bike.addLine(to: p(18, 6))
+      UIColor(hexString: look.ink).setStroke()
+      bike.lineWidth = 2 * u
+      bike.lineCapStyle = .round
+      bike.lineJoinStyle = .round
+      bike.stroke()
+    }
+  }
+
+  /**
+   * The station badge (a white bicycle on a 24 pt blue disc with a white ring and a soft shadow, on a 30 pt image), and per tone a disc
+   * (`tpbus-bike-dot<tone>`) and a count's pill (`tpbus-bike-pill<tone>`), as the web map draws them (backends/gl-js/bike-layer.ts).
+   */
+  private func registerBikeImage(in style: MLNStyle) {
+    guard style.image(forName: "tpbus-bike") == nil else { return }
+    let disc = CGSize(width: 30, height: 30)
+    func badge(_ look: (fill: String, ring: String, ink: String)) -> UIImage {
+      Self.bikeBadgeImage(canvas: disc, w: 24, h: 24, bikeAt: CGPoint(x: 15, y: 15), bikeSize: 24 * 0.62, look: look)
+    }
+    style.setImage(badge(Self.bikeToneLooks[0]), forName: "tpbus-bike")
+    let pill = Self.bikePill
+    let canvas = CGSize(width: pill.w + pill.margin * 2, height: pill.h + pill.margin * 2)
+    for (tone, look) in Self.bikeToneLooks.enumerated() {
+      style.setImage(badge(look), forName: "tpbus-bike-dot\(tone)")
+      let bikeAt = CGPoint(x: pill.margin + pill.h / 2 + 1, y: canvas.height / 2)
+      style.setImage(Self.bikeBadgeImage(canvas: canvas, w: pill.w, h: pill.h, bikeAt: bikeAt, bikeSize: pill.h * 0.62, look: look), forName: "tpbus-bike-pill\(tone)")
+    }
+  }
+
   /** The stop marker's square (a template, so MapLibre tints it per stop) and the white bus drawn on it, both 20 pt at icon scale 1. */
   private func registerStopImages(in style: MLNStyle) {
     let size = CGSize(width: 20, height: 20)
@@ -2338,6 +2608,22 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       }
     }
 
+    // YouBike stations, once fully faded in (a badge still fading in is a tap on the map, as on GL JS).
+    if styleLoaded, scene.bikes?.visible == true, mapView.zoomLevel >= Self.bikeMinZoom + Self.bikeFadeZoom {
+      let box = CGRect(x: pt.x - 22, y: pt.y - 22, width: 44, height: 44)
+      var seenBikes = Set<String>()
+      // A count's pill is wider than the disc: a tap anywhere along it counts as on the badge (its length off the distance across).
+      let counted = mapView.zoomLevel >= Self.bikeCountZoom ? Set(scene.bikeCounts?.ids ?? []) : []
+      let halfRun = (Self.bikePill.w - Self.bikePill.h) / 2 * (mapView.zoomLevel >= 18 ? 1 : 0.85)
+      for f in mapView.visibleFeatures(in: box, styleLayerIdentifiers: [Layer.bikeIcon]) {
+        if let bid = f.attribute(forKey: "id") as? String, seenBikes.insert(bid).inserted {
+          let anchor = mapView.convert(f.coordinate, toPointTo: mapView)
+          let dx = counted.contains(bid) ? max(0, abs(pt.x - anchor.x) - halfRun) : pt.x - anchor.x
+          candidates.append(.bikeStation(id: bid, distance: Double(hypot(dx, pt.y - anchor.y))))
+        }
+      }
+    }
+
     candidates.append(.map(lon: coord.longitude, lat: coord.latitude))
     let sorted = HitCandidateSorter.sort(candidates)
     interactionSeq += 1
@@ -2468,6 +2754,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     applyBasemapPaints(in: style)
     syncTransitContextLayers()
     syncSignalsLayer()
+    syncBikeLayer()
     syncBasemapPresentation()
     syncRiderLayer()
   }

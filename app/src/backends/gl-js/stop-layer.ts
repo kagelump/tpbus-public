@@ -327,7 +327,7 @@ export class StopLayer {
     this.schedule(0);
   }
   /** The stop a tap on a visible label means (the label's text box, which can reach far from its dot), if any. */
-  labelAt(x: number, y: number): { pid: string; lid: string } | null {
+  labelAt(x: number, y: number): { pid: string; lid: string; at: { x: number; y: number } | null } | null {
     const f = this.map.queryRenderedFeatures(
       [
         [x - 3, y - 3],
@@ -336,7 +336,8 @@ export class StopLayer {
       { layers: ['stop-label'] },
     )[0];
     if (!f || !f.properties.lid) return null;
-    return { pid: String(f.properties.pid), lid: String(f.properties.lid) };
+    const at = f.geometry.type === 'Point' ? this.map.project(f.geometry.coordinates as [number, number]) : null;
+    return { pid: String(f.properties.pid), lid: String(f.properties.lid), at };
   }
   /** Stop dots under (near) a screen point, for taps. Skips dots that are not drawn. */
   dotsAt(x: number, y: number, pad = 24, routeOnly = false): TapDot[] {

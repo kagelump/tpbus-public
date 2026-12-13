@@ -13,12 +13,15 @@ import {
   type SceneSnapshot,
   type SemanticHighlight,
   type SignalHead,
+  type BikeCountsState,
+  type BikeStationsState,
   type StopPresentation,
   type TPBusRenderer,
   type VehicleTrack,
   type LocationPresentation,
   type RenderProfile,
 } from '../renderer-api';
+import type { BikeStation } from '../core/bike-stations';
 
 import { ScenePresenter } from './scene-presenter';
 import { CameraDriver, toAxes, toCamera } from './camera-driver';
@@ -97,6 +100,8 @@ interface RendererMapHostCommon {
   /** Makes the renderer: at `init` (GL builds its map there, in `container`, at `start`), and again for a replacement after a failure. */
   readonly makeRenderer: (at: { container: string; start: Camera; themes: ViewThemes }) => HostRenderer | Promise<HostRenderer>;
   readonly recovery: RecoveryPolicy;
+  /** The app's YouBike catalog for a renderer in the page (GL JS) that draws it from there; a native renderer reads its own file. */
+  readonly bikeCatalog?: (stations: readonly BikeStation[]) => void;
   /** `gl`: the renderer's MapLibre map once it is built (`glMap`: the view hook's `view.gl`, the live camera and the map's events). */
   readonly glMap?: () => unknown;
   /** A class the page's root element takes at `init` (native: `native-map`, which lets the native map show through the page). */
@@ -315,6 +320,36 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     this.presenter?.setCallbacks({ onSignalTap: fn ?? undefined });
   }
 
+  private bikeTap: ((stationId: string) => void) | null = null;
+  /** A tap on a YouBike station the renderer drew (`bikeStations`). Null leaves those hits to the targets below them. */
+  get onBikeStationTap(): ((stationId: string) => void) | null {
+    return this.bikeTap;
+  }
+  set onBikeStationTap(fn: ((stationId: string) => void) | null) {
+    this.bikeTap = fn;
+    this.presenter?.setCallbacks({ onBikeStationTap: fn ?? undefined });
+  }
+  /** The bike station layer as the app last set it (contract §20). */
+  private bikes: BikeStationsState | null = null;
+  /** Show or hide the YouBike stations, and ring the open card's station. A renderer without `bikeStations` draws none. */
+  setBikes(bikes: BikeStationsState): void {
+    this.bikes = bikes;
+    this.presenter?.updateBikes({ bikes });
+  }
+  /** Live counts on the badges near the camera (§20). A renderer without `bikeCounts` draws plain badges; a replacement renderer gets
+   *  them with the next poll (within a minute). */
+  setBikeCounts(counts: BikeCountsState): void {
+    this.presenter?.updateBikes({ bikeCounts: counts });
+  }
+  /** Hand the app's YouBike catalog to a renderer in the page (`bikeCatalog`); a native renderer has its own copy. */
+  setBikeCatalog(stations: readonly BikeStation[]): void {
+    this.opts.bikeCatalog?.(stations);
+  }
+  /** What the renderer said it draws (`bikeStations`, `bikeCounts`...); undefined until it starts. */
+  get caps(): RendererCapabilities | null | undefined {
+    return this.presenter?.rendererCapabilities;
+  }
+
   /** Renderer recreations after a failure in this session (bounded by the recovery policy), and whether one is being made. */
   private recoveries = 0;
   private recovering = false;
@@ -474,6 +509,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
           if (m) this.onRideWatchChange(Number(m[1]), w.inside);
         },
         onSignalTap: this.signalTap ?? undefined,
+        onBikeStationTap: this.bikeTap ?? undefined,
         onCameraSettled: (cam, userInitiated) => {
           // App-camera settling follows the native terminal event, not synthetic per-frame `moved()` calls.
           this.appCamera.moved();
@@ -537,6 +573,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   }
 
   private noteCapabilities(caps: RendererCapabilities): void {
+    if (caps.bikeStations && this.bikes) this.presenter?.updateBikes({ bikes: this.bikes }); // set before the renderer said it draws them
     if (caps.signalDetail) this.signalFeed.refresh(); // heads sent before the capabilities came went without their look
     if (caps.stopCatalog === this.scene.rendererStopCatalog) return;
     this.scene = { ...this.scene, rendererStopCatalog: caps.stopCatalog };

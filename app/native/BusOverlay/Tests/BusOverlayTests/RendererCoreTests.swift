@@ -375,6 +375,42 @@ final class RendererCoreTests: XCTestCase {
     XCTAssertFalse(SceneValidation.insideBand(x: 195, y: 600, width: 390, height: 844, insets: insets, marginPt: 0))
   }
 
+  func testBikeStationsRankBelowStopsAndTheirStateDecodes() throws {
+    // On the badge itself, the bike wins over a stop whose touch area overlaps it; off the badge, the stop wins.
+    let onBadge = HitCandidateSorter.sort([.stop(placeId: "p", locationId: "l", distance: 8), .bikeStation(id: "TPE1", distance: 3), .map(lon: 121.5, lat: 25)])
+    XCTAssertEqual(onBadge.map(\.kind), ["bikeStation", "stop", "map"])
+    let onStop = HitCandidateSorter.sort([.bikeStation(id: "TPE1", distance: 9), .stop(placeId: "p", locationId: "l", distance: 2)])
+    XCTAssertEqual(onStop.map(\.kind), ["stop", "bikeStation"])
+    let nearBadge = HitCandidateSorter.sort([.bikeStation(id: "TPE1", distance: 14), .stop(placeId: "p", locationId: "l", distance: 18)])
+    XCTAssertEqual(nearBadge.map(\.kind), ["stop", "bikeStation"])
+    let tx = try JSONDecoder().decode(
+      WireSceneTransaction.self,
+      from: Data(#"{"generation":1,"revision":2,"replace":{"bikes":{"visible":true,"selectedId":"TPE1","label":"捷運市政府站\n28 柱"}}}"#.utf8)
+    )
+    XCTAssertEqual(tx.replace.bikes, WireBikeStationsState(visible: true, selectedId: "TPE1", label: "捷運市政府站\n28 柱"))
+    XCTAssertEqual(tx.replace.partNames, ["bikes"])
+    let hit = try JSONSerialization.jsonObject(with: JSONEncoder().encode(WireHitTarget.bikeStation(id: "TPE1", distance: 3))) as! [String: Any]
+    XCTAssertEqual(hit["kind"] as? String, "bikeStation")
+    XCTAssertEqual(hit["id"] as? String, "TPE1")
+  }
+
+  func testBikeCountsDecodeAndMalformedOnesAreRejected() throws {
+    let tx = try JSONDecoder().decode(
+      WireSceneTransaction.self,
+      from: Data(#"{"generation":1,"revision":2,"replace":{"bikeCounts":{"ids":["TPE1","TPE2"],"n":[7,120],"tone":[0,9]}}}"#.utf8)
+    )
+    let c = try XCTUnwrap(tx.replace.bikeCounts)
+    XCTAssertEqual(tx.replace.partNames, ["bikeCounts"])
+    XCTAssertEqual(c.n.map(WireBikeCountsState.text), ["7", "99+"])
+    XCTAssertEqual(c.tone.map(WireBikeCountsState.tone), [0, 0])
+    XCTAssertFalse(SceneValidation.invalidParts(tx.replace))
+    let uneven = try JSONDecoder().decode(
+      WireSceneTransaction.self,
+      from: Data(#"{"generation":1,"revision":2,"replace":{"bikeCounts":{"ids":["TPE1"],"n":[7,8],"tone":[0]}}}"#.utf8)
+    )
+    XCTAssertTrue(SceneValidation.invalidParts(uneven.replace))
+  }
+
   func testCalloutsRankWithStopsAndCheckpointsCarryFramingData() throws {
     let sorted = HitCandidateSorter.sort([.callout(id: "board:l1", distance: 3), .vehicle(id: "tpe:a", distance: 9), .stop(placeId: "p", locationId: "l", distance: 5)])
     XCTAssertEqual(sorted.map(\.kind), ["callout", "stop", "vehicle"])
