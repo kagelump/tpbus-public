@@ -857,3 +857,17 @@ describe('route sheet failure note', () => {
     expect(ok).not.toContain('自動重試');
   });
 });
+
+describe("route detail: today's timetable", () => {
+  it("renders the closed timetable section for the cities' routes only", () => {
+    const html = renderRouteSheetHtml(buildRouteDetail(index(), 'tpe:R1')!, { direction: 0 }, null, 'en');
+    expect(html).toContain('data-route-timetable="tpe:R1"');
+    expect(html).toContain("Today's timetable");
+    expect(html).not.toMatch(/<details[^>]*data-route-timetable[^>]*open/);
+    const kl = index({
+      routes: { 'kl:R1': lineRoute({ id: 'kl:R1' }) },
+      sequences: { 'kl:R1:0': [{ ...visit(0, 'tpe:L1', '甲'), routeId: 'kl:R1' }] },
+    });
+    expect(renderRouteSheetHtml(buildRouteDetail(kl, 'kl:R1')!, { direction: 0 }, null, 'en')).not.toContain('data-route-timetable');
+  });
+});

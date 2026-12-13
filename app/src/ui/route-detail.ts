@@ -432,6 +432,18 @@ const routeInfo = (detail: RouteDetail, dir: RouteDirectionDetail, lang: Lang) =
   </details></div>`;
 };
 
+/**
+ * Today's timetable (the cities' published departures): a closed disclosure whose body features/route/timetable-slot fills when it
+ * opens. Only for the two cities' routes, whose timetables these are; kept apart from the live arrivals, which it never feeds.
+ */
+const routeTimetable = (detail: RouteDetail, lang: Lang) =>
+  /^(?:tpe|ntpc):/.test(detail.routeId)
+    ? `<div class="rd-info-wrap"><details class="rd-info rd-timetable" data-route-timetable="${esc(detail.routeId)}">
+    <summary data-focus-key="rd:timetable">${tr(lang, '今日時刻表', "Today's timetable")}</summary>
+    <div class="rd-info-body" data-tt-body><p class="rd-note" role="status">${tr(lang, '載入時刻表中…', 'Loading timetable…')}</p></div>
+  </details></div>`
+    : '';
+
 const detentActions = (
   lang: Lang,
 ) => `<div class="rd-detents sr-only" role="group" aria-label="${esc(tr(lang, '調整路線面板高度', 'Adjust route panel height'))}">
@@ -527,7 +539,7 @@ function render(detail: RouteDetail, state: ResolvedState, arrivals: RouteSheetA
   const reportLink = state.reportEnabled
     ? `<button type="button" class="report-entry report-link" data-report-entry="route" data-focus-key="rd:report">${esc(reportButtonLabel(lang))}</button>`
     : '';
-  const stops = `<div class="rd-stops">${stopList}${routeInfo(detail, dir, lang)}${reportLink}</div>`;
+  const stops = `<div class="rd-stops">${stopList}${routeTimetable(detail, lang)}${routeInfo(detail, dir, lang)}${reportLink}</div>`;
   return `<div class="rd-panel dir-${dir.direction}" data-route-id="${esc(detail.routeId)}" data-direction="${dir.direction}">
   <header class="rd-head">
     ${renderRouteBackButton(lang)}

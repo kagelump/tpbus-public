@@ -144,6 +144,7 @@ import {
 } from '../features/route/model';
 import { RouteArrivalsController } from '../features/route/arrivals';
 import { RouteListController } from '../features/route/list';
+import { routeTimetable } from './route-timetable';
 import { RouteCameraController, sameCameraValue } from '../features/route/camera';
 import { RouteScreenController, type RouteEntry } from '../features/route/screen';
 import { StopController } from '../features/stop/controller';
@@ -1846,6 +1847,7 @@ export function bootstrap(env: AppEnv): void {
   let alertScreens: AlertScreens | null = null,
     alertScreensLoading = false;
   const alertsOn = !(FIXTURE_OFFLINE || devData || NATIVE_E2E);
+  const mountTimetable = routeTimetable(catIndex, uiLang, FIXTURE_OFFLINE ? FIXTURE_FEEDS : alertsOn ? undefined : null);
   function wantAlerts(): AlertScreens | null {
     if (alertScreens) alertScreens.want();
     else if (alertsOn && !alertScreensLoading) {
@@ -3502,6 +3504,7 @@ export function bootstrap(env: AppEnv): void {
       uiLang(),
     );
     presentRideRoute(frame, detail);
+    mountTimetable(scope, detail);
     const info = scope.querySelector<HTMLDetailsElement>('[data-route-info]');
     if (keepInfoOpen && info) info.open = true;
     const alertsBlock = scope.querySelector<HTMLDetailsElement>('.rd-alerts');
