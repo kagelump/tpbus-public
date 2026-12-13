@@ -2,8 +2,7 @@
 // drawn from BIKE_MIN_ZOOM up while the scene's `bikes` part is visible; the tapped station ringed, with the page's label beside it. A
 // generic bicycle glyph on a round badge: not the operator's logo (a registered trademark). The badges sit below the stop dots and
 // labels; the label sits above them, so it always shows once tapped.
-import type { Map as MapLibreMap } from 'maplibre-gl';
-import type * as maplibregl from 'maplibre-gl';
+import type { ExpressionSpecification, FilterSpecification, GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 import type { BikeStation } from '../../core/bike-stations';
 import { BIKE_FADE_ZOOM, BIKE_MIN_ZOOM } from '../../core/bike-zoom';
 import type { BikeCountsState, BikeStationsState } from '../../renderer-api';
@@ -96,10 +95,10 @@ export function drawBikeBadge(ctx: CanvasRenderingContext2D, px: number, scale: 
 /** Size of a count's pill (CSS px, drawn at 1, without the ring's margin) and where its number is centred, from the pill's centre. */
 export const BIKE_PILL = { w: 40, h: 20, margin: 2, textDx: 8 } as const;
 /** The plain badge's scale by zoom (24 px disc): about 12 px at z15, 14 at z16, 19 at z18, under the stops' 14–17 px markers. */
-const BADGE_SIZE: maplibregl.ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], BIKE_MIN_ZOOM, 0.5, 16, 0.6, 18, 0.8];
+const BADGE_SIZE: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], BIKE_MIN_ZOOM, 0.5, 16, 0.6, 18, 0.8];
 /** The tapped station's ring: round the badge, and from BIKE_COUNT_ZOOM a count's 40 px pill (one zoom curve: MapLibre takes no zoom step
  *  round a zoom interpolate, so 16.49 → 16.5 is the jump). Dimmed there are no pills: the badge's size throughout. */
-const RING_RADIUS: maplibregl.ExpressionSpecification = [
+const RING_RADIUS: ExpressionSpecification = [
   'interpolate',
   ['linear'],
   ['zoom'],
@@ -112,10 +111,10 @@ const RING_RADIUS: maplibregl.ExpressionSpecification = [
   BIKE_COUNT_ZOOM,
   23,
 ];
-const RING_RADIUS_DIM: maplibregl.ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], BIKE_MIN_ZOOM, 9, 16, 10.5, 18, 12.5];
+const RING_RADIUS_DIM: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], BIKE_MIN_ZOOM, 9, 16, 10.5, 18, 12.5];
 /** A dimmed badge's opacity (§20 `dim`: a stop or route is open). */
 const DIM_OPACITY = 0.6; // UX review: 0.45 fell under WCAG 1.4.11's 3:1 on the light map
-const fadeIn = (to: number): maplibregl.ExpressionSpecification => [
+const fadeIn = (to: number): ExpressionSpecification => [
   'interpolate',
   ['linear'],
   ['zoom'],
@@ -408,11 +407,11 @@ export class BikeLayer {
     if (!styleWritable(this.map)) return; // restoreMapState applies it once the style is back
     const on = this.state.visible && this.stations.length > 0;
     if (on && !this.written) {
-      (this.map.getSource(BIKE_SOURCE) as maplibregl.GeoJSONSource | undefined)?.setData(stationFeatures(this.stations));
+      (this.map.getSource(BIKE_SOURCE) as GeoJSONSource | undefined)?.setData(stationFeatures(this.stations));
       this.written = true;
     }
     if (on && !this.countsWritten) {
-      (this.map.getSource(BIKE_COUNT_SOURCE) as maplibregl.GeoJSONSource | undefined)?.setData(this.countFeatures());
+      (this.map.getSource(BIKE_COUNT_SOURCE) as GeoJSONSource | undefined)?.setData(this.countFeatures());
       this.countsWritten = true;
     }
     // Dimmed (§20 `dim`): plain, faint badges and no counts; the ring and label still draw.
@@ -426,7 +425,7 @@ export class BikeLayer {
       this.map.setPaintProperty('bike-icon', 'icon-opacity', fadeIn(dim ? DIM_OPACITY : 1));
       this.map.setPaintProperty('bike-ring', 'circle-radius', dim ? RING_RADIUS_DIM : RING_RADIUS);
     }
-    const sel = ['==', ['get', 'id'], this.state.selectedId ?? ''] as maplibregl.FilterSpecification;
+    const sel = ['==', ['get', 'id'], this.state.selectedId ?? ''] as FilterSpecification;
     this.map.setFilter('bike-ring', sel);
     this.map.setFilter('bike-label', sel);
     this.map.setLayoutProperty('bike-label', 'text-field', this.state.selectedId ? (this.state.label ?? '') : '');

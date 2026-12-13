@@ -173,7 +173,7 @@ const NO_DIRECT_CAMERA = [
  * `stop('scene')`. Refused on any object, like the map's move methods. features/follow too since step 3.6d (its ride end is a `restore`
  * fit, a ride's start `stop('gesture')`).
  */
-const SCENE_CAMERA_METHODS = 'easeCameraFrom|moveTarget|enterStop|cancelCameraAnimation|stopRouteMotion';
+const SCENE_CAMERA_METHODS = 'easeCamera|moveTarget|enterStop|cancelCameraAnimation|stopRouteMotion';
 /**
  * Step 3.5d: MapLibre's gesture handlers (`map.dragPan.disable()`, …) are switched by the host's port, behind
  * `cameraDirector.interactive`. Their switches (`enable`, `disable`, `enableRotation`, `disableRotation`) are refused on any object, like

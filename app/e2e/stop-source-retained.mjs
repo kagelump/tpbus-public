@@ -1,7 +1,6 @@
 // Stop selection, GPS, language, close and a style rebuild leave the stop catalog where it is: no stop or route data is sent again.
-// Renderer-neutral except where marked: it reaches the map through window.__tpbus.view (ui/view-hook.ts), not AppMap. The source
-// writes, paint state and the lost WebGL context are counted on the GL JS map (`view.gl`, its `stops` and `route*` sources): a GL JS
-// backend keeps those ids, or a later step ports these checks.
+// Renderer-neutral except where marked: it reaches the map through window.__tpbus.view (ui/view-hook.ts). The source writes, paint
+// state and the lost WebGL context are counted on the GL JS map (`view.gl`, its `stops` and `route*` sources).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

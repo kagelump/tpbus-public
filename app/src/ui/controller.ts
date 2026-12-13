@@ -540,7 +540,7 @@ export class SceneController implements SceneAnimator {
    * half/full (stop) reveal the same target; `ms = 0` is the reduced-motion path. Resolves with the move's end (`rejected` while a ride
    * owns the camera).
    */
-  easeCameraFrom(_from: Camera, to: Camera, ms = 450): Promise<CameraOutcome> {
+  easeCamera(to: Camera, ms = 450): Promise<CameraOutcome> {
     if (this.ride) return Promise.resolve('rejected'); // the ride owns the camera
     this.stop = { ...to, center: [to.center[0], to.center[1]] };
     if (this.hasPlace) this.free = { ...to, center: [to.center[0], to.center[1]] };
@@ -587,7 +587,7 @@ export class SceneController implements SceneAnimator {
     // From any detent, the lowest included (the sheet already at its peek: only the band changes).
     // With reduced motion nothing animates: the free camera is put in place at once.
     if (this.hasPlace && !sameFraming(before, this.sceneFrame(rideTop)) && !this.animateOnHost(dur) && this.free)
-      this.easeCameraFrom(this.a.camera(), this.free, 0);
+      this.easeCamera(this.free, 0);
     this.settle(1, { spring: EXIT_SPRING, fromPx });
     return dur;
   }

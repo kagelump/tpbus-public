@@ -203,6 +203,24 @@ describe('buildRouteLanes', () => {
     expect(xm(o[0]!.coords[o[0]!.coords.length - 1]!)).toBeLessThan(-150);
     expect(xm(i[0]!.coords[i[0]!.coords.length - 1]!)).toBeGreaterThan(150);
   });
+  it('a one-way loop whose previous stop lies ahead (Songshan Airport): the in branch comes round the loop, not up the exit road against traffic', () => {
+    // Anticlockwise one-way loop: up the east side (x=150), west along the top (y=0, the stop), down the west side (x=-50) and away south.
+    // The previous stop is south-west, i.e. ahead of the westbound bus, so no legal start edge points back toward it: the old fallback took the
+    // contraflow graph and walked the 'in' branch west and down the exit road, overlapping the 'out' branch in the other direction (chevrons X).
+    const t = { highway: 'secondary', oneway: 'yes', lanes: '2' };
+    const up: RawRoad = { id: 30, tags: t, geometry: [ll(150, -300), ll(150, -100), ll(150, 0)] };
+    const top: RawRoad = { id: 31, tags: t, geometry: [ll(150, 0), ll(0, 0), ll(-50, 0)] };
+    const down: RawRoad = { id: 32, tags: t, geometry: [ll(-50, 0), ll(-50, -100), ll(-50, -300)] };
+    const nb = new Map([['s', { nexts: [ll(-50, -250)] as [number, number][], prevs: [ll(-60, -320)] as [number, number][] }]]);
+    const r = buildRouteLanes([up, top, down], [loc('s', 0, 6, 'W')], nb),
+      i = r.features.filter(f => f.k === 'in'),
+      o = r.features.filter(f => f.k === 'out');
+    expect(r.stats.contraflowBranches).toBe(0);
+    expect(o).toHaveLength(1);
+    expect(i).toHaveLength(1);
+    expect(Math.max(...i[0]!.coords.map(xm))).toBeGreaterThan(140); // walks back east to the loop's entry side
+    expect(Math.min(...i[0]!.coords.map(xm))).toBeGreaterThan(-10); // never onto the west (exit) road
+  });
   it('a legal road is still preferred over contraflow', () => {
     const nb = new Map([['s', { nexts: [ll(250, 0)] as [number, number][], prevs: [ll(-200, 0)] as [number, number][] }]]);
     expect(buildRouteLanes([east], [loc('s', 0, -6)], nb).stats.contraflowBranches).toBe(0);

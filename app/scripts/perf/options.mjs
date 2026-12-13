@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util';
 
-export const EXPERIMENTS = ['baseline', 'overlays-after', 'theme-before', 'symbols-before', 'theme-frozen'];
+export const EXPERIMENTS = ['baseline', 'overlays-after'];
 
 export const HELP = `Usage: npm run perf -- [options]
   --iterations 10 --warmup 2     Measured repetitions and warmups
@@ -18,7 +18,6 @@ export const HELP = `Usage: npm run perf -- [options]
   --output perf-results         Directory, relative to app/ unless absolute
   --width 390 --height 780 --dpr 2 --frame-budget 16.67
   --stop 信義敦化 --timeout 60000 --headed
-  --freeze-global-state         Alias for --experiment theme-frozen
 
 Experiments: ${EXPERIMENTS.join(', ')}
 Experiments alter visuals only in the browser; application source is unchanged.
@@ -50,7 +49,6 @@ export function parseOptions(args = process.argv.slice(2)) {
       screenshot: { type: 'boolean', default: false },
       headed: { type: 'boolean', default: false },
       instrument: { type: 'boolean', default: false },
-      'freeze-global-state': { type: 'boolean', default: false },
       help: { type: 'boolean', default: false },
     },
   });
@@ -64,10 +62,6 @@ export function parseOptions(args = process.argv.slice(2)) {
     if (!choices.includes(values[name])) throw Error(`Invalid --${name}; choose ${choices.join(', ')}`);
     return values[name];
   };
-  if (values['freeze-global-state']) {
-    if (values.experiment !== 'baseline') throw Error('Use either --freeze-global-state or --experiment');
-    values.experiment = 'theme-frozen';
-  }
   const experiment = choice('experiment', EXPERIMENTS);
   const scenario = choice('scenario', ['all', 'open']);
   if (experiment !== 'baseline' && scenario !== 'open') throw Error('--experiment requires --scenario open');

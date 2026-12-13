@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { GlMap } from '../src/renderer-host/renderer-map-host';
 import type { RouteVisit, StopLocation } from '../src/core/types';
 import { routeMapFeatures, type RouteMapInput } from '../src/core/route-map';
 import type { Camera } from '../src/core/scene';
@@ -63,7 +64,7 @@ function fakeHost(kind: 'gl' | 'native' = 'gl') {
       cam = { ...cam, ...c };
     },
     easeTo: () => void calls.push('host.easeTo'),
-    glMap: () => map,
+    glMap: () => map as unknown as GlMap | undefined,
     liveCamera: () => cam,
     onMapEvent: (ev, fn) => {
       listeners.set(ev, (listeners.get(ev) ?? new Set()).add(fn));
