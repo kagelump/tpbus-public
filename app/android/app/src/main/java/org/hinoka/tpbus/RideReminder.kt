@@ -36,6 +36,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import com.getcapacitor.JSObject
 import com.getcapacitor.PermissionState
@@ -102,6 +103,8 @@ private fun JSONObject.exactInt(key: String): Int {
 
 private class Ride(val config: JSONObject, val status: JSONObject, var handle: Long = 0) {
     var startedAt = 0L
+    /** The ride's trace on the device, when the rider asked for one (`config.trace`, debug builds). */
+    var trace: RideTrace? = null
     /** Where the ride's bar begins: the boarding stop, or the earliest last-stop-passed (-1 before the first) trusted progress gave. */
     var origin: Int? = null
     /** The rider has left the boarding stop: the card never goes back to waiting for the bus. */
@@ -231,6 +234,9 @@ private object RideRuntime {
         if (current !== ride) return
         ride.status.put("state", state).put("reason", why).put("confidence", "low")
         if (submission != null) ride.status.put("notificationSubmission", submission)
+        ride.trace?.write(JSONObject().put("k", "end").put("at", nowMs()).put("state", state).put("reason", why ?: JSONObject.NULL)
+            .put("submission", ride.status.optString("notificationSubmission")))
+        ride.trace = null
         clearProgress(ride)
         ride.free()
         persist(ride)
@@ -239,7 +245,7 @@ private object RideRuntime {
         if (RideReminderPolicy.announcesEnd(state, why, announce, inForeground())) announceEnd(ride, state == "missed")
     }
 
-    private fun inForeground(): Boolean {
+    internal fun inForeground(): Boolean {
         val info = ActivityManager.RunningAppProcessInfo()
         ActivityManager.getMyMemoryState(info)
         return info.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
@@ -400,6 +406,20 @@ class RideReminderPlugin : Plugin() {
         }
     }
 
+    /** The kept ride traces (RideTrace), newest first, offered to the system share sheet. */
+    @PluginMethod
+    fun shareTraces(call: PluginCall) = ui {
+        val files = RideTrace.files(context)
+        if (files.isEmpty()) { call.resolve(JSObject().put("count", 0)); return@ui }
+        runCatching {
+            val uris = ArrayList(files.map { FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", it) })
+            val send = Intent(Intent.ACTION_SEND_MULTIPLE).setType("application/json")
+                .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            send.clipData = android.content.ClipData.newRawUri("", uris[0]).also { clip -> uris.drop(1).forEach { clip.addItem(android.content.ClipData.Item(it)) } }
+            activity.startActivity(Intent.createChooser(send, null))
+        }.onSuccess { call.resolve(JSObject().put("count", files.size)) }.onFailure { call.reject("share-unavailable") }
+    }
+
     @PluginMethod
     fun updateDestination(call: PluginCall) = ui {
         RideRuntime.checkExpiry()
@@ -410,7 +430,9 @@ class RideReminderPlugin : Plugin() {
             call.getInt("destinationRevision"), occurrence, ride?.route?.getJSONArray("stops")?.length() ?: 0,
         )
         if (ride == null || rejection != null) call.resolve(reason(rejection ?: "session-conflict"))
-        else if (!RideMatcher.change(ride.handle, occurrence, (RideRuntime.service?.rideNowMs() ?: nowMs()).toDouble())) call.resolve(reason("destination-passed"))
+        else if (!RideMatcher.change(ride.handle, occurrence, (RideRuntime.service?.rideNowMs() ?: nowMs()).toDouble()).also { ok ->
+                ride.trace?.write(JSONObject().put("k", "destination").put("at", nowMs()).put("occurrence", occurrence).put("ok", ok))
+            }) call.resolve(reason("destination-passed"))
         else {
             ride.config.put("destinationOccurrence", occurrence)
             ride.status.put("destinationOccurrence", occurrence).put("destinationName", ride.stopName(occurrence))
@@ -568,6 +590,12 @@ class RideReminderService : Service() {
         RideRuntime.current = candidate
         owner = candidate.id
         candidate.startedAt = nowMs()
+        if (candidate.config.optBoolean("trace")) candidate.trace = RideTrace.open(this, candidate.id)?.also {
+            it.write(JSONObject().put("k", "start").put("v", 1).put("at", candidate.startedAt).put("platform", "android")
+                .put("session", candidate.id).put("destination", candidate.config.optInt("destinationOccurrence", -1))
+                .put("boarding", candidate.config.optInt("boardingOccurrence", -1)).put("expiresAtMs", candidate.expires)
+                .put("route", candidate.route))
+        }
         RideRuntime.main.removeCallbacks(expire)
         RideRuntime.main.postDelayed(expire, (candidate.expires - nowMs()).coerceAtLeast(0))
         call.resolve(response(candidate.status))
@@ -811,6 +839,7 @@ class RideReminderService : Service() {
                 fix.bearing.toDouble() else Double.NaN
             val result = RideMatcher.fix(ride.handle, fix.longitude, fix.latitude, fix.accuracy.toDouble(), time.toDouble(), now.toDouble(), speed, bearing)
             matched.add(time to result)
+            ride.trace?.fix(time, now, fix, speed, bearing, result, !RideRuntime.inForeground())
         }
         // Several fixes can come at once; an alert raised by an earlier one is not lost to a later one that stopped moving.
         val (fixTime, r) = RideReminderPolicy.decisive(matched.map { it.second })?.let { matched[it] } ?: return
@@ -826,6 +855,7 @@ class RideReminderService : Service() {
         ride.status.put("lastFixAtMs", fixTime)
         for ((key, value) in progress.values) ride.status.put(key, value)
         val wanted = RideReminderPolicy.samplingIntervalMs(state, r)
+        if (wanted != interval) ride.trace?.write(JSONObject().put("k", "sampling").put("at", nowMs()).put("intervalMs", wanted))
         if (wanted != interval && !runCatching { subscribe(wanted) }.isSuccess) {
             RideRuntime.terminal(ride, "failed", "permission-location")
             return
@@ -846,6 +876,9 @@ class RideReminderService : Service() {
             .setDefaults(NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_VIBRATE).build()
         ride.status.put("alert", RideReminderPolicy.alertKind(next))
         val sent = runCatching { notificationManager(this).notify(ride.id, ALERT_ID, n) }.isSuccess
+        ride.trace?.write(JSONObject().put("k", "alert").put("at", nowMs()).put("kind", RideReminderPolicy.alertKind(next))
+            .put("via", "notification").put("posted", sent)
+            .put("channelEnabled", NotificationManagerCompat.from(this).areNotificationsEnabled()))
         if (sent) RideRuntime.terminal(ride, "alerted", submission = "submitted")
         else RideRuntime.terminal(ride, "failed", "notification-failed", "failed")
     }

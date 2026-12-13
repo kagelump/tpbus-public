@@ -70,6 +70,8 @@ export interface JourneyDeps {
   newId(): string;
   /** The debug review variant that alerts with a notification even while the Live Activity runs. */
   alertVia?(): 'notification' | undefined;
+  /** The debug opt-in that keeps a trace of each ride on the device (`RideSessionConfig.trace`). */
+  trace?(): boolean;
   /** The native session changed (after the state took it): the page updates what follows the destination. */
   changed?(): void;
   /** A notification tap for the current session: show the route at the get-off stop (`occurrence` is the displayed occurrence). */
@@ -181,6 +183,7 @@ export class JourneyRuntime {
             language: this.d.language(),
             replaceSessionId: previous?.sessionId,
             alertVia: this.d.alertVia?.(),
+            trace: this.d.trace?.(),
           });
           this.prepared = undefined;
           result = await this.session.start(config);
@@ -222,6 +225,7 @@ export class JourneyRuntime {
               sessionId: this.d.newId(),
               language: this.d.language(),
               alertVia: this.d.alertVia?.(),
+              trace: this.d.trace?.(),
             }),
           );
         } finally {

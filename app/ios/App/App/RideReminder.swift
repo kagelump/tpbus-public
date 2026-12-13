@@ -15,6 +15,9 @@ private final class RideSession {
     var latestFix: (time: Double, result: RideMatchResult)?
     /// The fix that raised the alert: the alert goes out from it once the notification settings come back, whatever fixes came since.
     var alertFix: (time: Double, result: RideMatchResult)?
+    /// The ride's trace on the device, when the rider asked for one (`config.trace`, debug builds).
+    var trace: RideTrace?
+    var tracedSampling: RideReminderPolicy.Sampling?
 
     init(config: JSObject, status: JSObject, matcher: OpaquePointer? = nil) {
         self.config = config
@@ -198,6 +201,9 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
         session.status["notificationSubmission"] = RideReminderPolicy.submissionAtEnd(given: submission, current: session.submission)
         clearProgress(session)
         session.releaseMatcher()
+        session.trace?.write(["k": "end", "at": rideNow(), "state": state, "reason": (reason as Any?) ?? NSNull(),
+                              "submission": (session.submission as Any?) ?? NSNull()])
+        session.trace = nil
         LocationService.shared.unregisterClient(id: Self.locationClientId)
         expiryTimer?.invalidate()
         expiryTimer = nil
@@ -399,6 +405,13 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
 
     /// Location and the expiry timer for the current ride (a new one, or one resumed after its process ended).
     private func track(_ session: RideSession) {
+        if session.config["trace"] as? Bool == true, session.trace == nil {
+            session.trace = RideTrace(session: session.id)
+            session.trace?.write(["k": "start", "v": 1, "at": rideNow(), "platform": "ios", "session": session.id,
+                                  "destination": session.config["destinationOccurrence"] as? Int ?? -1,
+                                  "boarding": session.config["boardingOccurrence"] as? Int ?? -1,
+                                  "expiresAtMs": session.expiry, "route": session.route])
+        }
         expiryTimer?.invalidate()
         expiryTimer = Timer.scheduledTimer(withTimeInterval: max(0, session.expiry - rideNow()) / 1000, repeats: false) { [weak self] _ in
             self?.checkExpiry()
@@ -450,7 +463,9 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
             call.resolve(["reason": why]); return
         }
         guard let destination else { call.resolve(["reason": "invalid-destination"]); return }
-        guard ride_matcher_change(matcher, Int32(destination), rideNow()) else { call.resolve(["reason": "destination-passed"]); return }
+        let changed = ride_matcher_change(matcher, Int32(destination), rideNow())
+        ride.trace?.write(["k": "destination", "at": rideNow(), "occurrence": destination, "ok": changed])
+        guard changed else { call.resolve(["reason": "destination-passed"]); return }
         ride.config["destinationOccurrence"] = destination
         ride.status["destinationOccurrence"] = destination
         ride.status["destinationName"] = ride.stops[destination]["name"] as? String
@@ -479,9 +494,12 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
             if time < ride.startedAt { continue }
             let speed = fix.speedAccuracy >= 0 && fix.speedAccuracy <= 3 ? fix.speed : .nan
             let course = fix.courseAccuracy >= 0 && fix.courseAccuracy <= 45 ? fix.course : .nan
+            let now = rideNow()
             let result = ride_matcher_fix(matcher, fix.coordinate.longitude, fix.coordinate.latitude, fix.horizontalAccuracy,
-                                          time, rideNow(), speed, course)
+                                          time, now, speed, course)
             matched.append((time, result))
+            ride.trace?.fix(time: time, now: now, fix: fix, speed: speed, course: course, result: result,
+                            background: UIApplication.shared.applicationState != .active)
         }
         // Several fixes can come at once; an alert raised by an earlier one is not lost to a later one that only stopped moving. The
         // status always shows the newest fix.
@@ -512,6 +530,10 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
         let sampling = RideReminderPolicy.sampling(state: state, highConfidence: result.highConfidence, remaining: result.remaining,
                                                    distance: result.distance, estimatedSeconds: result.estimatedSeconds)
         setSampling(sampling.accuracy, sampling.distanceFilter)
+        if let trace = ride.trace, ride.tracedSampling != sampling {
+            ride.tracedSampling = sampling
+            trace.write(["k": "sampling", "at": rideNow(), "accuracy": sampling.accuracy, "distanceFilter": sampling.distanceFilter])
+        }
         if RideReminderPolicy.persistAfterFix(stateChanged: changed, now: rideNow(), lastWrite: lastWrite) { _ = persist(ride) }
         showLiveActivity(ride)
         plugin?.publish(ride.status)
@@ -554,6 +576,9 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
             // otherwise, or when the debug variant asks for it, a Time Sensitive notification does.
             let viaActivity = RideReminderPolicy.alertViaLiveActivity(alertVia: session.config["alertVia"] as? String,
                                                                       appActive: UIApplication.shared.applicationState == .active)
+            session.trace?.write(["k": "alert", "at": rideNow(), "fixAt": latest.time, "kind": next ? "next" : "qualified",
+                                  "via": viaActivity ? "activity" : "notification",
+                                  "timeSensitive": settings.timeSensitiveSetting == .enabled])
             guard viaActivity, let id = UUID(uuidString: session.id) else {
                 self.notify(session, revision: revision, title: title, body: body, settings: settings, final: final)
                 return
@@ -561,6 +586,7 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
             self.liveActivity.alert(session: id, state: final, title: title, body: body) { delivered in
                 guard self.ride === session, session.active, session.revision == revision else { return }
                 guard delivered else {
+                    session.trace?.write(["k": "alert", "at": rideNow(), "via": "notification", "activityFailed": true])
                     self.notify(session, revision: revision, title: title, body: body, settings: settings, final: final)
                     return
                 }
@@ -643,7 +669,8 @@ public final class RideReminderPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "openSettings", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "start", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "updateDestination", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "updateDestination", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "shareTraces", returnType: CAPPluginReturnPromise)
     ]
 
     public override func load() { RideReminderRuntime.shared.plugin = self }
@@ -674,5 +701,78 @@ public final class RideReminderPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    /// The kept ride traces, newest first, in the system share sheet (AirDrop them to a Mac for `scripts/ride-trace.mjs`).
+    @objc func shareTraces(_ call: CAPPluginCall) {
+        run {
+            let files = RideTrace.files()
+            guard !files.isEmpty else { call.resolve(["count": 0]); return }
+            guard let presenter = self.bridge?.viewController else { call.reject("share-unavailable"); return }
+            let sheet = UIActivityViewController(activityItems: files, applicationActivities: nil)
+            sheet.popoverPresentationController?.sourceView = presenter.view
+            sheet.popoverPresentationController?.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY,
+                                                                     width: 0, height: 0)
+            presenter.present(sheet, animated: true)
+            call.resolve(["count": files.count])
+        }
+    }
+
     private func run(_ action: @escaping () -> Void) { DispatchQueue.main.async(execute: action) }
+}
+
+/**
+ A ride's trace for field tests, kept on the device only when the rider turned it on (Developer options, debug builds): one JSON object per
+ line, `start` (the route snapshot, destination, boarding), every `fix` with what the matcher made of it, `sampling` changes,
+ `destination` changes, the `alert` decision and the `end`. The last `keep` rides are kept. No raw position is kept otherwise.
+ */
+final class RideTrace {
+    static let keep = 10
+    private let handle: FileHandle
+
+    private static var folder: URL? {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("RideTraces", isDirectory: true)
+    }
+
+    /// The trace for a session: a resumed ride appends to the file it began.
+    init?(session id: String) {
+        guard let folder = Self.folder else { return nil }
+        let fm = FileManager.default
+        let url = folder.appendingPathComponent("ride-\(id).jsonl")
+        do {
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            if !fm.fileExists(atPath: url.path) { fm.createFile(atPath: url.path, contents: nil) }
+            handle = try FileHandle(forWritingTo: url)
+            handle.seekToEndOfFile()
+        } catch { return nil }
+        for old in Self.files().dropFirst(Self.keep) { try? fm.removeItem(at: old) }
+    }
+
+    deinit { try? handle.close() }
+
+    func write(_ line: [String: Any]) {
+        guard JSONSerialization.isValidJSONObject(line), var data = try? JSONSerialization.data(withJSONObject: line) else { return }
+        data.append(0x0A)
+        handle.write(data)
+    }
+
+    func fix(time: Double, now: Double, fix: CLLocation, speed: Double, course: Double, result r: RideMatchResult, background: Bool) {
+        write([
+            "k": "fix", "t": time, "now": now, "lon": fix.coordinate.longitude, "lat": fix.coordinate.latitude,
+            "acc": fix.horizontalAccuracy, "spd": speed.isFinite ? speed as Any : NSNull(), "crs": course.isFinite ? course as Any : NSNull(),
+            "bg": background,
+            "r": [Int(r.state), Int(r.reason), Int(r.alert), Int(r.last_passed), Int(r.next), Int(r.remaining),
+                  r.high_confidence ? 1 : 0, r.distance, r.estimated_seconds] as [Any],
+        ])
+    }
+
+    /// The kept traces, newest first.
+    static func files() -> [URL] {
+        guard let folder,
+              let urls = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])
+        else { return [] }
+        func modified(_ url: URL) -> Date {
+            (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+        }
+        return urls.filter { $0.pathExtension == "jsonl" }.sorted { modified($0) > modified($1) }
+    }
 }

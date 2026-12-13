@@ -13,6 +13,7 @@ const KEYS = {
   bell: 'tpbus.debug.journeyBell',
   bar: 'tpbus.debug.journeyBar',
   alert: 'tpbus.debug.journeyAlert',
+  trace: 'tpbus.debug.rideTrace',
 } as const;
 const listeners = new Set<() => void>();
 
@@ -42,6 +43,9 @@ export const journeyAlert = (): JourneyAlertVia => (read(KEYS.alert) === 'notifi
 export const setJourneyBell = (v: JourneyBellPlacement) => write(KEYS.bell, v === 'row' ? null : v);
 export const setJourneyBar = (v: JourneyBarPosition) => write(KEYS.bar, v === 'top' ? null : v);
 export const setJourneyAlert = (v: JourneyAlertVia) => write(KEYS.alert, v === 'auto' ? null : v);
+/** Field tests: keep a trace of each ride on the device (off by default; debug builds only). */
+export const rideTrace = (): boolean => read(KEYS.trace) === 'on';
+export const setRideTrace = (on: boolean) => write(KEYS.trace, on ? 'on' : null);
 
 export function onJourneyVariantChange(fn: () => void): () => void {
   listeners.add(fn);

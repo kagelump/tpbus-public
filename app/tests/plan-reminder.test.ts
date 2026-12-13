@@ -110,4 +110,10 @@ describe('reminderSessionConfig', () => {
     const config = reminderSessionConfig({ ...base, riderFix: null, index: 2, replaceSessionId: 's0', alertVia: 'notification' });
     expect(config).toMatchObject({ destinationOccurrence: 2, replaceSessionId: 's0', alertVia: 'notification' });
   });
+
+  it('asks native for a ride trace only when the rider turned traces on', () => {
+    expect(reminderSessionConfig({ ...base, riderFix: null, trace: true }).trace).toBe(true);
+    expect('trace' in reminderSessionConfig({ ...base, riderFix: null, trace: false })).toBe(false);
+    expect('trace' in reminderSessionConfig({ ...base, riderFix: null })).toBe(false);
+  });
 });
