@@ -1,0 +1,151 @@
+// The planner replay benchmark (scripts/planner-replay.ts) on a small synthetic network: trips from observed passes, following a
+// plan on the buses that really came, the best possible arrival, and the ride-time comparison.
+import { describe, expect, it } from 'vitest';
+import { buildTransitNetwork } from '../src/core/planner/network';
+import { plan } from '../src/core/planner/router';
+import type { RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
+import {
+  buildTrips,
+  hopStats,
+  observedWait,
+  OracleSearch,
+  parsePasses,
+  realize,
+  replayCase,
+  summarize,
+  TripIndex,
+  type Pass,
+} from '../scripts/planner-replay';
+
+// Route 1 runs east A→E (1.6 km apart, so walking between stops is not an option); route 2 runs north from E to G.
+const locations: Record<string, StopLocation> = {};
+const loc = (id: string, x: number, y: number) => {
+  locations[id] = { id, name: id, address: '', bearing: '', lat: 25 + y / 111_195, lon: 121.5 + x / 100_900 };
+};
+const route = (r: string, stops: [string, number, number][]): RouteVisit[] =>
+  stops.map(([s, x, y], i) => {
+    loc(`tpe:L${s}`, x, y);
+    return { routeId: `tpe:R${r}`, direction: 0, stopId: `tpe:S${r}${s}`, seq: i, locationId: `tpe:L${s}`, name: s };
+  });
+const r1 = route('1', [
+  ['A', 0, 0],
+  ['B', 1600, 0],
+  ['C', 3200, 0],
+  ['D', 4800, 0],
+  ['E', 6400, 0],
+]);
+const r2 = route('2', [
+  ['E', 6400, 0],
+  ['F', 6400, 1600],
+  ['G', 6400, 3200],
+]);
+const INDEX: StaticIndex = {
+  version: 1,
+  builtAt: 0,
+  sourceUpdatedAt: '',
+  locations,
+  routes: {
+    'tpe:R1': { id: 'tpe:R1', name: '1', departure: 'A', destination: 'E', operator: '', headway: '1010' },
+    'tpe:R2': { id: 'tpe:R2', name: '2', departure: 'E', destination: 'G', operator: '', headway: '1010' },
+  } as unknown as StaticIndex['routes'],
+  sequences: { 'tpe:R1:0': r1, 'tpe:R2:0': r2 },
+  visitsByLocation: {},
+  stats: { visits: 0, droppedVisits: 0, syntheticLocations: 0 },
+};
+const NET = buildTransitNetwork(INDEX);
+const T0 = Date.parse('2026-12-16T10:00:00+08:00') / 1000;
+const P = (s: string) => ({ lat: locations[`tpe:L${s}`]!.lat, lon: locations[`tpe:L${s}`]!.lon });
+
+/** A bus along a route: stop letters and minutes after T0; null leaves a stop unobserved. */
+const run = (r: string, bus: string, stops: string, mins: (number | null)[]): Pass[] =>
+  [...stops].flatMap((s, i) =>
+    mins[i] === null ? [] : [{ routeId: `tpe:R${r}`, direction: 0 as const, stopId: `tpe:S${r}${s}`, busId: bus, t: T0 + mins[i]! * 60 }],
+  );
+
+describe('buildTrips', () => {
+  it('fills unobserved positions between observed ones and cuts a bus that starts over into two trips', () => {
+    const passes = [...run('1', 'b1', 'ABCDE', [5, 10, null, 20, 25]), ...run('1', 'b1', 'ABCDE', [60, 65, 70, 75, 80])];
+    const { trips, unmatched } = buildTrips(NET, passes);
+    expect(unmatched).toBe(0);
+    expect(trips).toHaveLength(2);
+    expect(trips[0]!.at[2]).toBeCloseTo(T0 + 15 * 60, 0); // C, halfway between B and D
+    expect(trips[0]!.observed).toBe(4);
+  });
+  it('counts passes on routes the network does not know', () => {
+    expect(buildTrips(NET, [{ routeId: 'tpe:R9', direction: 0, stopId: 'tpe:S9A', busId: 'x', t: T0 }]).unmatched).toBe(1);
+  });
+});
+
+describe('realize and the oracle', () => {
+  const passes = [
+    ...run('1', 'early', 'ABCDE', [1, 6, 11, 16, 21]),
+    ...run('1', 'slow', 'ABCDE', [12, 22, 32, 42, 52]),
+    ...run('2', 'n1', 'EFG', [55, 60, 65]),
+    ...run('2', 'n2', 'EFG', [70, 75, 80]),
+  ];
+  const { trips } = buildTrips(NET, passes);
+  const idx = new TripIndex(trips);
+  const oracle = new OracleSearch(NET, trips);
+
+  it('follows the plan on the first bus that really came, and finds the best possible arrival', () => {
+    const p = plan(NET, { from: P('A'), to: P('G'), departAt: T0 * 1000 });
+    const it = p.itineraries.find(i => i.transfers === 1)!;
+    expect(it).toBeDefined();
+    const r = realize(NET, idx, it);
+    // The first bus reaches E at 10:21 and the next slow one at 10:52; either way route 2's first bus leaves E 10:55, G 11:05.
+    expect(r.arriveAt).toBe((T0 + 65 * 60) * 1000);
+    const o = oracle.search(P('A'), P('G'), T0 * 1000);
+    expect(o.arriveAt).toBe((T0 + 65 * 60) * 1000);
+    expect(o.rides).toBe(2);
+    expect(o.routes).toEqual(['tpe:R1', 'tpe:R2']);
+  });
+  it('says when a route has no observed trips, or no bus came', () => {
+    const p = plan(NET, { from: P('A'), to: P('E'), departAt: (T0 + 30 * 60) * 1000 });
+    expect(realize(NET, idx, p.itineraries[0]!).failed).toBe('noBus');
+    const none = new TripIndex([]);
+    expect(realize(NET, none, p.itineraries[0]!).failed).toBe('unobserved');
+  });
+  it('limits the oracle to the rides the planner allows', () => {
+    expect(oracle.search(P('A'), P('G'), T0 * 1000, 1).arriveAt).toBeUndefined();
+  });
+  it('gives the next observed bus as a live wait', () => {
+    const w = observedWait(NET, idx)(NET.patterns[0]!, 0, T0 * 1000);
+    expect(w).toEqual({ waitS: 60, source: 'live' });
+    expect(observedWait(NET, idx)(NET.patterns[0]!, 0, (T0 + 2 * 60) * 1000)).toEqual({ waitS: 10 * 60, source: 'live' });
+  });
+  it('summarizes promise and regret', () => {
+    const departAt = T0 * 1000;
+    const r = replayCase(
+      NET,
+      idx,
+      oracle,
+      { id: 'a-g', departAt, plan: plan(NET, { from: P('A'), to: P('G'), departAt }) },
+      {
+        from: P('A'),
+        to: P('G'),
+      },
+    );
+    const s = summarize([r]);
+    expect(s.realized).toBe(1);
+    expect(s.regretMin.p50).toBe(0);
+    expect(s.missed).toBe(0);
+  });
+});
+
+describe('hopStats', () => {
+  it('compares observed ride times with the planner estimate', () => {
+    const est = NET.patterns[0]!.at[4]! - NET.patterns[0]!.at[0]!;
+    const passes = run('1', 'b', 'ABCDE', [0, null, null, null, (2 * est) / 60]);
+    const s = hopStats(NET, buildTrips(NET, [...passes, ...run('1', 'b', 'C', [est / 60])]).trips);
+    expect(s.all.n).toBeGreaterThan(0);
+    expect(s.all.p50).toBeCloseTo(2, 0);
+  });
+});
+
+describe('parsePasses', () => {
+  it('reads the observatory export', () => {
+    expect(parsePasses('route,dir,stop,bus,t\ntpe:R1,0,tpe:S1A,tp:123-AB,1765850400\n')).toEqual([
+      { routeId: 'tpe:R1', direction: 0, stopId: 'tpe:S1A', busId: 'tp:123-AB', t: 1765850400 },
+    ]);
+  });
+});
