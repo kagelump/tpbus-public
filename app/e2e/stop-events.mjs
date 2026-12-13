@@ -6,8 +6,9 @@
 //   CHROME=/opt/pw-browsers/chromium node e2e/stop-events.mjs http://127.0.0.1:5332/
 // Steps, each judged over at least one event poll (A2_POLL_MS, 15 s) and 1.5 s after it, so a clear would have had its chance:
 //   1. no events: the bus is the highlighted next bus (the FAB's bus, `rideFabVehicle`), and the near gate starts polling the events;
-//   2. events that must NOT clear it: at an earlier stop, left the stop before the selected one, left the selected stop's twin on the
-//      other direction, and a leave of the selected stop in a feed copy older than the last one read. Each event is stamped a few seconds
+//   2. events that must NOT clear it: at an earlier stop, left the stop before the selected one, left the stop at the same position in
+//      the other direction's sequence, and a leave of the selected stop in a feed copy older than the last one read. After each, the bus's
+//      stored event (`__tpbus.stopEvents`) is checked, so a row the parser drops cannot pass for one the rule ignored. Each event is stamped a few seconds
 //      before the poll that reads it, so the bus's own fresh GPS (core/stop-events `gpsOverrideS`) never decides the step and each check
 //      fails on its own rule. Event age and a stale feed are left to tests/stop-events.test.ts: here a newer GPS report would mask them.
 //   3. it reports leaving the selected stop: the highlight moves off the bus within one poll.
@@ -65,7 +66,7 @@ try {
               Latitude: b.lat.toFixed(6),
               Speed: '0',
               Azimuth: String(Math.round(b.heading)),
-              DataTime: taipei(now - 2000),
+              DataTime: taipei(b.frozenAt ?? now - 2000),
               DutyStatus: '0',
               BusStatus: '0',
             },
@@ -83,8 +84,9 @@ try {
     // `eventClock: 'older'` serves a copy one second older than the last one served (an old CDN copy); its rows are stamped as usual.
     const clock = taipeiFeed && served.eventClock === 'older' ? served.lastClock - 1000 : now;
     if (taipeiFeed && served.eventClock !== 'older') served.lastClock = clock;
+    // Rows are stamped `ago` before the clock of the copy that carries them.
     const rows = taipeiFeed
-      ? served.events.map(({ ago, ...e }) => ({ BusID: BUS, DutyStatus: '0', BusStatus: '0', ...e, DataTime: taipei(now - ago) }))
+      ? served.events.map(({ ago, ...e }) => ({ BusID: BUS, DutyStatus: '0', BusStatus: '0', ...e, DataTime: taipei(clock - ago) }))
       : [];
     return r.fulfill({
       headers: feedHeaders,
@@ -121,7 +123,7 @@ try {
       const t = window.__tpbus,
         stops = t.index.sequences[PATTERN];
       t.openRouteDetail(ROUTE, DIR, { contextLocationId: stops[SELECTED].locationId });
-      return { stops: stops.map(s => s.stopId) };
+      return { stops: stops.map(s => s.stopId), otherLength: t.index.sequences[`${ROUTE}:${1 - DIR}`]?.length ?? 0 };
     },
     { ROUTE, DIR, PATTERN, SELECTED },
   );
@@ -160,36 +162,60 @@ try {
     CarOnStop: onStop ? '1' : '0',
     ago,
   });
-  const keeps = async (name, events, o) => {
+  /** The bus's stored event and its city's accepted feed clock, from the route view's log. */
+  const stored = () =>
+    page.evaluate(v => {
+      const city = window.__tpbus.stopEvents?.cities.tpe,
+        e = city?.byVehicle.get(v);
+      return {
+        publishedAt: city?.publishedAt ?? null,
+        event: e && !e.conflict ? { pattern: e.pattern, occurrence: e.occurrence, onStop: e.onStop } : null,
+      };
+    }, VEHICLE);
+  /** The step's events keep the bus the next bus, and the log holds `expect` for it (the row was read, not dropped by the parser). */
+  const keeps = async (name, events, expect, o) => {
     const seen = await step(name, events, o);
     assert.deepEqual(seen, [VEHICLE], `${name}: the bus stays the next bus`);
+    assert.deepEqual((await stored()).event, expect, `${name}: the log holds the event the step served`);
   };
-  await keeps('at the stop two before', [row(SELECTED - 2, true, 3_000)]);
-  await keeps('left the stop before the selected one', [row(SELECTED - 1, false, 3_000)]);
+  await keeps('at the stop two before', [row(SELECTED - 2, true, 3_000)], { pattern: PATTERN, occurrence: SELECTED - 2, onStop: true });
+  await keeps('left the stop before the selected one', [row(SELECTED - 1, false, 3_000)], {
+    pattern: PATTERN,
+    occurrence: SELECTED - 1,
+    onStop: false,
+  });
   const otherDir = await page.evaluate(
     ({ ROUTE, DIR, SEL }) => {
-      // the selected stop's id is only on this direction; the other direction's stop nearest it in order
+      // the stop at the same position in the other direction's sequence (the selected stop's id is on this direction only)
       const seq = window.__tpbus.index.sequences[`${ROUTE}:${1 - DIR}`];
       return seq ? Number(seq[Math.min(SEL, seq.length - 1)].stopId.replace(/^tpe:S/, '')) : null;
     },
     { ROUTE, DIR, SEL: SELECTED },
   );
   if (otherDir !== null)
-    await keeps('left a stop on the other direction', [{ ...row(SELECTED, false, 3_000, 1 - DIR), StopID: String(otherDir) }]);
-  // A feed copy older than the last one read (an old CDN copy) says it left: ignored. Its clock is ~16 s old, well inside the 90 s a feed
-  // may lag, and the leave is under the 30 s a row may run ahead of its feed's clock, so only the copy's age keeps it out.
-  await keeps('an older feed copy says it left', [row(SELECTED, false, 3_000)], { clock: 'older' });
+    await keeps('left a stop on the other direction', [{ ...row(SELECTED, false, 3_000, 1 - DIR), StopID: String(otherDir) }], {
+      pattern: `${ROUTE}:${1 - DIR}`,
+      occurrence: Math.min(SELECTED, geo.otherLength - 1),
+      onStop: false,
+    });
+  // A feed copy older than the last one read (an old CDN copy) says it left: the log ignores the whole copy, so the bus keeps its last
+  // event and the city its feed clock.
+  const last = await stored();
+  await keeps('an older feed copy says it left', [row(SELECTED, false, 3_000)], last.event, { clock: 'older' });
+  assert.equal((await stored()).publishedAt, last.publishedAt, 'the older copy left the feed clock as it was');
   console.log('ok   no event short of leaving the selected stop clears the highlight');
 
-  // 3. It reports leaving the selected stop: the highlight moves off it at the next poll.
-  served.events = [row(SELECTED, false, 3_000)];
+  // 3. It reports leaving the selected stop: the highlight moves off it at the next poll. Its GPS stops moving on (the last report is
+  // re-served), as when a bus's GPS lags its events, so no newer report can outvote the leave while the flow watches.
+  served.bus.frozenAt = Date.now() - 2000;
+  served.events = [row(SELECTED, false, 0)];
   served.eventClock = null;
   const t0 = Date.now();
   await wait(v => window.__tpbus.rideFabVehicle() !== v, VEHICLE, POLL_MS + 10_000);
   console.log(
     `ok   leaving the selected stop clears the highlight (${((Date.now() - t0) / 1000).toFixed(1)} s, one poll is ${POLL_MS / 1000} s)`,
   );
-  // ...and it stays cleared at the following polls (each GPS report stays within 20 s of the leave, as when a bus's GPS lags its events).
+  // ...and it stays cleared at the following poll.
   const after = await watch(POLL_MS + 1500);
   assert.ok(!after.includes(VEHICLE), `the cleared bus stays cleared (${JSON.stringify(after)})`);
 

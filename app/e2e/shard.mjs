@@ -8,10 +8,10 @@
 // and never retried; several hangs in one shard could still outlast the job, as they could without retries.
 export const FLOW_COST_S = {
   'style-rebuild': 210,
+  'stop-events': 130,
   'empty-overlay-sources': 100,
   'data-failures': 85,
   'smart-follow': 70,
-  'stop-events': 120,
   'stop-bus-feed-recovery': 48,
   'zero-state-sheet': 47,
   'failed-tile-retry': 45,
