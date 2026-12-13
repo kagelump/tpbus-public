@@ -492,6 +492,65 @@ describe('RoadRouter', () => {
     const r = new RoadRouter([tunnel]).routePattern([stop('a', 100, 3, 'E'), stop('b', 900, 3, 'E')])!;
     expect(r.stats.chord).toBe(1); // tunnels are in the graph for long gaps only, and stops never snap onto them
   });
+  it('routes through a bus terminal whose bays are mapped as bus-only parking aisles (板橋公車站)', () => {
+    // The terminal bay (parking_aisle, bus=designed as mapped there) leaves the main road at x=200 and rejoins it at x=800, 30 m off it.
+    const main = road(1, [
+      [0, 0],
+      [200, 0],
+      [800, 0],
+      [1000, 0],
+    ]);
+    const bayTags = { highway: 'service', service: 'parking_aisle', bus: 'designed', motorcar: 'no', oneway: 'yes' };
+    const bay = road(
+      2,
+      [
+        [200, 0],
+        [250, 40],
+        [750, 40],
+        [800, 0],
+      ],
+      bayTags,
+    );
+    const stops = [stop('a', 100, 3, 'E'), stop('terminal', 500, 44, 'E'), stop('b', 900, 3, 'E')];
+    const r = new RoadRouter([main], [], [bay]).routePattern(stops)!;
+    expect(r.stats.chord).toBe(0);
+    expect(toXY(r.pts[r.stopIdx[1]!]!)[1]).toBeCloseTo(40, 0); // the terminal stop stands on its bay
+    // Without the terminal ways the stop has no road within reach and both of its pairs stay chords.
+    expect(new RoadRouter([main]).routePattern(stops)!.stats.chord).toBe(2);
+    // A parking aisle with no bus tag (or bus=no) is still not a road for buses.
+    expect(
+      new RoadRouter(
+        [],
+        [],
+        [
+          road(
+            3,
+            [
+              [0, 0],
+              [100, 0],
+            ],
+            { highway: 'service', service: 'parking_aisle' },
+          ),
+        ],
+      ).edgeCount,
+    ).toBe(0);
+    expect(
+      new RoadRouter(
+        [],
+        [],
+        [
+          road(
+            4,
+            [
+              [0, 0],
+              [100, 0],
+            ],
+            { ...bayTags, bus: 'no' },
+          ),
+        ],
+      ).edgeCount,
+    ).toBe(0);
+  });
   it('simplifies a straight road to a handful of vertices', () => {
     const many = road(
       1,

@@ -2,7 +2,7 @@
 // Used by scripts/build-route-shapes.mjs to produce public/geo/route-shapes.json; the live predictor matches GPS fixes to these shapes.
 // Everything is derived from OSM geometry + the static stop sequences. Where no sensible road path exists the stop-to-stop chord is kept for that pair.
 import { project, distToSegment } from './islands';
-import { CARRIAGEWAY, FALLBACK_HIGHWAYS, Grid, underground, type RawRoad } from './street';
+import { busTerminalWay, CARRIAGEWAY, FALLBACK_HIGHWAYS, Grid, underground, type RawRoad } from './street';
 type LL = [number, number];
 type XY = [number, number];
 const RAD = Math.PI / 180;
@@ -133,6 +133,8 @@ export class RoadRouter {
   constructor(
     roads: RawRoad[],
     serviceRoads: RawRoad[] = [],
+    /** Bus-terminal service ways (`busTerminalWay`), kept apart in street-raw.json because only route shapes use them. */
+    terminalRoads: RawRoad[] = [],
     private lat0 = 25.04,
     private lon0 = 121.55,
   ) {
@@ -159,13 +161,13 @@ export class RoadRouter {
       const h = t.highway ?? '';
       return (
         (CARRIAGEWAY.has(h) || FALLBACK_HIGHWAYS.has(h)) &&
-        !(h === 'service' && /parking_aisle|driveway|drive-through|emergency_access|alley/.test(t.service ?? ''))
+        (busTerminalWay(t) || !(h === 'service' && /parking_aisle|driveway|drive-through|emergency_access|alley/.test(t.service ?? '')))
       );
     };
     // Junctions (nodes shared by two or more roads) and the ends of busways, for bridging mapping gaps below.
     const waysAt = new Map<number, Set<number>>(),
       buswayEnds: { node: number; start: boolean; way: number; heading: number }[] = [];
-    const usable = [...roads, ...serviceRoads].filter(r => ok(r.tags));
+    const usable = [...roads, ...serviceRoads, ...terminalRoads].filter(r => ok(r.tags));
     for (const r of usable)
       for (const q of r.geometry) {
         const id = node(this.m(q));
