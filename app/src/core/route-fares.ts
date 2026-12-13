@@ -34,11 +34,14 @@ export type RouteFareSummary =
 const sameZones = (a: readonly BufferZone[], b: readonly BufferZone[]): boolean =>
   a.length === b.length && a.every((z, i) => z.from === b[i]!.from && z.to === b[i]!.to);
 
-/** Places a direction's zones on its stop list, in travel order; null if any is missing or out of order. */
+/** Places a direction's zones on its stop list, in travel order; null if any is missing or out of order, or if a zone stop is visited
+ *  more than once (a loop), where which visit the feed means is a guess. */
 function placeZones(zones: readonly BufferZone[], dir: RouteDirectionDetail): FareBoundary[] | null {
   const out: FareBoundary[] = [];
+  const visits = (id: string) => dir.stops.filter(s => s.stopId === id).length;
   let at = 0;
   for (const z of zones) {
+    if (visits(z.from) > 1 || visits(z.to) > 1) return null;
     const o = dir.stops.findIndex((s, i) => i >= at && s.stopId === z.from);
     const d = o < 0 ? -1 : dir.stops.findIndex((s, i) => i >= o && s.stopId === z.to);
     if (o < 0 || d < 0) return null;

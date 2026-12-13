@@ -10,6 +10,9 @@
 .rd-fare-zone {
   display: block;
 }
-.rd-fare-zone + .rd-fare-zone {
-  margin-top: 2px;
+.rd-fare-zone ~ .rd-fare-zone {
+  margin-top: 4px;
+}
+.rd-fare-stop {
+  white-space: nowrap;
 }

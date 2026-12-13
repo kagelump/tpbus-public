@@ -28,7 +28,7 @@ const browser = await chromium.launch({
 const errors = [];
 try {
   for (const [locale, fareText, zoneText] of [
-    ['en', '2 sections · NT$15 adult per section', 'Fare zone'],
+    ['en', '2-section fare · NT$15 per section (adult)', 'Buffer zone'],
     ['zh-TW', '兩段票 · 全票每段 NT$15', '分段緩衝區'],
   ]) {
     const context = await browser.newContext({

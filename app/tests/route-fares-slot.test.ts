@@ -51,7 +51,7 @@ describe('routeFaresSlot', () => {
     await openInfo(scope);
     const el = scope.querySelector<HTMLElement>('[data-route-fares]')!;
     expect(el.hidden).toBe(false);
-    expect(el.textContent).toContain('1 section · NT$15 adult');
+    expect(el.textContent).toContain('1-section fare · NT$15 (adult)');
     expect(fetchFeed).toHaveBeenCalledWith('h/tpe', 'tpe');
     // A re-render that keeps the section open fills it again from the same download.
     const again = sheet(true);
@@ -75,6 +75,57 @@ describe('routeFaresSlot', () => {
     expect(el.hidden).toBe(false);
     expect(el.textContent).toContain('一段票');
     expect(fetchFeed).toHaveBeenCalledTimes(2);
+  });
+
+  it('fills a re-render made during the download from the same download, and a New Taipei route from its own feed', async () => {
+    let resolve!: (f: SectionFareData) => void;
+    const fetchFeed = vi.fn(() => new Promise<SectionFareData>(r => (resolve = r)));
+    const ntpc = { ...detail, routeId: 'ntpc:R1' } as RouteDetail;
+    const feed: SectionFareData = { ...FEED, authority: 'ntpc', routes: { 'ntpc:R1': { ...FEED.routes['tpe:R1']!, routeId: 'ntpc:R1' } } };
+    const idx = () => ({ routes: { 'ntpc:R1': { fareNotes: ['一段票'] } } }) as never;
+    const hook = routeFaresSlot({ index: idx, lang: () => 'en', hosts: { tpe: 'h/tpe', ntpc: 'h/ntpc' }, fetchFeed }, async () => chunk);
+    const first = sheet(true);
+    hook(first, ntpc);
+    await flush();
+    const old = first.querySelector<HTMLElement>('[data-route-fares]')!;
+    const again = sheet(true); // the sheet re-renders while the feed downloads
+    hook(again, ntpc);
+    await flush();
+    resolve(feed);
+    await flush();
+    await flush();
+    expect(fetchFeed).toHaveBeenCalledTimes(1);
+    expect(fetchFeed).toHaveBeenCalledWith('h/ntpc', 'ntpc');
+    expect(old.hidden).toBe(true);
+    expect(again.querySelector<HTMLElement>('[data-route-fares]')!.hidden).toBe(false);
+  });
+
+  it('waits a minute after a failed download before re-renders ask again; opening asks at once', async () => {
+    let t = 0;
+    const fetchFeed = vi.fn().mockRejectedValue(new Error('offline'));
+    const hook = routeFaresSlot(
+      { index, lang: () => 'en', hosts: { tpe: 'h', ntpc: 'h' }, fetchFeed },
+      async () => chunk,
+      () => t,
+    );
+    hook(sheet(true), detail);
+    await flush();
+    await flush();
+    expect(fetchFeed).toHaveBeenCalledTimes(1);
+    t = 30_000;
+    hook(sheet(true), detail);
+    await flush();
+    expect(fetchFeed).toHaveBeenCalledTimes(1);
+    t = 61_000;
+    hook(sheet(true), detail);
+    await flush();
+    await flush();
+    expect(fetchFeed).toHaveBeenCalledTimes(2);
+    t = 62_000;
+    const scope = sheet();
+    hook(scope, detail);
+    await openInfo(scope);
+    expect(fetchFeed).toHaveBeenCalledTimes(3);
   });
 
   it('removes the placeholder where fares are off', () => {

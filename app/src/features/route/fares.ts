@@ -18,36 +18,41 @@ export interface FareDeps {
   fetchFeed(host: string, ns: City): Promise<SectionFareData>;
 }
 
-const feeds = new Map<City, Promise<SectionFareData>>();
+/** The feed updates daily; an app left open for days downloads it again after this long. */
+const FEED_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const feeds = new Map<City, { at: number; feed: Promise<SectionFareData> }>();
 function feedFor(ns: City, d: FareDeps): Promise<SectionFareData> {
-  let p = feeds.get(ns);
-  if (!p) {
-    p = d.fetchFeed(d.hosts[ns], ns);
-    feeds.set(ns, p);
-    p.catch(() => feeds.delete(ns));
+  const now = Date.now();
+  let e = feeds.get(ns);
+  if (!e || now - e.at > FEED_MAX_AGE_MS) {
+    const feed = d.fetchFeed(d.hosts[ns], ns);
+    feeds.set(ns, (e = { at: now, feed }));
+    feed.catch(() => feeds.get(ns)?.feed === feed && feeds.delete(ns));
   }
-  return p;
+  return e.feed;
 }
 /** Tests: forget the downloaded feeds. */
 export const resetFareFeeds = (): void => feeds.clear();
 
 export const cityOf = (routeId: string): City | null => (routeId.startsWith('tpe:') ? 'tpe' : routeId.startsWith('ntpc:') ? 'ntpc' : null);
 
-/** Fills `el` (the sheet's `[data-route-fares]`) for `detail`, once the city's feed is here. Resolves when done; never rejects. */
-export async function mount(el: HTMLElement, detail: RouteDetail, d: FareDeps): Promise<void> {
+/** Fills `el` (the sheet's `[data-route-fares]`) for `detail`, once the city's feed is here. Resolves false when the download failed
+ *  (nothing shown), else true; never rejects. */
+export async function mount(el: HTMLElement, detail: RouteDetail, d: FareDeps): Promise<boolean> {
   const ns = cityOf(detail.routeId);
-  if (!ns) return;
+  if (!ns) return true;
   let feed: SectionFareData;
   try {
     feed = await feedFor(ns, d);
   } catch {
-    return; // offline or a bad feed: nothing shown; the next open asks again
+    return false; // offline or a bad feed: nothing shown; asked again later
   }
-  if (!el.isConnected) return; // the sheet re-rendered meanwhile; that render mounts its own
+  if (!el.isConnected) return true; // the sheet re-rendered meanwhile; that render mounts its own
   const summary = routeFareSummary(feed.routes[detail.routeId], d.index().routes[detail.routeId]?.fareNotes, detail.directions);
   const direction = (Number(el.dataset.routeFares) === 1 ? 1 : 0) as Direction;
   const html = renderRouteFares(summary, direction, d.lang());
-  if (!html) return;
+  if (!html) return true;
   el.innerHTML = html;
   el.hidden = false;
+  return true;
 }
