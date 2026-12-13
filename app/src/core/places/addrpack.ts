@@ -365,3 +365,32 @@ export function locateDoor(
     precision: 'approximate',
   };
 }
+
+/**
+ * The known door whose number is closest to one that can't be placed, on the same street and with the same prefix (臨, 建 or none),
+ * either side: what to offer instead of nothing (689 asked, 671 known). Same side first on a tie. Null for a street without numbers.
+ */
+export function nearestDoor(pack: AddrPack, street: number, number: string): { number: string; lat: number; lon: number } | null {
+  const c = canonicalNumber(number);
+  if (!c) return null;
+  const [prefix, b] = c;
+  let best: { number: string; lat: number; lon: number } | null = null;
+  let bestGap = Infinity;
+  for (const parity of [b % 2, 1 - (b % 2)]) {
+    const g = findGroup(pack, street, prefix, parity);
+    if (g < 0) continue;
+    const d = readGroup(pack, g);
+    const at = lowerBound(d.base, 0, d.base.length, b);
+    for (const i of [at - 1, at]) {
+      if (i < 0 || i >= d.base.length) continue;
+      // the first door of that base: its sub-0 door when there is one
+      const k = lowerBound(d.base, 0, i + 1, d.base[i]!);
+      const gap = Math.abs(d.base[k]! - b);
+      if (gap < bestGap) {
+        bestGap = gap;
+        best = { number: numberText(prefix, d.base[k]!, d.sub[k]!), lat: d.lat[k]!, lon: d.lon[k]! };
+      }
+    }
+  }
+  return best;
+}

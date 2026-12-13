@@ -214,3 +214,26 @@ export function exactRows(kc: KeyColumn, key: string, max: number): number[] {
   find(kc.keys, false);
   return out.sort((a, b) => a - b);
 }
+
+/**
+ * Rows whose whole key is `key` followed by text that `rest` accepts ('' for the key itself): one pass over the column for what would
+ * take an exactRows per ending (民權東路 and 民權東路一段…十段).
+ */
+export function rowsStartingWith(kc: KeyColumn, key: string, rest: (tail: string) => boolean): number[] {
+  const out: number[] = [];
+  if (!key) return out;
+  const find = (col: TextColumn, own: boolean) => {
+    for (let at = col.text.indexOf(key); at >= 0; at = col.text.indexOf(key, at + 1)) {
+      if (at > 0 && col.text.charCodeAt(at - 1) !== 10) continue;
+      const r = rowAt(col, at);
+      if (col.start[r] !== at) continue;
+      const end = col.text.indexOf('\n', at);
+      if (!rest(col.text.slice(at + key.length, end < 0 ? undefined : end))) continue;
+      if (own && exceptionOf(kc, r) >= 0) continue;
+      out.push(own ? r : kc.rows[r]!);
+    }
+  };
+  find(kc.raw, true);
+  find(kc.keys, false);
+  return out.sort((a, b) => a - b);
+}

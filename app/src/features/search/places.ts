@@ -3,6 +3,7 @@
 // section after the bus results, never mixed into them. Tapping a row opens the journey planner to it (Ryan, 2026-12-11).
 import { distM } from '../../core/geo';
 import { tr, type Lang } from '../../core/i18n';
+import { canonicalNumber, DEFAULT_ESTIMATE_LIMITS } from '../../core/places/addrpack';
 import { districtAt, regionOf, type Gazetteer } from '../../core/places/gazetteer';
 import { poiName } from '../../core/places/pois';
 import type { PlaceHit } from '../../core/places/place-search';
@@ -101,15 +102,23 @@ export function placeRows(places: Places, hits: readonly PlaceHit[], lang: Lang,
           ? area
           : precision === 'approximate'
             ? tr(lang, `約略位置 · ${area}`, `Approximate · ${area}`)
-            : tr(lang, `找不到 ${h.number} 號，顯示整條路 · ${area}`, `No. ${h.number} not found; showing the street · ${area}`);
+            : h.nearest
+              ? tr(
+                  lang,
+                  `找不到 ${h.number} 號，最接近的是 ${h.nearest} 號 · ${area}`,
+                  `No. ${h.number} not found; closest is No. ${h.nearest} · ${area}`,
+                )
+              : tr(lang, `找不到 ${h.number} 號，顯示整條路 · ${area}`, `No. ${h.number} not found; showing the street · ${area}`);
       out.push({
         key: `addr:${h.street}:${h.number}`,
         kind: 'address',
-        name: tr(lang, `${h.name}${h.number}號`, `No. ${h.number}, ${h.name}`), // the street's name is the source's Chinese either way
+        // a number the street doesn't have shows as the closest one it does: where the row points, and what the planner names
+        name: tr(lang, `${h.name}${h.nearest ?? h.number}號`, `No. ${h.nearest ?? h.number}, ${h.name}`), // the street's name is the source's Chinese either way
         sub,
         lat,
         lon,
-        approx: precision !== 'exact',
+        // the closest number is a real door, but far from the asked one it is only a guess at where the rider means
+        approx: precision !== 'exact' && !(h.nearest && !h.pending && closeDoor(h.number, h.nearest)),
         pending: h.pending,
         inArea: PLAN_REGIONS.has(w.region),
         distM: d,
@@ -120,6 +129,16 @@ export function placeRows(places: Places, hits: readonly PlaceHit[], lang: Lang,
   }
   return out;
 }
+
+/** Whether a closest number is near the asked one on the same side of the road (both odd or both even), close enough to head for. */
+function closeDoor(asked: string, nearest: string): boolean {
+  const x = canonicalNumber(asked);
+  const y = canonicalNumber(nearest);
+  return !!x && !!y && x[1] % 2 === y[1] % 2 && Math.abs(x[1] - y[1]) <= CLOSE_NUMBERS;
+}
+
+/** A closest number within this many of the asked one is a door the rider can head for (as house-number estimates use: maxGap). */
+const CLOSE_NUMBERS = DEFAULT_ESTIMATE_LIMITS.maxGap;
 
 /** A row as one end of a trip. */
 export function placeEndpoint(r: PlaceRow): PlanPoint {

@@ -10,9 +10,19 @@
 
 import { norm } from '../search';
 import { canonicalNumber, numberText, streetAt } from './addrpack';
-import { locate, touchPack, type AddressBook, type AddressLayer } from './address-book';
+import { locate, nearestNumber, touchPack, type AddressBook, type AddressLayer } from './address-book';
 import { aliasesOf, poiId, type PoiTable } from './pois';
-import { buildKeyColumn, Candidates, exactRows, Match, scanInto, scanKeys, type KeyColumn, type KeyMatch } from './key-column';
+import {
+  buildKeyColumn,
+  Candidates,
+  exactRows,
+  Match,
+  rowsStartingWith,
+  scanInto,
+  scanKeys,
+  type KeyColumn,
+  type KeyMatch,
+} from './key-column';
 import { textAt } from './text-column';
 
 export { Match };
@@ -48,8 +58,9 @@ export interface AddressLocation {
   lat: number;
   lon: number;
   /**
-   * `exact`: the data has this number. `approximate`: estimated from its neighbours (show it as 約略位置). `street`: only the street is
-   * known, because the number can't be placed or its county's house numbers are not loaded (`pending`).
+   * `exact`: the data has this number. `approximate`: estimated from its neighbours (show it as 約略位置). `street`: this number isn't
+   * placed, because the street doesn't have it or its county's house numbers are not loaded (`pending`); the point is then the
+   * closest number the street has (AddressHit.nearest) or, without one, the street's middle.
    */
   precision: 'exact' | 'approximate' | 'street';
 }
@@ -67,6 +78,11 @@ export interface AddressHit {
   location: AddressLocation;
   /** A source that could place this number better is not loaded yet; load it (addressSources) and search again. */
   pending: boolean;
+  /**
+   * The street doesn't have this number (precision `street`): the closest number it has, where `location` points (689 asked, 671
+   * shown). Absent when the street has no number with the asked prefix (臨, 建 or none), and then `location` is the street's middle.
+   */
+  nearest?: string;
 }
 
 export type PlaceHit = PoiHit | StreetHit | AddressHit;
@@ -121,8 +137,9 @@ export interface PlaceSearchOptions {
    */
   maxCandidates?: number;
   /**
-   * Also answer with whole streets (default false): street-name hits, and a house number placed only at its street's middle. A street
-   * is not a place to go, so journey search leaves them out; an address whose county is still loading is kept (`pending`).
+   * Also answer with whole streets (default false): street-name hits, and every street with the asked name whose number can't be
+   * placed. A street is not a place to go, so journey search leaves them out, except that a number no street has still answers with
+   * its streets (at their closest known number) rather than nothing, and an address whose county is still loading is kept (`pending`).
    */
   streets?: boolean;
 }
@@ -166,20 +183,51 @@ function sectionNumeral(n: number): string {
   return (n >= 20 ? NUMERALS[Math.floor(n / 10)]! : '') + '十' + NUMERALS[n % 10]!;
 }
 
+// A house number typed before the street, the way it is said in English (689 民族東路): the number, then a name that does not end in one.
+const FLOOR_END = /(?:\d+樓|\d+[Ff]|[Bb]\d+[Ff]?|地下\d*樓?)$/;
+// (no dash form in front: 7-11 重慶南路 is a shop, not 7之11)
+const NUMBER_FIRST = /^((?:臨|建)?\d+(?:號)?(?:之\d+)?號?)(\p{Script=Han}.*\D)$/u;
+
+/** A road or street name that could go on with a section (路, 街, 大道, not one that already names its 段). */
+const SECTIONED = /(?:路|街|大道)$/;
+/** 一段 to 十段 (Taiwan's longest roads stop at 8), as the section after a road's name. */
+const SECTION = /^(?:[一二三四五六七八九]|十)段$/;
+
+/** 重慶南路1段 → 重慶南路一段, as the street names write sections. */
+const sectionsAsNamed = (s: string): string =>
+  s.replace(/(?<!\d)(\d{1,2})段/g, (_, n: string) => (Number(n) >= 1 && Number(n) <= 99 ? sectionNumeral(Number(n)) : n) + '段');
+
+/** One reading of an address query: the text before the house number, and the number as typed. */
+interface AddressSplit {
+  head: string;
+  typed: string;
+  /** Number-first without 號, 之 or 臨 to mark it a door: only a bare street counts (100 台北市… is a postcode). */
+  bare: boolean;
+}
+
 /**
- * Splits an address query into the text before the house number and the number as typed: drops spaces, the country and postcode in
- * front and a floor after, and writes Arabic section numbers as the street names do (重慶南路1段 → 重慶南路一段).
+ * The readings of an address query, likeliest first: drops spaces, the country and postcode in front and a floor after, and writes
+ * Arabic section numbers as the street names do (重慶南路1段 → 重慶南路一段). The usual order ends in the number (重慶南路一段122號);
+ * a number in front can be the house number (689 民族東路, said the English way) or a postcode, so it is read first as the house
+ * number, then as a postcode: the caller keeps the first reading that names a street.
  */
-function splitAddress(query: string): { head: string; typed: string } | null {
+function splitAddress(query: string): AddressSplit[] {
+  const nfkc = query.normalize('NFKC').trim();
   // a space between two numbers ends the house number (5-2 4F is 5之2, floor 4), other spaces go
-  let raw = query
-    .normalize('NFKC')
-    .replace(/(\d)\s+(?=\d)/g, '$1號')
-    .replace(/\s+/g, '');
-  for (let i = 0; i < 2; i++) raw = raw.replace(COUNTRY, '').replace(POSTCODE, '');
-  raw = raw.replace(/(?<!\d)(\d{1,2})段/g, (_, n: string) => (Number(n) >= 1 && Number(n) <= 99 ? sectionNumeral(Number(n)) : n) + '段');
-  const m = ADDRESS_TAIL.exec(raw);
-  return m && m[1] ? { head: m[1], typed: m[2]! } : null;
+  let raw = nfkc.replace(/(\d)\s+(?=\d)/g, '$1號').replace(/\s+/g, '');
+  for (let i = 0; i < 2; i++) raw = raw.replace(COUNTRY, '');
+  const out: AddressSplit[] = [];
+  // a floor after the street (689 民族東路 3樓, 5F, B1) goes; a 5- or 6-digit lead is always a postcode
+  const f = /^\d{5,6}\D/.test(raw) ? null : NUMBER_FIRST.exec(sectionsAsNamed(raw.replace(FLOOR_END, '')));
+  // before a city or district, 3 digits are a postcode (100 台北市…) unless 號, 之 or 臨 says they are the door (689號 台北市民族東路); before a
+  // bare street they are the door either way
+  if (f) out.push({ head: f[2]!, typed: f[1]!, bare: !/號|之|^[臨建]/.test(f[1]!) });
+  let tail = raw;
+  for (let i = 0; i < 2; i++) tail = tail.replace(POSTCODE, '').replace(COUNTRY, '');
+  const m = ADDRESS_TAIL.exec(sectionsAsNamed(tail));
+  // …B1 at the end is a basement, not house number 1
+  if (m && m[1] && !/[A-Za-z]$/.test(m[1])) out.push({ head: m[1], typed: m[2]!, bare: false });
+  return out;
 }
 
 /**
@@ -189,6 +237,32 @@ function splitAddress(query: string): { head: string; typed: string } | null {
 export interface AddressRank {
   near?: { lat: number; lon: number };
   regions?: readonly string[];
+}
+
+/**
+ * The streets a folded head names: every suffix that is a whole street name, longest first, stopping at the first length that names
+ * any; what comes before must fit (leadFits), or be nothing when `bare`. A road typed without its section (民權東路 for 民權東路一段…
+ * 六段) means every section: the number tells them apart. `names`: how many distinct names matched.
+ */
+function streetsNamed(ix: PlaceIndex, head: string, bare: boolean): { streets: number[]; names: number } {
+  const streets: number[] = [];
+  let names = 0;
+  for (let cut = 0; cut < (bare ? 1 : head.length - 1) && !streets.length; cut++) {
+    const key = head.slice(cut);
+    const lead = head.slice(0, cut);
+    // the key and, for a road, the key with any section after it, in one pass
+    const found = SECTIONED.test(key)
+      ? rowsStartingWith(ix.streetKeys, key, tail => tail === '' || SECTION.test(tail))
+      : exactRows(ix.streetKeys, key, Infinity);
+    const matched = new Set<string>();
+    for (const street of found)
+      if (leadFits(ix, street, lead)) {
+        streets.push(street);
+        matched.add(textAt(ix.addresses.streets.names, street));
+      }
+    names = matched.size;
+  }
+  return { streets, names };
 }
 
 /**
@@ -203,19 +277,21 @@ function addressStreets(
   limit: number,
   rank: AddressRank = {},
 ): { streets: number[]; typed: string; number: string } | null {
-  const split = splitAddress(query);
-  if (!split) return null;
-  const number = canonicalNumber(split.typed);
-  if (!number) return null;
-  const head = fold(split.head);
+  const splits = splitAddress(query).filter(sp => canonicalNumber(sp.typed));
+  if (!splits.length) return null;
+  let split = splits[0]!;
   let streets: number[] = [];
-  // every suffix of the head that is a whole street name, longest first; stop at the first length that names any
-  for (let cut = 0; cut < head.length - 1 && !streets.length; cut++) {
-    const key = head.slice(cut);
-    const lead = head.slice(0, cut);
-    for (const street of exactRows(ix.streetKeys, key, Infinity)) if (leadFits(ix, street, lead)) streets.push(street);
+  let names = 0;
+  for (const sp of splits) {
+    ({ streets, names } = streetsNamed(ix, fold(sp.head), sp.bare));
+    if (streets.length) {
+      split = sp;
+      break;
+    }
   }
-  streets = orderStreets(ix, streets, rank).slice(0, limit * 4);
+  const number = canonicalNumber(split.typed)!;
+  // each section is its own name, so the cap grows with them: a missing section must not cut the right district
+  streets = orderStreets(ix, streets, rank).slice(0, limit * 4 * Math.max(1, names));
   return { streets, typed: split.typed, number: numberText(...number) };
 }
 
@@ -270,9 +346,9 @@ const PRECISION_RANK = { exact: 0, approximate: 1, street: 2 } as const;
  * query without a number.
  *
  * Ranking: a placed door (exact or approximate) first, then a street answer waiting for its county's house numbers (pending: a load
- * that fails leaves it so, and it must not sit above real doors), then a street-only answer; within each, preferred county
- * (`regions`), then distance to `near`, since for a street name in many places the rider almost always means the one nearby, even if
- * only estimated there; then exact before approximate, then loaded before pending.
+ * that fails leaves it so, and it must not sit above real doors), then streets without the number (at their closest number); within
+ * the first two, preferred county (`regions`), then distance to `near`, since for a street name in many places the rider almost
+ * always means the one nearby, even if only estimated there; within the last, nearest district first, then closest numbers.
  */
 export function searchAddress(ix: PlaceIndex, query: string, limit = 20, streets = true, rank: AddressRank = {}): AddressHit[] {
   const { near, regions } = rank;
@@ -281,13 +357,24 @@ export function searchAddress(ix: PlaceIndex, query: string, limit = 20, streets
   const book = ix.addresses;
   const needed = new Set(neededSources(ix, a.streets));
   const best = new Map<string, AddressHit>();
+  // between two layers' closest numbers, the closer one
+  const asked = canonicalNumber(a.typed);
+  const gapTo = (h: AddressHit) => {
+    const n = h.nearest ? canonicalNumber(h.nearest) : null;
+    return n && asked ? Math.abs(n[1] - asked[1]) : Number.MAX_SAFE_INTEGER;
+  };
   for (const street of a.streets) {
     const s = streetAt(book.streets, street);
     const layer = book.sources[book.streetSource[street]!]!.layer;
     const found = locate(book, street, a.typed);
     // a source past the load budget is never loaded for this query, so its hit is not waiting for anything
     const pending = found === 'not-loaded' && needed.has(book.streetSource[street]!);
+    // past the load budget its number was never looked up: not a "not found", so only a street search shows it
+    if (found === 'not-loaded' && !pending && !streets) continue;
     let location: AddressLocation | null = found && found !== 'not-loaded' ? found : null;
+    // a number the street doesn't have: point at the closest one it does, else at the street
+    const near1 = found === null ? nearestNumber(book, street, a.typed) : null;
+    if (!location && near1) location = { lat: near1.lat, lon: near1.lon, precision: 'street' };
     if (!location) {
       if (!book.streetLat[street]) continue;
       location = { lat: book.streetLat[street]!, lon: book.streetLon[street]!, precision: 'street' };
@@ -302,6 +389,7 @@ export function searchAddress(ix: PlaceIndex, query: string, limit = 20, streets
       number: a.number,
       location,
       pending,
+      ...(near1 ? { nearest: near1.number } : {}),
     };
     const key = `${s.city}\t${s.district}\t${s.street}`;
     const prev = best.get(key);
@@ -311,6 +399,7 @@ export function searchAddress(ix: PlaceIndex, query: string, limit = 20, streets
     }
     const better =
       PRECISION_RANK[hit.location.precision] - PRECISION_RANK[prev.location.precision] ||
+      gapTo(hit) - gapTo(prev) ||
       (hit.layer === 'gov' ? -1 : 0) - (prev.layer === 'gov' ? -1 : 0);
     const keep = better < 0 ? hit : prev;
     // still worth loading the other source while the kept one is not exact
@@ -320,12 +409,27 @@ export function searchAddress(ix: PlaceIndex, query: string, limit = 20, streets
   const r = (h: AddressHit) => regionRank(regions, book.sources[book.streetSource[h.street]!]!.region);
   // placed, then waiting for house numbers, then the street only
   const tier = (h: AddressHit) => (h.location.precision !== 'street' ? 0 : h.pending ? 1 : 2);
-  return [...best.values()]
-    .filter(h => streets || tier(h) < 2)
+  const all = [...best.values()];
+  const region = (h: AddressHit) => book.sources[book.streetSource[h.street]!]!.region;
+  // a number a county's streets don't have still gets an answer there (its streets, at their closest numbers); where one of that
+  // county's streets has it, that is the answer and the rest are noise
+  const placedIn = new Set(all.filter(h => tier(h) === 0).map(region));
+  // (in journey search, only as a real door: the closest number, never a street's middle)
+  const shown = all.filter(h => streets || tier(h) < 2 || (h.nearest && !placedIn.has(region(h))));
+  // streets without the number: nearest district first, then within a district (sections of one road) the closest numbers, then
+  // distance
+  const area = (h: AddressHit) => h.city + h.district;
+  const areaD = new Map<string, number>();
+  for (const h of shown) if (tier(h) === 2) areaD.set(area(h), Math.min(areaD.get(area(h)) ?? Infinity, d(h)));
+  const c = (h: AddressHit) => (tier(h) === 2 ? areaD.get(area(h))! : 0);
+  const g = (h: AddressHit) => (tier(h) === 2 ? gapTo(h) : 0);
+  return shown
     .sort(
       (x, y) =>
         tier(x) - tier(y) ||
         r(x) - r(y) ||
+        c(x) - c(y) ||
+        g(x) - g(y) ||
         d(x) - d(y) ||
         PRECISION_RANK[x.location.precision] - PRECISION_RANK[y.location.precision] ||
         Number(x.pending) - Number(y.pending),
@@ -410,6 +514,9 @@ export function searchPlaces(ix: PlaceIndex, query: string, opts: PlaceSearchOpt
     else ranked[at] = { ...row, order: ranked[at]!.order };
   }
   ranked.sort((a, b) => a.match - b.match || Number(a.alias) - Number(b.alias) || a.d - b.d || a.len - b.len || a.order - b.order);
-  const shown = addresses.slice(0, Math.max(Math.ceil(limit / 2), limit - ranked.length));
-  return [...shown, ...ranked.map(r => r.hit)].slice(0, limit);
+  // a door that is (or will be) where asked comes first; a stand-in (closest number, or a street) only after every place that matches
+  // (a closest number shown while the county's own data loads is a stand-in too)
+  const standIn = (h: AddressHit) => h.location.precision === 'street' && (!h.pending || !!h.nearest);
+  const shown = addresses.filter(h => !standIn(h)).slice(0, Math.max(Math.ceil(limit / 2), limit - ranked.length));
+  return [...shown, ...ranked.map(r => r.hit), ...addresses.filter(standIn)].slice(0, limit);
 }
