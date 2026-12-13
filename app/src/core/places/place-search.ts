@@ -109,7 +109,8 @@ export interface PlaceSearchOptions {
   near?: { lat: number; lon: number };
   /**
    * Counties to prefer, best first (county codes, e.g. the region resolver's candidates or the county the map shows): an address on a
-   * street in many counties ranks and loads these first, ahead of distance. Counties not listed come after, nearest first.
+   * street in many counties ranks and loads these first, ahead of distance. Counties not listed come after, nearest first. Only house
+   * number answers use it; street-name and POI rows rank by match and distance.
    */
   regions?: readonly string[];
   /** Most hits to return (default 20). */
@@ -226,8 +227,8 @@ function regionRank(regions: readonly string[] | undefined, region: string): num
 
 /** Nationwide streets most likely first: preferred county, then distance (streets without a point last), then table order. */
 function orderStreets(ix: PlaceIndex, streets: number[], { near, regions }: AddressRank): number[] {
-  if (!near && !regions?.length) return streets.sort((x, y) => x - y);
   const book = ix.addresses;
+  if (!near && !regions?.length) return streets.sort((x, y) => Number(!book.streetLat[x]) - Number(!book.streetLat[y]) || x - y);
   // each street's key once: a common name is in hundreds of districts, and this runs on every keystroke
   const keyed = streets.map(s => ({
     s,
