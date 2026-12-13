@@ -48,7 +48,9 @@ describe('busColors', () => {
   it('lists a route only where it differs from its operator, keyed operator|route', () => {
     expect(doc.routes).toEqual({ '乙客運|3': [HEX.red] });
   });
-  it('is the same whatever order the rows come in', () => {
+  // Operators are sorted, so their order does not follow the CSV. Ties between two equally common liveries, and the order of an operator's
+  // exception routes, still follow row order (unchanged builder behaviour), so this fixture has neither.
+  it('is the same whatever order the rows come in, given no tied liveries', () => {
     const rows = ['1,乙客運,blue,', '2,乙客運,blue,', '3,乙客運,red,', '10,甲客運,green,', '20,丙客運,orange,'];
     const a = busColors(csv(...rows)),
       b = busColors(csv(...[...rows].reverse()));
