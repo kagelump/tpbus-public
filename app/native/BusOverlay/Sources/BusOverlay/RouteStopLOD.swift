@@ -11,8 +11,10 @@ public enum RouteStopLOD {
    * within `spacingPt` points of it at that zoom. Stops left after the last tier are named from `allZoom`, where label collision alone
    * decides, as before.
    */
-  public static let tiers: [(zoom: Double, spacingPt: Double)] = [(11, 72), (12, 60), (13, 52), (14, 44)]
-  public static let allZoom = 15.0
+  // Tight enough that the route's names, not the base map's district names, carry the zoomed-out view (simulator: at 72/60/52 pt, zoom
+  // 12-13 showed one or two route names among half a dozen district names).
+  public static let tiers: [(zoom: Double, spacingPt: Double)] = [(11, 56), (12, 44), (13, 36)]
+  public static let allZoom = 14.0
   /** The zoom an always-named stop (`Stop.always`) gets: below any zoom the map shows. */
   public static let alwaysZoom = 0.0
 
