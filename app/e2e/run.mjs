@@ -81,6 +81,7 @@ const FLOWS = [
   ['stop-open-memory', 'e2e/stop-open-memory.mjs', '/'], // #167: ten stop open/close cycles give back their DOM, listeners, map style and JS heap (page + workers)
   ['ride-off-route', 'e2e/ride-off-route.mjs', '/'], // a followed bus off its route keeps the route (muted) and your stop
   ['smart-follow', 'e2e/smart-follow.mjs', '/'],
+  ['stop-events', 'e2e/stop-events.mjs', '/'], // live stop events (A2) on the route view: a bus reporting it left the selected stop stops being the next bus; earlier, older, other-direction and stale-copy events never clear it; ?fixture asks no live feed host
   ['low-power-ride', 'e2e/low-power-ride.mjs', '/'], // low-power follow: flat top-down ride, context loss, pinch, lost GPS, normal ride unchanged
   ['control-names', 'e2e/control-names.mjs', '/?fixture'], // #449: ⋯ and the toggles (keypad switch, ☆, sides, bell) are named by their text in Chromium's accessibility tree, never aria-label (Android's WebView drops it)
   ['ride-reminder', 'e2e/ride-reminder.mjs', '/?fixture'], // journey mode on the simulated runtime (?ridesim): bell, inline problems, bar, End/Undo, tap, variants
