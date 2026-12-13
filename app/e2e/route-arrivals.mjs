@@ -83,7 +83,7 @@ try {
   assert.deepEqual(await eta.allTextContents(), ['7 min', '7 min']); // late inbound response was ignored
 
   const before = await page.evaluate(() => {
-    const info = document.querySelector('.rd-info');
+    const info = document.querySelector('[data-route-info]');
     info.open = true;
     info.scrollIntoView({ block: 'start' });
     const summary = info.querySelector('summary');
@@ -109,7 +109,7 @@ try {
   const after = await page.evaluate(() => ({
     top: document.querySelector('.rd-stops').scrollTop,
     focus: document.activeElement.dataset.focusKey,
-    open: document.querySelector('.rd-info').open,
+    open: document.querySelector('[data-route-info]').open,
   }));
   assert.equal(after.open, true);
   assert.equal(after.focus, before.focus);
