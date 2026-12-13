@@ -4574,6 +4574,10 @@ export function bootstrap(env: AppEnv): void {
         get predictor() {
           return fleet.predictor;
         },
+        /** The route view's live stop-event log (core/stop-events), null when parsed against an older index. */
+        get stopEvents() {
+          return fleet.stopEvents;
+        },
         get route() {
           return route;
         },
