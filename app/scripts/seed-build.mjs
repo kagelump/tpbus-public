@@ -25,7 +25,7 @@ export async function assembleSeed({ taipei, loadNtpc, prev, withNtpc = false, f
 }
 
 /** The bytes written to public/seed-static.json.gz. */
-export const encodeSeed = index => gzipSync(JSON.stringify(index));
+export const encodeSeed = index => gzipSync(JSON.stringify(index), { level: 9 }); // level 9, as the committed seed and the other bundles
 
 /** The index in a seed file's bytes. */
 export const decodeSeed = bytes => JSON.parse(gunzipSync(bytes).toString('utf8'));

@@ -8,6 +8,7 @@ import { describeCounts } from './seed-guard.mjs';
 import { assembleSeed, decodeSeed, encodeSeed } from './seed-build.mjs';
 import { sourceIndex } from '../src/data/static-index.ts';
 import { liveFeeds } from '../src/data/transit-feeds.ts';
+import { applyPinFixes, readPinFixes } from '../src/core/pin-fixes.ts';
 const B = 'https://tcgbusfs.blob.core.windows.net/blobbus';
 const get = async n => {
   const r = await fetch(`${B}/${n}.gz`);
@@ -17,6 +18,9 @@ const get = async n => {
 const [loc, stop, route] = await Promise.all(['GetStopLocation', 'GetStop', 'GetRoute'].map(get));
 const SEED = new URL('../public/seed-static.json.gz', import.meta.url);
 const prev = existsSync(SEED) ? decodeSeed(readFileSync(SEED)) : undefined;
+// the shipped pin fixes (build-pin-fixes.mjs), as the app applies them to every index it builds from the live feeds
+const FIXES = new URL('../public/geo/pin-fixes.json', import.meta.url);
+const pinFixes = existsSync(FIXES) ? readPinFixes(JSON.parse(readFileSync(FIXES, 'utf8'))) : [];
 const taipei = sourceIndex('tpe', { loc, stop, route });
 // New Taipei through the app's own feed and builder (blob-based; carries routeIdByPath and servicePaths).
 const ntpc = async () => sourceIndex('ntpc', (await liveFeeds().get('ntpc').static.fetch()).body);
@@ -33,7 +37,7 @@ if (!guard.ok) {
   process.exit(1);
 }
 if (guard.forced) console.warn(`seed written despite: ${guard.reason} (--force)`);
-const out = encodeSeed(idx);
+const out = encodeSeed(applyPinFixes(idx, pinFixes));
 writeFileSync(SEED, out);
 console.log(
   'seed',

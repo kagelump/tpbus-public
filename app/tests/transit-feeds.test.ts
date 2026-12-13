@@ -242,6 +242,24 @@ describe('providers over in-memory feeds (no network)', () => {
     const r = await p.fetchArrivals(ix, [ntpcSide]);
     expect(r.arrivals.find(a => a.routeId === 'ntpc:R18119')).toMatchObject({ etaSeconds: 45 });
   });
+  it('TaipeiProvider moves the stop pins the shipped fixes name, and only while the feed still has the coordinate they correct', async () => {
+    const plain = sourceIndex('tpe', taipeiTables()),
+      [id, l] = Object.entries(plain.locations)[0]!;
+    const fixes = [
+      { id, from: [l.lon, l.lat] as [number, number], to: [l.lon + 0.0001, l.lat] as [number, number] },
+      { id: 'tpe:L404', from: [0, 0] as [number, number], to: [1, 1] as [number, number] },
+    ];
+    const p = new TaipeiProvider(createTransitFeeds([memory(taipeiTables(), feed([]), [], 'tpe')], { simulated: false }), {
+      pinFixes: async () => fixes,
+    });
+    const ix = await p.loadStatic();
+    expect(ix.locations[id]).toEqual({ ...l, lon: l.lon + 0.0001 });
+    expect(ix.locations['tpe:L404']).toBeUndefined();
+    const stale = new TaipeiProvider(createTransitFeeds([memory(taipeiTables(), feed([]), [], 'tpe')], { simulated: false }), {
+      pinFixes: async () => [{ ...fixes[0]!, from: [l.lon + 1, l.lat] as [number, number] }],
+    });
+    expect((await stale.loadStatic()).locations[id]).toEqual(l);
+  });
   it('TaipeiProvider over Taipei-only feeds serves Taipei alone', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: T });
     const calls: string[] = [];

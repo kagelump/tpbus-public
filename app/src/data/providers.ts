@@ -7,6 +7,22 @@ import { NtpcEtaSnapshots, type NtpcEtaSnapshot } from './ntpc-eta';
 import { TaipeiEtaGuard, TaipeiEtaSnapshots } from './taipei-eta';
 import { EtaGate } from './eta-gate';
 import { combineEta, failedSources, isPending, type CombineOptions } from './eta-sources';
+import { applyPinFixes, readPinFixes, type PinFix } from '../core/pin-fixes';
+import { asset } from './asset';
+
+/** The shipped list of stop pins moved onto their kerb (core/pin-fixes.ts). Missing or broken: no pin moves. */
+export async function loadShippedPinFixes(signal?: AbortSignal): Promise<PinFix[]> {
+  try {
+    const r = await fetch(asset('/geo/pin-fixes.json'), { signal });
+    return r.ok ? readPinFixes(await r.json()) : [];
+  } catch {
+    return [];
+  }
+}
+/** TaipeiProvider's options: the ETA clocks, and where the pin fixes come from (live feeds: the shipped list; simulated feeds: none). */
+export interface ProviderOptions extends CombineOptions {
+  pinFixes?: (signal?: AbortSignal) => Promise<PinFix[]>;
+}
 
 /** The cities' blob containers (data/transit-feeds.ts FEED_HOSTS), under the names the tests and older imports use. */
 export const BASE = FEED_HOSTS.tpe;
@@ -33,16 +49,18 @@ export class TaipeiProvider implements TransitProvider {
   /** Never downloads when the feeds have no New Taipei source: no poll asks it then. */
   private readonly ntpcGate: EtaGate<NtpcEtaSnapshot>;
   private readonly clocks: CombineOptions;
+  private readonly pinFixes: (signal?: AbortSignal) => Promise<PinFix[]>;
   /**
    * `now`: the gates' clock (reuse window and backoff); `after`: the timer of New Taipei's grace wait (eta-sources). The device's by
    * default; DataCore gives its own.
    */
-  constructor(feeds: TransitFeeds = liveFeeds(), o: CombineOptions = {}) {
+  constructor(feeds: TransitFeeds = liveFeeds(), o: ProviderOptions = {}) {
     const tpe = feeds.get('tpe');
     if (!tpe) throw new Error('TaipeiProvider: the feeds have no Taipei source');
     // Sample, synthetic or replayed feeds are never presented as live: the results carry the registry's `simulated`.
     this.simulated = feeds.simulated;
     this.clocks = o;
+    this.pinFixes = o.pinFixes ?? (feeds.simulated ? async () => [] : loadShippedPinFixes);
     this.tpe = tpe;
     this.ntpc = feeds.get('ntpc');
     this.tpeGate = new EtaGate(
@@ -66,6 +84,7 @@ export class TaipeiProvider implements TransitProvider {
   /** Taipei is required. New Taipei is additive: if it is unavailable the Taipei index still loads, and `sources` says what is inside. */
   async loadStatic(signal?: AbortSignal): Promise<StaticIndex> {
     const tAll = nowMs();
+    const fixes = this.pinFixes(signal);
     const ntpc = this.ntpc
       ? this.ntpc.static
           .fetch(signal)
@@ -88,7 +107,7 @@ export class TaipeiProvider implements TransitProvider {
     const nt = await ntpc;
     tlog('static: all fetched', tAll);
     const tm = nowMs(),
-      out = mergeSources(tpe, nt);
+      out = applyPinFixes(mergeSources(tpe, nt), await fixes);
     if (nt) tlog('merge indexes', tm);
     tlog('loadStatic total', tAll);
     return out;
