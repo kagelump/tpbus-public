@@ -1,5 +1,5 @@
-# The ⋯ menu's screens: change the map colours (a style rebuild on the native map; the map must be drawn
-# again in the new colours), switch the language to Chinese and back, and open About.
+# The ⋯ menu's screens: in Settings, change the map colours (a style rebuild on the native map; the map must be drawn
+# again in the new colours) and switch the language to Chinese and back; then open About.
 appId: org.hinoka.tpbus
 name: menus
 ---
@@ -12,32 +12,48 @@ name: menus
     timeout: 90000
 - runFlow: common/map-drawn.yaml
 - takeScreenshot: map-theme-before
-# Map colours: Grey for the map; the runner checks the map was redrawn in other colours (flows.mjs, menus) (the first of the two Grey choices; the second is for stop details).
+# Map colours: ⋯ → Settings, Grey for the map; the runner checks the map was redrawn in other colours (flows.mjs, menus) (the first of the
+# two Grey choices; the second is for stop details). Settings is a full-screen page left by its Back button.
 - runFlow:
     file: common/menu.yaml
     env:
       MENU: Menu
-      LABEL: Map colours
-      ID: themebtn
+      LABEL: 'Settings'
+      ID: settingsbtn
 - extendedWaitUntil:
     visible: 'Map and routes'
+    timeout: 10000
+- scrollUntilVisible: # on a short screen or with large text the presets sit below the page's fold
+    element:
+      text: 'Grey'
+      index: 0
+    direction: DOWN
+    centerElement: true
     timeout: 10000
 - tapOn:
     text: 'Grey'
     index: 0
-- tapOn: 'Close'
+- tapOn: 'Back'
 - extendedWaitUntil:
     notVisible: 'Map and routes'
     timeout: 10000
 - runFlow: common/map-drawn.yaml
 - takeScreenshot: map-theme-after
-# Language: Chinese from the menu, then back to English from the Chinese menu.
+# Language: Chinese in Settings (the page stays open, now in Chinese), then back to English the same way.
 - runFlow:
     file: common/menu.yaml
     env:
       MENU: Menu
-      LABEL: '切換至繁體中文'
-      ID: menulang
+      LABEL: 'Settings'
+      ID: settingsbtn
+- tapOn: '繁體中文'
+- extendedWaitUntil:
+    visible: '設定'
+    timeout: 10000
+- tapOn: '返回'
+- extendedWaitUntil:
+    notVisible: '設定'
+    timeout: 10000
 # The nearby panel's stop is named in Chinese now.
 - extendedWaitUntil:
     visible: '信義敦化路口.*'
@@ -46,8 +62,16 @@ name: menus
     file: common/menu.yaml
     env:
       MENU: '選單'
-      LABEL: 'Switch to English'
-      ID: menulang
+      LABEL: '設定'
+      ID: settingsbtn
+- tapOn: 'English'
+- extendedWaitUntil:
+    visible: 'Settings'
+    timeout: 10000
+- tapOn: 'Back'
+- extendedWaitUntil:
+    notVisible: 'Settings'
+    timeout: 10000
 - extendedWaitUntil:
     visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
     timeout: 10000
