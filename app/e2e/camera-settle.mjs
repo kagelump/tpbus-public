@@ -1,7 +1,7 @@
 // The signal and stop layers must act once when a camera animation settles, not per frame: since step 3.7 the app's transitions are
 // one camera command each (the renderer host's `animateCamera`; MapAdapter's per-frame scene jumps, which fired `moveend` on every frame,
 // are gone), and MapLibre's own animations fire `moveend` once, but `idle` still comes between frames and after any repaint. So: the signals refresh once (their own 1 s clock, which runs while heads are in
-// view, is counted apart) and write nothing while the map is below their layers' minzoom (the signal gate's zoom 15.5,
+// view, is counted apart) and write nothing while the map is below their layers' minzoom (the signal gate's zoom 16,
 // TOKENS.signal.minZoom), the stop labels are placed once, and `idle` from a feature-state repaint (a signal head's pulse) or from the
 // labels' own write does not place them again. Labels and lights must still be there after the settle. Uses ?fixture bus data and the
 // bundled signal data; base map tiles are not needed. GL-specific: the GL backend's signal and stop layers and its MapLibre map, through
@@ -49,7 +49,7 @@ try {
       setData = live.setData.bind(live);
     live.setData = d => {
       c.live++;
-      if (m.getZoom() < 15.5) c.liveBelowMin++;
+      if (m.getZoom() < 16) c.liveBelowMin++;
       return setData(d);
     };
     // Section 1 counts the refreshes (window.__unwrapRefresh undoes this). A refresh that the layer's own clock runs (the timer each
@@ -129,7 +129,7 @@ try {
   await settled();
   await page.waitForTimeout(1500);
 
-  // 1. A sheet drag from the stop view out to the map and the settle after it, crossing z16 and z15.5.
+  // 1. A sheet drag from the stop view out to the map and the settle after it, crossing z16.
   await page.evaluate(() => window.__take());
   const frames = await page.evaluate(
     () =>
@@ -156,7 +156,7 @@ try {
   const drag = await page.evaluate(() => ({ ...window.__take(), z: window.__tpbus.view.camera().zoom }));
   await page.evaluate(() => window.__unwrapRefresh());
   console.log(`sheet drag (${frames.n} frames, ${Math.round(frames.ms)} ms) + settle:`, JSON.stringify(drag));
-  assert.ok(drag.z < 15.5, `the drag should end on the map below z15.5 (z${drag.z.toFixed(1)})`);
+  assert.ok(drag.z < 16, `the drag should end on the map below z16 (z${drag.z.toFixed(1)})`);
   assert.equal(drag.liveBelowMin, 0, 'nothing is written to sig-live below its minzoom');
   // once at the settle, and at most once more from a path that isn't the animation (a bus poll's clock change, a moveend landing after
   // the settle); the clock's ticks while the drag is slow are not the animation's, but they keep to the clock: at most one a second over
@@ -212,7 +212,7 @@ try {
   const zoom = await page.evaluate(() => window.__take());
   console.log('ease z13 -> z17:', JSON.stringify(zoom));
   assert.equal(zoom.liveBelowMin, 0, 'nothing is written to sig-live below its minzoom');
-  assert.ok(zoom.live >= 1, 'the lights are written once the zoom passes 15.5');
+  assert.ok(zoom.live >= 1, 'the lights are written once the zoom passes 16');
   assert.deepEqual(errors, []);
   console.log('ok');
 } finally {

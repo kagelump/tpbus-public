@@ -90,7 +90,8 @@ export function invalidSceneParts(replace: SceneTransaction['replace']): boolean
     replace.bikes &&
     (typeof replace.bikes.visible !== 'boolean' ||
       (replace.bikes.selectedId !== undefined && !replace.bikes.selectedId) ||
-      (replace.bikes.label !== undefined && (typeof replace.bikes.label !== 'string' || !replace.bikes.selectedId)))
+      (replace.bikes.label !== undefined && (typeof replace.bikes.label !== 'string' || !replace.bikes.selectedId)) ||
+      (replace.bikes.dim !== undefined && typeof replace.bikes.dim !== 'boolean'))
   )
     return true;
   if (replace.bikeCounts && !validBikeCounts(replace.bikeCounts)) return true;

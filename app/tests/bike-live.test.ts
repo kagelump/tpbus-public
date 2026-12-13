@@ -19,11 +19,13 @@ describe('reading live counts', () => {
   });
   it('says the count, free docks and how old, in both languages', () => {
     const c = { bikes: 5, docks: 12, off: false, at: 0 };
-    expect(liveLine(c, 'en', 30_000)).toBe('5 bikes · 12 free docks · just now');
+    expect(liveLine(c, 'en', 30_000)).toBe('5 bikes · 12 free docks');
     expect(liveLine(c, 'zh-Hant', 180_000)).toBe('5 輛可借 · 12 個空位 · 3 分鐘前');
-    expect(liveLine({ ...c, off: true }, 'en', 0)).toBe('Out of service · just now');
-    expect(liveLine({ ...c, bikes: 1, docks: 1 }, 'en', 60_000)).toBe('1 bike · 1 free dock · 1 min ago');
+    expect(liveLine({ ...c, off: true }, 'en', 0)).toBe('Out of service');
+    expect(liveLine({ ...c, bikes: 1, docks: 1 }, 'en', 60_000)).toBe('1 bike · 1 free dock');
     expect(liveLine(c, 'en', 120_000, true)).toBe('5 bikes, 12 free docks, 2 minutes ago');
+    expect(liveLine(c, 'en', 30_000, true)).toBe('5 bikes, 12 free docks, just now');
+    expect(liveLine({ ...c, off: true }, 'en', 240_000)).toBe('Out of service · 4 min ago');
   });
 });
 

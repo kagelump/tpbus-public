@@ -29,9 +29,15 @@ export function importance(places: readonly Place[], weightOf: (p: Place) => num
   places.forEach((p, i) => out.set(p.id, Math.log10(1 + w[i]!) / Math.log10(1 + max)));
   return out;
 }
-/** Short map text: the language's name; English drops a trailing parenthetical and is cut at 26 characters. The sheet keeps the full name. */
+/** Short map text: the language's name without a trailing parenthetical, cut at 20 characters (English) or 10 (Chinese). The sheet keeps
+ *  the full name. */
 export function labelText(p: Pick<Place, 'name' | 'nameEn'>, lang: Lang): string {
-  if (lang !== 'en') return p.name;
-  const en = (p.nameEn ?? p.name).replace(/\s*[（(][^)）]*[)）]\s*$/, '').trim() || p.name;
-  return en.length > 26 ? en.slice(0, 25).trimEnd() + '…' : en;
+  const name = lang === 'en' ? (p.nameEn ?? p.name) : p.name,
+    short = name.replace(/\s*[（(][^)）]*[)）]\s*$/, '').trim() || name,
+    max = lang === 'en' ? 20 : 10;
+  if ([...short].length <= max) return short;
+  let cut = [...short].slice(0, max - 1).join('');
+  const space = cut.lastIndexOf(' ');
+  if (space >= max / 2) cut = cut.slice(0, space); // English ends at a word, not mid-word
+  return cut.trimEnd() + '…';
 }

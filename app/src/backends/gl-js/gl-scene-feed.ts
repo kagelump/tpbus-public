@@ -92,11 +92,17 @@ export class GlSceneFeed implements SceneSink {
 
   /** The bike station layer: shown or hidden, and the open card's station ringed. */
   setBikes(bikes: BikeStationsState | undefined): void {
+    const look = `${!!bikes?.visible}${!!bikes?.dim}`;
     this.scene.bikes.setState(bikes);
+    // The stop names keep clear of the badges (and not of dimmed ones): place them again once the badges are drawn.
+    if (look !== this.bikeLook) this.scene.stops.schedule(250);
+    this.bikeLook = look;
   }
+  private bikeLook = 'falsefalse';
 
   setBikeCounts(counts: BikeCountsState | undefined): void {
     this.scene.bikes.setCounts(counts);
+    this.scene.stops.schedule(250); // a pill is wider than a disc
   }
 
   /** A bus is followed (the ride): the bus layer draws the ride's look and cadence, and the signals' countdowns go on its canvas. */

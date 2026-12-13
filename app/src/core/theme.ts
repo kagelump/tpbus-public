@@ -281,6 +281,34 @@ export const DOTTED_FOOTPATH_LAYERS: ReadonlySet<string> = new Set([
   'bridge_path_pedestrian_casing',
 ]);
 
+/**
+ * The base map's points of interest step back for the transit layers (map density review, 2026-12-13): each ranked POI layer starts a
+ * zoom later than Liberty's own (15/16/17), shops, food, banks and hotels are not drawn at all (the classes riders navigate by stay:
+ * rail, hospitals, schools, parks, town halls, stadiums, museums), and their names are smaller. One-way arrows and footpath names wait for z17.
+ */
+export const POI_MINZOOM: Readonly<Record<string, number>> = { poi_r1: 16, poi_r7: 17, poi_r20: 18 };
+export const POI_DROPPED_CLASSES = [
+  'shop',
+  'grocery',
+  'fast_food',
+  'restaurant',
+  'cafe',
+  'bar',
+  'beer',
+  'ice_cream',
+  'bakery',
+  'alcohol_shop',
+  'clothing_store',
+  'jewelry',
+  'hairdresser',
+  'laundry',
+  'furniture',
+  'car',
+  'lodging',
+  'bank',
+];
+const LATE_SYMBOLS: Readonly<Record<string, number>> = { road_one_way_arrow: 17, road_one_way_arrow_opposite: 17, 'highway-name-path': 17 };
+
 /** Pure: returns a themed copy of the style (does not mutate the input). */
 export function themeStyle(style: any, themes: ViewThemes = DEFAULT_THEMES): any {
   const s = structuredClone(style);
@@ -293,9 +321,17 @@ export function themeStyle(style: any, themes: ViewThemes = DEFAULT_THEMES): any
   // ranked POI layers draw every class too (their icon is the class), so bus stops and stations leave those as well.
   const transit = s.layers.find((l: any) => l.id === 'poi_transit');
   if (transit) transit.filter = ['match', ['get', 'class'], ['airport', 'rail'], true, false];
-  for (const l of s.layers)
-    if (l['source-layer'] === 'poi' && l.type === 'symbol' && l !== transit)
-      l.filter = l.filter ? ['all', l.filter, ['!=', ['get', 'class'], 'bus']] : ['!=', ['get', 'class'], 'bus'];
+  const keep = ['!', ['match', ['get', 'class'], ['bus', ...POI_DROPPED_CLASSES], true, false]];
+  for (const l of s.layers) {
+    if (l['source-layer'] === 'poi' && l.type === 'symbol' && l !== transit) {
+      l.filter = l.filter ? ['all', l.filter, keep] : keep;
+      if (Object.hasOwn(POI_MINZOOM, l.id)) {
+        l.minzoom = Math.max(l.minzoom ?? 0, POI_MINZOOM[l.id]!);
+        l.layout = { ...(l.layout ?? {}), 'text-size': 11 };
+      }
+    }
+    if (Object.hasOwn(LATE_SYMBOLS, l.id)) l.minzoom = Math.max(l.minzoom ?? 0, LATE_SYMBOLS[l.id]!);
+  }
   const stops = [...s.layers];
   const twins: { after: string; layer: any }[] = [];
   for (const l of stops) {

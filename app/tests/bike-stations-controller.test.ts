@@ -27,6 +27,7 @@ function make(allowed = true, drawn = true, countsDrawn = true) {
   let feed: ((t: BikeLiveTable) => void) | null = null;
   let tick: (() => void) | null = null;
   let now = NOW;
+  let focus: 'normal' | 'dim' | 'hidden' = 'normal';
   const source = { setActive: vi.fn(), force: vi.fn() };
   const deps: BikeStationsDeps = {
     allowed: vi.fn(async () => allowed),
@@ -48,6 +49,7 @@ function make(allowed = true, drawn = true, countsDrawn = true) {
     announce: t => spoken.push(t),
     lang: () => 'en',
     now: () => now,
+    focus: () => focus,
   };
   const c = new BikeStationsController(deps);
   return {
@@ -59,6 +61,7 @@ function make(allowed = true, drawn = true, countsDrawn = true) {
     spoken,
     eased,
     setBounds: (b: typeof bounds) => (bounds = b),
+    setFocus: (f: typeof focus) => (focus = f),
     source,
     feed: (t: BikeLiveTable) => feed!(t),
     tickNoCall: (ms: number) => {
@@ -120,14 +123,15 @@ describe('BikeStationsController', () => {
     expect(t.eased).toEqual([[121.5, 25.0]]);
   });
 
-  it('gives a long name more room from the edge than a short one', async () => {
+  it('leaves room for half the label: a long name wraps at 14 em, so it fits at 67% across and slides in at 75%', async () => {
     const t = make();
-    // Both stations at 67% across the map: a short label fits there, a long one would be cut off.
-    t.setBounds({ west: 121.4866, south: 24.99, east: 121.5066, north: 25.01 });
+    t.setBounds({ west: 121.4866, south: 24.99, east: 121.5066, north: 25.01 }); // the station at 67% across
     t.c.moved(16, [121.4966, 25.0]);
     await flush();
-    t.c.tap('TPE1');
+    t.c.tap('TPE3');
     expect(t.eased).toEqual([]);
+    t.c.clear();
+    t.setBounds({ west: 121.485, south: 24.99, east: 121.505, north: 25.01 }); // at 75%
     t.c.tap('TPE3');
     expect(t.eased).toEqual([[121.5, 25.0]]);
   });
@@ -135,7 +139,29 @@ describe('BikeStationsController', () => {
   it('measures labels by their widest line, CJK as full width, capped at the wrap width', () => {
     expect(labelEms('ab\nabcd')).toBeCloseTo(2.4);
     expect(labelEms('甲乙')).toBe(2);
-    expect(labelEms('x'.repeat(100))).toBe(24);
+    expect(labelEms('x'.repeat(100))).toBe(14);
+  });
+
+  it('dims the stations while a stop or route is open, hides them on a ride, and polls only on the free map', async () => {
+    const t = make();
+    t.c.moved(16, HERE);
+    await flush();
+    t.c.moved(16, HERE);
+    expect(t.source.setActive).toHaveBeenLastCalledWith(true);
+    t.setFocus('dim');
+    t.c.refocus();
+    expect(t.states.at(-1)).toEqual({ visible: true, dim: true });
+    expect(t.source.setActive).toHaveBeenLastCalledWith(false);
+    t.c.tap('TPE1');
+    expect(t.states.at(-1)).toMatchObject({ visible: true, selectedId: 'TPE1', dim: true });
+    t.setFocus('hidden');
+    t.c.refocus();
+    expect(t.states.at(-1)).toEqual({ visible: false });
+    expect(t.c.selectedId).toBeUndefined();
+    t.setFocus('normal');
+    t.c.refocus();
+    expect(t.states.at(-1)).toEqual({ visible: true });
+    expect(t.source.setActive).toHaveBeenLastCalledWith(true);
   });
 
   it('clears the label on a second tap on the same station', async () => {
@@ -193,7 +219,7 @@ describe('BikeStationsController live counts', () => {
     t.c.tap('TPE1');
     expect(t.source.force).toHaveBeenCalledTimes(1); // no count yet
     t.feed(table(NOW - 60_000));
-    expect(t.states.at(-1)!.label).toBe('A\n7 bikes · 3 free docks · 1 min ago');
+    expect(t.states.at(-1)!.label).toBe('A\n7 bikes · 3 free docks');
     t.c.clear();
     t.c.tap('TPE1');
     expect(t.source.force).toHaveBeenCalledTimes(1); // fresh enough
@@ -205,7 +231,7 @@ describe('BikeStationsController live counts', () => {
     await flush();
     t.feed(table(NOW));
     t.c.tap('TPE1');
-    expect(t.states.at(-1)!.label).toBe('A\n7 bikes · 3 free docks · just now');
+    expect(t.states.at(-1)!.label).toBe('A\n7 bikes · 3 free docks');
     t.tick(3 * 60_000);
     expect(t.states.at(-1)!.label).toBe('A\n7 bikes · 3 free docks · 3 min ago');
     t.tick(6 * 60_000);

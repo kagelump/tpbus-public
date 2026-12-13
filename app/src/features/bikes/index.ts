@@ -50,6 +50,7 @@ export function startBikeStations(o: BikeStationsStart): BikeStationsController 
     },
     announce: o.announce,
     lang: o.lang,
+    focus: o.focus,
     now: Date.now,
   });
 }

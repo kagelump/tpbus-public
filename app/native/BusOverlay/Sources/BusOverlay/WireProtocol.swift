@@ -582,11 +582,14 @@ public struct WireBikeStationsState: Codable, Equatable {
   public let visible: Bool
   public var selectedId: String? = nil
   public var label: String? = nil
+  /** A stop or route is open: plain, faint badges, no counts (the tapped station's ring and label still draw). */
+  public var dim: Bool? = nil
 
-  public init(visible: Bool, selectedId: String? = nil, label: String? = nil) {
+  public init(visible: Bool, selectedId: String? = nil, label: String? = nil, dim: Bool? = nil) {
     self.visible = visible
     self.selectedId = selectedId
     self.label = label
+    self.dim = dim
   }
 }
 

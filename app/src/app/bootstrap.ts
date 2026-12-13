@@ -978,6 +978,7 @@ export function bootstrap(env: AppEnv): void {
   /** The follow-a-bus view: the ride, the follow FAB's bus and a ride suspended by leaving its route (features/follow, step 2.4b). */
   const follow = new FollowController({
     router,
+    rideChanged: () => bikeCtl?.refocus(),
     frame: () => route,
     ctl,
     camera: cameraDirector,
@@ -1464,6 +1465,7 @@ export function bootstrap(env: AppEnv): void {
     mapEvents.routeStopTap.on(dropBikeLabel);
     mapEvents.locationTap.on(dropBikeLabel);
     language.subscribe(() => bikeCtl?.relabel());
+    router.state.subscribe(() => bikeCtl?.refocus());
     console.info('[tpbus] boot: map loaded');
     // A finger's tap on a stop waits out a possible double tap before it opens. Start the stop's arrivals download now, so the cards
     // fill as the sheet comes up. A double tap leaves it unused: the download expires from the ETA gate's short reuse window.
@@ -4056,6 +4058,8 @@ export function bootstrap(env: AppEnv): void {
             countsDrawn: () => !!mapHost.caps?.bikeCounts,
             announce,
             lang: () => uiLang(),
+            // A ride hides the stations; an open stop or route dims them (the map's secondary layer steps back for it).
+            focus: () => (follow.riding ? 'hidden' : router.mounted === 'stop' || router.mounted === 'route' ? 'dim' : 'normal'),
           }),
         )
         .then(b => (bikeCtl = b))

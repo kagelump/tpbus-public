@@ -147,7 +147,7 @@ export class StopLayer {
     ];
     const sym = {
       'icon-allow-overlap': true,
-      'icon-ignore-placement': true,
+      'icon-ignore-placement': false, // in the collision index: the base map's own labels (placed after, from lower layers) move off the stops
       'icon-pitch-alignment': 'viewport',
       'icon-rotation-alignment': 'viewport',
       'icon-size': size,
@@ -193,7 +193,7 @@ export class StopLayer {
         layout: {
           'text-field': ['get', 'text'],
           'text-font': withLocalCjk(['Noto Sans Bold']),
-          'text-size': ['interpolate', ['linear'], ['zoom'], 13, 11.5, 16, 13.5, 18, 14],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 13, 11.5, 16, 13], // capped: the names stay below the map's open callouts
           'text-anchor': ['get', 'anc'],
           'text-offset': offs,
           'text-max-width': 8,
@@ -209,7 +209,7 @@ export class StopLayer {
         paint: {
           'text-color': ['match', ['get', 'kind'], 'route', '#7a2e4a', 'search', '#0e5a41', '#1f5a47'],
           'text-halo-color': 'rgba(255,255,255,0.95)',
-          'text-halo-width': 1.8,
+          'text-halo-width': 1.5,
           'text-halo-blur': 0.3,
           'text-opacity': MK,
         },
