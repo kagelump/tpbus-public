@@ -2429,7 +2429,10 @@ export function bootstrap(env: AppEnv): void {
           return eventBatch(src, feed, idx, signal);
         }
       : (src, idx, signal) => fetchEventBatch(src, idx, signal, FIXTURE_OFFLINE ? FIXTURE_FEEDS : undefined),
-    loaders: { busColors: loadBusColors },
+    loaders: {
+      busColors: loadBusColors,
+      ...(alertsOn && { liftRamp: changed => import('./vehicle-equipment').then(m => m.liftRampOf(changed)) }),
+    },
     predictor: createPredictor({ simEnabled: Q.get('sim') !== '0', log: (msg, fields) => tlog(msg, undefined, fields), geo }),
     onBatch: batch => {
       journey?.vehicleReports(batch);
