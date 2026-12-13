@@ -45,6 +45,14 @@ export const FALLBACK_HIGHWAYS: ReadonlySet<string> = new Set([
   'secondary_link',
   'tertiary_link',
 ]);
+/**
+ * A service way inside a bus terminal: tagged for buses (bus / psv = designated, yes, or the common misspelling `designed`). Terminals such
+ * as 板橋公車站 map every bus bay as highway=service + service=parking_aisle, a subtype otherwise dropped as not for buses, so without
+ * this a stop inside the terminal has no road to stand on.
+ */
+export const busTerminalWay = (t: Record<string, string>) => t.highway === 'service' && openToBuses(t);
+/** The way is open to buses by an explicit bus (else psv) tag: designated, yes, or the misspelling `designed` seen at 板橋公車站. */
+export const openToBuses = (t: Record<string, string>) => /^(designated|designed|yes)$/.test(t.bus ?? t.psv ?? '');
 /** Surface roads that carry traffic (what a pedestrian crosses). */
 export const CARRIAGEWAY = new Set([
   'motorway',
