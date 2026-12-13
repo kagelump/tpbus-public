@@ -6,7 +6,6 @@
 //
 // No DOM: features/journey/reminder-ui.ts draws the bar and the route list's bells from `state` and calls the actions here; bootstrap.ts builds
 // one per page. The follow view (features/follow) never reads or writes it (D1).
-import type { ReminderTelemetry } from '../measurement/reminder-telemetry';
 import { FRESHNESS } from '../core/freshness';
 import type { LocationPresentationInput } from '../core/journey-position';
 import { riderLocation } from '../core/rider-estimate';
@@ -33,6 +32,7 @@ import {
   type RideReason,
   type RideReminderBridge,
   type RideServiceResult,
+  type RideStatus,
 } from '../core/ride-reminder';
 import type { RouteDetail } from '../core/route-detail';
 import { store, type ReadStore } from '../core/store';
@@ -74,7 +74,7 @@ export interface JourneyDeps {
   /** The debug opt-in that keeps a trace of each ride on the device (`RideSessionConfig.trace`). */
   trace?(): boolean;
   /** Field telemetry of each ride (measurement/reminder-telemetry): what the native session did, and refused starts. */
-  telemetry?: Pick<ReminderTelemetry, 'observe' | 'startFailed'>;
+  telemetry?: { observe(status: RideStatus | null): void; startFailed(reason: RideReason): void };
   /** The native session changed (after the state took it): the page updates what follows the destination. */
   changed?(): void;
   /** A notification tap for the current session: show the route at the get-off stop (`occurrence` is the displayed occurrence). */
