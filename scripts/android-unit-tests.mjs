@@ -32,7 +32,7 @@ if (coverage) {
   const xml = readFileSync(join(android, 'app/build/reports/coverage/test/debug/report.xml'), 'utf8');
   const lines = s => {
     const m = [...s.matchAll(/<counter type="LINE" missed="(\d+)" covered="(\d+)"\/>/g)].at(-1);
-    return m ? { missed: +m[1], covered: +m[2] } : null;
+    return m ? { missed: +m[1], covered: +m[2] } : { missed: 0, covered: 0 }; // JaCoCo leaves out a counter that would be zero
   };
   const pct = c => (c.covered + c.missed ? (100 * c.covered) / (c.covered + c.missed) : 0).toFixed(1);
   const files = [...xml.matchAll(/<package name="([^"]*)">([\s\S]*?)<\/package>/g)].flatMap(([, pkg, body]) =>
@@ -44,7 +44,7 @@ if (coverage) {
   const total = lines(xml.replace(/<package[\s\S]*<\/package>/, ''));
   const report = [
     `Android JVM unit-test line coverage: ${pct(total)}% (${total.covered} of ${total.covered + total.missed} lines)`,
-    ...files.sort((a, b) => pct(a) - pct(b)).map(f => `  ${pct(f).padStart(5)}%  ${f.file} (${f.covered}/${f.covered + f.missed})`),
+    ...files.filter(f => f.covered + f.missed > 0).sort((a, b) => pct(a) - pct(b)).map(f => `  ${pct(f).padStart(5)}%  ${f.file} (${f.covered}/${f.covered + f.missed})`),
   ].join('\n');
   console.log(report);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, '```\n' + report + '\n```\n');

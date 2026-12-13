@@ -17,7 +17,7 @@ internal object CameraMath {
     fun releasedPitch(pitchDeg: Double, low: Boolean) = if (!low && pitchDeg >= TILT_THRESHOLD_DEG) TILTED_DEG else 0.0
 
     /** A longitude in [-180, 180), as the wire carries it (MapLibre's can run past ±180 after panning across the antimeridian). */
-    fun wrapLongitude(lon: Double) = ((lon + 540) % 360) - 180
+    fun wrapLongitude(lon: Double) = (((lon + 180) % 360) + 360) % 360 - 180
 
     /** MapLibre's padding (left, top, right, bottom, in pixels) for insets in points. */
     fun padding(insets: Insets, density: Float) =

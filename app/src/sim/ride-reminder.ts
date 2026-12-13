@@ -22,7 +22,6 @@ import type { SyncKv } from '../ports';
 import * as policy from './ride-reminder-policy';
 
 /** States in which a session still tracks toward the alert (RideReminderPolicy.activeStates). */
-const ACTIVE: ReadonlySet<RideState> = new Set(['acquiring', 'tracking', 'approaching', 'uncertain']);
 const PROGRESS_KEYS = ['lastPassedOccurrence', 'nextOccurrence', 'remainingStops', 'remainingDistanceM', 'estimatedSeconds'] as const;
 
 /** One simulated location sample, placed by distance along the session's route. */
@@ -174,7 +173,7 @@ export class SimulatedRideReminder implements RideReminderBridge {
     // RideReminderPolicy.destinationChangeRejection
     if (
       !session ||
-      !ACTIVE.has(session.status.state) ||
+      !policy.active(session.status.state) ||
       session.status.sessionId !== request.sessionId ||
       session.status.destinationRevision !== request.destinationRevision
     )
@@ -221,7 +220,7 @@ export class SimulatedRideReminder implements RideReminderBridge {
   locate(sample: SimulatedRideLocation): RideStatus | null {
     this.checkExpiry();
     const session = this.session;
-    if (!session || !ACTIVE.has(session.status.state)) return session ? { ...session.status } : null;
+    if (!session || !policy.active(session.status.state)) return session ? { ...session.status } : null;
     const { timestampMs } = sample;
     this.scenarioNow = timestampMs;
     const match = session.matcher.accept(

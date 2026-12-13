@@ -8,7 +8,12 @@ import { ROOT, spawn } from './lib.mjs';
 const pkg = join(ROOT, 'app/native/BusOverlay');
 const test = spawn('swift', ['test', '--quiet', '--enable-code-coverage'], { cwd: pkg, stdio: 'inherit' });
 if (test.status !== 0) process.exit(test.status ?? 1);
-const path = spawn('swift', ['test', '--show-codecov-path'], { cwd: pkg, encoding: 'utf8' }).stdout.trim();
+const codecov = spawn('swift', ['test', '--show-codecov-path'], { cwd: pkg, encoding: 'utf8' });
+const path = codecov.stdout?.trim();
+if (codecov.status !== 0 || !path) {
+  console.error(`swift test --show-codecov-path failed: ${codecov.error?.message ?? codecov.stderr ?? 'no path printed'}`);
+  process.exit(1);
+}
 const files = JSON.parse(readFileSync(path, 'utf8'))
   .data[0].files.filter(f => f.filename.startsWith(join(pkg, 'Sources') + '/'))
   .map(f => ({ file: relative(pkg, f.filename), covered: f.summary.lines.covered, count: f.summary.lines.count }));

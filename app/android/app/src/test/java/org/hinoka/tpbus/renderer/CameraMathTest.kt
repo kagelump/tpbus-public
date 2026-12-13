@@ -30,6 +30,8 @@ class CameraMathTest {
         assertEquals(178.0, m.wrapLongitude(-182.0), 1e-9)
         assertEquals(121.5, m.wrapLongitude(121.5 + 720), 1e-9)
         assertEquals(-180.0, m.wrapLongitude(180.0), 1e-9)
+        assertEquals(120.0, m.wrapLongitude(-600.0), 1e-9) // panned far west, more than once round
+        assertEquals(-120.0, m.wrapLongitude(600.0), 1e-9)
     }
 
     @Test fun paddingAndInsetsRoundTrip() {

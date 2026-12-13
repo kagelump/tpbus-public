@@ -1,5 +1,5 @@
 // The shared decisions fixture (tests/fixtures/ride-reminder/decisions.json) against the simulator's policy. The same file is read by
-// tests/native/RideReminderPolicyTests.swift and android RideReminderPolicyTest.kt, so the three cannot drift apart.
+// tests/native/RideReminderPolicyTests.swift and android RideReminderDecisionsTest.kt, so the three cannot drift apart.
 import { describe, expect, it } from 'vitest';
 import fixture from './fixtures/ride-reminder/decisions.json';
 import * as policy from '../src/sim/ride-reminder-policy';
