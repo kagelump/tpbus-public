@@ -229,7 +229,7 @@ export function islandHighlights(
 ): SemanticHighlight[] {
   // With no place open, the free map's card in view (as its lanes): its own platforms in its mark colour at full strength.
   const focus = selectedLocs.length ? null : laneFocus,
-    sideOf = new Map(focus ? [[focus.loc.id, focus.ci] as const] : selectedLocs.map((l, n) => [l.id, n % 5] as const)),
+    sideOf = new Map(focus ? [[focus.loc.id, focus.ci % 5] as const] : selectedLocs.map((l, n) => [l.id, n % 5] as const)),
     selId = focus ? focus.loc.id : selectedLocId;
   return features.map((f, n) => {
     const mine = f.locs.filter(id => sideOf.has(id)),

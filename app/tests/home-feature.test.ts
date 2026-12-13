@@ -256,20 +256,20 @@ describe('HomeController', () => {
   });
   it('asks for the card’s platforms and crossings only at street zoom, and again when the map comes to rest there', () => {
     const h = harness();
-    h.s.camera = { ...h.s.camera, zoom: 14.5 };
+    h.s.camera = { ...h.s.camera, zoom: 15.5 };
     h.c.marks({ ...NO_MARKS, active: L1.id });
     expect(h.lanes).toHaveLength(1);
     expect(h.platforms).toHaveLength(0);
     expect(h.crossings).toHaveLength(0);
-    h.c.mapZoom(14.5);
-    expect(h.platforms).toHaveLength(0);
     h.c.mapZoom(15.5);
+    expect(h.platforms).toHaveLength(0);
+    h.c.mapZoom(16);
     expect(h.platforms.map(p => p.ids)).toEqual([[L1.id]]);
     expect(h.crossings).toHaveLength(1);
-    h.c.mapZoom(16); // the same card at street zoom still: not asked again
+    h.c.mapZoom(17); // the same card at street zoom still: not asked again
     expect(h.platforms).toHaveLength(1);
     const before = h.writes.length;
-    h.c.mapZoom(15);
+    h.c.mapZoom(15.9);
     expect(h.writes.slice(before)).toEqual([{ islands: [], crossings: [] }]);
   });
   it('moves the map to a card at rest only when it is off screen, on the map screen and not in 3D', () => {

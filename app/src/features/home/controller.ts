@@ -21,7 +21,7 @@ import type { HomePanel } from './view';
 import { cardLanesSide } from './model';
 
 /** The least zoom at which the free map's card in view draws its bus platforms and the crossings near it: further out they are specks. */
-export const CARD_STREET_MIN_ZOOM = 15.5;
+export const CARD_STREET_MIN_ZOOM = 16;
 
 /** bootstrap.ts's objects and free functions, under the names the moved bodies use. */
 export interface HomeControllerDeps {
@@ -141,12 +141,12 @@ export class HomeController {
     const d = this.d,
       id = this._cardLanes && !((this.zoom ?? d.camera().zoom) < CARD_STREET_MIN_ZOOM) ? this._cardLanes : null;
     if (id === this._cardStreet) return;
-    this._cardStreet = id;
-    const l = id ? d.catIndex()?.locations[id] : null;
-    if (!l) {
-      if (!d.stopSession.place) d.mapIntent.writeHome({ islands: [], crossings: [] });
-      return;
-    }
+    const had = this._cardStreet,
+      l = id ? d.catIndex()?.locations[id] : null;
+    this._cardStreet = l ? id : null; // a side the catalog does not have yet is asked for again on the next sync
+    // The last card's go at once (not when the next card's arrive), but an open stop's own are left alone.
+    if (had && !d.stopSession.place) d.mapIntent.writeHome({ islands: [], crossings: [] });
+    if (!l) return;
     const mine = () => this._cardStreet === l.id && !d.stopSession.place;
     void d.geo.platformsFor([l.id]).then(fs => {
       if (mine()) d.mapIntent.writeHome({ islands: fs });
