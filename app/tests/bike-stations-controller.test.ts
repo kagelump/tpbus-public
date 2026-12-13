@@ -37,8 +37,8 @@ function make(allowed = true, drawn = true, countsDrawn = true) {
       setBikeCatalog: s => handed.push(s),
       setBikeCounts: c => counts.push(c),
       signalBounds: () => bounds,
-      easeTo: c => eased.push(c.center),
     },
+    camera: { request: async i => (eased.push(i.target.center as [number, number]), 'done' as never) },
     live: vi.fn((onData, onTick) => {
       feed = onData;
       tick = onTick;

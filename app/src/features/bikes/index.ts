@@ -32,6 +32,7 @@ export function startBikeStations(o: BikeStationsStart): BikeStationsController 
     drawn: o.drawn,
     countsDrawn: o.countsDrawn,
     map: o.map,
+    camera: o.camera,
     live: (onData, onTick) => {
       const poller = new BikeLivePoller({
         proxyUrl: BIKE_COUNTS_URL,

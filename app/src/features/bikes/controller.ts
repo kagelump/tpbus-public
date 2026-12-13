@@ -7,6 +7,7 @@ import { bikeStationLabel, bikeStationName, bikeStationSpoken, type BikeCatalog,
 import { BIKE_LOAD_ZOOM, BIKE_MIN_ZOOM } from '../../core/bike-zoom';
 import { tr, type Lang } from '../../core/i18n';
 import type { BikeCountsState, BikeStationsState } from '../../renderer-api';
+import type { CameraDirector } from '../../presentation/camera-director';
 
 /** Live counts go to the map for the stations within this of the camera (a couple of screens at the zoom they show from). */
 export const COUNTS_RADIUS_M = 3000;
@@ -37,8 +38,9 @@ export interface BikeStationsDeps {
     setBikeCounts(counts: BikeCountsState): void;
     /** The ground the map shows (null before it knows). */
     signalBounds(): { west: number; south: number; east: number; north: number } | null;
-    easeTo(c: { center: [number, number] }): unknown;
   };
+  /** The camera director (presentation/camera-director): the one way the app moves the map. */
+  camera: Pick<CameraDirector, 'request'>;
   /** The live counts' poller: `onData` with new counts, `onTick` after every poll (counts and the label age between them). */
   live(onData: (t: BikeLiveTable) => void, onTick: () => void): BikeLiveSource;
   /** Tells a screen reader what was tapped (the label is drawn in the map). */
@@ -130,7 +132,13 @@ export class BikeStationsController {
     const w = b.east - b.west,
       edge = w * EDGE_FRACTION;
     if (s.lon > b.west + edge && s.lon < b.east - edge) return;
-    this.deps.map.easeTo({ center: [s.lon, this.center[1]] });
+    void this.deps.camera.request({
+      source: 'reveal',
+      owns: ['center'],
+      target: { center: [s.lon, this.center[1]] },
+      animation: 'ease',
+      durationMs: 260, // core/spring CAMERA_MS.nudge (imported, it would split out of the launch bundle)
+    });
   }
 
   /** A tap anywhere else (bare map, a stop, a light) or a card opened: drop the label. True when there was one. */

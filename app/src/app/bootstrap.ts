@@ -4051,6 +4051,7 @@ export function bootstrap(env: AppEnv): void {
             nativeVersion: () => nativeVersion(OTA?.updater),
             fetch: liveGeoFetch,
             map: mapHost,
+            camera: cameraDirector,
             drawn: () => !!mapHost.caps?.bikeStations,
             countsDrawn: () => !!mapHost.caps?.bikeCounts,
             announce,
