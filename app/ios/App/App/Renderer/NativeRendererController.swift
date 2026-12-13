@@ -208,7 +208,12 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
   /** Whether this style's counts source holds the scene's `bikeCounts`. */
   private var bikeCountsWritten = false
   /** From this zoom a counted badge is a pill with its number (bike-layer.ts BIKE_COUNT_ZOOM). */
-  private static let bikeCountZoom = 16.0
+  private static let bikeCountZoom = 16.5
+  /** The plain badge's scale by zoom (24 pt disc: about 12 pt at z15, 14 at z16, 19 at z18), and a dimmed badge's opacity (§20 `dim`). */
+  private static let bikeBadgeScale: [Double: Double] = [bikeMinZoom: 0.5, 16: 0.6, 18: 0.8]
+  private static let bikeDimOpacity = 0.6
+  /** Whether the bike icon's opacity is the dimmed one (nil: not yet set on this style). */
+  private var bikeDimmed: Bool?
   private var bikeCatalogLoading = false
   /** Whether this style's bike source holds the stations (written once per style, when first shown). */
   private var bikeSourceFilled = false
@@ -1437,7 +1442,9 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     let bikeRing = MLNCircleStyleLayer(identifier: Layer.bikeRing, source: bikeSrc)
     bikeRing.minimumZoomLevel = Float(Self.bikeMinZoom)
     bikeRing.predicate = NSPredicate(format: "id == %@", "")
-    bikeRing.circleRadius = Self.byZoom([Self.bikeMinZoom: 13, Self.bikeCountZoom: 26, 18: 30]) // round a count's pill too
+    // Round the badge (12–14 pt), and from bikeCountZoom a count's 40 pt pill (bike-layer.ts `bike-ring`).
+    // One zoom curve (no zoom step round a zoom interpolate, which MapLibre rejects): 16.49 → 16.5 is the jump.
+    bikeRing.circleRadius = Self.byZoom([Self.bikeMinZoom: 9, 16: 10.5, Self.bikeCountZoom - 0.01: 10.75, Self.bikeCountZoom: 23])
     bikeRing.circleColor = NSExpression(forConstantValue: UIColor.clear)
     bikeRing.circleStrokeColor = NSExpression(forConstantValue: UIColor(hexString: Self.bikeHex))
     bikeRing.circleStrokeWidth = NSExpression(forConstantValue: 2.5)
@@ -1446,10 +1453,11 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     let bikeIcon = MLNSymbolStyleLayer(identifier: Layer.bikeIcon, source: bikeSrc)
     bikeIcon.minimumZoomLevel = Float(Self.bikeMinZoom)
     bikeIcon.iconImageName = NSExpression(forConstantValue: "tpbus-bike")
-    bikeIcon.iconScale = Self.byZoom([Self.bikeMinZoom: 0.7, 18: 1])
+    bikeIcon.iconScale = Self.byZoom(Self.bikeBadgeScale)
     bikeIcon.iconOpacity = Self.byZoom([Self.bikeMinZoom: 0, Self.bikeMinZoom + Self.bikeFadeZoom: 1])
+    bikeDimmed = nil
     bikeIcon.iconAllowsOverlap = NSExpression(forConstantValue: true)
-    bikeIcon.iconIgnoresPlacement = NSExpression(forConstantValue: true)
+    bikeIcon.iconIgnoresPlacement = NSExpression(forConstantValue: false) // in the collision index: the base map's labels move off it
     bikeIcon.isVisible = false
     addBelowCallouts(bikeIcon)
     // Live counts (§20 `bikeCounts`) over the plain badges of the stations they name: below bikeCountZoom a disc in the count's tone
@@ -1461,7 +1469,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     countDot.maximumZoomLevel = Float(Self.bikeCountZoom)
     countDot.predicate = NSPredicate(format: "tone != 0")
     countDot.iconImageName = NSExpression(forKeyPath: "dot")
-    countDot.iconScale = Self.byZoom([Self.bikeMinZoom: 0.7, 18: 1])
+    countDot.iconScale = Self.byZoom(Self.bikeBadgeScale)
     countDot.iconOpacity = Self.byZoom([Self.bikeMinZoom: 0, Self.bikeMinZoom + Self.bikeFadeZoom: 1])
     countDot.iconAllowsOverlap = NSExpression(forConstantValue: true)
     countDot.iconIgnoresPlacement = NSExpression(forConstantValue: true)
@@ -1470,13 +1478,13 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     let count = MLNSymbolStyleLayer(identifier: Layer.bikeCount, source: countSrc)
     count.minimumZoomLevel = Float(Self.bikeCountZoom)
     count.iconImageName = NSExpression(forKeyPath: "img")
-    count.iconScale = Self.byZoom([Self.bikeCountZoom: 0.85, 18: 1])
+    count.iconScale = NSExpression(forConstantValue: 1) // one size: 40 × 20
     count.iconAllowsOverlap = NSExpression(forConstantValue: true)
-    count.iconIgnoresPlacement = NSExpression(forConstantValue: true)
+    count.iconIgnoresPlacement = NSExpression(forConstantValue: false)
     count.text = NSExpression(forKeyPath: "t")
     count.textFontNames = NSExpression(forConstantValue: ["Noto Sans Bold"])
-    count.textFontSize = Self.byZoom([Self.bikeCountZoom: 11.5, 18: 13.5])
-    count.textOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: Self.bikePill.textDx / 13.5, dy: 0)))
+    count.textFontSize = NSExpression(forConstantValue: 11)
+    count.textOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: Self.bikePill.textDx / 11, dy: 0)))
     count.textColor = NSExpression(format: "CAST(ink, 'UIColor')") // a hex string attribute, as the highlights' `color`
     count.textAllowsOverlap = NSExpression(forConstantValue: true)
     count.textIgnoresPlacement = NSExpression(forConstantValue: true)
@@ -1502,7 +1510,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       stopDot.iconHaloWidth = active ? NSExpression(format: "TERNARY(selected == 1, 2.5, 1.6)") : NSExpression(forConstantValue: 1.6)
       stopDot.iconOpacity = active ? NSExpression(format: "TERNARY(dim == 1, 0.55, 0.95)") : markerFade
       stopDot.iconAllowsOverlap = NSExpression(forConstantValue: true)
-      stopDot.iconIgnoresPlacement = NSExpression(forConstantValue: true)
+      stopDot.iconIgnoresPlacement = NSExpression(forConstantValue: false) // in the collision index: the base map's labels move off it
       stopDot.iconPitchAlignment = NSExpression(forConstantValue: "viewport")
       stopDot.iconRotationAlignment = NSExpression(forConstantValue: "viewport")
       addBelowCallouts(stopDot)
@@ -1519,15 +1527,24 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       addBelowCallouts(stopGlyph)
 
       let stopLabel = MLNSymbolStyleLayer(identifier: label, source: source)
-      stopLabel.text = NSExpression(forKeyPath: "label")
+      // The base set names the places by how spread out they are (their StopLOD dot zoom `dz`): at z14 the first two tiers' (only the
+      // first tier's left one name on a downtown screen), from 15 the third's, from 16 all. The open place's sides (active set) are always named.
+      stopLabel.text = active
+        ? NSExpression(forKeyPath: "label")
+        : NSExpression(mglJSONObject: [
+          "step", ["zoom"],
+          ["case", ["<=", ["get", "dz"], StopLOD.tiers[1].zoom], ["get", "label"], ""],
+          15, ["case", ["<=", ["get", "dz"], StopLOD.tiers[2].zoom], ["get", "label"], ""],
+          16, ["get", "label"],
+        ])
       stopLabel.textFontNames = NSExpression(forConstantValue: ["Noto Sans Bold"])
-      stopLabel.textFontSize = Self.byZoom([13: 11.5, 16: 13.5, 18: 14])
+      stopLabel.textFontSize = Self.byZoom([13: 11.5, 16: 13]) // capped: the names stay below the map's open callouts
       stopLabel.textColor = NSExpression(forConstantValue: UIColor(red: 0x1F / 255, green: 0x5A / 255, blue: 0x47 / 255, alpha: 1))
       if !active { stopLabel.minimumZoomLevel = Float(StopLOD.markerZoom) } // the dots carry no names
       stopLabel.textOpacity = active ? NSExpression(format: "TERNARY(dim == 1, 0.6, 1.0)") : Self.byZoom([StopLOD.markerZoom: 0, StopLOD.markerZoom + 0.5: 1])
       stopLabel.maximumTextWidth = NSExpression(forConstantValue: 8)
       stopLabel.textHaloColor = NSExpression(forConstantValue: UIColor.white)
-      stopLabel.textHaloWidth = NSExpression(forConstantValue: 1.8)
+      stopLabel.textHaloWidth = NSExpression(forConstantValue: 1.5)
       stopLabel.textRadialOffset = NSExpression(forConstantValue: 0.95)
       stopLabel.textPadding = NSExpression(forConstantValue: 3.0)
       stopLabel.textVariableAnchor = NSExpression(forConstantValue: ["top", "bottom", "left", "right"])
@@ -1667,7 +1684,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       l.textFontNames = NSExpression(forConstantValue: ["Noto Sans Bold"])
       l.textFontSize = Self.byZoom([Self.bikeMinZoom: 13, 18: 14])
       l.textLineHeight = NSExpression(forConstantValue: 1.25)
-      l.maximumTextWidth = NSExpression(forConstantValue: 24)
+      l.maximumTextWidth = NSExpression(forConstantValue: 18)
       // Centred under the badge (or pill): to one side it ran off the screen's edge and covered the neighbours' pills.
       l.textAnchor = NSExpression(forConstantValue: "top")
       l.textOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: 1.15)))
@@ -2238,13 +2255,25 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       writeSource(style, Src.bikes, shapes)
       bikeSourceFilled = true
     }
-    style.layer(withIdentifier: Layer.bikeIcon)?.isVisible = on
+    // Dimmed (§20 `dim`, a stop or route open): plain, faint badges and no counts; the ring and label still draw.
+    let dim = state.dim == true
+    if let icon = style.layer(withIdentifier: Layer.bikeIcon) as? MLNSymbolStyleLayer {
+      icon.isVisible = on
+      if bikeDimmed != dim {
+        bikeDimmed = dim
+        icon.iconOpacity = Self.byZoom([Self.bikeMinZoom: 0, Self.bikeMinZoom + Self.bikeFadeZoom: dim ? Self.bikeDimOpacity : 1])
+        // Dimmed there are no pills: the ring stays the badge's size at every zoom.
+        (style.layer(withIdentifier: Layer.bikeRing) as? MLNCircleStyleLayer)?.circleRadius = dim
+          ? Self.byZoom([Self.bikeMinZoom: 9, 16: 10.5, 18: 12.5])
+          : Self.byZoom([Self.bikeMinZoom: 9, 16: 10.5, Self.bikeCountZoom - 0.01: 10.75, Self.bikeCountZoom: 23])
+      }
+    }
     if on, !bikeCountsWritten {
       writeSource(style, Src.bikeCounts, bikeCountShapes())
       bikeCountsWritten = true
     }
-    style.layer(withIdentifier: Layer.bikeCountDot)?.isVisible = on
-    style.layer(withIdentifier: Layer.bikeCount)?.isVisible = on
+    style.layer(withIdentifier: Layer.bikeCountDot)?.isVisible = on && !dim
+    style.layer(withIdentifier: Layer.bikeCount)?.isVisible = on && !dim
     if let ring = style.layer(withIdentifier: Layer.bikeRing) as? MLNCircleStyleLayer {
       ring.isVisible = on
       ring.predicate = NSPredicate(format: "id == %@", state.selectedId ?? "")
@@ -2323,17 +2352,14 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     (bikeHex, "#e8a33d", "#ffffff"), // warn (reserved)
   ]
   /** A count's pill (pt, without the shadow margin), and how far right of its centre the number sits (bike-layer.ts BIKE_PILL). */
-  private static let bikePill = (w: CGFloat(48), h: CGFloat(24), margin: CGFloat(3), textDx: 9.0)
+  private static let bikePill = (w: CGFloat(40), h: CGFloat(20), margin: CGFloat(2), textDx: 8.0)
 
-  /** A rounded badge (a disc when w = h) with a soft shadow and a ring, and the bicycle at `bikeAt` (`bikeSize` across). */
+  /** A flat rounded badge (a disc when w = h) with a ring, and the bicycle at `bikeAt` (`bikeSize` across). No shadow: a secondary layer. */
   private static func bikeBadgeImage(canvas: CGSize, w: CGFloat, h: CGFloat, bikeAt: CGPoint, bikeSize: CGFloat, look: (fill: String, ring: String, ink: String)) -> UIImage {
     UIGraphicsImageRenderer(size: canvas).image { ctx in
       let body = UIBezierPath(roundedRect: CGRect(x: (canvas.width - w) / 2, y: (canvas.height - h) / 2, width: w, height: h), cornerRadius: h / 2)
-      ctx.cgContext.saveGState()
-      ctx.cgContext.setShadow(offset: CGSize(width: 0, height: 1), blur: 3, color: UIColor(white: 0, alpha: 0.28).cgColor)
       UIColor(hexString: look.fill).setFill()
       body.fill()
-      ctx.cgContext.restoreGState()
       UIColor(hexString: look.ring).setStroke()
       body.lineWidth = 2
       body.stroke()
@@ -2364,14 +2390,14 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
   }
 
   /**
-   * The station badge (a white bicycle on a 24 pt blue disc with a white ring and a soft shadow, on a 30 pt image), and per tone a disc
+   * The station badge (a white bicycle on a 24 pt blue disc with a white ring, on a 26 pt image), and per tone a disc
    * (`tpbus-bike-dot<tone>`) and a count's pill (`tpbus-bike-pill<tone>`), as the web map draws them (backends/gl-js/bike-layer.ts).
    */
   private func registerBikeImage(in style: MLNStyle) {
     guard style.image(forName: "tpbus-bike") == nil else { return }
-    let disc = CGSize(width: 30, height: 30)
+    let disc = CGSize(width: 26, height: 26)
     func badge(_ look: (fill: String, ring: String, ink: String)) -> UIImage {
-      Self.bikeBadgeImage(canvas: disc, w: 24, h: 24, bikeAt: CGPoint(x: 15, y: 15), bikeSize: 24 * 0.62, look: look)
+      Self.bikeBadgeImage(canvas: disc, w: 24, h: 24, bikeAt: CGPoint(x: 13, y: 13), bikeSize: 24 * 0.62, look: look)
     }
     style.setImage(badge(Self.bikeToneLooks[0]), forName: "tpbus-bike")
     let pill = Self.bikePill
@@ -2443,7 +2469,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     let opacity = NSExpression(forConstantValue: subdued ? 0.55 : 1.0)
     // The ranked POI layers only (core/ride-power.ts RIDE_HIDDEN_SYMBOLS): rail and airports (poi_transit) orient a ride and stay as they are.
     for layer in style.layers {
-      guard ["poi_r20", "poi_r7", "poi_r1"].contains(layer.identifier), let sym = layer as? MLNSymbolStyleLayer else { continue }
+      guard ["poi_r20", "poi_r7", "poi_r1", "poi_shop"].contains(layer.identifier), let sym = layer as? MLNSymbolStyleLayer else { continue }
       sym.isVisible = !lowPower
       sym.iconOpacity = opacity
       sym.textOpacity = opacity
@@ -2613,8 +2639,8 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       let box = CGRect(x: pt.x - 22, y: pt.y - 22, width: 44, height: 44)
       var seenBikes = Set<String>()
       // A count's pill is wider than the disc: a tap anywhere along it counts as on the badge (its length off the distance across).
-      let counted = mapView.zoomLevel >= Self.bikeCountZoom ? Set(scene.bikeCounts?.ids ?? []) : []
-      let halfRun = (Self.bikePill.w - Self.bikePill.h) / 2 * (mapView.zoomLevel >= 18 ? 1 : 0.85)
+      let counted = mapView.zoomLevel >= Self.bikeCountZoom && scene.bikes?.dim != true ? Set(scene.bikeCounts?.ids ?? []) : []
+      let halfRun = (Self.bikePill.w - Self.bikePill.h) / 2
       for f in mapView.visibleFeatures(in: box, styleLayerIdentifiers: [Layer.bikeIcon]) {
         if let bid = f.attribute(forKey: "id") as? String, seenBikes.insert(bid).inserted {
           let anchor = mapView.convert(f.coordinate, toPointTo: mapView)

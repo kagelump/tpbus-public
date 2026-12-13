@@ -63,7 +63,7 @@ export function zoomBand(z: number, prev: number): number {
   return b;
 }
 export const CONTEXT_MAX = 8;
-const IMP_QUOTA = [0, 3, 7, 10, 14],
+const IMP_QUOTA = [0, 2, 5, 10, 10], // map density review 2026-12-13: fewer names at city scale, none past 10
   IMP_QUOTA_CTX = [0, 0, 2, 4, 6];
 /** Importance-label quota for a band; dense neighbourhoods (`dotsPer10k` = visible dots per 100x100 px) cut it. Context labels (search/route/nearby) have their own cap. */
 export function importanceQuota(band: number, ctxOn: boolean, dotsPer10k: number): number {
@@ -162,7 +162,7 @@ export function placeStopLabels(a: PlaceInput): Placed[] {
   for (const { c, s } of scored) {
     const isCtx = c.kind !== null && c.kind !== 'imp';
     if (isCtx ? ctxN >= CONTEXT_MAX : impN >= impQ) continue;
-    const { w, h } = labelSize(c.text, a.zoom >= 16 ? 13.5 : 12),
+    const { w, h } = labelSize(c.text, a.zoom >= 16 ? 13 : 12),
       prev = a.prev.get(c.pid)?.anchor,
       order = prev ? [prev, ...ANCHORS.filter(x => x !== prev)] : ANCHORS;
     for (const anc of order) {

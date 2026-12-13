@@ -148,6 +148,8 @@ export interface FollowRideCamera {
 /** bootstrap.ts's objects and free functions, under the names the moved bodies use. */
 export interface FollowDeps {
   router: Pick<Router, 'mounted'>;
+  /** A ride started or ended (the map's secondary layers step aside for it). */
+  rideChanged?(): void;
   /** bootstrap.ts's `route`: the router's mirror of the current route frame. */
   frame(): RouteFrame | null;
   ctl: Pick<SceneController, 'routePadTop' | 'reduced' | 'ride' | 'p' | 'settle' | 'showRideCamera' | 'adoptCamera'>;
@@ -450,6 +452,7 @@ export class FollowController {
     adapter.buses?.setRideProfile(p ?? normal);
     // a low-power ride steps every 66 ms: the app camera must not "settle" between two steps (each settle re-places the stop labels)
     adapter.appCamera.settleMs = p ? rideSettleMs(p, d.coarsePointer, SETTLE_MS) : SETTLE_MS;
+    d.rideChanged?.();
   }
   pause() {
     const ride = this.ride;

@@ -41,27 +41,34 @@ describe('stop features', () => {
     expect(m.get('c')!).toBeGreaterThan(m.get('b')!);
     expect(m.get('c')).toBeCloseTo(1);
   });
-  it('label text: en drops a trailing parenthetical and is capped at 26 chars; zh untouched', () => {
-    expect(labelText({ name: '關渡國小', nameEn: 'Guandu Elementary School (Taipei Chengshih University)' }, 'en')).toBe(
-      'Guandu Elementary School',
-    );
+  it('label text: en drops a trailing parenthetical, shortens words, cut at 24 on a word; zh keeps its bracket, cut at 12', () => {
+    expect(labelText({ name: '關渡國小', nameEn: 'Guandu Elementary School (Taipei Chengshih University)' }, 'en')).toBe('Guandu Elem.');
+    expect(labelText({ name: 'x', nameEn: 'Taipei City Hall (Zhongxiao)' }, 'en')).toBe('Taipei City Hall');
     expect(labelText({ name: '關渡國小', nameEn: 'Guandu Elementary School (Taipei Chengshih University)' }, 'zh-Hant')).toBe('關渡國小');
     const long = labelText({ name: 'x', nameEn: 'A very long stop name that goes past the limit' }, 'en');
-    expect(long.length).toBeLessThanOrEqual(26);
+    expect(long.length).toBeLessThanOrEqual(24);
     expect(long.endsWith('…')).toBe(true);
     expect(labelText({ name: '甲' }, 'en')).toBe('甲');
+    expect(labelText({ name: '幼華高中(大業)' }, 'zh-Hant')).toBe('幼華高中(大業)');
+    expect(labelText({ name: '一二三四五六七八九十十一十二' }, 'zh-Hant')).toBe('一二三四五六七八九十十…');
+    expect(labelText({ name: '行政院新莊聯合辦公大樓(榮華)' }, 'zh-Hant')).toBe('行政院新莊聯合…(榮華)');
+    expect(labelText({ name: '關渡國小(臺北城市科技大學)' }, 'zh-Hant')).toBe('關渡國小(臺北城市科…)');
+    expect(labelText({ name: 'x', nameEn: 'National Taipei University of Technology' }, 'en')).toBe('National Taipei…');
+    expect(labelText({ name: 'x', nameEn: 'Xinhai Rd., Sec. 6, Lane 12 Alley 3' }, 'en')).toBe('Xinhai Rd., Sec. 6…');
+    expect(labelText({ name: 'x', nameEn: 'Chongqing & Zhongxiao Rd. Entrance' }, 'en')).toBe('Chongqing & Zhongxiao…');
+    expect(labelText({ name: 'x', nameEn: 'Minsheng E. Rd. & Fuxing N. Rd. Intersection' }, 'en')).toBe('Minsheng E. Rd.…');
   });
 });
 
 describe('label quota and bands', () => {
   it('quota per band, crowding, context', () => {
-    expect([0, 1, 2, 3, 4].map(b => importanceQuota(b, false, 0))).toEqual([0, 3, 7, 10, 14]);
+    expect([0, 1, 2, 3, 4].map(b => importanceQuota(b, false, 0))).toEqual([0, 2, 5, 10, 10]);
     expect([0, 1, 2, 3, 4].map(b => importanceQuota(b, true, 0))).toEqual([0, 0, 2, 4, 6]);
-    expect(importanceQuota(4, false, 3)).toBe(14);
-    expect(importanceQuota(4, false, 8)).toBe(13);
+    expect(importanceQuota(4, false, 3)).toBe(10);
+    expect(importanceQuota(4, false, 8)).toBe(9);
     expect(importanceQuota(3, false, 20)).toBe(8);
-    expect(importanceQuota(2, false, 20)).toBe(5);
-    expect(importanceQuota(1, false, 20)).toBe(1);
+    expect(importanceQuota(2, false, 20)).toBe(3);
+    expect(importanceQuota(1, false, 20)).toBe(0);
     expect(labelSize('一二三四五六七八九十', 12).h).toBeGreaterThan(labelSize('一二三', 12).h); // CJK wraps like the map does
   });
   it('band hysteresis', () => {
@@ -104,7 +111,7 @@ describe('placeStopLabels', () => {
   it('shows at most the importance quota, best first, no overlaps', () => {
     const cs = Array.from({ length: 16 }, (_, i) => cand('S' + i, 40 + (i % 4) * 85, 130 + Math.floor(i / 4) * 110, { imp: i / 16 })),
       out = base(cs);
-    expect(out).toHaveLength(14);
+    expect(out).toHaveLength(10);
     expect(out.map(o => o.pid)).toContain('S15');
     const bs = out.map(o => {
       const c = cs.find(x => x.pid === o.pid)!,

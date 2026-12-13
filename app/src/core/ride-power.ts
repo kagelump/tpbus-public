@@ -47,6 +47,7 @@ export const RIDE_HIDDEN_SYMBOLS = [
   'poi_r20',
   'poi_r7',
   'poi_r1',
+  'poi_shop',
   'road_one_way_arrow',
   'road_one_way_arrow_opposite',
   'highway-name-path',

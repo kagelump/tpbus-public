@@ -13,8 +13,21 @@ import type { CameraDirector } from '../../presentation/camera-director';
 export const COUNTS_RADIUS_M = 3000;
 /** The camera moving this far from where counts were last sent sends them again. */
 const COUNTS_RESEND_M = 1000;
-/** A tapped station this close to the left or right edge (a share of the map's width) is brought across, so its label is not cut off. */
-const EDGE_FRACTION = 0.28;
+/** Label type: 14 px at most, wrapped at 18 em (bike-layer / Swift bikeLabel): a tapped station this close to an edge is brought across. */
+const LABEL_PX = 14,
+  LABEL_MAX_EM = 18,
+  LABEL_PAD_PX = 12;
+
+/** Rough width, in ems, of the label's widest line: CJK and full-width glyphs are 1 em, the rest about 0.6. */
+export function labelEms(text: string): number {
+  let widest = 0;
+  for (const line of text.split('\n')) {
+    let w = 0;
+    for (const ch of line) w += ch.codePointAt(0)! >= 0x2e80 ? 1 : 0.6;
+    widest = Math.max(widest, Math.min(w, LABEL_MAX_EM));
+  }
+  return widest;
+}
 /** A tap on a station whose count is older than this asks for a fresh one. */
 const FORCE_AFTER_MS = 2 * 60_000;
 
@@ -47,7 +60,14 @@ export interface BikeStationsDeps {
   announce(text: string): void;
   lang(): Lang;
   now(): number;
+  /**
+   * What else the map is showing: 'normal' (the free map), 'dim' (a stop or route is open: faint plain badges, no counts, no polling) or
+   * 'hidden' (a ride: no stations). Omitted: always normal. Call `refocus` when it changes.
+   */
+  focus?(): BikeFocus;
 }
+
+export type BikeFocus = 'normal' | 'dim' | 'hidden';
 
 const metres = (a: readonly [number, number], b: readonly [number, number]) => {
   const k = Math.PI / 180;
@@ -79,7 +99,9 @@ export class BikeStationsController {
       this.load(zoom);
       return;
     }
-    const shown = zoom >= BIKE_MIN_ZOOM && this.deps.countsDrawn(),
+    // Counts poll on the free map; with a stop or route open (dimmed, no counts drawn) only while a station's label shows one.
+    const focus = this.focus(),
+      shown = zoom >= BIKE_MIN_ZOOM && this.deps.countsDrawn() && (focus === 'normal' || (focus === 'dim' && !!this.selected)),
       back = shown && !this.shown;
     this.shown = shown;
     if (back && this.live) this.pushCounts(); // counts aged while off screen (no polls): drop the stale ones before the next poll
@@ -124,6 +146,7 @@ export class BikeStationsController {
       return;
     }
     this.selected = s;
+    this.moved(this.zoom); // dimmed, a label with a count keeps the poller (and its ticks) going
     this.push();
     this.keepLabelOnScreen(s);
     this.deps.announce(this.spoken(s));
@@ -135,8 +158,13 @@ export class BikeStationsController {
   private keepLabelOnScreen(s: BikeStation): void {
     const b = this.deps.map.signalBounds();
     if (!b || !this.center) return;
+    // Half the label's width plus a margin, as a share of the map's width: a long name needs more room than a short one.
+    // The map's own width (beside a side panel on a wide screen it is narrower than the window).
+    const g = globalThis as { innerWidth?: number; document?: Document },
+      viewPx = g.document?.getElementById('map')?.clientWidth || g.innerWidth || 390;
+    const half = (labelEms(this.label(s)) * LABEL_PX) / 2 + LABEL_PAD_PX;
     const w = b.east - b.west,
-      edge = w * EDGE_FRACTION;
+      edge = w * Math.min(0.5, half / viewPx);
     if (s.lon > b.west + edge && s.lon < b.east - edge) return;
     void this.deps.camera.request({
       source: 'reveal',
@@ -147,10 +175,23 @@ export class BikeStationsController {
     });
   }
 
+  private focus(): BikeFocus {
+    return this.deps.focus?.() ?? 'normal';
+  }
+
+  /** A stop, route or ride opened or closed (`deps.focus` changed): dim, hide or restore the stations, and poll only on the free map. */
+  refocus(): void {
+    if (!this.catalog) return;
+    if (this.focus() === 'hidden') this.selected = undefined;
+    this.moved(this.zoom);
+    this.push();
+  }
+
   /** A tap anywhere else (bare map, a stop, a light) or a card opened: drop the label. True when there was one. */
   clear(): boolean {
     if (!this.selected) return false;
     this.selected = undefined;
+    if (this.catalog) this.moved(this.zoom);
     this.push();
     return true;
   }
@@ -201,7 +242,10 @@ export class BikeStationsController {
 
   private push(): void {
     if (!this.catalog) return;
-    const s = this.selected;
-    this.deps.map.setBikes(s ? { visible: true, selectedId: s.id, label: this.label(s) } : { visible: true });
+    const focus = this.focus();
+    if (focus === 'hidden') return this.deps.map.setBikes({ visible: false });
+    const s = this.selected,
+      dim = focus === 'dim' ? { dim: true } : {};
+    this.deps.map.setBikes(s ? { visible: true, selectedId: s.id, label: this.label(s), ...dim } : { visible: true, ...dim });
   }
 }

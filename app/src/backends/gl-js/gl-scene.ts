@@ -1251,7 +1251,7 @@ export class GlScene {
       const route = this.routeOverlayObstacles(),
         you = (this.youLabelled = this.youObstacle());
       return {
-        rects: [...chrome, ...(you ? [you] : []), ...this.signals.obstacleRects(), ...route.rects],
+        rects: [...chrome, ...(you ? [you] : []), ...this.signals.obstacleRects(), ...this.bikes.obstacleRects(), ...route.rects],
         segs: route.segs,
         band: { ...band, x0: band.x0 + 8, x1: band.x1 - 8 },
       };

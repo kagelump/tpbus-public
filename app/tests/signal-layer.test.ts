@@ -63,7 +63,7 @@ describe('SignalLayer', () => {
     const fake = fakeMapLibre({ camera: { center: [121, 25], zoom: 15, pitch: 0, bearing: 0 } }),
       { scene } = fakeGlScene({}, fake);
     scene.signals.setHeads([head(), head({ id: 'd:B:0', placement: 'kerbPost', look: { ...head().look!, routeUse: undefined } })]);
-    expect(live(fake)).toEqual([]); // below zoom 15.5: nothing written
+    expect(live(fake)).toEqual([]); // below zoom 16: nothing written
     fake.map.jumpTo({ zoom: 17 });
     expect(live(fake)).toEqual([
       { id: 'd:A:90', k: 'h', icon: 'dc-v-grf-mS', icon2: 'dh-v-Ao--r-mS', ru: 1, kerb: 0, hd: 90 },

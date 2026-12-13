@@ -107,8 +107,9 @@ export function countsNear(
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** The label's second line with a live count: bikes to rent and free docks (or out of service), and how old. `spoken`: for a screen
- *  reader, with commas and whole words instead of the "·" separators. */
+/** The label's second line with a live count: bikes to rent and free docks (or out of service), and how old once that is 2 min or
+ *  more (a fresher count needs no age: it is the normal case, and the label stays short). `spoken`: for a screen reader, with commas and
+ *  whole words instead of the "·" separators, and always the age. */
 export function liveLine(c: BikeLiveCount, lang: Lang, now: number, spoken = false): string {
   const mins = Math.max(0, Math.floor((now - c.at) / 60_000));
   const sep = spoken ? tr(lang, '，', ', ') : ' · ';
@@ -116,10 +117,12 @@ export function liveLine(c: BikeLiveCount, lang: Lang, now: number, spoken = fal
     mins < 1
       ? tr(lang, '剛剛', 'just now')
       : tr(lang, `${mins} 分鐘前`, spoken ? `${plural(mins, 'minute', 'minutes')} ago` : `${mins} min ago`);
-  if (c.off) return `${tr(lang, '暫停營運', 'Out of service')}${sep}${age}`;
-  return [
-    tr(lang, `${c.bikes} 輛可借`, plural(c.bikes, 'bike', 'bikes')),
-    tr(lang, `${c.docks} 個空位`, plural(c.docks, 'free dock', 'free docks')),
-    age,
-  ].join(sep);
+  const parts = c.off
+    ? [tr(lang, '暫停營運', 'Out of service')]
+    : [
+        tr(lang, `${c.bikes} 輛可借`, plural(c.bikes, 'bike', 'bikes')),
+        tr(lang, `${c.docks} 個空位`, plural(c.docks, 'free dock', 'free docks')),
+      ];
+  if (spoken || mins >= 2) parts.push(age);
+  return parts.join(sep);
 }

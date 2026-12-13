@@ -543,6 +543,11 @@ export interface BikeStationsState {
   selectedId?: Id;
   /** The tapped station's label, already in the UI language (name, then its dock count, one per line). Only with `selectedId`. */
   label?: string;
+  /**
+   * A stop or route is open: the badges step back (plain, faint, no counts) so the open context leads. The tapped station's ring and
+   * label still draw. Omitted means full strength.
+   */
+  dim?: boolean;
 }
 
 /** How a counted station's badge reads (§20). The renderer draws an unknown value as `normal`. */
