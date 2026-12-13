@@ -3,9 +3,9 @@
 //   npm run dev -- --host 127.0.0.1 --port 5331 --strictPort
 //   CHROME=/opt/pw-browsers/chromium node e2e/low-power-ride.mjs http://127.0.0.1:5331/?fixture
 // The live bus feeds are replaced by an empty feed; one synthetic bus is fed straight to the predictor.
-// Renderer-neutral: the ride's camera, the buses and the countdowns are read through window.__tpbus.view (ui/view-hook.ts), not
-// AppMap. The low-power basemap style (building, POI and countdown layers, pixel ratio) and the WebGL context loss are GL JS drawing,
-// read on `view.gl` by layer id: a GL JS backend keeps those ids, or a later step ports these checks.
+// Renderer-neutral: the ride's camera, the buses and the countdowns are read through window.__tpbus.view (ui/view-hook.ts). The
+// low-power basemap style (building, POI and countdown layers, pixel ratio) and the WebGL context loss are GL JS drawing, read on
+// `view.gl` by layer id.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

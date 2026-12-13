@@ -10,8 +10,8 @@ import type { CameraHostPort, CameraMove, CameraOutcome, CameraStopScope } from 
 
 /** What the port uses of SceneController. */
 export interface SceneAnimator {
-  /** A route fit: the stop and free cameras to `to` in one host command (`from` is the director's; the host eases from where it is). `ms` 0: at once. */
-  easeCameraFrom(from: Camera, to: Camera, ms: number): Promise<CameraOutcome>;
+  /** A route fit: the stop and free cameras to `to` in one host command (the host eases from where it is). `ms` 0: at once. */
+  easeCamera(to: Camera, ms: number): Promise<CameraOutcome>;
   /** The stop view's camera alone, tweened to `to` (`ms` 0: at once). */
   moveTarget(to: Camera, ms: number): Promise<CameraOutcome>;
   /** Open a place at `target`: the sheet rises into the stop view in one settle of `ms`. */
@@ -37,7 +37,7 @@ export class SceneCameraPort implements CameraHostPort {
     // The director passes a scene move only with every axis owned, its target already a copy (ownedTarget).
     const to = m.target as Camera;
     const ms = m.durationMs ?? 0;
-    if (scene.kind === 'fit') return this.d.scene.easeCameraFrom(copyCamera(scene.from), to, ms);
+    if (scene.kind === 'fit') return this.d.scene.easeCamera(to, ms);
     if (scene.kind === 'anchor') return this.d.scene.moveTarget(to, ms);
     this.d.scene.enterStop(to, scene.free ? copyCamera(scene.free) : undefined, ms);
     return Promise.resolve('completed');

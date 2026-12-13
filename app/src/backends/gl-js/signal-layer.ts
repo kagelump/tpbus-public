@@ -1,5 +1,4 @@
-import type { Map as MapLibreMap } from 'maplibre-gl';
-import type * as maplibregl from 'maplibre-gl';
+import type { GeoJSONSource, MapGeoJSONFeature, Map as MapLibreMap } from 'maplibre-gl';
 import type { SignalHead, SignalLight } from '../../renderer-api';
 import { metresToPx, ARM_M } from '../../core/signals/display';
 import type { LightDetail } from '../../core/signals/detail';
@@ -229,7 +228,7 @@ export class SignalLayer {
       return;
     }
     this.liveStale = false;
-    (this.map.getSource('sig-live') as maplibregl.GeoJSONSource | undefined)?.setData({
+    (this.map.getSource('sig-live') as GeoJSONSource | undefined)?.setData({
       type: 'FeatureCollection',
       features: this.heads.map((h, i) => headFeature(h, i)),
     });
@@ -256,7 +255,7 @@ export class SignalLayer {
       this.onBadges?.();
     } else if (sig !== this.cdSig && styleWritable(this.map)) {
       this.cdSig = sig;
-      (this.map.getSource('sig-cd') as maplibregl.GeoJSONSource | undefined)?.setData({
+      (this.map.getSource('sig-cd') as GeoJSONSource | undefined)?.setData({
         type: 'FeatureCollection',
         features: cds.map((c, i) => ({
           type: 'Feature',
@@ -288,7 +287,7 @@ export class SignalLayer {
     this.canvasBadges = [];
     this.badgeImages.clear();
     if (this.ready && styleWritable(this.map)) {
-      (this.map.getSource('sig-cd') as maplibregl.GeoJSONSource | undefined)?.setData(EMPTY);
+      (this.map.getSource('sig-cd') as GeoJSONSource | undefined)?.setData(EMPTY);
       this.map.setLayoutProperty('sig-cd', 'visibility', 'none');
     }
     this.onBadges?.();
@@ -376,7 +375,7 @@ export class SignalLayer {
         [point.x + 8, point.y + 8],
       ];
     const hits = this.map.queryRenderedFeatures(box, { layers }).filter(f => f.geometry.type === 'Point');
-    const near = (f: maplibregl.MapGeoJSONFeature) => {
+    const near = (f: MapGeoJSONFeature) => {
       const [bx, by] = f.properties?.kerb === 1 ? [RIDE_HEAD_W / 2, RIDE_HEAD_H * 0.65] : [0, 12], // the body over its foot (a kerb head's is up and to the right of its post)
         p = this.map.project((f.geometry as GeoJSON.Point).coordinates as [number, number]);
       return Math.hypot(p.x + bx - point.x, p.y - by - point.y);
@@ -394,7 +393,7 @@ export class SignalLayer {
     if (!this.ready || !styleWritable(this.map)) return;
     const id = this.selected,
       h = id ? this.heads.find(x => x.id === id && x.placement !== 'kerbPost') : undefined;
-    (this.map.getSource('sig-sel') as maplibregl.GeoJSONSource | undefined)?.setData(
+    (this.map.getSource('sig-sel') as GeoJSONSource | undefined)?.setData(
       h
         ? {
             type: 'FeatureCollection',

@@ -1,5 +1,4 @@
-import type { Map as MapLibreMap } from 'maplibre-gl';
-import type * as maplibregl from 'maplibre-gl';
+import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 import type { Place } from '../../core/types';
 import { DEFAULT_LANG, type Lang } from '../../core/i18n';
 import { withLocalCjk } from '../../data/base-style';
@@ -255,7 +254,7 @@ export class StopLayer {
   }
   private writePlaces() {
     if (!this.placesDirty || !styleWritable(this.map)) return;
-    const source = this.map.getSource<maplibregl.GeoJSONSource>('stops');
+    const source = this.map.getSource<GeoJSONSource>('stops');
     if (!source) return;
     source.setData(stopFeatureCollection(this.places));
     this.placesDirty = false;
@@ -414,7 +413,7 @@ export class StopLayer {
   place() {
     this.dotsStale = this.obstaclesStale = this.deferred = false;
     const m = this.map,
-      src = m.getSource('stop-labels') as maplibregl.GeoJSONSource | undefined;
+      src = m.getSource('stop-labels') as GeoJSONSource | undefined;
     if (!src || !this.places.length) return;
     this.placedAt = performance.now();
     const cv = m.getCanvas(),

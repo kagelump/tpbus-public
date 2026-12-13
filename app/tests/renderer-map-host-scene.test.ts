@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { RENDERER_PROTOCOL_VERSION, type SemanticHighlight } from '../src/renderer-api';
 import { NativeRendererClient, type NativeRendererBridge } from '../src/renderers/native-renderer-client';
 import { HOST_KINDS, glRenderer, rendererHost } from './support/renderer-hosts';
-import { RendererMapHost, type HostRenderer } from '../src/renderer-host/renderer-map-host';
+import { RendererMapHost, type GlMap, type HostRenderer } from '../src/renderer-host/renderer-map-host';
 import { CameraDirector } from '../src/presentation/camera-director';
 import type { Place, StopLocation } from '../src/core/types';
 import { GlJsRenderer } from '../src/renderers/gl-js-renderer';
@@ -268,7 +268,7 @@ describe('RendererMapHost options (step 3.6c)', () => {
       kind: 'gl',
       makeRenderer: make,
       recovery: { maxReplacements: 0, fallBack: () => false },
-      glMap: () => map,
+      glMap: () => map as unknown as GlMap,
       stopCatalog: () => {},
     });
     expect(make).not.toHaveBeenCalled();
@@ -348,7 +348,7 @@ describe('RendererMapHost options (step 3.6c)', () => {
       kind: 'gl',
       makeRenderer: () => new GlJsRenderer(createMockGlDriver(toAxes(start)).driver),
       recovery: { maxReplacements: 0, fallBack: () => false },
-      glMap: () => map,
+      glMap: () => map as unknown as GlMap,
       stopCatalog: () => {},
     });
     expect(gl.signalBounds()).toEqual({ west: 121.5, south: 25, east: 121.6, north: 25.1 });

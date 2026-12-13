@@ -1377,7 +1377,7 @@ export function bootstrap(env: AppEnv): void {
     routeCamera.setPartial(false);
     updateRouteRecenter();
     paintYou();
-    void cameraDirector.request(sceneFit('recenter', live, target, routeMap.ROUTE_FIT_DURATION_MS));
+    void cameraDirector.request(sceneFit('recenter', target, routeMap.ROUTE_FIT_DURATION_MS));
     announce(tr(uiLang(), '地圖已移到你的位置', 'Map moved to your location'));
   }
   const ROUTE_LOCATE_ZOOM = 15;
@@ -1959,7 +1959,7 @@ export function bootstrap(env: AppEnv): void {
     if (router.mounted !== 'route' || router.nav.current.kind !== 'route' || !route) return false;
     const live = cameraSnapshot(mapHost.camera());
     if (!sameCameraValue(live, route.camera)) {
-      void cameraDirector.request(sceneFit('restore', live, route.camera, 0));
+      void cameraDirector.request(sceneFit('restore', route.camera, 0));
     }
     return true;
   }
@@ -2179,8 +2179,7 @@ export function bootstrap(env: AppEnv): void {
           // After the sheet's opening move: a fit requested during it would be cut short by it.
           if (cam)
             void planOpening.then(() => {
-              if (router.mounted === 'plan')
-                void cameraDirector.request(sceneFit('route', snapshotCamera(), cam, routeMap.ROUTE_FIT_DURATION_MS));
+              if (router.mounted === 'plan') void cameraDirector.request(sceneFit('route', cam, routeMap.ROUTE_FIT_DURATION_MS));
             });
         },
         updateFrame: fn => router.update(f => (f.kind === 'plan' ? fn(f) : f)),
@@ -2999,7 +2998,7 @@ export function bootstrap(env: AppEnv): void {
       // Outside Taipei and New Taipei: no planner (v1), the map goes to the place.
       const live = snapshotCamera();
       const target: CameraSnapshot = { ...live, center: [row.lon, row.lat], zoom: Math.max(live.zoom, 15) };
-      void cameraDirector.request(sceneFit('recenter', live, target, routeMap.ROUTE_FIT_DURATION_MS));
+      void cameraDirector.request(sceneFit('recenter', target, routeMap.ROUTE_FIT_DURATION_MS));
       announce(
         tr(uiLang(), `${row.name}不在規劃範圍，已移到地圖上的位置`, `${row.name} is outside the planning area; the map moved there`),
       );
@@ -3422,7 +3421,7 @@ export function bootstrap(env: AppEnv): void {
         live.zoom !== placed.camera.zoom ||
         live.bearing !== placed.camera.bearing
       ) {
-        void cameraDirector.request(sceneFit('selection', live, placed.camera, routeMap.ROUTE_FIT_DURATION_MS));
+        void cameraDirector.request(sceneFit('selection', placed.camera, routeMap.ROUTE_FIT_DURATION_MS));
       }
     } catch (e) {
       console.warn('[tpbus] selected route camera skipped:', e);
