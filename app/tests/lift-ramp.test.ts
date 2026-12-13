@@ -56,6 +56,22 @@ describe('LiftRampBook', () => {
     await settle();
     expect(s.asked.length).toBe(3);
     expect(s.book.has('tpe:A')).toBe(true); // the failed refresh kept the list
+    expect(s.changes()).toBe(1); // only the first list redrew
+  });
+
+  it('redraws after a refresh only when the list changed', async () => {
+    const s = setup({ tpe: [new Set(['A']), new Set(['A']), new Set(['A', 'B'])] });
+    s.book.has('tpe:A');
+    await settle();
+    s.advance(LIFT_RAMP_RECHECK_MS);
+    s.book.has('tpe:A');
+    await settle();
+    expect(s.changes()).toBe(1);
+    s.advance(LIFT_RAMP_RECHECK_MS);
+    s.book.has('tpe:A');
+    await settle();
+    expect(s.changes()).toBe(2);
+    expect(s.book.has('tpe:B')).toBe(true);
   });
 
   it('never asks while a load is in flight, and ignores a source it has no registry for', async () => {

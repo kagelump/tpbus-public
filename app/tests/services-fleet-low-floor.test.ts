@@ -123,6 +123,7 @@ describe('FleetService.nextBusToStop: the picked bus’s lift or ramp', () => {
     s.pickNext('tpe:A');
     expect(s.ask()).not.toHaveProperty('liftRamp'); // not loaded yet
     await settle();
+    expect(s.changes()).toBe(1); // its chunk is in: the pick is asked again
     expect(s.ask()).toMatchObject({ vehicle: 'tpe:A', liftRamp: true });
     s.feed(batch(fix('tpe:A', true)));
     expect(s.ask()).toMatchObject({ lowFloor: true, liftRamp: true });
@@ -132,7 +133,7 @@ describe('FleetService.nextBusToStop: the picked bus’s lift or ramp', () => {
     expect(s.ask()).not.toHaveProperty('liftRamp'); // never a "no lift" claim
     expect(loads).toBe(1);
     changed!(); // the registry redraws through onChange when a list arrives
-    expect(s.changes()).toBe(1);
+    expect(s.changes()).toBe(2);
   });
 
   it('asks again on the next pick when its chunk failed to load', async () => {

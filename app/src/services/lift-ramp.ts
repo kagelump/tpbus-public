@@ -18,6 +18,9 @@ export interface LiftRampDeps {
   onChange(): void;
 }
 
+const sameSet = (a: ReadonlySet<string> | null, b: ReadonlySet<string> | null): boolean =>
+  a === b || (!!a && !!b && a.size === b.size && [...a].every(x => b.has(x)));
+
 export class LiftRampBook {
   private readonly lists = new Map<City, { plates: ReadonlySet<string> | null; at: number; loading: boolean }>();
   constructor(private readonly deps: LiftRampDeps) {}
@@ -42,7 +45,7 @@ export class LiftRampBook {
       .then(plates => {
         st.plates = plates ?? had; // a failed refresh keeps the list it had
         st.loading = false;
-        if (st.plates !== had) this.deps.onChange();
+        if (!sameSet(st.plates, had)) this.deps.onChange();
       });
   }
 }

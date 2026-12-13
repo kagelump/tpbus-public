@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadLiftRampPlates, parseLiftRampPlates, VEHICLE_LIST_TTL_MS } from '../src/data/vehicle-list';
+import { loadLiftRampPlates, parseLiftRampPlates, VEHICLE_LIST_MAX_AGE_MS, VEHICLE_LIST_TTL_MS } from '../src/data/vehicle-list';
 
 const vehicle = (plate: string, liftRamp: string, lowFloor = '1') => `
         <Vehicle>
@@ -49,14 +49,27 @@ describe('loadLiftRampPlates', () => {
     await at(1000 + VEHICLE_LIST_TTL_MS);
     expect(downloads).toBe(2);
   });
-  it('falls back to a stored copy of any age when the download fails, else null', async () => {
+  it('falls back to a stored copy up to two weeks old when the download fails, else null', async () => {
     const store = kv();
     const fail = async (): Promise<string[]> => {
       throw new Error('offline');
     };
     expect(await loadLiftRampPlates({ key: 'k', kv: store, now: 0, download: fail })).toBeNull();
     store.m.set('k', { v: 1, at: 0, plates: ['A-1'] });
-    expect([...(await loadLiftRampPlates({ key: 'k', kv: store, now: 10 * VEHICLE_LIST_TTL_MS, download: fail }))!]).toEqual(['A-1']);
+    expect([...(await loadLiftRampPlates({ key: 'k', kv: store, now: VEHICLE_LIST_MAX_AGE_MS - 1, download: fail }))!]).toEqual(['A-1']);
+    expect(await loadLiftRampPlates({ key: 'k', kv: store, now: VEHICLE_LIST_MAX_AGE_MS, download: fail })).toBeNull();
+  });
+  it('a failing store costs only the caching', async () => {
+    const broken = {
+      get: async () => {
+        throw new Error('quota');
+      },
+      put: async () => {
+        throw new Error('quota');
+      },
+    };
+    const got = await loadLiftRampPlates({ key: 'k', kv: broken, now: 0, download: async () => ['A-1'] });
+    expect([...got!]).toEqual(['A-1']);
   });
   it('downloads again when the stored copy is from the future (a device clock set back)', async () => {
     const store = kv();

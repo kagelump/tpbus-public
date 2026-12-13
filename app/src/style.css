@@ -2521,6 +2521,8 @@ button.bus.soon:focus-visible {
   font-weight: 800;
   line-height: 1.25;
   color: #8f3b0a;
+  /* wrap between the · items (they are space-separated), never inside a Chinese phrase such as 斜坡或升降設備 */
+  word-break: keep-all;
 }
 .rd-tags {
   display: flex;

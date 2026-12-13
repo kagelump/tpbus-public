@@ -52,10 +52,13 @@ interface CachedList {
   plates: string[];
 }
 
+/** The oldest stored copy used when downloads fail (beyond it the list may describe a different fleet, so nothing is shown). */
+export const VEHICLE_LIST_MAX_AGE_MS = 14 * 24 * 3600_000;
+
 /**
  * A city's lift-or-ramp plates, at most one download a day: from the key/value store while the stored copy is under
- * `VEHICLE_LIST_TTL_MS` old, else downloaded and stored. A failed download falls back to a stored copy of any age (the fleet changes
- * slowly), else null.
+ * `VEHICLE_LIST_TTL_MS` old, else downloaded and stored. A failed download falls back to a stored copy up to `VEHICLE_LIST_MAX_AGE_MS`
+ * old, else null. A store that fails only costs the caching.
  */
 export async function loadLiftRampPlates(o: {
   key: string;
@@ -63,14 +66,15 @@ export async function loadLiftRampPlates(o: {
   now: number;
   download(): Promise<string[]>;
 }): Promise<ReadonlySet<string> | null> {
-  const stored = await o.kv.get<CachedList>(o.key);
-  const ok = stored && stored.v === 1 && Array.isArray(stored.plates) ? stored : null;
-  if (ok && o.now - ok.at >= 0 && o.now - ok.at < VEHICLE_LIST_TTL_MS) return new Set(ok.plates);
+  const stored = await o.kv.get<CachedList>(o.key).catch(() => undefined);
+  const ok = stored && stored.v === 1 && Array.isArray(stored.plates) && o.now >= stored.at ? stored : null;
+  if (ok && o.now - ok.at < VEHICLE_LIST_TTL_MS) return new Set(ok.plates);
+  let plates: string[];
   try {
-    const plates = await o.download();
-    await o.kv.put(o.key, { v: 1, at: o.now, plates } satisfies CachedList);
-    return new Set(plates);
+    plates = await o.download();
   } catch {
-    return ok ? new Set(ok.plates) : null;
+    return ok && o.now - ok.at < VEHICLE_LIST_MAX_AGE_MS ? new Set(ok.plates) : null;
   }
+  await o.kv.put(o.key, { v: 1, at: o.now, plates } satisfies CachedList).catch(() => {});
+  return new Set(plates);
 }

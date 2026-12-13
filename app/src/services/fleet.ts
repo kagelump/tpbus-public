@@ -251,15 +251,15 @@ export class FleetService {
   }
   /**
    * Whether the vehicle registry lists `vehicle` with a wheelchair lift or ramp: false until its chunk is in, which the first ask loads
-   * (the registry calls `onChange` once a city's list arrives).
+   * (`onChange` once it is in, so the pick asks it; it then calls `onChange` itself when a city's list arrives).
    */
   private hasLiftRamp(vehicle: VehicleKey): boolean {
     const load = this.deps.loaders.liftRamp;
     if (load && this.liftRamp === undefined) {
       this.liftRamp = null;
       load(() => this.deps.onChange()).then(
-        f => (this.liftRamp = f),
-        () => (this.liftRamp = undefined), // a failed chunk load (offline) is asked again by a later pick
+        f => ((this.liftRamp = f), this.deps.onChange()),
+        () => (this.liftRamp = undefined), // a failed chunk load (offline) is tried again by a later pick
       );
     }
     return !!this.liftRamp?.(vehicle);
