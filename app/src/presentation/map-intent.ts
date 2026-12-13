@@ -37,11 +37,14 @@ export interface StopLayersIntent {
   lanes: LaneMap;
 }
 
-/** The zero-state sheet on the free map. Writer: features/home (the card in view, the starred sides, the card's lanes). */
+/** The zero-state sheet on the free map. Writer: features/home (the card in view, the starred sides, the card's lanes, platforms and crossings). */
 export interface HomeMapIntent {
   marks: { active: string | null; starred: readonly string[] };
   laneFocus: { location: StopLocation | null; colorIndex: number };
   lanes: LaneMap;
+  /** The card in view's mapped bus platforms and the marked crossings around it (the same scene inputs as an open stop's). */
+  islands: readonly PlatformFeature[];
+  crossings: readonly CrossingFeature[];
 }
 
 /** The device location and heading. Writer: the location section (fix, compass, course). */
@@ -138,12 +141,14 @@ export class MapIntentStore {
     if (p.lanes !== undefined) this.host.updateScene({ lanes: p.lanes });
   }
 
-  /** Order: marks, lane focus, lanes. */
+  /** Order: marks, lane focus, lanes, islands, crossings. */
   writeHome(p: Partial<HomeMapIntent>): void {
     this.state = { ...this.state, home: { ...this.state.home, ...p } };
     if (p.marks !== undefined) this.host.updateScene({ marks: p.marks });
     if (p.laneFocus !== undefined) this.host.updateScene({ laneFocus: { loc: p.laneFocus.location, ci: p.laneFocus.colorIndex } });
     if (p.lanes !== undefined) this.host.updateScene({ lanes: p.lanes });
+    if (p.islands !== undefined) this.host.updateScene({ islands: p.islands });
+    if (p.crossings !== undefined) this.host.updateScene({ crossings: p.crossings.map(f => [...f.coords]) });
   }
 
   /** Order: you, heading. `you: null` hides the dot. */

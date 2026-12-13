@@ -4421,7 +4421,7 @@ export function bootstrap(env: AppEnv): void {
     });
     mapHost.onMapEvent('moveend', () => {
       const m = mapHost.liveCamera();
-      home.mapZoom(m.zoom); // zoomed out to a district: no highlight for the card in view
+      homeCtl.mapZoom(m.zoom); // a district: no card highlight; street zoom: the card's platforms and crossings
       if (dataLoaded) schedRegions.viewChanged(mapHost.visibleBounds(), m.zoom); // the scheduled regions in view (debounced)
       if (!userMovedMap) return;
       userMovedMap = false;
