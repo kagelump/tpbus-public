@@ -1423,7 +1423,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     let bikeRing = MLNCircleStyleLayer(identifier: Layer.bikeRing, source: bikeSrc)
     bikeRing.minimumZoomLevel = Float(Self.bikeMinZoom)
     bikeRing.predicate = NSPredicate(format: "id == %@", "")
-    bikeRing.circleRadius = Self.byZoom([Self.bikeMinZoom: 13, 18: 18])
+    bikeRing.circleRadius = Self.byZoom([Self.bikeMinZoom: 13, Self.bikeCountZoom: 16, 18: 24]) // round a count's pill too
     bikeRing.circleColor = NSExpression(forConstantValue: UIColor.clear)
     bikeRing.circleStrokeColor = NSExpression(forConstantValue: UIColor(hexString: Self.bikeHex))
     bikeRing.circleStrokeWidth = NSExpression(forConstantValue: 2.5)
@@ -1653,9 +1653,10 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       l.textFontNames = NSExpression(forConstantValue: ["Noto Sans Bold"])
       l.textFontSize = Self.byZoom([Self.bikeMinZoom: 13, 18: 14])
       l.textLineHeight = NSExpression(forConstantValue: 1.25)
-      l.maximumTextWidth = NSExpression(forConstantValue: 12)
-      l.textVariableAnchor = NSExpression(forConstantValue: ["left", "right", "top", "bottom"])
-      l.textRadialOffset = Self.byZoom([Self.bikeMinZoom: 0.95, 18: 1.25])
+      l.maximumTextWidth = NSExpression(forConstantValue: 20)
+      // Centred under the badge (or pill): to one side it ran off the screen's edge and covered the neighbours' pills.
+      l.textAnchor = NSExpression(forConstantValue: "top")
+      l.textOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: 1.15)))
       l.textAllowsOverlap = NSExpression(forConstantValue: true)
       l.textColor = NSExpression(forConstantValue: UIColor(hexString: Self.bikeInkHex))
       l.textHaloColor = NSExpression(forConstantValue: UIColor.white)
@@ -2547,10 +2548,14 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     if styleLoaded, scene.bikes?.visible == true, mapView.zoomLevel >= Self.bikeMinZoom + Self.bikeFadeZoom {
       let box = CGRect(x: pt.x - 22, y: pt.y - 22, width: 44, height: 44)
       var seenBikes = Set<String>()
+      // A count's pill is wider than the disc: a tap anywhere along it counts as on the badge (its length off the distance across).
+      let counted = mapView.zoomLevel >= Self.bikeCountZoom ? Set(scene.bikeCounts?.ids ?? []) : []
+      let halfRun = (Self.bikePill.w - Self.bikePill.h) / 2 * (mapView.zoomLevel >= 18 ? 1 : 0.85)
       for f in mapView.visibleFeatures(in: box, styleLayerIdentifiers: [Layer.bikeIcon]) {
         if let bid = f.attribute(forKey: "id") as? String, seenBikes.insert(bid).inserted {
           let anchor = mapView.convert(f.coordinate, toPointTo: mapView)
-          candidates.append(.bikeStation(id: bid, distance: Double(hypot(pt.x - anchor.x, pt.y - anchor.y))))
+          let dx = counted.contains(bid) ? max(0, abs(pt.x - anchor.x) - halfRun) : pt.x - anchor.x
+          candidates.append(.bikeStation(id: bid, distance: Double(hypot(dx, pt.y - anchor.y))))
         }
       }
     }

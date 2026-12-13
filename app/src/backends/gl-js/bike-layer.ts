@@ -159,7 +159,7 @@ export class BikeLayer {
         filter: ['==', ['get', 'id'], ''],
         layout: { visibility: 'none' },
         paint: {
-          'circle-radius': ['interpolate', ['linear'], ['zoom'], BIKE_MIN_ZOOM, 13, 18, 18],
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], BIKE_MIN_ZOOM, 13, BIKE_COUNT_ZOOM, 16, 18, 24], // round a count's pill too
           'circle-color': 'rgba(0,0,0,0)',
           'circle-stroke-color': BIKE_BLUE,
           'circle-stroke-width': 2.5,
@@ -242,10 +242,10 @@ export class BikeLayer {
         'text-font': font,
         'text-size': ['interpolate', ['linear'], ['zoom'], BIKE_MIN_ZOOM, 13, 18, 14],
         'text-line-height': 1.25,
-        'text-max-width': 12,
-        'text-justify': 'auto',
-        'text-variable-anchor': ['left', 'right', 'top', 'bottom'],
-        'text-radial-offset': ['interpolate', ['linear'], ['zoom'], BIKE_MIN_ZOOM, 0.95, 18, 1.25],
+        'text-max-width': 20,
+        // Centred under the badge (or pill): to one side it ran off the screen's edge near it, and covered the neighbours' pills.
+        'text-anchor': 'top',
+        'text-offset': [0, 1.15],
         'text-allow-overlap': true,
       },
       paint: { 'text-color': BIKE_INK, 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 2, 'text-halo-blur': 0.3 },
@@ -308,12 +308,17 @@ export class BikeLayer {
       ],
       { layers: ['bike-icon'] },
     );
+    const z = this.map.getZoom(),
+      counted = z >= BIKE_COUNT_ZOOM ? new Set(this.counts?.ids ?? []) : null,
+      halfRun = ((BIKE_PILL.w - BIKE_PILL.h) / 2) * (z >= 18 ? 1 : 0.85);
     let best: { id: string; screenDistancePt: number } | null = null;
     for (const f of found) {
       const id = f.properties?.id;
       if (typeof id !== 'string' || f.geometry.type !== 'Point') continue;
       const at = this.map.project(f.geometry.coordinates as [number, number]),
-        d = Math.hypot(at.x - point.x, at.y - point.y);
+        // A count's pill is wider than the disc: a tap anywhere along it counts as on the badge (its length off the distance across).
+        dx = counted?.has(id) ? Math.max(0, Math.abs(at.x - point.x) - halfRun) : at.x - point.x,
+        d = Math.hypot(dx, at.y - point.y);
       if (!best || d < best.screenDistancePt) best = { id, screenDistancePt: d };
     }
     return best;
