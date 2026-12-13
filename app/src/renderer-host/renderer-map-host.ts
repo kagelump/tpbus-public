@@ -103,7 +103,7 @@ interface RendererMapHostCommon {
   /** The app's YouBike catalog for a renderer in the page (GL JS) that draws it from there; a native renderer reads its own file. */
   readonly bikeCatalog?: (stations: readonly BikeStation[]) => void;
   /** `gl`: the renderer's MapLibre map once it is built (`glMap`: the view hook's `view.gl`, the live camera and the map's events). */
-  readonly glMap?: () => unknown;
+  readonly glMap?: () => GlMap | undefined;
   /** A class the page's root element takes at `init` (native: `native-map`, which lets the native map show through the page). */
   readonly pageClass?: string;
   readonly labelsAvoidBusPaths?: LabelsAvoidExperiment;
@@ -152,14 +152,28 @@ export type { RouteMapRenderInput } from '../presentation/context-channels';
 export type MapEventName = 'dragstart' | 'zoomstart' | 'rotatestart' | 'pitchstart' | 'rotate' | 'pitch' | 'movestart' | 'moveend';
 export type MapEventListener = (e: { originalEvent?: unknown }) => void;
 
-/** What the host reads of the renderer's MapLibre map on `gl` (`glMap`): its live camera and its events. */
-interface GlMapReads {
+/** A camera as MapLibre's `jumpTo`/`easeTo` take it. */
+type GlCameraOptions = { center?: unknown; zoom?: number; pitch?: number; bearing?: number; duration?: number };
+/**
+ * What the app reads of the renderer's MapLibre map on `gl` (`glMap`; renderer-host/ names no backend, so MapLibre's own `Map` is not
+ * imported here): the host's live camera, events, idle and bounds, and the view hook's camera calls (which it records) and projection.
+ */
+export interface GlMap {
   getCenter(): { lng: number; lat: number };
   getZoom(): number;
   getPitch(): number;
   getBearing(): number;
+  getBounds(): { getWest(): number; getSouth(): number; getEast(): number; getNorth(): number };
   on(ev: string, fn: MapEventListener): unknown;
   off(ev: string, fn: MapEventListener): unknown;
+  once(ev: 'idle', fn: () => void): unknown;
+  loaded(): boolean;
+  isMoving(): boolean;
+  areTilesLoaded(): boolean;
+  jumpTo(o: GlCameraOptions, e?: unknown): unknown;
+  easeTo(o: GlCameraOptions, e?: unknown): unknown;
+  project(lonLat: [number, number]): { x: number; y: number };
+  unproject(xy: [number, number]): { lng: number; lat: number };
 }
 
 /**
@@ -379,11 +393,8 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   }
 
   /** `gl`: the renderer's MapLibre map once `init` built it (the view hook's `view.gl`, the perf hooks); undefined on native. */
-  glMap(): unknown {
+  glMap(): GlMap | undefined {
     return this.opts.kind === 'gl' ? this.opts.glMap?.() : undefined;
-  }
-  private glReads(): GlMapReads | undefined {
-    return this.glMap() as GlMapReads | undefined;
   }
   /** Whether the map is there to read and listen to: native at once, `gl` once `init` built its MapLibre map. */
   mapReady(): boolean {
@@ -394,14 +405,14 @@ export class RendererMapHost implements MapHost, CameraHostPort {
    * camera learns only from the renderer's reports); on native the latest checkpoint (`camera`).
    */
   liveCamera(): Camera {
-    const m = this.glReads();
+    const m = this.glMap();
     if (!m) return this.camera();
     const c = m.getCenter();
     return { center: [c.lng, c.lat], zoom: m.getZoom(), pitch: m.getPitch(), bearing: m.getBearing() };
   }
   /** Listen for a map event (`MapEventName`) until the returned function is called. On `gl`, call it once `mapReady`. */
   onMapEvent(ev: MapEventName, fn: MapEventListener): () => void {
-    const m = this.glReads();
+    const m = this.glMap();
     if (this.opts.kind === 'gl' && !m) throw new Error(`onMapEvent('${ev}') before the GL map is built: wait for mapReady()`);
     if (m) {
       m.on(ev, fn);
@@ -594,15 +605,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   /** The base map is up; on `gl`, also MapLibre's map has drawn what it was given (its `idle`: no camera move, tile or source data pending). */
   async whenIdle(capMs = 10_000): Promise<void> {
     await this.whenBaseShown(capMs);
-    const m = this.opts.glMap?.() as
-      | {
-          loaded(): boolean;
-          isMoving(): boolean;
-          areTilesLoaded(): boolean;
-          once(type: 'idle', f: () => void): unknown;
-          off(type: 'idle', f: () => void): unknown;
-        }
-      | undefined;
+    const m = this.opts.glMap?.();
     if (!m || (m.loaded() && !m.isMoving() && m.areTilesLoaded())) return;
     let timer: ReturnType<typeof setTimeout> | undefined, onIdle: (() => void) | undefined;
     await Promise.race([
@@ -655,7 +658,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
    * map has always gated its heads (a junction under the sheet's edge or the top bar still gets its heads).
    */
   signalBounds(): GeoBounds | null {
-    const m = this.glMap() as { getBounds(): { getWest(): number; getSouth(): number; getEast(): number; getNorth(): number } } | undefined;
+    const m = this.glMap();
     if (!m) return this.visibleBounds();
     const b = m.getBounds();
     return { west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() };

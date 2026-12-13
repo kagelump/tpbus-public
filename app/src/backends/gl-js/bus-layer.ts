@@ -1,10 +1,9 @@
-import type { Map as MapLibreMap } from 'maplibre-gl';
+import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 // Live buses on the map: the renderer contract's vehicle tracks (contract §7), moved along their paths on this layer's own clock
 // (core/fleet-motion.ts, the native renderers' motion) and drawn on a canvas overlay above the map: one flat dot per bus, a route
 // label and its fading GPS report dots; rectangles in the route view and the ride, 3D buses close in. What a bus looks like (role,
 // colour, label, muted, passed, chip) comes with its track (presentation/fleet-channel.ts), so the web and native maps draw the same
 // fleet from the same data: the fleet coordinator (renderer-host/fleet-coordinator.ts) sends it on both.
-import type * as maplibregl from 'maplibre-gl';
 import type { LonLat, MotionPath, RenderProfile, VehicleTrack } from '../../renderer-api';
 import { TOKENS } from '../../presentation/tokens';
 import { BUS_HALF, squareAt, type Size } from '../../core/focusplace';
@@ -731,7 +730,7 @@ export class BusLayer {
   }
   private set(id: string, features: GeoJSON.Feature[]) {
     if (!features.length && !this.filled.has(id)) return; // already empty
-    (this.map.getSource(id) as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features });
+    (this.map.getSource(id) as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features });
     if (features.length) this.filled.add(id);
     else this.filled.delete(id);
   }

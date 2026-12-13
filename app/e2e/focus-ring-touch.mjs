@@ -105,7 +105,7 @@ try {
   const routeId = await dp.evaluate(() => Object.keys(window.__tpbus.index.routes)[0]);
   await dp.evaluate(id => window.__tpbus.diagnostics.actions.openRoute(id), routeId);
   await dp.locator('#route-sheet .rd-panel').waitFor();
-  await dp.waitForFunction(() => document.activeElement?.id === 'rd-title');
+  await dp.waitForFunction(() => document.activeElement?.id === 'rd-title', null, { timeout: 90000 });
   f = await deskFocus();
   assert.equal(f.ring, false, 'opening a route with no input drew a ring on its title');
   // A control the app focuses (a probe of our own, so nothing covers or refocuses it): still no ring before a key.

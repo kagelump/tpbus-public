@@ -16,11 +16,11 @@
 // the same feeds, but `wantStopEvents` follows the route's next-bus pick, which the presenter owns), the route entry's priming, the geo
 // bundles, the map presenter and the renderer host (Phase 3), which draw the fleet's View; the kernel's bus layer only records it.
 
-import { adoptRouteIdByPath, buildCatalog, type CatalogState } from '../core/catalog';
-import { missingPathSources } from '../core/routepaths';
+import { buildCatalog, type CatalogState } from '../core/catalog';
+import { demandPlace, LiveBuses } from './live-buses';
 import { refreshStatusText, type RefreshState } from '../core/refresh';
 import { sourceClockText } from '../core/source';
-import { fleetDemand, journeyGps, liveDemand, type FleetScope, type LiveDemand } from '../core/live-demand';
+import { journeyGps, liveDemand, type FleetScope, type LiveDemand } from '../core/live-demand';
 import { NO_GEO, type BBox, type PredictorFactory } from '../core/prediction/contract';
 import { LIVE_VIEW } from '../core/prediction/policy';
 import type { Batch } from '../core/prediction/types';
@@ -492,20 +492,14 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
   const fleetInput = (p: Place | null, show = showBuses) => ({
     index: index(),
     route: router.mounted === 'route' ? route : null,
-    place: p && { id: p.id, locationIds: p.locations.map(l => l.id) },
+    place: demandPlace(p),
     showBuses: show,
     allBuses: true,
     feeds: KERNEL_BUS_CITIES,
   });
-  /** The buses wait for a city's branch ids (`routeIdByPath`), which the index refresh brings (bootstrap.ts `busesPending`). */
-  let busesPending = false;
-  /** bootstrap.ts `startBuses`: what live buses show now (core/live-demand), or none. */
-  const startBuses = (p: Place | null) => {
-    if (!current()) return;
-    const demand = fleetDemand(fleetInput(p));
-    busesPending = demand?.pending ?? false;
-    fleet.setDemand(demand);
-  };
+  /** bootstrap.ts's live buses (app/live-buses): the fleet's demand and whether it waits for a city's branch ids (`routeIdByPath`). */
+  const liveBuses = new LiveBuses({ fleet, input: p => (current() ? fleetInput(p) : null) });
+  const startBuses = (p: Place | null) => liveBuses.start(p);
   const sameDestination = (reason: ShowReason) => (reason === 'direction' ? 'refresh' : reason);
 
   // The headless half of bootstrap.ts's apply*Frame, in their order: mount the frame, start the screen's session.
@@ -586,12 +580,7 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
       fleet.syncIndex();
     },
     // bootstrap.ts: routeIdByPath is purely additive, so it is adopted under an open stop when the buses wait for it, and they start at once
-    held: ({ index: i }) => {
-      if (stopSession.place && busesPending && i.routeIdByPath && missingPathSources(i).length < missingPathSources(index()).length) {
-        adoptRouteIdByPath(current()!, i.routeIdByPath);
-        startBuses(stopSession.place);
-      }
-    },
+    held: ({ index: i }) => void liveBuses.adoptHeldRouteMap(i, current(), stopSession.place),
   });
   // bootstrap.ts after the first load: live buses switched on before the stop data was in start now. The journey's GPS starts too, with live
   // buses on or off: a ride reminder's city set before the data was in waited for it (setJourneyCity), as bootstrap.ts's next fix syncs it.

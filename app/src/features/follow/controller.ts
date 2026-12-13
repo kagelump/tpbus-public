@@ -513,9 +513,7 @@ export class FollowController {
     this.setRideChrome(false);
     $('ride-banner').hidden = true;
     if (d.router.mounted === 'route' && route) {
-      void d.camera.request(
-        sceneFit('restore', d.cameraSnapshot(adapter.camera()), route.camera, restore ? d.routeMap.ROUTE_FIT_DURATION_MS : 0),
-      );
+      void d.camera.request(sceneFit('restore', route.camera, restore ? d.routeMap.ROUTE_FIT_DURATION_MS : 0));
       if (restore && r.detent !== 'peek') ctl.settle(d.progressOf(r.detent));
     }
     d.updateRouteCaption(ctl.p);

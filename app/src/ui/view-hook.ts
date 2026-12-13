@@ -5,6 +5,7 @@
 // shows now (its camera, whether it moves, when it is idle), whatever draws it. `gl` is the raw MapLibre GL JS map on a GL JS backend
 // (null on a native one), for the parts of a flow that inspect how GL JS drew something (its layer ids): those parts are GL-specific
 // and must keep the layer ids, or be ported, when the backend changes.
+import type { GlMap } from '../renderer-host/renderer-map-host';
 import type { FleetView } from '../core/prediction/contract';
 import { routeMapFeatures, type RouteMapInput } from '../core/route-map';
 import { callouts, routeChannels } from '../presentation/context-channels';
@@ -60,16 +61,6 @@ type CameraOptions = { center?: unknown; zoom?: number; pitch?: number; bearing?
 type MapEvent = { originalEvent?: unknown };
 type Listener = (e: MapEvent) => void;
 
-/** What the hook uses of the raw MapLibre map on gl (RendererMapHost `glMap`): its camera calls, which it records, and its projection. */
-interface GlMapHook {
-  jumpTo(o: CameraOptions, e?: unknown): unknown;
-  easeTo(o: CameraOptions, e?: unknown): unknown;
-  isMoving(): boolean;
-  loaded(): boolean;
-  project(lonLat: LonLat): { x: number; y: number };
-  unproject(xy: [number, number]): { lng: number; lat: number };
-}
-
 /** What the hook needs of the map host: RendererMapHost, on native and gl. */
 export interface ViewHookHost {
   readonly kind: 'gl' | 'native';
@@ -97,7 +88,7 @@ export interface ViewHookHost {
   jumpTo(camera: Partial<Camera>): void;
   easeTo(camera: Partial<Camera>, durationMs: number): unknown;
   /** The renderer's MapLibre map on gl (undefined on native): its own camera calls are recorded, and it projects. */
-  glMap(): unknown;
+  glMap(): GlMap | undefined;
   /** The camera the map shows this moment (on gl MapLibre's own, ahead of the host's reported one). */
   liveCamera(): Camera;
   /** The map's movement events: MapLibre's on gl, the host's from the renderer's callbacks on native. */
@@ -224,7 +215,7 @@ function summarise(input: RouteMapInput): RouteSceneRecord {
 /** Wrap the host's map entry points so the hook records what the app asked for. Call once, in dev and VITE_DEBUG builds only. */
 export function installViewHook(host: ViewHookHost): ViewHook {
   installed = true;
-  const gl = (host.glMap() as GlMapHook | undefined) ?? null,
+  const gl = host.glMap() ?? null,
     commands: CameraCommandRecord[] = [];
   let seq = 0,
     routeScene: RouteSceneRecord | null = null;
