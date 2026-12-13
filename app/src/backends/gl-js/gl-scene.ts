@@ -3,10 +3,9 @@
 // cone and accuracy ring, the base map's colour themes, the lanes' paint and the chevrons' march, the ride profile's map side, and
 // what a style rebuild must write again. GlJsRenderer feeds it from the renderer contract's scene through MapLibreDriver and GlSceneFeed
 // (backends/gl-js/wire-context.ts turns the wire into the channels); its hit targets (`hitsAt`) and viewport (`setViewport`) are its own.
-import type { Map as MapLibreMap } from 'maplibre-gl';
+import type { GeoJSONSource, LineLayerSpecification, Map as MapLibreMap } from 'maplibre-gl';
 import type { AppMarker, MarkerCtor } from './map-kit';
 import { SignalLayer } from './signal-layer';
-import type * as maplibregl from 'maplibre-gl';
 import { StopLayer } from './stop-layer';
 import { BikeLayer } from './bike-layer';
 import { BIKE_DIRECT_PT } from '../../renderer-api/interaction';
@@ -106,7 +105,7 @@ export interface GlSceneOptions {
   onRouteDropped(): void;
 }
 
-/** The stop labels' margin round what they avoid on the page (the controls, the "you" dot), in px. */
+/** The stop labels' and route pills' margin round what they avoid on the page (the controls, the "you" dot), in px. */
 const LABEL_CHROME_PAD = 8;
 /** The "you" dot's drawn size (style.css `.you-dot`: 16 px and a 3 px border). */
 const YOU_DOT_PX = 22;
@@ -171,7 +170,7 @@ export class GlScene {
     );
     this.sources = new SourceWriter({
       writable: () => styleWritable(m),
-      getSource: id => m.getSource<maplibregl.GeoJSONSource>(id),
+      getSource: id => m.getSource<GeoJSONSource>(id),
       getLayer: id => m.getLayer(id),
       setLayoutProperty: (id, name, value) => m.setLayoutProperty(id, name, value),
     });
@@ -284,7 +283,7 @@ export class GlScene {
       source: 'zebra',
       layout: { 'line-cap': 'butt', 'line-join': 'round' },
       paint: {
-        'line-color': themePaint(ZEBRA_TARGET, this.paintedThemes) as NonNullable<maplibregl.LineLayerSpecification['paint']>['line-color'],
+        'line-color': themePaint(ZEBRA_TARGET, this.paintedThemes) as NonNullable<LineLayerSpecification['paint']>['line-color'],
         'line-width': wPx(3.6),
         'line-dasharray': [0.25, 0.25],
         'line-opacity': 0,
@@ -1233,7 +1232,8 @@ export class GlScene {
 
   /**
    * The renderer's viewport (the gl feeder): the stop labels keep clear of the controls drawn over the map (`inputExclusionRects`), the
-   * lights' and the route view's own marks, inside the framing band; the route view's pills keep to the same band.
+   * lights' and the route view's own marks, inside the framing band; the route view's pills keep to the same band and clear of the same
+   * controls.
    */
   /** The room `setViewport` last gave the labels and pills. */
   private viewportRoom: { band: object; rects: object[] } | null = null;
@@ -1243,10 +1243,11 @@ export class GlScene {
       rects = vp.inputExclusionRects.map(r => ({ x0: r.x, y0: r.y, x1: r.x + r.width, y1: r.y + r.height }));
     if (this.viewportRoom && sameData(this.viewportRoom, { band, rects })) return; // the labels' room is unchanged: no new placement
     this.viewportRoom = { band, rects };
-    this.routeFocus.setChrome({ band, rects });
-    // The stop labels keep a margin round the controls, and clear of the "you" dot (a marker over the map, which the viewport, measuring
-    // the page's chrome, leaves out): the room the page gave the labels before the renderer contract (#637 item 10).
+    // The stop labels and the route view's pills keep a margin round the controls (a pill flush against a FAB's edge read as part of it),
+    // and the labels keep clear of the "you" dot (a marker over the map, which the viewport, measuring the page's chrome, leaves out): the
+    // room the page gave them before the renderer contract.
     const chrome = rects.map(r => padRect(r, LABEL_CHROME_PAD));
+    this.routeFocus.setChrome({ band, rects: chrome });
     this.stops.getObstacles = () => {
       const route = this.routeOverlayObstacles(),
         you = (this.youLabelled = this.youObstacle());

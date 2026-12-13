@@ -63,13 +63,13 @@ test('CLI rejects invalid measurements before starting a browser', () => {
     ['--dpr', '0'],
     ['--experiment', 'missing'],
     ['--experiment', 'decor-after'], // retired in step 3.7
+    ['--experiment', 'theme-frozen'], // retired: GL writes no theme state while a stop opens
+    ['--freeze-global-state'],
     ['--observe-ms', '60000'],
     ['--url', 'file:///tmp/app.html'],
-    ['--freeze-global-state', '--experiment', 'overlays-after'],
   ])
     assert.throws(() => parseOptions(args), undefined, args.join(' '));
   const options = parseOptions(['--scenario', 'open', '--experiment', 'overlays-after', '--observe-ms', '0']);
   assert.equal(options.instrument, true);
   assert.equal(options.observeMs, 0);
-  assert.equal(parseOptions(['--scenario', 'open', '--freeze-global-state']).experiment, 'theme-frozen');
 });

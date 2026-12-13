@@ -278,7 +278,7 @@ describe('FollowController: start and end', () => {
       target: ROUTE_CAMERA,
       durationMs: 450,
       byUser: false,
-      scene: { kind: 'fit', from: CAM },
+      scene: { kind: 'fit' },
     });
     expect(w.settled.at(-1)).toBe(0); // back to half
     expect(document.body.classList.contains('riding')).toBe(false);

@@ -6,6 +6,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MapLibreDriver } from '../src/backends/gl-js/gl-map-driver';
 import { GlSceneFeed } from '../src/backends/gl-js/gl-scene-feed';
+import { RouteFocus } from '../src/backends/gl-js/route-focus';
 import { WireContext, wireLaneHeadings, wireRoute, wireStopStates } from '../src/backends/gl-js/wire-context';
 import type {
   HitTarget,
@@ -190,8 +191,9 @@ describe('GlSceneFeed: each scene part drawn by GlScene', () => {
     expect(data('ride-ahead').features).toHaveLength(1);
   });
 
-  it('the viewport: the stop labels keep clear of the controls over the map, inside the framing band', () => {
+  it('the viewport: the stop labels and route pills keep clear of the controls over the map, inside the framing band', () => {
     const { scene, feed } = setup();
+    const chrome = vi.spyOn(RouteFocus.prototype, 'setChrome');
     feed.setViewport({
       widthPt: 375,
       heightPt: 812,
@@ -201,6 +203,9 @@ describe('GlSceneFeed: each scene part drawn by GlScene', () => {
     const o = scene.stops.getObstacles();
     expect(o.rects).toContainEqual({ x0: 292, y0: 12, x1: 368, y1: 68 }); // with the labels' 8 px margin
     expect(o.band).toEqual({ x0: 18, y0: 100, x1: 357, y1: 512 });
+    // The route view's pills keep the same margin, so a pill never sits flush against a FAB's edge.
+    expect(chrome).toHaveBeenLastCalledWith({ band: { x0: 10, y0: 100, x1: 365, y1: 512 }, rects: [{ x0: 292, y0: 12, x1: 368, y1: 68 }] });
+    chrome.mockRestore();
   });
 
   it('the viewport: the stop labels keep clear of the "you" dot, placed again when it comes or moves (#637 item 10)', () => {

@@ -195,7 +195,7 @@ export class RouteScreenController {
     await d.afterPaintAndIdle();
     if (!active() || !this.route) return;
     if (this.route.follow === 'auto' && !d.routeInputActive() && !d.ctl.isCameraMoving()) {
-      void d.camera.request(sceneFit('route', d.snapshotCamera(), this.route.camera, d.routeMap.ROUTE_FIT_DURATION_MS));
+      void d.camera.request(sceneFit('route', this.route.camera, d.routeMap.ROUTE_FIT_DURATION_MS));
     }
     // Polled, not the fit's outcome: it also waits out a fit or native transition already running when none was asked for above.
     while (active() && d.ctl.isCameraMoving()) await d.nextFrame();
@@ -365,15 +365,7 @@ export class RouteScreenController {
     history.replaceState(null, '', location.pathname + location.search);
     if (stageCardMotion) void this.finishCardMotion(epoch);
     else {
-      // The fit starts at the route's own pitch and bearing (GL's tween; native animates from where the camera is).
-      void d.camera.request(
-        sceneFit(
-          'route',
-          { ...fromCamera, pitch: frame.camera.pitch, bearing: frame.camera.bearing },
-          frame.camera,
-          d.routeMap.ROUTE_FIT_DURATION_MS,
-        ),
-      );
+      void d.camera.request(sceneFit('route', frame.camera, d.routeMap.ROUTE_FIT_DURATION_MS));
       d.startBuses(null);
       d.applyPending();
     }
