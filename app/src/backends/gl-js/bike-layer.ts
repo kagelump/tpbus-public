@@ -168,7 +168,20 @@ export class BikeLayer {
         layout: { visibility: 'none' },
         paint: {
           // Round the badge (12–14 px), and from BIKE_COUNT_ZOOM round a count's 40 px pill.
-          'circle-radius': ['step', ['zoom'], ['interpolate', ['linear'], ['zoom'], BIKE_MIN_ZOOM, 9, 16, 10.5], BIKE_COUNT_ZOOM, 23],
+          // (One zoom curve: MapLibre takes no zoom step round a zoom interpolate; 16.49 → 16.5 is the jump.)
+          'circle-radius': [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            BIKE_MIN_ZOOM,
+            9,
+            16,
+            10.5,
+            BIKE_COUNT_ZOOM - 0.01,
+            10.75,
+            BIKE_COUNT_ZOOM,
+            23,
+          ],
           'circle-color': 'rgba(0,0,0,0)',
           'circle-stroke-color': BIKE_BLUE,
           'circle-stroke-width': 2.5,

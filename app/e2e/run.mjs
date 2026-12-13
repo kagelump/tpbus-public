@@ -105,7 +105,7 @@ const FLOWS = [
   ['tile-fallback', 'e2e/tile-fallback.mjs', '/'], // the primary tile host down: the map draws from the fallback host, with few requests
   ['camera-settle', 'e2e/camera-settle.mjs', '/'], // stop labels and signals act once when the app's camera animation settles, not per frame
   ['empty-overlay-sources', 'e2e/empty-overlay-sources.mjs', '/'], // empty overlay and bus sources load no tiles; a stop and a route still draw
-  ['tsdm-signal-heads', 'e2e/tsdm-signal-heads.mjs', '/?fixture'], // TSDM heads drawn per approach from z15.5 (none below), chevrons at z18, realistic at z19, the approach card and its ring, no page errors
+  ['tsdm-signal-heads', 'e2e/tsdm-signal-heads.mjs', '/?fixture'], // TSDM heads drawn per approach from z16 (none below), chevrons at z18, realistic at z19, the approach card and its ring, no page errors
   ['launch-grid', 'e2e/launch-grid.mjs', '/'], // a slow launch's grid under the base map, gone when tiles load, on the first move or at the tile cap; never during the splash fade
   ['marker-subpixel', 'e2e/marker-subpixel.mjs', '/'], // drawer movement preserves map framing until release; side pills stay on the map
 ];

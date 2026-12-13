@@ -154,6 +154,10 @@ describe('BikeStationsController', () => {
     expect(t.source.setActive).toHaveBeenLastCalledWith(false);
     t.c.tap('TPE1');
     expect(t.states.at(-1)).toMatchObject({ visible: true, selectedId: 'TPE1', dim: true });
+    expect(t.source.setActive).toHaveBeenLastCalledWith(true); // a label's count keeps ageing (and refreshing) while dimmed
+    t.c.clear();
+    expect(t.source.setActive).toHaveBeenLastCalledWith(false);
+    t.c.tap('TPE1');
     t.setFocus('hidden');
     t.c.refocus();
     expect(t.states.at(-1)).toEqual({ visible: false });

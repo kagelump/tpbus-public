@@ -1443,9 +1443,8 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     bikeRing.minimumZoomLevel = Float(Self.bikeMinZoom)
     bikeRing.predicate = NSPredicate(format: "id == %@", "")
     // Round the badge (12–14 pt), and from bikeCountZoom a count's 40 pt pill (bike-layer.ts `bike-ring`).
-    bikeRing.circleRadius = NSExpression(mglJSONObject: [
-      "step", ["zoom"], ["interpolate", ["linear"], ["zoom"], Self.bikeMinZoom, 9, 16, 10.5], Self.bikeCountZoom, 23,
-    ])
+    // One zoom curve (no zoom step round a zoom interpolate, which MapLibre rejects): 16.49 → 16.5 is the jump.
+    bikeRing.circleRadius = Self.byZoom([Self.bikeMinZoom: 9, 16: 10.5, Self.bikeCountZoom - 0.01: 10.75, Self.bikeCountZoom: 23])
     bikeRing.circleColor = NSExpression(forConstantValue: UIColor.clear)
     bikeRing.circleStrokeColor = NSExpression(forConstantValue: UIColor(hexString: Self.bikeHex))
     bikeRing.circleStrokeWidth = NSExpression(forConstantValue: 2.5)

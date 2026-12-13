@@ -99,7 +99,9 @@ export class BikeStationsController {
       this.load(zoom);
       return;
     }
-    const shown = zoom >= BIKE_MIN_ZOOM && this.deps.countsDrawn() && this.focus() === 'normal',
+    // Counts poll on the free map; with a stop or route open (dimmed, no counts drawn) only while a station's label shows one.
+    const focus = this.focus(),
+      shown = zoom >= BIKE_MIN_ZOOM && this.deps.countsDrawn() && (focus === 'normal' || (focus === 'dim' && !!this.selected)),
       back = shown && !this.shown;
     this.shown = shown;
     if (back && this.live) this.pushCounts(); // counts aged while off screen (no polls): drop the stale ones before the next poll
@@ -144,6 +146,7 @@ export class BikeStationsController {
       return;
     }
     this.selected = s;
+    this.moved(this.zoom); // dimmed, a label with a count keeps the poller (and its ticks) going
     this.push();
     this.keepLabelOnScreen(s);
     this.deps.announce(this.spoken(s));
@@ -156,7 +159,9 @@ export class BikeStationsController {
     const b = this.deps.map.signalBounds();
     if (!b || !this.center) return;
     // Half the label's width plus a margin, as a share of the map's width: a long name needs more room than a short one.
-    const viewPx = (globalThis as { innerWidth?: number }).innerWidth || 390;
+    // The map's own width (beside a side panel on a wide screen it is narrower than the window).
+    const g = globalThis as { innerWidth?: number; document?: Document },
+      viewPx = g.document?.getElementById('map')?.clientWidth || g.innerWidth || 390;
     const half = (labelEms(this.label(s)) * LABEL_PX) / 2 + LABEL_PAD_PX;
     const w = b.east - b.west,
       edge = w * Math.min(0.5, half / viewPx);
@@ -186,6 +191,7 @@ export class BikeStationsController {
   clear(): boolean {
     if (!this.selected) return false;
     this.selected = undefined;
+    if (this.catalog) this.moved(this.zoom);
     this.push();
     return true;
   }
