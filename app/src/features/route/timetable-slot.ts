@@ -27,6 +27,7 @@ export function routeTimetableSlot(d: TimetableDeps, importChunk: () => Promise<
         () => {
           loading = false; // a failed chunk load (offline): closed again, so the next open asks again
           section.open = false;
+          if (cur) cur[0].open = false;
         },
       );
     });
