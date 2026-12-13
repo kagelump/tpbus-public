@@ -112,7 +112,6 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     static let routeStopHalo = "tpbus-route-stop-halo"
     static let routeStop = "tpbus-route-stop"
     static let routeDest = "tpbus-route-dest"
-    /** The route stops' names, one layer per RouteStopLOD name zoom, most important on top (placed first). */
     static let routeStopLabels = RouteStopLOD.nameLayerZooms.map { "tpbus-route-stop-label-\($0)" }
     static let bikeRing = "tpbus-bike-ring"
     static let bikeIcon = "tpbus-bike-icon"
@@ -172,10 +171,8 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
   private let ownsStopCatalog = NativeRendererController.stopCatalogURL != nil
   /** The base stop features per language, built off the main thread at launch; nil until they are. */
   private var catalogFeatures: [String: [MLNShape]]?
-  /** Each side's weight from the catalog (more routes, higher), by location id: which route stops keep their names zoomed out (RouteStopLOD). */
-  private var catalogWeights: [String: Double]?
-  /** The catalog's weights came after the route's stops were drawn: draw them again once. */
-  private var routeStopWeightsStale = false
+  /** The catalog's side weights by location id (RouteStopLOD); stale: they came after the route's stops were drawn, so redraw those once. */
+  private var catalogWeights: [String: Double]?, routeStopWeightsStale = false
   /** The language the base stop source was last filled in from the catalog; nil: fill it (new style). */
   private var shownCatalogLanguage: String?
   /**
@@ -1624,23 +1621,13 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     rsHalo.circleColor = NSExpression(format: "TERNARY(isSelected == 1, %@, %@)", UIColor(red: 0.78, green: 0.44, blue: 0.23, alpha: 0.22), UIColor(red: 0.15, green: 0.35, blue: 0.56, alpha: 0.18))
     addBelowCallouts(rsHalo)
 
-    // A plain stop is a small white tick inside the route line zoomed out, and a white dot ringed in the line's colour close in
-    // (RouteStopLOD.dotRadius / dotRing), so the line carries the route instead of a chain of beads. Your stop and the selected one keep
-    // their size, and so does the ride destination inside its ring.
+    // A plain stop: a white tick inside the line zoomed out, a ringed dot close in (RouteStopLOD.radiusExpression / ringExpression).
     let rsDot = MLNCircleStyleLayer(identifier: Layer.routeStop, source: rtStopSrc)
-    let focusOr = { (plain: Double, selected: Double, context: Double, destination: Double) -> Any in
-      ["case", ["==", ["get", "isSelected"], 1], selected, ["==", ["get", "isContext"], 1], context,
-       ["==", ["get", "isRideDestination"], 1], destination, plain] as [Any]
-    }
-    rsDot.circleRadius = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"]] as [Any]
-      + RouteStopLOD.dotRadius.flatMap { d -> [Any] in [d.zoom, focusOr(d.radius, 8.5, 7.0, 5.0)] })
+    rsDot.circleRadius = NSExpression(mglJSONObject: RouteStopLOD.radiusExpression)
     rsDot.circleColor = NSExpression(format: "TERNARY(isSelected == 1, %@, TERNARY(isContext == 1, %@, %@))", UIColor(red: 0.78, green: 0.44, blue: 0.23, alpha: 1), UIColor(red: 0.15, green: 0.35, blue: 0.56, alpha: 1), UIColor.white)
-    rsDot.circleStrokeColor = NSExpression(
-      format: "TERNARY(isSelected == 1 OR isContext == 1, %@, TERNARY(direction == 1, %@, %@))",
-      UIColor.white, UIColor(red: 0.18, green: 0.37, blue: 0.62, alpha: 1), UIColor(red: 0.08, green: 0.43, blue: 0.31, alpha: 1)
-    )
-    rsDot.circleStrokeWidth = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"]] as [Any]
-      + RouteStopLOD.dotRing.flatMap { d -> [Any] in [d.zoom, focusOr(d.width, 2.5, 2.5, 2.5)] })
+    rsDot.circleStrokeColor = NSExpression(format: "TERNARY(isSelected == 1 OR isContext == 1, %@, TERNARY(direction == 1, %@, %@))",
+      UIColor.white, UIColor(red: 0.18, green: 0.37, blue: 0.62, alpha: 1), UIColor(red: 0.08, green: 0.43, blue: 0.31, alpha: 1))
+    rsDot.circleStrokeWidth = NSExpression(mglJSONObject: RouteStopLOD.ringExpression)
     addBelowCallouts(rsDot)
 
     let rsDest = MLNCircleStyleLayer(identifier: Layer.routeDest, source: rtStopSrc)
@@ -1651,9 +1638,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     rsDest.circleStrokeWidth = NSExpression(forConstantValue: 3)
     addBelowCallouts(rsDest)
 
-    // Names by RouteStopLOD: your stop, the selected one and the route's ends at every zoom, the busiest stops (spread along the route)
-    // from their tier's zoom, the rest from RouteStopLOD.allZoom. Least important layer first, so the most important one is on top and
-    // placed first; each fades in over the third of a zoom before its own, so it is fully shown from it.
+    // Names, one layer per RouteStopLOD name zoom, the most important on top (placed first), each faded in over the 0.3 zoom before it.
     for (z, id) in zip(RouteStopLOD.nameLayerZooms, Layer.routeStopLabels).reversed() {
       let rsLabel = MLNSymbolStyleLayer(identifier: id, source: rtStopSrc)
       rsLabel.predicate = NSPredicate(format: "nameZoom == %@", NSNumber(value: z))
@@ -1664,11 +1649,8 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       rsLabel.text = NSExpression(forKeyPath: "label")
       rsLabel.textFontNames = NSExpression(forConstantValue: ["Noto Sans Regular"])
       rsLabel.textFontSize = NSExpression(format: "TERNARY(emphasized == 1, 13.5, 11.5)")
-      rsLabel.textColor = NSExpression(
-        format: "TERNARY(emphasized == 1, %@, %@)",
-        UIColor(red: 0.68, green: 0.28, blue: 0.06, alpha: 1),
-        UIColor(red: 0.15, green: 0.22, blue: 0.27, alpha: 1)
-      )
+      rsLabel.textColor = NSExpression(format: "TERNARY(emphasized == 1, %@, %@)",
+        UIColor(red: 0.68, green: 0.28, blue: 0.06, alpha: 1), UIColor(red: 0.15, green: 0.22, blue: 0.27, alpha: 1))
       rsLabel.textHaloColor = NSExpression(forConstantValue: UIColor.white)
       rsLabel.textHaloWidth = NSExpression(forConstantValue: 1.8)
       rsLabel.textRadialOffset = NSExpression(forConstantValue: 0.85)
@@ -1874,40 +1856,13 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       routeStopWeightsStale = false
       let namedByCallout = StopLabels.routeStopsNamed(by: ctx.callouts ?? [])
       let drawn = allStops.filter { $0.routeOccurrence != nil && $0.coordinate.count == 2 }
-      // Built from the stops with a route occurrence, the names callouts take and the catalog's weights (which may load after the route
-      // is drawn): rewritten only when those change.
-      let inputs = RouteStopInputs(stops: drawn, named: namedByCallout, weighted: catalogWeights != nil)
+      let inputs = RouteStopInputs(stops: drawn, named: namedByCallout, weighted: catalogWeights != nil) // weights may load later
       if sourceInputs.changed(Src.routeStops, inputs) {
-        let nameZooms = Self.routeStopNameZooms(drawn, weights: catalogWeights)
-        var routeStopFeatures: [MLNShape] = []
-        for s in drawn {
-          guard let occ = s.routeOccurrence else { continue }
+        writeSource(style, Src.routeStops, RouteStopLOD.features(drawn, named: namedByCallout, weights: catalogWeights).map { c in
           let f = MLNPointFeature()
-          f.coordinate = CLLocationCoordinate2D(latitude: s.coordinate[1], longitude: s.coordinate[0])
-          let isSel = (occ.isSelected ?? false) ? 1 : 0
-          let isCtx = (occ.isContext ?? false) ? 1 : 0
-          let isDest = (occ.isRideDestination ?? false) ? 1 : 0
-          let key = StopLabels.occurrenceKey(routeId: occ.routeId, direction: occ.direction, occurrence: occ.occurrence)
-          let nameZoom = nameZooms[key] ?? RouteStopLOD.allZoom
-          // Within a name layer: your stop and the selected one first, then the route's ends, then the busiest (RouteStopLOD's order).
-          let sortKey = isSel == 1 ? -1000.0 : (isCtx == 1 || isDest == 1) ? -500.0 : nameZoom == RouteStopLOD.alwaysZoom ? -400.0
-            : -(catalogWeights?[s.locationId] ?? s.weight ?? 0)
-          f.attributes = [
-            "routeId": occ.routeId,
-            "direction": occ.direction,
-            "occurrence": occ.occurrence,
-            "locationId": s.locationId,
-            "label": namedByCallout.contains(key) ? "" : s.label,
-            "nameZoom": nameZoom,
-            "sortKey": sortKey,
-            "emphasized": (isSel == 1 || isCtx == 1) ? 1 : 0,
-            "isContext": isCtx,
-            "isSelected": isSel,
-            "isRideDestination": isDest,
-          ]
-          routeStopFeatures.append(f)
-        }
-        writeSource(style, Src.routeStops, routeStopFeatures)
+          (f.coordinate, f.attributes) = (CLLocationCoordinate2D(latitude: c.lat, longitude: c.lon), c.attributes)
+          return f
+        })
       }
     }
 
@@ -2275,37 +2230,6 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
         style.setImage(img.resizableImage(withCapInsets: UIEdgeInsets(top: cap, left: cap, bottom: cap, right: cap), resizingMode: .stretch), forName: name)
       }
     }
-  }
-
-  /**
-   * The zoom each route stop's name shows from (RouteStopLOD), by occurrence key. Always named: your stop, the selected stop, the stop
-   * after each of them, the ride destination and each direction's first and last stop.
-   */
-  static func routeStopNameZooms(_ stops: [WireStopPresentation], weights: [String: Double]?) -> [String: Double] {
-    var ends: [String: (first: Int, last: Int)] = [:]
-    // The stop after your stop and after the selected one: the next a rider passes, the one they look for (a busier stop nearby would
-    // otherwise take its place, and your stop's own spacing rules it out).
-    var nextAfterFocus: Set<String> = []
-    for s in stops {
-      guard let o = s.routeOccurrence else { continue }
-      let k = "\(o.routeId):\(o.direction)"
-      let e = ends[k]
-      ends[k] = (min(e?.first ?? o.occurrence, o.occurrence), max(e?.last ?? o.occurrence, o.occurrence))
-      if (o.isContext ?? false) || (o.isSelected ?? false) {
-        nextAfterFocus.insert(StopLabels.occurrenceKey(routeId: o.routeId, direction: o.direction, occurrence: o.occurrence + 1))
-      }
-    }
-    let lod = stops.compactMap { s -> RouteStopLOD.Stop? in
-      guard let o = s.routeOccurrence, s.coordinate.count == 2 else { return nil }
-      let e = ends["\(o.routeId):\(o.direction)"]
-      let key = StopLabels.occurrenceKey(routeId: o.routeId, direction: o.direction, occurrence: o.occurrence)
-      let always = (o.isSelected ?? false) || (o.isContext ?? false) || (o.isRideDestination ?? false) || (o.isTerminal ?? false)
-        || o.occurrence == e?.first || o.occurrence == e?.last || nextAfterFocus.contains(key)
-      return RouteStopLOD.Stop(
-        key: key,
-        lon: s.coordinate[0], lat: s.coordinate[1], weight: weights?[s.locationId] ?? s.weight ?? 0, occurrence: o.occurrence, always: always)
-    }
-    return RouteStopLOD.nameZooms(lod)
   }
 
   /** A value interpolated linearly by zoom (MapLibre's interpolation expression; a format-string `mgl_interpolate` logs a Foundation fault). */

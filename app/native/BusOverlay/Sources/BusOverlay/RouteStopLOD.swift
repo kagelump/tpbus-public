@@ -26,6 +26,19 @@ public enum RouteStopLOD {
   public static let dotRing: [(zoom: Double, width: Double)] = [(12.5, 0), (fullDotZoom, 2.5)]
   public static let fullDotZoom = 14.5
 
+  /** Your stop, the selected one and the ride destination (inside its ring) keep a fixed size: `plain` is the dot's at that zoom. */
+  static func focusOr(_ plain: Double, selected: Double, context: Double, destination: Double) -> [Any] {
+    ["case", ["==", ["get", "isSelected"], 1], selected, ["==", ["get", "isContext"], 1], context,
+     ["==", ["get", "isRideDestination"], 1], destination, plain]
+  }
+  /** The route stop dot's `circle-radius` and `circle-stroke-width` (style JSON, for NSExpression(mglJSONObject:)). */
+  public static var radiusExpression: [Any] {
+    (["interpolate", ["linear"], ["zoom"]] as [Any]) + dotRadius.flatMap { d -> [Any] in [d.zoom, focusOr(d.radius, selected: 8.5, context: 7, destination: 5)] }
+  }
+  public static var ringExpression: [Any] {
+    (["interpolate", ["linear"], ["zoom"]] as [Any]) + dotRing.flatMap { d -> [Any] in [d.zoom, focusOr(d.width, selected: 2.5, context: 2.5, destination: 2.5)] }
+  }
+
   public struct Stop: Equatable {
     /** The occurrence's key (StopLabels.occurrenceKey). */
     public let key: String
@@ -79,6 +92,75 @@ public enum RouteStopLOD {
     }
     for s in stops where out[s.key] == nil { out[s.key] = allZoom }
     return out
+  }
+
+  /**
+   * The zoom each route stop's name shows from, by occurrence key (StopLabels.occurrenceKey); `weights`: the stop catalog's, by location id. Always named: your stop, the selected stop, the stop
+   * after each of them, the ride destination and each direction's first and last stop.
+   */
+  public static func nameZooms(routeStops stops: [WireStopPresentation], weights: [String: Double]?) -> [String: Double] {
+    var ends: [String: (first: Int, last: Int)] = [:]
+    // The stop after your stop and after the selected one: the next a rider passes, the one they look for (a busier stop nearby would
+    // otherwise take its place, and your stop's own spacing rules it out).
+    var nextAfterFocus: Set<String> = []
+    for s in stops {
+      guard let o = s.routeOccurrence else { continue }
+      let k = "\(o.routeId):\(o.direction)"
+      let e = ends[k]
+      ends[k] = (min(e?.first ?? o.occurrence, o.occurrence), max(e?.last ?? o.occurrence, o.occurrence))
+      if (o.isContext ?? false) || (o.isSelected ?? false) {
+        nextAfterFocus.insert(StopLabels.occurrenceKey(routeId: o.routeId, direction: o.direction, occurrence: o.occurrence + 1))
+      }
+    }
+    let lod = stops.compactMap { s -> Stop? in
+      guard let o = s.routeOccurrence, s.coordinate.count == 2 else { return nil }
+      let e = ends["\(o.routeId):\(o.direction)"]
+      let key = StopLabels.occurrenceKey(routeId: o.routeId, direction: o.direction, occurrence: o.occurrence)
+      let always = (o.isSelected ?? false) || (o.isContext ?? false) || (o.isRideDestination ?? false) || (o.isTerminal ?? false)
+        || o.occurrence == e?.first || o.occurrence == e?.last || nextAfterFocus.contains(key)
+      return Stop(
+        key: key,
+        lon: s.coordinate[0], lat: s.coordinate[1], weight: weights?[s.locationId] ?? s.weight ?? 0, occurrence: o.occurrence, always: always)
+    }
+    return nameZooms(lod)
+  }
+
+  /** A route stop as the route stops source holds it (NativeRendererController's `tpbus-route-stops`). */
+  public struct Feature {
+    public let lon: Double
+    public let lat: Double
+    public let attributes: [String: Any]
+  }
+
+  /**
+   * The route stops source's features: each stop's name zoom and its sort key within a name layer (your stop and the selected one first,
+   * then the other always-named stops, then the busiest). `named`: the occurrence keys a callout names, whose own label is left empty.
+   */
+  public static func features(_ stops: [WireStopPresentation], named: Set<String>, weights: [String: Double]?) -> [Feature] {
+    let zooms = nameZooms(routeStops: stops, weights: weights)
+    return stops.compactMap { s in
+      guard let occ = s.routeOccurrence, s.coordinate.count == 2 else { return nil }
+      let isSel = (occ.isSelected ?? false) ? 1 : 0
+      let isCtx = (occ.isContext ?? false) ? 1 : 0
+      let isDest = (occ.isRideDestination ?? false) ? 1 : 0
+      let key = StopLabels.occurrenceKey(routeId: occ.routeId, direction: occ.direction, occurrence: occ.occurrence)
+      let nameZoom = zooms[key] ?? allZoom
+      let sortKey = isSel == 1 ? -1000.0 : (isCtx == 1 || isDest == 1) ? -500.0 : nameZoom == alwaysZoom ? -400.0
+        : -(weights?[s.locationId] ?? s.weight ?? 0)
+      return Feature(lon: s.coordinate[0], lat: s.coordinate[1], attributes: [
+        "routeId": occ.routeId,
+        "direction": occ.direction,
+        "occurrence": occ.occurrence,
+        "locationId": s.locationId,
+        "label": named.contains(key) ? "" : s.label,
+        "nameZoom": nameZoom,
+        "sortKey": sortKey,
+        "emphasized": (isSel == 1 || isCtx == 1) ? 1 : 0,
+        "isContext": isCtx,
+        "isSelected": isSel,
+        "isRideDestination": isDest,
+      ])
+    }
   }
 
   /** The name layers' zooms, one map layer each: `alwaysZoom`, the tiers', then `allZoom`. */
