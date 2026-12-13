@@ -29,7 +29,7 @@ Run from the repo root unless noted.
 npm run setup              # once per clone: npm ci in every package + .venv with requirements-dev.txt
 npm run presubmit          # REQUIRED before every commit (~1 min): format, lint, typecheck, all unit test suites
 npm run presubmit -- vitest lint   # subset by step name; `-- --list` lists steps
-npm run postsubmit -- --flows=<names>   # build + only the e2e flows relevant to a change (CI runs every flow on main)
+npm run postsubmit -- --flows=<names>   # build + only the e2e flows relevant to a change (CI runs every flow on each pull request)
 npm run format             # Prettier --write (JS/TS/CSS/HTML/JSON)
 .venv/bin/ruff format . && .venv/bin/ruff check --fix .   # Python
 npm run lint               # ESLint
