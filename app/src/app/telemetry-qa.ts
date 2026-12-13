@@ -42,6 +42,12 @@ const sentEvents = new Set([
   'search_unavailable',
   'ui_stall',
   'search_tap_unresponsive',
+  'reminder_armed',
+  'reminder_start_failed',
+  'reminder_cancelled',
+  'reminder_alerted',
+  'reminder_ride_quality',
+  'reminder_ended',
 ]);
 
 export type TelemetryQaState = Readonly<Record<TelemetrySignal, { configured: boolean; on: boolean }>>;

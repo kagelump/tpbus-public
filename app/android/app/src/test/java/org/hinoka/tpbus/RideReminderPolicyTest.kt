@@ -208,4 +208,17 @@ class RideReminderPolicyTest {
         // Otherwise the process ended mid-ride: interrupted, quietly (the journey bar says so when the app opens).
         assertEquals(Ending("failed", "session-interrupted", announce = false), p.endingAtLaunch("tracking", "none", 1001, 1000))
     }
+
+    @Test fun ridesCountTheirFixesForFieldTelemetry() {
+        var stats = p.countFix(emptyMap(), 0, null)
+        assertEquals(mapOf("fixes" to 1.0, "stale" to 0.0, "inaccurate" to 0.0, "offRoute" to 0.0, "ambiguous" to 0.0, "implausible" to 0.0, "maxGapMs" to 0.0), stats)
+        stats = p.countFix(stats, 3, 30_000)
+        stats = p.countFix(stats, 1, 2_000)
+        stats = p.countFix(stats, 5, 1_000)
+        assertEquals(mapOf("fixes" to 4.0, "stale" to 1.0, "inaccurate" to 0.0, "offRoute" to 1.0, "ambiguous" to 0.0, "implausible" to 1.0, "maxGapMs" to 30_000.0), stats)
+        // The alert's distances: what its fix left to go; unknown (negative) is left out.
+        val alert = doubleArrayOf(2.0, 0.0, 1.0, 3.0, 4.0, 1.0, 1.0, 320.0, 45.0)
+        assertEquals(mapOf("alertStops" to 1.0, "alertDistanceM" to 320.0, "alertSeconds" to 45.0), p.alertValues(alert))
+        assertEquals(emptyMap<String, Double>(), p.alertValues(doubleArrayOf(2.0, 0.0, 2.0, 3.0, -1.0, -1.0, 0.0, -1.0, -1.0)))
+    }
 }

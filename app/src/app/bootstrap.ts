@@ -5,6 +5,7 @@ import { setButtonName } from '../ui/button-name';
 import { createPredictor } from './predictor';
 import { busFeeds } from './bus-feeds';
 import { startPerfScenarios } from './perf-scenarios';
+import { ReminderTelemetry } from '../measurement/reminder-telemetry';
 import { wireTelemetry } from './telemetry-wiring';
 import { MapCard } from '../ui/map-card';
 import type { BikeStationsController } from '../features/bikes/controller';
@@ -1172,6 +1173,8 @@ export function bootstrap(env: AppEnv): void {
   }
   /** Starts or stops the responsiveness watches to match analytics (set once the search box exists). */
   let syncResponsiveness = () => {};
+  /** Get-off reminder field telemetry (measurement/reminder-telemetry), set with the journey runtime. */
+  let reminderTelemetry: ReminderTelemetry | undefined;
   /** The sharing switch, the release or QA build's telemetry, native crash reporting and Settings → Privacy (app/telemetry-wiring). */
   const { telemetry, sharing, paintPrivacy, telemetryOffered } = wireTelemetry({
     query: Q,
@@ -1180,7 +1183,10 @@ export function bootstrap(env: AppEnv): void {
     ota: OTA,
     uiLang: () => uiLang(),
     refreshAbout: () => refreshAbout(),
-    syncResponsiveness: () => syncResponsiveness(),
+    syncResponsiveness: () => {
+      syncResponsiveness();
+      reminderTelemetry?.resume(); // a ride end read before analytics started
+    },
   });
   const refreshAbout = () => {
     settingsView.refreshAbout();
@@ -4797,6 +4803,15 @@ export function bootstrap(env: AppEnv): void {
             }
           : undefined,
     });
+    // Get-off reminder field telemetry: sent only while analytics is on (a release build turns it on once the shell has answered).
+    reminderTelemetry = rideFixture
+      ? undefined
+      : new ReminderTelemetry({
+          analytics: telemetry?.analytics ?? measurement.analytics,
+          storage: homeStorage,
+          enabled: () => (telemetry ? telemetry.state.analytics.on : true),
+          now: () => Date.now(),
+        });
     const runtime = new JourneyRuntime({
       bridge: rideReminderBridge,
       clock: liveClock,
@@ -4810,6 +4825,7 @@ export function bootstrap(env: AppEnv): void {
       newId: () => crypto.randomUUID(),
       alertVia: () => (journeyAlert() === 'notification' ? 'notification' : undefined),
       trace: rideTrace,
+      telemetry: reminderTelemetry,
       changed: () => {
         syncJourneyFeed();
         if (router.mounted !== 'route' || !route) return;

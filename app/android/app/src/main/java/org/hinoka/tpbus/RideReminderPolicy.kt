@@ -89,6 +89,29 @@ internal object RideReminderPolicy {
     private val reasons = listOf(null, "location-stale", "location-inaccurate", "off-route", "ambiguous", "implausible-motion")
     private val progressKeys = listOf(3 to "lastPassedOccurrence", 4 to "nextOccurrence", 5 to "remainingStops", 7 to "remainingDistanceM", 8 to "estimatedSeconds")
 
+    /** The matcher's fix reasons that `rideStats` counts, by `RideFixReason`. */
+    val statKeys = mapOf(1 to "stale", 2 to "inaccurate", 3 to "offRoute", 4 to "ambiguous", 5 to "implausible")
+
+    /**
+     * The ride's counts after one more fix (`rideStats` in the status, for the page's field telemetry): how many fixes, how many the matcher
+     * found stale, inaccurate, off the route, ambiguous or moving implausibly, and the longest gap between two fixes (`gapMs`, null for the
+     * first fix). No place or time is kept.
+     */
+    fun countFix(stats: Map<String, Double>, reason: Int, gapMs: Long?): Map<String, Double> {
+        val next = LinkedHashMap(stats)
+        next["fixes"] = (next["fixes"] ?: 0.0) + 1
+        for (key in statKeys.values) if (key !in next) next[key] = 0.0
+        statKeys[reason]?.let { next[it] = (next[it] ?: 0.0) + 1 }
+        next["maxGapMs"] = maxOf(next["maxGapMs"] ?: 0.0, (gapMs ?: 0L).toDouble())
+        return next
+    }
+
+    /** What the fix that raised the alert left to go, for the status (`alertStops`, `alertDistanceM`, `alertSeconds`); unknown is left out. */
+    fun alertValues(r: DoubleArray): Map<String, Double> =
+        listOf(5 to "alertStops", 7 to "alertDistanceM", 8 to "alertSeconds")
+            .filter { (i, _) -> r[i] >= 0 && r[i].isFinite() }
+            .associate { (i, key) -> key to r[i] }
+
     /** What the latest fix's result does to the session. */
     fun outcome(r: DoubleArray): Outcome {
         if (r[0].toInt() == 4) return Outcome.Missed

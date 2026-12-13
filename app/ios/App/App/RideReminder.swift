@@ -15,6 +15,8 @@ private final class RideSession {
     var latestFix: (time: Double, result: RideMatchResult)?
     /// The fix that raised the alert: the alert goes out from it once the notification settings come back, whatever fixes came since.
     var alertFix: (time: Double, result: RideMatchResult)?
+    /// The last fix's time, for the longest gap in `rideStats` (not kept across a relaunch: that first gap is not counted).
+    var lastFixTime: Double?
     /// The ride's trace on the device, when the rider asked for one (`config.trace`, debug builds).
     var trace: RideTrace?
     var tracedSampling: RideReminderPolicy.Sampling?
@@ -498,6 +500,10 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
             let result = ride_matcher_fix(matcher, fix.coordinate.longitude, fix.coordinate.latitude, fix.horizontalAccuracy,
                                           time, now, speed, course)
             matched.append((time, result))
+            let stats = (ride.status["rideStats"] as? JSObject)?.compactMapValues { ($0 as? NSNumber)?.doubleValue } ?? [:]
+            ride.status["rideStats"] = RideReminderPolicy.countFix(stats, reason: Int(result.reason),
+                                                                   gapMs: ride.lastFixTime.map { max(0, time - $0) }) as JSObject
+            ride.lastFixTime = time
             ride.trace?.fix(time: time, now: now, fix: fix, speed: speed, course: course, result: result,
                             background: UIApplication.shared.applicationState != .active)
         }
@@ -574,6 +580,7 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
             let (title, body) = (text.title, text.body)
             let final = RideLiveActivityContent.alerted(destination: destination, qualified: !next, locationOnly: proximity)
             session.status["alert"] = next ? "next" : "qualified"
+            for (key, value) in RideReminderPolicy.alertValues(RideReminderPolicy.Match(latest.result)) { session.status[key] = value }
             // One alert: the Live Activity alerts when it can (the app is in the background and the rider kept the activity);
             // otherwise, or when the debug variant asks for it, a Time Sensitive notification does.
             let viaActivity = RideReminderPolicy.alertViaLiveActivity(alertVia: session.config["alertVia"] as? String,

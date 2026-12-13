@@ -11,6 +11,7 @@ struct RideReminderPolicyTests {
     fixes()
     alerts()
     ending()
+    telemetry()
     print("RideReminderPolicyTests passed")
   }
 
@@ -53,6 +54,20 @@ struct RideReminderPolicyTests {
     precondition(change(riding, occurrence: nil) == "invalid-destination")
     precondition(P.destinationChangeRejection(riding, sessionId: "a", revision: 0, requestedRevision: 0, occurrence: 1, stopCount: 0)
       == "invalid-destination")
+  }
+
+  static func telemetry() {
+    // Each fix counts once, by its reason; the gap since the last fix raises the longest gap only.
+    var stats = P.countFix([:], reason: 0, gapMs: nil)
+    precondition(stats == ["fixes": 1, "stale": 0, "inaccurate": 0, "offRoute": 0, "ambiguous": 0, "implausible": 0, "maxGapMs": 0])
+    stats = P.countFix(stats, reason: 3, gapMs: 30_000)
+    stats = P.countFix(stats, reason: 1, gapMs: 2_000)
+    stats = P.countFix(stats, reason: 5, gapMs: 1_000)
+    precondition(stats == ["fixes": 4, "stale": 1, "inaccurate": 0, "offRoute": 1, "ambiguous": 0, "implausible": 1, "maxGapMs": 30_000])
+    // The alert's distances: what its fix left to go; unknown (negative) is left out.
+    precondition(P.alertValues(match(alert: 1, remaining: 1, distance: 320, seconds: 45))
+      == ["alertStops": 1, "alertDistanceM": 320, "alertSeconds": 45])
+    precondition(P.alertValues(match(alert: 2, remaining: -1, distance: -1, seconds: -1)).isEmpty)
   }
 
   static func match(state: Int = 2, reason: Int = 0, alert: Int = 0, high: Bool = true, remaining: Int = 6, distance: Double = 3000,
