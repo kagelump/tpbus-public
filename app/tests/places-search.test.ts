@@ -166,6 +166,12 @@ describe('searchAddress', () => {
     expect(one('100中正區重慶南路一段')).toEqual([]);
     expect(one('10048重慶南路一段')).toEqual([]);
     expect(one('122 重慶南路一段 B1')).toEqual([['臺北市中正區重慶南路一段122', 'exact']]);
+    expect(one('122 重慶南路一段 3F')).toEqual([['臺北市中正區重慶南路一段122', 'exact']]);
+    // with a space after it, the number in front is the door even before a city or district
+    expect(one('122 台北市重慶南路一段')).toEqual([['臺北市中正區重慶南路一段122', 'exact']]);
+    expect(one('122 中正區重慶南路一段')).toEqual([['臺北市中正區重慶南路一段122', 'exact']]);
+    // a postcode before a street with its own number
+    expect(one('100 重慶南路一段122號')).toEqual([['臺北市中正區重慶南路一段122', 'exact']]);
     // a floor after the street goes
     expect(one('122 重慶南路一段 3樓')).toEqual([['臺北市中正區重慶南路一段122', 'exact']]);
   });

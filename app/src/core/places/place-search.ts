@@ -185,28 +185,36 @@ const SECTIONS = Array.from({ length: 10 }, (_, i) => NUMERALS[i + 1] + '段');
 const sectionsAsNamed = (s: string): string =>
   s.replace(/(?<!\d)(\d{1,2})段/g, (_, n: string) => (Number(n) >= 1 && Number(n) <= 99 ? sectionNumeral(Number(n)) : n) + '段');
 
+/** One reading of an address query: the text before the house number, and the number as typed. */
+interface AddressSplit {
+  head: string;
+  typed: string;
+  /** Number-first with no space after the number: only a bare street counts (100台北市… is a postcode). */
+  bare: boolean;
+}
+
 /**
- * Splits an address query into the text before the house number and the number as typed: drops spaces, the country and postcode in
- * front and a floor after, and writes Arabic section numbers as the street names do (重慶南路1段 → 重慶南路一段). A number in front
- * with none at the end is the house number, not a postcode: 689 民族東路 is 民族東路689號.
+ * The readings of an address query, likeliest first: drops spaces, the country and postcode in front and a floor after, and writes
+ * Arabic section numbers as the street names do (重慶南路1段 → 重慶南路一段). The usual order ends in the number (重慶南路一段122號);
+ * a number in front can be the house number (689 民族東路, said the English way) or a postcode, so it is read first as the house
+ * number, then as a postcode: the caller keeps the first reading that names a street.
  */
-function splitAddress(query: string): { head: string; typed: string } | null {
+function splitAddress(query: string): AddressSplit[] {
+  const nfkc = query.normalize('NFKC').trim();
   // a space between two numbers ends the house number (5-2 4F is 5之2, floor 4), other spaces go
-  let raw = query
-    .normalize('NFKC')
-    .replace(/(\d)\s+(?=\d)/g, '$1號')
-    .replace(/\s+/g, '');
+  let raw = nfkc.replace(/(\d)\s+(?=\d)/g, '$1號').replace(/\s+/g, '');
   for (let i = 0; i < 2; i++) raw = raw.replace(COUNTRY, '');
+  const out: AddressSplit[] = [];
+  // a floor after the street (689 民族東路 3樓, 5F, B1) goes; a 5- or 6-digit lead is always a postcode
+  const f = /^\d{5,6}\D/.test(raw) ? null : NUMBER_FIRST.exec(sectionsAsNamed(raw.replace(FLOOR_END, '')));
+  // with a space after it the number is the door even before a city (689 台北市民族東路); without, only before a bare street
+  if (f) out.push({ head: f[2]!, typed: f[1]!, bare: !/^(?:中華民國|[臺台]灣省?)?\s*[臨建]?\d+(?:[之-]\d+)?號?\s/u.test(nfkc) });
   let tail = raw;
   for (let i = 0; i < 2; i++) tail = tail.replace(POSTCODE, '').replace(COUNTRY, '');
   const m = ADDRESS_TAIL.exec(sectionsAsNamed(tail));
   // …B1 at the end is a basement, not house number 1
-  if (m && m[1] && !/[A-Za-z]$/.test(m[1])) return { head: m[1], typed: m[2]! };
-  // a postcode before a city or county (100台北市…) is not a house number, even with none at the end
-  if (/^\d{5,6}|^\d{3}\p{Script=Han}{1,3}[市縣區鄉鎮]/u.test(raw)) return null;
-  // a floor after the street (689 民族東路 3樓, B1) goes
-  const f = NUMBER_FIRST.exec(sectionsAsNamed(raw.replace(FLOOR_END, '')));
-  return f ? { head: f[2]!, typed: f[1]! } : null;
+  if (m && m[1] && !/[A-Za-z]$/.test(m[1])) out.push({ head: m[1], typed: m[2]!, bare: false });
+  return out;
 }
 
 /**
@@ -216,6 +224,28 @@ function splitAddress(query: string): { head: string; typed: string } | null {
 export interface AddressRank {
   near?: { lat: number; lon: number };
   regions?: readonly string[];
+}
+
+/**
+ * The streets a folded head names: every suffix that is a whole street name, longest first, stopping at the first length that names
+ * any; what comes before must fit (leadFits), or be nothing when `bare`. A road typed without its section (民權東路 for 民權東路一段…
+ * 六段) means every section: the number tells them apart. `names`: how many distinct names matched.
+ */
+function streetsNamed(ix: PlaceIndex, head: string, bare: boolean): { streets: number[]; names: number } {
+  const streets: number[] = [];
+  let names = 0;
+  for (let cut = 0; cut < (bare ? 1 : head.length - 1) && !streets.length; cut++) {
+    const key = head.slice(cut);
+    const lead = head.slice(0, cut);
+    const keys = SECTIONED.test(key) ? [key, ...SECTIONS.map(n => key + n)] : [key];
+    names = 0;
+    for (const k of keys) {
+      const before = streets.length;
+      for (const street of exactRows(ix.streetKeys, k, Infinity)) if (leadFits(ix, street, lead)) streets.push(street);
+      if (streets.length > before) names++;
+    }
+  }
+  return { streets, names };
 }
 
 /**
@@ -230,26 +260,19 @@ function addressStreets(
   limit: number,
   rank: AddressRank = {},
 ): { streets: number[]; typed: string; number: string } | null {
-  const split = splitAddress(query);
-  if (!split) return null;
-  const number = canonicalNumber(split.typed);
-  if (!number) return null;
-  const head = fold(split.head);
+  const splits = splitAddress(query).filter(sp => canonicalNumber(sp.typed));
+  if (!splits.length) return null;
+  let split = splits[0]!;
   let streets: number[] = [];
   let names = 0;
-  // every suffix of the head that is a whole street name, longest first; stop at the first length that names any. A road typed without
-  // its section (民權東路 for 民權東路一段…六段) means every section: the number tells them apart.
-  for (let cut = 0; cut < head.length - 1 && !streets.length; cut++) {
-    const key = head.slice(cut);
-    const lead = head.slice(0, cut);
-    const keys = SECTIONED.test(key) ? [key, ...SECTIONS.map(n => key + n)] : [key];
-    names = 0;
-    for (const k of keys) {
-      const before = streets.length;
-      for (const street of exactRows(ix.streetKeys, k, Infinity)) if (leadFits(ix, street, lead)) streets.push(street);
-      if (streets.length > before) names++;
+  for (const sp of splits) {
+    ({ streets, names } = streetsNamed(ix, fold(sp.head), sp.bare));
+    if (streets.length) {
+      split = sp;
+      break;
     }
   }
+  const number = canonicalNumber(split.typed)!;
   // each section is its own name, so the cap grows with them: a missing section must not cut the right district
   streets = orderStreets(ix, streets, rank).slice(0, limit * 4 * Math.max(1, names));
   return { streets, typed: split.typed, number: numberText(...number) };
