@@ -104,15 +104,19 @@ class RideReminderPolicyTest {
         // The latest alert wins; a later pass of the stop wins over an earlier alert.
         assertEquals(1, p.decisive(listOf(match(state = 3, alert = 2), alert, tracking)))
         assertEquals(1, p.decisive(listOf(alert, match(state = 4))))
+        // A later fix off the route, ambiguous, uncertain or reacquiring takes the alert back.
+        assertEquals(1, p.decisive(listOf(alert, match(state = 1, reason = 3))))
+        assertEquals(1, p.decisive(listOf(alert, match(state = 1, reason = 4))))
+        assertEquals(1, p.decisive(listOf(alert, match(state = 0))))
     }
 
-    @Test fun fixTimeComesFromTheDevicesClock() {
-        val second = 1_000_000_000L
-        // A GPS fix 2 s old, stamped with satellite time while the device clock runs 3 s slow: its time is 2 s before the device's now.
-        assertEquals(98_000L, p.fixWallMs(fixTimeMs = 101_000, fixElapsedNanos = 8 * second, nowMs = 100_000, nowElapsedNanos = 10 * second))
-        // No monotonic stamp, or one from after now (a different boot): the fix's own time.
-        assertEquals(101_000L, p.fixWallMs(101_000, 0, 100_000, 10 * second))
-        assertEquals(101_000L, p.fixWallMs(101_000, 11 * second, 100_000, 10 * second))
+    @Test fun fixTimesComeFromTheRidesMonotonicClock() {
+        // Tracking begins at wall 100 000 ms, 10 000 ms after boot. A fix stamped 8 s after boot is at 98 000 on the ride's clock,
+        // whatever its satellite time or a later change of the wall clock.
+        val base = p.rideClockBase(wallMs = 100_000, elapsedMs = 10_000)
+        assertEquals(98_000L, p.fixRideMs(base, 8_000_000_000L))
+        // No monotonic stamp: dropped.
+        assertEquals(null, p.fixRideMs(base, 0))
     }
 
     @Test fun samplingSlowsOnlyWhenConfidentlyFarOut() {

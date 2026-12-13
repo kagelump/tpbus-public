@@ -283,7 +283,8 @@ static int collect(RideMatcher *m, double x, double y, double accuracy, double t
             .steps = (expired ? 0 : previous->steps) + advanced,
             .from = expired ? (previous ? previous->progress : s) : previous->from,
             .advanced_at = advanced ? timestamp : (previous ? previous->advanced_at : -INFINITY),
-            .speed = measured > MAX_SPEED ? 0 : measured,
+            /* An advance's speed is the window's: one fix of a crawl can move 0.2 m after the last moved 4.9. */
+            .speed = advanced ? run / span : measured > MAX_SPEED ? 0 : measured,
             .mark = restart ? s : previous->mark,
             .mark_at = restart ? timestamp : previous->mark_at,
             .reliable = accuracy <= 24 && d <= fmin(18, fmax(10, accuracy))

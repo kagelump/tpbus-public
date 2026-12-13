@@ -483,10 +483,14 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
                                           time, rideNow(), speed, course)
             matched.append((time, result))
         }
-        // Several fixes can come at once; an alert raised by an earlier one is not lost to a later one that stopped moving.
-        guard let pick = RideReminderPolicy.decisive(matched.map { RideReminderPolicy.Match($0.result) }) else { return }
-        let latest = matched[pick]
-        let result = RideReminderPolicy.Match(latest.result)
+        // Several fixes can come at once; an alert raised by an earlier one is not lost to a later one that only stopped moving. The
+        // status always shows the newest fix.
+        let matches = matched.map { RideReminderPolicy.Match($0.result) }
+        guard let pick = RideReminderPolicy.decisive(matches),
+              let newest = matches.indices.last(where: { !matches[$0].setAside }) else { return }
+        let latest = matched[newest]
+        let alerting = matches[pick].alert > 0 ? matched[pick] : nil
+        let result = matches[newest]
         let state: String
         switch RideReminderPolicy.outcome(result) {
         case .missed: terminal(ride, "missed", "destination-passed"); return
@@ -494,7 +498,8 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
         case let .progress(next, reason, confidence, values):
             // Only a fix the policy accepts can raise the alert (`alert` reads it after the notification settings come back).
             ride.latestFix = latest
-            if latest.result.alert > 0 { ride.alertFix = latest }
+            // A pending alert check sends the fix that raised it, unless a later fix took it back.
+            if let alerting { ride.alertFix = alerting } else if !RideReminderPolicy.keepsAlert(result) { ride.alertFix = nil }
             state = next
             ride.status["reason"] = reason
             ride.status["confidence"] = confidence
@@ -510,7 +515,7 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
         if RideReminderPolicy.persistAfterFix(stateChanged: changed, now: rideNow(), lastWrite: lastWrite) { _ = persist(ride) }
         showLiveActivity(ride)
         plugin?.publish(ride.status)
-        if result.alert > 0 { alert(ride) }
+        if alerting != nil { alert(ride) }
     }
 
     private func setSampling(_ accuracy: CLLocationAccuracy, _ distance: CLLocationDistance) {

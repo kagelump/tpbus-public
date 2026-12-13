@@ -70,14 +70,17 @@ enum RideReminderPolicy {
 
     /**
      Which of one delivery's matches decides it (the system can hand over several fixes at once), or nil when none counts: the latest one,
-     unless an earlier fix raised the alert and the latest did not pass the stop. A later fix that merely stopped moving must not take back
-     an alert the matcher already gave.
+     unless an earlier fix raised the alert and the latest is still a confident match on the route that merely stopped moving
+     (`keepsAlert`). A latest fix off the route, ambiguous or uncertain takes the alert back, as a single fix would.
      */
     static func decisive(_ matches: [Match]) -> Int? {
         guard let last = matches.indices.last(where: { !matches[$0].setAside }) else { return nil }
-        if matches[last].state == 4 || matches[last].alert > 0 { return last }
+        guard matches[last].alert == 0, keepsAlert(matches[last]) else { return last }
         return matches.indices.last(where: { !matches[$0].setAside && matches[$0].alert > 0 }) ?? last
     }
+
+    /// A later fix that leaves an earlier alert standing: tracking or approaching, with nothing wrong with the fix.
+    static func keepsAlert(_ m: Match) -> Bool { (m.state == 2 || m.state == 3) && m.reason == 0 }
 
     /// What one fix does to the session.
     enum Outcome: Equatable {

@@ -410,7 +410,7 @@ class RideReminderPlugin : Plugin() {
             call.getInt("destinationRevision"), occurrence, ride?.route?.getJSONArray("stops")?.length() ?: 0,
         )
         if (ride == null || rejection != null) call.resolve(reason(rejection ?: "session-conflict"))
-        else if (!RideMatcher.change(ride.handle, occurrence, nowMs().toDouble())) call.resolve(reason("destination-passed"))
+        else if (!RideMatcher.change(ride.handle, occurrence, (RideRuntime.service?.rideNowMs() ?: nowMs()).toDouble())) call.resolve(reason("destination-passed"))
         else {
             ride.config.put("destinationOccurrence", occurrence)
             ride.status.put("destinationOccurrence", occurrence).put("destinationName", ride.stopName(occurrence))
@@ -501,6 +501,11 @@ class RideReminderService : Service() {
     private val locationLease = Any()
     private var subscribed = false
     private var interval = 0L
+    /** The ride's clock (RideReminderPolicy.rideClockBase), set by the first fixes of the tracking it serves. */
+    private var clockBase: Long? = null
+
+    /** "Now" on the ride's clock, for the matcher (the wall clock before the first fixes). */
+    internal fun rideNowMs(): Long = clockBase?.let { it + SystemClock.elapsedRealtime() } ?: nowMs()
     private var foreground = false
     private var owner: String? = null
     private val expire = Runnable { RideRuntime.checkExpiry() }
@@ -794,11 +799,11 @@ class RideReminderService : Service() {
         RideRuntime.checkExpiry()
         val ride = RideRuntime.current?.takeIf { it.active && it.id == owner } ?: return
         readiness(this)?.let { RideRuntime.terminal(ride, "failed", it); return }
-        val now = nowMs()
-        val nowElapsed = SystemClock.elapsedRealtimeNanos()
+        val base = clockBase ?: RideReminderPolicy.rideClockBase(nowMs(), SystemClock.elapsedRealtime()).also { clockBase = it }
+        val now = base + SystemClock.elapsedRealtime()
         val matched = ArrayList<Pair<Long, DoubleArray>>()
         for (fix in fixes) {
-            val time = RideReminderPolicy.fixWallMs(fix.time, fix.elapsedRealtimeNanos, now, nowElapsed)
+            val time = RideReminderPolicy.fixRideMs(base, fix.elapsedRealtimeNanos) ?: continue
             if (time < ride.startedAt) continue
             val speed = if (fix.hasSpeed() && (Build.VERSION.SDK_INT < 26 || !fix.hasSpeedAccuracy() || fix.speedAccuracyMetersPerSecond <= 3))
                 fix.speed.toDouble() else Double.NaN
@@ -848,6 +853,7 @@ class RideReminderService : Service() {
     internal fun endTracking() {
         subscribed = false
         interval = 0
+        clockBase = null
         owner = null
         RideRuntime.main.removeCallbacks(expire)
         RideRuntime.main.removeCallbacks(expireProgress)

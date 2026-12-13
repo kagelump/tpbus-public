@@ -91,6 +91,10 @@ struct RideReminderPolicyTests {
     precondition(P.decisive([match(), alert, match(reason: 1)]) == 1)
     precondition(P.decisive([match(state: 3, alert: 2), alert, match()]) == 1)
     precondition(P.decisive([alert, match(state: 4)]) == 1)
+    // A later fix off the route, ambiguous or uncertain takes the alert back.
+    precondition(P.decisive([alert, match(state: 1, reason: 3)]) == 1)
+    precondition(P.decisive([alert, match(state: 1, reason: 4)]) == 1)
+    precondition(P.decisive([alert, match(state: 0)]) == 1) // acquiring: the track was lost and is starting again
 
     // Sampling: every fix unless confidently tracking far out; every 15 m within 4 stops, 1.2 km or 90 s; else every 40 m.
     func sampling(_ state: String = "tracking", high: Bool = true, remaining: Int = 6, distance: Double = 3000, seconds: Double = 400)

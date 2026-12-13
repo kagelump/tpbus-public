@@ -48,23 +48,28 @@ internal object RideReminderPolicy {
 
     /**
      * Which of one delivery's results decides it (the system can hand over several fixes at once), or null when none counts: the latest
-     * one, unless an earlier fix raised the alert and the latest did not pass the stop. A later fix that merely stopped moving must not take
-     * back an alert the matcher already gave.
+     * one, unless an earlier fix raised the alert and the latest is still a confident match on the route that merely stopped moving
+     * ([keepsAlert]). A latest fix off the route, ambiguous or uncertain takes the alert back, as a single fix would.
      */
     fun decisive(results: List<DoubleArray>): Int? {
         val last = results.indices.lastOrNull { !setAside(results[it]) } ?: return null
-        if (results[last][0].toInt() == 4 || results[last][2].toInt() > 0) return last
+        if (results[last][2].toInt() > 0 || !keepsAlert(results[last])) return last
         return results.indices.lastOrNull { !setAside(results[it]) && results[it][2].toInt() > 0 } ?: last
     }
 
+    /** A later fix that leaves an earlier alert standing: tracking or approaching, with nothing wrong with the fix. */
+    fun keepsAlert(r: DoubleArray) = (r[0].toInt() == 2 || r[0].toInt() == 3) && r[1].toInt() == 0
+
     /**
-     * A fix's time on the device's clock, which the matcher compares with the device's "now". `Location.time` of a GPS fix is the
-     * satellites' UTC, so on a phone whose clock runs even a second slow every fix looked like it came from the future and was set aside
-     * as stale (and a clock 15 s fast made every fix too old): the reminder never tracked. The fix's age on the monotonic clock is the
-     * same on both clocks. Without a monotonic stamp (0), the fix's own time is used.
+     * The ride's clock for the matcher: the monotonic clock (ms since boot) shifted once, when tracking begins, onto the wall clock. A
+     * fix's own `Location.time` is the satellites' UTC for GPS, so on a phone whose clock ran even a second slow every fix looked like it
+     * came from the future and was set aside as stale (a clock 15 s fast made every fix too old): the reminder never tracked. Fix times
+     * and "now" both come from this clock, so neither a skewed clock nor a clock step during the ride (a network time sync) reorders them.
      */
-    fun fixWallMs(fixTimeMs: Long, fixElapsedNanos: Long, nowMs: Long, nowElapsedNanos: Long): Long =
-        if (fixElapsedNanos <= 0 || fixElapsedNanos > nowElapsedNanos) fixTimeMs else nowMs - (nowElapsedNanos - fixElapsedNanos) / 1_000_000
+    fun rideClockBase(wallMs: Long, elapsedMs: Long) = wallMs - elapsedMs
+
+    /** A fix's time on the ride's clock, or null without a monotonic stamp (the fix is dropped rather than mixing clocks). */
+    fun fixRideMs(base: Long, fixElapsedNanos: Long): Long? = if (fixElapsedNanos > 0) base + fixElapsedNanos / 1_000_000 else null
 
     sealed class Outcome {
         /** The bus passed the destination before an alert. */

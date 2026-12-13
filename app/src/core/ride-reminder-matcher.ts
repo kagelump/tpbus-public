@@ -216,7 +216,8 @@ export class RideReminderMatcher {
           lastAdvanceAtMs,
           markM: restart ? candidate.s : previous.markM,
           markAtMs: restart ? timestampMs : previous.markAtMs,
-          speedMps: speed > MAX_SPEED_MPS ? 0 : speed,
+          // An advance's speed is the window's: one fix of a crawl can move 0.2 m after the last moved 4.9.
+          speedMps: advanced ? run / span : speed > MAX_SPEED_MPS ? 0 : speed,
           reliable: accuracyM <= 24 && candidate.lateralM <= Math.min(18, Math.max(10, accuracyM)),
         },
       ];
