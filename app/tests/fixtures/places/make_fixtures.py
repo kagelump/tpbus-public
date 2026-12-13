@@ -83,12 +83,19 @@ amb_streets = {
 }
 amb_doors = {
     ('osm', 'CHA'): [(0, '98', 2395790, 12057390), (0, '100', 2395800, 12057400), (0, '102', 2395810, 12057410)],
-    ('osm', 'NWT'): [(0, '90', 2501420, 12146710), (0, '110', 2501440, 12146730), (1, '100', 2503600, 12144300), (1, '102', 2503610, 12144310)],
+    ('osm', 'NWT'): [
+        (0, '90', 2501420, 12146710),
+        (0, '110', 2501440, 12146730),
+        (1, '100', 2503600, 12144300),
+        (1, '102', 2503610, 12144310),
+    ],
     ('gov', 'NWT'): [(0, '100', 2501431, 12146721), (0, '90', 2501421, 12146711)],
 }
 for (layer, region), names in amb_streets.items():
     blob, _ = addrpack.encode(amb_doors[(layer, region)], len(names), {'layer': layer, 'region': region})
-    write_tar(here / f'ambiguous.{layer}.{region}.addresses.tar', {'streets.tsv': ('\n'.join(names) + '\n').encode(), 'addresses.bin': blob})
+    write_tar(
+        here / f'ambiguous.{layer}.{region}.addresses.tar', {'streets.tsv': ('\n'.join(names) + '\n').encode(), 'addresses.bin': blob}
+    )
 
 # 3. 40 POIs of Lienchiang (the first 30, and 10 with both Chinese and English aliases), with all categories.
 pois = release / 'osm.LIE.pois.tar'
