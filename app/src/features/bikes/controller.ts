@@ -14,7 +14,21 @@ export const COUNTS_RADIUS_M = 3000;
 /** The camera moving this far from where counts were last sent sends them again. */
 const COUNTS_RESEND_M = 1000;
 /** A tapped station this close to the left or right edge (a share of the map's width) is brought across, so its label is not cut off. */
-const EDGE_FRACTION = 0.28;
+/** Label type: 14 px at most, wrapped at 24 em (bike-layer / Swift bikeLabel). */
+const LABEL_PX = 14,
+  LABEL_MAX_EM = 24,
+  LABEL_PAD_PX = 12;
+
+/** Rough width, in ems, of the label's widest line: CJK and full-width glyphs are 1 em, the rest about 0.6. */
+export function labelEms(text: string): number {
+  let widest = 0;
+  for (const line of text.split('\n')) {
+    let w = 0;
+    for (const ch of line) w += ch.codePointAt(0)! >= 0x2e80 ? 1 : 0.6;
+    widest = Math.max(widest, Math.min(w, LABEL_MAX_EM));
+  }
+  return widest;
+}
 /** A tap on a station whose count is older than this asks for a fresh one. */
 const FORCE_AFTER_MS = 2 * 60_000;
 
@@ -135,8 +149,11 @@ export class BikeStationsController {
   private keepLabelOnScreen(s: BikeStation): void {
     const b = this.deps.map.signalBounds();
     if (!b || !this.center) return;
+    // Half the label's width plus a margin, as a share of the map's width: a long name needs more room than a short one.
+    const viewPx = (globalThis as { innerWidth?: number }).innerWidth || 390;
+    const half = (labelEms(this.label(s)) * LABEL_PX) / 2 + LABEL_PAD_PX;
     const w = b.east - b.west,
-      edge = w * EDGE_FRACTION;
+      edge = w * Math.min(0.5, half / viewPx);
     if (s.lon > b.west + edge && s.lon < b.east - edge) return;
     void this.deps.camera.request({
       source: 'reveal',

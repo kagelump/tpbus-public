@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { BikeStationsController, type BikeStationsDeps } from '../src/features/bikes/controller';
+import { BikeStationsController, labelEms, type BikeStationsDeps } from '../src/features/bikes/controller';
 import { parseBikeCatalog, type BikeStation } from '../src/core/bike-stations';
 import type { BikeLiveTable } from '../src/core/bike-live';
 import type { BikeCountsState, BikeStationsState } from '../src/renderer-api';
@@ -10,6 +10,7 @@ const catalog = parseBikeCatalog({
   stations: [
     ['TPE1', 121.5, 25.0, '甲', 'A', 10, '', ''],
     ['TPE2', 121.6, 25.2, '乙', 'B', 20, '', ''], // ~24 km away
+    ['TPE3', 121.5, 25.0, '丙', 'Taiwan Traditional Theatre Center (WenLin Rd. & DeXing W. Rd. Intersection)', 10, '', ''],
   ],
 })!;
 const flush = () => new Promise(r => setTimeout(r, 0));
@@ -117,6 +118,24 @@ describe('BikeStationsController', () => {
     t.c.moved(16, [121.493, 25.0]);
     t.c.tap('TPE1');
     expect(t.eased).toEqual([[121.5, 25.0]]);
+  });
+
+  it('gives a long name more room from the edge than a short one', async () => {
+    const t = make();
+    // Both stations at 67% across the map: a short label fits there, a long one would be cut off.
+    t.setBounds({ west: 121.4866, south: 24.99, east: 121.5066, north: 25.01 });
+    t.c.moved(16, [121.4966, 25.0]);
+    await flush();
+    t.c.tap('TPE1');
+    expect(t.eased).toEqual([]);
+    t.c.tap('TPE3');
+    expect(t.eased).toEqual([[121.5, 25.0]]);
+  });
+
+  it('measures labels by their widest line, CJK as full width, capped at the wrap width', () => {
+    expect(labelEms('ab\nabcd')).toBeCloseTo(2.4);
+    expect(labelEms('甲乙')).toBe(2);
+    expect(labelEms('x'.repeat(100))).toBe(24);
   });
 
   it('clears the label on a second tap on the same station', async () => {
