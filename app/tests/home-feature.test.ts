@@ -91,6 +91,7 @@ function harness(over: Partial<HomeControllerDeps> = {}) {
       show: (stop = 1) => void log.push(`home.show:${stop}`),
       hide: () => void log.push('home.hide'),
       visibleHeight: () => (s.shown ? 180 : 0),
+      mapZoom: z => void log.push(`home.mapZoom:${z}`),
     },
     sheetLeaving: () => s.leaving,
     searching: () => s.searching,

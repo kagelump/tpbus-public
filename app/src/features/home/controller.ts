@@ -28,7 +28,7 @@ export interface HomeControllerDeps {
   router: { readonly mounted: string | null; readonly nav: { readonly current: NavigationFrame } };
   /** The stop session (features/stop's StopController, by shape). */
   stopSession: { readonly place: { readonly id: Id } | null; readonly selLoc: Id | null };
-  home: Pick<HomePanel, 'isShown' | 'detent' | 'show' | 'hide' | 'visibleHeight'>;
+  home: Pick<HomePanel, 'isShown' | 'detent' | 'show' | 'hide' | 'visibleHeight' | 'mapZoom'>;
   /** The stop sheet is leaving for the free map (bootstrap.ts `sheetLeaving`). */
   sheetLeaving(): boolean;
   /** A search's results dropdown or its full panel is up (`#results` shown, or `body.search-full`). */
@@ -124,8 +124,12 @@ export class HomeController {
     this.syncCardStreet();
   }
 
-  /** The map came to rest at this zoom (the map's own, read at rest): the card in view's platforms and crossings come and go at CARD_STREET_MIN_ZOOM. */
+  /**
+   * The map came to rest at this zoom (the map's own, read at rest): over a district the sheet does not highlight the card in view
+   * (HomePanel.mapZoom), and the card's platforms and crossings come and go at CARD_STREET_MIN_ZOOM.
+   */
   mapZoom(zoom: number): void {
+    this.d.home.mapZoom(zoom);
     this.syncCardStreet(zoom);
   }
 
