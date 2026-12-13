@@ -197,13 +197,8 @@ export function applyOperatorPlan(city: CityDay, plan: RawOperatorPlan | null | 
   for (const [n, byStop] of groups)
     out.set(
       n,
-      [...byStop.values()].map(g => {
-        const items = dedupe(g.items.sort(byTime));
-        // The plan carries no last-bus flag; its last departure is the last of the day by construction.
-        const tail = items[items.length - 1];
-        if (tail?.kind === 'departure') tail.last = true;
-        return { ...g, items };
-      }),
+      // The plan carries no last-bus flag, and it can move trips between branches, so no departure is marked as the last one.
+      [...byStop.values()].map(g => ({ ...g, items: dedupe(g.items.sort(byTime)) })),
     );
   return out;
 }

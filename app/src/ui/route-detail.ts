@@ -440,7 +440,7 @@ const routeTimetable = (detail: RouteDetail, lang: Lang) =>
   /^(?:tpe|ntpc):/.test(detail.routeId)
     ? `<div class="rd-info-wrap"><details class="rd-info rd-timetable" data-route-timetable="${esc(detail.routeId)}">
     <summary data-focus-key="rd:timetable">${tr(lang, '今日時刻表', "Today's timetable")}</summary>
-    <div class="rd-info-body" data-tt-body></div>
+    <div class="rd-info-body" data-tt-body><p class="rd-note" role="status">${tr(lang, '載入時刻表中…', 'Loading timetable…')}</p></div>
   </details></div>`
     : '';
 

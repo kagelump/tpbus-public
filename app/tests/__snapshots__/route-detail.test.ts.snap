@@ -37,7 +37,7 @@ exports[`route sheet UI state > keeps a stable snapshot for one deterministic ro
       </div>
     </div></li></ol><div class="rd-info-wrap"><details class="rd-info rd-timetable" data-route-timetable="tpe:R1">
     <summary data-focus-key="rd:timetable">今日時刻表</summary>
-    <div class="rd-info-body" data-tt-body></div>
+    <div class="rd-info-body" data-tt-body><p class="rd-note" role="status">載入時刻表中…</p></div>
   </details></div><div class="rd-info-wrap"><details class="rd-info" data-route-info>
     <summary data-focus-key="rd:info">路線資訊</summary>
     <div class="rd-info-body">

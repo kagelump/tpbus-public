@@ -12,7 +12,9 @@ const HOSTS = { tpe: 'https://feeds/blobbus', ntpc: 'https://feeds/ntpcbus' };
 const labels = { 'tpe:P1': { zh: 'B1', en: '' }, 'tpe:P2': { zh: 'B2', en: '' } };
 const detail = (routeId = 'tpe:R1'): RouteDetail =>
   ({ routeId, servicePaths: { parentPageId: '', paths: {}, labels } }) as unknown as RouteDetail;
-const INDEX = { routeIdByPath: { 'tpe:P1': 'tpe:R1', 'tpe:P2': 'tpe:R1', 'tpe:P7': 'tpe:R7', 'kl:P1': 'tpe:R1' } };
+let INDEX: { routeIdByPath?: Record<string, string> } = {
+  routeIdByPath: { 'tpe:P1': 'tpe:R1', 'tpe:P2': 'tpe:R1', 'tpe:P7': 'tpe:R7', 'kl:P1': 'tpe:R1' },
+};
 const sectionHtml = (routeId: string) =>
   `<div class="rd-info-wrap"><details class="rd-info rd-timetable" data-route-timetable="${routeId}"><summary>Today's timetable</summary><div class="rd-info-body" data-tt-body><p>Loading timetable…</p></div></details></div>`;
 const FEEDS: Record<string, unknown> = {
@@ -58,7 +60,11 @@ const open = async (el: HTMLDetailsElement) => {
   await flush();
 };
 
-afterEach(() => chunk.resetForTest());
+const BASE_INDEX = INDEX;
+afterEach(() => {
+  chunk.resetForTest();
+  INDEX = BASE_INDEX;
+});
 
 describe('route timetable section', () => {
   it('loads nothing until opened, then lists today by branch, leaving out branches with no service', async () => {
@@ -75,9 +81,16 @@ describe('route timetable section', () => {
     ]);
     const body = el.querySelector('[data-tt-body]')!;
     expect(body.querySelectorAll('.rd-tt-branch')).toHaveLength(1);
-    expect(body.querySelector('.rd-tt-branch-name')?.textContent).toBe('B1');
-    expect([...body.querySelectorAll('li')].map(li => li.textContent)).toEqual(['07:00', '09:00–11:00every 10–15 min', '22:00 Last']);
-    expect(body.querySelector('.rd-tt-dep')?.classList.contains('past')).toBe(true); // 07:00 before 08:00
+    expect([...body.querySelectorAll('li')].map(li => li.textContent)).toEqual([
+      '07:00 (passed)', // before 08:00: dimmed, and said so to screen readers
+      'Now',
+      '09:00–11:00 every 10–15 min',
+      '22:00 Last bus',
+    ]);
+    expect(body.querySelector('.rd-tt-dep')?.classList.contains('past')).toBe(true);
+    expect(body.querySelector('.rd-tt-now')?.getAttribute('aria-hidden')).toBe('true');
+    expect(body.querySelector('.rd-tt-branch-name')?.textContent).toBe('B1 · scheduled departures');
+    expect(body.querySelector('ul')?.getAttribute('aria-label')).toBe('B1 · scheduled departures');
     expect(body.textContent).toContain('Today (Monday)');
   });
   it('stays open with its body across re-renders, without downloading again', async () => {
@@ -119,6 +132,85 @@ describe('route timetable section', () => {
     await flush();
     expect(el.querySelectorAll('.rd-tt-dep')).toHaveLength(2);
   });
+  it('fills every open section when the download settles, not only the route that started it', async () => {
+    let release!: () => void;
+    const held = new Promise<void>(r => (release = r));
+    const { render } = setup({ fetch: async url => (await held, FEEDS[url] ?? Promise.reject(new Error('404'))) });
+    await open(render()!); // route 1 starts the download
+    INDEX = { routeIdByPath: { ...BASE_INDEX.routeIdByPath, 'tpe:P3': 'tpe:R3' } };
+    const other = render(detail('tpe:R3'))!;
+    await open(other);
+    expect(other.textContent).toContain('Loading timetable');
+    release();
+    await flush();
+    expect([...other.querySelectorAll('.rd-tt-dep')].map(li => li.textContent)).toEqual(['06:00 (passed)']);
+  });
+  it("re-reads the branches when a city's branch ids arrive after launch", async () => {
+    INDEX = { routeIdByPath: { 'tpe:P9': 'tpe:R9' } }; // a cached index without this route's branch ids
+    const { render } = setup();
+    const first = render()!;
+    await open(first); // nothing to look up: says so, never "nothing today"
+    expect(first.textContent).toContain("can't be matched");
+    first.open = false;
+    first.dispatchEvent(new Event('toggle'));
+    expect(render()).toBeNull(); // and is left out of fresh renders while that lasts
+    INDEX = BASE_INDEX; // adopted: a new routeIdByPath object
+    await open(render()!);
+    expect(document.querySelectorAll('.rd-tt-dep')).toHaveLength(2);
+  });
+  it("asks New Taipei for no operator plan, and shows the weekly tables when Taipei's plan fails", async () => {
+    const ntpcFeeds: Record<string, unknown> = {
+      'https://feeds/ntpcbus/GetTimeTable.gz': { BusInfo: [{ PathAttributeId: 5, DateType: '0', DateValue: '2', DepartureTime: '0900' }] },
+      'https://feeds/ntpcbus/GetSemiTimeTable.gz': { BusInfo: [] },
+    };
+    INDEX = { routeIdByPath: { 'ntpc:P5': 'ntpc:R5' } };
+    const { fetch, render } = setup({ fetch: async url => (url in ntpcFeeds ? ntpcFeeds[url] : Promise.reject(new Error('404'))) });
+    await open(render(detail('ntpc:R5'))!);
+    expect(fetch.mock.calls.map(c => c[0]).sort()).toEqual([
+      'https://feeds/ntpcbus/GetSemiTimeTable.gz',
+      'https://feeds/ntpcbus/GetTimeTable.gz',
+    ]);
+    expect([...document.querySelectorAll('.rd-tt-dep')].map(li => li.textContent)).toEqual(['09:00']);
+  });
+  it('downloads again on a new Taipei service day', async () => {
+    let now = NOW;
+    const fetch = vi.fn(async (url: string) => (url in FEEDS ? FEEDS[url] : Promise.reject(new Error('404'))));
+    const mount = routeTimetableSlot(
+      { index: () => INDEX, hosts: HOSTS, fetch: fetch as <T>(url: string) => Promise<T>, lang: () => 'en', now: () => now },
+      async () => chunk,
+    );
+    const draw = () => {
+      document.body.innerHTML = sectionHtml('tpe:R1');
+      mount(document.body, detail());
+      return document.querySelector<HTMLDetailsElement>('details')!;
+    };
+    await open(draw());
+    now += 86_400_000; // Tuesday: no weekly rows in FEEDS
+    draw();
+    await flush();
+    expect(fetch).toHaveBeenCalledTimes(6);
+    expect(document.body.textContent).toContain('The source has no timetable for this route today.');
+  });
+  it('closes again when the chunk fails to load, so the next open retries', async () => {
+    const importChunk = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(chunk);
+    const mount = routeTimetableSlot(
+      {
+        index: () => INDEX,
+        hosts: HOSTS,
+        fetch: (async (url: string) => FEEDS[url]) as <T>(url: string) => Promise<T>,
+        lang: () => 'en',
+        now: () => NOW,
+      },
+      importChunk,
+    );
+    document.body.innerHTML = sectionHtml('tpe:R1');
+    mount(document.body, detail());
+    const el = document.querySelector<HTMLDetailsElement>('details')!;
+    await open(el);
+    expect(el.open).toBe(false);
+    await open(el);
+    expect(el.querySelectorAll('.rd-tt-dep')).toHaveLength(2);
+  });
   it('removes the section when timetables are off', () => {
     expect(setup({ hosts: null }).render()).toBeNull();
   });
@@ -142,9 +234,16 @@ describe('timetableHtml', () => {
     const zh = timetableHtml(branches, 'zh-Hant', NOW, false);
     expect(zh).toContain('今天（週一）');
     expect(zh).not.toContain('台北時間');
-    expect(zh).toContain('福美站 發車');
+    expect(zh).toContain('從 福美站 發車');
     expect(zh).toContain('末班');
     expect(timetableHtml(branches, 'en', NOW, true)).toContain('Today (Monday) · Taipei time');
     expect(timetableHtml(branches, 'en', NOW, true)).toContain('From 福美站');
+  });
+  it('escapes source names', () => {
+    const hostile = [{ ...branches[0]!, label: '<img src=x>', days: [{ ...branches[0]!.days[0]!, firstStop: { zh: '"><b>', en: null } }] }];
+    const html = timetableHtml(hostile, 'en', NOW, false);
+    expect(html).not.toContain('<img');
+    expect(html).toContain('From &quot;&gt;&lt;b&gt;');
+    expect(html).toContain('&lt;img src=x&gt;');
   });
 });

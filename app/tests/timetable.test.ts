@@ -118,7 +118,7 @@ describe('applyOperatorPlan', () => {
         firstStop: { zh: '福美站', en: 'Fumei' },
         items: [
           { kind: 'departure', time: '05:40', last: false },
-          { kind: 'departure', time: '07:00', last: true },
+          { kind: 'departure', time: '07:00', last: false }, // the plan has no last-bus flag: none is claimed
         ],
       },
     ]);

@@ -10,18 +10,24 @@ type Chunk = typeof TimetableChunk;
 /** Returns the sheet's per-render hook: call it after each render of the route sheet. */
 export function routeTimetableSlot(d: TimetableDeps, importChunk: () => Promise<Chunk> = () => import('./timetable')) {
   let chunk: Chunk | null = null,
-    loading = false;
+    loading = false,
+    cur: [HTMLDetailsElement, RouteDetail] | null = null;
   return (scope: ParentNode, detail: RouteDetail): void => {
     const section = scope.querySelector<HTMLDetailsElement>('details[data-route-timetable]');
     if (!section) return;
     if (chunk) return chunk.mount(section, detail, d);
     if (!d.hosts) return section.parentElement?.remove();
+    cur = [section, detail];
     section.addEventListener('toggle', () => {
       if (!section.open || loading) return;
       loading = true;
       importChunk().then(
-        m => (chunk = m).mount(section, detail, d, true),
-        () => (loading = false), // a failed chunk load (offline) is asked again by the next open
+        // The sheet may have re-rendered (or moved to another route) while the chunk loaded: mount the section it shows now.
+        m => (chunk = m).mount(cur![0], cur![1], d, detail.routeId),
+        () => {
+          loading = false; // a failed chunk load (offline): closed again, so the next open asks again
+          section.open = false;
+        },
       );
     });
   };
