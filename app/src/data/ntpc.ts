@@ -151,15 +151,16 @@ export interface Legs {
  * The legs of each interior visit at each location: in from the stop before, out to the stop after (each the nearest at least 15 m
  * away, up to two along). The two are kept apart because a bus that turns at the stop comes in one way and leaves another; a single
  * chord from the stop before to the stop after reads that turn as a third direction. A route's first and last stops are left out: buses
- * turn round there. Locations with no interior visit have no entry.
+ * turn round there. Locations with no interior visit have no entry. `only`: just these locations (the rest are skipped, which is cheaper).
  */
-export function travelLegs(ix: StaticIndex): Map<string, Legs[]> {
+export function travelLegs(ix: StaticIndex, only?: ReadonlySet<string>): Map<string, Legs[]> {
   const out = new Map<string, Legs[]>();
   for (const seq of Object.values(ix.sequences)) {
     const at = (j: number) => (j >= 0 && j < seq.length ? ix.locations[seq[j]!.locationId] : undefined);
     for (let i = 1; i < seq.length - 1; i++) {
-      const id = seq[i]!.locationId,
-        me = ix.locations[id];
+      const id = seq[i]!.locationId;
+      if (only && !only.has(id)) continue;
+      const me = ix.locations[id];
       if (!me) continue;
       const near = (js: number[]) => js.map(at).find(o => o && distM(me.lat, me.lon, o.lat, o.lon) >= 15);
       const prev = near([i - 1, i - 2]),

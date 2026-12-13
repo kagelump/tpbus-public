@@ -122,7 +122,7 @@ export function buildSearchIndex(index: StaticIndex, places: readonly Place[]): 
       aliases: [
         ...new Set(
           p.locations
-            .flatMap(l => [l.nameEn, ...(index.visitsByLocation[l.id] ?? []).map(v => v.nameEn)])
+            .flatMap(l => [l.nameEn, ...(index.visitsByLocation[l.id] ?? []).flatMap(v => [v.nameEn, v.name])])
             .filter((s): s is string => !!s?.trim())
             .map(norm),
         ),
