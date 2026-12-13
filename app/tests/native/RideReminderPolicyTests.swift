@@ -82,6 +82,22 @@ struct RideReminderPolicyTests {
     precondition(P.outcome(match(state: -1)) == .ignored)
     // A stale fix is set aside.
     precondition(match(reason: 1).setAside && !match(reason: 2).setAside)
+    // One delivery of several fixes: an alert from an earlier fix is not lost to a later one that stopped moving or was stale; a later
+    // pass of the stop wins.
+    let alert = match(state: 3, alert: 1)
+    precondition(P.decisive([]) == nil && P.decisive([match(reason: 1)]) == nil)
+    precondition(P.decisive([match(), match(), match(reason: 1)]) == 1)
+    precondition(P.decisive([alert, match()]) == 0)
+    precondition(P.decisive([match(), alert, match(reason: 1)]) == 1)
+    precondition(P.decisive([match(state: 3, alert: 2), alert, match()]) == 1)
+    precondition(P.decisive([alert, match(state: 4)]) == 1)
+    // A later fix off the route, ambiguous or uncertain takes the alert back.
+    precondition(P.decisive([alert, match(state: 1, reason: 3)]) == 1)
+    precondition(P.decisive([alert, match(state: 1, reason: 4)]) == 1)
+    precondition(P.decisive([alert, match(state: 0)]) == 1) // acquiring: the track was lost and is starting again
+    // Only an unbroken run of tracking fixes keeps it: an off-route fix in between took it back.
+    precondition(P.decisive([alert, match(state: 1, reason: 3), match()]) == 2)
+    precondition(P.decisive([alert, match(reason: 1), match(state: 3), match()]) == 0)
 
     // Sampling: every fix unless confidently tracking far out; every 15 m within 4 stops, 1.2 km or 90 s; else every 40 m.
     func sampling(_ state: String = "tracking", high: Bool = true, remaining: Int = 6, distance: Double = 3000, seconds: Double = 400)

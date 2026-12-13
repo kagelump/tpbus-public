@@ -68,6 +68,24 @@ enum RideReminderPolicy {
         var setAside: Bool { reason == 1 }
     }
 
+    /**
+     Which of one delivery's matches decides it (the system can hand over several fixes at once), or nil when none counts: the latest one,
+     unless an earlier fix raised the alert and the latest is still a confident match on the route that merely stopped moving
+     (`keepsAlert`). A latest fix off the route, ambiguous or uncertain takes the alert back, as a single fix would.
+     */
+    static func decisive(_ matches: [Match]) -> Int? {
+        guard let last = matches.indices.last(where: { !matches[$0].setAside }) else { return nil }
+        // Back through the unbroken run of fixes that leave an alert standing; any other fix took it back.
+        for i in matches.indices.reversed() where i <= last && !matches[i].setAside {
+            if matches[i].alert > 0 { return i }
+            if !keepsAlert(matches[i]) { return last }
+        }
+        return last
+    }
+
+    /// A later fix that leaves an earlier alert standing: tracking or approaching, with nothing wrong with the fix.
+    static func keepsAlert(_ m: Match) -> Bool { (m.state == 2 || m.state == 3) && m.reason == 0 }
+
     /// What one fix does to the session.
     enum Outcome: Equatable {
         /// The bus passed the destination before an alert.

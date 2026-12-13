@@ -69,6 +69,12 @@ export interface RideSessionConfig {
   replaceSessionId?: string;
   /** Debug builds only (review variant): alert with a notification even while the Live Activity runs. */
   alertVia?: 'notification';
+  /**
+   * Debug builds only, the rider's own opt-in on the Developer options page: native keeps a trace of this ride on the device (every fix,
+   * what the matcher made of it, sampling, the alert and the end) for field tests. Nothing is sent anywhere; `shareTraces` hands the files
+   * to the system share sheet.
+   */
+  trace?: true;
 }
 
 export type RideState = 'acquiring' | 'tracking' | 'approaching' | 'uncertain' | 'alerted' | 'cancelled' | 'expired' | 'missed' | 'failed';
@@ -146,6 +152,11 @@ export interface RideReminderBridge {
   /** Rejects with a `RideBridgeRejection` as the error message when the platform cannot open its settings. */
   openSettings(options: { reason: RideReason }): Promise<void>;
   getOpenedSession(): Promise<{ sessionId: string } | null>;
+  /**
+   * Opens the system share sheet with the kept ride traces (`RideSessionConfig.trace`), newest first; resolves with how many it offered
+   * (0: none kept, and no sheet). Absent from a binary that predates traces.
+   */
+  shareTraces?(): Promise<{ count: number }>;
 }
 
 export async function supportsBackgroundRideReminder(bridge: Pick<RideReminderBridge, 'getCapabilities'> | undefined): Promise<boolean> {

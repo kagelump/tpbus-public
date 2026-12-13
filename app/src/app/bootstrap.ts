@@ -67,7 +67,7 @@ import { recordWork, work } from '../measurement/work';
 import './work-instrumentation';
 import { RideReminderUi } from '../features/journey/reminder-ui';
 import { nativeRideReminder } from '../platform/ride-reminder';
-import { journeyAlert } from '../ui/journey-variants';
+import { journeyAlert, rideTrace } from '../ui/journey-variants';
 import { JourneyRuntime } from '../services/journey';
 import { fixtureRideReminder, playRideTrack } from './dev-ride-reminder';
 import { startDisplayRefresh } from '../core/refresh';
@@ -4485,6 +4485,7 @@ export function bootstrap(env: AppEnv): void {
   }
 
   if (debugEnabled()) {
+    const tracesBridge = nativeRideReminder();
     mountDebug(
       $('labs-debug'),
       () => {
@@ -4505,6 +4506,18 @@ export function bootstrap(env: AppEnv): void {
               void devData
                 .then(d => import('./dev-data').then(m => m.saveSession(d.session())))
                 .catch(e => console.error('[tpbus] save session:', String(e))),
+          }
+        : undefined,
+      tracesBridge?.shareTraces
+        ? {
+            // A native binary from before traces answers UNIMPLEMENTED (the plugin proxy has every method).
+            share: () =>
+              tracesBridge.shareTraces!().then(
+                r => r.count,
+                (e: { code?: string }) => {
+                  throw e?.code === 'UNIMPLEMENTED' ? new Error('this app build has no ride traces; install a newer one') : e;
+                },
+              ),
           }
         : undefined,
     );
@@ -4788,6 +4801,7 @@ export function bootstrap(env: AppEnv): void {
       serviceOrders: (detail, direction) => serviceOrders.resolve(detail, direction),
       newId: () => crypto.randomUUID(),
       alertVia: () => (journeyAlert() === 'notification' ? 'notification' : undefined),
+      trace: rideTrace,
       changed: () => {
         syncJourneyFeed();
         if (router.mounted !== 'route' || !route) return;
