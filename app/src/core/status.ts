@@ -2,7 +2,6 @@ import type { ArrivalStatus, EtaTier, Freshness, Arrival } from './types';
 import { type Lang, tr, DEFAULT_LANG } from './i18n';
 import { judgeFeedClock } from './eta-clock';
 import { deviceClockAhead, type DeviceClockEstimate } from './device-clock';
-import { taipeiClock } from './intercity-schedule';
 export { SKEW_TOLERANCE_MS } from './eta-clock';
 
 /** Taipei EstimateTime: >=0 seconds; -1 not departed; -2 traffic control (skips stop); -3 last bus gone; -4 not operating today. */
@@ -75,8 +74,11 @@ export const tierSpoken = (tier: EtaTier, lang: Lang): string =>
 export const tierSuffix = (tier: EtaTier, lang: Lang, pending?: boolean): string =>
   (tier === 'high' ? '' : `${tr(lang, '，', ', ')}${tierSpoken(tier, lang)}`) +
   (pending ? tr(lang, '，即時資料載入中', ', loading live times') : '');
-/** A scheduled time shows as a countdown under this many seconds, as its clock time from here on (owner decision). */
-export const SCHEDULED_COUNTDOWN_S = 30 * 60;
+/**
+ * A scheduled time counts down in minutes under this many seconds, like a live time; from here on it reads in whole hours ("約 3 小時"),
+ * since a timetable is not minute-exact hours ahead. Never a clock time: it reads wrong on a phone set to another time zone (owner, 2026-12-13).
+ */
+export const SCHEDULED_MINUTES_S = 120 * 60;
 const minutesLabel = (r: number, tier: EtaTier, lang: Lang): EtaLabel => {
   const m = Math.floor(r / 60);
   return {
@@ -87,7 +89,10 @@ const minutesLabel = (r: number, tier: EtaTier, lang: Lang): EtaLabel => {
     parts: { value: String(m), unit: tr(lang, '分', 'min') },
   };
 };
-/** A timetable row: a countdown under 30 min, else the clock time; a headway window as "每 5–20 分". Never judged by a feed clock. */
+/**
+ * A timetable row: "即將" when due (no GPS, so never 進站中), a minutes countdown under 2 h, then "約 N 小時"; a headway window as
+ * "每 5–20 分". Never judged by a feed clock.
+ */
 function scheduledLabel(a: EtaInput, now: number, lang: Lang): EtaLabel | null {
   if (a.headway) {
     const { min, max } = a.headway,
@@ -103,9 +108,25 @@ function scheduledLabel(a: EtaInput, now: number, lang: Lang): EtaLabel | null {
   if (a.scheduledAt === undefined || !Number.isFinite(a.scheduledAt)) return null;
   const r = Math.round((a.scheduledAt - now) / 1000);
   if (r < -120) return { kind: 'status', text: tr(lang, '更新中', 'Updating'), sortKey: 5e8, tier: 'scheduled' }; // the next poll moves on
-  if (r >= 60 && r < SCHEDULED_COUNTDOWN_S) return minutesLabel(r, 'scheduled', lang);
-  const clock = taipeiClock(a.scheduledAt);
-  return { kind: 'minutes', text: clock, sortKey: Math.max(0, r), tier: 'scheduled', parts: { value: clock, unit: '' } };
+  if (r < 60) {
+    const value = tr(lang, '即將', 'Soon');
+    return {
+      kind: 'minutes',
+      text: tr(lang, '即將到站', 'Due soon'),
+      sortKey: Math.max(0, r),
+      tier: 'scheduled',
+      parts: { value, unit: '' },
+    };
+  }
+  if (r < SCHEDULED_MINUTES_S) return minutesLabel(r, 'scheduled', lang);
+  const h = String(Math.round(r / 3600));
+  return {
+    kind: 'minutes',
+    text: tr(lang, `約 ${h} 小時`, `About ${h} h`),
+    sortKey: r,
+    tier: 'scheduled',
+    parts: { prefix: tr(lang, '約', 'about'), value: h, unit: tr(lang, '小時', 'h') },
+  };
 }
 export const OVERDUE_S = 45;
 export const etaUnconfirmed = (a: Pick<Arrival, 'status' | 'predictionExpiresAt'>, now: number): boolean =>
