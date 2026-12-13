@@ -60,6 +60,11 @@ export interface FleetLayer {
 export interface FleetLoaders {
   /** The operators' liveries. */
   busColors(): Promise<BusColors | null>;
+  /**
+   * Whether the vehicle registry lists a bus with a wheelchair lift or ramp (app/vehicle-equipment, its own chunk), loaded on the first
+   * pick; `changed` is called when what it answers may have changed. Absent: no equipment is shown (offline fixtures, test builds).
+   */
+  liftRamp?(changed: () => void): Promise<(vehicle: VehicleKey) => boolean>;
 }
 
 export interface FleetDeps {
@@ -119,6 +124,8 @@ export class FleetService {
   private readonly liveries = new Map<string, Livery | null>();
   /** Each bus's newest reported vehicle kind (`BusFix.lowFloor`), for the next-bus pick's label. A few thousand plates at most. */
   private readonly lowFloor = new Map<VehicleKey, boolean>();
+  /** `FleetLoaders.liftRamp`'s answer: undefined before it is asked for (or after its chunk failed to load), null while it loads. */
+  private liftRamp?: ((vehicle: VehicleKey) => boolean) | null;
 
   constructor(private readonly deps: FleetDeps) {
     this.eventFeed = new StopEventFeed(src =>
@@ -233,11 +240,29 @@ export class FleetService {
       drawn: q.drawn,
       reportedPast: this.reportedPastFor(pr, q.pattern, q.occurrence),
     });
-    const lowFloor = result.next ? this.lowFloor.get(result.next.vehicle) : undefined;
-    if (lowFloor === undefined) return result;
-    const next = { ...result.next!, lowFloor };
+    if (!result.next) return result;
+    const vehicle = result.next.vehicle,
+      lowFloor = this.lowFloor.get(vehicle),
+      liftRamp = this.hasLiftRamp(vehicle);
+    if (lowFloor === undefined && !liftRamp) return result;
+    const next = { ...result.next, ...(lowFloor === undefined ? {} : { lowFloor }), ...(liftRamp ? { liftRamp } : {}) };
     // the candidate that is the pick gets the same copy, so `next` and its entry in `candidates` stay one object
     return { ...result, next, candidates: result.candidates.map(c => (c === result.next ? next : c)) };
+  }
+  /**
+   * Whether the vehicle registry lists `vehicle` with a wheelchair lift or ramp: false until its chunk is in, which the first ask loads
+   * (`onChange` once it is in, so the pick asks it; it then calls `onChange` itself when a city's list arrives).
+   */
+  private hasLiftRamp(vehicle: VehicleKey): boolean {
+    const load = this.deps.loaders.liftRamp;
+    if (load && this.liftRamp === undefined) {
+      this.liftRamp = null;
+      load(() => this.deps.onChange()).then(
+        f => ((this.liftRamp = f), this.deps.onChange()),
+        () => (this.liftRamp = undefined), // a failed chunk load (offline) is tried again by a later pick
+      );
+    }
+    return !!this.liftRamp?.(vehicle);
   }
   /** What a GPS batch says about each bus itself (its vehicle kind); a report that does not say keeps the last one heard. */
   private noteVehicles(batch: Batch): void {
