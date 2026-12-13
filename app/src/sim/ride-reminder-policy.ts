@@ -18,7 +18,7 @@ export function packMatch(m: RideMatch): PackedMatch {
   if (!('remainingStops' in m)) return [STATES.indexOf(m.state), reason, 0, -1, -1, -1, 0, -1, -1];
   return [
     STATES.indexOf(m.state),
-    0,
+    reason,
     ALERTS.indexOf(m.alert),
     m.lastPassedOccurrence ?? -1,
     m.nextOccurrence ?? -1,
