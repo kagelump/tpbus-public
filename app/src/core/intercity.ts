@@ -34,11 +34,13 @@ export const isCityRow = (a: { routeId: Id }): boolean => !isScheduledId(a.route
 export const patternKey = (routeId: Id, direction: Direction): string => `${routeId}:${direction}`;
 
 /**
- * One live direction serving a pattern: a Keelung eBus path (no `feed`), or a direction of another site on the same vendor API
- * (`feed`), such as Tainan's bus site (`tn`, 2384.tainan.gov.tw), asked by route id and `goback`.
+ * One live direction serving a pattern: a Keelung eBus path (no `feed`), a direction of another site on the same vendor API (`feed`),
+ * such as Tainan's bus site (`tn`, 2384.tainan.gov.tw), asked by route id and `goback`, or a direction of Taoyuan's bus site (`ty`,
+ * tao.ibus.lhy.com.tw), asked by its route id alone (one id per direction).
  */
 export interface IntercityLivePath {
-  /** The Keelung eBus path id; with `feed`, that site's route id (Tainan: the TDX RouteID, e.g. 2105). */
+  /** The Keelung eBus path id; with `feed`, that site's route id (Tainan: the TDX RouteID, e.g. 2105; Taoyuan: the number in the
+   *  site's `LHY<n>` id, which is the TDX RouteID followed by 1 for Direction 0 or a loop and 2 for Direction 1, e.g. 1881). */
   path: number;
   /** The Highway Bureau sub-route it is, e.g. `181302`; with `feed`, the first of `subs`. */
   subRoute: string;
@@ -52,8 +54,9 @@ export interface IntercityLivePath {
   /** With `feed`: the sub-routes (TDX SubRouteID) whose rows belong to this pattern. */
   subs?: string[];
 }
-/** Sites on the Keelung eBus vendor API other than Keelung eBus itself: `tn` is Tainan's (2384.tainan.gov.tw). */
-export type LiveFeed = 'tn';
+/** Live sites other than Keelung eBus: `tn` is Tainan's (2384.tainan.gov.tw, the Keelung eBus vendor API), `ty` Taoyuan's
+ *  (tao.ibus.lhy.com.tw, its own JSON API: core/ty-eta). */
+export type LiveFeed = 'tn' | 'ty';
 /** The key a live direction's download and rows are held under: the Keelung eBus path id, or `<feed>:<route>:<goback>`. */
 export const liveKey = (p: Pick<IntercityLivePath, 'path' | 'feed' | 'goback'>): string =>
   p.feed ? `${p.feed}:${p.path}:${p.goback ?? 0}` : String(p.path);

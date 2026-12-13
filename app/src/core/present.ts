@@ -168,10 +168,12 @@ export function presentLocation(input: {
       });
     }
     // An intercity direction whose live feed failed, froze or is out of reach shows the timetable: the notice says so.
-    // One notice per site whose rows fell back: Tainan's bus site for Tainan's city buses (`tnn:`), else Keelung eBus.
+    // One notice per site whose rows fell back: Tainan's bus site for Tainan's city buses (`tnn:`), Taoyuan's for Taoyuan's (`tao:`),
+    // else Keelung eBus.
     const SITES: [(a: Arrival) => boolean, string, string][] = [
       [a => a.routeId.startsWith('tnn:'), '臺南市公車', 'Tainan bus'],
-      [a => !a.routeId.startsWith('tnn:'), '基隆客運', 'Keelung eBus'],
+      [a => a.routeId.startsWith('tao:'), '桃園市公車', 'Taoyuan bus'],
+      [a => !a.routeId.startsWith('tnn:') && !a.routeId.startsWith('tao:'), '基隆客運', 'Keelung eBus'],
     ];
     for (const [mine, zh, en] of SITES) {
       const fallbacks = new Set(rows.filter(x => mine(x.arrival)).map(x => x.arrival.fallback));
