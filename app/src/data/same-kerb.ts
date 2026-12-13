@@ -6,6 +6,7 @@
 // how a New Taipei location folds into a Taipei one (data/ntpc.ts foldDuplicateLocations).
 import type { Id, StaticIndex, StopLocation } from '../core/types';
 import { distM } from '../core/geo';
+import { LINK_RADIUS_M } from '../core/group';
 import { headingVerdict, travelLegs } from './ntpc';
 
 /** Two records of one city this close, whose buses travel the same way, are one kerb. The same radius as the two-city fold. */
@@ -18,8 +19,8 @@ const PLATFORM = /月台|月臺/;
 /**
  * Fold each boarding location into another location of the same city within SAME_KERB_RADIUS_M when their names differ (same-named
  * records already share a stop as its sides) and the buses at each travel the same way as the buses at the other (`headingVerdict`
- * 'agree' both ways). Traffic that is opposed, unclear or unknown (a terminus, where buses turn) never folds. Of a pair, the location
- * with more route visits is kept, with its own name, place and position (ties: the lower id); the other's visits move onto it (stop ids,
+ * 'agree' both ways). Traffic that is opposed, unclear or unknown (a terminus, where buses turn) never folds. Of a pair, one location is
+ * kept (`keepsFirst` below), with its own name, place and position; the other's visits move onto it (stop ids,
  * so ETA joins, are untouched) and its id is recorded in `locationAliases`, so a favourite saved under it follows. Visits keep their
  * own stop names, so the folded name still finds the stop in search (core/search.ts) and still names the stop in its route's list.
  * Mutates `ix`. Returns how many locations were folded.
@@ -54,7 +55,22 @@ export function foldSameKerbLocations(ix: StaticIndex): number {
   );
   // Nearest pairs first, so a location between two others joins the closer one.
   pairs.sort((x, y) => x.d - y.d || (x.a.id < y.a.id ? -1 : 1) || (x.b.id < y.b.id ? -1 : 1));
-  const keepsFirst = (a: StopLocation, b: StopLocation) => visits(a.id) > visits(b.id) || (visits(a.id) === visits(b.id) && a.id < b.id);
+  // Which record a pair keeps. Places group by name (core/group.ts), so the kept name decides which stop the kerb joins. First the name
+  // that has another side nearby (folding it away would take a side off that stop), then the name whose stop has more route visits
+  // (both sides of a road get the same answer), then the name, so the two sides of one road always choose alike.
+  const named = new Map<string, StopLocation[]>();
+  for (const l of Object.values(ix.locations)) if (visits(l.id)) (named.get(l.name) ?? named.set(l.name, []).get(l.name)!).push(l);
+  const sides = (l: StopLocation, other: StopLocation) =>
+    (named.get(l.name) ?? []).filter(x => x.id !== other.id && distM(l.lat, l.lon, x.lat, x.lon) <= LINK_RADIUS_M);
+  const keepsFirst = (a: StopLocation, b: StopLocation) => {
+    const sa = sides(a, b),
+      sb = sides(b, a);
+    const lone = Number(sb.length === 1) - Number(sa.length === 1); // > 0: only `a` has another side
+    if (lone) return lone > 0;
+    const wa = sa.reduce((n, x) => n + visits(x.id), 0),
+      wb = sb.reduce((n, x) => n + visits(x.id), 0);
+    return wa !== wb ? wa > wb : a.name < b.name;
+  };
   const into = new Map<Id, Id>(),
     used = new Set<Id>(); // each location folds at most once, either way: no chains
   for (const { a, b } of pairs) {

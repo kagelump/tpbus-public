@@ -66,9 +66,28 @@ describe('foldSameKerbLocations', () => {
     expect(moved).toMatchObject({ locationId: 'ntpc:L18041', stopId: 'ntpc:R3S1', name: '橫溪橋' });
     expect(groupPlaces(Object.values(ix.locations)).filter(p => p.name === '林厝' || p.name === '橫溪橋')).toHaveLength(1);
   });
-  it('keeps the lower id on a tie, and takes a missing side or English name from the folded record', () => {
-    const a = { id: 'ntpc:L2', name: '甲', k: 1 },
-      b = { id: 'ntpc:L3', name: '乙', k: 1, bearing: 'E', nameEn: 'Yi' };
+  it('keeps the name that has another side nearby, so folding never takes a side off a stop', () => {
+    // 林厝 has more routes, but only 橫溪橋 also stands across the road (westbound, ~33 m south): 橫溪橋 is kept.
+    const a = { id: 'ntpc:L18041', name: '林厝', k: 1 },
+      b = { id: 'ntpc:L73124', name: '橫溪橋', k: 1, dLat: 0.00003 },
+      across = { id: 'ntpc:L73125', name: '橫溪橋', k: 1, dLat: -0.0003 };
+    const ix = index(
+      [W, a, b, across, E],
+      [
+        [W.id, a.id, E.id],
+        [W.id, a.id, E.id],
+        [W.id, b.id, E.id],
+        [E.id, across.id, W.id],
+      ],
+    );
+    expect(foldSameKerbLocations(ix)).toBe(1);
+    expect(ix.locationAliases).toEqual({ 'ntpc:L18041': 'ntpc:L73124' });
+    const stop = groupPlaces(Object.values(ix.locations)).find(p => p.name === '橫溪橋')!;
+    expect(stop.locations.map(l => l.id).sort()).toEqual(['ntpc:L73124', 'ntpc:L73125']);
+  });
+  it('keeps the first name on a tie, and takes a missing side or English name from the folded record', () => {
+    const a = { id: 'ntpc:L2', name: '甲', k: 1, bearing: 'E', nameEn: 'Jia' },
+      b = { id: 'ntpc:L3', name: '乙', k: 1 }; // 乙 sorts before 甲
     const ix = index(
       [W, a, b, E],
       [
@@ -77,8 +96,8 @@ describe('foldSameKerbLocations', () => {
       ],
     );
     foldSameKerbLocations(ix);
-    expect(ix.locations['ntpc:L3']).toBeUndefined();
-    expect(ix.locations['ntpc:L2']).toMatchObject({ name: '甲', bearing: 'E', nameEn: 'Yi' });
+    expect(ix.locations['ntpc:L2']).toBeUndefined();
+    expect(ix.locations['ntpc:L3']).toMatchObject({ name: '乙', bearing: 'E', nameEn: 'Jia' });
   });
   it('never folds the far kerb, the other way, a terminus, a platform, a same-named side or another city', () => {
     expect(foldSameKerbLocations(kerb({ dLat: 0.0002 }))).toBe(0); // ~22 m
@@ -107,7 +126,7 @@ describe('foldSameKerbLocations', () => {
       ],
     );
     expect(foldSameKerbLocations(ix)).toBe(1);
-    expect(ix.locationAliases).toEqual({ 'ntpc:L3': 'ntpc:L2' });
+    expect(ix.locationAliases).toEqual({ 'ntpc:L2': 'ntpc:L3' });
     expect(ix.locations['ntpc:L4']).toBeDefined();
   });
   it('repoints an alias of the two-city fold at the location its target folded into', () => {
