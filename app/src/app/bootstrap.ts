@@ -144,9 +144,7 @@ import {
 } from '../features/route/model';
 import { RouteArrivalsController } from '../features/route/arrivals';
 import { RouteListController } from '../features/route/list';
-import { routeTimetableSlot } from '../features/route/timetable-slot';
-import { FEED_HOSTS } from '../data/transit-feeds';
-import { fetchJsonGz } from '../data/gunzip';
+import { routeTimetable } from './route-timetable';
 import { RouteCameraController, sameCameraValue } from '../features/route/camera';
 import { RouteScreenController, type RouteEntry } from '../features/route/screen';
 import { StopController } from '../features/stop/controller';
@@ -923,13 +921,6 @@ export function bootstrap(env: AppEnv): void {
     settling: () => ctl.isSettling(),
     dragging: () => sheetInput.isDragging(),
     scheduler: liveScheduler,
-  });
-  /** The route sheet's "Today's timetable" (features/route/timetable-slot): the cities' feeds, or the `?fixture` copies; off for replays. */
-  const mountTimetable = routeTimetableSlot({
-    index: catIndex,
-    hosts: FIXTURE_OFFLINE ? FIXTURE_FEEDS : devData || NATIVE_E2E || PERF_SCENARIO ? null : FEED_HOSTS,
-    fetch: fetchJsonGz,
-    lang: uiLang,
   });
   /** The route screen: mount, entry, direction switch, refresh, exit and recenter (features/route/screen, step 2.5). */
   const routeScreen = new RouteScreenController({
@@ -1856,6 +1847,7 @@ export function bootstrap(env: AppEnv): void {
   let alertScreens: AlertScreens | null = null,
     alertScreensLoading = false;
   const alertsOn = !(FIXTURE_OFFLINE || devData || NATIVE_E2E);
+  const mountTimetable = routeTimetable(catIndex, uiLang, FIXTURE_OFFLINE ? FIXTURE_FEEDS : alertsOn ? undefined : null);
   function wantAlerts(): AlertScreens | null {
     if (alertScreens) alertScreens.want();
     else if (alertsOn && !alertScreensLoading) {
