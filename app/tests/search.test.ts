@@ -154,3 +154,83 @@ describe('abbreviationGap', () => {
     expect(abbreviationGap('\ud840\udc0bx', '\ud840x')).toBe(-1); // never half of one
   });
 });
+
+describe('MRT stations named with or without 捷運 and 站', () => {
+  // [name, departure, destination, English departure, English destination]: real Taipei / New Taipei routes.
+  const ROUTES: [string, string, string, string, string][] = [
+    ['捷運新店站-坪林', '捷運新店站', '坪林', 'MRT Xindian Sta.', 'Pinglin'],
+    ['林口-捷運圓山站', '林口', '捷運圓山站', 'Linkou', 'MRT Yuanshan Sta.'],
+    ['捷運頂溪站-捷運頂埔站', '捷運頂溪站', '捷運頂埔站', 'MRT Dingxi Sta.', 'MRT Dingpu Sta.'],
+    ['552', '金龍寺', '捷運市政府站', 'Jinlong Temple', 'MRT Taipei City Hall Sta.'],
+    ['28', '大直', '市政府', 'Dazhi', 'Taipei City Hall'],
+    ['542', '捷運圓山站(圓山轉運站)', '捷運中山國中站', 'MRT Yuanshan Station (Yuanshan Transfer Station)', ''],
+    ['兒樂1號線', '兒童新樂園', '捷運芝山站、士林站', '', 'MRT Zhishan、Shilin Sta.'],
+    ['藍7', '故宮', '捷運市政府站(信義)', 'Palace Museum', ''],
+    ['999', 'Costa', '臺北車站', 'Costa', 'Taipei Main Station'],
+    ['市政府-測試', '甲', '乙', '', ''],
+  ];
+  const s3 = buildSearchIndex(
+    {
+      routes: Object.fromEntries(
+        ROUTES.map(([name, departure, destination, departureEn, destinationEn], i) => [
+          `m${i}`,
+          { id: `m${i}`, name, departure, destination, departureEn, destinationEn, operator: '' },
+        ]),
+      ),
+      visitsByLocation: {},
+    } as unknown as StaticIndex,
+    [place('s1', '捷運市政府站'), place('s2', '市政府'), place('s3', '捷運圓山站')],
+  );
+  const labels = (q: string, lang: 'zh-Hant' | 'en' = 'zh-Hant') => search(s3, q, 20, lang).map(h => h.label);
+
+  it.each([
+    ['新店坪林', '捷運新店站-坪林'],
+    ['坪林新店', '捷運新店站-坪林'],
+    ['圓山林口', '林口-捷運圓山站'],
+    ['林口圓山', '林口-捷運圓山站'],
+    ['頂埔頂溪', '捷運頂溪站-捷運頂埔站'],
+    ['頂溪頂埔', '捷運頂溪站-捷運頂埔站'],
+  ])('a route named by its ends finds %s with 捷運 left out, either end first', (q, route) => {
+    expect(labels(q)[0]).toBe(route);
+  });
+
+  it('a query naming a terminal finds the routes that end there, after every stop and route named so', () => {
+    for (const q of ['捷運市政府站', '捷運市政府', '市政府站', '市政府']) {
+      const got = labels(q);
+      expect(got, q).toEqual(expect.arrayContaining(['552', '28', '藍7']));
+      const firstTerminal = got.indexOf('28');
+      for (const named of ['捷運市政府站', '市政府', '市政府-測試'].filter(l => got.includes(l)))
+        expect(got.indexOf(named), `${q}: ${named}`).toBeLessThan(firstTerminal);
+    }
+    expect(labels('圓山')).toEqual(expect.arrayContaining(['542', '林口-捷運圓山站'])); // a bracketed note is not the name
+    expect(labels('芝山站')).toContain('兒樂1號線'); // two stops in one terminal
+    expect(labels('士林')).toContain('兒樂1號線');
+    expect(labels('台北車站')).toContain('999'); // 臺 and 台 alike
+  });
+
+  it('matches a terminal whole, never part of one', () => {
+    expect(labels('政府')).not.toContain('552');
+    expect(labels('市政')).not.toContain('552');
+    expect(labels('新店')).not.toContain('林口-捷運圓山站');
+    expect(labels('捷運')).not.toContain('552'); // the prefix alone names no station
+    expect(labels('Co', 'en')).not.toContain('999'); // Costa is not Co + Sta.
+  });
+
+  it('reads English terminals with or without MRT and Sta. / Station', () => {
+    for (const q of ['Taipei City Hall', 'MRT Taipei City Hall', 'MRT Taipei City Hall Station', 'taipei city hall sta.'])
+      expect(labels(q, 'en'), q).toEqual(expect.arrayContaining(['552', '28']));
+    expect(labels('Yuanshan', 'en')).toEqual(expect.arrayContaining(['542', '林口-捷運圓山站']));
+    expect(labels('Costa', 'en')).toContain('999');
+  });
+
+  it('ranks a terminal match below the nearby boost of any name match', () => {
+    const hits = search(s3, '市政府', 20, 'zh-Hant', { routeBoost: () => 3 });
+    const terminal = hits.find(h => h.label === '552')!.score;
+    expect(terminal).toBeLessThan(50);
+    expect(hits.find(h => h.label === '市政府-測試')!.score).toBeGreaterThan(terminal);
+  });
+
+  it('leaves a bare number to the number rules', () => {
+    expect(labels('101')).toEqual([]);
+  });
+});

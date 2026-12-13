@@ -36,6 +36,8 @@ export interface SearchIndex {
     /** Keys read as abbreviations (abbreviationScore): the Chinese name, and for a route named by its two ends (林口-臺北車站) the
      *  ends swapped too, since riders name either end first. */
     short: string[];
+    /** Its terminals as whole-name keys (terminalKeys): a query naming one finds the route, below every name match. */
+    ends: string[];
     sub: string;
     subEn: string;
     parts: LabelParts[];
@@ -73,12 +75,37 @@ function ends(name: string): string[] {
   parts.push(cur);
   return parts;
 }
+/** An end named after an MRT station is said without its 捷運 prefix as often as with it (捷運新店站-坪林 is 新店坪林). A trailing
+ *  站 needs no rule: the abbreviation skips it. */
+const MRT = /^捷運/u;
 function shortKeys(name: string): string[] {
   const k = norm(name);
   const e = ends(name);
   if (e.length < 2 || !e.every(p => HAN.test(p))) return [k];
-  const swapped = norm([...e].reverse().join(''));
-  return swapped === k ? [k] : [k, swapped];
+  const bare = e.map(p => p.trim().replace(MRT, ''));
+  return [...new Set([k, ...[e, bare].flatMap(parts => [norm(parts.join('')), norm([...parts].reverse().join(''))])])];
+}
+
+/** A route's terminals as whole-name keys, the way a rider names a place: 捷運市政府站, 捷運市政府, 市政府站 and 市政府 are all
+ *  捷運市政府站; MRT Taipei City Hall Sta. is also Taipei City Hall. A bracketed note is not part of the name (捷運圓山站(圓山轉運站)
+ *  is 捷運圓山站), and a terminal listing two stops (捷運芝山站、士林站) is both. Queries are reduced the same way. */
+function terminalKey(name: string): string {
+  const en = name
+    .normalize('NFKC')
+    .trim()
+    .replace(/^mrt\b\s*/iu, '')
+    .replace(/\s*\b(?:station|sta\.?)$/iu, '');
+  return norm(en).replace(MRT, '').replace(/站$/u, '');
+}
+function terminalKeys(...names: (string | undefined | null)[]): string[] {
+  const keys = names.flatMap(n =>
+    (n ?? '')
+      .normalize('NFKC')
+      .replace(/\([^)]*\)/gu, '')
+      .split(/[、,]/u)
+      .map(terminalKey),
+  );
+  return [...new Set(keys.filter(k => [...k].length >= 2))];
 }
 
 export function buildSearchIndex(index: StaticIndex, places: readonly Place[]): SearchIndex {
@@ -134,6 +161,7 @@ export function buildSearchIndex(index: StaticIndex, places: readonly Place[]): 
         kEn: norm(nameEn),
         alt: former ? [...new Set([norm(former.zh), norm(former.en)])] : [],
         short: shortKeys(r.name),
+        ends: terminalKeys(r.departure, r.destination, departureEn, destinationEn),
         sub: parts.join(' · '),
         subEn: partsEn.join(' · '),
         parts: labels.map(labelParts),
@@ -211,18 +239,24 @@ const abbreviationScore = (keys: readonly string[], q: string) => {
   return best;
 };
 
+/** A route found only by a terminal ranks below every stop or route whose name matches (50+), nearby boost included, and above a
+ *  stop found only by its address (20): the stops of that name come first, then the routes that end there. */
+const TERMINAL_SCORE = 40;
+
 export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = DEFAULT_LANG, opts: SearchOptions = {}): SearchHit[] {
   const q = norm(query);
   if (!q) return [];
   const qp = labelParts(query.trim()),
     qHead = norm(qp.head),
     bareNumber = !!qp.stem && !qHead && !qp.suffix.trim();
+  const qEnd = bareNumber ? '' : terminalKey(query);
   const hits: SearchHit[] = [];
   for (const r of si.routes) {
     let s = Math.max(bestScore(r.k, r.kEn, q), ...r.alt.map(k => score(k, q)));
     if (s === 50 && bareNumber && numberInsideTime(r.parts, q)) s = 0;
     for (const p of r.parts) s = Math.max(s, numberScore(p, qp, qHead));
     if (s < 51 && !bareNumber && count(q) >= ABBREVIATION_MIN) s = Math.max(s, abbreviationScore(r.short, q));
+    if (!s && qEnd && r.ends.includes(qEnd)) s = TERMINAL_SCORE;
     if (s)
       hits.push({
         kind: 'route',
