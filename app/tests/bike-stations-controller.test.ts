@@ -1,35 +1,54 @@
 import { describe, expect, it, vi } from 'vitest';
 import { BikeStationsController, type BikeStationsDeps } from '../src/features/bikes/controller';
 import { parseBikeCatalog, type BikeStation } from '../src/core/bike-stations';
-import type { BikeStationsState } from '../src/renderer-api';
+import type { BikeLiveTable } from '../src/core/bike-live';
+import type { BikeCountsState, BikeStationsState } from '../src/renderer-api';
 
-const catalog = parseBikeCatalog({ snapshot: 's', license: 'l', stations: [['TPE1', 121.5, 25.0, '甲', 'A', 10, '', '']] })!;
+const catalog = parseBikeCatalog({
+  snapshot: 's',
+  license: 'l',
+  stations: [
+    ['TPE1', 121.5, 25.0, '甲', 'A', 10, '', ''],
+    ['TPE2', 121.6, 25.2, '乙', 'B', 20, '', ''], // ~24 km away
+  ],
+})!;
 const flush = () => new Promise(r => setTimeout(r, 0));
+const NOW = 1_800_000_000_000;
+const HERE = [121.5, 25.0] as const;
 
-function make(allowed = true, drawn = true) {
+function make(allowed = true, drawn = true, countsDrawn = true) {
   const states: BikeStationsState[] = [];
+  const counts: BikeCountsState[] = [];
   const handed: (readonly BikeStation[])[] = [];
   const spoken: string[] = [];
+  let feed: ((t: BikeLiveTable) => void) | null = null;
+  const source = { setActive: vi.fn(), force: vi.fn() };
   const deps: BikeStationsDeps = {
     allowed: vi.fn(async () => allowed),
     load: vi.fn(async () => catalog),
     drawn: () => drawn,
-    map: { setBikes: s => states.push(s), setBikeCatalog: s => handed.push(s) },
+    countsDrawn: () => countsDrawn,
+    map: { setBikes: s => states.push(s), setBikeCatalog: s => handed.push(s), setBikeCounts: c => counts.push(c) },
+    live: vi.fn(onData => {
+      feed = onData;
+      return source;
+    }),
     announce: t => spoken.push(t),
     lang: () => 'en',
+    now: () => NOW,
   };
   const c = new BikeStationsController(deps);
-  return { c, deps, states, handed, spoken };
+  return { c, deps, states, counts, handed, spoken, source, feed: (t: BikeLiveTable) => feed!(t) };
 }
 
 describe('BikeStationsController', () => {
   it('loads nothing until the map is zoomed in near the stations, then shows them once', async () => {
     const t = make();
-    t.c.zoomed(12);
+    t.c.moved(12, HERE);
     await flush();
     expect(t.deps.load).not.toHaveBeenCalled();
-    t.c.zoomed(14.2);
-    t.c.zoomed(15);
+    t.c.moved(14.2, HERE);
+    t.c.moved(15, HERE);
     await flush();
     expect(t.deps.load).toHaveBeenCalledTimes(1);
     expect(t.handed).toEqual([catalog.stations]);
@@ -38,15 +57,15 @@ describe('BikeStationsController', () => {
 
   it('never loads or shows the stations where they are not allowed (an older app binary)', async () => {
     const t = make(false);
-    t.c.zoomed(16);
+    t.c.moved(16, HERE);
     await flush();
     expect(t.deps.load).not.toHaveBeenCalled();
     expect(t.states).toEqual([]);
   });
 
   it('labels a tapped station on the map, says it aloud, and drops the label on the next tap elsewhere', async () => {
-    const t = make();
-    t.c.zoomed(16);
+    const t = make(true, true, false);
+    t.c.moved(16, HERE);
     await flush();
     t.c.tap('TPE1');
     expect(t.states.at(-1)).toEqual({ visible: true, selectedId: 'TPE1', label: 'A\nYouBike 2.0 · 10 docks' });
@@ -60,7 +79,7 @@ describe('BikeStationsController', () => {
 
   it('clears the label on a second tap on the same station', async () => {
     const t = make();
-    t.c.zoomed(16);
+    t.c.moved(16, HERE);
     await flush();
     t.c.tap('TPE1');
     t.c.tap('TPE1');
@@ -70,8 +89,59 @@ describe('BikeStationsController', () => {
 
   it('loads nothing for a map that cannot draw the stations', async () => {
     const t = make(true, false);
-    t.c.zoomed(16);
+    t.c.moved(16, HERE);
     await flush();
     expect(t.deps.load).not.toHaveBeenCalled();
+  });
+});
+
+describe('BikeStationsController live counts', () => {
+  const table = (at: number, bikes = 7, off = false): BikeLiveTable =>
+    new Map([
+      ['TPE1', { bikes, docks: 3, off, at }],
+      ['TPE2', { bikes: 1, docks: 1, off: false, at }],
+    ]);
+
+  it('polls only while the stations show, and sends fresh counts for the stations near the camera', async () => {
+    const t = make();
+    t.c.moved(16, HERE);
+    await flush();
+    expect(t.source.setActive).toHaveBeenLastCalledWith(true);
+    t.feed(table(NOW - 60_000));
+    expect(t.counts.at(-1)).toEqual({ ids: ['TPE1'], n: [7], tone: [0] });
+    t.c.moved(14, HERE);
+    expect(t.source.setActive).toHaveBeenLastCalledWith(false);
+  });
+
+  it('leaves stale counts off (plain badge), tones empty and out-of-service stations', async () => {
+    const t = make();
+    t.c.moved(16, HERE);
+    await flush();
+    t.feed(table(NOW - 6 * 60_000));
+    expect(t.counts.at(-1)).toEqual({ ids: [], n: [], tone: [] });
+    t.feed(table(NOW, 0));
+    expect(t.counts.at(-1)!.tone).toEqual([1]);
+    t.feed(table(NOW, 4, true));
+    expect(t.counts.at(-1)!.tone).toEqual([2]);
+  });
+
+  it('labels a tapped station with its live count, and asks for a fresh one when the count is old', async () => {
+    const t = make();
+    t.c.moved(16, HERE);
+    await flush();
+    t.c.tap('TPE1');
+    expect(t.source.force).toHaveBeenCalledTimes(1); // no count yet
+    t.feed(table(NOW - 60_000));
+    expect(t.states.at(-1)!.label).toBe('A\n7 bikes · 3 free docks · 1 min ago');
+    t.c.clear();
+    t.c.tap('TPE1');
+    expect(t.source.force).toHaveBeenCalledTimes(1); // fresh enough
+  });
+
+  it('polls nothing where the renderer draws no counts', async () => {
+    const t = make(true, true, false);
+    t.c.moved(16, HERE);
+    await flush();
+    expect(t.deps.live).not.toHaveBeenCalled();
   });
 });

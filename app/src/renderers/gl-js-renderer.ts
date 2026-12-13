@@ -35,6 +35,7 @@ import {
   type TransitContext,
   type TPBusRenderer,
   type BasemapState,
+  type BikeCountsState,
   type BikeStationsState,
   type LocationPresentation,
   type RenderProfile,
@@ -61,6 +62,7 @@ export interface GlSceneDrawing {
   setSignals(heads: readonly SignalHead[]): void;
   /** The bike station layer (contract §20): shown or hidden, and the open card's station. Absent: the driver draws no stations. */
   setBikes?(bikes: BikeStationsState | undefined): void;
+  setBikeCounts?(counts: BikeCountsState | undefined): void;
 }
 
 /** An animated command that carries on the camera's movement (CameraCommand `continues`). */
@@ -277,6 +279,7 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
       signalDetail: true, // its signal layer draws the web map's look of each head (backends/gl-js/signal-layer.ts)
       continuousCamera: true, // MapLibre's `easeId` (gl-map-driver.ts `setCamera`)
       bikeStations: !!this.driver.setBikes, // its bike layer, from the app's catalog (backends/gl-js/bike-layer.ts)
+      bikeCounts: !!this.driver.setBikeCounts,
     };
   }
 
@@ -626,6 +629,7 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
     if (next.location !== previous?.location) this.driver.setLocation(next.location);
     if (next.signals !== previous?.signals) this.driver.setSignals(next.signals.heads);
     if (next.bikes !== previous?.bikes) this.driver.setBikes?.(next.bikes);
+    if (next.bikeCounts !== previous?.bikeCounts) this.driver.setBikeCounts?.(next.bikeCounts);
   }
 
   private resolveTarget(command: CameraCommand): CameraAxes {

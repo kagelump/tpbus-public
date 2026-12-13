@@ -1,10 +1,24 @@
 // The YouBike stations on the map (contract §20): loads the catalog the first time the map is zoomed in far enough to show it, hands it
-// to the map, and on a tap rings the station and labels it on the map (name and dock total) until the next tap anywhere else. Off in app
-// binaries older than BIKE_MIN_NATIVE (an OTA bundle on an older binary never shows it: core/bike-stations.ts `bikeStationsAllowed`).
-import { bikeStationLabel, bikeStationSpoken, type BikeCatalog, type BikeStation } from '../../core/bike-stations';
-import { BIKE_LOAD_ZOOM } from '../../core/bike-zoom';
-import type { Lang } from '../../core/i18n';
-import type { BikeStationsState } from '../../renderer-api';
+// to the map, and on a tap rings the station and labels it on the map until the next tap anywhere else. Where the renderer draws them
+// (`bikeCounts`), live bike counts go on the badges near the camera while the stations are on screen (features/bikes/live.ts polls).
+// Off in app binaries older than BIKE_MIN_NATIVE (an OTA bundle on an older binary never shows it: core/bike-stations.ts).
+import { countsNear, freshCount, liveLine, type BikeLiveTable } from '../../core/bike-live';
+import { bikeStationLabel, bikeStationName, bikeStationSpoken, type BikeCatalog, type BikeStation } from '../../core/bike-stations';
+import { BIKE_LOAD_ZOOM, BIKE_MIN_ZOOM } from '../../core/bike-zoom';
+import { tr, type Lang } from '../../core/i18n';
+import type { BikeCountsState, BikeStationsState } from '../../renderer-api';
+
+/** Live counts go to the map for the stations within this of the camera (a couple of screens at the zoom they show from). */
+export const COUNTS_RADIUS_M = 3000;
+/** The camera moving this far from where counts were last sent sends them again. */
+const COUNTS_RESEND_M = 1000;
+/** A tap on a station whose count is older than this asks for a fresh one. */
+const FORCE_AFTER_MS = 2 * 60_000;
+
+export interface BikeLiveSource {
+  setActive(on: boolean): void;
+  force(): void;
+}
 
 export interface BikeStationsDeps {
   /** Whether this install shows the stations (`bikeStationsAllowed` with the installed binary's version). */
@@ -13,26 +27,55 @@ export interface BikeStationsDeps {
   load(): Promise<BikeCatalog | null>;
   /** Whether the map's renderer draws the stations (`bikeStations`): an older native map does not, so nothing is loaded. */
   drawn(): boolean;
+  /** Whether it draws live counts on them (`bikeCounts`): without it nothing is polled. */
+  countsDrawn(): boolean;
   map: {
     setBikeCatalog(stations: readonly BikeStation[]): void;
     setBikes(state: BikeStationsState): void;
+    setBikeCounts(counts: BikeCountsState): void;
   };
+  /** The live counts' poller; it calls `liveData` back. */
+  live(onData: (t: BikeLiveTable) => void): BikeLiveSource;
   /** Tells a screen reader what was tapped (the label is drawn in the map). */
   announce(text: string): void;
   lang(): Lang;
+  now(): number;
 }
+
+const metres = (a: readonly [number, number], b: readonly [number, number]) => {
+  const k = Math.PI / 180;
+  return Math.hypot((b[0] - a[0]) * k * Math.cos(((a[1] + b[1]) / 2) * k), (b[1] - a[1]) * k) * 6_371_000;
+};
 
 export class BikeStationsController {
   private catalog: BikeCatalog | null = null;
   private loading = false;
   private allowed: Promise<boolean> | null = null;
   private selected: BikeStation | undefined;
+  private live: BikeLiveTable | null = null;
+  private source: BikeLiveSource | null = null;
+  private center: readonly [number, number] | null = null;
+  private zoom = 0;
+  private sentAt: readonly [number, number] | null = null;
 
   constructor(private readonly deps: BikeStationsDeps) {}
 
-  /** The map's zoom changed (or the map came up at it): load the stations once it is close to the zoom they show at. */
-  zoomed(zoom: number): void {
-    if (this.catalog || this.loading || !(zoom >= BIKE_LOAD_ZOOM) || !this.deps.drawn()) return;
+  /** The map moved (or came up): load the stations once it is close to the zoom they show at; poll counts while they show. */
+  moved(zoom: number, center?: readonly [number, number]): void {
+    this.zoom = zoom;
+    if (center) this.center = center;
+    if (!this.catalog) {
+      this.load(zoom);
+      return;
+    }
+    const shown = zoom >= BIKE_MIN_ZOOM && this.deps.countsDrawn();
+    if (shown) (this.source ??= this.deps.live(t => this.liveData(t))).setActive(true);
+    else this.source?.setActive(false);
+    if (shown && this.live && this.center && (!this.sentAt || metres(this.sentAt, this.center) > COUNTS_RESEND_M)) this.pushCounts();
+  }
+
+  private load(zoom: number) {
+    if (this.loading || !(zoom >= BIKE_LOAD_ZOOM) || !this.deps.drawn()) return;
     this.loading = true;
     void (this.allowed ??= this.deps.allowed().catch(() => false))
       .then(ok => (ok ? this.deps.load() : null))
@@ -41,6 +84,7 @@ export class BikeStationsController {
         this.catalog = cat;
         this.deps.map.setBikeCatalog(cat.stations);
         this.push();
+        this.moved(this.zoom);
       })
       .catch(() => {})
       .finally(() => {
@@ -58,7 +102,9 @@ export class BikeStationsController {
     }
     this.selected = s;
     this.push();
-    this.deps.announce(bikeStationSpoken(s, this.deps.lang()));
+    this.deps.announce(this.spoken(s));
+    const c = this.live?.get(s.id);
+    if (this.deps.countsDrawn() && (!c || this.deps.now() - c.at > FORCE_AFTER_MS)) this.source?.force();
   }
 
   /** A tap anywhere else (bare map, a stop, a light) or a card opened: drop the label. True when there was one. */
@@ -79,9 +125,35 @@ export class BikeStationsController {
     return this.selected?.id;
   }
 
+  private liveData(t: BikeLiveTable): void {
+    this.live = t;
+    this.pushCounts();
+    if (this.selected) this.push();
+  }
+
+  private pushCounts(): void {
+    if (!this.catalog || !this.center) return;
+    this.sentAt = this.center;
+    this.deps.map.setBikeCounts(countsNear(this.catalog.stations, this.live, this.center, COUNTS_RADIUS_M, this.deps.now()));
+  }
+
+  private label(s: BikeStation): string {
+    const lang = this.deps.lang(),
+      c = this.deps.countsDrawn() ? freshCount(this.live, s.id, this.deps.now()) : null;
+    return c ? `${bikeStationName(s, lang)}\n${liveLine(c, lang, this.deps.now())}` : bikeStationLabel(s, lang);
+  }
+
+  private spoken(s: BikeStation): string {
+    const lang = this.deps.lang(),
+      c = this.deps.countsDrawn() ? freshCount(this.live, s.id, this.deps.now()) : null;
+    return c
+      ? `YouBike 2.0 ${bikeStationName(s, lang)}${tr(lang, '，', ', ')}${liveLine(c, lang, this.deps.now())}`
+      : bikeStationSpoken(s, lang);
+  }
+
   private push(): void {
     if (!this.catalog) return;
     const s = this.selected;
-    this.deps.map.setBikes(s ? { visible: true, selectedId: s.id, label: bikeStationLabel(s, this.deps.lang()) } : { visible: true });
+    this.deps.map.setBikes(s ? { visible: true, selectedId: s.id, label: this.label(s) } : { visible: true });
   }
 }

@@ -11,6 +11,7 @@ import {
   currentTapCandidates,
   resolveRestorationCamera,
   type BasemapState,
+  type BikeCountsState,
   type BikeStationsState,
   type CameraAxes,
   type CameraCheckpoint,
@@ -321,10 +322,12 @@ export class ScenePresenter {
     this.commit({ replace: { signals: { heads } } });
   }
 
-  /** The bike station layer (§20): sent only to a renderer that draws it (the host sends it again once one reports it). */
-  updateBikes(bikes: BikeStationsState): void {
-    if (!this.capabilities?.bikeStations) return;
-    this.commit({ replace: { bikes } });
+  /** The bike station layer and its live counts (§20): each sent only to a renderer that draws it (the host sends the layer again once
+   *  one reports it). */
+  updateBikes(parts: { bikes?: BikeStationsState; bikeCounts?: BikeCountsState }): void {
+    const caps = this.capabilities;
+    if (!caps?.bikeStations || (parts.bikeCounts && !caps.bikeCounts)) return;
+    this.commit({ replace: parts });
   }
 
   updateLocation(location: LocationPresentation): void {
@@ -679,4 +682,4 @@ export class ScenePresenter {
 }
 
 /** State parts the presenter does not resend when unchanged (commit). */
-const DEDUPED_PARTS = ['viewport', 'basemap', 'signals', 'location', 'interaction', 'profile', 'watches', 'bikes'] as const;
+const DEDUPED_PARTS = ['viewport', 'basemap', 'signals', 'location', 'interaction', 'profile', 'watches', 'bikes', 'bikeCounts'] as const;

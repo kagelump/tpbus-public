@@ -545,6 +545,23 @@ export interface BikeStationsState {
   label?: string;
 }
 
+/** How a counted station's badge reads (§20). The renderer draws an unknown value as `normal`. */
+export const BikeTone = { normal: 0, empty: 1, off: 2, warn: 3 } as const;
+export type BikeTone = (typeof BikeTone)[keyof typeof BikeTone];
+
+/**
+ * Live counts for the stations near the camera (contract §20), as parallel arrays keyed by station id (never a catalog index: the
+ * binary's catalog and an OTA page's can differ). The renderer draws `n[i]` on station `ids[i]`'s badge (above 99 as "99+") in
+ * `tone[i]`; which number, when it is stale and the tones are the page's call. A station not listed keeps the plain badge, which never
+ * means live. Sent only to a renderer that reports `bikeCounts`; absent or empty means plain badges everywhere.
+ */
+export interface BikeCountsState {
+  ids: readonly Id[];
+  /** Whole numbers, 0 to 999. */
+  n: readonly number[];
+  tone: readonly number[];
+}
+
 export interface SceneSnapshot {
   contextEpoch: number;
   viewport: Viewport;
@@ -559,6 +576,8 @@ export interface SceneSnapshot {
   watches?: readonly FramingWatch[];
   /** The bike station layer (§20), only to a renderer that reports `bikeStations`. Omitted means hidden. */
   bikes?: BikeStationsState;
+  /** Live counts on the bike badges (§20), only to a renderer that reports `bikeCounts`. Omitted means none. */
+  bikeCounts?: BikeCountsState;
 }
 
 export interface SceneTransaction {
@@ -675,6 +694,8 @@ export interface RendererCapabilities {
   continuousCamera?: boolean;
   /** The renderer draws and hit-tests the YouBike stations from its own catalog (`SceneSnapshot.bikes`, §20). Absent: false. */
   bikeStations?: boolean;
+  /** The renderer draws `SceneSnapshot.bikeCounts` on the bike badges (§20). Absent: false. */
+  bikeCounts?: boolean;
 }
 
 export interface RendererDiagnosticsSnapshot {

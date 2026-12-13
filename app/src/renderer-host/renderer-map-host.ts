@@ -13,6 +13,7 @@ import {
   type SceneSnapshot,
   type SemanticHighlight,
   type SignalHead,
+  type BikeCountsState,
   type BikeStationsState,
   type StopPresentation,
   type TPBusRenderer,
@@ -333,15 +334,20 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   /** Show or hide the YouBike stations, and ring the open card's station. A renderer without `bikeStations` draws none. */
   setBikes(bikes: BikeStationsState): void {
     this.bikes = bikes;
-    this.presenter?.updateBikes(bikes);
+    this.presenter?.updateBikes({ bikes });
+  }
+  /** Live counts on the badges near the camera (§20). A renderer without `bikeCounts` draws plain badges; a replacement renderer gets
+   *  them with the next poll (within a minute). */
+  setBikeCounts(counts: BikeCountsState): void {
+    this.presenter?.updateBikes({ bikeCounts: counts });
   }
   /** Hand the app's YouBike catalog to a renderer in the page (`bikeCatalog`); a native renderer has its own copy. */
   setBikeCatalog(stations: readonly BikeStation[]): void {
     this.opts.bikeCatalog?.(stations);
   }
-  /** The renderer draws the YouBike stations (it reported `bikeStations`). */
-  get drawsBikes(): boolean {
-    return !!this.presenter?.rendererCapabilities?.bikeStations;
+  /** What the renderer said it draws (`bikeStations`, `bikeCounts`...); undefined until it starts. */
+  get caps(): RendererCapabilities | null | undefined {
+    return this.presenter?.rendererCapabilities;
   }
 
   /** Renderer recreations after a failure in this session (bounded by the recovery policy), and whether one is being made. */
@@ -567,7 +573,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   }
 
   private noteCapabilities(caps: RendererCapabilities): void {
-    if (caps.bikeStations && this.bikes) this.presenter?.updateBikes(this.bikes); // set before the renderer said it draws them
+    if (caps.bikeStations && this.bikes) this.presenter?.updateBikes({ bikes: this.bikes }); // set before the renderer said it draws them
     if (caps.signalDetail) this.signalFeed.refresh(); // heads sent before the capabilities came went without their look
     if (caps.stopCatalog === this.scene.rendererStopCatalog) return;
     this.scene = { ...this.scene, rendererStopCatalog: caps.stopCatalog };

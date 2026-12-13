@@ -73,8 +73,8 @@ export function renderAboutHtml(
   )}</p>
   <p>${tr(
     lang,
-    'YouBike 2.0 站點：交通部 TDX 雙北站點資料（政府資料開放授權條款第 1 版），非即時；本應用與 YouBike 無關。',
-    'YouBike 2.0 stations: Taipei and New Taipei station data from MOTC TDX (Government Open Data License, v1), not live. Not affiliated with YouBike.',
+    'YouBike 2.0：站點取自交通部 TDX，臺北即時車數取自臺北市政府（政府資料開放授權條款第 1 版）。與 YouBike 無關。',
+    'YouBike 2.0: stations from MOTC TDX, live Taipei counts from Taipei City (Open Government Data License v1). Not affiliated with YouBike.',
   )}</p>
   <p>${tr(
     lang,

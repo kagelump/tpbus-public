@@ -570,7 +570,7 @@ describe('ScenePresenter over TPBusRenderer', () => {
     const p1 = new ScenePresenter({ renderer: plain, generation: 1, initialCamera: taipeiCamera, initialScene: emptyScene });
     await p1.start();
     const sentPlain = vi.spyOn(plain, 'update');
-    p1.updateBikes({ visible: true });
+    p1.updateBikes({ bikes: { visible: true } });
     expect(sentPlain).not.toHaveBeenCalled();
     await p1.dispose();
 
@@ -587,10 +587,12 @@ describe('ScenePresenter over TPBusRenderer', () => {
     });
     await presenter.start();
     const sent = vi.spyOn(r, 'update');
-    presenter.updateBikes({ visible: true });
-    presenter.updateBikes({ visible: true }); // unchanged: not sent again
-    presenter.updateBikes({ visible: true, selectedId: 'TPE1' });
+    presenter.updateBikes({ bikes: { visible: true } });
+    presenter.updateBikes({ bikes: { visible: true } }); // unchanged: not sent again
+    presenter.updateBikes({ bikes: { visible: true, selectedId: 'TPE1' } });
     expect(sent.mock.calls.map(c => c[0].replace.bikes)).toEqual([{ visible: true }, { visible: true, selectedId: 'TPE1' }]);
+    presenter.updateBikes({ bikeCounts: { ids: ['TPE1'], n: [3], tone: [0] } }); // this renderer draws no counts
+    expect(sent).toHaveBeenCalledTimes(2);
 
     const tap: TapEvent = {
       kind: 'tap',

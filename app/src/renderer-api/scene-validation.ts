@@ -61,6 +61,17 @@ export function validFramingWatch(w: FramingWatch): boolean {
   return w.target.kind === 'vehicle' ? !!w.target.id : validLonLat(w.target.coordinate);
 }
 
+function validBikeCounts(c: NonNullable<SceneTransaction['replace']['bikeCounts']>): boolean {
+  const { ids, n, tone } = c;
+  if (!Array.isArray(ids) || !Array.isArray(n) || !Array.isArray(tone) || n.length !== ids.length || tone.length !== ids.length)
+    return false;
+  for (let i = 0; i < ids.length; i++) {
+    const v = n[i]!;
+    if (typeof ids[i] !== 'string' || !ids[i] || !Number.isInteger(v) || v < 0 || v > 999 || !Number.isInteger(tone[i])) return false;
+  }
+  return true;
+}
+
 /**
  * Whether a transaction's non-fleet parts are malformed (the whole transaction is then rejected with `invalidPayload`, atomically).
  * Fleet dependencies are validated separately because they can be recoverable (`missingPath`).
@@ -82,6 +93,7 @@ export function invalidSceneParts(replace: SceneTransaction['replace']): boolean
       (replace.bikes.label !== undefined && (typeof replace.bikes.label !== 'string' || !replace.bikes.selectedId)))
   )
     return true;
+  if (replace.bikeCounts && !validBikeCounts(replace.bikeCounts)) return true;
   if (replace.watches) {
     const ids = new Set<string>();
     for (const w of replace.watches) {

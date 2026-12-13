@@ -12,6 +12,7 @@
 import { rideProfile } from '../../core/ride-power';
 import type {
   BasemapState,
+  BikeCountsState,
   BikeStationsState,
   LocationPresentation,
   RenderProfile,
@@ -92,6 +93,10 @@ export class GlSceneFeed implements SceneSink {
   /** The bike station layer: shown or hidden, and the open card's station ringed. */
   setBikes(bikes: BikeStationsState | undefined): void {
     this.scene.bikes.setState(bikes);
+  }
+
+  setBikeCounts(counts: BikeCountsState | undefined): void {
+    this.scene.bikes.setCounts(counts);
   }
 
   /** A bus is followed (the ride): the bus layer draws the ride's look and cadence, and the signals' countdowns go on its canvas. */

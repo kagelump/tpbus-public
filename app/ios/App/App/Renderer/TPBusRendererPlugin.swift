@@ -113,6 +113,7 @@ public final class TPBusRendererPlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMes
         "stopCatalog": NativeRendererController.stopCatalogURL != nil,
         "routeShapes": !NativeRendererController.routeShapeBases.isEmpty,
         "bikeStations": NativeRendererController.bikeCatalogURL != nil,
+        "bikeCounts": NativeRendererController.bikeCatalogURL != nil,
         "compactMotion": true,
       ])
     }

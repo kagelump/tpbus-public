@@ -9,6 +9,7 @@ import { SignalLayer } from './signal-layer';
 import type * as maplibregl from 'maplibre-gl';
 import { StopLayer } from './stop-layer';
 import { BikeLayer } from './bike-layer';
+import { withLocalCjk } from '../../data/base-style';
 import type { AppCamera } from '../../presentation/app-camera';
 import type { Place } from '../../core/types';
 import { pointAlong } from '../../core/geo';
@@ -540,7 +541,7 @@ export class GlScene {
     this.stops = new StopLayer(m, 'bus-label', opts.appCamera);
     this.stops.setPlaces(places, weightOf);
     this.stops.setLanguage(opts.lang); // dots and a few labels: above the lights, below the bus labels
-    this.bikes = new BikeLayer(m, 'stop-halo'); // above the lights, below the stop dots and labels: a stop wins where both sit
+    this.bikes = new BikeLayer(m, 'stop-halo', withLocalCjk(['Noto Sans Bold'])); // above the lights, below the stop dots and labels: a stop wins where both sit
     tlog('map: stop layer ready', t0);
     this.labels = new LabelLayer(m, this.Marker);
     if (!perfFlag('nochevoverlay')) this.chevOverlay = new ChevronOverlay(m);

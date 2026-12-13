@@ -6,42 +6,41 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import type * as maplibregl from 'maplibre-gl';
 import type { BikeStation } from '../../core/bike-stations';
 import { BIKE_FADE_ZOOM, BIKE_MIN_ZOOM } from '../../core/bike-zoom';
-import type { BikeStationsState } from '../../renderer-api';
+import type { BikeCountsState, BikeStationsState } from '../../renderer-api';
 import { styleWritable } from './map-rebuild';
 
 export const BIKE_SOURCE = 'bikes';
-export const BIKE_LAYERS = ['bike-ring', 'bike-icon', 'bike-label'] as const;
+export const BIKE_COUNT_SOURCE = 'bike-counts';
+export const BIKE_LAYERS = ['bike-ring', 'bike-icon', 'bike-count-dot', 'bike-count', 'bike-label'] as const;
+/** From this zoom a counted station's badge is a pill with its number; below it, a plain disc in the count's tone. */
+export const BIKE_COUNT_ZOOM = 16;
 const IMAGE = 'bike-badge';
 import { BIKE_BLUE, BIKE_INK } from '../../ui/bike-glyph';
-import { withLocalCjk } from '../../data/base-style';
 /** Pixels round a tap that still find a badge: a 44 pt target (stops still win where both are hit). */
 const HIT_PX = 22;
 
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 
-/** A bicycle in white on a round blue badge with a white ring and a soft shadow, on a `px` CSS pixel canvas drawn at `scale`: the disc
- *  is 24 px across, the rest is room for the shadow. */
-export function drawBikeBadge(ctx: CanvasRenderingContext2D, px: number, scale: number): void {
-  const s = px * scale,
-    c = s / 2,
-    r = 12 * scale;
-  ctx.clearRect(0, 0, s, s);
-  ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.28)';
-  ctx.shadowBlur = 3 * scale;
-  ctx.shadowOffsetY = 1 * scale;
-  ctx.beginPath();
-  ctx.arc(c, c, r, 0, Math.PI * 2);
-  ctx.fillStyle = BIKE_BLUE;
-  ctx.fill();
-  ctx.restore();
-  ctx.lineWidth = 2 * scale;
-  ctx.strokeStyle = '#ffffff';
-  ctx.stroke();
-  // The bicycle, in a 24-unit box centred on the badge.
-  const u = (2 * r * 0.62) / 24,
-    x = (v: number) => c + (v - 12) * u,
-    y = (v: number) => c + (v - 12) * u;
+/** A badge's colours: its fill, the ring round it and the bicycle (and a count's text). */
+export interface BikeLook {
+  fill: string;
+  ring: string;
+  ink: string;
+}
+/** The tones a count's badge reads in (renderer-api `BikeTone`, by index): normal, empty (hollow), out of service (grey), warn. */
+export const BIKE_TONE_LOOKS: readonly BikeLook[] = [
+  { fill: BIKE_BLUE, ring: '#ffffff', ink: '#ffffff' },
+  { fill: '#ffffff', ring: BIKE_BLUE, ink: BIKE_BLUE },
+  { fill: '#8a9099', ring: '#ffffff', ink: '#ffffff' },
+  { fill: BIKE_BLUE, ring: '#e8a33d', ink: '#ffffff' },
+];
+
+/** The bicycle (a 24-unit box), centred on (cx, cy), `size` px across. */
+function drawBicycle(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number, ink: string): void {
+  const u = size / 24,
+    x = (v: number) => cx + (v - 12) * u,
+    y = (v: number) => cy + (v - 12) * u;
+  ctx.strokeStyle = ink;
   ctx.lineWidth = 2 * u;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -64,6 +63,67 @@ export function drawBikeBadge(ctx: CanvasRenderingContext2D, px: number, scale: 
   ctx.stroke();
 }
 
+/** A rounded shape (a disc when w = h) with a soft shadow, filled and ringed in `look`. */
+function drawBody(ctx: CanvasRenderingContext2D, cx: number, cy: number, w: number, h: number, scale: number, look: BikeLook): void {
+  const r = h / 2,
+    path = () => {
+      ctx.beginPath();
+      ctx.moveTo(cx - w / 2 + r, cy - r);
+      ctx.lineTo(cx + w / 2 - r, cy - r);
+      ctx.arc(cx + w / 2 - r, cy, r, -Math.PI / 2, Math.PI / 2);
+      ctx.lineTo(cx - w / 2 + r, cy + r);
+      ctx.arc(cx - w / 2 + r, cy, r, Math.PI / 2, (Math.PI * 3) / 2);
+      ctx.closePath();
+    };
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.28)';
+  ctx.shadowBlur = 3 * scale;
+  ctx.shadowOffsetY = 1 * scale;
+  path();
+  ctx.fillStyle = look.fill;
+  ctx.fill();
+  ctx.restore();
+  path();
+  ctx.lineWidth = 2 * scale;
+  ctx.strokeStyle = look.ring;
+  ctx.stroke();
+}
+
+/** A bicycle on a round badge with a ring and a soft shadow, on a `px` CSS pixel canvas drawn at `scale`: the disc is 24 px across, the
+ *  rest is room for the shadow. */
+export function drawBikeBadge(ctx: CanvasRenderingContext2D, px: number, scale: number, look: BikeLook = BIKE_TONE_LOOKS[0]!): void {
+  const s = px * scale,
+    c = s / 2,
+    d = 24 * scale;
+  ctx.clearRect(0, 0, s, s);
+  drawBody(ctx, c, c, d, d, scale, look);
+  drawBicycle(ctx, c, c, d * 0.62, look.ink);
+}
+
+/** Size of a count's pill (CSS px, without the shadow margin) and where its number is centred, from the pill's centre. */
+export const BIKE_PILL = { w: 48, h: 24, margin: 3, textDx: 9 } as const;
+
+/** A count's pill: the bicycle at its left, room for "99+" at its right (the number is the layer's text). */
+export function drawBikePill(ctx: CanvasRenderingContext2D, scale: number, look: BikeLook): void {
+  const w = (BIKE_PILL.w + BIKE_PILL.margin * 2) * scale,
+    h = (BIKE_PILL.h + BIKE_PILL.margin * 2) * scale,
+    pw = BIKE_PILL.w * scale,
+    ph = BIKE_PILL.h * scale;
+  ctx.clearRect(0, 0, w, h);
+  drawBody(ctx, w / 2, h / 2, pw, ph, scale, look);
+  drawBicycle(ctx, w / 2 - pw / 2 + ph / 2 + 1 * scale, h / 2, ph * 0.62, look.ink);
+}
+
+/** A count as the pill shows it: above 99, "99+". */
+export function bikeCountText(n: number): string {
+  return n > 99 ? '99+' : String(Math.max(0, Math.round(n)));
+}
+
+/** A tone the renderer knows (`BIKE_TONE_LOOKS`), or normal. */
+export function bikeToneIndex(tone: number | undefined): number {
+  return tone !== undefined && Number.isInteger(tone) && tone >= 0 && tone < BIKE_TONE_LOOKS.length ? tone : 0;
+}
+
 function stationFeatures(stations: readonly BikeStation[]): GeoJSON.FeatureCollection {
   return {
     type: 'FeatureCollection',
@@ -76,11 +136,16 @@ export class BikeLayer {
   private state: BikeStationsState = { visible: false };
   /** Whether the source holds the stations (written once, when first shown). */
   private written = false;
+  private counts: BikeCountsState | undefined;
+  private countsWritten = true;
+  private byId: ReadonlyMap<string, BikeStation> | null = null;
 
   constructor(
     private readonly map: MapLibreMap,
     /** The layer the badges go under (the stop dots' lowest). */
     before: string | undefined,
+    /** The labels' and numbers' font stack (base-style `withLocalCjk`, passed in so this chunk shares no module with the map's). */
+    font: string[],
   ) {
     const m = map;
     this.addImage();
@@ -119,6 +184,51 @@ export class BikeLayer {
       },
       before,
     );
+    // Live counts (§20 `bikeCounts`), over the plain badges of the stations they name: below BIKE_COUNT_ZOOM a disc in the count's tone
+    // (normal adds nothing there), from it a pill with the number. Image and text are written per feature (`img`, `t`), no expressions.
+    m.addSource(BIKE_COUNT_SOURCE, { type: 'geojson', data: EMPTY });
+    m.addLayer(
+      {
+        id: 'bike-count-dot',
+        type: 'symbol',
+        source: BIKE_COUNT_SOURCE,
+        minzoom: BIKE_MIN_ZOOM,
+        maxzoom: BIKE_COUNT_ZOOM,
+        filter: ['!=', ['get', 'tone'], 0],
+        layout: {
+          visibility: 'none',
+          'icon-image': ['get', 'dot'],
+          'icon-size': ['interpolate', ['linear'], ['zoom'], BIKE_MIN_ZOOM, 0.7, 18, 1],
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+        },
+        paint: { 'icon-opacity': ['interpolate', ['linear'], ['zoom'], BIKE_MIN_ZOOM, 0, BIKE_MIN_ZOOM + BIKE_FADE_ZOOM, 1] },
+      },
+      before,
+    );
+    m.addLayer(
+      {
+        id: 'bike-count',
+        type: 'symbol',
+        source: BIKE_COUNT_SOURCE,
+        minzoom: BIKE_COUNT_ZOOM,
+        layout: {
+          visibility: 'none',
+          'icon-image': ['get', 'img'],
+          'icon-size': ['interpolate', ['linear'], ['zoom'], BIKE_COUNT_ZOOM, 0.85, 18, 1],
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+          'text-field': ['get', 't'],
+          'text-font': font,
+          'text-size': ['interpolate', ['linear'], ['zoom'], BIKE_COUNT_ZOOM, 11.5, 18, 13.5],
+          'text-offset': [BIKE_PILL.textDx / 13.5, 0], // the pill's number area, in ems: icon and text scale together (0.85 × 13.5 ≈ 11.5)
+          'text-allow-overlap': true,
+          'text-ignore-placement': true,
+        },
+        paint: { 'text-color': ['get', 'ink'] },
+      },
+      before,
+    );
     // The tapped station's label (name, then "YouBike 2.0 · N docks"), the page's text: on top of the map's own labels and the stops'.
     m.addLayer({
       id: 'bike-label',
@@ -129,7 +239,7 @@ export class BikeLayer {
       layout: {
         visibility: 'none',
         'text-field': '',
-        'text-font': withLocalCjk(['Noto Sans Bold']),
+        'text-font': font,
         'text-size': ['interpolate', ['linear'], ['zoom'], BIKE_MIN_ZOOM, 13, 18, 14],
         'text-line-height': 1.25,
         'text-max-width': 12,
@@ -146,21 +256,39 @@ export class BikeLayer {
 
   private addImage() {
     if (this.map.hasImage(IMAGE) || typeof document === 'undefined') return;
-    const px = 30,
-      scale = 2,
-      canvas = document.createElement('canvas');
-    canvas.width = canvas.height = px * scale;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    drawBikeBadge(ctx, px, scale);
-    this.map.addImage(IMAGE, ctx.getImageData(0, 0, px * scale, px * scale), { pixelRatio: scale });
+    const scale = 2,
+      put = (name: string, w: number, h: number, draw: (ctx: CanvasRenderingContext2D) => void) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = w * scale;
+        canvas.height = h * scale;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        draw(ctx);
+        this.map.addImage(name, ctx.getImageData(0, 0, w * scale, h * scale), { pixelRatio: scale });
+      };
+    put(IMAGE, 30, 30, ctx => drawBikeBadge(ctx, 30, scale));
+    const pw = BIKE_PILL.w + BIKE_PILL.margin * 2,
+      ph = BIKE_PILL.h + BIKE_PILL.margin * 2;
+    BIKE_TONE_LOOKS.forEach((look, tone) => {
+      put(`${IMAGE}-dot${tone}`, 30, 30, ctx => drawBikeBadge(ctx, 30, scale, look));
+      put(`${IMAGE}-pill${tone}`, pw, ph, ctx => drawBikePill(ctx, scale, look));
+    });
   }
 
   /** The catalog (the app's youbike.json): drawn once the layer is visible. */
   setStations(stations: readonly BikeStation[]): void {
     if (stations === this.stations) return;
     this.stations = stations;
+    this.byId = null;
     this.written = false;
+    this.countsWritten = false;
+    this.apply();
+  }
+
+  /** Live counts: a pill (or a toned disc) on each named station the catalog has; the rest keep the plain badge. */
+  setCounts(counts: BikeCountsState | undefined): void {
+    this.counts = counts;
+    this.countsWritten = false;
     this.apply();
   }
 
@@ -191,6 +319,32 @@ export class BikeLayer {
     return best;
   }
 
+  private countFeatures(): GeoJSON.FeatureCollection {
+    const c = this.counts;
+    if (!c?.ids.length) return EMPTY;
+    const byId = (this.byId ??= new Map(this.stations.map(s => [s.id, s])));
+    const features: GeoJSON.Feature[] = [];
+    c.ids.forEach((id, i) => {
+      const s = byId.get(id);
+      if (!s) return;
+      const n = c.n[i] ?? 0,
+        tone = bikeToneIndex(c.tone[i]);
+      features.push({
+        type: 'Feature',
+        properties: {
+          id,
+          tone,
+          t: bikeCountText(n),
+          dot: `${IMAGE}-dot${tone}`,
+          img: `${IMAGE}-pill${tone}`,
+          ink: BIKE_TONE_LOOKS[tone]!.ink,
+        },
+        geometry: { type: 'Point', coordinates: [s.lon, s.lat] },
+      });
+    });
+    return { type: 'FeatureCollection', features };
+  }
+
   /** After MapLibre rebuilt its style: the snapshot kept the data, the layers and their visibility; write the selection again. */
   restoreMapState(): void {
     this.addImage();
@@ -203,6 +357,10 @@ export class BikeLayer {
     if (on && !this.written) {
       (this.map.getSource(BIKE_SOURCE) as maplibregl.GeoJSONSource | undefined)?.setData(stationFeatures(this.stations));
       this.written = true;
+    }
+    if (on && !this.countsWritten) {
+      (this.map.getSource(BIKE_COUNT_SOURCE) as maplibregl.GeoJSONSource | undefined)?.setData(this.countFeatures());
+      this.countsWritten = true;
     }
     for (const id of BIKE_LAYERS) this.map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
     const sel = ['==', ['get', 'id'], this.state.selectedId ?? ''] as maplibregl.FilterSpecification;

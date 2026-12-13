@@ -27,6 +27,7 @@ import type {
   LocationPresentation,
   RenderProfile,
   SignalHead,
+  BikeCountsState,
   BikeStationsState,
   TransitContext,
   Viewport,
@@ -725,6 +726,10 @@ export class MapLibreDriver implements GlMapDriver {
   }
   setBikes(bikes: BikeStationsState | undefined): void {
     this.scene?.setBikes?.(bikes);
+  }
+
+  setBikeCounts(counts: BikeCountsState | undefined): void {
+    this.scene?.setBikeCounts?.(counts);
   }
 
   /** Whether the map shows at all (the scene profile's visibility). */

@@ -1449,10 +1449,10 @@ export function bootstrap(env: AppEnv): void {
       tlog('stops drawn from the quick copy', tBoot, { places: q.places.length });
     });
     ensureMapCard();
-    bikeZoom(mapHost.camera().zoom);
-    mapEvents.freeMove.on(c => bikeZoom(c.zoom));
-    mapEvents.stopMove.on(c => bikeZoom(c.zoom));
-    mapEvents.routeGestureMove.on(c => bikeZoom(c.zoom));
+    bikeMove(mapHost.camera());
+    mapEvents.freeMove.on(bikeMove);
+    mapEvents.stopMove.on(bikeMove);
+    mapEvents.routeGestureMove.on(bikeMove);
     mapEvents.bikeTap.on(id => {
       mapCard?.close(); // the label replaces any open card
       bikes(b => b.tap(id));
@@ -4042,7 +4042,7 @@ export function bootstrap(env: AppEnv): void {
   /** The controller once its chunk is in (a tap elsewhere clears its label synchronously). */
   let bikeCtl: BikeStationsController | null = null;
   const bikes = (then: (b: BikeStationsController) => void) => void bikeStations?.then(b => b && then(b));
-  function bikeZoom(zoom: number) {
+  function bikeMove({ zoom, center }: Camera) {
     if (!bikeStations && zoom >= BIKE_LOAD_ZOOM)
       bikeStations = import('../features/bikes')
         .then(m =>
@@ -4051,7 +4051,8 @@ export function bootstrap(env: AppEnv): void {
             nativeVersion: () => nativeVersion(OTA?.updater),
             fetch: liveGeoFetch,
             map: mapHost,
-            drawn: () => mapHost.drawsBikes,
+            drawn: () => !!mapHost.caps?.bikeStations,
+            countsDrawn: () => !!mapHost.caps?.bikeCounts,
             announce,
             lang: () => uiLang(),
           }),
@@ -4061,7 +4062,7 @@ export function bootstrap(env: AppEnv): void {
           bikeStations = null; // a chunk that failed to load is asked for again on the next move
           return null;
         });
-    bikes(b => b.zoomed(zoom));
+    bikes(b => b.moved(zoom, center));
   }
   /** The bottom card (a tapped light, or the chooser for overlapping stops); created once the map is up. */
   function ensureMapCard(): MapCard {
