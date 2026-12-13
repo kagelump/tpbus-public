@@ -322,6 +322,16 @@ export function themeStyle(style: any, themes: ViewThemes = DEFAULT_THEMES): any
   const transit = s.layers.find((l: any) => l.id === 'poi_transit');
   if (transit) transit.filter = ['match', ['get', 'class'], ['airport', 'rail'], true, false];
   const keep = ['!', ['match', ['get', 'class'], ['bus', ...POI_DROPPED_CLASSES], true, false]];
+  // Shops come back close in (z18): a 7-Eleven or FamilyMart is how riders describe where a stop is (UX review).
+  const r20 = s.layers.findIndex((l: any) => l.id === 'poi_r20');
+  if (r20 >= 0) {
+    const shops = structuredClone(s.layers[r20]);
+    shops.id = 'poi_shop';
+    shops.minzoom = 18;
+    shops.filter = ['all', ['match', ['geometry-type'], ['MultiPoint', 'Point'], true, false], ['==', ['get', 'class'], 'shop']];
+    shops.layout = { ...(shops.layout ?? {}), 'text-size': 11 };
+    s.layers.splice(r20 + 1, 0, shops);
+  }
   for (const l of s.layers) {
     if (l['source-layer'] === 'poi' && l.type === 'symbol' && l !== transit) {
       l.filter = l.filter ? ['all', l.filter, keep] : keep;

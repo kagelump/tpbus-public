@@ -38,6 +38,11 @@ describe('themeStyle: base map points of interest step back for transit', () => 
     expect(JSON.stringify(f)).not.toContain('"hospital"');
   });
 
+  it('brings shops back at z18 only (convenience stores are landmarks)', () => {
+    expect(byId('poi_shop').minzoom).toBe(18);
+    expect(JSON.stringify(byId('poi_shop').filter)).toContain('"shop"');
+  });
+
   it('holds one-way arrows to z17 and leaves street names alone', () => {
     expect(byId('road_one_way_arrow').minzoom).toBe(17);
     expect(byId('highway-name-major').minzoom).toBe(12.2);

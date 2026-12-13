@@ -98,7 +98,7 @@ export const BIKE_PILL = { w: 40, h: 20, margin: 2, textDx: 8 } as const;
 /** The plain badge's scale by zoom (24 px disc): about 12 px at z15, 14 at z16, 19 at z18, under the stops' 14–17 px markers. */
 const BADGE_SIZE: maplibregl.ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], BIKE_MIN_ZOOM, 0.5, 16, 0.6, 18, 0.8];
 /** A dimmed badge's opacity (§20 `dim`: a stop or route is open). */
-const DIM_OPACITY = 0.45;
+const DIM_OPACITY = 0.6; // UX review: 0.45 fell under WCAG 1.4.11's 3:1 on the light map
 const fadeIn = (to: number): maplibregl.ExpressionSpecification => [
   'interpolate',
   ['linear'],

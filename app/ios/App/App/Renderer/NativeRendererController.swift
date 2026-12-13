@@ -211,7 +211,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
   private static let bikeCountZoom = 16.5
   /** The plain badge's scale by zoom (24 pt disc: about 12 pt at z15, 14 at z16, 19 at z18), and a dimmed badge's opacity (§20 `dim`). */
   private static let bikeBadgeScale: [Double: Double] = [bikeMinZoom: 0.5, 16: 0.6, 18: 0.8]
-  private static let bikeDimOpacity = 0.45
+  private static let bikeDimOpacity = 0.6
   /** Whether the bike icon's opacity is the dimmed one (nil: not yet set on this style). */
   private var bikeDimmed: Bool?
   private var bikeCatalogLoading = false
@@ -2465,7 +2465,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     let opacity = NSExpression(forConstantValue: subdued ? 0.55 : 1.0)
     // The ranked POI layers only (core/ride-power.ts RIDE_HIDDEN_SYMBOLS): rail and airports (poi_transit) orient a ride and stay as they are.
     for layer in style.layers {
-      guard ["poi_r20", "poi_r7", "poi_r1"].contains(layer.identifier), let sym = layer as? MLNSymbolStyleLayer else { continue }
+      guard ["poi_r20", "poi_r7", "poi_r1", "poi_shop"].contains(layer.identifier), let sym = layer as? MLNSymbolStyleLayer else { continue }
       sym.isVisible = !lowPower
       sym.iconOpacity = opacity
       sym.textOpacity = opacity

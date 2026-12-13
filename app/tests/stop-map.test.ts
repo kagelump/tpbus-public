@@ -41,19 +41,18 @@ describe('stop features', () => {
     expect(m.get('c')!).toBeGreaterThan(m.get('b')!);
     expect(m.get('c')).toBeCloseTo(1);
   });
-  it('label text: drops a trailing parenthetical; capped at 20 chars (en) or 10 (zh)', () => {
-    expect(labelText({ name: '關渡國小', nameEn: 'Guandu Elementary School (Taipei Chengshih University)' }, 'en')).toBe(
-      'Guandu Elementary…',
-    );
+  it('label text: en drops a trailing parenthetical, shortens words, cut at 24 on a word; zh keeps its bracket, cut at 12', () => {
+    expect(labelText({ name: '關渡國小', nameEn: 'Guandu Elementary School (Taipei Chengshih University)' }, 'en')).toBe('Guandu Elem.');
     expect(labelText({ name: 'x', nameEn: 'Taipei City Hall (Zhongxiao)' }, 'en')).toBe('Taipei City Hall');
     expect(labelText({ name: '關渡國小', nameEn: 'Guandu Elementary School (Taipei Chengshih University)' }, 'zh-Hant')).toBe('關渡國小');
     const long = labelText({ name: 'x', nameEn: 'A very long stop name that goes past the limit' }, 'en');
-    expect(long.length).toBeLessThanOrEqual(20);
+    expect(long.length).toBeLessThanOrEqual(24);
     expect(long.endsWith('…')).toBe(true);
     expect(labelText({ name: '甲' }, 'en')).toBe('甲');
-    expect(labelText({ name: '捷運市政府站(忠孝)' }, 'zh-Hant')).toBe('捷運市政府站');
-    expect(labelText({ name: '一二三四五六七八九十十一' }, 'zh-Hant')).toBe('一二三四五六七八九…');
-    expect(labelText({ name: '一二三四五六七八九十' }, 'zh-Hant')).toBe('一二三四五六七八九十');
+    expect(labelText({ name: '幼華高中(大業)' }, 'zh-Hant')).toBe('幼華高中(大業)');
+    expect(labelText({ name: '一二三四五六七八九十十一十二' }, 'zh-Hant')).toBe('一二三四五六七八九十十…');
+    expect(labelText({ name: 'x', nameEn: 'Chongqing & Zhongxiao Rd. Entrance' }, 'en')).toBe('Chongqing & Zhongxiao…');
+    expect(labelText({ name: 'x', nameEn: 'Minsheng E. Rd. & Fuxing N. Rd. Intersection' }, 'en')).toBe('Minsheng E. Rd.…');
   });
 });
 
