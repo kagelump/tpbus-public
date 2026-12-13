@@ -288,7 +288,7 @@ export function mountDebug(
       traces.share().then(
         count =>
           (result.textContent = count ? `${count} ride ${count === 1 ? 'trace' : 'traces'} offered to share.` : 'No ride traces kept yet.'),
-        e => (result.textContent = `Could not share: ${String(e)}`),
+        e => (result.textContent = `Could not share: ${e instanceof Error ? e.message : String(e)}`),
       );
     });
     host.append(share, result);

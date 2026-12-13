@@ -409,6 +409,7 @@ class RideReminderPlugin : Plugin() {
     /** The kept ride traces (RideTrace), newest first, offered to the system share sheet. */
     @PluginMethod
     fun shareTraces(call: PluginCall) = ui {
+        RideTrace.flush()
         val files = RideTrace.files(context)
         if (files.isEmpty()) { call.resolve(JSObject().put("count", 0)); return@ui }
         runCatching {

@@ -43,6 +43,11 @@ internal class RideTrace private constructor(private val file: File) {
             RideTrace(file)
         }.getOrNull()
 
+        /** Waits (up to 2 s) for the lines already handed to [write] to reach their files, so a share right after a ride ends is whole. */
+        fun flush() {
+            runCatching { writer.submit {}.get(2, java.util.concurrent.TimeUnit.SECONDS) }
+        }
+
         /** The kept traces, newest first. */
         fun files(context: Context): List<File> =
             folder(context).listFiles { f -> f.name.endsWith(".jsonl") }?.sortedByDescending { it.lastModified() } ?: emptyList()

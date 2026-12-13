@@ -516,8 +516,10 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
         case let .progress(next, reason, confidence, values):
             // Only a fix the policy accepts can raise the alert (`alert` reads it after the notification settings come back).
             ride.latestFix = latest
-            // A pending alert check sends the fix that raised it, unless a later fix took it back.
-            if let alerting { ride.alertFix = alerting } else if !RideReminderPolicy.keepsAlert(result) { ride.alertFix = nil }
+            // A pending alert check sends the fix that raised it, unless a fix since (in this delivery too) took it back.
+            if let alerting { ride.alertFix = alerting } else if matches.contains(where: { !$0.setAside && !RideReminderPolicy.keepsAlert($0) }) {
+                ride.alertFix = nil
+            }
             state = next
             ride.status["reason"] = reason
             ride.status["confidence"] = confidence
