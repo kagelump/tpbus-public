@@ -12,7 +12,17 @@ import { norm } from '../search';
 import { canonicalNumber, numberText, streetAt } from './addrpack';
 import { locate, nearestNumber, touchPack, type AddressBook, type AddressLayer } from './address-book';
 import { aliasesOf, poiId, type PoiTable } from './pois';
-import { buildKeyColumn, Candidates, exactRows, Match, scanInto, scanKeys, type KeyColumn, type KeyMatch } from './key-column';
+import {
+  buildKeyColumn,
+  Candidates,
+  exactRows,
+  Match,
+  rowsStartingWith,
+  scanInto,
+  scanKeys,
+  type KeyColumn,
+  type KeyMatch,
+} from './key-column';
 import { textAt } from './text-column';
 
 export { Match };
@@ -174,12 +184,13 @@ function sectionNumeral(n: number): string {
 
 // A house number typed before the street, the way it is said in English (689 民族東路): the number, then a name that does not end in one.
 const FLOOR_END = /(?:\d+樓|\d+[Ff]|[Bb]\d+[Ff]?|地下\d*樓?)$/;
-const NUMBER_FIRST = /^((?:臨|建)?\d+(?:號)?(?:(?:之|-)\d+)?號?)(\p{Script=Han}.*\D)$/u;
+// (no dash form in front: 7-11 重慶南路 is a shop, not 7之11)
+const NUMBER_FIRST = /^((?:臨|建)?\d+(?:號)?(?:之\d+)?號?)(\p{Script=Han}.*\D)$/u;
 
 /** A road or street name that could go on with a section (路, 街, 大道, not one that already names its 段). */
 const SECTIONED = /(?:路|街|大道)$/;
-/** 一段 to 十段: Taiwan's longest roads stop at 8. */
-const SECTIONS = Array.from({ length: 10 }, (_, i) => NUMERALS[i + 1] + '段');
+/** 一段 to 十段 (Taiwan's longest roads stop at 8), as the section after a road's name. */
+const SECTION = /^(?:[一二三四五六七八九]|十)段$/;
 
 /** 重慶南路1段 → 重慶南路一段, as the street names write sections. */
 const sectionsAsNamed = (s: string): string =>
@@ -237,13 +248,17 @@ function streetsNamed(ix: PlaceIndex, head: string, bare: boolean): { streets: n
   for (let cut = 0; cut < (bare ? 1 : head.length - 1) && !streets.length; cut++) {
     const key = head.slice(cut);
     const lead = head.slice(0, cut);
-    const keys = SECTIONED.test(key) ? [key, ...SECTIONS.map(n => key + n)] : [key];
-    names = 0;
-    for (const k of keys) {
-      const before = streets.length;
-      for (const street of exactRows(ix.streetKeys, k, Infinity)) if (leadFits(ix, street, lead)) streets.push(street);
-      if (streets.length > before) names++;
-    }
+    // the key and, for a road, the key with any section after it, in one pass
+    const found = SECTIONED.test(key)
+      ? rowsStartingWith(ix.streetKeys, key, tail => tail === '' || SECTION.test(tail))
+      : exactRows(ix.streetKeys, key, Infinity);
+    const matched = new Set<string>();
+    for (const street of found)
+      if (leadFits(ix, street, lead)) {
+        streets.push(street);
+        matched.add(textAt(ix.addresses.streets.names, street));
+      }
+    names = matched.size;
   }
   return { streets, names };
 }
@@ -497,6 +512,8 @@ export function searchPlaces(ix: PlaceIndex, query: string, opts: PlaceSearchOpt
     else ranked[at] = { ...row, order: ranked[at]!.order };
   }
   ranked.sort((a, b) => a.match - b.match || Number(a.alias) - Number(b.alias) || a.d - b.d || a.len - b.len || a.order - b.order);
-  const shown = addresses.slice(0, Math.max(Math.ceil(limit / 2), limit - ranked.length));
-  return [...shown, ...ranked.map(r => r.hit)].slice(0, limit);
+  // a door that is (or will be) where asked comes first; a closest-number stand-in only after every place that matches
+  const asked = addresses.filter(h => !h.nearest);
+  const shown = asked.slice(0, Math.max(Math.ceil(limit / 2), limit - ranked.length));
+  return [...shown, ...ranked.map(r => r.hit), ...addresses.filter(h => h.nearest)].slice(0, limit);
 }

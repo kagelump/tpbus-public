@@ -3,6 +3,7 @@
 // section after the bus results, never mixed into them. Tapping a row opens the journey planner to it (Ryan, 2026-12-11).
 import { distM } from '../../core/geo';
 import { tr, type Lang } from '../../core/i18n';
+import { canonicalNumber, DEFAULT_ESTIMATE_LIMITS } from '../../core/places/addrpack';
 import { districtAt, regionOf, type Gazetteer } from '../../core/places/gazetteer';
 import { poiName } from '../../core/places/pois';
 import type { PlaceHit } from '../../core/places/place-search';
@@ -116,7 +117,8 @@ export function placeRows(places: Places, hits: readonly PlaceHit[], lang: Lang,
         sub,
         lat,
         lon,
-        approx: precision !== 'exact' && !h.nearest, // the closest number is a real door
+        // the closest number is a real door, but far from the asked one it is only a guess at where the rider means
+        approx: precision !== 'exact' && !(h.nearest && numberGap(h.number, h.nearest) <= CLOSE_NUMBERS),
         pending: h.pending,
         inArea: PLAN_REGIONS.has(w.region),
         distM: d,
@@ -127,6 +129,16 @@ export function placeRows(places: Places, hits: readonly PlaceHit[], lang: Lang,
   }
   return out;
 }
+
+/** How far apart two house numbers are (their base numbers), or Infinity when either isn't one. */
+function numberGap(a: string, b: string): number {
+  const x = canonicalNumber(a);
+  const y = canonicalNumber(b);
+  return x && y ? Math.abs(x[1] - y[1]) : Infinity;
+}
+
+/** A closest number within this many of the asked one is a door the rider can head for (as house-number estimates use: maxGap). */
+const CLOSE_NUMBERS = DEFAULT_ESTIMATE_LIMITS.maxGap;
 
 /** A row as one end of a trip. */
 export function placeEndpoint(r: PlaceRow): PlanPoint {

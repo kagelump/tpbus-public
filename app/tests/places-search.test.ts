@@ -170,6 +170,10 @@ describe('searchAddress', () => {
     // with a space after it, the number in front is the door even before a city or district
     expect(one('122 台北市重慶南路一段')).toEqual([['臺北市中正區重慶南路一段122', 'exact']]);
     expect(one('122 中正區重慶南路一段')).toEqual([['臺北市中正區重慶南路一段122', 'exact']]);
+    // no space and a bare street: read as the door, since a postcode and a street alone would be no address
+    expect(searchAddress(ix, '100重慶南路一段')[0]).toMatchObject({ number: '100', nearest: '110' });
+    // a dash form in front is a shop name (7-11), not a door
+    expect(one('7-11 重慶南路一段')).toEqual([]);
     // a postcode before a street with its own number
     expect(one('100 重慶南路一段122號')).toEqual([['臺北市中正區重慶南路一段122', 'exact']]);
     // a floor after the street goes
