@@ -538,7 +538,16 @@ export function buildRouteLanes(
       } else add(GC, { ...rev, contra: true });
     }
   }
-  const stats = { located: 0, noNeighbors: 0, noRoad: 0, outBranches: 0, inBranches: 0, contraflowBranches: 0, bestEffortBranches: 0 },
+  const stats = {
+      located: 0,
+      noNeighbors: 0,
+      noRoad: 0,
+      outBranches: 0,
+      inBranches: 0,
+      contraflowBranches: 0,
+      bestEffortBranches: 0,
+      loopBranches: 0,
+    },
     out: LaneFeature[] = [];
   const offOf = (t: Record<string, string>) => (t.oneway === 'yes' || t.oneway === '-1' ? LANE.offsetOneWayM : LANE.offsetTwoWayM);
   const walk = (g: Graph, start: Edge, s0: number, target: XY, dir: 'out' | 'in', cfg: { maxM: number; reachM: number; lostM: number }) => {
@@ -714,8 +723,12 @@ export function buildRouteLanes(
         stats.contraflowBranches += res.length;
         if (!res.length) {
           res = branches(G, dir, targets, false);
-          if (!res.length) res = branches(G, dir, targets, false, true);
           stats.bestEffortBranches += res.length;
+          // loop mode only differs where the stop has a compass bearing (it keeps the carriageway that agrees with it)
+          if (!res.length && BEAR[l.bearing] !== undefined) {
+            res = branches(G, dir, targets, false, true);
+            stats.loopBranches += res.length;
+          }
         }
       }
       for (const r of res) {
@@ -797,6 +810,7 @@ export function buildRouteLanesTwoPass(
       inBranches: rl.stats.inBranches! + (rl2.stats.inBranches ?? 0),
       contraflowBranches: rl.stats.contraflowBranches! + (rl2.stats.contraflowBranches ?? 0),
       bestEffortBranches: rl.stats.bestEffortBranches! + (rl2.stats.bestEffortBranches ?? 0),
+      loopBranches: rl.stats.loopBranches! + (rl2.stats.loopBranches ?? 0),
       secondPassAttempted: missing.length,
       secondPassPlaced: got,
       secondPassFeatures: rl2.features.length,
