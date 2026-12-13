@@ -409,6 +409,10 @@ const tradeRows = (detail: RouteDetail, lang: Lang): string =>
     .map(([dt, dd]) => `<div><dt>${esc(dt)}</dt><dd>${esc(dd)}</dd></div>`)
     .join('');
 
+/** A city route's fare rows (features/route/fares fills them when "Route info" opens); a route whose source gives its fare shows that. */
+const cityFares = (detail: RouteDetail, dir: RouteDirectionDetail): string =>
+  !detail.fare && /^(?:tpe|ntpc):/.test(detail.routeId) ? `<div class="rd-fares" data-route-fares="${dir.direction}" hidden></div>` : '';
+
 const routeInfo = (detail: RouteDetail, dir: RouteDirectionDetail, lang: Lang) => {
   const variants =
     detail.variants.length > 0
@@ -422,7 +426,7 @@ const routeInfo = (detail: RouteDetail, dir: RouteDirectionDetail, lang: Lang) =
         <div><dt>${tr(lang, '服務時間', 'Service hours')}</dt><dd>${esc(windowText(dir, lang))}</dd></div>
         <div><dt>${tr(lang, '班距', 'Headway')}</dt><dd>${esc(dir.service.frequency ?? (dir.service.frequencyVaries ? tr(lang, '各分支不同，未顯示', 'Varies by branch; not shown') : tr(lang, '未提供', 'Not provided')))}</dd></div>
         <div><dt>${tr(lang, '來源代碼', 'Source code')}</dt><dd>${esc(codeOf(detail.routeId))}</dd></div>
-      </dl>
+      </dl>${cityFares(detail, dir)}
       ${dir.service.note ? `<p class="rd-note source-note"><b class="rd-note-label">${esc(tr(lang, ROUTE_SOURCE_NOTE_LABEL, ROUTE_SOURCE_NOTE_LABEL_EN))}</b> ${esc(dir.service.note)}</p>` : ''}
       ${variants}
       ${detail.branchNote ? `<p class="rd-note branch detail-branch">${esc(detail.branchNote)}</p>` : ''}

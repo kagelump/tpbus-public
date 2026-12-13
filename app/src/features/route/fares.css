@@ -1,0 +1,15 @@
+/* features/route/fares: the fare rows in a city route's "Route info" (ui/route-fares). */
+.rd-fares {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rd-fares[hidden] {
+  display: none;
+}
+.rd-fare-zone {
+  display: block;
+}
+.rd-fare-zone + .rd-fare-zone {
+  margin-top: 2px;
+}

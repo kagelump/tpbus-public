@@ -43,7 +43,7 @@ exports[`route sheet UI state > keeps a stable snapshot for one deterministic ro
         <div><dt>服務時間</dt><dd>06:00–22:30</dd></div>
         <div><dt>班距</dt><dd>尖峰 5–8 分・離峰 10–15 分</dd></div>
         <div><dt>來源代碼</dt><dd>1</dd></div>
-      </dl>
+      </dl><div class="rd-fares" data-route-fares="0" hidden></div>
       <p class="rd-note source-note"><b class="rd-note-label">來源服務備註（原文）：</b> 尖峰加班車</p>
       
       
