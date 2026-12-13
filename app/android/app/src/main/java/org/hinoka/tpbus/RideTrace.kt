@@ -5,6 +5,7 @@ import android.location.Location
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.Executors
 
 /**
  * A ride's trace for field tests, kept on the device only when the rider turned it on (Developer options, debug builds): one JSON object
@@ -13,8 +14,10 @@ import java.io.File
  * the app's FileProvider). The same format as iOS's RideTrace; `scripts/ride-trace.mjs` reads both. No raw position is kept otherwise.
  */
 internal class RideTrace private constructor(private val file: File) {
+    /** Appends a line off the main thread, in order. */
     fun write(line: JSONObject) {
-        runCatching { file.appendText(line.toString() + "\n") }
+        val text = line.toString() + "\n"
+        writer.execute { runCatching { file.appendText(text) } }
     }
 
     fun fix(time: Long, now: Long, fix: Location, speed: Double, bearing: Double, r: DoubleArray, background: Boolean) = write(
@@ -25,6 +28,7 @@ internal class RideTrace private constructor(private val file: File) {
 
     companion object {
         const val KEEP = 10
+        private val writer = Executors.newSingleThreadExecutor()
 
         /** A number JSON can hold, else null (JSONObject refuses NaN). */
         fun finite(value: Double): Any = if (value.isFinite()) value else JSONObject.NULL

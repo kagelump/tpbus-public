@@ -742,7 +742,7 @@ final class RideTrace {
             try fm.createDirectory(at: folder, withIntermediateDirectories: true)
             if !fm.fileExists(atPath: url.path) { fm.createFile(atPath: url.path, contents: nil) }
             handle = try FileHandle(forWritingTo: url)
-            handle.seekToEndOfFile()
+            try handle.seekToEnd()
         } catch { return nil }
         for old in Self.files().dropFirst(Self.keep) { try? fm.removeItem(at: old) }
     }
@@ -752,7 +752,7 @@ final class RideTrace {
     func write(_ line: [String: Any]) {
         guard JSONSerialization.isValidJSONObject(line), var data = try? JSONSerialization.data(withJSONObject: line) else { return }
         data.append(0x0A)
-        handle.write(data)
+        try? handle.write(contentsOf: data) // a failed write (a full disk) loses the line, never the ride
     }
 
     func fix(time: Double, now: Double, fix: CLLocation, speed: Double, course: Double, result r: RideMatchResult, background: Bool) {

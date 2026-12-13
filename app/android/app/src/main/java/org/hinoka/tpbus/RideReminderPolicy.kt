@@ -53,8 +53,13 @@ internal object RideReminderPolicy {
      */
     fun decisive(results: List<DoubleArray>): Int? {
         val last = results.indices.lastOrNull { !setAside(results[it]) } ?: return null
-        if (results[last][2].toInt() > 0 || !keepsAlert(results[last])) return last
-        return results.indices.lastOrNull { !setAside(results[it]) && results[it][2].toInt() > 0 } ?: last
+        // Back through the unbroken run of fixes that leave an alert standing; any other fix took it back.
+        for (i in last downTo 0) {
+            if (setAside(results[i])) continue
+            if (results[i][2].toInt() > 0) return i
+            if (!keepsAlert(results[i])) return last
+        }
+        return last
     }
 
     /** A later fix that leaves an earlier alert standing: tracking or approaching, with nothing wrong with the fix. */

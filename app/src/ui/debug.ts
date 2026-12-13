@@ -286,7 +286,8 @@ export function mountDebug(
     share.textContent = 'Share ride traces';
     share.addEventListener('click', () => {
       traces.share().then(
-        count => (result.textContent = count ? `${count} ride traces offered to share.` : 'No ride traces kept yet.'),
+        count =>
+          (result.textContent = count ? `${count} ride ${count === 1 ? 'trace' : 'traces'} offered to share.` : 'No ride traces kept yet.'),
         e => (result.textContent = `Could not share: ${String(e)}`),
       );
     });

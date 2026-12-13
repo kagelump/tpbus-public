@@ -590,6 +590,7 @@ class RideReminderService : Service() {
         RideRuntime.current = candidate
         owner = candidate.id
         candidate.startedAt = nowMs()
+        clockBase = null // a replacement ride takes the ride clock afresh, matching its startedAt
         if (candidate.config.optBoolean("trace")) candidate.trace = RideTrace.open(this, candidate.id)?.also {
             it.write(JSONObject().put("k", "start").put("v", 1).put("at", candidate.startedAt).put("platform", "android")
                 .put("session", candidate.id).put("destination", candidate.config.optInt("destinationOccurrence", -1))
@@ -852,7 +853,8 @@ class RideReminderService : Service() {
         val state = progress.state
         RideRuntime.clearProgress(ride)
         ride.status.put("state", state).put("reason", progress.reason).put("confidence", progress.confidence)
-        ride.status.put("lastFixAtMs", fixTime)
+        // Published on the wall clock, which the card and the page compare it with; only the matcher uses the ride clock.
+        ride.status.put("lastFixAtMs", fixTime + (nowMs() - rideNowMs()))
         for ((key, value) in progress.values) ride.status.put(key, value)
         val wanted = RideReminderPolicy.samplingIntervalMs(state, r)
         if (wanted != interval) ride.trace?.write(JSONObject().put("k", "sampling").put("at", nowMs()).put("intervalMs", wanted))

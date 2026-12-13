@@ -4457,7 +4457,18 @@ export function bootstrap(env: AppEnv): void {
                 .catch(e => console.error('[tpbus] save session:', String(e))),
           }
         : undefined,
-      tracesBridge?.shareTraces ? { share: () => tracesBridge.shareTraces!().then(r => r.count) } : undefined,
+      tracesBridge?.shareTraces
+        ? {
+            // A native binary from before traces answers UNIMPLEMENTED (the plugin proxy has every method).
+            share: () =>
+              tracesBridge.shareTraces!().then(
+                r => r.count,
+                (e: { code?: string }) => {
+                  throw e?.code === 'UNIMPLEMENTED' ? new Error('this app build has no ride traces; install a newer one') : e;
+                },
+              ),
+          }
+        : undefined,
     );
     $('settings-dev').hidden = false;
   }

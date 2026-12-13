@@ -108,6 +108,9 @@ class RideReminderPolicyTest {
         assertEquals(1, p.decisive(listOf(alert, match(state = 1, reason = 3))))
         assertEquals(1, p.decisive(listOf(alert, match(state = 1, reason = 4))))
         assertEquals(1, p.decisive(listOf(alert, match(state = 0))))
+        // Only an unbroken run of tracking fixes keeps it: an off-route fix in between took it back.
+        assertEquals(2, p.decisive(listOf(alert, match(state = 1, reason = 3), tracking)))
+        assertEquals(0, p.decisive(listOf(alert, stale, match(state = 3), tracking)))
     }
 
     @Test fun fixTimesComeFromTheRidesMonotonicClock() {

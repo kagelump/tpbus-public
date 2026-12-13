@@ -75,8 +75,12 @@ enum RideReminderPolicy {
      */
     static func decisive(_ matches: [Match]) -> Int? {
         guard let last = matches.indices.last(where: { !matches[$0].setAside }) else { return nil }
-        guard matches[last].alert == 0, keepsAlert(matches[last]) else { return last }
-        return matches.indices.last(where: { !matches[$0].setAside && matches[$0].alert > 0 }) ?? last
+        // Back through the unbroken run of fixes that leave an alert standing; any other fix took it back.
+        for i in matches.indices.reversed() where i <= last && !matches[i].setAside {
+            if matches[i].alert > 0 { return i }
+            if !keepsAlert(matches[i]) { return last }
+        }
+        return last
     }
 
     /// A later fix that leaves an earlier alert standing: tracking or approaching, with nothing wrong with the fix.
