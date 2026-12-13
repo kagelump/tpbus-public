@@ -76,7 +76,7 @@ npm run presubmit -- --skip=swift,android   # all but the steps whose name conta
 ```bash
 npm run postsubmit -- --flows=style-rebuild,camera-settle   # only the flows that cover a change
 npm run postsubmit -- --flows=none                                 # a change no flow covers
-npm run postsubmit                                                 # every flow (what CI runs on main)
+npm run postsubmit                                                 # every flow (what CI runs on each pull request)
 ```
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) splits the same way. On a pull request it runs the Linux presubmit (without the native steps), a secret scan and every browser flow in six shards, gated by `ci-ok`, the one required check. After each push to `main` it also runs the native jobs: the Android JVM tests and Swift on macOS, gated by `postsubmit-ok`. To run those on a branch before merging, use `gh workflow run ci.yml --ref <branch>`. The device flows (`ios-sim`, `android-emu`) run only on `main` and by hand.

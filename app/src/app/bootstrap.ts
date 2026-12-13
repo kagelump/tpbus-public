@@ -37,7 +37,7 @@ import { store } from '../core/store';
 import { palOf } from '../core/theme';
 import { buildSearchIndex, search, type SearchIndex } from '../core/search';
 import { type Lang, isLang, resolveLang, readLang, writeLang, tr, nameFor, htmlLang, reportButtonLabel } from '../core/i18n';
-import { LazyReportSheet } from '../ui/report-sheet-lazy';
+import { LazyReportSheet, reportUnavailableText } from '../ui/report-sheet-lazy';
 import { createInstallationRevokeClient, createReportClient, createReportHandoffClient } from '../data/report-client';
 import { createFeedbackLink } from '../measurement/feedback-link';
 import { nativeOwnsBack } from '../adapters/system-back';
@@ -1906,7 +1906,7 @@ export function bootstrap(env: AppEnv): void {
     layoutModel,
     cameraDirector,
     startBuses: p => startBuses(p),
-    stopBuses: () => stopBuses(),
+    stopBuses: () => liveBuses.stop(),
     allBuses: () => ALL_BUSES,
     holdBuses: () => mapHost.holdBuses(),
     riding: () => follow.riding,
@@ -2529,9 +2529,6 @@ export function bootstrap(env: AppEnv): void {
   /** The journey bar's plate: services/fleet polls the riding city's GPS while no bus is named yet. */
   function syncJourneyFeed() {
     fleet.syncJourney();
-  }
-  function stopBuses() {
-    liveBuses.stop();
   }
   /**
    * The map's stop layers: the sides, platforms and crossings, and with them (setLocations) the bus selection, the stop context and the
@@ -3986,6 +3983,7 @@ export function bootstrap(env: AppEnv): void {
           closeMenu: () => setMenu(false),
           onOpen: syncBrowserBackArmed,
           focusMenu: () => focusQuietly(menuBtn),
+          loadFailed: () => toast(reportUnavailableText(uiLang())),
         })
       : undefined;
   settingsMenu.mountMenu();

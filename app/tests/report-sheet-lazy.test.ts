@@ -15,9 +15,23 @@ afterEach(() => {
   delete document.documentElement.dataset.reporting;
 });
 describe('the lazily loaded report sheet', () => {
+  it('is fetched and built ahead of the first tap, which it then answers inside the tap', async () => {
+    vi.useFakeTimers();
+    const load = vi.fn(async () => ({ ReportSheet }));
+    const closeMenu = vi.fn();
+    const lazy = new LazyReportSheet({ ...deps, closeMenu }, document, load, 1000);
+    expect(load).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1000);
+    vi.useRealTimers();
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(document.querySelectorAll('#report-sheet')).toHaveLength(1);
+    entryButton().click();
+    expect(lazy.isOpen).toBe(true); // synchronously: the loaded sheet's own listener
+    expect(closeMenu).toHaveBeenCalled();
+  });
   it('turns the entries on at once but loads the sheet only when one is tapped, then opens it', async () => {
     const load = vi.fn(async () => ({ ReportSheet }));
-    const lazy = new LazyReportSheet(deps, document, load);
+    const lazy = new LazyReportSheet(deps, document, load, null);
     expect(document.documentElement.dataset.reporting).toBe('on');
     expect(load).not.toHaveBeenCalled();
     expect(lazy.isOpen).toBe(false);
@@ -38,12 +52,14 @@ describe('the lazily loaded report sheet', () => {
     expect(lazy.isOpen).toBe(true);
     expect(document.querySelectorAll('#report-sheet')).toHaveLength(1);
   });
-  it('a failed load can be tried again', async () => {
+  it('a failed load is reported and can be tried again', async () => {
     const load = vi.fn<() => Promise<{ ReportSheet: typeof ReportSheet }>>().mockRejectedValueOnce(new Error('offline'));
     load.mockResolvedValueOnce({ ReportSheet });
-    const lazy = new LazyReportSheet(deps, document, load);
+    const loadFailed = vi.fn();
+    const lazy = new LazyReportSheet({ ...deps, loadFailed }, document, load, null);
     await lazy.open('settings');
     expect(lazy.isOpen).toBe(false);
+    expect(loadFailed).toHaveBeenCalledTimes(1);
     await lazy.open('settings');
     expect(lazy.isOpen).toBe(true);
     expect(load).toHaveBeenCalledTimes(2);

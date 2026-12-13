@@ -36,7 +36,11 @@ export interface SettingsViewDeps {
   syncBrowserBackArmed(): void;
   setLanguage(lang: Lang): void;
   setKeypadSide(side: KeypadSide): void;
+  /** When to fetch About's renderer ahead of the first open, in ms after mount (default WARM_ABOUT_MS); null: only on open. */
+  warmAboutMs?: number | null;
 }
+/** About's renderer is fetched this long after launch, once launch work is done, so About opens offline and at once. */
+const WARM_ABOUT_MS = 8000;
 
 export class SettingsView {
   private settingsOpener: HTMLElement | null = null;
@@ -117,15 +121,27 @@ export class SettingsView {
   /** About's renderer, loaded the first time About opens: it is not part of the launch bundle (launch budget). */
   private aboutHtml: typeof import('../../ui/about').renderAboutHtml | null = null;
 
-  /** Re-render About's body in place, keeping the focused control. Nothing to do before About has first opened. */
+  /** About's renderer, fetched ahead of the first tap (once the app is idle), so About opens offline and without a wait. */
+  private loadAboutHtml(): Promise<void> {
+    return (this.aboutLoading ??= import('../../ui/about').then(
+      m => void (this.aboutHtml = m.renderAboutHtml),
+      () => void (this.aboutLoading = null), // tried again on the next open
+    ));
+  }
+  private aboutLoading: Promise<void> | null = null;
+
+  /** Re-render About's body in place, keeping the focused control. Before About's renderer is in, only a line that it did not load. */
   refreshAbout(): void {
     const renderAboutHtml = this.aboutHtml;
-    if (!renderAboutHtml) return;
     const body = this.deps.el('aboutbody'),
       snap = snapshotFocus(body),
       lang = this.deps.lang(),
       info = this.ctl.about.get();
     this.deps.el('abouttitle').textContent = tr(lang, '關於搭巴啦！', 'About Dabala!');
+    if (!renderAboutHtml) {
+      body.textContent = tr(lang, '無法載入關於頁面，請稍後再試。', "Couldn't load this page. Try again later.");
+      return;
+    }
     body.innerHTML = renderAboutHtml(
       lang,
       info.platforms,
@@ -141,8 +157,7 @@ export class SettingsView {
   async showAbout(): Promise<void> {
     this.aboutOpener = this.opener(this.aboutDialog.ownerDocument);
     this.aboutOpenerKey = this.aboutOpener?.dataset.focusKey;
-    const [about] = await Promise.all([import('../../ui/about'), this.ctl.loadAbout()]);
-    this.aboutHtml = about.renderAboutHtml;
+    await Promise.all([this.loadAboutHtml(), this.ctl.loadAbout()]);
     this.refreshAbout();
     if (!this.aboutDialog.open) {
       this.aboutDialog.showModal();
@@ -154,6 +169,8 @@ export class SettingsView {
 
   /** Add the pages' listeners (once). */
   mount(): void {
+    const win = this.aboutDialog.ownerDocument.defaultView;
+    if (this.deps.warmAboutMs !== null) win?.setTimeout(() => void this.loadAboutHtml(), this.deps.warmAboutMs ?? WARM_ABOUT_MS);
     const { el } = this.deps,
       settings = this.settingsPage,
       dev = this.devPage,

@@ -6,6 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Frame } from '../src/core/geometry/frame';
 import { RideReminderMatcher, type RideMatch } from '../src/core/ride-reminder-matcher';
@@ -99,7 +100,8 @@ beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), 'tpbus-matcher-'));
   driver = join(dir, 'driver');
   const flags = ['-std=c99', '-Wall', '-Wextra', '-Werror'];
-  execFileSync('cc', [...flags, 'native/ride-reminder/matcher.c', 'tests/native/ride_matcher_driver.c', '-lm', '-o', driver]);
+  const src = (rel: string) => fileURLToPath(new URL(rel, import.meta.url)); // whatever directory vitest runs from
+  execFileSync('cc', [...flags, src('../native/ride-reminder/matcher.c'), src('native/ride_matcher_driver.c'), '-lm', '-o', driver]);
 });
 afterAll(() => {
   if (dir) rmSync(dir, { recursive: true, force: true });
