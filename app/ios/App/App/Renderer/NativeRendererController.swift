@@ -112,7 +112,8 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     static let routeStopHalo = "tpbus-route-stop-halo"
     static let routeStop = "tpbus-route-stop"
     static let routeDest = "tpbus-route-dest"
-    static let routeStopLabel = "tpbus-route-stop-label"
+    /** The route stops' names, one layer per RouteStopLOD name zoom, most important on top (placed first). */
+    static let routeStopLabels = RouteStopLOD.nameLayerZooms.map { "tpbus-route-stop-label-\($0)" }
     static let bikeRing = "tpbus-bike-ring"
     static let bikeIcon = "tpbus-bike-icon"
     static let bikeLabel = "tpbus-bike-label"
@@ -171,6 +172,10 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
   private let ownsStopCatalog = NativeRendererController.stopCatalogURL != nil
   /** The base stop features per language, built off the main thread at launch; nil until they are. */
   private var catalogFeatures: [String: [MLNShape]]?
+  /** Each side's weight from the catalog (more routes, higher), by location id: which route stops keep their names zoomed out (RouteStopLOD). */
+  private var catalogWeights: [String: Double]?
+  /** The catalog's weights came after the route's stops were drawn: draw them again once. */
+  private var routeStopWeightsStale = false
   /** The language the base stop source was last filled in from the catalog; nil: fill it (new style). */
   private var shownCatalogLanguage: String?
   /**
@@ -291,7 +296,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     overlay.frame = webView.bounds
     webView.insertSubview(overlay, aboveSubview: mapView)
     // The stop view's lane chevrons (in the overlay, under the buses) leave out what MapLibre placed a label over.
-    let coverLayers: Set<String> = [Layer.callout, Layer.stopLabel, Layer.stopLabelActive, Layer.routeStopLabel, Layer.stopGlyph, Layer.stopGlyphActive]
+    let coverLayers: Set<String> = Set([Layer.callout, Layer.stopLabel, Layer.stopLabelActive, Layer.stopGlyph, Layer.stopGlyphActive] + Layer.routeStopLabels)
     overlay.chevrons.isCovered = { [weak self] rect in
       guard let self, self.styleLoaded else { return false }
       return !self.mapView.visibleFeatures(in: rect, styleLayerIdentifiers: coverLayers).isEmpty
@@ -676,6 +681,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
   private struct RouteStopInputs: Equatable {
     let stops: [WireStopPresentation]
     let named: Set<String>
+    let weighted: Bool
   }
 
   /** Replaces a map source's features, counted for diagnostics and the interaction probe. Every source write goes through here. */
@@ -1618,11 +1624,22 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     rsHalo.circleColor = NSExpression(format: "TERNARY(isSelected == 1, %@, %@)", UIColor(red: 0.78, green: 0.44, blue: 0.23, alpha: 0.22), UIColor(red: 0.15, green: 0.35, blue: 0.56, alpha: 0.18))
     addBelowCallouts(rsHalo)
 
+    // A plain stop is a small white tick inside the route line zoomed out, and a white dot ringed in the line's colour close in
+    // (RouteStopLOD.dotRadius / dotRing), so the line carries the route instead of a chain of beads. Your stop and the selected one keep
+    // their size.
     let rsDot = MLNCircleStyleLayer(identifier: Layer.routeStop, source: rtStopSrc)
-    rsDot.circleRadius = NSExpression(format: "TERNARY(isSelected == 1, 8.5, TERNARY(isContext == 1, 7.0, 5.0))")
+    let focusOr = { (plain: Double, selected: Double, context: Double) -> Any in
+      ["case", ["==", ["get", "isSelected"], 1], selected, ["==", ["get", "isContext"], 1], context, plain] as [Any]
+    }
+    rsDot.circleRadius = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"]] as [Any]
+      + RouteStopLOD.dotRadius.flatMap { d -> [Any] in [d.zoom, focusOr(d.radius, 8.5, 7.0)] })
     rsDot.circleColor = NSExpression(format: "TERNARY(isSelected == 1, %@, TERNARY(isContext == 1, %@, %@))", UIColor(red: 0.78, green: 0.44, blue: 0.23, alpha: 1), UIColor(red: 0.15, green: 0.35, blue: 0.56, alpha: 1), UIColor.white)
-    rsDot.circleStrokeColor = NSExpression(format: "TERNARY(isSelected == 1 OR isContext == 1, %@, %@)", UIColor.white, UIColor(red: 0.15, green: 0.35, blue: 0.56, alpha: 1))
-    rsDot.circleStrokeWidth = NSExpression(forConstantValue: 2.5)
+    rsDot.circleStrokeColor = NSExpression(
+      format: "TERNARY(isSelected == 1 OR isContext == 1, %@, TERNARY(direction == 1, %@, %@))",
+      UIColor.white, UIColor(red: 0.18, green: 0.37, blue: 0.62, alpha: 1), UIColor(red: 0.08, green: 0.43, blue: 0.31, alpha: 1)
+    )
+    rsDot.circleStrokeWidth = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"]] as [Any]
+      + RouteStopLOD.dotRing.flatMap { d -> [Any] in [d.zoom, focusOr(d.width, 2.5, 2.5)] })
     addBelowCallouts(rsDot)
 
     let rsDest = MLNCircleStyleLayer(identifier: Layer.routeDest, source: rtStopSrc)
@@ -1633,22 +1650,32 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     rsDest.circleStrokeWidth = NSExpression(forConstantValue: 3)
     addBelowCallouts(rsDest)
 
-    let rsLabel = MLNSymbolStyleLayer(identifier: Layer.routeStopLabel, source: rtStopSrc)
-    rsLabel.text = NSExpression(forKeyPath: "label")
-    rsLabel.textFontNames = NSExpression(forConstantValue: ["Noto Sans Regular"])
-    rsLabel.textFontSize = NSExpression(format: "TERNARY(emphasized == 1, 13.5, 11.5)")
-    rsLabel.textColor = NSExpression(
-      format: "TERNARY(emphasized == 1, %@, %@)",
-      UIColor(red: 0.68, green: 0.28, blue: 0.06, alpha: 1),
-      UIColor(red: 0.15, green: 0.22, blue: 0.27, alpha: 1)
-    )
-    rsLabel.textHaloColor = NSExpression(forConstantValue: UIColor.white)
-    rsLabel.textHaloWidth = NSExpression(forConstantValue: 1.8)
-    rsLabel.textRadialOffset = NSExpression(forConstantValue: 0.85)
-    rsLabel.textPadding = NSExpression(forConstantValue: 4.0)
-    rsLabel.textVariableAnchor = NSExpression(forConstantValue: ["left", "right", "top", "bottom"])
-    rsLabel.symbolSortKey = NSExpression(forKeyPath: "sortKey")
-    addBelowCallouts(rsLabel)
+    // Names by RouteStopLOD: your stop, the selected one and the route's ends at every zoom, the busiest stops (spread along the route)
+    // from their tier's zoom, the rest from RouteStopLOD.allZoom. Least important layer first, so the most important one is on top and
+    // placed first; each fades in over a third of a zoom.
+    for (z, id) in zip(RouteStopLOD.nameLayerZooms, Layer.routeStopLabels).reversed() {
+      let rsLabel = MLNSymbolStyleLayer(identifier: id, source: rtStopSrc)
+      rsLabel.predicate = NSPredicate(format: "nameZoom == %@", NSNumber(value: z))
+      if z > RouteStopLOD.alwaysZoom {
+        rsLabel.minimumZoomLevel = Float(z)
+        rsLabel.textOpacity = Self.byZoom([z: 0, z + 0.3: 1])
+      }
+      rsLabel.text = NSExpression(forKeyPath: "label")
+      rsLabel.textFontNames = NSExpression(forConstantValue: ["Noto Sans Regular"])
+      rsLabel.textFontSize = NSExpression(format: "TERNARY(emphasized == 1, 13.5, 11.5)")
+      rsLabel.textColor = NSExpression(
+        format: "TERNARY(emphasized == 1, %@, %@)",
+        UIColor(red: 0.68, green: 0.28, blue: 0.06, alpha: 1),
+        UIColor(red: 0.15, green: 0.22, blue: 0.27, alpha: 1)
+      )
+      rsLabel.textHaloColor = NSExpression(forConstantValue: UIColor.white)
+      rsLabel.textHaloWidth = NSExpression(forConstantValue: 1.8)
+      rsLabel.textRadialOffset = NSExpression(forConstantValue: 0.85)
+      rsLabel.textPadding = NSExpression(forConstantValue: 4.0)
+      rsLabel.textVariableAnchor = NSExpression(forConstantValue: ["left", "right", "top", "bottom"])
+      rsLabel.symbolSortKey = NSExpression(forKeyPath: "sortKey")
+      addBelowCallouts(rsLabel)
+    }
 
     // 6b. Map callouts (boarding-side, selected-stop pills) in MapLibre's own label placement: one collision system with the stop,
     // route-stop and basemap labels, highest priority first. The layer and the marker obstacles come with the style (CalloutStyle), on
@@ -1842,23 +1869,31 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     }
 
     // Route stops: their labels also depend on the callouts (a stop a callout names is not labelled twice).
-    if stopsChanged || calloutsChanged {
+    if stopsChanged || calloutsChanged || routeStopWeightsStale {
+      routeStopWeightsStale = false
       let namedByCallout = StopLabels.routeStopsNamed(by: ctx.callouts ?? [])
+      let drawn = allStops.filter { $0.routeOccurrence != nil && $0.coordinate.count == 2 }
+      let nameZooms = Self.routeStopNameZooms(drawn, weights: catalogWeights)
       var routeStopFeatures: [MLNShape] = []
-      for s in allStops where s.coordinate.count == 2 {
+      for s in drawn {
         guard let occ = s.routeOccurrence else { continue }
         let f = MLNPointFeature()
         f.coordinate = CLLocationCoordinate2D(latitude: s.coordinate[1], longitude: s.coordinate[0])
         let isSel = (occ.isSelected ?? false) ? 1 : 0
         let isCtx = (occ.isContext ?? false) ? 1 : 0
         let isDest = (occ.isRideDestination ?? false) ? 1 : 0
-        let sortKey = (isSel == 1 ? -1000.0 : (isCtx == 1 || isDest == 1 ? -500.0 : Double(occ.occurrence)))
+        let key = StopLabels.occurrenceKey(routeId: occ.routeId, direction: occ.direction, occurrence: occ.occurrence)
+        let nameZoom = nameZooms[key] ?? RouteStopLOD.allZoom
+        // Within a name layer: your stop and the selected one first, then the route's ends, then the busiest (RouteStopLOD's order).
+        let sortKey = isSel == 1 ? -1000.0 : (isCtx == 1 || isDest == 1) ? -500.0 : nameZoom == RouteStopLOD.alwaysZoom ? -400.0
+          : -(catalogWeights?[s.locationId] ?? s.weight ?? 0)
         f.attributes = [
           "routeId": occ.routeId,
           "direction": occ.direction,
           "occurrence": occ.occurrence,
           "locationId": s.locationId,
-          "label": namedByCallout.contains(StopLabels.occurrenceKey(routeId: occ.routeId, direction: occ.direction, occurrence: occ.occurrence)) ? "" : s.label,
+          "label": namedByCallout.contains(key) ? "" : s.label,
+          "nameZoom": nameZoom,
           "sortKey": sortKey,
           "emphasized": (isSel == 1 || isCtx == 1) ? 1 : 0,
           "isContext": isCtx,
@@ -1867,8 +1902,9 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
         ]
         routeStopFeatures.append(f)
       }
-      // Built from the stops with a route occurrence and the names callouts take: rewritten only when those change.
-      let inputs = RouteStopInputs(stops: allStops.filter { $0.routeOccurrence != nil && $0.coordinate.count == 2 }, named: namedByCallout)
+      // Built from the stops with a route occurrence, the names callouts take and the catalog's weights (which may load after the route
+      // is drawn): rewritten only when those change.
+      let inputs = RouteStopInputs(stops: drawn, named: namedByCallout, weighted: catalogWeights != nil)
       if sourceInputs.changed(Src.routeStops, inputs) { writeSource(style, Src.routeStops, routeStopFeatures) }
     }
 
@@ -1982,12 +2018,18 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       }
       var out: [String: [MLNShape]] = [:]
       for lang in ["zh", "en"] { out[lang] = catalog.base(language: lang).map(Self.baseStopFeature) }
+      let weights = Dictionary(catalog.sides.map { ($0.locationId, $0.weight) }, uniquingKeysWith: max)
       let ms = Int((CFAbsoluteTimeGetCurrent() - t0) * 1000)
       DispatchQueue.main.async {
         guard let self else { return }
         NSLog("[tpbus] stop catalog %@: %d sides loaded off main in %d ms", catalog.version, catalog.sides.count, ms)
         self.catalogFeatures = out
+        self.catalogWeights = weights
         self.syncCatalogStops()
+        if !(self.scene.context.routeStops ?? []).isEmpty {
+          self.routeStopWeightsStale = true
+          self.syncTransitContextLayers(previous: self.scene.context)
+        }
       }
     }
   }
@@ -2233,6 +2275,30 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
   }
 
   /** A value interpolated linearly by zoom (MapLibre's interpolation expression; a format-string `mgl_interpolate` logs a Foundation fault). */
+  /**
+   * The zoom each route stop's name shows from (RouteStopLOD), by occurrence key. Always named: your stop, the selected stop, the ride
+   * destination and each direction's first and last stop.
+   */
+  static func routeStopNameZooms(_ stops: [WireStopPresentation], weights: [String: Double]?) -> [String: Double] {
+    var ends: [String: (first: Int, last: Int)] = [:]
+    for s in stops {
+      guard let o = s.routeOccurrence else { continue }
+      let k = "\(o.routeId):\(o.direction)"
+      let e = ends[k]
+      ends[k] = (min(e?.first ?? o.occurrence, o.occurrence), max(e?.last ?? o.occurrence, o.occurrence))
+    }
+    let lod = stops.compactMap { s -> RouteStopLOD.Stop? in
+      guard let o = s.routeOccurrence, s.coordinate.count == 2 else { return nil }
+      let e = ends["\(o.routeId):\(o.direction)"]
+      let always = (o.isSelected ?? false) || (o.isContext ?? false) || (o.isRideDestination ?? false) || (o.isTerminal ?? false)
+        || o.occurrence == e?.first || o.occurrence == e?.last
+      return RouteStopLOD.Stop(
+        key: StopLabels.occurrenceKey(routeId: o.routeId, direction: o.direction, occurrence: o.occurrence),
+        lon: s.coordinate[0], lat: s.coordinate[1], weight: weights?[s.locationId] ?? s.weight ?? 0, occurrence: o.occurrence, always: always)
+    }
+    return RouteStopLOD.nameZooms(lod)
+  }
+
   private static func byZoom(_ stops: [Double: Double]) -> NSExpression {
     NSExpression(
       forMLNInterpolating: .zoomLevelVariable,
