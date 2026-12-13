@@ -50,6 +50,7 @@ export const JOURNEY_END_BY_REMINDER: Readonly<Record<ReminderEnd, JourneyEndRea
   expired: 'expired',
   missed: 'missed',
   failed: 'failed',
+  replaced: 'cancelled',
   other: 'other',
 };
 

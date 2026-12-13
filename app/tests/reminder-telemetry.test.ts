@@ -22,6 +22,10 @@ function recorder() {
   return { events, analytics: { track: (e: AnalyticsEvent) => void events.push(e) } };
 }
 
+const NOW = 1_000_000_000;
+const make = (analytics: { track(e: AnalyticsEvent): void }, storage: ReturnType<typeof memory> | null, enabled = () => true) =>
+  new ReminderTelemetry({ analytics, storage, enabled, now: () => NOW });
+
 const status = (over: Partial<RideStatus>): RideStatus => ({
   sessionId: 's1',
   destinationRevision: 0,
@@ -75,7 +79,7 @@ describe('ReminderTelemetry', () => {
   it('sends armed once, then an alert with its buckets, the ride quality and the end, each once across reloads', () => {
     const storage = memory();
     const { events, analytics } = recorder();
-    const t = new ReminderTelemetry(analytics, storage);
+    const t = make(analytics, storage);
     t.observe(status({ state: 'acquiring', mode: 'stop-sequence' }));
     t.observe(status({ state: 'tracking', mode: 'stop-sequence' }));
     const alerted = status({
@@ -89,7 +93,7 @@ describe('ReminderTelemetry', () => {
     });
     t.observe(alerted);
     // A reload reads the same ended status again: nothing more is sent.
-    new ReminderTelemetry(analytics, storage).observe(alerted);
+    make(analytics, storage).observe(alerted);
     expect(events).toEqual([
       { name: 'reminder_armed', properties: { mode: 'stop_sequence' } },
       { name: 'reminder_alerted', properties: { kind: 'next', stops_left: '1', distance: '250_500m', lead: '30_60s' } },
@@ -112,7 +116,7 @@ describe('ReminderTelemetry', () => {
 
   it('counts an alert from an older binary with unknown buckets and no ride quality', () => {
     const { events, analytics } = recorder();
-    new ReminderTelemetry(analytics, memory()).observe(status({ state: 'alerted', alert: 'qualified' }));
+    make(analytics, memory()).observe(status({ state: 'alerted', alert: 'qualified', lastFixAtMs: NOW - 60_000 }));
     expect(events).toEqual([
       { name: 'reminder_armed', properties: { mode: 'road' } },
       { name: 'reminder_alerted', properties: { kind: 'qualified', stops_left: 'unknown', distance: 'unknown', lead: 'unknown' } },
@@ -123,9 +127,10 @@ describe('ReminderTelemetry', () => {
   it('gives a missed or failed ride its cause, a stop by the rider is a cancel, and a new session starts over', () => {
     const storage = memory();
     const { events, analytics } = recorder();
-    const t = new ReminderTelemetry(analytics, storage);
+    const t = make(analytics, storage);
     t.observe(status({ state: 'tracking' }));
     t.observe(status({ state: 'missed', reason: 'destination-passed' }));
+    t.replacing('s1'); // nothing to replace: s1 already ended
     t.observe(status({ sessionId: 's2', state: 'uncertain', reason: 'location-stale' }));
     t.observe(status({ sessionId: 's2', state: 'failed', reason: 'location-stale' }));
     t.observe(status({ sessionId: 's3', state: 'tracking' }));
@@ -142,7 +147,7 @@ describe('ReminderTelemetry', () => {
 
   it('ignores no session and a state this bundle does not know, and reports a refused start by its cause', () => {
     const { events, analytics } = recorder();
-    const t = new ReminderTelemetry(analytics, null);
+    const t = make(analytics, null);
     t.observe(null);
     t.observe(status({ state: 'hovering' as RideStatus['state'] }));
     t.startFailed('permission-notification');
@@ -151,5 +156,53 @@ describe('ReminderTelemetry', () => {
       { name: 'reminder_start_failed', properties: { cause: 'notification' } },
       { name: 'reminder_start_failed', properties: { cause: 'other' } },
     ]);
+  });
+
+  it('counts a ride that gave way to a new start as replaced, and one that vanished as other', () => {
+    const { events, analytics } = recorder();
+    const t = make(analytics, memory());
+    t.observe(status({ sessionId: 'a', state: 'tracking' }));
+    t.replacing('a');
+    t.observe(status({ sessionId: 'b', state: 'acquiring' }));
+    t.replacing(undefined);
+    t.observe(status({ sessionId: 'c', state: 'acquiring' }));
+    expect(events.map(e => [e.name, e.properties ?? {}])).toEqual([
+      ['reminder_armed', { mode: 'road' }],
+      ['reminder_ended', { outcome: 'replaced', cause: 'none' }],
+      ['reminder_armed', { mode: 'road' }],
+      ['reminder_ended', { outcome: 'other', cause: 'none' }],
+      ['reminder_armed', { mode: 'road' }],
+    ]);
+  });
+
+  it('counts an end first seen after the fact only when recent and kept, never a leftover', () => {
+    const { events, analytics } = recorder();
+    const storage = memory();
+    // A ride from days ago, read once this bundle first runs: kept as seen, not sent, and not sent on the next launch either.
+    make(analytics, storage).observe(status({ state: 'missed', reason: 'destination-passed', lastFixAtMs: NOW - 3 * 86_400_000 }));
+    make(analytics, storage).observe(status({ state: 'missed', reason: 'destination-passed', lastFixAtMs: NOW - 3 * 86_400_000 }));
+    // Without storage a recent end could be counted on every launch: not sent.
+    make(analytics, null).observe(status({ sessionId: 's2', state: 'alerted', lastFixAtMs: NOW - 60_000 }));
+    expect(events).toEqual([]);
+    // A ride this page saw active counts however late its end is read.
+    const t = make(analytics, null);
+    t.observe(status({ sessionId: 's3', state: 'tracking' }));
+    t.observe(status({ sessionId: 's3', state: 'expired' }));
+    expect(events.map(e => e.name)).toEqual(['reminder_armed', 'reminder_ended']);
+  });
+
+  it('marks nothing sent while events are off, and counts the latest status once they are on', () => {
+    const { events, analytics } = recorder();
+    const storage = memory();
+    let on = false;
+    const t = make(analytics, storage, () => on);
+    t.observe(status({ state: 'alerted', alert: 'next', lastFixAtMs: NOW - 60_000 }));
+    t.startFailed('permission-location');
+    expect(events).toEqual([]);
+    expect(storage.items.has(REMINDER_TELEMETRY_KEY)).toBe(false);
+    on = true;
+    t.resume();
+    t.resume();
+    expect(events.map(e => e.name)).toEqual(['reminder_armed', 'reminder_alerted', 'reminder_ended']);
   });
 });

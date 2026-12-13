@@ -15,7 +15,7 @@ const catalogStates = ['loading', 'ready', 'failed', 'unknown'] as const;
 // is counted as `other`, never dropped. Owners map their own state unions onto these lists in measurement/outcomes.ts.
 const watchEnds = ['user', 'unavailable', 'replaced', 'failed', 'other'] as const satisfies OpenList;
 const journeyEnds = ['arrived', 'cancelled', 'expired', 'unavailable', 'missed', 'failed', 'other'] as const satisfies OpenList;
-const reminderEnds = ['triggered', 'expired', 'missed', 'failed', 'other'] as const satisfies OpenList;
+const reminderEnds = ['triggered', 'expired', 'missed', 'failed', 'replaced', 'other'] as const satisfies OpenList;
 // Get-off reminder field telemetry (measurement/reminder-telemetry.ts): bucketed, never a place, a route, a stop or a time of day.
 const reminderModes = ['road', 'stop_sequence', 'proximity', 'unknown'] as const;
 const reminderEndCauses = ['none', ...reminderCauses] as const satisfies OpenList;
