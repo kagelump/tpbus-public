@@ -11,6 +11,7 @@ export const FLOW_COST_S = {
   'empty-overlay-sources': 100,
   'data-failures': 85,
   'smart-follow': 70,
+  'stop-events': 120,
   'stop-bus-feed-recovery': 48,
   'zero-state-sheet': 47,
   'failed-tile-retry': 45,
