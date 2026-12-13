@@ -799,20 +799,15 @@ export class GlScene {
     this.sources.write('islands', islandFeatures(islands, tune.islDim!));
   }
 
-  /**
-   * How strongly the stop view's extras show (islands, crossings, the lanes outside the card in view, the side pills): 0–1. The islands
-   * and crossings fade in from z15 to z16 (the stop view's least zoom, so it always has them whole): the free map's card in view draws
-   * them too, and below z16 they are specks a few pixels across.
-   */
+  /** How strongly the stop view's extras show (islands, crossings, the lanes outside the card in view, the side pills): 0–1. */
   setExtras(v: number) {
-    const m = this.map,
-      fade = (full: unknown) => ['interpolate', ['linear'], ['zoom'], 15, 0, 16, full] as any;
-    m.setPaintProperty('isl-area', 'fill-opacity', fade(['*', ['get', 'dim'], v]));
-    m.setPaintProperty('zebra', 'line-opacity', fade(0.92 * v));
+    const m = this.map;
+    m.setPaintProperty('isl-area', 'fill-opacity', ['*', ['get', 'dim'], v]);
+    m.setPaintProperty('zebra', 'line-opacity', 0.92 * v);
     this.paintLaneOpacity();
-    m.setPaintProperty('isl-shadow', 'line-opacity', fade(['*', ['get', 'dim'], 0.95 * v]));
-    m.setPaintProperty('isl-top', 'line-opacity', fade(['*', ['get', 'dim'], v]));
-    m.setPaintProperty('isl-edge', 'line-opacity', fade(['*', ['get', 'dim'], v]));
+    m.setPaintProperty('isl-shadow', 'line-opacity', ['*', ['get', 'dim'], 0.95 * v]);
+    m.setPaintProperty('isl-top', 'line-opacity', ['*', ['get', 'dim'], v]);
+    m.setPaintProperty('isl-edge', 'line-opacity', ['*', ['get', 'dim'], v]);
     this.labels.setStylized(v);
     this.startMarch();
   }
