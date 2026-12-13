@@ -51,6 +51,10 @@ describe('stop features', () => {
     expect(labelText({ name: '甲' }, 'en')).toBe('甲');
     expect(labelText({ name: '幼華高中(大業)' }, 'zh-Hant')).toBe('幼華高中(大業)');
     expect(labelText({ name: '一二三四五六七八九十十一十二' }, 'zh-Hant')).toBe('一二三四五六七八九十十…');
+    expect(labelText({ name: '行政院新莊聯合辦公大樓(榮華)' }, 'zh-Hant')).toBe('行政院新莊聯合…(榮華)');
+    expect(labelText({ name: '關渡國小(臺北城市科技大學)' }, 'zh-Hant')).toBe('關渡國小(臺北城市科…)');
+    expect(labelText({ name: 'x', nameEn: 'National Taipei University of Technology' }, 'en')).toBe('National Taipei…');
+    expect(labelText({ name: 'x', nameEn: 'Xinhai Rd., Sec. 6, Lane 12 Alley 3' }, 'en')).toBe('Xinhai Rd., Sec. 6…');
     expect(labelText({ name: 'x', nameEn: 'Chongqing & Zhongxiao Rd. Entrance' }, 'en')).toBe('Chongqing & Zhongxiao…');
     expect(labelText({ name: 'x', nameEn: 'Minsheng E. Rd. & Fuxing N. Rd. Intersection' }, 'en')).toBe('Minsheng E. Rd.…');
   });
