@@ -1,6 +1,6 @@
 // How an open route's stops thin out as the map zooms out (route view). Close in, every stop is a white dot ringed in the route's colour
 // with its name; further out the dots shrink to small white ticks inside the route line (so the line, not a chain of beads, carries the
-// route), and only some stops keep their names: the route's ends, your stop and the selected one always, then the busiest stops, kept
+// route), and only some stops keep their names: the route's ends, your stop, the selected one and the stop after each always, then the busiest stops, kept
 // apart on screen so the names spread along the whole route instead of piling up at its start. Pure and deterministic, as StopLOD: each
 // stop gets the zoom its name shows from once, when the route's stops change, so names do not flicker as the map pans.
 import Foundation
@@ -35,7 +35,7 @@ public enum RouteStopLOD {
     public let weight: Double
     /** Its place in the route: ties in weight go to the earlier stop. */
     public let occurrence: Int
-    /** Named at every zoom: a route end, your stop, the selected stop or the ride destination. */
+    /** Named at every zoom: a route end, your stop, the selected stop, the stop after either, or the ride destination. */
     public let always: Bool
     public init(key: String, lon: Double, lat: Double, weight: Double, occurrence: Int, always: Bool) {
       self.key = key

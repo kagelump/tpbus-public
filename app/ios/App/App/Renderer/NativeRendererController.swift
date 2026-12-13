@@ -2278,24 +2278,31 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
   }
 
   /**
-   * The zoom each route stop's name shows from (RouteStopLOD), by occurrence key. Always named: your stop, the selected stop, the ride
-   * destination and each direction's first and last stop.
+   * The zoom each route stop's name shows from (RouteStopLOD), by occurrence key. Always named: your stop, the selected stop, the stop
+   * after each of them, the ride destination and each direction's first and last stop.
    */
   static func routeStopNameZooms(_ stops: [WireStopPresentation], weights: [String: Double]?) -> [String: Double] {
     var ends: [String: (first: Int, last: Int)] = [:]
+    // The stop after your stop and after the selected one: the next a rider passes, the one they look for (a busier stop nearby would
+    // otherwise take its place, and your stop's own spacing rules it out).
+    var nextAfterFocus: Set<String> = []
     for s in stops {
       guard let o = s.routeOccurrence else { continue }
       let k = "\(o.routeId):\(o.direction)"
       let e = ends[k]
       ends[k] = (min(e?.first ?? o.occurrence, o.occurrence), max(e?.last ?? o.occurrence, o.occurrence))
+      if (o.isContext ?? false) || (o.isSelected ?? false) {
+        nextAfterFocus.insert(StopLabels.occurrenceKey(routeId: o.routeId, direction: o.direction, occurrence: o.occurrence + 1))
+      }
     }
     let lod = stops.compactMap { s -> RouteStopLOD.Stop? in
       guard let o = s.routeOccurrence, s.coordinate.count == 2 else { return nil }
       let e = ends["\(o.routeId):\(o.direction)"]
+      let key = StopLabels.occurrenceKey(routeId: o.routeId, direction: o.direction, occurrence: o.occurrence)
       let always = (o.isSelected ?? false) || (o.isContext ?? false) || (o.isRideDestination ?? false) || (o.isTerminal ?? false)
-        || o.occurrence == e?.first || o.occurrence == e?.last
+        || o.occurrence == e?.first || o.occurrence == e?.last || nextAfterFocus.contains(key)
       return RouteStopLOD.Stop(
-        key: StopLabels.occurrenceKey(routeId: o.routeId, direction: o.direction, occurrence: o.occurrence),
+        key: key,
         lon: s.coordinate[0], lat: s.coordinate[1], weight: weights?[s.locationId] ?? s.weight ?? 0, occurrence: o.occurrence, always: always)
     }
     return RouteStopLOD.nameZooms(lod)
