@@ -123,7 +123,8 @@ class HostIndex {
   fresh(): Promise<string> {
     if (this.live && !(this.failedAt !== null && this.now() - this.failedAt >= RETRY_FIRST_MS)) return this.live;
     this.failedAt = null;
-    const live = (this.live = this.download());
+    // A probe in flight is a new download too: share it rather than ask the host twice.
+    const live = (this.live = this.probing ?? this.download());
     this.first ??= live;
     live.catch(() => {
       if (this.live === live) this.failedAt = this.now();
@@ -139,6 +140,10 @@ class HostIndex {
         t => {
           this.current = Promise.resolve(t);
           this.first ??= p; // kept-tile upkeep reads it
+          // It is this session's download of the index: a repair after it (a tile from the old host failing just after a failover)
+          // reuses it instead of asking again.
+          this.live = p;
+          this.failedAt = null;
         },
         () => {},
       )

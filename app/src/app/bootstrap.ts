@@ -28,15 +28,16 @@ import { decodePattern, hashIds, type RoadBundle } from '../core/geometry/roadsh
 import { RoadShapeSet } from '../data/routeshapes';
 import { busRouteLabel } from '../core/busLabel';
 import { loadBusColors } from '../data/buscolors';
-import { adoptRouteIdByPath, buildCatalog, type CatalogState } from '../core/catalog';
+import { buildCatalog, type CatalogState } from '../core/catalog';
 import { StaticCatalog } from '../services/static-catalog';
 import { installCatalogAdoption } from './catalog-adoption';
+import { demandPlace, LiveBuses } from './live-buses';
 import { connectionChanged as connectionChangedFor } from './connectivity';
 import { store } from '../core/store';
 import { palOf } from '../core/theme';
 import { buildSearchIndex, search, type SearchIndex } from '../core/search';
 import { type Lang, isLang, resolveLang, readLang, writeLang, tr, nameFor, htmlLang, reportButtonLabel } from '../core/i18n';
-import { ReportSheet } from '../ui/report-sheet';
+import { LazyReportSheet, reportUnavailableText } from '../ui/report-sheet-lazy';
 import { createInstallationRevokeClient, createReportClient, createReportHandoffClient } from '../data/report-client';
 import { createFeedbackLink } from '../measurement/feedback-link';
 import { nativeOwnsBack } from '../adapters/system-back';
@@ -50,7 +51,7 @@ import {
 } from '../adapters/report-integrity';
 import { reportScreen, reportSnapshot } from '../core/report-snapshot';
 import { FleetService } from '../services/fleet';
-import { fleetDemand, journeyGps, stopEtaNeed } from '../core/live-demand';
+import { journeyGps, stopEtaNeed } from '../core/live-demand';
 import { LaunchView, NearbyController, NearbyHintView, youDot } from '../features/location';
 import { FollowController, NO_SUSPEND, RideSearchPanel, suspendSummary } from '../features/follow';
 import {
@@ -109,7 +110,7 @@ import { directionName } from '../core/compass';
 import { mountCompassDial } from '../ui/compass-dial';
 import { readSavedView, VIEW_KEY } from '../core/launch-view';
 import { loadQuickStops, QuickStopsKeeper } from '../data/quick-stops';
-import { LAST_FIX_MAX_MS, USER_FIX_MAX_ACCURACY_M, userFixUsable, type UserFix } from '../core/user-fix';
+import { userFixUsable, type UserFix } from '../core/user-fix';
 import { esc } from '../ui/cards';
 import { installationIdentity } from '../adapters/installation-identity';
 import { createMeasurement } from './measurement';
@@ -184,6 +185,7 @@ import type { PlanScreen } from '../features/plan/screen';
 import type { TripController } from '../features/trip/controller';
 import type { PlanPicker } from '../features/plan/picker';
 import { PinCard } from '../features/plan/pin-card';
+import { planHere as hereFrom, waitForFix } from '../features/plan/here';
 import { placeEndpoint } from '../features/search/places';
 import { PlaceSource } from './place-source';
 import {
@@ -578,7 +580,32 @@ export function bootstrap(env: AppEnv): void {
     },
     clock: liveClock,
   });
-  let busesPending = false; // live buses switched on but waiting for the branch-id route map
+  // Live buses: the fleet's demand, and whether they wait for the branch-id route map (app/live-buses, shared with app/kernel).
+  const liveBuses = new LiveBuses({
+    fleet: { setDemand: d => fleet.setDemand(d) },
+    input: p =>
+      catIndex()
+        ? {
+            index: catIndex(),
+            route: router.mounted === 'route' ? route : null,
+            place: demandPlace(p),
+            showBuses: settings.get().showBuses,
+            allBuses: ALL_BUSES,
+            feeds: Object.keys(BUS_FEEDS),
+          }
+        : null,
+    changed: (_pending, rose) => {
+      paintBusesBtn();
+      if (rose)
+        announce(
+          tr(
+            uiLang(),
+            '即時公車需要先更新路線資料，完成後會自動顯示。',
+            'Live buses need a route data update first; they will appear when it finishes.',
+          ),
+        );
+    },
+  });
   let pendingCardRoute: { focusKey: string | undefined; epoch: number; placeId: string; locationId: string | null } | null = null;
   let routeRoadShapesPending = false;
   /** The route sheet's arrivals poll and list-idle repaint (features/route/arrivals, step 2.5). */
@@ -1723,12 +1750,7 @@ export function bootstrap(env: AppEnv): void {
       router,
       applied: () => applyCatalog(),
       // routeIdByPath is purely additive: safe to adopt under an open stop
-      held: ({ index: i }) => {
-        if (stopSession.place && busesPending && i.routeIdByPath && missingPathSources(i).length < missingPathSources(catIndex()).length) {
-          adoptRouteIdByPath(catalog.get()!, i.routeIdByPath);
-          startBuses(stopSession.place);
-        }
-      },
+      held: ({ index: i }) => void liveBuses.adoptHeldRouteMap(i, catalog.get() ?? null, stopSession.place),
     });
     dataLoaded = true;
     resolveDataReady();
@@ -1884,7 +1906,7 @@ export function bootstrap(env: AppEnv): void {
     layoutModel,
     cameraDirector,
     startBuses: p => startBuses(p),
-    stopBuses: () => stopBuses(),
+    stopBuses: () => liveBuses.stop(),
     allBuses: () => ALL_BUSES,
     holdBuses: () => mapHost.holdBuses(),
     riding: () => follow.riding,
@@ -2045,18 +2067,10 @@ export function bootstrap(env: AppEnv): void {
   }
 
   // ── The journey planner (features/plan): a place's route options, the sheet at half (Ryan, 2026-12-11) ──
-  /** Where the rider is, for the planner: a fresh fix, an older one it may use with its time, a fix on its way, or none. */
+  /** Where the rider is, for the planner (features/plan/here). */
   function planHere(): Here {
-    const f = userFix();
-    const now = Date.now();
-    if (userFixUsable(f, now)) return { kind: 'fresh', lat: f.lat, lon: f.lon };
-    const old = userFix(); // the type guard above narrows `f` to null on this side, but an old or coarse fix is still a fix
-    // An older fix may stand in, with its time; a coarse one may not (it could be blocks away, and "from HH:MM" would not say why).
-    const precise = !!old && (old.accuracy === null || (Number.isFinite(old.accuracy) && old.accuracy <= USER_FIX_MAX_ACCURACY_M));
-    if (old && precise && now - old.at <= LAST_FIX_MAX_MS) return { kind: 'last', lat: old.lat, lon: old.lon, at: old.at };
     const st = locationService.state.get();
-    if (locationSupported() && st.watching) return { kind: 'locating' };
-    return { kind: 'none', denied: st.permission === 'denied' || !locationSupported() };
+    return hereFrom(userFix(), Date.now(), { supported: locationSupported(), watching: st.watching, permission: st.permission });
   }
   /** The planner, loaded on its first use (features/plan/feature): its classes, the router and the network stay out of the launch bundle. */
   type LoadedPlan = { controller: PlanController; screen: PlanScreen; picker: PlanPicker; trip: TripController };
@@ -2071,21 +2085,7 @@ export function bootstrap(env: AppEnv): void {
         now: () => Date.now(),
         arrivals: ids => data.arrivals(ids),
         here: planHere,
-        waitForFix: ms =>
-          new Promise<Here>(resolve => {
-            let done = false;
-            const finish = () => {
-              if (done) return;
-              done = true;
-              off();
-              clearTimeout(timer);
-              resolve(planHere());
-            };
-            const off = locationService.state.subscribe((now, prev) => {
-              if (now.fix !== prev.fix) finish();
-            });
-            const timer = setTimeout(finish, ms);
-          }),
+        waitForFix: ms => waitForFix(locationService.state, planHere, ms),
         online: () => navigator.onLine,
         // The walking map (about 6.4 MB gzipped, shipped in the app) loads on the first plan, in its own chunk.
         walks: () => import('./walk-load').then(m => m.loadWalkProvider(WALK_BASE, 'gzip')),
@@ -2379,7 +2379,7 @@ export function bootstrap(env: AppEnv): void {
       };
     set(
       'busesbtn',
-      tr(l, '預測公車位置', 'Predict bus locations') + (busesPending ? tr(l, '（資料更新中…）', ' (updating data…)') : ''),
+      tr(l, '預測公車位置', 'Predict bus locations') + (liveBuses.pending ? tr(l, '（資料更新中…）', ' (updating data…)') : ''),
       tr(
         l,
         '依公車回報的 GPS 推算目前位置並畫在地圖上，另顯示推測的號誌燈號。皆為推估，非官方資料。',
@@ -2515,31 +2515,7 @@ export function bootstrap(env: AppEnv): void {
       routeRoadShapesPending = false;
       if (routeRoadBundle && roadShapeSet) fleet.setRoadShapes(routeRoadBundle, roadShapeSet.loaded);
     }
-    // What to show (core/live-demand: the open route's buses, or with live buses on every bus in view or those approaching the stop).
-    const demand = fleetDemand({
-      index: catIndex(),
-      route: router.mounted === 'route' ? route : null,
-      place: p && { id: p.id, locationIds: p.locations.map(l => l.id) },
-      showBuses: settings.get().showBuses,
-      allBuses: ALL_BUSES,
-      feeds: Object.keys(BUS_FEEDS),
-    });
-    if (!demand) {
-      stopBuses();
-      return;
-    }
-    const wasPending = busesPending;
-    busesPending = demand.pending;
-    paintBusesBtn();
-    if (busesPending && !wasPending)
-      announce(
-        tr(
-          uiLang(),
-          '即時公車需要先更新路線資料，完成後會自動顯示。',
-          'Live buses need a route data update first; they will appear when it finishes.',
-        ),
-      );
-    fleet.setDemand(demand);
+    liveBuses.start(p); // what to show (core/live-demand: the open route's buses, or with live buses on every bus in view or those approaching the stop)
   }
   /** Fetch a route's buses while its entry motion is still running; drawing them waits for `startBuses`. */
   function primeRouteFeed(routeId: string) {
@@ -2552,13 +2528,6 @@ export function bootstrap(env: AppEnv): void {
   /** The journey bar's plate: services/fleet polls the riding city's GPS while no bus is named yet. */
   function syncJourneyFeed() {
     fleet.syncJourney();
-  }
-  function stopBuses() {
-    if (busesPending) {
-      busesPending = false;
-      paintBusesBtn();
-    }
-    fleet.setDemand(null);
   }
   /**
    * The map's stop layers: the sides, platforms and crossings, and with them (setLocations) the bus selection, the stop context and the
@@ -3967,7 +3936,7 @@ export function bootstrap(env: AppEnv): void {
   }
   const reportSheet =
     reportEndpoint && (reportPrivacy || import.meta.env.VITE_REPORT_CHANNEL === 'qa')
-      ? new ReportSheet({
+      ? new LazyReportSheet({
           lang: () => uiLang(),
           snapshot: entry => {
             const platform = supportPlatform();
@@ -4013,6 +3982,7 @@ export function bootstrap(env: AppEnv): void {
           closeMenu: () => setMenu(false),
           onOpen: syncBrowserBackArmed,
           focusMenu: () => focusQuietly(menuBtn),
+          loadFailed: () => toast(reportUnavailableText(uiLang())),
         })
       : undefined;
   settingsMenu.mountMenu();
