@@ -2521,6 +2521,7 @@ button.bus.soon:focus-visible {
   font-weight: 800;
   line-height: 1.25;
   color: #8f3b0a;
+  word-break: keep-all;
 }
 .rd-tags {
   display: flex;

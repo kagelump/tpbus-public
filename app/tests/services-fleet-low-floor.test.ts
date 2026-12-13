@@ -31,8 +31,10 @@ const fix = (vehicle: VehicleKey, lowFloor?: boolean): BusFix => ({
 });
 const batch = (...fixes: BusFix[]): Batch => ({ source: 'tpe', publishedAt: null, receivedAt: 0, fixes, dropped: {} });
 
-function setup() {
-  let next: NextBus | null = null;
+function setup(liftRamp?: FleetDeps['loaders']['liftRamp']) {
+  let next: NextBus | null = null,
+    now = 0,
+    changes = 0;
   const onBatch: ((b: Batch) => void)[] = [];
   const pr = {
     index,
@@ -50,7 +52,7 @@ function setup() {
   const predictor: PredictorFactory = { id: 'stub', create: () => pr };
   const deps = {
     index: () => index,
-    clock: { now: () => 0 },
+    clock: { now: () => now },
     feeds: { tpe: async () => batch() },
     poller: (_fetch: unknown, cb: (b: Batch) => void): FleetPoller => {
       onBatch.push(cb);
@@ -59,7 +61,7 @@ function setup() {
     predictor,
     initialShapes: () => null,
     onBatch: () => {},
-    onChange: () => {},
+    onChange: () => void changes++,
     onFeedError: () => {},
     journey: () => null,
     layer: () => null,
@@ -67,7 +69,7 @@ function setup() {
     onView: () => {},
     viewOptions: () => ({}),
     log: () => {},
-    loaders: { busColors: async () => null },
+    loaders: { busColors: async () => null, ...(liftRamp && { liftRamp }) },
   } as unknown as FleetDeps;
   const fleet = new FleetService(deps);
   fleet.ensurePredictor();
@@ -79,6 +81,8 @@ function setup() {
     pickNext: (v: VehicleKey | null) => void (next = v ? pick(v) : null),
     ask,
     result,
+    advance: (ms: number) => void (now += ms),
+    changes: () => changes,
   };
 }
 
@@ -106,5 +110,50 @@ describe('FleetService.nextBusToStop: the picked bus’s vehicle kind', () => {
     expect(s.ask()!.lowFloor).toBe(true);
     s.feed(batch(fix('tpe:A', false)));
     expect(s.ask()!.lowFloor).toBe(false);
+  });
+});
+
+describe('FleetService.nextBusToStop: the picked bus’s lift or ramp', () => {
+  const settle = () => new Promise(r => setTimeout(r, 0));
+  it('loads the registry on the first pick, then marks a listed bus only, and lets it redraw', async () => {
+    let loads = 0,
+      changed: (() => void) | null = null;
+    const listed = new Set<string>(['tpe:A']);
+    const s = setup(async c => ((loads++, (changed = c)), v => listed.has(v)));
+    s.pickNext('tpe:A');
+    expect(s.ask()).not.toHaveProperty('liftRamp'); // not loaded yet
+    await settle();
+    expect(s.changes()).toBe(1); // its chunk is in: the pick is asked again
+    expect(s.ask()).toMatchObject({ vehicle: 'tpe:A', liftRamp: true });
+    s.feed(batch(fix('tpe:A', true)));
+    expect(s.ask()).toMatchObject({ lowFloor: true, liftRamp: true });
+    const r = s.result()!;
+    expect(r.candidates[0]).toBe(r.next);
+    s.pickNext('tpe:B');
+    expect(s.ask()).not.toHaveProperty('liftRamp'); // never a "no lift" claim
+    expect(loads).toBe(1);
+    changed!(); // the registry redraws through onChange when a list arrives
+    expect(s.changes()).toBe(2);
+  });
+
+  it('asks again on the next pick when its chunk failed to load', async () => {
+    let loads = 0;
+    const s = setup(async () => {
+      if (loads++ === 0) throw new Error('offline');
+      return () => true;
+    });
+    s.pickNext('tpe:A');
+    s.ask();
+    await settle();
+    expect(s.ask()).not.toHaveProperty('liftRamp');
+    await settle();
+    expect(s.ask()).toMatchObject({ liftRamp: true });
+    expect(loads).toBe(2);
+  });
+
+  it('shows nothing without a loader', () => {
+    const s = setup();
+    s.pickNext('tpe:A');
+    expect(s.ask()).not.toHaveProperty('liftRamp');
   });
 });

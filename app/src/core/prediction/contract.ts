@@ -44,6 +44,8 @@ export interface NextBus extends BusCandidate {
   stopsAway: number;
   /** Whether the bus's GPS reports say it is low-floor (`BusFix.lowFloor`). A predictor leaves it out: services/fleet adds it to its pick. */
   lowFloor?: boolean;
+  /** The vehicle registry lists the bus with a wheelchair lift or ramp; absent when it does not, or is not known. Added by services/fleet like `lowFloor`. */
+  liftRamp?: true;
 }
 export interface NextBusResult {
   next: NextBus | null;
