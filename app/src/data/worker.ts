@@ -10,6 +10,7 @@ import { DataCore, downloadIntercity, downloadRegionFile, downloadRegionsManifes
 import { PACKS_BASE } from '../config';
 import { publishedPacks } from './pack-publisher';
 import { serveDataCore, type DataRequest } from './worker-protocol';
+import { loadShippedPinFixes } from './providers';
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 const core = new DataCore({
@@ -22,6 +23,7 @@ const core = new DataCore({
   intercity: downloadIntercity,
   regionsManifest: downloadRegionsManifest,
   regionFile: downloadRegionFile,
+  pinFixes: loadShippedPinFixes,
 });
 const serve = serveDataCore(core, m => scope.postMessage(m), liveClock);
 scope.onmessage = (ev: MessageEvent<DataRequest>) => {

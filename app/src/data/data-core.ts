@@ -10,6 +10,7 @@ import type { Cancel, Clock, KvStore, Log, Scheduler } from '../ports';
 import { DEFAULT_REGION, PACK_UNREACHABLE_RETRY_MS, packRef, type PackRef } from '../core/packs';
 import { StaticPacks, type LoadedPack, type PackPublisher } from '../services/static-packs';
 import { TaipeiProvider, FixtureProvider } from './providers';
+import type { PinFix } from '../core/pin-fixes';
 import { fixtureFeeds, liveFeeds, type TransitFeeds } from './transit-feeds';
 import { fetchJsonGz } from './gunzip';
 import { intercityBundle, regionBundle, withScheduled, type IntercityBundle } from '../core/intercity';
@@ -65,6 +66,11 @@ export interface DataCoreDeps {
    * check replaces the live-feed refresh as the way a newer index arrives; without, the live-feed refresh produces the region's pack.
    */
   publisher?: PackPublisher | null;
+  /**
+   * The stop pins moved onto their kerb (core/pin-fixes.ts), applied to every index built from the live feeds. Absent (the default):
+   * none. The app's worker reads the shipped `geo/pin-fixes.json` (`loadShippedPinFixes`); a failed read fails that refresh.
+   */
+  pinFixes?: (signal?: AbortSignal) => Promise<PinFix[]>;
   /** The app's version: after an update, a newer baked baseline replaces an older pack on the device (R8). Empty: never checked. */
   appVersion?: string;
   /**
@@ -137,6 +143,7 @@ export class DataCore {
     this.provider = new TaipeiProvider(deps.feeds ?? liveFeeds(), {
       now: () => deps.clock.now(),
       after: (ms, fn) => deps.scheduler.after(ms, fn),
+      pinFixes: deps.pinFixes,
     });
     this.gate = new EtaGate<unknown>(() => this.provider.fetchFeed(), { now: () => this.deps.clock.now() });
     this.packs = new StaticPacks({
