@@ -67,7 +67,7 @@ import { recordWork, work } from '../measurement/work';
 import './work-instrumentation';
 import { RideReminderUi } from '../features/journey/reminder-ui';
 import { nativeRideReminder } from '../platform/ride-reminder';
-import { journeyAlert } from '../ui/journey-variants';
+import { journeyAlert, rideTrace } from '../ui/journey-variants';
 import { JourneyRuntime } from '../services/journey';
 import { fixtureRideReminder, playRideTrack } from './dev-ride-reminder';
 import { startDisplayRefresh } from '../core/refresh';
@@ -163,7 +163,6 @@ import { liveKv, liveSyncKv } from '../platform/kv';
 import { liveRideServiceDownloads } from '../platform/ride-service-orders';
 import { RideServiceOrders } from '../services/ride-service-orders';
 import { nowMs, tlog, startStallWatch, startSlowCallbackWatch, reportWindow, enablePerf, perfRequested, perfOn, perfFlag } from '../perf';
-import { debugEnabled, mountDebug } from '../ui/debug';
 import { labelsAvoidBusPaths, setLabelsAvoidBusPaths } from '../renderers/native-experiments';
 import { SceneCameraPort } from '../ui/scene-camera-port';
 import { installViewHook, type ViewHook } from '../ui/view-hook';
@@ -4488,31 +4487,49 @@ export function bootstrap(env: AppEnv): void {
     }, 100);
   }
 
-  if (debugEnabled()) {
-    mountDebug(
-      $('labs-debug'),
-      () => {
-        $<HTMLDialogElement>('devtools').close();
-        $<HTMLDialogElement>('settings').close();
-      },
-      { labelsAvoidBusPaths, setLabelsAvoidBusPaths },
-      {
-        ...mapChoice,
-        kinds: MAP_KINDS,
-        stored: storedMapKind,
-        store: k => storeMapKind((MAP_KINDS as readonly string[]).includes(k ?? '') ? (k as MapKind) : null),
-      },
-      __FIXTURES__ && Q.has('record') && !Q.has('replay') && devData
-        ? {
-            describe: () => `${devDataReady?.recorder?.size ?? 0} downloads and failures recorded since launch.`,
-            save: () =>
-              void devData
-                .then(d => import('./dev-data').then(m => m.saveSession(d.session())))
-                .catch(e => console.error('[tpbus] save session:', String(e))),
-          }
-        : undefined,
-    );
-    $('settings-dev').hidden = false;
+  // Developer options load on demand: a release build has no VITE_DEBUG and never fetches them (launch budget).
+  if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1') {
+    const tracesBridge = nativeRideReminder();
+    void import('../ui/debug')
+      .then(({ mountDebug }) => {
+        mountDebug(
+          $('labs-debug'),
+          () => {
+            $<HTMLDialogElement>('devtools').close();
+            $<HTMLDialogElement>('settings').close();
+          },
+          { labelsAvoidBusPaths, setLabelsAvoidBusPaths },
+          {
+            ...mapChoice,
+            kinds: MAP_KINDS,
+            stored: storedMapKind,
+            store: k => storeMapKind((MAP_KINDS as readonly string[]).includes(k ?? '') ? (k as MapKind) : null),
+          },
+          __FIXTURES__ && Q.has('record') && !Q.has('replay') && devData
+            ? {
+                describe: () => `${devDataReady?.recorder?.size ?? 0} downloads and failures recorded since launch.`,
+                save: () =>
+                  void devData
+                    .then(d => import('./dev-data').then(m => m.saveSession(d.session())))
+                    .catch(e => console.error('[tpbus] save session:', String(e))),
+              }
+            : undefined,
+          tracesBridge?.shareTraces
+            ? {
+                // A native binary from before traces answers UNIMPLEMENTED (the plugin proxy has every method).
+                share: () =>
+                  tracesBridge.shareTraces!().then(
+                    r => r.count,
+                    (e: { code?: string }) => {
+                      throw e?.code === 'UNIMPLEMENTED' ? new Error('this app build has no ride traces; install a newer one') : e;
+                    },
+                  ),
+              }
+            : undefined,
+        );
+        $('settings-dev').hidden = false;
+      })
+      .catch(e => console.error('[tpbus] load developer options:', String(e)));
   }
   /** End a ride, close a route and close a stop: back to the bare map (the perf hooks and the diagnostics surface). */
   function closeEverythingToMap() {
@@ -4792,6 +4809,7 @@ export function bootstrap(env: AppEnv): void {
       serviceOrders: (detail, direction) => serviceOrders.resolve(detail, direction),
       newId: () => crypto.randomUUID(),
       alertVia: () => (journeyAlert() === 'notification' ? 'notification' : undefined),
+      trace: rideTrace,
       changed: () => {
         syncJourneyFeed();
         if (router.mounted !== 'route' || !route) return;

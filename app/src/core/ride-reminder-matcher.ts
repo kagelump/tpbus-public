@@ -33,6 +33,9 @@ interface Hypothesis {
   forwardSteps: number;
   forwardFromM: number;
   lastAdvanceAtMs?: number;
+  /** Where and when the current forward count started: the last advance, or the latest fix once ADVANCE_WINDOW_MS passed. */
+  markM: number;
+  markAtMs: number;
   speedMps: number;
   reliable: boolean;
 }
@@ -41,6 +44,11 @@ const FRESH_MS = 15_000;
 const MAX_GAP_MS = 25_000;
 const MAX_SPEED_MPS = 32;
 const MIN_ADVANCE_M = 5;
+/**
+ * Forward movement counts once it adds up to MIN_ADVANCE_M at walking pace or faster within this window, so a bus crawling in traffic at
+ * 3–4 m/s still counts at one fix a second. Past the window the count starts again from the latest fix, as dwell jitter must not add up.
+ */
+const ADVANCE_WINDOW_MS = 4_000;
 const MIN_ALERT_DISTANCE_M = 12;
 const MAX_CANDIDATES = 12;
 
@@ -48,7 +56,15 @@ const MAX_CANDIDATES = 12;
 export class RideReminderMatcher {
   private readonly shape: RouteShape;
   private hypotheses: Hypothesis[] = [];
+  /** The newest fix taken (fixes must arrive in order). */
   private lastFixAtMs = -Infinity;
+  /** The fix the hypotheses come from. */
+  private lastMatchAtMs = -Infinity;
+  /**
+   * One fix that matches nothing (a GPS spike, a bad course, one inaccurate fix) is set aside and the track kept; a second in a row drops
+   * it, as before. True while a fix is set aside.
+   */
+  private setAside = false;
   private boardingOccurrence: number | undefined;
   private destinationOccurrence: number;
 
@@ -78,8 +94,8 @@ export class RideReminderMatcher {
       !current?.reliable ||
       current.consecutive < 2 ||
       !Number.isFinite(nowMs) ||
-      nowMs < this.lastFixAtMs ||
-      nowMs - this.lastFixAtMs > FRESH_MS ||
+      nowMs < this.lastMatchAtMs ||
+      nowMs - this.lastMatchAtMs > FRESH_MS ||
       this.shape.stopS[occurrence]! - current.progressM <= MIN_ALERT_DISTANCE_M
     ) {
       return false;
@@ -100,11 +116,10 @@ export class RideReminderMatcher {
       return { state: 'uncertain', reason: 'location-stale' };
     }
 
-    const elapsed = (timestampMs - this.lastFixAtMs) / 1_000;
-    const recent = elapsed * 1_000 <= MAX_GAP_MS ? this.hypotheses : [];
+    if (timestampMs - this.lastMatchAtMs > MAX_GAP_MS) this.drop();
     this.lastFixAtMs = timestampMs;
     if (!validRideCoordinate(longitude, latitude) || !Number.isFinite(accuracyM) || accuracyM <= 0 || accuracyM > 45) {
-      this.hypotheses = [];
+      this.lose();
       return { state: 'uncertain', reason: 'location-inaccurate' };
     }
 
@@ -124,12 +139,47 @@ export class RideReminderMatcher {
       .filter(candidate => bearing === undefined || Math.abs(angDiff(bearing, this.shape.chordHeading(candidate.s, 10))) <= 75)
       .filter(candidate => boarding === undefined || (candidate.s >= boarding - 45 && candidate.s <= boarding + 110));
 
-    if (!candidates.length || candidates.length > MAX_CANDIDATES) {
-      this.hypotheses = [];
-      return { state: 'uncertain', reason: candidates.length ? 'ambiguous' : 'off-route' };
+    if (candidates.length > MAX_CANDIDATES) {
+      this.drop();
+      return { state: 'uncertain', reason: 'ambiguous' };
+    }
+    if (!candidates.length) {
+      this.lose();
+      return { state: 'uncertain', reason: 'off-route' };
     }
 
-    this.hypotheses = candidates.flatMap(candidate => {
+    let linked = this.link(candidates, timestampMs, accuracyM);
+    // The fix before this one was set aside and this one continues nothing either: the track is gone, start again from here.
+    if (!linked.length && this.setAside) {
+      this.drop();
+      linked = this.link(candidates, timestampMs, accuracyM);
+    }
+    if (!linked.length) {
+      this.lose();
+      return { state: 'uncertain', reason: 'implausible-motion' };
+    }
+    this.hypotheses = linked;
+    this.setAside = false;
+    this.lastMatchAtMs = timestampMs;
+    return this.result(timestampMs, accuracyM);
+  }
+
+  /** Set a fix that matches nothing aside once and keep the track; a second in a row drops it. */
+  private lose(): void {
+    if (this.hypotheses.length && !this.setAside) this.setAside = true;
+    else this.drop();
+  }
+
+  private drop(): void {
+    this.hypotheses = [];
+    this.setAside = false;
+  }
+
+  /** Each candidate linked to the hypothesis it continues (none: a fresh start, only when there are no hypotheses). */
+  private link(candidates: readonly { s: number; lateralM: number }[], timestampMs: number, accuracyM: number): Hypothesis[] {
+    const recent = this.hypotheses;
+    const elapsed = (timestampMs - this.lastMatchAtMs) / 1_000;
+    return candidates.flatMap(candidate => {
       const previous = recent
         .filter(last => {
           const advance = candidate.s - last.progressM;
@@ -141,7 +191,11 @@ export class RideReminderMatcher {
       if (recent.length && !previous) return [];
       const advance = previous ? candidate.s - previous.progressM : 0;
       const speed = previous ? Math.max(0, advance / elapsed) : 0;
-      const advanced = advance >= MIN_ADVANCE_M && speed >= 1.5 && speed <= MAX_SPEED_MPS;
+      // Forward movement since the mark: at least MIN_ADVANCE_M, at walking pace or faster.
+      const run = previous ? candidate.s - previous.markM : 0;
+      const span = previous ? (timestampMs - previous.markAtMs) / 1_000 : 0;
+      const advanced = previous !== undefined && run >= MIN_ADVANCE_M && span > 0 && run / span >= 1.5 && run / span <= MAX_SPEED_MPS;
+      const restart = !previous || advanced || timestampMs - previous.markAtMs > ADVANCE_WINDOW_MS;
       const expiredEvidence = previous?.lastAdvanceAtMs === undefined || timestampMs - previous.lastAdvanceAtMs > FRESH_MS;
       const lastAdvanceAtMs = advanced ? timestampMs : previous?.lastAdvanceAtMs;
       const forwardSteps = (expiredEvidence ? 0 : (previous?.forwardSteps ?? 0)) + Number(advanced);
@@ -160,13 +214,17 @@ export class RideReminderMatcher {
           forwardSteps,
           forwardFromM: expiredEvidence ? (previous?.progressM ?? candidate.s) : previous.forwardFromM,
           lastAdvanceAtMs,
-          speedMps: speed > MAX_SPEED_MPS ? 0 : speed,
+          markM: restart ? candidate.s : previous.markM,
+          markAtMs: restart ? timestampMs : previous.markAtMs,
+          // An advance's speed is the window's: one fix of a crawl can move 0.2 m after the last moved 4.9.
+          speedMps: advanced ? run / span : speed > MAX_SPEED_MPS ? 0 : speed,
           reliable: accuracyM <= 24 && candidate.lateralM <= Math.min(18, Math.max(10, accuracyM)),
         },
       ];
     });
+  }
 
-    if (!this.hypotheses.length) return { state: 'uncertain', reason: 'implausible-motion' };
+  private result(timestampMs: number, accuracyM: number): RideMatch {
     const match = this.uniqueHypothesis();
     if (!match) return { state: 'uncertain', reason: 'ambiguous' };
     if (match.consecutive < 2) return { state: 'acquiring' };

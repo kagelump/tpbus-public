@@ -91,6 +91,37 @@ class RideReminderPolicyTest {
         assertFalse(p.setAside(match(reason = 2)))
     }
 
+    @Test fun oneDeliveryKeepsAnAlertFromAnEarlierFix() {
+        val tracking = match()
+        val alert = match(state = 3, alert = 1)
+        val stale = match(state = 1, reason = 1)
+        assertEquals(null, p.decisive(emptyList()))
+        assertEquals(null, p.decisive(listOf(stale)))
+        assertEquals(1, p.decisive(listOf(tracking, tracking, stale)))
+        // An alert followed by a fix that stopped moving (or was stale) still alerts.
+        assertEquals(0, p.decisive(listOf(alert, tracking)))
+        assertEquals(1, p.decisive(listOf(tracking, alert, stale)))
+        // The latest alert wins; a later pass of the stop wins over an earlier alert.
+        assertEquals(1, p.decisive(listOf(match(state = 3, alert = 2), alert, tracking)))
+        assertEquals(1, p.decisive(listOf(alert, match(state = 4))))
+        // A later fix off the route, ambiguous, uncertain or reacquiring takes the alert back.
+        assertEquals(1, p.decisive(listOf(alert, match(state = 1, reason = 3))))
+        assertEquals(1, p.decisive(listOf(alert, match(state = 1, reason = 4))))
+        assertEquals(1, p.decisive(listOf(alert, match(state = 0))))
+        // Only an unbroken run of tracking fixes keeps it: an off-route fix in between took it back.
+        assertEquals(2, p.decisive(listOf(alert, match(state = 1, reason = 3), tracking)))
+        assertEquals(0, p.decisive(listOf(alert, stale, match(state = 3), tracking)))
+    }
+
+    @Test fun fixTimesComeFromTheRidesMonotonicClock() {
+        // Tracking begins at wall 100 000 ms, 10 000 ms after boot. A fix stamped 8 s after boot is at 98 000 on the ride's clock,
+        // whatever its satellite time or a later change of the wall clock.
+        val base = p.rideClockBase(wallMs = 100_000, elapsedMs = 10_000)
+        assertEquals(98_000L, p.fixRideMs(base, 8_000_000_000L))
+        // No monotonic stamp: dropped.
+        assertEquals(null, p.fixRideMs(base, 0))
+    }
+
     @Test fun samplingSlowsOnlyWhenConfidentlyFarOut() {
         fun interval(state: String = "tracking", high: Boolean = true, remaining: Int = 6, distance: Double = 3000.0, seconds: Double = 400.0) =
             p.samplingIntervalMs(state, match(high = high, remaining = remaining, distance = distance, seconds = seconds))

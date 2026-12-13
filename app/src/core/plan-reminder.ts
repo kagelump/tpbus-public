@@ -144,6 +144,7 @@ export function reminderSessionConfig(o: {
   language: Lang;
   replaceSessionId?: string;
   alertVia?: 'notification';
+  trace?: boolean;
 }): RideSessionConfig {
   const { route, context } = o;
   const destination = o.index ?? rideSnapshotIndex(route, o.occurrence);
@@ -169,5 +170,6 @@ export function reminderSessionConfig(o: {
       : {}),
     ...(o.replaceSessionId ? { replaceSessionId: o.replaceSessionId } : {}),
     ...(o.alertVia ? { alertVia: o.alertVia } : {}),
+    ...(o.trace ? { trace: true as const } : {}),
   };
 }

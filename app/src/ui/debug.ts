@@ -1,7 +1,16 @@
 import { debugField, setDebugField } from './debugfield';
 import { PARAMS, tune, setTune, resetTune, onTune } from './tune';
 import { PERF_FLAGS, perfFlagSource, setPerfFlag } from '../perf';
-import { journeyAlert, journeyBar, journeyBell, setJourneyAlert, setJourneyBar, setJourneyBell } from './journey-variants';
+import {
+  journeyAlert,
+  journeyBar,
+  journeyBell,
+  rideTrace,
+  setJourneyAlert,
+  setJourneyBar,
+  setJourneyBell,
+  setRideTrace,
+} from './journey-variants';
 import { intercityMode, setIntercityMode } from './intercity-mode';
 import type { IntercityMode } from '../core/intercity-arrivals';
 /**
@@ -31,12 +40,17 @@ export interface SessionRecording {
   describe(): string;
   save(): void;
 }
+/** The native get-off reminder's kept ride traces: hands them to the share sheet, resolving with how many (0: none kept). */
+export interface RideTraces {
+  share(): Promise<number>;
+}
 export function mountDebug(
   host: HTMLElement,
   closeDialog: () => void,
   native: NativeExperimentSwitches,
   backend: MapBackendSwitch,
   recording?: SessionRecording,
+  traces?: RideTraces,
 ) {
   const root = document.createElement('div');
   root.id = 'dbg';
@@ -252,6 +266,33 @@ export function mountDebug(
     () => journeyAlert() === 'notification',
     on => setJourneyAlert(on ? 'notification' : 'auto'),
   );
+
+  if (traces) {
+    // Field tests of the get-off alert: the native reminder keeps each ride's fixes and decisions on the device; Share sends them on.
+    section('Ride traces');
+    variant(
+      'dbg-ride-trace',
+      'Record ride traces',
+      'Each get-off reminder keeps a trace on this device: every location fix, what the reminder made of it, and how it ended (the last 10 rides). Nothing is uploaded. Applies to the next reminder.',
+      rideTrace,
+      setRideTrace,
+    );
+    const result = document.createElement('p');
+    result.className = 'dbg-note';
+    const share = document.createElement('button');
+    share.id = 'dbg-share-traces';
+    share.type = 'button';
+    share.className = 'dbg-action';
+    share.textContent = 'Share ride traces';
+    share.addEventListener('click', () => {
+      traces.share().then(
+        count =>
+          (result.textContent = count ? `${count} ride ${count === 1 ? 'trace' : 'traces'} offered to share.` : 'No ride traces kept yet.'),
+        e => (result.textContent = `Could not share: ${e instanceof Error ? e.message : String(e)}`),
+      );
+    });
+    host.append(share, result);
+  }
 
   if (recording) {
     // `?record`: the feeds downloaded so far, as a session file for `?replay=` (put it in app/fixtures/sessions/).
