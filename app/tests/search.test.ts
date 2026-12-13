@@ -168,6 +168,10 @@ describe('MRT stations named with or without 捷運 and 站', () => {
     ['藍7', '故宮', '捷運市政府站(信義)', 'Palace Museum', ''],
     ['999', 'Costa', '臺北車站', 'Costa', 'Taipei Main Station'],
     ['市政府-測試', '甲', '乙', '', ''],
+    ['安坑6線', '輕軌雙城站', '安坑', 'LRT Shuangcheng Station', 'Ankeng'],
+    ['號碼', '101', '丙', '', ''],
+    ['669', '三重', '市政府', 'Sanchong', 'Taipei City Hall'],
+    ['678', '汐止', '捷運市政府站', 'Xizhi', 'MRT Taipei City Hall Sta.'],
   ];
   const s3 = buildSearchIndex(
     {
@@ -197,7 +201,7 @@ describe('MRT stations named with or without 捷運 and 站', () => {
   it('a query naming a terminal finds the routes that end there, after every stop and route named so', () => {
     for (const q of ['捷運市政府站', '捷運市政府', '市政府站', '市政府']) {
       const got = labels(q);
-      expect(got, q).toEqual(expect.arrayContaining(['552', '28', '藍7']));
+      expect(got, q).toEqual(expect.arrayContaining(['28', '552', '669']));
       const firstTerminal = got.indexOf('28');
       for (const named of ['捷運市政府站', '市政府', '市政府-測試'].filter(l => got.includes(l)))
         expect(got.indexOf(named), `${q}: ${named}`).toBeLessThan(firstTerminal);
@@ -206,6 +210,8 @@ describe('MRT stations named with or without 捷運 and 站', () => {
     expect(labels('芝山站')).toContain('兒樂1號線'); // two stops in one terminal
     expect(labels('士林')).toContain('兒樂1號線');
     expect(labels('台北車站')).toContain('999'); // 臺 and 台 alike
+    expect(labels('雙城')).toContain('安坑6線'); // light rail like MRT
+    expect(labels('Shuangcheng', 'en')).toContain('安坑6線');
   });
 
   it('matches a terminal whole, never part of one', () => {
@@ -238,7 +244,17 @@ describe('MRT stations named with or without 捷運 and 站', () => {
     expect(named[0]).toMatchObject({ kind: 'route', label: '林口-捷運圓山站' }); // a name match still leads
   });
 
+  it('lists at most three terminal-only routes, the nearest first', () => {
+    const terminalOnly = (hits: ReturnType<typeof search>) => hits.filter(h => h.kind === 'route' && h.score < 50).map(h => h.label);
+    expect(terminalOnly(search(s3, '市政府', 20, 'zh-Hant'))).toEqual(['28', '552', '669']); // five end there
+    const near = terminalOnly(search(s3, '市政府', 20, 'zh-Hant', { routeBoost: id => (id === 'm13' ? 3 : 0) }));
+    expect(near[0]).toBe('678');
+    expect(near).toHaveLength(3);
+    // 藍7 ends at 捷運市政府站(信義): the bracketed note is not part of the terminal.
+    expect(terminalOnly(search(s3, '捷運市政府站', 20, 'zh-Hant', { routeBoost: id => (id === 'm7' ? 3 : 0) }))[0]).toBe('藍7');
+  });
+
   it('leaves a bare number to the number rules', () => {
-    expect(labels('101')).toEqual([]);
+    expect(labels('101')).not.toContain('號碼'); // a terminal named 101 is not found by the number
   });
 });

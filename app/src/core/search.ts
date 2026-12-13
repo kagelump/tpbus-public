@@ -75,9 +75,9 @@ function ends(name: string): string[] {
   parts.push(cur);
   return parts;
 }
-/** An end named after an MRT station is said without its 捷運 prefix as often as with it (捷運新店站-坪林 is 新店坪林). A trailing
- *  站 needs no rule: the abbreviation skips it. */
-const MRT = /^捷運/u;
+/** An end named after an MRT (or light rail) station is said without its 捷運 / 輕軌 prefix as often as with it (捷運新店站-坪林 is
+ *  新店坪林). A trailing 站 needs no rule: the abbreviation skips it. */
+const MRT = /^(?:捷運|輕軌)/u;
 function shortKeys(name: string): string[] {
   const k = norm(name);
   const e = ends(name);
@@ -93,7 +93,7 @@ function terminalKey(name: string): string {
   const en = name
     .normalize('NFKC')
     .trim()
-    .replace(/^mrt\b\s*/iu, '')
+    .replace(/^(?:mrt|lrt)\b\s*/iu, '')
     .replace(/\s*\b(?:station|sta\.?)$/iu, '');
   return norm(en).replace(MRT, '').replace(/站$/u, '');
 }
@@ -242,6 +242,10 @@ const abbreviationScore = (keys: readonly string[], q: string) => {
 /** A route found only by a terminal ranks below every stop or route whose name matches (50+), nearby boost included, and above a
  *  stop found only by its address (20): the stops of that name come first, then the routes that end there. */
 const TERMINAL_SCORE = 40;
+/** At most this many terminal-only routes are listed (the nearest first when a nearby boost is given): 26 routes end at 捷運市政府站,
+ *  and a full run of them would push the places and address matches off the first screen. A few show the kind of match; the
+ *  station's own stop lists every route that serves it. */
+const TERMINAL_MAX = 3;
 
 export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = DEFAULT_LANG, opts: SearchOptions = {}): SearchHit[] {
   const q = norm(query);
@@ -298,6 +302,7 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
       ...(dropOff ? { dropOffOnly: true as const } : {}),
     });
   }
+  let terminalShown = 0;
   const first = (h: SearchHit) => (opts.routesFirst && (h.kind === 'place' || byTerminal.has(h)) ? 1 : 0);
   return hits
     .sort(
@@ -307,5 +312,6 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
         (a.label < b.label ? -1 : a.label > b.label ? 1 : 0) ||
         ((a.kind === 'place' ? a.placeId : a.routeId) < (b.kind === 'place' ? b.placeId : b.routeId) ? -1 : 1),
     )
+    .filter(h => !byTerminal.has(h) || terminalShown++ < TERMINAL_MAX)
     .slice(0, limit);
 }
