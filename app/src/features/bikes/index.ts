@@ -28,6 +28,7 @@ export function startBikeStations(o: BikeStationsStart): BikeStationsController 
   return new BikeStationsController({
     allowed: async () => bikeStationsAllowed(o.native, o.native ? await o.nativeVersion() : null),
     load: () => loadBikeCatalog(o.fetch),
+    drawn: o.drawn,
     map: o.map,
     card: o.card,
     lang: o.lang,

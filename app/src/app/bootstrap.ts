@@ -8,6 +8,7 @@ import { startPerfScenarios } from './perf-scenarios';
 import { wireTelemetry } from './telemetry-wiring';
 import { MapCard } from '../ui/map-card';
 import type { BikeStationsController } from '../features/bikes/controller';
+import { BIKE_LOAD_ZOOM } from '../core/bike-zoom';
 import { DataClient, deferredWorkerHost } from '../data/client';
 import type { DevData } from './dev-data';
 import { LIVE_POLLER_PORTS, MIN_DELAY_MS, Poller } from '../data/poller';
@@ -234,9 +235,6 @@ export interface AppEnv {
 }
 
 /** The app root: builds and wires everything for the environment `env` and starts the boot. */
-/** The zoom the YouBike chunk loads at: core/bike-stations.ts BIKE_MIN_ZOOM - 1 (written out: importing that module here would pull it into
- *  the launch bundle). */
-const BIKE_LOAD_ZOOM = 14;
 
 export function bootstrap(env: AppEnv): void {
   // The environment under main.ts's old names. Each field that only a dev, test, perf or native regression build sets is read behind
@@ -1454,6 +1452,7 @@ export function bootstrap(env: AppEnv): void {
     bikeZoom(mapHost.camera().zoom);
     mapEvents.freeMove.on(c => bikeZoom(c.zoom));
     mapEvents.stopMove.on(c => bikeZoom(c.zoom));
+    mapEvents.routeGestureMove.on(c => bikeZoom(c.zoom));
     mapEvents.bikeTap.on(id => bikes(b => b.tap(id)));
     console.info('[tpbus] boot: map loaded');
     // A finger's tap on a stop waits out a possible double tap before it opens. Start the stop's arrivals download now, so the cards
@@ -4040,6 +4039,7 @@ export function bootstrap(env: AppEnv): void {
             nativeVersion: () => nativeVersion(OTA?.updater),
             fetch: liveGeoFetch,
             map: mapHost,
+            drawn: () => mapHost.drawsBikes,
             card: {
               showBike: (id, render) => ensureMapCard().showBike(id, render),
               get bikeId() {

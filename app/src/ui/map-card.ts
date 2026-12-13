@@ -160,6 +160,8 @@ export class MapCard {
   }
   private open(html: string, kind: 'signal' | 'chooser' | 'bike') {
     cancelLeave(this.el);
+    // Another card replaces a signal's: that light is no longer the open one (its ring and refresh end, as when its card closes).
+    if (this.kind === 'signal' && kind !== 'signal') this.onClose?.();
     this.el.innerHTML = html;
     this.el.hidden = false;
     this.kind = kind;

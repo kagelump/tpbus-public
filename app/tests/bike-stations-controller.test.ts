@@ -6,13 +6,14 @@ import type { BikeStationsState } from '../src/renderer-api';
 const catalog = parseBikeCatalog({ snapshot: 's', license: 'l', stations: [['TPE1', 121.5, 25.0, '甲', 'A', 10, '', '']] })!;
 const flush = () => new Promise(r => setTimeout(r, 0));
 
-function make(allowed = true) {
+function make(allowed = true, drawn = true) {
   const states: BikeStationsState[] = [];
   const handed: (readonly BikeStation[])[] = [];
   let open: string | null = null;
   const deps: BikeStationsDeps = {
     allowed: vi.fn(async () => allowed),
     load: vi.fn(async () => catalog),
+    drawn: () => drawn,
     map: { setBikes: s => states.push(s), setBikeCatalog: s => handed.push(s) },
     card: {
       showBike: id => {
@@ -61,5 +62,12 @@ describe('BikeStationsController', () => {
     expect(t.states.at(-1)).toEqual({ visible: true });
     t.c.tap('unknown');
     expect(t.states).toHaveLength(3);
+  });
+
+  it('loads nothing for a map that cannot draw the stations', async () => {
+    const t = make(true, false);
+    t.c.zoomed(16);
+    await flush();
+    expect(t.deps.load).not.toHaveBeenCalled();
   });
 });

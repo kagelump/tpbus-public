@@ -3,7 +3,8 @@
 // round badge: not the operator's logo (a registered trademark). Below the stop dots and labels, so a stop still wins where both sit.
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type * as maplibregl from 'maplibre-gl';
-import { BIKE_MIN_ZOOM, type BikeStation } from '../../core/bike-stations';
+import type { BikeStation } from '../../core/bike-stations';
+import { BIKE_FADE_ZOOM, BIKE_MIN_ZOOM } from '../../core/bike-zoom';
 import type { BikeStationsState } from '../../renderer-api';
 import { styleWritable } from './map-rebuild';
 
@@ -12,8 +13,8 @@ export const BIKE_LAYERS = ['bike-ring', 'bike-icon'] as const;
 const IMAGE = 'bike-badge';
 /** The badge's colour: a blue that reads as "not a bus stop" next to the stops' green. */
 export const BIKE_BLUE = '#1f6fc4';
-/** Pixels round a tap that still find a badge. */
-const HIT_PX = 14;
+/** Pixels round a tap that still find a badge: a 44 pt target (stops still win where both are hit). */
+const HIT_PX = 22;
 
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 
@@ -102,11 +103,11 @@ export class BikeLayer {
         layout: {
           visibility: 'none',
           'icon-image': IMAGE,
-          'icon-size': ['interpolate', ['linear'], ['zoom'], BIKE_MIN_ZOOM, 0.7, 18, 1],
+          'icon-size': ['interpolate', ['linear'], ['zoom'], BIKE_MIN_ZOOM, 0.6, 18, 1],
           'icon-allow-overlap': true,
           'icon-ignore-placement': true, // the stop labels and the base map's own labels place over it
         },
-        paint: { 'icon-opacity': ['interpolate', ['linear'], ['zoom'], BIKE_MIN_ZOOM, 0, BIKE_MIN_ZOOM + 0.3, 1] },
+        paint: { 'icon-opacity': ['interpolate', ['linear'], ['zoom'], BIKE_MIN_ZOOM, 0, BIKE_MIN_ZOOM + BIKE_FADE_ZOOM, 1] },
       },
       before,
     );
@@ -142,7 +143,7 @@ export class BikeLayer {
   /** The station badge nearest a screen point, if one is drawn within reach. */
   pick(point: { x: number; y: number }): { id: string; screenDistancePt: number } | null {
     if (!this.state.visible || !this.written || !this.map.getLayer('bike-icon')) return null;
-    if (this.map.getZoom() < BIKE_MIN_ZOOM) return null;
+    if (this.map.getZoom() < BIKE_MIN_ZOOM + BIKE_FADE_ZOOM) return null; // not yet (fully) drawn: a tap there is a tap on the map
     const found = this.map.queryRenderedFeatures(
       [
         [point.x - HIT_PX, point.y - HIT_PX],

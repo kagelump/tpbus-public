@@ -180,10 +180,10 @@ describe('renderBikeCardHtml', () => {
     expect(en).toContain('MRT Technology Bldg. Sta.');
     expect(en).toContain('No.235, Sec. 2, Fuxing S. Rd.');
     expect(en).toContain('<b>28</b>');
-    expect(en).toContain('Live bike and dock counts are not shown.');
+    expect(en).toContain('Total docks only. No live count of bikes or free docks.');
     const zh = renderBikeCardHtml({ ...s, docks: 0, address: '' }, 'zh-Hant', '<svg/>');
     expect(zh).toContain('捷運科技大樓站');
-    expect(zh).not.toContain('車柱');
+    expect(zh).not.toContain('<span>車柱數</span>');
     expect(zh).not.toContain('地址');
   });
 });

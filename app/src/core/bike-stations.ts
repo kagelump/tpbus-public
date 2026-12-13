@@ -24,8 +24,7 @@ export interface BikeCatalog {
   byId: ReadonlyMap<string, BikeStation>;
 }
 
-/** Below this zoom the map draws no bike stations: at city scale ~3,500 dots would bury the bus stops. */
-export const BIKE_MIN_ZOOM = 15;
+export { BIKE_MIN_ZOOM } from './bike-zoom';
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 

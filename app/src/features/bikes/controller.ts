@@ -1,19 +1,19 @@
 // The YouBike stations on the map (contract §20): loads the catalog the first time the map is zoomed in far enough to show it, hands it
 // to the map, opens a station's card on a tap and rings that station while its card is open. Off in app binaries older than
 // BIKE_MIN_NATIVE (an OTA bundle on an older binary never shows it: core/bike-stations.ts `bikeStationsAllowed`).
-import { BIKE_MIN_ZOOM, type BikeCatalog, type BikeStation } from '../../core/bike-stations';
+import type { BikeCatalog, BikeStation } from '../../core/bike-stations';
+import { BIKE_LOAD_ZOOM } from '../../core/bike-zoom';
 import type { Lang } from '../../core/i18n';
 import type { BikeStationsState } from '../../renderer-api';
 import { renderBikeCardHtml } from '../../ui/bike-card';
-
-/** Start loading this far below the zoom the stations show at, so they are there when the map gets there. */
-const PRELOAD_ZOOM = BIKE_MIN_ZOOM - 1;
 
 export interface BikeStationsDeps {
   /** Whether this install shows the stations (`bikeStationsAllowed` with the installed binary's version). */
   allowed(): Promise<boolean>;
   /** The catalog (GeoBundles `bikeStations`): null when it could not be read; a later call tries again. */
   load(): Promise<BikeCatalog | null>;
+  /** Whether the map's renderer draws the stations (`bikeStations`): the iOS map before its native layer does not, so nothing is loaded. */
+  drawn(): boolean;
   map: {
     setBikeCatalog(stations: readonly BikeStation[]): void;
     setBikes(state: BikeStationsState): void;
@@ -36,7 +36,7 @@ export class BikeStationsController {
 
   /** The map's zoom changed (or the map came up at it): load the stations once it is close to the zoom they show at. */
   zoomed(zoom: number): void {
-    if (this.catalog || this.loading || !(zoom >= PRELOAD_ZOOM)) return;
+    if (this.catalog || this.loading || !(zoom >= BIKE_LOAD_ZOOM) || !this.deps.drawn()) return;
     this.loading = true;
     void (this.allowed ??= this.deps.allowed().catch(() => false))
       .then(ok => (ok ? this.deps.load() : null))

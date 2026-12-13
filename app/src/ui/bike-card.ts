@@ -12,9 +12,12 @@ export function renderBikeCardHtml(s: BikeStation, lang: Lang, closeIcon: string
   const address = bikeStationAddress(s, lang);
   let h =
     `<div class="mc-head"><div><div class="mc-title" id="mc-title">${esc(bikeStationName(s, lang))}</div>` +
-    `<div class="mc-sub">${esc(tr(lang, 'YouBike 2.0 站', 'YouBike 2.0 station'))}</div></div>` +
+    `<div class="mc-sub">${esc(tr(lang, 'YouBike 2.0 站點', 'YouBike 2.0 station'))}</div></div>` +
     `<button class="mc-close" type="button" aria-label="${esc(tr(lang, '關閉', 'Close'))}">${closeIcon}</button></div>`;
   if (address) h += row(tr(lang, '地址', 'Address'), address);
-  if (s.docks > 0) h += row(tr(lang, '車柱', 'Docks'), String(s.docks));
-  return h + `<div class="mc-note">${esc(tr(lang, '不提供即時可借車輛數。', 'Live bike and dock counts are not shown.'))}</div>`;
+  if (s.docks > 0) h += row(tr(lang, '車柱數', 'Total docks'), String(s.docks));
+  return (
+    h +
+    `<div class="mc-note">${esc(tr(lang, '僅列總車柱數，不提供即時可借車輛與空位數。', 'Total docks only. No live count of bikes or free docks.'))}</div>`
+  );
 }
