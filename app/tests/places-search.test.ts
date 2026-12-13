@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { addPack, buildAddressBook, readSource, streetPoint } from '../src/core/places/address-book';
-import { addressSources, buildPlaceIndex, Match, searchAddress, searchPlaces } from '../src/core/places/place-search';
+import { addressSources, buildPlaceIndex, Match, searchAddress, searchPlaces, type AddressHit } from '../src/core/places/place-search';
 import { parsePois } from '../src/core/places/pois';
 
 const dir = join(__dirname, 'fixtures/places');
@@ -278,5 +278,76 @@ describe('house numbers by county, on demand', () => {
     const all = searchAddress(buildPlaceIndex(pois, book), '重慶南路一段116號');
     const rank = { exact: 0, approximate: 1, street: 2 };
     expect(all.map(h => rank[h.location.precision])).toEqual([...all.map(h => rank[h.location.precision])].sort());
+  });
+});
+
+describe('a street name in many places', () => {
+  // 中正路 in 員林 (Changhua, first in the table), 板橋 and 新莊 (New Taipei, both layers for 板橋)
+  const amb = (layer: 'osm' | 'gov', region: string) => ({ layer, region, tar: file(`ambiguous.${layer}.${region}.addresses.tar`) });
+  const SOURCES = [amb('osm', 'CHA'), amb('osm', 'NWT'), amb('gov', 'NWT')];
+  const banqiao = { lat: 2501430, lon: 12146720 };
+  const load = async (maxPacks = 4) => {
+    const book = await buildAddressBook(SOURCES, maxPacks);
+    return { book, ix: buildPlaceIndex(pois, book) };
+  };
+  const settle = (ix2: ReturnType<typeof buildPlaceIndex>, q: string, near?: typeof banqiao, regions?: string[]) => {
+    for (
+      let need = addressSources(ix2, q, 20, { near, regions }), n = 0;
+      need.length && n < 3;
+      need = addressSources(ix2, q, 20, { near, regions }), n++
+    )
+      for (const src of need) addPack(ix2.addresses, src, readSource(SOURCES[src]!.tar));
+  };
+  const where = (hits: AddressHit[]) => hits.map(h => `${h.district}/${h.layer}/${h.location.precision}${h.pending ? '/pending' : ''}`);
+
+  it('spends the house-number budget on the nearest county, not the first in the table', async () => {
+    const { ix: ix2 } = await load(2);
+    expect(addressSources(ix2, '中正路100號', 20, { near: banqiao })).toEqual([2, 1]); // the county data's 板橋 point is a few metres nearer
+    settle(ix2, '中正路100號', banqiao);
+    // 員林's house numbers never load, so its street-only answer is not shown
+    expect(where(searchAddress(ix2, '中正路100號', 20, false, { near: banqiao }))).toEqual(['板橋區/gov/exact', '新莊區/osm/exact']);
+  });
+
+  it('ranks the nearby door first even when it is only estimated or still loading', async () => {
+    const { book, ix: ix2 } = await load();
+    addPack(book, 0, readSource(SOURCES[0]!.tar));
+    addPack(book, 1, readSource(SOURCES[1]!.tar));
+    // 板橋 is estimated from OSM while the county's own data is not loaded; 新莊 and 員林 are exact but farther
+    expect(where(searchAddress(ix2, '中正路100號', 20, false, { near: banqiao }))).toEqual([
+      '板橋區/osm/approximate/pending',
+      '新莊區/osm/exact',
+      '員林市/osm/exact',
+    ]);
+    expect(searchPlaces(ix2, '中正路100號', { near: banqiao })[0]).toMatchObject({ kind: 'address', district: '板橋區' });
+  });
+
+  it('keeps a street answer waiting for house numbers below real doors, in case the load fails', async () => {
+    const { book, ix: ix2 } = await load();
+    addPack(book, 0, readSource(SOURCES[0]!.tar));
+    // New Taipei's packs never arrive: 板橋 and 新莊 are only their streets, pending, under 員林's door
+    expect(where(searchAddress(ix2, '中正路100號', 20, false, { near: banqiao }))).toEqual([
+      '員林市/osm/exact',
+      '板橋區/gov/street/pending',
+      '新莊區/osm/street/pending',
+    ]);
+  });
+
+  it('prefers the counties asked for, ahead of distance', async () => {
+    const { ix: ix2 } = await load(1);
+    expect(addressSources(ix2, '中正路100號', 20, { near: banqiao, regions: ['CHA'] })).toEqual([0]);
+    settle(ix2, '中正路100號', banqiao, ['CHA']);
+    expect(where(searchAddress(ix2, '中正路100號', 20, false, { near: banqiao, regions: ['CHA'] }))[0]).toBe('員林市/osm/exact');
+    expect(searchPlaces(ix2, '中正路100號', { near: banqiao, regions: ['CHA'] })[0]).toMatchObject({ district: '員林市' });
+  });
+
+  it('keeps the table order with no location or preference', async () => {
+    const { ix: ix2 } = await load(1);
+    expect(addressSources(ix2, '中正路100號')).toEqual([0]);
+  });
+
+  it('gives a street in both layers the county data’s point and credit', async () => {
+    const { ix: ix2 } = await load();
+    const streets = searchPlaces(ix2, '中正路', { streets: true, near: banqiao }).filter(h => h.kind === 'street');
+    expect(streets.map(h => `${h.district}/${h.layer}`)).toEqual(['板橋區/gov', '新莊區/osm', '員林市/osm']);
   });
 });
