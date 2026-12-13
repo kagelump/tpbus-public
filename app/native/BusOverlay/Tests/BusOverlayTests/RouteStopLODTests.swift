@@ -8,7 +8,7 @@ final class RouteStopLODTests: XCTestCase {
   }
 
   func testTheEndsAndFocusAreNamedAtEveryZoomAndEveryStopByAllZoom() {
-    let stops = (0 ..< 40).map { stop($0, north: Double($0) * 300, always: $0 == 0 || $0 == 39 || $0 == 20) }
+    let stops: [RouteStopLOD.Stop] = (0 ..< 40).map { (i: Int) in stop(i, north: Double(i) * 300, always: i == 0 || i == 39 || i == 20) }
     let z = RouteStopLOD.nameZooms(stops)
     XCTAssertEqual(z.count, 40)
     for k in ["r:0:0", "r:0:39", "r:0:20"] { XCTAssertEqual(z[k], RouteStopLOD.alwaysZoom) }
@@ -17,9 +17,9 @@ final class RouteStopLODTests: XCTestCase {
 
   func testZoomedOutNamesSpreadAlongTheRouteInsteadOfPilingUpAtItsStart() {
     // 60 stops 250 m apart (15 km), nothing busier than the rest: at zoom 11 the old order (first stops first) named the start only.
-    let stops = (0 ..< 60).map { stop($0, north: Double($0) * 250, always: $0 == 0 || $0 == 59) }
+    let stops: [RouteStopLOD.Stop] = (0 ..< 60).map { (i: Int) in stop(i, north: Double(i) * 250, always: i == 0 || i == 59) }
     let z = RouteStopLOD.nameZooms(stops)
-    let at11 = stops.filter { (z[$0.key] ?? 99) <= 11 }.map(\.occurrence).sorted()
+    let at11: [Int] = stops.filter { (z[$0.key] ?? 99) <= 11 }.map { $0.occurrence }.sorted()
     let spacing = RouteStopLOD.tiers[0].spacingPt * StopLOD.metresPerPt(zoom: 11)
     XCTAssertGreaterThan(at11.count, 3)
     XCTAssertLessThan(at11.count, 20)
@@ -27,7 +27,7 @@ final class RouteStopLODTests: XCTestCase {
     for (a, b) in zip(at11, at11.dropFirst()) { XCTAssertGreaterThanOrEqual(Double(b - a) * 250, spacing) }
     XCTAssertTrue(at11.contains { (20 ... 40).contains($0) })
     // More names zoom by zoom.
-    let shown = RouteStopLOD.tiers.map { t in z.values.filter { $0 <= t.zoom }.count }
+    let shown: [Int] = RouteStopLOD.tiers.map { t in z.values.filter { $0 <= t.zoom }.count }
     XCTAssertEqual(shown, shown.sorted())
   }
 
@@ -45,7 +45,10 @@ final class RouteStopLODTests: XCTestCase {
   }
 
   func testTheAnswerDoesNotDependOnTheInputOrder() {
-    let stops = (0 ..< 50).map { stop($0, north: Double($0 % 10) * 180 + Double($0 / 10) * 37, weight: Double($0 % 4), always: $0 == 0) }
+    let stops: [RouteStopLOD.Stop] = (0 ..< 50).map { (i: Int) in
+      let north = Double(i % 10) * 180 + Double(i / 10) * 37
+      return stop(i, north: north, weight: Double(i % 4), always: i == 0)
+    }
     XCTAssertEqual(RouteStopLOD.nameZooms(stops), RouteStopLOD.nameZooms(stops.reversed()))
   }
 
