@@ -20,12 +20,15 @@ import type { GeoBundles } from '../../services/geo-bundles';
 import type { HomePanel } from './view';
 import { cardLanesSide } from './model';
 
+/** The least zoom at which the free map's card in view draws its bus platforms and the crossings near it: further out they are specks. */
+export const CARD_STREET_MIN_ZOOM = 16;
+
 /** bootstrap.ts's objects and free functions, under the names the moved bodies use. */
 export interface HomeControllerDeps {
   router: { readonly mounted: string | null; readonly nav: { readonly current: NavigationFrame } };
   /** The stop session (features/stop's StopController, by shape). */
   stopSession: { readonly place: { readonly id: Id } | null; readonly selLoc: Id | null };
-  home: Pick<HomePanel, 'isShown' | 'detent' | 'show' | 'hide' | 'visibleHeight'>;
+  home: Pick<HomePanel, 'isShown' | 'detent' | 'show' | 'hide' | 'visibleHeight' | 'mapZoom'>;
   /** The stop sheet is leaving for the free map (bootstrap.ts `sheetLeaving`). */
   sheetLeaving(): boolean;
   /** A search's results dropdown or its full panel is up (`#results` shown, or `body.search-full`). */
@@ -36,7 +39,7 @@ export interface HomeControllerDeps {
   homeHeight(h: number, p: number): void;
   /** What the map shows (presentation/map-intent): the home slot's marks, lane focus and lanes. */
   mapIntent: Pick<MapIntentStore, 'writeHome'>;
-  geo: Pick<GeoBundles, 'lanesFor'>;
+  geo: Pick<GeoBundles, 'lanesFor' | 'platformsFor' | 'crossingsNear'>;
   /** The camera director (step 3.5c): a card at rest eases the map's centre through it. */
   cameraDirector: Pick<CameraDirector, 'request'>;
   /** The map's camera now (the map adapter's `camera()`). */
@@ -60,6 +63,8 @@ export class HomeController {
   private _cardInView: Id | null = null;
   /** The side whose lanes the free map draws for it. */
   private _cardLanes: Id | null = null;
+  /** The side whose platforms and crossings were last asked for (the card with lanes, at street zoom). */
+  private _cardStreet: Id | null = null;
 
   constructor(private readonly d: HomeControllerDeps) {}
 
@@ -95,7 +100,7 @@ export class HomeController {
 
   /**
    * The card in view's side gets its lanes and marching chevrons on the free map, as the stop view draws a selected side, in its highlight
-   * colour: which way buses there go, before the stop is opened. Only on the plain map (no stop, route or search, and not while a stop closes).
+   * colour: which way buses there go, before the stop is opened, with its bus platforms and the zebra crossings near it. Only on the plain map (no stop, route or search, and not while a stop closes).
    */
   syncCardLanes(): void {
     const d = this.d;
@@ -108,7 +113,7 @@ export class HomeController {
       searching: d.searching(),
       cardInView: this._cardInView,
     });
-    if (id === this._cardLanes) return;
+    if (id === this._cardLanes) return this.syncCardStreet();
     this._cardLanes = id;
     const l = id ? d.catIndex()?.locations[id] : null;
     d.mapIntent.writeHome({ laneFocus: { location: l ?? null, colorIndex: MARK_ACTIVE_COLOR } });
@@ -116,6 +121,40 @@ export class HomeController {
       void d.geo.lanesFor([l.id]).then(m => {
         if (this._cardLanes === l.id && !d.stopSession.place) d.mapIntent.writeHome({ lanes: m });
       });
+    this.syncCardStreet();
+  }
+
+  /**
+   * The map came to rest at this zoom (the map's own, read at rest): over a district the sheet does not highlight the card in view
+   * (HomePanel.mapZoom), and the card's platforms and crossings come and go at CARD_STREET_MIN_ZOOM.
+   */
+  mapZoom(zoom: number): void {
+    this.d.home.mapZoom(zoom);
+    this.syncCardStreet(zoom);
+  }
+
+  /**
+   * The card with lanes gets its bus platforms and the marked crossings around it too, as an open stop draws them, at street zoom only
+   * (CARD_STREET_MIN_ZOOM): further out they are specks, and the crossings bundle (~1 MB) loads only once a map at street zoom needs it.
+   * Cleared when they go, but not under an open stop: opening one already cleared them (another place's sides), and its own may be in.
+   */
+  private syncCardStreet(zoom = this.d.camera().zoom): void {
+    const d = this.d,
+      id = this._cardLanes && !(zoom < CARD_STREET_MIN_ZOOM) ? this._cardLanes : null; // the camera now, not a past rest's
+    if (id === this._cardStreet) return;
+    const had = this._cardStreet,
+      l = id ? d.catIndex()?.locations[id] : null;
+    this._cardStreet = l ? id : null; // a side the catalog does not have yet is asked for again on the next sync
+    // The last card's go at once (not when the next card's arrive), but an open stop's own are left alone.
+    if (had && !d.stopSession.place) d.mapIntent.writeHome({ islands: [], crossings: [] });
+    if (!l) return;
+    const mine = () => this._cardStreet === l.id && !d.stopSession.place;
+    void d.geo.platformsFor([l.id]).then(fs => {
+      if (mine()) d.mapIntent.writeHome({ islands: fs });
+    });
+    void d.geo.crossingsNear([l]).then(fs => {
+      if (mine()) d.mapIntent.writeHome({ crossings: fs });
+    });
   }
 
   /** The carousel came to rest on a card: move the map only if that stop is off-screen or under the sheet. */

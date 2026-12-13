@@ -160,6 +160,30 @@ describe('callouts', () => {
 });
 
 describe('islands, crossings and shape references', () => {
+  it("with no place open, colours the free map's card in view's islands in its mark colour, at full strength", () => {
+    const seg: [number, number][] = [
+      [121.5, 25.03],
+      [121.51, 25.03],
+    ];
+    const out = islandHighlights(
+      [
+        { id: 1, coords: seg, locs: ['a'] },
+        { id: 2, coords: seg, locs: ['z'] },
+      ],
+      [],
+      null,
+      { loc: loc('a'), ci: 3 },
+    );
+    expect(out.map(h => [h.colorIndex, h.selected])).toEqual([
+      [3, true],
+      [0, false],
+    ]);
+    // An open place wins over the focus.
+    expect(islandHighlights([{ id: 1, coords: seg, locs: ['a'] }], [loc('a')], 'a', { loc: loc('a'), ci: 3 })[0]).toMatchObject({
+      colorIndex: 0,
+      selected: true,
+    });
+  });
   it("colours each island by the side it serves, the selected side's first, a closed one as a polygon", () => {
     const out = islandHighlights(
       [

@@ -32,7 +32,7 @@ const info = JSON.parse(readFileSync(new URL('../public/geo/bus-platforms.json',
 const hintsUrl = new URL('../data/route-shape-hints.json', import.meta.url);
 const hints = existsSync(hintsUrl) ? JSON.parse(readFileSync(hintsUrl, 'utf8')).patterns : {};
 const t0 = Date.now();
-const router = new RoadRouter(raw.roads, raw.serviceRoads ?? []);
+const router = new RoadRouter(raw.roads, raw.serviceRoads ?? [], raw.terminalRoads ?? []);
 const laneTags = laneConstraints(raw.roads);
 console.log(`graph: ${router.edgeCount} edges in ${Date.now() - t0} ms`);
 const lanesUrl = new URL('../data/route-shape-lanes.json', import.meta.url);

@@ -18,7 +18,7 @@ import { streetRaw, twoCityIndex } from './fixtures/street-city';
 const route = (opts: Record<string, unknown> = {}) => {
   const raw = streetRaw();
   return routePatterns({
-    router: new RoadRouter(raw.roads, raw.serviceRoads),
+    router: new RoadRouter(raw.roads, raw.serviceRoads, raw.terminalRoads ?? []),
     laneTags: laneConstraints(raw.roads),
     index: twoCityIndex(),
     sources: new Set(['tpe', 'ntpc']),

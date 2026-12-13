@@ -18,6 +18,8 @@ abstract class PackStopCatalog extends DefaultTask {
 // fixture change reruns it).
 tasks.withType(Test).configureEach {
     systemProperty 'tpbus.wireContract', file('../../tests/fixtures/renderer/wire-contract').absolutePath
+    // RideReminderDecisionsTest reads the shared reminder decisions beside it: a change to them reruns the tests.
+    inputs.file(file('../../tests/fixtures/ride-reminder/decisions.json'))
 }
 
 androidComponents.onVariants(androidComponents.selector().all()) { variant ->
@@ -83,6 +85,11 @@ android {
         }
     }
     buildTypes {
+        // JaCoCo line coverage of the JVM unit tests, only when asked (-PtpbusCoverage; scripts/android-unit-tests.mjs with
+        // TPBUS_NATIVE_COVERAGE=1, as CI's android job runs it): `createDebugUnitTestCoverageReport`.
+        debug {
+            enableUnitTestCoverage = project.hasProperty('tpbusCoverage')
+        }
         release {
             if (keystoreProps.containsKey('storeFile')) signingConfig signingConfigs.release
             minifyEnabled false
