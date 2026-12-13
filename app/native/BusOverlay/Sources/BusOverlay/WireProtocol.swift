@@ -576,14 +576,17 @@ public struct WireFramingWatch: Codable, Equatable {
   public let marginPt: Double
 }
 
-/** The YouBike station layer (contract §20): drawn from the renderer's own catalog while `visible`, `selectedId`'s station ringed. */
+/** The YouBike station layer (contract §20): drawn from the renderer's own catalog while `visible`, `selectedId`'s station ringed and
+ *  `label` (the page's text, already in the UI language) beside it. */
 public struct WireBikeStationsState: Codable, Equatable {
   public let visible: Bool
   public var selectedId: String? = nil
+  public var label: String? = nil
 
-  public init(visible: Bool, selectedId: String? = nil) {
+  public init(visible: Bool, selectedId: String? = nil, label: String? = nil) {
     self.visible = visible
     self.selectedId = selectedId
+    self.label = label
   }
 }
 
@@ -963,6 +966,7 @@ public enum SceneValidation {
     }
     if let heads = r.signals?.heads, !heads.allSatisfy(validSignalHead) { return true }
     if let b = r.bikes, let sel = b.selectedId, sel.isEmpty { return true }
+    if let b = r.bikes, b.label != nil, b.selectedId == nil { return true }
     if let ws = r.watches {
       var ids = Set<String>()
       for w in ws {

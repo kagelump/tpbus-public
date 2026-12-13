@@ -1,28 +1,24 @@
 // The YouBike stations on the map (contract §20): loads the catalog the first time the map is zoomed in far enough to show it, hands it
-// to the map, opens a station's card on a tap and rings that station while its card is open. Off in app binaries older than
-// BIKE_MIN_NATIVE (an OTA bundle on an older binary never shows it: core/bike-stations.ts `bikeStationsAllowed`).
-import type { BikeCatalog, BikeStation } from '../../core/bike-stations';
+// to the map, and on a tap rings the station and labels it on the map (name and dock total) until the next tap anywhere else. Off in app
+// binaries older than BIKE_MIN_NATIVE (an OTA bundle on an older binary never shows it: core/bike-stations.ts `bikeStationsAllowed`).
+import { bikeStationLabel, bikeStationSpoken, type BikeCatalog, type BikeStation } from '../../core/bike-stations';
 import { BIKE_LOAD_ZOOM } from '../../core/bike-zoom';
 import type { Lang } from '../../core/i18n';
 import type { BikeStationsState } from '../../renderer-api';
-import { renderBikeCardHtml } from '../../ui/bike-card';
 
 export interface BikeStationsDeps {
   /** Whether this install shows the stations (`bikeStationsAllowed` with the installed binary's version). */
   allowed(): Promise<boolean>;
-  /** The catalog (GeoBundles `bikeStations`): null when it could not be read; a later call tries again. */
+  /** The catalog (public/geo/youbike.json): null when it could not be read; a later call tries again. */
   load(): Promise<BikeCatalog | null>;
-  /** Whether the map's renderer draws the stations (`bikeStations`): the iOS map before its native layer does not, so nothing is loaded. */
+  /** Whether the map's renderer draws the stations (`bikeStations`): an older native map does not, so nothing is loaded. */
   drawn(): boolean;
   map: {
     setBikeCatalog(stations: readonly BikeStation[]): void;
     setBikes(state: BikeStationsState): void;
   };
-  card: {
-    /** Opens the card with the HTML `render` makes (given the page's close icon). */
-    showBike(id: string, render: (closeIcon: string) => string): void;
-    readonly bikeId: string | null;
-  };
+  /** Tells a screen reader what was tapped (the label is drawn in the map). */
+  announce(text: string): void;
   lang(): Lang;
 }
 
@@ -30,7 +26,7 @@ export class BikeStationsController {
   private catalog: BikeCatalog | null = null;
   private loading = false;
   private allowed: Promise<boolean> | null = null;
-  private selected: string | undefined;
+  private selected: BikeStation | undefined;
 
   constructor(private readonly deps: BikeStationsDeps) {}
 
@@ -52,30 +48,40 @@ export class BikeStationsController {
       });
   }
 
-  /** A station was tapped on the map: its card, and its ring. */
+  /** A station was tapped on the map: ring and label it (a second tap on it clears it). */
   tap(id: string): void {
     const s = this.catalog?.byId.get(id);
     if (!s) return;
-    const lang = this.deps.lang();
-    this.deps.card.showBike(s.id, icon => renderBikeCardHtml(s, lang, icon));
-    this.cardChanged();
-  }
-
-  /** The bottom card opened, changed or closed: ring the station whose card is open, if any. */
-  cardChanged(): void {
-    const id = this.deps.card.bikeId ?? undefined;
-    if (id === this.selected) return;
-    this.selected = id;
+    if (s === this.selected) {
+      this.clear();
+      return;
+    }
+    this.selected = s;
     this.push();
+    this.deps.announce(bikeStationSpoken(s, this.deps.lang()));
   }
 
-  /** The station whose card is open, if any. */
+  /** A tap anywhere else (bare map, a stop, a light) or a card opened: drop the label. True when there was one. */
+  clear(): boolean {
+    if (!this.selected) return false;
+    this.selected = undefined;
+    this.push();
+    return true;
+  }
+
+  /** The UI language changed: the label follows it. */
+  relabel(): void {
+    if (this.selected) this.push();
+  }
+
+  /** The labelled station's id, if any. */
   get selectedId(): string | undefined {
-    return this.selected;
+    return this.selected?.id;
   }
 
   private push(): void {
     if (!this.catalog) return;
-    this.deps.map.setBikes(this.selected ? { visible: true, selectedId: this.selected } : { visible: true });
+    const s = this.selected;
+    this.deps.map.setBikes(s ? { visible: true, selectedId: s.id, label: bikeStationLabel(s, this.deps.lang()) } : { visible: true });
   }
 }

@@ -1453,7 +1453,17 @@ export function bootstrap(env: AppEnv): void {
     mapEvents.freeMove.on(c => bikeZoom(c.zoom));
     mapEvents.stopMove.on(c => bikeZoom(c.zoom));
     mapEvents.routeGestureMove.on(c => bikeZoom(c.zoom));
-    mapEvents.bikeTap.on(id => bikes(b => b.tap(id)));
+    mapEvents.bikeTap.on(id => {
+      mapCard?.close(); // the label replaces any open card
+      bikes(b => b.tap(id));
+    });
+    // A tap on bare map first drops the bike label (and does nothing else, as when it closes a card); any other tap on the map drops it too.
+    mapEvents.emptyTap.on(() => bikeCtl?.clear() ?? false);
+    const dropBikeLabel = () => void bikeCtl?.clear();
+    mapEvents.placeTap.on(dropBikeLabel);
+    mapEvents.routeStopTap.on(dropBikeLabel);
+    mapEvents.locationTap.on(dropBikeLabel);
+    language.subscribe(() => bikeCtl?.relabel());
     console.info('[tpbus] boot: map loaded');
     // A finger's tap on a stop waits out a possible double tap before it opens. Start the stop's arrivals download now, so the cards
     // fill as the sheet comes up. A double tap leaves it unused: the download expires from the ETA gate's short reuse window.
@@ -4029,6 +4039,8 @@ export function bootstrap(env: AppEnv): void {
   /** The YouBike stations (features/bikes, its own chunk): loaded the first time the map nears their zoom; from the store build that ships
    *  them on (`BIKE_MIN_NATIVE`), and always on the web. */
   let bikeStations: Promise<BikeStationsController | null> | null = null;
+  /** The controller once its chunk is in (a tap elsewhere clears its label synchronously). */
+  let bikeCtl: BikeStationsController | null = null;
   const bikes = (then: (b: BikeStationsController) => void) => void bikeStations?.then(b => b && then(b));
   function bikeZoom(zoom: number) {
     if (!bikeStations && zoom >= BIKE_LOAD_ZOOM)
@@ -4040,15 +4052,11 @@ export function bootstrap(env: AppEnv): void {
             fetch: liveGeoFetch,
             map: mapHost,
             drawn: () => mapHost.drawsBikes,
-            card: {
-              showBike: (id, render) => ensureMapCard().showBike(id, render),
-              get bikeId() {
-                return mapCard?.bikeId ?? null;
-              },
-            },
+            announce,
             lang: () => uiLang(),
           }),
         )
+        .then(b => (bikeCtl = b))
         .catch(() => {
           bikeStations = null; // a chunk that failed to load is asked for again on the next move
           return null;
@@ -4068,7 +4076,7 @@ export function bootstrap(env: AppEnv): void {
     mc.onChoose = o => mapHost.selectDot(o.lid, o.pid);
     mc.onChange = () => {
       mapHost.stops?.schedule(0);
-      bikes(b => b.cardChanged());
+      if (mc.isOpen()) bikeCtl?.clear(); // a light's card or the stop chooser: the bike label goes
       // The card can open with no page input (a native map tap, the chooser replayed after the data): Back must still know it (#639).
       syncBrowserBackArmed();
     };

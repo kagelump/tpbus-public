@@ -77,7 +77,9 @@ export function invalidSceneParts(replace: SceneTransaction['replace']): boolean
   if (replace.signals && !replace.signals.heads.every(validSignalHead)) return true;
   if (
     replace.bikes &&
-    (typeof replace.bikes.visible !== 'boolean' || (replace.bikes.selectedId !== undefined && !replace.bikes.selectedId))
+    (typeof replace.bikes.visible !== 'boolean' ||
+      (replace.bikes.selectedId !== undefined && !replace.bikes.selectedId) ||
+      (replace.bikes.label !== undefined && (typeof replace.bikes.label !== 'string' || !replace.bikes.selectedId)))
   )
     return true;
   if (replace.watches) {

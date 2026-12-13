@@ -1,6 +1,7 @@
 // The YouBike stations on the GL JS map (contract §20): one marker per station from the app's bike catalog (core/bike-stations.ts),
-// drawn from BIKE_MIN_ZOOM up while the scene's `bikes` part is visible, the open card's station ringed. A generic bicycle glyph on a
-// round badge: not the operator's logo (a registered trademark). Below the stop dots and labels, so a stop still wins where both sit.
+// drawn from BIKE_MIN_ZOOM up while the scene's `bikes` part is visible; the tapped station ringed, with the page's label beside it. A
+// generic bicycle glyph on a round badge: not the operator's logo (a registered trademark). The badges sit below the stop dots and
+// labels; the label sits above them, so it always shows once tapped.
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type * as maplibregl from 'maplibre-gl';
 import type { BikeStation } from '../../core/bike-stations';
@@ -9,9 +10,10 @@ import type { BikeStationsState } from '../../renderer-api';
 import { styleWritable } from './map-rebuild';
 
 export const BIKE_SOURCE = 'bikes';
-export const BIKE_LAYERS = ['bike-ring', 'bike-icon'] as const;
+export const BIKE_LAYERS = ['bike-ring', 'bike-icon', 'bike-label'] as const;
 const IMAGE = 'bike-badge';
-import { BIKE_BLUE } from '../../ui/bike-glyph';
+import { BIKE_BLUE, BIKE_INK } from '../../ui/bike-glyph';
+import { withLocalCjk } from '../../data/base-style';
 /** Pixels round a tap that still find a badge: a 44 pt target (stops still win where both are hit). */
 const HIT_PX = 22;
 
@@ -117,6 +119,27 @@ export class BikeLayer {
       },
       before,
     );
+    // The tapped station's label (name, then "YouBike 2.0 · N docks"), the page's text: on top of the map's own labels and the stops'.
+    m.addLayer({
+      id: 'bike-label',
+      type: 'symbol',
+      source: BIKE_SOURCE,
+      minzoom: BIKE_MIN_ZOOM,
+      filter: ['==', ['get', 'id'], ''],
+      layout: {
+        visibility: 'none',
+        'text-field': '',
+        'text-font': withLocalCjk(['Noto Sans Bold']),
+        'text-size': ['interpolate', ['linear'], ['zoom'], BIKE_MIN_ZOOM, 13, 18, 14],
+        'text-line-height': 1.25,
+        'text-max-width': 12,
+        'text-justify': 'auto',
+        'text-variable-anchor': ['left', 'right', 'top', 'bottom'],
+        'text-radial-offset': ['interpolate', ['linear'], ['zoom'], BIKE_MIN_ZOOM, 0.95, 18, 1.25],
+        'text-allow-overlap': true,
+      },
+      paint: { 'text-color': BIKE_INK, 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 2, 'text-halo-blur': 0.3 },
+    });
     m.on('mouseenter', 'bike-icon', () => (m.getCanvas().style.cursor = 'pointer'));
     m.on('mouseleave', 'bike-icon', () => (m.getCanvas().style.cursor = ''));
   }
@@ -182,6 +205,9 @@ export class BikeLayer {
       this.written = true;
     }
     for (const id of BIKE_LAYERS) this.map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
-    this.map.setFilter('bike-ring', ['==', ['get', 'id'], this.state.selectedId ?? '']);
+    const sel = ['==', ['get', 'id'], this.state.selectedId ?? ''] as maplibregl.FilterSpecification;
+    this.map.setFilter('bike-ring', sel);
+    this.map.setFilter('bike-label', sel);
+    this.map.setLayoutProperty('bike-label', 'text-field', this.state.selectedId ? (this.state.label ?? '') : '');
   }
 }

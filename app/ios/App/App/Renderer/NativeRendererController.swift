@@ -114,6 +114,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     static let routeStopLabel = "tpbus-route-stop-label"
     static let bikeRing = "tpbus-bike-ring"
     static let bikeIcon = "tpbus-bike-icon"
+    static let bikeLabel = "tpbus-bike-label"
     static let stopDot = "tpbus-stop-dot"
     static let stopGlyph = "tpbus-stop-glyph"
     static let callout = CalloutStyle.calloutLayer
@@ -192,6 +193,8 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
   private static let bikeMinZoom = 15.0
   private static let bikeFadeZoom = 0.3
   private static let bikeHex = "#1f6fc4"
+  /** The tapped station's label colour (ui/bike-glyph.ts BIKE_INK). */
+  private static let bikeInkHex = "#174f8c"
   /** Bus paths sent by road-shape reference before the road shapes finished loading, by path id: committed once they load (§18). */
   private var pendingShapePaths: [String: WireMotionPath] = [:]
   private var gestureSinceTiltSettle = false
@@ -1597,6 +1600,27 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       if Self.pathPills { style.addLayer(obstacles) } else { addBelowCallouts(obstacles) }
     }
 
+    // 6d. The tapped YouBike station's label (contract §20): the page's text (name, then "YouBike 2.0 · N docks"), above the stop labels so
+    // it always shows once tapped, as the web map's `bike-label`.
+    do {
+      let l = MLNSymbolStyleLayer(identifier: Layer.bikeLabel, source: emptySource(Src.bikes))
+      l.minimumZoomLevel = Float(Self.bikeMinZoom)
+      l.predicate = NSPredicate(format: "id == %@", "")
+      l.text = NSExpression(forConstantValue: "")
+      l.textFontNames = NSExpression(forConstantValue: ["Noto Sans Bold"])
+      l.textFontSize = Self.byZoom([Self.bikeMinZoom: 13, 18: 14])
+      l.textLineHeight = NSExpression(forConstantValue: 1.25)
+      l.maximumTextWidth = NSExpression(forConstantValue: 12)
+      l.textVariableAnchor = NSExpression(forConstantValue: ["left", "right", "top", "bottom"])
+      l.textRadialOffset = Self.byZoom([Self.bikeMinZoom: 0.95, 18: 1.25])
+      l.textAllowsOverlap = NSExpression(forConstantValue: true)
+      l.textColor = NSExpression(forConstantValue: UIColor(hexString: Self.bikeInkHex))
+      l.textHaloColor = NSExpression(forConstantValue: UIColor.white)
+      l.textHaloWidth = NSExpression(forConstantValue: 2)
+      l.isVisible = false
+      addBelowCallouts(l)
+    }
+
     // 7. Rider GPS / estimatedJourney dot
     let rDot = MLNCircleStyleLayer(identifier: Layer.riderDot, source: rDotSrc)
     rDot.circleRadius = NSExpression(forConstantValue: 7)
@@ -2097,7 +2121,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
 
   // MARK: - YouBike stations (contract §20)
 
-  /** Shows or hides the stations and rings the open card's station; reads the catalog the first time they are shown. */
+  /** Shows or hides the stations, rings the tapped one and labels it; reads the catalog the first time they are shown. */
   private func syncBikeLayer() {
     guard styleLoaded, let style = mapView.style else { return }
     let state = scene.bikes ?? WireBikeStationsState(visible: false)
@@ -2112,6 +2136,12 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     if let ring = style.layer(withIdentifier: Layer.bikeRing) as? MLNCircleStyleLayer {
       ring.isVisible = on
       ring.predicate = NSPredicate(format: "id == %@", state.selectedId ?? "")
+    }
+    if let label = style.layer(withIdentifier: Layer.bikeLabel) as? MLNSymbolStyleLayer {
+      let text = state.selectedId != nil ? (state.label ?? "") : ""
+      label.isVisible = on && !text.isEmpty
+      label.predicate = NSPredicate(format: "id == %@", state.selectedId ?? "")
+      label.text = NSExpression(forConstantValue: text)
     }
   }
 

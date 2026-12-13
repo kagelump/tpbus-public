@@ -376,13 +376,18 @@ final class RendererCoreTests: XCTestCase {
   }
 
   func testBikeStationsRankBelowStopsAndTheirStateDecodes() throws {
-    let sorted = HitCandidateSorter.sort([.bikeStation(id: "TPE1", distance: 1), .stop(placeId: "p", locationId: "l", distance: 8), .map(lon: 121.5, lat: 25)])
-    XCTAssertEqual(sorted.map(\.kind), ["stop", "bikeStation", "map"])
+    // On the badge itself, the bike wins over a stop whose touch area overlaps it; off the badge, the stop wins.
+    let onBadge = HitCandidateSorter.sort([.stop(placeId: "p", locationId: "l", distance: 8), .bikeStation(id: "TPE1", distance: 3), .map(lon: 121.5, lat: 25)])
+    XCTAssertEqual(onBadge.map(\.kind), ["bikeStation", "stop", "map"])
+    let onStop = HitCandidateSorter.sort([.bikeStation(id: "TPE1", distance: 9), .stop(placeId: "p", locationId: "l", distance: 2)])
+    XCTAssertEqual(onStop.map(\.kind), ["stop", "bikeStation"])
+    let nearBadge = HitCandidateSorter.sort([.bikeStation(id: "TPE1", distance: 14), .stop(placeId: "p", locationId: "l", distance: 18)])
+    XCTAssertEqual(nearBadge.map(\.kind), ["stop", "bikeStation"])
     let tx = try JSONDecoder().decode(
       WireSceneTransaction.self,
-      from: Data(#"{"generation":1,"revision":2,"replace":{"bikes":{"visible":true,"selectedId":"TPE1"}}}"#.utf8)
+      from: Data(#"{"generation":1,"revision":2,"replace":{"bikes":{"visible":true,"selectedId":"TPE1","label":"捷運市政府站\n28 柱"}}}"#.utf8)
     )
-    XCTAssertEqual(tx.replace.bikes, WireBikeStationsState(visible: true, selectedId: "TPE1"))
+    XCTAssertEqual(tx.replace.bikes, WireBikeStationsState(visible: true, selectedId: "TPE1", label: "捷運市政府站\n28 柱"))
     XCTAssertEqual(tx.replace.partNames, ["bikes"])
     let hit = try JSONSerialization.jsonObject(with: JSONEncoder().encode(WireHitTarget.bikeStation(id: "TPE1", distance: 3))) as! [String: Any]
     XCTAssertEqual(hit["kind"] as? String, "bikeStation")

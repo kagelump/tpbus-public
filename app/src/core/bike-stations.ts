@@ -1,7 +1,7 @@
 // YouBike 2.0 stations for the map (public/geo/youbike.json, built by scripts/build-youbike.mjs from TDX's station lists): where each is,
 // its name, address and dock count. Static: no live bike counts. The renderer draws them from this catalog (contract §20); the page reads
 // the same file for the station card.
-import { nameFor, type Lang } from './i18n';
+import { nameFor, tr, type Lang } from './i18n';
 
 export interface BikeStation {
   /** TDX StationUID: the city's authority code and the operator's station number (`TPE500101001`, `NWT500201001`). */
@@ -59,6 +59,27 @@ export function parseBikeCatalog(json: unknown): BikeCatalog | null {
 /** The station's name in `lang` (English when the source has it, else the Chinese name). */
 export function bikeStationName(s: BikeStation, lang: Lang): string {
   return nameFor(lang, s.name, s.nameEn || undefined);
+}
+
+/**
+ * The label beside a tapped station on the map: its name, then its dock total (a capacity from the static catalog, never "bikes" or
+ * "free"). A brand name and a number: no colour or wording that reads as live availability.
+ */
+export function bikeStationLabel(s: BikeStation, lang: Lang): string {
+  const name = bikeStationName(s, lang);
+  return s.docks > 0 ? `${name}\nYouBike 2.0 · ${tr(lang, `${s.docks} 個車柱`, `${s.docks} docks`)}` : `${name}\nYouBike 2.0`;
+}
+
+/** What a screen reader hears when a station is tapped (the label is drawn on the map, which it cannot read). */
+export function bikeStationSpoken(s: BikeStation, lang: Lang): string {
+  const name = bikeStationName(s, lang);
+  return s.docks > 0
+    ? tr(
+        lang,
+        `YouBike 2.0 ${name}，共 ${s.docks} 個車柱（非即時車輛數）`,
+        `YouBike 2.0 ${name}, ${s.docks} docks in total (no live bike count)`,
+      )
+    : `YouBike 2.0 ${name}`;
 }
 
 /** The station's address in `lang`, likewise. */

@@ -595,9 +595,17 @@ public enum HitCandidateSorter {
     }
   }
 
+  /** A tap on a bike badge itself (within its drawn radius) ranks with the stops, by distance (§20; interaction.ts BIKE_DIRECT_PT). */
+  public static let bikeDirectPt = 10.0
+
+  private static func priority(_ t: WireHitTarget) -> Int {
+    if t.kind == "bikeStation", let d = t.screenDistancePt, d <= bikeDirectPt { return 0 }
+    return priority(t.kind)
+  }
+
   public static func sort(_ candidates: [WireHitTarget]) -> [WireHitTarget] {
     candidates.sorted { a, b in
-      let pa = priority(a.kind), pb = priority(b.kind)
+      let pa = priority(a), pb = priority(b)
       if pa != pb { return pa < pb }
       let da = a.screenDistancePt ?? Double.infinity
       let db = b.screenDistancePt ?? Double.infinity

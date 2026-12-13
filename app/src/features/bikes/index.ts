@@ -30,7 +30,7 @@ export function startBikeStations(o: BikeStationsStart): BikeStationsController 
     load: () => loadBikeCatalog(o.fetch),
     drawn: o.drawn,
     map: o.map,
-    card: o.card,
+    announce: o.announce,
     lang: o.lang,
   });
 }

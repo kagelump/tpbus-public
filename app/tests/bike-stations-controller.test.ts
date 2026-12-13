@@ -9,24 +9,17 @@ const flush = () => new Promise(r => setTimeout(r, 0));
 function make(allowed = true, drawn = true) {
   const states: BikeStationsState[] = [];
   const handed: (readonly BikeStation[])[] = [];
-  let open: string | null = null;
+  const spoken: string[] = [];
   const deps: BikeStationsDeps = {
     allowed: vi.fn(async () => allowed),
     load: vi.fn(async () => catalog),
     drawn: () => drawn,
     map: { setBikes: s => states.push(s), setBikeCatalog: s => handed.push(s) },
-    card: {
-      showBike: id => {
-        open = id;
-      },
-      get bikeId() {
-        return open;
-      },
-    },
+    announce: t => spoken.push(t),
     lang: () => 'en',
   };
   const c = new BikeStationsController(deps);
-  return { c, deps, states, handed, close: () => (open = null) };
+  return { c, deps, states, handed, spoken };
 }
 
 describe('BikeStationsController', () => {
@@ -51,17 +44,28 @@ describe('BikeStationsController', () => {
     expect(t.states).toEqual([]);
   });
 
-  it('opens a tapped station card, rings it, and drops the ring when the card closes', async () => {
+  it('labels a tapped station on the map, says it aloud, and drops the label on the next tap elsewhere', async () => {
     const t = make();
     t.c.zoomed(16);
     await flush();
     t.c.tap('TPE1');
-    expect(t.states.at(-1)).toEqual({ visible: true, selectedId: 'TPE1' });
-    t.close();
-    t.c.cardChanged();
+    expect(t.states.at(-1)).toEqual({ visible: true, selectedId: 'TPE1', label: 'A\nYouBike 2.0 · 10 docks' });
+    expect(t.spoken).toEqual(['YouBike 2.0 A, 10 docks in total (no live bike count)']);
+    expect(t.c.clear()).toBe(true);
     expect(t.states.at(-1)).toEqual({ visible: true });
+    expect(t.c.clear()).toBe(false);
     t.c.tap('unknown');
     expect(t.states).toHaveLength(3);
+  });
+
+  it('clears the label on a second tap on the same station', async () => {
+    const t = make();
+    t.c.zoomed(16);
+    await flush();
+    t.c.tap('TPE1');
+    t.c.tap('TPE1');
+    expect(t.states.at(-1)).toEqual({ visible: true });
+    expect(t.c.selectedId).toBeUndefined();
   });
 
   it('loads nothing for a map that cannot draw the stations', async () => {

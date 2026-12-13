@@ -162,29 +162,3 @@ describe('map card', () => {
     card.close();
   });
 });
-
-describe('renderBikeCardHtml', () => {
-  it('shows the name, YouBike 2.0 and the dock total as a capacity, with the caveat for screen readers', async () => {
-    const { renderBikeCardHtml } = await import('../src/ui/bike-card');
-    const s = {
-      id: 'TPE1',
-      lon: 121.5,
-      lat: 25,
-      name: '捷運科技大樓站',
-      nameEn: 'MRT Technology Bldg. Sta.',
-      docks: 28,
-      address: '復興南路二段235號前',
-      addressEn: 'No.235, Sec. 2, Fuxing S. Rd.',
-    };
-    const en = renderBikeCardHtml(s, 'en', '<svg/>');
-    expect(en).toContain('MRT Technology Bldg. Sta.');
-    expect(en).toContain('YouBike 2.0');
-    expect(en).toMatch(/>28<\/b>/);
-    expect(en).toContain('total docks');
-    expect(en).toContain('aria-label="28 docks in total (no live bike count)"');
-    expect(en).not.toContain('Fuxing S. Rd.'); // no address: the map shows where it is
-    const zh = renderBikeCardHtml({ ...s, docks: 0 }, 'zh-Hant', '<svg/>');
-    expect(zh).toContain('捷運科技大樓站');
-    expect(zh).not.toContain('mc-docks');
-  });
-});

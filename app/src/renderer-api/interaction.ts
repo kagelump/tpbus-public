@@ -13,6 +13,17 @@ const KIND_PRIORITY: Record<HitTarget['kind'], number> = {
   map: 3,
 };
 
+/**
+ * A tap this close to a bike station's badge centre (its drawn radius, about 10 pt) is on the badge itself: it ranks with the stops,
+ * by distance, so a stop whose name or touch area overlaps the badge no longer takes it (§20). Farther out a stop still wins.
+ */
+export const BIKE_DIRECT_PT = 10;
+
+function priority(target: HitTarget): number {
+  if (target.kind === 'bikeStation' && target.screenDistancePt <= BIKE_DIRECT_PT) return 0;
+  return KIND_PRIORITY[target.kind];
+}
+
 function targetId(target: HitTarget): string {
   switch (target.kind) {
     case 'vehicle':
@@ -40,7 +51,7 @@ function targetDistance(target: HitTarget): number {
  */
 export function sortHitCandidates(candidates: readonly HitTarget[]): HitTarget[] {
   return [...candidates].sort((a, b) => {
-    const pDiff = KIND_PRIORITY[a.kind] - KIND_PRIORITY[b.kind];
+    const pDiff = priority(a) - priority(b);
     if (pDiff !== 0) return pDiff;
     const dDiff = targetDistance(a) - targetDistance(b);
     if (Math.abs(dDiff) > 1e-6) return dDiff;

@@ -539,8 +539,10 @@ export interface FramingWatch {
  */
 export interface BikeStationsState {
   visible: boolean;
-  /** The station whose card is open. */
+  /** The tapped station: ringed, with `label` beside it. */
   selectedId?: Id;
+  /** The tapped station's label, already in the UI language (name, then its dock count, one per line). Only with `selectedId`. */
+  label?: string;
 }
 
 export interface SceneSnapshot {
