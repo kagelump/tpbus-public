@@ -91,6 +91,30 @@ class RideReminderPolicyTest {
         assertFalse(p.setAside(match(reason = 2)))
     }
 
+    @Test fun oneDeliveryKeepsAnAlertFromAnEarlierFix() {
+        val tracking = match()
+        val alert = match(state = 3, alert = 1)
+        val stale = match(state = 1, reason = 1)
+        assertEquals(null, p.decisive(emptyList()))
+        assertEquals(null, p.decisive(listOf(stale)))
+        assertEquals(1, p.decisive(listOf(tracking, tracking, stale)))
+        // An alert followed by a fix that stopped moving (or was stale) still alerts.
+        assertEquals(0, p.decisive(listOf(alert, tracking)))
+        assertEquals(1, p.decisive(listOf(tracking, alert, stale)))
+        // The latest alert wins; a later pass of the stop wins over an earlier alert.
+        assertEquals(1, p.decisive(listOf(match(state = 3, alert = 2), alert, tracking)))
+        assertEquals(1, p.decisive(listOf(alert, match(state = 4))))
+    }
+
+    @Test fun fixTimeComesFromTheDevicesClock() {
+        val second = 1_000_000_000L
+        // A GPS fix 2 s old, stamped with satellite time while the device clock runs 3 s slow: its time is 2 s before the device's now.
+        assertEquals(98_000L, p.fixWallMs(fixTimeMs = 101_000, fixElapsedNanos = 8 * second, nowMs = 100_000, nowElapsedNanos = 10 * second))
+        // No monotonic stamp, or one from after now (a different boot): the fix's own time.
+        assertEquals(101_000L, p.fixWallMs(101_000, 0, 100_000, 10 * second))
+        assertEquals(101_000L, p.fixWallMs(101_000, 11 * second, 100_000, 10 * second))
+    }
+
     @Test fun samplingSlowsOnlyWhenConfidentlyFarOut() {
         fun interval(state: String = "tracking", high: Boolean = true, remaining: Int = 6, distance: Double = 3000.0, seconds: Double = 400.0) =
             p.samplingIntervalMs(state, match(high = high, remaining = remaining, distance = distance, seconds = seconds))

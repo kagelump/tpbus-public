@@ -10,19 +10,29 @@
 #define ETA_HOLD_MS 20000
 #define MAX_SPEED 32
 #define MIN_ALERT_DISTANCE 12
+/* Forward movement counts once it adds up to 5 m at walking pace or faster within this window, so a bus crawling in traffic at
+   3-4 m/s still counts at one fix a second. Past the window the count starts again from the latest fix, as dwell jitter must not add up. */
+#define ADVANCE_WINDOW_MS 4000
+#define MIN_ADVANCE 5
 #define RAD 0.017453292519943295
 
 typedef struct { double x, y, s, distance, progress; } Vertex;
 typedef struct {
     double progress, lateral, from, advanced_at, speed, anchored_at;
+    /* Where and when the current forward count started (the last advance, or the latest fix once the window passed). */
+    double mark, mark_at;
     int consecutive, steps, passed, anchored;
     bool reliable;
 } Hypothesis;
 
 struct RideMatcher {
     Vertex *vertices;
-    double *stops, lon, lat, lon_scale, last_fix;
+    /* last_fix: the newest fix taken (fixes must arrive in order); last_match: the fix the hypotheses come from. */
+    double *stops, lon, lat, lon_scale, last_fix, last_match;
     int vertex_count, stop_count, destination, boarding, hypothesis_count;
+    /* One fix that matches nothing (a GPS spike, a bad course, one inaccurate fix) is set aside and the track kept; a second in a row
+       drops the track as before. 1 while a fix is set aside. */
+    int misses;
     bool stop_sequence;
     bool proximity;
     double approach_x, approach_y;
@@ -56,7 +66,7 @@ RideMatcher *ride_matcher_create(const double *coordinates, int count, const int
     m->lon = coordinates[0];
     m->lat = coordinates[1];
     m->lon_scale = 111320 * cos(m->lat * RAD);
-    m->last_fix = -INFINITY;
+    m->last_fix = m->last_match = -INFINITY;
     for (int i = 0; i < count; ++i) {
         double lon = coordinates[i * 2], lat = coordinates[i * 2 + 1];
         if (!coordinate(lon, lat)) goto invalid;
@@ -95,7 +105,7 @@ RideMatcher *ride_matcher_create_proximity(double lon, double lat, double from_l
     m->lon = lon;
     m->lat = lat;
     m->lon_scale = 111320 * cos(lat * RAD);
-    m->last_fix = -INFINITY;
+    m->last_fix = m->last_match = -INFINITY;
     if (coordinate(from_lon, from_lat)) {
         double dx = (lon - from_lon) * m->lon_scale, dy = (lat - from_lat) * 111320;
         double length = hypot(dx, dy);
@@ -125,7 +135,7 @@ bool ride_matcher_change(RideMatcher *m, int destination, double now) {
     if (destination <= (m->boarding < 0 ? 0 : m->boarding) || destination >= m->stop_count ||
         !h || !h->reliable || h->consecutive < 2 ||
         (m->stop_sequence && (h->anchored < 0 || now - h->anchored_at > 90000)) || !isfinite(now) ||
-        now < m->last_fix || now - m->last_fix > FRESH_MS ||
+        now < m->last_match || now - m->last_match > FRESH_MS ||
         m->stops[destination] - h->progress <= MIN_ALERT_DISTANCE) return false;
     m->destination = destination;
     m->eta_at = 0; /* the held minutes were to the old stop */
@@ -223,31 +233,20 @@ static RideMatchResult stop_sequence_result(const RideMatcher *m, const Hypothes
     return out;
 }
 
-RideMatchResult ride_matcher_fix(RideMatcher *m, double lon, double lat, double accuracy,
-                                 double timestamp, double now, double speed, double bearing) {
-    if (!isfinite(now) || !isfinite(timestamp) || timestamp <= m->last_fix ||
-        timestamp > now + 1000 || now - timestamp > FRESH_MS) return result(RIDE_UNCERTAIN, RIDE_STALE);
-    double elapsed = (timestamp - m->last_fix) / 1000;
-    if (elapsed > MAX_GAP_MS / 1000) m->hypothesis_count = 0;
-    m->last_fix = timestamp;
-    if (!coordinate(lon, lat) || !isfinite(accuracy) || accuracy <= 0 || accuracy > 45) {
-        m->hypothesis_count = 0;
-        m->has_previous = false;
-        m->closing_steps = 0;
-        return result(RIDE_UNCERTAIN, RIDE_INACCURATE);
-    }
-    double x = (lon - m->lon) * m->lon_scale, y = (lat - m->lat) * 111320;
-    if (m->proximity) return proximity_result(m, x, y, timestamp, accuracy);
+/* A fix that matches nothing: set it aside once and keep the track; a second in a row drops it. */
+static void lose(RideMatcher *m) {
+    if (m->hypothesis_count && !m->misses) m->misses = 1;
+    else m->hypothesis_count = m->misses = 0;
+}
+
+/* The fix's candidates on the route, each linked to the hypothesis it continues (none: a fresh start, only when there are no
+   hypotheses). Returns the count kept in `next`, or -1 when more than CANDIDATES places fit; `found` counts the places that fit. */
+static int collect(RideMatcher *m, double x, double y, double accuracy, double timestamp, double speed, double bearing,
+                   Hypothesis *next, int *found) {
     Vertex *v = m->vertices;
-    int segments = m->vertex_count - 1;
-    for (int i = 0; i < segments; ++i) {
-        double dx = v[i + 1].x - v[i].x, dy = v[i + 1].y - v[i].y, square = dx * dx + dy * dy;
-        double u = square > 0 ? fmin(1, fmax(0, ((x - v[i].x) * dx + (y - v[i].y) * dy) / square)) : 0;
-        v[i].distance = hypot(x - (v[i].x + dx * u), y - (v[i].y + dy * u));
-        v[i].progress = v[i].s + u * sqrt(square);
-    }
-    Hypothesis next[CANDIDATES];
-    int found = 0, count = 0;
+    int segments = m->vertex_count - 1, count = 0;
+    double elapsed = (timestamp - m->last_match) / 1000;
+    *found = 0;
     for (int i = 0; i < segments; ++i) {
         double d = v[i].distance, s = v[i].progress;
         if ((i && d >= v[i - 1].distance) || (i + 1 < segments && d > v[i + 1].distance) ||
@@ -258,10 +257,7 @@ RideMatchResult ride_matcher_fix(RideMatcher *m, double lon, double lat, double 
             double heading = atan2(b.x - a.x, b.y - a.y) / RAD;
             if (fabs(remainder(bearing - heading, 360)) > 75) continue;
         }
-        if (++found > CANDIDATES) {
-            m->hypothesis_count = 0;
-            return result(RIDE_UNCERTAIN, RIDE_AMBIGUOUS);
-        }
+        if (++*found > CANDIDATES) return -1;
         const Hypothesis *previous = NULL;
         double best_error = INFINITY;
         for (int j = 0; j < m->hypothesis_count; ++j) {
@@ -274,7 +270,10 @@ RideMatchResult ride_matcher_fix(RideMatcher *m, double lon, double lat, double 
         if (m->hypothesis_count && !previous) continue;
         double travel = previous ? s - previous->progress : 0;
         double measured = previous ? fmax(0, travel / elapsed) : 0;
-        bool advanced = travel >= 5 && measured >= 1.5 && measured <= MAX_SPEED;
+        /* Forward movement since the mark: at least 5 m, at walking pace or faster. */
+        double run = previous ? s - previous->mark : 0, span = previous ? (timestamp - previous->mark_at) / 1000 : 0;
+        bool advanced = previous && run >= MIN_ADVANCE && span > 0 && run / span >= 1.5 && run / span <= MAX_SPEED;
+        bool restart = !previous || advanced || (timestamp - previous->mark_at) > ADVANCE_WINDOW_MS;
         bool expired = !previous || timestamp - previous->advanced_at > FRESH_MS;
         next[count++] = (Hypothesis){
             .progress = s, .lateral = d, .passed = passed(m, s, previous),
@@ -285,6 +284,8 @@ RideMatchResult ride_matcher_fix(RideMatcher *m, double lon, double lat, double 
             .from = expired ? (previous ? previous->progress : s) : previous->from,
             .advanced_at = advanced ? timestamp : (previous ? previous->advanced_at : -INFINITY),
             .speed = measured > MAX_SPEED ? 0 : measured,
+            .mark = restart ? s : previous->mark,
+            .mark_at = restart ? timestamp : previous->mark_at,
             .reliable = accuracy <= 24 && d <= fmin(18, fmax(10, accuracy))
         };
         Hypothesis *candidate = &next[count - 1];
@@ -300,9 +301,52 @@ RideMatchResult ride_matcher_fix(RideMatcher *m, double lon, double lat, double 
             }
         }
     }
+    return count;
+}
+
+RideMatchResult ride_matcher_fix(RideMatcher *m, double lon, double lat, double accuracy,
+                                 double timestamp, double now, double speed, double bearing) {
+    if (!isfinite(now) || !isfinite(timestamp) || timestamp <= m->last_fix ||
+        timestamp > now + 1000 || now - timestamp > FRESH_MS) return result(RIDE_UNCERTAIN, RIDE_STALE);
+    if (timestamp - m->last_match > MAX_GAP_MS) m->hypothesis_count = m->misses = 0;
+    m->last_fix = timestamp;
+    if (!coordinate(lon, lat) || !isfinite(accuracy) || accuracy <= 0 || accuracy > 45) {
+        if (m->proximity) {
+            m->has_previous = false;
+            m->closing_steps = 0;
+        } else lose(m);
+        return result(RIDE_UNCERTAIN, RIDE_INACCURATE);
+    }
+    double x = (lon - m->lon) * m->lon_scale, y = (lat - m->lat) * 111320;
+    if (m->proximity) return proximity_result(m, x, y, timestamp, accuracy);
+    Vertex *v = m->vertices;
+    int segments = m->vertex_count - 1;
+    for (int i = 0; i < segments; ++i) {
+        double dx = v[i + 1].x - v[i].x, dy = v[i + 1].y - v[i].y, square = dx * dx + dy * dy;
+        double u = square > 0 ? fmin(1, fmax(0, ((x - v[i].x) * dx + (y - v[i].y) * dy) / square)) : 0;
+        v[i].distance = hypot(x - (v[i].x + dx * u), y - (v[i].y + dy * u));
+        v[i].progress = v[i].s + u * sqrt(square);
+    }
+    Hypothesis next[CANDIDATES];
+    int found;
+    int count = collect(m, x, y, accuracy, timestamp, speed, bearing, next, &found);
+    /* The fix before this one was set aside and this one continues nothing either: the track is gone, start again from here. */
+    if (!count && found && m->misses) {
+        m->hypothesis_count = m->misses = 0;
+        count = collect(m, x, y, accuracy, timestamp, speed, bearing, next, &found);
+    }
+    if (count < 0) {
+        m->hypothesis_count = m->misses = 0;
+        return result(RIDE_UNCERTAIN, RIDE_AMBIGUOUS);
+    }
+    if (!count) {
+        lose(m);
+        return result(RIDE_UNCERTAIN, found ? RIDE_MOTION : RIDE_OFF_ROUTE);
+    }
     m->hypothesis_count = count;
+    m->misses = 0;
+    m->last_match = timestamp;
     memcpy(m->hypotheses, next, sizeof(Hypothesis) * (size_t)count);
-    if (!count) return result(RIDE_UNCERTAIN, found ? RIDE_MOTION : RIDE_OFF_ROUTE);
     const Hypothesis *h = unique(m);
     if (!h) return result(RIDE_UNCERTAIN, RIDE_AMBIGUOUS);
     if (h->consecutive < 2) return result(RIDE_ACQUIRING, RIDE_VALID);

@@ -13,6 +13,8 @@ private final class RideSession {
     var checkingAlert = false
     var startedAt = 0.0
     var latestFix: (time: Double, result: RideMatchResult)?
+    /// The fix that raised the alert: the alert goes out from it once the notification settings come back, whatever fixes came since.
+    var alertFix: (time: Double, result: RideMatchResult)?
 
     init(config: JSObject, status: JSObject, matcher: OpaquePointer? = nil) {
         self.config = config
@@ -458,6 +460,7 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
         ride.status.removeValue(forKey: "reason")
         ride.checkingAlert = false
         ride.latestFix = nil
+        ride.alertFix = nil
         clearProgress(ride)
         if persist(ride) {
             showLiveActivity(ride)
@@ -470,7 +473,7 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
         checkExpiry()
         // After the alert is submitted, nothing more is tracked (the activity is showing the alert until the session ends).
         guard let ride, ride.active, let matcher = ride.matcher, ride.submission == "none" else { return }
-        var latest: (time: Double, result: RideMatchResult)?
+        var matched: [(time: Double, result: RideMatchResult)] = []
         for fix in fixes {
             let time = fix.timestamp.timeIntervalSince1970 * 1000
             if time < ride.startedAt { continue }
@@ -478,10 +481,11 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
             let course = fix.courseAccuracy >= 0 && fix.courseAccuracy <= 45 ? fix.course : .nan
             let result = ride_matcher_fix(matcher, fix.coordinate.longitude, fix.coordinate.latitude, fix.horizontalAccuracy,
                                           time, rideNow(), speed, course)
-            if RideReminderPolicy.Match(result).setAside { continue }
-            latest = (time, result)
+            matched.append((time, result))
         }
-        guard let latest else { return }
+        // Several fixes can come at once; an alert raised by an earlier one is not lost to a later one that stopped moving.
+        guard let pick = RideReminderPolicy.decisive(matched.map { RideReminderPolicy.Match($0.result) }) else { return }
+        let latest = matched[pick]
         let result = RideReminderPolicy.Match(latest.result)
         let state: String
         switch RideReminderPolicy.outcome(result) {
@@ -490,6 +494,7 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
         case let .progress(next, reason, confidence, values):
             // Only a fix the policy accepts can raise the alert (`alert` reads it after the notification settings come back).
             ride.latestFix = latest
+            if latest.result.alert > 0 { ride.alertFix = latest }
             state = next
             ride.status["reason"] = reason
             ride.status["confidence"] = confidence
@@ -528,7 +533,7 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
             self.checkExpiry()
             guard self.ride === session, session.active, session.revision == revision else { return }
             session.checkingAlert = false
-            guard let latest = session.latestFix,
+            guard let latest = session.alertFix,
                   let kind = RideReminderPolicy.alertKind(alert: Int(latest.result.alert), fixAtMs: latest.time, now: rideNow()) else { return }
             let next = kind == .next
             guard self.notificationsAllowed(settings) else { self.terminal(session, "failed", "permission-notification"); return }

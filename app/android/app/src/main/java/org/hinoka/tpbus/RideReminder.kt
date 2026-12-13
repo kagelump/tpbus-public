@@ -29,6 +29,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.AtomicFile
 import androidx.core.app.NotificationCompat
@@ -794,17 +795,20 @@ class RideReminderService : Service() {
         val ride = RideRuntime.current?.takeIf { it.active && it.id == owner } ?: return
         readiness(this)?.let { RideRuntime.terminal(ride, "failed", it); return }
         val now = nowMs()
-        var latest: Pair<Long, DoubleArray>? = null
+        val nowElapsed = SystemClock.elapsedRealtimeNanos()
+        val matched = ArrayList<Pair<Long, DoubleArray>>()
         for (fix in fixes) {
-            if (fix.time < ride.startedAt) continue
+            val time = RideReminderPolicy.fixWallMs(fix.time, fix.elapsedRealtimeNanos, now, nowElapsed)
+            if (time < ride.startedAt) continue
             val speed = if (fix.hasSpeed() && (Build.VERSION.SDK_INT < 26 || !fix.hasSpeedAccuracy() || fix.speedAccuracyMetersPerSecond <= 3))
                 fix.speed.toDouble() else Double.NaN
             val bearing = if (fix.hasBearing() && (Build.VERSION.SDK_INT < 26 || !fix.hasBearingAccuracy() || fix.bearingAccuracyDegrees <= 45))
                 fix.bearing.toDouble() else Double.NaN
-            val result = RideMatcher.fix(ride.handle, fix.longitude, fix.latitude, fix.accuracy.toDouble(), fix.time.toDouble(), now.toDouble(), speed, bearing)
-            if (!RideReminderPolicy.setAside(result)) latest = fix.time to result
+            val result = RideMatcher.fix(ride.handle, fix.longitude, fix.latitude, fix.accuracy.toDouble(), time.toDouble(), now.toDouble(), speed, bearing)
+            matched.add(time to result)
         }
-        val (fixTime, r) = latest ?: return
+        // Several fixes can come at once; an alert raised by an earlier one is not lost to a later one that stopped moving.
+        val (fixTime, r) = RideReminderPolicy.decisive(matched.map { it.second })?.let { matched[it] } ?: return
         val progress = when (val outcome = RideReminderPolicy.outcome(r)) {
             RideReminderPolicy.Outcome.Missed -> { RideRuntime.terminal(ride, "missed", "destination-passed"); return }
             is RideReminderPolicy.Outcome.Alert -> { alert(ride, outcome.next); return }

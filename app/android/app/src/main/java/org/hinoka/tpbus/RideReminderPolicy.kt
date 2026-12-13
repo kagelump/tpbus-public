@@ -46,6 +46,26 @@ internal object RideReminderPolicy {
     /** A matcher result (`RideMatchResult`, native/ride-reminder/matcher.h, as android.c packs it) the matcher set aside as stale. */
     fun setAside(result: DoubleArray) = result[1].toInt() == 1
 
+    /**
+     * Which of one delivery's results decides it (the system can hand over several fixes at once), or null when none counts: the latest
+     * one, unless an earlier fix raised the alert and the latest did not pass the stop. A later fix that merely stopped moving must not take
+     * back an alert the matcher already gave.
+     */
+    fun decisive(results: List<DoubleArray>): Int? {
+        val last = results.indices.lastOrNull { !setAside(results[it]) } ?: return null
+        if (results[last][0].toInt() == 4 || results[last][2].toInt() > 0) return last
+        return results.indices.lastOrNull { !setAside(results[it]) && results[it][2].toInt() > 0 } ?: last
+    }
+
+    /**
+     * A fix's time on the device's clock, which the matcher compares with the device's "now". `Location.time` of a GPS fix is the
+     * satellites' UTC, so on a phone whose clock runs even a second slow every fix looked like it came from the future and was set aside
+     * as stale (and a clock 15 s fast made every fix too old): the reminder never tracked. The fix's age on the monotonic clock is the
+     * same on both clocks. Without a monotonic stamp (0), the fix's own time is used.
+     */
+    fun fixWallMs(fixTimeMs: Long, fixElapsedNanos: Long, nowMs: Long, nowElapsedNanos: Long): Long =
+        if (fixElapsedNanos <= 0 || fixElapsedNanos > nowElapsedNanos) fixTimeMs else nowMs - (nowElapsedNanos - fixElapsedNanos) / 1_000_000
+
     sealed class Outcome {
         /** The bus passed the destination before an alert. */
         object Missed : Outcome()
