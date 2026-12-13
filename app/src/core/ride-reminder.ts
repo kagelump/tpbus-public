@@ -569,10 +569,7 @@ export interface RideServiceSelection {
   journey: Extract<RideJourney, { kind: 'select' }>;
 }
 export type RideDestinationResult =
-  | RideSnapshotResult
-  | { reason: 'invalid-destination' }
-  | { reason: RideServiceFailureReason }
-  | RideServiceSelection;
+  RideSnapshotResult | { reason: 'invalid-destination' } | { reason: RideServiceFailureReason } | RideServiceSelection;
 
 /**
  * Choose the reminder for one destination. Stop-aware tracking when the snapshot covers it. Beyond the verified prefix, a journey window
