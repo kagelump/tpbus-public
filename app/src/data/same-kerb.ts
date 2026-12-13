@@ -61,7 +61,7 @@ export function foldSameKerbLocations(ix: StaticIndex): number {
   const named = new Map<string, StopLocation[]>();
   for (const l of Object.values(ix.locations)) if (visits(l.id)) (named.get(l.name) ?? named.set(l.name, []).get(l.name)!).push(l);
   const sides = (l: StopLocation, other: StopLocation) =>
-    (named.get(l.name) ?? []).filter(x => x.id !== other.id && distM(l.lat, l.lon, x.lat, x.lon) <= LINK_RADIUS_M);
+    (named.get(l.name) ?? []).filter(x => x.id !== other.id && x.id in ix.locations && distM(l.lat, l.lon, x.lat, x.lon) <= LINK_RADIUS_M);
   const keepsFirst = (a: StopLocation, b: StopLocation) => {
     const sa = sides(a, b),
       sb = sides(b, a);
