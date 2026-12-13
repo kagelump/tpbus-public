@@ -230,6 +230,14 @@ describe('MRT stations named with or without 捷運 and 站', () => {
     expect(hits.find(h => h.label === '市政府-測試')!.score).toBeGreaterThan(terminal);
   });
 
+  it('keeps terminal-only routes after the stops when routes come first', () => {
+    const hits = search(s3, '捷運市政府', 20, 'zh-Hant', { routesFirst: true });
+    expect(hits[0]).toMatchObject({ kind: 'place', label: '捷運市政府站' });
+    expect(hits.map(h => h.label)).toEqual(expect.arrayContaining(['552', '28']));
+    const named = search(s3, '圓山林口', 20, 'zh-Hant', { routesFirst: true });
+    expect(named[0]).toMatchObject({ kind: 'route', label: '林口-捷運圓山站' }); // a name match still leads
+  });
+
   it('leaves a bare number to the number rules', () => {
     expect(labels('101')).toEqual([]);
   });

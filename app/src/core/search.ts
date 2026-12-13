@@ -251,25 +251,30 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
     bareNumber = !!qp.stem && !qHead && !qp.suffix.trim();
   const qEnd = bareNumber ? '' : terminalKey(query);
   const hits: SearchHit[] = [];
+  /** Routes found only by a terminal: they follow the stops even with routes first, since the query names a place. */
+  const byTerminal = new Set<SearchHit>();
   for (const r of si.routes) {
     let s = Math.max(bestScore(r.k, r.kEn, q), ...r.alt.map(k => score(k, q)));
     if (s === 50 && bareNumber && numberInsideTime(r.parts, q)) s = 0;
     for (const p of r.parts) s = Math.max(s, numberScore(p, qp, qHead));
     if (s < 51 && !bareNumber && count(q) >= ABBREVIATION_MIN) s = Math.max(s, abbreviationScore(r.short, q));
-    if (!s && qEnd && r.ends.includes(qEnd)) s = TERMINAL_SCORE;
-    if (s)
-      hits.push({
-        kind: 'route',
-        routeId: r.id,
-        routeName: r.name,
-        routeNameEn: r.nameEn,
-        routeIds: [r.id],
-        label: nameFor(lang, r.name, r.nameEn),
-        labelEn: r.nameEn,
-        sub: lang === 'en' ? r.subEn : r.sub,
-        subEn: r.subEn,
-        score: s + 5 + Math.max(0, Math.min(3, opts.routeBoost?.(r.id) ?? 0)),
-      });
+    const terminal = !s && !!qEnd && r.ends.includes(qEnd);
+    if (terminal) s = TERMINAL_SCORE;
+    if (!s) continue;
+    const hit: SearchHit = {
+      kind: 'route',
+      routeId: r.id,
+      routeName: r.name,
+      routeNameEn: r.nameEn,
+      routeIds: [r.id],
+      label: nameFor(lang, r.name, r.nameEn),
+      labelEn: r.nameEn,
+      sub: lang === 'en' ? r.subEn : r.sub,
+      subEn: r.subEn,
+      score: s + 5 + Math.max(0, Math.min(3, opts.routeBoost?.(r.id) ?? 0)),
+    };
+    hits.push(hit);
+    if (terminal) byTerminal.add(hit);
   }
   for (const e of si.places) {
     let s = Math.max(bestScore(e.k, e.kEn, q), ...e.aliases.map(k => score(k, q)));
@@ -293,7 +298,7 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
       ...(dropOff ? { dropOffOnly: true as const } : {}),
     });
   }
-  const first = (h: SearchHit) => (opts.routesFirst && h.kind === 'place' ? 1 : 0);
+  const first = (h: SearchHit) => (opts.routesFirst && (h.kind === 'place' || byTerminal.has(h)) ? 1 : 0);
   return hits
     .sort(
       (a, b) =>
