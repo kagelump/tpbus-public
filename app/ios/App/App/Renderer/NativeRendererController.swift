@@ -1407,16 +1407,16 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     let bikeRing = MLNCircleStyleLayer(identifier: Layer.bikeRing, source: bikeSrc)
     bikeRing.minimumZoomLevel = Float(Self.bikeMinZoom)
     bikeRing.predicate = NSPredicate(format: "id == %@", "")
-    bikeRing.circleRadius = Self.byZoom([Self.bikeMinZoom: 11, 18: 17])
+    bikeRing.circleRadius = Self.byZoom([Self.bikeMinZoom: 13, 18: 18])
     bikeRing.circleColor = NSExpression(forConstantValue: UIColor.clear)
     bikeRing.circleStrokeColor = NSExpression(forConstantValue: UIColor(hexString: Self.bikeHex))
-    bikeRing.circleStrokeWidth = NSExpression(forConstantValue: 3)
+    bikeRing.circleStrokeWidth = NSExpression(forConstantValue: 2.5)
     bikeRing.isVisible = false
     addBelowCallouts(bikeRing)
     let bikeIcon = MLNSymbolStyleLayer(identifier: Layer.bikeIcon, source: bikeSrc)
     bikeIcon.minimumZoomLevel = Float(Self.bikeMinZoom)
     bikeIcon.iconImageName = NSExpression(forConstantValue: "tpbus-bike")
-    bikeIcon.iconScale = Self.byZoom([Self.bikeMinZoom: 0.6, 18: 1])
+    bikeIcon.iconScale = Self.byZoom([Self.bikeMinZoom: 0.7, 18: 1])
     bikeIcon.iconOpacity = Self.byZoom([Self.bikeMinZoom: 0, Self.bikeMinZoom + Self.bikeFadeZoom: 1])
     bikeIcon.iconAllowsOverlap = NSExpression(forConstantValue: true)
     bikeIcon.iconIgnoresPlacement = NSExpression(forConstantValue: true)
@@ -2147,20 +2147,26 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     }
   }
 
-  /** The station badge: a white bicycle on a round blue badge, 26 pt at icon scale 1 (the web map's backends/gl-js/bike-layer.ts). */
+  /**
+   * The station badge: a white bicycle on a 24 pt blue disc with a white ring and a soft shadow, on a 30 pt image (icon scale 1), as the web
+   * map draws it (backends/gl-js/bike-layer.ts).
+   */
   private func registerBikeImage(in style: MLNStyle) {
     guard style.image(forName: "tpbus-bike") == nil else { return }
-    let px: CGFloat = 26
-    let img = UIGraphicsImageRenderer(size: CGSize(width: px, height: px)).image { _ in
-      let c = px / 2
-      let badge = UIBezierPath(arcCenter: CGPoint(x: c, y: c), radius: c - 1, startAngle: 0, endAngle: .pi * 2, clockwise: true)
+    let px: CGFloat = 30
+    let img = UIGraphicsImageRenderer(size: CGSize(width: px, height: px)).image { ctx in
+      let c = px / 2, r: CGFloat = 12
+      let badge = UIBezierPath(arcCenter: CGPoint(x: c, y: c), radius: r, startAngle: 0, endAngle: .pi * 2, clockwise: true)
+      ctx.cgContext.saveGState()
+      ctx.cgContext.setShadow(offset: CGSize(width: 0, height: 1), blur: 3, color: UIColor(white: 0, alpha: 0.28).cgColor)
       UIColor(hexString: Self.bikeHex).setFill()
       badge.fill()
+      ctx.cgContext.restoreGState()
       UIColor.white.setStroke()
-      badge.lineWidth = 1.5
+      badge.lineWidth = 2
       badge.stroke()
       // The bicycle, in a 24-unit box centred on the badge.
-      let u = px * 0.62 / 24
+      let u = 2 * r * 0.62 / 24
       func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: c + (x - 12) * u, y: c + (y - 12) * u) }
       let bike = UIBezierPath()
       bike.append(UIBezierPath(arcCenter: p(5.5, 16), radius: 4 * u, startAngle: 0, endAngle: .pi * 2, clockwise: true)) // back wheel

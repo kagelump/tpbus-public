@@ -11,27 +11,33 @@ import { styleWritable } from './map-rebuild';
 export const BIKE_SOURCE = 'bikes';
 export const BIKE_LAYERS = ['bike-ring', 'bike-icon'] as const;
 const IMAGE = 'bike-badge';
-/** The badge's colour: a blue that reads as "not a bus stop" next to the stops' green. */
-export const BIKE_BLUE = '#1f6fc4';
+import { BIKE_BLUE } from '../../ui/bike-glyph';
 /** Pixels round a tap that still find a badge: a 44 pt target (stops still win where both are hit). */
 const HIT_PX = 22;
 
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 
-/** A bicycle in white on a round blue badge, `px` CSS pixels across, drawn at `scale`. */
+/** A bicycle in white on a round blue badge with a white ring and a soft shadow, on a `px` CSS pixel canvas drawn at `scale`: the disc
+ *  is 24 px across, the rest is room for the shadow. */
 export function drawBikeBadge(ctx: CanvasRenderingContext2D, px: number, scale: number): void {
   const s = px * scale,
-    c = s / 2;
+    c = s / 2,
+    r = 12 * scale;
   ctx.clearRect(0, 0, s, s);
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.28)';
+  ctx.shadowBlur = 3 * scale;
+  ctx.shadowOffsetY = 1 * scale;
   ctx.beginPath();
-  ctx.arc(c, c, c - scale, 0, Math.PI * 2);
+  ctx.arc(c, c, r, 0, Math.PI * 2);
   ctx.fillStyle = BIKE_BLUE;
   ctx.fill();
-  ctx.lineWidth = 1.5 * scale;
+  ctx.restore();
+  ctx.lineWidth = 2 * scale;
   ctx.strokeStyle = '#ffffff';
   ctx.stroke();
   // The bicycle, in a 24-unit box centred on the badge.
-  const u = (s * 0.62) / 24,
+  const u = (2 * r * 0.62) / 24,
     x = (v: number) => c + (v - 12) * u,
     y = (v: number) => c + (v - 12) * u;
   ctx.lineWidth = 2 * u;
@@ -86,10 +92,10 @@ export class BikeLayer {
         filter: ['==', ['get', 'id'], ''],
         layout: { visibility: 'none' },
         paint: {
-          'circle-radius': ['interpolate', ['linear'], ['zoom'], BIKE_MIN_ZOOM, 11, 18, 17],
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], BIKE_MIN_ZOOM, 13, 18, 18],
           'circle-color': 'rgba(0,0,0,0)',
           'circle-stroke-color': BIKE_BLUE,
-          'circle-stroke-width': 3,
+          'circle-stroke-width': 2.5,
         },
       },
       before,
@@ -103,7 +109,7 @@ export class BikeLayer {
         layout: {
           visibility: 'none',
           'icon-image': IMAGE,
-          'icon-size': ['interpolate', ['linear'], ['zoom'], BIKE_MIN_ZOOM, 0.6, 18, 1],
+          'icon-size': ['interpolate', ['linear'], ['zoom'], BIKE_MIN_ZOOM, 0.7, 18, 1],
           'icon-allow-overlap': true,
           'icon-ignore-placement': true, // the stop labels and the base map's own labels place over it
         },
@@ -117,7 +123,7 @@ export class BikeLayer {
 
   private addImage() {
     if (this.map.hasImage(IMAGE) || typeof document === 'undefined') return;
-    const px = 26,
+    const px = 30,
       scale = 2,
       canvas = document.createElement('canvas');
     canvas.width = canvas.height = px * scale;
