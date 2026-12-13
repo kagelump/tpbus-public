@@ -28,9 +28,10 @@ import { decodePattern, hashIds, type RoadBundle } from '../core/geometry/roadsh
 import { RoadShapeSet } from '../data/routeshapes';
 import { busRouteLabel } from '../core/busLabel';
 import { loadBusColors } from '../data/buscolors';
-import { adoptRouteIdByPath, buildCatalog, type CatalogState } from '../core/catalog';
+import { buildCatalog, type CatalogState } from '../core/catalog';
 import { StaticCatalog } from '../services/static-catalog';
 import { installCatalogAdoption } from './catalog-adoption';
+import { demandPlace, LiveBuses } from './live-buses';
 import { connectionChanged as connectionChangedFor } from './connectivity';
 import { store } from '../core/store';
 import { palOf } from '../core/theme';
@@ -50,7 +51,7 @@ import {
 } from '../adapters/report-integrity';
 import { reportScreen, reportSnapshot } from '../core/report-snapshot';
 import { FleetService } from '../services/fleet';
-import { fleetDemand, journeyGps, stopEtaNeed } from '../core/live-demand';
+import { journeyGps, stopEtaNeed } from '../core/live-demand';
 import { LaunchView, NearbyController, NearbyHintView, youDot } from '../features/location';
 import { FollowController, NO_SUSPEND, RideSearchPanel, suspendSummary } from '../features/follow';
 import {
@@ -579,7 +580,32 @@ export function bootstrap(env: AppEnv): void {
     },
     clock: liveClock,
   });
-  let busesPending = false; // live buses switched on but waiting for the branch-id route map
+  // Live buses: the fleet's demand, and whether they wait for the branch-id route map (app/live-buses, shared with app/kernel).
+  const liveBuses = new LiveBuses({
+    fleet: { setDemand: d => fleet.setDemand(d) },
+    input: p =>
+      catIndex()
+        ? {
+            index: catIndex(),
+            route: router.mounted === 'route' ? route : null,
+            place: demandPlace(p),
+            showBuses: settings.get().showBuses,
+            allBuses: ALL_BUSES,
+            feeds: Object.keys(BUS_FEEDS),
+          }
+        : null,
+    changed: (_pending, rose) => {
+      paintBusesBtn();
+      if (rose)
+        announce(
+          tr(
+            uiLang(),
+            '即時公車需要先更新路線資料，完成後會自動顯示。',
+            'Live buses need a route data update first; they will appear when it finishes.',
+          ),
+        );
+    },
+  });
   let pendingCardRoute: { focusKey: string | undefined; epoch: number; placeId: string; locationId: string | null } | null = null;
   let routeRoadShapesPending = false;
   /** The route sheet's arrivals poll and list-idle repaint (features/route/arrivals, step 2.5). */
@@ -1724,12 +1750,7 @@ export function bootstrap(env: AppEnv): void {
       router,
       applied: () => applyCatalog(),
       // routeIdByPath is purely additive: safe to adopt under an open stop
-      held: ({ index: i }) => {
-        if (stopSession.place && busesPending && i.routeIdByPath && missingPathSources(i).length < missingPathSources(catIndex()).length) {
-          adoptRouteIdByPath(catalog.get()!, i.routeIdByPath);
-          startBuses(stopSession.place);
-        }
-      },
+      held: ({ index: i }) => void liveBuses.adoptHeldRouteMap(i, catalog.get() ?? null, stopSession.place),
     });
     dataLoaded = true;
     resolveDataReady();
@@ -2359,7 +2380,7 @@ export function bootstrap(env: AppEnv): void {
       };
     set(
       'busesbtn',
-      tr(l, '預測公車位置', 'Predict bus locations') + (busesPending ? tr(l, '（資料更新中…）', ' (updating data…)') : ''),
+      tr(l, '預測公車位置', 'Predict bus locations') + (liveBuses.pending ? tr(l, '（資料更新中…）', ' (updating data…)') : ''),
       tr(
         l,
         '依公車回報的 GPS 推算目前位置並畫在地圖上，另顯示推測的號誌燈號。皆為推估，非官方資料。',
@@ -2495,31 +2516,7 @@ export function bootstrap(env: AppEnv): void {
       routeRoadShapesPending = false;
       if (routeRoadBundle && roadShapeSet) fleet.setRoadShapes(routeRoadBundle, roadShapeSet.loaded);
     }
-    // What to show (core/live-demand: the open route's buses, or with live buses on every bus in view or those approaching the stop).
-    const demand = fleetDemand({
-      index: catIndex(),
-      route: router.mounted === 'route' ? route : null,
-      place: p && { id: p.id, locationIds: p.locations.map(l => l.id) },
-      showBuses: settings.get().showBuses,
-      allBuses: ALL_BUSES,
-      feeds: Object.keys(BUS_FEEDS),
-    });
-    if (!demand) {
-      stopBuses();
-      return;
-    }
-    const wasPending = busesPending;
-    busesPending = demand.pending;
-    paintBusesBtn();
-    if (busesPending && !wasPending)
-      announce(
-        tr(
-          uiLang(),
-          '即時公車需要先更新路線資料，完成後會自動顯示。',
-          'Live buses need a route data update first; they will appear when it finishes.',
-        ),
-      );
-    fleet.setDemand(demand);
+    liveBuses.start(p); // what to show (core/live-demand: the open route's buses, or with live buses on every bus in view or those approaching the stop)
   }
   /** Fetch a route's buses while its entry motion is still running; drawing them waits for `startBuses`. */
   function primeRouteFeed(routeId: string) {
@@ -2534,11 +2531,7 @@ export function bootstrap(env: AppEnv): void {
     fleet.syncJourney();
   }
   function stopBuses() {
-    if (busesPending) {
-      busesPending = false;
-      paintBusesBtn();
-    }
-    fleet.setDemand(null);
+    liveBuses.stop();
   }
   /**
    * The map's stop layers: the sides, platforms and crossings, and with them (setLocations) the bus selection, the stop context and the
