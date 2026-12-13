@@ -274,9 +274,24 @@ describe('labels by tier', () => {
   const now = tpe(8, 0);
   const label = (o: object) => etaLabel({ status: 'eta', etaSeconds: null, ...o }, null, now, 'zh-Hant');
 
-  it('a timetable time counts down under 30 min, then shows its clock time; a headway window its range', () => {
+  it('a timetable time counts down in minutes under 2 h, then in whole hours, never as a clock time; a headway window its range', () => {
     expect(label({ tier: 'scheduled', scheduledAt: tpe(8, 20) })).toMatchObject({ kind: 'minutes', text: '20 分', tier: 'scheduled' });
-    expect(label({ tier: 'scheduled', scheduledAt: tpe(8, 45) })).toMatchObject({ text: '08:45', parts: { value: '08:45', unit: '' } });
+    expect(label({ tier: 'scheduled', scheduledAt: tpe(8, 45) })).toMatchObject({ text: '45 分', parts: { value: '45', unit: '分' } });
+    expect(label({ tier: 'scheduled', scheduledAt: tpe(9, 59) })).toMatchObject({ text: '119 分' });
+    expect(label({ tier: 'scheduled', scheduledAt: tpe(11, 20) })).toMatchObject({
+      kind: 'minutes',
+      text: '約 3 小時',
+      parts: { prefix: '約', value: '3', unit: '小時' },
+    });
+    // Due: no GPS, so "soon", not 進站中; it sorts with the due rows. Two minutes late it waits for the next poll.
+    const due = label({ tier: 'scheduled', scheduledAt: tpe(8, 0) + 30_000 });
+    expect(due).toMatchObject({ kind: 'minutes', text: '即將到站', parts: { value: '即將', unit: '' }, sortKey: 30 });
+    expect(label({ tier: 'scheduled', scheduledAt: tpe(8, 0) - 60_000 })).toMatchObject({ text: '即將到站', sortKey: 0 });
+    expect(label({ tier: 'scheduled', scheduledAt: tpe(8, 0) - 180_000 })).toMatchObject({ kind: 'status', text: '更新中' });
+    expect(etaLabel({ status: 'eta', etaSeconds: null, tier: 'scheduled', scheduledAt: tpe(10, 30) }, null, now, 'en')).toMatchObject({
+      text: 'About 3 h',
+      parts: { prefix: 'about', value: '3', unit: 'h' },
+    });
     expect(label({ tier: 'scheduled', headway: { min: 5, max: 20 } })).toMatchObject({ text: '每 5–20 分', parts: { prefix: '每' } });
   });
 
