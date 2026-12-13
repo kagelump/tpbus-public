@@ -34,8 +34,8 @@ export interface BikeStationsDeps {
     setBikes(state: BikeStationsState): void;
     setBikeCounts(counts: BikeCountsState): void;
   };
-  /** The live counts' poller; it calls `liveData` back. */
-  live(onData: (t: BikeLiveTable) => void): BikeLiveSource;
+  /** The live counts' poller: `onData` with new counts, `onTick` after every poll (counts and the label age between them). */
+  live(onData: (t: BikeLiveTable) => void, onTick: () => void): BikeLiveSource;
   /** Tells a screen reader what was tapped (the label is drawn in the map). */
   announce(text: string): void;
   lang(): Lang;
@@ -57,6 +57,7 @@ export class BikeStationsController {
   private center: readonly [number, number] | null = null;
   private zoom = 0;
   private sentAt: readonly [number, number] | null = null;
+  private drawnRetries = 0;
 
   constructor(private readonly deps: BikeStationsDeps) {}
 
@@ -69,13 +70,22 @@ export class BikeStationsController {
       return;
     }
     const shown = zoom >= BIKE_MIN_ZOOM && this.deps.countsDrawn();
-    if (shown) (this.source ??= this.deps.live(t => this.liveData(t))).setActive(true);
+    if (shown)
+      (this.source ??= this.deps.live(
+        t => this.liveData(t),
+        () => this.aged(),
+      )).setActive(true);
     else this.source?.setActive(false);
     if (shown && this.live && this.center && (!this.sentAt || metres(this.sentAt, this.center) > COUNTS_RESEND_M)) this.pushCounts();
   }
 
   private load(zoom: number) {
-    if (this.loading || !(zoom >= BIKE_LOAD_ZOOM) || !this.deps.drawn()) return;
+    if (this.loading || !(zoom >= BIKE_LOAD_ZOOM)) return;
+    if (!this.deps.drawn()) {
+      // The renderer may not have said what it draws yet (a map opened straight at a station's zoom): look again shortly, a few times.
+      if (this.drawnRetries++ < 10) setTimeout(() => !this.catalog && this.load(this.zoom), 1000);
+      return;
+    }
     this.loading = true;
     void (this.allowed ??= this.deps.allowed().catch(() => false))
       .then(ok => (ok ? this.deps.load() : null))
@@ -127,6 +137,13 @@ export class BikeStationsController {
 
   private liveData(t: BikeLiveTable): void {
     this.live = t;
+    this.pushCounts();
+    if (this.selected) this.push();
+  }
+
+  /** Time passed with or without new data: counts that went stale leave the badges, and the label's age moves on. */
+  private aged(): void {
+    if (!this.live) return;
     this.pushCounts();
     if (this.selected) this.push();
   }

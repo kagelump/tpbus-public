@@ -9,6 +9,7 @@ import { SignalLayer } from './signal-layer';
 import type * as maplibregl from 'maplibre-gl';
 import { StopLayer } from './stop-layer';
 import { BikeLayer } from './bike-layer';
+import { BIKE_DIRECT_PT } from '../../renderer-api/interaction';
 import { withLocalCjk } from '../../data/base-style';
 import type { AppCamera } from '../../presentation/app-camera';
 import type { Place } from '../../core/types';
@@ -1286,10 +1287,15 @@ export class GlScene {
     }
     for (const d of this.stops.dotsAt(point.x, point.y, 24))
       hits.push({ kind: 'stop', placeId: d.pid, locationId: d.lid, screenDistancePt: Math.hypot(d.x - point.x, d.y - point.y) });
-    const label = this.stops.labelAt(point.x, point.y);
-    if (label && !hits.some(h => h.kind === 'stop' && h.locationId === label.lid))
-      hits.push({ kind: 'stop', placeId: label.pid, locationId: label.lid, screenDistancePt: 0 });
     const bike = this.bikes.pick(point);
+    const label = this.stops.labelAt(point.x, point.y);
+    if (label && !hits.some(h => h.kind === 'stop' && h.locationId === label.lid)) {
+      // A name tapped is the stop (distance 0), unless the tap is on a bike badge under that name (§20): then the stop counts from its
+      // marker, as on iOS, so the badge wins.
+      const onBadge = bike && bike.screenDistancePt <= BIKE_DIRECT_PT && label.at;
+      const d = onBadge ? Math.hypot(label.at!.x - point.x, label.at!.y - point.y) : 0;
+      hits.push({ kind: 'stop', placeId: label.pid, locationId: label.lid, screenDistancePt: d });
+    }
     if (bike) hits.push({ kind: 'bikeStation', id: bike.id, screenDistancePt: bike.screenDistancePt });
     const head = this.signals.pick(point);
     if (head) {

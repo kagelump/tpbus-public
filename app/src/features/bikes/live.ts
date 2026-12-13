@@ -28,6 +28,8 @@ export interface BikeLiveDeps {
   setTimer(fn: () => void, ms: number): unknown;
   clearTimer(t: unknown): void;
   onData(table: BikeLiveTable): void;
+  /** After every scheduled poll, whatever it brought (counts and labels age even when no new data comes). */
+  onTick(): void;
 }
 
 export class BikeLivePoller {
@@ -51,7 +53,10 @@ export class BikeLivePoller {
   visibilityChanged(): void {
     if (!this.active) return;
     if (this.deps.hidden()) this.cancel();
-    else this.schedule(this.deps.now() - this.lastPoll >= POLL_MS ? 0 : POLL_MS - (this.deps.now() - this.lastPoll));
+    else {
+      this.deps.onTick(); // back from the background: hour-old counts go before the next poll comes
+      this.schedule(this.deps.now() - this.lastPoll >= POLL_MS ? 0 : POLL_MS - (this.deps.now() - this.lastPoll));
+    }
   }
 
   /** The rider wants a fresh count now (a tap on a station whose count is old): the proxy, else the feed itself whatever its interval. */
@@ -66,7 +71,10 @@ export class BikeLivePoller {
     this.timer = this.deps.setTimer(
       () => {
         this.timer = null;
-        void this.poll(false).finally(() => this.active && this.schedule(POLL_MS));
+        void this.poll(false).finally(() => {
+          this.deps.onTick();
+          if (this.active) this.schedule(POLL_MS);
+        });
       },
       Math.max(0, ms),
     );

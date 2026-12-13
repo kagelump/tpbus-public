@@ -32,7 +32,7 @@ export function startBikeStations(o: BikeStationsStart): BikeStationsController 
     drawn: o.drawn,
     countsDrawn: o.countsDrawn,
     map: o.map,
-    live: onData => {
+    live: (onData, onTick) => {
       const poller = new BikeLivePoller({
         proxyUrl: BIKE_COUNTS_URL,
         directUrl: BIKE_TAIPEI_FEED_URL,
@@ -42,6 +42,7 @@ export function startBikeStations(o: BikeStationsStart): BikeStationsController 
         setTimer: (fn, ms) => setTimeout(fn, ms),
         clearTimer: t => clearTimeout(t as ReturnType<typeof setTimeout>),
         onData,
+        onTick,
       });
       document.addEventListener('visibilitychange', () => poller.visibilityChanged());
       return poller;

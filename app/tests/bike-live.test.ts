@@ -53,6 +53,7 @@ describe('BikeLivePoller', () => {
       },
       clearTimer: t => timers.splice(timers.indexOf(t as never), 1),
       onData: data,
+      onTick: vi.fn(),
     };
     const p = new BikeLivePoller(deps);
     const advance = async (ms: number) => {

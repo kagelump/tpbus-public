@@ -22,6 +22,8 @@ function make(allowed = true, drawn = true, countsDrawn = true) {
   const handed: (readonly BikeStation[])[] = [];
   const spoken: string[] = [];
   let feed: ((t: BikeLiveTable) => void) | null = null;
+  let tick: (() => void) | null = null;
+  let now = NOW;
   const source = { setActive: vi.fn(), force: vi.fn() };
   const deps: BikeStationsDeps = {
     allowed: vi.fn(async () => allowed),
@@ -29,16 +31,30 @@ function make(allowed = true, drawn = true, countsDrawn = true) {
     drawn: () => drawn,
     countsDrawn: () => countsDrawn,
     map: { setBikes: s => states.push(s), setBikeCatalog: s => handed.push(s), setBikeCounts: c => counts.push(c) },
-    live: vi.fn(onData => {
+    live: vi.fn((onData, onTick) => {
       feed = onData;
+      tick = onTick;
       return source;
     }),
     announce: t => spoken.push(t),
     lang: () => 'en',
-    now: () => NOW,
+    now: () => now,
   };
   const c = new BikeStationsController(deps);
-  return { c, deps, states, counts, handed, spoken, source, feed: (t: BikeLiveTable) => feed!(t) };
+  return {
+    c,
+    deps,
+    states,
+    counts,
+    handed,
+    spoken,
+    source,
+    feed: (t: BikeLiveTable) => feed!(t),
+    tick: (ms: number) => {
+      now += ms;
+      tick!();
+    },
+  };
 }
 
 describe('BikeStationsController', () => {
@@ -136,6 +152,20 @@ describe('BikeStationsController live counts', () => {
     t.c.clear();
     t.c.tap('TPE1');
     expect(t.source.force).toHaveBeenCalledTimes(1); // fresh enough
+  });
+
+  it('drops counts and the label’s live line once they go stale, even with no new data', async () => {
+    const t = make();
+    t.c.moved(16, HERE);
+    await flush();
+    t.feed(table(NOW));
+    t.c.tap('TPE1');
+    expect(t.states.at(-1)!.label).toBe('A\n7 bikes · 3 free docks · just now');
+    t.tick(3 * 60_000);
+    expect(t.states.at(-1)!.label).toBe('A\n7 bikes · 3 free docks · 3 min ago');
+    t.tick(3 * 60_000);
+    expect(t.counts.at(-1)).toEqual({ ids: [], n: [], tone: [] });
+    expect(t.states.at(-1)!.label).toBe('A\nYouBike 2.0 · 10 docks');
   });
 
   it('polls nothing where the renderer draws no counts', async () => {
