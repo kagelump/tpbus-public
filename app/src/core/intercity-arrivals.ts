@@ -56,9 +56,11 @@ function intercityVisits(idx: StaticIndex, locationIds: readonly Id[], scope?: A
  * A Keelung eBus "not departed" row's own scheduled time ("07:05"), while it can still be the next departure. The site keeps showing
  * a trip's time after it has gone (seen at a first stop more than an hour on, with that trip's bus already counting down at the next
  * stop), and polling never moves it on, so a time more than PAST_CLOCK_MS gone is no departure: the row reads as "not departed", and
- * the timetable's next trip stands in. The same grace as core/status's 更新中 for a timetable time.
+ * the timetable's next trip stands in. Until then the gone time stays (core/status reads it 更新中 after 2 min): a coach leaving its
+ * first stop a few minutes late is common (the 2026-12-10 fit: 2–5 min on 1813D1, a few at 10), and showing the next trip instead
+ * would tell a rider at the kerb that the bus in front of them is not coming.
  */
-export const PAST_CLOCK_MS = 120_000;
+export const PAST_CLOCK_MS = 10 * 60_000;
 function liveClockAt(r: IntercityLiveRow, now: number): number | null {
   if (r.code !== -1) return null;
   const at = clockTimeNear(r.info, now);

@@ -284,9 +284,10 @@ describe('lifecycle simulation: real pollers over the shared gate', () => {
   });
   it('a route poller asks again in ~2 s after a result still waiting on an intercity direction, not after its 20 s floor', async () => {
     let calls = 0;
+    // every answer says a Keelung download is still on its way (a slow or hanging one)
     const fetch = async (): Promise<ArrivalsResult> => {
       calls++;
-      return { arrivals: [], sourceUpdatedAt: null, ...(calls === 1 ? { intercityPending: true } : {}) } as unknown as ArrivalsResult;
+      return { arrivals: [], sourceUpdatedAt: null, intercityPending: true } as unknown as ArrivalsResult;
     };
     const p = new Poller(
       fetch,
@@ -301,9 +302,12 @@ describe('lifecycle simulation: real pollers over the shared gate', () => {
     vi.advanceTimersByTime(2_600);
     await flush();
     expect(calls).toBe(2); // the quick follow-up that brings the live rows
-    vi.advanceTimersByTime(19_000);
+    vi.advanceTimersByTime(17_000);
     await flush();
-    expect(calls).toBe(2); // settled: back on the route floor
+    expect(calls).toBe(2); // still pending: one quick follow-up only, then the route floor, so the city feed is not asked every 2 s
+    vi.advanceTimersByTime(3_000);
+    await flush();
+    expect(calls).toBe(3); // at the floor, 20 s after the follow-up
     p.stop();
   });
   it('an unchanged feed clock is reported as unchanged and re-checked soon, without claiming fresh data', async () => {

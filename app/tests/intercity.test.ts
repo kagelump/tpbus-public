@@ -242,6 +242,8 @@ describe('intercity arrivals: live where it is usable, else the timetable, label
   it("a site time that has gone is not a departure: the timetable's next trip, never a row stuck on 更新中", () => {
     // seen on the phone: 1813's first stop kept "07:05" over an hour on, while that bus counted down at the next stop
     expect(at(ok(-1, '07:58'))).toMatchObject({ tier: 'scheduled', scheduledAt: tpe(7, 58) }); // 2 min late: still shown
+    expect(at(ok(-1, '07:51'))).toMatchObject({ tier: 'scheduled', scheduledAt: tpe(7, 51) }); // 9 min late: may still be at the kerb
+    expect(at(ok(-1, '07:49'))).toMatchObject({ tier: 'scheduled', scheduledAt: tpe(8, 30), fallback: 'none' }); // past the grace
     expect(at(ok(-1, '07:05'))).toMatchObject({ tier: 'scheduled', scheduledAt: tpe(8, 30), fallback: 'none' });
     expect(at(ok(-1, '07:05'), 'live')).toMatchObject({ status: 'not_departed', tier: 'mid' });
     // a future time on one path wins over a gone one on another

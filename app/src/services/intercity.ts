@@ -98,7 +98,8 @@ export class IntercityService {
         const dir = parseKlDirection(body, path);
         if (!dir) throw new Error(`${p.feed ?? 'Keelung eBus'} ${key}: unusable answer`);
         this.snaps.ingest(dir, receivedAt, key);
-        s.fetchedAt = receivedAt;
+        // the reuse window runs from when we asked, so a slow answer does not push the next download past the route floor
+        s.fetchedAt = now;
         s.fails = 0;
         s.failed = false;
       })
