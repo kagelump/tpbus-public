@@ -58,4 +58,34 @@ final class RouteStopLODTests: XCTestCase {
     XCTAssertEqual(RouteStopLOD.dotRing.first!.width, 0)
     XCTAssertEqual(RouteStopLOD.dotRing.last!.zoom, RouteStopLOD.fullDotZoom)
   }
+
+  func testTheRouteStopsSourceNamesTheEndsYourStopAndTheStopAfterIt() {
+    let wire = (0 ..< 30).map { (i: Int) -> WireStopPresentation in
+      let occ = WireRouteStopOccurrence(routeId: "dir:0", direction: 0, occurrence: i, isContext: i == 10 ? true : nil, isSelected: nil,
+                                        isLoop: nil, isTerminal: nil, isRideDestination: nil)
+      let lat: Double = 25.03 + Double(i) * 60 / LaneStyle.mPerDeg
+      return WireStopPresentation(placeId: "p\(i)", locationId: "l\(i)", coordinate: [121.55, lat], label: "s\(i)", secondaryLabel: nil,
+                                  role: .relevant, weight: nil, bearingDeg: nil, colorIndex: nil, selected: nil, routeOccurrence: occ)
+    }
+    let features = RouteStopLOD.features(wire, named: ["dir:0:0:10"], weights: ["l5": 30])
+    let zoom: [Int: Double] = Dictionary(uniqueKeysWithValues: features.map { f -> (Int, Double) in
+      ((f.attributes["occurrence"] as? Int) ?? -1, (f.attributes["nameZoom"] as? Double) ?? -1)
+    })
+    for i in [0, 10, 11, 29] { XCTAssertEqual(zoom[i], RouteStopLOD.alwaysZoom, "stop \(i)") }
+    let yours = features.first { ($0.attributes["occurrence"] as? Int) == 10 }
+    XCTAssertEqual(yours?.attributes["label"] as? String, "") // its callout names it
+    let busy = features.first { ($0.attributes["occurrence"] as? Int) == 5 }
+    XCTAssertEqual(busy?.attributes["sortKey"] as? Double, -30)
+  }
+
+  func testTheDotExpressionsInterpolateByZoomAndKeepTheFocusSizes() {
+    let radius = RouteStopLOD.radiusExpression
+    XCTAssertEqual(radius.first as? String, "interpolate")
+    // Each zoom stop's value: selected 8.5, your stop 7, ride destination 5, else the plain dot's size at that zoom.
+    let first = radius[4] as? [Any] ?? []
+    guard first.count == 8 else { return XCTFail("case with three focus branches: \(first)") }
+    XCTAssertEqual([first[2], first[4], first[6], first[7]].compactMap { $0 as? Double }, [8.5, 7, 5, RouteStopLOD.dotRadius[0].radius])
+    XCTAssertEqual(radius.count, 3 + 2 * RouteStopLOD.dotRadius.count)
+    XCTAssertEqual(RouteStopLOD.ringExpression.count, 3 + 2 * RouteStopLOD.dotRing.count)
+  }
 }
