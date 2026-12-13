@@ -163,6 +163,9 @@ describe('searchAddress', () => {
     expect(one('100台北市中正區重慶南路一段122號')).toEqual([['臺北市中正區重慶南路一段122', 'exact']]);
     // and with no number at the end, still not a house number
     expect(one('100台北市中正區重慶南路一段')).toEqual([]);
+    expect(one('100中正區重慶南路一段')).toEqual([]);
+    expect(one('10048重慶南路一段')).toEqual([]);
+    expect(one('122 重慶南路一段 B1')).toEqual([['臺北市中正區重慶南路一段122', 'exact']]);
     // a floor after the street goes
     expect(one('122 重慶南路一段 3樓')).toEqual([['臺北市中正區重慶南路一段122', 'exact']]);
   });
@@ -217,6 +220,9 @@ describe('house numbers by county, on demand', () => {
     expect(hits().map(h => [h.kind, h.pending])).toEqual([['address', true]]);
     addPack(book, 0, readSource(OSM));
     expect(hits().map(h => [h.kind, h.pending, h.nearest])).toEqual([['address', false, '124']]);
+    // a lane with no 臨 numbers has no closest door: journey search leaves out its middle, a street search keeps it
+    expect(searchPlaces(lazy, '重慶南路一段10巷臨3號')).toEqual([]);
+    expect(searchPlaces(lazy, '重慶南路一段10巷臨3號', { streets: true })[0]).toMatchObject({ location: { precision: 'street' } });
   });
 
   it('keeps the most recently used packs only', async () => {

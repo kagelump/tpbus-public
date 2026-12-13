@@ -200,12 +200,13 @@ function splitAddress(query: string): { head: string; typed: string } | null {
   let tail = raw;
   for (let i = 0; i < 2; i++) tail = tail.replace(POSTCODE, '').replace(COUNTRY, '');
   const m = ADDRESS_TAIL.exec(sectionsAsNamed(tail));
-  if (m && m[1]) return { head: m[1], typed: m[2]! };
+  // …B1 at the end is a basement, not house number 1
+  if (m && m[1] && !/[A-Za-z]$/.test(m[1])) return { head: m[1], typed: m[2]! };
   // a postcode before a city or county (100台北市…) is not a house number, even with none at the end
-  if (/^\d{3}(?:\d{2,3})?\p{Script=Han}{2}[市縣]/u.test(raw)) return null;
-  const f = NUMBER_FIRST.exec(sectionsAsNamed(raw));
-  // a floor after the street (689 民族東路 3樓) goes
-  return f ? { head: f[2]!.replace(FLOOR_END, ''), typed: f[1]! } : null;
+  if (/^\d{5,6}|^\d{3}\p{Script=Han}{1,3}[市縣區鄉鎮]/u.test(raw)) return null;
+  // a floor after the street (689 民族東路 3樓, B1) goes
+  const f = NUMBER_FIRST.exec(sectionsAsNamed(raw.replace(FLOOR_END, '')));
+  return f ? { head: f[2]!, typed: f[1]! } : null;
 }
 
 /**
@@ -235,18 +236,22 @@ function addressStreets(
   if (!number) return null;
   const head = fold(split.head);
   let streets: number[] = [];
-  let names = 1;
+  let names = 0;
   // every suffix of the head that is a whole street name, longest first; stop at the first length that names any. A road typed without
   // its section (民權東路 for 民權東路一段…六段) means every section: the number tells them apart.
   for (let cut = 0; cut < head.length - 1 && !streets.length; cut++) {
     const key = head.slice(cut);
     const lead = head.slice(0, cut);
     const keys = SECTIONED.test(key) ? [key, ...SECTIONS.map(n => key + n)] : [key];
-    names = keys.length;
-    for (const k of keys) for (const street of exactRows(ix.streetKeys, k, Infinity)) if (leadFits(ix, street, lead)) streets.push(street);
+    names = 0;
+    for (const k of keys) {
+      const before = streets.length;
+      for (const street of exactRows(ix.streetKeys, k, Infinity)) if (leadFits(ix, street, lead)) streets.push(street);
+      if (streets.length > before) names++;
+    }
   }
   // each section is its own name, so the cap grows with them: a missing section must not cut the right district
-  streets = orderStreets(ix, streets, rank).slice(0, limit * 4 * names);
+  streets = orderStreets(ix, streets, rank).slice(0, limit * 4 * Math.max(1, names));
   return { streets, typed: split.typed, number: numberText(...number) };
 }
 
@@ -369,12 +374,14 @@ export function searchAddress(ix: PlaceIndex, query: string, limit = 20, streets
   // a number a county's streets don't have still gets an answer there (its streets, at their closest numbers); where one of that
   // county's streets has it, that is the answer and the rest are noise
   const placedIn = new Set(all.filter(h => tier(h) === 0).map(region));
-  const shown = all.filter(h => streets || tier(h) < 2 || !placedIn.has(region(h)));
-  // streets without the number: nearest city first, then within a city (sections of one road) the closest numbers
-  // (689 民權東路: 六段 goes to 495), then distance
-  const cityD = new Map<string, number>();
-  for (const h of shown) if (tier(h) === 2) cityD.set(h.city, Math.min(cityD.get(h.city) ?? Infinity, d(h)));
-  const c = (h: AddressHit) => (tier(h) === 2 ? cityD.get(h.city)! : 0);
+  // (in journey search, only as a real door: the closest number, never a street's middle)
+  const shown = all.filter(h => streets || tier(h) < 2 || (h.nearest && !placedIn.has(region(h))));
+  // streets without the number: nearest district first, then within a district (sections of one road) the closest numbers, then
+  // distance
+  const area = (h: AddressHit) => h.city + h.district;
+  const areaD = new Map<string, number>();
+  for (const h of shown) if (tier(h) === 2) areaD.set(area(h), Math.min(areaD.get(area(h)) ?? Infinity, d(h)));
+  const c = (h: AddressHit) => (tier(h) === 2 ? areaD.get(area(h))! : 0);
   const g = (h: AddressHit) => (tier(h) === 2 ? gapTo(h) : 0);
   return shown
     .sort(
