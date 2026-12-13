@@ -162,3 +162,28 @@ describe('map card', () => {
     card.close();
   });
 });
+
+describe('renderBikeCardHtml', () => {
+  it('shows the station name, address and docks, and says there are no live counts', async () => {
+    const { renderBikeCardHtml } = await import('../src/ui/bike-card');
+    const s = {
+      id: 'TPE1',
+      lon: 121.5,
+      lat: 25,
+      name: '捷運科技大樓站',
+      nameEn: 'MRT Technology Bldg. Sta.',
+      docks: 28,
+      address: '復興南路二段235號前',
+      addressEn: 'No.235, Sec. 2, Fuxing S. Rd.',
+    };
+    const en = renderBikeCardHtml(s, 'en', '<svg/>');
+    expect(en).toContain('MRT Technology Bldg. Sta.');
+    expect(en).toContain('No.235, Sec. 2, Fuxing S. Rd.');
+    expect(en).toContain('<b>28</b>');
+    expect(en).toContain('Live bike and dock counts are not shown.');
+    const zh = renderBikeCardHtml({ ...s, docks: 0, address: '' }, 'zh-Hant', '<svg/>');
+    expect(zh).toContain('捷運科技大樓站');
+    expect(zh).not.toContain('車柱');
+    expect(zh).not.toContain('地址');
+  });
+});

@@ -11,6 +11,7 @@ import {
   currentTapCandidates,
   resolveRestorationCamera,
   type BasemapState,
+  type BikeStationsState,
   type CameraAxes,
   type CameraCheckpoint,
   type CameraCommand,
@@ -52,6 +53,8 @@ export interface ScenePresenterCallbacks {
   onRouteStopTap?: (routeId: Id, direction: Direction, occurrence: number, locationId: Id, viaCallout?: boolean) => void;
   onVehicleTap?: (vehicleId: VehicleKey) => void;
   onSignalTap?: (signalId: Id) => void;
+  /** A YouBike station tapped (a renderer that reports `bikeStations`). */
+  onBikeStationTap?: (stationId: Id) => void;
   onEmptyMapTap?: (coordinate: readonly [number, number]) => void;
   /** A long press (renderers that send it): where, in the map view, and the stop under it, if one is. */
   onLongPress?: (
@@ -318,6 +321,12 @@ export class ScenePresenter {
     this.commit({ replace: { signals: { heads } } });
   }
 
+  /** The bike station layer (§20): sent only to a renderer that draws it (the host sends it again once one reports it). */
+  updateBikes(bikes: BikeStationsState): void {
+    if (!this.capabilities?.bikeStations) return;
+    this.commit({ replace: { bikes } });
+  }
+
   updateLocation(location: LocationPresentation): void {
     this.commit({ replace: { location } });
   }
@@ -574,6 +583,8 @@ export class ScenePresenter {
         return !!this.callbacks.onVehicleTap;
       case 'signal':
         return !!this.callbacks.onSignalTap;
+      case 'bikeStation':
+        return !!this.callbacks.onBikeStationTap;
       case 'callout': {
         const c = this.scene.context.callouts?.find(x => x.id === target.id);
         return !!c?.target && (c.target.kind === 'stop' ? !!this.callbacks.onStopTap : !!this.callbacks.onRouteStopTap);
@@ -631,6 +642,10 @@ export class ScenePresenter {
       this.callbacks.onSignalTap?.(top.id);
       return;
     }
+    if (top.kind === 'bikeStation') {
+      this.callbacks.onBikeStationTap?.(top.id);
+      return;
+    }
     this.callbacks.onEmptyMapTap?.(tap.coordinate);
   }
 
@@ -655,6 +670,8 @@ export class ScenePresenter {
         );
       case 'signal':
         return this.scene.signals.heads.some(h => h.id === target.id);
+      case 'bikeStation':
+        return !!this.scene.bikes?.visible;
       case 'callout':
         return (this.scene.context.callouts ?? []).some(c => c.id === target.id);
     }
@@ -662,4 +679,4 @@ export class ScenePresenter {
 }
 
 /** State parts the presenter does not resend when unchanged (commit). */
-const DEDUPED_PARTS = ['viewport', 'basemap', 'signals', 'location', 'interaction', 'profile', 'watches'] as const;
+const DEDUPED_PARTS = ['viewport', 'basemap', 'signals', 'location', 'interaction', 'profile', 'watches', 'bikes'] as const;

@@ -9,6 +9,7 @@ const KIND_PRIORITY: Record<HitTarget['kind'], number> = {
   callout: 0,
   vehicle: 1,
   signal: 2,
+  bikeStation: 2,
   map: 3,
 };
 
@@ -21,6 +22,7 @@ function targetId(target: HitTarget): string {
     case 'routeStop':
       return `${target.routeId}:${target.direction}:${target.occurrence}:${target.locationId}`;
     case 'signal':
+    case 'bikeStation':
     case 'callout':
       return target.id;
     case 'map':

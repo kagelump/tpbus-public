@@ -532,6 +532,17 @@ export interface FramingWatch {
   marginPt: number;
 }
 
+/**
+ * The YouBike station layer (contract §20). A renderer that reports `bikeStations` draws every station from its own catalog (the app's
+ * `geo/youbike.json`, never over the bridge) from `BIKE_MIN_ZOOM` up while `visible`, and rings `selectedId`'s. Sent only to such a
+ * renderer; absent means hidden.
+ */
+export interface BikeStationsState {
+  visible: boolean;
+  /** The station whose card is open. */
+  selectedId?: Id;
+}
+
 export interface SceneSnapshot {
   contextEpoch: number;
   viewport: Viewport;
@@ -544,6 +555,8 @@ export interface SceneSnapshot {
   profile: RenderProfile;
   /** Framing watches. Omitted means none. */
   watches?: readonly FramingWatch[];
+  /** The bike station layer (§20), only to a renderer that reports `bikeStations`. Omitted means hidden. */
+  bikes?: BikeStationsState;
 }
 
 export interface SceneTransaction {
@@ -558,6 +571,7 @@ export type HitTarget =
   | { kind: 'routeStop'; routeId: Id; direction: Direction; occurrence: number; locationId: Id; screenDistancePt: number }
   | { kind: 'vehicle'; id: VehicleKey; screenDistancePt: number }
   | { kind: 'signal'; id: Id; screenDistancePt: number }
+  | { kind: 'bikeStation'; id: Id; screenDistancePt: number }
   | { kind: 'callout'; id: string; screenDistancePt: number }
   | { kind: 'map'; coordinate: LonLat };
 
@@ -657,6 +671,8 @@ export interface RendererCapabilities {
   vehicleDetail?: boolean;
   /** The renderer carries on its camera's movement for an animated command marked `continues` (CameraCommand). Absent: false. */
   continuousCamera?: boolean;
+  /** The renderer draws and hit-tests the YouBike stations from its own catalog (`SceneSnapshot.bikes`, §20). Absent: false. */
+  bikeStations?: boolean;
 }
 
 export interface RendererDiagnosticsSnapshot {

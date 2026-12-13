@@ -27,6 +27,7 @@ import type {
   LocationPresentation,
   RenderProfile,
   SignalHead,
+  BikeStationsState,
   TransitContext,
   Viewport,
 } from '../../renderer-api';
@@ -721,6 +722,9 @@ export class MapLibreDriver implements GlMapDriver {
   }
   setSignals(heads: readonly SignalHead[]): void {
     this.scene?.setSignals(heads);
+  }
+  setBikes(bikes: BikeStationsState | undefined): void {
+    this.scene?.setBikes?.(bikes);
   }
 
   /** Whether the map shows at all (the scene profile's visibility). */

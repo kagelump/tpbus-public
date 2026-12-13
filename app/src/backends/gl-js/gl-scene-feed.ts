@@ -10,7 +10,15 @@
 // the base map in its map view's colours), no peek marker. The fleet is the scene's tracks (`setFleet`, drawn by GlScene's bus layer as
 // the native maps draw them); the signal heads are the scene's too (`setSignals`, drawn by GlScene's signal layer with the web map's look).
 import { rideProfile } from '../../core/ride-power';
-import type { BasemapState, LocationPresentation, RenderProfile, SignalHead, TransitContext, Viewport } from '../../renderer-api';
+import type {
+  BasemapState,
+  BikeStationsState,
+  LocationPresentation,
+  RenderProfile,
+  SignalHead,
+  TransitContext,
+  Viewport,
+} from '../../renderer-api';
 import type { FleetTrack } from '../../core/fleet-motion';
 import type { MapLibreDriver, SceneSink } from './gl-map-driver';
 import type { GlScene } from './gl-scene';
@@ -79,6 +87,11 @@ export class GlSceneFeed implements SceneSink {
   /** The scene's signal heads: the signal layer draws them and ticks their countdowns. */
   setSignals(heads: readonly SignalHead[]): void {
     this.scene.signals.setHeads(heads);
+  }
+
+  /** The bike station layer: shown or hidden, and the open card's station ringed. */
+  setBikes(bikes: BikeStationsState | undefined): void {
+    this.scene.bikes.setState(bikes);
   }
 
   /** A bus is followed (the ride): the bus layer draws the ride's look and cadence, and the signals' countdowns go on its canvas. */

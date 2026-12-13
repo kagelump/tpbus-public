@@ -1117,3 +1117,14 @@ This belongs to whoever implements 19.3, not to the presenter or iOS owners unle
   - A tap between the activating send and its `sceneApplied` does not resolve against the wrong version (D9 gap).
   - No dataset bytes cross any bridge path.
 - **Cost:** main-thread time and memory at startup and during a refresh are recorded. The device numbers belong to the device-measurement work.
+
+## 20. YouBike stations (2026-12-13)
+
+The map shows the YouBike 2.0 stations of Taipei and New Taipei: a badge with a generic bicycle (not the operator's logo, a registered trademark) from zoom 15 up, and a bottom card with the station's name, address and dock count on a tap. The catalog is static (TDX station lists, `public/geo/youbike.json`, `scripts/build-youbike.mjs`); no live bike counts.
+
+- **A renderer-owned dataset (§18).** `RendererCapabilities.bikeStations`: the renderer draws and hit-tests every station from its own copy of the catalog. GL JS gets the app's parsed catalog in the page (`RendererMapHostOptions.bikeCatalog`); a native renderer reads `geo/youbike.json` from the synced web copy in its bundle (outside the native fingerprint, like the road shapes). No catalog crosses the bridge.
+- **Scene part `bikes`** (`BikeStationsState { visible, selectedId? }`, deduped like the other state parts). The presenter sends it only to a renderer that reports `bikeStations`, and again when one starts. Absent means hidden.
+- **Hit target `bikeStation`** (`{ id, screenDistancePt }`), ranked with signals, below stops, routes and buses: where a station sits on a stop, the stop wins. The host hands it to `onBikeStationTap`; the app opens the station's card (ui/map-card `showBike`) and rings it (`selectedId`).
+- **Shown from one store build on.** `BIKE_MIN_NATIVE` (core/bike-stations.ts): an app binary older than it never shows the stations, whatever OTA bundle it runs; the web always does. The page's code for it (features/bikes, ui/bike-card) is its own chunk, loaded the first time the map nears zoom 15.
+- **Status:** GL JS (web, Android) draws them. The iOS renderer does not report `bikeStations` yet; it needs its native layer before `BIKE_MIN_NATIVE` ships.
+

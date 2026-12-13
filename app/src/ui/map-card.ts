@@ -134,7 +134,7 @@ const stripCount = (html: string) => html.replace(/(<div class="mc-row mc-next">
 export class MapCard {
   onClose: (() => void) | null = null;
   /** the card appeared, changed or went away (its size changes where labels may go) */ onChange: (() => void) | null = null;
-  kind: 'signal' | 'chooser' | null = null;
+  kind: 'signal' | 'chooser' | 'bike' | null = null;
   /** the countdown reached 0: the shown state may no longer hold, so the owner re-evaluates and re-renders (or the card shows Unknown) */ onExpire:
     (() => void) | null = null;
   private tick: ReturnType<typeof setInterval> | undefined;
@@ -158,11 +158,12 @@ export class MapCard {
   isOpen() {
     return !this.el.hidden && !isLeaving(this.el);
   }
-  private open(html: string, kind: 'signal' | 'chooser') {
+  private open(html: string, kind: 'signal' | 'chooser' | 'bike') {
     cancelLeave(this.el);
     this.el.innerHTML = html;
     this.el.hidden = false;
     this.kind = kind;
+    if (kind !== 'bike') this.bikeId = null;
     clearInterval(this.tick);
     this.onChange?.();
   }
@@ -225,6 +226,13 @@ export class MapCard {
       }, 1000);
     }
   }
+  /** The station whose card is open (kind `bike`). */
+  bikeId: string | null = null;
+  /** A YouBike station's card (features/bikes renders it). */
+  showBike(id: string, render: (closeIcon: string) => string) {
+    this.bikeId = id;
+    this.open(render(ICON_CLOSE), 'bike');
+  }
   showChooser(opts: ChooserOption[], lang: Lang) {
     this.opts = opts;
     this.open(renderChooserHtml(opts, lang), 'chooser');
@@ -238,6 +246,7 @@ export class MapCard {
       this.el.innerHTML = '';
     });
     this.kind = null;
+    this.bikeId = null;
     this.onClose?.();
     this.onChange?.();
   }

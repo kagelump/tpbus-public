@@ -73,6 +73,11 @@ export function renderAboutHtml(
   )}</p>
   <p>${tr(
     lang,
+    'YouBike 2.0 站點：交通部 TDX 雙北站點資料（政府資料開放授權條款第 1 版），非即時；本應用與 YouBike 無關。',
+    'YouBike 2.0 stations: Taipei and New Taipei station data from MOTC TDX (Government Open Data License, v1), not live. Not affiliated with YouBike.',
+  )}</p>
+  <p>${tr(
+    lang,
     '<b>剛離站為推斷</b>：官方資料沒有車輛離站狀態，本應用在某站預估由進站中改為下一班（或未發車／末班已過）時，推斷前一班剛離站，約顯示一分鐘；之後若又出現即將進站的預估即撤回，可能有誤。',
     '<b>"Just left" is inferred</b>: the official data has no departure status, so when a stop\'s estimate rolls over from a due bus to the next one (or to not departed / last bus gone) the app infers the previous bus just left and shows it for about a minute; it is withdrawn if a due estimate reappears, and can be wrong.',
   )}</p>

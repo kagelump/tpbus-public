@@ -75,6 +75,11 @@ export function invalidSceneParts(replace: SceneTransaction['replace']): boolean
     }
   }
   if (replace.signals && !replace.signals.heads.every(validSignalHead)) return true;
+  if (
+    replace.bikes &&
+    (typeof replace.bikes.visible !== 'boolean' || (replace.bikes.selectedId !== undefined && !replace.bikes.selectedId))
+  )
+    return true;
   if (replace.watches) {
     const ids = new Set<string>();
     for (const w of replace.watches) {

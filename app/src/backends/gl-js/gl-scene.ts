@@ -8,6 +8,7 @@ import type { AppMarker, MarkerCtor } from './map-kit';
 import { SignalLayer } from './signal-layer';
 import type * as maplibregl from 'maplibre-gl';
 import { StopLayer } from './stop-layer';
+import { BikeLayer } from './bike-layer';
 import type { AppCamera } from '../../presentation/app-camera';
 import type { Place } from '../../core/types';
 import { pointAlong } from '../../core/geo';
@@ -113,6 +114,7 @@ const padRect = (r: Rect, pad: number): Rect => ({ x0: r.x0 - pad, y0: r.y0 - pa
 export class GlScene {
   readonly buses: BusLayer;
   readonly signals: SignalLayer;
+  readonly bikes: BikeLayer;
   readonly stops: StopLayer;
   readonly labels: LabelLayer;
   readonly routeFocus: RouteFocus;
@@ -538,6 +540,7 @@ export class GlScene {
     this.stops = new StopLayer(m, 'bus-label', opts.appCamera);
     this.stops.setPlaces(places, weightOf);
     this.stops.setLanguage(opts.lang); // dots and a few labels: above the lights, below the bus labels
+    this.bikes = new BikeLayer(m, 'stop-halo'); // above the lights, below the stop dots and labels: a stop wins where both sit
     tlog('map: stop layer ready', t0);
     this.labels = new LabelLayer(m, this.Marker);
     if (!perfFlag('nochevoverlay')) this.chevOverlay = new ChevronOverlay(m);
@@ -1285,6 +1288,8 @@ export class GlScene {
     const label = this.stops.labelAt(point.x, point.y);
     if (label && !hits.some(h => h.kind === 'stop' && h.locationId === label.lid))
       hits.push({ kind: 'stop', placeId: label.pid, locationId: label.lid, screenDistancePt: 0 });
+    const bike = this.bikes.pick(point);
+    if (bike) hits.push({ kind: 'bikeStation', id: bike.id, screenDistancePt: bike.screenDistancePt });
     const head = this.signals.pick(point);
     if (head) {
       // the scene's own head id: the presenter checks it against the scene and hands it to `onSignalTap`
@@ -1311,6 +1316,7 @@ export class GlScene {
     if (this.routeDrawable) this.applyRouteFocusVisibility(); // shown or hidden while the style was gone (setRoute paints a new route)
     this.stops.restoreMapState();
     this.signals.restoreMapState();
+    this.bikes.restoreMapState();
     this.buses.restoreMapState();
     this.rideMap.restored(); // the snapshot may hold either profile's values: write the wanted one in full
   }

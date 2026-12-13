@@ -564,4 +564,48 @@ describe('ScenePresenter over TPBusRenderer', () => {
     expect(watchChanges).toEqual(['far:false', 'far:true']);
     await presenter.dispose();
   });
+
+  it('sends the bike layer only to a renderer that draws it, and routes a station tap to its handler', async () => {
+    const plain = new FakeRenderer();
+    const p1 = new ScenePresenter({ renderer: plain, generation: 1, initialCamera: taipeiCamera, initialScene: emptyScene });
+    await p1.start();
+    const sentPlain = vi.spyOn(plain, 'update');
+    p1.updateBikes({ visible: true });
+    expect(sentPlain).not.toHaveBeenCalled();
+    await p1.dispose();
+
+    const r = new FakeRenderer();
+    const init = r.initialize.bind(r);
+    vi.spyOn(r, 'initialize').mockImplementation(async c => ({ ...(await init(c)), bikeStations: true }));
+    const onBikeStationTap = vi.fn();
+    const presenter = new ScenePresenter({
+      renderer: r,
+      generation: 1,
+      initialCamera: taipeiCamera,
+      initialScene: emptyScene,
+      callbacks: { onBikeStationTap },
+    });
+    await presenter.start();
+    const sent = vi.spyOn(r, 'update');
+    presenter.updateBikes({ visible: true });
+    presenter.updateBikes({ visible: true }); // unchanged: not sent again
+    presenter.updateBikes({ visible: true, selectedId: 'TPE1' });
+    expect(sent.mock.calls.map(c => c[0].replace.bikes)).toEqual([{ visible: true }, { visible: true, selectedId: 'TPE1' }]);
+
+    const tap: TapEvent = {
+      kind: 'tap',
+      interactionId: 't1',
+      generation: 1,
+      sceneRevision: 2,
+      contextEpoch: emptyScene.contextEpoch,
+      coordinate: [121.5, 25],
+      candidates: [
+        { kind: 'bikeStation', id: 'TPE1', screenDistancePt: 3 },
+        { kind: 'map', coordinate: [121.5, 25] },
+      ],
+    };
+    (r as unknown as { emit(e: RendererEvent): void }).emit(tap);
+    expect(onBikeStationTap).toHaveBeenCalledWith('TPE1');
+    await presenter.dispose();
+  });
 });
