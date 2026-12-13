@@ -98,8 +98,9 @@ export class IntercityService {
         const dir = parseKlDirection(body, path);
         if (!dir) throw new Error(`${p.feed ?? 'Keelung eBus'} ${key}: unusable answer`);
         this.snaps.ingest(dir, receivedAt, key);
-        // the reuse window runs from when we asked, so a slow answer does not push the next download past the route floor
-        s.fetchedAt = now;
+        // the reuse window runs from when we asked, so a slow answer does not push the next download past the route floor; but a very
+        // slow answer is still reused for a few seconds, so a struggling site is not asked again on the very next poll
+        s.fetchedAt = Math.max(now, receivedAt - REUSE_MS + 5_000);
         s.fails = 0;
         s.failed = false;
       })
