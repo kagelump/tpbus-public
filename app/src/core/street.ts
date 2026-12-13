@@ -50,8 +50,9 @@ export const FALLBACK_HIGHWAYS: ReadonlySet<string> = new Set([
  * as 板橋公車站 map every bus bay as highway=service + service=parking_aisle, a subtype otherwise dropped as not for buses, so without
  * this a stop inside the terminal has no road to stand on.
  */
-export const busTerminalWay = (t: Record<string, string>) =>
-  t.highway === 'service' && /^(designated|designed|yes)$/.test(t.bus ?? t.psv ?? '');
+export const busTerminalWay = (t: Record<string, string>) => t.highway === 'service' && openToBuses(t);
+/** The way is open to buses by an explicit bus (else psv) tag: designated, yes, or the misspelling `designed` seen at 板橋公車站. */
+export const openToBuses = (t: Record<string, string>) => /^(designated|designed|yes)$/.test(t.bus ?? t.psv ?? '');
 /** Surface roads that carry traffic (what a pedestrian crosses). */
 export const CARRIAGEWAY = new Set([
   'motorway',

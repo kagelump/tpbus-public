@@ -114,11 +114,11 @@ const NOT_FOR_BUSES = new Set(['parking_aisle', 'driveway', 'drive-through', 'em
 const serviceRoads = feats('svc.geojson')
   .filter(f => !NOT_FOR_BUSES.has(f.properties.service))
   .map(f => ({ id: Number(String(f.id).replace(/^w/, '')), tags: tags(f.properties), geometry: f.geometry.coordinates }));
-// Bus-terminal bays and exits: the service ways dropped above that carry a bus or psv tag (板橋公車站 maps its bays as parking_aisle +
-// bus=designated). Route shapes only (RoadRouter keeps those that busTerminalWay in src/core/street.ts accepts); kept out of serviceRoads so the
+// Bus-terminal bays and exits: the service ways dropped above that are open to buses (板橋公車站 maps its bays as parking_aisle +
+// bus=designed; same test as openToBuses in src/core/street.ts). Route shapes only, kept out of serviceRoads so the
 // street and lane builds are unchanged.
 const terminalRoads = feats('svc.geojson')
-  .filter(f => NOT_FOR_BUSES.has(f.properties.service) && (f.properties.bus || f.properties.psv))
+  .filter(f => NOT_FOR_BUSES.has(f.properties.service) && /^(designated|designed|yes)$/.test(f.properties.bus ?? f.properties.psv ?? '')) // = openToBuses
   .map(f => ({ id: Number(String(f.id).replace(/^w/, '')), tags: tags(f.properties), geometry: f.geometry.coordinates }));
 const sidewalks = feats('walk.geojson').map(f => ({
   id: Number(String(f.id).replace(/^w/, '')),
