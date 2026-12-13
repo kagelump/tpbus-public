@@ -97,6 +97,22 @@ export function drawBikeBadge(ctx: CanvasRenderingContext2D, px: number, scale: 
 export const BIKE_PILL = { w: 40, h: 20, margin: 2, textDx: 8 } as const;
 /** The plain badge's scale by zoom (24 px disc): about 12 px at z15, 14 at z16, 19 at z18, under the stops' 14–17 px markers. */
 const BADGE_SIZE: maplibregl.ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], BIKE_MIN_ZOOM, 0.5, 16, 0.6, 18, 0.8];
+/** The tapped station's ring: round the badge, and from BIKE_COUNT_ZOOM a count's 40 px pill (one zoom curve: MapLibre takes no zoom step
+ *  round a zoom interpolate, so 16.49 → 16.5 is the jump). Dimmed there are no pills: the badge's size throughout. */
+const RING_RADIUS: maplibregl.ExpressionSpecification = [
+  'interpolate',
+  ['linear'],
+  ['zoom'],
+  BIKE_MIN_ZOOM,
+  9,
+  16,
+  10.5,
+  BIKE_COUNT_ZOOM - 0.01,
+  10.75,
+  BIKE_COUNT_ZOOM,
+  23,
+];
+const RING_RADIUS_DIM: maplibregl.ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], BIKE_MIN_ZOOM, 9, 16, 10.5, 18, 12.5];
 /** A dimmed badge's opacity (§20 `dim`: a stop or route is open). */
 const DIM_OPACITY = 0.6; // UX review: 0.45 fell under WCAG 1.4.11's 3:1 on the light map
 const fadeIn = (to: number): maplibregl.ExpressionSpecification => [
@@ -167,21 +183,7 @@ export class BikeLayer {
         filter: ['==', ['get', 'id'], ''],
         layout: { visibility: 'none' },
         paint: {
-          // Round the badge (12–14 px), and from BIKE_COUNT_ZOOM round a count's 40 px pill.
-          // (One zoom curve: MapLibre takes no zoom step round a zoom interpolate; 16.49 → 16.5 is the jump.)
-          'circle-radius': [
-            'interpolate',
-            ['linear'],
-            ['zoom'],
-            BIKE_MIN_ZOOM,
-            9,
-            16,
-            10.5,
-            BIKE_COUNT_ZOOM - 0.01,
-            10.75,
-            BIKE_COUNT_ZOOM,
-            23,
-          ],
+          'circle-radius': RING_RADIUS,
           'circle-color': 'rgba(0,0,0,0)',
           'circle-stroke-color': BIKE_BLUE,
           'circle-stroke-width': 2.5,
@@ -265,7 +267,7 @@ export class BikeLayer {
         'text-font': font,
         'text-size': ['interpolate', ['linear'], ['zoom'], BIKE_MIN_ZOOM, 13, 18, 14],
         'text-line-height': 1.25,
-        'text-max-width': 14, // features/bikes/controller.ts LABEL_MAX_EM
+        'text-max-width': 18, // features/bikes/controller.ts LABEL_MAX_EM: the count line fits on one line
         // Centred under the badge (or pill): to one side it ran off the screen's edge near it, and covered the neighbours' pills.
         'text-anchor': 'top',
         'text-offset': [0, 1.15],
@@ -422,6 +424,7 @@ export class BikeLayer {
     if (dim !== this.dimmed) {
       this.dimmed = dim;
       this.map.setPaintProperty('bike-icon', 'icon-opacity', fadeIn(dim ? DIM_OPACITY : 1));
+      this.map.setPaintProperty('bike-ring', 'circle-radius', dim ? RING_RADIUS_DIM : RING_RADIUS);
     }
     const sel = ['==', ['get', 'id'], this.state.selectedId ?? ''] as maplibregl.FilterSpecification;
     this.map.setFilter('bike-ring', sel);

@@ -123,15 +123,13 @@ describe('BikeStationsController', () => {
     expect(t.eased).toEqual([[121.5, 25.0]]);
   });
 
-  it('leaves room for half the label: a long name wraps at 14 em, so it fits at 67% across and slides in at 75%', async () => {
+  it('leaves room for half the label: at 67% across a short label fits, a long one (18 em) slides in', async () => {
     const t = make();
-    t.setBounds({ west: 121.4866, south: 24.99, east: 121.5066, north: 25.01 }); // the station at 67% across
+    t.setBounds({ west: 121.4866, south: 24.99, east: 121.5066, north: 25.01 }); // the stations at 67% across
     t.c.moved(16, [121.4966, 25.0]);
     await flush();
-    t.c.tap('TPE3');
+    t.c.tap('TPE1');
     expect(t.eased).toEqual([]);
-    t.c.clear();
-    t.setBounds({ west: 121.485, south: 24.99, east: 121.505, north: 25.01 }); // at 75%
     t.c.tap('TPE3');
     expect(t.eased).toEqual([[121.5, 25.0]]);
   });
@@ -139,7 +137,7 @@ describe('BikeStationsController', () => {
   it('measures labels by their widest line, CJK as full width, capped at the wrap width', () => {
     expect(labelEms('ab\nabcd')).toBeCloseTo(2.4);
     expect(labelEms('甲乙')).toBe(2);
-    expect(labelEms('x'.repeat(100))).toBe(14);
+    expect(labelEms('x'.repeat(100))).toBe(18);
   });
 
   it('dims the stations while a stop or route is open, hides them on a ride, and polls only on the free map', async () => {

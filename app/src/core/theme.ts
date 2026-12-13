@@ -333,7 +333,7 @@ export function themeStyle(style: any, themes: ViewThemes = DEFAULT_THEMES): any
     s.layers.splice(r20 + 1, 0, shops);
   }
   for (const l of s.layers) {
-    if (l['source-layer'] === 'poi' && l.type === 'symbol' && l !== transit) {
+    if (l['source-layer'] === 'poi' && l.type === 'symbol' && l !== transit && l.id !== 'poi_shop') {
       l.filter = l.filter ? ['all', l.filter, keep] : keep;
       if (Object.hasOwn(POI_MINZOOM, l.id)) {
         l.minzoom = Math.max(l.minzoom ?? 0, POI_MINZOOM[l.id]!);

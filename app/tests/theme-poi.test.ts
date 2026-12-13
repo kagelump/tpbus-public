@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { featureFilter } from '@maplibre/maplibre-gl-style-spec';
 import { themeStyle } from '../src/core/theme';
 
 const poi = (id: string, minzoom: number) => ({
@@ -40,7 +41,14 @@ describe('themeStyle: base map points of interest step back for transit', () => 
 
   it('brings shops back at z18 only (convenience stores are landmarks)', () => {
     expect(byId('poi_shop').minzoom).toBe(18);
-    expect(JSON.stringify(byId('poi_shop').filter)).toContain('"shop"');
+    // Evaluate the filter itself: a 7-Eleven (class shop) passes, a restaurant does not.
+    const f = featureFilter(byId('poi_shop').filter, 'layers[0].filter'),
+      feat = (cls: string) => ({ type: 1, properties: { class: cls, rank: 25 }, geometry: [] }) as never;
+    expect(f.filter({ zoom: 18 } as never, feat('shop'))).toBe(true);
+    expect(f.filter({ zoom: 18 } as never, feat('restaurant'))).toBe(false);
+    const r1 = featureFilter(byId('poi_r1').filter, 'layers[0].filter');
+    expect(r1.filter({ zoom: 16 } as never, feat('shop'))).toBe(false);
+    expect(r1.filter({ zoom: 16 } as never, feat('hospital'))).toBe(true);
   });
 
   it('holds one-way arrows to z17 and leaves street names alone', () => {

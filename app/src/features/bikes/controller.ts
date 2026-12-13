@@ -13,9 +13,9 @@ import type { CameraDirector } from '../../presentation/camera-director';
 export const COUNTS_RADIUS_M = 3000;
 /** The camera moving this far from where counts were last sent sends them again. */
 const COUNTS_RESEND_M = 1000;
-/** Label type: 14 px at most, wrapped at 14 em (bike-layer / Swift bikeLabel): a tapped station this close to an edge is brought across. */
+/** Label type: 14 px at most, wrapped at 18 em (bike-layer / Swift bikeLabel): a tapped station this close to an edge is brought across. */
 const LABEL_PX = 14,
-  LABEL_MAX_EM = 14,
+  LABEL_MAX_EM = 18,
   LABEL_PAD_PX = 12;
 
 /** Rough width, in ems, of the label's widest line: CJK and full-width glyphs are 1 em, the rest about 0.6. */

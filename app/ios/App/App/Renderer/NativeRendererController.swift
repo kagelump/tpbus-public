@@ -1527,14 +1527,14 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       addBelowCallouts(stopGlyph)
 
       let stopLabel = MLNSymbolStyleLayer(identifier: label, source: source)
-      // The base set names the places by how spread out they are (their StopLOD dot zoom `dz`): at z14 only the first tier's (a handful
-      // on screen, as the web map's quota), from 15 the second's, from 16 all. The open place's sides (active set) are always named.
+      // The base set names the places by how spread out they are (their StopLOD dot zoom `dz`): at z14 the first two tiers' (only the
+      // first tier's left one name on a downtown screen), from 15 the third's, from 16 all. The open place's sides (active set) are always named.
       stopLabel.text = active
         ? NSExpression(forKeyPath: "label")
         : NSExpression(mglJSONObject: [
           "step", ["zoom"],
-          ["case", ["<=", ["get", "dz"], StopLOD.tiers[0].zoom], ["get", "label"], ""],
-          15, ["case", ["<=", ["get", "dz"], StopLOD.tiers[1].zoom], ["get", "label"], ""],
+          ["case", ["<=", ["get", "dz"], StopLOD.tiers[1].zoom], ["get", "label"], ""],
+          15, ["case", ["<=", ["get", "dz"], StopLOD.tiers[2].zoom], ["get", "label"], ""],
           16, ["get", "label"],
         ])
       stopLabel.textFontNames = NSExpression(forConstantValue: ["Noto Sans Bold"])
@@ -1684,7 +1684,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       l.textFontNames = NSExpression(forConstantValue: ["Noto Sans Bold"])
       l.textFontSize = Self.byZoom([Self.bikeMinZoom: 13, 18: 14])
       l.textLineHeight = NSExpression(forConstantValue: 1.25)
-      l.maximumTextWidth = NSExpression(forConstantValue: 14)
+      l.maximumTextWidth = NSExpression(forConstantValue: 18)
       // Centred under the badge (or pill): to one side it ran off the screen's edge and covered the neighbours' pills.
       l.textAnchor = NSExpression(forConstantValue: "top")
       l.textOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: 1.15)))
@@ -2262,6 +2262,10 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       if bikeDimmed != dim {
         bikeDimmed = dim
         icon.iconOpacity = Self.byZoom([Self.bikeMinZoom: 0, Self.bikeMinZoom + Self.bikeFadeZoom: dim ? Self.bikeDimOpacity : 1])
+        // Dimmed there are no pills: the ring stays the badge's size at every zoom.
+        (style.layer(withIdentifier: Layer.bikeRing) as? MLNCircleStyleLayer)?.circleRadius = dim
+          ? Self.byZoom([Self.bikeMinZoom: 9, 16: 10.5, 18: 12.5])
+          : Self.byZoom([Self.bikeMinZoom: 9, 16: 10.5, Self.bikeCountZoom - 0.01: 10.75, Self.bikeCountZoom: 23])
       }
     }
     if on, !bikeCountsWritten {
