@@ -66,7 +66,9 @@ try {
     }
     ctl.setDragging(false);
     ctl.settle(1);
-    await new Promise(r => setTimeout(r, 350));
+    // Wait for the sheet spring (about 380 ms) to come to rest, not a fixed time.
+    for (let i = 0; i < 120 && ctl.isSettling(); i++) await new Promise(r => setTimeout(r, 25));
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
     return {
       markers: markers.length,
       steps,
