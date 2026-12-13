@@ -36,7 +36,7 @@ import { store } from '../core/store';
 import { palOf } from '../core/theme';
 import { buildSearchIndex, search, type SearchIndex } from '../core/search';
 import { type Lang, isLang, resolveLang, readLang, writeLang, tr, nameFor, htmlLang, reportButtonLabel } from '../core/i18n';
-import { ReportSheet } from '../ui/report-sheet';
+import { LazyReportSheet } from '../ui/report-sheet-lazy';
 import { createInstallationRevokeClient, createReportClient, createReportHandoffClient } from '../data/report-client';
 import { createFeedbackLink } from '../measurement/feedback-link';
 import { nativeOwnsBack } from '../adapters/system-back';
@@ -3947,7 +3947,7 @@ export function bootstrap(env: AppEnv): void {
   }
   const reportSheet =
     reportEndpoint && (reportPrivacy || import.meta.env.VITE_REPORT_CHANNEL === 'qa')
-      ? new ReportSheet({
+      ? new LazyReportSheet({
           lang: () => uiLang(),
           snapshot: entry => {
             const platform = supportPlatform();

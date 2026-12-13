@@ -13,7 +13,6 @@ import { animateDialog } from '../../ui/motion';
 import { isLang, type Lang } from '../../core/i18n';
 import { tr } from '../../core/i18n';
 import type { Settings } from '../../core/settings';
-import { renderAboutHtml } from '../../ui/about';
 import { focusControl, restoreFocus, snapshotFocus } from '../../ui/focus';
 import { themeGroupHtml } from '../../ui/theme-picker';
 import type { SettingsController } from './controller';
@@ -115,8 +114,13 @@ export class SettingsView {
     this.deps.syncBrowserBackArmed();
   }
 
-  /** Re-render About's body in place, keeping the focused control. */
+  /** About's renderer, loaded the first time About opens: it is not part of the launch bundle (launch budget). */
+  private aboutHtml: typeof import('../../ui/about').renderAboutHtml | null = null;
+
+  /** Re-render About's body in place, keeping the focused control. Nothing to do before About has first opened. */
   refreshAbout(): void {
+    const renderAboutHtml = this.aboutHtml;
+    if (!renderAboutHtml) return;
     const body = this.deps.el('aboutbody'),
       snap = snapshotFocus(body),
       lang = this.deps.lang(),
@@ -137,7 +141,8 @@ export class SettingsView {
   async showAbout(): Promise<void> {
     this.aboutOpener = this.opener(this.aboutDialog.ownerDocument);
     this.aboutOpenerKey = this.aboutOpener?.dataset.focusKey;
-    await this.ctl.loadAbout();
+    const [about] = await Promise.all([import('../../ui/about'), this.ctl.loadAbout()]);
+    this.aboutHtml = about.renderAboutHtml;
     this.refreshAbout();
     if (!this.aboutDialog.open) {
       this.aboutDialog.showModal();

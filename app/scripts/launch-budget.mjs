@@ -30,7 +30,8 @@ if (build) {
 const budget = JSON.parse(readFileSync(new URL('./perf/launch-budget.json', import.meta.url), 'utf8')).bundle;
 const files = launchFiles(readFileSync(join(dist, 'index.html'), 'utf8'));
 const sizeOf = f => statSync(join(dist, f.replace(/^\//, ''))).size;
-const kb = n => `${Math.round(n / 1024)} KB`;
+// exact bytes: a rounded KB figure hid how close the bundle was to its limit
+const kb = n => `${n.toLocaleString('en-US')} bytes`;
 const js = files.scripts.reduce((n, f) => n + sizeOf(f), 0),
   css = files.styles.reduce((n, f) => n + sizeOf(f), 0);
 console.log(
