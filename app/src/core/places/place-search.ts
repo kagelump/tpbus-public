@@ -219,7 +219,7 @@ function splitAddress(query: string): AddressSplit[] {
   // a floor after the street (689 民族東路 3樓, 5F, B1) goes; a 5- or 6-digit lead is always a postcode
   const f = /^\d{5,6}\D/.test(raw) ? null : NUMBER_FIRST.exec(sectionsAsNamed(raw.replace(FLOOR_END, '')));
   // with a space after it the number is the door even before a city (689 台北市民族東路); without, only before a bare street
-  if (f) out.push({ head: f[2]!, typed: f[1]!, bare: !/^(?:中華民國|[臺台]灣省?)?\s*[臨建]?\d+(?:[之-]\d+)?號?\s/u.test(nfkc) });
+  if (f) out.push({ head: f[2]!, typed: f[1]!, bare: !/^(?:中華民國|[臺台]灣省?)?\s*[臨建]?\d+號?(?:之\d+)?號?\s/u.test(nfkc) });
   let tail = raw;
   for (let i = 0; i < 2; i++) tail = tail.replace(POSTCODE, '').replace(COUNTRY, '');
   const m = ADDRESS_TAIL.exec(sectionsAsNamed(tail));
@@ -512,8 +512,8 @@ export function searchPlaces(ix: PlaceIndex, query: string, opts: PlaceSearchOpt
     else ranked[at] = { ...row, order: ranked[at]!.order };
   }
   ranked.sort((a, b) => a.match - b.match || Number(a.alias) - Number(b.alias) || a.d - b.d || a.len - b.len || a.order - b.order);
-  // a door that is (or will be) where asked comes first; a closest-number stand-in only after every place that matches
-  const asked = addresses.filter(h => !h.nearest);
-  const shown = asked.slice(0, Math.max(Math.ceil(limit / 2), limit - ranked.length));
-  return [...shown, ...ranked.map(r => r.hit), ...addresses.filter(h => h.nearest)].slice(0, limit);
+  // a door that is (or will be) where asked comes first; a stand-in (closest number, or a street) only after every place that matches
+  const standIn = (h: AddressHit) => h.location.precision === 'street' && !h.pending;
+  const shown = addresses.filter(h => !standIn(h)).slice(0, Math.max(Math.ceil(limit / 2), limit - ranked.length));
+  return [...shown, ...ranked.map(r => r.hit), ...addresses.filter(standIn)].slice(0, limit);
 }
