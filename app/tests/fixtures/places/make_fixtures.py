@@ -74,6 +74,29 @@ gov_doors = [(0, '116', 2503970, 12151225), (0, '122', 2504002, 12151203), (0, '
 blob, _ = addrpack.encode(gov_doors, len(gov_streets), {'layer': 'gov', 'region': 'TPE'})
 write_tar(here / 'synthetic-gov.addresses.tar', {'streets.tsv': ('\n'.join(gov_streets) + '\n').encode(), 'addresses.bin': blob})
 
+# 2c. One street name in two counties and both layers: 中正路 in 彰化縣員林市 (listed first), and in 新北市板橋區 and
+# 新莊區, where the county's own data also has 板橋's. 100 is exact in 員林, 新莊 and the gov 板橋, and only estimated in the OSM 板橋.
+amb_streets = {
+    ('osm', 'CHA'): ['彰化縣\t員林市\t中正路'],
+    ('osm', 'NWT'): ['新北市\t板橋區\t中正路', '新北市\t新莊區\t中正路'],
+    ('gov', 'NWT'): ['新北市\t板橋區\t中正路'],
+}
+amb_doors = {
+    ('osm', 'CHA'): [(0, '98', 2395790, 12057390), (0, '100', 2395800, 12057400), (0, '102', 2395810, 12057410)],
+    ('osm', 'NWT'): [
+        (0, '90', 2501420, 12146710),
+        (0, '110', 2501440, 12146730),
+        (1, '100', 2503600, 12144300),
+        (1, '102', 2503610, 12144310),
+    ],
+    ('gov', 'NWT'): [(0, '100', 2501431, 12146721), (0, '90', 2501421, 12146711)],
+}
+for (layer, region), names in amb_streets.items():
+    blob, _ = addrpack.encode(amb_doors[(layer, region)], len(names), {'layer': layer, 'region': region})
+    write_tar(
+        here / f'ambiguous.{layer}.{region}.addresses.tar', {'streets.tsv': ('\n'.join(names) + '\n').encode(), 'addresses.bin': blob}
+    )
+
 # 3. 40 POIs of Lienchiang (the first 30, and 10 with both Chinese and English aliases), with all categories.
 pois = release / 'osm.LIE.pois.tar'
 every = member(pois, 'pois.tsv').decode().splitlines(keepends=True)

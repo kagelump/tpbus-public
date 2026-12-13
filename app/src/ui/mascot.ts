@@ -20,6 +20,11 @@ const EYES = [430, 594] as const;
 const WHITE = '#fff';
 const DARK = '#0c4a37';
 const YELLOW = '#f5b83d';
+// Outline width in artwork units: about 1.5 px at the smallest size the app shows (48 px wide with a bubble), so the near-white body
+// still has an edge on the app's pale mint and white surfaces.
+// The no-bubble viewBox leaves 14 units above the body, so keep this at 28 or less or move the viewBox too.
+const OUTLINE = 22;
+const BUBBLE_OUTLINE = 11; // thinner, so the dots inside are not crowded at 48 px
 
 function eyes(mood: MascotMood): string {
   const parts: string[] = [];
@@ -80,7 +85,7 @@ function bubble(kind: MascotBubble): string {
     kind === 'heart'
       ? `<path d="M${cx} ${cy + 40} C${cx - 72} ${cy - 4} ${cx - 27} ${cy - 54} ${cx} ${cy - 16} C${cx + 27} ${cy - 54} ${cx + 72} ${cy - 4} ${cx} ${cy + 40}Z" fill="#e05a47"/>`
       : [-46, 0, 46].map(dx => `<circle cx="${cx + dx}" cy="${cy}" r="17" fill="${DARK}"/>`).join('');
-  return `<path d="${d}" fill="${YELLOW}"/>${inner}`;
+  return `<path d="${d}" fill="${YELLOW}" stroke="${DARK}" stroke-width="${BUBBLE_OUTLINE}" stroke-linejoin="round"/>${inner}`;
 }
 
 /**
@@ -103,6 +108,8 @@ export function mascotSvg(mood: MascotMood = 'default', opts: MascotOptions = {}
     `<rect x="232" y="${Y}" width="540" height="540" rx="110" fill="#f7fbf8"/>` +
     `<path d="M232.7 ${Y + 442} H771.3 A110 110 0 0 1 662 ${Y + 540} H342 A110 110 0 0 1 232.7 ${Y + 442}Z" fill="#dcece2"/>` +
     `<rect x="232" y="${Y + 414}" width="540" height="16" fill="#146d50"/><rect x="232.7" y="${Y + 434}" width="538.6" height="8" fill="${YELLOW}"/>` +
+    // outline over the body's edge (and the tops of the wheels), drawn after its fills so the mint lower part cannot cover it
+    `<rect x="232" y="${Y}" width="540" height="540" rx="110" fill="none" stroke="${DARK}" stroke-width="${OUTLINE}"/>` +
     // destination sign, windshield and its glint
     `<rect x="322" y="${Y + 38}" width="380" height="68" rx="24" fill="${DARK}"/><rect x="350" y="${Y + 58}" width="324" height="28" rx="14" fill="${YELLOW}"/>` +
     `<rect x="282" y="${Y + 136}" width="440" height="254" rx="62" fill="#0e4a37"/>` +
@@ -112,7 +119,7 @@ export function mascotSvg(mood: MascotMood = 'default', opts: MascotOptions = {}
     blush +
     mouth(mood) +
     // headlights and grille
-    `<circle cx="316" cy="${Y + 478}" r="32" fill="${YELLOW}"/><circle cx="708" cy="${Y + 478}" r="32" fill="${YELLOW}"/><rect x="432" y="${Y + 464}" width="160" height="30" rx="15" fill="#c4e0cf"/>` +
+    `<circle cx="316" cy="${Y + 478}" r="32" fill="${YELLOW}"/><circle cx="708" cy="${Y + 478}" r="32" fill="${YELLOW}"/><rect x="432" y="${Y + 464}" width="160" height="30" rx="15" fill="#a9cdb8"/>` +
     bubble(kind) +
     `</svg>`
   );

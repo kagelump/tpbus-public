@@ -79,6 +79,19 @@ run(
   join(work, 'svc.geojson'),
   join(work, 'svc.pbf'),
 );
+// Sidewalks drawn as their own lines: where a stop's kerb is (build-pin-fixes.mjs moves a pin that sits in the road onto the one its buses stop at).
+run('tags-filter', '-O', '-o', join(work, 'walk.pbf'), join(work, 'taipei.pbf'), 'w/footway=sidewalk');
+run(
+  'export',
+  '-O',
+  '--add-unique-id=type_id',
+  '-f',
+  'geojson',
+  '--geometry-types=linestring',
+  '-o',
+  join(work, 'walk.geojson'),
+  join(work, 'walk.pbf'),
+);
 const tags = p => {
   const t = {};
   for (const [k, v] of Object.entries(p)) if (!k.startsWith('@')) t[k] = String(v);
@@ -101,6 +114,14 @@ const NOT_FOR_BUSES = new Set(['parking_aisle', 'driveway', 'drive-through', 'em
 const serviceRoads = feats('svc.geojson')
   .filter(f => !NOT_FOR_BUSES.has(f.properties.service))
   .map(f => ({ id: Number(String(f.id).replace(/^w/, '')), tags: tags(f.properties), geometry: f.geometry.coordinates }));
+const sidewalks = feats('walk.geojson').map(f => ({
+  id: Number(String(f.id).replace(/^w/, '')),
+  tags: tags(f.properties),
+  geometry: f.geometry.coordinates,
+}));
 const out = arg('--out', '');
-writeFileSync(out || new URL('../data/street-raw.json', import.meta.url), JSON.stringify({ bbox: BBOX, crossings, roads, serviceRoads }));
-console.log({ crossings: crossings.length, roads: roads.length, serviceRoads: serviceRoads.length });
+writeFileSync(
+  out || new URL('../data/street-raw.json', import.meta.url),
+  JSON.stringify({ bbox: BBOX, crossings, roads, serviceRoads, sidewalks }),
+);
+console.log({ crossings: crossings.length, roads: roads.length, serviceRoads: serviceRoads.length, sidewalks: sidewalks.length });

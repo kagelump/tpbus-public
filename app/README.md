@@ -126,6 +126,7 @@ Everything in `public/geo/`, the seed and the iOS stop catalog is generated. Reb
 | `geo/crossings.json`, `geo/lanes/<n>.json` (+ BRT islands appended to bus-platforms) | `node scripts/extract-street-geofabrik.mjs <pbf>` → `npx vite-node scripts/build-street.mjs` (writes the whole lanes bundle to `data/lanes.json`, then runs `scripts/build-lane-shards.mjs`) | same extract + seed |
 | `geo/lanes/<n>.json` only | `npx vite-node scripts/build-lane-shards.mjs` | `data/lanes.json` |
 | `data/lanes.json` lane bands centred on the route lines, then `geo/lanes/<n>.json` | `npx vite-node scripts/align-stop-lanes.mjs` (after `build-street`, `build-route-shapes` and the learner) | `data/lanes.json` + route shapes + seed |
+| `geo/pin-fixes.json` (stop pins moved onto their kerb; also applied to the seed and stop catalog) | `npx vite-node scripts/build-pin-fixes.mjs` (after `extract-street-geofabrik`, `build-street` and `build-route-shapes`) | street extract (roads + sidewalks) + seed + route shapes + bus-platforms |
 | `geo/route-shapes.json`, `route-shapes-ntpc.json` | `npx vite-node scripts/build-route-shapes.mjs` | street extract + seed + frozen GPS hints (`data/route-shape-hints.json`) |
 | `geo/bus-colors.json` | `node scripts/build-bus-colors.mjs` | `data/bus-route-operator-colors-source.csv` |
 
@@ -133,6 +134,7 @@ Stop lanes ship as 64 shards of about 100–140 KB (`geo/lanes/<n>.json`, shard 
 
 ### What the OSM-derived data is, and is not
 
+- **Stop pins** are the cities' own coordinates, except where `scripts/build-pin-fixes.mjs` moves one sideways onto the OSM sidewalk its buses stop at (`geo/pin-fixes.json`, rules in `scripts/stop-pin-snap.mjs`): only when the route lines, the compass bearing, the road and the neighbouring stops all agree that the published pin is in the carriageway, and never near a platform, island, bus lane, dual carriageway, junction or motorway, where a stop in the road may be real. 155 of 5,377 Taipei pins moved in the 2026-12-13 build (median 3.8 m; 5 were on the wrong half of the road, such as 成功中學(林森) northbound). Each fix names the source coordinate it corrects, so it lapses when the city moves the stop. The app applies the list to every index it builds from the live feeds (`data/providers.ts`), and `build-seed` to the seed. Not surveyed. The walking map and place search were built from the unmoved pins.
 - **Roads** are drawn wide in metres. The gap between a dual carriageway's one-way halves reads as a median, but that comes from OSM carriageway centrelines, not surveyed median data.
 - **Bus platforms and traffic islands** are matched automatically from OSM within 12 m of a boarding point. Coverage is thin because OSM is (a little over 1% of boarding sides). Absence on the map means "not mapped in OSM".
 - **BRT median islands are an assumption** (product decision): a boarding point next to a busway flanked by carriageways is drawn on a 3.2 × 30 m island (`kind: "brt"`; rules in `core/street.ts`).

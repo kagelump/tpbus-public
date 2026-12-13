@@ -174,14 +174,28 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
   /** The language the base stop source was last filled in from the catalog; nil: fill it (new style). */
   private var shownCatalogLanguage: String?
   /**
-   * The app's road shapes, read from the same files the page loads (`public/geo/route-shapes*.json` in the app bundle). The plugin reports
-   * `routeShapes` when they are there, so route lines can arrive as shape references (contract §17). Nil until loaded off the main thread.
+   * The app's road shapes, read from the same files the page loads (`public/geo/route-shapes*.json` in the app bundle), by source
+   * (RouteShapeStore.source(ofFile:)). The plugin reports `routeShapes` when there are any, so route lines can arrive as shape references
+   * (contract §17). `eagerShapeSources` are read at launch; every other source (the scheduled regions and the thb coaches) when the
+   * map settles over its region (`shapeRegions`) or a line or bus path first references it. Nil until the launch read is done.
    */
-  static let routeShapeBases = ["route-shapes", "route-shapes-ntpc", "route-shapes-kl"].compactMap { Bundle.main.url(forResource: $0, withExtension: "json", subdirectory: "public/geo") }
-  static let routeShapeOverlays = ["route-shapes-learned", "route-shapes-learned-ntpc"].compactMap { Bundle.main.url(forResource: $0, withExtension: "json", subdirectory: "public/geo") }
+  static let routeShapeFiles: (bases: [String: URL], overlays: [String: URL]) = {
+    var bases: [String: URL] = [:], overlays: [String: URL] = [:]
+    for url in Bundle.main.urls(forResourcesWithExtension: "json", subdirectory: "public/geo") ?? [] {
+      guard let f = RouteShapeStore.source(ofFile: url.deletingPathExtension().lastPathComponent) else { continue }
+      if f.learned { overlays[f.source] = url } else { bases[f.source] = url }
+    }
+    return (bases, overlays)
+  }()
+  static let eagerShapeSources = ["tpe", "ntpc", "kl"]
+  static let shapeRegions = RouteShapeRegions(data: Bundle.main.url(forResource: "regions", withExtension: "json", subdirectory: "public/geo/sched").flatMap { try? Data(contentsOf: $0) })
   private var routeShapes: RouteShapeStore? {
     didSet { commitPendingShapePaths() }
   }
+  /** Sources whose shapes have been asked for (read, being read, or found unreadable): each is read at most once a session. */
+  private var shapeSourcesRequested = Set<String>()
+  /** One road-shape read at a time, in order, so a later source never lands before the launch read it adds to. */
+  private let shapeQueue = DispatchQueue(label: "org.hinoka.tpbus.route-shapes", qos: .utility)
   /**
    * The YouBike stations (contract §20), read from the same file the page loads (`public/geo/youbike.json` in the app bundle, outside the
    * native fingerprint). The plugin reports `bikeStations` when it is there. Read off the main thread the first time the scene shows them.
@@ -1986,7 +2000,9 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       if routeShapes?.coordinates(ref) == nil, !out.contains(ref.key) { out.append(ref.key) }
     }
     if !out.isEmpty {
-      NSLog("[tpbus] route shapes: %@ unresolved (%@); the page resends them with points", out.joined(separator: ","), routeShapes == nil ? "not loaded yet" : "unknown key or other token")
+      // A source not read yet is read now, for the lines after this one; this one goes back to the page, as at launch.
+      if routeShapes != nil { requestShapeSources(of: out) }
+      NSLog("[tpbus] route shapes: %@ unresolved (%@); the page resends them with points", out.joined(separator: ","), routeShapes == nil ? "not loaded yet" : "unknown key, other token or source not read yet")
     }
     return out
   }
@@ -2009,6 +2025,8 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       if let g = store.path(key: sk.key, token: sk.token) {
         out.append(WireMotionPath(ref: p.ref, points: g.points, cumulativeMetres: g.cumulativeMetres, shape: sk))
       } else {
+        // Sent back for its points now (a bus never waits on a lazy read); its source is read for the paths after this one.
+        requestShapeSources(of: [sk.key])
         dropped.insert(p.ref.id)
         if !missing.contains(sk.key) { missing.append(sk.key) }
       }
@@ -2029,11 +2047,15 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     if case .applied = fleet.commit(r.fleet) { overlay.fleetDidUpdate() }
   }
 
-  /** Reads the road shapes the page also loads, off the main thread. A reference that arrives first is resolved by the page's resend. */
+  /** Reads the launch sources' road shapes (the ones the page also loads), off the main thread. A reference that arrives first is resolved by the page's resend. */
   private func loadRouteShapes() {
-    let bases = Self.routeShapeBases, overlays = Self.routeShapeOverlays
-    guard !bases.isEmpty else { return }
-    DispatchQueue.global(qos: .utility).async { [weak self] in
+    let files = Self.routeShapeFiles
+    guard !files.bases.isEmpty else { return }
+    let sources = Self.eagerShapeSources.filter { files.bases[$0] != nil }
+    shapeSourcesRequested.formUnion(sources)
+    let bases = sources.compactMap { files.bases[$0] }, overlays = sources.compactMap { files.overlays[$0] }
+    shapeQueue.async { [weak self] in
+      _ = Self.shapeRegions.isEmpty // read regions.json here, off main, before the first camera settle needs it
       let t0 = CFAbsoluteTimeGetCurrent()
       let store = RouteShapeStore(bases: bases.compactMap { try? Data(contentsOf: $0) }, overlays: overlays.compactMap { try? Data(contentsOf: $0) })
       let ms = Int((CFAbsoluteTimeGetCurrent() - t0) * 1000)
@@ -2043,6 +2065,46 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
         self.routeShapes = store
       }
     }
+  }
+
+  /**
+   * Starts reading the road shapes of the keys' sources that ship a file and have not been asked for yet, one source per job on the
+   * serial `shapeQueue`, so each lands on main after the launch read. Nothing waits for a read: until one lands, lines and bus paths on
+   * that source go back to the page and come with their points. A source whose file cannot be read stays asked for, and is not read
+   * again this session (it keeps the page's points).
+   */
+  private func requestShapeSources(of keys: [String]) {
+    requestShapeSources(Set(keys.map(RouteShapeStore.source(ofKey:))))
+  }
+
+  private func requestShapeSources(_ sources: Set<String>) {
+    let files = Self.routeShapeFiles
+    for source in sources.sorted() where files.bases[source] != nil && !shapeSourcesRequested.contains(source) {
+      shapeSourcesRequested.insert(source)
+      let base = files.bases[source]!, overlay = files.overlays[source]
+      shapeQueue.async { [weak self] in
+        let t0 = CFAbsoluteTimeGetCurrent()
+        let data = try? Data(contentsOf: base)
+        let batch = RouteShapeStore.batch(bases: data.map { [$0] } ?? [], overlays: overlay.flatMap { try? Data(contentsOf: $0) }.map { [$0] } ?? [])
+        let ms = Int((CFAbsoluteTimeGetCurrent() - t0) * 1000)
+        DispatchQueue.main.async {
+          guard let self else { return }
+          guard batch.count > 0, let store = self.routeShapes else {
+            NSLog("[tpbus] route shapes: %@ read found nothing usable", source)
+            return
+          }
+          store.add(batch, onlySource: source)
+          NSLog("[tpbus] route shapes: %@ added, %d patterns, off main in %d ms", source, batch.count, ms)
+        }
+      }
+    }
+  }
+
+  /** Once the camera settles over a scheduled region, its sources' road shapes are read, so a route opened there draws from them at once. */
+  private func prefetchShapeRegion() {
+    guard routeShapes != nil, !Self.shapeRegions.isEmpty, mapView.zoomLevel >= 9 else { return }
+    let c = mapView.centerCoordinate
+    requestShapeSources(Set(Self.shapeRegions.sources(lon: c.longitude, lat: c.latitude)))
   }
 
   /** Map bearing the callouts' outward sides were last worked out for. */
@@ -2656,6 +2718,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       if turned > 22.5 || abs(mapView.zoomLevel - calloutZoom) >= 1 { syncCalloutLayer(onlyIfSidesChanged: true) }
     }
     overlay.cameraDidChange()
+    prefetchShapeRegion()
     guard !applyingProgrammaticCamera else { return }
     // Once per user gesture, not only on `.gestureTilt`: MapLibre does not tag every change that ends a two-finger tilt as one.
     if gestureSinceTiltSettle {

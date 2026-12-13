@@ -102,8 +102,17 @@ export function buildPlaceIndex(pois: PoiTable, addresses: AddressBook): PlaceIn
 }
 
 export interface PlaceSearchOptions {
-  /** Ranks nearer places first within the same match quality: degrees × 100,000. */
+  /**
+   * Ranks nearer places first within the same match quality: degrees × 100,000. For a street name in many places (中正路100號), the
+   * nearest of them comes first and its county's house numbers load first.
+   */
   near?: { lat: number; lon: number };
+  /**
+   * Counties to prefer, best first (county codes, e.g. the region resolver's candidates or the county the map shows): an address on a
+   * street in many counties ranks and loads these first, ahead of distance. Counties not listed come after, nearest first. Only house
+   * number answers use it; street-name and POI rows rank by match and distance.
+   */
+  regions?: readonly string[];
   /** Most hits to return (default 20). */
   limit?: number;
   /**
@@ -174,14 +183,25 @@ function splitAddress(query: string): { head: string; typed: string } | null {
 }
 
 /**
- * The streets an address query could mean, and its house number as typed and canonical; null for a query without a number. With
- * `near`, a street name in more districts than fit keeps the nearest ones.
+ * Where an ambiguous address should be looked for first: preferred counties, then nearest. Pass the same one to searchPlaces (or
+ * searchAddress) and addressSources for a query, so the packs that load are the ones the hits wait for.
+ */
+export interface AddressRank {
+  near?: { lat: number; lon: number };
+  regions?: readonly string[];
+}
+
+/**
+ * The streets an address query could mean, most likely first, and its house number as typed and canonical; null for a query without
+ * a number. A street name is often in many districts and counties (中正路 is in all 22), so the order decides both which house
+ * numbers load (neededSources) and which hits rank first: preferred counties (`regions`) first, then nearest to `near`, then table
+ * order. A name in more districts than fit keeps the most likely.
  */
 function addressStreets(
   ix: PlaceIndex,
   query: string,
   limit: number,
-  near?: { lat: number; lon: number },
+  rank: AddressRank = {},
 ): { streets: number[]; typed: string; number: string } | null {
   const split = splitAddress(query);
   if (!split) return null;
@@ -195,20 +215,33 @@ function addressStreets(
     const lead = head.slice(0, cut);
     for (const street of exactRows(ix.streetKeys, key, Infinity)) if (leadFits(ix, street, lead)) streets.push(street);
   }
-  const cap = limit * 4;
-  if (streets.length > cap) {
-    const book = ix.addresses;
-    // streets without a point (none in practice) go last; with no location, table order
-    const d = (s: number) =>
-      !book.streetLat[s] ? Number.MAX_VALUE : near ? dist2(book.streetLat[s]!, book.streetLon[s]!, near.lat, near.lon) : 0;
-    streets = streets.sort((x, y) => d(x) - d(y) || x - y).slice(0, cap);
-  }
+  streets = orderStreets(ix, streets, rank).slice(0, limit * 4);
   return { streets, typed: split.typed, number: numberText(...number) };
 }
 
+/** The rank of a county in `regions` (unlisted after all listed). */
+function regionRank(regions: readonly string[] | undefined, region: string): number {
+  const i = regions ? regions.indexOf(region) : -1;
+  return i < 0 ? Number.MAX_SAFE_INTEGER : i;
+}
+
+/** Nationwide streets most likely first: preferred county, then distance (streets without a point last), then table order. */
+function orderStreets(ix: PlaceIndex, streets: number[], { near, regions }: AddressRank): number[] {
+  const book = ix.addresses;
+  if (!near && !regions?.length) return streets.sort((x, y) => Number(!book.streetLat[x]) - Number(!book.streetLat[y]) || x - y);
+  // each street's key once: a common name is in hundreds of districts, and this runs on every keystroke
+  const keyed = streets.map(s => ({
+    s,
+    r: regionRank(regions, book.sources[book.streetSource[s]!]!.region),
+    d: !book.streetLat[s] ? Number.MAX_VALUE : near ? dist2(book.streetLat[s]!, book.streetLon[s]!, near.lat, near.lon) : 0,
+  }));
+  return keyed.sort((x, y) => x.r - y.r || x.d - y.d || x.s - y.s).map(k => k.s);
+}
+
 /**
- * The sources whose house numbers a query uses: those of its streets, in street order, at most `maxPacks` so that loading them all
- * never evicts one of them (more would load and evict in turn forever).
+ * The sources whose house numbers a query uses: those of its streets, most likely street first (so the budget goes to the nearest or
+ * preferred counties, not the first in the table), at most `maxPacks` so that loading them all never evicts one of them (more would
+ * load and evict in turn forever).
  */
 function neededSources(ix: PlaceIndex, streets: number[]): number[] {
   const book = ix.addresses;
@@ -219,8 +252,8 @@ function neededSources(ix: PlaceIndex, streets: number[]): number[] {
  * The sources whose house numbers an address query needs and that are not loaded: load them (addPack), then search again. Settles:
  * after they are loaded this returns []. Marks the needed packs that are loaded as just used, so loading the rest keeps them.
  */
-export function addressSources(ix: PlaceIndex, query: string, limit = 20, near?: { lat: number; lon: number }): number[] {
-  const a = addressStreets(ix, query, limit, near);
+export function addressSources(ix: PlaceIndex, query: string, limit = 20, rank: AddressRank = {}): number[] {
+  const a = addressStreets(ix, query, limit, rank);
   if (!a) return [];
   const book = ix.addresses;
   const needed = neededSources(ix, a.streets);
@@ -235,15 +268,15 @@ const PRECISION_RANK = { exact: 0, approximate: 1, street: 2 } as const;
  * text before the number; whatever comes before it must name that street's city, district or both. One hit per (city, district,
  * street): where both layers have the street, the better placed number wins, the county's own data on a tie. Returns nothing for a
  * query without a number.
+ *
+ * Ranking: a placed door (exact or approximate) first, then a street answer waiting for its county's house numbers (pending: a load
+ * that fails leaves it so, and it must not sit above real doors), then a street-only answer; within each, preferred county
+ * (`regions`), then distance to `near`, since for a street name in many places the rider almost always means the one nearby, even if
+ * only estimated there; then exact before approximate, then loaded before pending.
  */
-export function searchAddress(
-  ix: PlaceIndex,
-  query: string,
-  limit = 20,
-  streets = true,
-  near?: { lat: number; lon: number },
-): AddressHit[] {
-  const a = addressStreets(ix, query, limit, near);
+export function searchAddress(ix: PlaceIndex, query: string, limit = 20, streets = true, rank: AddressRank = {}): AddressHit[] {
+  const { near, regions } = rank;
+  const a = addressStreets(ix, query, limit, rank);
   if (!a) return [];
   const book = ix.addresses;
   const needed = new Set(neededSources(ix, a.streets));
@@ -284,11 +317,18 @@ export function searchAddress(
     best.set(key, { ...keep, pending: keep.location.precision !== 'exact' && (hit.pending || prev.pending) });
   }
   const d = (h: AddressHit) => (near ? dist2(h.location.lat, h.location.lon, near.lat, near.lon) : 0);
+  const r = (h: AddressHit) => regionRank(regions, book.sources[book.streetSource[h.street]!]!.region);
+  // placed, then waiting for house numbers, then the street only
+  const tier = (h: AddressHit) => (h.location.precision !== 'street' ? 0 : h.pending ? 1 : 2);
   return [...best.values()]
-    .filter(h => streets || h.pending || h.location.precision !== 'street')
+    .filter(h => streets || tier(h) < 2)
     .sort(
       (x, y) =>
-        PRECISION_RANK[x.location.precision] - PRECISION_RANK[y.location.precision] || Number(x.pending) - Number(y.pending) || d(x) - d(y),
+        tier(x) - tier(y) ||
+        r(x) - r(y) ||
+        d(x) - d(y) ||
+        PRECISION_RANK[x.location.precision] - PRECISION_RANK[y.location.precision] ||
+        Number(x.pending) - Number(y.pending),
     )
     .slice(0, limit);
 }
@@ -324,7 +364,7 @@ export function searchPlaces(ix: PlaceIndex, query: string, opts: PlaceSearchOpt
   const q = fold(query);
   if (!q) return [];
   // a common street name (中正路100號) is in many districts: addresses take at most half the list while places match, so they still show
-  const addresses = searchAddress(ix, query, limit, opts.streets ?? false, opts.near);
+  const addresses = searchAddress(ix, query, limit, opts.streets ?? false, opts);
 
   type Ranked = { hit: PoiHit | StreetHit; match: Match; alias: boolean; d: number; len: number; order: number };
   const ranked: Ranked[] = [];
@@ -346,26 +386,28 @@ export function searchPlaces(ix: PlaceIndex, query: string, opts: PlaceSearchOpt
     });
   }
   const book = ix.addresses;
-  const seen = new Set<string>();
+  // the same street in both layers is one result: the county's own data (its point and credit), as for addresses
+  const seen = new Map<string, number>();
   for (const [street, { match }] of opts.streets ? scanKeys(ix.streetKeys, q, max) : []) {
     const lat = book.streetLat[street]!;
     const lon = book.streetLon[street]!;
     if (!lat) continue;
     const s = streetAt(book.streets, street);
-    // the same street in both layers is one result
     const key = `${s.city}\t${s.district}\t${s.street}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
     const layer = book.sources[book.streetSource[street]!]!.layer;
+    const at = seen.get(key);
+    if (at !== undefined && (layer !== 'gov' || (ranked[at]!.hit as StreetHit).layer === 'gov')) continue;
     const p = { lat, lon };
-    ranked.push({
+    const row: Ranked = {
       hit: { kind: 'street', street, layer, city: s.city, district: s.district, name: s.street, match, ...p },
       match,
       alias: false,
       d: near ? dist2(p.lat, p.lon, near.lat, near.lon) : 0,
       len: s.street.length,
       order: ix.pois.count + street,
-    });
+    };
+    if (at === undefined) seen.set(key, ranked.push(row) - 1);
+    else ranked[at] = { ...row, order: ranked[at]!.order };
   }
   ranked.sort((a, b) => a.match - b.match || Number(a.alias) - Number(b.alias) || a.d - b.d || a.len - b.len || a.order - b.order);
   const shown = addresses.slice(0, Math.max(Math.ceil(limit / 2), limit - ranked.length));
