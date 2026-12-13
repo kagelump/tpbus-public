@@ -5382,8 +5382,9 @@ body.keys-up #q-keys {
   font-size: 15px;
   gap: 8px;
 }
-/* Drawn marks (ui/route-keypad.ts), their ink centred in the box: the keyboard at the label's cap height and a little over, and ⌄ in
-   a square key whose mark sits as far in from the right edge as the keyboard's does from the left. ⌄ and the bar's ⌃ share a size. */
+/* Drawn marks (ui/route-keypad.ts), their ink centred on the line: the keyboard a little over the label's cap height, and ⌄ in a
+   44px square key, pushed to its right side so its ink sits as far in from the right edge (about 13px) as the keyboard's does from
+   the left. ⌄ and the bar's ⌃ share a size. */
 .rk-foot-key svg.icon {
   width: 22px;
   height: 22px;
@@ -5403,8 +5404,9 @@ body.keys-up #q-keys {
   stroke-linejoin: miter;
 }
 .rk-hide {
-  padding: 0;
+  padding: 0 9px 0 0;
   width: 44px;
+  justify-content: flex-end;
 }
 .rk-hide svg.icon {
   width: 20px;

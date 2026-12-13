@@ -146,8 +146,9 @@ const KEYS_ICON =
 
 // The corner keys' and the bar's marks are drawn, not typed: ⌨︎ ⌄ ⌃ are font glyphs whose ink sits off the middle of the line (the
 // chevrons ride low and high in their em box, and each platform's font draws them at its own size and weight), so they never centred
-// in their keys. Each mark here has its ink centred on (12, 12). One outline for both platforms; style.css strokes it and gives it the platform's
-// ends (`.rk-ic`, ui/platform-look): round, as SF Symbols' keyboard and chevron, on iOS; square, as Material's, elsewhere. The
+// in their keys. Each mark here has its ink centred on (12, 12). One outline for both platforms; style.css strokes it and gives it
+// the platform's ends (`.rk-ic`, ui/platform-look): round, as SF Symbols' keyboard and chevron, on iOS; square, as Material's,
+// elsewhere. The
 // keyboard's keys are zero-length dashes, so the line caps draw them as dots or squares. Hide (⌄) and show (⌃) are one chevron, turned.
 const KEYBOARD = svg(
   '<g class="rk-ic rk-kbd"><rect x="2.4" y="5.4" width="19.2" height="13.2" rx="2.4"/><path d="M6 9.4h12M6 12.2h12" stroke-dasharray="0 3"/><path d="M8.5 15h7"/></g>',
