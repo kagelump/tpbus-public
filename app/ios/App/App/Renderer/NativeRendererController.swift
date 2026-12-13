@@ -1653,7 +1653,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       l.textFontNames = NSExpression(forConstantValue: ["Noto Sans Bold"])
       l.textFontSize = Self.byZoom([Self.bikeMinZoom: 13, 18: 14])
       l.textLineHeight = NSExpression(forConstantValue: 1.25)
-      l.maximumTextWidth = NSExpression(forConstantValue: 20)
+      l.maximumTextWidth = NSExpression(forConstantValue: 24)
       // Centred under the badge (or pill): to one side it ran off the screen's edge and covered the neighbours' pills.
       l.textAnchor = NSExpression(forConstantValue: "top")
       l.textOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: 1.15)))
@@ -2240,6 +2240,8 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       DispatchQueue.main.async {
         guard let self else { return }
         NSLog("[tpbus] bike stations: %d read off main in %d ms", shapes.count, ms)
+        self.bikeCatalogLoading = false
+        if shapes.isEmpty { return } // unreadable: nothing drawn; the next scene update tries again
         self.bikeFeatures = shapes
         self.bikeCoordinates = Dictionary(
           shapes.compactMap { s in (s as? MLNPointFeature).flatMap { f in (f.attributes["id"] as? String).map { ($0, f.coordinate) } } },
@@ -2255,7 +2257,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
   private static let bikeToneLooks: [(fill: String, ring: String, ink: String)] = [
     (bikeHex, "#ffffff", "#ffffff"), // normal
     ("#ffffff", bikeHex, bikeHex), // empty: hollow
-    ("#8a9099", "#ffffff", "#ffffff"), // out of service: grey
+    ("#6b717a", "#ffffff", "#ffffff"), // out of service: grey
     (bikeHex, "#e8a33d", "#ffffff"), // warn (reserved)
   ]
   /** A count's pill (pt, without the shadow margin), and how far right of its centre the number sits (bike-layer.ts BIKE_PILL). */

@@ -67,7 +67,9 @@ export function bikeStationName(s: BikeStation, lang: Lang): string {
  */
 export function bikeStationLabel(s: BikeStation, lang: Lang): string {
   const name = bikeStationName(s, lang);
-  return s.docks > 0 ? `${name}\nYouBike 2.0 · ${tr(lang, `${s.docks} 個車柱`, `${s.docks} docks`)}` : `${name}\nYouBike 2.0`;
+  return s.docks > 0
+    ? `${name}\nYouBike 2.0 · ${tr(lang, `${s.docks} 個車柱`, `${s.docks} ${s.docks === 1 ? 'dock' : 'docks'}`)}`
+    : `${name}\nYouBike 2.0`;
 }
 
 /** What a screen reader hears when a station is tapped (the label is drawn on the map, which it cannot read). */

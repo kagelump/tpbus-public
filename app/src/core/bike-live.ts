@@ -105,10 +105,21 @@ export function countsNear(
   return { ids, n, tone };
 }
 
-/** The label's second line with a live count: bikes to rent and free docks (or out of service), and how old. */
-export function liveLine(c: BikeLiveCount, lang: Lang, now: number): string {
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** The label's second line with a live count: bikes to rent and free docks (or out of service), and how old. `spoken`: for a screen
+ *  reader, with commas and whole words instead of the "·" separators. */
+export function liveLine(c: BikeLiveCount, lang: Lang, now: number, spoken = false): string {
   const mins = Math.max(0, Math.floor((now - c.at) / 60_000));
-  const age = mins < 1 ? tr(lang, '剛剛', 'just now') : tr(lang, `${mins} 分鐘前`, `${mins} min ago`);
-  if (c.off) return `${tr(lang, '暫停營運', 'Out of service')} · ${age}`;
-  return `${tr(lang, `${c.bikes} 輛可借 · ${c.docks} 個空位`, `${c.bikes} bikes · ${c.docks} free docks`)} · ${age}`;
+  const sep = spoken ? tr(lang, '，', ', ') : ' · ';
+  const age =
+    mins < 1
+      ? tr(lang, '剛剛', 'just now')
+      : tr(lang, `${mins} 分鐘前`, spoken ? `${plural(mins, 'minute', 'minutes')} ago` : `${mins} min ago`);
+  if (c.off) return `${tr(lang, '暫停營運', 'Out of service')}${sep}${age}`;
+  return [
+    tr(lang, `${c.bikes} 輛可借`, plural(c.bikes, 'bike', 'bikes')),
+    tr(lang, `${c.docks} 個空位`, plural(c.docks, 'free dock', 'free docks')),
+    age,
+  ].join(sep);
 }

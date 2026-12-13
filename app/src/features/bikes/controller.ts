@@ -65,6 +65,9 @@ export class BikeStationsController {
   private zoom = 0;
   private sentAt: readonly [number, number] | null = null;
   private drawnRetries = 0;
+  private shown = false;
+  /** When the live table last arrived (this device's clock). */
+  private liveAt = -Infinity;
 
   constructor(private readonly deps: BikeStationsDeps) {}
 
@@ -76,7 +79,10 @@ export class BikeStationsController {
       this.load(zoom);
       return;
     }
-    const shown = zoom >= BIKE_MIN_ZOOM && this.deps.countsDrawn();
+    const shown = zoom >= BIKE_MIN_ZOOM && this.deps.countsDrawn(),
+      back = shown && !this.shown;
+    this.shown = shown;
+    if (back && this.live) this.pushCounts(); // counts aged while off screen (no polls): drop the stale ones before the next poll
     if (shown)
       (this.source ??= this.deps.live(
         t => this.liveData(t),
@@ -121,8 +127,8 @@ export class BikeStationsController {
     this.push();
     this.keepLabelOnScreen(s);
     this.deps.announce(this.spoken(s));
-    const c = this.live?.get(s.id);
-    if (this.deps.countsDrawn() && (!c || this.deps.now() - c.at > FORCE_AFTER_MS)) this.source?.force();
+    // Only Taipei has a live source; ask again when the table itself is old (a station's own report time can lag for good).
+    if (this.deps.countsDrawn() && s.id.startsWith('TPE') && this.deps.now() - this.liveAt > FORCE_AFTER_MS) this.source?.force();
   }
 
   /** The label sits centred under the badge: a station near the left or right edge brings the map across so its label fits. */
@@ -161,6 +167,7 @@ export class BikeStationsController {
 
   private liveData(t: BikeLiveTable): void {
     this.live = t;
+    this.liveAt = this.deps.now();
     this.pushCounts();
     if (this.selected) this.push();
   }
@@ -188,7 +195,7 @@ export class BikeStationsController {
     const lang = this.deps.lang(),
       c = this.deps.countsDrawn() ? freshCount(this.live, s.id, this.deps.now()) : null;
     return c
-      ? `YouBike 2.0 ${bikeStationName(s, lang)}${tr(lang, '，', ', ')}${liveLine(c, lang, this.deps.now())}`
+      ? `YouBike 2.0 ${bikeStationName(s, lang)}${tr(lang, '，', ', ')}${liveLine(c, lang, this.deps.now(), true)}`
       : bikeStationSpoken(s, lang);
   }
 

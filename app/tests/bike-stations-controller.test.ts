@@ -60,6 +60,9 @@ function make(allowed = true, drawn = true, countsDrawn = true) {
     setBounds: (b: typeof bounds) => (bounds = b),
     source,
     feed: (t: BikeLiveTable) => feed!(t),
+    tickNoCall: (ms: number) => {
+      now += ms;
+    },
     tick: (ms: number) => {
       now += ms;
       tick!();
@@ -189,6 +192,32 @@ describe('BikeStationsController live counts', () => {
     t.tick(6 * 60_000);
     expect(t.counts.at(-1)).toEqual({ ids: [], n: [], tone: [] });
     expect(t.states.at(-1)!.label).toBe('A\nYouBike 2.0 · 10 docks');
+  });
+
+  it('drops counts that aged while zoomed out as soon as the stations show again', async () => {
+    const t = make();
+    t.c.moved(16, HERE);
+    await flush();
+    t.feed(table(NOW));
+    t.c.moved(13, HERE);
+    t.tickNoCall(10 * 60_000);
+    t.c.moved(16, HERE);
+    expect(t.counts.at(-1)).toEqual({ ids: [], n: [], tone: [] });
+  });
+
+  it('asks for fresh counts only for Taipei stations, and only when the table is old', async () => {
+    const t = make();
+    t.c.moved(16, HERE);
+    await flush();
+    t.feed(table(NOW - 10 * 60_000)); // station reports old, but the table just arrived
+    t.c.tap('TPE1');
+    expect(t.source.force).not.toHaveBeenCalled();
+    t.c.clear();
+    t.c.tap('TPE2'); // far away, but still Taipei
+    t.c.clear();
+    t.tickNoCall(3 * 60_000);
+    t.c.tap('TPE1');
+    expect(t.source.force).toHaveBeenCalledTimes(1);
   });
 
   it('polls nothing where the renderer draws no counts', async () => {

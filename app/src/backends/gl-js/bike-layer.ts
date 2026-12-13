@@ -31,7 +31,7 @@ export interface BikeLook {
 export const BIKE_TONE_LOOKS: readonly BikeLook[] = [
   { fill: BIKE_BLUE, ring: '#ffffff', ink: '#ffffff' },
   { fill: '#ffffff', ring: BIKE_BLUE, ink: BIKE_BLUE },
-  { fill: '#8a9099', ring: '#ffffff', ink: '#ffffff' },
+  { fill: '#6b717a', ring: '#ffffff', ink: '#ffffff' },
   { fill: BIKE_BLUE, ring: '#e8a33d', ink: '#ffffff' },
 ];
 
@@ -242,7 +242,7 @@ export class BikeLayer {
         'text-font': font,
         'text-size': ['interpolate', ['linear'], ['zoom'], BIKE_MIN_ZOOM, 13, 18, 14],
         'text-line-height': 1.25,
-        'text-max-width': 20,
+        'text-max-width': 24,
         // Centred under the badge (or pill): to one side it ran off the screen's edge near it, and covered the neighbours' pills.
         'text-anchor': 'top',
         'text-offset': [0, 1.15],
