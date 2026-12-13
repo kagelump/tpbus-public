@@ -81,6 +81,10 @@ final class RouteStopLODTests: XCTestCase {
   func testTheDotExpressionsInterpolateByZoomAndKeepTheFocusSizes() {
     let radius = RouteStopLOD.radiusExpression
     XCTAssertEqual(radius.first as? String, "interpolate")
+    // Each zoom stop's value: selected 8.5, your stop 7, ride destination 5, else the plain dot's size at that zoom.
+    let first = radius[4] as? [Any] ?? []
+    guard first.count == 8 else { return XCTFail("case with three focus branches: \(first)") }
+    XCTAssertEqual([first[2], first[4], first[6], first[7]].compactMap { $0 as? Double }, [8.5, 7, 5, RouteStopLOD.dotRadius[0].radius])
     XCTAssertEqual(radius.count, 3 + 2 * RouteStopLOD.dotRadius.count)
     XCTAssertEqual(RouteStopLOD.ringExpression.count, 3 + 2 * RouteStopLOD.dotRing.count)
   }

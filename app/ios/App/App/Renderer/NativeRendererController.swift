@@ -1856,8 +1856,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       routeStopWeightsStale = false
       let namedByCallout = StopLabels.routeStopsNamed(by: ctx.callouts ?? [])
       let drawn = allStops.filter { $0.routeOccurrence != nil && $0.coordinate.count == 2 }
-      // Rewritten only when the stops, the names callouts take or the catalog's weights (which may load later) change.
-      let inputs = RouteStopInputs(stops: drawn, named: namedByCallout, weighted: catalogWeights != nil)
+      let inputs = RouteStopInputs(stops: drawn, named: namedByCallout, weighted: catalogWeights != nil) // weights may load later
       if sourceInputs.changed(Src.routeStops, inputs) {
         writeSource(style, Src.routeStops, RouteStopLOD.features(drawn, named: namedByCallout, weights: catalogWeights).map { c in
           let f = MLNPointFeature()
@@ -1977,12 +1976,13 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       }
       var out: [String: [MLNShape]] = [:]
       for lang in ["zh", "en"] { out[lang] = catalog.base(language: lang).map(Self.baseStopFeature) }
+      let weights = Dictionary(catalog.sides.map { ($0.locationId, $0.weight) }, uniquingKeysWith: max)
       let ms = Int((CFAbsoluteTimeGetCurrent() - t0) * 1000)
       DispatchQueue.main.async {
         guard let self else { return }
         NSLog("[tpbus] stop catalog %@: %d sides loaded off main in %d ms", catalog.version, catalog.sides.count, ms)
         self.catalogFeatures = out
-        self.catalogWeights = Dictionary(catalog.sides.map { ($0.locationId, $0.weight) }, uniquingKeysWith: max)
+        self.catalogWeights = weights
         self.syncCatalogStops()
         if !(self.scene.context.routeStops ?? []).isEmpty {
           self.routeStopWeightsStale = true
