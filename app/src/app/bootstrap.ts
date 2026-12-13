@@ -109,7 +109,7 @@ import { directionName } from '../core/compass';
 import { mountCompassDial } from '../ui/compass-dial';
 import { readSavedView, VIEW_KEY } from '../core/launch-view';
 import { loadQuickStops, QuickStopsKeeper } from '../data/quick-stops';
-import { LAST_FIX_MAX_MS, USER_FIX_MAX_ACCURACY_M, userFixUsable, type UserFix } from '../core/user-fix';
+import { userFixUsable, type UserFix } from '../core/user-fix';
 import { esc } from '../ui/cards';
 import { installationIdentity } from '../adapters/installation-identity';
 import { createMeasurement } from './measurement';
@@ -184,6 +184,7 @@ import type { PlanScreen } from '../features/plan/screen';
 import type { TripController } from '../features/trip/controller';
 import type { PlanPicker } from '../features/plan/picker';
 import { PinCard } from '../features/plan/pin-card';
+import { planHere as hereFrom, waitForFix } from '../features/plan/here';
 import { placeEndpoint } from '../features/search/places';
 import { PlaceSource } from './place-source';
 import {
@@ -2045,18 +2046,10 @@ export function bootstrap(env: AppEnv): void {
   }
 
   // ── The journey planner (features/plan): a place's route options, the sheet at half (Ryan, 2026-12-11) ──
-  /** Where the rider is, for the planner: a fresh fix, an older one it may use with its time, a fix on its way, or none. */
+  /** Where the rider is, for the planner (features/plan/here). */
   function planHere(): Here {
-    const f = userFix();
-    const now = Date.now();
-    if (userFixUsable(f, now)) return { kind: 'fresh', lat: f.lat, lon: f.lon };
-    const old = userFix(); // the type guard above narrows `f` to null on this side, but an old or coarse fix is still a fix
-    // An older fix may stand in, with its time; a coarse one may not (it could be blocks away, and "from HH:MM" would not say why).
-    const precise = !!old && (old.accuracy === null || (Number.isFinite(old.accuracy) && old.accuracy <= USER_FIX_MAX_ACCURACY_M));
-    if (old && precise && now - old.at <= LAST_FIX_MAX_MS) return { kind: 'last', lat: old.lat, lon: old.lon, at: old.at };
     const st = locationService.state.get();
-    if (locationSupported() && st.watching) return { kind: 'locating' };
-    return { kind: 'none', denied: st.permission === 'denied' || !locationSupported() };
+    return hereFrom(userFix(), Date.now(), { supported: locationSupported(), watching: st.watching, permission: st.permission });
   }
   /** The planner, loaded on its first use (features/plan/feature): its classes, the router and the network stay out of the launch bundle. */
   type LoadedPlan = { controller: PlanController; screen: PlanScreen; picker: PlanPicker; trip: TripController };
@@ -2071,21 +2064,7 @@ export function bootstrap(env: AppEnv): void {
         now: () => Date.now(),
         arrivals: ids => data.arrivals(ids),
         here: planHere,
-        waitForFix: ms =>
-          new Promise<Here>(resolve => {
-            let done = false;
-            const finish = () => {
-              if (done) return;
-              done = true;
-              off();
-              clearTimeout(timer);
-              resolve(planHere());
-            };
-            const off = locationService.state.subscribe((now, prev) => {
-              if (now.fix !== prev.fix) finish();
-            });
-            const timer = setTimeout(finish, ms);
-          }),
+        waitForFix: ms => waitForFix(locationService.state, planHere, ms),
         online: () => navigator.onLine,
         // The walking map (about 6.4 MB gzipped, shipped in the app) loads on the first plan, in its own chunk.
         walks: () => import('./walk-load').then(m => m.loadWalkProvider(WALK_BASE, 'gzip')),
