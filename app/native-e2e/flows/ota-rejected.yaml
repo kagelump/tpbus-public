@@ -8,28 +8,18 @@ name: ota-rejected
     when:
       visible: 'About Dabala!'
     commands:
-      - scrollUntilVisible: # Close ends the dialog, below its fold
-          element:
-            text: 'Close'
-          direction: DOWN
-          timeout: 15000
-      # scrollUntilVisible stops as soon as Close is inside the screen, which it can be (y about 2250 of 2400) while still below the dialog's
-      # own visible area; a tap there lands outside the button and the dialog stays open. So scroll once more (a no-op at the end of the
-      # dialog), let it settle, tap, and tap again only while it is still open.
+      # About is a full-screen page; its Back button stays in the bar at the top. A tap during the page's slide-in can be lost
+      # on the slow emulators, so tap again, only while About is still open.
       - retry:
           maxRetries: 2
           commands:
             - runFlow:
                 when:
-                  visible: 'Close'
+                  visible: 'About Dabala!'
                 commands:
-                  - swipe:
-                      direction: UP
-                  - waitForAnimationToEnd:
-                      timeout: 3000
-                  - tapOn: 'Close'
+                  - tapOn: 'Back'
             - extendedWaitUntil:
-                notVisible: 'Close'
+                notVisible: 'About Dabala!'
                 timeout: 5000
 - extendedWaitUntil:
     visible: '(?i).*(update required|update the app|app update|需要更新|請更新).*'
