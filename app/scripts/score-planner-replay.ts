@@ -47,7 +47,7 @@ if (TIMES) od.times = TIMES.split(',');
 const { index, net, dataTime } = await loadPlannerFeeds(arg('--dir'));
 const buf = readFileSync(PASSES);
 const passes = parsePasses((buf[0] === 0x1f && buf[1] === 0x8b ? gunzipSync(buf) : buf).toString('utf8'));
-const { trips, unmatched } = buildTrips(net, passes);
+const { trips, unmatched, implausible } = buildTrips(net, passes);
 const tripIndex = new TripIndex(trips);
 const t0 = performance.now();
 const oracle = new OracleSearch(net, trips);
@@ -59,7 +59,7 @@ const patternsObserved = tripIndex.byPattern.size;
 const name = (id: string) => index.routes[id]?.name ?? id;
 
 console.log(
-  `day ${day}: ${passes.length} passes, ${trips.length} trips on ${patternsObserved}/${net.patterns.length} route directions, ${unmatched} passes unmatched; ` +
+  `day ${day}: ${passes.length} passes, ${trips.length} trips on ${patternsObserved}/${net.patterns.length} route directions, ${unmatched} passes unmatched, ${implausible} dropped as too fast to be the same bus; ` +
     `${oracle.connections} connections (${Math.round(performance.now() - t0)} ms); static data ${dataTime}`,
 );
 const hops = hopStats(net, trips);

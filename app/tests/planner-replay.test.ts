@@ -71,6 +71,15 @@ describe('buildTrips', () => {
     expect(trips[0]!.at[2]).toBeCloseTo(T0 + 15 * 60, 0); // C, halfway between B and D
     expect(trips[0]!.observed).toBe(4);
   });
+  it('drops a stray pass far ahead of the bus instead of cutting the trip at it', () => {
+    // At B at 10:10, a stray match at E 15 s later (4.8 km), then the bus carries on to C, D, E.
+    const passes = [...run('1', 'b1', 'AB', [5, 10]), { ...run('1', 'b1', 'E', [10.25])[0]! }, ...run('1', 'b1', 'CDE', [15, 20, 25])];
+    const { trips, implausible } = buildTrips(NET, passes);
+    expect(implausible).toBe(1);
+    expect(trips).toHaveLength(1);
+    expect(trips[0]!.at[4]).toBe(T0 + 25 * 60);
+    expect(trips[0]!.observed).toBe(5);
+  });
   it('counts passes on routes the network does not know', () => {
     expect(buildTrips(NET, [{ routeId: 'tpe:R9', direction: 0, stopId: 'tpe:S9A', busId: 'x', t: T0 }]).unmatched).toBe(1);
   });

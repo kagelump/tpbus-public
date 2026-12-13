@@ -40,17 +40,24 @@ export interface Trip {
 /** A new trip starts when the bus goes back along the pattern by more than this many positions, or is not seen for TRIP_GAP_S. */
 const BACKTRACK_POSITIONS = 2;
 const TRIP_GAP_S = 20 * 60;
+/**
+ * A pass that would put the bus further along than it can drive in the time since its last pass (over the straight-line distance
+ * between the stops in between) is a stray GPS match ahead of the bus, not progress: it is dropped. Without this check one stray pass
+ * made a "trip" that covered a dozen stops in seconds, and every stop between was filled in.
+ */
+export const MAX_PLAUSIBLE_M_PER_S = 25;
 /** A trip needs at least this many observed positions to count. */
 const MIN_OBSERVED = 3;
 /** The rider waits at most this long for a bus before the replay gives up on the option. */
 export const REPLAY_MAX_WAIT_S = 90 * 60;
 
 /** Cut each bus's passes into trips along the network's patterns. Passes on routes or stops the network does not know are counted. */
-export function buildTrips(net: TransitNetwork, passes: Pass[]): { trips: Trip[]; unmatched: number } {
+export function buildTrips(net: TransitNetwork, passes: Pass[]): { trips: Trip[]; unmatched: number; implausible: number } {
   const patternOf = new Map<string, number>();
   net.patterns.forEach((p, i) => patternOf.set(`${p.routeId}:${p.direction}`, i));
   const byBus = new Map<string, Pass[]>();
-  let unmatched = 0;
+  let unmatched = 0,
+    implausible = 0;
   for (const p of passes) {
     const k = `${p.routeId}:${p.direction}`;
     if (!patternOf.has(k)) {
@@ -66,6 +73,13 @@ export function buildTrips(net: TransitNetwork, passes: Pass[]): { trips: Trip[]
   for (const [key, list] of byBus) {
     const pi = patternOf.get(key.slice(0, key.indexOf('|')))!;
     const pat = net.patterns[pi]!;
+    // Straight-line metres from the first position to each position, for the speed check.
+    const along = new Float64Array(pat.stops.length);
+    for (let i = 1, prev = pat.stops[0]!; i < pat.stops.length; i++) {
+      const s = pat.stops[i]!;
+      along[i] = along[i - 1]! + (prev >= 0 && s >= 0 ? distM(net.lat[prev]!, net.lon[prev]!, net.lat[s]!, net.lon[s]!) : 0);
+      if (s >= 0) prev = s;
+    }
     const positions = new Map<Id, number[]>();
     pat.stopIds.forEach((id, i) => {
       let l = positions.get(id);
@@ -87,6 +101,15 @@ export function buildTrips(net: TransitNetwork, passes: Pass[]): { trips: Trip[]
       const last = cur[cur.length - 1];
       // A stop a pattern visits twice (a loop): take the first occurrence after the trip's last position.
       const pos = last ? (cands.find(c => c > last.pos) ?? cands[0]!) : cands[0]!;
+      if (
+        last &&
+        pos > last.pos &&
+        p.t - last.t <= TRIP_GAP_S &&
+        along[pos]! - along[last.pos]! > MAX_PLAUSIBLE_M_PER_S * Math.max(1, p.t - last.t)
+      ) {
+        implausible++;
+        continue;
+      }
       if (last && (pos < last.pos - BACKTRACK_POSITIONS || p.t - last.t > TRIP_GAP_S)) flush();
       const prev = cur[cur.length - 1];
       if (prev && pos <= prev.pos) continue; // a repeated or slightly out-of-order pass: keep the first
@@ -94,7 +117,7 @@ export function buildTrips(net: TransitNetwork, passes: Pass[]): { trips: Trip[]
     }
     flush();
   }
-  return { trips, unmatched };
+  return { trips, unmatched, implausible };
 }
 
 function fillTrip(net: TransitNetwork, pi: number, busId: string, obs: { pos: number; t: number }[]): Trip {
