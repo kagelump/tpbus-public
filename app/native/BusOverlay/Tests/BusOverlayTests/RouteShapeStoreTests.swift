@@ -68,4 +68,43 @@ final class RouteShapeStoreTests: XCTestCase {
     let unkeyed = WireMotionPath(ref: ref, points: sent.points, cumulativeMetres: sent.cumulativeMetres)
     XCTAssertEqual(fleet.commit(WireFleetState(paths: [unkeyed], tracks: [])), .rejectedInvalidPayload)
   }
+
+  func testNamesEachShapeFileBySource() {
+    XCTAssertEqual(RouteShapeStore.source(ofFile: "route-shapes")?.source, "tpe")
+    XCTAssertEqual(RouteShapeStore.source(ofFile: "route-shapes")?.learned, false)
+    XCTAssertEqual(RouteShapeStore.source(ofFile: "route-shapes-learned")?.source, "tpe")
+    XCTAssertEqual(RouteShapeStore.source(ofFile: "route-shapes-learned")?.learned, true)
+    XCTAssertEqual(RouteShapeStore.source(ofFile: "route-shapes-learned-ntpc")?.source, "ntpc")
+    XCTAssertEqual(RouteShapeStore.source(ofFile: "route-shapes-txg")?.source, "txg")
+    XCTAssertEqual(RouteShapeStore.source(ofFile: "route-shapes-thb")?.learned, false)
+    XCTAssertNil(RouteShapeStore.source(ofFile: "route-shapes-report-txg"))
+    XCTAssertNil(RouteShapeStore.source(ofFile: "route-shapes-"))
+    XCTAssertNil(RouteShapeStore.source(ofFile: "crossings"))
+    XCTAssertEqual(RouteShapeStore.source(ofKey: "txg:R100:0"), "txg")
+    XCTAssertEqual(RouteShapeStore.source(ofKey: "thb:R8248:1"), "thb")
+  }
+
+  func testASourceAddedLaterResolvesBesideTheFirst() throws {
+    let store = RouteShapeStore(bases: [Data(base.utf8)])
+    let txg = #"{"v":1,"patterns":{"txg:R100:0":{"h":7,"p":[12068000,2414000,10,-5,20,3],"s":[0,2]}}}"#
+    XCTAssertFalse(store.has(key: "txg:R100:0"))
+    let batch = RouteShapeStore.batch(bases: [Data(txg.utf8)])
+    XCTAssertEqual(batch.count, 1)
+    store.add(batch)
+    XCTAssertTrue(store.has(key: "txg:R100:0"))
+    XCTAssertEqual(store.count, 3)
+    let token = try XCTUnwrap(store.tokens(forKey: "txg:R100:0").first)
+    XCTAssertEqual(store.path(key: "txg:R100:0", token: token)?.points.count, 3)
+    XCTAssertNotNil(store.coordinates(WireRouteShapeRef(key: "tpe:R1:0", token: "e0630a6c", fromVertex: 0, toVertex: 1)))
+  }
+
+  func testRegionsNameTheSourcesUnderAPoint() {
+    let json = #"{"format":"sched-regions/1","regions":[{"id":"txg","bbox":[120.4,23.9,121.3,24.4],"sources":["txg","thb"]},{"id":"cha","bbox":[120.2,23.7,120.7,24.2],"sources":["cha","thb"]},{"id":"bad","bbox":[1,2],"sources":["x"]}]}"#
+    let regions = RouteShapeRegions(data: Data(json.utf8))
+    XCTAssertEqual(regions.sources(lon: 120.68, lat: 24.15), ["txg", "thb", "cha"])
+    XCTAssertEqual(regions.sources(lon: 121.0, lat: 24.3), ["txg", "thb"])
+    XCTAssertEqual(regions.sources(lon: 121.5, lat: 25.0), [])
+    XCTAssertTrue(RouteShapeRegions(data: nil).isEmpty)
+    XCTAssertTrue(RouteShapeRegions(data: Data("[]".utf8)).isEmpty)
+  }
 }
