@@ -161,6 +161,10 @@ describe('searchAddress', () => {
     expect(one('5之2 台北市重慶南路1段')).toEqual([['臺北市中正區重慶南路一段5之2', 'exact']]);
     // a postcode in front of a full address is still a postcode
     expect(one('100台北市中正區重慶南路一段122號')).toEqual([['臺北市中正區重慶南路一段122', 'exact']]);
+    // and with no number at the end, still not a house number
+    expect(one('100台北市中正區重慶南路一段')).toEqual([]);
+    // a floor after the street goes
+    expect(one('122 重慶南路一段 3樓')).toEqual([['臺北市中正區重慶南路一段122', 'exact']]);
   });
 
   it('matches a road typed without its section against every section', () => {
@@ -184,7 +188,7 @@ describe('searchAddress', () => {
     ]);
     // 111 is odd and the odd side has only 1 and 5: the even side's 110 is closer
     expect(searchAddress(ix, '重慶南路一段111號')[0]).toMatchObject({ nearest: '110' });
-    // a street with no numbers at all: its middle
+    // a lane whose only even number is 2
     expect(searchAddress(ix, '重慶南路一段10巷300號')[0]).toMatchObject({ nearest: '2' });
     expect(one('重慶南路一段')).toEqual([]);
     expect(one('不存在路5號')).toEqual([]);

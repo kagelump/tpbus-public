@@ -104,18 +104,19 @@ export function placeRows(places: Places, hits: readonly PlaceHit[], lang: Lang,
             : h.nearest
               ? tr(
                   lang,
-                  `找不到 ${h.number} 號，顯示最近的 ${h.nearest} 號 · ${area}`,
-                  `No. ${h.number} not found; showing No. ${h.nearest} · ${area}`,
+                  `找不到 ${h.number} 號，最接近的是 ${h.nearest} 號 · ${area}`,
+                  `No. ${h.number} not found; closest is No. ${h.nearest} · ${area}`,
                 )
               : tr(lang, `找不到 ${h.number} 號，顯示整條路 · ${area}`, `No. ${h.number} not found; showing the street · ${area}`);
       out.push({
         key: `addr:${h.street}:${h.number}`,
         kind: 'address',
-        name: tr(lang, `${h.name}${h.number}號`, `No. ${h.number}, ${h.name}`), // the street's name is the source's Chinese either way
+        // a number the street doesn't have shows as the closest one it does: where the row points, and what the planner names
+        name: tr(lang, `${h.name}${h.nearest ?? h.number}號`, `No. ${h.nearest ?? h.number}, ${h.name}`), // the street's name is the source's Chinese either way
         sub,
         lat,
         lon,
-        approx: precision !== 'exact',
+        approx: precision !== 'exact' && !h.nearest, // the closest number is a real door
         pending: h.pending,
         inArea: PLAN_REGIONS.has(w.region),
         distM: d,
