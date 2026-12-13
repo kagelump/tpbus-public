@@ -37,13 +37,13 @@ describe('measurement outcomes: every end and failure has a value', () => {
     const recording = recordingSink<AnalyticsRecord>();
     const analytics = createAnalytics(context, allow, recording.sink);
     for (const end of Object.values(REMINDER_END))
-      if (end && end !== 'cancelled') analytics.track({ name: 'reminder_ended', properties: { outcome: end } });
+      if (end && end !== 'cancelled') analytics.track({ name: 'reminder_ended', properties: { outcome: end, cause: 'none' } });
     await Promise.resolve();
     expect(recording.records.map(({ record }) => record.event.properties)).toEqual([
-      { outcome: 'triggered' },
-      { outcome: 'expired' },
-      { outcome: 'missed' },
-      { outcome: 'failed' },
+      { outcome: 'triggered', cause: 'none' },
+      { outcome: 'expired', cause: 'none' },
+      { outcome: 'missed', cause: 'none' },
+      { outcome: 'failed', cause: 'none' },
     ]);
   });
 
@@ -123,7 +123,7 @@ describe('unknown values are counted, not dropped', () => {
       { name: 'journey_ended', properties: { reason: 'unavailable' } },
       { name: 'search_unavailable', properties: { mode: 'text' } },
       { name: 'journey_ended', properties: { reason: 'other' } },
-      { name: 'reminder_ended', properties: { outcome: 'other' } },
+      { name: 'reminder_ended', properties: { outcome: 'other', cause: 'other' } },
     ]);
   });
 

@@ -5,6 +5,7 @@ import { setButtonName } from '../ui/button-name';
 import { createPredictor } from './predictor';
 import { busFeeds } from './bus-feeds';
 import { startPerfScenarios } from './perf-scenarios';
+import { ReminderTelemetry } from '../measurement/reminder-telemetry';
 import { wireTelemetry } from './telemetry-wiring';
 import { MapCard } from '../ui/map-card';
 import type { BikeStationsController } from '../features/bikes/controller';
@@ -4810,6 +4811,7 @@ export function bootstrap(env: AppEnv): void {
       newId: () => crypto.randomUUID(),
       alertVia: () => (journeyAlert() === 'notification' ? 'notification' : undefined),
       trace: rideTrace,
+      telemetry: rideFixture ? undefined : new ReminderTelemetry(telemetry?.analytics ?? measurement.analytics, homeStorage),
       changed: () => {
         syncJourneyFeed();
         if (router.mounted !== 'route' || !route) return;

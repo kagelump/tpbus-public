@@ -65,7 +65,8 @@ export interface ArrivalsDeps {
  * (core/eta-clock `cityOfLocations`), so an empty New Taipei result is not dated as Taipei's.
  */
 export type ArrivalsWatchRequest = { purpose: ArrivalsPurpose; scope?: ArrivalScope; city?: City } & (
-  { locationIds: readonly Id[] } | { fetch: () => Promise<ArrivalsResult> }
+  | { locationIds: readonly Id[] }
+  | { fetch: () => Promise<ArrivalsResult> }
 );
 
 /** The loop's callbacks, in the order the loop calls them: `onState`, then `onResult` or `onError`. */

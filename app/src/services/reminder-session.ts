@@ -42,6 +42,8 @@ export interface ReminderSessionDeps {
   changed(): void;
   /** A notification tap for the current session: show the route at the get-off stop (`occurrence` is the displayed occurrence). */
   open(routeId: string, direction: Direction, occurrence: number): void;
+  /** Every status taken (measurement/reminder-telemetry `observe`). */
+  observe?(status: RideStatus | null): void;
 }
 
 export class ReminderSession {
@@ -182,6 +184,7 @@ export class ReminderSession {
       return;
     this._status = status?.sessionId ? status : null;
     this._snapshot = snapshot;
+    this.d.observe?.(this._status);
     if (reminderActive(this._status)) this._undo = undefined;
     const ride = this._status;
     if (!ride || !reminderActive(ride) || ride.mode === 'proximity' || this.d.simulated) {

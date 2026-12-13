@@ -105,6 +105,8 @@ private class Ride(val config: JSONObject, val status: JSONObject, var handle: L
     var startedAt = 0L
     /** The ride's trace on the device, when the rider asked for one (`config.trace`, debug builds). */
     var trace: RideTrace? = null
+    /** The last fix's ride time, for the longest gap in `rideStats` (not kept across a restart: that first gap is not counted). */
+    var lastFixAt: Long? = null
     /** Where the ride's bar begins: the boarding stop, or the earliest last-stop-passed (-1 before the first) trusted progress gave. */
     var origin: Int? = null
     /** The rider has left the boarding stop: the card never goes back to waiting for the bus. */
@@ -841,13 +843,21 @@ class RideReminderService : Service() {
                 fix.bearing.toDouble() else Double.NaN
             val result = RideMatcher.fix(ride.handle, fix.longitude, fix.latitude, fix.accuracy.toDouble(), time.toDouble(), now.toDouble(), speed, bearing)
             matched.add(time to result)
+            val stats = ride.status.optJSONObject("rideStats")?.let { o -> o.keys().asSequence().associateWith { o.optDouble(it, 0.0) } } ?: emptyMap()
+            val counted = RideReminderPolicy.countFix(stats, result[1].toInt(), ride.lastFixAt?.let { maxOf(0L, time - it) })
+            ride.status.put("rideStats", JSONObject().apply { for ((key, value) in counted) put(key, value) })
+            ride.lastFixAt = time
             ride.trace?.fix(time, now, fix, speed, bearing, result, !RideRuntime.inForeground())
         }
         // Several fixes can come at once; an alert raised by an earlier one is not lost to a later one that stopped moving.
         val (fixTime, r) = RideReminderPolicy.decisive(matched.map { it.second })?.let { matched[it] } ?: return
         val progress = when (val outcome = RideReminderPolicy.outcome(r)) {
             RideReminderPolicy.Outcome.Missed -> { RideRuntime.terminal(ride, "missed", "destination-passed"); return }
-            is RideReminderPolicy.Outcome.Alert -> { alert(ride, outcome.next); return }
+            is RideReminderPolicy.Outcome.Alert -> {
+                for ((key, value) in RideReminderPolicy.alertValues(r)) ride.status.put(key, value)
+                alert(ride, outcome.next)
+                return
+            }
             is RideReminderPolicy.Outcome.Progress -> outcome
         }
         val old = ride.status.optString("state")

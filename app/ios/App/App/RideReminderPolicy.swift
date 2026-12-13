@@ -113,6 +113,35 @@ enum RideReminderPolicy {
         return .progress(state: states[m.state], reason: reasons[m.reason], confidence: confidence, values: values)
     }
 
+    // MARK: - Field telemetry
+
+    /// The matcher's fix reasons that `rideStats` counts, by `RideFixReason`.
+    static let statKeys: [Int: String] = [1: "stale", 2: "inaccurate", 3: "offRoute", 4: "ambiguous", 5: "implausible"]
+
+    /**
+     The ride's counts after one more fix (`rideStats` in the status, for the page's field telemetry): how many fixes, how many the matcher
+     found stale, inaccurate, off the route, ambiguous or moving implausibly, and the longest gap between two fixes (`gapMs`, nil for the
+     first fix). No place or time is kept.
+     */
+    static func countFix(_ stats: [String: Double], reason: Int, gapMs: Double?) -> [String: Double] {
+        var next = stats
+        next["fixes", default: 0] += 1
+        for key in statKeys.values where next[key] == nil { next[key] = 0 }
+        if let key = statKeys[reason] { next[key, default: 0] += 1 }
+        next["maxGapMs"] = max(next["maxGapMs"] ?? 0, gapMs ?? 0)
+        return next
+    }
+
+    /// What the fix that raised the alert left to go, for the status (`alertStops`, `alertDistanceM`, `alertSeconds`); unknown is left out.
+    static func alertValues(_ m: Match) -> [String: Double] {
+        var values: [String: Double] = [:]
+        for (key, value) in [("alertStops", Double(m.remaining)), ("alertDistanceM", m.distance), ("alertSeconds", m.estimatedSeconds)]
+        where value >= 0 && value.isFinite {
+            values[key] = value
+        }
+        return values
+    }
+
     struct Sampling: Equatable {
         var accuracy: CLLocationAccuracy
         var distanceFilter: CLLocationDistance

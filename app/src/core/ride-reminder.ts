@@ -127,6 +127,25 @@ export interface RideStatus {
   notificationSubmission: 'none' | 'pending' | 'submitted' | 'unknown' | 'failed';
   /** With `alerted`: the alert said "get off next", or only that the stop may be near (stop-sequence tracking). */
   alert?: 'next' | 'qualified';
+  /** With `alerted`, from binaries that report them: what the fix that raised the alert left to go (stops, metres by route, seconds). */
+  alertStops?: number;
+  alertDistanceM?: number;
+  alertSeconds?: number;
+  /**
+   * Counts over the ride so far, from binaries that keep them: fixes matched, how many the matcher found stale, inaccurate, off the route,
+   * ambiguous or moving implausibly, and the longest gap between two fixes. For field telemetry (measurement/reminder-telemetry).
+   */
+  rideStats?: RideStats;
+}
+
+export interface RideStats {
+  fixes: number;
+  stale: number;
+  inaccurate: number;
+  offRoute: number;
+  ambiguous: number;
+  implausible: number;
+  maxGapMs: number;
 }
 
 export type RideOperationResult = { status: RideStatus } | { reason: RideReason };
@@ -550,7 +569,10 @@ export interface RideServiceSelection {
   journey: Extract<RideJourney, { kind: 'select' }>;
 }
 export type RideDestinationResult =
-  RideSnapshotResult | { reason: 'invalid-destination' } | { reason: RideServiceFailureReason } | RideServiceSelection;
+  | RideSnapshotResult
+  | { reason: 'invalid-destination' }
+  | { reason: RideServiceFailureReason }
+  | RideServiceSelection;
 
 /**
  * Choose the reminder for one destination. Stop-aware tracking when the snapshot covers it. Beyond the verified prefix, a journey window
