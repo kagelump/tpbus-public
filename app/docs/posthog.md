@@ -35,6 +35,8 @@ Every event carries `bundle_version`, the running web bundle, and, from the nati
 
 Besides the search outcomes, the app sends two responsiveness events: `ui_stall` (the WebView's main thread was blocked for 200 ms or more) and `search_tap_unresponsive` (a tap on the search box that was answered late or did not open search). Both carry only a bucketed duration or symptom, the app's phase and the heavy job that overlapped it; a stall also carries the screen and whether a ride, a camera move or a catalog load was under way, all as fixed values ([catalog](architecture/analytics-and-observability.md#product-catalog-v1)). Native main-thread hangs of 2 s or more go to Sentry.
 
+Get-off reminders send one set of events per ride, once the page reads the ride's status (live, or on the next resume or launch): `reminder_armed`, `reminder_start_failed`, `reminder_cancelled`, `reminder_alerted` (the alert's kind and bucketed stops, metres and seconds left), `reminder_ride_quality` (the share of fixes the matcher found stale, inaccurate, off the route or ambiguous, and the longest gap) and `reminder_ended` (outcome and cause). Store builds before the one that adds `rideStats` send no ride quality and `unknown` alert buckets ([measurement/reminder-telemetry.ts](../src/measurement/reminder-telemetry.ts), [catalog](architecture/analytics-and-observability.md#product-catalog-v1)).
+
 Before shipping a build set up for PostHog, finish the project settings below and the open items in the [privacy release gate](../../docs/privacy/release-gate.md): the published privacy policy and the App Privacy and Data safety answers.
 
 ## Project setup (2026-12-07)
