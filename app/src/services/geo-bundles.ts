@@ -13,7 +13,6 @@ import type { RoadBundle } from '../core/geometry/roadshapes';
 import type { PlatformFeature } from '../core/islands';
 import { laneShard, type LaneBranch, type LaneFeature } from '../core/lane-shards';
 import { normalizeDirBundle, type DirBundle } from '../core/signals/direction';
-import { normalizeBundle, type SignalStateBundle } from '../core/signals/state';
 import type { CrossingFeature } from '../core/street';
 import type { Log } from '../ports';
 
@@ -61,7 +60,6 @@ export class GeoBundles {
   private readonly shapes = new Map<string, Promise<RoadBundle | null>>();
   private crossingBundle: Promise<CrossingBundle | null> | null = null;
   private platformBundle: Promise<PlatformBundle | null> | null = null;
-  private stateBundle: Promise<SignalStateBundle | null> | null = null;
   private directionBundle: Promise<DirBundle | null> | null = null;
 
   constructor(private readonly deps: GeoBundlesDeps) {}
@@ -226,30 +224,6 @@ export class GeoBundles {
   }
 
   // ── Signals ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-
-  /** Signal states for the map overlay. Lazy and cached while it succeeds; a failure is forgotten so the next call retries. Null: the
-   *  overlay has nothing to draw. Independent of the ETA predictor's signal-phase.json. */
-  signalState(): Promise<SignalStateBundle | null> {
-    if (this.stateBundle) return this.stateBundle;
-    const p = (async () => {
-      const t0 = this.deps.log.mark();
-      try {
-        const r = await this.deps.fetch('/geo/signal-state.json', { timeoutMs: 20_000 });
-        if (!r.ok) return null;
-        const tx = await r.text(),
-          j = normalizeBundle(JSON.parse(tx));
-        this.deps.log.line('fetch geo/signal-state', t0, { kb: Math.round(tx.length / 1024) });
-        return j;
-      } catch {
-        return null;
-      }
-    })();
-    this.stateBundle = p;
-    void p.then(b => {
-      if (!b && this.stateBundle === p) this.stateBundle = null;
-    });
-    return p;
-  }
 
   /** The per-approach TSDM bundle (scripts/build_signal_directions.py), for the signal layer and the predictor's simulator. Lazy and cached
    *  while it succeeds; a failure is forgotten so the next call retries. Null: the older two-axis model draws everything. */

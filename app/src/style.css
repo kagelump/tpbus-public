@@ -3105,46 +3105,6 @@ button.bus.soon:focus-visible {
   outline: 3px solid var(--c, #146d50);
   outline-offset: 2px;
 }
-/* Selected boarding side remains visible when the map is in peek mode. A marker sits inside `.maplibregl-canvas-container`, before the
-   lane chevron and bus canvases, so without a z-index they paint over it; 3 is the selected direction pill's (`.tagwrap`). */
-.peek-stop-anchor {
-  pointer-events: none;
-  z-index: 3;
-}
-.peek-stop {
-  pointer-events: none;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  color: var(--p);
-  opacity: 0;
-  transition: opacity 0.12s;
-}
-.peek-stop-label {
-  max-width: 190px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  background: var(--p);
-  border: 2px solid #fff;
-  border-radius: 11px;
-  padding: 4px 9px;
-  color: #fff;
-  font-size: 13px;
-  font-weight: 800;
-  line-height: 1.15;
-  box-shadow: 0 1px 6px #0006;
-}
-.peek-stop-dot {
-  width: 13px;
-  height: 13px;
-  margin-top: -1px;
-  border: 3px solid #fff;
-  border-radius: 50%;
-  background: var(--p);
-  box-shadow: 0 1px 5px #0008;
-}
-
 /* Home stop: one saved physical boarding side; the star sets or clears it. */
 #savestop {
   width: 44px; /* a 44 px target like the rest of the title row */
@@ -3169,27 +3129,6 @@ button.bus.soon:focus-visible {
   outline-offset: -3px;
 }
 
-/* Language selector (issue #9): visible in the map/stop header, and in the route-detail and about dialogs. */
-/* The language switch lives in the ⋯ menu; the route-detail and about dialogs keep their own. */
-.rd-lang:focus-visible,
-.about-lang:focus-visible {
-  outline: 3px solid var(--c, #146d50);
-  outline-offset: 2px;
-}
-.rd-lang {
-  border: 1px solid var(--line, #e0eee1);
-  background: #fff;
-  color: var(--c, #146d50);
-  border-radius: 9px;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 8px;
-  font: inherit;
-  font-size: 11px;
-  font-weight: 800;
-  cursor: pointer;
-  flex: none;
-}
 /* Inline SVG icons (ui/icons.ts) sit on the text's centre line, as the glyphs they replace did. */
 svg.icon {
   vertical-align: -0.125em;
