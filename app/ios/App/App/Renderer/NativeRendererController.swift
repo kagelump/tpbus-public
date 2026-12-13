@@ -185,9 +185,8 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
   private var routeShapes: RouteShapeStore? {
     didSet { commitPendingShapePaths() }
   }
-  /** Sources whose shapes have been asked for (read or being read), and those being read: a bus path on one waits for it, like at launch. */
+  /** Sources whose shapes have been asked for (read, being read, or found unreadable): each is read at most once a session. */
   private var shapeSourcesRequested = Set<String>()
-  private var shapeSourcesLoading = Set<String>()
   /** One road-shape read at a time, in order, so a later source never lands before the launch read it adds to. */
   private let shapeQueue = DispatchQueue(label: "org.hinoka.tpbus.route-shapes", qos: .utility)
   /** Bus paths sent by road-shape reference before the road shapes finished loading, by path id: committed once they load (§18). */
@@ -1890,8 +1889,8 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     }
     if !out.isEmpty {
       // A source not read yet is read now, for the lines after this one; this one goes back to the page, as at launch.
-      let reading = routeShapes != nil && requestShapeSources(of: out)
-      NSLog("[tpbus] route shapes: %@ unresolved (%@); the page resends them with points", out.joined(separator: ","), routeShapes == nil ? "not loaded yet" : reading ? "source read now" : "unknown key or other token")
+      if routeShapes != nil { requestShapeSources(of: out) }
+      NSLog("[tpbus] route shapes: %@ unresolved (%@); the page resends them with points", out.joined(separator: ","), routeShapes == nil ? "not loaded yet" : "unknown key, other token or source not read yet")
     }
     return out
   }
@@ -1906,20 +1905,16 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     guard !pendingShapePaths.isEmpty || paths.contains(where: { $0.points.isEmpty && $0.shape != nil }) else { return (f, []) }
     var out: [WireMotionPath] = [], missing: [String] = [], dropped = Set<String>()
     for p in paths {
-      guard p.points.isEmpty, let sk = p.shape else {
-        pendingShapePaths[p.ref.id] = nil // sent again with its points (after a miss): the held reference is no longer wanted
-        out.append(p)
-        continue
-      }
-      guard let store = routeShapes, !(shapeSourcesLoading.contains(RouteShapeStore.source(ofKey: sk.key)) && !store.has(key: sk.key)) else {
+      guard p.points.isEmpty, let sk = p.shape else { out.append(p); continue }
+      guard let store = routeShapes else {
         pendingShapePaths[p.ref.id] = p
         continue
       }
       if let g = store.path(key: sk.key, token: sk.token) {
         out.append(WireMotionPath(ref: p.ref, points: g.points, cumulativeMetres: g.cumulativeMetres, shape: sk))
-      } else if requestShapeSources(of: [sk.key]) {
-        pendingShapePaths[p.ref.id] = p // its source is being read now: built once it lands, like at launch
       } else {
+        // Sent back for its points now (a bus never waits on a lazy read); its source is read for the paths after this one.
+        requestShapeSources(of: [sk.key])
         dropped.insert(p.ref.id)
         if !missing.contains(sk.key) { missing.append(sk.key) }
       }
@@ -1948,6 +1943,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     shapeSourcesRequested.formUnion(sources)
     let bases = sources.compactMap { files.bases[$0] }, overlays = sources.compactMap { files.overlays[$0] }
     shapeQueue.async { [weak self] in
+      _ = Self.shapeRegions.isEmpty // read regions.json here, off main, before the first camera settle needs it
       let t0 = CFAbsoluteTimeGetCurrent()
       let store = RouteShapeStore(bases: bases.compactMap { try? Data(contentsOf: $0) }, overlays: overlays.compactMap { try? Data(contentsOf: $0) })
       let ms = Int((CFAbsoluteTimeGetCurrent() - t0) * 1000)
@@ -1960,38 +1956,34 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
   }
 
   /**
-   * Starts reading the road shapes of the keys' sources that ship a file and have not been asked for yet; true when any of the keys'
-   * sources is being read now (just started or already under way). Lands on main after the launch read (`shapeQueue` is serial).
+   * Starts reading the road shapes of the keys' sources that ship a file and have not been asked for yet, one source per job on the
+   * serial `shapeQueue`, so each lands on main after the launch read. Nothing waits for a read: until one lands, lines and bus paths on
+   * that source go back to the page and come with their points. A source whose file cannot be read stays asked for, and is not read
+   * again this session (it keeps the page's points).
    */
-  @discardableResult
-  private func requestShapeSources(of keys: [String]) -> Bool {
-    let wanted = Set(keys.map(RouteShapeStore.source(ofKey:)))
-    requestShapeSources(wanted.filter { !shapeSourcesRequested.contains($0) })
-    return !wanted.isDisjoint(with: shapeSourcesLoading)
+  private func requestShapeSources(of keys: [String]) {
+    requestShapeSources(Set(keys.map(RouteShapeStore.source(ofKey:))))
   }
 
   private func requestShapeSources(_ sources: Set<String>) {
     let files = Self.routeShapeFiles
-    let new = sources.filter { files.bases[$0] != nil && !shapeSourcesRequested.contains($0) }.sorted()
-    guard !new.isEmpty else { return }
-    shapeSourcesRequested.formUnion(new)
-    shapeSourcesLoading.formUnion(new)
-    let bases = new.compactMap { files.bases[$0] }, overlays = new.compactMap { files.overlays[$0] }
-    shapeQueue.async { [weak self] in
-      let t0 = CFAbsoluteTimeGetCurrent()
-      let data = bases.map { try? Data(contentsOf: $0) }
-      let batch = RouteShapeStore.batch(bases: data.compactMap { $0 }, overlays: overlays.compactMap { try? Data(contentsOf: $0) })
-      let ms = Int((CFAbsoluteTimeGetCurrent() - t0) * 1000)
-      DispatchQueue.main.async {
-        guard let self else { return }
-        self.shapeSourcesLoading.subtract(new)
-        // A read that found nothing stays requested and is not tried again this session: retrying here would loop (the commit below
-        // asks for it again). Its lines and bus paths go back to the page and come with their points, as before this source was read.
-        if batch.count == 0 || data.contains(where: { $0 == nil }) { NSLog("[tpbus] route shapes: %@ read found nothing usable", new.joined(separator: ",")) }
-        guard let store = self.routeShapes else { return } // the launch read landed first (serial queue); nil only if it found nothing
-        store.add(batch)
-        NSLog("[tpbus] route shapes: %@ added, %d patterns, off main in %d ms", new.joined(separator: ","), batch.count, ms)
-        self.commitPendingShapePaths()
+    for source in sources.sorted() where files.bases[source] != nil && !shapeSourcesRequested.contains(source) {
+      shapeSourcesRequested.insert(source)
+      let base = files.bases[source]!, overlay = files.overlays[source]
+      shapeQueue.async { [weak self] in
+        let t0 = CFAbsoluteTimeGetCurrent()
+        let data = try? Data(contentsOf: base)
+        let batch = RouteShapeStore.batch(bases: data.map { [$0] } ?? [], overlays: overlay.flatMap { try? Data(contentsOf: $0) }.map { [$0] } ?? [])
+        let ms = Int((CFAbsoluteTimeGetCurrent() - t0) * 1000)
+        DispatchQueue.main.async {
+          guard let self else { return }
+          guard batch.count > 0, let store = self.routeShapes else {
+            NSLog("[tpbus] route shapes: %@ read found nothing usable", source)
+            return
+          }
+          store.add(batch, onlySource: source)
+          NSLog("[tpbus] route shapes: %@ added, %d patterns, off main in %d ms", source, batch.count, ms)
+        }
       }
     }
   }

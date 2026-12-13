@@ -99,6 +99,14 @@ final class RouteShapeStoreTests: XCTestCase {
     XCTAssertNotNil(store.coordinates(WireRouteShapeRef(key: "tpe:R1:0", token: "e0630a6c", fromVertex: 0, toVertex: 1)))
   }
 
+  func testALaterSourceNeverReplacesAnotherSourcesKey() {
+    let store = RouteShapeStore(bases: [Data(base.utf8)], overlays: [Data(learned.utf8)])
+    let thb = #"{"v":1,"patterns":{"thb:R1:0":{"h":1,"p":[12150000,2503000,1,1],"s":[0,1]},"tpe:R1:0":{"h":7,"p":[1,1,1,1,1,1],"s":[0,1,2]}}}"#
+    store.add(RouteShapeStore.batch(bases: [Data(thb.utf8)]), onlySource: "thb")
+    XCTAssertTrue(store.has(key: "thb:R1:0"))
+    XCTAssertEqual(store.tokens(forKey: "tpe:R1:0"), ["1fc3a1c7", "e0630a6c"])
+  }
+
   func testRegionsNameTheSourcesUnderAPoint() {
     let json = #"{"format":"sched-regions/1","regions":[{"id":"txg","bbox":[120.4,23.9,121.3,24.4],"sources":["txg","thb"]},{"id":"cha","bbox":[120.2,23.7,120.7,24.2],"sources":["cha","thb"]},{"id":"bad","bbox":[1,2],"sources":["x"]}]}"#
     let regions = RouteShapeRegions(data: Data(json.utf8))

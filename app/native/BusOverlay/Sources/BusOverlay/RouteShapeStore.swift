@@ -41,14 +41,18 @@ public final class RouteShapeStore {
     Batch(bases: bases.map(parse), overlays: overlays.map(parse))
   }
 
-  /** Lays a batch in: its bases replace the keys they hold, then its overlays join the base of the same key as `init` describes. */
-  public func add(_ batch: Batch) {
+  /**
+   * Lays a batch in: its bases replace the keys they hold, then its overlays join the base of the same key as `init` describes. With
+   * `onlySource`, keys of any other source are skipped, so a later file never replaces (or drops the learned shape of) a key read before.
+   */
+  public func add(_ batch: Batch, onlySource: String? = nil) {
+    let keep = { (k: String) in onlySource == nil || Self.source(ofKey: k) == onlySource }
     for b in batch.bases {
       // The decoded caches are keyed by token as well, so an entry of a replaced shape is never read for its successor.
-      for (k, e) in b { patterns[k] = [e] }
+      for (k, e) in b where keep(k) { patterns[k] = [e] }
     }
     for o in batch.overlays {
-      for (k, e) in o {
+      for (k, e) in o where keep(k) {
         if let b = patterns[k]?.last, b.h == e.h, b.s.count == e.s.count { patterns[k] = [e, b] }
       }
     }
