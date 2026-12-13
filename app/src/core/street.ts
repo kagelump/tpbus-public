@@ -613,7 +613,7 @@ export function buildRouteLanes(
     const p = m([l.lon, l.lat]),
       seen = new Set<string>();
     let any = false;
-    const branches = (g: Graph, dir: 'out' | 'in', targets: LL[], strict: boolean) => {
+    const branches = (g: Graph, dir: 'out' | 'in', targets: LL[], strict: boolean, loop = false) => {
       const res: { coords: LL[]; e: Edge; sig: string; wd: number }[] = [];
       for (const tll of targets) {
         if (res.length >= RLANE.maxBranches) break;
@@ -632,8 +632,12 @@ export function buildRouteLanes(
           const d = distToSegment(p, e.a, e.b);
           if (d > LANE.maxDistM) continue;
           const ang = angDiff(hdg(e.a, e.b), dir === 'out' ? toT : (toT + 180) % 360);
-          if (ang > 100) continue;
           const offBearing = lb !== undefined && angDiff(hdg(e.a, e.b), lb) > RLANE.bearingTolDeg;
+          // `loop`: the target may lie behind the bus (a one-way loop or turnaround), so keep the stop's own carriageway even when it heads away.
+          if (ang > 100 && !(loop && lb !== undefined && !offBearing)) continue;
+          // A contraflow start must run the way the stop faces: an unmapped bus lane carries buses in the stop's own direction. Against the
+          // bearing it is a one-way road walked backwards (Songshan Airport's one-way loop: an 'in' branch up the exit road, crossing the 'out' one).
+          if (e.contra && offBearing) continue;
           // side is measured against the edge's infinite line, so it only means "kerb" when the stop is ALONGSIDE the edge: a stub that merely
           // ends near the stop (e.g. a side street leaving the junction diagonally) would otherwise look like a perfect kerb. Charge the overshoot.
           const side = ((p[0] - e.a[0]) * (e.b[1] - e.a[1]) - (p[1] - e.a[1]) * (e.b[0] - e.a[0])) / e.len,
@@ -702,13 +706,15 @@ export function buildRouteLanes(
       ['out', n.nexts],
       ['in', n.prevs],
     ] as const) {
-      // legal roads that get closer to the route's stops; else an unmapped contraflow bus lane; else (loops, turnarounds) the old best effort along legal roads
+      // legal roads that get closer to the route's stops; else an unmapped contraflow bus lane; else (loops, turnarounds) the old best effort along legal roads;
+      // else the same along the stop's own carriageway even though the stop it heads for lies behind (a one-way loop: the bus goes round it)
       let res = branches(G, dir, targets, true);
       if (!res.length && targets.length) {
         res = branches(GC, dir, targets, true);
         stats.contraflowBranches += res.length;
         if (!res.length) {
           res = branches(G, dir, targets, false);
+          if (!res.length) res = branches(G, dir, targets, false, true);
           stats.bestEffortBranches += res.length;
         }
       }
