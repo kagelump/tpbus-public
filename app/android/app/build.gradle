@@ -83,6 +83,11 @@ android {
         }
     }
     buildTypes {
+        // JaCoCo line coverage of the JVM unit tests, only when asked (-PtpbusCoverage; scripts/android-unit-tests.mjs with
+        // TPBUS_NATIVE_COVERAGE=1, as CI's android job runs it): `createDebugUnitTestCoverageReport`.
+        debug {
+            enableUnitTestCoverage = project.hasProperty('tpbusCoverage')
+        }
         release {
             if (keystoreProps.containsKey('storeFile')) signingConfig signingConfigs.release
             minifyEnabled false
