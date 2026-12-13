@@ -576,6 +576,17 @@ public struct WireFramingWatch: Codable, Equatable {
   public let marginPt: Double
 }
 
+/** The YouBike station layer (contract §20): drawn from the renderer's own catalog while `visible`, `selectedId`'s station ringed. */
+public struct WireBikeStationsState: Codable, Equatable {
+  public let visible: Bool
+  public var selectedId: String? = nil
+
+  public init(visible: Bool, selectedId: String? = nil) {
+    self.visible = visible
+    self.selectedId = selectedId
+  }
+}
+
 public struct WireSceneSnapshot: Codable, Equatable {
   public let contextEpoch: Int
   public let viewport: WireViewport
@@ -587,6 +598,8 @@ public struct WireSceneSnapshot: Codable, Equatable {
   public let interaction: WireInteractionPolicy
   public let profile: WireRenderProfile
   public var watches: [WireFramingWatch]? = nil
+  /** Absent: hidden (a page that never sends it, or an older one). */
+  public var bikes: WireBikeStationsState? = nil
 
   public init(
     contextEpoch: Int,
@@ -598,7 +611,8 @@ public struct WireSceneSnapshot: Codable, Equatable {
     location: WireLocationPresentation,
     interaction: WireInteractionPolicy,
     profile: WireRenderProfile,
-    watches: [WireFramingWatch]? = nil
+    watches: [WireFramingWatch]? = nil,
+    bikes: WireBikeStationsState? = nil
   ) {
     self.contextEpoch = contextEpoch
     self.viewport = viewport
@@ -610,6 +624,7 @@ public struct WireSceneSnapshot: Codable, Equatable {
     self.interaction = interaction
     self.profile = profile
     self.watches = watches
+    self.bikes = bikes
   }
 }
 
@@ -624,6 +639,7 @@ public struct WireSceneReplace: Codable, Equatable {
   public let interaction: WireInteractionPolicy?
   public let profile: WireRenderProfile?
   public var watches: [WireFramingWatch]? = nil
+  public var bikes: WireBikeStationsState? = nil
 }
 
 extension WireSceneReplace {
@@ -639,6 +655,7 @@ extension WireSceneReplace {
     if interaction != nil { out.append("interaction") }
     if profile != nil { out.append("profile") }
     if watches != nil { out.append("watches") }
+    if bikes != nil { out.append("bikes") }
     return out
   }
 }
@@ -737,7 +754,7 @@ public struct WireRendererStatus: Codable, Equatable {
 }
 
 public struct WireHitTarget: Codable, Equatable {
-  public let kind: String // stop | routeStop | vehicle | signal | map
+  public let kind: String // stop | routeStop | vehicle | signal | bikeStation | callout | map
   public let placeId: String?
   public let locationId: String?
   public let routeId: String?
@@ -765,6 +782,10 @@ public struct WireHitTarget: Codable, Equatable {
 
   public static func signal(id: String, distance: Double) -> WireHitTarget {
     WireHitTarget(kind: "signal", placeId: nil, locationId: nil, routeId: nil, direction: nil, occurrence: nil, id: id, screenDistancePt: distance, coordinate: nil)
+  }
+
+  public static func bikeStation(id: String, distance: Double) -> WireHitTarget {
+    WireHitTarget(kind: "bikeStation", placeId: nil, locationId: nil, routeId: nil, direction: nil, occurrence: nil, id: id, screenDistancePt: distance, coordinate: nil)
   }
 
   public static func map(lon: Double, lat: Double) -> WireHitTarget {
@@ -941,6 +962,7 @@ public enum SceneValidation {
       }
     }
     if let heads = r.signals?.heads, !heads.allSatisfy(validSignalHead) { return true }
+    if let b = r.bikes, let sel = b.selectedId, sel.isEmpty { return true }
     if let ws = r.watches {
       var ids = Set<String>()
       for w in ws {

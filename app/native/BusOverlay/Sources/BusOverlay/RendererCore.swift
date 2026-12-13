@@ -580,7 +580,7 @@ public enum HitCandidateSorter {
     // Ratified v1: stops win over buses (mirrors src/renderer-api/interaction.ts).
     case "stop", "routeStop", "callout": return 0
     case "vehicle": return 1
-    case "signal": return 2
+    case "signal", "bikeStation": return 2
     default: return 3
     }
   }
@@ -590,7 +590,7 @@ public enum HitCandidateSorter {
     case "vehicle": return t.id ?? ""
     case "stop": return "\(t.placeId ?? ""):\(t.locationId ?? "")"
     case "routeStop": return "\(t.routeId ?? ""):\(t.direction ?? 0):\(t.occurrence ?? 0):\(t.locationId ?? "")"
-    case "signal", "callout": return t.id ?? ""
+    case "signal", "bikeStation", "callout": return t.id ?? ""
     default: return ""
     }
   }

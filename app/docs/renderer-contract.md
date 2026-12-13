@@ -1126,5 +1126,5 @@ The map shows the YouBike 2.0 stations of Taipei and New Taipei: a badge with a 
 - **Scene part `bikes`** (`BikeStationsState { visible, selectedId? }`, deduped like the other state parts). The presenter sends it only to a renderer that reports `bikeStations`, and again when one starts. Absent means hidden.
 - **Hit target `bikeStation`** (`{ id, screenDistancePt }`), ranked with signals, below stops, routes and buses: where a station sits on a stop, the stop wins. The host hands it to `onBikeStationTap`; the app opens the station's card (ui/map-card `showBike`) and rings it (`selectedId`).
 - **Shown from one store build on.** `BIKE_MIN_NATIVE` (core/bike-stations.ts): an app binary older than it never shows the stations, whatever OTA bundle it runs; the web always does. The page's code for it (features/bikes, ui/bike-card) is its own chunk, loaded the first time the map nears zoom 15.
-- **Status:** GL JS (web, Android) draws them. The iOS renderer does not report `bikeStations` yet; it needs its native layer before `BIKE_MIN_NATIVE` ships.
+- **Status:** GL JS (web, Android) and iOS (`NativeRendererController`, from `public/geo/youbike.json` in the bundle, read off the main thread the first time the scene shows them) draw them. The Android native candidate does not report `bikeStations`.
 

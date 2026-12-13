@@ -375,6 +375,20 @@ final class RendererCoreTests: XCTestCase {
     XCTAssertFalse(SceneValidation.insideBand(x: 195, y: 600, width: 390, height: 844, insets: insets, marginPt: 0))
   }
 
+  func testBikeStationsRankBelowStopsAndTheirStateDecodes() throws {
+    let sorted = HitCandidateSorter.sort([.bikeStation(id: "TPE1", distance: 1), .stop(placeId: "p", locationId: "l", distance: 8), .map(lon: 121.5, lat: 25)])
+    XCTAssertEqual(sorted.map(\.kind), ["stop", "bikeStation", "map"])
+    let tx = try JSONDecoder().decode(
+      WireSceneTransaction.self,
+      from: Data(#"{"generation":1,"revision":2,"replace":{"bikes":{"visible":true,"selectedId":"TPE1"}}}"#.utf8)
+    )
+    XCTAssertEqual(tx.replace.bikes, WireBikeStationsState(visible: true, selectedId: "TPE1"))
+    XCTAssertEqual(tx.replace.partNames, ["bikes"])
+    let hit = try JSONSerialization.jsonObject(with: JSONEncoder().encode(WireHitTarget.bikeStation(id: "TPE1", distance: 3))) as! [String: Any]
+    XCTAssertEqual(hit["kind"] as? String, "bikeStation")
+    XCTAssertEqual(hit["id"] as? String, "TPE1")
+  }
+
   func testCalloutsRankWithStopsAndCheckpointsCarryFramingData() throws {
     let sorted = HitCandidateSorter.sort([.callout(id: "board:l1", distance: 3), .vehicle(id: "tpe:a", distance: 9), .stop(placeId: "p", locationId: "l", distance: 5)])
     XCTAssertEqual(sorted.map(\.kind), ["callout", "stop", "vehicle"])
