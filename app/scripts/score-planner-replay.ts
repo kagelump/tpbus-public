@@ -1,0 +1,123 @@
+// Replays the journey planner against a day of observed buses (scripts/planner-replay.ts says what is measured and how). Plans every
+// pair of tests/fixtures/planner-od/replay-od.json at each of its clock times on the passes' day, with the phone's default headway waits
+// and, for comparison, with two tuned variants (see modes) and with waits a perfect live board would give (the next observed bus), and
+// prints the summary and the worst cases.
+// Read-only; never commit its output. The passes file comes from the observatory's GPS archive (observatory: obs/planner_passes.py in
+// the private repo); its static feeds should be from the same week (--dir, or the live feeds).
+//   npx vite-node scripts/score-planner-replay.ts -- --passes passes-2026-12-10.csv.gz [--dir /tmp/feeds] [--json out.json] [--times 07:45,17:45]
+import { readFileSync, writeFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+import type { TransitNetwork } from '../src/core/planner/network';
+import { plan } from '../src/core/planner/router';
+import { headwayWait, type WaitProvider } from '../src/core/planner/timing';
+import { loadPlannerFeeds } from './planner-feeds';
+import {
+  buildTrips,
+  hopStats,
+  observedWait,
+  OracleSearch,
+  parsePasses,
+  replayCase,
+  summarize,
+  TripIndex,
+  type ReplayResult,
+} from './planner-replay';
+
+const args = process.argv.slice(2);
+const arg = (k: string) => {
+  const i = args.indexOf(k);
+  return i >= 0 ? args[i + 1]! : null;
+};
+const PASSES = arg('--passes');
+if (!PASSES) throw new Error('--passes <file.csv[.gz]> is required');
+const JSON_PATH = arg('--json');
+/** Override the set's clock times (e.g. for a passes file covering a few hours): --times 17:45,18:15 */
+const TIMES = arg('--times');
+
+interface ReplayOd {
+  times: string[];
+  cases: {
+    id: string;
+    band: string;
+    km: number;
+    from: { near: string; lat: number; lon: number };
+    to: { near: string; lat: number; lon: number };
+  }[];
+}
+const od = JSON.parse(readFileSync(new URL('../tests/fixtures/planner-od/replay-od.json', import.meta.url), 'utf8')) as ReplayOd;
+if (TIMES) od.times = TIMES.split(',');
+
+const { index, net, dataTime } = await loadPlannerFeeds(arg('--dir'));
+const buf = readFileSync(PASSES);
+const passes = parsePasses((buf[0] === 0x1f && buf[1] === 0x8b ? gunzipSync(buf) : buf).toString('utf8'));
+if (!passes.length) throw new Error(`${PASSES}: no passes`);
+const { trips, unmatched, implausible } = buildTrips(net, passes);
+const tripIndex = new TripIndex(trips);
+const t0 = performance.now();
+const oracle = new OracleSearch(net, trips);
+
+// The service day: the Taipei date of the median pass.
+const ts = passes.map(p => p.t).sort((a, b) => a - b);
+const day = new Date((ts[ts.length >> 1]! + 8 * 3600) * 1000).toISOString().slice(0, 10);
+const patternsObserved = tripIndex.byPattern.size;
+const name = (id: string) => index.routes[id]?.name ?? id;
+
+console.log(
+  `day ${day}: ${passes.length} passes, ${trips.length} trips on ${patternsObserved}/${net.patterns.length} route directions, ${unmatched} passes unmatched, ${implausible} dropped as too fast to be the same bus; ` +
+    `${oracle.connections} connections (${Math.round(performance.now() - t0)} ms); static data ${dataTime}`,
+);
+const hops = hopStats(net, trips);
+console.log('\nRide times, observed ÷ planner estimate (rides of 2+ estimated minutes):', hops.all);
+for (const h of hops.byHour) console.log(`  ${String(h.hour).padStart(2, '0')}h  n=${h.n}  p10 ${h.p10}  p50 ${h.p50}  p90 ${h.p90}`);
+
+// Experiments, planned on the same network (only the planner's numbers change; the replay is the same):
+// - unknown60: routes that publish no headway are assumed to run hourly (the default assumes every UNKNOWN_HEADWAY_MIN minutes).
+// - tuned: unknown60, and ride times scaled by RIDE_SCALE (observed rides take about 0.8 of the planner's estimate).
+const RIDE_SCALE = Number(arg('--ride-scale') ?? 0.8);
+const unknown60: WaitProvider = (pattern, pos, readyAt) => {
+  const w = headwayWait(pattern, pos, readyAt);
+  return w && w.source === 'unknown' ? { ...w, waitS: 30 * 60, maxS: 60 * 60 } : w;
+};
+const tunedNet: TransitNetwork = { ...net, patterns: net.patterns.map(p => ({ ...p, at: p.at.map(x => x * RIDE_SCALE) })) };
+const modes: Record<string, { wait?: WaitProvider; net: TransitNetwork }> = {
+  headway: { net },
+  unknown60: { wait: unknown60, net },
+  tuned: { wait: unknown60, net: tunedNet },
+  observed: { wait: observedWait(net, tripIndex), net },
+};
+const report: Record<string, unknown> = { day, passes: passes.length, trips: trips.length, patternsObserved, hops };
+for (const [mode, { wait, net: planNet }] of Object.entries(modes)) {
+  const results: (ReplayResult & { time: string; band: string })[] = [];
+  for (const time of od.times)
+    for (const c of od.cases) {
+      const departAt = Date.parse(`${day}T${time}:00+08:00`);
+      const p = plan(planNet, { from: c.from, to: c.to, departAt }, { wait });
+      results.push({ ...replayCase(net, tripIndex, oracle, { id: c.id, departAt, plan: p }, c), time, band: c.band });
+    }
+  const all = summarize(results);
+  console.log(`\n== waits: ${mode} ==`, all);
+  const byTime = Object.fromEntries(od.times.map(t => [t, summarize(results.filter(r => r.time === t))]));
+  const byBand = Object.fromEntries([...new Set(od.cases.map(c => c.band))].map(b => [b, summarize(results.filter(r => r.band === b))]));
+  for (const [t, s] of Object.entries(byTime))
+    console.log(
+      `  ${t}: realized ${s.realized}/${s.cases}, promise p50 ${s.promiseMin.p50} p90 ${s.promiseMin.p90}, regret p50 ${s.regretMin.p50} p90 ${s.regretMin.p90}, within 10 ${s.regretWithin10}`,
+    );
+  for (const [b, s] of Object.entries(byBand))
+    console.log(
+      `  ${b}: realized ${s.realized}/${s.cases}, promise p50 ${s.promiseMin.p50} p90 ${s.promiseMin.p90}, regret p50 ${s.regretMin.p50} p90 ${s.regretMin.p90}, within 10 ${s.regretWithin10}`,
+    );
+  const worst = results
+    .filter(r => r.realized?.arriveAt !== undefined && r.oracle.arriveAt !== undefined)
+    .map(r => ({ r, regret: (r.realized!.arriveAt! - r.oracle.arriveAt!) / 60_000 }))
+    .sort((a, b) => b.regret - a.regret)
+    .slice(0, 12);
+  console.log('  worst regret:');
+  for (const { r, regret } of worst)
+    console.log(
+      `    ${r.id} ${r.time}: +${Math.round(regret)} min; plan ${r.planned!.routes.map(name).join(' → ') || 'walk'} ` +
+        `(shown ${Math.round((r.planned!.arriveAt - Date.parse(`${day}T${r.time}:00+08:00`)) / 60_000)} min, real ${Math.round((r.realized!.arriveAt! - Date.parse(`${day}T${r.time}:00+08:00`)) / 60_000)}); ` +
+        `best ${r.oracle.routes.map(name).join(' → ') || 'walk'} (${Math.round((r.oracle.arriveAt! - Date.parse(`${day}T${r.time}:00+08:00`)) / 60_000)} min)`,
+    );
+  report[mode] = { all, byTime, byBand, results };
+}
+if (JSON_PATH) writeFileSync(JSON_PATH, JSON.stringify(report));
