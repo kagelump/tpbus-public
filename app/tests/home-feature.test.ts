@@ -271,6 +271,11 @@ describe('HomeController', () => {
     const before = h.writes.length;
     h.c.mapZoom(15.9);
     expect(h.writes.slice(before)).toEqual([{ islands: [], crossings: [] }]);
+    // Between rests (Back to a frame restored zoomed out, after a rest at street zoom): the camera now decides, not the last rest.
+    h.c.mapZoom(17);
+    h.s.camera = { ...h.s.camera, zoom: 15 };
+    h.c.marks({ ...NO_MARKS, active: L2.id });
+    expect(h.platforms.map(p => p.ids)).toEqual([[L1.id], [L1.id]]);
   });
   it('moves the map to a card at rest only when it is off screen, on the map screen and not in 3D', () => {
     const h = harness();

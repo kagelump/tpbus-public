@@ -112,12 +112,14 @@ try {
    * source must still load none.
    */
   const plainMapLoads = async () => {
+    const streetRest = (await page.evaluate(() => window.__tpbus.view.camera().zoom)) + 2;
     const loads = await moveAbout();
     const cardLanes = await page.evaluate(() => window.__tpbus.diagnostics.gl().scene.laneDraw.length > 0);
     if (!cardLanes) return loads;
     const { lanes: _l, bays: _b, ...rest } = loads;
-    // Its platforms and crossings only once the map rests at street zoom (features/home/controller.ts CARD_STREET_MIN_ZOOM).
-    if (!(await page.evaluate(() => window.__tpbus.view.camera().zoom >= 16))) return rest;
+    // Its platforms and crossings only once the map rests at street zoom (features/home/controller.ts CARD_STREET_MIN_ZOOM): the zoom
+    // in two levels reached it from z14.
+    if (!(streetRest >= 16)) return rest;
     const { islands: _i, zebra: _z, ...off } = rest;
     return off;
   };

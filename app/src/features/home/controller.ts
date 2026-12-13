@@ -124,22 +124,19 @@ export class HomeController {
     this.syncCardStreet();
   }
 
-  /** The map came to rest at this zoom: the card in view's platforms and crossings come and go at CARD_STREET_MIN_ZOOM. */
+  /** The map came to rest at this zoom (the map's own, read at rest): the card in view's platforms and crossings come and go at CARD_STREET_MIN_ZOOM. */
   mapZoom(zoom: number): void {
-    this.zoom = zoom;
-    this.syncCardStreet();
+    this.syncCardStreet(zoom);
   }
-  /** The zoom the map last came to rest at (the camera's until it first does). */
-  private zoom: number | null = null;
 
   /**
    * The card with lanes gets its bus platforms and the marked crossings around it too, as an open stop draws them, at street zoom only
    * (CARD_STREET_MIN_ZOOM): further out they are specks, and the crossings bundle (~1 MB) loads only once a map at street zoom needs it.
    * Cleared when they go, but not under an open stop: opening one already cleared them (another place's sides), and its own may be in.
    */
-  private syncCardStreet(): void {
+  private syncCardStreet(zoom = this.d.camera().zoom): void {
     const d = this.d,
-      id = this._cardLanes && !((this.zoom ?? d.camera().zoom) < CARD_STREET_MIN_ZOOM) ? this._cardLanes : null;
+      id = this._cardLanes && !(zoom < CARD_STREET_MIN_ZOOM) ? this._cardLanes : null; // the camera now, not a past rest's
     if (id === this._cardStreet) return;
     const had = this._cardStreet,
       l = id ? d.catIndex()?.locations[id] : null;
