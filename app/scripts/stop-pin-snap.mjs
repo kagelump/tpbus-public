@@ -10,11 +10,11 @@
 //     ramps), and the road is not a motorway;
 //   - its route neighbours (previous and next stops) stand on their own kerb side: a run of left-of-centre pins is a median corridor that
 //     OSM has not tagged (八德路, 南港路), not a run of mistakes;
-//   - a pin on the wrong half of the road also needs every same-name stop within 100 m to be right of centre (a pair of left-of-centre
-//     pins is more likely a misdrawn road than two misplaced pins).
+//   - a pin on the wrong half of the road also needs every same-name stop within 100 m to be measured right of centre (a pair of
+//     left-of-centre pins is more likely a misdrawn road than two misplaced pins; an unmeasured one may be a median stop).
 // The pin keeps its position along the road. Scripts: build-pin-fixes.mjs (CLI); the app applies the list with core/pin-fixes.ts.
 import { CARRIAGEWAY, underground, roadWidthM, Grid } from '../src/core/street.ts';
-import { decodePattern } from '../src/core/geometry/roadshapes.ts';
+import { decodePattern, hashIds } from '../src/core/geometry/roadshapes.ts';
 
 export const SNAP = {
   shapeAgreeDeg: 25,
@@ -97,12 +97,13 @@ function travelDirections(index, shapes) {
   const dirs = new Map();
   for (const [k, seq] of Object.entries(index.sequences)) {
     const e = shapes[k];
-    if (!e) continue;
+    // a shape built for another stop list would put these stops at other places on the line (the app checks the same before drawing)
+    if (!e || e.s.length !== seq.length || e.h !== hashIds(seq.map(v => v.locationId))) continue;
     const { pts, stopIdx } = decodePattern(e),
       P = pts.map(q => m([q.lon, q.lat]));
     seq.forEach((v, i) => {
       const s = stopIdx[i];
-      if (s === undefined) return;
+      if (s === undefined || s < 0 || s >= P.length) return;
       const walk = st => {
         let j = s,
           d = 0;
@@ -154,7 +155,7 @@ export function planPinFixes({ roads, sidewalks, index, platformLocs, shapes }) 
       continue;
     }
     const u = ds[0];
-    if (ds.some(d => d[0] * u[0] + d[1] * u[1] < Math.cos(SNAP.shapeAgreeDeg * R))) {
+    if (ds.some((d, i) => ds.some((e, j) => j > i && d[0] * e[0] + d[1] * e[1] < Math.cos(SNAP.shapeAgreeDeg * R)))) {
       no('routeLinesDisagree');
       continue;
     }
@@ -248,7 +249,7 @@ export function planPinFixes({ roads, sidewalks, index, platformLocs, shapes }) 
         o =>
           o.id !== c.l.id &&
           o.name === c.l.name &&
-          (side.get(o.id) ?? 1) < 0 &&
+          (side.get(o.id) ?? -1) < 0 && // a same-name stop whose side is unknown blocks the move too
           Math.hypot(m([o.lon, o.lat])[0] - c.p[0], m([o.lon, o.lat])[1] - c.p[1]) < SNAP.pairM,
       );
       if (pairLeft) {

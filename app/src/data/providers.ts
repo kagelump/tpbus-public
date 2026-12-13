@@ -10,16 +10,16 @@ import { combineEta, failedSources, isPending, type CombineOptions } from './eta
 import { applyPinFixes, readPinFixes, type PinFix } from '../core/pin-fixes';
 import { asset } from './asset';
 
-/** The shipped list of stop pins moved onto their kerb (core/pin-fixes.ts). Missing or broken: no pin moves. */
+/**
+ * The shipped list of stop pins moved onto their kerb (core/pin-fixes.ts). A build without the file (404) or with a broken one moves no
+ * pin. A failed read throws, so the refresh fails and is retried instead of storing an index whose pins are back in the road.
+ */
 export async function loadShippedPinFixes(signal?: AbortSignal): Promise<PinFix[]> {
-  try {
-    const r = await fetch(asset('/geo/pin-fixes.json'), { signal });
-    return r.ok ? readPinFixes(await r.json()) : [];
-  } catch {
-    return [];
-  }
+  const r = await fetch(asset('/geo/pin-fixes.json'), { signal });
+  if (!r.ok) return [];
+  return readPinFixes(await r.json().catch(() => null));
 }
-/** TaipeiProvider's options: the ETA clocks, and where the pin fixes come from (live feeds: the shipped list; simulated feeds: none). */
+/** TaipeiProvider's options: the ETA clocks, and where the pin fixes come from (default: none; the app's worker reads the shipped list). */
 export interface ProviderOptions extends CombineOptions {
   pinFixes?: (signal?: AbortSignal) => Promise<PinFix[]>;
 }
@@ -60,7 +60,7 @@ export class TaipeiProvider implements TransitProvider {
     // Sample, synthetic or replayed feeds are never presented as live: the results carry the registry's `simulated`.
     this.simulated = feeds.simulated;
     this.clocks = o;
-    this.pinFixes = o.pinFixes ?? (feeds.simulated ? async () => [] : loadShippedPinFixes);
+    this.pinFixes = o.pinFixes ?? (async () => []);
     this.tpe = tpe;
     this.ntpc = feeds.get('ntpc');
     this.tpeGate = new EtaGate(
@@ -84,7 +84,6 @@ export class TaipeiProvider implements TransitProvider {
   /** Taipei is required. New Taipei is additive: if it is unavailable the Taipei index still loads, and `sources` says what is inside. */
   async loadStatic(signal?: AbortSignal): Promise<StaticIndex> {
     const tAll = nowMs();
-    const fixes = this.pinFixes(signal);
     const ntpc = this.ntpc
       ? this.ntpc.static
           .fetch(signal)
@@ -101,6 +100,9 @@ export class TaipeiProvider implements TransitProvider {
       : Promise.resolve(null);
     const { body } = await this.tpe.static.fetch(signal);
     tlog('static: taipei fetched', tAll);
+    // asked only once the city's feed answered, so a session with no live feed never reads it
+    const fixes = this.pinFixes(signal);
+    fixes.catch(() => {}); // awaited below; never an unhandled rejection while Taipei parses
     const tp = nowMs(),
       tpe = sourceIndex('tpe', body);
     tlog('parse taipei static', tp);
