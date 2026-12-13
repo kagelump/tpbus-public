@@ -187,7 +187,7 @@ describe('static-index (pure builder)', () => {
     const tpe = sourceIndex('tpe', taipeiTables()),
       ntpc = sourceIndex('ntpc', ntpcTables());
     expect(mergeSources(tpe, ntpc)).toEqual(mergeIndexes(tpe, ntpc));
-    expect(mergeSources(tpe, null)).toBe(tpe);
+    expect(mergeSources(tpe, null)).toEqual(tpe); // a copy: same-kerb records fold into it (data/same-kerb.ts), never into the input
   });
 });
 

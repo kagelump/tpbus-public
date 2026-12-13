@@ -47,7 +47,9 @@ export function presubmitSteps() {
     { name: 'launch bundle budget (app)', cwd: app, cmd: ['node', 'scripts/launch-budget.mjs', '--build'] },
     { name: 'versions (app)', cwd: app, cmd: ['node', 'scripts/release.mjs', '--check'] },
     swift
-      ? { name: 'swift (BusOverlay)', cwd: join(app, 'native/BusOverlay'), cmd: ['swift', 'test', '--quiet'] }
+      ? process.env.TPBUS_NATIVE_COVERAGE === '1' // CI's Swift job: with line coverage (scripts/swift-test-coverage.mjs)
+        ? { name: 'swift (BusOverlay)', cwd: ROOT, cmd: ['node', 'scripts/swift-test-coverage.mjs'] }
+        : { name: 'swift (BusOverlay)', cwd: join(app, 'native/BusOverlay'), cmd: ['swift', 'test', '--quiet'] }
       : { name: 'swift (BusOverlay)', optional: noSwift },
     swift
       ? { name: 'swift (app tests)', cwd: app, cmd: ['node', 'scripts/native-swift-tests.mjs'] }

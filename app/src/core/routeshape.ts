@@ -2,7 +2,7 @@
 // Used by scripts/build-route-shapes.mjs to produce public/geo/route-shapes.json; the live predictor matches GPS fixes to these shapes.
 // Everything is derived from OSM geometry + the static stop sequences. Where no sensible road path exists the stop-to-stop chord is kept for that pair.
 import { project, distToSegment } from './islands';
-import { CARRIAGEWAY, FALLBACK_HIGHWAYS, Grid, underground, type RawRoad } from './street';
+import { busTerminalWay, CARRIAGEWAY, openToBuses, FALLBACK_HIGHWAYS, Grid, underground, type RawRoad } from './street';
 type LL = [number, number];
 type XY = [number, number];
 const RAD = Math.PI / 180;
@@ -77,6 +77,7 @@ interface Edge {
   /** tunnel / underpass: routable only in long-gap mode, never snapped to */ ug: boolean;
   /** access=private/no (and not open to buses): guided routing never uses it */ priv?: boolean;
   /** synthetic link joining a dangling busway end to the nearest junction: guided routing only, never snapped to */ bridge?: boolean;
+  /** one-way bus-terminal bay (`busTerminalWay`): a stop snaps to it whatever the heading to the next stop */ bay?: boolean;
 }
 class Heap {
   // binary min-heap of [cost, node]
@@ -133,6 +134,8 @@ export class RoadRouter {
   constructor(
     roads: RawRoad[],
     serviceRoads: RawRoad[] = [],
+    /** Bus-terminal service ways (`busTerminalWay`), kept apart in street-raw.json because only route shapes use them. */
+    terminalRoads: RawRoad[] = [],
     private lat0 = 25.04,
     private lon0 = 121.55,
   ) {
@@ -159,13 +162,13 @@ export class RoadRouter {
       const h = t.highway ?? '';
       return (
         (CARRIAGEWAY.has(h) || FALLBACK_HIGHWAYS.has(h)) &&
-        !(h === 'service' && /parking_aisle|driveway|drive-through|emergency_access|alley/.test(t.service ?? ''))
+        (busTerminalWay(t) || !(h === 'service' && /parking_aisle|driveway|drive-through|emergency_access|alley/.test(t.service ?? '')))
       );
     };
     // Junctions (nodes shared by two or more roads) and the ends of busways, for bridging mapping gaps below.
     const waysAt = new Map<number, Set<number>>(),
       buswayEnds: { node: number; start: boolean; way: number; heading: number }[] = [];
-    const usable = [...roads, ...serviceRoads].filter(r => ok(r.tags));
+    const usable = [...roads, ...serviceRoads, ...terminalRoads].filter(r => ok(r.tags));
     for (const r of usable)
       for (const q of r.geometry) {
         const id = node(this.m(q));
@@ -193,7 +196,9 @@ export class RoadRouter {
         svc = FALLBACK_HIGHWAYS.has(r.tags.highway ?? ''),
         hw = r.tags.highway ?? '',
         ug = !!underground(r.tags),
-        priv = /^(private|no)$/.test(r.tags.access ?? '') && !/^(yes|designated)$/.test(r.tags.bus ?? r.tags.psv ?? '');
+        priv = /^(private|no)$/.test(r.tags.access ?? '') && !openToBuses(r.tags),
+        // A one-way bay inside a bus terminal: its mapped direction, not the heading to the next stop, says which way a bus stands on it.
+        bay = busTerminalWay(r.tags) && ow !== 0;
       if (hw === 'busway' && ow === 1) {
         const first = node(p[0]!),
           last = node(p[p.length - 1]!);
@@ -225,6 +230,7 @@ export class RoadRouter {
           hw,
           ug,
           priv,
+          bay,
         });
         add({
           from: ib,
@@ -239,6 +245,7 @@ export class RoadRouter {
           hw,
           ug,
           priv,
+          bay,
         });
       }
     }
@@ -299,12 +306,14 @@ export class RoadRouter {
       if (e.ug || e.bridge || (guided && e.priv)) continue;
       const d = distToSegment(p, e.a, e.b);
       if (d > RSHAPE.snapM) continue; // hints choose among a stop's nearby carriageways; they never move a stop onto a farther road
-      const ang = angDiff(hdg(e.a, e.b), toward);
+      // Terminal bays run every which way (板橋公車站's bays are at right angles to the road out): there the bay's one-way direction is
+      // the bus's heading, so neither the heading to the next stop nor the stop's kerb bearing rules a bay out or ranks it.
+      const ang = e.bay ? 0 : angDiff(hdg(e.a, e.b), toward);
       if (ang > RSHAPE.snapAngleMax) continue;
       let pen =
         d * RSHAPE.snapDistW +
         ang * RSHAPE.snapAngleW +
-        (lb !== undefined && angDiff(hdg(e.a, e.b), lb) > RSHAPE.bearingTolDeg ? RSHAPE.bearingPenalty : 0);
+        (!e.bay && lb !== undefined && angDiff(hdg(e.a, e.b), lb) > RSHAPE.bearingTolDeg ? RSHAPE.bearingPenalty : 0);
       if (e.svc) pen += 10;
       if (e.contra) pen += 20;
       const s = Math.max(0, Math.min(e.len, ((p[0] - e.a[0]) * (e.b[0] - e.a[0]) + (p[1] - e.a[1]) * (e.b[1] - e.a[1])) / e.len));

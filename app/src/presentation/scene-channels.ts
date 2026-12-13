@@ -252,8 +252,8 @@ export class SceneChannelBuilder {
   private readonly lanesOf = memoLast((sides: SceneSides, laneFocus: SceneInputs['laneFocus'], lanes: SceneInputs['lanes']) =>
     laneHighlights({ selectedLocs: sides.locs, selectedLocId: sides.selectedId, laneFocus, laneData: lanes }),
   );
-  private readonly islandsOf = memoLast((islands: readonly PlatformFeature[], sides: SceneSides) =>
-    islandHighlights(islands, sides.locs, sides.selectedId),
+  private readonly islandsOf = memoLast((islands: readonly PlatformFeature[], sides: SceneSides, laneFocus: SceneInputs['laneFocus']) =>
+    islandHighlights(islands, sides.locs, sides.selectedId, laneFocus),
   );
   private readonly crossingsOf = memoLast((lines: readonly [number, number][][]) => crossingHighlights(lines));
   // Memoised on the open place's id, not the catalog: the memo would otherwise hold a replaced place list (and its index) alive.
@@ -306,7 +306,7 @@ export class SceneChannelBuilder {
     return this.lanesOf(i.sides, i.laneFocus, i.lanes);
   }
   islands(i: SceneInputs): readonly SemanticHighlight[] {
-    return this.islandsOf(i.islands, i.sides);
+    return this.islandsOf(i.islands, i.sides, i.laneFocus);
   }
   crossings(i: SceneInputs): readonly SemanticHighlight[] {
     return this.crossingsOf(i.crossings);

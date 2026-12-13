@@ -219,20 +219,24 @@ export function callouts(i: {
 
 /**
  * Mapped bus platforms near the open place, each in the colour of the side it serves (the selected side when it serves several): the
- * selected side's full strength, the others fainter. Both maps draw them from this (the web map through backends/gl-js/context-draw.ts).
+ * selected side's full strength, the others fainter. With no place open, the free map's card in view's (`laneFocus`), in its colour. Both maps draw them from this (the web map through backends/gl-js/context-draw.ts).
  */
 export function islandHighlights(
   features: readonly PlatformFeature[],
   selectedLocs: readonly StopLocation[],
   selectedLocId: string | null,
+  laneFocus: { loc: StopLocation; ci: number } | null = null,
 ): SemanticHighlight[] {
-  const sideOf = new Map(selectedLocs.map((l, n) => [l.id, n] as const));
+  // With no place open, the free map's card in view (as its lanes): its own platforms in its mark colour at full strength.
+  const focus = selectedLocs.length ? null : laneFocus,
+    sideOf = new Map(focus ? [[focus.loc.id, focus.ci % 5] as const] : selectedLocs.map((l, n) => [l.id, n % 5] as const)),
+    selId = focus ? focus.loc.id : selectedLocId;
   return features.map((f, n) => {
     const mine = f.locs.filter(id => sideOf.has(id)),
-      pick = mine.find(id => id === selectedLocId) ?? mine[0];
+      pick = mine.find(id => id === selId) ?? mine[0];
     const look = {
-      colorIndex: pick === undefined ? 0 : sideOf.get(pick)! % 5,
-      selected: pick !== undefined && pick === selectedLocId,
+      colorIndex: pick === undefined ? 0 : sideOf.get(pick)!,
+      selected: pick !== undefined && pick === selId,
     };
     return f.closed
       ? { id: `island:${n}`, kind: 'island', points: [], polygon: f.coords.map(p => [p[0], p[1]] as const), ...look }

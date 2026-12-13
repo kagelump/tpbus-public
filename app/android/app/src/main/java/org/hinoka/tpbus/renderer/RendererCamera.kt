@@ -161,7 +161,7 @@ internal class RendererCamera(
         // The v1 pitch axis has only two stops even when a scene explicitly enables a pitch gesture.
         if (Axis.TILT in g.axes && m != null) {
             val pos = m.cameraPosition
-            val pitch = if (!low && pos.tilt >= 27.5) 55.0 else 0.0
+            val pitch = CameraMath.releasedPitch(pos.tilt, low)
             if (pos.tilt != pitch) m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(pos).tilt(pitch).build()))
         }
         gestureEvent("cameraGestureEnded", g)
@@ -240,15 +240,13 @@ internal class RendererCamera(
     private fun current(): CameraAxes {
         val p = map?.cameraPosition ?: return live
         val c = p.target ?: return live
-        return CameraAxes(Geo(((c.longitude + 540) % 360) - 180, c.latitude), p.zoom, p.bearing, if (p.tilt >= 27.5) "tilted" else "flat")
+        return CameraAxes(Geo(CameraMath.wrapLongitude(c.longitude), c.latitude), p.zoom, p.bearing, CameraMath.tiltName(p.tilt))
             .also { live = it }
     }
 
     fun band(): Box {
         val view = scene().viewport
-        val p = map?.cameraPosition?.padding
-        return view.band(if (p != null && p.size == 4) Insets(p[1] / density, p[2] / density, p[3] / density, p[0] / density)
-            else latestInsets ?: view.insets)
+        return view.band(CameraMath.insetsOf(map?.cameraPosition?.padding, density) ?: latestInsets ?: view.insets)
     }
 
     private fun checkpoint(context: Long): JSONObject {
@@ -280,12 +278,10 @@ internal class RendererCamera(
         } else if (fit != null) {
             val bearing = if (Axis.BEARING in fit.axes) fit.bearing ?: cur.bearing else cur.bearing
             val pitch = if (low) 0.0 else if (Axis.TILT in fit.axes) fit.tilt?.let(::pitch) ?: cur.tilt else cur.tilt
-            val preferred = (fit.preferred ?: cur.zoom).coerceIn(fit.min, fit.max)
-            val min = maxOf(fit.min, preferred - (fit.maxOut ?: (fit.max - fit.min)))
+            val (preferred, min) = CameraMath.fitZoomRange(fit, cur.zoom)
             val band = scene().viewport.band(insets)
             require(band.w > 0 && band.h > 0)
-            val mx = fit.margin.coerceAtMost(band.w / 4)
-            val my = fit.margin.coerceAtMost(band.h / 4)
+            val (mx, my) = CameraMath.fitMargins(band, fit.margin)
             // SDK computes with this full padding; the camera update installs the endpoint insets once.
             val fitPadding = padding(Insets(insets.top + my, insets.right + mx, insets.bottom + my, insets.left + mx)).map(Double::roundToInt).toIntArray()
             fun candidate(points: List<Geo>): CameraPosition? {
@@ -298,14 +294,14 @@ internal class RendererCamera(
             val chosen = if (all == null || all.zoom < min) candidate(fit.required) ?: all else all
             require(chosen != null)
             if (Axis.CENTER in fit.axes) chosen.target?.let { builder.target(it) }
-            if (Axis.ZOOM in fit.axes) builder.zoom(minOf(preferred, chosen.zoom).coerceIn(min, fit.max))
+            if (Axis.ZOOM in fit.axes) builder.zoom(CameraMath.fitZoom(preferred, chosen.zoom, min, fit.max))
             builder.bearing(bearing).tilt(pitch)
         }
         return builder.build()
     }
 
-    private fun padding(insets: Insets) = doubleArrayOf(insets.left, insets.top, insets.right, insets.bottom).map { it * density }.toDoubleArray()
-    private fun pitch(tilt: String) = if (tilt == "tilted") 55.0 else 0.0
+    private fun padding(insets: Insets) = CameraMath.padding(insets, density)
+    private fun pitch(tilt: String) = CameraMath.pitch(tilt)
 }
 
 internal fun CameraAxes.json() = json("center" to center?.json(), "zoom" to zoom, "bearingDeg" to bearing, "tilt" to tilt)

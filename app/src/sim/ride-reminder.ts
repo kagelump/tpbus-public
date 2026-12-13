@@ -19,9 +19,9 @@ import {
   type RideStatus,
 } from '../core/ride-reminder';
 import type { SyncKv } from '../ports';
+import * as policy from './ride-reminder-policy';
 
 /** States in which a session still tracks toward the alert (RideReminderPolicy.activeStates). */
-const ACTIVE: ReadonlySet<RideState> = new Set(['acquiring', 'tracking', 'approaching', 'uncertain']);
 const PROGRESS_KEYS = ['lastPassedOccurrence', 'nextOccurrence', 'remainingStops', 'remainingDistanceM', 'estimatedSeconds'] as const;
 
 /** One simulated location sample, placed by distance along the session's route. */
@@ -129,10 +129,7 @@ export class SimulatedRideReminder implements RideReminderBridge {
     this.starts.push(config);
     this.checkExpiry();
     if (this.refusal) return { reason: this.refusal };
-    const current = this.session;
-    const active = current && ACTIVE.has(current.status.state) ? current.status.sessionId : undefined;
-    // RideReminderPolicy.startConflicts: name the active session being replaced (or none), and never the session on hand again.
-    if (active !== config.replaceSessionId || current?.status.sessionId === config.sessionId) return { reason: 'session-conflict' };
+    if (policy.startConflicts(this.current(), config.replaceSessionId, config.sessionId)) return { reason: 'session-conflict' };
     let matcher: RideReminderMatcher;
     try {
       matcher = new RideReminderMatcher(config.route, config.destinationOccurrence, config.boardingOccurrence);
@@ -165,8 +162,7 @@ export class SimulatedRideReminder implements RideReminderBridge {
   async stop({ sessionId }: { sessionId: string }): Promise<RideOperationResult> {
     this.checkExpiry();
     const session = this.session;
-    // RideReminderPolicy.stopConflicts: only the active session it names.
-    if (!session || session.status.sessionId !== sessionId || !ACTIVE.has(session.status.state)) return { reason: 'session-conflict' };
+    if (!session || policy.stopConflicts(this.current(), sessionId)) return { reason: 'session-conflict' };
     this.end(session, 'cancelled');
     return { status: { ...session.status } };
   }
@@ -177,7 +173,7 @@ export class SimulatedRideReminder implements RideReminderBridge {
     // RideReminderPolicy.destinationChangeRejection
     if (
       !session ||
-      !ACTIVE.has(session.status.state) ||
+      !policy.active(session.status.state) ||
       session.status.sessionId !== request.sessionId ||
       session.status.destinationRevision !== request.destinationRevision
     )
@@ -224,7 +220,7 @@ export class SimulatedRideReminder implements RideReminderBridge {
   locate(sample: SimulatedRideLocation): RideStatus | null {
     this.checkExpiry();
     const session = this.session;
-    if (!session || !ACTIVE.has(session.status.state)) return session ? { ...session.status } : null;
+    if (!session || !policy.active(session.status.state)) return session ? { ...session.status } : null;
     const { timestampMs } = sample;
     this.scenarioNow = timestampMs;
     const match = session.matcher.accept(
@@ -245,33 +241,40 @@ export class SimulatedRideReminder implements RideReminderBridge {
   /** Ends an active session whose expiry has come (RideReminderPolicy.expired). */
   checkExpiry(): void {
     const session = this.session;
-    if (session && ACTIVE.has(session.status.state) && session.status.expiresAtMs <= this.now()) this.end(session, 'expired');
+    if (session && policy.expired(session.status.state, session.status.expiresAtMs, this.now())) this.end(session, 'expired');
   }
 
   private apply(session: Session, match: RideMatch, ageMs = 0): void {
     const { status } = session;
-    // RideReminderPolicy.setAside: a stale fix changes nothing.
-    if (match.state === 'uncertain' && match.reason === 'location-stale') return;
-    if (match.state === 'missed') return this.end(session, 'missed', 'destination-passed');
-    if ('alert' in match && match.alert) {
-      // RideReminderPolicy.mayAlert: one alert per session.
-      if (status.notificationSubmission !== 'none') return;
-      status.alert = match.alert === 'next-stop' ? 'next' : 'qualified';
+    // The native runtimes' decisions (sim/ride-reminder-policy, checked against the same fixture as RideReminderPolicy.swift and .kt).
+    const packed = policy.packMatch(match);
+    if (policy.setAside(packed)) return; // a stale fix changes nothing
+    const o = policy.outcome(packed);
+    if ('missed' in o) return this.end(session, 'missed', 'destination-passed');
+    if ('alert' in o) {
+      if (!policy.mayAlert(status.notificationSubmission)) return; // one alert per session
+      status.alert = o.alert;
       return this.end(session, 'alerted', undefined, 'submitted');
     }
+    const { state, reason, confidence, values } = o.progress;
     clearProgress(status);
-    status.state = match.state;
-    status.reason = 'reason' in match ? match.reason : undefined;
-    // RideReminderPolicy.outcome: high only for a reliable match; medium when the progress is known; otherwise low.
-    status.confidence = 'confidence' in match ? match.confidence : 'low';
+    status.state = state;
+    status.reason = reason ?? undefined;
+    status.confidence = confidence;
     status.lastFixAtMs = this.now() - ageMs;
-    if ('remainingStops' in match) {
-      status.lastPassedOccurrence = match.lastPassedOccurrence;
-      status.nextOccurrence = match.nextOccurrence;
-      status.remainingStops = match.remainingStops;
-      status.remainingDistanceM = Math.round(match.remainingDistanceM);
+    if (values.remainingStops !== undefined) {
+      status.lastPassedOccurrence = values.lastPassedOccurrence;
+      status.nextOccurrence = values.nextOccurrence;
+      status.remainingStops = values.remainingStops;
+      status.remainingDistanceM = values.remainingDistanceM === undefined ? undefined : Math.round(values.remainingDistanceM);
     }
     this.publish();
+  }
+
+  /** The session on hand, as the policy's conflict checks read it. */
+  private current() {
+    const s = this.session?.status;
+    return s ? { id: s.sessionId, active: policy.active(s.state) } : null;
   }
 
   /** RideRuntime.terminal: the end state, low confidence, no progress. */

@@ -68,6 +68,8 @@ jobs:
             app/android/gradle/wrapper/gradle-wrapper.properties
       - run: npm ci --no-audit --no-fund && cd app && npm ci --no-audit --no-fund
       - run: npm run presubmit -- android # setup-java sets JAVA_HOME; the runner image has ANDROID_HOME
+        env:
+          TPBUS_NATIVE_COVERAGE: '1' # JaCoCo line coverage, printed and in the job summary
 
   swift:
     name: postsubmit (Swift)
@@ -83,6 +85,8 @@ jobs:
           cache-dependency-path: '**/package-lock.json'
       - run: npm ci --no-audit --no-fund && cd app && npm ci --no-audit --no-fund
       - run: npm run presubmit -- swift
+        env:
+          TPBUS_NATIVE_COVERAGE: '1' # BusOverlay line coverage, printed and in the job summary
 
   flows:
     name: build and browser flows (${{ matrix.shard }}/6)

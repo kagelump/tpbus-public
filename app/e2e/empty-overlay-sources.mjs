@@ -107,15 +107,21 @@ try {
     return takeLoads();
   };
   /**
-   * The zero-state carousel's card in view draws its side's lanes and bay on the plain map (docs/stop-sheet-peek-design.md: a closed stop
-   * stays as card 0): those two sources hold data then, so they load tiles; every other overlay source must still load none.
+   * The zero-state carousel's card in view draws its side's lanes and bay on the plain map, and from z16 its bus platforms and the crossings near it
+   * (docs/stop-sheet-peek-design.md: a closed stop stays as card 0): those sources hold data then, so they load tiles; every other overlay
+   * source must still load none.
    */
   const plainMapLoads = async () => {
+    const streetRest = (await page.evaluate(() => window.__tpbus.view.camera().zoom)) + 2;
     const loads = await moveAbout();
-    const cardLanes = await page.evaluate(() => window.__tpbus.diagnostics.gl().scene.laneDraw.length > 0);
-    if (!cardLanes) return loads;
+    // The card in view (homeState.marks.active): its lanes and bay at any zoom it is highlighted, and its platforms and crossings only
+    // once the map rests at street zoom (features/home/controller.ts CARD_STREET_MIN_ZOOM), which the zoom in two levels reached from z14.
+    const card = await page.evaluate(() => !!window.__tpbus.homeState.marks.active);
+    if (!card) return loads;
     const { lanes: _l, bays: _b, ...rest } = loads;
-    return rest;
+    if (!(streetRest >= 16)) return rest;
+    const { islands: _i, zebra: _z, ...off } = rest;
+    return off;
   };
   const rendered = layers =>
     page.evaluate(ls => {

@@ -92,9 +92,9 @@ try {
 
   await open('variants');
   assert.equal(await tags('branch').count(), 0, 'variant names alone do not tag rows');
-  await sheet.locator('.rd-info summary').click();
+  await sheet.locator('[data-route-info] summary').click();
   assert.match(await sheet.locator('.rd-variants').textContent(), /經甲、經乙/);
-  assert.match(await sheet.locator('.rd-info .detail-branch').textContent(), /站序可能混合不同分支/);
+  assert.match(await sheet.locator('[data-route-info] .detail-branch').textContent(), /站序可能混合不同分支/);
   assert.equal(
     await sheet
       .locator('button')

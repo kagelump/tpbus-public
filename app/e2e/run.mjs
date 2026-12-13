@@ -81,17 +81,20 @@ const FLOWS = [
   ['stop-open-memory', 'e2e/stop-open-memory.mjs', '/'], // #167: ten stop open/close cycles give back their DOM, listeners, map style and JS heap (page + workers)
   ['ride-off-route', 'e2e/ride-off-route.mjs', '/'], // a followed bus off its route keeps the route (muted) and your stop
   ['smart-follow', 'e2e/smart-follow.mjs', '/'],
+  ['stop-events', 'e2e/stop-events.mjs', '/'], // live stop events (A2) on the route view: a bus reporting it left the selected stop stops being the next bus; earlier, older, other-direction and stale-copy events never clear it; ?fixture asks no live feed host
   ['low-power-ride', 'e2e/low-power-ride.mjs', '/'], // low-power follow: flat top-down ride, context loss, pinch, lost GPS, normal ride unchanged
   ['control-names', 'e2e/control-names.mjs', '/?fixture'], // #449: ⋯ and the toggles (keypad switch, ☆, sides, bell) are named by their text in Chromium's accessibility tree, never aria-label (Android's WebView drops it)
   ['ride-reminder', 'e2e/ride-reminder.mjs', '/?fixture'], // journey mode on the simulated runtime (?ridesim): bell, inline problems, bar, End/Undo, tap, variants
   ['ride-reminder-sequence', 'e2e/ride-reminder-sequence.mjs', '/?fixture'], // alert path on the simulated runtime: start, stop sequence, End, Undo, one alert (shared scenario)
   ['journey-replay', 'e2e/journey-replay.mjs', '/'], // ?replay=journey&ridesim: the kernel's Start → alert scenario in the page: two candidate routes, commit, bell, the device track to one alert
   ['route-branches', 'e2e/route-branches.mjs', '/'], // merged-branch tags and dashes; a loop square selects the later visit
+  ['route-timetable', 'e2e/route-timetable.mjs', '/'], // Today's timetable: no download until opened, fixture departures by branch apart from the live list, kept open through a re-render
   ['route-fallbacks', 'e2e/route-fallbacks.mjs', '/'], // route loading, absent route, ETA failure + retry, index refresh removing a direction or the route, offline reopen
   ['label-stability', 'e2e/label-stability.mjs', '/'], // stop-view direction labels hold still through unchanged-scene refreshes
   ['source-scope', 'e2e/source-scope.mjs', '/'], // source scope in search, route, About and nearby, both languages
   ['language-switch', 'e2e/language-switch.mjs', '/'], // language switch from the menu and About, saved across reload, bilingual search, stop and route sheets
   ['focus-ring-touch', 'e2e/focus-ring-touch.mjs', '/'], // after taps (⋯ menu open and close, refocus on return, typing in search) no focus ring; Tab brings rings back
+  ['plan-trip', 'e2e/plan-trip.mjs', '/'], // trip planner: picker, plan from your location, ⇅, a ride and Back, Start and ending the trip
   ['menu-experiments', 'e2e/menu-experiments.mjs', '/'], // ⋯ menu keyboard, Experiments tabs and switches (saved), About version taps and language button
   ['map-colours', 'e2e/map-colours.mjs', '/'], // Map colours presets for the map and the stop view, applied, saved across reload
   ['map-card-chooser', 'e2e/map-card-chooser.mjs', '/'], // overlapping stops open the chooser card; ✕, a bare-map tap and a choice

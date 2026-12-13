@@ -46,6 +46,8 @@ function harness(over: Partial<HomeControllerDeps> = {}) {
   const writes: Record<string, unknown>[] = [];
   const intents: CameraIntent[] = [];
   const lanes: { ids: string[]; resolve(m: Map<string, unknown>): void }[] = [];
+  const platforms: { ids: string[]; resolve(fs: unknown[]): void }[] = [];
+  const crossings: { pts: unknown[]; resolve(fs: unknown[]): void }[] = [];
   const s = {
     mounted: 'map' as string | null,
     frame: MAP,
@@ -89,6 +91,7 @@ function harness(over: Partial<HomeControllerDeps> = {}) {
       show: (stop = 1) => void log.push(`home.show:${stop}`),
       hide: () => void log.push('home.hide'),
       visibleHeight: () => (s.shown ? 180 : 0),
+      mapZoom: z => void log.push(`home.mapZoom:${z}`),
     },
     sheetLeaving: () => s.leaving,
     searching: () => s.searching,
@@ -99,6 +102,14 @@ function harness(over: Partial<HomeControllerDeps> = {}) {
       lanesFor: ids =>
         new Promise(resolve => {
           lanes.push({ ids, resolve: m => resolve(m as never) });
+        }),
+      platformsFor: ids =>
+        new Promise(resolve => {
+          platforms.push({ ids, resolve: fs => resolve(fs as never) });
+        }),
+      crossingsNear: pts =>
+        new Promise(resolve => {
+          crossings.push({ pts, resolve: fs => resolve(fs as never) });
         }),
     },
     cameraDirector: {
@@ -122,7 +133,7 @@ function harness(over: Partial<HomeControllerDeps> = {}) {
     recents,
     ...over,
   };
-  return { c: new HomeController(deps), s, log, writes, intents, lanes, recents };
+  return { c: new HomeController(deps), s, log, writes, intents, lanes, platforms, crossings, recents };
 }
 
 const flush = () => new Promise(r => setTimeout(r, 0));
@@ -206,8 +217,66 @@ describe('HomeController', () => {
     h.s.searching = true;
     h.c.syncCardLanes();
     expect(h.c.cardLanes).toBeNull();
-    expect(h.writes.at(-1)).toEqual({ laneFocus: { location: null, colorIndex: expect.any(Number) } });
+    expect(h.writes.slice(-2)).toEqual([{ laneFocus: { location: null, colorIndex: expect.any(Number) } }, { islands: [], crossings: [] }]);
     expect(h.lanes.length).toBe(1);
+  });
+  it('draws the card in view’s bus platforms and the crossings near it, and leaves an open stop’s alone', async () => {
+    const h = harness();
+    h.c.marks({ ...NO_MARKS, active: L1.id });
+    expect(h.platforms.map(p => p.ids)).toEqual([[L1.id]]);
+    expect(h.crossings.map(c => c.pts)).toEqual([[L1]]);
+    const isl = [{ id: 1, coords: [], locs: [L1.id] }],
+      zebra = [{ coords: [[121.5, 25.03]] }];
+    h.platforms[0]!.resolve(isl);
+    h.crossings[0]!.resolve(zebra);
+    await flush();
+    expect(h.writes.slice(-2)).toEqual([{ islands: isl }, { crossings: zebra }]);
+    // The card moves on before they arrive: dropped.
+    h.c.marks({ ...NO_MARKS, active: L2.id });
+    h.c.marks({ ...NO_MARKS, active: FAR.id });
+    let before = h.writes.length;
+    h.platforms[1]!.resolve(isl);
+    h.crossings[1]!.resolve(zebra);
+    await flush();
+    expect(h.writes.length).toBe(before);
+    // A stop opens: an answer for the card is dropped, and the stop's own are not cleared.
+    h.s.place = { id: 'P9' };
+    h.platforms[2]!.resolve(isl);
+    await flush();
+    expect(h.writes.length).toBe(before);
+    h.s.mounted = 'stop';
+    h.c.syncCardLanes();
+    expect(h.writes.slice(before)).toEqual([{ laneFocus: { location: null, colorIndex: expect.any(Number) } }]);
+    // Back on the plain map with no card: cleared.
+    h.s.place = null;
+    h.s.mounted = 'map';
+    h.c.marks({ ...NO_MARKS, active: L1.id });
+    before = h.writes.length;
+    h.c.marks(NO_MARKS);
+    expect(h.writes.slice(before).at(-1)).toEqual({ islands: [], crossings: [] });
+  });
+  it('asks for the card’s platforms and crossings only at street zoom, and again when the map comes to rest there', () => {
+    const h = harness();
+    h.s.camera = { ...h.s.camera, zoom: 15.5 };
+    h.c.marks({ ...NO_MARKS, active: L1.id });
+    expect(h.lanes).toHaveLength(1);
+    expect(h.platforms).toHaveLength(0);
+    expect(h.crossings).toHaveLength(0);
+    h.c.mapZoom(15.5);
+    expect(h.platforms).toHaveLength(0);
+    h.c.mapZoom(16);
+    expect(h.platforms.map(p => p.ids)).toEqual([[L1.id]]);
+    expect(h.crossings).toHaveLength(1);
+    h.c.mapZoom(17); // the same card at street zoom still: not asked again
+    expect(h.platforms).toHaveLength(1);
+    const before = h.writes.length;
+    h.c.mapZoom(15.9);
+    expect(h.writes.slice(before)).toEqual([{ islands: [], crossings: [] }]);
+    // Between rests (Back to a frame restored zoomed out, after a rest at street zoom): the camera now decides, not the last rest.
+    h.c.mapZoom(17);
+    h.s.camera = { ...h.s.camera, zoom: 15 };
+    h.c.marks({ ...NO_MARKS, active: L2.id });
+    expect(h.platforms.map(p => p.ids)).toEqual([[L1.id], [L1.id]]);
   });
   it('moves the map to a card at rest only when it is off screen, on the map screen and not in 3D', () => {
     const h = harness();

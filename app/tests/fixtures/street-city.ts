@@ -35,6 +35,7 @@ export const streetRaw = () => ({
     ),
   ],
   serviceRoads: [],
+  terminalRoads: [] as RawRoad[],
   sidewalks: [],
 });
 
