@@ -1,0 +1,68 @@
+/* Loaded with the timetable chunk (features/route/timetable.ts), not at launch. */
+/* Today's timetable: scheduled first-stop departures, kept visually apart from the live times. */
+.rd-tt-caption {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #4e6a5d;
+}
+.rd-tt-caption b {
+  color: #183d33;
+}
+.rd-tt-branch-name {
+  margin: 4px 0 3px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #183d33;
+}
+.rd-tt-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: 4px;
+}
+.rd-tt-dep,
+.rd-tt-win {
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: #f5faf6;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: #183d33;
+}
+.rd-tt-dep {
+  text-align: center;
+}
+.rd-tt-win {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.rd-tt-every {
+  font-size: 12px;
+  color: #4e6a5d;
+}
+.rd-tt-dep.past,
+.rd-tt-win.past {
+  color: #6b7f76;
+  background: transparent;
+}
+.rd-tt-last {
+  display: block;
+  font-size: 10px;
+  font-weight: 800;
+  color: #8a4b1f;
+}
+.rd-tt-retry {
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid #b9d3c2;
+  border-radius: 8px;
+  background: #fff;
+  color: #183d33;
+  font-weight: 700;
+}
