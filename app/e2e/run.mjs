@@ -88,6 +88,7 @@ const FLOWS = [
   ['ride-reminder-sequence', 'e2e/ride-reminder-sequence.mjs', '/?fixture'], // alert path on the simulated runtime: start, stop sequence, End, Undo, one alert (shared scenario)
   ['journey-replay', 'e2e/journey-replay.mjs', '/'], // ?replay=journey&ridesim: the kernel's Start → alert scenario in the page: two candidate routes, commit, bell, the device track to one alert
   ['route-branches', 'e2e/route-branches.mjs', '/'], // merged-branch tags and dashes; a loop square selects the later visit
+  ['route-fares', 'e2e/route-fares.mjs', '/'], // Route info's fare rows: nothing downloaded until it opens; fare type, adult price, each direction's fare zone, both languages
   ['route-timetable', 'e2e/route-timetable.mjs', '/'], // Today's timetable: no download until opened, fixture departures by branch apart from the live list, kept open through a re-render
   ['route-fallbacks', 'e2e/route-fallbacks.mjs', '/'], // route loading, absent route, ETA failure + retry, index refresh removing a direction or the route, offline reopen
   ['label-stability', 'e2e/label-stability.mjs', '/'], // stop-view direction labels hold still through unchanged-scene refreshes

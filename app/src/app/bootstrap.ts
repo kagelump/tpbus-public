@@ -144,6 +144,7 @@ import {
 } from '../features/route/model';
 import { RouteArrivalsController } from '../features/route/arrivals';
 import { RouteListController } from '../features/route/list';
+import { routeFares } from './route-fares';
 import { routeTimetable } from './route-timetable';
 import { RouteCameraController, sameCameraValue } from '../features/route/camera';
 import { RouteScreenController, type RouteEntry } from '../features/route/screen';
@@ -1847,6 +1848,7 @@ export function bootstrap(env: AppEnv): void {
   let alertScreens: AlertScreens | null = null,
     alertScreensLoading = false;
   const alertsOn = !(FIXTURE_OFFLINE || devData || NATIVE_E2E);
+  const mountFares = routeFares(catIndex, uiLang, FIXTURE_OFFLINE ? FIXTURE_FEEDS : alertsOn ? undefined : null);
   const mountTimetable = routeTimetable(catIndex, uiLang, FIXTURE_OFFLINE ? FIXTURE_FEEDS : alertsOn ? undefined : null);
   function wantAlerts(): AlertScreens | null {
     if (alertScreens) alertScreens.want();
@@ -3507,6 +3509,7 @@ export function bootstrap(env: AppEnv): void {
     mountTimetable(scope, detail);
     const info = scope.querySelector<HTMLDetailsElement>('[data-route-info]');
     if (keepInfoOpen && info) info.open = true;
+    mountFares(scope, detail);
     const alertsBlock = scope.querySelector<HTMLDetailsElement>('.rd-alerts');
     if (keepAlertsOpen && alertsBlock) alertsBlock.open = true;
     if (frame === route) updateRouteRecenter();

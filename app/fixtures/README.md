@@ -4,6 +4,7 @@ The data `?fixture` reads instead of the live feeds. It ships only in dev and te
 
 - `GetStopLocation.json`, `GetStop.json`, `GetRoute.json`, `GetEstimateTime.json`: the static data and ETAs around Xinyi and Dunhua (trimmed Taipei open data).
 - `long-route-index.json`: `?fixture=long`, a synthetic index with one route over 25 km.
+- `blobbus/GetBusRouteFareList.gz`: the Taipei fare feed trimmed to the fixture's routes (live feed of 2026-12-13, gzip with mtime 0); `ntpcbus/GetBusRouteFareList.gz` is an empty list. The `route-fares` flow reads them.
 - `blobbus/` and `ntpcbus/`: `GetBusData.gz` (bus GPS) and `GetBusEvent.gz` (stop events), gzip like the live blobs. Both are empty batches, so `?fixture` asks no live host. A flow that wants buses routes `/GetBusData.gz` or injects them. To regenerate: gzip `{"EssentialInfo":{"UpdateTime":""},"BusInfo":[]}` with mtime 0.
 - `blobbus/GetTimeTable.gz` and `GetSemiTimeTable.gz`: the live Taipei timetables (2026-12-13) trimmed to the branches in `GetRoute.json`, for the route sheet's "Today's timetable"; `GetSpecTimeTable.gz` is an empty operator plan, and the `ntpcbus/` timetables are empty. Gzip with mtime 0.
 
