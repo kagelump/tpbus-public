@@ -113,8 +113,8 @@ export interface StaticIndex {
   stats: { visits: number; droppedVisits: number; syntheticLocations: number };
   sequences: Record<string, RouteVisit[]>; // key `${routeId}:${direction}`, ordered by seq
   /**
-   * A location id that is not in `locations` because it was folded into another source's location of the same kerb -> that location's
-   * id (data/ntpc.ts foldDuplicateLocations). Saved favourites follow it (core/home-store.ts remapFavorites). Absent when nothing folded.
+   * A location id that is not in `locations` because it was folded into another location of the same kerb -> that location's id
+   * (another city's: data/ntpc.ts foldDuplicateLocations; the same city's under another name: data/same-kerb.ts). Saved favourites follow it (core/home-store.ts remapFavorites). Absent when nothing folded.
    */
   locationAliases?: Record<Id, Id>;
   /**

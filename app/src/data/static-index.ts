@@ -4,6 +4,7 @@
 // change to how sources join (the duplicate-side fold) is a change here and in data/ntpc.ts only.
 import type { City, StaticIndex } from '../core/types';
 import { mergeIndexes, parseNtpcStatic } from './ntpc';
+import { foldSameKerbLocations } from './same-kerb';
 import { parseStatic, type Feed, type RawLoc, type RawRoute, type RawStop } from './taipei-parse';
 
 /** One source's static tables, in the Taipei raw shapes (New Taipei's are the same format under its own namespace). */
@@ -23,8 +24,11 @@ export function sourceIndex(source: City, t: StaticTables): StaticIndex {
 
 /**
  * The app's index from the required source's (Taipei) and an additive one's (New Taipei), which is null when it was unavailable: the
- * index is then the required one alone, and its `sources` says so.
+ * index is then the required one alone, and its `sources` says so. Either way one city's two records of one kerb are folded into one
+ * (data/same-kerb.ts), after the two cities are joined. The inputs are not changed.
  */
 export function mergeSources(required: StaticIndex, additive: StaticIndex | null): StaticIndex {
-  return additive ? mergeIndexes(required, additive) : required;
+  const index = additive ? mergeIndexes(required, additive) : structuredClone(required);
+  foldSameKerbLocations(index);
+  return index;
 }

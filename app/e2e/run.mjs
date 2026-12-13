@@ -89,11 +89,13 @@ const FLOWS = [
   ['journey-replay', 'e2e/journey-replay.mjs', '/'], // ?replay=journey&ridesim: the kernel's Start → alert scenario in the page: two candidate routes, commit, bell, the device track to one alert
   ['route-branches', 'e2e/route-branches.mjs', '/'], // merged-branch tags and dashes; a loop square selects the later visit
   ['route-fares', 'e2e/route-fares.mjs', '/'], // Route info's fare rows: nothing downloaded until it opens; fare type, adult price, each direction's fare zone, both languages
+  ['route-timetable', 'e2e/route-timetable.mjs', '/'], // Today's timetable: no download until opened, fixture departures by branch apart from the live list, kept open through a re-render
   ['route-fallbacks', 'e2e/route-fallbacks.mjs', '/'], // route loading, absent route, ETA failure + retry, index refresh removing a direction or the route, offline reopen
   ['label-stability', 'e2e/label-stability.mjs', '/'], // stop-view direction labels hold still through unchanged-scene refreshes
   ['source-scope', 'e2e/source-scope.mjs', '/'], // source scope in search, route, About and nearby, both languages
   ['language-switch', 'e2e/language-switch.mjs', '/'], // language switch from the menu and About, saved across reload, bilingual search, stop and route sheets
   ['focus-ring-touch', 'e2e/focus-ring-touch.mjs', '/'], // after taps (⋯ menu open and close, refocus on return, typing in search) no focus ring; Tab brings rings back
+  ['plan-trip', 'e2e/plan-trip.mjs', '/'], // trip planner: picker, plan from your location, ⇅, a ride and Back, Start and ending the trip
   ['menu-experiments', 'e2e/menu-experiments.mjs', '/'], // ⋯ menu keyboard, Experiments tabs and switches (saved), About version taps and language button
   ['map-colours', 'e2e/map-colours.mjs', '/'], // Map colours presets for the map and the stop view, applied, saved across reload
   ['map-card-chooser', 'e2e/map-card-chooser.mjs', '/'], // overlapping stops open the chooser card; ✕, a bare-map tap and a choice

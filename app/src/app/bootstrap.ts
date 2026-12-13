@@ -145,6 +145,7 @@ import {
 import { RouteArrivalsController } from '../features/route/arrivals';
 import { RouteListController } from '../features/route/list';
 import { routeFares } from './route-fares';
+import { routeTimetable } from './route-timetable';
 import { RouteCameraController, sameCameraValue } from '../features/route/camera';
 import { RouteScreenController, type RouteEntry } from '../features/route/screen';
 import { StopController } from '../features/stop/controller';
@@ -1848,6 +1849,7 @@ export function bootstrap(env: AppEnv): void {
     alertScreensLoading = false;
   const alertsOn = !(FIXTURE_OFFLINE || devData || NATIVE_E2E);
   const mountFares = routeFares(catIndex, uiLang, FIXTURE_OFFLINE ? FIXTURE_FEEDS : alertsOn ? undefined : null);
+  const mountTimetable = routeTimetable(catIndex, uiLang, FIXTURE_OFFLINE ? FIXTURE_FEEDS : alertsOn ? undefined : null);
   function wantAlerts(): AlertScreens | null {
     if (alertScreens) alertScreens.want();
     else if (alertsOn && !alertScreensLoading) {
@@ -3504,6 +3506,7 @@ export function bootstrap(env: AppEnv): void {
       uiLang(),
     );
     presentRideRoute(frame, detail);
+    mountTimetable(scope, detail);
     const info = scope.querySelector<HTMLDetailsElement>('[data-route-info]');
     if (keepInfoOpen && info) info.open = true;
     mountFares(scope, detail);
@@ -4424,7 +4427,7 @@ export function bootstrap(env: AppEnv): void {
     });
     mapHost.onMapEvent('moveend', () => {
       const m = mapHost.liveCamera();
-      home.mapZoom(m.zoom); // zoomed out to a district: no highlight for the card in view
+      homeCtl.mapZoom(m.zoom); // a district: no card highlight; street zoom: the card's platforms and crossings
       if (dataLoaded) schedRegions.viewChanged(mapHost.visibleBounds(), m.zoom); // the scheduled regions in view (debounced)
       if (!userMovedMap) return;
       userMovedMap = false;
