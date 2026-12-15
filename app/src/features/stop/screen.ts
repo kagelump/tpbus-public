@@ -159,6 +159,9 @@ export class StopScreenController {
         : null;
     d.router.replace({ ...frame, locationId: nextLoc, tab: nextLoc, camera: frame.camera });
     const top = d.topBarPx();
+    // Sized from the viewport and the top bar as measured before the sheet was shown: before this open's DOM writes, so reading the
+    // viewport and the safe areas lays out nothing new.
+    d.layoutModel.configureSheet('stop', top);
     $('sheet').hidden = false;
     $('sheet').classList.remove('is-route');
     $('route-sheet').hidden = true;
@@ -173,16 +176,6 @@ export class StopScreenController {
     d.updateCompass();
     d.mapIntent.writeStop({ sides: { locations: p.locations, selectedId: d.stopSession.selLoc, labels: d.stopView.locLabels() } });
     d.mapIntent.writeRoute({ overlay: null }); // Stop mode owns the map; the saved RouteFrame redraws on Back.
-    void d.geo.platformsFor(p.locations.map(l => l.id)).then(fs => {
-      if (d.router.mounted === 'stop' && d.stopSession.place?.id === p.id) d.mapIntent.writeStop({ islands: fs });
-    });
-    void d.geo.lanesFor(p.locations.map(l => l.id)).then(m => {
-      if (d.router.mounted === 'stop' && d.stopSession.place?.id === p.id) d.mapIntent.writeStop({ lanes: m });
-    });
-    void d.geo.crossingsNear(p.locations).then(fs => {
-      if (d.router.mounted === 'stop' && d.stopSession.place?.id === p.id) d.mapIntent.writeStop({ crossings: fs });
-    });
-    d.layoutModel.configureSheet('stop', top); // the top bar as measured before the sheet was shown
     const target: Camera = { ...frame.camera, center: [frame.camera.center[0], frame.camera.center[1]] };
     if (!d.ctl.hasPlace) {
       if (!d.onMapScreen(p.lon, p.lat)) d.jumpToStop([p.lon, p.lat]);
@@ -199,7 +192,23 @@ export class StopScreenController {
       d.ctl.render();
     }
     history.replaceState(null, '', `#/stop/${encodeURIComponent(p.id)}`);
-    d.stopSession.arrivals.start(p);
+    // The first poll (its loading paint, or a kept answer's cards laid out) and the geometry lookups wait for the next frame: the tap's
+    // task ends once the sheet is mounted and its rise and the camera have started.
+    const here = () => epoch === d.router.epoch && d.router.mounted === 'stop' && d.stopSession.place?.id === p.id;
+    requestAnimationFrame(() => {
+      if (!here()) return;
+      d.stopSession.arrivals.start(p);
+      const ids = p.locations.map(l => l.id);
+      void d.geo.platformsFor(ids).then(fs => {
+        if (d.router.mounted === 'stop' && d.stopSession.place?.id === p.id) d.mapIntent.writeStop({ islands: fs });
+      });
+      void d.geo.lanesFor(ids).then(m => {
+        if (d.router.mounted === 'stop' && d.stopSession.place?.id === p.id) d.mapIntent.writeStop({ lanes: m });
+      });
+      void d.geo.crossingsNear(p.locations).then(fs => {
+        if (d.router.mounted === 'stop' && d.stopSession.place?.id === p.id) d.mapIntent.writeStop({ crossings: fs });
+      });
+    });
     d.stopView.restorePendingStopScroll(); // existing results (if any) can take the saved scroll now
     d.updateNavControls();
     requestAnimationFrame(() => d.placeCompass());

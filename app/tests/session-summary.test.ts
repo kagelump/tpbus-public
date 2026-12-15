@@ -13,7 +13,19 @@ function setup() {
 
 const stall = (duration: '200_500ms' | '500ms_1s' | '1s_plus', work: 'search_index' | 'none' = 'none'): AnalyticsEvent => ({
   name: 'ui_stall',
-  properties: { duration, phase: 'startup', work, screen: 'map', riding: 'no', camera_moving: 'no', catalog: 'ready' },
+  properties: {
+    duration,
+    phase: 'startup',
+    work,
+    screen: 'map',
+    riding: 'no',
+    camera_moving: 'no',
+    catalog: 'ready',
+    work_before: 'map_init',
+    renderer_state: 'initializing',
+    bridge_wait: '1s_plus',
+    fresh_build: 'yes',
+  },
 });
 const searchEnded: AnalyticsEvent = {
   name: 'search_ended',
@@ -67,6 +79,11 @@ describe('session summary', () => {
       worst_stall: '1s_plus',
       stall_work: 'search_index',
       stall_screen: 'map',
+      stall_phase: 'startup',
+      stall_before: 'map_init',
+      stall_renderer: 'initializing',
+      stall_bridge: '1s_plus',
+      stall_fresh: 'yes',
       tap_issues: '1_plus',
       location: 'ok',
       lang: 'zh',

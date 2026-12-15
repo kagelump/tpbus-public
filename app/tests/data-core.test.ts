@@ -86,7 +86,13 @@ function setup(
   client.onIndex = (index, source, packs) => indexes.push({ index, source, packs });
   return { clock, kv, live, fixture, worker, client, indexes };
 }
-const settle = () => flushMicrotasks();
+/** The worker's messages, then the task the client hands a pushed index over on (a real timer: the client runs on the page's ports). */
+const settle = async () => {
+  for (let i = 0; i < 5; i++) {
+    await flushMicrotasks(50); // each index message waits for the page's ack: a round trip per part
+    await new Promise(r => setTimeout(r, 0));
+  }
+};
 /** A cached index an hour old that has every source the app wants (so it is not refreshed at once). */
 const freshCache = (): StaticIndex => {
   const ix = sourceIndex('tpe', tables());
@@ -207,7 +213,8 @@ describe('DataCore through DataClient, in process', () => {
     await s.clock.advanceAsync(2 * TTL_MS);
     expect(s.live.n.static).toBe(0);
     s.client.prefetch(['tpe:L1']);
-    expect(s.worker.requests).toHaveLength(1); // init's only: nothing is posted to a dead worker
+    // init's only (and the acks of its index): nothing is posted to a dead worker
+    expect(s.worker.requests.filter(r => r.op !== 'index-ack')).toHaveLength(1);
   });
   it('a refresh that fails validation is rejected: the index is kept, the rejection persisted and the next try waits six hours', async () => {
     const s = setup({ seed: { ...sourceIndex('tpe', tables()), builtAt: Date.UTC(2026, 10, 1) } });
@@ -462,12 +469,14 @@ describe('scheduled regions on demand (ensureRegions)', () => {
     expect(a.loaded).toEqual(['aaa', 'bbb']);
     expect(b.loaded).toEqual(['bbb']); // an unknown region is ignored
     expect(h.n).toEqual({ aaa: 1, bbb: 1 });
+    await settle(); // the client hands a pushed index over on a task of its own
     const last = s.indexes.at(-1)!;
     expect(last.source).toBe('region');
     expect(regionsOf(last.index)).toEqual(['kl', 'aaa', 'bbb']);
     expect(last.index.visitsByLocation['aaa:L1']!.filter(v => v.routeId === 'thb:R9')).toHaveLength(1);
     const posted = s.indexes.length;
     expect((await s.client.ensureRegions(['aaa'])).loaded).toEqual(['aaa']);
+    await settle();
     expect(s.indexes.length).toBe(posted); // nothing changed: no index posted
     expect(h.n.aaa).toBe(1);
   });
@@ -483,6 +492,7 @@ describe('scheduled regions on demand (ensureRegions)', () => {
     h.files.bbb = bbbBundle();
     expect((await s.client.ensureRegions(['aaa', 'bbb'])).loaded).toEqual(['aaa', 'bbb']);
     expect(h.n).toEqual({ aaa: 2, bbb: 2 });
+    await settle();
     expect(regionsOf(s.indexes.at(-1)!.index)).toEqual(['aaa', 'bbb']);
   });
 
@@ -501,6 +511,7 @@ describe('scheduled regions on demand (ensureRegions)', () => {
     await s.client.ensureRegions(['r0', 'r1', 'r2', 'r3', 'r4', 'r5']);
     await s.client.ensureRegions(['r0']); // r0 is now the most recent
     await s.client.ensureRegions(['r6', 'r7']);
+    await settle();
     const last = s.indexes.at(-1)!.index;
     expect(regionsOf(last).sort()).toEqual(['r0', 'r4', 'r5', 'r6', 'r7', 'r3'].sort());
     expect(last.routes['r1:R1']).toBeUndefined();
@@ -509,6 +520,7 @@ describe('scheduled regions on demand (ensureRegions)', () => {
     // A refreshed index lays the same regions.
     await s.client.ensureRegions(['r1']);
     expect(h.n.r1).toBe(2); // dropped, so downloaded again
+    await settle();
     expect(regionsOf(s.indexes.at(-1)!.index)).not.toContain('r3');
   });
 

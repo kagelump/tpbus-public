@@ -246,6 +246,34 @@ describe('RendererMapHost options (step 3.6c)', () => {
     const plain = new RendererMapHost({ kind: 'native', makeRenderer: failing, recovery: { maxReplacements: 2, fallBack: () => false } });
     await expect(plain.init('map', [], start)).rejects.toThrow('no renderer');
   });
+  it('tells the start-up probe a renderer that could not be made failed, and a host started again is not answered until it is', async () => {
+    const seen: string[] = [];
+    const startup = {
+      state: (started: boolean, st: { phase: string } | null, failed?: boolean) => void seen.push(`${started}:${st?.phase}:${!!failed}`),
+      resumed: () => {},
+    };
+    const broken = new RendererMapHost({
+      kind: 'native',
+      makeRenderer: () => Promise.reject(new Error('no renderer')),
+      recovery: { maxReplacements: 2, fallBack: () => true },
+      startup,
+    });
+    await broken.init('map', [], start);
+    expect(seen.at(-1)).toBe('false:undefined:true');
+    const make = () => new NativeRendererClient(bridge(), { loadBaseStyleJson: async () => undefined });
+    const host = new RendererMapHost({
+      kind: 'native',
+      makeRenderer: make,
+      recovery: { maxReplacements: 2, fallBack: () => false },
+      startup,
+    });
+    await host.init('map', [], start);
+    expect(seen.at(-1)).toBe('true:ready:false');
+    seen.length = 0;
+    await host.init('map', [], start);
+    expect(seen.slice(0, 2)).toEqual(['false:undefined:false', 'false:ready:false']); // its status before the answer: not started yet
+    expect(seen.at(-1)).toBe('true:ready:false');
+  });
   it("opens on each kind's own map band: native's (which its launch camera and the device gate's map-tap point use), gl's MapAdapter's", async () => {
     const payloads: string[] = [];
     const b = bridge(),

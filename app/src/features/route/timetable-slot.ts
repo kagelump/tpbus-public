@@ -7,15 +7,16 @@ import type { TimetableDeps } from './timetable';
 
 type Chunk = typeof TimetableChunk;
 
-/** Returns the sheet's per-render hook: call it after each render of the route sheet. */
+/** Returns the sheet's per-render hook: call it after each render of the route sheet (`patched`: an ETA tick patched it in place, so
+ *  the section is the one already wired, and an open one is only refilled). */
 export function routeTimetableSlot(d: TimetableDeps, importChunk: () => Promise<Chunk> = () => import('./timetable')) {
   let chunk: Chunk | null = null,
     loading = false,
     cur: [HTMLDetailsElement, RouteDetail] | null = null;
-  return (scope: ParentNode, detail: RouteDetail): void => {
+  return (scope: ParentNode, detail: RouteDetail, patched = false): void => {
     const section = scope.querySelector<HTMLDetailsElement>('details[data-route-timetable]');
-    if (!section) return;
-    if (chunk) return chunk.mount(section, detail, d);
+    if (!section || (patched && !chunk)) return;
+    if (chunk) return patched ? chunk.refill(section) : chunk.mount(section, detail, d);
     if (!d.hosts) return section.parentElement?.remove();
     cur = [section, detail];
     section.addEventListener('toggle', () => {

@@ -25,7 +25,7 @@ const core = new DataCore({
   regionFile: downloadRegionFile,
   pinFixes: loadShippedPinFixes,
 });
-const serve = serveDataCore(core, m => scope.postMessage(m), liveClock);
+const serve = serveDataCore(core, m => scope.postMessage(m), liveClock, liveScheduler);
 scope.onmessage = (ev: MessageEvent<DataRequest>) => {
   if (ev.data.op === 'init') enablePerf(!!ev.data.perf);
   return serve(ev.data);

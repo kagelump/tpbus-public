@@ -1,5 +1,7 @@
 import { reminderCauses, type OpenList } from '../measurement/causes';
 import { WORK_KINDS } from '../measurement/work';
+import { RENDERER_STATES } from '../measurement/startup-state';
+import { BRIDGE_WAITS } from '../measurement/native-calls';
 
 const sources = ['map', 'search', 'stop_sheet', 'route_sheet', 'favorites', 'reminder'] as const;
 const searchModes = ['text', 'route_keypad'] as const;
@@ -51,6 +53,12 @@ export const CATALOG_FIELDS = {
     worst_stall: [...stallDurations, 'none'],
     stall_work: stallWork,
     stall_screen: [...screens, 'none'],
+    // The worst stall's start-up context, as ui_stall carries it ('none' without a stall; bridge 'none' also means no wait).
+    stall_phase: [...phases, 'none'],
+    stall_before: stallWork,
+    stall_renderer: [...RENDERER_STATES, 'none'],
+    stall_bridge: BRIDGE_WAITS,
+    stall_fresh: [...yesNo, 'none'],
     tap_issues: ['0', '1_plus'],
     location: ['ok', 'off', 'denied', 'unsupported', 'unknown'],
     lang: ['zh', 'en'],
@@ -105,6 +113,10 @@ export const CATALOG_FIELDS = {
     riding: yesNo,
     camera_moving: yesNo,
     catalog: catalogStates,
+    work_before: stallWork,
+    renderer_state: RENDERER_STATES,
+    bridge_wait: BRIDGE_WAITS,
+    fresh_build: yesNo,
   },
   search_tap_unresponsive: { symptom: ['late', 'no_focus'], phase: phases, work: stallWork },
 } as const satisfies Record<string, Record<string, readonly string[]>>;

@@ -212,6 +212,10 @@ it('the analytics port tracks the new events', () => {
     riding: 'no',
     camera_moving: 'no',
     catalog: 'ready',
+    work_before: 'native_reply',
+    renderer_state: 'first_frame_pending',
+    bridge_wait: '250ms_1s',
+    fresh_build: 'yes',
   } as const;
   expect(cleanEvent({ name: 'ui_stall', properties: stall })).not.toBeNull();
   expect(

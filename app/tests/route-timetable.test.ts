@@ -5,9 +5,11 @@ import * as chunk from '../src/features/route/timetable';
 import { timetableHtml } from '../src/features/route/timetable';
 import type { RouteDetail } from '../src/core/route-detail';
 import type { Lang } from '../src/core/i18n';
+import { patchRouteSheet } from '../src/ui/route-detail';
 
 // 2026-12-14 08:00 Taipei, a Monday.
 const NOW = Date.UTC(2026, 11, 14, 0, 0);
+let clockNow = NOW;
 const HOSTS = { tpe: 'https://feeds/blobbus', ntpc: 'https://feeds/ntpcbus' };
 const labels = { 'tpe:P1': { zh: 'B1', en: '' }, 'tpe:P2': { zh: 'B2', en: '' } };
 const detail = (routeId = 'tpe:R1'): RouteDetail =>
@@ -43,7 +45,7 @@ function setup(o: { fetch?: (url: string) => Promise<unknown>; hosts?: typeof HO
       hosts: o.hosts === undefined ? HOSTS : o.hosts,
       fetch: fetch as <T>(url: string) => Promise<T>,
       lang: () => o.lang ?? 'en',
-      now: () => NOW,
+      now: () => clockNow,
     },
     importChunk,
   );
@@ -52,7 +54,7 @@ function setup(o: { fetch?: (url: string) => Promise<unknown>; hosts?: typeof HO
     mount(document.body, d);
     return document.querySelector<HTMLDetailsElement>('details');
   };
-  return { fetch, importChunk, render };
+  return { fetch, importChunk, render, mount };
 }
 const open = async (el: HTMLDetailsElement) => {
   el.open = true;
@@ -63,6 +65,7 @@ const open = async (el: HTMLDetailsElement) => {
 const BASE_INDEX = INDEX;
 afterEach(() => {
   chunk.resetForTest();
+  clockNow = NOW;
   INDEX = BASE_INDEX;
 });
 
@@ -100,6 +103,35 @@ describe('route timetable section', () => {
     await flush();
     expect(again.open).toBe(true);
     expect(again.querySelectorAll('.rd-tt-dep')).toHaveLength(2);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+  it('an ETA tick patches the sheet around an open timetable: its filled body stays, refilled in place to the minute', async () => {
+    const { fetch, mount } = setup();
+    document.body.innerHTML = '<div id="route-sheet"></div>';
+    const scope = document.getElementById('route-sheet')!;
+    const sheet = (eta: string) =>
+      `<ol class="rd-stop-list"><li><button class="rd-stop" data-focus-key="rd:1">站 <span class="rd-eta">${eta}</span></button></li></ol>${sectionHtml('tpe:R1')}`;
+    expect(patchRouteSheet(scope, false, sheet('3 min'))).toBe(false);
+    mount(scope, detail());
+    const section = scope.querySelector<HTMLDetailsElement>('details')!;
+    await open(section);
+    const body = section.querySelector('[data-tt-body]')!;
+    const first = body.querySelector('li')!;
+    const before = body.innerHTML;
+    expect(body.querySelectorAll('.rd-tt-dep')).toHaveLength(2);
+    // The fresh markup still carries "Loading timetable…" in the body: it is not compared, so the tick patches.
+    expect(patchRouteSheet(scope, true, sheet('2 min'))).toBe(true);
+    mount(scope, detail(), true);
+    expect(scope.querySelector('details')).toBe(section);
+    expect(section.open).toBe(true);
+    expect(scope.querySelector('.rd-eta')?.textContent).toBe('2 min');
+    expect(body.innerHTML).toBe(before); // nothing moved within the minute: untouched
+    expect(body.querySelector('li')).toBe(first);
+    // Later that evening a tick refills it: the last bus has passed and says so.
+    clockNow = NOW + 14.5 * 3600_000;
+    expect(patchRouteSheet(scope, true, sheet('1 min'))).toBe(true);
+    mount(scope, detail(), true);
+    expect([...body.querySelectorAll('li')].map(li => li.textContent)).toContain('22:00 Last bus (passed)');
     expect(fetch).toHaveBeenCalledTimes(3);
   });
   it('opens the re-rendered section when the sheet re-rendered while the chunk loaded', async () => {

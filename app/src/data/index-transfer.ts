@@ -22,6 +22,8 @@ export const PART_LOCATIONS = 1500;
 /** Some boarding locations or some stops' visit lists: a part of an index on its way to the page, posted before its head. */
 export interface IndexPart {
   event: 'index-part';
+  /** Its number, which the page's ack echoes (data/worker-protocol.ts). */
+  n?: number;
   locations?: Record<Id, StopLocation>;
   visits?: Record<Id, RouteVisit[]>;
 }
