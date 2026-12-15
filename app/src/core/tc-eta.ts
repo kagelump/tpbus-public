@@ -1,6 +1,8 @@
-// Taichung's bus site (citybus.taichung.gov.tw, feed `tc`): its GraphQL API (`POST /ebus/graphql`), one request per route for both
-// directions (`route(xno)`: `estimateTimes` per stop and `buses`), read into the same shape as a Keelung eBus direction (core/kl-eta) so
-// the intercity service holds, ages and maps it the same way.
+// Taichung's bus site (citybus.taichung.gov.tw, feed `tc`): its GraphQL API (`POST /ebus/graphql`). One `route(xno)` request answers
+// both directions (`estimateTimes` per stop and `buses`); the service holds each direction on its own, so a route with both directions
+// in view is asked twice per reuse window (services/intercity REUSE_MS). Each answer is read into the same shape as a Keelung eBus
+// direction (core/kl-eta) so the intercity service holds, ages and maps it the same way. Rows keep the answer's order (route 300 lists
+// each direction's stops in TDX order; `estimateTimes` carries no order field).
 //
 // The site's route `xno` is the TDX RouteID (395 of its 397 routes, 2026-12-15) and a stop's `sid` is the TDX StopID; `goBack` 1 is
 // TDX Direction 0 and 2 is Direction 1. So a live direction is the RouteID and `goback`, and its rows map onto the pattern by stop
@@ -48,7 +50,7 @@ export function tcCode(n: Record<string, unknown>, now: number): { code: number 
   }
   if (n.isOperationDay === false) return { code: -4, info: '', plate: null };
   const at = CLOCK.test(come) ? clockTimeNear(come, now) : null;
-  return { code: -1, info: at !== null && at >= now - 60_000 ? come : '', plate: null };
+  return { code: -1, info: at !== null && at >= now ? come : '', plate: null };
 }
 
 /**

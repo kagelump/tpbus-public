@@ -42,6 +42,7 @@ describe('route(xno) rows', () => {
     });
     expect(tcCode({ etas: [{ etaTime: 0, busId: 'KKA-5785' }] }, now)).toEqual({ code: 0, info: '', plate: 'KKA-5785' });
     expect(tcCode({ etas: [], comeTime: '21:20' }, now)).toEqual({ code: -1, info: '21:20', plate: null });
+    expect(tcCode({ etas: [], comeTime: '20:59' }, now + 30_000).info).toBe(''); // a minute gone is not ahead
     // A bus already gone: no time from the site, so the timetable says when the next one is.
     expect(tcCode({ etas: [], comeTime: '20:40' }, now)).toEqual({ code: -1, info: '', plate: null });
     expect(tcCode({ etas: [], isOperationDay: false }, now).code).toBe(-4);
