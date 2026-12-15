@@ -247,6 +247,14 @@ public struct WireSemanticHighlight: Codable, Equatable {
   public var towardStart: Bool? = nil
   /** A lane or bay as wide as its road, in metres; nil uses the lane width. */
   public var widthMetres: Double? = nil
+  /** `planLeg` only: a train ride's official line colour (`#RRGGBB`), drawn over `colorIndex`'s slot. */
+  public var colour: String? = nil
+
+  /** `colour` when it is a well-formed `#RRGGBB`, else nil (the slot colour is used). */
+  public var lineHex: String? {
+    guard let c = colour, c.count == 7, c.first == "#", c.dropFirst().allSatisfy({ $0.isHexDigit }) else { return nil }
+    return c
+  }
 }
 
 public struct WireCalloutTarget: Codable, Equatable {

@@ -1816,7 +1816,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
             "id": h.id,
             "kind": h.kind,
             "selected": (h.selected ?? false) ? 1 : 0,
-            "color": h.colorIndex.map { Self.paletteHex[(($0 % 5) + 5) % 5] } ?? "#26598f",
+            "color": h.lineHex ?? h.colorIndex.map { Self.paletteHex[(($0 % 5) + 5) % 5] } ?? "#26598f",
           ]
           hlLines.append(f)
         }
