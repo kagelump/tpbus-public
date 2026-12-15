@@ -5,7 +5,8 @@
 // `stop_sheet` work on a phone at a big stop; the DOM a patch leaves must be the one a rebuild would.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { patchHtml } from '../src/ui/patch-html';
-import { patchRouteSheet } from '../src/ui/route-detail';
+import { patchRouteSheet, renderRouteSheetHtml } from '../src/ui/route-detail';
+import { buildRouteDetail } from '../src/core/route-detail';
 import { nextStopLabel } from '../src/core/label';
 import { StopSheetView, type StopSheetViewDeps } from '../src/features/stop/view';
 import { StopController, type StopControllerDeps } from '../src/features/stop/controller';
@@ -153,6 +154,80 @@ describe('patchHtml', () => {
     expect(li.querySelector('.rr-bell-slot')).not.toBeNull();
     expect(scope.querySelector('.rd-eta')!.textContent).toBe('2 分');
     expect(patchRouteSheet(scope, false, rows('1 分'))).toBe(false); // not a tick: rebuilt as before
+  });
+
+  it('the route sheet in a failure: a tick 10 s later patches the note but changes no live region text (no re-announcement)', () => {
+    const at = Date.UTC(2026, 11, 3, 4);
+    const v = (seq: number, locationId: string, direction: 0 | 1) => ({
+      routeId: 'tpe:R1',
+      stopId: `tpe:S${seq}${direction}`,
+      direction,
+      seq,
+      locationId,
+      name: locationId,
+    });
+    const index = {
+      builtAt: 0,
+      locations: { [A1.id]: A1, [NEXT.id]: NEXT },
+      routes: { 'tpe:R1': { id: 'tpe:R1', name: '1', departure: '起', destination: '迄' } },
+      visitsByLocation: {},
+      sequences: { 'tpe:R1:0': [v(0, A1.id, 0), v(1, NEXT.id, 0)], 'tpe:R1:1': [v(0, NEXT.id, 1), v(1, A1.id, 1)] },
+    } as unknown as StaticIndex;
+    const detail = buildRouteDetail(index, 'tpe:R1')!;
+    document.body.innerHTML = '<div id="route-sheet"></div>';
+    const scope = document.getElementById('route-sheet')!;
+    const live = () => [...scope.querySelectorAll('[role=status], [aria-live]')];
+    for (const lang of ['zh-Hant', 'en'] as const) {
+      const sheet = (now: number) =>
+        renderRouteSheetHtml(
+          detail,
+          { direction: 0, arrivalPhase: 'error', retryAt: at + 60_000 },
+          { now, fetchedAt: at, sourceUpdatedAt: at, byOccurrence: { 1: { status: 'eta', etaSeconds: 600 - (now - at) / 1000 } } },
+          lang,
+        );
+      patchRouteSheet(scope, false, sheet(at + 42_000));
+      const regions = live(),
+        texts = regions.map(el => el.textContent),
+        note = scope.querySelector('.rd-fallback')!,
+        noteText = note.textContent;
+      expect(texts).toContain(lang === 'en' ? 'Update failed' : '更新失敗');
+      expect(patchRouteSheet(scope, true, sheet(at + 52_000))).toBe(true);
+      expect(note.textContent).not.toBe(noteText); // the age and the countdown moved...
+      expect(note.textContent).toBe(
+        lang === 'en'
+          ? 'Update failed; showing data fetched 52 seconds ago · Retrying automatically in about 8 seconds · Retry'
+          : '更新失敗，顯示 52 秒前取得的資料 · 約 8 秒後自動重試 · 重試',
+      );
+      // ...but every live region that survived the patch reads as before.
+      const after = live();
+      expect(after).toEqual(regions);
+      expect(after.map(el => el.textContent)).toEqual(texts);
+    }
+  });
+
+  it('the route sheet: mounted fare rows and an opened timetable stay as their own code filled them, and the tick still patches', () => {
+    document.body.innerHTML = '<div id="route-sheet"></div>';
+    const scope = document.getElementById('route-sheet')!;
+    const sheet = (eta: string) =>
+      `<ol class="rd-stop-list"><li><button class="rd-stop" data-focus-key="rd:1"><span class="rd-eta">${eta}</span></button></li></ol>` +
+      '<details data-route-info open><summary data-focus-key="rd:info">Route info</summary><div class="rd-fares" data-route-fares="0" hidden></div></details>' +
+      '<details data-route-timetable="tpe:R1"><summary data-focus-key="rd:timetable">Today</summary><div data-tt-body><p role="status">Loading timetable…</p></div></details>';
+    patchRouteSheet(scope, false, sheet('3 分'));
+    const fares = scope.querySelector<HTMLElement>('[data-route-fares]')!,
+      tt = scope.querySelector<HTMLElement>('[data-tt-body]')!;
+    fares.innerHTML = '<dl><div><dt>Adult</dt><dd>15</dd></div></dl>';
+    fares.hidden = false;
+    tt.innerHTML = '<ul><li>07:00</li><li>08:00</li></ul>';
+    const fareRows = fares.innerHTML,
+      times = tt.innerHTML;
+    rebuilds.clear();
+    expect(patchRouteSheet(scope, true, sheet('2 分'))).toBe(true);
+    expect(rebuilds.get('route-sheet')).toBeUndefined();
+    expect(scope.querySelector('[data-route-fares]')).toBe(fares);
+    expect(fares.hidden).toBe(false);
+    expect(fares.innerHTML).toBe(fareRows);
+    expect(tt.innerHTML).toBe(times);
+    expect(scope.querySelector('.rd-eta')!.textContent).toBe('2 分');
   });
 });
 

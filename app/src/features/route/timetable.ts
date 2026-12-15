@@ -25,6 +25,7 @@ import {
   type TimetableBranch,
 } from '../../core/timetable';
 import { esc } from '../../ui/cards';
+import { patchHtml } from '../../ui/patch-html';
 
 type Entry = { state: 'loading' } | { state: 'ready'; day: CityDay } | { state: 'error' };
 
@@ -56,6 +57,8 @@ const cityOf = (routeId: string): City | null => (routeId.startsWith('tpe:') ? '
 
 /** Each rendered section's refill, so a download that settles refills every open section (whichever route opened it first). */
 const fills = new WeakMap<Element, () => void>();
+/** An ETA tick patched the sheet and kept this section's body (ui/patch-html `opaque`): bring its past/now marks up to the minute. */
+export const refill = (section: Element): void => fills.get(section)?.();
 const refillOpen = () => {
   for (const el of document.querySelectorAll<HTMLDetailsElement>('details[data-route-timetable][open]')) fills.get(el)?.();
 };
@@ -78,9 +81,13 @@ export function mount(section: HTMLDetailsElement, detail: RouteDetail, d: Timet
   const body = section.querySelector<HTMLElement>('[data-tt-body]');
   const fill = () => {
     if (!section.open || !body) return;
-    body.innerHTML = branches.length
-      ? bodyHtml(city, branches, hosts, d)
-      : `<p class="rd-note">${tr(d.lang(), '目前無法把這條路線對應到時刻表。', "This route can't be matched to a timetable right now.")}</p>`;
+    // Patched in place when only the times' past/now marks moved (an ETA tick refills it), so focus and scroll inside it stay.
+    patchHtml(
+      body,
+      branches.length
+        ? bodyHtml(city, branches, hosts, d)
+        : `<p class="rd-note">${tr(d.lang(), '目前無法把這條路線對應到時刻表。', "This route can't be matched to a timetable right now.")}</p>`,
+    );
   };
   fills.set(section, fill);
   section.addEventListener('toggle', () => {

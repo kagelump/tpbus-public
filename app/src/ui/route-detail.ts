@@ -26,7 +26,7 @@ import {
 } from '../core/route-detail';
 import { esc } from './cards';
 import { type Lang, tr, nameFor, DEFAULT_LANG, reportButtonLabel } from '../core/i18n';
-import { failedFetchAgeText, retryCountdownText } from '../core/refresh';
+import { failedFetchAgeParts, retryCountdownText } from '../core/refresh';
 import { routeSequenceScopeNote } from '../core/scope';
 import { patchHtml } from './patch-html';
 
@@ -42,6 +42,7 @@ export function patchRouteSheet(scope: HTMLElement, inPlace: boolean, html: stri
       skip: '.rr-bell-slot, .rr-inline, .rr-mark',
       keepClasses: ['rr-has-bell', 'rr-destination'],
       keepAttrs: ['open', 'data-at-top'],
+      opaque: '[data-tt-body], [data-route-fares]', // filled by features/route (timetable, fares); a tick refills an open timetable
     });
   scope.innerHTML = html;
   return false;
@@ -494,8 +495,8 @@ const hasFetchedAt = (arrivals: RouteSheetArrivals | null): arrivals is RouteShe
   !!arrivals && arrivals.fetchedAt !== undefined && Number.isFinite(arrivals.fetchedAt);
 /**
  * The failure note, worded like the stop sheet: with kept rows it says how long ago they were fetched; otherwise that arrival
- * times could not be updated. Either way it counts down to the automatic retry. Only the first part is a live region, so the
- * 10 s display tick does not re-announce the countdown.
+ * times could not be updated. Either way it counts down to the automatic retry. Only the fixed failure phrase is a live region, so
+ * the 10 s display tick (which patches this note in place) re-announces neither the age nor the countdown.
  */
 const arrivalFallback = (
   phase: RouteArrivalPhase | undefined,
@@ -506,14 +507,15 @@ const arrivalFallback = (
 ): string => {
   if (phase === 'offline') return `<p class="rd-note rd-fallback" role="status">${tr(lang, '離線中', 'Offline')}</p>`;
   if (phase !== 'error' && phase !== 'retry-scheduled') return '';
-  const head = hasFetchedAt(arrivals)
-    ? failedFetchAgeText(arrivals.fetchedAt, now, lang)
-    : tr(lang, '無法更新到站時間', 'Could not update arrival times');
+  // The live region holds only the fixed failure; the age beside it changes every tick and is read with the note, never announced.
+  const [head, age] = hasFetchedAt(arrivals)
+    ? failedFetchAgeParts(arrivals.fetchedAt, now, lang)
+    : [tr(lang, '無法更新到站時間', 'Could not update arrival times'), ''];
   const retry =
     phase === 'error'
       ? ` · <button type="button" class="rd-arrival-retry" data-focus-key="rd:retry">${tr(lang, '重試', 'Retry')}</button>`
       : '';
-  return `<p class="rd-note rd-fallback"><span role="status">${esc(head)}</span> · <span class="rd-retry-countdown">${esc(retryCountdownText(retryAt, now, lang))}</span>${retry}</p>`;
+  return `<p class="rd-note rd-fallback"><span role="status">${esc(head)}</span>${age && `<span class="rd-fetched-age">${esc(age)}</span>`} · <span class="rd-retry-countdown">${esc(retryCountdownText(retryAt, now, lang))}</span>${retry}</p>`;
 };
 /** Only the loop request failed: its rows are kept with their own clocks, or there are none; never silently dropped. */
 const loopFailureNotice = (dir: RouteDirectionDetail, arrivals: RouteSheetArrivals | null, now: number, lang: Lang): string => {

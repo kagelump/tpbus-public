@@ -12,6 +12,9 @@ export interface PatchOptions {
   keepClasses?: readonly string[];
   /** Attributes the person changes (a disclosure's `open`): kept as they are on the element when the markup differs. */
   keepAttrs?: readonly string[];
+  /** Elements other code fills after a render (a timetable, fare rows): compared by tag and identity only; their attributes and
+   *  children, on screen and in the new markup alike, are neither compared nor written. */
+  opaque?: string;
 }
 
 /** Attributes that say which element this is: a different value is a different element, so the shape changed. */
@@ -26,21 +29,22 @@ const children = (n: Node, skip: string | undefined): Node[] => {
 };
 
 /** Whether `live` and `next` are the same tree of elements (text may differ). */
-function sameShape(live: Node, next: Node, skip: string | undefined): boolean {
+function sameShape(live: Node, next: Node, o: PatchOptions): boolean {
   if (live.nodeType !== next.nodeType) return false;
   if (live.nodeType === Node.ELEMENT_NODE) {
     const a = live as Element,
       b = next as Element;
     if (a.tagName !== b.tagName) return false;
     for (const k of IDENTITY) if (a.getAttribute(k) !== b.getAttribute(k)) return false;
+    if (o.opaque && a.matches(o.opaque)) return b.matches(o.opaque);
   } else if (live.nodeType !== Node.TEXT_NODE && live.nodeType !== Node.COMMENT_NODE) return false;
-  return sameChildren(live, next, skip);
+  return sameChildren(live, next, o);
 }
-function sameChildren(live: Node, next: Node, skip: string | undefined): boolean {
-  const x = children(live, skip),
+function sameChildren(live: Node, next: Node, o: PatchOptions): boolean {
+  const x = children(live, o.skip),
     y = children(next, undefined);
   if (x.length !== y.length) return false;
-  for (let i = 0; i < x.length; i++) if (!sameShape(x[i]!, y[i]!, skip)) return false;
+  for (let i = 0; i < x.length; i++) if (!sameShape(x[i]!, y[i]!, o)) return false;
   return true;
 }
 
@@ -51,6 +55,7 @@ function apply(live: Node, next: Node, o: PatchOptions): void {
   }
   const a = live as Element,
     b = next as Element;
+  if (o.opaque && a.matches(o.opaque)) return;
   for (const name of a.getAttributeNames())
     if (!b.hasAttribute(name) && !o.keepAttrs?.includes(name) && name !== 'class') a.removeAttribute(name);
   for (const name of b.getAttributeNames()) {
@@ -76,7 +81,7 @@ export function patchHtml(el: Element, html: string, o: PatchOptions = {}): bool
   parser ??= document.createElement('template');
   parser.innerHTML = html;
   const next = parser.content;
-  if (!el.firstChild || !sameChildren(el, next, o.skip)) {
+  if (!el.firstChild || !sameChildren(el, next, o)) {
     parser.innerHTML = '';
     el.innerHTML = html;
     return false;

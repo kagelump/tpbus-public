@@ -3501,7 +3501,7 @@ export function bootstrap(env: AppEnv): void {
     );
     const patched = patchRouteSheet(scope, tick && liveScroll !== undefined, html); // a tick: same rows patched, timetable and fares kept
     presentRideRoute(frame, detail);
-    if (!patched) mountTimetable(scope, detail);
+    mountTimetable(scope, detail, patched);
     if (keepInfoOpen) scope.querySelector('[data-route-info]')?.setAttribute('open', '');
     if (!patched) mountFares(scope, detail);
     if (keepAlertsOpen) scope.querySelector('.rd-alerts')?.setAttribute('open', '');
