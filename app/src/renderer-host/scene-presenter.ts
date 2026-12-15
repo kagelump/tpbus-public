@@ -13,6 +13,7 @@ import {
   type BasemapState,
   type BikeCountsState,
   type BikeStationsState,
+  type MetroLayerState,
   type CameraAxes,
   type CameraCheckpoint,
   type CameraCommand,
@@ -328,6 +329,12 @@ export class ScenePresenter {
     const caps = this.capabilities;
     if (!caps?.bikeStations || (parts.bikeCounts && !caps.bikeCounts)) return;
     this.commit({ replace: parts });
+  }
+
+  /** The MRT layer (§21): sent only to a renderer that switches it (the host sends it again once one reports it). */
+  updateMetro(metro: MetroLayerState): void {
+    if (!this.capabilities?.metroLayer) return;
+    this.commit({ replace: { metro } });
   }
 
   updateLocation(location: LocationPresentation): void {
@@ -682,4 +689,15 @@ export class ScenePresenter {
 }
 
 /** State parts the presenter does not resend when unchanged (commit). */
-const DEDUPED_PARTS = ['viewport', 'basemap', 'signals', 'location', 'interaction', 'profile', 'watches', 'bikes', 'bikeCounts'] as const;
+const DEDUPED_PARTS = [
+  'viewport',
+  'basemap',
+  'signals',
+  'location',
+  'interaction',
+  'profile',
+  'watches',
+  'bikes',
+  'bikeCounts',
+  'metro',
+] as const;

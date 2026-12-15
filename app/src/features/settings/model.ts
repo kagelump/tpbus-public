@@ -37,7 +37,7 @@ export function menuStep(index: number, count: number, key: string): number | nu
 }
 
 /** The Settings page's switches, each by the setting it flips. */
-export type MenuToggle = 'showBuses' | 'lowPowerRide' | 'bus3d';
+export type MenuToggle = 'showBuses' | 'lowPowerRide' | 'bus3d' | 'showMetro';
 
 /**
  * A switch's next value, or undefined when it cannot change now: 3D buses are greyed out until live buses are on. Low-power follow

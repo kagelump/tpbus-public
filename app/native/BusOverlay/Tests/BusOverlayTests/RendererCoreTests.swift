@@ -394,6 +394,22 @@ final class RendererCoreTests: XCTestCase {
     XCTAssertEqual(hit["id"] as? String, "TPE1")
   }
 
+  func testMetroLayerStateDecodesAndPicksOneSetOfLayers() throws {
+    let tx = try JSONDecoder().decode(
+      WireSceneTransaction.self,
+      from: Data(#"{"generation":1,"revision":2,"replace":{"metro":{"visible":true,"dim":true}}}"#.utf8)
+    )
+    XCTAssertEqual(tx.replace.metro, WireMetroLayerState(visible: true, dim: true))
+    XCTAssertEqual(tx.replace.partNames, ["metro"])
+    let dim = WireMetroLayerState(visible: true, dim: true), full = WireMetroLayerState(visible: true), off = WireMetroLayerState(visible: false)
+    XCTAssertTrue(dim.shows(layer: "metro-dim-line"))
+    XCTAssertFalse(dim.shows(layer: "metro-line"))
+    XCTAssertTrue(full.shows(layer: "metro-line"))
+    XCTAssertFalse(full.shows(layer: "metro-dim-line"))
+    XCTAssertFalse(off.shows(layer: "metro-line"))
+    XCTAssertFalse(off.shows(layer: "metro-dim-line"))
+  }
+
   func testBikeCountsDecodeAndMalformedOnesAreRejected() throws {
     let tx = try JSONDecoder().decode(
       WireSceneTransaction.self,

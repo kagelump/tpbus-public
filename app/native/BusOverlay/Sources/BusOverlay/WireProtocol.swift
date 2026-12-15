@@ -612,6 +612,24 @@ public struct WireBikeCountsState: Codable, Equatable {
   public static func tone(_ t: Int) -> Int { (0 ... 3).contains(t) ? t : 0 }
 }
 
+/** The MRT layer (contract §21): its style layers come in the base style the page compiles (ids `metro-…`, the faint set `metro-dim-…`);
+ *  the renderer only switches which set shows: none unless `visible`, the faint one when `dim`. */
+public struct WireMetroLayerState: Codable, Equatable {
+  public let visible: Bool
+  public var dim: Bool? = nil
+
+  public init(visible: Bool, dim: Bool? = nil) {
+    self.visible = visible
+    self.dim = dim
+  }
+
+  /** Whether the style layer `id` (one of the MRT layer's) shows in this state. */
+  public func shows(layer id: String) -> Bool {
+    guard visible else { return false }
+    return id.hasPrefix("metro-dim-") == (dim == true)
+  }
+}
+
 public struct WireSceneSnapshot: Codable, Equatable {
   public let contextEpoch: Int
   public let viewport: WireViewport
@@ -626,6 +644,8 @@ public struct WireSceneSnapshot: Codable, Equatable {
   /** Absent: hidden (a page that never sends it, or an older one). */
   public var bikes: WireBikeStationsState? = nil
   public var bikeCounts: WireBikeCountsState? = nil
+  /** Absent: the style's own visibility (the free map's set on, the faint one off). */
+  public var metro: WireMetroLayerState? = nil
 
   public init(
     contextEpoch: Int,
@@ -639,7 +659,8 @@ public struct WireSceneSnapshot: Codable, Equatable {
     profile: WireRenderProfile,
     watches: [WireFramingWatch]? = nil,
     bikes: WireBikeStationsState? = nil,
-    bikeCounts: WireBikeCountsState? = nil
+    bikeCounts: WireBikeCountsState? = nil,
+    metro: WireMetroLayerState? = nil
   ) {
     self.contextEpoch = contextEpoch
     self.viewport = viewport
@@ -653,6 +674,7 @@ public struct WireSceneSnapshot: Codable, Equatable {
     self.watches = watches
     self.bikes = bikes
     self.bikeCounts = bikeCounts
+    self.metro = metro
   }
 }
 
@@ -669,6 +691,7 @@ public struct WireSceneReplace: Codable, Equatable {
   public var watches: [WireFramingWatch]? = nil
   public var bikes: WireBikeStationsState? = nil
   public var bikeCounts: WireBikeCountsState? = nil
+  public var metro: WireMetroLayerState? = nil
 }
 
 extension WireSceneReplace {
@@ -686,6 +709,7 @@ extension WireSceneReplace {
     if watches != nil { out.append("watches") }
     if bikes != nil { out.append("bikes") }
     if bikeCounts != nil { out.append("bikeCounts") }
+    if metro != nil { out.append("metro") }
     return out
   }
 }

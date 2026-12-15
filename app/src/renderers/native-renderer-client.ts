@@ -27,6 +27,7 @@ import { tileIndex } from '../data/tile-cache';
 import { work } from '../measurement/work';
 import type { TileHost } from '../data/tile-hosts';
 import { isThemeId, themeStyle, THEMES } from '../core/theme';
+import { nativeMetroInjector, type NativeMetroInjector } from './native-metro';
 
 export interface NativeRendererBridge {
   initialize(opts: { payload: string }): Promise<{
@@ -79,11 +80,13 @@ export function compileNativeBaseStyle(
   stopTheme?: string,
   language?: BasemapState['language'],
   host: TileHost = tileIndex().host(),
+  metro: NativeMetroInjector | null = null,
 ): string {
   const themed = themeStyle(rawStyle as never, { map: theme as never, stop: (stopTheme ?? theme) as never }) as unknown as Record<
     string,
     unknown
   >;
+  metro?.(themed as never); // the MRT layer (§21): its layers below the base labels, the base map's own subway hidden under it
   const stateObj = (themed.state ?? {}) as Record<string, { default?: unknown }>;
   const defaults = Object.fromEntries(Object.entries(stateObj).map(([k, v]) => [k, v?.default ?? null]));
   const walk = (v: unknown): unknown => {
@@ -173,8 +176,10 @@ export class NativeRendererClient implements TPBusRenderer, RendererDiagnostics 
       (async (theme, stopTheme) => {
         try {
           void tileIndex().check(); // a failover takes effect on the next style compile (resume, relaunch)
-          const base = await loadBaseStyle(fetch);
-          return work('base_style', () => compileNativeBaseStyle(base as unknown as Record<string, unknown>, theme, stopTheme));
+          const [base, metro] = await Promise.all([loadBaseStyle(fetch), nativeMetroInjector()]);
+          return work('base_style', () =>
+            compileNativeBaseStyle(base as unknown as Record<string, unknown>, theme, stopTheme, undefined, undefined, metro),
+          );
         } catch {
           return undefined; // Native plugin falls back to bundled public/style-liberty.json
         }

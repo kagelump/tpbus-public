@@ -95,6 +95,11 @@ export function invalidSceneParts(replace: SceneTransaction['replace']): boolean
   )
     return true;
   if (replace.bikeCounts && !validBikeCounts(replace.bikeCounts)) return true;
+  if (
+    replace.metro &&
+    (typeof replace.metro.visible !== 'boolean' || (replace.metro.dim !== undefined && typeof replace.metro.dim !== 'boolean'))
+  )
+    return true;
   if (replace.watches) {
     const ids = new Set<string>();
     for (const w of replace.watches) {

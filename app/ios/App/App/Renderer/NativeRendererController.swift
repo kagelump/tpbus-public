@@ -469,7 +469,8 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       profile: tx.replace.profile ?? prev.profile,
       watches: tx.replace.watches ?? prev.watches,
       bikes: tx.replace.bikes ?? prev.bikes,
-      bikeCounts: tx.replace.bikeCounts ?? prev.bikeCounts
+      bikeCounts: tx.replace.bikeCounts ?? prev.bikeCounts,
+      metro: tx.replace.metro ?? prev.metro
     )
     if tx.replace.watches != nil {
       let ids = Set((scene.watches ?? []).map(\.id))
@@ -500,6 +501,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       if tx.replace.bikeCounts != nil { bikeCountsWritten = false }
       syncBikeLayer()
     }
+    if tx.replace.metro != nil && styleLoaded { syncMetroLayers() }
     if tx.replace.context != nil && styleLoaded { syncTransitContextLayers(previous: prev.context) }
     if tx.replace.basemap != nil && styleLoaded { syncBasemapPresentation() }
     if tx.replace.location != nil {
@@ -2242,6 +2244,18 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     )
   }
 
+  // MARK: - MRT layer (contract §21)
+
+  /** Shows the MRT layer's free-map or faint set, or neither. Its layers are in the base style the page compiled (`metro-…`); without a
+   *  `metro` part from the page the style's own visibility stands. Layer visibility only: no paint or expression is written here. */
+  private func syncMetroLayers() {
+    guard let state = scene.metro, let style = mapView.style else { return }
+    for layer in style.layers where layer.identifier.hasPrefix("metro-") {
+      let want = state.shows(layer: layer.identifier)
+      if layer.isVisible != want { layer.isVisible = want }
+    }
+  }
+
   // MARK: - YouBike stations (contract §20)
 
   /** Shows or hides the stations, rings the tapped one and labels it; reads the catalog the first time they are shown. */
@@ -2781,6 +2795,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     syncTransitContextLayers()
     syncSignalsLayer()
     syncBikeLayer()
+    syncMetroLayers()
     syncBasemapPresentation()
     syncRiderLayer()
   }

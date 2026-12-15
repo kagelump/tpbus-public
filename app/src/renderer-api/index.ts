@@ -550,6 +550,17 @@ export interface BikeStationsState {
   dim?: boolean;
 }
 
+/**
+ * The MRT and light-rail layer (contract §21). Its lines, stations and names are part of the base map style (core/metro-style.ts:
+ * layers `metro-…` and the faint set `metro-dim-…`), put there by the page; the renderer only switches which set shows. Sent only to a
+ * renderer that reports `metroLayer`; absent means hidden.
+ */
+export interface MetroLayerState {
+  visible: boolean;
+  /** A stop or route is open: the faint set (lines at 30%, interchange names only) instead of the free map's. Omitted: full strength. */
+  dim?: boolean;
+}
+
 /** How a counted station's badge reads (§20). The renderer draws an unknown value as `normal`. */
 export const BikeTone = { normal: 0, empty: 1, off: 2, warn: 3 } as const;
 export type BikeTone = (typeof BikeTone)[keyof typeof BikeTone];
@@ -583,6 +594,8 @@ export interface SceneSnapshot {
   bikes?: BikeStationsState;
   /** Live counts on the bike badges (§20), only to a renderer that reports `bikeCounts`. Omitted means none. */
   bikeCounts?: BikeCountsState;
+  /** The MRT layer (§21), only to a renderer that reports `metroLayer`. Omitted means hidden. */
+  metro?: MetroLayerState;
 }
 
 export interface SceneTransaction {
@@ -701,6 +714,8 @@ export interface RendererCapabilities {
   bikeStations?: boolean;
   /** The renderer draws `SceneSnapshot.bikeCounts` on the bike badges (§20). Absent: false. */
   bikeCounts?: boolean;
+  /** The renderer shows and hides the MRT layer's `metro-` style layers by `SceneSnapshot.metro` (§21). Absent: false. */
+  metroLayer?: boolean;
 }
 
 export interface RendererDiagnosticsSnapshot {

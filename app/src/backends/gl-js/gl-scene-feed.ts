@@ -14,6 +14,7 @@ import type {
   BasemapState,
   BikeCountsState,
   BikeStationsState,
+  MetroLayerState,
   LocationPresentation,
   RenderProfile,
   SignalHead,
@@ -99,6 +100,12 @@ export class GlSceneFeed implements SceneSink {
     this.bikeLook = look;
   }
   private bikeLook = 'falsefalse';
+
+  /** The MRT layer: which of its style layers show (the stop names place again round the interchange names). */
+  setMetro(metro: MetroLayerState | undefined): void {
+    this.scene.metro.setState(metro);
+    this.scene.stops.schedule(250);
+  }
 
   setBikeCounts(counts: BikeCountsState | undefined): void {
     this.scene.bikes.setCounts(counts);

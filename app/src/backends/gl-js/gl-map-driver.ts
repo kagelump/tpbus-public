@@ -29,6 +29,7 @@ import type {
   SignalHead,
   BikeCountsState,
   BikeStationsState,
+  MetroLayerState,
   TransitContext,
   Viewport,
 } from '../../renderer-api';
@@ -729,6 +730,10 @@ export class MapLibreDriver implements GlMapDriver {
 
   setBikeCounts(counts: BikeCountsState | undefined): void {
     this.scene?.setBikeCounts?.(counts);
+  }
+
+  setMetro(metro: MetroLayerState | undefined): void {
+    this.scene?.setMetro?.(metro);
   }
 
   /** Whether the map shows at all (the scene profile's visibility). */

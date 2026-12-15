@@ -16,6 +16,7 @@ import {
   type SignalHead,
   type BikeCountsState,
   type BikeStationsState,
+  type MetroLayerState,
   type StopPresentation,
   type TPBusRenderer,
   type VehicleTrack,
@@ -23,6 +24,7 @@ import {
   type RenderProfile,
 } from '../renderer-api';
 import type { BikeStation } from '../core/bike-stations';
+import type { MetroStyle } from '../core/metro-style';
 
 import { ScenePresenter } from './scene-presenter';
 import { CameraDriver, toAxes, toCamera } from './camera-driver';
@@ -110,6 +112,9 @@ interface RendererMapHostCommon {
   readonly recovery: RecoveryPolicy;
   /** The app's YouBike catalog for a renderer in the page (GL JS) that draws it from there; a native renderer reads its own file. */
   readonly bikeCatalog?: (stations: readonly BikeStation[]) => void;
+  /** The MRT layer's source and style layers for a renderer in the page (GL JS), which adds them to its map; null takes them off. A
+   *  native renderer gets them inside its base style instead (renderers/native-metro.ts). */
+  readonly metroStyle?: (style: MetroStyle | null) => void;
   /** `gl`: the renderer's MapLibre map once it is built (`glMap`: the view hook's `view.gl`, the live camera and the map's events). */
   readonly glMap?: () => GlMap | undefined;
   /** A class the page's root element takes at `init` (native: `native-map`, which lets the native map show through the page). */
@@ -369,6 +374,17 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   setBikeCatalog(stations: readonly BikeStation[]): void {
     this.opts.bikeCatalog?.(stations);
   }
+  /** The MRT layer as the app last set it (contract §21). */
+  private metro: MetroLayerState | null = null;
+  /** Show the MRT layer at full strength or faint, or hide it. A renderer without `metroLayer` shows none. */
+  setMetro(metro: MetroLayerState): void {
+    this.metro = metro;
+    this.presenter?.updateMetro(metro);
+  }
+  /** Hand the MRT layer's style to a renderer in the page (`metroStyle`); a native renderer has it in its base style. */
+  setMetroStyle(style: MetroStyle | null): void {
+    this.opts.metroStyle?.(style);
+  }
   /** What the renderer said it draws (`bikeStations`, `bikeCounts`...); undefined until it starts. */
   get caps(): RendererCapabilities | null | undefined {
     return this.presenter?.rendererCapabilities;
@@ -610,6 +626,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
 
   private noteCapabilities(caps: RendererCapabilities): void {
     if (caps.bikeStations && this.bikes) this.presenter?.updateBikes({ bikes: this.bikes }); // set before the renderer said it draws them
+    if (caps.metroLayer && this.metro) this.presenter?.updateMetro(this.metro);
     if (caps.signalDetail) this.signalFeed.refresh(); // heads sent before the capabilities came went without their look
     if (caps.stopCatalog === this.scene.rendererStopCatalog) return;
     this.scene = { ...this.scene, rendererStopCatalog: caps.stopCatalog };

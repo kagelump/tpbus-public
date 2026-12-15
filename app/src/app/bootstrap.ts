@@ -10,6 +10,7 @@ import { wireTelemetry } from './telemetry-wiring';
 import { MapCard } from '../ui/map-card';
 import type { BikeStationsController } from '../features/bikes/controller';
 import { BIKE_LOAD_ZOOM } from '../core/bike-zoom';
+import { wireMetroMap } from './metro-map';
 import { DataClient, deferredWorkerHost } from '../data/client';
 import type { DevData } from './dev-data';
 import { LIVE_POLLER_PORTS, MIN_DELAY_MS, Poller } from '../data/poller';
@@ -1000,7 +1001,10 @@ export function bootstrap(env: AppEnv): void {
   /** The follow-a-bus view: the ride, the follow FAB's bus and a ride suspended by leaving its route (features/follow, step 2.4b). */
   const follow = new FollowController({
     router,
-    rideChanged: () => bikeCtl?.refocus(),
+    rideChanged: () => {
+      bikeCtl?.refocus();
+      metroMap.sync();
+    },
     frame: () => route,
     ctl,
     camera: cameraDirector,
@@ -1152,6 +1156,7 @@ export function bootstrap(env: AppEnv): void {
     $('devbtn').textContent = tr(l, '開發者選項', 'Developer options');
     $('devtitle').textContent = tr(l, '開發者選項', 'Developer options');
     settingsView.paintChoices();
+    metroMap.paint();
     $('themestitle').textContent = tr(l, '地圖配色', 'Map colours');
     $('themesnote').textContent = tr(
       l,
@@ -1458,6 +1463,7 @@ export function bootstrap(env: AppEnv): void {
     const savedView = fixture ? null : readSavedView(homeStorage?.getItem(VIEW_KEY) ?? null, Date.now());
     const startCamera = fixture ? FIXTURE_VIEW : (savedView?.camera ?? TAIPEI_VIEW);
     if (savedView) launch.startFrom({ lat: startCamera.center[1], lon: startCamera.center[0] });
+    metroMap.provideNative();
     const tMap = nowMs(),
       mapReady = mapHost.init('map', [], startCamera);
     mapReady.catch(() => {}); // awaited below; this only keeps an early failure from being reported as unhandled meanwhile
@@ -1508,6 +1514,9 @@ export function bootstrap(env: AppEnv): void {
     mapEvents.locationTap.on(dropBikeLabel);
     language.subscribe(() => bikeCtl?.relabel());
     router.state.subscribe(() => bikeCtl?.refocus());
+    void afterPaintAndIdle().then(metroMap.mapUp); // MRT layer: again as the screen, ride, language or switch change
+    router.state.subscribe(metroMap.sync);
+    language.subscribe(metroMap.sync);
     console.info('[tpbus] boot: map loaded');
     // A finger's tap on a stop waits out a possible double tap before it opens. Start the stop's arrivals download now, so the cards
     // fill as the sheet comes up. A double tap leaves it unused: the download expires from the ETA gate's short reuse window.
@@ -4030,6 +4039,16 @@ export function bootstrap(env: AppEnv): void {
         });
     bikes(b => b.moved(zoom, center));
   }
+  const metroMap = wireMetroMap({
+    map: mapHost,
+    fetch: liveGeoFetch,
+    lang: uiLang,
+    showMetro: () => settings.get().showMetro,
+    nativeVersion: isNativeApp() ? () => nativeVersion(OTA?.updater) : null,
+    focus: () =>
+      follow.riding || router.mounted === 'plan' ? 'hidden' : router.mounted === 'stop' || router.mounted === 'route' ? 'dim' : 'normal',
+    el: $,
+  });
   /** The bottom card (a tapped light, or the chooser for overlapping stops); created once the map is up. */
   function ensureMapCard(): MapCard {
     if (mapCard) return mapCard;
@@ -4144,6 +4163,7 @@ export function bootstrap(env: AppEnv): void {
     labSwitches: paintBusesBtn,
     liveBuses: applyLiveBuses,
     cardArea: refreshCardArea,
+    metro: () => (metroMap.paint(), metroMap.sync()),
   };
   function applySettings() {
     for (const e of BOOT_EFFECTS) SETTING_EFFECTS[e]();
