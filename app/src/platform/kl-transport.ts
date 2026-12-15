@@ -5,8 +5,11 @@
 // (tao.ibus.lhy.com.tw, feed `ty`) has its own JSON API, also without CORS headers, reached the same ways (dev proxy `/__ty`): one POST
 // per direction. Its pages send a CSRF token, but the API answered without one or any cookie (2026-12-13); a 403 would mean that
 // changed, and fails the direction like any other error (the stop shows the timetable).
+// Hsinchu City's and County's bus sites (feeds `hz`, `hq`; core/hc-eta) run one older build of that system: one JSON POST per site route
+// id, answered without a CSRF token or cookie (2026-12-15), reached the same ways (dev proxies `/__hz`, `/__hq`).
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { tyRouteId } from '../core/ty-eta';
+import { hcRouteId } from '../core/hc-eta';
 import type { LiveFeed } from '../core/intercity';
 import type { KlTransport } from '../services/intercity';
 import { timeoutSignal } from './timeout-signal';
@@ -18,7 +21,7 @@ export const KL_ETA_PATH = '/IMP/jsp/rwd_api/ajax_routeinfo_pathattr.jsp';
 export const KL_DEV_PROXY = '/__kl';
 const TIMEOUT_MS = 10_000;
 /** Each vendor-API feed's site (core/intercity LiveFeed): the same ETA path, its own origin, dev proxy and `prj`. */
-export const FEED_SITES: Record<Exclude<LiveFeed, 'ty'>, { origin: string; devProxy: string; prj: string }> = {
+export const FEED_SITES: Record<'tn', { origin: string; devProxy: string; prj: string }> = {
   tn: { origin: 'https://2384.tainan.gov.tw', devProxy: '/__tn', prj: 'tn' },
 };
 /** Taoyuan's bus site: one direction's stops, ETAs and buses. */
@@ -26,9 +29,16 @@ export const TY_ORIGIN = 'https://tao.ibus.lhy.com.tw';
 export const TY_LIVE_PATH = '/ibusWeb/api/routeLive/';
 export const TY_DEV_PROXY = '/__ty';
 const tyBody = (route: number) => ({ routeIds: tyRouteId(route), withShape: false });
+/** Hsinchu's bus sites: one direction's stops and ETAs (and its line, which the site always adds). */
+export const HC_SITES: Record<'hz' | 'hq', { origin: string; devProxy: string }> = {
+  hz: { origin: 'https://hisatisfy.hccg.gov.tw', devProxy: '/__hz' },
+  hq: { origin: 'https://ibus.hsinchu.gov.tw', devProxy: '/__hq' },
+};
+export const HC_DETAILS_PATH = '/ibusWeb/ibus_gis/getRouteDetails/';
+const isHc = (feed: LiveFeed): feed is 'hz' | 'hq' => feed === 'hz' || feed === 'hq';
 
 const form = (path: number) => ({ id: String(path), goback: '0', prj: 'kl' });
-const feedForm = (feed: Exclude<LiveFeed, 'ty'>, route: number, goback: 0 | 1) => ({
+const feedForm = (feed: 'tn', route: number, goback: 0 | 1) => ({
   id: String(route),
   goback: String(goback),
   Lang: 'cht',
@@ -58,6 +68,17 @@ const nativeTransport: KlTransport = {
         readTimeout: TIMEOUT_MS,
       });
       if (r.status < 200 || r.status >= 300) throw new Error(`ty HTTP ${r.status}`);
+      return { body: r.data, receivedAt: Date.now() };
+    }
+    if (isHc(feed)) {
+      const r = await CapacitorHttp.post({
+        url: HC_SITES[feed].origin + HC_DETAILS_PATH,
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        data: { routeIds: hcRouteId(feed, route, goback) },
+        connectTimeout: TIMEOUT_MS,
+        readTimeout: TIMEOUT_MS,
+      });
+      if (r.status < 200 || r.status >= 300) throw new Error(`${feed} HTTP ${r.status}`);
       return { body: r.data, receivedAt: Date.now() };
     }
     const r = await CapacitorHttp.post({
@@ -93,6 +114,16 @@ const devProxyTransport: KlTransport = {
         signal: signal ?? timeoutSignal(TIMEOUT_MS),
       });
       if (!r.ok) throw new Error(`ty HTTP ${r.status}`);
+      return { body: await r.text(), receivedAt: Date.now() };
+    }
+    if (isHc(feed)) {
+      const r = await fetch(HC_SITES[feed].devProxy + HC_DETAILS_PATH, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ routeIds: hcRouteId(feed, route, goback) }),
+        signal: signal ?? timeoutSignal(TIMEOUT_MS),
+      });
+      if (!r.ok) throw new Error(`${feed} HTTP ${r.status}`);
       return { body: await r.text(), receivedAt: Date.now() };
     }
     const r = await fetch(FEED_SITES[feed].devProxy + KL_ETA_PATH, {

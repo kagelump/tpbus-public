@@ -168,12 +168,17 @@ export function presentLocation(input: {
       });
     }
     // An intercity direction whose live feed failed, froze or is out of reach shows the timetable: the notice says so.
-    // One notice per site whose rows fell back: Tainan's bus site for Tainan's city buses (`tnn:`), Taoyuan's for Taoyuan's (`tao:`),
-    // else Keelung eBus.
+    // One notice per site whose rows fell back: each city's bus site for its city buses (`tnn:` Tainan, `tao:` Taoyuan, `hsz:` Hsinchu
+    // City, `hsq:` Hsinchu County), else Keelung eBus.
+    const CITY_SITES: [string, string, string][] = [
+      ['tnn:', '臺南市公車', 'Tainan bus'],
+      ['tao:', '桃園市公車', 'Taoyuan bus'],
+      ['hsz:', '新竹市公車', 'Hsinchu City bus'],
+      ['hsq:', '新竹縣公車', 'Hsinchu County bus'],
+    ];
     const SITES: [(a: Arrival) => boolean, string, string][] = [
-      [a => a.routeId.startsWith('tnn:'), '臺南市公車', 'Tainan bus'],
-      [a => a.routeId.startsWith('tao:'), '桃園市公車', 'Taoyuan bus'],
-      [a => !a.routeId.startsWith('tnn:') && !a.routeId.startsWith('tao:'), '基隆客運', 'Keelung eBus'],
+      ...CITY_SITES.map(([pre, zh, en]): [(a: Arrival) => boolean, string, string] => [a => a.routeId.startsWith(pre), zh, en]),
+      [a => !CITY_SITES.some(([pre]) => a.routeId.startsWith(pre)), '基隆客運', 'Keelung eBus'],
     ];
     for (const [mine, zh, en] of SITES) {
       const fallbacks = new Set(rows.filter(x => mine(x.arrival)).map(x => x.arrival.fallback));

@@ -40,7 +40,8 @@ export const patternKey = (routeId: Id, direction: Direction): string => `${rout
  */
 export interface IntercityLivePath {
   /** The Keelung eBus path id; with `feed`, that site's route id (Tainan: the TDX RouteID, e.g. 2105; Taoyuan: the number in the
-   *  site's `LHY<n>` id, which is the TDX RouteID followed by 1 for Direction 0 or a loop and 2 for Direction 1, e.g. 1881). */
+   *  site's `LHY<n>` id, which is the TDX RouteID followed by 1 for Direction 0 or a loop and 2 for Direction 1, e.g. 1881; Hsinchu:
+   *  the TDX SubRouteID read as a base-36 number, core/hc-eta hcPath). */
   path: number;
   /** The Highway Bureau sub-route it is, e.g. `181302`; with `feed`, the first of `subs`. */
   subRoute: string;
@@ -55,8 +56,8 @@ export interface IntercityLivePath {
   subs?: string[];
 }
 /** Live sites other than Keelung eBus: `tn` is Tainan's (2384.tainan.gov.tw, the Keelung eBus vendor API), `ty` Taoyuan's
- *  (tao.ibus.lhy.com.tw, its own JSON API: core/ty-eta). */
-export type LiveFeed = 'tn' | 'ty';
+ *  (tao.ibus.lhy.com.tw, its own JSON API: core/ty-eta), `hz` and `hq` Hsinchu City's and Hsinchu County's (one JSON API: core/hc-eta). */
+export type LiveFeed = 'tn' | 'ty' | 'hz' | 'hq';
 /** The key a live direction's download and rows are held under: the Keelung eBus path id, or `<feed>:<route>:<goback>`. */
 export const liveKey = (p: Pick<IntercityLivePath, 'path' | 'feed' | 'goback'>): string =>
   p.feed ? `${p.feed}:${p.path}:${p.goback ?? 0}` : String(p.path);
