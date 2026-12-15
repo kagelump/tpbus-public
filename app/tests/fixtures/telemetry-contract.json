@@ -1,0 +1,225 @@
+{
+  "reminder_alerted": {
+    "kind": [
+      "next",
+      "qualified",
+      "unknown"
+    ],
+    "stops_left": [
+      "0",
+      "1",
+      "2",
+      "3_plus",
+      "unknown"
+    ],
+    "distance": [
+      "0_100m",
+      "100_250m",
+      "250_500m",
+      "500m_1km",
+      "1km_plus",
+      "unknown"
+    ],
+    "lead": [
+      "0_30s",
+      "30_60s",
+      "60_120s",
+      "120s_plus",
+      "unknown"
+    ]
+  },
+  "reminder_armed": {
+    "mode": [
+      "road",
+      "stop_sequence",
+      "proximity",
+      "unknown"
+    ]
+  },
+  "reminder_cancelled": {},
+  "reminder_ended": {
+    "outcome": [
+      "triggered",
+      "expired",
+      "missed",
+      "failed",
+      "replaced",
+      "other"
+    ],
+    "cause": [
+      "none",
+      "permission",
+      "notification",
+      "location_off",
+      "destination",
+      "route_unsupported",
+      "service_data",
+      "tracking",
+      "conflict",
+      "interrupted",
+      "settings",
+      "platform",
+      "other"
+    ]
+  },
+  "reminder_ride_quality": {
+    "fixes": [
+      "0",
+      "1_20",
+      "20_100",
+      "100_plus",
+      "unknown"
+    ],
+    "stale": [
+      "none",
+      "under_10pct",
+      "10pct_plus",
+      "unknown"
+    ],
+    "inaccurate": [
+      "none",
+      "under_10pct",
+      "10pct_plus",
+      "unknown"
+    ],
+    "off_route": [
+      "none",
+      "under_10pct",
+      "10pct_plus",
+      "unknown"
+    ],
+    "ambiguous": [
+      "none",
+      "under_10pct",
+      "10pct_plus",
+      "unknown"
+    ],
+    "longest_gap": [
+      "under_10s",
+      "10_25s",
+      "25s_plus",
+      "unknown"
+    ]
+  },
+  "reminder_start_failed": {
+    "cause": [
+      "permission",
+      "notification",
+      "location_off",
+      "destination",
+      "route_unsupported",
+      "service_data",
+      "tracking",
+      "conflict",
+      "interrupted",
+      "settings",
+      "platform",
+      "other"
+    ]
+  },
+  "search_abandoned": {
+    "mode": [
+      "text",
+      "route_keypad"
+    ]
+  },
+  "search_no_results": {
+    "mode": [
+      "text",
+      "route_keypad"
+    ]
+  },
+  "search_results_shown": {
+    "mode": [
+      "text",
+      "route_keypad"
+    ]
+  },
+  "search_started": {
+    "mode": [
+      "text",
+      "route_keypad"
+    ]
+  },
+  "search_tap_unresponsive": {
+    "symptom": [
+      "late",
+      "no_focus"
+    ],
+    "phase": [
+      "startup",
+      "running"
+    ],
+    "work": [
+      "worker_message",
+      "catalog_build",
+      "search_index",
+      "search_render",
+      "eta_apply",
+      "fleet_ingest",
+      "renderer_update",
+      "native_event",
+      "stop_sheet",
+      "route_sheet",
+      "home_sheet",
+      "screen_change",
+      "none"
+    ]
+  },
+  "search_unavailable": {
+    "mode": [
+      "text",
+      "route_keypad"
+    ]
+  },
+  "ui_stall": {
+    "duration": [
+      "200_500ms",
+      "500ms_1s",
+      "1s_plus"
+    ],
+    "phase": [
+      "startup",
+      "running"
+    ],
+    "work": [
+      "worker_message",
+      "catalog_build",
+      "search_index",
+      "search_render",
+      "eta_apply",
+      "fleet_ingest",
+      "renderer_update",
+      "native_event",
+      "stop_sheet",
+      "route_sheet",
+      "home_sheet",
+      "screen_change",
+      "none"
+    ],
+    "screen": [
+      "map",
+      "search",
+      "stop",
+      "route",
+      "plan",
+      "unknown"
+    ],
+    "riding": [
+      "yes",
+      "no",
+      "unknown"
+    ],
+    "camera_moving": [
+      "yes",
+      "no",
+      "unknown"
+    ],
+    "catalog": [
+      "loading",
+      "ready",
+      "failed",
+      "unknown"
+    ]
+  }
+}
