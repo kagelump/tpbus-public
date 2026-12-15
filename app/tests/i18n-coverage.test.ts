@@ -35,6 +35,10 @@ const DATA: Record<string, { reason: string; texts?: readonly string[] }> = {
     reason: 'Taoyuan bus site status text the app matches on (each becomes a status code; never shown as written)',
     texts: ['進站中', '即將進站', '尚未發車', '末班已過', '末班駛離', '今日未營運'],
   },
+  'core/tb-eta.ts': {
+    reason: 'TaiwanBus site status text the app matches on (each becomes a status code; never shown as written)',
+    texts: ['進站中', '即將進站', '尚未發車', '末班車駛離', '末班駛離', '末班已過', '今日未營運'],
+  },
   'core/places/addrpack.ts': { reason: 'house-number prefixes and 之 as written in address data', texts: ['臨', '建', '之'] },
   'core/places/place-search.ts': {
     reason: 'address queries: section numerals and 段, 號 as street names and house numbers write them',
