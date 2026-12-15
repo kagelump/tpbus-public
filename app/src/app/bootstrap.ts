@@ -64,8 +64,8 @@ import {
   type MapMode,
 } from '../core/location/locate-cycle';
 import { BOOT_EFFECTS, settingEffects, SettingsController, SettingsMenu, SettingsView, type SettingEffect } from '../features/settings';
-import { watchSearchTaps, watchStalls } from '../measurement/responsiveness';
-import { recordWork, work } from '../measurement/work';
+import { responsivenessSync, wireUsage } from './usage-wiring';
+import { work } from '../measurement/work';
 import './work-instrumentation';
 import { RideReminderUi } from '../features/journey/reminder-ui';
 import { nativeRideReminder } from '../platform/ride-reminder';
@@ -1217,6 +1217,19 @@ export function bootstrap(env: AppEnv): void {
       reminderTelemetry?.resume(); // a ride end read before analytics started
     },
   });
+  /** One `app_session` per foreground session (app/usage-wiring): every release-build event passes through it. */
+  const usage =
+    telemetry &&
+    wireUsage({
+      analytics: telemetry.analytics,
+      screen: router.state,
+      state: () => ({
+        location: locateAvailability(),
+        lang: uiLang() === 'en' ? 'en' : 'zh',
+        lowPower: settings.get().lowPowerRide,
+        favorites: homeStore.favorites().length,
+      }),
+    });
   const refreshAbout = () => {
     settingsView.refreshAbout();
     if ($<HTMLDialogElement>('settings').open) paintPrivacy(!!reportSheet);
@@ -1462,6 +1475,7 @@ export function bootstrap(env: AppEnv): void {
     // Not under ?replay or ?record either: their index is not the device's, and neither reads or writes the device's copy.
     const quick = fixture || devData ? Promise.resolve(null) : loadQuickStops();
     if (!(await mapReady)) return; // the native map failed and the page is reloading with the fallback map
+    usage?.launched(performance.now());
     if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1') viewHook = installViewHook(mapHost);
     mapIntent.writeBase({ lang: uiLang() });
     tlog('map init', tMap);
@@ -1489,6 +1503,7 @@ export function bootstrap(env: AppEnv): void {
     mapEvents.stopMove.on(bikeMove);
     mapEvents.routeGestureMove.on(bikeMove);
     mapEvents.bikeTap.on(id => {
+      usage?.use('bikes');
       mapCard?.close(); // the label replaces any open card
       bikes(b => b.tap(id));
     });
@@ -2930,7 +2945,7 @@ export function bootstrap(env: AppEnv): void {
   const placeSource = new PlaceSource({ base: PLACES_BASE, changed: () => searchScreen.searchCtl.placesChanged() });
   const searchScreen = new SearchScreenController({
     $,
-    analytics: postHogSearchQa?.analytics ?? telemetry?.analytics ?? measurement.analytics,
+    analytics: postHogSearchQa?.analytics ?? usage ?? measurement.analytics,
     searchIndex,
     uiLang: () => uiLang(),
     settings,
@@ -2982,48 +2997,22 @@ export function bootstrap(env: AppEnv): void {
     keypad = searchScreen.keypad,
     searchCtl = searchScreen.searchCtl;
   // Stalls and unanswered search taps: watched only while analytics is on, so nothing runs for someone who turned sharing off.
-  if (telemetry) {
-    let stops: (() => void)[] = [];
-    syncResponsiveness = () => {
-      const on = telemetry.state.analytics.on;
-      if (on && !stops.length) {
-        recordWork(true);
-        const stalls = watchStalls({
-          analytics: telemetry.analytics,
-          now: () => performance.now(),
-          setInterval: (fn, ms) => setInterval(fn, ms),
-          clearInterval: handle => clearInterval(handle as ReturnType<typeof setInterval>),
-          visible: () => document.visibilityState === 'visible',
-          onVisibilityChange: fn => {
-            document.addEventListener('visibilitychange', fn);
-            return () => document.removeEventListener('visibilitychange', fn);
-          },
-          context: () => {
-            const stage = journey?.state.get().stage;
-            return {
-              screen: router.mounted,
-              riding: follow.riding || stage === 'onboard' || stage === 'approaching' ? 'yes' : 'no',
-              camera_moving: ctl.isCameraMoving() || mapHost.isCameraBusy() ? 'yes' : 'no',
-              catalog: staticCatalog.state.get().status,
-            };
-          },
-        });
-        const taps = watchSearchTaps({
-          analytics: telemetry.analytics,
-          input: qi,
-          now: () => performance.now(),
-          setTimeout: (fn, ms) => setTimeout(fn, ms),
-          engaged: () => searchCtl.engaged,
-        });
-        stops = [stalls.stop, taps.stop];
-      } else if (!on && stops.length) {
-        for (const stop of stops) stop();
-        stops = [];
-        recordWork(false);
-      }
-    };
-    syncResponsiveness();
-  }
+  if (telemetry && usage)
+    (syncResponsiveness = responsivenessSync({
+      analytics: usage,
+      on: () => telemetry.state.analytics.on,
+      searchInput: qi,
+      searchEngaged: () => searchCtl.engaged,
+      stallContext: () => {
+        const stage = journey?.state.get().stage;
+        return {
+          screen: router.mounted,
+          riding: follow.riding || stage === 'onboard' || stage === 'approaching' ? 'yes' : 'no',
+          camera_moving: ctl.isCameraMoving() || mapHost.isCameraBusy() ? 'yes' : 'no',
+          catalog: staticCatalog.state.get().status,
+        };
+      },
+    }))();
   // What each Back press closes (shell/back-handlers): registered once search exists; the page's Escape is bound above.
   installBackHandlers(backChain, {
     // The last open one is the topmost (Developer options opens over Settings).
@@ -4786,7 +4775,7 @@ export function bootstrap(env: AppEnv): void {
     reminderTelemetry = rideFixture
       ? undefined
       : new ReminderTelemetry({
-          analytics: telemetry?.analytics ?? measurement.analytics,
+          analytics: usage ?? measurement.analytics,
           storage: homeStorage,
           enabled: () => (telemetry ? telemetry.state.analytics.on : true),
           now: () => Date.now(),

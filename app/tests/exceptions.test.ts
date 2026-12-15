@@ -7,8 +7,8 @@ import {
   namedFailureProperties,
   parseStack,
   scrubMessage,
-  watchUncaught,
 } from '../src/measurement/exceptions';
+import { watchUncaught } from '../src/app/telemetry-qa';
 
 const v8Stack = `TypeError: Cannot read properties of undefined (reading 'eta')
     at renderRow (https://localhost/assets/index-abc123.js:12:345)
@@ -96,12 +96,10 @@ describe('exceptions for PostHog error tracking', () => {
     target.dispatchEvent(Object.assign(new Event('error'), { message: 'boom', error: new RangeError('boom') }));
     target.dispatchEvent(new Event('error')); // an <img> that failed to load
     target.dispatchEvent(Object.assign(new Event('unhandledrejection'), { reason: new Error('late') }));
-    expect(report.mock.calls.map(([p]) => p.$exception_list[0].type)).toEqual(['RangeError', 'Error']);
-    expect(report.mock.calls[1]![0].$exception_list[0].mechanism).toEqual({
-      type: 'onunhandledrejection',
-      handled: false,
-      synthetic: false,
-    });
+    expect(report.mock.calls.map(([e, m]) => [(e as Error).name, m])).toEqual([
+      ['RangeError', 'onerror'],
+      ['Error', 'onunhandledrejection'],
+    ]);
     stop();
     target.dispatchEvent(Object.assign(new Event('error'), { message: 'again', error: new Error('again') }));
     expect(report).toHaveBeenCalledTimes(2);

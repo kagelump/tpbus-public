@@ -5,7 +5,8 @@ import { createTelemetryQa, type TelemetryQaInputs } from '../src/app/telemetry-
 import { renderTelemetryQa } from '../src/ui/telemetry-preview';
 
 const settle = () => new Promise<void>(resolve => setTimeout(resolve, 0));
-const result = { name: 'search_results_shown', properties: { mode: 'text', query: 'do not transmit' } } as const;
+const ended = { mode: 'text', outcome: 'chose', chosen: 'stop', rank: '1', last: 'results', saw_empty: 'no' } as const;
+const result = { name: 'search_ended', properties: { ...ended, query: 'do not transmit' } } as const;
 const dsn = 'https://0123456789abcdef0123456789abcdef@o123.ingest.us.sentry.io/456';
 
 function setup(overrides: Partial<TelemetryQaInputs> = {}) {
@@ -73,9 +74,9 @@ describe('native telemetry QA', () => {
     expect(posthogCalls()).toHaveLength(1);
     const body = JSON.parse(String(posthogCalls()[0]![1]!.body));
     expect(body).toMatchObject({
-      event: 'search_results_shown',
+      event: 'search_ended',
       // An OTA install: the 1.2.3 web bundle runs on the 1.1.4 (1010400) store binary
-      properties: { environment: 'beta', platform: 'ios', bundle_version: '1.2.3', app_version: '1.1.4', app_build: 1010400, mode: 'text' },
+      properties: { environment: 'beta', platform: 'ios', bundle_version: '1.2.3', app_version: '1.1.4', app_build: 1010400, ...ended },
     });
     expect(JSON.stringify(body)).not.toContain('do not transmit');
 
@@ -226,7 +227,7 @@ describe('native telemetry in a release build', () => {
     qa!.captureException(new TypeError('early'), 'onerror'); // before the switch is read: held in memory
     expect(await qa!.set('analytics', true)).toBe(true);
     qa!.observability.error('ota_failed', 'verify');
-    await settle();
+    await vi.waitFor(() => expect(posthogCalls()).toHaveLength(2)); // the shaping chunk loads on the first exception
     const bodies = posthogCalls().map(([, init]) => JSON.parse(String(init!.body)));
     expect(bodies.map(b => b.event)).toEqual(['$exception', '$exception']);
     expect(bodies[0].properties.$exception_list[0]).toMatchObject({ type: 'TypeError', value: 'early' });
@@ -246,5 +247,15 @@ describe('native telemetry in a release build', () => {
     expect(await qa!.set('analytics', true)).toBe(true);
     await settle();
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it('sends only the summary events, not the per-step ones they replace', async () => {
+    const { qa, posthogCalls } = setup();
+    expect(await qa!.set('analytics', true)).toBe(true);
+    qa!.analytics.track({ name: 'favorite_added', properties: { kind: 'stop' } });
+    qa!.analytics.track({ name: 'search_tap_unresponsive', properties: { symptom: 'late', phase: 'startup', work: 'none' } });
+    qa!.analytics.track(result);
+    await settle();
+    expect(posthogCalls().map(([, init]) => JSON.parse(String(init!.body)).event)).toEqual(['search_ended']);
   });
 });

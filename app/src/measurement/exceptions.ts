@@ -3,7 +3,7 @@
 // and PostHog groups them into issues and can resolve their frames with source maps. Ryan chose this over custom error events
 // (2026-12-15). A message keeps the error's own words but never a URL, a long number or more than MAX_MESSAGE characters, and a
 // frame keeps only the script's path, function, line and column.
-import { ERROR_CAUSES, type ErrorCause, type ErrorCode } from '../observability';
+import { ERROR_CAUSES, type ErrorArgs, type ErrorCode } from '../observability';
 
 export interface ExceptionFrame {
   readonly platform: 'web:javascript';
@@ -110,8 +110,8 @@ export function exceptionProperties(error: unknown, mechanism: ExceptionMechanis
 }
 
 /** `$exception` properties for a named failure: its code is the type, its cause the message, and the two its issue. */
-export function namedFailureProperties<C extends ErrorCode>(code: C, cause?: ErrorCause<C>): ExceptionProperties {
-  const known = Object.hasOwn(ERROR_CAUSES, code) ? code : 'unclassified';
+export function namedFailureProperties(...[code, cause]: ErrorArgs): ExceptionProperties {
+  const known: ErrorCode = Object.hasOwn(ERROR_CAUSES, code) ? code : 'unclassified';
   const causes: readonly string[] = ERROR_CAUSES[known];
   const why = cause !== undefined && causes.includes(cause) ? cause : cause === undefined ? 'none' : 'other';
   return {
@@ -138,31 +138,5 @@ export function exceptionLimiter(total = MAX_EXCEPTIONS, perKind = MAX_PER_KIND)
     sent++;
     kinds.set(kind, seen + 1);
     return true;
-  };
-}
-
-/**
- * Reports uncaught errors and unhandled rejections on `target` (the window) until `stop`. A failed resource load (an image, a script
- * tag) is not an exception and is ignored. The reporter must never throw into the page's own error handling.
- */
-export function watchUncaught(target: Pick<Window, 'addEventListener' | 'removeEventListener'>, report: (p: ExceptionProperties) => void) {
-  const safe = (build: () => ExceptionProperties) => {
-    try {
-      report(build());
-    } catch {
-      // telemetry only
-    }
-  };
-  const onError = (event: Event) => {
-    const e = event as ErrorEvent;
-    if (!('message' in e) && !('error' in e)) return; // a resource that failed to load
-    safe(() => exceptionProperties(e.error ?? { name: 'Error', message: e.message }, 'onerror'));
-  };
-  const onRejection = (event: Event) => safe(() => exceptionProperties((event as PromiseRejectionEvent).reason, 'onunhandledrejection'));
-  target.addEventListener('error', onError);
-  target.addEventListener('unhandledrejection', onRejection);
-  return () => {
-    target.removeEventListener('error', onError);
-    target.removeEventListener('unhandledrejection', onRejection);
   };
 }

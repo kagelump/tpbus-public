@@ -37,13 +37,31 @@ describe('measurement outcomes: every end and failure has a value', () => {
     const recording = recordingSink<AnalyticsRecord>();
     const analytics = createAnalytics(context, allow, recording.sink);
     for (const end of Object.values(REMINDER_END))
-      if (end && end !== 'cancelled') analytics.track({ name: 'reminder_ended', properties: { outcome: end, cause: 'none' } });
+      if (end && end !== 'cancelled')
+        analytics.track({
+          name: 'reminder_ride',
+          properties: {
+            mode: 'road',
+            outcome: end,
+            cause: 'none',
+            alert: 'none',
+            stops_left: 'none',
+            distance: 'none',
+            lead: 'none',
+            fixes: 'unknown',
+            stale: 'unknown',
+            inaccurate: 'unknown',
+            off_route: 'unknown',
+            ambiguous: 'unknown',
+            longest_gap: 'unknown',
+          },
+        });
     await Promise.resolve();
-    expect(recording.records.map(({ record }) => record.event.properties)).toEqual([
-      { outcome: 'triggered', cause: 'none' },
-      { outcome: 'expired', cause: 'none' },
-      { outcome: 'missed', cause: 'none' },
-      { outcome: 'failed', cause: 'none' },
+    expect(recording.records.map(({ record }) => (record.event.properties as { outcome: string }).outcome)).toEqual([
+      'triggered',
+      'expired',
+      'missed',
+      'failed',
     ]);
   });
 
@@ -111,9 +129,9 @@ describe('unknown values are counted, not dropped', () => {
     analytics.track({ name: 'journey_ended', properties: { reason: 'teleported' } } as unknown as AnalyticsEvent);
     analytics.track({ name: 'reminder_start_failed', properties: { cause: 'https://private.invalid' } } as unknown as AnalyticsEvent);
     analytics.track({ name: 'journey_ended', properties: { reason: 'unavailable' } });
-    analytics.track({ name: 'search_unavailable', properties: { mode: 'text' } });
+    analytics.track({ name: 'favorite_added', properties: { kind: 'route' } });
     analytics.track({ name: 'journey_ended' } as unknown as AnalyticsEvent);
-    analytics.track({ name: 'reminder_ended', properties: { outcome: 42 } } as unknown as AnalyticsEvent);
+    analytics.track({ name: 'bus_watch_ended', properties: { reason: 42 } } as unknown as AnalyticsEvent);
     analytics.track({ name: 'stop_selected', properties: { source: 'somewhere' } } as unknown as AnalyticsEvent);
     analytics.track({ name: 'brand_new_event' } as unknown as AnalyticsEvent);
     await Promise.resolve();
@@ -121,9 +139,9 @@ describe('unknown values are counted, not dropped', () => {
       { name: 'journey_ended', properties: { reason: 'other' } },
       { name: 'reminder_start_failed', properties: { cause: 'other' } },
       { name: 'journey_ended', properties: { reason: 'unavailable' } },
-      { name: 'search_unavailable', properties: { mode: 'text' } },
+      { name: 'favorite_added', properties: { kind: 'route' } },
       { name: 'journey_ended', properties: { reason: 'other' } },
-      { name: 'reminder_ended', properties: { outcome: 'other', cause: 'other' } },
+      { name: 'bus_watch_ended', properties: { reason: 'other' } },
     ]);
   });
 

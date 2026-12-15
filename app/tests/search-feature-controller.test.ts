@@ -145,7 +145,7 @@ describe('SearchController', () => {
     expect(calls.marks.at(-1)).toBeNull();
     expect(d.status.textContent).toBe('');
   });
-  it('reports one start, one of each settled outcome, and one abandonment, with no query text', () => {
+  it('reports one search_ended per attempt, after it settled on nothing and then on hits, with no query text', () => {
     const events: AnalyticsEvent[] = [];
     const { ctl, d } = setup({ analytics: { track: event => events.push(event) } });
     d.input.value = '恢復的搜尋';
@@ -163,14 +163,14 @@ describe('SearchController', () => {
     ctl.closeTransient();
     ctl.closeTransient();
     expect(events).toEqual([
-      { name: 'search_started', properties: { mode: 'text' } },
-      { name: 'search_no_results', properties: { mode: 'text' } },
-      { name: 'search_results_shown', properties: { mode: 'text' } },
-      { name: 'search_abandoned', properties: { mode: 'text' } },
+      {
+        name: 'search_ended',
+        properties: { mode: 'text', outcome: 'abandoned', chosen: 'none', rank: 'none', last: 'results', saw_empty: 'yes' },
+      },
     ]);
   });
 
-  it('counts a keypad attempt and never calls a chosen hit abandoned', () => {
+  it('ends a keypad attempt with the kind and rank of the chosen hit, never as abandoned', () => {
     const events: AnalyticsEvent[] = [];
     const { ctl, d, calls } = setup({ analytics: { track: event => events.push(event) } });
     d.input.value = '信義敦化';
@@ -178,13 +178,30 @@ describe('SearchController', () => {
     key(d.input, 'Enter');
     expect(calls.chosen.length).toBe(1);
     ctl.closeTransient();
+    const kind = calls.chosen[0]!.kind === 'route' ? 'route' : 'stop';
     expect(events).toEqual([
-      { name: 'search_started', properties: { mode: 'route_keypad' } },
-      { name: 'search_results_shown', properties: { mode: 'route_keypad' } },
+      {
+        name: 'search_ended',
+        properties: { mode: 'route_keypad', outcome: 'chose', chosen: kind, rank: '1', last: 'results', saw_empty: 'no' },
+      },
     ]);
   });
 
-  it('does not report an outcome for a dismissed attempt that was waiting for stop data', async () => {
+  it('reports a search left on an empty list as abandoned with last: empty', () => {
+    const events: AnalyticsEvent[] = [];
+    const { ctl, d } = setup({ analytics: { track: event => events.push(event) } });
+    type(d.input, '不存在的搜尋嘗試');
+    vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+    ctl.closeTransient();
+    expect(events).toEqual([
+      {
+        name: 'search_ended',
+        properties: { mode: 'text', outcome: 'abandoned', chosen: 'none', rank: 'none', last: 'empty', saw_empty: 'yes' },
+      },
+    ]);
+  });
+
+  it('reports a dismissed attempt that was waiting for stop data as unavailable', async () => {
     const events: AnalyticsEvent[] = [];
     let loaded = false,
       ready!: () => void;
@@ -202,8 +219,10 @@ describe('SearchController', () => {
     ready();
     await vi.runAllTimersAsync();
     expect(events).toEqual([
-      { name: 'search_started', properties: { mode: 'text' } },
-      { name: 'search_abandoned', properties: { mode: 'text' } },
+      {
+        name: 'search_ended',
+        properties: { mode: 'text', outcome: 'unavailable', chosen: 'none', rank: 'none', last: 'loading', saw_empty: 'no' },
+      },
     ]);
   });
 });

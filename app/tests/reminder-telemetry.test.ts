@@ -41,6 +41,32 @@ const status = (over: Partial<RideStatus>): RideStatus => ({
   ...over,
 });
 
+const unknownQuality = {
+  fixes: 'unknown',
+  stale: 'unknown',
+  inaccurate: 'unknown',
+  off_route: 'unknown',
+  ambiguous: 'unknown',
+  longest_gap: 'unknown',
+} as const;
+/** One `reminder_ride`: a road-mode ride that ended without an alert, unless `over` says otherwise. */
+const ride = (over: Partial<Extract<AnalyticsEvent, { name: 'reminder_ride' }>['properties']>): AnalyticsEvent => ({
+  name: 'reminder_ride',
+  properties: {
+    mode: 'road',
+    outcome: 'triggered',
+    cause: 'none',
+    alert: 'none',
+    stops_left: 'none',
+    distance: 'none',
+    lead: 'none',
+    ...unknownQuality,
+    ...over,
+  },
+});
+const unseen = (outcome: 'replaced' | 'other', mode: 'road' | 'proximity' = 'road') =>
+  ride({ mode, outcome, alert: 'unknown', stops_left: 'unknown', distance: 'unknown', lead: 'unknown' });
+
 describe('reminder telemetry buckets', () => {
   it('buckets distances, times, stops and gaps, and says unknown for a value the binary did not send', () => {
     expect([undefined, -1, NaN, 0, 99, 100, 249, 250, 499, 500, 999, 1000].map(distanceBucket)).toEqual([
@@ -76,7 +102,7 @@ describe('reminder telemetry buckets', () => {
 });
 
 describe('ReminderTelemetry', () => {
-  it('sends armed once, then an alert with its buckets, the ride quality and the end, each once across reloads', () => {
+  it('sends one reminder_ride at the end, with the alert buckets and ride quality, once across reloads', () => {
     const storage = memory();
     const { events, analytics } = recorder();
     const t = make(analytics, storage);
@@ -95,33 +121,32 @@ describe('ReminderTelemetry', () => {
     // A reload reads the same ended status again: nothing more is sent.
     make(analytics, storage).observe(alerted);
     expect(events).toEqual([
-      { name: 'reminder_armed', properties: { mode: 'stop_sequence' } },
-      { name: 'reminder_alerted', properties: { kind: 'next', stops_left: '1', distance: '250_500m', lead: '30_60s' } },
-      {
-        name: 'reminder_ride_quality',
-        properties: {
-          fixes: '20_100',
-          stale: 'under_10pct',
-          inaccurate: 'none',
-          off_route: 'none',
-          ambiguous: 'none',
-          longest_gap: 'under_10s',
-        },
-      },
-      { name: 'reminder_ended', properties: { outcome: 'triggered', cause: 'none' } },
+      ride({
+        mode: 'stop_sequence',
+        alert: 'next',
+        stops_left: '1',
+        distance: '250_500m',
+        lead: '30_60s',
+        fixes: '20_100',
+        stale: 'under_10pct',
+        inaccurate: 'none',
+        off_route: 'none',
+        ambiguous: 'none',
+        longest_gap: 'under_10s',
+      }),
     ]);
     expect(events.every(e => cleanEvent(e) !== null)).toBe(true);
-    expect(JSON.parse(storage.items.get(REMINDER_TELEMETRY_KEY)!)).toEqual({ sessionId: 's1', stages: ['armed', 'alerted', 'ended'] });
+    expect(JSON.parse(storage.items.get(REMINDER_TELEMETRY_KEY)!)).toEqual({
+      sessionId: 's1',
+      stages: ['armed', 'ended', 'alerted'],
+      mode: 'stop_sequence',
+    });
   });
 
   it('counts an alert from an older binary with unknown buckets and no ride quality', () => {
     const { events, analytics } = recorder();
     make(analytics, memory()).observe(status({ state: 'alerted', alert: 'qualified', lastFixAtMs: NOW - 60_000 }));
-    expect(events).toEqual([
-      { name: 'reminder_armed', properties: { mode: 'road' } },
-      { name: 'reminder_alerted', properties: { kind: 'qualified', stops_left: 'unknown', distance: 'unknown', lead: 'unknown' } },
-      { name: 'reminder_ended', properties: { outcome: 'triggered', cause: 'none' } },
-    ]);
+    expect(events).toEqual([ride({ alert: 'qualified', stops_left: 'unknown', distance: 'unknown', lead: 'unknown' })]);
   });
 
   it('gives a missed or failed ride its cause, a stop by the rider is a cancel, and a new session starts over', () => {
@@ -135,13 +160,10 @@ describe('ReminderTelemetry', () => {
     t.observe(status({ sessionId: 's2', state: 'failed', reason: 'location-stale' }));
     t.observe(status({ sessionId: 's3', state: 'tracking' }));
     t.observe(status({ sessionId: 's3', state: 'cancelled' }));
-    expect(events.map(e => [e.name, e.properties ?? {}])).toEqual([
-      ['reminder_armed', { mode: 'road' }],
-      ['reminder_ended', { outcome: 'missed', cause: 'destination' }],
-      ['reminder_armed', { mode: 'road' }],
-      ['reminder_ended', { outcome: 'failed', cause: 'tracking' }],
-      ['reminder_armed', { mode: 'road' }],
-      ['reminder_cancelled', {}],
+    expect(events).toEqual([
+      ride({ outcome: 'missed', cause: 'destination' }),
+      ride({ outcome: 'failed', cause: 'tracking' }),
+      ride({ outcome: 'cancelled' }),
     ]);
   });
 
@@ -161,18 +183,12 @@ describe('ReminderTelemetry', () => {
   it('counts a ride that gave way to a new start as replaced, and one that vanished as other', () => {
     const { events, analytics } = recorder();
     const t = make(analytics, memory());
-    t.observe(status({ sessionId: 'a', state: 'tracking' }));
+    t.observe(status({ sessionId: 'a', state: 'tracking', mode: 'proximity' }));
     t.replacing('a');
     t.observe(status({ sessionId: 'b', state: 'acquiring' }));
     t.replacing(undefined);
     t.observe(status({ sessionId: 'c', state: 'acquiring' }));
-    expect(events.map(e => [e.name, e.properties ?? {}])).toEqual([
-      ['reminder_armed', { mode: 'road' }],
-      ['reminder_ended', { outcome: 'replaced', cause: 'none' }],
-      ['reminder_armed', { mode: 'road' }],
-      ['reminder_ended', { outcome: 'other', cause: 'none' }],
-      ['reminder_armed', { mode: 'road' }],
-    ]);
+    expect(events).toEqual([unseen('replaced', 'proximity'), unseen('other')]);
   });
 
   it('counts an end first seen after the fact only when recent and kept, never a leftover', () => {
@@ -188,7 +204,7 @@ describe('ReminderTelemetry', () => {
     const t = make(analytics, null);
     t.observe(status({ sessionId: 's3', state: 'tracking' }));
     t.observe(status({ sessionId: 's3', state: 'expired' }));
-    expect(events.map(e => e.name)).toEqual(['reminder_armed', 'reminder_ended']);
+    expect(events).toEqual([ride({ outcome: 'expired' })]);
   });
 
   it('marks nothing sent while events are off, and counts the latest status once they are on', () => {
@@ -203,6 +219,6 @@ describe('ReminderTelemetry', () => {
     on = true;
     t.resume();
     t.resume();
-    expect(events.map(e => e.name)).toEqual(['reminder_armed', 'reminder_alerted', 'reminder_ended']);
+    expect(events).toEqual([ride({ alert: 'next', stops_left: 'unknown', distance: 'unknown', lead: 'unknown' })]);
   });
 });
