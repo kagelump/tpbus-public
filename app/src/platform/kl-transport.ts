@@ -8,9 +8,12 @@
 // Hsinchu City's, Hsinchu County's and Yunlin's bus sites (feeds `hz`, `hq`, `yl`; core/hc-eta) run one older build of that system:
 // one JSON POST per site route id, answered without a CSRF token or cookie (2026-12-15), reached the same ways (dev proxies `/__hz`,
 // `/__hq`, `/__yl`).
+// Taichung's bus site (feed `tc`; core/tc-eta) answers GraphQL with no token or cookie (2026-12-15), reached the same ways (dev proxy
+// `/__tc`).
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { tyRouteId } from '../core/ty-eta';
 import { hcRouteId } from '../core/hc-eta';
+import { tcQuery } from '../core/tc-eta';
 import type { LiveFeed } from '../core/intercity';
 import type { KlTransport } from '../services/intercity';
 import { timeoutSignal } from './timeout-signal';
@@ -38,6 +41,10 @@ export const HC_SITES: Record<'hz' | 'hq' | 'yl', { origin: string; devProxy: st
 };
 export const HC_DETAILS_PATH = '/ibusWeb/ibus_gis/getRouteDetails/';
 const isHc = (feed: LiveFeed): feed is 'hz' | 'hq' | 'yl' => feed in HC_SITES;
+/** Taichung's bus site: one route's live rows and buses (both directions) per GraphQL request. */
+export const TC_ORIGIN = 'https://citybus.taichung.gov.tw';
+export const TC_GRAPHQL_PATH = '/ebus/graphql';
+export const TC_DEV_PROXY = '/__tc';
 
 const form = (path: number) => ({ id: String(path), goback: '0', prj: 'kl' });
 const feedForm = (feed: 'tn', route: number, goback: 0 | 1) => ({
@@ -70,6 +77,17 @@ const nativeTransport: KlTransport = {
         readTimeout: TIMEOUT_MS,
       });
       if (r.status < 200 || r.status >= 300) throw new Error(`ty HTTP ${r.status}`);
+      return { body: r.data, receivedAt: Date.now() };
+    }
+    if (feed === 'tc') {
+      const r = await CapacitorHttp.post({
+        url: TC_ORIGIN + TC_GRAPHQL_PATH,
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        data: tcQuery(route),
+        connectTimeout: TIMEOUT_MS,
+        readTimeout: TIMEOUT_MS,
+      });
+      if (r.status < 200 || r.status >= 300) throw new Error(`tc HTTP ${r.status}`);
       return { body: r.data, receivedAt: Date.now() };
     }
     if (isHc(feed)) {
@@ -116,6 +134,16 @@ const devProxyTransport: KlTransport = {
         signal: signal ?? timeoutSignal(TIMEOUT_MS),
       });
       if (!r.ok) throw new Error(`ty HTTP ${r.status}`);
+      return { body: await r.text(), receivedAt: Date.now() };
+    }
+    if (feed === 'tc') {
+      const r = await fetch(TC_DEV_PROXY + TC_GRAPHQL_PATH, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(tcQuery(route)),
+        signal: signal ?? timeoutSignal(TIMEOUT_MS),
+      });
+      if (!r.ok) throw new Error(`tc HTTP ${r.status}`);
       return { body: await r.text(), receivedAt: Date.now() };
     }
     if (isHc(feed)) {

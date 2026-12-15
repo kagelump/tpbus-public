@@ -14,11 +14,14 @@
 // Taoyuan's bus site (tao.ibus.lhy.com.tw, `feed` 'ty') has its own JSON API (core/ty-eta), one route id per direction; its rows name
 // TDX's StopID and are mapped the same way, under the direction's own sub-route. Hsinchu City's and County's sites (`feed` 'hz', 'hq')
 // answer one direction per site route id (core/hc-eta) and are read and mapped like Taoyuan's.
+// Taichung's (`feed` 'tc', core/tc-eta) answers both directions of a route in one GraphQL request; each direction reads its own side, its
+// rows naming TDX's StopID, mapped like Taoyuan's.
 import { intercityArrivals, type IntercityLive, type IntercityLiveRow, type IntercityMode } from '../core/intercity-arrivals';
 import { isScheduledId, liveKey, patternKey, type IntercityLivePath, type LiveFeed } from '../core/intercity';
 import { KlSnapshots, parseKlDirection } from '../core/kl-eta';
 import { parseTyDirection } from '../core/ty-eta';
 import { hcRouteId, isHcFeed, parseHcDirection } from '../core/hc-eta';
+import { parseTcDirection } from '../core/tc-eta';
 import type { ArrivalScope, ArrivalsResult, Id, StaticIndex } from '../core/types';
 import type { Clock, Log } from '../ports';
 
@@ -101,9 +104,11 @@ export class IntercityService {
         const dir =
           p.feed === 'ty'
             ? parseTyDirection(body, path, p.subRoute)
-            : isHcFeed(p.feed)
-              ? parseHcDirection(body, path, hcRouteId(p.feed!, path, p.goback ?? 0), p.subRoute, receivedAt)
-              : parseKlDirection(body, path);
+            : p.feed === 'tc'
+              ? parseTcDirection(body, path, p.goback ?? 0, p.subRoute, receivedAt)
+              : isHcFeed(p.feed)
+                ? parseHcDirection(body, path, hcRouteId(p.feed!, path, p.goback ?? 0), p.subRoute, receivedAt)
+                : parseKlDirection(body, path);
         if (!dir) throw new Error(`${p.feed ?? 'Keelung eBus'} ${key}: unusable answer`);
         this.snaps.ingest(dir, receivedAt, key);
         s.fetchedAt = receivedAt;

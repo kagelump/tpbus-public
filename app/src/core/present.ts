@@ -169,7 +169,7 @@ export function presentLocation(input: {
     }
     // An intercity direction whose live feed failed, froze or is out of reach shows the timetable: the notice says so.
     // One notice per site whose rows fell back: each city's bus site for its city buses (`kee:` Keelung, on Keelung eBus, `tnn:` Tainan,
-    // `tao:` Taoyuan, `hsz:` Hsinchu City, `hsq:` Hsinchu County, `yun:` Yunlin), else Keelung eBus for the Taipei–Keelung coaches.
+    // `tao:` Taoyuan, `hsz:` Hsinchu City, `hsq:` Hsinchu County, `yun:` Yunlin, `txg:` Taichung), else Keelung eBus for the Taipei–Keelung coaches.
     const CITY_SITES: [string, string, string][] = [
       ['kee:', '基隆市公車', 'Keelung City bus'],
       ['tnn:', '臺南市公車', 'Tainan bus'],
@@ -177,6 +177,7 @@ export function presentLocation(input: {
       ['hsz:', '新竹市公車', 'Hsinchu City bus'],
       ['hsq:', '新竹縣公車', 'Hsinchu County bus'],
       ['yun:', '雲林縣公車', 'Yunlin County bus'],
+      ['txg:', '臺中市公車', 'Taichung bus'],
     ];
     const SITES: [(a: Arrival) => boolean, string, string][] = [
       ...CITY_SITES.map(([pre, zh, en]): [(a: Arrival) => boolean, string, string] => [a => a.routeId.startsWith(pre), zh, en]),
