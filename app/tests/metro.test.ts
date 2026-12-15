@@ -221,6 +221,12 @@ describe('bundled metro network (public/geo/metro.json)', () => {
   it('lists exits for the heavy-rail stations', () => {
     expect(net.exits.length).toBeGreaterThan(500);
     expect(net.exits.filter(e => e.station === 'BL12').length).toBeGreaterThan(5);
+    // A feed error put one 象山 exit ~3 km away; the build drops any exit over 800 m from its station.
+    for (const e of net.exits) {
+      const s = net.stationById.get(e.station)!;
+      const m = Math.hypot((e.lon - s.lon) * 111320 * Math.cos((s.lat * Math.PI) / 180), (e.lat - s.lat) * 110540);
+      expect(m, `${e.station} ${e.exit}`).toBeLessThanOrEqual(800);
+    }
   });
 
   it('stays small: under 150 KB gzipped', () => {

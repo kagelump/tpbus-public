@@ -763,7 +763,19 @@ const transferRows = [...transfers]
   .map(([k, v]) => [...k.split('|'), v.min, v.est, v.gates])
   .filter(r => keptStations.has(r[0]) && keptStations.has(r[1]))
   .sort((a, b) => byId(a[0], b[0]) || byId(a[1], b[1]));
-const exitRows = exits.filter(e => keptStations.has(e[0])).sort((a, b) => byId(a[0], b[0]) || cmp(a[1], b[1]));
+// An exit placed more than EXIT_MAX_M from its station is a feed error (象山 R02 exit 2 sits ~3 km away); Taipei Main's real exits
+// reach about 640 m from its station point.
+const EXIT_MAX_M = 800;
+const exitNear = e => {
+  const s = stations.get(e[0]);
+  if (!s) return false;
+  const dx = (e[2] - s.lon) * 111320 * Math.cos((s.lat * Math.PI) / 180),
+    dy = (e[3] - s.lat) * 110540;
+  return Math.hypot(dx, dy) <= EXIT_MAX_M;
+};
+const droppedExits = exits.filter(e => keptStations.has(e[0]) && !exitNear(e));
+for (const e of droppedExits) console.log(`dropped exit ${e[0]} ${e[1]}: over ${EXIT_MAX_M} m from its station`);
+const exitRows = exits.filter(e => keptStations.has(e[0]) && exitNear(e)).sort((a, b) => byId(a[0], b[0]) || cmp(a[1], b[1]));
 
 const out = {
   version: 1,
