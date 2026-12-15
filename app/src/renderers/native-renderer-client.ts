@@ -44,6 +44,8 @@ export interface NativeRendererBridge {
     /** The native draws the YouBike stations from the app's catalog (contract §20). Absent: older binaries and Android. */
     bikeStations?: boolean;
     bikeCounts?: boolean;
+    /** The native switches the MRT layer's style layers by the scene's `metro` part (contract §21). Absent: older binaries and Android. */
+    metroLayer?: boolean;
     /** The native knows the journey planner's 'planLeg' highlight kind. Absent: an Android binary that refuses it (iOS draws any kind). */
     planLegs?: boolean;
   }>;
@@ -230,6 +232,7 @@ export class NativeRendererClient implements TPBusRenderer, RendererDiagnostics 
       routeShapes: this.routeShapes,
       bikeStations: caps.bikeStations === true,
       bikeCounts: caps.bikeCounts === true,
+      metroLayer: caps.metroLayer === true,
     };
   }
 

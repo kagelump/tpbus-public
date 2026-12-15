@@ -7,17 +7,18 @@
 // Hidden altogether (both sets off) on a ride, an active trip or a plan. Values follow the MRT design (2026-12-15).
 import type { Lang } from './i18n';
 import type { MetroNetwork, MetroStation } from './metro';
+import { METRO_DIM_PREFIX, METRO_PREFIX, METRO_SOURCE, type MetroStyleFragment } from './metro-inject';
 
-export const METRO_SOURCE = 'metro';
-/** Every layer id starts with this; the faint set with METRO_DIM_PREFIX. */
-export const METRO_PREFIX = 'metro-';
-export const METRO_DIM_PREFIX = 'metro-dim-';
-
-/** Which set of the layers draws (contract §21 `MetroLayerState`): none, the free map's, or the faint one. */
-export function metroLayerVisible(layerId: string, state: { visible: boolean; dim?: boolean } | undefined): boolean {
-  if (!state?.visible) return false;
-  return layerId.startsWith(METRO_DIM_PREFIX) === !!state.dim;
-}
+export {
+  METRO_SOURCE,
+  METRO_PREFIX,
+  METRO_DIM_PREFIX,
+  METRO_BASE_PREFIX,
+  metroLayerVisible,
+  andFilter,
+  metroBeforeId,
+  injectMetroStyle,
+} from './metro-inject';
 
 /** Y, O and LB are pale on the light maps: a darker edge under them, and the station rings in it. */
 const EDGE: Readonly<Record<string, string>> = { Y: '#c9a700', O: '#c98300', LB: '#2a9cbd' };
@@ -30,10 +31,8 @@ const INK = '#183d33',
 const MERGE_M = 150;
 /** Greater Taipei and the Airport MRT: the base map's own subway and light-rail drawing is hidden inside it (not elsewhere). */
 export const METRO_BBOX: readonly [number, number, number, number] = [121.15, 24.9, 122.05, 25.32];
-/** Half-size, in degrees, of the square round each station inside which the base map's rail-station icon is hidden (~120 m). */
-const POI_HALF = 0.0012;
 
-/** The base map's (OpenFreeMap Liberty's) subway and light-rail line layers: class `transit`. Mainline rail (`rail`) stays. */
+/** The base map's (OpenFreeMap Liberty's) subway and light-rail line layers: class `transit`. Mainline rail (`rail`: 台鐵, 高鐵) stays. */
 export const BASE_TRANSIT_LAYERS = [
   'tunnel_transit_rail',
   'tunnel_transit_rail_hatching',
@@ -42,23 +41,18 @@ export const BASE_TRANSIT_LAYERS = [
   'bridge_transit_rail',
   'bridge_transit_rail_hatching',
 ] as const;
-/** Its station icons (class `rail`, which covers both mainline and metro stations: only those near our stations are hidden). */
-export const BASE_STATION_LAYER = 'poi_transit';
+/** Its points of interest for metro stations and their entrances (OpenMapTiles poi subclass; 台鐵 and 高鐵 stations are `station`). */
+export const BASE_METRO_POI_SUBCLASSES = ['subway', 'subway_entrance'] as const;
 
 export interface MetroFonts {
   regular: string[];
   bold: string[];
 }
 
-/** Puts the MRT layer into a style document (`injectMetroStyle`, bound to the network): the native map's hook (renderers/native-metro.ts). */
+/** Puts the MRT layer into a style document (a fragment bound to the network): the native map's hook (renderers/native-metro.ts). */
 export type NativeMetroInjector = (style: { sources?: Record<string, unknown>; layers?: { id: string }[] }) => void;
 
-export interface MetroStyle {
-  source: { type: 'geojson'; data: GeoJSON.FeatureCollection };
-  /** Bottom to top. */
-  layers: Record<string, unknown>[];
-  /** The base map's own drawing to hide inside METRO_BBOX: for each layer id, the filter term to AND onto its own filter. */
-  hide: { layer: string; keep: unknown[] }[];
+export interface MetroStyle extends MetroStyleFragment {
   /** For tests and the station hit-test later: each drawn mark. */
   marks: readonly MetroMark[];
 }
@@ -167,6 +161,7 @@ const LINE_OPACITY: [number, number][] = [
   [15, 0.7],
 ];
 const STATION_R: [number, number][] = [
+  [11.5, 1.6],
   [12, 1.8],
   [13, 2.5],
   [14, 3.5],
@@ -176,6 +171,7 @@ const STATION_R: [number, number][] = [
   [18, 7],
 ];
 const STATION_STROKE: [number, number][] = [
+  [11.5, 0.9],
   [12, 1],
   [13, 1.25],
   [14, 1.5],
@@ -208,17 +204,6 @@ const NAME_SIZE: [number, number][] = [
   [14, 12],
   [15, 12.5],
   [16, 13],
-];
-
-/** A square of POI_HALF round a point, as a polygon ring. */
-const square = (lon: number, lat: number) => [
-  [
-    [lon - POI_HALF, lat - POI_HALF],
-    [lon + POI_HALF, lat - POI_HALF],
-    [lon + POI_HALF, lat + POI_HALF],
-    [lon - POI_HALF, lat + POI_HALF],
-    [lon - POI_HALF, lat - POI_HALF],
-  ],
 ];
 
 /**
@@ -306,7 +291,7 @@ export function buildMetroStyle(net: MetroNetwork, lang: Lang, fonts: MetroFonts
         id: `${prefix}station`,
         type: 'circle',
         source: METRO_SOURCE,
-        minzoom: 12,
+        minzoom: 11.5,
         filter: kind('station'),
         paint: {
           'circle-radius': zoomed(STATION_R),
@@ -374,9 +359,10 @@ export function buildMetroStyle(net: MetroNetwork, lang: Lang, fonts: MetroFonts
       paint: { 'line-color': LINK, 'line-width': 2, 'line-dasharray': [0.5, 2], 'line-opacity': 0.85 },
     },
     ...discLayers(METRO_PREFIX, null),
-    nameLayer(`${METRO_PREFIX}name-xfer`, 11.5, 0, true),
-    nameLayer(`${METRO_PREFIX}name-end`, 11.5, 1, false),
+    // bottom to top: MapLibre places the top layer's labels first, so an interchange name wins over a terminus, and both over the rest
     nameLayer(`${METRO_PREFIX}name`, 13, 2, false),
+    nameLayer(`${METRO_PREFIX}name-end`, 11.5, 1, false),
+    nameLayer(`${METRO_PREFIX}name-xfer`, 11.5, 0, true),
     ...lineLayers(METRO_DIM_PREFIX, 0.3),
     ...discLayers(METRO_DIM_PREFIX, 0.45),
     nameLayer(`${METRO_DIM_PREFIX}name-xfer`, 11.5, 0, true, 0.55),
@@ -385,7 +371,7 @@ export function buildMetroStyle(net: MetroNetwork, lang: Lang, fonts: MetroFonts
   for (const l of layers)
     if ((l.id as string).startsWith(METRO_DIM_PREFIX)) l.layout = { ...(l.layout as object | undefined), visibility: 'none' };
 
-  // The base map's own subway drawing inside Greater Taipei, and its station icons at our stations.
+  // The base map's own subway drawing inside Greater Taipei: its lines, and its station and entrance icons (contract §21).
   const [w, s, e, n] = METRO_BBOX;
   const box = {
     type: 'Polygon',
@@ -399,43 +385,13 @@ export function buildMetroStyle(net: MetroNetwork, lang: Lang, fonts: MetroFonts
       ],
     ],
   };
-  const squares = { type: 'MultiPolygon', coordinates: marks.map(m => square(m.lon, m.lat)) };
   const hide = [
-    ...BASE_TRANSIT_LAYERS.map(layer => ({ layer, keep: ['!', ['within', box]] })),
-    { layer: BASE_STATION_LAYER, keep: ['!', ['all', ['==', ['get', 'class'], 'rail'], ['within', squares]]] },
+    { ids: BASE_TRANSIT_LAYERS, term: ['within', box] },
+    {
+      sourceLayer: 'poi',
+      term: ['all', ['match', ['get', 'subclass'], [...BASE_METRO_POI_SUBCLASSES], true, false], ['within', box]],
+    },
   ];
 
   return { source: { type: 'geojson', data: { type: 'FeatureCollection', features } }, layers, hide, marks };
-}
-
-/** The first layer our layers go below: the first base-map label (symbol) layer, or the first layer that is not the base map's. */
-export function metroBeforeId(
-  layers: readonly { id: string; type?: string; source?: unknown }[],
-  baseSource = 'openmaptiles',
-): string | undefined {
-  return layers.find(l => (l.type === 'symbol' && l.source === baseSource) || (l.type !== 'background' && l.source !== baseSource))?.id;
-}
-
-/** `filter` with `keep` ANDed on (no filter: `keep` alone). */
-export function andFilter(filter: unknown, keep: unknown[]): unknown[] {
-  return filter === undefined || filter === null ? keep : ['all', filter, keep];
-}
-
-/**
- * Puts the layer into a style document (the native map's): the source, the layers below the first base label, and the base map's own
- * subway drawing hidden where ours stands. Changes `style` in place.
- */
-export function injectMetroStyle(
-  style: { sources?: Record<string, unknown>; layers?: { id: string; type?: string; source?: unknown; filter?: unknown }[] },
-  m: MetroStyle,
-): void {
-  const layers = (style.layers ??= []);
-  (style.sources ??= {})[METRO_SOURCE] = m.source;
-  for (const { layer, keep } of m.hide) {
-    const l = layers.find(x => x.id === layer);
-    if (l) l.filter = andFilter(l.filter, keep);
-  }
-  const before = metroBeforeId(layers);
-  const at = before === undefined ? layers.length : layers.findIndex(l => l.id === before);
-  layers.splice(at, 0, ...(m.layers as { id: string }[]));
 }

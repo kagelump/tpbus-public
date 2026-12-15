@@ -2246,8 +2246,8 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
 
   // MARK: - MRT layer (contract §21)
 
-  /** Shows the MRT layer's free-map or faint set, or neither. Its layers are in the base style the page compiled (`metro-…`); without a
-   *  `metro` part from the page the style's own visibility stands. Layer visibility only: no paint or expression is written here. */
+  /** Shows the MRT layer's free-map or faint set, or neither (then the base map's own subway stand-ins, `metro-base-…`). Its layers are in
+   *  the base style the page compiled (`metro-…`); without a `metro` part from the page the style's own visibility stands. Layer visibility only: no paint or expression is written here. */
   private func syncMetroLayers() {
     guard let state = scene.metro, let style = mapView.style else { return }
     for layer in style.layers where layer.identifier.hasPrefix("metro-") {

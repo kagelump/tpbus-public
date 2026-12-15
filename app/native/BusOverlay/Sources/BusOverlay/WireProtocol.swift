@@ -612,8 +612,9 @@ public struct WireBikeCountsState: Codable, Equatable {
   public static func tone(_ t: Int) -> Int { (0 ... 3).contains(t) ? t : 0 }
 }
 
-/** The MRT layer (contract §21): its style layers come in the base style the page compiles (ids `metro-…`, the faint set `metro-dim-…`);
- *  the renderer only switches which set shows: none unless `visible`, the faint one when `dim`. */
+/** The MRT layer (contract §21): its style layers come in the base style the page compiles (ids `metro-…`, the faint set `metro-dim-…`,
+ *  and `metro-base-…`, the base map's own subway drawing in Greater Taipei); the renderer only switches which set shows: none unless
+ *  `visible`, the faint one when `dim`, and the base map's stand-ins only while neither shows. */
 public struct WireMetroLayerState: Codable, Equatable {
   public let visible: Bool
   public var dim: Bool? = nil
@@ -625,6 +626,7 @@ public struct WireMetroLayerState: Codable, Equatable {
 
   /** Whether the style layer `id` (one of the MRT layer's) shows in this state. */
   public func shows(layer id: String) -> Bool {
+    if id.hasPrefix("metro-base-") { return !visible }
     guard visible else { return false }
     return id.hasPrefix("metro-dim-") == (dim == true)
   }

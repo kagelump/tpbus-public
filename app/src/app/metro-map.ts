@@ -66,14 +66,18 @@ export function wireMetroMap(d: MetroMapDeps): MetroMap {
           if (style) d.map.setMetroStyle(style);
           else glLang = null; // unreadable: the next change tries again
         })
-        .catch(() => (glLang = null));
+        .catch(() => {
+          if (glLang === lang) glLang = null; // only the latest request's failure: the next change tries again
+        });
     });
   };
   return {
     provideNative: () =>
-      provideNativeMetro(async () =>
-        (await allowed()) && d.showMetro() ? (await import('../features/metro')).nativeMetroInjector(d.fetch, d.lang()) : null,
-      ),
+      provideNativeMetro({
+        version: __APP_VERSION__,
+        wanted: () => ({ on: d.showMetro(), lang: d.lang() }),
+        build: async lang => ((await allowed()) ? (await import('../features/metro')).nativeMetroFragment(d.fetch, lang as Lang) : null),
+      }),
     mapUp: () => {
       up = true;
       sync();

@@ -1,9 +1,10 @@
 // The MRT layer's entry (a chunk of its own: none of it is in the launch bundle). Reads the network the app ships (public/geo/metro.json)
-// once, and builds the map layer from it: for the GL JS map as a style the page hands over, for the native map as an injector into the
+// once, and builds the map layer from it: for the GL JS map as a style the page hands over, for the native map as a fragment of the
 // base style it compiles at each start (renderers/native-metro.ts).
 import type { Lang } from '../../core/i18n';
 import { parseMetroNetwork, type MetroNetwork } from '../../core/metro';
-import { buildMetroStyle, injectMetroStyle, type MetroStyle, type NativeMetroInjector } from '../../core/metro-style';
+import { buildMetroStyle, type MetroStyle } from '../../core/metro-style';
+import type { MetroStyleFragment } from '../../core/metro-inject';
 
 /** A file the app ships, by its root-absolute path (platform/assets `liveGeoFetch`). */
 export type GeoFetch = (path: string, init: { timeoutMs: number }) => Promise<{ ok: boolean; text(): Promise<string> }>;
@@ -35,10 +36,10 @@ export async function metroStyle(fetch: GeoFetch, lang: Lang): Promise<MetroStyl
   return net && buildMetroStyle(net, lang, FONTS);
 }
 
-/** Puts the map layer into the native map's base style, names in `lang`. */
-export async function nativeMetroInjector(fetch: GeoFetch, lang: Lang): Promise<NativeMetroInjector | null> {
+/** The map layer for the native map's base style, names in `lang` (renderers/native-metro.ts keeps it for later starts). */
+export async function nativeMetroFragment(fetch: GeoFetch, lang: Lang): Promise<MetroStyleFragment | null> {
   const net = await loadMetroNetwork(fetch);
   if (!net) return null;
-  const style = buildMetroStyle(net, lang, FONTS);
-  return doc => injectMetroStyle(doc as Parameters<typeof injectMetroStyle>[0], style);
+  const { source, layers, hide } = buildMetroStyle(net, lang, FONTS);
+  return { source, layers, hide };
 }

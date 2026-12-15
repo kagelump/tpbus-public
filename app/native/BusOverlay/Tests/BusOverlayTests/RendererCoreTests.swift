@@ -408,6 +408,10 @@ final class RendererCoreTests: XCTestCase {
     XCTAssertFalse(full.shows(layer: "metro-dim-line"))
     XCTAssertFalse(off.shows(layer: "metro-line"))
     XCTAssertFalse(off.shows(layer: "metro-dim-line"))
+    // the base map's own subway: only while ours is hidden
+    XCTAssertTrue(off.shows(layer: "metro-base-road_transit_rail"))
+    XCTAssertFalse(full.shows(layer: "metro-base-road_transit_rail"))
+    XCTAssertFalse(dim.shows(layer: "metro-base-poi_r1"))
   }
 
   func testBikeCountsDecodeAndMalformedOnesAreRejected() throws {
