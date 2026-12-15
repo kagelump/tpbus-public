@@ -81,6 +81,8 @@ interface PathState {
   retryAt: number;
   /** The last download failed (its last good rows, if any, are kept). */
   failed: boolean;
+  /** Its feed's request budget was spent when it was due (shown as the plain timetable until it is asked). */
+  capped: boolean;
 }
 
 export class IntercityService {
@@ -106,7 +108,7 @@ export class IntercityService {
 
   private state(key: string): PathState {
     let s = this.paths.get(key);
-    if (!s) this.paths.set(key, (s = { fetchedAt: null, inflight: null, fails: 0, retryAt: 0, failed: false }));
+    if (!s) this.paths.set(key, (s = { fetchedAt: null, inflight: null, fails: 0, retryAt: 0, failed: false, capped: false }));
     return s;
   }
 
@@ -139,9 +141,14 @@ export class IntercityService {
     if (feed) {
       if (now < feed.holdUntil) return Promise.resolve();
       feed.sent = feed.sent.filter(at => now - at < 60_000);
-      if (feed.sent.length >= limit!.perMin) return Promise.resolve(); // over this minute's budget: a later poll asks
+      if (feed.sent.length >= limit!.perMin) {
+        s.capped = true; // over this minute's budget: a later poll asks
+        return Promise.resolve();
+      }
       feed.sent.push(now);
     }
+    s.capped = false;
+    const sentAt = now;
     const ask = p.feed ? t.fetchFeed!(p.feed, path, p.goback ?? 0) : t.fetchPath(path);
     s.inflight = ask
       .then(({ body, receivedAt }) => {
@@ -167,7 +174,8 @@ export class IntercityService {
       })
       .catch(e => {
         // A thrown transport error (HTTP status, network) or a page that is no answer: the site's, so the whole feed waits.
-        if (feed && !(e instanceof DirectionError)) {
+        // Requests sent before the hold began (in flight together) count once, so one block does not double the hold for each.
+        if (feed && !(e instanceof DirectionError) && sentAt >= feed.holdUntil) {
           feed.fails++;
           feed.holdUntil = this.d.clock.now() + Math.min(FEED_HOLD_MAX_MS, FEED_HOLD_MS * 2 ** (feed.fails - 1));
         }
@@ -185,7 +193,9 @@ export class IntercityService {
   private async refresh(paths: IntercityLivePath[]): Promise<void> {
     const t = this.d.transport;
     if (!t || !paths.length) return;
-    const queue = paths.filter(p => IntercityService.reaches(t, p));
+    // Least recently fetched first (never fetched before all), so a feed's request budget reaches every direction in turn.
+    const last = (p: IntercityLivePath) => this.paths.get(liveKey(p))?.fetchedAt ?? -Infinity;
+    const queue = paths.filter(p => IntercityService.reaches(t, p)).sort((a, b) => last(a) - last(b));
     const worker = async () => {
       for (let p = queue.shift(); p !== undefined; p = queue.shift()) await this.download(p, t);
     };
@@ -214,7 +224,7 @@ export class IntercityService {
       const states = paths.map(p => this.paths.get(liveKey(p)));
       if (states.some(s => s?.failed) || paths.some(p => this.held(p, this.d.clock.now()))) return { state: 'failed' };
       // Never downloaded yet (asked now, or queued behind MAX_PARALLEL): its first download is on its way.
-      return states.some(s => s && s.fetchedAt === null) ? { state: 'loading' } : { state: 'none' };
+      return states.some(s => s && s.fetchedAt === null && !s.capped) ? { state: 'loading' } : { state: 'none' };
     }
     return { state: 'ok', rows };
   }

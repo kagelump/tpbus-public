@@ -171,6 +171,43 @@ describe('IntercityService keeps a phone under the TaiwanBus block', () => {
     expect(asked).toBe(60); // a new minute: 30 more
   });
 
+  it('shows a direction over the budget as the plain timetable, not loading', async () => {
+    const now = T0;
+    const transport: KlTransport = {
+      fetchPath: async () => ({ body: {}, receivedAt: now }),
+      fetchFeed: async () => ({ body: hualien301, receivedAt: now }),
+    };
+    const svc = new IntercityService({ transport, clock: { now: () => now }, mode: () => 'auto' });
+    await svc.augment(empty(), index(many.slice(0, 30)), ['hua:L3']);
+    await settle();
+    const r = await svc.augment(empty(), index(many.slice(30, 31)), ['hua:L3']);
+    expect(r.intercityPending).toBeUndefined();
+    expect(r.arrivals[0]!.fallback).not.toBe('loading');
+  });
+
+  it('counts requests that fail together as one block', async () => {
+    let now = T0,
+      asked = 0,
+      ok = false;
+    const transport: KlTransport = {
+      fetchPath: async () => ({ body: {}, receivedAt: now }),
+      fetchFeed: async () => {
+        asked++;
+        if (!ok) throw new Error('tb HTTP 403');
+        return { body: hualien301, receivedAt: now };
+      },
+    };
+    const svc = new IntercityService({ transport, clock: { now: () => now }, mode: () => 'auto' });
+    await svc.augment(empty(), index(many.slice(0, 4)), ['hua:L3']);
+    await settle();
+    expect(asked).toBe(4);
+    now += FEED_HOLD_MS + 1000;
+    ok = true;
+    await svc.augment(empty(), index(many.slice(4, 5)), ['hua:L3']);
+    await settle();
+    expect(asked).toBe(5); // held once (60 s), not four times over
+  });
+
   it('holds every direction after the site turns the phone away, but not after one empty direction', async () => {
     let now = T0,
       asked = 0,
