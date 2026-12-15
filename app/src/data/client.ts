@@ -186,9 +186,9 @@ export class DataClient {
         let m = e.data;
         if (isIndexPart(m)) {
           assembler.add(m);
-          return w.postMessage({ op: 'index-ack' }); // read: the worker may post the next one (data/worker-protocol.ts)
+          return w.postMessage({ op: 'index-ack', n: m.n }); // read: the worker may post the next one (data/worker-protocol.ts)
         }
-        if (m.head || m.ok?.head) w.postMessage({ op: 'index-ack' });
+        if (m.head || m.ok?.head) w.postMessage({ op: 'index-ack', n: m.n });
         try {
           if (m.head) m = this.assemble(assembler, m);
           else if (m.ok?.head) m = { ...m, ok: this.assemble(assembler, m.ok) };

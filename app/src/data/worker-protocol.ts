@@ -14,7 +14,7 @@ export type DataRequest =
   | { op: 'connection-restored' }
   | { id: number; op: 'arrivals'; locationIds: string[]; scope?: ArrivalScope }
   | { id: number; op: 'ensure-regions'; ids: string[] }
-  | { op: 'index-ack' };
+  | { op: 'index-ack'; n: number };
 
 /**
  * Longest the worker waits for the page's `index-ack` before it posts an index's next message anyway (a page whose main thread is busy
@@ -39,28 +39,29 @@ export function serveDataCore(
   // At most one index message (a part or the head) is in flight: the next goes once the page has read the last and said so
   // (`index-ack`), so the page's timers and frames run between them. Posted back to back, a whole index (13 messages, 5.8 MB) held an
   // Android phone's main thread for 250-400 ms. Indexes go one at a time, in order (`queue`).
-  let acked: (() => void) | null = null;
-  const nextAck = () =>
+  // Each index message carries its number (`n`), and the page's ack echoes it: a late ack for one sent on after the timeout releases nothing.
+  let acked: ((n: number) => void) | null = null,
+    sent = 0;
+  const send = (m: object) =>
     new Promise<void>(resolve => {
-      const cancel = scheduler.after(INDEX_ACK_TIMEOUT_MS, () => done());
-      const done = () => {
+      const n = ++sent;
+      const cancel = scheduler.after(INDEX_ACK_TIMEOUT_MS, () => done(n));
+      const done = (k: number) => {
+        if (k !== n) return;
         cancel();
         if (acked === done) acked = null;
         resolve();
       };
       acked = done;
+      post({ ...m, n });
     });
   let queue: Promise<void> = Promise.resolve();
-  const postIndex = (index: StaticIndex, message: (head: IndexHead) => unknown): Promise<void> => {
+  const postIndex = (index: StaticIndex, message: (head: IndexHead) => object): Promise<void> => {
     const sent = queue.then(async () => {
       const shared = shareVisits(index);
       const { parts, head } = splitIndex(shared, groupPlaces(Object.values(shared.locations)));
-      for (const part of parts) {
-        post(part);
-        await nextAck();
-      }
-      post(message(head));
-      await nextAck();
+      for (const part of parts) await send(part);
+      await send(message(head));
     });
     queue = sent.catch(() => {}); // one that failed to split does not hold up the next
     return sent;
@@ -76,7 +77,7 @@ export function serveDataCore(
     // Fire-and-forget: warm the ETA gates for the stop the app is about to open, while the main thread is still setting up the map.
     if (m.op === 'prefetch') return core.prefetch(m.locationIds);
     if (m.op === 'connection-restored') return core.connectionRestored();
-    if (m.op === 'index-ack') return acked?.();
+    if (m.op === 'index-ack') return acked?.(m.n);
     try {
       const ok =
         m.op === 'init'

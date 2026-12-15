@@ -128,6 +128,23 @@ describe('SteppedSearchIndex', () => {
     expect(v.routes).toEqual([]);
   });
 
+  it('a prewarm step that throws leaves nothing half built: the next search builds the index afresh', () => {
+    const bad = [...places];
+    Object.defineProperty(bad, SEARCH_INDEX_STEP + 1, {
+      get() {
+        throw new Error('bad place');
+      },
+    });
+    let ps: readonly Place[] = bad;
+    const { si, loop } = make(undefined, () => ps);
+    si.prewarm();
+    expect(() => {
+      while (loop.task());
+    }).toThrow('bad place');
+    ps = places;
+    expect(si.get()).toEqual(buildSearchIndex(seed, places));
+  });
+
   it('already built: prewarm calls back at once without stepping', () => {
     const { si, loop, runs } = make();
     si.get();

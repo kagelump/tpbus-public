@@ -49,9 +49,13 @@ export class SteppedSearchIndex {
     const b: Building = (this.building = { i, steps: searchIndexSteps(i, this.deps.places()), then });
     const step = () => {
       if (this.building !== b) return; // finished by a search, dropped, or replaced by a newer catalog's
-      const r = this.timed('step', () => b.steps.next());
-      if (!r.done) return void (this.deps.later ?? (fn => setTimeout(fn, 0)))(step);
+      // Let go of it while it steps: a step that throws leaves a generator that is done with no index, which a search must not drain.
       this.building = null;
+      const r = this.timed('step', () => b.steps.next());
+      if (!r.done) {
+        this.building = b;
+        return void (this.deps.later ?? (fn => setTimeout(fn, 0)))(step);
+      }
       this.built = { i, v: r.value };
       b.then?.();
     };

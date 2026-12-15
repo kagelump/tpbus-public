@@ -13,7 +13,7 @@ const index = JSON.parse(gunzipSync(readFileSync('public/seed-static.json.gz')).
 const settle = async () => {
   for (let i = 0; i < 10; i++) await new Promise(r => setTimeout(r, 0));
 };
-type Posted = { event?: string; id?: number; ok?: unknown };
+type Posted = { event?: string; id?: number; ok?: unknown; n?: number };
 const isPart = (m: Posted) => m.event === 'index-part';
 
 /** A core that answers init with the seed and can push an index event; timers are held until the test fires them. */
@@ -52,7 +52,7 @@ describe('serveDataCore paces an index on page acks', () => {
     expect(posted.filter(isPart).length).toBe(1);
     let acks = 0;
     while (!posted.some(m => m.id === 1) && acks < 100) {
-      void handle({ op: 'index-ack' });
+      void handle({ op: 'index-ack', n: posted.at(-1)!.n! });
       acks++;
       await settle();
       expect(posted.length).toBe(acks + 1);
@@ -62,7 +62,7 @@ describe('serveDataCore paces an index on page acks', () => {
     expect(posted.filter(isPart).length).toBe(acks);
   });
 
-  test('with no ack the next message goes after the ack timeout', async () => {
+  test('with no ack the next message goes after the ack timeout, and a late ack for the earlier one releases nothing', async () => {
     const { posted, timers, handle } = serve();
     expect(INDEX_ACK_TIMEOUT_MS).toBeGreaterThan(0);
     void handle({ id: 1, op: 'init', seedUrl: 'x' });
@@ -71,6 +71,12 @@ describe('serveDataCore paces an index on page acks', () => {
     timers.shift()!();
     await settle();
     expect(posted.length).toBe(2);
+    void handle({ op: 'index-ack', n: posted[0]!.n! }); // the first one's ack, late
+    await settle();
+    expect(posted.length).toBe(2);
+    void handle({ op: 'index-ack', n: posted[1]!.n! });
+    await settle();
+    expect(posted.length).toBe(3);
   });
 
   test('a pushed index waits for the one in flight, and an ensure-regions reply waits for both', async () => {
@@ -82,7 +88,7 @@ describe('serveDataCore paces an index on page acks', () => {
     await settle();
     expect(posted.length).toBe(1);
     for (let i = 0; i < 200 && !posted.some(m => m.id === 2); i++) {
-      void handle({ op: 'index-ack' });
+      void handle({ op: 'index-ack', n: posted.at(-1)!.n! });
       await settle();
     }
     const at = (p: (m: Posted) => boolean) => posted.findIndex(p);

@@ -442,11 +442,13 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     this.writePlaces({ list: places, weight: weightOf });
     if (this.opts.pageClass) document.documentElement.classList.add(this.opts.pageClass);
     this.at = { container, start };
+    this.started = false; // a host started again (a re-init) has not been answered yet
     this.opts.startup?.state(false, null);
     let renderer: HostRenderer;
     try {
       renderer = this.renderer ??= await this.opts.makeRenderer({ container, start, themes: this.themes });
     } catch (error) {
+      this.opts.startup?.state(false, null, true);
       if (this.opts.recovery.fallBack()) return null;
       throw error;
     }

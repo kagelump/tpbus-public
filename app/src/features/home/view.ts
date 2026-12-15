@@ -550,8 +550,9 @@ export class HomePanel {
     this.paintPending = false;
     // The card in view, by identity: the order can change between paints (a star added while a stop was open), and a pixel offset would
     // then show a different card than the one left in view.
-    const inView = this.wantInView ?? this.model?.carousel[this.active]?.locationId ?? null;
-    if (this.wantInView) reranked = false; // keep the wanted card, wherever the new order puts it
+    const want = this.wantInView,
+      inView = want ?? this.model?.carousel[this.active]?.locationId ?? null;
+    if (want) reranked = false; // keep the wanted card, wherever the new order puts it
     this.wantInView = null;
     const carousel = this.model?.carousel;
     const v = this.view();
@@ -560,7 +561,7 @@ export class HomePanel {
       panelTop = this.panel.scrollTop,
       trackLeft = this.track()?.scrollLeft ?? 0;
     // New times for the same cards and rows (an ETA tick) change only their text in place: the elements keep their scroll and focus, and
-    // nothing has to be laid out from scratch or measured again (ui/patch-html).
+    // nothing is rebuilt (ui/patch-html).
     let patched = false;
     if (!v) {
       this.glance.innerHTML = `<p class="home-empty">${tr(this.deps.lang(), '載入站牌資料…', 'Loading stop data…')}</p><div class="home-peek-end"></div>`;
@@ -570,24 +571,18 @@ export class HomePanel {
       const glance = patchHtml(this.glance, renderHomeGlance(v)),
         bar = patchHtml(this.tabBar, renderHomeTabBar(v.tab, v.lang)),
         panel = patchHtml(this.panel, renderHomePanel(v));
-      patched = glance && bar && panel && !reranked && v.model.carousel === carousel;
+      patched = glance && bar && panel && !reranked && !want && v.model.carousel === carousel; // a wanted card is scrolled to below
       this.panel.setAttribute('aria-labelledby', `home-tab-${v.tab}`);
       this.el.setAttribute('aria-label', tr(v.lang, '附近與收藏站牌', 'Nearby and starred stops'));
     }
-    if (patched) {
-      // The same carousel in the same order, still at its offset: only the card marks the patch reset are put back.
-      if (this.track()) this.syncDots();
-      if (snap) restoreFocus(this.el, snap, () => firstVisible(this.handle), true);
-      this.syncMarks();
-      this.handle.setAttribute('aria-label', this.handleLabel());
-      this.syncReopenFab();
-      if (v) this.startPolling(v);
-      return;
-    }
-    this.glance.scrollTop = listTop;
-    this.panel.scrollTop = panelTop;
     const track = this.track();
-    if (track) {
+    if (!patched) {
+      this.glance.scrollTop = listTop;
+      this.panel.scrollTop = panelTop;
+    }
+    // Patched: the same carousel in the same order, still at its offset: only the card marks the patch reset are put back.
+    if (track && patched) this.syncDots();
+    else if (track) {
       const keep = reranked || !v ? -1 : v.model.carousel.findIndex(s => s.locationId === inView);
       this.active = Math.max(0, keep);
       // Same card at the same offset: keep it exactly (mid-swipe); the card moved: scroll to it; gone or re-ranked: the first card.
@@ -600,7 +595,7 @@ export class HomePanel {
     }
     if (snap) restoreFocus(this.el, snap, () => firstVisible(this.handle), true);
     this.syncMarks(); // the stars and the card in view (also with no carousel)
-    this.measurePeek();
+    this.measurePeek(); // also when patched: a new language or a note that wraps can change the peek's height
     this.handle.setAttribute('aria-label', this.handleLabel());
     this.syncReopenFab(); // its label follows the language
     if (v) this.startPolling(v);

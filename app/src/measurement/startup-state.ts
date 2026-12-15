@@ -49,14 +49,15 @@ export function startupState(): { renderer_state: RendererState; fresh_build: Fr
 export const LAST_BUILD_KEY = 'tpbus.lastNativeBuild';
 
 /**
- * Whether this page load is the first one under the installed native build (`app_build`, else `app_version`), and remembers it.
- * `unknown` when the shell did not report a build or there is no storage. A second page load of the same build (a reload) is `no`.
+ * Whether this page load is the first one under the installed native build (`app_build`), and remembers it. `unknown` when the shell
+ * did not report a build (also with only `app_version`: kept, it would read as a new build next time) or there is no storage. A second
+ * page load of the same build (a reload) is `no`.
  */
 export function firstLaunchOfBuild(
   storage: Pick<Storage, 'getItem' | 'setItem'> | null,
   release: { app_version?: string; app_build?: number } | undefined,
 ): FreshBuild {
-  const build = release?.app_build ?? release?.app_version;
+  const build = release?.app_build;
   if (build === undefined || !storage) return 'unknown';
   try {
     const id = String(build);

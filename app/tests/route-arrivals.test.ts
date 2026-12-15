@@ -229,10 +229,10 @@ describe('one batched worker poll', () => {
     const replies = new Map<number, { ok?: ArrivalsResult; error?: string }>();
     const worker = {
       onmessage: (_ev: { data: object }) => Promise.resolve(),
-      postMessage: (m: { id: number; ok?: ArrivalsResult & { head?: unknown }; error?: string; event?: string }) => {
+      postMessage: (m: { id: number; n?: number; ok?: ArrivalsResult & { head?: unknown }; error?: string; event?: string }) => {
         replies.set(m.id, m);
         // the page acks each index message (data/worker-protocol.ts), or the next waits for the ack timeout
-        if (m.event === 'index-part' || m.ok?.head) queueMicrotask(() => void worker.onmessage({ data: { op: 'index-ack' } }));
+        if (m.event === 'index-part' || m.ok?.head) queueMicrotask(() => void worker.onmessage({ data: { op: 'index-ack', n: m.n } }));
       },
     };
     vi.stubGlobal('self', worker);

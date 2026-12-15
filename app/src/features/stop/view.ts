@@ -283,7 +283,7 @@ export class StopSheetView {
       return directionPhrase(d.uiLang() === 'en' ? (lab.shortEn ?? lab.short) : lab.short, lab, d.uiLang(), l.bearing);
     });
   }
-  /** What the card layout (fitCards) was last decided for: a new stop, side, language or sheet height decides it again. */
+  /** What the card layout (fitCards) was last decided for: a new stop, side, language, sheet height or compact count decides it again. */
   private fitKey = '';
   /**
    * Paint the side's cards. An ETA tick with the same cards changes only their text in place (ui/patch-html), keeps their scroll, and
@@ -405,8 +405,9 @@ export class StopSheetView {
       this.renderTabs();
     }
     d.paintCardRouteLoading();
-    // Laying the cards out at the main-state height is a forced layout of every card: only for new cards, or a new side or size.
-    const fitKey = `${place.id}|${selLoc}|${d.uiLang()}|${d.layoutModel.sheet.sheetPx}`;
+    // Laying the cards out at the main-state height is a forced layout of every card: only for new cards, or a new side or size, or
+    // when a card's name gained or lost its compact form (dense is chosen only when every card has it).
+    const fitKey = `${place.id}|${selLoc}|${d.uiLang()}|${d.layoutModel.sheet.sheetPx}|${content.querySelectorAll('[data-compact]').length}`;
     if (!patched || refit || fitKey !== this.fitKey) {
       this.fitKey = fitKey;
       this.fitCards();

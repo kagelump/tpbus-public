@@ -139,6 +139,10 @@ describe('ui_stall start-up context', () => {
     expect(firstLaunchOfBuild(storage, { app_version: '1.2.4', app_build: 1020401 })).toBe('no');
     expect(firstLaunchOfBuild(storage, { app_version: '1.2.5', app_build: 1020501 })).toBe('yes');
     expect(firstLaunchOfBuild(storage, undefined)).toBe('unknown');
+    // Only a version (the shell's build info timed out): unknown, and nothing kept that would read as a new build next launch.
+    expect(firstLaunchOfBuild(storage, { app_version: '1.2.5' })).toBe('unknown');
+    expect(kept.get(LAST_BUILD_KEY)).toBe('1020501');
+    expect(firstLaunchOfBuild(storage, { app_version: '1.2.5', app_build: 1020501 })).toBe('no');
     expect(firstLaunchOfBuild(null, { app_build: 1 })).toBe('unknown');
     const broken = {
       getItem: () => {

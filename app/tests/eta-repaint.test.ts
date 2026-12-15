@@ -244,6 +244,18 @@ describe('the stop sheet on an ETA tick', () => {
     view.renderCards();
     expect(content.innerHTML).toBe(patched);
 
+    // The same cards, but one name lost its compact form (three columns, dense, are only for all compact): laid out again, in place.
+    expect(content.querySelector('.buses.dense')).not.toBeNull(); // happy-dom lays nothing out: every card overflows
+    rebuilds.clear();
+    fit.mockClear();
+    const longer = result([240, 540, 1140], now);
+    longer.arrivals[0] = { ...longer.arrivals[0]!, routeName: '12345' };
+    handlers!.onResult(longer, { unchanged: false });
+    expect(rebuilds.get('card-content')).toBeUndefined();
+    expect(content.querySelectorAll('[data-compact]')).toHaveLength(2);
+    expect(fit).toHaveBeenCalledTimes(1);
+    expect(content.querySelector('.buses.dense')).toBeNull();
+
     // Another side is new cards: rebuilt and laid out again.
     rebuilds.clear();
     fit.mockClear();
@@ -255,7 +267,7 @@ describe('the stop sheet on an ETA tick', () => {
 });
 
 describe('the home sheet on an ETA tick', () => {
-  it('changes only the times of the same rows, and keeps the recents it resolved', () => {
+  const homePanel = (favorites: string[]) => {
     document.body.innerHTML =
       '<div id="fabs"><button id="home-fab" hidden></button></div>' +
       '<div id="home" hidden><button id="home-handle"></button><div id="home-glance"></div><div id="home-tabs" inert>' +
@@ -269,7 +281,7 @@ describe('the home sheet on an ETA tick', () => {
         return { start: () => {}, stop: () => {} };
       },
       data: () => ({ index, places: [PLACE], locToPlace: new Map(PLACE.locations.map(l => [l.id, PLACE] as const)) }),
-      favorites: () => [A1.id],
+      favorites: () => favorites,
       recents: new RecentsStore({ getItem: k => kv.get(k) ?? null, setItem: (k, v) => void kv.set(k, v) }),
       lang: () => 'zh-Hant',
       topPx: () => 60,
@@ -282,20 +294,41 @@ describe('the home sheet on an ETA tick', () => {
       announce: () => {},
     });
     panel.show(1);
+    return { panel, tick: (r: ArrivalsResult) => onResult!(r) };
+  };
+
+  it('changes only the times of the same rows, and keeps the recents it resolved', () => {
+    const { tick } = homePanel([A1.id]);
     const now = Date.now();
-    onResult!(result([600, 900, 1500], now - 60_000));
+    tick(result([600, 900, 1500], now - 60_000));
     const home = document.getElementById('home')!;
     const rows = [...home.querySelectorAll('button')];
     const before = home.innerHTML;
     rebuilds.clear();
     scans = 0;
 
-    onResult!(result([300, 600, 1200], now));
+    tick(result([300, 600, 1200], now));
     expect(rebuilds.get('home-glance')).toBeUndefined();
     expect(rebuilds.get('home-tabbar')).toBeUndefined();
     expect(rebuilds.get('home-panel')).toBeUndefined();
     expect(scans).toBe(0); // neither the ranking nor the recents worked out again
     expect([...home.querySelectorAll('button')]).toEqual(rows);
     expect(home.innerHTML).not.toBe(before);
+  });
+
+  it('a side brought into view (back from a stop) is scrolled to and marked even when the rows only patch, and the peek is measured', () => {
+    const { panel, tick } = homePanel([A1.id, A2.id]);
+    const now = Date.now();
+    tick(result([600, 900, 1500], now - 60_000));
+    const active = () => document.querySelector('.hc-slot.is-active [data-focus-key]')?.getAttribute('data-focus-key') ?? '';
+    const slots = document.querySelectorAll('.hc-slot');
+    expect(slots).toHaveLength(2);
+    expect(active()).toContain(A1.id);
+    const peek = vi.spyOn(panel as unknown as { measurePeek(): void }, 'measurePeek');
+    tick(result([300, 600, 1200], now)); // a tick: patched
+    expect(peek).toHaveBeenCalled(); // a new language or a wrapped note can change the peek's height on a patch too
+    panel.showStop(A2.id, A2);
+    expect(document.querySelectorAll('.hc-slot')[0]).toBe(slots[0]);
+    expect(active()).toContain(A2.id);
   });
 });
