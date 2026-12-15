@@ -18,7 +18,10 @@ export interface MetroLine {
 export interface MetroStation {
   /** TDX StationID (`BL12`, `R10`, `A1`, `Y16`). One per line: an interchange has one station per line it serves. */
   id: string;
-  /** The stations one can change between without leaving the system share it (台北車站 BL12, R10 and A1). The lowest station id in it. */
+  /**
+   * The stations of one interchange share it (台北車站 BL12, R10 and A1): the stations one changes lines between. The lowest station
+   * id in it. A change inside a complex may still pass fare gates (to the Airport MRT or a light rail): see `MetroTransfer.throughGates`.
+   */
   complex: string;
   nameZh: string;
   /** Empty when the source has no English name. */
@@ -86,6 +89,8 @@ export interface MetroTransfer {
   minutes: number;
   /** No published figure: estimated from the distance between the two stations. */
   estimated: boolean;
+  /** The change leaves one fare system's gates and enters another's (Taipei Metro to the Airport MRT or a light rail). */
+  throughGates: boolean;
 }
 
 export interface MetroExit {
@@ -205,6 +210,7 @@ export function parseMetroNetwork(json: unknown): MetroNetwork | null {
       typeof station !== 'string' ||
       typeof destination !== 'string' ||
       !stationById.has(station) ||
+      !stationById.has(destination) ||
       !num(days) ||
       !num(first) ||
       !num(last)
@@ -214,9 +220,9 @@ export function parseMetroNetwork(json: unknown): MetroNetwork | null {
   }
 
   const transfers: MetroTransfer[] = [];
-  for (const [from, to, minutes, est] of rows(j.transfers)) {
+  for (const [from, to, minutes, est, gates] of rows(j.transfers)) {
     if (typeof from !== 'string' || typeof to !== 'string' || !stationById.has(from) || !stationById.has(to) || !num(minutes)) continue;
-    transfers.push({ from, to, minutes, estimated: est === 1 });
+    transfers.push({ from, to, minutes, estimated: est === 1, throughGates: gates === 1 });
   }
 
   const exits: MetroExit[] = [];

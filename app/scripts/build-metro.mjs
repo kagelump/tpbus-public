@@ -13,15 +13,22 @@
 // - Ids are TDX's StationID / LineID / RouteID. A pattern is one route in one direction: `<RouteID>:<Direction>`. The Airport MRT's
 //   routes mix commuter and express trains, so its patterns come from its station timetables instead, one per train type, direction
 //   and destination: `A-c:0:A22` (c commuter, x express).
-// - A complex groups the stations one can change between without leaving the system: every LineTransfer pair, and stations with the
-//   same Chinese name within 600 m (台北車站 BL12/R10/A1, 紅樹林 R27/V01, 十四張 Y08/K09). Its id is the lowest station id in it.
+// - A complex groups the stations of one interchange, the stations one changes lines between: every LineTransfer pair, stations with
+//   the same Chinese name (a trailing 站 ignored) within 600 m, and a short list kept in the script (台北車站 BL12/R10/A1, 三重 O15/A2,
+//   新北產業園區 Y20/A3, 紅樹林 R27/V01, 十四張 Y08/K09). Its id is the lowest station id in it. Not every change in a complex stays
+//   inside the fare gates: a transfer row says when it passes them (between Taipei Metro, which the Circular and Sanying lines share,
+//   the Airport MRT and each light rail).
 // - Line-change walks are TDX's LineTransfer minutes (the same figures as Taipei Metro's own 轉乘步行時間 dataset). A pair of stations
 //   in one complex with no published figure gets an estimate, flagged: max(3, ceil(3 + metres between the two stations / 60)), i.e. a
 //   3-minute allowance for stairs and gates plus a 1 m/s walk. Example: Airport MRT A1 to Taipei Main Station R10 (413 m) is 10 min.
 // - Running times: S2STravelTime (RunTime between adjacent stations, StopTime as the dwell at the station the hop arrives at). Where a
-//   hop has none (the light-rail lines, new stations), the median departure-to-departure gap in the station timetables, less a 20 s
-//   dwell (a terminal's last hop: the same hop the other way); failing that, the distance at 30 km/h. Counts of each source are printed.
-// - Headways: the Frequency table where TDX has one for the route, else the pattern's first-station timetable, hour by hour.
+//   hop has none (the light-rail lines, new stations), the median departure-to-departure gap in the station timetables, each train
+//   followed from one station to the next, less the dwell where the gap ends (a terminal's last hop: the same hop the other way, less
+//   the dwell at its other end); failing that, the distance at 30 km/h. Timetables give whole minutes, so a short light-rail hop can
+//   come out at the 45 s floor. Counts of each source are printed.
+// - Headways: the Frequency table where TDX has one for the route (its last window, which stops at 24:00, runs on to the pattern's
+//   latest last train), else the pattern's first-station timetable, hour by hour, the last window ending at the last train.
+// - Patterns with fewer than 6 trains a day are dropped before anything else is built from them.
 // - First and last trains: FirstLastTimetable, else the station timetables. Times are minutes after midnight; past midnight runs on
 //   (00:30 is 1470) so a service day sorts in order.
 // - Days are a bit mask: bit 0 Monday ... bit 6 Sunday, bit 7 national holidays.
@@ -183,7 +190,7 @@ for (const op of OPERATORS) {
   }
   for (const e of list(load('StationExit', op))) {
     const p = e.ExitPosition;
-    if (!p || !Number.isFinite(p.PositionLon)) continue;
+    if (!p || !Number.isFinite(p.PositionLon) || !Number.isFinite(p.PositionLat)) continue;
     exits.push([e.StationID, String(e.ExitID), round5(p.PositionLon), round5(p.PositionLat), e.Elevator ? 1 : 0]);
   }
   for (const s of list(load('Shape', op))) shapes.set(s.LineID, parseWkt(s.Geometry));
@@ -200,7 +207,6 @@ for (const op of OPERATORS) {
 }
 // Only lines with stations of their own (drops lines a timetable mentions but no station serves).
 for (const p of patterns) for (const s of p.stops) if (!stations.has(s)) throw new Error(`pattern ${p.id}: unknown station ${s}`);
-for (const p of patterns) for (const s of p.stops) stations.get(s).lines.add(p.line);
 
 function parseWkt(w) {
   const inner = w.slice(w.indexOf('(') + 1, w.lastIndexOf(')'));
@@ -276,11 +282,21 @@ function ttHop(p, a, b) {
   const A = ttDeps(p, ttRows(p, a, WEEKDAY)),
     B = ttDeps(p, ttRows(p, b, WEEKDAY));
   if (!A.length || !B.length) return null;
-  const gaps = [];
-  let j = 0;
-  for (const t of A) {
-    while (j < B.length && B[j] < t) j++;
-    if (j < B.length && B[j] - t <= 30) gaps.push(B[j] - t);
+  // Follow the trains: pair the k-th departure from a with the (k + shift)-th from b, for the shift whose gaps agree best (a hop
+  // longer than the headway meets its own train, not the one ahead; trains that start or end between a and b shift the pairing).
+  // Gaps of 1 to 30 minutes only (timetables give whole minutes, and no hop is instant).
+  let gaps = [],
+    best = -1;
+  for (let shift = -8; shift <= 8; shift++) {
+    const gs = [];
+    for (let k = 0; k < A.length; k++) {
+      const j = k + shift;
+      if (j >= 0 && j < B.length && B[j] - A[k] >= 1 && B[j] - A[k] <= 30) gs.push(B[j] - A[k]);
+    }
+    if (gs.length < Math.min(A.length, B.length) / 2) continue;
+    const m = median(gs);
+    const score = gs.filter(x => Math.abs(x - m) <= 1).length / gs.length;
+    if (score > best || (score === best && m < median(gaps))) [best, gaps] = [score, gs];
   }
   const g = median(gaps);
   return g == null ? null : g * 60;
@@ -306,15 +322,20 @@ function hopTimes(p) {
       continue;
     }
     // A terminal has no departures towards itself: its last hop takes the opposite direction's first hop.
-    let tt = ttHop(p, a, b);
+    // A departure-to-departure gap is the run plus the dwell where it ends: at b, or (borrowed from the other direction) at a.
+    let tt = ttHop(p, a, b),
+      dwellIn = dwell[i + 1] || 0;
     for (const q of patterns) {
       if (tt != null) break;
       if (q.line !== p.line || q === p) continue;
-      const i = q.stops.indexOf(b);
-      if (i >= 0 && q.stops[i + 1] === a) tt = ttHop(q, b, a);
+      const k = q.stops.indexOf(b);
+      if (k >= 0 && q.stops[k + 1] === a) {
+        tt = ttHop(q, b, a);
+        dwellIn = i === 0 ? (dwellAt.get(a) ?? (p.op === 'NTDLRT' || p.op === 'NTALRT' ? LRT_DWELL : 25)) : dwell[i];
+      }
     }
     if (tt != null) {
-      run.push(Math.max(45, tt - (dwell[i + 1] || 0)));
+      run.push(Math.max(45, tt - dwellIn));
       counts.run.timetable++;
       continue;
     }
@@ -350,6 +371,9 @@ function ttHeadways(p) {
     }
     if (!windows.length) continue;
     windows[0][0] = Math.max(windows[0][0], d[0]);
+    // The last train ends the service: no window runs on to the end of its hour (a minute past it, so the last train is inside).
+    const last = windows[windows.length - 1];
+    last[1] = Math.min(last[1], d[d.length - 1] + 1);
     out.push({ mask, windows, trips: d.length });
   }
   return out;
@@ -379,6 +403,21 @@ for (const t of timetables) {
   if (!prev) counts.firstLast.timetable++;
 }
 
+// A pattern with only a handful of trains a day (a depot run, a late short trip) is not a service to plan on: dropped, and printed.
+const MIN_DAILY_TRIPS = 6;
+const dropped = [];
+for (let i = patterns.length - 1; i >= 0; i--) {
+  const p = patterns[i];
+  if (freq.has(`${p.op}|${p.route}`)) continue;
+  const n = dailyTrips(p);
+  if (n < MIN_DAILY_TRIPS) {
+    dropped.push(`${p.id} (${n} trains a day)`);
+    patterns.splice(i, 1);
+  }
+}
+// Before anything else is built from the patterns: a dropped pattern serves no station, draws no track and keeps no line.
+for (const p of patterns) for (const s of p.stops) stations.get(s).lines.add(p.line);
+
 // ---- complexes and transfers -----------------------------------------------------------------------------------------------------
 const parent = new Map([...stations.keys()].map(k => [k, k]));
 const find = k => (parent.get(k) === k ? k : (parent.set(k, find(parent.get(k))), parent.get(k)));
@@ -394,10 +433,30 @@ for (const k of transfers.keys()) {
   if (stations.has(a) && stations.has(b)) union(a, b);
 }
 const all = [...stations.values()];
+// The Airport MRT's names end in 站 (三重站, 新北產業園區站) where the other lines' don't (三重): compare without it.
+const baseName = zh => zh.replace(/站$/, '');
 for (let i = 0; i < all.length; i++)
   for (let j = i + 1; j < all.length; j++)
-    if (all[i].zh && all[i].zh === all[j].zh && dist([all[i].lon, all[i].lat], [all[j].lon, all[j].lat]) <= 600)
+    if (all[i].zh && baseName(all[i].zh) === baseName(all[j].zh) && dist([all[i].lon, all[i].lat], [all[j].lon, all[j].lat]) <= 600)
       union(all[i].id, all[j].id);
+// The interchanges no published transfer row names, listed so a renamed station cannot drop one silently (the build fails instead).
+const INTERCHANGES = [
+  ['A1', 'BL12'],
+  ['A1', 'R10'],
+  ['A2', 'O15'],
+  ['A3', 'Y20'],
+  ['R27', 'V01'],
+  ['K09', 'Y08'],
+];
+for (const [a, b] of INTERCHANGES) {
+  if (!stations.has(a) || !stations.has(b)) throw new Error(`interchange ${a}-${b}: unknown station`);
+  union(a, b);
+}
+// Fare systems: a change between two of them passes fare gates (out and in again). Taipei Metro, the Circular and the Sanying lines
+// share one paid area (their changes are TDX LineTransfer rows); each light rail and the Airport MRT (another operator, its own
+// fares) is its own.
+const FARE_SYSTEM = { A: 'airport', V: 'danhai', K: 'ankeng' };
+const fareSystem = id => FARE_SYSTEM[[...stations.get(id).lines][0]] ?? FARE_SYSTEM[id.replace(/\d.*$/, '')] ?? 'metro';
 const complexOf = id => {
   // lowest id in the group
   let best = id;
@@ -413,6 +472,10 @@ for (const a of all)
     transfers.set(k, { min: Math.max(3, Math.ceil(3 + dist([a.lon, a.lat], [b.lon, b.lat]) / 60)), est: 1 });
     estimated++;
   }
+for (const [k, v] of transfers) {
+  const [a, b] = k.split('|');
+  v.gates = stations.has(a) && stations.has(b) && fareSystem(a) !== fareSystem(b) ? 1 : 0;
+}
 
 // ---- geometry --------------------------------------------------------------------------------------------------------------------
 function buildGraph(parts) {
@@ -656,18 +719,6 @@ const stationRows = [...stations.values()]
   .map(s => [s.id, complexOf(s.id), s.zh, s.en === s.zh ? '' : s.en, s.lon, s.lat, [...s.lines].sort(cmp)]);
 const keptStations = new Set(stationRows.map(r => r[0]));
 
-// A pattern with only a handful of trains a day (a depot run, a late short trip) is not a service to plan on: dropped, and printed.
-const MIN_DAILY_TRIPS = 6;
-const dropped = [];
-for (let i = patterns.length - 1; i >= 0; i--) {
-  const p = patterns[i];
-  if (freq.has(`${p.op}|${p.route}`)) continue;
-  const n = dailyTrips(p);
-  if (n < MIN_DAILY_TRIPS) {
-    dropped.push(`${p.id} (${n} trains a day)`);
-    patterns.splice(i, 1);
-  }
-}
 patterns.sort((a, b) => cmp(a.id, b.id));
 const patternRows = [];
 const headwayRows = [];
@@ -675,7 +726,14 @@ const noHeadway = [];
 for (const p of patterns) {
   const { run, dwell } = hopTimes(p);
   patternRows.push([p.id, p.line, p.dir, p.trainType === 2 ? 'x' : '', p.stops, run, dwell]);
-  let hw = (freq.get(`${p.op}|${p.route}`) ?? []).filter(f => f.windows.length);
+  let hw = (freq.get(`${p.op}|${p.route}`) ?? []).filter(f => f.windows.length).map(f => ({ ...f, windows: f.windows.map(w => [...w]) }));
+  // A Frequency table stops at 24:00, but the last trains run on past midnight: the last window lasts until the pattern's latest last
+  // train (any of its stations, towards its terminus).
+  for (const f of hw) {
+    const end = lastDeparture(p, f.mask);
+    const w = f.windows[f.windows.length - 1];
+    if (end != null && end + 1 > w[1]) w[1] = end + 1;
+  }
   if (hw.length) counts.headway.frequency++;
   else {
     hw = ttHeadways(p);
@@ -685,6 +743,15 @@ for (const p of patterns) {
   for (const h of hw.sort((a, b) => a.mask - b.mask)) headwayRows.push([p.id, h.mask, h.windows]);
   if (!hw.length) noHeadway.push(p.id);
 }
+function lastDeparture(p, mask) {
+  const dest = p.stops[p.stops.length - 1];
+  let out = null;
+  for (const [k, v] of firstLast) {
+    const [s, d, m] = k.split('|');
+    if (d === dest && Number(m) & mask && p.stops.includes(s) && s !== dest) out = Math.max(out ?? 0, v[1]);
+  }
+  return out;
+}
 const firstLastOut = [...firstLast]
   .map(([k, v]) => {
     const [s, d, m] = k.split('|');
@@ -693,7 +760,7 @@ const firstLastOut = [...firstLast]
   .filter(r => keptStations.has(r[0]) && keptStations.has(r[1]))
   .sort((a, b) => byId(a[0], b[0]) || byId(a[1], b[1]) || a[2] - b[2]);
 const transferRows = [...transfers]
-  .map(([k, v]) => [...k.split('|'), v.min, v.est])
+  .map(([k, v]) => [...k.split('|'), v.min, v.est, v.gates])
   .filter(r => keptStations.has(r[0]) && keptStations.has(r[1]))
   .sort((a, b) => byId(a[0], b[0]) || byId(a[1], b[1]));
 const exitRows = exits.filter(e => keptStations.has(e[0])).sort((a, b) => byId(a[0], b[0]) || cmp(a[1], b[1]));
@@ -712,7 +779,7 @@ const out = {
     patterns: ['id', 'line', 'direction', 'kind', 'stations', 'runSeconds', 'dwellSeconds'],
     headways: ['pattern', 'days', 'windows[startMin,endMin,minHeadway,maxHeadway]'],
     firstLast: ['station', 'destination', 'days', 'firstMin', 'lastMin'],
-    transfers: ['from', 'to', 'minutes', 'estimated'],
+    transfers: ['from', 'to', 'minutes', 'estimated', 'throughGates'],
     exits: ['station', 'exit', 'lon', 'lat', 'elevator'],
   },
   lines: usedLines.map(l => [l.id, l.zh, l.en, l.colour, l.op]),

@@ -125,6 +125,18 @@ describe('bundled metro network (public/geo/metro.json)', () => {
     expect(headwayAt(net, 'G-2:0', wed)).toBeNull(); // 台電大樓 short turns run in the peaks only
     expect(headwayAt(net, 'BL-1:0', taipei('2026-12-16T08:00:00'))).toEqual({ min: 6, max: 6 }); // weekday peak, published
     expect(headwayAt(net, 'BL-1:0', taipei('2026-12-16T03:00:00'))).toBeNull(); // no trains at 3 am
+    // the published table stops at 24:00, but the last trains run on past midnight
+    expect(headwayAt(net, 'BL-1:0', taipei('2026-12-17T00:15:00'))).not.toBeNull();
+    // timetable-derived windows end at the last train, not at the end of its hour
+    const vLast = Math.max(...net.firstLast.filter(f => f.station === 'V01' && f.destination === 'V11' && f.days & 4).map(f => f.last));
+    expect(vLast).toBeLessThan(1485);
+    expect(headwayAt(net, 'V-1:0', taipei('2026-12-17T00:45:00'))).toBeNull();
+  });
+
+  it('times a terminus hop the same both ways (no dwell counted twice)', () => {
+    const k0 = net.patternById.get('K-1:0')!,
+      k1 = net.patternById.get('K-1:1')!;
+    expect(rideSeconds(k0, k0.stations[0]!, k0.stations.at(-1)!)).toBe(rideSeconds(k1, k1.stations[0]!, k1.stations.at(-1)!));
   });
 
   it('knows first and last trains, last trains running past midnight', () => {
@@ -161,11 +173,49 @@ describe('bundled metro network (public/geo/metro.json)', () => {
         .map(s => s.id)
         .sort(),
     ).toEqual(['R27', 'V01']);
+    // the Airport MRT's names end in 站 (三重站 / 三重)
+    expect(
+      complexOf(net, 'A2')
+        .map(s => s.id)
+        .sort(),
+    ).toEqual(['A2', 'O15']);
+    expect(
+      complexOf(net, 'A3')
+        .map(s => s.id)
+        .sort(),
+    ).toEqual(['A3', 'Y20']);
+    expect(
+      complexOf(net, 'K09')
+        .map(s => s.id)
+        .sort(),
+    ).toEqual(['K09', 'Y08']);
     for (const [, members] of net.complexes)
       for (const a of members)
         for (const b of members) if (a !== b) expect(transferMinutes(net, a.id, b.id), `${a.id}->${b.id}`).not.toBeNull();
-    expect(transferMinutes(net, 'BL07', 'Y16')).toEqual({ from: 'BL07', to: 'Y16', minutes: 11, estimated: false }); // Taipei Metro's figure
+    expect(transferMinutes(net, 'BL07', 'Y16')).toEqual({ from: 'BL07', to: 'Y16', minutes: 11, estimated: false, throughGates: false }); // Taipei Metro's figure
     expect(transferMinutes(net, 'A1', 'R10')!.estimated).toBe(true);
+    for (const [a, b] of [
+      ['A2', 'O15'],
+      ['O15', 'A2'],
+      ['A3', 'Y20'],
+      ['Y20', 'A3'],
+    ])
+      expect(transferMinutes(net, a!, b!), `${a}->${b}`).toMatchObject({ estimated: true });
+  });
+
+  it('lists on each station only the lines a kept pattern serves there', () => {
+    for (const st of net.stations)
+      for (const l of st.lines)
+        expect(
+          net.patterns.some(p => p.line === l && p.stations.includes(st.id)),
+          `${st.id} ${l}`,
+        ).toBe(true);
+  });
+
+  it('marks the changes that pass fare gates', () => {
+    const gated = new Set(net.transfers.filter(t => t.throughGates).map(t => [t.from, t.to].sort().join('-')));
+    expect([...gated].sort()).toEqual(['A1-BL12', 'A1-R10', 'A2-O15', 'A3-Y20', 'K09-Y08', 'R27-V01']);
+    expect(transferMinutes(net, 'BL01', 'LB01')!.throughGates).toBe(false); // Sanying shares Taipei Metro's paid area
   });
 
   it('lists exits for the heavy-rail stations', () => {
@@ -208,9 +258,12 @@ describe('parseMetroNetwork', () => {
         ],
       ],
     ],
-    firstLast: [['R10', 'R11', 31, 360, 1460]],
+    firstLast: [
+      ['R10', 'R11', 31, 360, 1460],
+      ['R10', 'nowhere', 31, 360, 1460],
+    ],
     transfers: [
-      ['R10', 'R11', 3, 1],
+      ['R10', 'R11', 3, 1, 1],
       ['R10', 'nowhere', 3, 0],
     ],
     exits: [['R10', 'M1', 121.517, 25.046, 1]],
@@ -223,7 +276,8 @@ describe('parseMetroNetwork', () => {
     expect(n.shapes).toHaveLength(1);
     expect(n.patterns.map(p => p.id)).toEqual(['R-1:0']);
     expect(n.headways[0]!.windows).toEqual([{ start: 360, end: 1440, min: 6, max: 8 }]);
-    expect(n.transfers).toEqual([{ from: 'R10', to: 'R11', minutes: 3, estimated: true }]);
+    expect(n.transfers).toEqual([{ from: 'R10', to: 'R11', minutes: 3, estimated: true, throughGates: true }]);
+    expect(n.firstLast.map(f => f.destination)).toEqual(['R11']);
     expect(n.exits[0]).toMatchObject({ exit: 'M1', elevator: true });
   });
 
