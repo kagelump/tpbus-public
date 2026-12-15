@@ -160,6 +160,10 @@ export function sceneFit(source: CameraIntentSource, to: Camera, ms: number): Ca
     ...(ms > 0 ? { animation: 'ease' as const, durationMs: ms } : { animation: 'instant' as const }),
   };
 }
+/** A plain move of every axis to `to` over `ms` (not a scene move: a scene fit does nothing on the free map, where no place is open). */
+export function cameraEase(source: CameraIntentSource, to: Camera, ms: number): CameraIntent {
+  return { source, owns: EVERY_AXIS, target: to, animation: 'ease', durationMs: ms };
+}
 /** A scene anchor (`SceneMove` `anchor`): the stop view's camera to `to` over `ms` (0: at once). */
 export function sceneAnchor(source: CameraIntentSource, to: Camera, ms = SCENE_ANCHOR_MS): CameraIntent {
   return {

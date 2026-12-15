@@ -29,6 +29,7 @@ const TOGGLES: readonly [string, MenuToggle][] = [
   ['busesbtn', 'showBuses'],
   ['lowpowerbtn', 'lowPowerRide'],
   ['bus3dbtn', 'bus3d'],
+  ['metrobtn', 'showMetro'],
 ];
 
 export class SettingsMenu {

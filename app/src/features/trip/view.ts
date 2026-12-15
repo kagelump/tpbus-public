@@ -4,11 +4,28 @@
 import { tr, type Lang } from '../../core/i18n';
 import { TOKENS } from '../../presentation/tokens';
 import { esc } from '../../ui/cards';
-import type { Badge, RowView, StripDot, TripNow, TripView } from './model';
+import { ICON } from '../plan/ride-view';
+import type { Badge, RowView, StripDot, TrainView, TripNow, TripView } from './model';
 
 /** The planned route's badge wears its line's colour on the map (the first palette slot, as the plan draws it). */
 const badge = (b: Badge, big = false) =>
   `<span class="tp-badge${b.main ? ' is-main' : ''}${big ? ' is-big' : ''}"${b.main ? ` style="--tp-c:${TOKENS.palette[0]}"` : ''}>${esc(b.label)}</span>`;
+
+/** A train's disc (round, the line's official colour) and its direction; `every` adds the timetable's frequency, grey. */
+const disc = (t: TrainView, size: 'small' | 'big' = 'small') =>
+  `<span class="tp-disc${t.pale ? ' is-pale' : ''}${size === 'big' ? ' is-big' : ''}" style="background:${esc(t.colour || '#183d33')}">${esc(t.line)}</span>`;
+const express = (t: TrainView, lang: Lang) => (t.express ? `<small class="tp-express">${esc(tr(lang, '直達', 'Express'))}</small>` : '');
+/** The disc, the direction and (unless `every` is false) the frequency or the last train; spoken as one, from a hidden label. */
+const trainHtml = (t: TrainView, size: 'small' | 'big', lang: Lang, every = true) =>
+  `<div class="tp-train is-${size}" role="group"><span class="sr-only">${esc(t.label)}</span><span class="tp-trainline" aria-hidden="true">${disc(
+    t,
+    size,
+  )}<b class="tp-toward">${esc(t.toward)}${express(t, lang)}</b></span>${
+    every
+      ? `<span class="tp-every${t.last ? ` is-last is-${t.last}` : ''}" aria-hidden="true">${t.last ? '' : ICON.every}${esc(t.every)}</span>`
+      : ''
+  }</div>`;
+const exitRing = (x: string | undefined) => (x ? `<span class="tp-exit" aria-hidden="true">${esc(x)}</span>` : '');
 
 const LIVE_MARK = '<span class="tp-live" aria-hidden="true"></span>';
 
@@ -28,9 +45,10 @@ const rowsHtml = (rows: readonly RowView[]) =>
 const PIN = '<span class="tp-pin" aria-hidden="true"></span>';
 const WALKER = '<span class="tp-walk" aria-hidden="true">🚶</span>';
 
-function stripHtml(dots: readonly StripDot[], lang: Lang): string {
+/** The stop strip; `colour`: a train's line (a bus's strip stays the app's green). */
+function stripHtml(dots: readonly StripDot[], lang: Lang, colour?: string): string {
   if (!dots.length) return '';
-  return `<ol class="tp-strip" aria-hidden="true">${dots.map(d => `<li class="is-${d}"></li>`).join('')}</ol><span class="sr-only">${tr(
+  return `<ol class="tp-strip"${colour ? ` style="--tp-line:${esc(colour)}"` : ''} aria-hidden="true">${dots.map(d => `<li class="is-${d}"></li>`).join('')}</ol><span class="sr-only">${tr(
     lang,
     '路線進度',
     'Progress along the route',
@@ -40,20 +58,45 @@ function stripHtml(dots: readonly StripDot[], lang: Lang): string {
 function nowHtml(n: TripNow, lang: Lang): string {
   switch (n.kind) {
     case 'walk':
-      return `<div class="tp-head">${WALKER}<div><b class="tp-big">${esc(n.distance)}</b><span class="tp-place">${esc(n.place)}</span></div></div>${rowsHtml(n.rows)}`;
+      return `<div class="tp-head">${WALKER}<div><b class="tp-big">${esc(n.distance)}</b><span class="tp-place">${esc(n.place)}${exitRing(
+        n.exit,
+      )}</span></div></div>${n.train ? trainHtml(n.train, 'small', lang) : rowsHtml(n.rows)}`;
     case 'wait':
-      return `<p class="tp-stop">${PIN}${esc(n.place)}</p>${rowsHtml(n.rows)}`;
+      // In the station: the direction is the big thing (what the rider checks on the platform); no number is large.
+      return `<p class="tp-stop">${PIN}${esc(n.place)}</p>${n.train ? trainHtml(n.train, 'big', lang) : rowsHtml(n.rows)}`;
     case 'ride':
     case 'getOff': {
+      // What follows. A next train shows its direction (underground there is no fix to move the sheet to its platform, so this hint is
+      // what the rider changes by); the walker only where the change means walking (between stations, or to a bus).
+      const nt = n.next?.kind === 'bus' ? n.next.train : undefined;
       const next =
-        n.next?.kind === 'bus'
-          ? `<span class="tp-next" aria-label="${esc(tr(lang, `接著轉乘 ${n.next.label}`, `Then change to ${n.next.label}`))}">→ ${WALKER}<span class="tp-badge is-small">${esc(n.next.label)}</span></span>`
-          : n.next?.kind === 'walk'
-            ? `<span class="tp-next" aria-label="${esc(tr(lang, '接著步行', 'Then walk'))}">→ ${WALKER}</span>`
-            : '';
-      const top = `<div class="tp-ridehead">${n.badge ? badge(n.badge) : ''}${next}</div>`;
-      const main = n.title ? `<b class="tp-title">${esc(n.title)}</b>` : n.stops ? `<b class="tp-big">${esc(n.stops)}</b>` : '';
-      return `${top}${main}<p class="tp-getoff"><span class="tp-bell" aria-hidden="true">🔔</span>${esc(n.getOff)}</p>${stripHtml(n.strip, lang)}`;
+        n.next?.kind === 'bus' && nt
+          ? `<span class="tp-next is-train" role="group"><span class="sr-only">${esc(
+              tr(lang, `接著轉乘 捷運 ${nt.line} 線${nt.toward}`, `Then change to MRT ${nt.line} line ${nt.toward}`),
+            )}</span><span class="tp-trainline" aria-hidden="true">→ ${n.next.inStation ? '' : WALKER}${disc(nt)}<b class="tp-ntoward">${esc(
+              nt.toward,
+            )}</b></span></span>`
+          : n.next?.kind === 'bus'
+            ? `<span class="tp-next" aria-label="${esc(tr(lang, `接著轉乘 ${n.next.label}`, `Then change to ${n.next.label}`))}">→ ${WALKER}<span class="tp-badge is-small">${esc(
+                n.next.label,
+              )}</span></span>`
+            : n.next?.kind === 'walk'
+              ? `<span class="tp-next" aria-label="${esc(tr(lang, '接著步行', 'Then walk'))}">→ ${WALKER}</span>`
+              : '';
+      const top = `<div class="tp-ridehead">${n.train ? trainHtml(n.train, 'small', lang, false) : n.badge ? badge(n.badge) : ''}${next}</div>`;
+      // A train: the plan's count and ride time on one baseline, static (no fix underground to move them by).
+      const main = n.title
+        ? `<b class="tp-title">${esc(n.title)}</b>`
+        : n.stops
+          ? n.minutes
+            ? `<p class="tp-count"><b class="tp-big">${esc(n.stops)}</b><span class="tp-every">${esc(n.minutes)}</span></p>`
+            : `<b class="tp-big">${esc(n.stops)}</b>`
+          : '';
+      return `${top}${main}<p class="tp-getoff"><span class="tp-bell" aria-hidden="true">🔔</span>${esc(n.getOff)}${exitRing(n.exit)}</p>${stripHtml(
+        n.strip,
+        lang,
+        n.train?.strip,
+      )}`;
     }
     case 'finalWalk':
       return `<div class="tp-head">${WALKER}<div><b class="tp-big">${esc(n.distance)}</b><span class="tp-place">${esc(n.place)}</span></div></div>`;

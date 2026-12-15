@@ -134,7 +134,11 @@ const stripCount = (html: string) => html.replace(/(<div class="mc-row mc-next">
 export class MapCard {
   onClose: (() => void) | null = null;
   /** the card appeared, changed or went away (its size changes where labels may go) */ onChange: (() => void) | null = null;
-  kind: 'signal' | 'chooser' | null = null;
+  kind: 'signal' | 'chooser' | 'metro' | null = null;
+  /** An MRT station's card went away (closed, or another card replaced it): its ring and exits go too. */
+  onMetroClose: (() => void) | null = null;
+  /** A click in an MRT station's card on something other than ✕ (features/metro handles its buttons). */
+  onMetroClick: ((target: HTMLElement) => void) | null = null;
   /** the countdown reached 0: the shown state may no longer hold, so the owner re-evaluates and re-renders (or the card shows Unknown) */ onExpire:
     (() => void) | null = null;
   private tick: ReturnType<typeof setInterval> | undefined;
@@ -145,6 +149,10 @@ export class MapCard {
       const t = e.target as HTMLElement;
       if (t.closest('.mc-close')) {
         this.close();
+        return;
+      }
+      if (this.kind === 'metro') {
+        this.onMetroClick?.(t);
         return;
       }
       const b = t.closest<HTMLElement>('.mc-opt');
@@ -158,10 +166,11 @@ export class MapCard {
   isOpen() {
     return !this.el.hidden && !isLeaving(this.el);
   }
-  private open(html: string, kind: 'signal' | 'chooser') {
+  private open(html: string, kind: 'signal' | 'chooser' | 'metro') {
     cancelLeave(this.el);
     // Another card replaces a signal's: that light is no longer the open one (its ring and refresh end, as when its card closes).
     if (this.kind === 'signal' && kind !== 'signal') this.onClose?.();
+    if (this.kind === 'metro' && kind !== 'metro') this.onMetroClose?.();
     this.el.innerHTML = html;
     this.el.hidden = false;
     this.kind = kind;
@@ -227,6 +236,13 @@ export class MapCard {
       }, 1000);
     }
   }
+  /** An MRT station's card (features/metro builds it). The same content again leaves the DOM, and focus, alone. */
+  showMetro(html: string) {
+    if (this.isOpen() && this.kind === 'metro' && this.metroHtml === html) return;
+    this.open(html, 'metro');
+    this.metroHtml = html;
+  }
+  private metroHtml = '';
   showChooser(opts: ChooserOption[], lang: Lang) {
     this.opts = opts;
     this.open(renderChooserHtml(opts, lang), 'chooser');
@@ -239,8 +255,10 @@ export class MapCard {
       this.el.hidden = true;
       this.el.innerHTML = '';
     });
+    const was = this.kind;
     this.kind = null;
     this.onClose?.();
+    if (was === 'metro') this.onMetroClose?.();
     this.onChange?.();
   }
 }

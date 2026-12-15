@@ -44,6 +44,10 @@
       "yes",
       "no"
     ],
+    "used_metro": [
+      "yes",
+      "no"
+    ],
     "used_reminder": [
       "yes",
       "no"
@@ -303,6 +307,7 @@
       "stop",
       "route",
       "place",
+      "metro",
       "none"
     ],
     "rank": [

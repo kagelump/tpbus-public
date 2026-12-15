@@ -47,6 +47,7 @@ export const CATALOG_FIELDS = {
     used_plan: ['yes', 'no'],
     used_timetable: ['yes', 'no'],
     used_bikes: ['yes', 'no'],
+    used_metro: ['yes', 'no'],
     used_reminder: ['yes', 'no'],
     searches: counts,
     stalls: counts,
@@ -70,7 +71,7 @@ export const CATALOG_FIELDS = {
   search_ended: {
     mode: searchModes,
     outcome: ['chose', 'abandoned', 'unavailable', 'other'],
-    chosen: ['stop', 'route', 'place', 'none'],
+    chosen: ['stop', 'route', 'place', 'metro', 'none'],
     rank: ['1', '2_3', '4_plus', 'none'],
     last: ['results', 'empty', 'loading', 'none'],
     saw_empty: ['yes', 'no'],

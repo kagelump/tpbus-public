@@ -61,6 +61,8 @@ export class RouteListController {
   restoreAtExpand: PendingRestore | null = null;
   markerReveal: MarkerReveal;
   pendingFocus: PendingFocus | null = null;
+  /** Focus a raise moved off the body (a lost-focus fallback) during this navigation: a fresh entry's own focus still wins over it. */
+  private lostAt: { epoch: number; key: string } | null = null;
   /** Back restores the saved list offset first; do not let the settled-focus guard scroll it away once. */
   suppressEnsureOnce = false;
   /** Test/diagnostic counters: prove a parked-peek entry is not retried every frame. */
@@ -70,6 +72,16 @@ export class RouteListController {
   private markerScrollList: HTMLElement | null = null;
 
   constructor(private readonly d: RouteListDeps) {}
+
+  /**
+   * Whether `active` holds focus only because a raise moved lost focus there in navigation `epoch` (the same logical control, by its
+   * focus key: a rerender replaces the element). A fresh entry's focus (its heading) then still applies: the sheet re-rendering during
+   * the entry can drop focus to the body, and the raise's fallback must not stand in for the entry focus.
+   */
+  isLostFallback(epoch: number, active: Element | null): boolean {
+    const f = this.lostAt;
+    return !!f && f.epoch === epoch && active instanceof HTMLElement && active.dataset.focusKey === f.key;
+  }
 
   list(): HTMLElement | null {
     return this.d.scope().querySelector<HTMLElement>('.rd-stops');
@@ -257,11 +269,13 @@ export class RouteListController {
         active === document.body ||
         active === document.documentElement ||
         (scope.contains(active) && active instanceof HTMLElement && active.getClientRects().length === 0);
-      if (lost)
-        focusControl(
-          firstVisible(scope.querySelector<HTMLElement>('.rd-head .rd-back'), scope.querySelector<HTMLElement>('.rd-stop:not([disabled])')),
-          false,
+      if (lost) {
+        const to = firstVisible(
+          scope.querySelector<HTMLElement>('.rd-head .rd-back'),
+          scope.querySelector<HTMLElement>('.rd-stop:not([disabled])'),
         );
+        if (focusControl(to, false) && to?.dataset.focusKey) this.lostAt = { epoch: this.d.epoch(), key: to.dataset.focusKey };
+      }
       return;
     }
     if (!focused) return;

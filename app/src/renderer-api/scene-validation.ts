@@ -95,6 +95,13 @@ export function invalidSceneParts(replace: SceneTransaction['replace']): boolean
   )
     return true;
   if (replace.bikeCounts && !validBikeCounts(replace.bikeCounts)) return true;
+  if (
+    replace.metro &&
+    (typeof replace.metro.visible !== 'boolean' ||
+      (replace.metro.dim !== undefined && typeof replace.metro.dim !== 'boolean') ||
+      (replace.metro.selected !== undefined && !validMetroSelection(replace.metro.selected)))
+  )
+    return true;
   if (replace.watches) {
     const ids = new Set<string>();
     for (const w of replace.watches) {
@@ -144,4 +151,22 @@ export function boundsOf(points: readonly LonLat[]): GeoBounds | null {
     south: Math.min(...ok.map(p => p[1])),
     north: Math.max(...ok.map(p => p[1])),
   };
+}
+
+/** The open MRT station (§21): a point, and exits with a point and a label each. */
+function validMetroSelection(s: unknown): boolean {
+  if (!s || typeof s !== 'object') return false;
+  const { at, exits } = s as { at?: unknown; exits?: unknown };
+  return (
+    validLonLat(at as LonLat | undefined) &&
+    Array.isArray(exits) &&
+    exits.every(
+      e =>
+        !!e &&
+        typeof e === 'object' &&
+        validLonLat((e as { at?: LonLat }).at) &&
+        typeof (e as { label?: unknown }).label === 'string' &&
+        ((e as { near?: unknown }).near === undefined || typeof (e as { near?: unknown }).near === 'boolean'),
+    )
+  );
 }

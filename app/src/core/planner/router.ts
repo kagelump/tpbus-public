@@ -14,6 +14,9 @@ import type { Direction, Id } from '../types';
 import { WALK_DETOUR } from '../walk';
 import { stopsNear, walkSeconds, type TransitNetwork } from './network';
 import { headwayWait, type WaitProvider, type WaitSource } from './timing';
+import { railPath } from './rail';
+
+type RailExitPoint = { label: string; lat: number; lon: number };
 
 export interface LatLon {
   lat: number;
@@ -67,9 +70,21 @@ export interface PlannerWalks {
   };
 }
 
-/** A leg's end: the request's origin or destination, or a stop (a location id). */
+/**
+ * A leg's end: the request's origin or destination, or a stop (a location id). An MRT station (`metro:<StationID>`) also carries its
+ * names (the bus index does not know it) and, at the street end of a walk, the exit to use.
+ */
 export type LegEnd =
-  { kind: 'origin' | 'destination'; lat: number; lon: number } | { kind: 'stop'; locationId: Id; lat: number; lon: number };
+  | { kind: 'origin' | 'destination'; lat: number; lon: number }
+  | {
+      kind: 'stop';
+      locationId: Id;
+      lat: number;
+      lon: number;
+      station?: { zh: string; en: string };
+      exit?: string;
+      exitAt?: { lat: number; lon: number };
+    };
 
 export interface WalkLeg {
   kind: 'walk';
@@ -81,6 +96,13 @@ export interface WalkLeg {
   arriveAt: number;
   /** The walk by the walking graph, when one was used for this leg (absent: straight-line estimate, core/walk.ts). */
   walk?: WalkInfo;
+  /**
+   * A change of MRT line inside one station complex: the published walking minutes (`estimated`: no published figure, the build's
+   * estimate), and whether it passes fare gates (to the Airport MRT or a light rail). Its time is the whole change, not a street walk.
+   */
+  change?: { estimated: boolean; throughGates: boolean };
+  /** Seconds of this walk spent between street and platform (an MRT station at either end): already in its times. */
+  platformS?: number;
 }
 
 export interface BusLeg {
@@ -107,13 +129,51 @@ export interface BusLeg {
   alsoRoutes?: Id[];
 }
 
-export type Leg = WalkLeg | BusLeg;
+/**
+ * A ride on the MRT or light rail (core/planner/rail.ts). Its times are always the timetable's (`wait: 'headway'`): there is no live
+ * train data, so a rail leg never carries a countdown.
+ */
+export interface RailLeg {
+  kind: 'rail';
+  /** `metro:<pattern id>` (`metro:R-1:0`). */
+  routeId: Id;
+  direction: Direction;
+  /** Positions on the pattern. */
+  boarding: number;
+  alighting: number;
+  from: LegEnd & { kind: 'stop' };
+  to: LegEnd & { kind: 'stop' };
+  readyAt: number;
+  departAt: number;
+  arriveAt: number;
+  wait: WaitSource;
+  maxWaitS?: number;
+  /** The expected gap between trains the rider can take here, in seconds (services sharing the track combined). */
+  headwayS?: number;
+  /** TDX LineID (`R`, `BL`, `A`) and its official colour. */
+  line: string;
+  colour: string;
+  /** The Airport MRT's express (直達車). */
+  express: boolean;
+  /** When the last train the rider can take leaves the boarding station tonight (epoch ms), when known. */
+  lastTrainAt?: number;
+  /** Where the trains the rider can take run to: the farthest end among them (往 淡水). */
+  toward: { zh: string; en: string };
+  /** Stations ridden. */
+  stops: number;
+  /** The ride on the map, [lon, lat], along the track. */
+  path: [number, number][];
+}
+
+export type Leg = WalkLeg | BusLeg | RailLeg;
+/** A ride: a bus or a train. */
+export type RideLeg = BusLeg | RailLeg;
 
 export interface Itinerary {
   departAt: number;
   arriveAt: number;
   legs: Leg[];
-  /** Changes of bus (rides − 1; 0 for a walk). */
+  /** Changes of bus or train (rides − 1; 0 for a walk). */
   transfers: number;
   walkS: number;
   waitS: number;
@@ -154,6 +214,7 @@ interface RideParent {
   maxWaitS?: number;
   headwayS?: number;
   tight?: boolean;
+  lastAt?: number;
 }
 /** How a stop became ready to board in a round: from the origin on foot, or from the round's ride arrival at `stop` (then a walk). */
 interface ReadyParent {
@@ -161,6 +222,15 @@ interface ReadyParent {
   stop: number; // the stop the ride arrived at (round ≥ 0), or the stop itself for the origin
   walkM: number;
   walk?: () => WalkInfo;
+  /** Seconds of standing time at the change included in the ready time (TRANSFER_BUFFER_S; 0 for an MRT line change). */
+  bufferS?: number;
+  /** An MRT line change (rail.change*): its edge. */
+  change?: { estimated: boolean; throughGates: boolean };
+  /** The street end of the walk from the origin is a station's exit. */
+  exit?: RailExitPoint;
+  platformS?: number;
+  /** A street walk between two stops: its transfer edge (net.transferTo index), for the exits it walks between. */
+  edge?: number;
 }
 
 /** A stop within walking reach of the origin (or of the destination, walking from it). */
@@ -169,24 +239,87 @@ interface EndStop {
   s: number;
   straightM: number;
   walk?: () => WalkInfo;
+  /** An MRT station: the exit walked to and the street-to-platform seconds included in `s`. */
+  exit?: RailExitPoint;
+  platformS?: number;
 }
 
 const served = (net: TransitNetwork, s: number) => net.patternsAt[s + 1]! > net.patternsAt[s]!;
 
 /** Stops a walk of at most `accessM` straight-line metres (or its walking time, by the graph) from `p`, or to it. */
 function endStops(net: TransitNetwork, p: LatLon, accessM: number, walks: PlannerWalks | undefined, toPoint: boolean): EndStop[] {
-  if (!walks)
-    return stopsNear(net, p.lat, p.lon, accessM)
-      .filter(a => served(net, a.stop))
-      .map(a => ({ stop: a.stop, s: walkSeconds(a.m), straightM: a.m }));
-  const r = walks.provider.reachTimes(p, walks.targets as never, walkSeconds(accessM), { toPoint, maxM: accessM * WALK_DETOUR });
   const out: EndStop[] = [];
-  for (let k = 0; k < r.target.length; k++) {
-    const stop = r.target[k]!;
-    if (!served(net, stop)) continue;
-    out.push({ stop, s: r.s[k]!, straightM: distM(p.lat, p.lon, net.lat[stop]!, net.lon[stop]!), walk: () => r.walkOf(k) });
+  const seen = new Set<number>();
+  if (walks) {
+    const r = walks.provider.reachTimes(p, walks.targets as never, walkSeconds(accessM), { toPoint, maxM: accessM * WALK_DETOUR });
+    for (let k = 0; k < r.target.length; k++) {
+      const stop = r.target[k]!;
+      if (!served(net, stop)) continue;
+      const e = atStation(net, p, accessM, {
+        stop,
+        s: r.s[k]!,
+        straightM: distM(p.lat, p.lon, net.lat[stop]!, net.lon[stop]!),
+        walk: () => r.walkOf(k),
+      });
+      if (!e) continue;
+      seen.add(stop);
+      out.push(e);
+    }
+  }
+  // By the straight line: every stop without the walking map; with it, the MRT stations it did not reach by their buildings (a
+  // station counts by its nearest exit, which can be in reach when the building is not).
+  const rail = net.rail;
+  const extraM = rail ? rail.maxExitOffsetM : 0;
+  for (const a of stopsNear(net, p.lat, p.lon, accessM + extraM)) {
+    if (seen.has(a.stop) || !served(net, a.stop)) continue;
+    const isStation = !!rail && rail.stationOf[a.stop]! >= 0;
+    if (walks && !isStation) continue;
+    if (!isStation && a.m > accessM) continue;
+    const e = atStation(net, p, accessM, { stop: a.stop, s: walkSeconds(a.m), straightM: a.m });
+    if (e) out.push(e);
   }
   return out;
+}
+
+/**
+ * An MRT station's end of the walk: to its nearest exit, not its building (the building can be 100 m and more from where one goes in),
+ * plus the street-to-platform allowance. The walk's time, metres and straight line move by the difference of the two straight lines.
+ * Null: its nearest exit is farther than `accessM`. A bus stop as is.
+ */
+function atStation(net: TransitNetwork, p: LatLon, accessM: number, e: EndStop): EndStop | null {
+  const rail = net.rail;
+  const i = rail ? rail.stationOf[e.stop]! : -1;
+  if (!rail || i < 0) return e;
+  const st = rail.stations[i]!;
+  if (!st.exits.length) return e.straightM > accessM ? null : { ...e, s: e.s + st.platformS, platformS: st.platformS };
+  let best = Infinity;
+  let exit: RailExitPoint | undefined;
+  for (const x of st.exits) {
+    const m = distM(p.lat, p.lon, x.lat, x.lon);
+    if (m < best) {
+      best = m;
+      exit = x;
+    }
+  }
+  if (best > accessM) return null;
+  const s = Math.max(walkSeconds(best), e.s + walkSeconds(best) - walkSeconds(e.straightM));
+  const delta = s - e.s;
+  const walk = e.walk;
+  return {
+    ...e,
+    s: s + st.platformS,
+    straightM: best,
+    platformS: st.platformS,
+    exit: exit!,
+    ...(walk
+      ? {
+          walk: () => {
+            const w = walk();
+            return { ...w, s: w.s + delta, m: Math.max(best, w.m + (best - e.straightM) * WALK_DETOUR) };
+          },
+        }
+      : {}),
+  };
 }
 
 /**
@@ -226,7 +359,8 @@ export function plan(net: TransitNetwork, req: PlanRequest, opts: PlanOptions = 
   const first = raptor(net, req, wait, accessM, itineraries.length ? t0 + walkOnly : INF, opts.walks);
   if (first.empty) return { itineraries, empty: itineraries.length ? undefined : first.empty };
   const rides = [...first.itineraries];
-  const leastWalk = Math.min(...rides.map(it => it.walkS));
+  // Walking on the street only: a station's street-to-platform time is not a walk a shorter-walk search could save.
+  const leastWalk = Math.min(...rides.map(it => it.walkS - platformSeconds(it)));
   if (accessM > SHORT_ACCESS_M && leastWalk > walkSeconds(SHORT_ACCESS_M) / 2) {
     const second = raptor(net, req, wait, SHORT_ACCESS_M, itineraries.length ? t0 + walkOnly : INF, opts.walks);
     rides.push(...second.itineraries);
@@ -237,7 +371,7 @@ export function plan(net: TransitNetwork, req: PlanRequest, opts: PlanOptions = 
 }
 
 const itineraryKey = (it: Itinerary) =>
-  it.legs.map(l => (l.kind === 'bus' ? `${l.routeId}:${l.direction}:${l.boarding}-${l.alighting}` : 'w')).join('|');
+  it.legs.map(l => (l.kind !== 'walk' ? `${l.routeId}:${l.direction}:${l.boarding}-${l.alighting}` : 'w')).join('|');
 
 /** Options no other beats on arrival, changes and walking at once; duplicates dropped. */
 function paretoFront(its: Itinerary[]): Itinerary[] {
@@ -289,7 +423,14 @@ function raptor(
   const marked = new Uint8Array(n);
   for (const a of access) {
     ready[0]![a.stop] = t0 + a.s;
-    readyFrom[0]![a.stop] = { round: -1, stop: a.stop, walkM: a.straightM, ...(a.walk ? { walk: a.walk } : {}) };
+    readyFrom[0]![a.stop] = {
+      round: -1,
+      stop: a.stop,
+      walkM: a.straightM,
+      ...(a.walk ? { walk: a.walk } : {}),
+      ...(a.exit ? { exit: a.exit } : {}),
+      ...(a.platformS ? { platformS: a.platformS } : {}),
+    };
     marked[a.stop] = 1;
   }
   const bestArrive = new Float64Array(n).fill(INF);
@@ -349,6 +490,7 @@ function raptor(
             maxWaitS: w.maxS,
             headwayS: w.headwayS,
             tight: w.tight,
+            lastAt: w.lastAt,
           };
         }
       }
@@ -379,15 +521,36 @@ function raptor(
       }
     };
     marked.fill(0);
+    const rail = net.rail;
     for (let s = 0; s < n; s++) {
       const a = arr[s]!;
       if (a === INF) continue;
-      improve(s, a + TRANSFER_BUFFER_S, { round: k, stop: s, walkM: 0 });
+      improve(s, a + TRANSFER_BUFFER_S, { round: k, stop: s, walkM: 0, bufferS: TRANSFER_BUFFER_S });
+      // A street walk out of a station and into another pays each station's street-to-platform allowance.
+      const outS = rail ? rail.platformS[s]! : 0;
       for (let e = net.transfersAt[s]!; e < net.transfersAt[s + 1]!; e++) {
         const t = net.transferTo[e]!;
-        const secs = net.transferS[e]!;
-        improve(t, a + secs + TRANSFER_BUFFER_S, { round: k, stop: s, walkM: 0 });
+        const plat = outS + (rail ? rail.platformS[t]! : 0);
+        const secs = net.transferS[e]! + plat;
+        improve(t, a + secs + TRANSFER_BUFFER_S, {
+          round: k,
+          stop: s,
+          walkM: 0,
+          bufferS: TRANSFER_BUFFER_S,
+          edge: e,
+          ...(plat ? { platformS: plat } : {}),
+        });
       }
+      // A change of MRT line inside a station: the published walk, platform to platform; the wait for the train is the next ride's.
+      if (rail)
+        for (let e = rail.changeAt[s]!; e < rail.changeAt[s + 1]!; e++)
+          improve(rail.changeTo[e]!, a + rail.changeS[e]!, {
+            round: k,
+            stop: s,
+            walkM: 0,
+            bufferS: 0,
+            change: { estimated: rail.changeEst[e] === 1, throughGates: rail.changeGates[e] === 1 },
+          });
     }
     ready.push(next);
     readyFrom.push(nextFrom);
@@ -445,8 +608,53 @@ function alsoRoutes(net: TransitNetwork, ridden: number, board: number, alight: 
 
 const pick = (p: LatLon) => ({ lat: p.lat, lon: p.lon });
 
-function stopEnd(net: TransitNetwork, s: number): LegEnd & { kind: 'stop' } {
-  return { kind: 'stop', locationId: net.ids[s]!, lat: net.lat[s]!, lon: net.lon[s]! };
+function stopEnd(net: TransitNetwork, s: number, exit?: RailExitPoint): LegEnd & { kind: 'stop' } {
+  const end: LegEnd & { kind: 'stop' } = { kind: 'stop', locationId: net.ids[s]!, lat: net.lat[s]!, lon: net.lon[s]! };
+  const i = net.rail ? net.rail.stationOf[s]! : -1;
+  if (i >= 0) {
+    const st = net.rail!.stations[i]!;
+    end.station = { zh: st.zh, en: st.en };
+    if (exit) {
+      if (exit.label) end.exit = exit.label;
+      end.exitAt = { lat: exit.lat, lon: exit.lon };
+    }
+  }
+  return end;
+}
+
+/**
+ * Where the trains a rider can take from `board` to `alight` run to. Services of the ridden one's line and kind (express or not) that
+ * call at both count: their ends, farthest first, joined by "/" where they differ (往 迴龍/蘆洲 on the trunk two branches share; within
+ * a stretch a shorter service also runs, the longer one's end alone: a 北投 train and a 淡水 one both reach 北投 from 大安, 往 淡水).
+ */
+function towardOf(net: TransitNetwork, ridden: number, board: number, alight: number): { zh: string; en: string } {
+  const own = net.patterns[ridden]!;
+  const ends = new Map<number, number>(); // end stop → stops from the boarding station
+  for (let e = net.patternsAt[board]!; e < net.patternsAt[board + 1]!; e++) {
+    const p = net.patterns[net.patternOf[e]!]!;
+    if (!p.rail || p.rail.line !== own.rail!.line || p.rail.express !== own.rail!.express) continue;
+    if (p.rail.patternId.includes('+')) continue; // a shared trunk ends where its branches part, not where trains run to
+    const a = net.positionOf[e]!;
+    if (p.stops.indexOf(alight, a + 1) < 0) continue;
+    const end = p.stops[p.stops.length - 1]!;
+    ends.set(end, Math.max(ends.get(end) ?? 0, p.stops.length - a));
+  }
+  if (!ends.size) ends.set(own.stops[own.stops.length - 1]!, 0);
+  // A service that runs on over all of another's remaining stops (R-1 past R-2's 北投) covers it: keep only ends nothing runs past.
+  const list = [...ends.entries()].sort((x, y) => y[1] - x[1]).map(([end]) => end);
+  const kept = list.filter(end => !list.some(other => other !== end && runsPast(net, own.rail!.line, end, other)));
+  const names = kept.map(end => net.rail!.stations[net.rail!.stationOf[end]!]!);
+  return { zh: names.map(n => n.zh).join('/'), en: names.map(n => n.en).join('/') };
+}
+
+/** Whether some service of `line` calls at `end` and runs on to `other` (so 往 `other` already says it). */
+function runsPast(net: TransitNetwork, line: string, end: number, other: number): boolean {
+  for (let e = net.patternsAt[end]!; e < net.patternsAt[end + 1]!; e++) {
+    const p = net.patterns[net.patternOf[e]!]!;
+    if (!p.rail || p.rail.line !== line || p.rail.patternId.includes('+')) continue;
+    if (p.stops[p.stops.length - 1] === other && net.positionOf[e]! < p.stops.length - 1) return true;
+  }
+  return false;
 }
 
 function rebuild(
@@ -460,17 +668,20 @@ function rebuild(
   destination: LegEnd,
 ): Leg[] | null {
   const legs: Leg[] = [];
-  const last = stopEnd(net, res.stop);
   const out = egressBy.get(res.stop)!;
+  const last = stopEnd(net, res.stop, out.exit);
   legs.push({
     kind: 'walk',
     from: last,
     to: destination,
-    straightM: distM(last.lat, last.lon, destination.lat, destination.lon),
+    straightM: distM(street(last).lat, street(last).lon, destination.lat, destination.lon),
     departAt: (res.at - out.s) * 1000,
     arriveAt: res.at * 1000,
     ...(out.walk ? { walk: out.walk() } : {}),
+    ...(out.platformS ? { platformS: out.platformS } : {}),
   });
+  /** The ride arriving at `stop` ends there: its get-off end (the exit, for the last ride, from the egress walk). */
+  let alightEnd: LegEnd & { kind: 'stop' } = last;
   let round = res.round;
   let stop = res.stop;
   for (let guard = 0; guard < 8; guard++) {
@@ -481,49 +692,81 @@ function rebuild(
     const how = readyFrom[round]?.[boardStop];
     if (!how) return null;
     // At a change, the buffer is time at the stop: it shows as waiting, not walking.
-    const reached = how.round < 0 ? ride.ready : ride.ready - TRANSFER_BUFFER_S;
-    legs.push({
-      kind: 'bus',
-      routeId: p.routeId,
-      direction: p.direction,
+    const reached = how.round < 0 ? ride.ready : ride.ready - (how.bufferS ?? TRANSFER_BUFFER_S);
+    const boardEnd = stopEnd(
+      net,
+      boardStop,
+      how.round < 0 ? how.exit : how.edge !== undefined ? transferExit(net, boardStop, net.transferEnds?.exitTo[how.edge]) : undefined,
+    );
+    const times = {
       boarding: ride.boardPos,
       alighting: ride.alightPos,
-      from: stopEnd(net, boardStop),
-      to: stopEnd(net, stop),
+      from: boardEnd,
+      to: alightEnd,
       readyAt: reached * 1000,
       departAt: ride.depart * 1000,
       arriveAt: (ride.depart + (p.at[ride.alightPos]! - p.at[ride.boardPos]!)) * 1000,
       wait: ride.wait,
       ...(ride.maxWaitS !== undefined ? { maxWaitS: ride.maxWaitS } : {}),
       ...(ride.headwayS !== undefined ? { headwayS: ride.headwayS } : {}),
-      ...(ride.tight ? { tight: true } : {}),
-      ...alsoRoutes(net, ride.pattern, boardStop, stop),
-    });
+    };
+    if (p.rail)
+      legs.push({
+        kind: 'rail',
+        routeId: p.routeId,
+        direction: p.direction,
+        ...times,
+        line: p.rail.line,
+        colour: p.rail.colour,
+        express: p.rail.express,
+        ...(ride.lastAt !== undefined ? { lastTrainAt: ride.lastAt } : {}),
+        toward: towardOf(net, ride.pattern, boardStop, stop),
+        stops: ride.alightPos - ride.boardPos,
+        path: railPath(net.rail!, p.rail.line, p.rail.stations, ride.boardPos, ride.alightPos),
+      });
+    else
+      legs.push({
+        kind: 'bus',
+        routeId: p.routeId,
+        direction: p.direction,
+        ...times,
+        ...(ride.tight ? { tight: true } : {}),
+        ...alsoRoutes(net, ride.pattern, boardStop, stop),
+      });
     if (how.round < 0) {
-      const to = stopEnd(net, boardStop);
       legs.push({
         kind: 'walk',
         from: origin,
-        to,
+        to: boardEnd,
         straightM: how.walkM,
         departAt: req.departAt,
         arriveAt: ride.ready * 1000,
         ...(how.walk ? { walk: how.walk() } : {}),
+        ...(how.platformS ? { platformS: how.platformS } : {}),
       });
       break;
     }
+    alightEnd = stopEnd(
+      net,
+      how.stop,
+      how.edge !== undefined ? transferExit(net, how.stop, net.transferEnds?.exitFrom[how.edge]) : undefined,
+    );
     if (how.stop !== boardStop) {
-      const from = stopEnd(net, how.stop);
+      const from = alightEnd;
       const arrived = rideArrival(net, rideFrom[how.round]![how.stop]!);
-      const to = stopEnd(net, boardStop);
+      const to = boardEnd;
       legs.push({
         kind: 'walk',
         from,
         to,
-        straightM: distM(from.lat, from.lon, to.lat, to.lon),
+        straightM:
+          how.edge !== undefined && net.transferEnds
+            ? net.transferEnds.straightM[how.edge]!
+            : distM(street(from).lat, street(from).lon, street(to).lat, street(to).lon),
         departAt: arrived * 1000,
         arriveAt: reached * 1000,
-        ...transferWalkInfo(net, how.stop, boardStop),
+        ...(how.change ? { change: how.change } : transferWalkInfo(net, how.stop, boardStop)),
+        ...(how.platformS ? { platformS: how.platformS } : {}),
       });
     }
     round = how.round;
@@ -531,8 +774,21 @@ function rebuild(
   }
   legs.reverse();
   // Drop zero-length walks (a stop right at the origin or destination).
-  return legs.filter(l => l.kind === 'bus' || l.arriveAt > l.departAt || l.straightM > 1);
+  return legs.filter(l => l.kind !== 'walk' || l.arriveAt > l.departAt || l.straightM > 1);
 }
+
+/** Where a leg end meets the street: a station's exit when the walk uses one, else the stop itself. */
+const street = (end: LegEnd): LatLon => (end.kind === 'stop' && end.exitAt ? end.exitAt : end);
+
+/** A station's exit by its index in `exits` (a transfer's end); none for a bus stop or −1. */
+function transferExit(net: TransitNetwork, stop: number, ix: number | undefined): RailExitPoint | undefined {
+  const r = net.rail ? net.rail.stationOf[stop]! : -1;
+  if (r < 0 || ix === undefined || ix < 0) return undefined;
+  return net.rail!.stations[r]!.exits[ix];
+}
+
+/** Seconds of an itinerary's walks spent between street and platform. */
+const platformSeconds = (it: Itinerary): number => it.legs.reduce((t, l) => t + (l.kind === 'walk' ? (l.platformS ?? 0) : 0), 0);
 
 function rideArrival(net: TransitNetwork, ride: RideParent): number {
   const p = net.patterns[ride.pattern]!;

@@ -37,6 +37,7 @@ import {
   type BasemapState,
   type BikeCountsState,
   type BikeStationsState,
+  type MetroLayerState,
   type LocationPresentation,
   type RenderProfile,
   type Viewport,
@@ -63,6 +64,8 @@ export interface GlSceneDrawing {
   /** The bike station layer (contract §20): shown or hidden, and the open card's station. Absent: the driver draws no stations. */
   setBikes?(bikes: BikeStationsState | undefined): void;
   setBikeCounts?(counts: BikeCountsState | undefined): void;
+  /** The MRT layer (contract §21): which of its style layers show. Absent: the driver has no MRT layer. */
+  setMetro?(metro: MetroLayerState | undefined): void;
 }
 
 /** An animated command that carries on the camera's movement (CameraCommand `continues`). */
@@ -280,6 +283,7 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
       continuousCamera: true, // MapLibre's `easeId` (gl-map-driver.ts `setCamera`)
       bikeStations: !!this.driver.setBikes, // its bike layer, from the app's catalog (backends/gl-js/bike-layer.ts)
       bikeCounts: !!this.driver.setBikeCounts,
+      metroLayer: !!this.driver.setMetro, // its MRT layer, from the style the page hands over (backends/gl-js/metro-layer.ts)
     };
   }
 
@@ -630,6 +634,7 @@ export class GlJsRenderer implements TPBusRenderer, RendererDiagnostics {
     if (next.signals !== previous?.signals) this.driver.setSignals(next.signals.heads);
     if (next.bikes !== previous?.bikes) this.driver.setBikes?.(next.bikes);
     if (next.bikeCounts !== previous?.bikeCounts) this.driver.setBikeCounts?.(next.bikeCounts);
+    if (next.metro !== previous?.metro) this.driver.setMetro?.(next.metro);
   }
 
   private resolveTarget(command: CameraCommand): CameraAxes {

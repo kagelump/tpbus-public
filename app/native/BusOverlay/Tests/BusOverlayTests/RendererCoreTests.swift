@@ -394,6 +394,41 @@ final class RendererCoreTests: XCTestCase {
     XCTAssertEqual(hit["id"] as? String, "TPE1")
   }
 
+  func testMetroLayerStateDecodesAndPicksOneSetOfLayers() throws {
+    let tx = try JSONDecoder().decode(
+      WireSceneTransaction.self,
+      from: Data(#"{"generation":1,"revision":2,"replace":{"metro":{"visible":true,"dim":true}}}"#.utf8)
+    )
+    XCTAssertEqual(tx.replace.metro, WireMetroLayerState(visible: true, dim: true))
+    XCTAssertEqual(tx.replace.partNames, ["metro"])
+    let dim = WireMetroLayerState(visible: true, dim: true), full = WireMetroLayerState(visible: true), off = WireMetroLayerState(visible: false)
+    XCTAssertTrue(dim.shows(layer: "metro-dim-line"))
+    XCTAssertFalse(dim.shows(layer: "metro-line"))
+    XCTAssertTrue(full.shows(layer: "metro-line"))
+    XCTAssertFalse(full.shows(layer: "metro-dim-line"))
+    XCTAssertFalse(off.shows(layer: "metro-line"))
+    XCTAssertFalse(off.shows(layer: "metro-dim-line"))
+    // the base map's own subway: only while ours is hidden
+    XCTAssertTrue(off.shows(layer: "metro-base-road_transit_rail"))
+    XCTAssertFalse(full.shows(layer: "metro-base-road_transit_rail"))
+    XCTAssertFalse(dim.shows(layer: "metro-base-poi_r1"))
+  }
+
+  func testMetroSelectionDecodesAndShowsItsLayersWhileVisible() throws {
+    let tx = try JSONDecoder().decode(
+      WireSceneTransaction.self,
+      from: Data(
+        #"{"generation":1,"revision":3,"replace":{"metro":{"visible":true,"selected":{"at":[121.52,25.05],"exits":[{"at":[121.521,25.051],"label":"2","near":true},{"at":[121.519,25.049],"label":"M3"}]}}}}"#
+          .utf8)
+    )
+    let sel = try XCTUnwrap(tx.replace.metro?.selected)
+    XCTAssertEqual(sel.at, [121.52, 25.05])
+    XCTAssertEqual(sel.exits.map(\.label), ["2", "M3"])
+    XCTAssertEqual(sel.exits.map(\.near), [true, nil])
+    XCTAssertTrue(WireMetroLayerState(visible: true, dim: true).shows(layer: "metro-sel-ring"))
+    XCTAssertFalse(WireMetroLayerState(visible: false).shows(layer: "metro-sel-exit"))
+  }
+
   func testBikeCountsDecodeAndMalformedOnesAreRejected() throws {
     let tx = try JSONDecoder().decode(
       WireSceneTransaction.self,

@@ -346,6 +346,7 @@ describe('planSheetHtml', () => {
     selectedKey: null,
     steps: [],
     fareSummary: null,
+    withMetro: false,
   };
   it('shows the from / to box, swap and the time chip, and that it is planning', () => {
     const html = planSheetHtml(base, 'zh-Hant', UI);
@@ -527,5 +528,24 @@ describe('PlanController with the walking map', () => {
     const v = c.view.get();
     expect(v.status).toBe('live');
     expect(v.steps.find(s => s.kind === 'walk')?.aria).toContain('依步道地圖');
+  });
+
+  it('after a failed MRT load, plans the next trip at once, and again with the MRT when it lands', async () => {
+    let calls = 0;
+    let land!: (m: null) => void;
+    const c = controller({
+      metro: () => {
+        calls++;
+        return calls === 1 ? Promise.resolve(null) : new Promise(r => (land = r));
+      },
+    });
+    await c.start(TRIP);
+    expect(c.view.get().status).not.toBe('loading');
+    // The next plan does not sit out the MRT's wait again.
+    const t = Date.now();
+    await c.start({ ...TRIP });
+    expect(Date.now() - t).toBeLessThan(1000);
+    expect(calls).toBe(2);
+    land(null);
   });
 });

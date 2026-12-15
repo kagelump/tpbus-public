@@ -115,6 +115,8 @@ public final class TPBusRendererPlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMes
         "bikeStations": NativeRendererController.bikeCatalogURL != nil,
         "bikeCounts": NativeRendererController.bikeCatalogURL != nil,
         "compactMotion": true,
+        // The MRT layer's style layers come in the page's base style; this build switches them by the scene's `metro` part (§21).
+        "metroLayer": true,
       ])
     }
   }

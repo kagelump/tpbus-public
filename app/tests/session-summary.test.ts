@@ -73,6 +73,7 @@ describe('session summary', () => {
       used_plan: 'no',
       used_timetable: 'yes',
       used_bikes: 'no',
+      used_metro: 'no',
       used_reminder: 'no',
       searches: '1',
       stalls: '2_4',

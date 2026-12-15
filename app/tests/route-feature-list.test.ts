@@ -279,6 +279,17 @@ describe('RouteListController: focus across detents', () => {
     expect(document.activeElement?.className).toBe('rd-back');
   });
 
+  it('a lost-focus fallback to Back is marked for this navigation only, so a fresh entry can still focus its heading', () => {
+    const t = setup();
+    (document.activeElement as HTMLElement | null)?.blur();
+    t.ctl.peekChanged(false, null);
+    const back = document.activeElement;
+    expect((back as HTMLElement).className).toBe('rd-back');
+    expect(t.ctl.isLostFallback(1, back)).toBe(true);
+    expect(t.ctl.isLostFallback(2, back)).toBe(false); // another navigation
+    expect(t.ctl.isLostFallback(1, t.row(3))).toBe(false); // another control
+  });
+
   it('the focus given back is dropped after another navigation, or if the person moved focus meanwhile', () => {
     const t = setup();
     t.ctl.pendingFocus = { routeId: 'tpe:R1', key: 'stop:25', fallbackKey: 'back', epoch: 0 };

@@ -8,6 +8,7 @@ import type { AppMarker, MarkerCtor } from './map-kit';
 import { SignalLayer } from './signal-layer';
 import { StopLayer } from './stop-layer';
 import { BikeLayer } from './bike-layer';
+import { MetroLayer } from './metro-layer';
 import { BIKE_DIRECT_PT } from '../../renderer-api/interaction';
 import { withLocalCjk } from '../../data/base-style';
 import type { AppCamera } from '../../presentation/app-camera';
@@ -116,6 +117,8 @@ export class GlScene {
   readonly buses: BusLayer;
   readonly signals: SignalLayer;
   readonly bikes: BikeLayer;
+  /** The MRT layer (contract §21): style layers below the base labels, from the page's MetroStyle. */
+  readonly metro: MetroLayer;
   readonly stops: StopLayer;
   readonly labels: LabelLayer;
   readonly routeFocus: RouteFocus;
@@ -542,6 +545,7 @@ export class GlScene {
     this.stops.setPlaces(places, weightOf);
     this.stops.setLanguage(opts.lang); // dots and a few labels: above the lights, below the bus labels
     this.bikes = new BikeLayer(m, 'stop-halo', withLocalCjk(['Noto Sans Bold'])); // above the lights, below the stop dots and labels: a stop wins where both sit
+    this.metro = new MetroLayer(m);
     tlog('map: stop layer ready', t0);
     this.labels = new LabelLayer(m, this.Marker);
     if (!perfFlag('nochevoverlay')) this.chevOverlay = new ChevronOverlay(m);
@@ -758,7 +762,8 @@ export class GlScene {
       features: legs.map(h => ({
         type: 'Feature' as const,
         properties: {
-          color: pal[(((h.colorIndex ?? 0) % pal.length) + pal.length) % pal.length],
+          color:
+            h.colour && /^#[0-9a-fA-F]{6}$/.test(h.colour) ? h.colour : pal[(((h.colorIndex ?? 0) % pal.length) + pal.length) % pal.length],
           walk: h.colorIndex === PLAN_WALK_COLOR,
           sel: h.selected !== false,
         },
@@ -1252,7 +1257,14 @@ export class GlScene {
       const route = this.routeOverlayObstacles(),
         you = (this.youLabelled = this.youObstacle());
       return {
-        rects: [...chrome, ...(you ? [you] : []), ...this.signals.obstacleRects(), ...this.bikes.obstacleRects(), ...route.rects],
+        rects: [
+          ...chrome,
+          ...(you ? [you] : []),
+          ...this.signals.obstacleRects(),
+          ...this.bikes.obstacleRects(),
+          ...this.metro.obstacleRects(),
+          ...route.rects,
+        ],
         segs: route.segs,
         band: { ...band, x0: band.x0 + 8, x1: band.x1 - 8 },
       };
@@ -1325,6 +1337,7 @@ export class GlScene {
     this.stops.restoreMapState();
     this.signals.restoreMapState();
     this.bikes.restoreMapState();
+    this.metro.restoreMapState();
     this.buses.restoreMapState();
     this.rideMap.restored(); // the snapshot may hold either profile's values: write the wanted one in full
   }

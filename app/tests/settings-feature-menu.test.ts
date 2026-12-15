@@ -10,7 +10,7 @@ function menu(hasReport = false) {
     <div id="menu" hidden>
       <button id="a">A</button><div role="separator"></div><button id="settingsbtn"></button><button class="report-entry" id="report"></button>
     </div>
-    <dialog id="settings"><button id="busesbtn"></button><button id="lowpowerbtn"></button><button id="bus3dbtn"></button></dialog>
+    <dialog id="settings"><button id="busesbtn"></button><button id="lowpowerbtn"></button><button id="bus3dbtn"></button><button id="metrobtn"></button></dialog>
     <button id="outside"></button>`;
   let s: Settings = { ...DEFAULT_SETTINGS, keypadSide: 'right', showBuses: false, bus3d: false };
   const frames: (() => void)[] = [];
@@ -92,5 +92,8 @@ describe('SettingsMenu', () => {
     const low = settings().lowPowerRide;
     $('lowpowerbtn').click();
     expect(settings()).toMatchObject({ lowPowerRide: !low });
+    expect(settings().showMetro).toBe(true); // on until turned off
+    $('metrobtn').click();
+    expect(settings().showMetro).toBe(false);
   });
 });

@@ -16,6 +16,8 @@ import {
   type SignalHead,
   type BikeCountsState,
   type BikeStationsState,
+  type MetroLayerState,
+  type HitTarget,
   type StopPresentation,
   type TPBusRenderer,
   type VehicleTrack,
@@ -23,6 +25,7 @@ import {
   type RenderProfile,
 } from '../renderer-api';
 import type { BikeStation } from '../core/bike-stations';
+import type { MetroStyle } from '../core/metro-style';
 
 import { ScenePresenter } from './scene-presenter';
 import { CameraDriver, toAxes, toCamera } from './camera-driver';
@@ -110,6 +113,9 @@ interface RendererMapHostCommon {
   readonly recovery: RecoveryPolicy;
   /** The app's YouBike catalog for a renderer in the page (GL JS) that draws it from there; a native renderer reads its own file. */
   readonly bikeCatalog?: (stations: readonly BikeStation[]) => void;
+  /** The MRT layer's source and style layers for a renderer in the page (GL JS), which adds them to its map; null takes them off. A
+   *  native renderer gets them inside its base style instead (renderers/native-metro.ts). */
+  readonly metroStyle?: (style: MetroStyle | null) => void;
   /** `gl`: the renderer's MapLibre map once it is built (`glMap`: the view hook's `view.gl`, the live camera and the map's events). */
   readonly glMap?: () => GlMap | undefined;
   /** A class the page's root element takes at `init` (native: `native-map`, which lets the native map show through the page). */
@@ -353,6 +359,18 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     this.bikeTap = fn;
     this.presenter?.setCallbacks({ onBikeStationTap: fn ?? undefined });
   }
+  private metroTap: ((markId: string) => void) | null = null;
+  private metroHits: ((coordinate: readonly [number, number]) => readonly HitTarget[]) | null = null;
+  /** A tap on an MRT station's disc (§21): the page finds them itself (`metroHitsAt`, from the tap's coordinate), then hands the station's
+   *  disc (its mark id: the first station id of the disc tapped) here. Null leaves those taps to the targets below them. */
+  setMetroTaps(
+    hitsAt: ((coordinate: readonly [number, number]) => readonly HitTarget[]) | null,
+    onTap: ((markId: string) => void) | null,
+  ): void {
+    this.metroHits = hitsAt;
+    this.metroTap = onTap;
+    this.presenter?.setCallbacks({ metroHitsAt: hitsAt ?? undefined, onMetroStationTap: onTap ?? undefined });
+  }
   /** The bike station layer as the app last set it (contract §20). */
   private bikes: BikeStationsState | null = null;
   /** Show or hide the YouBike stations, and ring the open card's station. A renderer without `bikeStations` draws none. */
@@ -368,6 +386,17 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   /** Hand the app's YouBike catalog to a renderer in the page (`bikeCatalog`); a native renderer has its own copy. */
   setBikeCatalog(stations: readonly BikeStation[]): void {
     this.opts.bikeCatalog?.(stations);
+  }
+  /** The MRT layer as the app last set it (contract §21). */
+  private metro: MetroLayerState | null = null;
+  /** Show the MRT layer at full strength or faint, or hide it. A renderer without `metroLayer` shows none. */
+  setMetro(metro: MetroLayerState): void {
+    this.metro = metro;
+    this.presenter?.updateMetro(metro);
+  }
+  /** Hand the MRT layer's style to a renderer in the page (`metroStyle`); a native renderer has it in its base style. */
+  setMetroStyle(style: MetroStyle | null): void {
+    this.opts.metroStyle?.(style);
   }
   /** What the renderer said it draws (`bikeStations`, `bikeCounts`...); undefined until it starts. */
   get caps(): RendererCapabilities | null | undefined {
@@ -541,6 +570,8 @@ export class RendererMapHost implements MapHost, CameraHostPort {
         },
         onSignalTap: this.signalTap ?? undefined,
         onBikeStationTap: this.bikeTap ?? undefined,
+        metroHitsAt: this.metroHits ?? undefined,
+        onMetroStationTap: this.metroTap ?? undefined,
         onCameraSettled: (cam, userInitiated) => {
           // App-camera settling follows the native terminal event, not synthetic per-frame `moved()` calls.
           this.appCamera.moved();
@@ -610,6 +641,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
 
   private noteCapabilities(caps: RendererCapabilities): void {
     if (caps.bikeStations && this.bikes) this.presenter?.updateBikes({ bikes: this.bikes }); // set before the renderer said it draws them
+    if (caps.metroLayer && this.metro) this.presenter?.updateMetro(this.metro);
     if (caps.signalDetail) this.signalFeed.refresh(); // heads sent before the capabilities came went without their look
     if (caps.stopCatalog === this.scene.rendererStopCatalog) return;
     this.scene = { ...this.scene, rendererStopCatalog: caps.stopCatalog };

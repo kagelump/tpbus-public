@@ -343,12 +343,16 @@ export function formatServiceMinute(m: number): string {
   return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
 }
 
-/** Seconds riding `pattern` from `from` to `to` (running plus the dwells between), or null when `to` is not after `from` on it. */
+/**
+ * Seconds on board `pattern` from `from` to `to`, or null when `to` is not after `from` on it: from the train's arrival at `from` (the
+ * rider boards while it stands there, so its dwell counts; the first station has none) to its arrival at `to`. The journey planner
+ * times a rail ride the same way (core/planner/network.ts).
+ */
 export function rideSeconds(p: MetroPattern, from: string, to: string): number | null {
   const a = p.stations.indexOf(from),
     b = p.stations.indexOf(to);
   if (a < 0 || b <= a) return null;
   let s = 0;
-  for (let i = a; i < b; i++) s += p.runSeconds[i]! + (i > a ? p.dwellSeconds[i]! : 0);
+  for (let i = a; i < b; i++) s += p.runSeconds[i]! + (i > 0 ? p.dwellSeconds[i]! : 0);
   return s;
 }

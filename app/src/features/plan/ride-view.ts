@@ -37,7 +37,7 @@ export function walkMarkHtml(min: number, lang: Lang, size: 'compact' | 'row'): 
 }
 
 /** WHEN: live and estimate are separate families (colour, weight, icon, the word 每), so a frequency never reads as a countdown. */
-export function whenHtml(w: RideWhen, lang: Lang, size: 'compact' | 'row'): string {
+export function whenHtml(w: RideWhen, lang: Lang, size: 'compact' | 'row', train = false): string {
   switch (w.kind) {
     case 'live':
       return w.tight
@@ -48,10 +48,12 @@ export function whenHtml(w: RideWhen, lang: Lang, size: 'compact' | 'row'): stri
     case 'every':
       return `<span class="pl-rwhen is-est">${ICON.every}${esc(tr(lang, `每 ${w.min} 分`, `every ${w.min} min`))}</span>`;
     case 'first':
-      return `<span class="pl-rwhen is-est">${ICON.every}${esc(tr(lang, '等首班', 'first bus'))}</span>`;
+      return `<span class="pl-rwhen is-est">${ICON.every}${esc(tr(lang, '等首班', train ? 'first train' : 'first bus'))}</span>`;
     case 'unknown':
       // Compact: "?"; the timeline row says it in words, so a sighted rider learns the wait is a guess.
       return `<span class="pl-rwhen is-est">${ICON.every}${size === 'row' ? esc(tr(lang, '班距未公布', 'no timetable')) : '?'}</span>`;
+    case 'last':
+      return `<span class="pl-rwhen is-est is-last${w.soon ? ' is-soon' : ''}">${esc(tr(lang, `末班 ${w.clock}`, `last ${w.clock}`))}</span>`;
     case 'at':
       return `<span class="pl-rwhen is-est is-at">${esc(tr(lang, `約 ${w.clock}`, `~${w.clock}`))}</span>`;
   }
@@ -59,6 +61,11 @@ export function whenHtml(w: RideWhen, lang: Lang, size: 'compact' | 'row'): stri
 
 /** WHO: one chip, the planned route first, interchangeable routes as segments, then "+n". */
 export function routeChipHtml(r: Ride, max: number): string {
+  // A train: a round disc in the line's official colour (MRT design §4), so shape tells train from bus.
+  if (r.rail)
+    return `<span class="pl-rchip is-rail${r.rail.pale ? ' is-pale' : ''}" style="--pl-c:${esc(r.rail.colour || '#183d33')}"><span class="pl-rseg">${esc(
+      r.routes[0] ?? '',
+    )}</span></span>`;
   const shown = r.routes.slice(0, max);
   const more = r.routes.length - shown.length;
   return `<span class="pl-rchip" style="--pl-c:${paletteColor(r.colorIndex)}">${shown
@@ -69,5 +76,10 @@ export function routeChipHtml(r: Ride, max: number): string {
 /** The ride at compact size (an option row, the Start button): chip and WHEN as one unit. */
 export function rideCompactHtml(r: Ride, lang: Lang, max = 1): string {
   const fam = !r.when ? '' : r.when.kind === 'live' ? (r.when.tight ? ' is-tight' : ' is-live') : ' is-est';
-  return `<span class="pl-rp${fam}">${routeChipHtml(r, max)}${r.when ? whenHtml(r.when, lang, 'compact') : ''}</span>`;
+  return `<span class="pl-rp${fam}${r.rail ? ' is-rail' : ''}">${routeChipHtml(r, max)}${r.when ? whenHtml(r.when, lang, 'compact', !!r.rail) : ''}</span>`;
+}
+
+/** A station exit as a small ring beside the station's name (`中山 ③`, MRT design §4). */
+export function exitRingHtml(exit: string | undefined): string {
+  return exit ? `<span class="pl-exit" aria-hidden="true">${esc(exit)}</span>` : '';
 }
