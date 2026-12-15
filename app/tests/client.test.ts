@@ -166,7 +166,9 @@ describe('DataClient', () => {
     expect(got).toEqual([]); // not inside the assignment: the code that set the handler finishes first
     await flush();
     expect(got).toEqual([[2, 'refresh']]);
-    w.reply({ event: 'index', index: idx(3), source: 'refresh', sentAt: Date.now() }); // later ones go straight through
+    w.reply({ event: 'index', index: idx(3), source: 'refresh', sentAt: Date.now() }); // later ones go on a task of their own
+    expect(got).toEqual([[2, 'refresh']]);
+    vi.advanceTimersByTime(0);
     expect(got).toEqual([
       [2, 'refresh'],
       [3, 'refresh'],
@@ -315,6 +317,8 @@ describe('DataClient', () => {
       expect(error).toHaveBeenCalled();
       for (const m of posted({ ...sampleIndex(), builtAt: 6 }, head => ({ event: 'index', source: 'refresh', packs: [], head })))
         w.reply(m);
+      expect(w.posted.filter(m => m.op === 'index-ack')).toHaveLength(broken.length * 2 - 1); // each one read is acked
+      vi.advanceTimersByTime(0);
       expect(got).toEqual([[6, groupPlaces(Object.values(sampleIndex().locations)).length]]);
       error.mockRestore();
     });

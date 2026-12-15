@@ -184,7 +184,11 @@ export class DataClient {
       work('worker_message', () => {
         if (w !== this.w) return; // a replaced worker's late message
         let m = e.data;
-        if (isIndexPart(m)) return assembler.add(m);
+        if (isIndexPart(m)) {
+          assembler.add(m);
+          return w.postMessage({ op: 'index-ack' }); // read: the worker may post the next one (data/worker-protocol.ts)
+        }
+        if (m.head || m.ok?.head) w.postMessage({ op: 'index-ack' });
         try {
           if (m.head) m = this.assemble(assembler, m);
           else if (m.ok?.head) m = { ...m, ok: this.assemble(assembler, m.ok) };
@@ -204,8 +208,12 @@ export class DataClient {
             this.refreshProblem = null;
             this.onRefreshProblem();
           }
-          if (this.indexHandler && !this.heldIndex) this.indexHandler(m.index, m.source, m.packs, m.places);
-          else this.heldIndex = { index: m.index, source: m.source, packs: m.packs, places: m.places }; // not handed over yet (a held one is superseded)
+          if (this.indexHandler && !this.heldIndex) {
+            // On a task of its own, so the page's timers and frames get a turn first, and adopting it (building and applying the catalog)
+            // is reported as `catalog_build`, not as this message's work.
+            const { index, source, packs, places } = m;
+            this.ports.scheduler.after(0, () => work('catalog_build', () => this.indexHandler?.(index, source, packs, places)));
+          } else this.heldIndex = { index: m.index, source: m.source, packs: m.packs, places: m.places }; // not handed over yet (a held one is superseded)
           return;
         }
         if (m.event === 'refresh-failed' || m.event === 'refresh-rejected') {
