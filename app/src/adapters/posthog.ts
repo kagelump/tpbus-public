@@ -10,6 +10,11 @@ const endpoint = {
 
 const MAX_REQUESTS_PER_RUN = 100;
 const MAX_IN_FLIGHT = 2;
+/**
+ * Events that wait for a free request slot. A burst (a ride's end sends alerted, ride quality and ended in one tick) used to drop
+ * everything past the second request: no `reminder_ended` ever arrived. Waiting events live only in memory and are cleared on stop.
+ */
+const MAX_WAITING = 8;
 const REQUEST_TIMEOUT_MS = 5000;
 
 export interface PostHogQaConfig {
@@ -53,8 +58,18 @@ export function createPostHogQaSession(
     attempts = 0,
     distinctId: string | undefined;
   const allowed = () => !stopped && attempts < MAX_REQUESTS_PER_RUN && policy.allowed() === true && (!identity || !!identity.current());
-  const analytics = createAnalytics(context, { allowed }, async ({ event, schema_version }, release) => {
-    if (inFlight.size >= MAX_IN_FLIGHT || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+  type Pending = Parameters<NonNullable<Parameters<typeof createAnalytics>[2]>>;
+  const waiting: Pending[] = [];
+  const next = () => {
+    const pending = waiting.shift();
+    if (pending) void post(...pending).catch(() => {});
+  };
+  const post = async ({ event, schema_version }: Pending[0], release: Pending[1]): Promise<void> => {
+    if (!allowed() || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+    if (inFlight.size >= MAX_IN_FLIGHT) {
+      if (waiting.length < MAX_WAITING) waiting.push([{ event, schema_version }, release]);
+      return;
+    }
     // getRandomValues also works in WebViews where a custom scheme isn't a secure context.
     const id = identity
       ? identity.current()
@@ -82,11 +97,14 @@ export function createPostHogQaSession(
     } finally {
       clearTimeout(timeout);
       inFlight.delete(controller);
+      next();
     }
-  });
+  };
+  const analytics = createAnalytics(context, { allowed }, post);
   function stop() {
     stopped = true;
     distinctId = undefined;
+    waiting.length = 0;
     for (const controller of inFlight) controller.abort();
     releaseIdentity?.();
   }
