@@ -378,7 +378,8 @@ export class RouteScreenController {
       const sheetScope = $('route-sheet');
       // A refresh/selection/language render already restored the same logical control. Only a fresh
       // destination needs an explicit entry focus (Back's saved key, then the visible heading).
-      if (!sheetScope.contains(document.activeElement)) {
+      // A fallback the sheet's raise made after focus fell to the body during this entry does not count as restored.
+      if (!sheetScope.contains(document.activeElement) || d.routeList.isLostFallback(epoch, document.activeElement)) {
         const target = reason === 'back' && frame.focusKey ? byFocusKey(sheetScope, frame.focusKey) : null;
         focusControl(target ?? sheetScope.querySelector<HTMLElement>('#rd-title'), false);
       }
