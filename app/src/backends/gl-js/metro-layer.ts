@@ -4,9 +4,13 @@
 // inside Greater Taipei moves to stand-in layers that show only while ours is hidden (core/metro-inject.ts). The scene's `metro` part
 // only switches which set of layers shows.
 import type { FilterSpecification, LayerSpecification, Map as MapLibreMap, SourceSpecification } from 'maplibre-gl';
+import { metroSelectionFeatures } from '../../core/metro-selection';
 import {
+  EMPTY_METRO_SEL,
   METRO_DIM_PREFIX,
   METRO_PREFIX,
+  METRO_SEL_PREFIX,
+  METRO_SEL_SOURCE,
   METRO_SOURCE,
   andFilter,
   metroBaseCopy,
@@ -29,6 +33,9 @@ const ABOVE_STOP_DOTS = [
   `${METRO_PREFIX}name-end`,
   `${METRO_PREFIX}name-xfer`,
   `${METRO_DIM_PREFIX}name-xfer`,
+  `${METRO_SEL_PREFIX}ring`,
+  `${METRO_SEL_PREFIX}exit`,
+  `${METRO_SEL_PREFIX}exit-label`,
 ];
 const STOP_NAMES = 'stop-label';
 /** The interchange and terminus names start here (core/metro-style.ts). */
@@ -53,8 +60,19 @@ export class MetroLayer {
   }
 
   setState(state: MetroLayerState | undefined): void {
+    const sel = this.state?.selected;
     this.state = state;
     this.applyVisibility();
+    if (state?.selected !== sel) this.writeSelection();
+  }
+
+  /** The open station's ring and exits into the selection source (empty: none). */
+  private writeSelection() {
+    const m = this.map;
+    if (!this.onMap || !styleWritable(m)) return;
+    const src = m.getSource(METRO_SEL_SOURCE) as { setData?: (d: GeoJSON.FeatureCollection) => void } | undefined;
+    const sel = this.state?.visible ? this.state.selected : undefined;
+    src?.setData?.(sel ? metroSelectionFeatures(sel) : (EMPTY_METRO_SEL.data as unknown as GeoJSON.FeatureCollection));
   }
 
   /** MapLibre rebuilt the style from its snapshot: what was on the map came back with it; a change asked for meanwhile is made now. */
@@ -70,6 +88,7 @@ export class MetroLayer {
       this.install();
     }
     this.applyVisibility();
+    this.writeSelection();
   }
 
   private install() {
@@ -79,6 +98,7 @@ export class MetroLayer {
     const ids: string[] = [],
       baseFilters = new Map<string, unknown>();
     if (!m.getSource(METRO_SOURCE)) m.addSource(METRO_SOURCE, s.source as SourceSpecification);
+    if (!m.getSource(METRO_SEL_SOURCE)) m.addSource(METRO_SEL_SOURCE, structuredClone(EMPTY_METRO_SEL) as unknown as SourceSpecification);
     const all = () => m.getStyle().layers as AnyLayer[];
     for (const h of s.hide)
       for (const l of metroBaseLayers(all(), h)) {
@@ -117,6 +137,7 @@ export class MetroLayer {
     if (!on) return;
     for (const id of on.ids) if (m.getLayer(id)) m.removeLayer(id);
     if (m.getSource(METRO_SOURCE)) m.removeSource(METRO_SOURCE);
+    if (m.getSource(METRO_SEL_SOURCE)) m.removeSource(METRO_SEL_SOURCE);
     for (const [layer, own] of on.baseFilters) if (m.getLayer(layer)) m.setFilter(layer, (own ?? null) as FilterSpecification | null);
     this.onMap = null;
   }

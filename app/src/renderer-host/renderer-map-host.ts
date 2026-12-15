@@ -17,6 +17,7 @@ import {
   type BikeCountsState,
   type BikeStationsState,
   type MetroLayerState,
+  type HitTarget,
   type StopPresentation,
   type TPBusRenderer,
   type VehicleTrack,
@@ -358,6 +359,18 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     this.bikeTap = fn;
     this.presenter?.setCallbacks({ onBikeStationTap: fn ?? undefined });
   }
+  private metroTap: ((complexId: string) => void) | null = null;
+  private metroHits: ((coordinate: readonly [number, number]) => readonly HitTarget[]) | null = null;
+  /** A tap on an MRT station's disc (§21): the page finds them itself (`metroHitsAt`, from the tap's coordinate), then hands the station's
+   *  complex here. Null leaves those taps to the targets below them. */
+  setMetroTaps(
+    hitsAt: ((coordinate: readonly [number, number]) => readonly HitTarget[]) | null,
+    onTap: ((complexId: string) => void) | null,
+  ): void {
+    this.metroHits = hitsAt;
+    this.metroTap = onTap;
+    this.presenter?.setCallbacks({ metroHitsAt: hitsAt ?? undefined, onMetroStationTap: onTap ?? undefined });
+  }
   /** The bike station layer as the app last set it (contract §20). */
   private bikes: BikeStationsState | null = null;
   /** Show or hide the YouBike stations, and ring the open card's station. A renderer without `bikeStations` draws none. */
@@ -557,6 +570,8 @@ export class RendererMapHost implements MapHost, CameraHostPort {
         },
         onSignalTap: this.signalTap ?? undefined,
         onBikeStationTap: this.bikeTap ?? undefined,
+        metroHitsAt: this.metroHits ?? undefined,
+        onMetroStationTap: this.metroTap ?? undefined,
         onCameraSettled: (cam, userInitiated) => {
           // App-camera settling follows the native terminal event, not synthetic per-frame `moved()` calls.
           this.appCamera.moved();

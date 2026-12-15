@@ -2254,6 +2254,33 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       let want = state.shows(layer: layer.identifier)
       if layer.isVisible != want { layer.isVisible = want }
     }
+    let selection = state.visible ? state.selected : nil
+    if selection != metroSelectionWritten || !metroSelectionFresh {
+      metroSelectionWritten = selection
+      metroSelectionFresh = true
+      writeSource(style, "metro-sel", metroSelectionShapes(selection))
+    }
+  }
+
+  /** What the `metro-sel` source holds (nil: empty), and whether it was written on this style (a new style starts it empty). */
+  private var metroSelectionWritten: WireMetroSelection? = nil
+  private var metroSelectionFresh = false
+
+  /** The open station's ring and exits as points (the page's `metro-sel-…` layers style them by `k`, `label` and `near`). */
+  private func metroSelectionShapes(_ sel: WireMetroSelection?) -> [MLNShape] {
+    guard let sel, sel.at.count == 2 else { return [] }
+    var out: [MLNShape] = []
+    let ring = MLNPointFeature()
+    ring.coordinate = CLLocationCoordinate2D(latitude: sel.at[1], longitude: sel.at[0])
+    ring.attributes = ["k": "ring"]
+    out.append(ring)
+    for e in sel.exits where e.at.count == 2 {
+      let p = MLNPointFeature()
+      p.coordinate = CLLocationCoordinate2D(latitude: e.at[1], longitude: e.at[0])
+      p.attributes = ["k": "exit", "label": e.label, "near": e.near == true]
+      out.append(p)
+    }
+    return out
   }
 
   // MARK: - YouBike stations (contract §20)

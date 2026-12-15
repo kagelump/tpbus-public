@@ -559,6 +559,18 @@ export interface MetroLayerState {
   visible: boolean;
   /** A stop or route is open: the faint set (lines at 30%, interchange names only) instead of the free map's. Omitted: full strength. */
   dim?: boolean;
+  /** The station whose sheet is open: ringed, with its exits. Only with `visible`. Omitted: none. */
+  selected?: MetroSelection;
+}
+
+/**
+ * The open station on the map (§21): a ring at `at` and a numbered dot per exit (`near`: the rider's nearest, filled). The renderer
+ * writes them into the style's `metro-sel` source as points (`k`: `ring` or `exit`, `label`, `near`); the style's `metro-sel-…` layers
+ * draw them. Nothing else is decided by the renderer.
+ */
+export interface MetroSelection {
+  at: LonLat;
+  exits: readonly { at: LonLat; label: string; near?: boolean }[];
 }
 
 /** How a counted station's badge reads (§20). The renderer draws an unknown value as `normal`. */
@@ -611,6 +623,8 @@ export type HitTarget =
   | { kind: 'vehicle'; id: VehicleKey; screenDistancePt: number }
   | { kind: 'signal'; id: Id; screenDistancePt: number }
   | { kind: 'bikeStation'; id: Id; screenDistancePt: number }
+  /** An MRT station's mark (§21): `id` is its complex. Never from a renderer: the page finds these from the tap's coordinate. */
+  | { kind: 'metroStation'; id: Id; screenDistancePt: number }
   | { kind: 'callout'; id: string; screenDistancePt: number }
   | { kind: 'map'; coordinate: LonLat };
 

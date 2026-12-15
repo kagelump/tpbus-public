@@ -5,6 +5,7 @@
 // Layer ids:
 //   `metro-…`       the free map (lines, stations, names)
 //   `metro-dim-…`   a stop or route is open: the same network, faint, and only the interchange names
+//   `metro-sel-…`   the open station's ring and exits (source `metro-sel`, filled by the renderer from the scene's `metro.selected`)
 //   `metro-base-…`  the base map's own subway drawing inside Greater Taipei (its lines, station and entrance icons): copies of the base
 //                   layers, shown only while ours is not. The base layers themselves never draw it there, so the two never double up and
 //                   the base map's subway comes back whenever ours is hidden (a ride, a plan, the Settings switch).
@@ -14,6 +15,11 @@ export const METRO_SOURCE = 'metro';
 export const METRO_PREFIX = 'metro-';
 export const METRO_DIM_PREFIX = 'metro-dim-';
 export const METRO_BASE_PREFIX = 'metro-base-';
+/** The open station's ring and exits (the scene's `metro.selected`): their own source, which the renderer fills, and layers. */
+export const METRO_SEL_SOURCE = 'metro-sel';
+export const METRO_SEL_PREFIX = 'metro-sel-';
+/** The selection source as a style starts it: empty. */
+export const EMPTY_METRO_SEL = { type: 'geojson', data: { type: 'FeatureCollection', features: [] } } as const;
 
 type StyleLayer = { id: string; type?: string; source?: unknown; 'source-layer'?: string; filter?: unknown; layout?: unknown };
 export type StyleDoc = { sources?: Record<string, unknown>; layers?: StyleLayer[] };
@@ -38,6 +44,8 @@ export interface MetroStyleFragment {
 export function metroLayerVisible(layerId: string, state: { visible: boolean; dim?: boolean } | undefined): boolean {
   if (layerId.startsWith(METRO_BASE_PREFIX)) return !state?.visible;
   if (!state?.visible) return false;
+  if (layerId.startsWith(METRO_SEL_PREFIX)) return true; // empty unless a station is open
+
   return layerId.startsWith(METRO_DIM_PREFIX) === !!state.dim;
 }
 
@@ -84,6 +92,7 @@ export function metroBeforeId(layers: readonly StyleLayer[], baseSource = 'openm
 export function injectMetroStyle(style: StyleDoc, f: MetroStyleFragment): void {
   const layers = (style.layers ??= []);
   (style.sources ??= {})[METRO_SOURCE] = f.source;
+  style.sources[METRO_SEL_SOURCE] = structuredClone(EMPTY_METRO_SEL);
   for (const h of f.hide)
     for (const l of metroBaseLayers(layers, h)) {
       layers.splice(layers.indexOf(l) + 1, 0, metroBaseCopy(l, h.term));

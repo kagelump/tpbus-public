@@ -618,17 +618,45 @@ public struct WireBikeCountsState: Codable, Equatable {
 public struct WireMetroLayerState: Codable, Equatable {
   public let visible: Bool
   public var dim: Bool? = nil
+  /** The open station: ringed, with its exits (the style's `metro-sel` source and `metro-sel-…` layers). */
+  public var selected: WireMetroSelection? = nil
 
-  public init(visible: Bool, dim: Bool? = nil) {
+  public init(visible: Bool, dim: Bool? = nil, selected: WireMetroSelection? = nil) {
     self.visible = visible
     self.dim = dim
+    self.selected = selected
   }
 
   /** Whether the style layer `id` (one of the MRT layer's) shows in this state. */
   public func shows(layer id: String) -> Bool {
     if id.hasPrefix("metro-base-") { return !visible }
     guard visible else { return false }
+    if id.hasPrefix("metro-sel-") { return true } // empty unless a station is open
     return id.hasPrefix("metro-dim-") == (dim == true)
+  }
+}
+
+/** The open MRT station (§21): the ring's point (`at`, [lon, lat]) and its exits. The renderer writes them as points into the style's
+ *  `metro-sel` source (attributes `k` ring/exit, `label`, `near`); the page's style layers draw them. */
+public struct WireMetroSelection: Codable, Equatable {
+  public let at: [Double]
+  public let exits: [WireMetroExit]
+
+  public init(at: [Double], exits: [WireMetroExit]) {
+    self.at = at
+    self.exits = exits
+  }
+}
+
+public struct WireMetroExit: Codable, Equatable {
+  public let at: [Double]
+  public let label: String
+  public var near: Bool? = nil
+
+  public init(at: [Double], label: String, near: Bool? = nil) {
+    self.at = at
+    self.label = label
+    self.near = near
   }
 }
 

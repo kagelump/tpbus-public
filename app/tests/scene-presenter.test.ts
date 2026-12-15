@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { FleetPathSync, type PathRef, type RendererEvent, type TapEvent, type VehicleTrack } from '../src/renderer-api';
+import { FleetPathSync, type HitTarget, type PathRef, type RendererEvent, type TapEvent, type VehicleTrack } from '../src/renderer-api';
 import { ScenePresenter } from '../src/renderer-host/scene-presenter';
 import { FakeRenderer } from './fixtures/renderer/fake-renderer';
 import { BASE_EPOCH_MS, emptyScene, offRouteTrack, taipeiCamera } from './fixtures/renderer/scenes';
@@ -631,6 +631,39 @@ describe('ScenePresenter over TPBusRenderer', () => {
     };
     (r as unknown as { emit(e: RendererEvent): void }).emit(tap);
     expect(onBikeStationTap).toHaveBeenCalledWith('TPE1');
+    await presenter.dispose();
+  });
+  it('finds MRT stations at a tap from the page (§21): on the disc a station beats the bare map, and a dimmed layer takes no taps', async () => {
+    const r = new FakeRenderer();
+    const init = r.initialize.bind(r);
+    vi.spyOn(r, 'initialize').mockImplementation(async c => ({ ...(await init(c)), metroLayer: true }));
+    const onMetroStationTap = vi.fn();
+    const metroHitsAt = vi.fn((): HitTarget[] => [{ kind: 'metroStation', id: 'A1', screenDistancePt: 4 }]);
+    const presenter = new ScenePresenter({
+      renderer: r,
+      generation: 1,
+      initialCamera: taipeiCamera,
+      initialScene: emptyScene,
+      callbacks: { onMetroStationTap, metroHitsAt },
+    });
+    await presenter.start();
+    presenter.updateMetro({ visible: true });
+    let n = 0;
+    const tap = (): TapEvent => ({
+      kind: 'tap',
+      interactionId: `m${++n}`,
+      generation: 1,
+      sceneRevision: 2,
+      contextEpoch: emptyScene.contextEpoch,
+      coordinate: [121.517, 25.046],
+      candidates: [{ kind: 'map', coordinate: [121.517, 25.046] }],
+    });
+    (r as unknown as { emit(e: RendererEvent): void }).emit(tap());
+    expect(metroHitsAt).toHaveBeenCalledWith([121.517, 25.046]);
+    expect(onMetroStationTap).toHaveBeenCalledWith('A1');
+    presenter.updateMetro({ visible: true, dim: true });
+    (r as unknown as { emit(e: RendererEvent): void }).emit(tap());
+    expect(onMetroStationTap).toHaveBeenCalledTimes(1);
     await presenter.dispose();
   });
 });

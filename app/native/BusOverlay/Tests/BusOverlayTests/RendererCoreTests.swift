@@ -414,6 +414,21 @@ final class RendererCoreTests: XCTestCase {
     XCTAssertFalse(dim.shows(layer: "metro-base-poi_r1"))
   }
 
+  func testMetroSelectionDecodesAndShowsItsLayersWhileVisible() throws {
+    let tx = try JSONDecoder().decode(
+      WireSceneTransaction.self,
+      from: Data(
+        #"{"generation":1,"revision":3,"replace":{"metro":{"visible":true,"selected":{"at":[121.52,25.05],"exits":[{"at":[121.521,25.051],"label":"2","near":true},{"at":[121.519,25.049],"label":"M3"}]}}}}"#
+          .utf8)
+    )
+    let sel = try XCTUnwrap(tx.replace.metro?.selected)
+    XCTAssertEqual(sel.at, [121.52, 25.05])
+    XCTAssertEqual(sel.exits.map(\.label), ["2", "M3"])
+    XCTAssertEqual(sel.exits.map(\.near), [true, nil])
+    XCTAssertTrue(WireMetroLayerState(visible: true, dim: true).shows(layer: "metro-sel-ring"))
+    XCTAssertFalse(WireMetroLayerState(visible: false).shows(layer: "metro-sel-exit"))
+  }
+
   func testBikeCountsDecodeAndMalformedOnesAreRejected() throws {
     let tx = try JSONDecoder().decode(
       WireSceneTransaction.self,

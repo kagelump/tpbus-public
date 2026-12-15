@@ -4,19 +4,22 @@
  * network is read off the launch's path; the native map compiles it into its base style at start (renderers/native-metro.ts).
  */
 import { metroLayerAllowed, metroLayerState, type MetroFocus } from '../core/metro-gate';
-import type { MetroLayerState } from '../renderer-api';
+import type { HitTarget, MetroLayerState, MetroSelection } from '../renderer-api';
 import type { MetroStyle } from '../core/metro-style';
 import { provideNativeMetro } from '../renderers/native-metro';
 import { tr, type Lang } from '../core/i18n';
 
-import type { GeoFetch } from '../features/metro';
+import type { GeoFetch, MetroStationDeps, MetroStationWiring } from '../features/metro';
 
 export interface MetroMapDeps {
   readonly map: {
     readonly kind: 'native' | 'gl';
     setMetro(state: MetroLayerState): void;
     setMetroStyle(style: MetroStyle | null): void;
+    setMetroTaps?(hitsAt: ((c: readonly [number, number]) => readonly HitTarget[]) | null, onTap: ((complex: string) => void) | null): void;
   };
+  /** The station card and search (step 3); absent: the layer only. */
+  readonly stations?: MetroStationDeps;
   readonly fetch: GeoFetch;
   readonly lang: () => Lang;
   readonly showMetro: () => boolean;
@@ -35,6 +38,10 @@ export interface MetroMap {
   sync(): void;
   /** Paints the Settings switch. */
   paint(): void;
+  /** MRT stations in search (null until the stations are in, and while the layer is off). */
+  searchSection(q: string): { html: string; count: number; top: boolean } | null;
+  /** A station chosen in search: its card opens and the map goes there. */
+  searchChoose(i: number): void;
 }
 
 export function wireMetroMap(d: MetroMapDeps): MetroMap {
@@ -49,11 +56,38 @@ export function wireMetroMap(d: MetroMapDeps): MetroMap {
   /** The language of the style handed to the GL map (null: none handed over). */
   let glLang: Lang | null = null;
   let up = false;
+  /** The open station's ring and exits. */
+  let selected: MetroSelection | undefined;
+  /** The station card, taps and search (features/metro/wiring), loaded once the layer first shows in full. */
+  let stations: MetroStationWiring | null = null;
+  let stationsP: Promise<unknown> | null = null;
+  let live = false;
+  const loadStations = (st: MetroStationDeps) =>
+    (stationsP ??= import('../features/metro')
+      .then(m =>
+        m.startMetroStations(d.fetch, st, {
+          lang: d.lang,
+          setTaps: d.map.setMetroTaps?.bind(d.map),
+          select: sel => {
+            selected = sel ?? undefined;
+            void allowed().then(ok => d.map.setMetro(metroLayerState(ok && d.showMetro(), d.focus(), selected)));
+          },
+        }),
+      )
+      .then(w => {
+        if (!w) return (stationsP = null); // unreadable: asked for again on the next change
+        stations = w;
+        w.setLive(live);
+      })
+      .catch(() => (stationsP = null)));
   const sync = () => {
     void allowed().then(ok => {
       const on = ok && d.showMetro();
       d.el('layerstitle').hidden = d.el('layers').hidden = !ok;
-      d.map.setMetro(metroLayerState(on, d.focus()));
+      live = on && up && d.focus() === 'normal';
+      if (live && d.stations) void loadStations(d.stations);
+      stations?.setLive(live);
+      d.map.setMetro(metroLayerState(on, d.focus(), selected));
       if (d.map.kind !== 'gl' || !up) return;
       const lang = on ? d.lang() : null;
       if (lang === glLang) return;
@@ -83,6 +117,8 @@ export function wireMetroMap(d: MetroMapDeps): MetroMap {
       sync();
     },
     sync,
+    searchSection: q => stations?.section(q) ?? null,
+    searchChoose: i => stations?.choose(i),
     paint: () => {
       const b = d.el('metrobtn');
       b.querySelector('.lab-name')!.textContent = tr(d.lang(), '捷運', 'MRT');

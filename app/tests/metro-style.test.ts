@@ -17,6 +17,8 @@ import {
 import { compileNativeBaseStyle } from '../src/renderers/native-renderer-client';
 import { invalidSceneParts } from '../src/renderer-api/scene-validation';
 import { METRO_STYLE_KEY, nativeMetroInjector, provideNativeMetro } from '../src/renderers/native-metro';
+import { METRO_SEL_PREFIX, METRO_SEL_SOURCE } from '../src/core/metro-inject';
+import { metroSelectionFeatures } from '../src/core/metro-selection';
 
 const net = parseMetroNetwork(JSON.parse(readFileSync(new URL('../public/geo/metro.json', import.meta.url), 'utf8')))!;
 const FONTS = { regular: ['Noto Sans Regular'], bold: ['Noto Sans Bold'] };
@@ -87,9 +89,13 @@ describe('MRT map layer style (contract §21)', () => {
       'metro-dim-station',
       'metro-dim-xfer',
       'metro-dim-name-xfer',
+      'metro-sel-ring',
+      'metro-sel-exit',
+      'metro-sel-exit-label',
     ]);
     for (const l of ms.layers) {
-      expect(l.source).toBe(METRO_SOURCE);
+      // the open station's ring and exits have their own small source (step 3), written as a station's card opens
+      expect(l.source).toBe((l.id as string).startsWith(METRO_SEL_PREFIX) ? METRO_SEL_SOURCE : METRO_SOURCE);
       expect((l.id as string).startsWith(METRO_PREFIX)).toBe(true);
       expect((l.layout as { visibility?: string } | undefined)?.visibility === 'none').toBe((l.id as string).startsWith(METRO_DIM_PREFIX));
     }
@@ -286,5 +292,27 @@ describe("the native map's MRT style between starts", () => {
     provideNativeMetro({ version: '1', wanted: () => ({ on: true, lang: 'en' }), build: () => new Promise(() => {}), store });
     expect(await nativeMetroInjector(5)).toBeNull();
     provideNativeMetro(null);
+  });
+  it('draws the open station from `metro.selected`: a ring and its exits on their own source, shown whenever the layer is', () => {
+    const fc = metroSelectionFeatures({
+      at: [121.517, 25.046],
+      exits: [
+        { at: [121.518, 25.047], label: 'M3', near: true },
+        { at: [121.516, 25.045], label: '2' },
+      ],
+    });
+    expect(fc.features.map(f => [f.properties!.k, f.properties!.label ?? null, f.properties!.near ?? false])).toEqual([
+      ['ring', null, false],
+      ['exit', 'M3', true],
+      ['exit', '2', false],
+    ]);
+    expect(metroLayerVisible('metro-sel-ring', { visible: true, dim: true })).toBe(true);
+    expect(metroLayerVisible('metro-sel-exit', { visible: false })).toBe(false);
+    expect(metroLayerState(true, 'normal', { at: [121.5, 25], exits: [] }).selected).toBeDefined();
+    expect(metroLayerState(true, 'dim', { at: [121.5, 25], exits: [] }).selected).toBeUndefined();
+    expect(invalidSceneParts({ metro: { visible: true, selected: { at: [121.5, 25], exits: [{ at: [121.5, 25], label: '1' }] } } })).toBe(
+      false,
+    );
+    expect(invalidSceneParts({ metro: { visible: true, selected: { at: [999, 25], exits: [] } } } as never)).toBe(true);
   });
 });

@@ -5,6 +5,9 @@ import type { Lang } from '../../core/i18n';
 import { parseMetroNetwork, type MetroNetwork } from '../../core/metro';
 import { buildMetroStyle, type MetroStyle } from '../../core/metro-style';
 import type { MetroStyleFragment } from '../../core/metro-inject';
+import { createMetroStations } from './controller';
+import { wireStations, type MetroStationDeps, type MetroStationWiring } from './wiring';
+export type { MetroStationDeps, MetroStationWiring } from './wiring';
 
 /** A file the app ships, by its root-absolute path (platform/assets `liveGeoFetch`). */
 export type GeoFetch = (path: string, init: { timeoutMs: number }) => Promise<{ ok: boolean; text(): Promise<string> }>;
@@ -42,4 +45,14 @@ export async function nativeMetroFragment(fetch: GeoFetch, lang: Lang): Promise<
   if (!net) return null;
   const { source, layers, hide } = buildMetroStyle(net, lang, FONTS);
   return { source, layers, hide };
+}
+
+/** The stations' card, taps and search once the network is in (app/metro-map); null when it cannot be read. */
+export async function startMetroStations(
+  fetch: GeoFetch,
+  st: MetroStationDeps,
+  app: Parameters<typeof wireStations>[2],
+): Promise<MetroStationWiring | null> {
+  const net = await loadMetroNetwork(fetch);
+  return net && wireStations(deps => createMetroStations(net, deps), st, app);
 }

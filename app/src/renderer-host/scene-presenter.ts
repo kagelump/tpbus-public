@@ -57,6 +57,13 @@ export interface ScenePresenterCallbacks {
   onSignalTap?: (signalId: Id) => void;
   /** A YouBike station tapped (a renderer that reports `bikeStations`). */
   onBikeStationTap?: (stationId: Id) => void;
+  /**
+   * The MRT stations near a tap (§21), found by the page from the tap's coordinate (no renderer reports them): each `metroStation`
+   * target ranks with the renderer's own. Absent: none.
+   */
+  metroHitsAt?: (coordinate: readonly [number, number]) => readonly HitTarget[];
+  /** An MRT station tapped: its complex id. */
+  onMetroStationTap?: (complexId: Id) => void;
   onEmptyMapTap?: (coordinate: readonly [number, number]) => void;
   /** A long press (renderers that send it): where, in the map view, and the stop under it, if one is. */
   onLongPress?: (
@@ -595,6 +602,8 @@ export class ScenePresenter {
         return !!this.callbacks.onSignalTap;
       case 'bikeStation':
         return !!this.callbacks.onBikeStationTap;
+      case 'metroStation':
+        return !!this.callbacks.onMetroStationTap;
       case 'callout': {
         const c = this.scene.context.callouts?.find(x => x.id === target.id);
         return !!c?.target && (c.target.kind === 'stop' ? !!this.callbacks.onStopTap : !!this.callbacks.onRouteStopTap);
@@ -608,7 +617,10 @@ export class ScenePresenter {
     }
   }
 
-  private handleTap(tap: TapEvent): void {
+  private handleTap(event: TapEvent): void {
+    // The MRT stations' discs are style layers the renderer does not hit-test: the page adds them from the tap's coordinate.
+    const metro = this.callbacks.metroHitsAt?.(event.coordinate) ?? [];
+    const tap = metro.length ? { ...event, candidates: [...event.candidates, ...metro] } : event;
     const valid = currentTapCandidates(
       tap,
       { generation: this.generation, contextEpoch: this.scene.contextEpoch },
@@ -656,6 +668,10 @@ export class ScenePresenter {
       this.callbacks.onBikeStationTap?.(top.id);
       return;
     }
+    if (top.kind === 'metroStation') {
+      this.callbacks.onMetroStationTap?.(top.id);
+      return;
+    }
     this.callbacks.onEmptyMapTap?.(tap.coordinate);
   }
 
@@ -682,6 +698,9 @@ export class ScenePresenter {
         return this.scene.signals.heads.some(h => h.id === target.id);
       case 'bikeStation':
         return !!this.scene.bikes?.visible;
+      case 'metroStation':
+        // the free map's layer only: with a stop or route open (the faint set) the stops lead
+        return !!this.scene.metro?.visible && !this.scene.metro.dim;
       case 'callout':
         return (this.scene.context.callouts ?? []).some(c => c.id === target.id);
     }

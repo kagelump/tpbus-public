@@ -10,6 +10,7 @@ const KIND_PRIORITY: Record<HitTarget['kind'], number> = {
   vehicle: 1,
   signal: 2,
   bikeStation: 2,
+  metroStation: 2,
   map: 3,
 };
 
@@ -19,8 +20,12 @@ const KIND_PRIORITY: Record<HitTarget['kind'], number> = {
  */
 export const BIKE_DIRECT_PT = 10;
 
+/** Likewise an MRT station's disc (§21): on it, it ranks with the stops by distance; farther out, a stop, route or bus wins. */
+export const METRO_DIRECT_PT = 10;
+
 function priority(target: HitTarget): number {
   if (target.kind === 'bikeStation' && target.screenDistancePt <= BIKE_DIRECT_PT) return 0;
+  if (target.kind === 'metroStation' && target.screenDistancePt <= METRO_DIRECT_PT) return 0;
   return KIND_PRIORITY[target.kind];
 }
 
@@ -34,6 +39,7 @@ function targetId(target: HitTarget): string {
       return `${target.routeId}:${target.direction}:${target.occurrence}:${target.locationId}`;
     case 'signal':
     case 'bikeStation':
+    case 'metroStation':
     case 'callout':
       return target.id;
     case 'map':

@@ -2983,6 +2983,7 @@ export function bootstrap(env: AppEnv): void {
     stopScreen,
     stopView,
     places: placeSource,
+    metro: { section: q => metroMap.searchSection(q), choose: i => metroMap.searchChoose(i) },
     choosePlace: row => {
       if (row.inArea) return openPlan(placeEndpoint(row));
       // Outside Taipei and New Taipei: no planner (v1), the map goes to the place.
@@ -4048,6 +4049,18 @@ export function bootstrap(env: AppEnv): void {
     focus: () =>
       follow.riding || router.mounted === 'plan' ? 'hidden' : router.mounted === 'stop' || router.mounted === 'route' ? 'dim' : 'normal',
     el: $,
+    stations: {
+      card: ensureMapCard,
+      now: Date.now,
+      zoom: () => mapHost.camera().zoom,
+      reveal: (center, zoom) =>
+        void cameraDirector.request(sceneFit('recenter', { ...snapshotCamera(), center, zoom }, routeMap.ROUTE_FIT_DURATION_MS)),
+      announce,
+      planTo: p => openPlan({ kind: 'place', ...p }),
+      fix: userFix,
+      used: () => (usage?.use('metro'), bikeCtl?.clear()),
+      searchChanged: () => searchScreen.searchCtl.placesChanged(),
+    },
   });
   /** The bottom card (a tapped light, or the chooser for overlapping stops); created once the map is up. */
   function ensureMapCard(): MapCard {

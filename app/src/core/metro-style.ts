@@ -7,7 +7,7 @@
 // Hidden altogether (both sets off) on a ride, an active trip or a plan. Values follow the MRT design (2026-12-15).
 import type { Lang } from './i18n';
 import type { MetroNetwork, MetroStation } from './metro';
-import { METRO_DIM_PREFIX, METRO_PREFIX, METRO_SOURCE, type MetroStyleFragment } from './metro-inject';
+import { METRO_DIM_PREFIX, METRO_PREFIX, METRO_SEL_PREFIX, METRO_SEL_SOURCE, METRO_SOURCE, type MetroStyleFragment } from './metro-inject';
 
 export {
   METRO_SOURCE,
@@ -366,6 +366,54 @@ export function buildMetroStyle(net: MetroNetwork, lang: Lang, fonts: MetroFonts
     ...lineLayers(METRO_DIM_PREFIX, 0.3),
     ...discLayers(METRO_DIM_PREFIX, 0.45),
     nameLayer(`${METRO_DIM_PREFIX}name-xfer`, 11.5, 0, true, 0.55),
+    // The open station (its sheet): a ring round its disc, and its exits, numbered; the rider's nearest filled (design §2).
+    {
+      id: `${METRO_SEL_PREFIX}ring`,
+      type: 'circle',
+      source: METRO_SEL_SOURCE,
+      filter: kind('ring'),
+      paint: {
+        'circle-radius': zoomed(XFER_R.map(([z, r]) => [z, r + 5])),
+        'circle-color': '#ffffff',
+        'circle-opacity': 0,
+        'circle-stroke-color': INK,
+        'circle-stroke-width': 3,
+        'circle-pitch-alignment': 'map',
+      },
+    },
+    {
+      id: `${METRO_SEL_PREFIX}exit`,
+      type: 'circle',
+      source: METRO_SEL_SOURCE,
+      minzoom: 14.5,
+      filter: kind('exit'),
+      paint: {
+        'circle-radius': zoomed([
+          [14.5, 5],
+          [16, 8],
+          [18, 10],
+        ]),
+        'circle-color': ['case', ['get', 'near'], INK, '#ffffff'],
+        'circle-stroke-color': INK,
+        'circle-stroke-width': 1.5,
+        'circle-pitch-alignment': 'map',
+      },
+    },
+    {
+      id: `${METRO_SEL_PREFIX}exit-label`,
+      type: 'symbol',
+      source: METRO_SEL_SOURCE,
+      minzoom: 15.5,
+      filter: kind('exit'),
+      layout: {
+        'text-field': ['get', 'label'],
+        'text-font': fonts.bold,
+        'text-size': 10,
+        'text-allow-overlap': true,
+        'text-ignore-placement': true,
+      },
+      paint: { 'text-color': ['case', ['get', 'near'], '#ffffff', INK] },
+    },
   ];
   // A style starts with the free map's set showing and the faint one off, until the renderer hears the scene's `metro` part.
   for (const l of layers)

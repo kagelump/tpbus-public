@@ -10,8 +10,8 @@ type Props = Extract<AnalyticsEvent, { name: 'app_session' }>['properties'];
 type Stall = Extract<AnalyticsEvent, { name: 'ui_stall' }>['properties'];
 
 /** What the session can say it used. Screens come from the router; the rest from the feature that owns them. */
-export type SessionFeature = 'search' | 'stop' | 'route' | 'plan' | 'timetable' | 'bikes' | 'reminder';
-const FEATURES: readonly SessionFeature[] = ['search', 'stop', 'route', 'plan', 'timetable', 'bikes', 'reminder'];
+export type SessionFeature = 'search' | 'stop' | 'route' | 'plan' | 'timetable' | 'bikes' | 'metro' | 'reminder';
+const FEATURES: readonly SessionFeature[] = ['search', 'stop', 'route', 'plan', 'timetable', 'bikes', 'metro', 'reminder'];
 
 export interface SessionSummaryDeps {
   /** Where `app_session` and every other event goes (the release build's analytics port). */
@@ -104,6 +104,7 @@ export class SessionSummary implements Analytics {
       used_plan: flag('plan'),
       used_timetable: flag('timetable'),
       used_bikes: flag('bikes'),
+      used_metro: flag('metro'),
       used_reminder: flag('reminder'),
       searches: countBucket(this.searches),
       stalls: countBucket(this.stalls),
