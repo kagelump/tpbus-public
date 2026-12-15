@@ -130,7 +130,7 @@ jobs:
           set +e
           node e2e/flake-report.mjs --expect=18 ../nightly/flows-*/summary.json > ../nightly/flows.md # 6 shards x 3 runs
           echo "code=$?" >> "$GITHUB_OUTPUT"
-          cat ../nightly/flows.md >> "$GITHUB_STEP_SUMMARY"
+          tee -a "$GITHUB_STEP_SUMMARY" < ../nightly/flows.md # also in the log
       - name: open, update or close the nightly issue
         if: github.event_name != 'pull_request'
         env:
