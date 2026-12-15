@@ -60,16 +60,28 @@ export function createPostHogQaSession(
   const allowed = () => !stopped && attempts < MAX_REQUESTS_PER_RUN && policy.allowed() === true && (!identity || !!identity.current());
   type Pending = Parameters<NonNullable<Parameters<typeof createAnalytics>[2]>>;
   const waiting: Pending[] = [];
-  const next = () => {
-    const pending = waiting.shift();
-    if (pending) void post(...pending).catch(() => {});
+  const offline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
+  /** Sends waiting events, oldest first, while a slot is free. A withdrawal or going offline clears them: nothing is kept for later. */
+  const pump = () => {
+    while (inFlight.size < MAX_IN_FLIGHT && waiting.length) {
+      if (!allowed() || offline()) {
+        waiting.length = 0;
+        return;
+      }
+      void deliver(...waiting.shift()!).catch(() => {});
+    }
   };
-  const post = async ({ event, schema_version }: Pending[0], release: Pending[1]): Promise<void> => {
-    if (!allowed() || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
-    if (inFlight.size >= MAX_IN_FLIGHT) {
-      if (waiting.length < MAX_WAITING) waiting.push([{ event, schema_version }, release]);
+  const post = (record: Pending[0], release: Pending[1]) => {
+    if (!allowed()) {
+      waiting.length = 0;
       return;
     }
+    // A full queue gives up its oldest event, so the end of a burst (a ride's `reminder_ended`) is the part that survives.
+    if (waiting.length >= MAX_WAITING) waiting.shift();
+    waiting.push([record, release]);
+    pump();
+  };
+  const deliver = async ({ event, schema_version }: Pending[0], release: Pending[1]): Promise<void> => {
     // getRandomValues also works in WebViews where a custom scheme isn't a secure context.
     const id = identity
       ? identity.current()
@@ -97,7 +109,7 @@ export function createPostHogQaSession(
     } finally {
       clearTimeout(timeout);
       inFlight.delete(controller);
-      next();
+      pump();
     }
   };
   const analytics = createAnalytics(context, { allowed }, post);

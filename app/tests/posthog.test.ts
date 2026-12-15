@@ -82,4 +82,28 @@ describe('PostHog QA session', () => {
     const events = send.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).event);
     expect(events).toEqual(['reminder_alerted', 'reminder_ride_quality', 'reminder_ended']);
   });
+
+  it('keeps the newest events when the queue is full, and clears it when permission is withdrawn', async () => {
+    const pending: (() => void)[] = [];
+    const send = vi.fn<typeof fetch>().mockImplementation(() => new Promise(resolve => pending.push(() => resolve(new Response()))));
+    let allowed = true;
+    const session = createPostHogQaSession(beta, config, { allowed: () => allowed }, send);
+    const outcomes = ['triggered', 'expired', 'missed', 'failed', 'replaced', 'other'] as const;
+    for (let i = 0; i < 12; i++)
+      session.analytics.track({ name: 'reminder_ended', properties: { outcome: outcomes[i % 6]!, cause: 'none' } });
+    await settle();
+    expect(send).toHaveBeenCalledTimes(2); // 2 in flight, 8 waiting, the 2 oldest waiting given up
+    pending.shift()?.();
+    await settle();
+    expect(send).toHaveBeenCalledTimes(3);
+    const body = (i: number) => JSON.parse(String(send.mock.calls[i]?.[1]?.body));
+    expect(body(2).properties.outcome).toBe('replaced'); // event index 4: indexes 2 and 3 were given up
+    allowed = false;
+    pending.shift()?.();
+    await settle();
+    allowed = true;
+    pending.shift()?.();
+    await settle();
+    expect(send).toHaveBeenCalledTimes(3);
+  });
 });
