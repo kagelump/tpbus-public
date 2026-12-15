@@ -112,6 +112,7 @@ const FLOWS = [
   ['tsdm-signal-heads', 'e2e/tsdm-signal-heads.mjs', '/?fixture'], // TSDM heads drawn per approach from z16 (none below), chevrons at z18, realistic at z19, the approach card and its ring, no page errors
   ['launch-grid', 'e2e/launch-grid.mjs', '/'], // a slow launch's grid under the base map, gone when tiles load, on the first move or at the tile cap; never during the splash fade
   ['marker-subpixel', 'e2e/marker-subpixel.mjs', '/'], // drawer movement preserves map framing until release; side pills stay on the map
+  ['long-task-guard', 'e2e/long-task-guard.mjs', '/'], // no main-thread task over 600 ms from ready through search, stop, route (bundled seed, no feeds); timing budgets run nightly
 ];
 /**
  * Flows that need data the public app repo leaves out: there they are skipped and named, never counted as passing.
@@ -134,6 +135,7 @@ const attemptsDir = outDir + 'attempts/';
 // An earlier run's summary or failed-attempt logs must never read as this run's, whichever way this one ends.
 fs.rmSync(summaryFile, { force: true });
 fs.rmSync(attemptsDir, { recursive: true, force: true });
+fs.rmSync(outDir + 'page-errors/', { recursive: true, force: true }); // e2e/error-guard-hook.mjs writes there
 const shardSpec = args.find(a => a.startsWith('--shard='))?.slice('--shard='.length);
 const renderer = args.find(a => a.startsWith('--renderer='))?.slice('--renderer='.length);
 let retries = 0;
@@ -169,10 +171,13 @@ if (browser) {
   flowEnv.CHROME = browser;
   console.log(`$CHROME is not set: the flows use ${browser}`);
 }
+const hook = name => ` --import ${JSON.stringify(fileURLToPath(new URL(name, import.meta.url)))}`;
+// Every flow fails on an uncaught page error it does not expect (e2e/error-guard-hook.mjs, e2e/page-errors-allowed.mjs).
+flowEnv.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ''}${hook('error-guard-hook.mjs')}`;
 if (coverage) {
   fs.rmSync(covDir + 'raw', { recursive: true, force: true });
   flowEnv.E2E_COV_DIR = covDir + 'raw';
-  flowEnv.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ''} --import ${JSON.stringify(fileURLToPath(new URL('coverage-hook.mjs', import.meta.url)))}`;
+  flowEnv.NODE_OPTIONS += hook('coverage-hook.mjs');
 }
 const wanted = (filter ?? '')
   .split(',')

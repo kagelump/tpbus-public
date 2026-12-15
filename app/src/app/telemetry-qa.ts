@@ -37,7 +37,9 @@ export interface TelemetryQaInputs {
 
 // The events a release build sends (2026-12-15): one summary per session, search and ride, and refused reminder starts. The older
 // per-step search and reminder events are retired; ui_stall and search_tap_unresponsive stay in the catalog, folded into app_session.
-const sentEvents = new Set(['app_session', 'search_ended', 'reminder_ride', 'reminder_start_failed']);
+// Their fields are pinned by tests/fixtures/telemetry-contract.json (tests/telemetry-contract.test.ts): a change here or in their
+// catalog entries updates it.
+export const SENT_EVENTS: ReadonlySet<string> = new Set(['app_session', 'search_ended', 'reminder_ride', 'reminder_start_failed']);
 
 /** Exceptions held from page load until the sharing switch is read. */
 const MAX_EARLY_EXCEPTIONS = 5;
@@ -106,7 +108,7 @@ export function createTelemetryQa(inputs: TelemetryQaInputs) {
 
   const analytics: Analytics = {
     track(event) {
-      if (on.analytics && sentEvents.has(event.name)) posthog?.analytics.track(event);
+      if (on.analytics && SENT_EVENTS.has(event.name)) posthog?.analytics.track(event);
     },
   };
   // Exceptions go to PostHog error tracking with the usage events, under the same switch. Their shaping (measurement/exceptions) is
