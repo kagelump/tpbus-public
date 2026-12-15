@@ -10,8 +10,14 @@
 // - ride/getOff → the next leg: the rider was at the get-off stop and now moves at walking pace.
 // - finalWalk → arrived: the rider is at the place.
 // Every bus a waiting stop lists reaches the same get-off stop, so knowing "on a bus" is enough to follow the ride.
+//
+// A train (MRT design §4) is followed from the plan: there is no train feed and no GPS underground. The walk ends at the station's
+// exit. The rider is on the train (its line is known from the start) once a fix places them at a later station of the ride, or two
+// fixes in a row are away from the boarding station (one stray fix from a platform, by Wi-Fi or cell, is not enough). The ride ends as
+// a bus ride does, near the get-off station's exit; at a change of line inside a station (no fix underground) the trip moves on to
+// the next train as soon as a fix places the rider along it. Between fixes nothing moves.
 import { distM } from '../geo';
-import type { BusLeg, Itinerary, Leg } from '../planner/router';
+import type { Itinerary, Leg, RideLeg } from '../planner/router';
 import type { TransitNetwork } from '../planner/network';
 import type { VehicleKey } from '../prediction/types';
 import type { Direction, Id } from '../types';
@@ -55,6 +61,8 @@ export interface TripState {
   slow: { since: number; from: TripFix } | null;
   /** The last usable fix, for speed. */
   last: TripFix | null;
+  /** Before a train: the fix that first placed the rider away from the boarding station (a second one confirms the ride). */
+  railAway?: TripFix | null;
   /** When the rider arrived. */
   arrivedAt: number | null;
 }
@@ -94,11 +102,17 @@ export const TRIP = {
   getOffUnknownM: 500,
   /** Silent re-plan bar: another way must arrive at least this much sooner. */
   replanGainMs: 5 * 60_000,
+  /** A train: within this of a later station of the ride (or of the next train's, after a change), the rider is on it. */
+  railStationM: 250,
+  /** A train: an away fix confirms the ride only this long after the first and with an accuracy at least this good. */
+  railConfirmMs: 15_000,
+  railAwayAccuracyM: 50,
 } as const;
 
-const isBus = (l: Leg | undefined): l is BusLeg => l?.kind === 'bus';
+/** A ride, bus or train. */
+const isBus = (l: Leg | undefined): l is RideLeg => !!l && l.kind !== 'walk';
 
-/** The next bus leg at or after `from`, or -1. */
+/** The next ride (bus or train) at or after `from`, or -1. */
 export function nextBus(it: Itinerary, from: number): number {
   for (let i = Math.max(0, from); i < it.legs.length; i++) if (isBus(it.legs[i])) return i;
   return -1;
@@ -124,8 +138,8 @@ export function startTrip(destination: TripState['destination'], itinerary: Itin
   return fix ? tripFix(s, fix, null) : s;
 }
 
-/** The current or next bus leg. */
-export const currentBus = (s: TripState): BusLeg | null => {
+/** The current or next ride (bus or train). */
+export const currentBus = (s: TripState): RideLeg | null => {
   const l = s.itinerary.legs[s.bus];
   return isBus(l) ? l : null;
 };
@@ -134,8 +148,20 @@ export const currentBus = (s: TripState): BusLeg | null => {
 export function tripTarget(s: TripState): { lat: number; lon: number } {
   const b = currentBus(s);
   if (!b || s.stage === 'finalWalk' || s.stage === 'arrived') return s.destination;
-  return s.stage === 'ride' || s.stage === 'getOff' ? b.to : b.from;
+  return s.stage === 'ride' || s.stage === 'getOff' ? street(b.to) : street(b.from);
 }
+
+/** Where a ride's end meets the street: a station's exit, else the stop. */
+const street = (e: RideLeg['from']): { lat: number; lon: number } => e.exitAt ?? e;
+
+/** A train known from the plan: its line and stations (no feed to name it). */
+const onTrain = (b: RideLeg): OnBus => ({
+  routeId: b.routeId,
+  direction: b.direction,
+  boarding: b.boarding,
+  alighting: b.alighting,
+  vehicle: null,
+});
 
 function speed(a: TripFix | null, b: TripFix): number | null {
   if (!a || b.at <= a.at || b.at - a.at > TRIP.speedWindowMs) return null;
@@ -202,7 +228,7 @@ function alight(s: TripState, f: TripFix): TripState {
 function arriveChecks(s: TripState, f: TripFix): TripState {
   if (s.stage === 'walk') {
     const b = currentBus(s);
-    if (b && near(f, b.from, atStopRadius(f))) return { ...s, stage: 'wait' };
+    if (b && near(f, street(b.from), atStopRadius(f))) return { ...s, stage: 'wait' };
   }
   if (s.stage === 'finalWalk' && near(f, s.destination, Math.max(TRIP.arrivedM, Math.min(TRIP.atStopMaxM, f.accuracy ?? 0))))
     return { ...s, stage: 'arrived', arrivedAt: f.at };
@@ -217,11 +243,23 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
   const v = speed(s.last, f);
   let n: TripState = { ...s, last: f };
   const b = currentBus(n);
+  // A train: on board once a fix is at a later station of the ride (the get-off one included), or, having been at the boarding station,
+  // two good fixes in a row away from it.
+  if (b?.kind === 'rail' && (n.stage === 'walk' || n.stage === 'wait')) {
+    if (near(f, street(b.to), TRIP.getOffM)) return { ...ride(n, onTrain(b)), atGetOff: true };
+    const away = !near(f, b.from, TRIP.leftStopM) && !near(f, street(b.from), TRIP.leftStopM);
+    if (away && nearRide(net, b, f, TRIP.railStationM)) return trainProgress(ride(n, onTrain(b)), b, f, net);
+    if ((n.stage === 'wait' || n.nearBoard) && away && (f.accuracy ?? 0) <= TRIP.railAwayAccuracyM) {
+      const first = n.railAway;
+      if (first && f.at - first.at >= TRIP.railConfirmMs) return trainProgress(ride(n, onTrain(b)), b, f, net);
+      if (!first) n = { ...n, railAway: f };
+    } else n = { ...n, railAway: null };
+  }
   switch (n.stage) {
     case 'walk': {
-      if (b && near(f, b.from, TRIP.passedM)) n = { ...n, nearBoard: true };
+      if (b && (near(f, b.from, TRIP.passedM) || near(f, street(b.from), TRIP.passedM))) n = { ...n, nearBoard: true };
       // Never placed at the stop (its point off the pole, poor fixes), but left its area at bus speed: on a bus.
-      if (b && n.nearBoard && v !== null && v >= TRIP.vehicleMps && !near(f, b.from, TRIP.leftStopM))
+      if (b?.kind === 'bus' && n.nearBoard && v !== null && v >= TRIP.vehicleMps && !near(f, b.from, TRIP.leftStopM))
         return ride(n, { routeId: null, direction: null, boarding: null, alighting: null, vehicle: null });
       return arriveChecks(n, f);
     }
@@ -229,17 +267,28 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
       return arriveChecks(n, f);
     case 'wait': {
       // Left the stop at vehicle speed: on a bus (which one, the feed will say).
-      if (b && v !== null && v >= TRIP.vehicleMps && !near(f, b.from, TRIP.leftStopM))
+      if (b?.kind === 'bus' && v !== null && v >= TRIP.vehicleMps && !near(f, b.from, TRIP.leftStopM))
         return ride(n, { routeId: null, direction: null, boarding: null, alighting: null, vehicle: null });
       return n;
     }
     case 'ride':
     case 'getOff': {
       if (!b) return n;
+      // A change of train with no fix underground: a fix along the next train's ride, nearer it than this ride's get-off station.
+      const nextTrain = b.kind === 'rail' ? followingTrain(n) : -1;
+      if (nextTrain >= 0) {
+        const next = n.itinerary.legs[nextTrain] as RideLeg;
+        const dNext = rideDistance(net, next, f);
+        const dHere = Math.min(distM(f.lat, f.lon, b.to.lat, b.to.lon), distM(f.lat, f.lon, street(b.to).lat, street(b.to).lon));
+        if (dNext <= TRIP.railStationM && dNext < dHere) {
+          const moved = ride({ ...n, bus: nextTrain }, onTrain(next));
+          return tripFix({ ...moved, last: s.last }, f, net);
+        }
+      }
       const reached = n.onBus ? progress(net, n.onBus, n.reached, f) : n.reached;
       n = { ...n, reached };
-      if (near(f, b.to, TRIP.getOffM)) n = { ...n, atGetOff: true };
-      if (near(f, b.to, TRIP.poleM)) n = { ...n, atPole: true };
+      if (near(f, b.to, TRIP.getOffM) || near(f, street(b.to), TRIP.getOffM)) n = { ...n, atGetOff: true };
+      if (near(f, b.to, TRIP.poleM) || (b.kind === 'rail' && near(f, street(b.to), TRIP.atStopMaxM))) n = { ...n, atPole: true };
       // Walking pace or slower since when (a faster fix, or none to tell, starts it again).
       const slow = v !== null && v <= TRIP.walkMps ? (n.slow ?? { since: s.last!.at, from: s.last! }) : null;
       n = { ...n, slow };
@@ -261,7 +310,47 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
 }
 
 function ride(s: TripState, bus: OnBus): TripState {
-  return { ...s, stage: 'ride', onBus: bus, reached: bus.boarding, atGetOff: false, atPole: false, slow: null };
+  return { ...s, stage: 'ride', onBus: bus, reached: bus.boarding, atGetOff: false, atPole: false, slow: null, railAway: null };
+}
+
+/** The train after this one when the trip changes trains next (only walks between): its leg index, or −1. */
+function followingTrain(s: TripState): number {
+  const j = nextBus(s.itinerary, s.bus + 1);
+  return j >= 0 && s.itinerary.legs[j]!.kind === 'rail' ? j : -1;
+}
+
+/** A train ride's later stations (after boarding, to the get-off one): from the network, else the track drawn for it. */
+function ridePoints(net: TransitNetwork | null, leg: RideLeg): { lat: number; lon: number }[] {
+  const p = net ? patternOf(net, leg.routeId, leg.direction) : null;
+  if (net && p !== null) {
+    const pat = net.patterns[p]!;
+    const out: { lat: number; lon: number }[] = [];
+    for (let pos = leg.boarding + 1; pos <= leg.alighting && pos < pat.stops.length; pos++) {
+      const st = pat.stops[pos]!;
+      if (st >= 0) out.push({ lat: net.lat[st]!, lon: net.lon[st]! });
+    }
+    if (out.length) return out;
+  }
+  const path = leg.kind === 'rail' ? leg.path : [];
+  return [...path.slice(1).map(([lon, lat]) => ({ lat, lon })), street(leg.to)];
+}
+
+/** How far the fix is from the nearest later station of a train ride. */
+function rideDistance(net: TransitNetwork | null, leg: RideLeg, f: TripFix): number {
+  let best = Infinity;
+  for (const q of ridePoints(net, leg)) best = Math.min(best, distM(f.lat, f.lon, q.lat, q.lon));
+  return best;
+}
+
+const nearRide = (net: TransitNetwork | null, leg: RideLeg, f: TripFix, m: number) => rideDistance(net, leg, f) <= m;
+
+/** Just on a train: where along it the fix is (stations passed, near the get-off station). */
+function trainProgress(s: TripState, b: RideLeg, f: TripFix, net: TransitNetwork | null): TripState {
+  const reached = s.onBus ? progress(net, s.onBus, s.reached, f) : s.reached;
+  const atGetOff = near(f, b.to, TRIP.getOffM) || near(f, street(b.to), TRIP.getOffM);
+  const n = { ...s, reached, atGetOff };
+  const left = stopsLeft(n);
+  return left !== null && left <= 1 ? { ...n, stage: 'getOff' } : n;
 }
 
 /**
@@ -273,7 +362,7 @@ export function tripBoarded(
   bus: { routeId: Id; direction: Direction; boarding: number; alighting: number; vehicle: VehicleKey | null },
 ): TripState {
   const leg = currentBus(s);
-  if (!leg) return s;
+  if (!leg || leg.kind !== 'bus') return s;
   const riding = s.stage === 'ride' || s.stage === 'getOff';
   if (!(s.stage === 'wait' || s.stage === 'walk' || (riding && (s.onBus?.routeId == null || s.onBus.routeId === bus.routeId)))) return s;
   const legs = s.itinerary.legs.slice();

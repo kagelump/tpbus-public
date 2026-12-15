@@ -6,7 +6,7 @@
 // yet: the router's ride times are distance-based placeholders, so durations are recorded for comparison between runs only.
 import { fareLegs } from '../src/core/planner/fares';
 import type { TransitNetwork } from '../src/core/planner/network';
-import { plan, type BusLeg, type Plan } from '../src/core/planner/router';
+import { plan, type Plan, type RideLeg } from '../src/core/planner/router';
 import type { WaitProvider } from '../src/core/planner/timing';
 import { tripFare, type FareRegistry } from '../src/core/fares/engine';
 import { DEFAULT_RIDER, type FareLegInput, type FareStatus } from '../src/core/fares/types';
@@ -57,8 +57,16 @@ export interface OdExpect {
   /** Routes that must not be offered (e.g. after their last bus). */
   notRoutes?: Id[];
   walkOnly?: boolean;
-  /** Needs data the planner does not have yet: reported as skipped. */
+  /** Needs data the network may not have (the MRT): reported as skipped when it is missing. */
   requires?: 'metro'[];
+  /** Trains: `lines` some option rides (all of them, TDX line ids); `fastest` whether the soonest option rides a train (false: a
+   *  bus or a walk beats the MRT). */
+  rail?: { lines?: string[]; fastest?: boolean };
+  /** No option may ride a train (after the last train). */
+  noRail?: boolean;
+  /** The soonest option's door-to-door minutes against a typical value (e.g. Taipei Metro's own planner), ± `tolerance`. Soft: the
+   *  value is approximate and only reported. */
+  approxMinutes?: { minutes: number; tolerance: number; source: string; of?: 'door' | 'rail' };
   /** The reference ride's fare for an adult paying by card. */
   fare?: { status: FareStatus; amount?: number; min?: number; max?: number; sections?: number };
 }
@@ -99,7 +107,10 @@ export interface CaseResult {
   best?: { transfers: number; minutes: number; routes: string };
 }
 
-const busLegs = (p: Plan) => p.itineraries.map(it => it.legs.filter((l): l is BusLeg => l.kind === 'bus'));
+/** Each option's rides, bus or train. */
+const busLegs = (p: Plan) => p.itineraries.map(it => it.legs.filter((l): l is RideLeg => l.kind !== 'walk'));
+const rideName = (l: RideLeg, routeName?: (id: Id) => string | undefined) =>
+  l.kind === 'rail' ? `${l.line}(${l.toward.zh})` : (routeName?.(l.routeId) ?? l.routeId);
 
 /** Positions of the reference ride on its route direction's stop sequence, or undefined when the network no longer has it. */
 function referenceRide(net: TransitNetwork, ref: OdReference, departAt: number): FareLegInput | undefined {
@@ -128,7 +139,8 @@ export function scoreCase(
   opts: { wait?: WaitProvider; fares?: FareRegistry; now?: () => number; routeName?: (id: Id) => string | undefined } = {},
 ): CaseResult {
   const now = opts.now ?? (() => performance.now());
-  if (c.expect.requires?.length) return { id: c.id, skipped: `needs ${c.expect.requires.join(', ')} data`, checks: [], ms: 0, options: 0 };
+  const missing = (c.expect.requires ?? []).filter(r => r === 'metro' && !net.rail);
+  if (missing.length) return { id: c.id, skipped: `needs ${missing.join(', ')} data`, checks: [], ms: 0, options: 0 };
   const departAt = Date.parse(c.departAt);
   const t0 = now();
   const p = plan(net, { from: c.from, to: c.to, departAt }, { wait: opts.wait });
@@ -155,7 +167,7 @@ export function scoreCase(
     const right = hits.filter(l => l.direction === ref.direction);
     // Pareto keeps one of several equal direct buses; the others ride along as the leg's alsoRoutes.
     // Not for same-name cases: an alsoRoutes entry does not say which side of the road it boards.
-    const also = !c.categories.includes('sameNameStops') && rides.flat().some(l => l.alsoRoutes?.includes(ref.routeId));
+    const also = !c.categories.includes('sameNameStops') && rides.flat().some(l => l.kind === 'bus' && l.alsoRoutes?.includes(ref.routeId));
     const exact = right.some(l => {
       const pat = net.patterns.find(x => x.routeId === l.routeId && x.direction === l.direction);
       return pat?.stopIds[l.boarding] === ref.boardStopId && pat?.stopIds[l.alighting] === ref.alightStopId;
@@ -189,6 +201,47 @@ export function scoreCase(
     const bad = rides.flat().filter(l => e.notRoutes!.includes(l.routeId));
     checks.push({ check: 'notRoutes', ok: bad.length === 0, detail: bad.map(l => l.routeId).join(',') || undefined });
   }
+  if (e.rail?.lines) {
+    const ridden = new Set(rides.flat().flatMap(l => (l.kind === 'rail' ? [l.line] : [])));
+    const lacking = e.rail.lines.filter(x => !ridden.has(x));
+    checks.push({
+      check: 'railLines',
+      ok: lacking.length === 0,
+      detail: lacking.length ? `missing ${lacking.join(',')}` : [...ridden].join(','),
+    });
+  }
+  const soonest = [...p.itineraries].sort((a, b) => a.arriveAt - b.arriveAt)[0];
+  if (e.rail?.fastest !== undefined) {
+    const onTrain = !!soonest?.legs.some(l => l.kind === 'rail');
+    checks.push({
+      check: 'railFastest',
+      ok: onTrain === e.rail.fastest,
+      detail: onTrain ? 'soonest rides a train' : 'soonest rides no train',
+    });
+  }
+  if (e.noRail) {
+    const bad = rides.flat().filter(l => l.kind === 'rail');
+    checks.push({ check: 'noRail', ok: bad.length === 0, detail: bad.map(l => l.routeId).join(',') || undefined });
+  }
+  if (e.approxMinutes && soonest) {
+    const a = e.approxMinutes;
+    // 'rail': first boarding to last get-off of the soonest option with a train (what Taipei Metro's planner quotes, station to station).
+    const it =
+      a.of === 'rail' ? [...p.itineraries].sort((x, y) => x.arriveAt - y.arriveAt).find(i => i.legs.some(l => l.kind === 'rail')) : soonest;
+    const trains = it?.legs.filter(l => l.kind === 'rail') ?? [];
+    const min =
+      a.of === 'rail'
+        ? trains.length
+          ? Math.round((trains.at(-1)!.arriveAt - trains[0]!.departAt) / 60_000)
+          : NaN
+        : Math.round((soonest.arriveAt - departAt) / 60_000);
+    checks.push({
+      check: 'approxMinutes',
+      ok: Math.abs(min - a.minutes) <= a.tolerance,
+      soft: true,
+      detail: `${Number.isNaN(min) ? 'no train' : `${min} min`} ${a.of === 'rail' ? 'on trains' : 'door to door'} vs about ${a.minutes} (${a.source})`,
+    });
+  }
   if (e.walkOnly) checks.push({ check: 'walkOnly', ok: p.itineraries.some(i => i.legs.length === 1 && i.legs[0]!.kind === 'walk') });
   if (e.fare && e.reference) {
     const leg = referenceRide(net, e.reference, departAt);
@@ -220,7 +273,7 @@ export function scoreCase(
   let best: CaseResult['best'];
   if (withBus.length) {
     const it = [...withBus].sort((a, b) => a.transfers - b.transfers || a.arriveAt - b.arriveAt)[0]!;
-    const names = it.legs.filter((l): l is BusLeg => l.kind === 'bus').map(l => opts.routeName?.(l.routeId) ?? l.routeId);
+    const names = it.legs.filter((l): l is RideLeg => l.kind !== 'walk').map(l => rideName(l, opts.routeName));
     best = { transfers: it.transfers, minutes: Math.round((it.arriveAt - departAt) / 60_000), routes: names.join(' → ') };
   }
   return { id: c.id, checks, ms, options: p.itineraries.length, best };

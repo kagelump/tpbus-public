@@ -762,7 +762,8 @@ export class GlScene {
       features: legs.map(h => ({
         type: 'Feature' as const,
         properties: {
-          color: pal[(((h.colorIndex ?? 0) % pal.length) + pal.length) % pal.length],
+          color:
+            h.colour && /^#[0-9a-fA-F]{6}$/.test(h.colour) ? h.colour : pal[(((h.colorIndex ?? 0) % pal.length) + pal.length) % pal.length],
           walk: h.colorIndex === PLAN_WALK_COLOR,
           sel: h.selected !== false,
         },

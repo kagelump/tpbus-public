@@ -217,6 +217,8 @@ export interface SemanticHighlight {
   points: readonly LonLat[];
   polygon?: readonly LonLat[];
   colorIndex?: number;
+  /** `planLeg` only: a train ride's official line colour (`#RRGGBB`), over `colorIndex`; a backend that does not know it uses the slot. */
+  colour?: string;
   selected?: boolean;
   /** A lane whose buses travel towards its first point (the approach to a stop): its chevrons point back along `points`. */
   towardStart?: boolean;

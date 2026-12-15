@@ -2112,6 +2112,7 @@ export function bootstrap(env: AppEnv): void {
         walks: () => import('./walk-load').then(m => m.loadWalkProvider(WALK_BASE, 'gzip')),
         // Fares: both cities' fare feeds, loaded with the first plan (a failed load leaves fares unknown and is tried again next plan).
         loadFares: () => import('./plan-fares').then(m => m.loadPlanFares(catIndex())),
+        metro: metroMap.network,
       });
       // A tapped ride (or Start of a plan from elsewhere or for later): the route at its boarding stop, so its live arrivals there show;
       // Back returns to the plan. The boarding occurrence's own stop id: on a loop route the same location can come twice.
@@ -2174,9 +2175,7 @@ export function bootstrap(env: AppEnv): void {
             },
             replan: () => planScreen.replan(),
             // Start from the rider's location now: the active trip. A plan from elsewhere or for later: the first ride's route, as before.
-            start: s => {
-              if (!planScreen.startTrip()) openPlanRide(s);
-            },
+            start: s => planScreen.startTrip() || s.ride.rail || openPlanRide(s), // a train has no bus route to open
           },
           {
             maps: () => {

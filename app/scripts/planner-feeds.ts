@@ -1,11 +1,12 @@
 // Loads what the planner scorers need from the cities' static feeds: the two-city static index, the planner network built from it,
 // and the fare registry. Shared by score-planner.ts (fixed origin–destination checks) and score-planner-replay.ts (observed buses).
 // Reads the live feeds, or files named <ns>-<Feed>.gz from a directory (dir).
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fareRegistry, type FareRegistry } from '../src/core/fares/engine';
 import { greaterTaipeiScheme } from '../src/core/fares/greater-taipei';
 import { buildTransitNetwork, type TransitNetwork } from '../src/core/planner/network';
+import { parseMetroNetwork, type MetroNetwork } from '../src/core/metro';
 import type { StaticIndex } from '../src/core/types';
 import { parseFareFeed } from '../src/data/fare-feed';
 import { parseNtpcStatic } from '../src/data/ntpc';
@@ -21,9 +22,13 @@ export interface PlannerFeeds {
   /** The Taipei route feed's UpdateTime. */
   dataTime: string | undefined;
   networkBuildMs: number;
+  /** The MRT network the app ships (public/geo/metro.json), planned with the buses; null with `metro: false` or no file. */
+  metro: MetroNetwork | null;
 }
 
-export async function loadPlannerFeeds(dir: string | null): Promise<PlannerFeeds> {
+const METRO_FILE = new URL('../public/geo/metro.json', import.meta.url);
+
+export async function loadPlannerFeeds(dir: string | null, opts: { metro?: boolean } = {}): Promise<PlannerFeeds> {
   const raw = async (ns: 'tpe' | 'ntpc', name: string): Promise<string> => {
     const buf = dir
       ? readFileSync(`${dir}/${ns}-${name}.gz`)
@@ -40,12 +45,13 @@ export async function loadPlannerFeeds(dir: string | null): Promise<PlannerFeeds
     raw('tpe', 'GetBusRouteFareList'),
     raw('ntpc', 'GetBusRouteFareList'),
   ]);
+  const metro = opts.metro !== false && existsSync(METRO_FILE) ? parseMetroNetwork(JSON.parse(readFileSync(METRO_FILE, 'utf8'))) : null;
   const t = performance.now();
   const index = mergeSources(parseStatic(loc, stop, route), parseNtpcStatic(nRoute.BusInfo, nStop.BusInfo));
-  const net = buildTransitNetwork(index);
+  const net = buildTransitNetwork(index, metro);
   const networkBuildMs = performance.now() - t;
   const fares = fareRegistry([
     greaterTaipeiScheme({ feeds: [parseFareFeed(tFare, 'tpe'), parseFareFeed(nFare, 'ntpc')], notes: id => index.routes[id]?.fareNotes }),
   ]);
-  return { index, net, fares, dataTime: route.EssentialInfo?.UpdateTime, networkBuildMs };
+  return { index, net, fares, dataTime: route.EssentialInfo?.UpdateTime, networkBuildMs, metro };
 }

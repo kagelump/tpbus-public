@@ -11,6 +11,7 @@ import type { MetroMark } from '../../core/metro-style';
 import type { MetroSelection } from '../../renderer-api';
 import { buttonNameHtml } from '../../ui/button-name';
 import { esc } from '../../ui/cards';
+import { isPaleLine } from '../../core/planner/rail';
 import { ICON_CLOSE } from '../../ui/icons';
 
 const EVERY =
@@ -18,8 +19,6 @@ const EVERY =
 const DIRECTIONS =
   '<svg class="ms-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21.71 11.29l-9-9a.996.996 0 0 0-1.41 0l-9 9a.996.996 0 0 0 0 1.41l9 9c.39.39 1.02.39 1.41 0l9-9a.996.996 0 0 0 0-1.41zM14 14.5V12h-4v3H8v-4c0-.55.45-1 1-1h5V7.5l3.5 3.5-3.5 3.5z"/></svg>';
 
-/** Lines whose colour is pale: their disc's letters are dark. */
-const PALE = new Set(['Y', 'O', 'LB', 'K']);
 /** The operators' order on the card: Taipei Metro first, the Airport MRT last. */
 const OPERATOR_ORDER = ['TRTC', 'NTMC', 'NTDLRT', 'NTALRT', 'TYMC'];
 /** The camera comes this close for a tapped station, so its exits show (design §2: about z16.8). */
@@ -30,7 +29,7 @@ const NEAR_EXIT_M = 500;
 const SAME_EXIT_M = 25;
 
 export const lineDisc = (l: MetroLine, cls = 'ms-disc') =>
-  `<span class="${cls}${PALE.has(l.id) ? ' is-pale' : ''}" style="background:${esc(l.colour || '#183d33')}" aria-hidden="true">${esc(l.id)}</span>`;
+  `<span class="${cls}${isPaleLine(l.id) ? ' is-pale' : ''}" style="background:${esc(l.colour || '#183d33')}" aria-hidden="true">${esc(l.id)}</span>`;
 
 const order = (l: MetroLine) => {
   const i = OPERATOR_ORDER.indexOf(l.operator);

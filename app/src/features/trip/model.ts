@@ -7,6 +7,8 @@ import type { BusRow, BusTime } from '../../core/trip/buses';
 import { currentBus, nextBus, stopsLeft, tripTarget, type TripState } from '../../core/trip/trip';
 import { distM } from '../../core/geo';
 import type { StaticIndex } from '../../core/types';
+import type { Itinerary, RideLeg } from '../../core/planner/router';
+import { isPaleLine, LAST_NEAR_MS, LAST_SOON_MS } from '../../core/planner/rail';
 
 export interface Badge {
   label: string;
@@ -25,21 +27,50 @@ export interface RowView {
 
 export type StripDot = 'passed' | 'here' | 'ahead' | 'getOff';
 
+/**
+ * A train (MRT design §4): its line's disc, where it runs to, and its frequency from the timetable ("每 5 分"), never a countdown. The
+ * direction is the big thing on the platform.
+ */
+export interface TrainView {
+  line: string;
+  colour: string;
+  pale: boolean;
+  /** "往 淡水" / "to Tamsui". */
+  toward: string;
+  /** "每 5 分" / "every 5 min", "等首班" / "first train", or near the end of service "末班 00:36" / "last 00:36". */
+  every: string;
+  /** `every` names the last train (`soon`: within 15 min, amber). */
+  last?: 'near' | 'soon';
+  /** The Airport MRT's express (直達). */
+  express?: boolean;
+  /** The strip's colour: the line's, or its darker edge colour for a pale line. */
+  strip: string;
+  /** Spoken: "捷運 R 線往 淡水，約每 5 分一班". */
+  label: string;
+}
+
 export type TripNow =
-  | { kind: 'walk'; distance: string; place: string; rows: RowView[] }
-  | { kind: 'wait'; place: string; rows: RowView[] }
+  | { kind: 'walk'; distance: string; place: string; rows: RowView[]; train?: TrainView; exit?: string }
+  | { kind: 'wait'; place: string; rows: RowView[]; train?: TrainView }
   | {
       kind: 'ride' | 'getOff';
       /** Null until the feed names the bus. */
       badge: Badge | null;
+      /** On a train: its disc and direction (and `minutes`, the timetable's ride time); the stop count is the plan's, not tracked. */
+      train?: TrainView;
+      minutes?: string;
+      exit?: string;
       /** "2 站"; null until the route is known. */
       stops: string | null;
       getOff: string;
       /** "下一站下車" on the get-off stage. */
       title: string | null;
       strip: StripDot[];
-      /** The tiny hint of what follows: the next bus, or a walk. */
-      next: { kind: 'bus'; label: string } | { kind: 'walk' } | null;
+      /**
+       * The tiny hint of what follows: the next bus or train, or a walk. `inStation`: a change of train inside one station (no walk to
+       * show; the next train's direction is what the rider needs underground).
+       */
+      next: { kind: 'bus'; label: string; train?: TrainView; inStation?: boolean } | { kind: 'walk' } | null;
     }
   | { kind: 'finalWalk'; distance: string; place: string }
   | { kind: 'arrived'; place: string; title: string; time: string };
@@ -59,6 +90,47 @@ const stopName = (index: Pick<StaticIndex, 'locations'>, id: string, lang: Lang)
   const l = index.locations[id];
   return l ? nameFor(lang, l.name, l.nameEn) : '';
 };
+/** A ride end's name: a station's own, else the bus stop's. */
+const endName = (index: Pick<StaticIndex, 'locations'>, e: RideLeg['from'], lang: Lang) =>
+  e.station ? nameFor(lang, e.station.zh, e.station.en) : stopName(index, e.locationId, lang);
+/** A ride's name: a train's line code, a bus's route name. */
+const rideName = (index: Pick<StaticIndex, 'routes'>, l: RideLeg, lang: Lang) =>
+  l.kind === 'rail' ? l.line : routeName(index, l.routeId, lang);
+
+/** The pale lines' strip colours: their edge colours, which read on white (UX review of step 4). */
+const PALE_EDGE: Record<string, string> = { Y: '#c9a700', O: '#c98300', LB: '#2a9cbd' };
+
+export function trainView(l: RideLeg, lang: Lang): TrainView | undefined {
+  if (l.kind !== 'rail') return undefined;
+  const to = nameFor(lang, l.toward.zh, l.toward.en);
+  const min = l.headwayS !== undefined ? Math.max(1, Math.round(l.headwayS / 60)) : null;
+  const gap = l.lastTrainAt !== undefined ? l.lastTrainAt - l.readyAt : Infinity;
+  const last = gap <= LAST_NEAR_MS ? taipeiClock(l.lastTrainAt!) : null;
+  const pale = isPaleLine(l.line);
+  const express = l.express ? tr(lang, '直達車', ' express') : '';
+  return {
+    line: l.line,
+    colour: l.colour,
+    pale,
+    toward: tr(lang, `往 ${to}`, `to ${to}`),
+    every:
+      last !== null
+        ? tr(lang, `末班 ${last}`, `last ${last}`)
+        : min !== null
+          ? tr(lang, `每 ${min} 分`, `every ${min} min`)
+          : tr(lang, '等首班', 'first train'),
+    ...(last !== null ? { last: gap <= LAST_SOON_MS ? ('soon' as const) : ('near' as const) } : {}),
+    ...(l.express ? { express: true } : {}),
+    strip: (pale && PALE_EDGE[l.line]) || l.colour || '#1d6b4f',
+    label: tr(
+      lang,
+      `捷運 ${l.line} 線${express}往 ${to}，${last !== null ? `末班車 ${last}` : min !== null ? `約每 ${min} 分一班` : '等首班車'}`,
+      `MRT ${l.line} line${express} to ${to}, ${
+        last !== null ? `last train ${last}` : min !== null ? `about every ${min} min` : 'waiting for the first train'
+      }`,
+    ),
+  };
+}
 /** "~90 m", "~1.2 km": a straight-line distance, so always approximate. */
 export function distanceText(m: number): string {
   const r = m < 100 ? Math.max(10, Math.round(m / 10) * 10) : Math.round(m / 50) * 50;
@@ -115,31 +187,55 @@ export function tripView(s: TripState, rows: readonly BusRow[], index: Pick<Stat
     case 'walk': {
       const fromLeg = leg ? s.itinerary.legs[s.itinerary.legs.indexOf(leg) - 1] : undefined;
       const m = away ?? (fromLeg?.kind === 'walk' ? fromLeg.straightM : 0);
+      const train = leg && trainView(leg, lang);
       return {
         ...pill,
-        now: { kind: 'walk', distance: distanceText(m), place: leg ? stopName(index, leg.from.locationId, lang) : '', rows: rowViews() },
+        now: {
+          kind: 'walk',
+          distance: distanceText(m),
+          place: leg ? endName(index, leg.from, lang) : '',
+          rows: rowViews(),
+          ...(train ? { train } : {}),
+          ...(leg?.from.exit ? { exit: leg.from.exit } : {}),
+        },
       };
     }
-    case 'wait':
-      return { ...pill, now: { kind: 'wait', place: leg ? stopName(index, leg.from.locationId, lang) : '', rows: rowViews() } };
+    case 'wait': {
+      const train = leg && trainView(leg, lang);
+      return {
+        ...pill,
+        now: { kind: 'wait', place: leg ? endName(index, leg.from, lang) : '', rows: rowViews(), ...(train ? { train } : {}) },
+      };
+    }
     case 'ride':
     case 'getOff': {
       const known = s.onBus?.routeId != null;
       const left = stopsLeft(s);
       const after = leg ? nextBus(s.itinerary, s.itinerary.legs.indexOf(leg) + 1) : -1;
       const afterLeg = after >= 0 ? s.itinerary.legs[after] : undefined;
+      const train = leg && trainView(leg, lang);
+      const nextTrain = afterLeg && afterLeg.kind !== 'walk' ? trainView(afterLeg, lang) : undefined;
+      const rideMin = leg ? Math.max(1, Math.round((leg.arriveAt - leg.departAt) / 60_000)) : 0;
       return {
         ...pill,
         now: {
           kind: s.stage,
-          badge: known && leg ? { label: routeName(index, leg.routeId, lang), main: true } : null,
+          badge: known && leg && !train ? { label: routeName(index, leg.routeId, lang), main: true } : null,
+          ...(train ? { train, minutes: tr(lang, `約 ${rideMin} 分`, `~${rideMin} min`) } : {}),
+          ...(train && leg?.to.exit ? { exit: leg.to.exit } : {}),
           stops: left !== null ? tr(lang, `${left} 站`, left === 1 ? '1 stop' : `${left} stops`) : null,
-          getOff: leg ? stopName(index, leg.to.locationId, lang) : '',
+          getOff: leg ? endName(index, leg.to, lang) : '',
           title: s.stage === 'getOff' ? tr(lang, '下一站下車', 'Get off next stop') : null,
-          strip: strip(left),
+          // Underground there is no fix to place the train: a static strip, no moving bead.
+          strip: train ? staticStrip(left) : strip(left),
           next:
-            afterLeg?.kind === 'bus'
-              ? { kind: 'bus', label: routeName(index, afterLeg.routeId, lang) }
+            afterLeg && afterLeg.kind !== 'walk'
+              ? {
+                  kind: 'bus',
+                  label: rideName(index, afterLeg, lang),
+                  ...(nextTrain ? { train: nextTrain } : {}),
+                  ...(nextTrain && train && changeInStation(s.itinerary.legs, leg!, afterLeg) ? { inStation: true } : {}),
+                }
               : after < 0 && s.itinerary.legs.at(-1)?.kind === 'walk' && s.itinerary.legs.at(-1) !== leg
                 ? { kind: 'walk' }
                 : null,
@@ -165,4 +261,22 @@ function strip(left: number | null): StripDot[] {
   if (left > 0) dots.push('getOff');
   else dots[dots.length - 1] = 'getOff';
   return dots.slice(-5);
+}
+
+/** Between two trains, only a change inside one station's paid area (no gates to pass, no street to walk). */
+function changeInStation(legs: Itinerary['legs'], from: RideLeg, to: RideLeg): boolean {
+  const between = legs.slice(legs.indexOf(from) + 1, legs.indexOf(to));
+  return between.length > 0 && between.every(l => l.kind === 'walk' && !!l.change && !l.change.throughGates);
+}
+
+/**
+ * A train's strip: the stations ahead and the get-off one, nothing marking where the train is (it cannot be known underground). None
+ * when the get-off station is next: a lone ring would only say what the bell line does.
+ */
+function staticStrip(left: number | null): StripDot[] {
+  if (left === null || left <= 1) return [];
+  const dots: StripDot[] = [];
+  for (let i = 1; i < Math.min(left, 4); i++) dots.push('ahead');
+  dots.push('getOff');
+  return dots;
 }
