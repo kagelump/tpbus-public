@@ -33,8 +33,9 @@ export interface TelemetryQaInputs {
   identity?: Pick<InstallationIdentity, 'current' | 'onReset'>;
 }
 
-// The events the app sends: search outcomes, and the responsiveness signals (measurement/responsiveness.ts).
-const sentEvents = new Set([
+// The events the app sends: search outcomes, and the responsiveness signals (measurement/responsiveness.ts). Their fields are pinned
+// by tests/fixtures/telemetry-contract.json (tests/telemetry-contract.test.ts): a change here or in their catalog entries updates it.
+export const SENT_EVENTS: ReadonlySet<string> = new Set([
   'search_started',
   'search_results_shown',
   'search_no_results',
@@ -114,7 +115,7 @@ export function createTelemetryQa(inputs: TelemetryQaInputs) {
 
   const analytics: Analytics = {
     track(event) {
-      if (on.analytics && sentEvents.has(event.name)) posthog?.analytics.track(event);
+      if (on.analytics && SENT_EVENTS.has(event.name)) posthog?.analytics.track(event);
     },
   };
 

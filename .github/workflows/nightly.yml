@@ -1,0 +1,154 @@
+# Nightly checks on main: the slow and timing-sensitive half of the regression strategy, which pull requests leave out to stay quick.
+# Pull requests run counting checks that cannot flake (events delivered, parts in flight, rebuild counts) and a loose 600 ms long-task
+# guard; this runs what needs repetition to be trusted on a shared runner:
+# - launch timing at 4x CPU slowdown (scripts/perf-launch.mjs, 5 runs, medians) against scripts/perf/launch-budget.json and against the
+#   last week's nights (scripts/perf/nightly-trend.mjs): a metric fails only when it is bad two nights running, so one slow runner never
+#   fails the night;
+# - the browser flows three times over with no retries (e2e/flake-report.mjs): a flow failing in some runs is listed as flaky, one
+#   failing in all of them fails the night.
+# A failing night opens a GitHub issue (or comments on the open one); the next green night closes it.
+name: nightly
+on:
+  schedule:
+    - cron: '0 19 * * *' # 03:00 in Taipei
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  timing:
+    name: launch timing (4x CPU)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: '**/package-lock.json'
+      - run: npm ci --no-audit --no-fund && cd app && npm ci --no-audit --no-fund
+      - run: npx --no-install vite build --logLevel warn
+        working-directory: app
+        env:
+          VITE_PERF: '1' # the [tpbus:t] timing lines perf-launch reads
+      - run: echo "CHROME=$(command -v google-chrome)" >> "$GITHUB_ENV"
+      - run: node scripts/perf-launch.mjs --runs 5 --cpu 4 --output perf-results/launch
+        working-directory: app
+      # The history of earlier nights: the newest cache entry is restored, tonight's line appended, and saved under a new key.
+      - uses: actions/cache/restore@v4
+        with:
+          path: app/perf-results/history.jsonl
+          key: nightly-timing-${{ github.run_id }}
+          restore-keys: nightly-timing-
+      - name: verdict
+        id: verdict
+        working-directory: app
+        run: |
+          set +e
+          node scripts/perf/nightly-trend.mjs --history perf-results/history.jsonl --tonight perf-results/launch/launch.json \
+            --budget scripts/perf/launch-budget.json --sha "${GITHUB_SHA::7}" --out perf-results/timing.md
+          code=$?
+          cat perf-results/timing.md >> "$GITHUB_STEP_SUMMARY"
+          exit $code
+      - if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: app/perf-results/history.jsonl
+          key: nightly-timing-${{ github.run_id }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: timing
+          path: |
+            app/perf-results/timing.md
+            app/perf-results/launch/launch.json
+          if-no-files-found: ignore
+
+  flows:
+    name: browser flows (shard ${{ matrix.shard }}/6, run ${{ matrix.repeat }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      E2E_FLOW_TIMEOUT_S: '360'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+        repeat: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: '**/package-lock.json'
+      - run: npm ci --no-audit --no-fund && cd app && npm ci --no-audit --no-fund
+      - run: echo "CHROME=$(command -v google-chrome)" >> "$GITHUB_ENV"
+      # No retries: a flow that fails once is counted (flake-report.mjs). The job itself never fails on a flow; the report decides.
+      - run: node e2e/run.mjs --shard=${{ matrix.shard }}/6 || true
+        working-directory: app
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flows-${{ matrix.shard }}-${{ matrix.repeat }}
+          path: |
+            app/e2e/out/summary.json
+            app/e2e/out/attempts/
+            app/e2e/out/page-errors/
+          if-no-files-found: ignore
+
+  report:
+    name: nightly report
+    if: always()
+    needs: [timing, flows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          path: nightly
+      - name: flake count
+        id: flakes
+        working-directory: app
+        run: |
+          set +e
+          node e2e/flake-report.mjs ../nightly/flows-*/summary.json > ../nightly/flows.md
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+          cat ../nightly/flows.md >> "$GITHUB_STEP_SUMMARY"
+      - name: open, update or close the nightly issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TIMING: ${{ needs.timing.result }}
+          FLOWS: ${{ steps.flakes.outputs.code }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title='Nightly checks failing'
+          number=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+            --jq "[.[] | select(.title == \"$title\" and .user.login == \"github-actions[bot]\")][0].number // empty")
+          {
+            echo "Nightly run on ${GITHUB_SHA::7}: $RUN_URL"
+            echo
+            cat nightly/timing/timing.md 2>/dev/null || echo "Launch timing: no report (job $TIMING)."
+            echo
+            cat nightly/flows.md
+          } > body.md
+          if [ "$TIMING" = success ] && [ "$FLOWS" = 0 ]; then
+            if [ -n "$number" ]; then
+              gh api "repos/$GITHUB_REPOSITORY/issues/$number/comments" -F body=@body.md > /dev/null
+              gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$number" -f state=closed > /dev/null
+            fi
+            exit 0
+          fi
+          if [ -n "$number" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$number/comments" -F body=@body.md > /dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$title" -F body=@body.md > /dev/null
+          fi
+          exit 1
