@@ -135,6 +135,7 @@ const attemptsDir = outDir + 'attempts/';
 // An earlier run's summary or failed-attempt logs must never read as this run's, whichever way this one ends.
 fs.rmSync(summaryFile, { force: true });
 fs.rmSync(attemptsDir, { recursive: true, force: true });
+fs.rmSync(outDir + 'page-errors/', { recursive: true, force: true }); // e2e/error-guard-hook.mjs writes there
 const shardSpec = args.find(a => a.startsWith('--shard='))?.slice('--shard='.length);
 const renderer = args.find(a => a.startsWith('--renderer='))?.slice('--renderer='.length);
 let retries = 0;

@@ -9,6 +9,8 @@ import { pathToFileURL } from 'node:url';
 
 export const DRIFT = 0.2;
 export const DRIFT_MIN_MS = 50;
+/** The drift floor for a count (longTasks), not a time. */
+export const DRIFT_MIN_COUNT = 2;
 export const WEEK = 7;
 
 const median = xs => {
@@ -34,12 +36,15 @@ function problems(metrics, budgets, earlier) {
     if (limit !== undefined && value > limit) out.push({ metric, value, kind: 'budget', limit });
     const base = median(earlier.slice(-WEEK).map(n => n.metrics[metric]));
     if (base !== null) {
-      const threshold = Math.max(base * (1 + DRIFT), base + DRIFT_MIN_MS);
+      const floor = metric.endsWith('longTasks') ? DRIFT_MIN_COUNT : DRIFT_MIN_MS;
+      const threshold = Math.max(base * (1 + DRIFT), base + floor);
       if (value > threshold) out.push({ metric, value, kind: 'drift', limit: Math.round(threshold), base: Math.round(base) });
     }
   }
-  // A budgeted metric missing tonight did not happen (perf-launch's checkBudget reads it the same way).
+  // A budgeted metric missing tonight did not happen (perf-launch's checkBudget reads it the same way); so did one the last week had.
   for (const [metric, limit] of Object.entries(budgets)) if (!(metric in metrics)) out.push({ metric, value: null, kind: 'budget', limit });
+  const recent = new Set(earlier.slice(-WEEK).flatMap(n => Object.keys(n.metrics)));
+  for (const metric of recent) if (!(metric in metrics) && !(metric in budgets)) out.push({ metric, value: null, kind: 'missing' });
   return out;
 }
 
@@ -71,9 +76,11 @@ export function report(history, tonight, budgets, { failures, warnings }) {
       return `| ${m} | ${fmt(tonight.metrics[m])} | ${fmt(base)} | ${fmt(budgets[m])} | ${flag} |`;
     });
   const say = p =>
-    p.kind === 'budget'
-      ? `${p.metric}: ${fmt(p.value)} ms, over its budget of ${p.limit} ms`
-      : `${p.metric}: ${fmt(p.value)} ms, over ${p.limit} ms (the last ${WEEK} nights' median ${p.base} ms, +${DRIFT * 100} %)`;
+    p.kind === 'missing'
+      ? `${p.metric}: missing tonight (the launch never got there, or the run failed), present in the last ${WEEK} nights`
+      : p.kind === 'budget'
+        ? `${p.metric}: ${fmt(p.value)} ms, over its budget of ${p.limit} ms`
+        : `${p.metric}: ${fmt(p.value)} ms, over ${p.limit} ms (the last ${WEEK} nights' median ${p.base} ms, +${DRIFT * 100} %)`;
   return [
     `Launch timing at ${tonight.cpu ?? '?'}x CPU slowdown, medians of ${tonight.runs ?? '?'} runs, ${tonight.sha ?? ''} (${history.length} earlier night(s) on record).`,
     '',
@@ -107,7 +114,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         .filter(Boolean)
         .map(l => JSON.parse(l))
     : [];
-  const launch = JSON.parse(fs.readFileSync(o.tonight, 'utf8'));
+  // A run that crashed leaves no file: a night with no metrics, which every budget and recent metric reads as missing.
+  const launch = fs.existsSync(o.tonight) ? JSON.parse(fs.readFileSync(o.tonight, 'utf8')) : {};
+  // A re-run, or a run by hand, on a night already on record replaces that night instead of counting as the night before.
+  const today = new Date().toISOString().slice(0, 10);
+  while (history.at(-1)?.date === today) history.pop();
   const tonight = {
     date: new Date().toISOString().slice(0, 10),
     sha: o.sha,

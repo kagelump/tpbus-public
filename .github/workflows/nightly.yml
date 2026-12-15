@@ -42,13 +42,16 @@ jobs:
         env:
           VITE_PERF: '1' # the [tpbus:t] timing lines perf-launch reads
       - run: echo "CHROME=$(command -v google-chrome)" >> "$GITHUB_ENV"
+      # A crash or timeout here is not the night's verdict: it leaves no launch.json, which the verdict reads as a night with no
+      # metrics, a warning that fails only if the next night is the same (the two-night rule).
       - run: node scripts/perf-launch.mjs --runs 5 --cpu 4 --output perf-results/launch
         working-directory: app
+        continue-on-error: true
       # The history of earlier nights: the newest cache entry is restored, tonight's line appended, and saved under a new key.
       - uses: actions/cache/restore@v4
         with:
           path: app/perf-results/history.jsonl
-          key: nightly-timing-${{ github.run_id }}
+          key: nightly-timing-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: nightly-timing-
       - name: verdict
         id: verdict
@@ -64,7 +67,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: app/perf-results/history.jsonl
-          key: nightly-timing-${{ github.run_id }}
+          key: nightly-timing-${{ github.run_id }}-${{ github.run_attempt }}
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -125,7 +128,7 @@ jobs:
         working-directory: app
         run: |
           set +e
-          node e2e/flake-report.mjs ../nightly/flows-*/summary.json > ../nightly/flows.md
+          node e2e/flake-report.mjs --expect=18 ../nightly/flows-*/summary.json > ../nightly/flows.md # 6 shards x 3 runs
           echo "code=$?" >> "$GITHUB_OUTPUT"
           cat ../nightly/flows.md >> "$GITHUB_STEP_SUMMARY"
       - name: open, update or close the nightly issue
@@ -137,8 +140,8 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           title='Nightly checks failing'
-          number=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
-            --jq "[.[] | select(.title == \"$title\" and .user.login == \"github-actions[bot]\")][0].number // empty")
+          number=$(gh api -X GET search/issues -f q="repo:$GITHUB_REPOSITORY is:issue is:open author:app/github-actions in:title \"$title\"" \
+            --jq "[.items[] | select(.title == \"$title\")][0].number // empty")
           {
             echo "Nightly run on ${GITHUB_SHA::7}: $RUN_URL"
             echo

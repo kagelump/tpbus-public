@@ -59,8 +59,14 @@ describe('telemetry contract', () => {
     const { qa, received } = release();
     expect(await qa.set('analytics', true)).toBe(true);
     const names = [...SENT_EVENTS];
-    // Every event appears in a burst, and in a burst position past the in-flight limit at least once.
-    const order = [...names, ...names.slice(0, BURST)];
+    // Every event must at some point wait behind the 2 in flight (a burst position of 2 or more): add rotations until each has.
+    const order: string[] = [];
+    const queued = new Set<string>();
+    for (let shift = 0; queued.size < names.length; shift++) {
+      const pass = [...names.slice(shift), ...names.slice(0, shift)];
+      pass.forEach((name, i) => (order.length + i) % BURST >= 2 && queued.add(name));
+      order.push(...pass);
+    }
     for (let i = 0; i < order.length; i += BURST) {
       const burst = order.slice(i, i + BURST);
       for (const name of burst) qa.analytics.track(sample(name));

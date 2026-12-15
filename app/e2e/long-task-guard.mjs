@@ -19,16 +19,16 @@ const b = await chromium.launch({
 try {
   const ctx = await b.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, locale: 'zh-TW' });
   await ctx.addInitScript(() => {
-    /** @type {{ start: number, ms: number, step: string }[]} */
+    /** @type {{ start: number, ms: number }[]} */
     const tasks = (window.__longTasks = []);
-    window.__longTaskStep = 'boot';
+    // Steps with the time each began: a task is named by when it started, not by when the observer heard of it (later, async).
+    window.__longTaskSteps = [[0, 'boot']];
     new PerformanceObserver(list => {
-      for (const e of list.getEntries())
-        tasks.push({ start: Math.round(e.startTime), ms: Math.round(e.duration), step: window.__longTaskStep });
+      for (const e of list.getEntries()) tasks.push({ start: Math.round(e.startTime), ms: Math.round(e.duration) });
     }).observe({ type: 'longtask', buffered: true });
   });
   const page = await ctx.newPage();
-  const step = name => page.evaluate(n => (window.__longTaskStep = n), name);
+  const step = name => page.evaluate(n => window.__longTaskSteps.push([performance.now(), n]), name);
   await page.goto(url);
   await page.waitForFunction(() => window.__tpbus && !document.getElementById('loading'), null, { timeout: 90000 });
   const readyAt = await page.evaluate(() => performance.now());
@@ -57,7 +57,8 @@ try {
   await page.waitForFunction(() => window.__tpbus.diagnostics.mounted() === 'map', null, { timeout: 5000 });
   await page.waitForTimeout(1000);
 
-  const tasks = await page.evaluate(() => window.__longTasks);
+  const { tasks: raw, steps } = await page.evaluate(() => ({ tasks: window.__longTasks, steps: window.__longTaskSteps }));
+  const tasks = raw.map(t => ({ ...t, step: steps.findLast(([at]) => at <= t.start)?.[1] ?? 'boot' }));
   const afterReady = tasks.filter(t => t.start + t.ms > readyAt);
   const worst = afterReady.reduce((w, t) => (t.ms > (w?.ms ?? 0) ? t : w), undefined);
   console.log(`ready at ${Math.round(readyAt)} ms; ${afterReady.length} long task(s) after ready, longest ${worst?.ms ?? 0} ms`);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error The standalone Node e2e runner is plain JavaScript.
-import { flakeCounts, flakeMarkdown } from '../e2e/flake-report.mjs';
+import { flakeCounts, flakeMarkdown, incomplete } from '../e2e/flake-report.mjs';
 // @ts-expect-error The standalone Node e2e runner is plain JavaScript.
 import { allowedPageError } from '../e2e/page-errors-allowed.mjs';
 
@@ -25,7 +25,31 @@ describe('nightly flake report', () => {
   });
 
   it('says so when every flow passed', () => {
-    expect(flakeMarkdown(flakeCounts([run(['a', 'pass'])]), 3)).toMatch(/every flow passed in all 3/);
+    expect(flakeMarkdown(flakeCounts([run(['a', 'pass'])]), 3)).toMatch(/every flow that ran passed in all 3/);
+  });
+
+  it('never reads flows that did not run as a pass', () => {
+    expect(incomplete([run(['a', 'pass'])], 1)).toEqual([]);
+    expect(incomplete([run(['a', 'pass'])], 3)).toEqual(['2 of 3 flow runs left no summary (the job failed before or during the run)']);
+    expect(incomplete([{ shard: '1/6', error: 'dev server did not start', flows: [] }], 1)).toEqual([
+      'shard 1/6: ended early: dev server did not start',
+      'no flow ran',
+    ]);
+    expect(
+      incomplete(
+        [
+          {
+            shard: '2/6',
+            flows: [
+              { name: 'x', status: 'interrupted' },
+              { name: 'y', status: 'pass' },
+            ],
+          },
+        ],
+        1,
+      ),
+    ).toEqual(['shard 2/6: interrupted: x']);
+    expect(flakeMarkdown([], 3, ['no flow ran'])).toMatch(/Not every flow ran/);
   });
 });
 

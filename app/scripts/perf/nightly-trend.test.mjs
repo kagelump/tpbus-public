@@ -56,3 +56,14 @@ test('the report names the failing metric and the week median', () => {
   assert.match(text, /Failing/);
   assert.match(text, /cold\.dataApplied: 1300 ms/);
 });
+
+test('a metric the last week had that is missing tonight is reported; twice fails', () => {
+  const had = night({ 'cold.dataApplied': 1000 });
+  assert.equal(verdict([had], night({}), {}).warnings[0].kind, 'missing');
+  assert.equal(verdict([had, night({})], night({}), {}).failures[0].kind, 'missing');
+});
+
+test('a count drifts on a floor of 2, not 50 ms', () => {
+  const week = Array.from({ length: 7 }, () => night({ 'warm.longTasks': 5 }));
+  assert.equal(verdict(week, night({ 'warm.longTasks': 8 }), {}).warnings[0].kind, 'drift');
+});
