@@ -326,6 +326,7 @@ Rules:
 - A controller never imports another feature. Cross-feature actions go through narrow callbacks in its `Deps` (`openRoute(id, dir)`), which the root wires to the router or, when embedded, the host feature wires to its own behaviour. A controller never assumes it is a whole screen.
 - A controller never touches the map backend. It writes its `MapIntent` slot and asks the camera director.
 - Async work captures `ctx.epoch` and checks `router.isCurrent(epoch)` before applying.
+- A view repaints a live-times tick in place: it renders the whole HTML as usual and puts it in with `ui/patch-html`'s `patchHtml`, which writes only the changed text and attributes when the cards or rows are the same (same elements, ids and focus keys) and rebuilds with innerHTML otherwise. Layout reads (the stop cards' `fitCards`, the home sheet's peek and carousel offset) run only when the cards, side or size changed. Opening a stop mounts the sheet and starts the camera in the tap's task; the first poll and the geometry lookups start in the next frame.
 
 ### Features, and the state each one takes over
 

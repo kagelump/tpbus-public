@@ -40,6 +40,7 @@ import {
   type HomeView,
 } from '../../ui/home-sheet';
 import { firstVisible, focusControl, restoreFocus, snapshotFocus } from '../../ui/focus';
+import { patchHtml } from '../../ui/patch-html';
 
 /** A watch's loop, by the shape the sheet uses (services/arrivals `ArrivalsWatch`). */
 export interface HomeArrivalsWatch {
@@ -486,6 +487,13 @@ export class HomePanel {
   private covered: ReadonlySet<string> | null = null;
   private modelKey = '';
   private modelIndex: StaticIndex | null = null;
+  private recentsFor: {
+    list: readonly unknown[];
+    index: StaticIndex;
+    locToPlace: ReadonlyMap<Id, Place>;
+    key: string;
+    recents: HomeView['recents'];
+  } | null = null;
   private view(): HomeView | null {
     const d = this.deps.data();
     if (!d) return null;
@@ -499,13 +507,15 @@ export class HomePanel {
       this.modelKey = key;
       this.modelIndex = d.index;
     }
-    const recents = resolveRecents(this.deps.recents.list(), {
-      index: d.index,
-      locToPlace: d.locToPlace,
-      favorites,
-      origin: this.origin,
-      lang,
-    });
+    // The recents list is replaced on every change (RecentsStore), so the same list, data and key resolve to the same rows: kept across
+    // ETA ticks, which would otherwise label each recent side again.
+    const list = this.deps.recents.list(),
+      rk = this.recentsFor;
+    const recents =
+      rk && rk.list === list && rk.index === d.index && rk.locToPlace === d.locToPlace && rk.key === key
+        ? rk.recents
+        : resolveRecents(list, { index: d.index, locToPlace: d.locToPlace, favorites, origin: this.origin, lang });
+    this.recentsFor = { list, index: d.index, locToPlace: d.locToPlace, key, recents };
     return {
       model: this.model,
       result: this.result,
@@ -543,21 +553,36 @@ export class HomePanel {
     const inView = this.wantInView ?? this.model?.carousel[this.active]?.locationId ?? null;
     if (this.wantInView) reranked = false; // keep the wanted card, wherever the new order puts it
     this.wantInView = null;
+    const carousel = this.model?.carousel;
     const v = this.view();
     const snap = snapshotFocus(this.el, document.activeElement);
     const listTop = this.glance.scrollTop,
       panelTop = this.panel.scrollTop,
       trackLeft = this.track()?.scrollLeft ?? 0;
+    // New times for the same cards and rows (an ETA tick) change only their text in place: the elements keep their scroll and focus, and
+    // nothing has to be laid out from scratch or measured again (ui/patch-html).
+    let patched = false;
     if (!v) {
       this.glance.innerHTML = `<p class="home-empty">${tr(this.deps.lang(), '載入站牌資料…', 'Loading stop data…')}</p><div class="home-peek-end"></div>`;
       this.tabBar.innerHTML = '';
       this.panel.innerHTML = '';
     } else {
-      this.glance.innerHTML = renderHomeGlance(v);
-      this.tabBar.innerHTML = renderHomeTabBar(v.tab, v.lang);
-      this.panel.innerHTML = renderHomePanel(v);
+      const glance = patchHtml(this.glance, renderHomeGlance(v)),
+        bar = patchHtml(this.tabBar, renderHomeTabBar(v.tab, v.lang)),
+        panel = patchHtml(this.panel, renderHomePanel(v));
+      patched = glance && bar && panel && !reranked && v.model.carousel === carousel;
       this.panel.setAttribute('aria-labelledby', `home-tab-${v.tab}`);
       this.el.setAttribute('aria-label', tr(v.lang, '附近與收藏站牌', 'Nearby and starred stops'));
+    }
+    if (patched) {
+      // The same carousel in the same order, still at its offset: only the card marks the patch reset are put back.
+      if (this.track()) this.syncDots();
+      if (snap) restoreFocus(this.el, snap, () => firstVisible(this.handle), true);
+      this.syncMarks();
+      this.handle.setAttribute('aria-label', this.handleLabel());
+      this.syncReopenFab();
+      if (v) this.startPolling(v);
+      return;
     }
     this.glance.scrollTop = listTop;
     this.panel.scrollTop = panelTop;

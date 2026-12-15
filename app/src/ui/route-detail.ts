@@ -28,6 +28,24 @@ import { esc } from './cards';
 import { type Lang, tr, nameFor, DEFAULT_LANG, reportButtonLabel } from '../core/i18n';
 import { failedFetchAgeText, retryCountdownText } from '../core/refresh';
 import { routeSequenceScopeNote } from '../core/scope';
+import { patchHtml } from './patch-html';
+
+/**
+ * Show the route sheet's markup in `scope`: rebuilt, or on an ETA tick (`inPlace`) patched in place when the rows are the same
+ * (ui/patch-html). Returns whether it was patched; the timetable and fares mounted into the sheet then stay as they are. What other code
+ * adds to the rendered rows stays: the ride's bells, captions and marks (features/journey) are its own nodes and classes, re-applied after
+ * every render; a disclosure the person opened stays open; the list keeps its scroll and its top-of-list flag.
+ */
+export function patchRouteSheet(scope: HTMLElement, inPlace: boolean, html: string): boolean {
+  if (inPlace)
+    return patchHtml(scope, html, {
+      skip: '.rr-bell-slot, .rr-inline, .rr-mark',
+      keepClasses: ['rr-has-bell', 'rr-destination'],
+      keepAttrs: ['open', 'data-at-top'],
+    });
+  scope.innerHTML = html;
+  return false;
+}
 
 /** Direction colours shared with the CSS. Both carry white text at >= 4.5:1. */
 export const ROUTE_DIRECTION_COLOURS = ['#146d50', '#2f5f9e'] as const;

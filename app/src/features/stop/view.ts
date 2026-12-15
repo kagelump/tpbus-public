@@ -24,6 +24,7 @@ import { drawerHeight, type DrawerSizes } from '../../core/drawer';
 import type { Arrival, Place, StaticIndex } from '../../core/types';
 import { renderCardsHtml, esc } from '../../ui/cards';
 import { renderTabsHtml } from '../../ui/tabs';
+import { patchHtml } from '../../ui/patch-html';
 import { byFocusKey, firstVisible, focusControl, restoreFocus, snapshotFocus } from '../../ui/focus';
 import type { StopController } from './controller';
 
@@ -240,13 +241,9 @@ export class StopSheetView {
       now = Date.now();
     // A one-side drop-off-only stop has no arrivals for a side tab to sum up: its notice is the whole sheet.
     scope.hidden = !!d.stopSession.place.dropOffOnly && d.stopSession.place.locations.length < 2;
-    scope.innerHTML = renderTabsHtml(
-      d.stopSession.place,
-      d.stopSession.selLoc,
-      d.catIndex(),
-      d.stopSession.arrivals.result,
-      now,
-      d.uiLang(),
+    patchHtml(
+      scope,
+      renderTabsHtml(d.stopSession.place, d.stopSession.selLoc, d.catIndex(), d.stopSession.arrivals.result, now, d.uiLang()),
     );
     if (snap)
       restoreFocus(
@@ -286,7 +283,13 @@ export class StopSheetView {
       return directionPhrase(d.uiLang() === 'en' ? (lab.shortEn ?? lab.short) : lab.short, lab, d.uiLang(), l.bearing);
     });
   }
-  renderCards(preserveScroll = true): void {
+  /** What the card layout (fitCards) was last decided for: a new stop, side, language or sheet height decides it again. */
+  private fitKey = '';
+  /**
+   * Paint the side's cards. An ETA tick with the same cards changes only their text in place (ui/patch-html), keeps their scroll, and
+   * keeps the layout fitCards chose; `refit`: the card area changed size or content (a resize, a setting), so it is chosen again.
+   */
+  renderCards(preserveScroll = true, refit = false): void {
     const d = this.d;
     const place = d.stopSession.place,
       selLoc = d.stopSession.selLoc;
@@ -391,14 +394,23 @@ export class StopSheetView {
       refreshButton,
       age.text ? tr(d.uiLang(), `${refreshLabel}（${age.text}）`, `${refreshLabel} (${age.text})`) : refreshLabel,
     );
+    let patched: boolean;
     if (!result)
-      content.innerHTML = `<div class="empty">${lastError ? '' : esc(tr(d.uiLang(), '載入到站時間…', 'Loading arrival times…'))}</div>`;
+      patched = patchHtml(
+        content,
+        `<div class="empty">${lastError ? '' : esc(tr(d.uiLang(), '載入到站時間…', 'Loading arrival times…'))}</div>`,
+      );
     else {
-      content.innerHTML = renderCardsHtml(view, d.uiLang(), alerts.visits);
+      patched = patchHtml(content, renderCardsHtml(view, d.uiLang(), alerts.visits), { keepClasses: ['dense'] });
       this.renderTabs();
     }
     d.paintCardRouteLoading();
-    this.fitCards();
+    // Laying the cards out at the main-state height is a forced layout of every card: only for new cards, or a new side or size.
+    const fitKey = `${place.id}|${selLoc}|${d.uiLang()}|${d.layoutModel.sheet.sheetPx}`;
+    if (!patched || refit || fitKey !== this.fitKey) {
+      this.fitKey = fitKey;
+      this.fitCards();
+    }
     if (cardSnap) {
       // A row can disappear while the sheet is peeked; the side tabs are display:none there, so the
       // selected side's #peek-switch (same side, same label + count) is its visible control in that layout.
@@ -426,7 +438,7 @@ export class StopSheetView {
         );
       }
     }
-    if (preserveScroll) {
+    if (preserveScroll && !patched) {
       $('cards').scrollTop = scrollTop;
       $('cards').scrollLeft = scrollLeft;
     }

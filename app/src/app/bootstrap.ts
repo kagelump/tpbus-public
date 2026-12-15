@@ -127,7 +127,7 @@ import { buildRouteDetail, type RouteDetail } from '../core/route-detail';
 import type { AlertScreens } from './service-alerts';
 import { haptic } from '../ui/haptics';
 import { timedArrivalEvidence } from '../core/route-arrivals';
-import { formatDestination, renderRouteBackButton, renderRouteSheetHtml } from '../ui/route-detail';
+import { formatDestination, renderRouteBackButton, renderRouteSheetHtml, patchRouteSheet } from '../ui/route-detail';
 import { routeDirectionContext } from '../core/route-direction';
 import { HANDLE_PX, openStopMapCamera, type Camera, type SceneFrame } from '../core/scene';
 import type { TapDot } from '../core/maptap';
@@ -618,7 +618,7 @@ export function bootstrap(env: AppEnv): void {
     inputActive: () => routeInputActive(),
     render: () => {
       const detail = buildRouteDetail(catIndex(), route!.routeId, uiLang());
-      if (detail) renderRouteSheet(route!, detail, true);
+      if (detail) renderRouteSheet(route!, detail, true, true); // an ETA tick: the same rows with new times are patched in place
     },
     clock: liveClock,
     scheduler: liveScheduler,
@@ -1818,7 +1818,7 @@ export function bootstrap(env: AppEnv): void {
     follow.layoutChanged();
     ctl.schedule();
     if (router.mounted === 'stop' && stopSession.place && catIndex()) {
-      stopView.renderCards();
+      stopView.renderCards(true, true); // the card area changed size: its layout is chosen again
       paintYou();
       updateCompass();
       void cameraDirector.request(sceneAnchor('layout', stopTarget(stopSession.place, stopSession.selLoc), 200));
@@ -3455,10 +3455,10 @@ export function bootstrap(env: AppEnv): void {
   function repaintRouteArrivals() {
     routeArrivals.repaint();
   }
-  function renderRouteSheet(frame: RouteFrame, detail: RouteDetail, preserveLiveScroll = false) {
-    work('route_sheet', () => renderRouteSheetNow(frame, detail, preserveLiveScroll));
+  function renderRouteSheet(frame: RouteFrame, detail: RouteDetail, preserveLiveScroll = false, tick = false) {
+    work('route_sheet', () => renderRouteSheetNow(frame, detail, preserveLiveScroll, tick));
   }
-  function renderRouteSheetNow(frame: RouteFrame, detail: RouteDetail, preserveLiveScroll: boolean) {
+  function renderRouteSheetNow(frame: RouteFrame, detail: RouteDetail, preserveLiveScroll: boolean, tick: boolean) {
     shownNextBusText = routeNextBusText(frame);
     const scope = $('route-sheet'),
       snap = snapshotFocus(scope);
@@ -3479,7 +3479,8 @@ export function bootstrap(env: AppEnv): void {
       ) ?? NO_ALERTS;
     const match = routeContextMatch(frame, detail, frame.direction);
     const arrivals = routeArrivals.current(frame);
-    scope.innerHTML = renderRouteSheetHtml(
+    if (frame === route) updateRouteRecenter(); // reads the viewport: before the sheet's writes, so it forces no layout
+    const html = renderRouteSheetHtml(
       detail,
       {
         direction: frame.direction,
@@ -3498,18 +3499,16 @@ export function bootstrap(env: AppEnv): void {
       arrivals?.arrivals ?? null,
       uiLang(),
     );
+    const patched = patchRouteSheet(scope, tick && liveScroll !== undefined, html); // a tick: same rows patched, timetable and fares kept
     presentRideRoute(frame, detail);
-    mountTimetable(scope, detail);
-    const info = scope.querySelector<HTMLDetailsElement>('[data-route-info]');
-    if (keepInfoOpen && info) info.open = true;
-    mountFares(scope, detail);
-    const alertsBlock = scope.querySelector<HTMLDetailsElement>('.rd-alerts');
-    if (keepAlertsOpen && alertsBlock) alertsBlock.open = true;
-    if (frame === route) updateRouteRecenter();
+    if (!patched) mountTimetable(scope, detail);
+    if (keepInfoOpen) scope.querySelector('[data-route-info]')?.setAttribute('open', '');
+    if (!patched) mountFares(scope, detail);
+    if (keepAlertsOpen) scope.querySelector('.rd-alerts')?.setAttribute('open', '');
     updateRouteLabels();
     updateRouteBackLabel();
     const list = routeList.list();
-    if (list) {
+    if (list && !patched) {
       routeArrivals.noteProgrammaticScroll();
       list.scrollTop = liveScroll ?? frame.listScrollTop;
       list.toggleAttribute('data-at-top', list.scrollTop <= 0);
@@ -4145,7 +4144,7 @@ export function bootstrap(env: AppEnv): void {
   function refreshCardArea() {
     if (catIndex()) {
       ctl.schedule();
-      if (stopSession.place) stopView.renderCards();
+      if (stopSession.place) stopView.renderCards(true, true);
     }
   }
   const SETTING_EFFECTS: Record<SettingEffect, () => void> = {
