@@ -98,9 +98,12 @@ const secondsAgo = (fetchedAt: number, now: number) => Math.max(0, Math.round((n
  * A failed update while earlier rows stay on screen (stop and route sheets). `fetchedAt` is when those rows were downloaded,
  * not their source clock: the rows themselves still age with the source clock.
  */
-export function failedFetchAgeText(fetchedAt: number, now: number, lang: Lang = DEFAULT_LANG): string {
+export const failedFetchAgeText = (fetchedAt: number, now: number, lang: Lang = DEFAULT_LANG): string =>
+  failedFetchAgeParts(fetchedAt, now, lang).join('');
+/** The same sentence in two parts: the fixed failure (a live region's whole text) and the age, which changes on every tick. */
+export function failedFetchAgeParts(fetchedAt: number, now: number, lang: Lang = DEFAULT_LANG): [string, string] {
   const s = secondsAgo(fetchedAt, now);
-  return tr(lang, `更新失敗，顯示 ${s} 秒前取得的資料`, `Update failed; showing data fetched ${s} seconds ago`);
+  return [tr(lang, '更新失敗', 'Update failed'), tr(lang, `，顯示 ${s} 秒前取得的資料`, `; showing data fetched ${s} seconds ago`)];
 }
 
 /** The automatic retry after a failure, counting down to the poller's backoff deadline (route sheet, next to the failure note). */

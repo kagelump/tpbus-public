@@ -4,6 +4,7 @@ import { isThemeId, type ThemeId } from '../core/theme';
 import { RENDERER_PROTOCOL_VERSION, type BasemapState, type RendererEvent } from '../renderer-api';
 import { NativeRendererClient, nativeRendererPlugin as Plugin, type NativeRendererBridge } from './native-renderer-client';
 import { nativeCrossingPaint, nativeThemePaints } from './native-theme-paints';
+import { work } from '../measurement/work';
 
 export type { NativeRendererBridge } from './native-renderer-client';
 
@@ -56,7 +57,7 @@ export function themedPosting(
               JSON.stringify({
                 protocolVersion: RENDERER_PROTOCOL_VERSION,
                 kind: 'basemapPaints',
-                paints: [...nativeThemePaints(s, theme), nativeCrossingPaint(theme)],
+                paints: work('base_style', () => [...nativeThemePaints(s, theme), nativeCrossingPaint(theme)]),
               }),
             );
           } catch {

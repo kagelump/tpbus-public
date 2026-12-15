@@ -1,4 +1,4 @@
-import type { Place, StaticIndex } from './types';
+import type { Place, Route, StaticIndex } from './types';
 import { type Lang, nameFor, DEFAULT_LANG } from './i18n';
 import { labelParts, type LabelParts } from './route-label';
 import { formerNote, formerNumber } from './former-routes';
@@ -109,13 +109,41 @@ function terminalKeys(...names: (string | undefined | null)[]): string[] {
 }
 
 export function buildSearchIndex(index: StaticIndex, places: readonly Place[]): SearchIndex {
-  // One route result per exact source id. Same-name routes from different operators/branches are never folded together.
-  const routes = Object.values(index.routes).sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }));
-  const nameCount = new Map<string, number>();
-  for (const r of routes) nameCount.set(r.name, (nameCount.get(r.name) ?? 0) + 1);
-  return {
-    // Both Chinese and English keys are always indexed: searching works in either language regardless of the UI locale.
-    places: places.map(p => ({
+  const steps = searchIndexSteps(index, places);
+  for (;;) {
+    const r = steps.next();
+    if (r.done) return r.value;
+  }
+}
+
+/** Places (or routes) per step of searchIndexSteps: one step is ~10 ms on a phone, against ~300-570 ms for the whole build. */
+export const SEARCH_INDEX_STEP = 250;
+/** The route order: by source id, numbers by value. One collator for every build: localeCompare with options sets one up per call,
+ *  and that made the sort the slowest part of the build. Same order as `a.localeCompare(b, 'en', { numeric: true })`. */
+let routeIdOrder: Intl.Collator | undefined;
+const routeIdCompare = (a: string, b: string) => (routeIdOrder ??= new Intl.Collator('en', { numeric: true })).compare(a, b);
+
+/**
+ * buildSearchIndex in steps, so a caller can spread it over short tasks (core/search-index-steps): it yields after every `slice`
+ * places, after the route sort, and after every `slice` routes. Draining it gives exactly what buildSearchIndex gives.
+ */
+export function* searchIndexSteps(
+  index: StaticIndex,
+  places: readonly Place[],
+  slice = SEARCH_INDEX_STEP,
+): Generator<void, SearchIndex, void> {
+  // A stop's aliases are the names of the routes that visit it: ~58k strings over ~6k distinct ones, so each is normalised once.
+  const seen = new Map<string, string>();
+  const alias = (s: string) => {
+    let k = seen.get(s);
+    if (k === undefined) seen.set(s, (k = norm(s)));
+    return k;
+  };
+  // Both Chinese and English keys are always indexed: searching works in either language regardless of the UI locale.
+  const placeKeys: SearchIndex['places'] = [];
+  for (let i = 0; i < places.length; i++) {
+    const p = places[i]!;
+    placeKeys.push({
       p,
       k: norm(p.name),
       kEn: norm(p.nameEn ? english(p.nameEn) : ''),
@@ -124,49 +152,64 @@ export function buildSearchIndex(index: StaticIndex, places: readonly Place[]): 
           p.locations
             .flatMap(l => [l.nameEn, ...(index.visitsByLocation[l.id] ?? []).flatMap(v => [v.nameEn, v.name])])
             .filter((s): s is string => !!s?.trim())
-            .map(norm),
+            .map(alias),
         ),
       ],
       a: norm(p.locations.map(l => l.address).join('|')),
-    })),
-    routes: routes.map(r => {
-      const nameEn = english(r.nameEn),
-        departureEn = english(r.departureEn),
-        destinationEn = english(r.destinationEn);
-      const parts = [r.operator, `${r.departure} ⇄ ${r.destination}`].map(s => (s ?? '').trim()).filter(Boolean);
-      const partsEn = [r.operator, `${departureEn || r.departure} ⇄ ${destinationEn || r.destination}`]
-        .map(s => (s ?? '').trim())
-        .filter(Boolean);
-      if ((r.variants?.length ?? 0) > 1) {
-        parts.push(`${r.variants!.length} 個分支`);
-        partsEn.push(`${r.variants!.length} branch${r.variants!.length === 1 ? '' : 'es'}`);
-      }
-      if ((nameCount.get(r.name) ?? 0) > 1) {
-        parts.push(`來源代碼 ${idCode(r.id)}`);
-        partsEn.push(`source code ${idCode(r.id)}`);
-      }
-      // A trunk is also found by the number it replaced (285 finds 敦化幹線), and says so first.
-      const former = formerNumber(r);
-      if (former) {
-        parts.unshift(formerNote(former, 'zh-Hant'));
-        partsEn.unshift(formerNote(former, 'en'));
-      }
-      const labels = nameEn && nameEn !== r.name ? [r.name, nameEn] : [r.name];
-      if (former) labels.push(...new Set([former.zh, former.en]));
-      return {
-        id: r.id,
-        name: r.name,
-        nameEn: nameEn || r.name,
-        k: norm(r.name),
-        kEn: norm(nameEn),
-        alt: former ? [...new Set([norm(former.zh), norm(former.en)])] : [],
-        short: shortKeys(r.name),
-        ends: terminalKeys(r.departure, r.destination, departureEn, destinationEn),
-        sub: parts.join(' · '),
-        subEn: partsEn.join(' · '),
-        parts: labels.map(labelParts),
-      };
-    }),
+    });
+    if ((i + 1) % slice === 0 && i + 1 < places.length) yield;
+  }
+  yield;
+  // One route result per exact source id. Same-name routes from different operators/branches are never folded together.
+  const routes = Object.values(index.routes).sort((a, b) => routeIdCompare(a.id, b.id));
+  const nameCount = new Map<string, number>();
+  for (const r of routes) nameCount.set(r.name, (nameCount.get(r.name) ?? 0) + 1);
+  yield;
+  const routeKeys: SearchIndex['routes'] = [];
+  for (let i = 0; i < routes.length; i++) {
+    const r = routes[i]!;
+    routeKeys.push(routeKey(r, nameCount));
+    if ((i + 1) % slice === 0 && i + 1 < routes.length) yield;
+  }
+  return { places: placeKeys, routes: routeKeys };
+}
+
+function routeKey(r: Route, nameCount: ReadonlyMap<string, number>): SearchIndex['routes'][number] {
+  const nameEn = english(r.nameEn),
+    departureEn = english(r.departureEn),
+    destinationEn = english(r.destinationEn);
+  const parts = [r.operator, `${r.departure} ⇄ ${r.destination}`].map(s => (s ?? '').trim()).filter(Boolean);
+  const partsEn = [r.operator, `${departureEn || r.departure} ⇄ ${destinationEn || r.destination}`]
+    .map(s => (s ?? '').trim())
+    .filter(Boolean);
+  if ((r.variants?.length ?? 0) > 1) {
+    parts.push(`${r.variants!.length} 個分支`);
+    partsEn.push(`${r.variants!.length} branch${r.variants!.length === 1 ? '' : 'es'}`);
+  }
+  if ((nameCount.get(r.name) ?? 0) > 1) {
+    parts.push(`來源代碼 ${idCode(r.id)}`);
+    partsEn.push(`source code ${idCode(r.id)}`);
+  }
+  // A trunk is also found by the number it replaced (285 finds 敦化幹線), and says so first.
+  const former = formerNumber(r);
+  if (former) {
+    parts.unshift(formerNote(former, 'zh-Hant'));
+    partsEn.unshift(formerNote(former, 'en'));
+  }
+  const labels = nameEn && nameEn !== r.name ? [r.name, nameEn] : [r.name];
+  if (former) labels.push(...new Set([former.zh, former.en]));
+  return {
+    id: r.id,
+    name: r.name,
+    nameEn: nameEn || r.name,
+    k: norm(r.name),
+    kEn: norm(nameEn),
+    alt: former ? [...new Set([norm(former.zh), norm(former.en)])] : [],
+    short: shortKeys(r.name),
+    ends: terminalKeys(r.departure, r.destination, departureEn, destinationEn),
+    sub: parts.join(' · '),
+    subEn: partsEn.join(' · '),
+    parts: labels.map(labelParts),
   };
 }
 const score = (k: string, q: string) => (k === q ? 100 : k.startsWith(q) ? 80 - Math.min(20, k.length - q.length) : k.includes(q) ? 50 : 0);

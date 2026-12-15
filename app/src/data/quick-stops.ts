@@ -3,6 +3,7 @@
 // It is replaced by the full data as soon as that arrives; tapping a stop waits for it (bootstrap.ts afterData).
 // QuickStopsKeeper decides when it is written: a few seconds after the data arrives, or at once if the app is hidden first.
 import type { Place } from '../core/types';
+import { work } from '../measurement/work';
 
 const DB = 'tpbus-quick',
   STORE = 'kv',
@@ -82,11 +83,11 @@ export async function loadQuickStops(): Promise<QuickStops | null> {
         s = tx.objectStore(STORE),
         q = s.get(KEY),
         g = s.get(SIG_KEY);
-      tx.oncomplete = () => res([q.result, g.result]);
+      tx.oncomplete = () => res(work('quick_stops', () => [q.result, g.result])); // reading a result deserializes it
       tx.onerror = () => rej(tx.error);
     });
     db.close();
-    const quick = fromQuickRows(rows);
+    const quick = work('quick_stops', () => fromQuickRows(rows));
     return quick && { ...quick, sig: typeof sig === 'string' ? sig : null };
   } catch {
     return null;
@@ -101,7 +102,7 @@ export async function saveQuickStops(rows: QuickRow[], sig: string | null = null
     await new Promise<void>((res, rej) => {
       const tx = db.transaction(STORE, 'readwrite'),
         s = tx.objectStore(STORE);
-      s.put(rows, KEY);
+      work('quick_stops', () => s.put(rows, KEY)); // serializes the rows
       if (sig === null) s.delete(SIG_KEY);
       else s.put(sig, SIG_KEY);
       tx.oncomplete = () => res();
@@ -160,8 +161,10 @@ export class QuickStopsKeeper {
     const p = this.pending;
     this.cancel();
     if (!p) return;
-    const rows = toQuickRows(p.places, p.weightOf),
-      sig = quickSignature(rows);
+    const { rows, sig } = work('quick_stops', () => {
+      const rows = toQuickRows(p.places, p.weightOf);
+      return { rows, sig: quickSignature(rows) };
+    });
     if (sig === this.stored) return;
     const before = this.stored;
     this.stored = sig; // a second flush (visibilitychange then pagehide) must not write it twice

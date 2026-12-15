@@ -35,7 +35,8 @@ import { demandPlace, LiveBuses } from './live-buses';
 import { connectionChanged as connectionChangedFor } from './connectivity';
 import { store } from '../core/store';
 import { palOf } from '../core/theme';
-import { buildSearchIndex, search, type SearchIndex } from '../core/search';
+import { search, type SearchIndex } from '../core/search';
+import { SteppedSearchIndex } from '../core/search-index-steps';
 import { type Lang, isLang, resolveLang, readLang, writeLang, tr, nameFor, htmlLang, reportButtonLabel } from '../core/i18n';
 import { LazyReportSheet, reportUnavailableText } from '../ui/report-sheet-lazy';
 import { createInstallationRevokeClient, createReportClient, createReportHandoffClient } from '../data/report-client';
@@ -121,12 +122,12 @@ import { glDiagnosticReads } from './gl-diagnostics';
 import { SearchScreenController } from '../features/search/screen';
 import { bindEscape, createBackChain, installSystemBack, type SystemBack } from '../shell/back-chain';
 import { installBackHandlers } from '../shell/back-handlers';
-import { buildRouteKeyCatalog, type RouteKeyCatalog } from '../core/route-keys';
+import { buildRouteKeys, type RouteKeyCatalog } from '../features/search/keypad';
 import { buildRouteDetail, type RouteDetail } from '../core/route-detail';
 import type { AlertScreens } from './service-alerts';
 import { haptic } from '../ui/haptics';
 import { timedArrivalEvidence } from '../core/route-arrivals';
-import { formatDestination, renderRouteBackButton, renderRouteSheetHtml } from '../ui/route-detail';
+import { formatDestination, renderRouteBackButton, renderRouteSheetHtml, patchRouteSheet } from '../ui/route-detail';
 import { routeDirectionContext } from '../core/route-direction';
 import { HANDLE_PX, openStopMapCamera, type Camera, type SceneFrame } from '../core/scene';
 import type { TapDot } from '../core/maptap';
@@ -537,16 +538,9 @@ export function bootstrap(env: AppEnv): void {
   const catMapPlaces = (): readonly Place[] => catalog.get()?.mapPlaces ?? NO_PLACES;
   const placeOf = (placeId: string): Place | undefined => catalog.get()?.placeById.get(placeId);
   const placeAt = (locationId: string): Place | undefined => catalog.get()?.locToPlace.get(locationId);
-  /** Built on first use (and pre-warmed when idle after boot), not in setIndex: it is only needed once someone types, and it cost ~100 ms of boot. */
-  let siFor: { i: StaticIndex; v: SearchIndex } | null = null;
-  const searchIndex = (): SearchIndex => {
-    if (siFor?.i !== catIndex()) {
-      const t = nowMs();
-      siFor = { i: catIndex(), v: work('search_index', () => buildSearchIndex(catIndex(), catPlaces())) };
-      tlog('buildSearchIndex (lazy)', t);
-    }
-    return siFor.v;
-  };
+  /** Built on first use and pre-warmed when idle in short steps (core/search-index-steps), not in setIndex: only needed once someone types. */
+  const si = new SteppedSearchIndex({ index: catIndex, places: catPlaces, run: fn => work('search_index', fn), log: tlog, now: nowMs });
+  const searchIndex = (): SearchIndex => si.get();
   /**
    * Pre-warm the search index so the first keystroke is not slow, and on a touch screen the keypad's catalog so the first tap on the
    * search box is not either: each on its own task, a moment apart, so neither stacks onto the other and a tap can land between them
@@ -558,8 +552,7 @@ export function bootstrap(env: AppEnv): void {
   const prewarmSearch = (delayMs: number) => {
     clearTimeout(warmTm);
     warmTm = setTimeout(() => {
-      searchIndex();
-      if (COARSE_POINTER) warmTm = setTimeout(() => routeKeyCatalog(), 250);
+      si.prewarm(() => void (COARSE_POINTER && (warmTm = setTimeout(() => routeKeyCatalog(), 250))));
     }, delayMs);
   };
   /** The bus route keypad's catalog, in the UI language. Built on first use; null until the route data is in. */
@@ -567,7 +560,7 @@ export function bootstrap(env: AppEnv): void {
   const routeKeyCatalog = (): RouteKeyCatalog | null => {
     if (!dataLoaded) return null;
     if (rkFor?.i !== catIndex() || rkFor.lang !== uiLang())
-      rkFor = { i: catIndex(), lang: uiLang(), v: buildRouteKeyCatalog(Object.values(catIndex().routes), uiLang()) };
+      rkFor = { i: catIndex(), lang: uiLang(), v: buildRouteKeys(Object.values(catIndex().routes), uiLang()) };
     return rkFor.v;
   };
   /** The open stop's session (features/stop/controller, step 6.1): the mounted place, its side and its arrivals session (step 4.8). */
@@ -625,7 +618,7 @@ export function bootstrap(env: AppEnv): void {
     inputActive: () => routeInputActive(),
     render: () => {
       const detail = buildRouteDetail(catIndex(), route!.routeId, uiLang());
-      if (detail) renderRouteSheet(route!, detail, true);
+      if (detail) renderRouteSheet(route!, detail, true, true); // an ETA tick: the same rows with new times are patched in place
     },
     clock: liveClock,
     scheduler: liveScheduler,
@@ -1275,7 +1268,7 @@ export function bootstrap(env: AppEnv): void {
     placeOf(placeId) ?? (locationId ? placeAt(locationId) : undefined);
   /** The catalog in use changed (its first load, or an adopted refresh): drop what was built from the old one and give the map its places. */
   function catalogChanged() {
-    siFor = null; // it holds the index it was built from: rebuild on the next search rather than keep a stale copy alive
+    si.drop(); // it holds the index it was built from: rebuild on the next search rather than keep a stale copy alive
     rkFor = null;
     // Favourites saved under a New Taipei side that this index folds into the Taipei side of the same kerb follow it.
     const ix = catIndex();
@@ -1825,7 +1818,7 @@ export function bootstrap(env: AppEnv): void {
     follow.layoutChanged();
     ctl.schedule();
     if (router.mounted === 'stop' && stopSession.place && catIndex()) {
-      stopView.renderCards();
+      stopView.renderCards(true, true); // the card area changed size: its layout is chosen again
       paintYou();
       updateCompass();
       void cameraDirector.request(sceneAnchor('layout', stopTarget(stopSession.place, stopSession.selLoc), 200));
@@ -3462,10 +3455,10 @@ export function bootstrap(env: AppEnv): void {
   function repaintRouteArrivals() {
     routeArrivals.repaint();
   }
-  function renderRouteSheet(frame: RouteFrame, detail: RouteDetail, preserveLiveScroll = false) {
-    work('route_sheet', () => renderRouteSheetNow(frame, detail, preserveLiveScroll));
+  function renderRouteSheet(frame: RouteFrame, detail: RouteDetail, preserveLiveScroll = false, tick = false) {
+    work('route_sheet', () => renderRouteSheetNow(frame, detail, preserveLiveScroll, tick));
   }
-  function renderRouteSheetNow(frame: RouteFrame, detail: RouteDetail, preserveLiveScroll: boolean) {
+  function renderRouteSheetNow(frame: RouteFrame, detail: RouteDetail, preserveLiveScroll: boolean, tick: boolean) {
     shownNextBusText = routeNextBusText(frame);
     const scope = $('route-sheet'),
       snap = snapshotFocus(scope);
@@ -3486,7 +3479,8 @@ export function bootstrap(env: AppEnv): void {
       ) ?? NO_ALERTS;
     const match = routeContextMatch(frame, detail, frame.direction);
     const arrivals = routeArrivals.current(frame);
-    scope.innerHTML = renderRouteSheetHtml(
+    if (frame === route) updateRouteRecenter(); // reads the viewport: before the sheet's writes, so it forces no layout
+    const html = renderRouteSheetHtml(
       detail,
       {
         direction: frame.direction,
@@ -3505,18 +3499,16 @@ export function bootstrap(env: AppEnv): void {
       arrivals?.arrivals ?? null,
       uiLang(),
     );
+    const patched = patchRouteSheet(scope, tick && liveScroll !== undefined, html); // a tick: same rows patched, timetable and fares kept
     presentRideRoute(frame, detail);
-    mountTimetable(scope, detail);
-    const info = scope.querySelector<HTMLDetailsElement>('[data-route-info]');
-    if (keepInfoOpen && info) info.open = true;
-    mountFares(scope, detail);
-    const alertsBlock = scope.querySelector<HTMLDetailsElement>('.rd-alerts');
-    if (keepAlertsOpen && alertsBlock) alertsBlock.open = true;
-    if (frame === route) updateRouteRecenter();
+    mountTimetable(scope, detail, patched);
+    if (keepInfoOpen) scope.querySelector('[data-route-info]')?.setAttribute('open', '');
+    if (!patched) mountFares(scope, detail);
+    if (keepAlertsOpen) scope.querySelector('.rd-alerts')?.setAttribute('open', '');
     updateRouteLabels();
     updateRouteBackLabel();
     const list = routeList.list();
-    if (list) {
+    if (list && !patched) {
       routeArrivals.noteProgrammaticScroll();
       list.scrollTop = liveScroll ?? frame.listScrollTop;
       list.toggleAttribute('data-at-top', list.scrollTop <= 0);
@@ -4152,7 +4144,7 @@ export function bootstrap(env: AppEnv): void {
   function refreshCardArea() {
     if (catIndex()) {
       ctl.schedule();
-      if (stopSession.place) stopView.renderCards();
+      if (stopSession.place) stopView.renderCards(true, true);
     }
   }
   const SETTING_EFFECTS: Record<SettingEffect, () => void> = {

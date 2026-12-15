@@ -18,6 +18,7 @@ import { DEFAULT_LANG } from '../core/i18n';
 import { styleWritable } from '../backends/gl-js/map-rebuild';
 import type { Map as MapLibreMap, MapSourceDataEvent } from 'maplibre-gl';
 import type { NoMap } from '../ui/perf-nomap';
+import { workTurn } from '../measurement/work';
 
 /** What the host gives the renderer it makes, and where the renderer's parts go back to it (platform.ts keeps them for the diagnostics). */
 export interface GlRendererContext {
@@ -57,6 +58,7 @@ export async function makeGlRenderer(
   const { gl, style } = await prepareBaseMap({ offline: ctx.offline, container, start, themes, tileLoads, quiet });
   const off = ctx.noMap ? await import('../ui/perf-nomap') : null;
   if (off) off.hideAllLayers(style);
+  workTurn('map_init'); // building the map (MapLibre's painter, the style) and the start-up around it
   const map = await createGlMap(gl, {
     container,
     style,
@@ -67,6 +69,7 @@ export async function makeGlRenderer(
       if (tileLoads) perfProbes(m, style, tileLoads, () => host.whenBaseShown(30_000), t0);
     },
   });
+  workTurn('map_init');
   installTileRetry(map);
   const driver = new MapLibreDriver(map, styleWritable);
   grid = new LaunchGrid(map, {

@@ -25,6 +25,7 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { NoMap } from '../ui/perf-nomap';
 import type { BikeStation } from '../core/bike-stations';
 import type { GlSceneFeed } from '../backends/gl-js/gl-scene-feed';
+import { rendererStartup } from '../measurement/startup-state';
 
 export type MapKind = 'native' | 'gl';
 export const MAP_KINDS: readonly MapKind[] = ['native', 'gl'];
@@ -187,6 +188,7 @@ export function nativeMapHost(
     labelsAvoidBusPaths: LABELS_AVOID,
     deviceNow: realNow,
     dev: import.meta.env.DEV,
+    startup: rendererStartup,
   });
   return withSignalCards(host);
 }
@@ -271,6 +273,7 @@ export function glMapHost(opts: { offline: boolean }): { host: RendererMapHost; 
     kind: 'gl',
     makeRenderer,
     recovery: GL_RECOVERY,
+    startup: rendererStartup,
     glMap: () => driver?.map,
     overlays: () => {
       const s = scene;

@@ -65,13 +65,23 @@ const SHEET_HTML = `
   <div id="route-sheet"></div>`;
 
 const originalRects = HTMLElement.prototype.getClientRects;
+/** The page's next frame, run by hand: opening a stop starts its first poll there, after the tap's task. */
+let frames: FrameRequestCallback[] = [];
+const frame = () => {
+  const run = frames;
+  frames = [];
+  for (const f of run) f(0);
+};
 beforeEach(() => {
+  frames = [];
+  vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => frames.push(f));
   // happy-dom lays nothing out: every connected, unhidden control counts as visible.
   HTMLElement.prototype.getClientRects = function (this: HTMLElement) {
     return (this.closest('[hidden]') ? [] : [{}]) as unknown as DOMRectList;
   };
 });
 afterEach(() => {
+  vi.unstubAllGlobals();
   HTMLElement.prototype.getClientRects = originalRects;
 });
 
@@ -235,10 +245,10 @@ describe('StopScreenController', () => {
       'clearNearby',
       'holdBuses',
       'startBuses:A',
+      'configureSheet',
       'searchCtl.closeTransient',
       'writeStop:sides',
       'writeRoute',
-      'configureSheet',
       'director:selection',
     ]);
     expect($('sheet').hidden).toBe(false);
@@ -247,6 +257,8 @@ describe('StopScreenController', () => {
     expect($('card-content').textContent).toBe('載入到站時間…');
     expect($('tabs').querySelectorAll('.tab')).toHaveLength(2);
     expect(location.hash).toBe('#/stop/A');
+    expect(h.watches).toHaveLength(0); // the first poll waits for the next frame: the tap's task ends with the sheet up
+    frame();
     expect(h.watches).toHaveLength(1);
     expect(h.watches[0]!.log).toEqual(['start']);
     answer(h.watches[0]!);
@@ -286,6 +298,7 @@ describe('StopScreenController', () => {
   it('opens Stop B over Stop A without A’s arrivals, and a side keeps the stop’s watch', () => {
     const h = harness();
     h.screen.selectPlace('A');
+    frame();
     answer(h.watches[0]!);
     $('tabs').querySelector<HTMLElement>('[data-id="a1"]')!.click();
     expect(h.stopSession.selLoc).toBe('a1');
@@ -294,6 +307,7 @@ describe('StopScreenController', () => {
     $('peek-switch').click();
     expect(h.stopSession.selLoc).toBe('a2');
     h.screen.selectPlace('B');
+    frame();
     expect(h.stopSession.place?.id).toBe('B');
     expect(h.stopSession.arrivals.result).toBeNull();
     expect(h.watches[0]!.log).toEqual(['start', 'stop']);
@@ -306,6 +320,7 @@ describe('StopScreenController', () => {
     h.screen.refreshStop();
     expect(h.watches).toHaveLength(0);
     h.screen.selectPlace('A');
+    frame();
     $('stoprefresh').click();
     expect(h.watches[0]!.log).toEqual(['start', 'refresh']);
     expect(h.stopSession.arrivals.refresh).toEqual({ phase: 'loading' });
@@ -315,6 +330,7 @@ describe('StopScreenController', () => {
   it('✕ sinks the sheet, then closes to the map over the side left; a stop opened in the window keeps it', () => {
     const h = harness();
     h.screen.selectPlace('A');
+    frame();
     h.log.length = 0;
     $('closeplace').click();
     expect(h.log).toEqual(['cancelCardRouteEntry', 'setMapMode:free', 'stopBuses', 'ctl.closeTo', 'home.showStop', 'home.enter']);
@@ -341,6 +357,7 @@ describe('StopScreenController', () => {
   it('closes at once with closePlaceNow, releasing the session', () => {
     const h = harness();
     h.screen.selectPlace('A');
+    frame();
     answer(h.watches[0]!);
     h.screen.closePlaceNow();
     expect(h.router.mounted).toBe('map');
@@ -359,6 +376,7 @@ describe('StopScreenController', () => {
     expect(h.stopSession.place).toBeNull(); // the map's mount released the stop
     h.router.back();
     h.router.show(h.router.nav.current, 'back');
+    frame();
     expect(h.view.pendingStopFocus).toMatchObject({ placeId: 'A', key: 'card:x' });
     expect(h.view.pendingStopScroll).toMatchObject({ placeId: 'A', top: 40 });
     // The arrivals render: the saved scroll lands once; with no card yet, focus waits on the selected side (never the body).
@@ -385,6 +403,7 @@ describe('StopScreenController', () => {
     h.view.pendingStopFocus = { placeId: 'A', key: 'card:x', epoch: epoch - 1 };
     h.view.focusPendingStop();
     expect(h.view.pendingStopFocus).toBeNull();
+    frame();
     answer(h.watches[0]!);
     h.view.pendingStopScroll = { placeId: 'A', locationId: 'a1', epoch, top: 40, left: 0 };
     h.view.restorePendingStopScroll();

@@ -10,6 +10,7 @@ import {
   type RendererCapabilities,
   type RendererDiagnostics,
   type RendererDiagnosticsSnapshot,
+  type RendererStatus,
   type SceneSnapshot,
   type SemanticHighlight,
   type SignalHead,
@@ -94,6 +95,13 @@ export interface LabelsAvoidExperiment {
   onChange(fn: () => void): () => void;
 }
 
+/** What the host tells about its renderer's start-up: `started` once it answered `initialize`; `failed` when it could not start. */
+export interface StartupProbe {
+  state(started: boolean, status: RendererStatus | null, failed?: boolean): void;
+  /** The code that runs next (the app's start-up awaiting the map) resumes from the renderer's answer or its first base map. */
+  resumed(): void;
+}
+
 interface RendererMapHostCommon {
   /** A renderer to start with (tests); otherwise `init` makes one. */
   readonly renderer?: HostRenderer;
@@ -113,6 +121,8 @@ interface RendererMapHostCommon {
   readonly dev?: boolean;
   /** The signal heads show off the route view too (debug builds on `gl`, whose map always drew them there): the coordinator's `everywhere`. */
   readonly signalsEverywhere?: boolean;
+  /** Telemetry (`ui_stall`): the renderer's start-up as it goes, and each point where start-up code resumes after the renderer answered. */
+  readonly startup?: StartupProbe;
   /**
    * `gl`: the GL backend's stop view's side labels (backends/gl-js/gl-scene.ts), which bootstrap.ts drives through `labels` in place of the
    * native stub (null until `init` has built them). Its buses and signal heads are the scene's tracks and heads, as on native (the fleet
@@ -424,14 +434,21 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     return () => void this.mapListeners.get(ev)?.delete(fn);
   }
 
+  /** The renderer answered `initialize`, and its latest status, for `ui_stall`'s renderer_state. */
+  private started = false;
+  private lastStatus: RendererStatus | null = null;
+
   async init(container: string, places: readonly Place[], start: Camera, weightOf?: (p: Place) => number): Promise<this | null> {
     this.writePlaces({ list: places, weight: weightOf });
     if (this.opts.pageClass) document.documentElement.classList.add(this.opts.pageClass);
     this.at = { container, start };
+    this.started = false; // a host started again (a re-init) has not been answered yet
+    this.opts.startup?.state(false, null);
     let renderer: HostRenderer;
     try {
       renderer = this.renderer ??= await this.opts.makeRenderer({ container, start, themes: this.themes });
     } catch (error) {
+      this.opts.startup?.state(false, null, true);
       if (this.opts.recovery.fallBack()) return null;
       throw error;
     }
@@ -462,7 +479,10 @@ export class RendererMapHost implements MapHost, CameraHostPort {
       initialScene,
       callbacks: {
         onStatus: st => {
+          this.lastStatus = st;
+          this.opts.startup?.state(this.started, st);
           if (st.basemap === 'usable' || st.basemap === 'unavailable') {
+            if (this.baseUsableResolve) this.opts.startup?.resumed(); // the start-up waiting for the base map resumes after this event
             this.baseUsableResolve?.();
             this.baseUsableResolve = null;
           }
@@ -545,9 +565,14 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     try {
       this.noteCapabilities(await this.presenter.start());
     } catch (error) {
+      this.opts.startup?.state(true, this.lastStatus, true);
       if (this.opts.recovery.fallBack()) return null;
       throw error;
     }
+    // The renderer answered: what follows, here and in the app's start-up awaiting this, runs after the reply's own span.
+    this.opts.startup?.resumed();
+    this.started = true;
+    this.opts.startup?.state(true, this.lastStatus);
     this.viewportObserver = observeViewportRects(
       () => this.framingInsets,
       vp => this.presenter?.updateViewport(vp),
