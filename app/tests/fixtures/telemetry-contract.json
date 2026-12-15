@@ -163,6 +163,13 @@
       "route_sheet",
       "home_sheet",
       "screen_change",
+      "map_init",
+      "base_style",
+      "quick_stops",
+      "route_keys",
+      "fleet_push",
+      "native_reply",
+      "worker_reply",
       "none"
     ]
   },
@@ -195,6 +202,13 @@
       "route_sheet",
       "home_sheet",
       "screen_change",
+      "map_init",
+      "base_style",
+      "quick_stops",
+      "route_keys",
+      "fleet_push",
+      "native_reply",
+      "worker_reply",
       "none"
     ],
     "screen": [
@@ -219,6 +233,49 @@
       "loading",
       "ready",
       "failed",
+      "unknown"
+    ],
+    "work_before": [
+      "worker_message",
+      "catalog_build",
+      "search_index",
+      "search_render",
+      "eta_apply",
+      "fleet_ingest",
+      "renderer_update",
+      "native_event",
+      "stop_sheet",
+      "route_sheet",
+      "home_sheet",
+      "screen_change",
+      "map_init",
+      "base_style",
+      "quick_stops",
+      "route_keys",
+      "fleet_push",
+      "native_reply",
+      "worker_reply",
+      "none"
+    ],
+    "renderer_state": [
+      "not_started",
+      "initializing",
+      "first_frame_pending",
+      "ready",
+      "recovering",
+      "failed",
+      "unknown"
+    ],
+    "bridge_wait": [
+      "none",
+      "under_250ms",
+      "250ms_1s",
+      "1s_plus",
+      "unknown"
+    ],
+    "fresh_build": [
+      "yes",
+      "no",
       "unknown"
     ]
   }
