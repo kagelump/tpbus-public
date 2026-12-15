@@ -12,11 +12,17 @@ on:
   schedule:
     - cron: '0 19 * * *' # 03:00 in Taipei
   workflow_dispatch:
+  # A change to this workflow or its scripts runs it on its pull request, which reports in the job summary and opens no issue.
+  pull_request:
+    paths:
+      - .github/workflows/nightly.yml
+      - app/scripts/perf/nightly-trend.mjs
+      - app/e2e/flake-report.mjs
 permissions:
   contents: read
 concurrency:
-  group: nightly
-  cancel-in-progress: false
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   timing:
@@ -54,7 +60,7 @@ jobs:
           code=$?
           cat perf-results/timing.md >> "$GITHUB_STEP_SUMMARY"
           exit $code
-      - if: always()
+      - if: always() && github.event_name != 'pull_request'
         uses: actions/cache/save@v4
         with:
           path: app/perf-results/history.jsonl
@@ -123,6 +129,7 @@ jobs:
           echo "code=$?" >> "$GITHUB_OUTPUT"
           cat ../nightly/flows.md >> "$GITHUB_STEP_SUMMARY"
       - name: open, update or close the nightly issue
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           TIMING: ${{ needs.timing.result }}
