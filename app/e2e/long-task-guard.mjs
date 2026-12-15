@@ -14,7 +14,12 @@ const LIMIT_MS = Number(process.env.E2E_LONG_TASK_LIMIT_MS || 600);
 const b = await chromium.launch({
   executablePath: process.env.CHROME,
   headless: true,
-  args: ['--no-sandbox', '--use-angle=swiftshader', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost'],
+  args: [
+    '--no-sandbox',
+    '--no-proxy-server',
+    '--use-angle=swiftshader',
+    '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost',
+  ],
 });
 try {
   const ctx = await b.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, locale: 'zh-TW' });
@@ -41,8 +46,10 @@ try {
   await page.locator('#results .search-hit').first().waitFor({ timeout: 10000 });
   await step('open stop');
   await page.locator('#results .search-hit').first().click();
-  await page.waitForFunction(() => window.__tpbus.place && window.__tpbus.result, null, { timeout: 30000 });
-  await page.waitForTimeout(1500); // ETA ticks and the cards' first paint
+  // No live feeds here (every host but the dev server is refused), so the stop shows its feed-failure state rather than arrivals: wait
+  // for the stop screen, not for a result.
+  await page.waitForFunction(() => window.__tpbus.place && window.__tpbus.diagnostics.mounted() === 'stop', null, { timeout: 30000 });
+  await page.waitForTimeout(1500); // the first poll, its failure and the cards' first paint
   await step('open route');
   await page.evaluate(() => window.__tpbus.closePlace());
   await page.waitForFunction(() => !window.__tpbus.place, null, { timeout: 5000 });
