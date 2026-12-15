@@ -10,10 +10,12 @@
 // `/__hq`, `/__yl`).
 // Taichung's bus site (feed `tc`; core/tc-eta) answers GraphQL with no token or cookie (2026-12-15), reached the same ways (dev proxy
 // `/__tc`).
+// TaiwanBus (feed `tb`; core/tb-eta) answers plain GETs with no key or cookie and no CORS headers (dev proxy `/__tb`).
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { tyRouteId } from '../core/ty-eta';
 import { hcRouteId } from '../core/hc-eta';
 import { tcQuery } from '../core/tc-eta';
+import { tbKey } from '../core/tb-eta';
 import type { LiveFeed } from '../core/intercity';
 import type { KlTransport } from '../services/intercity';
 import { timeoutSignal } from './timeout-signal';
@@ -45,6 +47,12 @@ const isHc = (feed: LiveFeed): feed is 'hz' | 'hq' | 'yl' => feed in HC_SITES;
 export const TC_ORIGIN = 'https://citybus.taichung.gov.tw';
 export const TC_GRAPHQL_PATH = '/ebus/graphql';
 export const TC_DEV_PROXY = '/__tc';
+/** TaiwanBus (the Highway Bureau's site): one direction's stops and ETAs per GET. It blocks an address that asks too often, so it is
+ *  only ever asked from the device itself. */
+export const TB_ORIGIN = 'https://www.taiwanbus.tw';
+export const TB_LIVE_PATH = '/eBUSPage/Query/ws/getRData.ashx';
+export const TB_DEV_PROXY = '/__tb';
+const tbQuery = (route: number) => `?type=4&key=${encodeURIComponent(tbKey(route))}`;
 
 const form = (path: number) => ({ id: String(path), goback: '0', prj: 'kl' });
 const feedForm = (feed: 'tn', route: number, goback: 0 | 1) => ({
@@ -77,6 +85,16 @@ const nativeTransport: KlTransport = {
         readTimeout: TIMEOUT_MS,
       });
       if (r.status < 200 || r.status >= 300) throw new Error(`ty HTTP ${r.status}`);
+      return { body: r.data, receivedAt: Date.now() };
+    }
+    if (feed === 'tb') {
+      const r = await CapacitorHttp.get({
+        url: TB_ORIGIN + TB_LIVE_PATH + tbQuery(route),
+        headers: { Accept: 'application/json' },
+        connectTimeout: TIMEOUT_MS,
+        readTimeout: TIMEOUT_MS,
+      });
+      if (r.status < 200 || r.status >= 300) throw new Error(`tb HTTP ${r.status}`);
       return { body: r.data, receivedAt: Date.now() };
     }
     if (feed === 'tc') {
@@ -134,6 +152,14 @@ const devProxyTransport: KlTransport = {
         signal: signal ?? timeoutSignal(TIMEOUT_MS),
       });
       if (!r.ok) throw new Error(`ty HTTP ${r.status}`);
+      return { body: await r.text(), receivedAt: Date.now() };
+    }
+    if (feed === 'tb') {
+      const r = await fetch(TB_DEV_PROXY + TB_LIVE_PATH + tbQuery(route), {
+        headers: { Accept: 'application/json' },
+        signal: signal ?? timeoutSignal(TIMEOUT_MS),
+      });
+      if (!r.ok) throw new Error(`tb HTTP ${r.status}`);
       return { body: await r.text(), receivedAt: Date.now() };
     }
     if (feed === 'tc') {
