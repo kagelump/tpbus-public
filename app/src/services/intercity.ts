@@ -24,7 +24,7 @@ import { KlSnapshots, parseKlDirection } from '../core/kl-eta';
 import { parseTyDirection } from '../core/ty-eta';
 import { hcRouteId, isHcFeed, parseHcDirection } from '../core/hc-eta';
 import { parseTcDirection } from '../core/tc-eta';
-import { parseTbDirection } from '../core/tb-eta';
+import { isTbAnswer, parseTbDirection } from '../core/tb-eta';
 import type { ArrivalScope, ArrivalsResult, Id, StaticIndex } from '../core/types';
 import type { Clock, Log } from '../ports';
 
@@ -52,6 +52,27 @@ export const FAIL_BACKOFF_MS = 15_000,
   FAIL_BACKOFF_MAX_MS = 120_000;
 /** At most this many directions are asked at once. */
 export const MAX_PARALLEL = 4;
+/**
+ * Feeds whose site blocks an address that asks too often (TaiwanBus: about 45 a minute). This device sends at most `perMin` of their
+ * requests in any minute (the rest wait for a later poll), and a failure that looks site-wide (an HTTP or network error, or a page
+ * that is no answer) holds every direction of the feed, from FEED_HOLD_MS doubling up to FEED_HOLD_MAX_MS, so a blocked phone goes
+ * quiet instead of keeping the block alive.
+ */
+export const FEED_LIMITS: Partial<Record<LiveFeed, { perMin: number; isAnswer: (body: unknown) => boolean }>> = {
+  tb: { perMin: 30, isAnswer: isTbAnswer },
+};
+export const FEED_HOLD_MS = 60_000,
+  FEED_HOLD_MAX_MS = 600_000;
+
+interface FeedState {
+  /** When this minute's requests were sent. */
+  sent: number[];
+  fails: number;
+  holdUntil: number;
+}
+
+/** An answer that names nothing for this direction (the site is up). */
+class DirectionError extends Error {}
 
 interface PathState {
   fetchedAt: number | null;
@@ -65,6 +86,7 @@ interface PathState {
 export class IntercityService {
   private readonly snaps = new KlSnapshots();
   private readonly paths = new Map<string, PathState>();
+  private readonly feeds = new Map<LiveFeed, FeedState>();
   constructor(private readonly d: IntercityDeps) {}
 
   /** The live directions serving the intercity visits a request covers, once each. */
@@ -88,6 +110,17 @@ export class IntercityService {
     return s;
   }
 
+  private feedState(feed: LiveFeed): FeedState {
+    let f = this.feeds.get(feed);
+    if (!f) this.feeds.set(feed, (f = { sent: [], fails: 0, holdUntil: 0 }));
+    return f;
+  }
+
+  /** Whether a rate-limited feed is held after a site-wide failure. */
+  private held(p: IntercityLivePath, now: number): boolean {
+    return !!p.feed && !!FEED_LIMITS[p.feed] && now < this.feedState(p.feed).holdUntil;
+  }
+
   /** Whether `t` can ask for this direction at all (a feed's site needs `fetchFeed`). */
   private static reaches(t: KlTransport | null, p: IntercityLivePath): boolean {
     return !!t && (!p.feed || !!t.fetchFeed);
@@ -101,6 +134,14 @@ export class IntercityService {
     if (s.inflight) return s.inflight;
     if (s.fetchedAt !== null && now - s.fetchedAt < REUSE_MS && !s.failed) return Promise.resolve();
     if (s.failed && now < s.retryAt) return Promise.resolve();
+    const limit = p.feed ? FEED_LIMITS[p.feed] : undefined;
+    const feed = limit ? this.feedState(p.feed!) : null;
+    if (feed) {
+      if (now < feed.holdUntil) return Promise.resolve();
+      feed.sent = feed.sent.filter(at => now - at < 60_000);
+      if (feed.sent.length >= limit!.perMin) return Promise.resolve(); // over this minute's budget: a later poll asks
+      feed.sent.push(now);
+    }
     const ask = p.feed ? t.fetchFeed!(p.feed, path, p.goback ?? 0) : t.fetchPath(path);
     s.inflight = ask
       .then(({ body, receivedAt }) => {
@@ -114,13 +155,22 @@ export class IntercityService {
                 : isHcFeed(p.feed)
                   ? parseHcDirection(body, path, hcRouteId(p.feed!, path, p.goback ?? 0), p.subRoute, receivedAt)
                   : parseKlDirection(body, path);
-        if (!dir) throw new Error(`${p.feed ?? 'Keelung eBus'} ${key}: unusable answer`);
+        if (!dir) {
+          const msg = `${p.feed ?? 'Keelung eBus'} ${key}: unusable answer`;
+          throw limit && !limit.isAnswer(body) ? new Error(msg) : new DirectionError(msg);
+        }
         this.snaps.ingest(dir, receivedAt, key);
         s.fetchedAt = receivedAt;
         s.fails = 0;
         s.failed = false;
+        if (feed) feed.fails = 0;
       })
       .catch(e => {
+        // A thrown transport error (HTTP status, network) or a page that is no answer: the site's, so the whole feed waits.
+        if (feed && !(e instanceof DirectionError)) {
+          feed.fails++;
+          feed.holdUntil = this.d.clock.now() + Math.min(FEED_HOLD_MAX_MS, FEED_HOLD_MS * 2 ** (feed.fails - 1));
+        }
         s.fails++;
         s.failed = true;
         s.retryAt = this.d.clock.now() + Math.min(FAIL_BACKOFF_MAX_MS, FAIL_BACKOFF_MS * 2 ** (s.fails - 1));
@@ -162,7 +212,7 @@ export class IntercityService {
     }
     if (!any) {
       const states = paths.map(p => this.paths.get(liveKey(p)));
-      if (states.some(s => s?.failed)) return { state: 'failed' };
+      if (states.some(s => s?.failed) || paths.some(p => this.held(p, this.d.clock.now()))) return { state: 'failed' };
       // Never downloaded yet (asked now, or queued behind MAX_PARALLEL): its first download is on its way.
       return states.some(s => s && s.fetchedAt === null) ? { state: 'loading' } : { state: 'none' };
     }

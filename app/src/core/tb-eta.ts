@@ -11,7 +11,7 @@
 // the stop only on 進站中.
 //
 // The site blocks an address that asks about 45 times a minute, so it is only ever asked from each device (no shared proxy), one
-// direction per request, reused like every live direction (services/intercity REUSE_MS).
+// direction per request, under a per-device budget that one site-wide failure pauses (services/intercity FEED_LIMITS).
 import type { KlDirection, KlRow } from './kl-eta';
 import { TY_SOON_S } from './ty-eta';
 
@@ -32,12 +32,17 @@ export function tbCode(ptime: unknown): { code: number | null; info: string } {
   const c = CLOCK.exec(t);
   if (c) return { code: -1, info: c[1]! };
   if (t === '尚未發車') return { code: -1, info: '' };
-  if (t === '末班車駛離' || t === '末班已過') return { code: -3, info: '' };
+  if (t === '末班車駛離' || t === '末班駛離' || t === '末班已過') return { code: -3, info: '' };
   if (t === '今日未營運') return { code: -4, info: '' };
   return { code: null, info: '' }; // text not seen yet: no time
 }
 
-/** The site's `time` ("21:52:36", Taipei) as ms epoch: the moment of that wall clock nearest `receivedAt`, or null. */
+/** How far the site's clock may sit from the phone's and still be read as the answer's age (a cached answer); beyond it the phone's
+ * clock is off and the answer is dated by its receipt, so a skewed phone never reads good rows as stale. */
+export const TB_CLOCK_WINDOW_MS = 120_000;
+
+/** The site's `time` ("21:52:36", Taipei) as ms epoch: the moment of that wall clock nearest `receivedAt` when it lies within
+ * TB_CLOCK_WINDOW_MS of it, else `receivedAt`; null when there is no time. */
 export function tbServerTime(v: unknown, receivedAt: number): number | null {
   const m = typeof v === 'string' ? /^(\d{1,2}):(\d{2}):(\d{2})$/.exec(v.trim()) : null;
   if (!m) return null;
@@ -45,7 +50,22 @@ export function tbServerTime(v: unknown, receivedAt: number): number | null {
     tz = 8 * 3_600_000;
   const midnight = Math.floor((receivedAt + tz) / day) * day - tz;
   const t = midnight + ((Number(m[1]) * 60 + Number(m[2])) * 60 + Number(m[3])) * 1000;
-  return [t - day, t, t + day].reduce((a, b) => (Math.abs(b - receivedAt) < Math.abs(a - receivedAt) ? b : a));
+  const near = [t - day, t, t + day].reduce((a, b) => (Math.abs(b - receivedAt) < Math.abs(a - receivedAt) ? b : a));
+  return Math.abs(near - receivedAt) <= TB_CLOCK_WINDOW_MS ? near : receivedAt;
+}
+
+/** Whether `body` is a `getRData` answer at all (JSON with a `data` list), as against a block or error page: a page means the site
+ * turned this device away, which holds every TaiwanBus direction (services/intercity FEED_LIMITS). */
+export function isTbAnswer(body: unknown): boolean {
+  let b = body;
+  if (typeof b === 'string') {
+    try {
+      b = JSON.parse(b);
+    } catch {
+      return false;
+    }
+  }
+  return !!b && typeof b === 'object' && !Array.isArray(b) && Array.isArray((b as Record<string, unknown>).data);
 }
 
 const num = (v: unknown): number | null => {

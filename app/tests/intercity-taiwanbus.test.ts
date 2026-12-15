@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { liveKey, withScheduled, type IntercityBundle, type IntercityLivePath } from '../src/core/intercity';
 import { parseTbDirection, tbCode, tbKey, tbPath, tbServerTime } from '../src/core/tb-eta';
-import { IntercityService, type KlTransport } from '../src/services/intercity';
+import { FEED_HOLD_MS, IntercityService, type KlTransport } from '../src/services/intercity';
 import type { ArrivalsResult, StaticIndex } from '../src/core/types';
 import { presentLocation } from '../src/core/present';
 import { TY_SOON_S } from '../src/core/ty-eta';
@@ -27,6 +27,7 @@ describe('getRData rows', () => {
     expect(tbCode('22:40發車')).toEqual({ code: -1, info: '22:40' });
     expect(tbCode('尚未發車')).toEqual({ code: -1, info: '' });
     expect(tbCode('末班車駛離').code).toBe(-3);
+    expect(tbCode('末班駛離').code).toBe(-3);
     expect(tbCode('今日未營運').code).toBe(-4);
     expect(tbCode('末班資訊').code).toBeNull();
     expect(tbCode(undefined).code).toBeNull();
@@ -37,6 +38,8 @@ describe('getRData rows', () => {
     expect(tbServerTime('23:59:59', Date.UTC(2026, 11, 15, 16, 0, 1))).toBe(Date.UTC(2026, 11, 15, 15, 59, 59));
     expect(tbServerTime('00:00:01', Date.UTC(2026, 11, 15, 15, 59, 58))).toBe(Date.UTC(2026, 11, 15, 16, 0, 1));
     expect(tbServerTime('soon', T0)).toBeNull();
+    // A phone clock 6 minutes fast: the site's clock says nothing about the answer's age, so it is dated by its receipt.
+    expect(tbServerTime('21:52:36', T0 + 6 * 60_000)).toBe(T0 + 6 * 60_000);
   });
 
   it('keeps the rows in stop order with TDX stop ids, and the plate only of the bus at a stop', () => {
@@ -68,7 +71,7 @@ const visits = stops.map((sid, i) => ({
   locationId: `hua:L${i}`,
   name: `站${i}`,
 }));
-const index = (): StaticIndex => {
+const index = (live: IntercityLivePath[] = [path]): StaticIndex => {
   const base: StaticIndex = {
     version: 1,
     sources: ['tpe'],
@@ -90,7 +93,7 @@ const index = (): StaticIndex => {
     ),
     routes: { 'hua:R301': { id: 'hua:R301', name: '301', departure: '花蓮轉運站', destination: '太魯閣', operator: '' } },
     sequences: { 'hua:R301:0': visits },
-    live: { 'hua:R301:0': [path] },
+    live: { 'hua:R301:0': live },
     timetable: { 'hua:R301:0': { trips: [], headways: [], noService: [] } },
   };
   return withScheduled(base, [b]);
@@ -142,5 +145,65 @@ describe('IntercityService with a TaiwanBus direction', () => {
     expect(r.arrivals[0]).toMatchObject({ tier: 'scheduled', fallback: 'stale' });
     const notices = presentLocation({ result: r, locationId: 'hua:L3', now, lang: 'zh-Hant' }).notices.map(n => n.text);
     expect(notices).toContain('花蓮縣公車即時資料暫停更新，顯示時刻表');
+  });
+});
+
+describe('IntercityService keeps a phone under the TaiwanBus block', () => {
+  const many = Array.from({ length: 40 }, (_, i): IntercityLivePath => ({ ...path, path: path.path + i }));
+
+  it('sends at most 30 requests a minute, the rest on a later poll', async () => {
+    let now = T0,
+      asked = 0;
+    const transport: KlTransport = {
+      fetchPath: async () => ({ body: {}, receivedAt: now }),
+      fetchFeed: async () => (asked++, { body: hualien301, receivedAt: now }),
+    };
+    const svc = new IntercityService({ transport, clock: { now: () => now }, mode: () => 'auto' });
+    const idx = index(many);
+    for (let i = 0; i < 3; i++) {
+      await svc.augment(empty(), idx, ['hua:L3']);
+      await settle();
+    }
+    expect(asked).toBe(30);
+    now += 61_000;
+    await svc.augment(empty(), idx, ['hua:L3']);
+    await settle();
+    expect(asked).toBe(60); // a new minute: 30 more
+  });
+
+  it('holds every direction after the site turns the phone away, but not after one empty direction', async () => {
+    let now = T0,
+      asked = 0,
+      answer: () => unknown = () => ({ time: '21:52:36', data: [], cars: [] });
+    const transport: KlTransport = {
+      fetchPath: async () => ({ body: {}, receivedAt: now }),
+      fetchFeed: async () => {
+        asked++;
+        return { body: answer(), receivedAt: now };
+      },
+    };
+    const svc = new IntercityService({ transport, clock: { now: () => now }, mode: () => 'auto' });
+    const two = many.slice(0, 2);
+    await svc.augment(empty(), index(two.slice(0, 1)), ['hua:L3']); // an empty direction: only that one waits
+    await settle();
+    await svc.augment(empty(), index(two), ['hua:L3']);
+    await settle();
+    expect(asked).toBe(2);
+    answer = () => '<html>Error Blocked Page</html>';
+    now += 20_000;
+    await svc.augment(empty(), index(many.slice(2, 3)), ['hua:L3']);
+    await settle();
+    expect(asked).toBe(3);
+    now += FEED_HOLD_MS - 1000;
+    await svc.augment(empty(), index(many.slice(3, 10)), ['hua:L3']);
+    await settle();
+    expect(asked).toBe(3); // held: nothing sent
+    const r = await svc.augment(empty(), index(many.slice(3, 4)), ['hua:L3']);
+    expect(r.arrivals[0]).toMatchObject({ tier: 'scheduled' });
+    now += 2000;
+    answer = () => hualien301;
+    await svc.augment(empty(), index(many.slice(3, 4)), ['hua:L3']);
+    await settle();
+    expect(asked).toBe(4);
   });
 });

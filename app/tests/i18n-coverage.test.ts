@@ -37,7 +37,7 @@ const DATA: Record<string, { reason: string; texts?: readonly string[] }> = {
   },
   'core/tb-eta.ts': {
     reason: 'TaiwanBus site status text the app matches on (each becomes a status code; never shown as written)',
-    texts: ['進站中', '即將進站', '尚未發車', '末班車駛離', '末班已過', '今日未營運'],
+    texts: ['進站中', '即將進站', '尚未發車', '末班車駛離', '末班駛離', '末班已過', '今日未營運'],
   },
   'core/places/addrpack.ts': { reason: 'house-number prefixes and 之 as written in address data', texts: ['臨', '建', '之'] },
   'core/places/place-search.ts': {
