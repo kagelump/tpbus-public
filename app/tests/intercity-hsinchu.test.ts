@@ -86,6 +86,16 @@ describe('getRouteDetails rows', () => {
     expect(parseHcDirection(bare, hcPath('006102'), 'HSQ006102_2', '006102', T0)!.rows[0]!.code).toBe(180);
   });
 
+  it('never reads rows that name another route as the one asked for', () => {
+    const other = answer(goStops.map(s => [s, '5分']));
+    expect(parseHcDirection(other, hcPath('009901'), 'HSQ009901_1', '009901', T0)).toBeNull();
+  });
+
+  it('builds Yunlin site ids the same way', () => {
+    expect(hcRouteId('yl', hcPath('020401'), 0)).toBe('YUN020401_1');
+    expect(isHcFeed('yl')).toBe(true);
+  });
+
   it('turns down an answer with no stops, an error page or text that is not JSON', () => {
     expect(parseHcDirection({ go: [], back: [], msg: 'success', status: 1 }, 1, 'HSQ006101_1', '006101', T0)).toBeNull();
     expect(parseHcDirection('<html>', 1, 'HSQ006101_1', '006101', T0)).toBeNull();

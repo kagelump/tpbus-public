@@ -144,6 +144,7 @@ export default defineConfig(({ command, mode }) => {
         '/__ty': { target: 'https://tao.ibus.lhy.com.tw', changeOrigin: true, rewrite: (p: string) => p.replace(/^\/__ty/, '') },
         '/__hz': { target: 'https://hisatisfy.hccg.gov.tw', changeOrigin: true, rewrite: (p: string) => p.replace(/^\/__hz/, '') },
         '/__hq': { target: 'https://ibus.hsinchu.gov.tw', changeOrigin: true, rewrite: (p: string) => p.replace(/^\/__hq/, '') },
+        '/__yl': { target: 'https://ebus.yunlin.gov.tw', changeOrigin: true, rewrite: (p: string) => p.replace(/^\/__yl/, '') },
       },
     },
     build: { target: 'es2022' },

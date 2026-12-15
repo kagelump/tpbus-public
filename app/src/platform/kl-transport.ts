@@ -5,8 +5,9 @@
 // (tao.ibus.lhy.com.tw, feed `ty`) has its own JSON API, also without CORS headers, reached the same ways (dev proxy `/__ty`): one POST
 // per direction. Its pages send a CSRF token, but the API answered without one or any cookie (2026-12-13); a 403 would mean that
 // changed, and fails the direction like any other error (the stop shows the timetable).
-// Hsinchu City's and County's bus sites (feeds `hz`, `hq`; core/hc-eta) run one older build of that system: one JSON POST per site route
-// id, answered without a CSRF token or cookie (2026-12-15), reached the same ways (dev proxies `/__hz`, `/__hq`).
+// Hsinchu City's, Hsinchu County's and Yunlin's bus sites (feeds `hz`, `hq`, `yl`; core/hc-eta) run one older build of that system:
+// one JSON POST per site route id, answered without a CSRF token or cookie (2026-12-15), reached the same ways (dev proxies `/__hz`,
+// `/__hq`, `/__yl`).
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { tyRouteId } from '../core/ty-eta';
 import { hcRouteId } from '../core/hc-eta';
@@ -29,13 +30,14 @@ export const TY_ORIGIN = 'https://tao.ibus.lhy.com.tw';
 export const TY_LIVE_PATH = '/ibusWeb/api/routeLive/';
 export const TY_DEV_PROXY = '/__ty';
 const tyBody = (route: number) => ({ routeIds: tyRouteId(route), withShape: false });
-/** Hsinchu's bus sites: one direction's stops and ETAs (and its line, which the site always adds). */
-export const HC_SITES: Record<'hz' | 'hq', { origin: string; devProxy: string }> = {
+/** Hsinchu's and Yunlin's bus sites: one direction's stops and ETAs (and its line, which the site always adds). */
+export const HC_SITES: Record<'hz' | 'hq' | 'yl', { origin: string; devProxy: string }> = {
   hz: { origin: 'https://hisatisfy.hccg.gov.tw', devProxy: '/__hz' },
   hq: { origin: 'https://ibus.hsinchu.gov.tw', devProxy: '/__hq' },
+  yl: { origin: 'https://ebus.yunlin.gov.tw', devProxy: '/__yl' },
 };
 export const HC_DETAILS_PATH = '/ibusWeb/ibus_gis/getRouteDetails/';
-const isHc = (feed: LiveFeed): feed is 'hz' | 'hq' => feed === 'hz' || feed === 'hq';
+const isHc = (feed: LiveFeed): feed is 'hz' | 'hq' | 'yl' => feed in HC_SITES;
 
 const form = (path: number) => ({ id: String(path), goback: '0', prj: 'kl' });
 const feedForm = (feed: 'tn', route: number, goback: 0 | 1) => ({
