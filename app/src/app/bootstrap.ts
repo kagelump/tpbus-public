@@ -35,7 +35,8 @@ import { demandPlace, LiveBuses } from './live-buses';
 import { connectionChanged as connectionChangedFor } from './connectivity';
 import { store } from '../core/store';
 import { palOf } from '../core/theme';
-import { buildSearchIndex, search, type SearchIndex } from '../core/search';
+import { search, type SearchIndex } from '../core/search';
+import { SteppedSearchIndex } from '../core/search-index-steps';
 import { type Lang, isLang, resolveLang, readLang, writeLang, tr, nameFor, htmlLang, reportButtonLabel } from '../core/i18n';
 import { LazyReportSheet, reportUnavailableText } from '../ui/report-sheet-lazy';
 import { createInstallationRevokeClient, createReportClient, createReportHandoffClient } from '../data/report-client';
@@ -537,16 +538,9 @@ export function bootstrap(env: AppEnv): void {
   const catMapPlaces = (): readonly Place[] => catalog.get()?.mapPlaces ?? NO_PLACES;
   const placeOf = (placeId: string): Place | undefined => catalog.get()?.placeById.get(placeId);
   const placeAt = (locationId: string): Place | undefined => catalog.get()?.locToPlace.get(locationId);
-  /** Built on first use (and pre-warmed when idle after boot), not in setIndex: it is only needed once someone types, and it cost ~100 ms of boot. */
-  let siFor: { i: StaticIndex; v: SearchIndex } | null = null;
-  const searchIndex = (): SearchIndex => {
-    if (siFor?.i !== catIndex()) {
-      const t = nowMs();
-      siFor = { i: catIndex(), v: work('search_index', () => buildSearchIndex(catIndex(), catPlaces())) };
-      tlog('buildSearchIndex (lazy)', t);
-    }
-    return siFor.v;
-  };
+  /** Built on first use and pre-warmed when idle in short steps (core/search-index-steps), not in setIndex: only needed once someone types. */
+  const si = new SteppedSearchIndex({ index: catIndex, places: catPlaces, run: fn => work('search_index', fn), log: tlog, now: nowMs });
+  const searchIndex = (): SearchIndex => si.get();
   /**
    * Pre-warm the search index so the first keystroke is not slow, and on a touch screen the keypad's catalog so the first tap on the
    * search box is not either: each on its own task, a moment apart, so neither stacks onto the other and a tap can land between them
@@ -558,8 +552,7 @@ export function bootstrap(env: AppEnv): void {
   const prewarmSearch = (delayMs: number) => {
     clearTimeout(warmTm);
     warmTm = setTimeout(() => {
-      searchIndex();
-      if (COARSE_POINTER) warmTm = setTimeout(() => routeKeyCatalog(), 250);
+      si.prewarm(() => void (COARSE_POINTER && (warmTm = setTimeout(() => routeKeyCatalog(), 250))));
     }, delayMs);
   };
   /** The bus route keypad's catalog, in the UI language. Built on first use; null until the route data is in. */
@@ -1275,7 +1268,7 @@ export function bootstrap(env: AppEnv): void {
     placeOf(placeId) ?? (locationId ? placeAt(locationId) : undefined);
   /** The catalog in use changed (its first load, or an adopted refresh): drop what was built from the old one and give the map its places. */
   function catalogChanged() {
-    siFor = null; // it holds the index it was built from: rebuild on the next search rather than keep a stale copy alive
+    si.drop(); // it holds the index it was built from: rebuild on the next search rather than keep a stale copy alive
     rkFor = null;
     // Favourites saved under a New Taipei side that this index folds into the Taipei side of the same kerb follow it.
     const ix = catIndex();
