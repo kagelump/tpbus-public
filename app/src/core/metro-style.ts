@@ -385,11 +385,12 @@ export function buildMetroStyle(net: MetroNetwork, lang: Lang, fonts: MetroFonts
       id: `${METRO_SEL_PREFIX}exit`,
       type: 'circle',
       source: METRO_SEL_SOURCE,
-      minzoom: 14.5,
+      // with its number (no blank discs over the ring and the name, design review 2026-12-15)
+      minzoom: 15.5,
       filter: kind('exit'),
       paint: {
         'circle-radius': zoomed([
-          [14.5, 5],
+          [15.5, 7],
           [16, 8],
           [18, 10],
         ]),
@@ -410,7 +411,9 @@ export function buildMetroStyle(net: MetroNetwork, lang: Lang, fonts: MetroFonts
         'text-font': fonts.bold,
         'text-size': 10,
         'text-allow-overlap': true,
-        'text-ignore-placement': true,
+        // placed first (the top layer) and kept clear of: the open station's name takes another side
+        'text-ignore-placement': false,
+        'text-padding': 6,
       },
       paint: { 'text-color': ['case', ['get', 'near'], '#ffffff', INK] },
     },

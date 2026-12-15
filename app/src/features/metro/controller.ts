@@ -2,11 +2,21 @@
 // tap's coordinate, contract §21), the station card, the ring and exits on the map, and the stations in search.
 import { tr, type Lang } from '../../core/i18n';
 import type { MetroNetwork } from '../../core/metro';
-import { metroMarksNear, metroStationSheet, searchMetroStations, wantsMetro, type MetroSearchRow } from '../../core/metro-station';
+import {
+  metroFullName,
+  metroMarksNear,
+  metresPerPt,
+  metroStationSheet,
+  searchMetroStations,
+  wantsMetro,
+  type MetroSearchRow,
+} from '../../core/metro-station';
 import { metroMarks, type MetroMark } from '../../core/metro-style';
 import type { HitTarget, MetroSelection } from '../../renderer-api';
+import { METRO_DIRECT_PT } from '../../renderer-api/interaction';
+import { buttonNameHtml } from '../../ui/button-name';
 import { esc } from '../../ui/cards';
-import { CARD_REFRESH_MS, STATION_ZOOM, lineDisc, metroAnnounce, metroCardHtml, metroSelection } from './station';
+import { CARD_REFRESH_MS, STATION_ZOOM, lineDisc, lineOrder, metroAnnounce, metroCardHtml, metroSelection } from './station';
 
 export interface MetroStationsDeps {
   lang(): Lang;
@@ -15,9 +25,11 @@ export interface MetroStationsDeps {
   card: { showMetro(html: string): void; close(): void; isOpen(): boolean; readonly kind: string | null };
   /** The open station's ring and exits for the map (null: none). */
   select(sel: MetroSelection | null): void;
-  /** The map's zoom now. */
-  zoom(): number;
-  /** Moves the map to the station (the camera director's `reveal`). */
+  /** The map's camera now (its zoom and bearing). */
+  camera(): { zoom: number; bearing: number };
+  /** The open card's height (points): the station is centred in the map above it. */
+  cardPx(): number;
+  /** Moves the map to the station, centred in the map above the card (the card is up when this is called). */
   reveal(center: [number, number], zoom: number): void;
   announce(text: string): void;
   /** Plan a trip to a point (null: the planner is not available, so no button). */
@@ -29,8 +41,8 @@ export interface MetroStationsDeps {
 export interface MetroStations {
   /** `metroStation` targets near a tap (§21). */
   hitsAt(coordinate: readonly [number, number]): HitTarget[];
-  /** A station's disc was tapped (`complex`: its complex id): open its card, or close it when it is the open one. */
-  tap(complex: string): void;
+  /** A station's disc was tapped (`markId`: the tapped mark's, from its hit target): open its card, or close it when it is the open one. */
+  tap(markId: string): void;
   /** Open a station's card from search: the map goes to it. */
   openFromSearch(i: number): void;
   /** The search section for `q`, or null. */
@@ -47,9 +59,26 @@ export interface MetroStations {
   relabel(): void;
 }
 
+/** The map centre that shows `at` `pt` points above the centre of the screen at `zoom`, the map turned `bearingDeg`. */
+function above(at: { lon: number; lat: number }, zoom: number, pt: number, bearingDeg: number): [number, number] {
+  const m = pt * metresPerPt(zoom, at.lat),
+    b = (bearingDeg * Math.PI) / 180,
+    k = Math.PI / 180;
+  // The centre lies straight down the screen from the station: the bearing's opposite.
+  const east = -m * Math.sin(b),
+    north = -m * Math.cos(b);
+  return [at.lon + east / (111_320 * Math.cos(at.lat * k)), at.lat + north / 110_574];
+}
+
+/** Below this zoom only a tap on a station's disc itself opens it (§21). */
+export const METRO_NEAR_TAP_ZOOM = 14;
+
 export function createMetroStations(net: MetroNetwork, d: MetroStationsDeps): MetroStations {
   const marks = metroMarks(net);
   const complexOfMark = (m: MetroMark) => net.stationById.get(m.stations[0]!)?.complex ?? m.stations[0]!;
+  /** A mark's id in hit targets: its first station's (each station is in one mark), so a tap rings the disc tapped, not its complex's
+   *  biggest (the Airport MRT's 台北車站 is 400 m from the BL/R one). */
+  const markById = new Map(marks.map(m => [m.stations[0]!, m]));
   /** A complex's biggest mark (its interchange disc), for the ring and the camera. */
   const markOf = (complex: string): MetroMark | null => {
     const ids = new Set((net.complexes.get(complex) ?? []).map(s => s.id));
@@ -79,8 +108,11 @@ export function createMetroStations(net: MetroNetwork, d: MetroStationsDeps): Me
     d.announce(metroAnnounce(sheet, d.lang()));
     clearInterval(timer);
     timer = setInterval(render, CARD_REFRESH_MS);
-    const z = d.zoom();
-    if (frame || z < STATION_ZOOM - 1) d.reveal([mark.lon, mark.lat], Math.max(z, STATION_ZOOM));
+    const { zoom: z, bearing } = d.camera();
+    if (frame || z < STATION_ZOOM - 1) {
+      const zoom = Math.max(z, STATION_ZOOM);
+      d.reveal(above(mark, zoom, d.cardPx() / 2, bearing), zoom);
+    }
   };
   /** The card went away (✕, another card, a stop opened): the ring and exits go with it. */
   const closed = () => {
@@ -96,16 +128,21 @@ export function createMetroStations(net: MetroNetwork, d: MetroStationsDeps): Me
   };
 
   return {
-    hitsAt: coordinate =>
-      metroMarksNear(marks, coordinate, d.zoom()).map(({ mark, pt }) => ({
-        kind: 'metroStation',
-        id: complexOfMark(mark),
-        screenDistancePt: pt,
-      })),
-    tap: complex => {
-      if (open?.complex === complex) return close();
-      const near = markOf(complex);
-      if (near) show(complex, near, false);
+    hitsAt: coordinate => {
+      const z = d.camera().zoom;
+      return (
+        metroMarksNear(marks, coordinate, z)
+          // At city zooms a station's touch area covers much of the map: off its disc a tap there is a bare-map tap (it closes a card).
+          .filter(({ pt }) => z >= METRO_NEAR_TAP_ZOOM || pt <= METRO_DIRECT_PT)
+          .map(({ mark, pt }) => ({ kind: 'metroStation' as const, id: mark.stations[0]!, screenDistancePt: pt }))
+      );
+    },
+    tap: markId => {
+      const mark = markById.get(markId);
+      if (!mark) return;
+      const complex = complexOfMark(mark);
+      if (open?.complex === complex && open.mark === mark) return close();
+      show(complex, mark, false);
     },
     openFromSearch: i => {
       const r = rows[i];
@@ -120,12 +157,13 @@ export function createMetroStations(net: MetroNetwork, d: MetroStationsDeps): Me
       const chip = tr(lang, '捷運', 'MRT');
       const items = rows
         .map((r, i) => {
-          const spoken = `${tr(lang, `捷運${r.name}站`, `${r.name} station`)}${tr(lang, '，', ', ')}${r.lines
+          const lines = lineOrder(r.lines);
+          const spoken = `${metroFullName(r.name, lang)}${tr(lang, '，', ', ')}${lines
             .map(l => (lang === 'en' && l.nameEn) || l.nameZh)
             .join(tr(lang, '、', ', '))}`;
-          return `<li class="m"><button type="button" class="search-hit metro-hit" data-m="${i}" aria-label="${esc(spoken)}"><em aria-hidden="true">${esc(
+          return `<li class="m"><button type="button" class="search-hit metro-hit" data-m="${i}">${buttonNameHtml(spoken)}<em aria-hidden="true">${esc(
             chip,
-          )}</em><span class="search-hit-text" aria-hidden="true">${esc(r.name)}<small class="ms-hit-lines">${r.lines
+          )}</em><span class="search-hit-text" aria-hidden="true">${esc(r.name)}<small class="ms-hit-lines">${lines
             .map(l => lineDisc(l, 'ms-disc is-hit'))
             .join('')}</small></span></button></li>`;
         })
@@ -139,7 +177,7 @@ export function createMetroStations(net: MetroNetwork, d: MetroStationsDeps): Me
     closed,
     click: t => {
       if (!open || !d.planTo || !t.closest('.ms-plan')) return;
-      const to = { name: tr(d.lang(), `捷運${open.name}站`, `${open.name} station`), lat: open.mark.lat, lon: open.mark.lon };
+      const to = { name: metroFullName(open.name, d.lang()), lat: open.mark.lat, lon: open.mark.lon };
       close();
       d.planTo(to);
     },

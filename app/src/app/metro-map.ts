@@ -16,7 +16,7 @@ export interface MetroMapDeps {
     readonly kind: 'native' | 'gl';
     setMetro(state: MetroLayerState): void;
     setMetroStyle(style: MetroStyle | null): void;
-    setMetroTaps?(hitsAt: ((c: readonly [number, number]) => readonly HitTarget[]) | null, onTap: ((complex: string) => void) | null): void;
+    setMetroTaps?(hitsAt: ((c: readonly [number, number]) => readonly HitTarget[]) | null, onTap: ((markId: string) => void) | null): void;
   };
   /** The station card and search (step 3); absent: the layer only. */
   readonly stations?: MetroStationDeps;
@@ -118,7 +118,10 @@ export function wireMetroMap(d: MetroMapDeps): MetroMap {
     },
     sync,
     searchSection: q => stations?.section(q) ?? null,
-    searchChoose: i => stations?.choose(i),
+    // Search can close back onto an open stop or route (focus not the free map): the card would sit there with no ring, so it does not open.
+    searchChoose: i => {
+      if (d.focus() === 'normal') stations?.choose(i);
+    },
     paint: () => {
       const b = d.el('metrobtn');
       b.querySelector('.lab-name')!.textContent = tr(d.lang(), '捷運', 'MRT');

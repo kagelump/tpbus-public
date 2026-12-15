@@ -88,13 +88,16 @@
 .ms-row:first-child {
   border-top: 0;
 }
-.ms-row > .ms-disc {
+.ms-vis {
+  display: contents;
+}
+.ms-row .ms-vis > .ms-disc {
   align-self: center;
 }
 .ms-ends {
   flex: 1;
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .ms-dirs {
   flex: 1;

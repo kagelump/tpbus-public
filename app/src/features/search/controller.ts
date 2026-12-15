@@ -99,6 +99,8 @@ export class SearchController {
   placeRows: PlaceRow[] = [];
   /** Station rows the list shows now. */
   private metroCount = 0;
+  /** Whether the station section is drawn above the bus results. */
+  private metroTop = false;
   private tm: ReturnType<typeof setTimeout> | undefined;
   private attempt: Attempt | undefined;
   private composing = false;
@@ -141,7 +143,8 @@ export class SearchController {
         e.preventDefault();
         clearTimeout(this.tm);
         this.show();
-        if (this.hits[0]) this.choose(this.hits[0]);
+        // The first row on screen (a station's when its section leads, a place's when there is no bus result).
+        results.querySelector<HTMLButtonElement>('.search-hit')?.click();
       } else if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
@@ -177,14 +180,14 @@ export class SearchController {
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('.search-hit');
       if (!btn) return;
       if (btn.dataset.m !== undefined) {
-        this.endAttempt('chose', 'metro', rankBucket(+btn.dataset.m));
+        this.endAttempt('chose', 'metro', rankBucket((this.metroTop ? 0 : this.hits.length) + +btn.dataset.m));
         d.metro?.choose(+btn.dataset.m);
         return;
       }
       if (btn.dataset.p !== undefined) {
         const r = this.placeRows[+btn.dataset.p];
         if (r && !r.pending) {
-          this.endAttempt('chose', 'place', rankBucket(this.hits.length + +btn.dataset.p));
+          this.endAttempt('chose', 'place', rankBucket(this.hits.length + this.metroCount + +btn.dataset.p));
           d.places?.choose(r);
         }
         return;
@@ -224,7 +227,12 @@ export class SearchController {
   private choose(hit: SearchHit) {
     // Choosing a visible hit completes the search attempt before navigation closes the overlay.
     const index = this.hits.indexOf(hit);
-    this.endAttempt('chose', hit.kind === 'route' ? 'route' : 'stop', index < 0 ? 'none' : rankBucket(index));
+    // Ranks count rows as drawn: a station section above the buses comes first.
+    this.endAttempt(
+      'chose',
+      hit.kind === 'route' ? 'route' : 'stop',
+      index < 0 ? 'none' : rankBucket(index + (this.metroTop ? this.metroCount : 0)),
+    );
     this.d.choose(hit);
   }
   get isOpen() {
@@ -324,6 +332,7 @@ export class SearchController {
     // MRT stations: their own section, first when a station's name is (or starts with) the query, else after the buses.
     const metro = this.d.metro?.section(q) ?? null;
     this.metroCount = metro?.count ?? 0;
+    this.metroTop = !!metro?.top;
     // No bus result: show the places and stations alone (or the places' loading line) rather than "no match".
     const busHtml =
       !this.hits.length && (this.placeRows.length || placeState === 'loading' || this.metroCount)
@@ -333,11 +342,7 @@ export class SearchController {
     this.d.setMapContext(this.hits.flatMap(h => (h.kind === 'place' ? [h.placeId] : [])));
     setText(
       status,
-      searchResultsStatus(
-        this.hits,
-        lang,
-        (placeState === 'ready' ? Math.min(this.placeRows.length, MAX_PLACE_ROWS) : 0) + this.metroCount,
-      ),
+      searchResultsStatus(this.hits, lang, placeState === 'ready' ? Math.min(this.placeRows.length, MAX_PLACE_ROWS) : 0, this.metroCount),
     );
     if (snap) restoreFocus(results, snap, () => results.querySelector<HTMLElement>('.search-hit'), true);
     // The attempt's outcome follows what the list settled on; a typed character mid-composition never shows here (show() waits).

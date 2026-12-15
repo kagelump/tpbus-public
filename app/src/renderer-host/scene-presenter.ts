@@ -62,8 +62,8 @@ export interface ScenePresenterCallbacks {
    * target ranks with the renderer's own. Absent: none.
    */
   metroHitsAt?: (coordinate: readonly [number, number]) => readonly HitTarget[];
-  /** An MRT station tapped: its complex id. */
-  onMetroStationTap?: (complexId: Id) => void;
+  /** An MRT station tapped: the id of the disc tapped (its first station id). */
+  onMetroStationTap?: (markId: Id) => void;
   onEmptyMapTap?: (coordinate: readonly [number, number]) => void;
   /** A long press (renderers that send it): where, in the map view, and the stop under it, if one is. */
   onLongPress?: (

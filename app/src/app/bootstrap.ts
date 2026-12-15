@@ -182,7 +182,7 @@ import { loadWithRetry } from '../ui/startup-error';
 import { RecentsStore } from '../core/recents';
 import { visibleCentre } from '../core/zero-state';
 import { MapIntentStore } from '../presentation/map-intent';
-import { CameraDirector, EVERY_AXIS, sceneAnchor, sceneFit, sceneOpen } from '../presentation/camera-director';
+import { CameraDirector, EVERY_AXIS, cameraEase, sceneAnchor, sceneFit, sceneOpen } from '../presentation/camera-director';
 import type { Here, PlanController } from '../features/plan/controller';
 import type { PlanDestination } from '../features/plan/model';
 import type { PlanScreen } from '../features/plan/screen';
@@ -4052,9 +4052,9 @@ export function bootstrap(env: AppEnv): void {
     stations: {
       card: ensureMapCard,
       now: Date.now,
-      zoom: () => mapHost.camera().zoom,
+      camera: () => mapHost.camera(),
       reveal: (center, zoom) =>
-        void cameraDirector.request(sceneFit('recenter', { ...snapshotCamera(), center, zoom }, routeMap.ROUTE_FIT_DURATION_MS)),
+        void cameraDirector.request(cameraEase('recenter', { ...snapshotCamera(), center, zoom }, routeMap.ROUTE_FIT_DURATION_MS)),
       announce,
       planTo: p => openPlan({ kind: 'place', ...p }),
       fix: userFix,

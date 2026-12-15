@@ -6,9 +6,10 @@
 import './metro.css';
 import { tr, type Lang } from '../../core/i18n';
 import type { MetroLine, MetroNetwork } from '../../core/metro';
-import { metroRowSpoken, metroRowView, metroStationSheet, type MetroStationSheet } from '../../core/metro-station';
+import { metroFullName, metroRowSpoken, metroRowView, metroStationSheet, type MetroStationSheet } from '../../core/metro-station';
 import type { MetroMark } from '../../core/metro-style';
 import type { MetroSelection } from '../../renderer-api';
+import { buttonNameHtml } from '../../ui/button-name';
 import { esc } from '../../ui/cards';
 import { ICON_CLOSE } from '../../ui/icons';
 
@@ -18,13 +19,15 @@ const DIRECTIONS =
   '<svg class="ms-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21.71 11.29l-9-9a.996.996 0 0 0-1.41 0l-9 9a.996.996 0 0 0 0 1.41l9 9c.39.39 1.02.39 1.41 0l9-9a.996.996 0 0 0 0-1.41zM14 14.5V12h-4v3H8v-4c0-.55.45-1 1-1h5V7.5l3.5 3.5-3.5 3.5z"/></svg>';
 
 /** Lines whose colour is pale: their disc's letters are dark. */
-const PALE = new Set(['Y', 'O', 'LB']);
+const PALE = new Set(['Y', 'O', 'LB', 'K']);
 /** The operators' order on the card: Taipei Metro first, the Airport MRT last. */
 const OPERATOR_ORDER = ['TRTC', 'NTMC', 'NTDLRT', 'NTALRT', 'TYMC'];
 /** The camera comes this close for a tapped station, so its exits show (design §2: about z16.8). */
 export const STATION_ZOOM = 16.8;
 /** The nearest exit is marked only when the rider is this close (metres). */
 const NEAR_EXIT_M = 500;
+/** Two exits with one label this close are one (an interchange's lines list it twice). */
+const SAME_EXIT_M = 25;
 
 export const lineDisc = (l: MetroLine, cls = 'ms-disc') =>
   `<span class="${cls}${PALE.has(l.id) ? ' is-pale' : ''}" style="background:${esc(l.colour || '#183d33')}" aria-hidden="true">${esc(l.id)}</span>`;
@@ -34,20 +37,27 @@ const order = (l: MetroLine) => {
   return i < 0 ? OPERATOR_ORDER.length : i;
 };
 
-/** The card's HTML for `sheet`. `canPlan`: the plan-a-trip-here button shows. */
+/** The lines in the card's order (Taipei Metro first, the Airport MRT last), each once. Search rows use the same order. */
+export function lineOrder<T extends { line: MetroLine } | MetroLine>(xs: readonly T[]): T[] {
+  const l = (x: T) => ('line' in x ? x.line : x) as MetroLine;
+  return [...xs].sort((a, b) => order(l(a)) - order(l(b)) || (l(a).id < l(b).id ? -1 : 1));
+}
+
+/** The card's HTML for `sheet`. `canPlan`: the plan-a-trip-here button shows. Everything spoken is in `.sr-only` text: the visible parts
+ *  are hidden from screen readers (an `aria-label` on a plain element is often not read). */
 export function metroCardHtml(sheet: MetroStationSheet, lang: Lang, canPlan: boolean): string {
-  const rows = [...sheet.rows].sort((a, b) => order(a.line) - order(b.line) || (a.line.id < b.line.id ? -1 : 1));
+  const rows = lineOrder(sheet.rows);
   const seen = new Set<string>();
-  const discs = rows
-    .filter(r => !seen.has(r.line.id) && seen.add(r.line.id))
-    .map(r => lineDisc(r.line, 'ms-disc is-small'))
-    .join('');
-  const spokenLines = [...seen].map(id => rows.find(r => r.line.id === id)!.line).map(l => (lang === 'en' && l.nameEn) || l.nameZh);
-  const title = tr(lang, `捷運${sheet.name}站`, `${sheet.name} station`);
+  const lines = rows.filter(r => !seen.has(r.line.id) && seen.add(r.line.id)).map(r => r.line);
+  // One line: its disc is on the row already, so the title has none.
+  const discs =
+    lines.length > 1 ? `<span class="ms-discs" aria-hidden="true">${lines.map(l => lineDisc(l, 'ms-disc is-small')).join('')}</span>` : '';
+  const spokenLines = lines.map(l => (lang === 'en' && l.nameEn) || l.nameZh);
+  const title = metroFullName(sheet.name, lang);
   let h =
-    `<div class="mc-head ms-head"><div class="ms-titles"><div class="mc-title ms-name" id="mc-title" aria-label="${esc(
+    `<div class="mc-head ms-head"><div class="ms-titles"><div class="mc-title ms-name" id="mc-title">${buttonNameHtml(
       `${title}${tr(lang, '，', ', ')}${spokenLines.join(tr(lang, '、', ', '))}`,
-    )}">${esc(sheet.name)}</div><span class="ms-discs">${discs}</span></div><span class="ms-actions">` +
+    )}<span aria-hidden="true">${esc(sheet.name)}</span></div>${discs}</div><span class="ms-actions">` +
     (canPlan
       ? `<button class="ms-plan" type="button" aria-label="${esc(tr(lang, '到這裡的路線', 'Routes to here'))}">${DIRECTIONS}</button>`
       : '') +
@@ -55,25 +65,31 @@ export function metroCardHtml(sheet: MetroStationSheet, lang: Lang, canPlan: boo
   h += '<ul class="ms-rows">';
   for (const r of rows) {
     const v = metroRowView(r, lang);
-    const label = esc(metroRowSpoken(r, lang));
+    const spoken = buttonNameHtml(metroRowSpoken(r, lang));
     if (v.kind === 'line') {
       const trail =
         v.trailTone === 'est'
           ? `<span class="ms-when is-est">${EVERY}${esc(v.trail)}</span>`
           : `<span class="ms-when is-closed">${esc(v.trail)}</span>`;
-      h += `<li class="ms-row" aria-label="${label}">${lineDisc(r.line)}<span class="ms-ends" aria-hidden="true">${esc(v.text)}</span>${trail}</li>`;
+      h += `<li class="ms-row">${spoken}<span class="ms-vis" aria-hidden="true">${lineDisc(r.line)}<span class="ms-ends">${esc(v.text)}</span>${trail}</span></li>`;
     } else {
-      h += `<li class="ms-row is-dirs" aria-label="${label}">${lineDisc(r.line)}<span class="ms-dirs" aria-hidden="true">${v.dirs
+      h += `<li class="ms-row is-dirs">${spoken}<span class="ms-vis" aria-hidden="true">${lineDisc(r.line)}<span class="ms-dirs">${v.dirs
         .map(
           d =>
             `<span class="ms-dir${d.trailTone === 'gone' ? ' is-gone' : ''}"><span class="ms-ends">${esc(d.text)}</span><span class="ms-when is-${
               d.trailTone
             }">${d.trailTone === 'est' ? EVERY : ''}${esc(d.trail)}</span></span>`,
         )
-        .join('')}</span></li>`;
+        .join('')}</span></span></li>`;
     }
   }
   return h + '</ul>';
+}
+
+/** An exit's label as riders see it on the station's signs: `A1-E3` → `3`, `LB01-3` → `3`, `M8` stays; an unnumbered exit (`0`) none. */
+export function exitLabel(raw: string): string {
+  const s = raw.replace(/^.*-E?/, '');
+  return s === '0' ? '' : s;
 }
 
 /** The ring and exits the map draws for the open station (the scene's `metro.selected`). `from`: the rider, for the nearest exit. */
@@ -85,12 +101,13 @@ export function metroSelection(
 ): MetroSelection {
   const ids = new Set((net.complexes.get(complex) ?? []).map(s => s.id));
   const exits = net.exits.filter(e => ids.has(e.station));
-  // The same exit can be listed for two lines of one interchange (台北車站): draw each place once.
-  const seen = new Set<string>();
-  const unique = exits.filter(e => {
-    const k = `${e.exit}@${e.lon.toFixed(4)},${e.lat.toFixed(4)}`;
-    return !seen.has(k) && seen.add(k);
-  });
+  // The same exit can be listed for two lines of one interchange (台北車站 M8, a few metres apart): one disc per label within 25 m.
+  const unique: typeof exits = [];
+  for (const e of exits) {
+    const label = exitLabel(e.exit);
+    if (label && unique.some(u => exitLabel(u.exit) === label && metres(u, e) <= SAME_EXIT_M)) continue;
+    unique.push(e);
+  }
   let near = -1;
   if (from) {
     let best = NEAR_EXIT_M;
@@ -104,7 +121,7 @@ export function metroSelection(
   }
   return {
     at: [mark.lon, mark.lat],
-    exits: unique.map((e, i) => ({ at: [e.lon, e.lat] as const, label: e.exit, ...(i === near ? { near: true } : {}) })),
+    exits: unique.map((e, i) => ({ at: [e.lon, e.lat] as const, label: exitLabel(e.exit), ...(i === near ? { near: true } : {}) })),
   };
 }
 
@@ -118,8 +135,8 @@ export const CARD_REFRESH_MS = 30_000;
 
 /** The spoken announcement when a station opens: its name and lines. */
 export function metroAnnounce(sheet: MetroStationSheet, lang: Lang): string {
-  const lines = [...new Set(sheet.rows.map(r => (lang === 'en' && r.line.nameEn) || r.line.nameZh))];
-  return tr(lang, `捷運${sheet.name}站，${lines.join('、')}`, `${sheet.name} station, ${lines.join(', ')}`);
+  const lines = [...new Set(lineOrder(sheet.rows).map(r => (lang === 'en' && r.line.nameEn) || r.line.nameZh))];
+  return `${metroFullName(sheet.name, lang)}${tr(lang, '，', ', ')}${lines.join(tr(lang, '、', ', '))}`;
 }
 
 export { metroStationSheet };

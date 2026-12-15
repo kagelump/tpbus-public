@@ -5,7 +5,7 @@ import type { MapCard } from '../../ui/map-card';
 import type { MetroStations, MetroStationsDeps } from './controller';
 
 /** What the station card needs from the app (app/metro-map hands it over). */
-export interface MetroStationDeps extends Omit<MetroStationsDeps, 'card' | 'select' | 'lang'> {
+export interface MetroStationDeps extends Omit<MetroStationsDeps, 'card' | 'select' | 'lang' | 'cardPx'> {
   /** The bottom card over the map, created on demand. */
   card(): MapCard;
   /** A station's card opened (usage). */
@@ -27,7 +27,7 @@ export function wireStations(
   app: {
     lang: MetroStationsDeps['lang'];
     select(sel: MetroSelection | null): void;
-    setTaps?(hitsAt: ((c: readonly [number, number]) => readonly HitTarget[]) | null, onTap: ((complex: string) => void) | null): void;
+    setTaps?(hitsAt: ((c: readonly [number, number]) => readonly HitTarget[]) | null, onTap: ((markId: string) => void) | null): void;
   },
 ): MetroStationWiring {
   let wired = false;
@@ -52,12 +52,18 @@ export function wireStations(
       },
     },
     select: app.select,
+    cardPx: () => document.getElementById('mapcard')?.offsetHeight ?? 0,
   });
   let live = false;
+  let lang = app.lang();
   return {
     setLive: on => {
       if (!on) s.close();
-      else s.relabel(); // the language may have changed
+      else if (app.lang() !== lang) {
+        // the language changed: the open card is redrawn (not on every sync: one comes with each camera settle, and a redraw moves focus)
+        lang = app.lang();
+        s.relabel();
+      }
       if (on === live) return;
       live = on;
       app.setTaps?.(

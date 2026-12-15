@@ -3,7 +3,16 @@
 // closed line says when the first train is. Times are the timetable's (core/metro.ts), never live: frequencies read `每 N 分`, never a
 // countdown. In the MRT chunk (features/metro): nothing here is in the launch bundle.
 import { tr, type Lang } from './i18n';
-import { firstLastAt, formatServiceMinute, headwayAt, metroStationName, serviceTime, type MetroLine, type MetroNetwork } from './metro';
+import {
+  firstLastAt,
+  formatServiceMinute,
+  headwayAt,
+  metroStationName,
+  serviceTime,
+  type MetroLine,
+  type MetroNetwork,
+  type MetroPattern,
+} from './metro';
 import { metroShortName, type MetroMark } from './metro-style';
 
 /** Within this many minutes of a direction's last train the line's row splits per direction and says when it is (design §2). */
@@ -22,7 +31,7 @@ export type MetroDirState =
   | { kind: 'closed'; first: number | null };
 
 export interface MetroDirection {
-  /** The station trains run towards (the farthest of this line's services from here). */
+  /** Where this row's trains go: the branch's terminus, or near the last train the farthest place a train still goes to tonight. */
   toward: string;
   state: MetroDirState;
 }
@@ -31,10 +40,15 @@ export interface MetroLineRow {
   line: MetroLine;
   /** The station on this line (an interchange has one per line). */
   station: string;
-  /** The line's two ends as seen from here: the longest service through the station, first and last stop. */
-  ends: readonly [string, string];
-  /** One per direction trains leave this station in (one at a terminus). */
+  /**
+   * The line's ends as seen from here: each side's branch termini joined with `/` (`南勢角 ⇄ 蘆洲/迴龍`). One entry at a terminus (trains
+   * leave it one way only): the row then reads `往 …`.
+   */
+  ends: readonly string[];
+  /** One per branch trains leave this station on (one per direction on a line without branches). */
   dirs: readonly MetroDirection[];
+  /** How often trains run now, each direction's services combined, the less frequent direction (null: not published). */
+  lineHeadway: number | null;
 }
 
 export interface MetroStationSheet {
@@ -48,6 +62,11 @@ const name = (net: MetroNetwork, id: string, lang: Lang) => {
   return s ? metroShortName(metroStationName(s, lang)) : id;
 };
 
+/** A station's full name for speech, the planner and titles: 「捷運中山站」, 「捷運台北車站」 (its 站 not doubled); "Zhongshan Station". */
+export function metroFullName(short: string, lang: Lang): string {
+  return tr(lang, `捷運${short}${short.endsWith('站') ? '' : '站'}`, /\bstation$/i.test(short) ? short : `${short} Station`);
+}
+
 /** Headways combine across the services calling here (R-1 and R-2): one train every 1/Σ(1/h) minutes, rounded up. */
 function combined(hs: readonly number[]): number | null {
   const pos = hs.filter(h => h > 0);
@@ -55,25 +74,75 @@ function combined(hs: readonly number[]): number | null {
   return Math.ceil(1 / pos.reduce((n, h) => n + 1 / h, 0));
 }
 
-/** The direction's state at `ms`: from the timetable's first and last trains, and the services' headways now. */
-function dirState(net: MetroNetwork, station: string, dests: readonly string[], patterns: readonly string[], ms: number): MetroDirState {
-  const { minute } = serviceTime(ms);
-  let first = Infinity,
-    last = -Infinity;
-  for (const d of dests) {
-    const fl = firstLastAt(net, station, d, ms);
-    if (!fl) continue;
-    first = Math.min(first, fl.first);
-    last = Math.max(last, fl.last);
+const headwayNow = (net: MetroNetwork, patterns: readonly MetroPattern[], ms: number) =>
+  patterns.map(p => headwayAt(net, p.id, ms)?.max).filter((h): h is number => h !== undefined);
+
+/** Whether `p` only runs part of `q` (a short run, or an express over it): same line and way, every station of `p` on `q`. */
+const shortOf = (p: MetroPattern, q: MetroPattern) =>
+  p !== q &&
+  p.line === q.line &&
+  p.direction === q.direction &&
+  p.stations.length < q.stations.length &&
+  p.stations.every(id => q.stations.includes(id));
+
+/** A branch leaving `station`: its full service and the short runs over it, with where each goes, farthest first. */
+interface Branch {
+  direction: number;
+  terminus: string;
+  patterns: readonly MetroPattern[];
+  /** Each service's last stop, farthest along the branch first (the terminus first). */
+  dests: readonly string[];
+}
+
+/** The branches trains leave `station` on: per direction, each full service (not a short run of another) and the short runs over it. */
+function branchesAt(net: MetroNetwork, lineId: string, station: string): Branch[] {
+  const leaving = net.patterns.filter(p => p.line === lineId && p.stations.indexOf(station) >= 0 && p.stations.at(-1) !== station);
+  const full = leaving
+    .filter(p => !leaving.some(q => shortOf(p, q)))
+    // the shorter branch first (蘆洲 before 迴龍), then by id: a rebuild draws the same text
+    .sort((a, b) => a.direction - b.direction || a.stations.length - b.stations.length || (a.id < b.id ? -1 : 1));
+  const out: Branch[] = [];
+  for (const q of full) {
+    const terminus = q.stations.at(-1)!;
+    if (out.some(b => b.direction === q.direction && b.terminus === terminus)) continue;
+    const runs = [q, ...leaving.filter(p => shortOf(p, q))];
+    const dests = [...new Set(runs.map(p => p.stations.at(-1)!))].sort((a, b) => q.stations.indexOf(b) - q.stations.indexOf(a));
+    out.push({ direction: q.direction, terminus, patterns: runs, dests });
   }
-  const hs = patterns.map(p => headwayAt(net, p, ms)?.max).filter((h): h is number => h !== undefined);
-  const known = Number.isFinite(last);
-  if (known && minute > last) return { kind: 'gone' };
-  if (known && minute < first) return { kind: 'closed', first };
-  if (known && last - minute <= LAST_TRAIN_SOON_MIN) return { kind: 'last', last, urgent: last - minute <= LAST_TRAIN_URGENT_MIN };
-  // No first/last data: no published headway now means no service now.
-  if (!known && !hs.length) return { kind: 'closed', first: null };
-  return { kind: 'running', headway: combined(hs) };
+  return out;
+}
+
+/**
+ * A branch's state at `ms`: before its first train, when that is; within an hour of the last train that goes all the way, that train
+ * (`toward` its own destination); once it has gone, the last train to the next-farthest place still served; then 末班已過. Each time is
+ * paired with the place that train goes, never the latest time of any train (a 23:38 to the airport is not a 23:38 to 老街溪).
+ */
+function branchState(
+  net: MetroNetwork,
+  station: string,
+  b: Branch,
+  ms: number,
+  lang: Lang,
+): { toward: string; state: MetroDirState; dests: readonly string[] } {
+  const { minute } = serviceTime(ms);
+  const fls = b.dests.map(d => ({ d, fl: firstLastAt(net, station, d, ms) }));
+  const known = fls.filter((x): x is { d: string; fl: { first: number; last: number } } => !!x.fl);
+  const hs = headwayNow(net, b.patterns, ms);
+  const toward = name(net, b.terminus, lang);
+  if (!known.length)
+    return { toward, state: hs.length ? { kind: 'running', headway: combined(hs) } : { kind: 'closed', first: null }, dests: b.dests };
+  const first = Math.min(...known.map(x => x.fl.first));
+  if (minute < first) return { toward, state: { kind: 'closed', first }, dests: b.dests };
+  const next = known.find(x => x.fl.last >= minute);
+  if (!next) return { toward, state: { kind: 'gone' }, dests: b.dests };
+  const left = next.fl.last - minute;
+  if (left <= LAST_TRAIN_SOON_MIN)
+    return {
+      toward: name(net, next.d, lang),
+      state: { kind: 'last', last: next.fl.last, urgent: left <= LAST_TRAIN_URGENT_MIN },
+      dests: b.dests,
+    };
+  return { toward, state: { kind: 'running', headway: combined(hs) }, dests: b.dests };
 }
 
 /** The next service day's first train (the line has closed for the night): its table, from 04:00 Taipei time. */
@@ -97,59 +166,58 @@ export function metroStationSheet(net: MetroNetwork, complex: string, ms: number
     for (const lineId of s.lines) {
       const line = net.lineById.get(lineId);
       if (!line) continue;
-      const through = net.patterns.filter(p => p.line === lineId && p.stations.includes(s.id));
-      if (!through.length) continue;
-      const longest = [...through].sort((a, b) => b.stations.length - a.stations.length || (a.id < b.id ? -1 : 1))[0]!;
-      const ends: [string, string] = [name(net, longest.stations[0]!, lang), name(net, longest.stations.at(-1)!, lang)];
-      const byDir = new Map<number, typeof through>();
-      for (const p of through) {
-        const i = p.stations.indexOf(s.id);
-        if (i < 0 || i === p.stations.length - 1) continue; // ends here: no train leaves this way on it
-        byDir.set(p.direction, [...(byDir.get(p.direction) ?? []), p]);
-      }
-      const dirs: { toward: string; state: MetroDirState; dests: readonly string[] }[] = [];
-      for (const dir of [...byDir.keys()].sort()) {
-        const ps = byDir.get(dir)!;
-        const far = [...ps].sort((a, b) => b.stations.length - a.stations.length || (a.id < b.id ? -1 : 1))[0]!;
-        const dests = [...new Set(ps.map(p => p.stations.at(-1)!))];
-        const state = dirState(
-          net,
-          s.id,
-          dests,
-          ps.map(p => p.id),
-          ms,
-        );
-        dirs.push({ toward: name(net, far.stations.at(-1)!, lang), state, dests });
-      }
-      // Every direction's last train gone: the line is closed for the night, and says when it opens.
-      if (dirs.length && dirs.every(d => d.state.kind === 'gone'))
-        for (const d of dirs) d.state = { kind: 'closed', first: nextFirst(net, s.id, d.dests, ms) };
-      if (dirs.length) rows.push({ line, station: s.id, ends, dirs: dirs.map(({ toward, state }) => ({ toward, state })) });
+      // Direction 1 first: its termini are the left end of `ends` (BL: 頂埔 ⇄ 南港展覽館).
+      const branches = branchesAt(net, lineId, s.id).sort((a, b) => b.direction - a.direction);
+      if (!branches.length) continue;
+      const dirs = branches.map(b => branchState(net, s.id, b, ms, lang));
+      // Every branch's last train gone: the line is closed for the night, and says when it opens.
+      if (dirs.every(d => d.state.kind === 'gone'))
+        dirs.forEach((d, i) => {
+          d.state = { kind: 'closed', first: nextFirst(net, s.id, d.dests, ms) };
+          d.toward = name(net, branches[i]!.terminus, lang);
+        });
+      const ends = [...new Set(branches.map(b => b.direction))].map(dir =>
+        branches
+          .filter(b => b.direction === dir)
+          .map(b => name(net, b.terminus, lang))
+          .join('/'),
+      );
+      // The line row's headway: each direction's services combined (R-1 and R-2 share the trunk), the worse direction shown.
+      const perDir = [...new Set(branches.map(b => b.direction))].map(dir =>
+        combined(headwayNow(net, [...new Set(branches.filter(b => b.direction === dir).flatMap(b => b.patterns))], ms)),
+      );
+      rows.push({
+        line,
+        station: s.id,
+        ends,
+        dirs: dirs.map(({ toward, state }) => ({ toward, state })),
+        lineHeadway: perDir.some(h => h === null) ? null : Math.max(...(perDir as number[])),
+      });
     }
   const first = members[0]!;
   return { name: metroShortName(metroStationName(first, lang)), rows };
 }
 
-/** How a line's row reads now: one line for the whole line, or one per direction (design §2's edge states). */
+/** How a line's row reads now: one line for the whole line, or one per branch (design §2's edge states). */
 export type MetroRowView =
   | { kind: 'line'; text: string; trail: string; trailTone: 'est' | 'closed' }
-  | { kind: 'dirs'; dirs: readonly { text: string; trail: string; trailTone: 'est' | 'last' | 'urgent' | 'gone' }[] };
+  | { kind: 'dirs'; dirs: readonly { text: string; trail: string; trailTone: 'est' | 'last' | 'urgent' | 'gone' | 'closed' }[] };
 
 /** `每 N 分` / `every N min` (no headway known: `?`). */
 export function everyText(h: number | null, lang: Lang): string {
   return h === null ? '?' : tr(lang, `每 ${h} 分`, `every ${h} min`);
 }
 
+const toText = (lang: Lang, place: string) => tr(lang, `往 ${place}`, `To ${place}`);
+
 /** The row as the sheet shows it. */
 export function metroRowView(r: MetroLineRow, lang: Lang): MetroRowView {
-  const both = `${r.ends[0]} ⇄ ${r.ends[1]}`;
+  const both = r.ends.length > 1 ? r.ends.join(' ⇄ ') : toText(lang, r.ends[0] ?? '');
   const states = r.dirs.map(d => d.state);
   if (states.every(s => s.kind === 'running')) {
-    const hs = states.map(s => (s as { headway: number | null }).headway);
-    const worst = hs.some(h => h === null) ? null : Math.max(...(hs as number[]));
-    return { kind: 'line', text: both, trail: everyText(worst, lang), trailTone: 'est' };
+    return { kind: 'line', text: both, trail: everyText(r.lineHeadway, lang), trailTone: 'est' };
   }
-  // Closed both ways (before the first train, or after every last one): when the first train is.
+  // Closed every way (before the first train, or after every last one): when the first train is.
   if (states.every(s => s.kind === 'closed' || s.kind === 'gone')) {
     const firsts = states.map(s => (s.kind === 'closed' ? s.first : null)).filter((f): f is number => f !== null);
     const trail = firsts.length
@@ -160,7 +228,7 @@ export function metroRowView(r: MetroLineRow, lang: Lang): MetroRowView {
   return {
     kind: 'dirs',
     dirs: r.dirs.map(d => {
-      const text = tr(lang, `往 ${d.toward}`, `To ${d.toward}`);
+      const text = toText(lang, d.toward);
       const s = d.state;
       if (s.kind === 'last')
         return {
@@ -168,26 +236,37 @@ export function metroRowView(r: MetroLineRow, lang: Lang): MetroRowView {
           trail: tr(lang, `末班 ${formatServiceMinute(s.last)}`, `Last ${formatServiceMinute(s.last)}`),
           trailTone: s.urgent ? 'urgent' : 'last',
         };
-      if (s.kind === 'gone' || s.kind === 'closed') return { text, trail: tr(lang, '末班已過', 'Last train gone'), trailTone: 'gone' };
+      // Not started yet this way (an early morning, one direction running): when its first train is, never "gone".
+      if (s.kind === 'closed')
+        return s.first === null
+          ? { text, trail: tr(lang, '今日已收班', 'Closed'), trailTone: 'closed' }
+          : { text, trail: tr(lang, `首班 ${formatServiceMinute(s.first)}`, `First ${formatServiceMinute(s.first)}`), trailTone: 'closed' };
+      if (s.kind === 'gone') return { text, trail: tr(lang, '末班已過', 'Last train gone'), trailTone: 'gone' };
       return { text, trail: everyText(s.headway, lang), trailTone: 'est' };
     }),
   };
 }
 
+/** `約每 5 分一班（時刻表，不是即時）`: a timetable frequency, spoken. */
+const everySpoken = (trail: string, lang: Lang) =>
+  trail === '?'
+    ? tr(lang, '班距未公布', 'frequency not published')
+    : tr(lang, `約${trail}一班（時刻表，不是即時）`, `about ${trail} (timetable, not live)`);
+
 /** A row for a screen reader (design §6): 「淡水信義線，往淡水與廣慈/奉天宮，約每 5 分一班（時刻表，不是即時）」. */
 export function metroRowSpoken(r: MetroLineRow, lang: Lang): string {
   const v = metroRowView(r, lang);
   const lineName = lang === 'en' && r.line.nameEn ? r.line.nameEn : r.line.nameZh;
+  const sep = tr(lang, '，', ', ');
   if (v.kind === 'line') {
-    const when =
-      v.trailTone === 'est'
-        ? v.trail === '?'
-          ? tr(lang, '班距未公布', 'frequency not published')
-          : tr(lang, `約${v.trail}一班（時刻表，不是即時）`, `about ${v.trail} (timetable, not live)`)
-        : v.trail;
-    return tr(lang, `${lineName}，往${r.ends[0]}與${r.ends[1]}，${when}`, `${lineName}, to ${r.ends[0]} and ${r.ends[1]}, ${when}`);
+    const when = v.trailTone === 'est' ? everySpoken(v.trail, lang) : v.trail;
+    const where =
+      r.ends.length > 1
+        ? tr(lang, `往${r.ends[0]}與${r.ends[1]}`, `to ${r.ends[0]} and ${r.ends[1]}`)
+        : tr(lang, `往${r.ends[0] ?? ''}`, `to ${r.ends[0] ?? ''}`);
+    return [lineName, where, when].join(sep);
   }
-  return [lineName, ...v.dirs.map(d => `${d.text} ${d.trail}`)].join(tr(lang, '，', ', '));
+  return [lineName, ...v.dirs.map(d => `${d.text} ${d.trailTone === 'est' ? everySpoken(d.trail, lang) : d.trail}`)].join(sep);
 }
 
 // ---- Search (design §3) ----

@@ -4,6 +4,7 @@ import { parseMetroNetwork } from '../src/core/metro';
 import { metroMarks } from '../src/core/metro-style';
 import {
   METRO_TAP_PT,
+  metroFullName,
   metresPerPt,
   metroMarksNear,
   metroRowView,
@@ -12,7 +13,9 @@ import {
   searchMetroStations,
   wantsMetro,
 } from '../src/core/metro-station';
-import { metroCardHtml, metroSelection } from '../src/features/metro/station';
+import { exitLabel, metroCardHtml, metroSelection } from '../src/features/metro/station';
+import { createMetroStations, METRO_NEAR_TAP_ZOOM } from '../src/features/metro/controller';
+import { searchResultsStatus } from '../src/ui/search';
 import { sortHitCandidates } from '../src/renderer-api/interaction';
 
 const net = parseMetroNetwork(JSON.parse(readFileSync(new URL('../public/geo/metro.json', import.meta.url), 'utf8')))!;
@@ -114,5 +117,126 @@ describe('MRT station taps (contract §21)', () => {
     expect(sortHitCandidates([stop(14), station(4)])[0]!.kind).toBe('metroStation');
     expect(sortHitCandidates([stop(2), station(8)])[0]!.kind).toBe('stop');
     expect(sortHitCandidates([stop(20), station(16)])[0]!.kind).toBe('stop');
+  });
+});
+
+describe('MRT station card: review fixes (2026-12-15)', () => {
+  const dirs = (v: ReturnType<typeof metroRowView> | undefined) => (v?.kind === 'dirs' ? v.dirs.map(d => `${d.text} ${d.trail}`) : []);
+  it('pairs each last train with where it goes (A1: 老街溪 23:08, then the airport 23:38)', () => {
+    expect(dirs(rows('A1', at('22:45')).A)).toEqual(['往 老街溪 末班 23:08']);
+    expect(dirs(rows('A1', at('23:20')).A)).toEqual(['往 機場第二航廈 末班 23:38']);
+  });
+  it('joins branch termini with / and keeps one terminus on a branch', () => {
+    expect(rows('O11', at('08:30')).O).toMatchObject({ kind: 'line', text: '南勢角 ⇄ 蘆洲/迴龍' });
+    expect(rows('V05', at('08:30')).V).toMatchObject({ kind: 'line', text: '紅樹林 ⇄ 崁頂/淡水漁人碼頭' });
+    expect(rows('O15', at('08:30')).O).toMatchObject({ kind: 'line', text: '南勢角 ⇄ 迴龍' });
+    // near the last trains a branched direction gets one line per branch, each its own time
+    expect(dirs(rows('O11', at('00:30', 17)).O)).toEqual(
+      expect.arrayContaining([expect.stringMatching(/^往 蘆洲 末班/), expect.stringMatching(/^往 迴龍 末班/)]),
+    );
+  });
+  it('a terminus reads 往 its one way', () => {
+    const r = rows('BL01', at('08:30'));
+    expect(r.BL).toMatchObject({ kind: 'line', text: '往 南港展覽館' });
+    expect(r.LB).toMatchObject({ kind: 'line', text: '往 鶯桃福德' });
+  });
+  it('a direction not yet running says its first train, never "last train gone"', () => {
+    const r = dirs(rows('R11', at('06:02')).R);
+    expect(r.some(t => t.includes('末班已過'))).toBe(false);
+    expect(r).toEqual(expect.arrayContaining([expect.stringMatching(/首班 06:0\d$/)]));
+  });
+  it('one full name, its 站 never doubled', () => {
+    expect(metroFullName('台北車站', 'zh-Hant')).toBe('捷運台北車站');
+    expect(metroFullName('中山', 'zh-Hant')).toBe('捷運中山站');
+    expect(metroFullName('Taipei Main Station', 'en')).toBe('Taipei Main Station');
+    expect(metroFullName('Zhongshan', 'en')).toBe('Zhongshan Station');
+    const html = metroCardHtml(metroStationSheet(net, 'BL12', at('10:00'), 'zh-Hant')!, 'zh-Hant', true);
+    expect(html).toContain('捷運台北車站，');
+    expect(html).not.toContain('台北車站站');
+  });
+  it('a one-line station has no discs in its title', () => {
+    expect(metroCardHtml(metroStationSheet(net, 'BL03', at('10:00'), 'zh-Hant')!, 'zh-Hant', true)).not.toContain('ms-discs');
+    expect(metroCardHtml(metroStationSheet(net, 'BL12', at('10:00'), 'zh-Hant')!, 'zh-Hant', true)).toContain('ms-discs');
+  });
+  it('exit labels as on the signs, one per place', () => {
+    expect(exitLabel('A1-E3')).toBe('3');
+    expect(exitLabel('A2-E1A')).toBe('1A');
+    expect(exitLabel('LB01-3')).toBe('3');
+    expect(exitLabel('M8')).toBe('M8');
+    expect(exitLabel('0')).toBe('');
+    const tpe = marks.find(k => k.stations.includes('BL12'))!;
+    const labels = metroSelection(net, tpe, net.stationById.get('BL12')!.complex, null)
+      .exits.map(e => e.label)
+      .filter(Boolean);
+    expect(labels.filter(l => l === 'M8')).toHaveLength(1);
+    expect(labels.every(l => !/-/.test(l))).toBe(true);
+  });
+});
+
+describe('MRT station taps: the disc tapped, and city zooms', () => {
+  const card = {
+    html: '',
+    open: false,
+    showMetro(h: string) {
+      this.html = h;
+      this.open = true;
+    },
+    close() {
+      this.open = false;
+    },
+    isOpen() {
+      return this.open;
+    },
+    kind: 'metro',
+  };
+  const make = (zoom: number) => {
+    const reveals: [number, number][] = [];
+    const sels: unknown[] = [];
+    const s = createMetroStations(net, {
+      lang: () => 'zh-Hant',
+      now: () => at('10:00'),
+      card,
+      select: sel => sels.push(sel),
+      camera: () => ({ zoom, bearing: 0 }),
+      cardPx: () => 200,
+      reveal: c => reveals.push(c),
+      announce: () => {},
+      planTo: null,
+      fix: () => null,
+    });
+    return { s, reveals, sels };
+  };
+  it('a tap on the Airport MRT disc rings that disc, not the BL/R one', () => {
+    const a1 = marks.find(k => k.stations.includes('A1'))!;
+    const { s, sels } = make(16.8);
+    const hit = s.hitsAt([a1.lon, a1.lat])[0]!;
+    expect(hit).toMatchObject({ kind: 'metroStation', id: a1.stations[0] });
+    s.tap(hit.kind === 'metroStation' ? hit.id : '');
+    expect(sels.at(-1)).toMatchObject({ at: [a1.lon, a1.lat] });
+  });
+  it('below z14 only the disc itself is a station tap', () => {
+    const tpe = marks.find(k => k.stations.includes('BL12'))!;
+    const z = METRO_NEAR_TAP_ZOOM - 1;
+    const off = 16 * metresPerPt(z, tpe.lat);
+    const lon = tpe.lon + off / (111_320 * Math.cos((tpe.lat * Math.PI) / 180));
+    const { s } = make(z);
+    expect(s.hitsAt([lon, tpe.lat]).filter(h => h.kind === 'metroStation' && h.id === tpe.stations[0])).toEqual([]);
+    expect(s.hitsAt([tpe.lon, tpe.lat]).length).toBeGreaterThan(0);
+  });
+  it('a tap at city zoom moves the map to the station, centred above the card', () => {
+    const tpe = marks.find(k => k.stations.includes('BL12'))!;
+    const { s, reveals } = make(13);
+    s.tap(tpe.stations[0]!);
+    expect(reveals).toHaveLength(1);
+    const [lon, lat] = reveals[0]!;
+    expect(lon).toBeCloseTo(tpe.lon, 6);
+    expect(lat).toBeLessThan(tpe.lat); // the centre sits below it: the station shows above the card
+  });
+});
+
+describe('search status counts stations as stations', () => {
+  it('names them apart from places', () => {
+    expect(searchResultsStatus([], 'zh-Hant', 0, 2)).toBe('找到 0 個公車結果、2 個捷運站');
+    expect(searchResultsStatus([], 'en', 1, 1)).toBe('0 bus results, 1 MRT station and 1 place found');
   });
 });

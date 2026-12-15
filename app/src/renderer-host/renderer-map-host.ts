@@ -359,13 +359,13 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     this.bikeTap = fn;
     this.presenter?.setCallbacks({ onBikeStationTap: fn ?? undefined });
   }
-  private metroTap: ((complexId: string) => void) | null = null;
+  private metroTap: ((markId: string) => void) | null = null;
   private metroHits: ((coordinate: readonly [number, number]) => readonly HitTarget[]) | null = null;
   /** A tap on an MRT station's disc (§21): the page finds them itself (`metroHitsAt`, from the tap's coordinate), then hands the station's
-   *  complex here. Null leaves those taps to the targets below them. */
+   *  disc (its mark id: the first station id of the disc tapped) here. Null leaves those taps to the targets below them. */
   setMetroTaps(
     hitsAt: ((coordinate: readonly [number, number]) => readonly HitTarget[]) | null,
-    onTap: ((complexId: string) => void) | null,
+    onTap: ((markId: string) => void) | null,
   ): void {
     this.metroHits = hitsAt;
     this.metroTap = onTap;

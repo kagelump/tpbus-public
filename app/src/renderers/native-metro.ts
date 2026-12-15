@@ -7,7 +7,9 @@ import { injectMetroStyle, type MetroStyleFragment, type StyleDoc } from '../cor
 import type { NativeMetroInjector } from '../core/metro-style';
 export type { NativeMetroInjector };
 
-export const METRO_STYLE_KEY = 'tpbus.metroStyle.v1';
+/** Bump with any change to the fragment's layers or sources: a fragment kept under the old key (an OTA bundle keeps its version
+ *  number when only the page changed) is then rebuilt, not reused. v2: the open station's ring and exits (`metro-sel-*`). */
+export const METRO_STYLE_KEY = 'tpbus.metroStyle.v2';
 
 export interface NativeMetroSource {
   /** This app bundle's version: a kept fragment from another bundle is rebuilt. */
@@ -18,7 +20,7 @@ export interface NativeMetroSource {
   /** Builds the fragment (the MRT chunk, the network read): null when not allowed or unreadable. */
   build(lang: string): Promise<MetroStyleFragment | null>;
   /** Default: localStorage. */
-  store?: Pick<Storage, 'getItem' | 'setItem'> | null;
+  store?: (Pick<Storage, 'getItem' | 'setItem'> & Partial<Pick<Storage, 'removeItem'>>) | null;
 }
 
 let source: NativeMetroSource | null = null;
@@ -28,7 +30,7 @@ export function provideNativeMetro(s: NativeMetroSource | null): void {
   source = s;
 }
 
-function storeOf(s: NativeMetroSource): Pick<Storage, 'getItem' | 'setItem'> | null {
+function storeOf(s: NativeMetroSource): (Pick<Storage, 'getItem' | 'setItem'> & Partial<Pick<Storage, 'removeItem'>>) | null {
   if (s.store !== undefined) return s.store;
   try {
     return localStorage;
@@ -60,7 +62,9 @@ export async function nativeMetroInjector(timeoutMs = 1500): Promise<NativeMetro
       .then(b => {
         if (b)
           try {
-            storeOf(s)?.setItem(METRO_STYLE_KEY, JSON.stringify({ v: s.version, lang, f: b }));
+            const st = storeOf(s);
+            st?.removeItem?.('tpbus.metroStyle.v1'); // the earlier fragment's key
+            st?.setItem(METRO_STYLE_KEY, JSON.stringify({ v: s.version, lang, f: b }));
           } catch {
             /* full: built again next start */
           }
