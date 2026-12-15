@@ -10,6 +10,11 @@ const endpoint = {
 
 const MAX_REQUESTS_PER_RUN = 100;
 const MAX_IN_FLIGHT = 2;
+/**
+ * Events that wait for a free request slot. A burst (a ride's end sends alerted, ride quality and ended in one tick) used to drop
+ * everything past the second request: no `reminder_ended` ever arrived. Waiting events live only in memory and are cleared on stop.
+ */
+const MAX_WAITING = 8;
 const REQUEST_TIMEOUT_MS = 5000;
 
 export interface PostHogQaConfig {
@@ -53,8 +58,30 @@ export function createPostHogQaSession(
     attempts = 0,
     distinctId: string | undefined;
   const allowed = () => !stopped && attempts < MAX_REQUESTS_PER_RUN && policy.allowed() === true && (!identity || !!identity.current());
-  const analytics = createAnalytics(context, { allowed }, async ({ event, schema_version }, release) => {
-    if (inFlight.size >= MAX_IN_FLIGHT || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+  type Pending = Parameters<NonNullable<Parameters<typeof createAnalytics>[2]>>;
+  const waiting: Pending[] = [];
+  const offline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
+  /** Sends waiting events, oldest first, while a slot is free. A withdrawal or going offline clears them: nothing is kept for later. */
+  const pump = () => {
+    while (inFlight.size < MAX_IN_FLIGHT && waiting.length) {
+      if (!allowed() || offline()) {
+        waiting.length = 0;
+        return;
+      }
+      void deliver(...waiting.shift()!).catch(() => {});
+    }
+  };
+  const post = (record: Pending[0], release: Pending[1]) => {
+    if (!allowed()) {
+      waiting.length = 0;
+      return;
+    }
+    // A full queue gives up its oldest event, so the end of a burst (a ride's `reminder_ended`) is the part that survives.
+    if (waiting.length >= MAX_WAITING) waiting.shift();
+    waiting.push([record, release]);
+    pump();
+  };
+  const deliver = async ({ event, schema_version }: Pending[0], release: Pending[1]): Promise<void> => {
     // getRandomValues also works in WebViews where a custom scheme isn't a secure context.
     const id = identity
       ? identity.current()
@@ -82,11 +109,14 @@ export function createPostHogQaSession(
     } finally {
       clearTimeout(timeout);
       inFlight.delete(controller);
+      pump();
     }
-  });
+  };
+  const analytics = createAnalytics(context, { allowed }, post);
   function stop() {
     stopped = true;
     distinctId = undefined;
+    waiting.length = 0;
     for (const controller of inFlight) controller.abort();
     releaseIdentity?.();
   }

@@ -50,7 +50,7 @@ describe('PostHog QA session', () => {
     expect(body(2).distinct_id).not.toBe(body(0).distinct_id);
   });
 
-  it('drops overflow and aborts in-flight requests on stop, without replaying rejected requests', async () => {
+  it('clears waiting events and aborts in-flight requests on stop, without replaying rejected requests', async () => {
     const send = vi
       .fn<typeof fetch>()
       .mockImplementation(
@@ -67,5 +67,43 @@ describe('PostHog QA session', () => {
     session.analytics.track({ name: 'app_opened' });
     await settle();
     expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it('sends a burst in order as request slots free up, instead of dropping past the second', async () => {
+    const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+    const session = createPostHogQaSession(beta, config, policy, send);
+    session.analytics.track({ name: 'reminder_alerted', properties: { kind: 'next', stops_left: '1', distance: '0_100m', lead: '0_30s' } });
+    session.analytics.track({
+      name: 'reminder_ride_quality',
+      properties: { fixes: '20_100', stale: 'none', inaccurate: 'none', off_route: 'none', ambiguous: 'none', longest_gap: 'under_10s' },
+    });
+    session.analytics.track({ name: 'reminder_ended', properties: { outcome: 'triggered', cause: 'none' } });
+    await settle();
+    const events = send.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).event);
+    expect(events).toEqual(['reminder_alerted', 'reminder_ride_quality', 'reminder_ended']);
+  });
+
+  it('keeps the newest events when the queue is full, and clears it when permission is withdrawn', async () => {
+    const pending: (() => void)[] = [];
+    const send = vi.fn<typeof fetch>().mockImplementation(() => new Promise(resolve => pending.push(() => resolve(new Response()))));
+    let allowed = true;
+    const session = createPostHogQaSession(beta, config, { allowed: () => allowed }, send);
+    const outcomes = ['triggered', 'expired', 'missed', 'failed', 'replaced', 'other'] as const;
+    for (let i = 0; i < 12; i++)
+      session.analytics.track({ name: 'reminder_ended', properties: { outcome: outcomes[i % 6]!, cause: 'none' } });
+    await settle();
+    expect(send).toHaveBeenCalledTimes(2); // 2 in flight, 8 waiting, the 2 oldest waiting given up
+    pending.shift()?.();
+    await settle();
+    expect(send).toHaveBeenCalledTimes(3);
+    const body = (i: number) => JSON.parse(String(send.mock.calls[i]?.[1]?.body));
+    expect(body(2).properties.outcome).toBe('replaced'); // event index 4: indexes 2 and 3 were given up
+    allowed = false;
+    pending.shift()?.();
+    await settle();
+    allowed = true;
+    pending.shift()?.();
+    await settle();
+    expect(send).toHaveBeenCalledTimes(3);
   });
 });
