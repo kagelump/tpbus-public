@@ -10,7 +10,7 @@ type Inputs = {
   region: string | undefined;
 };
 
-const searchEvents = new Set(['search_started', 'search_results_shown', 'search_no_results', 'search_abandoned', 'search_unavailable']);
+const searchEvents = new Set(['search_ended']);
 const localHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 /** Explicit, per-page QA for synthetic browser searches. Never used by a release build. */

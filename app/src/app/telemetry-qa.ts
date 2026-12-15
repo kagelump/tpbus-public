@@ -6,7 +6,9 @@
 import { createPostHogQaSession } from '../adapters/posthog';
 import type { createSentryQaSession } from '../adapters/sentry';
 import { noopAnalytics, type Analytics } from '../analytics';
-import { noopObservability } from '../observability';
+import { noopObservability, type Observability } from '../observability';
+import type { ExceptionMechanism, ExceptionProperties } from '../measurement/exceptions';
+import type { ErrorArgs } from '../observability';
 import type { MeasurementContext } from '../measurement/context';
 import type { TelemetrySignal } from '../measurement/choices';
 import type { InstallationIdentity } from '../core/installation-identity';
@@ -33,23 +35,14 @@ export interface TelemetryQaInputs {
   identity?: Pick<InstallationIdentity, 'current' | 'onReset'>;
 }
 
-// The events the app sends: search outcomes, and the responsiveness signals (measurement/responsiveness.ts). Their fields are pinned
-// by tests/fixtures/telemetry-contract.json (tests/telemetry-contract.test.ts): a change here or in their catalog entries updates it.
-export const SENT_EVENTS: ReadonlySet<string> = new Set([
-  'search_started',
-  'search_results_shown',
-  'search_no_results',
-  'search_abandoned',
-  'search_unavailable',
-  'ui_stall',
-  'search_tap_unresponsive',
-  'reminder_armed',
-  'reminder_start_failed',
-  'reminder_cancelled',
-  'reminder_alerted',
-  'reminder_ride_quality',
-  'reminder_ended',
-]);
+// The events a release build sends (2026-12-15): one summary per session, search and ride, and refused reminder starts. The older
+// per-step search and reminder events are retired; ui_stall and search_tap_unresponsive stay in the catalog, folded into app_session.
+// Their fields are pinned by tests/fixtures/telemetry-contract.json (tests/telemetry-contract.test.ts): a change here or in their
+// catalog entries updates it.
+export const SENT_EVENTS: ReadonlySet<string> = new Set(['app_session', 'search_ended', 'reminder_ride', 'reminder_start_failed']);
+
+/** Exceptions held from page load until the sharing switch is read. */
+const MAX_EARLY_EXCEPTIONS = 5;
 
 export type TelemetryQaState = Readonly<Record<TelemetrySignal, { configured: boolean; on: boolean }>>;
 
@@ -78,9 +71,9 @@ export function createTelemetryQa(inputs: TelemetryQaInputs) {
   let sentryGeneration = 0;
   const on = { analytics: false, diagnostics: false };
 
-  const stopAnalytics = () => {
+  const stopAnalytics = (leaving = false) => {
     on.analytics = false;
-    posthog?.stop();
+    posthog?.stop(leaving);
     posthog = undefined;
   };
   const stopDiagnostics = () => {
@@ -118,10 +111,53 @@ export function createTelemetryQa(inputs: TelemetryQaInputs) {
       if (on.analytics && SENT_EVENTS.has(event.name)) posthog?.analytics.track(event);
     },
   };
+  // Exceptions go to PostHog error tracking with the usage events, under the same switch. Their shaping (measurement/exceptions) is
+  // loaded on the first one, so the launch bundle carries none of it.
+  type Raw = { error: unknown; mechanism: ExceptionMechanism } | { named: ErrorArgs };
+  let shaping: Promise<{ shape(raw: Raw): ExceptionProperties; allow(p: ExceptionProperties): boolean }> | undefined;
+  const loadShaping = () =>
+    (shaping ??= import('../measurement/exceptions').then(m => {
+      const allow = m.exceptionLimiter();
+      return {
+        allow,
+        shape: (raw: Raw) => ('named' in raw ? m.namedFailureProperties(...raw.named) : m.exceptionProperties(raw.error, raw.mechanism)),
+      };
+    }));
+  // Startup errors come before the switch is read (the shell's release info can take up to 3 s): a few wait in memory until analytics
+  // starts, and are dropped as soon as it is turned off or not offered.
+  let early: Raw[] | null = [];
+  const report = (raw: Raw) => {
+    if (on.analytics && posthog)
+      void loadShaping()
+        .then(({ shape, allow }) => {
+          const exception = shape(raw);
+          if (on.analytics && allow(exception)) posthog?.captureException(exception);
+        })
+        .catch(() => {});
+    else if (early && early.length < MAX_EARLY_EXCEPTIONS) early.push(raw);
+  };
+  const settleEarly = () => {
+    const held = early ?? [];
+    early = null;
+    if (on.analytics) for (const raw of held) report(raw);
+  };
+  /** The app's named failures (observability error codes) as `$exception` issues; its other signals stay with the Sentry QA build. */
+  const observability: Observability = {
+    ...noopObservability,
+    error(...named) {
+      report({ named });
+    },
+  };
 
+  const leaveHooks: (() => void)[] = [];
   const qa = {
     environment,
     analytics,
+    observability,
+    /** An uncaught error or rejection (`watchUncaught`), or an error a caller caught and wants seen. */
+    captureException(error: unknown, mechanism: ExceptionMechanism = 'generic') {
+      report({ error, mechanism });
+    },
     get state(): TelemetryQaState {
       return {
         analytics: { configured: posthogConfig !== null, on: on.analytics },
@@ -133,13 +169,18 @@ export function createTelemetryQa(inputs: TelemetryQaInputs) {
       if (signal === 'analytics') {
         if (!wanted || !posthogConfig) {
           stopAnalytics();
+          settleEarly();
           return false;
         }
         if (posthog) return true;
         const next = createPostHogQaSession(context(), posthogConfig, { allowed: () => on.analytics }, inputs.send, inputs.identity);
-        if (next.analytics === noopAnalytics) return false;
+        if (next.analytics === noopAnalytics) {
+          settleEarly();
+          return false;
+        }
         posthog = next;
         on.analytics = true;
+        settleEarly();
         return true;
       }
       if (!wanted) {
@@ -163,7 +204,26 @@ export function createTelemetryQa(inputs: TelemetryQaInputs) {
     },
     stop() {
       releaseIdentity?.();
+      early = null;
       stopAnalytics();
+      stopDiagnostics();
+    },
+    /** Run `fn` when the page is left, before telemetry stops, so a summary of the visit (app_session) still goes out. */
+    onLeave(fn: () => void) {
+      leaveHooks.push(fn);
+    },
+    /** The page is being left (pagehide): last summaries first, then stop, letting requests already sent finish. */
+    leave() {
+      for (const fn of leaveHooks.splice(0)) {
+        try {
+          fn();
+        } catch {
+          // telemetry only
+        }
+      }
+      releaseIdentity?.();
+      early = null;
+      stopAnalytics(true);
       stopDiagnostics();
     },
   };
@@ -178,3 +238,31 @@ export function createTelemetryQa(inputs: TelemetryQaInputs) {
 }
 
 export type TelemetryQa = NonNullable<ReturnType<typeof createTelemetryQa>>;
+
+/**
+ * Reports uncaught errors and unhandled rejections on `target` (the window) until the returned stop. A failed resource load (an image,
+ * a script tag) is not an exception and is ignored. Reporting must never throw into the page's own error handling.
+ */
+export function watchUncaught(
+  target: Pick<Window, 'addEventListener' | 'removeEventListener'>,
+  capture: (error: unknown, mechanism: ExceptionMechanism) => void,
+) {
+  const safe = (error: unknown, mechanism: ExceptionMechanism) => {
+    try {
+      capture(error, mechanism);
+    } catch {
+      // telemetry only
+    }
+  };
+  const onError = (event: Event) => {
+    const e = event as ErrorEvent;
+    if ('message' in e || 'error' in e) safe(e.error ?? { name: 'Error', message: e.message }, 'onerror');
+  };
+  const onRejection = (event: Event) => safe((event as PromiseRejectionEvent).reason, 'onunhandledrejection');
+  target.addEventListener('error', onError);
+  target.addEventListener('unhandledrejection', onRejection);
+  return () => {
+    target.removeEventListener('error', onError);
+    target.removeEventListener('unhandledrejection', onRejection);
+  };
+}

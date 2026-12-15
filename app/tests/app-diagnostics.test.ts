@@ -8,7 +8,7 @@ import type { MeasurementContext } from '../src/measurement/context';
 import type { AnalyticsEvent } from '../src/analytics';
 
 const context: MeasurementContext = { environment: 'production', platform: 'ios', bundle_version: '1.0.0' };
-const started: AnalyticsEvent = { name: 'search_started', properties: { mode: 'text' } };
+const started: AnalyticsEvent = { name: 'favorite_added', properties: { kind: 'stop' } };
 
 function deps(): DiagnosticsDeps {
   return {

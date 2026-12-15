@@ -37,10 +37,10 @@ it('restores one choice in either language and drops a queued event when withdra
   expect(zh).toContain('分享使用與診斷資料');
   expect(zh).toMatch(/data-telemetry-preview="collection"[^>]* checked/);
 
-  port.track({ name: 'search_started', properties: { mode: 'text' } });
+  port.track({ name: 'favorite_added', properties: { kind: 'stop' } });
   await Promise.resolve();
   expect(sink).toHaveBeenCalledOnce();
-  port.track({ name: 'search_started', properties: { mode: 'text' } });
+  port.track({ name: 'favorite_added', properties: { kind: 'stop' } });
   update(false);
   await Promise.resolve();
   expect(sink).toHaveBeenCalledOnce();

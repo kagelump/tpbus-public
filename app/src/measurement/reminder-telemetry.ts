@@ -1,6 +1,6 @@
-// Get-off reminder field telemetry: what the page learns of each native ride, as bounded product events (analytics/catalog.ts). The
+// Get-off reminder field telemetry: what the page learns of each native ride, as one bounded `reminder_ride` (analytics/catalog.ts). The
 // native session owns the ride; the page sees its statuses (services/reminder-session `receive`), live while it runs and on the next
-// resume or launch after the WebView was suspended, so an end can arrive late but is never invented. Each session's events are sent
+// resume or launch after the WebView was suspended, so an end can arrive late but is never invented. Each session's event is sent
 // once: what was sent is kept in storage, so a reload or relaunch that reads the same status again does not count it twice.
 //
 // Nothing here carries a place, a route, a stop, a time of day or a session id: only the kind of alert, bucketed distances, times and
@@ -11,6 +11,7 @@ import type { RideReason, RideRouteSnapshot, RideStatus } from '../core/ride-rem
 import { reminderCause, reminderEnd } from './outcomes';
 
 type Props<N extends AnalyticsEvent['name']> = Extract<AnalyticsEvent, { name: N }>['properties'];
+type Quality = Pick<Props<'reminder_ride'>, 'fixes' | 'stale' | 'inaccurate' | 'off_route' | 'ambiguous' | 'longest_gap'>;
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
 /** Where the sent events of the latest session are kept. */
@@ -20,48 +21,50 @@ type Stage = 'armed' | 'alerted' | 'ended';
 interface Sent {
   sessionId: string;
   stages: Stage[];
+  /** The ride's mode, kept from its first status so an end the page never saw can still say it. */
+  mode?: Props<'reminder_ride'>['mode'];
 }
 
 const ACTIVE = new Set(['acquiring', 'tracking', 'approaching', 'uncertain']);
 
-export function armedMode(mode: RideRouteSnapshot['mode'] | undefined | string): Props<'reminder_armed'>['mode'] {
+export function armedMode(mode: RideRouteSnapshot['mode'] | undefined | string): Props<'reminder_ride'>['mode'] {
   return mode === undefined ? 'road' : mode === 'stop-sequence' ? 'stop_sequence' : mode === 'proximity' ? 'proximity' : 'unknown';
 }
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 
-export function stopsLeftBucket(stops: unknown): Props<'reminder_alerted'>['stops_left'] {
+export function stopsLeftBucket(stops: unknown): Exclude<Props<'reminder_ride'>['stops_left'], 'none'> {
   if (!finite(stops)) return 'unknown';
   return stops < 1 ? '0' : stops < 2 ? '1' : stops < 3 ? '2' : '3_plus';
 }
 
-export function distanceBucket(metres: unknown): Props<'reminder_alerted'>['distance'] {
+export function distanceBucket(metres: unknown): Exclude<Props<'reminder_ride'>['distance'], 'none'> {
   if (!finite(metres)) return 'unknown';
   return metres < 100 ? '0_100m' : metres < 250 ? '100_250m' : metres < 500 ? '250_500m' : metres < 1000 ? '500m_1km' : '1km_plus';
 }
 
-export function leadBucket(seconds: unknown): Props<'reminder_alerted'>['lead'] {
+export function leadBucket(seconds: unknown): Exclude<Props<'reminder_ride'>['lead'], 'none'> {
   if (!finite(seconds)) return 'unknown';
   return seconds < 30 ? '0_30s' : seconds < 60 ? '30_60s' : seconds < 120 ? '60_120s' : '120s_plus';
 }
 
 /** A share of a ride's fixes: none, under one in ten, or more. */
-export function shareBucket(count: unknown, fixes: number): Props<'reminder_ride_quality'>['stale'] {
+export function shareBucket(count: unknown, fixes: number): Quality['stale'] {
   if (!finite(count) || fixes <= 0) return 'unknown';
   return count === 0 ? 'none' : count / fixes < 0.1 ? 'under_10pct' : '10pct_plus';
 }
 
-export function fixesBucket(fixes: unknown): Props<'reminder_ride_quality'>['fixes'] {
+export function fixesBucket(fixes: unknown): Quality['fixes'] {
   if (!finite(fixes)) return 'unknown';
   return fixes < 1 ? '0' : fixes < 20 ? '1_20' : fixes < 100 ? '20_100' : '100_plus';
 }
 
-export function gapBucket(ms: unknown): Props<'reminder_ride_quality'>['longest_gap'] {
+export function gapBucket(ms: unknown): Quality['longest_gap'] {
   if (!finite(ms)) return 'unknown';
   return ms < 10_000 ? 'under_10s' : ms <= 25_000 ? '10_25s' : '25s_plus';
 }
 
-export function rideQuality(stats: RideStatus['rideStats']): Props<'reminder_ride_quality'> | null {
+export function rideQuality(stats: RideStatus['rideStats']): Quality | null {
   if (!stats || !finite(stats.fixes)) return null;
   const n = stats.fixes;
   return {
@@ -72,6 +75,20 @@ export function rideQuality(stats: RideStatus['rideStats']): Props<'reminder_rid
     ambiguous: shareBucket((stats.ambiguous ?? 0) + (stats.implausible ?? 0), n),
     longest_gap: gapBucket(stats.maxGapMs),
   };
+}
+
+const NO_QUALITY: Quality = {
+  fixes: 'unknown',
+  stale: 'unknown',
+  inaccurate: 'unknown',
+  off_route: 'unknown',
+  ambiguous: 'unknown',
+  longest_gap: 'unknown',
+};
+
+/** A ride whose end the page never read: only its mode and why it is over. */
+function unseenRide(mode: Props<'reminder_ride'>['mode'], outcome: 'replaced' | 'other'): Props<'reminder_ride'> {
+  return { mode, outcome, cause: 'none', alert: 'unknown', stops_left: 'unknown', distance: 'unknown', lead: 'unknown', ...NO_QUALITY };
 }
 
 /** How old a ride's last fix may be for an end the page never saw start to count (an older one is a leftover, not field data). */
@@ -113,29 +130,30 @@ export class ReminderTelemetry {
   }
 
   /**
-   * A status the page took (services/reminder-session). Sends, once per session: `reminder_armed` the first time it is seen, then at its
-   * end `reminder_alerted` (with the alert's buckets), `reminder_ride_quality` (when the binary counts its fixes), and `reminder_ended`
-   * or `reminder_cancelled`. A ride seen only after it ended counts when the stages can be kept and its last fix is recent; a session
-   * that gave way to another without an end counts as `replaced` (or `other` when nothing asked to replace it).
+   * A status the page took (services/reminder-session). Notes the ride (and its mode) the first time it is seen, and sends one
+   * `reminder_ride` at its end: the outcome and cause, the alert's buckets when it alerted, and the ride quality when the binary counts
+   * its fixes. A ride seen only after it ended counts when the stages can be kept and its last fix is recent; a session that gave way
+   * to another without an end counts as `replaced` (or `other` when nothing asked to replace it).
    */
   observe(status: RideStatus | null) {
     if (!status?.sessionId) return;
     this.last = status;
     const end = ACTIVE.has(status.state) ? null : reminderEnd(status.state);
+    const mode = armedMode(status.mode);
     if (end === null) this.seenActive.add(status.sessionId);
     if (!this.d.enabled() || end === 'unrecognized') return; // a newer binary's state: neither arm nor end (outcomes.ts `reminderEnd`)
     const sent = this.read();
     if (sent && sent.sessionId !== status.sessionId && sent.stages.includes('armed') && !sent.stages.includes('ended')) {
       // The previous ride ended unseen: replaced by a new start, or lost.
       const outcome = sent.sessionId === this.replacingId ? 'replaced' : 'other';
-      this.d.analytics.track({ name: 'reminder_ended', properties: { outcome, cause: 'none' } });
-      this.write(sent.sessionId, [...sent.stages, 'ended']);
+      this.d.analytics.track({ name: 'reminder_ride', properties: unseenRide(sent.mode ?? 'unknown', outcome) });
+      this.write(sent.sessionId, [...sent.stages, 'ended'], sent.mode);
     }
     if (sent?.sessionId !== status.sessionId && end !== null && !this.seenActive.has(status.sessionId)) {
       const at = status.lastFixAtMs;
       const recent = typeof at === 'number' && Number.isFinite(at) && this.d.now() - at <= LATE_END_MS;
       // A leftover from long ago, or one this page could count again on every launch: kept as seen, never sent.
-      if (!recent || !this.d.storage) return this.write(status.sessionId, ['armed', 'alerted', 'ended']);
+      if (!recent || !this.d.storage) return this.write(status.sessionId, ['armed', 'alerted', 'ended'], mode);
     }
     const stages = sent?.sessionId === status.sessionId ? sent.stages : [];
     const next = [...stages];
@@ -144,32 +162,28 @@ export class ReminderTelemetry {
       next.push(stage);
       send();
     };
-    // A ride whose start the page never saw (it began and ended while the page was away) is still counted as armed.
-    once('armed', () => this.d.analytics.track({ name: 'reminder_armed', properties: { mode: armedMode(status.mode) } }));
-    if (end === null) return this.write(status.sessionId, next);
-    if (status.state === 'alerted')
-      once('alerted', () =>
-        this.d.analytics.track({
-          name: 'reminder_alerted',
-          properties: {
-            kind: status.alert === 'next' ? 'next' : status.alert === 'qualified' ? 'qualified' : 'unknown',
-            stops_left: stopsLeftBucket(status.alertStops),
-            distance: distanceBucket(status.alertDistanceM),
-            lead: leadBucket(status.alertSeconds),
-          },
-        }),
-      );
+    // A ride whose start the page never saw (it began and ended while the page was away) is still counted.
+    once('armed', () => {});
+    if (end === null) return this.write(status.sessionId, next, mode);
     once('ended', () => {
+      const alerted = status.state === 'alerted';
+      if (alerted) next.push('alerted');
       const quality = rideQuality(status.rideStats);
-      if (quality) this.d.analytics.track({ name: 'reminder_ride_quality', properties: quality });
-      if (end === 'cancelled') this.d.analytics.track({ name: 'reminder_cancelled' });
-      else
-        this.d.analytics.track({
-          name: 'reminder_ended',
-          properties: { outcome: end, cause: status.reason ? reminderCause(status.reason) : 'none' },
-        });
+      this.d.analytics.track({
+        name: 'reminder_ride',
+        properties: {
+          mode,
+          outcome: end,
+          cause: status.reason && end !== 'cancelled' ? reminderCause(status.reason) : 'none',
+          alert: !alerted ? 'none' : status.alert === 'next' ? 'next' : status.alert === 'qualified' ? 'qualified' : 'unknown',
+          stops_left: alerted ? stopsLeftBucket(status.alertStops) : 'none',
+          distance: alerted ? distanceBucket(status.alertDistanceM) : 'none',
+          lead: alerted ? leadBucket(status.alertSeconds) : 'none',
+          ...(quality ?? NO_QUALITY),
+        },
+      });
     });
-    this.write(status.sessionId, next);
+    this.write(status.sessionId, next, mode);
   }
 
   private read(): Sent | null {
@@ -182,10 +196,10 @@ export class ReminderTelemetry {
     }
   }
 
-  private write(sessionId: string, stages: Stage[]) {
-    this.memo = { sessionId, stages };
+  private write(sessionId: string, stages: Stage[], mode?: Sent['mode']) {
+    this.memo = { sessionId, stages, ...(mode ? { mode } : {}) };
     try {
-      this.d.storage?.setItem(REMINDER_TELEMETRY_KEY, JSON.stringify({ sessionId, stages }));
+      this.d.storage?.setItem(REMINDER_TELEMETRY_KEY, JSON.stringify(this.memo));
     } catch {
       /* storage unavailable: a reload may count this session again */
     }

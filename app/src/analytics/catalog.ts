@@ -17,7 +17,6 @@ const catalogStates = ['loading', 'ready', 'failed', 'unknown'] as const;
 // is counted as `other`, never dropped. Owners map their own state unions onto these lists in measurement/outcomes.ts.
 const watchEnds = ['user', 'unavailable', 'replaced', 'failed', 'other'] as const satisfies OpenList;
 const journeyEnds = ['arrived', 'cancelled', 'expired', 'unavailable', 'missed', 'failed', 'other'] as const satisfies OpenList;
-const reminderEnds = ['triggered', 'expired', 'missed', 'failed', 'replaced', 'other'] as const satisfies OpenList;
 // Get-off reminder field telemetry (measurement/reminder-telemetry.ts): bucketed, never a place, a route, a stop or a time of day.
 const reminderModes = ['road', 'stop_sequence', 'proximity', 'unknown'] as const;
 const reminderEndCauses = ['none', ...reminderCauses] as const satisfies OpenList;
@@ -26,16 +25,56 @@ const stopsLeft = ['0', '1', '2', '3_plus', 'unknown'] as const;
 const alertDistances = ['0_100m', '100_250m', '250_500m', '500m_1km', '1km_plus', 'unknown'] as const;
 const alertLeads = ['0_30s', '30_60s', '60_120s', '120s_plus', 'unknown'] as const;
 const fixShares = ['none', 'under_10pct', '10pct_plus', 'unknown'] as const;
+const rideFixes = ['0', '1_20', '20_100', '100_plus', 'unknown'] as const;
+const rideGaps = ['under_10s', '10_25s', '25s_plus', 'unknown'] as const;
+const rideOutcomes = ['triggered', 'expired', 'missed', 'failed', 'replaced', 'cancelled', 'other'] as const satisfies OpenList;
+
+const counts = ['0', '1', '2_4', '5_plus'] as const;
 
 export const ANALYTICS_SCHEMA_VERSION = 1;
 
 export const CATALOG_FIELDS = {
   app_opened: {},
-  search_started: { mode: searchModes },
-  search_results_shown: { mode: searchModes },
-  search_no_results: { mode: searchModes },
-  search_abandoned: { mode: searchModes },
-  search_unavailable: { mode: searchModes },
+  // One summary per foreground session (measurement/session-summary.ts), sent as the app goes to the background. Replaces `ui_stall`
+  // and `search_tap_unresponsive` in release builds (2026-12-15), and is the active-user and feature-use count.
+  app_session: {
+    start: ['cold', 'warm'],
+    duration: ['under_10s', '10s_1m', '1_5m', '5_15m', '15m_plus', 'unknown'],
+    launch: ['under_1s', '1_2s', '2_4s', '4s_plus', 'none', 'unknown'],
+    used_search: ['yes', 'no'],
+    used_stop: ['yes', 'no'],
+    used_route: ['yes', 'no'],
+    used_plan: ['yes', 'no'],
+    used_timetable: ['yes', 'no'],
+    used_bikes: ['yes', 'no'],
+    used_reminder: ['yes', 'no'],
+    searches: counts,
+    stalls: counts,
+    worst_stall: [...stallDurations, 'none'],
+    stall_work: stallWork,
+    stall_screen: [...screens, 'none'],
+    // The worst stall's start-up context, as ui_stall carries it ('none' without a stall; bridge 'none' also means no wait).
+    stall_phase: [...phases, 'none'],
+    stall_before: stallWork,
+    stall_renderer: [...RENDERER_STATES, 'none'],
+    stall_bridge: BRIDGE_WAITS,
+    stall_fresh: [...yesNo, 'none'],
+    tap_issues: ['0', '1_plus'],
+    location: ['ok', 'off', 'denied', 'unsupported', 'unknown'],
+    lang: ['zh', 'en'],
+    low_power: ['yes', 'no'],
+    favorites: ['0', '1_5', '6_plus'],
+  },
+  // One event per search attempt (replaced search_started, _results_shown, _no_results, _abandoned and _unavailable on 2026-12-15; never reuse those names): how it ended, what kind
+  // of result was chosen and how far down, and what the list showed last. "No results" is `abandoned` with `last: empty`.
+  search_ended: {
+    mode: searchModes,
+    outcome: ['chose', 'abandoned', 'unavailable', 'other'],
+    chosen: ['stop', 'route', 'place', 'none'],
+    rank: ['1', '2_3', '4_plus', 'none'],
+    last: ['results', 'empty', 'loading', 'none'],
+    saw_empty: ['yes', 'no'],
+  },
   stop_selected: { source: sources },
   route_selected: { source: sources },
   bus_selected: { source: sources },
@@ -47,19 +86,24 @@ export const CATALOG_FIELDS = {
   arrival_tracking_ended: { reason: watchEnds },
   journey_started: {},
   journey_ended: { reason: journeyEnds },
-  reminder_armed: { mode: reminderModes },
   reminder_start_failed: { cause: reminderCauses },
-  reminder_cancelled: {},
-  reminder_alerted: { kind: alertKinds, stops_left: stopsLeft, distance: alertDistances, lead: alertLeads },
-  reminder_ride_quality: {
-    fixes: ['0', '1_20', '20_100', '100_plus', 'unknown'],
+  // One event per ride, at its end (replaced reminder_armed, _alerted, _ride_quality, _ended and _cancelled on 2026-12-15; never reuse those names).
+  // An unalerted ride says `none` for the alert's buckets; a ride whose end the page never read says `unknown`.
+  reminder_ride: {
+    mode: reminderModes,
+    outcome: rideOutcomes,
+    cause: reminderEndCauses,
+    alert: [...alertKinds, 'none'],
+    stops_left: [...stopsLeft, 'none'],
+    distance: [...alertDistances, 'none'],
+    lead: [...alertLeads, 'none'],
+    fixes: rideFixes,
     stale: fixShares,
     inaccurate: fixShares,
     off_route: fixShares,
     ambiguous: fixShares,
-    longest_gap: ['under_10s', '10_25s', '25s_plus', 'unknown'],
+    longest_gap: rideGaps,
   },
-  reminder_ended: { outcome: reminderEnds, cause: reminderEndCauses },
   low_power_changed: { setting: ['enabled', 'disabled'] },
   ui_stall: {
     duration: stallDurations,

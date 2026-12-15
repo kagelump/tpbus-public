@@ -2,7 +2,7 @@
 // typing, the input debounce, rendering hits, keyboard navigation and the loading state. Navigation stays with the caller: entering
 // Search as a destination, choosing a hit and Escape past the closed list are callbacks, so this module never reads or writes the
 // navigation stack.
-import type { Analytics } from '../../analytics';
+import type { Analytics, AnalyticsEvent } from '../../analytics';
 import { search, type SearchHit, type SearchIndex, type SearchOptions } from '../../core/search';
 import { type Lang, tr } from '../../core/i18n';
 import { renderSearchResultsHtml, searchResultsStatus, type WalkMinutesFor } from '../../ui/search';
@@ -26,7 +26,17 @@ export interface SearchPlacesDeps {
 export const SEARCH_INPUT_DEBOUNCE_MS = 90;
 
 type AttemptMode = 'text' | 'route_keypad';
-type ResultEvent = 'search_results_shown' | 'search_no_results';
+type SearchEnded = Extract<AnalyticsEvent, { name: 'search_ended' }>['properties'];
+/** One search attempt, from its first input to a choice or dismissal: sent as one `search_ended`. */
+interface Attempt {
+  mode: AttemptMode;
+  /** What the list showed last: hits, nothing, or still loading (the stop data, or places with no stop hits). */
+  last: SearchEnded['last'];
+  sawEmpty: boolean;
+  /** The stop data was still loading when the list last drew: a dismissal then is `unavailable`, not `abandoned`. */
+  noStops: boolean;
+}
+const rankBucket = (index: number): SearchEnded['rank'] => (index < 1 ? '1' : index < 3 ? '2_3' : '4_plus');
 
 export interface SearchControllerDeps {
   /** Optional until the app composition root has an approved analytics policy. */
@@ -77,7 +87,7 @@ export class SearchController {
   hits: SearchHit[] = [];
   placeRows: PlaceRow[] = [];
   private tm: ReturnType<typeof setTimeout> | undefined;
-  private attempt: { mode: AttemptMode; reported: Set<ResultEvent> } | undefined;
+  private attempt: Attempt | undefined;
   private composing = false;
   private seen = { engaged: false, hasText: false };
   constructor(private d: SearchControllerDeps) {
@@ -156,7 +166,7 @@ export class SearchController {
       if (btn.dataset.p !== undefined) {
         const r = this.placeRows[+btn.dataset.p];
         if (r && !r.pending) {
-          this.attempt = undefined;
+          this.endAttempt('chose', 'place', rankBucket(this.hits.length + +btn.dataset.p));
           d.places?.choose(r);
         }
         return;
@@ -177,18 +187,26 @@ export class SearchController {
     if (!this.d.input.value.trim()) {
       this.abandonAttempt();
     } else if (!this.attempt) {
-      this.attempt = { mode, reported: new Set() };
-      this.d.analytics.track({ name: 'search_started', properties: { mode } });
+      this.attempt = { mode, last: 'none', sawEmpty: false, noStops: false };
     }
   }
   private abandonAttempt() {
+    this.endAttempt(this.attempt?.noStops ? 'unavailable' : 'abandoned', 'none', 'none');
+  }
+  /** Sends the attempt's one `search_ended`; nothing when no attempt is open (a choice already ended it). */
+  private endAttempt(outcome: SearchEnded['outcome'], chosen: SearchEnded['chosen'], rank: SearchEnded['rank']) {
     const attempt = this.attempt;
     this.attempt = undefined;
-    if (attempt) this.d.analytics?.track({ name: 'search_abandoned', properties: { mode: attempt.mode } });
+    if (attempt)
+      this.d.analytics?.track({
+        name: 'search_ended',
+        properties: { mode: attempt.mode, outcome, chosen, rank, last: attempt.last, saw_empty: attempt.sawEmpty ? 'yes' : 'no' },
+      });
   }
   private choose(hit: SearchHit) {
     // Choosing a visible hit completes the search attempt before navigation closes the overlay.
-    this.attempt = undefined;
+    const index = this.hits.indexOf(hit);
+    this.endAttempt('chose', hit.kind === 'route' ? 'route' : 'stop', index < 0 ? 'none' : rankBucket(index));
     this.d.choose(hit);
   }
   get isOpen() {
@@ -294,6 +312,14 @@ export class SearchController {
     this.d.setMapContext(this.hits.flatMap(h => (h.kind === 'place' ? [h.placeId] : [])));
     setText(status, searchResultsStatus(this.hits, lang, placeState === 'ready' ? Math.min(this.placeRows.length, MAX_PLACE_ROWS) : 0));
     if (snap) restoreFocus(results, snap, () => results.querySelector<HTMLElement>('.search-hit'), true);
+    // The attempt's outcome follows what the list settled on; a typed character mid-composition never shows here (show() waits).
+    const attempt = this.attempt;
+    if (attempt) {
+      const shown = this.hits.length > 0 || this.placeRows.length > 0;
+      attempt.last = shown ? 'results' : placeState === 'loading' ? 'loading' : 'empty';
+      attempt.noStops = false;
+      if (attempt.last === 'empty') attempt.sawEmpty = true;
+    }
   }
   /** The place data arrived or failed: redraw an open list. */
   placesChanged() {
@@ -308,6 +334,10 @@ export class SearchController {
       this.setOpen(true);
       results.innerHTML = `<li class="search-loading"><span role="status">${tr(lang, '載入站牌資料中…', 'Loading stops…')}</span></li>`;
       setText(status, tr(lang, '載入站牌資料中', 'Loading stops'));
+      if (this.attempt) {
+        this.attempt.last = 'loading';
+        this.attempt.noStops = true;
+      }
       void this.d.dataReady.then(() => {
         if (input.value.trim()) this.show();
       });
@@ -317,14 +347,6 @@ export class SearchController {
     // Mid-character (Zhuyin, Pinyin, handwriting): keep the last results; the committed character searches.
     if (this.composing) return;
     this.render();
-    const attempt = this.attempt;
-    if (attempt && !this.composing) {
-      const name = this.hits.length ? 'search_results_shown' : 'search_no_results';
-      if (!attempt.reported.has(name)) {
-        attempt.reported.add(name);
-        this.d.analytics?.track({ name, properties: { mode: attempt.mode } });
-      }
-    }
     this.d.enterNavigation();
   }
 }

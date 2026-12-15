@@ -1,7 +1,8 @@
 import { createAnalytics, noopAnalytics, type Analytics } from '../analytics';
 import type { InstallationIdentity } from '../core/installation-identity';
-import type { MeasurementContext } from '../measurement/context';
+import { measurementContext, type MeasurementContext } from '../measurement/context';
 import type { DeliveryPolicy } from '../measurement/delivery';
+import type { ExceptionProperties } from '../measurement/exceptions';
 
 const endpoint = {
   us: 'https://us.i.posthog.com/i/v0/e/',
@@ -11,8 +12,8 @@ const endpoint = {
 const MAX_REQUESTS_PER_RUN = 100;
 const MAX_IN_FLIGHT = 2;
 /**
- * Events that wait for a free request slot. A burst (a ride's end sends alerted, ride quality and ended in one tick) used to drop
- * everything past the second request: no `reminder_ended` ever arrived. Waiting events live only in memory and are cleared on stop.
+ * Events that wait for a free request slot. A burst used to drop everything past the second request (a ride's end, then three
+ * events, never arrived). Waiting events live only in memory and are cleared on stop.
  */
 const MAX_WAITING = 8;
 const REQUEST_TIMEOUT_MS = 5000;
@@ -26,11 +27,16 @@ export interface PostHogQaConfig {
 
 interface PostHogQaSession {
   analytics: Analytics;
+  /**
+   * Sends one `$exception` for PostHog error tracking, which bills it to the error-tracking allowance, not product analytics. The
+   * caller shapes and limits it (measurement/exceptions.ts); it goes through the same switch, queue and request limits as events.
+   */
+  captureException(exception: ExceptionProperties): void;
   /** Call synchronously on withdrawal, disablement or teardown. Never reuse a stopped session. */
-  stop(): void;
+  stop(leaving?: boolean): void;
 }
 
-const disabled: PostHogQaSession = { analytics: noopAnalytics, stop() {} };
+const disabled: PostHogQaSession = { analytics: noopAnalytics, captureException() {}, stop() {} };
 
 /**
  * Sends only explicit events, to the project the build names (QA builds and the local fixture: the QA project). The browser SDK's offline retry queue cannot be reliably
@@ -58,7 +64,7 @@ export function createPostHogQaSession(
     attempts = 0,
     distinctId: string | undefined;
   const allowed = () => !stopped && attempts < MAX_REQUESTS_PER_RUN && policy.allowed() === true && (!identity || !!identity.current());
-  type Pending = Parameters<NonNullable<Parameters<typeof createAnalytics>[2]>>;
+  type Pending = { event: string; properties: Record<string, unknown> };
   const waiting: Pending[] = [];
   const offline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
   /** Sends waiting events, oldest first, while a slot is free. A withdrawal or going offline clears them: nothing is kept for later. */
@@ -68,20 +74,26 @@ export function createPostHogQaSession(
         waiting.length = 0;
         return;
       }
-      void deliver(...waiting.shift()!).catch(() => {});
+      void deliver(waiting.shift()!).catch(() => {});
     }
   };
-  const post = (record: Pending[0], release: Pending[1]) => {
+  const post = (pending: Pending) => {
     if (!allowed()) {
       waiting.length = 0;
       return;
     }
-    // A full queue gives up its oldest event, so the end of a burst (a ride's `reminder_ended`) is the part that survives.
-    if (waiting.length >= MAX_WAITING) waiting.shift();
-    waiting.push([record, release]);
+    // A full queue gives up an exception before a usage event (a burst of errors must not cost a session's summary), and otherwise
+    // its oldest event, so the end of a burst is the part that survives.
+    if (waiting.length >= MAX_WAITING) {
+      const exception = waiting.findIndex(p => p.event === '$exception');
+      if (exception >= 0) waiting.splice(exception, 1);
+      else if (pending.event === '$exception') return;
+      else waiting.shift();
+    }
+    waiting.push(pending);
     pump();
   };
-  const deliver = async ({ event, schema_version }: Pending[0], release: Pending[1]): Promise<void> => {
+  const deliver = async ({ event, properties }: Pending): Promise<void> => {
     // getRandomValues also works in WebViews where a custom scheme isn't a secure context.
     const id = identity
       ? identity.current()
@@ -97,10 +109,12 @@ export function createPostHogQaSession(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           api_key: token,
-          event: event.name,
+          event,
           distinct_id: id,
-          properties: { ...release, ...event.properties, schema_version, $process_person_profile: false, $geoip_disable: true },
+          properties: { ...properties, $process_person_profile: false, $geoip_disable: true },
         }),
+        // A summary sent as the app goes to the background must outlive the page's suspension.
+        keepalive: true,
         credentials: 'omit',
         redirect: 'error',
         referrerPolicy: 'no-referrer',
@@ -112,14 +126,22 @@ export function createPostHogQaSession(
       pump();
     }
   };
-  const analytics = createAnalytics(context, { allowed }, post);
-  function stop() {
+  const analytics = createAnalytics(context, { allowed }, ({ event, schema_version }, release) =>
+    post({ event: event.name, properties: { ...release, ...event.properties, schema_version } }),
+  );
+  const release = measurementContext(context);
+  const captureException = (exception: ExceptionProperties) => {
+    if (release) post({ event: '$exception', properties: { ...release, ...exception } });
+  };
+  /** `leaving`: the page is going away, not a withdrawal, so waiting events go out now and requests in flight are left to finish. */
+  function stop(leaving = false) {
+    if (leaving) while (waiting.length && allowed() && !offline()) void deliver(waiting.shift()!).catch(() => {});
     stopped = true;
     distinctId = undefined;
     waiting.length = 0;
-    for (const controller of inFlight) controller.abort();
+    if (!leaving) for (const controller of inFlight) controller.abort();
     releaseIdentity?.();
   }
   const releaseIdentity = identity?.onReset(stop);
-  return { analytics, stop };
+  return { analytics, captureException, stop };
 }
