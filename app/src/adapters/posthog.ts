@@ -1,7 +1,8 @@
 import { createAnalytics, noopAnalytics, type Analytics } from '../analytics';
 import type { InstallationIdentity } from '../core/installation-identity';
-import type { MeasurementContext } from '../measurement/context';
+import { measurementContext, type MeasurementContext } from '../measurement/context';
 import type { DeliveryPolicy } from '../measurement/delivery';
+import type { ExceptionProperties } from '../measurement/exceptions';
 
 const endpoint = {
   us: 'https://us.i.posthog.com/i/v0/e/',
@@ -26,11 +27,16 @@ export interface PostHogQaConfig {
 
 interface PostHogQaSession {
   analytics: Analytics;
+  /**
+   * Sends one `$exception` for PostHog error tracking, which bills it to the error-tracking allowance, not product analytics. The
+   * caller shapes and limits it (measurement/exceptions.ts); it goes through the same switch, queue and request limits as events.
+   */
+  captureException(exception: ExceptionProperties): void;
   /** Call synchronously on withdrawal, disablement or teardown. Never reuse a stopped session. */
   stop(): void;
 }
 
-const disabled: PostHogQaSession = { analytics: noopAnalytics, stop() {} };
+const disabled: PostHogQaSession = { analytics: noopAnalytics, captureException() {}, stop() {} };
 
 /**
  * Sends only explicit events, to the project the build names (QA builds and the local fixture: the QA project). The browser SDK's offline retry queue cannot be reliably
@@ -58,7 +64,7 @@ export function createPostHogQaSession(
     attempts = 0,
     distinctId: string | undefined;
   const allowed = () => !stopped && attempts < MAX_REQUESTS_PER_RUN && policy.allowed() === true && (!identity || !!identity.current());
-  type Pending = Parameters<NonNullable<Parameters<typeof createAnalytics>[2]>>;
+  type Pending = { event: string; properties: Record<string, unknown> };
   const waiting: Pending[] = [];
   const offline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
   /** Sends waiting events, oldest first, while a slot is free. A withdrawal or going offline clears them: nothing is kept for later. */
@@ -68,20 +74,20 @@ export function createPostHogQaSession(
         waiting.length = 0;
         return;
       }
-      void deliver(...waiting.shift()!).catch(() => {});
+      void deliver(waiting.shift()!).catch(() => {});
     }
   };
-  const post = (record: Pending[0], release: Pending[1]) => {
+  const post = (pending: Pending) => {
     if (!allowed()) {
       waiting.length = 0;
       return;
     }
     // A full queue gives up its oldest event, so the end of a burst (a ride's `reminder_ended`) is the part that survives.
     if (waiting.length >= MAX_WAITING) waiting.shift();
-    waiting.push([record, release]);
+    waiting.push(pending);
     pump();
   };
-  const deliver = async ({ event, schema_version }: Pending[0], release: Pending[1]): Promise<void> => {
+  const deliver = async ({ event, properties }: Pending): Promise<void> => {
     // getRandomValues also works in WebViews where a custom scheme isn't a secure context.
     const id = identity
       ? identity.current()
@@ -97,10 +103,12 @@ export function createPostHogQaSession(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           api_key: token,
-          event: event.name,
+          event,
           distinct_id: id,
-          properties: { ...release, ...event.properties, schema_version, $process_person_profile: false, $geoip_disable: true },
+          properties: { ...properties, $process_person_profile: false, $geoip_disable: true },
         }),
+        // A summary sent as the app goes to the background must outlive the page's suspension.
+        keepalive: true,
         credentials: 'omit',
         redirect: 'error',
         referrerPolicy: 'no-referrer',
@@ -112,7 +120,13 @@ export function createPostHogQaSession(
       pump();
     }
   };
-  const analytics = createAnalytics(context, { allowed }, post);
+  const analytics = createAnalytics(context, { allowed }, ({ event, schema_version }, release) =>
+    post({ event: event.name, properties: { ...release, ...event.properties, schema_version } }),
+  );
+  const release = measurementContext(context);
+  const captureException = (exception: ExceptionProperties) => {
+    if (release) post({ event: '$exception', properties: { ...release, ...exception } });
+  };
   function stop() {
     stopped = true;
     distinctId = undefined;
@@ -121,5 +135,5 @@ export function createPostHogQaSession(
     releaseIdentity?.();
   }
   const releaseIdentity = identity?.onReset(stop);
-  return { analytics, stop };
+  return { analytics, captureException, stop };
 }

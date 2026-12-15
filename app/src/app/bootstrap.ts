@@ -267,9 +267,9 @@ export function bootstrap(env: AppEnv): void {
           },
           onError: (city, e) => console.warn(`[tpbus] ${city} crowding feed unavailable:`, String(e)),
         });
-  /** A bundle held back for a reason the person cannot be told is reported (`ota_failed`); `measurement` is read only once the OTA
-   *  check runs, after boot starts. */
-  const reportOta = (cause: OtaProblem) => measurement.observability.error('ota_failed', cause);
+  /** A bundle held back for a reason the person cannot be told is reported (`ota_failed`, to PostHog error tracking in a release
+   *  build); `telemetry` and `measurement` are read only once the OTA check runs, after boot starts. */
+  const reportOta = (cause: OtaProblem) => (telemetry?.observability ?? measurement.observability).error('ota_failed', cause);
   const OTA: OtaRuntime | null = ota(reportOta);
   /** The dev data once started: the diagnostics surface and the Developer options page read the replay and the recording from it. */
   let devDataReady: DevData | null = null;

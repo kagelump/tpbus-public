@@ -15,6 +15,7 @@ import { capacitorUpdater, nativeVersion, type OtaRuntime } from '../ota';
 import { renderSharingChoice } from '../ui/sharing-choice';
 import { createTelemetryPreview, renderTelemetryPreview, renderTelemetryQa } from '../ui/telemetry-preview';
 import { createTelemetryQa } from './telemetry-qa';
+import { watchUncaught } from '../measurement/exceptions';
 import { restoreFocus, snapshotFocus } from '../ui/focus';
 
 export interface TelemetryWiringDeps {
@@ -113,6 +114,8 @@ export function wireTelemetry(d: TelemetryWiringDeps) {
   });
   if (telemetry) {
     window.addEventListener('pagehide', telemetry.stop);
+    // Uncaught errors and rejections to PostHog error tracking, while usage sharing is on (telemetry-qa drops them otherwise).
+    watchUncaught(window, telemetry.sendException);
     const syncTelemetry = () =>
       void Promise.all((['analytics', 'diagnostics'] as const).map(signal => telemetry.set(signal, sharing.allows(signal)))).then(() => {
         refreshAbout();

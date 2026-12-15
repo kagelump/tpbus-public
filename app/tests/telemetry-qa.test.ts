@@ -220,4 +220,31 @@ describe('native telemetry in a release build', () => {
     await settle();
     expect(send).not.toHaveBeenCalled();
   });
+
+  it('sends exceptions and named failures to PostHog error tracking, holding startup ones until the switch is read', async () => {
+    const { qa, posthogCalls } = setup();
+    qa!.captureException(new TypeError('early'), 'onerror'); // before the switch is read: held in memory
+    expect(await qa!.set('analytics', true)).toBe(true);
+    qa!.observability.error('ota_failed', 'verify');
+    await settle();
+    const bodies = posthogCalls().map(([, init]) => JSON.parse(String(init!.body)));
+    expect(bodies.map(b => b.event)).toEqual(['$exception', '$exception']);
+    expect(bodies[0].properties.$exception_list[0]).toMatchObject({ type: 'TypeError', value: 'early' });
+    expect(bodies[1].properties).toMatchObject({
+      $exception_fingerprint: 'ota_failed:verify',
+      app_version: '1.1.4',
+      bundle_version: '1.2.3',
+    });
+  });
+
+  it('drops held exceptions when sharing is off, and sends none while off', async () => {
+    const { qa, send } = setup();
+    qa!.captureException(new Error('early'));
+    expect(await qa!.set('analytics', false)).toBe(false);
+    qa!.captureException(new Error('later'));
+    qa!.observability.error('worker_failed', 'crashed');
+    expect(await qa!.set('analytics', true)).toBe(true);
+    await settle();
+    expect(send).not.toHaveBeenCalled();
+  });
 });

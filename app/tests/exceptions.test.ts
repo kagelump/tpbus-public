@@ -1,0 +1,109 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  MAX_MESSAGE,
+  exceptionLimiter,
+  exceptionProperties,
+  framePath,
+  namedFailureProperties,
+  parseStack,
+  scrubMessage,
+  watchUncaught,
+} from '../src/measurement/exceptions';
+
+const v8Stack = `TypeError: Cannot read properties of undefined (reading 'eta')
+    at renderRow (https://localhost/assets/index-abc123.js:12:345)
+    at async refresh (https://localhost/assets/index-abc123.js:20:5)
+    at https://localhost/assets/chunk-9.js?v=2:3:4
+    at Array.map (<anonymous>)`;
+const jscStack = `renderRow@capacitor://localhost/assets/index-abc123.js:12:345
+refresh@capacitor://localhost/assets/index-abc123.js:20:5
+@capacitor://localhost/assets/chunk-9.js:3:4
+forEach@[native code]`;
+
+describe('exceptions for PostHog error tracking', () => {
+  it('parses Android (V8) and iOS (JavaScriptCore) stacks alike, outermost frame first', () => {
+    const expected = [
+      { platform: 'web:javascript', filename: '/assets/chunk-9.js', function: '?', in_app: true, lineno: 3, colno: 4 },
+      { platform: 'web:javascript', filename: '/assets/index-abc123.js', function: 'refresh', in_app: true, lineno: 20, colno: 5 },
+      { platform: 'web:javascript', filename: '/assets/index-abc123.js', function: 'renderRow', in_app: true, lineno: 12, colno: 345 },
+    ];
+    expect(parseStack(v8Stack)).toEqual(expected);
+    expect(parseStack(jscStack)).toEqual(expected);
+    expect(parseStack(undefined)).toEqual([]);
+  });
+
+  it('keeps only the path of a script URL', () => {
+    expect(framePath('capacitor://localhost/assets/a.js?x=1#y')).toBe('/assets/a.js');
+    expect(framePath('https://localhost')).toBe('/');
+  });
+
+  it('scrubs URLs and long numbers from messages and caps their length', () => {
+    expect(scrubMessage('fetch https://example.com/api?stop=123 failed for 2504231 at 25.0478')).toBe('fetch <url> failed for <n> at <n>');
+    expect(scrubMessage('expected 3 items, got 12')).toBe('expected 3 items, got 12');
+    expect(scrubMessage('x'.repeat(500))).toHaveLength(MAX_MESSAGE);
+    expect(scrubMessage(undefined)).toBe('');
+  });
+
+  it('shapes a thrown error as PostHog’s $exception does', () => {
+    const error = new TypeError("Cannot read properties of undefined (reading 'eta')");
+    error.stack = v8Stack;
+    const p = exceptionProperties(error, 'onerror');
+    expect(p.$exception_level).toBe('error');
+    expect(p.$exception_list).toEqual([
+      {
+        type: 'TypeError',
+        value: "Cannot read properties of undefined (reading 'eta')",
+        mechanism: { type: 'onerror', handled: false, synthetic: false },
+        stacktrace: { type: 'raw', frames: parseStack(v8Stack) },
+      },
+    ]);
+  });
+
+  it('never sends a rejected plain value, only its kind', () => {
+    const p = exceptionProperties({ secret: 'home address' }, 'onunhandledrejection');
+    expect(JSON.stringify(p)).not.toContain('home');
+    expect(p.$exception_list[0]).toMatchObject({ type: 'NonError', value: 'Non-error value (object)' });
+    expect(exceptionProperties('timeout', 'generic').$exception_list[0]).toMatchObject({ type: 'Error', value: 'timeout' });
+  });
+
+  it('turns a named failure into its own issue, with an unknown cause counted as other', () => {
+    expect(namedFailureProperties('ota_failed', 'verify')).toEqual({
+      $exception_list: [{ type: 'ota_failed', value: 'verify', mechanism: { type: 'named_failure', handled: true, synthetic: true } }],
+      $exception_level: 'warning',
+      $exception_fingerprint: 'ota_failed:verify',
+    });
+    expect(namedFailureProperties('feed_unavailable', 'nope' as never).$exception_fingerprint).toBe('feed_unavailable:other');
+    expect(namedFailureProperties('worker_failed').$exception_fingerprint).toBe('worker_failed:none');
+  });
+
+  it('limits exceptions per kind and per page load', () => {
+    const allow = exceptionLimiter(5, 2);
+    const a = namedFailureProperties('ota_failed', 'verify'),
+      b = namedFailureProperties('ota_failed', 'download');
+    expect([allow(a), allow(a), allow(a)]).toEqual([true, true, false]);
+    expect([allow(b), allow(b), allow(namedFailureProperties('worker_failed')), allow(namedFailureProperties('storage_failed'))]).toEqual([
+      true,
+      true,
+      true,
+      false,
+    ]);
+  });
+
+  it('reports uncaught errors and rejections but not failed resource loads, until stopped', () => {
+    const target = new EventTarget() as unknown as Window;
+    const report = vi.fn();
+    const stop = watchUncaught(target, report);
+    target.dispatchEvent(Object.assign(new Event('error'), { message: 'boom', error: new RangeError('boom') }));
+    target.dispatchEvent(new Event('error')); // an <img> that failed to load
+    target.dispatchEvent(Object.assign(new Event('unhandledrejection'), { reason: new Error('late') }));
+    expect(report.mock.calls.map(([p]) => p.$exception_list[0].type)).toEqual(['RangeError', 'Error']);
+    expect(report.mock.calls[1]![0].$exception_list[0].mechanism).toEqual({
+      type: 'onunhandledrejection',
+      handled: false,
+      synthetic: false,
+    });
+    stop();
+    target.dispatchEvent(Object.assign(new Event('error'), { message: 'again', error: new Error('again') }));
+    expect(report).toHaveBeenCalledTimes(2);
+  });
+});

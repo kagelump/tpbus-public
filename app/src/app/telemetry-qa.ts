@@ -6,7 +6,14 @@
 import { createPostHogQaSession } from '../adapters/posthog';
 import type { createSentryQaSession } from '../adapters/sentry';
 import { noopAnalytics, type Analytics } from '../analytics';
-import { noopObservability } from '../observability';
+import { noopObservability, type Observability } from '../observability';
+import {
+  exceptionLimiter,
+  exceptionProperties,
+  namedFailureProperties,
+  type ExceptionMechanism,
+  type ExceptionProperties,
+} from '../measurement/exceptions';
 import type { MeasurementContext } from '../measurement/context';
 import type { TelemetrySignal } from '../measurement/choices';
 import type { InstallationIdentity } from '../core/installation-identity';
@@ -49,6 +56,9 @@ const sentEvents = new Set([
   'reminder_ride_quality',
   'reminder_ended',
 ]);
+
+/** Exceptions held from page load until the sharing switch is read. */
+const MAX_EARLY_EXCEPTIONS = 5;
 
 export type TelemetryQaState = Readonly<Record<TelemetrySignal, { configured: boolean; on: boolean }>>;
 
@@ -117,10 +127,39 @@ export function createTelemetryQa(inputs: TelemetryQaInputs) {
       if (on.analytics && sentEvents.has(event.name)) posthog?.analytics.track(event);
     },
   };
+  // Exceptions go to PostHog error tracking with the usage events, under the same switch; at most MAX_EXCEPTIONS a page load.
+  const allowException = exceptionLimiter();
+  // Startup errors come before the switch is read (the shell's release info can take up to 3 s): a few wait in memory until analytics
+  // starts, and are dropped as soon as it is turned off or not offered.
+  let early: ExceptionProperties[] | null = [];
+  const sendException = (exception: ExceptionProperties) => {
+    if (on.analytics && posthog) {
+      if (allowException(exception)) posthog.captureException(exception);
+    } else if (early && early.length < MAX_EARLY_EXCEPTIONS) early.push(exception);
+  };
+  const settleEarly = () => {
+    const held = early ?? [];
+    early = null;
+    if (on.analytics) for (const exception of held) sendException(exception);
+  };
+  /** The app's named failures (observability error codes) as `$exception` issues; its other signals stay with the Sentry QA build. */
+  const observability: Observability = {
+    ...noopObservability,
+    error(...[code, cause]) {
+      sendException(namedFailureProperties(code, cause));
+    },
+  };
 
   const qa = {
     environment,
     analytics,
+    observability,
+    /** An uncaught error or rejection (measurement/exceptions `watchUncaught`), or an error a caller caught and wants seen. */
+    captureException(error: unknown, mechanism: ExceptionMechanism = 'generic') {
+      sendException(exceptionProperties(error, mechanism));
+    },
+    /** An exception already shaped by `watchUncaught`. */
+    sendException,
     get state(): TelemetryQaState {
       return {
         analytics: { configured: posthogConfig !== null, on: on.analytics },
@@ -132,13 +171,18 @@ export function createTelemetryQa(inputs: TelemetryQaInputs) {
       if (signal === 'analytics') {
         if (!wanted || !posthogConfig) {
           stopAnalytics();
+          settleEarly();
           return false;
         }
         if (posthog) return true;
         const next = createPostHogQaSession(context(), posthogConfig, { allowed: () => on.analytics }, inputs.send, inputs.identity);
-        if (next.analytics === noopAnalytics) return false;
+        if (next.analytics === noopAnalytics) {
+          settleEarly();
+          return false;
+        }
         posthog = next;
         on.analytics = true;
+        settleEarly();
         return true;
       }
       if (!wanted) {
@@ -162,6 +206,7 @@ export function createTelemetryQa(inputs: TelemetryQaInputs) {
     },
     stop() {
       releaseIdentity?.();
+      early = null;
       stopAnalytics();
       stopDiagnostics();
     },
