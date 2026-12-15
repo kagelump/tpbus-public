@@ -176,7 +176,7 @@ export function presentLocation(input: {
       ['tao:', '桃園市公車', 'Taoyuan bus'],
       ['hsz:', '新竹市公車', 'Hsinchu City bus'],
       ['hsq:', '新竹縣公車', 'Hsinchu County bus'],
-      ['yun:', '雲林縣公車', 'Yunlin bus'],
+      ['yun:', '雲林縣公車', 'Yunlin County bus'],
     ];
     const SITES: [(a: Arrival) => boolean, string, string][] = [
       ...CITY_SITES.map(([pre, zh, en]): [(a: Arrival) => boolean, string, string] => [a => a.routeId.startsWith(pre), zh, en]),
