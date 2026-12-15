@@ -8,8 +8,9 @@ describe('usage wiring', () => {
     const events: AnalyticsEvent[] = [];
     let mounted = 'map';
     const subscribers: ((s: { mounted: string }) => void)[] = [];
+    const leaves: (() => void)[] = [];
     const usage = wireUsage({
-      analytics: { track: e => void events.push(e) },
+      telemetry: { analytics: { track: e => void events.push(e) }, onLeave: fn => void leaves.push(fn) },
       screen: { get: () => ({ mounted }), subscribe: fn => subscribers.push(fn) },
       state: () => ({ location: 'denied', lang: 'en', lowPower: true, favorites: 0 }),
     });
@@ -28,5 +29,27 @@ describe('usage wiring', () => {
       lang: 'en',
       low_power: 'yes',
     });
+    // Back on the same screen, then the page is left: the warm session counts that screen and is sent before telemetry stops.
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    for (const fn of leaves) fn();
+    expect(events[2]!.properties).toMatchObject({ start: 'warm', used_stop: 'yes' });
+  });
+
+  it('passes events straight on when the summary chunk cannot load', async () => {
+    const events: AnalyticsEvent[] = [];
+    const usage = wireUsage(
+      {
+        telemetry: { analytics: { track: e => void events.push(e) }, onLeave: () => {} },
+        screen: { get: () => ({ mounted: 'map' }), subscribe: () => {} },
+        state: () => ({ location: 'ok', lang: 'zh', lowPower: false, favorites: 0 }),
+      },
+      () => Promise.reject(new Error('chunk')),
+    );
+    usage.track({ name: 'reminder_start_failed', properties: { cause: 'permission' } });
+    await vi.waitFor(() => expect(events.map(e => e.name)).toEqual(['reminder_start_failed']));
+    usage.use('bikes');
+    usage.track({ name: 'reminder_start_failed', properties: { cause: 'permission' } });
+    expect(events).toHaveLength(2);
   });
 });

@@ -36,7 +36,7 @@ export interface TelemetryQaInputs {
 }
 
 // The events a release build sends (2026-12-15): one summary per session, search and ride, and refused reminder starts. The older
-// per-step events (search_started, ui_stall, reminder_armed and the rest) are still defined in the catalog but no longer sent.
+// per-step search and reminder events are retired; ui_stall and search_tap_unresponsive stay in the catalog, folded into app_session.
 const sentEvents = new Set(['app_session', 'search_ended', 'reminder_ride', 'reminder_start_failed']);
 
 /** Exceptions held from page load until the sharing switch is read. */
@@ -69,9 +69,9 @@ export function createTelemetryQa(inputs: TelemetryQaInputs) {
   let sentryGeneration = 0;
   const on = { analytics: false, diagnostics: false };
 
-  const stopAnalytics = () => {
+  const stopAnalytics = (leaving = false) => {
     on.analytics = false;
-    posthog?.stop();
+    posthog?.stop(leaving);
     posthog = undefined;
   };
   const stopDiagnostics = () => {
@@ -147,6 +147,7 @@ export function createTelemetryQa(inputs: TelemetryQaInputs) {
     },
   };
 
+  const leaveHooks: (() => void)[] = [];
   const qa = {
     environment,
     analytics,
@@ -203,6 +204,24 @@ export function createTelemetryQa(inputs: TelemetryQaInputs) {
       releaseIdentity?.();
       early = null;
       stopAnalytics();
+      stopDiagnostics();
+    },
+    /** Run `fn` when the page is left, before telemetry stops, so a summary of the visit (app_session) still goes out. */
+    onLeave(fn: () => void) {
+      leaveHooks.push(fn);
+    },
+    /** The page is being left (pagehide): last summaries first, then stop, letting requests already sent finish. */
+    leave() {
+      for (const fn of leaveHooks.splice(0)) {
+        try {
+          fn();
+        } catch {
+          // telemetry only
+        }
+      }
+      releaseIdentity?.();
+      early = null;
+      stopAnalytics(true);
       stopDiagnostics();
     },
   };

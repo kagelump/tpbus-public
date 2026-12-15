@@ -102,4 +102,35 @@ describe('PostHog QA session', () => {
     await settle();
     expect(send).toHaveBeenCalledTimes(3);
   });
+
+  it('on leaving the page sends what waits at once and lets requests in flight finish', async () => {
+    const signals: AbortSignal[] = [];
+    const send = vi.fn<typeof fetch>().mockImplementation((_, init) => {
+      signals.push(init!.signal!);
+      return new Promise(() => {});
+    });
+    const session = createPostHogQaSession(beta, config, policy, send);
+    for (let i = 0; i < 4; i++) session.analytics.track({ name: 'favorite_added', properties: { kind: 'stop' } });
+    await settle();
+    expect(send).toHaveBeenCalledTimes(2);
+    session.stop(true);
+    expect(send).toHaveBeenCalledTimes(4);
+    expect(signals.some(s => s.aborted)).toBe(false);
+    session.analytics.track({ name: 'favorite_added', properties: { kind: 'stop' } });
+    expect(send).toHaveBeenCalledTimes(4);
+  });
+
+  it('gives up exceptions before usage events when the queue is full', async () => {
+    const send = vi.fn<typeof fetch>().mockImplementation(() => new Promise(() => {}));
+    const session = createPostHogQaSession(beta, config, policy, send);
+    const exception = { $exception_list: [], $exception_level: 'error' as const };
+    session.analytics.track({ name: 'favorite_added', properties: { kind: 'stop' } });
+    session.analytics.track({ name: 'favorite_added', properties: { kind: 'stop' } });
+    session.analytics.track({ name: 'reminder_start_failed', properties: { cause: 'permission' } }); // waits
+    await settle();
+    for (let i = 0; i < 12; i++) session.captureException(exception);
+    session.stop(true); // send all that waits, to see what survived
+    const events = send.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).event);
+    expect(events.slice(2)).toEqual(['reminder_start_failed', ...Array(7).fill('$exception')]);
+  });
 });

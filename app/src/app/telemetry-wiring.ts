@@ -112,7 +112,7 @@ export function wireTelemetry(d: TelemetryWiringDeps) {
     refreshAbout();
   });
   if (telemetry) {
-    window.addEventListener('pagehide', telemetry.stop);
+    window.addEventListener('pagehide', telemetry.leave);
     // Uncaught errors and rejections to PostHog error tracking, while usage sharing is on (telemetry-qa drops them otherwise).
     watchUncaught(window, telemetry.captureException);
     const syncTelemetry = () =>

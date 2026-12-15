@@ -225,4 +225,23 @@ describe('SearchController', () => {
       },
     ]);
   });
+
+  it('reports a search dismissed while only the places were loading as abandoned, not unavailable', () => {
+    const events: AnalyticsEvent[] = [];
+    const { ctl, d } = setup({
+      analytics: { track: event => events.push(event) },
+      places: {
+        wants: () => true,
+        state: () => 'loading',
+        ensure: () => {},
+        rows: () => [],
+        refine: () => Promise.resolve(false),
+        choose: () => {},
+      },
+    });
+    type(d.input, '不存在的搜尋嘗試');
+    vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+    ctl.closeTransient();
+    expect(events[0]?.properties).toMatchObject({ outcome: 'abandoned', last: 'loading' });
+  });
 });

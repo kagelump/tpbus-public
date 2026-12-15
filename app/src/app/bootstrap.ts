@@ -1221,7 +1221,7 @@ export function bootstrap(env: AppEnv): void {
   const usage =
     telemetry &&
     wireUsage({
-      analytics: telemetry.analytics,
+      telemetry,
       screen: router.state,
       state: () => ({
         location: locateAvailability(),

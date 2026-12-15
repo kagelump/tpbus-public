@@ -30,9 +30,11 @@ type SearchEnded = Extract<AnalyticsEvent, { name: 'search_ended' }>['properties
 /** One search attempt, from its first input to a choice or dismissal: sent as one `search_ended`. */
 interface Attempt {
   mode: AttemptMode;
-  /** What the list showed last: hits, nothing, or the stop data still loading. */
+  /** What the list showed last: hits, nothing, or still loading (the stop data, or places with no stop hits). */
   last: SearchEnded['last'];
   sawEmpty: boolean;
+  /** The stop data was still loading when the list last drew: a dismissal then is `unavailable`, not `abandoned`. */
+  noStops: boolean;
 }
 const rankBucket = (index: number): SearchEnded['rank'] => (index < 1 ? '1' : index < 3 ? '2_3' : '4_plus');
 
@@ -185,11 +187,11 @@ export class SearchController {
     if (!this.d.input.value.trim()) {
       this.abandonAttempt();
     } else if (!this.attempt) {
-      this.attempt = { mode, last: 'none', sawEmpty: false };
+      this.attempt = { mode, last: 'none', sawEmpty: false, noStops: false };
     }
   }
   private abandonAttempt() {
-    this.endAttempt(this.attempt?.last === 'loading' ? 'unavailable' : 'abandoned', 'none', 'none');
+    this.endAttempt(this.attempt?.noStops ? 'unavailable' : 'abandoned', 'none', 'none');
   }
   /** Sends the attempt's one `search_ended`; nothing when no attempt is open (a choice already ended it). */
   private endAttempt(outcome: SearchEnded['outcome'], chosen: SearchEnded['chosen'], rank: SearchEnded['rank']) {
@@ -315,6 +317,7 @@ export class SearchController {
     if (attempt) {
       const shown = this.hits.length > 0 || this.placeRows.length > 0;
       attempt.last = shown ? 'results' : placeState === 'loading' ? 'loading' : 'empty';
+      attempt.noStops = false;
       if (attempt.last === 'empty') attempt.sawEmpty = true;
     }
   }
@@ -331,7 +334,10 @@ export class SearchController {
       this.setOpen(true);
       results.innerHTML = `<li class="search-loading"><span role="status">${tr(lang, '載入站牌資料中…', 'Loading stops…')}</span></li>`;
       setText(status, tr(lang, '載入站牌資料中', 'Loading stops'));
-      if (this.attempt) this.attempt.last = 'loading';
+      if (this.attempt) {
+        this.attempt.last = 'loading';
+        this.attempt.noStops = true;
+      }
       void this.d.dataReady.then(() => {
         if (input.value.trim()) this.show();
       });

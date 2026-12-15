@@ -12,8 +12,8 @@ const endpoint = {
 const MAX_REQUESTS_PER_RUN = 100;
 const MAX_IN_FLIGHT = 2;
 /**
- * Events that wait for a free request slot. A burst (a ride's end sends alerted, ride quality and ended in one tick) used to drop
- * everything past the second request: no `reminder_ended` ever arrived. Waiting events live only in memory and are cleared on stop.
+ * Events that wait for a free request slot. A burst used to drop everything past the second request (a ride's end, then three
+ * events, never arrived). Waiting events live only in memory and are cleared on stop.
  */
 const MAX_WAITING = 8;
 const REQUEST_TIMEOUT_MS = 5000;
@@ -33,7 +33,7 @@ interface PostHogQaSession {
    */
   captureException(exception: ExceptionProperties): void;
   /** Call synchronously on withdrawal, disablement or teardown. Never reuse a stopped session. */
-  stop(): void;
+  stop(leaving?: boolean): void;
 }
 
 const disabled: PostHogQaSession = { analytics: noopAnalytics, captureException() {}, stop() {} };
@@ -82,8 +82,14 @@ export function createPostHogQaSession(
       waiting.length = 0;
       return;
     }
-    // A full queue gives up its oldest event, so the end of a burst (a ride's `reminder_ended`) is the part that survives.
-    if (waiting.length >= MAX_WAITING) waiting.shift();
+    // A full queue gives up an exception before a usage event (a burst of errors must not cost a session's summary), and otherwise
+    // its oldest event, so the end of a burst is the part that survives.
+    if (waiting.length >= MAX_WAITING) {
+      const exception = waiting.findIndex(p => p.event === '$exception');
+      if (exception >= 0) waiting.splice(exception, 1);
+      else if (pending.event === '$exception') return;
+      else waiting.shift();
+    }
     waiting.push(pending);
     pump();
   };
@@ -127,11 +133,13 @@ export function createPostHogQaSession(
   const captureException = (exception: ExceptionProperties) => {
     if (release) post({ event: '$exception', properties: { ...release, ...exception } });
   };
-  function stop() {
+  /** `leaving`: the page is going away, not a withdrawal, so waiting events go out now and requests in flight are left to finish. */
+  function stop(leaving = false) {
+    if (leaving) while (waiting.length && allowed() && !offline()) void deliver(waiting.shift()!).catch(() => {});
     stopped = true;
     distinctId = undefined;
     waiting.length = 0;
-    for (const controller of inFlight) controller.abort();
+    if (!leaving) for (const controller of inFlight) controller.abort();
     releaseIdentity?.();
   }
   const releaseIdentity = identity?.onReset(stop);

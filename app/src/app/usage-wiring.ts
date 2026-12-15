@@ -1,13 +1,14 @@
 // The release build's usage summary (measurement/session-summary) and responsiveness watches (measurement/responsiveness), wired to
 // the page: the app's foreground sessions follow page visibility, screens come from the router, and the stall and search-tap watches
 // run only while analytics is on. Moved out of bootstrap.ts so the app root stays within its size limit.
-import type { Analytics } from '../analytics';
+import type { Analytics, AnalyticsEvent } from '../analytics';
 import type { SessionFeature, SessionSummary, SessionSummaryDeps } from '../measurement/session-summary';
 import { watchSearchTaps, watchStalls, type StallContext } from '../measurement/responsiveness';
 import { recordWork } from '../measurement/work';
 
 export interface UsageDeps {
-  analytics: Analytics;
+  /** The release build's analytics, and `onLeave` to send the summary as the page is left, before telemetry stops. */
+  telemetry: { analytics: Analytics; onLeave(fn: () => void): void };
   state: SessionSummaryDeps['state'];
   /** The mounted screen, and its changes. */
   screen: { get(): { mounted: string }; subscribe(fn: (s: { mounted: string }) => void): unknown };
@@ -27,14 +28,24 @@ export function wireUsage(d: UsageDeps, load = () => import('../measurement/sess
   let summary: SessionSummary | null = null;
   const waiting: ((s: SessionSummary) => void)[] = [];
   const later = (fn: (s: SessionSummary) => void) => (summary ? fn(summary) : void waiting.push(fn));
-  void load().then(m => {
-    summary = new m.SessionSummary({ analytics: d.analytics, now: () => performance.now(), state: d.state });
-    for (const fn of waiting.splice(0)) fn(summary);
-  });
+  void load().then(
+    m => {
+      summary = new m.SessionSummary({ analytics: d.telemetry.analytics, now: () => performance.now(), state: d.state });
+      for (const fn of waiting.splice(0)) fn(summary);
+    },
+    () => {
+      // No summary this page load: events go straight on, as they did before the summary existed.
+      summary = passThrough(d.telemetry.analytics);
+      for (const fn of waiting.splice(0)) fn(summary);
+    },
+  );
   later(s => s.use(d.screen.get().mounted));
   d.screen.subscribe(st => later(s => s.use(st.mounted)));
-  document.addEventListener('visibilitychange', () => later(s => (document.visibilityState === 'visible' ? s.resume() : s.end())));
-  window.addEventListener('pagehide', () => later(s => s.end()));
+  // A warm session starts on the screen that was left open, so that screen counts as used.
+  document.addEventListener('visibilitychange', () =>
+    later(s => (document.visibilityState === 'visible' ? (s.resume(), s.use(d.screen.get().mounted)) : s.end())),
+  );
+  d.telemetry.onLeave(() => later(s => s.end()));
   // The route sheet's "Today's timetable" is a <details>: its toggle does not bubble, so listen while it is captured.
   document.addEventListener(
     'toggle',
@@ -46,6 +57,18 @@ export function wireUsage(d: UsageDeps, load = () => import('../measurement/sess
     use: feature => later(s => s.use(feature)),
     launched: ms => later(s => s.launched(ms)),
   };
+}
+
+/** Stands in for the summary when its chunk cannot load: forwards events, folds nothing, sends no app_session. */
+function passThrough(analytics: Analytics): SessionSummary {
+  const noop = () => {};
+  return {
+    track: (event: AnalyticsEvent) => analytics.track(event),
+    use: noop,
+    launched: noop,
+    resume: noop,
+    end: noop,
+  } as unknown as SessionSummary;
 }
 
 export interface ResponsivenessDeps {

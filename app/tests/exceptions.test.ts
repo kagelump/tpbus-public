@@ -37,11 +37,25 @@ describe('exceptions for PostHog error tracking', () => {
     expect(framePath('https://localhost')).toBe('/');
   });
 
-  it('scrubs URLs and long numbers from messages and caps their length', () => {
+  it('scrubs URLs, quoted and non-ASCII text and numbers from messages and caps their length', () => {
     expect(scrubMessage('fetch https://example.com/api?stop=123 failed for 2504231 at 25.0478')).toBe('fetch <url> failed for <n> at <n>');
-    expect(scrubMessage('expected 3 items, got 12')).toBe('expected 3 items, got 12');
+    expect(scrubMessage('expected 3 items, got 12')).toBe('expected 3 items, got <n>');
+    expect(scrubMessage(`Unexpected token '<', "<td>台北車站 307..." is not valid JSON`)).toBe(
+      `Unexpected token '<', <q> is not valid JSON`,
+    );
+    expect(scrubMessage('no stop 台北車站 on route 307')).toBe('no stop <text> on route <n>');
     expect(scrubMessage('x'.repeat(500))).toHaveLength(MAX_MESSAGE);
     expect(scrubMessage(undefined)).toBe('');
+  });
+
+  it('never takes a V8 message line for a frame, and marks only the app’s own scripts in-app', () => {
+    const frames = parseStack(
+      'Error: bad time for stop at 08:15:30\n    at f (capacitor://localhost/a.js:1:2)\n    at g (https://cdn.example.com/lib.js:3:4)',
+    );
+    expect(frames.map(f => [f.filename, f.in_app])).toEqual([
+      ['/lib.js', false],
+      ['/a.js', true],
+    ]);
   });
 
   it('shapes a thrown error as PostHog’s $exception does', () => {

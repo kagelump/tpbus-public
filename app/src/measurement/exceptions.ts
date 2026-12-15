@@ -1,7 +1,7 @@
 // Exceptions for PostHog error tracking: uncaught errors, unhandled rejections and the app's named failures (observability ERROR_CAUSES),
 // shaped as the `$exception` event PostHog's own SDK sends, so they count against the error-tracking allowance, not product analytics,
 // and PostHog groups them into issues and can resolve their frames with source maps. Ryan chose this over custom error events
-// (2026-12-15). A message keeps the error's own words but never a URL, a long number or more than MAX_MESSAGE characters, and a
+// (2026-12-15). A message keeps the error's own ASCII words but never a URL, quoted or non-ASCII text, a number of 2+ digits or more than MAX_MESSAGE characters, and a
 // frame keeps only the script's path, function, line and column.
 import { ERROR_CAUSES, type ErrorArgs, type ErrorCode } from '../observability';
 
@@ -33,12 +33,18 @@ export const MAX_FRAMES = 30;
 export const MAX_EXCEPTIONS = 20;
 export const MAX_PER_KIND = 3;
 
-/** An error's own words without what could identify a person or a place: URLs, long numbers (ids, coordinates) and excess length. */
+/**
+ * An error's own words without what could name a place, a route or a search: URLs, quoted text (a JSON parse error quotes the
+ * response), non-ASCII text (stop and place names are Chinese), numbers of 2 or more digits (route numbers, ids, coordinates) and
+ * excess length. Engine messages ("x is not a function", "Load failed") are ASCII and keep their shape.
+ */
 export function scrubMessage(text: unknown): string {
   const s = typeof text === 'string' ? text : '';
   const scrubbed = s
     .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, '<url>')
-    .replace(/\d+(?:\.\d+)?/g, digits => (digits.replace('.', '').length >= 4 ? '<n>' : digits));
+    .replace(/"[^"]*"?|“[^”]*”?|「[^」]*」?/g, '<q>')
+    .replace(/[^\s -~]+(?:\s+[^\s -~]+)*/g, '<text>')
+    .replace(/\d+(?:\.\d+)?/g, digits => (digits.replace('.', '').length >= 2 ? '<n>' : digits));
   return scrubbed.length > MAX_MESSAGE ? `${scrubbed.slice(0, MAX_MESSAGE - 1)}…` : scrubbed;
 }
 
@@ -51,24 +57,27 @@ export function framePath(url: string): string {
 
 // V8 (Android WebView): "    at fn (url:1:2)", "    at url:1:2", "    at async fn (url:1:2)". JavaScriptCore (iOS): "fn@url:1:2", "url:1:2".
 const V8 = /^\s*at (?:(?:async )?(.+?) \()?(.+?):(\d+):(\d+)\)?\s*$/;
+const OWN = /^(?:capacitor:\/\/localhost|https?:\/\/localhost(?::\d+)?)\//i;
 const JSC = /^\s*(?:([^@]*)@)?(.+?):(\d+):(\d+)\s*$/;
 
 /** Frames of an `Error.stack`, outermost first and the throwing frame last, as PostHog's raw stack traces expect. */
 export function parseStack(stack: unknown): ExceptionFrame[] {
   if (typeof stack !== 'string') return [];
   const frames: ExceptionFrame[] = [];
+  // A V8 stack opens with "Name: message", which is not a frame even when the message ends in ":1:2".
+  const v8 = /^\s+at /m.test(stack);
   for (const line of stack.split('\n')) {
-    const m = V8.exec(line) ?? (line.includes('@') || /:\d+:\d+\s*$/.test(line) ? JSC.exec(line) : null);
+    const m = v8 ? V8.exec(line) : line.includes('@') || /:\d+:\d+\s*$/.test(line) ? JSC.exec(line) : null;
     if (!m) continue;
     const [, fn, url = '', lineno, colno] = m;
     if (!url || url === '<anonymous>' || url.startsWith('native')) continue;
-    const filename = framePath(url);
+    const filename = framePath(url).slice(0, 200);
     frames.push({
       platform: 'web:javascript',
       filename,
       function: fn && fn !== '<anonymous>' ? fn.slice(0, 100) : '?',
-      // The app's own bundle; a WebView's injected script or an extension is not ours.
-      in_app: filename.startsWith('/'),
+      // The app's own bundle (served from the app's local host); a WebView's injected script, an extension or a CDN is not ours.
+      in_app: OWN.test(url),
       lineno: Number(lineno),
       colno: Number(colno),
     });
@@ -111,7 +120,7 @@ export function exceptionProperties(error: unknown, mechanism: ExceptionMechanis
 
 /** `$exception` properties for a named failure: its code is the type, its cause the message, and the two its issue. */
 export function namedFailureProperties(...[code, cause]: ErrorArgs): ExceptionProperties {
-  const known: ErrorCode = Object.hasOwn(ERROR_CAUSES, code) ? code : 'unclassified';
+  const known: ErrorCode = typeof code === 'string' && Object.hasOwn(ERROR_CAUSES, code) ? code : 'unclassified';
   const causes: readonly string[] = ERROR_CAUSES[known];
   const why = cause !== undefined && causes.includes(cause) ? cause : cause === undefined ? 'none' : 'other';
   return {
