@@ -1,5 +1,7 @@
 import { reminderCauses, type OpenList } from '../measurement/causes';
 import { WORK_KINDS } from '../measurement/work';
+import { RENDERER_STATES } from '../measurement/startup-state';
+import { BRIDGE_WAITS } from '../measurement/native-calls';
 
 const sources = ['map', 'search', 'stop_sheet', 'route_sheet', 'favorites', 'reminder'] as const;
 const searchModes = ['text', 'route_keypad'] as const;
@@ -67,6 +69,10 @@ export const CATALOG_FIELDS = {
     riding: yesNo,
     camera_moving: yesNo,
     catalog: catalogStates,
+    work_before: stallWork,
+    renderer_state: RENDERER_STATES,
+    bridge_wait: BRIDGE_WAITS,
+    fresh_build: yesNo,
   },
   search_tap_unresponsive: { symptom: ['late', 'no_focus'], phase: phases, work: stallWork },
 } as const satisfies Record<string, Record<string, readonly string[]>>;

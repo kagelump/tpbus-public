@@ -2,7 +2,9 @@
 // late or not at all. Native hang reporting (Sentry, 2 s or more on the native main thread) cannot see either: the page runs in the
 // WebView's own process. Both send bucketed timings and the app's phase only, through the ordinary analytics port and its switch.
 import type { Analytics } from '../analytics';
-import { workDuring, type WorkKind } from './work';
+import { bridgeWaitBucket, oldestNativeCall, type BridgeWait } from './native-calls';
+import { startupState, type FreshBuild, type RendererState } from './startup-state';
+import { workDuring, workEndedIn, type WorkKind } from './work';
 
 /** The first seconds after the page loaded, when the map, the catalog and the native renderer start up. */
 export const STARTUP_MS = 10_000;
@@ -37,20 +39,43 @@ export interface StallContext {
   riding: 'yes' | 'no' | 'unknown';
   camera_moving: 'yes' | 'no' | 'unknown';
   catalog: 'loading' | 'ready' | 'failed' | 'unknown';
+  /** How far the map renderer has started (measurement/startup-state.ts). */
+  renderer_state: RendererState;
+  /** How long the oldest unanswered native call had waited (measurement/native-calls.ts): long, while the native side is busy. */
+  bridge_wait: BridgeWait;
+  /** The first launch of the installed native build, when its caches (Metal shaders, the style) are cold. */
+  fresh_build: FreshBuild;
 }
 
-const UNKNOWN_CONTEXT: StallContext = { screen: 'unknown', riding: 'unknown', camera_moving: 'unknown', catalog: 'unknown' };
+const UNKNOWN_CONTEXT: StallContext = {
+  screen: 'unknown',
+  riding: 'unknown',
+  camera_moving: 'unknown',
+  catalog: 'unknown',
+  renderer_state: 'unknown',
+  bridge_wait: 'unknown',
+  fresh_build: 'unknown',
+};
 
+/** The page-wide facts first, then the app's own reads; a read that throws leaves every field it would have given `unknown`. */
 function readContext(read: StallWatchDeps['context']): StallContext {
+  let page: Partial<StallContext> = {};
   try {
-    return { ...UNKNOWN_CONTEXT, ...read?.() };
+    page = { ...startupState(), bridge_wait: bridgeWaitBucket(oldestNativeCall()) };
   } catch {
-    return UNKNOWN_CONTEXT;
+    // telemetry only
+  }
+  try {
+    return { ...UNKNOWN_CONTEXT, ...page, ...read?.() };
+  } catch {
+    return { ...UNKNOWN_CONTEXT, ...page };
   }
 }
 
 /** The heavy work (measurement/work.ts) that overlapped the window the most. */
 const workIn = (from: number, to: number): WorkKind | 'none' => workDuring(from, to) ?? 'none';
+/** The span that ended last in the stall's window or the tick before it: what the blocked code most likely resumed from. */
+const workBefore = (from: number, to: number): WorkKind | 'none' => workEndedIn(from - TICK_MS, to) ?? 'none';
 
 /** A gap this long is a suspended page (an iOS WebView can be frozen while still `visible`), not a stall. */
 export const SUSPENDED_MS = 10_000;
@@ -91,6 +116,7 @@ export function watchStalls(d: StallWatchDeps) {
       duration: stallBucket(late),
       phase: phaseAt(previous),
       work: workIn(previous, now),
+      work_before: workBefore(previous, now),
       ...readContext(d.context),
     } as const;
     if (send(d.analytics, { name: 'ui_stall', properties })) sent++;

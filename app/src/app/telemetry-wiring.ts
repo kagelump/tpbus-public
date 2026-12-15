@@ -7,6 +7,7 @@ import { tr, type Lang } from '../core/i18n';
 import { allowsProductionTelemetry } from '../measurement/rollout-policy';
 import { readTelemetryChoice, TELEMETRY_DISCLOSURE_REVISION } from '../measurement/choices';
 import { createSharingChoice } from '../measurement/sharing';
+import { firstLaunchOfBuild, noteFreshBuild } from '../measurement/startup-state';
 import { createNativeDiagnostics } from '../adapters/native-diagnostics';
 import { reportReleaseInfo, supportPlatform } from '../adapters/report-integrity';
 import { installationIdentity } from '../adapters/installation-identity';
@@ -130,6 +131,7 @@ export function wireTelemetry(d: TelemetryWiringDeps) {
     };
     void release().then(info => {
       telemetryRelease = info;
+      noteFreshBuild(firstLaunchOfBuild(homeStorage, info));
       sharing.subscribe(syncTelemetry);
       syncTelemetry();
     });

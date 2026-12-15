@@ -1,6 +1,6 @@
 import type { StaticIndex, ArrivalsResult, ArrivalScope, Place } from '../core/types';
 import { tlog, perfOn } from '../perf';
-import { work } from '../measurement/work';
+import { work, workTurn } from '../measurement/work';
 import { asset } from './asset';
 import type { Clock, DataWorkerPort, Scheduler, WorkerHost } from '../ports';
 import { liveClock, liveScheduler } from '../platform/clock';
@@ -228,6 +228,7 @@ export class DataClient {
         const p = this.pending.get(m.id);
         if (!p) return;
         this.pending.delete(m.id);
+        workTurn('worker_reply'); // the caller resumes after this handler's span: name its code too
         m.error
           ? p.rej(Object.assign(new Error(m.error), typeof m.retryAfterMs === 'number' ? { retryAfterMs: m.retryAfterMs } : {}))
           : p.res(m.ok);

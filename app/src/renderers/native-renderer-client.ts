@@ -24,6 +24,7 @@ import {
 import { defaultBridgeTrace, type BridgeRecord, type BridgeTrace } from './bridge-trace';
 import { loadBaseStyle, withoutLocalCjk } from '../data/base-style';
 import { tileIndex } from '../data/tile-cache';
+import { work } from '../measurement/work';
 import type { TileHost } from '../data/tile-hosts';
 import { isThemeId, themeStyle, THEMES } from '../core/theme';
 
@@ -173,7 +174,7 @@ export class NativeRendererClient implements TPBusRenderer, RendererDiagnostics 
         try {
           void tileIndex().check(); // a failover takes effect on the next style compile (resume, relaunch)
           const base = await loadBaseStyle(fetch);
-          return compileNativeBaseStyle(base as unknown as Record<string, unknown>, theme, stopTheme);
+          return work('base_style', () => compileNativeBaseStyle(base as unknown as Record<string, unknown>, theme, stopTheme));
         } catch {
           return undefined; // Native plugin falls back to bundled public/style-liberty.json
         }

@@ -122,7 +122,7 @@ import { glDiagnosticReads } from './gl-diagnostics';
 import { SearchScreenController } from '../features/search/screen';
 import { bindEscape, createBackChain, installSystemBack, type SystemBack } from '../shell/back-chain';
 import { installBackHandlers } from '../shell/back-handlers';
-import { buildRouteKeyCatalog, type RouteKeyCatalog } from '../core/route-keys';
+import { buildRouteKeys, type RouteKeyCatalog } from '../features/search/keypad';
 import { buildRouteDetail, type RouteDetail } from '../core/route-detail';
 import type { AlertScreens } from './service-alerts';
 import { haptic } from '../ui/haptics';
@@ -560,7 +560,7 @@ export function bootstrap(env: AppEnv): void {
   const routeKeyCatalog = (): RouteKeyCatalog | null => {
     if (!dataLoaded) return null;
     if (rkFor?.i !== catIndex() || rkFor.lang !== uiLang())
-      rkFor = { i: catIndex(), lang: uiLang(), v: buildRouteKeyCatalog(Object.values(catIndex().routes), uiLang()) };
+      rkFor = { i: catIndex(), lang: uiLang(), v: buildRouteKeys(Object.values(catIndex().routes), uiLang()) };
     return rkFor.v;
   };
   /** The open stop's session (features/stop/controller, step 6.1): the mounted place, its side and its arrivals session (step 4.8). */
