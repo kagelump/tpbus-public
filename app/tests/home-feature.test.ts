@@ -92,6 +92,7 @@ function harness(over: Partial<HomeControllerDeps> = {}) {
       hide: () => void log.push('home.hide'),
       visibleHeight: () => (s.shown ? 180 : 0),
       mapZoom: z => void log.push(`home.mapZoom:${z}`),
+      showPlace: at => void log.push(`home.showPlace:${at.lat},${at.lon}`),
     },
     sheetLeaving: () => s.leaving,
     searching: () => s.searching,
@@ -148,6 +149,7 @@ describe('features/home model', () => {
     expect(cardLanesSide({ ...plain, shown: false })).toBeNull();
     expect(cardLanesSide({ ...plain, searching: true })).toBeNull();
     expect(cardLanesSide({ ...plain, cardInView: null })).toBeNull();
+    expect(cardLanesSide({ ...plain, stationOpen: true })).toBeNull();
   });
   it('fades the FABs out between mid and full', () => {
     expect(homeFabFade(0, -1)).toBe(0);
@@ -181,6 +183,26 @@ describe('HomeController', () => {
     h.c.syncHome();
     expect(h.log).toEqual([]);
     expect(h.writes).toEqual([]);
+  });
+  it('an open MRT station is the one selected thing: the card in view keeps a plain dot, no lanes, until the station closes', () => {
+    const h = harness();
+    h.c.marks({ ...NO_MARKS, active: L1.id, starred: [L2.id] });
+    h.writes.length = 0;
+    h.c.station({ lat: 25.04, lon: 121.51 });
+    expect(h.log).toContain('home.showPlace:25.04,121.51');
+    expect(h.writes).toContainEqual({ marks: { active: null, starred: [L2.id] } });
+    expect(h.writes).toContainEqual({ laneFocus: { location: null, colorIndex: expect.any(Number) } });
+    expect(h.c.cardLanes).toBeNull();
+    // the sheet's new card in view, the station still open
+    h.writes.length = 0;
+    h.c.marks({ ...NO_MARKS, active: L2.id });
+    expect(h.writes).toEqual([{ marks: { ...NO_MARKS, active: null } }]);
+    expect(h.c.cardInView).toBe(L2.id);
+    // closed: the card in view's highlight and lanes come back
+    h.writes.length = 0;
+    h.c.station(null);
+    expect(h.writes[0]).toEqual({ marks: { ...NO_MARKS, active: L2.id } });
+    expect(h.c.cardLanes).toBe(L2.id);
   });
   it('marks the card in view and draws its lanes, dropping an answer for a card no longer in view or under an open stop', async () => {
     const h = harness();

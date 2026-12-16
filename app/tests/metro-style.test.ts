@@ -34,6 +34,8 @@ const baseStyle = () => {
     ...(type === 'background' ? {} : { source: type === 'raster' ? 'ne2_shaded' : 'openmaptiles' }),
     ...(sourceLayer ? { 'source-layer': sourceLayer } : {}),
     ...(filter ? { filter } : {}),
+    // labels have text; the one-way arrows are icons only
+    ...(type === 'symbol' && !id.includes('arrow') ? { layout: { 'text-field': ['get', 'name'] } } : {}),
   });
   const cls = (c: string) => ['==', ['get', 'class'], c];
   const rails = (prefix: string) => [
@@ -54,6 +56,7 @@ const baseStyle = () => {
       ...rails('tunnel'),
       L('road_minor', 'line', 'transportation'),
       ...rails('road'),
+      L('road_one_way_arrow', 'symbol', 'transportation'),
       L('bridge_street', 'line', 'transportation'),
       ...rails('bridge'),
       L('building', 'fill', 'building'),
@@ -81,6 +84,9 @@ describe('MRT map layer style (contract §21)', () => {
       'metro-link',
       'metro-station',
       'metro-xfer',
+      'metro-over-line',
+      'metro-over-station',
+      'metro-over-xfer',
       'metro-name',
       'metro-name-end',
       'metro-name-xfer',
@@ -162,7 +168,15 @@ describe('MRT map layer style (contract §21)', () => {
     const at = (id: string) => order.indexOf(id);
     expect(at('metro-edge')).toBeGreaterThan(at('bridge_transit_rail_hatching'));
     expect(at('metro-edge')).toBeGreaterThan(at('building'));
+    expect(at('metro-edge')).toBeGreaterThan(at('road_one_way_arrow'));
     expect(at('metro-dim-name-xfer')).toBeLessThan(at('building-3d'));
+    // the faint copy of the lines just over the 3D buildings (a line runs on under a block), under every label
+    expect(at('metro-over-line')).toBe(at('building-3d') + 1);
+    expect(at('metro-over-station')).toBe(at('metro-over-line') + 1); // the discs whole over the faint line
+    expect(at('metro-over-xfer')).toBe(at('metro-over-line') + 2);
+    expect(at('metro-over-line')).toBeLessThan(at('waterway_line_label'));
+    expect(metroLayerVisible('metro-over-line', { visible: true })).toBe(true);
+    expect(metroLayerVisible('metro-over-line', { visible: true, dim: true })).toBe(false);
     expect(at('metro-edge')).toBeGreaterThan(at('natural_earth'));
     expect((s.sources as Record<string, unknown>)[METRO_SOURCE]).toBe(ms.source);
   });
@@ -196,7 +210,12 @@ describe('MRT map layer style (contract §21)', () => {
   });
 
   it("goes below the 3D buildings, the first base label, or a layer of the app's own, whichever comes first; never by a raster", () => {
-    const base = (id: string, type: string) => ({ id, type, source: 'openmaptiles' });
+    const base = (id: string, type: string) => ({
+      id,
+      type,
+      source: 'openmaptiles',
+      ...(type === 'symbol' && !id.includes('arrow') ? { layout: { 'text-field': '{name}' } } : {}),
+    });
     expect(
       metroBeforeId([
         { id: 'background', type: 'background' },
@@ -210,6 +229,10 @@ describe('MRT map layer style (contract §21)', () => {
       metroBeforeId([{ id: 'natural_earth', type: 'raster', source: 'ne2_shaded' }, base('road', 'line'), base('label', 'symbol')]),
     ).toBe('label');
     expect(metroBeforeId([base('road', 'line'), base('building-3d', 'fill-extrusion'), base('label', 'symbol')])).toBe('building-3d');
+    // the one-way arrows on the roads (no text) come before the bridges: going below them put the lines under every bridge
+    expect(
+      metroBeforeId([base('road', 'line'), base('road_one_way_arrow', 'symbol'), base('bridge', 'line'), base('label', 'symbol')]),
+    ).toBe('label');
   });
 
   it('comes in the native base style only through the injector', () => {
@@ -285,11 +308,39 @@ describe("the native map's MRT style between starts", () => {
     provideNativeMetro(null);
   });
 
-  it('none when switched off, and the map does not wait past the budget for a first build', async () => {
+  it('switched off: the kept fragment goes in hidden (so switching on later shows it), and nothing kept is built without waiting', async () => {
     const store = memory();
+    let release!: () => void;
+    const gate = new Promise<void>(r => (release = r));
+    provideNativeMetro({ version: '1', wanted: () => ({ on: false, lang: 'en' }), build: () => gate.then(() => frag), store });
+    expect(await nativeMetroInjector()).toBeNull(); // did not wait for the build
+    release();
+    await gate;
+    await new Promise(r => setTimeout(r, 0));
+    expect(store.m.has(METRO_STYLE_KEY)).toBe(true); // kept for the next start
+    const inject = await nativeMetroInjector();
+    expect(inject).not.toBeNull();
+    const doc = baseStyle();
+    inject!(doc as never);
+    const vis = (id: string) => (doc.layers.find(l => l.id === id)?.layout as { visibility?: string } | undefined)?.visibility;
+    expect(vis('metro-line')).toBe('none');
+    expect(vis('metro-dim-line')).toBe('none');
+    expect(doc.layers.filter(l => l.id.startsWith(METRO_BASE_PREFIX)).every(l => vis(l.id) === 'visible')).toBe(true);
+    // switched on: the fragment's own visibility (the free map's set shown, the base stand-ins hidden)
+    provideNativeMetro({ version: '1', wanted: () => ({ on: true, lang: 'en' }), build: async () => frag, store });
+    const on = baseStyle();
+    (await nativeMetroInjector())!(on as never);
+    expect((on.layers.find(l => l.id === 'metro-line')?.layout as { visibility?: string } | undefined)?.visibility).not.toBe('none');
+    expect(
+      on.layers.filter(l => l.id.startsWith(METRO_BASE_PREFIX)).every(l => (l.layout as { visibility?: string }).visibility === 'none'),
+    ).toBe(true);
+    // switched off again before the next compile (a theme change, a resume): the kept fragment goes in hidden again
     provideNativeMetro({ version: '1', wanted: () => ({ on: false, lang: 'en' }), build: async () => frag, store });
-    expect(await nativeMetroInjector()).toBeNull();
-    provideNativeMetro({ version: '1', wanted: () => ({ on: true, lang: 'en' }), build: () => new Promise(() => {}), store });
+    const again = baseStyle();
+    (await nativeMetroInjector())!(again as never);
+    expect((again.layers.find(l => l.id === 'metro-line')?.layout as { visibility?: string } | undefined)?.visibility).toBe('none');
+    // switched on with nothing kept: the map does not wait past the budget for a first build
+    provideNativeMetro({ version: '1', wanted: () => ({ on: true, lang: 'en' }), build: () => new Promise(() => {}), store: memory() });
     expect(await nativeMetroInjector(5)).toBeNull();
     provideNativeMetro(null);
   });

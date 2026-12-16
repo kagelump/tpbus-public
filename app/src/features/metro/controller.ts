@@ -34,8 +34,8 @@ export interface MetroStationsDeps {
   planTo: ((p: { name: string; lat: number; lon: number; station: string }) => void) | null;
   /** The rider's fix, for the nearest exit. */
   fix(): { lat: number; lon: number } | null;
-  /** A station's card opened (search or a tap): where it is, for the home sheet to rank around. */
-  opened?(at: { lat: number; lon: number }): void;
+  /** A station's card opened (search or a tap): where it is, for the home sheet to rank around; null: it closed. */
+  opened?(at: { lat: number; lon: number } | null): void;
 }
 
 export interface MetroStations {
@@ -121,6 +121,7 @@ export function createMetroStations(net: MetroNetwork, d: MetroStationsDeps): Me
     open = null;
     clearInterval(timer);
     d.select(null);
+    d.opened?.(null);
   };
   const close = () => {
     if (!open) return;
