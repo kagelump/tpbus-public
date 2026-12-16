@@ -107,8 +107,8 @@ describe('the trip end picker', () => {
     const rows = pickerRows(typing, 'zh-Hant');
     expect(rows.map(r => r.kind)).toEqual(['station', 'end', 'end']);
     const [st, sp] = rows;
-    // The pick plans to the station's point and carries its StationID.
-    expect(st).toMatchObject({ station: 'R03', end: { kind: 'place', name: '捷運台北101/世貿站', lat: 25.0331, lon: 121.5628 } });
+    // The pick plans to the station's point.
+    expect(st).toMatchObject({ end: { kind: 'place', name: '捷運台北101/世貿站', lat: 25.0331, lon: 121.5628 } });
     expect(sp).toMatchObject({ chip: 'stop', name: '捷運台北101/世貿站', sub: '信義', end: stop });
     const html = pickerRowsHtml(rows, typing, 'zh-Hant');
     expect(html).toContain('<em aria-hidden="true">捷運</em>');
@@ -132,6 +132,8 @@ describe('the trip end picker', () => {
     expect(pickerPlaces(places, [STATION], 'taipei 101 M4').map(r => r.key)).toContain('c');
     // No station row: nothing to fold under.
     expect(pickerPlaces(places, [], '台北101').map(r => r.key)).toEqual(['c', 'd', 'e', 'f', 'a']);
+    // An exit far from every matched station is some other place's, and stays.
+    expect(pickerPlaces([place('g', '市政府站3號出口', 25.1)], [STATION], '台北101').map(r => r.key)).toEqual(['g']);
   });
   it('remembers recent ends, newest first, once each, never your location', () => {
     const m = new Map<string, string>();

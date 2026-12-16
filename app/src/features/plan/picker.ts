@@ -26,8 +26,8 @@ export type PickRow =
   | { kind: 'you' }
   | { kind: 'map' }
   | { kind: 'end'; chip: 'recent' | 'stop' | 'place' | 'address'; name: string; sub: string; end: PlanPoint; disabled?: boolean }
-  /** An MRT station: `end` is its point; `station` its StationID (the complex's), for a trip that starts or ends on its platform. */
-  | { kind: 'station'; row: MetroSearchRow; station: string; end: PlanPoint };
+  /** An MRT station: `end` is its point. */
+  | { kind: 'station'; row: MetroSearchRow; end: PlanPoint };
 
 export interface PickerInput {
   query: string;
@@ -43,8 +43,9 @@ export interface PickerInput {
 
 /** Two places of one name (spacing aside) this close are one (metres). */
 const SAME_PLACE_M = 200;
-/** A place that is one of a station's exits (「2號出口」, "Exit 2"). */
+/** A place that is one of a station's exits (「2號出口」, "Exit 2"), when this close to it (metres). */
 const EXIT = /出口|\bexit\b/i;
+const EXIT_M = 300;
 /** A query that names an exit: 「出口」, "exit 2", "M4". */
 const NAMES_EXIT = /出口|exit|\bm\d{1,2}\b/i;
 /** Facilities worth less than a landmark of the same name: lockers, ATMs, parking. */
@@ -63,7 +64,8 @@ export function pickerPlaces(places: readonly PlaceRow[], stations: readonly Met
     if (seen.some(o => o.k === k && distM(o.r.lat, o.r.lon, r.lat, r.lon) < SAME_PLACE_M)) return false;
     seen.push({ k, r });
     if (!stations.length || r.kind !== 'poi') return true;
-    return !named.has(metroSearchKey(r.name)) && (!EXIT.test(r.name) || NAMES_EXIT.test(q));
+    const exit = EXIT.test(r.name) && stations.some(s => distM(s.lat, s.lon, r.lat, r.lon) < EXIT_M);
+    return !named.has(metroSearchKey(r.name)) && (!exit || NAMES_EXIT.test(q));
   });
   return [...keep.filter(r => !FACILITY.test(r.name)), ...keep.filter(r => FACILITY.test(r.name))];
 }
@@ -93,7 +95,6 @@ export function pickerRows(i: PickerInput, lang: Lang): PickRow[] {
   const stations = found.map(row => ({
     kind: 'station' as const,
     row,
-    station: row.complex,
     end: { kind: 'place' as const, name: metroFullName(row.name, lang), lat: row.lat, lon: row.lon },
   }));
   const stops = i.stops.map(end => {
@@ -401,19 +402,21 @@ export class PlanPicker {
     this.d.cancel();
   }
 
-  /** The MRT network and its marks (a station's point), once loaded; `metroP` while loading. */
-  private metro: { net: MetroNetwork; marks: readonly MetroMark[] } | null = null;
+  /** The MRT network and its marks (a station's point), once loaded (null: none to load); `metroP` while loading. */
+  private metro: { net: MetroNetwork; marks: readonly MetroMark[] } | null | undefined;
   private metroP: Promise<unknown> | null = null;
 
   /** Stations matching `q`; the first station-shaped query loads the network, and the list redraws when it is in. */
   private stations(q: string, lang: Lang): MetroSearchRow[] {
     if (!this.d.metro || !wantsMetro(q)) return [];
     if (this.metro) return searchMetroStations(this.metro.net, this.metro.marks, q, lang);
+    if (this.metro === null) return [];
     this.metroP ??= this.d
       .metro()
       .then(net => {
-        if (!net) return (this.metroP = null);
-        this.metro = { net, marks: metroMarks(net) };
+        // No network (not available here): remembered, so typing does not ask again.
+        this.metro = net && { net, marks: metroMarks(net) };
+        if (!net) return;
         this.render();
       })
       .catch(() => (this.metroP = null));

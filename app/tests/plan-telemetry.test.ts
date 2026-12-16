@@ -192,4 +192,29 @@ describe('plan picker searches', () => {
     el.querySelector<HTMLElement>('.pk-row[data-r="0"]')!.click();
     expect(ended).toEqual([{ mode: 'plan_place', outcome: 'other', chosen: 'none', rank: 'none', last: 'none', saw_empty: 'no' }]);
   });
+
+  it('asks for an MRT network that is not there once, not on every keystroke', async () => {
+    const el = document.createElement('div');
+    document.body.append(el);
+    let asked = 0;
+    const p = new PlanPicker(el, {
+      lang: () => 'zh-Hant',
+      stops: () => [],
+      metro: async () => (asked++, null),
+      storage: null,
+      pick: () => {},
+      mapMode: () => {},
+      cancel: () => {},
+      center: () => ({ lat: 25, lon: 121.5 }),
+      nameAt: () => ({ name: '', sub: '' }),
+    });
+    p.show('to', true);
+    for (const q of ['市', '市府', '市政府']) {
+      el.querySelector<HTMLInputElement>('.pk-input')!.value = q;
+      p.render();
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    expect(asked).toBe(1);
+  });
 });

@@ -362,7 +362,7 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
     .slice(0, limit);
   // Two stops of one name (西門 and 西門, in two towns): each row says where it is, so they read as two places. The feed's addresses
   // are Chinese only: an English row names its street only when the address has no Chinese in it, and otherwise is told apart by
-  // its sides (S N, E W), which it already lists.
+  // its sides (S N, E W), which it already lists, unless those are the same too.
   for (const h of out) {
     const a = where.get(h);
     if (!a || !out.some(o => o !== h && o.kind === 'place' && o.label === h.label)) continue;
@@ -370,5 +370,9 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
     if ((lang !== 'en' || en) && !h.sub.includes(a)) h.sub = `${a} · ${h.sub}`;
     if (en && !h.subEn.includes(a)) h.subEn = `${a} · ${h.subEn}`;
   }
+  // Two English rows that still read the same (two 加油站, both NE SW): the Chinese street is the only thing that tells them apart.
+  if (lang === 'en')
+    for (const h of out.filter(h => out.some(o => o !== h && o.kind === 'place' && o.label === h.label && o.sub === h.sub)))
+      if (where.get(h)) h.sub = `${where.get(h)} · ${h.sub}`;
   return out;
 }

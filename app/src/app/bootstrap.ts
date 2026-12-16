@@ -2223,7 +2223,7 @@ export function bootstrap(env: AppEnv): void {
             // More than it shows: a station's exits and same-named places fold under its row.
             return placeSource.search(q, uiLang(), f ? { lat: f.lat, lon: f.lon } : null, 16);
           },
-          refine: q => placeSource.refine(q),
+          refine: q => placeSource.refine(q, 16),
         },
         storage: homeStorage,
         pick: (end, e) => {

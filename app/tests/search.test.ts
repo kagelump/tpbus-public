@@ -317,6 +317,17 @@ describe('stop rows riders can tell apart', () => {
     expect(search(en, 'ximen', 20, 'en').map(h => h.sub)).toEqual(['Zhonghua Rd. Sec. 1 · 1 boarding side · S', '1 boarding side · S']);
   });
 
+  it('in English, give two rows that would read the same their Chinese street, the only thing that tells them apart', () => {
+    const gas = buildSearchIndex({ routes: {}, visitsByLocation: {} } as unknown as StaticIndex, [
+      { ...stop('g1', '加油站', loc('n1', '寶橋路156號前(向東北)', 'NE'), loc('n2', '寶橋路157號(向西南)', 'SW')), nameEn: 'Gas Station' },
+      { ...stop('g2', '加油站', loc('n3', '淡金路100號(向東北)', 'NE'), loc('n4', '淡金路101號(向西南)', 'SW')), nameEn: 'Gas Station' },
+    ]);
+    expect(search(gas, 'gas station', 20, 'en').map(h => h.sub)).toEqual([
+      '寶橋路156號前 · 2 boarding sides · NE SW',
+      '淡金路100號 · 2 boarding sides · NE SW',
+    ]);
+  });
+
   it('read the sides in Chinese as the compass does, and keep the letters in English', () => {
     expect(subs('民生社區')).toEqual(['民生社區305巷口: 1 個站位 · 東北']);
     expect(subs('民生社區', 'en')).toEqual(['民生社區305巷口: 1 boarding side · NE']);

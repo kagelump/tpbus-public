@@ -257,6 +257,16 @@ try {
   assert.ok(boxes.hitReachable, 'the first result can be tapped');
   assert.match(boxes.sub, /^原285/, 'and says which number it replaced');
   await o.page.screenshot({ path: 'e2e/out/route-keypad-5-landscape.png' });
+  // A query with many results fills the list: it reads at a usable height beside the keys.
+  await tapKey(o.page, 'bs');
+  await tapKey(o.page, 'bs');
+  await o.page.waitForFunction(() => document.getElementById('q').value === '2');
+  const full = await o.page.evaluate(() => {
+    const r = document.getElementById('results').getBoundingClientRect();
+    return { results: r.toJSON(), keys: document.getElementById('routekeys').getBoundingClientRect().toJSON() };
+  });
+  assert.ok(full.results.height > 120, `a full list has room beside the keys: ${JSON.stringify(full)}`);
+  assert.ok(full.results.right <= full.keys.left + 1, `and stays beside them: ${JSON.stringify(full)}`);
   await tapKey(o.page, 'trunks');
   const fit = await o.page.evaluate(() => {
     const k = document.getElementById('routekeys').getBoundingClientRect();
