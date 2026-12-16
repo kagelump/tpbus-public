@@ -222,7 +222,7 @@ function noticeHtml(v: PlanView, lang: Lang): string {
     parts.push(
       `<p class="pl-notice">${tr(lang, '指定的時間已過，改為現在出發。', 'The chosen time has passed; leaving now instead.')}</p>`,
     );
-  else if (n?.kind === 'optionGone')
+  if (v.optionGone)
     parts.push(
       `<p class="pl-notice">${tr(lang, '路線已更新，原本的選項現在不適用了。', "Routes updated; the option you had doesn't work now.")}</p>`,
     );
