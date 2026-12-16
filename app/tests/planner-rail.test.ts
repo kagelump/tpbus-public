@@ -7,6 +7,7 @@ import { buildTransitNetwork, walkSeconds, withWalkTransfers } from '../src/core
 import { PLATFORM_S, railExitLabel, railPath, railServiceTime, railWait } from '../src/core/planner/rail';
 import { plan, type Leg, type RailLeg, type WalkLeg } from '../src/core/planner/router';
 import { headwayWait } from '../src/core/planner/timing';
+import { railTrips } from '../scripts/planner-replay';
 import { fareLegs, itineraryFare } from '../src/core/planner/fares';
 import { fareRegistry } from '../src/core/fares/engine';
 import { DEFAULT_RIDER } from '../src/core/fares/types';
@@ -609,5 +610,21 @@ describe('walking transfers with the MRT', () => {
     expect(net.transferEnds?.straightM.length).toBe(net.transferTo.length);
     const p = plan(net, { from: at(0, 0), to: at(4100, 3000), departAt: WED_10 });
     expect(p.itineraries.some(it => rails(it.legs).length && it.legs.some(l => l.kind === 'bus'))).toBe(true);
+  });
+});
+
+describe('replay benchmark trains', () => {
+  it('runs one train every headway from the first train, and none after the last', () => {
+    const p = railPattern('R-1:0');
+    const pi = NET.patterns.indexOf(p);
+    const from = taipei('2026-12-16T04:00') / 1000;
+    const trains = railTrips(NET, from, from + 86400).filter(t => t.pattern === pi);
+    expect(trains[0]!.at[0]).toBe(taipei('2026-12-16T06:00') / 1000);
+    const gap = trains[1]!.at[0]! - trains[0]!.at[0]!;
+    expect(gap).toBe(headwayWait(p, 0, WED_10)!.headwayS);
+    // Rides as the timetable runs them; never past the last train.
+    expect(trains[0]!.at[4]! - trains[0]!.at[0]!).toBe(p.at[4]! - p.at[0]!);
+    expect(trains.at(-1)!.at[0]).toBeLessThanOrEqual(taipei('2026-12-17T00:00') / 1000);
+    expect(trains.every(t => t.observed === 0)).toBe(true);
   });
 });

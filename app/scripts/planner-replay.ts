@@ -14,7 +14,7 @@
 import { distM } from '../src/core/geo';
 import { stopsNear, walkSeconds, type TransitNetwork } from '../src/core/planner/network';
 import { ACCESS_MAX_M, TRANSFER_BUFFER_S, WALK_ONLY_MAX_S, type Itinerary, type Plan } from '../src/core/planner/router';
-import { taipeiLocal, type WaitProvider } from '../src/core/planner/timing';
+import { headwayWait, taipeiLocal, type WaitProvider } from '../src/core/planner/timing';
 import type { Id } from '../src/core/types';
 
 /** One bus at one stop, as observed. `t` in epoch seconds. */
@@ -192,6 +192,33 @@ export class TripIndex {
   has(pattern: number): boolean {
     return this.byPattern.has(pattern);
   }
+}
+
+/**
+ * The day's trains, from the timetable: rail has no GPS here, so a train runs to its timetable, one every headway from the first (the
+ * planner's own rail model: core/planner/rail.ts). Lets a plan with a metro leg replay, and the oracle ride the metro too. `from` and
+ * `to` in epoch seconds. Synthetic trips have no observed positions (`observed` 0) and are not ride-time evidence.
+ */
+export function railTrips(net: TransitNetwork, from: number, to: number): Trip[] {
+  const out: Trip[] = [];
+  net.patterns.forEach((p, pi) => {
+    if (!p.rail) return;
+    let t = from;
+    while (t < to) {
+      const w = headwayWait(p, 0, t * 1000);
+      if (!w) {
+        t += 300;
+        continue;
+      }
+      // Running (a headway): a train now. Not yet: the first train.
+      const dep = w.headwayS === undefined ? t + w.waitS : t;
+      if (dep >= to) break;
+      const at = Float64Array.from(p.at, x => dep + x - p.at[0]!);
+      out.push({ pattern: pi, busId: `rail:${pi}:${out.length}`, first: 0, firstObserved: 0, last: p.stops.length - 1, at, observed: 0 });
+      t = dep + Math.max(60, w.headwayS ?? headwayWait(p, 0, (dep + 1) * 1000)?.headwayS ?? 600);
+    }
+  });
+  return out;
 }
 
 /** Waits as a perfect live board would give them: the next observed bus. An upper bound on what live ETAs can do for the planner. */

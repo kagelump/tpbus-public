@@ -35,8 +35,26 @@ export interface RouteService {
   offPeakHeadway: string | null;
   /** Source frequency note (headwayDesc); usually not direction-specific. */
   note: string | null;
+  /**
+   * The 假日 (weekend and public holiday) window and headways, the same forms as the weekday ones. Null: not published; a route that
+   * publishes a weekday window and no holiday one does not run at weekends. Absent on indexes cached before these were read.
+   */
+  holidayFirst?: string | null;
+  holidayLast?: string | null;
+  holidayPeakHeadway?: string | null;
+  holidayOffPeakHeadway?: string | null;
   /** Fields where path-branch rows of this route id disagreed. Those fields are null: never one branch's value shown as the route's. */
-  varies?: ('first' | 'last' | 'peakHeadway' | 'offPeakHeadway' | 'note')[];
+  varies?: (
+    | 'first'
+    | 'last'
+    | 'peakHeadway'
+    | 'offPeakHeadway'
+    | 'note'
+    | 'holidayFirst'
+    | 'holidayLast'
+    | 'holidayPeakHeadway'
+    | 'holidayOffPeakHeadway'
+  )[];
 }
 export interface Route {
   id: Id;
