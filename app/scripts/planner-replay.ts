@@ -14,6 +14,7 @@
 import { distM } from '../src/core/geo';
 import { stopsNear, walkSeconds, type TransitNetwork } from '../src/core/planner/network';
 import { ACCESS_MAX_M, TRANSFER_BUFFER_S, WALK_ONLY_MAX_S, type Itinerary, type Plan } from '../src/core/planner/router';
+import { liveWait, type LiveArrival } from '../src/core/planner/live';
 import { headwayWait, taipeiLocal, type WaitProvider } from '../src/core/planner/timing';
 import type { Id } from '../src/core/types';
 
@@ -233,6 +234,32 @@ export function observedWait(net: TransitNetwork, trips: TripIndex): WaitProvide
     if (!trip) return null;
     const w = trip.at[pos]! - readyAt / 1000;
     return w > REPLAY_MAX_WAIT_S ? null : { waitS: w, source: 'live' };
+  };
+}
+
+/**
+ * Waits as the phone's live board would give them when planning at `at` (epoch ms): the city ETA feed's row for a stop names the next
+ * bus to reach it (here the next observed one), and core/planner/live.ts liveWait turns that row into a wait, with its own rules (a bus
+ * the rider reaches the stop after: the headway). `stops` limits the rows to those boarding stops (network stop indices), as the phone
+ * fetches them; without it every stop has its row. Trains have no rows.
+ */
+export function snapshotWait(net: TransitNetwork, trips: TripIndex, at: number, stops?: ReadonlySet<number>): WaitProvider {
+  const pi = new Map(net.patterns.map((p, i) => [p, i] as const));
+  return (pattern, pos, readyAt) => {
+    const i = pi.get(pattern);
+    const stop = pattern.stops[pos]!;
+    if (i === undefined || pattern.rail || (stops && !stops.has(stop))) return headwayWait(pattern, pos, readyAt);
+    const trip = trips.next(i, pos, at / 1000, Math.min(pos + 1, pattern.stops.length - 1));
+    // No bus coming within the feed's reach: the row would say so (not departed / no service) and the headway answers.
+    if (!trip || trip.at[pos]! - at / 1000 > REPLAY_MAX_WAIT_S) return headwayWait(pattern, pos, readyAt);
+    const row: LiveArrival = {
+      routeId: pattern.routeId,
+      stopId: pattern.stopIds[pos]!,
+      status: 'eta',
+      etaSeconds: Math.round(trip.at[pos]! - at / 1000),
+      sourceUpdatedAt: at,
+    };
+    return liveWait([row], at)(pattern, pos, readyAt);
   };
 }
 

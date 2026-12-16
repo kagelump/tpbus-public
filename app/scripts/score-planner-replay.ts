@@ -1,14 +1,16 @@
 // Replays the journey planner against a day of observed buses (scripts/planner-replay.ts says what is measured and how). Plans every
 // pair of tests/fixtures/planner-od/replay-od.json at each of its clock times on the passes' day, with the phone's default headway waits
-// and, for comparison, with two tuned variants (see modes) and with waits a perfect live board would give (the next observed bus), and
-// prints the summary and the worst cases.
+// and, for comparison, with two tuned variants (see modes), with live waits as the phone gets them (liveFirst: the stops near the start,
+// as today; liveAll: every stop) and with waits a perfect live board would give (the next observed bus), and prints the summary and the
+// worst cases. Trains run to their timetable (no rail GPS).
 // Read-only; never commit its output. The passes file comes from the observatory's GPS archive (observatory: obs/planner_passes.py in
 // the private repo); its static feeds should be from the same week (--dir, or the live feeds).
 //   npx vite-node scripts/score-planner-replay.ts -- --passes passes-2026-12-10.csv.gz [--dir /tmp/feeds] [--json out.json] [--times 07:45,17:45]
 import { readFileSync, writeFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import type { TransitNetwork } from '../src/core/planner/network';
-import { plan } from '../src/core/planner/router';
+import { accessLocations } from '../src/core/planner/live';
+import { ACCESS_MAX_M, plan } from '../src/core/planner/router';
 import { headwayWait, type WaitProvider } from '../src/core/planner/timing';
 import { loadPlannerFeeds } from './planner-feeds';
 import {
@@ -18,6 +20,7 @@ import {
   OracleSearch,
   parsePasses,
   railTrips,
+  snapshotWait,
   replayCase,
   summarize,
   TripIndex,
@@ -88,13 +91,21 @@ const modes: Record<string, { wait?: WaitProvider; net: TransitNetwork }> = {
   tuned: { net: tunedNet },
   observed: { wait: observedWait(net, tripIndex), net },
 };
+// Live waits as the phone gets them at the moment it plans (scripts/planner-replay.ts snapshotWait): liveFirst has rows for the stops
+// near the start only (what the phone fetches today), liveAll for every stop (live waits at changes too).
+const live: Record<string, (c: ReplayOd['cases'][number], at: number) => WaitProvider> = {
+  liveFirst: (c, at) =>
+    snapshotWait(net, tripIndex, at, new Set(accessLocations(net, c.from, ACCESS_MAX_M).map(id => net.indexOf.get(id)!))),
+  liveAll: (_c, at) => snapshotWait(net, tripIndex, at),
+};
 const report: Record<string, unknown> = { day, passes: passes.length, trips: trips.length, trains: trains.length, patternsObserved, hops };
-for (const [mode, { wait, net: planNet }] of Object.entries(modes)) {
+for (const mode of [...Object.keys(modes), ...Object.keys(live)]) {
+  const { wait, net: planNet } = modes[mode] ?? { net };
   const results: (ReplayResult & { time: string; band: string })[] = [];
   for (const time of od.times)
     for (const c of od.cases) {
       const departAt = Date.parse(`${day}T${time}:00+08:00`);
-      const p = plan(planNet, { from: c.from, to: c.to, departAt }, { wait });
+      const p = plan(planNet, { from: c.from, to: c.to, departAt }, { wait: live[mode]?.(c, departAt) ?? wait });
       results.push({ ...replayCase(net, tripIndex, oracle, { id: c.id, departAt, plan: p }, c), time, band: c.band });
     }
   const all = summarize(results);
