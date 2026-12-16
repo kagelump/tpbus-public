@@ -1072,8 +1072,7 @@ export function bootstrap(env: AppEnv): void {
   }
   /** The best visible control to keep focus on when a dialog or the stop sheet closes. */
   function currentScreenFocus(): HTMLElement | null {
-    if (stopSession.place) return stopView.stopSheetFallback();
-    return firstVisible($('menubtn'), $('locate'));
+    return stopSession.place ? stopView.stopSheetFallback() : firstVisible($('menubtn'), $('locate'));
   }
   function restoreDialogFocus(opener: HTMLElement | null, key?: string) {
     if (focusControl(opener, false)) return;
