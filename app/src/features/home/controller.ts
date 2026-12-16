@@ -28,7 +28,7 @@ export interface HomeControllerDeps {
   router: { readonly mounted: string | null; readonly nav: { readonly current: NavigationFrame } };
   /** The stop session (features/stop's StopController, by shape). */
   stopSession: { readonly place: { readonly id: Id } | null; readonly selLoc: Id | null };
-  home: Pick<HomePanel, 'isShown' | 'detent' | 'show' | 'hide' | 'visibleHeight' | 'mapZoom'>;
+  home: Pick<HomePanel, 'isShown' | 'detent' | 'show' | 'hide' | 'visibleHeight' | 'mapZoom' | 'showPlace'>;
   /** The stop sheet is leaving for the free map (bootstrap.ts `sheetLeaving`). */
   sheetLeaving(): boolean;
   /** A search's results dropdown or its full panel is up (`#results` shown, or `body.search-full`). */
@@ -65,6 +65,10 @@ export class HomeController {
   private _cardLanes: Id | null = null;
   /** The side whose platforms and crossings were last asked for (the card with lanes, at street zoom). */
   private _cardStreet: Id | null = null;
+  /** The sheet's last map marks, as it gave them. */
+  private _marks: MapMarks | null = null;
+  /** An MRT station's card is open (`station`). */
+  private _stationOpen = false;
 
   constructor(private readonly d: HomeControllerDeps) {}
 
@@ -93,9 +97,23 @@ export class HomeController {
    * stop layer's own states, and coloured relevant sides on a native map (no native change: an OTA-safe use of the contract's stop roles).
    */
   marks(marks: MapMarks): void {
-    this.d.mapIntent.writeHome({ marks });
+    this._marks = marks;
+    // An open MRT station is the one selected thing on the map: the card in view's stop keeps its plain dot, not its glow and label,
+    // which drew over the station's ring and name.
+    this.d.mapIntent.writeHome({ marks: this._stationOpen ? { ...marks, active: null } : marks });
     this._cardInView = marks.active;
     this.syncCardLanes();
+  }
+
+  /**
+   * An MRT station's card opened at `at` (the sheet then ranks around the station), or closed (null). While it is open the card in
+   * view's stop draws no highlight, lanes or chevrons over it.
+   */
+  station(at: { lat: number; lon: number } | null): void {
+    const was = this._stationOpen;
+    this._stationOpen = !!at;
+    if (at) this.d.home.showPlace(at); // gives new marks, with the station already open
+    if (was !== this._stationOpen && this._marks) this.marks(this._marks);
   }
 
   /**
@@ -112,6 +130,7 @@ export class HomeController {
       shown: d.home.isShown,
       searching: d.searching(),
       cardInView: this._cardInView,
+      stationOpen: this._stationOpen,
     });
     if (id === this._cardLanes) return this.syncCardStreet();
     this._cardLanes = id;

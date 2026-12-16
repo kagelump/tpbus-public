@@ -8,6 +8,7 @@ import { metroSelectionFeatures } from '../../core/metro-selection';
 import {
   EMPTY_METRO_SEL,
   METRO_DIM_PREFIX,
+  METRO_OVER_PREFIX,
   METRO_PREFIX,
   METRO_SEL_PREFIX,
   METRO_SEL_SOURCE,
@@ -17,6 +18,7 @@ import {
   metroBaseLayers,
   metroBeforeId,
   metroLayerVisible,
+  metroOverBeforeId,
 } from '../../core/metro-inject';
 import type { MetroStyle } from '../../core/metro-style';
 import type { MetroLayerState } from '../../renderer-api';
@@ -111,13 +113,15 @@ export class MetroLayer {
         m.setFilter(l.id, andFilter(l.filter, ['!', h.term]) as FilterSpecification);
       }
     const before = metroBeforeId(all());
+    // The faint lines over the 3D buildings: just above the last one (under the you-are-here cone), else with the rest.
+    const over = all().some(l => l.type === 'fill-extrusion') ? metroOverBeforeId(all()) : before;
     const above = (id: string) => ABOVE_STOP_DOTS.includes(id) && !!m.getLayer(STOP_NAMES);
     for (const l of s.layers) {
       const layout: Record<string, unknown> = { ...(l.layout as Record<string, unknown>), visibility: 'none' };
       // The labels in the page's own CJK faces first, as the stop names (the base map's glyph server has none worth the download).
       if (Array.isArray(layout['text-font'])) layout['text-font'] = withLocalCjk(layout['text-font'] as string[]);
       const spec = { ...l, layout } as LayerSpecification;
-      if (!above(spec.id) && !m.getLayer(spec.id)) m.addLayer(spec, before);
+      if (!above(spec.id) && !m.getLayer(spec.id)) m.addLayer(spec, spec.id.startsWith(METRO_OVER_PREFIX) ? over : before);
       ids.push(spec.id);
     }
     // In ABOVE_STOP_DOTS' order, each just under the stop names: so the last added is the top.
