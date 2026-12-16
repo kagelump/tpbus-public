@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { buildTransitNetwork } from '../src/core/planner/network';
 import { plan } from '../src/core/planner/router';
 import type { RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
+import { headwayWait } from '../src/core/planner/timing';
 import {
   buildTrips,
   hopStats,
@@ -12,6 +13,7 @@ import {
   parsePasses,
   realize,
   replayCase,
+  snapshotWait,
   summarize,
   TripIndex,
   type Pass,
@@ -168,6 +170,15 @@ describe('realize and the oracle', () => {
     const w = observedWait(NET, idx)(NET.patterns[0]!, 0, T0 * 1000);
     expect(w).toEqual({ waitS: 60, source: 'live' });
     expect(observedWait(NET, idx)(NET.patterns[0]!, 0, (T0 + 2 * 60) * 1000)).toEqual({ waitS: 10 * 60, source: 'live' });
+  });
+  it('gives live waits as the phone board would at the moment it plans', () => {
+    const p0 = NET.patterns[0]!;
+    const at = T0 * 1000;
+    expect(snapshotWait(NET, idx, at)(p0, 0, at)).toEqual({ waitS: 60, source: 'live', tight: true });
+    // Reaching the stop after that bus: the one a headway behind it, as a headway wait.
+    expect(snapshotWait(NET, idx, at)(p0, 0, at + 2 * 60_000)).toMatchObject({ waitS: 9 * 60, source: 'headway' });
+    // No row for a stop the phone did not ask about.
+    expect(snapshotWait(NET, idx, at, new Set([p0.stops[1]!]))(p0, 0, at)).toEqual(headwayWait(p0, 0, at));
   });
   it('summarizes promise and regret', () => {
     const departAt = T0 * 1000;

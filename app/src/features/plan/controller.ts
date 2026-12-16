@@ -24,6 +24,7 @@ import type { WalkProvider } from '../../core/walking/provider';
 import { buildTransfersInSlices } from '../../core/walking/transfers';
 import type { ArrivalsResult, StaticIndex } from '../../core/types';
 import type { MetroNetwork } from '../../core/metro';
+import { rideBucket, timedNetwork, type RideTimes } from '../../core/planner/ride-times';
 import {
   endpointName,
   fareSummaryText,
@@ -151,6 +152,11 @@ export interface PlanControllerDeps {
    * not show the MRT yet (an older native build). Absent: buses only.
    */
   metro?: () => Promise<MetroNetwork | null>;
+  /**
+   * Measured ride times and headways (core/planner/ride-times.ts, public/geo/ride-times.json), loaded in the background with the first
+   * plan; until they are in (or if they fail) the network's own estimates plan. Absent: the estimates.
+   */
+  rideTimes?: () => Promise<RideTimes | null>;
 }
 
 /** The first plan waits this long for the MRT network (a 90 KB file the app ships); a later arrival plans the trip shown again. */
@@ -206,6 +212,12 @@ export class PlanController {
   /** A load came back empty or failed: later plans ask again in the background but no longer wait for it. */
   private metroMissed = false;
   private run = 0;
+  /** Measured ride times once in, their load, and the network timed for each bucket asked for (cleared with a new network). */
+  private rideTimes: RideTimes | null = null;
+  private rideTimesLoad: Promise<unknown> | null = null;
+  /** A load came back empty or failed: asked for again at the next start, not at every plan or network() call. */
+  private rideTimesMissed = false;
+  private timed: { base: TransitNetwork; byBucket: Map<number, TransitNetwork> } | null = null;
   /** The walking map: loading, loaded, or failed (null: not asked for yet). */
   private walkLoad: Promise<WalkProvider | null> | null = null;
   /** The network whose walking transfers are being prepared. */
@@ -228,14 +240,14 @@ export class PlanController {
 
   constructor(private readonly d: PlanControllerDeps) {}
 
-  /** The network for the current index, with the walking map's transfers once they are ready. */
+  /** The network for the current index, with the walking map's transfers once they are ready, timed for now. */
   network(): TransitNetwork {
-    return this.planning().net;
+    return this.planning(this.d.now()).net;
   }
 
   /** The walking map as the router takes it, once ready for the current index (undefined: straight-line walks). */
   walks(): PlannerWalks | undefined {
-    return this.planning().walks;
+    return this.untimed().walks;
   }
 
   /** An option's fare: the given pricer (tests), else the loaded registry for an adult paying by card; null until fares load. */
@@ -269,7 +281,43 @@ export class PlanController {
    * The network for the current index, built once per index (about 0.1 s and 3 MB for Taipei and New Taipei), and the walking map
    * once it is ready for it (asking for it starts preparing it).
    */
-  private planning(): { net: TransitNetwork; walks?: PlannerWalks } {
+  private planning(at: number): { net: TransitNetwork; walks?: PlannerWalks } {
+    const { net, walks } = this.untimed();
+    return { net: this.timedFor(net, at), ...(walks ? { walks } : {}) };
+  }
+
+  /** The network with each bus route's ride times as measured for `at`'s time of day, once the measurements are in. */
+  private timedFor(net: TransitNetwork, at: number): TransitNetwork {
+    const rt = this.rideTimes;
+    if (!rt) {
+      this.loadRideTimes();
+      return net;
+    }
+    if (this.timed?.base !== net) this.timed = { base: net, byBucket: new Map() };
+    const b = rideBucket(at);
+    let t = this.timed.byBucket.get(b);
+    if (!t) this.timed.byBucket.set(b, (t = timedNetwork(net, rt, b)));
+    return t;
+  }
+
+  /** Loads the ride-time pack once (a failed load is asked for again at a later plan); once in, the trip shown is planned again. */
+  private loadRideTimes(): void {
+    const load = this.d.rideTimes;
+    if (!load || this.rideTimesLoad || this.rideTimesMissed) return;
+    this.rideTimesLoad = load()
+      .catch(() => null)
+      .then(rt => {
+        if (!rt) {
+          this.rideTimesLoad = null;
+          this.rideTimesMissed = true;
+          return;
+        }
+        this.rideTimes = rt;
+        if (this.s.get().plan) this.replanWithWalks();
+      });
+  }
+
+  private untimed(): { net: TransitNetwork; walks?: PlannerWalks } {
     const index = this.d.index();
     const metro = this.metro;
     if (this.net?.index !== index || this.net.metro !== metro) {
@@ -354,7 +402,7 @@ export class PlanController {
     const v = this.s.get();
     const last = this.last;
     if (!last || last.run !== this.run || (v.status !== 'ready' && v.status !== 'live')) return;
-    const { net, walks } = this.planning();
+    const { net, walks } = this.planning(last.req.departAt);
     this.apply(plan(net, last.req, { wait: last.wait, walks }), v.status, v.liveNote);
   }
 
@@ -377,6 +425,7 @@ export class PlanController {
    * pass is done. `notice` carries a notice to show with the new plan.
    */
   async start(trip: PlanTrip, selectedKey: string | null = null, notice: PlanNotice | null = null): Promise<void> {
+    this.rideTimesMissed = false;
     const run = ++this.run;
     this.wanted = null;
     const d = this.d;
@@ -426,14 +475,16 @@ export class PlanController {
       await this.metroReady();
       if (run !== this.run) return;
     }
-    let planning = this.planning();
+    // Timed for the departure (measured ride times by time of day).
+    const planAt = departAt ?? d.now();
+    let planning = this.planning(planAt);
     // Straight-line walks would be shown as final and then change: wait a little for the walking map, which is on its way.
     if (!planning.walks && this.walkReady && !this.walkWaited) {
       this.walkWaited = true;
       this.s.set({ ...resolved, status: 'loading', close });
       await Promise.race([this.walkReady, new Promise<void>(r => setTimeout(r, WALK_WAIT_MS))]);
       if (run !== this.run) return;
-      planning = this.planning();
+      planning = this.planning(planAt);
     }
     const { net, walks } = planning;
     const now = d.now();
@@ -467,7 +518,7 @@ export class PlanController {
     const wait = liveWait(liveArrivals(live), at);
     this.last = { run, req: liveReq, wait };
     // The walking map may have come in while the arrivals were on their way.
-    const now2 = this.planning();
+    const now2 = this.planning(at);
     this.apply(plan(now2.net, liveReq, { wait, walks: now2.walks }), 'live', 'updated');
   }
 

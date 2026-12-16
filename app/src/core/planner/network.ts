@@ -51,6 +51,8 @@ export interface Pattern {
   legacyHeadway: string | null;
   /** A rail service (core/planner/rail.ts): its stops are MRT stations, its times the timetable's. Absent for a bus route. */
   rail?: RailPatternInfo;
+  /** Observed minutes between buses at this time of day (core/planner/ride-times.ts), for routes that publish no headway. */
+  measuredHeadwayMin?: number;
   /**
    * A scheduled direction's published timetable (`index.intercity.timetable`, as the route page reads it) and each position's index
    * into it (its visit's `seq`): its waits are read from the next departure (timing.ts), not guessed. Absent where none is published.
