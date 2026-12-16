@@ -137,6 +137,40 @@ describe('the intercity bundle', () => {
     expect(both.locations['kl:L2']?.dropOffOnly).toBeUndefined();
     expect(both.locations['kl:L2']?.name).toBe('基隆');
   });
+
+  it('lists no departure at the stop where a coach ends its trip, and marks a stop that is only ever a terminus drop-off only', () => {
+    const idx = withIntercity(cityIndex(), bundle()); // 1813 ends its trip at 基隆
+    expect(idx.sequences['kl:R1813:0']).toHaveLength(2);
+    expect(idx.visitsByLocation['kl:L2']).toBeUndefined();
+    expect(idx.locations['kl:L2']?.dropOffOnly).toBe(true);
+    const live = (): IntercityLive => ({ state: 'ok', rows: [[], [{ code: 360, info: '6分', plate: null, clock: tpe(8, 0) }]] });
+    expect(intercityArrivals(idx, ['kl:L2'], live, tpe(8, 0))).toEqual([]);
+    expect(intercityArrivals(idx, ['tpe:L1'], live, tpe(8, 0)).map(a => a.routeId)).toEqual(['kl:R1813']);
+  });
+
+  it('still lists a loop at the stop where it starts and ends, by kerb or by place', () => {
+    for (const [lastId, lastName] of [
+      ['tpe:L1', '市府'], // the same kerb
+      ['kl:L3', '市府'], // the other kerb of the same place
+    ]) {
+      const b = bundle();
+      b.locations['kl:L3'] = { id: 'kl:L3', name: '市府', address: '', lat: 25.041, lon: 121.561, bearing: '' };
+      b.sequences['kl:R1813:0']!.push({
+        routeId: 'kl:R1813',
+        stopId: 'kl:S3',
+        direction: 0,
+        seq: 2,
+        locationId: lastId!,
+        name: lastName!,
+      });
+      const idx = withIntercity(cityIndex(), b);
+      expect(idx.visitsByLocation['tpe:L1']!.map(v => v.stopId)).toEqual(
+        lastId === 'tpe:L1' ? ['tpe:S1', 'kl:S1', 'kl:S3'] : ['tpe:S1', 'kl:S1'],
+      );
+      expect(idx.visitsByLocation['kl:L2']!.map(v => v.stopId)).toEqual(['kl:S2']); // mid-loop: boardable
+      if (lastId === 'kl:L3') expect(idx.visitsByLocation['kl:L3']!.map(v => v.stopId)).toEqual(['kl:S3']);
+    }
+  });
 });
 
 describe('the timetable at a stop', () => {

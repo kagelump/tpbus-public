@@ -104,7 +104,10 @@ const index = (): StaticIndex => {
       visits.map((v, i) => [v.locationId, { id: v.locationId, name: v.name, address: '', lat: 24.2 + i / 100, lon: 120.6, bearing: '' }]),
     ),
     routes: { 'txg:R300': { id: 'txg:R300', name: '300', departure: '靜宜大學', destination: '臺中車站', operator: '' } },
-    sequences: { 'txg:R300:0': visits },
+    // The coach ends its trip at a kerb past the stops under test (nobody boards there).
+    sequences: {
+      'txg:R300:0': [...visits, { ...visits[0]!, stopId: 'txg:Send', seq: visits.length, locationId: 'txg:Lend', name: '終點' }],
+    },
     live: { 'txg:R300:0': [path] },
     timetable: { 'txg:R300:0': { trips: [], headways: [], noService: [] } },
   };

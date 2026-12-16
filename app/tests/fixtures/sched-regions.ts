@@ -33,10 +33,10 @@ const bundle = (o: Partial<IntercityBundle>): IntercityBundle => ({
   ...o,
 });
 
-/** The coach both regions carry, stopping at a kerb of each. */
+/** The coach both regions carry, stopping at a kerb of each before it ends its trip at `thb:L9` (no bundle has that kerb). */
 const thb = {
   routes: { 'thb:R9': route('thb:R9') },
-  sequences: { 'thb:R9:0': seq('thb:R9', ['aaa:L1', 'bbb:L1']) },
+  sequences: { 'thb:R9:0': seq('thb:R9', ['aaa:L1', 'bbb:L1', 'thb:L9']) },
   timetable: { 'thb:R9:0': { trips: [{ days: 127, at: [600, 660], sub: '9' }], headways: [], noService: [] } },
 };
 
@@ -64,7 +64,7 @@ export const bbbBundle = (): IntercityBundle =>
     // `aaa:L1` is aaa's kerb: bbb carries a copy of its record.
     locations: { 'bbb:L1': loc('bbb:L1', 24.5, 121.0), 'aaa:L1': loc('aaa:L1', 23.5, 120.5) },
     routes: { 'bbb:R1': route('bbb:R1'), ...thb.routes },
-    sequences: { 'bbb:R1:0': seq('bbb:R1', ['bbb:L1', 'aaa:L1']), ...thb.sequences },
+    sequences: { 'bbb:R1:0': seq('bbb:R1', ['bbb:L1', 'aaa:L1', 'bbb:L9']), ...thb.sequences },
     timetable: thb.timetable,
   });
 
