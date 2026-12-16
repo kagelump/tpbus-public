@@ -192,6 +192,24 @@ describe('the reply under the tapped stop', () => {
     reveal.mockRestore();
   });
 
+  it('says a reply once: a repaint keeps quiet, a new tap with the same answer speaks again', async () => {
+    const key = stopKey({ routeId: 'tpe:R1', direction: 0, lang: 'en' }, 2);
+    const scrollList = vi.fn((move: () => void) => move());
+    const announce = vi.fn();
+    const problem = { key, occurrence: 2, draft: proximity, plan: { verdict: { reason: 'service-unavailable' } } as never };
+    const { journeyState } = mount({ problem }, true, 2, { scrollList, announce });
+    await settle('#rr-why-2');
+    const said = bellReplyText('stop-order-unchecked', 'en', true);
+    await vi.waitFor(() => expect(announce).toHaveBeenLastCalledWith(said));
+    const spoken = () => announce.mock.calls.filter(c => c[0] === said).length;
+    const once = spoken();
+    journeyState.set({ ...journeyState.get() });
+    await new Promise(r => setTimeout(r, 120));
+    expect(spoken()).toBe(once);
+    journeyState.set({ ...journeyState.get(), problem: { ...problem } });
+    await vi.waitFor(() => expect(spoken()).toBe(once + 1));
+  });
+
   it('dims a bell that can never work before any tap, with the reason under the stop in place of the caption', async () => {
     const { row } = mount({}, false, 3);
     await settle('#rr-why-3');

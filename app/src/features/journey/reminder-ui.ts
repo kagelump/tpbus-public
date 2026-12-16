@@ -1,6 +1,6 @@
 import { tr, type Lang } from '../../core/i18n';
 import { freshJourneyProgress, journeyView } from '../../core/journey';
-import type { JourneyState } from '../../core/journey-controller';
+import type { JourneyProblem, JourneyState } from '../../core/journey-controller';
 import { stopKey } from '../../core/journey-controller';
 import { rideDisplayedOccurrence, validRideStopLocation } from '../../core/ride-reminder';
 import type { EncodedPattern } from '../../core/geometry/roadshapes';
@@ -72,8 +72,9 @@ export class RideReminderUi {
   private replyLoading = false;
   /** The reply module failed to load: no more loads at each paint, only the one scheduled retry and the rider's Retry. */
   private replyFailed = false;
-  /** The reply last brought into view and said: a rebuilt sheet showing the same reply again does neither. */
-  private replied = '';
+  /** The problem last brought into view and said: a rebuilt sheet showing the same one again does neither. Each tap makes a new one. */
+  private replied: JourneyProblem | null = null;
+  private repliedWords = '';
   private replyRetried = false;
 
   constructor(
@@ -218,6 +219,8 @@ export class RideReminderUi {
     const bellable = (occurrence: number) => occurrence > 0 && occurrence !== context;
     // The row variant prepares the selected stop when its row opens, so its bell starts in one tap.
     const { reminder, starting, problem: shownProblem, busy: operating } = this.state;
+    // No reply on screen: the next one, even the same words, is new.
+    if (!shownProblem) this.replied = null;
     if (placement === 'row' && selected !== null && expanded !== false && bellable(selected) && selected !== related && !operating) {
       void this.journey.prefetch(routeTarget(view), selected).catch(() => {});
     }
@@ -301,14 +304,24 @@ export class RideReminderUi {
           if (this.host.scrollList) this.host.scrollList(move);
           else move();
         });
-      const inline = this.place(li, '.rr-inline', host, `${caption}${problem}`, 'rr-inline');
+      // Unchanged markup returns nothing from place; the reply below still asks whether this is a new tap.
+      const inline =
+        this.place(li, '.rr-inline', host, `${caption}${problem}`, 'rr-inline') ??
+        host?.querySelector<HTMLElement>(':scope > .rr-inline') ??
+        undefined;
       // The reply belongs where the tap was: bring a new one into view under its stop, and say it. Only a new reply: a sheet rebuilt
       // (a star, Back, another row) shows the same one again without moving the list or saying it twice.
-      const said = mine ? `${key}|${problem}` : '';
-      if (inline && mine && said !== this.replied) {
-        this.replied = said;
+      const was = this.replied;
+      // Picking a service in the reply rebuilds the problem: that is the same reply, not a new one.
+      const choosing = was?.selection && mine?.selection && was.key === mine.key && was.occurrence === mine.occurrence;
+      const words = inline?.querySelector('.rr-why')?.textContent ?? '';
+      if (inline && mine && choosing) this.replied = mine;
+      // A new reply, or the same one in new words (the full reply arriving after the short one): bring it in and say it.
+      else if (inline && mine && (mine !== was || words !== this.repliedWords)) {
+        this.replied = mine;
+        this.repliedWords = words;
         reveal = inline;
-        announce = inline.querySelector('.rr-why')?.textContent ?? '';
+        announce = words;
       }
 
       // A small filled bell marks the get-off stop when its own bell isn't showing; "Next stop" and "Passed" follow fresh progress.
