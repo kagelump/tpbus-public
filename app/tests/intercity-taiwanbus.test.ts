@@ -92,7 +92,10 @@ const index = (live: IntercityLivePath[] = [path]): StaticIndex => {
       visits.map((v, i) => [v.locationId, { id: v.locationId, name: v.name, address: '', lat: 23.9 + i / 100, lon: 121.6, bearing: '' }]),
     ),
     routes: { 'hua:R301': { id: 'hua:R301', name: '301', departure: '花蓮轉運站', destination: '太魯閣', operator: '' } },
-    sequences: { 'hua:R301:0': visits },
+    // The coach ends its trip at a kerb past the stops under test (nobody boards there).
+    sequences: {
+      'hua:R301:0': [...visits, { ...visits[0]!, stopId: 'hua:Send', seq: visits.length, locationId: 'hua:Lend', name: '終點' }],
+    },
     live: { 'hua:R301:0': live },
     timetable: { 'hua:R301:0': { trips: [], headways: [], noService: [] } },
   };

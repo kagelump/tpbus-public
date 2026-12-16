@@ -4,13 +4,16 @@ import type { NearbyResult } from '../core/nearby';
 import { type Lang, tr, DEFAULT_LANG } from '../core/i18n';
 import { resultSourceLabel } from '../core/scope';
 
-export type NearbyFailure = 'denied' | 'unavailable' | 'timeout' | 'unsupported' | 'invalid';
+export type NearbyFailure = 'denied' | 'off' | 'unavailable' | 'timeout' | 'unsupported' | 'invalid';
 export type HintView =
   | {
       kind: 'error';
       reason: NearbyFailure;
       /** Times in a row this same failure came back (0 = first). A repeat means the retry changed nothing. */ repeat?: number;
       /** Running inside the iOS/Android app shell: Settings can be opened and OS wording applies. */ native?: boolean;
+      /** The app shell's OS, when native. */ platform?: 'ios' | 'android';
+      /** For 'denied': the permission state checked after the request. Android asks again until it reports 'denied'. */
+      permission?: 'denied' | 'prompt';
     }
   | {
       kind: 'results';
@@ -62,7 +65,8 @@ export function accuracyWarning(accuracyM: number | null | undefined, radiusM: n
 
 export function nearbyHint(view: HintView, lang: Lang = DEFAULT_LANG): Hint {
   const search = { id: 'search' as const, label: tr(lang, '搜尋', 'Search') },
-    retry = { id: 'locate' as const, label: tr(lang, '再試一次', 'Try again') };
+    retry = { id: 'locate' as const, label: tr(lang, '再試一次', 'Try again') },
+    settings = { id: 'settings' as const, label: tr(lang, '開啟設定', 'Open Settings') };
   const hint = (text: string, o: Partial<Hint> = {}): Hint => ({ text, action: null, announce: text, ...o });
   switch (view.kind) {
     case 'error': {
@@ -74,6 +78,19 @@ export function nearbyHint(view: HintView, lang: Lang = DEFAULT_LANG): Hint {
           : '';
       switch (view.reason) {
         case 'denied':
+          // Android after one "Don't allow" can still ask: ◎ (or Try again) shows the prompt again, so no Settings detour.
+          if (view.native && view.platform === 'android' && view.permission === 'prompt')
+            return hint(
+              (view.repeat ?? 0) > 0
+                ? tr(lang, '仍未允許定位。', 'Location still not allowed.')
+                : tr(lang, '未允許定位。', 'Location not allowed.'),
+              { action: retry },
+            );
+          // Android denied, or a state never read: this app's page in Settings (bootstrap opens it through the RideReminder plugin).
+          if (view.native && view.platform === 'android')
+            return hint(tr(lang, `${again}請在設定中允許此 App 使用定位。`, `${again}Allow location for this app in Settings.`), {
+              action: settings,
+            });
           return view.native
             ? hint(
                 tr(
@@ -81,7 +98,7 @@ export function nearbyHint(view: HintView, lang: Lang = DEFAULT_LANG): Hint {
                   `${again}系統已拒絕定位，不會再次詢問。請到「設定」→「搭巴啦！」→「位置」改為「使用 App 期間」，或直接搜尋站牌。`,
                   `${again}The system denied location and will not ask again. In Settings, open Dabala! and change Location to While Using the App, or search for stops directly.`,
                 ),
-                { action: { id: 'settings', label: tr(lang, '開啟設定', 'Open Settings') } },
+                { action: settings },
               )
             : hint(
                 tr(
@@ -91,6 +108,14 @@ export function nearbyHint(view: HintView, lang: Lang = DEFAULT_LANG): Hint {
                 ),
                 { action: search },
               );
+        case 'off':
+          // Android opens the device's location settings; iOS has no public link there, so it and the web retry.
+          return hint(
+            (view.repeat ?? 0) > 0
+              ? tr(lang, '定位服務仍未開啟。', 'Location is still off.')
+              : tr(lang, '定位服務已關閉。', 'Location is off.'),
+            { action: view.native && view.platform === 'android' ? settings : retry },
+          );
         case 'unsupported':
           return hint(tr(lang, '此裝置無法定位，請搜尋站牌。', 'This device cannot provide location. Please search for stops.'), {
             action: search,
@@ -154,4 +179,13 @@ export const geolocationFailure = (code: unknown): NearbyFailure =>
   code === 1 ? 'denied' : code === 2 ? 'unavailable' : code === 3 ? 'timeout' : 'unavailable';
 /** A rejected location request as a failure: an answer with invalid coordinates (data/location's InvalidFixError) is 'invalid'. */
 export const locateFailure = (e: unknown): NearbyFailure =>
-  (e as { invalid?: unknown })?.invalid === true ? 'invalid' : geolocationFailure((e as { code?: unknown })?.code);
+  (e as { invalid?: unknown })?.invalid === true
+    ? 'invalid'
+    : (e as { off?: unknown })?.off === true
+      ? 'off'
+      : geolocationFailure((e as { code?: unknown })?.code);
+/** The permission state a refusal carried (data/location's NotAllowedError), if any. */
+export const refusedPermission = (e: unknown): 'denied' | 'prompt' | undefined => {
+  const p = (e as { permission?: unknown })?.permission;
+  return p === 'denied' || p === 'prompt' ? p : undefined;
+};

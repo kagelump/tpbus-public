@@ -87,11 +87,54 @@ export class InvalidFixError extends LocateError {
   }
 }
 
+/** Location services are switched off on the device (a setting of the whole device, not this app's permission). Code 2 for callers
+ *  that only read codes. */
+export class LocationOffError extends LocateError {
+  readonly off = true;
+  constructor(message = 'location services are off') {
+    super(2, message);
+    this.name = 'LocationOffError';
+  }
+}
+
+/** Location was not allowed. `permission` is the state checked after the request: 'prompt' while the OS can still ask (Android after
+ *  one "Don't allow" reports prompt-with-rationale), 'denied' once it will not. */
+export class NotAllowedError extends LocateError {
+  constructor(readonly permission: 'denied' | 'prompt') {
+    super(1, 'location permission denied');
+    this.name = 'NotAllowedError';
+  }
+}
+
+/** @capacitor/geolocation's location-disabled errors: services off, the enable request refused, network and location both off. */
+const OFF_CODES = new Set(['OS-PLUG-GLOC-0007', 'OS-PLUG-GLOC-0009', 'OS-PLUG-GLOC-0017']);
+/** Whether a plugin error says location services are off. The Android TPBusLocation plugin rejects a one-shot with "Location
+ *  unavailable" when no location provider is switched on (`androidService`: only that plugin's one-shot answers are read this way). */
+export function isLocationOff(e: unknown, androidService = false): boolean {
+  if ((e as { off?: unknown })?.off === true) return true;
+  const code = (e as { code?: unknown })?.code;
+  if (typeof code === 'string' && OFF_CODES.has(code)) return true;
+  const m = String((e as { message?: unknown })?.message ?? e);
+  return (
+    /location services are not enabled|request to enable location was denied|network and location turned off/i.test(m) ||
+    (androidService && m === 'Location unavailable')
+  );
+}
+
 export const isNativeApp = (): boolean => {
   try {
     return Capacitor.isNativePlatform();
   } catch {
     return false;
+  }
+};
+/** The app shell's OS: the hint words permission and Settings per platform. Null in a browser. */
+export const nativePlatform = (): 'ios' | 'android' | null => {
+  try {
+    const p = Capacitor.isNativePlatform() ? Capacitor.getPlatform() : null;
+    return p === 'ios' || p === 'android' ? p : null;
+  } catch {
+    return null;
   }
 };
 export const locationSupported = (): boolean => isNativeApp() || (typeof navigator !== 'undefined' && !!navigator.geolocation);
@@ -101,6 +144,12 @@ const codeOf = (e: unknown): 1 | 2 | 3 => {
   if (c === 1 || c === 2 || c === 3) return c;
   const m = String((e as { message?: unknown })?.message ?? e).toLowerCase();
   return /denied|not authori[sz]ed|permission/.test(m) ? 1 : /time ?out|timed out/.test(m) ? 3 : 2;
+};
+
+const toLocateError = (e: unknown, androidService = false): LocateError => {
+  if (e instanceof LocateError) return e;
+  const message = String((e as { message?: unknown })?.message ?? e);
+  return isLocationOff(e, androidService) ? new LocationOffError(message) : new LocateError(codeOf(e), message);
 };
 
 const toFix = (
@@ -133,11 +182,11 @@ export async function locateOnce(opts: { timeoutMs?: number; quick?: boolean } =
       const loc = tpbusLocation();
       let state = (await loc.checkPermissions()).location;
       if (state === 'prompt') state = (await loc.requestPermissions()).location;
-      if (state !== 'granted') throw new LocateError(1, 'location permission denied');
+      if (state !== 'granted') throw new NotAllowedError(state === 'denied' ? 'denied' : 'prompt');
       const p = await loc.getCurrentPosition({ enableHighAccuracy: !opts.quick, timeout });
       return toFix({ latitude: p.lat, longitude: p.lon, accuracy: p.accuracy ?? undefined, speed: p.speed, heading: p.course }, p.takenAt);
     } catch (e) {
-      throw e instanceof LocateError ? e : new LocateError(codeOf(e), String((e as { message?: unknown })?.message ?? e));
+      throw toLocateError(e, nativePlatform() === 'android');
     }
   }
   if (isNativeApp()) {
@@ -148,12 +197,12 @@ export async function locateOnce(opts: { timeoutMs?: number; quick?: boolean } =
         state = (await Geolocation.requestPermissions({ permissions: ['location'] })).location;
         console.info('[tpbus] locate: native permission after prompt', state, `${Date.now() - t0}ms`);
       }
-      if (state !== 'granted') throw new LocateError(1, 'location permission denied');
+      if (state !== 'granted') throw new NotAllowedError(state === 'denied' ? 'denied' : 'prompt');
       const p = await Geolocation.getCurrentPosition(options);
       console.info('[tpbus] locate: native fix', `${Date.now() - t0}ms`);
       return toFix(p.coords, p.timestamp);
     } catch (e) {
-      const err = e instanceof LocateError ? e : new LocateError(codeOf(e), String((e as { message?: unknown })?.message ?? e));
+      const err = toLocateError(e);
       console.info('[tpbus] locate: native error code', err.code, err.message, `${Date.now() - t0}ms`);
       throw err;
     }
@@ -242,7 +291,7 @@ export function watchLocation(onFix: (f: LocationFix) => void, onError: (e: Loca
     void Geolocation.watchPosition({ enableHighAccuracy: true, timeout: 15_000, maximumAge: 0 }, (pos, err) => {
       if (stopped) return;
       if (pos) onFix(toFix(pos.coords, pos.timestamp));
-      else if (err) onError(new LocateError(codeOf(err), String((err as { message?: unknown })?.message ?? err)));
+      else if (err) onError(toLocateError(err));
     }).then(
       id => {
         if (stopped) void Geolocation.clearWatch({ id });

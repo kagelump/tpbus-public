@@ -118,7 +118,7 @@ describe('measurement outcomes: every end and failure has a value', () => {
     expect(SCENE_REJECTION_CAUSE.internalError).toBe('internal');
     // The UI's location failures are all covered by the location mapping.
     expectTypeOf<NearbyFailure>().toEqualTypeOf<LocationFailure>();
-    expect(Object.keys(LOCATION_CAUSE)).toEqual(['denied', 'unavailable', 'timeout', 'unsupported', 'invalid']);
+    expect(Object.keys(LOCATION_CAUSE)).toEqual(['denied', 'off', 'unavailable', 'timeout', 'unsupported', 'invalid']);
   });
 });
 

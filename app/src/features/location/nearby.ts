@@ -8,7 +8,7 @@
 import { tr, type Lang } from '../../core/i18n';
 import { isValidCoordinate, NEARBY_RADIUS_M, type LatLon, type NearbyResult } from '../../core/nearby';
 import type { DeviceFix } from '../../ports/location';
-import { locateFailure, nearbyHint, type HintView, type NearbyFailure } from '../../ui/nearby';
+import { locateFailure, nearbyHint, refusedPermission, type HintView, type NearbyFailure } from '../../ui/nearby';
 import { failureRepeat, nearbyWithin } from './model';
 
 /** The hint card and the ◎ button's busy state (features/location/hint-view). */
@@ -24,7 +24,8 @@ export interface NearbyView {
 export interface NearbyDeps {
   view: NearbyView;
   lang(): Lang;
-  native(): boolean;
+  /** The app shell's OS (the hint's wording follows it); null in a browser. */
+  native(): 'ios' | 'android' | null;
   supported(): boolean;
   /** One ◎ fix from services/location (`nearby` on the free map, `locate` on a route). */
   request(purpose: 'nearby' | 'locate'): Promise<DeviceFix>;
@@ -66,6 +67,7 @@ export class NearbyController {
   private radius = NEARBY_RADIUS_M;
   private lastFailureNow: NearbyFailure | null = null;
   private failRepeat = 0;
+  private failedAt = 0;
   private hintNow: HintView | null = null;
 
   constructor(private readonly deps: NearbyDeps) {}
@@ -83,6 +85,11 @@ export class NearbyController {
   }
   get lastFailure(): NearbyFailure | null {
     return this.lastFailureNow;
+  }
+  /** ◎'s last answer said location services are off, nothing is on its way, and no fix measured since (`fixAt`, the latest fix's
+   *  takenAt) says they are back. */
+  isOff(fixAt?: number): boolean {
+    return this.lastFailureNow === 'off' && !this.pendingNow && !(fixAt !== undefined && fixAt > this.failedAt);
   }
   /** The hint card on screen, or null. */
   get hint(): HintView | null {
@@ -109,15 +116,30 @@ export class NearbyController {
     this.showHint(null);
   }
 
-  /** ◎ failed: the hint says why (worded differently on a repeat); `focusHintAction` when the retry came from the hint itself. */
-  fail(reason: NearbyFailure, focusHintAction = false): void {
+  /** The error hint for `reason`: the platform and, for a refusal, the permission state after the request pick the wording. */
+  private errorView(reason: NearbyFailure, repeat: number, permission?: 'denied' | 'prompt'): HintView {
+    const platform = this.deps.native();
+    return {
+      kind: 'error',
+      reason,
+      repeat,
+      native: !!platform,
+      ...(platform ? { platform } : {}),
+      ...(permission ? { permission } : {}),
+    };
+  }
+
+  /** ◎ failed: the hint says why (worded differently on a repeat); `focusHintAction` when the retry came from the hint itself;
+   *  `permission`, for a refusal, the state checked after the request. */
+  fail(reason: NearbyFailure, focusHintAction = false, permission?: 'denied' | 'prompt'): void {
     this.pendingNow = false;
     this.originNow = null;
     this.deps.view.busy(false);
     this.failRepeat = failureRepeat(this.lastFailureNow, this.failRepeat, reason);
     this.lastFailureNow = reason;
+    this.failedAt = Date.now();
     this.deps.syncHome();
-    this.showHint({ kind: 'error', reason, repeat: this.failRepeat, native: this.deps.native() });
+    this.showHint(this.errorView(reason, this.failRepeat, permission));
     // Retrying from the hint's own button should leave focus there so the person can hear/try again; a fresh ◎ press keeps focus on
     // the map control.
     if (focusHintAction) this.deps.view.focusAction();
@@ -206,7 +228,7 @@ export class NearbyController {
       e => {
         cancel();
         if (token !== this.token) return;
-        this.fail(locateFailure(e), fromHint);
+        this.fail(locateFailure(e), fromHint, refusedPermission(e));
       },
     );
   }
@@ -222,17 +244,28 @@ export class NearbyController {
       this.pendingNow = false;
       deps.view.busy(false);
     };
+    const failed = (reason: NearbyFailure, permission?: 'denied' | 'prompt') => {
+      done();
+      deps.paintYou(); // no new fix: the dot shows its age
+      deps.toast(nearbyHint(this.errorView(reason, 0, permission), deps.lang()).text, 5000);
+    };
+    // As on the free map: a request that never answers (an OS prompt, location switched off) must not leave ◎ busy.
+    const cancel = deps.timer(NEARBY_WATCHDOG_MS, () => {
+      if (token !== this.token || !this.pendingNow) return;
+      this.token++; // a late answer no longer moves the map
+      failed('timeout');
+    });
     deps.request('locate').then(
       fix => {
+        cancel();
         if (token !== this.token) return;
         done();
         deps.routeLocated(fix);
       },
       e => {
+        cancel();
         if (token !== this.token) return;
-        done();
-        const reason = locateFailure(e);
-        deps.toast(nearbyHint({ kind: 'error', reason, repeat: 0, native: deps.native() }, deps.lang()).text, 5000);
+        failed(locateFailure(e), refusedPermission(e));
       },
     );
   }

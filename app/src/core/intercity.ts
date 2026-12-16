@@ -140,8 +140,8 @@ export const withIntercity = (index: StaticIndex, bundle: IntercityBundle | null
 /**
  * The index with the scheduled bundles laid over it: their routes and sequences, their visits at each boarding location (a shared kerb
  * is the other source's own location, so the scheduled rows join that side), the locations the index lacks, and the live paths and
- * timetables. A visit whose location is in neither, or where riders may only get off (`alightOnly`), is left out of its location's list
- * (its sequence keeps it), so a stop never offers a coach nobody can board there. A route or pattern several bundles carry (a `thb:`
+ * timetables. A visit whose location is in neither, where riders may only get off (`alightOnly`), or where a pattern that is not a loop
+ * ends, is left out of its location's list (its sequence keeps it), so a stop never offers a coach nobody can board there. A route or pattern several bundles carry (a `thb:`
  * coach in every county it serves) is laid once, from the first bundle that has it, so no visit is listed twice. A bundle whose region
  * is already laid over `index` is skipped. Laying cannot be undone: the data core lays the bundles it holds over the bare index each
  * time it posts one, so a dropped region is simply not laid. Pure; the input is not changed.
@@ -176,9 +176,10 @@ export function withScheduled(index: StaticIndex, bundles: readonly IntercityBun
       const routeId = seq[0]?.routeId;
       if (!routeId || !bundle.routes[routeId] || sequences[key]) continue; // a pattern another bundle already laid
       sequences[key] = seq;
+      const end = endsHere(seq, locations);
       for (const v of seq) {
         if (locations[v.locationId]) touched.add(v.locationId);
-        if (!locations[v.locationId] || v.alightOnly) continue;
+        if (!locations[v.locationId] || v.alightOnly || v === end) continue;
         const at = visitsByLocation[v.locationId];
         visitsByLocation[v.locationId] = at ? [...at, v] : [v];
       }
@@ -196,6 +197,20 @@ export function withScheduled(index: StaticIndex, bundles: readonly IntercityBun
   }
   markDropOffOnly(locations, touched, visitsByLocation, index.locations);
   return { ...index, sources: [...sources], locations, routes, sequences, visitsByLocation, intercity: extras };
+}
+
+/**
+ * The pattern's last visit when the coach ends its trip there, so nobody boards it: null on a loop, whose first and last visits are
+ * the same kerb or the same place (by name), as riders board there to go round.
+ */
+function endsHere(seq: readonly RouteVisit[], locations: Record<Id, StopLocation>): RouteVisit | null {
+  const first = seq[0],
+    last = seq.at(-1);
+  if (!first || !last || first === last) return null;
+  if (first.locationId === last.locationId) return null;
+  const a = locations[first.locationId]?.name ?? first.name,
+    b = locations[last.locationId]?.name ?? last.name;
+  return a === b ? null : last;
 }
 
 /**

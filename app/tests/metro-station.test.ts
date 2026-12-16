@@ -192,6 +192,7 @@ describe('MRT station taps: the disc tapped, and city zooms', () => {
   const make = (zoom: number) => {
     const reveals: [number, number][] = [];
     const sels: unknown[] = [];
+    const opened: { lat: number; lon: number }[] = [];
     const s = createMetroStations(net, {
       lang: () => 'zh-Hant',
       now: () => at('10:00'),
@@ -203,8 +204,9 @@ describe('MRT station taps: the disc tapped, and city zooms', () => {
       announce: () => {},
       planTo: null,
       fix: () => null,
+      opened: at => opened.push(at),
     });
-    return { s, reveals, sels };
+    return { s, reveals, sels, opened };
   };
   it('a tap on the Airport MRT disc rings that disc, not the BL/R one', () => {
     const a1 = marks.find(k => k.stations.includes('A1'))!;
@@ -231,6 +233,12 @@ describe('MRT station taps: the disc tapped, and city zooms', () => {
     const [lon, lat] = reveals[0]!;
     expect(lon).toBeCloseTo(tpe.lon, 6);
     expect(lat).toBeLessThan(tpe.lat); // the centre sits below it: the station shows above the card
+  });
+  it('says where an opened station is (the home sheet ranks around it), the station itself, not the camera centre', () => {
+    const tpe = marks.find(k => k.stations.includes('BL12'))!;
+    const { s, opened } = make(13);
+    s.tap(tpe.stations[0]!);
+    expect(opened).toEqual([{ lat: tpe.lat, lon: tpe.lon }]);
   });
 });
 

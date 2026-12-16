@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** The platform the module sees: web, the Capacitor Geolocation shell, or the native TPBusLocation service. */
-const env = vi.hoisted(() => ({ native: false, service: false }));
+const env = vi.hoisted(() => ({ native: false, service: false, platform: 'web' }));
 /** A fake TPBusLocation plugin: listeners resolve when the test says so, so a stop can land before or after they are added. */
 const service = vi.hoisted(() => {
   const s = {
@@ -51,13 +51,20 @@ const geo = vi.hoisted(() => ({
   clearWatch: vi.fn(),
 }));
 vi.mock('@capacitor/core', () => ({
-  Capacitor: { isNativePlatform: () => env.native, isPluginAvailable: (name: string) => env.service && name === 'TPBusLocation' },
+  Capacitor: {
+    isNativePlatform: () => env.native,
+    getPlatform: () => env.platform,
+    isPluginAvailable: (name: string) => env.service && name === 'TPBusLocation',
+  },
   registerPlugin: () => service,
 }));
 vi.mock('@capacitor/geolocation', () => ({ Geolocation: geo }));
 import {
   hasNativeLocationService,
+  locateOnce,
   LocateError,
+  LocationOffError,
+  NotAllowedError,
   locationAlreadyGranted,
   locationPermission,
   locationSupported,
@@ -111,6 +118,7 @@ function fakeNavigator(opts: { permission?: PermissionState | 'throws' | 'none';
 beforeEach(() => {
   env.native = false;
   env.service = false;
+  env.platform = 'web';
   service.listeners.clear();
   service.pendingAdds = [];
   service.autoResolveAdds = true;
@@ -449,6 +457,25 @@ describe('locationPermission / locationAlreadyGranted', () => {
     expect(await locationAlreadyGranted()).toBe(false);
     expect(service.requestPermissions).not.toHaveBeenCalled();
     expect(geo.checkPermissions).not.toHaveBeenCalled();
+  });
+  it('native service one-shot: a refusal carries the state after the request; on Android "Location unavailable" is location off', async () => {
+    env.native = env.service = true;
+    env.platform = 'android';
+    fakeNavigator({ geolocation: false });
+    service.checkPermissions.mockResolvedValue({ location: 'prompt' });
+    service.requestPermissions.mockResolvedValue({ location: 'prompt' }); // one "Don't allow": Android can still ask
+    await expect(locateOnce()).rejects.toMatchObject({ code: 1, permission: 'prompt' });
+    service.requestPermissions.mockResolvedValue({ location: 'denied' });
+    await expect(locateOnce()).rejects.toBeInstanceOf(NotAllowedError);
+    await expect(locateOnce()).rejects.toMatchObject({ permission: 'denied' });
+    service.checkPermissions.mockResolvedValue({ location: 'granted' });
+    service.getCurrentPosition.mockRejectedValue(new Error('Location unavailable'));
+    await expect(locateOnce()).rejects.toBeInstanceOf(LocationOffError);
+    service.getCurrentPosition.mockRejectedValue(new Error('Location timed out'));
+    await expect(locateOnce()).rejects.toMatchObject({ code: 3 });
+    env.platform = 'ios';
+    service.getCurrentPosition.mockRejectedValue(new Error('Location unavailable'));
+    await expect(locateOnce()).rejects.not.toBeInstanceOf(LocationOffError);
   });
   it('older Android shell: the Capacitor Geolocation state, mapped the same way', async () => {
     env.native = true;

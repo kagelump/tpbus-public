@@ -70,7 +70,7 @@ import { responsivenessSync, wireUsage } from './usage-wiring';
 import { work } from '../measurement/work';
 import './work-instrumentation';
 import { RideReminderUi } from '../features/journey/reminder-ui';
-import { nativeRideReminder } from '../platform/ride-reminder';
+import { nativeRideReminder, openLocationSettings } from '../platform/ride-reminder';
 import { journeyAlert, rideTrace } from '../ui/journey-variants';
 import { JourneyRuntime } from '../services/journey';
 import { fixtureRideReminder, playRideTrack } from './dev-ride-reminder';
@@ -79,7 +79,7 @@ import { HomeStore, homeAlreadyOpen } from '../core/home-store';
 import { SettingsStore, type Settings } from '../core/settings';
 import { type ViewThemes } from '../core/theme';
 import { findNearby, inCoverage, isValidCoordinate, rankLocsFor } from '../core/nearby';
-import { isNativeApp, locationSupported } from '../data/location';
+import { isNativeApp, locationSupported, nativePlatform } from '../data/location';
 import { deviceLocation, LocationTracker } from '../data/location-tracker';
 import type { DeviceFix } from '../ports/location';
 import { PageLocationService } from '../services/location';
@@ -714,7 +714,7 @@ export function bootstrap(env: AppEnv): void {
       placeCompass: () => placeCompass(),
     }),
     lang: () => uiLang(),
-    native: () => isNativeApp(),
+    native: () => nativePlatform(),
     supported: () => locationSupported(),
     request: purpose => locationService.request({ ...LOCATE_NOW, purpose }),
     find: (origin, radiusM) => findNearby({ index: catIndex(), places: catMapPlaces(), origin, radiusM, lang: uiLang() }),
@@ -1384,6 +1384,7 @@ export function bootstrap(env: AppEnv): void {
    *  A fix on its way (the watch, or ◎'s own request) is not off. */
   function locateAvailability(): LocateAvailability {
     if (!locationSupported()) return 'unsupported';
+    if (nearby.isOff(userFix()?.at)) return 'off'; // location services switched off: a fix of before is not you now
     const st = locationService.state.get();
     // Granted or watching wins over an old ◎ refusal: back from Settings with location allowed, the first fix may still be on its way.
     if (userFix() || nearby.pending || st.watching || st.permission === 'granted') return 'ok';
@@ -1434,8 +1435,7 @@ export function bootstrap(env: AppEnv): void {
   $('maphintaction').addEventListener('click', () => {
     const a = $('maphintaction').dataset.action;
     if (a === 'locate') locateNearby();
-    else if (a === 'settings')
-      location.href = 'app-settings:'; // Capacitor cancels this top-level navigation and hands the URL to iOS, which opens this app's Settings page
+    else if (a === 'settings') openLocationSettings(nearby.lastFailure === 'off');
     else if (a === 'search') {
       nearby.showHint(null);
       $<HTMLInputElement>('q').focus();
@@ -2172,9 +2172,7 @@ export function bootstrap(env: AppEnv): void {
                 () => planScreen.replan(),
               );
             },
-            settings: () => {
-              location.href = 'app-settings:'; // as the nearby hint does: Capacitor hands it to iOS, which opens this app's Settings
-            },
+            settings: () => openLocationSettings(),
             replan: () => planScreen.replan(),
             // Start from the rider's location now: the active trip. Otherwise the plan's first bus route; a plan with no bus says why.
             start: (s, bus) => planScreen.startTrip() || (bus ? openPlanRide(bus) : toast(planStartNote(uiLang()))),
@@ -4057,6 +4055,7 @@ export function bootstrap(env: AppEnv): void {
       announce,
       planTo: p => openPlan({ kind: 'place', ...p }),
       fix: userFix,
+      opened: at => home.showPlace(at), // the sheet ranks around the station the map now shows, not a stop left earlier
       used: () => (usage?.use('metro'), bikeCtl?.clear()),
       searchChanged: () => searchScreen.searchCtl.placesChanged(),
     },

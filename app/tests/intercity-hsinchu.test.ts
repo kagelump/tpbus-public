@@ -125,7 +125,10 @@ const index = (): StaticIndex => {
       visits.map((v, i) => [v.locationId, { id: v.locationId, name: v.name, address: '', lat: 24.8 + i / 100, lon: 121, bearing: '' }]),
     ),
     routes: { 'hsq:R快捷1號': { id: 'hsq:R快捷1號', name: '快捷1號', departure: '縣政府', destination: '科學園區', operator: '' } },
-    sequences: { 'hsq:R快捷1號:0': visits },
+    // The coach ends its trip at a kerb past the stops under test (nobody boards there).
+    sequences: {
+      'hsq:R快捷1號:0': [...visits, { ...visits[0]!, stopId: 'hsq:Send', seq: visits.length, locationId: 'hsq:Lend', name: '終點' }],
+    },
     live: { 'hsq:R快捷1號:0': [path] },
     timetable: { 'hsq:R快捷1號:0': { trips: [], headways: [], noService: [] } },
   };

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocationTracker, type LocationProvider, type PermissionState } from '../src/data/location-tracker';
-import { InvalidFixError, LocateError, type LocationFix } from '../src/data/location';
+import { InvalidFixError, LocateError, LocationOffError, type LocationFix } from '../src/data/location';
 import { acceptFix, LAST_FIX_KEY, LAST_FIX_MAX_AGE_MS, readLastFix, serializeLastFix, type Fix } from '../src/core/fix-policy';
 
 const T = Date.UTC(2026, 10, 25, 8);
@@ -218,6 +218,24 @@ describe('location tracker', () => {
     dev.state.onces.at(-1)!.resolve({ lat: Number.NaN, lon: Number.NaN, accuracy: 10, takenAt: now });
     await flush();
     await settled;
+  });
+  it('location services off beside a running watch: rejects at once as off, never with the old fix as the fallback', async () => {
+    const { dev, tracker } = make('granted');
+    await tracker.start();
+    dev.push(fix(30, now));
+    await tick(30_000);
+    const req = tracker.request({ maxAgeMs: 15_000, maxAccuracyM: 100, timeoutMs: 12_000, fallbackMaxAgeMs: 120_000, prompt: true });
+    const settled = expect(req).rejects.toBeInstanceOf(LocationOffError);
+    await flush();
+    dev.state.onces.at(-1)!.reject(new LocationOffError());
+    await flush();
+    await settled;
+    // Any other one-shot failure still waits for the watch or the fallback.
+    const other = tracker.request({ maxAgeMs: 15_000, maxAccuracyM: 100, timeoutMs: 12_000, fallbackMaxAgeMs: 120_000, prompt: true });
+    await flush();
+    dev.state.onces.at(-1)!.reject(new LocateError(3, 'slow'));
+    await tick(12_000);
+    await expect(other).resolves.toMatchObject({ accuracy: 30 });
   });
   it('denied at launch: no fix, no watch, and the saved fix is deleted', async () => {
     const store = kv({ [LAST_FIX_KEY]: serializeLastFix({ ...HERE, accuracy: 20, takenAt: T - 1000 })! });
