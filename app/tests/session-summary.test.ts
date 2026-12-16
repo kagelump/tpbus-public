@@ -185,4 +185,20 @@ describe('session summary', () => {
       expect(kept).toBeNull();
     }
   });
+
+  it('does not send a restored session twice when the next launch is killed before it changes', () => {
+    let kept: string | null = null;
+    const store = { read: () => kept, write: (v: string | null) => void (kept = v) };
+    const state = () => ({ location: 'ok' as const, lang: 'zh' as const, lowPower: false, favorites: 0 });
+    const sent: AnalyticsEvent[] = [];
+    const analytics = { track: (e: AnalyticsEvent) => void sent.push(e) };
+    new SessionSummary({ analytics, now: () => 0, state, store }).use('stop'); // killed
+    new SessionSummary({ analytics, now: () => 0, state, store }).sendRestored(); // killed again, nothing used
+    new SessionSummary({ analytics, now: () => 0, state, store }).sendRestored();
+    expect(sent.map(e => e.properties)).toMatchObject([
+      { ended: 'restored', used_stop: 'yes' },
+      { ended: 'restored', used_stop: 'no' },
+    ]);
+    expect(sent).toHaveLength(2);
+  });
 });

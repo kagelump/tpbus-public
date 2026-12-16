@@ -268,7 +268,7 @@ export function bootstrap(env: AppEnv): void {
           onChange: () => {
             if (route && routeNextBusText(route) !== shownNextBusText) repaintRouteArrivals();
           },
-          onError: (city, e) => (console.warn(`[tpbus] ${city} crowding feed down:`, String(e)), failed('feed', 'crowding')(e)),
+          onError: (city, e) => (console.warn(`[tpbus] ${city} crowding feed down:`, String(e)), failed('feed', 'crowding', 3)(e)),
         });
   /** Named failures (app/failure-reports), to PostHog error tracking in a release build; observability is read when one happens. */
   const { fail, failed } = failureReports(() => telemetry?.observability ?? measurement.observability);

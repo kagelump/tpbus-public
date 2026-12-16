@@ -8,16 +8,19 @@ import { rendererStartup } from '../measurement/startup-state';
 import { FEED_DOWN_AFTER, type IntercityService } from '../services/intercity';
 
 export type Fail = (...args: ErrorArgs) => void;
-export type Failed = (kind: FailureKind, source: unknown) => (e: unknown) => void;
+export type Failed = (kind: FailureKind, source: unknown, after?: number) => (e: unknown) => void;
 
 /**
- * `fail(...)`: a named failure through the observability `current()` gives when it happens; `failed(kind, source)(error)`: the named
- * failure for a feed or data file that failed with `error`.
+ * `fail(...)`: a named failure through the observability `current()` gives when it happens; `failed(kind, source, after)(error)`: the
+ * named failure for a feed or data file that failed with `error`, once per outage (measurement/failures `FailureGate`; `after`: on the
+ * after-th failure, when the caller does not wait for a run of failures itself).
  */
-export function failureReports(current: () => { error: Fail }): { fail: Fail; failed: Failed } {
+export function failureReports(current: () => { error: Fail }, now = () => Date.now()): { fail: Fail; failed: Failed } {
   const fail: Fail = (...a) => current().error(...a);
-  const failed: Failed = (kind, source) => e =>
-    void import('../measurement/failures').then(m => fail(...m.namedFailure(kind, e, source))).catch(() => {});
+  const failed: Failed =
+    (kind, source, after) =>
+    (e, t = now()) =>
+      void import('../measurement/failures').then(m => m.gate.pass(kind, source, after, t) && fail(...m.namedFailure(kind, e, source)));
   return { fail, failed };
 }
 

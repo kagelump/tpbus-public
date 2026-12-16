@@ -91,7 +91,16 @@ export class SessionSummary implements Analytics {
   sendRestored(): void {
     const event = this.restored;
     this.restored = null;
-    if (event) this.send(event);
+    if (!event) return;
+    this.send(event);
+    // Its copy is replaced now, so a kill before this session's first change cannot send it twice.
+    if (this.open) this.checkpoint();
+    else
+      try {
+        this.d.store?.write(null);
+      } catch {
+        // telemetry only
+      }
   }
 
   /** Keep a copy of the open session (its summary as of now), so it outlives a kill. Called on each change and now and then. */
