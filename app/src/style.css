@@ -487,13 +487,6 @@ body.riding.ride-search #q-back {
   padding: 10px 14px;
   min-height: 44px;
 }
-:is(#results, .results-ghost) .scope-note {
-  padding: 8px 14px;
-  font-size: 11px;
-  line-height: 1.45;
-  color: #526b5e;
-  background: #f5faf6;
-}
 /* Place results (features/search/places): their own 地點 section after the bus results. */
 :is(#results, .results-ghost) .search-section {
   padding: 10px 14px 4px;
@@ -4753,8 +4746,10 @@ body.jb-bottom #home {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* A pill that does not fit goes to a second row: the time never clips, at a large text size or with long English names. */
 .hc-etas {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin-top: 6px;
   overflow: hidden;

@@ -175,7 +175,12 @@ async function journey(locale, lang) {
     await open.focus();
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => window.__tpbus.screen === 'stop');
-    await waitFocus(page, () => !!document.activeElement?.closest('#tabs'));
+    // On the selected side's tab; a stop with one side has no tabs, so on the sheet's first control.
+    await waitFocus(page, () =>
+      document.getElementById('tabs').hidden
+        ? document.activeElement?.id === 'stoprefresh'
+        : document.activeElement?.closest('#tabs') && document.activeElement.getAttribute('aria-pressed') === 'true',
+    );
     // That stop was reached from a route, so ‹ is visible and says where it goes back to.
     assert.equal(await page.locator('#stopback').isVisible(), true);
     assert.match(await page.locator('#stopback').getAttribute('aria-label'), en ? /^Back to / : /^返回 /);

@@ -9,6 +9,7 @@ import type { DeviceClockEstimate } from '../../core/device-clock';
 import type { ArrivalsResult, City, Id, Place, StaticIndex } from '../../core/types';
 import type { Lang } from '../../core/i18n';
 import { tr } from '../../core/i18n';
+import type { LocateAvailability } from '../../core/location/locate-cycle';
 import { HOME_AWAY, type DrawerSizes, type HomeStop } from '../../core/drawer';
 import type { RecentsStore } from '../../core/recents';
 import {
@@ -22,7 +23,6 @@ import {
   shouldRerank,
   type HomeModel,
   type HomeOrigin,
-  type HomeSide,
   type MapMarks,
 } from '../../core/zero-state';
 import type { LatLon } from '../../core/nearby';
@@ -76,8 +76,11 @@ export interface HomePanelDeps {
   unstar(locationId: Id): void;
   /** The sheet's visible height changed (every frame of a drag or settle). */
   onHeight(px: number, p: number, settled: boolean): void;
-  /** The carousel came to rest on a card. */
-  onActiveCard(side: HomeSide): void;
+  /**
+   * The carousel came to rest on a card: bring it into view. With `ms`, the person started a settle to a detent `bottomPx` tall over `ms`
+   * (0: it jumps) with the card marked: centre it in the map left in view, in step with the sheet.
+   */
+  onActiveCard(locationId: Id, ms?: number, bottomPx?: number): void;
   /** The origin went back to the person's position (Back to you): their latest fix, or null to ask for one. */
   latestFix(): (LatLon & { accuracy: number | null }) | null;
   announce(text: string): void;
@@ -112,6 +115,8 @@ export class HomePanel {
   private model: HomeModel | null = null;
   origin: HomeOrigin | null = null;
   location: HomeLocation = 'locating';
+  /** Whether ◎ can find the person (the availability ◎'s look reads): the stop note points at ◎ only when it can. */
+  locate: LocateAvailability = 'ok';
   tab: HomeTab = 'nearby';
   private holding = false;
   private scrolling = 0;
@@ -138,6 +143,13 @@ export class HomePanel {
       scroller: () => (this.drawer.p <= -0.5 ? this.panel : this.glance),
       onMove: (h, p, settled) => this.moved(h, p, settled),
       onHold: v => this.hold(v),
+      // The person moved the sheet to peek or mid, the card marked and the map not moved by hand since it was chosen: the sheet must not cover it.
+      // Read once the settle has started (a drag out of put-away clears it just after): a sheet still away or hidden moves nothing.
+      onSettle: (stop, ms, px) =>
+        queueMicrotask(() => {
+          const a = this.marks.active;
+          if (a && a !== this.panned && this.shown && !this.putAway && stop >= 0 && stop < 2) this.deps.onActiveCard(a, ms, px);
+        }),
     });
     this.input = this.drawer.bind(this.handle, () => this.track());
     this.el.addEventListener('click', e => this.click(e));
@@ -248,18 +260,21 @@ export class HomePanel {
       this.reopenFab.title = label;
     }
   }
-  /** The Nearby FAB: the sheet back at peek as it was, with its starred and nearby sides. It never moves the map or asks for a fix. */
+  /**
+   * The Nearby FAB: the sheet back at peek as it was, with its starred and nearby sides. It never asks for a fix and never moves the
+   * map.
+   */
   private reopen() {
     if (!this.shown) return;
     const hadFocus = document.activeElement === this.reopenFab;
-    this.drawer.settle(1);
+    this.drawer.settle(1, true, 0);
     this.setPutAway(false); // at once (after the settle starts, so a re-layout reads it as moving), so the handle can take focus now
     if (hadFocus) focusControl(this.handle, false);
   }
   private cycle() {
     if (this.input.isDragging()) return;
     const d = this.drawer.detent;
-    this.drawer.settle(d === 1 ? 0 : d === 0 ? -1 : 1);
+    this.drawer.settle(d === 1 ? 0 : d === 0 ? -1 : 1, true, 0, true);
   }
 
   // ---- visibility
@@ -352,9 +367,10 @@ export class HomePanel {
   }
 
   // ---- origin and location
-  setLocation(state: HomeLocation) {
-    if (state === this.location) return;
+  setLocation(state: HomeLocation, locate: LocateAvailability = 'ok') {
+    if (state === this.location && locate === this.locate) return;
     this.location = state;
+    this.locate = locate;
     this.paint();
   }
   /** A fix from the location watch: re-rank only when the policy says so, and never under a finger. */
@@ -383,6 +399,7 @@ export class HomePanel {
     if (!this.model?.carousel.some(s => s.locationId === locId))
       this.origin = { lat: at.lat, lon: at.lon, accuracyM: null, source: 'stop', pin: locId };
     this.wantInView = locId;
+    this.panned = null;
     this.paint();
   }
   /**
@@ -408,6 +425,7 @@ export class HomePanel {
    * the new centre (or from the person, back near them; originAfterPan). Never under a finger: a held sheet takes it when it lets go.
    */
   mapMoved(centre: LatLon, byUser: boolean, zoom = Infinity) {
+    if (byUser) this.panned = this.marks.active;
     if (!this.shown || !byUser || !this.deps.data()) return;
     if (this.holding) {
       this.pendingPan = { centre, zoom };
@@ -536,6 +554,7 @@ export class HomePanel {
       staleData: this.deps.staleData?.() ?? null,
       nativeUpdate: this.deps.nativeUpdate?.() ?? null,
       location: this.location,
+      locate: this.locate,
       tab: this.tab,
       recents,
       failed: this.failed,
@@ -584,7 +603,7 @@ export class HomePanel {
         panel = patchHtml(this.panel, renderHomePanel(v));
       patched = glance && bar && panel && !reranked && !want && v.model.carousel === carousel; // a wanted card is scrolled to below
       this.panel.setAttribute('aria-labelledby', `home-tab-${v.tab}`);
-      this.el.setAttribute('aria-label', tr(v.lang, '附近與收藏站牌', 'Nearby and starred stops'));
+      this.el.setAttribute('aria-label', tr(v.lang, '附近與已加星號的站牌', 'Nearby and starred stops'));
     }
     const track = this.track();
     if (!patched) {
@@ -635,7 +654,7 @@ export class HomePanel {
     clearTimeout(this.activeTimer);
     this.activeTimer = window.setTimeout(() => {
       const s = this.model?.carousel[this.active];
-      if (s) this.deps.onActiveCard(s);
+      if (s) this.deps.onActiveCard(s.locationId);
     }, 250);
   }
   private activeTimer = 0;
@@ -645,6 +664,8 @@ export class HomePanel {
     this.syncMarks();
   }
   private marks: MapMarks = NO_MARKS;
+  /** The card marked when the person last moved the map by hand (until another card is chosen): a settle leaves the map where they put it. */
+  private panned: Id | null = null;
   /** The map came to rest at this zoom: over a district (below HOME_DETAIL_MIN_ZOOM) the card in view is not highlighted. */
   mapZoom(zoom: number) {
     const detail = !(zoom < HOME_DETAIL_MIN_ZOOM);
@@ -668,7 +689,7 @@ export class HomePanel {
     if (!btn || !this.el.contains(btn)) return;
     if (btn.dataset.unstar) {
       this.deps.unstar(btn.dataset.unstar);
-      this.deps.announce(tr(this.deps.lang(), '已移除收藏', 'Removed from favorites'));
+      this.deps.announce(tr(this.deps.lang(), '已移除星號', 'Star removed'));
       return;
     }
     if (btn.dataset.tab) {

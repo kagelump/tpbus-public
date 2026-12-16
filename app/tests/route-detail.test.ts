@@ -11,7 +11,7 @@ import {
 } from '../src/core/route-detail';
 import { routeMapFeatures } from '../src/core/route-map';
 import { buildSearchIndex, search } from '../src/core/search';
-import { fareText, nextBusLineHtml, renderRouteDetailHtml, renderRouteSheetHtml } from '../src/ui/route-detail';
+import { fareText, nextBusLineHtml, renderRouteDetailHtml, renderRouteLoadingHtml, renderRouteSheetHtml } from '../src/ui/route-detail';
 import { nextBusText } from '../src/core/next-bus';
 import { HomeStore } from '../src/core/home-store';
 import { groupPlaces } from '../src/core/group';
@@ -425,6 +425,42 @@ describe('route sheet UI state', () => {
       'tpe:R1',
     )!;
 
+  it('drops the badge for a name too long for it: the name is the title, the destination under it', () => {
+    const long = buildRouteDetail(
+      index({
+        routes: { 'tpe:R1': lineRoute({ name: '林口－捷運忠孝敦化站', nameEn: 'linkou–MRT Zhongxiao Dunhua' }) },
+        sequences: { 'tpe:R1:0': [visit(0, 'tpe:L1', '甲'), visit(1, 'tpe:L2', '乙'), visit(2, 'tpe:L3', '丙')] },
+      }),
+      'tpe:R1',
+      'en',
+    )!;
+    const html = renderRouteSheetHtml(long, { direction: 0, contextOccurrence: null, selectedOccurrence: null }, null, 'en');
+    expect(html).not.toContain('class="rd-badge"');
+    expect(html).toContain('<h2 id="rd-title" tabindex="-1"><span class="rd-rname">Linkou–MRT Zhongxiao Dunhua</span>to ');
+    // A route number keeps its badge, and a six-character name still fits it.
+    const short = renderRouteSheetHtml(
+      buildRouteDetail(
+        index({
+          routes: { 'tpe:R1': lineRoute({ name: '內湖幹線區1' }) },
+          sequences: { 'tpe:R1:0': [visit(0, 'tpe:L1', '甲'), visit(1, 'tpe:L2', '乙')] },
+        }),
+        'tpe:R1',
+      )!,
+      { direction: 0, contextOccurrence: null, selectedOccurrence: null },
+      null,
+      'zh-Hant',
+    );
+    expect(short).toContain('<span class="rd-badge"><span class="rd-badge-code">內湖幹線區1</span></span>');
+    expect(short).not.toContain('rd-rname');
+    // The loading header has the same layout, so it does not switch once the route loads.
+    const loading = renderRouteLoadingHtml('Linkou–MRT Zhongxiao Dunhua', 'en');
+    expect(loading).not.toContain('class="rd-badge');
+    expect(loading).toContain(
+      '<h2 id="rd-title" tabindex="-1"><span class="rd-rname">Linkou–MRT Zhongxiao Dunhua</span>Loading route…</h2>',
+    );
+    expect(renderRouteLoadingHtml('232 Express', 'en')).toContain('<span class="rd-badge-code">232 Express</span>');
+  });
+
   it('renders the compact header controls, truthful subtitle and route info disclosure', () => {
     const html = renderRouteSheetHtml(detail(), { direction: 0, contextOccurrence: 1, selectedOccurrence: null }, null, 'zh-Hant');
     expect(html).toContain('class="rd-badge"');
@@ -682,7 +718,7 @@ describe('route sheet favorites use membership and toggle semantics', () => {
     );
     expect(saved).toContain('data-home-location-id="tpe:L2"');
     expect(saved).toContain('aria-pressed="true"');
-    expect(saved).toContain('★ 移除收藏');
+    expect(saved).toContain('★ 移除星號');
     expect(saved).not.toContain('disabled'); // membership keeps the row tappable (toggle off), unlike the legacy one-slot row
     const unsaved = homeRow(
       renderRouteSheetHtml(
@@ -698,7 +734,7 @@ describe('route sheet favorites use membership and toggle semantics', () => {
       ),
     );
     expect(unsaved).toContain('aria-pressed="false"');
-    expect(unsaved).toContain('☆ 加入收藏');
+    expect(unsaved).toContain('☆ 加星號');
     const en = homeRow(
       renderRouteSheetHtml(
         favDetail(),
@@ -712,7 +748,7 @@ describe('route sheet favorites use membership and toggle semantics', () => {
         'en',
       ),
     );
-    expect(en).toContain('★ Remove from favorites');
+    expect(en).toContain('★ Remove star');
   });
 
   it('multi-favorites regression: saving A then B in route mode keeps both; toggling B off leaves A', () => {
@@ -754,7 +790,7 @@ describe('route sheet favorites use membership and toggle semantics', () => {
       ),
     );
     expect(after).toContain('aria-pressed="false"');
-    expect(after).toContain('☆ 加入收藏');
+    expect(after).toContain('☆ 加星號');
   });
 });
 

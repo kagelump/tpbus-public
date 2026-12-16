@@ -132,6 +132,7 @@
 .ms-dir.is-gone {
   color: #5b6670;
 }
+/* A station's line discs in a search row: on the title line after its name, as on the station card, so the row keeps one line. */
 .ms-hit-lines {
   margin-left: 4px;
   white-space: nowrap;

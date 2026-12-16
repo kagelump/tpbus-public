@@ -157,8 +157,12 @@ export class HomeController {
     });
   }
 
-  /** The carousel came to rest on a card: move the map only if that stop is off-screen or under the sheet. */
-  revealCard(locId: Id): void {
+  /**
+   * The carousel came to rest on a card: move the map only if that stop is off-screen or under the sheet. With `ms`, the sheet starts
+   * settling to `bottomPx` tall over `ms`: the stop goes to the middle of the map left in view, moving with the sheet (at 0, the sheet
+   * jumps and so does the map).
+   */
+  revealCard(locId: Id, ms?: number, bottomPx?: number): void {
     const d = this.d;
     const l = d.catIndex()?.locations[locId];
     if (!l || d.router.mounted !== 'map' || d.mapMode() === '3d') return;
@@ -168,18 +172,17 @@ export class HomeController {
       w,
       h,
       top: d.topBarPx(),
-      bottom: d.home.visibleHeight() + d.journeyBottomPx(),
+      bottom: (bottomPx ?? d.home.visibleHeight()) + d.journeyBottomPx(),
       padding: d.framing(), // the host's band: on gl, MapLibre's padding is zero until a camera command
     };
-    const c = panToShow(cam, { lat: l.lat, lon: l.lon }, band);
+    const c = panToShow(cam, { lat: l.lat, lon: l.lon }, band, ms !== undefined ? Infinity : undefined);
     if (!c) return;
     if (d.mapMode() !== 'free') d.setMapMode('free');
     void d.cameraDirector.request({
       source: 'reveal',
       owns: ['center'],
       target: { center: [c.lon, c.lat] },
-      animation: 'ease',
-      durationMs: CAMERA_MS.standard,
+      ...(ms === 0 ? { animation: 'instant' as const } : { animation: 'ease' as const, durationMs: ms ?? CAMERA_MS.standard }),
     });
   }
 

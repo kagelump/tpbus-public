@@ -29,6 +29,7 @@ import { byFocusKey, firstVisible, focusControl, restoreFocus, snapshotFocus } f
 import type { StopController } from './controller';
 import type { StopTiles } from './tiles';
 import { $ } from '../../ui/dom';
+import { sideDirection } from '../../core/zero-state';
 
 /** Back's saved card focus, applied once the arrivals render (#52). */
 export type PendingStopFocus = { placeId: string; key: string; fallbackKey?: string; epoch: number };
@@ -151,7 +152,8 @@ export class StopSheetView {
     if (!(el instanceof HTMLElement)) return null;
     return el.dataset.focusKey ?? (el.id ? `#${el.id}` : null);
   }
-  private stopSheetFallback(): HTMLElement | null {
+  /** The sheet's first visible control: the selected side's tab, its ⇄ at peek, ↻, ✕. */
+  stopSheetFallback(): HTMLElement | null {
     return firstVisible(
       $('tabs').querySelector<HTMLElement>('.tab[aria-pressed="true"]'),
       $('peek-switch'),
@@ -248,8 +250,9 @@ export class StopSheetView {
     const scope = $('tabs'),
       snap = snapshotFocus(scope),
       now = Date.now();
-    // A one-side drop-off-only stop has no arrivals for a side tab to sum up: its notice is the whole sheet.
-    scope.hidden = !!d.stopSession.place.dropOffOnly && d.stopSession.place.locations.length < 2;
+    // No choice to make, no tab: one side's heading is the subtitle under the name (#direction) and its cards take the room; at a
+    // drop-off-only stop nobody boards on any side, so its notice is the whole sheet.
+    scope.hidden = !!d.stopSession.place.dropOffOnly || d.stopSession.place.locations.length < 2;
     patchHtml(
       scope,
       renderTabsHtml(d.stopSession.place, d.stopSession.selLoc, d.catIndex(), d.stopSession.arrivals.result, now, d.uiLang()),
@@ -268,7 +271,9 @@ export class StopSheetView {
    *  starts in peek mode while its opening animation runs, so retry briefly until the tabs are laid out. */
   focusStopSide(attempt = 0, origin: Element | null = document.activeElement): void {
     const d = this.d;
-    if (focusControl($('tabs').querySelector<HTMLElement>('.tab[aria-pressed="true"]'), false)) {
+    const tabs = $('tabs');
+    // With no side tabs (one side, drop-off only), the sheet's first control.
+    if (focusControl(tabs.hidden ? this.stopSheetFallback() : tabs.querySelector<HTMLElement>('.tab[aria-pressed="true"]'), false)) {
       // Focus must not scroll the fixed sheet and hide the title/Back control.
       $('sheet').scrollTop = 0;
       requestAnimationFrame(() => {
@@ -284,13 +289,13 @@ export class StopSheetView {
       this.focusStopSide(attempt + 1, origin);
     }, 50);
   }
-  /** The sides' direction labels, as the map's side markers show them. */
+  /**
+   * The sides' direction labels, as the map's side markers show them; a drop-off-only kerb's says so (僅下車), so the map still marks and
+   * names the kerb that is open.
+   */
   locLabels(): string[] {
     const d = this.d;
-    return (d.stopSession.place?.locations ?? []).map(l => {
-      const lab = nextStopLabel(d.catIndex(), l.id);
-      return directionPhrase(d.uiLang() === 'en' ? (lab.shortEn ?? lab.short) : lab.short, lab, d.uiLang(), l.bearing);
-    });
+    return (d.stopSession.place?.locations ?? []).map(l => sideDirection(d.catIndex(), l.id, d.uiLang()));
   }
   /** What the card layout (fitCards) was last decided for: a new stop, side, language, sheet height or compact count decides it again. */
   private fitKey = '';
@@ -437,14 +442,7 @@ export class StopSheetView {
       const restored = restoreFocus(
         content,
         cardSnap,
-        () =>
-          firstVisible(
-            content.querySelector<HTMLElement>('button.bus') /* a card, not a placeholder */,
-            $('tabs').querySelector<HTMLElement>('.tab[aria-pressed="true"]'),
-            $('peek-switch'),
-            $('stoprefresh'),
-            $('closeplace'),
-          ),
+        () => firstVisible(content.querySelector<HTMLElement>('button.bus') /* a card, not a placeholder */, this.stopSheetFallback()),
         true,
       );
       if (restored && restored.dataset.focusKey !== cardSnap.key && cardSnap.routeText) {

@@ -59,7 +59,7 @@ try {
   await page.locator(`#home-panel .hr[data-loc="${saved.loc}"]`).click();
   await page.waitForFunction(s => window.__tpbus.place?.id === s.place && window.__tpbus.selLoc === s.loc, saved, { timeout: 30000 });
   assert.ok(saved.loc.startsWith('tpe:'), 'a Taipei side');
-  console.log(`1. saved ${saved.loc} reopens from 收藏`);
+  console.log(`1. saved ${saved.loc} reopens from 已加星號`);
 
   // 2. The source clock, as published.
   await page.waitForFunction(() => document.querySelectorAll('#card-content .bus:not(.ph)').length > 0, null, { timeout: 30000 });

@@ -8,8 +8,6 @@ import {
   ROUTE_FIT_DURATION_MS,
   ROUTE_FIT_MAX_ZOOM,
   ROUTE_FIT_MIN_ZOOM,
-  INTERCITY_FIT_MIN_ZOOM,
-  routeFitMinZoom,
   ROUTE_FOCUS_MARKER_SPACE_PX,
   ROUTE_FOCUS_PILL_SPACE_PX,
   ROUTE_PASSED_OPACITY,
@@ -308,7 +306,7 @@ describe('route camera framing', () => {
     expect(fixtureFit).not.toBeNull();
     expect(fixtureFit!.fits).toBe(false);
 
-    const wider = route([location('A', 0), location('B', 300_000)]);
+    const wider = route([location('A', 0), location('B', 3_000_000)]);
     const widerStops = routeMapStops(wider.sequence, wider.locations);
     const widerFit = fitRouteCamera(widerStops, viewport);
     expect(widerFit).not.toBeNull();
@@ -337,31 +335,61 @@ describe('route camera framing', () => {
     expect(fitRouteCamera(routeMapStops(one.sequence, one.locations), viewport)).toBeNull();
   });
 
-  it('clamps zoom to 16.5 max and 11 min while keeping pitch/bearing at 0', () => {
+  it('clamps zoom to 16.5 max and the base-map floor min while keeping pitch/bearing at 0', () => {
     const tight = route([location('A', 0), location('B', 20)]);
-    const wide = route([location('A', 0), location('B', 60_000)]);
+    const wide = route([location('A', 0), location('B', 3_000_000)]);
     const a = fitRouteCamera(routeMapStops(tight.sequence, tight.locations), viewport)!;
     const b = fitRouteCamera(routeMapStops(wide.sequence, wide.locations), viewport)!;
     expect(a.zoom).toBeLessThanOrEqual(ROUTE_FIT_MAX_ZOOM);
     expect(a.zoom).toBeGreaterThan(ROUTE_FIT_MAX_ZOOM - 0.01);
     expect(b.zoom).toBeGreaterThanOrEqual(ROUTE_FIT_MIN_ZOOM);
     expect(b.zoom).toBeLessThan(ROUTE_FIT_MIN_ZOOM + 0.01);
+    expect(b.fits).toBe(false);
     expect([a.pitch, a.bearing, b.pitch, b.bearing]).toEqual([0, 0, 0, 0]);
   });
 
-  it('lets an intercity route (kl: stops) frame further out than a city route, down to its own floor', () => {
+  it('frames a route from its own extent, whatever its kind: a 60 km city route fits as an intercity one does', () => {
     const wide = route([location('A', 0), location('B', 60_000)]);
-    const far = route([location('A', 0), location('B', 3_000_000)]);
-    const kl = (stops: ReturnType<typeof routeMapStops>) => stops.map(s => ({ ...s, stopId: `kl:T${s.stopId}` }));
     const city = routeMapStops(wide.sequence, wide.locations);
-    expect(routeFitMinZoom(city)).toBe(ROUTE_FIT_MIN_ZOOM);
-    expect(routeFitMinZoom(kl(city))).toBe(INTERCITY_FIT_MIN_ZOOM);
-    const c = fitRouteCamera(kl(city), viewport)!;
-    expect(c.zoom).toBeLessThan(ROUTE_FIT_MIN_ZOOM);
+    const kl = city.map(s => ({ ...s, stopId: `kl:T${s.stopId}` }));
+    const c = fitRouteCamera(city, viewport)!;
     expect(c.fits).toBe(true);
-    const d = fitRouteCamera(kl(routeMapStops(far.sequence, far.locations)), viewport)!;
-    expect(d.zoom).toBeCloseTo(INTERCITY_FIT_MIN_ZOOM, 2);
-    expect(d.fits).toBe(false);
+    expect(c.zoom).toBeLessThan(11); // the old city floor, which left both ends of such a route off screen
+    expect(c.zoom).toBeGreaterThan(ROUTE_FIT_MIN_ZOOM);
+    expect(fitRouteCamera(kl, viewport)!.zoom).toBeCloseTo(c.zoom, 6);
+    // Taipei to Kenting (about 380 km north–south) still fits above the floor at half on a phone.
+    const island = route([location('A', 0), location('B', 380_000)]);
+    expect(fitRouteCamera(routeMapStops(island.sequence, island.locations), viewport)!.fits).toBe(true);
+  });
+
+  it('leaves room inside the band for the terminus markers and their names', () => {
+    const r = route([location('A', 0), location('B', 8_000, 3_000)]);
+    const stops = routeMapStops(r.sequence, r.locations);
+    const cam = fitRouteCamera(stops, viewport)!;
+    const p = viewport.padding;
+    for (const s of stops) {
+      const { x, y } = projectRoutePoint(s.location, cam, viewport);
+      expect(y).toBeGreaterThanOrEqual(p.top + 28 - 1);
+      expect(y).toBeLessThanOrEqual(viewport.height - p.bottom - 16 + 1);
+      expect(x).toBeGreaterThanOrEqual(p.left + 16 - 1);
+      expect(x).toBeLessThanOrEqual(viewport.width - p.right - 16 + 1);
+    }
+  });
+
+  it('keeps no terminus room for a stretch inside the route (a context frame)', () => {
+    const r = route(Array.from({ length: 9 }, (_, i) => location(`C${i}`, i * 1_000, i * 300)));
+    const all = routeMapStops(r.sequence, r.locations);
+    const inner = all.slice(2, 7);
+    expect(inner.some(s => s.terminal)).toBe(false);
+    const cam = fitRouteCamera(inner, viewport)!;
+    // The same points framed as a route's ends zoom out for the end names; the inner stretch fills the band instead.
+    const ends = inner.map((s, i) => ({ ...s, terminal: i === 0 || i === inner.length - 1 }));
+    expect(cam.zoom).toBeGreaterThan(fitRouteCamera(ends, viewport)!.zoom + 0.05);
+    const p = viewport.padding;
+    const ys = inner.map(s => projectRoutePoint(s.location, cam, viewport).y);
+    const xs = inner.map(s => projectRoutePoint(s.location, cam, viewport).x);
+    // One axis reaches the band's own edge (within the 28/16 px that a framed terminus would keep).
+    expect(Math.min(...ys) < p.top + 27 || Math.max(...ys) > viewport.height - p.bottom - 15 || Math.min(...xs) < p.left + 15).toBe(true);
   });
 
   it('logs a bounded warning when the inner fit throws and keeps the caller able to continue', () => {

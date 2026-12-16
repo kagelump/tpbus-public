@@ -6,7 +6,7 @@ import { gzipSync } from 'node:zlib';
 import { chromium } from 'playwright-core';
 
 export const STOP_A = '信義敦化路口';
-export const STOP_BUSY = '市民敦化路口'; // overflows its card list even at full
+export const STOP_BUSY = '頂好市場'; // a busy stop with several boarding sides (so it keeps its side tabs): overflows its card list even at full
 export const ROUTE = 'tpe:R11411'; // a route through STOP_A in the fixture index
 /**
  * The search status after results (ui/search.ts searchResultsStatus): bus hits alone, or bus hits and places once the place results

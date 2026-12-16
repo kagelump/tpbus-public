@@ -85,10 +85,10 @@ try {
   await page.locator('#results .search-hit').first().click();
   await page.waitForFunction(() => window.__tpbus.place && window.__tpbus.selLoc);
   await page.locator('#savestop').waitFor();
-  assert.equal((await namedByText('#savestop', 'Add to favorites', '☆')).pressed, 'false');
+  assert.equal((await namedByText('#savestop', 'Star', '☆')).pressed, 'false');
   await page.locator('#savestop').click();
   await page.waitForFunction(() => document.getElementById('savestop').getAttribute('aria-pressed') === 'true');
-  assert.equal((await namedByText('#savestop', 'Remove from favorites', '★')).pressed, 'true', '★ is pressed, under its new name');
+  assert.equal((await namedByText('#savestop', 'Remove star', '★')).pressed, 'true', '★ is pressed, under its new name');
   assert.equal(await page.locator('#savestop .star').textContent(), '★');
   const sides = await page.locator('#tabs .tab').count();
   assert.ok(sides >= 1, 'the stop has boarding-side buttons');

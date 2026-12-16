@@ -104,6 +104,9 @@ try {
   const tabs = page.locator('#tabs button');
   const ntabs = await tabs.count();
   assert.equal(ntabs, placeInfo.ids.length, 'one tab per boarding side');
+  // One side is no choice: no tab bar, its heading is the subtitle under the name.
+  assert.equal(await page.locator('#tabs').isVisible(), ntabs > 1, 'the side tabs show only when there is a side to choose');
+  if (ntabs === 1) assert.match(await page.locator('#direction').innerText(), /\S/, 'a single side names its heading under the stop name');
   const listState = () => page.evaluate(() => ({ selLoc: window.__tpbus.selLoc, html: document.getElementById('card-content').innerHTML }));
   const before = await listState();
   if (ntabs > 1) {

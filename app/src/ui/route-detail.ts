@@ -25,7 +25,7 @@ import {
   type RouteStopVisit,
 } from '../core/route-detail';
 import { esc } from './cards';
-import { type Lang, tr, routeNameText, DEFAULT_LANG, reportButtonLabel } from '../core/i18n';
+import { type Lang, tr, routeNameText, DEFAULT_LANG, reportButtonLabel, longRouteName } from '../core/i18n';
 import { failedFetchAgeParts, retryCountdownText } from '../core/refresh';
 import { routeSequenceScopeNote } from '../core/scope';
 import { patchHtml } from './patch-html';
@@ -372,7 +372,7 @@ const stopRow = (
       ${eta ? `<p class="rd-expand-meta"><span class="rd-expand-eta${eta.aging ? ' aging' : ''}">${esc(tr(lang, `下一班 ${eta.text}`, `Next ${eta.text}`))}</span>${esc(equipmentWords(state.nextBus ?? '', lang).join(''))}</p>` : ''}
       <div class="rd-expand-actions">
         <button type="button" class="rd-open" data-occurrence="${s.occurrence}" data-focus-key="rd:open:${esc(s.stopId)}:${s.occurrence}"${locAttrs}${hasLocation ? '' : ` title="${esc(tr(lang, '來源沒有這個站位的 boarding location', 'Source did not provide a boarding location for this stop'))}"`}>${tr(lang, '開啟這個站牌', 'Open this stop')}</button>
-        <button type="button" class="rd-home" data-occurrence="${s.occurrence}" data-focus-key="rd:home:${esc(s.stopId)}:${s.occurrence}"${hasLocation ? ` data-home-location-id="${esc(s.locationId!)}"` : ' disabled aria-disabled="true"'} aria-pressed="${home ? 'true' : 'false'}"${home && !favoriteMode ? ' disabled aria-disabled="true"' : ''}>${favoriteMode ? (home ? tr(lang, '★ 移除收藏', '★ Remove from favorites') : tr(lang, '☆ 加入收藏', '☆ Add to favorites')) : home ? tr(lang, '★ 常用', '★ Already home') : tr(lang, '☆ 設為常用', '☆ Set as home')}</button>
+        <button type="button" class="rd-home" data-occurrence="${s.occurrence}" data-focus-key="rd:home:${esc(s.stopId)}:${s.occurrence}"${hasLocation ? ` data-home-location-id="${esc(s.locationId!)}"` : ' disabled aria-disabled="true"'} aria-pressed="${home ? 'true' : 'false'}"${home && !favoriteMode ? ' disabled aria-disabled="true"' : ''}>${favoriteMode ? (home ? tr(lang, '★ 移除星號', '★ Remove star') : tr(lang, '☆ 加星號', '☆ Star')) : home ? tr(lang, '★ 常用', '★ Already home') : tr(lang, '☆ 設為常用', '☆ Set as home')}</button>
       </div>
     </div>`
     : '';
@@ -502,12 +502,22 @@ export const renderRouteBackButton = (lang: Lang) => {
   return `<button type="button" id="routeback" class="rd-back" data-focus-key="rd:back" aria-label="${label}" title="${label}">‹</button>`;
 };
 
+/**
+ * The header's route name: a badge for a route number; a name too long for the badge (longRouteName) is the title's first line instead,
+ * up to two lines, with the destination under it. The loading header uses it too, so the header keeps its layout once the route loads.
+ */
+const headName = (name: string): [badge: string, title: string] =>
+  longRouteName(name)
+    ? ['', `<span class="rd-rname">${esc(name)}</span>`]
+    : [`<span class="rd-badge"><span class="rd-badge-code">${esc(name)}</span></span>`, ''];
+
 export function renderRouteLoadingHtml(badge: string | undefined, lang: Lang): string {
+  const [b, t] = badge ? headName(badge) : ['<span class="rd-badge rd-skeleton" aria-hidden="true"></span>', ''];
   return `<div class="rd-panel rd-loading">
   <header class="rd-head">
     ${renderRouteBackButton(lang)}
-    ${badge ? `<span class="rd-badge"><span class="rd-badge-code">${esc(badge)}</span></span>` : '<span class="rd-badge rd-skeleton" aria-hidden="true"></span>'}
-    <div class="rd-titles"><div role="status"><h2 id="rd-title" tabindex="-1">${tr(lang, '載入路線…', 'Loading route…')}</h2></div><span class="rd-sub-skeleton rd-skeleton" aria-hidden="true"></span></div>
+    ${b}
+    <div class="rd-titles"><div role="status"><h2 id="rd-title" tabindex="-1">${t}${tr(lang, '載入路線…', 'Loading route…')}</h2></div><span class="rd-sub-skeleton rd-skeleton" aria-hidden="true"></span></div>
   </header>
   <div class="rd-loading-stops" aria-hidden="true">${'<span class="rd-row-skeleton rd-skeleton"></span>'.repeat(6)}</div>
 </div>`;
@@ -555,6 +565,7 @@ function render(detail: RouteDetail, state: ResolvedState, arrivals: RouteSheetA
   const dir = detail.directions[state.direction] ?? detail.directions[0];
   const other = detail.directions[dir.direction === 0 ? 1 : 0];
   const title = destinationText(dir, lang);
+  const [badge, rname] = headName(detail.name);
   const subtitle =
     dir.available && state.arrivalPhase === 'loading'
       ? tr(lang, '到站時間載入中…', 'Loading arrival times…')
@@ -589,8 +600,8 @@ function render(detail: RouteDetail, state: ResolvedState, arrivals: RouteSheetA
   return `<div class="rd-panel dir-${dir.direction}" data-route-id="${esc(detail.routeId)}" data-direction="${dir.direction}">
   <header class="rd-head">
     ${renderRouteBackButton(lang)}
-    <span class="rd-badge"><span class="rd-badge-code">${esc(detail.name)}</span></span>
-    <div class="rd-titles"><h2 id="rd-title" tabindex="-1">${esc(title)}</h2><p class="rd-sub"${state.arrivalPhase === 'loading' ? ' role="status"' : ''}>${esc(subtitle)}</p></div>
+    ${badge}
+    <div class="rd-titles"><h2 id="rd-title" tabindex="-1">${rname}${esc(title)}</h2><p class="rd-sub"${state.arrivalPhase === 'loading' ? ' role="status"' : ''}>${esc(subtitle)}</p></div>
     <div class="rd-actions"><div class="rd-dirs" role="group" aria-label="${esc(tr(lang, '選擇行駛方向', 'Choose travel direction'))}">${directionButton(other, lang)}</div></div>
   </header>
   ${notice}${alertsBlock}

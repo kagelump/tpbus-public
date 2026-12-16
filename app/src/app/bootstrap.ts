@@ -389,6 +389,7 @@ export function bootstrap(env: AppEnv): void {
       onCatalog: fn => staticCatalog.state.subscribe(() => fn()),
       scheduler: liveScheduler,
       log: liveLog,
+      onSettled: () => void (!$('results').hidden && searchCtl.show()), // a no-result line said other cities were loading
     }),
     /** The map backend (src/app/platform.ts): native or gl (GlJsRenderer), both behind the renderer host, and why. */
     mapChoice = pageMapKind(),
@@ -820,7 +821,7 @@ export function bootstrap(env: AppEnv): void {
       home.refresh();
     },
     onHeight: (h, p, settled) => homeChrome.height(h, p, settled),
-    onActiveCard: side => homeCtl.revealCard(side.locationId),
+    onActiveCard: (id, ms, px) => homeCtl.revealCard(id, ms, px),
     latestFix: () => {
       const f = userFix();
       return f ? { lat: f.lat, lon: f.lon, accuracy: f.accuracy } : null;
@@ -1071,11 +1072,7 @@ export function bootstrap(env: AppEnv): void {
   }
   /** The best visible control to keep focus on when a dialog or the stop sheet closes. */
   function currentScreenFocus(): HTMLElement | null {
-    if (stopSession.place) {
-      const tab = $('tabs').querySelector<HTMLElement>(`[data-id="${CSS.escape(stopSession.selLoc ?? '')}"]`);
-      return firstVisible(tab, $('peek-switch'), $('stoprefresh'), $('closeplace'));
-    }
-    return firstVisible($('menubtn'), $('locate'));
+    return stopSession.place ? stopView.stopSheetFallback() : firstVisible($('menubtn'), $('locate'));
   }
   function restoreDialogFocus(opener: HTMLElement | null, key?: string) {
     if (focusControl(opener, false)) return;
@@ -1138,7 +1135,7 @@ export function bootstrap(env: AppEnv): void {
     });
     $('aboutbtn').textContent = tr(l, '關於', 'About');
     $('planbtn').textContent = tr(l, '規劃路線', 'Plan a trip');
-    $('favbtn').textContent = tr(l, '收藏站牌', 'Starred stops');
+    $('favbtn').textContent = tr(l, '已加星號的站牌', 'Starred stops');
     $('settingsbtn').textContent = tr(l, '設定', 'Settings');
     $('settingstitle').textContent = tr(l, '設定', 'Settings');
     for (const id of ['settingsclose', 'aboutclose', 'devclose']) $(id).setAttribute('aria-label', tr(l, '返回', 'Back'));
@@ -1173,7 +1170,7 @@ export function bootstrap(env: AppEnv): void {
     );
     paintBusesBtn();
     if ($<HTMLDialogElement>('settings').open) paintPrivacy(!!reportSheet);
-    $('home-tabbar').setAttribute('aria-label', tr(l, '附近、收藏、最近', 'Nearby, starred, recent'));
+    $('home-tabbar').setAttribute('aria-label', tr(l, '附近、已加星號、最近', 'Nearby, starred, recent'));
     $('maphintclose').setAttribute('aria-label', tr(l, '關閉提示', 'Close hint'));
     $('maphint').setAttribute('aria-label', tr(l, '附近站牌提示', 'Nearby stops hint'));
     $('abouttitle').textContent = tr(l, '關於搭巴啦！', 'About Dabala!');
@@ -1308,7 +1305,7 @@ export function bootstrap(env: AppEnv): void {
     const isFav = !!(stopSession.place && stopSession.selLoc && homeStore.isFavorite(stopSession.selLoc));
     b.querySelector('.star')!.textContent = isFav ? '★' : '☆';
     b.setAttribute('aria-pressed', String(isFav));
-    const label = isFav ? tr(uiLang(), '移除收藏', 'Remove from favorites') : tr(uiLang(), '加入收藏', 'Add to favorites');
+    const label = isFav ? tr(uiLang(), '移除星號', 'Remove star') : tr(uiLang(), '加星號', 'Star');
     b.title = label;
     setButtonName(b, label); // text, not aria-label: Android's WebView drops a pressed toggle's label (#449)
   }
@@ -1321,7 +1318,7 @@ export function bootstrap(env: AppEnv): void {
   function saveCurrent() {
     if (!stopSession.selLoc) return;
     const on = homeStore.toggleFavorite(stopSession.selLoc); // toggles one favourite; other saved stops are never touched
-    toast(on ? tr(uiLang(), '已加入收藏', 'Added to favorites') : tr(uiLang(), '已移除收藏', 'Removed from favorites'));
+    toast(on ? tr(uiLang(), '已加星號', 'Starred') : tr(uiLang(), '已移除星號', 'Star removed'));
     syncSaveButton();
     home.refresh();
   }
@@ -1393,7 +1390,7 @@ export function bootstrap(env: AppEnv): void {
   }
   /** The sheet's location state and ◎'s look follow every location change together. */
   const syncHomeLocation = () => {
-    home.setLocation(homeLocationState());
+    home.setLocation(homeLocationState(), locateAvailability());
     setMapMode(mapMode);
   };
 
@@ -2194,7 +2191,7 @@ export function bootstrap(env: AppEnv): void {
         showSheet: detent => showPlanSheet(detent),
         frame: (points, detent, maxZoom) => {
           const stops = points.map(
-            ([lon, lat], i) => ({ stopId: `plan:${i}`, location: { lon, lat } }) as unknown as routeMapCore.RouteMapStop,
+            ([lon, lat], i) => ({ stopId: `plan:${i}`, location: { lon, lat }, terminal: true }) as unknown as routeMapCore.RouteMapStop,
           );
           const cam = routeMapCore.fitRouteCamera(stops, routeFitViewport(detent), { allowSingle: true, minZoom: 10, maxZoom });
           // After the sheet's opening move: a fit requested during it would be cut short by it.
@@ -2215,6 +2212,7 @@ export function bootstrap(env: AppEnv): void {
             .flatMap(p =>
               p ? [{ kind: 'stop' as const, name: nameFor(uiLang(), p.name, p.nameEn), lat: p.lat, lon: p.lon, locationId: p.id }] : [],
             ),
+        metro: metroMap.network,
         places: {
           get state() {
             return placeSource.state;
@@ -2222,9 +2220,10 @@ export function bootstrap(env: AppEnv): void {
           ensure: () => placeSource.ensure(),
           rows: q => {
             const f = userFix();
-            return placeSource.search(q, uiLang(), f ? { lat: f.lat, lon: f.lon } : null);
+            // More than it shows: a station's exits and same-named places fold under its row.
+            return placeSource.search(q, uiLang(), f ? { lat: f.lat, lon: f.lon } : null, 16);
           },
-          refine: q => placeSource.refine(q),
+          refine: q => placeSource.refine(q, 16),
         },
         storage: homeStorage,
         pick: (end, e) => {
@@ -2668,7 +2667,7 @@ export function bootstrap(env: AppEnv): void {
   }
   /** Back reverses exactly one meaningful destination transition (‹ chip, Esc, Android/browser Back). */
   function goBack() {
-    if (document.querySelector('dialog[open]')) return; // a modal dialog (favorites, about) consumes its own Back/Escape
+    if (document.querySelector('dialog[open]')) return; // a modal dialog (starred stops, about) consumes its own Back/Escape
     if (router.mounted === 'plan' && closePlanPicker()) return; // the planner's picker (or its map pick) is a Back target of its own
     if (pinCard.hide()) return; // the dropped pin's card
     if (follow.riding) {
@@ -2955,6 +2954,7 @@ export function bootstrap(env: AppEnv): void {
     settings,
     dataLoaded: () => dataLoaded,
     dataReady,
+    regionsLoading: () => schedRegions.loading,
     routeKeyCatalog,
     catIndex,
     placeOf,
@@ -3734,15 +3734,8 @@ export function bootstrap(env: AppEnv): void {
       const saved = homeStore.toggleFavorite(lid); // toggles exactly one favourite; other saved stops survive
       const loc = catIndex().locations[lid];
       toast(
-        loc
-          ? tr(
-              uiLang(),
-              saved ? `已加入收藏：${nameFor(uiLang(), loc.name, loc.nameEn)}` : `已移除收藏：${nameFor(uiLang(), loc.name, loc.nameEn)}`,
-              saved
-                ? `Added to favorites: ${nameFor(uiLang(), loc.name, loc.nameEn)}`
-                : `Removed from favorites: ${nameFor(uiLang(), loc.name, loc.nameEn)}`,
-            )
-          : tr(uiLang(), saved ? '已加入收藏' : '已移除收藏', saved ? 'Added to favorites' : 'Removed from favorites'),
+        tr(uiLang(), saved ? '已加星號' : '已移除星號', saved ? 'Starred' : 'Star removed') +
+          (loc ? tr(uiLang(), '：', ': ') + nameFor(uiLang(), loc.name, loc.nameEn) : ''),
       );
       const detail = buildRouteDetail(catIndex(), route.routeId, uiLang());
       if (detail) renderRouteSheet(route, detail, true);

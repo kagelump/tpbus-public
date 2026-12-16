@@ -13,6 +13,11 @@ export interface HomeDrawerHooks {
   onMove(heightPx: number, p: number, settled: boolean): void;
   /** A finger (or mouse) is on the sheet, or has just left it. Re-ranking waits for false. */
   onHold(holding: boolean): void;
+  /**
+   * A settle of the person's own (a drag's release, `settle(…, byHand)`) to another detent (`px` tall) starts, over `ms` (the sheet
+   * spring's own length; 0 when the sheet jumps there): what moves with the sheet starts with it.
+   */
+  onSettle?(stop: HomeStop, ms: number, px: number): void;
 }
 
 export class HomeDrawer {
@@ -54,21 +59,19 @@ export class HomeDrawer {
   /**
    * Settle to `stop` on the sheet spring (core/spring, as the stop sheet), carrying `v0` over: the finger's release speed (px/s,
    * positive growing the sheet). Put away is a leaving: the quicker exit spring. It stops at full and at put away rather than passing.
+   * `byHand`: the person moved it (a drag or the handle; not the Nearby FAB, which only brings it back), so `onSettle` hears of it.
    */
-  settle(stop: HomeStop, animate = true, v0 = 0) {
+  settle(stop: HomeStop, animate = true, v0 = 0, byHand = false) {
     this.cancel();
     this.settleTo = stop;
     const from = this.p,
       to = stop as number;
-    const s = this.hooks.sizes();
-    const run = springRun(
-      homeDrawerHeight(from, s),
-      homeDrawerHeight(to, s),
-      v0,
-      stop === 2 ? EXIT_SPRING : SHEET_SPRING,
-      to !== 0 && to !== 1,
-    );
-    if (!animate || this.reduced || from === to || run.ms === 0) {
+    const s = this.hooks.sizes(),
+      px = homeDrawerHeight(to, s);
+    const run = springRun(homeDrawerHeight(from, s), px, v0, stop === 2 ? EXIT_SPRING : SHEET_SPRING, to !== 0 && to !== 1);
+    const jump = !animate || this.reduced || from === to || run.ms === 0;
+    if (byHand && from !== to) this.hooks.onSettle?.(stop, jump ? 0 : run.ms, px);
+    if (jump) {
       this.p = to;
       this.apply(true);
       return;
@@ -153,7 +156,7 @@ export class HomeDrawer {
       const was = drag;
       drag = null;
       this.hooks.onHold(false);
-      if (was?.on) this.settle(homeDrawerTarget(Math.max(-1, Math.min(2, this.p)), v), true, -v); // v: down the screen; the sheet grows up
+      if (was?.on) this.settle(homeDrawerTarget(Math.max(-1, Math.min(2, this.p)), v), true, -v, true); // v: down the screen; the sheet grows up
       if (suppressClick) setTimeout(() => (suppressClick = false), 0);
     };
     this.el.addEventListener(

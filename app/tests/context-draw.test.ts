@@ -151,9 +151,12 @@ describe('sidePills', () => {
     ]);
   });
 
-  it('none for a side without a destination, none for a place the catalog lacks, and none in the route view', () => {
+  it('none for a side without a destination and none in the route view; a place the catalog lacks keeps its pills', () => {
     expect(pillsOf({ sides: sides('a', ['往東']) }).map(p => p.lid)).toEqual(['a']);
-    expect(pillsOf({ sides: { locs: [loc('new')], selectedId: 'new', labels: ['往北'] } })).toEqual([]);
+    // A drop-off-only place is not on the map's list: its pill is the only mark of the kerb that is open.
+    expect(pillsOf({ sides: { locs: [loc('new')], selectedId: 'new', labels: ['僅下車'] } })).toMatchObject([
+      { lid: 'new', text: '僅下車', selected: true },
+    ]);
     // A first side the place list lacks does not take the others' pills with it.
     expect(pillsOf({ sides: { locs: [loc('new'), loc('a')], selectedId: 'a', labels: ['往北', '往東'] } }).map(p => p.lid)).toEqual([
       'new',

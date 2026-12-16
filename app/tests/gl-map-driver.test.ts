@@ -10,7 +10,10 @@ import {
   CAMERA_MOVE_TAG,
   LONG_PRESS_MS,
   LONG_PRESS_SLOP_PX,
+  ATTRIBUTION_ONE_LINE_PX,
   MapLibreDriver,
+  foldAttributionAtIdle,
+  foldWrappedAttribution,
   isGestureEvent,
   routeStopsAt,
 } from '../src/backends/gl-js/gl-map-driver';
@@ -596,5 +599,51 @@ describe('MapLibreDriver: long press (trip setup design 2.4b)', () => {
     // An older WebView's menu for the same touch, with no pointerType: not a second press.
     el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 50, clientY: 60 }));
     expect(got).toHaveLength(2);
+  });
+});
+
+describe('foldWrappedAttribution: the credit line stays one line or folds to its button', () => {
+  const attribution = (heightPx: number, open = true) => {
+    const root = document.createElement('div');
+    root.innerHTML = `<details class="maplibregl-ctrl maplibregl-ctrl-attrib maplibregl-compact${open ? ' maplibregl-compact-show' : ''}" open></details>`;
+    const el = root.firstElementChild as HTMLElement;
+    Object.defineProperty(el, 'offsetHeight', { value: heightPx });
+    return { root, el };
+  };
+
+  it('folds an open credit line that wrapped (a large system text size), as a drag would', () => {
+    const { root, el } = attribution(48);
+    expect(foldWrappedAttribution(root)).toBe(true);
+    expect(el.classList.contains('maplibregl-compact-show')).toBe(false);
+    expect(el.classList.contains('maplibregl-compact')).toBe(true); // ⓘ stays, and a tap opens it again
+  });
+
+  it('leaves a credit line that fits on one line open, at default and slightly larger text', () => {
+    for (const h of [24, 30, ATTRIBUTION_ONE_LINE_PX]) {
+      const { root, el } = attribution(h);
+      expect(foldWrappedAttribution(root)).toBe(false);
+      expect(el.classList.contains('maplibregl-compact-show')).toBe(true);
+    }
+  });
+
+  it('does nothing when the credit line is already folded or absent', () => {
+    expect(foldWrappedAttribution(attribution(48, false).root)).toBe(false);
+    expect(foldWrappedAttribution(document.createElement('div'))).toBe(false);
+  });
+
+  it('folds at the first idle, unless the rider tapped the attribution before it', () => {
+    const atIdle = (tap: boolean) => {
+      const { root, el } = attribution(48);
+      let idle = () => {};
+      foldAttributionAtIdle({
+        getContainer: () => root as unknown as HTMLElement,
+        once: ((_: string, f: () => void) => (idle = f)) as never,
+      });
+      if (tap) el.click();
+      idle();
+      return el.classList.contains('maplibregl-compact-show');
+    };
+    expect(atIdle(false)).toBe(false);
+    expect(atIdle(true)).toBe(true);
   });
 });

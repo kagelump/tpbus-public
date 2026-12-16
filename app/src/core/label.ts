@@ -59,7 +59,7 @@ function computeNextStopLabel(index: StaticIndex, locationId: Id): NextStopLabel
 }
 
 /** The feed's 8-way travel bearing as a word: 往西 / Westbound. */
-const COMPASS: Record<string, readonly [string, string]> = {
+export const COMPASS: Record<string, readonly [string, string]> = {
   N: ['北', 'Northbound'],
   NE: ['東北', 'Northeastbound'],
   E: ['東', 'Eastbound'],

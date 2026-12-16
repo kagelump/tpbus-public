@@ -3,7 +3,7 @@
 // result and Enter/Space chooses it. No click-only <li> handlers.
 import type { SearchHit } from '../core/search';
 import { type Lang, tr, DEFAULT_LANG } from '../core/i18n';
-import { searchScopeNote, resultSourceLabel } from '../core/scope';
+import { resultSourceLabel } from '../core/scope';
 import { esc } from './cards';
 import { walkHtml, walkNote, walkWords } from './walk-label';
 import { buttonNameHtml } from './button-name';
@@ -16,9 +16,22 @@ export function searchHitLabel(h: SearchHit, lang: Lang = DEFAULT_LANG, walkMin:
   return [kind, h.label, h.sub, walkMin === null ? '' : walkWords(walkMin, lang)].filter(Boolean).join(tr(lang, '，', ', '));
 }
 
-export function searchResultsStatus(hits: readonly SearchHit[], lang: Lang = DEFAULT_LANG, places = 0, stations = 0): string {
-  if (!hits.length && !places && !stations)
-    return tr(lang, '目前資料來源中沒有符合的站牌或路線', 'No matching stops or routes in the current source');
+/** A query with no result: what it was, or, while other cities' routes are still loading, only that. */
+export interface NoResults {
+  q: string;
+  loading?: boolean;
+}
+const noResultsLine = ({ q, loading }: NoResults, lang: Lang) =>
+  loading ? tr(lang, '其他縣市的路線還在載入…', 'Other cities are still loading…') : tr(lang, `找不到「${q}」`, `No results for "${q}"`);
+
+export function searchResultsStatus(
+  hits: readonly SearchHit[],
+  lang: Lang = DEFAULT_LANG,
+  places = 0,
+  stations = 0,
+  none: NoResults = { q: '' },
+): string {
+  if (!hits.length && !places && !stations) return noResultsLine(none, lang);
   if (places || stations) {
     const n = (k: number, zh: string, en: string) => tr(lang, `${k} 個${zh}`, `${k} ${en}${k === 1 ? '' : 's'}`);
     const parts = [
@@ -32,9 +45,15 @@ export function searchResultsStatus(hits: readonly SearchHit[], lang: Lang = DEF
 }
 
 /** `walkMin`: minutes on foot to each hit, from the search session's fix; rows without one show none. */
-export function renderSearchResultsHtml(hits: readonly SearchHit[], lang: Lang = DEFAULT_LANG, walkMin?: WalkMinutesFor): string {
+/** `none`: the query, for the one line and hint shown when nothing matched. */
+export function renderSearchResultsHtml(
+  hits: readonly SearchHit[],
+  lang: Lang = DEFAULT_LANG,
+  walkMin?: WalkMinutesFor,
+  none: NoResults = { q: '' },
+): string {
   if (!hits.length)
-    return `<li class="none">${esc(tr(lang, '目前資料來源中沒有符合的站牌或路線', 'No matching stops or routes in the current source'))}</li><li class="scope-note">${esc(searchScopeNote(lang))}</li>`;
+    return `<li class="none">${esc(noResultsLine(none, lang))}${none.loading ? '' : `<small>${tr(lang, '試試路線號碼或站名的一部分。', 'Try a route number or part of a stop name.')}</small>`}</li>`;
   let walked = false;
   const rows = hits
     .map((h, i) => {

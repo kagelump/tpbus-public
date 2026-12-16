@@ -296,6 +296,23 @@ describe('HomeController', () => {
     h.c.revealCard('tpe:gone');
     expect(h.intents).toHaveLength(1);
   });
+  it('a settle with the card marked centres it in the map left above the sheet, over the sheet spring', () => {
+    const h = harness();
+    h.c.revealCard(L1.id, 520, 400); // at the screen's centre, but under a 400 px sheet: moved up into the band above it
+    expect(h.intents).toHaveLength(1);
+    expect(h.intents[0]).toMatchObject({ source: 'reveal', owns: ['center'], animation: 'ease', durationMs: 520 });
+    const lat = (h.intents[0]!.target.center as [number, number])[1];
+    expect(lat).toBeLessThan(L1.lat); // the camera goes south, so the stop rises on screen
+    // Already in view, it still goes to the middle of the band (a plain reveal would leave it).
+    h.s.camera = { ...h.s.camera, center: [121.5, lat] };
+    h.c.revealCard(L1.id, 520, 400);
+    expect(h.intents).toHaveLength(2);
+    h.c.revealCard(L1.id);
+    expect(h.intents).toHaveLength(2);
+    // The sheet jumps (reduced motion): so does the map, still to the middle of the band.
+    h.c.revealCard(L1.id, 0, 150);
+    expect(h.intents[2]).toMatchObject({ source: 'reveal', owns: ['center'], animation: 'instant' });
+  });
   it('notes one 最近 entry per stop, by boarding side, and a route by direction', () => {
     const h = harness();
     h.s.frame = { kind: 'stop' } as NavigationFrame;
@@ -405,6 +422,7 @@ describe('HomePanel live times', () => {
   it('put away (#465): hidden and inert, its live times paused and the Nearby FAB up; the FAB brings it back at peek', () => {
     document.body.innerHTML = HOME_DOM;
     const log: string[] = [];
+    const reveals: unknown[][] = [];
     const heights: number[] = [];
     let marks = NO_MARKS;
     const panel = new HomePanel({
@@ -422,7 +440,7 @@ describe('HomePanel live times', () => {
       openRoute: () => {},
       unstar: () => {},
       onHeight: h => void heights.push(h),
-      onActiveCard: () => {},
+      onActiveCard: (...a) => void reveals.push(a),
       latestFix: () => null,
       announce: () => {},
       onMarks: m => void (marks = m),
@@ -455,7 +473,12 @@ describe('HomePanel live times', () => {
         expect(fab.hidden).toBe(true);
         expect(document.activeElement?.id).toBe('home-handle'); // focus follows the sheet back
         expect(log).toEqual(['start', 'stop', 'start']); // live times again
-        done();
+        // Back at peek, the card in view is marked again; the map stays where the rider left it (the FAB is not a pan).
+        queueMicrotask(() => {
+          expect(marks.active).not.toBeNull();
+          expect(reveals).toEqual([]);
+          done();
+        });
       };
       wait();
     });
@@ -530,5 +553,67 @@ describe('HomePanel live times', () => {
     expect(panel.origin).toMatchObject({ source: 'area', lat: FAR.lat, lon: FAR.lon });
     expect(home.querySelector('.home-note')).toBeNull();
     expect(home.textContent).not.toContain('Near 站');
+  });
+
+  it('a settle of the person’s own to peek or mid with the card in view marked brings it out from under the sheet, unless the map was moved by hand', async () => {
+    document.body.innerHTML = HOME_DOM;
+    const reveals: unknown[][] = [];
+    let marks = NO_MARKS;
+    const panel = new HomePanel({
+      watch: () => ({ start: () => {}, stop: () => {} }),
+      data: () => ({
+        index: INDEX,
+        places: PLACES,
+        locToPlace: new Map(PLACES.flatMap(p => p.locations.map(l => [l.id, p] as const))),
+      }),
+      favorites: () => [],
+      recents: new RecentsStore(memoryKv() as never),
+      lang: () => 'en',
+      topPx: () => 60,
+      openSide: () => {},
+      openRoute: () => {},
+      unstar: () => {},
+      onHeight: () => {},
+      onActiveCard: (...a) => void reveals.push(a),
+      latestFix: () => null,
+      announce: () => {},
+      onMarks: m => void (marks = m),
+    });
+    panel.show(1); // showing the sheet (returning home) is the app's own move: Back has its own camera
+    panel.showStop(L1.id, L1);
+    expect(marks.active).not.toBeNull();
+    const handle = document.getElementById('home-handle')!,
+      mid = panel.sizes().main,
+      flush = () => new Promise<void>(r => queueMicrotask(r));
+    panel.settle(0); // Escape, Back, a test: not the person's own settle
+    await flush();
+    expect(reveals).toEqual([]);
+    panel.settle(1);
+    handle.click(); // the handle: peek to mid
+    await flush();
+    expect(reveals).toEqual([[marks.active, expect.any(Number), mid]]);
+    expect(reveals[0]![1]).toBeGreaterThan(0); // the sheet spring's own length
+    handle.click(); // mid to full: the carousel and its mark go, the tabs cover the map
+    await flush();
+    expect(reveals).toHaveLength(1);
+    panel.settle(1);
+    // The person moves the map: the sheet then leaves it where they put it, also after the carousel comes to rest again.
+    panel.mapMoved({ lat: L1.lat, lon: L1.lon }, true);
+    handle.click();
+    await flush();
+    expect(reveals).toHaveLength(1);
+    // The app's own camera moves do not count; choosing a card (a stop left) starts over.
+    panel.settle(1);
+    panel.showStop(L1.id, L1);
+    panel.mapMoved({ lat: L1.lat, lon: L1.lon }, false);
+    handle.click();
+    await flush();
+    expect(reveals).toHaveLength(2);
+    // Hidden, nothing moves.
+    panel.settle(1);
+    panel.hide();
+    handle.click();
+    await flush();
+    expect(reveals).toHaveLength(2);
   });
 });

@@ -5,9 +5,10 @@
 //   while the route has the camera your stop sits in the band the padding leaves, at peek and at half;
 // - a pan gives the camera to the person: detents, a list scroll, a refresh, a language switch and a search typed over the route then
 //   leave it where it is, and 回到下一班公車 gives it back;
-// - a route too long to frame (`?fixture=long`): the first stops are framed and the frame says it is cut short (truncated) or at the
-//   minimum zoom (partial, and announced); 回到下一班公車 with no stop chosen frames the whole route; a pan drops the
-//   partial note; a frame that cannot be computed keeps the way to retry and says so. A route that fits says it was framed whole.
+// - a route too long to frame even at the minimum zoom (`?fixture=long`, about 1,550 km): the first stops are framed and the frame
+//   says it is cut short (truncated) or at the minimum zoom (partial, and announced); 回到下一班公車 with no stop chosen frames the
+//   whole route; a pan drops the partial note; a frame that cannot be computed keeps the way to retry and says so. A route that fits
+//   says it was framed whole, and a city route's whole-route frame is not at the minimum zoom.
 //   npm run dev -- --host 127.0.0.1 --port 5199
 //   node e2e/route-camera.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
@@ -194,12 +195,13 @@ async function panHoldsCamera() {
     await still(page);
     assert.ok(!sameCamera(await camera(page), panned), 'recentering did not move the map');
     // The fixture serves no buses: the route says so instead of pretending to frame one, and frames the whole route until buses are
-    // known; route 299 at half is past the minimum zoom, which the frame reports (partial). (The language switch above left it in English.)
+    // known; the frame's zoom comes from the route's own extent, so route 299 fits at half and is not reported partial. (The language
+    // switch above left it in English.)
     assert.equal(await page.evaluate(() => document.getElementById('a11ystatus').textContent), 'No next bus to show right now');
     assert.equal((await routeFrame(page)).cameraIntent, 'arrival');
     const minZoom = await page.evaluate(() => window.__tpbus.routeMap.ROUTE_FIT_MIN_ZOOM);
-    assert.ok(Math.abs((await camera(page)).zoom - minZoom) < 1e-6, 'the whole-route frame is not at the minimum zoom');
-    assert.equal((await state(page)).partial, true, 'a frame at the minimum zoom is not reported partial');
+    assert.ok((await camera(page)).zoom > minZoom + 1e-6, 'a city route was framed at the minimum zoom');
+    assert.equal((await state(page)).partial, false, 'a city route that fits was reported partial');
     assert.equal((await state(page)).recenter, false, 'the recenter button outlived the recenter');
   } finally {
     await context.close();

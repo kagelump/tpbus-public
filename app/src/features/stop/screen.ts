@@ -224,10 +224,8 @@ export class StopScreenController {
           (active instanceof HTMLElement && (active.id === 'routeback' || active.id === 'stopback'));
         if (transient) {
           // Map-opened stops have no saved focusKey; keep keyboard/AT focus inside the restored stop.
-          const selectedTab = $('tabs').querySelector<HTMLElement>('.tab[aria-pressed="true"]');
           const target =
-            (frame.focusKey ? byFocusKey($('tabs'), frame.focusKey) : null) ??
-            firstVisible(selectedTab, $('peek-switch'), $('stoprefresh'), $('closeplace'), $('cards'));
+            (frame.focusKey ? byFocusKey($('tabs'), frame.focusKey) : null) ?? firstVisible(d.stopView.stopSheetFallback(), $('cards'));
           focusControl(target, false);
           $('sheet').scrollTop = 0;
         }

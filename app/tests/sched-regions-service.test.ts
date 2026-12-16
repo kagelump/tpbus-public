@@ -9,7 +9,9 @@ import { manifest } from './fixtures/sched-regions';
 const inAaa = { west: 120.1, south: 23.1, east: 120.2, north: 23.2 };
 const inBbb = { west: 121.1, south: 24.5, east: 121.2, north: 24.6 };
 
-function setup(o: { ensure?: (ids: string[]) => Promise<{ loaded: string[] }>; manifest?: () => Promise<unknown> } = {}) {
+function setup(
+  o: { ensure?: (ids: string[]) => Promise<{ loaded: string[] }>; manifest?: () => Promise<unknown>; onSettled?: () => void } = {},
+) {
   const clock = new VirtualClock(0);
   const asked: string[][] = [];
   let laid: string[] = [];
@@ -29,6 +31,7 @@ function setup(o: { ensure?: (ids: string[]) => Promise<{ loaded: string[] }>; m
     },
     scheduler: clock,
     log: new MemoryLog(clock),
+    onSettled: o.onSettled,
   });
   const adopt = (regions: string[]) => {
     laid = regions;
@@ -51,6 +54,27 @@ describe('SchedRegions', () => {
     expect(s.asked).toEqual([['aaa']]);
     await s.rest({ west: 120, south: 23, east: 122, north: 25 }, 7);
     expect(s.asked).toHaveLength(1);
+  });
+
+  it('is loading while an ask for a region not yet laid is in flight, and says when none is any more', async () => {
+    const answers: Array<(v: { loaded: string[] }) => void> = [];
+    let settled = 0;
+    const s = setup({ ensure: () => new Promise(r => answers.push(r)), onSettled: () => void settled++ });
+    expect(s.svc.loading).toBe(false);
+    await s.rest(inAaa);
+    expect(s.svc.loading).toBe(true);
+    s.adopt(['aaa']); // laid already (the index came first): nothing left to wait for
+    expect(s.svc.loading).toBe(false);
+    s.adopt([]);
+    await s.rest(inAaa);
+    expect(s.svc.loading).toBe(true);
+    answers.shift()!({ loaded: ['aaa'] });
+    await flushMicrotasks();
+    expect(settled).toBe(0); // one ask still out
+    answers.shift()!({ loaded: ['aaa'] });
+    await flushMicrotasks();
+    expect(s.svc.loading).toBe(false);
+    expect(settled).toBe(1);
   });
 
   it('names the pinned regions (a favourite, the open route) in every ask, so panning away never drops them', async () => {

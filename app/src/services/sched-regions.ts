@@ -36,6 +36,8 @@ export interface SchedRegionsDeps {
   onCatalog(fn: () => void): Cancel;
   scheduler: Pick<Scheduler, 'after'>;
   log: Log;
+  /** No ask is in flight any more (`loading` turned false): what said regions were loading says so no longer. */
+  onSettled?(): void;
 }
 
 export class SchedRegions {
@@ -56,6 +58,11 @@ export class SchedRegions {
       this.manifestP = null;
       return NO_REGIONS;
     }));
+  }
+
+  /** An ask is in flight for a region not yet laid: regions may still arrive. */
+  get loading(): boolean {
+    return this.asking > 0 && this.wanted.some(id => !this.d.laid().includes(id));
   }
 
   /** The map came to rest: after REGION_VIEW_DEBOUNCE_MS without another move, ask for the pinned regions and those in view. */
@@ -126,7 +133,7 @@ export class SchedRegions {
       this.d.log.line('regions not loaded', undefined, { regions: ids.join(','), err: String(e).slice(0, 80) });
       return { loaded: [] };
     } finally {
-      this.asking--;
+      if (!--this.asking) this.d.onSettled?.();
     }
   }
 

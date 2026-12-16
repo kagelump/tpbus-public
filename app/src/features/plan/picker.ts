@@ -1,8 +1,14 @@
 // features/plan/picker: choosing one end of a trip (trip setup design 2.1). A full-height panel over the plan sheet: a search box, then
 // 你的位置, 在地圖上選擇 and recent ends before typing, stops and places while typing (never routes: a route is not a place to start).
 // `pickerRowsHtml` is pure; `PlanPicker` owns #plan-picker and keeps the box mounted while the list below it changes, so typing (and an
-// input method's composition) is never interrupted by a re-render.
+// input method's composition) is never interrupted by a re-render. An MRT station is one row, the main search's (捷運, its lines' discs),
+// with its exits and same-named places folded under it, and the bus stops named after it below it.
+import { distM } from '../../core/geo';
 import { tr, type Lang } from '../../core/i18n';
+import type { MetroNetwork } from '../../core/metro';
+import { metroFullName, metroSearchKey, searchMetroStations, wantsMetro, type MetroSearchRow } from '../../core/metro-station';
+import { metroMarks, type MetroMark } from '../../core/metro-style';
+import { metroHitHtml } from '../metro/station';
 import { endpointKey, type PlanEndpoint, type PlanPoint } from '../../core/navigation';
 import { esc } from '../../ui/cards';
 import type { PlaceRow, PlaceState } from '../search/places';
@@ -12,12 +18,16 @@ type SearchEnded = Extract<AnalyticsEvent, { name: 'search_ended' }>['properties
 
 /** Recent trip ends kept for the picker. */
 export const MAX_RECENTS = 5;
+/** Place rows shown while typing. */
+const MAX_PLACES = 6;
 const RECENTS_KEY = 'tpbus.plan.recents';
 
 export type PickRow =
   | { kind: 'you' }
   | { kind: 'map' }
-  | { kind: 'end'; chip: 'recent' | 'stop' | 'place' | 'address'; name: string; sub: string; end: PlanPoint; disabled?: boolean };
+  | { kind: 'end'; chip: 'recent' | 'stop' | 'place' | 'address'; name: string; sub: string; end: PlanPoint; disabled?: boolean }
+  /** An MRT station: `end` is its point. */
+  | { kind: 'station'; row: MetroSearchRow; end: PlanPoint };
 
 export interface PickerInput {
   query: string;
@@ -27,6 +37,43 @@ export interface PickerInput {
   stops: readonly PlanPoint[];
   places: readonly PlaceRow[];
   placeState: PlaceState | 'idle' | null;
+  /** MRT stations matching the query, best first (absent: none, or the network is not in yet). */
+  stations?: readonly MetroSearchRow[];
+}
+
+/** Two places of one name (spacing aside) this close are one (metres). */
+const SAME_PLACE_M = 200;
+/** A place that is one of a station's exits (「2號出口」, "Exit 2"), when this close to it (metres). */
+const EXIT = /出口|\bexit\b/i;
+const EXIT_M = 300;
+/** A query that names an exit: 「出口」, "exit 2", "M4". */
+const NAMES_EXIT = /出口|exit|\bm\d{1,2}\b/i;
+/** Facilities worth less than a landmark of the same name: lockers, ATMs, parking. */
+const FACILITY = /置物櫃|寄物|locker|\batm\b|提款機|停車場|parking/i;
+
+/**
+ * The place rows to show: one of each name, spacing aside, within a short walk (「Taipei101置物櫃」, 「Taipei 101置物櫃」); lockers, ATMs
+ * and parking after the rest; and, under a station's row, none of its exits (unless the query names one) nor places named as it.
+ */
+export function pickerPlaces(places: readonly PlaceRow[], stations: readonly MetroSearchRow[], q: string): PlaceRow[] {
+  const seen: { k: string; r: PlaceRow }[] = [];
+  const named = new Set(stations.map(s => metroSearchKey(s.name)));
+  const keep = places.filter(r => {
+    const k = r.name.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
+    // One name close by is one place; two shops of one chain across town are two.
+    if (seen.some(o => o.k === k && distM(o.r.lat, o.r.lon, r.lat, r.lon) < SAME_PLACE_M)) return false;
+    seen.push({ k, r });
+    if (!stations.length || r.kind !== 'poi') return true;
+    const exit = EXIT.test(r.name) && stations.some(s => distM(s.lat, s.lon, r.lat, r.lon) < EXIT_M);
+    return !named.has(metroSearchKey(r.name)) && (!exit || NAMES_EXIT.test(q));
+  });
+  return [...keep.filter(r => !FACILITY.test(r.name)), ...keep.filter(r => FACILITY.test(r.name))];
+}
+
+/** A stop's name and the road in its brackets, for the second line: 「捷運台北101/世貿站(信義)」 → 捷運台北101/世貿站 · 信義. */
+function stopLines(name: string): [string, string] {
+  const m = /^(.+?)\s*[(（]([^()（）]+)[)）]$/.exec(name);
+  return m ? [m[1]!, m[2]!] : [name, ''];
 }
 
 /** The rows to show, in order. */
@@ -44,16 +91,32 @@ export function pickerRows(i: PickerInput, lang: Lang): PickRow[] {
         end,
       })),
     ];
+  const found = i.stations ?? [];
+  const stations = found.map(row => ({
+    kind: 'station' as const,
+    row,
+    end: { kind: 'place' as const, name: metroFullName(row.name, lang), lat: row.lat, lon: row.lon },
+  }));
+  const stops = i.stops.map(end => {
+    const [name, sub] = stopLines(end.name);
+    return { kind: 'end' as const, chip: 'stop' as const, name, sub, end };
+  });
+  // First when a station's name is (or starts with) the query, as in the main search; else after the stops.
+  const top = !!found.length && found[0]!.score <= 1;
   return [
-    ...i.stops.map(end => ({ kind: 'end' as const, chip: 'stop' as const, name: end.name, sub: '', end })),
-    ...i.places.map(r => ({
-      kind: 'end' as const,
-      chip: r.kind === 'poi' ? ('place' as const) : ('address' as const),
-      name: r.name,
-      sub: r.sub,
-      end: placePoint(r),
-      disabled: r.pending || !r.inArea,
-    })),
+    ...(top ? stations : []),
+    ...stops,
+    ...(top ? [] : stations),
+    ...pickerPlaces(i.places, found, q)
+      .slice(0, MAX_PLACES)
+      .map(r => ({
+        kind: 'end' as const,
+        chip: r.kind === 'poi' ? ('place' as const) : ('address' as const),
+        name: r.name,
+        sub: r.sub,
+        end: placePoint(r),
+        disabled: r.pending || !r.inArea,
+      })),
   ];
 }
 
@@ -80,6 +143,8 @@ export function pickerRowsHtml(rows: readonly PickRow[], i: PickerInput, lang: L
   const items = rows.map((r, n) => {
     if (r.kind === 'you')
       return `<li><button type="button" class="pk-row is-you" data-r="${n}"><span class="pk-icon is-you" aria-hidden="true"></span><span class="pk-text">${tr(lang, '你的位置', 'Your location')}</span></button></li>`;
+    if (r.kind === 'station')
+      return `<li><button type="button" class="pk-row metro-hit" data-r="${n}">${metroHitHtml(r.row, lang, 'pk-text')}</button></li>`;
     if (r.kind === 'map')
       return `<li><button type="button" class="pk-row is-map" data-r="${n}"><span class="pk-icon is-map" aria-hidden="true">⌖</span><span class="pk-text">${tr(lang, '在地圖上選擇', 'Choose on map')}<small>${tr(lang, '移動地圖來指定一個點', 'Move the map to set a point')}</small></span></button></li>`;
     const chip = tr(lang, ...CHIP[r.chip]);
@@ -136,6 +201,8 @@ export interface PlanPickerDeps {
   lang(): Lang;
   /** Stops matching `q`, as trip ends. */
   stops(q: string): PlanPoint[];
+  /** The MRT network, for station rows (null: not available; absent: none). */
+  metro?(): Promise<MetroNetwork | null>;
   places?: {
     readonly state: PlaceState | 'idle';
     ensure(): Promise<void>;
@@ -178,7 +245,8 @@ export class PlanPicker {
     // The box was cleared: the rows are recents and the like, not the search's results.
     if (s.last === 'none' && row !== null) [row, outcome] = [null, 'other'];
     const r = row === null ? undefined : this.rows[row];
-    const chosen: SearchEnded['chosen'] = r?.kind !== 'end' ? 'none' : r.chip === 'stop' ? 'stop' : 'place';
+    const chosen: SearchEnded['chosen'] =
+      r?.kind === 'station' ? 'metro' : r?.kind !== 'end' ? 'none' : r.chip === 'stop' ? 'stop' : 'place';
     const rank: SearchEnded['rank'] = chosen === 'none' ? 'none' : row! < 1 ? '1' : row! < 3 ? '2_3' : '4_plus';
     try {
       this.onSearchEnded?.({
@@ -334,6 +402,30 @@ export class PlanPicker {
     this.d.cancel();
   }
 
+  /** The MRT network and its marks (a station's point), once loaded (null: none to load); `metroP` while loading. */
+  private metro: { net: MetroNetwork; marks: readonly MetroMark[] } | null | undefined;
+  private metroP: Promise<unknown> | null = null;
+  /** When the network last came back null: an offline moment or a slow load, so typing asks again only after a while. */
+  private metroNullAt = 0;
+
+  /** Stations matching `q`; the first station-shaped query loads the network, and the list redraws when it is in. */
+  private stations(q: string, lang: Lang): MetroSearchRow[] {
+    if (!this.d.metro || !wantsMetro(q)) return [];
+    if (this.metro) return searchMetroStations(this.metro.net, this.metro.marks, q, lang);
+    if (this.metro === null && Date.now() - this.metroNullAt < 30_000) return [];
+    this.metroP ??= this.d
+      .metro()
+      .then(net => {
+        // No network (offline, timed out, or not here): not asked again for 30 s, so each keystroke does not load it again.
+        this.metro = net && { net, marks: metroMarks(net) };
+        this.metroP = null;
+        if (!net) return void (this.metroNullAt = Date.now());
+        this.render();
+      })
+      .catch(() => (this.metroP = null));
+    return [];
+  }
+
   /** Redraw the list (the place data arrived). */
   render(): void {
     if (this.el.hidden) return;
@@ -358,8 +450,9 @@ export class PlanPicker {
       offerYou: this.offerYou,
       recents: readRecents(this.d.storage),
       stops: q ? this.d.stops(q).slice(0, 6) : [],
-      places: placeRows.slice(0, 6),
+      places: placeRows,
       placeState,
+      stations: q ? this.stations(q, lang) : [],
     };
     this.rows = pickerRows(input, lang);
     this.list.innerHTML = pickerRowsHtml(this.rows, input, lang);

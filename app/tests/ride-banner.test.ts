@@ -85,6 +85,13 @@ describe('rideBanner on the route', () => {
     expect(banner({ bus: onRoute(250) }).title).toBe('下一站 B 站 · 即將到站');
     expect(banner({ bus: onRoute(250), lang: 'en' }).title).toBe('Next: B 站 · Approaching');
   });
+  it("says the next stop is the rider's on one line, with one distance", () => {
+    const bus = onRoute(100),
+      nextBus = () => ({ stopsAway: 1, distanceM: 310 });
+    expect(banner({ bus, selected: 1, nextBus })).toMatchObject({ title: '下一站下車：B 站 · 約 300 m', sub: '' });
+    expect(banner({ bus, selected: 1, nextBus, lang: 'en' })).toMatchObject({ title: 'Next stop is yours: B 站 · About 300 m', sub: '' });
+    expect(banner({ bus: onRoute(250), selected: 1, lang: 'en' }).title).toBe('Next stop is yours: B 站 · Approaching');
+  });
   it('counts the stops to the selected stop', () => {
     const bus = onRoute(100);
     expect(banner({ bus, selected: 2 }).sub).toBe('你的站 C 站：還有 2 站');

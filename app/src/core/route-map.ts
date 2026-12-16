@@ -8,7 +8,6 @@ import { fitStopCamera } from './fit';
 import { distM } from './geo';
 import { occurrenceAfterContext } from './route-sync';
 import { decodePattern, hashIds, routeShapeToken, type EncodedPattern } from './geometry/roadshapes';
-import { isScheduledId } from './intercity';
 
 export const ROUTE_DIRECTION_COLOURS: readonly [string, string] = ['#146d50', '#2f5f9e'];
 export const ROUTE_SELECTION_COLOUR = '#c7703a';
@@ -20,12 +19,15 @@ export const ROUTE_APPROX_GAP_M = 1200;
 export const ROUTE_LONG_EXTENT_M = 25_000;
 export const ROUTE_LONG_PREFIX_STOPS = 12;
 export const ROUTE_FIT_MAX_ZOOM = 16.5;
-export const ROUTE_FIT_MIN_ZOOM = 11;
-/** An intercity coach can cross the island (Taipei–Kaohsiung is about 300 km): its whole route may frame down to this zoom. */
-export const INTERCITY_FIT_MIN_ZOOM = 6.5;
-/** The lowest zoom a frame of these stops may take: a scheduled-layer route's (core/intercity.ts `isScheduledId`) is lower than a city route's. */
-export const routeFitMinZoom = (stops: readonly Pick<RouteMapStop, 'stopId'>[]): number =>
-  stops.some(s => isScheduledId(s.stopId)) ? INTERCITY_FIT_MIN_ZOOM : ROUTE_FIT_MIN_ZOOM;
+/**
+ * The lowest zoom a route frame may take. A frame's zoom comes from its own stops' extent (`fitRouteCamera`), whatever kind of route it
+ * is, so this is only a hard floor on the base map: at it a phone's map band shows well over the island's length (Taipei to Kenting is
+ * about 380 km), so a route in the data always fits above it.
+ */
+export const ROUTE_FIT_MIN_ZOOM = 5;
+/** Room around framed stops that include a terminus, for its marker and name (px): the name sits above or beside its marker. */
+const ROUTE_FIT_MARGIN_TOP_PX = 28,
+  ROUTE_FIT_MARGIN_PX = 16;
 export const ROUTE_FIT_DURATION_MS: number = CAMERA_MS.standard;
 export const ROUTE_SELECTED_ZOOM_FLOOR = 15.5;
 export const ROUTE_SELECTED_VISIBLE_MARGIN_PX = 48;
@@ -510,6 +512,9 @@ export function fitRouteCamera(
 ): { center: [number, number]; zoom: number; pitch: 0; bearing: 0; fits: boolean } | null {
   if (!stops.length || (stops.length < 2 && options.allowSingle !== true)) return null;
   const p = viewport.padding;
+  // Room for an end name only when a terminus is framed: a stretch inside the route (a context frame) has no end name at its edges,
+  // and zooming it out for one only crowds its markers together.
+  const end = +stops.some(s => s.terminal);
   try {
     const fit = options.fitImpl ?? fitStopCamera;
     const r = fit(
@@ -523,12 +528,13 @@ export function fitRouteCamera(
       {
         pitch: 0,
         bearing: 0,
-        minZoom: options.minZoom ?? routeFitMinZoom(stops),
+        minZoom: options.minZoom ?? ROUTE_FIT_MIN_ZOOM,
         maxZoom: options.maxZoom ?? ROUTE_FIT_MAX_ZOOM,
         fill: 1,
-        marginX: p.left,
-        marginTop: 0,
-        marginBottom: 0,
+        // The terminus markers and their names must fit too, not only the stops' points (the line could fit with its end name cut off).
+        marginX: p.left + ROUTE_FIT_MARGIN_PX * end,
+        marginTop: ROUTE_FIT_MARGIN_TOP_PX * end,
+        marginBottom: ROUTE_FIT_MARGIN_PX * end,
         arrowM: 0,
         minExtentM: 0,
       },

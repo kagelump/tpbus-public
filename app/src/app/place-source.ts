@@ -16,7 +16,8 @@ export class PlaceSource {
   private loading: Promise<void> | null = null;
   private failed = false;
   private refining = new Set<number>();
-  /** How each recent query was ranked, so refine loads the house numbers of the streets that search showed. */
+  /** How each recent query was ranked (by limit and query: the search screen's and the trip picker's), so refine loads the house
+   *  numbers of the streets that search showed. */
   private rankOf = new Map<string, AddressRank & { limit: number }>();
   /** A place file failed to load (the app reports it as `static_data_failed`). */
   onFailed: (err: unknown) => void = () => {};
@@ -79,20 +80,21 @@ export class PlaceSource {
     const near = from ? { lat: Math.round(from.lat * 1e5), lon: Math.round(from.lon * 1e5) } : undefined;
     // the search screen and the trip picker share this source, each with its own point
     const rank = { near, limit };
-    this.rankOf.delete(q);
-    this.rankOf.set(q, rank);
+    const key = `${limit} ${q}`;
+    this.rankOf.delete(key);
+    this.rankOf.set(key, rank);
     if (this.rankOf.size > 8) this.rankOf.delete(this.rankOf.keys().next().value!);
     return placeRows(p, searchPlaces(p.index, q, rank), lang, from);
   }
 
-  /** Load the house numbers an address query needs; resolves true when any loaded (search again for the refined rows). */
-  async refine(q: string): Promise<boolean> {
+  /** Load the house numbers an address query needs (`limit`: the search's); resolves true when any loaded (search again for the refined rows). */
+  async refine(q: string, limit = 8): Promise<boolean> {
     const p = this.places;
     if (!p) return false;
     const book = p.index.addresses;
     const base = new URL(this.d.base, location.href).href;
     let loaded = false;
-    const rank = this.rankOf.get(q);
+    const rank = this.rankOf.get(`${limit} ${q}`);
     for (const src of addressSources(p.index, q, rank?.limit, rank)) {
       if (this.refining.has(src) || book.packs.has(src)) continue;
       const s = book.sources[src]!;

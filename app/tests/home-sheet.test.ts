@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { labelNotInName } from './label-in-name';
+import { appCss } from './css';
 import type { Arrival, ArrivalsResult, Place } from '../src/core/types';
 import { tabBest } from '../src/ui/tabs';
 import type { HomeModel, HomeSide } from '../src/core/zero-state';
@@ -173,6 +174,20 @@ describe('zero-state sheet rows in English', () => {
     expect(row('L3')).toContain('Zhongxiao Metro Bus 10 min');
   });
 
+  it("wraps a card's pills to a second row rather than clip a time (a large text size, long English names)", () => {
+    const r = result([
+      a({ routeId: 'x', routeName: '260區', routeNameEn: '260 Shuttle B', etaSeconds: 120 }),
+      a({ routeId: 'y', routeName: '265明德', routeNameEn: '265 Mingde Rd.', etaSeconds: 300 }),
+      a({ routeId: 'z', routeName: '忠孝幹線', routeNameEn: 'Zhongxiao Metro Bus', etaSeconds: 2700 }),
+    ]);
+    const card = homeCard(side(), { result: r, now: t0, lang: 'en' });
+    expect(card.match(/<span class="he">/g)).toHaveLength(3); // every pill is drawn; none is dropped for room
+    expect(card).toContain('<b>45</b><i>min</i>');
+    const css = appCss();
+    expect(css).toContain('.hc-etas{display:flex;flex-wrap:wrap;');
+    expect(css).toContain('.he b,.he i{flex:none;white-space:nowrap}'); // the time and its unit never shrink or break
+  });
+
   it('puts the walk first on the second line, so a long direction is what gets cut', () => {
     const row = homeRow(side({ direction: 'Westbound to Zhonghua Rd. N.' }), { result: null, now: t0, lang: 'en' });
     expect(row).toMatch(/<small><span class="walk"[^>]*>.*2 min<\/span> · Westbound to Zhonghua Rd\. N\.<\/small>/);
@@ -189,7 +204,7 @@ describe('zero-state sheet markup', () => {
     expect(html).toContain('data-loc="L1"');
     expect(html).toContain('class="hc starred"');
     expect(html).toContain('A&amp;B &lt;x&gt;');
-    expect(html).toMatch(/<span class="sr-only">已收藏，A&amp;B &lt;x&gt;，往 麟光，步行約 2 分鐘，52 5 分<\/span>/);
+    expect(html).toMatch(/<span class="sr-only">已加星號，A&amp;B &lt;x&gt;，往 麟光，步行約 2 分鐘，52 5 分<\/span>/);
     expect(html).toContain('<b>5</b>');
     // The hidden name says every word the card and its list row show (WCAG 2.5.3).
     for (const lang of ['zh-Hant', 'en'] as const) {
@@ -226,10 +241,10 @@ describe('zero-state sheet markup', () => {
     expect(down).toContain('Arrivals unavailable for now');
   });
 
-  it('gives starred rows a remove button in the 收藏 tab', () => {
+  it('gives starred rows a remove button in the 已加星號 tab', () => {
     const html = homeRow(side({ starred: true }), { result: null, now: t0, lang: 'zh-Hant' }, true);
     expect(html).toContain('data-unstar="L1"');
-    expect(html).toContain('移除收藏：信義敦化路口 往 麟光');
+    expect(html).toContain('移除星號：信義敦化路口 往 麟光');
   });
 
   it('has no location-off note: only locating is said, while a fix is on its way', () => {
@@ -282,6 +297,20 @@ describe('zero-state sheet markup', () => {
     expect(html).not.toContain('<button');
   });
 
+  it('ranks around the stop without pointing at ◎ when ◎ cannot find you', () => {
+    const pinned = side({ locationId: 'L9', name: '民權敦化路口' });
+    const m = model({ origin: { lat: 25, lon: 121.5, accuracyM: null, source: 'stop', pin: 'L9' }, nearby: [pinned], carousel: [pinned] });
+    for (const locate of ['off', 'denied', 'unsupported'] as const) {
+      const zh = homeNote(m, 'ok', 'zh-Hant', locate),
+        en = homeNote(m, 'ok', 'en', locate);
+      expect(zh).toContain('<small>依這個站牌排序</small>');
+      expect(en).toContain('<small>Ranked around this stop</small>');
+      expect(zh + en).not.toContain('定位按鈕');
+      expect(zh + en).not.toContain('the locate button');
+    }
+    expect(homeNote(m, 'ok', 'en', 'ok')).toContain('ranks from you');
+  });
+
   it('measures walk times from the person, not from where the sheet ranks', () => {
     const s = side({ distanceM: 0 }); // the stop the sheet ranks around: 0 m from its origin
     const strip = (h: string) => h.replace(/<[^>]+>/g, '');
@@ -308,7 +337,7 @@ describe('zero-state sheet markup', () => {
     expect(html.indexOf('home-peek-end')).toBeLessThan(html.indexOf('附近'));
     expect(html.match(/class="hc-slot"/g)).toHaveLength(2);
     expect(html).toContain('class="hc-dots"');
-    expect(html).toContain('點 ☆ 收藏');
+    expect(html).toContain('點 ☆ 加星號');
     expect(html).toContain('步行時間與距離依直線距離估算');
   });
 
@@ -395,7 +424,7 @@ describe('zero-state sheet tabs', () => {
   });
 
   it('explains how to star when there are no stars', () => {
-    expect(renderHomePanel(view({ tab: 'starred' }))).toContain('還沒有收藏的站牌');
+    expect(renderHomePanel(view({ tab: 'starred' }))).toContain('還沒有加星號的站牌');
     expect(renderHomePanel(view({ tab: 'starred' }))).toMatch(/class="mascot-note"><svg class="mascot mascot-default"/);
   });
 
@@ -415,6 +444,27 @@ describe('zero-state sheet tabs', () => {
     expect(html).toContain('往 起站');
     expect(html).toContain('data-loc="L1"');
     expect(html).toContain('data-home-action="clear-recents"');
+  });
+
+  it('shows a recent route whose name is too long for a badge as the row title, with the destination under it', () => {
+    const html = renderHomePanel(
+      view({
+        tab: 'recent',
+        recents: [{ kind: 'route', routeId: 'tpe:R2', direction: 0, name: 'Linkou–MRT Zhongxiao Dunhua', toward: 'Linkou' }],
+      }),
+    );
+    expect(html).not.toContain('class="hr-badge"');
+    expect(html).toContain('<b>Linkou–MRT Zhongxiao Dunhua</b><small>路線 · 往 Linkou</small>');
+    // A number with words after it keeps the badge.
+    const worded = renderHomePanel(
+      view({ tab: 'recent', recents: [{ kind: 'route', routeId: 'tpe:R3', direction: 0, name: '232 Express', toward: 'Linkou' }] }),
+    );
+    expect(worded).toContain('<span class="hr-badge" aria-hidden="true">232 Express</span>');
+    const short = renderHomePanel(
+      view({ tab: 'recent', recents: [{ kind: 'route', routeId: 'tpe:R1', direction: 1, name: '藍5', toward: '起站' }] }),
+    );
+    expect(short).toContain('<span class="hr-badge" aria-hidden="true">藍5</span>');
+    expect(short).toContain('<b>往 起站</b><small>路線</small>');
   });
 
   it('polls every side it shows, once', () => {

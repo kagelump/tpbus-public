@@ -59,6 +59,37 @@ describe('HomeDrawer layout and settle', () => {
     expect(el.style.transform).toBe('translate3d(0, 0px, 0)');
   });
 
+  it('says when a settle of the person’s own to another detent starts, with its height and the spring’s length (0 for a jump)', () => {
+    const settles: unknown[][] = [];
+    const d = new HomeDrawer(el, {
+      sizes: () => SIZES,
+      scroller: () => scroller,
+      onMove: () => {},
+      onHold: () => {},
+      onSettle: (...a) => void settles.push(a),
+    });
+    d.settle(0); // the app's own settle (showing the sheet, Back): the map is the app's to move
+    d.cancel();
+    d.settle(0, false);
+    expect(settles).toEqual([]);
+    d.settle(1, true, 0, true);
+    expect(settles).toEqual([[1, expect.any(Number), 150]]);
+    expect(settles[0]![1]).toBeGreaterThan(0);
+    d.cancel(); // no frame ran: still at mid
+    d.settle(1, false, 0, true); // the sheet jumps: so does what moves with it
+    expect(settles[1]).toEqual([1, 0, 150]);
+    d.settle(1, true, 0, true); // already there: nothing moves
+    expect(settles).toHaveLength(2);
+    // A drag's release is the person's own.
+    const b = d.bind(handle, () => track);
+    ptr(handle, 'pointerdown', 100, 700);
+    ptr(handle, 'pointermove', 100, 400);
+    ptr(handle, 'pointerup', 100, 400);
+    expect(b.isDragging()).toBe(false);
+    expect(settles).toHaveLength(3);
+    expect(settles[2]![0]).toBe(0);
+  });
+
   it('animates in frames and reports settled only on the last one', () => {
     let t = 0;
     const raf = vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(cb => {
