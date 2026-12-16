@@ -105,6 +105,8 @@ export type PlanEndpoint =
       poiId?: string;
       /** A stop's location id. */
       locationId?: string;
+      /** An MRT station's TDX StationID (a station picked on the map): the planner starts or ends the trip on its platform. */
+      station?: string;
       /** The point is an estimate (an interpolated house number): its name reads 約略位置. */
       approx?: boolean;
     };
@@ -190,7 +192,7 @@ export function frameKey(frame: NavigationFrame): string {
 export function endpointKey(e: PlanEndpoint | null): string {
   if (!e) return '';
   if (e.kind === 'you') return 'you';
-  return e.poiId ?? e.locationId ?? `${e.lat.toFixed(5)},${e.lon.toFixed(5)}`;
+  return e.poiId ?? e.locationId ?? (e.station ? `metro:${e.station}` : `${e.lat.toFixed(5)},${e.lon.toFixed(5)}`);
 }
 
 export function initialNavigation(frame: NavigationFrame): NavigationState {

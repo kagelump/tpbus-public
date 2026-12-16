@@ -1,6 +1,7 @@
 // core/planner/rail: the MRT in the one router. A small synthetic metro (two lines meeting at one interchange, a short-turn service
 // sharing the track, exits, first and last trains) joined to a small bus network checks rail access and egress through exits, the
 // headway wait and shared-track frequency, the last-train cutoff and the first-train wait, line changes and bus–rail transfers.
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseMetroNetwork, type MetroNetwork } from '../src/core/metro';
 import { buildTransitNetwork, walkSeconds, withWalkTransfers } from '../src/core/planner/network';
@@ -191,6 +192,109 @@ describe('rail access and egress', () => {
     expect(ride.toward.zh).toBe('R5');
     expect(ride.stops).toBe(4);
     expect(ride.path.length).toBeGreaterThan(1);
+  });
+});
+
+describe('a trip end at a station', () => {
+  const lastRail = (legs: readonly Leg[]) => legs.at(-1)?.kind === 'rail';
+  const firstRail = (legs: readonly Leg[]) => legs[0]?.kind === 'rail';
+  const railOnly = (p: ReturnType<typeof plan>) =>
+    p.itineraries.find(it => rails(it.legs).length === 1 && !it.legs.some(l => l.kind === 'bus'))!;
+
+  it("to the station's own point: the ride is the last leg, no walk and no platform time after it", () => {
+    const it0 = railOnly(plan(NET, { from: at(0, 400), to: at(4000, 0), departAt: WED_10 }));
+    expect(lastRail(it0.legs)).toBe(true);
+    const ride = rails(it0.legs)[0]!;
+    expect(ride.to.station?.zh).toBe('R5');
+    expect(ride.to.exit).toBeUndefined();
+    expect(it0.arriveAt).toBe(ride.arriveAt);
+  });
+
+  it('to a point by an exit (within AT_STATION_M): ends at the station, by that exit', () => {
+    const it0 = railOnly(plan(NET, { from: at(0, 400), to: at(4000, -330), departAt: WED_10 }));
+    expect(lastRail(it0.legs)).toBe(true);
+    expect(rails(it0.legs)[0]!.to.exit).toBe('2');
+  });
+
+  it('to a station by its id: ends there wherever its point is', () => {
+    const it0 = railOnly(plan(NET, { from: at(0, 400), to: { ...at(4000, -200), station: 'R5' }, departAt: WED_10 }));
+    expect(lastRail(it0.legs)).toBe(true);
+    expect(rails(it0.legs)[0]!.to.station?.zh).toBe('R5');
+    // One row for getting off and arriving.
+    const names = { origin: '起點', originYou: false, destination: 'R5站', destinationStation: true };
+    const steps = optionSteps(it0, INDEX, 'zh-Hant', names);
+    expect(steps.filter(s => s.kind === 'place' && s.role !== 'origin')).toEqual([
+      expect.objectContaining({
+        role: 'destination',
+        name: 'R5站',
+        aria: expect.stringMatching(/^在 R5站 下車，預計約 \d\d:\d\d 抵達。$/),
+      }),
+    ]);
+    const en = optionSteps(it0, INDEX, 'en', { ...names, destination: 'R5 Station' }).at(-1)!;
+    expect(en.aria).toMatch(/^Get off at R5 Station, arriving about \d\d:\d\d$/);
+  });
+
+  it("to a station by its id: its complex's station in the same building counts (no change of line to reach it)", () => {
+    const p = plan(NET, { from: at(0, 400), to: { ...at(2000, 0), station: 'G2' }, departAt: WED_10 });
+    const it0 = p.itineraries[0]!;
+    expect(lastRail(it0.legs)).toBe(true);
+    expect(rails(it0.legs)).toHaveLength(1);
+    expect(rails(it0.legs)[0]!.to.station?.zh).toBe('R3');
+  });
+
+  it('from a station by its id: the ride is the first leg, leaving when the trip does', () => {
+    const it0 = railOnly(plan(NET, { from: { ...at(0, 200), station: 'R1' }, to: at(4000, -400), departAt: WED_10 }));
+    expect(firstRail(it0.legs)).toBe(true);
+    const ride = rails(it0.legs)[0]!;
+    expect(ride.from.station?.zh).toBe('R1');
+    expect(ride.from.exit).toBeUndefined();
+    expect(ride.readyAt).toBe(WED_10);
+  });
+
+  it('from a plain point at the station (a fix, a place): the rider still goes down to the platform', () => {
+    for (const [from, exit] of [
+      [at(0, 0), undefined],
+      [at(0, 280), '1'],
+    ] as const) {
+      const it0 = railOnly(plan(NET, { from, to: at(4000, -400), departAt: WED_10 }));
+      const walk = it0.legs[0] as WalkLeg;
+      expect(walk.kind).toBe('walk');
+      expect(walk.platformS).toBe(PLATFORM_S.underground);
+      const ride = rails(it0.legs)[0]!;
+      expect(ride.from.station?.zh).toBe('R1');
+      expect(ride.from.exit).toBe(exit);
+      expect(ride.readyAt).toBeGreaterThanOrEqual(WED_10 + PLATFORM_S.underground * 1000);
+    }
+  });
+
+  it("台北車站 (metro.json): an exit counts only for its own station, not the complex's station 400 m off", () => {
+    const real = parseMetroNetwork(JSON.parse(readFileSync(new URL('../public/geo/metro.json', import.meta.url)).toString('utf8')));
+    const net = buildTransitNetwork(INDEX, real as MetroNetwork);
+    const st = (id: string) => real!.stationById.get(id)!;
+    // A plain point there (the exit row's own `station` would make it a station end).
+    const exitAt = (station: string, exit: string) => {
+      const e = real!.exits.find(x => x.station === station && x.exit === exit)!;
+      return { lat: e.lat, lon: e.lon };
+    };
+    const endsAt = (p: ReturnType<typeof plan>) =>
+      p.itineraries.map(it => it.legs.at(-1)).flatMap(l => (l && l.kind === 'rail' ? [l.to.locationId] : []));
+    // By exit M4 (BL12/R10's, 21 m from them): from 三重 on the Airport line the ride to A1 still walks on; from 中山 the red line ends there.
+    const m4 = exitAt('BL12', 'M4');
+    expect(endsAt(plan(net, { from: st('A2'), to: m4, departAt: WED_10 }))).not.toContain('metro:A1');
+    const red = plan(net, { from: st('R11'), to: m4, departAt: WED_10 }).itineraries[0]!;
+    expect(red.legs.at(-1)?.kind).toBe('rail');
+    expect((red.legs.at(-1) as RailLeg).to.locationId).toBe('metro:R10');
+    expect((red.legs.at(-1) as RailLeg).to.exit).toBe('M4');
+    // By A1's own exit: a red or blue line ride to BL12/R10 walks on.
+    const a1 = exitAt('A1', 'A1-E2');
+    const ends = endsAt(plan(net, { from: st('R11'), to: a1, departAt: WED_10 }));
+    expect(ends).not.toContain('metro:R10');
+    expect(ends).not.toContain('metro:BL12');
+  });
+
+  it('a point farther than AT_STATION_M from the building and every exit still walks to the exit', () => {
+    const it0 = railOnly(plan(NET, { from: at(0, 400), to: at(4000, -400), departAt: WED_10 }));
+    expect(it0.legs.at(-1)?.kind).toBe('walk');
   });
 });
 

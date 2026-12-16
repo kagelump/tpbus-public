@@ -98,16 +98,37 @@ const SIMILAR_WALK_M = 200;
 /** At most this many options are shown. */
 export const MAX_OPTIONS = 3;
 
+/** A train ride's key without its positions: `metro:` + the service (`R-3:1`, `A-x:0:A21`) + `:` + the direction. */
+const RAIL_SERVICE = /^(metro:[^-:]+)-.*:(\d+)$/;
 /**
- * An option's shape: its buses in order (route and direction), without where on the route they are boarded. The live pass can move a
- * boarding by a stop, which changes the option's key but not the option the rider chose.
+ * An option's shape: its rides in order, a bus by its route and direction, a train by its line and direction, without where they are
+ * boarded or which of the line's services runs. The live pass can move a boarding by a stop or take a short-turn train, which changes
+ * the option's key but not the option the rider chose.
  */
 export function optionShape(key: string): string {
   return key
     .split('|')
     .filter(p => p !== 'w')
-    .map(p => p.replace(/:\d+-\d+$/, ''))
+    .map(p => p.replace(/:\d+-\d+$/, '').replace(RAIL_SERVICE, '$1:$2'))
     .join('|');
+}
+
+/**
+ * The option to select in a new set of rows. The rider's choice (`byUser`) is kept by its key, else by its rides; when it is not there
+ * the best (first) row is selected and `gone` says so. An option the app picked is kept only while the plan is the same one
+ * (`samePlan`: reworded, priced, hidden options shown); a new plan selects its best.
+ */
+export function pickOption(
+  keys: readonly string[],
+  was: string | null,
+  byUser: boolean,
+  samePlan: boolean,
+): { key: string | null; gone: boolean } {
+  const kept =
+    was && (byUser || samePlan)
+      ? (keys.find(k => k === was) ?? (byUser ? keys.find(k => optionShape(k) === optionShape(was)) : undefined))
+      : undefined;
+  return { key: kept ?? keys[0] ?? null, gone: byUser && !!was && !kept && keys.length > 0 };
 }
 
 function legKey(l: Leg): string {
@@ -491,6 +512,8 @@ export interface StepNames {
   /** The start is the rider's live location (its walk hands no start to the maps app). */
   originYou: boolean;
   destination: string;
+  /** The destination is an MRT station (a station end): a trip that ends on the train gets off there, one row for both. */
+  destinationStation?: boolean;
 }
 
 export function optionSteps(it: Itinerary, index: Pick<StaticIndex, 'routes' | 'locations'>, lang: Lang, names: StepNames): PlanStep[] {
@@ -599,8 +622,18 @@ export function optionSteps(it: Itinerary, index: Pick<StaticIndex, 'routes' | '
     bi++;
   });
   const last = it.legs[it.legs.length - 1];
-  if (last && last.kind !== 'walk') out.push(alightStep(last));
   const at = taipeiClock(it.arriveAt);
+  if (last && last.kind !== 'walk' && names.destinationStation) {
+    out.push({
+      kind: 'place',
+      name: names.destination,
+      role: 'destination',
+      time: tr(lang, `約 ${at}`, `~${at}`),
+      aria: tr(lang, `在 ${names.destination} 下車，預計約 ${at} 抵達。`, `Get off at ${names.destination}, arriving about ${at}`),
+    });
+    return out;
+  }
+  if (last && last.kind !== 'walk') out.push(alightStep(last));
   out.push({
     kind: 'place',
     name: names.destination,

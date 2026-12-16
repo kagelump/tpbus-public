@@ -42,7 +42,8 @@ export interface RailStation {
   /** Index of the station's complex (stations one changes lines between share it). */
   complex: number;
   platformS: number;
-  exits: readonly { label: string; lat: number; lon: number }[];
+  /** Its complex's exits; `station`: the station TDX files the exit under. */
+  exits: readonly { label: string; lat: number; lon: number; station?: string }[];
   lat: number;
   lon: number;
 }
