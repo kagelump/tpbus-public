@@ -18,6 +18,8 @@ type SearchEnded = Extract<AnalyticsEvent, { name: 'search_ended' }>['properties
 
 /** Recent trip ends kept for the picker. */
 export const MAX_RECENTS = 5;
+/** How long the page is held at the top after the picker closes, at most, while the keyboard goes down. */
+const KEYBOARD_GONE_MS = 1000;
 /** Place rows shown while typing. */
 const MAX_PLACES = 6;
 const RECENTS_KEY = 'tpbus.plan.recents';
@@ -338,33 +340,46 @@ export class PlanPicker {
 
   // ── The iOS keyboard. The page is fixed and never scrolls; iOS scrolls it anyway to reveal a focused box, and keeps that offset after
   // the keyboard closes (a gap above the sheet). While the picker is open the page is held at the top, and the list ends above the
-  // keyboard (--pk-keyboard: how much of the layout the keyboard covers), so its last rows can be reached.
+  // keyboard (--pk-keyboard: how much of the layout the keyboard covers), so its last rows can be reached. After it closes the keyboard
+  // is still going down, and iOS can scroll the page again meanwhile: the page is held until the visual viewport is whole again (or
+  // KEYBOARD_GONE_MS).
   private tracking = false;
-  private readonly fitKeyboard = () => {
+  private listening = false;
+  private holdTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly onViewport = () => {
     const w = this.el.ownerDocument.defaultView;
     if (!w) return;
     if (w.scrollX || w.scrollY) w.scrollTo(0, 0);
     const vv = w.visualViewport;
     const covered = vv ? Math.max(0, Math.round(w.innerHeight - vv.height - vv.offsetTop)) : 0;
-    this.el.style.setProperty('--pk-keyboard', `${covered}px`);
+    if (this.tracking) this.el.style.setProperty('--pk-keyboard', `${covered}px`);
+    else if (!covered) this.listen(false);
   };
-  private trackKeyboard(on: boolean) {
+  private listen(on: boolean) {
     const w = this.el.ownerDocument.defaultView;
-    if (!w || on === this.tracking) return;
-    this.tracking = on;
-    const vv = w.visualViewport;
+    if (!w || on === this.listening) return;
+    this.listening = on;
+    clearTimeout(this.holdTimer);
+    this.holdTimer = undefined;
+    const m = on ? 'addEventListener' : 'removeEventListener';
+    w[m]('scroll', this.onViewport);
+    w.visualViewport?.[m]('resize', this.onViewport);
+    w.visualViewport?.[m]('scroll', this.onViewport);
+  }
+  private trackKeyboard(on: boolean) {
     if (on) {
-      w.addEventListener('scroll', this.fitKeyboard);
-      vv?.addEventListener('resize', this.fitKeyboard);
-      vv?.addEventListener('scroll', this.fitKeyboard);
-      this.fitKeyboard();
+      this.tracking = true;
+      this.listen(true);
+      clearTimeout(this.holdTimer);
+      this.holdTimer = undefined;
+      this.onViewport();
       return;
     }
-    w.removeEventListener('scroll', this.fitKeyboard);
-    vv?.removeEventListener('resize', this.fitKeyboard);
-    vv?.removeEventListener('scroll', this.fitKeyboard);
+    if (!this.tracking) return;
+    this.tracking = false;
     this.el.style.removeProperty('--pk-keyboard');
-    if (w.scrollX || w.scrollY) w.scrollTo(0, 0);
+    this.holdTimer = setTimeout(() => this.listen(false), KEYBOARD_GONE_MS);
+    this.onViewport();
   }
 
   /** `silent`: the plan is leaving (unmount), so the sheet is the next screen's and map mode is not undone on it. */

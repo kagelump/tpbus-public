@@ -59,6 +59,12 @@ export const homeBand = (searchBarBottom: number, homeSheet: number): HomeBand =
  * stay as the last sheet (or the controller's own `closeTo`) left them, which the FABs and the search bar's slide read.
  */
 export type SheetKind = 'stop' | 'route' | 'free';
+/**
+ * The sheet geometry a resize or rotation sets for the mounted screen: the route's for the route and the planner (its plan, place search
+ * and trip sheets open in the route geometry; the stop geometry made their full sheet cover the map, hidden outright on iOS), else the
+ * stop sheet's.
+ */
+export const resizeSheetKind = (mounted: string | null): 'route' | 'stop' => (mounted === 'route' || mounted === 'plan' ? 'route' : 'stop');
 
 // ---- the formulas (pure)
 

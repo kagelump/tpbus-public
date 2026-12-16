@@ -89,7 +89,7 @@ import { failureReports, feedDown, rethrow, wireAppFailures } from './failure-re
 import { liveKlTransport } from '../platform/kl-transport';
 import { intercityMode } from '../ui/intercity-mode';
 import { bindSlots, Channel, ClaimChannel } from '../shell/events';
-import { Layout } from '../shell/layout';
+import { Layout, resizeSheetKind } from '../shell/layout';
 import { Router, type ShowReason } from '../shell/router';
 import { Capacitor } from '@capacitor/core';
 import {
@@ -1834,9 +1834,9 @@ export function bootstrap(env: AppEnv): void {
     // A focused search input suppresses incidental keyboard resize for map/stop, but route side-sheet
     // geometry and camera still have to follow a real rotation/resize.
     if (document.activeElement === $('q') && router.mounted !== 'route') return;
-    // Every screen but the route sizes the controller for the stop sheet here, as it always did.
-    const sheet = layoutModel.configureSheet(router.mounted === 'route' ? 'route' : 'stop');
-    if (mapHost.mapReady() && router.mounted !== 'route') mapIntent.writeViewport({ topPadding: sheet.topPx });
+    // The route and the planner (plan, place search, trip) keep the route geometry; every other screen the stop sheet's.
+    layoutModel.configureSheet(resizeSheetKind(router.mounted));
+    if (mapHost.mapReady() && router.mounted !== 'route') mapIntent.writeViewport({ topPadding: layoutModel.topBarPx() }); // the stop's top
     applyRouteMapPadding();
     follow.layoutChanged();
     ctl.schedule();

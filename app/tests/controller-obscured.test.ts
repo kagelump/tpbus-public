@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SceneController, geometryCell, type SceneMapHost } from '../src/ui/controller';
 import { CameraDirector } from '../src/presentation/camera-director';
-import { sheetGeometry } from '../src/shell/layout';
+import { resizeSheetKind, sheetGeometry } from '../src/shell/layout';
 import type { Camera, SceneFrame } from '../src/core/scene';
 import type { CameraOutcome } from '../src/renderer-api';
 
@@ -62,5 +62,12 @@ describe('a full sheet obscures the map only when it covers it', () => {
   it('the route geometry says its full sheet leaves map; the stop geometry does not', () => {
     expect(sheetGeometry('route', M).fullLeavesMap).toBe(true);
     expect(sheetGeometry('stop', M).fullLeavesMap).toBeUndefined();
+  });
+
+  it('a resize or rotation keeps the route geometry for the route and the planner', () => {
+    expect(resizeSheetKind('plan')).toBe('route');
+    expect(resizeSheetKind('route')).toBe('route');
+    expect(resizeSheetKind('stop')).toBe('stop');
+    expect(resizeSheetKind('map')).toBe('stop');
   });
 });

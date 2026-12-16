@@ -57,9 +57,30 @@ describe('plan picker and the keyboard', () => {
     window.dispatchEvent(new Event('scroll'));
     expect(scrollTo).toHaveBeenCalledWith(0, 0);
     scrollTo.mockClear();
-    p.hide();
-    window.dispatchEvent(new Event('scroll')); // no longer the picker's: the listener is gone (hide pinned it once more on the way out)
-    expect(scrollTo).toHaveBeenCalledTimes(1);
+    vi.spyOn(window, 'scrollY', 'get').mockReturnValue(0);
+    p.hide(); // no keyboard up: let go at once
+    vi.spyOn(window, 'scrollY', 'get').mockReturnValue(380);
+    window.dispatchEvent(new Event('scroll'));
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+
+  it('after it closes, holds the page at the top until the keyboard is gone', () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    const vv = Object.assign(new EventTarget(), { height: 508, offsetTop: 0 }); // keyboard up
+    Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(844);
+    const { p } = picker();
+    p.show('to', true);
+    p.hide(); // a row was picked: the keyboard starts going down
+    vi.spyOn(window, 'scrollY', 'get').mockReturnValue(120);
+    scrollTo.mockClear();
+    vv.dispatchEvent(new Event('resize')); // still going down, iOS scrolled the page
+    expect(scrollTo).toHaveBeenCalledWith(0, 0);
+    vv.height = 844; // gone
+    vv.dispatchEvent(new Event('resize'));
+    scrollTo.mockClear();
+    window.dispatchEvent(new Event('scroll'));
+    expect(scrollTo).not.toHaveBeenCalled(); // let go
   });
 
   it('ends the list above the keyboard, and drops the inset when it closes', () => {
