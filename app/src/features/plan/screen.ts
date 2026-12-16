@@ -7,7 +7,7 @@ import type { Detent, PlanEndpoint, PlanFrame } from '../../core/navigation';
 import type { StaticIndex } from '../../core/types';
 import type { SemanticHighlight } from '../../renderer-api';
 import type { PlanController, PlanTrip, PlanView } from './controller';
-import { optionLines, optionShape, startFarAway } from './model';
+import { farYouEnd, optionLines, optionShape } from './model';
 import type { PlanSheetView } from './view';
 import type { TripController } from '../trip/controller';
 import type { TripView } from '../trip/model';
@@ -70,18 +70,19 @@ export class PlanScreen {
   }
 
   /** Change the trip in place (no history: Back still leaves the planner) and plan it. */
-  private replanWith(trip: PlanTrip): void {
+  private replanWith(trip: PlanTrip, detent: Detent | null = null): void {
     this.framedKey = null;
     this.endsKey = null;
-    this.opening = null; // the rider has the sheet where they want it by now
+    this.opening = detent; // null: the rider has the sheet where they want it by now
     this.d.updateFrame(f => ({ ...f, origin: trip.from, destination: trip.to, departAt: trip.departAt, selectedKey: null }));
     void this.d.controller.start(trip);
   }
 
   /** Set one end of the trip (the picker, a dropped pin). */
+  /** A trip end chosen in the place search, which closes to half height: frame for that, not for the full sheet it is leaving. */
   setEnd(end: 'from' | 'to', e: PlanEndpoint): void {
     const t = this.d.controller.view.get().trip;
-    this.replanWith(end === 'from' ? { ...t, from: e } : { ...t, to: e });
+    this.replanWith(end === 'from' ? { ...t, from: e } : { ...t, to: e }, 'half');
   }
 
   swap(): void {
@@ -242,11 +243,12 @@ export class PlanScreen {
   private frameEnds(v: PlanView): void {
     if (this.framedKey !== null) return;
     // The resolved ends (your location included) once both are known; before that, the trip's ends that have a point of their own.
-    // From your location far outside the area: the destination alone (both together framed whatever lies between, an unrelated place).
+    // With your location far outside the area: the other end alone (both together framed whatever lies between, an unrelated place).
+    const far = farYouEnd(v.from, v.to);
     const ends =
       v.from && v.to
-        ? startFarAway(v.from, v.to)
-          ? [v.to]
+        ? far
+          ? [far === 'from' ? v.to : v.from]
           : [v.from, v.to]
         : [v.trip.from, v.trip.to].flatMap(e => (e && e.kind !== 'you' ? [e] : []));
     const key = ends.map(e => `${e.lat.toFixed(5)},${e.lon.toFixed(5)}`).join('|');

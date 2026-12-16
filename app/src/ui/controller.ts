@@ -618,6 +618,9 @@ export class SceneController implements SceneAnimator {
     this.a.buses?.setObscured(false);
   }
 }
+/** The scrollers of the sheets that open in the route geometry (bindSheet's list gesture): only the shown one matches. */
+export const ROUTE_GEOMETRY_LISTS =
+  '#route-sheet:not([hidden]) .rd-stops, #plan-picker:not([hidden]), #plan-sheet:not([hidden]) .pl-scroll, #trip-sheet:not([hidden]) .tp-panel';
 export function bindSheet(
   sheet: HTMLElement,
   ctl: SceneController,
@@ -658,7 +661,9 @@ export function bindSheet(
     },
     true,
   );
-  const routeList = () => sheet.querySelector<HTMLElement>('#route-sheet .rd-stops');
+  // The shown scroller of a sheet in the route geometry: the route's stop list, the planner's place search, plan or trip. Without it a
+  // finger on the planner's lists dragged the sheet and never scrolled them.
+  const routeList = () => sheet.querySelector<HTMLElement>(ROUTE_GEOMETRY_LISTS);
   const begin = (x: number, y: number, time: number, target: EventTarget | null) => {
     prof.on = perfOn();
     if (prof.on) {

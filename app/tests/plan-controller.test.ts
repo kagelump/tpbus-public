@@ -551,6 +551,17 @@ describe('planSheetHtml', () => {
     // A chosen start, or your location in the area, keeps the 1 km line.
     expect(planSheetHtml({ ...far, from: { ...far.from!, you: false } }, 'zh-Hant', UI)).toContain('出發地 1 公里內沒有公車站');
     expect(planSheetHtml({ ...base, ...empty }, 'zh-Hant', UI)).toContain('出發地 1 公里內沒有公車站');
+    // Swapped: your far location is the destination.
+    const swapped: PlanView = {
+      ...base,
+      status: 'ready',
+      plan: { itineraries: [], empty: 'noStopsNearDestination' },
+      from: { lat: 25, lon: 121.52, name: '目的地', you: false },
+      to: { lat: 30.33, lon: 130.5, name: '你的位置', you: true },
+    };
+    const sw = planSheetHtml(swapped, 'zh-Hant', UI);
+    expect(sw).toContain('你的位置不在服務範圍內');
+    expect(sw).toContain('data-act="pick-to"');
   });
   it('labels the times as Taipei time only when the phone keeps another time zone', () => {
     const tz = vi.spyOn(Date.prototype, 'getTimezoneOffset');

@@ -21,7 +21,7 @@ import {
   type OptionRow,
   type PlanStep,
   rideColour,
-  startFarAway,
+  farYouEnd,
 } from './model';
 import { mascotSvg } from '../../ui/mascot';
 import { exitRingHtml, ICON, paletteColor, rideCompactHtml, routeChipHtml, walkMarkHtml, whenHtml } from './ride-view';
@@ -287,15 +287,20 @@ function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
     const why = v.plan?.empty;
     const leaveAt = v.trip.departAt !== null;
     const m = v.withMetro;
-    if (why === 'noStopsNearOrigin' && startFarAway(v.from, v.to))
+    const far = farYouEnd(v.from, v.to);
+    if (far && why === (far === 'from' ? 'noStopsNearOrigin' : 'noStopsNearDestination'))
       return stateHtml(
         tr(lang, '你的位置不在服務範圍內', 'Your location is outside the service area'),
         tr(
           lang,
-          `搭巴啦規劃大台北地區的公車${m ? '和捷運' : ''}。選一個出發地，就能看到路線。`,
-          `Dabala plans buses${m ? ' and the MRT' : ''} in the Taipei area. Choose a start to see routes.`,
+          `搭巴啦規劃大台北地區的公車${m ? '和捷運' : ''}。選一個${far === 'from' ? '出發地' : '目的地'}，就能看到路線。`,
+          `Dabala plans buses${m ? ' and the MRT' : ''} in the Taipei area. Choose a ${far === 'from' ? 'start' : 'destination'} to see routes.`,
         ),
-        [['pick-from', tr(lang, '更改出發地', 'Change start')]],
+        [
+          far === 'from'
+            ? ['pick-from', tr(lang, '更改出發地', 'Change start')]
+            : ['pick-to', tr(lang, '更改目的地', 'Change destination')],
+        ],
       );
     if (why === 'noStopsNearOrigin')
       return stateHtml(

@@ -3,7 +3,7 @@
 // outright, so only a sheet that really covers the map may mark it: the stop sheet at full does; a sheet in the route geometry (the
 // route, plan, place search and trip sheets) always leaves a band of map above it, which must not turn black.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SceneController, geometryCell, type SceneMapHost } from '../src/ui/controller';
+import { ROUTE_GEOMETRY_LISTS, SceneController, geometryCell, type SceneMapHost } from '../src/ui/controller';
 import { CameraDirector } from '../src/presentation/camera-director';
 import { resizeSheetKind, sheetGeometry } from '../src/shell/layout';
 import type { Camera, SceneFrame } from '../src/core/scene';
@@ -69,5 +69,21 @@ describe('a full sheet obscures the map only when it covers it', () => {
     expect(resizeSheetKind('route')).toBe('route');
     expect(resizeSheetKind('stop')).toBe('stop');
     expect(resizeSheetKind('map')).toBe('stop');
+  });
+
+  it("the sheet's list gesture finds the shown planner list, not only the route's stops", () => {
+    document.body.innerHTML = `<div id="sheet"><div id="route-sheet" hidden><ol class="rd-stops"></ol></div>
+<div id="plan-sheet"><div class="pl-scroll"></div></div><div id="plan-picker" hidden></div><div id="trip-sheet" hidden><div class="tp-panel"></div></div></div>`;
+    const find = () => document.querySelector(ROUTE_GEOMETRY_LISTS);
+    expect(find()?.className).toBe('pl-scroll');
+    document.getElementById('plan-sheet')!.hidden = true;
+    document.getElementById('plan-picker')!.hidden = false;
+    expect(find()?.id).toBe('plan-picker');
+    document.getElementById('plan-picker')!.hidden = true;
+    document.getElementById('trip-sheet')!.hidden = false;
+    expect(find()?.className).toBe('tp-panel');
+    document.getElementById('trip-sheet')!.hidden = true;
+    document.getElementById('route-sheet')!.hidden = false;
+    expect(find()?.className).toBe('rd-stops');
   });
 });

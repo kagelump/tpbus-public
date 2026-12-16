@@ -764,15 +764,21 @@ const WEEKDAYS: readonly (readonly [string, string, string, string])[] = [
 /** The device's clock is set to another time zone than Taipei's (UTC+8, no daylight saving): the plan's times, Taipei's, need a label. */
 export const otherTimeZone = (now: number): boolean => new Date(now).getTimezoneOffset() !== -480;
 
-/** A start this far from the destination, outside the area, is not a trip the planner can help with (a phone in another country). */
+/** Your location this far from the other end, outside the area, is not a trip the planner can help with (a phone in another country). */
 export const FAR_START_M = 30_000;
 /**
- * Planning from your location far outside the area: the fix is outside greater Taipei and over FAR_START_M from the destination. The
- * map then frames the destination alone (both ends together showed the sea between them), and the sheet says so instead of 「1 公里內沒有
- * 公車站」.
+ * The end that is your location far outside the area, if one is: the fix is outside greater Taipei and over FAR_START_M from the other
+ * end. The map then frames the other end alone (both together showed the sea between them), and the sheet says so instead of 「1 公里內
+ * 沒有公車站」.
  */
-export function startFarAway(from: { lat: number; lon: number; you: boolean } | null, to: { lat: number; lon: number } | null): boolean {
-  return !!from && !!to && from.you && !inCoverage(from.lat, from.lon) && distM(from.lat, from.lon, to.lat, to.lon) > FAR_START_M;
+export function farYouEnd(
+  from: { lat: number; lon: number; you: boolean } | null,
+  to: { lat: number; lon: number; you: boolean } | null,
+): 'from' | 'to' | null {
+  if (!from || !to || distM(from.lat, from.lon, to.lat, to.lon) <= FAR_START_M) return null;
+  if (from.you && !inCoverage(from.lat, from.lon)) return 'from';
+  if (to.you && !inCoverage(to.lat, to.lon)) return 'to';
+  return null;
 }
 
 /** Midnight (epoch ms) of the Taipei day `ms` falls in. */
