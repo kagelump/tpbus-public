@@ -772,6 +772,38 @@
    "source": "Taipei Metro route map: G01 新店 to R16 士林 changes at 中正紀念堂 (G10/R08); approximate: typical Taipei Metro / New Taipei Metro journey-planner station-to-station time, quoted from memory (the planners were not fetched); soft check only"
   },
   {
+   "id": "mrt-banqiao-to-tamsui",
+   "categories": [
+    "busMetro"
+   ],
+   "title": "Banqiao to Tamsui: Blue line, change to the Red line, offered beside a coach that looks a little faster",
+   "from": {
+    "name": "板橋 (MRT)",
+    "lat": 25.0141,
+    "lon": 121.46267
+   },
+   "to": {
+    "name": "淡水 (MRT)",
+    "lat": 25.16775,
+    "lon": 121.44581
+   },
+   "departAt": "2026-12-16T08:40:00+08:00",
+   "expect": {
+    "requires": [
+     "metro"
+    ],
+    "feasible": true,
+    "maxTransfers": 1,
+    "rail": {
+     "lines": [
+      "BL",
+      "R"
+     ]
+    }
+   },
+   "source": "Taipei Metro route map: BL07 板橋 to R28 淡水 changes at 台北車站 (BL12/R10); an all-MRT option must stay among the options when an intercity coach to Taipei looks a few minutes faster"
+  },
+  {
    "id": "lrt-hongshulin-to-danhai-new-town",
    "categories": [
     "busMetro"

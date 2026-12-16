@@ -98,6 +98,10 @@ export interface RailNetworkInfo {
 const PALE_LINES: ReadonlySet<string> = new Set(['Y', 'O', 'LB', 'K']);
 export const isPaleLine = (line: string): boolean => PALE_LINES.has(line);
 
+/** An option whose every ride is a train (MRT or light rail), walks aside: the planner keeps one beside a bus option a little faster. */
+export const allRail = (it: { legs: readonly { kind: string }[] }): boolean =>
+  it.legs.some(l => l.kind === 'rail') && it.legs.every(l => l.kind !== 'bus');
+
 /**
  * A ride's line on the map, [lon, lat]: along the track from station `stations[from]` to `stations[to]`, hop by hop; a hop no track
  * stretch holds is drawn station to station.

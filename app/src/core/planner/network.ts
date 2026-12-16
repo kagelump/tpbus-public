@@ -11,6 +11,7 @@ import { distM } from '../geo';
 import type { Direction, Id, RouteService, StaticIndex } from '../types';
 import { WALK_DETOUR, WALK_M_PER_MIN } from '../walk';
 import type { MetroNetwork, MetroShape } from '../metro';
+import type { IntercityTimetable } from '../intercity';
 import {
   railExitLabel,
   railPatternInfo,
@@ -50,6 +51,11 @@ export interface Pattern {
   legacyHeadway: string | null;
   /** A rail service (core/planner/rail.ts): its stops are MRT stations, its times the timetable's. Absent for a bus route. */
   rail?: RailPatternInfo;
+  /**
+   * A scheduled direction's published timetable (`index.intercity.timetable`, as the route page reads it) and each position's index
+   * into it (its visit's `seq`): its waits are read from the next departure (timing.ts), not guessed. Absent where none is published.
+   */
+  timetable?: { tt: IntercityTimetable; seq: Int32Array };
 }
 
 export interface TransitNetwork {
@@ -180,7 +186,18 @@ export function buildTransitNetwork(index: StaticIndex, metro: MetroNetwork | nu
     }
     const service = route.service?.[direction] ?? null;
     const legacyHeadway = !service && (route.variants?.length ?? 0) <= 1 ? (route.headway ?? null) : null;
-    patterns.push({ routeId, direction, stops, stopIds: visits.map(v => v.stopId), at, boardable, service, legacyHeadway });
+    const tt = index.intercity?.timetable[key];
+    patterns.push({
+      routeId,
+      direction,
+      stops,
+      stopIds: visits.map(v => v.stopId),
+      at,
+      boardable,
+      service,
+      legacyHeadway,
+      ...(tt ? { timetable: { tt, seq: Int32Array.from(visits, v => v.seq) } } : {}),
+    });
   }
   // Each service, and the trunks two branches share before they part (rail.ts sharedStretches: boarded at both branches' frequency).
   const railPatterns = metro

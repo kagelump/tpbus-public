@@ -12,9 +12,9 @@ import type { CandidateKey } from '../journey-controller';
 import { distM } from '../geo';
 import type { Direction, Id } from '../types';
 import { WALK_DETOUR } from '../walk';
-import { stopsNear, walkSeconds, type TransitNetwork } from './network';
+import { stopsNear, walkSeconds, type Pattern, type TransitNetwork } from './network';
 import { headwayWait, type WaitProvider, type WaitSource } from './timing';
-import { railPath } from './rail';
+import { allRail, railPath } from './rail';
 
 type RailExitPoint = { label: string; lat: number; lon: number; station?: string };
 
@@ -427,6 +427,12 @@ export function plan(net: TransitNetwork, req: PlanRequest, opts: PlanOptions = 
     const second = raptor(net, req, wait, SHORT_ACCESS_M, itineraries.length ? t0 + walkOnly : INF, opts.walks);
     rides.push(...second.itineraries);
   }
+  // RAPTOR keeps one option per number of rides, so a bus a few minutes faster on paper (a coach's ride time is a straight-line
+  // guess) drops the train trip with as many changes. The trains alone are searched too, so that trip can stand beside it (paretoFront).
+  if (net.rail && rides.some(it => !allRail(it))) {
+    const trains = raptor(net, req, wait, accessM, itineraries.length ? t0 + walkOnly : INF, opts.walks, p => !!p.rail);
+    rides.push(...trains.itineraries);
+  }
   itineraries.push(...paretoFront(rides));
   itineraries.sort((a, b) => a.arriveAt - b.arriveAt || a.transfers - b.transfers || a.walkS - b.walkS);
   return { itineraries, empty: itineraries.length ? undefined : 'noRoute' };
@@ -435,7 +441,16 @@ export function plan(net: TransitNetwork, req: PlanRequest, opts: PlanOptions = 
 const itineraryKey = (it: Itinerary) =>
   it.legs.map(l => (l.kind !== 'walk' ? `${l.routeId}:${l.direction}:${l.boarding}-${l.alighting}` : 'w')).join('|');
 
-/** Options no other beats on arrival, changes and walking at once; duplicates dropped. */
+/**
+ * An all-rail option (allRail) stays beside one that uses a bus and has as many changes or more unless that one arrives this much sooner:
+ * trains run to a timetable, while a bus's ride time is a straight-line estimate and its wait often a headway guess.
+ */
+export const RAIL_KEEP_S = 10 * 60;
+
+/**
+ * Options no other beats on arrival, changes and walking at once; duplicates dropped. Against an all-rail option, an option using a
+ * bus with no fewer changes beats it only by arriving RAIL_KEEP_S sooner.
+ */
 function paretoFront(its: Itinerary[]): Itinerary[] {
   const seen = new Set<string>();
   const unique = its.filter(it => {
@@ -444,15 +459,25 @@ function paretoFront(its: Itinerary[]): Itinerary[] {
     seen.add(k);
     return true;
   });
-  const beats = (a: Itinerary, b: Itinerary) =>
-    a.arriveAt <= b.arriveAt &&
-    a.transfers <= b.transfers &&
-    a.walkS <= b.walkS + WALK_SAME_S &&
-    (a.arriveAt < b.arriveAt || a.transfers < b.transfers || a.walkS + WALK_SAME_S < b.walkS);
-  return unique.filter(b => !unique.some(a => a !== b && beats(a, b)));
+  const rail = unique.map(allRail);
+  const beats = (i: number, j: number) => {
+    const a = unique[i]!,
+      b = unique[j]!;
+    const margin = rail[j] && !rail[i] && a.transfers >= b.transfers ? RAIL_KEEP_S * 1000 : 0;
+    return (
+      a.arriveAt + margin <= b.arriveAt &&
+      a.transfers <= b.transfers &&
+      a.walkS <= b.walkS + WALK_SAME_S &&
+      (a.arriveAt + margin < b.arriveAt || a.transfers < b.transfers || a.walkS + WALK_SAME_S < b.walkS)
+    );
+  };
+  return unique.filter((_, j) => !unique.some((_, i) => i !== j && beats(i, j)));
 }
 
-/** One RAPTOR search: the earliest arrival for each number of rides, walking at most `accessM` at either end. Bus options only. */
+/**
+ * One RAPTOR search: the earliest arrival for each number of rides, walking at most `accessM` at either end. With `only`, it rides only
+ * the patterns that pass it.
+ */
 function raptor(
   net: TransitNetwork,
   req: PlanRequest,
@@ -460,6 +485,7 @@ function raptor(
   accessM: number,
   beat: number,
   walks: PlannerWalks | undefined,
+  only?: (p: Pattern) => boolean,
 ): { itineraries: Itinerary[]; empty?: Plan['empty'] } {
   const rounds = Math.max(1, Math.min(5, (req.maxTransfers ?? 2) + 1));
   const n = net.ids.length;
@@ -509,6 +535,7 @@ function raptor(
       for (let e = net.patternsAt[s]!; e < net.patternsAt[s + 1]!; e++) {
         const p = net.patternOf[e]!,
           pos = net.positionOf[e]!;
+        if (only && !only(net.patterns[p]!)) continue;
         const was = from.get(p);
         if (was === undefined || pos < was) from.set(p, pos);
       }

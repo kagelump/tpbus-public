@@ -2,11 +2,15 @@
 // every route publishes: its service window (first and last departure, by direction) and its peak and off-peak headways. A live
 // timing source (the citywide ETA feeds the app already downloads) plugs in through `WaitProvider` and wins where it has a row;
 // every wait says where it came from, so a headway guess is never shown as a live time.
+import { scheduledAt } from '../intercity-schedule';
 import type { Pattern } from './network';
 import { railWait } from './rail';
 
-/** Where a wait came from: a live ETA, a published headway, or nothing (the planner assumed UNKNOWN_HEADWAY_MIN). */
-export type WaitSource = 'live' | 'headway' | 'unknown';
+/**
+ * Where a wait came from: a live ETA, a published headway, a published departure time (`timetable`: a scheduled coach's next trip at
+ * the stop), or nothing (the planner assumed UNKNOWN_HEADWAY_MIN).
+ */
+export type WaitSource = 'live' | 'headway' | 'timetable' | 'unknown';
 
 export interface WaitEstimate {
   /** Expected seconds from reaching the stop to the bus leaving it. */
@@ -83,6 +87,11 @@ function clockMinute(hhmm: string | null | undefined): number | null {
 export const headwayWait: WaitProvider = (pattern, pos, readyAt) => {
   // A train: its own timetable (core/planner/rail.ts), never a bus's service window.
   if (pattern.rail) return railWait(pattern.rail, pos, readyAt);
+  // A scheduled coach: its published timetable at this stop, where it gives one.
+  if (pattern.timetable) {
+    const w = timetableWait(pattern.timetable, pos, readyAt);
+    if (w !== undefined) return w;
+  }
   const t = busTimetable(pattern);
   const { minute, weekday } = taipeiLocal(readyAt);
   if (weekday === 0 || weekday === 6 ? t.offWeekend : t.offWeekday) return null;
@@ -111,6 +120,30 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt) => {
   if (!h) return { waitS: (UNKNOWN_HEADWAY_MIN * 60) / 2, maxS: UNKNOWN_HEADWAY_MIN * 60, source: 'unknown' };
   return { waitS: ((h[0] + h[1]) / 2) * 30, maxS: h[1] * 60, headwayS: ((h[0] + h[1]) / 2) * 60, source: 'headway' };
 };
+
+/**
+ * The wait by a published timetable (core/intercity-schedule.ts scheduledAt, as the route page reads it): the next trip at this stop,
+ * or the headway window running now. Null: nothing more runs today here, or the next trip is further off than MAX_FIRST_BUS_WAIT_S.
+ * Undefined: the timetable gives this stop no time (the service window answers instead).
+ */
+function timetableWait(t: NonNullable<Pattern['timetable']>, pos: number, readyAt: number): WaitEstimate | null | undefined {
+  const s = scheduledAt(t.tt, t.seq[pos]!, readyAt, 0);
+  switch (s.kind) {
+    case 'trip': {
+      const waitS = Math.max(0, (s.at - readyAt) / 1000);
+      return waitS > MAX_FIRST_BUS_WAIT_S ? null : { waitS, maxS: waitS, source: 'timetable' };
+    }
+    case 'headway': {
+      const headwayS = ((s.min + s.max) / 2) * 60;
+      return { waitS: headwayS / 2, maxS: s.max * 60, headwayS, source: 'headway' };
+    }
+    case 'done':
+    case 'none':
+      return null;
+    case 'unknown':
+      return undefined;
+  }
+}
 
 /** A bus pattern's service window and headways, parsed once (the router asks for waits many times a plan). */
 interface BusTimetable {

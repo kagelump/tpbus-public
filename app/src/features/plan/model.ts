@@ -8,7 +8,7 @@ import { decodePattern, hashIds, type EncodedPattern } from '../../core/geometry
 import { taipeiClock } from '../../core/intercity-schedule';
 import { nameFor, routeNameText, tr, type Lang } from '../../core/i18n';
 import type { BusLeg, Itinerary, Leg, LegEnd, Plan, RailLeg, RideLeg, WalkLeg } from '../../core/planner/router';
-import { isPaleLine, LAST_NEAR_MS, LAST_SOON_MS } from '../../core/planner/rail';
+import { allRail, isPaleLine, LAST_NEAR_MS, LAST_SOON_MS } from '../../core/planner/rail';
 import type { TripFare } from '../../core/fares/types';
 import type { StaticIndex } from '../../core/types';
 import type { PlanEndpoint } from '../../core/navigation';
@@ -34,7 +34,7 @@ export function endpointName(e: PlanEndpoint | null, lang: Lang): string {
 /**
  * When a ride's bus comes (the ride primitive's WHEN). Two families that share nothing, so a frequency never reads as a countdown:
  * live (a bare number, shown with a dot; `tight`: the rider may miss it) and estimate (`every` N min, `first` bus not out yet,
- * `unknown` frequency, or `at` an estimated clock time for a later bus whose prediction is live).
+ * `unknown` frequency, or `at` an estimated clock time: a later bus whose prediction is live, or a coach's timetabled departure).
  */
 export type RideWhen =
   | { kind: 'live'; min: number; tight: boolean }
@@ -176,6 +176,8 @@ export function rideOf(
     when = first
       ? { kind: 'live', min: Math.max(0, Math.round((l.departAt - tripDepartAt) / 60_000)), tight: !!l.tight }
       : { kind: 'at', clock: taipeiClock(l.departAt) };
+  // A scheduled coach's published departure: its clock time, an estimate (never a countdown).
+  else if (l.wait === 'timetable') when = { kind: 'at', clock: taipeiClock(l.departAt) };
   else if (l.wait === 'headway')
     when = l.headwayS !== undefined ? { kind: 'every', min: Math.max(1, Math.round(l.headwayS / 60)) } : { kind: 'first' };
   else when = { kind: 'unknown' };
@@ -291,8 +293,13 @@ export function presentPlan(
   );
   const kept: Itinerary[] = [];
   for (const it of byQuality) {
+    // An all-rail option is never hidden behind one that uses a bus (router.ts RAIL_KEEP_S): the train is the predictable choice.
     const similar = kept.some(
-      k => Math.abs(k.arriveAt - it.arriveAt) <= SIMILAR_S * 1000 && k.transfers <= it.transfers && walkM(k) <= walkM(it) + SIMILAR_WALK_M,
+      k =>
+        Math.abs(k.arriveAt - it.arriveAt) <= SIMILAR_S * 1000 &&
+        k.transfers <= it.transfers &&
+        walkM(k) <= walkM(it) + SIMILAR_WALK_M &&
+        !(allRail(it) && !allRail(k)),
     );
     if (!similar || showAll) kept.push(it);
   }
@@ -301,6 +308,9 @@ export function presentPlan(
     Math.abs(a.arriveAt - b.arriveAt) <= SIMILAR_S * 1000 && guesses(a) !== guesses(b) ? guesses(a) - guesses(b) : a.arriveAt - b.arriveAt,
   );
   const shown = showAll ? kept : kept.slice(0, MAX_OPTIONS);
+  // The best all-rail option keeps a place when the faster ones fill the list.
+  const train = kept.find(allRail);
+  if (train && !shown.some(allRail)) shown[shown.length - 1] = train;
   const labels = optionLabels(shown);
   return {
     options: shown.map((it, i) => ({ row: optionRow(it, index, lang, labels[i] ?? null, fareOf(it)), itinerary: it })),
