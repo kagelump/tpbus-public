@@ -166,9 +166,9 @@ export function createMetroStations(net: MetroNetwork, d: MetroStationsDeps): Me
             .join(tr(lang, '、', ', '))}`;
           return `<li class="m"><button type="button" class="search-hit metro-hit" data-m="${i}">${buttonNameHtml(spoken)}<em aria-hidden="true">${esc(
             chip,
-          )}</em><span class="search-hit-text" aria-hidden="true">${esc(r.name)}<small class="ms-hit-lines">${lines
+          )}</em><span class="search-hit-text" aria-hidden="true">${esc(r.name)}<span class="ms-hit-lines">${lines
             .map(l => lineDisc(l, 'ms-disc is-hit'))
-            .join('')}</small></span></button></li>`;
+            .join('')}</span></span></button></li>`;
         })
         .join('');
       return { html: items, count: rows.length, top: rows[0]!.score <= 1 };

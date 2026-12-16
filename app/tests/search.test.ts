@@ -267,3 +267,68 @@ describe('English route rows', () => {
       expect(search(index, q, 5, 'en')[0]).toMatchObject({ label: '307 Xizang Sanmin' });
   });
 });
+
+describe('stop rows riders can tell apart', () => {
+  const loc = (id: string, address: string, bearing: string) => ({ id, name: '', address, lat: 25, lon: 121.5, bearing });
+  const stop = (id: string, name: string, ...locations: ReturnType<typeof loc>[]): Place => ({
+    id,
+    name,
+    nameEn: name === '西門' ? 'Ximen' : '',
+    lat: 25,
+    lon: 121.5,
+    locations,
+  });
+  const route = (id: string, name: string, operator = '臺北客運'): Route => ({
+    id,
+    name,
+    departure: '板橋',
+    destination: '撫遠街',
+    operator,
+  });
+  const index = buildSearchIndex(
+    { routes: { a: route('tpe:R307', '307'), b: route('ntpc:R307', '307', '首都客運') }, visitsByLocation: {} } as unknown as StaticIndex,
+    [
+      stop('s1', '西門', loc('l1', '中華路一段166號(向南)', 'S'), loc('l2', '中華路一段近寶慶路(向北)', 'N')),
+      stop('s2', '西門', loc('l3', '龍米路三段40號對向(向東)', 'E'), loc('l4', '龍米路三段11號(向西)', 'W')),
+      stop('s3', '西門市場', loc('l5', '成都路35-1號前(向西)', 'W')),
+      stop('s4', '捷運新店區公所站', loc('l6', '北新路一段307號同向(向南)', 'S')),
+      stop('s5', '民生社區305巷口', loc('l7', '民生東路五段(向東)', 'NE')),
+      stop('s6', '秀湖', loc('l8', '成功路4段307號(向東)', 'E')),
+    ],
+  );
+  const subs = (q: string, lang: 'zh-Hant' | 'en' = 'zh-Hant') => search(index, q, 20, lang).map(h => `${h.label}: ${h.sub}`);
+
+  it('give two stops of one name each the street they are on; a stop with a name of its own keeps its plain line', () => {
+    expect(subs('西門')).toEqual([
+      '西門: 中華路一段166號 · 2 個站位 · 南 北',
+      '西門: 龍米路三段40號對向 · 2 個站位 · 東 西',
+      '西門市場: 1 個站位 · 西',
+    ]);
+    expect(subs('ximen', 'en').slice(0, 2)).toEqual([
+      'Ximen: 中華路一段166號 · 2 boarding sides · S N',
+      'Ximen: 龍米路三段40號對向 · 2 boarding sides · E W',
+    ]);
+  });
+
+  it('read the sides in Chinese as the compass does, and keep the letters in English', () => {
+    expect(subs('民生社區')).toEqual(['民生社區305巷口: 1 個站位 · 東北']);
+    expect(subs('民生社區', 'en')).toEqual(['民生社區305巷口: 1 boarding side · NE']);
+  });
+
+  it('find no stop by a house number for a route number, only stops whose name has it', () => {
+    expect(search(index, '307', 20, 'zh-Hant').map(h => h.kind)).toEqual(['route', 'route']);
+    expect(subs('305')).toEqual(['民生社區305巷口: 1 個站位 · 東北']);
+    // A house number with more than digits is still an address search.
+    expect(subs('307號').map(s => s.split(':')[0])).toEqual(['捷運新店區公所站', '秀湖']);
+  });
+
+  it('tell same-number routes apart by operator, never by a source code', () => {
+    const rows = search(index, '307', 20, 'zh-Hant').map(h => h.sub);
+    expect(rows.sort()).toEqual(['臺北客運 · 板橋 ⇄ 撫遠街', '首都客運 · 板橋 ⇄ 撫遠街'].sort());
+    expect(
+      search(index, '307', 20, 'en')
+        .map(h => h.sub)
+        .join(),
+    ).not.toMatch(/source|R307/i);
+  });
+});

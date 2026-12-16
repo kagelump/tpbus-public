@@ -2,6 +2,7 @@ import type { Place, Route, StaticIndex } from './types';
 import { type Lang, nameFor, routeNameText, DEFAULT_LANG } from './i18n';
 import { labelParts, type LabelParts } from './route-label';
 import { formerNote, formerNumber } from './former-routes';
+import { COMPASS } from './label';
 
 export const norm = (s: string) =>
   s
@@ -50,8 +51,6 @@ export interface SearchOptions {
   routeBoost?: (routeId: string) => number;
 }
 
-/** Human-readable but stable part of a namespaced id, for telling same-name routes apart. */
-const idCode = (id: string) => id.replace(/^[a-z]+:R/, '');
 const english = (s: string | undefined | null) => (s ?? '').trim();
 
 /** A label named by its ends: two or more parts joined by a dash outside brackets, each with a Chinese character (林口-臺北車站,
@@ -160,21 +159,20 @@ export function* searchIndexSteps(
     if ((i + 1) % slice === 0 && i + 1 < places.length) yield;
   }
   yield;
-  // One route result per exact source id. Same-name routes from different operators/branches are never folded together.
+  // One route result per exact source id. Same-name routes from different operators/branches are never folded together: their rows
+  // tell them apart by operator and ends; the source code is for support, in the route's info (ui/route-detail), not in a result row.
   const routes = Object.values(index.routes).sort((a, b) => routeIdCompare(a.id, b.id));
-  const nameCount = new Map<string, number>();
-  for (const r of routes) nameCount.set(r.name, (nameCount.get(r.name) ?? 0) + 1);
   yield;
   const routeKeys: SearchIndex['routes'] = [];
   for (let i = 0; i < routes.length; i++) {
     const r = routes[i]!;
-    routeKeys.push(routeKey(r, nameCount));
+    routeKeys.push(routeKey(r));
     if ((i + 1) % slice === 0 && i + 1 < routes.length) yield;
   }
   return { places: placeKeys, routes: routeKeys };
 }
 
-function routeKey(r: Route, nameCount: ReadonlyMap<string, number>): SearchIndex['routes'][number] {
+function routeKey(r: Route): SearchIndex['routes'][number] {
   const nameEn = english(r.nameEn),
     departureEn = english(r.departureEn),
     destinationEn = english(r.destinationEn);
@@ -185,10 +183,6 @@ function routeKey(r: Route, nameCount: ReadonlyMap<string, number>): SearchIndex
   if ((r.variants?.length ?? 0) > 1) {
     parts.push(`${r.variants!.length} 個分支`);
     partsEn.push(`${r.variants!.length} branch${r.variants!.length === 1 ? '' : 'es'}`);
-  }
-  if ((nameCount.get(r.name) ?? 0) > 1) {
-    parts.push(`來源代碼 ${idCode(r.id)}`);
-    partsEn.push(`source code ${idCode(r.id)}`);
   }
   // A trunk is also found by the number it replaced (285 finds 敦化幹線), and says so first.
   const former = formerNumber(r);
@@ -323,18 +317,25 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
     hits.push(hit);
     if (terminal) byTerminal.add(hit);
   }
+  /** Each stop hit's first kerb's address, without its (向西): what tells two stops of one name apart. */
+  const where = new Map<SearchHit, string>();
   for (const e of si.places) {
     let s = Math.max(bestScore(e.k, e.kEn, q), ...e.aliases.map(k => score(k, q)));
-    if (!s && q.length >= 2 && e.a.includes(q)) s = 20;
+    // A route number is not looked up in addresses: 307 is a route, not the stops at No. 307 of some road.
+    if (!s && q.length >= 2 && !bareNumber && e.a.includes(q)) s = 20;
     if (!s) continue;
-    const bearings = [...new Set(e.p.locations.map(l => l.bearing).filter(Boolean))].join(' ') || e.p.locations[0]?.address || '';
+    const addr = e.p.locations[0]?.address ?? '',
+      sides = [...new Set(e.p.locations.map(l => l.bearing).filter(Boolean))],
+      bearings = sides.join(' ') || addr,
+      // In Chinese the sides read as the compass dial does (東 西, 東北), not as the feed's letters.
+      bearingsZh = sides.map(b => COMPASS[b]?.[0] ?? b).join(' ') || addr;
     // A drop-off-only stop (Place.dropOffOnly) is still found, said so first, and ranked just under a same-named stop you can board at.
     const dropOff = !!e.p.dropOffOnly;
-    const sub = dropOff ? ['僅下車', bearings].filter(Boolean).join(' · ') : `${e.p.locations.length} 個站位 · ${bearings}`;
+    const sub = dropOff ? ['僅下車', bearingsZh].filter(Boolean).join(' · ') : `${e.p.locations.length} 個站位 · ${bearingsZh}`;
     const subEn = dropOff
       ? ['Drop-off only', bearings].filter(Boolean).join(' · ')
       : `${e.p.locations.length} boarding side${e.p.locations.length === 1 ? '' : 's'} · ${bearings}`;
-    hits.push({
+    const hit: SearchHit = {
       kind: 'place',
       placeId: e.p.id,
       label: nameFor(lang, e.p.name, e.p.nameEn),
@@ -343,11 +344,13 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
       subEn,
       score: s + Math.min(4, e.p.locations.length) * 0.1 - (dropOff ? 0.5 : 0),
       ...(dropOff ? { dropOffOnly: true as const } : {}),
-    });
+    };
+    hits.push(hit);
+    where.set(hit, addr.replace(/[(（]向.*/u, ''));
   }
   let terminalShown = 0;
   const first = (h: SearchHit) => (opts.routesFirst && (h.kind === 'place' || byTerminal.has(h)) ? 1 : 0);
-  return hits
+  const out = hits
     .sort(
       (a, b) =>
         first(a) - first(b) ||
@@ -357,4 +360,13 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
     )
     .filter(h => !byTerminal.has(h) || terminalShown++ < TERMINAL_MAX)
     .slice(0, limit);
+  // Two stops of one name (西門 and 西門, in two towns): each row says where it is, so they read as two places.
+  for (const h of out) {
+    const a = where.get(h);
+    if (a && !h.sub.includes(a) && out.some(o => o !== h && o.kind === 'place' && o.label === h.label)) {
+      h.sub = `${a} · ${h.sub}`;
+      h.subEn = `${a} · ${h.subEn}`;
+    }
+  }
+  return out;
 }

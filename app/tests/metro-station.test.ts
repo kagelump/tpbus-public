@@ -208,6 +208,14 @@ describe('MRT station taps: the disc tapped, and city zooms', () => {
     });
     return { s, reveals, sels, opened };
   };
+  it('a search row puts the line discs on the title line after the name, not on a second line', () => {
+    const { s } = make(13);
+    const sec = s.section('西門')!;
+    expect(sec.top).toBe(true);
+    const text = sec.html.match(/<span class="search-hit-text"[^>]*>(.*?)<\/button>/)![1]!;
+    expect(text).toMatch(/^西門<span class="ms-hit-lines">/);
+    expect(text).not.toContain('<small');
+  });
   it('a tap on the Airport MRT disc rings that disc, not the BL/R one', () => {
     const a1 = marks.find(k => k.stations.includes('A1'))!;
     const { s, sels } = make(16.8);
