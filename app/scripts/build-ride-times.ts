@@ -76,14 +76,14 @@ function loadTrips(net: TransitNetwork, files: string[]): { trips: Trip[]; days:
 }
 
 /** Ratio models: observed ÷ estimated, by key, with at least `min` samples (else the fallback answers). */
-function ratioBy(train: Span[], key: (s: Span) => string, min: number): Map<string, number> {
+function ratioBy(train: Span[], key: (s: Span) => string, min: number, q = 0.5): Map<string, number> {
   const groups = new Map<string, number[]>();
   for (const s of train) {
     const k = key(s);
     (groups.get(k) ?? groups.set(k, []).get(k)!).push(s.obs / s.est);
   }
   const out = new Map<string, number>();
-  for (const [k, v] of groups) if (v.length >= min) out.set(k, median(v));
+  for (const [k, v] of groups) if (v.length >= min) out.set(k, q === 0.5 ? median(v) : pct(v, q));
   return out;
 }
 
@@ -110,22 +110,33 @@ interface Fit {
   routeRatio: (s: Pick<Span, 'pattern' | 'bucket'>) => number;
 }
 
-function fit(train: Span[]): Fit {
-  const global = ratioBy(train, s => `${s.bucket}`, 1);
-  const all = median(train.map(s => s.obs / s.est));
-  const route = ratioBy(train, s => `${s.pattern}|${s.bucket}`, 3);
-  const routeAny = ratioBy(train, s => `${s.pattern}`, 3);
-  const routeRatio = (s: Pick<Span, 'pattern' | 'bucket'>) =>
-    route.get(`${s.pattern}|${s.bucket}`) ?? routeAny.get(`${s.pattern}`) ?? global.get(`${s.bucket}`) ?? all;
+function fit(train: Span[], q = 0.5): Fit {
+  // The shape is fitted against the median ratios; the ratios the pack ships (and its route ratio) are at quantile q.
+  const ratios = (qq: number) => {
+    const global = ratioBy(train, s => `${s.bucket}`, 1, qq);
+    const all =
+      qq === 0.5
+        ? median(train.map(s => s.obs / s.est))
+        : pct(
+            train.map(s => s.obs / s.est),
+            qq,
+          );
+    const route = ratioBy(train, s => `${s.pattern}|${s.bucket}`, 3, qq);
+    const routeAny = ratioBy(train, s => `${s.pattern}`, 3, qq);
+    const routeRatio = (s: Pick<Span, 'pattern' | 'bucket'>) =>
+      route.get(`${s.pattern}|${s.bucket}`) ?? routeAny.get(`${s.pattern}`) ?? global.get(`${s.bucket}`) ?? all;
+    return { all, global, route, routeAny, routeRatio };
+  };
+  const med = ratios(0.5);
   const groups = new Map<string, number[]>();
   for (const s of train) {
-    const r = s.obs / s.est / routeRatio(s);
+    const r = s.obs / s.est / med.routeRatio(s);
     for (let i = s.a; i < s.b; i++)
       (groups.get(`${s.pattern}|${i}`) ?? groups.set(`${s.pattern}|${i}`, []).get(`${s.pattern}|${i}`)!).push(r);
   }
   const shape = new Map<string, number>();
   for (const [k, v] of groups) if (v.length >= 3) shape.set(k, median(v));
-  return { all, global, route, routeAny, shape, routeRatio };
+  return { ...(q === 0.5 ? med : ratios(q)), shape };
 }
 
 /**
@@ -158,12 +169,17 @@ function headways(net: TransitNetwork, trips: Trip[], days: { weekday: number; w
 const b64 = (a: Uint8Array) => Buffer.from(a).toString('base64');
 const byte = (ratio: number) => Math.max(1, Math.min(255, Math.round(ratio * RATIO_SCALE)));
 
+/**
+ * --quantile q: the route and citywide ratios at this quantile of the observed rides instead of the median (0.5). Above it plans a
+ * little slower than the typical bus, so fewer riders arrive later than shown.
+ */
+const QUANTILE = Number(arg('--quantile') ?? 0.5);
 const PASSES = (arg('--passes') ?? '').split(',').filter(Boolean);
 if (!PASSES.length) throw new Error('--passes a.csv.gz,b.csv.gz is required');
 const { net } = await loadPlannerFeeds(arg('--dir'));
 const { trips: fitTrips, days } = loadTrips(net, PASSES);
 const train = spans(net, fitTrips);
-const f = fit(train);
+const f = fit(train, QUANTILE);
 console.log(`fit: ${PASSES.length} days (${days.weekday} weekday, ${days.weekend} weekend), ${train.length} rides`);
 
 if (args.includes('--evaluate')) {
