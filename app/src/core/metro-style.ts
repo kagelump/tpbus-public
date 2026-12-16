@@ -171,7 +171,7 @@ const LINE_OPACITY: [number, number][] = [
 /** The faint copy over the 3D buildings (from their zoom): with the line under a 60% block it reads about 0.53, against 0.8 in the open,
  *  so the line runs on under the block instead of breaking (UX review 2026-12-16). */
 const OVER_OPACITY = 0.35;
-const OVER_MIN_ZOOM = 15;
+const OVER_MIN_ZOOM = 14; // the base style's 3D buildings
 const STATION_R: [number, number][] = [
   [11.5, 1.6],
   [12, 1.8],

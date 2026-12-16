@@ -79,14 +79,17 @@ export function metroBaseCopy<L extends StyleLayer>(l: L, term: unknown): L {
 /**
  * The layer our layers go below: the first 3D building layer or base-map label, or the first of the page's own layers if one comes
  * earlier (the GL map's lane bands). So the lines are above roads, rail, bridges and flat buildings, under the 3D blocks and every label
- * and of the app's own drawing. A raster or background layer (the relief under the base map) never counts.
+ * and of the app's own drawing. A raster or background layer (the relief under the base map) never counts, nor a base symbol layer with
+ * no text: the one-way arrows sit on the roads, under the bridges, and going below them put the lines under every bridge and building.
  */
 export function metroBeforeId(layers: readonly StyleLayer[], baseSource = 'openmaptiles'): string | undefined {
   return layers.find(
     l =>
       !l.id.startsWith(METRO_PREFIX) &&
       (l.type === 'fill-extrusion' ||
-        (l.type === 'symbol' && l.source === baseSource) ||
+        (l.type === 'symbol' &&
+          l.source === baseSource &&
+          (l.layout as { 'text-field'?: unknown } | undefined)?.['text-field'] !== undefined) ||
         (l.type !== 'background' && l.type !== 'raster' && l.source !== baseSource)),
   )?.id;
 }

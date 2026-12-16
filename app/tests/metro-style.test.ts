@@ -34,6 +34,8 @@ const baseStyle = () => {
     ...(type === 'background' ? {} : { source: type === 'raster' ? 'ne2_shaded' : 'openmaptiles' }),
     ...(sourceLayer ? { 'source-layer': sourceLayer } : {}),
     ...(filter ? { filter } : {}),
+    // labels have text; the one-way arrows are icons only
+    ...(type === 'symbol' && !id.includes('arrow') ? { layout: { 'text-field': ['get', 'name'] } } : {}),
   });
   const cls = (c: string) => ['==', ['get', 'class'], c];
   const rails = (prefix: string) => [
@@ -54,6 +56,7 @@ const baseStyle = () => {
       ...rails('tunnel'),
       L('road_minor', 'line', 'transportation'),
       ...rails('road'),
+      L('road_one_way_arrow', 'symbol', 'transportation'),
       L('bridge_street', 'line', 'transportation'),
       ...rails('bridge'),
       L('building', 'fill', 'building'),
@@ -165,6 +168,7 @@ describe('MRT map layer style (contract §21)', () => {
     const at = (id: string) => order.indexOf(id);
     expect(at('metro-edge')).toBeGreaterThan(at('bridge_transit_rail_hatching'));
     expect(at('metro-edge')).toBeGreaterThan(at('building'));
+    expect(at('metro-edge')).toBeGreaterThan(at('road_one_way_arrow'));
     expect(at('metro-dim-name-xfer')).toBeLessThan(at('building-3d'));
     // the faint copy of the lines just over the 3D buildings (a line runs on under a block), under every label
     expect(at('metro-over-line')).toBe(at('building-3d') + 1);
@@ -206,7 +210,12 @@ describe('MRT map layer style (contract §21)', () => {
   });
 
   it("goes below the 3D buildings, the first base label, or a layer of the app's own, whichever comes first; never by a raster", () => {
-    const base = (id: string, type: string) => ({ id, type, source: 'openmaptiles' });
+    const base = (id: string, type: string) => ({
+      id,
+      type,
+      source: 'openmaptiles',
+      ...(type === 'symbol' && !id.includes('arrow') ? { layout: { 'text-field': '{name}' } } : {}),
+    });
     expect(
       metroBeforeId([
         { id: 'background', type: 'background' },
@@ -220,6 +229,10 @@ describe('MRT map layer style (contract §21)', () => {
       metroBeforeId([{ id: 'natural_earth', type: 'raster', source: 'ne2_shaded' }, base('road', 'line'), base('label', 'symbol')]),
     ).toBe('label');
     expect(metroBeforeId([base('road', 'line'), base('building-3d', 'fill-extrusion'), base('label', 'symbol')])).toBe('building-3d');
+    // the one-way arrows on the roads (no text) come before the bridges: going below them put the lines under every bridge
+    expect(
+      metroBeforeId([base('road', 'line'), base('road_one_way_arrow', 'symbol'), base('bridge', 'line'), base('label', 'symbol')]),
+    ).toBe('label');
   });
 
   it('comes in the native base style only through the injector', () => {
