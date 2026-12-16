@@ -35,7 +35,7 @@ await page.addInitScript(installWorkerFixture);
 const requests = () => page.evaluate(() => window.__workerControl.requests.length);
 const banner = () => page.evaluate(() => (document.getElementById('banner').hidden ? '' : document.getElementById('banner').textContent));
 const status = () => page.evaluate(() => document.getElementById('refreshstatus').textContent);
-const cards = () => page.locator('#card-content .bus').count();
+const cards = () => page.locator('#card-content .bus:not(.ph)').count();
 const idle = () =>
   page.waitForFunction(() => document.getElementById('stoprefresh').getAttribute('aria-busy') !== 'true', null, { timeout: 15000 });
 const setControl = patch => page.evaluate(p => Object.assign(window.__workerControl, p), patch);
@@ -61,7 +61,7 @@ try {
 
   // 1. rows
   await openPlace(stops[0].id);
-  await page.waitForFunction(() => window.__tpbus.result && document.querySelectorAll('#card-content .bus').length > 0, null, {
+  await page.waitForFunction(() => window.__tpbus.result && document.querySelectorAll('#card-content .bus:not(.ph)').length > 0, null, {
     timeout: 30000,
   });
   await idle();
@@ -119,7 +119,7 @@ try {
   await page.waitForTimeout(300);
   const shown = await page.evaluate(() => ({
     place: window.__tpbus.place?.id,
-    locations: [...document.querySelectorAll('#card-content .bus')].map(el => el.dataset.locationId),
+    locations: [...document.querySelectorAll('#card-content .bus:not(.ph)')].map(el => el.dataset.locationId),
     result: (window.__tpbus.result?.arrivals ?? []).map(a => a.locationId),
   }));
   assert.equal(shown.place, stops[2].id);
@@ -173,7 +173,7 @@ try {
   // 7. a lost worker reply ends in an error after the 60 s DataClient timeout, never an endless "updating"
   await page.evaluate(() => window.__tpbus.closeRouteToMap?.());
   await openPlace(stops[0].id);
-  await page.waitForFunction(() => document.querySelectorAll('#card-content .bus').length > 0, null, { timeout: 15000 });
+  await page.waitForFunction(() => document.querySelectorAll('#card-content .bus:not(.ph)').length > 0, null, { timeout: 15000 });
   await idle();
   await page.waitForTimeout(13_000); // past the gate's 12 s reuse window, so the next poll really asks
   await setControl({ dropNext: true });

@@ -83,7 +83,7 @@ try {
   await page.waitForFunction(() => window.__tpbus.ctl.p === 1 || window.__tpbus.ctl.p === 0, null, { timeout: 10000 });
   console.log(
     'cards',
-    await page.locator('#card-content .bus').count(),
+    await page.locator('#card-content .bus:not(.ph)').count(),
     '|',
     (await page.locator('#cards').innerText()).split('\n').slice(0, 8).join(' / '),
   );
@@ -113,7 +113,7 @@ try {
     await page.waitForFunction(h => document.getElementById('card-content').innerHTML !== h, before.html, { timeout: 5000 });
     assert.equal(await page.locator(`#tabs button[data-id="${other}"]`).getAttribute('aria-pressed'), 'true', 'clicked tab is pressed');
     assert.equal(await page.locator(`#tabs button[data-id="${before.selLoc}"]`).getAttribute('aria-pressed'), 'false', 'old tab released');
-    console.log('tab2 cards', await page.locator('#card-content .bus').count());
+    console.log('tab2 cards', await page.locator('#card-content .bus:not(.ph)').count());
     await shot('5-tab2');
   } else console.log('single-sided place: tab switch not exercised');
 

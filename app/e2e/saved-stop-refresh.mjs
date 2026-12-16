@@ -29,7 +29,7 @@ const sheet = () =>
     age: document.getElementById('refreshage').textContent,
     label: document.querySelector('#stoprefresh > .sr-only')?.textContent, // its name (ui/button-name)
     busy: document.getElementById('stoprefresh').getAttribute('aria-busy'),
-    rows: document.querySelectorAll('#card-content .bus').length,
+    rows: document.querySelectorAll('#card-content .bus:not(.ph)').length,
     focus: document.activeElement?.id ?? '',
     phase: window.__tpbus.stopState?.refresh?.phase ?? null,
     // The clock the app should word, read in the same turn as the status line: the Taipei feed's published clock (the saved side is
@@ -62,7 +62,7 @@ try {
   console.log(`1. saved ${saved.loc} reopens from 收藏`);
 
   // 2. The source clock, as published.
-  await page.waitForFunction(() => document.querySelectorAll('#card-content .bus').length > 0, null, { timeout: 30000 });
+  await page.waitForFunction(() => document.querySelectorAll('#card-content .bus:not(.ph)').length > 0, null, { timeout: 30000 });
   await page.waitForFunction(() => document.getElementById('stoprefresh').getAttribute('aria-busy') === 'false', null, { timeout: 30000 });
   await page.waitForFunction(re => new RegExp(re).test(document.getElementById('refreshstatus').textContent), CLOCK.source, {
     timeout: 30000,

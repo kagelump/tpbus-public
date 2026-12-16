@@ -59,7 +59,7 @@ try {
   assert.equal(await page.evaluate(() => window.__tpbus.predictor?.vehicleKeys().length ?? 0), 0);
   const failedAt = tpe.requests.at(-1).at;
   const cards = await page.evaluate(() => ({
-    n: document.querySelectorAll('#card-content .bus').length,
+    n: document.querySelectorAll('#card-content .bus:not(.ph)').length,
     banner: document.getElementById('banner').hidden ? '' : document.getElementById('banner').textContent,
     screen: window.__tpbus.screen,
   }));
@@ -102,7 +102,7 @@ try {
     screen: window.__tpbus.screen,
     placeId: window.__tpbus.place?.id,
     selLoc: window.__tpbus.selLoc,
-    n: document.querySelectorAll('#card-content .bus').length,
+    n: document.querySelectorAll('#card-content .bus:not(.ph)').length,
   }));
   assert.deepEqual(
     { screen: after.screen, placeId: after.placeId, selLoc: after.selLoc },

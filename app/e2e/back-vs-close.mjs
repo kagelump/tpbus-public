@@ -122,8 +122,8 @@ async function routeRowStopClose() {
   const { context, page } = await open(browser, errors);
   try {
     await openStop(page);
-    await page.waitForFunction(() => document.querySelectorAll('#card-content .bus').length > 0, null, { timeout: 30000 });
-    await page.evaluate(() => document.querySelector('#card-content .bus').click());
+    await page.waitForFunction(() => document.querySelectorAll('#card-content .bus:not(.ph)').length > 0, null, { timeout: 30000 });
+    await page.evaluate(() => document.querySelector('#card-content .bus:not(.ph)').click());
     await page.waitForFunction(() => window.__tpbus.screen === 'route');
     await page.evaluate(() => document.querySelector('#route-sheet .rd-stop:not([disabled])').click());
     await page.locator('#route-sheet .rd-open').first().waitFor({ state: 'visible' });
@@ -171,8 +171,8 @@ async function searchOverRouteBack() {
   const { context, page } = await open(browser, errors);
   try {
     await openStop(page);
-    await page.waitForFunction(() => document.querySelectorAll('#card-content .bus').length > 0, null, { timeout: 30000 });
-    await page.evaluate(() => document.querySelector('#card-content .bus').click());
+    await page.waitForFunction(() => document.querySelectorAll('#card-content .bus:not(.ph)').length > 0, null, { timeout: 30000 });
+    await page.evaluate(() => document.querySelector('#card-content .bus:not(.ph)').click());
     await page.waitForFunction(() => window.__tpbus.screen === 'route');
     const first = await frame(page);
     // At peek the route leaves the search bar on screen: a search over the mounted route is a transient overlay, not a destination.

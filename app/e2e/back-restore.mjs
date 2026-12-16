@@ -46,7 +46,7 @@ async function stopMidScrollRoundTrip() {
     const cardKey = await page.evaluate(() => {
       // A card fully inside the scrolled list (focusing a half-hidden one would rightly scroll it into view).
       const box = document.getElementById('cards').getBoundingClientRect();
-      const card = [...document.querySelectorAll('#card-content .bus')].find(c => {
+      const card = [...document.querySelectorAll('#card-content .bus:not(.ph)')].find(c => {
         const r = c.getBoundingClientRect();
         return r.top >= box.top && r.bottom <= box.bottom;
       });
@@ -66,7 +66,9 @@ async function stopMidScrollRoundTrip() {
     await page.evaluate(() => window.__tpbus.back());
     await page.waitForFunction(() => window.__tpbus.screen === 'stop');
     await page.waitForFunction(
-      top => document.querySelectorAll('#card-content .bus').length > 0 && Math.abs(document.getElementById('cards').scrollTop - top) <= 2,
+      top =>
+        document.querySelectorAll('#card-content .bus:not(.ph)').length > 0 &&
+        Math.abs(document.getElementById('cards').scrollTop - top) <= 2,
       before.scroll,
       { timeout: 15000 },
     );
@@ -116,7 +118,7 @@ async function routePeekRestoreAtExpand() {
   try {
     await openStop(page);
     await waitCards(page);
-    await page.evaluate(() => document.querySelector('#card-content .bus').click());
+    await page.evaluate(() => document.querySelector('#card-content .bus:not(.ph)').click());
     await page.waitForFunction(() => window.__tpbus.screen === 'route');
     await page.evaluate(() => window.__tpbus.ctl.settle(0));
     await waitSettled(page, 0);
