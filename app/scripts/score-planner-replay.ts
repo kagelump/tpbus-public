@@ -105,19 +105,27 @@ const report: Record<string, unknown> = { day, passes: passes.length, trips: tri
 const RIDE_TIMES = arg('--ride-times');
 const rideTimes = RIDE_TIMES ? parseRideTimes(JSON.parse(readFileSync(RIDE_TIMES, 'utf8'))) : null;
 if (RIDE_TIMES && !rideTimes) throw new Error(`${RIDE_TIMES}: not a ride-times pack`);
-const timed = new Map<number, TransitNetwork>();
-const timedAt = (at: number) => {
+// measuredRides: the measured ride times only (routes with no published headway keep the hourly guess).
+const timed = new Map<string, TransitNetwork>();
+const timedAt = (at: number, rides: boolean) => {
   const b = rideBucket(at);
-  return timed.get(b) ?? timed.set(b, timedNetwork(net, rideTimes!, b)).get(b)!;
+  const k = `${b}|${rides}`;
+  let t = timed.get(k);
+  if (!t) {
+    t = timedNetwork(net, rideTimes!, b);
+    if (rides) t = { ...t, patterns: t.patterns.map(({ measuredHeadwayMin: _, ...p }) => p) };
+    timed.set(k, t);
+  }
+  return t;
 };
-const measured = rideTimes ? ['measured', 'measuredLive'] : [];
+const measured = rideTimes ? ['measured', 'measuredLive', 'measuredRides'] : [];
 for (const mode of [...Object.keys(modes), ...Object.keys(live), ...measured]) {
   const { wait, net: fixedNet } = modes[mode] ?? { net };
   const results: (ReplayResult & { time: string; band: string })[] = [];
   for (const time of od.times)
     for (const c of od.cases) {
       const departAt = Date.parse(`${day}T${time}:00+08:00`);
-      const planNet = mode.startsWith('measured') ? timedAt(departAt) : fixedNet;
+      const planNet = mode.startsWith('measured') ? timedAt(departAt, mode === 'measuredRides') : fixedNet;
       const liveWaits = mode === 'measuredLive' ? live.liveFirst! : live[mode];
       const p = plan(planNet, { from: c.from, to: c.to, departAt }, { wait: liveWaits?.(c, departAt) ?? wait });
       results.push({ ...replayCase(net, tripIndex, oracle, { id: c.id, departAt, plan: p }, c), time, band: c.band });
