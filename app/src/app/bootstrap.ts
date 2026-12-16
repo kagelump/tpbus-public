@@ -2192,11 +2192,11 @@ export function bootstrap(env: AppEnv): void {
         shapes: source => geo.cityShapes(source),
         writeLegs: legs => mapIntent.writePlan({ legs }),
         showSheet: detent => showPlanSheet(detent),
-        frame: (points, detent) => {
+        frame: (points, detent, maxZoom) => {
           const stops = points.map(
             ([lon, lat], i) => ({ stopId: `plan:${i}`, location: { lon, lat } }) as unknown as routeMapCore.RouteMapStop,
           );
-          const cam = routeMapCore.fitRouteCamera(stops, routeFitViewport(detent), { allowSingle: true, minZoom: 10 });
+          const cam = routeMapCore.fitRouteCamera(stops, routeFitViewport(detent), { allowSingle: true, minZoom: 10, maxZoom });
           // After the sheet's opening move: a fit requested during it would be cut short by it.
           if (cam)
             void planOpening.then(() => {
