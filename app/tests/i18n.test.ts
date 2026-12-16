@@ -29,8 +29,8 @@ describe('route names', () => {
 
 describe('longRouteName: names that leave the badge', () => {
   it('is a code past six characters, not a number with words after it', () => {
-    for (const n of ['Linkou–MRT Zhongxiao Dunhua', '林口－捷運忠孝敦化站']) expect(longRouteName(n)).toBe(true);
-    for (const n of ['232 Express', 'R3 Shuttle', '307 Xizang Sanmin', '內湖幹線區1', '藍5', 'Blue 5'])
-      expect(longRouteName(n)).toBe(false);
+    for (const n of ['Linkou–MRT Zhongxiao Dunhua', '林口－捷運忠孝敦化站', '307 Xizang Sanmin', 'Renai Metro Bus'])
+      expect(longRouteName(n)).toBe(true);
+    for (const n of ['232 Express', 'R3 Shuttle', '內湖幹線區1', '藍5', 'Blue 5']) expect(longRouteName(n)).toBe(false);
   });
 });

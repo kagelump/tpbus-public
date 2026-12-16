@@ -70,9 +70,9 @@ export const routeNameText = (lang: Lang, zh: string, en?: string | null): strin
   nameFor(lang, zh, en)
     .replace(/^([A-Z]{0,2}\d+)(?=[A-Z][a-z])/, '$1 ')
     .replace(/^[a-z](?=[a-z]*\b)/, c => c.toUpperCase());
-/** A route name too long for the badge, which is built for numbers: its code (the first word) runs past six characters ("Linkou–…"), not
- * a number with a word after it ("232 Express", "R3 Shuttle"). */
-export const longRouteName = (name: string): boolean => /^\S{7,}/.test(name);
+/** A route name too long for the badge, which is built for numbers: its code (the first word) runs past six characters ("Linkou–…"), or
+ * the whole name past twelve ("307 Xizang Sanmin"); not a short number with a word after it ("232 Express", "R3 Shuttle"). */
+export const longRouteName = (name: string): boolean => name.length > 12 || /^\S{7,}/.test(name);
 const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** A calendar date in Taipei time (UTC+8): `2026年11月30日` / `30 Nov 2026`. Empty for an invalid time. */
 export function formatTaipeiDate(ms: number, lang: Lang): string {
