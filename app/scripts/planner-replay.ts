@@ -12,7 +12,7 @@
 //   as many rides as the planner allows (an earliest-arrival search over the observed trips)?
 // - Hops: how far are the planner's ride-time estimates (network.ts RIDE_*) from observed ride times, by time of day?
 import { distM } from '../src/core/geo';
-import { stopsNear, walkSeconds, type TransitNetwork } from '../src/core/planner/network';
+import { stopsNear, walkSeconds, type Pattern, type TransitNetwork } from '../src/core/planner/network';
 import { ACCESS_MAX_M, TRANSFER_BUFFER_S, WALK_ONLY_MAX_S, type Itinerary, type Plan } from '../src/core/planner/router';
 import { liveWait, type LiveArrival } from '../src/core/planner/live';
 import { headwayWait, taipeiLocal, type WaitProvider } from '../src/core/planner/timing';
@@ -199,14 +199,20 @@ export class TripIndex {
  * The day's trains, from the timetable: rail has no GPS here, so a train runs to its timetable, one every headway from the first (the
  * planner's own rail model: core/planner/rail.ts). Lets a plan with a metro leg replay, and the oracle ride the metro too. `from` and
  * `to` in epoch seconds. Synthetic trips have no observed positions (`observed` 0) and are not ride-time evidence.
+ * Each service runs at its own frequency (not the combined one the rider sees where services share track, which would double count),
+ * and a shared stretch (`a+b` patterns, rail.ts sharedStretches) carries the trains of the services that run along it.
  */
 export function railTrips(net: TransitNetwork, from: number, to: number): Trip[] {
   const out: Trip[] = [];
+  const byPattern = new Map<number, Trip[]>();
+  const trunk = (p: Pattern) => p.rail!.patternId.includes('+');
   net.patterns.forEach((p, pi) => {
-    if (!p.rail) return;
+    if (!p.rail || trunk(p)) return;
+    const own = { ...p, rail: { ...p.rail, sharers: p.rail.sharers.map(() => []) } };
+    const mine: Trip[] = [];
     let t = from;
     while (t < to) {
-      const w = headwayWait(p, 0, t * 1000);
+      const w = headwayWait(own, 0, t * 1000);
       if (!w) {
         t += 300;
         continue;
@@ -215,8 +221,22 @@ export function railTrips(net: TransitNetwork, from: number, to: number): Trip[]
       const dep = w.headwayS === undefined ? t + w.waitS : t;
       if (dep >= to) break;
       const at = Float64Array.from(p.at, x => dep + x - p.at[0]!);
-      out.push({ pattern: pi, busId: `rail:${pi}:${out.length}`, first: 0, firstObserved: 0, last: p.stops.length - 1, at, observed: 0 });
-      t = dep + Math.max(60, w.headwayS ?? headwayWait(p, 0, (dep + 1) * 1000)?.headwayS ?? 600);
+      mine.push({ pattern: pi, busId: `rail:${pi}:${mine.length}`, first: 0, firstObserved: 0, last: p.stops.length - 1, at, observed: 0 });
+      t = dep + Math.max(60, w.headwayS ?? headwayWait(own, 0, (dep + 1) * 1000)?.headwayS ?? 600);
+    }
+    byPattern.set(pi, mine);
+    out.push(...mine);
+  });
+  // A shared stretch: every train of a service whose stations include it in order, at that service's times there.
+  net.patterns.forEach((p, pi) => {
+    if (!p.rail || !trunk(p)) return;
+    const st = p.rail.stations;
+    for (const [bi, trains] of byPattern) {
+      const bs = net.patterns[bi]!.rail!.stations;
+      const k = bs.indexOf(st[0]!);
+      if (k < 0 || !st.every((s, i) => bs[k + i] === s)) continue;
+      for (const tr of trains)
+        out.push({ ...tr, pattern: pi, busId: `${tr.busId}@${pi}`, last: st.length - 1, at: tr.at.slice(k, k + st.length) });
     }
   });
   return out;

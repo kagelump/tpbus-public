@@ -324,6 +324,17 @@ describe('headwayWait', () => {
     const sundayLate = { ...pattern, service: { ...ALL_DAY, last: '23:00', holidayFirst: '06:00', holidayLast: '00:30' } };
     expect(headwayWait(sundayLate, 0, Date.UTC(2026, 11, 13, 16, 15))?.source).toBe('headway'); // Mon 00:15
   });
+  it('after midnight, never plans a late window that only today has', () => {
+    // Weekend last bus 00:30, weekday 23:00: Saturday 00:15 follows Friday (done at 23:00), not Saturday's own late night.
+    const late = { ...pattern, service: { ...ALL_DAY, last: '23:00', holidayFirst: '06:00', holidayLast: '00:30' } };
+    expect(headwayWait(late, 0, Date.UTC(2026, 11, 11, 16, 15))).toBeNull(); // Sat 00:15
+  });
+  it('bounds a weekend with only one published holiday end by the weekday one', () => {
+    const half = { ...pattern, service: { ...ALL_DAY, first: '06:00', last: '22:00', holidayFirst: '06:30', holidayLast: null } };
+    expect(headwayWait(half, 0, Date.UTC(2026, 11, 11, 19, 0))).toBeNull(); // Sat 03:00
+    expect(headwayWait(half, 0, Date.UTC(2026, 11, 12, 14, 30))).toBeNull(); // Sat 22:30
+    expect(headwayWait(half, 0, Date.UTC(2026, 11, 12, 2, 0))?.source).toBe('headway'); // Sat 10:00
+  });
   it('marks a route with no published headway as unknown', () => {
     const none = { ...pattern, service: { ...ALL_DAY, peakHeadway: null, offPeakHeadway: null } };
     expect(headwayWait(none, 0, WED_10)).toEqual({ waitS: 1800, maxS: 3600, source: 'unknown' });

@@ -105,7 +105,7 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt) => {
   let firstWaitS = 0;
   if (first !== null && last !== null) {
     if (last < first) last += 24 * 60; // runs past midnight
-    if (terminal < first && terminal + 24 * 60 <= last) terminal += 24 * 60; // after midnight, still yesterday's service
+    if (late) terminal += 24 * 60; // after midnight, still yesterday's service
     if (terminal > last) {
       // Today's last bus has gone; tomorrow's first may still be close (early morning).
       if (first + 24 * 60 - terminal > MAX_FIRST_BUS_WAIT_S / 60) return null;
@@ -156,11 +156,12 @@ function dayTimetable(pattern: Pattern, weekend: boolean): BusTimetable {
   const read =
     svc?.holidayFirst !== undefined && !svc.varies?.some(f => f === 'first' || f === 'last' || f === 'holidayFirst' || f === 'holidayLast');
   if (svc && weekend && read && holidayWindow) {
-    // Holiday headways where published, else the weekday off-peak (weekends have no peak).
+    // Holiday headways where published, else the weekday off-peak (weekends have no peak). A window end published only for weekdays
+    // bounds the weekend too.
     const h = pick(svc.holidayOffPeakHeadway, svc.holidayPeakHeadway, null) ?? pick(svc.offPeakHeadway, svc.peakHeadway, null);
     return {
-      first: clockMinute(svc.holidayFirst),
-      last: clockMinute(svc.holidayLast),
+      first: clockMinute(svc.holidayFirst) ?? clockMinute(svc.first),
+      last: clockMinute(svc.holidayLast) ?? clockMinute(svc.last),
       peak: pick(svc.holidayPeakHeadway, svc.holidayOffPeakHeadway, null) ?? h,
       offPeak: h,
       off: notRunning(svc.note, 0),
