@@ -351,7 +351,8 @@ export class PlanPicker {
     if (!w) return;
     if (w.scrollX || w.scrollY) w.scrollTo(0, 0);
     const vv = w.visualViewport;
-    const covered = vv ? Math.max(0, Math.round(w.innerHeight - vv.height - vv.offsetTop)) : 0;
+    // Not less the visual viewport's offset: iOS shifts it while a list is dragged, and the inset dropped mid-scroll (rows stayed hidden).
+    const covered = vv ? Math.max(0, Math.round(w.innerHeight - vv.height)) : 0;
     if (this.tracking) this.el.style.setProperty('--pk-keyboard', `${covered}px`);
     else if (!covered) this.listen(false);
   };

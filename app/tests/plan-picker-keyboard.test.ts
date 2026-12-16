@@ -93,6 +93,9 @@ describe('plan picker and the keyboard', () => {
     vv.height = 508; // the keyboard is up
     vv.dispatchEvent(new Event('resize'));
     expect(el.style.getPropertyValue('--pk-keyboard')).toBe('336px');
+    vv.offsetTop = 188; // iOS shifts the visual viewport while the list is dragged: the inset stays
+    vv.dispatchEvent(new Event('scroll'));
+    expect(el.style.getPropertyValue('--pk-keyboard')).toBe('336px');
     p.hide();
     expect(el.style.getPropertyValue('--pk-keyboard')).toBe('');
   });
