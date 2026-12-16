@@ -512,6 +512,8 @@ export interface StepNames {
   /** The start is the rider's live location (its walk hands no start to the maps app). */
   originYou: boolean;
   destination: string;
+  /** The destination is an MRT station (a station end): a trip that ends on the train gets off there, one row for both. */
+  destinationStation?: boolean;
 }
 
 export function optionSteps(it: Itinerary, index: Pick<StaticIndex, 'routes' | 'locations'>, lang: Lang, names: StepNames): PlanStep[] {
@@ -620,8 +622,18 @@ export function optionSteps(it: Itinerary, index: Pick<StaticIndex, 'routes' | '
     bi++;
   });
   const last = it.legs[it.legs.length - 1];
-  if (last && last.kind !== 'walk') out.push(alightStep(last));
   const at = taipeiClock(it.arriveAt);
+  if (last && last.kind !== 'walk' && names.destinationStation) {
+    out.push({
+      kind: 'place',
+      name: names.destination,
+      role: 'destination',
+      time: tr(lang, `約 ${at}`, `~${at}`),
+      aria: tr(lang, `在 ${names.destination} 下車，預計約 ${at} 抵達。`, `Get off at ${names.destination}, arriving about ${at}`),
+    });
+    return out;
+  }
+  if (last && last.kind !== 'walk') out.push(alightStep(last));
   out.push({
     kind: 'place',
     name: names.destination,

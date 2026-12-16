@@ -311,6 +311,69 @@ describe('PlanController', () => {
     expect(html).toContain('可能已經不準');
   });
 
+  it("holds the rider's option through the timetable pass, giving it up only when the live pass lacks it too", async () => {
+    // A second, hourly route S from B to D: the timetable never offers it; a live S bus soon at B makes R then S the best.
+    const two = (): StaticIndex => {
+      const idx = index();
+      const r = idx.sequences['tpe:R:0']!;
+      return {
+        ...idx,
+        routes: {
+          ...idx.routes,
+          'tpe:S': {
+            ...idx.routes['tpe:R']!,
+            id: 'tpe:S',
+            name: '藍2',
+            service: { 0: { ...ALL_DAY, peakHeadway: '6060', offPeakHeadway: '6060' } },
+          },
+        },
+        sequences: {
+          ...idx.sequences,
+          'tpe:S:0': [r[1]!, r[3]!].map((v, i) => ({ ...v, routeId: 'tpe:S', seq: i, stopId: `tpe:S:${i}` })),
+        },
+      };
+    };
+    const live = async (): Promise<ArrivalsResult> =>
+      ({
+        provider: 'test',
+        simulated: true,
+        sourceUpdatedAt: T0,
+        arrivals: [
+          { routeId: 'tpe:R', stopId: 'tpe:R:0', status: 'eta', etaSeconds: 240 },
+          { routeId: 'tpe:S', stopId: 'tpe:S:0', status: 'eta', etaSeconds: 500 },
+        ],
+      }) as unknown as ArrivalsResult;
+    const KEY = 'w|tpe:R:0:0-1|tpe:S:0:0-1|w';
+    for (const fails of [false, true]) {
+      const idx = two();
+      let gate: Promise<void> = Promise.resolve();
+      const c = controller({
+        index: () => idx,
+        arrivals: async () => {
+          await gate;
+          if (fails) throw new Error('offline');
+          return live();
+        },
+      });
+      await c.start(TRIP);
+      c.showAll(); // S is a similar option the sheet hides otherwise
+      let release!: () => void;
+      gate = new Promise<void>(r => (release = r));
+      // Back (or a refresh) to the option the rider chose: the timetable pass has no S bus.
+      const back = c.start(TRIP, KEY);
+      await new Promise(r => setTimeout(r, 0));
+      let v = c.view.get();
+      expect(v.liveNote).toBe('updating');
+      expect(v.rows.some(r => r.key === KEY)).toBe(false);
+      expect(v).toMatchObject({ selectedByUser: true, optionGone: false });
+      release();
+      await back;
+      v = c.view.get();
+      if (fails) expect(v).toMatchObject({ liveNote: 'failed', selectedByUser: false, optionGone: true });
+      else expect(v).toMatchObject({ liveNote: 'updated', selectedKey: KEY, selectedByUser: true, optionGone: false });
+    }
+  });
+
   it('refreshes an option the app picked without calling it gone', async () => {
     const clock = { now: T0 };
     const c = controller({}, clock);
@@ -585,6 +648,33 @@ describe('PlanController with the walking map', () => {
       await vi.advanceTimersByTimeAsync(0);
       for (let i = 0; i < 20; i++) await Promise.resolve();
       expect(c.view.get().steps.find(s => s.kind === 'walk')?.aria).toContain('依步道地圖');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('waits for a slow walking map once per session, not before every plan', async () => {
+    vi.useFakeTimers();
+    try {
+      const c = controller({ online: () => false, walks: () => new Promise(() => {}), pause: () => Promise.resolve() });
+      const done = c.start(TRIP);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(c.view.get().status).toBe('loading');
+      await vi.advanceTimersByTimeAsync(2500);
+      await done;
+      expect(c.view.get().status).toBe('ready');
+      // Another trip in the same session plans at once.
+      const again = c.start({ ...TRIP, to: { kind: 'place', name: '別處', poiId: 'n2', ...at(1150) } });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(c.view.get().status).toBe('ready');
+      await again;
+      // A new session waits again.
+      c.release();
+      const next = c.start(TRIP);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(c.view.get().status).toBe('loading');
+      await vi.advanceTimersByTimeAsync(2500);
+      await next;
     } finally {
       vi.useRealTimers();
     }

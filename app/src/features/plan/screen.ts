@@ -118,8 +118,8 @@ export class PlanScreen {
     const d = this.d;
     const v = d.controller.view.get();
     const sel = d.controller.selected();
-    // Start commits to the option shown: Back (from the trip or the ride opened instead) comes back to it.
-    if (sel) d.updateFrame(f => ({ ...f, selectedKey: sel.row.key }));
+    // Start commits to the option shown: it becomes the rider's choice, and Back (from the trip or the ride opened instead) comes back to it.
+    if (sel) this.select(sel.row.key);
     if (!sel || !v.to || !v.from?.you || v.trip.departAt !== null) return false;
     d.trip.start({ name: v.to.name, lat: v.to.lat, lon: v.to.lon }, sel.itinerary);
     d.updateFrame(f => ({ ...f, trip: true, selectedKey: sel.row.key }));

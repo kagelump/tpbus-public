@@ -393,11 +393,11 @@ function buildRail(metro: MetroNetwork, ids: readonly Id[], indexOf: ReadonlyMap
   const stationOf = new Int32Array(n).fill(-1);
   const platformS = new Float32Array(n);
   const complexIx = new Map<string, number>();
-  const exitsOf = new Map<string, { label: string; lat: number; lon: number }[]>();
+  const exitsOf = new Map<string, { label: string; lat: number; lon: number; station: string }[]>();
   for (const e of metro.exits) {
     let list = exitsOf.get(e.station);
     if (!list) exitsOf.set(e.station, (list = []));
-    list.push({ label: railExitLabel(e.exit), lat: e.lat, lon: e.lon });
+    list.push({ label: railExitLabel(e.exit), lat: e.lat, lon: e.lon, station: e.station });
   }
   const stations: RailNetworkInfo['stations'] = [];
   for (let s = busStops; s < n; s++) {

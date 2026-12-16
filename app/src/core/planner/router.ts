@@ -16,7 +16,7 @@ import { stopsNear, walkSeconds, type TransitNetwork } from './network';
 import { headwayWait, type WaitProvider, type WaitSource } from './timing';
 import { railPath } from './rail';
 
-type RailExitPoint = { label: string; lat: number; lon: number };
+type RailExitPoint = { label: string; lat: number; lon: number; station?: string };
 
 export interface LatLon {
   lat: number;
@@ -258,7 +258,7 @@ interface EndStop {
 
 const served = (net: TransitNetwork, s: number) => net.patternsAt[s + 1]! > net.patternsAt[s]!;
 
-/** A point this close to a station's building or one of its exits is at the station: a train ride starts or ends there, no walk. */
+/** A point this close to a station's building or one of its own exits is at the station: a trip to it ends there, no walk (atStation). */
 export const AT_STATION_M = 50;
 /** Stations of one complex whose buildings are this close are one place to a rider (台北車站 BL12 and R10; not A1, 400 m off). */
 const SAME_STATION_M = 100;
@@ -297,7 +297,7 @@ function endStops(net: TransitNetwork, p: PlanEnd, accessM: number, walks: Plann
     for (let k = 0; k < r.target.length; k++) {
       const stop = r.target[k]!;
       if (seen.has(stop) || !served(net, stop)) continue;
-      const e = atStation(net, p, accessM, {
+      const e = atStation(net, p, accessM, toPoint, {
         stop,
         s: r.s[k]!,
         straightM: distM(p.lat, p.lon, net.lat[stop]!, net.lon[stop]!),
@@ -317,7 +317,7 @@ function endStops(net: TransitNetwork, p: PlanEnd, accessM: number, walks: Plann
     const isStation = !!rail && rail.stationOf[a.stop]! >= 0;
     if (walks && !isStation) continue;
     if (!isStation && a.m > accessM) continue;
-    const e = atStation(net, p, accessM, { stop: a.stop, s: walkSeconds(a.m), straightM: a.m });
+    const e = atStation(net, p, accessM, toPoint, { stop: a.stop, s: walkSeconds(a.m), straightM: a.m });
     if (e) out.push(e);
   }
   return out;
@@ -326,24 +326,42 @@ function endStops(net: TransitNetwork, p: PlanEnd, accessM: number, walks: Plann
 /**
  * An MRT station's end of the walk: to its nearest exit, not its building (the building can be 100 m and more from where one goes in),
  * plus the street-to-platform allowance. The walk's time, metres and straight line move by the difference of the two straight lines.
- * A point within AT_STATION_M of the building or an exit is the station itself: no walk, no allowance. Null: its nearest exit is
- * farther than `accessM`. A bus stop as is.
+ * A plain point (no `station`) within AT_STATION_M of the building or one of its own exits (filed under it, or within SAME_STATION_M
+ * of it: a complex lists all its stations' exits, and 台北車站's M4 is A1's too, 400 m from it) is at the station. As the destination (`toPoint`) the
+ * trip ends there, by that exit; as the start the rider still goes down to the platform, so the allowance stays. Null: its nearest
+ * exit is farther than `accessM`. A bus stop as is.
  */
-function atStation(net: TransitNetwork, p: LatLon, accessM: number, e: EndStop): EndStop | null {
+function atStation(net: TransitNetwork, p: PlanEnd, accessM: number, toPoint: boolean, e: EndStop): EndStop | null {
   const rail = net.rail;
   const i = rail ? rail.stationOf[e.stop]! : -1;
   if (!rail || i < 0) return e;
   const st = rail.stations[i]!;
   let best = Infinity;
   let exit: RailExitPoint | undefined;
+  // The nearest of the station's own points: its building (no exit), or an exit in the same building.
+  let nearM = distM(p.lat, p.lon, st.lat, st.lon);
+  let nearExit: RailExitPoint | undefined;
   for (const x of st.exits) {
     const m = distM(p.lat, p.lon, x.lat, x.lon);
     if (m < best) {
       best = m;
       exit = x;
     }
+    if (m < nearM && (x.station === st.id || distM(st.lat, st.lon, x.lat, x.lon) <= SAME_STATION_M)) {
+      nearM = m;
+      nearExit = x;
+    }
   }
-  if (Math.min(best, distM(p.lat, p.lon, st.lat, st.lon)) <= AT_STATION_M) return atStop(e.stop);
+  if (nearM <= AT_STATION_M && !p.station) {
+    if (toPoint) return { ...atStop(e.stop), ...(nearExit ? { exit: nearExit } : {}) };
+    return {
+      stop: e.stop,
+      s: walkSeconds(nearM) + st.platformS,
+      straightM: nearM,
+      platformS: st.platformS,
+      ...(nearExit ? { exit: nearExit } : {}),
+    };
+  }
   if (!st.exits.length) return e.straightM > accessM ? null : { ...e, s: e.s + st.platformS, platformS: st.platformS };
   if (best > accessM) return null;
   const s = Math.max(walkSeconds(best), e.s + walkSeconds(best) - walkSeconds(e.straightM));

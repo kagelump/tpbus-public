@@ -212,6 +212,13 @@ export class PlanController {
   private walkPrep: TransitNetwork | null = null;
   /** Settles when the walking map's preparation for `walkPrep` is over, used or not. */
   private walkReady: Promise<void> | null = null;
+  /** The plan screen already waited for the walking map once (WALK_WAIT_MS): later plans don't wait again until it is released. */
+  private walkWaited = false;
+  /**
+   * The option the rider chose, missing from the timetable pass while the live pass is on its way: it may come back there, so the
+   * choice is kept until the final pass says it is gone.
+   */
+  private wanted: string | null = null;
   /** The last plan's request and live waits, to plan again once walks are ready. */
   private last: { run: number; req: PlanRequest; wait?: WaitProvider } | null = null;
 
@@ -371,6 +378,7 @@ export class PlanController {
    */
   async start(trip: PlanTrip, selectedKey: string | null = null, notice: PlanNotice | null = null): Promise<void> {
     const run = ++this.run;
+    this.wanted = null;
     const d = this.d;
     const lang = d.lang();
     const showAll = this.s.get().showAll && sameTrip(this.s.get().trip, trip);
@@ -420,7 +428,8 @@ export class PlanController {
     }
     let planning = this.planning();
     // Straight-line walks would be shown as final and then change: wait a little for the walking map, which is on its way.
-    if (!planning.walks && this.walkReady) {
+    if (!planning.walks && this.walkReady && !this.walkWaited) {
+      this.walkWaited = true;
       this.s.set({ ...resolved, status: 'loading', close });
       await Promise.race([this.walkReady, new Promise<void>(r => setTimeout(r, WALK_WAIT_MS))]);
       if (run !== this.run) return;
@@ -443,7 +452,13 @@ export class PlanController {
     try {
       live = await d.arrivals(accessLocations(net, req.from, ACCESS_MAX_M));
     } catch {
-      if (run === this.run) this.s.set({ ...this.s.get(), liveNote: 'failed' });
+      if (run === this.run) {
+        // The timetable plan is the final one: an option held for the live pass is gone.
+        const v = this.s.get();
+        const gone = this.wanted !== null;
+        this.wanted = null;
+        this.s.set({ ...v, liveNote: 'failed', ...(gone ? { selectedByUser: false, optionGone: true } : {}) });
+      }
       return; // the headway plan stands, each wait labelled as such
     }
     if (run !== this.run) return;
@@ -465,12 +480,16 @@ export class PlanController {
       if (walk) shown = { ...shown, options: shown.options.filter(o => o === walk || o.itinerary.arriveAt < walk.itinerary.arriveAt) };
     }
     const rows = shown.options.map(o => o.row);
+    const was = this.wanted ?? v.selectedKey;
     const { key: selectedKey, gone } = pickOption(
       rows.map(r => r.key),
-      v.selectedKey,
+      was,
       v.selectedByUser,
       p === v.plan,
     );
+    // The live pass may bring the rider's option back: until it is in, the choice is held, not given up.
+    const hold = gone && liveNote === 'updating';
+    this.wanted = hold ? was : null;
     this.put({
       ...v,
       status,
@@ -480,8 +499,8 @@ export class PlanController {
       itineraries: shown.options.map(o => o.itinerary),
       hidden: shown.hidden,
       selectedKey,
-      selectedByUser: v.selectedByUser && !gone,
-      optionGone: v.optionGone || gone,
+      selectedByUser: v.selectedByUser && (!gone || hold),
+      optionGone: v.optionGone || (gone && !hold),
       withMetro: !!this.net?.metro,
     });
   }
@@ -496,6 +515,7 @@ export class PlanController {
           origin: v.from?.name ?? '',
           originYou: !!v.from?.you && v.from.lastAt === undefined,
           destination: v.to?.name ?? '',
+          destinationStation: !!stationEnd(v.trip.to).station,
         })
       : [];
     const hasBus = !!it?.legs.some(l => l.kind !== 'walk');
@@ -504,7 +524,9 @@ export class PlanController {
 
   select(key: string): void {
     const v = this.s.get();
-    if (v.rows.some(r => r.key === key)) this.put({ ...v, selectedKey: key, selectedByUser: true, optionGone: false });
+    if (!v.rows.some(r => r.key === key)) return;
+    this.wanted = null;
+    this.put({ ...v, selectedKey: key, selectedByUser: true, optionGone: false });
   }
 
   /** The option shown, with its itinerary. */
@@ -557,7 +579,7 @@ export class PlanController {
     const passed = v.trip.departAt !== null && v.trip.departAt < this.d.now();
     const stale = v.trip.departAt === null && this.d.now() - v.plannedAt > RESUME_REPLAN_MS;
     if (!passed && !stale) return false;
-    await this.start(v.trip, v.selectedByUser ? v.selectedKey : null, v.notice?.kind === 'lastFix' ? null : v.notice);
+    await this.start(v.trip, v.selectedByUser ? (this.wanted ?? v.selectedKey) : null, v.notice?.kind === 'lastFix' ? null : v.notice);
     return true;
   }
 
@@ -575,6 +597,8 @@ export class PlanController {
 
   release(): void {
     this.run++;
+    this.wanted = null;
+    this.walkWaited = false;
     this.s.set(IDLE);
   }
 }
