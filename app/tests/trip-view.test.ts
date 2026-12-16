@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 // features/trip model and view (Ryan's v2 active-trip design, 2026-12-11): only "now", badges and times, no sentences.
 import { describe, expect, it } from 'vitest';
 import type { BusRow } from '../src/core/trip/buses';
@@ -5,7 +6,9 @@ import type { TripState } from '../src/core/trip/trip';
 import type { Itinerary } from '../src/core/planner/router';
 import type { StaticIndex } from '../src/core/types';
 import { distanceText, tripView } from '../src/features/trip/model';
-import { tripPillHtml, tripSheetHtml } from '../src/features/trip/view';
+import { TripSheetView, tripPillHtml, tripSheetHtml } from '../src/features/trip/view';
+import type { PlanStep } from '../src/features/plan/model';
+import type { PlanSheetUi } from '../src/features/plan/view';
 
 const T = Date.UTC(2026, 11, 11, 11, 0); // 19:00 Taipei
 const stop = (id: string, lat: number) => ({ kind: 'stop' as const, locationId: id, lat, lon: 121.5 });
@@ -134,5 +137,102 @@ describe('trip view HTML', () => {
     const html = tripPillHtml(tripView(base, ROWS, INDEX, 'en'), 'en');
     expect(html).toContain('士林夜市');
     expect(html).toContain('aria-label="End trip"');
+  });
+});
+
+describe('armed trip (trip detail)', () => {
+  const armed: TripState = { ...base, stage: 'armed', armed: { origin: { lat: 25, lon: 121.5 }, departAt: null, inPlace: false } };
+  const STEPS: PlanStep[] = [
+    { kind: 'place', name: '台北車站', role: 'origin', time: null, aria: '台北車站' },
+    { kind: 'walk', min: 2, maps: null, aria: '步行約 2 分' },
+    {
+      kind: 'ride',
+      ride: { routes: ['信義幹線'], colorIndex: 0, first: true } as unknown as Extract<PlanStep, { kind: 'ride' }>['ride'],
+      stops: 6,
+      change: null,
+      routeId: 'tpe:R1',
+      direction: 0,
+      boarding: 2,
+      fromLocationId: 'tpe:A',
+      fromStopName: '捷運台北101/世貿站',
+      aria: '搭 信義幹線',
+    },
+    { kind: 'place', name: '士林夜市', role: 'destination', time: '約 19:20', aria: '士林夜市' },
+  ];
+  const UI: PlanSheetUi = { timePanel: null, maps: { target: 'apple', named: true }, now: T };
+
+  it('from elsewhere: guidance starts at the first stop, with its live times', () => {
+    const v = tripView(armed, ROWS, INDEX, 'zh-Hant', { now: T, steps: STEPS });
+    if (v.now.kind !== 'armed') throw new Error(v.now.kind);
+    expect([v.now.reason, v.now.status, v.now.countdown]).toEqual(['origin', '到 捷運台北101/世貿站 後開始導引', null]);
+    expect(v.now.rows.map(r => r.timeText)).toEqual(['進站', '6 分', '~12 分']);
+    expect(v.steps).toBe(STEPS);
+    const en = tripView(armed, ROWS, INDEX, 'en', { now: T });
+    if (en.now.kind !== 'armed') throw new Error(en.now.kind);
+    expect(en.now.status).toBe('Guidance starts when you reach 捷運台北101/世貿站');
+  });
+  it('later: leaves at the time, counting down under an hour; location off says how to get guidance', () => {
+    const later: TripState = {
+      ...armed,
+      armed: { ...armed.armed!, departAt: T + 30 * 60_000 },
+      itinerary: { ...IT, departAt: T + 40 * 60_000, legs: IT.legs.map(l => ({ ...l, departAt: T + 45 * 60_000 })) },
+    };
+    const v = tripView(later, ROWS, INDEX, 'en', { now: T });
+    if (v.now.kind !== 'armed') throw new Error(v.now.kind);
+    expect([v.now.reason, v.now.status, v.now.countdown]).toEqual(['later', 'Leaves at 19:40', 'in 40 min']);
+    // Today's live times are not the later bus's: none listed until the first ride is close.
+    expect(v.now.rows).toEqual([]);
+    const close = tripView(later, ROWS, INDEX, 'en', { now: T + 35 * 60_000 });
+    if (close.now.kind !== 'armed') throw new Error(close.now.kind);
+    expect([close.now.reason, close.now.rows.length]).toEqual(['origin', 3]);
+    const far = tripView(later, [], INDEX, 'zh-Hant', { now: T - 3_600_000 });
+    if (far.now.kind !== 'armed') throw new Error(far.now.kind);
+    expect([far.now.status, far.now.countdown]).toEqual(['19:40 出發', null]);
+    const off = tripView(later, [], INDEX, 'zh-Hant', { now: T, locationOff: true });
+    if (off.now.kind !== 'armed') throw new Error(off.now.kind);
+    expect(off.now.status).toBe('開啟定位即可導引');
+    expect(tripSheetHtml(off, 'zh-Hant')).toContain('class="tp-status is-action" data-act="locate"');
+  });
+  it('HTML: the status, Start now, the first stop, and the plan timeline whose rows open nothing', () => {
+    const html = tripSheetHtml(tripView(armed, ROWS, INDEX, 'en', { now: T, steps: STEPS }), 'en', UI);
+    expect(html).toContain('<p class="tp-status">Guidance starts when you reach');
+    expect(html).toContain('data-act="now"');
+    expect(html).toContain('<span>Start now</span>');
+    expect(html).toContain('class="pl-steps"');
+    expect(html).toContain('class="pl-ride is-still"');
+    expect(html).not.toContain('<button type="button" class="pl-ride"');
+    // Only "now" is announced; the timeline is reading matter.
+    expect(html.indexOf('aria-live')).toBeLessThan(html.indexOf('tp-steps'));
+  });
+  it('the timeline stays while walking and waiting, and goes once riding', () => {
+    expect(tripView(base, ROWS, INDEX, 'en', { steps: STEPS }).steps).toBe(STEPS);
+    expect(tripView({ ...base, stage: 'ride' }, [], INDEX, 'en', { steps: STEPS }).steps).toEqual([]);
+  });
+  it("walking: the distance with its minutes (the plan's with no fix)", () => {
+    const legs = IT.legs.map((l, i) => (i === 0 ? { ...l, arriveAt: T + 3 * 60_000 } : l));
+    const walk: TripState = { ...base, stage: 'walk', itinerary: { ...IT, legs } };
+    const v = tripView(walk, [], INDEX, 'en');
+    if (v.now.kind !== 'walk') throw new Error(v.now.kind);
+    expect([v.now.distance, v.now.minutes]).toEqual(['~100 m', '~3 min']);
+    // From a fix: the straight line's estimate (about 600 m away).
+    const away = tripView({ ...walk, last: { lat: 25.001 - 600 / 111_195, lon: 121.5, at: T } }, [], INDEX, 'zh-Hant');
+    if (away.now.kind !== 'walk') throw new Error(away.now.kind);
+    expect([away.now.distance, away.now.minutes]).toEqual(['~600 m', '約 10 分']);
+  });
+  it('the sheet turns its buttons into Start now and turning location on', () => {
+    const sheet = document.createElement('div');
+    const pill = document.createElement('div');
+    const calls: string[] = [];
+    const view = new TripSheetView(
+      sheet,
+      pill,
+      { end: () => calls.push('end'), startNow: () => calls.push('now'), locate: () => calls.push('locate') },
+      { maps: () => UI.maps, now: () => T },
+    );
+    view.render(tripView(armed, ROWS, INDEX, 'en', { now: T, locationOff: true, steps: STEPS }), 'en');
+    sheet.querySelector<HTMLElement>('[data-act="now"]')!.click();
+    sheet.querySelector<HTMLElement>('[data-act="locate"]')!.click();
+    pill.querySelector<HTMLElement>('.tp-end')!.click();
+    expect(calls).toEqual(['now', 'locate', 'end']);
   });
 });

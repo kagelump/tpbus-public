@@ -96,10 +96,12 @@ export const CATALOG_FIELDS = {
     live: ['yes', 'no'],
     metro: ['yes', 'no'],
   },
-  // One per active trip (after Start), at its end: how far it got, whether the rider was seen boarding, how often it re-planned.
+  // One per trip (after Start), at its end: how it started (guided now, or armed until the rider was in position), how far it got,
+  // whether the rider was seen boarding, how often it re-planned.
   trip_ended: {
     outcome: ['arrived', 'ended', 'other'],
-    furthest: ['walk', 'wait', 'ride', 'get_off', 'final_walk', 'arrived'],
+    start: ['now', 'armed'],
+    furthest: ['armed', 'walk', 'wait', 'ride', 'get_off', 'final_walk', 'arrived'],
     boarded: ['yes', 'no'],
     replans: ['0', '1', '2_plus'],
     rides: ['0', '1', '2_plus'],

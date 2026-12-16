@@ -556,19 +556,22 @@ export class PlanController {
     });
   }
 
+  /** An itinerary's step timeline, named for this plan's ends (the started trip's detail uses it too). */
+  stepsOf(it: Itinerary, lang: Lang, v: PlanView = this.s.get()): PlanStep[] {
+    return optionSteps(it, this.d.index(), lang, {
+      origin: v.from?.name ?? '',
+      originYou: !!v.from?.you && v.from.lastAt === undefined,
+      destination: v.to?.name ?? '',
+      destinationStation: !!stationEnd(v.trip.to).station,
+    });
+  }
+
   /** Set the view, with the selected option's timeline worked out. */
   private put(v: PlanView) {
     const i = v.rows.findIndex(r => r.key === v.selectedKey);
     const it = i >= 0 ? v.itineraries[i] : undefined;
     const lang = this.d.lang();
-    const steps = it
-      ? optionSteps(it, this.d.index(), lang, {
-          origin: v.from?.name ?? '',
-          originYou: !!v.from?.you && v.from.lastAt === undefined,
-          destination: v.to?.name ?? '',
-          destinationStation: !!stationEnd(v.trip.to).station,
-        })
-      : [];
+    const steps = it ? this.stepsOf(it, lang, v) : [];
     const hasBus = !!it?.legs.some(l => l.kind !== 'walk');
     this.s.set({ ...v, steps, fareSummary: it && hasBus ? fareLine(this.fareOf(it), lang) : null });
   }

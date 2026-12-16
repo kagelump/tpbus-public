@@ -8,8 +8,12 @@ import type { Batch, BusFix, VehicleKey } from '../src/core/prediction/types';
 import { BoardingDetector } from '../src/core/trip/boarding';
 import { ARRIVING_S, busRows, tripCandidates } from '../src/core/trip/buses';
 import {
+  armedFrom,
+  armedReady,
+  armTrip,
   currentBus,
   remainingLegs,
+  tripActivate,
   startTrip,
   stopsLeft,
   tripBoarded,
@@ -299,5 +303,56 @@ describe('BoardingDetector', () => {
     expect(d.wantsFeeds(T0 + 60_000)).toEqual([]);
     for (const s of [0, 20, 40]) d.batch(poll([report('tpe:A-1', 'tpe:A', 0, T0 + s * 1000)], T0 + (s + 15) * 1000));
     expect(d.match).toBeNull();
+  });
+});
+
+describe('armed trip (trip detail)', () => {
+  const armed = (departAt: number | null = null, fromX = -900) => {
+    const s = tripTo(2100, fromX);
+    return armTrip(s.destination, s.itinerary, { origin: at(fromX), departAt }, null);
+  };
+  it('holds a plan from elsewhere with no fix and no guidance, all of it on the map', () => {
+    const s = armed();
+    expect(s.stage).toBe('armed');
+    expect(s.last).toBeNull();
+    expect(currentBus(s)?.from.locationId).toBe('tpe:S0');
+    expect(remainingLegs(s)).toEqual(s.itinerary.legs);
+    expect(armedReady(s, T0)).toBe(false);
+    // A quiet re-plan never touches an armed trip.
+    expect(tripReplan(s, s.itinerary)).toBe(s);
+  });
+  it('is in position near the first stop or at the chosen start, not anywhere else', () => {
+    const s = armed();
+    expect(tripFix(s, fix(-3000, T0), NET).armed?.inPlace).toBe(false);
+    expect(tripFix(s, fix(-890, T0), NET).armed?.inPlace).toBe(true); // at the chosen start
+    const near = tripFix(s, fix(-80, T0), NET);
+    expect(near.armed?.inPlace).toBe(true);
+    expect(near.stage).toBe('armed'); // the fix alone never activates: the controller checks the time too
+    expect(armedReady(near, T0)).toBe(true);
+    // Leaving again: no longer in position.
+    expect(tripFix(near, fix(-3000, T0 + 60_000), NET).armed?.inPlace).toBe(false);
+  });
+  it('waits for a later departure until shortly before its first ride', () => {
+    const later = T0 + 2 * 3_600_000;
+    const p = plan(NET, { from: at(-900), to: at(2100), departAt: later });
+    const it = p.itineraries.find(i => i.legs.some(l => l.kind === 'bus'))!;
+    let s = armTrip({ name: 'Place', ...at(2100) }, it, { origin: at(-900), departAt: later }, null);
+    s = tripFix(s, fix(-80, T0), NET);
+    expect(armedReady(s, T0)).toBe(false);
+    const from = armedFrom(s);
+    expect(from).toBe(currentBus(s)!.departAt - TRIP.armLeadMs);
+    expect(armedReady(s, from)).toBe(true);
+  });
+  it('activates into the walk (or straight to waiting at the stop), from its last fix', () => {
+    const away = tripActivate(tripFix(armed(), fix(-890, T0), NET));
+    expect(away.stage).toBe('walk');
+    expect(away.armed).toBeUndefined();
+    const there = tripActivate(tripFix(armed(), fix(5, T0), NET));
+    expect(there.stage).toBe('wait');
+    // No fix at all ("Start now" with poor location): walking to the first stop.
+    expect(tripActivate(armed()).stage).toBe('walk');
+    // Only an armed trip activates.
+    const active = tripTo(2100);
+    expect(tripActivate(active)).toBe(active);
   });
 });

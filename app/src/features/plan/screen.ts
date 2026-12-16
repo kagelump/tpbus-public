@@ -111,21 +111,32 @@ export class PlanScreen {
   }
 
   /**
-   * Start: the shown option becomes the active trip, and the sheet follows it (Ryan's v2 design: only "now"). Only for a trip from the
-   * rider's own location, leaving now; otherwise false (the caller opens the first ride's route instead).
+   * Start: the shown option becomes the trip, and the sheet follows it (Ryan's v2 design: only "now"). Always accepted: a trip from the
+   * rider's own location, leaving now, is guided at once; one from somewhere else or for later is armed (its detail, with the first
+   * ride's live times) and starts guiding by itself once the rider is in position. False only with no option to start.
    */
   startTrip(): boolean {
     const d = this.d;
     const v = d.controller.view.get();
     const sel = d.controller.selected();
-    // Start commits to the option shown: it becomes the rider's choice, and Back (from the trip or the ride opened instead) comes back to it.
+    // Start commits to the option shown: it becomes the rider's choice, and Back from the trip comes back to it.
     if (sel) this.select(sel.row.key);
-    if (!sel || !v.to || !v.from?.you || v.trip.departAt !== null) return false;
-    d.trip.start({ name: v.to.name, lat: v.to.lat, lon: v.to.lon }, sel.itinerary);
+    if (!sel || !v.to) return false;
+    const now = v.from?.you && v.trip.departAt === null;
+    const it = sel.itinerary;
+    d.trip.start({ name: v.to.name, lat: v.to.lat, lon: v.to.lon }, it, {
+      steps: lang => d.controller.stepsOf(it, lang),
+      ...(now ? {} : { arm: { origin: v.from ? { lat: v.from.lat, lon: v.from.lon } : null, departAt: v.trip.departAt } }),
+    });
     d.updateFrame(f => ({ ...f, trip: true, selectedKey: sel.row.key }));
     this.unsub?.();
     this.showTrip('half');
     return true;
+  }
+
+  /** "Start now" on an armed trip. */
+  startNow(): void {
+    this.d.trip.startNow();
   }
 
   /**
@@ -169,7 +180,8 @@ export class PlanScreen {
       this.tripFramed = key;
       const riding = s.stage === 'ride' || s.stage === 'getOff';
       const pts = riding ? lines[0]!.points : lines.slice(0, 2).flatMap((l, i) => (i === 0 ? l.points : l.points.slice(0, 12)));
-      const here = s.last ? [[s.last.lon, s.last.lat] as const] : [];
+      // Armed: the trip's start, not the rider (who may be anywhere, even in another city).
+      const here = s.last && s.stage !== 'armed' ? [[s.last.lon, s.last.lat] as const] : [];
       d.frame([...pts, ...here], d.detent());
     }
   }

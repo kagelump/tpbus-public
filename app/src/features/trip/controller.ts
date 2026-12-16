@@ -2,6 +2,10 @@
 // feeds it: the rider's fixes, the live arrivals at the stop the rider is walking to or waiting at (every ARRIVALS_POLL_MS), and the bus
 // feed while the rider may have boarded (core/trip/boarding). Before boarding it re-plans quietly on each arrivals refresh: the same stop
 // updates its times, and another way takes over only when it arrives TRIP.replanGainMs sooner and no listed bus is pulling in. No DOM.
+//
+// An armed trip (a plan from somewhere else, or for later) shows its detail and the first ride's live times, guides nothing, and
+// becomes active by itself once the rider is in position and the time has come (core/trip `armedReady`), or on "Start now". It is
+// planned again as it activates (the plan's times have moved on): the first quiet re-plan keeps the same boarding and get-off stops.
 import { store, type ReadStore } from '../../core/store';
 import type { Lang } from '../../core/i18n';
 import { liveArrivals, liveWait, type LiveArrival } from '../../core/planner/live';
@@ -10,10 +14,31 @@ import { plan, type Itinerary, type PlannerWalks, type RideLeg } from '../../cor
 import type { Batch, SourceId } from '../../core/prediction/types';
 import { BoardingDetector } from '../../core/trip/boarding';
 import { busRows, tripCandidates, type BusRow } from '../../core/trip/buses';
-import { currentBus, startTrip, tripBoarded, tripFix, tripReplan, TRIP, type TripFix, type TripState } from '../../core/trip/trip';
+import {
+  armedFrom,
+  armedReady,
+  armTrip,
+  currentBus,
+  startTrip,
+  tripActivate,
+  tripBoarded,
+  tripFix,
+  tripReplan,
+  TRIP,
+  type TripFix,
+  type TripState,
+} from '../../core/trip/trip';
+import type { PlanStep } from '../plan/model';
 import type { ArrivalsResult, StaticIndex } from '../../core/types';
 import type { PlanDestination } from '../plan/model';
 import { tripView, type TripView } from './model';
+
+/** An armed start: where the plan starts, when it leaves (null: now), and its step timeline in a language. */
+export interface ArmOptions {
+  origin: { lat: number; lon: number } | null;
+  departAt: number | null;
+  steps(lang: Lang): PlanStep[];
+}
 
 export interface TripControllerDeps {
   index(): StaticIndex;
@@ -34,6 +59,8 @@ export interface TripControllerDeps {
   feedsChanged?(): void;
   /** The trip ended by itself (arrived and closed). */
   ended?(): void;
+  /** Location is off, denied or unsupported (an armed trip says how to get guidance). */
+  locationOff?(): boolean;
 }
 
 /** How often the stop's arrivals are read while walking or waiting. */
@@ -56,6 +83,8 @@ export class TripController {
   private cancelPoll: (() => void) | null = null;
   private cancelClose: (() => void) | null = null;
   private run = 0;
+  /** The plan's step timeline (the trip detail), shown before boarding. */
+  private steps: ((lang: Lang) => PlanStep[]) | null = null;
 
   constructor(private readonly d: TripControllerDeps) {}
 
@@ -68,13 +97,44 @@ export class TripController {
     return this.state;
   }
 
-  start(destination: PlanDestination, itinerary: Itinerary): void {
+  /**
+   * Start a trip on `itinerary`: active now, or armed (`arm`: a plan from somewhere else or for later). `steps`: the plan's timeline,
+   * shown under "now" until the first ride.
+   */
+  start(
+    destination: PlanDestination,
+    itinerary: Itinerary,
+    opts: { arm?: Omit<ArmOptions, 'steps'>; steps?: ArmOptions['steps'] } = {},
+  ): void {
     this.end();
     const run = ++this.run;
-    this.state = startTrip({ name: destination.name, lat: destination.lat, lon: destination.lon }, itinerary, this.d.fix());
+    const dest = { name: destination.name, lat: destination.lat, lon: destination.lon };
+    this.steps = opts.steps ?? null;
+    this.state = opts.arm ? armTrip(dest, itinerary, opts.arm, this.d.fix()) : startTrip(dest, itinerary, this.d.fix());
     this.unsubFix = this.d.onFix(f => this.onFix(f));
+    if (this.state.stage === 'armed' && armedReady(this.state, this.d.now())) return this.activate();
     this.sync();
     void this.poll(run);
+  }
+
+  /** Armed: still waiting to be in position or for the time. */
+  get armed(): boolean {
+    return this.state?.stage === 'armed';
+  }
+
+  /** "Start now" on an armed trip (the rider's location is poor, or they are ready early): guidance from here. */
+  startNow(): void {
+    if (this.state?.stage === 'armed') this.activate();
+  }
+
+  /** Armed → active, and plan again from here with live times (poll's quiet re-plan keeps the same stops when it can). */
+  private activate(): void {
+    const s = this.state;
+    if (!s) return;
+    this.state = tripActivate(s);
+    this.stopKey = ''; // the first stop's detector and rows again, now for boarding
+    this.sync();
+    void this.poll(this.run);
   }
 
   end(): void {
@@ -84,6 +144,7 @@ export class TripController {
     this.cancelClose?.();
     this.unsubFix = this.cancelPoll = this.cancelClose = null;
     this.state = null;
+    this.steps = null;
     this.detector = null;
     this.stopKey = '';
     this.rows = [];
@@ -130,7 +191,13 @@ export class TripController {
     if (!s) return;
     const before = this.feeds().join();
     this.detector?.rider(f);
-    this.set(tripFix(s, f, this.d.network()));
+    const next = tripFix(s, f, this.d.network());
+    if (next.stage === 'armed') {
+      this.state = next;
+      if (armedReady(next, this.d.now())) return this.activate();
+      return this.publish();
+    }
+    this.set(next);
     if (this.feeds().join() !== before) this.d.feedsChanged?.();
   }
 
@@ -175,13 +242,23 @@ export class TripController {
   private refreshRows(): void {
     const s = this.state;
     const leg = s && currentBus(s);
-    const waiting = s && (s.stage === 'walk' || s.stage === 'wait');
+    const waiting = s && (s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait');
     this.rows = leg && waiting && this.detector ? busRows(this.d.network(), this.detector.candidates, this.arrivals, this.d.now()) : [];
   }
 
   private publish(): void {
     const s = this.state;
-    this.s.set(s ? tripView(s, this.rows, this.d.index(), this.d.lang()) : null);
+    const lang = this.d.lang();
+    const before = s && (s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait');
+    this.s.set(
+      s
+        ? tripView(s, this.rows, this.d.index(), lang, {
+            now: this.d.now(),
+            locationOff: this.d.locationOff?.() ?? false,
+            steps: before && this.steps ? this.steps(lang) : [],
+          })
+        : null,
+    );
   }
 
   /** Read the stop's arrivals, re-plan quietly, and come back in ARRIVALS_POLL_MS while walking or waiting. */
@@ -190,7 +267,14 @@ export class TripController {
     this.cancelPoll = null;
     const s = this.state;
     const leg = s && currentBus(s);
-    if (!s || !leg || leg.kind !== 'bus' || !(s.stage === 'walk' || s.stage === 'wait')) {
+    // Armed: the time may have come with the rider already in position (no new fix to say so); the countdown moves on.
+    if (s?.stage === 'armed') {
+      if (armedReady(s, this.d.now())) return this.activate();
+      this.publish();
+    }
+    // A later departure reads no arrivals until its first ride is close (today's times are not its bus's).
+    const early = s?.stage === 'armed' && s.armed?.departAt != null && this.d.now() < armedFrom(s);
+    if (!s || !leg || leg.kind !== 'bus' || early || !(s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait')) {
       if (s && s.stage !== 'arrived') this.cancelPoll = this.d.after(ARRIVALS_POLL_MS, () => void this.poll(run));
       return;
     }

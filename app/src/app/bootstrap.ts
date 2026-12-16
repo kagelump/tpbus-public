@@ -2098,7 +2098,7 @@ export function bootstrap(env: AppEnv): void {
   let planLoading: Promise<LoadedPlan> | null = null;
   function loadPlan(): Promise<LoadedPlan> {
     return (planLoading ??= import('../features/plan/feature').then(feature => {
-      const { PlanController, PlanScreen, PlanSheetView, PlanPicker, TripController, TripSheetView, planStartNote } = feature;
+      const { PlanController, PlanScreen, PlanSheetView, PlanPicker, TripController, TripSheetView, mapsTarget } = feature;
       const planController = new PlanController({
         index: () => catIndex(),
         lang: () => uiLang(),
@@ -2114,8 +2114,7 @@ export function bootstrap(env: AppEnv): void {
         metro: metroMap.network,
         rideTimes: () => import('./ride-times-load').then(m => m.loadRideTimes()),
       });
-      // A tapped ride (or Start of a plan from elsewhere or for later): the route at its boarding stop, so its live arrivals there show;
-      // Back returns to the plan. The boarding occurrence's own stop id: on a loop route the same location can come twice.
+      // A tapped ride: the route at its boarding stop, so its live arrivals there show; Back returns to the plan. The boarding occurrence's own stop id: on a loop route the same location can come twice.
       const openPlanRide = (s: { routeId: string; direction: Direction; boarding: number; fromLocationId: string }) => {
         const visit = catIndex().sequences[`${s.routeId}:${s.direction}`]?.[s.boarding];
         void routeScreen.open(s.routeId, s.direction, {
@@ -2146,14 +2145,23 @@ export function bootstrap(env: AppEnv): void {
           return () => clearTimeout(t);
         },
         feedsChanged: () => syncJourneyFeed(),
+        locationOff: () => planHere().kind === 'none',
         ended: () => {
           if (router.mounted === 'plan') plan?.screen.endTrip();
         },
       });
+      // Where "Open in Maps" goes (the plan's and the trip detail's walks); asking for location, then `then` either way.
+      const sheetUi = { maps: () => mapsTarget(Capacitor.getPlatform(), navigator.userAgent), now: () => Date.now() };
+      const locate = (then: () => void) => void locationService.request({ ...LOCATE_NOW, purpose: 'locate' }).then(then, then);
       const planScreen = new PlanScreen({
         controller: planController,
         trip: tripController,
-        tripView: new TripSheetView($('trip-sheet'), $('trip-pill'), { end: () => planScreen.endTrip() }),
+        tripView: new TripSheetView(
+          $('trip-sheet'),
+          $('trip-pill'),
+          { end: () => planScreen.endTrip(), startNow: () => planScreen.startNow(), locate: () => locate(() => {}) },
+          sheetUi,
+        ),
         view: new PlanSheetView(
           $('plan-sheet'),
           {
@@ -2164,25 +2172,13 @@ export function bootstrap(env: AppEnv): void {
             pick: end => openPlanPicker(end),
             swap: () => planScreen.swap(),
             setDepartAt: ms => planScreen.setDepartAt(ms),
-            locate: () => {
-              void locationService.request({ ...LOCATE_NOW, purpose: 'locate' }).then(
-                () => planScreen.replan(),
-                () => planScreen.replan(),
-              );
-            },
+            locate: () => locate(() => planScreen.replan()),
             settings: () => openLocationSettings(),
             replan: () => planScreen.replan(),
-            // Start from the rider's location now: the active trip. Otherwise the plan's first bus route; a plan with no bus says why.
-            start: (s, bus) => planScreen.startTrip() || (bus ? openPlanRide(bus) : toast(planStartNote(uiLang()))),
+            // Start: the trip, guided now (from your location, leaving now) or armed until the rider is in position.
+            start: () => void planScreen.startTrip(),
           },
-          {
-            maps: () => {
-              const p = Capacitor.getPlatform();
-              const apple = p === 'ios' || /iPhone|iPad|Macintosh/.test(navigator.userAgent);
-              return { target: apple ? 'apple' : 'google', named: p !== 'web' };
-            },
-            now: () => Date.now(),
-          },
+          sheetUi,
         ),
         lang: () => uiLang(),
         index: () => catIndex(),

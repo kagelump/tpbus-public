@@ -9,7 +9,7 @@
 }
 /* The panel does not scroll: the 從 / 到 head (with ✕) stays at the top, the list scrolls, and Start is pinned at the bottom above the
    safe area, whole at every detent. */
-#plan-sheet .pl-panel {
+:is(#plan-sheet, #trip-sheet) .pl-panel {
   padding: 2px 14px calc(6px + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
@@ -17,12 +17,12 @@
   flex: 1;
   min-height: 0;
 }
-#plan-sheet .pl-head,
-#plan-sheet .pl-foot {
+:is(#plan-sheet, #trip-sheet) .pl-head,
+:is(#plan-sheet, #trip-sheet) .pl-foot {
   flex: none;
 }
 /* Out to the panel's edges, so a selected option's ring and focus rings are not clipped by the scroller. */
-#plan-sheet .pl-scroll {
+:is(#plan-sheet, #trip-sheet) .pl-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -45,7 +45,7 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   --line: #e0e5f2 !important;
 }
 /* Trip setup (design of 2026-12-11): a 從 / 到 box, swap, and one 出發時間 chip. */
-#plan-sheet .pl-sr {
+:is(#plan-sheet, #trip-sheet) .pl-sr {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -53,12 +53,12 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
-#plan-sheet .pl-head {
+:is(#plan-sheet, #trip-sheet) .pl-head {
   display: flex;
   align-items: stretch;
   gap: 8px;
 }
-#plan-sheet .pl-ends {
+:is(#plan-sheet, #trip-sheet) .pl-ends {
   flex: 1;
   min-width: 0;
   display: flex;
@@ -68,7 +68,7 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   background: var(--card, #fff);
   overflow: hidden;
 }
-#plan-sheet .pl-end {
+:is(#plan-sheet, #trip-sheet) .pl-end {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -81,48 +81,48 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   color: inherit;
   text-align: left;
 }
-#plan-sheet .pl-end + .pl-end {
+:is(#plan-sheet, #trip-sheet) .pl-end + .pl-end {
   border-top: 1px solid rgba(0, 0, 0, 0.08);
 }
-#plan-sheet .pl-end.is-empty .pl-end-name {
+:is(#plan-sheet, #trip-sheet) .pl-end.is-empty .pl-end-name {
   color: var(--muted, #5b6670);
 }
-#plan-sheet .pl-end-name {
+:is(#plan-sheet, #trip-sheet) .pl-end-name {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-#plan-sheet .pl-end-word {
+:is(#plan-sheet, #trip-sheet) .pl-end-word {
   font-size: 13px;
   color: var(--muted, #5b6670);
 }
-#plan-sheet .pl-end-icon {
+:is(#plan-sheet, #trip-sheet) .pl-end-icon {
   flex: none;
   width: 12px;
   height: 12px;
   border-radius: 50%;
   border: 2px solid #8a949c;
 }
-#plan-sheet .pl-end-icon.is-you {
+:is(#plan-sheet, #trip-sheet) .pl-end-icon.is-you {
   border-color: #fff;
   background: #2a7de1;
   box-shadow: 0 0 0 1.5px #2a7de1;
 }
-#plan-sheet .pl-end-icon.is-dest {
+:is(#plan-sheet, #trip-sheet) .pl-end-icon.is-dest {
   border: 0;
   background: #c9372c;
   border-radius: 50% 50% 50% 0;
   transform: rotate(-45deg);
 }
-#plan-sheet .pl-head-btns {
+:is(#plan-sheet, #trip-sheet) .pl-head-btns {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
 }
-#plan-sheet .pl-close,
-#plan-sheet .pl-swap {
+:is(#plan-sheet, #trip-sheet) .pl-close,
+:is(#plan-sheet, #trip-sheet) .pl-swap {
   border: 0;
   background: transparent;
   font-size: 18px;
@@ -130,21 +130,21 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   min-height: 44px;
   color: inherit;
 }
-#plan-sheet .pl-swap {
+:is(#plan-sheet, #trip-sheet) .pl-swap {
   border: 1px solid rgba(0, 0, 0, 0.12);
   border-radius: 10px;
   background: var(--card, #fff);
 }
-#plan-sheet .pl-swap[aria-disabled='true'] {
+:is(#plan-sheet, #trip-sheet) .pl-swap[aria-disabled='true'] {
   opacity: 0.4;
 }
-#plan-sheet .pl-when {
+:is(#plan-sheet, #trip-sheet) .pl-when {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
-#plan-sheet .pl-time-chip {
+:is(#plan-sheet, #trip-sheet) .pl-time-chip {
   flex: none;
   min-height: 36px;
   padding: 0 12px;
@@ -155,17 +155,17 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   font-size: 14px;
   color: inherit;
 }
-#plan-sheet .pl-time-chip.is-set {
+:is(#plan-sheet, #trip-sheet) .pl-time-chip.is-set {
   border-color: #146d50;
   background: #146d50;
   color: #fff;
 }
-#plan-sheet .pl-live-note {
+:is(#plan-sheet, #trip-sheet) .pl-live-note {
   font-size: 12px;
   color: var(--muted, #5b6670);
   text-align: right;
 }
-#plan-sheet .pl-time-panel {
+:is(#plan-sheet, #trip-sheet) .pl-time-panel {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -174,13 +174,13 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   background: var(--card, #fff);
   border: 1px solid rgba(0, 0, 0, 0.12);
 }
-#plan-sheet .pl-seg {
+:is(#plan-sheet, #trip-sheet) .pl-seg {
   display: flex;
   border: 1px solid #146d50;
   border-radius: 10px;
   overflow: hidden;
 }
-#plan-sheet .pl-seg-btn {
+:is(#plan-sheet, #trip-sheet) .pl-seg-btn {
   flex: 1;
   min-height: 40px;
   border: 0;
@@ -189,17 +189,17 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   font-size: 14px;
   color: #146d50;
 }
-#plan-sheet .pl-seg-btn[aria-checked='true'] {
+:is(#plan-sheet, #trip-sheet) .pl-seg-btn[aria-checked='true'] {
   background: #146d50;
   color: #fff;
 }
-#plan-sheet .pl-days {
+:is(#plan-sheet, #trip-sheet) .pl-days {
   display: flex;
   gap: 6px;
   overflow-x: auto;
 }
-#plan-sheet .pl-day,
-#plan-sheet .pl-step-btn {
+:is(#plan-sheet, #trip-sheet) .pl-day,
+:is(#plan-sheet, #trip-sheet) .pl-step-btn {
   flex: none;
   min-height: 36px;
   padding: 0 10px;
@@ -210,23 +210,23 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   font-size: 13px;
   color: inherit;
 }
-#plan-sheet .pl-day[aria-checked='true'] {
+:is(#plan-sheet, #trip-sheet) .pl-day[aria-checked='true'] {
   border-color: #146d50;
   background: rgba(20, 109, 80, 0.12);
   color: #146d50;
   font-weight: 600;
 }
-#plan-sheet .pl-clock {
+:is(#plan-sheet, #trip-sheet) .pl-clock {
   display: flex;
   align-items: center;
   gap: 6px;
 }
-#plan-sheet .pl-time-input {
+:is(#plan-sheet, #trip-sheet) .pl-time-input {
   min-height: 36px;
   font: inherit;
   font-size: 16px;
 }
-#plan-sheet .pl-time-done {
+:is(#plan-sheet, #trip-sheet) .pl-time-done {
   align-self: flex-end;
   min-height: 40px;
   padding: 0 18px;
@@ -237,7 +237,7 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   font: inherit;
   font-weight: 600;
 }
-#plan-sheet .pl-notice {
+:is(#plan-sheet, #trip-sheet) .pl-notice {
   margin: 0;
   display: flex;
   flex-wrap: wrap;
@@ -246,10 +246,10 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   font-size: 13px;
   color: #8a5a00;
 }
-#plan-sheet .pl-notice.is-leave-at {
+:is(#plan-sheet, #trip-sheet) .pl-notice.is-leave-at {
   color: var(--muted, #5b6670);
 }
-#plan-sheet .pl-link {
+:is(#plan-sheet, #trip-sheet) .pl-link {
   border: 0;
   background: transparent;
   padding: 0;
@@ -258,32 +258,32 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   color: #146d50;
   font-weight: 600;
 }
-#plan-sheet .pl-state {
+:is(#plan-sheet, #trip-sheet) .pl-state {
   margin: 4px 0;
 }
 /* No bus found: the puzzled bus buddy above the message. */
-#plan-sheet .pl-state.has-mascot .mascot {
+:is(#plan-sheet, #trip-sheet) .pl-state.has-mascot .mascot {
   display: block;
   width: 72px;
   height: auto;
   margin: 4px 0 8px;
 }
-#plan-sheet .pl-state-head {
+:is(#plan-sheet, #trip-sheet) .pl-state-head {
   margin: 0;
   font-weight: 600;
 }
-#plan-sheet .pl-state-line {
+:is(#plan-sheet, #trip-sheet) .pl-state-line {
   margin: 2px 0 0;
   font-size: 13px;
   color: var(--muted, #5b6670);
 }
-#plan-sheet .pl-state-actions {
+:is(#plan-sheet, #trip-sheet) .pl-state-actions {
   margin: 8px 0 0;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
-#plan-sheet .pl-state-btn {
+:is(#plan-sheet, #trip-sheet) .pl-state-btn {
   min-height: 40px;
   padding: 0 14px;
   border: 1px solid #146d50;
@@ -293,22 +293,22 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   font-size: 14px;
   color: #146d50;
 }
-#plan-sheet .pl-fare {
+:is(#plan-sheet, #trip-sheet) .pl-fare {
   font-size: 13px;
   font-weight: 600;
 }
-#plan-sheet .pl-fare-line {
+:is(#plan-sheet, #trip-sheet) .pl-fare-line {
   margin: 6px 0 0;
   font-size: 13px;
 }
-#plan-sheet .pl-ic {
+:is(#plan-sheet, #trip-sheet) .pl-ic {
   width: 1.1em;
   height: 1.1em;
   fill: currentColor;
   flex: none;
 }
 /* Open in Maps: a round icon on a walk row (44 px hit area); the walk-only trip's primary button keeps its words. */
-#plan-sheet .pl-maps {
+:is(#plan-sheet, #trip-sheet) .pl-maps {
   margin-left: auto;
   width: 44px;
   height: 44px;
@@ -318,7 +318,7 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   color: #146d50;
   text-decoration: none;
 }
-#plan-sheet .pl-maps .pl-ic {
+:is(#plan-sheet, #trip-sheet) .pl-maps .pl-ic {
   width: 36px;
   height: 36px;
   padding: 8px;
@@ -326,7 +326,7 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   border-radius: 50%;
   background: rgba(20, 109, 80, 0.12);
 }
-#plan-sheet .pl-maps.is-primary {
+:is(#plan-sheet, #trip-sheet) .pl-maps.is-primary {
   margin: 0;
   width: 100%;
   height: auto;
@@ -336,11 +336,11 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   color: #fff;
   font-weight: 600;
 }
-#plan-sheet .pl-status {
+:is(#plan-sheet, #trip-sheet) .pl-status {
   margin: 8px 0;
   color: var(--muted, #5b6670);
 }
-#plan-sheet .pl-options {
+:is(#plan-sheet, #trip-sheet) .pl-options {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -348,7 +348,7 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   flex-direction: column;
   gap: 8px;
 }
-#plan-sheet .pl-option {
+:is(#plan-sheet, #trip-sheet) .pl-option {
   width: 100%;
   text-align: left;
   display: flex;
@@ -361,31 +361,31 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   color: inherit;
   font: inherit;
 }
-#plan-sheet .pl-option[aria-pressed='true'] {
+:is(#plan-sheet, #trip-sheet) .pl-option[aria-pressed='true'] {
   border-color: #146d50;
   box-shadow: 0 0 0 2px rgba(20, 109, 80, 0.25);
 }
 /* An option's header: line 1 duration and label, line 2 arrival · fare. Each phrase stays whole; the fare drops to its own line first. */
-#plan-sheet .pl-top,
-#plan-sheet .pl-sub {
+:is(#plan-sheet, #trip-sheet) .pl-top,
+:is(#plan-sheet, #trip-sheet) .pl-sub {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 2px 8px;
 }
 /* The · sits in the gap before the fare and is clipped when the fare wraps to the start of a line. */
-#plan-sheet .pl-sub {
+:is(#plan-sheet, #trip-sheet) .pl-sub {
   margin-top: -4px;
   column-gap: 14px;
   overflow: hidden;
 }
-#plan-sheet .pl-dur,
-#plan-sheet .pl-label,
-#plan-sheet .pl-arrive,
-#plan-sheet .pl-fare {
+:is(#plan-sheet, #trip-sheet) .pl-dur,
+:is(#plan-sheet, #trip-sheet) .pl-label,
+:is(#plan-sheet, #trip-sheet) .pl-arrive,
+:is(#plan-sheet, #trip-sheet) .pl-fare {
   white-space: nowrap;
 }
-#plan-sheet .pl-sub .pl-arrive + .pl-fare::before {
+:is(#plan-sheet, #trip-sheet) .pl-sub .pl-arrive + .pl-fare::before {
   content: '·';
   display: inline-block;
   width: 14px;
@@ -394,14 +394,14 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   color: var(--muted, #5b6670);
   font-weight: 400;
 }
-#plan-sheet .pl-dur {
+:is(#plan-sheet, #trip-sheet) .pl-dur {
   font-size: 17px;
 }
-#plan-sheet .pl-arrive {
+:is(#plan-sheet, #trip-sheet) .pl-arrive {
   font-size: 13px;
   color: var(--muted, #5b6670);
 }
-#plan-sheet .pl-label {
+:is(#plan-sheet, #trip-sheet) .pl-label {
   padding: 1px 8px;
   border-radius: 999px;
   background: rgba(20, 109, 80, 0.12);
@@ -409,21 +409,21 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   font-size: 12px;
   font-weight: 600;
 }
-#plan-sheet .pl-top .pl-label {
+:is(#plan-sheet, #trip-sheet) .pl-top .pl-label {
   margin-left: auto;
 }
-#plan-sheet .pl-seq {
+:is(#plan-sheet, #trip-sheet) .pl-seq {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
 }
-#plan-sheet .pl-then {
+:is(#plan-sheet, #trip-sheet) .pl-then {
   color: #9aa3ab;
   font-size: 13px;
 }
 /* The walk mark: walker + minutes, always approximate. */
-#plan-sheet .pl-wk {
+:is(#plan-sheet, #trip-sheet) .pl-wk {
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -431,27 +431,27 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
-#plan-sheet .pl-wk.is-row {
+:is(#plan-sheet, #trip-sheet) .pl-wk.is-row {
   font-size: 14px;
   gap: 4px;
 }
 /* The ride primitive. WHO: one chip, interchangeable routes as segments. */
-#plan-sheet .pl-rp {
+:is(#plan-sheet, #trip-sheet) .pl-rp {
   display: inline-flex;
   align-items: center;
   border-radius: 8px;
 }
-#plan-sheet .pl-rp.is-live {
+:is(#plan-sheet, #trip-sheet) .pl-rp.is-live {
   background: #e2f3ea;
 }
-#plan-sheet .pl-rp.is-tight {
+:is(#plan-sheet, #trip-sheet) .pl-rp.is-tight {
   background: #fdeccf;
 }
-#plan-sheet .pl-rp.is-est {
+:is(#plan-sheet, #trip-sheet) .pl-rp.is-est {
   outline: 1px dashed #9aa3ab;
   outline-offset: -1px;
 }
-#plan-sheet .pl-rchip {
+:is(#plan-sheet, #trip-sheet) .pl-rchip {
   flex: none;
   white-space: nowrap;
   display: inline-flex;
@@ -463,33 +463,33 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   font-size: 14px;
   line-height: 22px;
 }
-#plan-sheet .pl-rseg {
+:is(#plan-sheet, #trip-sheet) .pl-rseg {
   padding: 0 7px;
 }
 /* A train: a round disc in the line's colour (MRT design §4); dark letters on a pale line. */
-#plan-sheet .pl-rchip.is-rail {
+:is(#plan-sheet, #trip-sheet) .pl-rchip.is-rail {
   border-radius: 999px;
   min-width: 22px;
   justify-content: center;
 }
-#plan-sheet .pl-rchip.is-rail.is-pale {
+:is(#plan-sheet, #trip-sheet) .pl-rchip.is-rail.is-pale {
   color: #1d1d1d;
 }
-#plan-sheet .pl-toward {
+:is(#plan-sheet, #trip-sheet) .pl-toward {
   font-size: 14px;
   font-weight: 600;
   white-space: normal;
   min-width: 0;
 }
 /* The Airport MRT's express: a small grey word after the direction (往 環北 直達). */
-#plan-sheet .pl-express {
+:is(#plan-sheet, #trip-sheet) .pl-express {
   margin-left: 4px;
   color: var(--muted, #5b6670);
   font-size: 12px;
   font-weight: 400;
 }
 /* A station exit: a small ring by the station's name (中山 ③). */
-#plan-sheet .pl-exit {
+:is(#plan-sheet, #trip-sheet) .pl-exit {
   display: inline-grid;
   place-items: center;
   min-width: 18px;
@@ -504,17 +504,17 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   line-height: 1;
   vertical-align: 1px;
 }
-#plan-sheet .pl-cwalk {
+:is(#plan-sheet, #trip-sheet) .pl-cwalk {
   color: var(--muted, #5b6670);
 }
-#plan-sheet .pl-rseg + .pl-rseg {
+:is(#plan-sheet, #trip-sheet) .pl-rseg + .pl-rseg {
   box-shadow: inset 1px 0 rgba(255, 255, 255, 0.55);
 }
-#plan-sheet .pl-rseg.is-more {
+:is(#plan-sheet, #trip-sheet) .pl-rseg.is-more {
   background: rgba(255, 255, 255, 0.18);
 }
 /* WHEN: live (dot, bold green number) and estimate (grey, ↻, 每) share nothing. */
-#plan-sheet .pl-rwhen {
+:is(#plan-sheet, #trip-sheet) .pl-rwhen {
   display: inline-flex;
   align-items: center;
   gap: 3px;
@@ -522,36 +522,36 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   font-size: 13px;
   white-space: nowrap;
 }
-#plan-sheet .pl-rwhen b {
+:is(#plan-sheet, #trip-sheet) .pl-rwhen b {
   font-size: 15px;
 }
-#plan-sheet .pl-rwhen.is-live {
+:is(#plan-sheet, #trip-sheet) .pl-rwhen.is-live {
   color: #0b7a4b;
 }
-#plan-sheet .pl-dot {
+:is(#plan-sheet, #trip-sheet) .pl-dot {
   width: 7px;
   height: 7px;
   margin-right: 2px;
   border-radius: 50%;
   background: #1f9d6c;
 }
-#plan-sheet .pl-rwhen.is-tight {
+:is(#plan-sheet, #trip-sheet) .pl-rwhen.is-tight {
   color: #8a4b00;
 }
-#plan-sheet .pl-tight-word {
+:is(#plan-sheet, #trip-sheet) .pl-tight-word {
   margin-left: 6px;
   font-size: 12px;
 }
-#plan-sheet .pl-rwhen.is-est {
+:is(#plan-sheet, #trip-sheet) .pl-rwhen.is-est {
   color: var(--muted, #5b6670);
   font-weight: 400;
 }
 /* The last train of the night: named instead of a frequency; amber and bold within 15 minutes. */
-#plan-sheet .pl-rwhen.is-last.is-soon {
+:is(#plan-sheet, #trip-sheet) .pl-rwhen.is-last.is-soon {
   color: #8a4b00;
   font-weight: 700;
 }
-#plan-sheet .pl-more {
+:is(#plan-sheet, #trip-sheet) .pl-more {
   align-self: flex-start;
   border: 0;
   background: transparent;
@@ -562,22 +562,22 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   padding: 0 4px;
 }
 /* The steps: a rail. Nodes sit on a 3 px line; walks are dotted; a change sits in an amber block. */
-#plan-sheet .pl-steps {
+:is(#plan-sheet, #trip-sheet) .pl-steps {
   list-style: none;
   margin: 8px 0 0;
   padding: 0;
 }
-#plan-sheet .pl-step {
+:is(#plan-sheet, #trip-sheet) .pl-step {
   position: relative;
   font-size: 15px;
 }
-#plan-sheet .pl-step.is-place {
+:is(#plan-sheet, #trip-sheet) .pl-step.is-place {
   display: flex;
   align-items: center;
   gap: 12px;
   min-height: 32px;
 }
-#plan-sheet .pl-node {
+:is(#plan-sheet, #trip-sheet) .pl-node {
   flex: none;
   width: 12px;
   height: 12px;
@@ -587,24 +587,24 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   border: 3px solid var(--pl-c, #5b6670);
   background: var(--card, #fff);
 }
-#plan-sheet .pl-step.is-origin .pl-node {
+:is(#plan-sheet, #trip-sheet) .pl-step.is-origin .pl-node {
   border-color: #2a7de1;
   background: #2a7de1;
   box-shadow: 0 0 0 3px #fff inset;
 }
-#plan-sheet .pl-step.is-destination .pl-node {
+:is(#plan-sheet, #trip-sheet) .pl-step.is-destination .pl-node {
   border-color: #d93a2b;
   background: #d93a2b;
 }
-#plan-sheet .pl-step.is-alight .pl-name {
+:is(#plan-sheet, #trip-sheet) .pl-step.is-alight .pl-name {
   color: var(--muted, #5b6670);
 }
-#plan-sheet .pl-at {
+:is(#plan-sheet, #trip-sheet) .pl-at {
   margin-left: auto;
   font-size: 13px;
   color: var(--muted, #5b6670);
 }
-#plan-sheet .pl-wrow {
+:is(#plan-sheet, #trip-sheet) .pl-wrow {
   display: flex;
   align-items: center;
   min-height: 44px;
@@ -612,7 +612,7 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   padding-left: 19px;
   border-left: 2px dotted #9aa3ab;
 }
-#plan-sheet .pl-ride {
+:is(#plan-sheet, #trip-sheet) .pl-ride {
   width: 100%;
   display: flex;
   align-items: center;
@@ -625,50 +625,50 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   font: inherit;
   color: inherit;
 }
-#plan-sheet .pl-ride .pl-node {
+:is(#plan-sheet, #trip-sheet) .pl-ride .pl-node {
   align-self: flex-start;
   margin-top: 6px;
 }
-#plan-sheet .pl-rbody {
+:is(#plan-sheet, #trip-sheet) .pl-rbody {
   flex: 1;
   display: flex;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
 }
-#plan-sheet .pl-stop {
+:is(#plan-sheet, #trip-sheet) .pl-stop {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-#plan-sheet .pl-rline {
+:is(#plan-sheet, #trip-sheet) .pl-rline {
   display: flex;
   flex-wrap: wrap;
   row-gap: 2px;
   align-items: center;
   gap: 4px;
 }
-#plan-sheet .pl-stops {
+:is(#plan-sheet, #trip-sheet) .pl-stops {
   margin-left: auto;
   flex: none;
   font-size: 13px;
   color: var(--muted, #5b6670);
 }
-#plan-sheet .pl-step.is-change {
+:is(#plan-sheet, #trip-sheet) .pl-step.is-change {
   margin: 4px -8px;
   padding: 2px 8px;
   border-radius: 12px;
   background: #f8efdc;
 }
-#plan-sheet .pl-step.is-change .is-alight .pl-node {
+:is(#plan-sheet, #trip-sheet) .pl-step.is-change .is-alight .pl-node {
   border-color: var(--pl-c0);
 }
 /* The same stop: one node, half the old bus's colour, half the new one's. */
-#plan-sheet .pl-step.is-change.is-same .pl-ride .pl-node {
+:is(#plan-sheet, #trip-sheet) .pl-step.is-change.is-same .pl-ride .pl-node {
   border-color: var(--pl-c0) var(--pl-c) var(--pl-c) var(--pl-c0);
   transform: rotate(-45deg);
 }
-#plan-sheet .pl-start {
+:is(#plan-sheet, #trip-sheet) .pl-start {
   width: 100%;
   min-height: 52px;
   display: flex;
@@ -683,12 +683,12 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   font-size: 17px;
   font-weight: 600;
 }
-#plan-sheet .pl-start .pl-rp {
+:is(#plan-sheet, #trip-sheet) .pl-start .pl-rp {
   background: #fff;
   border-radius: 9px;
   padding: 2px;
 }
-#plan-sheet .pl-state.is-close {
+:is(#plan-sheet, #trip-sheet) .pl-state.is-close {
   display: flex;
   align-items: center;
   padding: 10px 12px;

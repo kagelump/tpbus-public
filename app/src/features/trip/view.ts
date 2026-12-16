@@ -5,6 +5,7 @@ import { tr, type Lang } from '../../core/i18n';
 import { TOKENS } from '../../presentation/tokens';
 import { esc } from '../../ui/cards';
 import { ICON } from '../plan/ride-view';
+import { planStepsHtml, type PlanSheetUi } from '../plan/view';
 import type { Badge, RowView, StripDot, TrainView, TripNow, TripView } from './model';
 
 /** The planned route's badge wears its line's colour on the map (the first palette slot, as the plan draws it). */
@@ -57,13 +58,28 @@ function stripHtml(dots: readonly StripDot[], lang: Lang, colour?: string): stri
 
 function nowHtml(n: TripNow, lang: Lang): string {
   switch (n.kind) {
+    case 'armed': {
+      // Trip detail: the status line in place of the instruction (location off: it turns location on), "Start now" for a rider whose
+      // location is poor, then the first stop as the wait stage shows it.
+      const status =
+        n.reason === 'location'
+          ? `<button type="button" class="tp-status is-action" data-act="locate">${esc(n.status)}</button>`
+          : `<p class="tp-status">${esc(n.status)}${n.countdown ? `<span class="tp-count-down">${esc(n.countdown)}</span>` : ''}</p>`;
+      return `<div class="tp-armed">${status}<button type="button" class="tp-now" data-act="now">${ICON.play}<span>${esc(
+        tr(lang, '現在開始', 'Start now'),
+      )}</span></button></div><p class="tp-stop">${PIN}${esc(n.place)}${exitRing(n.exit)}</p>${
+        n.train ? trainHtml(n.train, 'small', lang) : rowsHtml(n.rows)
+      }`;
+    }
     case 'walk':
-      return `<div class="tp-head">${WALKER}<div><b class="tp-big">${esc(n.distance)}</b><span class="tp-place">${esc(n.place)}${exitRing(
-        n.exit,
-      )}</span></div></div>${n.train ? trainHtml(n.train, 'small', lang) : rowsHtml(n.rows)}`;
+      return `<div class="tp-head">${WALKER}<div><b class="tp-big">${esc(n.distance)}</b><span class="tp-mins">${esc(
+        n.minutes,
+      )}</span><span class="tp-place">${esc(n.place)}${exitRing(n.exit)}</span></div></div>${
+        n.train ? trainHtml(n.train, 'small', lang) : rowsHtml(n.rows)
+      }`;
     case 'wait':
       // In the station: the direction is the big thing (what the rider checks on the platform); no number is large.
-      return `<p class="tp-stop">${PIN}${esc(n.place)}</p>${n.train ? trainHtml(n.train, 'big', lang) : rowsHtml(n.rows)}`;
+      return `<p class="tp-stop">${PIN}${esc(n.place)}${exitRing(n.exit)}</p>${n.train ? trainHtml(n.train, 'big', lang) : rowsHtml(n.rows)}`;
     case 'ride':
     case 'getOff': {
       // What follows. A next train shows its direction (underground there is no fix to move the sheet to its platform, so this hint is
@@ -105,9 +121,22 @@ function nowHtml(n: TripNow, lang: Lang): string {
   }
 }
 
-/** The sheet's "now". */
-export function tripSheetHtml(v: TripView, lang: Lang): string {
-  return `<div class="tp-panel is-${v.now.kind}" role="status" aria-live="polite">${nowHtml(v.now, lang)}</div>`;
+/** The plan's timeline under "now" until the first ride (rows open nothing: a route page would leave the trip). */
+function stepsHtml(v: TripView, lang: Lang, ui: PlanSheetUi | undefined): string {
+  if (!v.steps.length || !ui) return '';
+  return `<section class="tp-steps" aria-label="${esc(tr(lang, '行程', 'Your trip'))}"><h2 class="tp-steps-head">${esc(
+    tr(lang, '行程', 'Your trip'),
+  )}</h2>${planStepsHtml(v.steps, lang, ui, true)}</section>`;
+}
+
+/** The sheet's "now", and the trip's steps below it before the first ride. */
+export function tripSheetHtml(v: TripView, lang: Lang, ui?: PlanSheetUi): string {
+  // Only "now" is announced: the timeline below it is reading matter.
+  return `<div class="tp-panel is-${v.now.kind}"><div class="tp-now-box" role="status" aria-live="polite">${nowHtml(v.now, lang)}</div>${stepsHtml(
+    v,
+    lang,
+    ui,
+  )}</div>`;
 }
 
 /** The destination pill: where to and about when, and ✕ to end. */
@@ -123,10 +152,16 @@ export class TripSheetView {
   constructor(
     private readonly sheet: HTMLElement,
     private readonly pill: HTMLElement,
-    a: { end(): void },
+    a: { end(): void; startNow?(): void; locate?(): void },
+    private readonly ui?: { maps(): PlanSheetUi['maps']; now(): number },
   ) {
     pill.addEventListener('click', e => {
       if ((e.target as HTMLElement).closest('.tp-end')) a.end();
+    });
+    sheet.addEventListener('click', e => {
+      const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
+      if (act === 'now') a.startNow?.();
+      else if (act === 'locate') a.locate?.();
     });
   }
   render(v: TripView | null, lang: Lang): void {
@@ -136,7 +171,8 @@ export class TripSheetView {
       return;
     }
     // Only what changed: most fixes change nothing shown, and rebuilding would drop a screen reader's focus on ✕.
-    const sheet = tripSheetHtml(v, lang),
+    const ui = this.ui && { timePanel: null, maps: this.ui.maps(), now: this.ui.now() };
+    const sheet = tripSheetHtml(v, lang, ui),
       pill = tripPillHtml(v, lang);
     if (sheet !== this.sheetHtml) this.sheet.innerHTML = this.sheetHtml = sheet;
     if (pill !== this.pillHtml) this.pill.innerHTML = this.pillHtml = pill;

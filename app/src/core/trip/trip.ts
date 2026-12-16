@@ -16,13 +16,18 @@
 // fixes in a row are away from the boarding station (one stray fix from a platform, by Wi-Fi or cell, is not enough). The ride ends as
 // a bus ride does, near the get-off station's exit; at a change of line inside a station (no fix underground) the trip moves on to
 // the next train as soon as a fix places the rider along it. Between fixes nothing moves.
+//
+// Armed (trip detail): Start is always accepted. A plan that cannot be followed yet (it starts somewhere the rider is not, or leaves
+// later) is held in `armed` in front of those stages: the same page, no guidance. It becomes active by itself (`armedReady`, then
+// `tripActivate`) once the rider is in position (near the first boarding stop or station, or at the chosen start) and, for a later
+// departure, the first ride is close (TRIP.armLeadMs). Nothing is assumed about a fix while armed: there may be none.
 import { distM } from '../geo';
 import type { Itinerary, Leg, RideLeg } from '../planner/router';
 import type { TransitNetwork } from '../planner/network';
 import type { VehicleKey } from '../prediction/types';
 import type { Direction, Id } from '../types';
 
-export type TripStage = 'walk' | 'wait' | 'ride' | 'getOff' | 'finalWalk' | 'arrived';
+export type TripStage = 'armed' | 'walk' | 'wait' | 'ride' | 'getOff' | 'finalWalk' | 'arrived';
 
 export interface TripFix {
   lat: number;
@@ -65,6 +70,8 @@ export interface TripState {
   railAway?: TripFix | null;
   /** When the rider arrived. */
   arrivedAt: number | null;
+  /** Armed only: where the plan starts (null: unknown) and whether the rider has been placed there or at the first boarding stop. */
+  armed?: { origin: { lat: number; lon: number } | null; departAt: number | null; inPlace: boolean };
 }
 
 /** Thresholds: starting values from the design (active-trip-v2.md), to tune on real rides. */
@@ -107,6 +114,10 @@ export const TRIP = {
   /** A train: an away fix confirms the ride only this long after the first and with an accuracy at least this good. */
   railConfirmMs: 15_000,
   railAwayAccuracyM: 50,
+  /** Armed: at the plan's chosen start within this. */
+  armOriginM: 60,
+  /** Armed: guidance starts no sooner than this before the first ride leaves (a later departure). */
+  armLeadMs: 15 * 60_000,
 } as const;
 
 /** A ride, bus or train. */
@@ -136,6 +147,38 @@ export function startTrip(destination: TripState['destination'], itinerary: Itin
     arrivedAt: null,
   };
   return fix ? tripFix(s, fix, null) : s;
+}
+
+/**
+ * Arm a trip that cannot be followed yet: its detail shows, nothing is guided. `origin`: the plan's chosen start; `departAt`: the
+ * chosen departure (null: now).
+ */
+export function armTrip(
+  destination: TripState['destination'],
+  itinerary: Itinerary,
+  armed: { origin: { lat: number; lon: number } | null; departAt: number | null },
+  fix: TripFix | null,
+): TripState {
+  const s: TripState = { ...startTrip(destination, itinerary, null), stage: 'armed', armed: { ...armed, inPlace: false } };
+  return fix ? tripFix(s, fix, null) : s;
+}
+
+/** When an armed trip may start guiding (epoch ms): TRIP.armLeadMs before its first ride leaves (the trip's start for a walk). */
+export function armedFrom(s: TripState): number {
+  const ride = currentBus(s);
+  return (ride?.departAt ?? s.itinerary.departAt) - TRIP.armLeadMs;
+}
+
+/** An armed trip whose rider is in position, at a time it can start (any time, for a plan leaving now): activate it. */
+export function armedReady(s: TripState, now: number): boolean {
+  const a = s.armed;
+  return s.stage === 'armed' && !!a?.inPlace && (a.departAt === null || now >= armedFrom(s));
+}
+
+/** Armed → active: walking to the first stop (or waiting at it, or the place for a walk), from the last fix if there is one. */
+export function tripActivate(s: TripState): TripState {
+  if (s.stage !== 'armed') return s;
+  return startTrip(s.destination, s.itinerary, s.last);
 }
 
 /** The current or next ride (bus or train). */
@@ -243,6 +286,13 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
   const v = speed(s.last, f);
   let n: TripState = { ...s, last: f };
   const b = currentBus(n);
+  if (n.stage === 'armed') {
+    const a = n.armed;
+    const inPlace =
+      (b ? near(f, b.from, TRIP.passedM) || near(f, street(b.from), TRIP.passedM) : false) ||
+      (!!a?.origin && near(f, a.origin, TRIP.armOriginM));
+    return a ? { ...n, armed: { ...a, inPlace } } : n;
+  }
   // A train: on board once a fix is at a later station of the ride (the get-off one included), or, having been at the boarding station,
   // two good fixes in a row away from it.
   if (b?.kind === 'rail' && (n.stage === 'walk' || n.stage === 'wait')) {
@@ -388,6 +438,7 @@ export function tripReplan(s: TripState, itinerary: Itinerary): TripState {
 export function remainingLegs(s: TripState): Leg[] {
   const legs = s.itinerary.legs;
   if (s.stage === 'arrived') return [];
+  if (s.stage === 'armed') return legs.slice();
   if (s.bus < 0) {
     const last = legs.at(-1);
     return last?.kind === 'walk' ? [last] : [];

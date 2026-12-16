@@ -4,7 +4,9 @@
 import { taipeiClock } from '../../core/intercity-schedule';
 import { nameFor, routeNameText, tr, type Lang } from '../../core/i18n';
 import type { BusRow, BusTime } from '../../core/trip/buses';
-import { currentBus, nextBus, stopsLeft, tripTarget, type TripState } from '../../core/trip/trip';
+import { armedFrom, currentBus, nextBus, stopsLeft, tripTarget, type TripState } from '../../core/trip/trip';
+import { WALK_DETOUR, WALK_M_PER_MIN } from '../../core/walk';
+import type { PlanStep } from '../plan/model';
 import { distM } from '../../core/geo';
 import type { StaticIndex } from '../../core/types';
 import type { Itinerary, RideLeg } from '../../core/planner/router';
@@ -49,9 +51,35 @@ export interface TrainView {
   label: string;
 }
 
+/** Why an armed trip is not guiding yet: away from its start, leaving later, or location off. */
+export type ArmedReason = 'origin' | 'later' | 'location';
+
 export type TripNow =
-  | { kind: 'walk'; distance: string; place: string; rows: RowView[]; train?: TrainView; exit?: string }
-  | { kind: 'wait'; place: string; rows: RowView[]; train?: TrainView }
+  /**
+   * Trip detail (armed): a status line in place of the instruction, then the first stop with its live times (or its train), as the
+   * wait stage shows them. `countdown`: "還有 25 分" under an hour before a later departure.
+   */
+  | {
+      kind: 'armed';
+      reason: ArmedReason;
+      status: string;
+      countdown: string | null;
+      place: string;
+      exit?: string;
+      rows: RowView[];
+      train?: TrainView;
+    }
+  | {
+      kind: 'walk';
+      distance: string;
+      /** "約 4 分" / "~4 min": the walk's time (from here when there is a fix, else the plan's). */
+      minutes: string;
+      place: string;
+      rows: RowView[];
+      train?: TrainView;
+      exit?: string;
+    }
+  | { kind: 'wait'; place: string; rows: RowView[]; train?: TrainView; exit?: string }
   | {
       kind: 'ride' | 'getOff';
       /** Null until the feed names the bus. */
@@ -80,6 +108,15 @@ export interface TripView {
   place: string;
   arrive: string;
   now: TripNow;
+  /** The plan's step timeline under "now", until the first ride (empty while riding and after). */
+  steps: PlanStep[];
+}
+
+/** What the trip view needs besides the state: the time (the countdown), location availability, the plan's timeline. */
+export interface TripViewContext {
+  now?: number;
+  locationOff?: boolean;
+  steps?: PlanStep[];
 }
 
 const routeName = (index: Pick<StaticIndex, 'routes'>, id: string, lang: Lang) => {
@@ -167,7 +204,13 @@ function spoken(name: string, t: BusTime, lang: Lang): string {
 export const MAX_ROWS = 3;
 
 /** The trip sheet's view. `rows`: the buses at the current stop (core/trip/buses `busRows`), soonest first. */
-export function tripView(s: TripState, rows: readonly BusRow[], index: Pick<StaticIndex, 'routes' | 'locations'>, lang: Lang): TripView {
+export function tripView(
+  s: TripState,
+  rows: readonly BusRow[],
+  index: Pick<StaticIndex, 'routes' | 'locations'>,
+  lang: Lang,
+  ctx: TripViewContext = {},
+): TripView {
   const leg = currentBus(s);
   const rowViews = (): RowView[] =>
     rows.slice(0, MAX_ROWS).map(r => {
@@ -182,17 +225,56 @@ export function tripView(s: TripState, rows: readonly BusRow[], index: Pick<Stat
   const here = s.last;
   const target = tripTarget(s);
   const away = here ? distM(here.lat, here.lon, target.lat, target.lon) : null;
-  const pill = { place: s.destination.name, arrive: `~${taipeiClock(s.itinerary.arriveAt)}` };
+  const before = s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait';
+  const pill = { place: s.destination.name, arrive: `~${taipeiClock(s.itinerary.arriveAt)}`, steps: before ? (ctx.steps ?? []) : [] };
   switch (s.stage) {
+    case 'armed': {
+      const train = leg && trainView(leg, lang);
+      const place = leg ? endName(index, leg.from, lang) : s.destination.name;
+      const now = ctx.now ?? 0;
+      const later = s.armed?.departAt != null && ctx.now !== undefined && now < armedFrom(s);
+      // Live times are for buses now: a later departure lists none until its first ride is close (a train keeps its frequency).
+      const reason: ArmedReason = ctx.locationOff ? 'location' : later ? 'later' : 'origin';
+      const leave = taipeiClock(s.itinerary.departAt);
+      const status =
+        reason === 'location'
+          ? tr(lang, '開啟定位即可導引', 'Turn on location for guidance')
+          : reason === 'later'
+            ? tr(lang, `${leave} 出發`, `Leaves at ${leave}`)
+            : tr(lang, `到 ${place} 後開始導引`, `Guidance starts when you reach ${place}`);
+      const left = Math.ceil((s.itinerary.departAt - now) / 60_000);
+      const countdown =
+        reason === 'later' && left > 0 && left < 60 ? tr(lang, `還有 ${left} 分`, left === 1 ? 'in 1 min' : `in ${left} min`) : null;
+      return {
+        ...pill,
+        now: {
+          kind: 'armed',
+          reason,
+          status,
+          countdown,
+          place,
+          ...(train && leg?.from.exit ? { exit: leg.from.exit } : {}),
+          rows: later ? [] : rowViews(),
+          ...(train ? { train } : {}),
+        },
+      };
+    }
     case 'walk': {
       const fromLeg = leg ? s.itinerary.legs[s.itinerary.legs.indexOf(leg) - 1] : undefined;
-      const m = away ?? (fromLeg?.kind === 'walk' ? fromLeg.straightM : 0);
+      const planned = fromLeg?.kind === 'walk' ? fromLeg : undefined;
+      const m = away ?? planned?.straightM ?? 0;
+      // From here: the straight line's estimate; with no fix, the plan's own minutes (along the walking map when it had one).
+      const min =
+        away === null && planned
+          ? Math.round((planned.arriveAt - planned.departAt) / 60_000)
+          : Math.round((m * WALK_DETOUR) / WALK_M_PER_MIN);
       const train = leg && trainView(leg, lang);
       return {
         ...pill,
         now: {
           kind: 'walk',
           distance: distanceText(m),
+          minutes: tr(lang, `約 ${Math.max(1, min)} 分`, `~${Math.max(1, min)} min`),
           place: leg ? endName(index, leg.from, lang) : '',
           rows: rowViews(),
           ...(train ? { train } : {}),
@@ -204,7 +286,13 @@ export function tripView(s: TripState, rows: readonly BusRow[], index: Pick<Stat
       const train = leg && trainView(leg, lang);
       return {
         ...pill,
-        now: { kind: 'wait', place: leg ? endName(index, leg.from, lang) : '', rows: rowViews(), ...(train ? { train } : {}) },
+        now: {
+          kind: 'wait',
+          place: leg ? endName(index, leg.from, lang) : '',
+          rows: rowViews(),
+          ...(train ? { train } : {}),
+          ...(train && leg?.from.exit ? { exit: leg.from.exit } : {}),
+        },
       };
     }
     case 'ride':
