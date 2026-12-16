@@ -1,8 +1,8 @@
-import { formatTaipeiDate, tr, type Lang } from '../../core/i18n';
+import { tr, type Lang } from '../../core/i18n';
 import { freshJourneyProgress, journeyView } from '../../core/journey';
 import type { JourneyProblem, JourneyState } from '../../core/journey-controller';
 import { stopKey } from '../../core/journey-controller';
-import { rideDisplayedOccurrence, type RideReason, type RideServiceResult } from '../../core/ride-reminder';
+import { rideDisplayedOccurrence, validRideStopLocation } from '../../core/ride-reminder';
 import type { EncodedPattern } from '../../core/geometry/roadshapes';
 import type { RouteDetail } from '../../core/route-detail';
 import type { Direction } from '../../core/types';
@@ -11,7 +11,9 @@ import { esc } from '../../ui/cards';
 import { setButtonName } from '../../ui/button-name';
 import { bellIcon, journeyBarMarkup } from '../../ui/journey-bar';
 import { journeyBar, journeyBell, onJourneyVariantChange } from '../../ui/journey-variants';
-import { serviceSelectionMarkup } from '../../ui/ride-service-select';
+
+/** The bell's reply (features/journey/bell-reply): loaded once a bell shows, out of the launch bundle. */
+type Reply = typeof import('./bell-reply');
 
 // Journey mode (design review v2): a bell in the route list turns the get-off alert on and off, problems show inline under the
 // stop, and a journey bar on every screen shows the ride with an End button. The native runtime owns the session; this module only
@@ -22,70 +24,6 @@ import { serviceSelectionMarkup } from '../../ui/ride-service-select';
 // it here from ui/ride-reminder.ts and gave the journey an owner: the bell's start flow (the preflight, the stop starting, the problem
 // under it) and the reminder's lifecycle are core/journey-controller's state, run by services/journey (`JourneyRuntime`). This class
 // keeps the DOM (the journey bar, the route list's bells, captions and problems) and the page's visibility events, and draws `state`.
-
-const SETTINGS_REASONS: RideReason[] = ['permission-location', 'permission-precise', 'permission-notification', 'location-disabled'];
-
-function reasonText(reason: RideReason, lang: Lang): string {
-  switch (reason) {
-    case 'permission-location':
-      return tr(lang, '請在設定中允許此 App 使用位置。', 'Allow location for this app in Settings.');
-    case 'permission-precise':
-      return tr(lang, '請在設定中開啟精確位置。', 'Enable precise location in Settings.');
-    case 'location-disabled':
-      return tr(lang, '請在裝置設定中啟用定位服務。', 'Enable location services in device settings.');
-    case 'permission-notification':
-      return tr(
-        lang,
-        '請在設定中允許此 App 的通知，才能提醒您下車，並在追蹤中斷時告訴您。',
-        'Allow notifications for this app in Settings, so it can alert you and tell you if tracking stops.',
-      );
-    case 'destination-passed':
-    case 'invalid-destination':
-      return tr(lang, '請在確認目前位置後，選擇前方的站點。', 'Confirm your current position and choose a stop ahead.');
-    case 'session-conflict':
-      return tr(lang, '通知已變更，請再試一次。', 'The alert changed. Try again.');
-    case 'ambiguous-branch':
-      return tr(lang, '無法確認所有行駛班次都會停靠這一站。', 'We couldn’t confirm that every service on this route stops here.');
-    case 'service-unavailable':
-      return tr(lang, '目前無法取得官方班次站序，請稍後再試。', 'Official service stop data is unavailable right now. Try again later.');
-    case 'service-incomplete':
-      return tr(
-        lang,
-        '官方資料未提供這條路線所有班次的站序。',
-        'Official data does not list the stop order for every service on this route.',
-      );
-    case 'service-mismatch':
-      return tr(
-        lang,
-        '官方班次站序與顯示的站序不一致，無法確認停靠順序。',
-        'Official service stop data doesn’t match the stops shown, so the stop order can’t be confirmed.',
-      );
-    case 'ambiguous-proximity':
-    case 'early-pass':
-      return tr(
-        lang,
-        '路線可能提前經過這個地點，無法判斷正確的提醒時機。',
-        'The route may pass this location earlier in the trip. A timely alert can’t be determined.',
-      );
-    case 'missing-stops':
-      return tr(lang, '這個方向缺少可用的站位資料。', 'This direction has missing stop locations.');
-    case 'unsupported-geometry':
-    case 'stop-alignment':
-    case 'unsupported-snapshot':
-      return tr(
-        lang,
-        '這個方向缺少明確站序或可靠的路線資料。',
-        'This direction needs an unambiguous stop order and complete route geometry.',
-      );
-    case 'session-interrupted':
-      return tr(lang, '系統已中斷背景追蹤。', 'The system interrupted background tracking.');
-    case 'notification-failed':
-    case 'submission-unknown':
-      return tr(lang, '無法確認系統已發出通知。請留意站名。', 'The app could not confirm the alert was delivered. Check the stop name.');
-    default:
-      return tr(lang, '目前無法開始或維持到站通知。', 'The app could not start or keep the alert running.');
-  }
-}
 
 /** `value` is the native snapshot index; the label shows the displayed position (a journey window starts mid-route). */
 interface RouteView {
@@ -119,6 +57,10 @@ export interface JourneyHost {
   language: () => Lang;
   /** The journey bar appeared, went, or changed size or side: re-run the layout that keeps clear of it. */
   layout: () => void;
+  /** Move the route list from code (`move`), so the app takes it for its own scroll, not the rider's, and keeps the new offset. */
+  scrollList?: (move: () => void) => void;
+  /** Say `text` in the app's live region (a new reply under a stop). */
+  announce?: (text: string) => void;
   simulated?: boolean;
 }
 
@@ -126,6 +68,14 @@ export class RideReminderUi {
   private currentView: RouteView | undefined;
   private barHeight = -1;
   private barSide = '';
+  private reply: Reply | undefined;
+  private replyLoading = false;
+  /** The reply module failed to load: no more loads at each paint, only the one scheduled retry and the rider's Retry. */
+  private replyFailed = false;
+  /** The problem last brought into view and said: a rebuilt sheet showing the same one again does neither. Each tap makes a new one. */
+  private replied: JourneyProblem | null = null;
+  private repliedWords = '';
+  private replyRetried = false;
 
   constructor(
     private readonly journey: JourneyRuntime,
@@ -269,6 +219,8 @@ export class RideReminderUi {
     const bellable = (occurrence: number) => occurrence > 0 && occurrence !== context;
     // The row variant prepares the selected stop when its row opens, so its bell starts in one tap.
     const { reminder, starting, problem: shownProblem, busy: operating } = this.state;
+    // No reply on screen: the next one, even the same words, is new.
+    if (!shownProblem) this.replied = null;
     if (placement === 'row' && selected !== null && expanded !== false && bellable(selected) && selected !== related && !operating) {
       void this.journey.prefetch(routeTarget(view), selected).catch(() => {});
     }
@@ -281,6 +233,9 @@ export class RideReminderUi {
     const passed = fresh ? shown(status.lastPassedOccurrence) : undefined;
     const routeKey = { routeId: detail.routeId, direction, lang };
 
+    const reply = this.reply;
+    let reveal: HTMLElement | undefined;
+    let announce = '';
     for (const li of stopList.querySelectorAll<HTMLElement>(':scope > .rd-li[data-occurrence]')) {
       const occurrence = Number(li.dataset.occurrence);
       const stop = stops.find(s => s.occurrence === occurrence);
@@ -291,8 +246,17 @@ export class RideReminderUi {
       const busy = starting === key;
       const actions = li.querySelector<HTMLElement>('.rd-expand-actions');
       const showBell = bellable(occurrence) && (placement === 'list' || (occurrence === selected && !!actions));
+      if (showBell && !reply && !this.replyFailed) this.loadReply();
+      const mine = shownProblem?.occurrence === occurrence && shownProblem.key === key ? shownProblem : undefined;
+      // A refused tap, or a stop no alert can ever work for: the bell is dimmed and struck, and names the reason line under the stop
+      // (not while Retry checks again: that line is not drawn then).
+      const never = !!reply && !validRideStopLocation(detail, direction, occurrence);
+      const refused =
+        !on &&
+        !mine?.checking &&
+        ((never && !mine?.selection) || (!!reply && !!mine && !mine.selection && (!mine.draft || mine.draft.mode === 'proximity')));
       const caption =
-        showBell && (placement === 'row' || on || busy)
+        showBell && !refused && (placement === 'row' || on || busy)
           ? `<small class="rr-caption">${
               this.host.simulated
                 ? tr(lang, '模擬模式：沒有背景追蹤或通知。', 'Simulation: background tracking and alerts are unavailable.')
@@ -304,11 +268,24 @@ export class RideReminderUi {
             }</small>`
           : '';
       const bell = showBell
-        ? `<button type="button" class="rr-bell" data-ride-action="bell" data-occurrence="${occurrence}" data-focus-key="rr:bell:${occurrence}" aria-pressed="${on}"${busy ? ' aria-disabled="true" aria-busy="true"' : ''}><span class="sr-only">${esc(
+        ? `<button type="button" class="rr-bell${refused ? ' rr-off' : ''}" data-ride-action="bell" data-occurrence="${occurrence}" data-focus-key="rr:bell:${occurrence}" aria-pressed="${on}"${refused ? ` aria-describedby="${reply!.replyId(occurrence)}"` : ''}${busy ? ' aria-disabled="true" aria-busy="true"' : never && !on ? ' aria-disabled="true"' : ''}><span class="sr-only">${esc(
             tr(lang, `到站前通知我 · ${stop.name}`, `Notify me before this stop · ${stop.name}`),
           )}</span>${bellIcon(on)}</button>`
         : '';
-      const problem = shownProblem?.occurrence === occurrence && shownProblem.key === key ? this.problemMarkup(shownProblem) : '';
+      // Without the reply module (its load failed) a problem still answers the tap: a short line from this bundle and Retry.
+      const problem = !reply
+        ? this.replyFailed && mine && !mine.checking
+          ? `<span class="rr-problem"><p class="rr-why">${tr(lang, '無法開始到站通知。', 'The alert couldn’t start.')}</p>${
+              mine.draft
+                ? `<button type="button" data-ride-action="confirm" data-focus-key="rr:confirm">${tr(lang, '在此站通知我', 'Notify me here')}</button>`
+                : ''
+            }<button type="button" data-ride-action="retry" data-focus-key="rr:retry">${tr(lang, '重試', 'Retry')}</button></span>`
+          : ''
+        : mine
+          ? reply.replyMarkup(mine, lang, never)
+          : never && showBell
+            ? reply.neverMarkup(occurrence, lang)
+            : '';
       // Row variant: the bell joins the row's actions, the caption and any problem follow them. List variant: the bell sits at the
       // row's right edge, and the caption and problem go under the row.
       const host = placement === 'row' ? actions : li;
@@ -322,9 +299,41 @@ export class RideReminderUi {
           const b = li.querySelector('.rr-bell'),
             list = li.closest('.rd-stops');
           const hidden = b && list ? b.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom : 0;
-          if (list && hidden > 0) list.scrollTop += hidden + 4;
+          if (!list || hidden <= 0) return;
+          const move = () => void (list.scrollTop += hidden + 4);
+          if (this.host.scrollList) this.host.scrollList(move);
+          else move();
         });
-      this.place(li, '.rr-inline', host, `${caption}${problem}`, 'rr-inline');
+      // Unchanged markup returns nothing from place; the reply below still asks whether this is a new tap.
+      const inline =
+        this.place(li, '.rr-inline', host, `${caption}${problem}`, 'rr-inline') ??
+        host?.querySelector<HTMLElement>(':scope > .rr-inline') ??
+        undefined;
+      // The reply belongs where the tap was: bring a new one into view under its stop, and say it. Only a new reply: a sheet rebuilt
+      // (a star, Back, another row) shows the same one again without moving the list or saying it twice.
+      const was = this.replied;
+      // Picking a service in the reply rebuilds the problem: that is the same reply, not a new one.
+      const choosing =
+        !!was &&
+        !!mine &&
+        mine !== was &&
+        was.key === mine.key &&
+        was.occurrence === mine.occurrence &&
+        !!was.selection &&
+        mine.selection?.chosen !== undefined &&
+        mine.selection.chosen !== was.selection.chosen;
+      const words = inline?.querySelector('.rr-why')?.textContent ?? '';
+      if (inline && mine && choosing) {
+        this.replied = mine;
+        this.repliedWords = words;
+      }
+      // A new reply, or the same one in new words (the full reply arriving after the short one): bring it in and say it.
+      else if (inline && mine && (mine !== was || words !== this.repliedWords)) {
+        this.replied = mine;
+        this.repliedWords = words;
+        reveal = inline;
+        announce = words;
+      }
 
       // A small filled bell marks the get-off stop when its own bell isn't showing; "Next stop" and "Passed" follow fresh progress.
       const mark = on
@@ -356,10 +365,50 @@ export class RideReminderUi {
     }
     const shift = anchor?.isConnected ? anchor.getBoundingClientRect().top - anchorTop : 0;
     if (shift) scroller!.scrollTop += shift;
+    const revealed = reveal;
+    // After the frame: the route list restores its saved offset as it repaints.
+    if (revealed)
+      requestAnimationFrame(() => {
+        if (!revealed.isConnected) return;
+        const move = () => revealed.scrollIntoView?.({ block: 'nearest' });
+        if (this.host.scrollList) this.host.scrollList(move);
+        else move();
+      });
+    // The reason line is not a live region (it is drawn afresh with the reply): the app's own region says it once it is painted.
+    // Emptied first, so the same reply after a Retry is said again.
+    if (announce) this.host.announce?.('');
+    if (announce) setTimeout(() => this.host.announce?.(announce), 50);
   }
 
-  /** Keep one element of `cls` with `markup` in `parent` (removing it from elsewhere in the row), restoring focus inside it. */
-  private place(li: HTMLElement, selector: string, parent: HTMLElement | null, markup: string, cls: string) {
+  /**
+   * Load the bell's reply once a bell shows; repaint the list when it is in. A failed load repaints (a problem then shows the short
+   * fallback with Retry) and tries once more a little later; after that only the rider's Retry loads it again.
+   */
+  private loadReply() {
+    if (this.replyLoading || this.reply) return;
+    this.replyLoading = true;
+    import('./bell-reply').then(
+      module => {
+        this.reply = module;
+        this.replyFailed = this.replyLoading = false;
+        this.paintRoute();
+      },
+      () => {
+        this.replyLoading = false;
+        this.replyFailed = true;
+        this.paintRoute();
+        if (this.replyRetried) return;
+        this.replyRetried = true;
+        setTimeout(() => this.loadReply(), 2000);
+      },
+    );
+  }
+
+  /**
+   * Keep one element of `cls` with `markup` in `parent` (removing it from elsewhere in the row), restoring focus inside it. Returns the
+   * element when its markup changed.
+   */
+  private place(li: HTMLElement, selector: string, parent: HTMLElement | null, markup: string, cls: string): HTMLElement | undefined {
     for (const el of li.querySelectorAll<HTMLElement>(selector)) if (el.parentElement !== parent || !markup) el.remove();
     if (!parent || !markup) return;
     let el = parent.querySelector<HTMLElement>(`:scope > ${selector}`);
@@ -379,60 +428,8 @@ export class RideReminderUi {
       el.innerHTML = markup;
       el.dataset.markup = markup;
       if (restore) [...el.querySelectorAll<HTMLElement>('[data-focus-key]')].find(e => e.dataset.focusKey === key)?.focus();
+      return el;
     }
-  }
-
-  /** What the rider must see or decide for this stop, with its one button. */
-  private problemMarkup(problem: JourneyProblem): string {
-    const lang = this.language;
-    if (problem.checking)
-      return `<span class="rr-problem" role="status">${tr(lang, '正在確認路線和停靠站…', 'Checking route and stop data…')}</span>`;
-    const parts: string[] = [];
-    const note = this.serviceNote(problem.plan?.verdict, lang);
-    if (problem.selection) {
-      parts.push(
-        serviceSelectionMarkup(
-          problem.selection.choices.map(choice => ({ value: choice.option.pathId, name: choice.name })),
-          problem.selection.skipped,
-          problem.selection.untracked,
-          problem.selection.chosen,
-          lang,
-        ),
-      );
-      if (note) parts.push(note);
-      parts.push(
-        `<button type="button" data-ride-action="confirm" data-focus-key="rr:confirm"${problem.draft ? '' : ' disabled'}>${tr(lang, '在此站通知我', 'Notify me here')}</button>`,
-      );
-    } else if (problem.draft) {
-      if (problem.draft.mode === 'proximity')
-        parts.push(
-          `<p>${tr(lang, '這條路線無法依站序追蹤。接近此地點時可用 GPS 通知您。請先確認您搭乘的車會停靠此站。', 'This route can’t be tracked stop by stop. A GPS alert can tell you when you are near this location. First check that your bus stops here.')}</p>`,
-        );
-      if (note) parts.push(note);
-      parts.push(
-        `<button type="button" data-ride-action="confirm" data-focus-key="rr:confirm">${
-          problem.draft.mode === 'proximity' ? tr(lang, '使用 GPS 地點通知', 'Use a GPS alert') : tr(lang, '在此站通知我', 'Notify me here')
-        }</button>`,
-      );
-    } else if (problem.reason) {
-      parts.push(`<p role="status">${esc(reasonText(problem.reason, lang))}</p>`);
-      if (SETTINGS_REASONS.includes(problem.reason))
-        parts.push(
-          `<button type="button" data-ride-action="settings" data-focus-key="rr:settings">${tr(lang, '開啟設定', 'Open Settings')}</button>`,
-        );
-      if (problem.reason === 'service-unavailable')
-        parts.push(`<button type="button" data-ride-action="retry" data-focus-key="rr:retry">${tr(lang, '重試', 'Retry')}</button>`);
-    }
-    return parts.length ? `<span class="rr-problem">${parts.join('')}</span>` : '';
-  }
-
-  /** How old the stop-order evidence is when it did not come live. */
-  private serviceNote(service: RideServiceResult | undefined, lang: Lang): string {
-    if (!service || 'reason' in service || service.evidence.tier === 'live') return '';
-    const date = formatTaipeiDate(service.evidence.fetchedAt, lang);
-    return date
-      ? `<p class="rr-note">${esc(tr(lang, `班次站序依 ${date} 的官方資料`, `Stop order from official data as of ${date}`))}</p>`
-      : '';
   }
 
   private routeAction(event: Event) {
@@ -444,6 +441,7 @@ export class RideReminderUi {
     if (action === 'bell') void this.journey.bell(Number(button.dataset.occurrence));
     if (action === 'confirm') void this.journey.confirm();
     if (action === 'settings' && problem?.reason) this.journey.openSettings(problem.reason);
+    if (action === 'retry') this.loadReply();
     if (action === 'retry' && problem) void this.journey.bell(problem.occurrence, true);
   }
 

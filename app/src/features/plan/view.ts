@@ -125,48 +125,24 @@ function stepHtml(s: PlanStep, i: number, lang: Lang, ui: PlanSheetUi, walkOnly:
   }
 }
 
-/**
- * The selected option's steps and its action. From the rider's location, leaving now: Start (the active trip). From anywhere else:
- * a button that says what it does, "View route 307" (the plan's first bus; on a plan that starts with the MRT, the first bus after it),
- * and a line saying why it is not Start, which plans from the rider's location when tapped. A plan of trains only has no route
- * page to open, so it gets the line alone: a button there would do nothing. A walk-only trip: Open in Maps instead.
- */
+/** Start on a plan that can't be followed and has no bus to open (trains only): why nothing is tracked. */
+export const planStartNote = (lang: Lang): string =>
+  tr(lang, '從你的位置、現在出發，才能開始導引', 'Live guidance needs a trip from your location, leaving now');
+
+/** The selected option's steps and its Start button (a walk-only trip: Open in Maps instead). */
 function detailHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
   if (!v.steps.length) return '';
-  const rides = v.steps.filter((s): s is Extract<PlanStep, { kind: 'ride' }> => s.kind === 'ride');
-  const first = rides[0];
+  const first = v.steps.find((s): s is Extract<PlanStep, { kind: 'ride' }> => s.kind === 'ride');
   const walkOnly = !first;
   const leaveAt = v.trip.departAt !== null;
   let action = '';
-  if (first && !leaveAt && v.from?.you) {
+  if (first && !leaveAt) {
     const label = tr(lang, `開始，${first.aria}`, `Start. ${first.aria}`);
     action = `<button type="button" class="pl-start" data-step="${v.steps.indexOf(first)}" aria-label="${esc(label)}">${ICON.play}<span>${tr(
       lang,
       '開始',
       'Start',
     )}</span>${rideCompactHtml(first.ride, lang, 2)}</button>`;
-  } else if (first && !leaveAt) {
-    const bus = rides.find(s => !s.ride.rail);
-    const name = bus?.ride.routes[0] ?? '';
-    // "View route 307", but a named route that already says it is one: "View Dunhua Metro Bus", 查看敦化幹線 (not 敦化幹線 路線).
-    const named = lang === 'en' ? /(bus|line)$/i.test(name) : /線$/.test(name);
-    const label = named ? tr(lang, `查看${name}`, `View ${name}`) : tr(lang, `查看 ${name} 路線`, `View route ${name}`);
-    const view = bus
-      ? `<button type="button" class="pl-start is-view" data-step="${v.steps.indexOf(bus)}" aria-label="${esc(
-          tr(lang, `${label}，在 ${bus.fromStopName} 的到站時間`, `${label}, arrivals at ${bus.fromStopName}`),
-        )}"><span>${esc(label)}</span></button>`
-      : '';
-    // The line plans the same trip from the rider's location; not when the trip already ends there (you to you is no trip). It sits
-    // above the button: at the half detent the sheet's foot is off screen, and the button keeps its place there.
-    const fromYou =
-      v.trip.to?.kind === 'you'
-        ? ''
-        : `<button type="button" class="pl-from-you" data-act="from-you">${tr(
-            lang,
-            '改從你的位置出發，開始導引',
-            'Plan from your location to start guidance',
-          )}</button>`;
-    if (view || fromYou) action = `<div class="pl-cta">${fromYou}${view}</div>`;
   } else if (walkOnly) {
     const walk = v.steps.find(s => s.kind === 'walk');
     if (walk?.kind === 'walk' && walk.maps) action = mapsLinkHtml(walk.maps, ui, lang, true);
@@ -384,9 +360,7 @@ export interface PlanSheetActions {
   /** Plan the same trip again (重新規劃). */
   replan(): void;
   /** Start: follow the shown option as the active trip (`step`: its first ride). */
-  start(step: Extract<PlanStep, { kind: 'ride' }>): void;
-  /** Plan the same trip from the rider's location (the line under a plan that cannot be followed). */
-  fromYou(): void;
+  start(step: Extract<PlanStep, { kind: 'ride' }>, bus?: Extract<PlanStep, { kind: 'ride' }>): void;
 }
 
 export class PlanSheetView {
@@ -456,12 +430,13 @@ export class PlanSheetView {
       if (act === 'replan') return a.replan();
       if (act === 'now') return a.setDepartAt(null);
       if (act === 'time') return this.toggleTime(true);
-      if (act === 'from-you') return a.fromYou();
     }
     const start = t.closest<HTMLElement>('.pl-start');
     if (start?.dataset.step) {
       const s = this.steps[Number(start.dataset.step)];
-      if (s?.kind === 'ride') start.classList.contains('is-view') ? a.openRide(s) : a.start(s);
+      // The plan's first bus too: Start of a plan that can't be followed opens a route, and a plan that starts by train has none.
+      const bus = this.steps.find((x): x is Extract<PlanStep, { kind: 'ride' }> => x.kind === 'ride' && !x.ride.rail);
+      if (s?.kind === 'ride') a.start(s, bus);
       return;
     }
     const ride = t.closest<HTMLElement>('.pl-ride');
@@ -520,12 +495,6 @@ export class PlanSheetView {
     const panel = this.el.querySelector<HTMLElement>('.pl-panel');
     if (panel && scroll) panel.scrollTop = scroll;
     if (restore) this.focus(restore);
-    // Start, View route and the from-your-location line replace one another as the plan changes: focus moves to whichever is there,
-    // else (still planning) to the From field, never to the page.
-    if (restore && /pl-start|from-you/.test(restore) && !this.el.contains(document.activeElement)) {
-      this.focus('.pl-start, [data-act="from-you"]');
-      if (!this.el.contains(document.activeElement)) this.focus('.pl-end[data-end="from"]');
-    }
   }
 
   /** Close the time panel without applying it (the sheet left). */

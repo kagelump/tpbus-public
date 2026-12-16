@@ -2099,7 +2099,7 @@ export function bootstrap(env: AppEnv): void {
   let planLoading: Promise<LoadedPlan> | null = null;
   function loadPlan(): Promise<LoadedPlan> {
     return (planLoading ??= import('../features/plan/feature').then(feature => {
-      const { PlanController, PlanScreen, PlanSheetView, PlanPicker, TripController, TripSheetView } = feature;
+      const { PlanController, PlanScreen, PlanSheetView, PlanPicker, TripController, TripSheetView, planStartNote } = feature;
       const planController = new PlanController({
         index: () => catIndex(),
         lang: () => uiLang(),
@@ -2174,9 +2174,8 @@ export function bootstrap(env: AppEnv): void {
               location.href = 'app-settings:'; // as the nearby hint does: Capacitor hands it to iOS, which opens this app's Settings
             },
             replan: () => planScreen.replan(),
-            // Start (only from the rider's location, now): the active trip; failing that the bus route, or a train's replan, never nothing.
-            start: s => planScreen.startTrip() || (s.ride.rail ? planScreen.replan() : openPlanRide(s)),
-            fromYou: () => planScreen.setEnd('from', { kind: 'you' }),
+            // Start from the rider's location now: the active trip. Otherwise the plan's first bus route; a plan with no bus says why.
+            start: (s, bus) => planScreen.startTrip() || (bus ? openPlanRide(bus) : toast(planStartNote(uiLang()))),
           },
           {
             maps: () => {
@@ -3767,11 +3766,7 @@ export function bootstrap(env: AppEnv): void {
       const reminderAction = list?.querySelector('.rd-li.sel .rr-bell-slot');
       if (list && reminderAction) {
         const hiddenHeight = reminderAction.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom;
-        if (hiddenHeight > 0) {
-          routeArrivals.noteProgrammaticScroll();
-          list.scrollTop += hiddenHeight + 4;
-          routeList.syncScroll(list.scrollTop);
-        }
+        if (hiddenHeight > 0) routeList.moveList(() => (list.scrollTop += hiddenHeight + 4));
       }
       applySelectedRouteCamera(detail, route.direction, occurrence, sync.cameraCmd?.kind === 'selected');
     }
@@ -4838,6 +4833,8 @@ export function bootstrap(env: AppEnv): void {
       language: () => uiLang(),
       // The journey bar takes room at the top (or bottom): the sheet's full height and the map's padding follow it.
       layout: () => layout(),
+      scrollList: move => routeList.moveList(move),
+      announce: text => ($('a11ystatus').textContent = text),
       simulated: !!rideFixture,
     });
     void rideReminder.connect().catch(error => console.warn('[tpbus] ride reminder bridge unavailable', error));
