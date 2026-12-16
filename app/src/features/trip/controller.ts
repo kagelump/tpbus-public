@@ -6,7 +6,7 @@ import { store, type ReadStore } from '../../core/store';
 import type { Lang } from '../../core/i18n';
 import { liveArrivals, liveWait, type LiveArrival } from '../../core/planner/live';
 import type { TransitNetwork } from '../../core/planner/network';
-import { plan, type BusLeg, type Itinerary, type PlannerWalks } from '../../core/planner/router';
+import { plan, type Itinerary, type PlannerWalks, type RideLeg } from '../../core/planner/router';
 import type { Batch, SourceId } from '../../core/prediction/types';
 import { BoardingDetector } from '../../core/trip/boarding';
 import { busRows, tripCandidates, type BusRow } from '../../core/trip/buses';
@@ -161,7 +161,8 @@ export class TripController {
     if (key !== this.stopKey) {
       this.stopKey = key;
       this.arrivals = [];
-      const cands = leg ? tripCandidates(this.d.network(), leg.from.locationId, leg.to.locationId) : [];
+      // A train has no bus feed to name it and no arrivals: no candidates, no detector, no rows.
+      const cands = leg?.kind === 'bus' ? tripCandidates(this.d.network(), leg.from.locationId, leg.to.locationId) : [];
       this.detector = cands.length ? new BoardingDetector(cands) : null;
       const recent = this.d.fix();
       if (recent && this.detector) this.detector.rider(recent);
@@ -189,7 +190,7 @@ export class TripController {
     this.cancelPoll = null;
     const s = this.state;
     const leg = s && currentBus(s);
-    if (!s || !leg || !(s.stage === 'walk' || s.stage === 'wait')) {
+    if (!s || !leg || leg.kind !== 'bus' || !(s.stage === 'walk' || s.stage === 'wait')) {
       if (s && s.stage !== 'arrived') this.cancelPoll = this.d.after(ARRIVALS_POLL_MS, () => void this.poll(run));
       return;
     }
@@ -230,7 +231,7 @@ export class TripController {
         walks: this.d.walks?.(),
       },
     );
-    const first = (it: Itinerary) => it.legs.find((l): l is BusLeg => l.kind === 'bus');
+    const first = (it: Itinerary) => it.legs.find((l): l is RideLeg => l.kind !== 'walk');
     const same = p.itineraries.filter(it => {
       const b = first(it);
       return b && b.from.locationId === leg.from.locationId && b.to.locationId === leg.to.locationId;

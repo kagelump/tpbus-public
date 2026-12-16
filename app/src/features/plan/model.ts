@@ -7,7 +7,8 @@
 import { decodePattern, hashIds, type EncodedPattern } from '../../core/geometry/roadshapes';
 import { taipeiClock } from '../../core/intercity-schedule';
 import { nameFor, tr, type Lang } from '../../core/i18n';
-import type { BusLeg, Itinerary, Leg, Plan, WalkLeg } from '../../core/planner/router';
+import type { BusLeg, Itinerary, Leg, LegEnd, Plan, RailLeg, RideLeg, WalkLeg } from '../../core/planner/router';
+import { isPaleLine, LAST_NEAR_MS, LAST_SOON_MS } from '../../core/planner/rail';
 import type { TripFare } from '../../core/fares/types';
 import type { StaticIndex } from '../../core/types';
 import type { PlanEndpoint } from '../../core/navigation';
@@ -40,7 +41,9 @@ export type RideWhen =
   | { kind: 'every'; min: number }
   | { kind: 'first' }
   | { kind: 'unknown' }
-  | { kind: 'at'; clock: string };
+  | { kind: 'at'; clock: string }
+  /** A train near the end of service: the last one leaves at `clock` (`soon`: within 15 min of the planned platform time). */
+  | { kind: 'last'; clock: string; soon: boolean };
 
 /** The ride primitive: which buses (the planned route first, then interchangeable ones), their colour, and when. */
 export interface Ride {
@@ -48,7 +51,15 @@ export interface Ride {
   colorIndex: number;
   /** Null: not shown here (a later ride in an option row). */
   when: RideWhen | null;
+  /**
+   * A train (MRT design §4): `routes` is its line code, drawn as a round disc in the line's official `colour` (dark letters on a
+   * `pale` one), and `toward` the terminus the rider can take (往 淡水). Its WHEN is always the timetable's, never live. Absent: a bus.
+   */
+  rail?: { colour: string; pale: boolean; toward: string; express: boolean };
 }
+
+/** The colour a ride is drawn in: a train's official line colour, a bus's palette slot. */
+export const rideColour = (r: Ride, palette: (i: number) => string | undefined): string => r.rail?.colour || palette(r.colorIndex) || '';
 
 /** An option row's trip as a sequence: walk marks (minutes, always approximate) and rides. */
 export type SeqItem = { kind: 'walk'; min: number } | { kind: 'ride'; ride: Ride };
@@ -102,7 +113,8 @@ export function optionShape(key: string): string {
 function legKey(l: Leg): string {
   return l.kind === 'walk' ? 'w' : `${l.routeId}:${l.direction}:${l.boarding}-${l.alighting}`;
 }
-const busesOf = (it: Itinerary) => it.legs.filter((l): l is BusLeg => l.kind === 'bus');
+/** The rides, bus or train. */
+const busesOf = (it: Itinerary) => it.legs.filter((l): l is RideLeg => l.kind !== 'walk');
 const walksOf = (it: Itinerary) => it.legs.filter((l): l is WalkLeg => l.kind === 'walk');
 /** Metres on foot: along the walking map where a walk used it, else the straight line. */
 const walkM = (it: Itinerary) => walksOf(it).reduce((m, w) => m + (w.walk?.m ?? w.straightM), 0);
@@ -116,19 +128,27 @@ const stopName = (index: Pick<StaticIndex, 'locations'>, id: string, lang: Lang)
   const l = index.locations[id];
   return l ? nameFor(lang, l.name, l.nameEn) : '';
 };
+/** A stop's name: an MRT station's own (the bus index does not know stations), else the bus stop's. */
+const endStopName = (index: Pick<StaticIndex, 'locations'>, e: LegEnd & { kind: 'stop' }, lang: Lang) =>
+  e.station ? nameFor(lang, e.station.zh, e.station.en) : stopName(index, e.locationId, lang);
+/** Where a walk meets a station: its exit on the street side, else the stop's own point. */
+const streetPoint = (e: LegEnd) => (e.kind === 'stop' && e.exitAt ? e.exitAt : e);
+/** "，出口 3" / ", exit 3" for a station's exit, else nothing. */
+const exitWords = (exit: string | undefined, lang: Lang) => (exit ? tr(lang, `，${exit} 號出口`, `, exit ${exit}`) : '');
 
 /** A walk this short (seconds) is left out of an option row's sequence. */
 const SEQ_WALK_MIN_S = 2 * 60;
 
-/** The ride primitive for a bus leg. `first`: the trip's first ride (a live wait is a countdown from the trip's start). */
+/** The ride primitive for a bus or train leg. `first`: the trip's first ride (a live wait is a countdown from the trip's start). */
 export function rideOf(
-  l: BusLeg,
+  l: RideLeg,
   index: Pick<StaticIndex, 'routes'>,
   lang: Lang,
   colorIndex: number,
   first: boolean,
   tripDepartAt: number,
 ): Ride {
+  if (l.kind === 'rail') return railRide(l, lang, colorIndex);
   const routes = [l.routeId, ...(l.alsoRoutes ?? [])].map(id => routeName(index, id, lang));
   let when: RideWhen;
   if (l.wait === 'live')
@@ -141,9 +161,33 @@ export function rideOf(
   return { routes, colorIndex, when };
 }
 
+/** A train: its line's disc and the timetable's frequency (or the first train, or the last), never a countdown. */
+function railRide(l: RailLeg, lang: Lang, colorIndex: number): Ride {
+  const gap = l.lastTrainAt !== undefined ? l.lastTrainAt - l.readyAt : Infinity;
+  const when: RideWhen =
+    gap <= LAST_NEAR_MS
+      ? { kind: 'last', clock: taipeiClock(l.lastTrainAt!), soon: gap <= LAST_SOON_MS }
+      : l.headwayS !== undefined
+        ? { kind: 'every', min: Math.max(1, Math.round(l.headwayS / 60)) }
+        : { kind: 'first' };
+  return {
+    routes: [l.line],
+    colorIndex,
+    when,
+    rail: { colour: l.colour, pale: isPaleLine(l.line), toward: nameFor(lang, l.toward.zh, l.toward.en), express: l.express },
+  };
+}
+
 /** The ride in words: "搭 903 或 212，3 分後到站（即時）". */
 export function rideSpoken(r: Ride, lang: Lang): string {
-  const who = r.routes.join(tr(lang, ' 或 ', ' or '));
+  const rail = r.rail;
+  const who = rail
+    ? tr(
+        lang,
+        `捷運 ${r.routes[0]} 線${rail.express ? '直達車' : ''}往 ${rail.toward}`,
+        `MRT ${r.routes[0]} line${rail.express ? ' express' : ''} toward ${rail.toward}`,
+      )
+    : r.routes.join(tr(lang, ' 或 ', ' or '));
   const w = r.when;
   const when = !w
     ? ''
@@ -156,10 +200,14 @@ export function rideSpoken(r: Ride, lang: Lang): string {
       : w.kind === 'every'
         ? tr(lang, `，約每 ${w.min} 分一班（不是即時到站時間）`, `, about every ${w.min} min (not a live time)`)
         : w.kind === 'first'
-          ? tr(lang, '，等首班車', ', waiting for the first bus')
+          ? rail
+            ? tr(lang, '，等首班車', ', waiting for the first train')
+            : tr(lang, '，等首班車', ', waiting for the first bus')
           : w.kind === 'unknown'
             ? tr(lang, '，班距未公布，候車時間為估計', ', frequency not published; the wait is a guess')
-            : tr(lang, `，預計約 ${w.clock} 上車`, `, boarding about ${w.clock}`);
+            : w.kind === 'last'
+              ? tr(lang, `，末班車 ${w.clock}`, `, last train ${w.clock}`)
+              : tr(lang, `，預計約 ${w.clock} 上車`, `, boarding about ${w.clock}`);
   return tr(lang, `搭 ${who}${when}`, `Take ${who}${when}`);
 }
 
@@ -167,16 +215,36 @@ export function rideSpoken(r: Ride, lang: Lang): string {
  * A walk in words. A straight-line estimate says so: "步行約 10 分（直線約 600 公尺，為估計）". A walk by the walking map gives its
  * length along it: "步行約 10 分（約 750 公尺，依步道地圖）". Both stay approximate.
  */
-export function walkSpoken(min: number, w: Pick<WalkLeg, 'straightM' | 'walk'>, lang: Lang): string {
+export function walkSpoken(min: number, w: Pick<WalkLeg, 'straightM' | 'walk' | 'platformS'>, lang: Lang): string {
+  // A walk to or from an MRT platform: the minutes between street and platform are in its time, and said.
+  const p = w.platformS ? Math.round(w.platformS / 60) : 0;
+  const plat = p ? tr(lang, `，含進出站約 ${p} 分`, `, including about ${p} min between street and platform`) : '';
   if (w.walk?.source === 'routed') {
     const m = roundM(w.walk.m);
-    return tr(lang, `步行約 ${min} 分（約 ${m} 公尺，依步道地圖）`, `Walk about ${min} min (about ${m} m along mapped walkways)`);
+    return tr(
+      lang,
+      `步行約 ${min} 分（約 ${m} 公尺，依步道地圖${plat}）`,
+      `Walk about ${min} min (about ${m} m along mapped walkways${plat})`,
+    );
   }
   const m = roundM(w.straightM);
-  return tr(lang, `步行約 ${min} 分（直線約 ${m} 公尺，為估計）`, `Walk about ${min} min (about ${m} m in a straight line, estimated)`);
+  return tr(
+    lang,
+    `步行約 ${min} 分（直線約 ${m} 公尺，為估計${plat}）`,
+    `Walk about ${min} min (about ${m} m in a straight line, estimated${plat})`,
+  );
 }
 
-/** A headway wait reads as a frequency, never as a countdown or a promise. */
+/** A change of MRT line inside a station in words: the published minutes, or the app's estimate, and the gates when it passes them. */
+export function changeSpoken(min: number, c: NonNullable<WalkLeg['change']>, lang: Lang): string {
+  return (
+    tr(lang, `站內轉乘步行約 ${min} 分`, `About ${min} min on foot inside the station`) +
+    (c.estimated ? tr(lang, '（估計）', ' (estimated)') : '') +
+    (c.throughGates ? tr(lang, '，需出站再進站', ', out through the gates and in again') : '')
+  );
+}
+
+const pickLL = (p: { lat: number; lon: number }) => ({ lat: p.lat, lon: p.lon });
 
 /** The options a plan shows: near-duplicates hidden, at most MAX_OPTIONS, each with what it is best at. */
 export interface PresentedPlan {
@@ -259,13 +327,13 @@ export function optionRow(
   it.legs.forEach(l => {
     if (l.kind === 'walk') {
       const min = minutesOf((l.arriveAt - l.departAt) / 1000);
-      spoken.push(walkSpoken(min, l, lang));
+      spoken.push(l.change ? changeSpoken(min, l.change, lang) : walkSpoken(min, l, lang));
       if (!buses.length || (l.arriveAt - l.departAt) / 1000 >= SEQ_WALK_MIN_S) seq.push({ kind: 'walk', min });
       return;
     }
     const ride = rideOf(l, index, lang, busColor(ri), ri === 0, it.departAt);
     seq.push({ kind: 'ride', ride: ri === 0 ? ride : { ...ride, when: null } });
-    const stop = stopName(index, l.from.locationId, lang);
+    const stop = endStopName(index, l.from, lang);
     spoken.push(rideSpoken(ride, lang) + (stop ? tr(lang, `，在 ${stop} 上車`, `, board at ${stop}`) : ''));
     ri++;
   });
@@ -328,7 +396,8 @@ export function fareRowText(q: FareQuote | null, lang: Lang): string | null {
     case 'range':
       return tr(lang, `$${q.min}–${q.max}`, `NT$${q.min}–${q.max}`);
     case 'partial':
-      return tr(lang, `$${q.min} 起`, `from NT$${q.min}`);
+      // A floor of $0 (a transfer discount took the known part to nothing) would read as a free trip: leave the slot empty.
+      return q.min <= 0 ? null : tr(lang, `$${q.min} 起`, `from NT$${q.min}`);
     case 'unknown':
       return null;
   }
@@ -342,11 +411,13 @@ export function fareSummaryText(q: FareQuote | null, lang: Lang): string {
       ? tr(lang, `$${q.total} · 全票・電子票證`, `NT$${q.total} · adult, card`)
       : q.kind === 'range'
         ? tr(lang, `$${q.min}–${q.max} · 全票・電子票證`, `NT$${q.min}–${q.max} · adult, card`)
-        : tr(
-            lang,
-            `至少 $${q.min} · ${q.unknownRides} 段車資未知`,
-            `At least NT$${q.min} · ${q.unknownRides} ${q.unknownRides === 1 ? 'ride' : 'rides'} unknown`,
-          );
+        : q.min <= 0
+          ? tr(lang, `${q.unknownRides} 段車資未知`, `${q.unknownRides} ${q.unknownRides === 1 ? 'ride' : 'rides'} fare unknown`)
+          : tr(
+              lang,
+              `至少 $${q.min} · ${q.unknownRides} 段車資未知`,
+              `At least NT$${q.min} · ${q.unknownRides} ${q.unknownRides === 1 ? 'ride' : 'rides'} unknown`,
+            );
   return q.maybeLess ? `${base}${tr(lang, ' · 可能有轉乘優惠', ' · a transfer discount may apply')}` : base;
 }
 
@@ -363,6 +434,9 @@ export type PlanStep =
       time: string | null;
       /** An alighting stop: the palette slot of the bus left there. */
       colorIndex?: number;
+      /** A station left by train: the line's colour (over `colorIndex`) and the exit to take, when the trip leaves the station here. */
+      colour?: string;
+      exit?: string;
       aria: string;
     }
   | {
@@ -378,13 +452,24 @@ export type PlanStep =
       ride: Ride;
       /** Stops ridden. */
       stops: number;
-      /** A change of bus before this ride: where the last bus is left, the walk to this stop (null: same stop), the last bus's colour. */
-      change: { alightName: string; walk: { min: number; aria: string } | null; fromColor: number } | null;
+      /**
+       * A change before this ride: where the last ride is left, the walk to this stop (null: same stop), the last ride's colour.
+       * `station`: a change of MRT line inside one station (one name; the walk is the published platform-to-platform minutes).
+       */
+      change: {
+        alightName: string;
+        walk: { min: number; aria: string } | null;
+        fromColor: number;
+        fromColour?: string;
+        station?: boolean;
+      } | null;
       routeId: string;
       direction: 0 | 1;
       boarding: number;
       fromLocationId: string;
       fromStopName: string;
+      /** The station exit to go in by (a train boarded from the street). */
+      fromExit?: string;
       aria: string;
     };
 
@@ -411,7 +496,11 @@ export interface StepNames {
 export function optionSteps(it: Itinerary, index: Pick<StaticIndex, 'routes' | 'locations'>, lang: Lang, names: StepNames): PlanStep[] {
   const out: PlanStep[] = [];
   const endName = (e: WalkLeg['from']) =>
-    e.kind === 'stop' ? stopName(index, e.locationId, lang) : e.kind === 'origin' ? names.origin : names.destination;
+    e.kind === 'stop'
+      ? endStopName(index, e, lang) + (e.exit ? tr(lang, ` ${e.exit} 號出口`, ` exit ${e.exit}`) : '')
+      : e.kind === 'origin'
+        ? names.origin
+        : names.destination;
   const walkStep = (w: WalkLeg, i: number): PlanStep => {
     const min = minutesOf((w.arriveAt - w.departAt) / 1000);
     const only = it.legs.length === 1;
@@ -420,8 +509,8 @@ export function optionSteps(it: Itinerary, index: Pick<StaticIndex, 'routes' | '
     const maps: MapsWalk | null =
       only || last || (first && w.straightM > WALK_NOTE_M)
         ? {
-            from: w.from.kind === 'origin' && names.originYou ? null : { lat: w.from.lat, lon: w.from.lon },
-            to: { lat: w.to.lat, lon: w.to.lon },
+            from: w.from.kind === 'origin' && names.originYou ? null : pickLL(streetPoint(w.from)),
+            to: pickLL(streetPoint(w.to)),
             fromName: endName(w.from),
             toName: endName(w.to),
           }
@@ -430,49 +519,61 @@ export function optionSteps(it: Itinerary, index: Pick<StaticIndex, 'routes' | '
   };
   out.push({ kind: 'place', name: names.origin, role: 'origin', time: null, aria: names.origin });
   let bi = 0;
-  let lastBus: BusLeg | null = null;
+  let lastRide: RideLeg | null = null;
+  let lastColour: string | undefined;
+  const alightStep = (r: RideLeg): PlanStep => {
+    const name = endStopName(index, r.to, lang);
+    const exit = r.kind === 'rail' ? r.to.exit : undefined;
+    return {
+      kind: 'place',
+      name,
+      role: 'alight',
+      time: null,
+      colorIndex: busColor(bi - 1),
+      ...(r.kind === 'rail' ? { colour: r.colour } : {}),
+      ...(exit ? { exit } : {}),
+      aria: tr(lang, `在 ${name} 下車`, `Get off at ${name}`) + exitWords(exit, lang),
+    };
+  };
   it.legs.forEach((l, i) => {
     const prev = it.legs[i - 1];
     if (l.kind === 'walk') {
       const next = it.legs[i + 1];
-      // A walk between two buses is part of the change that follows.
-      if (prev?.kind === 'bus' && next?.kind === 'bus') return;
-      if (prev?.kind === 'bus') {
-        const name = stopName(index, prev.to.locationId, lang);
-        out.push({
-          kind: 'place',
-          name,
-          role: 'alight',
-          time: null,
-          colorIndex: busColor(bi - 1),
-          aria: tr(lang, `在 ${name} 下車`, `Get off at ${name}`),
-        });
-      }
+      // A walk between two rides is part of the change that follows.
+      if (prev && prev.kind !== 'walk' && next && next.kind !== 'walk') return;
+      if (prev && prev.kind !== 'walk') out.push(alightStep(prev));
       out.push(walkStep(l, i));
       return;
     }
-    const from = stopName(index, l.from.locationId, lang);
+    const from = endStopName(index, l.from, lang);
     const ride = rideOf(l, index, lang, busColor(bi), bi === 0, it.departAt);
     let change: Extract<PlanStep, { kind: 'ride' }>['change'] = null;
     let changeWords = '';
-    if (lastBus) {
+    if (lastRide) {
       const walk = prev?.kind === 'walk' ? prev : null;
-      const alightName = stopName(index, lastBus.to.locationId, lang);
+      const alightName = endStopName(index, lastRide.to, lang);
       const wmin = walk ? minutesOf((walk.arriveAt - walk.departAt) / 1000) : 0;
+      const station = !!walk?.change || (lastRide.kind === 'rail' && l.kind === 'rail' && alightName === from);
       change = {
         alightName,
-        walk: walk ? { min: wmin, aria: walkSpoken(wmin, walk, lang) } : null,
+        walk: walk ? { min: wmin, aria: walk.change ? changeSpoken(wmin, walk.change, lang) : walkSpoken(wmin, walk, lang) } : null,
         fromColor: busColor(bi - 1),
+        ...(lastColour ? { fromColour: lastColour } : {}),
+        ...(station ? { station: true } : {}),
       };
-      changeWords = walk
-        ? tr(
-            lang,
-            `換車：在 ${alightName} 下車，步行約 ${wmin} 分到 ${from}。`,
-            `Change: get off at ${alightName}, walk about ${wmin} min to ${from}. `,
-          )
-        : tr(lang, `同站換車：${from}。`, `Change at ${from}. `);
+      changeWords = station
+        ? tr(lang, `在 ${from} 站內換車`, `Change trains at ${from}`) +
+          (walk ? tr(lang, `，步行約 ${wmin} 分。`, `, about ${wmin} min on foot. `) : tr(lang, '。', '. '))
+        : walk
+          ? tr(
+              lang,
+              `換車：在 ${alightName} 下車，步行約 ${wmin} 分到 ${from}。`,
+              `Change: get off at ${alightName}, walk about ${wmin} min to ${from}. `,
+            )
+          : tr(lang, `同站換車：${from}。`, `Change at ${from}. `);
     }
     const stops = l.alighting - l.boarding;
+    const fromExit = l.kind === 'rail' && !lastRide ? l.from.exit : undefined;
     out.push({
       kind: 'ride',
       ride,
@@ -483,30 +584,22 @@ export function optionSteps(it: Itinerary, index: Pick<StaticIndex, 'routes' | '
       boarding: l.boarding,
       fromLocationId: l.from.locationId,
       fromStopName: from,
+      ...(fromExit ? { fromExit } : {}),
       aria:
         changeWords +
         rideSpoken(ride, lang) +
-        tr(
-          lang,
-          `，在 ${from} 上車，搭 ${stops} 站。查看路線`,
-          `, board at ${from}, ${stops} ${stops === 1 ? 'stop' : 'stops'}. Open the route`,
-        ),
+        tr(lang, `，在 ${from} 上車`, `, board at ${from}`) +
+        exitWords(fromExit, lang) +
+        (l.kind === 'rail'
+          ? tr(lang, `，搭 ${stops} 站。`, `, ${stops} ${stops === 1 ? 'stop' : 'stops'}.`)
+          : tr(lang, `，搭 ${stops} 站。查看路線`, `, ${stops} ${stops === 1 ? 'stop' : 'stops'}. Open the route`)),
     });
-    lastBus = l;
+    lastRide = l;
+    lastColour = l.kind === 'rail' ? l.colour : undefined;
     bi++;
   });
   const last = it.legs[it.legs.length - 1];
-  if (last?.kind === 'bus') {
-    const name = stopName(index, last.to.locationId, lang);
-    out.push({
-      kind: 'place',
-      name,
-      role: 'alight',
-      time: null,
-      colorIndex: busColor(bi - 1),
-      aria: tr(lang, `在 ${name} 下車`, `Get off at ${name}`),
-    });
-  }
+  if (last && last.kind !== 'walk') out.push(alightStep(last));
   const at = taipeiClock(it.arriveAt);
   out.push({
     kind: 'place',
@@ -534,19 +627,24 @@ export function optionLines(
   const out: SemanticHighlight[] = [];
   let bus = 0;
   it.legs.forEach((l, i) => {
+    const a = l.kind === 'walk' ? streetPoint(l.from) : null;
+    const b = l.kind === 'walk' ? streetPoint(l.to) : null;
     const points: LonLat[] =
       l.kind === 'walk'
         ? [
-            [l.from.lon, l.from.lat],
-            [l.to.lon, l.to.lat],
+            [a!.lon, a!.lat],
+            [b!.lon, b!.lat],
           ]
-        : busPoints(l, index, shapes);
+        : l.kind === 'rail'
+          ? l.path.map(p => [p[0], p[1]] as LonLat)
+          : busPoints(l, index, shapes);
     if (points.length < 2) return;
     out.push({
       id: `plan-${i}`,
       kind: 'planLeg',
       points,
       colorIndex: l.kind === 'walk' ? WALK_COLOR : busColor(bus++),
+      ...(l.kind === 'rail' && l.colour ? { colour: l.colour } : {}),
       selected,
     });
   });

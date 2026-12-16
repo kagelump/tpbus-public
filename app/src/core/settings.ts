@@ -26,6 +26,8 @@ export interface Settings {
   stopTheme: ThemeId;
   /** Digits of the bus route keypad on this side (⋯ menu); the prefix row, key order, query and results never change with it. */
   keypadSide: KeypadSide;
+  /** The MRT and light-rail lines and stations on the map (Settings → Map layers). On until turned off. */
+  showMetro: boolean;
 }
 export const DEFAULT_SETTINGS: Settings = {
   showBuses: false,
@@ -35,6 +37,7 @@ export const DEFAULT_SETTINGS: Settings = {
   mapTheme: DEFAULT_THEMES.map,
   stopTheme: DEFAULT_THEMES.stop,
   keypadSide: 'right',
+  showMetro: true,
 };
 
 const settingsKeys = Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[];
@@ -52,6 +55,7 @@ export function parseSettings(raw: string | null | undefined): Settings {
       mapTheme: isThemeId(o.mapTheme) ? o.mapTheme : DEFAULT_SETTINGS.mapTheme,
       stopTheme: isThemeId(o.stopTheme) ? o.stopTheme : DEFAULT_SETTINGS.stopTheme,
       keypadSide: isKeypadSide(o.keypadSide) ? o.keypadSide : DEFAULT_SETTINGS.keypadSide,
+      showMetro: typeof o.showMetro === 'boolean' ? o.showMetro : DEFAULT_SETTINGS.showMetro,
     };
   } catch {
     return { ...DEFAULT_SETTINGS };

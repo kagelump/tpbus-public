@@ -22,7 +22,9 @@ const WARM = 2,
   CYCLES = 10,
   /** Heap growth allowed over CYCLES open/close cycles, page and workers together. Measured (2026-12-10, dev server, headless
    *  Chromium): 1.6–2.0 MB, nearly all of it V8's own optimised code; none of it app objects. */
-  HEAP_BOUND_MB = 6;
+  HEAP_BOUND_MB = 6,
+  /** Listeners a reading right after a close may still count (a leak of one per cycle shows as CYCLES at the end). */
+  LISTENER_SLACK = 4;
 
 const port = await new Promise(resolve => {
   const s = net.createServer().listen(0, '127.0.0.1', () => {
@@ -172,8 +174,23 @@ try {
       Object.keys(base.heaps).some(k => want.test(k)),
       `measured the page, the data worker and MapLibre's worker (${measured})`,
     );
+  // A reading right after a close can catch a listener or two still on their way out (CI saw 392 for 390 in one cycle, 390 at the
+  // end). A leak grows with every cycle, so: each cycle within LISTENER_SLACK, and the last one, once settled, exactly the baseline.
+  let settled = last;
+  for (let i = 0; i < 5 && settled.jsEventListeners !== base.jsEventListeners; i++) {
+    await page.waitForTimeout(500);
+    settled = await measure();
+  }
+  assert.equal(
+    settled.jsEventListeners,
+    base.jsEventListeners,
+    `after ${CYCLES} cycles: every JS event listener the stop added is removed on close`,
+  );
   for (const [i, m] of after.entries()) {
-    assert.equal(m.jsEventListeners, base.jsEventListeners, `cycle ${i + 1}: every JS event listener the stop added is removed on close`);
+    assert.ok(
+      Math.abs(m.jsEventListeners - base.jsEventListeners) <= LISTENER_SLACK,
+      `cycle ${i + 1}: the stop's JS event listeners are removed on close (${m.jsEventListeners} vs ${base.jsEventListeners})`,
+    );
     assert.ok(
       Math.abs(m.nodes - base.nodes) <= 25,
       `cycle ${i + 1}: the stop's DOM is released on close (${m.nodes} nodes vs ${base.nodes})`,

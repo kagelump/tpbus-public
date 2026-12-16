@@ -10,7 +10,17 @@
 // the base map in its map view's colours), no peek marker. The fleet is the scene's tracks (`setFleet`, drawn by GlScene's bus layer as
 // the native maps draw them); the signal heads are the scene's too (`setSignals`, drawn by GlScene's signal layer with the web map's look).
 import { rideProfile } from '../../core/ride-power';
-import type { BasemapState, LocationPresentation, RenderProfile, SignalHead, TransitContext, Viewport } from '../../renderer-api';
+import type {
+  BasemapState,
+  BikeCountsState,
+  BikeStationsState,
+  MetroLayerState,
+  LocationPresentation,
+  RenderProfile,
+  SignalHead,
+  TransitContext,
+  Viewport,
+} from '../../renderer-api';
 import type { FleetTrack } from '../../core/fleet-motion';
 import type { MapLibreDriver, SceneSink } from './gl-map-driver';
 import type { GlScene } from './gl-scene';
@@ -79,6 +89,27 @@ export class GlSceneFeed implements SceneSink {
   /** The scene's signal heads: the signal layer draws them and ticks their countdowns. */
   setSignals(heads: readonly SignalHead[]): void {
     this.scene.signals.setHeads(heads);
+  }
+
+  /** The bike station layer: shown or hidden, and the open card's station ringed. */
+  setBikes(bikes: BikeStationsState | undefined): void {
+    const look = `${!!bikes?.visible}${!!bikes?.dim}`;
+    this.scene.bikes.setState(bikes);
+    // The stop names keep clear of the badges (and not of dimmed ones): place them again once the badges are drawn.
+    if (look !== this.bikeLook) this.scene.stops.schedule(250);
+    this.bikeLook = look;
+  }
+  private bikeLook = 'falsefalse';
+
+  /** The MRT layer: which of its style layers show (the stop names place again round the interchange names). */
+  setMetro(metro: MetroLayerState | undefined): void {
+    this.scene.metro.setState(metro);
+    this.scene.stops.schedule(250);
+  }
+
+  setBikeCounts(counts: BikeCountsState | undefined): void {
+    this.scene.bikes.setCounts(counts);
+    this.scene.stops.schedule(250); // a pill is wider than a disc
   }
 
   /** A bus is followed (the ride): the bus layer draws the ride's look and cadence, and the signals' countdowns go on its canvas. */

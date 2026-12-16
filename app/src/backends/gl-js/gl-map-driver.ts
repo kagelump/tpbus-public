@@ -27,6 +27,9 @@ import type {
   LocationPresentation,
   RenderProfile,
   SignalHead,
+  BikeCountsState,
+  BikeStationsState,
+  MetroLayerState,
   TransitContext,
   Viewport,
 } from '../../renderer-api';
@@ -40,9 +43,8 @@ export interface SceneSink extends GlSceneDrawing {
   /** A bus is followed (the ride: the interaction policy's `anchorGesturesToCenter`, contract §7): the bus layer draws the ride's look. */
   setFollowing(on: boolean): void;
 }
-import type { Map as MapLibreMap } from 'maplibre-gl';
+import type { MapGeoJSONFeature, MapMouseEvent, MapOptions, Map as MapLibreMap } from 'maplibre-gl';
 import type { MarkerCtor } from './map-kit';
-import type * as maplibregl from 'maplibre-gl';
 
 /** Symbol fade (pills and labels appearing/disappearing as collisions change). MapLibre's default is 300 ms, which feels sluggish on zoom. */
 export const FADE_MS = 120;
@@ -51,7 +53,7 @@ export const TILE_CACHE_ZOOM_LEVELS = 2;
 
 /** What `map-gl` (the one run-time import of maplibre-gl) gives map creation. */
 export interface GlModule {
-  GlMap: new (options: maplibregl.MapOptions) => maplibregl.Map;
+  GlMap: new (options: MapOptions) => MapLibreMap;
   Marker: MarkerCtor;
 }
 
@@ -78,7 +80,7 @@ export async function createGlMap(
     attributionControl: { compact: true },
     canvasContextAttributes: { antialias: false },
     localIdeographFontFamily: '"PingFang TC","Noto Sans CJK TC",sans-serif',
-  } as maplibregl.MapOptions) as unknown as MapLibreMap;
+  } as MapOptions) as unknown as MapLibreMap;
   map.on('error', e => console.error(`[tpbus] map error: ${String(e.error)}\n${e.error instanceof Error ? (e.error.stack ?? '') : ''}`));
   map.setVerticalFieldOfView(FOV_DEG);
   opts.onBuilt?.(map);
@@ -166,8 +168,8 @@ const DOUBLE_TAP_GUARD_MS = 300;
 
 /** The point feature nearest a tap (the first of equals), measured in the tap's own screen coordinates. */
 
-function nearestPoint(map: MapLibreMap, features: readonly maplibregl.MapGeoJSONFeature[], point: { x: number; y: number }) {
-  let best: { f: maplibregl.MapGeoJSONFeature; distance: number } | undefined;
+function nearestPoint(map: MapLibreMap, features: readonly MapGeoJSONFeature[], point: { x: number; y: number }) {
+  let best: { f: MapGeoJSONFeature; distance: number } | undefined;
   for (const f of features) {
     if (f.geometry.type !== 'Point') continue;
     const p = map.project(f.geometry.coordinates as [number, number]),
@@ -564,7 +566,7 @@ export class MapLibreDriver implements GlMapDriver {
    * map's double-click zoom handler: the policy's `doubleTapZoom`, or a non-interactive map), a tap acts at once.
    */
   onTap(cb: (point: { x: number; y: number }, coord: [number, number], hits: HitTarget[]) => void): () => void {
-    const onClick = (e: maplibregl.MapMouseEvent) => {
+    const onClick = (e: MapMouseEvent) => {
       if (performance.now() < this.longPressedUntil) return; // the release of a long press is not a tap
       this.waitingTap.cancel(); // any later tap replaces a waiting one
       const point = { x: e.point.x, y: e.point.y },
@@ -721,6 +723,17 @@ export class MapLibreDriver implements GlMapDriver {
   }
   setSignals(heads: readonly SignalHead[]): void {
     this.scene?.setSignals(heads);
+  }
+  setBikes(bikes: BikeStationsState | undefined): void {
+    this.scene?.setBikes?.(bikes);
+  }
+
+  setBikeCounts(counts: BikeCountsState | undefined): void {
+    this.scene?.setBikeCounts?.(counts);
+  }
+
+  setMetro(metro: MetroLayerState | undefined): void {
+    this.scene?.setMetro?.(metro);
   }
 
   /** Whether the map shows at all (the scene profile's visibility). */

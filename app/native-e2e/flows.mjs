@@ -198,7 +198,8 @@ export const FLOWS = [
   {
     name: 'menus',
     file: 'menus.yaml',
-    covers: 'the ⋯ menu: map colours (style rebuild, map redrawn in the new colours), language to Chinese and back, About with the version',
+    covers:
+      'the ⋯ menu: Settings, map colours (style rebuild, map redrawn in the new colours) and language to Chinese and back; About with the version',
     platforms: ['ios', 'android'],
     permissions: { location: 'granted' },
     at: XINYI_DUNHUA,

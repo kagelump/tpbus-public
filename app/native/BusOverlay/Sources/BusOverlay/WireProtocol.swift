@@ -247,6 +247,14 @@ public struct WireSemanticHighlight: Codable, Equatable {
   public var towardStart: Bool? = nil
   /** A lane or bay as wide as its road, in metres; nil uses the lane width. */
   public var widthMetres: Double? = nil
+  /** `planLeg` only: a train ride's official line colour (`#RRGGBB`), drawn over `colorIndex`'s slot. */
+  public var colour: String? = nil
+
+  /** `colour` when it is a well-formed `#RRGGBB`, else nil (the slot colour is used). */
+  public var lineHex: String? {
+    guard let c = colour, c.count == 7, c.first == "#", c.dropFirst().allSatisfy({ $0.isHexDigit }) else { return nil }
+    return c
+  }
 }
 
 public struct WireCalloutTarget: Codable, Equatable {
@@ -576,6 +584,90 @@ public struct WireFramingWatch: Codable, Equatable {
   public let marginPt: Double
 }
 
+/** The YouBike station layer (contract §20): drawn from the renderer's own catalog while `visible`, `selectedId`'s station ringed and
+ *  `label` (the page's text, already in the UI language) beside it. */
+public struct WireBikeStationsState: Codable, Equatable {
+  public let visible: Bool
+  public var selectedId: String? = nil
+  public var label: String? = nil
+  /** A stop or route is open: plain, faint badges, no counts (the tapped station's ring and label still draw). */
+  public var dim: Bool? = nil
+
+  public init(visible: Bool, selectedId: String? = nil, label: String? = nil, dim: Bool? = nil) {
+    self.visible = visible
+    self.selectedId = selectedId
+    self.label = label
+    self.dim = dim
+  }
+}
+
+/** Live counts on the bike badges (contract §20 `bikeCounts`): parallel arrays by station id; the renderer draws `n` (above 99 as
+ *  "99+") in `tone` (0 normal, 1 empty, 2 out of service, 3 warn; anything else normal). Which number and when it is stale are the page's. */
+public struct WireBikeCountsState: Codable, Equatable {
+  public let ids: [String]
+  public let n: [Int]
+  public let tone: [Int]
+
+  public init(ids: [String], n: [Int], tone: [Int]) {
+    self.ids = ids
+    self.n = n
+    self.tone = tone
+  }
+
+  /** The pill's text for a count. */
+  public static func text(_ n: Int) -> String { n > 99 ? "99+" : String(max(0, n)) }
+  /** A tone the renderer draws (0...3), unknown ones as normal. */
+  public static func tone(_ t: Int) -> Int { (0 ... 3).contains(t) ? t : 0 }
+}
+
+/** The MRT layer (contract §21): its style layers come in the base style the page compiles (ids `metro-…`, the faint set `metro-dim-…`,
+ *  and `metro-base-…`, the base map's own subway drawing in Greater Taipei); the renderer only switches which set shows: none unless
+ *  `visible`, the faint one when `dim`, and the base map's stand-ins only while neither shows. */
+public struct WireMetroLayerState: Codable, Equatable {
+  public let visible: Bool
+  public var dim: Bool? = nil
+  /** The open station: ringed, with its exits (the style's `metro-sel` source and `metro-sel-…` layers). */
+  public var selected: WireMetroSelection? = nil
+
+  public init(visible: Bool, dim: Bool? = nil, selected: WireMetroSelection? = nil) {
+    self.visible = visible
+    self.dim = dim
+    self.selected = selected
+  }
+
+  /** Whether the style layer `id` (one of the MRT layer's) shows in this state. */
+  public func shows(layer id: String) -> Bool {
+    if id.hasPrefix("metro-base-") { return !visible }
+    guard visible else { return false }
+    if id.hasPrefix("metro-sel-") { return true } // empty unless a station is open
+    return id.hasPrefix("metro-dim-") == (dim == true)
+  }
+}
+
+/** The open MRT station (§21): the ring's point (`at`, [lon, lat]) and its exits. The renderer writes them as points into the style's
+ *  `metro-sel` source (attributes `k` ring/exit, `label`, `near`); the page's style layers draw them. */
+public struct WireMetroSelection: Codable, Equatable {
+  public let at: [Double]
+  public let exits: [WireMetroExit]
+
+  public init(at: [Double], exits: [WireMetroExit]) {
+    self.at = at
+    self.exits = exits
+  }
+}
+
+public struct WireMetroExit: Codable, Equatable {
+  public let at: [Double]
+  public let label: String
+  public var near: Bool? = nil
+
+  public init(at: [Double], label: String, near: Bool? = nil) {
+    self.at = at
+    self.label = label
+    self.near = near
+  }
+}
+
 public struct WireSceneSnapshot: Codable, Equatable {
   public let contextEpoch: Int
   public let viewport: WireViewport
@@ -587,6 +679,11 @@ public struct WireSceneSnapshot: Codable, Equatable {
   public let interaction: WireInteractionPolicy
   public let profile: WireRenderProfile
   public var watches: [WireFramingWatch]? = nil
+  /** Absent: hidden (a page that never sends it, or an older one). */
+  public var bikes: WireBikeStationsState? = nil
+  public var bikeCounts: WireBikeCountsState? = nil
+  /** Absent: the style's own visibility (the free map's set on, the faint one off). */
+  public var metro: WireMetroLayerState? = nil
 
   public init(
     contextEpoch: Int,
@@ -598,7 +695,10 @@ public struct WireSceneSnapshot: Codable, Equatable {
     location: WireLocationPresentation,
     interaction: WireInteractionPolicy,
     profile: WireRenderProfile,
-    watches: [WireFramingWatch]? = nil
+    watches: [WireFramingWatch]? = nil,
+    bikes: WireBikeStationsState? = nil,
+    bikeCounts: WireBikeCountsState? = nil,
+    metro: WireMetroLayerState? = nil
   ) {
     self.contextEpoch = contextEpoch
     self.viewport = viewport
@@ -610,6 +710,9 @@ public struct WireSceneSnapshot: Codable, Equatable {
     self.interaction = interaction
     self.profile = profile
     self.watches = watches
+    self.bikes = bikes
+    self.bikeCounts = bikeCounts
+    self.metro = metro
   }
 }
 
@@ -624,6 +727,9 @@ public struct WireSceneReplace: Codable, Equatable {
   public let interaction: WireInteractionPolicy?
   public let profile: WireRenderProfile?
   public var watches: [WireFramingWatch]? = nil
+  public var bikes: WireBikeStationsState? = nil
+  public var bikeCounts: WireBikeCountsState? = nil
+  public var metro: WireMetroLayerState? = nil
 }
 
 extension WireSceneReplace {
@@ -639,6 +745,9 @@ extension WireSceneReplace {
     if interaction != nil { out.append("interaction") }
     if profile != nil { out.append("profile") }
     if watches != nil { out.append("watches") }
+    if bikes != nil { out.append("bikes") }
+    if bikeCounts != nil { out.append("bikeCounts") }
+    if metro != nil { out.append("metro") }
     return out
   }
 }
@@ -737,7 +846,7 @@ public struct WireRendererStatus: Codable, Equatable {
 }
 
 public struct WireHitTarget: Codable, Equatable {
-  public let kind: String // stop | routeStop | vehicle | signal | map
+  public let kind: String // stop | routeStop | vehicle | signal | bikeStation | callout | map
   public let placeId: String?
   public let locationId: String?
   public let routeId: String?
@@ -765,6 +874,10 @@ public struct WireHitTarget: Codable, Equatable {
 
   public static func signal(id: String, distance: Double) -> WireHitTarget {
     WireHitTarget(kind: "signal", placeId: nil, locationId: nil, routeId: nil, direction: nil, occurrence: nil, id: id, screenDistancePt: distance, coordinate: nil)
+  }
+
+  public static func bikeStation(id: String, distance: Double) -> WireHitTarget {
+    WireHitTarget(kind: "bikeStation", placeId: nil, locationId: nil, routeId: nil, direction: nil, occurrence: nil, id: id, screenDistancePt: distance, coordinate: nil)
   }
 
   public static func map(lon: Double, lat: Double) -> WireHitTarget {
@@ -941,6 +1054,12 @@ public enum SceneValidation {
       }
     }
     if let heads = r.signals?.heads, !heads.allSatisfy(validSignalHead) { return true }
+    if let b = r.bikes, let sel = b.selectedId, sel.isEmpty { return true }
+    if let b = r.bikes, b.label != nil, b.selectedId == nil { return true }
+    if let c = r.bikeCounts {
+      if c.n.count != c.ids.count || c.tone.count != c.ids.count { return true }
+      if c.ids.contains(where: \.isEmpty) || c.n.contains(where: { $0 < 0 || $0 > 999 }) { return true }
+    }
     if let ws = r.watches {
       var ids = Set<String>()
       for w in ws {

@@ -240,7 +240,7 @@
   top: 50%;
   height: 4px;
   margin-top: -2px;
-  background: #1d6b4f;
+  background: var(--tp-line, #1d6b4f);
   border-radius: 2px;
 }
 #trip-sheet .is-getOff .tp-strip::before {
@@ -251,7 +251,7 @@
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: #1d6b4f;
+  background: var(--tp-line, #1d6b4f);
 }
 #trip-sheet .is-getOff .tp-strip li {
   background: #c7703a;
@@ -264,13 +264,13 @@
   width: 22px;
   height: 22px;
   border: 4px solid #fff;
-  box-shadow: 0 0 0 2px #1d6b4f;
+  box-shadow: 0 0 0 2px var(--tp-line, #1d6b4f);
 }
 #trip-sheet .tp-strip li.is-getOff {
   width: 20px;
   height: 20px;
   background: #fff;
-  border: 4px solid #1d6b4f;
+  border: 4px solid var(--tp-line, #1d6b4f);
 }
 #trip-sheet .is-getOff .tp-strip li.is-getOff,
 #trip-sheet .is-getOff .tp-strip li.is-here {
@@ -285,4 +285,108 @@ body.is-trip #menubtn {
 }
 #trip-sheet .tp-panel > * {
   flex: none;
+}
+
+/* A train (MRT design §4): the line's disc and its direction; the timetable's frequency grey, never a countdown. */
+.tp-train {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 8px;
+}
+.tp-trainline {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.tp-disc {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+}
+.tp-disc.is-big {
+  min-width: 34px;
+  height: 34px;
+  font-size: 17px;
+}
+.tp-disc.is-pale {
+  color: #1d1d1d;
+}
+.tp-toward {
+  min-width: 0;
+  font-size: 17px;
+}
+.tp-express {
+  margin-left: 6px;
+  color: var(--muted, #5b6670);
+  font-size: 13px;
+  font-weight: 400;
+}
+.tp-train.is-big .tp-toward {
+  font-size: 24px;
+}
+.tp-every {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--muted, #5b6670);
+  font-size: 14px;
+  margin-left: 6px;
+  white-space: nowrap;
+}
+.tp-every .pl-ic {
+  width: 15px;
+  height: 15px;
+  fill: currentColor;
+}
+/* On the platform the frequency sits on its own line under the direction (mockup). */
+.tp-train.is-big .tp-every {
+  flex-basis: 100%;
+  margin-left: 42px;
+}
+/* The last train of the night: named instead of the frequency; amber and bold within 15 minutes. */
+.tp-every.is-last.is-soon {
+  color: #8a4b00;
+  font-weight: 700;
+}
+/* Riding: the count and the ride time on one baseline. */
+#trip-sheet .tp-count {
+  display: flex;
+  align-items: baseline;
+  margin: 0;
+}
+/* The next train's direction: ink, not grey (it is what the rider changes by). */
+#trip-sheet .tp-next.is-train {
+  color: inherit;
+}
+#trip-sheet .tp-ntoward {
+  color: #1d1d1d;
+  font-size: 14px;
+  font-weight: 600;
+}
+.tp-exit {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: 4px;
+  padding: 0 3px;
+  box-sizing: border-box;
+  border: 1.5px solid currentColor;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  vertical-align: 1px;
 }

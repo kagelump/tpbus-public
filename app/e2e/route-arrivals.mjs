@@ -83,7 +83,7 @@ try {
   assert.deepEqual(await eta.allTextContents(), ['7 min', '7 min']); // late inbound response was ignored
 
   const before = await page.evaluate(() => {
-    const info = document.querySelector('.rd-info');
+    const info = document.querySelector('[data-route-info]');
     info.open = true;
     info.scrollIntoView({ block: 'start' });
     const summary = info.querySelector('summary');
@@ -109,7 +109,7 @@ try {
   const after = await page.evaluate(() => ({
     top: document.querySelector('.rd-stops').scrollTop,
     focus: document.activeElement.dataset.focusKey,
-    open: document.querySelector('.rd-info').open,
+    open: document.querySelector('[data-route-info]').open,
   }));
   assert.equal(after.open, true);
   assert.equal(after.focus, before.focus);
@@ -137,11 +137,15 @@ try {
         eta: [...live.querySelectorAll('.rd-eta')].map(el => el.textContent),
       };
     });
-  const afterScrollIdle = async () => {
+  const afterScrollIdle = async want => {
     await page.clock.fastForward(500);
     // The browser can deliver the last native scroll event after the fake clock jumps.
     // Wait for the deferred repaint from the actual end of scrolling before reading the list.
-    await page.waitForFunction(() => !window.__flick.list.isConnected, null, { timeout: 5000 });
+    await page.waitForFunction(
+      want => [...document.querySelectorAll('.rd-stops .rd-eta')].map(el => el.textContent).join('|') === want.join('|'),
+      want,
+      { timeout: 5000 },
+    );
     return flickState();
   };
   // Each step moves the list and dispatches its own scroll/wheel/touch events, then advances the fake
@@ -173,8 +177,8 @@ try {
   assert.equal(midTick.connected, true, JSON.stringify(midTick));
   assert.equal(midTick.top, 249, JSON.stringify(midTick));
   assert.deepEqual(midTick.eta, ['10 min', '10 min']); // 11 s of aging never reached the moving list
-  const aged = await afterScrollIdle();
-  assert.equal(aged.connected, false, JSON.stringify(aged)); // only now is the sheet rebuilt
+  const aged = await afterScrollIdle(['9 min', '9 min']); // only now is the sheet repainted
+  assert.equal(aged.connected, true, JSON.stringify(aged)); // the same rows, their times patched in place (ui/patch-html)
   assert.deepEqual(aged.eta, ['9 min', '9 min']);
   assert.equal(aged.top, 249, JSON.stringify(aged)); // scroll offset carried over
 
@@ -188,8 +192,8 @@ try {
   assert.equal(midPoll.connected, true, JSON.stringify(midPoll));
   assert.equal(midPoll.top, 249, JSON.stringify(midPoll));
   assert.deepEqual(midPoll.eta, ['9 min', '9 min']); // the fresh poll waits for scroll idle
-  const updated = await afterScrollIdle();
-  assert.equal(updated.connected, false, JSON.stringify(updated));
+  const updated = await afterScrollIdle(['20 min', '20 min']);
+  assert.equal(updated.connected, true, JSON.stringify(updated));
   assert.deepEqual(updated.eta, ['20 min', '20 min']); // and is applied once scrolling stops
   assert.equal(updated.top, 249, JSON.stringify(updated));
 

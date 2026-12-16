@@ -1,5 +1,5 @@
 // The signals channel (step 3.1b, moved out of the native map host (renderer-host/renderer-map-host.ts)): which head features a map draws (a ride's heads ahead, else
-// the ones in view from zoom 15.5, at most 60: `signalGate`, the TOKENS.signal gate both maps use since step 3.4f), the wire heads from
+// the ones in view from zoom 16, at most 30: `signalGate`, the TOKENS.signal gate both maps use since step 3.4f), the wire heads from
 // them (binary: an unknown head is left out; with the web map's look for a `signalDetail` renderer) and when to reconcile next. Pure;
 // the host's NativeSignalCoordinator keeps the state and the timer, the renderers the drawing.
 import type { GeoBounds, SignalHead, SignalHeadLook, SignalLight, SignalMove } from '../renderer-api';
@@ -38,7 +38,7 @@ export function signalGate<C extends { lo: number; la: number }>(
 
 /**
  * The head features to draw: riding, those of the route's controllers ahead (`rideAhead`); otherwise those of the controllers
- * `signalGate` lets through (from zoom 15.5, up to 60 in view). The camera's zoom and bounds are read only off a ride, and the bounds only from that zoom.
+ * `signalGate` lets through (from zoom 16, up to 30 in view; with a route open, only the ones it passes). The camera's zoom and bounds are read only off a ride, and the bounds only from that zoom.
  */
 export function signalFeatures(i: {
   dir: DirBundle;
@@ -66,7 +66,9 @@ export function signalFeatures(i: {
       true,
     ).features;
   }
-  const cs = signalGate(i.dirCs as DirController[], i.zoom, i.bounds);
+  // A route open: only the controllers it passes (the rest were drawn faint; now they are left out, so the route's own read clearly).
+  const uses = i.uses,
+    cs = signalGate(uses ? i.dirCs.filter(c => uses.has(c.id)) : (i.dirCs as DirController[]), i.zoom, i.bounds);
   if (!cs.length) return [];
   return dirHeadFeatures(i.dir, cs, i.nowMs, i.clockUncertaintyS, i.uses, undefined, true).features;
 }

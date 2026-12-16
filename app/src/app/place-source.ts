@@ -3,7 +3,7 @@
 // needs them (addressSources, then addPack and search again). v1 reads Taipei's and New Taipei's files only.
 import type { Lang } from '../core/i18n';
 import { addPack, readSource, type AddressLayer } from '../core/places/address-book';
-import { addressSources, searchPlaces } from '../core/places/place-search';
+import { addressSources, searchPlaces, type AddressRank } from '../core/places/place-search';
 import { unpackPlaces, type Places, type WirePlaces } from '../core/places/transfer';
 import { placeRows, type PlaceRow, type PlaceState } from '../features/search/places';
 import { fetchPlaceFile } from './places-fetch';
@@ -16,8 +16,8 @@ export class PlaceSource {
   private loading: Promise<void> | null = null;
   private failed = false;
   private refining = new Set<number>();
-  /** Where each recent query ranked from, so refine loads the house numbers of the streets that search showed. */
-  private nearOf = new Map<string, { lat: number; lon: number } | undefined>();
+  /** How each recent query was ranked, so refine loads the house numbers of the streets that search showed. */
+  private rankOf = new Map<string, AddressRank & { limit: number }>();
 
   constructor(
     private readonly d: {
@@ -75,10 +75,11 @@ export class PlaceSource {
     if (!p) return [];
     const near = from ? { lat: Math.round(from.lat * 1e5), lon: Math.round(from.lon * 1e5) } : undefined;
     // the search screen and the trip picker share this source, each with its own point
-    this.nearOf.delete(q);
-    this.nearOf.set(q, near);
-    if (this.nearOf.size > 8) this.nearOf.delete(this.nearOf.keys().next().value!);
-    return placeRows(p, searchPlaces(p.index, q, { near, limit }), lang, from);
+    const rank = { near, limit };
+    this.rankOf.delete(q);
+    this.rankOf.set(q, rank);
+    if (this.rankOf.size > 8) this.rankOf.delete(this.rankOf.keys().next().value!);
+    return placeRows(p, searchPlaces(p.index, q, rank), lang, from);
   }
 
   /** Load the house numbers an address query needs; resolves true when any loaded (search again for the refined rows). */
@@ -88,7 +89,8 @@ export class PlaceSource {
     const book = p.index.addresses;
     const base = new URL(this.d.base, location.href).href;
     let loaded = false;
-    for (const src of addressSources(p.index, q, undefined, this.nearOf.get(q))) {
+    const rank = this.rankOf.get(q);
+    for (const src of addressSources(p.index, q, rank?.limit, rank)) {
       if (this.refining.has(src) || book.packs.has(src)) continue;
       const s = book.sources[src]!;
       this.refining.add(src);

@@ -1,7 +1,8 @@
 # CI for the public app repo, on GitHub-hosted runners. Pull requests (forks included) run with a read-only token and no secrets.
-# Presubmit (pull requests) is kept fast: the Linux presubmit and the secret scan, gated by `ci-ok`, the one required check.
-# Postsubmit (each push to main, or by hand on any branch: `gh workflow run ci.yml --ref <branch>`) adds the heavy jobs: the
-# Android JVM tests, Swift on macOS and the sharded browser flows, gated by `postsubmit-ok`. A failure there is fixed before new work.
+# Pull requests run the Linux presubmit, the secret scan and the sharded browser flows, gated by `ci-ok`, the one required check: a
+# flow broken by a change is caught before it merges (when flows ran only after merge, main stayed red for hours while merges went on).
+# Postsubmit (each push to main, or by hand on any branch: `gh workflow run ci.yml --ref <branch>`) adds the native jobs: the Android
+# JVM tests and Swift on macOS, gated by `postsubmit-ok`. A failure there is fixed before new work.
 name: ci
 on:
   pull_request:
@@ -67,6 +68,8 @@ jobs:
             app/android/gradle/wrapper/gradle-wrapper.properties
       - run: npm ci --no-audit --no-fund && cd app && npm ci --no-audit --no-fund
       - run: npm run presubmit -- android # setup-java sets JAVA_HOME; the runner image has ANDROID_HOME
+        env:
+          TPBUS_NATIVE_COVERAGE: '1' # JaCoCo line coverage, printed and in the job summary
 
   swift:
     name: postsubmit (Swift)
@@ -82,10 +85,11 @@ jobs:
           cache-dependency-path: '**/package-lock.json'
       - run: npm ci --no-audit --no-fund && cd app && npm ci --no-audit --no-fund
       - run: npm run presubmit -- swift
+        env:
+          TPBUS_NATIVE_COVERAGE: '1' # BusOverlay line coverage, printed and in the job summary
 
   flows:
     name: build and browser flows (${{ matrix.shard }}/6)
-    if: github.event_name != 'pull_request' # postsubmit only
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -139,7 +143,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [presubmit, secrets]
+    needs: [presubmit, secrets, flows]
     runs-on: ubuntu-latest
     steps:
       - run: |

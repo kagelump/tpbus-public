@@ -46,6 +46,36 @@ internal object RideReminderPolicy {
     /** A matcher result (`RideMatchResult`, native/ride-reminder/matcher.h, as android.c packs it) the matcher set aside as stale. */
     fun setAside(result: DoubleArray) = result[1].toInt() == 1
 
+    /**
+     * Which of one delivery's results decides it (the system can hand over several fixes at once), or null when none counts: the latest
+     * one, unless an earlier fix raised the alert and the latest is still a confident match on the route that merely stopped moving
+     * ([keepsAlert]). A latest fix off the route, ambiguous or uncertain takes the alert back, as a single fix would.
+     */
+    fun decisive(results: List<DoubleArray>): Int? {
+        val last = results.indices.lastOrNull { !setAside(results[it]) } ?: return null
+        // Back through the unbroken run of fixes that leave an alert standing; any other fix took it back.
+        for (i in last downTo 0) {
+            if (setAside(results[i])) continue
+            if (results[i][2].toInt() > 0) return i
+            if (!keepsAlert(results[i])) return last
+        }
+        return last
+    }
+
+    /** A later fix that leaves an earlier alert standing: tracking or approaching, with nothing wrong with the fix. */
+    fun keepsAlert(r: DoubleArray) = (r[0].toInt() == 2 || r[0].toInt() == 3) && r[1].toInt() == 0
+
+    /**
+     * The ride's clock for the matcher: the monotonic clock (ms since boot) shifted once, when tracking begins, onto the wall clock. A
+     * fix's own `Location.time` is the satellites' UTC for GPS, so on a phone whose clock ran even a second slow every fix looked like it
+     * came from the future and was set aside as stale (a clock 15 s fast made every fix too old): the reminder never tracked. Fix times
+     * and "now" both come from this clock, so neither a skewed clock nor a clock step during the ride (a network time sync) reorders them.
+     */
+    fun rideClockBase(wallMs: Long, elapsedMs: Long) = wallMs - elapsedMs
+
+    /** A fix's time on the ride's clock, or null without a monotonic stamp (the fix is dropped rather than mixing clocks). */
+    fun fixRideMs(base: Long, fixElapsedNanos: Long): Long? = if (fixElapsedNanos > 0) base + fixElapsedNanos / 1_000_000 else null
+
     sealed class Outcome {
         /** The bus passed the destination before an alert. */
         object Missed : Outcome()
@@ -58,6 +88,29 @@ internal object RideReminderPolicy {
     private val states = listOf("acquiring", "uncertain", "tracking", "approaching")
     private val reasons = listOf(null, "location-stale", "location-inaccurate", "off-route", "ambiguous", "implausible-motion")
     private val progressKeys = listOf(3 to "lastPassedOccurrence", 4 to "nextOccurrence", 5 to "remainingStops", 7 to "remainingDistanceM", 8 to "estimatedSeconds")
+
+    /** The matcher's fix reasons that `rideStats` counts, by `RideFixReason`. */
+    val statKeys = mapOf(1 to "stale", 2 to "inaccurate", 3 to "offRoute", 4 to "ambiguous", 5 to "implausible")
+
+    /**
+     * The ride's counts after one more fix (`rideStats` in the status, for the page's field telemetry): how many fixes, how many the matcher
+     * found stale, inaccurate, off the route, ambiguous or moving implausibly, and the longest gap between two fixes (`gapMs`, null for the
+     * first fix). No place or time is kept.
+     */
+    fun countFix(stats: Map<String, Double>, reason: Int, gapMs: Long?): Map<String, Double> {
+        val next = LinkedHashMap(stats)
+        next["fixes"] = (next["fixes"] ?: 0.0) + 1
+        for (key in statKeys.values) if (key !in next) next[key] = 0.0
+        statKeys[reason]?.let { next[it] = (next[it] ?: 0.0) + 1 }
+        next["maxGapMs"] = maxOf(next["maxGapMs"] ?: 0.0, (gapMs ?: 0L).toDouble())
+        return next
+    }
+
+    /** What the fix that raised the alert left to go, for the status (`alertStops`, `alertDistanceM`, `alertSeconds`); unknown is left out. */
+    fun alertValues(r: DoubleArray): Map<String, Double> =
+        listOf(5 to "alertStops", 7 to "alertDistanceM", 8 to "alertSeconds")
+            .filter { (i, _) -> r[i] >= 0 && r[i].isFinite() }
+            .associate { (i, key) -> key to r[i] }
 
     /** What the latest fix's result does to the session. */
     fun outcome(r: DoubleArray): Outcome {

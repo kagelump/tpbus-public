@@ -217,6 +217,8 @@ export interface SemanticHighlight {
   points: readonly LonLat[];
   polygon?: readonly LonLat[];
   colorIndex?: number;
+  /** `planLeg` only: a train ride's official line colour (`#RRGGBB`), over `colorIndex`; a backend that does not know it uses the slot. */
+  colour?: string;
   selected?: boolean;
   /** A lane whose buses travel towards its first point (the approach to a stop): its chevrons point back along `points`. */
   towardStart?: boolean;
@@ -532,6 +534,64 @@ export interface FramingWatch {
   marginPt: number;
 }
 
+/**
+ * The YouBike station layer (contract §20). A renderer that reports `bikeStations` draws every station from its own catalog (the app's
+ * `geo/youbike.json`, never over the bridge) from `BIKE_MIN_ZOOM` up while `visible`, and rings `selectedId`'s. Sent only to such a
+ * renderer; absent means hidden.
+ */
+export interface BikeStationsState {
+  visible: boolean;
+  /** The tapped station: ringed, with `label` beside it. */
+  selectedId?: Id;
+  /** The tapped station's label, already in the UI language (name, then its dock count, one per line). Only with `selectedId`. */
+  label?: string;
+  /**
+   * A stop or route is open: the badges step back (plain, faint, no counts) so the open context leads. The tapped station's ring and
+   * label still draw. Omitted means full strength.
+   */
+  dim?: boolean;
+}
+
+/**
+ * The MRT and light-rail layer (contract §21). Its lines, stations and names are part of the base map style (core/metro-style.ts:
+ * layers `metro-…` and the faint set `metro-dim-…`), put there by the page; the renderer only switches which set shows. Sent only to a
+ * renderer that reports `metroLayer`; absent means hidden.
+ */
+export interface MetroLayerState {
+  visible: boolean;
+  /** A stop or route is open: the faint set (lines at 30%, interchange names only) instead of the free map's. Omitted: full strength. */
+  dim?: boolean;
+  /** The station whose sheet is open: ringed, with its exits. Only with `visible`. Omitted: none. */
+  selected?: MetroSelection;
+}
+
+/**
+ * The open station on the map (§21): a ring at `at` and a numbered dot per exit (`near`: the rider's nearest, filled). The renderer
+ * writes them into the style's `metro-sel` source as points (`k`: `ring` or `exit`, `label`, `near`); the style's `metro-sel-…` layers
+ * draw them. Nothing else is decided by the renderer.
+ */
+export interface MetroSelection {
+  at: LonLat;
+  exits: readonly { at: LonLat; label: string; near?: boolean }[];
+}
+
+/** How a counted station's badge reads (§20). The renderer draws an unknown value as `normal`. */
+export const BikeTone = { normal: 0, empty: 1, off: 2, warn: 3 } as const;
+export type BikeTone = (typeof BikeTone)[keyof typeof BikeTone];
+
+/**
+ * Live counts for the stations near the camera (contract §20), as parallel arrays keyed by station id (never a catalog index: the
+ * binary's catalog and an OTA page's can differ). The renderer draws `n[i]` on station `ids[i]`'s badge (above 99 as "99+") in
+ * `tone[i]`; which number, when it is stale and the tones are the page's call. A station not listed keeps the plain badge, which never
+ * means live. Sent only to a renderer that reports `bikeCounts`; absent or empty means plain badges everywhere.
+ */
+export interface BikeCountsState {
+  ids: readonly Id[];
+  /** Whole numbers, 0 to 999. */
+  n: readonly number[];
+  tone: readonly number[];
+}
+
 export interface SceneSnapshot {
   contextEpoch: number;
   viewport: Viewport;
@@ -544,6 +604,12 @@ export interface SceneSnapshot {
   profile: RenderProfile;
   /** Framing watches. Omitted means none. */
   watches?: readonly FramingWatch[];
+  /** The bike station layer (§20), only to a renderer that reports `bikeStations`. Omitted means hidden. */
+  bikes?: BikeStationsState;
+  /** Live counts on the bike badges (§20), only to a renderer that reports `bikeCounts`. Omitted means none. */
+  bikeCounts?: BikeCountsState;
+  /** The MRT layer (§21), only to a renderer that reports `metroLayer`. Omitted means hidden. */
+  metro?: MetroLayerState;
 }
 
 export interface SceneTransaction {
@@ -558,6 +624,9 @@ export type HitTarget =
   | { kind: 'routeStop'; routeId: Id; direction: Direction; occurrence: number; locationId: Id; screenDistancePt: number }
   | { kind: 'vehicle'; id: VehicleKey; screenDistancePt: number }
   | { kind: 'signal'; id: Id; screenDistancePt: number }
+  | { kind: 'bikeStation'; id: Id; screenDistancePt: number }
+  /** An MRT station's mark (§21): `id` is its complex. Never from a renderer: the page finds these from the tap's coordinate. */
+  | { kind: 'metroStation'; id: Id; screenDistancePt: number }
   | { kind: 'callout'; id: string; screenDistancePt: number }
   | { kind: 'map'; coordinate: LonLat };
 
@@ -657,6 +726,12 @@ export interface RendererCapabilities {
   vehicleDetail?: boolean;
   /** The renderer carries on its camera's movement for an animated command marked `continues` (CameraCommand). Absent: false. */
   continuousCamera?: boolean;
+  /** The renderer draws and hit-tests the YouBike stations from its own catalog (`SceneSnapshot.bikes`, §20). Absent: false. */
+  bikeStations?: boolean;
+  /** The renderer draws `SceneSnapshot.bikeCounts` on the bike badges (§20). Absent: false. */
+  bikeCounts?: boolean;
+  /** The renderer shows and hides the MRT layer's `metro-` style layers by `SceneSnapshot.metro` (§21). Absent: false. */
+  metroLayer?: boolean;
 }
 
 export interface RendererDiagnosticsSnapshot {

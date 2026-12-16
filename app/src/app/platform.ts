@@ -23,7 +23,10 @@ import type { LaunchGrid } from '../backends/gl-js/launch-grid';
 import type { GlScene } from '../backends/gl-js/gl-scene';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { NoMap } from '../ui/perf-nomap';
+import type { BikeStation } from '../core/bike-stations';
+import type { MetroStyle } from '../core/metro-style';
 import type { GlSceneFeed } from '../backends/gl-js/gl-scene-feed';
+import { rendererStartup } from '../measurement/startup-state';
 
 export type MapKind = 'native' | 'gl';
 export const MAP_KINDS: readonly MapKind[] = ['native', 'gl'];
@@ -186,6 +189,7 @@ export function nativeMapHost(
     labelsAvoidBusPaths: LABELS_AVOID,
     deviceNow: realNow,
     dev: import.meta.env.DEV,
+    startup: rendererStartup,
   });
   return withSignalCards(host);
 }
@@ -240,7 +244,11 @@ export function glMapHost(opts: { offline: boolean }): { host: RendererMapHost; 
     noMap: NoMap | null = null,
     grid: LaunchGrid | null = null,
     // The app's place list as the host last handed it over (at `init`, before the scene exists): the renderer's stop catalog.
-    catalog: { places: readonly Place[]; weightOf: (p: Place) => number } | null = null;
+    catalog: { places: readonly Place[]; weightOf: (p: Place) => number } | null = null,
+    // The app's YouBike catalog as last handed over (the scene may not exist yet): the bike layer's stations.
+    bikeCatalog: readonly BikeStation[] | null = null,
+    // The MRT layer's style as last handed over (the scene may not exist yet).
+    metroStyle: MetroStyle | null = null;
   // Perf builds: the launch tiles' timings. Made with the renderer, at boot, once perf logging is on (bootstrap.ts enablePerf), not when
   // the host is built before it.
   let tileLoads: TileLoadStats | undefined;
@@ -257,6 +265,8 @@ export function glMapHost(opts: { offline: boolean }): { host: RendererMapHost; 
         driver = parts.driver ?? driver;
         grid = parts.grid ?? grid;
         scene = parts.scene ?? scene;
+        if (parts.scene && bikeCatalog) parts.scene.bikes.setStations(bikeCatalog);
+        if (parts.scene && metroStyle) parts.scene.metro.setStyle(metroStyle);
         feed = parts.feed ?? feed;
       },
       noMapReady: n => (noMap = n),
@@ -267,6 +277,7 @@ export function glMapHost(opts: { offline: boolean }): { host: RendererMapHost; 
     kind: 'gl',
     makeRenderer,
     recovery: GL_RECOVERY,
+    startup: rendererStartup,
     glMap: () => driver?.map,
     overlays: () => {
       const s = scene;
@@ -278,6 +289,14 @@ export function glMapHost(opts: { offline: boolean }): { host: RendererMapHost; 
             setMarchPaused: v => s.setMarchPaused(v),
           }
         : null;
+    },
+    bikeCatalog: stations => {
+      bikeCatalog = stations;
+      scene?.bikes.setStations(stations);
+    },
+    metroStyle: style => {
+      metroStyle = style;
+      scene?.metro.setStyle(style);
     },
     stopCatalog: (places, weightOf) => {
       catalog = { places, weightOf };

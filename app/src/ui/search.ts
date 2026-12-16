@@ -16,14 +16,18 @@ export function searchHitLabel(h: SearchHit, lang: Lang = DEFAULT_LANG, walkMin:
   return [kind, h.label, h.sub, walkMin === null ? '' : walkWords(walkMin, lang)].filter(Boolean).join(tr(lang, '，', ', '));
 }
 
-export function searchResultsStatus(hits: readonly SearchHit[], lang: Lang = DEFAULT_LANG, places = 0): string {
-  if (!hits.length && !places) return tr(lang, '目前資料來源中沒有符合的站牌或路線', 'No matching stops or routes in the current source');
-  if (places)
-    return tr(
-      lang,
-      `找到 ${hits.length} 個公車結果、${places} 個地點`,
-      `${hits.length} bus result${hits.length === 1 ? '' : 's'} and ${places} place${places === 1 ? '' : 's'} found`,
-    );
+export function searchResultsStatus(hits: readonly SearchHit[], lang: Lang = DEFAULT_LANG, places = 0, stations = 0): string {
+  if (!hits.length && !places && !stations)
+    return tr(lang, '目前資料來源中沒有符合的站牌或路線', 'No matching stops or routes in the current source');
+  if (places || stations) {
+    const n = (k: number, zh: string, en: string) => tr(lang, `${k} 個${zh}`, `${k} ${en}${k === 1 ? '' : 's'}`);
+    const parts = [
+      n(hits.length, '公車結果', 'bus result'),
+      ...(stations ? [n(stations, '捷運站', 'MRT station')] : []),
+      ...(places ? [n(places, '地點', 'place')] : []),
+    ];
+    return tr(lang, `找到 ${parts.join('、')}`, `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)} found`);
+  }
   return tr(lang, `找到 ${hits.length} 個結果`, `${hits.length} result${hits.length === 1 ? '' : 's'} found`);
 }
 

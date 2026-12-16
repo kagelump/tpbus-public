@@ -10,6 +10,17 @@
 import { distM } from '../geo';
 import type { Direction, Id, RouteService, StaticIndex } from '../types';
 import { WALK_DETOUR, WALK_M_PER_MIN } from '../walk';
+import type { MetroNetwork, MetroShape } from '../metro';
+import {
+  railExitLabel,
+  railPatternInfo,
+  railShortName,
+  sharedStretches,
+  railStopId,
+  stationPlatformS,
+  type RailNetworkInfo,
+  type RailPatternInfo,
+} from './rail';
 
 /** A bus drives about 1.2 times the straight line between two stops. */
 export const RIDE_DETOUR = 1.2;
@@ -37,6 +48,8 @@ export interface Pattern {
   service: RouteService | null;
   /** The route-level headway (`Route.headway`) when the direction has no service row and the route has one variant. */
   legacyHeadway: string | null;
+  /** A rail service (core/planner/rail.ts): its stops are MRT stations, its times the timetable's. Absent for a bus route. */
+  rail?: RailPatternInfo;
 }
 
 export interface TransitNetwork {
@@ -56,7 +69,14 @@ export interface TransitNetwork {
   transferS: Float32Array;
   /** With the walking graph's transfers (withWalkTransfers): each transfer's metres on foot, and 1 where it was routed along the map. */
   transferWalk?: { m: Float32Array; routed: Uint8Array };
+  /**
+   * With rail (parallel to transferTo): each transfer's straight-line metres between the points it walks between, and at an MRT
+   * station end the exit used (an index into its `exits`; −1: a bus stop, or a station listing no exits).
+   */
+  transferEnds?: { straightM: Float32Array; exitFrom: Int16Array; exitTo: Int16Array };
   grid: StopGrid;
+  /** The MRT and light rail, when the network was built with them (core/planner/rail.ts). */
+  rail?: RailNetworkInfo;
 }
 
 /** A coarse lat/lon bucket grid over the stops, for "stops within r metres of a point". */
@@ -104,8 +124,11 @@ export function plannerSkipsRoute(name: string | undefined): boolean {
   return !!name && /^臺北觀光巴士/.test(name);
 }
 
-/** Flatten a static index into the planner's network. */
-export function buildTransitNetwork(index: StaticIndex): TransitNetwork {
+/**
+ * Flatten a static index into the planner's network. With `metro` (the bundled MRT and light-rail network), its stations join as stops
+ * (`metro:<StationID>`) and its services as patterns (`metro:<pattern id>`), so one router plans bus, rail and both.
+ */
+export function buildTransitNetwork(index: StaticIndex, metro: MetroNetwork | null = null): TransitNetwork {
   const ids: Id[] = [];
   const indexOf = new Map<Id, number>();
   const latList: number[] = [],
@@ -116,6 +139,15 @@ export function buildTransitNetwork(index: StaticIndex): TransitNetwork {
     ids.push(loc.id);
     latList.push(loc.lat);
     lonList.push(loc.lon);
+  }
+  const busStops = ids.length;
+  for (const st of metro?.stations ?? []) {
+    const id = railStopId(st.id);
+    if (indexOf.has(id)) continue;
+    indexOf.set(id, ids.length);
+    ids.push(id);
+    latList.push(st.lat);
+    lonList.push(st.lon);
   }
   const lat = Float64Array.from(latList),
     lon = Float64Array.from(lonList);
@@ -149,6 +181,34 @@ export function buildTransitNetwork(index: StaticIndex): TransitNetwork {
     const service = route.service?.[direction] ?? null;
     const legacyHeadway = !service && (route.variants?.length ?? 0) <= 1 ? (route.headway ?? null) : null;
     patterns.push({ routeId, direction, stops, stopIds: visits.map(v => v.stopId), at, boardable, service, legacyHeadway });
+  }
+  // Each service, and the trunks two branches share before they part (rail.ts sharedStretches: boarded at both branches' frequency).
+  const railPatterns = metro
+    ? [
+        ...metro.patterns.map(mp => ({ mp, info: railPatternInfo(metro, mp) })),
+        ...sharedStretches(metro).map(s => ({ mp: s.pattern, info: railPatternInfo(metro, s.pattern, s) })),
+      ]
+    : [];
+  for (const { mp, info } of railPatterns) {
+    const stops = Int32Array.from(mp.stations, st => indexOf.get(railStopId(st)) ?? -1);
+    if (stops.length < 2 || stops.some(x => x < 0)) continue;
+    // Seconds from the train reaching the first station: the runs and the dwells (at[b] − at[a] is the ride from a to b, the dwell at a
+    // included: the train stands there while the rider boards; the same as core/metro rideSeconds). A service's first station has none.
+    const at = new Float64Array(stops.length);
+    for (let i = 1; i < stops.length; i++) at[i] = at[i - 1]! + (mp.dwellSeconds[i - 1] ?? 0) + mp.runSeconds[i - 1]!;
+    const boardable = new Uint8Array(stops.length).fill(1);
+    boardable[stops.length - 1] = 0;
+    patterns.push({
+      routeId: railStopId(mp.id),
+      direction: mp.direction === 1 ? 1 : 0,
+      stops,
+      stopIds: [...mp.stations],
+      at,
+      boardable,
+      service: null,
+      legacyHeadway: null,
+      rail: info,
+    });
   }
   // Deterministic order whatever the index's key order: route id, then direction.
   patterns.sort((a, b) => (a.routeId < b.routeId ? -1 : a.routeId > b.routeId ? 1 : a.direction - b.direction));
@@ -185,28 +245,81 @@ export function buildTransitNetwork(index: StaticIndex): TransitNetwork {
     transferS: new Float32Array(0),
     grid,
   };
-  // Only stops some pattern serves can be transfer ends.
-  const to: number[] = [],
-    secs: number[] = [];
+  const rail = metro ? buildRail(metro, ids, indexOf, busStops) : undefined;
+  if (rail) net.rail = rail;
+  // Only stops some pattern serves can be transfer ends. Two stations of one complex change by its line-change walk (rail.change*),
+  // not by a street walk.
+  const sameComplex = (a: number, b: number) => {
+    if (!rail) return false;
+    const x = rail.stationOf[a]!,
+      y = rail.stationOf[b]!;
+    return x >= 0 && y >= 0 && rail.stations[x]!.complex === rail.stations[y]!.complex;
+  };
+  const served = (s: number) => patternsAt[s + 1]! > patternsAt[s]!;
+  // Street transfers. Between bus stops: the straight line. To or from an MRT station: from or to its nearest exit (a big station's
+  // exits are hundreds of metres apart, and its building is not where one goes in), so its candidates are found from each exit.
+  const edges: { a: number; b: number; m: number; xa: number; xb: number }[] = [];
   for (let s = 0; s < n; s++) {
-    net.transfersAt[s] = to.length;
-    if (patternsAt[s + 1] === patternsAt[s]) continue;
-    for (const { stop, m } of stopsNear(net, lat[s]!, lon[s]!, TRANSFER_MAX_M)) {
-      if (stop === s || patternsAt[stop + 1] === patternsAt[stop]) continue;
-      to.push(stop);
-      secs.push(walkSeconds(m));
+    if (!served(s)) continue;
+    const r = rail ? rail.stationOf[s]! : -1;
+    if (r < 0) {
+      for (const { stop, m } of stopsNear(net, lat[s]!, lon[s]!, TRANSFER_MAX_M)) {
+        if (stop === s || !served(stop) || (rail && rail.stationOf[stop]! >= 0)) continue; // rail ends: from the station's side
+        edges.push({ a: s, b: stop, m, xa: -1, xb: -1 });
+      }
+      continue;
+    }
+    const best = new Map<number, { m: number; xa: number; xb: number }>();
+    // From each exit (or the building): bus stops within reach of it, and stations whose own exits may be (searched farther).
+    for (const [xa, pa] of railPoints(rail!, r))
+      for (const { stop, m: md } of stopsNear(net, pa.lat, pa.lon, TRANSFER_MAX_M + rail!.maxExitOffsetM)) {
+        if (stop === s || !served(stop) || sameComplex(s, stop)) continue;
+        const r2 = rail!.stationOf[stop]!;
+        if (r2 < 0 && md > TRANSFER_MAX_M) continue;
+        const targets: [number, { lat: number; lon: number }][] =
+          r2 >= 0 ? railPoints(rail!, r2) : [[-1, { lat: lat[stop]!, lon: lon[stop]! }]];
+        for (const [xb, pb] of targets) {
+          const m = distM(pa.lat, pa.lon, pb.lat, pb.lon);
+          const was = best.get(stop);
+          if (m <= TRANSFER_MAX_M && (!was || m < was.m)) best.set(stop, { m, xa, xb });
+        }
+      }
+    for (const [stop, e] of best) {
+      edges.push({ a: s, b: stop, ...e });
+      // A bus stop's way to the station is the same walk the other way (two stations each find the other themselves).
+      if (rail!.stationOf[stop]! < 0) edges.push({ a: stop, b: s, m: e.m, xa: e.xb, xb: e.xa });
     }
   }
-  net.transfersAt[n] = to.length;
-  net.transferTo = Int32Array.from(to);
-  net.transferS = Float32Array.from(secs);
+  edges.sort((x, y) => x.a - y.a || x.m - y.m || x.b - y.b);
+  let e = 0;
+  for (let s = 0; s < n; s++) {
+    net.transfersAt[s] = e;
+    while (e < edges.length && edges[e]!.a === s) e++;
+  }
+  net.transfersAt[n] = edges.length;
+  net.transferTo = Int32Array.from(edges, x => x.b);
+  net.transferS = Float32Array.from(edges, x => walkSeconds(x.m));
+  if (rail)
+    net.transferEnds = {
+      straightM: Float32Array.from(edges, x => x.m),
+      exitFrom: Int16Array.from(edges, x => x.xa),
+      exitTo: Int16Array.from(edges, x => x.xb),
+    };
   return net;
+}
+
+/** A station's points a street walk can start or end at: its exits (index, place), or its building (−1) when it lists none. */
+function railPoints(rail: RailNetworkInfo, r: number): [number, { lat: number; lon: number }][] {
+  const st = rail.stations[r]!;
+  return st.exits.length ? st.exits.map((x, i) => [i, x] as [number, { lat: number; lon: number }]) : [[-1, st]];
 }
 
 /**
  * The network with its walking transfers replaced by the walking graph's (core/walking buildTransfers, computed once in the data
  * worker after the walking pack loads, over this network's stops in order). With `m` and `straight`, a transfer leg also says how far
- * it walks and whether along the map (`transferWalk`). Ends no pattern serves are dropped, as the straight-line build drops them.
+ * it walks and whether along the map (`transferWalk`). Ends no pattern serves are dropped, as the straight-line build drops them. A
+ * walk to or from an MRT station keeps the straight-line build's, which goes to the station's nearest exit (the graph's targets are
+ * station buildings).
  */
 export function withWalkTransfers(
   net: TransitNetwork,
@@ -214,28 +327,133 @@ export function withWalkTransfers(
 ): TransitNetwork {
   const n = net.ids.length;
   const served = (s: number) => net.patternsAt[s + 1]! > net.patternsAt[s]!;
+  const rail = net.rail;
+  const isRail = (s: number) => !!rail && rail.stationOf[s]! >= 0;
   const transfersAt = new Int32Array(n + 1);
   const to: number[] = [],
     secs: number[] = [],
     metres: number[] = [],
-    routed: number[] = [];
+    routed: number[] = [],
+    straightM: number[] = [],
+    exitFrom: number[] = [],
+    exitTo: number[] = [];
   for (let s = 0; s < n; s++) {
     transfersAt[s] = to.length;
     if (!served(s)) continue;
-    for (let e = t.at[s]!; e < t.at[s + 1]!; e++) {
+    // `t` may cover fewer stops (prepared before the MRT stations joined after the bus stops): those have only the build's walks.
+    const graphEnd = s + 1 < t.at.length ? t.at[s + 1]! : 0;
+    for (let e = s + 1 < t.at.length ? t.at[s]! : 0; e < graphEnd; e++) {
       const j = t.to[e]!;
-      if (j === s || !served(j)) continue;
+      // The graph walks to a station's building; a walk to or from a station keeps the build's, to its nearest exit (below).
+      if (j === s || !served(j) || isRail(s) || isRail(j)) continue;
       to.push(j);
       secs.push(t.s[e]!);
       if (t.m) {
         metres.push(t.m[e]!);
         routed.push(t.straight?.[e] ? 0 : 1);
       }
+      straightM.push(distM(net.lat[s]!, net.lon[s]!, net.lat[j]!, net.lon[j]!));
+      exitFrom.push(-1);
+      exitTo.push(-1);
+    }
+    if (!net.transferEnds) continue;
+    for (let e = net.transfersAt[s]!; e < net.transfersAt[s + 1]!; e++) {
+      const j = net.transferTo[e]!;
+      if (!isRail(s) && !isRail(j)) continue;
+      to.push(j);
+      secs.push(net.transferS[e]!);
+      if (t.m) {
+        metres.push(net.transferEnds.straightM[e]! * WALK_DETOUR);
+        routed.push(0);
+      }
+      straightM.push(net.transferEnds.straightM[e]!);
+      exitFrom.push(net.transferEnds.exitFrom[e]!);
+      exitTo.push(net.transferEnds.exitTo[e]!);
     }
   }
   transfersAt[n] = to.length;
   const out: TransitNetwork = { ...net, transfersAt, transferTo: Int32Array.from(to), transferS: Float32Array.from(secs) };
   if (t.m) out.transferWalk = { m: Float32Array.from(metres), routed: Uint8Array.from(routed) };
   else delete out.transferWalk;
+  if (net.transferEnds)
+    out.transferEnds = {
+      straightM: Float32Array.from(straightM),
+      exitFrom: Int16Array.from(exitFrom),
+      exitTo: Int16Array.from(exitTo),
+    };
   return out;
+}
+
+/** The rail stations by stop index, their platform allowance, exits and complexes, and the line changes between them. */
+/** The farthest a station's exit can be from its point (台北車站's are up to about 650 m); farther is an error in the feed. */
+export const EXIT_MAX_OFFSET_M = 800;
+
+function buildRail(metro: MetroNetwork, ids: readonly Id[], indexOf: ReadonlyMap<Id, number>, busStops: number): RailNetworkInfo {
+  const n = ids.length;
+  const stationOf = new Int32Array(n).fill(-1);
+  const platformS = new Float32Array(n);
+  const complexIx = new Map<string, number>();
+  const exitsOf = new Map<string, { label: string; lat: number; lon: number }[]>();
+  for (const e of metro.exits) {
+    let list = exitsOf.get(e.station);
+    if (!list) exitsOf.set(e.station, (list = []));
+    list.push({ label: railExitLabel(e.exit), lat: e.lat, lon: e.lon });
+  }
+  const stations: RailNetworkInfo['stations'] = [];
+  for (let s = busStops; s < n; s++) {
+    const st = metro.stationById.get(ids[s]!.slice('metro:'.length));
+    if (!st) continue;
+    if (!complexIx.has(st.complex)) complexIx.set(st.complex, complexIx.size);
+    stationOf[s] = stations.length;
+    platformS[s] = stationPlatformS(st);
+    stations.push({
+      id: st.id,
+      // Display names without the 站 the Airport MRT's carry (三重站 → 三重; 台北車站 keeps its 車站).
+      zh: railShortName(st.nameZh),
+      en: railShortName(st.nameEn),
+      complex: complexIx.get(st.complex)!,
+      platformS: platformS[s]!,
+      // An interchange's exits are all its lines' (TDX lists 西門's under BL11 only, none under G12).
+      // An exit far from the station is a misplaced point in the feed (象山 exit 2 sits 3 km away): left out.
+      exits: (metro.complexes.get(st.complex) ?? [st])
+        .flatMap(x => exitsOf.get(x.id) ?? [])
+        .filter(x => distM(st.lat, st.lon, x.lat, x.lon) <= EXIT_MAX_OFFSET_M),
+      lat: st.lat,
+      lon: st.lon,
+    });
+  }
+  const edges: { a: number; b: number; s: number; est: number; gates: number }[] = [];
+  for (const t of metro.transfers) {
+    const a = indexOf.get(railStopId(t.from)),
+      b = indexOf.get(railStopId(t.to));
+    if (a === undefined || b === undefined || a === b) continue;
+    edges.push({ a, b, s: t.minutes * 60, est: t.estimated ? 1 : 0, gates: t.throughGates ? 1 : 0 });
+  }
+  edges.sort((x, y) => x.a - y.a || x.b - y.b);
+  const changeAt = new Int32Array(n + 1);
+  for (const e of edges) changeAt[e.a + 1]!++;
+  for (let s = 0; s < n; s++) changeAt[s + 1]! += changeAt[s]!;
+  return {
+    stationOf,
+    stations,
+    changeAt,
+    changeTo: Int32Array.from(edges, e => e.b),
+    changeS: Float32Array.from(edges, e => e.s),
+    changeEst: Uint8Array.from(edges, e => e.est),
+    changeGates: Uint8Array.from(edges, e => e.gates),
+    platformS,
+    stationIx: new Map(stations.map((st, i) => [st.id, i])),
+    shapes: shapesByLine(metro),
+    maxExitOffsetM: Math.max(0, ...stations.flatMap(st => st.exits.map(x => distM(st.lat, st.lon, x.lat, x.lon)))),
+  };
+}
+
+function shapesByLine(metro: MetroNetwork): Map<string, MetroShape[]> {
+  const m = new Map<string, MetroShape[]>();
+  for (const sh of metro.shapes) {
+    let list = m.get(sh.line);
+    if (!list) m.set(sh.line, (list = []));
+    list.push(sh);
+  }
+  return m;
 }

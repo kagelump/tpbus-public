@@ -3,6 +3,7 @@
 // timing source (the citywide ETA feeds the app already downloads) plugs in through `WaitProvider` and wins where it has a row;
 // every wait says where it came from, so a headway guess is never shown as a live time.
 import type { Pattern } from './network';
+import { railWait } from './rail';
 
 /** Where a wait came from: a live ETA, a published headway, or nothing (the planner assumed UNKNOWN_HEADWAY_MIN). */
 export type WaitSource = 'live' | 'headway' | 'unknown';
@@ -16,6 +17,8 @@ export interface WaitEstimate {
   headwayS?: number;
   /** A live bus the rider reaches with under CATCH_MARGIN_S to spare: they may miss it. */
   tight?: boolean;
+  /** A train: when the last one the rider can take leaves this station today (epoch ms, the start of its timetable minute). */
+  lastAt?: number;
   source: WaitSource;
 }
 
@@ -78,14 +81,16 @@ function clockMinute(hhmm: string | null | undefined): number | null {
  * H minutes waits H / 2 on average; a range "a–b" uses its middle.
  */
 export const headwayWait: WaitProvider = (pattern, pos, readyAt) => {
-  const svc = pattern.service;
+  // A train: its own timetable (core/planner/rail.ts), never a bus's service window.
+  if (pattern.rail) return railWait(pattern.rail, pos, readyAt);
+  const t = busTimetable(pattern);
   const { minute, weekday } = taipeiLocal(readyAt);
-  if (notRunning(svc?.note, weekday)) return null;
+  if (weekday === 0 || weekday === 6 ? t.offWeekend : t.offWeekday) return null;
   // When the bus now at `pos` left its first stop.
   const fromStartMin = pattern.at[pos]! / 60;
   let terminal = minute - fromStartMin;
-  const first = clockMinute(svc?.first);
-  let last = clockMinute(svc?.last);
+  const first = t.first;
+  let last = t.last;
   let firstWaitS = 0;
   if (first !== null && last !== null) {
     if (last < first) last += 24 * 60; // runs past midnight
@@ -100,10 +105,36 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt) => {
     }
   }
   const weekdayPeak = weekday >= 1 && weekday <= 5 && PEAKS.some(([a, b]) => minute >= a && minute < b);
-  const raw = svc ? (weekdayPeak ? svc.peakHeadway : svc.offPeakHeadway) || svc.offPeakHeadway || svc.peakHeadway : pattern.legacyHeadway;
-  const h = parseHeadway(raw);
+  const h = weekdayPeak ? t.peak : t.offPeak;
   // Waiting for a first bus already includes its arrival; a random arrival only applies once the route runs.
   if (firstWaitS > 0) return { waitS: firstWaitS, source: h ? 'headway' : 'unknown' };
   if (!h) return { waitS: (UNKNOWN_HEADWAY_MIN * 60) / 2, maxS: UNKNOWN_HEADWAY_MIN * 60, source: 'unknown' };
   return { waitS: ((h[0] + h[1]) / 2) * 30, maxS: h[1] * 60, headwayS: ((h[0] + h[1]) / 2) * 60, source: 'headway' };
 };
+
+/** A bus pattern's service window and headways, parsed once (the router asks for waits many times a plan). */
+interface BusTimetable {
+  first: number | null;
+  last: number | null;
+  peak: [number, number] | null;
+  offPeak: [number, number] | null;
+  offWeekday: boolean;
+  offWeekend: boolean;
+}
+const timetables = new WeakMap<Pattern, BusTimetable>();
+function busTimetable(pattern: Pattern): BusTimetable {
+  let t = timetables.get(pattern);
+  if (t) return t;
+  const svc = pattern.service;
+  const pick = (a: string | null | undefined, b: string | null | undefined, c: string | null | undefined) => parseHeadway(a || b || c);
+  t = {
+    first: clockMinute(svc?.first),
+    last: clockMinute(svc?.last),
+    peak: svc ? pick(svc.peakHeadway, svc.offPeakHeadway, svc.peakHeadway) : parseHeadway(pattern.legacyHeadway),
+    offPeak: svc ? pick(svc.offPeakHeadway, svc.offPeakHeadway, svc.peakHeadway) : parseHeadway(pattern.legacyHeadway),
+    offWeekday: notRunning(svc?.note, 1),
+    offWeekend: notRunning(svc?.note, 0),
+  };
+  timetables.set(pattern, t);
+  return t;
+}

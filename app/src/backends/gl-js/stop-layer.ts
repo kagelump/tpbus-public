@@ -1,5 +1,4 @@
-import type { Map as MapLibreMap } from 'maplibre-gl';
-import type * as maplibregl from 'maplibre-gl';
+import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 import type { Place } from '../../core/types';
 import { DEFAULT_LANG, type Lang } from '../../core/i18n';
 import { withLocalCjk } from '../../data/base-style';
@@ -147,7 +146,7 @@ export class StopLayer {
     ];
     const sym = {
       'icon-allow-overlap': true,
-      'icon-ignore-placement': true,
+      'icon-ignore-placement': false, // in the collision index: the base map's own labels (placed after, from lower layers) move off the stops
       'icon-pitch-alignment': 'viewport',
       'icon-rotation-alignment': 'viewport',
       'icon-size': size,
@@ -193,7 +192,7 @@ export class StopLayer {
         layout: {
           'text-field': ['get', 'text'],
           'text-font': withLocalCjk(['Noto Sans Bold']),
-          'text-size': ['interpolate', ['linear'], ['zoom'], 13, 11.5, 16, 13.5, 18, 14],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 13, 11.5, 16, 13], // capped: the names stay below the map's open callouts
           'text-anchor': ['get', 'anc'],
           'text-offset': offs,
           'text-max-width': 8,
@@ -209,7 +208,7 @@ export class StopLayer {
         paint: {
           'text-color': ['match', ['get', 'kind'], 'route', '#7a2e4a', 'search', '#0e5a41', '#1f5a47'],
           'text-halo-color': 'rgba(255,255,255,0.95)',
-          'text-halo-width': 1.8,
+          'text-halo-width': 1.5,
           'text-halo-blur': 0.3,
           'text-opacity': MK,
         },
@@ -255,7 +254,7 @@ export class StopLayer {
   }
   private writePlaces() {
     if (!this.placesDirty || !styleWritable(this.map)) return;
-    const source = this.map.getSource<maplibregl.GeoJSONSource>('stops');
+    const source = this.map.getSource<GeoJSONSource>('stops');
     if (!source) return;
     source.setData(stopFeatureCollection(this.places));
     this.placesDirty = false;
@@ -327,7 +326,7 @@ export class StopLayer {
     this.schedule(0);
   }
   /** The stop a tap on a visible label means (the label's text box, which can reach far from its dot), if any. */
-  labelAt(x: number, y: number): { pid: string; lid: string } | null {
+  labelAt(x: number, y: number): { pid: string; lid: string; at: { x: number; y: number } | null } | null {
     const f = this.map.queryRenderedFeatures(
       [
         [x - 3, y - 3],
@@ -336,7 +335,8 @@ export class StopLayer {
       { layers: ['stop-label'] },
     )[0];
     if (!f || !f.properties.lid) return null;
-    return { pid: String(f.properties.pid), lid: String(f.properties.lid) };
+    const at = f.geometry.type === 'Point' ? this.map.project(f.geometry.coordinates as [number, number]) : null;
+    return { pid: String(f.properties.pid), lid: String(f.properties.lid), at };
   }
   /** Stop dots under (near) a screen point, for taps. Skips dots that are not drawn. */
   dotsAt(x: number, y: number, pad = 24, routeOnly = false): TapDot[] {
@@ -413,7 +413,7 @@ export class StopLayer {
   place() {
     this.dotsStale = this.obstaclesStale = this.deferred = false;
     const m = this.map,
-      src = m.getSource('stop-labels') as maplibregl.GeoJSONSource | undefined;
+      src = m.getSource('stop-labels') as GeoJSONSource | undefined;
     if (!src || !this.places.length) return;
     this.placedAt = performance.now();
     const cv = m.getCanvas(),

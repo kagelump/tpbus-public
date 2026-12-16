@@ -14,6 +14,7 @@ import type { Lang } from '../../core/i18n';
 import { tr } from '../../core/i18n';
 import {
   backspace,
+  buildRouteKeyCatalog,
   EMPTY_CONTEXT,
   pressDigit,
   pressHead,
@@ -24,6 +25,13 @@ import {
 import type { KeypadSide } from '../../core/settings';
 import { renderRouteKeypadHtml, type KeyAction, type KeypadPanel } from '../../ui/route-keypad';
 import { setButtonName } from '../../ui/button-name';
+import type { Route } from '../../core/types';
+import { work } from '../../measurement/work';
+
+export type { RouteKeyCatalog };
+/** The keypad's catalog of every route in `lang`, named as `route_keys` work (tens of ms on a slow phone: `ui_stall`'s work). */
+export const buildRouteKeys = (routes: Iterable<Route>, lang: Lang): RouteKeyCatalog =>
+  work('route_keys', () => buildRouteKeyCatalog(routes, lang));
 
 export type KeypadMode = 'keys' | 'os';
 /** Where the keypad is: up, put away to its bar at the bottom, or off the screen. */

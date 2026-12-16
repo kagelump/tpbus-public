@@ -35,7 +35,10 @@ exports[`route sheet UI state > keeps a stable snapshot for one deterministic ro
         <button type="button" class="rd-open" data-occurrence="2" data-focus-key="rd:open:tpe:S2:2" data-location-id="tpe:L3">開啟這個站牌</button>
         <button type="button" class="rd-home" data-occurrence="2" data-focus-key="rd:home:tpe:S2:2" data-home-location-id="tpe:L3" aria-pressed="true" disabled aria-disabled="true">★ 常用</button>
       </div>
-    </div></li></ol><div class="rd-info-wrap"><details class="rd-info" data-route-info>
+    </div></li></ol><div class="rd-info-wrap"><details class="rd-info rd-timetable" data-route-timetable="tpe:R1">
+    <summary data-focus-key="rd:timetable">今日時刻表</summary>
+    <div class="rd-info-body" data-tt-body><p class="rd-note" role="status">載入時刻表中…</p></div>
+  </details></div><div class="rd-info-wrap"><details class="rd-info" data-route-info>
     <summary data-focus-key="rd:info">路線資訊</summary>
     <div class="rd-info-body">
       <dl class="rd-service">
@@ -43,7 +46,7 @@ exports[`route sheet UI state > keeps a stable snapshot for one deterministic ro
         <div><dt>服務時間</dt><dd>06:00–22:30</dd></div>
         <div><dt>班距</dt><dd>尖峰 5–8 分・離峰 10–15 分</dd></div>
         <div><dt>來源代碼</dt><dd>1</dd></div>
-      </dl>
+      </dl><div class="rd-fares" data-route-fares="0" hidden></div>
       <p class="rd-note source-note"><b class="rd-note-label">來源服務備註（原文）：</b> 尖峰加班車</p>
       
       

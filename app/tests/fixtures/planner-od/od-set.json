@@ -626,7 +626,7 @@
     "feasible": true,
     "maxTransfers": 0
    },
-   "source": "Taipei Metro route map: Tamsui–Xinyi line (R) serves both stations; the planner has no metro data yet"
+   "source": "Taipei Metro route map: Tamsui–Xinyi line (R) serves both stations"
   },
   {
    "id": "bus-to-mrt-transfer-fare",
@@ -654,6 +654,252 @@
     "maxTransfers": 1
    },
    "source": "pto.gov.taipei: bus↔MRT within 60 min on a card, NT$8 off (student NT$6)"
+  },
+  {
+   "id": "mrt-taipei-main-to-tamsui",
+   "categories": [
+    "busMetro",
+    "headway"
+   ],
+   "title": "Taipei Main Station to Tamsui: the Red line, one train",
+   "from": {
+    "name": "台北車站 (MRT)",
+    "lat": 25.04631,
+    "lon": 121.51742
+   },
+   "to": {
+    "name": "淡水 (MRT)",
+    "lat": 25.16775,
+    "lon": 121.44581
+   },
+   "departAt": "2026-12-16T10:00:00+08:00",
+   "expect": {
+    "requires": [
+     "metro"
+    ],
+    "feasible": true,
+    "maxTransfers": 0,
+    "rail": {
+     "lines": [
+      "R"
+     ],
+     "fastest": true
+    },
+    "approxMinutes": {
+     "minutes": 38,
+     "tolerance": 6,
+     "of": "rail",
+     "source": "Taipei Metro planner, approx."
+    }
+   },
+   "source": "Taipei Metro route map: R10 台北車站 and R28 淡水 are on the Tamsui–Xinyi line; approximate: typical Taipei Metro / New Taipei Metro journey-planner station-to-station time, quoted from memory (the planners were not fetched); soft check only"
+  },
+  {
+   "id": "mrt-banqiao-to-nangang-exhibition",
+   "categories": [
+    "busMetro"
+   ],
+   "title": "Banqiao to Nangang Exhibition Center: the Blue line end to end",
+   "from": {
+    "name": "板橋 (MRT)",
+    "lat": 25.0141,
+    "lon": 121.46267
+   },
+   "to": {
+    "name": "南港展覽館 (MRT)",
+    "lat": 25.05492,
+    "lon": 121.61686
+   },
+   "departAt": "2026-12-16T10:00:00+08:00",
+   "expect": {
+    "requires": [
+     "metro"
+    ],
+    "feasible": true,
+    "maxTransfers": 0,
+    "rail": {
+     "lines": [
+      "BL"
+     ],
+     "fastest": true
+    },
+    "approxMinutes": {
+     "minutes": 36,
+     "tolerance": 6,
+     "of": "rail",
+     "source": "Taipei Metro planner, approx."
+    }
+   },
+   "source": "Taipei Metro route map: BL07 板橋 and BL23 南港展覽館 are on the Bannan line; approximate: typical Taipei Metro / New Taipei Metro journey-planner station-to-station time, quoted from memory (the planners were not fetched); soft check only"
+  },
+  {
+   "id": "mrt-xindian-to-shilin",
+   "categories": [
+    "busMetro"
+   ],
+   "title": "Xindian to Shilin: Green line, change to the Red line",
+   "from": {
+    "name": "新店 (MRT)",
+    "lat": 24.95818,
+    "lon": 121.5377
+   },
+   "to": {
+    "name": "士林 (MRT)",
+    "lat": 25.09349,
+    "lon": 121.52623
+   },
+   "departAt": "2026-12-16T10:00:00+08:00",
+   "expect": {
+    "requires": [
+     "metro"
+    ],
+    "feasible": true,
+    "maxTransfers": 1,
+    "rail": {
+     "lines": [
+      "G",
+      "R"
+     ],
+     "fastest": true
+    },
+    "approxMinutes": {
+     "minutes": 38,
+     "tolerance": 7,
+     "of": "rail",
+     "source": "Taipei Metro planner, approx."
+    }
+   },
+   "source": "Taipei Metro route map: G01 新店 to R16 士林 changes at 中正紀念堂 (G10/R08); approximate: typical Taipei Metro / New Taipei Metro journey-planner station-to-station time, quoted from memory (the planners were not fetched); soft check only"
+  },
+  {
+   "id": "lrt-hongshulin-to-danhai-new-town",
+   "categories": [
+    "busMetro"
+   ],
+   "title": "Hongshulin to Danhai New Town: the Danhai light rail",
+   "from": {
+    "name": "紅樹林 (LRT)",
+    "lat": 25.1556,
+    "lon": 121.45885
+   },
+   "to": {
+    "name": "淡海新市鎮 (LRT)",
+    "lat": 25.19569,
+    "lon": 121.43247
+   },
+   "departAt": "2026-12-16T10:00:00+08:00",
+   "expect": {
+    "requires": [
+     "metro"
+    ],
+    "feasible": true,
+    "rail": {
+     "lines": [
+      "V"
+     ]
+    },
+    "approxMinutes": {
+     "minutes": 20,
+     "tolerance": 6,
+     "of": "rail",
+     "source": "New Taipei Metro planner, approx."
+    }
+   },
+   "source": "New Taipei Metro: V01 紅樹林 and V10 淡海新市鎮 are on the Danhai LRT Green Mountain line; approximate: typical Taipei Metro / New Taipei Metro journey-planner station-to-station time, quoted from memory (the planners were not fetched); soft check only"
+  },
+  {
+   "id": "airport-mrt-a1-to-a13",
+   "categories": [
+    "busMetro"
+   ],
+   "title": "Airport MRT from A1 Taipei Main Station to A13 Airport Terminal 2",
+   "from": {
+    "name": "A1 台北車站",
+    "lat": 25.04869,
+    "lon": 121.51428
+   },
+   "to": {
+    "name": "A13 機場第二航廈",
+    "lat": 25.07735,
+    "lon": 121.23213
+   },
+   "departAt": "2026-12-16T10:00:00+08:00",
+   "expect": {
+    "requires": [
+     "metro"
+    ],
+    "feasible": true,
+    "maxTransfers": 0,
+    "rail": {
+     "lines": [
+      "A"
+     ],
+     "fastest": true
+    },
+    "approxMinutes": {
+     "minutes": 39,
+     "tolerance": 6,
+     "of": "rail",
+     "source": "Taoyuan Metro: express about 39 min, commuter about 52 min, approx."
+    }
+   },
+   "source": "Taoyuan Metro: A1 and A13 are on the Airport MRT (express and commuter); approximate: typical Taipei Metro / New Taipei Metro journey-planner station-to-station time, quoted from memory (the planners were not fetched); soft check only"
+  },
+  {
+   "id": "mrt-after-last-train",
+   "categories": [
+    "busMetro",
+    "lastBus",
+    "night"
+   ],
+   "title": "Taipei Main Station to Tamsui at 00:50 (Tuesday night): after the last train",
+   "from": {
+    "name": "台北車站 (MRT)",
+    "lat": 25.04631,
+    "lon": 121.51742
+   },
+   "to": {
+    "name": "淡水 (MRT)",
+    "lat": 25.16775,
+    "lon": 121.44581
+   },
+   "departAt": "2026-12-16T00:50:00+08:00",
+   "expect": {
+    "requires": [
+     "metro"
+    ],
+    "noRail": true
+   },
+   "source": "Taipei Metro first/last train table: the last train from 台北車站 towards 淡水 leaves before 00:50 (TDX StationTimeTable/FirstLastTimetable in metro.json)"
+  },
+  {
+   "id": "short-trip-bus-beats-mrt",
+   "categories": [
+    "busMetro",
+    "direct"
+   ],
+   "title": "Minsheng–Dunhua to Ren'ai–Dunhua: a direct Dunhua bus beats the MRT",
+   "from": {
+    "name": "民生敦化路口",
+    "lat": 25.0577,
+    "lon": 121.549
+   },
+   "to": {
+    "name": "仁愛敦化圓環",
+    "lat": 25.0377,
+    "lon": 121.5488
+   },
+   "departAt": "2026-12-16T10:00:00+08:00",
+   "expect": {
+    "requires": [
+     "metro"
+    ],
+    "feasible": true,
+    "rail": {
+     "fastest": false
+    }
+   },
+   "source": "GetStop tpe: 敦化幹線 serves both ends along 敦化南北路; the nearest MRT stations (台北小巨蛋 G16, 忠孝敦化 BL16) need a change and walks at both ends"
   }
  ],
  "manual": [

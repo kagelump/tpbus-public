@@ -418,6 +418,47 @@
 #plan-sheet .pl-rseg {
   padding: 0 7px;
 }
+/* A train: a round disc in the line's colour (MRT design §4); dark letters on a pale line. */
+#plan-sheet .pl-rchip.is-rail {
+  border-radius: 999px;
+  min-width: 22px;
+  justify-content: center;
+}
+#plan-sheet .pl-rchip.is-rail.is-pale {
+  color: #1d1d1d;
+}
+#plan-sheet .pl-toward {
+  font-size: 14px;
+  font-weight: 600;
+  white-space: normal;
+  min-width: 0;
+}
+/* The Airport MRT's express: a small grey word after the direction (往 環北 直達). */
+#plan-sheet .pl-express {
+  margin-left: 4px;
+  color: var(--muted, #5b6670);
+  font-size: 12px;
+  font-weight: 400;
+}
+/* A station exit: a small ring by the station's name (中山 ③). */
+#plan-sheet .pl-exit {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: 4px;
+  padding: 0 3px;
+  box-sizing: border-box;
+  border: 1.5px solid currentColor;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  vertical-align: 1px;
+}
+#plan-sheet .pl-cwalk {
+  color: var(--muted, #5b6670);
+}
 #plan-sheet .pl-rseg + .pl-rseg {
   box-shadow: inset 1px 0 rgba(255, 255, 255, 0.55);
 }
@@ -456,6 +497,11 @@
 #plan-sheet .pl-rwhen.is-est {
   color: var(--muted, #5b6670);
   font-weight: 400;
+}
+/* The last train of the night: named instead of a frequency; amber and bold within 15 minutes. */
+#plan-sheet .pl-rwhen.is-last.is-soon {
+  color: #8a4b00;
+  font-weight: 700;
 }
 #plan-sheet .pl-more {
   align-self: flex-start;

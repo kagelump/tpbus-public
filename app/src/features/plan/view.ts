@@ -19,9 +19,10 @@ import {
   type MapsWalk,
   type OptionRow,
   type PlanStep,
+  rideColour,
 } from './model';
 import { mascotSvg } from '../../ui/mascot';
-import { ICON, paletteColor, rideCompactHtml, routeChipHtml, walkMarkHtml, whenHtml } from './ride-view';
+import { exitRingHtml, ICON, paletteColor, rideCompactHtml, routeChipHtml, walkMarkHtml, whenHtml } from './ride-view';
 
 /** Sheet-local state the session does not hold: the leave-at panel while it is open. */
 export interface PlanSheetUi {
@@ -64,12 +65,22 @@ export function mapsLinkHtml(w: MapsWalk, ui: PlanSheetUi, lang: Lang, primary =
   return `<a class="${primary ? 'pl-maps is-primary' : 'pl-maps'}" href="${esc(mapsWalkUrl(w, ui.maps.target))}" target="_blank" rel="noopener" aria-label="${esc(label)}">${text}</a>`;
 }
 
-function rideRowHtml(s: Extract<PlanStep, { kind: 'ride' }>, i: number, lang: Lang): string {
-  return `<button type="button" class="pl-ride" data-step="${i}" aria-label="${esc(s.aria)}"><span class="pl-node" aria-hidden="true"></span><span class="pl-rbody" aria-hidden="true"><b class="pl-stop">${esc(
+function rideRowHtml(s: Extract<PlanStep, { kind: 'ride' }>, i: number, lang: Lang, inStation: string = ''): string {
+  const rail = s.ride.rail;
+  // A train: 往 terminus beside the disc (the direction is what the rider checks on the platform), and the exit ring by the station.
+  const toward = rail
+    ? `<span class="pl-toward">${esc(tr(lang, `往 ${rail.toward}`, `to ${rail.toward}`))}${
+        rail.express ? `<small class="pl-express">${esc(tr(lang, '直達', 'Express'))}</small>` : ''
+      }</span>`
+    : '';
+  const body = `<span class="pl-node" aria-hidden="true"></span><span class="pl-rbody" aria-hidden="true"><b class="pl-stop">${esc(
     s.fromStopName,
-  )}</b><span class="pl-rline">${routeChipHtml(s.ride, 3)}${s.ride.when ? whenHtml(s.ride.when, lang, 'row') : ''}</span></span><span class="pl-stops" aria-hidden="true">${esc(
-    tr(lang, `${s.stops} 站`, `${s.stops} ${s.stops === 1 ? 'stop' : 'stops'}`),
-  )} ›</span></button>`;
+  )}${exitRingHtml(s.fromExit)}</b>${inStation}<span class="pl-rline">${routeChipHtml(s.ride, 3)}${toward}${
+    s.ride.when ? whenHtml(s.ride.when, lang, 'row', !!rail) : ''
+  }</span></span><span class="pl-stops" aria-hidden="true">${esc(tr(lang, `${s.stops} 站`, `${s.stops} ${s.stops === 1 ? 'stop' : 'stops'}`))}`;
+  // A train's row opens nothing yet (the station sheet lives on the free map): not a button.
+  if (rail) return `<div class="pl-ride is-rail"><span class="pl-sr">${esc(s.aria)}</span>${body}</span></div>`;
+  return `<button type="button" class="pl-ride" data-step="${i}" aria-label="${esc(s.aria)}">${body} ›</span></button>`;
 }
 
 function walkRowHtml(min: number, aria: string, lang: Lang, maps: string): string {
@@ -80,18 +91,26 @@ function stepHtml(s: PlanStep, i: number, lang: Lang, ui: PlanSheetUi, walkOnly:
   switch (s.kind) {
     case 'place':
       return `<li class="pl-step is-place is-${s.role}"${
-        s.colorIndex !== undefined ? ` style="--pl-c:${paletteColor(s.colorIndex)}"` : ''
+        s.colour ? ` style="--pl-c:${esc(s.colour)}"` : s.colorIndex !== undefined ? ` style="--pl-c:${paletteColor(s.colorIndex)}"` : ''
       }><span class="pl-sr">${esc(s.aria)}</span><span class="pl-node" aria-hidden="true"></span><span class="pl-name" aria-hidden="true">${esc(
         s.name,
-      )}</span>${s.time ? `<span class="pl-at" aria-hidden="true">${esc(s.time)}</span>` : ''}</li>`;
+      )}${exitRingHtml(s.exit)}</span>${s.time ? `<span class="pl-at" aria-hidden="true">${esc(s.time)}</span>` : ''}</li>`;
     case 'walk':
       return `<li class="pl-step is-walk">${walkRowHtml(s.min, s.aria, lang, s.maps && !walkOnly ? mapsLinkHtml(s.maps, ui, lang) : '')}</li>`;
     case 'ride': {
       const c = s.change;
-      const style = `--pl-c:${paletteColor(s.ride.colorIndex)}`;
+      const style = `--pl-c:${esc(rideColour(s.ride, paletteColor))}`;
       if (!c) return `<li class="pl-step is-ride" style="${style}">${rideRowHtml(s, i, lang)}</li>`;
       // A change: the get-off stop, the walk to the next stop (another stop) or one two-colour node (the same stop), then the ride.
-      const from = `--pl-c0:${paletteColor(c.fromColor)}`;
+      // A change of MRT line inside a station is the same-stop block with the published walking minutes under the station's name.
+      const from = `--pl-c0:${esc(c.fromColour || paletteColor(c.fromColor) || '')}`;
+      if (c.station)
+        return `<li class="pl-step is-change is-same is-station" style="${style};${from}">${rideRowHtml(
+          s,
+          i,
+          lang,
+          c.walk ? `<span class="pl-cwalk">${walkMarkHtml(c.walk.min, lang, 'row')}</span>` : '',
+        )}</li>`;
       return `<li class="pl-step is-change${c.walk ? '' : ' is-same'}" style="${style};${from}">${
         c.walk
           ? `<div class="pl-step is-place is-alight"><span class="pl-node" aria-hidden="true"></span><span class="pl-name" aria-hidden="true">${esc(c.alightName)}</span></div>${walkRowHtml(
@@ -245,17 +264,24 @@ function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
   if (!v.rows.length) {
     const why = v.plan?.empty;
     const leaveAt = v.trip.departAt !== null;
+    const m = v.withMetro;
     if (why === 'noStopsNearOrigin')
-      return stateHtml(tr(lang, '出發地 1 公里內沒有公車站', 'No bus stops within 1 km of the start'), '', [
-        ['pick-from', tr(lang, '更改出發地', 'Change start')],
-      ]);
+      return stateHtml(
+        tr(lang, `出發地 1 公里內沒有公車站${m ? '或捷運站' : ''}`, `No bus stops${m ? ' or stations' : ''} within 1 km of the start`),
+        '',
+        [['pick-from', tr(lang, '更改出發地', 'Change start')]],
+      );
     if (why === 'noStopsNearDestination')
-      return stateHtml(tr(lang, '目的地 1 公里內沒有公車站', 'No bus stops within 1 km of this place'), '', [
-        ['pick-to', tr(lang, '更改目的地', 'Change destination')],
-      ]);
+      return stateHtml(
+        tr(lang, `目的地 1 公里內沒有公車站${m ? '或捷運站' : ''}`, `No bus stops${m ? ' or stations' : ''} within 1 km of this place`),
+        '',
+        [['pick-to', tr(lang, '更改目的地', 'Change destination')]],
+      );
     return leaveAt
       ? stateHtml(
-          tr(lang, '這個時間找不到可搭的公車', 'No bus found at that time'),
+          m
+            ? tr(lang, '這個時間找不到可搭的公車或捷運', 'No bus or train found at that time')
+            : tr(lang, '這個時間找不到可搭的公車', 'No bus found at that time'),
           tr(lang, '可能已過末班車或尚未發車。', 'Service may have ended or not started yet.'),
           [
             ['time', tr(lang, '改出發時間', 'Change time')],
@@ -264,12 +290,16 @@ function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
           true,
         )
       : stateHtml(
-          tr(lang, '現在找不到可搭的公車路線', 'No bus route found right now'),
-          tr(
-            lang,
-            '可能已過末班車，或需要轉乘 3 次以上（搭巴啦沒有捷運資料）。',
-            'Service may have ended, or it takes 3+ changes (Dabala has no MRT data).',
-          ),
+          m
+            ? tr(lang, '現在找不到可搭的路線', 'No route found right now')
+            : tr(lang, '現在找不到可搭的公車路線', 'No bus route found right now'),
+          m
+            ? tr(lang, '可能已過末班車，或需要轉乘 3 次以上。', 'Service may have ended, or it takes 3+ changes.')
+            : tr(
+                lang,
+                '可能已過末班車，或需要轉乘 3 次以上（搭巴啦沒有捷運資料）。',
+                'Service may have ended, or it takes 3+ changes (Dabala has no MRT data).',
+              ),
           [['time', tr(lang, '改出發時間', 'Change time')]],
           true,
         );

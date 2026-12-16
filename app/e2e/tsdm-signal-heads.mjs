@@ -1,5 +1,5 @@
 // TSDM signal heads (docs/signal-heads-design.md): at the 信義路五段 / 松智路 junction (SHJRJ10) the map draws a head for each approach
-// from the signal gate's zoom 15.5 (TOKENS.signal, none below it; chevrons at z18, realistic heads at z19+), tapping a head opens the
+// from the signal gate's zoom 16 (TOKENS.signal, none below it; chevrons at z18, realistic heads at z19+), tapping a head opens the
 // approach card (heading, movements, confidence, plan, source and the "model estimate" note) and rings it, and nothing throws. The heads
 // are the scene's (the host's signal coordinator picks them; the GL map draws them with their look, `signalDetail`). Card text is asserted structurally, not by its countdown or the plan in force, which change with the clock.
 // Uses ?fixture bus data and the bundled signal data; base map tiles are not needed. Optional second argument: a directory for
@@ -63,8 +63,8 @@ try {
     if (shots) await page.screenshot({ path: `${shots}/${name}.png` });
   };
 
-  // The gate (TOKENS.signal): the layer's own heads, as the signals channel picks them, are none just below zoom 15.5 and some just above
-  // it. Asked of the layer (diagnostics.signalFeatures), not of the drawn map: `sig-live`'s minzoom alone would hide heads below 15.5.
+  // The gate (TOKENS.signal): the layer's own heads, as the signals channel picks them, are none just below zoom 16 and some just above
+  // it. Asked of the layer (diagnostics.signalFeatures), not of the drawn map: `sig-live`'s minzoom alone would hide heads below 16.
   const gated = zoom =>
     page.evaluate(
       ([lon, lat, z]) => {
@@ -76,10 +76,10 @@ try {
       },
       [...SH, zoom],
     );
-  assert.equal(await gated(15.4), 0, 'the gate gives no heads below zoom 15.5');
-  assert.ok((await gated(15.6)) >= 2, 'the gate gives the junction its heads from zoom 15.5');
+  assert.equal(await gated(15.9), 0, 'the gate gives no heads below zoom 16');
+  assert.ok((await gated(16.1)) >= 2, 'the gate gives the junction its heads from zoom 16');
   for (const [name, zoom] of [
-    ['1-gate-z15.6', 15.6],
+    ['1-gate-z16.1', 16.1],
     ['2-chevrons-z18', 18.2],
     ['3-realistic-z19', 19.4],
   ]) {

@@ -1,0 +1,138 @@
+/* features/metro: the MRT station card (in #mapcard) and the stations in search. Loaded with the metro chunk. */
+#mapcard .ms-titles {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+#mapcard .ms-name {
+  font-size: 17px;
+}
+.ms-discs {
+  display: inline-flex;
+  gap: 3px;
+}
+.ms-disc {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 20px;
+  padding: 0 4px;
+  border-radius: 10px;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  box-sizing: border-box;
+}
+.ms-disc.is-small {
+  min-width: 22px;
+  height: 16px;
+  font-size: 10px;
+}
+.ms-disc.is-hit {
+  min-width: 22px;
+  height: 16px;
+  font-size: 10px;
+  margin-left: 3px;
+  vertical-align: 1px;
+}
+.ms-disc.is-pale {
+  color: #1c2a22;
+}
+#mapcard .ms-actions {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+}
+#mapcard .ms-plan {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: -10px 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  display: grid;
+  place-items: center;
+  color: #fff;
+}
+#mapcard .ms-plan .ms-ic {
+  width: 32px;
+  height: 32px;
+  padding: 6px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: var(--ink);
+  fill: currentColor;
+}
+#mapcard .ms-plan:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+.ms-rows {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.ms-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+.ms-row:first-child {
+  border-top: 0;
+}
+.ms-vis {
+  display: contents;
+}
+.ms-row .ms-vis > .ms-disc {
+  align-self: center;
+}
+.ms-ends {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.ms-dirs {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ms-dir {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.ms-when {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: #5b6670;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ms-ic {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+.ms-when.is-urgent {
+  color: #8a4b00;
+  font-weight: 700;
+}
+.ms-dir.is-gone {
+  color: #5b6670;
+}
+.ms-hit-lines {
+  margin-left: 4px;
+  white-space: nowrap;
+}

@@ -35,7 +35,7 @@ function fakes() {
   };
   const calls: unknown[][] = [];
   const scene: SceneAnimator = {
-    easeCameraFrom: (from, to, ms) => (calls.push(['ease', from, to, ms]), Promise.resolve('completed')),
+    easeCamera: (to, ms) => (calls.push(['ease', to, ms]), Promise.resolve('completed')),
     moveTarget: (to, ms) => (calls.push(['anchor', to, ms]), Promise.resolve('completed')),
     enterStop: (target, free, ms) => void calls.push(['open', target, free, ms]),
     cancelCameraAnimation: () => void log.push('scene.cancel'),
@@ -64,15 +64,15 @@ describe('SceneCameraPort: where each move goes', () => {
     expect(calls).toEqual([]);
   });
 
-  it('a scene fit eases the controller from its start; instant is 0 ms', () => {
+  it('a scene fit eases the controller to its target; instant is 0 ms', () => {
     const { director, hostMoves, calls } = fakes();
-    void director.request(sceneFit('route', A, B, 450));
-    void director.request(sceneFit('arrival', LIVE, B, 450));
-    void director.request(sceneFit('restore', A, B, 0));
+    void director.request(sceneFit('route', B, 450));
+    void director.request(sceneFit('arrival', B, 450));
+    void director.request(sceneFit('restore', B, 0));
     expect(calls).toEqual([
-      ['ease', A, B, 450],
-      ['ease', LIVE, B, 450],
-      ['ease', A, B, 0],
+      ['ease', B, 450],
+      ['ease', B, 450],
+      ['ease', B, 0],
     ]);
     expect(hostMoves).toEqual([]);
   });
@@ -101,12 +101,10 @@ describe('SceneCameraPort: where each move goes', () => {
 
   it('copies what it hands on: a later change to the caller’s camera does not move the target', () => {
     const { director, calls } = fakes();
-    const from: Camera = { ...A, center: [A.center[0], A.center[1]] };
     const to: Camera = { ...B, center: [B.center[0], B.center[1]] };
-    void director.request(sceneFit('route', from, to, 450));
-    from.center[0] = 0;
+    void director.request(sceneFit('route', to, 450));
     to.center[0] = 0;
-    expect(calls[0]).toEqual(['ease', A, B, 450]);
+    expect(calls[0]).toEqual(['ease', B, 450]);
   });
 
   it('stop: the map by the host, a gesture as the app’s own, a scene fit by the controller', () => {
@@ -186,11 +184,11 @@ function scene() {
 describe('SceneController as the scene animator', () => {
   it('a ride owning the camera rejects a fit; an instant fit lands at once', async () => {
     const { ctl, director, applied, commands } = scene();
-    expect(await director.request(sceneFit('restore', A, B, 0))).toBe('completed');
+    expect(await director.request(sceneFit('restore', B, 0))).toBe('completed');
     expect(applied.at(-1)).toEqual(B);
     expect(commands).toHaveLength(0);
     ctl.ride = { top: () => 200 };
-    expect(await director.request(sceneFit('route', A, B, 450))).toBe('rejected');
+    expect(await director.request(sceneFit('route', B, 450))).toBe('rejected');
   });
 
   it('while the sheet is dragged an anchor tweens the stop camera only, frame by frame; cancelMotion interrupts it', async () => {
@@ -212,7 +210,7 @@ describe('SceneController as the scene animator', () => {
 
   it('native: a fit is one animateCamera command to the target frame, ending with the host’s outcome', async () => {
     const { ctl, director, commands } = scene();
-    const done = director.request(sceneFit('route', A, B, 450));
+    const done = director.request(sceneFit('route', B, 450));
     expect(commands).toHaveLength(1);
     expect(commands[0]!.frame.camera).toEqual(B);
     expect(commands[0]!.ms).toBe(450);
@@ -220,7 +218,7 @@ describe('SceneController as the scene animator', () => {
     commands[0]!.onEnd('interrupted');
     expect(ctl.isCameraMoving()).toBe(false);
     expect(await done).toBe('interrupted');
-    const next = director.request(sceneFit('route', B, A, 450));
+    const next = director.request(sceneFit('route', A, 450));
     commands[1]!.onEnd('completed');
     expect(await next).toBe('completed');
   });
@@ -228,7 +226,7 @@ describe('SceneController as the scene animator', () => {
   it('native: stop(scene) stops the running command; a newer command interrupts the older one’s end', async () => {
     const { director, commands, nativeStops } = scene();
     const first = director.request(sceneAnchor('selection', A, 320));
-    const second = director.request(sceneFit('route', A, B, 450));
+    const second = director.request(sceneFit('route', B, 450));
     expect(commands).toHaveLength(2);
     commands[0]!.onEnd('completed'); // stale: the second replaced it
     director.stop('scene');

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { RENDERER_PROTOCOL_VERSION, type SemanticHighlight } from '../src/renderer-api';
 import { NativeRendererClient, type NativeRendererBridge } from '../src/renderers/native-renderer-client';
 import { HOST_KINDS, glRenderer, rendererHost } from './support/renderer-hosts';
-import { RendererMapHost, type HostRenderer } from '../src/renderer-host/renderer-map-host';
+import { RendererMapHost, type GlMap, type HostRenderer } from '../src/renderer-host/renderer-map-host';
 import { CameraDirector } from '../src/presentation/camera-director';
 import type { Place, StopLocation } from '../src/core/types';
 import { GlJsRenderer } from '../src/renderers/gl-js-renderer';
@@ -246,6 +246,34 @@ describe('RendererMapHost options (step 3.6c)', () => {
     const plain = new RendererMapHost({ kind: 'native', makeRenderer: failing, recovery: { maxReplacements: 2, fallBack: () => false } });
     await expect(plain.init('map', [], start)).rejects.toThrow('no renderer');
   });
+  it('tells the start-up probe a renderer that could not be made failed, and a host started again is not answered until it is', async () => {
+    const seen: string[] = [];
+    const startup = {
+      state: (started: boolean, st: { phase: string } | null, failed?: boolean) => void seen.push(`${started}:${st?.phase}:${!!failed}`),
+      resumed: () => {},
+    };
+    const broken = new RendererMapHost({
+      kind: 'native',
+      makeRenderer: () => Promise.reject(new Error('no renderer')),
+      recovery: { maxReplacements: 2, fallBack: () => true },
+      startup,
+    });
+    await broken.init('map', [], start);
+    expect(seen.at(-1)).toBe('false:undefined:true');
+    const make = () => new NativeRendererClient(bridge(), { loadBaseStyleJson: async () => undefined });
+    const host = new RendererMapHost({
+      kind: 'native',
+      makeRenderer: make,
+      recovery: { maxReplacements: 2, fallBack: () => false },
+      startup,
+    });
+    await host.init('map', [], start);
+    expect(seen.at(-1)).toBe('true:ready:false');
+    seen.length = 0;
+    await host.init('map', [], start);
+    expect(seen.slice(0, 2)).toEqual(['false:undefined:false', 'false:ready:false']); // its status before the answer: not started yet
+    expect(seen.at(-1)).toBe('true:ready:false');
+  });
   it("opens on each kind's own map band: native's (which its launch camera and the device gate's map-tap point use), gl's MapAdapter's", async () => {
     const payloads: string[] = [];
     const b = bridge(),
@@ -268,7 +296,7 @@ describe('RendererMapHost options (step 3.6c)', () => {
       kind: 'gl',
       makeRenderer: make,
       recovery: { maxReplacements: 0, fallBack: () => false },
-      glMap: () => map,
+      glMap: () => map as unknown as GlMap,
       stopCatalog: () => {},
     });
     expect(make).not.toHaveBeenCalled();
@@ -348,7 +376,7 @@ describe('RendererMapHost options (step 3.6c)', () => {
       kind: 'gl',
       makeRenderer: () => new GlJsRenderer(createMockGlDriver(toAxes(start)).driver),
       recovery: { maxReplacements: 0, fallBack: () => false },
-      glMap: () => map,
+      glMap: () => map as unknown as GlMap,
       stopCatalog: () => {},
     });
     expect(gl.signalBounds()).toEqual({ west: 121.5, south: 25, east: 121.6, north: 25.1 });

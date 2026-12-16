@@ -5,8 +5,12 @@ import { setButtonName } from '../ui/button-name';
 import { createPredictor } from './predictor';
 import { busFeeds } from './bus-feeds';
 import { startPerfScenarios } from './perf-scenarios';
+import { ReminderTelemetry } from '../measurement/reminder-telemetry';
 import { wireTelemetry } from './telemetry-wiring';
 import { MapCard } from '../ui/map-card';
+import type { BikeStationsController } from '../features/bikes/controller';
+import { BIKE_LOAD_ZOOM } from '../core/bike-zoom';
+import { wireMetroMap } from './metro-map';
 import { DataClient, deferredWorkerHost } from '../data/client';
 import type { DevData } from './dev-data';
 import { LIVE_POLLER_PORTS, MIN_DELAY_MS, Poller } from '../data/poller';
@@ -25,15 +29,17 @@ import { decodePattern, hashIds, type RoadBundle } from '../core/geometry/roadsh
 import { RoadShapeSet } from '../data/routeshapes';
 import { busRouteLabel } from '../core/busLabel';
 import { loadBusColors } from '../data/buscolors';
-import { adoptRouteIdByPath, buildCatalog, type CatalogState } from '../core/catalog';
+import { buildCatalog, type CatalogState } from '../core/catalog';
 import { StaticCatalog } from '../services/static-catalog';
 import { installCatalogAdoption } from './catalog-adoption';
+import { demandPlace, LiveBuses } from './live-buses';
 import { connectionChanged as connectionChangedFor } from './connectivity';
 import { store } from '../core/store';
 import { palOf } from '../core/theme';
-import { buildSearchIndex, search, type SearchIndex } from '../core/search';
+import { search, type SearchIndex } from '../core/search';
+import { SteppedSearchIndex } from '../core/search-index-steps';
 import { type Lang, isLang, resolveLang, readLang, writeLang, tr, nameFor, htmlLang, reportButtonLabel } from '../core/i18n';
-import { ReportSheet } from '../ui/report-sheet';
+import { LazyReportSheet, reportUnavailableText } from '../ui/report-sheet-lazy';
 import { createInstallationRevokeClient, createReportClient, createReportHandoffClient } from '../data/report-client';
 import { createFeedbackLink } from '../measurement/feedback-link';
 import { nativeOwnsBack } from '../adapters/system-back';
@@ -47,7 +53,7 @@ import {
 } from '../adapters/report-integrity';
 import { reportScreen, reportSnapshot } from '../core/report-snapshot';
 import { FleetService } from '../services/fleet';
-import { fleetDemand, journeyGps, stopEtaNeed } from '../core/live-demand';
+import { journeyGps, stopEtaNeed } from '../core/live-demand';
 import { LaunchView, NearbyController, NearbyHintView, youDot } from '../features/location';
 import { FollowController, NO_SUSPEND, RideSearchPanel, suspendSummary } from '../features/follow';
 import {
@@ -60,12 +66,12 @@ import {
   type MapMode,
 } from '../core/location/locate-cycle';
 import { BOOT_EFFECTS, settingEffects, SettingsController, SettingsMenu, SettingsView, type SettingEffect } from '../features/settings';
-import { watchSearchTaps, watchStalls } from '../measurement/responsiveness';
-import { recordWork, work } from '../measurement/work';
+import { responsivenessSync, wireUsage } from './usage-wiring';
+import { work } from '../measurement/work';
 import './work-instrumentation';
 import { RideReminderUi } from '../features/journey/reminder-ui';
 import { nativeRideReminder } from '../platform/ride-reminder';
-import { journeyAlert } from '../ui/journey-variants';
+import { journeyAlert, rideTrace } from '../ui/journey-variants';
 import { JourneyRuntime } from '../services/journey';
 import { fixtureRideReminder, playRideTrack } from './dev-ride-reminder';
 import { startDisplayRefresh } from '../core/refresh';
@@ -106,7 +112,7 @@ import { directionName } from '../core/compass';
 import { mountCompassDial } from '../ui/compass-dial';
 import { readSavedView, VIEW_KEY } from '../core/launch-view';
 import { loadQuickStops, QuickStopsKeeper } from '../data/quick-stops';
-import { LAST_FIX_MAX_MS, USER_FIX_MAX_ACCURACY_M, userFixUsable, type UserFix } from '../core/user-fix';
+import { userFixUsable, type UserFix } from '../core/user-fix';
 import { esc } from '../ui/cards';
 import { installationIdentity } from '../adapters/installation-identity';
 import { createMeasurement } from './measurement';
@@ -117,12 +123,12 @@ import { glDiagnosticReads } from './gl-diagnostics';
 import { SearchScreenController } from '../features/search/screen';
 import { bindEscape, createBackChain, installSystemBack, type SystemBack } from '../shell/back-chain';
 import { installBackHandlers } from '../shell/back-handlers';
-import { buildRouteKeyCatalog, type RouteKeyCatalog } from '../core/route-keys';
+import { buildRouteKeys, type RouteKeyCatalog } from '../features/search/keypad';
 import { buildRouteDetail, type RouteDetail } from '../core/route-detail';
 import type { AlertScreens } from './service-alerts';
 import { haptic } from '../ui/haptics';
 import { timedArrivalEvidence } from '../core/route-arrivals';
-import { formatDestination, renderRouteBackButton, renderRouteSheetHtml } from '../ui/route-detail';
+import { formatDestination, renderRouteBackButton, renderRouteSheetHtml, patchRouteSheet } from '../ui/route-detail';
 import { routeDirectionContext } from '../core/route-direction';
 import { HANDLE_PX, openStopMapCamera, type Camera, type SceneFrame } from '../core/scene';
 import type { TapDot } from '../core/maptap';
@@ -140,6 +146,8 @@ import {
 } from '../features/route/model';
 import { RouteArrivalsController } from '../features/route/arrivals';
 import { RouteListController } from '../features/route/list';
+import { routeFares } from './route-fares';
+import { routeTimetable } from './route-timetable';
 import { RouteCameraController, sameCameraValue } from '../features/route/camera';
 import { RouteScreenController, type RouteEntry } from '../features/route/screen';
 import { StopController } from '../features/stop/controller';
@@ -161,7 +169,6 @@ import { liveKv, liveSyncKv } from '../platform/kv';
 import { liveRideServiceDownloads } from '../platform/ride-service-orders';
 import { RideServiceOrders } from '../services/ride-service-orders';
 import { nowMs, tlog, startStallWatch, startSlowCallbackWatch, reportWindow, enablePerf, perfRequested, perfOn, perfFlag } from '../perf';
-import { debugEnabled, mountDebug } from '../ui/debug';
 import { labelsAvoidBusPaths, setLabelsAvoidBusPaths } from '../renderers/native-experiments';
 import { SceneCameraPort } from '../ui/scene-camera-port';
 import { installViewHook, type ViewHook } from '../ui/view-hook';
@@ -175,13 +182,14 @@ import { loadWithRetry } from '../ui/startup-error';
 import { RecentsStore } from '../core/recents';
 import { visibleCentre } from '../core/zero-state';
 import { MapIntentStore } from '../presentation/map-intent';
-import { CameraDirector, EVERY_AXIS, sceneAnchor, sceneFit, sceneOpen } from '../presentation/camera-director';
+import { CameraDirector, EVERY_AXIS, cameraEase, sceneAnchor, sceneFit, sceneOpen } from '../presentation/camera-director';
 import type { Here, PlanController } from '../features/plan/controller';
 import type { PlanDestination } from '../features/plan/model';
 import type { PlanScreen } from '../features/plan/screen';
 import type { TripController } from '../features/trip/controller';
 import type { PlanPicker } from '../features/plan/picker';
 import { PinCard } from '../features/plan/pin-card';
+import { planHere as hereFrom, waitForFix } from '../features/plan/here';
 import { placeEndpoint } from '../features/search/places';
 import { PlaceSource } from './place-source';
 import {
@@ -233,6 +241,7 @@ export interface AppEnv {
 }
 
 /** The app root: builds and wires everything for the environment `env` and starts the boot. */
+
 export function bootstrap(env: AppEnv): void {
   // The environment under main.ts's old names. Each field that only a dev, test, perf or native regression build sets is read behind
   // that build's flag, so a build without it still folds the field to a constant and drops the code it guards (the perf runner, the
@@ -260,9 +269,9 @@ export function bootstrap(env: AppEnv): void {
           },
           onError: (city, e) => console.warn(`[tpbus] ${city} crowding feed unavailable:`, String(e)),
         });
-  /** A bundle held back for a reason the person cannot be told is reported (`ota_failed`); `measurement` is read only once the OTA
-   *  check runs, after boot starts. */
-  const reportOta = (cause: OtaProblem) => measurement.observability.error('ota_failed', cause);
+  /** A bundle held back for a reason the person cannot be told is reported (`ota_failed`, to PostHog error tracking in a release
+   *  build); `telemetry` and `measurement` are read only once the OTA check runs, after boot starts. */
+  const reportOta = (cause: OtaProblem) => (telemetry?.observability ?? measurement.observability).error('ota_failed', cause);
   const OTA: OtaRuntime | null = ota(reportOta);
   /** The dev data once started: the diagnostics surface and the Developer options page read the replay and the recording from it. */
   let devDataReady: DevData | null = null;
@@ -443,6 +452,8 @@ export function bootstrap(env: AppEnv): void {
     routeOverlayChange: new Channel<[]>(),
     locationTap: new Channel<[locationId: string]>(),
     stopChoose: new Channel<[options: TapDot[]]>(),
+    /** A tap on a YouBike station (contract §20). */
+    bikeTap: new Channel<[stationId: string]>(),
     /** A tap on bare map: a subscriber that closes a card claims it (the host then skips its own empty-map handling). */
     emptyTap: new ClaimChannel<[]>(),
     /** A long press on the map (the GL JS renderer): the planner's dropped pin. */
@@ -469,6 +480,7 @@ export function bootstrap(env: AppEnv): void {
     onRouteOverlayChange: mapEvents.routeOverlayChange,
     onLocationTap: mapEvents.locationTap,
     onStopChoose: mapEvents.stopChoose,
+    onBikeStationTap: mapEvents.bikeTap,
     onEmptyTap: mapEvents.emptyTap,
     onLongPress: mapEvents.longPress,
   });
@@ -527,16 +539,9 @@ export function bootstrap(env: AppEnv): void {
   const catMapPlaces = (): readonly Place[] => catalog.get()?.mapPlaces ?? NO_PLACES;
   const placeOf = (placeId: string): Place | undefined => catalog.get()?.placeById.get(placeId);
   const placeAt = (locationId: string): Place | undefined => catalog.get()?.locToPlace.get(locationId);
-  /** Built on first use (and pre-warmed when idle after boot), not in setIndex: it is only needed once someone types, and it cost ~100 ms of boot. */
-  let siFor: { i: StaticIndex; v: SearchIndex } | null = null;
-  const searchIndex = (): SearchIndex => {
-    if (siFor?.i !== catIndex()) {
-      const t = nowMs();
-      siFor = { i: catIndex(), v: work('search_index', () => buildSearchIndex(catIndex(), catPlaces())) };
-      tlog('buildSearchIndex (lazy)', t);
-    }
-    return siFor.v;
-  };
+  /** Built on first use and pre-warmed when idle in short steps (core/search-index-steps), not in setIndex: only needed once someone types. */
+  const si = new SteppedSearchIndex({ index: catIndex, places: catPlaces, run: fn => work('search_index', fn), log: tlog, now: nowMs });
+  const searchIndex = (): SearchIndex => si.get();
   /**
    * Pre-warm the search index so the first keystroke is not slow, and on a touch screen the keypad's catalog so the first tap on the
    * search box is not either: each on its own task, a moment apart, so neither stacks onto the other and a tap can land between them
@@ -548,8 +553,7 @@ export function bootstrap(env: AppEnv): void {
   const prewarmSearch = (delayMs: number) => {
     clearTimeout(warmTm);
     warmTm = setTimeout(() => {
-      searchIndex();
-      if (COARSE_POINTER) warmTm = setTimeout(() => routeKeyCatalog(), 250);
+      si.prewarm(() => void (COARSE_POINTER && (warmTm = setTimeout(() => routeKeyCatalog(), 250))));
     }, delayMs);
   };
   /** The bus route keypad's catalog, in the UI language. Built on first use; null until the route data is in. */
@@ -557,7 +561,7 @@ export function bootstrap(env: AppEnv): void {
   const routeKeyCatalog = (): RouteKeyCatalog | null => {
     if (!dataLoaded) return null;
     if (rkFor?.i !== catIndex() || rkFor.lang !== uiLang())
-      rkFor = { i: catIndex(), lang: uiLang(), v: buildRouteKeyCatalog(Object.values(catIndex().routes), uiLang()) };
+      rkFor = { i: catIndex(), lang: uiLang(), v: buildRouteKeys(Object.values(catIndex().routes), uiLang()) };
     return rkFor.v;
   };
   /** The open stop's session (features/stop/controller, step 6.1): the mounted place, its side and its arrivals session (step 4.8). */
@@ -572,7 +576,32 @@ export function bootstrap(env: AppEnv): void {
     },
     clock: liveClock,
   });
-  let busesPending = false; // live buses switched on but waiting for the branch-id route map
+  // Live buses: the fleet's demand, and whether they wait for the branch-id route map (app/live-buses, shared with app/kernel).
+  const liveBuses = new LiveBuses({
+    fleet: { setDemand: d => fleet.setDemand(d) },
+    input: p =>
+      catIndex()
+        ? {
+            index: catIndex(),
+            route: router.mounted === 'route' ? route : null,
+            place: demandPlace(p),
+            showBuses: settings.get().showBuses,
+            allBuses: ALL_BUSES,
+            feeds: Object.keys(BUS_FEEDS),
+          }
+        : null,
+    changed: (_pending, rose) => {
+      paintBusesBtn();
+      if (rose)
+        announce(
+          tr(
+            uiLang(),
+            '即時公車需要先更新路線資料，完成後會自動顯示。',
+            'Live buses need a route data update first; they will appear when it finishes.',
+          ),
+        );
+    },
+  });
   let pendingCardRoute: { focusKey: string | undefined; epoch: number; placeId: string; locationId: string | null } | null = null;
   let routeRoadShapesPending = false;
   /** The route sheet's arrivals poll and list-idle repaint (features/route/arrivals, step 2.5). */
@@ -590,7 +619,7 @@ export function bootstrap(env: AppEnv): void {
     inputActive: () => routeInputActive(),
     render: () => {
       const detail = buildRouteDetail(catIndex(), route!.routeId, uiLang());
-      if (detail) renderRouteSheet(route!, detail, true);
+      if (detail) renderRouteSheet(route!, detail, true, true); // an ETA tick: the same rows with new times are patched in place
     },
     clock: liveClock,
     scheduler: liveScheduler,
@@ -972,6 +1001,10 @@ export function bootstrap(env: AppEnv): void {
   /** The follow-a-bus view: the ride, the follow FAB's bus and a ride suspended by leaving its route (features/follow, step 2.4b). */
   const follow = new FollowController({
     router,
+    rideChanged: () => {
+      bikeCtl?.refocus();
+      metroMap.sync();
+    },
     frame: () => route,
     ctl,
     camera: cameraDirector,
@@ -1123,6 +1156,7 @@ export function bootstrap(env: AppEnv): void {
     $('devbtn').textContent = tr(l, '開發者選項', 'Developer options');
     $('devtitle').textContent = tr(l, '開發者選項', 'Developer options');
     settingsView.paintChoices();
+    metroMap.paint();
     $('themestitle').textContent = tr(l, '地圖配色', 'Map colours');
     $('themesnote').textContent = tr(
       l,
@@ -1166,6 +1200,8 @@ export function bootstrap(env: AppEnv): void {
   }
   /** Starts or stops the responsiveness watches to match analytics (set once the search box exists). */
   let syncResponsiveness = () => {};
+  /** Get-off reminder field telemetry (measurement/reminder-telemetry), set with the journey runtime. */
+  let reminderTelemetry: ReminderTelemetry | undefined;
   /** The sharing switch, the release or QA build's telemetry, native crash reporting and Settings → Privacy (app/telemetry-wiring). */
   const { telemetry, sharing, paintPrivacy, telemetryOffered } = wireTelemetry({
     query: Q,
@@ -1174,8 +1210,24 @@ export function bootstrap(env: AppEnv): void {
     ota: OTA,
     uiLang: () => uiLang(),
     refreshAbout: () => refreshAbout(),
-    syncResponsiveness: () => syncResponsiveness(),
+    syncResponsiveness: () => {
+      syncResponsiveness();
+      reminderTelemetry?.resume(); // a ride end read before analytics started
+    },
   });
+  /** One `app_session` per foreground session (app/usage-wiring): every release-build event passes through it. */
+  const usage =
+    telemetry &&
+    wireUsage({
+      telemetry,
+      screen: router.state,
+      state: () => ({
+        location: locateAvailability(),
+        lang: uiLang() === 'en' ? 'en' : 'zh',
+        lowPower: settings.get().lowPowerRide,
+        favorites: homeStore.favorites().length,
+      }),
+    });
   const refreshAbout = () => {
     settingsView.refreshAbout();
     if ($<HTMLDialogElement>('settings').open) paintPrivacy(!!reportSheet);
@@ -1234,7 +1286,7 @@ export function bootstrap(env: AppEnv): void {
     placeOf(placeId) ?? (locationId ? placeAt(locationId) : undefined);
   /** The catalog in use changed (its first load, or an adopted refresh): drop what was built from the old one and give the map its places. */
   function catalogChanged() {
-    siFor = null; // it holds the index it was built from: rebuild on the next search rather than keep a stale copy alive
+    si.drop(); // it holds the index it was built from: rebuild on the next search rather than keep a stale copy alive
     rkFor = null;
     // Favourites saved under a New Taipei side that this index folds into the Taipei side of the same kerb follow it.
     const ix = catIndex();
@@ -1365,7 +1417,7 @@ export function bootstrap(env: AppEnv): void {
     routeCamera.setPartial(false);
     updateRouteRecenter();
     paintYou();
-    void cameraDirector.request(sceneFit('recenter', live, target, routeMap.ROUTE_FIT_DURATION_MS));
+    void cameraDirector.request(sceneFit('recenter', target, routeMap.ROUTE_FIT_DURATION_MS));
     announce(tr(uiLang(), '地圖已移到你的位置', 'Map moved to your location'));
   }
   const ROUTE_LOCATE_ZOOM = 15;
@@ -1411,6 +1463,7 @@ export function bootstrap(env: AppEnv): void {
     const savedView = fixture ? null : readSavedView(homeStorage?.getItem(VIEW_KEY) ?? null, Date.now());
     const startCamera = fixture ? FIXTURE_VIEW : (savedView?.camera ?? TAIPEI_VIEW);
     if (savedView) launch.startFrom({ lat: startCamera.center[1], lon: startCamera.center[0] });
+    metroMap.provideNative();
     const tMap = nowMs(),
       mapReady = mapHost.init('map', [], startCamera);
     mapReady.catch(() => {}); // awaited below; this only keeps an early failure from being reported as unhandled meanwhile
@@ -1421,6 +1474,7 @@ export function bootstrap(env: AppEnv): void {
     // Not under ?replay or ?record either: their index is not the device's, and neither reads or writes the device's copy.
     const quick = fixture || devData ? Promise.resolve(null) : loadQuickStops();
     if (!(await mapReady)) return; // the native map failed and the page is reloading with the fallback map
+    usage?.launched(performance.now());
     if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1') viewHook = installViewHook(mapHost);
     mapIntent.writeBase({ lang: uiLang() });
     tlog('map init', tMap);
@@ -1443,6 +1497,26 @@ export function bootstrap(env: AppEnv): void {
       tlog('stops drawn from the quick copy', tBoot, { places: q.places.length });
     });
     ensureMapCard();
+    bikeMove(mapHost.camera());
+    mapEvents.freeMove.on(bikeMove);
+    mapEvents.stopMove.on(bikeMove);
+    mapEvents.routeGestureMove.on(bikeMove);
+    mapEvents.bikeTap.on(id => {
+      usage?.use('bikes');
+      mapCard?.close(); // the label replaces any open card
+      bikes(b => b.tap(id));
+    });
+    // A tap on bare map first drops the bike label (and does nothing else, as when it closes a card); any other tap on the map drops it too.
+    mapEvents.emptyTap.on(() => bikeCtl?.clear() ?? false);
+    const dropBikeLabel = () => void bikeCtl?.clear();
+    mapEvents.placeTap.on(dropBikeLabel);
+    mapEvents.routeStopTap.on(dropBikeLabel);
+    mapEvents.locationTap.on(dropBikeLabel);
+    language.subscribe(() => bikeCtl?.relabel());
+    router.state.subscribe(() => bikeCtl?.refocus());
+    void afterPaintAndIdle().then(metroMap.mapUp); // MRT layer: again as the screen, ride, language or switch change
+    router.state.subscribe(metroMap.sync);
+    language.subscribe(metroMap.sync);
     console.info('[tpbus] boot: map loaded');
     // A finger's tap on a stop waits out a possible double tap before it opens. Start the stop's arrivals download now, so the cards
     // fill as the sheet comes up. A double tap leaves it unused: the download expires from the ETA gate's short reuse window.
@@ -1695,12 +1769,7 @@ export function bootstrap(env: AppEnv): void {
       router,
       applied: () => applyCatalog(),
       // routeIdByPath is purely additive: safe to adopt under an open stop
-      held: ({ index: i }) => {
-        if (stopSession.place && busesPending && i.routeIdByPath && missingPathSources(i).length < missingPathSources(catIndex()).length) {
-          adoptRouteIdByPath(catalog.get()!, i.routeIdByPath);
-          startBuses(stopSession.place);
-        }
-      },
+      held: ({ index: i }) => void liveBuses.adoptHeldRouteMap(i, catalog.get() ?? null, stopSession.place),
     });
     dataLoaded = true;
     resolveDataReady();
@@ -1773,7 +1842,7 @@ export function bootstrap(env: AppEnv): void {
     follow.layoutChanged();
     ctl.schedule();
     if (router.mounted === 'stop' && stopSession.place && catIndex()) {
-      stopView.renderCards();
+      stopView.renderCards(true, true); // the card area changed size: its layout is chosen again
       paintYou();
       updateCompass();
       void cameraDirector.request(sceneAnchor('layout', stopTarget(stopSession.place, stopSession.selLoc), 200));
@@ -1796,6 +1865,8 @@ export function bootstrap(env: AppEnv): void {
   let alertScreens: AlertScreens | null = null,
     alertScreensLoading = false;
   const alertsOn = !(FIXTURE_OFFLINE || devData || NATIVE_E2E);
+  const mountFares = routeFares(catIndex, uiLang, FIXTURE_OFFLINE ? FIXTURE_FEEDS : alertsOn ? undefined : null);
+  const mountTimetable = routeTimetable(catIndex, uiLang, FIXTURE_OFFLINE ? FIXTURE_FEEDS : alertsOn ? undefined : null);
   function wantAlerts(): AlertScreens | null {
     if (alertScreens) alertScreens.want();
     else if (alertsOn && !alertScreensLoading) {
@@ -1856,7 +1927,7 @@ export function bootstrap(env: AppEnv): void {
     layoutModel,
     cameraDirector,
     startBuses: p => startBuses(p),
-    stopBuses: () => stopBuses(),
+    stopBuses: () => liveBuses.stop(),
     allBuses: () => ALL_BUSES,
     holdBuses: () => mapHost.holdBuses(),
     riding: () => follow.riding,
@@ -1931,7 +2002,7 @@ export function bootstrap(env: AppEnv): void {
     if (router.mounted !== 'route' || router.nav.current.kind !== 'route' || !route) return false;
     const live = cameraSnapshot(mapHost.camera());
     if (!sameCameraValue(live, route.camera)) {
-      void cameraDirector.request(sceneFit('restore', live, route.camera, 0));
+      void cameraDirector.request(sceneFit('restore', route.camera, 0));
     }
     return true;
   }
@@ -2017,18 +2088,10 @@ export function bootstrap(env: AppEnv): void {
   }
 
   // ── The journey planner (features/plan): a place's route options, the sheet at half (Ryan, 2026-12-11) ──
-  /** Where the rider is, for the planner: a fresh fix, an older one it may use with its time, a fix on its way, or none. */
+  /** Where the rider is, for the planner (features/plan/here). */
   function planHere(): Here {
-    const f = userFix();
-    const now = Date.now();
-    if (userFixUsable(f, now)) return { kind: 'fresh', lat: f.lat, lon: f.lon };
-    const old = userFix(); // the type guard above narrows `f` to null on this side, but an old or coarse fix is still a fix
-    // An older fix may stand in, with its time; a coarse one may not (it could be blocks away, and "from HH:MM" would not say why).
-    const precise = !!old && (old.accuracy === null || (Number.isFinite(old.accuracy) && old.accuracy <= USER_FIX_MAX_ACCURACY_M));
-    if (old && precise && now - old.at <= LAST_FIX_MAX_MS) return { kind: 'last', lat: old.lat, lon: old.lon, at: old.at };
     const st = locationService.state.get();
-    if (locationSupported() && st.watching) return { kind: 'locating' };
-    return { kind: 'none', denied: st.permission === 'denied' || !locationSupported() };
+    return hereFrom(userFix(), Date.now(), { supported: locationSupported(), watching: st.watching, permission: st.permission });
   }
   /** The planner, loaded on its first use (features/plan/feature): its classes, the router and the network stay out of the launch bundle. */
   type LoadedPlan = { controller: PlanController; screen: PlanScreen; picker: PlanPicker; trip: TripController };
@@ -2043,26 +2106,13 @@ export function bootstrap(env: AppEnv): void {
         now: () => Date.now(),
         arrivals: ids => data.arrivals(ids),
         here: planHere,
-        waitForFix: ms =>
-          new Promise<Here>(resolve => {
-            let done = false;
-            const finish = () => {
-              if (done) return;
-              done = true;
-              off();
-              clearTimeout(timer);
-              resolve(planHere());
-            };
-            const off = locationService.state.subscribe((now, prev) => {
-              if (now.fix !== prev.fix) finish();
-            });
-            const timer = setTimeout(finish, ms);
-          }),
+        waitForFix: ms => waitForFix(locationService.state, planHere, ms),
         online: () => navigator.onLine,
         // The walking map (about 6.4 MB gzipped, shipped in the app) loads on the first plan, in its own chunk.
         walks: () => import('./walk-load').then(m => m.loadWalkProvider(WALK_BASE, 'gzip')),
         // Fares: both cities' fare feeds, loaded with the first plan (a failed load leaves fares unknown and is tried again next plan).
         loadFares: () => import('./plan-fares').then(m => m.loadPlanFares(catIndex())),
+        metro: metroMap.network,
       });
       // A tapped ride (or Start of a plan from elsewhere or for later): the route at its boarding stop, so its live arrivals there show;
       // Back returns to the plan. The boarding occurrence's own stop id: on a loop route the same location can come twice.
@@ -2125,9 +2175,7 @@ export function bootstrap(env: AppEnv): void {
             },
             replan: () => planScreen.replan(),
             // Start from the rider's location now: the active trip. A plan from elsewhere or for later: the first ride's route, as before.
-            start: s => {
-              if (!planScreen.startTrip()) openPlanRide(s);
-            },
+            start: s => planScreen.startTrip() || s.ride.rail || openPlanRide(s), // a train has no bus route to open
           },
           {
             maps: () => {
@@ -2151,8 +2199,7 @@ export function bootstrap(env: AppEnv): void {
           // After the sheet's opening move: a fit requested during it would be cut short by it.
           if (cam)
             void planOpening.then(() => {
-              if (router.mounted === 'plan')
-                void cameraDirector.request(sceneFit('route', snapshotCamera(), cam, routeMap.ROUTE_FIT_DURATION_MS));
+              if (router.mounted === 'plan') void cameraDirector.request(sceneFit('route', cam, routeMap.ROUTE_FIT_DURATION_MS));
             });
         },
         updateFrame: fn => router.update(f => (f.kind === 'plan' ? fn(f) : f)),
@@ -2352,7 +2399,7 @@ export function bootstrap(env: AppEnv): void {
       };
     set(
       'busesbtn',
-      tr(l, '預測公車位置', 'Predict bus locations') + (busesPending ? tr(l, '（資料更新中…）', ' (updating data…)') : ''),
+      tr(l, '預測公車位置', 'Predict bus locations') + (liveBuses.pending ? tr(l, '（資料更新中…）', ' (updating data…)') : ''),
       tr(
         l,
         '依公車回報的 GPS 推算目前位置並畫在地圖上，另顯示推測的號誌燈號。皆為推估，非官方資料。',
@@ -2401,7 +2448,7 @@ export function bootstrap(env: AppEnv): void {
           return eventBatch(src, feed, idx, signal);
         }
       : (src, idx, signal) => fetchEventBatch(src, idx, signal, FIXTURE_OFFLINE ? FIXTURE_FEEDS : undefined),
-    loaders: { busColors: loadBusColors },
+    loaders: { busColors: loadBusColors, liftRamp: alertsOn ? c => import('./vehicle-equipment').then(m => m.liftRampOf(c)) : undefined },
     predictor: createPredictor({ simEnabled: Q.get('sim') !== '0', log: (msg, fields) => tlog(msg, undefined, fields), geo }),
     onBatch: batch => {
       journey?.vehicleReports(batch);
@@ -2488,31 +2535,7 @@ export function bootstrap(env: AppEnv): void {
       routeRoadShapesPending = false;
       if (routeRoadBundle && roadShapeSet) fleet.setRoadShapes(routeRoadBundle, roadShapeSet.loaded);
     }
-    // What to show (core/live-demand: the open route's buses, or with live buses on every bus in view or those approaching the stop).
-    const demand = fleetDemand({
-      index: catIndex(),
-      route: router.mounted === 'route' ? route : null,
-      place: p && { id: p.id, locationIds: p.locations.map(l => l.id) },
-      showBuses: settings.get().showBuses,
-      allBuses: ALL_BUSES,
-      feeds: Object.keys(BUS_FEEDS),
-    });
-    if (!demand) {
-      stopBuses();
-      return;
-    }
-    const wasPending = busesPending;
-    busesPending = demand.pending;
-    paintBusesBtn();
-    if (busesPending && !wasPending)
-      announce(
-        tr(
-          uiLang(),
-          '即時公車需要先更新路線資料，完成後會自動顯示。',
-          'Live buses need a route data update first; they will appear when it finishes.',
-        ),
-      );
-    fleet.setDemand(demand);
+    liveBuses.start(p); // what to show (core/live-demand: the open route's buses, or with live buses on every bus in view or those approaching the stop)
   }
   /** Fetch a route's buses while its entry motion is still running; drawing them waits for `startBuses`. */
   function primeRouteFeed(routeId: string) {
@@ -2525,13 +2548,6 @@ export function bootstrap(env: AppEnv): void {
   /** The journey bar's plate: services/fleet polls the riding city's GPS while no bus is named yet. */
   function syncJourneyFeed() {
     fleet.syncJourney();
-  }
-  function stopBuses() {
-    if (busesPending) {
-      busesPending = false;
-      paintBusesBtn();
-    }
-    fleet.setDemand(null);
   }
   /**
    * The map's stop layers: the sides, platforms and crossings, and with them (setLocations) the bus selection, the stop context and the
@@ -2930,7 +2946,7 @@ export function bootstrap(env: AppEnv): void {
   const placeSource = new PlaceSource({ base: PLACES_BASE, changed: () => searchScreen.searchCtl.placesChanged() });
   const searchScreen = new SearchScreenController({
     $,
-    analytics: postHogSearchQa?.analytics ?? telemetry?.analytics ?? measurement.analytics,
+    analytics: postHogSearchQa?.analytics ?? usage ?? measurement.analytics,
     searchIndex,
     uiLang: () => uiLang(),
     settings,
@@ -2966,12 +2982,13 @@ export function bootstrap(env: AppEnv): void {
     stopScreen,
     stopView,
     places: placeSource,
+    metro: { section: q => metroMap.searchSection(q), choose: i => metroMap.searchChoose(i) },
     choosePlace: row => {
       if (row.inArea) return openPlan(placeEndpoint(row));
       // Outside Taipei and New Taipei: no planner (v1), the map goes to the place.
       const live = snapshotCamera();
       const target: CameraSnapshot = { ...live, center: [row.lon, row.lat], zoom: Math.max(live.zoom, 15) };
-      void cameraDirector.request(sceneFit('recenter', live, target, routeMap.ROUTE_FIT_DURATION_MS));
+      void cameraDirector.request(sceneFit('recenter', target, routeMap.ROUTE_FIT_DURATION_MS));
       announce(
         tr(uiLang(), `${row.name}不在規劃範圍，已移到地圖上的位置`, `${row.name} is outside the planning area; the map moved there`),
       );
@@ -2982,48 +2999,22 @@ export function bootstrap(env: AppEnv): void {
     keypad = searchScreen.keypad,
     searchCtl = searchScreen.searchCtl;
   // Stalls and unanswered search taps: watched only while analytics is on, so nothing runs for someone who turned sharing off.
-  if (telemetry) {
-    let stops: (() => void)[] = [];
-    syncResponsiveness = () => {
-      const on = telemetry.state.analytics.on;
-      if (on && !stops.length) {
-        recordWork(true);
-        const stalls = watchStalls({
-          analytics: telemetry.analytics,
-          now: () => performance.now(),
-          setInterval: (fn, ms) => setInterval(fn, ms),
-          clearInterval: handle => clearInterval(handle as ReturnType<typeof setInterval>),
-          visible: () => document.visibilityState === 'visible',
-          onVisibilityChange: fn => {
-            document.addEventListener('visibilitychange', fn);
-            return () => document.removeEventListener('visibilitychange', fn);
-          },
-          context: () => {
-            const stage = journey?.state.get().stage;
-            return {
-              screen: router.mounted,
-              riding: follow.riding || stage === 'onboard' || stage === 'approaching' ? 'yes' : 'no',
-              camera_moving: ctl.isCameraMoving() || mapHost.isCameraBusy() ? 'yes' : 'no',
-              catalog: staticCatalog.state.get().status,
-            };
-          },
-        });
-        const taps = watchSearchTaps({
-          analytics: telemetry.analytics,
-          input: qi,
-          now: () => performance.now(),
-          setTimeout: (fn, ms) => setTimeout(fn, ms),
-          engaged: () => searchCtl.engaged,
-        });
-        stops = [stalls.stop, taps.stop];
-      } else if (!on && stops.length) {
-        for (const stop of stops) stop();
-        stops = [];
-        recordWork(false);
-      }
-    };
-    syncResponsiveness();
-  }
+  if (telemetry && usage)
+    (syncResponsiveness = responsivenessSync({
+      analytics: usage,
+      on: () => telemetry.state.analytics.on,
+      searchInput: qi,
+      searchEngaged: () => searchCtl.engaged,
+      stallContext: () => {
+        const stage = journey?.state.get().stage;
+        return {
+          screen: router.mounted,
+          riding: follow.riding || stage === 'onboard' || stage === 'approaching' ? 'yes' : 'no',
+          camera_moving: ctl.isCameraMoving() || mapHost.isCameraBusy() ? 'yes' : 'no',
+          catalog: staticCatalog.state.get().status,
+        };
+      },
+    }))();
   // What each Back press closes (shell/back-handlers): registered once search exists; the page's Escape is bound above.
   installBackHandlers(backChain, {
     // The last open one is the topmost (Developer options opens over Settings).
@@ -3394,7 +3385,7 @@ export function bootstrap(env: AppEnv): void {
         live.zoom !== placed.camera.zoom ||
         live.bearing !== placed.camera.bearing
       ) {
-        void cameraDirector.request(sceneFit('selection', live, placed.camera, routeMap.ROUTE_FIT_DURATION_MS));
+        void cameraDirector.request(sceneFit('selection', placed.camera, routeMap.ROUTE_FIT_DURATION_MS));
       }
     } catch (e) {
       console.warn('[tpbus] selected route camera skipped:', e);
@@ -3462,10 +3453,10 @@ export function bootstrap(env: AppEnv): void {
   function repaintRouteArrivals() {
     routeArrivals.repaint();
   }
-  function renderRouteSheet(frame: RouteFrame, detail: RouteDetail, preserveLiveScroll = false) {
-    work('route_sheet', () => renderRouteSheetNow(frame, detail, preserveLiveScroll));
+  function renderRouteSheet(frame: RouteFrame, detail: RouteDetail, preserveLiveScroll = false, tick = false) {
+    work('route_sheet', () => renderRouteSheetNow(frame, detail, preserveLiveScroll, tick));
   }
-  function renderRouteSheetNow(frame: RouteFrame, detail: RouteDetail, preserveLiveScroll: boolean) {
+  function renderRouteSheetNow(frame: RouteFrame, detail: RouteDetail, preserveLiveScroll: boolean, tick: boolean) {
     shownNextBusText = routeNextBusText(frame);
     const scope = $('route-sheet'),
       snap = snapshotFocus(scope);
@@ -3486,7 +3477,8 @@ export function bootstrap(env: AppEnv): void {
       ) ?? NO_ALERTS;
     const match = routeContextMatch(frame, detail, frame.direction);
     const arrivals = routeArrivals.current(frame);
-    scope.innerHTML = renderRouteSheetHtml(
+    if (frame === route) updateRouteRecenter(); // reads the viewport: before the sheet's writes, so it forces no layout
+    const html = renderRouteSheetHtml(
       detail,
       {
         direction: frame.direction,
@@ -3505,16 +3497,16 @@ export function bootstrap(env: AppEnv): void {
       arrivals?.arrivals ?? null,
       uiLang(),
     );
+    const patched = patchRouteSheet(scope, tick && liveScroll !== undefined, html); // a tick: same rows patched, timetable and fares kept
     presentRideRoute(frame, detail);
-    const info = scope.querySelector<HTMLDetailsElement>('[data-route-info]');
-    if (keepInfoOpen && info) info.open = true;
-    const alertsBlock = scope.querySelector<HTMLDetailsElement>('.rd-alerts');
-    if (keepAlertsOpen && alertsBlock) alertsBlock.open = true;
-    if (frame === route) updateRouteRecenter();
+    mountTimetable(scope, detail, patched);
+    if (keepInfoOpen) scope.querySelector('[data-route-info]')?.setAttribute('open', '');
+    if (!patched) mountFares(scope, detail);
+    if (keepAlertsOpen) scope.querySelector('.rd-alerts')?.setAttribute('open', '');
     updateRouteLabels();
     updateRouteBackLabel();
     const list = routeList.list();
-    if (list) {
+    if (list && !patched) {
       routeArrivals.noteProgrammaticScroll();
       list.scrollTop = liveScroll ?? frame.listScrollTop;
       list.toggleAttribute('data-at-top', list.scrollTop <= 0);
@@ -3940,7 +3932,7 @@ export function bootstrap(env: AppEnv): void {
   }
   const reportSheet =
     reportEndpoint && (reportPrivacy || import.meta.env.VITE_REPORT_CHANNEL === 'qa')
-      ? new ReportSheet({
+      ? new LazyReportSheet({
           lang: () => uiLang(),
           snapshot: entry => {
             const platform = supportPlatform();
@@ -3986,6 +3978,7 @@ export function bootstrap(env: AppEnv): void {
           closeMenu: () => setMenu(false),
           onOpen: syncBrowserBackArmed,
           focusMenu: () => focusQuietly(menuBtn),
+          loadFailed: () => toast(reportUnavailableText(uiLang())),
         })
       : undefined;
   settingsMenu.mountMenu();
@@ -4015,6 +4008,59 @@ export function bootstrap(env: AppEnv): void {
   let signalsLoading = false;
   let signalDirectionsLoaded = false;
   let mapCard: MapCard | null = null;
+  /** The YouBike stations (features/bikes, its own chunk): loaded the first time the map nears their zoom; from the store build that ships
+   *  them on (`BIKE_MIN_NATIVE`), and always on the web. */
+  let bikeStations: Promise<BikeStationsController | null> | null = null;
+  /** The controller once its chunk is in (a tap elsewhere clears its label synchronously). */
+  let bikeCtl: BikeStationsController | null = null;
+  const bikes = (then: (b: BikeStationsController) => void) => void bikeStations?.then(b => b && then(b));
+  function bikeMove({ zoom, center }: Camera) {
+    if (!bikeStations && zoom >= BIKE_LOAD_ZOOM)
+      bikeStations = import('../features/bikes')
+        .then(m =>
+          m.startBikeStations({
+            native: isNativeApp(),
+            nativeVersion: () => nativeVersion(OTA?.updater),
+            fetch: liveGeoFetch,
+            map: mapHost,
+            camera: cameraDirector,
+            drawn: () => !!mapHost.caps?.bikeStations,
+            countsDrawn: () => !!mapHost.caps?.bikeCounts,
+            announce,
+            lang: () => uiLang(),
+            // A ride hides the stations; an open stop or route dims them (the map's secondary layer steps back for it).
+            focus: () => (follow.riding ? 'hidden' : router.mounted === 'stop' || router.mounted === 'route' ? 'dim' : 'normal'),
+          }),
+        )
+        .then(b => (bikeCtl = b))
+        .catch(() => {
+          bikeStations = null; // a chunk that failed to load is asked for again on the next move
+          return null;
+        });
+    bikes(b => b.moved(zoom, center));
+  }
+  const metroMap = wireMetroMap({
+    map: mapHost,
+    fetch: liveGeoFetch,
+    lang: uiLang,
+    showMetro: () => settings.get().showMetro,
+    nativeVersion: isNativeApp() ? () => nativeVersion(OTA?.updater) : null,
+    focus: () =>
+      follow.riding || router.mounted === 'plan' ? 'hidden' : router.mounted === 'stop' || router.mounted === 'route' ? 'dim' : 'normal',
+    el: $,
+    stations: {
+      card: ensureMapCard,
+      now: Date.now,
+      camera: () => mapHost.camera(),
+      reveal: (center, zoom) =>
+        void cameraDirector.request(cameraEase('recenter', { ...snapshotCamera(), center, zoom }, routeMap.ROUTE_FIT_DURATION_MS)),
+      announce,
+      planTo: p => openPlan({ kind: 'place', ...p }),
+      fix: userFix,
+      used: () => (usage?.use('metro'), bikeCtl?.clear()),
+      searchChanged: () => searchScreen.searchCtl.placesChanged(),
+    },
+  });
   /** The bottom card (a tapped light, or the chooser for overlapping stops); created once the map is up. */
   function ensureMapCard(): MapCard {
     if (mapCard) return mapCard;
@@ -4028,6 +4074,7 @@ export function bootstrap(env: AppEnv): void {
     mc.onChoose = o => mapHost.selectDot(o.lid, o.pid);
     mc.onChange = () => {
       mapHost.stops?.schedule(0);
+      if (mc.isOpen()) bikeCtl?.clear(); // a light's card or the stop chooser: the bike label goes
       // The card can open with no page input (a native map tap, the chooser replayed after the data): Back must still know it (#639).
       syncBrowserBackArmed();
     };
@@ -4117,7 +4164,7 @@ export function bootstrap(env: AppEnv): void {
   function refreshCardArea() {
     if (catIndex()) {
       ctl.schedule();
-      if (stopSession.place) stopView.renderCards();
+      if (stopSession.place) stopView.renderCards(true, true);
     }
   }
   const SETTING_EFFECTS: Record<SettingEffect, () => void> = {
@@ -4128,6 +4175,7 @@ export function bootstrap(env: AppEnv): void {
     labSwitches: paintBusesBtn,
     liveBuses: applyLiveBuses,
     cardArea: refreshCardArea,
+    metro: () => (metroMap.paint(), metroMap.sync()),
   };
   function applySettings() {
     for (const e of BOOT_EFFECTS) SETTING_EFFECTS[e]();
@@ -4392,7 +4440,7 @@ export function bootstrap(env: AppEnv): void {
     });
     mapHost.onMapEvent('moveend', () => {
       const m = mapHost.liveCamera();
-      home.mapZoom(m.zoom); // zoomed out to a district: no highlight for the card in view
+      homeCtl.mapZoom(m.zoom); // a district: no card highlight; street zoom: the card's platforms and crossings
       if (dataLoaded) schedRegions.viewChanged(mapHost.visibleBounds(), m.zoom); // the scheduled regions in view (debounced)
       if (!userMovedMap) return;
       userMovedMap = false;
@@ -4433,31 +4481,49 @@ export function bootstrap(env: AppEnv): void {
     }, 100);
   }
 
-  if (debugEnabled()) {
-    mountDebug(
-      $('labs-debug'),
-      () => {
-        $<HTMLDialogElement>('devtools').close();
-        $<HTMLDialogElement>('settings').close();
-      },
-      { labelsAvoidBusPaths, setLabelsAvoidBusPaths },
-      {
-        ...mapChoice,
-        kinds: MAP_KINDS,
-        stored: storedMapKind,
-        store: k => storeMapKind((MAP_KINDS as readonly string[]).includes(k ?? '') ? (k as MapKind) : null),
-      },
-      __FIXTURES__ && Q.has('record') && !Q.has('replay') && devData
-        ? {
-            describe: () => `${devDataReady?.recorder?.size ?? 0} downloads and failures recorded since launch.`,
-            save: () =>
-              void devData
-                .then(d => import('./dev-data').then(m => m.saveSession(d.session())))
-                .catch(e => console.error('[tpbus] save session:', String(e))),
-          }
-        : undefined,
-    );
-    $('settings-dev').hidden = false;
+  // Developer options load on demand: a release build has no VITE_DEBUG and never fetches them (launch budget).
+  if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1') {
+    const tracesBridge = nativeRideReminder();
+    void import('../ui/debug')
+      .then(({ mountDebug }) => {
+        mountDebug(
+          $('labs-debug'),
+          () => {
+            $<HTMLDialogElement>('devtools').close();
+            $<HTMLDialogElement>('settings').close();
+          },
+          { labelsAvoidBusPaths, setLabelsAvoidBusPaths },
+          {
+            ...mapChoice,
+            kinds: MAP_KINDS,
+            stored: storedMapKind,
+            store: k => storeMapKind((MAP_KINDS as readonly string[]).includes(k ?? '') ? (k as MapKind) : null),
+          },
+          __FIXTURES__ && Q.has('record') && !Q.has('replay') && devData
+            ? {
+                describe: () => `${devDataReady?.recorder?.size ?? 0} downloads and failures recorded since launch.`,
+                save: () =>
+                  void devData
+                    .then(d => import('./dev-data').then(m => m.saveSession(d.session())))
+                    .catch(e => console.error('[tpbus] save session:', String(e))),
+              }
+            : undefined,
+          tracesBridge?.shareTraces
+            ? {
+                // A native binary from before traces answers UNIMPLEMENTED (the plugin proxy has every method).
+                share: () =>
+                  tracesBridge.shareTraces!().then(
+                    r => r.count,
+                    (e: { code?: string }) => {
+                      throw e?.code === 'UNIMPLEMENTED' ? new Error('this app build has no ride traces; install a newer one') : e;
+                    },
+                  ),
+              }
+            : undefined,
+        );
+        $('settings-dev').hidden = false;
+      })
+      .catch(e => console.error('[tpbus] load developer options:', String(e)));
   }
   /** End a ride, close a route and close a stop: back to the bare map (the perf hooks and the diagnostics surface). */
   function closeEverythingToMap() {
@@ -4523,6 +4589,10 @@ export function bootstrap(env: AppEnv): void {
         },
         get predictor() {
           return fleet.predictor;
+        },
+        /** The route view's live stop-event log (core/stop-events), null when parsed against an older index. */
+        get stopEvents() {
+          return fleet.stopEvents;
         },
         get route() {
           return route;
@@ -4725,6 +4795,15 @@ export function bootstrap(env: AppEnv): void {
             }
           : undefined,
     });
+    // Get-off reminder field telemetry: sent only while analytics is on (a release build turns it on once the shell has answered).
+    reminderTelemetry = rideFixture
+      ? undefined
+      : new ReminderTelemetry({
+          analytics: usage ?? measurement.analytics,
+          storage: homeStorage,
+          enabled: () => (telemetry ? telemetry.state.analytics.on : true),
+          now: () => Date.now(),
+        });
     const runtime = new JourneyRuntime({
       bridge: rideReminderBridge,
       clock: liveClock,
@@ -4737,6 +4816,8 @@ export function bootstrap(env: AppEnv): void {
       serviceOrders: (detail, direction) => serviceOrders.resolve(detail, direction),
       newId: () => crypto.randomUUID(),
       alertVia: () => (journeyAlert() === 'notification' ? 'notification' : undefined),
+      trace: rideTrace,
+      telemetry: reminderTelemetry,
       changed: () => {
         syncJourneyFeed();
         if (router.mounted !== 'route' || !route) return;

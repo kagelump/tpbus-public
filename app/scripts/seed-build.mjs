@@ -20,7 +20,7 @@ export function isTaipeiOnly(prev, withNtpc = false) {
  * New Taipei: a failing `loadNtpc` propagates rather than drop a source.
  */
 export async function assembleSeed({ taipei, loadNtpc, prev, withNtpc = false, force = false }) {
-  const index = isTaipeiOnly(prev, withNtpc) ? taipei : mergeSources(taipei, await loadNtpc());
+  const index = mergeSources(taipei, isTaipeiOnly(prev, withNtpc) ? null : await loadNtpc());
   return { index, guard: seedGuard(index, prev, { force }) };
 }
 

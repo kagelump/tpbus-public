@@ -6,54 +6,23 @@
 //   npx vite-node scripts/score-planner.ts -- --dir /tmp/feeds --json
 // --dir reads tpe-GetStopLocation.gz, tpe-GetStop.gz, tpe-GetRoute.gz, ntpc-GetStop.gz, ntpc-GetRoute.gz and <ns>-GetBusRouteFareList.gz.
 import { readFileSync } from 'node:fs';
-import { gunzipSync } from 'node:zlib';
-import { fareRegistry } from '../src/core/fares/engine';
-import { greaterTaipeiScheme } from '../src/core/fares/greater-taipei';
-import { buildTransitNetwork } from '../src/core/planner/network';
-import { parseFareFeed } from '../src/data/fare-feed';
-import { parseNtpcStatic } from '../src/data/ntpc';
-import { mergeSources } from '../src/data/static-index';
-import { parseStatic } from '../src/data/taipei-parse';
+import { loadPlannerFeeds } from './planner-feeds';
 import { passed, scoreCase, type OdSet } from './planner-od';
 
-const HOST = { tpe: 'https://tcgbusfs.blob.core.windows.net/blobbus', ntpc: 'https://tcgbusfs.blob.core.windows.net/ntpcbus' } as const;
 const args = process.argv.slice(2);
 const dirAt = args.indexOf('--dir');
-const DIR = dirAt >= 0 ? args[dirAt + 1] : null;
+const DIR = dirAt >= 0 ? args[dirAt + 1]! : null;
 const JSON_OUT = args.includes('--json');
 
-async function raw(ns: 'tpe' | 'ntpc', name: string): Promise<string> {
-  const buf = DIR
-    ? readFileSync(`${DIR}/${ns}-${name}.gz`)
-    : Buffer.from(await (await fetch(`${HOST[ns]}/${name}.gz`, { headers: { 'user-agent': 'tpbus-planner-score' } })).arrayBuffer());
-  return (buf[0] === 0x1f && buf[1] === 0x8b ? gunzipSync(buf) : buf).toString('utf8').replace(/^﻿/, '');
-}
-const json = async (ns: 'tpe' | 'ntpc', name: string) => JSON.parse(await raw(ns, name));
-
 const set = JSON.parse(readFileSync(new URL('../tests/fixtures/planner-od/od-set.json', import.meta.url), 'utf8')) as OdSet;
-const [loc, stop, route, nRoute, nStop, tFare, nFare] = await Promise.all([
-  json('tpe', 'GetStopLocation'),
-  json('tpe', 'GetStop'),
-  json('tpe', 'GetRoute'),
-  json('ntpc', 'GetRoute'),
-  json('ntpc', 'GetStop'),
-  raw('tpe', 'GetBusRouteFareList'),
-  raw('ntpc', 'GetBusRouteFareList'),
-]);
-const t = performance.now();
-const index = mergeSources(parseStatic(loc, stop, route), parseNtpcStatic(nRoute.BusInfo, nStop.BusInfo));
-const net = buildTransitNetwork(index);
-const buildMs = performance.now() - t;
-const fares = fareRegistry([
-  greaterTaipeiScheme({ feeds: [parseFareFeed(tFare, 'tpe'), parseFareFeed(nFare, 'ntpc')], notes: id => index.routes[id]?.fareNotes }),
-]);
+const { index, net, fares, dataTime, networkBuildMs: buildMs } = await loadPlannerFeeds(DIR);
 
 const results = set.cases.map(c => scoreCase(net, c, { fares, routeName: id => index.routes[id]?.name }));
 const scored = results.filter(r => !r.skipped);
 const ms = scored.map(r => r.ms).sort((a, b) => a - b);
 const pct = (q: number) => (ms.length ? ms[Math.min(ms.length - 1, Math.floor(q * ms.length))]! : 0);
 const summary = {
-  data: route.EssentialInfo?.UpdateTime,
+  data: dataTime,
   stops: net.ids.length,
   patterns: net.patterns.length,
   networkBuildMs: Math.round(buildMs),

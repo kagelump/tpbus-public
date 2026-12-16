@@ -7,6 +7,7 @@ import { FRESHNESS } from '../freshness';
 import { etaUnconfirmed } from '../status';
 import type { Arrival, ArrivalsResult } from '../types';
 import { stopsNear, type TransitNetwork } from './network';
+import { RAIL_PREFIX } from './rail';
 import { headwayWait, type WaitProvider } from './timing';
 
 /** The arrival fields a live wait reads. */
@@ -63,5 +64,6 @@ export function liveWait(arrivals: readonly LiveArrival[], now: number, fallback
 export function accessLocations(net: TransitNetwork, from: { lat: number; lon: number }, accessM: number): string[] {
   return stopsNear(net, from.lat, from.lon, accessM)
     .filter(a => net.patternsAt[a.stop + 1]! > net.patternsAt[a.stop]!)
-    .map(a => net.ids[a.stop]!);
+    .map(a => net.ids[a.stop]!)
+    .filter(id => !id.startsWith(RAIL_PREFIX)); // no live train data: a station has no arrivals to ask for
 }

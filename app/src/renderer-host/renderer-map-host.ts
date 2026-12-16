@@ -10,15 +10,22 @@ import {
   type RendererCapabilities,
   type RendererDiagnostics,
   type RendererDiagnosticsSnapshot,
+  type RendererStatus,
   type SceneSnapshot,
   type SemanticHighlight,
   type SignalHead,
+  type BikeCountsState,
+  type BikeStationsState,
+  type MetroLayerState,
+  type HitTarget,
   type StopPresentation,
   type TPBusRenderer,
   type VehicleTrack,
   type LocationPresentation,
   type RenderProfile,
 } from '../renderer-api';
+import type { BikeStation } from '../core/bike-stations';
+import type { MetroStyle } from '../core/metro-style';
 
 import { ScenePresenter } from './scene-presenter';
 import { CameraDriver, toAxes, toCamera } from './camera-driver';
@@ -91,14 +98,26 @@ export interface LabelsAvoidExperiment {
   onChange(fn: () => void): () => void;
 }
 
+/** What the host tells about its renderer's start-up: `started` once it answered `initialize`; `failed` when it could not start. */
+export interface StartupProbe {
+  state(started: boolean, status: RendererStatus | null, failed?: boolean): void;
+  /** The code that runs next (the app's start-up awaiting the map) resumes from the renderer's answer or its first base map. */
+  resumed(): void;
+}
+
 interface RendererMapHostCommon {
   /** A renderer to start with (tests); otherwise `init` makes one. */
   readonly renderer?: HostRenderer;
   /** Makes the renderer: at `init` (GL builds its map there, in `container`, at `start`), and again for a replacement after a failure. */
   readonly makeRenderer: (at: { container: string; start: Camera; themes: ViewThemes }) => HostRenderer | Promise<HostRenderer>;
   readonly recovery: RecoveryPolicy;
+  /** The app's YouBike catalog for a renderer in the page (GL JS) that draws it from there; a native renderer reads its own file. */
+  readonly bikeCatalog?: (stations: readonly BikeStation[]) => void;
+  /** The MRT layer's source and style layers for a renderer in the page (GL JS), which adds them to its map; null takes them off. A
+   *  native renderer gets them inside its base style instead (renderers/native-metro.ts). */
+  readonly metroStyle?: (style: MetroStyle | null) => void;
   /** `gl`: the renderer's MapLibre map once it is built (`glMap`: the view hook's `view.gl`, the live camera and the map's events). */
-  readonly glMap?: () => unknown;
+  readonly glMap?: () => GlMap | undefined;
   /** A class the page's root element takes at `init` (native: `native-map`, which lets the native map show through the page). */
   readonly pageClass?: string;
   readonly labelsAvoidBusPaths?: LabelsAvoidExperiment;
@@ -108,6 +127,8 @@ interface RendererMapHostCommon {
   readonly dev?: boolean;
   /** The signal heads show off the route view too (debug builds on `gl`, whose map always drew them there): the coordinator's `everywhere`. */
   readonly signalsEverywhere?: boolean;
+  /** Telemetry (`ui_stall`): the renderer's start-up as it goes, and each point where start-up code resumes after the renderer answered. */
+  readonly startup?: StartupProbe;
   /**
    * `gl`: the GL backend's stop view's side labels (backends/gl-js/gl-scene.ts), which bootstrap.ts drives through `labels` in place of the
    * native stub (null until `init` has built them). Its buses and signal heads are the scene's tracks and heads, as on native (the fleet
@@ -147,14 +168,28 @@ export type { RouteMapRenderInput } from '../presentation/context-channels';
 export type MapEventName = 'dragstart' | 'zoomstart' | 'rotatestart' | 'pitchstart' | 'rotate' | 'pitch' | 'movestart' | 'moveend';
 export type MapEventListener = (e: { originalEvent?: unknown }) => void;
 
-/** What the host reads of the renderer's MapLibre map on `gl` (`glMap`): its live camera and its events. */
-interface GlMapReads {
+/** A camera as MapLibre's `jumpTo`/`easeTo` take it. */
+type GlCameraOptions = { center?: unknown; zoom?: number; pitch?: number; bearing?: number; duration?: number };
+/**
+ * What the app reads of the renderer's MapLibre map on `gl` (`glMap`; renderer-host/ names no backend, so MapLibre's own `Map` is not
+ * imported here): the host's live camera, events, idle and bounds, and the view hook's camera calls (which it records) and projection.
+ */
+export interface GlMap {
   getCenter(): { lng: number; lat: number };
   getZoom(): number;
   getPitch(): number;
   getBearing(): number;
+  getBounds(): { getWest(): number; getSouth(): number; getEast(): number; getNorth(): number };
   on(ev: string, fn: MapEventListener): unknown;
   off(ev: string, fn: MapEventListener): unknown;
+  once(ev: 'idle', fn: () => void): unknown;
+  loaded(): boolean;
+  isMoving(): boolean;
+  areTilesLoaded(): boolean;
+  jumpTo(o: GlCameraOptions, e?: unknown): unknown;
+  easeTo(o: GlCameraOptions, e?: unknown): unknown;
+  project(lonLat: [number, number]): { x: number; y: number };
+  unproject(xy: [number, number]): { lng: number; lat: number };
 }
 
 /**
@@ -315,6 +350,59 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     this.presenter?.setCallbacks({ onSignalTap: fn ?? undefined });
   }
 
+  private bikeTap: ((stationId: string) => void) | null = null;
+  /** A tap on a YouBike station the renderer drew (`bikeStations`). Null leaves those hits to the targets below them. */
+  get onBikeStationTap(): ((stationId: string) => void) | null {
+    return this.bikeTap;
+  }
+  set onBikeStationTap(fn: ((stationId: string) => void) | null) {
+    this.bikeTap = fn;
+    this.presenter?.setCallbacks({ onBikeStationTap: fn ?? undefined });
+  }
+  private metroTap: ((markId: string) => void) | null = null;
+  private metroHits: ((coordinate: readonly [number, number]) => readonly HitTarget[]) | null = null;
+  /** A tap on an MRT station's disc (§21): the page finds them itself (`metroHitsAt`, from the tap's coordinate), then hands the station's
+   *  disc (its mark id: the first station id of the disc tapped) here. Null leaves those taps to the targets below them. */
+  setMetroTaps(
+    hitsAt: ((coordinate: readonly [number, number]) => readonly HitTarget[]) | null,
+    onTap: ((markId: string) => void) | null,
+  ): void {
+    this.metroHits = hitsAt;
+    this.metroTap = onTap;
+    this.presenter?.setCallbacks({ metroHitsAt: hitsAt ?? undefined, onMetroStationTap: onTap ?? undefined });
+  }
+  /** The bike station layer as the app last set it (contract §20). */
+  private bikes: BikeStationsState | null = null;
+  /** Show or hide the YouBike stations, and ring the open card's station. A renderer without `bikeStations` draws none. */
+  setBikes(bikes: BikeStationsState): void {
+    this.bikes = bikes;
+    this.presenter?.updateBikes({ bikes });
+  }
+  /** Live counts on the badges near the camera (§20). A renderer without `bikeCounts` draws plain badges; a replacement renderer gets
+   *  them with the next poll (within a minute). */
+  setBikeCounts(counts: BikeCountsState): void {
+    this.presenter?.updateBikes({ bikeCounts: counts });
+  }
+  /** Hand the app's YouBike catalog to a renderer in the page (`bikeCatalog`); a native renderer has its own copy. */
+  setBikeCatalog(stations: readonly BikeStation[]): void {
+    this.opts.bikeCatalog?.(stations);
+  }
+  /** The MRT layer as the app last set it (contract §21). */
+  private metro: MetroLayerState | null = null;
+  /** Show the MRT layer at full strength or faint, or hide it. A renderer without `metroLayer` shows none. */
+  setMetro(metro: MetroLayerState): void {
+    this.metro = metro;
+    this.presenter?.updateMetro(metro);
+  }
+  /** Hand the MRT layer's style to a renderer in the page (`metroStyle`); a native renderer has it in its base style. */
+  setMetroStyle(style: MetroStyle | null): void {
+    this.opts.metroStyle?.(style);
+  }
+  /** What the renderer said it draws (`bikeStations`, `bikeCounts`...); undefined until it starts. */
+  get caps(): RendererCapabilities | null | undefined {
+    return this.presenter?.rendererCapabilities;
+  }
+
   /** Renderer recreations after a failure in this session (bounded by the recovery policy), and whether one is being made. */
   private recoveries = 0;
   private recovering = false;
@@ -344,11 +432,8 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   }
 
   /** `gl`: the renderer's MapLibre map once `init` built it (the view hook's `view.gl`, the perf hooks); undefined on native. */
-  glMap(): unknown {
+  glMap(): GlMap | undefined {
     return this.opts.kind === 'gl' ? this.opts.glMap?.() : undefined;
-  }
-  private glReads(): GlMapReads | undefined {
-    return this.glMap() as GlMapReads | undefined;
   }
   /** Whether the map is there to read and listen to: native at once, `gl` once `init` built its MapLibre map. */
   mapReady(): boolean {
@@ -359,14 +444,14 @@ export class RendererMapHost implements MapHost, CameraHostPort {
    * camera learns only from the renderer's reports); on native the latest checkpoint (`camera`).
    */
   liveCamera(): Camera {
-    const m = this.glReads();
+    const m = this.glMap();
     if (!m) return this.camera();
     const c = m.getCenter();
     return { center: [c.lng, c.lat], zoom: m.getZoom(), pitch: m.getPitch(), bearing: m.getBearing() };
   }
   /** Listen for a map event (`MapEventName`) until the returned function is called. On `gl`, call it once `mapReady`. */
   onMapEvent(ev: MapEventName, fn: MapEventListener): () => void {
-    const m = this.glReads();
+    const m = this.glMap();
     if (this.opts.kind === 'gl' && !m) throw new Error(`onMapEvent('${ev}') before the GL map is built: wait for mapReady()`);
     if (m) {
       m.on(ev, fn);
@@ -378,14 +463,21 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     return () => void this.mapListeners.get(ev)?.delete(fn);
   }
 
+  /** The renderer answered `initialize`, and its latest status, for `ui_stall`'s renderer_state. */
+  private started = false;
+  private lastStatus: RendererStatus | null = null;
+
   async init(container: string, places: readonly Place[], start: Camera, weightOf?: (p: Place) => number): Promise<this | null> {
     this.writePlaces({ list: places, weight: weightOf });
     if (this.opts.pageClass) document.documentElement.classList.add(this.opts.pageClass);
     this.at = { container, start };
+    this.started = false; // a host started again (a re-init) has not been answered yet
+    this.opts.startup?.state(false, null);
     let renderer: HostRenderer;
     try {
       renderer = this.renderer ??= await this.opts.makeRenderer({ container, start, themes: this.themes });
     } catch (error) {
+      this.opts.startup?.state(false, null, true);
       if (this.opts.recovery.fallBack()) return null;
       throw error;
     }
@@ -416,7 +508,10 @@ export class RendererMapHost implements MapHost, CameraHostPort {
       initialScene,
       callbacks: {
         onStatus: st => {
+          this.lastStatus = st;
+          this.opts.startup?.state(this.started, st);
           if (st.basemap === 'usable' || st.basemap === 'unavailable') {
+            if (this.baseUsableResolve) this.opts.startup?.resumed(); // the start-up waiting for the base map resumes after this event
             this.baseUsableResolve?.();
             this.baseUsableResolve = null;
           }
@@ -474,6 +569,9 @@ export class RendererMapHost implements MapHost, CameraHostPort {
           if (m) this.onRideWatchChange(Number(m[1]), w.inside);
         },
         onSignalTap: this.signalTap ?? undefined,
+        onBikeStationTap: this.bikeTap ?? undefined,
+        metroHitsAt: this.metroHits ?? undefined,
+        onMetroStationTap: this.metroTap ?? undefined,
         onCameraSettled: (cam, userInitiated) => {
           // App-camera settling follows the native terminal event, not synthetic per-frame `moved()` calls.
           this.appCamera.moved();
@@ -498,9 +596,14 @@ export class RendererMapHost implements MapHost, CameraHostPort {
     try {
       this.noteCapabilities(await this.presenter.start());
     } catch (error) {
+      this.opts.startup?.state(true, this.lastStatus, true);
       if (this.opts.recovery.fallBack()) return null;
       throw error;
     }
+    // The renderer answered: what follows, here and in the app's start-up awaiting this, runs after the reply's own span.
+    this.opts.startup?.resumed();
+    this.started = true;
+    this.opts.startup?.state(true, this.lastStatus);
     this.viewportObserver = observeViewportRects(
       () => this.framingInsets,
       vp => this.presenter?.updateViewport(vp),
@@ -537,6 +640,8 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   }
 
   private noteCapabilities(caps: RendererCapabilities): void {
+    if (caps.bikeStations && this.bikes) this.presenter?.updateBikes({ bikes: this.bikes }); // set before the renderer said it draws them
+    if (caps.metroLayer && this.metro) this.presenter?.updateMetro(this.metro);
     if (caps.signalDetail) this.signalFeed.refresh(); // heads sent before the capabilities came went without their look
     if (caps.stopCatalog === this.scene.rendererStopCatalog) return;
     this.scene = { ...this.scene, rendererStopCatalog: caps.stopCatalog };
@@ -557,15 +662,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   /** The base map is up; on `gl`, also MapLibre's map has drawn what it was given (its `idle`: no camera move, tile or source data pending). */
   async whenIdle(capMs = 10_000): Promise<void> {
     await this.whenBaseShown(capMs);
-    const m = this.opts.glMap?.() as
-      | {
-          loaded(): boolean;
-          isMoving(): boolean;
-          areTilesLoaded(): boolean;
-          once(type: 'idle', f: () => void): unknown;
-          off(type: 'idle', f: () => void): unknown;
-        }
-      | undefined;
+    const m = this.opts.glMap?.();
     if (!m || (m.loaded() && !m.isMoving() && m.areTilesLoaded())) return;
     let timer: ReturnType<typeof setTimeout> | undefined, onIdle: (() => void) | undefined;
     await Promise.race([
@@ -618,7 +715,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
    * map has always gated its heads (a junction under the sheet's edge or the top bar still gets its heads).
    */
   signalBounds(): GeoBounds | null {
-    const m = this.glMap() as { getBounds(): { getWest(): number; getSouth(): number; getEast(): number; getNorth(): number } } | undefined;
+    const m = this.glMap();
     if (!m) return this.visibleBounds();
     const b = m.getBounds();
     return { west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() };

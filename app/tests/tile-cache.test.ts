@@ -415,6 +415,19 @@ describe('tile host failover', () => {
     expect(JSON.parse(s.store.m.get(HOST_KEY)!)).toEqual({ id: 'backup', until: NOW + FAILOVER_HOLD_MS });
   });
 
+  it("a tile that failed on the old host just before the move does not ask the new host's index again", async () => {
+    const s = setup({ p: true, b: true });
+    await s.index.template();
+    s.up.p = false;
+    for (let i = 0; i < FAILOVER_AFTER; i++) await s.load(tile(i)).catch(() => {});
+    expect(s.index.host().id).toBe('backup');
+    // A primary tile already in flight fails after the move and asks for a repair, which now lands on the fallback: the probe that
+    // moved there was this session's download of its index, so the repair reuses it.
+    expect(await s.index.repair()).toBe(B);
+    expect(await Promise.all([s.index.repair(), s.index.template()])).toEqual([B, B]);
+    expect(s.count(BACKUP.index)).toBe(1);
+  });
+
   it('stays when the fallback does not answer either (offline), and tries it again only after a cooldown', async () => {
     const s = setup({ p: false, b: false }, kv({ [INDEX_KEY]: JSON.stringify({ template: P, at: NOW }) }));
     for (let i = 0; i < 4 * FAILOVER_AFTER; i++) await expect(s.load(tile(i))).rejects.toThrow();

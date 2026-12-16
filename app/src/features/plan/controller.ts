@@ -23,6 +23,7 @@ import type { FareRegistry } from '../../core/fares/engine';
 import type { WalkProvider } from '../../core/walking/provider';
 import { buildTransfersInSlices } from '../../core/walking/transfers';
 import type { ArrivalsResult, StaticIndex } from '../../core/types';
+import type { MetroNetwork } from '../../core/metro';
 import {
   endpointName,
   fareSummaryText,
@@ -113,6 +114,8 @@ export interface PlanView {
   steps: PlanStep[];
   /** The selected option's fare line ("票價　未知" without fare data); null for a walk. */
   fareSummary: string | null;
+  /** The plan included the MRT (its network was in): the empty states speak of trains as well as buses. */
+  withMetro: boolean;
 }
 
 export interface PlanControllerDeps {
@@ -139,7 +142,18 @@ export interface PlanControllerDeps {
   walks?: () => Promise<WalkProvider>;
   /** Yields to the page between slices of preparing the walking map (default: a macrotask). */
   pause?: () => Promise<void>;
+  /**
+   * The MRT and light-rail network (features/metro, its own chunk), planned with the buses by the same router; null where the app may
+   * not show the MRT yet (an older native build). Absent: buses only.
+   */
+  metro?: () => Promise<MetroNetwork | null>;
 }
+
+/** The first plan waits this long for the MRT network (a 90 KB file the app ships); a later arrival plans the trip shown again. */
+const METRO_WAIT_MS = 1500;
+
+/** The walking graph's transfers over a network's stops (core/walking buildTransfers). */
+type WalkTransfers = Parameters<typeof withWalkTransfers>[1];
 
 /** Walking transfers by the walking map: the straight-line limit's time plus a minute, and a detour's worth of metres. */
 const WALK_TRANSFER_MAX_S = walkSeconds(TRANSFER_MAX_M) + 60;
@@ -163,17 +177,28 @@ const IDLE: PlanView = {
   selectedKey: null,
   steps: [],
   fareSummary: null,
+  withMetro: false,
 };
 
 export class PlanController {
   private readonly s = store<PlanView>(IDLE);
   readonly view: ReadStore<PlanView> = this.s;
-  private net: { index: StaticIndex; net: TransitNetwork; walked: { net: TransitNetwork; walks: PlannerWalks } | null } | null = null;
+  private net: {
+    index: StaticIndex;
+    metro: MetroNetwork | null;
+    net: TransitNetwork;
+    walked: { net: TransitNetwork; walks: PlannerWalks; transfers: WalkTransfers } | null;
+  } | null = null;
+  /** The MRT network once in (null: not yet, not allowed, or unreadable), and its load. */
+  private metro: MetroNetwork | null = null;
+  private metroLoad: Promise<MetroNetwork | null> | null = null;
+  /** A load came back empty or failed: later plans ask again in the background but no longer wait for it. */
+  private metroMissed = false;
   private run = 0;
   /** The walking map: loading, loaded, or failed (null: not asked for yet). */
   private walkLoad: Promise<WalkProvider | null> | null = null;
-  /** The index whose walking transfers are being prepared. */
-  private walkPrep: StaticIndex | null = null;
+  /** The network whose walking transfers are being prepared. */
+  private walkPrep: TransitNetwork | null = null;
   /** The last plan's request and live waits, to plan again once walks are ready. */
   private last: { run: number; req: PlanRequest; wait?: WaitProvider } | null = null;
 
@@ -226,20 +251,55 @@ export class PlanController {
    */
   private planning(): { net: TransitNetwork; walks?: PlannerWalks } {
     const index = this.d.index();
-    if (this.net?.index !== index) this.net = { index, net: buildTransitNetwork(index), walked: null };
+    const metro = this.metro;
+    if (this.net?.index !== index || this.net.metro !== metro) {
+      const was = this.net;
+      const net = buildTransitNetwork(index, metro);
+      this.net = { index, metro, net, walked: null };
+      // The MRT arrived after the walking map was prepared: the bus stops are the same stops, in the same order (stations come after
+      // them), so their walking transfers and targets carry over; a station's walks go to its exits by the straight line anyway.
+      if (was?.index === index && was.walked) {
+        this.net.walked = { ...was.walked, net: withWalkTransfers(net, was.walked.transfers) };
+        this.walkPrep = net;
+      }
+    }
     if (this.net.walked) return this.net.walked;
-    this.prepareWalks(index, this.net.net);
+    this.prepareWalks(this.net.net);
     return { net: this.net.net };
+  }
+
+  /**
+   * Waits (up to METRO_WAIT_MS) for the MRT network, loading it once. Arriving later, it plans the trip shown again with the MRT. A
+   * failed or refused load is asked for again at the next plan.
+   */
+  private metroReady(): Promise<void> {
+    const load = this.d.metro;
+    if (!load || this.metro) return Promise.resolve();
+    const p = (this.metroLoad ??= load()
+      .catch(() => null)
+      .then(m => {
+        if (!m) {
+          this.metroLoad = null;
+          this.metroMissed = true;
+          return null;
+        }
+        this.metro = m;
+        if (this.net && this.net.metro !== m) this.replanWithWalks();
+        return m;
+      }));
+    // After a miss, plan at once without the MRT; a later load that succeeds plans again with it.
+    if (this.metroMissed) return Promise.resolve();
+    return Promise.race([p.then(() => undefined), new Promise<void>(r => setTimeout(r, METRO_WAIT_MS))]);
   }
 
   /**
    * Loads the walking map once, then prepares this network's stops and walking transfers a slice at a time (about 1.5 s of work for
    * Taipei and New Taipei) and plans the trip shown again. Any failure leaves straight-line walks in place.
    */
-  private prepareWalks(index: StaticIndex, net: TransitNetwork): void {
+  private prepareWalks(net: TransitNetwork): void {
     const load = this.d.walks;
-    if (!load || this.walkPrep === index) return;
-    this.walkPrep = index;
+    if (!load || this.walkPrep === net) return;
+    this.walkPrep = net;
     this.walkLoad ??= load().catch(err => {
       console.warn('[tpbus] walking map failed to load; walks stay straight-line estimates', err);
       return null;
@@ -247,7 +307,7 @@ export class PlanController {
     const pause = this.d.pause ?? (() => new Promise<void>(r => setTimeout(r, 0)));
     void (async () => {
       const provider = await this.walkLoad;
-      if (!provider || this.net?.index !== index) return;
+      if (!provider || this.net?.net !== net) return;
       const targets = await provider.targetsInSlices(net.lat, net.lon, pause);
       const n = net.ids.length;
       const served = new Uint8Array(n);
@@ -256,20 +316,20 @@ export class PlanController {
         from: served,
         to: served,
       });
-      if (this.net?.index !== index) return;
+      if (this.net?.net !== net) return;
       const net0 = this.net;
-      net0.walked = { net: withWalkTransfers(net, t), walks: { provider, targets } };
+      net0.walked = { net: withWalkTransfers(net, t), walks: { provider, targets }, transfers: t };
       try {
         this.replanWithWalks();
       } catch (err) {
-        // Planning with walks failed: back to straight-line walks for this index, for good (walkPrep stays set).
+        // Planning with walks failed: back to straight-line walks for this network, for good (walkPrep stays set).
         net0.walked = null;
         throw err;
       }
     })().catch(err => console.warn('[tpbus] walking map not used for planning', err));
   }
 
-  /** Walks are ready: the plan on screen again, with them, keeping its status, note and the option shown. */
+  /** Walks (or the MRT) are ready: the plan on screen again, with them, keeping its status, note and the option shown. */
   private replanWithWalks(): void {
     const v = this.s.get();
     const last = this.last;
@@ -340,6 +400,11 @@ export class PlanController {
     // The stop catalog is still loading: stay on "planning" rather than throw.
     if (!d.index()) return this.s.set({ ...resolved, status: 'loading', close });
     this.ensureFares();
+    if (d.metro && !this.metro) {
+      this.s.set({ ...resolved, status: 'loading', close });
+      await this.metroReady();
+      if (run !== this.run) return;
+    }
     const { net, walks } = this.planning();
     const now = d.now();
     const req: PlanRequest = { from: { lat: from.lat, lon: from.lon }, to: { lat: to.lat, lon: to.lon }, departAt: departAt ?? now };
@@ -391,6 +456,7 @@ export class PlanController {
       itineraries: shown.options.map(o => o.itinerary),
       hidden: shown.hidden,
       selectedKey,
+      withMetro: !!this.net?.metro,
     });
   }
 
@@ -406,7 +472,7 @@ export class PlanController {
           destination: v.to?.name ?? '',
         })
       : [];
-    const hasBus = !!it?.legs.some(l => l.kind === 'bus');
+    const hasBus = !!it?.legs.some(l => l.kind !== 'walk');
     this.s.set({ ...v, steps, fareSummary: it && hasBus ? fareLine(this.fareOf(it), lang) : null });
   }
 

@@ -1,7 +1,7 @@
 {
   "name": "tpbus-app",
   "private": true,
-  "version": "1.2.3",
+  "version": "1.2.4",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -41,6 +41,7 @@
   },
   "devDependencies": {
     "@capacitor/cli": "^8.0.0",
+    "@maplibre/maplibre-gl-style-spec": "^26.8.0",
     "@types/geojson": "^7946.0.16",
     "@types/node": "^26.6.6",
     "@vitest/coverage-v8": "^5.1.1",

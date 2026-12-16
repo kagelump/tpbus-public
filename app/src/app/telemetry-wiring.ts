@@ -7,6 +7,7 @@ import { tr, type Lang } from '../core/i18n';
 import { allowsProductionTelemetry } from '../measurement/rollout-policy';
 import { readTelemetryChoice, TELEMETRY_DISCLOSURE_REVISION } from '../measurement/choices';
 import { createSharingChoice } from '../measurement/sharing';
+import { firstLaunchOfBuild, noteFreshBuild } from '../measurement/startup-state';
 import { createNativeDiagnostics } from '../adapters/native-diagnostics';
 import { reportReleaseInfo, supportPlatform } from '../adapters/report-integrity';
 import { installationIdentity } from '../adapters/installation-identity';
@@ -14,7 +15,7 @@ import { isNativeApp } from '../data/location';
 import { capacitorUpdater, nativeVersion, type OtaRuntime } from '../ota';
 import { renderSharingChoice } from '../ui/sharing-choice';
 import { createTelemetryPreview, renderTelemetryPreview, renderTelemetryQa } from '../ui/telemetry-preview';
-import { createTelemetryQa } from './telemetry-qa';
+import { createTelemetryQa, watchUncaught } from './telemetry-qa';
 import { restoreFocus, snapshotFocus } from '../ui/focus';
 
 export interface TelemetryWiringDeps {
@@ -112,7 +113,9 @@ export function wireTelemetry(d: TelemetryWiringDeps) {
     refreshAbout();
   });
   if (telemetry) {
-    window.addEventListener('pagehide', telemetry.stop);
+    window.addEventListener('pagehide', telemetry.leave);
+    // Uncaught errors and rejections to PostHog error tracking, while usage sharing is on (telemetry-qa drops them otherwise).
+    watchUncaught(window, telemetry.captureException);
     const syncTelemetry = () =>
       void Promise.all((['analytics', 'diagnostics'] as const).map(signal => telemetry.set(signal, sharing.allows(signal)))).then(() => {
         refreshAbout();
@@ -130,6 +133,7 @@ export function wireTelemetry(d: TelemetryWiringDeps) {
     };
     void release().then(info => {
       telemetryRelease = info;
+      noteFreshBuild(firstLaunchOfBuild(homeStorage, info));
       sharing.subscribe(syncTelemetry);
       syncTelemetry();
     });

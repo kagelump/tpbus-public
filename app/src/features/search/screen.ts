@@ -93,6 +93,8 @@ export interface SearchScreenDeps {
   };
   /** A place row was chosen (search has closed): plan to it, or show it when it is outside the planning area. */
   choosePlace?(row: PlaceRow): void;
+  /** MRT stations in search (features/metro): the section for a query, and the station sheet for a chosen row (search has closed). */
+  metro?: { section(q: string): { html: string; count: number; top: boolean } | null; choose(i: number): void };
 }
 
 export class SearchScreenController {
@@ -176,6 +178,14 @@ export class SearchScreenController {
         },
         refine: q => d.places!.refine(q),
         choose: row => this.choosePlace(row),
+      },
+      metro: d.metro && {
+        section: q => d.metro!.section(q),
+        choose: i => {
+          // Search ends (as Back would leave it), then the map opens the station's sheet.
+          this.exitSearch();
+          d.metro!.choose(i);
+        },
       },
       focusScope: [$('searchbox'), $('routekeys')],
       clearButton: $<HTMLButtonElement>('q-clear'),

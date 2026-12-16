@@ -45,7 +45,7 @@ export type CameraIntentSource =
  * A scene move's target is passed on as given, as the controller's calls took it before (an owned axis must be there, but a non-finite
  * value is not refused), so an opening always opens. An exception from the controller reaches the caller, as before.
  */
-export type SceneMove = { kind: 'fit'; from: Camera } | { kind: 'anchor' } | { kind: 'open'; free?: Camera };
+export type SceneMove = { kind: 'fit' } | { kind: 'anchor' } | { kind: 'open'; free?: Camera };
 
 /** A place opening (the sheet's settle into the stop view: the sheet spring sets its real length; 0 means at once) and a stop anchor's
  *  tween, by default. */
@@ -150,15 +150,19 @@ function rideOffsetInRange(offset: number): number {
  */
 export type CameraGesture = { kind: 'end'; camera: Camera; from: Camera | null } | { kind: 'recenter' };
 
-/** A scene fit (`SceneMove` `fit`): the open place's stop and peek cameras from `from` to `to` over `ms` (0: at once). */
-export function sceneFit(source: CameraIntentSource, from: Camera, to: Camera, ms: number): CameraIntent {
+/** A scene fit (`SceneMove` `fit`): the open place's stop and peek cameras to `to` over `ms` (0: at once), from where the map's camera is. */
+export function sceneFit(source: CameraIntentSource, to: Camera, ms: number): CameraIntent {
   return {
     source,
     owns: EVERY_AXIS,
     target: to,
-    scene: { kind: 'fit', from },
+    scene: { kind: 'fit' },
     ...(ms > 0 ? { animation: 'ease' as const, durationMs: ms } : { animation: 'instant' as const }),
   };
+}
+/** A plain move of every axis to `to` over `ms` (not a scene move: a scene fit does nothing on the free map, where no place is open). */
+export function cameraEase(source: CameraIntentSource, to: Camera, ms: number): CameraIntent {
+  return { source, owns: EVERY_AXIS, target: to, animation: 'ease', durationMs: ms };
 }
 /** A scene anchor (`SceneMove` `anchor`): the stop view's camera to `to` over `ms` (0: at once). */
 export function sceneAnchor(source: CameraIntentSource, to: Camera, ms = SCENE_ANCHOR_MS): CameraIntent {

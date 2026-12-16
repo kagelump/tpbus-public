@@ -96,6 +96,10 @@ it('a stall carries the work it overlapped and the app state', () => {
         riding: 'no',
         camera_moving: 'yes',
         catalog: 'ready',
+        work_before: 'worker_message',
+        renderer_state: 'not_started',
+        bridge_wait: 'unknown',
+        fresh_build: 'unknown',
       },
     },
   ]);

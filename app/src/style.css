@@ -2521,6 +2521,7 @@ button.bus.soon:focus-visible {
   font-weight: 800;
   line-height: 1.25;
   color: #8f3b0a;
+  word-break: keep-all;
 }
 .rd-tags {
   display: flex;
@@ -3105,46 +3106,6 @@ button.bus.soon:focus-visible {
   outline: 3px solid var(--c, #146d50);
   outline-offset: 2px;
 }
-/* Selected boarding side remains visible when the map is in peek mode. A marker sits inside `.maplibregl-canvas-container`, before the
-   lane chevron and bus canvases, so without a z-index they paint over it; 3 is the selected direction pill's (`.tagwrap`). */
-.peek-stop-anchor {
-  pointer-events: none;
-  z-index: 3;
-}
-.peek-stop {
-  pointer-events: none;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  color: var(--p);
-  opacity: 0;
-  transition: opacity 0.12s;
-}
-.peek-stop-label {
-  max-width: 190px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  background: var(--p);
-  border: 2px solid #fff;
-  border-radius: 11px;
-  padding: 4px 9px;
-  color: #fff;
-  font-size: 13px;
-  font-weight: 800;
-  line-height: 1.15;
-  box-shadow: 0 1px 6px #0006;
-}
-.peek-stop-dot {
-  width: 13px;
-  height: 13px;
-  margin-top: -1px;
-  border: 3px solid #fff;
-  border-radius: 50%;
-  background: var(--p);
-  box-shadow: 0 1px 5px #0008;
-}
-
 /* Home stop: one saved physical boarding side; the star sets or clears it. */
 #savestop {
   width: 44px; /* a 44 px target like the rest of the title row */
@@ -3169,27 +3130,6 @@ button.bus.soon:focus-visible {
   outline-offset: -3px;
 }
 
-/* Language selector (issue #9): visible in the map/stop header, and in the route-detail and about dialogs. */
-/* The language switch lives in the ⋯ menu; the route-detail and about dialogs keep their own. */
-.rd-lang:focus-visible,
-.about-lang:focus-visible {
-  outline: 3px solid var(--c, #146d50);
-  outline-offset: 2px;
-}
-.rd-lang {
-  border: 1px solid var(--line, #e0eee1);
-  background: #fff;
-  color: var(--c, #146d50);
-  border-radius: 9px;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 8px;
-  font: inherit;
-  font-size: 11px;
-  font-weight: 800;
-  cursor: pointer;
-  flex: none;
-}
 /* Inline SVG icons (ui/icons.ts) sit on the text's centre line, as the glyphs they replace did. */
 svg.icon {
   vertical-align: -0.125em;
@@ -5160,10 +5100,12 @@ body.keys-up #q-keys {
   color: var(--accent);
   background: #fff;
 }
+.rk-dock-key svg {
+  width: 20px;
+  height: 20px;
+}
 .rk-dock-chev {
-  font-size: 18px;
-  line-height: 1;
-  margin-top: 6px;
+  display: flex; /* the chevron's box, not a text line, so its centre is the bar's centre */
 }
 /* A phone on its side (short landscape): there is no room for the keys under the search box, so they stand in a full-height column on
    the side their digits are on, and the search box and results take the rest of the width. Neither covers the other (the controller's
@@ -5371,16 +5313,44 @@ body.keys-up #q-keys {
 }
 .rk-foot-key {
   flex: 0 0 auto;
+  min-width: 44px;
   min-height: 44px;
   padding: 0 12px;
   background: transparent;
   box-shadow: none;
   color: var(--sub);
   font-size: 15px;
-  gap: 6px;
+  gap: 8px;
+}
+/* Drawn marks (ui/route-keypad.ts), their ink centred on the line: the keyboard a little over the label's cap height, and ⌄ in a
+   44px square key, pushed to its right side so its ink sits as far in from the right edge (about 13px) as the keyboard's does from
+   the left. ⌄ and the bar's ⌃ share a size. */
+.rk-foot-key svg.icon {
+  width: 22px;
+  height: 22px;
+}
+.rk-ic {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.rk-kbd {
+  stroke-width: 1.8;
+}
+:root:not([data-icons='ios']) .rk-ic {
+  stroke-linecap: square;
+  stroke-linejoin: miter;
 }
 .rk-hide {
-  font-size: 22px;
+  padding: 0 9px 0 0;
+  width: 44px;
+  justify-content: flex-end;
+}
+.rk-hide svg.icon {
+  width: 20px;
+  height: 20px;
 }
 .rk-panel-head {
   display: flex;

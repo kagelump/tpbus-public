@@ -11,6 +11,9 @@ import {
   currentTapCandidates,
   resolveRestorationCamera,
   type BasemapState,
+  type BikeCountsState,
+  type BikeStationsState,
+  type MetroLayerState,
   type CameraAxes,
   type CameraCheckpoint,
   type CameraCommand,
@@ -52,6 +55,15 @@ export interface ScenePresenterCallbacks {
   onRouteStopTap?: (routeId: Id, direction: Direction, occurrence: number, locationId: Id, viaCallout?: boolean) => void;
   onVehicleTap?: (vehicleId: VehicleKey) => void;
   onSignalTap?: (signalId: Id) => void;
+  /** A YouBike station tapped (a renderer that reports `bikeStations`). */
+  onBikeStationTap?: (stationId: Id) => void;
+  /**
+   * The MRT stations near a tap (§21), found by the page from the tap's coordinate (no renderer reports them): each `metroStation`
+   * target ranks with the renderer's own. Absent: none.
+   */
+  metroHitsAt?: (coordinate: readonly [number, number]) => readonly HitTarget[];
+  /** An MRT station tapped: the id of the disc tapped (its first station id). */
+  onMetroStationTap?: (markId: Id) => void;
   onEmptyMapTap?: (coordinate: readonly [number, number]) => void;
   /** A long press (renderers that send it): where, in the map view, and the stop under it, if one is. */
   onLongPress?: (
@@ -318,6 +330,20 @@ export class ScenePresenter {
     this.commit({ replace: { signals: { heads } } });
   }
 
+  /** The bike station layer and its live counts (§20): each sent only to a renderer that draws it (the host sends the layer again once
+   *  one reports it). */
+  updateBikes(parts: { bikes?: BikeStationsState; bikeCounts?: BikeCountsState }): void {
+    const caps = this.capabilities;
+    if (!caps?.bikeStations || (parts.bikeCounts && !caps.bikeCounts)) return;
+    this.commit({ replace: parts });
+  }
+
+  /** The MRT layer (§21): sent only to a renderer that switches it (the host sends it again once one reports it). */
+  updateMetro(metro: MetroLayerState): void {
+    if (!this.capabilities?.metroLayer) return;
+    this.commit({ replace: { metro } });
+  }
+
   updateLocation(location: LocationPresentation): void {
     this.commit({ replace: { location } });
   }
@@ -574,6 +600,10 @@ export class ScenePresenter {
         return !!this.callbacks.onVehicleTap;
       case 'signal':
         return !!this.callbacks.onSignalTap;
+      case 'bikeStation':
+        return !!this.callbacks.onBikeStationTap;
+      case 'metroStation':
+        return !!this.callbacks.onMetroStationTap;
       case 'callout': {
         const c = this.scene.context.callouts?.find(x => x.id === target.id);
         return !!c?.target && (c.target.kind === 'stop' ? !!this.callbacks.onStopTap : !!this.callbacks.onRouteStopTap);
@@ -587,7 +617,10 @@ export class ScenePresenter {
     }
   }
 
-  private handleTap(tap: TapEvent): void {
+  private handleTap(event: TapEvent): void {
+    // The MRT stations' discs are style layers the renderer does not hit-test: the page adds them from the tap's coordinate.
+    const metro = this.callbacks.metroHitsAt?.(event.coordinate) ?? [];
+    const tap = metro.length ? { ...event, candidates: [...event.candidates, ...metro] } : event;
     const valid = currentTapCandidates(
       tap,
       { generation: this.generation, contextEpoch: this.scene.contextEpoch },
@@ -631,6 +664,14 @@ export class ScenePresenter {
       this.callbacks.onSignalTap?.(top.id);
       return;
     }
+    if (top.kind === 'bikeStation') {
+      this.callbacks.onBikeStationTap?.(top.id);
+      return;
+    }
+    if (top.kind === 'metroStation') {
+      this.callbacks.onMetroStationTap?.(top.id);
+      return;
+    }
     this.callbacks.onEmptyMapTap?.(tap.coordinate);
   }
 
@@ -655,6 +696,11 @@ export class ScenePresenter {
         );
       case 'signal':
         return this.scene.signals.heads.some(h => h.id === target.id);
+      case 'bikeStation':
+        return !!this.scene.bikes?.visible;
+      case 'metroStation':
+        // the free map's layer only: with a stop or route open (the faint set) the stops lead
+        return !!this.scene.metro?.visible && !this.scene.metro.dim;
       case 'callout':
         return (this.scene.context.callouts ?? []).some(c => c.id === target.id);
     }
@@ -662,4 +708,15 @@ export class ScenePresenter {
 }
 
 /** State parts the presenter does not resend when unchanged (commit). */
-const DEDUPED_PARTS = ['viewport', 'basemap', 'signals', 'location', 'interaction', 'profile', 'watches'] as const;
+const DEDUPED_PARTS = [
+  'viewport',
+  'basemap',
+  'signals',
+  'location',
+  'interaction',
+  'profile',
+  'watches',
+  'bikes',
+  'bikeCounts',
+  'metro',
+] as const;

@@ -17,7 +17,7 @@ export class InProcessWorker implements DataWorkerPort {
 
   constructor(deps: DataCoreDeps) {
     this.core = new DataCore(deps);
-    this.serve = serveDataCore(this.core, m => this.reply(m), deps.clock);
+    this.serve = serveDataCore(this.core, m => this.reply(m), deps.clock, deps.scheduler);
   }
   postMessage(message: unknown): void {
     if (this.terminated) return;

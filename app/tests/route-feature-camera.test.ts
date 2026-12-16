@@ -422,7 +422,7 @@ describe('features/route/camera: the restore guard', () => {
 });
 
 describe('features/route/camera: every fit is a scene fit through the camera director (step 3.5c)', () => {
-  it('asks for a scene fit from the live camera over the fit duration, owning every axis', () => {
+  it('asks for a scene fit over the fit duration, owning every axis', () => {
     const { w, camera } = harness();
     camera.updateArrival();
     expect(w.intents).toEqual([
@@ -430,7 +430,7 @@ describe('features/route/camera: every fit is a scene fit through the camera dir
         source: 'arrival',
         owns: ['center', 'zoom', 'bearing', 'tilt'],
         target: cam(121.5),
-        scene: { kind: 'fit', from: LIVE },
+        scene: { kind: 'fit' },
         animation: 'ease',
         durationMs: FIT_MS,
       },

@@ -2,7 +2,7 @@
 // typing, the input debounce, rendering hits, keyboard navigation and the loading state. Navigation stays with the caller: entering
 // Search as a destination, choosing a hit and Escape past the closed list are callbacks, so this module never reads or writes the
 // navigation stack.
-import type { Analytics } from '../../analytics';
+import type { Analytics, AnalyticsEvent } from '../../analytics';
 import { search, type SearchHit, type SearchIndex, type SearchOptions } from '../../core/search';
 import { type Lang, tr } from '../../core/i18n';
 import { renderSearchResultsHtml, searchResultsStatus, type WalkMinutesFor } from '../../ui/search';
@@ -22,11 +22,30 @@ export interface SearchPlacesDeps {
   choose(row: PlaceRow): void;
 }
 
+/** MRT stations inside the search box (features/metro, its own chunk): a section of station rows, and choosing one. */
+export interface SearchMetroDeps {
+  /** The stations section for `q` (rows `data-m`), or null for none (not a station-shaped query, or the stations still loading: the
+   *  owner calls `placesChanged` when they arrive). `top`: a station's name is or starts with the query, so the section goes first. */
+  section(q: string): { html: string; count: number; top: boolean } | null;
+  /** The `i`th row of the last section was chosen. */
+  choose(i: number): void;
+}
+
 /** Typing settles for this long before the results are rebuilt. */
 export const SEARCH_INPUT_DEBOUNCE_MS = 90;
 
 type AttemptMode = 'text' | 'route_keypad';
-type ResultEvent = 'search_results_shown' | 'search_no_results';
+type SearchEnded = Extract<AnalyticsEvent, { name: 'search_ended' }>['properties'];
+/** One search attempt, from its first input to a choice or dismissal: sent as one `search_ended`. */
+interface Attempt {
+  mode: AttemptMode;
+  /** What the list showed last: hits, nothing, or still loading (the stop data, or places with no stop hits). */
+  last: SearchEnded['last'];
+  sawEmpty: boolean;
+  /** The stop data was still loading when the list last drew: a dismissal then is `unavailable`, not `abandoned`. */
+  noStops: boolean;
+}
+const rankBucket = (index: number): SearchEnded['rank'] => (index < 1 ? '1' : index < 3 ? '2_3' : '4_plus');
 
 export interface SearchControllerDeps {
   /** Optional until the app composition root has an approved analytics policy. */
@@ -69,6 +88,8 @@ export interface SearchControllerDeps {
   onCleared?(): void;
   /** Places as their own section after the bus results; absent: buses only. */
   places?: SearchPlacesDeps;
+  /** MRT stations as their own section; absent: none. */
+  metro?: SearchMetroDeps;
   /** Search became engaged or idle, or the box gained or lost its text: the caller lays out the full-screen panel, ⋯/✕ and the keypad. */
   onEngagedChange?(engaged: boolean, hasText: boolean): void;
 }
@@ -76,8 +97,12 @@ export interface SearchControllerDeps {
 export class SearchController {
   hits: SearchHit[] = [];
   placeRows: PlaceRow[] = [];
+  /** Station rows the list shows now. */
+  private metroCount = 0;
+  /** Whether the station section is drawn above the bus results. */
+  private metroTop = false;
   private tm: ReturnType<typeof setTimeout> | undefined;
-  private attempt: { mode: AttemptMode; reported: Set<ResultEvent> } | undefined;
+  private attempt: Attempt | undefined;
   private composing = false;
   private seen = { engaged: false, hasText: false };
   constructor(private d: SearchControllerDeps) {
@@ -118,7 +143,8 @@ export class SearchController {
         e.preventDefault();
         clearTimeout(this.tm);
         this.show();
-        if (this.hits[0]) this.choose(this.hits[0]);
+        // The first row on screen (a station's when its section leads, a place's when there is no bus result).
+        results.querySelector<HTMLButtonElement>('.search-hit')?.click();
       } else if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
@@ -153,10 +179,15 @@ export class SearchController {
     results.addEventListener('click', e => {
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('.search-hit');
       if (!btn) return;
+      if (btn.dataset.m !== undefined) {
+        this.endAttempt('chose', 'metro', rankBucket((this.metroTop ? 0 : this.hits.length) + +btn.dataset.m));
+        d.metro?.choose(+btn.dataset.m);
+        return;
+      }
       if (btn.dataset.p !== undefined) {
         const r = this.placeRows[+btn.dataset.p];
         if (r && !r.pending) {
-          this.attempt = undefined;
+          this.endAttempt('chose', 'place', rankBucket(this.hits.length + this.metroCount + +btn.dataset.p));
           d.places?.choose(r);
         }
         return;
@@ -177,18 +208,31 @@ export class SearchController {
     if (!this.d.input.value.trim()) {
       this.abandonAttempt();
     } else if (!this.attempt) {
-      this.attempt = { mode, reported: new Set() };
-      this.d.analytics.track({ name: 'search_started', properties: { mode } });
+      this.attempt = { mode, last: 'none', sawEmpty: false, noStops: false };
     }
   }
   private abandonAttempt() {
+    this.endAttempt(this.attempt?.noStops ? 'unavailable' : 'abandoned', 'none', 'none');
+  }
+  /** Sends the attempt's one `search_ended`; nothing when no attempt is open (a choice already ended it). */
+  private endAttempt(outcome: SearchEnded['outcome'], chosen: SearchEnded['chosen'], rank: SearchEnded['rank']) {
     const attempt = this.attempt;
     this.attempt = undefined;
-    if (attempt) this.d.analytics?.track({ name: 'search_abandoned', properties: { mode: attempt.mode } });
+    if (attempt)
+      this.d.analytics?.track({
+        name: 'search_ended',
+        properties: { mode: attempt.mode, outcome, chosen, rank, last: attempt.last, saw_empty: attempt.sawEmpty ? 'yes' : 'no' },
+      });
   }
   private choose(hit: SearchHit) {
     // Choosing a visible hit completes the search attempt before navigation closes the overlay.
-    this.attempt = undefined;
+    const index = this.hits.indexOf(hit);
+    // Ranks count rows as drawn: a station section above the buses comes first.
+    this.endAttempt(
+      'chose',
+      hit.kind === 'route' ? 'route' : 'stop',
+      index < 0 ? 'none' : rankBucket(index + (this.metroTop ? this.metroCount : 0)),
+    );
     this.d.choose(hit);
   }
   get isOpen() {
@@ -285,15 +329,30 @@ export class SearchController {
       }
     }
     const placeHtml = placeState ? placeSectionHtml(this.placeRows, placeState, lang) : '';
-    // No bus result: show the places alone (or their loading line) rather than "no match".
+    // MRT stations: their own section, first when a station's name is (or starts with) the query, else after the buses.
+    const metro = this.d.metro?.section(q) ?? null;
+    this.metroCount = metro?.count ?? 0;
+    this.metroTop = !!metro?.top;
+    // No bus result: show the places and stations alone (or the places' loading line) rather than "no match".
     const busHtml =
-      !this.hits.length && (this.placeRows.length || placeState === 'loading')
+      !this.hits.length && (this.placeRows.length || placeState === 'loading' || this.metroCount)
         ? ''
         : renderSearchResultsHtml(this.hits, lang, this.d.walkMinutes);
-    results.innerHTML = busHtml + placeHtml;
+    results.innerHTML = metro?.top ? metro.html + busHtml + placeHtml : busHtml + (metro?.html ?? '') + placeHtml;
     this.d.setMapContext(this.hits.flatMap(h => (h.kind === 'place' ? [h.placeId] : [])));
-    setText(status, searchResultsStatus(this.hits, lang, placeState === 'ready' ? Math.min(this.placeRows.length, MAX_PLACE_ROWS) : 0));
+    setText(
+      status,
+      searchResultsStatus(this.hits, lang, placeState === 'ready' ? Math.min(this.placeRows.length, MAX_PLACE_ROWS) : 0, this.metroCount),
+    );
     if (snap) restoreFocus(results, snap, () => results.querySelector<HTMLElement>('.search-hit'), true);
+    // The attempt's outcome follows what the list settled on; a typed character mid-composition never shows here (show() waits).
+    const attempt = this.attempt;
+    if (attempt) {
+      const shown = this.hits.length > 0 || this.placeRows.length > 0 || this.metroCount > 0;
+      attempt.last = shown ? 'results' : placeState === 'loading' ? 'loading' : 'empty';
+      attempt.noStops = false;
+      if (attempt.last === 'empty') attempt.sawEmpty = true;
+    }
   }
   /** The place data arrived or failed: redraw an open list. */
   placesChanged() {
@@ -308,6 +367,10 @@ export class SearchController {
       this.setOpen(true);
       results.innerHTML = `<li class="search-loading"><span role="status">${tr(lang, '載入站牌資料中…', 'Loading stops…')}</span></li>`;
       setText(status, tr(lang, '載入站牌資料中', 'Loading stops'));
+      if (this.attempt) {
+        this.attempt.last = 'loading';
+        this.attempt.noStops = true;
+      }
       void this.d.dataReady.then(() => {
         if (input.value.trim()) this.show();
       });
@@ -317,14 +380,6 @@ export class SearchController {
     // Mid-character (Zhuyin, Pinyin, handwriting): keep the last results; the committed character searches.
     if (this.composing) return;
     this.render();
-    const attempt = this.attempt;
-    if (attempt && !this.composing) {
-      const name = this.hits.length ? 'search_results_shown' : 'search_no_results';
-      if (!attempt.reported.has(name)) {
-        attempt.reported.add(name);
-        this.d.analytics?.track({ name, properties: { mode: attempt.mode } });
-      }
-    }
     this.d.enterNavigation();
   }
 }

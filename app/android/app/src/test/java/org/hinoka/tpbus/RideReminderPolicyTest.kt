@@ -91,6 +91,37 @@ class RideReminderPolicyTest {
         assertFalse(p.setAside(match(reason = 2)))
     }
 
+    @Test fun oneDeliveryKeepsAnAlertFromAnEarlierFix() {
+        val tracking = match()
+        val alert = match(state = 3, alert = 1)
+        val stale = match(state = 1, reason = 1)
+        assertEquals(null, p.decisive(emptyList()))
+        assertEquals(null, p.decisive(listOf(stale)))
+        assertEquals(1, p.decisive(listOf(tracking, tracking, stale)))
+        // An alert followed by a fix that stopped moving (or was stale) still alerts.
+        assertEquals(0, p.decisive(listOf(alert, tracking)))
+        assertEquals(1, p.decisive(listOf(tracking, alert, stale)))
+        // The latest alert wins; a later pass of the stop wins over an earlier alert.
+        assertEquals(1, p.decisive(listOf(match(state = 3, alert = 2), alert, tracking)))
+        assertEquals(1, p.decisive(listOf(alert, match(state = 4))))
+        // A later fix off the route, ambiguous, uncertain or reacquiring takes the alert back.
+        assertEquals(1, p.decisive(listOf(alert, match(state = 1, reason = 3))))
+        assertEquals(1, p.decisive(listOf(alert, match(state = 1, reason = 4))))
+        assertEquals(1, p.decisive(listOf(alert, match(state = 0))))
+        // Only an unbroken run of tracking fixes keeps it: an off-route fix in between took it back.
+        assertEquals(2, p.decisive(listOf(alert, match(state = 1, reason = 3), tracking)))
+        assertEquals(0, p.decisive(listOf(alert, stale, match(state = 3), tracking)))
+    }
+
+    @Test fun fixTimesComeFromTheRidesMonotonicClock() {
+        // Tracking begins at wall 100 000 ms, 10 000 ms after boot. A fix stamped 8 s after boot is at 98 000 on the ride's clock,
+        // whatever its satellite time or a later change of the wall clock.
+        val base = p.rideClockBase(wallMs = 100_000, elapsedMs = 10_000)
+        assertEquals(98_000L, p.fixRideMs(base, 8_000_000_000L))
+        // No monotonic stamp: dropped.
+        assertEquals(null, p.fixRideMs(base, 0))
+    }
+
     @Test fun samplingSlowsOnlyWhenConfidentlyFarOut() {
         fun interval(state: String = "tracking", high: Boolean = true, remaining: Int = 6, distance: Double = 3000.0, seconds: Double = 400.0) =
             p.samplingIntervalMs(state, match(high = high, remaining = remaining, distance = distance, seconds = seconds))
@@ -176,5 +207,18 @@ class RideReminderPolicyTest {
         assertFalse(p.announcesEnd("expired", null, announce = true, foreground = false))
         // Otherwise the process ended mid-ride: interrupted, quietly (the journey bar says so when the app opens).
         assertEquals(Ending("failed", "session-interrupted", announce = false), p.endingAtLaunch("tracking", "none", 1001, 1000))
+    }
+
+    @Test fun ridesCountTheirFixesForFieldTelemetry() {
+        var stats = p.countFix(emptyMap(), 0, null)
+        assertEquals(mapOf("fixes" to 1.0, "stale" to 0.0, "inaccurate" to 0.0, "offRoute" to 0.0, "ambiguous" to 0.0, "implausible" to 0.0, "maxGapMs" to 0.0), stats)
+        stats = p.countFix(stats, 3, 30_000)
+        stats = p.countFix(stats, 1, 2_000)
+        stats = p.countFix(stats, 5, 1_000)
+        assertEquals(mapOf("fixes" to 4.0, "stale" to 1.0, "inaccurate" to 0.0, "offRoute" to 1.0, "ambiguous" to 0.0, "implausible" to 1.0, "maxGapMs" to 30_000.0), stats)
+        // The alert's distances: what its fix left to go; unknown (negative) is left out.
+        val alert = doubleArrayOf(2.0, 0.0, 1.0, 3.0, 4.0, 1.0, 1.0, 320.0, 45.0)
+        assertEquals(mapOf("alertStops" to 1.0, "alertDistanceM" to 320.0, "alertSeconds" to 45.0), p.alertValues(alert))
+        assertEquals(emptyMap<String, Double>(), p.alertValues(doubleArrayOf(2.0, 0.0, 2.0, 3.0, -1.0, -1.0, 0.0, -1.0, -1.0)))
     }
 }

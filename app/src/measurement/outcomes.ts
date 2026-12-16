@@ -12,13 +12,13 @@ import type { SceneRejectionReason } from '../renderer-api';
 import type { AnalyticsEvent } from '../analytics';
 import type { ErrorCause } from '../observability';
 
-type ReminderEnd = Extract<AnalyticsEvent, { name: 'reminder_ended' }>['properties']['outcome'];
+type ReminderEnd = Exclude<Extract<AnalyticsEvent, { name: 'reminder_ride' }>['properties']['outcome'], 'cancelled'>;
 type JourneyEndReason = Extract<AnalyticsEvent, { name: 'journey_ended' }>['properties']['reason'];
 export type ReminderCause = ErrorCause<'reminder_failed'>;
 
 /**
- * What a reminder state means for `reminder_ended`. `cancelled` is always a user's stop (in the app or the notification's Stop
- * action) and is counted by `reminder_cancelled` instead; active states are not ends.
+ * What a reminder state means for `reminder_ride`'s outcome. `cancelled` is always a user's stop (in the app or the notification's
+ * Stop action); active states are not ends.
  */
 export const REMINDER_END: Readonly<Record<RideState, ReminderEnd | 'cancelled' | null>> = {
   acquiring: null,
@@ -50,6 +50,7 @@ export const JOURNEY_END_BY_REMINDER: Readonly<Record<ReminderEnd, JourneyEndRea
   expired: 'expired',
   missed: 'missed',
   failed: 'failed',
+  replaced: 'cancelled',
   other: 'other',
 };
 
@@ -108,8 +109,8 @@ export function reminderCause(reason: string | null | undefined): ReminderCause 
 
 /**
  * The end for a state that arrived over the bridge. A state this bundle does not know is `unrecognized`, not an end: a newer binary's
- * new state may be an active one, and counting it as an end would also use up the session's single `reminder_ended`. The owner
- * reports it as `bridge_mismatch` / `reminder_state` instead, so it is still counted, and emits `reminder_ended` when a known terminal
+ * new state may be an active one, and counting it as an end would also use up the session's single `reminder_ride`. The owner
+ * reports it as `bridge_mismatch` / `reminder_state` instead, so it is still counted, and emits `reminder_ride` when a known terminal
  * state arrives.
  */
 export function reminderEnd(state: string): ReminderEnd | 'cancelled' | 'unrecognized' | null {

@@ -223,4 +223,15 @@ describe('nextBusText (core/next-bus)', () => {
     expect(nextBusText({ stopsAway: 0, distanceM: 5, lowFloor: true }, 'en')).toBe('At the stop · Low-floor');
     expect(nextBusText({ stopsAway: 3, distanceM: 1234, lowFloor: false }, 'en')).toBe('3 stops · 1.2 km');
   });
+
+  it('adds ramp or lift only when the registry lists a lift or ramp, after low-floor', () => {
+    expect(nextBusText({ stopsAway: 3, distanceM: 1234, lowFloor: true, liftRamp: true }, 'en')).toBe(
+      '3 stops · 1.2 km · Low-floor · Ramp or lift',
+    );
+    expect(nextBusText({ stopsAway: 3, distanceM: 1234, lowFloor: true, liftRamp: true }, 'zh-Hant')).toBe(
+      '3 站 · 1.2 km · 低地板 · 斜坡或升降設備',
+    );
+    expect(nextBusText({ stopsAway: 0, distanceM: 5, liftRamp: true }, 'en')).toBe('At the stop · Ramp or lift');
+    expect(nextBusText({ stopsAway: 3, distanceM: 1234, lowFloor: false }, 'zh-Hant')).toBe('3 站 · 1.2 km');
+  });
 });

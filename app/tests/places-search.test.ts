@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { addPack, buildAddressBook, readSource, streetPoint } from '../src/core/places/address-book';
-import { addressSources, buildPlaceIndex, Match, searchAddress, searchPlaces } from '../src/core/places/place-search';
+import { addressSources, buildPlaceIndex, Match, searchAddress, searchPlaces, type AddressHit } from '../src/core/places/place-search';
 import { parsePois } from '../src/core/places/pois';
 
 const dir = join(__dirname, 'fixtures/places');
@@ -155,12 +155,57 @@ describe('searchAddress', () => {
     expect(one('100台北市')).toEqual([]);
   });
 
-  it('labels an estimated number approximate, and falls back to the street for one it cannot place', () => {
+  it('reads a number typed before the street, which is not a postcode', () => {
+    expect(one('122 重慶南路一段')).toEqual([['臺北市中正區重慶南路一段122', 'exact']]);
+    expect(one('122號重慶南路一段')).toEqual([['臺北市中正區重慶南路一段122', 'exact']]);
+    expect(one('5之2 台北市重慶南路1段')).toEqual([['臺北市中正區重慶南路一段5之2', 'exact']]);
+    // a postcode in front of a full address is still a postcode
+    expect(one('100台北市中正區重慶南路一段122號')).toEqual([['臺北市中正區重慶南路一段122', 'exact']]);
+    // and with no number at the end, still not a house number
+    expect(one('100台北市中正區重慶南路一段')).toEqual([]);
+    expect(one('100中正區重慶南路一段')).toEqual([]);
+    expect(one('10048重慶南路一段')).toEqual([]);
+    expect(one('122 重慶南路一段 B1')).toEqual([['臺北市中正區重慶南路一段122', 'exact']]);
+    expect(one('122 重慶南路一段 3F')).toEqual([['臺北市中正區重慶南路一段122', 'exact']]);
+    // before a city or district the number is a postcode, unless 號 makes it the door
+    expect(one('100 台北市中正區重慶南路一段')).toEqual([]);
+    expect(one('122號 台北市重慶南路一段')).toEqual([['臺北市中正區重慶南路一段122', 'exact']]);
+    expect(one('122號 中正區重慶南路一段')).toEqual([['臺北市中正區重慶南路一段122', 'exact']]);
+    expect(one('5號之2 台北市重慶南路一段')).toEqual([['臺北市中正區重慶南路一段5之2', 'exact']]);
+    expect(one('5之2號 台北市重慶南路一段')).toEqual([['臺北市中正區重慶南路一段5之2', 'exact']]);
+    // no space and a bare street: read as the door, since a postcode and a street alone would be no address
+    expect(searchAddress(ix, '100重慶南路一段')[0]).toMatchObject({ number: '100', nearest: '110' });
+    // a dash form in front is a shop name (7-11), not a door
+    expect(one('7-11 重慶南路一段')).toEqual([]);
+    // a postcode before a street with its own number
+    expect(one('100 重慶南路一段122號')).toEqual([['臺北市中正區重慶南路一段122', 'exact']]);
+    // a floor after the street goes
+    expect(one('122 重慶南路一段 3樓')).toEqual([['臺北市中正區重慶南路一段122', 'exact']]);
+  });
+
+  it('matches a road typed without its section against every section', () => {
+    expect(one('重慶南路122號')).toEqual([['臺北市中正區重慶南路一段122', 'exact']]);
+    expect(one('板橋文化路188號')).toEqual([['新北市板橋區文化路一段188', 'exact']]);
+    expect(one('188 文化路')).toEqual([['新北市板橋區文化路一段188', 'exact']]);
+    // a section is never added to a name that has one, or to a lane
+    expect(one('重慶南路一段10巷2號')).toEqual([['臺北市中正區重慶南路一段10巷2', 'exact']]);
+  });
+
+  it('labels an estimated number approximate, and falls back to the closest known number for one it cannot place', () => {
     expect(one('重慶南路一段116號')).toEqual([['臺北市中正區重慶南路一段116', 'approximate']]);
-    // past the last known number: never extrapolated, the street's own point instead
+    // past the last known number: never extrapolated; the closest door the street has (124) instead, named
     expect(searchAddress(ix, '重慶南路一段130號')).toEqual([
-      expect.objectContaining({ number: '130', location: { lat: 2504000, lon: 12151200, precision: 'street' }, pending: false }),
+      expect.objectContaining({
+        number: '130',
+        nearest: '124',
+        location: { lat: 2504030, lon: 12151170, precision: 'street' },
+        pending: false,
+      }),
     ]);
+    // 111 is odd and the odd side has only 1 and 5: the even side's 110 is closer
+    expect(searchAddress(ix, '重慶南路一段111號')[0]).toMatchObject({ nearest: '110' });
+    // a lane whose only even number is 2
+    expect(searchAddress(ix, '重慶南路一段10巷300號')[0]).toMatchObject({ nearest: '2' });
     expect(one('重慶南路一段')).toEqual([]);
     expect(one('不存在路5號')).toEqual([]);
   });
@@ -181,14 +226,16 @@ describe('house numbers by county, on demand', () => {
     expect(searchAddress(lazy, '重慶南路一段122號')[0]).toMatchObject({ location: { precision: 'exact' }, pending: false });
   });
 
-  it('keeps a street-only address while its county loads, and drops it once loaded unless streets are asked for', async () => {
+  it('keeps a street-only address while its county loads, then answers with the closest known number', async () => {
     const book = await buildAddressBook([{ layer: 'osm', region: 'TPE', tar: OSM }]);
     const lazy = buildPlaceIndex(pois, book);
-    const kinds = () => searchPlaces(lazy, '重慶南路一段130號').map(h => h.kind);
-    expect(kinds()).toEqual(['address']);
+    const hits = () => searchPlaces(lazy, '重慶南路一段130號') as AddressHit[];
+    expect(hits().map(h => [h.kind, h.pending])).toEqual([['address', true]]);
     addPack(book, 0, readSource(OSM));
-    expect(kinds()).toEqual([]);
-    expect(searchPlaces(lazy, '重慶南路一段130號', { streets: true })[0]).toMatchObject({ location: { precision: 'street' } });
+    expect(hits().map(h => [h.kind, h.pending, h.nearest])).toEqual([['address', false, '124']]);
+    // a lane with no 臨 numbers has no closest door: journey search leaves out its middle, a street search keeps it
+    expect(searchPlaces(lazy, '重慶南路一段10巷臨3號')).toEqual([]);
+    expect(searchPlaces(lazy, '重慶南路一段10巷臨3號', { streets: true })[0]).toMatchObject({ location: { precision: 'street' } });
   });
 
   it('keeps the most recently used packs only', async () => {
@@ -278,5 +325,85 @@ describe('house numbers by county, on demand', () => {
     const all = searchAddress(buildPlaceIndex(pois, book), '重慶南路一段116號');
     const rank = { exact: 0, approximate: 1, street: 2 };
     expect(all.map(h => rank[h.location.precision])).toEqual([...all.map(h => rank[h.location.precision])].sort());
+  });
+});
+
+describe('a street name in many places', () => {
+  // 中正路 in 員林 (Changhua, first in the table), 板橋 and 新莊 (New Taipei, both layers for 板橋)
+  const amb = (layer: 'osm' | 'gov', region: string) => ({ layer, region, tar: file(`ambiguous.${layer}.${region}.addresses.tar`) });
+  const SOURCES = [amb('osm', 'CHA'), amb('osm', 'NWT'), amb('gov', 'NWT')];
+  const banqiao = { lat: 2501430, lon: 12146720 };
+  const load = async (maxPacks = 4) => {
+    const book = await buildAddressBook(SOURCES, maxPacks);
+    return { book, ix: buildPlaceIndex(pois, book) };
+  };
+  const settle = (ix2: ReturnType<typeof buildPlaceIndex>, q: string, near?: typeof banqiao, regions?: string[]) => {
+    for (
+      let need = addressSources(ix2, q, 20, { near, regions }), n = 0;
+      need.length && n < 3;
+      need = addressSources(ix2, q, 20, { near, regions }), n++
+    )
+      for (const src of need) addPack(ix2.addresses, src, readSource(SOURCES[src]!.tar));
+  };
+  const where = (hits: AddressHit[]) => hits.map(h => `${h.district}/${h.layer}/${h.location.precision}${h.pending ? '/pending' : ''}`);
+
+  it('spends the house-number budget on the nearest county, not the first in the table', async () => {
+    const { ix: ix2 } = await load(2);
+    expect(addressSources(ix2, '中正路100號', 20, { near: banqiao })).toEqual([2, 1]); // the county data's 板橋 point is a few metres nearer
+    settle(ix2, '中正路100號', banqiao);
+    // 員林's house numbers never load, so its street-only answer is not shown
+    expect(where(searchAddress(ix2, '中正路100號', 20, false, { near: banqiao }))).toEqual(['板橋區/gov/exact', '新莊區/osm/exact']);
+  });
+
+  it('ranks the nearby door first even when it is only estimated or still loading', async () => {
+    const { book, ix: ix2 } = await load();
+    addPack(book, 0, readSource(SOURCES[0]!.tar));
+    addPack(book, 1, readSource(SOURCES[1]!.tar));
+    // 板橋 is estimated from OSM while the county's own data is not loaded; 新莊 and 員林 are exact but farther
+    expect(where(searchAddress(ix2, '中正路100號', 20, false, { near: banqiao }))).toEqual([
+      '板橋區/osm/approximate/pending',
+      '新莊區/osm/exact',
+      '員林市/osm/exact',
+    ]);
+    expect(searchPlaces(ix2, '中正路100號', { near: banqiao })[0]).toMatchObject({ kind: 'address', district: '板橋區' });
+  });
+
+  it('keeps a street answer waiting for house numbers below real doors, in case the load fails', async () => {
+    const { book, ix: ix2 } = await load();
+    addPack(book, 0, readSource(SOURCES[0]!.tar));
+    // New Taipei's packs never arrive: 板橋 and 新莊 are only their streets, pending, under 員林's door
+    expect(where(searchAddress(ix2, '中正路100號', 20, false, { near: banqiao }))).toEqual([
+      '員林市/osm/exact',
+      '板橋區/gov/street/pending',
+      '新莊區/osm/street/pending',
+    ]);
+  });
+
+  it('prefers the counties asked for, ahead of distance', async () => {
+    const { ix: ix2 } = await load(1);
+    expect(addressSources(ix2, '中正路100號', 20, { near: banqiao, regions: ['CHA'] })).toEqual([0]);
+    settle(ix2, '中正路100號', banqiao, ['CHA']);
+    expect(where(searchAddress(ix2, '中正路100號', 20, false, { near: banqiao, regions: ['CHA'] }))[0]).toBe('員林市/osm/exact');
+    expect(searchPlaces(ix2, '中正路100號', { near: banqiao, regions: ['CHA'] })[0]).toMatchObject({ district: '員林市' });
+  });
+
+  it('answers a number no street has with each street at its closest number, and drops those where some street has it', async () => {
+    const { book, ix: ix2 } = await load();
+    SOURCES.forEach((src, i) => addPack(book, i, readSource(src.tar)));
+    const near = (hits: AddressHit[]) => hits.map(h => `${h.district}/${h.nearest ?? h.location.precision}`);
+    expect(near(searchAddress(ix2, '中正路300號', 20, false, { near: banqiao }))).toEqual(['板橋區/110', '新莊區/102', '員林市/102']);
+    // 98 is exact in 員林 and estimated in 板橋: 新莊, which only has 100 and 102, is left out
+    expect(near(searchAddress(ix2, '中正路98號', 20, false, { near: banqiao }))).toEqual(['板橋區/approximate', '員林市/exact']);
+  });
+
+  it('keeps the table order with no location or preference', async () => {
+    const { ix: ix2 } = await load(1);
+    expect(addressSources(ix2, '中正路100號')).toEqual([0]);
+  });
+
+  it('gives a street in both layers the county data’s point and credit', async () => {
+    const { ix: ix2 } = await load();
+    const streets = searchPlaces(ix2, '中正路', { streets: true, near: banqiao }).filter(h => h.kind === 'street');
+    expect(streets.map(h => `${h.district}/${h.layer}`)).toEqual(['板橋區/gov', '新莊區/osm', '員林市/osm']);
   });
 });

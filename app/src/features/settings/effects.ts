@@ -18,10 +18,12 @@ export type SettingEffect =
   /** The predicted signals and, on a real change, the live-bus fleet. */
   | 'liveBuses'
   /** The stop sheet's cards, laid out again for the card area. */
-  | 'cardArea';
+  | 'cardArea'
+  /** The MRT layer on the map, and its switch. */
+  | 'metro';
 
 /** Boot applies every setting once, in this order (the old `applySettings` body). */
-export const BOOT_EFFECTS: readonly SettingEffect[] = ['keypadSide', 'themes', 'busesButtons', 'busLook', 'liveBuses', 'cardArea'];
+export const BOOT_EFFECTS: readonly SettingEffect[] = ['keypadSide', 'themes', 'busesButtons', 'busLook', 'liveBuses', 'cardArea', 'metro'];
 
 /**
  * The effects one settings change runs, in order. The themes are left out: a separate subscription recolours the map on a theme
@@ -33,5 +35,6 @@ export function settingEffects(now: Readonly<Settings>, prev: Readonly<Settings>
   if (now.showBuses !== prev.showBuses) out.push('busesButtons', 'busLook', 'liveBuses', 'cardArea');
   if (now.bus3d !== prev.bus3d) out.push('busLook');
   if (now.lowPowerRide !== prev.lowPowerRide) out.push('labSwitches');
+  if (now.showMetro !== prev.showMetro) out.push('metro');
   return out.filter((e, i) => out.indexOf(e) === i);
 }

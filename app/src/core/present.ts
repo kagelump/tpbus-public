@@ -168,10 +168,30 @@ export function presentLocation(input: {
       });
     }
     // An intercity direction whose live feed failed, froze or is out of reach shows the timetable: the notice says so.
-    // One notice per site whose rows fell back: Tainan's bus site for Tainan's city buses (`tnn:`), else Keelung eBus.
+    // One notice per site whose rows fell back: each city's bus site for its city buses (`kee:` Keelung, on Keelung eBus, `tnn:` Tainan,
+    // `tao:` Taoyuan, `hsz:` Hsinchu City, `hsq:` Hsinchu County, `yun:` Yunlin, `txg:` Taichung, and the counties TaiwanBus carries), else Keelung eBus for the Taipei–Keelung coaches.
+    const CITY_SITES: [string, string, string][] = [
+      ['kee:', '基隆市公車', 'Keelung City bus'],
+      ['tnn:', '臺南市公車', 'Tainan bus'],
+      ['tao:', '桃園市公車', 'Taoyuan bus'],
+      ['hsz:', '新竹市公車', 'Hsinchu City bus'],
+      ['hsq:', '新竹縣公車', 'Hsinchu County bus'],
+      ['yun:', '雲林縣公車', 'Yunlin County bus'],
+      ['txg:', '臺中市公車', 'Taichung bus'],
+      ['ila:', '宜蘭縣公車', 'Yilan County bus'],
+      ['hua:', '花蓮縣公車', 'Hualien County bus'],
+      ['ttt:', '臺東縣公車', 'Taitung County bus'],
+      ['pen:', '澎湖縣公車', 'Penghu County bus'],
+      ['cyi:', '嘉義市公車', 'Chiayi City bus'],
+      ['cyq:', '嘉義縣公車', 'Chiayi County bus'],
+      ['mia:', '苗栗縣公車', 'Miaoli County bus'],
+      ['nan:', '南投縣公車', 'Nantou County bus'],
+      ['cha:', '彰化縣公車', 'Changhua County bus'],
+      ['pif:', '屏東縣公車', 'Pingtung County bus'],
+    ];
     const SITES: [(a: Arrival) => boolean, string, string][] = [
-      [a => a.routeId.startsWith('tnn:'), '臺南市公車', 'Tainan bus'],
-      [a => !a.routeId.startsWith('tnn:'), '基隆客運', 'Keelung eBus'],
+      ...CITY_SITES.map(([pre, zh, en]): [(a: Arrival) => boolean, string, string] => [a => a.routeId.startsWith(pre), zh, en]),
+      [a => !CITY_SITES.some(([pre]) => a.routeId.startsWith(pre)), '基隆客運', 'Keelung eBus'],
     ];
     for (const [mine, zh, en] of SITES) {
       const fallbacks = new Set(rows.filter(x => mine(x.arrival)).map(x => x.arrival.fallback));

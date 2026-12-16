@@ -2,7 +2,7 @@
 // fonts may not have: the iOS 26.3 Simulator draws all three as the missing-glyph box. The button around each one carries its
 // accessible name; the icons themselves are hidden from screen readers unless given a label.
 
-const svg = (body: string, label?: string) =>
+export const svg = (body: string, label?: string) =>
   `<svg class="icon" viewBox="0 0 24 24" width="1em" height="1em" ${label ? `role="img" aria-label="${label}"` : 'aria-hidden="true"'} focusable="false">${body}</svg>`;
 
 // "Show where I am" in each platform's own shape (ui/platform-look, `data-icons` on <html> picks one; style.css hides the other):

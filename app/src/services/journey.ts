@@ -32,6 +32,7 @@ import {
   type RideReason,
   type RideReminderBridge,
   type RideServiceResult,
+  type RideStatus,
 } from '../core/ride-reminder';
 import type { RouteDetail } from '../core/route-detail';
 import { store, type ReadStore } from '../core/store';
@@ -70,6 +71,14 @@ export interface JourneyDeps {
   newId(): string;
   /** The debug review variant that alerts with a notification even while the Live Activity runs. */
   alertVia?(): 'notification' | undefined;
+  /** The debug opt-in that keeps a trace of each ride on the device (`RideSessionConfig.trace`). */
+  trace?(): boolean;
+  /** Field telemetry of each ride (measurement/reminder-telemetry): what the native session did, and refused starts. */
+  telemetry?: {
+    observe(status: RideStatus | null): void;
+    startFailed(reason: RideReason): void;
+    replacing(sessionId: string | undefined): void;
+  };
   /** The native session changed (after the state took it): the page updates what follows the destination. */
   changed?(): void;
   /** A notification tap for the current session: show the route at the get-off stop (`occurrence` is the displayed occurrence). */
@@ -106,6 +115,8 @@ export class JourneyRuntime {
         this.d.changed?.();
       },
       open: d.open,
+      observe: status => d.telemetry?.observe(status),
+      startFailed: reason => d.telemetry?.startFailed(reason),
     });
   }
 
@@ -181,11 +192,14 @@ export class JourneyRuntime {
             language: this.d.language(),
             replaceSessionId: previous?.sessionId,
             alertVia: this.d.alertVia?.(),
+            trace: this.d.trace?.(),
           });
           this.prepared = undefined;
-          result = await this.session.start(config);
+          this.d.telemetry?.replacing(previous?.sessionId);
+          result = await this.session.start(config); // a refusal is counted there
         } catch {
           result = { reason: 'start-failed' };
+          this.d.telemetry?.startFailed(result.reason);
         }
         return this.dispatch({
           type: 'started',
@@ -222,6 +236,7 @@ export class JourneyRuntime {
               sessionId: this.d.newId(),
               language: this.d.language(),
               alertVia: this.d.alertVia?.(),
+              trace: this.d.trace?.(),
             }),
           );
         } finally {

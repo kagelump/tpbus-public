@@ -11,6 +11,7 @@
 import {
   indexAddrPack,
   locateDoor,
+  nearestDoor,
   parseStreets,
   readGroup,
   findGroup,
@@ -180,4 +181,11 @@ export function locate(book: AddressBook, street: number, number: string, limits
   if (!pack) return 'not-loaded';
   touchPack(book, source);
   return locateDoor(pack, local, number, limits);
+}
+
+/** The closest number a nationwide street has to one it doesn't (nearestDoor); null when its source is not loaded or it has none. */
+export function nearestNumber(book: AddressBook, street: number, number: string): { number: string; lat: number; lon: number } | null {
+  const { source, local } = localStreet(book, street);
+  const pack = book.packs.get(source);
+  return pack ? nearestDoor(pack, local, number) : null;
 }

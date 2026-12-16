@@ -12,7 +12,20 @@ export interface NextStopLabel {
   agree: number;
   total: number;
 }
-export function nextStopLabel(index: StaticIndex, locationId: Id): NextStopLabel {
+/**
+ * Labels by index, then side. An index is never changed in place (a new catalog or overlay is a new object), so a label holds for as long
+ * as its index does. The home sheet's recents and the stop sheet ask for the same sides on every ETA tick, and each label scans the
+ * sequence of every route at the side.
+ */
+const labels = new WeakMap<StaticIndex, Map<Id, NextStopLabel>>();
+export function nextStopLabel(index: StaticIndex, locationId: Id): Readonly<NextStopLabel> {
+  let byLocation = labels.get(index);
+  if (!byLocation) labels.set(index, (byLocation = new Map()));
+  let lab = byLocation.get(locationId);
+  if (!lab) byLocation.set(locationId, (lab = Object.freeze(computeNextStopLabel(index, locationId))));
+  return lab;
+}
+function computeNextStopLabel(index: StaticIndex, locationId: Id): NextStopLabel {
   const counts = new Map<string, { zh: string; english: Map<string, number>; n: number }>();
   let total = 0;
   for (const v of index.visitsByLocation[locationId] ?? []) {

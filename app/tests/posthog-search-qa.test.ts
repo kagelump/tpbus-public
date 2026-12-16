@@ -10,7 +10,8 @@ const inputs = {
   projectToken: 'phc_ExampleQaFixture99',
   region: 'us',
 };
-const result = { name: 'search_results_shown', properties: { mode: 'text', query: 'do not transmit' } } as const;
+const ended = { mode: 'text', outcome: 'chose', chosen: 'stop', rank: '1', last: 'results', saw_empty: 'no' } as const;
+const result = { name: 'search_ended', properties: { ...ended, query: 'do not transmit' } } as const;
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
 describe('browser PostHog search QA', () => {
@@ -39,8 +40,8 @@ describe('browser PostHog search QA', () => {
     expect(send).toHaveBeenCalledOnce();
     const body = (n: number) => JSON.parse(String(send.mock.calls[n]?.[1]?.body));
     expect(body(0)).toMatchObject({
-      event: 'search_results_shown',
-      properties: { environment: 'beta', platform: 'web', bundle_version: '1.2.3', mode: 'text' },
+      event: 'search_ended',
+      properties: { environment: 'beta', platform: 'web', bundle_version: '1.2.3', ...ended },
     });
     expect(JSON.stringify(body(0))).not.toContain('do not transmit');
 

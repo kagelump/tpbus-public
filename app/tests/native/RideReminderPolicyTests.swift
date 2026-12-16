@@ -11,6 +11,8 @@ struct RideReminderPolicyTests {
     fixes()
     alerts()
     ending()
+    telemetry()
+    shared()
     print("RideReminderPolicyTests passed")
   }
 
@@ -55,6 +57,20 @@ struct RideReminderPolicyTests {
       == "invalid-destination")
   }
 
+  static func telemetry() {
+    // Each fix counts once, by its reason; the gap since the last fix raises the longest gap only.
+    var stats = P.countFix([:], reason: 0, gapMs: nil)
+    precondition(stats == ["fixes": 1, "stale": 0, "inaccurate": 0, "offRoute": 0, "ambiguous": 0, "implausible": 0, "maxGapMs": 0])
+    stats = P.countFix(stats, reason: 3, gapMs: 30_000)
+    stats = P.countFix(stats, reason: 1, gapMs: 2_000)
+    stats = P.countFix(stats, reason: 5, gapMs: 1_000)
+    precondition(stats == ["fixes": 4, "stale": 1, "inaccurate": 0, "offRoute": 1, "ambiguous": 0, "implausible": 1, "maxGapMs": 30_000])
+    // The alert's distances: what its fix left to go; unknown (negative) is left out.
+    precondition(P.alertValues(match(alert: 1, remaining: 1, distance: 320, seconds: 45))
+      == ["alertStops": 1, "alertDistanceM": 320, "alertSeconds": 45])
+    precondition(P.alertValues(match(alert: 2, remaining: -1, distance: -1, seconds: -1)).isEmpty)
+  }
+
   static func match(state: Int = 2, reason: Int = 0, alert: Int = 0, high: Bool = true, remaining: Int = 6, distance: Double = 3000,
                     seconds: Double = 400) -> P.Match {
     P.Match(state: state, reason: reason, alert: alert, highConfidence: high, lastPassed: 3, next: 4, remaining: remaining,
@@ -82,6 +98,22 @@ struct RideReminderPolicyTests {
     precondition(P.outcome(match(state: -1)) == .ignored)
     // A stale fix is set aside.
     precondition(match(reason: 1).setAside && !match(reason: 2).setAside)
+    // One delivery of several fixes: an alert from an earlier fix is not lost to a later one that stopped moving or was stale; a later
+    // pass of the stop wins.
+    let alert = match(state: 3, alert: 1)
+    precondition(P.decisive([]) == nil && P.decisive([match(reason: 1)]) == nil)
+    precondition(P.decisive([match(), match(), match(reason: 1)]) == 1)
+    precondition(P.decisive([alert, match()]) == 0)
+    precondition(P.decisive([match(), alert, match(reason: 1)]) == 1)
+    precondition(P.decisive([match(state: 3, alert: 2), alert, match()]) == 1)
+    precondition(P.decisive([alert, match(state: 4)]) == 1)
+    // A later fix off the route, ambiguous or uncertain takes the alert back.
+    precondition(P.decisive([alert, match(state: 1, reason: 3)]) == 1)
+    precondition(P.decisive([alert, match(state: 1, reason: 4)]) == 1)
+    precondition(P.decisive([alert, match(state: 0)]) == 1) // acquiring: the track was lost and is starting again
+    // Only an unbroken run of tracking fixes keeps it: an off-route fix in between took it back.
+    precondition(P.decisive([alert, match(state: 1, reason: 3), match()]) == 2)
+    precondition(P.decisive([alert, match(reason: 1), match(state: 3), match()]) == 0)
 
     // Sampling: every fix unless confidently tracking far out; every 15 m within 4 stops, 1.2 km or 90 s; else every 40 m.
     func sampling(_ state: String = "tracking", high: Bool = true, remaining: Int = 6, distance: Double = 3000, seconds: Double = 400)
@@ -165,5 +197,59 @@ struct RideReminderPolicyTests {
     precondition(P.expired(state: "acquiring", expiresAtMs: 0, now: 1000))
     precondition(!P.expired(state: "alerted", expiresAtMs: 0, now: 1000))
     precondition(!P.expired(state: nil, expiresAtMs: 0, now: 1000))
+  }
+
+  /// The decisions shared with Android and the TypeScript simulator (tests/fixtures/ride-reminder/decisions.json; run from app/).
+  static func shared() {
+    let data = FileManager.default.contents(atPath: "tests/fixtures/ride-reminder/decisions.json")!
+    let fixture = try! JSONSerialization.jsonObject(with: data) as! [String: Any]
+    func cases(_ section: String) -> [[String: Any]] { fixture[section] as! [[String: Any]] }
+    func match(_ any: Any?) -> P.Match {
+      let r = (any as! [NSNumber]).map(\.doubleValue)
+      return P.Match(state: Int(r[0]), reason: Int(r[1]), alert: Int(r[2]), highConfidence: r[6] == 1, lastPassed: Int(r[3]),
+                     next: Int(r[4]), remaining: Int(r[5]), distance: r[7], estimatedSeconds: r[8])
+    }
+    func str(_ v: Any?) -> String? { v as? String }
+    func current(_ c: [String: Any]) -> P.Current? {
+      (c["current"] as? [String: Any]).map { P.Current(id: $0["id"] as! String, active: $0["active"] as! Bool, submission: "none") }
+    }
+    func check(_ ok: Bool, _ c: [String: Any]) { precondition(ok, "shared decision differs: \(c)") }
+
+    for c in cases("outcome") {
+      let want = c["expect"] as! [String: Any]
+      let got = P.outcome(match(c["result"]))
+      if want["missed"] != nil { check(got == .missed, c); continue }
+      let w = want["progress"] as! [String: Any]
+      let values = (w["values"] as! [String: NSNumber]).mapValues(\.doubleValue)
+      check(got == .progress(state: w["state"] as! String, reason: str(w["reason"]), confidence: w["confidence"] as! String, values: values), c)
+    }
+    for c in cases("alert") {
+      let m = match(c["result"])
+      let kind = P.alertKind(alert: m.alert, fixAtMs: 0, now: 0)
+      check((kind == .next ? "next" : kind == .qualified ? "qualified" : nil) == str(c["expect"]), c)
+    }
+    for c in cases("setAside") { check(match(c["result"]).setAside == c["expect"] as! Bool, c) }
+    for c in cases("keepsAlert") { check(P.keepsAlert(match(c["result"])) == c["expect"] as! Bool, c) }
+    for c in cases("decisive") { check(P.decisive((c["results"] as! [Any]).map(match)) == c["expect"] as? Int, c) }
+    for c in cases("stopConflicts") { check(P.stopConflicts(current(c), sessionId: c["sessionId"] as? String) == c["expect"] as! Bool, c) }
+    for c in cases("startConflicts") {
+      check(P.startConflicts(current(c), replaceSessionId: str(c["replaceSessionId"]), sessionId: c["sessionId"] as? String) == c["expect"] as! Bool, c)
+    }
+    for c in cases("expired") {
+      check(P.expired(state: str(c["state"]), expiresAtMs: (c["expiresAtMs"] as! NSNumber).doubleValue, now: (c["now"] as! NSNumber).doubleValue)
+        == c["expect"] as! Bool, c)
+    }
+    for c in cases("announcesEnd") {
+      check(P.announcesEnd(state: c["state"] as! String, reason: str(c["reason"]), announce: c["announce"] as! Bool, appActive: c["foreground"] as! Bool)
+        == c["expect"] as! Bool, c)
+    }
+    func text(_ any: Any?) -> P.Text { let o = any as! [String: String]; return P.Text(title: o["title"]!, body: o["body"]!) }
+    for c in cases("alertText") {
+      let kind: P.AlertKind = c["kind"] as! String == "next" ? .next : .qualified
+      check(P.alertText(kind, proximity: c["proximity"] as! Bool, chinese: c["zh"] as! Bool, destination: c["destination"] as! String) == text(c["expect"]), c)
+    }
+    for c in cases("endText") {
+      check(P.endText(missed: c["missed"] as! Bool, chinese: c["zh"] as! Bool, destination: c["destination"] as! String) == text(c["expect"]), c)
+    }
   }
 }

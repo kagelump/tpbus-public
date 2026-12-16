@@ -26,8 +26,27 @@ import {
 } from '../core/route-detail';
 import { esc } from './cards';
 import { type Lang, tr, nameFor, DEFAULT_LANG, reportButtonLabel } from '../core/i18n';
-import { failedFetchAgeText, retryCountdownText } from '../core/refresh';
+import { failedFetchAgeParts, retryCountdownText } from '../core/refresh';
 import { routeSequenceScopeNote } from '../core/scope';
+import { patchHtml } from './patch-html';
+
+/**
+ * Show the route sheet's markup in `scope`: rebuilt, or on an ETA tick (`inPlace`) patched in place when the rows are the same
+ * (ui/patch-html). Returns whether it was patched; the timetable and fares mounted into the sheet then stay as they are. What other code
+ * adds to the rendered rows stays: the ride's bells, captions and marks (features/journey) are its own nodes and classes, re-applied after
+ * every render; a disclosure the person opened stays open; the list keeps its scroll and its top-of-list flag.
+ */
+export function patchRouteSheet(scope: HTMLElement, inPlace: boolean, html: string): boolean {
+  if (inPlace)
+    return patchHtml(scope, html, {
+      skip: '.rr-bell-slot, .rr-inline, .rr-mark',
+      keepClasses: ['rr-has-bell', 'rr-destination'],
+      keepAttrs: ['open', 'data-at-top'],
+      opaque: '[data-tt-body], [data-route-fares]', // filled by features/route (timetable, fares); a tick refills an open timetable
+    });
+  scope.innerHTML = html;
+  return false;
+}
 
 /** Direction colours shared with the CSS. Both carry white text at >= 4.5:1. */
 export const ROUTE_DIRECTION_COLOURS = ['#146d50', '#2f5f9e'] as const;
@@ -409,6 +428,10 @@ const tradeRows = (detail: RouteDetail, lang: Lang): string =>
     .map(([dt, dd]) => `<div><dt>${esc(dt)}</dt><dd>${esc(dd)}</dd></div>`)
     .join('');
 
+/** A city route's fare rows (features/route/fares fills them when "Route info" opens); a route whose source gives its fare shows that. */
+const cityFares = (detail: RouteDetail, dir: RouteDirectionDetail): string =>
+  !detail.fare && /^(?:tpe|ntpc):/.test(detail.routeId) ? `<div class="rd-fares" data-route-fares="${dir.direction}" hidden></div>` : '';
+
 const routeInfo = (detail: RouteDetail, dir: RouteDirectionDetail, lang: Lang) => {
   const variants =
     detail.variants.length > 0
@@ -422,7 +445,7 @@ const routeInfo = (detail: RouteDetail, dir: RouteDirectionDetail, lang: Lang) =
         <div><dt>${tr(lang, '服務時間', 'Service hours')}</dt><dd>${esc(windowText(dir, lang))}</dd></div>
         <div><dt>${tr(lang, '班距', 'Headway')}</dt><dd>${esc(dir.service.frequency ?? (dir.service.frequencyVaries ? tr(lang, '各分支不同，未顯示', 'Varies by branch; not shown') : tr(lang, '未提供', 'Not provided')))}</dd></div>
         <div><dt>${tr(lang, '來源代碼', 'Source code')}</dt><dd>${esc(codeOf(detail.routeId))}</dd></div>
-      </dl>
+      </dl>${cityFares(detail, dir)}
       ${dir.service.note ? `<p class="rd-note source-note"><b class="rd-note-label">${esc(tr(lang, ROUTE_SOURCE_NOTE_LABEL, ROUTE_SOURCE_NOTE_LABEL_EN))}</b> ${esc(dir.service.note)}</p>` : ''}
       ${variants}
       ${detail.branchNote ? `<p class="rd-note branch detail-branch">${esc(detail.branchNote)}</p>` : ''}
@@ -431,6 +454,18 @@ const routeInfo = (detail: RouteDetail, dir: RouteDirectionDetail, lang: Lang) =
     </div>
   </details></div>`;
 };
+
+/**
+ * Today's timetable (the cities' published departures): a closed disclosure whose body features/route/timetable-slot fills when it
+ * opens. Only for the two cities' routes, whose timetables these are; kept apart from the live arrivals, which it never feeds.
+ */
+const routeTimetable = (detail: RouteDetail, lang: Lang) =>
+  /^(?:tpe|ntpc):/.test(detail.routeId)
+    ? `<div class="rd-info-wrap"><details class="rd-info rd-timetable" data-route-timetable="${esc(detail.routeId)}">
+    <summary data-focus-key="rd:timetable">${tr(lang, '今日時刻表', "Today's timetable")}</summary>
+    <div class="rd-info-body" data-tt-body><p class="rd-note" role="status">${tr(lang, '載入時刻表中…', 'Loading timetable…')}</p></div>
+  </details></div>`
+    : '';
 
 const detentActions = (
   lang: Lang,
@@ -460,8 +495,8 @@ const hasFetchedAt = (arrivals: RouteSheetArrivals | null): arrivals is RouteShe
   !!arrivals && arrivals.fetchedAt !== undefined && Number.isFinite(arrivals.fetchedAt);
 /**
  * The failure note, worded like the stop sheet: with kept rows it says how long ago they were fetched; otherwise that arrival
- * times could not be updated. Either way it counts down to the automatic retry. Only the first part is a live region, so the
- * 10 s display tick does not re-announce the countdown.
+ * times could not be updated. Either way it counts down to the automatic retry. Only the fixed failure phrase is a live region, so
+ * the 10 s display tick (which patches this note in place) re-announces neither the age nor the countdown.
  */
 const arrivalFallback = (
   phase: RouteArrivalPhase | undefined,
@@ -472,14 +507,15 @@ const arrivalFallback = (
 ): string => {
   if (phase === 'offline') return `<p class="rd-note rd-fallback" role="status">${tr(lang, '離線中', 'Offline')}</p>`;
   if (phase !== 'error' && phase !== 'retry-scheduled') return '';
-  const head = hasFetchedAt(arrivals)
-    ? failedFetchAgeText(arrivals.fetchedAt, now, lang)
-    : tr(lang, '無法更新到站時間', 'Could not update arrival times');
+  // The live region holds only the fixed failure; the age beside it changes every tick and is read with the note, never announced.
+  const [head, age] = hasFetchedAt(arrivals)
+    ? failedFetchAgeParts(arrivals.fetchedAt, now, lang)
+    : [tr(lang, '無法更新到站時間', 'Could not update arrival times'), ''];
   const retry =
     phase === 'error'
       ? ` · <button type="button" class="rd-arrival-retry" data-focus-key="rd:retry">${tr(lang, '重試', 'Retry')}</button>`
       : '';
-  return `<p class="rd-note rd-fallback"><span role="status">${esc(head)}</span> · <span class="rd-retry-countdown">${esc(retryCountdownText(retryAt, now, lang))}</span>${retry}</p>`;
+  return `<p class="rd-note rd-fallback"><span role="status">${esc(head)}</span>${age && `<span class="rd-fetched-age">${esc(age)}</span>`} · <span class="rd-retry-countdown">${esc(retryCountdownText(retryAt, now, lang))}</span>${retry}</p>`;
 };
 /** Only the loop request failed: its rows are kept with their own clocks, or there are none; never silently dropped. */
 const loopFailureNotice = (dir: RouteDirectionDetail, arrivals: RouteSheetArrivals | null, now: number, lang: Lang): string => {
@@ -527,7 +563,7 @@ function render(detail: RouteDetail, state: ResolvedState, arrivals: RouteSheetA
   const reportLink = state.reportEnabled
     ? `<button type="button" class="report-entry report-link" data-report-entry="route" data-focus-key="rd:report">${esc(reportButtonLabel(lang))}</button>`
     : '';
-  const stops = `<div class="rd-stops">${stopList}${routeInfo(detail, dir, lang)}${reportLink}</div>`;
+  const stops = `<div class="rd-stops">${stopList}${routeTimetable(detail, lang)}${routeInfo(detail, dir, lang)}${reportLink}</div>`;
   return `<div class="rd-panel dir-${dir.direction}" data-route-id="${esc(detail.routeId)}" data-direction="${dir.direction}">
   <header class="rd-head">
     ${renderRouteBackButton(lang)}

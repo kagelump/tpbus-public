@@ -68,12 +68,9 @@ All experiments require `--scenario open` and imply `--instrument`. Use `--instr
 | `--experiment`   | Change during opening                                                                                   |
 | ---------------- | ------------------------------------------------------------------------------------------------------- |
 | `baseline`       | Current behavior (default).                                                                             |
-| `overlays-after` | Coalesce lane, chevron, island and crossing opacity setters; apply their final values at settlement.    |
-| `theme-before`   | Set global theme state to the stop endpoint on its first write. Overlay/marker fades continue normally. |
-| `symbols-before` | Force place-marker opacities (`pl-*`) to zero on their first writes.                                    |
-| `theme-frozen`   | Suppress global theme writes during motion, restoring the last requested value at settlement.           |
+| `overlays-after` | Hold the stop view's extras (`GlScene.setExtras`: lane, bay, chevron, island and crossing opacities) and apply their final values at settlement. |
 
-`--freeze-global-state` is an alias for `--experiment theme-frozen`. Deferred/restored work occurs before the observation tail, so it is included in measurements. The opening controller and final close/reset continue to run normally.
+The `theme-before`, `theme-frozen` (`--freeze-global-state`) and `symbols-before` experiments were retired: they changed the stop-view stylisation blend's global state and the `pl-*` place markers, which the GL map no longer writes or has. Deferred work occurs before the observation tail, so it is included in measurements. The opening controller and final close/reset continue to run normally.
 
 ## Launch benchmark (`npm run perf:launch`)
 

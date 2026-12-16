@@ -69,6 +69,12 @@ export interface RideSessionConfig {
   replaceSessionId?: string;
   /** Debug builds only (review variant): alert with a notification even while the Live Activity runs. */
   alertVia?: 'notification';
+  /**
+   * Debug builds only, the rider's own opt-in on the Developer options page: native keeps a trace of this ride on the device (every fix,
+   * what the matcher made of it, sampling, the alert and the end) for field tests. Nothing is sent anywhere; `shareTraces` hands the files
+   * to the system share sheet.
+   */
+  trace?: true;
 }
 
 export type RideState = 'acquiring' | 'tracking' | 'approaching' | 'uncertain' | 'alerted' | 'cancelled' | 'expired' | 'missed' | 'failed';
@@ -121,6 +127,25 @@ export interface RideStatus {
   notificationSubmission: 'none' | 'pending' | 'submitted' | 'unknown' | 'failed';
   /** With `alerted`: the alert said "get off next", or only that the stop may be near (stop-sequence tracking). */
   alert?: 'next' | 'qualified';
+  /** With `alerted`, from binaries that report them: what the fix that raised the alert left to go (stops, metres by route, seconds). */
+  alertStops?: number;
+  alertDistanceM?: number;
+  alertSeconds?: number;
+  /**
+   * Counts over the ride so far, from binaries that keep them: fixes matched, how many the matcher found stale, inaccurate, off the route,
+   * ambiguous or moving implausibly, and the longest gap between two fixes. For field telemetry (measurement/reminder-telemetry).
+   */
+  rideStats?: RideStats;
+}
+
+export interface RideStats {
+  fixes: number;
+  stale: number;
+  inaccurate: number;
+  offRoute: number;
+  ambiguous: number;
+  implausible: number;
+  maxGapMs: number;
 }
 
 export type RideOperationResult = { status: RideStatus } | { reason: RideReason };
@@ -146,6 +171,11 @@ export interface RideReminderBridge {
   /** Rejects with a `RideBridgeRejection` as the error message when the platform cannot open its settings. */
   openSettings(options: { reason: RideReason }): Promise<void>;
   getOpenedSession(): Promise<{ sessionId: string } | null>;
+  /**
+   * Opens the system share sheet with the kept ride traces (`RideSessionConfig.trace`), newest first; resolves with how many it offered
+   * (0: none kept, and no sheet). Absent from a binary that predates traces.
+   */
+  shareTraces?(): Promise<{ count: number }>;
 }
 
 export async function supportsBackgroundRideReminder(bridge: Pick<RideReminderBridge, 'getCapabilities'> | undefined): Promise<boolean> {

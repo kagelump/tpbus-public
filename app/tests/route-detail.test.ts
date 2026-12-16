@@ -819,11 +819,13 @@ describe('route sheet failure note', () => {
   it('says how old the kept rows are and counts down to the automatic retry, like the stop sheet', () => {
     const retryAt = t0 + 42_000 + 24_200;
     const zh = note(renderRouteSheetHtml(d(), { direction: 0, arrivalPhase: 'error', retryAt }, kept, 'zh-Hant'));
-    expect(zh).toContain('<span role="status">更新失敗，顯示 42 秒前取得的資料</span>');
+    expect(zh).toContain('<span role="status">更新失敗</span><span class="rd-fetched-age">，顯示 42 秒前取得的資料</span>');
     expect(zh).toContain('<span class="rd-retry-countdown">約 25 秒後自動重試</span>');
     expect(zh).toContain('class="rd-arrival-retry"');
     const en = note(renderRouteSheetHtml(d(), { direction: 0, arrivalPhase: 'error', retryAt }, kept, 'en'));
-    expect(en).toContain('Update failed; showing data fetched 42 seconds ago');
+    expect(en).toContain(
+      '<span role="status">Update failed</span><span class="rd-fetched-age">; showing data fetched 42 seconds ago</span>',
+    );
     expect(en).toContain('Retrying automatically in about 25 seconds');
   });
 
@@ -855,5 +857,19 @@ describe('route sheet failure note', () => {
     const ok = renderRouteSheetHtml(d(), { direction: 0 }, { ...kept, now: t0 + 1000 }, 'zh-Hant');
     expect(ok).not.toContain('rd-fallback');
     expect(ok).not.toContain('自動重試');
+  });
+});
+
+describe("route detail: today's timetable", () => {
+  it("renders the closed timetable section for the cities' routes only", () => {
+    const html = renderRouteSheetHtml(buildRouteDetail(index(), 'tpe:R1')!, { direction: 0 }, null, 'en');
+    expect(html).toContain('data-route-timetable="tpe:R1"');
+    expect(html).toContain("Today's timetable");
+    expect(html).not.toMatch(/<details[^>]*data-route-timetable[^>]*open/);
+    const kl = index({
+      routes: { 'kl:R1': lineRoute({ id: 'kl:R1' }) },
+      sequences: { 'kl:R1:0': [{ ...visit(0, 'tpe:L1', '甲'), routeId: 'kl:R1' }] },
+    });
+    expect(renderRouteSheetHtml(buildRouteDetail(kl, 'kl:R1')!, { direction: 0 }, null, 'en')).not.toContain('data-route-timetable');
   });
 });

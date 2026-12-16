@@ -15,6 +15,7 @@ import {
   getRideCapabilities,
   rideDisplayedOccurrence,
   type RideOperationResult,
+  type RideReason,
   type RideReminderBridge,
   type RideRouteSnapshot,
   type RideSessionConfig,
@@ -42,6 +43,10 @@ export interface ReminderSessionDeps {
   changed(): void;
   /** A notification tap for the current session: show the route at the get-off stop (`occurrence` is the displayed occurrence). */
   open(routeId: string, direction: Direction, occurrence: number): void;
+  /** Every status taken (measurement/reminder-telemetry `observe`). */
+  observe?(status: RideStatus | null): void;
+  /** A start (or Undo's restart) that native refused. */
+  startFailed?(reason: RideReason): void;
 }
 
 export class ReminderSession {
@@ -182,6 +187,7 @@ export class ReminderSession {
       return;
     this._status = status?.sessionId ? status : null;
     this._snapshot = snapshot;
+    this.d.observe?.(this._status);
     if (reminderActive(this._status)) this._undo = undefined;
     const ride = this._status;
     if (!ride || !reminderActive(ride) || ride.mode === 'proximity' || this.d.simulated) {
@@ -209,8 +215,10 @@ export class ReminderSession {
   }
 
   /** Start (or replace) the native session; returns the result so a refusal can be shown where it was asked. */
-  start(config: RideSessionConfig): Promise<RideOperationResult | undefined> {
-    return this.operate(() => this.d.bridge.start(config));
+  async start(config: RideSessionConfig): Promise<RideOperationResult | undefined> {
+    const result = await this.operate(() => this.d.bridge.start(config));
+    if (result && 'reason' in result) this.d.startFailed?.(result.reason);
+    return result;
   }
 
   /** Move the active session's destination to snapshot index `index`. */
@@ -242,7 +250,7 @@ export class ReminderSession {
     const undo = this._undo;
     if (!undo || this._busy) return false;
     this._undo = undefined;
-    await this.operate(() => this.d.bridge.start(make(undo)));
+    await this.start(make(undo));
     return true;
   }
 

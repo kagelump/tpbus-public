@@ -4,13 +4,13 @@ import { tripFare, type FareRegistry } from '../fares/engine';
 import type { FareLegInput, RiderProfile, TripFare } from '../fares/types';
 import type { Id } from '../types';
 import type { TransitNetwork } from './network';
-import type { BusLeg, Itinerary } from './router';
+import type { BusLeg, Itinerary, RideLeg } from './router';
 
 const authorityOf = (routeId: Id): string => routeId.slice(0, Math.max(0, routeId.indexOf(':')));
 
 /** Pattern index by `routeId:direction`, built once per network. */
 const patternIndex = new WeakMap<TransitNetwork, Map<string, number>>();
-function patternOf(net: TransitNetwork, leg: BusLeg) {
+function patternOf(net: TransitNetwork, leg: RideLeg) {
   let idx = patternIndex.get(net);
   if (!idx) {
     idx = new Map(net.patterns.map((p, i) => [`${p.routeId}:${p.direction}`, i] as const));
@@ -39,11 +39,41 @@ function alternatives(net: TransitNetwork, leg: BusLeg): Pick<FareLegInput, 'alt
   return out.length ? { alternatives: out } : {};
 }
 
-/** The fare engine's rides for an itinerary's bus legs, in order (walks cost nothing and are left out). */
+/**
+ * The fare engine's rides for an itinerary's rides, in order (walks cost nothing and are left out). A train is a `metro` ride with no
+ * fare scheme yet (the app ships no MRT fare table), so its fare is unknown and the trip's is at least the buses' ("1 段車資未知"); the
+ * bus–MRT transfer rules still see it.
+ */
 export function fareLegs(net: TransitNetwork, it: Itinerary): FareLegInput[] {
   const out: FareLegInput[] = [];
+  // A change of line inside the paid area (no fare gates) is one MRT journey, one fare: the next train extends the last metro ride.
+  let paidChange = false;
   for (const l of it.legs) {
-    if (l.kind !== 'bus') continue;
+    if (l.kind === 'walk') {
+      paidChange = !!l.change && !l.change.throughGates;
+      continue;
+    }
+    const prev = out[out.length - 1];
+    if (l.kind === 'rail' && paidChange && prev?.mode === 'metro') {
+      prev.alightAt = l.arriveAt;
+      paidChange = false;
+      continue;
+    }
+    paidChange = false;
+    if (l.kind === 'rail') {
+      out.push({
+        mode: 'metro',
+        authority: 'metro',
+        routeId: l.routeId,
+        direction: l.direction,
+        stopIds: patternOf(net, l)?.stopIds ?? [],
+        boarding: l.boarding,
+        alighting: l.alighting,
+        boardAt: l.departAt,
+        alightAt: l.arriveAt,
+      });
+      continue;
+    }
     out.push({
       mode: 'bus',
       authority: authorityOf(l.routeId),
@@ -60,6 +90,6 @@ export function fareLegs(net: TransitNetwork, it: Itinerary): FareLegInput[] {
   return out;
 }
 
-/** The itinerary's fare for a rider. Fare legs line up with the itinerary's bus legs in order. */
+/** The itinerary's fare for a rider. Fare legs line up with the itinerary's rides in order. */
 export const itineraryFare = (reg: FareRegistry, net: TransitNetwork, it: Itinerary, rider: RiderProfile): TripFare =>
   tripFare(reg, fareLegs(net, it), rider);

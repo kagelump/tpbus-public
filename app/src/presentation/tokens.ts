@@ -33,9 +33,9 @@ export const TOKENS = {
   },
   signal: {
     /** Off a ride, signal heads show from this zoom (below it none are drawn or sent)... */
-    minZoom: 15.5,
+    minZoom: 16,
     /** ...for at most this many controllers... */
-    maxInView: 60,
+    maxInView: 30,
     /** ...within the view's bounds grown by this fraction of their width and height on each side (0: the exact view). */
     boundsPad: 0,
   },
