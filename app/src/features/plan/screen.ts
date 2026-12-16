@@ -27,8 +27,8 @@ export interface PlanScreenDeps {
   writeLegs(legs: readonly SemanticHighlight[]): void;
   /** Show the sheet with the planner in it, at `detent`. */
   showSheet(detent: Detent): void;
-  /** Frame these lon/lat points in the map above the sheet. */
-  frame(points: readonly (readonly [number, number])[], detent: Detent): void;
+  /** Frame these lon/lat points in the map above the sheet (`maxZoom`: no closer than this, for a single point). */
+  frame(points: readonly (readonly [number, number])[], detent: Detent, maxZoom?: number): void;
   /** Record the shown option in the current frame (no history). */
   updateFrame(fn: (f: PlanFrame) => PlanFrame): void;
   detent(): Detent;
@@ -43,6 +43,13 @@ export class PlanScreen {
   /** The shape (optionShape) of the option the map was last framed on. */
   private framedKey: string | null = null;
   private tripFramed: string | null = null;
+  /** The trip's ends the map was last framed on before there was a plan. */
+  private endsKey: string | null = null;
+  /**
+   * The detent the sheet is opening to, until the first plan is framed: during the sheet's opening move `detent()` still reads the
+   * height it started from (the peek), and a fit for that put the trip under the half sheet.
+   */
+  private opening: Detent | null = null;
 
   constructor(private readonly d: PlanScreenDeps) {}
 
@@ -51,6 +58,8 @@ export class PlanScreen {
     const d = this.d;
     this.unsub?.();
     this.framedKey = null;
+    this.endsKey = null;
+    this.opening = frame.detent;
     if (frame.trip && d.trip.active) return this.showTrip(frame.detent);
     d.tripView.hidden = true;
     d.view.hidden = false;
@@ -63,6 +72,7 @@ export class PlanScreen {
   /** Change the trip in place (no history: Back still leaves the planner) and plan it. */
   private replanWith(trip: PlanTrip): void {
     this.framedKey = null;
+    this.endsKey = null;
     this.d.updateFrame(f => ({ ...f, origin: trip.from, destination: trip.to, departAt: trip.departAt, selectedKey: null }));
     void this.d.controller.start(trip);
   }
@@ -195,7 +205,10 @@ export class PlanScreen {
     d.view.render(v, d.lang());
     // A chosen time that passed became now: keep the frame in step, so Back returns to the same trip.
     if (v.status !== 'idle') d.updateFrame(f => (f.departAt === v.trip.departAt ? f : { ...f, departAt: v.trip.departAt }));
-    if (!v.plan) return d.writeLegs([]);
+    if (!v.plan) {
+      d.writeLegs([]);
+      return this.frameEnds(v);
+    }
     const index = d.index();
     const lookup = (key: string) => this.lookup(key);
     const legs: SemanticHighlight[] = [];
@@ -212,8 +225,25 @@ export class PlanScreen {
     // Frame the shown option once per option (not on the live pass's redraw, which would move the map under the rider's thumb).
     if (v.selectedKey && optionShape(v.selectedKey) !== this.framedKey && v.from && v.to) {
       this.framedKey = optionShape(v.selectedKey);
-      d.frame([...selectedPoints, [v.from.lon, v.from.lat], [v.to.lon, v.to.lat]], d.detent());
+      d.frame([...selectedPoints, [v.from.lon, v.from.lat], [v.to.lon, v.to.lat]], this.opening ?? d.detent());
+      this.opening = null;
     }
+  }
+
+  /**
+   * No plan yet: one end set (a just-placed pin, a chosen place), the map goes to it at street zoom, so it stays in view; both set
+   * while planning, the map fits the two. Once per change of the ends, so the rider can move the map meanwhile.
+   */
+  private frameEnds(v: PlanView): void {
+    const ends = [v.from, v.to].filter(e => e !== null);
+    const key = ends.map(e => `${e.lat.toFixed(5)},${e.lon.toFixed(5)}`).join('|');
+    if (!ends.length || key === this.endsKey) return;
+    this.endsKey = key;
+    this.d.frame(
+      ends.map(e => [e.lon, e.lat] as const),
+      this.opening ?? this.d.detent(),
+      ends.length === 1 ? END_ZOOM : undefined,
+    );
   }
 
   private loadShapes(source: string): void {
@@ -234,5 +264,8 @@ export class PlanScreen {
     );
   }
 }
+
+/** A single end of the trip: close enough to read the streets around it (z15–16). */
+const END_ZOOM = 15.5;
 
 const tripOf = (f: PlanFrame): PlanTrip => ({ from: f.origin, to: f.destination, departAt: f.departAt });

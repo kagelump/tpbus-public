@@ -124,6 +124,32 @@ try {
   await page.locator('#plan-sheet .pl-start:not(.is-view)').waitFor({ timeout: 30000 });
   assert.equal(await page.locator('#plan-sheet .pl-from-you').count(), 0);
 
+  // ---- A long trip (the route's first stop to its last): the map frames it in the part above the half sheet, both ends in view (the
+  // first fit used to be for the peek's taller band, which left the trip under the sheet).
+  const far = await page.evaluate(() => {
+    const i = window.__tpbus.index;
+    const s = i.sequences['tpe:R810:0'];
+    const end = v => {
+      const l = i.locations[v.locationId];
+      return { kind: 'stop', name: v.nameEn || v.name, lat: l.lat, lon: l.lon, locationId: v.locationId };
+    };
+    return { from: end(s[0]), to: end(s[s.length - 1]) };
+  });
+  await page.evaluate(e => window.__tpbus.openPlan(e.to, e.from), far);
+  await planned();
+  await page.waitForFunction(
+    e => {
+      const view = window.__tpbus.view;
+      const top = document.getElementById('sheet').getBoundingClientRect().top;
+      return [e.from, e.to].every(p => {
+        const { x, y } = view.project([p.lon, p.lat]);
+        return x >= 0 && x <= innerWidth && y >= 0 && y <= top;
+      });
+    },
+    far,
+    { timeout: 15000 },
+  );
+
   assert.deepEqual(errors, [], 'no page errors');
   console.log('plan-trip: ok');
 } finally {
