@@ -81,6 +81,7 @@ describe('MRT map layer style (contract §21)', () => {
       'metro-link',
       'metro-station',
       'metro-xfer',
+      'metro-over-line',
       'metro-name',
       'metro-name-end',
       'metro-name-xfer',
@@ -163,6 +164,11 @@ describe('MRT map layer style (contract §21)', () => {
     expect(at('metro-edge')).toBeGreaterThan(at('bridge_transit_rail_hatching'));
     expect(at('metro-edge')).toBeGreaterThan(at('building'));
     expect(at('metro-dim-name-xfer')).toBeLessThan(at('building-3d'));
+    // the faint copy of the lines just over the 3D buildings (a line runs on under a block), under every label
+    expect(at('metro-over-line')).toBe(at('building-3d') + 1);
+    expect(at('metro-over-line')).toBeLessThan(at('waterway_line_label'));
+    expect(metroLayerVisible('metro-over-line', { visible: true })).toBe(true);
+    expect(metroLayerVisible('metro-over-line', { visible: true, dim: true })).toBe(false);
     expect(at('metro-edge')).toBeGreaterThan(at('natural_earth'));
     expect((s.sources as Record<string, unknown>)[METRO_SOURCE]).toBe(ms.source);
   });

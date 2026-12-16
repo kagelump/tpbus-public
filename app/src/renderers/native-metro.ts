@@ -13,8 +13,9 @@ import type { NativeMetroInjector } from '../core/metro-style';
 export type { NativeMetroInjector };
 
 /** Bump with any change to the fragment's layers or sources: a fragment kept under the old key (an OTA bundle keeps its version
- *  number when only the page changed) is then rebuilt, not reused. v2: the open station's ring and exits (`metro-sel-*`). */
-export const METRO_STYLE_KEY = 'tpbus.metroStyle.v2';
+ *  number when only the page changed) is then rebuilt, not reused. v2: the open station's ring and exits (`metro-sel-*`). v3: the faint lines over
+ *  the 3D buildings (`metro-over-*`). */
+export const METRO_STYLE_KEY = 'tpbus.metroStyle.v3';
 
 export interface NativeMetroSource {
   /** This app bundle's version: a kept fragment from another bundle is rebuilt. */
@@ -67,7 +68,7 @@ export async function nativeMetroInjector(timeoutMs = 1500): Promise<NativeMetro
         if (b)
           try {
             const st = storeOf(s);
-            st?.removeItem?.('tpbus.metroStyle.v1'); // the earlier fragment's key
+            for (const old of ['tpbus.metroStyle.v1', 'tpbus.metroStyle.v2']) st?.removeItem?.(old); // earlier fragments' keys
             st?.setItem(METRO_STYLE_KEY, JSON.stringify({ v: s.version, lang, f: b }));
           } catch {
             /* full: built again next start */

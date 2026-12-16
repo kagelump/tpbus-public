@@ -5,6 +5,8 @@
 // Layer ids:
 //   `metro-…`       the free map (lines, stations, names)
 //   `metro-dim-…`   a stop or route is open: the same network, faint, and only the interchange names
+//   `metro-over-…`  a faint copy of the free map's lines just above the 3D buildings, so a line reads as passing under a block, not
+//                   broken by it; the rest stays under the blocks, as the app's lanes do
 //   `metro-sel-…`   the open station's ring and exits (source `metro-sel`, filled by the renderer from the scene's `metro.selected`)
 //   `metro-base-…`  the base map's own subway drawing inside Greater Taipei (its lines, station and entrance icons): copies of the base
 //                   layers, shown only while ours is not. The base layers themselves never draw it there, so the two never double up and
@@ -15,6 +17,8 @@ export const METRO_SOURCE = 'metro';
 export const METRO_PREFIX = 'metro-';
 export const METRO_DIM_PREFIX = 'metro-dim-';
 export const METRO_BASE_PREFIX = 'metro-base-';
+/** The faint lines over the 3D buildings: they go just above the last 3D building layer (`metroOverBeforeId`), not with the rest. */
+export const METRO_OVER_PREFIX = 'metro-over-';
 /** The open station's ring and exits (the scene's `metro.selected`): their own source, which the renderer fills, and layers. */
 export const METRO_SEL_SOURCE = 'metro-sel';
 export const METRO_SEL_PREFIX = 'metro-sel-';
@@ -87,6 +91,13 @@ export function metroBeforeId(layers: readonly StyleLayer[], baseSource = 'openm
   )?.id;
 }
 
+/** The layer the faint lines over the buildings go below: the one just after the last 3D building layer (undefined: none, or the top). */
+export function metroOverBeforeId(layers: readonly StyleLayer[]): string | undefined {
+  let last = -1;
+  layers.forEach((l, i) => l.type === 'fill-extrusion' && !l.id.startsWith(METRO_PREFIX) && (last = i));
+  return last < 0 ? undefined : layers[last + 1]?.id;
+}
+
 /** Puts the fragment into a style document (the native map's base style): the source, its layers, and the base map's stand-ins.
  *  Changes `style` in place. */
 export function injectMetroStyle(style: StyleDoc, f: MetroStyleFragment): void {
@@ -98,6 +109,12 @@ export function injectMetroStyle(style: StyleDoc, f: MetroStyleFragment): void {
       layers.splice(layers.indexOf(l) + 1, 0, metroBaseCopy(l, h.term));
       l.filter = andFilter(l.filter, ['!', h.term]);
     }
+  const all = f.layers as StyleLayer[],
+    over = all.filter(l => l.id.startsWith(METRO_OVER_PREFIX));
+  const at = (id: string | undefined) => (id === undefined ? layers.length : layers.findIndex(l => l.id === id));
+  // No 3D buildings: nothing to see through, so the faint lines go with the rest.
+  const overBefore = layers.some(l => l.type === 'fill-extrusion') ? metroOverBeforeId(layers) : metroBeforeId(layers);
+  layers.splice(at(overBefore), 0, ...over);
   const before = metroBeforeId(layers);
-  layers.splice(before === undefined ? layers.length : layers.findIndex(l => l.id === before), 0, ...(f.layers as StyleLayer[]));
+  layers.splice(at(before), 0, ...all.filter(l => !over.includes(l)));
 }

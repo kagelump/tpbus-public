@@ -7,7 +7,15 @@
 // Hidden altogether (both sets off) on a ride, an active trip or a plan. Values follow the MRT design (2026-12-15).
 import type { Lang } from './i18n';
 import type { MetroNetwork, MetroStation } from './metro';
-import { METRO_DIM_PREFIX, METRO_PREFIX, METRO_SEL_PREFIX, METRO_SEL_SOURCE, METRO_SOURCE, type MetroStyleFragment } from './metro-inject';
+import {
+  METRO_DIM_PREFIX,
+  METRO_OVER_PREFIX,
+  METRO_PREFIX,
+  METRO_SEL_PREFIX,
+  METRO_SEL_SOURCE,
+  METRO_SOURCE,
+  type MetroStyleFragment,
+} from './metro-inject';
 
 export {
   METRO_SOURCE,
@@ -160,6 +168,10 @@ const LINE_OPACITY: [number, number][] = [
   [14, 0.8],
   [15, 0.7],
 ];
+/** The faint copy over the 3D buildings (from their zoom): with the line under a 60% block it reads about 0.53, against 0.8 in the open,
+ *  so the line runs on under the block instead of breaking (UX review 2026-12-16). */
+const OVER_OPACITY = 0.35;
+const OVER_MIN_ZOOM = 15;
 const STATION_R: [number, number][] = [
   [11.5, 1.6],
   [12, 1.8],
@@ -359,6 +371,15 @@ export function buildMetroStyle(net: MetroNetwork, lang: Lang, fonts: MetroFonts
       paint: { 'line-color': LINK, 'line-width': 2, 'line-dasharray': [0.5, 2], 'line-opacity': 0.85 },
     },
     ...discLayers(METRO_PREFIX, null),
+    {
+      id: `${METRO_OVER_PREFIX}line`,
+      type: 'line',
+      source: METRO_SOURCE,
+      minzoom: OVER_MIN_ZOOM,
+      filter: kind('line'),
+      layout: { 'line-join': 'round', 'line-cap': 'round', 'line-sort-key': ['get', 'order'] },
+      paint: { 'line-color': ['get', 'colour'], 'line-width': zoomed(LINE_WIDTH), 'line-opacity': OVER_OPACITY },
+    },
     // bottom to top: MapLibre places the top layer's labels first, so an interchange name wins over a terminus, and both over the rest
     nameLayer(`${METRO_PREFIX}name`, 13, 2, false),
     nameLayer(`${METRO_PREFIX}name-end`, 11.5, 1, false),
