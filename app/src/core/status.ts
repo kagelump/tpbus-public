@@ -59,10 +59,18 @@ export interface EtaLabel {
   nearby?: true;
 }
 /**
- * Which timed bus a row shows first: a live estimate outranks a timetable one (tier `scheduled`) unless the timetable bus comes more than
- * five minutes sooner, so a timetable "Soon" never hides a live "Arriving".
+ * Timed rows as a row shows them, in time order, except which bus leads: a live estimate outranks a timetable one (tier `scheduled`)
+ * unless the timetable bus comes more than five minutes sooner, so a timetable "Soon" never hides a live "Arriving". Only the lead is
+ * chosen that way: the buses after it stay in time order (a timetable bus at 2 min is not sent behind three live ones). A home row, its
+ * card and its tab all lead with the same bus. Sorts `xs` in place.
  */
-export const pickKey = (e: Pick<EtaLabel, 'sortKey' | 'tier'>): number => e.sortKey + (e.tier === 'scheduled' ? 300 : 0);
+export function leadFirst<T extends { e: Pick<EtaLabel, 'sortKey' | 'tier'> }>(xs: T[]): T[] {
+  xs.sort((x, y) => x.e.sortKey - y.e.sortKey);
+  // The soonest bus leads unless it is a timetable one and the soonest live bus is at most five minutes behind it.
+  const i = xs.findIndex(x => x.e.tier !== 'scheduled');
+  if (i > 0 && xs[i]!.e.sortKey <= xs[0]!.e.sortKey + 300) xs.unshift(...xs.splice(i, 1));
+  return xs;
+}
 /** The tier of an arrival; a row without one is a city feed's. */
 export const tierOf = (a: Pick<Arrival, 'tier'>): EtaTier => a.tier ?? 'high';
 /** How a tier is spoken (accessible names): the mark itself is an icon. */

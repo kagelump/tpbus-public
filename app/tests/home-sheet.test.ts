@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { labelNotInName } from './label-in-name';
-import type { Arrival, ArrivalsResult } from '../src/core/types';
+import type { Arrival, ArrivalsResult, Place } from '../src/core/types';
+import { tabBest } from '../src/ui/tabs';
 import type { HomeModel, HomeSide } from '../src/core/zero-state';
 import type { Lang } from '../src/core/i18n';
+import { EXACT, isIntendedLookalike } from '../src/core/short-name';
 import {
   homeCard,
   homeEtas,
@@ -126,7 +128,20 @@ describe('zero-state sheet rows in English', () => {
     expect(homeEtas('L1', later, t0, 'en', 1)!.map(x => x.route)).toEqual(['1813E']);
   });
 
-  it('sets the branch off the number, and a long branch gives way to the number in the pill', () => {
+  it('chooses only the lead bus that way: the rest of the card stays in time order', () => {
+    const r = result([
+      a({ routeId: 'tt', routeName: '1813E', tier: 'scheduled', scheduledAt: t0 + 120_000, etaSeconds: null }),
+      a({ routeId: 'l1', routeName: '204', etaSeconds: 180 }),
+      a({ routeId: 'l2', routeName: '205', etaSeconds: 240 }),
+      a({ routeId: 'l3', routeName: '206', etaSeconds: 300 }),
+    ]);
+    // 204 leads (live, within five minutes of the timetable bus); the timetable bus at 2 min is next, not dropped behind 205 and 206.
+    expect(homeEtas('L1', r, t0, 'en')!.map(x => x.route)).toEqual(['204', '1813E', '205']);
+    // The side's tab leads with the same bus.
+    expect(tabBest({} as Place, 'L1', r, t0, 'en')).toMatchObject({ route: '204', eta: '3 min' });
+  });
+
+  it('sets the branch off the number; only the intended look-alike 307 Xizang Sanmin gives way to its number in the pill', () => {
     const r = result([
       a({ routeName: '307西藏三民', routeNameEn: '307Xizang Sanmin', etaSeconds: 2400 }),
       a({ routeId: 'b', routeName: '265區', routeNameEn: '265Shuttle', locationId: 'L2' }),
@@ -138,6 +153,24 @@ describe('zero-state sheet rows in English', () => {
     expect(row).toContain('307 Xizang Sanmin 40 min'); // the spoken name keeps the whole route
     const shuttle = homeRow(side({ locationId: 'L2' }), { result: r, now: t0, lang: 'en' });
     expect(shuttle).toContain('<span class="r">265 Shuttle</span>');
+  });
+
+  it('collapses in the pill only the intended look-alikes', () => {
+    for (const [name, short] of Object.entries(EXACT)) expect(isIntendedLookalike(short, name)).toBe(true);
+  });
+
+  it('keeps any other branch in the pill (the ellipsis cuts it), so it never names a different route', () => {
+    const r = result([
+      a({ routeName: '260區', routeNameEn: '260 Shuttle B' }),
+      a({ routeId: 'b', routeName: '265明德', routeNameEn: '265 Mingde Rd.', locationId: 'L2' }),
+      a({ routeId: 'c', routeName: '忠孝幹線', routeNameEn: 'Zhongxiao Metro Bus', locationId: 'L3' }),
+    ]);
+    const row = (locationId: string) => homeRow(side({ locationId }), { result: r, now: t0, lang: 'en' });
+    expect(row('L1')).toContain('<span class="r">260 Shuttle B</span>');
+    expect(row('L2')).toContain('<span class="r">265 Mingde Rd.</span>');
+    // " Metro Bus" leaves the pill only; the spoken name keeps it.
+    expect(row('L3')).toContain('<span class="r">Zhongxiao</span>');
+    expect(row('L3')).toContain('Zhongxiao Metro Bus 10 min');
   });
 
   it('puts the walk first on the second line, so a long direction is what gets cut', () => {

@@ -4771,12 +4771,11 @@ body.jb-bottom #home {
   padding: 3px 8px;
   max-width: 100%;
 }
-/* The time never truncates: the route label gives way first (ellipsis at about 8 characters), then the row's text column. */
 .he .r {
   font-size: 12px;
   font-weight: 600;
   min-width: 0;
-  max-width: 8ch;
+  max-width: 7em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4784,6 +4783,7 @@ body.jb-bottom #home {
 .he b,
 .he i {
   flex: none;
+  white-space: nowrap;
 }
 .he b {
   font-size: 19px;
@@ -4798,6 +4798,9 @@ body.jb-bottom #home {
 }
 .he.st i {
   color: var(--sub);
+  max-width: 9em;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .he-wait {
   font-size: 12px;
@@ -4918,9 +4921,6 @@ body.jb-bottom #home {
 .hr-eta {
   flex: none;
   display: flex;
-}
-.he i {
-  white-space: nowrap;
 }
 .hr-eta.wait {
   color: var(--sub);
