@@ -309,7 +309,7 @@ describe('BoardingDetector', () => {
 describe('armed trip (trip detail)', () => {
   const armed = (departAt: number | null = null, fromX = -900) => {
     const s = tripTo(2100, fromX);
-    return armTrip(s.destination, s.itinerary, { origin: at(fromX), departAt }, null);
+    return armTrip(s.destination, s.itinerary, { origin: at(fromX), departAt }, null, T0);
   };
   it('holds a plan from elsewhere with no fix and no guidance, all of it on the map', () => {
     const s = armed();
@@ -335,11 +335,18 @@ describe('armed trip (trip detail)', () => {
     expect(tripFix(atStart, fix(-3000, T0 + 60_000), NET).armed?.inPlace).toBe(false);
     expect(tripFix(near, fix(-3000, T0 + 60_000), NET).armed?.inPlace).toBe(false);
   });
+  it('takes only a recent fix at Start: an old one near the first stop does not start guidance', () => {
+    const s = tripTo(2100, -900);
+    const old = armTrip(s.destination, s.itinerary, { origin: at(-900), departAt: null }, fix(5, T0), T0 + TRIP.armFixMaxAgeMs + 1);
+    expect([old.last, old.armed?.inPlace]).toEqual([null, false]);
+    const fresh = armTrip(s.destination, s.itinerary, { origin: at(-900), departAt: null }, fix(5, T0), T0 + 1000);
+    expect(fresh.armed?.inPlace).toBe(true);
+  });
   it('waits for a later departure until shortly before its first ride', () => {
     const later = T0 + 2 * 3_600_000;
     const p = plan(NET, { from: at(-900), to: at(2100), departAt: later });
     const it = p.itineraries.find(i => i.legs.some(l => l.kind === 'bus'))!;
-    let s = armTrip({ name: 'Place', ...at(2100) }, it, { origin: at(-900), departAt: later }, null);
+    let s = armTrip({ name: 'Place', ...at(2100) }, it, { origin: at(-900), departAt: later }, null, T0);
     s = tripFix(s, fix(-80, T0), NET);
     expect(armedReady(s, T0)).toBe(false);
     const from = armedFrom(s);

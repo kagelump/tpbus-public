@@ -160,9 +160,11 @@ export function armTrip(
   itinerary: Itinerary,
   armed: { origin: { lat: number; lon: number } | null; departAt: number | null },
   fix: TripFix | null,
+  now: number,
 ): TripState {
   const s: TripState = { ...startTrip(destination, itinerary, null), stage: 'armed', armed: { ...armed, inPlace: false } };
-  return fix ? tripFix(s, fix, null) : s;
+  // Only a recent fix says where the rider is (an old one could start guidance from a place they left hours ago).
+  return fix && now - fix.at <= TRIP.armFixMaxAgeMs ? tripFix(s, fix, null) : s;
 }
 
 /**

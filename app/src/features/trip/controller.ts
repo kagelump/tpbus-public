@@ -114,7 +114,7 @@ export class TripController {
     const dest = { name: destination.name, lat: destination.lat, lon: destination.lon };
     this.steps = opts.steps ?? null;
     this.planned = itinerary;
-    this.state = opts.arm ? armTrip(dest, itinerary, opts.arm, this.d.fix()) : startTrip(dest, itinerary, this.d.fix());
+    this.state = opts.arm ? armTrip(dest, itinerary, opts.arm, this.d.fix(), this.d.now()) : startTrip(dest, itinerary, this.d.fix());
     this.unsubFix = this.d.onFix(f => this.onFix(f));
     if (this.state.stage === 'armed' && armedReady(this.state, this.d.now())) return this.activate();
     this.sync();
