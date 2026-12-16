@@ -210,6 +210,24 @@ describe('the reply under the tapped stop', () => {
     await vi.waitFor(() => expect(spoken()).toBe(once + 1));
   });
 
+  it('keeps still when a service is picked in the reply, and brings it in again when the bell is tapped again', async () => {
+    const key = stopKey({ routeId: 'tpe:R1', direction: 0, lang: 'en' }, 2);
+    const scrollList = vi.fn((move: () => void) => move());
+    const base = { key, occurrence: 2, draft: proximity, plan: { verdict: { reason: 'service-unavailable' } } as never };
+    const problem = { ...base, selection: { choices: [], skipped: [], untracked: [] } as never };
+    const { journeyState } = mount({ problem }, true, 2, { scrollList });
+    await settle('.rr-inline .rr-problem');
+    await vi.waitFor(() => expect(scrollList).toHaveBeenCalledTimes(1));
+    journeyState.set({
+      ...journeyState.get(),
+      problem: { ...problem, selection: { ...(problem.selection as object), chosen: 'p1' } as never },
+    });
+    await new Promise(r => setTimeout(r, 120));
+    expect(scrollList).toHaveBeenCalledTimes(1);
+    journeyState.set({ ...journeyState.get(), problem: { ...problem } });
+    await vi.waitFor(() => expect(scrollList).toHaveBeenCalledTimes(2));
+  });
+
   it('dims a bell that can never work before any tap, with the reason under the stop in place of the caption', async () => {
     const { row } = mount({}, false, 3);
     await settle('#rr-why-3');

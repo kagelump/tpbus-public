@@ -313,9 +313,20 @@ export class RideReminderUi {
       // (a star, Back, another row) shows the same one again without moving the list or saying it twice.
       const was = this.replied;
       // Picking a service in the reply rebuilds the problem: that is the same reply, not a new one.
-      const choosing = was?.selection && mine?.selection && was.key === mine.key && was.occurrence === mine.occurrence;
+      const choosing =
+        !!was &&
+        !!mine &&
+        mine !== was &&
+        was.key === mine.key &&
+        was.occurrence === mine.occurrence &&
+        !!was.selection &&
+        mine.selection?.chosen !== undefined &&
+        mine.selection.chosen !== was.selection.chosen;
       const words = inline?.querySelector('.rr-why')?.textContent ?? '';
-      if (inline && mine && choosing) this.replied = mine;
+      if (inline && mine && choosing) {
+        this.replied = mine;
+        this.repliedWords = words;
+      }
       // A new reply, or the same one in new words (the full reply arriving after the short one): bring it in and say it.
       else if (inline && mine && (mine !== was || words !== this.repliedWords)) {
         this.replied = mine;
