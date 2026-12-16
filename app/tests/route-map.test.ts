@@ -376,6 +376,22 @@ describe('route camera framing', () => {
     }
   });
 
+  it('keeps no terminus room for a stretch inside the route (a context frame)', () => {
+    const r = route(Array.from({ length: 9 }, (_, i) => location(`C${i}`, i * 1_000, i * 300)));
+    const all = routeMapStops(r.sequence, r.locations);
+    const inner = all.slice(2, 7);
+    expect(inner.some(s => s.terminal)).toBe(false);
+    const cam = fitRouteCamera(inner, viewport)!;
+    // The same points framed as a route's ends zoom out for the end names; the inner stretch fills the band instead.
+    const ends = inner.map((s, i) => ({ ...s, terminal: i === 0 || i === inner.length - 1 }));
+    expect(cam.zoom).toBeGreaterThan(fitRouteCamera(ends, viewport)!.zoom + 0.05);
+    const p = viewport.padding;
+    const ys = inner.map(s => projectRoutePoint(s.location, cam, viewport).y);
+    const xs = inner.map(s => projectRoutePoint(s.location, cam, viewport).x);
+    // One axis reaches the band's own edge (within the 28/16 px that a framed terminus would keep).
+    expect(Math.min(...ys) < p.top + 27 || Math.max(...ys) > viewport.height - p.bottom - 15 || Math.min(...xs) < p.left + 15).toBe(true);
+  });
+
   it('logs a bounded warning when the inner fit throws and keeps the caller able to continue', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const tiny = route([location('A', 0), location('B', 500)]);

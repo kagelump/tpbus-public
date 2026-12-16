@@ -25,7 +25,7 @@ export const ROUTE_FIT_MAX_ZOOM = 16.5;
  * about 380 km), so a route in the data always fits above it.
  */
 export const ROUTE_FIT_MIN_ZOOM = 5;
-/** Room around the framed stops for a terminus marker and its name (px): the name sits above or beside its marker. */
+/** Room around framed stops that include a terminus, for its marker and name (px): the name sits above or beside its marker. */
 const ROUTE_FIT_MARGIN_TOP_PX = 28,
   ROUTE_FIT_MARGIN_PX = 16;
 export const ROUTE_FIT_DURATION_MS: number = CAMERA_MS.standard;
@@ -512,6 +512,9 @@ export function fitRouteCamera(
 ): { center: [number, number]; zoom: number; pitch: 0; bearing: 0; fits: boolean } | null {
   if (!stops.length || (stops.length < 2 && options.allowSingle !== true)) return null;
   const p = viewport.padding;
+  // Room for an end name only when a terminus is framed: a stretch inside the route (a context frame) has no end name at its edges,
+  // and zooming it out for one only crowds its markers together.
+  const end = +stops.some(s => s.terminal);
   try {
     const fit = options.fitImpl ?? fitStopCamera;
     const r = fit(
@@ -529,9 +532,9 @@ export function fitRouteCamera(
         maxZoom: options.maxZoom ?? ROUTE_FIT_MAX_ZOOM,
         fill: 1,
         // The terminus markers and their names must fit too, not only the stops' points (the line could fit with its end name cut off).
-        marginX: p.left + ROUTE_FIT_MARGIN_PX,
-        marginTop: ROUTE_FIT_MARGIN_TOP_PX,
-        marginBottom: ROUTE_FIT_MARGIN_PX,
+        marginX: p.left + ROUTE_FIT_MARGIN_PX * end,
+        marginTop: ROUTE_FIT_MARGIN_TOP_PX * end,
+        marginBottom: ROUTE_FIT_MARGIN_PX * end,
         arrowM: 0,
         minExtentM: 0,
       },
