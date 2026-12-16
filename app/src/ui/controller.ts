@@ -358,10 +358,11 @@ export class SceneController implements SceneAnimator {
       this.interactivity.interactive(interactive);
     }
     const t3 = nowMs();
-    // Only a full stop sheet covers the whole map. A full route sheet always leaves map showing: a band above it in portrait
-    // (routeFullPx keeps the map controls clear), a column beside the landscape side sheet. On iOS an obscured map is hidden outright, so
-    // marking the route sheet as covering turned that band black.
-    this.a.buses?.setObscured(this.p <= -0.9 && !this.routePad);
+    // Only a full stop sheet covers the whole map. A full sheet in the route geometry always leaves map showing: a band above it in
+    // portrait (routeFullPx keeps the map controls clear), a column beside the landscape side sheet. That geometry is the route sheet's
+    // and also the plan, place search and trip sheets' (they have no route band). On iOS an obscured map is hidden outright, so marking
+    // any of them as covering turned that band black.
+    this.a.buses?.setObscured(this.p <= -0.9 && !this.routePad && !this.geometry.get().fullLeavesMap);
     this.onFrame(f, this.p);
     const t4 = nowMs();
     if (prof.on) {
@@ -617,6 +618,9 @@ export class SceneController implements SceneAnimator {
     this.a.buses?.setObscured(false);
   }
 }
+/** The scrollers of the sheets that open in the route geometry (bindSheet's list gesture): only the shown one matches. */
+export const ROUTE_GEOMETRY_LISTS =
+  '#route-sheet:not([hidden]) .rd-stops, #plan-picker:not([hidden]), #plan-sheet:not([hidden]) .pl-scroll, #trip-sheet:not([hidden]) .tp-panel';
 export function bindSheet(
   sheet: HTMLElement,
   ctl: SceneController,
@@ -657,7 +661,9 @@ export function bindSheet(
     },
     true,
   );
-  const routeList = () => sheet.querySelector<HTMLElement>('#route-sheet .rd-stops');
+  // The shown scroller of a sheet in the route geometry: the route's stop list, the planner's place search, plan or trip. Without it a
+  // finger on the planner's lists dragged the sheet and never scrolled them.
+  const routeList = () => sheet.querySelector<HTMLElement>(ROUTE_GEOMETRY_LISTS);
   const begin = (x: number, y: number, time: number, target: EventTarget | null) => {
     prof.on = perfOn();
     if (prof.on) {

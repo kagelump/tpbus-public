@@ -1,6 +1,7 @@
 // features/plan/model: the planner sheet's option rows and map lines, from a hand-built plan.
 import { describe, expect, it } from 'vitest';
 import {
+  farYouEnd,
   clampLeaveAt,
   dayChip,
   defaultLeaveAt,
@@ -318,5 +319,21 @@ describe('walkSpoken', () => {
     expect(walkSpoken(6, routed, 'en')).toBe('Walk about 6 min (about 450 m along mapped walkways)');
     // A walk the map could not route stays a straight-line estimate.
     expect(walkSpoken(6, { ...routed, walk: { ...routed.walk, source: 'straight' } }, 'zh-Hant')).toContain('直線');
+  });
+});
+
+describe('farYouEnd (your location far outside the area)', () => {
+  const SHILIN = { lat: 25.0935, lon: 121.526, you: false };
+  const YAKUSHIMA = { lat: 30.33, lon: 130.5, you: true };
+  it('is the end that is your location outside greater Taipei and far from the other end', () => {
+    expect(farYouEnd(YAKUSHIMA, SHILIN)).toBe('from');
+    expect(farYouEnd(SHILIN, YAKUSHIMA)).toBe('to'); // swapped
+    expect(farYouEnd({ lat: 22.99, lon: 120.2, you: true }, SHILIN)).toBe('from'); // Tainan
+  });
+  it('is not a chosen end, your location in the area, or a missing end', () => {
+    expect(farYouEnd({ ...YAKUSHIMA, you: false }, SHILIN)).toBeNull();
+    expect(farYouEnd({ lat: 25.047, lon: 121.517, you: true }, SHILIN)).toBeNull(); // Taipei Main
+    expect(farYouEnd(null, SHILIN)).toBeNull();
+    expect(farYouEnd(YAKUSHIMA, null)).toBeNull();
   });
 });

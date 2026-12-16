@@ -31,6 +31,11 @@ export interface SheetGeometry {
   fullPx: number;
   sheetPx: number;
   peekPx: number;
+  /**
+   * Set when the sheet at full still leaves map showing (the route geometry, which the route, plan, place search and trip sheets use:
+   * a band above it in portrait, a column beside it in short landscape). Unset: a full sheet covers the whole map (the stop sheet).
+   */
+  fullLeavesMap?: true;
 }
 /** The geometry before any screen configures one (the controller's old field defaults). */
 export const INITIAL_SHEET: Readonly<SheetGeometry> = Object.freeze({ sheetPx: 400, peekPx: 145, fullPx: 800, topPx: 70, padRight: 0 });
