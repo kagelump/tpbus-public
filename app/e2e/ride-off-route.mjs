@@ -160,10 +160,14 @@ try {
     )
     .then(h => h.jsonValue());
   const s0 = stopS - 700;
-  /** With the bus at `s` (give or take the 100 m it moves while the page catches up), is the selected stop the next one? */
+  /**
+   * With the bus at `s`, is the selected stop the next one? The bus only moves on (the fixes are exact; the view's estimate runs a few tens
+   * of metres ahead while the page catches up), so a stop already behind it stays behind; one ahead must be clear of that.
+   */
   const pickIsNext = s => {
-    assert.ok(Math.abs(prevS - s) > 50, `the stop before the selected one (at ${prevS} m) is too near the bus (${s} m) to tell`);
-    return prevS < s;
+    if (prevS < s) return true;
+    assert.ok(prevS - s > 50, `the stop before the selected one (at ${prevS} m) is too near ahead of the bus (${s} m) to tell`);
+    return false;
   };
   // Jump wall time between observations but let it tick normally within each phase: the real bus view uses elapsed time to fade in.
   // Leave performance.now and requestAnimationFrame on the real browser clock for the ride camera and map.

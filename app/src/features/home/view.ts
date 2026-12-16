@@ -144,7 +144,7 @@ export class HomePanel {
       onMove: (h, p, settled) => this.moved(h, p, settled),
       onHold: v => this.hold(v),
       // The person moved the sheet to peek or mid, the card marked and the map not moved by hand since it was chosen: the sheet must not cover it.
-      // Read once the settle has started (the Nearby FAB brings the sheet back just after): a sheet still away or hidden moves nothing.
+      // Read once the settle has started (a drag out of put-away clears it just after): a sheet still away or hidden moves nothing.
       onSettle: (stop, ms, px) =>
         queueMicrotask(() => {
           const a = this.marks.active;
@@ -261,8 +261,8 @@ export class HomePanel {
     }
   }
   /**
-   * The Nearby FAB: the sheet back at peek as it was, with its starred and nearby sides. It never asks for a fix, and moves the map only to
-   * keep the marked card clear of the sheet.
+   * The Nearby FAB: the sheet back at peek as it was, with its starred and nearby sides. It never asks for a fix and never moves the
+   * map.
    */
   private reopen() {
     if (!this.shown) return;
