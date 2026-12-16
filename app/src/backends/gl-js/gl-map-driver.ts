@@ -51,6 +51,21 @@ export const FADE_MS = 120;
 /** Zoom levels of out-of-view tiles each source keeps (MapLibre default 5); see the map options. */
 export const TILE_CACHE_ZOOM_LEVELS = 2;
 
+/** The open attribution's height on one line (24px, plus a 1.3 text scale's taller line); two lines are 40px or more. */
+export const ATTRIBUTION_ONE_LINE_PX = 34;
+
+/**
+ * The compact attribution opens on its own at launch. Where its credit line does not fit on one line (a large system text size, a narrow
+ * screen), it would wrap up under the floating buttons, which keep clear of one line only: fold it to its ⓘ button, as a drag does. A
+ * tap on ⓘ still opens it. Run once, at the first idle, so a rider's own tap is never undone.
+ */
+export function foldWrappedAttribution(root: ParentNode): boolean {
+  const attrib = root.querySelector<HTMLElement>('.maplibregl-compact-show');
+  if (!attrib || attrib.offsetHeight <= ATTRIBUTION_ONE_LINE_PX) return false;
+  attrib.classList.remove('maplibregl-compact-show');
+  return true;
+}
+
 /** What `map-gl` (the one run-time import of maplibre-gl) gives map creation. */
 export interface GlModule {
   GlMap: new (options: MapOptions) => MapLibreMap;
@@ -82,6 +97,7 @@ export async function createGlMap(
     localIdeographFontFamily: '"PingFang TC","Noto Sans CJK TC",sans-serif',
   } as MapOptions) as unknown as MapLibreMap;
   map.on('error', e => console.error(`[tpbus] map error: ${String(e.error)}\n${e.error instanceof Error ? (e.error.stack ?? '') : ''}`));
+  map.once('idle', () => foldWrappedAttribution(map.getContainer()));
   map.setVerticalFieldOfView(FOV_DEG);
   opts.onBuilt?.(map);
   await new Promise<void>(r => (map.isStyleLoaded() ? r() : map.once('style.load', () => r())));

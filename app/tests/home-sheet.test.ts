@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { labelNotInName } from './label-in-name';
+import { appCss } from './css';
 import type { Arrival, ArrivalsResult, Place } from '../src/core/types';
 import { tabBest } from '../src/ui/tabs';
 import type { HomeModel, HomeSide } from '../src/core/zero-state';
@@ -171,6 +172,20 @@ describe('zero-state sheet rows in English', () => {
     // " Metro Bus" leaves the pill only; the spoken name keeps it.
     expect(row('L3')).toContain('<span class="r">Zhongxiao</span>');
     expect(row('L3')).toContain('Zhongxiao Metro Bus 10 min');
+  });
+
+  it("wraps a card's pills to a second row rather than clip a time (a large text size, long English names)", () => {
+    const r = result([
+      a({ routeId: 'x', routeName: '260區', routeNameEn: '260 Shuttle B', etaSeconds: 120 }),
+      a({ routeId: 'y', routeName: '265明德', routeNameEn: '265 Mingde Rd.', etaSeconds: 300 }),
+      a({ routeId: 'z', routeName: '忠孝幹線', routeNameEn: 'Zhongxiao Metro Bus', etaSeconds: 2700 }),
+    ]);
+    const card = homeCard(side(), { result: r, now: t0, lang: 'en' });
+    expect(card.match(/<span class="he">/g)).toHaveLength(3); // every pill is drawn; none is dropped for room
+    expect(card).toContain('<b>45</b><i>min</i>');
+    const css = appCss();
+    expect(css).toContain('.hc-etas{display:flex;flex-wrap:wrap;');
+    expect(css).toContain('.he b,.he i{flex:none;white-space:nowrap}'); // the time and its unit never shrink or break
   });
 
   it('puts the walk first on the second line, so a long direction is what gets cut', () => {

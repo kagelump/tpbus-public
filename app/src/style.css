@@ -4746,8 +4746,10 @@ body.jb-bottom #home {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* A pill that does not fit goes to a second row: the time never clips, at a large text size or with long English names. */
 .hc-etas {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin-top: 6px;
   overflow: hidden;
