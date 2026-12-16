@@ -288,7 +288,10 @@ export class RideReminderUi {
           const b = li.querySelector('.rr-bell'),
             list = li.closest('.rd-stops');
           const hidden = b && list ? b.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom : 0;
-          if (list && hidden > 0) list.scrollTop += hidden + 4;
+          if (!list || hidden <= 0) return;
+          const move = () => void (list.scrollTop += hidden + 4);
+          if (this.host.scrollList) this.host.scrollList(move);
+          else move();
         });
       const inline = this.place(li, '.rr-inline', host, `${caption}${problem}`, 'rr-inline');
       // The reply belongs where the tap was: bring a new one into view under its stop, and say it.
