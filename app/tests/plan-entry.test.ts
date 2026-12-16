@@ -2,7 +2,16 @@
 // rows and their section, the picker's rows and recents, the dropped pin's card.
 import { describe, expect, it } from 'vitest';
 import { isRouteShaped, placeEndpoint, placeSectionHtml, wantsPlaces, type PlaceRow } from '../src/features/search/places';
-import { MAX_RECENTS, pickerRows, pickerRowsHtml, readRecents, rememberRecent, type PickerInput } from '../src/features/plan/picker';
+import {
+  MAX_RECENTS,
+  pickerPlaces,
+  pickerRows,
+  pickerRowsHtml,
+  readRecents,
+  rememberRecent,
+  type PickerInput,
+} from '../src/features/plan/picker';
+import type { MetroSearchRow } from '../src/core/metro-station';
 import { pinCardHtml } from '../src/features/plan/pin-card';
 import type { PlanPoint } from '../src/core/navigation';
 
@@ -79,7 +88,7 @@ describe('the trip end picker', () => {
       ...base,
       query: '台北',
       stops: [recent],
-      places: [ROW, { ...ROW, key: 'x', inArea: false }],
+      places: [ROW, { ...ROW, key: 'x', name: '新竹101', inArea: false }],
       placeState: 'ready',
     };
     const rows = pickerRows(typing, 'zh-Hant');
@@ -88,6 +97,41 @@ describe('the trip end picker', () => {
     expect(html.match(/aria-disabled="true"/g)).toHaveLength(1);
     expect(pickerRowsHtml([], { ...typing, places: [], stops: [], placeState: 'loading' }, 'zh-Hant')).toContain('地點資料載入中');
     expect(pickerRowsHtml([], { ...typing, places: [], stops: [], placeState: 'ready' }, 'zh-Hant')).toContain('找不到「台北」');
+  });
+  const RED = { id: 'R', nameZh: '淡水信義線', nameEn: 'Tamsui-Xinyi Line', colour: '#e3002c', operator: 'TRTC' };
+  const STATION: MetroSearchRow = { complex: 'R03', name: '台北101/世貿', lines: [RED], lat: 25.0331, lon: 121.5628, score: 1 };
+  const place = (key: string, name: string, lat = 25.034): PlaceRow => ({ ...ROW, key, name, lat, poiId: key });
+  it('shows a station as one row, the main search’s, first, with its stops below it and their road on the second line', () => {
+    const stop: PlanPoint = { kind: 'stop', name: '捷運台北101/世貿站(信義)', lat: 25.033, lon: 121.563, locationId: 'p1' };
+    const typing: PickerInput = { ...base, query: '台北101', stops: [stop], places: [ROW], placeState: 'ready', stations: [STATION] };
+    const rows = pickerRows(typing, 'zh-Hant');
+    expect(rows.map(r => r.kind)).toEqual(['station', 'end', 'end']);
+    const [st, sp] = rows;
+    // The pick plans to the station's point and carries its StationID.
+    expect(st).toMatchObject({ station: 'R03', end: { kind: 'place', name: '捷運台北101/世貿站', lat: 25.0331, lon: 121.5628 } });
+    expect(sp).toMatchObject({ chip: 'stop', name: '捷運台北101/世貿站', sub: '信義', end: stop });
+    const html = pickerRowsHtml(rows, typing, 'zh-Hant');
+    expect(html).toContain('<em aria-hidden="true">捷運</em>');
+    expect(html).toContain('ms-disc is-hit');
+    expect(html).toContain('捷運台北101/世貿站，淡水信義線');
+    expect(pickerRowsHtml(pickerRows(typing, 'en'), typing, 'en')).toContain('<em aria-hidden="true">MRT</em>');
+    // Only contained in a station's name (or its code): after the stops.
+    expect(pickerRows({ ...typing, stations: [{ ...STATION, score: 2 }] }, 'zh-Hant').map(r => r.kind)).toEqual(['end', 'station', 'end']);
+  });
+  it('folds a station’s exits and same-named places under its row, merges names that differ by spacing, and puts lockers last', () => {
+    const places = [
+      place('a', 'Taipei101置物櫃'),
+      place('b', 'Taipei 101置物櫃'),
+      place('c', '捷運台北101/世貿站2號出口'),
+      place('d', '台北101/世貿'),
+      place('e', '台北101'),
+      place('f', '台北101', 25.1),
+    ];
+    expect(pickerPlaces(places, [STATION], '台北101').map(r => r.key)).toEqual(['e', 'f', 'a']);
+    expect(pickerPlaces(places, [STATION], '台北101 2號出口').map(r => r.key)).toEqual(['c', 'e', 'f', 'a']);
+    expect(pickerPlaces(places, [STATION], 'taipei 101 M4').map(r => r.key)).toContain('c');
+    // No station row: nothing to fold under.
+    expect(pickerPlaces(places, [], '台北101').map(r => r.key)).toEqual(['c', 'd', 'e', 'f', 'a']);
   });
   it('remembers recent ends, newest first, once each, never your location', () => {
     const m = new Map<string, string>();

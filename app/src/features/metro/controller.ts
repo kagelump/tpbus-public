@@ -1,6 +1,6 @@
 // features/metro/controller: the MRT stations once the network is in (its own chunk): taps on their discs (the page finds them from the
 // tap's coordinate, contract §21), the station card, the ring and exits on the map, and the stations in search.
-import { tr, type Lang } from '../../core/i18n';
+import type { Lang } from '../../core/i18n';
 import type { MetroNetwork } from '../../core/metro';
 import {
   metroFullName,
@@ -14,9 +14,7 @@ import {
 import { metroMarks, type MetroMark } from '../../core/metro-style';
 import type { HitTarget, MetroSelection } from '../../renderer-api';
 import { METRO_DIRECT_PT } from '../../renderer-api/interaction';
-import { buttonNameHtml } from '../../ui/button-name';
-import { esc } from '../../ui/cards';
-import { CARD_REFRESH_MS, STATION_ZOOM, lineDisc, lineOrder, metroAnnounce, metroCardHtml, metroSelection } from './station';
+import { CARD_REFRESH_MS, STATION_ZOOM, metroAnnounce, metroCardHtml, metroHitHtml, metroSelection } from './station';
 
 export interface MetroStationsDeps {
   lang(): Lang;
@@ -157,19 +155,10 @@ export function createMetroStations(net: MetroNetwork, d: MetroStationsDeps): Me
       const lang = d.lang();
       rows = searchMetroStations(net, marks, q, lang);
       if (!rows.length) return null;
-      const chip = tr(lang, '捷運', 'MRT');
       const items = rows
-        .map((r, i) => {
-          const lines = lineOrder(r.lines);
-          const spoken = `${metroFullName(r.name, lang)}${tr(lang, '，', ', ')}${lines
-            .map(l => (lang === 'en' && l.nameEn) || l.nameZh)
-            .join(tr(lang, '、', ', '))}`;
-          return `<li class="m"><button type="button" class="search-hit metro-hit" data-m="${i}">${buttonNameHtml(spoken)}<em aria-hidden="true">${esc(
-            chip,
-          )}</em><span class="search-hit-text" aria-hidden="true">${esc(r.name)}<span class="ms-hit-lines">${lines
-            .map(l => lineDisc(l, 'ms-disc is-hit'))
-            .join('')}</span></span></button></li>`;
-        })
+        .map(
+          (r, i) => `<li class="m"><button type="button" class="search-hit metro-hit" data-m="${i}">${metroHitHtml(r, lang)}</button></li>`,
+        )
         .join('');
       return { html: items, count: rows.length, top: rows[0]!.score <= 1 };
     },

@@ -6,7 +6,14 @@
 import './metro.css';
 import { tr, type Lang } from '../../core/i18n';
 import type { MetroLine, MetroNetwork } from '../../core/metro';
-import { metroFullName, metroRowSpoken, metroRowView, metroStationSheet, type MetroStationSheet } from '../../core/metro-station';
+import {
+  metroFullName,
+  metroRowSpoken,
+  metroRowView,
+  metroStationSheet,
+  type MetroSearchRow,
+  type MetroStationSheet,
+} from '../../core/metro-station';
 import type { MetroMark } from '../../core/metro-style';
 import type { MetroSelection } from '../../renderer-api';
 import { buttonNameHtml } from '../../ui/button-name';
@@ -40,6 +47,16 @@ const order = (l: MetroLine) => {
 export function lineOrder<T extends { line: MetroLine } | MetroLine>(xs: readonly T[]): T[] {
   const l = (x: T) => ('line' in x ? x.line : x) as MetroLine;
   return [...xs].sort((a, b) => order(l(a)) - order(l(b)) || (l(a).id < l(b).id ? -1 : 1));
+}
+
+/** A station's search row inside its button, the same in search and in the trip planner's picker: the spoken name and lines, the 捷運
+ *  chip, then the name over its lines' discs. `text`: the class of the visible text (each list styles its own). */
+export function metroHitHtml(r: Pick<MetroSearchRow, 'name' | 'lines'>, lang: Lang, text = 'search-hit-text'): string {
+  const lines = lineOrder(r.lines);
+  const spoken = `${metroFullName(r.name, lang)}${tr(lang, '，', ', ')}${lines.map(l => (lang === 'en' && l.nameEn) || l.nameZh).join(tr(lang, '、', ', '))}`;
+  return `${buttonNameHtml(spoken)}<em aria-hidden="true">${tr(lang, '捷運', 'MRT')}</em><span class="${text}" aria-hidden="true">${esc(r.name)}<span class="ms-hit-lines">${lines
+    .map(l => lineDisc(l, 'ms-disc is-hit'))
+    .join('')}</span></span>`;
 }
 
 /** The card's HTML for `sheet`. `canPlan`: the plan-a-trip-here button shows. Everything spoken is in `.sr-only` text: the visible parts

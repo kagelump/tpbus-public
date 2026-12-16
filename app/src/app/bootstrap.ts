@@ -2212,6 +2212,7 @@ export function bootstrap(env: AppEnv): void {
             .flatMap(p =>
               p ? [{ kind: 'stop' as const, name: nameFor(uiLang(), p.name, p.nameEn), lat: p.lat, lon: p.lon, locationId: p.id }] : [],
             ),
+        metro: metroMap.network,
         places: {
           get state() {
             return placeSource.state;
@@ -2219,7 +2220,8 @@ export function bootstrap(env: AppEnv): void {
           ensure: () => placeSource.ensure(),
           rows: q => {
             const f = userFix();
-            return placeSource.search(q, uiLang(), f ? { lat: f.lat, lon: f.lon } : null);
+            // More than it shows: a station's exits and same-named places fold under its row.
+            return placeSource.search(q, uiLang(), f ? { lat: f.lat, lon: f.lon } : null, 16);
           },
           refine: q => placeSource.refine(q),
         },

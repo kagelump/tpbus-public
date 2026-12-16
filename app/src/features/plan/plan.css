@@ -832,3 +832,7 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   font: inherit;
   color: inherit;
 }
+#plan-picker .metro-hit .ms-hit-lines {
+  display: block;
+  margin: 2px 0 0 -3px;
+}
