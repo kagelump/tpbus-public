@@ -244,9 +244,10 @@ export function observedWait(net: TransitNetwork, trips: TripIndex): WaitProvide
  * fetches them; without it every stop has its row. Trains have no rows.
  */
 export function snapshotWait(net: TransitNetwork, trips: TripIndex, at: number, stops?: ReadonlySet<number>): WaitProvider {
-  const pi = new Map(net.patterns.map((p, i) => [p, i] as const));
+  // By route direction: the planner may plan on a copy of the network (measured ride times) with the same patterns in the same order.
+  const pi = new Map(net.patterns.map((p, i) => [`${p.routeId}:${p.direction}`, i] as const));
   return (pattern, pos, readyAt) => {
-    const i = pi.get(pattern);
+    const i = pi.get(`${pattern.routeId}:${pattern.direction}`);
     const stop = pattern.stops[pos]!;
     if (i === undefined || pattern.rail || (stops && !stops.has(stop))) return headwayWait(pattern, pos, readyAt);
     const trip = trips.next(i, pos, at / 1000, Math.min(pos + 1, pattern.stops.length - 1));

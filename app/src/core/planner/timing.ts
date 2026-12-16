@@ -36,6 +36,8 @@ const TAIPEI_OFFSET_S = 8 * 3600;
  * measure for as many again), so a shorter guess sends riders to stops where no bus comes.
  */
 export const UNKNOWN_HEADWAY_MIN = 60;
+/** A measured headway longer than this (a route seen once or twice in a band) is planned as this. */
+const MAX_GUESSED_HEADWAY_MIN = 90;
 /** The planner does not plan around a first bus further off than this. */
 export const MAX_FIRST_BUS_WAIT_S = 45 * 60;
 
@@ -112,7 +114,11 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt) => {
   const h = weekdayPeak ? t.peak : t.offPeak;
   // Waiting for a first bus already includes its arrival; a random arrival only applies once the route runs.
   if (firstWaitS > 0) return { waitS: firstWaitS, source: h ? 'headway' : 'unknown' };
-  if (!h) return { waitS: (UNKNOWN_HEADWAY_MIN * 60) / 2, maxS: UNKNOWN_HEADWAY_MIN * 60, source: 'unknown' };
+  if (!h) {
+    // No published headway: how often its buses were seen at this time of day, else the hourly guess. Either way a guess (`unknown`).
+    const guess = Math.min(pattern.measuredHeadwayMin ?? UNKNOWN_HEADWAY_MIN, MAX_GUESSED_HEADWAY_MIN);
+    return { waitS: (guess * 60) / 2, maxS: guess * 60, source: 'unknown' };
+  }
   return { waitS: ((h[0] + h[1]) / 2) * 30, maxS: h[1] * 60, headwayS: ((h[0] + h[1]) / 2) * 60, source: 'headway' };
 };
 

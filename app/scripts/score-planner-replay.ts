@@ -10,6 +10,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import type { TransitNetwork } from '../src/core/planner/network';
 import { accessLocations } from '../src/core/planner/live';
+import { parseRideTimes, rideBucket, timedNetwork } from '../src/core/planner/ride-times';
 import { ACCESS_MAX_M, plan } from '../src/core/planner/router';
 import { headwayWait, type WaitProvider } from '../src/core/planner/timing';
 import { loadPlannerFeeds } from './planner-feeds';
@@ -99,13 +100,26 @@ const live: Record<string, (c: ReplayOd['cases'][number], at: number) => WaitPro
   liveAll: (_c, at) => snapshotWait(net, tripIndex, at),
 };
 const report: Record<string, unknown> = { day, passes: passes.length, trips: trips.length, trains: trains.length, patternsObserved, hops };
-for (const mode of [...Object.keys(modes), ...Object.keys(live)]) {
-  const { wait, net: planNet } = modes[mode] ?? { net };
+// --ride-times pack.json (scripts/build-ride-times.ts, fitted on OTHER days): measured ride times and headways (core/planner/ride-times.ts),
+// with the default waits (measured) and with live waits near the start (measuredLive).
+const RIDE_TIMES = arg('--ride-times');
+const rideTimes = RIDE_TIMES ? parseRideTimes(JSON.parse(readFileSync(RIDE_TIMES, 'utf8'))) : null;
+if (RIDE_TIMES && !rideTimes) throw new Error(`${RIDE_TIMES}: not a ride-times pack`);
+const timed = new Map<number, TransitNetwork>();
+const timedAt = (at: number) => {
+  const b = rideBucket(at);
+  return timed.get(b) ?? timed.set(b, timedNetwork(net, rideTimes!, b)).get(b)!;
+};
+const measured = rideTimes ? ['measured', 'measuredLive'] : [];
+for (const mode of [...Object.keys(modes), ...Object.keys(live), ...measured]) {
+  const { wait, net: fixedNet } = modes[mode] ?? { net };
   const results: (ReplayResult & { time: string; band: string })[] = [];
   for (const time of od.times)
     for (const c of od.cases) {
       const departAt = Date.parse(`${day}T${time}:00+08:00`);
-      const p = plan(planNet, { from: c.from, to: c.to, departAt }, { wait: live[mode]?.(c, departAt) ?? wait });
+      const planNet = mode.startsWith('measured') ? timedAt(departAt) : fixedNet;
+      const liveWaits = mode === 'measuredLive' ? live.liveFirst! : live[mode];
+      const p = plan(planNet, { from: c.from, to: c.to, departAt }, { wait: liveWaits?.(c, departAt) ?? wait });
       results.push({ ...replayCase(net, tripIndex, oracle, { id: c.id, departAt, plan: p }, c), time, band: c.band });
     }
   const all = summarize(results);

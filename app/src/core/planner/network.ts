@@ -50,6 +50,8 @@ export interface Pattern {
   legacyHeadway: string | null;
   /** A rail service (core/planner/rail.ts): its stops are MRT stations, its times the timetable's. Absent for a bus route. */
   rail?: RailPatternInfo;
+  /** Observed minutes between buses at this time of day (core/planner/ride-times.ts), for routes that publish no headway. */
+  measuredHeadwayMin?: number;
 }
 
 export interface TransitNetwork {
