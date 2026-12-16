@@ -36,6 +36,8 @@ export interface MetroStationsDeps {
   planTo: ((p: { name: string; lat: number; lon: number }) => void) | null;
   /** The rider's fix, for the nearest exit. */
   fix(): { lat: number; lon: number } | null;
+  /** A station's card opened (search or a tap): where it is, for the home sheet to rank around. */
+  opened?(at: { lat: number; lon: number }): void;
 }
 
 export interface MetroStations {
@@ -105,6 +107,7 @@ export function createMetroStations(net: MetroNetwork, d: MetroStationsDeps): Me
     const sheet = render();
     if (!sheet) return;
     d.select(metroSelection(net, mark, complex, d.fix()));
+    d.opened?.({ lat: mark.lat, lon: mark.lon });
     d.announce(metroAnnounce(sheet, d.lang()));
     clearInterval(timer);
     timer = setInterval(render, CARD_REFRESH_MS);

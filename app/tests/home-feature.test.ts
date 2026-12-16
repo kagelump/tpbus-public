@@ -495,4 +495,40 @@ describe('HomePanel live times', () => {
     expect(document.getElementById('home')!.hasAttribute('inert')).toBe(false);
     expect(log).toEqual(['start', 'stop', 'start']);
   });
+
+  it('a station opened far from the stop the person left ranks around the station: the note no longer names that stop', () => {
+    document.body.innerHTML = HOME_DOM;
+    const panel = new HomePanel({
+      watch: () => ({ start: () => {}, stop: () => {} }),
+      data: () => ({
+        index: INDEX,
+        places: PLACES,
+        locToPlace: new Map(PLACES.flatMap(p => p.locations.map(l => [l.id, p] as const))),
+      }),
+      favorites: () => [],
+      recents: new RecentsStore(memoryKv() as never),
+      lang: () => 'en',
+      topPx: () => 60,
+      openSide: () => {},
+      openRoute: () => {},
+      unstar: () => {},
+      onHeight: () => {},
+      onActiveCard: () => {},
+      latestFix: () => null,
+      announce: () => {},
+    });
+    const home = document.getElementById('home')!;
+    panel.show(1);
+    panel.showStop(L1.id, L1); // a stop closed: the sheet ranks around it and says so
+    expect(panel.origin?.source).toBe('stop');
+    expect(home.querySelector('.home-note')?.textContent).toContain('Near 站');
+    // A station opened next to that stop (within the at-hand radius) leaves the ranking alone.
+    panel.showPlace({ lat: L1.lat, lon: L1.lon + 0.0005 });
+    expect(panel.origin?.source).toBe('stop');
+    // One opened across town (from search): the map shows the station, and the sheet ranks around it with no stale note.
+    panel.showPlace({ lat: FAR.lat, lon: FAR.lon });
+    expect(panel.origin).toMatchObject({ source: 'area', lat: FAR.lat, lon: FAR.lon });
+    expect(home.querySelector('.home-note')).toBeNull();
+    expect(home.textContent).not.toContain('Near 站');
+  });
 });
