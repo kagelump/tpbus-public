@@ -405,18 +405,21 @@ export class PlanPicker {
   /** The MRT network and its marks (a station's point), once loaded (null: none to load); `metroP` while loading. */
   private metro: { net: MetroNetwork; marks: readonly MetroMark[] } | null | undefined;
   private metroP: Promise<unknown> | null = null;
+  /** When the network last came back null: an offline moment or a slow load, so typing asks again only after a while. */
+  private metroNullAt = 0;
 
   /** Stations matching `q`; the first station-shaped query loads the network, and the list redraws when it is in. */
   private stations(q: string, lang: Lang): MetroSearchRow[] {
     if (!this.d.metro || !wantsMetro(q)) return [];
     if (this.metro) return searchMetroStations(this.metro.net, this.metro.marks, q, lang);
-    if (this.metro === null) return [];
+    if (this.metro === null && Date.now() - this.metroNullAt < 30_000) return [];
     this.metroP ??= this.d
       .metro()
       .then(net => {
-        // No network (not available here): remembered, so typing does not ask again.
+        // No network (offline, timed out, or not here): not asked again for 30 s, so each keystroke does not load it again.
         this.metro = net && { net, marks: metroMarks(net) };
-        if (!net) return;
+        this.metroP = null;
+        if (!net) return void (this.metroNullAt = Date.now());
         this.render();
       })
       .catch(() => (this.metroP = null));

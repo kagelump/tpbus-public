@@ -373,6 +373,6 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
   // Two English rows that still read the same (two 加油站, both NE SW): the Chinese street is the only thing that tells them apart.
   if (lang === 'en')
     for (const h of out.filter(h => out.some(o => o !== h && o.kind === 'place' && o.label === h.label && o.sub === h.sub)))
-      if (where.get(h)) h.sub = `${where.get(h)} · ${h.sub}`;
+      if (where.get(h) && !h.sub.includes(where.get(h)!)) h.sub = `${where.get(h)} · ${h.sub}`;
   return out;
 }
