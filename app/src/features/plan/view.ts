@@ -15,11 +15,13 @@ import {
   leaveAtParts,
   leaveAtText,
   mapsWalkUrl,
+  otherTimeZone,
   type MapsTarget,
   type MapsWalk,
   type OptionRow,
   type PlanStep,
   rideColour,
+  startFarAway,
 } from './model';
 import { mascotSvg } from '../../ui/mascot';
 import { exitRingHtml, ICON, paletteColor, rideCompactHtml, routeChipHtml, walkMarkHtml, whenHtml } from './ride-view';
@@ -285,6 +287,16 @@ function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
     const why = v.plan?.empty;
     const leaveAt = v.trip.departAt !== null;
     const m = v.withMetro;
+    if (why === 'noStopsNearOrigin' && startFarAway(v.from, v.to))
+      return stateHtml(
+        tr(lang, '你的位置不在服務範圍內', 'Your location is outside the service area'),
+        tr(
+          lang,
+          '搭巴啦規劃大台北地區的公車和捷運。選一個出發地，就能看到路線。',
+          'Dabala plans buses and the MRT in the Taipei area. Choose a start to see routes.',
+        ),
+        [['pick-from', tr(lang, '更改出發地', 'Change start')]],
+      );
     if (why === 'noStopsNearOrigin')
       return stateHtml(
         tr(lang, `出發地 1 公里內沒有公車站${m ? '或捷運站' : ''}`, `No bus stops${m ? ' or stations' : ''} within 1 km of the start`),
@@ -353,7 +365,9 @@ export function planSheetHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string 
 <div class="pl-head"><div class="pl-ends">${endRowHtml('from', v, lang)}${endRowHtml('to', v, lang)}</div>
 <div class="pl-head-btns"><button type="button" class="pl-close" aria-label="${tr(lang, '關閉路線規劃', 'Close route planning')}">✕</button><button type="button" class="pl-swap" aria-label="${tr(lang, '對調出發地和目的地', 'Swap start and destination')}"${canSwap ? '' : ' aria-disabled="true"'}>⇅</button></div></div>
 <div class="pl-scroll">
-<div class="pl-when"><button type="button" class="pl-time-chip${leaveAt ? ' is-set' : ''}" aria-expanded="${!!ui.timePanel}">${esc(leaveAtText(v.trip.departAt, ui.now, lang))} ▾</button><span class="pl-live-note" aria-live="polite">${esc(liveNoteText(v, lang))}</span></div>
+<div class="pl-when"><button type="button" class="pl-time-chip${leaveAt ? ' is-set' : ''}" aria-expanded="${!!ui.timePanel}">${esc(leaveAtText(v.trip.departAt, ui.now, lang))} ▾</button>${
+    otherTimeZone(ui.now) ? `<span class="pl-tz">${tr(lang, '台北時間', 'Taipei time')}</span>` : ''
+  }<span class="pl-live-note" aria-live="polite">${esc(liveNoteText(v, lang))}</span></div>
 ${ui.timePanel ? timePanelHtml(ui.timePanel.departAt, lang, ui) : ''}
 ${noticeHtml(v, lang)}
 ${bodyHtml(v, lang, ui)}

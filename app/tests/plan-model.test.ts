@@ -1,6 +1,7 @@
 // features/plan/model: the planner sheet's option rows and map lines, from a hand-built plan.
 import { describe, expect, it } from 'vitest';
 import {
+  startFarAway,
   clampLeaveAt,
   dayChip,
   defaultLeaveAt,
@@ -318,5 +319,19 @@ describe('walkSpoken', () => {
     expect(walkSpoken(6, routed, 'en')).toBe('Walk about 6 min (about 450 m along mapped walkways)');
     // A walk the map could not route stays a straight-line estimate.
     expect(walkSpoken(6, { ...routed, walk: { ...routed.walk, source: 'straight' } }, 'zh-Hant')).toContain('直線');
+  });
+});
+
+describe('startFarAway (planning from far outside the area)', () => {
+  const SHILIN = { lat: 25.0935, lon: 121.526 };
+  it('is your location outside greater Taipei and far from the destination', () => {
+    expect(startFarAway({ lat: 30.33, lon: 130.5, you: true }, SHILIN)).toBe(true); // Yakushima
+    expect(startFarAway({ lat: 22.99, lon: 120.2, you: true }, SHILIN)).toBe(true); // Tainan
+  });
+  it('is not a chosen start, a start in the area, or a missing end', () => {
+    expect(startFarAway({ lat: 30.33, lon: 130.5, you: false }, SHILIN)).toBe(false);
+    expect(startFarAway({ lat: 25.047, lon: 121.517, you: true }, SHILIN)).toBe(false); // Taipei Main
+    expect(startFarAway(null, SHILIN)).toBe(false);
+    expect(startFarAway({ lat: 30.33, lon: 130.5, you: true }, null)).toBe(false);
   });
 });

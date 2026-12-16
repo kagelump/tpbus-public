@@ -358,10 +358,11 @@ export class SceneController implements SceneAnimator {
       this.interactivity.interactive(interactive);
     }
     const t3 = nowMs();
-    // Only a full stop sheet covers the whole map. A full route sheet always leaves map showing: a band above it in portrait
-    // (routeFullPx keeps the map controls clear), a column beside the landscape side sheet. On iOS an obscured map is hidden outright, so
-    // marking the route sheet as covering turned that band black.
-    this.a.buses?.setObscured(this.p <= -0.9 && !this.routePad);
+    // Only a full stop sheet covers the whole map. A full sheet in the route geometry always leaves map showing: a band above it in
+    // portrait (routeFullPx keeps the map controls clear), a column beside the landscape side sheet. That geometry is the route sheet's
+    // and also the plan, place search and trip sheets' (they have no route band). On iOS an obscured map is hidden outright, so marking
+    // any of them as covering turned that band black.
+    this.a.buses?.setObscured(this.p <= -0.9 && !this.routePad && !this.geometry.get().fullLeavesMap);
     this.onFrame(f, this.p);
     const t4 = nowMs();
     if (prof.on) {

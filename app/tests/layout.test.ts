@@ -100,7 +100,7 @@ describe('shell/layout formulas', () => {
 
   it('sheetGeometry: route uses the route band for its top, stop and free the top bar (or the one passed in)', () => {
     const m = { vp: { w: 390, h: 780 }, safeTop: 47, searchBarBottom: 105, journeyBottom: 0, tabsPaddingBottom: 42 };
-    expect(sheetGeometry('route', m)).toEqual({ topPx: 159, padRight: 0, fullPx: 611, sheetPx: 390, peekPx: 182 });
+    expect(sheetGeometry('route', m)).toEqual({ topPx: 159, padRight: 0, fullPx: 611, sheetPx: 390, peekPx: 182, fullLeavesMap: true });
     expect(sheetGeometry('stop', m)).toEqual({ topPx: 117, padRight: 0, fullPx: 780, sheetPx: 468, peekPx: 182 });
     expect(sheetGeometry('stop', { ...m, topBar: 99 }).topPx).toBe(99);
     expect(sheetGeometry('free', m)).toEqual(sheetGeometry('stop', m));
@@ -156,7 +156,7 @@ describe('Layout', () => {
     const writes: SheetGeometry[] = [];
     layout.state.subscribe(st => writes.push(st.sheet));
     layout.configureSheet('route');
-    expect(layout.sheet).toEqual({ topPx: 159, padRight: 0, fullPx: 611, sheetPx: 390, peekPx: 182 });
+    expect(layout.sheet).toEqual({ topPx: 159, padRight: 0, fullPx: 611, sheetPx: 390, peekPx: 182, fullLeavesMap: true });
     expect(writes).toHaveLength(1); // one write per configure
     layout.sheetCell.set({ ...layout.sheet, peekPx: 30 }); // the controller's own closeTo writes the handle peek on the way to the map
     const g = layout.configureSheet('free');

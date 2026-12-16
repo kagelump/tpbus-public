@@ -7,7 +7,7 @@ import type { Detent, PlanEndpoint, PlanFrame } from '../../core/navigation';
 import type { StaticIndex } from '../../core/types';
 import type { SemanticHighlight } from '../../renderer-api';
 import type { PlanController, PlanTrip, PlanView } from './controller';
-import { optionLines, optionShape } from './model';
+import { optionLines, optionShape, startFarAway } from './model';
 import type { PlanSheetView } from './view';
 import type { TripController } from '../trip/controller';
 import type { TripView } from '../trip/model';
@@ -242,7 +242,13 @@ export class PlanScreen {
   private frameEnds(v: PlanView): void {
     if (this.framedKey !== null) return;
     // The resolved ends (your location included) once both are known; before that, the trip's ends that have a point of their own.
-    const ends = v.from && v.to ? [v.from, v.to] : [v.trip.from, v.trip.to].flatMap(e => (e && e.kind !== 'you' ? [e] : []));
+    // From your location far outside the area: the destination alone (both together framed whatever lies between, an unrelated place).
+    const ends =
+      v.from && v.to
+        ? startFarAway(v.from, v.to)
+          ? [v.to]
+          : [v.from, v.to]
+        : [v.trip.from, v.trip.to].flatMap(e => (e && e.kind !== 'you' ? [e] : []));
     const key = ends.map(e => `${e.lat.toFixed(5)},${e.lon.toFixed(5)}`).join('|');
     if (!ends.length || key === this.endsKey) return;
     this.endsKey = key;

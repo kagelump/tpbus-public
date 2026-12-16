@@ -125,6 +125,7 @@ export function sheetGeometry(
       fullPx: routeFullPx(m.vp, m.journeyBottom, topBarPx(m.searchBarBottom), controlsTop),
       sheetPx: routeSheetPx(m.vp),
       peekPx: routePeekPx(m.vp, m.tabsPaddingBottom),
+      fullLeavesMap: true,
     };
   }
   return {
@@ -216,7 +217,8 @@ export class Layout {
     }
     const top = { topPx: topBar ?? topBarPx(env.searchBarBottomPx()), padRight: 0, fullPx: stopFullPx(vp, env.journeyBottomPx()) };
     if (kind === 'free') {
-      this.sheetCell.set({ ...this.sheet, ...top });
+      const { fullLeavesMap: _, ...kept } = this.sheet; // the full height is the stop's again: it covers the map
+      this.sheetCell.set({ ...kept, ...top });
       return top;
     }
     const g = { ...top, sheetPx: stopSheetPx(vp), peekPx: stopPeekPx(vp, env.tabsPaddingBottomPx()) };

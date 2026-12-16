@@ -160,6 +160,13 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   background: #146d50;
   color: #fff;
 }
+/* The plan's times are Taipei's: said only when the phone keeps another time zone (model otherTimeZone). */
+#plan-sheet .pl-tz {
+  margin-right: auto;
+  font-size: 12px;
+  color: var(--muted, #5b6670);
+  white-space: nowrap;
+}
 #plan-sheet .pl-live-note {
   font-size: 12px;
   color: var(--muted, #5b6670);
@@ -699,7 +706,8 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 2px 14px calc(6px + env(safe-area-inset-bottom));
+  /* --pk-keyboard (PlanPicker): the iOS keyboard's cover, so the list's last rows scroll above it. */
+  padding: 2px 14px calc(6px + max(env(safe-area-inset-bottom), var(--pk-keyboard, 0px)));
   gap: 8px;
   overflow-y: auto;
 }

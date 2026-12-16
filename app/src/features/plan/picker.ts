@@ -310,7 +310,7 @@ export class PlanPicker {
     this.end = end;
     this.offerYou = offerYou;
     const lang = this.d.lang();
-    this.el.innerHTML = `<div class="pk-head"><button type="button" class="pk-back" aria-label="${tr(lang, '返回路線規劃', 'Back to the trip')}">‹</button><input class="pk-input" type="search" enterkeyhint="search" autocomplete="off" placeholder="${
+    this.el.innerHTML = `<div class="pk-head"><button type="button" class="pk-back" aria-label="${tr(lang, '返回路線規劃', 'Back to the trip')}">‹</button><input class="pk-input" type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="${
       end === 'from'
         ? tr(lang, '出發地：站牌、地點或地址', 'Start: stop, place or address')
         : tr(lang, '目的地：站牌、地點或地址', 'Destination: stop, place or address')
@@ -330,7 +330,41 @@ export class PlanPicker {
     });
     this.el.hidden = false;
     this.render();
-    this.input.focus();
+    this.trackKeyboard(true);
+    // The sheet is still rising to full here, so the box sits where the keyboard will be: iOS (which does not resize the layout for
+    // its keyboard) would scroll the whole page up to reveal it, and the box ended above the screen once the sheet was at full.
+    this.input.focus({ preventScroll: true });
+  }
+
+  // ── The iOS keyboard. The page is fixed and never scrolls; iOS scrolls it anyway to reveal a focused box, and keeps that offset after
+  // the keyboard closes (a gap above the sheet). While the picker is open the page is held at the top, and the list ends above the
+  // keyboard (--pk-keyboard: how much of the layout the keyboard covers), so its last rows can be reached.
+  private tracking = false;
+  private readonly fitKeyboard = () => {
+    const w = this.el.ownerDocument.defaultView;
+    if (!w) return;
+    if (w.scrollX || w.scrollY) w.scrollTo(0, 0);
+    const vv = w.visualViewport;
+    const covered = vv ? Math.max(0, Math.round(w.innerHeight - vv.height - vv.offsetTop)) : 0;
+    this.el.style.setProperty('--pk-keyboard', `${covered}px`);
+  };
+  private trackKeyboard(on: boolean) {
+    const w = this.el.ownerDocument.defaultView;
+    if (!w || on === this.tracking) return;
+    this.tracking = on;
+    const vv = w.visualViewport;
+    if (on) {
+      w.addEventListener('scroll', this.fitKeyboard);
+      vv?.addEventListener('resize', this.fitKeyboard);
+      vv?.addEventListener('scroll', this.fitKeyboard);
+      this.fitKeyboard();
+      return;
+    }
+    w.removeEventListener('scroll', this.fitKeyboard);
+    vv?.removeEventListener('resize', this.fitKeyboard);
+    vv?.removeEventListener('scroll', this.fitKeyboard);
+    this.el.style.removeProperty('--pk-keyboard');
+    if (w.scrollX || w.scrollY) w.scrollTo(0, 0);
   }
 
   /** `silent`: the plan is leaving (unmount), so the sheet is the next screen's and map mode is not undone on it. */
@@ -342,6 +376,7 @@ export class PlanPicker {
       this.mapOpen = false;
       if (!silent) this.d.mapMode(false);
     }
+    this.trackKeyboard(false);
     this.el.hidden = true;
     this.el.innerHTML = '';
   }
