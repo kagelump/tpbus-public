@@ -90,6 +90,18 @@ describe('exceptions for PostHog error tracking', () => {
     expect(namedFailureProperties('worker_failed').$exception_fingerprint).toBe('worker_failed:none');
   });
 
+  it('splits a named failure by its source (a city feed or a data file), with an unknown source counted as other', () => {
+    expect(namedFailureProperties('feed_unavailable', 'timeout', 'tc')).toEqual({
+      $exception_list: [
+        { type: 'feed_unavailable', value: 'timeout tc', mechanism: { type: 'named_failure', handled: true, synthetic: true } },
+      ],
+      $exception_level: 'warning',
+      $exception_fingerprint: 'feed_unavailable:timeout:tc',
+      failure_source: 'tc',
+    });
+    expect(namedFailureProperties('static_data_failed', 'fetch', 'nowhere' as never).failure_source).toBe('other');
+  });
+
   it('limits exceptions per kind and per page load', () => {
     const allow = exceptionLimiter(5, 2);
     const a = namedFailureProperties('ota_failed', 'verify'),

@@ -4,7 +4,8 @@ import { RENDERER_STATES } from '../measurement/startup-state';
 import { BRIDGE_WAITS } from '../measurement/native-calls';
 
 const sources = ['map', 'search', 'stop_sheet', 'route_sheet', 'favorites', 'reminder'] as const;
-const searchModes = ['text', 'route_keypad'] as const;
+// `plan_place`: the trip planner's start or destination box (features/plan/picker).
+const searchModes = ['text', 'route_keypad', 'plan_place'] as const;
 // Responsiveness (measurement/responsiveness.ts): bucketed durations and the app's phase, never a raw timing or what was on screen.
 const phases = ['startup', 'running'] as const;
 const stallDurations = ['200_500ms', '500ms_1s', '1s_plus'] as const;
@@ -65,6 +66,14 @@ export const CATALOG_FIELDS = {
     lang: ['zh', 'en'],
     low_power: ['yes', 'no'],
     favorites: ['0', '1_5', '6_plus'],
+    // How the summary was sent: as the app went to the background, as the page was left, or at the next launch from the copy kept
+    // while the session ran (the app was killed or crashed in the foreground; its duration then runs to the last copy).
+    ended: ['hidden', 'left', 'restored'],
+    // The screen's shorter side in CSS pixels: under 480 (phone), 480 to 600 (large phone, folded-out foldable), 600 and up (tablet).
+    form_factor: ['phone', 'large', 'tablet', 'unknown'],
+    reduced_motion: ['yes', 'no'],
+    // The device clock was clearly wrong (#263): riders saw "check the device clock" instead of times.
+    clock_off: ['yes', 'no', 'unknown'],
   },
   // One event per search attempt (replaced search_started, _results_shown, _no_results, _abandoned and _unavailable on 2026-12-15; never reuse those names): how it ended, what kind
   // of result was chosen and how far down, and what the list showed last. "No results" is `abandoned` with `last: empty`.
@@ -75,6 +84,27 @@ export const CATALOG_FIELDS = {
     rank: ['1', '2_3', '4_plus', 'none'],
     last: ['results', 'empty', 'loading', 'none'],
     saw_empty: ['yes', 'no'],
+  },
+  // One per visit to the trip planner (features/plan/telemetry), when the rider leaves it or starts the trip: the best answer it gave,
+  // why there was none, how many options, whether the rider picked another than the first, whether live times came in.
+  plan_ended: {
+    outcome: ['started', 'left', 'other'],
+    result: ['options', 'no_stops_near_start', 'no_stops_near_end', 'no_route', 'blocked', 'not_planned'],
+    problem: ['no_origin', 'no_destination', 'no_location', 'location_denied', 'same', 'none'],
+    options: counts,
+    changed_option: ['yes', 'no'],
+    live: ['yes', 'no'],
+    metro: ['yes', 'no'],
+  },
+  // One per active trip (after Start), at its end: how far it got, whether the rider was seen boarding, how often it re-planned.
+  trip_ended: {
+    outcome: ['arrived', 'ended', 'other'],
+    furthest: ['walk', 'wait', 'ride', 'get_off', 'final_walk', 'arrived'],
+    boarded: ['yes', 'no'],
+    replans: ['0', '1', '2_plus'],
+    rides: ['0', '1', '2_plus'],
+    rail: ['yes', 'no'],
+    duration: ['under_5m', '5_15m', '15_30m', '30_60m', '60m_plus'],
   },
   stop_selected: { source: sources },
   route_selected: { source: sources },

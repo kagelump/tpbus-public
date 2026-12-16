@@ -1,6 +1,7 @@
 import type { MeasurementContext } from '../measurement/context';
 import { createDelivery, type DeliveryPolicy, type Sink } from '../measurement/delivery';
 import { reminderCauses, type OpenList } from '../measurement/causes';
+import type { FailureSource } from '../measurement/failures';
 
 /**
  * Named error codes, each with a bounded list of causes. Together they cover every failure class the app has (startup, feeds, static
@@ -33,18 +34,19 @@ const metricLimits = {
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CAUSES;
+export type { FailureSource } from '../measurement/failures';
 export type ErrorCause<C extends ErrorCode = ErrorCode> = (typeof ERROR_CAUSES)[C][number];
 /**
  * One `[code, cause?]` pair per code, so a cause can only go with its own code, even when the code is a union-typed variable. A helper
  * that forwards an error takes `...args: ErrorArgs` and spreads it; a generic `<C>(code: C, cause?: ErrorCause<C>)` does not type-check.
  */
-export type ErrorArgs = { [C in ErrorCode]: [code: C, cause?: ErrorCause<C>] }[ErrorCode];
+export type ErrorArgs = { [C in ErrorCode]: [code: C, cause?: ErrorCause<C>, source?: FailureSource] }[ErrorCode];
 type Breadcrumb = (typeof breadcrumbs)[number];
 type SpanName = (typeof spans)[number];
 type MetricName = keyof typeof metricLimits;
 
 export interface Observability {
-  /** A named failure, optionally with its bounded cause. Never an exception message, stack or free-form label. */
+  /** A named failure, optionally with its bounded cause and where it happened. Never an exception message, stack or free-form label. */
   error(...args: ErrorArgs): void;
   breadcrumb(name: Breadcrumb): void;
   timing(name: SpanName, durationMs: number, outcome: 'ok' | 'failed'): void;
@@ -91,7 +93,7 @@ export function createObservability(
     }
   };
   return {
-    error(code: string, cause?: string) {
+    error(code: string, cause?: string, _source?: string) {
       // An unknown code or cause is counted, not dropped, and its value is never sent.
       // typeof first: Object.hasOwn coerces its key, so an object whose toString names a code would otherwise be sent as itself.
       const known: ErrorCode = typeof code === 'string' && Object.hasOwn(ERROR_CAUSES, code) ? (code as ErrorCode) : 'unclassified';

@@ -30,8 +30,14 @@ export function wireUsage(d: UsageDeps, load = () => import('../measurement/sess
   const later = (fn: (s: SessionSummary) => void) => (summary ? fn(summary) : void waiting.push(fn));
   void load().then(
     m => {
-      summary = new m.SessionSummary({ analytics: d.telemetry.analytics, now: () => performance.now(), state: d.state });
+      summary = new m.SessionSummary({
+        analytics: d.telemetry.analytics,
+        now: () => performance.now(),
+        state: d.state,
+        store: m.pageStore,
+      });
       for (const fn of waiting.splice(0)) fn(summary);
+      m.keepSession(summary);
     },
     () => {
       // No summary this page load: events go straight on, as they did before the summary existed.
@@ -43,9 +49,9 @@ export function wireUsage(d: UsageDeps, load = () => import('../measurement/sess
   d.screen.subscribe(st => later(s => s.use(st.mounted)));
   // A warm session starts on the screen that was left open, so that screen counts as used.
   document.addEventListener('visibilitychange', () =>
-    later(s => (document.visibilityState === 'visible' ? (s.resume(), s.use(d.screen.get().mounted)) : s.end())),
+    later(s => (document.visibilityState === 'visible' ? (s.resume(), s.use(d.screen.get().mounted)) : s.end('hidden'))),
   );
-  d.telemetry.onLeave(() => later(s => s.end()));
+  d.telemetry.onLeave(() => later(s => s.end('left')));
   // The route sheet's "Today's timetable" is a <details>: its toggle does not bubble, so listen while it is captured.
   document.addEventListener(
     'toggle',
@@ -68,6 +74,8 @@ function passThrough(analytics: Analytics): SessionSummary {
     launched: noop,
     resume: noop,
     end: noop,
+    sendRestored: noop,
+    checkpoint: noop,
   } as unknown as SessionSummary;
 }
 

@@ -4,6 +4,7 @@
 // (2026-12-15). A message keeps the error's own ASCII words but never a URL, quoted or non-ASCII text, a number of 2+ digits or more than MAX_MESSAGE characters, and a
 // frame keeps only the script's path, function, line and column.
 import { ERROR_CAUSES, type ErrorArgs, type ErrorCode } from '../observability';
+import { failureSource } from './failures';
 
 export interface ExceptionFrame {
   readonly platform: 'web:javascript';
@@ -23,6 +24,8 @@ export interface ExceptionProperties {
   }[];
   readonly $exception_level: 'error' | 'warning';
   readonly $exception_fingerprint?: string;
+  /** A named failure's source (observability `FAILURE_SOURCES`): which city's feed or which data file. */
+  readonly failure_source?: string;
 }
 
 export type ExceptionMechanism = 'onerror' | 'onunhandledrejection' | 'generic';
@@ -119,14 +122,19 @@ export function exceptionProperties(error: unknown, mechanism: ExceptionMechanis
 }
 
 /** `$exception` properties for a named failure: its code is the type, its cause the message, and the two its issue. */
-export function namedFailureProperties(...[code, cause]: ErrorArgs): ExceptionProperties {
+export function namedFailureProperties(...[code, cause, source]: ErrorArgs): ExceptionProperties {
   const known: ErrorCode = typeof code === 'string' && Object.hasOwn(ERROR_CAUSES, code) ? code : 'unclassified';
   const causes: readonly string[] = ERROR_CAUSES[known];
   const why = cause !== undefined && causes.includes(cause) ? cause : cause === undefined ? 'none' : 'other';
+  // A source splits the issue (one per city's feed), and its own per-kind limit applies to each.
+  const where = source === undefined ? null : failureSource(source);
   return {
-    $exception_list: [{ type: known, value: why, mechanism: { type: 'named_failure', handled: true, synthetic: true } }],
+    $exception_list: [
+      { type: known, value: where ? `${why} ${where}` : why, mechanism: { type: 'named_failure', handled: true, synthetic: true } },
+    ],
     $exception_level: 'warning',
-    $exception_fingerprint: `${known}:${why}`,
+    $exception_fingerprint: where ? `${known}:${why}:${where}` : `${known}:${why}`,
+    ...(where ? { failure_source: where } : {}),
   };
 }
 
