@@ -3,7 +3,7 @@
 // An answer never waits for a download: the first one stands in with the timetable, marked as loading.
 import { describe, expect, it } from 'vitest';
 import { withIntercity, type IntercityBundle } from '../src/core/intercity';
-import type { IntercityMode } from '../src/core/intercity-arrivals';
+import { KL_ETA_LEAD_S, type IntercityMode } from '../src/core/intercity-arrivals';
 import { FAIL_BACKOFF_MS, IntercityService, REUSE_MS, type KlTransport } from '../src/services/intercity';
 import type { ArrivalsResult, StaticIndex } from '../src/core/types';
 
@@ -67,7 +67,7 @@ describe('IntercityService', () => {
     expect(first.intercityPending).toBe(true);
     await settle();
     const r = await svc.augment(empty(), idx, ['tpe:L1']);
-    expect(r.arrivals).toMatchObject([{ routeId: 'kl:R1', etaSeconds: 240, tier: 'mid' }]);
+    expect(r.arrivals).toMatchObject([{ routeId: 'kl:R1', etaSeconds: 240 - KL_ETA_LEAD_S, tier: 'mid' }]); // Keelung eBus runs long
     expect(r.intercityPending).toBeUndefined();
     expect(calls).toEqual([100]);
     advance(REUSE_MS - 1000);

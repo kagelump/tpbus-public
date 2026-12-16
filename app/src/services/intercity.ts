@@ -223,7 +223,7 @@ export class IntercityService {
       snap.direction.rows.forEach((r, j) => {
         const i = at[j];
         if (i === undefined || i < 0) return;
-        (rows[i] ??= []).push({ code: r.code, info: r.info, plate: r.plate, clock: snap.clock });
+        (rows[i] ??= []).push({ code: r.code, info: r.info, plate: r.plate, clock: snap.clock, ...(p.feed ? { feed: p.feed } : {}) });
       });
     }
     if (!any) {

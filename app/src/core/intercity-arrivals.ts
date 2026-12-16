@@ -20,7 +20,20 @@ export interface IntercityLiveRow {
   plate: string | null;
   /** The direction's change clock (data/kl-eta KlSnapshot.clock). */
   clock: number | null;
+  /** The live site it came from (core/intercity LiveFeed); absent for Keelung eBus. */
+  feed?: string;
 }
+
+/**
+ * Keelung eBus countdowns for the Taipei–Keelung intercity routes (`kl:`) run long: scored against GPS arrivals of the same buses
+ * (12-12 to 12-16, five days, about 500,000 rows), the bus came a median 92 s before the countdown said, at every horizon, on weekdays and
+ * weekends alike; operator arrival events (TDX A2) gave +99 s. Subtracting a constant, fitted on other days and tested on a held-out
+ * one, cut the mean error from 159 s to 131 s and raised the share within a minute from 24% to 41%; a different offset per horizon did
+ * no better. So a `kl:` countdown from Keelung eBus is shown this much sooner (never below 0). Other feeds and Keelung's city routes
+ * were not measured and are left as they are. The tier stays `mid`: still a relayed feed, not yet as good as Taipei's.
+ */
+export const KL_ETA_LEAD_S = 90;
+const leadFor = (routeId: string, r: IntercityLiveRow): number => (!r.feed && routeId.startsWith('kl:') ? KL_ETA_LEAD_S : 0);
 /** The live state of one pattern: its rows by sequence index (several paths can serve one pattern), or why there are none. */
 export type IntercityLive =
   | { state: 'ok'; rows: (IntercityLiveRow | undefined)[][] }
@@ -123,7 +136,8 @@ export function intercityArrivals(
       const usable = row && (f === 'fresh' || f === 'aging');
       if (row && (usable || mode === 'live')) {
         if (row.code !== null && row.code >= 0) {
-          out.push({ ...base, status: 'eta', etaSeconds: row.code, sourceUpdatedAt: row.clock, tier: 'mid' });
+          const etaSeconds = Math.max(0, row.code - leadFor(v.routeId, row));
+          out.push({ ...base, status: 'eta', etaSeconds, sourceUpdatedAt: row.clock, tier: 'mid' });
           continue;
         }
         const at = liveClockAt(row, now);
