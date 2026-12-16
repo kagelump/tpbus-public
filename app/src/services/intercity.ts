@@ -45,8 +45,12 @@ export interface IntercityDeps {
   log?: Log;
 }
 
-/** A direction's download is reused this long: the site caches about 30 s and its trunk rows change about once a minute. */
-export const REUSE_MS = 20_000;
+/**
+ * A direction's download is reused this long: the site caches about 30 s and its trunk rows change about once a minute. Kept under the
+ * poller's 20 s route floor (data/poller MIN_DELAY_MS), so a poll at that floor downloads afresh instead of landing a moment inside the
+ * window and reusing a ~20 s old answer until the next poll (one download about every 50 s on a route page instead of every 20–30 s).
+ */
+export const REUSE_MS = 15_000;
 /** After a failed download, wait this long (doubling, up to the cap) before asking that direction again. */
 export const FAIL_BACKOFF_MS = 15_000,
   FAIL_BACKOFF_MAX_MS = 120_000;
@@ -167,7 +171,9 @@ export class IntercityService {
           throw limit && !limit.isAnswer(body) ? new Error(msg) : new DirectionError(msg);
         }
         this.snaps.ingest(dir, receivedAt, key);
-        s.fetchedAt = receivedAt;
+        // the reuse window runs from when we asked, so a slow answer does not push the next download past the route floor; but a very
+        // slow answer is still reused for a few seconds, so a struggling site is not asked again on the very next poll
+        s.fetchedAt = Math.max(now, receivedAt - REUSE_MS + 5_000);
         s.fails = 0;
         s.failed = false;
         if (feed) feed.fails = 0;
