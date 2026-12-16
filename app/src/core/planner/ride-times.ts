@@ -7,7 +7,6 @@
 // A hop's time is the estimate × its shape × the bucket's ratio. Route directions the pack does not know take the bucket's citywide
 // ratio. Pure: the caller loads the file.
 import type { Pattern, TransitNetwork } from './network';
-import { taipeiLocal } from './timing';
 
 /** Weekday hour bands [from, to) (local hours); the same bands again for weekends. Must match the pack's `bands`. */
 export const RIDE_BANDS: readonly (readonly [number, number])[] = [
@@ -24,8 +23,12 @@ export const RATIO_SCALE = 64;
 
 /** The bucket of a time (epoch ms): weekday bands 0…5, weekend 6…11. Public holidays are not known: they count as weekdays. */
 export function rideBucket(ms: number): number {
-  const { minute, weekday } = taipeiLocal(ms);
-  const h = minute / 60;
+  // Taipei local time (UTC+8 all year), as timing.ts taipeiLocal; not imported from there, so this module (lazy, with the planner's
+  // ride-time pack) does not pull timing.ts into its chunk and that chunk into the launch.
+  const local = Math.floor(ms / 1000) + 8 * 3600;
+  const days = Math.floor(local / 86400);
+  const h = (local - days * 86400) / 3600;
+  const weekday = (days + 4) % 7; // 1970-01-01 was a Thursday
   const band = Math.max(
     0,
     RIDE_BANDS.findIndex(([a, b]) => h >= a && h < b),
