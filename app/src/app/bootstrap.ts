@@ -1027,6 +1027,7 @@ export function bootstrap(env: AppEnv): void {
     uiLang: () => uiLang(),
     announce,
     currentNextBus,
+    nextStopChanged: () => route && routeNextBusText(route) !== shownNextBusText && repaintRouteArrivals(),
     interruptRouteEase,
     updateRouteCaption,
     updateRouteRecenter: () => updateRouteRecenter(),
