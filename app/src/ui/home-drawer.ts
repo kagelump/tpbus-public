@@ -59,7 +59,7 @@ export class HomeDrawer {
   /**
    * Settle to `stop` on the sheet spring (core/spring, as the stop sheet), carrying `v0` over: the finger's release speed (px/s,
    * positive growing the sheet). Put away is a leaving: the quicker exit spring. It stops at full and at put away rather than passing.
-   * `byHand`: the person moved it (drag, handle, the Nearby FAB), so `onSettle` hears of it.
+   * `byHand`: the person moved it (a drag or the handle; not the Nearby FAB, which only brings it back), so `onSettle` hears of it.
    */
   settle(stop: HomeStop, animate = true, v0 = 0, byHand = false) {
     this.cancel();

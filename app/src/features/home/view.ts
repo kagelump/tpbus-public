@@ -267,7 +267,7 @@ export class HomePanel {
   private reopen() {
     if (!this.shown) return;
     const hadFocus = document.activeElement === this.reopenFab;
-    this.drawer.settle(1, true, 0, true);
+    this.drawer.settle(1, true, 0);
     this.setPutAway(false); // at once (after the settle starts, so a re-layout reads it as moving), so the handle can take focus now
     if (hadFocus) focusControl(this.handle, false);
   }

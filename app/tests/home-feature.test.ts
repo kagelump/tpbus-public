@@ -473,10 +473,10 @@ describe('HomePanel live times', () => {
         expect(fab.hidden).toBe(true);
         expect(document.activeElement?.id).toBe('home-handle'); // focus follows the sheet back
         expect(log).toEqual(['start', 'stop', 'start']); // live times again
-        // Back at peek, the card in view is marked again and kept clear of the sheet, with the sheet.
+        // Back at peek, the card in view is marked again; the map stays where the rider left it (the FAB is not a pan).
         queueMicrotask(() => {
           expect(marks.active).not.toBeNull();
-          expect(reveals).toEqual([[marks.active, expect.any(Number), panel.sizes().peek]]);
+          expect(reveals).toEqual([]);
           done();
         });
       };

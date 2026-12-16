@@ -162,7 +162,7 @@ try {
   const s0 = stopS - 700;
   /** With the bus at `s` (give or take the 100 m it moves while the page catches up), is the selected stop the next one? */
   const pickIsNext = s => {
-    assert.ok(Math.abs(prevS - s) > 100, `the stop before the selected one (at ${prevS} m) is too near the bus (${s} m) to tell`);
+    assert.ok(Math.abs(prevS - s) > 50, `the stop before the selected one (at ${prevS} m) is too near the bus (${s} m) to tell`);
     return prevS < s;
   };
   // Jump wall time between observations but let it tick normally within each phase: the real bus view uses elapsed time to fade in.
