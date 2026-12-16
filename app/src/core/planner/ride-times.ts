@@ -42,7 +42,10 @@ export interface RideTimesFile {
   bands: [number, number][];
   /** Citywide ratio per bucket, × RATIO_SCALE. */
   global: number[];
-  /** Base64 bytes: shape (positions − 1), ratios (RIDE_BUCKETS), headways (RIDE_BUCKETS, minutes; 0: none seen). */
+  /**
+   * Hex bytes (two digits each; hex, not base64, which secret scanners take for keys): shape (positions − 1), ratios (RIDE_BUCKETS),
+   * headways (RIDE_BUCKETS, minutes; 0: none seen).
+   */
   p: Record<string, [n: number, shape: string, ratios: string, headways: string]>;
 }
 
@@ -51,10 +54,10 @@ export interface RideTimes {
   routes: Map<string, { shape: Uint8Array; ratios: Uint8Array; headways: Uint8Array }>;
 }
 
-function bytes(b64: string): Uint8Array {
-  const s = atob(b64);
-  const out = new Uint8Array(s.length);
-  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+function bytes(hex: string): Uint8Array {
+  if (hex.length % 2 || /[^0-9a-f]/.test(hex)) throw new Error('not hex bytes');
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(2 * i, 2 * i + 2), 16);
   return out;
 }
 

@@ -112,7 +112,7 @@ describe('PlanController', () => {
     // Route R runs twice as slow as estimated at this hour.
     const ratios = new Array(RIDE_BUCKETS).fill(0);
     ratios[rideBucket(T0)] = 2 * RATIO_SCALE;
-    const b64 = (a: number[]) => Buffer.from(Uint8Array.from(a)).toString('base64');
+    const b64 = (a: number[]) => Buffer.from(Uint8Array.from(a)).toString('hex');
     give(
       parseRideTimes({
         v: 1,

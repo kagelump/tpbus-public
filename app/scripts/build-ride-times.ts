@@ -167,7 +167,7 @@ function headways(net: TransitNetwork, trips: Trip[], days: { weekday: number; w
   return out;
 }
 
-const b64 = (a: Uint8Array) => Buffer.from(a).toString('base64');
+const hex = (a: Uint8Array) => Buffer.from(a).toString('hex');
 const byte = (ratio: number) => Math.max(1, Math.min(255, Math.round(ratio * RATIO_SCALE)));
 
 /**
@@ -233,7 +233,7 @@ if (args.includes('--evaluate')) {
     const ratios = Uint8Array.from({ length: RIDE_BUCKETS }, (_, b) => byte(f.routeRatio({ pattern: pi, bucket: b })));
     const key = `${p.routeId}:${p.direction}`;
     // Two patterns of one route direction (never in the feeds today): keep the first.
-    file.p[key] ??= [p.at.length, b64(shape), b64(ratios), b64(hw.get(pi) ?? new Uint8Array(RIDE_BUCKETS))];
+    file.p[key] ??= [p.at.length, hex(shape), hex(ratios), hex(hw.get(pi) ?? new Uint8Array(RIDE_BUCKETS))];
   });
   // One file per city, as the app ships its data (geo-bundles route shapes): Taipei's at --out, New Taipei's beside it (-ntpc), which
   // stays in the private repo.

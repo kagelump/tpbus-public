@@ -35,7 +35,7 @@ const INDEX = {
   stats: { visits: 0, droppedVisits: 0, syntheticLocations: 0 },
 } as unknown as StaticIndex;
 const NET = buildTransitNetwork(INDEX);
-const b64 = (a: number[]) => Buffer.from(Uint8Array.from(a)).toString('base64');
+const b64 = (a: number[]) => Buffer.from(Uint8Array.from(a)).toString('hex');
 const taipei = (iso: string) => Date.parse(`${iso}+08:00`);
 const WED_10 = taipei('2026-12-16T10:00');
 const SAT_08 = taipei('2026-12-19T08:00');
