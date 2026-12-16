@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createObservability, noopObservability, type Observation } from '../src/observability';
+import { failureSource, fetchCause, loadCause, namedFailure } from '../src/measurement/failures';
 import { measurementTestContext as context, recordingSink } from './support/measurement';
 
 const allow = { allowed: () => true };
@@ -73,5 +74,31 @@ describe('observability port', () => {
     expect(clock).not.toHaveBeenCalled();
     await expect(enabled.measure('startup', work)).resolves.toBe(42);
     expect(recording.records).toEqual([]);
+  });
+});
+
+describe('failure causes and sources', () => {
+  it('reads a bounded cause from a failed download, never sending its text', () => {
+    expect(
+      [
+        new Error('HTTP 429'),
+        new DOMException('signal timed out', 'TimeoutError'),
+        new Error('tc: HTTP 503'),
+        new TypeError('Failed to fetch'),
+        new SyntaxError('Unexpected token < in JSON'),
+        'something else',
+      ].map(fetchCause),
+    ).toEqual(['rate_limited', 'timeout', 'http', 'offline', 'payload', 'other']);
+    expect([new Error('gov.NWT.addresses.tar: HTTP 404'), new SyntaxError('bad JSON'), null].map(loadCause)).toEqual([
+      'fetch',
+      'payload',
+      'other',
+    ]);
+  });
+
+  it('keeps a known source and counts anything else as other', () => {
+    expect(['tpe', 'tb', 'walk', 'mars', undefined, 3].map(failureSource)).toEqual(['tpe', 'tb', 'walk', 'other', 'other', 'other']);
+    expect(namedFailure('feed', new Error('HTTP 502'), 'hz')).toEqual(['feed_unavailable', 'http', 'hz']);
+    expect(namedFailure('data', new TypeError('Failed to fetch'), 'places')).toEqual(['static_data_failed', 'fetch', 'places']);
   });
 });

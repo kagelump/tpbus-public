@@ -131,6 +131,8 @@ export class DataClient {
    * earlier launch shows again at the worker's next attempt, after its rejection window.
    */
   onRefreshProblem: () => void = () => {};
+  /** The data worker threw (its script failed or crashed); pending requests have been rejected. */
+  onWorkerError: () => void = () => {};
   /**
    * The handler for refreshed indexes the worker pushes after init. The app sets it only once boot has applied the init index, and a
    * fast refresh can land before that (it starts with init, and boot also waits for the map): such an index is held, not dropped, and
@@ -176,6 +178,7 @@ export class DataClient {
       const error = new Error(`Data worker failed: ${e.message || 'unknown error'} (${e.filename}:${e.lineno}:${e.colno})`);
       console.error('[tpbus] ' + error.message);
       this.rejectPending(error);
+      this.onWorkerError();
     };
     // An index comes in parts (data/index-transfer.ts), each its own message: they are kept until the message that carries the index.
     const assembler = new IndexAssembler();

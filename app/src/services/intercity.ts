@@ -45,6 +45,9 @@ export interface IntercityDeps {
   log?: Log;
 }
 
+/** Consecutive failures of one direction's download that count as its feed being down (about a minute with the backoff). */
+export const FEED_DOWN_AFTER = 3;
+
 /**
  * A direction's download is reused this long: the site caches about 30 s and its trunk rows change about once a minute. Kept under the
  * poller's 20 s route floor (data/poller MIN_DELAY_MS), so a poll at that floor downloads afresh instead of landing a moment inside the
@@ -90,6 +93,8 @@ interface PathState {
 }
 
 export class IntercityService {
+  /** A live feed failed FEED_DOWN_AFTER times in a row (`kl`: Keelung's eBus); the app reports it as `feed_unavailable`, with the feed. */
+  onFeedDown: (feed: LiveFeed | 'kl', error: unknown) => void = () => {};
   private readonly snaps = new KlSnapshots();
   private readonly paths = new Map<string, PathState>();
   private readonly feeds = new Map<LiveFeed, FeedState>();
@@ -187,6 +192,7 @@ export class IntercityService {
         }
         s.fails++;
         s.failed = true;
+        if (s.fails === FEED_DOWN_AFTER && !(e instanceof DirectionError)) this.onFeedDown(p.feed ?? 'kl', e);
         s.retryAt = this.d.clock.now() + Math.min(FAIL_BACKOFF_MAX_MS, FAIL_BACKOFF_MS * 2 ** (s.fails - 1));
         this.d.log?.line(p.feed ? `${p.feed} eta failed` : 'kl eta failed', undefined, { path: key, err: String(e).slice(0, 80) });
       })
