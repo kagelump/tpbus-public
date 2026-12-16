@@ -312,9 +312,11 @@ export class SceneChannelBuilder {
     return this.crossingsOf(i.crossings);
   }
   callouts(i: SceneInputs): readonly MapCallout[] {
-    // The open place: the first of its sides the place list has (a side newer than the list must not take every pill with it).
+    // The open place: the first of its sides the place list has (a side newer than the list must not take every pill with it). A place the
+    // list leaves out (drop-off only, core/group mapPlaces) is named by its first side: its pills are then its only marks, and a tap on one
+    // finds the place by its side (bootstrap.ts tappedPlace).
     const at = i.sides.locs.map(l => i.catalog.placeIndexByLoc.get(l.id)?.[0]).find(n => n !== undefined);
-    return this.calloutsOf(at === undefined ? undefined : i.catalog.places[at]?.id, i.sides, i.routeMode, this.routeStops(i));
+    return this.calloutsOf(at === undefined ? i.sides.locs[0]?.id : i.catalog.places[at]?.id, i.sides, i.routeMode, this.routeStops(i));
   }
   rideAhead(i: SceneInputs): readonly SemanticHighlight[] {
     return this.rideAheadOf(i.rideAhead);

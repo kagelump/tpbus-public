@@ -139,8 +139,13 @@ describe('SceneChannelBuilder', () => {
       ['board:new', { kind: 'stop', placeId: 'p0', locationId: 'new' }],
       ['board:b', { kind: 'stop', placeId: 'p0', locationId: 'b' }],
     ]);
-    // No side in the place list: no pills (a pill's tap opens its place).
-    expect(new SceneChannelBuilder(counters()).callouts(inputs(counters(), { sides: { ...sides, locs: [loc('new')] } }))).toEqual([]);
+    // No side in the place list (a drop-off-only place, kept off the map's list): named by its first side, its pills still mark it, and a
+    // tap on one finds the place by its side.
+    expect(
+      new SceneChannelBuilder(counters())
+        .callouts(inputs(counters(), { sides: { locs: [loc('new')], selectedId: 'new', labels: ['僅下車'] } }))
+        .map(co => [co.id, co.emphasis, co.target]),
+    ).toEqual([['board:new', 'selected', { kind: 'stop', placeId: 'new', locationId: 'new' }]]);
   });
 
   it('keeps every channel the same object while its inputs are, and rebuilds only the channels that read a new input', () => {

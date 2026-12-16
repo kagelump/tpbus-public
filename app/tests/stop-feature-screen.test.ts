@@ -13,6 +13,7 @@ import type { CameraSnapshot, NavigationFrame, StopFrame } from '../src/core/nav
 import type { ArrivalsResult, Place, StaticIndex, StopLocation } from '../src/core/types';
 import type { SceneController } from '../src/ui/controller';
 import type { CameraIntent } from '../src/presentation/camera-director';
+import type { StopLayersIntent } from '../src/presentation/map-intent';
 import { VirtualClock } from '../src/sim';
 
 const loc = (id: string, eastM: number): StopLocation => ({
@@ -90,6 +91,7 @@ function harness(over: Partial<StopScreenDeps> = {}) {
   history.replaceState(null, '', '/');
   const log: string[] = [];
   const intents: CameraIntent[] = [];
+  const stopWrites: Partial<StopLayersIntent>[] = [];
   const watches: { placeIds: string[]; h: Parameters<StopControllerDeps['watch']>[1]; log: string[] }[] = [];
   const router = new Router(MAP);
   const stopSession = new StopController({
@@ -147,7 +149,10 @@ function harness(over: Partial<StopScreenDeps> = {}) {
     sheetInput: recorder(log, 'sheetInput.'),
     searchCtl: recorder(log, 'searchCtl.'),
     mapIntent: {
-      writeStop: p => void log.push(`writeStop:${Object.keys(p).join(',')}`),
+      writeStop: p => {
+        log.push(`writeStop:${Object.keys(p).join(',')}`);
+        stopWrites.push(p);
+      },
       writeRoute: () => void log.push('writeRoute'),
     },
     geo: { platformsFor: async () => [], lanesFor: async () => new Map(), crossingsNear: async () => [] },
@@ -216,7 +221,7 @@ function harness(over: Partial<StopScreenDeps> = {}) {
     refreshStop: () => screen.refreshStop(),
     closePlace: () => screen.closePlace(),
   });
-  return { log, intents, watches, router, stopSession, view, screen };
+  return { log, intents, watches, router, stopSession, view, screen, stopWrites };
 }
 const $ = (id: string) => document.getElementById(id)!;
 const answer = (w: { h: Parameters<StopControllerDeps['watch']>[1] }) => w.h.onResult(result(), { unchanged: false });
@@ -279,6 +284,8 @@ describe('StopScreenController', () => {
     expect(go.dataset.boardPlace).toBe('A');
     expect(go.textContent).toContain('甲站');
     expect(h.watches).toHaveLength(0); // nothing to poll where nobody boards
+    // Kept off the map's place list, its kerb is still marked and named on the map: its pill says nobody boards there.
+    expect(h.stopWrites.at(-1)?.sides).toEqual({ locations: PLACES[2]!.locations, selectedId: 'c1', labels: ['僅下車'] });
     const painted = $('card-content').firstElementChild;
     h.view.renderCards(); // a repaint (the display refresh) keeps the notice, and its button's focus
     expect($('card-content').firstElementChild).toBe(painted);
@@ -287,6 +294,18 @@ describe('StopScreenController', () => {
     expect($('stoprefresh').hidden).toBe(false);
     expect($('tabs').hidden).toBe(false);
     expect($('card-content').textContent).toBe('載入到站時間…');
+  });
+
+  it('with one boarding side, shows no side tabs (the heading under the name is its subtitle), and the first control takes focus', () => {
+    const h = harness();
+    h.screen.selectPlace('B');
+    expect($('tabs').hidden).toBe(true);
+    h.view.focusStopSide();
+    expect(document.activeElement).toBe($('stoprefresh'));
+    h.screen.selectPlace('A'); // two sides: a choice, so the tabs
+    expect($('tabs').hidden).toBe(false);
+    h.view.focusStopSide();
+    expect(document.activeElement).toBe($('tabs').querySelector('.tab[aria-pressed="true"]'));
   });
 
   it('sends a frame whose stop is gone to the map', () => {

@@ -59,6 +59,29 @@ describe('HomeDrawer layout and settle', () => {
     expect(el.style.transform).toBe('translate3d(0, 0px, 0)');
   });
 
+  it('says when a settle to another detent starts, with its height and the spring’s length, so the map can move with it', () => {
+    const settles: unknown[][] = [];
+    const d = new HomeDrawer(el, {
+      sizes: () => SIZES,
+      scroller: () => scroller,
+      onMove: () => {},
+      onHold: () => {},
+      onSettle: (...a) => void settles.push(a),
+    });
+    d.settle(0);
+    expect(settles).toEqual([[0, expect.any(Number), 480]]);
+    expect(settles[0]![1]).toBeGreaterThan(0);
+    d.cancel(); // no frame ran: still at peek
+    d.settle(0, false);
+    d.settle(1, false);
+    expect(settles.slice(1)).toEqual([
+      [0, expect.any(Number), 480],
+      [1, expect.any(Number), 150],
+    ]);
+    d.settle(1); // already there: nothing moves
+    expect(settles).toHaveLength(3);
+  });
+
   it('animates in frames and reports settled only on the last one', () => {
     let t = 0;
     const raf = vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(cb => {

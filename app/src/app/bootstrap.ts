@@ -820,7 +820,7 @@ export function bootstrap(env: AppEnv): void {
       home.refresh();
     },
     onHeight: (h, p, settled) => homeChrome.height(h, p, settled),
-    onActiveCard: side => homeCtl.revealCard(side.locationId),
+    onActiveCard: (id, ms, px) => homeCtl.revealCard(id, ms, px),
     latestFix: () => {
       const f = userFix();
       return f ? { lat: f.lat, lon: f.lon, accuracy: f.accuracy } : null;
@@ -1071,10 +1071,7 @@ export function bootstrap(env: AppEnv): void {
   }
   /** The best visible control to keep focus on when a dialog or the stop sheet closes. */
   function currentScreenFocus(): HTMLElement | null {
-    if (stopSession.place) {
-      const tab = $('tabs').querySelector<HTMLElement>(`[data-id="${CSS.escape(stopSession.selLoc ?? '')}"]`);
-      return firstVisible(tab, $('peek-switch'), $('stoprefresh'), $('closeplace'));
-    }
+    if (stopSession.place) return stopView.stopSheetFallback();
     return firstVisible($('menubtn'), $('locate'));
   }
   function restoreDialogFocus(opener: HTMLElement | null, key?: string) {

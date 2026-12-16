@@ -23,7 +23,6 @@ import {
   shouldRerank,
   type HomeModel,
   type HomeOrigin,
-  type HomeSide,
   type MapMarks,
 } from '../../core/zero-state';
 import type { LatLon } from '../../core/nearby';
@@ -77,8 +76,11 @@ export interface HomePanelDeps {
   unstar(locationId: Id): void;
   /** The sheet's visible height changed (every frame of a drag or settle). */
   onHeight(px: number, p: number, settled: boolean): void;
-  /** The carousel came to rest on a card. */
-  onActiveCard(side: HomeSide): void;
+  /**
+   * The carousel came to rest on a card: bring it into view. With `ms`, the sheet starts a settle to a detent `bottomPx` tall over `ms`
+   * with the card marked: centre it in the map left in view, in step with the sheet.
+   */
+  onActiveCard(locationId: Id, ms?: number, bottomPx?: number): void;
   /** The origin went back to the person's position (Back to you): their latest fix, or null to ask for one. */
   latestFix(): (LatLon & { accuracy: number | null }) | null;
   announce(text: string): void;
@@ -141,6 +143,11 @@ export class HomePanel {
       scroller: () => (this.drawer.p <= -0.5 ? this.panel : this.glance),
       onMove: (h, p, settled) => this.moved(h, p, settled),
       onHold: v => this.hold(v),
+      // Peek and mid, the card marked and the map not moved by hand since it was chosen: the sheet must not cover it.
+      onSettle: (stop, ms, px) => {
+        const a = this.marks.active;
+        if (a && a !== this.panned && stop >= 0 && stop < 2) this.deps.onActiveCard(a, ms, px);
+      },
     });
     this.input = this.drawer.bind(this.handle, () => this.track());
     this.el.addEventListener('click', e => this.click(e));
@@ -387,6 +394,7 @@ export class HomePanel {
     if (!this.model?.carousel.some(s => s.locationId === locId))
       this.origin = { lat: at.lat, lon: at.lon, accuracyM: null, source: 'stop', pin: locId };
     this.wantInView = locId;
+    this.panned = null;
     this.paint();
   }
   /**
@@ -412,6 +420,7 @@ export class HomePanel {
    * the new centre (or from the person, back near them; originAfterPan). Never under a finger: a held sheet takes it when it lets go.
    */
   mapMoved(centre: LatLon, byUser: boolean, zoom = Infinity) {
+    if (byUser) this.panned = this.marks.active;
     if (!this.shown || !byUser || !this.deps.data()) return;
     if (this.holding) {
       this.pendingPan = { centre, zoom };
@@ -640,7 +649,8 @@ export class HomePanel {
     clearTimeout(this.activeTimer);
     this.activeTimer = window.setTimeout(() => {
       const s = this.model?.carousel[this.active];
-      if (s) this.deps.onActiveCard(s);
+      if (s) this.deps.onActiveCard(s.locationId);
+      this.panned = null;
     }, 250);
   }
   private activeTimer = 0;
@@ -650,6 +660,8 @@ export class HomePanel {
     this.syncMarks();
   }
   private marks: MapMarks = NO_MARKS;
+  /** The card marked when the person last moved the map by hand (until another card is chosen): a settle leaves the map where they put it. */
+  private panned: Id | null = null;
   /** The map came to rest at this zoom: over a district (below HOME_DETAIL_MIN_ZOOM) the card in view is not highlighted. */
   mapZoom(zoom: number) {
     const detail = !(zoom < HOME_DETAIL_MIN_ZOOM);

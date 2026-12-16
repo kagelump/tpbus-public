@@ -13,6 +13,8 @@ export interface HomeDrawerHooks {
   onMove(heightPx: number, p: number, settled: boolean): void;
   /** A finger (or mouse) is on the sheet, or has just left it. Re-ranking waits for false. */
   onHold(holding: boolean): void;
+  /** A settle to another detent (`px` tall) starts, over `ms` (the sheet spring's own length): what moves with the sheet starts with it. */
+  onSettle?(stop: HomeStop, ms: number, px: number): void;
 }
 
 export class HomeDrawer {
@@ -60,14 +62,10 @@ export class HomeDrawer {
     this.settleTo = stop;
     const from = this.p,
       to = stop as number;
-    const s = this.hooks.sizes();
-    const run = springRun(
-      homeDrawerHeight(from, s),
-      homeDrawerHeight(to, s),
-      v0,
-      stop === 2 ? EXIT_SPRING : SHEET_SPRING,
-      to !== 0 && to !== 1,
-    );
+    const s = this.hooks.sizes(),
+      px = homeDrawerHeight(to, s);
+    const run = springRun(homeDrawerHeight(from, s), px, v0, stop === 2 ? EXIT_SPRING : SHEET_SPRING, to !== 0 && to !== 1);
+    if (from !== to) this.hooks.onSettle?.(stop, run.ms, px);
     if (!animate || this.reduced || from === to || run.ms === 0) {
       this.p = to;
       this.apply(true);

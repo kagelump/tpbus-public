@@ -28,3 +28,8 @@
     background-position: 170% 0;
   }
 }
+
+/* No side tabs (one side, or drop-off only): the cards reach the sheet's bottom, so they keep clear of the home indicator themselves. */
+#sheet:has(> #tabs[hidden]) #cards {
+  padding-bottom: calc(8px + env(safe-area-inset-bottom));
+}
