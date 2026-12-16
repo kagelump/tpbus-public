@@ -5,6 +5,8 @@
 // Layer ids:
 //   `metro-…`       the free map (lines, stations, names)
 //   `metro-dim-…`   a stop or route is open: the same network, faint, and only the interchange names
+//   `metro-over-…`  a faint copy of the free map's lines just above the 3D buildings, so a line reads as passing under a block, not
+//                   broken by it; the rest stays under the blocks, as the app's lanes do
 //   `metro-sel-…`   the open station's ring and exits (source `metro-sel`, filled by the renderer from the scene's `metro.selected`)
 //   `metro-base-…`  the base map's own subway drawing inside Greater Taipei (its lines, station and entrance icons): copies of the base
 //                   layers, shown only while ours is not. The base layers themselves never draw it there, so the two never double up and
@@ -15,6 +17,8 @@ export const METRO_SOURCE = 'metro';
 export const METRO_PREFIX = 'metro-';
 export const METRO_DIM_PREFIX = 'metro-dim-';
 export const METRO_BASE_PREFIX = 'metro-base-';
+/** The faint lines over the 3D buildings: they go just above the last 3D building layer (`metroOverBeforeId`), not with the rest. */
+export const METRO_OVER_PREFIX = 'metro-over-';
 /** The open station's ring and exits (the scene's `metro.selected`): their own source, which the renderer fills, and layers. */
 export const METRO_SEL_SOURCE = 'metro-sel';
 export const METRO_SEL_PREFIX = 'metro-sel-';
@@ -75,16 +79,26 @@ export function metroBaseCopy<L extends StyleLayer>(l: L, term: unknown): L {
 /**
  * The layer our layers go below: the first 3D building layer or base-map label, or the first of the page's own layers if one comes
  * earlier (the GL map's lane bands). So the lines are above roads, rail, bridges and flat buildings, under the 3D blocks and every label
- * and of the app's own drawing. A raster or background layer (the relief under the base map) never counts.
+ * and of the app's own drawing. A raster or background layer (the relief under the base map) never counts, nor a base symbol layer with
+ * no text: the one-way arrows sit on the roads, under the bridges, and going below them put the lines under every bridge and building.
  */
 export function metroBeforeId(layers: readonly StyleLayer[], baseSource = 'openmaptiles'): string | undefined {
   return layers.find(
     l =>
       !l.id.startsWith(METRO_PREFIX) &&
       (l.type === 'fill-extrusion' ||
-        (l.type === 'symbol' && l.source === baseSource) ||
+        (l.type === 'symbol' &&
+          l.source === baseSource &&
+          (l.layout as { 'text-field'?: unknown } | undefined)?.['text-field'] !== undefined) ||
         (l.type !== 'background' && l.type !== 'raster' && l.source !== baseSource)),
   )?.id;
+}
+
+/** The layer the faint lines over the buildings go below: the one just after the last 3D building layer (undefined: none, or the top). */
+export function metroOverBeforeId(layers: readonly StyleLayer[]): string | undefined {
+  let last = -1;
+  layers.forEach((l, i) => l.type === 'fill-extrusion' && !l.id.startsWith(METRO_PREFIX) && (last = i));
+  return last < 0 ? undefined : layers[last + 1]?.id;
 }
 
 /** Puts the fragment into a style document (the native map's base style): the source, its layers, and the base map's stand-ins.
@@ -98,6 +112,10 @@ export function injectMetroStyle(style: StyleDoc, f: MetroStyleFragment): void {
       layers.splice(layers.indexOf(l) + 1, 0, metroBaseCopy(l, h.term));
       l.filter = andFilter(l.filter, ['!', h.term]);
     }
-  const before = metroBeforeId(layers);
-  layers.splice(before === undefined ? layers.length : layers.findIndex(l => l.id === before), 0, ...(f.layers as StyleLayer[]));
+  const all = f.layers as StyleLayer[],
+    // No 3D buildings: nothing to see through, so the over set goes with the rest, in the fragment's order.
+    over = layers.some(l => l.type === 'fill-extrusion') ? all.filter(l => l.id.startsWith(METRO_OVER_PREFIX)) : [];
+  const at = (id: string | undefined) => (id === undefined ? layers.length : layers.findIndex(l => l.id === id));
+  layers.splice(at(metroOverBeforeId(layers)), 0, ...over);
+  layers.splice(at(metroBeforeId(layers)), 0, ...all.filter(l => !over.includes(l)));
 }
