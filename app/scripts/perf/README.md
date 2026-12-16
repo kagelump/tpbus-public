@@ -65,9 +65,9 @@ Motion intervals end on or before settlement; post intervals end afterward, incl
 
 All experiments require `--scenario open` and imply `--instrument`. Use `--instrument` on the baseline too. These are temporary browser hooks for investigation, not production implementations; see issue #3 for the measured motivation. They do not validate drag reversal or other interruption paths. They hook the GL JS map (`view.gl`) and its scene's layers (`diagnostics.gl()`); the `decor-*` experiments, which reshaped MapAdapter's scene frames, went with it in step 3.7.
 
-| `--experiment`   | Change during opening                                                                                   |
-| ---------------- | ------------------------------------------------------------------------------------------------------- |
-| `baseline`       | Current behavior (default).                                                                             |
+| `--experiment`   | Change during opening                                                                                                                            |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `baseline`       | Current behavior (default).                                                                                                                      |
 | `overlays-after` | Hold the stop view's extras (`GlScene.setExtras`: lane, bay, chevron, island and crossing opacities) and apply their final values at settlement. |
 
 The `theme-before`, `theme-frozen` (`--freeze-global-state`) and `symbols-before` experiments were retired: they changed the stop-view stylisation blend's global state and the `pl-*` place markers, which the GL map no longer writes or has. Deferred work occurs before the observation tail, so it is included in measurements. The opening controller and final close/reset continue to run normally.

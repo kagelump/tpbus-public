@@ -67,6 +67,13 @@ export interface RawRoute {
   goLastBusTime?: string;
   backFirstBusTime?: string;
   backLastBusTime?: string;
+  /** The 假日 (weekend and public holiday) window and headways. Blank when the route publishes none, e.g. a weekday-only route. */
+  holidayGoFirstBusTime?: string;
+  holidayGoLastBusTime?: string;
+  holidayBackFirstBusTime?: string;
+  holidayBackLastBusTime?: string;
+  holidayPeakHeadway?: string;
+  holidayOffPeakHeadway?: string;
 }
 export interface RawEta {
   RouteID: number;
@@ -162,18 +169,33 @@ const serviceFor = (r: RawRoute, dir: Direction): RouteService | null => {
   const peakHeadway = clean(r.peakHeadway),
     offPeakHeadway = clean(r.offPeakHeadway),
     note = clean(r.headwayDesc);
-  if (!first && !last && !peakHeadway && !offPeakHeadway && !note) return null;
-  return { first, last, peakHeadway, offPeakHeadway, note };
+  const holidayFirst = parseServiceClock(dir === 0 ? r.holidayGoFirstBusTime : r.holidayBackFirstBusTime);
+  const holidayLast = parseServiceClock(dir === 0 ? r.holidayGoLastBusTime : r.holidayBackLastBusTime);
+  const holidayPeakHeadway = clean(r.holidayPeakHeadway),
+    holidayOffPeakHeadway = clean(r.holidayOffPeakHeadway);
+  if (!first && !last && !peakHeadway && !offPeakHeadway && !note && !holidayFirst && !holidayLast) return null;
+  return { first, last, peakHeadway, offPeakHeadway, note, holidayFirst, holidayLast, holidayPeakHeadway, holidayOffPeakHeadway };
 };
+const SERVICE_FIELDS = [
+  'first',
+  'last',
+  'peakHeadway',
+  'offPeakHeadway',
+  'note',
+  'holidayFirst',
+  'holidayLast',
+  'holidayPeakHeadway',
+  'holidayOffPeakHeadway',
+] as const;
 /** Merge service rows of one route id. GetRoute repeats a route per path branch; branches that disagree on a
  *  field must not be shown as one precise schedule, so a conflicting field becomes null and is marked in `varies`. */
 function mergeService(target: RouteService, next: RouteService) {
-  for (const f of ['first', 'last', 'peakHeadway', 'offPeakHeadway', 'note'] as const) {
+  for (const f of SERVICE_FIELDS) {
     if (target.varies?.includes(f)) continue;
     const a = target[f],
       b = next[f];
-    if (b === null || a === b) continue;
-    if (a === null) {
+    if (b == null || a === b) continue;
+    if (a == null) {
       target[f] = b;
       continue;
     }

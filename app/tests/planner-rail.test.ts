@@ -8,6 +8,7 @@ import { buildTransitNetwork, walkSeconds, withWalkTransfers } from '../src/core
 import { allRail, PLATFORM_S, railExitLabel, railPath, railServiceTime, railWait } from '../src/core/planner/rail';
 import { plan, RAIL_KEEP_S, type BusLeg, type Itinerary, type Leg, type RailLeg, type WalkLeg } from '../src/core/planner/router';
 import { headwayWait } from '../src/core/planner/timing';
+import { railTrips } from '../scripts/planner-replay';
 import { fareLegs, itineraryFare } from '../src/core/planner/fares';
 import { fareRegistry } from '../src/core/fares/engine';
 import { DEFAULT_RIDER } from '../src/core/fares/types';
@@ -701,6 +702,18 @@ describe('branches sharing a trunk', () => {
     expect(r.toward.zh.split('/').sort()).toEqual(['KA', 'KB']);
   });
 
+  it('replay trains: each branch at its own frequency, the trunk carrying both branches’ trains', () => {
+    const net = buildTransitNetwork(INDEX, branchMetro());
+    const from = taipei('2026-12-16T04:00') / 1000;
+    const trains = railTrips(net, from, from + 86400);
+    const count = (pred: (id: string) => boolean) =>
+      trains.filter(t => pred(net.patterns[t.pattern]!.rail!.patternId) && t.at[0]! < taipei('2026-12-16T08:00') / 1000).length;
+    // 06:00 to 08:00 every 10 min: 12 per branch, and the trunk those 24, not more.
+    expect(count(id => id === 'O-1:0')).toBe(12);
+    expect(count(id => id === 'O-2:0')).toBe(12);
+    expect(count(id => id.includes('+'))).toBe(24);
+  });
+
   it('past the split, only its own branch', () => {
     const net = buildTransitNetwork(INDEX, branchMetro());
     const p = plan(net, { from: at(0, -5000), to: at(3000, -5000), departAt: WED_10 });
@@ -723,6 +736,27 @@ describe('walking transfers with the MRT', () => {
     expect(net.transferEnds?.straightM.length).toBe(net.transferTo.length);
     const p = plan(net, { from: at(0, 0), to: at(4100, 3000), departAt: WED_10 });
     expect(p.itineraries.some(it => rails(it.legs).length && it.legs.some(l => l.kind === 'bus'))).toBe(true);
+  });
+});
+
+describe('replay benchmark trains', () => {
+  it('runs one train every headway from the first train, and none after the last', () => {
+    const p = railPattern('R-1:0');
+    const pi = NET.patterns.indexOf(p);
+    const from = taipei('2026-12-16T04:00') / 1000;
+    const trains = railTrips(NET, from, from + 86400).filter(t => t.pattern === pi);
+    expect(trains[0]!.at[0]).toBe(taipei('2026-12-16T06:00') / 1000);
+    const gap = trains[1]!.at[0]! - trains[0]!.at[0]!;
+    expect(gap).toBe(headwayWait(p, 0, WED_10)!.headwayS);
+    // The short turn R-2 runs its own 8 minutes, not the 4 a rider at R1 sees with R-1's trains too (those are R-1's own trips).
+    const short = railPattern('R-2:0');
+    const st = railTrips(NET, from, from + 86400).filter(t => t.pattern === NET.patterns.indexOf(short));
+    expect(st[1]!.at[0]! - st[0]!.at[0]!).toBe(8 * 60);
+    expect(headwayWait(short, 0, WED_10)!.headwayS).toBe(4 * 60);
+    // Rides as the timetable runs them; never past the last train.
+    expect(trains[0]!.at[4]! - trains[0]!.at[0]!).toBe(p.at[4]! - p.at[0]!);
+    expect(trains.at(-1)!.at[0]).toBeLessThanOrEqual(taipei('2026-12-17T00:00') / 1000);
+    expect(trains.every(t => t.observed === 0)).toBe(true);
   });
 });
 

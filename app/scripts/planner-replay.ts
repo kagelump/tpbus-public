@@ -12,9 +12,10 @@
 //   as many rides as the planner allows (an earliest-arrival search over the observed trips)?
 // - Hops: how far are the planner's ride-time estimates (network.ts RIDE_*) from observed ride times, by time of day?
 import { distM } from '../src/core/geo';
-import { stopsNear, walkSeconds, type TransitNetwork } from '../src/core/planner/network';
+import { stopsNear, walkSeconds, type Pattern, type TransitNetwork } from '../src/core/planner/network';
 import { ACCESS_MAX_M, TRANSFER_BUFFER_S, WALK_ONLY_MAX_S, type Itinerary, type Plan } from '../src/core/planner/router';
-import { taipeiLocal, type WaitProvider } from '../src/core/planner/timing';
+import { liveWait, type LiveArrival } from '../src/core/planner/live';
+import { headwayWait, taipeiLocal, type WaitProvider } from '../src/core/planner/timing';
 import type { Id } from '../src/core/types';
 
 /** One bus at one stop, as observed. `t` in epoch seconds. */
@@ -194,6 +195,53 @@ export class TripIndex {
   }
 }
 
+/**
+ * The day's trains, from the timetable: rail has no GPS here, so a train runs to its timetable, one every headway from the first (the
+ * planner's own rail model: core/planner/rail.ts). Lets a plan with a metro leg replay, and the oracle ride the metro too. `from` and
+ * `to` in epoch seconds. Synthetic trips have no observed positions (`observed` 0) and are not ride-time evidence.
+ * Each service runs at its own frequency (not the combined one the rider sees where services share track, which would double count),
+ * and a shared stretch (`a+b` patterns, rail.ts sharedStretches) carries the trains of the services that run along it.
+ */
+export function railTrips(net: TransitNetwork, from: number, to: number): Trip[] {
+  const out: Trip[] = [];
+  const byPattern = new Map<number, Trip[]>();
+  const trunk = (p: Pattern) => p.rail!.patternId.includes('+');
+  net.patterns.forEach((p, pi) => {
+    if (!p.rail || trunk(p)) return;
+    const own = { ...p, rail: { ...p.rail, sharers: p.rail.sharers.map(() => []) } };
+    const mine: Trip[] = [];
+    let t = from;
+    while (t < to) {
+      const w = headwayWait(own, 0, t * 1000);
+      if (!w) {
+        t += 300;
+        continue;
+      }
+      // Running (a headway): a train now. Not yet: the first train.
+      const dep = w.headwayS === undefined ? t + w.waitS : t;
+      if (dep >= to) break;
+      const at = Float64Array.from(p.at, x => dep + x - p.at[0]!);
+      mine.push({ pattern: pi, busId: `rail:${pi}:${mine.length}`, first: 0, firstObserved: 0, last: p.stops.length - 1, at, observed: 0 });
+      t = dep + Math.max(60, w.headwayS ?? headwayWait(own, 0, (dep + 1) * 1000)?.headwayS ?? 600);
+    }
+    byPattern.set(pi, mine);
+    out.push(...mine);
+  });
+  // A shared stretch: every train of a service whose stations include it in order, at that service's times there.
+  net.patterns.forEach((p, pi) => {
+    if (!p.rail || !trunk(p)) return;
+    const st = p.rail.stations;
+    for (const [bi, trains] of byPattern) {
+      const bs = net.patterns[bi]!.rail!.stations;
+      const k = bs.indexOf(st[0]!);
+      if (k < 0 || !st.every((s, i) => bs[k + i] === s)) continue;
+      for (const tr of trains)
+        out.push({ ...tr, pattern: pi, busId: `${tr.busId}@${pi}`, last: st.length - 1, at: tr.at.slice(k, k + st.length) });
+    }
+  });
+  return out;
+}
+
 /** Waits as a perfect live board would give them: the next observed bus. An upper bound on what live ETAs can do for the planner. */
 export function observedWait(net: TransitNetwork, trips: TripIndex): WaitProvider {
   const pi = new Map(net.patterns.map((p, i) => [p, i] as const));
@@ -206,6 +254,33 @@ export function observedWait(net: TransitNetwork, trips: TripIndex): WaitProvide
     if (!trip) return null;
     const w = trip.at[pos]! - readyAt / 1000;
     return w > REPLAY_MAX_WAIT_S ? null : { waitS: w, source: 'live' };
+  };
+}
+
+/**
+ * Waits as the phone's live board would give them when planning at `at` (epoch ms): the city ETA feed's row for a stop names the next
+ * bus to reach it (here the next observed one), and core/planner/live.ts liveWait turns that row into a wait, with its own rules (a bus
+ * the rider reaches the stop after: the headway). `stops` limits the rows to those boarding stops (network stop indices), as the phone
+ * fetches them; without it every stop has its row. Trains have no rows.
+ */
+export function snapshotWait(net: TransitNetwork, trips: TripIndex, at: number, stops?: ReadonlySet<number>): WaitProvider {
+  // By route direction: the planner may plan on a copy of the network (measured ride times) with the same patterns in the same order.
+  const pi = new Map(net.patterns.map((p, i) => [`${p.routeId}:${p.direction}`, i] as const));
+  return (pattern, pos, readyAt) => {
+    const i = pi.get(`${pattern.routeId}:${pattern.direction}`);
+    const stop = pattern.stops[pos]!;
+    if (i === undefined || pattern.rail || (stops && !stops.has(stop))) return headwayWait(pattern, pos, readyAt);
+    const trip = trips.next(i, pos, at / 1000, Math.min(pos + 1, pattern.stops.length - 1));
+    // No bus coming within the feed's reach: the row would say so (not departed / no service) and the headway answers.
+    if (!trip || trip.at[pos]! - at / 1000 > REPLAY_MAX_WAIT_S) return headwayWait(pattern, pos, readyAt);
+    const row: LiveArrival = {
+      routeId: pattern.routeId,
+      stopId: pattern.stopIds[pos]!,
+      status: 'eta',
+      etaSeconds: Math.round(trip.at[pos]! - at / 1000),
+      sourceUpdatedAt: at,
+    };
+    return liveWait([row], at)(pattern, pos, readyAt);
   };
 }
 
@@ -416,8 +491,9 @@ export function replayCase(
   const first = c.plan.itineraries[0];
   const out: ReplayResult = { id: c.id, options: c.plan.itineraries.length, empty: c.plan.empty, oracle: o };
   if (!first) return out;
-  const routes = first.legs.flatMap(l => (l.kind === 'bus' ? [l.routeId] : []));
-  out.planned = { arriveAt: first.arriveAt, transfers: first.transfers, routes, busLegs: routes.length };
+  // Rides in order, trains included (metro:… ids).
+  const routes = first.legs.flatMap(l => (l.kind === 'walk' ? [] : [l.routeId]));
+  out.planned = { arriveAt: first.arriveAt, transfers: first.transfers, routes, busLegs: first.legs.filter(l => l.kind === 'bus').length };
   out.realized = realize(net, trips, first);
   const all = c.plan.itineraries.map(it => realize(net, trips, it).arriveAt).filter((x): x is number => x !== undefined);
   if (all.length) out.bestOfferedAt = Math.min(...all);
@@ -467,8 +543,8 @@ export function summarize(results: ReplayResult[]): ReplaySummary {
   const bestOffered = results
     .filter(r => r.bestOfferedAt !== undefined && r.oracle.arriveAt !== undefined)
     .map(r => (r.bestOfferedAt! - r.oracle.arriveAt!) / 60_000);
-  const waits = done.filter(r => r.planned!.busLegs > 0).map(r => r.realized!.waitErrS / 60);
-  const rides = done.filter(r => r.planned!.busLegs > 0).map(r => r.realized!.rideErrS / 60);
+  const waits = done.filter(r => r.planned!.routes.length > 0).map(r => r.realized!.waitErrS / 60);
+  const rides = done.filter(r => r.planned!.routes.length > 0).map(r => r.realized!.rideErrS / 60);
   return {
     cases: results.length,
     planned: results.filter(r => r.planned).length,
@@ -483,7 +559,7 @@ export function summarize(results: ReplayResult[]): ReplaySummary {
     regretWithin10: share(regret, x => x <= 10),
     bestOfferedRegretMin: { p50: pct(bestOffered, 0.5), p90: pct(bestOffered, 0.9) },
     beatBest: regret.filter(x => x < -1).length,
-    missed: results.filter(r => r.oracle.rides > 0 && !(r.planned && r.planned.busLegs > 0)).length,
+    missed: results.filter(r => r.oracle.rides > 0 && !(r.planned && r.planned.routes.length > 0)).length,
     waitErrMin: { p50: pct(waits, 0.5), p90: pct(waits, 0.9) },
     rideErrMin: { p50: pct(rides, 0.5), p90: pct(rides, 0.9) },
   };
