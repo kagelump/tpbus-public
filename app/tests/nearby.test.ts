@@ -205,20 +205,24 @@ describe('map hint (no modal, no list)', () => {
     expect(nearbyHint({ kind: 'error', reason: 'timeout', repeat: 2 }).text).toContain('再試一次仍然失敗');
     expect(nearbyHint({ kind: 'error', reason: 'unsupported' }).action?.id).toBe('search');
   });
-  it('denied per platform and state: Android while it can still ask says so briefly with Try again; Settings only once denied', () => {
+  it('denied per platform and state: Android that can still ask says so with Try again; otherwise its own Settings line', () => {
     const android = (permission?: 'denied' | 'prompt', repeat = 0) =>
       nearbyHint(
         { kind: 'error', reason: 'denied', repeat, native: true, platform: 'android', ...(permission ? { permission } : {}) },
         'en',
       );
     expect(android('prompt')).toMatchObject({ text: 'Location not allowed.', action: { id: 'locate' } });
-    expect(android()).toMatchObject({ text: 'Location not allowed.', action: { id: 'locate' } }); // no state read: never claim it won't ask
     expect(android('prompt', 1).text).toBe('Location still not allowed.');
     expect(nearbyHint({ kind: 'error', reason: 'denied', native: true, platform: 'android', permission: 'prompt' }).text).toBe(
       '未允許定位。',
     );
-    expect(android('denied')).toMatchObject({ action: { id: 'settings' } });
-    expect(android('denied').text).toContain('will not ask again');
+    // Denied, or a state never read: Android's own Settings line (no iOS wording), and Open Settings.
+    expect(android('denied')).toMatchObject({ text: 'Allow location for this app in Settings.', action: { id: 'settings' } });
+    expect(android()).toMatchObject({ text: 'Allow location for this app in Settings.', action: { id: 'settings' } });
+    expect(android('denied').text).not.toContain('While Using the App');
+    expect(nearbyHint({ kind: 'error', reason: 'denied', native: true, platform: 'android', permission: 'denied' }).text).toBe(
+      '請在設定中允許此 App 使用定位。',
+    );
     // iOS keeps its Settings wording whatever the state.
     const ios = nearbyHint({ kind: 'error', reason: 'denied', native: true, platform: 'ios', permission: 'prompt' }, 'en');
     expect(ios.action?.id).toBe('settings');
@@ -226,12 +230,18 @@ describe('map hint (no modal, no list)', () => {
     // The web is unchanged.
     expect(nearbyHint({ kind: 'error', reason: 'denied', permission: 'prompt' }, 'en').action?.id).toBe('search');
   });
-  it('location services off: one short line and Try again', () => {
+  it('location services off: one short line; Android opens Settings, iOS and the web try again', () => {
     expect(nearbyHint({ kind: 'error', reason: 'off', native: true, platform: 'android' })).toMatchObject({
-      text: '位置服務已關閉。',
-      action: { id: 'locate' },
+      text: '定位服務已關閉。',
+      action: { id: 'settings', label: '開啟設定' },
     });
-    expect(nearbyHint({ kind: 'error', reason: 'off' }, 'en').text).toBe('Location is off.');
+    expect(nearbyHint({ kind: 'error', reason: 'off', repeat: 1, native: true, platform: 'android' }, 'en')).toMatchObject({
+      text: 'Location is still off.',
+      action: { id: 'settings', label: 'Open Settings' },
+    });
+    expect(nearbyHint({ kind: 'error', reason: 'off', repeat: 1 }).text).toBe('定位服務仍未開啟。');
+    expect(nearbyHint({ kind: 'error', reason: 'off', native: true, platform: 'ios' }, 'en').action?.id).toBe('locate');
+    expect(nearbyHint({ kind: 'error', reason: 'off' }, 'en')).toMatchObject({ text: 'Location is off.', action: { id: 'locate' } });
   });
 });
 

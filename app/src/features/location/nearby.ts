@@ -67,6 +67,7 @@ export class NearbyController {
   private radius = NEARBY_RADIUS_M;
   private lastFailureNow: NearbyFailure | null = null;
   private failRepeat = 0;
+  private failedAt = 0;
   private hintNow: HintView | null = null;
 
   constructor(private readonly deps: NearbyDeps) {}
@@ -84,6 +85,11 @@ export class NearbyController {
   }
   get lastFailure(): NearbyFailure | null {
     return this.lastFailureNow;
+  }
+  /** ◎'s last answer said location services are off, nothing is on its way, and no fix measured since (`fixAt`, the latest fix's
+   *  takenAt) says they are back. */
+  isOff(fixAt?: number): boolean {
+    return this.lastFailureNow === 'off' && !this.pendingNow && !(fixAt !== undefined && fixAt > this.failedAt);
   }
   /** The hint card on screen, or null. */
   get hint(): HintView | null {
@@ -131,6 +137,7 @@ export class NearbyController {
     this.deps.view.busy(false);
     this.failRepeat = failureRepeat(this.lastFailureNow, this.failRepeat, reason);
     this.lastFailureNow = reason;
+    this.failedAt = Date.now();
     this.deps.syncHome();
     this.showHint(this.errorView(reason, this.failRepeat, permission));
     // Retrying from the hint's own button should leave focus there so the person can hear/try again; a fresh ◎ press keeps focus on

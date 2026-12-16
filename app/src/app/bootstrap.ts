@@ -70,7 +70,7 @@ import { responsivenessSync, wireUsage } from './usage-wiring';
 import { work } from '../measurement/work';
 import './work-instrumentation';
 import { RideReminderUi } from '../features/journey/reminder-ui';
-import { nativeRideReminder } from '../platform/ride-reminder';
+import { nativeRideReminder, openLocationSettings } from '../platform/ride-reminder';
 import { journeyAlert, rideTrace } from '../ui/journey-variants';
 import { JourneyRuntime } from '../services/journey';
 import { fixtureRideReminder, playRideTrack } from './dev-ride-reminder';
@@ -1382,7 +1382,7 @@ export function bootstrap(env: AppEnv): void {
    *  A fix on its way (the watch, or ◎'s own request) is not off. */
   function locateAvailability(): LocateAvailability {
     if (!locationSupported()) return 'unsupported';
-    if (nearby.lastFailure === 'off' && !nearby.pending) return 'off'; // location services switched off: a fix of before is not you now
+    if (nearby.isOff(userFix()?.at)) return 'off'; // location services switched off: a fix of before is not you now
     const st = locationService.state.get();
     // Granted or watching wins over an old ◎ refusal: back from Settings with location allowed, the first fix may still be on its way.
     if (userFix() || nearby.pending || st.watching || st.permission === 'granted') return 'ok';
@@ -1433,8 +1433,7 @@ export function bootstrap(env: AppEnv): void {
   $('maphintaction').addEventListener('click', () => {
     const a = $('maphintaction').dataset.action;
     if (a === 'locate') locateNearby();
-    else if (a === 'settings')
-      location.href = 'app-settings:'; // Capacitor cancels this top-level navigation and hands the URL to iOS, which opens this app's Settings page
+    else if (a === 'settings') openLocationSettings(nearby.lastFailure === 'off');
     else if (a === 'search') {
       nearby.showHint(null);
       $<HTMLInputElement>('q').focus();
@@ -2171,9 +2170,7 @@ export function bootstrap(env: AppEnv): void {
                 () => planScreen.replan(),
               );
             },
-            settings: () => {
-              location.href = 'app-settings:'; // as the nearby hint does: Capacitor hands it to iOS, which opens this app's Settings
-            },
+            settings: () => openLocationSettings(),
             replan: () => planScreen.replan(),
             // Start from the rider's location now: the active trip. Otherwise the plan's first bus route; a plan with no bus says why.
             start: (s, bus) => planScreen.startTrip() || (bus ? openPlanRide(bus) : toast(planStartNote(uiLang()))),

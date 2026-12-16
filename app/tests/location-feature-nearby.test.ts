@@ -255,6 +255,13 @@ describe('NearbyController', () => {
     await flush();
     expect(d.calls.at(-1)).toBe('hint error off 0');
     expect(d.ctl.lastFailure).toBe('off');
+    // ◎ stays off until a fix measured after the failure: an older fix is not you now; a fresh one means location is back.
+    const failedAt = Date.now();
+    expect(d.ctl.isOff()).toBe(true);
+    expect(d.ctl.isOff(failedAt - 60_000)).toBe(true);
+    expect(d.ctl.isOff(failedAt + 1_000)).toBe(false);
+    d.ctl.locate();
+    expect(d.ctl.isOff()).toBe(false); // a request on its way is not off
     const r = setup({ inRoute: () => true });
     r.ctl.locate();
     r.answer().fail(new LocationOffError());
