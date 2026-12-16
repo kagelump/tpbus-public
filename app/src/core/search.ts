@@ -360,13 +360,15 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
     )
     .filter(h => !byTerminal.has(h) || terminalShown++ < TERMINAL_MAX)
     .slice(0, limit);
-  // Two stops of one name (西門 and 西門, in two towns): each row says where it is, so they read as two places.
+  // Two stops of one name (西門 and 西門, in two towns): each row says where it is, so they read as two places. The feed's addresses
+  // are Chinese only: an English row names its street only when the address has no Chinese in it, and otherwise is told apart by
+  // its sides (S N, E W), which it already lists.
   for (const h of out) {
     const a = where.get(h);
-    if (a && !h.sub.includes(a) && out.some(o => o !== h && o.kind === 'place' && o.label === h.label)) {
-      h.sub = `${a} · ${h.sub}`;
-      h.subEn = `${a} · ${h.subEn}`;
-    }
+    if (!a || !out.some(o => o !== h && o.kind === 'place' && o.label === h.label)) continue;
+    const en = !HAN.test(a);
+    if ((lang !== 'en' || en) && !h.sub.includes(a)) h.sub = `${a} · ${h.sub}`;
+    if (en && !h.subEn.includes(a)) h.subEn = `${a} · ${h.subEn}`;
   }
   return out;
 }

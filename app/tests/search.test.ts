@@ -304,10 +304,17 @@ describe('stop rows riders can tell apart', () => {
       '西門: 龍米路三段40號對向 · 2 個站位 · 東 西',
       '西門市場: 1 個站位 · 西',
     ]);
-    expect(subs('ximen', 'en').slice(0, 2)).toEqual([
-      'Ximen: 中華路一段166號 · 2 boarding sides · S N',
-      'Ximen: 龍米路三段40號對向 · 2 boarding sides · E W',
+  });
+
+  it('in English, name the street only when the address is English; else the sides tell the two apart, with no Chinese', () => {
+    const rows = search(index, 'ximen', 20, 'en').filter(h => h.label === 'Ximen');
+    expect(rows.map(h => h.sub)).toEqual(['2 boarding sides · S N', '2 boarding sides · E W']);
+    expect(rows.every(h => !/\p{Script=Han}/u.test(h.sub + h.subEn))).toBe(true);
+    const en = buildSearchIndex({ routes: {}, visitsByLocation: {} } as unknown as StaticIndex, [
+      { ...stop('e1', '西門', loc('m1', 'Zhonghua Rd. Sec. 1(向南)', 'S')), nameEn: 'Ximen' },
+      { ...stop('e2', '西門', loc('m2', '龍米路三段11號(向西)', 'S')), nameEn: 'Ximen' },
     ]);
+    expect(search(en, 'ximen', 20, 'en').map(h => h.sub)).toEqual(['Zhonghua Rd. Sec. 1 · 1 boarding side · S', '1 boarding side · S']);
   });
 
   it('read the sides in Chinese as the compass does, and keep the letters in English', () => {

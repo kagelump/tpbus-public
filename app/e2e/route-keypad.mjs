@@ -236,19 +236,24 @@ try {
   assert.equal(s.hits[0], '敦化幹線', 'the former number finds the trunk');
   const boxes = await o.page.evaluate(() => {
     const r = el => el.getBoundingClientRect().toJSON();
-    const hit = document.querySelector('#results .search-hit');
+    const results = document.getElementById('results');
+    const hit = results.querySelector('.search-hit');
     const b = hit.getBoundingClientRect();
     return {
       keys: r(document.getElementById('routekeys')),
-      results: r(document.getElementById('results')),
+      results: r(results),
       hitReachable: hit.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)),
       sub: hit.querySelector('small')?.textContent ?? '',
       vh: innerHeight,
+      // The height the list may grow to: its max-height, within the screen. A route number lists only its routes (no stop is found
+      // by a house number), so the list itself can be one row short.
+      room: Math.min(parseFloat(getComputedStyle(results).maxHeight) || Infinity, innerHeight - results.getBoundingClientRect().top),
+      clipped: results.scrollHeight > results.clientHeight + 1,
     };
   });
   assert.ok(boxes.keys.top < 1 && boxes.keys.bottom > boxes.vh - 1, `the keys stand full height: ${JSON.stringify(boxes.keys)}`);
   assert.ok(boxes.results.right <= boxes.keys.left + 1, `the results are beside the keys: ${JSON.stringify(boxes)}`);
-  assert.ok(boxes.results.height > 120, 'with room to read them');
+  assert.ok(boxes.room > 120 && (boxes.results.height > 120 || !boxes.clipped), `with room to read them: ${JSON.stringify(boxes)}`);
   assert.ok(boxes.hitReachable, 'the first result can be tapped');
   assert.match(boxes.sub, /^原285/, 'and says which number it replaced');
   await o.page.screenshot({ path: 'e2e/out/route-keypad-5-landscape.png' });
