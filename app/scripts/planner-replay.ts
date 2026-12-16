@@ -470,8 +470,9 @@ export function replayCase(
   const first = c.plan.itineraries[0];
   const out: ReplayResult = { id: c.id, options: c.plan.itineraries.length, empty: c.plan.empty, oracle: o };
   if (!first) return out;
-  const routes = first.legs.flatMap(l => (l.kind === 'bus' ? [l.routeId] : []));
-  out.planned = { arriveAt: first.arriveAt, transfers: first.transfers, routes, busLegs: routes.length };
+  // Rides in order, trains included (metro:… ids).
+  const routes = first.legs.flatMap(l => (l.kind === 'walk' ? [] : [l.routeId]));
+  out.planned = { arriveAt: first.arriveAt, transfers: first.transfers, routes, busLegs: first.legs.filter(l => l.kind === 'bus').length };
   out.realized = realize(net, trips, first);
   const all = c.plan.itineraries.map(it => realize(net, trips, it).arriveAt).filter((x): x is number => x !== undefined);
   if (all.length) out.bestOfferedAt = Math.min(...all);
@@ -521,8 +522,8 @@ export function summarize(results: ReplayResult[]): ReplaySummary {
   const bestOffered = results
     .filter(r => r.bestOfferedAt !== undefined && r.oracle.arriveAt !== undefined)
     .map(r => (r.bestOfferedAt! - r.oracle.arriveAt!) / 60_000);
-  const waits = done.filter(r => r.planned!.busLegs > 0).map(r => r.realized!.waitErrS / 60);
-  const rides = done.filter(r => r.planned!.busLegs > 0).map(r => r.realized!.rideErrS / 60);
+  const waits = done.filter(r => r.planned!.routes.length > 0).map(r => r.realized!.waitErrS / 60);
+  const rides = done.filter(r => r.planned!.routes.length > 0).map(r => r.realized!.rideErrS / 60);
   return {
     cases: results.length,
     planned: results.filter(r => r.planned).length,
@@ -537,7 +538,7 @@ export function summarize(results: ReplayResult[]): ReplaySummary {
     regretWithin10: share(regret, x => x <= 10),
     bestOfferedRegretMin: { p50: pct(bestOffered, 0.5), p90: pct(bestOffered, 0.9) },
     beatBest: regret.filter(x => x < -1).length,
-    missed: results.filter(r => r.oracle.rides > 0 && !(r.planned && r.planned.busLegs > 0)).length,
+    missed: results.filter(r => r.oracle.rides > 0 && !(r.planned && r.planned.routes.length > 0)).length,
     waitErrMin: { p50: pct(waits, 0.5), p90: pct(waits, 0.9) },
     rideErrMin: { p50: pct(rides, 0.5), p90: pct(rides, 0.9) },
   };
