@@ -170,7 +170,7 @@ const none = (now: number): RiderEstimate => ({ progressM: null, nextOccurrence:
  * How long an ended ride's final card stays in the bar unclosed. The native session keeps its final state on disk and hands it back at each
  * start, so without a limit a ride that ended days ago shows again at every launch. The Live Activity's own final card lasts ten minutes.
  */
-export const FINAL_CARD_MS = 60 * 60_000;
+export const FINAL_CARD_MS = 15 * 60_000;
 
 /**
  * An ended session's final card is out of date: it ended over FINAL_CARD_MS ago. The status has no end time, so the end is taken as no
@@ -395,6 +395,8 @@ export function reduceJourney(s: JourneyState, e: JourneyEvent, now: number): { 
       };
       const r = next.reminder;
       if (!s.dismissed || !r) return done(next);
+      // A refused start leaves the old session: one that ended long ago stays closed.
+      if (finalCardStale(r.status, now)) return done({ ...next, dismissed: r.sessionId });
       const state = withReminder(next, r.status, r.snapshot, r.plate);
       return done({ ...state, position: positionOf(state, now) }, demandChange(s, state));
     }
@@ -408,8 +410,10 @@ export function reduceJourney(s: JourneyState, e: JourneyEvent, now: number): { 
     case 'operated':
       return done({ ...s, busy: false });
     case 'reminder': {
-      // A final state the rider never closed, from a ride that ended long ago, is closed for them.
-      const stale = e.status?.sessionId && finalCardStale(e.status, now) ? e.status.sessionId : undefined;
+      // A final state the rider never closed, from a ride that ended long ago, is closed for them: only when this run first sees the
+      // session already ended (the one native hands back at start). A ride seen running here keeps its final card, however old its last fix.
+      const id = e.status?.sessionId;
+      const stale = id && s.reminder?.sessionId !== id && finalCardStale(e.status!, now) ? id : undefined;
       const next = withReminder(stale ? { ...s, dismissed: stale } : s, e.status, e.snapshot, e.plate);
       const state = { ...next, position: positionOf(next, now) };
       return done(state, demandChange(s, state));

@@ -158,7 +158,7 @@ describe('the reminder as the journey', () => {
     expect(s.stage).toBe('planned');
   });
 
-  it('closes the final state of a ride that ended over an hour ago, but not a recent or active one', () => {
+  it('closes the final state of a ride that ended over FINAL_CARD_MS ago, but not a recent or active one', () => {
     const fixAt = T - 10 * 60_000;
     const old = run(idleJourney(T), [reminder({ state: 'missed', lastFixAtMs: fixAt })], fixAt + FINAL_CARD_MS + 1).state;
     expect(old).toMatchObject({ stage: 'idle', dismissed: 's1' });
@@ -171,6 +171,17 @@ describe('the reminder as the journey', () => {
     // An active session is never closed for the rider, however old its last fix.
     const active = run(idleJourney(T), [reminder({ lastFixAtMs: T - 5 * FINAL_CARD_MS })]).state;
     expect(active.dismissed).toBeUndefined();
+    // Seen running in this run, then ended: its final card shows, however old its last fix.
+    const ended = run(active, [reminder({ state: 'missed', lastFixAtMs: T - 5 * FINAL_CARD_MS })]).state;
+    expect(ended.stage).toBe('ended');
+    expect(ended.dismissed).toBeUndefined();
+    // A refused start does not bring back a stale card the rider had closed.
+    const refused = run(
+      old,
+      [{ type: 'started', key: 'k', occurrence: 0, plan: {} as StopPlan, reason: 'start-failed' }],
+      fixAt + FINAL_CARD_MS + 1,
+    ).state;
+    expect(refused.dismissed).toBe('s1');
   });
 
   it('keeps an active journey when its bar is dismissed', () => {
