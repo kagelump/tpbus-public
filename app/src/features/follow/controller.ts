@@ -181,6 +181,11 @@ export interface FollowDeps {
   announce(text: string): void;
   /** The bus the selected stop's estimate most likely means (the route view's next-bus pick). */
   currentNextBus(frame: RouteFrame): NextBusResult | null;
+  /**
+   * The ride's next stop changed: the drawn bus passed a stop between feed batches. The route card's next-bus line (the same pick) is
+   * otherwise redrawn only when a batch lands, so for a while it named one stop more than the banner.
+   */
+  nextStopChanged?(): void;
   interruptRouteEase(): void;
   updateRouteCaption(p: number): void;
   updateRouteRecenter(): void;
@@ -733,6 +738,7 @@ export class FollowController {
       if (r.nextIndex !== -2 && next < r.names.length && !d.rideSearchActive())
         d.announce(tr(lang, `下一站：${r.names[next]}`, `Next stop: ${r.names[next]}`));
       r.nextIndex = next;
+      d.nextStopChanged?.();
     }
     const key = `${title}|${sub}|${warn}`;
     if (key === r.bannerKey) return;

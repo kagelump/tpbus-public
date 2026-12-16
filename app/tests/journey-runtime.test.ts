@@ -8,7 +8,7 @@ import { stopKey, type JourneyStage } from '../src/core/journey-controller';
 import { RIDE_REMINDER_VERSION, type RideRouteSnapshot, type RideServiceResult } from '../src/core/ride-reminder';
 import { buildRouteDetail, type RouteDetail } from '../src/core/route-detail';
 import type { RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
-import { JourneyRuntime, PREFLIGHT_BACKOFF_MS, type JourneyDeps } from '../src/services/journey';
+import { DISMISSED_KEY, JourneyRuntime, PREFLIGHT_BACKOFF_MS, type JourneyDeps } from '../src/services/journey';
 import { UNDO_MS } from '../src/services/reminder-session';
 import { flushMicrotasks, MemorySyncKv, SimulatedRideReminder, VirtualClock, type SimulatedRideFix } from '../src/sim';
 import scenario from './fixtures/ride-reminder-sequence.json';
@@ -58,6 +58,19 @@ function setup(over: Partial<JourneyDeps> = {}) {
 const scenarioDetail = { routeId: route.routeId } as RouteDetail;
 
 describe('JourneyRuntime', () => {
+  it('remembers a closed final state across starts', () => {
+    const kv = new MemorySyncKv();
+    const { journey } = setup({ kv });
+    expect(journey.state.get().dismissed).toBeUndefined();
+    kv.setItem(DISMISSED_KEY, 'session-1');
+    expect(setup({ kv }).journey.state.get().dismissed).toBe('session-1');
+    // A start clears it, in state and on disk.
+    const next = setup({ kv }).journey;
+    void next.dispatch({ type: 'started', key: 'k', occurrence: 0, plan: {} as never });
+    expect(next.state.get().dismissed).toBeUndefined();
+    expect(kv.getItem(DISMISSED_KEY)).toBeNull();
+  });
+
   it('runs the shared alert scenario through the controller', async () => {
     const { sim, journey, clock } = setup();
     expect(await journey.session.connect()).toBe(true);
