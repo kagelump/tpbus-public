@@ -33,7 +33,7 @@ export interface MetroStationsDeps {
   reveal(center: [number, number], zoom: number): void;
   announce(text: string): void;
   /** Plan a trip to a point (null: the planner is not available, so no button). */
-  planTo: ((p: { name: string; lat: number; lon: number }) => void) | null;
+  planTo: ((p: { name: string; lat: number; lon: number; station: string }) => void) | null;
   /** The rider's fix, for the nearest exit. */
   fix(): { lat: number; lon: number } | null;
   /** A station's card opened (search or a tap): where it is, for the home sheet to rank around. */
@@ -180,7 +180,7 @@ export function createMetroStations(net: MetroNetwork, d: MetroStationsDeps): Me
     closed,
     click: t => {
       if (!open || !d.planTo || !t.closest('.ms-plan')) return;
-      const to = { name: metroFullName(open.name, d.lang()), lat: open.mark.lat, lon: open.mark.lon };
+      const to = { name: metroFullName(open.name, d.lang()), lat: open.mark.lat, lon: open.mark.lon, station: open.mark.stations[0]! };
       close();
       d.planTo(to);
     },

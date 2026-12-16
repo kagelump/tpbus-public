@@ -1,17 +1,28 @@
 // core/planner/rail: the MRT in the one router. A small synthetic metro (two lines meeting at one interchange, a short-turn service
 // sharing the track, exits, first and last trains) joined to a small bus network checks rail access and egress through exits, the
 // headway wait and shared-track frequency, the last-train cutoff and the first-train wait, line changes and bus–rail transfers.
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseMetroNetwork, type MetroNetwork } from '../src/core/metro';
 import { buildTransitNetwork, walkSeconds, withWalkTransfers } from '../src/core/planner/network';
-import { PLATFORM_S, railExitLabel, railPath, railServiceTime, railWait } from '../src/core/planner/rail';
-import { plan, type Leg, type RailLeg, type WalkLeg } from '../src/core/planner/router';
+import { allRail, PLATFORM_S, railExitLabel, railPath, railServiceTime, railWait } from '../src/core/planner/rail';
+import { plan, RAIL_KEEP_S, type BusLeg, type Itinerary, type Leg, type RailLeg, type WalkLeg } from '../src/core/planner/router';
 import { headwayWait } from '../src/core/planner/timing';
 import { railTrips } from '../scripts/planner-replay';
 import { fareLegs, itineraryFare } from '../src/core/planner/fares';
 import { fareRegistry } from '../src/core/fares/engine';
 import { DEFAULT_RIDER } from '../src/core/fares/types';
-import { fareQuote, fareRowText, fareSummaryText, optionLines, optionRow, optionSteps } from '../src/features/plan/model';
+import {
+  fareQuote,
+  fareRowText,
+  fareSummaryText,
+  optionLines,
+  optionRow,
+  optionSteps,
+  presentPlan,
+  rideOf,
+  rideSpoken,
+} from '../src/features/plan/model';
 import { startTrip, stopsLeft, tripFix, tripTarget } from '../src/core/trip/trip';
 import { tripView } from '../src/features/trip/model';
 import { tripSheetHtml } from '../src/features/trip/view';
@@ -192,6 +203,109 @@ describe('rail access and egress', () => {
     expect(ride.toward.zh).toBe('R5');
     expect(ride.stops).toBe(4);
     expect(ride.path.length).toBeGreaterThan(1);
+  });
+});
+
+describe('a trip end at a station', () => {
+  const lastRail = (legs: readonly Leg[]) => legs.at(-1)?.kind === 'rail';
+  const firstRail = (legs: readonly Leg[]) => legs[0]?.kind === 'rail';
+  const railOnly = (p: ReturnType<typeof plan>) =>
+    p.itineraries.find(it => rails(it.legs).length === 1 && !it.legs.some(l => l.kind === 'bus'))!;
+
+  it("to the station's own point: the ride is the last leg, no walk and no platform time after it", () => {
+    const it0 = railOnly(plan(NET, { from: at(0, 400), to: at(4000, 0), departAt: WED_10 }));
+    expect(lastRail(it0.legs)).toBe(true);
+    const ride = rails(it0.legs)[0]!;
+    expect(ride.to.station?.zh).toBe('R5');
+    expect(ride.to.exit).toBeUndefined();
+    expect(it0.arriveAt).toBe(ride.arriveAt);
+  });
+
+  it('to a point by an exit (within AT_STATION_M): ends at the station, by that exit', () => {
+    const it0 = railOnly(plan(NET, { from: at(0, 400), to: at(4000, -330), departAt: WED_10 }));
+    expect(lastRail(it0.legs)).toBe(true);
+    expect(rails(it0.legs)[0]!.to.exit).toBe('2');
+  });
+
+  it('to a station by its id: ends there wherever its point is', () => {
+    const it0 = railOnly(plan(NET, { from: at(0, 400), to: { ...at(4000, -200), station: 'R5' }, departAt: WED_10 }));
+    expect(lastRail(it0.legs)).toBe(true);
+    expect(rails(it0.legs)[0]!.to.station?.zh).toBe('R5');
+    // One row for getting off and arriving.
+    const names = { origin: '起點', originYou: false, destination: 'R5站', destinationStation: true };
+    const steps = optionSteps(it0, INDEX, 'zh-Hant', names);
+    expect(steps.filter(s => s.kind === 'place' && s.role !== 'origin')).toEqual([
+      expect.objectContaining({
+        role: 'destination',
+        name: 'R5站',
+        aria: expect.stringMatching(/^在 R5站 下車，預計約 \d\d:\d\d 抵達。$/),
+      }),
+    ]);
+    const en = optionSteps(it0, INDEX, 'en', { ...names, destination: 'R5 Station' }).at(-1)!;
+    expect(en.aria).toMatch(/^Get off at R5 Station, arriving about \d\d:\d\d$/);
+  });
+
+  it("to a station by its id: its complex's station in the same building counts (no change of line to reach it)", () => {
+    const p = plan(NET, { from: at(0, 400), to: { ...at(2000, 0), station: 'G2' }, departAt: WED_10 });
+    const it0 = p.itineraries[0]!;
+    expect(lastRail(it0.legs)).toBe(true);
+    expect(rails(it0.legs)).toHaveLength(1);
+    expect(rails(it0.legs)[0]!.to.station?.zh).toBe('R3');
+  });
+
+  it('from a station by its id: the ride is the first leg, leaving when the trip does', () => {
+    const it0 = railOnly(plan(NET, { from: { ...at(0, 200), station: 'R1' }, to: at(4000, -400), departAt: WED_10 }));
+    expect(firstRail(it0.legs)).toBe(true);
+    const ride = rails(it0.legs)[0]!;
+    expect(ride.from.station?.zh).toBe('R1');
+    expect(ride.from.exit).toBeUndefined();
+    expect(ride.readyAt).toBe(WED_10);
+  });
+
+  it('from a plain point at the station (a fix, a place): the rider still goes down to the platform', () => {
+    for (const [from, exit] of [
+      [at(0, 0), undefined],
+      [at(0, 280), '1'],
+    ] as const) {
+      const it0 = railOnly(plan(NET, { from, to: at(4000, -400), departAt: WED_10 }));
+      const walk = it0.legs[0] as WalkLeg;
+      expect(walk.kind).toBe('walk');
+      expect(walk.platformS).toBe(PLATFORM_S.underground);
+      const ride = rails(it0.legs)[0]!;
+      expect(ride.from.station?.zh).toBe('R1');
+      expect(ride.from.exit).toBe(exit);
+      expect(ride.readyAt).toBeGreaterThanOrEqual(WED_10 + PLATFORM_S.underground * 1000);
+    }
+  });
+
+  it("台北車站 (metro.json): an exit counts only for its own station, not the complex's station 400 m off", () => {
+    const real = parseMetroNetwork(JSON.parse(readFileSync(new URL('../public/geo/metro.json', import.meta.url)).toString('utf8')));
+    const net = buildTransitNetwork(INDEX, real as MetroNetwork);
+    const st = (id: string) => real!.stationById.get(id)!;
+    // A plain point there (the exit row's own `station` would make it a station end).
+    const exitAt = (station: string, exit: string) => {
+      const e = real!.exits.find(x => x.station === station && x.exit === exit)!;
+      return { lat: e.lat, lon: e.lon };
+    };
+    const endsAt = (p: ReturnType<typeof plan>) =>
+      p.itineraries.map(it => it.legs.at(-1)).flatMap(l => (l && l.kind === 'rail' ? [l.to.locationId] : []));
+    // By exit M4 (BL12/R10's, 21 m from them): from 三重 on the Airport line the ride to A1 still walks on; from 中山 the red line ends there.
+    const m4 = exitAt('BL12', 'M4');
+    expect(endsAt(plan(net, { from: st('A2'), to: m4, departAt: WED_10 }))).not.toContain('metro:A1');
+    const red = plan(net, { from: st('R11'), to: m4, departAt: WED_10 }).itineraries[0]!;
+    expect(red.legs.at(-1)?.kind).toBe('rail');
+    expect((red.legs.at(-1) as RailLeg).to.locationId).toBe('metro:R10');
+    expect((red.legs.at(-1) as RailLeg).to.exit).toBe('M4');
+    // By A1's own exit: a red or blue line ride to BL12/R10 walks on.
+    const a1 = exitAt('A1', 'A1-E2');
+    const ends = endsAt(plan(net, { from: st('R11'), to: a1, departAt: WED_10 }));
+    expect(ends).not.toContain('metro:R10');
+    expect(ends).not.toContain('metro:BL12');
+  });
+
+  it('a point farther than AT_STATION_M from the building and every exit still walks to the exit', () => {
+    const it0 = railOnly(plan(NET, { from: at(0, 400), to: at(4000, -400), departAt: WED_10 }));
+    expect(it0.legs.at(-1)?.kind).toBe('walk');
   });
 });
 
@@ -643,5 +757,132 @@ describe('replay benchmark trains', () => {
     expect(trains[0]!.at[4]! - trains[0]!.at[0]!).toBe(p.at[4]! - p.at[0]!);
     expect(trains.at(-1)!.at[0]).toBeLessThanOrEqual(taipei('2026-12-17T00:00') / 1000);
     expect(trains.every(t => t.observed === 0)).toBe(true);
+  });
+});
+
+// A scheduled coach (`kl:K`, no published headway, a timetable) from beside R1 to beside G3, a straight run on the map: on paper it
+// beats R then G a little, with as many changes (coach then G, or R then G).
+const COACH_TRIPS = [602, 632, 662]; // 10:02, 10:32, 11:02 at K0
+function coachIndex(withTimetable = true): StaticIndex {
+  const base = busIndex({ stops: { K0: [60, 0], K1: [2060, 1500] } });
+  const routeId = 'kl:K';
+  const seq: RouteVisit[] = ['K0', 'K1'].map((s, i) => ({
+    routeId,
+    direction: 0,
+    stopId: `kl:K:${i}`,
+    seq: i,
+    locationId: `tpe:${s}`,
+    name: s,
+  }));
+  return {
+    ...base,
+    routes: { ...base.routes, [routeId]: { id: routeId, name: 'K', departure: '', destination: '', operator: '' } },
+    sequences: { ...base.sequences, [`${routeId}:0`]: seq },
+    ...(withTimetable
+      ? {
+          intercity: {
+            regions: ['kl'],
+            builds: {},
+            live: {},
+            timetable: {
+              [`${routeId}:0`]: { trips: COACH_TRIPS.map(m => ({ days: 127, at: [m, m + 9], sub: 'K' })), headways: [], noService: [] },
+            },
+          },
+        }
+      : {}),
+  };
+}
+
+describe('a scheduled coach beside the MRT', () => {
+  const NET_K = buildTransitNetwork(coachIndex(), metro());
+  const coach = (net = NET_K) => net.patterns.find(p => p.routeId === 'kl:K')!;
+  const FROM = at(0, 0),
+    TO = at(2000, 3000);
+  const rides = (it: Itinerary) => it.legs.filter(l => l.kind !== 'walk');
+
+  it('waits for the next timetabled departure at the stop, not a guessed headway', () => {
+    expect(headwayWait(coach(), 0, WED_10)).toEqual({ waitS: 120, maxS: 120, source: 'timetable' });
+    expect(headwayWait(coach(), 0, taipei('2026-12-16T10:05'))!.waitS).toBe(27 * 60);
+    // At the second stop, by that stop's own times.
+    expect(headwayWait(coach(), 1, taipei('2026-12-16T10:05'))!.waitS).toBe(6 * 60);
+    // The last trip has gone: no coach today.
+    expect(headwayWait(coach(), 0, taipei('2026-12-16T11:10'))).toBeNull();
+    // Without a timetable, the old guess (and its "?").
+    const bare = buildTransitNetwork(coachIndex(false), metro());
+    expect(headwayWait(coach(bare), 0, WED_10)!.source).toBe('unknown');
+  });
+
+  it('a timetabled ride shows its departure time, not "?"', () => {
+    const p = plan(NET_K, { from: FROM, to: TO, departAt: WED_10 });
+    const leg = p.itineraries.flatMap(it => it.legs).find((l): l is BusLeg => l.kind === 'bus' && l.routeId === 'kl:K')!;
+    expect(leg.wait).toBe('timetable');
+    // The trip's first ride: minutes to the departure, as the route page shows them; a later ride: the clock time.
+    const first = rideOf(leg, coachIndex(), 'zh-Hant', 0, true, WED_10);
+    expect(first.when).toEqual({ kind: 'sched', min: 2 });
+    expect(rideSpoken(first, 'zh-Hant')).toBe('搭 K，時刻表 2 分後發車');
+    expect(rideSpoken(rideOf(leg, coachIndex(), 'en', 0, true, WED_10), 'en')).toBe('Take K, scheduled in 2 min');
+    expect(rideOf(leg, coachIndex(), 'zh-Hant', 0, true, leg.departAt - 20_000).when).toEqual({ kind: 'sched', min: 0 });
+    expect(rideOf(leg, coachIndex(), 'zh-Hant', 0, false, WED_10).when).toEqual({ kind: 'at', clock: '10:02' });
+  });
+
+  it('keeps the all-rail option with as many changes beside a coach a little faster', () => {
+    const p = plan(NET_K, { from: FROM, to: TO, departAt: WED_10 });
+    const fastest = p.itineraries[0]!;
+    expect(rides(fastest).map(l => l.routeId)).toEqual(['kl:K', 'metro:G-1:0']);
+    const train = p.itineraries.find(allRail)!;
+    expect(train).toBeDefined();
+    expect(train.transfers).toBe(fastest.transfers);
+    expect(train.arriveAt - fastest.arriveAt).toBeGreaterThan(0);
+    expect(train.arriveAt - fastest.arriveAt).toBeLessThan(RAIL_KEEP_S * 1000);
+    // And the plan sheet shows it, not hidden as a near-duplicate.
+    expect(presentPlan(p, coachIndex(), 'zh-Hant').options.some(o => allRail(o.itinerary))).toBe(true);
+  });
+
+  it('gives the train a place on a full sheet only when it arrives close to the soonest option', () => {
+    const p = plan(NET_K, { from: FROM, to: TO, departAt: WED_10 });
+    const bus = p.itineraries[0]!;
+    const train = p.itineraries.find(allRail)!;
+    // Three bus options 2 min apart, each walking 500 m less than the one before (so none hides as a near-duplicate), all faster than the train.
+    const wi = bus.legs.findIndex(l => l.kind === 'walk');
+    const buses = [0, 2, 4].map(m => ({
+      ...bus,
+      arriveAt: bus.arriveAt + m * 60_000,
+      legs: bus.legs.map((l, k) =>
+        k === wi && l.kind === 'walk'
+          ? { ...l, straightM: l.straightM + (4 - m) * 250, ...(l.walk ? { walk: { ...l.walk, m: l.walk.m + (4 - m) * 250 } } : {}) }
+          : l,
+      ),
+    }));
+    const shown = (trainMin: number, its = buses) =>
+      presentPlan(
+        { ...p, itineraries: [...its, { ...train, arriveAt: bus.arriveAt + trainMin * 60_000 }] },
+        coachIndex(),
+        'zh-Hant',
+      ).options.map(o => o.itinerary);
+    // 30 min slower: the three faster buses stay.
+    expect(shown(30)).toEqual(buses);
+    // Within RAIL_KEEP_S: it takes the slowest bus's place.
+    const close = shown(8);
+    expect(close).toHaveLength(3);
+    expect(allRail(close[2]!)).toBe(true);
+    expect(close.slice(0, 2)).toEqual(buses.slice(0, 2));
+    // Never in place of an option with fewer changes.
+    const direct = buses.map(it => ({ ...it, transfers: train.transfers - 1 }));
+    expect(shown(8, direct)).toEqual(direct);
+  });
+
+  it('a faster option with fewer changes still drops the train trip', () => {
+    // The coach runs on to beside G4: a direct ride beats R then G outright.
+    const idx = coachIndex();
+    const net = buildTransitNetwork(
+      {
+        ...idx,
+        locations: { ...idx.locations, 'tpe:K1': { ...idx.locations['tpe:K1']!, ...at(2060, 3000) } },
+      },
+      metro(),
+    );
+    const p = plan(net, { from: FROM, to: TO, departAt: WED_10 });
+    expect(rides(p.itineraries[0]!).map(l => l.routeId)).toEqual(['kl:K']);
+    expect(p.itineraries.some(allRail)).toBe(false);
   });
 });

@@ -50,10 +50,15 @@ export function whenHtml(w: RideWhen, lang: Lang, size: 'compact' | 'row', train
     case 'first':
       return `<span class="pl-rwhen is-est">${ICON.every}${esc(tr(lang, '等首班', train ? 'first train' : 'first bus'))}</span>`;
     case 'unknown':
-      // Compact: "?"; the timeline row says it in words, so a sighted rider learns the wait is a guess.
-      return `<span class="pl-rwhen is-est">${ICON.every}${size === 'row' ? esc(tr(lang, '班距未公布', 'no timetable')) : '?'}</span>`;
+      // Never a bare "?": compact shows nothing (the chip alone), the timeline row says it in words.
+      return size === 'row'
+        ? `<span class="pl-rwhen is-est">${ICON.every}${esc(tr(lang, '班距未公布', 'Frequency not published'))}</span>`
+        : '';
     case 'last':
       return `<span class="pl-rwhen is-est is-last${w.soon ? ' is-soon' : ''}">${esc(tr(lang, `末班 ${w.clock}`, `last ${w.clock}`))}</span>`;
+    case 'sched':
+      // A coach's timetabled departure on the first ride: minutes as the route page shows them, an estimate (no live dot).
+      return `<span class="pl-rwhen is-est">${ICON.every}${esc(w.min < 1 ? tr(lang, '即將', 'Soon') : tr(lang, `${w.min} 分`, `${w.min} min`))}</span>`;
     case 'at':
       return `<span class="pl-rwhen is-est is-at">${esc(tr(lang, `約 ${w.clock}`, `~${w.clock}`))}</span>`;
   }
@@ -75,7 +80,8 @@ export function routeChipHtml(r: Ride, max: number): string {
 
 /** The ride at compact size (an option row, the Start button): chip and WHEN as one unit. */
 export function rideCompactHtml(r: Ride, lang: Lang, max = 1): string {
-  const fam = !r.when ? '' : r.when.kind === 'live' ? (r.when.tight ? ' is-tight' : ' is-live') : ' is-est';
+  // An unknown wait has no compact form: the route chip stands alone.
+  const fam = !r.when || r.when.kind === 'unknown' ? '' : r.when.kind === 'live' ? (r.when.tight ? ' is-tight' : ' is-live') : ' is-est';
   return `<span class="pl-rp${fam}${r.rail ? ' is-rail' : ''}">${routeChipHtml(r, max)}${r.when ? whenHtml(r.when, lang, 'compact', !!r.rail) : ''}</span>`;
 }
 

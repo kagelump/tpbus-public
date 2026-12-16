@@ -31,6 +31,11 @@ export const RAIL_MAX_FIRST_WAIT_S = 45 * 60;
 export const LAST_NEAR_MS = 30 * 60_000;
 /** … and in amber, bold, within this. */
 export const LAST_SOON_MS = 15 * 60_000;
+/**
+ * An all-rail option (allRail) stays beside one that uses a bus and has as many changes or more unless that one arrives this much sooner:
+ * trains run to a timetable, while a bus's ride time is a straight-line estimate and its wait often a headway guess.
+ */
+export const RAIL_KEEP_S = 10 * 60;
 /** The location id prefix of rail stations in the planner's network (bus stops have none). */
 export const RAIL_PREFIX = 'metro:';
 
@@ -42,7 +47,8 @@ export interface RailStation {
   /** Index of the station's complex (stations one changes lines between share it). */
   complex: number;
   platformS: number;
-  exits: readonly { label: string; lat: number; lon: number }[];
+  /** Its complex's exits; `station`: the station TDX files the exit under. */
+  exits: readonly { label: string; lat: number; lon: number; station?: string }[];
   lat: number;
   lon: number;
 }
@@ -96,6 +102,10 @@ export interface RailNetworkInfo {
 /** Lines whose colour is pale: their disc's letters are dark (MRT design §4: Y, O, LB; K too). */
 const PALE_LINES: ReadonlySet<string> = new Set(['Y', 'O', 'LB', 'K']);
 export const isPaleLine = (line: string): boolean => PALE_LINES.has(line);
+
+/** An option whose every ride is a train (MRT or light rail), walks aside: the planner keeps one beside a bus option a little faster. */
+export const allRail = (it: { legs: readonly { kind: string }[] }): boolean =>
+  it.legs.some(l => l.kind === 'rail') && it.legs.every(l => l.kind !== 'bus');
 
 /**
  * A ride's line on the map, [lon, lat]: along the track from station `stations[from]` to `stations[to]`, hop by hop; a hop no track

@@ -11,6 +11,7 @@ import { distM } from '../geo';
 import type { Direction, Id, RouteService, StaticIndex } from '../types';
 import { WALK_DETOUR, WALK_M_PER_MIN } from '../walk';
 import type { MetroNetwork, MetroShape } from '../metro';
+import type { IntercityTimetable } from '../intercity';
 import {
   railExitLabel,
   railPatternInfo,
@@ -52,6 +53,11 @@ export interface Pattern {
   rail?: RailPatternInfo;
   /** Observed minutes between buses at this time of day (core/planner/ride-times.ts), for routes that publish no headway. */
   measuredHeadwayMin?: number;
+  /**
+   * A scheduled direction's published timetable (`index.intercity.timetable`, as the route page reads it) and each position's index
+   * into it (its visit's `seq`): its waits are read from the next departure (timing.ts), not guessed. Absent where none is published.
+   */
+  timetable?: { tt: IntercityTimetable; seq: Int32Array };
 }
 
 export interface TransitNetwork {
@@ -182,7 +188,18 @@ export function buildTransitNetwork(index: StaticIndex, metro: MetroNetwork | nu
     }
     const service = route.service?.[direction] ?? null;
     const legacyHeadway = !service && (route.variants?.length ?? 0) <= 1 ? (route.headway ?? null) : null;
-    patterns.push({ routeId, direction, stops, stopIds: visits.map(v => v.stopId), at, boardable, service, legacyHeadway });
+    const tt = index.intercity?.timetable[key];
+    patterns.push({
+      routeId,
+      direction,
+      stops,
+      stopIds: visits.map(v => v.stopId),
+      at,
+      boardable,
+      service,
+      legacyHeadway,
+      ...(tt ? { timetable: { tt, seq: Int32Array.from(visits, v => v.seq) } } : {}),
+    });
   }
   // Each service, and the trunks two branches share before they part (rail.ts sharedStretches: boarded at both branches' frequency).
   const railPatterns = metro
@@ -395,11 +412,11 @@ function buildRail(metro: MetroNetwork, ids: readonly Id[], indexOf: ReadonlyMap
   const stationOf = new Int32Array(n).fill(-1);
   const platformS = new Float32Array(n);
   const complexIx = new Map<string, number>();
-  const exitsOf = new Map<string, { label: string; lat: number; lon: number }[]>();
+  const exitsOf = new Map<string, { label: string; lat: number; lon: number; station: string }[]>();
   for (const e of metro.exits) {
     let list = exitsOf.get(e.station);
     if (!list) exitsOf.set(e.station, (list = []));
-    list.push({ label: railExitLabel(e.exit), lat: e.lat, lon: e.lon });
+    list.push({ label: railExitLabel(e.exit), lat: e.lat, lon: e.lon, station: e.station });
   }
   const stations: RailNetworkInfo['stations'] = [];
   for (let s = busStops; s < n; s++) {

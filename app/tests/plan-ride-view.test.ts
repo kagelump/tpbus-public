@@ -25,10 +25,24 @@ describe('the ride primitive', () => {
         expect(every).not.toContain('pl-dot');
         expect(text(every)).toBe(lang === 'en' ? 'every 8 min' : '每 8 分');
       }
-    expect(text(whenHtml({ kind: 'unknown' }, 'zh-Hant', 'compact'))).toBe('?');
+    expect(whenHtml({ kind: 'unknown' }, 'zh-Hant', 'compact')).toBe('');
     expect(text(whenHtml({ kind: 'unknown' }, 'zh-Hant', 'row'))).toBe('班距未公布');
+    expect(text(whenHtml({ kind: 'unknown' }, 'en', 'row'))).toBe('Frequency not published');
     expect(text(whenHtml({ kind: 'first' }, 'en', 'row'))).toBe('first bus');
     expect(text(whenHtml({ kind: 'at', clock: '20:12' }, 'zh-Hant', 'row'))).toBe('約 20:12');
+  });
+  it("shows a coach's timetabled first departure as minutes, an estimate with no live dot", () => {
+    for (const size of ['compact', 'row'] as const) {
+      const zh = whenHtml({ kind: 'sched', min: 12 }, 'zh-Hant', size);
+      expect(zh).toContain('is-est');
+      expect(zh).not.toContain('pl-dot');
+      expect(zh).toContain('<svg');
+      expect(text(zh)).toBe('12 分');
+      expect(text(whenHtml({ kind: 'sched', min: 12 }, 'en', size))).toBe('12 min');
+      expect(text(whenHtml({ kind: 'sched', min: 0 }, 'zh-Hant', size))).toBe('即將');
+      expect(text(whenHtml({ kind: 'sched', min: 0 }, 'en', size))).toBe('Soon');
+    }
+    expect(rideCompactHtml({ routes: ['1916'], colorIndex: 0, when: { kind: 'sched', min: 4 } }, 'zh-Hant')).toContain('pl-rp is-est');
   });
   it('puts interchangeable routes in one chip, then +n', () => {
     const r: Ride = { routes: ['307', '299', '綠1'], colorIndex: 0, when: null };
@@ -38,6 +52,10 @@ describe('the ride primitive', () => {
     const compact = rideCompactHtml({ ...r, when: { kind: 'every', min: 8 } }, 'zh-Hant');
     expect(compact).toContain('pl-rp is-est');
     expect(rideCompactHtml(r, 'zh-Hant')).toContain('class="pl-rp"');
+    // An unknown wait: the chip alone, never a bare "?".
+    const unknown = rideCompactHtml({ ...r, when: { kind: 'unknown' } }, 'zh-Hant');
+    expect(unknown).toContain('class="pl-rp"');
+    expect(text(unknown)).toBe('307+2');
   });
   it('marks every walk approximate', () => {
     expect(text(walkMarkHtml(8, 'zh-Hant', 'compact'))).toBe('~8');

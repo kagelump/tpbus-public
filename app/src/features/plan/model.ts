@@ -8,7 +8,7 @@ import { decodePattern, hashIds, type EncodedPattern } from '../../core/geometry
 import { taipeiClock } from '../../core/intercity-schedule';
 import { nameFor, routeNameText, tr, type Lang } from '../../core/i18n';
 import type { BusLeg, Itinerary, Leg, LegEnd, Plan, RailLeg, RideLeg, WalkLeg } from '../../core/planner/router';
-import { isPaleLine, LAST_NEAR_MS, LAST_SOON_MS } from '../../core/planner/rail';
+import { allRail, isPaleLine, LAST_NEAR_MS, LAST_SOON_MS, RAIL_KEEP_S } from '../../core/planner/rail';
 import type { TripFare } from '../../core/fares/types';
 import type { StaticIndex } from '../../core/types';
 import type { PlanEndpoint } from '../../core/navigation';
@@ -34,7 +34,8 @@ export function endpointName(e: PlanEndpoint | null, lang: Lang): string {
 /**
  * When a ride's bus comes (the ride primitive's WHEN). Two families that share nothing, so a frequency never reads as a countdown:
  * live (a bare number, shown with a dot; `tight`: the rider may miss it) and estimate (`every` N min, `first` bus not out yet,
- * `unknown` frequency, or `at` an estimated clock time for a later bus whose prediction is live).
+ * `unknown` frequency, `sched` a coach's timetabled departure in N min on the trip's first ride, or `at` an estimated clock time: a
+ * later bus whose prediction is live, or a later coach's timetabled departure).
  */
 export type RideWhen =
   | { kind: 'live'; min: number; tight: boolean }
@@ -42,6 +43,8 @@ export type RideWhen =
   | { kind: 'first' }
   | { kind: 'unknown' }
   | { kind: 'at'; clock: string }
+  /** A scheduled coach's published departure, `min` minutes after the trip starts: by the timetable, never a live countdown. */
+  | { kind: 'sched'; min: number }
   /** A train near the end of service: the last one leaves at `clock` (`soon`: within 15 min of the planned platform time). */
   | { kind: 'last'; clock: string; soon: boolean };
 
@@ -98,16 +101,37 @@ const SIMILAR_WALK_M = 200;
 /** At most this many options are shown. */
 export const MAX_OPTIONS = 3;
 
+/** A train ride's key without its positions: `metro:` + the service (`R-3:1`, `A-x:0:A21`) + `:` + the direction. */
+const RAIL_SERVICE = /^(metro:[^-:]+)-.*:(\d+)$/;
 /**
- * An option's shape: its buses in order (route and direction), without where on the route they are boarded. The live pass can move a
- * boarding by a stop, which changes the option's key but not the option the rider chose.
+ * An option's shape: its rides in order, a bus by its route and direction, a train by its line and direction, without where they are
+ * boarded or which of the line's services runs. The live pass can move a boarding by a stop or take a short-turn train, which changes
+ * the option's key but not the option the rider chose.
  */
 export function optionShape(key: string): string {
   return key
     .split('|')
     .filter(p => p !== 'w')
-    .map(p => p.replace(/:\d+-\d+$/, ''))
+    .map(p => p.replace(/:\d+-\d+$/, '').replace(RAIL_SERVICE, '$1:$2'))
     .join('|');
+}
+
+/**
+ * The option to select in a new set of rows. The rider's choice (`byUser`) is kept by its key, else by its rides; when it is not there
+ * the best (first) row is selected and `gone` says so. An option the app picked is kept only while the plan is the same one
+ * (`samePlan`: reworded, priced, hidden options shown); a new plan selects its best.
+ */
+export function pickOption(
+  keys: readonly string[],
+  was: string | null,
+  byUser: boolean,
+  samePlan: boolean,
+): { key: string | null; gone: boolean } {
+  const kept =
+    was && (byUser || samePlan)
+      ? (keys.find(k => k === was) ?? (byUser ? keys.find(k => optionShape(k) === optionShape(was)) : undefined))
+      : undefined;
+  return { key: kept ?? keys[0] ?? null, gone: byUser && !!was && !kept && keys.length > 0 };
 }
 
 function legKey(l: Leg): string {
@@ -154,6 +178,12 @@ export function rideOf(
   if (l.wait === 'live')
     when = first
       ? { kind: 'live', min: Math.max(0, Math.round((l.departAt - tripDepartAt) / 60_000)), tight: !!l.tight }
+      : { kind: 'at', clock: taipeiClock(l.departAt) };
+  // A scheduled coach's published departure: minutes from the trip's start on the first ride (as the route page counts them), else
+  // its clock time. An estimate either way, never a live countdown.
+  else if (l.wait === 'timetable')
+    when = first
+      ? { kind: 'sched', min: Math.max(0, Math.round((l.departAt - tripDepartAt) / 60_000)) }
       : { kind: 'at', clock: taipeiClock(l.departAt) };
   else if (l.wait === 'headway')
     when = l.headwayS !== undefined ? { kind: 'every', min: Math.max(1, Math.round(l.headwayS / 60)) } : { kind: 'first' };
@@ -207,7 +237,11 @@ export function rideSpoken(r: Ride, lang: Lang): string {
             ? tr(lang, '，班距未公布，候車時間為估計', ', frequency not published; the wait is a guess')
             : w.kind === 'last'
               ? tr(lang, `，末班車 ${w.clock}`, `, last train ${w.clock}`)
-              : tr(lang, `，預計約 ${w.clock} 上車`, `, boarding about ${w.clock}`);
+              : w.kind === 'sched'
+                ? w.min < 1
+                  ? tr(lang, '，時刻表即將發車', ', scheduled to leave soon')
+                  : tr(lang, `，時刻表 ${w.min} 分後發車`, `, scheduled in ${w.min} min`)
+                : tr(lang, `，預計約 ${w.clock} 上車`, `, boarding about ${w.clock}`);
   return tr(lang, `搭 ${who}${when}`, `Take ${who}${when}`);
 }
 
@@ -270,8 +304,13 @@ export function presentPlan(
   );
   const kept: Itinerary[] = [];
   for (const it of byQuality) {
+    // An all-rail option is never hidden behind one that uses a bus (router.ts RAIL_KEEP_S): the train is the predictable choice.
     const similar = kept.some(
-      k => Math.abs(k.arriveAt - it.arriveAt) <= SIMILAR_S * 1000 && k.transfers <= it.transfers && walkM(k) <= walkM(it) + SIMILAR_WALK_M,
+      k =>
+        Math.abs(k.arriveAt - it.arriveAt) <= SIMILAR_S * 1000 &&
+        k.transfers <= it.transfers &&
+        walkM(k) <= walkM(it) + SIMILAR_WALK_M &&
+        !(allRail(it) && !allRail(k)),
     );
     if (!similar || showAll) kept.push(it);
   }
@@ -280,6 +319,18 @@ export function presentPlan(
     Math.abs(a.arriveAt - b.arriveAt) <= SIMILAR_S * 1000 && guesses(a) !== guesses(b) ? guesses(a) - guesses(b) : a.arriveAt - b.arriveAt,
   );
   const shown = showAll ? kept : kept.slice(0, MAX_OPTIONS);
+  // The best all-rail option keeps a place when the faster ones fill the list, if it arrives within RAIL_KEEP_S of the soonest shown.
+  // It takes the place of the slowest shown option with as many changes or more, never one with fewer.
+  const train = kept.find(allRail);
+  if (train && !shown.some(allRail) && shown.length && train.arriveAt - Math.min(...shown.map(it => it.arriveAt)) <= RAIL_KEEP_S * 1000) {
+    let i = shown.length - 1;
+    while (i >= 0 && shown[i]!.transfers < train.transfers) i--;
+    // The train comes after every shown option in the sort, so it goes last.
+    if (i >= 0) {
+      shown.splice(i, 1);
+      shown.push(train);
+    }
+  }
   const labels = optionLabels(shown);
   return {
     options: shown.map((it, i) => ({ row: optionRow(it, index, lang, labels[i] ?? null, fareOf(it)), itinerary: it })),
@@ -491,6 +542,8 @@ export interface StepNames {
   /** The start is the rider's live location (its walk hands no start to the maps app). */
   originYou: boolean;
   destination: string;
+  /** The destination is an MRT station (a station end): a trip that ends on the train gets off there, one row for both. */
+  destinationStation?: boolean;
 }
 
 export function optionSteps(it: Itinerary, index: Pick<StaticIndex, 'routes' | 'locations'>, lang: Lang, names: StepNames): PlanStep[] {
@@ -599,8 +652,18 @@ export function optionSteps(it: Itinerary, index: Pick<StaticIndex, 'routes' | '
     bi++;
   });
   const last = it.legs[it.legs.length - 1];
-  if (last && last.kind !== 'walk') out.push(alightStep(last));
   const at = taipeiClock(it.arriveAt);
+  if (last && last.kind !== 'walk' && names.destinationStation) {
+    out.push({
+      kind: 'place',
+      name: names.destination,
+      role: 'destination',
+      time: tr(lang, `約 ${at}`, `~${at}`),
+      aria: tr(lang, `在 ${names.destination} 下車，預計約 ${at} 抵達。`, `Get off at ${names.destination}, arriving about ${at}`),
+    });
+    return out;
+  }
+  if (last && last.kind !== 'walk') out.push(alightStep(last));
   out.push({
     kind: 'place',
     name: names.destination,

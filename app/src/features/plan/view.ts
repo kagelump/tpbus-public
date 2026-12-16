@@ -34,15 +34,20 @@ export interface PlanSheetUi {
   now: number;
 }
 
-/** An option row: line 1 the time, arrival, fare and label; line 2 the trip as walk marks and rides (design 2026-12-11). */
+/**
+ * An option row: line 1 the duration and label, line 2 the arrival and fare (each phrase kept whole, so nothing breaks mid-phrase), then
+ * the trip as walk marks and rides (design 2026-12-11).
+ */
 function optionHtml(r: OptionRow, selected: boolean, lang: Lang): string {
   const seq = r.seq
     .map(i => (i.kind === 'walk' ? walkMarkHtml(i.min, lang, 'compact') : rideCompactHtml(i.ride, lang)))
     .join('<span class="pl-then" aria-hidden="true">›</span>');
   return `<li><button type="button" class="pl-option" data-key="${esc(r.key)}" aria-pressed="${selected}" aria-label="${esc(r.aria)}">
-<span class="pl-top" aria-hidden="true"><b class="pl-dur">${esc(r.durationText)}</b><span class="pl-arrive">${esc(r.arriveText)}</span>${
+<span class="pl-top" aria-hidden="true"><b class="pl-dur">${esc(r.durationText)}</b>${
+    r.labelText ? `<span class="pl-label">${esc(r.labelText)}</span>` : ''
+  }</span><span class="pl-sub" aria-hidden="true"><span class="pl-arrive">${esc(r.arriveText)}</span>${
     r.fareText ? `<span class="pl-fare">${esc(r.fareText)}</span>` : ''
-  }${r.labelText ? `<span class="pl-label">${esc(r.labelText)}</span>` : ''}</span>
+  }</span>
 <span class="pl-seq" aria-hidden="true">${seq}</span></button></li>`;
 }
 
@@ -129,9 +134,23 @@ function stepHtml(s: PlanStep, i: number, lang: Lang, ui: PlanSheetUi, walkOnly:
 export const planStartNote = (lang: Lang): string =>
   tr(lang, '從你的位置、現在出發，才能開始導引', 'Live guidance needs a trip from your location, leaving now');
 
-/** The selected option's steps and its Start button (a walk-only trip: Open in Maps instead). */
+/** The selected option's steps. */
 function detailHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
   if (!v.steps.length) return '';
+  const walkOnly = !v.steps.some(s => s.kind === 'ride');
+  return `<section class="pl-detail-panel" aria-label="${tr(lang, '路線細節', 'Trip details')}">
+<ol class="pl-steps">${v.steps.map((s, i) => stepHtml(s, i, lang, ui, walkOnly)).join('')}</ol>${
+    v.fareSummary ? `<p class="pl-fare-line">${esc(v.fareSummary)}</p>` : ''
+  }</section>`;
+}
+
+/**
+ * The selected option's Start button (a walk-only trip: Open in Maps instead), pinned below the scrolling list so it is whole at every
+ * detent. Empty while there are no options to follow.
+ */
+function actionHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
+  // Only beside the options (bodyHtml): not while blocked or still planning.
+  if (!v.steps.length || !v.rows.length || (v.status !== 'ready' && v.status !== 'live')) return '';
   const first = v.steps.find((s): s is Extract<PlanStep, { kind: 'ride' }> => s.kind === 'ride');
   const walkOnly = !first;
   const leaveAt = v.trip.departAt !== null;
@@ -147,10 +166,7 @@ function detailHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
     const walk = v.steps.find(s => s.kind === 'walk');
     if (walk?.kind === 'walk' && walk.maps) action = mapsLinkHtml(walk.maps, ui, lang, true);
   }
-  return `<section class="pl-detail-panel" aria-label="${tr(lang, '路線細節', 'Trip details')}">
-<ol class="pl-steps">${v.steps.map((s, i) => stepHtml(s, i, lang, ui, walkOnly)).join('')}</ol>${
-    v.fareSummary ? `<p class="pl-fare-line">${esc(v.fareSummary)}</p>` : ''
-  }${action}</section>`;
+  return action ? `<div class="pl-foot">${action}</div>` : '';
 }
 
 function endRowHtml(end: 'from' | 'to', v: PlanView, lang: Lang): string {
@@ -222,7 +238,7 @@ function noticeHtml(v: PlanView, lang: Lang): string {
     parts.push(
       `<p class="pl-notice">${tr(lang, '指定的時間已過，改為現在出發。', 'The chosen time has passed; leaving now instead.')}</p>`,
     );
-  else if (n?.kind === 'optionGone')
+  if (v.optionGone)
     parts.push(
       `<p class="pl-notice">${tr(lang, '路線已更新，原本的選項現在不適用了。', "Routes updated; the option you had doesn't work now.")}</p>`,
     );
@@ -331,14 +347,17 @@ export function planSheetHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string 
   const destName = v.to?.name ?? (v.trip.to && v.trip.to.kind !== 'you' ? v.trip.to.name : '');
   const canSwap = !!v.trip.from && !!v.trip.to;
   const leaveAt = v.trip.departAt !== null;
+  // The head (從 / 到, ✕, swap) stays put; the time chip, notices and options scroll; Start is pinned below them.
   return `<div class="pl-panel">
 <h2 id="pl-title" class="pl-sr">${esc(destName ? tr(lang, `到 ${destName} 的路線`, `Routes to ${destName}`) : tr(lang, '規劃路線', 'Plan a trip'))}</h2>
 <div class="pl-head"><div class="pl-ends">${endRowHtml('from', v, lang)}${endRowHtml('to', v, lang)}</div>
 <div class="pl-head-btns"><button type="button" class="pl-close" aria-label="${tr(lang, '關閉路線規劃', 'Close route planning')}">✕</button><button type="button" class="pl-swap" aria-label="${tr(lang, '對調出發地和目的地', 'Swap start and destination')}"${canSwap ? '' : ' aria-disabled="true"'}>⇅</button></div></div>
+<div class="pl-scroll">
 <div class="pl-when"><button type="button" class="pl-time-chip${leaveAt ? ' is-set' : ''}" aria-expanded="${!!ui.timePanel}">${esc(leaveAtText(v.trip.departAt, ui.now, lang))} ▾</button><span class="pl-live-note" aria-live="polite">${esc(liveNoteText(v, lang))}</span></div>
 ${ui.timePanel ? timePanelHtml(ui.timePanel.departAt, lang, ui) : ''}
 ${noticeHtml(v, lang)}
 ${bodyHtml(v, lang, ui)}
+</div>${actionHtml(v, lang, ui)}
 </div>`;
 }
 
@@ -484,7 +503,7 @@ export class PlanSheetView {
     const restore = inside ? focusKeyOf(active, this.el) : null;
     // The live note is a live region: keep its node so screen readers announce changes to it, not a new region each render.
     const liveNote = this.el.querySelector<HTMLElement>('.pl-live-note');
-    const scroll = this.el.querySelector<HTMLElement>('.pl-panel')?.scrollTop ?? 0;
+    const scroll = this.el.querySelector<HTMLElement>('.pl-scroll')?.scrollTop ?? 0;
     this.el.innerHTML = planSheetHtml(v, lang, { timePanel: this.timePanel, maps: this.env.maps(), now: this.env.now() });
     const fresh = this.el.querySelector<HTMLElement>('.pl-live-note');
     if (liveNote && fresh) {
@@ -492,7 +511,7 @@ export class PlanSheetView {
       fresh.replaceWith(liveNote);
     }
     // The rider's place in the list survives the live pass and a tap on an option.
-    const panel = this.el.querySelector<HTMLElement>('.pl-panel');
+    const panel = this.el.querySelector<HTMLElement>('.pl-scroll');
     if (panel && scroll) panel.scrollTop = scroll;
     if (restore) this.focus(restore);
   }

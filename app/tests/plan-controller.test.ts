@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 // features/plan/controller and view: the planner sheet's session (trip setup, headway plan first, then the live pass) and its HTML.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PlanController, type Here, type PlanControllerDeps, type PlanTrip, type PlanView } from '../src/features/plan/controller';
 import { planSheetHtml, planStartNote, PlanSheetView, type PlanSheetActions, type PlanSheetUi } from '../src/features/plan/view';
-import { optionShape, type OptionRow } from '../src/features/plan/model';
+import { optionShape, pickOption, type OptionRow } from '../src/features/plan/model';
 import { fareRegistry } from '../src/core/fares/engine';
 import type { PlanEndpoint } from '../src/core/navigation';
 import type { ArrivalsResult, RouteService, RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
@@ -320,6 +320,111 @@ describe('PlanController', () => {
     await refreshing;
     expect(c.view.get().trip.to).toMatchObject({ poiId: 'n2' });
     expect(c.view.get().notice).toBeNull();
+    expect(c.view.get().optionGone).toBe(false);
+  });
+
+  it('holds an option only once the rider picks it', async () => {
+    const c = controller();
+    await c.start(TRIP);
+    const key = c.view.get().selectedKey!;
+    expect(c.view.get().selectedByUser).toBe(false);
+    c.select(key);
+    expect(c.view.get()).toMatchObject({ selectedKey: key, selectedByUser: true, optionGone: false });
+  });
+
+  it("comes back to the rider's option by its rides, and says so when it is gone", async () => {
+    const c = controller();
+    // Back with a boarding the plan now makes a stop later: the same rides, so the same option.
+    await c.start(TRIP, 'w|tpe:R:0:1-3|w');
+    const key = c.view.get().rows[0]!.key;
+    expect(key).not.toBe('w|tpe:R:0:1-3|w');
+    expect(c.view.get()).toMatchObject({ selectedKey: key, selectedByUser: true, optionGone: false });
+    // Its route no longer serves the trip: the best option, said beside the other notice.
+    const d = controller({ here: () => ({ kind: 'last', ...YOU_AT, at: T0 - 20 * 60_000 }) });
+    await d.start(TRIP, 'w|tpe:X:0:0-3|w');
+    const v = d.view.get();
+    expect(v).toMatchObject({ selectedKey: v.rows[0]!.key, selectedByUser: false, optionGone: true, notice: { kind: 'lastFix' } });
+    const html = planSheetHtml(v, 'zh-Hant', UI);
+    expect(html).toContain('原本的選項現在不適用了');
+    expect(html).toContain('可能已經不準');
+  });
+
+  it("holds the rider's option through the timetable pass, giving it up only when the live pass lacks it too", async () => {
+    // A second, hourly route S from B to D: the timetable never offers it; a live S bus soon at B makes R then S the best.
+    const two = (): StaticIndex => {
+      const idx = index();
+      const r = idx.sequences['tpe:R:0']!;
+      return {
+        ...idx,
+        routes: {
+          ...idx.routes,
+          'tpe:S': {
+            ...idx.routes['tpe:R']!,
+            id: 'tpe:S',
+            name: '藍2',
+            service: { 0: { ...ALL_DAY, peakHeadway: '6060', offPeakHeadway: '6060' } },
+          },
+        },
+        sequences: {
+          ...idx.sequences,
+          'tpe:S:0': [r[1]!, r[3]!].map((v, i) => ({ ...v, routeId: 'tpe:S', seq: i, stopId: `tpe:S:${i}` })),
+        },
+      };
+    };
+    const live = async (): Promise<ArrivalsResult> =>
+      ({
+        provider: 'test',
+        simulated: true,
+        sourceUpdatedAt: T0,
+        arrivals: [
+          { routeId: 'tpe:R', stopId: 'tpe:R:0', status: 'eta', etaSeconds: 240 },
+          { routeId: 'tpe:S', stopId: 'tpe:S:0', status: 'eta', etaSeconds: 500 },
+        ],
+      }) as unknown as ArrivalsResult;
+    const KEY = 'w|tpe:R:0:0-1|tpe:S:0:0-1|w';
+    for (const fails of [false, true]) {
+      const idx = two();
+      let gate: Promise<void> = Promise.resolve();
+      const c = controller({
+        index: () => idx,
+        arrivals: async () => {
+          await gate;
+          if (fails) throw new Error('offline');
+          return live();
+        },
+      });
+      await c.start(TRIP);
+      c.showAll(); // S is a similar option the sheet hides otherwise
+      let release!: () => void;
+      gate = new Promise<void>(r => (release = r));
+      // Back (or a refresh) to the option the rider chose: the timetable pass has no S bus.
+      const back = c.start(TRIP, KEY);
+      await new Promise(r => setTimeout(r, 0));
+      let v = c.view.get();
+      expect(v.liveNote).toBe('updating');
+      expect(v.rows.some(r => r.key === KEY)).toBe(false);
+      expect(v).toMatchObject({ selectedByUser: true, optionGone: false });
+      release();
+      await back;
+      v = c.view.get();
+      if (fails) expect(v).toMatchObject({ liveNote: 'failed', selectedByUser: false, optionGone: true });
+      else expect(v).toMatchObject({ liveNote: 'updated', selectedKey: KEY, selectedByUser: true, optionGone: false });
+    }
+  });
+
+  it('refreshes an option the app picked without calling it gone', async () => {
+    const clock = { now: T0 };
+    const c = controller({}, clock);
+    await c.start(TRIP, 'w|tpe:X:0:0-3|w');
+    c.select(c.view.get().rows[0]!.key); // the rider takes the one offered
+    clock.now = T0 + 2 * 60_000;
+    await c.refresh();
+    expect(c.view.get()).toMatchObject({ selectedByUser: true, optionGone: false });
+    const d = controller({}, clock);
+    await d.start(TRIP);
+    clock.now = T0 + 4 * 60_000;
+    await d.refresh();
+    expect(d.view.get()).toMatchObject({ selectedByUser: false, optionGone: false });
   });
 
   it('prices the plan once fares load, and tries again after a failed load', async () => {
@@ -349,6 +454,28 @@ describe('PlanController', () => {
   it('keeps the shown option when the live pass moves its boarding by a stop', () => {
     expect(optionShape('w|tpe:R:0:3-9|w|ntpc:9:1:0-4|w')).toBe('tpe:R:0|ntpc:9:1');
     expect(optionShape('w|tpe:R:0:4-9|w|ntpc:9:1:0-4')).toBe(optionShape('w|tpe:R:0:3-9|w|ntpc:9:1:0-4|w'));
+  });
+
+  it('matches a train ride by its line and direction, whichever service runs', () => {
+    expect(optionShape('w|metro:R-3:1:1:4-9|w')).toBe('metro:R:1');
+    expect(optionShape('w|metro:R-1:1:1:2-7|w')).toBe(optionShape('w|metro:R-3:1:1:4-9|w'));
+    expect(optionShape('metro:A-x:0:A21:0:0-5')).toBe('metro:A:0');
+    expect(optionShape('w|metro:R-3:0:0:4-9|w')).not.toBe(optionShape('w|metro:R-3:1:1:4-9|w'));
+    expect(optionShape('w|metro:BL-1:0:0:1-3|w')).not.toBe(optionShape('w|metro:BR-1:0:0:1-3|w'));
+  });
+
+  it("selects a new plan's best unless the rider chose, and says when the rider's choice is gone", () => {
+    const keys = ['w|tpe:S:0:0-3|w', 'w|tpe:R:0:0-3|w'];
+    // The app's pick: a new plan moves to its best; the same plan (reworded, priced) keeps it.
+    expect(pickOption(keys, 'w|tpe:R:0:0-3|w', false, false)).toEqual({ key: keys[0], gone: false });
+    expect(pickOption(keys, 'w|tpe:R:0:0-3|w', false, true)).toEqual({ key: keys[1], gone: false });
+    expect(pickOption(keys, 'w|tpe:R:0:1-3|w', false, false)).toEqual({ key: keys[0], gone: false });
+    // The rider's: by key, else by rides, else the best and gone.
+    expect(pickOption(keys, 'w|tpe:R:0:0-3|w', true, false)).toEqual({ key: keys[1], gone: false });
+    expect(pickOption(keys, 'w|tpe:R:0:1-3|w', true, false)).toEqual({ key: keys[1], gone: false });
+    expect(pickOption(keys, 'w|tpe:X:0:0-3|w', true, false)).toEqual({ key: keys[0], gone: true });
+    expect(pickOption([], 'w|tpe:X:0:0-3|w', true, false)).toEqual({ key: null, gone: false });
+    expect(pickOption(keys, null, false, false)).toEqual({ key: keys[0], gone: false });
   });
 });
 
@@ -383,6 +510,8 @@ describe('planSheetHtml', () => {
     hidden: 0,
     showAll: false,
     selectedKey: null,
+    selectedByUser: false,
+    optionGone: false,
     steps: [],
     fareSummary: null,
     withMetro: false,
@@ -438,6 +567,13 @@ describe('planSheetHtml', () => {
     expect(html).toContain('https://maps.apple.com/?saddr=25.000000,121.517839&amp;daddr=25.000000,121.518335&amp;dirflg=w');
     expect(html).toContain('class="pl-ic is-turn"');
     expect(html).toContain('在 Apple 地圖開啟從');
+    // The head and ✕ stay out of the scrolling list; Start is pinned below it. The option header is two lines: duration and label,
+    // then arrival and fare.
+    const scroll = html.indexOf('class="pl-scroll"');
+    expect(html.indexOf('class="pl-close"')).toBeLessThan(scroll);
+    expect(html.indexOf('class="pl-time-chip')).toBeGreaterThan(scroll);
+    expect(html).toMatch(/<\/div><div class="pl-foot"><button type="button" class="pl-start"/);
+    expect(html).toMatch(/class="pl-top"[^>]*><b class="pl-dur">[^<]*<\/b>.*?<\/span><span class="pl-sub"[^>]*><span class="pl-arrive">/s);
   });
   it('shows Start on a plan from elsewhere too, and its tap always hands over a bus to open when there is one', async () => {
     const c = controller({ arrivals: () => Promise.reject(new Error('x')) });
@@ -519,7 +655,7 @@ describe('PlanController with the walking map', () => {
     for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 0));
   };
 
-  it('plans with straight walks first, then again along the walking map once it is in', async () => {
+  it('waits for the walking map on the way rather than show straight-line walks that will change', async () => {
     let loads = 0;
     const c = controller({
       online: () => false,
@@ -529,9 +665,9 @@ describe('PlanController with the walking map', () => {
       },
       pause: () => Promise.resolve(),
     });
-    await c.start(TRIP);
-    expect(c.view.get().steps.find(s => s.kind === 'walk')?.aria).toContain('直線');
-    await settle();
+    const done = c.start(TRIP);
+    expect(c.view.get().status).toBe('loading');
+    await done;
     const v = c.view.get();
     expect(v.status).toBe('ready');
     expect(v.liveNote).toBe('offline');
@@ -542,6 +678,51 @@ describe('PlanController with the walking map', () => {
     await c.start({ ...TRIP, departAt: null });
     expect(c.view.get().steps.find(s => s.kind === 'walk')?.aria).toContain('依步道地圖');
     expect(loads).toBe(1);
+  });
+
+  it('plans with straight walks when the walking map is slow, then again along it once it is in', async () => {
+    vi.useFakeTimers();
+    try {
+      let give!: (p: ReturnType<typeof walkway>) => void;
+      const c = controller({ online: () => false, walks: () => new Promise(r => (give = r)), pause: () => Promise.resolve() });
+      const done = c.start(TRIP);
+      await vi.advanceTimersByTimeAsync(2500);
+      await done;
+      expect(c.view.get().steps.find(s => s.kind === 'walk')?.aria).toContain('直線');
+      give(walkway());
+      await vi.advanceTimersByTimeAsync(0);
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+      expect(c.view.get().steps.find(s => s.kind === 'walk')?.aria).toContain('依步道地圖');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('waits for a slow walking map once per session, not before every plan', async () => {
+    vi.useFakeTimers();
+    try {
+      const c = controller({ online: () => false, walks: () => new Promise(() => {}), pause: () => Promise.resolve() });
+      const done = c.start(TRIP);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(c.view.get().status).toBe('loading');
+      await vi.advanceTimersByTimeAsync(2500);
+      await done;
+      expect(c.view.get().status).toBe('ready');
+      // Another trip in the same session plans at once.
+      const again = c.start({ ...TRIP, to: { kind: 'place', name: '別處', poiId: 'n2', ...at(1150) } });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(c.view.get().status).toBe('ready');
+      await again;
+      // A new session waits again.
+      c.release();
+      const next = c.start(TRIP);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(c.view.get().status).toBe('loading');
+      await vi.advanceTimersByTimeAsync(2500);
+      await next;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps straight walks when the walking map fails to load', async () => {
@@ -556,9 +737,10 @@ describe('PlanController with the walking map', () => {
   it('does not replan a released session when the map arrives', async () => {
     let give!: (p: ReturnType<typeof walkway>) => void;
     const c = controller({ online: () => false, walks: () => new Promise(r => (give = r)), pause: () => Promise.resolve() });
-    await c.start(TRIP);
+    const run = c.start(TRIP);
     c.release();
     give(walkway());
+    await run;
     await settle();
     expect(c.view.get().status).toBe('idle');
   });
@@ -566,9 +748,10 @@ describe('PlanController with the walking map', () => {
   it('does not replan an older trip onto a newer one that is blocked', async () => {
     let give!: (p: ReturnType<typeof walkway>) => void;
     const c = controller({ online: () => false, walks: () => new Promise(r => (give = r)), pause: () => Promise.resolve() });
-    await c.start(TRIP);
+    const first = c.start(TRIP);
     await c.start({ ...TRIP, to: null });
     give(walkway());
+    await first;
     await settle();
     expect(c.view.get().status).toBe('blocked');
     expect(c.view.get().rows).toEqual([]);
