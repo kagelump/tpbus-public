@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildTransitNetwork } from '../src/core/planner/network';
 import {
+  mergeRideTimes,
   parseRideTimes,
   RATIO_SCALE,
   RIDE_BANDS,
@@ -88,5 +89,17 @@ describe('ride-times pack', () => {
     // Published headways win; no measurement: the hourly guess.
     expect(headwayWait(timed.patterns[0]!, 0, WED_10)?.source).toBe('headway');
     expect(headwayWait(timed.patterns[1]!, 0, WED_10)).toEqual({ waitS: 30 * 60, maxS: 60 * 60, source: 'unknown' });
+  });
+});
+
+describe('mergeRideTimes', () => {
+  it('joins the cities’ files, either of which may be missing', () => {
+    const a = parseRideTimes(file())!;
+    const other = file();
+    other.p = { 'ntpc:R9:0': other.p['tpe:R1:0']! };
+    const b = parseRideTimes(other)!;
+    expect([...mergeRideTimes([a, b])!.routes.keys()]).toEqual(['tpe:R1:0', 'ntpc:R9:0']);
+    expect(mergeRideTimes([null, b])!.routes.size).toBe(1);
+    expect(mergeRideTimes([null, null])).toBeNull();
   });
 });

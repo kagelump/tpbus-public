@@ -79,6 +79,15 @@ export function parseRideTimes(json: unknown): RideTimes | null {
   return { global: Float64Array.from(f.global, x => x / RATIO_SCALE), routes };
 }
 
+/** One pack from several files (one per city): their route directions together, the first file's citywide ratios. */
+export function mergeRideTimes(packs: readonly (RideTimes | null)[]): RideTimes | null {
+  const got = packs.filter((p): p is RideTimes => !!p);
+  if (!got.length) return null;
+  const routes: RideTimes['routes'] = new Map();
+  for (const p of got) for (const [k, v] of p.routes) routes.set(k, v);
+  return { global: got[0]!.global, routes };
+}
+
 /**
  * The network with each bus pattern's times as measured for `bucket` (rail and unknown route directions keep theirs, scaled by the
  * citywide ratio for buses). A new network sharing everything but the patterns; the caller keeps one per bucket it plans in.

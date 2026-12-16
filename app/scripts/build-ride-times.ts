@@ -2,7 +2,8 @@
 // obs/planner_passes.py in the private repo), to replace the planner's flat speed estimate (core/planner/network.ts RIDE_M_PER_S).
 // Also measures how often routes that publish no headway actually run.
 //
-// Writes the planner's ride-time pack (core/planner/ride-times.ts): --out public/geo/ride-times.json.
+// Writes the planner's ride-time pack (core/planner/ride-times.ts): --out public/geo/ride-times.json (Taipei) and ride-times-ntpc.json
+// beside it (New Taipei, kept in the private repo like the other New Taipei data).
 //   npx vite-node scripts/build-ride-times.ts -- --passes a.csv.gz,b.csv.gz,… [--dir feeds] --out public/geo/ride-times.json
 // --evaluate: fits on the --passes days and scores ride-time models on the --test day instead of writing anything:
 //   flat (the planner today), global (one ratio per time bucket), route (a ratio per route direction and time bucket) and
@@ -234,6 +235,13 @@ if (args.includes('--evaluate')) {
     // Two patterns of one route direction (never in the feeds today): keep the first.
     file.p[key] ??= [p.at.length, b64(shape), b64(ratios), b64(hw.get(pi) ?? new Uint8Array(RIDE_BUCKETS))];
   });
-  writeFileSync(OUT, JSON.stringify(file));
-  console.log(`wrote ${OUT}: ${Object.keys(file.p).length} route directions, ${JSON.stringify(file).length} bytes`);
+  // One file per city, as the app ships its data (geo-bundles route shapes): Taipei's at --out, New Taipei's beside it (-ntpc), which
+  // stays in the private repo.
+  for (const city of ['tpe', 'ntpc']) {
+    const path = city === 'tpe' ? OUT : OUT.replace(/\.json$/, `-${city}.json`);
+    const p = Object.fromEntries(Object.entries(file.p).filter(([k]) => k.startsWith(`${city}:`)));
+    const text = JSON.stringify({ ...file, p });
+    writeFileSync(path, text);
+    console.log(`wrote ${path}: ${Object.keys(p).length} route directions, ${text.length} bytes`);
+  }
 }
