@@ -31,6 +31,7 @@ const EMPTY: Record<'noStopsNearOrigin' | 'noStopsNearDestination' | 'noRoute', 
   noRoute: 'no_route',
 };
 const STAGE: Record<TripStage, TripEnded['furthest']> = {
+  armed: 'armed',
   walk: 'walk',
   wait: 'wait',
   ride: 'ride',
@@ -38,7 +39,7 @@ const STAGE: Record<TripStage, TripEnded['furthest']> = {
   finalWalk: 'final_walk',
   arrived: 'arrived',
 };
-const STAGE_ORDER: readonly TripEnded['furthest'][] = ['walk', 'wait', 'ride', 'get_off', 'final_walk', 'arrived'];
+const STAGE_ORDER: readonly TripEnded['furthest'][] = ['armed', 'walk', 'wait', 'ride', 'get_off', 'final_walk', 'arrived'];
 
 export const countBucket = (n: number): PlanEnded['options'] => (n < 1 ? '0' : n < 2 ? '1' : n < 5 ? '2_4' : '5_plus');
 const fewBucket = (n: number): TripEnded['replans'] => (n < 1 ? '0' : n < 2 ? '1' : '2_plus');
@@ -96,7 +97,7 @@ export class PlanVisit {
   }
 }
 
-/** One active trip's summary, fed each trip state; `end` gives the event once. */
+/** One trip's summary (armed or active), fed each trip state; `end` gives the event once. */
 export class TripRun {
   private furthest = 0;
   private boarded = false;
@@ -105,6 +106,7 @@ export class TripRun {
   private rides: number;
   private rail: boolean;
   private last: TripStage;
+  private readonly armed: boolean;
 
   constructor(
     first: TripState,
@@ -114,6 +116,7 @@ export class TripRun {
     this.rides = first.itinerary.legs.filter(l => l.kind !== 'walk').length;
     this.rail = first.itinerary.legs.some(l => l.kind === 'rail');
     this.last = first.stage;
+    this.armed = first.stage === 'armed';
     this.see(first);
   }
 
@@ -134,6 +137,7 @@ export class TripRun {
       name: 'trip_ended',
       properties: {
         outcome: this.last === 'arrived' ? 'arrived' : 'ended',
+        start: this.armed ? 'armed' : 'now',
         furthest: STAGE_ORDER[this.furthest]!,
         boarded: this.boarded ? 'yes' : 'no',
         replans: fewBucket(this.replans),

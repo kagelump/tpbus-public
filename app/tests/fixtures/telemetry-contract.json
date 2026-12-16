@@ -395,7 +395,12 @@
       "ended",
       "other"
     ],
+    "start": [
+      "now",
+      "armed"
+    ],
     "furthest": [
+      "armed",
       "walk",
       "wait",
       "ride",

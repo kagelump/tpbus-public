@@ -1,0 +1,137 @@
+// features/trip/controller: an armed trip (a plan from somewhere else, or for later) holds its detail and the first stop's live times,
+// guides nothing, and becomes active by itself once the rider is in position and the time has come, or on "Start now".
+import { describe, expect, it } from 'vitest';
+import { buildTransitNetwork } from '../src/core/planner/network';
+import { plan } from '../src/core/planner/router';
+import type { TripFix } from '../src/core/trip/trip';
+import type { ArrivalsResult, RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
+import { TripController } from '../src/features/trip/controller';
+
+const LAT0 = 25,
+  LON0 = 121.5;
+const at = (x: number) => ({ lat: LAT0, lon: LON0 + x / (111_195 * Math.cos((LAT0 * Math.PI) / 180)) });
+const STOPS = { S0: 0, S1: 500, S2: 1000, S3: 1500 };
+const locations: Record<string, StopLocation> = {};
+for (const [id, x] of Object.entries(STOPS)) locations[`tpe:${id}`] = { id: `tpe:${id}`, name: id, address: '', bearing: '', ...at(x) };
+const seq: RouteVisit[] = Object.keys(STOPS).map((s, i) => ({
+  routeId: 'tpe:A',
+  direction: 0,
+  stopId: `tpe:A:${i}`,
+  seq: i + 1,
+  locationId: `tpe:${s}`,
+  name: s,
+}));
+const SVC = { first: '00:00', last: '23:59', peakHeadway: '0810', offPeakHeadway: '0810', note: null };
+const INDEX = {
+  version: 1,
+  builtAt: 0,
+  sourceUpdatedAt: '',
+  locations,
+  routes: { 'tpe:A': { id: 'tpe:A', name: 'A', departure: '', destination: '', operator: '', service: { 0: SVC } } },
+  sequences: { 'tpe:A:0': seq },
+  visitsByLocation: Object.fromEntries(seq.map(v => [v.locationId, [v]])),
+  stats: { visits: 0, droppedVisits: 0, syntheticLocations: 0 },
+} as unknown as StaticIndex;
+const NET = buildTransitNetwork(INDEX);
+const T0 = Date.UTC(2026, 11, 11, 3, 0);
+const DEST = { name: 'Place', ...at(1600) };
+
+function setup(departAt: number | null = null) {
+  let now = T0;
+  let current: TripFix | null = null;
+  const fixFns: ((f: TripFix) => void)[] = [];
+  const timers: { at: number; fn: () => void }[] = [];
+  const asked: string[][] = [];
+  const ended: number[] = [];
+  const c = new TripController({
+    index: () => INDEX,
+    network: () => NET,
+    lang: () => 'en',
+    now: () => now,
+    arrivals: ids => {
+      asked.push(ids);
+      return Promise.resolve({ arrivals: [], fetchedAt: now } as unknown as ArrivalsResult);
+    },
+    fix: () => current,
+    onFix: fn => {
+      fixFns.push(fn);
+      return () => fixFns.splice(fixFns.indexOf(fn), 1);
+    },
+    after: (ms, fn) => {
+      const t = { at: now + ms, fn };
+      timers.push(t);
+      return () => timers.splice(timers.indexOf(t), 1);
+    },
+    ended: () => void ended.push(now),
+  });
+  const p = plan(NET, { from: at(-600), to: DEST, departAt: departAt ?? T0 });
+  const it = p.itineraries.find(i => i.legs.some(l => l.kind === 'bus'))!;
+  const steps = () => [];
+  c.start(DEST, it, { arm: { origin: at(-600), departAt }, steps });
+  return {
+    c,
+    it,
+    ended,
+    asked,
+    move(x: number) {
+      current = { ...at(x), at: now, accuracy: 8 };
+      for (const f of fixFns.slice()) f(current);
+    },
+    async tick(ms: number) {
+      now += ms;
+      for (const t of timers.splice(0).filter(t => t.at <= now)) t.fn();
+      await Promise.resolve();
+    },
+  };
+}
+
+describe('TripController armed', () => {
+  it('starts armed, shows the first stop with its arrivals asked for, and guides nothing', async () => {
+    const t = setup();
+    await Promise.resolve();
+    expect(t.c.armed).toBe(true);
+    expect(t.c.view.get()?.now.kind).toBe('armed');
+    expect(t.asked[0]).toEqual(['tpe:S0']);
+    expect(t.c.feeds()).toEqual([]);
+    t.move(-3000); // far from it all
+    expect(t.c.armed).toBe(true);
+  });
+  it('activates by itself once the rider reaches the first stop', () => {
+    const t = setup();
+    t.move(-20);
+    expect(t.c.armed).toBe(false);
+    expect(t.c.trip?.stage).toBe('wait');
+    expect(t.c.view.get()?.now.kind).toBe('wait');
+  });
+  it('Start now activates from wherever the rider is', () => {
+    const t = setup();
+    t.c.startNow();
+    expect(t.c.trip?.stage).toBe('walk');
+  });
+  it('a later departure waits in position until the first ride is close', async () => {
+    const later = T0 + 3_600_000;
+    const t = setup(later);
+    t.move(-20);
+    expect(t.c.armed).toBe(true);
+    const v = t.c.view.get()!;
+    if (v.now.kind !== 'armed') throw new Error(v.now.kind);
+    expect(v.now.reason).toBe('later');
+    await Promise.resolve();
+    expect(t.asked).toEqual([]); // no arrivals read for a bus an hour away
+    // The poll comes back every 20 s; the time arrives with the rider still standing there (no new fix).
+    for (let i = 0; i < 200 && t.c.armed; i++) await t.tick(20_000);
+    expect(t.c.armed).toBe(false);
+    // Its fix is an hour old by then: walking until a fresh one places the rider at the stop.
+    expect(t.c.trip?.stage).toBe('walk');
+    t.move(-20);
+    expect(t.c.trip?.stage).toBe('wait');
+  });
+  it('ends by itself long after its time when nobody went', async () => {
+    const t = setup();
+    t.move(-5000);
+    for (let i = 0; i < 400 && t.c.trip; i++) await t.tick(20_000);
+    expect(t.c.trip).toBeNull();
+    expect(t.ended).toHaveLength(1);
+    expect(t.ended[0]! - t.it.arriveAt).toBeGreaterThan(60 * 60_000);
+  });
+});

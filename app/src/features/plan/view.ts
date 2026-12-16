@@ -51,6 +51,12 @@ function optionHtml(r: OptionRow, selected: boolean, lang: Lang): string {
 <span class="pl-seq" aria-hidden="true">${seq}</span></button></li>`;
 }
 
+/** Where "Open in Maps" goes: Apple Maps on the iOS app and Apple devices' browsers, else Google Maps; named only in the app. */
+export function mapsTarget(platform: string, userAgent: string): PlanSheetUi['maps'] {
+  const apple = platform === 'ios' || /iPhone|iPad|Macintosh/.test(userAgent);
+  return { target: apple ? 'apple' : 'google', named: platform !== 'web' };
+}
+
 /** "Open in Maps": a real link (long-press and copy work on the web), always a tap, never automatic. */
 export function mapsLinkHtml(w: MapsWalk, ui: PlanSheetUi, lang: Lang, primary = false): string {
   const app = !ui.maps.named ? null : ui.maps.target === 'apple' ? ['Apple 地圖', 'Apple Maps'] : ['Google 地圖', 'Google Maps'];
@@ -70,7 +76,7 @@ export function mapsLinkHtml(w: MapsWalk, ui: PlanSheetUi, lang: Lang, primary =
   return `<a class="${primary ? 'pl-maps is-primary' : 'pl-maps'}" href="${esc(mapsWalkUrl(w, ui.maps.target))}" target="_blank" rel="noopener" aria-label="${esc(label)}">${text}</a>`;
 }
 
-function rideRowHtml(s: Extract<PlanStep, { kind: 'ride' }>, i: number, lang: Lang, inStation: string = ''): string {
+function rideRowHtml(s: Extract<PlanStep, { kind: 'ride' }>, i: number, lang: Lang, inStation: string = '', still = false): string {
   const rail = s.ride.rail;
   // A train: 往 terminus beside the disc (the direction is what the rider checks on the platform), and the exit ring by the station.
   const toward = rail
@@ -83,8 +89,10 @@ function rideRowHtml(s: Extract<PlanStep, { kind: 'ride' }>, i: number, lang: La
   )}${exitRingHtml(s.fromExit)}</b>${inStation}<span class="pl-rline">${routeChipHtml(s.ride, 3)}${toward}${
     s.ride.when ? whenHtml(s.ride.when, lang, 'row', !!rail) : ''
   }</span></span><span class="pl-stops" aria-hidden="true">${esc(tr(lang, `${s.stops} 站`, `${s.stops} ${s.stops === 1 ? 'stop' : 'stops'}`))}`;
-  // A train's row opens nothing yet (the station sheet lives on the free map): not a button.
-  if (rail) return `<div class="pl-ride is-rail"><span class="pl-sr">${esc(s.aria)}</span>${body}</span></div>`;
+  // A train's row opens nothing yet (the station sheet lives on the free map): not a button. Nor any row of a trip's detail (`still`):
+  // opening a route there would leave the trip.
+  if (rail || still)
+    return `<div class="pl-ride${rail ? ' is-rail' : ' is-still'}"><span class="pl-sr">${esc(s.aria)}</span>${body}</span></div>`;
   return `<button type="button" class="pl-ride" data-step="${i}" aria-label="${esc(s.aria)}">${body} ›</span></button>`;
 }
 
@@ -92,7 +100,7 @@ function walkRowHtml(min: number, aria: string, lang: Lang, maps: string): strin
   return `<div class="pl-wrow"><span class="pl-sr">${esc(aria)}</span><span aria-hidden="true">${walkMarkHtml(min, lang, 'row')}</span>${maps}</div>`;
 }
 
-function stepHtml(s: PlanStep, i: number, lang: Lang, ui: PlanSheetUi, walkOnly: boolean): string {
+function stepHtml(s: PlanStep, i: number, lang: Lang, ui: PlanSheetUi, walkOnly: boolean, still = false): string {
   switch (s.kind) {
     case 'place':
       return `<li class="pl-step is-place is-${s.role}"${
@@ -105,7 +113,7 @@ function stepHtml(s: PlanStep, i: number, lang: Lang, ui: PlanSheetUi, walkOnly:
     case 'ride': {
       const c = s.change;
       const style = `--pl-c:${esc(rideColour(s.ride, paletteColor))}`;
-      if (!c) return `<li class="pl-step is-ride" style="${style}">${rideRowHtml(s, i, lang)}</li>`;
+      if (!c) return `<li class="pl-step is-ride" style="${style}">${rideRowHtml(s, i, lang, '', still)}</li>`;
       // A change: the get-off stop, the walk to the next stop (another stop) or one two-colour node (the same stop), then the ride.
       // A change of MRT line inside a station is the same-stop block with the published walking minutes under the station's name.
       const from = `--pl-c0:${esc(c.fromColour || paletteColor(c.fromColor) || '')}`;
@@ -115,6 +123,7 @@ function stepHtml(s: PlanStep, i: number, lang: Lang, ui: PlanSheetUi, walkOnly:
           i,
           lang,
           c.walk ? `<span class="pl-cwalk">${walkMarkHtml(c.walk.min, lang, 'row')}</span>` : '',
+          still,
         )}</li>`;
       return `<li class="pl-step is-change${c.walk ? '' : ' is-same'}" style="${style};${from}">${
         c.walk
@@ -125,23 +134,25 @@ function stepHtml(s: PlanStep, i: number, lang: Lang, ui: PlanSheetUi, walkOnly:
               '',
             )}`
           : ''
-      }${rideRowHtml(s, i, lang)}</li>`;
+      }${rideRowHtml(s, i, lang, '', still)}</li>`;
     }
   }
 }
 
-/** Start on a plan that can't be followed and has no bus to open (trains only): why nothing is tracked. */
-export const planStartNote = (lang: Lang): string =>
-  tr(lang, '從你的位置、現在出發，才能開始導引', 'Live guidance needs a trip from your location, leaving now');
+/**
+ * A plan's step timeline (the rail of places, walks and rides). `still`: rows open nothing (a trip's detail, where opening a route
+ * would leave the trip).
+ */
+export function planStepsHtml(steps: readonly PlanStep[], lang: Lang, ui: PlanSheetUi, still = false): string {
+  const walkOnly = !steps.some(s => s.kind === 'ride');
+  return `<ol class="pl-steps">${steps.map((s, i) => stepHtml(s, i, lang, ui, walkOnly, still)).join('')}</ol>`;
+}
 
 /** The selected option's steps. */
 function detailHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
   if (!v.steps.length) return '';
-  const walkOnly = !v.steps.some(s => s.kind === 'ride');
   return `<section class="pl-detail-panel" aria-label="${tr(lang, '路線細節', 'Trip details')}">
-<ol class="pl-steps">${v.steps.map((s, i) => stepHtml(s, i, lang, ui, walkOnly)).join('')}</ol>${
-    v.fareSummary ? `<p class="pl-fare-line">${esc(v.fareSummary)}</p>` : ''
-  }</section>`;
+${planStepsHtml(v.steps, lang, ui)}${v.fareSummary ? `<p class="pl-fare-line">${esc(v.fareSummary)}</p>` : ''}</section>`;
 }
 
 /**
@@ -153,9 +164,9 @@ function actionHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
   if (!v.steps.length || !v.rows.length || (v.status !== 'ready' && v.status !== 'live')) return '';
   const first = v.steps.find((s): s is Extract<PlanStep, { kind: 'ride' }> => s.kind === 'ride');
   const walkOnly = !first;
-  const leaveAt = v.trip.departAt !== null;
   let action = '';
-  if (first && !leaveAt) {
+  // Start is always accepted (a plan from elsewhere or for later is armed: its detail until the rider is in position).
+  if (first) {
     const label = tr(lang, `開始，${first.aria}`, `Start. ${first.aria}`);
     action = `<button type="button" class="pl-start" data-step="${v.steps.indexOf(first)}" aria-label="${esc(label)}">${ICON.play}<span>${tr(
       lang,
@@ -378,8 +389,8 @@ export interface PlanSheetActions {
   settings(): void;
   /** Plan the same trip again (重新規劃). */
   replan(): void;
-  /** Start: follow the shown option as the active trip (`step`: its first ride). */
-  start(step: Extract<PlanStep, { kind: 'ride' }>, bus?: Extract<PlanStep, { kind: 'ride' }>): void;
+  /** Start: follow the shown option as the trip (`step`: its first ride), active now or armed until the rider is in position. */
+  start(step: Extract<PlanStep, { kind: 'ride' }>): void;
 }
 
 export class PlanSheetView {
@@ -453,9 +464,7 @@ export class PlanSheetView {
     const start = t.closest<HTMLElement>('.pl-start');
     if (start?.dataset.step) {
       const s = this.steps[Number(start.dataset.step)];
-      // The plan's first bus too: Start of a plan that can't be followed opens a route, and a plan that starts by train has none.
-      const bus = this.steps.find((x): x is Extract<PlanStep, { kind: 'ride' }> => x.kind === 'ride' && !x.ride.rail);
-      if (s?.kind === 'ride') a.start(s, bus);
+      if (s?.kind === 'ride') a.start(s);
       return;
     }
     const ride = t.closest<HTMLElement>('.pl-ride');

@@ -390,3 +390,77 @@ body.is-trip #menubtn {
   line-height: 1;
   vertical-align: 1px;
 }
+/* "Now" and, before the first ride, the trip's steps below it (the plan's timeline, rows open nothing). */
+#trip-sheet .tp-now-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+#trip-sheet .tp-mins {
+  font-size: 15px;
+  font-weight: 600;
+  color: #2b3238;
+}
+/* Trip detail (armed): the status line in place of the instruction, and a quiet "Start now" beside it. */
+#trip-sheet .tp-armed {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #e1efe8;
+}
+#trip-sheet .tp-status {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font: inherit;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: #183d33;
+  text-align: start;
+}
+#trip-sheet .tp-status.is-action {
+  min-height: 44px;
+  border: 0;
+  padding: 0;
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#trip-sheet .tp-count-down {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  color: #146d50;
+}
+#trip-sheet .tp-now {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid #146d50;
+  border-radius: 22px;
+  background: #fff;
+  color: #146d50;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+}
+#trip-sheet .tp-steps {
+  border-top: 1px solid #0001;
+  padding-top: 6px;
+}
+#trip-sheet .tp-steps-head {
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted, #5b6670);
+}
+#trip-sheet .tp-chev {
+  text-decoration: none;
+  display: inline-block;
+}

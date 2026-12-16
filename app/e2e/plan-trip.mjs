@@ -3,7 +3,8 @@
 // a plan from your location with location off says so, and its Turn on location plans from where you are; the options list with the
 // first selected and its steps (a ride, a fare line); ⇅ swaps the ends and plans again; a ride opens its route and Back returns to the
 // same plan, option still selected; Start (from your location, leaving now) makes it the active trip with its own sheet and pill, and the
-// pill's ✕ ends it and leaves the planner for the map; Start of a plan from a stop opens its first bus's route. No page errors throughout.
+// pill's ✕ ends it and leaves the planner for the map; Start of a plan from a stop arms the trip (its detail until the rider is in
+// position), and Start now guides at once. No page errors throughout.
 //   node e2e/plan-trip.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -117,13 +118,36 @@ try {
   assert.equal(await page.locator('#trip-pill').isHidden(), true);
   assert.equal(await page.locator('#plan-sheet').isHidden(), true);
 
-  // ---- A plan from a stop (not your location) can't be followed live: Start opens its first bus's route.
-  await page.evaluate(e => window.__tpbus.openPlan(e.to, e.from), ends);
-  await planned();
-  await page.locator('#plan-sheet .pl-start').click();
-  await page.waitForFunction(() => window.__tpbus.screen === 'route', null, { timeout: 30000 });
-  await page.evaluate(() => history.back());
-  await page.waitForFunction(() => window.__tpbus.screen === 'plan', null, { timeout: 30000 });
+  // ---- A plan from a stop (not your location) arms the trip: its detail (status line, first stop, the plan's steps) with no guidance,
+  // until the rider is in position. You are 2 km away; walking to the first stop starts the guidance by itself. "Start now" does it at
+  // once; ✕ ends it.
+  await ctx.setGeolocation({ latitude: ends.from.lat + 0.018, longitude: ends.from.lon, accuracy: 10 });
+  const armTrip = async () => {
+    await page.evaluate(e => window.__tpbus.openPlan(e.to, e.from), ends);
+    await planned();
+    await page.locator('#plan-sheet .pl-start').click();
+    await page.waitForFunction(() => window.__tpbus.tripState?.stage === 'armed' && !document.getElementById('trip-sheet').hidden, null, {
+      timeout: 30000,
+    });
+  };
+  const guided = () => page.waitForFunction(() => ['walk', 'wait'].includes(window.__tpbus.tripState?.stage), null, { timeout: 30000 });
+  const endTrip = async () => {
+    await page.locator('#trip-pill .tp-end').click();
+    await page.waitForFunction(() => !window.__tpbus.tripState && window.__tpbus.screen === 'map', null, { timeout: 30000 });
+  };
+  await armTrip();
+  assert.match((await page.locator('#trip-sheet .tp-status').textContent()) ?? '', /^Guidance starts when you reach /);
+  assert.equal(await page.locator('#trip-sheet .tp-steps .pl-steps').count(), 1);
+  assert.equal(await page.locator('#trip-sheet .tp-steps button.pl-ride').count(), 0, 'the trip detail opens no route');
+  await ctx.setGeolocation({ latitude: ends.from.lat, longitude: ends.from.lon, accuracy: 10 });
+  await guided();
+  await endTrip();
+  await ctx.setGeolocation({ latitude: ends.from.lat + 0.018, longitude: ends.from.lon, accuracy: 10 });
+  await armTrip();
+  await page.locator('#trip-sheet .tp-now').click();
+  await guided();
+  await endTrip();
+  await ctx.setGeolocation({ latitude: ends.from.lat, longitude: ends.from.lon, accuracy: 10 });
 
   // ---- A long trip (the route's first stop to its last): the map frames it in the part above the half sheet, both ends in view (the
   // first fit used to be for the peek's taller band, which left the trip under the sheet).
