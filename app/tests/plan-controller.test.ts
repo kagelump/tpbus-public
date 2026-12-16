@@ -408,7 +408,18 @@ describe('planSheetHtml', () => {
     const html = planSheetHtml(elsewhere, 'zh-Hant', UI);
     expect(html).not.toContain('<span>開始</span>');
     expect(html).toMatch(/class="pl-start is-view"[^>]*aria-label="查看 綠1 路線，在 [^"]+的到站時間"><span>查看 綠1 路線<\/span>/);
-    expect(html).toContain('data-act="from-you">從你的位置出發才能開始導引</button>');
+    expect(html).toContain('data-act="from-you">改從你的位置出發，開始導引</button>');
+    // A named route already says what it is: not 查看 敦化幹線 路線.
+    const named = (name: string): PlanView => ({
+      ...elsewhere,
+      steps: elsewhere.steps.map(s => (s.kind === 'ride' ? { ...s, ride: { ...s.ride, routes: [name] } } : s)),
+    });
+    expect(planSheetHtml(named('敦化幹線'), 'zh-Hant', UI)).toContain('<span>查看敦化幹線</span>');
+    expect(planSheetHtml(named('Dunhua Metro Bus'), 'en', UI)).toContain('<span>View Dunhua Metro Bus</span>');
+    // A trip that ends at your location: no line (you to you is no trip), View route alone.
+    const home = planSheetHtml({ ...elsewhere, trip: { ...elsewhere.trip, to: { kind: 'you' } } }, 'en', UI);
+    expect(home).toContain('pl-start is-view');
+    expect(home).not.toContain('data-act="from-you"');
     expect(planSheetHtml(elsewhere, 'en', UI)).toContain('Plan from your location to start guidance');
     // A plan of trains only: no route page to open, so no button at all, only the line.
     const rail = { colour: '#0070bd', pale: false, toward: '頂埔', express: false };

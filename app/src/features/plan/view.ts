@@ -148,17 +148,25 @@ function detailHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
   } else if (first && !leaveAt) {
     const bus = rides.find(s => !s.ride.rail);
     const name = bus?.ride.routes[0] ?? '';
+    // "View route 307", but a named route that already says it is one: "View Dunhua Metro Bus", 查看敦化幹線 (not 敦化幹線 路線).
+    const named = lang === 'en' ? /(bus|line)$/i.test(name) : /線$/.test(name);
+    const label = named ? tr(lang, `查看${name}`, `View ${name}`) : tr(lang, `查看 ${name} 路線`, `View route ${name}`);
     const view = bus
       ? `<button type="button" class="pl-start is-view" data-step="${v.steps.indexOf(bus)}" aria-label="${esc(
-          tr(lang, `查看 ${name} 路線，在 ${bus.fromStopName} 的到站時間`, `View route ${name}, arrivals at ${bus.fromStopName}`),
-        )}"><span>${esc(tr(lang, `查看 ${name} 路線`, `View route ${name}`))}</span></button>`
+          tr(lang, `${label}，在 ${bus.fromStopName} 的到站時間`, `${label}, arrivals at ${bus.fromStopName}`),
+        )}"><span>${esc(label)}</span></button>`
       : '';
-    // The line sits above the button: at the half detent the sheet's foot is off screen, and the button keeps its place there.
-    action = `<div class="pl-cta"><button type="button" class="pl-from-you" data-act="from-you">${tr(
-      lang,
-      '從你的位置出發才能開始導引',
-      'Plan from your location to start guidance',
-    )}</button>${view}</div>`;
+    // The line plans the same trip from the rider's location; not when the trip already ends there (you to you is no trip). It sits
+    // above the button: at the half detent the sheet's foot is off screen, and the button keeps its place there.
+    const fromYou =
+      v.trip.to?.kind === 'you'
+        ? ''
+        : `<button type="button" class="pl-from-you" data-act="from-you">${tr(
+            lang,
+            '改從你的位置出發，開始導引',
+            'Plan from your location to start guidance',
+          )}</button>`;
+    if (view || fromYou) action = `<div class="pl-cta">${fromYou}${view}</div>`;
   } else if (walkOnly) {
     const walk = v.steps.find(s => s.kind === 'walk');
     if (walk?.kind === 'walk' && walk.maps) action = mapsLinkHtml(walk.maps, ui, lang, true);
@@ -512,6 +520,12 @@ export class PlanSheetView {
     const panel = this.el.querySelector<HTMLElement>('.pl-panel');
     if (panel && scroll) panel.scrollTop = scroll;
     if (restore) this.focus(restore);
+    // Start, View route and the from-your-location line replace one another as the plan changes: focus moves to whichever is there,
+    // else (still planning) to the From field, never to the page.
+    if (restore && /pl-start|from-you/.test(restore) && !this.el.contains(document.activeElement)) {
+      this.focus('.pl-start, [data-act="from-you"]');
+      if (!this.el.contains(document.activeElement)) this.focus('.pl-end[data-end="from"]');
+    }
   }
 
   /** Close the time panel without applying it (the sheet left). */

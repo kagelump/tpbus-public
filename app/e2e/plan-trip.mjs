@@ -112,7 +112,7 @@ try {
   await page.evaluate(e => window.__tpbus.openPlan(e.to, e.from), ends);
   await planned();
   const view = page.locator('#plan-sheet .pl-start.is-view');
-  assert.match((await view.textContent()) ?? '', /^View route /);
+  assert.match((await view.textContent()) ?? '', /^View /);
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
   if (process.env.SHOT) {
     await page.locator('#plan-sheet .pl-from-you').scrollIntoViewIfNeeded();

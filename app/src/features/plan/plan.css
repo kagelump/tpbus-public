@@ -643,15 +643,19 @@
   position: sticky;
   bottom: 0;
   margin-top: 10px;
+  padding-bottom: 6px;
   background: var(--bg);
 }
 #plan-sheet .pl-cta .pl-start {
   position: static;
   margin-top: 0;
 }
+/* As wide as its words: a slip off the button must not replace the rider's chosen start. */
 #plan-sheet .pl-from-you {
   display: block;
-  width: 100%;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto 2px;
   min-height: 36px;
   padding: 4px 12px;
   border: 0;

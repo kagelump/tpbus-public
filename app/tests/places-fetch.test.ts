@@ -30,6 +30,13 @@ describe('fetchPlaceFile', () => {
     vi.stubGlobal('fetch', f);
     expect(await fetchPlaceFile('https://localhost/places/', 'a.tar', 'gzip')).toEqual(BYTES);
   });
+  it('fails, not hands on the page, when both names answer with index.html', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ok(new TextEncoder().encode('<!doctype html>'), 'text/html')),
+    );
+    await expect(fetchPlaceFile('https://x/', 'a.tar', 'gzip')).rejects.toThrow('a.tar: not found');
+  });
   it('still fails when neither name is there', async () => {
     vi.stubGlobal(
       'fetch',
