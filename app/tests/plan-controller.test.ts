@@ -1,7 +1,8 @@
+// @vitest-environment happy-dom
 // features/plan/controller and view: the planner sheet's session (trip setup, headway plan first, then the live pass) and its HTML.
 import { describe, expect, it } from 'vitest';
 import { PlanController, type Here, type PlanControllerDeps, type PlanTrip, type PlanView } from '../src/features/plan/controller';
-import { planSheetHtml, type PlanSheetUi } from '../src/features/plan/view';
+import { planSheetHtml, planStartNote, PlanSheetView, type PlanSheetActions, type PlanSheetUi } from '../src/features/plan/view';
 import { optionShape, type OptionRow } from '../src/features/plan/model';
 import { fareRegistry } from '../src/core/fares/engine';
 import type { PlanEndpoint } from '../src/core/navigation';
@@ -400,38 +401,33 @@ describe('planSheetHtml', () => {
     expect(html).toContain('class="pl-ic is-turn"');
     expect(html).toContain('在 Apple 地圖開啟從');
   });
-  it('never shows a Start that cannot start: a plan from elsewhere says what its button does', async () => {
+  it('shows Start on a plan from elsewhere too, and its tap always hands over a bus to open when there is one', async () => {
     const c = controller({ arrivals: () => Promise.reject(new Error('x')) });
     await c.start(TRIP);
     const v = c.view.get();
     const elsewhere: PlanView = { ...v, from: { ...v.from!, you: false } };
-    const html = planSheetHtml(elsewhere, 'zh-Hant', UI);
-    expect(html).not.toContain('<span>開始</span>');
-    expect(html).toMatch(/class="pl-start is-view"[^>]*aria-label="查看 綠1 路線，在 [^"]+的到站時間"><span>查看 綠1 路線<\/span>/);
-    expect(html).toContain('data-act="from-you">改從你的位置出發，開始導引</button>');
-    // A named route already says what it is: not 查看 敦化幹線 路線.
-    const named = (name: string): PlanView => ({
-      ...elsewhere,
-      steps: elsewhere.steps.map(s => (s.kind === 'ride' ? { ...s, ride: { ...s.ride, routes: [name] } } : s)),
-    });
-    expect(planSheetHtml(named('敦化幹線'), 'zh-Hant', UI)).toContain('<span>查看敦化幹線</span>');
-    expect(planSheetHtml(named('Dunhua Metro Bus'), 'en', UI)).toContain('<span>View Dunhua Metro Bus</span>');
-    // A trip that ends at your location: no line (you to you is no trip), View route alone.
-    const home = planSheetHtml({ ...elsewhere, trip: { ...elsewhere.trip, to: { kind: 'you' } } }, 'en', UI);
-    expect(home).toContain('pl-start is-view');
-    expect(home).not.toContain('data-act="from-you"');
-    expect(planSheetHtml(elsewhere, 'en', UI)).toContain('Plan from your location to start guidance');
-    // A plan of trains only: no route page to open, so no button at all, only the line.
+    expect(planSheetHtml(elsewhere, 'zh-Hant', UI)).toContain('<span>開始</span>');
+    // A plan that starts by train: Start hands over the first bus after it, or none (the app then says why nothing is tracked).
     const rail = { colour: '#0070bd', pale: false, toward: '頂埔', express: false };
-    const trains: PlanView = {
+    const firstRide = elsewhere.steps.findIndex(s => s.kind === 'ride');
+    const trainFirst: PlanView = {
       ...elsewhere,
-      steps: elsewhere.steps.map(s => (s.kind === 'ride' ? { ...s, ride: { ...s.ride, routes: ['BL'], rail } } : s)),
+      steps: elsewhere.steps.map((s, i) =>
+        i === firstRide && s.kind === 'ride' ? { ...s, ride: { ...s.ride, routes: ['BL'], rail } } : s,
+      ),
     };
-    const t = planSheetHtml(trains, 'zh-Hant', UI);
-    expect(t).not.toContain('class="pl-start');
-    expect(t).toContain('data-act="from-you"');
-    // From the rider's location, leaving now: Start, as before, and no line.
-    expect(planSheetHtml(v, 'zh-Hant', UI)).not.toContain('data-act="from-you"');
+    const calls: [string, string | undefined][] = [];
+    const el = document.createElement('div');
+    const view = new PlanSheetView(
+      el,
+      { start: (s, bus) => void calls.push([s.ride.routes[0]!, bus?.ride.routes[0]]) } as Partial<PlanSheetActions> as PlanSheetActions,
+      { maps: () => UI.maps, now: () => T0 },
+    );
+    view.render(trainFirst, 'zh-Hant');
+    el.querySelector<HTMLElement>('.pl-start')!.click();
+    const buses = trainFirst.steps.filter(s => s.kind === 'ride' && !s.ride.rail);
+    expect(calls).toEqual([['BL', buses[0]?.kind === 'ride' ? buses[0].ride.routes[0] : undefined]]);
+    expect(planStartNote('en')).toBe('Live guidance needs a trip from your location, leaving now');
   });
   it('hides Start for a leave-at trip and says its waits are frequencies', async () => {
     const c = controller();

@@ -2099,7 +2099,7 @@ export function bootstrap(env: AppEnv): void {
   let planLoading: Promise<LoadedPlan> | null = null;
   function loadPlan(): Promise<LoadedPlan> {
     return (planLoading ??= import('../features/plan/feature').then(feature => {
-      const { PlanController, PlanScreen, PlanSheetView, PlanPicker, TripController, TripSheetView } = feature;
+      const { PlanController, PlanScreen, PlanSheetView, PlanPicker, TripController, TripSheetView, planStartNote } = feature;
       const planController = new PlanController({
         index: () => catIndex(),
         lang: () => uiLang(),
@@ -2174,9 +2174,8 @@ export function bootstrap(env: AppEnv): void {
               location.href = 'app-settings:'; // as the nearby hint does: Capacitor hands it to iOS, which opens this app's Settings
             },
             replan: () => planScreen.replan(),
-            // Start (only from the rider's location, now): the active trip; failing that the bus route, or a train's replan, never nothing.
-            start: s => planScreen.startTrip() || (s.ride.rail ? planScreen.replan() : openPlanRide(s)),
-            fromYou: () => planScreen.setEnd('from', { kind: 'you' }),
+            // Start from the rider's location now: the active trip. Otherwise the plan's first bus route; a plan with no bus says why.
+            start: (s, bus) => planScreen.startTrip() || (bus ? openPlanRide(bus) : toast(planStartNote(uiLang()))),
           },
           {
             maps: () => {
