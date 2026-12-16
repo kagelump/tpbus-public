@@ -389,6 +389,7 @@ export function bootstrap(env: AppEnv): void {
       onCatalog: fn => staticCatalog.state.subscribe(() => fn()),
       scheduler: liveScheduler,
       log: liveLog,
+      onSettled: () => void (!$('results').hidden && searchCtl.show()), // a no-result line said other cities were loading
     }),
     /** The map backend (src/app/platform.ts): native or gl (GlJsRenderer), both behind the renderer host, and why. */
     mapChoice = pageMapKind(),

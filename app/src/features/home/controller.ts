@@ -159,7 +159,8 @@ export class HomeController {
 
   /**
    * The carousel came to rest on a card: move the map only if that stop is off-screen or under the sheet. With `ms`, the sheet starts
-   * settling to `bottomPx` tall over `ms`: the stop goes to the middle of the map left in view, moving with the sheet.
+   * settling to `bottomPx` tall over `ms`: the stop goes to the middle of the map left in view, moving with the sheet (at 0, the sheet
+   * jumps and so does the map).
    */
   revealCard(locId: Id, ms?: number, bottomPx?: number): void {
     const d = this.d;
@@ -174,15 +175,14 @@ export class HomeController {
       bottom: (bottomPx ?? d.home.visibleHeight()) + d.journeyBottomPx(),
       padding: d.framing(), // the host's band: on gl, MapLibre's padding is zero until a camera command
     };
-    const c = panToShow(cam, { lat: l.lat, lon: l.lon }, band, ms && Infinity);
+    const c = panToShow(cam, { lat: l.lat, lon: l.lon }, band, ms !== undefined ? Infinity : undefined);
     if (!c) return;
     if (d.mapMode() !== 'free') d.setMapMode('free');
     void d.cameraDirector.request({
       source: 'reveal',
       owns: ['center'],
       target: { center: [c.lon, c.lat] },
-      animation: 'ease',
-      durationMs: ms ?? CAMERA_MS.standard,
+      ...(ms === 0 ? { animation: 'instant' as const } : { animation: 'ease' as const, durationMs: ms ?? CAMERA_MS.standard }),
     });
   }
 

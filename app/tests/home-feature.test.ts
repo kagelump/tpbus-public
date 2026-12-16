@@ -309,6 +309,9 @@ describe('HomeController', () => {
     expect(h.intents).toHaveLength(2);
     h.c.revealCard(L1.id);
     expect(h.intents).toHaveLength(2);
+    // The sheet jumps (reduced motion): so does the map, still to the middle of the band.
+    h.c.revealCard(L1.id, 0, 150);
+    expect(h.intents[2]).toMatchObject({ source: 'reveal', owns: ['center'], animation: 'instant' });
   });
   it('notes one 最近 entry per stop, by boarding side, and a route by direction', () => {
     const h = harness();
@@ -419,6 +422,7 @@ describe('HomePanel live times', () => {
   it('put away (#465): hidden and inert, its live times paused and the Nearby FAB up; the FAB brings it back at peek', () => {
     document.body.innerHTML = HOME_DOM;
     const log: string[] = [];
+    const reveals: unknown[][] = [];
     const heights: number[] = [];
     let marks = NO_MARKS;
     const panel = new HomePanel({
@@ -436,7 +440,7 @@ describe('HomePanel live times', () => {
       openRoute: () => {},
       unstar: () => {},
       onHeight: h => void heights.push(h),
-      onActiveCard: () => {},
+      onActiveCard: (...a) => void reveals.push(a),
       latestFix: () => null,
       announce: () => {},
       onMarks: m => void (marks = m),
@@ -469,7 +473,12 @@ describe('HomePanel live times', () => {
         expect(fab.hidden).toBe(true);
         expect(document.activeElement?.id).toBe('home-handle'); // focus follows the sheet back
         expect(log).toEqual(['start', 'stop', 'start']); // live times again
-        done();
+        // Back at peek, the card in view is marked again and kept clear of the sheet, with the sheet.
+        queueMicrotask(() => {
+          expect(marks.active).not.toBeNull();
+          expect(reveals).toEqual([[marks.active, expect.any(Number), panel.sizes().peek]]);
+          done();
+        });
       };
       wait();
     });
@@ -546,7 +555,7 @@ describe('HomePanel live times', () => {
     expect(home.textContent).not.toContain('Near 站');
   });
 
-  it('a settle to peek or mid with the card in view marked brings it out from under the sheet, unless the map was moved by hand', () => {
+  it('a settle of the person’s own to peek or mid with the card in view marked brings it out from under the sheet, unless the map was moved by hand', async () => {
     document.body.innerHTML = HOME_DOM;
     const reveals: unknown[][] = [];
     let marks = NO_MARKS;
@@ -570,25 +579,41 @@ describe('HomePanel live times', () => {
       announce: () => {},
       onMarks: m => void (marks = m),
     });
-    panel.show(1);
+    panel.show(1); // showing the sheet (returning home) is the app's own move: Back has its own camera
     panel.showStop(L1.id, L1);
     expect(marks.active).not.toBeNull();
-    const mid = panel.sizes().main;
-    panel.settle(0);
+    const handle = document.getElementById('home-handle')!,
+      mid = panel.sizes().main,
+      flush = () => new Promise<void>(r => queueMicrotask(r));
+    panel.settle(0); // Escape, Back, a test: not the person's own settle
+    await flush();
+    expect(reveals).toEqual([]);
+    panel.settle(1);
+    handle.click(); // the handle: peek to mid
+    await flush();
     expect(reveals).toEqual([[marks.active, expect.any(Number), mid]]);
     expect(reveals[0]![1]).toBeGreaterThan(0); // the sheet spring's own length
-    panel.settle(-1); // full: the carousel and its mark go, the tabs cover the map
+    handle.click(); // mid to full: the carousel and its mark go, the tabs cover the map
+    await flush();
     expect(reveals).toHaveLength(1);
-    panel.settle(0);
-    expect(reveals).toHaveLength(2);
-    // The person moves the map: the sheet then leaves it where they put it.
+    panel.settle(1);
+    // The person moves the map: the sheet then leaves it where they put it, also after the carousel comes to rest again.
     panel.mapMoved({ lat: L1.lat, lon: L1.lon }, true);
-    panel.settle(0); // (no frame has run: it settles from peek again)
-    expect(reveals).toHaveLength(2);
-    // The app's own camera moves do not count.
-    panel.showStop(L1.id, L1); // choosing a card (a stop left) starts over
+    handle.click();
+    await flush();
+    expect(reveals).toHaveLength(1);
+    // The app's own camera moves do not count; choosing a card (a stop left) starts over.
+    panel.settle(1);
+    panel.showStop(L1.id, L1);
     panel.mapMoved({ lat: L1.lat, lon: L1.lon }, false);
-    panel.settle(0);
-    expect(reveals).toHaveLength(3);
+    handle.click();
+    await flush();
+    expect(reveals).toHaveLength(2);
+    // Hidden, nothing moves.
+    panel.settle(1);
+    panel.hide();
+    handle.click();
+    await flush();
+    expect(reveals).toHaveLength(2);
   });
 });

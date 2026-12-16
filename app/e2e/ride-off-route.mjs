@@ -148,17 +148,23 @@ try {
     },
     { ROUTE, DIR },
   );
-  const stopS = await page
+  // the selected stop's distance along the route, and the stop before it
+  const [prevS, stopS] = await page
     .waitForFunction(
       ({ PATTERN, occ }) => {
         const sh = window.__tpbus.predictor?.shapeFor(PATTERN);
-        return sh && sh.quality === 'road' && window.__tpbus.route?.selectedOccurrence === occ ? sh.stopS[occ] : null;
+        return sh && sh.quality === 'road' && window.__tpbus.route?.selectedOccurrence === occ ? [sh.stopS[occ - 1], sh.stopS[occ]] : null;
       },
       { PATTERN, occ: pick.occ },
       { timeout: 60000, polling: 250 },
     )
     .then(h => h.jsonValue());
   const s0 = stopS - 700;
+  /** With the bus at `s` (give or take the 100 m it moves while the page catches up), is the selected stop the next one? */
+  const pickIsNext = s => {
+    assert.ok(Math.abs(prevS - s) > 100, `the stop before the selected one (at ${prevS} m) is too near the bus (${s} m) to tell`);
+    return prevS < s;
+  };
   // Jump wall time between observations but let it tick normally within each phase: the real bus view uses elapsed time to fade in.
   // Leave performance.now and requestAnimationFrame on the real browser clock for the ride camera and map.
   await page.evaluate(() => {
@@ -188,8 +194,9 @@ try {
   assert.equal(before.features, 1);
   assert.notEqual(before.muted, true, 'on the route the line is the road ahead');
   // The selected stop is named with its distance: on the one line when it is the next stop, else below.
-  const namesPick = l => (l.title.startsWith(`下一站下車：${pick.name} · `) ? l.sub === '' : l.sub.startsWith(`你的站 ${pick.name}：`));
-  assert.ok(namesPick(before), JSON.stringify(before));
+  const namesPick = (l, next) =>
+    next ? l.title.startsWith(`下一站下車：${pick.name} · `) && l.sub === '' : l.sub.startsWith(`你的站 ${pick.name}：`);
+  assert.ok(namesPick(before, pickIsNext(s0)), JSON.stringify(before));
   await shot('1-on-route');
 
   const playbackDelay = await page.evaluate(() => Date.now() - window.__tpbus.view.fleetView().playTime);
@@ -270,7 +277,7 @@ try {
   const after = await rideLine();
   console.log('back on route:', JSON.stringify(after));
   assert.notEqual(after.muted, true, 'back on the route the line is the road ahead again');
-  assert.ok(namesPick(after), JSON.stringify(after));
+  assert.ok(namesPick(after, pickIsNext(s0 + 200)), JSON.stringify(after));
   await shot('3-back-on-route');
 
   // ending the ride (the follow button at the ride's own zoom) clears the ride's line

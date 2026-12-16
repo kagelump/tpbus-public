@@ -77,8 +77,8 @@ export interface HomePanelDeps {
   /** The sheet's visible height changed (every frame of a drag or settle). */
   onHeight(px: number, p: number, settled: boolean): void;
   /**
-   * The carousel came to rest on a card: bring it into view. With `ms`, the sheet starts a settle to a detent `bottomPx` tall over `ms`
-   * with the card marked: centre it in the map left in view, in step with the sheet.
+   * The carousel came to rest on a card: bring it into view. With `ms`, the person started a settle to a detent `bottomPx` tall over `ms`
+   * (0: it jumps) with the card marked: centre it in the map left in view, in step with the sheet.
    */
   onActiveCard(locationId: Id, ms?: number, bottomPx?: number): void;
   /** The origin went back to the person's position (Back to you): their latest fix, or null to ask for one. */
@@ -143,11 +143,13 @@ export class HomePanel {
       scroller: () => (this.drawer.p <= -0.5 ? this.panel : this.glance),
       onMove: (h, p, settled) => this.moved(h, p, settled),
       onHold: v => this.hold(v),
-      // Peek and mid, the card marked and the map not moved by hand since it was chosen: the sheet must not cover it.
-      onSettle: (stop, ms, px) => {
-        const a = this.marks.active;
-        if (a && a !== this.panned && stop >= 0 && stop < 2) this.deps.onActiveCard(a, ms, px);
-      },
+      // The person moved the sheet to peek or mid, the card marked and the map not moved by hand since it was chosen: the sheet must not cover it.
+      // Read once the settle has started (the Nearby FAB brings the sheet back just after): a sheet still away or hidden moves nothing.
+      onSettle: (stop, ms, px) =>
+        queueMicrotask(() => {
+          const a = this.marks.active;
+          if (a && a !== this.panned && this.shown && !this.putAway && stop >= 0 && stop < 2) this.deps.onActiveCard(a, ms, px);
+        }),
     });
     this.input = this.drawer.bind(this.handle, () => this.track());
     this.el.addEventListener('click', e => this.click(e));
@@ -258,18 +260,21 @@ export class HomePanel {
       this.reopenFab.title = label;
     }
   }
-  /** The Nearby FAB: the sheet back at peek as it was, with its starred and nearby sides. It never moves the map or asks for a fix. */
+  /**
+   * The Nearby FAB: the sheet back at peek as it was, with its starred and nearby sides. It never asks for a fix, and moves the map only to
+   * keep the marked card clear of the sheet.
+   */
   private reopen() {
     if (!this.shown) return;
     const hadFocus = document.activeElement === this.reopenFab;
-    this.drawer.settle(1);
+    this.drawer.settle(1, true, 0, true);
     this.setPutAway(false); // at once (after the settle starts, so a re-layout reads it as moving), so the handle can take focus now
     if (hadFocus) focusControl(this.handle, false);
   }
   private cycle() {
     if (this.input.isDragging()) return;
     const d = this.drawer.detent;
-    this.drawer.settle(d === 1 ? 0 : d === 0 ? -1 : 1);
+    this.drawer.settle(d === 1 ? 0 : d === 0 ? -1 : 1, true, 0, true);
   }
 
   // ---- visibility
@@ -650,7 +655,6 @@ export class HomePanel {
     this.activeTimer = window.setTimeout(() => {
       const s = this.model?.carousel[this.active];
       if (s) this.deps.onActiveCard(s.locationId);
-      this.panned = null;
     }, 250);
   }
   private activeTimer = 0;

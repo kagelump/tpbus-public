@@ -124,16 +124,12 @@ export function rideBanner(i: RideBannerInput): RideBanner {
     if (n >= names.length || n >= shape.stopS.length) title = tr(lang, '已到終點', 'Reached the last stop');
     else {
       const d = shape.stopS[n]! - s,
-        near = d < RIDE_APPROACH_M,
-        far = near ? tr(lang, '即將到站', 'Approaching') : tr(lang, `約 ${rideDistanceText(d)}`, `About ${rideDistanceText(d)}`);
+        far =
+          d < RIDE_APPROACH_M ? tr(lang, '即將到站', 'Approaching') : tr(lang, `約 ${rideDistanceText(d)}`, `About ${rideDistanceText(d)}`);
       // The next stop is the rider's: one line, one distance (a second line would repeat it, rounded another way).
       mine = sel === n;
       title = mine
-        ? tr(
-            lang,
-            `下一站下車：${names[n]} · ${far}`,
-            `Next stop is yours: ${names[n]} · ${near ? 'approaching' : `about ${rideDistanceText(d)}`}`,
-          )
+        ? tr(lang, `下一站下車：${names[n]} · ${far}`, `Next stop is yours: ${names[n]} · ${far}`)
         : tr(lang, `下一站 ${names[n]} · ${far}`, `Next: ${names[n]} · ${far}`);
     }
     if (sel !== null && sel >= n && !mine && sel < names.length) {
