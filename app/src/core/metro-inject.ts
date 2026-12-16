@@ -73,17 +73,16 @@ export function metroBaseCopy<L extends StyleLayer>(l: L, term: unknown): L {
 }
 
 /**
- * The layer our layers go below: the first 3D building layer or base-map label, or the first of the page's own layers if one comes
- * earlier (the GL map's lane bands). So the lines are above roads, rail, bridges and flat buildings, under the 3D blocks and every label
- * and of the app's own drawing. A raster or background layer (the relief under the base map) never counts.
+ * The layer our layers go below: the first base-map label, or the first of the page's own layers if one comes earlier (the GL map's lane
+ * bands). So the lines are above roads, rail, bridges and buildings, 3D blocks included (under the blocks a line broke up wherever it ran
+ * beneath them), and under every label and the app's own drawing. A raster or background layer (the relief under the base map) never
+ * counts. The order is worked out at each injection, so a kept fragment needs no new key for it.
  */
 export function metroBeforeId(layers: readonly StyleLayer[], baseSource = 'openmaptiles'): string | undefined {
   return layers.find(
     l =>
       !l.id.startsWith(METRO_PREFIX) &&
-      (l.type === 'fill-extrusion' ||
-        (l.type === 'symbol' && l.source === baseSource) ||
-        (l.type !== 'background' && l.type !== 'raster' && l.source !== baseSource)),
+      ((l.type === 'symbol' && l.source === baseSource) || (l.type !== 'background' && l.type !== 'raster' && l.source !== baseSource)),
   )?.id;
 }
 

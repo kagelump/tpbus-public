@@ -192,7 +192,7 @@ describe('MRT station taps: the disc tapped, and city zooms', () => {
   const make = (zoom: number) => {
     const reveals: [number, number][] = [];
     const sels: unknown[] = [];
-    const opened: { lat: number; lon: number }[] = [];
+    const opened: ({ lat: number; lon: number } | null)[] = [];
     const s = createMetroStations(net, {
       lang: () => 'zh-Hant',
       now: () => at('10:00'),
@@ -247,6 +247,8 @@ describe('MRT station taps: the disc tapped, and city zooms', () => {
     const { s, opened } = make(13);
     s.tap(tpe.stations[0]!);
     expect(opened).toEqual([{ lat: tpe.lat, lon: tpe.lon }]);
+    s.close();
+    expect(opened.at(-1)).toBeNull(); // closed: the home sheet's stop highlight may come back
   });
 });
 

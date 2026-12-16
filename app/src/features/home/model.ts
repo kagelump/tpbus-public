@@ -17,11 +17,13 @@ export interface CardLanesInput {
   searching: boolean;
   /** The carousel card in view's side. */
   cardInView: Id | null;
+  /** An MRT station's card is open: the station is the one selected thing on the map. */
+  stationOpen?: boolean;
 }
 
 /** The side whose lanes the free map draws: the card in view, only on the plain map (no stop, route or search, not while a stop closes). */
 export function cardLanesSide(s: CardLanesInput): Id | null {
-  return s.mapMounted && !s.stopOpen && !s.leaving && s.shown && !s.searching ? s.cardInView : null;
+  return s.mapMounted && !s.stopOpen && !s.leaving && s.shown && !s.searching && !s.stationOpen ? s.cardInView : null;
 }
 
 /** How far the FABs have faded on a sheet `h` px tall at progress `p` (1 peek, 0 mid, −1 full): none up to mid, gone 60% of the way to full. */

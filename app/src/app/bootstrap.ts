@@ -4049,7 +4049,7 @@ export function bootstrap(env: AppEnv): void {
       announce,
       planTo: p => openPlan({ kind: 'place', ...p }),
       fix: userFix,
-      opened: at => home.showPlace(at), // the sheet ranks around the station the map now shows, not a stop left earlier
+      opened: at => homeCtl.station(at), // the sheet ranks around the station the map shows; its stop's highlight stays off the station
       used: () => (usage?.use('metro'), bikeCtl?.clear()),
       searchChanged: () => searchScreen.searchCtl.placesChanged(),
     },
