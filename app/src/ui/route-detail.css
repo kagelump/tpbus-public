@@ -1,4 +1,5 @@
-/* The route sheet's selected stop: its next-bus line (ui/route-detail `nextBusLineHtml`). With style.css's .rd-next-bus. */
+/* The route sheet's selected stop: its next-bus line (ui/route-detail `nextBusLineHtml`). With style.css's .rd-next-bus. And the header's
+   long route name (.rd-rname, a name too long for the badge): the title, up to two lines, one at peek. */
 
 /* The selected row's slot keeps its height whatever the line says, or says nothing (a refresh must not move the rows below): two lines
    in English, one in Chinese; longer words are cut, never wrapped onto another line. The equipment marks stay whole. */
@@ -8,7 +9,8 @@
   gap: 3px;
   height: 2.5em;
 }
-.rd-nb {
+.rd-nb,
+.rd-rname {
   min-width: 0;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -18,7 +20,8 @@
 .rd-next-bus:lang(zh) {
   height: 1.25em;
 }
-.rd-nb:lang(zh) {
+.rd-nb:lang(zh),
+#sheet.is-route.is-peek .rd-rname {
   -webkit-line-clamp: 1;
 }
 /* The bus's equipment (core/next-bus): low-floor (a bus seen from the side, low over the kerb line) and ramp or lift (the wheelchair symbol). */

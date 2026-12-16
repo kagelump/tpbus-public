@@ -431,6 +431,22 @@ describe('zero-state sheet tabs', () => {
     expect(html).toContain('data-home-action="clear-recents"');
   });
 
+  it('shows a recent route whose name is too long for a badge as the row title, with the destination under it', () => {
+    const html = renderHomePanel(
+      view({
+        tab: 'recent',
+        recents: [{ kind: 'route', routeId: 'tpe:R2', direction: 0, name: 'Linkou–MRT Zhongxiao Dunhua', toward: 'Linkou' }],
+      }),
+    );
+    expect(html).not.toContain('class="hr-badge"');
+    expect(html).toContain('<b>Linkou–MRT Zhongxiao Dunhua</b><small>往 Linkou</small>');
+    const short = renderHomePanel(
+      view({ tab: 'recent', recents: [{ kind: 'route', routeId: 'tpe:R1', direction: 1, name: '藍5', toward: '起站' }] }),
+    );
+    expect(short).toContain('<span class="hr-badge" aria-hidden="true">藍5</span>');
+    expect(short).toContain('<b>往 起站</b><small>路線</small>');
+  });
+
   it('polls every side it shows, once', () => {
     const m = model({ carousel: [side()], nearby: [side(), side({ locationId: 'L2' })], starred: [side({ locationId: 'L3' })] });
     expect(homeLocationIds(m, [{ kind: 'stop', side: side({ locationId: 'L4' }) }]).sort()).toEqual(['L1', 'L2', 'L3', 'L4']);

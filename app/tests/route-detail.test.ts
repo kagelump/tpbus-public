@@ -425,6 +425,35 @@ describe('route sheet UI state', () => {
       'tpe:R1',
     )!;
 
+  it('drops the badge for a name too long for it: the name is the title, the destination under it', () => {
+    const long = buildRouteDetail(
+      index({
+        routes: { 'tpe:R1': lineRoute({ name: '林口－捷運忠孝敦化站', nameEn: 'linkou–MRT Zhongxiao Dunhua' }) },
+        sequences: { 'tpe:R1:0': [visit(0, 'tpe:L1', '甲'), visit(1, 'tpe:L2', '乙'), visit(2, 'tpe:L3', '丙')] },
+      }),
+      'tpe:R1',
+      'en',
+    )!;
+    const html = renderRouteSheetHtml(long, { direction: 0, contextOccurrence: null, selectedOccurrence: null }, null, 'en');
+    expect(html).not.toContain('class="rd-badge"');
+    expect(html).toContain('<h2 id="rd-title" tabindex="-1"><span class="rd-rname">Linkou–MRT Zhongxiao Dunhua</span>to ');
+    // A route number keeps its badge, and a six-character name still fits it.
+    const short = renderRouteSheetHtml(
+      buildRouteDetail(
+        index({
+          routes: { 'tpe:R1': lineRoute({ name: '內湖幹線區1' }) },
+          sequences: { 'tpe:R1:0': [visit(0, 'tpe:L1', '甲'), visit(1, 'tpe:L2', '乙')] },
+        }),
+        'tpe:R1',
+      )!,
+      { direction: 0, contextOccurrence: null, selectedOccurrence: null },
+      null,
+      'zh-Hant',
+    );
+    expect(short).toContain('<span class="rd-badge"><span class="rd-badge-code">內湖幹線區1</span></span>');
+    expect(short).not.toContain('rd-rname');
+  });
+
   it('renders the compact header controls, truthful subtitle and route info disclosure', () => {
     const html = renderRouteSheetHtml(detail(), { direction: 0, contextOccurrence: 1, selectedOccurrence: null }, null, 'zh-Hant');
     expect(html).toContain('class="rd-badge"');

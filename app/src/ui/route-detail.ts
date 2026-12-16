@@ -555,6 +555,8 @@ function render(detail: RouteDetail, state: ResolvedState, arrivals: RouteSheetA
   const dir = detail.directions[state.direction] ?? detail.directions[0];
   const other = detail.directions[dir.direction === 0 ? 1 : 0];
   const title = destinationText(dir, lang);
+  // The badge is built for route numbers: a longer name is the title itself (up to two lines), with the destination under it.
+  const long = detail.name.length > 6;
   const subtitle =
     dir.available && state.arrivalPhase === 'loading'
       ? tr(lang, '到站時間載入中…', 'Loading arrival times…')
@@ -589,8 +591,8 @@ function render(detail: RouteDetail, state: ResolvedState, arrivals: RouteSheetA
   return `<div class="rd-panel dir-${dir.direction}" data-route-id="${esc(detail.routeId)}" data-direction="${dir.direction}">
   <header class="rd-head">
     ${renderRouteBackButton(lang)}
-    <span class="rd-badge"><span class="rd-badge-code">${esc(detail.name)}</span></span>
-    <div class="rd-titles"><h2 id="rd-title" tabindex="-1">${esc(title)}</h2><p class="rd-sub"${state.arrivalPhase === 'loading' ? ' role="status"' : ''}>${esc(subtitle)}</p></div>
+    ${long ? '' : `<span class="rd-badge"><span class="rd-badge-code">${esc(detail.name)}</span></span>`}
+    <div class="rd-titles"><h2 id="rd-title" tabindex="-1">${long ? `<span class="rd-rname">${esc(detail.name)}</span>` : ''}${esc(title)}</h2><p class="rd-sub"${state.arrivalPhase === 'loading' ? ' role="status"' : ''}>${esc(subtitle)}</p></div>
     <div class="rd-actions"><div class="rd-dirs" role="group" aria-label="${esc(tr(lang, '選擇行駛方向', 'Choose travel direction'))}">${directionButton(other, lang)}</div></div>
   </header>
   ${notice}${alertsBlock}
