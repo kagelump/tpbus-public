@@ -615,9 +615,30 @@ describe('route sheet UI state', () => {
       '<span class="rd-next-bus"><span class="rd-nb">3 站 · 1.2 km · 擁擠（1 分鐘內回報）</span><i class="rd-a11y a1"></i></span>',
     );
     // No equipment and no crowding report: the distance alone, no marks.
+    // Without the row's 'Next bus:' lead, the English says whose 'at the stop' it is; the Chinese reads the same either way.
     expect(nextBusLineHtml(nextBusText({ stopsAway: 0, distanceM: 5 }, 'en'), 'en')).toBe(
-      '<span class="rd-next-bus"><span class="rd-nb">At the stop</span></span>',
+      '<span class="rd-next-bus"><span class="rd-nb">Bus at the stop</span></span>',
     );
+    expect(nextBusLineHtml(nextBusText({ stopsAway: 0, distanceM: 5 }, 'zh-Hant'), 'zh-Hant')).toContain('>進站中<');
+  });
+
+  it("spells the marks' words once on the opened row's line, after its next ETA", () => {
+    const opened = (lang: 'en' | 'zh-Hant') =>
+      renderRouteSheetHtml(
+        detail(),
+        {
+          direction: 0,
+          selectedOccurrence: 1,
+          selectedExpanded: true,
+          nextBus: nextBusText({ stopsAway: 3, distanceM: 900, lowFloor: true, liftRamp: true }, lang),
+        },
+        { sourceUpdatedAt: 1000, now: 1000, byOccurrence: { 1: { status: 'eta', etaSeconds: 480 } } },
+        lang,
+      )
+        .match(/<p class="rd-expand-meta">(.*?)<\/p>/)![1]!
+        .replace(/<[^>]*>/g, '');
+    expect(opened('en')).toBe('Next 8 min · Low-floor · Ramp or lift');
+    expect(opened('zh-Hant')).toBe('下一班 8 分 · 低地板 · 斜坡或升降設備');
   });
 
   it.each(['samePlace', 'nearby'] as const)('shows no banner for a %s stop in the other direction, only a short peek label', kind => {

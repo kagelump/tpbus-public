@@ -279,15 +279,20 @@ const arrivalNotice = (arrivals: RouteSheetArrivals, now: number, lang: Lang, cl
  * equipment), trimmed to fit: the words without their 下一班公車 lead (the row's accessible name keeps it), then the equipment as marks
  * (low-floor, ramp or lift) in place of words. The selected row always has
  * it, empty while no bus is picked, and route-detail.css gives it a fixed height (two lines in English, one in Chinese; longer words are cut
- * there, never wrapped onto a third), so a refresh never moves the rows below. The row's accessible name says all of it in words.
+ * there, never wrapped onto a third), so a refresh never moves the rows below. The row's accessible name says all of it in words, and
+ * the opened row's line (`rd-expand-meta`) spells the marks out once.
  */
 export function nextBusLineHtml(line: string, lang: Lang): string {
-  // Each equipment word is taken out of the words (the line changes) and becomes its mark.
-  const marks = [LOW_FLOOR, LIFT_RAMP].map((w, i) =>
-    line !== (line = line.replace(tr(lang, w[0], w[1]), '')) ? `<i class="rd-a11y a${i}"></i>` : '',
-  );
-  return `<span class="rd-next-bus"><span class="rd-nb">${esc(line)}</span>${marks.join('')}</span>`;
+  // Each equipment word is taken out of the words and becomes its mark; without the row's 'Next bus:' lead, the English 'At the stop'
+  // would read as the rider's own place.
+  const words = equipmentWords(line, lang);
+  for (const w of words) line = line.replace(w, '');
+  return `<span class="rd-next-bus"><span class="rd-nb">${esc(line.replace('At the', 'Bus at the'))}</span>${words.map((w, i) => w && `<i class="rd-a11y a${i}"></i>`).join('')}</span>`;
 }
+
+/** The bus's equipment words in a next-bus line (core/next-bus), each with its ' · ' ('' if not there): low-floor, then ramp or lift. */
+const equipmentWords = (line: string, lang: Lang) =>
+  [LOW_FLOOR, LIFT_RAMP].map(([zh, en]) => (line.includes(tr(lang, zh, en)) ? tr(lang, zh, en) : ''));
 
 const stopRow = (
   s: RouteStopVisit,
@@ -364,7 +369,7 @@ const stopRow = (
   const locAttrs = hasLocation ? ` data-location-id="${esc(s.locationId!)}"` : ' disabled aria-disabled="true"';
   const expand = expanded
     ? `<div class="rd-expand">
-      ${eta ? `<p class="rd-expand-meta"><span class="rd-expand-eta${eta.aging ? ' aging' : ''}">${esc(tr(lang, `下一班 ${eta.text}`, `Next ${eta.text}`))}</span></p>` : ''}
+      ${eta ? `<p class="rd-expand-meta"><span class="rd-expand-eta${eta.aging ? ' aging' : ''}">${esc(tr(lang, `下一班 ${eta.text}`, `Next ${eta.text}`))}</span>${esc(equipmentWords(state.nextBus ?? '', lang).join(''))}</p>` : ''}
       <div class="rd-expand-actions">
         <button type="button" class="rd-open" data-occurrence="${s.occurrence}" data-focus-key="rd:open:${esc(s.stopId)}:${s.occurrence}"${locAttrs}${hasLocation ? '' : ` title="${esc(tr(lang, '來源沒有這個站位的 boarding location', 'Source did not provide a boarding location for this stop'))}"`}>${tr(lang, '開啟這個站牌', 'Open this stop')}</button>
         <button type="button" class="rd-home" data-occurrence="${s.occurrence}" data-focus-key="rd:home:${esc(s.stopId)}:${s.occurrence}"${hasLocation ? ` data-home-location-id="${esc(s.locationId!)}"` : ' disabled aria-disabled="true"'} aria-pressed="${home ? 'true' : 'false'}"${home && !favoriteMode ? ' disabled aria-disabled="true"' : ''}>${favoriteMode ? (home ? tr(lang, '★ 移除收藏', '★ Remove from favorites') : tr(lang, '☆ 加入收藏', '☆ Add to favorites')) : home ? tr(lang, '★ 常用', '★ Already home') : tr(lang, '☆ 設為常用', '☆ Set as home')}</button>

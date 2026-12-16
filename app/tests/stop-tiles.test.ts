@@ -52,7 +52,10 @@ describe('StopTiles (features/stop/tiles)', () => {
       const p = presentation(rows);
       return names(tiles.order(side, r, p)(strip(p)));
     };
-    return { cards, repaint, tiles, show, at: (t: number) => (now = t), touch: () => cards.dispatchEvent(new Event('pointerdown')) };
+    const press = () => cards.dispatchEvent(new Event('pointerdown'));
+    // A tap: down and up at once.
+    const touch = () => (press(), document.dispatchEvent(new Event('pointerup')));
+    return { cards, repaint, tiles, show, at: (t: number) => (now = t), touch, press };
   };
 
   it('fills times in place in route number order while a source is outstanding, then sorts by soonest once', () => {
@@ -98,10 +101,73 @@ describe('StopTiles (features/stop/tiles)', () => {
       vi.useRealTimers();
     }
   });
+
+  it('holds a sort while a finger stays on the cards or they scroll, and for HOLD_MS after', () => {
+    vi.useFakeTimers();
+    try {
+      const { cards, show, press, at, repaint } = setup();
+      expect(show('A|a', result(), [row('1', 5), row('2', 3)])).toEqual(['2', '1']);
+      // Down at 20 000 and still down a second later: a new answer waits.
+      at(20_000);
+      press();
+      at(21_000);
+      const next = result();
+      expect(show('A|a', next, [row('1', 1), row('2', 3)])).toEqual(['2', '1']);
+      // It looks again after HOLD_MS (the repaint), and waits again while the finger stays.
+      vi.advanceTimersByTime(HOLD_MS);
+      expect(repaint).toHaveBeenCalledTimes(1);
+      // Lifted at 21 100, then a scroll at 21 200: still held until 21 200 + HOLD_MS.
+      at(21_100);
+      document.dispatchEvent(new Event('pointerup'));
+      at(21_200);
+      cards.dispatchEvent(new Event('scroll'));
+      at(21_200 + HOLD_MS - 1);
+      expect(show('A|a', next, [row('1', 1), row('2', 3)])).toEqual(['2', '1']);
+      at(21_200 + HOLD_MS);
+      expect(show('A|a', next, [row('1', 1), row('2', 3)])).toEqual(['1', '2']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('starts over in route number order when the same side is opened again (no answer between), and drops a held sort', () => {
+    vi.useFakeTimers();
+    try {
+      const { show, tiles, touch, at, repaint } = setup();
+      expect(show('A|a', result(), [row('308', 1), row('12', 3), row('5', 2)])).toEqual(['308', '5', '12']);
+      // A new answer held by a touch, then the stop is closed: the held sort never paints.
+      at(20_000);
+      touch();
+      show('A|a', result(), [row('308', 4), row('12', 3), row('5', 2)]);
+      tiles.reset();
+      vi.advanceTimersByTime(HOLD_MS);
+      expect(repaint).not.toHaveBeenCalled();
+      // Opened again: no answer yet (the placeholders), then a partial answer: route number order, not soonest.
+      expect(tiles.placeholders({ visitsByLocation: {}, routes: {} }, 'L', 'en', null)).not.toBeNull();
+      const partial = result({ sourcePending: true });
+      expect(show('A|a', partial, [row('308', 1), row('12', null), row('5', 2)])).toEqual(['5', '12', '308']);
+      // The same through order() alone: a full answer, no answer, then a partial one.
+      at(30_000);
+      expect(show('A|a', result(), [row('308', 1), row('12', 3), row('5', 2)])).toEqual(['308', '5', '12']);
+      show('A|a', null, []);
+      expect(show('A|a', result({ sourcePending: true }), [row('308', 1), row('12', null), row('5', 2)])).toEqual(['5', '12', '308']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops the progress line when the whole poll failed, though the answer it keeps was partial', () => {
+    const { cards, tiles } = setup();
+    const p = presentation([row('1', 2)]);
+    tiles.order('A|a', result({ sourcePending: true }), p);
+    expect(cards.hasAttribute('data-arriving')).toBe(true);
+    tiles.order('A|a', result({ sourcePending: true }), p, 'HTTP 503');
+    expect(cards.hasAttribute('data-arriving')).toBe(false);
+  });
 });
 
 describe('placeholdersHtml (features/stop/tiles)', () => {
-  it("shows the side's known routes in route number order with a shimmer for the time, and says it is loading", () => {
+  it("shows the side's known route visits in route number order with a shimmer for the time, and says it is loading", () => {
     const route = (id: string, name: string, nameEn?: string) => ({ id, name, nameEn }) as Route;
     const v = (routeId: string, o: Partial<RouteVisit> = {}) => ({
       routeId,
@@ -124,8 +190,9 @@ describe('placeholdersHtml (features/stop/tiles)', () => {
       },
     } as never;
     const zh = placeholdersHtml(index, 'L', 'zh-Hant');
-    expect([...zh.matchAll(/class="route s4">([^<]*)</g)].map(m => m[1])).toEqual(['12', '307', '紅5']);
-    expect(zh.match(/rd-skeleton/g)).toHaveLength(3);
+    // One for each card an answer can bring (route, direction and stop: 12's two directions are two cards), named as the cards name them.
+    expect([...zh.matchAll(/class="route [^"]*">([^<]*)</g)].map(m => m[1])).toEqual(['12', '12', '307', '紅5']);
+    expect(zh.match(/rd-skeleton/g)).toHaveLength(4);
     expect(zh).toContain('aria-hidden="true"');
     expect(zh).toContain('<span class="sr-only">載入到站時間…</span>');
     const en = placeholdersHtml(index, 'L', 'en');

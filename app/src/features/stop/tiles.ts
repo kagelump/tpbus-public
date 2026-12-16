@@ -1,15 +1,18 @@
 // features/stop/tiles: no reorder under the finger. The order of a stop's arrival cards while its arrivals come in and after: while a
 // source is still outstanding the cards stay in route number order (the stop's known routes as placeholders before any answer, then each
 // time filled in place); the first full answer sorts them by soonest once; after that they are sorted again only when a refresh brings a
-// new answer, and never within HOLD_MS of a touch on the cards (the sort waits until then). Loaded on first use (a chunk of its own,
-// features/stop/view), so the launch bundle carries none of it: until it is in, the cards keep their old order.
+// new answer, and never while a finger is on the cards or they scroll, nor within HOLD_MS after (the sort waits until then). A stop
+// closed and opened again starts over. Loaded on first use (a chunk of its own, features/stop/view), so the launch bundle carries none
+// of it: until it is in, the cards keep their old order.
 
 import type { PresentRow, Presentation } from '../../core/present';
-import type { ArrivalsResult, StaticIndex } from '../../core/types';
-import { nameFor, tr, type Lang } from '../../core/i18n';
-import { cardKey, disp, esc } from '../../ui/cards';
+import type { ArrivalsResult, Route, StaticIndex } from '../../core/types';
+import { tr, type Lang } from '../../core/i18n';
+import { cardKey, esc, nameHtml } from '../../ui/cards';
+// The progress line it marks for (out of the launch styles with the rest of this chunk).
+import './sheet.css';
 
-/** How long after a touch on the cards they hold still (ms). */
+/** How long after a touch on the cards (or their scroll) they hold still (ms). */
 export const HOLD_MS = 300;
 
 /** Route number order: numbers by value, then the rest (Chinese source names, so both languages agree). */
@@ -42,16 +45,36 @@ export class StopTiles {
   private sorted = false;
   private result: ArrivalsResult | null = null;
   private due = false;
-  private downAt = -Infinity;
+  /** When the cards were last touched or scrolled, and whether a finger (or button) is on them now. */
+  private touchAt = -Infinity;
+  private down = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
-  /** `cards`: the scrolling card area, whose touches hold the order; `repaint`: paint the cards again (a sort held by a touch). */
+  /**
+   * `cards`: the scrolling card area, whose touches and scrolling hold the order; `repaint`: paint the cards again (a sort held by a
+   * touch).
+   */
   constructor(
     private readonly cards: HTMLElement,
     private readonly repaint: () => void,
     private readonly now: () => number = () => performance.now(),
   ) {
-    cards.addEventListener('pointerdown', () => (this.downAt = this.now()), { passive: true });
+    const touched = () => (this.touchAt = this.now());
+    cards.addEventListener('pointerdown', () => ((this.down = true), touched()), { passive: true });
+    cards.addEventListener('scroll', touched, { passive: true });
+    // The finger may lift anywhere (or the browser takes it for a scroll): the hold runs HOLD_MS from then.
+    for (const type of ['pointerup', 'pointercancel'])
+      cards.ownerDocument.addEventListener(type, () => this.down && ((this.down = false), touched()), { passive: true });
+  }
+
+  /** The stop is closed or has no answer (yet): the next answer starts over in route number order. */
+  reset(): void {
+    this.side = '';
+    this.shown = null;
+    this.sorted = false;
+    this.result = null;
+    this.due = false;
+    clearTimeout(this.timer);
   }
 
   /**
@@ -64,33 +87,37 @@ export class StopTiles {
 
   /** Before the first answer, the placeholder cards (`placeholdersHtml`); null after a failure (the sheet says why instead). */
   placeholders(index: Pick<StaticIndex, 'visitsByLocation' | 'routes'>, locationId: string, lang: Lang, lastError: string | null) {
+    this.reset();
     this.mark(!lastError);
     return lastError ? null : placeholdersHtml(index, locationId, lang);
   }
 
   /**
    * The order hook for ui/cards `renderCardsHtml` on side `side` (a stop and boarding side: another one starts over) with its answer
-   * `result` (a new answer is a refresh tick).
+   * `result` (a new answer is a refresh tick; none starts over) and the poll's `lastError` (a failed poll stops the progress line).
    */
-  order(side: string, result: ArrivalsResult | null, p: Presentation): (rows: PresentRow[]) => PresentRow[] {
-    if (side !== this.side) {
+  order(
+    side: string,
+    result: ArrivalsResult | null,
+    p: Presentation,
+    lastError: string | null = null,
+  ): (rows: PresentRow[]) => PresentRow[] {
+    if (side !== this.side || !result) {
+      this.reset();
       this.side = side;
-      this.shown = null;
-      this.sorted = false;
-      this.result = null;
     }
     if (result !== this.result) {
       this.result = result;
       this.due = true;
     }
-    this.mark(arriving(result));
+    this.mark(!lastError && arriving(result));
     return rows => {
       const pending = !this.sorted && arriving(result);
       // While sources come in, every row is a card (a status row too: its time fills in where it stands).
       const all = pending ? [...new Set([...rows, ...p.statuses])] : rows;
       let mode: 'arriving' | 'sort' | 'keep' = pending ? 'arriving' : 'keep';
       if (!pending && this.due) {
-        const wait = this.downAt + HOLD_MS - this.now();
+        const wait = this.down ? HOLD_MS : this.touchAt + HOLD_MS - this.now();
         clearTimeout(this.timer);
         if (wait > 0) this.timer = setTimeout(this.repaint, wait);
         else {
@@ -110,15 +137,22 @@ export class StopTiles {
   }
 }
 
-/** Before the first answer: the side's known routes as placeholder cards, in route number order, each time a shimmer. */
+/**
+ * Before the first answer: the side's known visits as placeholder cards, one for each card the answer can bring (ui/cards `cardKey`: a
+ * route's two directions or two stops here are two cards), in route number order, each name drawn as its card draws it and each time a
+ * shimmer.
+ */
 export function placeholdersHtml(index: Pick<StaticIndex, 'visitsByLocation' | 'routes'>, locationId: string, lang: Lang): string {
-  const routes = [...new Set((index.visitsByLocation[locationId] ?? []).filter(v => !v.alightOnly).map(v => index.routes[v.routeId]))]
-    .filter(r => !!r)
-    .sort((a, b) => byNumber(a.name, b.name));
+  const cards = new Map<string, Route>();
+  for (const v of index.visitsByLocation[locationId] ?? []) {
+    const r = index.routes[v.routeId];
+    if (r && !v.alightOnly) cards.set(cardKey(v), r);
+  }
+  const routes = [...cards.values()].sort((a, b) => byNumber(a.name, b.name));
   return `<div class="buses" aria-hidden="true">${routes
     .map(
       r =>
-        `<span class="bus ph"><span class="who"><span class="route s4">${esc(disp(nameFor(lang, r.name, r.nameEn), r.id))}</span></span><i class="rd-skeleton rd-eta-skeleton"></i></span>`,
+        `<span class="bus ph"><span class="who">${nameHtml({ routeId: r.id, routeName: r.name, routeNameEn: r.nameEn }, lang).html}</span><i class="rd-skeleton rd-eta-skeleton"></i></span>`,
     )
     .join('')}</div><span class="sr-only">${esc(tr(lang, '載入到站時間…', 'Loading arrival times…'))}</span>`;
 }

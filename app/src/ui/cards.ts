@@ -28,7 +28,7 @@ export const destinationFor = (a: Pick<Arrival, 'destination' | 'destinationEn'>
   nameFor(lang, a.destination, a.destinationEn);
 
 /** The route name block of a card: plain text sized by length, a split "304 承德", or two wrapped lines. English uses the source name as is. */
-function nameHtml(a: Arrival, lang: Lang): { html: string; threeCol: boolean } {
+export function nameHtml(a: Pick<Arrival, 'routeId' | 'routeName' | 'routeNameEn'>, lang: Lang): { html: string; threeCol: boolean } {
   const region = isScheduledId(a.routeId);
   if (lang === 'en') {
     const n = routeNameFor(a, lang);
@@ -83,7 +83,8 @@ export const timeHtml = (e: EtaLabel, lang: Lang): string => {
 };
 
 /** A card's identity, its focus key: the source stopId distinguishes repeated visits/opposite sides that share one physical location. */
-export const cardKey = (a: Arrival) => `card:${a.locationId}:${a.routeId}:${a.direction}:${a.stopId}`;
+export const cardKey = (a: Pick<Arrival, 'locationId' | 'routeId' | 'direction' | 'stopId'>) =>
+  `card:${a.locationId}:${a.routeId}:${a.direction}:${a.stopId}`;
 
 /** The mark on a card whose route and stop a service alert covers; its words are in the card's name. */
 const ALERT_MARK = '<span class="alert-mark" aria-hidden="true">!</span>';

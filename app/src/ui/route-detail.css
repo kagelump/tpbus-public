@@ -21,7 +21,7 @@
 .rd-nb:lang(zh) {
   -webkit-line-clamp: 1;
 }
-/* The bus's equipment (core/next-bus): low-floor (a bus level with the kerb) and ramp or lift (the wheelchair symbol). */
+/* The bus's equipment (core/next-bus): low-floor (a bus seen from the side, low over the kerb line) and ramp or lift (the wheelchair symbol). */
 .rd-a11y {
   flex: none;
   width: 1.25em;
@@ -30,8 +30,14 @@
   -webkit-mask: var(--icon) center / contain no-repeat;
 }
 .rd-a11y.a0 {
-  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2'%3E%3Cpath d='M3 4h14l4 4v9H3zM3 10h18M9 10v7M1 21h22'/%3E%3C/svg%3E");
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2'%3E%3Cpath d='M4 18H1V6h18l4 5v7h-2M8 18h9M1 11h22M8 6v5M14 6v5M0 23h24'/%3E%3Ccircle cx='6' cy='18' r='2'/%3E%3Ccircle cx='19' cy='18' r='2'/%3E%3C/svg%3E");
 }
 .rd-a11y.a1 {
   --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2'%3E%3Ccircle cx='11' cy='3' r='2'/%3E%3Cpath d='M11 7v6h6l2 6M11 10h5M7 11a6 6 0 1 0 9 7'/%3E%3C/svg%3E");
+}
+/* The opened row's line spells out the marks once ("Next 8 min · Low-floor · Ramp or lift"), never on a second line. */
+.rd-expand-meta {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
