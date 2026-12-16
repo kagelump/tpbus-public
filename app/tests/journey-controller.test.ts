@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { Frame } from '../src/core/geometry/frame';
 import { encodePattern } from '../src/core/geometry/roadshapes';
 import {
+  FINAL_CARD_MS,
   idleJourney,
   journeyDeadline,
   reduceJourney,
@@ -155,6 +156,21 @@ describe('the reminder as the journey', () => {
     // A new session is a new journey.
     s = run(s, [reminder({ sessionId: 's2' })]).state;
     expect(s.stage).toBe('planned');
+  });
+
+  it('closes the final state of a ride that ended over an hour ago, but not a recent or active one', () => {
+    const fixAt = T - 10 * 60_000;
+    const old = run(idleJourney(T), [reminder({ state: 'missed', lastFixAtMs: fixAt })], fixAt + FINAL_CARD_MS + 1).state;
+    expect(old).toMatchObject({ stage: 'idle', dismissed: 's1' });
+    const recent = run(idleJourney(T), [reminder({ state: 'missed', lastFixAtMs: fixAt })], fixAt + FINAL_CARD_MS - 1).state;
+    expect(recent.stage).toBe('ended');
+    expect(recent.dismissed).toBeUndefined();
+    // No fix: the session's expiry bounds its end.
+    const noFix = run(idleJourney(T), [reminder({ state: 'failed' })], T + 3 * 3600_000 + FINAL_CARD_MS + 1).state;
+    expect(noFix.dismissed).toBe('s1');
+    // An active session is never closed for the rider, however old its last fix.
+    const active = run(idleJourney(T), [reminder({ lastFixAtMs: T - 5 * FINAL_CARD_MS })]).state;
+    expect(active.dismissed).toBeUndefined();
   });
 
   it('keeps an active journey when its bar is dismissed', () => {

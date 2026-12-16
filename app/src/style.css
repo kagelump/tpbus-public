@@ -1327,6 +1327,10 @@ body.riding.ride-search #q-back {
   overflow-wrap: anywhere;
   padding: 0 3px;
 }
+/* Chinese breaks anywhere: balanced lines never leave one character alone (a whole name on line 2 is cut off at 360 px). */
+:lang(zh) .tab i {
+  text-wrap: balance;
+}
 .tab .t {
   display: block;
   font-size: 18px;

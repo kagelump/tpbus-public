@@ -166,6 +166,22 @@ export type JourneyEffect =
 
 const none = (now: number): RiderEstimate => ({ progressM: null, nextOccurrence: null, confidence: 'none', provenance: [], at: now });
 
+/**
+ * How long an ended ride's final card stays in the bar unclosed. The native session keeps its final state on disk and hands it back at each
+ * start, so without a limit a ride that ended days ago shows again at every launch. The Live Activity's own final card lasts ten minutes.
+ */
+export const FINAL_CARD_MS = 60 * 60_000;
+
+/**
+ * An ended session's final card is out of date: it ended over FINAL_CARD_MS ago. The status has no end time, so the end is taken as no
+ * later than the last fix the matcher used, or the session's expiry when it had none (a session never runs past its expiry).
+ */
+export function finalCardStale(status: RideStatus, now: number): boolean {
+  if (!stageOf(status).ended) return false; // still running
+  const endedBy = Math.min(status.expiresAtMs, status.lastFixAtMs ?? Infinity);
+  return Number.isFinite(endedBy) && now - endedBy > FINAL_CARD_MS;
+}
+
 export const idleJourney = (now: number): JourneyState => ({
   stage: 'idle',
   candidates: [],
@@ -392,7 +408,9 @@ export function reduceJourney(s: JourneyState, e: JourneyEvent, now: number): { 
     case 'operated':
       return done({ ...s, busy: false });
     case 'reminder': {
-      const next = withReminder(s, e.status, e.snapshot, e.plate);
+      // A final state the rider never closed, from a ride that ended long ago, is closed for them.
+      const stale = e.status?.sessionId && finalCardStale(e.status, now) ? e.status.sessionId : undefined;
+      const next = withReminder(stale ? { ...s, dismissed: stale } : s, e.status, e.snapshot, e.plate);
       const state = { ...next, position: positionOf(next, now) };
       return done(state, demandChange(s, state));
     }
