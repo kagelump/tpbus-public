@@ -40,6 +40,10 @@
   --line: #e0e5f2 !important;
   --bg: #eef1f9 !important;
 }
+/* applyPalette also sets --line on the search bar, which can show while planning. */
+body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden]), #sheet > #trip-sheet:not([hidden])) #top {
+  --line: #e0e5f2 !important;
+}
 /* Trip setup (design of 2026-12-11): a 從 / 到 box, swap, and one 出發時間 chip. */
 #plan-sheet .pl-sr {
   position: absolute;
@@ -369,8 +373,11 @@
   align-items: baseline;
   gap: 2px 8px;
 }
+/* The · sits in the gap before the fare and is clipped when the fare wraps to the start of a line. */
 #plan-sheet .pl-sub {
   margin-top: -4px;
+  column-gap: 14px;
+  overflow: hidden;
 }
 #plan-sheet .pl-dur,
 #plan-sheet .pl-label,
@@ -379,7 +386,11 @@
   white-space: nowrap;
 }
 #plan-sheet .pl-sub .pl-arrive + .pl-fare::before {
-  content: '· ';
+  content: '·';
+  display: inline-block;
+  width: 14px;
+  margin-left: -14px;
+  text-align: center;
   color: var(--muted, #5b6670);
   font-weight: 400;
 }
