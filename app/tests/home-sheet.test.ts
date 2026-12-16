@@ -454,7 +454,12 @@ describe('zero-state sheet tabs', () => {
       }),
     );
     expect(html).not.toContain('class="hr-badge"');
-    expect(html).toContain('<b>Linkou–MRT Zhongxiao Dunhua</b><small>往 Linkou</small>');
+    expect(html).toContain('<b>Linkou–MRT Zhongxiao Dunhua</b><small>路線 · 往 Linkou</small>');
+    // A number with words after it keeps the badge.
+    const worded = renderHomePanel(
+      view({ tab: 'recent', recents: [{ kind: 'route', routeId: 'tpe:R3', direction: 0, name: '232 Express', toward: 'Linkou' }] }),
+    );
+    expect(worded).toContain('<span class="hr-badge" aria-hidden="true">232 Express</span>');
     const short = renderHomePanel(
       view({ tab: 'recent', recents: [{ kind: 'route', routeId: 'tpe:R1', direction: 1, name: '藍5', toward: '起站' }] }),
     );

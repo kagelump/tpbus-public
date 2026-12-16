@@ -25,7 +25,7 @@ import {
   type RouteStopVisit,
 } from '../core/route-detail';
 import { esc } from './cards';
-import { type Lang, tr, routeNameText, DEFAULT_LANG, reportButtonLabel } from '../core/i18n';
+import { type Lang, tr, routeNameText, DEFAULT_LANG, reportButtonLabel, longRouteName } from '../core/i18n';
 import { failedFetchAgeParts, retryCountdownText } from '../core/refresh';
 import { routeSequenceScopeNote } from '../core/scope';
 import { patchHtml } from './patch-html';
@@ -502,12 +502,22 @@ export const renderRouteBackButton = (lang: Lang) => {
   return `<button type="button" id="routeback" class="rd-back" data-focus-key="rd:back" aria-label="${label}" title="${label}">‹</button>`;
 };
 
+/**
+ * The header's route name: a badge for a route number; a name too long for the badge (longRouteName) is the title's first line instead,
+ * up to two lines, with the destination under it. The loading header uses it too, so the header keeps its layout once the route loads.
+ */
+const headName = (name: string): [badge: string, title: string] =>
+  longRouteName(name)
+    ? ['', `<span class="rd-rname">${esc(name)}</span>`]
+    : [`<span class="rd-badge"><span class="rd-badge-code">${esc(name)}</span></span>`, ''];
+
 export function renderRouteLoadingHtml(badge: string | undefined, lang: Lang): string {
+  const [b, t] = badge ? headName(badge) : ['<span class="rd-badge rd-skeleton" aria-hidden="true"></span>', ''];
   return `<div class="rd-panel rd-loading">
   <header class="rd-head">
     ${renderRouteBackButton(lang)}
-    ${badge ? `<span class="rd-badge"><span class="rd-badge-code">${esc(badge)}</span></span>` : '<span class="rd-badge rd-skeleton" aria-hidden="true"></span>'}
-    <div class="rd-titles"><div role="status"><h2 id="rd-title" tabindex="-1">${tr(lang, '載入路線…', 'Loading route…')}</h2></div><span class="rd-sub-skeleton rd-skeleton" aria-hidden="true"></span></div>
+    ${b}
+    <div class="rd-titles"><div role="status"><h2 id="rd-title" tabindex="-1">${t}${tr(lang, '載入路線…', 'Loading route…')}</h2></div><span class="rd-sub-skeleton rd-skeleton" aria-hidden="true"></span></div>
   </header>
   <div class="rd-loading-stops" aria-hidden="true">${'<span class="rd-row-skeleton rd-skeleton"></span>'.repeat(6)}</div>
 </div>`;
@@ -555,8 +565,7 @@ function render(detail: RouteDetail, state: ResolvedState, arrivals: RouteSheetA
   const dir = detail.directions[state.direction] ?? detail.directions[0];
   const other = detail.directions[dir.direction === 0 ? 1 : 0];
   const title = destinationText(dir, lang);
-  // The badge is built for route numbers: a longer name is the title itself (up to two lines), with the destination under it.
-  const long = detail.name.length > 6;
+  const [badge, rname] = headName(detail.name);
   const subtitle =
     dir.available && state.arrivalPhase === 'loading'
       ? tr(lang, '到站時間載入中…', 'Loading arrival times…')
@@ -591,8 +600,8 @@ function render(detail: RouteDetail, state: ResolvedState, arrivals: RouteSheetA
   return `<div class="rd-panel dir-${dir.direction}" data-route-id="${esc(detail.routeId)}" data-direction="${dir.direction}">
   <header class="rd-head">
     ${renderRouteBackButton(lang)}
-    ${long ? '' : `<span class="rd-badge"><span class="rd-badge-code">${esc(detail.name)}</span></span>`}
-    <div class="rd-titles"><h2 id="rd-title" tabindex="-1">${long ? `<span class="rd-rname">${esc(detail.name)}</span>` : ''}${esc(title)}</h2><p class="rd-sub"${state.arrivalPhase === 'loading' ? ' role="status"' : ''}>${esc(subtitle)}</p></div>
+    ${badge}
+    <div class="rd-titles"><h2 id="rd-title" tabindex="-1">${rname}${esc(title)}</h2><p class="rd-sub"${state.arrivalPhase === 'loading' ? ' role="status"' : ''}>${esc(subtitle)}</p></div>
     <div class="rd-actions"><div class="rd-dirs" role="group" aria-label="${esc(tr(lang, '選擇行駛方向', 'Choose travel direction'))}">${directionButton(other, lang)}</div></div>
   </header>
   ${notice}${alertsBlock}

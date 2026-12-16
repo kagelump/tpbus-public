@@ -12,6 +12,7 @@ import {
   LONG_PRESS_SLOP_PX,
   ATTRIBUTION_ONE_LINE_PX,
   MapLibreDriver,
+  foldAttributionAtIdle,
   foldWrappedAttribution,
   isGestureEvent,
   routeStopsAt,
@@ -628,5 +629,21 @@ describe('foldWrappedAttribution: the credit line stays one line or folds to its
   it('does nothing when the credit line is already folded or absent', () => {
     expect(foldWrappedAttribution(attribution(48, false).root)).toBe(false);
     expect(foldWrappedAttribution(document.createElement('div'))).toBe(false);
+  });
+
+  it('folds at the first idle, unless the rider tapped the attribution before it', () => {
+    const atIdle = (tap: boolean) => {
+      const { root, el } = attribution(48);
+      let idle = () => {};
+      foldAttributionAtIdle({
+        getContainer: () => root as unknown as HTMLElement,
+        once: ((_: string, f: () => void) => (idle = f)) as never,
+      });
+      if (tap) el.click();
+      idle();
+      return el.classList.contains('maplibregl-compact-show');
+    };
+    expect(atIdle(false)).toBe(false);
+    expect(atIdle(true)).toBe(true);
   });
 });

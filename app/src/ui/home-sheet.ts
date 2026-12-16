@@ -8,7 +8,7 @@ import type { HomeModel, HomeRecent, HomeSide } from '../core/zero-state';
 import { originIsCoarse } from '../core/zero-state';
 import { etaLabel, leadFirst, tierSuffix, type EtaLabel } from '../core/status';
 import { EXACT } from '../core/short-name';
-import { type Lang, tr } from '../core/i18n';
+import { type Lang, tr, longRouteName } from '../core/i18n';
 import { accuracyWarning, nearbyHint } from './nearby';
 import type { LocateAvailability } from '../core/location/locate-cycle';
 import { howFarHtml, howFarWords } from './walk-label';
@@ -166,9 +166,10 @@ export function homeRow(s: HomeSide, c: EtaContext, unstar = false): string {
 function routeRow(r: Extract<HomeRecent, { kind: 'route' }>, lang: Lang): string {
   const name = disp(r.name, r.routeId),
     to = tr(lang, `往 ${r.toward}`, `to ${r.toward}`),
-    // A name too long for the badge (it is built for numbers) is the row's title, with the destination under it.
-    long = name.length > 6;
-  return `<li class="hr-item"><button type="button" class="hr route" data-route="${esc(r.routeId)}" data-dir="${r.direction}" data-focus-key="home:route:${esc(r.routeId)}">${buttonNameHtml(tr(lang, `路線 ${name}，${to}`, `Route ${name}, ${to}`))}${long ? '' : `<span class="hr-badge" aria-hidden="true">${esc(name)}</span>`}<span class="hr-text" aria-hidden="true"><b>${esc(long ? name : to)}</b><small>${long ? esc(to) : tr(lang, '路線', 'Route')}</small></span></button></li>`;
+    route = tr(lang, '路線', 'Route'),
+    // A name too long for the badge (it is built for numbers) is the row's title, with "Route · to …" under it.
+    long = longRouteName(name);
+  return `<li class="hr-item"><button type="button" class="hr route" data-route="${esc(r.routeId)}" data-dir="${r.direction}" data-focus-key="home:route:${esc(r.routeId)}">${buttonNameHtml(tr(lang, `路線 ${name}，${to}`, `Route ${name}, ${to}`))}${long ? '' : `<span class="hr-badge" aria-hidden="true">${esc(name)}</span>`}<span class="hr-text" aria-hidden="true"><b>${esc(long ? name : to)}</b><small>${long ? `${route} · ${esc(to)}` : route}</small></span></button></li>`;
 }
 
 /** The note above the carousel, if any: locating, a stop the person left, or a coarse fix. Location off, denied or missing has no note

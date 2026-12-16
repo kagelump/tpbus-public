@@ -57,13 +57,21 @@ export const ATTRIBUTION_ONE_LINE_PX = 34;
 /**
  * The compact attribution opens on its own at launch. Where its credit line does not fit on one line (a large system text size, a narrow
  * screen), it would wrap up under the floating buttons, which keep clear of one line only: fold it to its ⓘ button, as a drag does. A
- * tap on ⓘ still opens it. Run once, at the first idle, so a rider's own tap is never undone.
+ * tap on ⓘ still opens it. Run once, at the first idle (`foldAttributionAtIdle`), so a rider's own tap is never undone.
  */
 export function foldWrappedAttribution(root: ParentNode): boolean {
   const attrib = root.querySelector<HTMLElement>('.maplibregl-compact-show');
   if (!attrib || attrib.offsetHeight <= ATTRIBUTION_ONE_LINE_PX) return false;
   attrib.classList.remove('maplibregl-compact-show');
   return true;
+}
+
+/** `foldWrappedAttribution` at the map's first idle, unless the rider has tapped the attribution before then (their tap stands). */
+export function foldAttributionAtIdle(map: Pick<MapLibreMap, 'getContainer' | 'once'>): void {
+  const box = map.getContainer();
+  let tapped = false;
+  box.querySelector('.maplibregl-ctrl-attrib')?.addEventListener('click', () => (tapped = true), { once: true });
+  map.once('idle', () => tapped || foldWrappedAttribution(box));
 }
 
 /** What `map-gl` (the one run-time import of maplibre-gl) gives map creation. */
@@ -97,7 +105,7 @@ export async function createGlMap(
     localIdeographFontFamily: '"PingFang TC","Noto Sans CJK TC",sans-serif',
   } as MapOptions) as unknown as MapLibreMap;
   map.on('error', e => console.error(`[tpbus] map error: ${String(e.error)}\n${e.error instanceof Error ? (e.error.stack ?? '') : ''}`));
-  map.once('idle', () => foldWrappedAttribution(map.getContainer()));
+  foldAttributionAtIdle(map);
   map.setVerticalFieldOfView(FOV_DEG);
   opts.onBuilt?.(map);
   await new Promise<void>(r => (map.isStyleLoaded() ? r() : map.once('style.load', () => r())));

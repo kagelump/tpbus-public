@@ -11,7 +11,7 @@ import {
 } from '../src/core/route-detail';
 import { routeMapFeatures } from '../src/core/route-map';
 import { buildSearchIndex, search } from '../src/core/search';
-import { fareText, nextBusLineHtml, renderRouteDetailHtml, renderRouteSheetHtml } from '../src/ui/route-detail';
+import { fareText, nextBusLineHtml, renderRouteDetailHtml, renderRouteLoadingHtml, renderRouteSheetHtml } from '../src/ui/route-detail';
 import { nextBusText } from '../src/core/next-bus';
 import { HomeStore } from '../src/core/home-store';
 import { groupPlaces } from '../src/core/group';
@@ -452,6 +452,13 @@ describe('route sheet UI state', () => {
     );
     expect(short).toContain('<span class="rd-badge"><span class="rd-badge-code">內湖幹線區1</span></span>');
     expect(short).not.toContain('rd-rname');
+    // The loading header has the same layout, so it does not switch once the route loads.
+    const loading = renderRouteLoadingHtml('Linkou–MRT Zhongxiao Dunhua', 'en');
+    expect(loading).not.toContain('class="rd-badge');
+    expect(loading).toContain(
+      '<h2 id="rd-title" tabindex="-1"><span class="rd-rname">Linkou–MRT Zhongxiao Dunhua</span>Loading route…</h2>',
+    );
+    expect(renderRouteLoadingHtml('232 Express', 'en')).toContain('<span class="rd-badge-code">232 Express</span>');
   });
 
   it('renders the compact header controls, truthful subtitle and route info disclosure', () => {
