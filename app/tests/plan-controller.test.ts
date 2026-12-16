@@ -126,6 +126,17 @@ describe('PlanController', () => {
     expect(c.network()).toBe(c.network()); // one timed network per time bucket, reused
   });
 
+  it('asks for missing ride times again at the next plan only, not at every network() call', async () => {
+    let asks = 0;
+    const c = controller({ rideTimes: async () => (asks++, null) });
+    await c.start(TRIP);
+    await new Promise(r => setTimeout(r, 0));
+    for (let i = 0; i < 5; i++) c.network();
+    expect(asks).toBe(1);
+    await c.start(TRIP);
+    expect(asks).toBe(2);
+  });
+
   it('keeps the headway plan when the live arrivals fail, and says so', async () => {
     const c = controller({ arrivals: () => Promise.reject(new Error('offline')) });
     await c.start(TRIP);

@@ -212,10 +212,8 @@ if (args.includes('--evaluate')) {
   net.patterns.forEach((p, pi) => {
     if (p.rail || !f.routeAny.has(`${pi}`)) return;
     const shape = Uint8Array.from({ length: p.at.length - 1 }, (_, i) => byte(f.shape.get(`${pi}|${i}`) ?? 1));
-    const ratios = Uint8Array.from({ length: RIDE_BUCKETS }, (_, b) => {
-      const r = f.route.get(`${pi}|${b}`);
-      return r === undefined ? 0 : byte(r);
-    });
+    // A bucket with too few rides: the route's all-day ratio, as the shape was fitted against (fit routeRatio).
+    const ratios = Uint8Array.from({ length: RIDE_BUCKETS }, (_, b) => byte(f.routeRatio({ pattern: pi, bucket: b })));
     const key = `${p.routeId}:${p.direction}`;
     // Two patterns of one route direction (never in the feeds today): keep the first.
     file.p[key] ??= [p.at.length, b64(shape), b64(ratios), b64(hw.get(pi) ?? new Uint8Array(RIDE_BUCKETS))];

@@ -315,6 +315,15 @@ describe('headwayWait', () => {
     expect(headwayWait(varied, 0, SAT_10)?.source).toBe('headway');
     expect(headwayWait(pattern, 0, SAT_10)?.source).toBe('headway');
   });
+  it('after midnight, plans a bus still on its late service by the day before', () => {
+    // Weekday-only, running until 00:30: Saturday 00:15 is still Friday's service; Saturday 06:30 is not.
+    const weekdayLate = { ...pattern, service: { ...ALL_DAY, first: '06:00', last: '00:30', holidayFirst: null, holidayLast: null } };
+    expect(headwayWait(weekdayLate, 0, Date.UTC(2026, 11, 11, 16, 15))?.source).toBe('headway'); // Sat 00:15
+    expect(headwayWait(weekdayLate, 0, Date.UTC(2026, 11, 11, 22, 30))).toBeNull(); // Sat 06:30
+    // A later weekend last bus: Monday 00:15 is Sunday's service.
+    const sundayLate = { ...pattern, service: { ...ALL_DAY, last: '23:00', holidayFirst: '06:00', holidayLast: '00:30' } };
+    expect(headwayWait(sundayLate, 0, Date.UTC(2026, 11, 13, 16, 15))?.source).toBe('headway'); // Mon 00:15
+  });
   it('marks a route with no published headway as unknown', () => {
     const none = { ...pattern, service: { ...ALL_DAY, peakHeadway: null, offPeakHeadway: null } };
     expect(headwayWait(none, 0, WED_10)).toEqual({ waitS: 1800, maxS: 3600, source: 'unknown' });

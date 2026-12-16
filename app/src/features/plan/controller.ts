@@ -204,6 +204,8 @@ export class PlanController {
   /** Measured ride times once in, their load, and the network timed for each bucket asked for (cleared with a new network). */
   private rideTimes: RideTimes | null = null;
   private rideTimesLoad: Promise<unknown> | null = null;
+  /** A load came back empty or failed: asked for again at the next start, not at every plan or network() call. */
+  private rideTimesMissed = false;
   private timed: { base: TransitNetwork; byBucket: Map<number, TransitNetwork> } | null = null;
   /** The walking map: loading, loaded, or failed (null: not asked for yet). */
   private walkLoad: Promise<WalkProvider | null> | null = null;
@@ -281,12 +283,13 @@ export class PlanController {
   /** Loads the ride-time pack once (a failed load is asked for again at a later plan); once in, the trip shown is planned again. */
   private loadRideTimes(): void {
     const load = this.d.rideTimes;
-    if (!load || this.rideTimesLoad) return;
+    if (!load || this.rideTimesLoad || this.rideTimesMissed) return;
     this.rideTimesLoad = load()
       .catch(() => null)
       .then(rt => {
         if (!rt) {
           this.rideTimesLoad = null;
+          this.rideTimesMissed = true;
           return;
         }
         this.rideTimes = rt;
@@ -402,6 +405,7 @@ export class PlanController {
    * notice to show with the new plan (a refresh's "option gone").
    */
   async start(trip: PlanTrip, selectedKey: string | null = null, notice: PlanNotice | null = null): Promise<void> {
+    this.rideTimesMissed = false;
     const run = ++this.run;
     const d = this.d;
     const lang = d.lang();

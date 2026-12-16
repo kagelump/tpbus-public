@@ -90,11 +90,16 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt) => {
   // A train: its own timetable (core/planner/rail.ts), never a bus's service window.
   if (pattern.rail) return railWait(pattern.rail, pos, readyAt);
   const { minute, weekday } = taipeiLocal(readyAt);
-  const t = busTimetable(pattern, weekday === 0 || weekday === 6);
-  if (t.off) return null;
+  const isWeekend = (d: number) => d === 0 || d === 6;
   // When the bus now at `pos` left its first stop.
   const fromStartMin = pattern.at[pos]! / 60;
   let terminal = minute - fromStartMin;
+  // After midnight, a bus still on yesterday's late service runs by yesterday's timetable (Saturday 00:15: Friday's weekday window).
+  const yesterday = busTimetable(pattern, isWeekend((weekday + 6) % 7));
+  const late =
+    !yesterday.off && yesterday.first !== null && yesterday.last !== null && yesterday.last < yesterday.first && terminal <= yesterday.last;
+  const t = late ? yesterday : busTimetable(pattern, isWeekend(weekday));
+  if (t.off) return null;
   const first = t.first;
   let last = t.last;
   let firstWaitS = 0;
