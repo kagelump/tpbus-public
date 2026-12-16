@@ -72,6 +72,8 @@ export class RideReminderUi {
   private replyLoading = false;
   /** The reply module failed to load: no more loads at each paint, only the one scheduled retry and the rider's Retry. */
   private replyFailed = false;
+  /** The reply last brought into view and said: a rebuilt sheet showing the same reply again does neither. */
+  private replied = '';
   private replyRetried = false;
 
   constructor(
@@ -247,7 +249,9 @@ export class RideReminderUi {
       // (not while Retry checks again: that line is not drawn then).
       const never = !!reply && !validRideStopLocation(detail, direction, occurrence);
       const refused =
-        !on && !mine?.checking && (never || (!!reply && !!mine && !mine.selection && (!mine.draft || mine.draft.mode === 'proximity')));
+        !on &&
+        !mine?.checking &&
+        ((never && !mine?.selection) || (!!reply && !!mine && !mine.selection && (!mine.draft || mine.draft.mode === 'proximity')));
       const caption =
         showBell && !refused && (placement === 'row' || on || busy)
           ? `<small class="rr-caption">${
@@ -268,7 +272,11 @@ export class RideReminderUi {
       // Without the reply module (its load failed) a problem still answers the tap: a short line from this bundle and Retry.
       const problem = !reply
         ? this.replyFailed && mine && !mine.checking
-          ? `<span class="rr-problem"><p class="rr-why">${tr(lang, '無法開始到站通知。', 'The alert couldn’t start.')}</p><button type="button" data-ride-action="retry" data-focus-key="rr:retry">${tr(lang, '重試', 'Retry')}</button></span>`
+          ? `<span class="rr-problem"><p class="rr-why">${tr(lang, '無法開始到站通知。', 'The alert couldn’t start.')}</p>${
+              mine.draft
+                ? `<button type="button" data-ride-action="confirm" data-focus-key="rr:confirm">${tr(lang, '在此站通知我', 'Notify me here')}</button>`
+                : ''
+            }<button type="button" data-ride-action="retry" data-focus-key="rr:retry">${tr(lang, '重試', 'Retry')}</button></span>`
           : ''
         : mine
           ? reply.replyMarkup(mine, lang, never)
@@ -294,9 +302,14 @@ export class RideReminderUi {
           else move();
         });
       const inline = this.place(li, '.rr-inline', host, `${caption}${problem}`, 'rr-inline');
-      // The reply belongs where the tap was: bring a new one into view under its stop, and say it.
-      if (inline && mine) reveal = inline;
-      if (inline && mine) announce = inline.querySelector('.rr-why')?.textContent ?? '';
+      // The reply belongs where the tap was: bring a new one into view under its stop, and say it. Only a new reply: a sheet rebuilt
+      // (a star, Back, another row) shows the same one again without moving the list or saying it twice.
+      const said = mine ? `${key}|${problem}` : '';
+      if (inline && mine && said !== this.replied) {
+        this.replied = said;
+        reveal = inline;
+        announce = inline.querySelector('.rr-why')?.textContent ?? '';
+      }
 
       // A small filled bell marks the get-off stop when its own bell isn't showing; "Next stop" and "Passed" follow fresh progress.
       const mark = on
@@ -329,11 +342,14 @@ export class RideReminderUi {
     const shift = anchor?.isConnected ? anchor.getBoundingClientRect().top - anchorTop : 0;
     if (shift) scroller!.scrollTop += shift;
     const revealed = reveal;
-    if (revealed) {
-      const move = () => revealed.scrollIntoView?.({ block: 'nearest' });
-      if (this.host.scrollList) this.host.scrollList(move);
-      else move();
-    }
+    // After the frame: the route list restores its saved offset as it repaints.
+    if (revealed)
+      requestAnimationFrame(() => {
+        if (!revealed.isConnected) return;
+        const move = () => revealed.scrollIntoView?.({ block: 'nearest' });
+        if (this.host.scrollList) this.host.scrollList(move);
+        else move();
+      });
     // The reason line is not a live region (it is drawn afresh with the reply): the app's own region says it once it is painted.
     // Emptied first, so the same reply after a Retry is said again.
     if (announce) this.host.announce?.('');
