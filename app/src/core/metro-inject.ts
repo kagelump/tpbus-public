@@ -110,11 +110,9 @@ export function injectMetroStyle(style: StyleDoc, f: MetroStyleFragment): void {
       l.filter = andFilter(l.filter, ['!', h.term]);
     }
   const all = f.layers as StyleLayer[],
-    over = all.filter(l => l.id.startsWith(METRO_OVER_PREFIX));
+    // No 3D buildings: nothing to see through, so the over set goes with the rest, in the fragment's order.
+    over = layers.some(l => l.type === 'fill-extrusion') ? all.filter(l => l.id.startsWith(METRO_OVER_PREFIX)) : [];
   const at = (id: string | undefined) => (id === undefined ? layers.length : layers.findIndex(l => l.id === id));
-  // No 3D buildings: nothing to see through, so the faint lines go with the rest.
-  const overBefore = layers.some(l => l.type === 'fill-extrusion') ? metroOverBeforeId(layers) : metroBeforeId(layers);
-  layers.splice(at(overBefore), 0, ...over);
-  const before = metroBeforeId(layers);
-  layers.splice(at(before), 0, ...all.filter(l => !over.includes(l)));
+  layers.splice(at(metroOverBeforeId(layers)), 0, ...over);
+  layers.splice(at(metroBeforeId(layers)), 0, ...all.filter(l => !over.includes(l)));
 }

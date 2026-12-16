@@ -380,6 +380,8 @@ export function buildMetroStyle(net: MetroNetwork, lang: Lang, fonts: MetroFonts
       layout: { 'line-join': 'round', 'line-cap': 'round', 'line-sort-key': ['get', 'order'] },
       paint: { 'line-color': ['get', 'colour'], 'line-width': zoomed(LINE_WIDTH), 'line-opacity': OVER_OPACITY },
     },
+    // and the station discs over it, whole: the faint line must not band across a disc left under the blocks
+    ...discLayers(METRO_OVER_PREFIX, null).map(l => ({ ...l, minzoom: OVER_MIN_ZOOM })),
     // bottom to top: MapLibre places the top layer's labels first, so an interchange name wins over a terminus, and both over the rest
     nameLayer(`${METRO_PREFIX}name`, 13, 2, false),
     nameLayer(`${METRO_PREFIX}name-end`, 11.5, 1, false),
